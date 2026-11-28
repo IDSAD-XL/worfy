@@ -128,6 +128,12 @@ describe('Allow verification change', () => {
     }
   })
 
+  it('no github.account in the Profile: the look says so and offers nothing, before any call of gh or land', async () => {
+    const w = world({ account: null })
+    expect(await w.mark.look(ROOT, REPO, 7)).toEqual({ needed: false, head: null, lines: [], allowed: false, error: "The Project's Profile names no github.account: nothing is written to GitHub" })
+    expect([...w.gh, ...w.land]).toEqual([])
+  })
+
   it('no github.account in the Profile: refused before any call of gh or land', async () => {
     const w = world({ account: null })
     const result = await w.mark.allow(ROOT, REPO, 7, HEAD)

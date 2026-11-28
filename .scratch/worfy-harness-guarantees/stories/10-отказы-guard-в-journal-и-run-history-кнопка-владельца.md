@@ -12,7 +12,7 @@ trail Ticket-а, `land` сливал сразу и только называл �
 
 ## 2. `land` ждёт отметки владельца
 
-Code: `harness/bin/land:1008-1026` · key lines: 1010, 1013, 1014, 1022
+Code: `harness/bin/land:988-1006` · key lines: 990, 993, 994, 1002
 
 ```js
 function verified(st, pr, head, view, marks) {
@@ -71,18 +71,21 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
 
 - Что делает: добавленная запись trail-а считается, если под неё попадает хоть один путь проверки — она сама путь
   проверки, папка или glob над ним (`.github/`, `.github/*/ci.yml`, `**/*.yml`); `globsMeet` сравнивает два glob-а по
-  сегментам. Запись, под которую путь проверки попасть не может (`src/`), отметки не требует.
+  сегментам, раскрыв фигурные скобки по всему glob-у (`expandBraces` из `harness/lib/verification-paths.cjs`, как их
+  читает `namedByTrail`): `{src,.github/workflows}/ci.yml` — это и `.github/workflows/ci.yml`. Запись, под которую путь проверки попасть не может (`src/`), отметки не требует.
 - Почему здесь: review round 1 воспроизвёл обход: PR дописал `.github/` в trail без отметки и слился, следующий PR
   того Ticket-а поменял CI.
 - Без него: широкая запись trail-а открывала путь проверки без решения владельца.
 - Требование: [Готово, когда, п. 4](../issues/10-отказы-guard-в-journal-и-run-history-кнопка-владельца.md#готово-когда)
 - Риски и пробелы test-ов: два сегмента с wildcard-ом считаются пересекающимися по началу и концу — ответ может быть
-  шире правды, тогда отметку попросят лишний раз. Случаи `.github/`, `.github/*/ci.yml`, `**/*.yml` и `src/` — в
-  `land-verification.test.sh`; mutant без `globsMeet` даёт 3 FAIL.
+  шире правды, тогда отметку попросят лишний раз; glob больше чем с 256 вариантами считается пересекающимся. Случаи
+  `.github/`, `.github/*/ci.yml`, `**/*.yml`, `{src,.github/workflows}/ci.yml`, `{.github/**,src}`, путь Profile-а
+  `{tools,scripts/ci}/**` против `scripts/` и `src/` — в `land-verification.test.sh`; mutant без `globsMeet` даёт 3 FAIL,
+  `land` раунда 2 (скобки по сегментам) — 3 FAIL.
 
 ## 4. Запись отметки — только по щелчку и один раз
 
-Code: `src/main/github/owner-mark.ts:132-147` · key lines: 133, 134, 135, 136, 138
+Code: `src/main/github/owner-mark.ts:133-148` · key lines: 134, 135, 136, 137, 139
 
 ```ts
       if (look.error !== null) return refused(`The PR could not be read, nothing is written: ${look.error}`, look)
@@ -115,7 +118,7 @@ Code: `src/main/github/owner-mark.ts:132-147` · key lines: 133, 134, 135, 136, 
 
 ## 5. `land --verification` ничего не fetch-ит
 
-Code: `harness/bin/land:1703-1714` · key lines: 1703, 1705, 1710
+Code: `harness/bin/land:1683-1694` · key lines: 1683, 1685, 1690
 
 ```js
         const set = oneSetup(args.dir, args.n, false, false)
@@ -260,7 +263,7 @@ Code: `src/renderer/flight-recorder/DetailPanel.tsx:483-494` · key lines: 484, 
 
 ## 11. Как проверено
 
-`bash harness/bin/tests/land-verification.test.sh` — exit 0 (59 проверок; на `land` из main — 10 падений, на `land`
+`bash harness/bin/tests/land-verification.test.sh` — exit 0 (62 проверки; на `land` из main — 10 падений, на `land`
 раунда 1 — новые случаи красные); `land.test.sh`, `land-story.test.sh`, `land-epic-story.test.sh`,
 `guard-verification.test.sh`, `plugin-neutral.test.sh` — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0; unit и
 contract test-ы затронутых модулей — exit 0; mutant-ы раунда review — все красные.
@@ -270,7 +273,7 @@ contract test-ы затронутых модулей — exit 0; mutant-ы ра�
 1. Почему щелчок, сделанный после нового push в PR, ничего не пишет?
    - Ответ: main заново читает head и отказывает, если он не тот, что показал вид: отметка одного commit-а ничего не
      говорит о следующем.
-   - Строки: `src/main/github/owner-mark.ts:135`
+   - Строки: `src/main/github/owner-mark.ts:136`
 2. Почему запись trail-а `.github/` требует отметки, хотя сама путём проверки не является?
    - Ответ: под неё попадает `.github/workflows/**` из списка, а trail с ней разрешил бы следующему PR Ticket-а
      править CI; `globsMeet` ловит такое пересечение.

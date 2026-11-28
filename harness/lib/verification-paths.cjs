@@ -19,6 +19,10 @@
 //                                         taken from root first, so "../repo/x" back inside it counts, and a relative root ("." or "./") from
 //                                         the working directory; without
 //                                         root "../x" and an absolute path are outside
+//   expandBraces(glob, limit)             the globs `glob` is one of, every `{a,b}` spelled out over the whole glob
+//                                         (`{src,.github/x}/a.yml` → `src/a.yml`, `.github/x/a.yml`),
+//                                         as the matcher reads them; an unclosed "{" stays itself; null when there are
+//                                         more than `limit` (256 by default)
 //   isVerificationPath(file, paths, { platform, root })
 //                                         whether the file matches one of the globs `paths`
 //   isVerificationParent(file, paths, { platform, root })
@@ -163,6 +167,24 @@ function parts(body) {
     return out
 }
 
+/** The globs `glob` is one of, its braces spelled out as source() reads them; null past `limit` of them. */
+function expandBraces(glob, limit = 256) {
+    const out = []
+    const walk = (g) => {
+        if (out.length > limit) return
+        for (let i = 0; i < g.length; i++) {
+            if (g[i] !== "{") continue
+            const end = closing(g, i)
+            if (end === -1) continue
+            for (const part of parts(g.slice(i + 1, end))) walk(g.slice(0, i) + part + g.slice(end + 1))
+            return
+        }
+        out.push(g)
+    }
+    walk(glob)
+    return out.length > limit ? null : out
+}
+
 /** The regular expression source of a glob, unanchored. */
 function source(glob) {
     let re = ""
@@ -249,6 +271,7 @@ module.exports = {
     verificationProblems,
     normalizeGlob,
     normalizePath,
+    expandBraces,
     isVerificationPath,
     isVerificationParent,
     touchesVerificationPath,

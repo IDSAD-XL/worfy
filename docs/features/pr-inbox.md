@@ -126,8 +126,9 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
   that changes such a path. A line says what it changes (`Verification paths: adds .github/workflows/ci.yml to the
   trail of worfy-x 07`) and **Allow verification change** writes the commit status `owner` success on the PR's head,
   once. After it the line says `Allowed: the commit status owner is on <head>, and land may merge it`, and the button
-  goes. A head that moved since the view read it, or a Profile with no `github.account`, is refused beside the button,
-  and nothing is written; after a moved head the line and the button are of the new head. A click that finds the PR
+  goes. A head that moved since the view read it is refused beside the button, and nothing is written; the line and
+  the button are then of the new head. A Profile with no `github.account` shows a muted `Verification paths could not
+  be read: …` line, with no button. A click that finds the PR
   needs the mark no more (closed, or its change no longer touches such a path) writes nothing, and the strip goes. A new
   push needs a new click: the mark is of one commit. A path outside the trail of the PR's own Ticket is never allowed
   this way. A PR whose head is not in the Project's checkout yet says `Verification paths: not known yet — …`, with no

@@ -141,3 +141,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Набросок функц�
     Ticket-ом 05, в `land` — без номера (`plugin-neutral.test.sh` не пускает номера Ticket-ов в Harness); шапка `guard.mjs` говорит, что worfy задаёт `WORFY_GUARD_LOG`. Папка без Profile-а —
     `needsOwner: false`, без строки ошибки. `docs/features/pr-inbox.md` — как в коде, когда отметка больше не нужна.
     `ticketOfFile` в `land` идёт через `ticketPattern` из `harness/lib/ticket-trail.cjs`.
+- Review round 2 (REJECTED), исправления:
+  - high: `globsMeet` в `land` раскрывает фигурные скобки по всему glob-у до разбиения на сегменты — новой функцией
+    `expandBraces` из `harness/lib/verification-paths.cjs`, тем же разбором, что у `isVerificationPath` и
+    `namedByTrail`. Записи `{src,.github/workflows}/ci.yml`, `{.github/**,src}` и путь Profile-а `{tools,scripts/ci}/**`
+    против записи `scripts/` ждут отметки; на `land` раунда 2 эти 3 случая красные.
+  - low: Profile без `github.account` — вид пишет «Verification paths could not be read: …» без кнопки (look больше не
+    зовёт land без account-а); `docs/features/pr-inbox.md` говорит так же.

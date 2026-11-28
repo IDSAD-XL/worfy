@@ -83,6 +83,7 @@ export function lookOf(answer: VerificationAnswer): OwnerMarkLook {
 }
 
 const failedLook = (error: string): OwnerMarkLook => ({ needed: false, head: null, lines: [], allowed: false, error })
+const NO_ACCOUNT = "The Project's Profile names no github.account: nothing is written to GitHub"
 
 /** The owner's mark of the PRs of this machine's Projects: look, and Allow verification change on the owner's click. */
 export class OwnerMark {
@@ -99,8 +100,9 @@ export class OwnerMark {
     if (!REPO.test(repo)) return failedLook(`not a repository: ${repo}`)
     try {
       const account = await this.options.account(root)
-      const env = account === null ? {} : await this.auth(root, account)
-      return lookOf(await this.read(root, repo, number, env))
+      // No account named: nothing could be written, so nothing is offered (the strip says why).
+      if (account === null) return failedLook(NO_ACCOUNT)
+      return lookOf(await this.read(root, repo, number, await this.auth(root, account)))
     } catch (error) {
       return failedLook(messageOf(error))
     }
@@ -117,9 +119,8 @@ export class OwnerMark {
     try {
       const account = await this.options.account(root)
       if (account === null) {
-        const reason = "The Project's Profile names no github.account: nothing is written to GitHub"
-        this.health.signInFailed(root, reason)
-        return refused(reason)
+        this.health.signInFailed(root, NO_ACCOUNT)
+        return refused(NO_ACCOUNT)
       }
       let env: GhEnv
       let look: OwnerMarkLook
