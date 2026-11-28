@@ -1127,6 +1127,18 @@ function shellTargets(src, { areas = false } = {}) {
         }
     }
     const isFolder = (word) => statOf(word)?.isDirectory() === true
+    // The files a link points at: a symbolic link's relative target is read from the folder of the link.
+    const linkTargets = (targets, symlink, where, inFolder) => {
+        const at = path.resolve(dir, expandPath(where))
+        const linkDir = inFolder ? at : path.dirname(at)
+        for (const s of targets) {
+            const p = expandPath(s)
+            if (!p || /[$`]/.test(p)) continue
+            const base = symlink ? linkDir : dir
+            // a folder above an area counts: a link to ~ makes every area writable through it
+            out.push({ abs: path.resolve(base, p), from: [base, p], folder: true, link: true })
+        }
+    }
     const isFile = (word) => statOf(word)?.isFile() === true
     for (const words of lex(flat)) {
         if (words.every((x) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(x))) words.forEach(setShellVar)
@@ -1163,6 +1175,8 @@ function shellTargets(src, { areas = false } = {}) {
             if (dest === undefined) continue
             // a symbolic link counts wherever it is: it may point anywhere (touchesVerificationPath)
             const symlink = prog === "ln" && args.some((a) => /^-[a-zA-Z]*s/.test(a) || a === "--symbolic")
+            // section 5: what a link points at, inside an area, makes the area writable through the link
+            if (prog === "ln" && areas) linkTargets(sources.length ? sources : [dest], symlink, into ?? (ops.length === 1 ? "." : dest), into !== null || ops.length === 1 || isFolder(dest))
             if (prog === "ln" && !into && ops.length === 1) {
                 add(path.basename(dest), false, symlink)
                 continue
@@ -1190,6 +1204,7 @@ function shellTargets(src, { areas = false } = {}) {
         // section 5 only: the file of curl -o and wget -O, and the folder tar extracts into (-C)
         else if ((prog === "curl" || prog === "wget") && areas) downloadTargets(prog, args).forEach((f) => add(f))
         else if (/^(tar|bsdtar|gtar)$/.test(prog) && areas && tarExtracts(args)) tarFolders(args).forEach((f) => add(f, true))
+        else if (prog === "unzip" && areas) args.forEach((a, k) => (a === "-d" ? args[k + 1] && add(args[k + 1], true) : /^-d./.test(a) && add(a.slice(2), true)))
         else if (prog === "truncate") operands(args, ["-s", "--size", "-r", "--reference"]).forEach((f) => add(f))
         else if (prog === "dd") args.filter((a) => a.startsWith("of=")).forEach((a) => add(a.slice(3)))
         else if (prog === "sed" && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith("--in-place"))) {
@@ -1211,8 +1226,12 @@ const TARGET_WRAPPERS = /^(sudo|env|command|nohup|time|exec|nice|xargs|timeout|s
 // The file a download is saved to: curl -o <file> (--output), wget -O <file> (--output-document); "-" is the output.
 function downloadTargets(prog, args) {
     const [short, long] = prog === "curl" ? ["o", "--output"] : ["O", "--output-document"]
+    const [dirShort, dirLong] = prog === "curl" ? [null, "--output-dir"] : ["P", "--directory-prefix"]
     const out = []
     args.forEach((a, k) => {
+        // the folder a download is saved into: curl --output-dir, wget -P (--directory-prefix)
+        if (a === dirLong || (dirShort && a === `-${dirShort}`)) return args[k + 1] && out.push(args[k + 1])
+        if (a.startsWith(`${dirLong}=`)) return out.push(a.slice(dirLong.length + 1))
         let f = null
         if (a === long || new RegExp(`^-[a-zA-Z]*${short}$`).test(a)) f = args[k + 1]
         else if (a.startsWith(`${long}=`)) f = a.slice(long.length + 1)
@@ -1616,6 +1635,8 @@ function pastWrappers(words) {
     return w
 }
 const AREA_SHELLS = /^(sh|bash|zsh|dash|ksh|mksh|ash|fish|pwsh|powershell)$/
+// A shell's script flag, alone or among its other one-letter flags: -c, -lc, -ec, -xec (not PowerShell's -NonInteractive).
+const SCRIPT_FLAG = /^-[a-z]*c[a-z]*$/
 // Whether a program of OS_SETTINGS_SOME only reads, by its first word; a program of that list with no read here is refused.
 function readsOnly(prog, first) {
     if (prog === "defaults") return DEFAULTS_READS.includes(first)
@@ -1631,7 +1652,7 @@ function osSettingsOf(words, depth = 0) {
     const first = w[1] ?? ""
     if (OS_SETTINGS.includes(prog)) return prog
     if (OS_SETTINGS_SOME.includes(prog) && !readsOnly(prog, first)) return prog
-    const c = w.indexOf("-c")
+    const c = w.findIndex((a, k) => k > 0 && SCRIPT_FLAG.test(a))
     if (depth === 0 && AREA_SHELLS.test(prog) && c !== -1 && w[c + 1] !== undefined)
         for (const inner of lex(w[c + 1])) {
             const found = osSettingsOf(inner, 1)
@@ -1647,7 +1668,7 @@ function runsStdin(words) {
     if (!w.length) return false
     const prog = baseName(w[0]).toLowerCase()
     const args = w.slice(1)
-    if (AREA_SHELLS.test(prog)) return !args.some((a) => /^-c$|^-command$/i.test(a))
+    if (AREA_SHELLS.test(prog)) return !args.some((a) => SCRIPT_FLAG.test(a) || /^-command$/i.test(a))
     if (INTERPRETERS_RUN.test(prog)) return !args.some((a) => /^(-c|-e|-p|-m|-E|--eval|--print)$/.test(a) || !a.startsWith("-"))
     return false
 }
@@ -1673,16 +1694,16 @@ function protectedSection() {
     // each area also by its real path: a ~/.zshrc linked into a dotfiles folder is written there under its real name
     const named = protectedAreas({ env: process.env, platform, homedir: os.homedir(), harnessHome: harnessHomeOf(cwdOf(), process.env) })
     const areas = withRealPaths(named, (p) => realTarget(p).real, platform)
-    const open = openPlaces(areas, { env: process.env, platform })
-    const what = (file) => (bash ? `This command writes or removes ${shown(file)}` : `${tool} of ${shown(file)}`)
+    const open = openPlaces(areas, { env: process.env, platform, realOf: (p) => realTarget(p).real })
+    const what = (file, link) => (link ? `This command links to ${shown(file)}` : bash ? `This command writes or removes ${shown(file)}` : `${tool} of ${shown(file)}`)
     const targets = bash ? shellTargets(cmd, { areas: true }) : callTargets()
     for (const t of targets) {
         // as named, by the links of the nearest folder that exists, and, with a "..", name by name as the system opens it
         const kernel = t.from && HAS_PARENT.test(t.from[1]) ? [kernelPath(...t.from)] : []
         for (const p of [t.abs, realTarget(t.abs).real, ...kernel]) {
             const area = areaOf(p, areas, open, { platform, folder: t.folder === true })
-            if (area) return refuseArea(`${what(t.abs)}, in ${shown(area.path)}, a protected area (${area.id})`, area.id)
-            if (gitFileOf(p, { platform })) return refuseArea(`${what(t.abs)}, a hook or the config of a git repository`, "git-files")
+            if (area) return refuseArea(`${what(t.abs, t.link)}, in ${shown(area.path)}, a protected area (${area.id})`, area.id)
+            if (gitFileOf(p, { platform })) return refuseArea(`${what(t.abs, t.link)}, a hook or the config of a git repository`, "git-files")
         }
     }
     if (!bash) return

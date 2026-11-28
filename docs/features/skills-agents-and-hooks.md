@@ -376,13 +376,15 @@ access included, where worfy's approval policy sees no request), the guard stops
 - `.git/hooks/` and `.git/config` of any repository, written directly (`git-files`); `git config …` goes as before;
 - a command that changes the settings of the OS or of an app (`sudo`, `su`, `doas`, `launchctl`, `security`, `pfctl`,
   `socketfilterfw`, `netsh`, `reg`, `crontab`; `defaults`, `schtasks` and `networksetup` past their reads), also behind
-  `env`, `nohup`, `xargs`, `timeout` and in a shell's `-c` script (`os-settings`);
+  `env`, `nohup`, `xargs`, `timeout` and in a shell's `-c` script, `-lc` and `-ec` too (`os-settings`);
 - a download run by a shell or an interpreter: `curl … | sh`, `wget … | python3`, `sh -c "$(curl …)"`, `bash <(curl …)`
   (`run-download`); a download saved to a file, or read by `jq`, goes on.
 
 A path counts as named, through the links of its nearest folder that exists, and, with a `..`, name by name as the system
-opens it; each area counts by its real path too. A folder removed or extracted into (`rm -rf ~`, `tar -x -C ~`) above an
-area counts. Letter case is ignored on Windows and macOS, and a Git Bash path (`/c/…`) reads as `C:/…`.
+opens it; each area and each open place counts by its real path too. A folder removed or extracted into (`rm -rf ~`,
+`tar -x -C ~`, `unzip -d ~`) above an area counts, and so does a link made to an area or to a folder above one
+(`ln -s ~/.claude /tmp/x`), refused at the `ln`. The file of `curl -o` and `wget -O` and the folder of `curl --output-dir`
+and `wget -P` count as writes. Letter case is ignored on Windows and macOS, and a Git Bash path (`/c/…`) reads as `C:/…`.
 
 Who is stopped how: a Session no person is at (worfy sets `WORFY_UNATTENDED=1` for it) and every Codex Session get a
 refusal, since Codex takes no `ask` from a hook; a manual Claude Code Session gets `ask`, which Claude Code puts to the

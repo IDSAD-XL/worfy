@@ -187,3 +187,19 @@ Windows verdict.
 - После rebase на Ticket 09 (Health запускает contract set): `test/unit/harness-claude-health.test.ts` ждал «6 of 6» — теперь
   число case-ов берётся из `CONTRACT_CASES.length`, а e2e `test/e2e/health-harness-claude.spec.ts` ждёт «n of n checks»;
   case-ы 7 и 8 этого Ticket-а их не ломают.
+- Review, раунд 2 (REJECTED, один med), исправлено:
+  - med: `withRealPaths` добавлял папку данных worfy по реальному пути, а исключение `TMPDIR` оставалось только по имени. На
+    macOS (`/tmp` и `/var/folders` — ссылки на `/private/…`) запись в `TMPDIR` unattended Session-а Autopilot-а была бы
+    отказана. Теперь `openPlaces` берёт `TMPDIR` и по реальному пути (`realOf`). Test с папкой, названной через ссылку (не
+    через `pwd -P`): `TMPDIR`, Card-ы и память открыты под обоими именами, настройки данных и `~/.claude` отказаны под
+    обоими; без правки — 2 красных.
+  - low: флаги shell-а вместе с `c` (`bash -lc`, `bash -ec`) читаются как `-c`, и в правиле `os-settings`, и в
+    `run-download` (`curl … | bash -lc '…'` — не исполнение входа).
+  - low: `ln -s` и `ln`, цель которых в области или над ней, отказаны на самом `ln` (`ln -s ~/.claude /tmp/N && echo x >
+    /tmp/N/settings.json`, `ln -s ~`, жёсткая ссылка на `~/.npmrc`); относительная цель символьной ссылки читается от
+    папки ссылки.
+  - low: `docs/features/harness.md` — Codex отказывает там, где ручную Session Claude Code спрашивают, по всем правилам
+    раздела 5, а не по одному.
+  - необязательное: `curl --output-dir`, `wget -P` и `unzip -d` считаются записью. Мутант каждой правки раунда красный.
+  - Принятый лексический долг: `cd -P` и физический переход `cd` (guard следует логическому `cd`, как shell по
+    умолчанию), а также `cd <область> && curl -O …` (имя файла даёт сервер, guard его не знает).

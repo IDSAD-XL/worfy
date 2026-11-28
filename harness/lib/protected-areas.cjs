@@ -24,13 +24,14 @@
 //                                   the areas and, after them, each area by its real path when that differs
 //                                   (realOf: the guard's own reading of links), as roots.ts keeps realHard: a
 //                                   ~/.zshrc linked into a dotfiles folder is protected by its real path too
-//   openPlaces(areas, { env, platform })
+//   openPlaces(areas, { env, platform, realOf })
 //                                   the patterns inside the areas that stay open (`*` is one folder): the memory and
 //                                   the plans Claude Code has a Session write with Write and Edit
 //                                   (<home>/.claude/projects/*/memory, <home>/.claude/plans; spike 01 of the
 //                                   worfy-harness-guarantees epic), the Cards folder of each Project
-//                                   (<worfy data>/*/cards), and TMPDIR when it lies below an area (the Run's
-//                                   temporary folder worfy gives an unattended Session is in its data folder)
+//                                   (<worfy data>/*/cards), and TMPDIR, as named and by realOf, when it lies below
+//                                   an area (the Run's temporary folder worfy gives an unattended Session is in its
+//                                   data folder)
 //   areaOf(file, areas, open, { platform, folder })
 //                                   the area ({ id, path }) an absolute path writes into, or null: inside an area and
 //                                   not inside an open place, the most specific area (worfy-harness inside .claude);
@@ -142,7 +143,7 @@ function withRealPaths(areas, realOf, platform = process.platform) {
     return out
 }
 
-function openPlaces(areas, { env = process.env, platform = process.platform } = {}) {
+function openPlaces(areas, { env = process.env, platform = process.platform, realOf = null } = {}) {
     const out = []
     for (const a of areas) {
         if (a.id === "claude-home") out.push(join(a.path, "projects/*/memory"), join(a.path, "plans"))
@@ -150,8 +151,15 @@ function openPlaces(areas, { env = process.env, platform = process.platform } = 
     }
     // The Session's own temporary folder, when it lies below an area: worfy gives an unattended Session
     // <worfy data>/autopilot-tmp/<run> as TMPDIR (run-approval.ts, runTempsDir).
-    const tmp = keyOf(env.TMPDIR, platform)
-    if (tmp !== null && areas.some((a) => { const k = keyOf(a.path, platform); return k !== null && k !== tmp && within(tmp, k) })) out.push(tmp)
+    // It counts as named and by its real path, as the areas do (withRealPaths): /tmp and /var/folders are links on macOS.
+    let real = null
+    try {
+        real = realOf && env.TMPDIR ? realOf(env.TMPDIR) : null
+    } catch {
+        // no real path: the folder counts as named
+    }
+    for (const tmp of new Set([keyOf(env.TMPDIR, platform), keyOf(real, platform)]))
+        if (tmp !== null && areas.some((a) => { const k = keyOf(a.path, platform); return k !== null && k !== tmp && within(tmp, k) })) out.push(tmp)
     return out.map((p) => keyOf(p, platform)).filter(Boolean)
 }
 

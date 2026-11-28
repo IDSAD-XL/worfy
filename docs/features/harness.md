@@ -415,8 +415,9 @@ worfy's own decision, Ticket and Wave numbers.
 
 Codex runs the same plugin with the same `hooks/hooks.json`; there is no second set of hooks. A hook tells Codex from
 Claude Code by its input: Codex adds `turn_id` to the events of a turn, and its transcript is a `rollout-*.jsonl` file. The
-workflow keeps the guarantees it has on Claude Code, each by a mechanism Codex has, and no stricter but in one place: a
-write into a protected area is refused on Codex where Claude Code asks the person in a manual Session:
+workflow keeps the guarantees it has on Claude Code, each by a mechanism Codex has, and no stricter but in one place: the
+protected areas of the guard (a write into an area, into `.git/hooks/` or `.git/config`, an OS settings command, a
+download run by a shell) are refused on Codex in every Session, where Claude Code asks the person in a manual one:
 
 | Guarantee | On Codex |
 |---|---|
