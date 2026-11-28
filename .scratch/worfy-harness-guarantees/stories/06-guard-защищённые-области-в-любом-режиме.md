@@ -13,7 +13,7 @@ Hard deny Approval policy судит только запросы разреше�
 
 ## 2. Один список областей и что в нём открыто
 
-Code: `harness/lib/protected-areas.cjs:125-136` · key lines: 128, 129, 133
+Code: `harness/lib/protected-areas.cjs:145-156` · key lines: 148, 149, 153
 
 ```js
 function openPlaces(areas, { env = process.env, platform = process.platform } = {}) {
@@ -44,7 +44,7 @@ function openPlaces(areas, { env = process.env, platform = process.platform } = 
 
 ## 3. Кому отказ, кому вопрос
 
-Code: `harness/hooks/guard.mjs:1530-1537` · key lines: 1535, 1536
+Code: `harness/hooks/guard.mjs:1589-1596` · key lines: 1594, 1595
 
 ```js
 let asked = null
@@ -69,17 +69,21 @@ const refuseArea = (what, rule) => {
 
 ## 4. Раздел 5: цели записи, `.git`, команды
 
-Code: `harness/hooks/guard.mjs:1607-1627` · key lines: 1614, 1615, 1617, 1624, 1626
+Code: `harness/hooks/guard.mjs:1671-1695` · key lines: 1675, 1678, 1681, 1683, 1685, 1691, 1694
 
 ```js
 function protectedSection() {
     const platform = process.platform
-    const areas = protectedAreas({ env: process.env, platform, homedir: os.homedir(), harnessHome: harnessHomeOf(cwdOf(), process.env) })
+    // each area also by its real path: a ~/.zshrc linked into a dotfiles folder is written there under its real name
+    const named = protectedAreas({ env: process.env, platform, homedir: os.homedir(), harnessHome: harnessHomeOf(cwdOf(), process.env) })
+    const areas = withRealPaths(named, (p) => realTarget(p).real, platform)
     const open = openPlaces(areas, { env: process.env, platform })
     const what = (file) => (bash ? `This command writes or removes ${shown(file)}` : `${tool} of ${shown(file)}`)
-    const targets = bash ? shellTargets(cmd, { mkdir: true }) : callTargets()
+    const targets = bash ? shellTargets(cmd, { areas: true }) : callTargets()
     for (const t of targets) {
-        for (const p of [t.abs, realTarget(t.abs).real]) {
+        // as named, by the links of the nearest folder that exists, and, with a "..", name by name as the system opens it
+        const kernel = t.from && HAS_PARENT.test(t.from[1]) ? [kernelPath(...t.from)] : []
+        for (const p of [t.abs, realTarget(t.abs).real, ...kernel]) {
             const area = areaOf(p, areas, open, { platform, folder: t.folder === true })
             if (area) return refuseArea(`${what(t.abs)}, in ${shown(area.path)}, a protected area (${area.id})`, area.id)
             if (gitFileOf(p, { platform })) return refuseArea(`${what(t.abs)}, a hook or the config of a git repository`, "git-files")
@@ -95,8 +99,10 @@ function protectedSection() {
 }
 ```
 
-- Что делает: каждая цель записи Bash (с `mkdir`), Edit, Write, MultiEdit, NotebookEdit и `apply_patch` сверяется с
-  областями как названа и через ссылки; затем `.git/hooks/`, `.git/config`; для Bash — `os-settings` и `run-download`.
+- Что делает: каждая цель записи Bash (с `mkdir`, `curl -o`, `wget -O`, `tar -x -C`), Edit, Write, MultiEdit,
+  NotebookEdit и `apply_patch` сверяется с областями (и с их реальными путями, `withRealPaths`) как названа, через ссылки
+  ближайшей существующей папки и, если в пути есть `..`, по одному имени, как его открывает система (`kernelPath`: ссылка
+  раньше `..` за ней); затем `.git/hooks/`, `.git/config`; для Bash — `os-settings` и `run-download`.
 - Почему здесь: Ticket называет новый раздел после раздела Ticket-а 03 в том же файле; цели записи берутся теми же
   `shellTargets` и `callTargets`, что у раздела 4.
 - Без него: ни одного отказа по областям; mutation testing: снятие любой проверки краснит от 1 до 27 case-ов.
@@ -106,7 +112,7 @@ function protectedSection() {
 
 ## 5. Сбой пропускает, `ask` ждёт раздел 3
 
-Code: `harness/hooks/guard.mjs:1630-1641` · key lines: 1632, 1635, 1637, 1638
+Code: `harness/hooks/guard.mjs:1698-1709` · key lines: 1700, 1703, 1705, 1706
 
 ```js
 // as bad as one that misses.
@@ -157,7 +163,7 @@ export function guardVariables(unattended: boolean, env: Readonly<Record<string,
 
 ## 7. Одна таблица, записанные расхождения
 
-Code: `test/contract/guard-policy-parity.test.ts:211-225` · key lines: 215, 222, 223
+Code: `test/contract/guard-policy-parity.test.ts:212-226` · key lines: 216, 223, 224
 
 ```ts
     // the rows where the two differ on purpose
@@ -189,23 +195,26 @@ Code: `test/contract/guard-policy-parity.test.ts:211-225` · key lines: 215, 222
 
 ## 8. Как проверено
 
-- `bash harness/hooks/tests/guard-areas.test.sh` — exit 1 на старом guard-е (126 из 170 красные), exit 0 после (172 из 172).
+- `bash harness/hooks/tests/guard-areas.test.sh` — exit 1 на старом guard-е (126 из 170 красные), exit 0 после (198 из 198
+  после раунда review: ссылка и `..`, `-c` script, обёртки, `curl -o`, `tar -C`, реальные пути областей; мутант каждой
+  правки раунда краснит от 1 до 4 case-ов).
 - `guard-verification`, `guard-silent`, `rules-hooks`, `calls`, `session-hooks` — exit 0.
 - `test/contract/guard-policy-parity.test.ts`, `test/contract/harness-guarantees.test.ts` (case-ы 7 и 8 на binary SDK со
   stand-in-ом), `test/contract/codex-session.test.ts` — exit 0.
 - Mutation testing через `HOOKS_DIR`: 13 мутаций, каждая краснит хотя бы один case.
-- `pnpm lint`, `pnpm typecheck` — exit 0. `pnpm test` на этом Mac — exit 1: красные только test-ы file watcher-а
-  (`docs`, `cards-watch-edits`, `workflow-reader`, `workflow-read-from-main` и др.; известная проблема `fseventsd`),
-  `cards-watch-edits` красный и в одиночку, хотя зовёт только `fs.watch`. Остальное и Windows с Git Bash решает CI.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; gate fast — exit 0 (`[gate] green`). Windows и Git Bash — CI.
 
 ## Проверить себя
 
 1. Почему ручная Session Codex получает отказ, а ручная Session Claude Code — вопрос?
    - Ответ: Codex не принимает `ask` от hook-а — hook считается упавшим, и вызов прошёл бы; Claude Code спрашивает человека.
-   - Строки: `harness/hooks/guard.mjs:1535-1536`
+   - Строки: `harness/hooks/guard.mjs:1594-1595`
 2. Почему временный файл Autopilot-а в `$TMPDIR` не отказан, хотя лежит в папке данных worfy?
    - Ответ: `TMPDIR` Session-а внутри области — открытое место; unattended Session получает его в `autopilot-tmp`.
-   - Строки: `harness/lib/protected-areas.cjs:131-133`
+   - Строки: `harness/lib/protected-areas.cjs:151-153`
 3. Почему `ask` выдаётся только в конце скрипта?
    - Ответ: отказ раздела 3 (следы Silent mode) должен победить вопрос, иначе разрешённый вызов прошёл бы без проверки.
-   - Строки: `harness/hooks/guard.mjs:1635-1640`
+   - Строки: `harness/hooks/guard.mjs:1703-1708`
+4. Почему `echo x > /tmp/L/../settings.json` отказан, если `/tmp/L` — ссылка на `~/.claude/plugins`?
+   - Ответ: система идёт по ссылке раньше `..`, так что файл — `~/.claude/settings.json`; `kernelPath` читает путь так же.
+   - Строки: `harness/hooks/guard.mjs:1681-1683`

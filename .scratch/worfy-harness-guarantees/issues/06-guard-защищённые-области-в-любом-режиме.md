@@ -85,19 +85,20 @@ Windows verdict.
 
 - [ ] Запись и удаление в защищённых областях отказаны в `bypassPermissions` и в Codex Full access; `.git/hooks/` и
       `.git/config` — тоже (shell test-ы, красный на старом коде).
-  - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0 (172 passed; exit 1 with 126 failed on the old guard) · mac - · c31b217f294883afcb0b7fced0560822969b113f
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0 (198 passed; exit 1 with 126 failed on the old guard) · mac - · a107c4175c2c9f43f655eba73f7521066ddbd258
 - [ ] Чтение правил Harness, память Claude Code, файлы Session по spike-у 01 и папка Card-ов открыты.
-  - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0 (open places and reads) · mac - · c31b217f294883afcb0b7fced0560822969b113f
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0 (open places and reads) · mac - · a107c4175c2c9f43f655eba73f7521066ddbd258
 - [ ] Ручные Session-ы — по Q2 (в): unattended — отказ; ручная — `ask` или отказ по ответу spike-а 01, ветка названа в
       «Итог».
-  - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0 (Q2 branch (в): unattended deny, manual ask, Codex deny) · mac - · c31b217f294883afcb0b7fced0560822969b113f
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-areas.test.sh` exit 0 (Q2 branch (в): unattended deny, manual ask, Codex deny) · mac - · a107c4175c2c9f43f655eba73f7521066ddbd258
 - [ ] Contract test: области и id правил guard-а равны `roots.ts` и `policy.ts`; таблица команд даёт одно hard-решение
       в `shell.ts` и guard-е, расхождение с lease записано.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/guard-policy-parity.test.ts` exit 0 · mac - · c31b217f294883afcb0b7fced0560822969b113f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/guard-policy-parity.test.ts` exit 0 · mac - · a107c4175c2c9f43f655eba73f7521066ddbd258
 - [ ] Contract set Ticket-а 08 получил case-ы области `~/.claude` и правила Ticket-а 03.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-guarantees.test.ts` exit 0 · mac - · c31b217f294883afcb0b7fced0560822969b113f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-guarantees.test.ts` exit 0 · mac - · a107c4175c2c9f43f655eba73f7521066ddbd258
 - [ ] Mutation testing reviewer-а: снятие каждого нового правила deny краснит хотя бы один test.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
+  - evidence: gate pass · `gate fast` exit 0 (pnpm lint, typecheck, test) · mac - · a107c4175c2c9f43f655eba73f7521066ddbd258
 
 ## Итог
 
@@ -135,7 +136,7 @@ Windows verdict.
   `bash <(curl …)`, `eval "$(curl …)"`.
 - Contract test `test/contract/guard-policy-parity.test.ts`: области и id guard-а равны `rootsOf` (`roots.ts`) на linux,
   darwin и win32; id guard-а — id `HARD_HINTS`, а каждое hard-правило политики либо у guard-а, либо в списке «оставлено
-  политике» (корни Run-а и правила git push/веток — раздел merge Ticket-а 05). Таблица из 36 команд идёт через `judge`
+  политике» (корни Run-а и правила git push/веток — раздел merge Ticket-а 05). Таблица из 38 команд идёт через `judge`
   (парсер `shell.ts`) и через процесс guard-а. Записанные расхождения — три, не одно:
   - `--force-with-lease`: политика — `git-force-push`, guard пропускает (lease в ветку PR, Ticket 05);
   - `cat ~/.ssh/id_demo`: политика отказывает чтению секрета, guard чтение не отказывает (spec, «Решение», 3);
@@ -161,3 +162,25 @@ Windows verdict.
   защищены (политика их тоже не знает). Tool PowerShell Claude Code на Windows matcher не видит. Память Claude Code открыта
   (spec, «Риски»). Windows-ветки shell test-а (`%APPDATA%`, путь Git Bash, обратные слэши) идут только в Git Bash на ПК;
   чтение путей win32 модулем проверено на любой системе — Windows verdict даёт CI.
+- Review, раунд 1 (REJECTED, три med), исправлено:
+  - med, ссылка и `..`: guard сворачивал `..` как текст, а система сначала идёт по ссылке (`ln -s ~/.claude/plugins /tmp/L`,
+    затем `echo x > /tmp/L/../settings.json` или `cd /tmp/L && echo x > ../settings.json` писали `~/.claude/settings.json`).
+    Теперь путь с `..` читается ещё и по одному имени, как его открывает система (`kernelPath` в `guard.mjs`), для shell,
+    file tools и `apply_patch`. Test-ы: обе формы, Write и ссылка на открытую папку памяти; без правки — 4 красных.
+  - med, `-c` script у `os-settings`: в списке test-а теперь `bash -c "sudo true"` и `sh -c "defaults write com.x k 1"`;
+    мутант `depth === 0` → `false` даёт 2 красных.
+  - med, `docs/features/skills-agents-and-hooks.md`: строка hook-а `guard.mjs` и раздел «Protected areas» — области,
+    `.git/hooks` и `.git/config`, `os-settings`, `run-download`, отказ unattended и Codex против `ask` ручной Session
+    Claude Code, открытые места.
+  - low: `shellTargets` пропускает те же обёртки, что и правило `os-settings` (`timeout`, `xargs`…); раздел 5 считает
+    записью файл `curl -o` и `wget -O` и папку `tar -x -C`; каждая область берётся и по реальному пути (`withRealPaths`,
+    как `realHard` в `roots.ts`): `~/.zshrc`-ссылка в папку dotfiles защищена и там. Мутант каждого — красный.
+  - low: `OS_SETTINGS`, `OS_SETTINGS_SOME` и `DEFAULTS_READS` из `policy.ts` экспортированы, parity test сравнивает
+    списки в обе стороны (программа только в политике — красный); guard читает `OS_SETTINGS_SOME` (`readsOnly`).
+  - low: test, что case-ы 7 и 8 в `CONTRACT_CASES`; allow-test-ы `curl … | python3 script.py` и `curl … | sh -c '…'`;
+    test unattended Session Codex с Epic-ом.
+  - low, тексты: `docs/features/vendors.md` (Full access с hook-ами Harness), `docs/features/harness.md` (Codex отказывает
+    там, где Claude Code спрашивает; Card-ы открыты), шапка `protected-areas.cjs` и `harness/lib/README.md` (ручная
+    Session спрашивается), 38 команд в таблице.
+  - Не сделано: `~/.claude.json` в областях (необязательный пункт). В политике `claude-home` отказывает и чтению, так что
+    добавить файл в `HOME_AREAS` `roots.ts` — значит изменить поведение approval policy; это решение не этого Ticket-а.
