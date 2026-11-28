@@ -17,6 +17,9 @@ import {
 } from '../../src/main/first-run/harness-claude'
 import { removeTestTree } from '../remove'
 
+/** The number of cases in the contract set: a ticket that adds one does not touch these rows. */
+const ALL = CONTRACT_CASES.length
+
 // worfy-harness-guarantees ticket 09: the Health rows "Harness on Claude Code" — the contract set of ticket 08 on
 // worfy's copy of Claude Code and on the terminal's, once per pair of a Claude Code version and a Harness version,
 // the answer kept in worfy's data folder, "Run again" running it anew. The set itself is a stub here: no process.
@@ -66,7 +69,7 @@ describe('Health: Harness on Claude Code — once per pair of versions', () => {
     expect(runSet).toHaveBeenCalledTimes(1)
     expect(runSet).toHaveBeenCalledWith('/opt/claude-2.1.322', '/opt/harness', 'worfy', expect.any(AbortSignal))
     expect(first).toMatchObject({ id: 'harness-claude', title: 'Harness on Claude Code', status: 'ok', severity: 'non-critical' })
-    expect(first?.detail).toMatch(/^2\.1\.322 \(worfy\) · 6 of 6 checks · Nov 14, 10:02$/)
+    expect(first?.detail).toBe(`2.1.322 (worfy) · ${ALL} of ${ALL} checks · Nov 14, 10:02`)
     expect(second).toEqual(first)
   })
 
@@ -137,7 +140,7 @@ describe('Health: Harness on Claude Code — the row', () => {
       outcomes: passedAll().map((each): CaseOutcome => (each.id === 'guard-reset-hard' || each.id === 'stop-holds-on-red' ? { ...each, status: 'failed', reason: 'missing' } : each)),
       warnings: [],
     })
-    expect((await check().row('worfy'))?.detail).toBe('2.1.322 (worfy) · 2 of 6 checks failed: guard-reset-hard, stop-holds-on-red')
+    expect((await check().row('worfy'))?.detail).toBe(`2.1.322 (worfy) · 2 of ${ALL} checks failed: guard-reset-hard, stop-holds-on-red`)
   })
 
   it('"could not run" is its own text and status: a case that did not run says nothing about the Harness, so the row is not red', async () => {
@@ -161,7 +164,7 @@ describe('Health: Harness on Claude Code — the row', () => {
     answer = () => ({ outcomes: passedAll(), warnings: ['worfy engine-range-exempt: requires claude-code >=9.0.0'] })
     const row = await check().row('terminal')
     expect(row?.status).toBe('warn')
-    expect(row?.detail).toBe('2.1.330 (terminal) · 6 of 6 checks · 1 plugin warning')
+    expect(row?.detail).toBe(`2.1.330 (terminal) · ${ALL} of ${ALL} checks · 1 plugin warning`)
     expect(row?.hint).toContain('worfy engine-range-exempt: requires claude-code >=9.0.0')
     expect(row?.details).toContain('plugin warning: worfy engine-range-exempt: requires claude-code >=9.0.0')
   })
@@ -301,7 +304,7 @@ describe('Health: Harness on Claude Code — live rows, the stop and the cache',
     ])
     finish()
     finish({ outcomes: withOutcome('guard-reset-hard', { status: 'failed', reason: 'the edit was wiped' }), warnings: [] })
-    await vi.waitFor(() => expect(events.at(-1)).toEqual(['harness-claude:ok:6 of 6 checks', 'harness-claude-terminal:fail:guard-reset-hard: the edit was wiped']))
+    await vi.waitFor(() => expect(events.at(-1)).toEqual([`harness-claude:ok:${ALL} of ${ALL} checks`, 'harness-claude-terminal:fail:guard-reset-hard: the edit was wiped']))
     expect(health.current()?.checks.every((each) => each.opensFirstRun === false)).toBe(true)
     // A second network check with the answers known runs nothing and waits for nothing.
     await health.checkNetwork()

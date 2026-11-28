@@ -184,3 +184,5 @@ Windows verdict.
     Session спрашивается), 38 команд в таблице.
   - Не сделано: `~/.claude.json` в областях (необязательный пункт). В политике `claude-home` отказывает и чтению, так что
     добавить файл в `HOME_AREAS` `roots.ts` — значит изменить поведение approval policy; это решение не этого Ticket-а.
+- После rebase на Ticket 09 (Health запускает contract set): `test/unit/harness-claude-health.test.ts` ждал «6 of 6» — теперь
+  число case-ов берётся из `CONTRACT_CASES.length`, case-ы 7 и 8 этого Ticket-а его не ломают.
