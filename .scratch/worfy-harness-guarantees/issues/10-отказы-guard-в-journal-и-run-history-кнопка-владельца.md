@@ -92,11 +92,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Набросок функц�
   - evidence: test-run pass · `pnpm test test/unit/owner-mark.test.ts test/unit/pr-inbox-verification.test.tsx test/unit/pr-inbox-view.test.tsx test/contract/pr-inbox.test.ts` exit 0 · mac - · 4889d51aeac190ca59a10005c1772fd65786d3d6
   - evidence: test-run pass · `pnpm test test/unit/owner-mark.test.ts test/unit/pr-inbox-verification.test.tsx test/unit/pr-inbox-view.test.tsx test/contract/pr-inbox.test.ts` exit 0 · mac - · ed296dd16c0421930f73eaf657abb474563e7ffc
   - evidence: test-run pass · `pnpm test test/unit/owner-mark.test.ts test/unit/pr-inbox-verification.test.tsx test/unit/pr-inbox-view.test.tsx` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
+  - evidence: test-run pass · `pnpm test test/unit/owner-mark.test.ts test/unit/pr-inbox-verification.test.tsx test/unit/verification-paths.test.ts` exit 0 · mac - · a7ff48d933f4d5687714f94b8069ea58938ab7ab
 - [ ] `land` ждёт отметки `owner` у PR, который расширяет trail на путь проверки (shell test).
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · 4889d51aeac190ca59a10005c1772fd65786d3d6
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
+  - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · a7ff48d933f4d5687714f94b8069ea58938ab7ab
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
   - evidence: gate pass · `gate fast` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
+  - evidence: gate pass · `gate fast` exit 0 · mac - · a7ff48d933f4d5687714f94b8069ea58938ab7ab
 
 ## Итог
 
