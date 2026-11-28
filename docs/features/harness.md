@@ -415,13 +415,14 @@ worfy's own decision, Ticket and Wave numbers.
 
 Codex runs the same plugin with the same `hooks/hooks.json`; there is no second set of hooks. A hook tells Codex from
 Claude Code by its input: Codex adds `turn_id` to the events of a turn, and its transcript is a `rollout-*.jsonl` file. The
-workflow keeps the guarantees it has on Claude Code, no stricter, each by a mechanism Codex has:
+workflow keeps the guarantees it has on Claude Code, each by a mechanism Codex has, and no stricter but in one place: a
+write into a protected area is refused on Codex where Claude Code asks the person in a manual Session:
 
 | Guarantee | On Codex |
 |---|---|
 | The gate before the work ends | Codex has no `TaskCompleted` or `TeammateIdle`. On `Stop` and `SubagentStop` in a registered Project, `stop.mjs` runs `gate.mjs fast` itself and holds the turn while it is red; Codex goes on with the reason. A `Stop` in the main checkout, not in a linked worktree, runs no gate and is held only by the red marker an earlier run left |
 | A read-only reviewer and scout | The Bash guard refuses `apply_patch`, Codex's file edit, to `worfy-reviewer` and `worfy-scout`; their shell commands go through the Bash rules |
-| The Bash guard | The same `guard.mjs` on `Bash\|apply_patch`. Input typed into an open shell runs no hook, so an agent `worfy-*` may not start an interactive shell, interpreter or terminal multiplexer. A Subagent's `apply_patch` of a verification path outside the trail of its Ticket is refused, as `Edit` and `Write` are on Claude Code. A write or a removal in a protected area (`~/.claude`, `~/.codex`, the secrets and shell rc files of the home folder, worfy's data folder, the Harness home), a write into `.git/hooks/` or `.git/config`, a command that changes the settings of the OS and a downloaded script piped into a shell are refused in any Codex Session, Full access too: Codex takes no `ask` from a hook, so there is no question to put to the user |
+| The Bash guard | The same `guard.mjs` on `Bash\|apply_patch`. Input typed into an open shell runs no hook, so an agent `worfy-*` may not start an interactive shell, interpreter or terminal multiplexer. A Subagent's `apply_patch` of a verification path outside the trail of its Ticket is refused, as `Edit` and `Write` are on Claude Code. A write or a removal in a protected area (`~/.claude`, `~/.codex`, the secrets and shell rc files of the home folder, worfy's data folder but its Card folders, the Harness home), a write into `.git/hooks/` or `.git/config`, a command that changes the settings of the OS and a downloaded script piped into a shell are refused in any Codex Session, Full access too: Codex takes no `ask` from a hook, so there is no question to put to the user |
 | Rules at the start | `SessionStart` and `SubagentStart`, the same events |
 | Session bookkeeping | `SessionEnd`, which Codex gives 3 s at most |
 | Review verdicts | The same scripts and `gh`. A Codex hook cannot set a Session's environment, so worfy puts `GH_TOKEN` of the Profile's `github.account` into the environment of the Codex process of the Session |

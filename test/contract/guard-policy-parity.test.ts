@@ -13,7 +13,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { HARD_HINTS, judge, type PolicyContext } from '../../src/main/agent/auto-approve/policy'
+import { DEFAULTS_READS, HARD_HINTS, judge, OS_SETTINGS, OS_SETTINGS_SOME, type PolicyContext } from '../../src/main/agent/auto-approve/policy'
 import { recordRoots, rootsOf, type RootsInput } from '../../src/main/agent/auto-approve/roots'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -25,6 +25,7 @@ interface ProtectedAreas {
   GIT_FILES_ID: string
   OS_SETTINGS: readonly string[]
   OS_SETTINGS_SOME: readonly string[]
+  DEFAULTS_READS: readonly string[]
   keyOf(file: string, platform: NodeJS.Platform): string | null
   protectedAreas(input: { env: Record<string, string>; platform: NodeJS.Platform; homedir: string; harnessHome: string }): Array<{ id: string; path: string }>
 }
@@ -234,6 +235,12 @@ describe('one table of commands, one hard decision in the policy and in the guar
     const got = table().map((row) => ({ command: row.command, policy: policyHard(row.command), guard: guardHard(row.command) }))
     const want = table().map((row) => ({ command: row.command, policy: row.differs ? row.differs.policy : row.hard, guard: row.differs ? row.differs.guard : row.hard }))
     expect(got).toEqual(want)
+  })
+
+  it('has the os-settings programs of the policy, no more and no fewer, and its reads of defaults', () => {
+    expect(areasLib.OS_SETTINGS).toEqual([...OS_SETTINGS])
+    expect(areasLib.OS_SETTINGS_SOME).toEqual([...OS_SETTINGS_SOME])
+    expect(areasLib.DEFAULTS_READS).toEqual([...DEFAULTS_READS])
   })
 
   it('names one row for each program of the guard\'s os-settings list, refused by both', () => {

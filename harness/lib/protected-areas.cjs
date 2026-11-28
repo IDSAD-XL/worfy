@@ -1,8 +1,9 @@
 // The protected areas of the guard hook (hooks/guard.mjs, section 5): the folders and files of the home folder that
 // hold secrets or settings, %APPDATA% on Windows, worfy's data folder and the Harness home — the hard-deny areas of
 // worfy's approval policy (roots.ts of its auto-approve module, HOME_AREAS and rootsOf), which judges only the
-// permission requests an agent makes, so none in bypassPermissions or in Codex's Full access. The guard refuses a
-// write or a removal there in any permission mode; a read is never refused (agents read the rules of the Harness under
+// permission requests an agent makes, so none in bypassPermissions or in Codex's Full access. The guard stops a
+// write or a removal there in any permission mode: a refusal in a Session no person is at and in Codex, a question
+// (`ask`) in a manual Claude Code Session. A read is never stopped (agents read the rules of the Harness under
 // ~/.claude/worfy-harness/projects/). The same list, by the same ids, is in roots.ts: test/contract/
 // guard-policy-parity.test.ts holds the two together, so a new area of one fails it until the other has it.
 //
@@ -19,6 +20,10 @@
 //                                   %APPDATA% (Windows), worfy's data folder (WORFY_GUARD_DATA_DIR, which worfy sets
 //                                   for the Sessions it starts when WORFY_DATA_DIR moved it, and both default folders
 //                                   of the platform, worfy and worfy-dev) and the Harness home
+//   withRealPaths(areas, realOf, platform)
+//                                   the areas and, after them, each area by its real path when that differs
+//                                   (realOf: the guard's own reading of links), as roots.ts keeps realHard: a
+//                                   ~/.zshrc linked into a dotfiles folder is protected by its real path too
 //   openPlaces(areas, { env, platform })
 //                                   the patterns inside the areas that stay open (`*` is one folder): the memory and
 //                                   the plans Claude Code has a Session write with Write and Edit
@@ -122,6 +127,21 @@ function dataFolders(env, platform, hs, appData) {
     return out
 }
 
+function withRealPaths(areas, realOf, platform = process.platform) {
+    const out = [...areas]
+    for (const a of areas) {
+        let real = null
+        try {
+            real = realOf(a.path)
+        } catch {
+            // no real path to add: the area counts as named
+        }
+        const k = keyOf(real, platform)
+        if (k !== null && !out.some((o) => o.id === a.id && keyOf(o.path, platform) === k)) out.push({ id: a.id, path: real })
+    }
+    return out
+}
+
 function openPlaces(areas, { env = process.env, platform = process.platform } = {}) {
     const out = []
     for (const a of areas) {
@@ -182,6 +202,7 @@ module.exports = {
     DEFAULTS_READS,
     keyOf,
     protectedAreas,
+    withRealPaths,
     openPlaces,
     areaOf,
     gitFileOf,

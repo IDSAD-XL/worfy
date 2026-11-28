@@ -71,7 +71,7 @@ one that blocked, failed or said something stays, as a hook of Claude Code does.
 | ------ | ----------- |
 | Read only | Codex reads files and asks before it edits a file or runs a command. |
 | Auto | Codex edits files and runs commands in the project folder; it asks before anything outside it. |
-| Full access | Codex edits any file and runs any command, with network access, without asking. |
+| Full access | Codex edits any file and runs any command, with network access, without asking. With the Harness's hooks approved, its guard still refuses a write into the protected areas of the home folder, `.git/hooks/` or `.git/config`, a command that changes the settings of the OS and a downloaded script run by a shell ([Skills, agents and hooks](skills-agents-and-hooks.md)). |
 
 A new Codex Session takes the saved choice in Codex's terms: Bypass permissions, the default, is Full access; Accept edits is
 Auto; Ask before tools and Plan only are Read only. Claude Code's `max` effort is the model's default. The choice is saved

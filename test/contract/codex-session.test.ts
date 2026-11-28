@@ -510,6 +510,11 @@ describe('a Codex Session: start and turns', () => {
     const manual = fake('turn')
     await (await live(manual)).until((event) => event.type === 'account', 'account')
     expect(manual.spawnedEnvs[0]?.WORFY_UNATTENDED).toBeUndefined()
+
+    // A Wave's Session (an Epic) keeps the guard's variables under the Epic's.
+    const wave = fake('turn')
+    await (await live(wave, { unattended: true, epic: 'ep-a' })).until((event) => event.type === 'account', 'account')
+    expect(wave.spawnedEnvs[0]).toMatchObject({ WORFY_UNATTENDED: '1', WORFY_GUARD_DATA_DIR: dataRoot(), WORFY_EPIC: 'ep-a' })
   })
 })
 

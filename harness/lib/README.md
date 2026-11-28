@@ -18,8 +18,9 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
 - `protected-areas.cjs` — the protected areas of the guard hook: the hard-deny areas of worfy's approval policy (the
   secrets and settings of the home folder, `%APPDATA%`, worfy's data folder, the Harness home) by the same ids, the places
   inside them that stay open (the memory and plans of Claude Code, the Cards folders, the Session's TMPDIR), the
-  `.git/hooks/` and `.git/config` check and the programs of the os-settings rule; `hooks/guard.mjs` refuses a write
-  there in any permission mode, and `test/contract/guard-policy-parity.test.ts` of the worfy repository holds the list
+  `.git/hooks/` and `.git/config` check and the programs of the os-settings rule; `hooks/guard.mjs` stops a write
+  there in any permission mode (a refusal in a Session no person is at and on Codex, `ask` in a manual Claude Code
+  Session), and `test/contract/guard-policy-parity.test.ts` of the worfy repository holds the list
   to the policy's.
 - `workflow-move.cjs` — the move of a project's workflow files between Full mode and Silent mode: the paths that
   move, the checks before it (clean trees, open PRs of the tickets' branches, Full mode for several repositories), the

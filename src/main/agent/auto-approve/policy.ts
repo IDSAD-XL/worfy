@@ -257,10 +257,11 @@ export const HINTS = {
 } as const
 
 // Programs that change the settings of the OS or of apps; `defaults`, `schtasks` and `networksetup` only
-// with a subcommand that writes.
-const OS_SETTINGS = new Set(['sudo', 'su', 'doas', 'launchctl', 'security', 'pfctl', 'socketfilterfw', 'netsh', 'reg', 'crontab'])
-const OS_SETTINGS_SOME = new Set(['defaults', 'schtasks', 'networksetup'])
-const DEFAULTS_READS = new Set(['read', 'read-type', 'domains', 'find', 'help'])
+// with a subcommand that writes. Exported for the guard of the Harness to compare its lists with
+// (test/contract/guard-policy-parity.test.ts).
+export const OS_SETTINGS: ReadonlySet<string> = new Set(['sudo', 'su', 'doas', 'launchctl', 'security', 'pfctl', 'socketfilterfw', 'netsh', 'reg', 'crontab'])
+export const OS_SETTINGS_SOME: ReadonlySet<string> = new Set(['defaults', 'schtasks', 'networksetup'])
+export const DEFAULTS_READS: ReadonlySet<string> = new Set(['read', 'read-type', 'domains', 'find', 'help'])
 const CHANGES_OWNER = new Set(['chmod', 'chown', 'chgrp'])
 
 interface Prepared {

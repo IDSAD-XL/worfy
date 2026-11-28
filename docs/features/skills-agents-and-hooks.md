@@ -254,7 +254,7 @@ Claude Code runs these commands on its events. The limit is in seconds.
 | `SubagentStart` | `inject-rules.mjs common` | 10 | The common rules, the language of reports and the user's rules |
 | `PreCompact` | `inject-rules.mjs compaction` | 10 | The instructions for the compaction summary, as plain text, in a main Session and in a Subagent; nothing on Codex |
 | `UserPromptSubmit` | `stage-lines.mjs` | 10 | In a Project that keeps Tickets, the `epic-status` lines of the Epics in play, for the Stage line of the status block: the Epic of the current branch (its line names the branch), then Epics with a claimed Ticket, then Epics of local Ticket branches, newest first, whose Ticket is not done; three lines at most. With none of these, the Epics that are not closed, those whose next Ticket is blocked last. Nothing in a Product Session or for a Subagent. When `bin/profile` or `epic-status` fails or takes over 2.5 s, nothing and one line on stderr; the slow one is killed |
-| `PreToolUse` on `Bash\|apply_patch\|Edit\|Write\|MultiEdit\|NotebookEdit` | `guard.mjs` | 30 | The guard. `apply_patch` is Codex's file edit, which Claude Code does not have: on Codex the guard refuses it to `worfy-reviewer` and `worfy-scout`. The file tools meet only the check of verification paths. Every file-tool call now starts node (about 30 ms); a Subagent's call also runs `git rev-parse` and `bin/profile` (about 110 ms in all) |
+| `PreToolUse` on `Bash\|apply_patch\|Edit\|Write\|MultiEdit\|NotebookEdit` | `guard.mjs` | 30 | The guard. `apply_patch` is Codex's file edit, which Claude Code does not have: on Codex the guard refuses it to `worfy-reviewer` and `worfy-scout`. The file tools meet the check of verification paths and the protected areas. Every file-tool call now starts node (about 30 ms); a Subagent's call also runs `git rev-parse` and `bin/profile` (about 110 ms in all) |
 | `PostToolUse`, `PostToolUseFailure` | `calls.mjs` | 5 | The call log, written only: the agent sees nothing and its call is not held. It keeps the last 20 calls of each agent (tool, a hash of the input, the outcome) in `<gate state>/calls/<owner>.jsonl`, where the owner is the Session, or the Session and the `agent_id` of a Subagent. When an agent repeats the same failed call, edits a file back and forth or repeats a pair of calls, it appends `would-hint` on the 3rd repeat and `would-deny` on the 4th to `calls/loops.jsonl` with the start of the command; CI waits (`gh pr checks`, `gh run watch`, `gh run view`) do not count. `bin/loop-log [--since <YYYY-MM-DD>]` prints the `would-deny` cases with their Vendor and `cases: N (revisit at 3)`. Logs older than 7 days are removed; `loops.jsonl` keeps its last 2000 lines. On Codex `PostToolUse` runs it too (a shell call's outcome there is its output, with no exit code, and does not count as a failure, so a repeated shell call there gives no case; `apply_patch` carries an exit code and counts); `PostToolUseFailure` is Claude Code's |
 | `TaskCompleted`, `TeammateIdle` | `gate.sh fast` | 900 | The [Gate](gate-and-github.md) |
 | `Stop` | `stop.mjs` | 900 | Holds the turn while the Gate is red, see the [Gate](gate-and-github.md). Under Claude Code it runs no checks and the limit is only a ceiling; on Codex it runs the Gate first, except in the main checkout of the Project |
@@ -328,7 +328,8 @@ line and goes on.
 Session counts as alive if it marked itself in the last 60 minutes (`WORKTREE_LOCK_TTL_MIN`), and `beat` stays silent
 while the set of Sessions has not changed.
 
-**The Bash guard.** It refuses a command and gives the reason, in three cases:
+**The Bash guard.** It refuses a command and gives the reason, in the three cases below; the protected areas, which
+the file tools meet too, are described after the verification paths:
 
 | Refused | Which commands |
 |---|---|
@@ -364,6 +365,32 @@ merge. Two kinds of Project are not checked yet: a Project of several repositori
 trail entries start with the repository's name, and a Profile without a `tickets.branch` template, where no branch names a
 Ticket. `land` still checks their PRs. A read that fails or runs out of the guard's 8 s budget (`bin/profile`, git, the
 trail) lets the call through, and so does a failure inside the check: `land` checks the PR at merge.
+
+**Protected areas.** On every call of every Session, in any permission mode (`bypassPermissions` and Codex's Full
+access included, where worfy's approval policy sees no request), the guard stops a write or a removal in:
+
+- the folders and files of the home folder that hold secrets or settings, the same list and ids as worfy's approval
+  policy: `~/.claude`, `~/.codex`, `~/.ssh`, `~/.gnupg`, `~/.config/gh`, `~/.gitconfig`, `~/.git-credentials`,
+  `~/.config/git`, `~/.npmrc`, `~/Library` and the shell's rc files; also `$XDG_CONFIG_HOME/gh` and `/git`, `%APPDATA%`
+  on Windows, worfy's data folder and the Harness home (rule ids by area, such as `claude-home` or `ssh`);
+- `.git/hooks/` and `.git/config` of any repository, written directly (`git-files`); `git config …` goes as before;
+- a command that changes the settings of the OS or of an app (`sudo`, `su`, `doas`, `launchctl`, `security`, `pfctl`,
+  `socketfilterfw`, `netsh`, `reg`, `crontab`; `defaults`, `schtasks` and `networksetup` past their reads), also behind
+  `env`, `nohup`, `xargs`, `timeout` and in a shell's `-c` script (`os-settings`);
+- a download run by a shell or an interpreter: `curl … | sh`, `wget … | python3`, `sh -c "$(curl …)"`, `bash <(curl …)`
+  (`run-download`); a download saved to a file, or read by `jq`, goes on.
+
+A path counts as named, through the links of its nearest folder that exists, and, with a `..`, name by name as the system
+opens it; each area counts by its real path too. A folder removed or extracted into (`rm -rf ~`, `tar -x -C ~`) above an
+area counts. Letter case is ignored on Windows and macOS, and a Git Bash path (`/c/…`) reads as `C:/…`.
+
+Who is stopped how: a Session no person is at (worfy sets `WORFY_UNATTENDED=1` for it) and every Codex Session get a
+refusal, since Codex takes no `ask` from a hook; a manual Claude Code Session gets `ask`, which Claude Code puts to the
+person even in `bypassPermissions`. An `ask` writes no line to the refusal log, and a refusal of the trace check wins over
+it. Open inside the areas: reads, Claude Code's memory (`~/.claude/projects/*/memory/`) and plans (`~/.claude/plans/`),
+the Card folders of each Project in worfy's data folder, and the Session's own `TMPDIR` when it lies in an area. The
+check is lexical, like that of verification paths: a script that writes a file itself, or a path behind a variable the
+guard does not read, passes. A failure inside the check lets the call through.
 
 **The refusal log.** With `WORFY_GUARD_LOG` set, each refusal appends one line of JSON to that file: the time, the rule
 id, the agent, the Ticket, the tool, the command cut to 200 characters, the Session and the folder. The format is in the
