@@ -150,3 +150,9 @@ Review, раунд 1 (PR #2390, REJECTED: две находки med, две low)
 - **Ошибка записи кэша (low).** Запись — в своём `try/catch`: строка показывает ответ, в log — одна строка
   предупреждения, следующий старт прогонит пару снова.
 - Каждый test новой логики проверен мутантом (копия файла в памяти, восстановление из неё): 17 мутантов, все красные.
+
+Review, раунд 2 (REJECTED: одна находка med):
+- **Подписка на `will-quit` без test-а (med).** `test/contract/harness-claude-quit-wiring.test.ts` грузит
+  `src/main/ipc/first-run.ts` с mock-ом `electron` (образец — `test/contract/update-harness-wiring.test.ts`) и
+  записанным `HarnessClaudeCheck`: listener `will-quit` вызывает `stop()` этого check-а один раз. Мутант — строка
+  `app.on('will-quit', () => harnessClaude.stop())` удалена — красный (`expected +0 to be 1`).
