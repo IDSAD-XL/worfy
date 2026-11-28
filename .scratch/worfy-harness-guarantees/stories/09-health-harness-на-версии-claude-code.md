@@ -140,7 +140,8 @@ export function showInHealth(check: HarnessClaudeCheck, health: Pick<HealthRepor
 
 - Что делает: строки набора — live rows Health (`registerLiveRows`): Health читает их при каждой сборке отчёта.
   Сетевая проверка Health только запускает `refresh()` и сразу отвечает `[]`; строка новой пары — «running the
-  checks…», готовый ответ уходит через `firstRun.reportChanged`.
+  checks…», готовый ответ уходит через `firstRun.reportChanged`, и список Health берёт его
+  (`followFirstRunReport` в `src/renderer/shell/first-run-store.ts`).
 - Почему здесь: `checkNetwork` ждёт все сетевые источники (`Promise.all`); набор — до 6 × 30 s на копию, и «Check
   again», «Use <login>» и строки GitHub access ждали бы его (review, раунд 1).
 - Без него: кнопки Health висели бы на «Checking…» до конца набора.
@@ -187,7 +188,7 @@ Code: `src/main/harness/contract/runner.ts:290-305` · key lines: 293, 301, 303,
 `pnpm test` локально красный только на test-ах watcher-а и тайм-аутах под нагрузкой, не в этом коде; verdict — CI.
 `test/unit/harness-claude-health.test.ts` был красным до кода (нет модуля); test кнопок в
 `test/unit/settings-health.test.tsx` красный на старом `FirstRunChecks.tsx`. Каждый test правок review проверен
-мутантом: 14 мутантов, все красные. Временный test (не в PR) прогнал `contractSetRun` на binary SDK 2.1.322 с
+мутантом: 17 мутантов, все красные. Временный test (не в PR) прогнал `contractSetRun` на binary SDK 2.1.322 с
 `harness/`: строка `ok`.
 
 ## Проверить себя
