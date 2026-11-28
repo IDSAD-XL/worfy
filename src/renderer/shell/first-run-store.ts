@@ -5,7 +5,7 @@ import { create } from 'zustand'
 import { failureReason } from '../../shared/ipc/channels'
 import type { FirstRunReport } from '../../shared/ipc/first-run'
 import { useAssistant } from '../assistant/useAssistant'
-import { invoke } from '../ipc'
+import { invoke, subscribe } from '../ipc'
 
 /**
  * The page the screen shows: the three concepts of worfy (FirstRunConcepts.tsx, worfy-onboarding
@@ -86,4 +86,26 @@ export function askAtStartup(): void {
     if (result.value.report !== null) useFirstRun.setState({ report: result.value.report })
     openOn(result.value.firstTime ? 'concepts' : 'checks')
   })
+}
+
+/**
+ * A change of the report main sends (`firstRun.reportChanged`) replaces the checks shown, while some are: rows that
+ * come after a check answered (worfy-harness-guarantees ticket 09: "Harness on Claude Code", which no check waits for)
+ * show without "Check again". Nothing shown — the screen and the Health section closed — takes nothing.
+ */
+export function acceptReportChanged(report: FirstRunReport): void {
+  if (useFirstRun.getState().report !== null) useFirstRun.setState({ report })
+}
+
+let following = false
+
+/** Follows `firstRun.reportChanged` for the checks shown; once per window load (main.tsx). */
+export function followFirstRunReport(): void {
+  if (following) return
+  following = true
+  try {
+    subscribe('firstRun.reportChanged', acceptReportChanged)
+  } catch (error) {
+    console.error('first run: cannot follow firstRun.reportChanged', error)
+  }
 }
