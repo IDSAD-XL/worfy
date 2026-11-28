@@ -3080,7 +3080,8 @@ describe('the guard\'s refusals in the Journal (worfy-harness-guarantees ticket 
     for (const line of denials(s)) expect(journalEventSchema.safeParse({ ...line, at: new Date().toISOString(), run: '2026-10-06T01-02-03-004Z-a1b2c3', project: PROJECT, epic: EPIC }).success).toBe(true)
     // the rest of the cut line, and nothing read twice
     appendFileSync(s.guardLog, `${refusal(new Date(), 'read-only-agent').slice('{"time":"'.length)}`)
-    s.emit({ type: 'background_tasks', tasks: [] } as unknown as AgentEvent)
+    // the end of a turn reads too
+    s.emit(result())
     await settle()
     expect(denials(s).map((line) => ('rule' in line ? line.rule : null))).toEqual(['uncommitted-work', 'verification-path', 'read-only-agent'])
   })

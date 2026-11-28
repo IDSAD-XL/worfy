@@ -8,9 +8,10 @@
 //   Verification paths: adds .github/workflows/ci.yml to the trail of worfy-x 07
 //   [Allow verification change]
 //
-// Nothing shows for a PR that needs no mark, on a Linked machine (the channels are local), or when the look failed —
-// that one says why in a muted line. A head that moved since the look is refused by main with the new head, and the
-// strip reads again.
+// Nothing shows for a PR that needs no mark (a click that finds it needs none any more hides the strip too) or on a Linked
+// machine (the channels are local). A look that failed, or a PR whose head is not in the Project's checkout yet (the look
+// fetches nothing), says so in a muted line, with no button. A head that moved since the look is refused by main, and the
+// strip shows the new head with main's reason beside the button.
 import { useEffect, useState } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { OwnerMarkLook } from '../../shared/ipc/pr-inbox'
@@ -55,6 +56,12 @@ export function VerificationChange({ projectId, repo, number, head, readOnly }: 
     return (
       <p className="w-pr-inbox-muted" data-testid="pr-inbox-verification-error">
         Verification paths could not be read: {error ?? look?.error}
+      </p>
+    )
+  if (typeof look?.unknown === 'string')
+    return (
+      <p className="w-pr-inbox-muted" data-testid="pr-inbox-verification-unknown">
+        Verification paths: not known yet — {look.unknown}
       </p>
     )
   if (look === null || look.needed !== true || typeof look.head !== 'string') return null

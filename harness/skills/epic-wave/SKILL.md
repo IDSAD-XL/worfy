@@ -545,9 +545,11 @@ verification path (`profile --field verification.paths`) outside the trail of it
 branch, and the implementer names the path in its report (`not_verified`). The orchestrator does
 not make the edit for it and does not tell it to go around the refusal. If the ticket really needs
 the path, it adds the path to the ticket's trail section — in Full mode in a documents PR to the base
-branch (such a PR changes the verification paths and `land` names it in its line), in Silent mode in
-the ticket file in the Workflow folder, where the guard and `land` read it — and, after that, tells
-the same implementer through `SendMessage` to continue: the guard and `land` read the trail at the
+branch, in Silent mode in the ticket file in the Workflow folder, where the guard and `land` read it — and,
+after that, tells the same implementer through `SendMessage` to continue. In Full mode that documents PR
+changes the verification paths: `land` merges it only with the owner's mark, the commit status `owner`
+success on its head, which the owner writes with **Allow verification change** in the view of the PR in
+worfy; until then it waits with `the owner's mark: …`, and the implementer waits with it: the guard and `land` read the trail at the
 tip of the base branch (or in the Workflow folder), so the implementer's branch needs no rebase. A
 reviewer refused in its review tree mutates a copy outside the repository instead. If it does not, the ticket goes
 without that edit, and the report of the wave says so. A refused `ticket mark` from a subagent is
@@ -1285,8 +1287,12 @@ of `land`. For each PR, in the order of the state file, `land`:
   its section `F tickets.trail_section` read at the tip of the main branch, not at the PR's fork point. A path
   outside the trail — the PR waits with `verification paths outside the trail of <epic> <NN>: <paths>`: extend
   the trail with a documents PR (the implementer's branch needs no rebase after it merges) or take the path out
-  of the PR. A PR whose branch names no ticket and that changes a verification path waits for the owner. A PR
-  that adds a verification path to the trail of any ticket merges, and its line names it;
+  of the PR. A PR whose branch names no ticket and that changes a verification path, and a PR that adds a
+  verification path to the trail of any ticket (an entry that is one, or a folder or glob above one), wait for
+  the owner's mark: the commit status `owner` success on the PR's head, which the owner writes with **Allow
+  verification change** in the view of the PR in worfy (`land` never writes it). The wait reads `the owner's
+  mark: verification paths added to the trail of <epic> <NN>`, or `verification paths, and the PR has no ticket
+  (<why>): <paths> — the owner decides`; with the mark the PR merges, and its line names the paths;
 - needs the main branch not red: the latest push run of the CI workflow on it with a verdict is not red
   ("A red push run on the main branch" below). A run still queued or in progress is passed over, so no
   merge waits the length of a push run, and so is the run of a commit with documents only (it may check
@@ -1493,7 +1499,9 @@ write them into the ticket files in the Workflow folder. Then, with `run_in_back
 `--watch` repeats the pass every 5 min while a PR waits for CI, for at most 110 min. The output is one
 line per PR — `#N merged <sha>` or `#N waits: <reason>`, the documents PR the same way; a merged PR that
 changed verification paths ends its line with ` — verification paths: <paths> (trail of <epic> <NN>)`,
-and one that added a verification path to a trail with `added to the trail of <ticket file>: <paths>` — then
+and one that added a verification path to a trail with `added to the trail of <ticket file>: <paths>`; a PR
+that waits for the owner's mark reads `#N waits: the owner's mark: verification paths added to the trail of
+<epic> <NN>` — then
 `LAND=green` (`EXIT=0`: everything merged), `LAND=red` (`EXIT=2`: a red final check, a failed review
 or Check, a red documents check) or `LAND=unverified` (`EXIT=3`: something waits for CI, a mark or a
 rebase). `EXIT=1` — the state file is wrong, the message says how; a `ci_check` other than
@@ -1964,7 +1972,9 @@ without such entries has no such line. The ticket is not `blocked` for it.
 Every PR whose `land` line names verification paths goes under the table as one line, its text after
 the dash word for word: `#<N> (<NN>): verification paths: <paths> (trail of <epic> <NN>)`, and for a PR
 that extended a trail `#<N>: verification paths: added to the trail of <ticket file>: <paths>` — the owner
-looks at these first. A wave whose PRs change none has no such line.
+looks at these first. A PR still waiting for the owner's mark goes there as `#<N>: waits for the owner's mark:
+Allow verification change in the view of the PR` — the one step only the owner can take. A wave whose PRs
+change none has no such line.
 
 With `F workflow.ci` `batch` one line goes under the table: `CI on <main branch>: <URL> — green`,
 `— red: <failing jobs and tests>`, `— not verified: <why>`, or `— none: the wave merged no code`.

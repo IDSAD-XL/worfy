@@ -79,6 +79,14 @@ describe('the look of the owner\'s mark', () => {
     expect(lookOf({ ...extends07, owner: 'pending' }).allowed).toBe(false)
   })
 
+  it('a head that is not in the checkout is not known yet: nothing offered, and a click writes nothing', async () => {
+    const w = world({ answer: { ...extends07, needsOwner: false, added: [], unknown: 'the head aaaaaaaa is not in this checkout yet' } })
+    expect(await w.mark.look(ROOT, REPO, 7)).toEqual({ needed: false, head: HEAD, lines: [], allowed: false, error: null, unknown: 'the head aaaaaaaa is not in this checkout yet' })
+    const result = await w.mark.allow(ROOT, REPO, 7, HEAD)
+    expect(result).toMatchObject({ outcome: 'refused', reason: 'Not known yet, nothing is written: the head aaaaaaaa is not in this checkout yet' })
+    expect(posts(w)).toEqual([])
+  })
+
   it('land that cannot say is the look\'s error, and nothing is offered', async () => {
     const w = world({ answer: { pr: 7, error: 'gh pr view 7: gh exit 1: HTTP 502' } })
     expect(await w.mark.look(ROOT, REPO, 7)).toEqual({ needed: false, head: null, lines: [], allowed: false, error: 'gh pr view 7: gh exit 1: HTTP 502' })

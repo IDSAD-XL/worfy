@@ -120,6 +120,25 @@ m2="$(q "$S" 's.prs[0].result.sha')"
 [ "$rc" = 0 ] && [ "$(merged_of 2)" = 1 ] && grep -qx "#2 merged $m2 — verification paths: added to the trail of .scratch/e/issues/03-other.md: tools/check-x.mjs" "$W/out" \
     && ok "trail extension: owner success on the head -> merged, the line names it" || bad "extends with mark: exit $rc: $(cat "$W/out")"
 [ ! -e "$GHD/posted" ] && ok "trail extension: land writes no owner status itself" || bad "extends: land posted $(cat "$GHD/posted")"
+# a trail entry that is no verification path itself but covers one — a folder above it, a wider glob — needs the mark
+# too (red on the land of review round 1: it counted only an entry that matched the list, and such a PR merged)
+for wide in ".github/" ".github/*/ci.yml" "**/*.yml"; do
+    new_world "extends-wide-$(printf '%s' "$wide" | tr -c 'a-z' 'x')" 1 2
+    main_file "$TICKET" "$(ticket_text f1.txt)"
+    pr_file 2 .scratch/e/issues/03-other.md "$(ticket_text f3.txt "$wide")"
+    state 2
+    "$LAND" "$S" >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qx "#2 waits: the owner's mark: verification paths added to the trail of e 03" "$W/out" \
+        && ok "trail extension: the entry $wide covers .github/workflows/** -> waits for the owner's mark" || bad "extends $wide: exit $rc: $(cat "$W/out")"
+done
+# a plain folder that no verification path is under needs no mark
+new_world extends-plain 1 2
+main_file "$TICKET" "$(ticket_text f1.txt)"
+pr_file 2 .scratch/e/issues/03-other.md "$(ticket_text f3.txt src/ docs/x.md)"
+state 2
+"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 2)" = 1 ] && ! grep -q "owner's mark" "$W/out" \
+    && ok "trail extension: src/ and docs/x.md cover no verification path -> merged without the mark" || bad "extends plain: exit $rc: $(cat "$W/out")"
 
 # --- a PR without a ticket that changes a verification path waits for the owner -------------------------------------
 new_world noticket 1
@@ -204,9 +223,19 @@ echo "[{\"databaseId\":$run_id,\"status\":\"completed\",\"conclusion\":\"success
     && ok "check: a verification path outside the trail -> exit 1, the path named" || bad "check outside: exit $rc: $(cat "$W/out" "$W/err")"
 
 # --- land --verification <N>: what the owner's mark of one PR is about, for the view of the PR in worfy -----------------
+# It fetches nothing (red on the land of review round 1, which fetched the base branch and the PR's head): the checkout
+# is read as the last fetch left it, so a head that is not in it is not known yet.
 new_world verification 1 2
 main_file "$TICKET" "$(ticket_text f1.txt)"
 pr_file 2 .scratch/e/issues/03-other.md "$(ticket_text f3.txt tools/check-x.mjs)"
+refs_before="$(git -C "$W/repo" for-each-ref --format='%(refname) %(objectname)')"
+"$LAND" --verification 2 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 0 ] && [ "$(q "$W/out" 's.needsOwner')" = false ] && [ "$(q "$W/out" 's.unknown')" = "the head $(head_of 2 | cut -c1-8) is not in this checkout yet" ] \
+    && ! git -C "$W/repo" cat-file -e "$(head_of 2)^{commit}" 2>/dev/null && [ "$(git -C "$W/repo" for-each-ref --format='%(refname) %(objectname)')" = "$refs_before" ] \
+    && [ ! -e "$W/repo/.git/FETCH_HEAD" ] \
+    && ok "verification: a head not in the checkout -> not known yet, needsOwner false; no ref, object or FETCH_HEAD fetched" || bad "verification unknown: exit $rc: $(cat "$W/out" "$W/err")"
+# what the app's periodic fetch of the main branch and the PR's own branch leave in the checkout
+git -C "$W/repo" fetch -q origin "+refs/heads/main:refs/remotes/origin/main" "+refs/pull/2/head:refs/remotes/origin/pr-2" && rm -f "$W/repo/.git/FETCH_HEAD"
 # no CI check is read: a red CI does not hide what the mark is about
 echo '[{"id":1,"name":"ci-ok","status":"completed","conclusion":"failure","started_at":"2026-10-28T10:00:00Z"}]' >"$GHD/checks-$(head_of 2)"
 "$LAND" --verification 2 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
@@ -221,6 +250,7 @@ echo '{"review":"success","owner":"success"}' >"$GHD/status-$(head_of 2).json"
 [ "$rc" = 0 ] && [ "$(q "$W/out" 's.needsOwner')" = false ] && [ "$(q "$W/out" 's.added')" = '[]' ] \
     && ok "verification: a PR of plain files -> needsOwner false" || bad "verification plain: exit $rc: $(cat "$W/out" "$W/err")"
 pr_file 1 "$VP" "the rules"
+git -C "$W/repo" fetch -q origin "+refs/pull/1/head:refs/remotes/origin/pr-1" && rm -f "$W/repo/.git/FETCH_HEAD"
 echo '{"headRefName":"fix-ci-by-hand"}' >"$GHD/pr-1.json"
 "$LAND" --verification 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
 [ "$rc" = 0 ] && [ "$(q "$W/out" 's.needsOwner')" = true ] && [ "$(q "$W/out" 's.noTicket.paths')" = "[\"$VP\"]" ] \
@@ -231,6 +261,15 @@ touch "$GHD/gh-down"
 "$LAND" --verification 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
 [ "$rc" = 2 ] && grep -q '"error":"gh pr view 1: gh exit 1' "$W/out" && ok "verification: gh does not answer -> exit 2 with the reason" || bad "verification gh down: exit $rc: $(cat "$W/out" "$W/err")"
 rm -f "$GHD/gh-down"
+# a folder with no profile has no land to wait for a mark: needsOwner false, not an error
+echo 3 >"$GHD/profile-rc"
+"$LAND" --verification 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 0 ] && [ "$(q "$W/out" 's.needsOwner')" = false ] && [ "$(q "$W/out" 's.error')" = undefined ] \
+    && ok "verification: no profile (bin/profile exit 3) -> needsOwner false, exit 0" || bad "verification no profile: exit $rc: $(cat "$W/out" "$W/err")"
+echo 1 >"$GHD/profile-rc"
+"$LAND" --verification 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 2 ] && grep -q '"error":"the profile could not be read' "$W/out" && ok "verification: a profile that cannot be read (exit 1) -> exit 2 with the reason" || bad "verification profile broken: exit $rc: $(cat "$W/out" "$W/err")"
+rm -f "$GHD/profile-rc"
 "$LAND" --verification x >"$W/out" 2>"$W/err"; rc=$?
 [ "$rc" = 2 ] && grep -q 'usage: land --verification' "$W/err" && ok "verification: a wrong number -> exit 2, usage" || bad "verification usage: exit $rc"
 

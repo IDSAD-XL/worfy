@@ -34,9 +34,9 @@
 // git, the trail read), and a failure inside the section, let the call through, as the spec has it
 // (its risks: a failure of the guard opens the way): bin/land checks the PR's diff at merge.
 //
-// The refusal log. With WORFY_GUARD_LOG set (a later ticket of the Harness guarantees epic, Journal and
-// Run history, has worfy set it for the Sessions it starts), every refusal appends one line of JSON to
-// that file; without it — a terminal, say — the guard writes nothing:
+// The refusal log. With WORFY_GUARD_LOG set (worfy sets it for every Session it starts, one file per
+// Session, and carries the lines into the Journal of an Autopilot run), every refusal appends one line of
+// JSON to that file; without it — a terminal, say — the guard writes nothing:
 //   {"time":"<ISO 8601>","rule":"<id>","agent":"<agent_type>"|null,"agent_id":"<id>"|null,
 //    "ticket":"<epic>/<NN>"|null,"tool":"<tool_name>","command":"<the command, or `<tool> <path>`, one
 //    line, at most 200 characters>","session":"<session_id>"|null,"cwd":"<directory>"}

@@ -6,7 +6,8 @@
 //
 // - Look (`look`): what the mark is about, read by the Harness's own rule — `land --verification <N>` (the caller's
 //   `verification`), never a second copy of it here. Reads only: opening the view of a PR, or reading it again, writes
-//   nothing to GitHub.
+//   nothing to GitHub, and land fetches nothing into the Project's checkout for it — it reads the base branch as the
+//   periodic fetch of ADR-0107 left it, and a head that is not in the checkout is not known yet (`unknown`).
 // - Allow (`allow`), in this order, one at a time per PR: the Project's account is the one the Profile names
 //   (`github.account`) — none named, and nothing is written; the PR is read again as it is now; it must still be open
 //   and still need the mark, on the very head the view showed — a head that moved is refused with the head now, since
@@ -16,7 +17,8 @@
 //   account. A failure of GitHub or the network is answered with its reason and never retried by itself; the next click
 //   looks again first.
 // - Never: any other context or state, a status on another commit, a merge, a comment, a review. No agent reaches this
-//   module: the channel is `local`, and the guard refuses an agent's own `gh api …/statuses` with context `owner`.
+//   module: the channel is `local`. An agent's own `gh api …/statuses` with context `owner` is not refused yet: that
+//   guard rule is worfy-harness-guarantees ticket 05, still to come.
 import { z } from 'zod'
 import type { OwnerMarkLook, OwnerMarkResult } from '../../shared/ipc/pr-inbox'
 import { NO_GITHUB_HEALTH, type GithubHealth } from './github-health'
@@ -40,6 +42,7 @@ const answerSchema = z.object({
   added: z.array(z.object({ file: z.string(), ticket: z.string().nullable(), paths: z.array(z.string()) })).optional(),
   noTicket: z.object({ reason: z.string().nullish(), paths: z.array(z.string()) }).nullish(),
   error: z.string().optional(),
+  unknown: z.string().nullish(),
 })
 export type VerificationAnswer = z.infer<typeof answerSchema>
 
@@ -70,6 +73,7 @@ const firstLine = (text: string): string => text.trim().split(/\r?\n/u)[0]?.trim
 /** What the view shows of an answer of land. */
 export function lookOf(answer: VerificationAnswer): OwnerMarkLook {
   if (answer.error !== undefined) return { needed: false, head: answer.head ?? null, lines: [], allowed: false, error: answer.error }
+  if (typeof answer.unknown === 'string') return { needed: false, head: answer.head ?? null, lines: [], allowed: false, error: null, unknown: answer.unknown }
   const lines = [
     ...(answer.added ?? []).map((entry) => `adds ${entry.paths.join(', ')} to the trail of ${entry.ticket ?? entry.file}`),
     ...(answer.noTicket == null ? [] : [`changes ${answer.noTicket.paths.join(', ')}, and the PR has no Ticket`]),
@@ -126,6 +130,7 @@ export class OwnerMark {
         return refused(`The PR could not be read, nothing is written: ${messageOf(error)}`)
       }
       if (look.error !== null) return refused(`The PR could not be read, nothing is written: ${look.error}`, look)
+      if (typeof look.unknown === 'string') return refused(`Not known yet, nothing is written: ${look.unknown}`, look)
       if (!look.needed) return refused('The PR needs no owner mark now: it is closed, or it changes no verification path that needs one', look)
       if (look.head !== head) return refused(`The PR moved to ${short(look.head ?? '')} since the view showed ${short(head)}: look at the new head first`, look)
       if (look.allowed) return { outcome: 'already', reason: null, look }

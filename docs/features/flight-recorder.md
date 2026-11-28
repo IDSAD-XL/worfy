@@ -226,6 +226,7 @@ Run history keeps no copy. A run lasts as long as its sources:
 | Source | Kept |
 |---|---|
 | The Autopilot journal | Never cleaned by worfy, so the frame of every run stays: its Waves, waits, Tickets' statuses and stop. |
+| The guard's files (`guard-log/<id>.jsonl` in the data folder) | Never cleaned by worfy. The Guard block reads the journal, not these files: a refusal is in it once the run copied it. |
 | Transcripts | As long as Claude Code keeps them: `cleanupPeriodDays` of its settings, 30 days by default. The Month in progress of [Work track](work-track.md) reaches at most 31 days back, so 35 or more keeps it whole; an earlier Month needs more. |
 | Gate logs | The record of each gate run (`timings.json`) for 31 days. A run folder that lost its record is labelled too. |
 | GitHub | Not cleaned. |

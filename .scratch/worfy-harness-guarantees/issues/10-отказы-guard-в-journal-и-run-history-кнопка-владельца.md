@@ -117,3 +117,22 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Набросок функц�
   `harness/hooks/guard.mjs` с `WORFY_GUARD_LOG` и разбирает его строку, так что fixture сверен с шапкой guard-а.
 - Не сделано здесь: e2e `test/e2e/flight-recorder.spec.ts` дописан, локально не запускался (решит CI); файлы
   `guard-log/` не чистятся.
+- Review round 1 (REJECTED), исправления:
+  - high: `land` считает расширением trail-а любую добавленную запись, под которую попадает путь проверки — сам путь,
+    папка или glob над ним (`.github/`, `.github/*/ci.yml`, `**/*.yml`); запись `src/` отметки не требует. Новые случаи
+    `land-verification.test.sh` красные на `land` раунда 1 (mutant: 3 FAIL).
+  - med: `land --verification` больше ничего не fetch-ит — ни base branch, ни head PR, ни `refs/pull`: читает checkout
+    как его оставил периодический fetch приложения (ADR-0107). Head не в checkout — ответ `unknown`, вид пишет
+    «Verification paths: not known yet — …» без кнопки, щелчок ничего не пишет. Test-ы: land (refs, объекты и
+    FETCH_HEAD не меняются), `owner-mark.test.ts`, `pr-inbox-verification.test.tsx`.
+  - med: проводка `WORFY_GUARD_LOG` в приложении покрыта: `test/contract/app-registry-guard-log.test.ts` (папка
+    реестра Session-ов) и `test/unit/agent-query-factory.test.ts` (env Claude Code); оба mutant-а красные.
+  - med: `harness/skills/epic-wave/SKILL.md` — documents PR с путём проверки в trail ждёт щелчка владельца; строка
+    `land` и строка отчёта Wave про `the owner's mark`.
+  - med: папка `guard-log/` и срок её хранения (не чистится) — в `docs/features/storage-and-diagnostics.md` и в
+    «What is kept» `docs/features/flight-recorder.md`.
+  - low: `view.guard` проверяется в `flight-recorder-service.test.ts`; чтение на `result` — в `autopilot-run.test.ts`
+    (mutant красный). Правило guard-а против своего `gh api …/statuses` агента названо будущим: в `owner-mark.ts` — с
+    Ticket-ом 05, в `land` — без номера (`plugin-neutral.test.sh` не пускает номера Ticket-ов в Harness); шапка `guard.mjs` говорит, что worfy задаёт `WORFY_GUARD_LOG`. Папка без Profile-а —
+    `needsOwner: false`, без строки ошибки. `docs/features/pr-inbox.md` — как в коде, когда отметка больше не нужна.
+    `ticketOfFile` в `land` идёт через `ticketPattern` из `harness/lib/ticket-trail.cjs`.

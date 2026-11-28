@@ -172,7 +172,7 @@ export function sharedPrReplySender(): PrReplySender {
 
 const sharedDrafts: PrReplyDraftsAccess = { sender: sharedPrReplySender, root: (projectId) => projectStore().get(projectId).path }
 
-/** How long `land --verification` may take: a fetch of the base branch and of the PR's head, and a few reads of gh. */
+/** How long `land --verification` may take: a few reads of gh and git; it fetches nothing. */
 const VERIFICATION_TIMEOUT_MS = 60_000
 
 /** The folder of the Project whose remote `origin` is `repo`: the one `land --verification` reads the PR in. */

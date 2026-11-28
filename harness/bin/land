@@ -48,9 +48,11 @@
 //     <paths> — the owner decides`, until the owner's mark is on its head. A PR that adds a verification path to the trail
 //     of any ticket (a ticket file under the tickets root whose trail at the head names a verification path its fork point
 //     does not) is a change of the verification paths too: it waits with `the owner's mark: verification paths added to
-//     the trail of <epic> <NN>` until the commit status `owner` is success on its head, and its line names it. Only worfy
-//     writes that status, on the owner's click of Allow verification change in the view of the PR, which reads what the
-//     mark is about with `land --verification <N>` (below). With tickets_root
+//     the trail of <epic> <NN>` until the commit status `owner` is success on its head, and its line names it. worfy
+//     writes that status on the owner's click of Allow verification change in the view of the PR, which reads what the
+//     mark is about with `land --verification <N>` (below); land never writes it. A guard rule that refuses an agent's own
+//     `gh api …/statuses` with that context is still to come. A trail entry counts when it covers a verification path: it
+//     is one, or a folder or glob above one (`.github/`, `.github/*/ci.yml`). With tickets_root
 //     null the trail is read from the folder `ticket root` prints. A project with no profile has the defaults and no
 //     tickets: a PR that changes one waits for the owner. The profile or git unable to answer — the PR waits;
 //   - the main branch is not red (a PR with main_fix true, the fix of a red main branch or the revert of its culprit,
@@ -141,9 +143,11 @@
 // workflow.ci_check, gh or git gave no answer, wrong arguments). It is meant for a guard hook to ask before an agent's
 // `gh pr merge`.
 //
-// land --verification <N> [-C <dir>] — the same setup as --check without the CI check, then only the verification paths
-// of the PR: one JSON line of what the owner's mark is about (the trails it extends, a PR with no ticket) and the state of
-// the `owner` status on its head; it writes nothing. Exit 0 answered, 2 land cannot say.
+// land --verification <N> [-C <dir>] — the same setup as --check without the CI check and without any git fetch, then
+// only the verification paths of the PR: one JSON line of what the owner's mark is about (the trails it extends, a PR with
+// no ticket) and the state of the `owner` status on its head. It reads the checkout as it is — the base branch as the
+// last fetch left it (worfy fetches it for a Project open in a window) — and writes nothing: a head that is not
+// in the checkout is answered as not known yet. Exit 0 answered, 2 land cannot say.
 //
 // The state file is the input and the record; every finished step is written to it at once, so a run
 // broken off (the session ended, a kill) goes on from there when it is run again on the same file: a PR
@@ -225,8 +229,8 @@ const privacy = require("../lib/privacy.cjs")
 const { codeLines: codeFence } = require("../lib/code-fence.cjs")
 // The verification paths (the one list: defaults and the profile's verification.paths) and the trail of a ticket, read the
 // way the guard hook reads it.
-const { verificationPaths, isVerificationPath, touchesVerificationPath } = require("../lib/verification-paths.cjs")
-const { ticketOfBranch, trailPaths, namedByTrail, readTrail } = require("../lib/ticket-trail.cjs")
+const { verificationPaths, isVerificationPath, touchesVerificationPath, normalizeGlob } = require("../lib/verification-paths.cjs")
+const { ticketOfBranch, ticketPattern, trailPaths, namedByTrail, readTrail } = require("../lib/ticket-trail.cjs")
 
 const SHA = /^[0-9a-f]{40}$/
 const MERGEABLE_RETRIES = 6
@@ -259,6 +263,8 @@ class Wait extends Error {
 const unread = (reason) => Object.assign(new Wait(reason), { unread: true })
 // --check: read only — no log, no state file, no marker of the main branch.
 let readOnly = false
+// land --verification fetches nothing: the checkout is read as it is (haveCommit, oneSetup).
+let noFetch = false
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z")
 const short = (sha) => (sha || "").slice(0, 8)
 const firstLine = (s) => (s || "").trim().split("\n")[0]
@@ -464,6 +470,7 @@ function prDiff(st, sha) {
 }
 function haveCommit(st, sha, n) {
     if (run([GIT, []], ["cat-file", "-e", `${sha}^{commit}`], st.repo).code === 0) return true
+    if (noFetch) return false
     run([GIT, []], ["fetch", "-q", st.remote || "origin", sha], st.repo)
     if (n) run([GIT, []], ["fetch", "-q", st.remote || "origin", `refs/pull/${n}/head`], st.repo)
     return run([GIT, []], ["cat-file", "-e", `${sha}^{commit}`], st.repo).code === 0
@@ -865,10 +872,9 @@ function changedEntries(st, base, head) {
     return out
 }
 // The verification paths a PR adds to the trail of any ticket: for each ticket file it changes inside the tickets root,
-// the trail entries at head that its fork point does not have and that are verification paths.
-// shortcut: an added entry counts when it is itself a verification path ("x/ci.yml", "x/**" under a glob of the list); a
-// wider entry that only covers one (".github/" over ".github/workflows/**") is not named; redo when an owner's mark comes to
-// depend on this.
+// the trail entries at head that its fork point does not have and that cover a verification path — an entry that is one
+// (`x/ci.yml`), a folder or a glob above one (`.github/` over `.github/workflows/**`, `.github/*/ci.yml`), or any glob some
+// path of the list also matches (globsMeet). A plain entry that no path of the list can match (`src/`) is not counted.
 function trailExtensions(st, profile, list, paths, base, head, root) {
     const tickets = ticketsRoot(st)
     const heading = field(profile, "tickets", "trail_section")
@@ -877,34 +883,94 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
         const r = run([GIT, []], ["show", `${sha}:${file}`], st.repo)
         return r.code === 0 ? trailPaths(r.out, heading) || [] : []
     }
+    const covers = (entry) => isVerificationPath(entry, list, { root }) || list.some((glob) => globsMeet(entry, glob))
     const out = []
     for (const file of paths) {
         if (!file.startsWith(`${tickets}/`) || !/\.md$/i.test(file)) continue
         const before = at(base, file)
-        const added = at(head, file).filter((g) => !before.includes(g) && isVerificationPath(g, list, { root }))
+        const added = at(head, file).filter((g) => !before.includes(g) && covers(g))
         if (added.length) out.push({ file, ticket: ticketOfFile(field(profile, "tickets", "path"), file), paths: added })
     }
     return out
 }
+// Whether some path matches both globs (normalized as normalizeGlob writes them; `*` and `?` stay inside a segment, `**`
+// is any number of segments, `{a,b}` one of its parts), compared segment by segment. Two segments that both hold a
+// wildcard meet when their literal starts and ends agree, which may say yes where no name fits both: a wider answer only
+// asks for the owner's mark once more. Letter case is ignored where the file system ignores it (Windows, macOS), as
+// lib/verification-paths.cjs does.
+function globsMeet(a, b) {
+    const ga = normalizeGlob(a)
+    const gb = normalizeGlob(b)
+    if (ga === null || gb === null) return false
+    const fold = process.platform === "win32" || process.platform === "darwin" ? (x) => x.toLowerCase() : (x) => x
+    const xs = fold(ga).split("/")
+    const ys = fold(gb).split("/")
+    const meet = (i, j) => {
+        if (i === xs.length && j === ys.length) return true
+        if (xs[i] === "**") return meet(i + 1, j) || (j < ys.length && meet(i, j + 1))
+        if (ys[j] === "**") return meet(i, j + 1) || (i < xs.length && meet(i + 1, j))
+        if (i === xs.length || j === ys.length) return false
+        return segmentsMeet(xs[i], ys[j]) && meet(i + 1, j + 1)
+    }
+    return meet(0, 0)
+}
+// The parts of a segment with its first {a,b} spelled out, recursively: `ci.{yml,yaml}` → `ci.yml`, `ci.yaml`.
+function braces(segment) {
+    const open = segment.indexOf("{")
+    if (open < 0) return [segment]
+    let depth = 0
+    for (let k = open; k < segment.length; k++) {
+        if (segment[k] === "{") depth++
+        else if (segment[k] === "}" && --depth === 0) {
+            const body = segment.slice(open + 1, k)
+            const options = []
+            let from = 0
+            let d = 0
+            for (let m = 0; m <= body.length; m++) {
+                if (m === body.length || (body[m] === "," && d === 0)) {
+                    options.push(body.slice(from, m))
+                    from = m + 1
+                } else if (body[m] === "{") d++
+                else if (body[m] === "}") d--
+            }
+            return options.flatMap((o) => braces(segment.slice(0, open) + o + segment.slice(k + 1)))
+        }
+    }
+    return [segment]
+}
+const WILD = /[*?]/
+const segmentRe = (seg) => new RegExp(`^${seg.split("").map((c) => (c === "*" ? "[^/]*" : c === "?" ? "[^/]" : c.replace(/[.+^${}()|[\]\\]/g, "\\$&"))).join("")}$`)
+function segmentsMeet(x, y) {
+    return braces(x).some((p) =>
+        braces(y).some((q) => {
+            if (!WILD.test(p)) return segmentRe(q).test(p)
+            if (!WILD.test(q)) return segmentRe(p).test(q)
+            const start = (t) => t.slice(0, t.search(WILD))
+            const end = (t) => t.slice(Math.max(t.lastIndexOf("*"), t.lastIndexOf("?")) + 1)
+            const [s1, s2, e1, e2] = [start(p), start(q), end(p), end(q)]
+            return (s1.startsWith(s2) || s2.startsWith(s1)) && (e1.endsWith(e2) || e2.endsWith(e1))
+        }),
+    )
+}
 // `<epic> <NN>` of a ticket file by the template tickets.path (`.scratch/<epic>/issues/NN-*.md`), or null when the file
-// does not follow it: the words of the owner's mark name the ticket, else the file.
+// does not follow it: the words of the owner's mark name the ticket, else the file. The file's folders are tried as the
+// epic and its numbers as NN against ticketPattern of lib/ticket-trail.cjs, the glob the trail reader looks the file up by.
 function ticketOfFile(template, file) {
     if (typeof template !== "string" || !template.includes("<epic>") || !/NN/.test(template)) return null
-    const re = template
-        .split(/(<epic>|<NN>|NN|\*)/)
-        .map((part) => (part === "<epic>" ? "(?<epic>[^/]+)" : part === "<NN>" || part === "NN" ? "(?<nn>[0-9]+)" : part === "*" ? "[^/]*" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
-        .join("")
-    let m
-    try {
-        m = new RegExp(`^${re}$`).exec(file)
-    } catch {
-        return null
-    }
-    return m && m.groups && m.groups.epic && m.groups.nn ? `${m.groups.epic} ${m.groups.nn}` : null
+    const epics = file.split("/").slice(0, -1)
+    const numbers = [...new Set(file.match(/[0-9]+/g) || [])]
+    for (const epic of epics)
+        for (const nn of numbers) {
+            const glob = ticketPattern(template, epic, nn)
+            if (glob && isVerificationPath(file, [glob], { platform: "linux" })) return `${epic} ${nn}`
+        }
+    return null
 }
-// What the owner's mark is about: the commit status `owner` success on the head, which only worfy writes, on the owner's
-// click of Allow verification change in the view of the PR (it reads `land --verification` first). It lets through a PR that adds a verification path to the trail of a ticket, and a PR with no ticket
-// that changes a verification path; never a path outside the trail of the PR's own ticket — that one goes into the trail.
+// What the owner's mark is about: the commit status `owner` success on the head, which worfy writes on the owner's click
+// of Allow verification change in the view of the PR (it reads `land --verification` first); a guard rule that refuses an
+// agent's own `gh api …/statuses` with that context is still to come. It lets through a PR that adds a verification path
+// to the trail of a ticket, and a PR with no ticket that changes a verification path; never a path outside the trail of
+// the PR's own ticket — that one goes into the trail.
 const OWNER_MARK = "owner"
 // The verification paths of a PR as they are, without a verdict (verified, `land --verification`): the paths it changes
 // that touch a verification path (touched), the ticket of its branch and that ticket's trail at the tip of the base
@@ -1526,12 +1592,13 @@ function profileTicketsRoot(profile, repo) {
 }
 
 // The setup of the modes that answer for one PR with no state file (land --check, land --verification): the profile of
-// <dir>, the checkout, the base branch fetched, the PR as gh shows it. Returns {st, profile, checks, view} or {code, line}:
-// the exit code and the line (`unverified: …`, `waits: …`) when it cannot go on. ci — whether the CI check is needed
-// (--check merges on it; --verification reads paths only).
-function oneSetup(dir, n, ci) {
+// <dir>, the checkout, the base branch fetched (with fetch false only read where the last fetch left it), the PR as gh
+// shows it. Returns {st, profile, checks, view} or {code, line, noProfile?}: the exit code and the line (`unverified: …`,
+// `waits: …`) when it cannot go on. ci — whether the CI check is needed (--check merges on it; --verification reads paths
+// only).
+function oneSetup(dir, n, ci, fetch = true) {
     const r = run(program(process.env.LAND_PROFILE, [process.execPath, [path.join(__dirname, "profile")]]), ["-C", dir, "--json"], dir)
-    if (r.code === 3) return { code: 2, line: `unverified: no profile for ${dir} (bin/profile exit 3)` }
+    if (r.code === 3) return { code: 2, line: `unverified: no profile for ${dir} (bin/profile exit 3)`, noProfile: true }
     let profile
     try {
         profile = r.code === 0 ? JSON.parse(r.out) : null
@@ -1553,8 +1620,11 @@ function oneSetup(dir, n, ci) {
     if (cut < 1 || cut === base.length - 1) return { code: 2, line: `unverified: the base branch cannot be told: worktree.base is ${JSON.stringify(base || null)}` }
     const checks = (field(profile, "_resolved", "pipeline") || []).filter((s) => s && s.kind === "check" && typeof s.name === "string").map((s) => s.name)
     const st = { repo, remote: base.slice(0, cut), branch: base.slice(cut + 1), ci: "pr", ci_check: check, ci_workflow: null, docs_only: null, red_elsewhere: null, tickets_root: profileTicketsRoot(profile, repo) }
-    const fetched = run([GIT, []], ["fetch", "-q", st.remote, `+refs/heads/${st.branch}:refs/remotes/${st.remote}/${st.branch}`], repo)
-    if (fetched.code !== 0) return { code: 2, line: `unverified: git fetch ${st.remote} ${st.branch} (exit ${fetched.code}): ${firstLine(fetched.err)}` }
+    if (fetch) {
+        const fetched = run([GIT, []], ["fetch", "-q", st.remote, `+refs/heads/${st.branch}:refs/remotes/${st.remote}/${st.branch}`], repo)
+        if (fetched.code !== 0) return { code: 2, line: `unverified: git fetch ${st.remote} ${st.branch} (exit ${fetched.code}): ${firstLine(fetched.err)}` }
+    } else if (run([GIT, []], ["rev-parse", "--verify", "-q", `refs/remotes/${st.remote}/${st.branch}^{commit}`], repo).code !== 0)
+        return { code: 2, line: `unverified: refs/remotes/${st.remote}/${st.branch} is not in the checkout: it has not been fetched yet` }
     return { st, profile, checks, view: prView(st, Number(n)) }
 }
 // The arguments of a mode for one PR: `--<mode> <N> [-C <dir>]`; {n, dir}, or null when they are wrong.
@@ -1610,10 +1680,12 @@ async function checkOne(argv) {
 // Allow verification change by it. One JSON line, exit 0:
 //   {"pr": N, "head": "<sha>", "state": "OPEN"|…, "owner": "<state of the owner status on the head>"|null,
 //    "needsOwner": bool, "added": [{"file", "ticket": "<epic> <NN>"|null, "paths": [...]}],
-//    "noTicket": {"reason", "paths": [...]}|null}
+//    "noTicket": {"reason", "paths": [...]}|null, "unknown": "<why>"|null}
 // needsOwner — the PR adds a verification path to a trail, or has no ticket and changes one: it merges only with the
-// owner's mark on its head. Exit 2 with {"pr": N, "error": "<why>"} — land cannot say (no profile, gh or git gave no
-// answer); a closed PR is answered too, with needsOwner false.
+// owner's mark on its head. unknown — the head is not in the checkout, which is never fetched here: what the mark is about
+// is not known yet, and needsOwner is false. A closed PR is answered with needsOwner false; so is a folder with no profile
+// (bin/profile exit 3), which has no land to wait for a mark. Exit 2 with {"pr": N, "error": "<why>"} — land cannot say (a
+// profile it cannot read, gh or git gave no answer).
 async function verificationOne(argv) {
     const args = oneArgs(argv, "--verification")
     if (!args) {
@@ -1622,20 +1694,24 @@ async function verificationOne(argv) {
     }
     const n = Number(args.n)
     readOnly = true
+    noFetch = true
     const say = (code, value) => {
         process.stdout.write(JSON.stringify({ pr: n, ...value }) + "\n")
         return code
     }
     try {
-        const set = oneSetup(args.dir, args.n, false)
+        const set = oneSetup(args.dir, args.n, false, false)
+        const none = { owner: null, needsOwner: false, added: [], noTicket: null, unknown: null }
+        if (set.noProfile) return say(0, { head: null, state: null, ...none })
         if (!set.st) return say(2, { error: set.line.replace(/^unverified: /, "") })
         const { st, view: v } = set
         const head = v.headRefOid
-        if (v.state !== "OPEN") return say(0, { head, state: v.state, owner: null, needsOwner: false, added: [], noTicket: null })
+        if (v.state !== "OPEN") return say(0, { head, state: v.state, ...none })
+        if (!haveCommit(st, head, n)) return say(0, { head, state: v.state, ...none, unknown: `the head ${short(head)} is not in this checkout yet` })
         const { touched, trail, added } = verificationOf(st, { number: n }, head, v)
         const noTicket = touched.length && trail && !trail.ticket ? { reason: trail.reason, paths: touched } : null
         const owner = statuses(st, head)[OWNER_MARK]
-        return say(0, { head, state: v.state, owner: owner ? owner.state : null, needsOwner: added.length > 0 || noTicket !== null, added, noTicket })
+        return say(0, { head, state: v.state, owner: owner ? owner.state : null, needsOwner: added.length > 0 || noTicket !== null, added, noTicket, unknown: null })
     } catch (e) {
         if (!(e instanceof Wait)) throw e
         return say(2, { error: firstLine(e.message) })

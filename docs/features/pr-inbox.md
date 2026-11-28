@@ -126,10 +126,13 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
   that changes such a path. A line says what it changes (`Verification paths: adds .github/workflows/ci.yml to the
   trail of worfy-x 07`) and **Allow verification change** writes the commit status `owner` success on the PR's head,
   once. After it the line says `Allowed: the commit status owner is on <head>, and land may merge it`, and the button
-  goes. A head that moved since the view read it, a PR that needs the mark no more, or a Profile with no
-  `github.account` is refused beside the button, and nothing is written. A new push needs a new click: the mark is of
-  one commit. A path outside the trail of the PR's own Ticket is never allowed this way. A PR that needs no mark shows
-  nothing; a Linked machine reads nothing;
+  goes. A head that moved since the view read it, or a Profile with no `github.account`, is refused beside the button,
+  and nothing is written; after a moved head the line and the button are of the new head. A click that finds the PR
+  needs the mark no more (closed, or its change no longer touches such a path) writes nothing, and the strip goes. A new
+  push needs a new click: the mark is of one commit. A path outside the trail of the PR's own Ticket is never allowed
+  this way. A PR whose head is not in the Project's checkout yet says `Verification paths: not known yet — …`, with no
+  button: the view fetches nothing. A PR that needs no mark, or a Project with no Profile, shows nothing; a Linked
+  machine reads nothing;
 - **Open on GitHub**; **Code story**, which opens the Code story of the PR's Ticket in the Story view when the Tickets
   root has one, and otherwise builds the PR's story by the button, with a progress bar in its place, or opens the one
   kept before; **Rebuild story** once one is kept ([Workflow](workflow.md)); **Draft replies** (below; in the strip instead when it is the strip's button) and
@@ -472,7 +475,10 @@ draft: Start review is inactive there, and Review mode opens read only through *
   `land --verification <N>` of the Harness in the Project's folder of the PR's repository, with GH_TOKEN of the
   Profile's `github.account`. land answers one JSON line: the head, the PR's state, its `owner` status, the trail
   extensions with verification paths, the verification paths of a PR with no Ticket, and whether it needs the mark;
-  the app keeps no second copy of the rule. It fetches the base branch and writes nothing. The click is
+  the app keeps no second copy of the rule. It runs no `git fetch`: it reads the base branch at
+  `refs/remotes/origin/<main>` as the periodic fetch of an open Project left it ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)),
+  and a head that is not in the checkout is answered as not known yet (`unknown`); a folder with no Profile is answered
+  as needing no mark. It writes nothing to the checkout or to GitHub. The click is
   `prInbox.allowVerification` (`local`) with the head the view showed (`src/main/github/owner-mark.ts`): main reads land
   again, refuses a closed PR, one that needs no mark or whose head moved, answers `already` for a head whose `owner` is
   success, and otherwise sends one `POST repos/{o}/{r}/statuses/{head}` with `state=success`, `context=owner` and a

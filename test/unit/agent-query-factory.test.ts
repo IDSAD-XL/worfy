@@ -89,6 +89,11 @@ describe('sdkQueryFactory', () => {
     expect(options).not.toHaveProperty('effort')
   })
 
+  it("gives Claude Code the Session's file of the guard's refusals as WORFY_GUARD_LOG (worfy-harness-guarantees ticket 10)", async () => {
+    await sdkQueryFactory()({ ...request(), guardLog: '/data/guard-log/0000.jsonl' })
+    expect(sdkOptions().env).toStrictEqual({ ...LOGIN_ENV, WORFY_GUARD_LOG: '/data/guard-log/0000.jsonl' })
+  })
+
   it("starts Claude Code with the Session's picked model, effort and permission mode (a resume continues with them)", async () => {
     await sdkQueryFactory()({ ...request(), settings: { model: 'sonnet', effort: 'low', permissionMode: 'plan' } })
     expect(sdkOptions()).toMatchObject({ model: 'sonnet', effort: 'low', permissionMode: 'plan', resume: 'sdk-123', allowDangerouslySkipPermissions: true })

@@ -51,7 +51,7 @@ export class SessionRegistry {
     userEffort?: UserEffortReader,
     private readonly quiet: Partial<QuietWatch> = {},
     /** The folder of the Sessions' guard files (guard-log.ts, worfy-harness-guarantees ticket 10); null: none. */
-    private readonly guardLogFolder: string | null = null,
+    readonly guardLogFolder: string | null = null,
   ) {
     if (typeof sessions !== 'function' && 'sessionsOf' in sessions) {
       this.starters = sessions

@@ -338,7 +338,8 @@ export const prInboxSend = invokeChannel(
  * the trail of a Ticket, or has no Ticket and changes one: `land` merges it only with the commit status `owner` success
  * on its head, which Allow verification change writes. `lines` — what the mark allows, one line each («adds
  * .github/workflows/ci.yml to the trail of worfy-x 07»); `allowed` — the status is success on `head` already; `error` —
- * why it could not be read (then `needed` is false and nothing is offered).
+ * why it could not be read (then `needed` is false and nothing is offered); `unknown` — why it is not known yet: the PR's
+ * head is not in the Project's checkout, which the look never fetches (then `needed` is false and nothing is offered).
  */
 export const ownerMarkLookSchema = z.object({
   needed: z.boolean(),
@@ -346,6 +347,7 @@ export const ownerMarkLookSchema = z.object({
   lines: z.array(z.string()),
   allowed: z.boolean(),
   error: z.string().nullable(),
+  unknown: z.string().nullable().optional(),
 })
 export type OwnerMarkLook = z.infer<typeof ownerMarkLookSchema>
 

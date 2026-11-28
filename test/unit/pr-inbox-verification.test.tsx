@@ -75,6 +75,13 @@ describe('Allow verification change in the view of a PR', () => {
     expect(screen.queryByTestId('pr-inbox-allow-verification')).toBeNull()
   })
 
+  it('a head not in the Project\'s checkout yet: "not known yet", and no button', async () => {
+    fakeMain({ needed: false, head: HEAD, lines: [], allowed: false, error: null, unknown: 'the head cccccccc is not in this checkout yet' })
+    strip()
+    expect((await screen.findByTestId('pr-inbox-verification-unknown')).textContent).toBe('Verification paths: not known yet — the head cccccccc is not in this checkout yet')
+    expect(screen.queryByTestId('pr-inbox-allow-verification')).toBeNull()
+  })
+
   it('a look that failed says why, and offers nothing; a Linked machine reads nothing', async () => {
     fakeMain({ needed: false, head: null, lines: [], allowed: false, error: 'land --verification exit 2: no profile' })
     strip()

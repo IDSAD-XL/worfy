@@ -221,11 +221,13 @@ and a PR that writes the path into its own trail gains nothing. Only the list it
 a list item marked read only (`Read only:`) allows nothing either. A PR with such a path outside the trail waits, and the reason names the paths; so does a PR whose Ticket file is
 not on the main branch. Two kinds of PR wait for the owner's mark, the commit status `owner` success on the PR's head:
 a PR whose branch names no Ticket and that changes a verification path, and a PR that adds a verification path to the
-trail of a Ticket. The owner writes it with **Allow verification change** in the view of the PR
+trail of a Ticket — an entry that is one, or a folder or glob above one (`.github/`, `.github/*/ci.yml`); an entry no
+verification path can fall under (`src/`) needs no mark. The owner writes it with **Allow verification change** in the view of the PR
 ([Pull requests](pr-inbox.md)); `land` never writes it, and a mark on an older commit counts for nothing. The mark never
 lets through a path outside the trail of the PR's own Ticket. `land --verification <N>` prints, as one line of JSON, what
-the mark of a PR is about: its head, its `owner` status, the trail extensions and whether it needs the mark; it writes
-nothing. The `land` line of a merged PR names its verification paths, and so does the line of a PR that adds one to a
+the mark of a PR is about: its head, its `owner` status, the trail extensions and whether it needs the mark. It runs no
+`git fetch` and writes nothing: it reads the checkout as it is, and a head that is not in it is answered as not known
+yet. The `land` line of a merged PR names its verification paths, and so does the line of a PR that adds one to a
 trail. The guard
 hook refuses a Subagent's edit of such a path by the same rule before the PR exists
 ([hooks](skills-agents-and-hooks.md)). The final
