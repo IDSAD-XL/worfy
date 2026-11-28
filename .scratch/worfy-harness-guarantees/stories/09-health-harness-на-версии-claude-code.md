@@ -203,3 +203,17 @@ Code: `src/main/harness/contract/runner.ts:290-305` · key lines: 293, 301, 303,
 3. Что делает Run again, если запуск той же пары уже идёт?
    Ответ: ждёт идущий запуск, второй не начинает: ключ пары уже в `running`.
    Строки: `src/main/first-run/harness-claude.ts:233-235`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: the round-2 med is fixed — test/contract/harness-claude-quit-wiring.test.ts proves the will-quit listener of src/main/ipc/first-run.ts calls stop() of the Health contract-set check once (review round 3, checked by the Orchestrator, depth medium, head c5812ab7a)
+>
+> Round 3 adds one test file and an «Итог» block; no product code changed (git diff --stat 51f0be055 c5812ab7a: 2 files, 67 insertions).
+> Checks: `pnpm test test/contract/harness-claude-quit-wiring.test.ts` exit 0 (1 passed); with `app.on('will-quit', () => harnessClaude.stop())` removed from src/main/ipc/first-run.ts:336 the same run exits 1 (1 failed); file restored, tree clean. ci-ok success on c5812ab7a; gate fast green on the implementer's worktree.
+> Not fixed (none open): all round-1 and round-2 findings are closed.
+
+Code: `src/main/ipc/first-run.ts:336-336` · key lines: 336
+
+```ts
+  app.on('will-quit', () => harnessClaude.stop())
+```
