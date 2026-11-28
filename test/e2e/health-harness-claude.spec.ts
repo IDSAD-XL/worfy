@@ -93,7 +93,8 @@ test('Health shows "Harness on Claude Code" for worfy\'s copy and the terminal; 
     const terminal = health.locator('[data-check="harness-claude-terminal"]')
     await expect(worfy).toHaveAttribute('data-status', 'ok', { timeout: ms(30_000) })
     await expect(worfy).toHaveAttribute('aria-label', 'Harness on Claude Code')
-    await expect(worfy).toContainText(`${bundledClaude()} (worfy) · 6 of 6 checks · `)
+    // Every case of the contract set passed, however many the set has: "<n> of <n> checks".
+    await expect(worfy).toContainText(new RegExp(`${bundledClaude().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(worfy\\) · (\\d+) of \\1 checks · `))
     await expect(terminal).toHaveAttribute('data-status', 'fail', { timeout: ms(30_000) })
     await expect(terminal).toContainText(`${TERMINAL_VERSION} (terminal) · guard-reset-hard: the guard did not refuse`)
     for (const name of ['Run again', 'Copy details', 'Changelog']) await expect(terminal.getByRole('button', { name })).toBeVisible()
