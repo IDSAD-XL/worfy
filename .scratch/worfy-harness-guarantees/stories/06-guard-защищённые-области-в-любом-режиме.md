@@ -13,10 +13,10 @@ Hard deny Approval policy судит только запросы разреше�
 
 ## 2. Один список областей и что в нём открыто
 
-Code: `harness/lib/protected-areas.cjs:145-156` · key lines: 148, 149, 153
+Code: `harness/lib/protected-areas.cjs:146-164` · key lines: 149, 150, 161, 162
 
 ```js
-function openPlaces(areas, { env = process.env, platform = process.platform } = {}) {
+function openPlaces(areas, { env = process.env, platform = process.platform, realOf = null } = {}) {
     const out = []
     for (const a of areas) {
         if (a.id === "claude-home") out.push(join(a.path, "projects/*/memory"), join(a.path, "plans"))
@@ -24,8 +24,15 @@ function openPlaces(areas, { env = process.env, platform = process.platform } = 
     }
     // The Session's own temporary folder, when it lies below an area: worfy gives an unattended Session
     // <worfy data>/autopilot-tmp/<run> as TMPDIR (run-approval.ts, runTempsDir).
-    const tmp = keyOf(env.TMPDIR, platform)
-    if (tmp !== null && areas.some((a) => { const k = keyOf(a.path, platform); return k !== null && k !== tmp && within(tmp, k) })) out.push(tmp)
+    // It counts as named and by its real path, as the areas do (withRealPaths): /tmp and /var/folders are links on macOS.
+    let real = null
+    try {
+        real = realOf && env.TMPDIR ? realOf(env.TMPDIR) : null
+    } catch {
+        // no real path: the folder counts as named
+    }
+    for (const tmp of new Set([keyOf(env.TMPDIR, platform), keyOf(real, platform)]))
+        if (tmp !== null && areas.some((a) => { const k = keyOf(a.path, platform); return k !== null && k !== tmp && within(tmp, k) })) out.push(tmp)
     return out.map((p) => keyOf(p, platform)).filter(Boolean)
 }
 ```
@@ -44,7 +51,7 @@ function openPlaces(areas, { env = process.env, platform = process.platform } = 
 
 ## 3. Кому отказ, кому вопрос
 
-Code: `harness/hooks/guard.mjs:1589-1596` · key lines: 1594, 1595
+Code: `harness/hooks/guard.mjs:1608-1615` · key lines: 1613, 1614
 
 ```js
 let asked = null
@@ -69,7 +76,7 @@ const refuseArea = (what, rule) => {
 
 ## 4. Раздел 5: цели записи, `.git`, команды
 
-Code: `harness/hooks/guard.mjs:1671-1695` · key lines: 1675, 1678, 1681, 1683, 1685, 1691, 1694
+Code: `harness/hooks/guard.mjs:1692-1716` · key lines: 1696, 1697, 1699, 1702, 1704, 1712, 1715
 
 ```js
 function protectedSection() {
@@ -77,16 +84,16 @@ function protectedSection() {
     // each area also by its real path: a ~/.zshrc linked into a dotfiles folder is written there under its real name
     const named = protectedAreas({ env: process.env, platform, homedir: os.homedir(), harnessHome: harnessHomeOf(cwdOf(), process.env) })
     const areas = withRealPaths(named, (p) => realTarget(p).real, platform)
-    const open = openPlaces(areas, { env: process.env, platform })
-    const what = (file) => (bash ? `This command writes or removes ${shown(file)}` : `${tool} of ${shown(file)}`)
+    const open = openPlaces(areas, { env: process.env, platform, realOf: (p) => realTarget(p).real })
+    const what = (file, link) => (link ? `This command links to ${shown(file)}` : bash ? `This command writes or removes ${shown(file)}` : `${tool} of ${shown(file)}`)
     const targets = bash ? shellTargets(cmd, { areas: true }) : callTargets()
     for (const t of targets) {
         // as named, by the links of the nearest folder that exists, and, with a "..", name by name as the system opens it
         const kernel = t.from && HAS_PARENT.test(t.from[1]) ? [kernelPath(...t.from)] : []
         for (const p of [t.abs, realTarget(t.abs).real, ...kernel]) {
             const area = areaOf(p, areas, open, { platform, folder: t.folder === true })
-            if (area) return refuseArea(`${what(t.abs)}, in ${shown(area.path)}, a protected area (${area.id})`, area.id)
-            if (gitFileOf(p, { platform })) return refuseArea(`${what(t.abs)}, a hook or the config of a git repository`, "git-files")
+            if (area) return refuseArea(`${what(t.abs, t.link)}, in ${shown(area.path)}, a protected area (${area.id})`, area.id)
+            if (gitFileOf(p, { platform })) return refuseArea(`${what(t.abs, t.link)}, a hook or the config of a git repository`, "git-files")
         }
     }
     if (!bash) return
@@ -112,7 +119,7 @@ function protectedSection() {
 
 ## 5. Сбой пропускает, `ask` ждёт раздел 3
 
-Code: `harness/hooks/guard.mjs:1698-1709` · key lines: 1700, 1703, 1705, 1706
+Code: `harness/hooks/guard.mjs:1719-1730` · key lines: 1721, 1724, 1726, 1727
 
 ```js
 // as bad as one that misses.
@@ -197,7 +204,8 @@ Code: `test/contract/guard-policy-parity.test.ts:212-226` · key lines: 216, 223
 
 - `bash harness/hooks/tests/guard-areas.test.sh` — exit 1 на старом guard-е (126 из 170 красные), exit 0 после (198 из 198
   после раунда review: ссылка и `..`, `-c` script, обёртки, `curl -o`, `tar -C`, реальные пути областей; мутант каждой
-  правки раунда краснит от 1 до 4 case-ов).
+  правки раунда краснит от 1 до 4 case-ов; раунд 2 — 224 из 224: открытые места по реальному пути, `-lc`, `ln` к
+  области, `curl --output-dir`, `wget -P`, `unzip -d`).
 - `guard-verification`, `guard-silent`, `rules-hooks`, `calls`, `session-hooks` — exit 0.
 - `test/contract/guard-policy-parity.test.ts`, `test/contract/harness-guarantees.test.ts` (case-ы 7 и 8 на binary SDK со
   stand-in-ом), `test/contract/codex-session.test.ts` — exit 0.
@@ -208,13 +216,14 @@ Code: `test/contract/guard-policy-parity.test.ts:212-226` · key lines: 216, 223
 
 1. Почему ручная Session Codex получает отказ, а ручная Session Claude Code — вопрос?
    - Ответ: Codex не принимает `ask` от hook-а — hook считается упавшим, и вызов прошёл бы; Claude Code спрашивает человека.
-   - Строки: `harness/hooks/guard.mjs:1594-1595`
+   - Строки: `harness/hooks/guard.mjs:1613-1614`
 2. Почему временный файл Autopilot-а в `$TMPDIR` не отказан, хотя лежит в папке данных worfy?
-   - Ответ: `TMPDIR` Session-а внутри области — открытое место; unattended Session получает его в `autopilot-tmp`.
-   - Строки: `harness/lib/protected-areas.cjs:151-153`
+   - Ответ: `TMPDIR` Session-а внутри области — открытое место, под именем и под реальным путём (на macOS `/tmp` — ссылка);
+     unattended Session получает его в `autopilot-tmp`.
+   - Строки: `harness/lib/protected-areas.cjs:152-162`
 3. Почему `ask` выдаётся только в конце скрипта?
    - Ответ: отказ раздела 3 (следы Silent mode) должен победить вопрос, иначе разрешённый вызов прошёл бы без проверки.
-   - Строки: `harness/hooks/guard.mjs:1703-1708`
+   - Строки: `harness/hooks/guard.mjs:1724-1729`
 4. Почему `echo x > /tmp/L/../settings.json` отказан, если `/tmp/L` — ссылка на `~/.claude/plugins`?
    - Ответ: система идёт по ссылке раньше `..`, так что файл — `~/.claude/settings.json`; `kernelPath` читает путь так же.
-   - Строки: `harness/hooks/guard.mjs:1681-1683`
+   - Строки: `harness/hooks/guard.mjs:1702-1704`
