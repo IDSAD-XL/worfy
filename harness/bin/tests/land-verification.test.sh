@@ -120,37 +120,26 @@ m2="$(q "$S" 's.prs[0].result.sha')"
 [ "$rc" = 0 ] && [ "$(merged_of 2)" = 1 ] && grep -qx "#2 merged $m2 — verification paths: added to the trail of .scratch/e/issues/03-other.md: tools/check-x.mjs" "$W/out" \
     && ok "trail extension: owner success on the head -> merged, the line names it" || bad "extends with mark: exit $rc: $(cat "$W/out")"
 [ ! -e "$GHD/posted" ] && ok "trail extension: land writes no owner status itself" || bad "extends: land posted $(cat "$GHD/posted")"
-# a trail entry that is no verification path itself but covers one — a folder above it, a wider glob — needs the mark
-# too (red on the land of review round 1: it counted only an entry that matched the list, and such a PR merged)
-# (braces spelled out over the whole glob, as the trail matcher reads them: red on the land of review round 2, which
-# spelled them out per segment and merged such a PR)
-for wide in ".github/" ".github/*/ci.yml" "**/*.yml" "{src,.github/workflows}/ci.yml" "{.github/**,src}"; do
+# Which added trail entries need the mark is fail-closed (the owner's decision of 2026-11-29): a folder, any glob or brace
+# always does, whatever it could reach; a literal path only when it is a verification path. (Red on the land of review
+# round 3, which compared globs: `.github{**,}`, `{**,x}.yml` and `src/` merged without the mark.)
+for wide in ".github/" ".github/*/ci.yml" "**/*.yml" "{src,.github/workflows}/ci.yml" "{.github/**,src}" ".github{**,}" "{**,x}.yml" "src/" ".github/actions/setup/action.yml"; do
     new_world "extends-wide-$(printf '%s' "$wide" | tr -c 'a-z' 'x')" 1 2
     main_file "$TICKET" "$(ticket_text f1.txt)"
     pr_file 2 .scratch/e/issues/03-other.md "$(ticket_text f3.txt "$wide")"
     state 2
     "$LAND" "$S" >"$W/out" 2>&1; rc=$?
     [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qx "#2 waits: the owner's mark: verification paths added to the trail of e 03" "$W/out" \
-        && ok "trail extension: the entry $wide covers .github/workflows/** -> waits for the owner's mark" || bad "extends $wide: exit $rc: $(cat "$W/out")"
+        && ok "trail extension: the entry $wide (a folder, a glob, or a verification path) -> waits for the owner's mark" || bad "extends $wide: exit $rc: $(cat "$W/out")"
 done
-# the same from the profile's side: a verification path {tools,scripts/ci}/** is under the trail entry scripts/
-new_world extends-wide-profile 1 2
-echo '{"verification":{"paths":["{tools,scripts/ci}/**"]}}' >"$GHD/profile.json"
-main_file "$TICKET" "$(ticket_text f1.txt)"
-pr_file 2 .scratch/e/issues/03-other.md "$(ticket_text f3.txt scripts/)"
-state 2
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
-[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qx "#2 waits: the owner's mark: verification paths added to the trail of e 03" "$W/out" \
-    && ok "trail extension: the profile's {tools,scripts/ci}/** is under the entry scripts/ -> waits for the owner's mark" || bad "extends profile braces: exit $rc: $(cat "$W/out")"
-rm -f "$GHD/profile.json"
-# a plain folder that no verification path is under needs no mark
+# a literal path that is no verification path needs no mark
 new_world extends-plain 1 2
 main_file "$TICKET" "$(ticket_text f1.txt)"
-pr_file 2 .scratch/e/issues/03-other.md "$(ticket_text f3.txt src/ docs/x.md)"
+pr_file 2 .scratch/e/issues/03-other.md "$(ticket_text f3.txt docs/x.md src/a.ts)"
 state 2
 "$LAND" "$S" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(merged_of 2)" = 1 ] && ! grep -q "owner's mark" "$W/out" \
-    && ok "trail extension: src/ and docs/x.md cover no verification path -> merged without the mark" || bad "extends plain: exit $rc: $(cat "$W/out")"
+    && ok "trail extension: the literal paths docs/x.md and src/a.ts are no verification paths -> merged without the mark" || bad "extends plain: exit $rc: $(cat "$W/out")"
 
 # --- a PR without a ticket that changes a verification path waits for the owner -------------------------------------
 new_world noticket 1

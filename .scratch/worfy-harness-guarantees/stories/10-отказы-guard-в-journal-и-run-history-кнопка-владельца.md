@@ -12,7 +12,7 @@ trail Ticket-а, `land` сливал сразу и только называл �
 
 ## 2. `land` ждёт отметки владельца
 
-Code: `harness/bin/land:988-1006` · key lines: 990, 993, 994, 1002
+Code: `harness/bin/land:952-970` · key lines: 954, 957, 958, 966
 
 ```js
 function verified(st, pr, head, view, marks) {
@@ -48,7 +48,7 @@ function verified(st, pr, head, view, marks) {
 
 ## 3. Какая запись trail-а требует отметки
 
-Code: `harness/bin/land:878-893` · key lines: 886, 891
+Code: `harness/bin/land:879-898` · key lines: 887, 892, 898
 
 ```js
 function trailExtensions(st, profile, list, paths, base, head, root) {
@@ -59,7 +59,7 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
         const r = run([GIT, []], ["show", `${sha}:${file}`], st.repo)
         return r.code === 0 ? trailPaths(r.out, heading) || [] : []
     }
-    const covers = (entry) => isVerificationPath(entry, list, { root }) || list.some((glob) => globsMeet(entry, glob))
+    const covers = (entry) => !isLiteralPath(entry) || isVerificationPath(entry, list, { root })
     const out = []
     for (const file of paths) {
         if (!file.startsWith(`${tickets}/`) || !/\.md$/i.test(file)) continue
@@ -67,21 +67,24 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
         const added = at(head, file).filter((g) => !before.includes(g) && covers(g))
         if (added.length) out.push({ file, ticket: ticketOfFile(field(profile, "tickets", "path"), file), paths: added })
     }
+    return out
+}
+// Whether a trail entry, as trailPaths writes it, names one file: no glob character and no folder ("x/" or a "/" end).
+const isLiteralPath = (entry) => !/[*?[{]/.test(entry) && !entry.endsWith("/")
 ```
 
-- Что делает: добавленная запись trail-а считается, если под неё попадает хоть один путь проверки — она сама путь
-  проверки, папка или glob над ним (`.github/`, `.github/*/ci.yml`, `**/*.yml`); `globsMeet` сравнивает два glob-а по
-  сегментам, раскрыв фигурные скобки по всему glob-у (`expandBraces` из `harness/lib/verification-paths.cjs`, как их
-  читает `namedByTrail`): `{src,.github/workflows}/ci.yml` — это и `.github/workflows/ci.yml`. Запись, под которую путь проверки попасть не может (`src/`), отметки не требует.
-- Почему здесь: review round 1 воспроизвёл обход: PR дописал `.github/` в trail без отметки и слился, следующий PR
-  того Ticket-а поменял CI.
+- Что делает: правило fail-closed. Добавленная запись trail-а — буквальный путь файла (без `*`, `?`, `[`, `{`, не
+  папка: `trailPaths` читает `src/` как `src/**`) — требует отметки, только если это путь проверки
+  (`isVerificationPath`, та же проверка, что у guard-а). Любая другая запись — папка, glob, фигурные скобки — требует
+  отметки всегда; glob-ы друг с другом не сравниваются.
+- Почему здесь: решение владельца 2026-11-29 после review round 3: сравнение glob-ов (раунды 1–3) каждый раз
+  пропускало новую форму (`.github/`, скобки, `**` на краю части скобок), и PR сливался без отметки.
 - Без него: широкая запись trail-а открывала путь проверки без решения владельца.
 - Требование: [Готово, когда, п. 4](../issues/10-отказы-guard-в-journal-и-run-history-кнопка-владельца.md#готово-когда)
-- Риски и пробелы test-ов: два сегмента с wildcard-ом считаются пересекающимися по началу и концу — ответ может быть
-  шире правды, тогда отметку попросят лишний раз; glob больше чем с 256 вариантами считается пересекающимся. Случаи
-  `.github/`, `.github/*/ci.yml`, `**/*.yml`, `{src,.github/workflows}/ci.yml`, `{.github/**,src}`, путь Profile-а
-  `{tools,scripts/ci}/**` против `scripts/` и `src/` — в `land-verification.test.sh`; mutant без `globsMeet` даёт 3 FAIL,
-  `land` раунда 2 (скобки по сегментам) — 3 FAIL.
+- Риски и пробелы test-ов: правило шире нужного — `src/` или `docs/**` тоже ждут щелчка владельца. Случаи `.github/`,
+  `.github/*/ci.yml`, `**/*.yml`, `{src,.github/workflows}/ci.yml`, `{.github/**,src}`, `.github{**,}`, `{**,x}.yml`,
+  `src/`, `.github/actions/setup/action.yml` ждут, `docs/x.md` и `src/a.ts` сливаются — в `land-verification.test.sh`; на
+  `land` раунда 3 `.github{**,}`, `{**,x}.yml` и `src/` красные.
 
 ## 4. Запись отметки — только по щелчку и один раз
 
@@ -118,7 +121,7 @@ Code: `src/main/github/owner-mark.ts:133-148` · key lines: 134, 135, 136, 137, 
 
 ## 5. `land --verification` ничего не fetch-ит
 
-Code: `harness/bin/land:1683-1694` · key lines: 1683, 1685, 1690
+Code: `harness/bin/land:1647-1658` · key lines: 1647, 1649, 1654
 
 ```js
         const set = oneSetup(args.dir, args.n, false, false)
@@ -263,7 +266,7 @@ Code: `src/renderer/flight-recorder/DetailPanel.tsx:483-494` · key lines: 484, 
 
 ## 11. Как проверено
 
-`bash harness/bin/tests/land-verification.test.sh` — exit 0 (62 проверки; на `land` из main — 10 падений, на `land`
+`bash harness/bin/tests/land-verification.test.sh` — exit 0 (65 проверок; на `land` из main — 10 падений, на `land`
 раунда 1 — новые случаи красные); `land.test.sh`, `land-story.test.sh`, `land-epic-story.test.sh`,
 `guard-verification.test.sh`, `plugin-neutral.test.sh` — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0; unit и
 contract test-ы затронутых модулей — exit 0; mutant-ы раунда review — все красные.
@@ -275,9 +278,9 @@ contract test-ы затронутых модулей — exit 0; mutant-ы ра�
      говорит о следующем.
    - Строки: `src/main/github/owner-mark.ts:136`
 2. Почему запись trail-а `.github/` требует отметки, хотя сама путём проверки не является?
-   - Ответ: под неё попадает `.github/workflows/**` из списка, а trail с ней разрешил бы следующему PR Ticket-а
-     править CI; `globsMeet` ловит такое пересечение.
-   - Строки: `harness/bin/land:886-891`
+   - Ответ: это папка, а по правилу fail-closed любая папка или glob требует отметки; без отметки обходится только
+     буквальный путь, который не путь проверки.
+   - Строки: `harness/bin/land:887`
 3. Почему отказ guard-а не попадает в Journal дважды, хотя чтение запускают и `result`, и отпускание Session?
    - Ответ: чтения идут одно за другим через `guardRead`, а читатель двигает свой offset только на целые строки.
    - Строки: `src/main/autopilot/run.ts:4298-4310`

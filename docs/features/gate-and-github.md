@@ -221,8 +221,10 @@ and a PR that writes the path into its own trail gains nothing. Only the list it
 a list item marked read only (`Read only:`) allows nothing either. A PR with such a path outside the trail waits, and the reason names the paths; so does a PR whose Ticket file is
 not on the main branch. Two kinds of PR wait for the owner's mark, the commit status `owner` success on the PR's head:
 a PR whose branch names no Ticket and that changes a verification path, and a PR that adds a verification path to the
-trail of a Ticket — an entry that is one, or a folder or glob above one (`.github/`, `.github/*/ci.yml`); an entry no
-verification path can fall under (`src/`) needs no mark. The owner writes it with **Allow verification change** in the view of the PR
+trail of a Ticket. Which added trail entries count is fail-closed (the owner's decision of 2026-11-29): a literal file
+path counts only when it is a verification path (`.github/workflows/ci.yml` counts, `notes/x.md` does not); a folder
+(`src/`, `.github/`) and any glob or brace (`**/*.yml`, `{src,.github/workflows}/ci.yml`) always count, whatever they
+could reach. The owner writes it with **Allow verification change** in the view of the PR
 ([Pull requests](pr-inbox.md)); `land` never writes it, and a mark on an older commit counts for nothing. The mark never
 lets through a path outside the trail of the PR's own Ticket. `land --verification <N>` prints, as one line of JSON, what
 the mark of a PR is about: its head, its `owner` status, the trail extensions and whether it needs the mark. It runs no

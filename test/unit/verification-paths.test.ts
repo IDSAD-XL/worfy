@@ -13,7 +13,6 @@ type VerificationPaths = {
   verificationProblems: (profile: unknown) => Problem[]
   normalizePath: (file: string, options?: Options) => string | null
   isVerificationPath: (file: string, paths: readonly string[], options?: Options) => boolean
-  expandBraces: (glob: string, limit?: number) => string[] | null
 }
 
 const vp = createRequire(import.meta.url)('../../harness/lib/verification-paths.cjs') as VerificationPaths
@@ -394,20 +393,5 @@ describe('a change above a verification path', () => {
     expect(vc.touchesVerificationPath('docs/a.md', ['**/CLAUDE.md'], { ...linux, gitlink: true })).toBe(true)
     expect(vc.touchesVerificationPath('tools', ['tools/check-*'], linux)).toBe(false)
     expect(vc.touchesVerificationPath('docs/CLAUDE.md', ['**/CLAUDE.md'], linux)).toBe(true)
-  })
-})
-
-describe('the braces of a glob spelled out (expandBraces, which land compares a trail entry by)', () => {
-  it('spells them out over the whole glob, nested ones too, as the matcher reads them; an unclosed one stays', () => {
-    expect(vp.expandBraces('{src,.github/workflows}/ci.yml')).toEqual(['src/ci.yml', '.github/workflows/ci.yml'])
-    expect(vp.expandBraces('{a,{b,c}/d}/e')).toEqual(['a/e', 'b/d/e', 'c/d/e'])
-    expect(vp.expandBraces('x{y')).toEqual(['x{y'])
-    for (const glob of vp.expandBraces('{.github/**,src}')!) expect(vp.isVerificationPath('.github/workflows/ci.yml', [glob])).toBe(glob === '.github/**')
-    expect(vp.isVerificationPath('.github/workflows/ci.yml', ['{.github/**,src}'])).toBe(true)
-  })
-
-  it('answers null past the limit of spellings', () => {
-    expect(vp.expandBraces('{a,b}{c,d}{e,f}', 7)).toBeNull()
-    expect(vp.expandBraces('{a,b}{c,d}{e,f}', 8)).toHaveLength(8)
   })
 })

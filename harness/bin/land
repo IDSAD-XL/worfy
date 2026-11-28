@@ -51,8 +51,8 @@
 //     the trail of <epic> <NN>` until the commit status `owner` is success on its head, and its line names it. worfy
 //     writes that status on the owner's click of Allow verification change in the view of the PR, which reads what the
 //     mark is about with `land --verification <N>` (below); land never writes it. A guard rule that refuses an agent's own
-//     `gh api …/statuses` with that context is still to come. A trail entry counts when it covers a verification path: it
-//     is one, or a folder or glob above one (`.github/`, `.github/*/ci.yml`). With tickets_root
+//     `gh api …/statuses` with that context is still to come. Which added trail entries count is fail-closed: a literal
+//     file path counts when it is a verification path; a folder, a glob or a brace always counts. With tickets_root
 //     null the trail is read from the folder `ticket root` prints. A project with no profile has the defaults and no
 //     tickets: a PR that changes one waits for the owner. The profile or git unable to answer — the PR waits;
 //   - the main branch is not red (a PR with main_fix true, the fix of a red main branch or the revert of its culprit,
@@ -229,7 +229,7 @@ const privacy = require("../lib/privacy.cjs")
 const { codeLines: codeFence } = require("../lib/code-fence.cjs")
 // The verification paths (the one list: defaults and the profile's verification.paths) and the trail of a ticket, read the
 // way the guard hook reads it.
-const { verificationPaths, isVerificationPath, touchesVerificationPath, normalizeGlob, expandBraces } = require("../lib/verification-paths.cjs")
+const { verificationPaths, isVerificationPath, touchesVerificationPath } = require("../lib/verification-paths.cjs")
 const { ticketOfBranch, ticketPattern, trailPaths, namedByTrail, readTrail } = require("../lib/ticket-trail.cjs")
 
 const SHA = /^[0-9a-f]{40}$/
@@ -871,10 +871,11 @@ function changedEntries(st, base, head) {
     }
     return out
 }
-// The verification paths a PR adds to the trail of any ticket: for each ticket file it changes inside the tickets root,
-// the trail entries at head that its fork point does not have and that cover a verification path — an entry that is one
-// (`x/ci.yml`), a folder or a glob above one (`.github/` over `.github/workflows/**`, `.github/*/ci.yml`), or any glob some
-// path of the list also matches (globsMeet). A plain entry that no path of the list can match (`src/`) is not counted.
+// The trail entries a PR adds that need the owner's mark: for each ticket file it changes inside the tickets root, the
+// trail entries at head that its fork point does not have, fail-closed (the owner's decision of 2026-11-29): a literal
+// file path (no `*`, `?`, `[` or `{`, not a folder — trailPaths reads `src/` as `src/**`) counts only when it is a
+// verification path (isVerificationPath, the guard's own test); every other entry — a folder, any glob or brace — counts,
+// whatever paths it could reach, so no glob is compared with another.
 function trailExtensions(st, profile, list, paths, base, head, root) {
     const tickets = ticketsRoot(st)
     const heading = field(profile, "tickets", "trail_section")
@@ -883,7 +884,7 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
         const r = run([GIT, []], ["show", `${sha}:${file}`], st.repo)
         return r.code === 0 ? trailPaths(r.out, heading) || [] : []
     }
-    const covers = (entry) => isVerificationPath(entry, list, { root }) || list.some((glob) => globsMeet(entry, glob))
+    const covers = (entry) => !isLiteralPath(entry) || isVerificationPath(entry, list, { root })
     const out = []
     for (const file of paths) {
         if (!file.startsWith(`${tickets}/`) || !/\.md$/i.test(file)) continue
@@ -893,45 +894,8 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
     }
     return out
 }
-// Whether some path matches both globs, compared segment by segment after each is spelled out over its braces
-// (expandBraces of lib/verification-paths.cjs, the reading isVerificationPath and namedByTrail match by:
-// `{src,.github/x}/a.yml` is `src/a.yml` and `.github/x/a.yml`) and normalized as normalizeGlob writes
-// it: `*` and `?` stay inside a segment, `**` is any number of segments. Two segments that both hold a wildcard meet when
-// their literal starts and ends agree, which may say yes where no name fits both, and a glob with more than 256 spellings
-// counts as meeting: a wider answer only asks for the owner's mark once more. Letter case is ignored where the file system
-// ignores it (Windows, macOS), as lib/verification-paths.cjs does.
-function globsMeet(a, b) {
-    const spell = (g) => {
-        const all = expandBraces(g)
-        return all === null ? null : all.map(normalizeGlob).filter((x) => x !== null)
-    }
-    const as = spell(a)
-    const bs = spell(b)
-    if (as === null || bs === null) return true
-    const fold = process.platform === "win32" || process.platform === "darwin" ? (x) => x.toLowerCase() : (x) => x
-    return as.some((ga) => bs.some((gb) => segmentsOfGlobsMeet(fold(ga).split("/"), fold(gb).split("/"))))
-}
-function segmentsOfGlobsMeet(xs, ys) {
-    const meet = (i, j) => {
-        if (i === xs.length && j === ys.length) return true
-        if (xs[i] === "**") return meet(i + 1, j) || (j < ys.length && meet(i, j + 1))
-        if (ys[j] === "**") return meet(i, j + 1) || (i < xs.length && meet(i + 1, j))
-        if (i === xs.length || j === ys.length) return false
-        return segmentsMeet(xs[i], ys[j]) && meet(i + 1, j + 1)
-    }
-    return meet(0, 0)
-}
-const WILD = /[*?]/
-const segmentRe = (seg) => new RegExp(`^${seg.split("").map((c) => (c === "*" ? "[^/]*" : c === "?" ? "[^/]" : c.replace(/[.+^${}()|[\]\\]/g, "\\$&"))).join("")}$`)
-// Whether two segments without braces may name one file.
-function segmentsMeet(p, q) {
-    if (!WILD.test(p)) return segmentRe(q).test(p)
-    if (!WILD.test(q)) return segmentRe(p).test(q)
-    const start = (t) => t.slice(0, t.search(WILD))
-    const end = (t) => t.slice(Math.max(t.lastIndexOf("*"), t.lastIndexOf("?")) + 1)
-    const [s1, s2, e1, e2] = [start(p), start(q), end(p), end(q)]
-    return (s1.startsWith(s2) || s2.startsWith(s1)) && (e1.endsWith(e2) || e2.endsWith(e1))
-}
+// Whether a trail entry, as trailPaths writes it, names one file: no glob character and no folder ("x/" or a "/" end).
+const isLiteralPath = (entry) => !/[*?[{]/.test(entry) && !entry.endsWith("/")
 // `<epic> <NN>` of a ticket file by the template tickets.path (`.scratch/<epic>/issues/NN-*.md`), or null when the file
 // does not follow it: the words of the owner's mark name the ticket, else the file. The file's folders are tried as the
 // epic and its numbers as NN against ticketPattern of lib/ticket-trail.cjs, the glob the trail reader looks the file up by.

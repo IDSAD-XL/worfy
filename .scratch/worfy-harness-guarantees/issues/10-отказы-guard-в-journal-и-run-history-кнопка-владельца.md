@@ -151,3 +151,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Набросок функц�
     против записи `scripts/` ждут отметки; на `land` раунда 2 эти 3 случая красные.
   - low: Profile без `github.account` — вид пишет «Verification paths could not be read: …» без кнопки (look больше не
     зовёт land без account-а); `docs/features/pr-inbox.md` говорит так же.
+- Review round 3 (REJECTED) и решение владельца 2026-11-29 — правило fail-closed вместо сравнения glob-ов:
+  - Добавленная запись trail-а — буквальный путь файла (без `*`, `?`, `[`, `{`, не папка) — ждёт отметки `owner`,
+    только если это путь проверки (`isVerificationPath` из `harness/lib/verification-paths.cjs`, как у guard-а).
+    Любая другая запись — папка, glob, фигурные скобки — ждёт отметки всегда.
+  - `globsMeet` и разбор скобок и сегментов из `land` убраны; `expandBraces` раунда 2 и его test-ы убраны из
+    `harness/lib/verification-paths.cjs` — больше ничто его не зовёт.
+  - `land-verification.test.sh`: ждут `.github/`, `.github/*/ci.yml`, `**/*.yml`, `{src,.github/workflows}/ci.yml`,
+    `{.github/**,src}`, `.github{**,}`, `{**,x}.yml`, `src/`, `.github/actions/setup/action.yml`; сливаются `docs/x.md` и
+    `src/a.ts`. На `land` раунда 3 красные `.github{**,}`, `{**,x}.yml` и `src/`.
+  - Страницы `docs/features/pr-inbox.md`, `docs/features/gate-and-github.md` и `harness/skills/epic-wave/SKILL.md`
+    описывают правило fail-closed.
