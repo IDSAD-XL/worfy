@@ -51,6 +51,8 @@ L="$T/linked"; mkdir -p "$L" && printf 'gitdir: %s\n' "$R/.git/worktrees/linked"
 printf 'gitdir: %s\n' "$R/.git/worktrees/ds-01" >"$W/.git"
 # A CLAUDE_CODE_SHELL that is a plain file without the execute bit, and one that is a folder: neither runs.
 mkdir -p "$R/noexec" "$R/folder/zsh" && : >"$R/noexec/zsh" && chmod 644 "$R/noexec/zsh"
+# A PATH folder with an executable bash, which the guard finds by name and never runs.
+mkdir -p "$R/onpath" && printf '#!/bin/sh\nexit 1\n' >"$R/onpath/bash" && chmod 755 "$R/onpath/bash"
 
 # The cases: [description, want (allow | the rule id a refusal is logged under), the hook input, a part of the reason
 # (a string it holds or a RegExp it matches), extra environment].
@@ -292,6 +294,17 @@ export default ({ R, W, L }) => [
     ["SHELL=/bin/zsh on Windows is still Git Bash", process.platform === "win32" ? "allow" : P, bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: undefined, SHELL: "/bin/zsh" }],
     ["CLAUDE_CODE_SHELL, an executable file, comes before SHELL", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "/bin/bash", SHELL: "/bin/zsh" }],
     // Claude Code runs SHELL when CLAUDE_CODE_SHELL names no executable file
+    // a bare name counts when an executable file of that name is in a PATH folder (Claude Code runs `<name> --version`)
+    ["CLAUDE_CODE_SHELL=bash, a bare name on PATH, comes before SHELL", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "bash", SHELL: "/bin/zsh", PATH: `${R}/onpath:${process.env.PATH}` }],
+    ["CLAUDE_CODE_SHELL=bash on PATH: the zsh spelling is empty", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "bash", SHELL: "/bin/zsh", PATH: `${R}/onpath:${process.env.PATH}` }],
+    ["a bare CLAUDE_CODE_SHELL on no PATH folder: SHELL decides", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "zsh", SHELL: "/bin/bash", PATH: `${R}/onpath` }],
+    ["a bare CLAUDE_CODE_SHELL that is not executable on PATH: SHELL decides", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "zsh", SHELL: "/bin/bash", PATH: `${R}/noexec` }],
+    ["CLAUDE_CODE_SHELL with neither bash nor zsh in its name: SHELL decides", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "/bin/sh", SHELL: "/bin/bash" }],
+    // eval runs its words in the shell of the call: that shell's spelling counts
+    ["eval in zsh reads ${pipestatus[1]}", "allow", bash(`eval 'pnpm lint | tail -5; echo "EXIT=\${pipestatus[1]}"'`)],
+    ["eval in zsh: ${PIPESTATUS[0]} is empty", P, bash(`eval 'pnpm lint | tail -5; echo "EXIT=\${PIPESTATUS[0]}"'`), 'This call runs in zsh'],
+    ["eval in bash reads ${PIPESTATUS[0]}", "allow", bash(`eval 'pnpm lint | tail -5; echo "EXIT=\${PIPESTATUS[0]}"'`), null, BASH_SHELL],
+    ["eval in bash: ${pipestatus[1]} is empty", P, bash(`eval 'pnpm lint | tail -5; echo "EXIT=\${pipestatus[1]}"'`), 'This call runs in bash', BASH_SHELL],
     ["CLAUDE_CODE_SHELL that does not exist: SHELL decides (${PIPESTATUS[0]})", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "/nonexistent/zsh", SHELL: "/bin/bash" }],
     ["CLAUDE_CODE_SHELL that does not exist: SHELL decides (${pipestatus[1]})", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "/nonexistent/zsh", SHELL: "/bin/bash" }],
     ["CLAUDE_CODE_SHELL that is not executable: SHELL decides", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: `${R}/noexec/zsh`, SHELL: "/bin/bash" }],

@@ -361,14 +361,21 @@ const VERIFY =
     /\b(pnpm|yarn|npm|bun|deno)\b[^|]*\b(lint|test|typecheck|check|build)\b|\b(vitest|eslint|tsc|jest|pytest)\b|\bgh\b[^|]*\bpr\s+checks\b|\bgate\.(mjs|sh)\b|\.test\.sh\b|\b(node|nodejs|electron)\b[^|]*\s--(test|run[=\s]\S*\b(lint|test|typecheck|check|build))\b/
 
 // The shell that runs a Bash call, which decides how the code of a pipeline's stage is spelled: zsh, bash, or null when
-// it is unknown. Claude Code runs Git Bash on Windows; elsewhere it runs CLAUDE_CODE_SHELL when that file is executable,
-// else SHELL.
+// it is unknown. Claude Code runs Git Bash on Windows; elsewhere it runs CLAUDE_CODE_SHELL when its name holds bash or
+// zsh and it runs (a path to an executable file, or a bare name found as one in a PATH folder: Claude Code tries
+// `<name> --version`, the guard looks the file up without running it), else SHELL.
 // CLAUDE_GUARD_SHELL (tests only) names it instead.
 function callShell() {
     const env = process.env
-    const named = env.CLAUDE_GUARD_SHELL || (process.platform === "win32" ? "bash" : (runnable(env.CLAUDE_CODE_SHELL) ?? env.SHELL ?? ""))
+    const named = env.CLAUDE_GUARD_SHELL || (process.platform === "win32" ? "bash" : (codeShell(env.CLAUDE_CODE_SHELL) ?? env.SHELL ?? ""))
     const name = programName(named)
     return name === "zsh" || name === "bash" ? name : null
+}
+function codeShell(value) {
+    if (!value || !/bash|zsh/.test(programName(value))) return null
+    if (/[\\/]/.test(value)) return runnable(value)
+    const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean)
+    return dirs.some((dir) => runnable(path.join(dir, value))) ? value : null
 }
 function runnable(file) {
     if (!file) return null
@@ -495,7 +502,8 @@ function carried(words) {
             script = words.length - w.length + at
         }
     } else if (prog === "eval") out.push({ text: w.slice(1).join(" ") })
-    if (!textOnly(words))
+    // eval's words run in the shell of the call and are pushed above: no word of eval is a script for a new shell
+    if (prog !== "eval" && !textOnly(words))
         words.forEach((word, k) => {
             const bare = word.replace(/\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`/g, "")
             if (k !== script && bare.includes("|") && /\s/.test(bare)) out.push({ text: word, shell: true, pipefail: false })

@@ -14,7 +14,7 @@ CI.
 
 ## 2. Раздел 2 судит простые команды
 
-Code: `harness/hooks/guard.mjs:582-651` · key lines: 584, 589, 596, 601, 606, 615, 630, 633, 635, 646, 647
+Code: `harness/hooks/guard.mjs:590-659` · key lines: 592, 597, 604, 609, 614, 623, 638, 641, 643, 654, 655
 
 ```js
 // The check whose code a pipe loses, as { text, nested }, or null. `nested`: src is a script for a new shell (a shell's -c
@@ -112,7 +112,7 @@ function pipeLoss(src, depth, pipefailBefore, nested = false) {
 
 ## 3. Проверка — любое слово проверки, кроме текстовых утилит
 
-Code: `harness/hooks/guard.mjs:434-459` · key lines: 438, 440, 441, 446, 448, 451, 458
+Code: `harness/hooks/guard.mjs:441-466` · key lines: 445, 447, 448, 453, 455, 458, 465
 
 ```js
 function textOnly(words) {
@@ -165,7 +165,7 @@ function isCheck(words) {
 
 ## 4. Скрипт в кавычках и проверка в подстановке
 
-Code: `harness/hooks/guard.mjs:460-512` · key lines: 490, 495, 498, 501, 507, 510
+Code: `harness/hooks/guard.mjs:467-520` · key lines: 497, 502, 504, 506, 509, 515, 518
 
 ```js
 // The scripts a command carries: its `$( … )` and backquote substitutions, a shell's -c script, eval's words, and any
@@ -206,7 +206,8 @@ function carried(words) {
             script = words.length - w.length + at
         }
     } else if (prog === "eval") out.push({ text: w.slice(1).join(" ") })
-    if (!textOnly(words))
+    // eval's words run in the shell of the call and are pushed above: no word of eval is a script for a new shell
+    if (prog !== "eval" && !textOnly(words))
         words.forEach((word, k) => {
             const bare = word.replace(/\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`/g, "")
             if (k !== script && bare.includes("|") && /\s/.test(bare)) out.push({ text: word, shell: true, pipefail: false })
@@ -223,10 +224,10 @@ function substitutedCheck(words) {
 }
 ```
 
-- Что делает: `carried` отдаёт скрипты команды — подстановки, скрипт `-c` shell-а (после `--` тоже), слова `eval` и,
-  у команды, которая не текстовая утилита, каждое слово с `|` и пробелом вне подстановок: скрипт в кавычках для
+- Что делает: `carried` отдаёт скрипты команды — подстановки, скрипт `-c` shell-а (после `--` тоже), слова `eval` (они
+  идут в shell-е вызова) и, у команды, которая не текстовая утилита и не `eval`, каждое слово с `|` и пробелом вне подстановок: скрипт в кавычках для
   `ssh`, `docker exec`/`run`, `wsl`, `pwsh`, `cmd`, `nix-shell`, `flock`, `script` от данных не отличить, и он судится как
-  строка нового shell-а без `pipefail`. `pastRunners` (`guard.mjs:392`) снимает обёртки вместе со значениями их опций — у
+  строка нового shell-а без `pipefail`. `pastRunners` (`guard.mjs:399`) снимает обёртки вместе со значениями их опций — у
   каждой обёртки свой список (`env -C w`, `xargs -I {}`, `timeout -k 5`, `caffeinate -t 60`, но не `caffeinate -d`) — и `--`. `substitutedCheck`: проверка в подстановке первой стадии или её
   redirect-а (`cat <(pnpm test) | tail`, `tee o.log < <(pnpm test) | tail`) — в pipe, если не пишет в файл.
 - Почему здесь: review r5 PR #2414 — main отказывал этим формам, а guard раунда 5 их пропускал (high и med).
@@ -239,18 +240,25 @@ function substitutedCheck(words) {
 
 ## 5. Код стадии — в написании shell-а вызова
 
-Code: `harness/hooks/guard.mjs:363-386` · key lines: 369, 370, 371, 376, 385
+Code: `harness/hooks/guard.mjs:363-393` · key lines: 370, 371, 372, 375, 378, 383, 392
 
 ```js
 // The shell that runs a Bash call, which decides how the code of a pipeline's stage is spelled: zsh, bash, or null when
-// it is unknown. Claude Code runs Git Bash on Windows; elsewhere it runs CLAUDE_CODE_SHELL when that file is executable,
-// else SHELL.
+// it is unknown. Claude Code runs Git Bash on Windows; elsewhere it runs CLAUDE_CODE_SHELL when its name holds bash or
+// zsh and it runs (a path to an executable file, or a bare name found as one in a PATH folder: Claude Code tries
+// `<name> --version`, the guard looks the file up without running it), else SHELL.
 // CLAUDE_GUARD_SHELL (tests only) names it instead.
 function callShell() {
     const env = process.env
-    const named = env.CLAUDE_GUARD_SHELL || (process.platform === "win32" ? "bash" : (runnable(env.CLAUDE_CODE_SHELL) ?? env.SHELL ?? ""))
+    const named = env.CLAUDE_GUARD_SHELL || (process.platform === "win32" ? "bash" : (codeShell(env.CLAUDE_CODE_SHELL) ?? env.SHELL ?? ""))
     const name = programName(named)
     return name === "zsh" || name === "bash" ? name : null
+}
+function codeShell(value) {
+    if (!value || !/bash|zsh/.test(programName(value))) return null
+    if (/[\\/]/.test(value)) return runnable(value)
+    const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean)
+    return dirs.some((dir) => runnable(path.join(dir, value))) ? value : null
 }
 function runnable(file) {
     if (!file) return null
@@ -269,7 +277,8 @@ function stageCode() {
 ```
 
 - Что делает: `callShell` называет shell, который выполняет вызов Bash: на Windows — Git Bash, иначе
-  `CLAUDE_CODE_SHELL`, если это исполняемый файл (`runnable`), иначе `SHELL`, по имени файла; `CLAUDE_GUARD_SHELL` (только test-ы) задаёт его сам. `stageCode`
+  `CLAUDE_CODE_SHELL`, если в имени есть `bash` или `zsh` и это исполняемый файл — по пути или голое имя в папке `PATH`
+  (`codeShell`; Claude Code пробует `<имя> --version`, guard только ищет файл), иначе `SHELL`, по имени файла; `CLAUDE_GUARD_SHELL` (только test-ы) задаёт его сам. `stageCode`
   отдаёт написание кода первой стадии для этого shell-а: zsh — `${pipestatus[1]}`, bash — `${PIPESTATUS[0]}`, иначе
   ничего. `readsFirstStage` и правило группы принимают только его (правило группы — ещё `$?`); отказ называет нужное
   написание. В скрипте нового shell-а (`bash -c '…'`, `ssh pc '…'`; метка `nested` в `pipeLoss`) не принимается ни одно
@@ -315,7 +324,7 @@ if (tool === "EnterWorktree" && agentId !== "") {
 
 ## 7. Implementer не ждёт CI
 
-Code: `harness/hooks/guard.mjs:693-730` · key lines: 698, 704, 705, 707, 710, 725
+Code: `harness/hooks/guard.mjs:701-738` · key lines: 706, 712, 713, 715, 718, 733
 
 ```js
 function ciPoll(src, depth, inLoopBefore) {
@@ -404,10 +413,10 @@ Orchestrator. Heredoc в shell (`bash <<EOF`) остаётся известны�
 `bash harness/hooks/tests/guard-pipe.test.sh` на hook-ах `origin/main` — exit 1; case-ы раунда 2 на guard-е раунда 1 —
 exit 1 (36 FAIL из 165); case-ы раунда 3 на guard-е раунда 2 — exit 1 (21 FAIL); раунда 4 на guard-е раунда 3 — exit 1 (10 FAIL); раунда 5 на guard-е раунда 4 — exit 1 (32 FAIL, из них 16 —
 свойство против main); раунда 6 на guard-е раунда 5 — exit 1 (26 FAIL, из них 19 — свойство против main); раунда 7 на guard-е раунда 6 —
-exit 1 (28 FAIL, из них 8 — свойство против main); раунда 8 на guard-е раунда 7 — exit 1 (24 FAIL); на ветке — exit 0
-(312 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
+exit 1 (28 FAIL, из них 8 — свойство против main); раунда 8 на guard-е раунда 7 — exit 1 (24 FAIL); раунда 9 на guard-е раунда 8 — exit 1 (4 FAIL);
+на ветке — exit 0 (321 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
 guard отказывает 6 (все — настоящая проверка в pipe), старый — 98. Mutant-ы: раунд 1 — 56, раунд 2 — 46, раунд 3 — 12, раунд 4 — 16, раунд 5 — 20, раунд 6 — 14 (13 красные, один эквивалентный — его строка удалена), раунд 7 — 17 (16 красные; ветку Windows
-на Mac не отличить), раунд 8 — 11, все красные;
+на Mac не отличить), раунд 8 — 11, раунд 9 — 4, все красные;
 список — в «Итог» ticket-а. Все `harness/hooks/tests/*.test.sh`, `start-context`, `plugin-neutral`, `pnpm lint`,
 `pnpm typecheck` — exit 0.
 
@@ -416,11 +425,11 @@ guard отказывает 6 (все — настоящая проверка в 
 1. Почему `{ pnpm test; echo "EXIT=$?"; } | tail` отказ, а `{ pnpm test > o.log 2>&1; echo "EXIT=$?"; } | tail` — нет?
    - Ответ: в группе в pipe пропуск только проверке, чей вывод ушёл в файл и чей `$?` прочитан следующей командой
      после `;`; в первой команде вывод идёт в pipe.
-   - Строки: `harness/hooks/guard.mjs:634-647`
+   - Строки: `harness/hooks/guard.mjs:642-655`
 2. Почему `(set -o pipefail); (pnpm test | tail)` отказ, а `{ set -o pipefail; }; pnpm test | tail` — нет?
    - Ответ: `pipefail` живёт в своём subshell-е: вложенный наследует его, выход из `( )` отбрасывает то, что subshell
      включил, а группа `{ }` — тот же shell.
-   - Строки: `harness/hooks/guard.mjs:594-610`
+   - Строки: `harness/hooks/guard.mjs:602-618`
 3. Что происходит, если разбор раздела 2 бросает исключение?
    - Ответ: решает старое правило — проверка (`VERIFY`) до первого `|` строки, которая не начинается с текстовой утилиты.
-   - Строки: `harness/hooks/guard.mjs:656-661`
+   - Строки: `harness/hooks/guard.mjs:664-669`
