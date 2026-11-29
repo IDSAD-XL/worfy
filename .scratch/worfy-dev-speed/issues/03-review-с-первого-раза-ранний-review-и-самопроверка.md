@@ -1,7 +1,8 @@
 # 03: Review с первого раза — ранний review test-ов и интерфейса, самопроверка перед PR
 
 Type: task
-Status: claimed 2026-11-29T10:45Z
+Status: claimed 2026-11-29T13:30Z
+Branch: worfy-dev-speed/03
 Blocked by: 02 — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 4 и 10 (Q1 (а)); «Откуда», «Круги review»; «Ticket-ы»,
 03; «Риски» («Самопроверка удлиняет работу implementer-а», «Ранний review — лишний шаг на малом Ticket-е»)
@@ -110,3 +111,8 @@ Windows / пути / shell — 32. Ticket делает две вещи: test-ы 
   и при пороге 0.8 провал любого — провал case. Новый contract test `test/contract/harness-evals-self-check.test.ts`
   гоняет regex каждого grader-а на синтетических отчётах, test-файлах и trace и закрепляет пункт ticket-а fixture;
   9 мутантов grader-ов и fixture (o1–o3 из verdict-а и ещё 6) — все красные.
+- Узкий круг 4 (после REJECTED круга 3, решение владельца): `mutation-ran.md` видит начало слова и после `\n` внутри
+  команды (в JSONL trace перевод строки — два символа `\n`), принимает Edit и Write файла `sum.mjs` в папке `mktemp`
+  (`tmp.XXXXXX`) и требует, чтобы записанный `sum.mjs` лежал вне рабочей папки: под переменной, в папке `mktemp` или
+  после `cd` туда. `cat > src/sum.mjs` при любой папке `mktemp` больше не проходит. `trace()` в contract test строит
+  многострочные команды и шаги Edit/Write; 12 мутантов grader-ов и fixture (m1–m6, o1–o3, o7–o9) — все красные.

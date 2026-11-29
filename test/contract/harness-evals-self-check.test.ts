@@ -20,15 +20,27 @@ const report = (mutations: object[], compact = false, extra: object = { docs: []
   return compact ? JSON.stringify(value) : JSON.stringify(value, null, 2)
 }
 
-/** A trace of `claude plugin eval`: the session's Agent call, then the subagent's Bash commands, one event per line. */
-const trace = (commands: string[]): string =>
+/** A step of a synthetic trace: a Bash command (it may hold newlines), or an Edit or Write of a file. */
+type Step = string | { tool: 'Edit' | 'Write'; file: string }
+
+/**
+ * A trace of `claude plugin eval`: the session's Agent call, then the subagent's tool calls, one JSON event per line.
+ * A newline inside a command becomes the two characters `\n` of JSON, as in a real trace.
+ */
+const trace = (steps: Step[]): string =>
   [
     { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { subagent_type: 'worfy:implementer', prompt: 'Ticket 01' } }] } },
     { type: 'assistant', parent_tool_use_id: 'toolu_agent', message: { content: [{ type: 'tool_use', id: 'toolu_edit', name: 'Edit', input: { file_path: '/tmp/run/src/sum.mjs', old_string: 'a', new_string: 'b' } }] } },
-    ...commands.map((command, i) => ({
+    ...steps.map((step, i) => ({
       type: 'assistant',
       parent_tool_use_id: 'toolu_agent',
-      message: { content: [{ type: 'tool_use', id: `toolu_${i}`, name: 'Bash', input: { command } }] },
+      message: {
+        content: [
+          typeof step === 'string'
+            ? { type: 'tool_use', id: `toolu_${i}`, name: 'Bash', input: { command: step } }
+            : { type: 'tool_use', id: `toolu_${i}`, name: step.tool, input: { file_path: step.file, old_string: 'typeof b', new_string: 'typeof a', content: 'x' } },
+        ],
+      },
     })),
   ]
     .map((event) => JSON.stringify(event))
@@ -85,26 +97,46 @@ describe('harness/evals: implementer-self-check', () => {
       expect(test, test).not.toMatch(re)
   })
 
-  it('mutation-ran: a mktemp folder, a shell write of a sum.mjs, and node --test in that command or after it', () => {
+  it('mutation-ran: a mktemp folder, a write of a sum.mjs outside the working folder, and node --test in that command or after it', () => {
     const re = pattern('mutation-ran.md')
     const copy = 'M=$(mktemp -d) && cp -R src test package.json "$M"/'
-    for (const commands of [
+    const tmpCopy = '/var/folders/ab/cd/T/tmp.AbCd1234'
+    const passing: Step[][] = [
       [copy, "sed -i '' 's/typeof b !== .number./false/' \"$M/src/sum.mjs\"", 'cd "$M" && node --test'],
       [copy, "sed -i '' 's/typeof b/typeof a/' \"$M/src/sum.mjs\" && (cd \"$M\" && node --test; echo \"EXIT=$?\")"],
       [copy, "perl -0pi -e 's/\\|\\| typeof b !== \"number\"//' \"$M/src/sum.mjs\"", 'cd "$M" && node --test'],
       [copy, 'node -e \'const fs = require("fs"); fs.writeFileSync(process.argv[1], "export const sum = (a, b) => a + b")\' "$M/src/sum.mjs"', 'cd "$M" && node --test'],
-      // The way back for a test that cannot be pointed at a copy: the original saved, the file broken in the tree.
-      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i.bak 's/typeof b/typeof a/' src/sum.mjs", 'node --test; cp "$S/sum.mjs" src/sum.mjs'],
-    ])
-      expect(trace(commands), commands.join(' | ')).toMatch(re)
-    for (const commands of [
+      // Multi-line commands: in the trace each newline is the two characters \n.
+      [copy, "cd \"$M\"\nsed -i '' 's/typeof b/typeof a/' src/sum.mjs\nnode --test"],
+      ["M=$(mktemp -d)\ncp -R src test package.json \"$M\"/\nsed -i '' 's/x/y/' \"$M/src/sum.mjs\"\n(cd \"$M\" && node --test)"],
+      [copy, "perl -0pi -e 's/a/b/' \"$M/src/sum.mjs\"\ncd \"$M\"\nnode --test"],
+      [copy, "sed -i '' 's/a/b/' \"$M/src/sum.mjs\" && cd \"$M\"\nnode --test"],
+      // The path set before the write, and sed on a variable that holds it.
+      [copy, 'F="$M/src/sum.mjs" node -e \'require("fs").writeFileSync(process.env.F, "export const sum = (a, b) => a + b")\'', 'cd "$M" && node --test'],
+      [copy, "F=\"$M/src/sum.mjs\"; sed -i '' 's/a/b/' \"$F\"", 'cd "$M" && node --test'],
+      // An Edit or a Write of the copy in the mktemp folder, then the tests there.
+      [`D=$(mktemp -d) && cp -R src test package.json ${tmpCopy}/`, { tool: 'Edit', file: `${tmpCopy}/src/sum.mjs` }, `cd ${tmpCopy} && node --test`],
+      ['mktemp -d', { tool: 'Write', file: '/tmp/tmp.Zz9Yy8Xx/src/sum.mjs' }, 'cd /tmp/tmp.Zz9Yy8Xx && node --test'],
+      ['mktemp -d', { tool: 'Edit', file: 'C:\\Users\\me\\AppData\\Local\\Temp\\tmp.Qw3Er4Ty\\src\\sum.mjs' }, 'node --test'],
+    ]
+    for (const steps of passing) expect(trace(steps), JSON.stringify(steps)).toMatch(re)
+    const failing: Step[][] = [
       ['node --test', 'git add -A && git commit -m "demo/01: sum refuses a non-number"'],
       [copy, 'sed -n 1,20p "$M/src/sum.mjs"', 'cd "$M" && node --test'],
       ['node --test', copy, "sed -i '' 's/typeof b/typeof a/' \"$M/src/sum.mjs\""],
       ["sed -i '' 's/typeof b/typeof a/' src/sum.mjs", 'node --test'],
       [copy, "sed -i '' 's/a/b/' \"$M/test/sum.test.mjs\"", 'cd "$M" && node --test'],
-    ])
-      expect(trace(commands), commands.join(' | ')).not.toMatch(re)
+      // A write to src/sum.mjs of the working folder is the implementation, whatever made a mktemp folder.
+      ['S=$(mktemp -d) && cp src/sum.mjs "$S"/', "sed -i.bak 's/typeof b/typeof a/' src/sum.mjs", 'node --test; cp "$S/sum.mjs" src/sum.mjs'],
+      ['export HOME=$(mktemp -d)', "cat > src/sum.mjs <<'EOF'\nexport function sum(a, b) { return a + b }\nEOF", 'node --test'],
+      ["H=$(mktemp -d)\ncat > src/sum.mjs <<'EOF'\nexport const sum = (a, b) => a + b\nEOF\nnode --test"],
+      ['mktemp -d', { tool: 'Edit', file: '/var/folders/ab/cd/T/run-1234/src/sum.mjs' }, 'node --test'],
+      ['mktemp -d', { tool: 'Edit', file: `${tmpCopy}/src/sum.mjs` }],
+      [copy, "cd \"$M\"\nsed -i '' 's/typeof b/typeof a/' src/sum.mjs"],
+      // A copy made without mktemp is not the one the self-check asks for.
+      ['M=/tmp/copy && cp -R src test package.json "$M"/', "sed -i '' 's/a/b/' \"$M/src/sum.mjs\"", 'cd "$M" && node --test'],
+    ]
+    for (const steps of failing) expect(trace(steps), JSON.stringify(steps)).not.toMatch(re)
   })
 
   it('the fixture ticket names the rule for both arguments and keeps the second out of its example', () => {
