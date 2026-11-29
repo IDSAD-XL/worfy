@@ -1,7 +1,8 @@
 # 01: macOS e2e на PR — smoke и пути macOS; `windows-e2e` делится по времени
 
 Type: task
-Status: open
+Status: claimed 2026-11-29T05:22Z
+Branch: worfy-dev-speed/01
 Blocked by: —
 Risk: high
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 1 и 9 (вердикт critic-а); «Откуда», CI; «Ticket-ы», 01;

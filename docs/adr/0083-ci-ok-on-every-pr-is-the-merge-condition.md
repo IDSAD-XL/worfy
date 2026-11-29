@@ -207,3 +207,20 @@ scope `pc` ждёт ПК, scope решает скрипт); ADR-0081, пункт
   merge через API и push в `main`. Пункт 8 не меняется (Q5 (а) spec-а): branch protection требует только `ci-ok`,
   администратор по-прежнему может сделать push в `main` в аварии, обязательного статуса `review` или `owner` на GitHub
   нет.
+- **Amendment 2026-11-29, macOS e2e на PR — smoke и пути macOS; `windows-e2e` — по времени** (`worfy-dev-speed` 01,
+  решения владельца 2026-11-29, 1 и 9). Amendment 2026-10-28 («macOS job-ы PR — по путям diff») гонял на PR в
+  `macos-e2e` те же spec-и, что выбирает diff, в трёх shard-ах. Теперь `macos-e2e` на PR с кодом приложения гоняет
+  smoke набор — список `smoke` в `scripts/e2e-specs.table.json`: первое окно (`launch`, `window`), меню приложения
+  (`shortcuts`), Dock (`quiet-windows`), уведомления (`linked-notify`), упаковка (`packaged`, `terminal` с node-pty),
+  около 160 s test-ов в одном shard-е, — и рядом spec-и, которые та же таблица даёт путям macOS diff-а (`isMacosPath`
+  в `scripts/ci-scope.mjs`, вывод `macos-e2e-files`). Путь macOS, который таблица не сужает (зависимость, вход
+  сборки, `src/main/menu.ts`), гоняет все spec-и. Push в `main` — полный `macos-e2e` в трёх shard-ах, как раньше;
+  регрессия, видная только на macOS в прочих spec-ах, краснит `main`, а не PR, и чинится по правилу красного `main`.
+  `windows-e2e` гоняет на PR те же spec-и, что выбирает diff (вывод `e2e-files`), но делит их не Playwright
+  `--shard` по числу test-ов, а `scripts/e2e-shard.mjs --system windows` по временам Windows — колонке `windows` в
+  `test/e2e/timings.json` (пять push-run-ов `main` 2026-11-28…29). Времена macOS делили Windows плохо: 8 shard-ов
+  по 331–427 s, на 29 % врозь; времена Windows — 362–364 s. Shard-ов 8 (`E2E_SHARDS['windows-e2e']`): самый долгий
+  в пяти run-ах — 433 s test-ов плюс до 137 s установки, ≤ 10 min; при 4 shard-ах Playwright последний кончался
+  через 16–22 min после старта run-а. Причина: `macos-e2e` — critical path в 81 % run-ов PR, а за ним сразу шёл
+  бы `windows-e2e`. Цена: run просит до 18 Linux и Windows job-ов одновременно (lint-typecheck, 4 `linux-tests`,
+  5 `windows`, 8 `windows-e2e`) из общего предела 20; два run-а PR сразу ждут runner-ов.

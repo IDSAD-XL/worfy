@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The spec files of one shard of the e2e tests, split by the time each file takes:
 //
-//   node scripts/e2e-shard.mjs <i>/<n> [<spec file> …]
+//   node scripts/e2e-shard.mjs [--system macos|windows] <i>/<n> [<spec file> …]
 //
 // Playwright's own --shard splits by the count of tests, and the heavy files (linked-machines,
 // linked-reconnect, epic-frame, browser, terminal) landed almost all in shard 1 of macos-e2e: on main
@@ -11,6 +11,12 @@
 // with the least time so far (the lower shard on a tie). The same files and table give the same
 // shards on every machine. A file runs whole in one worker (fullyParallel: false), so a file is the
 // unit of the split.
+//
+// The table holds the seconds of each system the e2e jobs run on: `seconds` for macOS (macos-e2e, the
+// default) and `windows.seconds` for Windows (windows-e2e, `--system windows`). The macOS times split
+// Windows unevenly: in 8 shards, 331–427 s of Windows time, 29 % apart (worfy-dev-speed ticket 01),
+// while the Windows times give 362–364 s. With Playwright's --shard, which windows-e2e used before,
+// its last shard ended 16–22 min into the run.
 //
 // The files split are every test/e2e/**/*.spec.ts of the repository, or the spec files named after
 // <i>/<n>. A spec file the table does not know gets the median of the table; an entry of the table
@@ -34,7 +40,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const E2E_DIR = 'test/e2e'
 export const TIMINGS = 'test/e2e/timings.json'
-const USAGE = 'usage: node scripts/e2e-shard.mjs <i>/<n> [<spec file> …]'
+const USAGE = 'usage: node scripts/e2e-shard.mjs [--system macos|windows] <i>/<n> [<spec file> …]'
+/** The systems the table has times for: the default first. */
+export const SYSTEMS = ['macos', 'windows']
 const PLAIN = /^[A-Za-z0-9._/-]+$/
 
 /** Every spec file of the e2e tests under `root`, as forward-slash paths from `root`, sorted. */
@@ -45,11 +53,15 @@ export function listSpecs(root) {
     .sort()
 }
 
-/** The table of `root`: { spec file → seconds }. Throws an Error with a reason when it cannot be read. */
-export function readTimings(root) {
+/**
+ * The times of `system` in the table of `root`: { spec file → seconds }. macOS reads `seconds`, Windows
+ * `windows.seconds`. Throws an Error with a reason when they cannot be read.
+ */
+export function readTimings(root, system = 'macos') {
   const table = JSON.parse(readFileSync(join(root, TIMINGS), 'utf8'))
-  const seconds = table?.seconds
-  if (!seconds || typeof seconds !== 'object' || Array.isArray(seconds)) throw new Error('no "seconds" object')
+  if (system !== 'macos' && (!table?.[system] || typeof table[system] !== 'object')) throw new Error(`no "${system}" times`)
+  const seconds = system === 'macos' ? table?.seconds : table[system].seconds
+  if (!seconds || typeof seconds !== 'object' || Array.isArray(seconds)) throw new Error(system === 'macos' ? 'no "seconds" object' : `no "${system}.seconds" object`)
   for (const [file, value] of Object.entries(seconds)) {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error(`${file}: ${JSON.stringify(value)} is not a number of seconds`)
   }
@@ -102,8 +114,18 @@ const normalize = (path) => path.split('\\').join('/').replace(/^(\.\/)+/, '')
  * The command, without the process: the exit code. `io.out` takes the text of stdout, `io.err` one
  * line of stderr, `io.output` (optional) one `name=value` line for GITHUB_OUTPUT.
  */
-export function e2eShard(args, io) {
+export function e2eShard(argv, io) {
   const root = io.root ?? ROOT
+  let args = argv
+  let system = SYSTEMS[0]
+  if (args[0] === '--system') {
+    system = args[1]
+    args = args.slice(2)
+    if (!SYSTEMS.includes(system)) {
+      io.err(`e2e-shard: --system ${JSON.stringify(system ?? '')} is not ${SYSTEMS.join(' or ')}\n${USAGE}`)
+      return 2
+    }
+  }
   const shard = parseShard(args[0])
   if (!shard) {
     io.err(`e2e-shard: ${args[0] === undefined ? 'no shard given' : `${JSON.stringify(args[0])} is not <i>/<n> with 1 ≤ i ≤ n`}\n${USAGE}`)
@@ -122,7 +144,7 @@ export function e2eShard(args, io) {
   }
   let seconds
   try {
-    seconds = readTimings(root)
+    seconds = readTimings(root, system)
   } catch (error) {
     io.err(`e2e-shard: cannot read ${TIMINGS}: ${error instanceof Error ? error.message : String(error)}`)
     return 1
@@ -143,7 +165,7 @@ export function e2eShard(args, io) {
   }
   io.out(`${mine.files.join('\n')}\n`)
   io.err(
-    `e2e-shard: shard ${shard.index}/${shard.count}: ${mine.files.length} of ${files.length} spec files, ${mine.seconds} s expected of ${total} s (shards: ${shards.map((s) => `${s.files.length} files ${s.seconds} s`).join(', ')})`,
+    `e2e-shard: ${system} shard ${shard.index}/${shard.count}: ${mine.files.length} of ${files.length} spec files, ${mine.seconds} s expected of ${total} s (shards: ${shards.map((s) => `${s.files.length} files ${s.seconds} s`).join(', ')})`,
   )
   io.output?.(`files=${mine.files.join(' ')}`)
   return 0

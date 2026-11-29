@@ -8,7 +8,7 @@ name: CI
 # - changes: which jobs this run needs (scripts/ci-scope.mjs). A change of documents only runs
 #   lint-typecheck and skips the rest. A push to main runs every job. A pull request runs only the
 #   macOS jobs its diff asks for: macos-e2e when it changes the app (harness/ included, which the app
-#   carries), macos-tests (the macOS-only test files) only when it touches a macOS path (one of those
+#   carries), with the smoke list and the spec files of its macOS paths only, macos-tests (the macOS-only test files) only when it touches a macOS path (one of those
 #   files, a path named for macOS, MACOS_PATHS of scripts/ci-scope.mjs), macos-package when it changes
 #   a build input.
 # - lint-typecheck: pnpm lint and pnpm typecheck on Linux. pnpm lint runs the guard of personal strings
@@ -34,13 +34,16 @@ name: CI
 #   push to main runs every file; a pull request that touches a macOS path the files with a macOS-only
 #   test or assertion (scripts/ci-scope.mjs, output macos-tests-files), and any other pull request
 #   skips the job.
-# - macos-e2e: pnpm test:e2e on macOS in 3 shards, Electron with a window: "macos-e2e (1/3)" to
-#   "(3/3)". In 2 shards one took 35-37 min against the 40 min globalTimeout of playwright.config.ts,
-#   which stays as it is. scripts/e2e-shard.mjs gives each shard its spec files by their measured
-#   time (test/e2e/timings.json), not by test count. A
-#   pull request runs only the spec files its diff asks for (scripts/e2e-specs.table.json, output
-#   e2e-files), in fewer shards when they take less time; any app path the table does not narrow runs
-#   them all.
+# - macos-e2e: pnpm test:e2e on macOS, Electron with a window. A push to main runs every spec file in
+#   3 shards, "macos-e2e (1/3)" to "(3/3)": in 2 shards one took 35-37 min against the 40 min
+#   globalTimeout of playwright.config.ts, which stays as it is. scripts/e2e-shard.mjs gives each shard
+#   its spec files by their measured time (test/e2e/timings.json), not by test count. A pull request
+#   runs the smoke list of scripts/e2e-specs.table.json (the first window, the application menu, the
+#   Dock, the notifications, the packaged build and node-pty; one shard of about 3 min of tests) and,
+#   beside it, the spec files that table gives the macOS paths of its diff (output macos-e2e-files;
+#   worfy-dev-speed ticket 01). A macOS path that the table does not narrow, a dependency or a build
+#   input among them, runs every spec file. A regression that only macOS shows in the other spec files
+#   turns the push to main red, not the pull request.
 # - macos-package: pnpm test:package on macOS: the packaged .app. On every push to main, and on a
 #   pull request that changes a build input (scripts/ci-scope.mjs: package.json, the lockfile, the
 #   build configs, build/, the scripts the .app ships, the packaged tests, and the parts of this file
@@ -61,8 +64,12 @@ name: CI
 #   "(harness-scripts 2/2)", each with half of them; the three shards leave those files out. A pull
 #   request narrows these jobs as it narrows linux-tests: the shards split the list, and the two
 #   harness-scripts jobs run only when the list has one of those files.
-# - windows-e2e: pnpm test:e2e on Windows in 4 shards, whenever macos-e2e runs, on the same spec
-#   files. It blocks ci-ok like every other job since ten push runs on main in a row had it green.
+# - windows-e2e: pnpm test:e2e on Windows, whenever macos-e2e runs, in 8 shards for every spec file.
+#   A pull request runs only the spec files its diff asks for (scripts/e2e-specs.table.json, output
+#   e2e-files), in fewer shards when they take less time; any app path the table does not narrow runs
+#   them all. scripts/e2e-shard.mjs splits them by the Windows times of test/e2e/timings.json, so the
+#   longest shard, with the setup of its job, stays within 10 min. It blocks ci-ok like every other
+#   job since ten push runs on main in a row had it green.
 # - ci-ok: green when every job the run needs succeeded (scripts/ci-ok.mjs). A merge reads this check.
 #
 # The Electron binary. Electron 44 downloads it on the first require('electron'), not at install, and
@@ -84,11 +91,14 @@ name: CI
 # test/contract/ci-workflow.test.ts checks that the four steps are the same in every such job.
 #
 # The free plan runs 5 macOS jobs at a time, and pull requests waited 26 to 67 minutes for them while
-# their longest job took 19. So a pull request asks for at most 4 of them (one macos-tests and three
-# macos-e2e shards) when it changes the app and a macOS path, for three (macos-e2e) when it changes
-# the app elsewhere (fewer when it runs fewer spec files), for one (macos-tests) when it changes only
-# a macOS path outside the app, and for none when it changes only other scripts, the Harness's tests
-# and evals or unit and contract tests. The push to main runs them all.
+# their longest job took 19. So a pull request asks for one macos-e2e shard (the smoke list) when it
+# changes the app but no macOS path, for one macos-tests and the macos-e2e shards of the smoke list
+# and the spec files of its macOS paths (up to three, when such a path runs every spec file) when it
+# changes the app and a macOS path, for one (macos-tests) when it changes only a macOS path outside
+# the app, and for none when it changes only other scripts, the Harness's tests and evals or unit and
+# contract tests; macos-package comes on top when it changes a build input. The push to main runs
+# them all. Windows and Linux jobs share a limit of 20 at a time: one run asks for at most 18 of
+# them (lint-typecheck, 4 linux-tests, 5 windows and 8 windows-e2e).
 #
 # The manual run stays: Actions → CI → Run workflow, or `gh workflow run ci.yml --ref <ref> -f
 # job=check` (lint, typecheck and the Linux shards — the batch run of a Wave) and `-f job=full-macos`
@@ -368,7 +378,8 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     # The shards come from scripts/ci-scope.mjs: three for every spec file, fewer when a pull request
-    # runs only the spec files its diff asks for (output e2e-files), so no runner starts for nothing.
+    # runs only the smoke list and the spec files of its macOS paths (output macos-e2e-files), so no
+    # runner starts for nothing.
     strategy:
       fail-fast: false
       matrix:
@@ -416,12 +427,13 @@ jobs:
       # next step (output files). The file names are plain, one word each, so the shell splits the
       # list on its spaces. The script
       # fails rather than hand an empty list, which would run every file. On a pull request it splits
-      # only the spec files the diff asks for (e2e-files, plain names); empty means every spec file.
+      # only the smoke list and the spec files of the macOS paths (macos-e2e-files, plain names); empty
+      # means every spec file.
       - name: Pick the spec files of this shard
         id: shard
         env:
           SHARD: ${{ matrix.shard }}
-          E2E_FILES: ${{ needs.changes.outputs.e2e-files }}
+          E2E_FILES: ${{ needs.changes.outputs.macos-e2e-files }}
         run: node scripts/e2e-shard.mjs "$SHARD" $E2E_FILES
       # Builds the app into out/ and drives it with Playwright, on the spec files of this shard.
       - name: Run the e2e tests, one shard
@@ -523,10 +535,12 @@ jobs:
       shard: ${{ matrix.shard }}
       tests-base: ${{ needs.changes.outputs.tests-base }}
 
-  # pnpm test:e2e on Windows. Four shards for every spec file: in the runs of the triage one shard took
-  # 7 to 15 min, so each stays under 20 min (runs 40710168910 to 40737039070, the longest shard 14.5 min
-  # in 40719521332). A pull request that runs only the spec files its diff asks for gets fewer
-  # (scripts/ci-scope.mjs, outputs e2e-files and windows-e2e-shards).
+  # pnpm test:e2e on Windows. Eight shards for every spec file, split by the Windows times of
+  # test/e2e/timings.json (scripts/e2e-shard.mjs --system windows): about 6 min of tests each (the
+  # longest 7.2 min in the five measured runs) and at most 2.3 min of setup. Four shards of Playwright's --shard, which splits by the count of tests,
+  # left the last one ending 16-22 min into the run (worfy-dev-speed ticket 01). A pull request that
+  # runs only the spec files its diff asks for gets fewer (scripts/ci-scope.mjs, outputs e2e-files and
+  # windows-e2e-shards).
   windows-e2e:
     needs: changes
     if: fromJSON(needs.changes.outputs.expect)['windows-e2e']
@@ -568,16 +582,26 @@ jobs:
         with:
           path: ${{ runner.temp }}/electron-cache
           key: ${{ steps.electron-cache.outputs.cache-primary-key }}
+      # The spec files of this shard, as macos-e2e picks them but by the Windows times, handed to the
+      # next step (output files). Under PowerShell, as the e2e step: the spec files of a pull request
+      # (e2e-files) are split and splatted as there, and node.exe takes each name as one argument.
+      - name: Pick the spec files of this shard
+        id: shard
+        shell: pwsh
+        env:
+          SHARD: ${{ matrix.shard }}
+          E2E_FILES: ${{ needs.changes.outputs.e2e-files }}
+        run: $e2e = @(-split $env:E2E_FILES | Where-Object { $_ }); node scripts/e2e-shard.mjs --system windows $env:SHARD @e2e
       # Under PowerShell, not Git Bash. The runner's user is an administrator, and its token holds the
       # backup and restore privileges, disabled. Git Bash (its MSYS2 runtime) enables both when it
       # starts; every process it starts inherits them — pnpm, Playwright, the app under test — and
       # Node (libuv) opens a folder with FILE_FLAG_BACKUP_SEMANTICS, so with them Windows does not
       # check the folder's ACL. The tests that deny the user a folder (icacls /deny) then still get in.
-      # Under PowerShell both privileges stay disabled. The shard goes to playwright test, and so do
-      # the spec files of a pull request (e2e-files, plain names separated by spaces): -split cuts the
-      # list on its spaces, the filter drops the empty string an empty list leaves, and splatting the
-      # variable (`@files`) makes each name one argument. No name: every spec file. An array
-      # expression in its place, `@(-split …)`, reaches a PowerShell script shim of pnpm (pnpm.ps1) as
+      # Under PowerShell both privileges stay disabled. The spec files of the shard go to playwright
+      # test (plain names separated by spaces): -split cuts the list on its spaces, the filter drops
+      # the empty string, and splatting the variable (`@files`) makes each name one argument. The list
+      # is never empty: scripts/e2e-shard.mjs fails rather than hand one. An array expression in its
+      # place, `@(-split …)`, reaches a PowerShell script shim of pnpm (pnpm.ps1) as
       # one argument holding the array, and the shim hands it to node as one string with every name in
       # it (the Harness shell test jobs of windows-tests.yml, run 40939802575).
       # TEMP and TMP point at runner.temp, on D:, the machine's own NVMe disk. Every app under test
@@ -588,11 +612,10 @@ jobs:
       - name: Run the e2e tests, one shard
         shell: pwsh
         env:
-          SHARD: ${{ matrix.shard }}
-          E2E_FILES: ${{ needs.changes.outputs.e2e-files }}
+          FILES: ${{ steps.shard.outputs.files }}
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: $files = @(-split $env:E2E_FILES | Where-Object { $_ }); pnpm test:e2e "--shard=$env:SHARD" @files
+        run: $files = @(-split $env:FILES | Where-Object { $_ }); pnpm test:e2e @files
       # A failing e2e test keeps the app's trace and a screenshot of its window under test-results/.
       - if: failure()
         uses: actions/upload-artifact@v7

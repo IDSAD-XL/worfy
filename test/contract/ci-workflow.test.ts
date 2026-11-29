@@ -222,6 +222,8 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     ])
     expect(job('macos-e2e')).toContain('          FILES: ${{ steps.shard.outputs.files }}')
     expect(job('macos-e2e')).toContain('        id: shard')
+    // On a pull request the smoke list and the spec files of its macOS paths (worfy-dev-speed ticket 01).
+    expect(job('macos-e2e')).toContain('          E2E_FILES: ${{ needs.changes.outputs.macos-e2e-files }}')
     // electron-builder needs the binary that Electron downloads only on its first require: the
     // Electron steps (see the test of them below) put it in place.
     expect(runs('macos-package')).toEqual(['pnpm install --frozen-lockfile', ...ELECTRON_RUNS, 'pnpm test:package'])
@@ -230,7 +232,19 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     const windows = job('windows')
     expect(value(windows, 'uses')).toBe('./.github/workflows/windows-tests.yml')
     expect(under(windows, '    with:')).toEqual(['      mode: full', '      shard: ${{ matrix.shard }}', '      tests-base: ${{ needs.changes.outputs.tests-base }}'])
-    expect(runs('windows-e2e')).toEqual(['pnpm install --frozen-lockfile', ...ELECTRON_RUNS, '$files = @(-split $env:E2E_FILES | Where-Object { $_ }); pnpm test:e2e "--shard=$env:SHARD" @files'])
+    // windows-e2e too takes the spec files of its shard from scripts/e2e-shard.mjs, by the Windows
+    // times of test/e2e/timings.json, and hands Playwright no --shard (worfy-dev-speed ticket 01).
+    expect(runs('windows-e2e')).toEqual([
+      'pnpm install --frozen-lockfile',
+      ...ELECTRON_RUNS,
+      '$e2e = @(-split $env:E2E_FILES | Where-Object { $_ }); node scripts/e2e-shard.mjs --system windows $env:SHARD @e2e',
+      '$files = @(-split $env:FILES | Where-Object { $_ }); pnpm test:e2e @files',
+    ])
+    expect(job('windows-e2e').join('\n')).not.toMatch(/--shard/)
+    expect(job('windows-e2e')).toContain('          FILES: ${{ steps.shard.outputs.files }}')
+    expect(job('windows-e2e')).toContain('        id: shard')
+    // The same spec files as before on a pull request: the ones changes picks for it.
+    expect(job('windows-e2e')).toContain('          E2E_FILES: ${{ needs.changes.outputs.e2e-files }}')
   })
 
   it('takes the Electron binary from actions/cache in every job that starts Electron: the same four steps right after the install', () => {
@@ -287,13 +301,16 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(step).toEqual([
       'shell: pwsh',
       'env:',
-      'SHARD: ${{ matrix.shard }}',
-      'E2E_FILES: ${{ needs.changes.outputs.e2e-files }}',
+      'FILES: ${{ steps.shard.outputs.files }}',
       'TEMP: ${{ runner.temp }}',
       'TMP: ${{ runner.temp }}',
-      'run: $files = @(-split $env:E2E_FILES | Where-Object { $_ }); pnpm test:e2e "--shard=$env:SHARD" @files',
+      'run: $files = @(-split $env:FILES | Where-Object { $_ }); pnpm test:e2e @files',
     ])
     expect(steps.join('\n')).not.toMatch(/shell: bash/)
+    // The step that picks the shard's files runs under PowerShell too: it splats the list the same way.
+    const pick = steps.findIndex((line) => line.trim() === '- name: Pick the spec files of this shard')
+    expect(pick).toBeGreaterThan(-1)
+    expect(steps[pick + 2]?.trim()).toBe('shell: pwsh')
   })
 
   it('puts the temporary folder of the Windows e2e tests on the runner\'s local disk, not on C: (worfy-polish 47)', () => {
@@ -318,16 +335,30 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     return pwsh
   }
   it.for([
-    ['no spec file: every spec file', '', 'pnpm <test:e2e> <--shard=2/4>'],
-    ['one spec file', 'test/e2e/a.spec.ts', 'pnpm <test:e2e> <--shard=2/4> <test/e2e/a.spec.ts>'],
-    ['two spec files, each its own argument', 'test/e2e/a.spec.ts  test/e2e/b.spec.ts', 'pnpm <test:e2e> <--shard=2/4> <test/e2e/a.spec.ts> <test/e2e/b.spec.ts>'],
-  ] as const)('windows-e2e hands playwright the shard and the spec files of a pull request under PowerShell: %s', ([, list, printed], { skip }) => {
+    ['no spec file: every spec file', '', 'node <scripts/e2e-shard.mjs> <--system> <windows> <2/8>'],
+    ['one spec file', 'test/e2e/a.spec.ts', 'node <scripts/e2e-shard.mjs> <--system> <windows> <2/8> <test/e2e/a.spec.ts>'],
+    ['two spec files, each its own argument', 'test/e2e/a.spec.ts  test/e2e/b.spec.ts', 'node <scripts/e2e-shard.mjs> <--system> <windows> <2/8> <test/e2e/a.spec.ts> <test/e2e/b.spec.ts>'],
+  ] as const)('windows-e2e hands scripts/e2e-shard.mjs the shard and the spec files of a pull request under PowerShell: %s', ([, list, printed], { skip }) => {
+    const shell = findPwsh()
+    if (shell === null) return skip('no PowerShell on this machine')
+    const run = runs('windows-e2e').at(-2) ?? ''
+    expect(run).toMatch(/node scripts\/e2e-shard\.mjs/)
+    const stub = 'function node { "node " + (($args | ForEach-Object { "<$_>" }) -join " ") }'
+    const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', [stub, run].join('\n')], { encoding: 'utf8', env: { ...process.env, SHARD: '2/8', E2E_FILES: list } })
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout.trim()).toBe(printed)
+  })
+
+  it.for([
+    ['one spec file', 'test/e2e/a.spec.ts', 'pnpm <test:e2e> <test/e2e/a.spec.ts>'],
+    ['two spec files, each its own argument', 'test/e2e/a.spec.ts test/e2e/b.spec.ts', 'pnpm <test:e2e> <test/e2e/a.spec.ts> <test/e2e/b.spec.ts>'],
+  ] as const)('windows-e2e hands playwright the spec files of its shard under PowerShell: %s', ([, list, printed], { skip }) => {
     const shell = findPwsh()
     if (shell === null) return skip('no PowerShell on this machine')
     const run = runs('windows-e2e').at(-1) ?? ''
     expect(run).toMatch(/pnpm test:e2e/)
     const stub = 'function pnpm { "pnpm " + (($args | ForEach-Object { "<$_>" }) -join " ") }'
-    const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', [stub, run].join('\n')], { encoding: 'utf8', env: { ...process.env, SHARD: '2/4', E2E_FILES: list } })
+    const result = spawnSync(shell, ['-NoProfile', '-NonInteractive', '-Command', [stub, run].join('\n')], { encoding: 'utf8', env: { ...process.env, FILES: list } })
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
     expect(result.stdout.trim()).toBe(printed)
   })
@@ -353,7 +384,7 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(matrix('windows')).toEqual([...shards('windows'), ...shards('windows', 'harness-scripts ')])
   })
 
-  it('asks the free plan for 4 macOS jobs on an ordinary pull request: macos-tests is one job, macos-e2e three shards', () => {
+  it('asks the free plan for 2 macOS jobs on an ordinary pull request: macos-tests is one job, macos-e2e one smoke shard', () => {
     // The free plan runs 5 macOS jobs at a time; macos-package runs only when ci-scope.mjs says so.
     expect(job('macos-tests').join('\n')).not.toMatch(/strategy:|matrix|shard/i)
     expect(value(job('macos-tests'), 'timeout-minutes')).toBe('45')
@@ -2027,11 +2058,13 @@ describe('ci.yml: the e2e jobs run the spec files and shards that scripts/ci-sco
   })
 
   it('each e2e job hands the spec files to its run through env, empty for every spec file', () => {
-    for (const name of ['macos-e2e', 'windows-e2e']) expect(job(name), name).toContain('          E2E_FILES: ${{ needs.changes.outputs.e2e-files }}')
-    // macOS: scripts/e2e-shard.mjs splits the files given by their measured time, and every spec file when none is given.
+    // macOS: the smoke list and the spec files of the macOS paths; Windows: the spec files the diff asks for.
+    expect(job('macos-e2e')).toContain('          E2E_FILES: ${{ needs.changes.outputs.macos-e2e-files }}')
+    expect(job('windows-e2e')).toContain('          E2E_FILES: ${{ needs.changes.outputs.e2e-files }}')
+    // scripts/e2e-shard.mjs splits the files given by their measured time, and every spec file when none is given.
     expect(runs('macos-e2e')).toContain('node scripts/e2e-shard.mjs "$SHARD" $E2E_FILES')
     // Windows: PowerShell cuts the list on its spaces and drops the empty string an empty list leaves.
-    expect(runs('windows-e2e')).toContain('$files = @(-split $env:E2E_FILES | Where-Object { $_ }); pnpm test:e2e "--shard=$env:SHARD" @files')
+    expect(runs('windows-e2e')).toContain('$e2e = @(-split $env:E2E_FILES | Where-Object { $_ }); node scripts/e2e-shard.mjs --system windows $env:SHARD @e2e')
   })
 
   it('never edits the Playwright config to pick spec files: it is a file only the Windows PC checks', () => {
@@ -2040,16 +2073,17 @@ describe('ci.yml: the e2e jobs run the spec files and shards that scripts/ci-sco
     expect(readFileSync(join(REPO, 'playwright.config.ts'), 'utf8')).not.toMatch(/E2E_FILES|e2e-specs/)
   })
 
-  it('a push to main writes the full shards: three for macos-e2e, four for windows-e2e, and no list of spec files', () => {
+  it('a push to main writes the full shards: three for macos-e2e, eight for windows-e2e, and no list of spec files', () => {
     const output = join(mkdtempSync(join(tmpdir(), 'worfy-ci-scope-push-')), 'output')
     try {
       writeFileSync(output, '')
       const result = spawnSync(scriptNode(), [SCOPE], { cwd: REPO, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: output, EVENT: 'push', JOB: '', BASE: '0000000000000000000000000000000000000000' } })
       expect(result.status, result.stderr).toBe(0)
       const text = readFileSync(output, 'utf8')
-      expect(text).toContain('e2e-files=\n')
+      expect(text).toContain('\ne2e-files=\n')
+      expect(text).toContain('\nmacos-e2e-files=\n')
       expect(text).toContain('macos-e2e-shards=["1/3","2/3","3/3"]\n')
-      expect(text).toContain('windows-e2e-shards=["1/4","2/4","3/4","4/4"]\n')
+      expect(text).toContain('windows-e2e-shards=["1/8","2/8","3/8","4/8","5/8","6/8","7/8","8/8"]\n')
     } finally {
       removeTestTree(dirname(output))
     }

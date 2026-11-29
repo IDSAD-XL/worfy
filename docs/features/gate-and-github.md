@@ -325,6 +325,16 @@ CI on GitHub runs the same kinds of checks on Linux, macOS and Windows, so in wo
 [ADR-0083](../adr/0083-ci-ok-on-every-pr-is-the-merge-condition.md). The queue serves a Project in which one Machine must check
 the PRs of the other: [ADR-0069](../adr/0069-cross-machine-gate-label-and-roles.md).
 
+The e2e tests of worfy's own repository run in two CI jobs, and `scripts/ci-scope.mjs` picks the spec files of each. A PR that
+changes the app runs on macOS (`macos-e2e`) only a smoke list in one shard: the first window, the application menu, the Dock, the
+notifications, the packaged build and the terminal. The list is `smoke` in `scripts/e2e-specs.table.json`. Beside it run the spec
+files that the same table gives the macOS paths of the diff. A macOS path the table does not narrow, such as a dependency, runs every
+spec file. On Windows (`windows-e2e`) the PR runs the spec files its diff asks for, every one when a path is not narrowed. A push to
+`main` runs every spec file on both: 3 macOS shards and 8 Windows shards. `scripts/e2e-shard.mjs` splits both jobs by measured
+seconds per spec file, each by its own system's column of `test/e2e/timings.json`. So the longest Windows shard, with the setup
+of its job, stays within 10 minutes. A regression that only macOS shows outside the smoke list turns the push run of `main` red,
+not the PR.
+
 ### Implementation
 
 | What | Where |

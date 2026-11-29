@@ -1,5 +1,17 @@
 {
-  "about": "Which e2e spec files a pull request runs for a changed path of src/ or harness/ (scripts/ci-scope.mjs, e2eSpecs). A changed path that no rule matches runs every spec file, and so does any other app path (a helper of test/e2e, a fixture, the Playwright config, a build input, package.json). A rule is added only when the code under its globs is seen by e2e tests through its spec files alone; when in doubt, leave the path out. test/contract/ci-scope-e2e.test.ts checks that every glob matches a file and every spec file exists.",
+  "about": "Which e2e spec files a pull request runs for a changed path of src/ or harness/ (scripts/ci-scope.mjs, e2eSpecs): windows-e2e for every changed path, macos-e2e only for a macOS path, beside its smoke list (smoke). A changed path that no rule matches runs every spec file, and so does any other app path (a helper of test/e2e, a fixture, the Playwright config, a build input, package.json). A rule is added only when the code under its globs is seen by e2e tests through its spec files alone; when in doubt, leave the path out. test/contract/ci-scope-e2e.test.ts checks that every glob matches a file and every spec file exists.",
+  "smoke": {
+    "specs": [
+      "test/e2e/launch.spec.ts",
+      "test/e2e/linked-notify.spec.ts",
+      "test/e2e/packaged.spec.ts",
+      "test/e2e/quiet-windows.spec.ts",
+      "test/e2e/shortcuts.spec.ts",
+      "test/e2e/terminal.spec.ts",
+      "test/e2e/window.spec.ts"
+    ],
+    "why": "What macos-e2e runs on every pull request that changes the app (worfy-dev-speed ticket 01): what only macOS shows, in one shard. launch: the app starts and opens its first window; window: the window of macOS, traffic lights inset in the toolbar, its frame across a restart; shortcuts: the application menu (Help ▸ Keyboard Shortcuts); quiet-windows: the Dock icon (app.dock); linked-notify: the notifications of a finished turn; packaged: the untagged block over the out/ build that the packaging reads (expectHarnessCopy); terminal: node-pty, the native module rebuilt for Electron. The spec files of a macOS path of the diff run beside them (scripts/ci-scope.mjs, macosE2e); every other spec file runs on Windows on the pull request and on macOS on the push to main."
+  },
   "rules": [
     {
       "paths": [
