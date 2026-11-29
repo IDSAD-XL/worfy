@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-11-29T05:22Z
+PR: #2402
 Branch: worfy-dev-speed/07
 Blocked by: —
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 12 (Q3 (а)); «Откуда», «Ожидание владельца»; «Ticket-ы»,
