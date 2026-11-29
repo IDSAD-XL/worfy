@@ -535,7 +535,7 @@ describe('the block «Guard» and its line in the header (worfy-harness-guarante
       ...NIGHT,
       guard: [
         { at: first, rule: 'verification-path', tool: 'Write', command: 'Write .github/workflows/ci.yml', agent: 'impl-07', ticket: 'worfy-x/07' },
-        { at: second, rule: 'merge-outside-land', tool: 'Bash', command: 'gh pr merge 1851 --admin' },
+        { at: second, rule: 'merge-flag', tool: 'Bash', command: 'gh pr merge 1851 --admin' },
       ],
     })
     expect(screen.getByTestId('run-history-guard-line').textContent).toBe('Guard · 2 refused')
@@ -543,7 +543,7 @@ describe('the block «Guard» and its line in the header (worfy-harness-guarante
     const rows = within(block()).getAllByTestId('run-history-guard-refusal').map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent))
     expect(rows).toEqual([
       [clock(Date.parse(first)), 'impl-07 (worfy-x/07)', 'verification path outside the trail', 'Write .github/workflows/ci.yml'],
-      [clock(Date.parse(second)), 'Orchestrator', 'merge-outside-land', 'gh pr merge 1851 --admin'],
+      [clock(Date.parse(second)), 'Orchestrator', 'merge with --admin or --auto', 'gh pr merge 1851 --admin'],
     ])
     // It stays while a span is selected.
     await select(IMPL_07_RETRY)

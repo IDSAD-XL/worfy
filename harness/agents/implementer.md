@@ -100,7 +100,11 @@ everyone.
 - Take ADR and migration numbers from the brief; migrations — only with the command
   `numbering.migrations.generate`, if the profile has it.
 - Do not merge, do not touch ADRs (`docs.adr_dir`), do not edit the state file (`docs.handoff.path`):
-  the orchestrator does that once per wave.
+  the orchestrator does that once per wave. The guard hook holds the merge part in any permission mode: it
+  refuses `gh pr merge` unless `land --check` calls the PR ready, `--admin` and `--auto`, a merge through
+  the API, a push into the main branch, a force push without a lease and a commit status `review`,
+  `check/*`, `deploy` or `owner` written by hand. After a rebase push your own branch with a lease:
+  `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`.
 - **Silent mode** — when `profile --field _resolved.mode` prints `silent`, before the first edit:
   Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-silent-mode.md` — where the workflow files live and what the branch, commits and PR texts may not carry.
 - `attribution` of the profile is `off` (any mode) — no Claude attribution lines in commits and PRs

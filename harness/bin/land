@@ -50,8 +50,8 @@
 //     does not) is a change of the verification paths too: it waits with `the owner's mark: verification paths added to
 //     the trail of <epic> <NN>` until the commit status `owner` is success on its head, and its line names it. worfy
 //     writes that status on the owner's click of Allow verification change in the view of the PR, which reads what the
-//     mark is about with `land --verification <N>` (below); land never writes it. A guard rule that refuses an agent's own
-//     `gh api …/statuses` with that context is still to come. Which added trail entries count is fail-closed: a plain
+//     mark is about with `land --verification <N>` (below); land never writes it. The guard hook refuses an agent's own
+//     `gh api …/statuses` with that context (hooks/guard.mjs, rule status-marks). Which added trail entries count is fail-closed: a plain
 //     path counts when it is a verification path or a folder above one; a folder, a glob or a brace always counts. With tickets_root
 //     null the trail is read from the folder `ticket root` prints. A project with no profile has the defaults and no
 //     tickets: a PR that changes one waits for the owner. The profile or git unable to answer — the PR waits;
@@ -137,8 +137,10 @@
 // the latest ci_check check run on the head. It fetches the base branch, then reads what a pass reads — not a draft, the
 // CI check and no CI run in progress, the `review` mark (never carried: there is no verified head), the Check marks, the
 // Code story of the branch's ticket, the verification paths, the main branch not red (docs_only: only the tickets root is
-// documents) — and a conflict or a mergeable GitHub has not computed (UNKNOWN: not ready). It does not read red_elsewhere (the project's rules, not the profile's) and writes nothing: no log, no
-// marker of the main branch, nothing merged. One line `#N ready[ — verification paths: …]`, `#N waits: <reason>` or
+// documents) — and a conflict or a mergeable GitHub has not computed (UNKNOWN: not ready). A PR with documents only (every
+// path inside the tickets root, as for docs_only null) is read as land merges its own documents PR: the CI check, the
+// verification paths and a conflict — no review mark, Check marks, Code story or main branch — and its ready line says so. It does not read red_elsewhere (the project's rules, not the profile's) and writes nothing: no log, no
+// marker of the main branch, nothing merged. One line `#N ready[ — verification paths: …][; documents only: …]`, `#N waits: <reason>` or
 // `#N unverified: <reason>`; exit 0 — ready, 1 — it waits, 2 — land cannot say (no profile, workflow.ci not "pr", no
 // workflow.ci_check, gh or git gave no answer, wrong arguments). It is meant for a guard hook to ask before an agent's
 // `gh pr merge`.
@@ -913,8 +915,8 @@ function ticketOfFile(template, file) {
     return null
 }
 // What the owner's mark is about: the commit status `owner` success on the head, which worfy writes on the owner's click
-// of Allow verification change in the view of the PR (it reads `land --verification` first); a guard rule that refuses an
-// agent's own `gh api …/statuses` with that context is still to come. It lets through a PR that adds a verification path
+// of Allow verification change in the view of the PR (it reads `land --verification` first); the guard hook refuses an
+// agent's own `gh api …/statuses` with that context (hooks/guard.mjs, rule status-marks). It lets through a PR that adds a verification path
 // to the trail of a ticket, and a PR with no ticket that changes a verification path; never a path outside the trail of
 // the PR's own ticket — that one goes into the trail.
 const OWNER_MARK = "owner"
@@ -1610,7 +1612,13 @@ async function checkOne(argv) {
         const ticket = ticketOfBranch(v.headRefName, field(profile, "tickets", "branch"))
         const pr = { number: Number(n), checks, ...(ticket ? { epic: ticket.epic, ticket: ticket.nn } : {}) }
         st.ci_workflow = ciWorkflowOf(st, head)
-        const note = ready(st, pr, head, false, v)
+        // documents only (the tickets root, docs_only null): ready on the CI check alone, as land merges its own
+        // documents PR; the verification paths still count (a trail that gains one waits for the owner's mark)
+        let note
+        if (documentsOnly(st, pr, head)) {
+            ciGreen(st, head)
+            note = [verified(st, pr, head, v, statuses(st, head)), `documents only: ready on ${st.ci_check} alone, with no review mark (as the documents PR of land)`].filter(Boolean).join("; ")
+        } else note = ready(st, pr, head, false, v)
         if (v.mergeable === "CONFLICTING" || v.mergeStateStatus === "DIRTY") return say(1, `waits: conflict: rebase (mergeable ${v.mergeable}, mergeStateStatus ${v.mergeStateStatus})`)
         // GitHub has not computed it yet: a merge now may still meet a conflict, so not ready (a later --check may be)
         if (v.mergeable === "UNKNOWN") return say(1, "waits: mergeable UNKNOWN: GitHub has not computed it yet, ask again")

@@ -111,7 +111,9 @@ describe('guard-deny in the Journal and in Run history', () => {
 
   it('the rule in words, and a rule this build does not know as its id', () => {
     expect(guardRuleText('verification-path')).toBe('verification path outside the trail')
-    expect(guardRuleText('merge-outside-land')).toBe('merge-outside-land')
+    expect(guardRuleText('merge-outside-land')).toBe('merge outside land')
+    expect(guardRuleText('push-force')).toBe('force push without a lease')
+    expect(guardRuleText('a-rule-of-a-later-build')).toBe('a-rule-of-a-later-build')
     expect(guardRuleText('constructor')).toBe('constructor')
   })
 })

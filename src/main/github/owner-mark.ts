@@ -17,8 +17,9 @@
 //   account. A failure of GitHub or the network is answered with its reason and never retried by itself; the next click
 //   looks again first.
 // - Never: any other context or state, a status on another commit, a merge, a comment, a review. No agent reaches this
-//   module: the channel is `local`. An agent's own `gh api …/statuses` with context `owner` is not refused yet: that
-//   guard rule is worfy-harness-guarantees ticket 05, still to come.
+//   module: the channel is `local`. An agent's own `gh api …/statuses` with context `owner`, and `ticket mark … owner`,
+//   the guard hook refuses (harness/hooks/guard.mjs, section 6, rule status-marks; worfy-harness-guarantees ticket 05);
+//   a script that calls GitHub past gh is the agent's own power, which the guard does not read.
 import { z } from 'zod'
 import type { OwnerMarkLook, OwnerMarkResult } from '../../shared/ipc/pr-inbox'
 import { NO_GITHUB_HEALTH, type GithubHealth } from './github-health'

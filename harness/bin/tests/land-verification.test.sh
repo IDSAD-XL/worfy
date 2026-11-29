@@ -244,6 +244,40 @@ echo "[{\"databaseId\":$run_id,\"status\":\"completed\",\"conclusion\":\"success
 [ "$rc" = 1 ] && grep -qx "#1 waits: verification paths outside the trail of e 01: $VP" "$W/out" \
     && ok "check: a verification path outside the trail -> exit 1, the path named" || bad "check outside: exit $rc: $(cat "$W/out" "$W/err")"
 
+# --- land --check of a PR with documents only: ready on the CI check alone, as land's own documents PR -----------------
+# docs_only of --check is null: documents are the paths inside the tickets root (.scratch).
+new_world check_docs 1
+git -C "$W/seed" checkout -q --detach main && mkdir -p "$W/seed/.scratch/e/issues" && printf '# 09: a note\n' >"$W/seed/.scratch/e/issues/09-note.md" \
+    && git -C "$W/seed" add -A && git -C "$W/seed" commit -q -m "docs only" && git -C "$W/seed" push -q -f origin "HEAD:refs/pull/1/head" && git -C "$W/seed" checkout -q main
+green_ci() {
+    echo "[{\"id\":1,\"name\":\"ci-ok\",\"status\":\"completed\",\"conclusion\":\"success\",\"started_at\":\"2026-10-28T10:00:00Z\",\"details_url\":\"https://github.com/o/r/actions/runs/4242/job/1\"}]" >"$GHD/checks-$(head_of 1)"
+    echo '[{"databaseId":4242,"status":"completed","conclusion":"success","workflowName":"CI"}]' >"$GHD/runs-$(head_of 1)"
+}
+green_ci
+echo '{"review":"pending"}' >"$GHD/status-$(head_of 1).json"
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 0 ] && grep -qx '#1 ready — documents only: ready on ci-ok alone, with no review mark (as the documents PR of land)' "$W/out" && [ "$(merges)" = 0 ] \
+    && ok "check: a PR with documents only, review pending -> exit 0, ready on the CI check alone" || bad "check docs only: exit $rc: $(cat "$W/out" "$W/err")"
+echo '[{"id":1,"name":"ci-ok","status":"completed","conclusion":"failure","started_at":"2026-10-28T10:00:00Z","details_url":"https://github.com/o/r/actions/runs/4242/job/1"}]' >"$GHD/checks-$(head_of 1)"
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 1 ] && grep -q '^#1 waits: ci-ok' "$W/out" && ok "check: documents only with a red CI check -> exit 1, it waits" || bad "check docs red ci: exit $rc: $(cat "$W/out" "$W/err")"
+# documents only, but the PR adds a verification path to a ticket's trail: the owner's mark still counts
+new_world check_docs_trail 1
+main_file "$TICKET" "$(ticket_text f1.txt)"
+git -C "$W/seed" checkout -q --detach main && ticket_text f1.txt "$VP" >"$W/seed/$TICKET" \
+    && git -C "$W/seed" add -A && git -C "$W/seed" commit -q -m "trail gains $VP" && git -C "$W/seed" push -q -f origin "HEAD:refs/pull/1/head" && git -C "$W/seed" checkout -q main
+green_ci
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 1 ] && grep -q "^#1 waits: the owner's mark: verification paths added to the trail of e 01" "$W/out" \
+    && ok "check: documents only that add a verification path to a trail -> exit 1, waits for the owner's mark" || bad "check docs trail: exit $rc: $(cat "$W/out" "$W/err")"
+new_world check_mixed 1
+pr_file 1 ".scratch/e/issues/09-note.md" "# 09: a note"
+green_ci
+echo '{"review":"pending"}' >"$GHD/status-$(head_of 1).json"
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 1 ] && grep -qx "#1 waits: review is pending on $(head_of 1 | cut -c1-8)" "$W/out" \
+    && ok "check: a PR with code and documents, review pending -> exit 1, it waits for review" || bad "check mixed: exit $rc: $(cat "$W/out" "$W/err")"
+
 # --- land --verification <N>: what the owner's mark of one PR is about, for the view of the PR in worfy -----------------
 # It fetches nothing (red on the land of review round 1, which fetched the base branch and the PR's head): the checkout
 # is read as the last fetch left it, so a head that is not in it is not known yet.

@@ -36,7 +36,7 @@
     "bin/epic-status": ["compaction-state", "critic-verdict", "epic-wave-old-form", "epic-wave-tickets", "no-os-screen-capture", "product-ideas", "reviewer-verdict", "ship-ticket-local-green", "ship-ticket-pr-green-ci", "status-block", "bin/land", "bin/preflight", "hooks/stage-lines.mjs"],
     "bin/evidence-check": ["epic-wave-old-form", "epic-wave-tickets", "human-review-setup-full", "human-review-setup-refresh-declined", "reviewer-verdict", "ship-ticket-local-green", "ship-ticket-pr-green-ci", "bin/land", "bin/ticket"],
     "bin/gate-failures": ["epic-wave-old-form", "epic-wave-tickets", "reviewer-verdict"],
-    "bin/land": ["epic-wave-old-form", "epic-wave-tickets", "reviewer-verdict"],
+    "bin/land": ["epic-wave-old-form", "epic-wave-tickets", "reviewer-verdict", "hooks/guard.mjs"],
     "bin/pr-reply-draft": ["pr-fix-checks", "pr-fix-comments", "pr-fix-conflicts", "pr-fix-conflicts-silent", "pr-reply-guards", "pr-reply-three-threads"],
     "bin/pr-review-draft": ["agent-review-guards", "human-review-setup-full", "human-review-setup-refresh-declined", "skill-code-review"],
     "bin/preflight": ["epic-wave-old-form", "epic-wave-tickets", "no-os-screen-capture", "reviewer-verdict", "ship-ticket-local-green", "ship-ticket-pr-green-ci"],
