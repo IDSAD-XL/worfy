@@ -292,6 +292,8 @@ function pidState(file) {
 }
 function guardPid(common) {
     const file = path.join(common, `${TREE_NAME}.pid`)
+    // what refused the takeover token on the last attempt, for the error after the attempts
+    let refused = null
     for (let attempt = 0; attempt < 5; attempt++) {
         let fd
         try {
@@ -317,11 +319,20 @@ function guardPid(common) {
         try {
             fs.mkdirSync(token)
         } catch (e) {
-            if (e.code !== "EEXIST") throw e
-            let old = false
+            // On Windows a folder another check is removing at this moment stays "delete pending", and mkdir of
+            // its name fails with EPERM, not EEXIST: while the token is there, that check is taking the file over too.
+            if (e.code !== "EEXIST" && e.code !== "EPERM") throw e
+            let tokenStat = null
             try {
-                old = (Date.now() - fs.statSync(token).mtimeMs) / 1000 > TAKEOVER_STALE_S
+                tokenStat = fs.statSync(token)
             } catch {}
+            // EPERM and no token: no other check holds it. The next attempt looks again; EPERM every time ends in
+            // the error after the attempts, with its message.
+            if (tokenStat === null && e.code === "EPERM") {
+                refused = e.message
+                continue
+            }
+            const old = tokenStat !== null && (Date.now() - tokenStat.mtimeMs) / 1000 > TAKEOVER_STALE_S
             if (!old) fail(`another wave-gate check is taking over ${file} at the same moment`)
             try {
                 fs.rmdirSync(token)
@@ -369,7 +380,7 @@ function guardPid(common) {
             } catch {}
         }
     }
-    fail(`could not create ${file}`)
+    fail(`could not create ${file}${refused === null ? "" : `: ${refused}`}`)
 }
 function releasePid() {
     if (!held.pidFile) return
