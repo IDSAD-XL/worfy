@@ -192,3 +192,24 @@ Code: `harness/hooks/guard.mjs:2036-2037` · key lines: 2037
 3. Почему `git push --force --force-with-lease=…` отказан, а один lease проходит?
    - Ответ: с `--force` lease не держит; правило смотрит на `--force`, `-f` и `+refspec`, а не на lease.
    - Строки: `harness/hooks/guard.mjs:2303`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review of the max-review rework of PR #2398 (worfy-harness-guarantees/05), head c3f33d20d (rebased on main 58ad33085). Depth medium: one reviewer, correctness + mutation testing.
+>
+> Max-review items: Act on 1 fixed — `worktree.base`, `workflow.ci`, `workflow.ci_batch_run` in `MERGE_FIELDS` (`harness/hooks/guard.mjs:1073`), an agent's `profile-set` of each refused (three cases), main still asks land with the base unchanged. Consider items fixed — a status `context` read from `-f`/`-F`, the endpoint query and the `--input` body (`:813`, `:2136`, `:2145`; `%72eview`, a repeated `context=` and `$C` denied); `graphql?…` unreadable; `moved` over the whole command (`:2342`).
+>
+> Debt (low, listed, no rework): `:1075` the new `f === "worktree"` branch has no test (mutant green); `:2031` the refusal text says «comes after» also for a move after the merge or of another PR (the deny itself is cautious and right); `:2347` a `git push` after a backgrounded merge is not counted as a move (branch protection still requires `ci-ok` on the new head); outside the diff `:1074` `tickets.branch`, `tickets.path`, `tickets.trail_section` stay open to an agent's `profile-set`.
+>
+> Runs: guard-merge 244, guard-areas 250, guard-verification 130, rules-hooks 387, guard-silent 203 — exit 0; the implementer's 8 mutants red; no wrong deny of normal work found (no skill calls `profile-set` on `worktree`; a status with `--input` and no context passes).
+>
+> Review depth: medium — rework after max-review
+> Review tokens: 94289
+
+Code: `harness/hooks/guard.mjs:1073-1073` · key lines: 1073
+
+```mjs
+const MERGE_FIELDS = ["workflow.ci_check", "workflow.pipeline", "workflow.merge", "tickets.root", "worktree.base", "workflow.ci", "workflow.ci_batch_run"]
+```

@@ -1,7 +1,7 @@
 # 05: guard: merge только через `land`
 
 Type: task
-Status: claimed 2026-11-29T02:03Z
+Status: done 2026-11-29T08:32Z
 PR: #2398
 Branch: worfy-harness-guarantees/05
 Blocked by: 04, 06
@@ -84,18 +84,25 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
 - [ ] `gh pr merge` агента проходит, только когда `land --check` говорит «готов»; без ответа вовремя — отказ «run land»
       (shell test-ы).
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
+  - evidence: review pass · PR #2398 · - - · c3f33d20d47b9bd830db07ab152c9a7e1b949652
 - [ ] `--admin`, `--auto`, merge через REST и GraphQL, auto-merge, push в main branch и её удаление, force push без
       lease отказаны в любом permission mode; lease в ветку PR проходит (shell test-ы, `--admin` красный на старом
       коде).
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
+  - evidence: review pass · PR #2398 · - - · c3f33d20d47b9bd830db07ab152c9a7e1b949652
 - [ ] Запись статусов `review`, `check/*`, `deploy`, `owner` и `ticket mark … owner` отказаны любой Session агента.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
+  - evidence: review pass · PR #2398 · - - · c3f33d20d47b9bd830db07ab152c9a7e1b949652
 - [ ] `workflow.merge: null` — любой merge агента отказан; без Profile-а раздел молчит.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
+  - evidence: review pass · PR #2398 · - - · c3f33d20d47b9bd830db07ab152c9a7e1b949652
 - [ ] Contract set Ticket-а 08 получил case merge.
   - evidence: test-run pass · `pnpm exec node scripts/vitest-electron.mjs test/contract/harness-guarantees.test.ts` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
+  - evidence: review pass · PR #2398 · - - · c3f33d20d47b9bd830db07ab152c9a7e1b949652
 - [ ] Mutation testing reviewer-а: снятие каждого нового правила deny краснит хотя бы один test.
+  - evidence: review pass · PR #2398 · - - · c3f33d20d47b9bd830db07ab152c9a7e1b949652
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46237994097/job/141283247944 · ci - · c3f33d20d47b9bd830db07ab152c9a7e1b949652
 
 ## Итог
 
