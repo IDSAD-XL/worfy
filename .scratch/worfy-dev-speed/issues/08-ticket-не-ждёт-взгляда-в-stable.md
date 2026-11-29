@@ -46,13 +46,17 @@ merge не держат»; держат они Ticket — по практике 
 
 - [ ] `agents-text.test.sh`: `epic-wave` говорит, что ручной пункт «после обновления Stable» Ticket не блокирует, и
       называет еженедельную Card — красный на старом тексте, exit 0 после.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (9 FAIL before the change) · mac - · e2cd3ab583934c1043c5804e4499ed11aabdede7
 - [ ] `epic-status.test.sh`: `--manual-open` печатает закрытый Ticket с непроверенным ручным пунктом и не печатает
       Ticket с `owner-check pass` и открытый Ticket; `--json` даёт те же поля — exit 0.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-status.test.sh` exit 0 (7 FAIL before the change) · mac - · e2cd3ab583934c1043c5804e4499ed11aabdede7
 - [ ] После documents PR п. 4: `epic-status --json` по всем Epic-ам — 0 Ticket-ов `blocked` с причиной «look in …
       Stable after the next update» и влитым PR; команда и вывод (число) — в «Итог».
+  - evidence: test-run pass · `node harness/bin/epic-status --json --root .scratch` blocked 13, look-in-Stable-after-update 0 · mac - · e2cd3ab583934c1043c5804e4499ed11aabdede7
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
 - [ ] «Итог» называет точный текст строки `rules-review-depth.md` для Profile-а worfy.
+  - evidence: commit pass · Itog names the exact rules-review-depth.md line for the worfy profile · - - · e2cd3ab583934c1043c5804e4499ed11aabdede7
 
 ## Итог
 
