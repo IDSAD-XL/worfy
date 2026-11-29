@@ -718,7 +718,9 @@ function pullRequestE2e(code, base, darwin) {
   const skipsOnWindows = (file) => seconds['windows-e2e'][file] === 0
   const besides = [...(chosen.files ?? specs).filter(skipsOnWindows), ...code.filter((path) => SPEC_FILE.test(path) && specs.includes(path))]
   const macos = macosE2e(code, darwin, specs, rules, quarantined, seconds['macos-e2e'], besides)
-  const windowsNone = chosen.files !== null && chosen.files.every(skipsOnWindows)
+  // windows-e2e is left out only when every chosen spec file skips on Windows and none is changed: the
+  // 0 s comes from runs of main before the diff, which may have just removed a Windows skip.
+  const windowsNone = chosen.files !== null && chosen.files.every((file) => skipsOnWindows(file) && !code.includes(file))
   return { files: windows.files, macosFiles: macos.files, windowsNone, shards: { 'macos-e2e': macos.shards, 'windows-e2e': windows.shards }, note: `${windows.note}; ${macos.note}` }
 }
 

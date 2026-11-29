@@ -91,6 +91,10 @@ Windows verdict — job `windows / full-suite` того же run-а (ADR-0083).
   smoke и 9 таких spec-ов — 16 файлов, ≈ 237 s test-ов плюс до 133 s установки, ≈ 6,2 min, один shard. Красными до
   правки были 10 test-ов; каждая правка проверена мутантом (8 мутантов, все красные). Оставшаяся цена: регрессия,
   видная только на macOS, в spec-е, который идёт и на Windows и не изменён в PR, всплывает на push-run-е `main`.
+- **Review round 2 (PR #2401).** Изменённый PR-ом spec-файл не считается пропущенным на Windows: его 0 s взяты из
+  run-ов `main` до правки, а правка могла снять `test.skip` для win32. PR, который меняет только
+  `test/e2e/terminal-ai-fix.spec.ts`, гоняет этот файл и на `windows-e2e`. До правки красным был 1 test; ещё 1 test —
+  набор, где 0 s смешаны с ненулевыми spec-ами. Оба мутанта (убрать проверку `code`, `every` → `some`) — красные.
 - **Замер в CI этого PR.** Этот PR правит job-ы e2e в `ci.yml` — путь macOS, который таблица не сужает, — поэтому
   его run гоняет все spec-и в 3 shard-ах macOS и 8 Windows: smoke shard `macos-e2e` в нём не виден. Run
   [46232558300](https://github.com/IDSAD-XL/worfy/actions/runs/46232558300) (head round 1, `8e3cc63c6`, `ci-ok` success):

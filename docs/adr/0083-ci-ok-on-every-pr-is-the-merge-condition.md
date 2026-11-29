@@ -225,7 +225,8 @@ scope `pc` ждёт ПК, scope решает скрипт); ADR-0081, пункт
   бы `windows-e2e`. Spec-и, у которых на Windows пропущен каждый test (0 s в колонке Windows: `terminal-ai-*`,
   `finder-path`, `epics-reading`, `health-harness-claude`, `update-toolbar`), и изменённые spec-файлы PR тоже идут в
   `macos-e2e` рядом со smoke набором, если diff их выбрал; когда каждый выбранный spec на Windows пропущен,
-  `windows-e2e` не стартует (review round 1, PR #2401). Цена: регрессия, видная только на macOS, в spec-е, который
+  `windows-e2e` не стартует (review round 1, PR #2401). Исключение: если PR меняет такой spec-файл, `windows-e2e`
+  стартует — правка могла снять его пропуск на Windows, а 0 s взяты из run-ов `main` до неё (review round 2). Цена: регрессия, видная только на macOS, в spec-е, который
   идёт и на Windows и не изменён в PR, всплывает на push-run-е `main`, а не на PR. Run просит до 18 Linux и Windows
   job-ов одновременно (lint-typecheck, 4 `linux-tests`,
   5 `windows`, 8 `windows-e2e`) из общего предела 20; два run-а PR сразу ждут runner-ов.

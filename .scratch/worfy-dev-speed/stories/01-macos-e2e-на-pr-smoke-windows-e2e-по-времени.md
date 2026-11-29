@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-dev-speed · Ticket: 01 · PR: - · Language: ru
 
 ## 2. macOS на PR: smoke набор и spec-и путей macOS
 
-Code: `scripts/ci-scope.mjs:732-750` · key lines: 740, 741, 742, 744, 746
+Code: `scripts/ci-scope.mjs:734-752` · key lines: 742, 743, 744, 746, 748
 
 ```js
 function macosE2e(code, darwin, specs, rules, quarantined, seconds, besides) {
@@ -48,7 +48,7 @@ function macosE2e(code, darwin, specs, rules, quarantined, seconds, besides) {
 
 ## 3. Windows — те же spec-и, свои времена; macOS — то, что на Windows не проверяется
 
-Code: `scripts/ci-scope.mjs:711-722` · key lines: 714, 718, 719, 721
+Code: `scripts/ci-scope.mjs:711-724` · key lines: 714, 718, 719, 723
 
 ```js
   const windows =
@@ -61,13 +61,16 @@ Code: `scripts/ci-scope.mjs:711-722` · key lines: 714, 718, 719, 721
   const skipsOnWindows = (file) => seconds['windows-e2e'][file] === 0
   const besides = [...(chosen.files ?? specs).filter(skipsOnWindows), ...code.filter((path) => SPEC_FILE.test(path) && specs.includes(path))]
   const macos = macosE2e(code, darwin, specs, rules, quarantined, seconds['macos-e2e'], besides)
-  const windowsNone = chosen.files !== null && chosen.files.every(skipsOnWindows)
+  // windows-e2e is left out only when every chosen spec file skips on Windows and none is changed: the
+  // 0 s comes from runs of main before the diff, which may have just removed a Windows skip.
+  const windowsNone = chosen.files !== null && chosen.files.every((file) => skipsOnWindows(file) && !code.includes(file))
   return { files: windows.files, macosFiles: macos.files, windowsNone, shards: { 'macos-e2e': macos.shards, 'windows-e2e': windows.shards }, note: `${windows.note}; ${macos.note}` }
 ```
 
 - Что делает: `windows-e2e` получает те же spec-и, что выбирает diff (`e2e-files`), а число shard-ов считается по
   временам Windows, не macOS. Выбранные spec-и с 0 s на Windows (каждый test пропущен) и изменённые spec-файлы идут
-  в `macos-e2e`; если на Windows пропущено всё выбранное, `windows-e2e` не стартует (`windowsNone`).
+  в `macos-e2e`; если на Windows пропущено всё выбранное и ни один из этих файлов не изменён, `windows-e2e` не стартует
+  (`windowsNone`): изменённый spec мог только что потерять пропуск на Windows (review round 2).
 - Почему здесь: Ticket, пункт 3 — набор `windows-e2e` на PR не меняется; spec, «Ограничения» — полный набор
   `windows-e2e` на PR остаётся.
 - Без него: Windows делился бы по временам macOS, которые расходятся с Windows (8 shard-ов по 331–427 s); PR,
@@ -170,7 +173,7 @@ round 1 — ещё 10; после кода три файла (`test/unit/e2e-sha
 1. Почему PR, который правит `package.json`, гоняет на macOS все spec-и, а PR с `playwright.config.ts` — только smoke?
    Ответ: `package.json` — путь macOS (зависимости), и таблица его не сужает, так что `macosE2e` даёт все spec-и;
    `playwright.config.ts` — не путь macOS, ему достаётся только smoke (а на Windows — все spec-и).
-   Строки: `scripts/ci-scope.mjs:742-745`
+   Строки: `scripts/ci-scope.mjs:744-747`
 2. Почему у Windows своя колонка времён, а не времена macOS?
    Ответ: по временам macOS 8 shard-ов Windows расходятся на 29 % (331–427 s), больше порога 20 % Ticket-а; по своим — 1 %.
    Строки: `scripts/e2e-shard.mjs:60-63`

@@ -539,16 +539,33 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
     expect(result.stdout).toContain('macos-e2e runs the smoke list of scripts/e2e-specs.table.json and the spec files of the macOS path src/main/darwin/dock.ts: test/e2e/c.spec.ts test/e2e/d.spec.ts test/e2e/e.spec.ts test/e2e/packaged.spec.ts')
   })
 
-  it.each([
-    ['the spec file itself', ['test/e2e/terminal-ai-fix.spec.ts']],
-    ['a path the table maps only to it', ['src/main/terminal-ai/fix.ts']],
-  ])('a spec file that skips every test on Windows runs on macOS, and no windows-e2e starts for it: %s', (_name, files) => {
-    commitOnBase(files)
+  it('a spec file that skips every test on Windows runs on macOS, and no windows-e2e starts for a path the table maps only to it', () => {
+    commitOnBase(['src/main/terminal-ai/fix.ts'])
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
     expect([result.e2e, result.windowsE2e]).toEqual([true, false])
     expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE_AND_MACOS_ONLY)
     expect(result.stdout).toContain('every spec file windows-e2e would run skips every test on Windows, so no windows-e2e')
+  })
+
+  it('a changed spec file that skipped every test on Windows still runs on Windows: the diff may have removed the skip', () => {
+    // Its 0 s comes from runs of main before the change (review round 2 of worfy-dev-speed ticket 01).
+    commitOnBase(['test/e2e/terminal-ai-fix.spec.ts'])
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect([result.e2e, result.windowsE2e]).toEqual([true, true])
+    expect({ files: result.files, windows: result.windows }).toEqual({ files: 'test/e2e/terminal-ai-fix.spec.ts', windows: ['1/1'] })
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE_AND_MACOS_ONLY)
+    expect(result.stdout).not.toContain('so no windows-e2e')
+  })
+
+  it('a chosen set that mixes spec files skipped on Windows with others runs windows-e2e', () => {
+    commitOnBase(['src/main/terminal-ai/fix.ts', 'src/main/alpha/run.ts'])
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect([result.e2e, result.windowsE2e]).toEqual([true, true])
+    expect(result.files).toBe('test/e2e/a.spec.ts test/e2e/terminal-ai-fix.spec.ts')
+    expect(result.macosFiles).toBe('test/e2e/packaged.spec.ts test/e2e/terminal-ai-fix.spec.ts')
   })
 
   it.each([

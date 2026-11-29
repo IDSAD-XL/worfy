@@ -331,7 +331,8 @@ The e2e tests of worfy's own repository run in two CI jobs, and `scripts/ci-scop
 terminal. The list is `smoke` in `scripts/e2e-specs.table.json`. Beside it run the changed spec files, the chosen spec files whose
 every test skips on Windows, and the spec files that the same table gives the macOS paths of the diff. That is one shard for most
 PRs and up to 3 with a macOS path. A macOS path the table does not narrow, such as a dependency, runs every spec file. When every
-chosen spec file skips on Windows, `windows-e2e` does not start. A push to `main` runs every spec file on both: 3 macOS shards and
+chosen spec file skips on Windows, `windows-e2e` does not start, unless the PR changes one of them: the change may have removed
+its skip. A push to `main` runs every spec file on both: 3 macOS shards and
 8 Windows shards. `scripts/e2e-shard.mjs` splits both jobs by measured
 seconds per spec file, each by its own system's column of `test/e2e/timings.json`. So the longest Windows shard, with the setup
 of its job, stays within 10 minutes. A regression that only macOS shows outside the smoke list turns the push run of `main` red,
