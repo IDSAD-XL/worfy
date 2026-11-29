@@ -85,3 +85,10 @@ restart: the Wave did not end within 3 h». `restart.json` такого пере
 Вне следа Ticket-а, но нужны для работы: `src/main/settings/store.ts` (хранение настройки),
 `src/main/agent/orchestrator.ts` (`liveSession` — Session открытого Orchestrator-а, ничего не открывая),
 `src/main/agent/app-orchestrators.ts` (wiring продолжения), `src/renderer/update/toasts.ts` (toast 3 h).
+
+Review round 1 (REJECTED), исправлено: неудачная установка этой сборки (`lastRestart.ok: false`) кончает ожидание с
+`failed` и больше не ставит «Restart when idle» — петли перезапусков нет; `restart.json` любой установки этой сборки во
+время ожидания («Restart now» тоже) несёт `waveBoundary`; ожидание снимает только wish, который ставило само, — нажатие
+владельца (`ownerAsked` из `UpdateService.restart`, или wish до готовности сборки) переживает конец 3 h и выключенный
+переключатель; запись `waveBoundary` пишется до первого сообщения, Project — только после удачного send; Orchestrator с
+записью только очереди продолжение получает. Новые test-ы были красными до правки; 22 mutant-а решений — красные (запуск в round 1 передавал файлы test-ов одним аргументом и test-ов не находил — его вывод о mutant-ах недействителен).

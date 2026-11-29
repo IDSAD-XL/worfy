@@ -96,8 +96,13 @@ new implementer and no new Wave, takes the Wave in work to merge and its report,
 Once all is quiet worfy restarts into the Update. When nothing has been quiet for 3 hours after the message, worfy
 stops waiting and shows the toast "worfy <version> did not restart: the Wave did not end within 3 h". After that it does not restart by
 itself. A worfy that starts again before the restart (a crash, a quit) with the same build ready waits for the rest of
-the 3 hours, without a second message. Turning the switch off drops the wait. "Restart now" pressed meanwhile restarts
-as always, but that restart is not the one at a Wave boundary.
+the 3 hours, without a second message. When the install of that build failed (the swap was refused and the old copy
+started again, with the toast "worfy was not updated to <version>: <reason>"), the wait ends at once: worfy does not
+try again by itself. Turning the switch off, the build going (installed, set aside or replaced by a newer one) and the
+end of the 3 hours drop only the "Restart when idle" the wait itself asked for. A "Restart when idle" the owner pressed,
+before the build was ready or during the wait, stays and restarts at the next quiet. "Restart now" pressed during the
+wait restarts as always, and counts as the restart at a Wave boundary: the Orchestrators told get their continue after
+it. A restart after the end of the wait is an ordinary one.
 
 After the restart at a Wave boundary the Orchestrator of each Project told gets "worfy updated to <version>; continue
 <epic>.", with the text `wave-brief <epic>` of the Harness printed in the Project, and the `notice` line "worfy: updated
@@ -153,7 +158,7 @@ at work: the restart suspends it, and after the start it goes on with the same w
 waits to retry after an API error or for its Orchestrator, one that stops, and a stopped run that still waits for the
 background tasks of its Orchestrator are at work. Terminals do not count: worfy closes their processes on quit anyway.
 "Restart when idle" restarts by itself once all is quiet. A turn that starts meanwhile makes it wait longer, and
-quitting worfy drops it. "Restart now" pressed while something works restarts all the same: the press is the consent to
+quitting worfy drops it; so does the end of the wait at a Wave boundary, when that wait asked for it (above). "Restart now" pressed while something works restarts all the same: the press is the consent to
 the quit's grace, in which worfy waits up to 60 seconds for the calls of the Sessions that may act outside the machine
 (the window **Quitting worfy**), and to the suspension of the Autopilot runs. After the start the Sessions cut off and
 the runs go on, and both name the Update as the cause (see [Sessions](sessions.md) and [Autopilot

@@ -63,8 +63,8 @@ export const restartRecordSchema = z.object({
    */
   cause: z.literal('update').optional(),
   /**
-   * The restart was the one "Install updates at a Wave boundary" waited for (worfy-dev-speed ticket 07): the Projects
-   * whose Orchestrator was told to finish its Wave, with the Epic each runs. The start after continues each of those
+   * An install of the build "Install updates at a Wave boundary" waits for (worfy-dev-speed ticket 07), by the quiet or
+   * by "Restart now" while the wait runs: the Projects whose Orchestrator was told to finish its Wave, with the Epic each runs. The start after continues each of those
    * Orchestrators with its Epic, idle or not (src/main/agent/continuity.ts). Absent for every other restart.
    */
   waveBoundary: z.array(z.object({ projectId: z.string().min(1), epic: z.string().min(1) })).optional(),
@@ -451,7 +451,7 @@ export class Restarts {
     try {
       removeFile(resultFile(dir))
       before = existsSync(restartFile(dir)) ? readFileSync(restartFile(dir), 'utf8') : null
-      const wave = action === 'install' && flight.untilIdle ? this.waveBoundaryOf(plan.record.sha) : undefined
+      const wave = action === 'install' ? this.waveBoundaryOf(plan.record.sha) : undefined
       writeJsonFile(restartFile(dir), restartRecordSchema, {
         ...plan.record,
         cause: 'update',
@@ -524,9 +524,8 @@ export class Restarts {
   }
 
   /**
-   * The Projects told to finish their Wave for the build `sha` (worfy-dev-speed ticket 07), when the wait for that
-   * Update has not expired; undefined otherwise. Only a restart that waited for the quiet carries them: a press of
-   * "Restart now" is not the restart at the Wave boundary.
+   * The Projects told to finish their Wave for the build `sha` (worfy-dev-speed ticket 07), while the wait for that
+   * Update runs; undefined otherwise. After the end of the wait (`expired`) a restart is an ordinary one.
    */
   private waveBoundaryOf(sha: string): RestartRecord['waveBoundary'] {
     const wave = readUpdateState(this.options.stateFile()).waveBoundary

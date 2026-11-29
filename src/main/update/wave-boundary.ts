@@ -9,12 +9,16 @@
 // 3. Then the wish of "Restart when idle" (restart.ts): the restart comes once nothing works (idle.ts), so a Wave in
 //    work holds it. WAVE_BOUNDARY_LIMIT_MS after the message the wish is dropped and `expired` tells the owner (the
 //    toast of src/renderer/update/toasts.ts); nothing restarts by itself after that.
-// 4. The restart record (restart.json) carries the Projects told when the restart was the one waited for; the start
+// 4. The restart record (restart.json) of any install of that build while the wait runs ("Restart now" too) carries the
+//    Projects told; the start
 //    after continues their Orchestrators with "worfy updated to <version>; continue <epic>" and the Epic's
 //    wave-brief (src/main/agent/continuity.ts, waveRestart below), even an Orchestrator that was idle.
 //
 // A worfy that starts again before the restart (a crash, a quit) with the same build ready goes on waiting for the
-// rest of the limit, without a second message. The setting turned off drops the wish.
+// rest of the limit, without a second message; one whose install of that build failed (the helper started the old
+// copy again) ends the wait instead (`failed`), so the helper does not run again at the first quiet. The setting turned
+// off, the build going and the end of the limit drop only a wish the wait armed itself: a "Restart when idle" the owner
+// pressed stays (ownerAsked).
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -57,8 +61,10 @@ export interface WaveBoundaryOptions {
   projects: () => Promise<readonly WaveBoundaryProject[]>
   /** Sends `text` to the Project's Orchestrator Session; a busy one queues it. */
   send: (projectId: string, text: string) => Promise<void>
-  /** The wish of "Restart when idle", or its cancel (Restarts.restart). */
+  /** The wish of "Restart when idle", or its cancel (Restarts.restart); never the owner's press, which goes through ownerAsked. */
   restart: (when: 'idle' | 'cancel') => Promise<RestartAnswer>
+  /** Whether a wish of "Restart when idle" waits already (Restarts.pending): one the owner pressed stays the owner's. */
+  pending?: () => boolean
   /** Hears a change of the state's `waveBoundary` (the snapshot goes to the windows). */
   onChange?: () => void
   now?: () => Date
@@ -76,6 +82,11 @@ const defaultTimer = (run: () => void, ms: number): (() => void) => {
 export class WaveBoundary {
   /** The build this run of worfy waits for, with the cancel of its limit. */
   private waiting: { sha: string; cancel: () => void } | null = null
+  /**
+   * The wish of "Restart when idle" is the wait's own: it armed it, and the owner has not pressed "Restart when idle"
+   * or its cancel since. Only such a wish is dropped by the end of the wait, the switch turned off or the build going.
+   */
+  private ours = false
   private checking: Promise<void> = Promise.resolve()
   private stopped = false
 
@@ -88,6 +99,11 @@ export class WaveBoundary {
     return next
   }
 
+  /** The owner pressed a restart button (UpdateService.restart): a wish of "Restart when idle" is the owner's from now on. */
+  ownerAsked(when: 'now' | 'idle' | 'cancel'): void {
+    if (when !== 'now') this.ours = false
+  }
+
   /** worfy quits: no wait goes on and no message is sent. */
   stop(): void {
     this.stopped = true
@@ -98,22 +114,29 @@ export class WaveBoundary {
   private async look(): Promise<void> {
     if (this.stopped) return
     if (!this.options.enabled()) {
-      if (this.waiting !== null) {
-        this.drop()
-        await this.options.restart('cancel')
-      }
+      this.drop()
       return
     }
     const state = readUpdateState(this.options.stateFile())
     const ready = readyBuild(state)
     if (ready === null) {
       // The build went (installed, set aside, replaced by a newer one): its wait ends with it.
-      if (this.waiting !== null) this.drop()
+      this.drop()
+      return
+    }
+    const told = state.waveBoundary
+    if (failedInstall(state, ready.version)) {
+      // The helper refused the swap and started this copy again: a new wish would run it again at the first quiet.
+      this.drop()
+      if (told !== null && sameCommit(told.sha, ready.sha) && !told.expired) {
+        changeUpdateState((now) => (now.waveBoundary === null ? now : { ...now, waveBoundary: { ...now.waveBoundary, expired: true, failed: true } }), this.options.stateFile())
+        this.log(`the install of ${ready.version} failed: the wait for a Wave boundary ends, worfy does not restart by itself`)
+        this.options.onChange?.()
+      }
       return
     }
     if (this.waiting !== null && sameCommit(this.waiting.sha, ready.sha)) return
-    if (this.waiting !== null) this.drop()
-    const told = state.waveBoundary
+    this.drop()
     if (told !== null && sameCommit(told.sha, ready.sha)) {
       if (told.expired) return
       // Told before this start: the rest of the limit, no second message.
@@ -123,25 +146,32 @@ export class WaveBoundary {
     await this.begin(ready)
   }
 
-  /** The message to each Orchestrator with an Epic in work, the record of it, then the wish of "Restart when idle". */
+  /**
+   * The record first, then the message to each Orchestrator with an Epic in work, each Project added once its message
+   * went (a crash in between sends no second message), then the wish of "Restart when idle".
+   */
   private async begin(ready: { sha: string; version: string }): Promise<void> {
     const at = this.now()
-    const projects: WaveBoundaryProject[] = []
+    const file = this.options.stateFile()
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: [], expired: false } }), file)
     for (const project of await this.options.projects()) {
       if (this.stopped) return
       try {
         await this.options.send(project.projectId, waveBoundaryText(ready.version))
-        projects.push(project)
       } catch (error) {
         this.log(`the Orchestrator of ${project.projectId} was not told to finish its Wave: ${messageOf(error)}`)
+        continue
       }
+      changeUpdateState(
+        (state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, ready.sha) ? { ...state, waveBoundary: { ...state.waveBoundary, projects: [...state.waveBoundary.projects, project] } } : state),
+        file,
+      )
     }
-    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects, expired: false } }), this.options.stateFile())
     this.options.onChange?.()
     this.wait(ready.sha, WAVE_BOUNDARY_LIMIT_MS)
   }
 
-  /** Keeps the wish of "Restart when idle" for `sha`, at most `ms`; then expire. */
+  /** Keeps a wish of "Restart when idle" for `sha`, at most `ms`; then expire. One the owner pressed already is left the owner's. */
   private wait(sha: string, ms: number): void {
     if (ms <= 0) {
       this.expire(sha)
@@ -153,6 +183,8 @@ export class WaveBoundary {
       this.expire(sha)
     }, ms)
     this.waiting = { sha, cancel }
+    if (this.options.pending?.() === true) return
+    this.ours = true
     void this.options.restart('idle').then(
       (answer) => {
         if (answer.outcome === 'refused') this.log(`"Restart when idle" for the Wave boundary was refused: ${answer.reason}`)
@@ -161,17 +193,26 @@ export class WaveBoundary {
     )
   }
 
-  /** The limit passed without a quiet: the wish goes, and the owner is told (`expired`). */
+  /** The limit passed without a quiet: the wait's own wish goes, and the owner is told (`expired`). */
   private expire(sha: string): void {
-    void this.options.restart('cancel').catch((error: unknown) => this.log(`the wish to restart could not be dropped: ${messageOf(error)}`))
+    this.cancelOurs()
     changeUpdateState((state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, sha) ? { ...state, waveBoundary: { ...state.waveBoundary, expired: true } } : state), this.options.stateFile())
     this.log(`nothing was quiet within ${WAVE_BOUNDARY_LIMIT_MS / 3_600_000} h of the message: worfy does not restart by itself`)
     this.options.onChange?.()
   }
 
+  /** Ends the wait of this run, if any: its limit and its own wish. */
   private drop(): void {
-    this.waiting?.cancel()
+    if (this.waiting === null) return
+    this.waiting.cancel()
     this.waiting = null
+    this.cancelOurs()
+  }
+
+  private cancelOurs(): void {
+    if (!this.ours) return
+    this.ours = false
+    void this.options.restart('cancel').catch((error: unknown) => this.log(`the wish to restart could not be dropped: ${messageOf(error)}`))
   }
 
   private now(): Date {
@@ -181,6 +222,12 @@ export class WaveBoundary {
   private log(line: string): void {
     ;(this.options.log ?? ((text) => console.warn(`[update] ${text}`)))(line)
   }
+}
+
+/** The last restart was an install of `version` that failed (settleLastRestart left the build ready). */
+function failedInstall(state: UpdateState, version: string): boolean {
+  const last = state.lastRestart
+  return last !== null && !last.ok && last.action === 'install' && last.version === version
 }
 
 /** The ready build with its SHA and version, or null. */

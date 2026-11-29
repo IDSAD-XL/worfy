@@ -10,44 +10,75 @@ Wave-ы подряд, тишины не давал никогда, и ночью
 
 - Требование: [Что сделать](../issues/07-обновление-stable-на-границе-wave.md#что-сделать)
 
-## 2. Сообщение «finish this Wave» один раз на Update, потом wish «Restart when idle»
+## 2. Сначала запись, потом сообщение «finish this Wave» каждому Orchestrator-у
 
-Code: `src/main/update/wave-boundary.ts:127-142` · key lines: 133, 139, 141
+Code: `src/main/update/wave-boundary.ts:153-172` · key lines: 156, 160, 163, 165, 171
 
 ```ts
   private async begin(ready: { sha: string; version: string }): Promise<void> {
     const at = this.now()
-    const projects: WaveBoundaryProject[] = []
+    const file = this.options.stateFile()
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects: [], expired: false } }), file)
     for (const project of await this.options.projects()) {
       if (this.stopped) return
       try {
         await this.options.send(project.projectId, waveBoundaryText(ready.version))
-        projects.push(project)
       } catch (error) {
         this.log(`the Orchestrator of ${project.projectId} was not told to finish its Wave: ${messageOf(error)}`)
+        continue
       }
+      changeUpdateState(
+        (state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, ready.sha) ? { ...state, waveBoundary: { ...state.waveBoundary, projects: [...state.waveBoundary.projects, project] } } : state),
+        file,
+      )
     }
-    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects, expired: false } }), this.options.stateFile())
     this.options.onChange?.()
     this.wait(ready.sha, WAVE_BOUNDARY_LIMIT_MS)
   }
 ```
 
-- Что делает: каждому Orchestrator-у из списка `projects()` уходит waveBoundaryText; запись `waveBoundary` в
-  `update/state.json` называет сборку, время и Project-ы с их Epic-ами; дальше — ожидание с пределом 3 h.
+- Что делает: запись `waveBoundary` в `update/state.json` появляется до первого сообщения; Project попадает в неё только
+  после того, как его сообщение ушло; дальше — ожидание с пределом 3 h.
 - Почему здесь: Ticket называет `src/main/update/` в своих файлах; модуль новый, рядом с `restart.ts` и `idle.ts`.
-- Без него: Orchestrator не знал бы, что надо остановиться после Wave, и тишины не было бы.
+  Порядок «запись до сообщений» и «Project после send» — находки review round 1.
+- Без него: после падения worfy посреди рассылки ушло бы второе сообщение; Orchestrator, которому сообщение не дошло,
+  получил бы после перезапуска «continue», не получив «finish this Wave».
 - Требование: [Что сделать, п. 2](../issues/07-обновление-stable-на-границе-wave.md#что-сделать)
-- Риски и пробелы test-ов: «Epic в работе» — Epic с большим числом Ticket-ов в `work`; Project без Ticket-а в работе
-  сообщения не получает. Реальный `readWorkflow` и `Orchestrators.liveSession` в test-ах заменены stand-in-ами.
+- Риски и пробелы test-ов: Project, которому сообщение не ушло до падения, остаётся без сообщения. «Epic в работе» —
+  Epic с большим числом Ticket-ов в `work`; реальный `readWorkflow` в test-ах заменён stand-in-ом.
 
-## 3. Предел 3 h: wish снимается, toast, перезапуска нет
+## 3. Неудачная установка кончает ожидание
 
-Code: `src/main/update/wave-boundary.ts:143-170` · key lines: 150, 154, 164, 166
+Code: `src/main/update/wave-boundary.ts:127-137` · key lines: 128, 130, 132
 
 ```ts
+    const told = state.waveBoundary
+    if (failedInstall(state, ready.version)) {
+      // The helper refused the swap and started this copy again: a new wish would run it again at the first quiet.
+      this.drop()
+      if (told !== null && sameCommit(told.sha, ready.sha) && !told.expired) {
+        changeUpdateState((now) => (now.waveBoundary === null ? now : { ...now, waveBoundary: { ...now.waveBoundary, expired: true, failed: true } }), this.options.stateFile())
+        this.log(`the install of ${ready.version} failed: the wait for a Wave boundary ends, worfy does not restart by itself`)
+        this.options.onChange?.()
+      }
+      return
+    }
+```
 
-  /** Keeps the wish of "Restart when idle" for `sha`, at most `ms`; then expire. */
+- Что делает: если последняя установка этой версии не удалась (помощник отказал в замене и снова запустил старую
+  копию), ожидание кончается с `failed` и wish «Restart when idle» больше не ставится.
+- Почему здесь: находка review round 1 (high): без этого каждый следующий старт ставил wish, и помощник запускался снова
+  при первой тишине, до конца 3 h.
+- Без него: петля перезапусков, каждый из которых может оборвать Session, которую продолжает continuity.
+- Требование: [Что сделать, п. 3](../issues/07-обновление-stable-на-границе-wave.md#что-сделать)
+- Риски и пробелы test-ов: версия сравнивается по строке `lastRestart.version`; ранняя неудача той же версии (ручной
+  «Restart now») тоже не даёт начать ожидание.
+
+## 4. Предел 3 h и чей wish снимается
+
+Code: `src/main/update/wave-boundary.ts:175-216` · key lines: 176, 186, 187, 197, 209, 213
+
+```ts
   private wait(sha: string, ms: number): void {
     if (ms <= 0) {
       this.expire(sha)
@@ -59,6 +90,8 @@ Code: `src/main/update/wave-boundary.ts:143-170` · key lines: 150, 154, 164, 16
       this.expire(sha)
     }, ms)
     this.waiting = { sha, cancel }
+    if (this.options.pending?.() === true) return
+    this.ours = true
     void this.options.restart('idle').then(
       (answer) => {
         if (answer.outcome === 'refused') this.log(`"Restart when idle" for the Wave boundary was refused: ${answer.reason}`)
@@ -67,50 +100,67 @@ Code: `src/main/update/wave-boundary.ts:143-170` · key lines: 150, 154, 164, 16
     )
   }
 
-  /** The limit passed without a quiet: the wish goes, and the owner is told (`expired`). */
+  /** The limit passed without a quiet: the wait's own wish goes, and the owner is told (`expired`). */
   private expire(sha: string): void {
-    void this.options.restart('cancel').catch((error: unknown) => this.log(`the wish to restart could not be dropped: ${messageOf(error)}`))
+    this.cancelOurs()
     changeUpdateState((state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, sha) ? { ...state, waveBoundary: { ...state.waveBoundary, expired: true } } : state), this.options.stateFile())
     this.log(`nothing was quiet within ${WAVE_BOUNDARY_LIMIT_MS / 3_600_000} h of the message: worfy does not restart by itself`)
     this.options.onChange?.()
   }
+
+  /** Ends the wait of this run, if any: its limit and its own wish. */
+  private drop(): void {
+    if (this.waiting === null) return
+    this.waiting.cancel()
+    this.waiting = null
+    this.cancelOurs()
+  }
+
+  private cancelOurs(): void {
+    if (!this.ours) return
+    this.ours = false
+    void this.options.restart('cancel').catch((error: unknown) => this.log(`the wish to restart could not be dropped: ${messageOf(error)}`))
+  }
 ```
 
-- Что делает: держит wish «Restart when idle» (прежний механизм тишины `idle.ts`); по таймеру снимает его и ставит
-  `expired`, который читает toast в `src/renderer/update/toasts.ts`.
-- Почему здесь: предел — п. 3 Ticket-а; почему именно 3 h — не записано.
-- Без него: Update ждал бы тишины бесконечно, а владелец не знал бы, что перезапуска не будет.
+- Что делает: ставит wish «Restart when idle», если владелец его ещё не нажал (`pending`), и помнит, что wish свой
+  (`ours`). Конец 3 h, выключенный переключатель и ушедшая сборка снимают только свой wish; нажатие владельца
+  (`ownerAsked` из `UpdateService.restart`) делает wish владельцевым.
+- Почему здесь: предел — п. 3 Ticket-а; почему именно 3 h — не записано. Правило «снимать только свой» — находка review
+  round 1.
+- Без него: ожидание снимало бы «Restart when idle», который владелец нажал сам.
 - Требование: [Что сделать, п. 3](../issues/07-обновление-stable-на-границе-wave.md#что-сделать)
-- Риски и пробелы test-ов: wish, который владелец нажал сам во время ожидания, предел снимает тоже.
+- Риски и пробелы test-ов: нажатие «Restart when idle» в другом окне доходит через тот же `UpdateService.restart`;
+  нажатие в обход сервиса (нет такого) не учитывалось бы.
 
-## 4. `restart.json` называет Project-ы только у перезапуска, который ждал тишины
+## 5. `restart.json` называет Project-ы у любой установки этой сборки во время ожидания
 
-Code: `src/main/update/restart.ts:452-460` · key lines: 454, 458
+Code: `src/main/update/restart.ts:530-533` · key lines: 532
 
 ```ts
-      removeFile(resultFile(dir))
-      before = existsSync(restartFile(dir)) ? readFileSync(restartFile(dir), 'utf8') : null
-      const wave = action === 'install' && flight.untilIdle ? this.waveBoundaryOf(plan.record.sha) : undefined
-      writeJsonFile(restartFile(dir), restartRecordSchema, {
-        ...plan.record,
-        cause: 'update',
-        ...(wave === undefined ? {} : { waveBoundary: wave }),
-        at: (this.options.now ?? (() => new Date()))().toISOString(),
-      })
+  private waveBoundaryOf(sha: string): RestartRecord['waveBoundary'] {
+    const wave = readUpdateState(this.options.stateFile()).waveBoundary
+    return wave !== null && !wave.expired && sameCommit(wave.sha, sha) ? wave.projects : undefined
+  }
 ```
 
-- Что делает: перезапуск через wish (`untilIdle`) для той же сборки, чьё ожидание не истекло, пишет `waveBoundary`;
-  «Restart now» — нет.
-- Почему здесь: Ticket называет `src/main/update/restart.ts`; п. 4 требует продолжения только после перезапуска по п. 3.
+- Что делает: установка той сборки, которой ждут, пока ожидание не кончилось, — по тишине или по «Restart now», —
+  пишет `waveBoundary`; после конца ожидания или для другой сборки — нет.
+- Почему здесь: Ticket называет `src/main/update/restart.ts`; «Restart now» тоже — находка review round 1: Orchestrator,
+  который уже закончил Wave и простаивает, иначе не получил бы обещанного «continue».
 - Без него: старт после перезапуска не знал бы, кого и с каким Epic-ом продолжать.
 - Требование: [Что сделать, п. 4](../issues/07-обновление-stable-на-границе-wave.md#что-сделать)
-- Риски и пробелы test-ов: contract test «"Restart now" pressed while it waits» проверяет, что запись без Project-ов.
+- Риски и пробелы test-ов: contract test-ы на «Restart now» во время ожидания, после его конца и для другой сборки.
 
-## 5. Продолжение простаивавшего Orchestrator-а с правилом часа и cap
+## 6. Продолжение простаивавшего Orchestrator-а с правилом часа и cap
 
-Code: `src/main/agent/continuity.ts:392-411` · key lines: 393, 398, 399, 405, 408
+Code: `src/main/agent/continuity.ts:392-415` · key lines: 392, 397, 402, 403, 409, 412
 
 ```ts
+        if (leftToRecord.has(projectId)) {
+          outcomes.push(done('skipped', 'it was cut off in a turn, and its record of live Sessions decided already'))
+          continue
+        }
         const continued = wave.continued(projectId, startedAt)
         if (continued.some((each) => each >= restart.at)) {
           outcomes.push(done('skipped', 'it was continued after this restart already'))
@@ -134,16 +184,17 @@ Code: `src/main/agent/continuity.ts:392-411` · key lines: 393, 398, 399, 405, 4
 ```
 
 - Что делает: после старта Orchestrator каждого Project-а из записи получает waveContinueText с текстом `wave-brief` и
-  строку `notice`; повторный старт от того же перезапуска ничего не шлёт; час считается от `at` перезапуска, третий
-  такой перезапуск за час остаётся без продолжения.
+  строку `notice`. Пропускается Orchestrator, оборванный в ходе или Run-а: его решает запись `live-sessions.json`; запись
+  только с очередью продолжению не мешает. Повтор от того же перезапуска ничего не шлёт; час — от `at` перезапуска;
+  третий такой перезапуск за час остаётся без продолжения; счёт ведётся по каждому Project-у отдельно.
 - Почему здесь: Ticket называет `src/main/agent/continuity.ts`; правило часа и cap 2 — ADR-0108.
 - Без него: Orchestrator, простаивавший до перезапуска, не получил бы «continue» — у него нет записи в
   `live-sessions.json`. Поэтому счёт таких продолжений лежит в `update/state.json` (`waveContinued`).
 - Требование: [Что сделать, п. 4](../issues/07-обновление-stable-на-границе-wave.md#что-сделать)
-- Риски и пробелы test-ов: настоящий `wave-brief` (gh, Ticket-ы) в test-е заменён stand-in-ом; запуск через
-  `harnessScriptCommand` проверен только typecheck-ом.
+- Риски и пробелы test-ов: настоящий `wave-brief` (gh, Ticket-ы) в contract test-е заменён stand-in-ом; запуск через
+  команду Harness-скрипта проверен unit test-ом со stand-in-ом.
 
-## 6. Правило Orchestrator-а
+## 7. Правило Orchestrator-а
 
 Code: `harness/hooks/rules/orchestrator.md:142-148` · key lines: 144, 145, 147
 
@@ -164,25 +215,24 @@ restarts once nothing works. Its message `worfy updated to <version>; continue <
 - Требование: [Что сделать, п. 2](../issues/07-обновление-stable-на-границе-wave.md#что-сделать)
 - Риски и пробелы test-ов: test проверяет текст правила, не поведение модели; поведение — ручной пункт (Ticket 11).
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 Autopilot Run на границе Wave: его Orchestrator сообщения не получает и продолжается Run-ом, как в ADR-0108 (п. 5
 Ticket-а). Механизм тишины `idle.ts` не менялся.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/update-wave-boundary.test.ts test/contract/update-wave-boundary.test.ts
-  test/unit/update-toasts.test.tsx test/unit/updates-block.test.tsx test/contract/app-settings.test.ts` — exit 1 без
-  правки в `src/`, exit 0 с ней.
-- `bash harness/hooks/tests/rules-hooks.test.sh` — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+- Новые test-ы каждого круга — exit 1 без правки в `src/`, exit 0 с ней.
+- Mutant-ы решений (22 в round 2: cap по Project-у и окну часа, правило часа, запись только после send, немедленный
+  конец старого ожидания, `expired` и `sameCommit` в `restart.ts`, неудачная установка, чей wish) — каждый красный.
+- `bash harness/hooks/tests/rules-hooks.test.sh` — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0.
 
 ## Проверить себя
 
-1. Владелец нажал «Restart now», пока worfy ждал границы Wave. Получит ли простаивавший Orchestrator «continue» после
-   старта?
-   - Ответ: нет: `waveBoundary` пишется только у перезапуска через wish (`untilIdle`), а у «Restart now» его нет.
-   - Строки: `src/main/update/restart.ts:454`
-2. Почему счёт продолжений на границе Wave не берётся из `live-sessions.json`?
-   - Ответ: перезапуск идёт в тишине, у простаивавшего Orchestrator-а записи там нет, поэтому счёт ведёт
-     `update/state.json`, и повтор от того же перезапуска узнаётся по времени после `at`.
-   - Строки: `src/main/agent/continuity.ts:392-395`
+1. Установка сборки не удалась, worfy снова запустился в тишине. Почему помощник не запускается ещё раз?
+   - Ответ: `lastRestart` с `ok: false` для этой версии кончает ожидание с `failed`, и wish «Restart when idle» не
+     ставится.
+   - Строки: `src/main/update/wave-boundary.ts:128-136`
+2. Владелец нажал «Restart when idle» во время ожидания, а 3 h прошли. Что станет с его wish-ем?
+   - Ответ: останется: после нажатия `ours` ложно, и конец ожидания не зовёт `restart('cancel')`.
+   - Строки: `src/main/update/wave-boundary.ts:212-216`

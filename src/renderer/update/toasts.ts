@@ -263,7 +263,7 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
   function drawWaveBoundary(state: UpdateSnapshot): void {
     const wave = state.waveBoundary
     const { build } = state
-    if (wave === null || !wave.expired || build.phase !== 'ready' || build.sha !== wave.sha) {
+    if (wave === null || !wave.expired || wave.failed === true || build.phase !== 'ready' || build.sha !== wave.sha) {
       dismissToast(WAVE_BOUNDARY_KEY)
       return
     }

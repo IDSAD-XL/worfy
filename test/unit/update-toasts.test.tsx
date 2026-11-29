@@ -414,4 +414,10 @@ describe('the wait for a Wave boundary (worfy-dev-speed ticket 07)', () => {
     update.update(ready(true, { waveBoundary: wave(true) }))
     expect(toast(WAVE_BOUNDARY_KEY)).toBeUndefined()
   })
+
+  it('a failed install ends the wait without this toast: the toast of the restart tells it', () => {
+    const update = make(true)
+    update.update(ready(false, { waveBoundary: { ...wave(true), failed: true } }))
+    expect(toast(WAVE_BOUNDARY_KEY)).toBeUndefined()
+  })
 })

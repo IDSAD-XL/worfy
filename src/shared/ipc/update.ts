@@ -122,8 +122,9 @@ export const updateStateSchema = z.object({
   /**
    * "Install updates at a Wave boundary" (worfy-dev-speed ticket 07; src/main/update/wave-boundary.ts): the built
    * Update the Orchestrators were told to finish their Wave for, when (`at`), and the Projects told with the Epic each
-   * one runs. `expired`: nothing was quiet within WAVE_BOUNDARY_LIMIT_MS of `at`, so the wish to restart was dropped
-   * and the owner is told. Null while no Update waited so; a value that does not read is dropped, not the state.
+   * one runs. `expired`: the wait is over — nothing was quiet within WAVE_BOUNDARY_LIMIT_MS of `at` (the owner is told),
+   * or `failed`: an install of this build failed, and the toast of that restart tells it. Null while no Update waited
+   * so; a value that does not read is dropped, not the state.
    */
   waveBoundary: z
     .object({
@@ -132,6 +133,7 @@ export const updateStateSchema = z.object({
       at: z.iso.datetime(),
       projects: z.array(z.object({ projectId: z.string().min(1), epic: z.string().min(1) })),
       expired: z.boolean(),
+      failed: z.boolean().optional(),
     })
     .nullable()
     .default(null)

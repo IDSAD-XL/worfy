@@ -122,6 +122,8 @@ export class UpdateService {
   restart(when: 'now' | 'idle' | 'cancel'): Promise<RestartAnswer> {
     const { restarts } = this.options
     if (!this.options.enabled || restarts === undefined) return Promise.resolve(OFF)
+    // The owner's press: a wish of "Restart when idle" is not the Wave boundary's any more (worfy-dev-speed ticket 07).
+    this.options.waveBoundary?.ownerAsked(when)
     return restarts.restart(when)
   }
 
@@ -370,7 +372,7 @@ function appIdleWatch(): IdleWatch {
  * no Autopilot run holds and whose workflow has an Epic in work, and their Orchestrator Sessions. The modules are
  * loaded when it first looks, as appIdleWatch does.
  */
-function appWaveBoundary(restart: (when: 'idle' | 'cancel') => Promise<RestartAnswer>): WaveBoundary {
+function appWaveBoundary(restarts: Pick<Restarts, 'restart' | 'pending'>): WaveBoundary {
   const orchestrators = async () => (await import('../agent/app-orchestrators')).sharedOrchestrators()
   return new WaveBoundary({
     stateFile: () => updateStateFile(),
@@ -402,7 +404,9 @@ function appWaveBoundary(restart: (when: 'idle' | 'cancel') => Promise<RestartAn
       if (session === null) throw new Error('its Orchestrator is not open')
       session.send(text)
     },
-    restart,
+    // Restarts itself, not UpdateService.restart: that one is the owner's press.
+    restart: (when) => restarts.restart(when),
+    pending: () => restarts.pending,
     onChange: () => broadcast(appUpdate().snapshot()),
   })
 }
@@ -416,7 +420,22 @@ export function appUpdate(): UpdateService {
     const idle = appIdleWatch()
     // Only WORFY_UPDATE_API is passed: the client never sees GH_TOKEN or GITHUB_TOKEN.
     const client = updateGitHub({ env: { WORFY_UPDATE_API: process.env.WORFY_UPDATE_API } })
-    const waveBoundary = appWaveBoundary((when) => appUpdate().restart(when))
+    const restarts = new Restarts({
+      dir: updateDir(),
+      stateFile: () => updateStateFile(),
+      target: () => stableCopyPath(),
+      pid: process.pid,
+      // The login shell's environment, as the build had it: the system's node is found on its PATH.
+      env: async () => (await agentEnv()).env,
+      running: () => (running ??= appRunning()),
+      idle,
+      client,
+      // Through the quit's coordinator, as an Update (worfy-continuity ticket 04): the Runs are suspended with
+      // `update`, after the grace for the external calls; the restart helper waits for worfy's exit meanwhile.
+      quit: () => appUpdate().restartBegan(() => quitForUpdate()),
+      onChange: () => broadcast(appUpdate().snapshot()),
+    })
+    const waveBoundary = appWaveBoundary(restarts)
     /** The snapshot to the windows, then the look of the wait for a Wave boundary: a build may have become ready. */
     const tell = (snapshot: UpdateSnapshot): void => {
       broadcast(snapshot)
@@ -445,21 +464,7 @@ export function appUpdate(): UpdateService {
       openPath: (path) => shell.openPath(path),
       idle,
       waveBoundary,
-      restarts: new Restarts({
-        dir: updateDir(),
-        stateFile: () => updateStateFile(),
-        target: () => stableCopyPath(),
-        pid: process.pid,
-        // The login shell's environment, as the build had it: the system's node is found on its PATH.
-        env: async () => (await agentEnv()).env,
-        running: () => (running ??= appRunning()),
-        idle,
-        client,
-        // Through the quit's coordinator, as an Update (worfy-continuity ticket 04): the Runs are suspended with
-        // `update`, after the grace for the external calls; the restart helper waits for worfy's exit meanwhile.
-        quit: () => appUpdate().restartBegan(() => quitForUpdate()),
-        onChange: () => broadcast(appUpdate().snapshot()),
-      }),
+      restarts,
     })
   }
   return shared

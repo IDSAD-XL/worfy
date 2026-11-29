@@ -344,6 +344,8 @@ export class Continuity {
     const startedAt = this.deps.now()
     const updatedAt = await this.deps.updatedAt().catch(() => null)
     const outcomes: ContinuityOutcome[] = []
+    /** The Projects whose Orchestrator was cut off in a turn, or is a Run's: its record decides, not the Wave boundary. */
+    const leftToRecord = new Set<string>()
     for (const project of this.deps.projects()) {
       let records: LiveSession[]
       try {
@@ -353,6 +355,7 @@ export class Continuity {
         continue
       }
       for (const record of records) {
+        if (record.kind === 'orchestrator' && (inTurn(record) || record.runId !== null)) leftToRecord.add(project.id)
         try {
           outcomes.push(await this.one(project, record, startedAt, updatedAt))
         } catch (error) {
@@ -361,7 +364,7 @@ export class Continuity {
         }
       }
     }
-    if (this.deps.wave !== undefined) outcomes.push(...(await this.continueWave(this.deps.wave, outcomes, startedAt)))
+    if (this.deps.wave !== undefined) outcomes.push(...(await this.continueWave(this.deps.wave, leftToRecord, startedAt)))
     return outcomes
   }
 
@@ -369,9 +372,10 @@ export class Continuity {
    * After a restart at a Wave boundary (worfy-dev-speed ticket 07): the Orchestrator of each Project told to finish its
    * Wave gets waveContinueText with its Epic's wave-brief and a `notice` line, idle before the restart or not. The rule
    * of the hour (from when the restart was asked) and the cap (CONTINUE_CAP within the hour) hold as for a record. An
-   * Orchestrator that had a record of live Sessions was decided by it already.
+   * Orchestrator cut off in a turn, or a Run's, was decided by its record already; one whose record kept only its
+   * queue still gets the continue.
    */
-  private async continueWave(wave: WaveContinuation, decided: readonly ContinuityOutcome[], startedAt: number): Promise<ContinuityOutcome[]> {
+  private async continueWave(wave: WaveContinuation, leftToRecord: ReadonlySet<string>, startedAt: number): Promise<ContinuityOutcome[]> {
     let restart: Awaited<ReturnType<WaveContinuation['restart']>>
     try {
       restart = await wave.restart()
@@ -385,8 +389,8 @@ export class Continuity {
     for (const { projectId, epic } of restart.projects) {
       const done = (outcome: ContinuityOutcome['outcome'], reason: string | null): ContinuityOutcome => ({ projectId, nodeId: '', kind: 'orchestrator', from: 'wave', outcome, reason })
       try {
-        if (decided.some((outcome) => outcome.projectId === projectId && outcome.kind === 'orchestrator')) {
-          outcomes.push(done('skipped', 'its record of live Sessions decided already'))
+        if (leftToRecord.has(projectId)) {
+          outcomes.push(done('skipped', 'it was cut off in a turn, and its record of live Sessions decided already'))
           continue
         }
         const continued = wave.continued(projectId, startedAt)

@@ -116,8 +116,10 @@
   boundary» (`installAtWaveBoundary` в `app-settings.json`, по умолчанию выключена) — согласие владельца на перезапуск в
   Update без нажатия. Включена и сборка готова: Orchestrator каждого Project-а с Epic-ом в работе, которого не держит
   Run, один раз на Update получает «Update <version> is ready: finish this Wave, start no new one»; дальше — прежний
-  «Restart when idle», с пределом 3 h от сообщения (потом toast владельцу, перезапуска нет). `restart.json` такого
-  перезапуска несёт `waveBoundary` — Project-ы и их Epic-и. После старта Orchestrator каждого из них получает «worfy
+  «Restart when idle», с пределом 3 h от сообщения (потом toast владельцу, перезапуска нет); неудачная установка этой
+  сборки ожидание кончает сразу. Конец ожидания снимает только wish, который попросило оно само, — не «Restart when idle»
+  владельца. `restart.json` любой установки этой сборки во время ожидания («Restart now» тоже) несёт `waveBoundary` —
+  Project-ы и их Epic-и. После старта Orchestrator каждого из них получает «worfy
   updated to <version>; continue <epic>» с текстом `wave-brief` своего Epic-а и строку `notice`, даже если до
   перезапуска простаивал, — это расширяет пункт о продолжении Session-ов: раньше продолжалась только Session, оборванная в
   ходе или с очередью. Правило часа (от `at` перезапуска) и cap 2 в час — те же; счёт таких продолжений лежит в
