@@ -75,12 +75,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
 
 - [ ] `gh pr merge` агента проходит, только когда `land --check` говорит «готов»; без ответа вовремя — отказ «run land»
       (shell test-ы).
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
 - [ ] `--admin`, `--auto`, merge через REST и GraphQL, auto-merge, push в main branch и её удаление, force push без
       lease отказаны в любом permission mode; lease в ветку PR проходит (shell test-ы, `--admin` красный на старом
       коде).
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
 - [ ] Запись статусов `review`, `check/*`, `deploy`, `owner` и `ticket mark … owner` отказаны любой Session агента.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
 - [ ] `workflow.merge: null` — любой merge агента отказан; без Profile-а раздел молчит.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
 - [ ] Contract set Ticket-а 08 получил case merge.
+  - evidence: test-run pass · `pnpm exec node scripts/vitest-electron.mjs test/contract/harness-guarantees.test.ts` exit 0 · mac - · 785e91268cc35a1e38edf9aeb63f462f08ec42b4
 - [ ] Mutation testing reviewer-а: снятие каждого нового правила deny краснит хотя бы один test.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
 
