@@ -98,10 +98,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Набросок функц�
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · a7ff48d933f4d5687714f94b8069ea58938ab7ab
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · e607c3177b589bfed09aff7bb200ca6391b27805
+  - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · d5c45c68dd53292fd5263b678b23670ea5ce4328
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
   - evidence: gate pass · `gate fast` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
   - evidence: gate pass · `gate fast` exit 0 · mac - · a7ff48d933f4d5687714f94b8069ea58938ab7ab
   - evidence: gate pass · `gate fast` exit 0 · mac - · e607c3177b589bfed09aff7bb200ca6391b27805
+  - evidence: gate pass · `gate fast` exit 0 · mac - · d5c45c68dd53292fd5263b678b23670ea5ce4328
 
 ## Итог
 
