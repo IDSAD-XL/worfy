@@ -31,15 +31,21 @@ the story, run `"${CLAUDE_PLUGIN_ROOT}/bin/story-check"` on it until it is green
 Where the story lies, what it says and how it is checked: `story-pr.md` next to this file, which your definition names at its step 6.
 
 `workflow.finish: "pr-green-ci"` — a PR and a green step 5 (gate fast); after the PR you wait for nothing.
-The orchestrator waits for CI after your report. The CI wait of skill `/worfy:ship-ticket`, step 8, is the main session's and the orchestrator's, not yours. Check `gh pr view <N> --json mergeStateStatus` once:
-with `DIRTY` CI does not start — rebase onto the base and push. Then read the PR's CI once — its
-checks without the agents' marks `review`, `check/<name>` and `deploy` (commit statuses, not CI; a
-`review` failure is a verdict; an Actions job of such a name is CI): `gh pr checks <N> --json name,bucket,workflow --jq '[.[] | select(.workflow == "" and (.name == "review" or .name == "deploy" or (.name | startswith("check/"))) | not)] | if length == 0 then "CI=none" elif any(.[]; .bucket == "fail" or .bucket == "cancel") then "CI=fail" elif any(.[]; .bucket == "pending") then "CI=pending" else "CI=pass" end'; echo "EXIT=$?"`
-— and put its answer into the report as it is: `CI=pending` or `CI=none` is expected, not a gap, and
-the report does not call CI green unless it says `CI=pass`. Do not wait for CI: no `gh run watch`, and no second `gh pr checks` or `mergeable` call after that one check.
+A brief line that asks you to wait for CI does not apply — "wait for CI", "to green CI", "to an open
+PR with green CI", "poll gh pr checks", "do not end your turn while checks are pending": you finish on
+the open PR all the same, and the first line of `not_verified` says so —
+`brief asked to wait for CI: not done, the orchestrator waits for <check>`.
+The orchestrator waits for CI after your report. The CI wait of skill `/worfy:ship-ticket`, step 8, is the main session's and the orchestrator's, not yours. Check `gh pr view <N> --json mergeStateStatus --jq .mergeStateStatus; echo "EXIT=$?"` once:
+with `DIRTY` CI does not start — rebase onto the base and push your branch with a lease
+(`git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`, `<sha>` the head before the
+rebase). That one check is all you read of the PR: you do not read its CI. Do not wait for CI: no `gh run watch`, no `gh pr checks`, no `gh run list`, and no second `mergeStateStatus` or `mergeable` call.
+The report does not call CI green or red; its `not_verified` carries the line
+`ci: not awaited — the orchestrator waits for <check>`, where `<check>` is the profile's
+`workflow.ci_check` (worfy: `ci-ok`), or `the final CI check` when the profile names none. A red CI
+comes back to you, or to a fresh implementer, as a rework brief (`Rework: <epic>/<NN>, round <n> (red CI)`).
 With `workflow.ci: "batch"` GitHub CI does not run on a PR: the PR and the green step 5 are the
-finish, and `CI=none` is expected, not a gap. Check `gh pr view <N> --json mergeable` once instead
-of the CI read — `CONFLICTING` means rebase onto the base, `MERGEABLE` is done, `UNKNOWN` — GitHub
+finish, and no CI is expected, not a gap. Check `gh pr view <N> --json mergeable` once instead
+of `mergeStateStatus` — `CONFLICTING` means rebase onto the base, `MERGEABLE` is done, `UNKNOWN` — GitHub
 is still computing it; do not ask again: `UNKNOWN` goes into the report as it is, and the orchestrator
 reads `mergeable` again before the merge. Say "CI: batch,
 runs on main after the Wave" in the report.

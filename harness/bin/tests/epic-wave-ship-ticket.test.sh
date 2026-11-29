@@ -318,7 +318,8 @@ check "ship-ticket: F worktree.root must lie under .claude/worktrees/ again" has
 check "ship-ticket: an outside root is not supported yet" has "$ST" 'is not supported yet: the plugin registers no `WorktreeCreate` hook'
 check "ship-ticket: no isolation: worktree path for an outside root" lacks "$ST" 'the orchestrator starts it with `isolation: "worktree"`'
 check "epic-wave: an outside root is not supported yet" has "$EW" 'is not supported yet. The plugin registers'
-check "epic-wave: no isolation: worktree for implementers" lacks "$EW" 'start each implementer with'
+check "epic-wave: every implementer starts with isolation: worktree, the first round too" \
+    has "$EW" '- `parallel: worktrees` — one agent per ticket, all in one message, each with'
 check "implementer: an outside root is a false premise" has "$IM" 'hook that would put you there. It is a false premise of the brief'
 check "implementer: no rename of a hook-made branch" lacks "$IM" 'git branch -m <branch>'
 check "implementer: the outside-root exception comes before the create-a-tree rule" eval '[ "$(grep -n -m1 -F "**\`worktree.root\` outside the repository**" "$IM" | cut -d: -f1)" -lt "$(grep -n -m1 -F "**First of all, create a working tree" "$IM" | cut -d: -f1)" ]'
@@ -445,14 +446,14 @@ Dismissed: <findings, each with its reason>'
     check "$n section $num: a finding set aside in the first round is not ground (a)" \
         in_sec "Only the items of that list count for (a): what the first round put into Consider, Noted or Dismissed — a \`high\` or \`med\` finding only with the verifier's agreement — is not ground (a)."
 done
-# 7e. A rework round goes to a fresh implementer with a short brief, not through SendMessage to the old one
-# whose prompt cache has expired; the exception is an implementer that reported less than 5 min ago.
+# 7e. A rework round goes through SendMessage to the same implementer while its prompt cache lives (its last
+# report less than 1 h old, cacheTtl: 1h), else to a fresh implementer with a short brief.
 rw3="$(section "$EW" 3 | tr '\n' ' ' | tr -s ' ')"
 in_rw3() { [[ "$rw3" == *"$1"* ]]; }
-check "epic-wave section 3: a rework round is a fresh implementer with the rework brief" \
-    in_rw3 'The round is a new agent `worfy:implementer` with the rework brief below, on the same branch — not `SendMessage` to the old implementer'
+check "epic-wave section 3: an older or unknown report — a fresh implementer with the rework brief" \
+    in_rw3 'Older, or a report time you do not know — a new agent `worfy:implementer` with the rework brief below, on the same branch'
 check "epic-wave section 3: the orchestrator removes the previous round's idle worktree and launches with isolation worktree" \
-    in_rw3 'Otherwise the previous round'"'"'s worktree is idle: remove it and launch the new agent with the Agent parameter `isolation: "worktree"`, which gives it a fresh tree of its own. What happens to the branch depends on where it lives:'
+    in_rw3 'For a new agent the previous round'"'"'s worktree is idle: remove it and launch the new agent with the Agent parameter `isolation: "worktree"`, which gives it a fresh tree of its own. What happens to the branch depends on where it lives:'
 # The delete goes by whether the branch is on origin, not by workflow.finish: a pr-green-ci branch whose
 # implementer stopped before its push holds the only copy of its commits.
 check "epic-wave section 3: a pr-green-ci branch is deleted only when it is on origin" \
@@ -505,8 +506,12 @@ check "epic-wave section 3: a rework implementer is never sent into an existing 
     in_rw3 'Never send it into an existing tree: `EnterWorktree` refuses a subagent started at the repository root, by `path` and by `name`.'
 check "epic-wave section 3: the old wording — the rework in the same worktree — is gone" \
     bash -c '[[ "$1" != *"in the same worktree and on the same branch"* ]]' _ "$rw3"
-check "epic-wave section 3: the 5 min exception" \
-    in_rw3 'The exception: the old implementer sent its final report less than 5 min before this brief — then `SendMessage` to it with the same brief; a report time you do not know counts as older.'
+check "epic-wave section 3: the 1 h window of SendMessage to the same implementer" \
+    in_rw3 'goes through `SendMessage` to the same implementer when its last report came less than 1 h before this brief: the agent keeps its prompt cache for 1 h (`cacheTtl: 1h` in `agents/implementer.md`)'
+check "epic-wave section 3: the 5 min window is gone" \
+    bash -c '[[ "$1" != *"less than 5 min before this brief"* ]]' _ "$rw3"
+check "epic-wave section 3: no SendMessage to a Workflow agent" \
+    in_rw3 '`SendMessage` to an agent of a Workflow starts a second copy of it, so a Workflow'"'"'s implementer always gets a new agent.'
 # The rule's paragraph and the brief template stay within 100 characters a line.
 # Two blocks after the rule: the branch block (only its closing fence is a bare ```), then the brief template.
 rw_lines="$(section "$EW" 3 | awk '/^`REJECTED` \(except/{p=1} p; p && /^```$/{n++} n == 3{exit}')"
@@ -586,8 +591,10 @@ check "implementer: the old rework wording — no EnterWorktree, edit by absolut
     bash -c '[[ "$1" != *"do not call \`EnterWorktree\` (refused from the repository root)"* && "$1" != *"edit files by absolute paths inside that tree"* ]]' _ "$(flat "$(cat "$IM")")"
 check "implementer: a rework round skips claim and base, rebases first and names the rebased head" \
     in_flat "$(cat "$IM")" 'Skip steps 1–2 of the ticket skill (claim, base): rebase onto the base first — `Head` is from before it — and name the head after that rebase in your PR comment'
-check "implementer: the create-a-tree rule points a rework round at the brief's tree" \
-    in_flat "$(cat "$IM")" '(a rework round starts in the fresh tree it was launched in and skips this step, see `implementer-rework-round.md`, named in "Order")'
+check "implementer: every round starts in its launch tree and never calls EnterWorktree" \
+    in_flat "$(cat "$IM")" 'The orchestrator launches you with `isolation: "worktree"` in every round: your working directory is a fresh tree of your own'
+check "implementer: the create-a-tree rule is only for a brief without the launch-tree line" \
+    in_flat "$(cat "$IM")" '**First of all, create a working tree FOR YOURSELF and work only in it** — only when the brief has no such line'
 check "implementer: a rework round is not sent into EnterWorktree" \
     lacks "$IM" 'enter that tree (`EnterWorktree`'
 # In Silent mode the verdict is the last gate: line of the ticket file, not its last line: group lines follow
@@ -1030,7 +1037,7 @@ check "epic-wave section 2: the orchestrator enters the worktree of a small tick
     'Right after `git worktree add` the orchestrator enters that worktree with `EnterWorktree` (the `path` of the worktree): the PreToolUse check on Edit and Write lets edits only into the session'"'"'s worktree.'
 SMALL_CHECK='Before any push or PR — after its local checks and a local commit — the orchestrator checks the diff of the small ticket against the cases where `full` is required (section 1).'
 SMALL_GO='No match: it goes on to the finish `F workflow.finish`, returns with `ExitWorktree` (`action: "keep"`) and starts the verifier; the worktree stays for the gate and the merge.'
-SMALL_HAND='On a match nothing is pushed and no PR is opened: the orchestrator returns with `ExitWorktree` (`action: "keep"`), and the ticket goes to an implementer the way a rework round does (section 3): `git worktree remove <worktree>` only, the local branch stays, the agent starts with `isolation: "worktree"`, and its brief is the rework brief with `Findings: none — a small ticket handed over: <the case>`, the line `PR: none — open it (ship-ticket, step 8)` (with `agent-review` before `ci` in the Pipeline, section 0: `PR: none — stop after step 6 with the branch pushed, the review by agents comes first`; with `local-green`: `PR: none`), the line `Worktree: your launch tree (isolation "worktree") — git checkout <branch>` (the local branch, not pushed) and the line `Start from the orchestrator'"'"'s commit: review it, add the tests the change needs, run the checks and carry the ticket as far as the PR: line says.`, never the `F worktree.implementer` template of the first brief.'
+SMALL_HAND='On a match nothing is pushed and no PR is opened: the orchestrator returns with `ExitWorktree` (`action: "keep"`), and the ticket goes to an implementer the way a rework round does (section 3): `git worktree remove <worktree>` only, the local branch stays, the agent starts with `isolation: "worktree"`, and its brief is the rework brief with `Findings: none — a small ticket handed over: <the case>`, the line `PR: none — open it (ship-ticket, step 8)` (with `agent-review` before `ci` in the Pipeline, section 0: `PR: none — stop after step 6 with the branch pushed, the review by agents comes first`; with `local-green`: `PR: none`), the line `Worktree: your launch tree (isolation "worktree") — git checkout <branch>` (the local branch, not pushed) and the line `Start from the orchestrator'"'"'s commit: review it, add the tests the change needs, run the checks and carry the ticket as far as the PR: line says.`, never the `Worktree:` line of the first brief (its `git checkout -b` makes a new branch).'
 check "epic-wave section 2: the hand-off brief does not promise a PR whatever the Pipeline says" lacks_re_text "$ew2" 'carry the ticket to its finish (push, PR, CI)'
 # The hand-off brief itself carries the promise; the old prose about the implementer outside the brief is gone.
 SMALL_DONE='The report line of the ticket is `Agents: full — <the case>`, for example `Agents: full — destructive action`.'

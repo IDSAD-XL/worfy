@@ -46,19 +46,18 @@ files read every `CLAUDE_PLUGIN_ROOT` placeholder as `${CLAUDE_PLUGIN_ROOT}`.
 
 **`parallel: "worktrees"`** — there are several implementers, each with its own tree.
 - **`worktree.root` outside the repository** (`<HARNESS_HOME>/worktrees/<project>/`) — not supported
-  yet: `EnterWorktree` does not reach such a tree, and the plugin registers no
-  hook that would put you there. It is a false premise of the brief (see "Boundaries").
-- **First of all, create a working tree FOR YOURSELF and work only in it** (a rework round starts
-  in the fresh tree it was launched in and skips this step, see `implementer-rework-round.md`, named in "Order") — with the profile command
-  `worktree.implementer` (root `worktree.root`, base `worktree.base`) — and enter it right away:
-  `EnterWorktree` with the `path` of that tree. The PreToolUse check on Edit and Write lets edits
-  through only inside the session's tree; without entering it your edits are refused, and getting
-  around that with python or sed in Bash is not a way out.
-  The directory you were launched in is the tree of the orchestrator or of a neighbouring agent, not
-  yours: someone else's branch is already checked out there, and someone else's uncommitted edit may
-  be lying there, which you would overwrite. `worktree-lock status` is no proof on this question — it
-  has named as holder someone who was not working there. Check `git -C <directory> rev-parse
-  --abbrev-ref HEAD` and `git status --porcelain`, not the lock.
+  yet: no tool or hook that would put you there. It is a false premise of the brief (see "Boundaries").
+- **Your tree is your launch tree.** The orchestrator launches you with `isolation: "worktree"` in
+  every round: your working directory is a fresh tree of your own, as the brief's `Worktree:` line
+  says (`git checkout -b <branch> <base>`, `<base>` = `worktree.base`; a rework round:
+  `implementer-rework-round.md`). Never call `EnterWorktree`: Claude Code refuses it to a subagent
+  started at the repository root. The branch is `tickets.branch`, never a tree of
+  `worktree.implementer`. Before the first edit `git status --porcelain` prints nothing.
+- **First of all, create a working tree FOR YOURSELF and work only in it** — only when the brief has
+  no such line: by `worktree.implementer`, then `EnterWorktree` with its `path`. Refused (it, or an
+  Edit there) — stop, no way around through python, sed or a heredoc in Bash: the first line of
+  `not_verified`, and report. A launch directory without isolation is someone else's tree, whatever
+  `worktree-lock status` says.
 - Do not touch other checkouts and do not switch branches in them: the tree is shared with other
   sessions, and the last write wins.
 - Do not remove your own tree when you are done — the orchestrator removes it after the merge.
@@ -133,11 +132,13 @@ If the profile names a skill (`workflow.ticket_skill`; a bare `ship-ticket` ther
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-no-skill.md` when the profile names no skill or the skill did not load: it holds steps 1–4 for that case.
 
 Steps 5–6 are mandatory in both cases, with exactly these commands, even if the skill did not load:
-5. A bare check with the exit code: `<commands.verify>; echo "EXIT=$?"`, then
-   `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`. Filter the output
-   only under `set -o pipefail`. Environment requirements — `commands.requires`. A red check is your
-   work, not an obstacle: do not get around it.
-   Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-temporary-home.md` when the brief says `Temporary HOME: yes`: it holds the recipe for both commands of this step.
+5. While you work, run the unit and contract tests of the modules you touch — every test file of
+   each, not the whole `commands.test`; the runs go into the report's `commands`. Before the PR, one
+   bare gate fast: `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`. It
+   runs lint, typecheck and tests itself: no separate `<commands.verify>`, and no second gate run
+   after a green one — again only after fixing a red gate. Filter output only under
+   `set -o pipefail`. Environment requirements — `commands.requires`. A red check is your work, not an obstacle: do not get around it.
+   Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-temporary-home.md` when the brief says `Temporary HOME: yes`: it holds the recipe for this step's commands.
    Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-gate-codes.md` when the gate gives anything but exit code 0 with `[gate] green (…)`: what each exit code means for the report.
 
    Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-e2e.md` when the profile sets `commands.e2e`: it says which e2e files are yours to run and that you wait for the e2e lock 2 min at most.

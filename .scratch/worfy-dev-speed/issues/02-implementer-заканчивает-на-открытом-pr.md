@@ -1,7 +1,8 @@
 # 02: Implementer заканчивает на открытом PR — CI ждёт Orchestrator, красный CI — `SendMessage` тому же implementer-у
 
 Type: task
-Status: open
+Status: claimed 2026-11-29T08:38Z
+Branch: worfy-dev-speed/02
 Blocked by: нет — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 2 и 3 (worktree); «Откуда», «Ожидание агентов» и
 «Трение инструментов» (worktree); «Ticket-ы», 02; «Риски» («`SendMessage` старому implementer-у дорог», «Без опроса CI

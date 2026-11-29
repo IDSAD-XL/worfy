@@ -434,6 +434,24 @@ orchestrator. The implementer does not wait for CI: after its report the orchest
 project's final CI check (for example `ci-ok`) on the PR head, the Pipeline stage `ci`. The order of work and the report format are set in the agent definition; the brief
 does not repeat them.
 
+**The brief does not ask for CI.** No brief line tells the implementer to wait for CI or to finish
+"with green CI": no "wait for CI", no "to an open PR with green CI", no "poll gh pr checks", no "do
+not end your turn while checks are pending" — the agent definition makes such a line void, and an
+implementer that polls CI sits idle for hours past its prompt cache. The brief promises no e2e or
+CI result either: the implementer sees the e2e and the CI of its PR only in a rework round (section
+3), when the orchestrator sends it the failing job.
+
+**The first round starts in its own tree, as a rework round does.** With `parallel: worktrees` the
+orchestrator launches every implementer, the first round too, with the Agent parameter
+`isolation: "worktree"`: Claude Code gives the agent a fresh tree of its own under
+`.claude/worktrees/`, and the agent never calls `EnterWorktree` — Claude Code refuses that tool to a
+subagent started at the repository root. The brief's first line names that tree and the branch:
+`Worktree: your launch tree (isolation "worktree") — git checkout -b <branch> <base>`, where
+`<branch>` is `F tickets.branch` with the ticket's values and `<base>` is `F worktree.base` as it
+stands (`origin/main`: already a remote branch, never `origin/` before it). When only the
+profile command `F worktree.implementer` names the branch, the brief takes the branch name from it,
+never its path or its `git worktree add`.
+
 **Model and effort.** Every agent this skill starts gets the Agent parameters `model` and `effort`
 of its role, `F agents.<role>.model` and `F agents.<role>.effort`, where `<role>` is implementer,
 scout, verifier (agent `worfy:reviewer` with the lens "implementer's report") or reviewer (the
@@ -463,12 +481,13 @@ with `local-green`: `PR: none`), the line
 `Worktree: your launch tree (isolation "worktree") — git checkout <branch>` (the local branch, not
 pushed) and the line `Start from the orchestrator's commit: review it, add the tests the change
 needs, run the checks and carry the ticket as far as the PR: line says.`, never the
-`F worktree.implementer` template of the first brief. The report line of the ticket is
+`Worktree:` line of the first brief (its `git checkout -b` makes a new branch). The report line of the ticket is
 `Agents: full — <the case>`, for example `Agents: full — destructive action`.
 
-- `parallel: worktrees` — one agent per ticket, all in one message. `F worktree.root` must lie under
-  `.claude/worktrees/` of the repository: an implementer subagent edits only in a tree it entered with
-  `EnterWorktree`, and that tool reaches nothing else. A root outside the repository
+- `parallel: worktrees` — one agent per ticket, all in one message, each with
+  `isolation: "worktree"`. `F worktree.root` must lie under `.claude/worktrees/` of the repository:
+  that is where Claude Code makes the isolation trees, and the guard lets an implementer subagent edit
+  only in its own tree there. A root outside the repository
   (`<HARNESS_HOME>/worktrees/<project>/`) is not supported yet. The plugin registers no `WorktreeCreate` hook (`hooks/worktree-create.sh`
   is an unregistered draft, never probed through the plugin).
 - `parallel: single` — one agent at a time; the next one after the gate (section 3) and the merge of
@@ -476,16 +495,17 @@ needs, run the checks and carry the ticket as far as the PR: line says.`, never 
   merge (section 4, "Local merge", `MERGED=0`).
 
 ```
-Goal: <one sentence from the ticket>
-Repository: <repo>                           # the agent runs profile -C with this path
-Ticket: <F tickets.path for NN>; spec: <F tickets.spec>
-Worktree: <F worktree.implementer>, <branch> = <F tickets.branch>, <ticket-name> = <NN>-<slug>;
-        # <epic>, <NN>, <slug> in the templates come from the ticket (worfy: branch <epic>/<NN>, worktree <NN>)
+Worktree: your launch tree (isolation "worktree") — git checkout -b <branch> <base>
+        # <base> = <F worktree.base>; <branch> = <F tickets.branch>, its <epic>, <NN> from the ticket
+        #   (worfy: <epic>/<NN>)
         # with single: "main checkout <repo>, no worktree, branch <F tickets.branch>
         #   from the base" (with local-green — from the main branch after the previous ticket's local merge)
         # Silent mode: <branch> is a branch named by the change (ship-ticket, step 2), recorded with
         #   ticket claim <epic> <NN> --branch <branch>; Repository: the repository of the ticket's Repo: line
         #   (several Repo: lines: "main checkouts <path>, <path>, no worktree, branch <branch> in each", section 0)
+Goal: <one sentence from the ticket>
+Repository: <repo>                           # the agent runs profile -C with this path
+Ticket: <F tickets.path for NN>; spec: <F tickets.spec>
 Base: <base line from the preflight>
 Files: <exact list>
 Numbers: ADR-<NNNN> — create <F numbering.adr.dir>/<NNNN>-<slug>.md, as a placeholder first;
@@ -588,7 +608,13 @@ branch's head. A ticket of several repositories gets one verdict on the heads of
 (section 0, "A ticket of several repositories").
 
 **First the CI of the head.** With `pr-green-ci` and `agent-review` after `ci` the orchestrator waits for CI on the PR head with the CI wait block of section 4 before `review pending` and the verifier: the
-implementer does not wait for CI. Red CI goes to a rework round (below) or to the project's quarantine rule, without a verifier. With `F workflow.ci` `batch` this step does not exist. A
+implementer does not wait for CI. The wait is one background command per PR — `land --watch` (section 4)
+or the CI wait block — started with `run_in_background: true`, so its end arrives as a notification and
+the orchestrator does not poll in between. Red CI goes to a rework round (below) or to the project's quarantine rule, without a verifier:
+a failure of the infrastructure (a download, a GitHub error, no failing test) gets the one rerun
+the project's rules allow; a flaky test goes by the quarantine rule the project names for it; any other red
+goes to a rework round with the brief `Rework: <epic>/<NN>, round <n> (red CI)` — the failing
+job, the names of the failing tests and at most 40 lines of its log. With `F workflow.ci` `batch` this step does not exist. A
 `CI=pending` the verifier still sees is not a finding and not a reason for `REJECTED`: it goes on its "could not verify" line.
 
 For every returned report — agent `worfy:reviewer` (name `verify-<NN>`, lens "implementer's
@@ -844,14 +870,19 @@ Source: pstack, `pstack/skills/interrogate/SKILL.md` and
 pstack's; the rules are reworded, not copied. The exchange with the verifier and the group lines of
 the recorded verdict are this project's own rules.
 
-`REJECTED` (except `REJECTED: gate 3 …` — see above) gets exactly one rework round (the exception
-is the narrow round below), then the gate again. The round is a new agent `worfy:implementer` with
-the rework brief below, on the same branch — not `SendMessage` to the old
-implementer: by then it has usually been idle past its prompt cache (5 min), and its first message
-re-reads its whole context, often 100k tokens and more, while the brief is a few thousand. The
-exception: the old implementer sent its final report less than 5 min before this brief — then
-`SendMessage` to it with the same brief; a report time you do not know counts as older.
-Otherwise the previous round's worktree is idle: remove it and launch the new agent with the
+`REJECTED` (except `REJECTED: gate 3 …` — see above) gets exactly one rework round (the exception is
+the narrow round below), then the gate again. **The same implementer while its cache lives.** A
+rework round — after a `REJECTED`, and after a red CI with the brief `Rework: <epic>/<NN>, round <n>
+(red CI)` (the failing job, the names of the failing tests, at most 40 lines of its log) — goes
+through `SendMessage` to the same implementer when its last report came less than 1 h before this
+brief: the agent keeps its prompt cache for 1 h (`cacheTtl: 1h` in `agents/implementer.md`), its
+tree and its branch are still there, and it rebases and pushes to the same branch. Older, or a
+report time you do not know — a new agent `worfy:implementer` with the rework brief below, on the
+same branch: past its cache the old agent's first message re-reads its whole context, often 100k
+tokens and more, while the brief is a few thousand. The rule holds only for agents of the Agent
+tool: `SendMessage` to an agent of a Workflow starts a second copy of it, so a Workflow's
+implementer always gets a new agent.
+For a new agent the previous round's worktree is idle: remove it and launch the new agent with the
 Agent parameter `isolation: "worktree"`, which gives it a fresh tree of its own. What happens to
 the branch depends on where it lives:
 - `pr-green-ci`: `git worktree remove <worktree>`, then the block below decides on the local branch
@@ -888,7 +919,7 @@ rework round of this skill follows this rule: a `REJECTED`, a narrow round, a re
 **The rework brief**:
 
 ```
-Rework: <epic>/<NN>, round <n>
+Rework: <epic>/<NN>, round <n>        # after a red CI: round <n> (red CI)
 Repository: <repo>
 Ticket: <F tickets.path for NN>; spec: <F tickets.spec>
 PR: <N>                               # local-green: none
@@ -896,8 +927,11 @@ Branch: <branch>
 Worktree: your launch tree (isolation "worktree") — git fetch origin <branch>
                           # and git checkout -B <branch> origin/<branch>
                           # local-green, no origin or never pushed: git checkout <branch>
+                          # SendMessage to the same implementer: "your tree as you left it"
 Head: <sha>               # the branch HEAD before the rework; the implementer rebases it first
 Findings: <the Act on group of the recorded `REJECTED` | the failing tests of the red run>
+                          # red CI: the failing job, the names of its failing tests,
+                          #   at most 40 lines of its log
 Verifier report: <the recorded verdict: PR comment URL, gate: commit or ticket file | the run log>
 Cover every new behaviour of the rework with a test that turns red on a mutant of that change,
 and think through races in async code — rework rounds have introduced defects themselves.

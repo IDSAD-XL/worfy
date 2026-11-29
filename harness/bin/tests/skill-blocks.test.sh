@@ -212,16 +212,18 @@ for skill in "$WAVE" "$SHIP"; do
     done
 done
 [ ! -s "$GH_LOG" ] && [ -z "$(git -C "$SR" status --porcelain)" ] && ok "review mark blocks in Silent mode: no gh call, nothing in the repository" || bad "review mark blocks: gh [$(cat "$GH_LOG")] repo [$(git -C "$SR" status --porcelain)]"
-# The CI filter: the same command in both skills and in agents/implementer.md, leaving out the names
-# `ticket mark --contexts` prints.
+# The CI filter: the same command in both skills, leaving out the names `ticket mark --contexts` prints.
+# The implementer reads no CI (its finish is the open PR), so its text has no CI filter at all.
 # Only commit statuses are marks: gh gives a status an empty `workflow` (an Actions job has its workflow's name).
 CI_FILTER='select(.workflow == "" and (.name == "review" or .name == "deploy" or (.name | startswith("check/"))) | not)'
 [ "$(node "$PLUGIN_ROOT/bin/ticket" mark --contexts | tr '\n' ' ')" = "review check/* deploy " ] && ok "ticket mark --contexts: review, check/*, deploy — the names the CI filter leaves out" || bad "ticket mark --contexts: $(node "$PLUGIN_ROOT/bin/ticket" mark --contexts)"
 BCI_W="$(SKILL="$WAVE" blockf 'gh pr checks <N> --json name,bucket,workflow')"; BCI_S="$(SKILL="$SHIP" blockf 'gh pr checks <N> --json name,bucket,workflow')"
 # The implementer as it reads in full: the step 6 finish lives in a file of skill ship-ticket (skill-text.sh).
 skill_text "$(cd "$SKILLS/.." && pwd)/agents/implementer.md" "$T/implementer.md"; IMPL="$T/implementer.md"
-[ -n "$BCI_W" ] && [ "$BCI_W" = "$BCI_S" ] && [[ "$BCI_W" == *"$CI_FILTER"* ]] && grep -qF -- "${BCI_W%$'\n'}" "$IMPL" \
-    && ok "the CI filter: one command in epic-wave, ship-ticket and agents/implementer.md" || bad "the CI filter differs: [$BCI_W] [$BCI_S]"
+[ -n "$BCI_W" ] && [ "$BCI_W" = "$BCI_S" ] && [[ "$BCI_W" == *"$CI_FILTER"* ]] \
+    && ok "the CI filter: one command in epic-wave and ship-ticket" || bad "the CI filter differs: [$BCI_W] [$BCI_S]"
+! grep -qF -- 'gh pr checks <N>' "$IMPL" \
+    && ok "the CI filter: agents/implementer.md reads no CI" || bad "the CI filter: agents/implementer.md still reads the PR's checks"
 ci_case() { # ci_case <want> <checks JSON>
     printf '%s\n' "$2" >"$T/checks.json"
     for sh in "${SHELLS[@]}"; do
