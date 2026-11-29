@@ -1,7 +1,8 @@
 # 04: Отметки done пачкой — один documents PR на Wave или раз в час
 
 Type: task
-Status: claimed 2026-11-29T13:30Z
+Status: done 2026-11-29T14:31Z
+PR: #2409
 Branch: worfy-dev-speed/04
 Blocked by: нет — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Risk: high
@@ -52,19 +53,27 @@ verdict до merge.
       один documents PR с Evidence, `ticket done` и шагом review Code story обоих Ticket-ов — красный на старом
       `land`, exit 0 после.
   - evidence: test-run pass · `bash harness/bin/tests/land-docs-queue.test.sh` exit 0 · mac - · 954d9abd77f48c19878a0c9776db0c8cd00b4292
+  - evidence: review pass · PR #2409 · - - · 5224d0aa227c32533a9d3d3c607cc11f4eaed88c
 - [ ] `land.test.sh`: documents PR закрыт без merge — записи снова в очереди; `--watch` со сдвинутыми часами (запись
       старше 60 min) сбрасывает сам; `--docs now` — прежнее поведение — exit 0.
   - evidence: test-run pass · `bash harness/bin/tests/land-docs-queue.test.sh` exit 0 · mac - · 954d9abd77f48c19878a0c9776db0c8cd00b4292
+  - evidence: review pass · PR #2409 · - - · 5224d0aa227c32533a9d3d3c607cc11f4eaed88c
 - [ ] `epic-status.test.sh`: Ticket из очереди — `merged (done pending #N)`, `--json` даёт `donePending` — exit 0.
   - evidence: test-run pass · `bash harness/bin/tests/epic-status.test.sh` exit 0 · mac - · 954d9abd77f48c19878a0c9776db0c8cd00b4292
+  - evidence: review pass · PR #2409 · - - · 5224d0aa227c32533a9d3d3c607cc11f4eaed88c
 - [ ] Test `continuation.ts`: Ticket с `donePending` не считается застрявшим — `pnpm test -- <файл>` exit 0.
   - evidence: test-run pass · `pnpm exec vitest run test/unit/autopilot-cycle.test.ts` exit 0 · mac - · 954d9abd77f48c19878a0c9776db0c8cd00b4292
+  - evidence: review pass · PR #2409 · - - · 5224d0aa227c32533a9d3d3c607cc11f4eaed88c
 - [ ] `agents-text.test.sh`: `epic-wave` велит сбрасывать очередь в конце Wave и до расчёта следующей — exit 0.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 954d9abd77f48c19878a0c9776db0c8cd00b4292
+  - evidence: review pass · PR #2409 · - - · 5224d0aa227c32533a9d3d3c607cc11f4eaed88c
 - [ ] Mutation testing reviewer-а: снятие сброса по возрасту и возврата записей при закрытом PR краснит test.
+  - evidence: review pass · PR #2409 · - - · 5224d0aa227c32533a9d3d3c607cc11f4eaed88c
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46270681401/job/141378215278 · ci - · 5224d0aa227c32533a9d3d3c607cc11f4eaed88c
 - [ ] Доля documents PR после merge — Ticket 10 (цель ≤ 20 %, база 47 %).
+  - evidence: review pass · PR #2409 · - - · 5224d0aa227c32533a9d3d3c607cc11f4eaed88c
 
 ## Итог
 
