@@ -1,7 +1,8 @@
 # 06: guard без лишних отказов — exit code, worktree, glob; отказ опроса CI implementer-у
 
 Type: task
-Status: open
+Status: claimed 2026-11-29T10:26Z
+Branch: worfy-dev-speed/06
 Blocked by: 02 — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Risk: high
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 2 (отказ опроса CI) и 3; «Откуда», «Трение
@@ -81,3 +82,42 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
 - [ ] Отказы guard на 1000 tool-вызовов Subagent-ов после merge — Ticket 10 (цель ≤ 5, база 26).
 
 ## Итог
+
+Сделано в PR этой ветки.
+
+- **Раздел 2 guard-а** (`harness/hooks/guard.mjs`, `pipeLoss`) судит каждую простую команду: lexer `lex` теперь отдаёт и
+  `end` — смещение оператора, который закрыл команду. Отказ — проверке (`VERIFY`, после присваиваний и обёрток), которая
+  сама стоит перед `|`/`|&`, без `pipefail` раньше в строке. Группа в pipe целиком (`( … ) |`, `{ …; } |`, `done |`,
+  `fi |`) считает piped все проверки до неё, кроме проверки с выводом в файл и `$?` в следующей команде после `;`.
+  `$( … )`, обратные кавычки, скрипт `sh -c` и слова `eval` судятся как отдельные строки (`pipefail` доходит до
+  подстановки, не до нового shell). Команды чтения — по списку ticket-а; `find -exec`, `rg --pre`, `git grep -O` и `sed`
+  без `-n` не в пропуске. Сбой разбора — старое правило «до первого `|`». Известные пределы — в шапке раздела.
+- **Текст отказа и `common.md`** дают две формы: `set -o pipefail; <check> 2>&1 | tail -n 40; echo "EXIT=$?"` и
+  `<check> > <file> 2>&1; echo "EXIT=$?"; tail -n 40 <file>`; обе — case-ы test-а. В `common.md` — строка про git в
+  isolation и строка про glob в кавычках.
+- **Раздел 7, `EnterWorktree`**: matcher PreToolUse в `hooks.json` дополнен `EnterWorktree`; Subagent в дереве под
+  `.claude/worktrees/` — «You were launched in your own worktree <path> (isolation "worktree"); work there», в корне
+  main checkout — «A subagent at the repository root cannot enter a worktree; report it — …». Id `enter-worktree`.
+- **Раздел 8, опрос CI**: `worfy:implementer` (по `agent_id`) и `worfy-implementer` (Codex) — отказ на `gh run watch`,
+  `gh pr checks --watch`, `watch … gh …` и цикл `while`/`until`/`for`/`repeat` с `gh pr checks`, `gh run view` или
+  `gh pr view` в условии или теле. Id `ci-poll-implementer`. `--watch` и `watch` — сверх ticket-а: тот же опрос одной
+  командой.
+- **Failing test first**: `HOOKS_DIR=<копия hooks origin/main> bash harness/hooks/tests/guard-pipe.test.sh` — exit 1
+  (131 FAIL, 64 ok); на ветке — exit 0 (103 ok).
+- **Fixture** `harness/hooks/tests/guard-pipe-sample.jsonl`: выгрузка Orchestrator-а — 3502 уникальные команды, которым
+  guard отказал «pipe eats the exit code» (транскрипты 2026-11, пути заменены). Правило выборки — каждая 35-я строка
+  (35, 70, …, 3500): 100 команд; пути репозитория — `<repo>`, временные — `<tmp>`, приложение — `<app>`. Разметка вручную:
+  94 — пропуск, 6 — отказ. Новый guard отказывает **6 из 100 (6 %)**, и каждая — настоящая проверка в pipe без
+  `pipefail` (`gh pr checks … | head` ×2, `gh pr checks … | awk`, `pnpm typecheck | grep`, `vitest … | head`,
+  `vitest … | tail` в subshell с `PIPESTATUS` снаружи). Guard `origin/main` на той же выборке отказывает 98 из 100.
+  Privacy check (`lib/privacy.cjs` `findings`, форма `evidence-check`) — findings=0; grep `/Users/`, `sk-ant-`, имена
+  других проектов — 0; `node scripts/check-personal.mjs` — exit 0.
+- **Размер `common.md`**: 6 740 знаков (на `main` 6 691), с длинным корнем plugin-а 6 908 (на `main` 6 859); предел куска
+  `additionalContext` — 10 000. Стартовый контекст implementer-а (`bin/start-context`) — 14 998 из 15 000 token-ов (на
+  `main` 14 981): чтобы не поднимать порог, сокращены формулировки в других разделах `common.md` (список терминов и
+  пример метафор в «Plain language», сигналы gate, хвост правила о `file:line`). Запас — 2 token-а: следующий ticket с
+  текстом для implementer-а упрётся в порог.
+- **Mutation testing** (копия hooks в своём worktree, `HOOKS_DIR`): 56 mutant-ов, все красные в `guard-pipe.test.sh` (M57 — в
+  `guard-verification.test.sh`). Первый прогон оставил 6 живых; пять закрыты новыми case-ами, а M29 (`&&` вместо `;`)
+  показал лишнее условие — оно снято. Список: M01 каждая проверка считается piped (нет деления на простые команды); M02 `|` в кавычках — pipe; M03 нет пропуска команд чтения; M04 `grep` не команда чтения; M05 `rg --pre` в пропуске; M06 `rg` не команда чтения; M07 `sed` всегда чтение; M08 `sed -n` не чтение; M09 `find -exec` в пропуске; M10 `find` не чтение; M11 `git grep` не чтение; M12 `git grep -O` в пропуске; M13 опция `git -C` не пропускается; M14 `pipefail` не распознаётся; M15 `set +o pipefail` считается pipefail; M16 нет `setopt`; M17 `pipefail` строки доходит до нового shell; M18 `-o pipefail` самого shell не видно; M19 `pipefail` после pipe считается; M20 нет вложенных скриптов; M21 нет `$( )`; M22 нет обратных кавычек; M23 нет `sh -c`; M24 нет `eval`; M25 нет правила группы; M26 `}`/`done`/`fi` не закрывают группу; M27 `)` не закрывает группу; M28 группа: файл не нужен; M30 группа: `$?` не нужен; M31 группа: пропуска нет; M32 сбой разбора пропускает всё; M33 сбой разбора без исключения текстовых утилит; M34 обёртки (`timeout`, `xargs`) не снимаются; M35 `|&` не pipe; M36 вывод в файл — и `2>`; M37 `EnterWorktree`: нет ветки дерева; M38 `EnterWorktree`: нет ветки корня; M39 `EnterWorktree`: отказ и главной Session; M40 `EnterWorktree`: файл `.git` дерева — как корень; M41 опрос CI: отказ любому; M42 опрос CI: отказ и reviewer-у; M43 опрос CI: нет имени Codex; M44 опрос CI: нет `gh run watch`; M45 опрос CI: нет `--watch`; M46 опрос CI: отказ одиночному `gh pr checks`; M47 опрос CI: нет `watch`; M48 опрос CI: нет правила цикла; M49 опрос CI: любой вызов `gh` — опрос; M50 опрос CI: цикл не закрывается; M51 опрос CI: незакрытый цикл не считается; M52 опрос CI: кавычки не маскируются; M53 опрос CI: нет вложенных скриптов; M54 опрос CI: подстановка выходит из цикла; M55 опрос CI: ключевое слово в любой позиции; M56 опрос CI: первая команда цикла вне его; M57 matcher без `EnterWorktree` (краснит `guard-verification.test.sh`).
+- Не менял: ADR-0115 и `harness/README.md` называют старый matcher PreToolUse — вне следа ticket-а.

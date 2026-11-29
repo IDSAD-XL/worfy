@@ -10,11 +10,14 @@
 // Section 6 keeps merges to bin/land in a project with a profile, in any permission mode and for any Session:
 // `gh pr merge <N>` goes on only when `land --check <N>` answers ready, and a merge past land (--admin, --auto, the
 // REST API, GraphQL), a push into the main branch or its removal, a force push without a lease and the commit
-// statuses the merge condition reads (review, check/*, deploy, owner) are refused. Every section reads a command past the
-// shell's keywords that open it (if/then, do, { }, !, time, a function body: pastKeywords in the lexer).
+// statuses the merge condition reads (review, check/*, deploy, owner) are refused. Section 7 refuses EnterWorktree to a
+// subagent that is in its worktree already or at the repository root, with the next step; section 8 refuses an
+// implementer subagent the commands that wait for CI (gh run watch, a loop over gh pr checks). Every section reads a
+// command past the shell's keywords that open it (if/then, do, { }, !, time, a function body: pastKeywords in the lexer).
 //
-// The matcher of hooks.json is Bash, apply_patch (Codex) and the file tools of Claude Code (Edit, Write,
-// MultiEdit, NotebookEdit). A file tool meets sections 4 and 5 only; a shell command meets every section.
+// The matcher of hooks.json is Bash, apply_patch (Codex), the file tools of Claude Code (Edit, Write,
+// MultiEdit, NotebookEdit) and EnterWorktree. A file tool meets sections 4 and 5 only, EnterWorktree section 7 only; a
+// shell command meets every other section.
 //
 // Section 4, a verification path (lib/verification-paths.cjs: its defaults and the profile's
 // verification.paths). The file a call writes: tool_input.file_path of Edit, Write and MultiEdit,
@@ -52,7 +55,8 @@
 // ticket-trail-edit, ticket-mark-subagent, profile-set-merge-fields; section 5 refuses by the ids of the policy:
 // the area (claude-home, codex-home, ssh, gnupg, gh-config, git-config, npmrc, shell-rc, library, appdata,
 // worfy-data, harness-home), git-files, os-settings, run-download; section 6: merge-flag, merge-outside-land,
-// merge-api, merge-by-people, push-main, push-force, push-all, status-marks.
+// merge-api, merge-by-people, push-main, push-force, push-all, status-marks; section 7: enter-worktree; section 8:
+// ci-poll-implementer.
 //
 // The decision is returned in the permissionDecision field. We always exit with zero: an error in
 // the hook itself must neither break the session nor silently let a call through unnoticed.
@@ -156,6 +160,25 @@ if (codex && tool === "apply_patch" && READ_ONLY_AGENTS.has(agent))
             "Name the change in your report instead of making it; shell commands that only read and check stay allowed.",
         "read-only-agent"
     )
+// --- 7. EnterWorktree from a subagent ----------------------------------------------------------------------------------
+// Claude Code refuses EnterWorktree to a subagent launched at the repository root, and a subagent launched with
+// isolation "worktree" is in its tree already: the call is a wasted turn either way. A subagent (agent_id) whose working
+// directory is inside a worktree under .claude/worktrees/ is told to work there; one at the root of a main checkout (a .git
+// folder) is told to report it. Elsewhere, and for the main Session, the call goes on.
+if (tool === "EnterWorktree" && agentId !== "") {
+    const dir = cwdOf()
+    const own = /^(.*?[\\/]\.claude[\\/]worktrees[\\/][^\\/]+)/.exec(dir)
+    if (own) deny(`You were launched in your own worktree ${own[1]} (isolation "worktree"); work there, by absolute paths, and do not call EnterWorktree.`, "enter-worktree")
+    let root = false
+    try {
+        root = fs.statSync(path.join(dir, ".git")).isDirectory()
+    } catch {}
+    if (root)
+        deny(
+            `A subagent at the repository root cannot enter a worktree (${dir}); report it — the orchestrator launches you with isolation "worktree".`,
+            "enter-worktree"
+        )
+}
 // The file tools only meet section 4; a shell command meets every section.
 const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"])
 const bash = tool === "Bash"
@@ -299,24 +322,232 @@ for (const form of forms) {
 // Filtering long output is right and necessary — the context is not unlimited. The only thing
 // not allowed is losing the exit code while doing it: pipefail returns the code of the first failed
 // command in the pipeline, without it only the code of the last one is visible (grep, tail, head).
+// The line is judged simple command by simple command (lex: split on ; && || & newlines and parentheses, outside
+// quotes; heredoc bodies are data). Refused: a check (VERIFY, past the assignments and the wrappers that run the next
+// word) that is itself a stage before a `|` or `|&`, with no pipefail set earlier in the line (`set -o pipefail`,
+// `set -euo pipefail`, zsh `setopt pipefail`; for a shell's -c script, `-o pipefail` among that shell's options).
+// A group piped as a whole (`( … ) |`, `{ …; } |`, `done |`, `fi |`, `esac |`) counts every check before it in the
+// line as piped, unless that check sends its output to a file (`> f`, `>> f`, `&> f`, `2>&1 > f`) and the next
+// command, after a `;` or a newline, reads `$?` (`echo "EXIT=$?"`, `rc=$?`, `${pipestatus[1]}`). Not refused: a `|`
+// inside quotes (`pgrep -fl "vitest|pnpm test"`, `--jq '.[]|.x'`); a check word that is an argument of a command that
+// only reads (grep, rg, git grep, sed -n, cat, ls, ps, pgrep, find without -exec, head, tail); a check whose code is
+// read before the next pipe. A `$( … )` or backquote substitution, a shell's -c script and eval's words are judged as
+// lines of their own, one level after another (pipefail carries into a substitution and eval, not into a new shell).
+// Known limits, as lexical as the rest of the guard: a check named only through a variable (`$CHECK | tail`) or a
+// script file passes; so does a read command that runs a program (`rg --pre`, `git grep -O`, sed's `e` command); the
+// group rule does not find the group's own start and counts every earlier check. A failure inside the section falls
+// back to the rule it replaced (a check before the first `|` of the line is refused; CLAUDE_GUARD_PIPE_THROW, tests only,
+// reaches that path).
 const VERIFY =
     /\b(pnpm|yarn|npm)\b[^|]*\b(lint|test|typecheck|check|build)\b|\b(vitest|eslint|tsc|jest|pytest)\b|\bgh\s+pr\s+checks\b/
 
-const pipeline = noHeredoc.replace(/\|\|/g, " ")
-const firstPipe = pipeline.indexOf("|")
-if (firstPipe !== -1 && !textual) {
-    // The first segment is taken raw: `pnpm "test" | tail` is a check.
-    const before = pipeline.slice(0, firstPipe)
-    // pipefail counts only if it is declared before the pipe itself.
-    if (!/pipefail/.test(before) && VERIFY.test(before)) {
+// The words of a command past the assignments and the wrappers that run the next word, with their options and numbers
+// (`timeout 300`, `nice -n 5`). Function declarations: the top level reaches this section before most constants below.
+function pastRunners(words) {
+    const runs = /^(env|command|builtin|nohup|time|exec|nice|xargs|timeout|stdbuf|caffeinate)$/
+    let w = [...words]
+    while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
+    while (w.length && runs.test(programName(w[0]))) {
+        w = w.slice(1)
+        while (w.length && (/^-/.test(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0]))) w = w.slice(1)
+    }
+    return w
+}
+function programName(word) {
+    return String(word).replace(/.*[\\/]/, "").replace(/\.(exe|cmd)$/i, "").toLowerCase()
+}
+// A command that only reads files or processes, so a check word among its arguments is data: grep, rg, git grep,
+// sed -n, cat, ls, ps, pgrep, head, tail, and find without an action that runs a program.
+function onlyReads(w) {
+    const prog = programName(w[0] ?? "")
+    const args = w.slice(1)
+    if (/^(grep|egrep|fgrep|cat|ls|ps|pgrep|head|tail)$/.test(prog)) return true
+    if (prog === "rg") return !args.some((a) => /^--pre(=|$)/.test(a))
+    if (prog === "sed") return args.some((a) => /^-[A-Za-z]*n[A-Za-z]*$/.test(a))
+    if (prog === "find") return !args.some((a) => /^-(exec|execdir|ok|okdir)$/.test(a))
+    if (prog === "git") {
+        let i = 0
+        while (i < args.length && args[i].startsWith("-")) i += /^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(args[i]) ? 2 : 1
+        return args[i] === "grep" && !args.slice(i + 1).some((a) => /^(-O|--open-files-in-pager)/.test(a))
+    }
+    return false
+}
+const isCheck = (words) => {
+    const w = pastRunners(words)
+    return w.length > 0 && !onlyReads(w) && VERIFY.test(w.join(" "))
+}
+// The scripts a command carries: its `$( … )` and backquote substitutions, a shell's -c script, eval's words.
+// `shell` marks a new shell, which pipefail of this line does not reach, and `pipefail` its own -o pipefail.
+function carried(words) {
+    const out = []
+    for (const word of words)
+        for (let i = 0; i < word.length; i++) {
+            if (word[i] === "$" && word[i + 1] === "(") {
+                let depth = 1
+                let j = i + 2
+                while (j < word.length && depth) {
+                    if (word[j] === "\\") j++
+                    else if (word[j] === "(") depth++
+                    else if (word[j] === ")") depth--
+                    j++
+                }
+                out.push({ text: word.slice(i + 2, depth ? j : j - 1) })
+                i = j - 1
+            } else if (word[i] === "`") {
+                const j = word.indexOf("`", i + 1)
+                out.push({ text: word.slice(i + 1, j === -1 ? word.length : j) })
+                i = j === -1 ? word.length : j
+            }
+        }
+    const w = pastRunners(words)
+    const prog = programName(w[0] ?? "")
+    if (/^(sh|bash|zsh|dash|ksh|mksh|ash)$/.test(prog)) {
+        const c = w.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c$/.test(a))
+        if (c !== -1 && w[c + 1] !== undefined) {
+            const opts = w.slice(1, c)
+            const pipefail = opts.some((a, k) => a === "pipefail" && /^-[A-Za-z]*o$/.test(opts[k - 1] ?? ""))
+            out.push({ text: w[c + 1], shell: true, pipefail })
+        }
+    } else if (prog === "eval") out.push({ text: w.slice(1).join(" ") })
+    return out
+}
+const setsPipefail = (w) =>
+    (w[0] === "set" && w.some((a, k) => a === "pipefail" && /^-[A-Za-z]*o$/.test(w[k - 1] ?? ""))) ||
+    (w[0] === "setopt" && w.slice(1).some((a) => a.toLowerCase().replace(/_/g, "") === "pipefail"))
+// The text between command k and the next one, comments out: the operator that joins them.
+function joinAfter(flat, cmds, k) {
+    return flat.slice(cmds[k].end, k + 1 < cmds.length ? cmds[k + 1].at : flat.length).replace(/#[^\n]*/g, "")
+}
+const pipesOn = (join) => join.replace(/\|\|/g, "").includes("|")
+// Output to a file: `> f`, `>> f`, `>| f`, `1> f`, `&> f` (not `2> f`, not `>&2`), quoted text masked out.
+const toFile = (text) => /(^|[^\d&<>])(&>>?|1?>>?\|?)[ \t]*(?!&)[^\s;&|]/.test(maskQuotes(text))
+// The text with every quoted string blanked to spaces of the same length: offsets stay those of the text.
+function maskQuotes(s) {
+    let out = ""
+    for (let i = 0; i < s.length; ) {
+        const c = s[i]
+        if (c === "\\") {
+            out += s.slice(i, i + 2)
+            i += 2
+        } else if (c === "'" || c === '"') {
+            let j = i + 1
+            while (j < s.length && s[j] !== c) j += c === '"' && s[j] === "\\" ? 2 : 1
+            j = Math.min(j + 1, s.length)
+            out += " ".repeat(j - i)
+            i = j
+        } else {
+            out += c
+            i++
+        }
+    }
+    return out
+}
+// The first simple command of `src` that loses a check's exit code in a pipe, or null.
+function pipeLoss(src, depth, pipefailBefore) {
+    if (process.env.CLAUDE_GUARD_PIPE_THROW) throw new Error("a failure asked for by a test")
+    const flat = flattenHeredocs(src).flat
+    const cmds = lex(flat)
+    const pipefailAt = []
+    let pipefail = pipefailBefore
+    const shown = (k) => flat.slice(cmds[k].at, cmds[k].end).trim()
+    for (let k = 0; k < cmds.length; k++) {
+        pipefailAt[k] = pipefail
+        if (depth < 3)
+            for (const s of carried(cmds[k])) {
+                const lost = pipeLoss(s.text, depth + 1, s.shell ? s.pipefail : pipefail)
+                if (lost) return lost
+            }
+        if (setsPipefail(cmds[k])) pipefail = true
+    }
+    for (let k = 0; k < cmds.length; k++) {
+        const join = joinAfter(flat, cmds, k)
+        if (!pipesOn(join)) continue
+        if (!pipefailAt[k] && isCheck(cmds[k])) return shown(k)
+        const before = join.slice(0, join.replace(/\|\|/g, "  ").indexOf("|"))
+        const closes = (cmds[k].length === 1 && /^(\}|done|fi|esac)$/.test(cmds[k][0])) || before.includes(")")
+        if (!closes) continue
+        for (let j = 0; j < k; j++) {
+            if (pipefailAt[j] || !isCheck(cmds[j])) continue
+            const next = joinAfter(flat, cmds, j)
+            const readsCode =
+                toFile(flat.slice(cmds[j].at, cmds[j].end)) &&
+                /^[\s;]*$/.test(next) &&
+                /\$\?|\$\{\?\}|pipestatus|PIPESTATUS/.test(flat.slice(cmds[j + 1].at, cmds[j + 1].end))
+            if (!readsCode) return shown(j)
+        }
+    }
+    return null
+}
+if (bash) {
+    let lost
+    try {
+        lost = pipeLoss(cmd, 0, false)
+    } catch {
+        // the rule this section replaced: a check before the first `|` of a line that does not start with a text utility,
+        // with no pipefail before it
+        const line = noHeredoc.replace(/\|\|/g, " ")
+        const before = line.indexOf("|") === -1 ? "" : line.slice(0, line.indexOf("|"))
+        lost = !textual && !/pipefail/.test(before) && VERIFY.test(before) ? before.trim() : null
+    }
+    if (lost)
         deny(
-            "The pipe eats the exit code: what is visible is the code of the last command in the pipeline, not of the check.\n" +
-                "This is exactly how lint was declared clean while it was red: `pnpm lint | grep` returned grep's code.\n" +
-                "The right way: `set -o pipefail; <command> | tail -n 20` — the filter stays, the exit code survives.\n" +
-                "Or save the output to a file, print `echo $?` and look at the tail separately.",
+            `The pipe eats the exit code: \`${lost.length > 120 ? lost.slice(0, 119) + "…" : lost}\` is a check that runs before a \`|\`, and without pipefail ` +
+                "the code you see is the last command's (tail, grep), not the check's. This is how lint was declared clean while it was red.\n" +
+                "Use one of the two forms, the guard accepts both:\n" +
+                '  set -o pipefail; <check> 2>&1 | tail -n 40; echo "EXIT=$?"\n' +
+                '  <check> > <file> 2>&1; echo "EXIT=$?"; tail -n 40 <file>',
             "pipe-exit-code"
         )
+}
+
+// --- 8. An implementer waits for no CI -------------------------------------------------------------------------------
+// The orchestrator watches CI and resumes the implementer when it goes red (skill epic-wave); an implementer that polls
+// spends hours of its own on it. A subagent worfy:implementer (Claude Code, by agent_id) or worfy-implementer (Codex) is
+// refused `gh run watch`, `gh pr checks --watch`, `watch … gh …`, and a `while`, `until`, `for` or zsh `repeat` loop whose
+// condition or body runs `gh pr checks`, `gh run view` or `gh pr view` (a substitution, a shell's -c script and eval's
+// words are read too). One look — a single `gh pr view --json mergeStateStatus` or `gh pr checks` — goes on; the main
+// Session and the other agents are not refused. A loop is found by its keywords in command position outside quotes,
+// up to its `done` (a loop with no `done`, zsh's `repeat N { … }`, runs to the end of the line).
+const POLLS = /^(pr (checks|view)|run view)$/
+function ciPoll(src, depth, inLoopBefore) {
+    const flat = flattenHeredocs(src).flat
+    const masked = maskQuotes(flat)
+    const spans = []
+    const open = []
+    for (const m of masked.matchAll(/(?<![\w$.\-/])(while|until|for|repeat|done)(?![\w\-/.=])/g)) {
+        if (!/(^|[;&|(){}\n!]|\bdo|\bthen|\belse|\belif)$/.test(masked.slice(0, m.index).replace(/[ \t]+$/, ""))) continue
+        if (m[1] !== "done") open.push(m.index)
+        else if (open.length) spans.push([open.pop(), m.index])
     }
+    for (const at of open) spans.push([at, flat.length])
+    for (const words of lex(flat)) {
+        const inLoop = inLoopBefore || spans.some(([a, b]) => words.at >= a && words.at < b)
+        const w = pastRunners(words)
+        const gh = programName(w[0] ?? "") === "gh"
+        const sub = `${w[1] ?? ""} ${w[2] ?? ""}`
+        if (gh && (sub === "run watch" || (sub === "pr checks" && w.includes("--watch")))) return `gh ${sub}`
+        if (programName(w[0] ?? "") === "watch" && /\bgh\s+(pr\s+(checks|view)|run\s+(view|watch))\b/.test(w.slice(1).join(" ")))
+            return "watch gh"
+        if (gh && inLoop && POLLS.test(sub)) return `a loop over gh ${sub}`
+        if (depth < 3)
+            for (const s of carried(words)) {
+                const found = ciPoll(s.text, depth + 1, inLoop)
+                if (found) return found
+            }
+    }
+    return null
+}
+if (bash && subagent && ["worfy:implementer", "worfy-implementer"].includes(agentName)) {
+    let poll = null
+    try {
+        poll = ciPoll(cmd, 0, false)
+    } catch {}
+    if (poll)
+        deny(
+            `This command waits for CI (${poll}). The orchestrator waits for CI (skill epic-wave). Finish at the open PR and report: ` +
+                "the orchestrator resumes you by message if CI goes red. One look stays allowed: a single `gh pr view --json mergeStateStatus` or `gh pr checks`.",
+            "ci-poll-implementer"
+        )
 }
 
 // --- 3. Traces of the workflow (Silent mode, attribution off) -------------------
@@ -521,8 +752,9 @@ function flattenHeredocs(src) {
 // `if true; then gh pr merge 1; fi`, `for x in 1; do rm -rf ~/.claude/x; done` and `f() { sudo true; }` by the command
 // itself, as it does that command alone. A quoted "if" (a program of that name) is taken as the keyword too: the
 // command past it is judged, which only refuses more.
-const OPENS_COMMAND = /^(if|then|elif|else|while|until|do|!|\{|noglob|nocorrect)$/
 function pastKeywords(words) {
+    // inside the function: section 2 lexes a command before the top level reaches this line
+    const OPENS_COMMAND = /^(if|then|elif|else|while|until|do|!|\{|noglob|nocorrect)$/
     let k = 0
     for (;;) {
         if (words[k] === "function" && k + 1 < words.length) k += 2
@@ -539,8 +771,8 @@ function pastKeywords(words) {
 // A shell lexer good enough for the commands above: words with quotes removed, commands split on ; & | && ||
 // newlines and parentheses, `$( … )` and backticks kept as raw text inside a word, redirections left out of the
 // words, the reserved words that open a command dropped (pastKeywords). Each command also carries `redirects`, the targets of its redirections, `writes`, those of them that write
-// a file (`>`, `>>`, `&>`, `<>`; not `<`, `<<<`, nor a descriptor copy such as `2>&1`), and `at`, the offset in `src`
-// where it starts.
+// a file (`>`, `>>`, `&>`, `<>`; not `<`, `<<<`, nor a descriptor copy such as `2>&1`), `at`, the offset in `src`
+// where it starts, and `end`, the offset of the operator or the end of `src` that closes it.
 function lex(src) {
     const cmds = []
     let words = []
@@ -564,7 +796,7 @@ function lex(src) {
         pushWord()
         dropNext = false
         words = pastKeywords(words)
-        if (words.length || redirects.length) cmds.push(Object.assign(words, { redirects, writes, at: at ?? src.length }))
+        if (words.length || redirects.length) cmds.push(Object.assign(words, { redirects, writes, at: at ?? src.length, end: i }))
         words = []
         redirects = []
         writes = []
