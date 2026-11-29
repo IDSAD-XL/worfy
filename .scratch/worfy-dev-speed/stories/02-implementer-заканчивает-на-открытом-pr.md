@@ -137,3 +137,33 @@ Case eval `ship-ticket-pr-green-ci` не покрывает п. 3 «Готово
 2. Что implementer делает после открытия PR, если `mergeStateStatus` — `DIRTY`?
    - Ответ: rebase на base и push с lease; CI он не читает и не ждёт.
    - Строки: `harness/skills/ship-ticket/implementer-finish.md:34-45`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2407 (worfy-dev-speed/02), head a59e0e1cb. Round 2 (head 10ff83701) was VERIFIED by one reviewer at medium: all five round-1 items fixed, 8 of the implementer's 28 mutants re-run and red. This head adds the three low fixes of that round, checked by the Orchestrator:
+> - `harness/skills/ship-ticket/step-2-worktree.md:4` — «skip the paragraph `parallel: worktrees` below» (the old «the rest of this paragraph» sent an agent on to `git worktree add` + `EnterWorktree`);
+> - `harness/skills/epic-wave/SKILL.md:2177-2180` — a worktree without a PR on resume is a rework round (SendMessage to a live agent, else a fresh agent with `isolation: "worktree"`);
+> - pins in `agents-text.test.sh` for these two, for «nothing ran» in `implementer-gate-codes.md` and for `max: 0` of `no-checks-loop` — four mutants red (exit 1).
+> agents-text 599, epic-wave-ship-ticket 653, skill-blocks 87, start-context 126 — exit 0; implementer start context 14 981 of 15 000.
+>
+> Not covered: ticket item 3 (the eval transcript of an implementer) — no eval case runs `worfy:implementer` up to an open PR with CI; «Итог» says so and why. The paid eval of `ship-ticket-pr-green-ci` is not run: it cannot see the changed texts.
+>
+> Review depth: medium — round 2 (one reviewer) + Orchestrator check of the last commit
+> Review tokens: 101541
+
+Code: `harness/skills/ship-ticket/step-2-worktree.md:4-4` · key lines: 4
+
+```md
+(isolation "worktree") — …`: stay in that launch tree and skip the paragraph `parallel: worktrees` below. No second
+```
+
+Code: `harness/skills/epic-wave/SKILL.md:2177-2180` · key lines: 2177
+
+```md
+implementer never started: dispatch it again. A worktree without a PR — the implementer stopped
+before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live,
+else a fresh agent with `isolation: "worktree"`; a new agent in its own tree cannot check out a
+branch the old tree holds. An open PR — the ticket waits for
+```
