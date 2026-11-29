@@ -33,7 +33,7 @@ shorthand and figures of speech. Each code needs its plain words in the same sen
 of speech becomes the literal thing. Then ask: would an engineer who joined today understand every
 word without scrolling up? If not, rewrite.
 
-Scope: all of this governs work — reports, tickets, ADRs, commits, PRs, code comments. Casual
+Scope: all of this governs work — reports, tickets, commits, PRs, comments. Casual
 chat, jokes or a personal message drafted for someone may match that conversation's tone.
 
 **Which language.** Reports to the user follow `language.reports` as `bin/profile` prints it (the
@@ -72,8 +72,7 @@ language the repo already uses. Personal language rules, if any, come from the u
 - After a compaction (the conversation replaced by its summary), re-read your ticket (an orchestrator:
   `${CLAUDE_PLUGIN_ROOT}/bin/epic-status` of its epic) and run `git status` before the next step. The
   summary may have dropped or bent a fact; the files have not.
-- Unbounded output — logs, curl responses, DB dumps — gets filtered before it lands; delegate the
-  run only when no filter does the job.
+- Unbounded output gets filtered before it lands; delegate the run only when no filter does the job.
 - Report to the user only what changed and what they need to decide.
 
 ## Shell commands without a confirmation
@@ -92,8 +91,8 @@ the step breaks.
   could not check (zsh built-ins such as `zmodload` count), or one fed to a shell as a here-document
   (`bash <<'EOF'`). Put a multi-line script into a file in your own scratchpad subdirectory and run
   the file (`zsh -f <file>`).
-- With isolation `"worktree"`, git it cannot prove stays in the tree: one git command per call,
-  literal paths, no `$(…)`, loops or `xargs` around git; read main by `git show origin/main:<path>`,
+- With isolation `"worktree"`, git that Claude Code cannot prove stays in the tree: one git command
+  per call, literal paths, no `$(…)`, loops or `xargs`; read main by `git show origin/main:<path>`,
   not by `cd` to the shared checkout.
 
 Quote a glob argument (`--include='*.ts'`): zsh stops at one that matches nothing.

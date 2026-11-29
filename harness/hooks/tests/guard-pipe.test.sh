@@ -40,10 +40,12 @@ mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$HARNESS_HOME/gate" "$T/elsewhere"
 R="$T/repo"; W="$R/.claude/worktrees/ds-01"
 git init -q -b main "$R"
 mkdir -p "$W/src"
+# L — a linked worktree outside .claude/worktrees: a .git file, no folder.
+L="$T/linked"; mkdir -p "$L" && printf 'gitdir: %s\n' "$R/.git/worktrees/linked" >"$L/.git"
 printf 'gitdir: %s\n' "$R/.git/worktrees/ds-01" >"$W/.git"
 
-# The cases: [description, want (allow | the rule id a refusal is logged under), the hook input, a part of the reason,
-# extra environment].
+# The cases: [description, want (allow | the rule id a refusal is logged under), the hook input, a part of the reason
+# (a string it holds or a RegExp it matches), extra environment].
 # MAIN — the main Session; SUB — a subagent; IMPL — worfy:implementer; CODEX_IMPL — worfy-implementer on Codex.
 cat >"$T/cases.mjs" <<'EOF'
 const P = "pipe-exit-code"
@@ -54,7 +56,7 @@ const SUB = { agent_id: "a3", agent_type: "general-purpose" }
 const AGENT_MAIN = { agent_type: "worfy:implementer" } // the main thread of a Session started with --agent
 const bash = (command, extra = {}) => ({ tool_name: "Bash", tool_input: { command }, ...extra })
 const enter = (cwd, extra = {}) => ({ tool_name: "EnterWorktree", tool_input: { name: "x" }, cwd, ...extra })
-export default ({ R, W }) => [
+export default ({ R, W, L }) => [
     // --- section 2: the exit code is kept -> allow
     ["saved exit code: > log; echo EXIT=$?; grep log | tail", "allow", bash('pnpm test > out.log 2>&1; echo "EXIT=$?"; grep -E "Tests " out.log | tail -5')],
     ["saved exit code: lint && typecheck > log; echo; tail | grep", "allow", bash('pnpm lint > o.log 2>&1 && pnpm typecheck >> o.log 2>&1; echo "EXIT=$?"; tail -n 40 o.log | grep error')],
@@ -83,6 +85,7 @@ export default ({ R, W }) => [
     ["read: head", "allow", bash("head -40 tools/vitest-electron.mjs | grep -n run")],
     ["read: tail", "allow", bash("tail -5 vitest.log | grep FAIL")],
     ["read: grep behind xargs", "allow", bash("git ls-files | xargs grep -l vitest | head")],
+    ["read: grep behind xargs, its pattern a check's name", "allow", bash("git ls-files | xargs grep vitest | head")],
     // both forms of the refusal's text
     ["form 1: set -o pipefail; check 2>&1 | tail; echo EXIT", "allow", bash('set -o pipefail; pnpm test 2>&1 | tail -n 40; echo "EXIT=$?"')],
     ["form 2: check > file 2>&1; echo EXIT; tail file", "allow", bash('pnpm test > out.log 2>&1; echo "EXIT=$?"; tail -n 40 out.log')],
@@ -133,6 +136,70 @@ export default ({ R, W }) => [
     ["failure: grep before the first | -> allow", "allow", bash("grep -n vitest f | head; pnpm test > o.log"), "", { CLAUDE_GUARD_PIPE_THROW: "1" }],
     ["failure: the same command without it -> allow", "allow", bash('pgrep -fl "vitest|pnpm test" | head')],
     ["failure: the same command with it -> deny", P, bash('pgrep -fl "vitest|pnpm test" | head'), "", { CLAUDE_GUARD_PIPE_THROW: "1" }],
+    ["failure: the gate before the first | -> deny", P, bash("node harness/hooks/gate.mjs fast | grep green"), "", { CLAUDE_GUARD_PIPE_THROW: "1" }],
+    // --- round 2: a redirect after the `)` of a piped group
+    ["a subshell with 2>&1 after it, piped", P, bash("(cd x && pnpm test) 2>&1 | tail -20")],
+    ["a subshell with 2>&1 glued to it, piped", P, bash("(pnpm test)2>&1|tail")],
+    ["a subshell of two checks with 2>&1, piped", P, bash("( pnpm lint; pnpm test ) 2>&1 | tail")],
+    ["a group's >| is a redirect, not a pipe", "allow", bash('(pnpm test > o.log 2>&1; echo "EXIT=$?") >| all.log; tail all.log')],
+    ["a subshell's >| right after its check is a redirect", "allow", bash('(pnpm test) >| all.log; echo "EXIT=$?"; tail all.log')],
+    // a check is known by its command word
+    ["text utility: echo", "allow", bash('echo "pnpm test" | tail')],
+    ["text utility: printf", "allow", bash("printf '%s\\n' 'pnpm lint' | head")],
+    ["text utility: awk", "allow", bash("awk '/vitest/' notes.md | head")],
+    ["text utility: wc", "allow", bash("wc -l vitest.config.ts | tail -1")],
+    ["text utility: sort | uniq", "allow", bash("sort eslint.log | uniq -c | head")],
+    ["text utility: diff", "allow", bash("diff a/eslint.config.js b/eslint.config.js | head")],
+    ["text utility: jq", "allow", bash("jq '.scripts.test' package.json | head")],
+    ["read: git diff -- a check config", "allow", bash("git diff --stat -- vitest.config.ts | tail")],
+    ["read: git show of a check config", "allow", bash("git show HEAD:vitest.config.ts | head")],
+    ["read: git log --grep with a check", "allow", bash('git log --grep="pnpm test" | head')],
+    ["read: gh issue list --search with a check", "allow", bash('gh issue list --search "pnpm test flaky" | head')],
+    ["node -p whose code names vitest is no check", "allow", bash("node -p \"require('./package.json').devDependencies.vitest\" | head")],
+    ["a shell -c that runs a check, piped", P, bash('bash -c "pnpm test" | tail')],
+    ["a shell -c that runs a shell test, piped", P, bash("sh -c ./x.test.sh 2>&1 | tail")],
+    ["a shell -c whose check fails past &&, piped", P, bash('zsh -c "pnpm lint && echo ok" | tail')],
+    ["eval of a check, piped", P, bash("eval pnpm test | tail")],
+    ["a shell -c whose check writes to a file, piped", "allow", bash('bash -c "pnpm test > o.log 2>&1; echo EXIT=\\$?" | tail')],
+    ["a subshell's code read by ${pipestatus[1]}", "allow", bash('(pnpm test) 2>&1 | tail -n 40; echo "EXIT=${pipestatus[1]}"')],
+    ["${pipestatus[1]} of a subshell whose check is not last", P, bash('(pnpm test; echo hi) | tail; echo "${pipestatus[1]}"')],
+    ["--test after node's script is the script's argument", "allow", bash("node x.mjs --test | tail")],
+    ["env with an option value before the check", P, bash("env -u CI pnpm test | tail")],
+    ["xargs -I {} before the check", P, bash("ls t | xargs -I {} vitest run {} | tail")],
+    ["sudo before the check", P, bash("sudo pnpm test | tail")],
+    ["npx vitest", P, bash("npx vitest run | tail")],
+    ["pnpm -C dir test", P, bash("pnpm -C sub test | tail")],
+    ["npm run test:unit", P, bash("npm run test:unit | tail")],
+    ["yarn test", P, bash("yarn test | tail")],
+    ["pnpm build", P, bash("pnpm build | tail")],
+    ["electron running vitest", P, bash("ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/vitest/vitest.mjs run | tail")],
+    // the gate, a shell test, node --test
+    ["the gate script", P, bash("node harness/hooks/gate.mjs fast | grep green")],
+    ["the gate launcher by sh", P, bash("sh harness/hooks/gate.sh fast | tail")],
+    ["the gate launcher run by itself", P, bash("./harness/hooks/gate.sh fast | tail")],
+    ["a shell test by bash", P, bash("bash x.test.sh 2>&1 | tail")],
+    ["a shell test run by itself", P, bash("./harness/bin/tests/x.test.sh | tail")],
+    ["node --test", P, bash("node --test x.test.mjs | tail")],
+    ["esac piped", P, bash("case $x in a) pnpm test;; esac | tail")],
+    // pipefail by nesting, and turned off
+    ["pipefail set in a subshell does not reach after it", P, bash("(set -o pipefail); pnpm test | tail")],
+    ["pipefail set in a subshell does not reach the next subshell", P, bash("(set -o pipefail); (pnpm test | tail)")],
+    ["pipefail set in an if branch does not reach after it", P, bash("if true; then set -o pipefail; fi; pnpm test | tail")],
+    ["pipefail set in a function body does not reach after it", P, bash("f() { set -o pipefail; }; pnpm test | tail")],
+    ["set +o pipefail turns it off", P, bash("set -o pipefail; set +o pipefail; pnpm test | tail")],
+    ["unsetopt pipefail turns it off", P, bash("setopt pipefail; unsetopt pipefail; vitest run | tail")],
+    ["setopt no_pipe_fail turns it off", P, bash("setopt pipefail; setopt no_pipe_fail; vitest run | tail")],
+    ["pipefail inside the same subshell", "allow", bash("(set -o pipefail; pnpm test | tail)")],
+    ["pipefail reaches a subshell after it", "allow", bash("set -o pipefail; (pnpm test | tail)")],
+    ["pipefail reaches a group after it", "allow", bash("set -o pipefail; { pnpm test | tail; }")],
+    // the first stage's code read right after the pipeline
+    ["zsh ${pipestatus[1]} after the pipeline", "allow", bash('pnpm test 2>&1 | tail -n 40; echo "EXIT=${pipestatus[1]}"')],
+    ["bash ${PIPESTATUS[0]} after the pipeline", "allow", bash('pnpm test 2>&1 | tail\necho "EXIT=${PIPESTATUS[0]}"')],
+    ["pipestatus of another stage", P, bash('pnpm test | tail; echo "${pipestatus[2]}"')],
+    ["pipestatus after &&", P, bash('pnpm test | tail && echo "${pipestatus[1]}"')],
+    ["pipestatus when the check is not the first stage", P, bash('cat x | pnpm test | tail; echo "${pipestatus[1]}"')],
+    // Monitor runs a shell command
+    ["Monitor: a check in a pipe", P, { tool_name: "Monitor", tool_input: { command: "pnpm test | tail", description: "x" } }],
     // --- section 7: EnterWorktree
     ["EnterWorktree: a subagent in its worktree", "enter-worktree", enter(W, SUB), `You were launched in your own worktree ${W}`],
     ["EnterWorktree: a subagent below its worktree", "enter-worktree", enter(`${W}/src`, IMPL), `own worktree ${W} (isolation "worktree"); work there`],
@@ -141,8 +208,11 @@ export default ({ R, W }) => [
     ["EnterWorktree: the main Session in a worktree", "allow", enter(W)],
     ["EnterWorktree: --agent main thread (agent_type, no agent_id)", "allow", enter(R, AGENT_MAIN)],
     ["EnterWorktree: a subagent elsewhere", "allow", enter(`${R}/../elsewhere`, SUB)],
+    ["EnterWorktree: a subagent in a linked worktree outside .claude/worktrees", "allow", enter(L, SUB)],
+    ["EnterWorktree: a subagent in a worktree, Windows separators", "enter-worktree", enter("C:\\r\\.claude\\worktrees\\ds-01\\src", SUB), "own worktree C:\\r\\.claude\\worktrees\\ds-01"],
     // --- section 8: an implementer polls CI
     ["implementer: until over gh pr checks", "ci-poll-implementer", bash("until gh pr checks 5 --required > /dev/null 2>&1; do sleep 30; done", IMPL), "The orchestrator waits for CI (skill epic-wave). Finish at the open PR and report"],
+    ["implementer: the one look offered is gh pr view only", "ci-poll-implementer", bash("gh run watch 12", IMPL), /One look stays allowed: a single `gh pr view --json mergeStateStatus`\.$/],
     ["implementer: while over gh run view", "ci-poll-implementer", bash("while true; do gh run view 12 --json status; sleep 60; done", IMPL)],
     ["implementer: for over gh pr view", "ci-poll-implementer", bash("for i in $(seq 1 20); do gh pr view 5 --json mergeStateStatus; sleep 30; done", IMPL)],
     ["implementer: the poll in a substitution of the condition", "ci-poll-implementer", bash("n=0; until s=$(gh pr checks 9 --json name,bucket --jq '.[].bucket'); [ -n \"$s\" ]; do sleep 30; done", IMPL)],
@@ -151,6 +221,7 @@ export default ({ R, W }) => [
     ["implementer: gh run watch", "ci-poll-implementer", bash("gh run watch 12 --exit-status", IMPL)],
     ["implementer: gh pr checks --watch", "ci-poll-implementer", bash("gh pr checks 5 --watch", IMPL)],
     ["implementer: watch gh", "ci-poll-implementer", bash("watch -n 30 gh pr checks 5", IMPL)],
+    ["implementer: watch gh run list", "ci-poll-implementer", bash("watch -n 30 gh run list -b x", IMPL)],
     ["implementer on Codex: gh run watch", "ci-poll-implementer", bash("gh run watch 12", CODEX_IMPL)],
     ["implementer: one gh pr view --json mergeStateStatus", "allow", bash("gh pr view 5 --json mergeStateStatus", IMPL)],
     ["implementer: one gh pr checks", "allow", bash("gh pr checks 5 > c.txt 2>&1; echo EXIT=$?", IMPL)],
@@ -162,6 +233,19 @@ export default ({ R, W }) => [
     ["main Session: gh run watch", "allow", bash("gh run watch 12")],
     ["reviewer: the loop", "allow", bash("until gh pr checks 5 > /dev/null; do sleep 30; done", REVIEWER)],
     ["--agent main thread: gh run watch", "allow", bash("gh run watch 12", AGENT_MAIN)],
+    ["implementer: ! until", "ci-poll-implementer", bash("! until gh pr checks 5 > /dev/null; do sleep 9; done", IMPL)],
+    ["implementer: gh -R before run watch", "ci-poll-implementer", bash("gh -R o/r run watch 12", IMPL)],
+    ["implementer: gh --repo before pr checks --watch", "ci-poll-implementer", bash("gh --repo o/r pr checks 5 --watch", IMPL)],
+    ["implementer: until over gh -R … pr checks", "ci-poll-implementer", bash("until gh -R a/b pr checks 5 > /dev/null; do sleep 9; done", IMPL)],
+    ["implementer: --watch=true", "ci-poll-implementer", bash("gh pr checks 5 --watch=true", IMPL)],
+    ["implementer: a loop over gh run list", "ci-poll-implementer", bash("while true; do gh run list -b x --limit 1; sleep 30; done", IMPL)],
+    ["implementer: a loop after then", "ci-poll-implementer", bash("if true; then while true; do gh pr view 5; sleep 9; done; fi", IMPL)],
+    ["implementer: a loop after do", "ci-poll-implementer", bash("for a in 1; do until gh pr checks 5 > /dev/null; do sleep 9; done; done", IMPL)],
+    ["implementer: a loop after {", "ci-poll-implementer", bash("{ while :; do gh run view 1; sleep 9; done; }", IMPL)],
+    ["implementer: timeout 3000 gh run watch", "ci-poll-implementer", bash("timeout 3000 gh run watch 12", IMPL)],
+    ["implementer: Monitor over gh pr checks", "ci-poll-implementer", { tool_name: "Monitor", tool_input: { command: "while true; do gh pr checks 5; sleep 30; done" }, ...IMPL }],
+    ["implementer: one gh run list", "allow", bash("gh run list --limit 1 > runs.txt", IMPL)],
+    ["main Session: Monitor over gh pr checks", "allow", { tool_name: "Monitor", tool_input: { command: "while true; do gh pr checks 5 > c.txt; sleep 30; done" } }],
 ]
 EOF
 
@@ -171,7 +255,7 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-const [guard, casesFile, sample, R, W, T] = process.argv.slice(2)
+const [guard, casesFile, sample, R, W, T, L] = process.argv.slice(2)
 const log = path.join(T, "guard.jsonl")
 let pass = 0, fail = 0
 const ok = (m) => { pass++; console.log(`ok   ${m}`) }
@@ -188,10 +272,10 @@ const decide = (input, env = {}) => {
     const line = fs.readFileSync(log, "utf8").split("\n")[0]
     return { status: r.status, decision: out.permissionDecision ?? "allow", reason: out.permissionDecisionReason ?? "", rule: line ? JSON.parse(line).rule : null }
 }
-const cases = (await import(pathToFileURL(casesFile).href)).default({ R, W })
+const cases = (await import(pathToFileURL(casesFile).href)).default({ R, W, L })
 for (const [what, want, input, says, env] of cases) {
     const got = decide(input, env)
-    const good = got.status === 0 && (want === "allow" ? got.decision === "allow" : got.decision === "deny" && got.rule === want && (!says || got.reason.includes(says)))
+    const good = got.status === 0 && (want === "allow" ? got.decision === "allow" : got.decision === "deny" && got.rule === want && (!says || (says instanceof RegExp ? says.test(got.reason) : got.reason.includes(says))))
     if (good) ok(`${what} -> ${want}`)
     else bad(`${what}: want ${want}${says ? ` (${says})` : ""}, got ${got.decision} by ${got.rule} (exit ${got.status}): ${got.reason.slice(0, 300)}`)
 }
@@ -212,7 +296,7 @@ share <= 0.15 ? ok(`the guard refuses ${refused} of ${lines.length} sample comma
 console.log(`node-passed ${pass} node-failed ${fail}`)
 EOF
 
-out="$(node "$T/run.mjs" "$GUARD" "$T/cases.mjs" "$SAMPLE" "$R" "$W" "$T" 2>&1)"; rc=$?
+out="$(node "$T/run.mjs" "$GUARD" "$T/cases.mjs" "$SAMPLE" "$R" "$W" "$T" "$L" 2>&1)"; rc=$?
 printf '%s\n' "$out" | grep -v '^node-'
 np="$(printf '%s\n' "$out" | sed -n 's/^node-passed \([0-9]*\) node-failed \([0-9]*\)$/\1/p')"
 nf="$(printf '%s\n' "$out" | sed -n 's/^node-passed \([0-9]*\) node-failed \([0-9]*\)$/\2/p')"

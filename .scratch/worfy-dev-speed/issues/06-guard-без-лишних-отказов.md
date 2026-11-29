@@ -130,4 +130,60 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
 - **Mutation testing** (копия hooks в своём worktree, `HOOKS_DIR`): 56 mutant-ов, все красные в `guard-pipe.test.sh` (M57 — в
   `guard-verification.test.sh`). Первый прогон оставил 6 живых; пять закрыты новыми case-ами, а M29 (`&&` вместо `;`)
   показал лишнее условие — оно снято. Список: M01 каждая проверка считается piped (нет деления на простые команды); M02 `|` в кавычках — pipe; M03 нет пропуска команд чтения; M04 `grep` не команда чтения; M05 `rg --pre` в пропуске; M06 `rg` не команда чтения; M07 `sed` всегда чтение; M08 `sed -n` не чтение; M09 `find -exec` в пропуске; M10 `find` не чтение; M11 `git grep` не чтение; M12 `git grep -O` в пропуске; M13 опция `git -C` не пропускается; M14 `pipefail` не распознаётся; M15 `set +o pipefail` считается pipefail; M16 нет `setopt`; M17 `pipefail` строки доходит до нового shell; M18 `-o pipefail` самого shell не видно; M19 `pipefail` после pipe считается; M20 нет вложенных скриптов; M21 нет `$( )`; M22 нет обратных кавычек; M23 нет `sh -c`; M24 нет `eval`; M25 нет правила группы; M26 `}`/`done`/`fi` не закрывают группу; M27 `)` не закрывает группу; M28 группа: файл не нужен; M30 группа: `$?` не нужен; M31 группа: пропуска нет; M32 сбой разбора пропускает всё; M33 сбой разбора без исключения текстовых утилит; M34 обёртки (`timeout`, `xargs`) не снимаются; M35 `|&` не pipe; M36 вывод в файл — и `2>`; M37 `EnterWorktree`: нет ветки дерева; M38 `EnterWorktree`: нет ветки корня; M39 `EnterWorktree`: отказ и главной Session; M40 `EnterWorktree`: файл `.git` дерева — как корень; M41 опрос CI: отказ любому; M42 опрос CI: отказ и reviewer-у; M43 опрос CI: нет имени Codex; M44 опрос CI: нет `gh run watch`; M45 опрос CI: нет `--watch`; M46 опрос CI: отказ одиночному `gh pr checks`; M47 опрос CI: нет `watch`; M48 опрос CI: нет правила цикла; M49 опрос CI: любой вызов `gh` — опрос; M50 опрос CI: цикл не закрывается; M51 опрос CI: незакрытый цикл не считается; M52 опрос CI: кавычки не маскируются; M53 опрос CI: нет вложенных скриптов; M54 опрос CI: подстановка выходит из цикла; M55 опрос CI: ключевое слово в любой позиции; M56 опрос CI: первая команда цикла вне его; M57 matcher без `EnterWorktree` (краснит `guard-verification.test.sh`).
-- Не менял: ADR-0115 и `harness/README.md` называют старый matcher PreToolUse — вне следа ticket-а.
+- Не менял: ADR-0115 (строка 29) называет старый matcher PreToolUse — ADR вне следа ticket-а, датированную строку
+  добавит Orchestrator. `harness/README.md` (строка про Bash guard) исправлен во втором раунде по brief-у.
+
+### Раунд 2 (review r1 PR #2414: REJECTED)
+
+- **Redirect после `)`**: команда из одних redirect-ов (`2>&1` после `)`) больше не отдельная команда — join группы
+  тянется через неё. `(cd x && pnpm test) 2>&1 | tail -20`, `(pnpm test)2>&1|tail`, `( pnpm lint; pnpm test ) 2>&1 | tail`
+  — отказ.
+- **Проверка по слову команды** (`isCheck`): программа и её subcommand, а не слово проверки где-то в аргументах.
+  Проверка — `vitest`/`eslint`/`tsc`/`jest`/`pytest`; `pnpm`/`yarn`/`npm`/`bun` со script-ом `lint`/`test`/`typecheck`/
+  `check`/`build` или таким tool-ом; `npx` и подобные; `node`/`electron` со script-ом такого tool-а, gate (`gate.mjs`) или
+  `--test`; shell с `*.test.sh` или `gate.sh` и такой файл сам по себе; скрипт `sh -c` и слова `eval` с проверкой, чей
+  вывод не в файл (`bash -c "pnpm test" | tail` раньше проходил — дыра найдена при mutation testing, закрыта); `gh pr checks`;
+  обёртки (`env`, `timeout`, `xargs`, `sudo`, `watch`), `find -exec`, `rg --pre`, `git grep -O`, `e` у `sed`. Пропуск:
+  `echo`, `printf`, `awk`, `wc`, `sort | uniq`, `diff`, `jq`, `git diff -- vitest.config.ts`, `git show HEAD:vitest.config.ts`,
+  `git log --grep="pnpm test"`, `gh issue list --search …`. Все deny-case-ы раунда 1 — по-прежнему отказ.
+- **`pipefail` по вложенности**: уровень (subshell, группа, `if`, цикл, тело функции) наследует `pipefail` сверху и
+  теряет свой при выходе; `set +o pipefail`, `unsetopt pipefail`, `setopt nopipefail` выключают. Первая стадия, чей код
+  читает следующая команда после `;` или перевода строки (`${pipestatus[1]}`, `${PIPESTATUS[0]}`), — пропуск.
+- **VERIFY** (правило сбоя разбора) дополнен gate (`gate.mjs`/`gate.sh`), `*.test.sh` и `node --test`. Heredoc в shell
+  (`bash <<EOF`) — известный предел в шапке раздела. Case-ы: `esac |`, `timeout 3000 gh run watch 12`, `yarn test | tail`,
+  `pnpm build | tail`.
+- **Опрос CI**: `! until …` и цикл после `then`/`do`/`{` — отказ (начало цикла — начало команды, а не ключевое слово);
+  `-R`/`--repo` и другие флаги `gh` до subcommand пропускаются; `--watch=…`; `gh run list` в POLLS и в `watch gh`. Текст
+  отказа и комментарий больше не предлагают `gh pr checks`: одиночный взгляд — только `gh pr view --json mergeStateStatus`;
+  страница `docs/features/skills-agents-and-hooks.md` — так же.
+- **Monitor**: доходит ли он до PreToolUse с `tool_input.command`? Да: установленный guard Stable (matcher
+  `Bash|apply_patch`, раздел 2 только для `tool_name` Bash) отказал моему вызову Monitor «The pipe eats the exit code» —
+  hook Monitor-а приходит через matcher Bash как `tool_name` Bash. На случай отдельного `tool_name` Monitor добавлен в
+  matcher `hooks.json` и считается shell-командой во всех разделах (pin-ы matcher-а в `rules-hooks.test.sh` и
+  `guard-verification.test.sh` обновлены). Живой вызов с `tool_name` Monitor не проверен.
+- **Fixture**: пути `/tmp/…` — `<tmp>`, имена Epic-ов — `<epic>`; grep `worfy` и `/tmp/` по fixture — 0. Новый guard
+  отказывает 6 из 100 (6 %), разметка та же.
+- **Failing test first**: case-ы раунда 2 на guard-е раунда 1 (копия `git archive` head 2fa117d43, `HOOKS_DIR`) — exit 1,
+  36 FAIL из 165; case-ы `sh -c`/`eval` и `${pipestatus[1]}` после subshell — exit 1, 5 FAIL на guard-е до этой правки.
+  После — exit 0, 179 ok.
+- **Mutation testing раунда 2** (копия hooks в `node_modules/.cache` своего worktree, `HOOKS_DIR`): 46 mutant-ов, все
+  красные (H01 — в `guard-verification.test.sh`, остальные — в `guard-pipe.test.sh`). Первый прогон оставил 6 живых (C10,
+  R05, R07, R25, R26, V01) — закрыты новыми case-ами. Список: R01 команда из redirect-ов — отдельная; R02 `sudo` не
+  обёртка; R03 `sudo`/`watch` не снимаются; R04 нет слова после значения опции; R05 то же без условия опции; R06 `*.test.sh`
+  сам по себе не проверка; R07 `gate.sh` сам по себе; R08 script-ы `pnpm` не проверки; R09 `pnpm exec <tool>`; R10 `npx`;
+  R11 `node --test`; R12 `node -p` не останавливает поиск; R13 regex script-а `node`; R14 `gate.mjs`; R15 shell с
+  `*.test.sh`; R16 shell с `gate.sh`; R17 `sh -c` не проверка; R18 `sh -c` без учёта вывода в файл; R19 `eval`; R20
+  `gh pr checks`; R21 `find -exec`; R22 `rg --pre`; R23 `git grep -O`; R24 `sed e`; R25 `>|` — pipe; R26 уровень не
+  теряет `pipefail`; R27 уровень не наследует; R28 `set +o` включает; R29 `unsetopt`; R30 `setopt nopipefail`; R31
+  `pipestatus` второй стадии; R32 `pipestatus` после `&&`; R33 `pipestatus` любой стадии; R34 без `pipestatus`; C01 цикл
+  с ключевого слова; C02 ключевое слово после `then`/`do`/`{` не видно; C03 `-R` не пропускается; C04 subcommand без
+  `ghWords`; C05 `--watch=`; C06 `run list`; C07 `timeout` перед `gh`; C08 Monitor не shell; C09 текст снова предлагает
+  `gh pr checks`; C10 `watch gh run list`; V01 VERIFY без gate; H01 matcher без Monitor.
+- **Стартовый контекст implementer-а** — 14 979 из 15 000 token-ов (`main` 14 981), `common.md` — 6 729 B (`main`
+  6 733): формулировка isolation — «git that Claude Code cannot prove», сокращены «Unbounded output» и список Scope. Запас
+  21 token (~56 B) — #2413 (+45 B) помещается.
+- **Почему не `pastWrappers`/`substitutionsOf`**: раздел 2 выполняется на верхнем уровне до инициализации этих `const`
+  (TDZ), поэтому helper-ы — свои function declaration. `rules-hooks.test.sh` не читает `HOOKS_DIR` — не менял.
+- **Известные пределы** (шапка раздела 2): проверка через переменную (`$CHECK | tail`), файл script-а, heredoc в shell,
+  опция обёртки со значением, которую guard не знает (`timeout -s KILL 300 pnpm test`); правило группы считает все
+  проверки строки до неё; `)` шаблона `case` закрывает уровень раньше.
