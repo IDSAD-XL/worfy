@@ -1153,15 +1153,24 @@ while IFS= read -r s; do
     in_text "$EW2" "$s" && ok "epic-wave section 2: '$s'" || bad "epic-wave section 2: no '$s'"
 done <<'EOF'
 **A manual item that waits only for the owner's look does not block the ticket.**
-A manual item whose `needs:` line names a Stable copy (`mac stable`, `windows stable`), with no other open item in the ticket, is no stop for the owner: the ticket gets `done` after its merge, like any other.
-The item stays `[ ]` until an `owner-check` line ticks it, and the weekly Card (section 5) brings it to the owner.
-Still `blocked`: a question only the owner decides (money, deleted data, an irreversible step) and an item without which the next ticket cannot start.
+A manual item whose `needs:` line names a Stable copy (`mac stable`, `windows stable`) and whose step is only the owner's look is no stop for the owner
+a step of the orchestrator's own that prepares the owner's look
+a failed item whose rework ticket exists: that ticket carries it;
+`Item <n> — pending evidence, PR #<N> merged`
+an old line about the owner's look without the manual mark: it gets the mark and its `needs:` line first, so that `epic-status --manual-open` and the Acceptance view show it.
+No item turns invisible. The item stays `[ ]` until an `owner-check` line ticks it, and the weekly Card (section 5) brings it to the owner.
 EOF
+# A step the owner performs blocks the ticket even with a `needs: mac stable` line: only a look does not (sign-in to
+# real sites, colleagues' PRs and consent once passed an older text of the rule).
+in_text "$EW2" 'Still `blocked`, whatever its `needs:` line says: a step the owner performs (sign-in, real accounts or data, consent, other people'"'"'s work such as colleagues'"'"' PRs), a question only the owner decides (money, deleted data, an irreversible step), and an item without which the next ticket cannot start.' \
+    && ok "epic-wave section 2: a step the owner performs still blocks the ticket, whatever its needs: line" \
+    || bad "epic-wave section 2: no rule that a step the owner performs (sign-in, real accounts, consent, other people's work) still blocks"
 while IFS= read -r s; do
     in_text "$EW5" "$s" && ok "epic-wave section 5: '$s'" || bad "epic-wave section 5: no '$s'"
 done <<'EOF'
 `Manual items waiting for the owner: <N>`
 "${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --manual-open
+every unticked (`[ ]`) manual item of a `done` ticket of the project that no `owner-check`, screenshot or video has verified yet, whatever its `needs:` line says or without one (a failed item is left out: its rework ticket carries it)
 **The weekly Card.** The first wave report of a week (Monday, or the first wave after it) also creates one Card for the owner
 `/worfy:owner-check <epic> <NN> <item> <pass|fail> <platform> <copy> <sha|->`
 A Fail opens a rework ticket by skill `owner-check`, as before.

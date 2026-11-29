@@ -410,13 +410,22 @@ branch. So:
   status goes straight into the Workflow folder, with no commit.
 
 **A manual item that waits only for the owner's look does not block the ticket.** A manual item
-whose `needs:` line names a Stable copy (`mac stable`, `windows stable`), with no other open item
-in the ticket, is no stop for the owner: the ticket gets `done` after its merge, like any other.
-The orchestrator's own steps that prepare the owner's look (open a screen, switch a theme) go
-with the item, and a failed item whose rework ticket exists is that ticket's: neither counts as
-another open item. The item stays `[ ]` until an `owner-check` line ticks it, and the weekly Card
-(section 5) brings it to the owner. Still `blocked`: a question only the owner decides (money,
-deleted data, an irreversible step) and an item without which the next ticket cannot start.
+whose `needs:` line names a Stable copy (`mac stable`, `windows stable`) and whose step is only the
+owner's look is no stop for the owner: once the ticket's PR is merged, the ticket gets `done`, like
+any other, when each of its other open items is one of these:
+- a step of the orchestrator's own that prepares the owner's look (open a screen, switch a theme);
+- a failed item whose rework ticket exists: that ticket carries it;
+- an item of the implementer's (a test, a screenshot, a line of a document) without an Evidence
+  line on the merged PR: the ticket's result section gets one line for it, `Item <n> — pending
+  evidence, PR #<N> merged`;
+- an old line about the owner's look without the manual mark: it gets the mark and its `needs:`
+  line first, so that `epic-status --manual-open` and the Acceptance view show it.
+
+No item turns invisible. The item stays `[ ]` until an `owner-check` line ticks it, and the weekly
+Card (section 5) brings it to the owner. Still `blocked`, whatever its `needs:` line says: a step
+the owner performs (sign-in, real accounts or data, consent, other people's work such as
+colleagues' PRs), a question only the owner decides (money, deleted data, an irreversible step),
+and an item without which the next ticket cannot start.
 
 Agent `worfy:implementer` (`subagent_type: "worfy:implementer"`), name `impl-<NN>`, in the
 background: steps `F workflow.implementer_steps` of the skill `F workflow.ticket_skill` up to the
@@ -1998,8 +2007,10 @@ column shows a narrow round as "+ narrow"; a narrow round that ended in `NARROW:
 The manual items that wait only for the owner's look (section 2) go under the table as one line,
 `Manual items waiting for the owner: <N>`, where `<N>` is the number of lines that
 `"${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --manual-open` prints (run in the main checkout after the
-fast-forward): every manual item of a `done` ticket of the project that no `owner-check`,
-screenshot or video has verified yet, with its epic, number, item, `needs` and the date of `done`.
+fast-forward): every unticked (`[ ]`) manual item of a `done` ticket of the project that no
+`owner-check`, screenshot or video has verified yet, whatever its `needs:` line says or without
+one (a failed item is left out: its rework ticket carries it), with its epic, number, item,
+`needs` and the time of `done`.
 
 **The weekly Card.** The first wave report of a week (Monday, or the first wave after it) also
 creates one Card for the owner: a Card on the worfy canvas, through the `create_card` tool of the
