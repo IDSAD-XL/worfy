@@ -36,7 +36,7 @@ function stageJobs(st) {
 
 ## 3. Job-ы одного run-а: красный, открыт, прошёл или ничего не говорит
 
-Code: `harness/bin/land:661-676` · key lines: 666, 669, 671, 673, 674
+Code: `harness/bin/land:661-676` · key lines: 666, 669, 671, 674, 675
 
 ```js
 function stageOf(st, r, entries) {
@@ -229,7 +229,7 @@ m1="$(q "$S" 's.prs[0].result.sha')"
    - Строки: `harness/bin/land:666`, `harness/bin/land:646`
 2. Почему стадия, где `linux-tests` пропущен целиком, не покрывает более старый run в работе?
    - Ответ: `stageOf` отдаёт `none`, а покрывает только `passed`: тестов на этом коммите не было.
-   - Строки: `harness/bin/land:674`, `harness/bin/land:809`
+   - Строки: `harness/bin/land:675`, `harness/bin/land:809`
 3. Что держит второй PR с кодом, если GitHub ещё не создал push-run первого merge-а?
    - Ответ: `runlessCode` находит коммит с кодом без run-а на вершине `main`, и `runlessWait` держит PR.
    - Строки: `harness/bin/land:709`, `harness/bin/land:830`
