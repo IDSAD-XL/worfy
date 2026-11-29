@@ -1,7 +1,8 @@
 # 08: Ticket не ждёт «взгляда в Stable» — ручной пункт ждёт еженедельной Card владельца
 
 Type: task
-Status: claimed 2026-11-29T05:22Z
+Status: done 2026-11-29T06:45Z
+PR: #2400
 Blocked by: —
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 6; «Откуда», «Ожидание владельца»; «Ticket-ы», 08
 
@@ -48,18 +49,23 @@ merge не держат»; держат они Ticket — по практике 
       называет еженедельную Card — красный на старом тексте, exit 0 после.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (9 FAIL before the change) · mac - · e2cd3ab583934c1043c5804e4499ed11aabdede7
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (8 FAIL on the round 1 text) · mac - · b065c48cac4c32730df0b8a27b1aa3bfe3fbbd27
+  - evidence: review pass · PR #2400 · - - · cc29aab686c90ce24aeba00a1b944b48a45da5e9
 - [ ] `epic-status.test.sh`: `--manual-open` печатает закрытый Ticket с непроверенным ручным пунктом и не печатает
       Ticket с `owner-check pass` и открытый Ticket; `--json` даёт те же поля — exit 0.
   - evidence: test-run pass · `bash harness/bin/tests/epic-status.test.sh` exit 0 (7 FAIL before the change) · mac - · e2cd3ab583934c1043c5804e4499ed11aabdede7
   - evidence: test-run pass · `bash harness/bin/tests/epic-status.test.sh` exit 0 (66 passed, 4 round 1 mutants red) · mac - · b065c48cac4c32730df0b8a27b1aa3bfe3fbbd27
+  - evidence: review pass · PR #2400 · - - · cc29aab686c90ce24aeba00a1b944b48a45da5e9
 - [ ] После documents PR п. 4: `epic-status --json` по всем Epic-ам — 0 Ticket-ов `blocked` с причиной «look in …
       Stable after the next update» и влитым PR; команда и вывод (число) — в «Итог».
   - evidence: test-run pass · `node harness/bin/epic-status --json --root .scratch` blocked 13, look-in-Stable-after-update 0 · mac - · e2cd3ab583934c1043c5804e4499ed11aabdede7
   - evidence: test-run pass · `node harness/bin/epic-status --json --root .scratch` blocked 12, look-in-Stable-after-update 0 (round 2) · mac - · b065c48cac4c32730df0b8a27b1aa3bfe3fbbd27
+  - evidence: review pass · PR #2400 · - - · cc29aab686c90ce24aeba00a1b944b48a45da5e9
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46233724263/job/141258235168 · ci - · cc29aab686c90ce24aeba00a1b944b48a45da5e9
 - [ ] «Итог» называет точный текст строки `rules-review-depth.md` для Profile-а worfy.
   - evidence: commit pass · Itog names the exact rules-review-depth.md line for the worfy profile · - - · e2cd3ab583934c1043c5804e4499ed11aabdede7
+  - evidence: review pass · PR #2400 · - - · cc29aab686c90ce24aeba00a1b944b48a45da5e9
 
 ## Итог
 
