@@ -236,3 +236,44 @@ Ticket-а). Механизм тишины `idle.ts` не менялся.
 2. Владелец нажал «Restart when idle» во время ожидания, а 3 h прошли. Что станет с его wish-ем?
    - Ответ: останется: после нажатия `ours` ложно, и конец ожидания не зовёт `restart('cancel')`.
    - Строки: `src/main/update/wave-boundary.ts:212-216`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> CI fix of PR #2402 (worfy-dev-speed/07), head 3ff6b6d11 (rebased on main; commits 1–5 unchanged by `git range-diff`). Depth: the Orchestrator's own check of a one-line fix.
+>
+> The red run 46235062647 on 48a8539a0 failed `test/e2e/update-settings.spec.ts:98`, `test/e2e/toolbar.spec.ts:294` (macos-e2e) and `test/e2e/footer.spec.ts:165` (windows-e2e): the specs send an Update snapshot without the new `waveBoundary` field, `drawWaveBoundary` threw on `wave.expired`, and the throw stopped the Update store's other listeners, so the chip and Settings never saw the build. Fix: `src/renderer/update/toasts.ts:266` `state.waveBoundary ?? null`; `test/unit/update-toasts.test.tsx:418` pins it (red before the fix with the CI's TypeError, green after). The implementer's runs: 59 update/continuity/restart/toast unit+contract files 1600 passed (exit 0), lint and typecheck exit 0, gate fast green.
+>
+> Review depth: medium — CI fix after round 2
+> Review tokens: 0
+
+Code: `test/e2e/update-settings.spec.ts:98-98` · key lines: 98
+
+```ts
+test('"Check now" shows the Available update; with "Update automatically" off nothing is built', async () => {
+```
+
+Code: `test/e2e/toolbar.spec.ts:294-294` · key lines: 294
+
+```ts
+test('in the smallest window with the sidebar open the toolbar is no wider than the window, during an Update build too; at 1600 px the labels are back', async () => {
+```
+
+Code: `test/e2e/footer.spec.ts:165-165` · key lines: 165
+
+```ts
+test('Install from the popover opens the consent dialog and takes the red dot away; an Update of worfy gives the chip an amber dot and "Update worfy" in the popover', async () => {
+```
+
+Code: `src/renderer/update/toasts.ts:266-266` · key lines: 266
+
+```ts
+    const wave = state.waveBoundary ?? null
+```
+
+Code: `test/unit/update-toasts.test.tsx:418-418` · key lines: 418
+
+```tsx
+  it('a snapshot without the field (one sent as it is, not through the schema) draws the other toasts and throws nothing', () => {
+```

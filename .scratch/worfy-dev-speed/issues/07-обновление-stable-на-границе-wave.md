@@ -1,7 +1,7 @@
 # 07: Обновление Stable на границе Wave — worfy перезапускается после Wave и продолжает Epic сам
 
 Type: task
-Status: claimed 2026-11-29T05:22Z
+Status: done 2026-11-29T09:11Z
 PR: #2402
 Branch: worfy-dev-speed/07
 Blocked by: —
@@ -51,19 +51,24 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
 - [ ] Unit test настройки: по умолчанию выключена; включённая и `ready` → одно сообщение «finish this Wave» в Session
       Orchestrator-а на обновление; выключенная → ничего — красный до правки, exit 0 после.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/update-wave-boundary.test.ts test/contract/app-settings.test.ts test/unit/updates-block.test.tsx` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
+  - evidence: review pass · PR #2402 · - - · 3ff6b6d118526884d57d87621f6464251d9673dc
 - [ ] Contract test перезапуска: Wave в работе → перезапуска нет; тихо → перезапуск; 3 h без тишины → toast, без
       перезапуска — exit 0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/unit/update-toasts.test.tsx` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <50 unit and contract test files of update, continuity, orchestrator, app-settings>` exit 0 · mac - · 379eec703da4b724cfb347558642d3f9c50b5feb
+  - evidence: review pass · PR #2402 · - - · 3ff6b6d118526884d57d87621f6464251d9673dc
 - [ ] Contract test продолжения: после перезапуска по границе Wave простаивавшая Session Orchestrator-а получает
       «worfy updated to <version>; continue <epic>» с `wave-brief`; третий перезапуск за час — без продолжения — exit 0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/unit/update-wave-boundary.test.ts` exit 0 · mac - · 379eec703da4b724cfb347558642d3f9c50b5feb
+  - evidence: review pass · PR #2402 · - - · 3ff6b6d118526884d57d87621f6464251d9673dc
 - [ ] `harness/hooks/rules/orchestrator.md` называет шаг после «finish this Wave»; `rules-hooks.test.sh` и предел
       10 000 знаков (`harness/hooks/inject-rules.mjs:47`) — exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
+  - evidence: review pass · PR #2402 · - - · 3ff6b6d118526884d57d87621f6464251d9673dc
 - [ ] Feature page en и ru, ADR-0108 Amendment; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный
       на head PR, включая Windows verdict.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46242257527/job/141293245688 · ci - · 3ff6b6d118526884d57d87621f6464251d9673dc
 - [ ] (вручную, после обновления Stable copy) Обновление во время Wave: Wave дошла до конца, worfy перезапустился,
       следующая Wave началась без слова владельца — Ticket 11.
 
