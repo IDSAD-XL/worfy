@@ -246,7 +246,19 @@ export default ({ R, W, L }) => [
     ["pipefail set in a group reaches after it", "allow", bash("{ set -o pipefail; }; pnpm test | tail")],
     ["pipefail set in a loop body reaches after it", "allow", bash("for s in 1; do set -o pipefail; done; vitest run | tail")],
     ["pipefail set in $( ) does not reach after it", P, bash('x="$(set -o pipefail)"; pnpm test | tail')],
-    ["a check in <( ) is no stage of the outer pipe", "allow", bash("cat <(pnpm test) | tail")],
+    ["a check in <( ) of a piped stage writes into the pipe", P, bash("cat <(pnpm test) | tail")],
+    ["a check in $( ) of a piped stage", P, bash('echo "$(vitest run)" | head')],
+    ["a check in <( ) behind < of a piped stage", P, bash("tee out.log < <(pnpm test) | tail")],
+    ["no check in $( ) of a piped stage", "allow", bash('echo "$(git rev-parse HEAD)" | tail')],
+    ["a quoted script given to ssh", P, bash("ssh pc 'cd repo && pnpm test 2>&1 | tail -40'")],
+    ["a quoted script given to ssh with its own pipefail", "allow", bash("ssh pc 'set -o pipefail; pnpm test | tail'")],
+    ["pipefail of the line does not reach ssh's script", P, bash("set -o pipefail; ssh pc 'pnpm test | tail'")],
+    ["a check in $( ) that writes to a file", "allow", bash('echo "$(pnpm test > o.log 2>&1; echo $?)" | tail')],
+    ["a pipe inside <( ) behind <", P, bash("wc -l < <(pnpm test | tail)")],
+    ["bash -c -- with its own pipefail", "allow", bash("bash -o pipefail -c -- 'pnpm test | tail'")],
+    ["a check's -t pattern with a | is no script", "allow", bash("node tools/vitest-electron.mjs run -t 'a|b' > o.log 2>&1; echo \"EXIT=$?\"; tail o.log")],
+    ["gh -R before pr checks", P, bash("gh -R o/r pr checks 12 | tail")],
+    ["a wrapper option value named like a text utility", P, bash("env -u grep pnpm test | tail")],
     ["a pipe inside <( ) is judged", P, bash("diff <(pnpm test | sort) b.txt")],
     ["<( inside quotes is text", "allow", bash("grep -n '<(pnpm test | sort' notes.md | head")],
     ["set +o pipefail turns it off", P, bash("set -o pipefail; set +o pipefail; pnpm test | tail")],
@@ -363,7 +375,15 @@ share <= 0.15 ? ok(`the guard refuses ${refused} of ${lines.length} sample comma
 // a command main refuses is refused unless its line names why the exit code is not lost (`differs`, a closed list), and
 // a command main lets through is refused only as `stricter`. The corpus: the sample, every command quoted in the
 // review verdicts of this rule and the reviewers' own command sets. A new wrong allow or a new refusal turns it red.
-const REASONS = ["exit code kept", "pipe in quotes", "text utility", "check not piped"]
+// Each reason must fit its line: a read of the code or pipefail; a quoted `|`; a text utility before a `|`; more than one
+// command. A label that fits no part of the line is a typo, not a reason.
+const FITS = {
+    "exit code kept": /\$\?|\$\{\?\}|pipestatus|PIPESTATUS|pipefail/,
+    "pipe in quotes": /'[^']*\|[^']*'|"[^"]*\|[^"]*"/,
+    "text utility": /(^|[\s;&(|])(grep|egrep|rg|cat|sed|awk|head|tail|ls|git|echo|printf|jq|wc|sort|uniq|diff|find|fd|pgrep|tr|cut|nl|tree|xargs|gh\s+(?!pr\s+checks)\S+)\b[^;&|]*\|/,
+    "check not piped": /[;\n]|&&/,
+}
+const REASONS = Object.keys(FITS)
 const corpusLines = fs.readFileSync(corpus, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
 let broken = 0
 for (const [n, { command, want, main, differs }] of [...lines, ...corpusLines].entries()) {
@@ -372,6 +392,7 @@ for (const [n, { command, want, main, differs }] of [...lines, ...corpusLines].e
     const why =
         now !== want ? `want ${want}, got ${got.decision} by ${got.rule}`
         : main === "deny" && now === "allow" && !REASONS.includes(differs) ? `main refuses it and nothing names why the code survives (${differs})`
+        : main === "deny" && now === "allow" && !FITS[differs].test(command) ? `the reason "${differs}" does not fit the line`
         : main === "allow" && now === "deny" && differs !== "stricter" ? "main lets it through and it is not marked stricter"
         : main === now && differs ? `marked ${differs}, but main decides the same`
         : ""

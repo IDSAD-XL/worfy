@@ -14,7 +14,7 @@ CI.
 
 ## 2. Раздел 2 судит простые команды
 
-Code: `harness/hooks/guard.mjs:524-582` · key lines: 531, 535, 541, 550, 567, 569, 578
+Code: `harness/hooks/guard.mjs:543-604` · key lines: 548, 555, 560, 564, 586, 589, 591, 600
 
 ```js
 function pipeLoss(src, depth, pipefailBefore) {
@@ -29,7 +29,7 @@ function pipeLoss(src, depth, pipefailBefore) {
     const pipefailAt = []
     // pipefail by nesting level: a level inherits the one above it, and leaving it drops what it set
     const levels = [pipefailBefore]
-    const shown = (k) => flat.slice(cmds[k].at, cmds[k].end).trim()
+    const shown = (k) => raw.slice(cmds[k].at, cmds[k].end).trim()
     for (let k = 0; k < cmds.length; k++) {
         const d = depths[cmds[k].at]
         let low = d
@@ -38,7 +38,7 @@ function pipeLoss(src, depth, pipefailBefore) {
         while (levels.length < d + 1) levels.push(levels[levels.length - 1])
         pipefailAt[k] = levels[d]
         if (depth < 3)
-            for (const s of carried(cmds[k])) {
+            for (const s of carried([...cmds[k], ...cmds[k].redirects])) {
                 const lost = pipeLoss(s.text, depth + 1, s.shell ? s.pipefail : levels[d])
                 if (lost) return lost
             }
@@ -61,6 +61,9 @@ function pipeLoss(src, depth, pipefailBefore) {
         if (!pipesOn(join)) continue
         const first = k === 0 || !pipesOn(joinAfter(flat, cmds, k - 1))
         if (first && !pipefailAt[k] && isCheck(cmds[k]) && !readsStage(k, 0)) return shown(k)
+        // a check in a substitution of that stage (`cat <(pnpm test) | tail`, `echo "$(vitest run)" | head`) writes into
+        // the pipe, and no code of the pipeline is its own
+        if (first && !pipefailAt[k] && substitutedCheck([...cmds[k], ...cmds[k].redirects])) return shown(k)
         const before = join.slice(0, join.replace(/>\|/g, "  ").replace(/\|\|/g, "  ").indexOf("|"))
         const closes = (cmds[k].length === 1 && /^(\}|done|fi|esac)$/.test(cmds[k][0])) || before.includes(")")
         if (!closes) continue
@@ -85,7 +88,8 @@ function pipeLoss(src, depth, pipefailBefore) {
   Первая стадия, чей код следующая команда после `;` читает через `${pipestatus[1]}`/`${PIPESTATUS[0]}` (не в
   комментарии и не в одинарных кавычках), проходит. Группа в pipe целиком (`( … ) 2>&1 |`, `{ …; } |`,
   `done |`, `esac |`) считает piped каждую проверку до неё, кроме той, что пишет вывод в файл и чей `$?` читает
-  следующая команда. Подстановка, скрипт `sh -c` и слова `eval` судятся как отдельные строки.
+  следующая команда. Подстановка, скрипт `sh -c` и слова `eval` судятся как отдельные строки; проверка в подстановке
+  первой стадии считается переданной в pipe (`substitutedCheck`, раздел 4).
 - Почему здесь: ticket называет раздел 2 и `lex` в своём следе (п. 1); redirect после `)`, уровни `pipefail` и
   `pipestatus` — находки review раунда 1 PR #2414; только subshell сбрасывает `pipefail`, и комментарий не читает код —
   раунда 2. Lexer отдаёт `end` — смещение оператора, который закрыл команду: по
@@ -100,7 +104,7 @@ function pipeLoss(src, depth, pipefailBefore) {
 
 ## 3. Проверка — любое слово проверки, кроме текстовых утилит
 
-Code: `harness/hooks/guard.mjs:390-419` · key lines: 394, 401, 403, 404, 418
+Code: `harness/hooks/guard.mjs:396-420` · key lines: 400, 402, 407, 409, 412, 419
 
 ```js
 function textOnly(words) {
@@ -119,12 +123,7 @@ function textOnly(words) {
         if (prog === "gh") return ghWords(w).slice(0, 2).join(" ") !== "pr checks"
         return TEXT_ONLY.test(prog) || READS_ONLY.test(prog)
     }
-    const w = pastRunners(words)
-    if (isText(w)) return true
-    // the first word past a wrapper may be its option's value (`xargs -I {} grep`, `env -u CI grep`)
-    const option = words[words.length - w.length - 1] ?? ""
-    const valued = /^(-[IJLnPsdEaugkSCU]|--(replace|max-args|max-procs|delimiter|signal|kill-after|user|group|unset|chdir))$/
-    return w.length > 1 && w.length < words.length && valued.test(option) && isText(w.slice(1))
+    return isText(pastRunners(words))
 }
 // Whether a simple command is a check: a check word anywhere in it (VERIFY, the program word included: `vue-tsc`,
 // `pytest-3`, `python -m pytest`, `bash -c "pnpm test"`), unless it only reads or prints text.
@@ -154,9 +153,83 @@ function isCheck(words) {
   heredoc в shell проходят — записано в шапке раздела. Свойство против main (`guard-pipe-corpus.jsonl`) держит то, что
   main отказывал: пропуск такой команды требует причины из закрытого списка.
 
-## 4. EnterWorktree от Subagent-а
+## 4. Скрипт в кавычках и проверка в подстановке
 
-Code: `harness/hooks/guard.mjs:168-181` · key lines: 168, 170, 171, 174, 176
+Code: `harness/hooks/guard.mjs:421-473` · key lines: 451, 456, 459, 462, 468, 471
+
+```js
+// The scripts a command carries: its `$( … )` and backquote substitutions, a shell's -c script, eval's words, and any
+// word with a `|` and a space of a command that is no text utility — a quoted script given to ssh, docker, wsl, pwsh, cmd,
+// nix-shell, flock or script is not told apart from data, so it is judged as a script. `shell` marks a new shell,
+// which pipefail of this line does not reach, and `pipefail` its own -o pipefail.
+function carried(words) {
+    const out = []
+    for (const word of words)
+        for (let i = 0; i < word.length; i++) {
+            if (word[i] === "$" && word[i + 1] === "(") {
+                let depth = 1
+                let j = i + 2
+                while (j < word.length && depth) {
+                    if (word[j] === "\\") j++
+                    else if (word[j] === "(") depth++
+                    else if (word[j] === ")") depth--
+                    j++
+                }
+                out.push({ text: word.slice(i + 2, depth ? j : j - 1) })
+                i = j - 1
+            } else if (word[i] === "`") {
+                const j = word.indexOf("`", i + 1)
+                out.push({ text: word.slice(i + 1, j === -1 ? word.length : j) })
+                i = j === -1 ? word.length : j
+            }
+        }
+    const w = pastRunners(words)
+    const prog = programName(w[0] ?? "")
+    let script = -1
+    if (/^(sh|bash|zsh|dash|ksh|mksh|ash)$/.test(prog)) {
+        const c = w.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c$/.test(a))
+        const at = w[c + 1] === "--" ? c + 2 : c + 1
+        if (c !== -1 && w[at] !== undefined) {
+            const opts = w.slice(1, c)
+            const pipefail = opts.some((a, k) => a === "pipefail" && /^-[A-Za-z]*o$/.test(opts[k - 1] ?? ""))
+            out.push({ text: w[at], shell: true, pipefail })
+            script = words.length - w.length + at
+        }
+    } else if (prog === "eval") out.push({ text: w.slice(1).join(" ") })
+    if (!textOnly(words))
+        words.forEach((word, k) => {
+            const bare = word.replace(/\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`/g, "")
+            if (k !== script && bare.includes("|") && /\s/.test(bare)) out.push({ text: word, shell: true, pipefail: false })
+        })
+    return out
+}
+// Whether a substitution of the command runs a check whose output is not sent to a file. A script
+// for a new shell needs no skip here: its text is a word of the stage, which isCheck already reads.
+function substitutedCheck(words) {
+    return carried(words).some((s) => {
+        const f = flattenHeredocs(s.text).flat
+        return lex(f).some((c) => c.length > 0 && isCheck(c) && !toFile(f.slice(c.at, c.end)))
+    })
+}
+```
+
+- Что делает: `carried` отдаёт скрипты команды — подстановки, скрипт `-c` shell-а (после `--` тоже), слова `eval` и,
+  у команды, которая не текстовая утилита, каждое слово с `|` и пробелом вне подстановок: скрипт в кавычках для
+  `ssh`, `docker exec`/`run`, `wsl`, `pwsh`, `cmd`, `nix-shell`, `flock`, `script` от данных не отличить, и он судится как
+  строка нового shell-а без `pipefail`. `pastRunners` (`guard.mjs:365`) снимает обёртки вместе со значениями их опций
+  (`env -C w`, `xargs -I {}`, `timeout -k 5`) и `--`. `substitutedCheck`: проверка в подстановке первой стадии или её
+  redirect-а (`cat <(pnpm test) | tail`, `tee o.log < <(pnpm test) | tail`) — в pipe, если не пишет в файл.
+- Почему здесь: review r5 PR #2414 — main отказывал этим формам, а guard раунда 5 их пропускал (high и med).
+- Без него: `ssh pc 'cd repo && pnpm test 2>&1 | tail -40'` и `echo "$(pnpm test)" | tail` проходят, а red run
+  показывает exit code `tail`.
+- Требование: [Что сделать, п. 1](../issues/06-guard-без-лишних-отказов.md#что-сделать)
+- Риски и пробелы test-ов: слово данных с `|` и пробелом у незнакомой программы получает лишний отказ, как на main.
+  Текстовая утилита, которая сама запускает команду (`awk` с `system()`, `sed` с `e` после адреса, `git -c
+  diff.external`, `GIT_EXTERNAL_DIFF`, `sort --compress-program`), проходит — записано в шапке раздела 2.
+
+## 5. EnterWorktree от Subagent-а
+
+Code: `harness/hooks/guard.mjs:168-181` · key lines: 168, 170, 171, 174, 171
 
 ```js
 if (tool === "EnterWorktree" && agentId !== "") {
@@ -184,9 +257,9 @@ if (tool === "EnterWorktree" && agentId !== "") {
 - Риски и пробелы test-ов: test подаёт hook-у вход сам; что Claude Code шлёт PreToolUse для `EnterWorktree` с
   `agent_id`, живым запуском не проверено.
 
-## 5. Implementer не ждёт CI
+## 6. Implementer не ждёт CI
 
-Code: `harness/hooks/guard.mjs:615-652` · key lines: 620, 628, 629, 632, 649
+Code: `harness/hooks/guard.mjs:637-674` · key lines: 642, 648, 649, 651, 654, 669
 
 ```js
 function ciPoll(src, depth, inLoopBefore) {
@@ -243,7 +316,7 @@ if (bash && subagent && ["worfy:implementer", "worfy-implementer"].includes(agen
   пропускает команду. Что Claude Code шлёт PreToolUse с `tool_name` Monitor, живым запуском не проверено: мой вызов
   Monitor дошёл до guard-а как `tool_name` Bash.
 
-## 6. Шаблоны и блок isolation в common rules
+## 7. Шаблоны и блок isolation в common rules
 
 Code: `harness/hooks/rules/common.md:47-50` · key lines: 48, 49, 50
 
@@ -259,22 +332,23 @@ Code: `harness/hooks/rules/common.md:47-50` · key lines: 48, 49, 50
 - Почему здесь: ticket называет раздел «Evidence before "green"» (п. 2, 3, 6).
 - Без него: агент видит формы только после отказа.
 - Требование: [Что сделать, п. 2](../issues/06-guard-без-лишних-отказов.md#что-сделать)
-- Риски и пробелы test-ов: стартовый контекст implementer-а — 14 979 из 15 000 token-ов `bin/start-context`. Чтобы
+- Риски и пробелы test-ов: стартовый контекст implementer-а — 14 988 из 15 000 token-ов `bin/start-context`. Чтобы
   уложиться, сокращены формулировки в других разделах `common.md` (список терминов, пример метафор, сигналы gate,
-  «Unbounded output», список Scope); смысл правил тот же. Запас 21 token — следующий текст для implementer-а упрётся в
+  «Unbounded output», список Scope); смысл правил тот же. Запас 12 token-ов — следующий текст для implementer-а упрётся в
   порог.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 Порог `bin/start-context` не поднят. ADR-0115 (матрица гарантий, строка 29) называет старый matcher — ADR правит
 Orchestrator. Heredoc в shell (`bash <<EOF`) остаётся известным пределом. `rules-hooks.test.sh` не читает `HOOKS_DIR`.
 
-## 8. Как проверено
+## 9. Как проверено
 
 `bash harness/hooks/tests/guard-pipe.test.sh` на hook-ах `origin/main` — exit 1; case-ы раунда 2 на guard-е раунда 1 —
 exit 1 (36 FAIL из 165); case-ы раунда 3 на guard-е раунда 2 — exit 1 (21 FAIL); раунда 4 на guard-е раунда 3 — exit 1 (10 FAIL); раунда 5 на guard-е раунда 4 — exit 1 (32 FAIL, из них 16 —
-свойство против main); на ветке — exit 0 (241 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
-guard отказывает 6 (все — настоящая проверка в pipe), старый — 98. Mutant-ы: раунд 1 — 56, раунд 2 — 46, раунд 3 — 12, раунд 4 — 16, раунд 5 — 20, все красные;
+свойство против main); раунда 6 на guard-е раунда 5 — exit 1 (26 FAIL, из них 19 — свойство против main); на ветке —
+exit 0 (253 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
+guard отказывает 6 (все — настоящая проверка в pipe), старый — 98. Mutant-ы: раунд 1 — 56, раунд 2 — 46, раунд 3 — 12, раунд 4 — 16, раунд 5 — 20, раунд 6 — 14 (13 красные, один эквивалентный — его строка удалена);
 список — в «Итог» ticket-а. Все `harness/hooks/tests/*.test.sh`, `start-context`, `plugin-neutral`, `pnpm lint`,
 `pnpm typecheck` — exit 0.
 
@@ -283,11 +357,11 @@ guard отказывает 6 (все — настоящая проверка в 
 1. Почему `{ pnpm test; echo "EXIT=$?"; } | tail` отказ, а `{ pnpm test > o.log 2>&1; echo "EXIT=$?"; } | tail` — нет?
    - Ответ: в группе в pipe пропуск только проверке, чей вывод ушёл в файл и чей `$?` прочитан следующей командой
      после `;`; в первой команде вывод идёт в pipe.
-   - Строки: `harness/hooks/guard.mjs:566-578`
+   - Строки: `harness/hooks/guard.mjs:590-600`
 2. Почему `(set -o pipefail); (pnpm test | tail)` отказ, а `{ set -o pipefail; }; pnpm test | tail` — нет?
    - Ответ: `pipefail` живёт в своём subshell-е: вложенный наследует его, выход из `( )` отбрасывает то, что subshell
      включил, а группа `{ }` — тот же shell.
-   - Строки: `harness/hooks/guard.mjs:535-550`
+   - Строки: `harness/hooks/guard.mjs:553-569`
 3. Что происходит, если разбор раздела 2 бросает исключение?
    - Ответ: решает старое правило — проверка (`VERIFY`) до первого `|` строки, которая не начинается с текстовой утилиты.
-   - Строки: `harness/hooks/guard.mjs:587-593`
+   - Строки: `harness/hooks/guard.mjs:609-614`

@@ -133,8 +133,8 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   Privacy check (`lib/privacy.cjs` `findings`, форма `evidence-check`) — findings=0; grep `/Users/`, `sk-ant-`, имена
   других проектов — 0; `node scripts/check-personal.mjs` — exit 0.
 - **Размер `common.md`**: 6 740 знаков (на `main` 6 691), с длинным корнем plugin-а 6 908 (на `main` 6 859); предел куска
-  `additionalContext` — 10 000. Стартовый контекст implementer-а (`bin/start-context`) — 14 998 из 15 000 token-ов (на
-  `main` 14 981): чтобы не поднимать порог, сокращены формулировки в других разделах `common.md` (список терминов и
+  `additionalContext` — 10 000. Стартовый контекст implementer-а (`bin/start-context`) — 14 998 из 15 000 token-ов в раунде 1 (на
+  `main` 14 981; после раунда 5 и rebase — 14 988): чтобы не поднимать порог, сокращены формулировки в других разделах `common.md` (список терминов и
   пример метафор в «Plain language», сигналы gate, хвост правила о `file:line`). Запас — 2 token-а: следующий ticket с
   текстом для implementer-а упрётся в порог.
 - **Mutation testing** (копия hooks в своём worktree, `HOOKS_DIR`): 56 mutant-ов, все красные в `guard-pipe.test.sh` (M57 — в
@@ -282,3 +282,42 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   после отката этой правки: `sudo` уходит в раздел 5); S18 `pytest` в `READS_ONLY` (убит новым case-ом `pytest -q`); S19
   `node` в `READS_ONLY`; S20 `bisect` в `GIT_DATA`.
 - Текст правил (`common.md`) не менялся: стартовый контекст implementer-а — 14 983 из 15 000 token-ов.
+
+### Раунд 6 (review r5 PR #2414: REJECTED, high и med)
+
+- **Скрипт в кавычках для удалённого или контейнерного запуска** (`carried`, `pastRunners`): у команды, которая не
+  текстовая утилита, слово в кавычках с `|` и пробелом (без учёта `$( )` и обратных кавычек) — скрипт нового shell-а без
+  `pipefail`. Так `ssh pc 'cd repo && pnpm test 2>&1 | tail -40'`, `docker compose exec app sh -c '…'`,
+  `docker run --rm img sh -c "…"`, `wsl -e bash -c '…'`, `pwsh -c '…'`, `powershell -Command "…"`, `cmd /c "…"`,
+  `nix-shell --run '…'` — отказ, как на main. `pastRunners` снимает значения опций обёрток (`env -C w`, `env -u NAME`,
+  `xargs -I {}`, `flock`, `script -q`, `timeout -k`, `--`), `-c --` у shell-а тоже пропускается: `env -C w bash -c '…'`,
+  `bash -c -- '…'`, `xargs -I {} sh -c 'vitest run {} | tail' < f`, `flock /tmp/l.lock bash -c '…'`,
+  `script -q /dev/null bash -c '…'` — отказ. Пропуск: скрипт со своим `pipefail` (`ssh pc 'set -o pipefail; pnpm test | tail'`,
+  `bash -o pipefail -c -- '…'`), шаблон `vitest run -t 'a\|b'` (в слове нет пробела) с сохранённым exit code.
+  Старый пропуск значения опции в `textOnly` заменён снятием значений в `pastRunners`: `env -u grep pnpm test | tail`
+  теперь отказ.
+- **Подстановка в стадии pipeline** (`substitutedCheck`): проверка внутри `<( )` или `$( )` первой стадии (и её
+  redirect-ов) считается переданной в pipe, если не пишет в файл: `cat <(pnpm test) | tail`, `echo "$(pnpm test)" | tail`,
+  `grep FAIL <(vitest run) | head`, `tee out.log < <(pnpm test) | tail` — отказ. `echo "$(git rev-parse HEAD)" | tail` и
+  `echo "$(pnpm test > o.log 2>&1; echo $?)" | tail` — пропуск.
+- **Мелкое**: `gh -R o/r pr checks 12 | tail` — отказ (`VERIFY` читает флаги между `gh` и `pr checks`). В выборке
+  `guard-pipe-sample.jsonl` метки строк 3, 18, 20, 44, 45, 47, 56 исправлены на `pipe in quotes`, строк 82, 91, 99 — на
+  `check not piped`. Свойство теперь проверяет, что причина подходит к строке (`FITS`: у каждой причины свой признак в
+  тексте команды). Число стартового контекста в строке раунда 1 исправлено на измеренное: 14 988.
+- **Корпус**: 163 команды (+13 форм запуска, +4 формы подстановки, `gh -R`, строки пропуска), verdict main 9fc8c588c
+  записан данными. `cat <(pnpm test) | tail` и `diff <(pnpm test) <(pnpm lint) | tail` теперь `deny`, как на main.
+  Выборка: по-прежнему 6 из 100 отказов.
+- **Red first**: case-ы и корпус раунда 6 на guard-е раунда 5 — exit 1, 26 FAIL (19 из них — нарушение свойства против
+  main); после — exit 0, 253 ok.
+- **Mutation testing раунда 6**: 14 mutant-ов, 13 красные (`guard-pipe.test.sh`; у 9 краснеет и свойство против main).
+  T01 нет правила слова-скрипта; T02 без условия пробела; T03 слова текстовых утилит тоже скрипты; T04 скрипт `-c`
+  судится дважды; T05 `--` после `-c` не пропускается; T06 слово-скрипт наследует `pipefail`; T07 без `substitutedCheck`;
+  T08 без redirect-ов в `substitutedCheck`; T09 без исключения записи в файл; T11 значения опций обёрток не снимаются;
+  T12 `gh` без флагов перед `pr checks`; T13 `carried` без redirect-ов; T14 `pipefail` в опциях `-c` не учитывается.
+  T10 (`substitutedCheck` судит и скрипты нового shell-а) выжил: эквивалентный mutant — текст такого скрипта — слово
+  стадии, которое `isCheck` уже читает. Строка пропуска удалена, вместо неё комментарий.
+- **Известные пределы** (в шапке раздела 2 `guard.mjs`): текстовая утилита, которая сама запускает команду, проходит —
+  `awk 'BEGIN{system("pnpm test")}'`, `sed '/x/e vitest run'`, `git -c diff.external=…`, `GIT_EXTERNAL_DIFF=vitest git diff`,
+  `sort --compress-program=vitest`. По правилу владельца «не перебарщивать с security» они не ловятся. Значение опции
+  обёртки с именем текстовой утилиты (`env -u grep pnpm test`) теперь ловится — снятием значений.
+- Текст правил (`common.md`) не менялся: стартовый контекст implementer-а — 14 988 из 15 000 token-ов.
