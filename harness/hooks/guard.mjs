@@ -3,10 +3,13 @@
 // checks, and — in a Silent project or with `attribution: off` — commit messages, branch names and PR
 // texts that carry traces of the workflow (section 3, bin/silent-check). Section 4 refuses a subagent's
 // write of a verification path that the trail of its ticket on the base branch does not name, a
-// subagent's `ticket mark`, and `profile-set` of the fields the merge condition depends on.
+// subagent's `ticket mark`, and `profile-set` of the fields the merge condition depends on. Section 5
+// refuses, in any permission mode, a write or a removal in a protected area (lib/protected-areas.cjs: the
+// hard-deny areas of worfy's approval policy), a direct write into .git/hooks/ or .git/config, and the
+// commands of the policy's os-settings and run-download rules; a manual Claude Code Session is asked instead.
 //
 // The matcher of hooks.json is Bash, apply_patch (Codex) and the file tools of Claude Code (Edit, Write,
-// MultiEdit, NotebookEdit). A file tool meets section 4 only; a shell command meets every section.
+// MultiEdit, NotebookEdit). A file tool meets sections 4 and 5 only; a shell command meets every section.
 //
 // Section 4, a verification path (lib/verification-paths.cjs: its defaults and the profile's
 // verification.paths). The file a call writes: tool_input.file_path of Edit, Write and MultiEdit,
@@ -41,7 +44,9 @@
 // --agent carries too, so it does not tell a subagent); ticket — the ticket section 4 read for the
 // decision, else null. The rule ids: read-only-agent, interactive-shell, uncommitted-work, pipe-exit-code,
 // workflow-traces, verification-path, verification-path-no-ticket, verification-path-detached,
-// ticket-trail-edit, ticket-mark-subagent, profile-set-merge-fields.
+// ticket-trail-edit, ticket-mark-subagent, profile-set-merge-fields; section 5 refuses by the ids of the policy:
+// the area (claude-home, codex-home, ssh, gnupg, gh-config, git-config, npmrc, shell-rc, library, appdata,
+// worfy-data, harness-home), git-files, os-settings, run-download.
 //
 // The decision is returned in the permissionDecision field. We always exit with zero: an error in
 // the hook itself must neither break the session nor silently let a call through unnoticed.
@@ -72,7 +77,7 @@ import { spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { fileURLToPath } from "node:url"
 import { codexAgent, isCodexInput, isHarnessAgent, READ_ONLY_AGENTS } from "./codex-input.mjs"
-import { git as GIT } from "./eval-env.cjs"
+import { git as GIT, harnessHome as harnessHomeOf } from "./eval-env.cjs"
 import { gateConfigFile } from "./gate-paths.mjs"
 
 // bin/ of this Harness: the folder above hooks/, found from this script's real file.
@@ -85,6 +90,8 @@ const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
 const require = createRequire(import.meta.url)
 const { verificationPaths, isVerificationParent, normalizePath, touchesVerificationPath } = require("../lib/verification-paths.cjs")
 const { trailPaths, namedByTrail, readTrail } = require("../lib/ticket-trail.cjs")
+// The protected areas of section 5: the same list as the hard-deny areas of worfy's approval policy.
+const { protectedAreas, withRealPaths, openPlaces, areaOf, gitFileOf, OS_SETTINGS, OS_SETTINGS_SOME, DEFAULTS_READS } = require("../lib/protected-areas.cjs")
 
 let raw = ""
 process.stdin.setEncoding("utf8")
@@ -925,8 +932,10 @@ function setShellVar(word) {
     else shellVars[m[1]] = expandPath(m[2])
 }
 
-// A path as the shell of the command reads it: `~`, `$HOME`, `$TMPDIR` and the variables the command set itself.
+// A path as the shell of the command reads it: `~`, `$HOME`, `$TMPDIR`, the variables that name a protected area
+// (`$APPDATA`, `$USERPROFILE`, `$XDG_CONFIG_HOME`) when they are set, and the variables the command set itself.
 // On Windows that shell is Git Bash: `/c/…` is drive C, and `/tmp` is the user's temporary folder.
+const AREA_VARS = new Set(["APPDATA", "USERPROFILE", "XDG_CONFIG_HOME"])
 function expandPath(f) {
     let p = f.replace(/^~(?=[/\\]|$)/, "$HOME")
     p = p.replace(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (m, braced, bare) => {
@@ -934,6 +943,7 @@ function expandPath(f) {
         if (Object.hasOwn(shellVars, name)) return shellVars[name]
         if (name === "HOME") return process.env.HOME || os.homedir()
         if (name === "TMPDIR") return process.env.TMPDIR || os.tmpdir()
+        if (AREA_VARS.has(name) && process.env[name]) return process.env[name]
         return m
     })
     if (process.platform === "win32")
@@ -1096,7 +1106,7 @@ function operands(args, valued = []) {
 // or a cp source ending in "/" (`cp -R tmpl/ .github`, which on macOS copies the folder's contents) taken as landing
 // on the destination itself; bin/land checks the PR's diff at merge. Redo: count a glob source, or a cp source ending
 // in "/", as landing on the destination itself.
-function shellTargets(src) {
+function shellTargets(src, { areas = false } = {}) {
     const out = []
     const { flat } = flattenHeredocs(src)
     let dir = cwdOf()
@@ -1104,7 +1114,7 @@ function shellTargets(src) {
     const add = (word, folder = false, symlink = false) => {
         const p = expandPath(word.replace(/^\$(?:PWD\b|\{PWD\})/, () => dir.replace(/\\/g, "/")))
         if (!p || /[$`]/.test(p) || /^\/dev\//.test(p)) return
-        out.push({ abs: path.resolve(dir, p), folder, symlink })
+        out.push({ abs: path.resolve(dir, p), from: [dir, p], folder, symlink })
     }
     // what a word names now, at the time of the call: a folder or a file (false when it does not exist or cannot be told)
     const statOf = (word) => {
@@ -1117,13 +1127,32 @@ function shellTargets(src) {
         }
     }
     const isFolder = (word) => statOf(word)?.isDirectory() === true
+    // The files a link points at: a symbolic link's relative target is read from the folder of the link.
+    const linkTargets = (targets, symlink, where, inFolder) => {
+        const at = path.resolve(dir, expandPath(where))
+        const linkDir = inFolder ? at : path.dirname(at)
+        for (const s of targets) {
+            const p = expandPath(s)
+            if (!p || /[$`]/.test(p)) continue
+            const base = symlink ? linkDir : dir
+            // a folder above an area counts: a link to ~ makes every area writable through it
+            out.push({ abs: path.resolve(base, p), from: [base, p], folder: true, link: true })
+        }
+    }
     const isFile = (word) => statOf(word)?.isFile() === true
     for (const words of lex(flat)) {
         if (words.every((x) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(x))) words.forEach(setShellVar)
         else if (words[0] === "export") words.slice(1).forEach(setShellVar)
         for (const t of words.writes) add(t)
+        // past assignments and the wrappers that run the next word, with their options and a duration (`timeout 5 tee …`)
         let w = [...words]
-        while (w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^(sudo|env|command|nohup|time|exec|nice)$/.test(w[0]))) w = w.slice(1)
+        while (w.length) {
+            if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
+            else if (TARGET_WRAPPERS.test(baseName(w[0]))) {
+                w = w.slice(1)
+                while (w.length && (/^-/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0]))) w = w.slice(1)
+            } else break
+        }
         if (!w.length) continue
         const prog = baseName(w[0])
         const args = w.slice(1)
@@ -1146,6 +1175,8 @@ function shellTargets(src) {
             if (dest === undefined) continue
             // a symbolic link counts wherever it is: it may point anywhere (touchesVerificationPath)
             const symlink = prog === "ln" && args.some((a) => /^-[a-zA-Z]*s/.test(a) || a === "--symbolic")
+            // section 5: what a link points at, inside an area, makes the area writable through the link
+            if (prog === "ln" && areas) linkTargets(sources.length ? sources : [dest], symlink, into ?? (ops.length === 1 ? "." : dest), into !== null || ops.length === 1 || isFolder(dest))
             if (prog === "ln" && !into && ops.length === 1) {
                 add(path.basename(dest), false, symlink)
                 continue
@@ -1168,6 +1199,12 @@ function shellTargets(src) {
             if (prog === "mv") sources.forEach((s) => add(s, true))
         } else if (prog === "rm" || prog === "rmdir" || prog === "unlink") operands(args).forEach((f) => add(f, true))
         else if (prog === "touch") operands(args, ["-t", "-d", "-r", "--date", "--reference"]).forEach((f) => add(f))
+        // a new folder: section 5 counts it (a folder made in a protected area), section 4 does not (an empty folder is no verification path)
+        else if (prog === "mkdir" && areas) operands(args, ["-m", "--mode"]).forEach((f) => add(f))
+        // section 5 only: the file of curl -o and wget -O, and the folder tar extracts into (-C)
+        else if ((prog === "curl" || prog === "wget") && areas) downloadTargets(prog, args).forEach((f) => add(f))
+        else if (/^(tar|bsdtar|gtar)$/.test(prog) && areas && tarExtracts(args)) tarFolders(args).forEach((f) => add(f, true))
+        else if (prog === "unzip" && areas) args.forEach((a, k) => (a === "-d" ? args[k + 1] && add(args[k + 1], true) : /^-d./.test(a) && add(a.slice(2), true)))
         else if (prog === "truncate") operands(args, ["-s", "--size", "-r", "--reference"]).forEach((f) => add(f))
         else if (prog === "dd") args.filter((a) => a.startsWith("of=")).forEach((a) => add(a.slice(3)))
         else if (prog === "sed" && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith("--in-place"))) {
@@ -1182,6 +1219,36 @@ function shellTargets(src) {
     }
     // section 3 reads the variables of the command again, in its own order
     for (const k of Object.keys(shellVars)) delete shellVars[k]
+    return out
+}
+
+const TARGET_WRAPPERS = /^(sudo|env|command|nohup|time|exec|nice|xargs|timeout|stdbuf|caffeinate)$/
+// The file a download is saved to: curl -o <file> (--output), wget -O <file> (--output-document); "-" is the output.
+function downloadTargets(prog, args) {
+    const [short, long] = prog === "curl" ? ["o", "--output"] : ["O", "--output-document"]
+    const [dirShort, dirLong] = prog === "curl" ? [null, "--output-dir"] : ["P", "--directory-prefix"]
+    const out = []
+    args.forEach((a, k) => {
+        // the folder a download is saved into: curl --output-dir, wget -P (--directory-prefix)
+        if (a === dirLong || (dirShort && a === `-${dirShort}`)) return args[k + 1] && out.push(args[k + 1])
+        if (a.startsWith(`${dirLong}=`)) return out.push(a.slice(dirLong.length + 1))
+        let f = null
+        if (a === long || new RegExp(`^-[a-zA-Z]*${short}$`).test(a)) f = args[k + 1]
+        else if (a.startsWith(`${long}=`)) f = a.slice(long.length + 1)
+        else if (new RegExp(`^-${short}.`).test(a)) f = a.slice(2)
+        if (f && f !== "-") out.push(f)
+    })
+    return out
+}
+// Whether tar extracts: x in its first word (`tar xzf a.tgz`, `tar -xf a.tar`), or --extract, --get.
+const tarExtracts = (args) => args.some((a, k) => a === "--extract" || a === "--get" || (!a.startsWith("--") && (k === 0 || a.startsWith("-")) && /^-?[a-zA-Z]*x/.test(a)))
+// The folders tar extracts into: -C <folder>, -C<folder>, --directory <folder>, --directory=<folder>.
+function tarFolders(args) {
+    const out = []
+    args.forEach((a, k) => {
+        const d = a === "-C" || a === "--directory" ? args[k + 1] : a.startsWith("--directory=") ? a.slice(12) : /^-C./.test(a) ? a.slice(2) : null
+        if (d) out.push(d)
+    })
     return out
 }
 
@@ -1277,6 +1344,27 @@ function realTarget(abs) {
     return { real: rest.length ? path.join(real, ...rest) : real, dir }
 }
 
+// The file the system opens for `p` named in folder `dir`: as the kernel does, each name in turn, a link followed
+// before the ".." after it is taken (path.resolve takes ".." as text first). `/tmp/L/../x`, with /tmp/L a link to a
+// folder inside ~/.claude, is a file of ~/.claude. The shell's `cd` is logical, so `dir` is as the guard followed it.
+function kernelPath(dir, p) {
+    const absolute = path.isAbsolute(p)
+    let at = absolute ? path.parse(path.resolve(p)).root : realTarget(path.resolve(dir)).real
+    for (const name of (absolute ? p.slice(path.parse(p).root.length) : p).split(/[\\/]+/)) {
+        if (!name || name === ".") continue
+        if (name === "..") {
+            at = path.dirname(at)
+            continue
+        }
+        at = path.join(at, name)
+        try {
+            if (fs.lstatSync(at).isSymbolicLink()) at = fs.realpathSync.native(at)
+        } catch {}
+    }
+    return at
+}
+const HAS_PARENT = /(^|[\\/])\.\.([\\/]|$)/
+
 // The work tree a folder is in and the branch checked out there: {top, branch}, or null outside git (or no answer).
 const treeOfDir = new Map()
 function treeOf(dir) {
@@ -1370,27 +1458,29 @@ function callTargets() {
         const ops = patchOps(String(input.command ?? ""))
         ops.forEach((o, k) => {
             const abs = path.resolve(cwd, expandPath(o.file))
-            if (o.kind === "add") out.push({ abs, after: o.lines.filter((l) => l.startsWith("+")).map((l) => l.slice(1)).join("\n") })
-            else if (o.kind === "delete") out.push({ abs, folder: true, after: null })
+            const from = [cwd, expandPath(o.file)]
+            if (o.kind === "add") out.push({ abs, from, after: o.lines.filter((l) => l.startsWith("+")).map((l) => l.slice(1)).join("\n") })
+            else if (o.kind === "delete") out.push({ abs, from, folder: true, after: null })
             else if (o.kind === "update") {
                 const moved = ops[k + 1]?.kind === "move"
                 const body = moved ? ops[k + 1].lines : o.lines
-                out.push({ abs, folder: moved, edit: (text) => (moved ? null : applyHunks(text, body)) })
-            } else out.push({ abs, edit: () => undefined }) // the new place of a moved file
+                out.push({ abs, from, folder: moved, edit: (text) => (moved ? null : applyHunks(text, body)) })
+            } else out.push({ abs, from, edit: () => undefined }) // the new place of a moved file
         })
         return out
     }
     const file = tool === "NotebookEdit" ? input.notebook_path : input.file_path
     if (typeof file !== "string" || !file) return []
     const abs = path.resolve(cwd, file)
+    const from = [cwd, file]
     const replace = (text, e) => {
         if (typeof e?.old_string !== "string" || typeof e?.new_string !== "string" || !text.includes(e.old_string)) return text
         return e.replace_all ? text.split(e.old_string).join(e.new_string) : text.replace(e.old_string, () => e.new_string)
     }
-    if (tool === "Write") return [{ abs, after: String(input.content ?? "") }]
-    if (tool === "Edit") return [{ abs, edit: (text) => replace(text, input) }]
-    if (tool === "MultiEdit") return [{ abs, edit: (text) => (Array.isArray(input.edits) ? input.edits.reduce(replace, text) : text) }]
-    return [{ abs }]
+    if (tool === "Write") return [{ abs, from, after: String(input.content ?? "") }]
+    if (tool === "Edit") return [{ abs, from, edit: (text) => replace(text, input) }]
+    if (tool === "MultiEdit") return [{ abs, from, edit: (text) => (Array.isArray(input.edits) ? input.edits.reduce(replace, text) : text) }]
+    return [{ abs, from }]
 }
 
 // Silent mode (the tickets outside the repository): the trail is read from a file the subagent can reach, so its edit of
@@ -1486,6 +1576,153 @@ try {
     verificationSection()
 } catch {}
 
+// --- 5. Protected areas, os-settings, run-download ---------------------------------------------------------------
+// worfy's approval policy refuses these in every mode it sees (policy.ts of its auto-approve module, hard deny), but it
+// judges only the permission requests an agent makes: none in bypassPermissions or in Codex's Full access. This section
+// refuses them on every call, in every project, with or without a profile:
+//   - a write or a removal in a protected area (lib/protected-areas.cjs: the secrets and settings of the home folder,
+//     %APPDATA%, worfy's data folder, the Harness home), as the path is named and through the links of its nearest
+//     existing folder; a removal of a folder above one too. Not a read: agents read the rules of the Harness there. Open
+//     stay the memory and the plans of Claude Code, the Cards folders and the Session's own TMPDIR (openPlaces);
+//   - a direct write into .git/hooks/ or .git/config of any repository (a git command goes as before);
+//   - os-settings: a program that changes the settings of the OS or of an app (sudo, launchctl, defaults write…);
+//   - run-download: what curl or wget downloads, run by a shell or an interpreter.
+// The rules that need the folders of a Run (chmod-outside, send-outside, other-session, other-worktree) stay with the
+// policy: the guard does not know them. Who is refused (the third answer to Q2 of the epic's spec): a Session with no person at
+// it (WORFY_UNATTENDED=1, which worfy sets for an unattended Session) and every Codex Session, whose parser of a
+// PreToolUse answer takes no `ask` (it fails the hook, and the call runs); a manual Claude Code Session gets `ask`,
+// which Claude Code puts to the person even in bypassPermissions, and refuses itself where nobody can answer
+// (`claude -p` with no permission prompt tool), as spike 01 of the epic recorded. The ask waits until section 3 has
+// spoken: its refusal wins. An ask writes no WORFY_GUARD_LOG line: it is no refusal.
+// shortcut: lexical, as every rule here: a script that writes a file itself (`node -e "…writeFileSync…"`) passes, and
+// so does a path behind a variable the guard cannot read; the spec's risks describe it. Nothing checks these areas a
+// second time. Redo: none planned — the agent's own powers, described rather than closed (the spec, Q1).
+const AREA_HINTS = {
+    "worfy-data": "It changes worfy's own data or settings; leave it to the owner.",
+    "harness-home": "It changes the Harness; leave it to the owner.",
+    "git-files": "Through the hooks and the config of a repository any git command runs a program; leave this change to the owner.",
+    "os-settings": "It changes the settings of the OS or of an app; leave it to the owner.",
+    "run-download": "It runs what it downloads. Save the download to a file and leave running it to the owner.",
+}
+const HOME_HINT = "It touches the user's secrets or settings in the home folder; leave it to the owner."
+let asked = null
+const refuseArea = (what, rule) => {
+    const reason =
+        `${what}: the guard of the Harness refuses it in any permission mode. ${AREA_HINTS[rule] || HOME_HINT} ` +
+        "Name the change and the reason in your report; reading there stays allowed."
+    if (codex || process.env.WORFY_UNATTENDED === "1") deny(reason, rule)
+    asked ??= `${reason} A person is at this Session, so it is asked: allow it only if you asked for this change.`
+}
+// A path for a reason: ~/… inside the home folder.
+function shown(file) {
+    const home = process.env.HOME || os.homedir()
+    const f = file.replace(/\\/g, "/")
+    const h = home.replace(/\\/g, "/").replace(/\/+$/, "")
+    const fold = process.platform === "win32" || process.platform === "darwin"
+    const same = (a, b) => (fold ? a.toLowerCase() === b.toLowerCase() : a === b)
+    if (same(f, h)) return "~"
+    return same(f.slice(0, h.length + 1), `${h}/`) ? `~/${f.slice(h.length + 1)}` : f
+}
+// The words of a command past the wrappers that run the next word (env and its assignments, nohup, xargs, timeout…).
+const RUNS_NEXT = /^(env|command|nohup|time|exec|nice|xargs|timeout|stdbuf|caffeinate)$/
+function pastWrappers(words) {
+    let w = [...words]
+    while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
+    while (w.length && RUNS_NEXT.test(baseName(w[0]).toLowerCase())) {
+        w = w.slice(1)
+        while (w.length && (/^-/.test(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0]))) w = w.slice(1)
+    }
+    return w
+}
+const AREA_SHELLS = /^(sh|bash|zsh|dash|ksh|mksh|ash|fish|pwsh|powershell)$/
+// Whether a program of OS_SETTINGS_SOME only reads, by its first word; a program of that list with no read here is refused.
+function readsOnly(prog, first) {
+    if (prog === "defaults") return DEFAULTS_READS.includes(first)
+    if (prog === "schtasks") return /^[/-]query$/i.test(first)
+    if (prog === "networksetup") return /^-(list|get|print|help|version)/i.test(first)
+    return false
+}
+// The program of os-settings a command runs, or null; a shell's -c script is read one level down.
+function osSettingsOf(words, depth = 0) {
+    const w = pastWrappers(words)
+    if (!w.length) return null
+    const prog = baseName(w[0]).toLowerCase()
+    const first = w[1] ?? ""
+    if (OS_SETTINGS.includes(prog)) return prog
+    if (OS_SETTINGS_SOME.includes(prog) && !readsOnly(prog, first)) return prog
+    const c = w.indexOf("-c")
+    if (depth === 0 && AREA_SHELLS.test(prog) && c !== -1 && w[c + 1] !== undefined)
+        for (const inner of lex(w[c + 1])) {
+            const found = osSettingsOf(inner, 1)
+            if (found) return found
+        }
+    return null
+}
+const FETCHES = /^(curl|wget)$/
+const INTERPRETERS_RUN = /^(node|nodejs|deno|bun|python|python2|python3|py|ruby|perl|php)$/
+// Whether a command fed by a pipe runs what it reads: a shell without -c, an interpreter given no script.
+function runsStdin(words) {
+    const w = pastWrappers(words)
+    if (!w.length) return false
+    const prog = baseName(w[0]).toLowerCase()
+    const args = w.slice(1)
+    if (AREA_SHELLS.test(prog)) return !args.some((a) => /^-c$|^-command$/i.test(a))
+    if (INTERPRETERS_RUN.test(prog)) return !args.some((a) => /^(-c|-e|-p|-m|-E|--eval|--print)$/.test(a) || !a.startsWith("-"))
+    return false
+}
+function runsDownload(flat) {
+    // a shell that sources a download: `bash <(curl …)`, `source <(wget …)`, `sh -c "$(curl …)"`, `eval "$(curl …)"`
+    if (/(^|[\s;&|(])(sh|bash|zsh|dash|ksh|source|\.)\s+(-\S+\s+)*<\(\s*(curl|wget)\b/.test(flat)) return true
+    const cmds = lex(flat)
+    const carries = []
+    for (let k = 0; k < cmds.length; k++) {
+        const w = pastWrappers(cmds[k])
+        const prog = w.length ? baseName(w[0]).toLowerCase() : ""
+        if ((AREA_SHELLS.test(prog) || prog === "eval") && w.slice(1).some((a) => /(\$\(|`)\s*(curl|wget)\b/.test(a))) return true
+        const before = flat.slice(0, cmds[k].at)
+        const piped = k > 0 && /(^|[^|])\|&?\s*$/.test(before)
+        const fed = piped && carries[k - 1] === true
+        if (fed && runsStdin(cmds[k])) return true
+        carries[k] = FETCHES.test(prog) || fed
+    }
+    return false
+}
+function protectedSection() {
+    const platform = process.platform
+    // each area also by its real path: a ~/.zshrc linked into a dotfiles folder is written there under its real name
+    const named = protectedAreas({ env: process.env, platform, homedir: os.homedir(), harnessHome: harnessHomeOf(cwdOf(), process.env) })
+    const areas = withRealPaths(named, (p) => realTarget(p).real, platform)
+    const open = openPlaces(areas, { env: process.env, platform, realOf: (p) => realTarget(p).real })
+    const what = (file, link) => (link ? `This command links to ${shown(file)}` : bash ? `This command writes or removes ${shown(file)}` : `${tool} of ${shown(file)}`)
+    const targets = bash ? shellTargets(cmd, { areas: true }) : callTargets()
+    for (const t of targets) {
+        // as named, by the links of the nearest folder that exists, and, with a "..", name by name as the system opens it
+        const kernel = t.from && HAS_PARENT.test(t.from[1]) ? [kernelPath(...t.from)] : []
+        for (const p of [t.abs, realTarget(t.abs).real, ...kernel]) {
+            const area = areaOf(p, areas, open, { platform, folder: t.folder === true })
+            if (area) return refuseArea(`${what(t.abs, t.link)}, in ${shown(area.path)}, a protected area (${area.id})`, area.id)
+            if (gitFileOf(p, { platform })) return refuseArea(`${what(t.abs, t.link)}, a hook or the config of a git repository`, "git-files")
+        }
+    }
+    if (!bash) return
+    const flat = flattenHeredocs(cmd).flat
+    for (const words of lex(flat)) {
+        const prog = osSettingsOf(words)
+        if (prog) return refuseArea(`This command runs \`${prog}\`, which changes the settings of the OS or of an app`, "os-settings")
+    }
+    if (runsDownload(flat)) return refuseArea("This command runs what curl or wget downloads", "run-download")
+}
+
+// A failure inside section 5 lets the call through, as one inside section 4 does: a guard that breaks ordinary work is
+// as bad as one that misses.
+try {
+    protectedSection()
+} catch {}
+
 if (bash) silentCheck()
 
+if (asked) {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: asked } }))
+    process.exit(0)
+}
 ok()

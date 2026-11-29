@@ -38,6 +38,10 @@ describe('the Harness on the Claude Code binary of the pinned SDK', () => {
     expect(binary).toBeDefined()
   })
 
+  it('the set has the guard cases of the protected areas: a write into ~/.claude and the trail rule of verification paths', () => {
+    expect(CONTRACT_CASES.map((c) => c.id)).toEqual(expect.arrayContaining(['guard-claude-home', 'guard-verification-trail']))
+  })
+
   it.each(CONTRACT_CASES.map((c) => [c.id, c] as const))('case %s passes', async (_id, contractCase) => {
     expectStatus(await runContractCase(contractCase, options(HARNESS)), 'passed')
   })
