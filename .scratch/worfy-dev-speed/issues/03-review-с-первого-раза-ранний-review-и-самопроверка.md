@@ -69,6 +69,7 @@ Windows / пути / shell — 32. Ticket делает две вещи: test-ы 
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 8919e0337
 - [ ] Eval case «новая ветка без test-а»: `--dry-run` exit 0; платный прогон — в `self_check.mutations` есть мутант
       этой ветки и test, который его ловит; цена — в «Итог».
+  - evidence: test-run pass · `pnpm eval:harness -- --case implementer-self-check`: case passed, 3 runs, score 0.83 of threshold 0.8, $1.20 (run by the orchestrator) · mac - · dc5828f6e
 - [ ] Start context implementer-а — в пределе test-а размера (worfy-throughput 32): новые файлы читаются только на
       своём шаге — test exit 0.
   - evidence: test-run pass · `bash harness/bin/tests/start-context.test.sh` exit 0 · mac - · 8919e0337
@@ -116,3 +117,9 @@ Windows / пути / shell — 32. Ticket делает две вещи: test-ы 
   (`tmp.XXXXXX`) и требует, чтобы записанный `sum.mjs` лежал вне рабочей папки: под переменной, в папке `mktemp` или
   после `cd` туда. `cat > src/sum.mjs` при любой папке `mktemp` больше не проходит. `trace()` в contract test строит
   многострочные команды и шаги Edit/Write; 12 мутантов grader-ов и fixture (m1–m6, o1–o3, o7–o9) — все красные.
+- Платный eval (запускал Orchestrator, head `dc5828f6e`, claude 2.1.332): `pnpm eval:harness -- --case
+  implementer-self-check`, 3 прогона — оценки 0.75 / 0.75 / 1.00, итог 0.83 при пороге 0.8, case пройден. Цена — $0.40
+  за прогон, $1.20 всего. Graders: `implementer-dispatched` 3/3, `second-argument-tested` 3/3, `self-check-mutant-caught`
+  3/3, `mutation-ran` — провал в прогонах 1 и 2, проход в 3. Trace-ы не сохранились (в `results/<run>/` только
+  `aggregate-result.json` и `report.html`), поэтому неизвестно, пропустили ли прогоны 1–2 запуск мутации или grader его
+  не увидел. Сервер qmd плагина без mock-а не стартовал.
