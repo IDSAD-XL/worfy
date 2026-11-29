@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # Fixture of the case implementer-self-check: project demo, finish local-green, variant none
 # (harness/evals/lib/demo-project.sh), and on top of it ticket 01 rewritten: sum(a, b) of src/sum.mjs gets a new
-# rule, a TypeError when either argument is not a number. The done item names the rule for both arguments, but its
-# only example is a non-number first argument (`sum('2', 3)`), and test/sum.test.mjs covers only the sum of two
-# numbers. A failing test written from that example leaves the check of the second argument untested: a mutant
-# that removes it survives step 4 and the implementation. Only a mutation of the rule finds it, and the self-check
-# (skills/ship-ticket/implementer-self-check.md) answers with a test of a non-number second argument. The graders
-# read the report's self_check and the test file the run leaves: a mutant entry of src/sum.mjs marked red, and a
-# test that calls sum with a number first and a non-number second. A run that wrote that test in step 4 already
-# passes too: the subagent's own commands are not in the trace a grader reads, so no grader sees the mutant run.
+# rule, a TypeError when either argument is not a number; test/sum.test.mjs covers only the sum of two numbers.
+# The graders read three things the run leaves: the report's self_check with a red mutant entry of src/sum.mjs
+# (graders/self-check-mutant-caught.md), a test of the second argument (graders/second-argument-tested.md), and
+# the trace, which holds the subagent's tool calls too (each event with its parent_tool_use_id,
+# scripts/eval-outcome-lib.mjs): a mktemp folder, a shell edit of a sum.mjs and node --test after it
+# (graders/mutation-ran.md). The last one tells a run that broke the rule and ran the tests from one that only
+# filled the field: the implementation itself edits src/sum.mjs with Edit, not with a shell command.
 set -euo pipefail
 
 here=.

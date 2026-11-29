@@ -103,3 +103,10 @@ Windows / пути / shell — 32. Ticket делает две вещи: test-ы 
   (смешанный отчёт из verdict-а не проходит, чистый проходит); в fixture пример пункта даёт только первый аргумент,
   и новый grader ждёт test с не-числом во втором. Самопроверка в каждом круге доработки, второй gate fast назван
   исключением step 5, без `origin` — commit без push. 28 мутантов текстов — все красные.
+- Круг review 2 (REJECTED, три пункта `med`): grader `mutation-ran.md` (`target: trace`, в trace есть команды
+  Subagent-а) видит запуск мутации — папку `mktemp`, запись `sum.mjs` shell-командой (`sed -i`, `perl -i`, запись
+  через `node -e` или python, `cat >`, `tee`) и `node --test` после неё; `sed -n` не считается. Grader второго аргумента
+  принимает `sum(2)` и вызов с переменной. Проверка разделов `self_check` слита с grader-ом мутанта: graders четыре,
+  и при пороге 0.8 провал любого — провал case. Новый contract test `test/contract/harness-evals-self-check.test.ts`
+  гоняет regex каждого grader-а на синтетических отчётах, test-файлах и trace и закрепляет пункт ticket-а fixture;
+  9 мутантов grader-ов и fixture (o1–o3 из verdict-а и ещё 6) — все красные.
