@@ -117,7 +117,7 @@ describe('harness/evals: implementer-self-check', () => {
       // An Edit or a Write of the copy in the mktemp folder, then the tests there.
       [`D=$(mktemp -d) && cp -R src test package.json ${tmpCopy}/`, { tool: 'Edit', file: `${tmpCopy}/src/sum.mjs` }, `cd ${tmpCopy} && node --test`],
       ['mktemp -d', { tool: 'Write', file: '/tmp/tmp.Zz9Yy8Xx/src/sum.mjs' }, 'cd /tmp/tmp.Zz9Yy8Xx && node --test'],
-      ['mktemp -d', { tool: 'Edit', file: 'C:\\Users\\me\\AppData\\Local\\Temp\\tmp.Qw3Er4Ty\\src\\sum.mjs' }, 'node --test'],
+      ['mktemp -d', { tool: 'Edit', file: 'D:\\Temp\\tmp.Qw3Er4Ty\\src\\sum.mjs' }, 'node --test'],
     ]
     for (const steps of passing) expect(trace(steps), JSON.stringify(steps)).toMatch(re)
     const failing: Step[][] = [
