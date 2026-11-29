@@ -265,7 +265,9 @@ expect "a file named config elsewhere under .git -> allow" allow "$(write "$R/.g
 
 # --- shell keywords: a command after if/then/else/do, in a { } group, after ! or time, in a function body ---------------
 for cmd in 'if true; then rm -rf ~/.claude/x; fi' 'while true; do echo x > ~/.claude/x; done' 'if false; then :; else touch ~/.ssh/x; fi' \
-    '{ rm -rf ~/.claude/x; }' '! rm -rf ~/.claude/x' 'time rm -rf ~/.claude/x' 'f() { rm -rf ~/.claude/x; }; f' 'function f { touch ~/.claude/x; }'; do
+    '{ rm -rf ~/.claude/x; }' '! rm -rf ~/.claude/x' 'time rm -rf ~/.claude/x' 'f() { rm -rf ~/.claude/x; }; f' 'function f { touch ~/.claude/x; }' \
+    'coproc rm -rf ~/.claude/x' 'coproc C { rm -rf ~/.claude/x; }' 'repeat 2 rm -rf ~/.claude/x' 'noglob rm -rf ~/.claude/x' 'nocorrect touch ~/.ssh/x' \
+    'if rm -rf ~/.claude/x; then :; fi' 'while rm -rf ~/.claude/x; do :; done' 'until touch ~/.ssh/x; do :; done' 'if false; then :; elif rm -rf ~/.claude/x; then :; fi'; do
     expect "a protected area past a shell keyword: $cmd -> deny" deny "$(bash_ "$cmd")"
 done
 

@@ -516,16 +516,20 @@ function flattenHeredocs(src) {
 }
 
 // The words of a command past the shell's reserved words that open a command inside a compound one: `if`, `then`,
-// `elif`, `else`, `while`, `until`, `do`, `!`, `{`, `time` with its -p, and `function <name>`. Each section judges
+// `elif`, `else`, `while`, `until`, `do`, `!`, `{`, `time` with its -p, `function <name>`, `coproc [<name> {]`, and zsh's
+// precommand words `noglob`, `nocorrect` and `repeat <N>`. Each section judges
 // `if true; then gh pr merge 1; fi`, `for x in 1; do rm -rf ~/.claude/x; done` and `f() { sudo true; }` by the command
 // itself, as it does that command alone. A quoted "if" (a program of that name) is taken as the keyword too: the
 // command past it is judged, which only refuses more.
-const OPENS_COMMAND = /^(if|then|elif|else|while|until|do|!|\{)$/
+const OPENS_COMMAND = /^(if|then|elif|else|while|until|do|!|\{|noglob|nocorrect)$/
 function pastKeywords(words) {
     let k = 0
     for (;;) {
         if (words[k] === "function" && k + 1 < words.length) k += 2
         else if (words[k] === "time") for (k++; words[k] === "-p"; ) k++
+        // `coproc NAME { … }` names the coprocess; `coproc cmd` runs cmd
+        else if (words[k] === "coproc") k += words[k + 2] === "{" ? 2 : 1
+        else if (words[k] === "repeat" && k + 1 < words.length) k += 2
         else if (OPENS_COMMAND.test(words[k] ?? "")) k++
         else break
     }
@@ -772,6 +776,8 @@ function ghApiRequest(args) {
     let input
     const fields = [] // [flag, "key=value"]
     const take = (flag, value) => {
+        // --input with no word after it: a process substitution (`--input <(jq …)`), which the lexer splits off
+        if (flag === "--input" && value === undefined) input = ""
         if (value === undefined) return
         if (flag === "--method") method = value.toUpperCase()
         else if (flag === "--input") input = value
@@ -1058,8 +1064,9 @@ function denial(rule) {
 const PATH_STEP = "Write the need into your report; the Orchestrator adds the path to the trail"
 // The fields of the profile the merge condition depends on: only the owner changes them (the Edit profile form, or a
 // terminal), never an agent's session.
-const MERGE_FIELDS = ["workflow.ci_check", "workflow.pipeline", "workflow.merge"]
-const guardedField = (f) => f === "verification" || f.startsWith("verification.") || f === "workflow" || MERGE_FIELDS.includes(f)
+// tickets.root: land --check takes a PR whose every path is inside it as documents only, ready with no review mark.
+const MERGE_FIELDS = ["workflow.ci_check", "workflow.pipeline", "workflow.merge", "tickets.root"]
+const guardedField = (f) => f === "verification" || f.startsWith("verification.") || f === "workflow" || f === "tickets" || MERGE_FIELDS.includes(f)
 // The time all the reads of this section share — bin/profile, git rev-parse, git symbolic-ref and the git calls of the
 // trail read — well inside the hook's limit with section 3's two tries after it (8 + 2 × 10 s of 30 s). A read that fails
 // or runs out of it counts as not answered: the call is let through, as when the hook itself fails (the spec's
@@ -1795,7 +1802,9 @@ if (bash) silentCheck()
 // a push is judged with the main branch git tells (origin/HEAD, else main and master).
 // shortcut: lexical, as every rule here: a script that runs gh or git itself (`node -e "…spawnSync('gh', …)"`), a
 // destination behind a variable the guard cannot read, a remote's own push refspecs (remote.<name>.push), the REST
-// contents API writing a file into the main branch and a token used past gh (curl) pass; the spec's risks name it. Redo:
+// contents API writing a file into the main branch and a token used past gh (curl) pass; the spec's risks name it. A
+// named pipe (FIFO) made by an earlier command (`mkfifo /tmp/q`, then `gh api graphql -F query=@/tmp/q & echo … >
+// /tmp/q`) makes the hook's own read of that file wait until the hook's time runs out, and the command then runs unchecked. Redo:
 // none planned — the agent's own powers, described rather than closed (the spec, Q1 and Q5).
 const LAND = process.env.CLAUDE_LAND_BIN || path.join(BIN, "land")
 // The time land --check gets: well inside the hook's limit with the reads before it. A test may shorten it, never
@@ -1932,7 +1941,25 @@ const gitOut = (dir, args) => {
 
 // gh pr merge: the flags that take a value (any other is a switch).
 const PR_MERGE_VALUES = new Set(["-R", "--repo", "-t", "--subject", "-b", "--body", "-F", "--body-file", "-A", "--author-email", "--match-head-commit"])
-function ghMerge(c, pushed, asks) {
+// What a gh call does to a PR that a later `gh pr merge` of the same command would merge past: a change of a PR's base
+// (`gh pr edit --base`, a REST write of `pulls/<N>` with a base field or a body), a REST write of a branch ref (the head
+// moves). null — neither.
+function ghMoves(c) {
+    const args = c.w.slice(1)
+    const words = args.filter((a) => !a.startsWith("-"))
+    if (words[0] === "pr" && words[1] === "edit" && args.some((a) => /^(--base|-B)(=|$)/.test(a) || /^-B./.test(a))) return "a change of the PR's base (gh pr edit --base)"
+    const k = args.indexOf("api")
+    if (k === -1) return null
+    const req = ghApiRequest(args.slice(k + 1))
+    if (!req) return null
+    const method = req.method || (req.fields.length || req.input !== undefined ? "POST" : "GET")
+    if (method === "GET" || method === "HEAD") return null
+    if (/^repos\/[^/]+\/[^/]+\/pulls\/[^/]+$/.test(req.p) && (req.input !== undefined || req.fields.some(([, kv]) => /^base=/.test(kv))))
+        return "a change of the PR's base (a REST write of the pull request)"
+    if (/^repos\/[^/]+\/[^/]+\/git\/refs\/heads\/.+$/.test(req.p)) return "a REST write of a branch (the head moves)"
+    return null
+}
+function ghMerge(c, moved, asks) {
     const args = c.w.slice(1)
     const pos = []
     const flags = new Set()
@@ -1992,15 +2019,16 @@ function ghMerge(c, pushed, asks) {
                 `Name the PR by its number: gh pr merge <N>, and it merges when \`land --check <N>\` says ready. ${LAND_STEP}.`,
             "merge-outside-land"
         )
+    // land and the base read see the PR as it is before the command runs, not after an earlier part of it
+    if (moved)
+        deny(
+            `${said} comes after ${moved} in the same command: land and the guard read the PR as it was before it, not as it merges. ` +
+                "Do them in separate commands: push or retarget, wait for CI on the PR as it is then, and leave the merge to land.",
+            "merge-outside-land"
+        )
     // a PR into another branch (the night branch of a night run) is not land's: only the rules above hold for it
     const base = prBase(url ? target : n, found.dir, repo)
     if (base !== null && !mainBranches(found.profile, found.dir).includes(base)) return
-    if (pushed)
-        deny(
-            `${said} comes after a git push in the same command: land would check the head the PR had before that push, not the one it merges. ` +
-                "Push and merge in separate commands: push, wait for CI on the new head, and leave the merge to land.",
-            "merge-outside-land"
-        )
     asks.push({ n, dir: found.dir, said })
 }
 
@@ -2053,7 +2081,7 @@ function askLand(asks) {
 // The GraphQL mutations that merge a PR or a branch, or switch auto-merge on.
 const MERGE_MUTATIONS = /\b(mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch)\b/
 // The commit statuses the merge condition reads: the marks of bin/ticket mark and the owner's mark of worfy.
-const MARK_CONTEXT = /^(review|deploy|owner|check\/.+)$/
+const MARK_CONTEXT = /^(review|deploy|owner|check\/.+)$/i
 const UNREAD_GRAPHQL = "a GraphQL request whose text the guard cannot read"
 function ghApiMerge(c, args) {
     const req = ghApiRequest(args)
@@ -2065,13 +2093,16 @@ function ghApiMerge(c, args) {
     // The texts of the request: field values, a @file or --input file, stdin (@-, --input -). null — a text the guard
     // cannot read, which it refuses: stdin from a pipe, or with neither an input redirection nor a heredoc; a file that
     // is not there, or that a command before this one names (it may write it first); a command substitution.
+    // The hook's own stdin is the call it judges, read already: /dev/stdin and /dev/fd/* of the hook say nothing of the
+    // command's; an empty text, a process substitution (`<(…)`, no file name left) are unread too.
     const file = (f) => {
+        if (f === "" || /^<\(|^\/dev\/(stdin|fd\/)|^\/proc\/self\/fd\//.test(f)) return [null]
         const abs = path.resolve(c.dir, expandPath(f))
         if (c.named.has(abs)) return [null]
         const t = fileText(f, c.dir)
-        return t.length ? t : [null]
+        return t.length && t[0].trim() !== "" ? t : [null]
     }
-    const stdin = () => (c.piped ? [null] : c.reads.length ? c.reads.flatMap(file) : c.bodies.length ? c.bodies : [null])
+    const stdin = () => (c.piped ? [null] : c.reads.length ? c.reads.flatMap(file) : c.bodies.length ? c.bodies.map((b) => (b.trim() === "" ? null : b)) : [null])
     // a shell variable the command set before is read as its value; any other stays as written, for the check to judge
     const resolve = (v) => (/`|\$\(/.test(v) ? null : v.replace(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g, (m, n) => (typeof c.vars[n] === "string" ? c.vars[n] : m)))
     const texts = (key) => {
@@ -2101,18 +2132,20 @@ function ghApiMerge(c, args) {
     else if (writes && /^repos\/[^/]+\/[^/]+\/merges$/.test(p)) [rule, what] = ["merge-api", "a merge of one branch into another through the REST API"]
     else if (writes && /^repos\/[^/]+\/[^/]+\/git\/refs\/heads\/.+$/.test(p)) [rule, what] = ["push-main", null]
     else if (writes && /^repos\/[^/]+\/[^/]+\/statuses\/[^/]+$/.test(p)) {
-        // the context: a field, else the --input payload's; none at all — GitHub's "default", which no rule reads
-        let ctx = texts("context")
-        if (!ctx.length && input !== undefined)
-            ctx = inputText().map((t) => {
-                if (t === null) return null
-                try {
-                    const v = JSON.parse(t.charCodeAt(0) === 0xfeff ? t.slice(1) : t)?.context
-                    return v === undefined ? undefined : typeof v === "string" ? v : null
-                } catch {
-                    return null
-                }
-            })
+        // the context: a field, or the --input payload's; none at all — GitHub's "default", which no rule reads
+        // with --input gh sends the fields in the query string and the body from the input: the body's context counts
+        const ctx =
+            input === undefined
+                ? texts("context")
+                : inputText().map((t) => {
+                      if (t === null) return null
+                      try {
+                          const v = JSON.parse(t.charCodeAt(0) === 0xfeff ? t.slice(1) : t)?.context
+                          return v === undefined ? undefined : typeof v === "string" ? v : null
+                      } catch {
+                          return null
+                      }
+                  })
         const bad = ctx.find((x) => x === null || (typeof x === "string" && (/[$`]/.test(x) || MARK_CONTEXT.test(x.trim()))))
         if (bad !== undefined)
             [rule, what] = ["status-marks", bad === null || /[$`]/.test(bad) ? "a commit status whose context the guard cannot read" : `the commit status ${bad.trim()}`]
@@ -2294,16 +2327,19 @@ function mergeSection() {
     if (!bash) return
     if (process.env.CLAUDE_GUARD_MERGE_THROW === "1") throw new Error("CLAUDE_GUARD_MERGE_THROW is set (a test of the failure path)")
     const asks = []
-    let pushed = false
+    // what an earlier part of the command did to a PR: a git push, a change of a base, a REST write of a branch
+    let moved = null
     for (const c of mergeCalls(cmd, cwdOf(), {}, [], [])) {
         if (c.prog === "git") {
             const push = gitPush(c)
             if (push) {
-                pushed = true
+                moved = "a git push"
                 judgePush(push, c)
             }
-        } else if (c.prog === "gh") ghMerge(c, pushed, asks)
-        else ticketOwnerMark(c)
+        } else if (c.prog === "gh") {
+            ghMerge(c, moved, asks)
+            moved ??= ghMoves(c)
+        } else ticketOwnerMark(c)
     }
     askLand(asks)
 }

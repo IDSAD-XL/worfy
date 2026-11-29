@@ -101,7 +101,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
 
 - Сначала падающий test: `harness/hooks/tests/guard-merge.test.sh` на старом guard-е — 95 из 133 case-ов красные,
   первый — «gh pr merge 1 --admin in a Full project -> deny»: guard пропускал (`allow`). После правки — 141 из 141
-  зелёные; после review round 1 — 202 из 202.
+  зелёные; после review round 1 — 202 из 202, после round 2 — 235 из 235.
 - Новый раздел 6 `harness/hooks/guard.mjs` — в каждом Project-е с Profile-ем, в любом permission mode, для любой Session
   (главная, Subagent, Codex). Без Profile-а молчит; Profile, который не читается, — отказ merge и записи статуса (для
   merge guard закрыт), а push судится по main branch, которую называет git (`origin/HEAD`, иначе `main` и `master`).
@@ -168,25 +168,100 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
     отказ «not ready» без «run land»; слова новых правил в `src/shared/autopilot/guard-deny.ts`.
   - skill `gate-queue`: merge после rebase теперь ждёт `land --check` «готов» на новом head — CI check и `review` на нём
     должны появиться заново (одно предложение в `SKILL.md`). Не blocker: ни один Profile не задаёт `cross_machine_gate`.
-  - Mutation testing после round 1 (своё, каждая мутация — в своей копии `harness/`, `HOOKS_DIR`): 37 мутаций, все
-    красные. Выжившая с первого прогона — `c.piped` (stdin из pipe при heredoc другой команды) — убита новым case-ом.
-    | мутация (правило снято) | test | красных case-ов |
-    |---|---|---|
-    | `merge-flag` (`--admin`/`--auto`) | guard-merge | 45 |
-    | `merge-by-people` | guard-merge | 2 |
-    | batch: Subagent | guard-merge | 1 |
-    | base не main → без `land`; base неизвестна → как main | guard-merge | 2; 2 |
-    | merge после push; merge без номера | guard-merge | 1; 4 |
-    | `land` exit 0 → пропуск; exit 1 → «not ready»; `left <= 0`; нет `land` | guard-merge | 9; 1; 1; 1 |
-    | исправление для `workflow.ci_check`; catch раздела; `--help` | guard-merge | 1; 1; 1 |
-    | GraphQL `mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch` | guard-merge | 4; 2; 1; 1 |
-    | REST `…/pulls/N/merge`, `…/merges`, `git/refs/heads`, `statuses` | guard-merge | 5; 1; 2; 15 |
-    | нечитаемый GraphQL; stdin из pipe; файл, названный раньше; подстановка переменных | guard-merge | 6; 1; 1; 4 |
-    | `push-all`, `push-force`, `push-main`, `--branches`, сокращения, `--tags` | guard-merge | 8; 7; 22; 2; 5; 2 |
-    | `ticket mark … owner`; context `owner` | guard-merge | 2; 4 |
-    | `pastKeywords` | guard-merge; guard-areas; guard-verification | 14; 13; 4 |
+  - Mutation testing после round 2 (настоящий прогон, `node_modules/.hg05/mut.mjs`; каждая мутация одна, в своей копии
+    `harness/`, test-файл этой копии; 4 копии параллельно): 69 мутаций, 67 красных, 2 зелёных —
+    обе эквивалентные. «time» в guard-merge: раздел 6 снимает `time` ещё в `pastWrappers` (RUNS_NEXT) — та же мутация
+    красная в guard-verification (раздел 4, `time -p ticket mark`). «/dev/stdin, /dev/fd, <(»: stdin hook-а уже прочитан до
+    конца, `/dev/stdin` и `/dev/fd/0` дают пустой текст, его отказывает правило «пустой текст»; проверка пути остаётся,
+    чтобы hook не читал чужой дескриптор. Таблица round 1 (37 моих мутаций) не совпадала с прогоном reviewer-а: в ней не
+    было отдельных слов `OPENS_COMMAND`, `-R`, `$( … )`, `${ … }`, `=` в PUSH_VALUES и `verified()` — теперь есть.
+    | мутация (правило снято) | test | итог | красных case-ов |
+    |---|---|---|---|
+    | merge-by-people | guard-merge | красная | 2 |
+    | batch-subagent | guard-merge | красная | 1 |
+    | merge-flag | guard-merge | красная | 55 |
+    | base-not-main | guard-merge | красная | 2 |
+    | base-unknown-as-main | guard-merge | красная | 2 |
+    | prBase -R | guard-merge | красная | 1 |
+    | moved (push/base/ref before the merge) | guard-merge | красная | 6 |
+    | ghMoves: pr edit --base | guard-merge | красная | 3 |
+    | ghMoves: REST pulls base | guard-merge | красная | 1 |
+    | ghMoves: REST refs | guard-merge | красная | 1 |
+    | land-ready | guard-merge | красная | 9 |
+    | no-number | guard-merge | красная | 4 |
+    | land-exit-1 | guard-merge | красная | 2 |
+    | no-land | guard-merge | красная | 2 |
+    | left<=0 | guard-merge | красная | 2 |
+    | ci_check-fix | guard-merge | красная | 2 |
+    | catch | guard-merge | красная | 1 |
+    | help | guard-merge | красная | 1 |
+    | enablePullRequestAutoMerge | guard-merge | красная | 2 |
+    | mergePullRequest | guard-merge | красная | 4 |
+    | enqueuePullRequest | guard-merge | красная | 1 |
+    | REST pulls/N/merge | guard-merge | красная | 5 |
+    | mergeBranch | guard-merge | красная | 1 |
+    | REST merges | guard-merge | красная | 1 |
+    | statuses | guard-merge | красная | 21 |
+    | REST git/refs | guard-merge | красная | 2 |
+    | context owner | guard-merge | красная | 5 |
+    | context case-insensitive | guard-merge | красная | 1 |
+    | GraphQL unread | guard-merge | красная | 13 |
+    | statuses: --input body, not the field | guard-merge | красная | 2 |
+    | stdin from a pipe | guard-merge | красная | 1 |
+    | file named earlier | guard-merge | красная | 1 |
+    | /dev/stdin, /dev/fd, <( | guard-merge | зелёная (эквивалентная) | 0 |
+    | --input with no word (process substitution) | guard-merge | красная | 2 |
+    | empty text | guard-merge | красная | 1 |
+    | resolve: variables | guard-merge | красная | 4 |
+    | resolve: $( ) | guard-merge | красная | 1 |
+    | unresolved: ${ } | guard-merge | красная | 1 |
+    | ticket mark owner | guard-merge | красная | 2 |
+    | push-all | guard-merge | красная | 8 |
+    | push-main | guard-merge | красная | 24 |
+    | push-force | guard-merge | красная | 7 |
+    | abbreviations | guard-merge | красная | 5 |
+    | --branches | guard-merge | красная | 2 |
+    | --tags | guard-merge | красная | 2 |
+    | PUSH_VALUES with = | guard-merge | красная | 1 |
+    | keyword then | guard-merge | красная | 4 |
+    | keyword if | guard-merge | красная | 1 |
+    | keyword while | guard-merge | красная | 1 |
+    | keyword elif | guard-merge | красная | 1 |
+    | keyword else | guard-merge | красная | 1 |
+    | keyword until | guard-merge | красная | 1 |
+    | keyword do | guard-merge | красная | 4 |
+    | keyword { | guard-merge | красная | 5 |
+    | keyword ! | guard-merge | красная | 1 |
+    | keyword noglob | guard-merge | красная | 2 |
+    | keyword nocorrect | guard-merge | красная | 2 |
+    | keyword coproc | guard-merge | красная | 2 |
+    | keyword function | guard-merge | красная | 1 |
+    | keyword time | guard-merge | зелёная (эквивалентная) | 0 |
+    | pastKeywords (sections 4, 5) | guard-areas | красная | 22 |
+    | pastKeywords (section 4) | guard-verification | красная | 5 |
+    | keyword repeat | guard-merge | красная | 2 |
+    | keyword coproc NAME { | guard-merge | красная | 2 |
+    | MERGE_FIELDS tickets.root | guard-verification | красная | 2 |
+    | land: documents only ready | land-verification | красная | 1 |
+    | land: documents only, ciGreen | land-verification | красная | 1 |
+    | land: documents only, verified() | land-verification | красная | 1 |
+    | keyword time (section 4) | guard-verification | красная | 1 |
   - Ручки только для test-ов: `CLAUDE_GUARD_HOOK_MS` сокращает срок hook-а (27 s), `CLAUDE_GUARD_MERGE_THROW=1` роняет
     раздел 6 (отказ `merge-outside-land` для merge); `spawnSync` больше не получает timeout 0.
+- Review round 2 (REJECTED), исправления (каждое — сначала красный case):
+  - Смена base или сдвиг head раньше merge в той же команде (`gh pr edit N --base main`, `-B`, `--base=`, REST-запись
+    `pulls/N` с полем `base` или телом, REST-запись `git/refs/heads/<ветка>`) — отказ `merge-outside-land`, как после
+    `git push`: `land` и чтение base видят PR до команды. Проверка стоит до чтения base.
+  - С `--input` context статуса читается из тела (gh шлёт поля в query string), поле `-f context=` не считается;
+    `--input <(…)` (лексер отрезает слово) — нечитаемо; context сравнивается без учёта регистра.
+  - Пустой текст, `/dev/stdin`, `/dev/fd/*`, `/proc/self/fd/*` — нечитаемы для GraphQL и статусов.
+  - `tickets.root` (и весь `tickets`) — в полях, которые `profile-set` агенту запрещён: от него зависит, какой PR
+    `land --check` считает документами.
+  - `pastKeywords`: `coproc` (и `coproc NAME { … }`), zsh `repeat N`, `noglob`, `nocorrect`.
+  - Case-ы на выжившие у reviewer-а мутации: условие после `if`/`elif`/`while`/`until`, `time -p ticket mark`, `-R` в
+    чтении base, `$( … )` и `${ … }` в GraphQL, `--push-option=x`, `verified()` для PR только с документами (PR дописывает
+    путь проверки в trail — ждёт отметку владельца).
+  - FIFO, подготовленный раньше в той же команде, записан в комментарий о лексических пределах guard-а.
 - Пределы (лексические, как во всём guard-е; описаны в комментарии раздела): скрипт, который сам зовёт `gh` или `git`
   (`node -e "…spawnSync('gh', …)"`), имя ветки за переменной, которую guard не прочёл, `remote.<name>.push`, REST
   contents API в main branch, токен мимо `gh` (`curl`).

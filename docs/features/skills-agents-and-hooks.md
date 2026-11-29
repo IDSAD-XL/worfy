@@ -352,8 +352,8 @@ not on the base branch yet are refused, with the next step: the need goes into t
 path to the trail. The main Session is not refused. A Subagent is told by `agent_id`: on Claude Code the main thread of a
 Session started with `--agent` has `agent_type` too. With the Tickets outside the repository (Silent mode) the trail is
 read from the Ticket file in the Workflow folder, and a Subagent's edit of a trail section there is refused. The same check
-refuses a Subagent's `ticket mark`, and `profile-set` of `verification.*`, `workflow.ci_check`, `workflow.pipeline` or
-`workflow.merge` from any agent Session: the owner changes those fields. The check is lexical: a script that writes a file
+refuses a Subagent's `ticket mark`, and `profile-set` of `verification.*`, `workflow.ci_check`, `workflow.pipeline`,
+`workflow.merge` or `tickets.root` (it decides which PR has documents only) from any agent Session: the owner changes those fields. The check is lexical: a script that writes a file
 itself passes, and `land` checks the PR's diff at merge.
 
 A work tree on a detached HEAD with no rebase in progress is a review tree: a Subagent there edits no verification path,
@@ -403,7 +403,8 @@ tell or does not answer within 18 s is refused with "run land" (for a merge the 
 only (every path inside the tickets root) is ready on the CI check alone, as `land` merges its own documents PR. A PR
 whose base is not the main branch — the night branch of `overnight-fix-loop` — is not `land`'s: the guard reads the base
 with `gh pr view <N> --json baseRefName` and does not ask `land` (no answer from `gh`: `land` is asked). A merge with no PR number, or
-after a `git push` in the same command, is refused too (`merge-outside-land`). Always refused: `gh pr merge --admin`
+after a `git push`, a change of the PR's base (`gh pr edit --base`, a REST write of the pull request) or a REST write of a
+branch in the same command, is refused too (`merge-outside-land`). Always refused: `gh pr merge --admin`
 and `--auto` (`merge-flag`); a merge through the REST API (`…/pulls/<N>/merge`, `…/merges`) or GraphQL
 (`mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch`) (`merge-api`); a push into the
 main branch (`worktree.base`) or its removal, also with no refspec from that branch, and a REST write of its ref
@@ -413,12 +414,14 @@ takes (`--mirr`) (`push-all`). `git push --tags` pushes no branch and goes on. A
 HEAD:<branch>`, goes on. A commit status `review`, `check/*`, `deploy` or `owner` written with `gh api …/statuses/<sha>`,
 and `ticket mark … owner`, are refused to every agent Session (`status-marks`): `ticket mark` writes the first ones, and
 only worfy writes `owner`, on the owner's click of Allow verification change ([Gate](gate-and-github.md)). A request body the guard
-cannot read — from a pipe, a shell variable it cannot resolve, a file that is not there or that the same command writes
-first — is refused for GraphQL and for a status. With `workflow.merge: null` (people merge) every agent's
+cannot read — from a pipe, `/dev/stdin` or `/dev/fd/*`, a process substitution, a shell variable it cannot resolve, a file
+that is empty, not there or written first by the same command — is refused for GraphQL and for a status; with `--input`
+the status's context is read from the body, which gh sends, not from a `-f context=` field. Contexts are compared in any
+case. With `workflow.merge: null` (people merge) every agent's
 `gh pr merge` is refused (`merge-by-people`); with `workflow.ci: batch` `land` is not asked: the main Session merges, a
 Subagent is refused, and the other rules hold. The check reads commands behind `env`, `timeout`, `xargs`, `sudo`, a
 shell's `-c` script, `eval` and `$( … )`, and past the shell's keywords (`if … then`, `for … do`, `{ … }`, `!`,
-`time`, a function body) — sections of the guard that judge paths and system settings read the same; it is lexical, so a script that runs `gh` or `git` itself passes. A folder
+`time`, `coproc`, a function body, and zsh's `noglob`, `nocorrect`, `repeat <N>`) — sections of the guard that judge paths and system settings read the same; it is lexical, so a script that runs `gh` or `git` itself passes. A folder
 in no Project is not checked; a Profile that cannot be read refuses a merge and a status write, and a push is judged
 by the main branch git names.
 

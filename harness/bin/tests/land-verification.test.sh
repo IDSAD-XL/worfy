@@ -261,6 +261,15 @@ echo '{"review":"pending"}' >"$GHD/status-$(head_of 1).json"
 echo '[{"id":1,"name":"ci-ok","status":"completed","conclusion":"failure","started_at":"2026-10-28T10:00:00Z","details_url":"https://github.com/o/r/actions/runs/4242/job/1"}]' >"$GHD/checks-$(head_of 1)"
 "$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
 [ "$rc" = 1 ] && grep -q '^#1 waits: ci-ok' "$W/out" && ok "check: documents only with a red CI check -> exit 1, it waits" || bad "check docs red ci: exit $rc: $(cat "$W/out" "$W/err")"
+# documents only, but the PR adds a verification path to a ticket's trail: the owner's mark still counts
+new_world check_docs_trail 1
+main_file "$TICKET" "$(ticket_text f1.txt)"
+git -C "$W/seed" checkout -q --detach main && ticket_text f1.txt "$VP" >"$W/seed/$TICKET" \
+    && git -C "$W/seed" add -A && git -C "$W/seed" commit -q -m "trail gains $VP" && git -C "$W/seed" push -q -f origin "HEAD:refs/pull/1/head" && git -C "$W/seed" checkout -q main
+green_ci
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 1 ] && grep -q "^#1 waits: the owner's mark: verification paths added to the trail of e 01" "$W/out" \
+    && ok "check: documents only that add a verification path to a trail -> exit 1, waits for the owner's mark" || bad "check docs trail: exit $rc: $(cat "$W/out" "$W/err")"
 new_world check_mixed 1
 pr_file 1 ".scratch/e/issues/09-note.md" "# 09: a note"
 green_ci
