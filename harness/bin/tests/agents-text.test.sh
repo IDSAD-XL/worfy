@@ -732,9 +732,10 @@ in_text "$STEP5" 'e2e files green.' && in_text "$STEP5" 'Put that line into `not
 # implementation; every implementer checks the three findings itself before the PR.
 IMPL_RAW="$ROOT/agents/implementer.md"
 ER_PTR="$(grep -F 'skills/ship-ticket/implementer-early-review.md` ' "$IMPL_RAW")"
-[[ "$ER_PTR" == 'Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-early-review.md` '* && "$ER_PTR" == *'`Early review: yes`'* ]] \
-    && ok "implementer: names implementer-early-review.md for a brief with Early review: yes" \
-    || bad "implementer: no Read line for implementer-early-review.md on 'Early review: yes' [$ER_PTR]"
+# A fresh agent after the early review gets `Early review: <verdict>`: it opens the same file, not step 1 again.
+[[ "$ER_PTR" == 'Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-early-review.md` '* && "$ER_PTR" == *'`Early review: yes`'* && "$ER_PTR" == *'`Early review: <verdict>`'* ]] \
+    && ok "implementer: names implementer-early-review.md for a brief with Early review: yes or Early review: <verdict>" \
+    || bad "implementer: no Read line for implementer-early-review.md on 'Early review: yes' and 'Early review: <verdict>' [$ER_PTR]"
 ORDER_RAW="$(awk '/^## Order/{s=1; next} s && /^## /{exit} s' "$IMPL_RAW")"
 STEP6_RAW="$(printf '%s\n' "$ORDER_RAW" | awk '/^6\. /{s=1} s && /^$/{exit} s')"
 printf '%s\n' "$STEP6_RAW" | grep -qF 'Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-self-check.md` before the PR, after gate fast.' \
@@ -757,6 +758,12 @@ The interface without the implementation: types, exports, function signatures, I
 red for the right reason — its assertion fails on the missing behaviour, not on a syntax error, a missing import or a wrong path.
 `EARLY: OK` — go on with the implementation
 `EARLY: REWORK: <items>` — fix the tests and the interface by those items first, commit, then the implementation. There is no second early round
+Without `origin` (`git remote get-url origin` fails: `local-green`, Silent mode) there is no push: the commit on the local branch is what the reviewer reads
+the usual JSON report with `pr` `null`
+in `claims` one claim per red test, with the item it covers and the failure line it gives now. No Evidence lines and no Code story yet.
+A new agent instead (the old one's report was more than 1 h old): its brief starts with `Early review: <verdict>` and names the branch, and you are that agent.
+skip steps 1–4 of the ticket skill (claim, base, numbers, failing test)
+never `git checkout -b`, the branch exists
 EOF
 # The self-check: three sections, at most 8 mutants, a copy outside the working tree, the report field.
 sc_heads="$(printf '%s\n' "$SC_TEXT" | grep '^## ' | tr '\n' '|')"
@@ -776,7 +783,28 @@ paths joined with `/` or cut with `split('/')`, `process.env.HOME` without `USER
 `{"where": "path:line", "how": "<what holds it on Windows>"}`
 an empty section is `[]` plus a line in `not_verified` that says why
 `minutes` is how long the whole self-check took
+when code other than a test changed, gate fast once more. That is the one exception to the rule of step 5, no second gate run after a green one.
+restore it from the saved copy, never with `git checkout`; `git status --porcelain` shows the file unchanged before you go on.
+A mutant you could not kill stays with `"red": false`, and `not_verified` names it with the reason.
+A `file:line` points at the line that says it, not at its neighbour; a number is the one the code uses.
+(`pwd -W`, `\` in paths, `.cmd` launchers), and text split on `\n` that may carry `\r\n`.
 EOF
+# The rework round runs the self-check again: the verifier rejects a report without self_check.
+in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'Before that push run the self-check again (`implementer-self-check.md`) on what the round changed: the report of every round carries its own `self_check`.' \
+    && ok "implementer-rework-round.md: every round runs the self-check and reports self_check" \
+    || bad "implementer-rework-round.md: no self-check in the rework round"
+# ship-ticket step 6 names the second gate run of the self-check.
+in_text "$(cat "$ROOT/skills/ship-ticket/SKILL.md")" 'An implementer agent runs only its own step 5: one gate fast. Its self-check follows, and may run it once more.' \
+    && ok "ship-ticket step 6: the self-check may run gate fast once more" || bad "ship-ticket step 6: no second gate run of the self-check"
+# The paragraphs moved out of implementer.md to keep its start context small: the guard's merge refusals and the lease.
+FIN_TEXT="$(cat "$ROOT/skills/ship-ticket/implementer-finish.md")"
+while IFS= read -r s; do
+    in_text "$FIN_TEXT" "$s" && ok "implementer-finish.md: '$s'" || bad "implementer-finish.md: no '$s'"
+done <<'FEOF'
+**The merge is not yours, in any finish.** The guard hook holds it in any permission mode
+refuses `gh pr merge` unless `land --check` calls the PR ready, `--admin` and `--auto`, a merge through the API, a push into the main branch, a force push without a lease
+After a rebase push your own branch with a lease: `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`.
+FEOF
 # The report: self_check in the JSON example and in implementer-report.md, early_review in implementer-report.md.
 got="$(jq -c '.self_check | keys' "$T/report.json" 2>&1)"
 [ "$got" = '["docs","minutes","mutations","windows"]' ] && ok "implementer: the JSON example carries self_check with its four keys" \
@@ -854,7 +882,7 @@ the Code story is a claim :: - **The Code story.** The story of the PR, `<ticket
 where the story is, by mode :: In Full mode it is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the Evidence lines, and the diff has none.
 what to check in the story :: Check three things: every statement of the story holds in the code; its fragments quote the PR's latest head (`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits 0); and no field gives a reason in place of `not recorded` (in a story in another language, its word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is invented.
 a wrong story statement weighs as a code defect :: A statement of the story that does not hold is a finding of the same weight as a defect in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
-one mutant of self_check repeated :: - **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy (the mutation rules above): break `where` as the entry says, run its `test`, and see it go red.
+one mutant of self_check repeated :: - **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red.
 what in self_check is unconfirmed :: A green run, a `where` that does not hold the rule, a report of `worfy:implementer` without `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
 the verdict line, literally :: The first line of the answer is the verdict, plain text exactly as written here: `VERIFIED`, or `REJECTED:` and the unconfirmed claims.
 the last message is the answer :: Your last message is the answer and nothing else: a remark on what the last command or read showed goes into a message before your last tool call, or nowhere, and never in front of the verdict.

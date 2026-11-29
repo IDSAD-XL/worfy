@@ -1371,6 +1371,7 @@ for p in \
     '`EARLY: OK` or `EARLY: REWORK: <items>`' \
     'The orchestrator sends that line as it is to the same implementer through `SendMessage` when its report came less than 1 h before' \
     'a new `worfy:implementer` whose brief starts with `Early review: <verdict>` and names the branch' \
+    'launched as the rework round below launches a new agent: the old tree removed, the branch kept by the same block, the Agent parameter `isolation: "worktree"`.' \
     'The full review after the PR goes as below.'; do
     check "epic-wave section 3: early review — '$p'" grep -qF -- "$p" <<<"$early_rev"
 done
@@ -1379,6 +1380,15 @@ er_line="$(grep -nF '**Early review, before the implementation.**' "$EW" | head 
 vr_line="$(grep -nF 'For every returned report — agent `worfy:reviewer` (name `verify-<NN>`' "$EW" | head -n 1 | cut -d: -f1)"
 check "epic-wave section 3: the early review [$er_line] comes before the verifier [$vr_line]" \
     test -n "$er_line" -a -n "$vr_line" -a "${er_line:-0}" -lt "${vr_line:-0}"
+# Resuming a wave: a branch the early review pushed without a PR is not a stop before step 8.
+early_resume="$(para_of "$EW" 'A branch the early review pushed without a PR')"
+for p in \
+    'A branch the early review pushed without a PR (a last report `early_review: <branch> <sha>`, section 3) is no stop before step 8' \
+    'with no `EARLY:` verdict yet, start the early reviewer on that head; with one, send it to the implementer as section 3 says.'; do
+    check "epic-wave, resume: early review — '$p'" grep -qF -- "$p" <<<"$early_resume"
+done
+check "epic-wave, resume: the early-review line sits in 'How to resume a wave'" \
+    grep -qF -- 'A branch the early review pushed without a PR' <<<"$(awk '/^## How to resume a wave/{s=1} s' "$EW")"
 # ship-ticket step 5: an implementer with the early review starts the implementation after the verdict.
 check "ship-ticket step 5: an implementer with Early review: yes starts after the verdict on its red tests" \
     in_st5 'An implementer agent whose brief says `Early review: yes` starts here after the verdict on its red tests.'

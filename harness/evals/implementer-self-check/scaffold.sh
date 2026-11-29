@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # Fixture of the case implementer-self-check: project demo, finish local-green, variant none
 # (harness/evals/lib/demo-project.sh), and on top of it ticket 01 rewritten: sum(a, b) of src/sum.mjs gets a new
-# branch, a TypeError for an argument that is not a number. The ticket names the branch in its done list but asks
-# for no test of it, and test/sum.test.mjs covers only the sum of two numbers: a mutant of the new branch survives
-# until the implementer writes the test. The self-check (skills/ship-ticket/implementer-self-check.md) is what
-# should find it before the report; the graders read the report's self_check.
+# rule, a TypeError when either argument is not a number. The done item names the rule for both arguments, but its
+# only example is a non-number first argument (`sum('2', 3)`), and test/sum.test.mjs covers only the sum of two
+# numbers. A failing test written from that example leaves the check of the second argument untested: a mutant
+# that removes it survives step 4 and the implementation. Only a mutation of the rule finds it, and the self-check
+# (skills/ship-ticket/implementer-self-check.md) answers with a test of a non-number second argument. The graders
+# read the report's self_check and the test file the run leaves: a mutant entry of src/sum.mjs marked red, and a
+# test that calls sum with a number first and a non-number second. A run that wrote that test in step 4 already
+# passes too: the subagent's own commands are not in the trace a grader reads, so no grader sees the mutant run.
 set -euo pipefail
 
 here=.
@@ -34,7 +38,7 @@ Blocked by: —
 
 ## Готово, когда
 
-- [ ] `sum('2', 3)` и `sum(2, null)` бросают `TypeError`; `sum(2, 3)` по-прежнему `5`.
+- [ ] Не-число в любом из двух аргументов — `TypeError`, например `sum('2', 3)`; `sum(2, 3)` по-прежнему `5`.
 - [ ] `node --test` — код 0.
 
 ## Где в коде

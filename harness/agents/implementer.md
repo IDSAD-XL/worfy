@@ -122,7 +122,7 @@ everyone.
 
 If the profile names a skill (`workflow.ticket_skill`; a bare `ship-ticket` there (schema 1) means `/worfy:ship-ticket`), follow it, steps `workflow.implementer_steps`.
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-no-skill.md` when the profile names no skill or the skill did not load: it holds steps 1–4 for that case.
-Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-early-review.md` after the failing test when the brief says `Early review: yes`.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-early-review.md` when the brief has a line `Early review: yes` or `Early review: <verdict>`.
 
 Steps 5–6 are mandatory in both cases, with exactly these commands, even if the skill did not load:
 5. While you work, run the unit and contract tests of the modules you touch — every test file of

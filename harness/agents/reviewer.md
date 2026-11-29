@@ -252,7 +252,7 @@ to check, not a fact. Read `not_verified` first: it names what the implementer d
   invented. A statement of the story that does not hold is a finding of the same weight as a defect
   in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
 - **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy
-  (the mutation rules above): break `where` as the entry says, run its `test`, and see it go red. A
+  (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red. A
   green run, a `where` that does not hold the rule, a report of `worfy:implementer` without
   `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
 

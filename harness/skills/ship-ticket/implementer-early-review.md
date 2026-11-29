@@ -16,7 +16,9 @@ rewrite after the PR.
 - Commit both on your branch, run the test files of the touched modules once (their exit codes go into
   `commands`; they are red, and that is expected here), and push the branch **without a PR**:
   `git push -u origin HEAD:<branch>`. A branch push starts no CI where CI runs on PRs and on the main
-  branch only; do not open a PR, and do not run gate fast now — it is red by design.
+  branch only; do not open a PR, and do not run gate fast now — it is red by design. Without `origin`
+  (`git remote get-url origin` fails: `local-green`, Silent mode) there is no push: the commit on the
+  local branch is what the reviewer reads, and `<sha>` below is its head.
 - Report and end your turn: the usual JSON report with `pr` `null`, the field
   `"early_review": "<branch> <sha>"` (the pushed head), and in `claims` one claim per red test, with
   the item it covers and the failure line it gives now. No Evidence lines and no Code story yet.
@@ -28,6 +30,8 @@ interface") and sends its first line to you through `SendMessage`:
 - `EARLY: REWORK: <items>` — fix the tests and the interface by those items first, commit, then the
   implementation. There is no second early round: the full review after the PR checks the fix.
 - A new agent instead (the old one's report was more than 1 h old): its brief starts with
-  `Early review: <verdict>` and names the branch. Check out that branch in your launch tree as the
-  rework round does (`implementer-rework-round.md`, the paragraph on the branch), skip steps 1–2
-  (claim, base) and go on by the verdict as above.
+  `Early review: <verdict>` and names the branch, and you are that agent. The claim and the red tests
+  are already on the branch: skip steps 1–4 of the ticket skill (claim, base, numbers, failing test).
+  Check out that branch in your launch tree as the rework round does (`implementer-rework-round.md`,
+  the paragraph on the branch; never `git checkout -b`, the branch exists) and go on by the verdict
+  as above.

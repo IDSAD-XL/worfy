@@ -6,7 +6,8 @@ what the code does not, a path that breaks on Windows. Each section ends in the 
 `self_check`; an empty section is `[]` plus a line in `not_verified` that says why (no new rule, no
 document changed, no path in the diff). Anything this check changes — a test, a document line, a path
 helper — is a change after the gate: run the test files of the touched module again, and when code
-other than a test changed, gate fast once more.
+other than a test changed, gate fast once more. That is the one exception to the rule of step 5, no
+second gate run after a green one.
 
 ## 1. Mutation of your own rules
 

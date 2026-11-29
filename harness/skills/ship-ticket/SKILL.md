@@ -172,7 +172,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-5-source.md` only to maintai
 
 ## 6. Checks — bare, with the exit code
 
-An implementer agent runs only its own step 5: one gate fast. Its self-check follows.
+An implementer agent runs only its own step 5: one gate fast. Its self-check follows, and may run it once more.
 
 ```bash
 <F commands.verify>; echo "EXIT=$?"

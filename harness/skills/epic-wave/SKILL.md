@@ -626,7 +626,9 @@ for the right reason, and is the interface the one the spec and the neighbouring
 first line is the verdict, `EARLY: OK` or `EARLY: REWORK: <items>`. The orchestrator sends that line
 as it is to the same implementer through `SendMessage` when its report came less than 1 h before (the
 rule of the rework round below); older — a new `worfy:implementer` whose brief starts with
-`Early review: <verdict>` and names the branch. The full review after the PR goes as below.
+`Early review: <verdict>` and names the branch, launched as the rework round below launches a new
+agent: the old tree removed, the branch kept by the same block, the Agent parameter `isolation:
+"worktree"`. The full review after the PR goes as below.
 
 **First the CI of the head.** With `pr-green-ci` and `agent-review` after `ci` the orchestrator waits for CI on the PR head with the CI wait block of section 4 before `review pending` and the verifier: the
 implementer does not wait for CI. The wait is one background command per PR — the CI wait block of
@@ -2197,7 +2199,9 @@ A ticket with `state: "work"` and no worktree (with `single` — no commits on i
 implementer never started: dispatch it again. A worktree without a PR — the implementer stopped
 before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live,
 else a fresh agent with `isolation: "worktree"`; a new agent in its own tree cannot check out a
-branch the old tree holds. An open PR — the ticket waits for
+branch the old tree holds. A branch the early review pushed without a PR (a last report
+`early_review: <branch> <sha>`, section 3) is no stop before step 8: with no `EARLY:` verdict yet,
+start the early reviewer on that head; with one, send it to the implementer as section 3 says. An open PR — the ticket waits for
 the gate (section 3); count rework rounds by the PR comments. A `NARROW:` comment means the narrow
 round has been given; the last `NARROW: VERIFIED` or `NARROW: REJECTED` is the ticket's verdict,
 and with no such verdict yet the narrow round's gate is ahead. A ticket marked `Risk: high` whose PR

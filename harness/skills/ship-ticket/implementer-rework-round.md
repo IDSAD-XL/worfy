@@ -22,4 +22,6 @@ Write that is refused is never written around (python, sed or a heredoc in Bash)
 it. Skip steps 1–2 of the ticket skill (claim,
 base): rebase onto the base first — `Head` is from before it — and name the head after that rebase
 in your PR comment (`local-green`: in your report). Fix the `Findings` (details in `Verifier
-report`), push to the same PR (`local-green`: no push).
+report`), push to the same PR (`local-green`: no push). Before that push run the self-check again
+(`implementer-self-check.md`) on what the round changed: the report of every round carries its own
+`self_check`.
