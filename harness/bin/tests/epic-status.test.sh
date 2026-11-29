@@ -400,6 +400,50 @@ is "multi-repo line: both PRs in file order and the release; the ticket counts o
 run cd "$M" --root "$MS" mr2
 is "multi-repo line: a bare PR, a package release and a tag, then the blocker" 0 '/to-tickets · mr2 0/2 · main · ticket 01 — A · PR #7 · waits for release @acme/lib@1.4.0, lib-v1.5.0 · waits for 02'
 
+# --- --manual-open: the manual items of done tickets that no person has checked yet ------
+# The list a weekly owner's check is built from (worfy-dev-speed 08). Two epics, so the order is by epic: zz/01
+# is done with one manual item open (needs mac stable), one manual item checked by owner-check pass and one
+# automated item open; zz/02 is done, its manual item is not ticked but has an owner-check pass line; zz/03 is
+# claimed with an open manual item; aa/04 is done under the old Russian heading, its manual item has no needs
+# line and no date on the Status line. zz/01 also has a ticked manual item with no evidence: a tick is the person's
+# word, so it is not listed. zz/06: a needs line without a copy (copy null, not "") and a tab in the text (a space).
+# A failed manual item (zz/05) has its rework ticket already: not listed.
+MO="$T/manual/.scratch"
+mo() { mkdir -p "$MO/$1/issues"; printf "$3" >"$MO/$1/issues/$2"; }
+mo zz 01-look.md '# 01 — Look\n\nStatus: done 2026-11-20T10:00Z\nPR: #7\n\n## Done when\n\n- [ ] Unit test of the board\n- [ ] (manual) The board in the Stable copy\n  shows the new column\n  - needs: mac stable\n- [x] (manual) The menu\n  - needs: mac stable\n  - evidence: owner-check pass · owner 2026-11-21 · mac stable · abc1234\n- [x] (manual) The ticked look\n  - needs: mac stable\n'
+mo zz 02-seen.md '# 02 — Seen\n\nStatus: done 2026-11-21\n\n## Done when\n\n- [ ] (manual) The dialog\n  - needs: windows stable\n  - evidence: owner-check pass · owner 2026-11-22 · windows stable · abc1234\n'
+mo zz 03-work.md '# 03 — Work\n\nStatus: claimed 2026-11-22T09:00Z\n\n## Done when\n\n- [ ] (manual) The footer\n  - needs: mac stable\n'
+mo zz 05-failed.md '# 05 — Failed\n\nStatus: done 2026-11-23\n\n## Done when\n\n- [ ] (manual) The rail\n  - evidence: owner-check fail · owner 2026-11-24 · mac stable · abc1234\n'
+mo zz 06-tab.md '# 06 — Tab\n\nStatus: done 2026-11-25\n\n## Done when\n\n- [ ] (manual) The\ttab item\n  - needs: mac\n'
+mo aa 04-old.md '# 04 — Old heading\n\nStatus: done\n\n## Готово, когда\n\n- [x] Contract test\n- [ ] (вручную) The tray icon on the PC\n'
+run --manual-open --root "$MO"
+is "--manual-open: every unverified manual item of a done ticket, by epic; not a checked one, not an open ticket, not a failed item" 0 "aa 04 item 2 · needs - · done - · (вручную) The tray icon on the PC
+zz 01 item 2 · needs mac stable · done 2026-11-20T10:00Z · (manual) The board in the Stable copy shows the new column
+zz 06 item 1 · needs mac · done 2026-11-25 · (manual) The tab item"
+run --manual-open --json --root "$MO"
+is "--manual-open --json: the same items, the same fields" 0 '{"items":[{"epic":"aa","num":4,"item":2,"needs":null,"text":"(вручную) The tray icon on the PC","doneAt":null},{"epic":"zz","num":1,"item":2,"needs":{"platform":"mac","copy":"stable"},"text":"(manual) The board in the Stable copy shows the new column","doneAt":"2026-11-20T10:00Z"},{"epic":"zz","num":6,"item":1,"needs":{"platform":"mac","copy":null},"text":"(manual) The tab item","doneAt":"2026-11-25"}]}'
+run --json --manual-open --root "$MO"
+[ "$rc" = 0 ] && [ "${out:0:10}" = '{"items":[' ] && ok "--manual-open: the flags in either order" || bad "--manual-open after --json: exit $rc: ${out:0:200}"
+# The section heading and the manual mark come from the profile (tickets.done_section, tickets.manual_mark): a
+# project whose heading the defaults do not know still gets its items.
+MC="$T/manual-custom/.scratch"
+mkdir -p "$MC/cc/issues"
+printf '# 01 — Custom\n\nStatus: done 2026-11-26\n\n## Acceptance\n\n- [ ] (hand) The custom look\n  - needs: windows stable\n' >"$MC/cc/issues/01-custom.md"
+printf '#!/usr/bin/env node\nprocess.stdout.write(process.argv.includes("--json") ? JSON.stringify({ tickets: { done_section: "## Acceptance", manual_mark: "hand" } }) + "\\n" : "")\n' >"$T/stub/profile-custom"
+chmod +x "$T/stub/profile-custom"
+out="$(cd "$R" && CLAUDE_PROFILE_BIN="$T/stub/profile-custom" "$STATUS" --manual-open --root "$MC" 2>"$T/err")"; rc=$?; err="$(cat "$T/err")"
+is "--manual-open: the done section and the manual mark of the profile" 0 "cc 01 item 1 · needs windows stable · done 2026-11-26 · (hand) The custom look"
+run --manual-open --root "$MC"
+is "--manual-open: without the profile the heading of the profile is not known — nothing listed" 0 ""
+run --manual-open --root "$T/manual/none"
+is "--manual-open: no tickets root — nothing to list, exit 0" 0 ""
+run --manual-open --json --root "$T/manual/none"
+is "--manual-open --json: no tickets root — an empty list" 0 '{"items":[]}'
+run --manual-open --json --ref main --root "$MO"
+fails "--manual-open --ref: refused, the working tree is read" 2 "--manual-open reads the working tree"
+run --manual-open --root "$MO" zz
+fails "--manual-open with an epic: refused, the list covers every epic" 2 "--manual-open lists every epic"
+
 # --- summary ------------------------------------------------------------------------------
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ]

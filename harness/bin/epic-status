@@ -15,6 +15,10 @@
 //   accepted it (specStatusOf below; TICKETS.md, "Spec status"); an epic without one has neither key.
 //   --ref in a Silent project (profile mode "silent") is exit 3: there the status does not live in branches.
 //
+// epic-status --manual-open [--json] — the manual items of the "done" section of every done ticket of every epic
+//   that no person has checked yet (manualOpen below): one line per item, or {"items":[…]} with --json. It reads
+//   the working tree only: with --ref or an epic name it is exit 2.
+//
 // epic-status --root <dir> ... — the tickets root given explicitly (the directory of epics). Without it the root
 //   comes from `ticket root`: the profile's tickets.root field, otherwise <git top-level>/.scratch, as before.
 //   --ref reads the root from git; a root outside a git repository (a project of several repositories whose
@@ -496,6 +500,58 @@ function jsonDump(tree, ref) {
     out(`{"ref":${label},"epics":[${e.join(",")}],"tickets":[${t.join(",")}]}\n`)
 }
 
+// --- --manual-open ---------------------------------------------------------------------------
+// The manual items of the "done" section of every done ticket that no person has checked yet: unticked, and
+// not-verified by lib/evidence.cjs (a failed item has its rework ticket already). The orchestrator's weekly
+// list for the owner (skill epic-wave, section 5). The section heading and the manual mark are the profile's
+// tickets.done_section and tickets.manual_mark; without a profile lib/evidence.cjs takes its defaults, and it
+// reads the old Russian heading and mark in both cases.
+function profileHeadings() {
+    const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
+    if (!isFile(PROFILE)) return {}
+    const [cmd, args] = scriptCommand(PROFILE, ["-C", process.cwd(), "--json"])
+    const r = spawnSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 26 })
+    if (r.error || r.status !== 0) return {}
+    try {
+        const t = JSON.parse(r.stdout).tickets || {}
+        return { doneSection: t.done_section, manualMark: t.manual_mark }
+    } catch {
+        return {}
+    }
+}
+
+function manualOpen(tree, json) {
+    const { parseDoneSection, itemState } = require("../lib/evidence.cjs")
+    const headings = profileHeadings()
+    const items = []
+    for (const t of tree.exists ? tree.tickets(null) : []) {
+        let text
+        try {
+            text = t.read()
+        } catch (e) {
+            fail(1, `epic-status: parse failed (${e.message})`)
+        }
+        const r = parse(t.epic, t.file, text)
+        if (!r || r.state !== "done") continue
+        for (const it of parseDoneSection(Buffer.from(text, "latin1").toString("utf8"), headings))
+            if (it.manual && !it.checked && itemState(it).state === "not-verified") items.push({ t: r, it })
+    }
+    if (json) {
+        const needs = (n) => (n === null ? "null" : `{"platform":${jstr(n.platform)},"copy":${n.copy === null ? "null" : jstr(n.copy)}}`)
+        const one = ({ t, it }) =>
+            `{"epic":${jstr(t.epic)},"num":${t.num},"item":${it.index},"needs":${needs(it.needs)},` +
+            `"text":${jstr(B(it.text))},"doneAt":${t.at === "" ? "null" : jstr(t.at)}}`
+        out(`{"items":[${items.map(one).join(",")}]}\n`)
+        return
+    }
+    // One line per item: <epic> <NN> item <n> · needs <platform> [<copy>] · done <time> · <text>; "-" for none.
+    const SEP = B(" · ")
+    for (const { t, it } of items) {
+        const needs = it.needs === null ? "-" : `${it.needs.platform}${it.needs.copy === null ? "" : ` ${it.needs.copy}`}`
+        out(`${t.epic} ${pad2(t.num)} item ${it.index}${SEP}needs ${needs}${SEP}done ${t.at || "-"}${SEP}${B(clean(it.text))}\n`)
+    }
+}
+
 // --- the Stage line ----------------------------------------------------------------------
 const pad2 = (n) => (n.length < 2 ? "0" + n : n)
 function lineFor(parent, epic, where) {
@@ -556,11 +612,13 @@ function main() {
     let JSON_MODE = false
     let JSON_REF = ""
     let ROOT_ARG = ""
+    let MANUAL_OPEN = false
     const argv = process.argv.slice(2)
     let i = 0
     for (; i < argv.length; i++) {
         const a = argv[i]
         if (a === "--json") JSON_MODE = true
+        else if (a === "--manual-open") MANUAL_OPEN = true
         else if (a === "--ref") {
             if (i + 1 >= argv.length) fail(2, "epic-status: --ref without a value")
             JSON_REF = argv[++i]
@@ -581,6 +639,8 @@ function main() {
             ROOT_ARG = argv[++i]
         } else rest.push(argv[i])
     }
+    if (MANUAL_OPEN && JSON_REF !== "") fail(2, "epic-status: --manual-open reads the working tree; --ref is not supported with it")
+    if (MANUAL_OPEN && rest.length > 0) fail(2, "epic-status: --manual-open lists every epic; it takes no epic name")
     if (!JSON_MODE && JSON_REF !== "") fail(2, "epic-status: --ref only together with --json")
 
     // --- tickets root ----------------------------------------------------------------------
@@ -616,6 +676,11 @@ function main() {
     if (scratchGit) {
         branch = git(scratchGit, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout
         if (branch === "HEAD") branch = git(scratchGit, ["rev-parse", "--short", "HEAD"]).stdout
+    }
+
+    if (MANUAL_OPEN) {
+        manualOpen(diskTree(scratch), JSON_MODE)
+        finish(0)
     }
 
     // --- --json ------------------------------------------------------------------------------

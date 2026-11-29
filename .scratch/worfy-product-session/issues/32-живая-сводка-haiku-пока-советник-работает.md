@@ -4,9 +4,8 @@ Type: feature
 Branch: worfy-product-session/32
 Blocked by: 29
 Source: владелец 2026-11-09: «для Product Session добавить параллельно дешёвую модель Haiku, которая бы просто
-Status: blocked 2026-11-09T20:00Z
-Blocked reason: PR #1743 merged; owner's look in Mac Stable after the next update, with the first real Haiku call (item 8)
-Waits: owner
+Status: done 2026-11-29T05:28Z
+PR: #1743
 
 показывала актуальные более развернутые статусы. Пока сессия работает, она обычно работает очень долго, непонятно,
 что происходит. Хотелось бы видеть, что происходит, хотя бы короткими статус-обновлениями, но чтобы они после полного
@@ -100,7 +99,8 @@ Live summary (термин в `CONTEXT.md`).
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 (711 files passed) · mac - · 201790dd92bfe3a72265b6f562ec26313b93360b
   - evidence: gate pass · `gate fast` exit 0 · mac - · 201790dd92bfe3a72265b6f562ec26313b93360b
   - evidence: gate pass · `gate fast` exit 0 (round 2) · mac - · 91e2e02a692c884fc312471eb42d852c45aac087
-- [ ] вручную: владелец смотрит живую сводку в чате Product Session в Mac Stable (настоящий Haiku).
+- [ ] (вручную) Владелец смотрит живую сводку в чате Product Session в Mac Stable (настоящий Haiku).
+  - needs: mac stable
 
 Шаги приёмки владельца — из `.scratch/owner-acceptance-guides.md` (перенесены 2026-11-24, `worfy-acceptance` 08): подготовка Orchestrator-а — пункты без метки, шаги владельца — пункты с меткой, по одному на шаг.
 
@@ -169,3 +169,7 @@ Live summary (термин в `CONTEXT.md`).
   `test/unit/settings-sessions.test.tsx`, `test/e2e/product-session.spec.ts`,
   `test/fixtures/agent-scripts/narrator.jsonl`
 - `docs/features/product-session.md`, `docs/features/sessions.md`, `CONTEXT.md` (термин Live summary)
+
+## Итог
+
+- Пункт 5 «Готово, когда» — pending evidence, PR #1743 merged: исполнительский пункт без строки Evidence, взгляда владельца не требует (worfy-dev-speed 08, 2026-11-29).

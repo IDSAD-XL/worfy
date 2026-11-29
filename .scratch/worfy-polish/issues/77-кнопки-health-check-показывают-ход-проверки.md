@@ -1,9 +1,8 @@
 # 77 — Кнопки Health check показывают, что проверка идёт
 
 Type: task
-Status: blocked 2026-11-09T20:00Z
-Blocked reason: PR #1739 merged; owner's look in Mac Stable after the next update
-Waits: owner
+Status: done 2026-11-29T05:28Z
+PR: #1739
 Blocked by: —
 Source: решение владельца 2026-11-09 (отзыв тестера): после клика по кнопке в Health check не видно, идёт проверка
 или всё зависло. Строки перечитаны по main `964061f9a`.
@@ -145,3 +144,5 @@ Test-ы: `test/unit/settings-health.test.tsx`, блок «a pressed button shows
 действие main (8 случаев), время долгого действия на fake timers, Show log, Move…, Copy; e2e
 `test/e2e/settings-health.spec.ts` — шаг с Install, пока диалог main ждёт ответа test-а (без ожидания по часам), и снимок
 обеих тем `test-results/e2e/snapshots/settings-health-running/` (в репозиторий не кладётся).
+
+- Пункт 4 «Готово, когда» — pending evidence, PR #1739 merged: исполнительский пункт без строки Evidence, взгляда владельца не требует (worfy-dev-speed 08, 2026-11-29).

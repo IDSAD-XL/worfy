@@ -1,9 +1,8 @@
 # 30 — вопрос с вариантами нельзя ответить в Product Session
 
 Type: bug
-Status: blocked 2026-11-09T20:00Z
-Blocked reason: PR #1731 merged; owner's look in Mac Stable after the next update
-Waits: owner
+Status: done 2026-11-29T05:28Z
+PR: #1731
 Branch: worfy-product-session/30
 Blocked by: None — can start immediately
 Source: владелец 2026-11-09, worfy на ПК с Windows: Product Session задала вопрос с вариантами (AskUserQuestion),

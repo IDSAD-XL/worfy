@@ -66,7 +66,7 @@
     "hooks/stop.mjs": ["hooks/gate.mjs"],
     "lib/code-fence.cjs": ["bin/epic-status", "bin/land", "bin/review-draft-lint", "bin/ticket", "lib/evidence.cjs", "lib/ticket-trail.cjs", "lib/verdict.cjs"],
     "lib/e2e-lock.cjs": ["bin/wave-gate", "lib/gate-failures/rerun.mjs"],
-    "lib/evidence.cjs": ["bin/evidence-check", "bin/land", "bin/ticket", "hooks/after-compact.mjs", "lib/ticket-trail.cjs"],
+    "lib/evidence.cjs": ["bin/epic-status", "bin/evidence-check", "bin/land", "bin/ticket", "hooks/after-compact.mjs", "lib/ticket-trail.cjs"],
     "lib/gate-failures/export.mjs": ["bin/gate-failures"],
     "lib/gate-failures/import.mjs": ["bin/gate-failures"],
     "lib/gate-failures/list.mjs": ["bin/gate-failures"],

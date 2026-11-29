@@ -409,6 +409,24 @@ branch. So:
 - Silent mode (section 0): `ticket block` and `ticket claim` from any directory are enough; the
   status goes straight into the Workflow folder, with no commit.
 
+**A manual item that waits only for the owner's look does not block the ticket.** A manual item
+whose `needs:` line names a Stable copy (`mac stable`, `windows stable`) and whose step is only the
+owner's look is no stop for the owner: once the ticket's PR is merged, the ticket gets `done`, like
+any other, when each of its other open items is one of these:
+- a step of the orchestrator's own that prepares the owner's look (open a screen, switch a theme);
+- a failed item whose rework ticket exists: that ticket carries it;
+- an item of the implementer's (a test, a screenshot, a line of a document) without an Evidence
+  line on the merged PR: the ticket's result section gets one line for it, `Item <n> — pending
+  evidence, PR #<N> merged`;
+- an old line about the owner's look without the manual mark: it gets the mark and its `needs:`
+  line first, so that `epic-status --manual-open` and the Acceptance view show it.
+
+No item turns invisible. The item stays `[ ]` until an `owner-check` line ticks it, and the weekly
+Card (section 5) brings it to the owner. Still `blocked`, whatever its `needs:` line says: a step
+the owner performs (sign-in, real accounts or data, consent, other people's work such as
+colleagues' PRs), a question only the owner decides (money, deleted data, an irreversible step),
+and an item without which the next ticket cannot start.
+
 Agent `worfy:implementer` (`subagent_type: "worfy:implementer"`), name `impl-<NN>`, in the
 background: steps `F workflow.implementer_steps` of the skill `F workflow.ticket_skill` up to the
 finish `F workflow.finish` (a PR and a green gate fast, or locally green checks); the merge stays with the
@@ -1985,6 +2003,23 @@ column its verdict and whom it waits for: `waits: check/<name>`, `waits: people 
 The "PR" and "Production" columns are "—" with `local-green` and without `deploy`. The "Rework"
 column shows a narrow round as "+ narrow"; a narrow round that ended in `NARROW: REJECTED` is a
 `blocked` row.
+
+The manual items that wait only for the owner's look (section 2) go under the table as one line,
+`Manual items waiting for the owner: <N>`, where `<N>` is the number of lines that
+`"${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --manual-open` prints (run in the main checkout after the
+fast-forward): every unticked (`[ ]`) manual item of a `done` ticket of the project that no
+`owner-check`, screenshot or video has verified yet, whatever its `needs:` line says or without
+one (a failed item is left out: its rework ticket carries it), with its epic, number, item,
+`needs` and the time of `done`.
+
+**The weekly Card.** The first wave report of a week (Monday, or the first wave after it) also
+creates one Card for the owner: a Card on the worfy canvas, through the `create_card` tool of the
+`worfy-canvas` MCP server; a session without that tool puts the same text into the report. The
+Card holds the list of `epic-status --manual-open` and, for each item, its line
+`/worfy:owner-check <epic> <NN> <item> <pass|fail> <platform> <copy> <sha|->` with the epic, the
+number and the item filled in; the owner fills in the verdict, the platform, the copy and the
+commit, and runs the line. A Fail opens a rework ticket by skill `owner-check`, as before. A week
+whose list is empty gets no Card.
 
 Under the table, for every ticket of the table, the two report lines of its gate (section 3): its
 depth and where it came from, and the subagent tokens of each of its rounds with their sum, or

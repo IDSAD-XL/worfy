@@ -1,9 +1,8 @@
 # 31 — двигать узлы Mind map только с переключателем «Move nodes»; кнопка «Prettify» раскладывает карту заново
 
 Type: task
-Status: blocked 2026-11-09T20:00Z
-Blocked reason: PR #1740 merged; owner's look in Mac Stable after the next update
-Waits: owner
+Status: done 2026-11-29T05:28Z
+PR: #1740
 Branch: worfy-product-session/31
 Blocked by: None — can start immediately
 Source: владелец 2026-11-09, дословно: «возможность перетаскивать ноды в продакт сессии нужно сделать переключалкой
@@ -151,3 +150,5 @@ Source: владелец 2026-11-09, дословно: «возможность 
 - `docs/features/product-session.md`
 
 ## Итог
+
+- Пункт 4 «Готово, когда» — pending evidence, PR #1740 merged: исполнительский пункт без строки Evidence, взгляда владельца не требует (worfy-dev-speed 08, 2026-11-29).

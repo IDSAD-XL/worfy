@@ -1,9 +1,8 @@
 # 21 — Mind map выглядит как в прототипе: узлы, связи, легенда
 
 Type: task
-Status: blocked 2026-11-09T00:16Z
-Blocked reason: code merged (#1696); waits for the owner's look at the Mind map in Mac Stable after the next update, next to the prototype
-Waits: owner
+Status: done 2026-11-29T05:28Z
+PR: #1696
 Branch: worfy-product-session/21
 Blocked by: 08
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-08: экран как в прототипе»; «Что видит владелец»; прототип —
@@ -181,3 +180,5 @@ backticks. Теперь у каждого снимка своя строка, ga
 заменено словами «второй проект»):
 [светлая, Tree](../evidence/21-mind-map-light.png) · [тёмная, Tree](../evidence/21-mind-map-dark.png) ·
 [тёмная, Graph](../evidence/21-mind-map-dark-graph.png) · [прототип](../evidence/21-prototype-dark.png).
+
+- Пункт 5 «Готово, когда» — pending evidence, PR #1696 merged: исполнительский пункт без строки Evidence, взгляда владельца не требует (worfy-dev-speed 08, 2026-11-29).
