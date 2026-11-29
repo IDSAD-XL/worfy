@@ -707,6 +707,37 @@ in_text "$(cat "$EWF")" 'an implementer subagent edits only in a tree it entered
     && bad "pin: epic-wave still says an implementer edits only in a tree it entered with EnterWorktree" \
     || ok "pin: no 'tree it entered with EnterWorktree' for an implementer"
 
+# worfy-dev-speed 04: land queues the done marks; the orchestrator flushes the queue at the end of the wave (section 5) and
+# before it computes the next one (section 1, before the preflight that reads epic-status), and section 4 says both.
+FLUSH='"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch'
+EW1="$(awk '/^## 1\. /{s=1} s && /^## 2\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+EW4="$(awk '/^## 4\. /{s=1} s && /^## 5\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+EW5="$(awk '/^## 5\. /{s=1} s && /^## How to resume/{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+in_text "$EW1" "$FLUSH; echo \"EXIT=\$?\"" && in_text "$EW1" 'Flush it before the preflight, so that the `Blocked by` of the next wave reads `done`' \
+    && ok "epic-wave section 1: the docs queue is flushed before the next wave is computed" || bad "epic-wave section 1: no flush of the docs queue before the wave"
+flush_at="$(printf '%s\n' "$EW1" | grep -nF -- '--docs-flush' | head -n 1 | cut -d: -f1)"
+preflight_at="$(printf '%s\n' "$EW1" | grep -nF 'bin/preflight" --epic <epic>; echo' | head -n 1 | cut -d: -f1)"
+[ -n "$flush_at" ] && [ -n "$preflight_at" ] && [ "$flush_at" -lt "$preflight_at" ] \
+    && ok "epic-wave section 1: the flush comes before the preflight" || bad "epic-wave section 1: the flush [$flush_at] is not before the preflight [$preflight_at]"
+in_text "$EW5" '**Flush the docs queue first**' && in_text "$EW5" "$FLUSH; echo \"EXIT=\$?\"" \
+    && ok "epic-wave section 5: the docs queue is flushed at the end of the wave, before the report" || bad "epic-wave section 5: no flush of the docs queue at the end of the wave"
+in_text "$EW4" '**the orchestrator flushes at the end of the wave** (section 5) **and before it computes the next wave** (section 1)' && in_text "$EW4" '--docs now' \
+    && ok "epic-wave section 4: Merge with land names the queue, both flushes and --docs now" || bad "epic-wave section 4: Merge with land does not describe the docs queue"
+in_text "$EW4" '`docs of #N (<epic> NN) held: <reason>`' && in_text "$EW4" '"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-drop <N> -C <repo>' \
+    && in_text "$EW4" 'its ticket is then not marked done' \
+    && ok "epic-wave section 4: a held entry, its rebuild and land --docs-drop" || bad "epic-wave section 4: no held entry or land --docs-drop"
+in_text "$EW1" 'A ticket blocked by it counts that blocker as done' && ! in_text "$EW1" 'a ticket blocked by it waits for the flush' \
+    && ok "epic-wave section 1: a blocker merged with its done mark queued counts as done, as in epic-status and the Wave rules" || bad "epic-wave section 1: a dependant still waits for the flush"
+in_text "$EW4" 'take it out of `files` of the state file and run `land` on that state file again' && ! in_text "$EW4" 'or drop the entry from `files`' \
+    && in_text "$EW4" 'an `evidence-check` finding in one of its files) is held back' \
+    && ok "epic-wave section 4: a red story is put right in the state file and land runs again; a privacy finding holds its entry" || bad "epic-wave section 4: the old 'drop the entry from files' advice"
+# ship-ticket step 9: a single ticket merged by land outside a wave gets its own flush, right after land
+S9="$(cat "$ROOT/skills/ship-ticket/step-9-merge.md")"
+land_at="$(printf '%s\n' "$S9" | grep -nF 'The orchestrator merges through `bin/land`' | head -n 1 | cut -d: -f1)"
+flush9_at="$(printf '%s\n' "$S9" | grep -nF -- "$FLUSH" | head -n 1 | cut -d: -f1)"
+[ -n "$land_at" ] && [ -n "$flush9_at" ] && [ "$land_at" -lt "$flush9_at" ] && in_text "$S9" 'right after `land`, run' \
+    && ok "ship-ticket step 9: a single ticket's land is followed by land --docs-flush -C <repo> --watch" || bad "ship-ticket step 9: no flush after land [$land_at/$flush9_at]"
+
 # --- 11c. epic-wave: a deferred e2e run is not green ------------------------------------------
 # The deferred line lives in not_verified (11a); the verifier of skill epic-wave checks the report by
 # the lens "implementer's report", which reads not_verified as what the implementer did not check; the

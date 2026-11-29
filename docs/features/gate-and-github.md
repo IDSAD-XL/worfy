@@ -251,6 +251,26 @@ from node, which no hook sees. The branch protection on GitHub does not change: 
 administrator of the repository can still push past it in an emergency. A script that runs `gh` itself passes the guard, which reads a
 command by its words. The full list and its rule ids are on [Hooks](skills-agents-and-hooks.md#hooks).
 
+**Done marks in a batch.** `land` no longer opens a documents PR (the PR that writes `Status: done`, the Evidence lines
+and the review step of the Code story into the Ticket files) for each merge. After a merge it puts what that PR needs
+into the docs queue of the machine, `docs-queue-<key>.json` next to `main-red-<key>.json`, under the main-branch lock, and
+prints `docs queued: #N (<epic> NN); pending N, oldest M min`. The queue keeps the text of the review verdict and the
+bytes of the Epic story, so the files the Orchestrator wrote may be gone by the flush. `land --docs-flush -C <repo>`
+opens one documents PR for every entry and merges it on the final CI check; an entry leaves the queue only once that PR
+is merged, and a documents PR closed without a merge puts its entries back for the next flush. An entry whose own
+documents fail, such as an Epic story that differs from the one on the main branch or a privacy finding of
+`evidence-check` in one of its files, is held back with its reason
+(`docs of #N (<epic> NN) held: …`) and the others are flushed without it; every flush tries it again, a run of `land` on
+its state file rebuilds it once the state file is put right, and `land --docs-drop <N> -C <repo>` takes it out of the
+queue, leaving its Ticket to be closed by hand. `land --watch` flushes by itself once the oldest entry is an hour old, and
+the Orchestrator flushes at the end of each Wave and before it computes the next one, so `Blocked by` reads `done`; a
+single Ticket merged outside a Wave gets `land --docs-flush -C <repo> --watch` right after its `land`. `land --docs now` keeps the old way for one run, for a main fix or an urgent
+Ticket; a checkout the gate registry has no key for keeps it too, and Silent mode has no documents PR at all. Between
+the merge and the flush the main branch still says `claimed`: `epic-status` reads the queue and shows such a Ticket as
+`merged (done pending #N)`, `donePending` in `--json`, and names no wait for it on the line of a ticket it blocks. The
+Autopilot does not count it as stuck and counts it as done for its dependants; the Stable update "at a Wave boundary"
+does not wait for it.
+
 **The e2e lock.** With `workflow.e2e_lock` in the Profile, `wave-gate`, the skills and the Project's rules take that folder as a
 lock for each local e2e run and Gate full. The Gate itself does not take it, so a bare `node gate.mjs full` holds nothing, and CI
 jobs do not use it. A lock older than 30 minutes counts as abandoned, and its holder touches it every 5 minutes. A file inside it may name the

@@ -31,7 +31,7 @@ story_world() {
     echo on >"$GHD/code-stories"
 }
 story_world sg-green pr-en.md
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && grep -q "story-check .* $STORY_PATH — exit 0" "$W/state.log" && grep -qx ".* $STORY_PATH: ok" "$W/state.log" \
     && ok "story guard: on, the story green on the head -> merged (the checkout on main has no src/: the code is read from the head)" || bad "story guard green: exit $rc: $(cat "$W/out") log $(grep -i story "$W/state.log")"
 grep -qx -- "-C $(tn "$W/repo") --field code_stories.pr" "$GHD/profile.log" \
@@ -44,40 +44,40 @@ story_world sg-silent
 edit 's.tickets_root=null'
 mkdir -p "$W/wf/demo-cart/stories" && cp "$FIX/pr-en.md" "$W/wf/demo-cart/stories/04-cart-total.md" && printf '%s\n' "$(tn "$W/wf")" >"$GHD/tickets-root"
 ! git -C "$W/repo" cat-file -e "$(head_of 1)^{commit}" 2>/dev/null && had=no || had=yes
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$had" = no ] && [ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && grep -q "story-check .*04-cart-total.md — exit 0" "$W/state.log" \
     && ok "story guard, tickets outside the repository: the head not in the checkout is fetched, the story of the folder green -> merged" || bad "story guard silent: had=$had exit $rc: $(cat "$W/out") log $(grep -i story "$W/state.log")"
 story_world sg-none
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && [ "$(merged_of 1)" = 0 ] && grep -q "^#1 waits: no Code story of ticket demo-cart 04: .scratch/demo-cart/stories/04-<slug>.md is not in the head $(head_of 1 | cut -c1-8)" "$W/out" && tail -n 1 "$W/out" | grep -qx 'LAND=red' \
     && ok "story guard: on, no story in the head -> not merged, LAND=red, the reason names the path" || bad "story guard none: exit $rc: $(cat "$W/out")"
 # a story in the checkout's working tree does not count: the guard reads the head only
 mkdir -p "$W/repo/.scratch/demo-cart/stories" && cp "$FIX/pr-en.md" "$W/repo/$STORY_PATH" && cp -R "$FIX/repo/src" "$W/repo/src"
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && [ "$(merged_of 1)" = 0 ] && grep -q '^#1 waits: no Code story' "$W/out" \
     && ok "story guard: a story in the checkout's working tree but not in the head -> still not merged" || bad "story guard worktree: exit $rc: $(cat "$W/out")"
 story_world sg-red bad-fragment.md
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && [ "$(merged_of 1)" = 0 ] && grep -q "^#1 waits: story-check is red on $STORY_PATH at $(head_of 1 | cut -c1-8): $STORY_PATH:2: .*src/cart.ts:10-17" "$W/out" \
     && ok "story guard: on, story-check red -> not merged, LAND=red, the first problem named with the story's path" || bad "story guard red: exit $rc: $(cat "$W/out")"
 story_world sg-off
 echo off >"$GHD/code-stories"
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ok "story guard: code_stories.pr off -> merged without a story" || bad "story guard off: exit $rc: $(cat "$W/out")"
 story_world sg-noticket
 edit 'delete s.prs[0].epic;delete s.prs[0].ticket'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 # (the profile itself is read for the verification paths, land-verification.test.sh; the story switch is not)
 [ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ! grep -q "code_stories.pr" "$GHD/profile.log" && ! grep -qi "story" "$W/state.log" \
     && ok "story guard: a PR without a ticket -> merged, the guard does not read code_stories.pr or look for a story" || bad "story guard no ticket: exit $rc: $(cat "$W/out")"
 story_world sg-unread pr-en.md
 echo 1 >"$GHD/profile-rc"
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 3 ] && [ "$(merged_of 1)" = 0 ] && grep -q '^#1 waits: code_stories.pr could not be read: bin/profile exit 1' "$W/out" \
     && ok "story guard: the profile cannot be read (exit 1) -> waits, never merges" || bad "story guard unread: exit $rc: $(cat "$W/out")"
 story_world sg-unregistered
 echo 3 >"$GHD/profile-rc"
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && grep -q 'no profile.*no Code story is required' "$W/state.log" \
     && ok "story guard: a project with no profile (exit 3) -> no story required, merged, the log says why" || bad "story guard unregistered: exit $rc: $(cat "$W/out")"
 
@@ -98,7 +98,7 @@ verdict_of 'VERIFIED' \
     'src/cart.ts:13: [low] a line with a zero quantity is skipped silently — kept: the ticket allows it' \
     'ran: pnpm test test/unit/cart.test.ts — exit 0' \
     'could not verify: a price with three decimals (`src/money.ts:9-11`), `src/gone.ts:3`, base.txt:99'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 doc="$(show_at refs/pull/900/head "$STORY_PATH" 2>&1)"
 step="$(printf '%s\n' \
     '## 6. What review found and what remains' '' \
@@ -130,11 +130,11 @@ added_by() { git -C "$W/origin.git" log --first-parent --follow --diff-filter=A 
 story_world rs-nostory
 echo off >"$GHD/code-stories"
 verdict_of 'VERIFIED'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(docs_files)" = ".scratch/demo-cart/issues/04.md " ] && ! grep -qi "review step\|story-check" "$W/state.log" \
     && ok "review step: a verdict but no story -> the documents PR has the ticket only, nothing said" || bad "review step no story: exit $rc: $(cat "$W/out") files $(docs_files)"
 story_world rs-noverdict pr-en.md
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(docs_files)" = ".scratch/demo-cart/issues/04.md " ] && [ "$(show_at refs/pull/900/head "$STORY_PATH")" = "$(cat "$FIX/pr-en.md")" ] \
     && ok "review step: a story but no verdict -> the documents PR has the ticket only, the story byte for byte the PR's" || bad "review step no verdict: exit $rc: $(cat "$W/out") files $(docs_files)"
 # personal data in the verdict (a token, a home path from a command the verifier ran): the line is not quoted — a note
@@ -143,7 +143,7 @@ story_world rs-leak pr-en.md
 leak="gh""p_$(printf 'Zq%.0s' $(seq 1 15))"
 home="/""Users/qzuser"
 verdict_of 'VERIFIED' "ran: with token $leak — exit 0" "ran: cd $home/w && pnpm test — exit 0" 'could not verify: the coupon path'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 doc="$(show_at refs/pull/900/head "$STORY_PATH" 2>&1)"
 want="$(printf '%s\n' '## 6. What review found and what remains' '' '> VERIFIED' '> [line 2 of the verdict is not quoted: personal data (token)]' \
     '> [line 3 of the verdict is not quoted: personal data (home-path)]' '> could not verify: the coupon path')"
@@ -154,13 +154,13 @@ want="$(printf '%s\n' '## 6. What review found and what remains' '' '> VERIFIED'
 # an unreadable verdict: the documents wait, nothing pushed
 story_world rs-unread pr-en.md
 edit "s.prs[0].verdict=$(node -p 'JSON.stringify(process.argv[1])' "$(tn "$W/no-such-verdict.md")")"
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 3 ] && [ -z "$(git -C "$W/origin.git" for-each-ref 'refs/heads/land-docs/*')" ] && grep -q '^documents land-docs/.* waits: the verdict of #1 cannot be read' "$W/out" \
     && ok "review step: the verdict file cannot be read -> the documents wait, nothing pushed" || bad "review step unread: exit $rc: $(cat "$W/out")"
 # a relative verdict path is an input error
 story_world rs-relative pr-en.md
 edit 's.prs[0].verdict="verdict.md"'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 1 ] && grep -q '"verdict" must be the absolute path of the saved verdict' "$W/out" && [ "$(merges)" = 0 ] \
     && ok "review step: a relative verdict path -> exit 1, nothing merged" || bad "review step relative: exit $rc: $(cat "$W/out")"
 # a rebase after the review: the fragments quote the merged head where the reviewed lines stand now; a line the rebase
@@ -173,7 +173,7 @@ git -C "$W/seed" fetch -q origin refs/pull/1/head && git -C "$W/seed" checkout -
 h2="$(head_of 1)"
 edit "s.prs[0].head='$h1'"
 verdict_of 'VERIFIED' 'base.txt:5-6: [low] two lines the rebase moved' 'base.txt:10: [low] a line the rebase changed'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 doc="$(show_at refs/pull/900/head "$STORY_PATH" 2>&1)"
 want="$(printf '%s\n' 'Code: `base.txt:7-8` · key lines: 7' '' '```txt' 5 6 '```')"
 [ "$rc" = 0 ] && [ "$h1" != "$h2" ] && [ "$(q "$S" 's.prs[0].result.head')" = "$h2" ] && [[ "$doc" == *"$want" ]] && [ "$(grep -c '^Code: `base.txt' <<<"$doc")" = 1 ] \
@@ -193,7 +193,7 @@ story_world rs-private pr-en.md
 uuid="$(node -p 'require("crypto").randomUUID()')"
 pr_add src/ids.ts "export const SESSION = '$uuid'"
 verdict_of 'VERIFIED' 'src/ids.ts:1: [low] a session id in the code' 'src/cart.ts:13: [low] a zero quantity is skipped'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 doc="$(show_at refs/pull/900/head "$STORY_PATH" 2>&1)"
 [ "$rc" = 0 ] && [[ "$doc" == *'Code: `src/cart.ts:13-13`'* ]] && ! grep -q '^Code: `src/ids.ts' <<<"$doc" && ! grep -qF "$uuid" <<<"$doc" \
     && grep -q 'src/ids.ts:1-1 is not quoted: personal data (uuid)' "$W/state.log" && ! grep -qF "$uuid" "$W/out" "$S" "$W/state.log" \
@@ -204,7 +204,7 @@ story_world rs-deny pr-en.md
 mkdir -p "$W/hh/user" && printf '{"deny":["Quokkaville"]}\n' >"$W/hh/user/privacy.json"
 pr_add src/town.ts "export const TOWN = 'Quokkaville'"
 verdict_of 'VERIFIED' 'src/town.ts:1: [low] the town is spelt out' 'ran: a check in Quokkaville — exit 0' 'src/cart.ts:13: [low] a zero quantity is skipped'
-HARNESS_HOME="$(tn "$W/hh")" "$LAND" "$S" >"$W/out" 2>&1; rc=$?
+HARNESS_HOME="$(tn "$W/hh")" "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 doc="$(show_at refs/pull/900/head "$STORY_PATH" 2>&1)"
 [ "$rc" = 0 ] && [[ "$doc" == *'Code: `src/cart.ts:13-13`'* ]] && ! grep -q '^Code: `src/town.ts' <<<"$doc" && ! grep -qi 'quokkaville' <<<"$doc" \
     && grep -q '^> \[line 3 of the verdict is not quoted: personal data (deny)\]$' <<<"$doc" && grep -q 'src/town.ts:1-1 is not quoted: personal data (deny)' "$W/state.log" \
@@ -214,7 +214,7 @@ doc="$(show_at refs/pull/900/head "$STORY_PATH" 2>&1)"
 story_world rs-redstory bad-fragment.md
 echo off >"$GHD/code-stories"
 verdict_of 'VERIFIED' 'src/cart.ts:13: [low] a zero quantity is skipped'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && tail -n 1 "$W/out" | grep -qx 'LAND=green' && [ "$(docs_files)" = ".scratch/demo-cart/issues/04.md " ] \
     && [ "$(show_at refs/pull/900/head "$STORY_PATH")" = "$(cat "$FIX/bad-fragment.md")" ] && grep -q "is red at $(head_of 1 | cut -c1-8) already, no review step appended" "$W/state.log" \
     && ok "review step: a story red at its head before the step -> nothing appended, the log says why, the documents PR merges" \
@@ -223,10 +223,10 @@ verdict_of 'VERIFIED' 'src/cart.ts:13: [low] a zero quantity is skipped'
 story_world rs-gone pr-en.md
 verdict_of 'VERIFIED' 'src/cart.ts:13: [low] a zero quantity is skipped'
 echo 1 >"$GHD/docs-check-rc"
-"$LAND" "$S" >/dev/null 2>&1
+"$LAND" "$S" --docs now >/dev/null 2>&1
 rm -f "$GHD/docs-check-rc"
 edit "s.prs[0].head='$(printf 'ab%.0s' $(seq 1 20))'"
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 doc="$(show_at refs/pull/900/head "$STORY_PATH" 2>&1)"
 after="$(awk '/^## 6\. What review found and what remains$/{s=1} s' <<<"$doc")"
 [ "$rc" = 0 ] && [ -n "$after" ] && grep -q '^> src/cart.ts:13: ' <<<"$after" && ! grep -q '^Code: ' <<<"$after" \
@@ -236,7 +236,7 @@ after="$(awk '/^## 6\. What review found and what remains$/{s=1} s' <<<"$doc")"
 # a saved verdict with no verdict line: the documents wait, nothing pushed
 story_world rs-noline pr-en.md
 verdict_of 'Checked the diff, nothing to add.'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 3 ] && [ -z "$(git -C "$W/origin.git" for-each-ref 'refs/heads/land-docs/*')" ] && grep -q '^documents land-docs/.* waits: the verdict of #1 (.*) has no line that starts with VERIFIED or REJECTED' "$W/out" \
     && ok "review step: a verdict file without a verdict line -> the documents wait, nothing pushed" || bad "review step no line: exit $rc: $(cat "$W/out")"
 # a story in Russian: its own title of the step; a story that has the step already gets no second one
@@ -254,13 +254,13 @@ ru_world() {
 }
 ru_world rs-ru-has "$FIX/pr-ru.md"
 verdict_of 'Read the diff and the story.' '**VERIFIED**' 'ran: pnpm test — exit 0'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(docs_files)" = ".scratch/demo-cart/issues/05.md " ] && grep -q "$RU_PATH has the step \"Что нашёл review и что осталось\" already, nothing appended" "$W/state.log" \
     && ok "review step: a Russian story that has its step already -> nothing appended" || bad "review step ru has: exit $rc: $(cat "$W/out") files $(docs_files)"
 sed '/^## 5\. Что нашёл review/,$d' "$FIX/pr-ru.md" >"$T/ru-no-step.md"
 ru_world rs-ru-add "$T/ru-no-step.md"
 verdict_of 'Read the diff and the story.' '**VERIFIED**' 'ran: pnpm test — exit 0'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 doc="$(show_at refs/pull/900/head "$RU_PATH" 2>&1)"
 [ "$rc" = 0 ] && [ "$doc" = "$(cat "$T/ru-no-step.md")"$'\n\n'"$(printf '%s\n' '## 5. Что нашёл review и что осталось' '' '> VERIFIED' '> ran: pnpm test — exit 0')" ] \
     && ok "review step: a Russian story gets the Russian title; the verdict quoted from its line on, the lead-in and the markup dropped" \
@@ -270,7 +270,7 @@ new_world rs-silent 1
 state 1
 edit "s.tickets_root=null"
 verdict_of 'VERIFIED'
-"$LAND" "$S" >"$W/out" 2>&1; rc=$?
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && grep -qx "review step of #1 is the orchestrator's (tickets outside the repository)" "$W/out" \
     && ok "review step: tickets_root null -> no documents PR, the line 'review step of #1 is the orchestrator's'" || bad "review step silent: exit $rc: $(cat "$W/out")"
 

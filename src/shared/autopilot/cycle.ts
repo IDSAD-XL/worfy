@@ -4,7 +4,9 @@
 //
 // A Wave is finished when the Orchestrator's turn ended with a `result` that is neither an error
 // nor interrupted, the Session has no live background task and is idle (ADR-0029), and in a fresh
-// read of the workflow model no Ticket of the Wave is in work (ADR-0024). Live background tasks
+// read of the workflow model no Ticket of the Wave is in work (ADR-0024). A Ticket merged with its done mark in the
+// docs queue of `land` (donePending) is not in work, and it is done for its dependants and for `tickets-done`: the flush
+// of the queue changes only its status line, so the run never waits for it. Live background tasks
 // keep the run in `tasks`: their task-notifications start turns of the Session, each of them a turn
 // of the Wave whose result checks again. Without any task event for BACKGROUND_STALL_MS (nor a
 // change of a live task's output file, which run.ts looks for) the run stops with `background-stalled`; with no task left and no turn within TASKS_GRACE_MS the Wave is
@@ -58,7 +60,7 @@
 // event changes nothing.
 import { resumedTickets } from '../actions/render-template'
 import type { Ticket } from '../workflow/types'
-import { doneOnlyInBranch, inWork, readyWave } from '../workflow/waves'
+import { donePending, doneOnlyInBranch, inWork, readyWave } from '../workflow/waves'
 
 /**
  * Why a run ended; the `reason` of its `run-stopped` journal line. `start-cancelled` and
@@ -341,7 +343,7 @@ export function restartDecision(input: { cutAt: number; continued: readonly numb
 
 /** Which of `nums` are Tickets of the run's Epic in work in `tickets`. */
 function inWorkOf(state: CycleState, tickets: readonly CycleTicket[], nums: readonly number[]): number[] {
-  return nums.filter((num) => tickets.some((ticket) => ticket.epic === state.epic && ticket.num === num && ticket.state === 'work'))
+  return nums.filter((num) => tickets.some((ticket) => ticket.epic === state.epic && ticket.num === num && inWork(ticket)))
 }
 
 /** While stopping, `inWork` from a fresh read; otherwise the state as it is. */
@@ -355,7 +357,7 @@ function gracefulStop(state: CycleState, tickets: readonly CycleTicket[]): Cycle
   switch (state.phase) {
     case 'sending': {
       // The Wave is not known until "Run wave" answers: every Ticket of the Epic in work, cut to the Wave then.
-      const epicInWork = tickets.filter((ticket) => ticket.epic === state.epic && ticket.state === 'work').map((ticket) => ticket.num)
+      const epicInWork = tickets.filter((ticket) => ticket.epic === state.epic && inWork(ticket)).map((ticket) => ticket.num)
       return stay({ ...state, stopping: true, inWork: epicInWork })
     }
     case 'turn':
@@ -401,11 +403,14 @@ function readyNums(state: CycleState, tickets: readonly CycleTicket[]): number[]
   return readyWave(tickets, state.epic, state.named).ready.map((entry) => entry.num)
 }
 
-/** A run over named Tickets: every one of them is done in the checkout (not only in its unmerged branch). */
+/**
+ * A run over named Tickets: every one of them is done in the checkout (not only in its unmerged branch), or merged with
+ * its done mark in the docs queue of `land` (donePending, worfy-dev-speed ticket 04).
+ */
 function namedDone(state: CycleState, tickets: readonly CycleTicket[]): boolean {
   const named = state.named
   if (named === undefined) return false
-  return named.every((num) => tickets.some((ticket) => ticket.epic === state.epic && ticket.num === num && ticket.state === 'done' && !doneOnlyInBranch(ticket)))
+  return named.every((num) => tickets.some((ticket) => ticket.epic === state.epic && ticket.num === num && ((ticket.state === 'done' && !doneOnlyInBranch(ticket)) || donePending(ticket))))
 }
 
 /**

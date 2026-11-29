@@ -39,7 +39,10 @@ With no `merge_gate` and `F workflow.ci` `pr` no gate full runs before the merge
 project's final CI check on the PR's head (its `rules.md` names it, for example `ci-ok`) completed
 with `success`, no CI run still going on that head, and the `review` mark `success` on the same head.
 The orchestrator merges through `bin/land`, a single ticket too — a state file of one PR (skill
-`/worfy:epic-wave`, section 4, "Merge with land"). CI on the PR may run only the tests its diff
+`/worfy:epic-wave`, section 4, "Merge with land"). `land` puts the ticket's `ticket done` into the docs
+queue of the machine, and outside a wave no Wave end flushes it: right after `land`, run
+`"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch` in the background, so the ticket is
+done on the main branch (an urgent ticket may take `land <state> --docs now` instead). CI on the PR may run only the tests its diff
 touches, as the project's `rules.md` says; the push to the main branch runs the whole suite. While
 the latest push run on the main branch is red, no PR with code is merged: the fix goes forward for at
 most one hour, then the culprit PR is reverted — skill `/worfy:epic-wave`, section 4,

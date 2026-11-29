@@ -191,6 +191,27 @@ gh pr view <N> --json state,commits,comments --jq "{state, pushed: .commits[-1].
 - Otherwise the PR still waits for the `serve` machine: the ticket stays `blocked`, and the report
   names it with the PR number.
 
+**The docs queue before the wave is computed** (Merge with land, section 4, tickets in the repository).
+`land` queues the `ticket done` of each PR it merges and opens no documents PR in that run, so the main
+branch still says `claimed` for a merged ticket until the queue is flushed. Flush it before the
+preflight, so that the `Blocked by` of the next wave reads `done`, with `run_in_background: true`, and
+wait for its notification:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch; echo "EXIT=$?"
+```
+
+`EXIT=0` — `docs queue: empty`, or `#<N> merged <sha>` and `docs queue: flushed …`: fast-forward the
+main branch and go on. `EXIT=3` — the documents PR waits (CI, a closed PR whose entries are back in the
+queue): run it again; `EXIT=2` — red (`docs_check`, `evidence-check`, `story-check`): fix the documents
+the line names, as for the documents PR of section 4 (a line `docs of #N … held:` names an entry held
+back — its own `ticket` call, Code story or extra file, or an `evidence-check` finding in one of its
+files — and the others are flushed: section 4, Merge with land); `EXIT=1` — the gate registry has no key for the
+checkout: there is no queue, `land` opened the documents PR in its own run. Until the flush,
+`epic-status` shows such a ticket as `merged (done pending #N)` (`donePending` in `--json`): it is merged,
+not in work, and it is not dispatched again. A ticket blocked by it counts that blocker as done — its
+code is on the main branch: `epic-status` names no wait for it, and the Autopilot's ready wave takes it.
+
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/bin/preflight" --epic <epic>; echo "EXIT=$?"
 "${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --json | jq '.tickets[] | select(.epic=="<epic>")'
@@ -1392,13 +1413,28 @@ of `land`. For each PR, in the order of the state file, `land`:
   branch requires an up-to-date branch, rebase`;
 - goes on to the next PR when one waits: each PR merges on its own head's condition, not only a green
   prefix of the list;
-- after the merges, one documents PR per run: `ticket done <epic> <NN> --pr <N>` for every merged PR
-  in a worktree of its own, and the step `What review found and what remains` appended to the Code
-  story of each PR with `verdict` in the state file ("The review step of the Code story" below),
-  `F docs.handoff.check` there, `evidence-check`, `story-check` on each story with a new step, a
-  commit, a push and `gh pr create`; that
-  PR merges on the final check alone, under the same lock. A documents PR closed without a merge is
-  replaced by a new one for the same tickets.
+- after the merges, puts the documents of every merged PR into the docs queue of the machine
+  (`<gate state>/docs-queue-<key>.json`, under the same lock) instead of opening a documents PR: the
+  line `docs queued: #N (<epic> NN); pending <entries>, oldest <minutes> min`. The documents PR comes
+  with the flush — one for every entry of the queue, the same way as before: `ticket evidence` and
+  `ticket done <epic> <NN> --pr <N>` in a worktree of its own, the step `What review found and what
+  remains` appended to the Code story of each PR with `verdict` in the state file ("The review step of
+  the Code story" below), `F docs.handoff.check` there, `evidence-check`, `story-check` on each story
+  with a new step, a commit, a push and `gh pr create`; that PR merges on the final check alone, under
+  the same lock. The entries leave the queue only once it is merged; a documents PR closed without a
+  merge puts them back, and the next flush opens a new one. `--watch` flushes by itself once the oldest
+  entry is 60 min old; **the orchestrator flushes at the end of the wave** (section 5) **and before it
+  computes the next wave** (section 1): `"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch`.
+  `land <state file> --watch --docs now` keeps the old way for one run — its documents PR opens and
+  merges in that run: a main fix, or a ticket another one waits for right now. An entry whose own
+  documents fail (its `ticket` call, its Code story, its extra files, an `evidence-check` finding in one of
+  its files) is held back: the flush prints
+  `docs of #N (<epic> NN) held: <reason>`, makes the documents PR of the other entries, and ends
+  `LAND=red` or `LAND=unverified` by that reason. Every flush tries a held entry again, and
+  `land <its state file>` builds it again from that file once the file is put right (`docs of #N built
+  again from the state file`). An entry nothing can put right leaves the queue with
+  `"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-drop <N> -C <repo>`: its ticket is then not marked done —
+  close it with a documents PR of its own.
 
 The state file — one per set of PRs; a new set gets a new file. `<CI check>` is `F workflow.ci_check`, the
 final check: `land` refuses a state file that names another one. With no `workflow.ci_check` in the profile the block
@@ -1518,8 +1554,8 @@ merged head. Then
 
 **The epic story** (`bin/TICKETS.md`, "Code story" and "Ticket with code"). The story of the epic is put
 together once the epic's last PR with code is merged, and it rides in the documents PR that marks that
-PR's ticket done. `land` merges, opens the documents PR and merges it in one run, so the orchestrator
-learns it holds that PR before `land` runs. Once the state file is written, before the first `land` run:
+PR's ticket done. `land` reads it when it queues that PR's documents, in the run that merges the PR, so
+the orchestrator learns it holds that PR before `land` runs. Once the state file is written, before the first `land` run:
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/bin/land" <state file> --epic-story; echo "EXIT=$?"
@@ -1559,7 +1595,8 @@ the same file. The story waits while another PR of the epic in the state file is
 documents PR waits with it (`the files of #N wait for #M of epic <epic>, not merged yet`), and the next
 `land` run after that PR merges puts it. The same bytes already on the main branch are left as they are;
 a different `story.md` there, or a symbolic link on the path, is never overwritten: the documents PR waits
-red — change that story by a PR of its own, or drop the entry from `files`. In Silent mode there is no documents PR: `land` copies the file into the
+red — change that story by a PR of its own, or take it out of `files` of the state file and run `land` on
+that state file again (a queued entry is built again from it). In Silent mode there is no documents PR: `land` copies the file into the
 Workflow folder, `<epic>/story.md` there, by the same rules, and prints `<epic>/story.md of #N written
 into the tickets outside the repository`, or `files of #N wait: <reason>`.
 
@@ -1574,7 +1611,9 @@ write them into the ticket files in the Workflow folder. Then, with `run_in_back
 ```
 
 `--watch` repeats the pass every 5 min while a PR waits for CI, for at most 110 min. The output is one
-line per PR — `#N merged <sha>` or `#N waits: <reason>`, the documents PR the same way; a merged PR that
+line per PR — `#N merged <sha>` or `#N waits: <reason>`, then `docs queued: …` for each PR whose
+documents are queued (or `docs of #N wait: <reason>`), the documents PR of a flush or of `--docs now`
+the same way as a PR; a merged PR that
 changed verification paths ends its line with ` — verification paths: <paths> (trail of <epic> <NN>)`,
 and one that added a verification path to a trail with `added to the trail of <ticket file>: <paths>`; a PR
 that waits for the owner's mark reads `#N waits: the owner's mark: verification paths added to the trail of
@@ -2026,6 +2065,13 @@ too, and `claimed` from a merged branch overrides `done` on main (a board once s
 after the merge).
 
 ## 5. Report
+
+**Flush the docs queue first** (Merge with land, section 4). Before the table, the orchestrator flushes
+the queue of done marks that `land` filled during the wave, with `run_in_background: true`, and waits
+for its notification: `"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch; echo "EXIT=$?"`.
+The exit codes are those of section 1. Its documents PR goes into the table's notes as `#<N> merged
+<sha>`, or its line word for word when it waits; then fast-forward the main branch, so that the
+`— Stage:` line below reads `done`, not `merged (done pending #N)`.
 
 A table for the wave, then the four groups of findings of every ticket whose gate gave any
 (section 3: Act on, Consider, Noted, Dismissed, an empty group as "none"), then the four-line

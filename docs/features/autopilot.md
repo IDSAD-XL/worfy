@@ -211,7 +211,10 @@ A Wave is over when all of this is true:
 1. A turn of the Wave ended without an error and without an interrupt.
 2. The Session is idle and has no live background task.
 3. In a fresh read of the workflow no Ticket of the Wave is in work: `claimed`, or open with a worktree branch whose read
-   failed, which may still hold a claim.
+   failed, which may still hold a claim. A `claimed` Ticket whose PR `land` merged and whose done mark waits in the docs
+   queue (`merged (done pending #N)` in `epic-status`) is not in work: its code is on the main branch, so it counts as
+   done for its dependants and their Wave numbers, and for `tickets-done` of a run over named Tickets. The flush of the
+   queue changes only its status line, so the run never waits for it.
 
 The run then computes the ready Wave again. If it is the same set of Tickets as the Wave just finished, the run sends it
 again as a continuation, up to twice per Ticket, then asks the Orchestrator to set those Tickets aside, and stops with

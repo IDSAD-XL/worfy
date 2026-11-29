@@ -429,7 +429,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `epic-board` | A snapshot of all Epics and Tickets on one page |
 | `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers |
 | `wave-gate` | One Gate full for the set of a Wave's ready PRs, then their merge |
-| `land` | Merges ready PRs one by one and closes their Tickets in one documents PR. `land --check <N>` answers for one PR whether it is ready, and `land --verification <N>` what the owner's mark of a PR is about; both write nothing |
+| `land` | Merges ready PRs one by one and queues the closing of their Tickets; `land --docs-flush` closes every queued Ticket in one documents PR, `land --docs-drop` takes an entry out of the queue. `land --check <N>` answers for one PR whether it is ready, and `land --verification <N>` what the owner's mark of a PR is about; both write nothing |
 | `wave-brief` | The short summary of an Epic's Waves that a new Orchestrator reads first. Read-only |
 | `decision-log` | Adds one row to the log of a Wave: its start and end markers, and each decision made without a person |
 | `silent-check` | Looks for traces of the workflow in a text or a diff, see [Full mode and Silent mode](projects.md) |

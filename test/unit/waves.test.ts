@@ -348,6 +348,24 @@ describe('ready wave', () => {
       expect(step(initialCycle('e'), { type: 'start', tickets: merged }).effects).toEqual([{ kind: 'send-wave' }])
     })
   })
+  // worfy-dev-speed 04: `land` queues the `ticket done` of a merged PR; until the flush the checkout says claimed.
+  describe('a blocker merged with its done mark in the docs queue (donePending)', () => {
+    const pending = (num: number, over: Partial<Ticket> = {}) => ticket(num, { state: 'work', statusRaw: 'claimed', donePending: 40 + num, ...over })
+
+    it('closes the blocker and holds no files: its code is in the main branch', () => {
+      const wave = readyWave([pending(1, { files: ['src/shared.ts'] }), ticket(2, blocked(1)), ticket(3, { files: ['src/shared.ts'] })])
+      expect(wave.ready.map((r) => r.num)).toEqual([2, 3])
+      expect(wave.waiting).toEqual([])
+    })
+
+    it('lists a blocked Ticket behind it as skipped, as behind a done one', () => {
+      expect(readyWave([pending(1), ticket(2, { ...blocked(1), state: 'blocked', statusRaw: 'blocked' })]).skipped).toEqual([{ num: 2, state: 'blocked' }])
+    })
+
+    it('a claimed Ticket without the mark still blocks', () => {
+      expect(readyWave([pending(1, { donePending: null }), ticket(2, blocked(1))]).waiting).toEqual([{ num: 2, reason: { kind: 'blockers', blockers: [1] } }])
+    })
+  })
 })
 
 describe('wave numbers', () => {
@@ -384,6 +402,12 @@ describe('wave numbers', () => {
     // 2 shares src/t1.ts with 1, which is in work: nothing is ready now, so 2 is the first wave.
     const waves = waveNumbers([ticket(1, { state: 'work', statusRaw: 'claimed' }), ticket(2, { files: ['src/t1.ts'] })])
     expect(Object.fromEntries(waves)).toEqual({ 2: 1 })
+  })
+
+  it('numbers the dependant of a Ticket merged with its done mark in the docs queue as after a done one (worfy-dev-speed 04)', () => {
+    const pending = ticket(1, { state: 'work', statusRaw: 'claimed', donePending: 41 })
+    expect(Object.fromEntries(waveNumbers([pending, ticket(2, blocked(1))]))).toEqual({ 2: 1 })
+    expect(Object.fromEntries(waveNumbers([pending, ticket(2, blocked(1)), ticket(3, blocked(2))]))).toEqual({ 2: 1, 3: 2 })
   })
 
   it('gives no number to Tickets behind a cycle or an unparsed blocker', () => {

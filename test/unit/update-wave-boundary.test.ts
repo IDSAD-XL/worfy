@@ -275,4 +275,11 @@ describe('the Epic in work of a Project', () => {
     expect(epicInWork({ tickets: [ticket('a', 'work'), ticket('b', 'work'), ticket('b', 'work'), ticket('a', 'done')] })).toBe('b')
     expect(epicInWork({ tickets: [ticket('a', 'work'), ticket('b', 'work')] })).toBe('a')
   })
+
+  // worfy-dev-speed 04: a claimed Ticket whose PR land merged waits only for its done mark in the docs queue
+  it('does not count a Ticket merged with its done mark in the docs queue (donePending): the Wave boundary does not wait for it', () => {
+    const pending = { epic: 'a', state: 'work', donePending: 41 } as never
+    expect(epicInWork({ tickets: [pending] })).toBeNull()
+    expect(epicInWork({ tickets: [pending, pending, ticket('b', 'work')] })).toBe('b')
+  })
 })
