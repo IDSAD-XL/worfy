@@ -72,3 +72,23 @@ Windows / пути / shell — 32. Ticket делает две вещи: test-ы 
 - [ ] Доля первого круга REJECTED по ticket PR после merge — Ticket 10 (цель ≤ 25 %, база 41 %).
 
 ## Итог
+
+- Ранний review: строка плана `<NN>: early review: yes` (epic-wave, раздел 1) — с `agent-review` в Pipeline, Ticket с
+  кодом больше чем в одном модуле или с оценкой diff-а больше ~300 строк; бриф несёт `Early review: yes`. Implementer
+  (`harness/skills/ship-ticket/implementer-early-review.md`) коммитит красные test-ы и интерфейс, push ветки без PR,
+  отчёт `early_review: <branch> <sha>`. Orchestrator (раздел 3) — один `worfy:reviewer` `early-<NN>`, глубина `low`,
+  новая линза «tests and interface» в `reviewer.md`; verdict `EARLY: OK` / `EARLY: REWORK: <items>` — тому же
+  implementer-у через `SendMessage` (правило 1 h), старше — новый агент с брифом `Early review: <verdict>`.
+- Самопроверка: `harness/skills/ship-ticket/implementer-self-check.md` — три раздела (mutation своих правил, не больше
+  8, в копии `mktemp -d`; docs против кода; пути Windows), поле отчёта `self_check` (`implementer.md`, «Report»,
+  `implementer-report.md`); verifier повторяет один мутант (`reviewer.md`, линза «implementer's report»).
+- Start context implementer-а: 14 981 до, 14 971 после (`node harness/bin/start-context`). Место дал перенос двух
+  абзацев из `implementer.md` в `implementer-finish.md` (аккаунт `gh` и отказы guard hook на merge); в
+  `implementer.md` — две строки `Read` и поле `self_check`.
+- Сначала красный test: новые проверки `agents-text.test.sh` на текстах origin/main — 39 FAIL, exit 1;
+  `epic-wave-ship-ticket.test.sh` на SKILL.md origin/main — 19 FAIL, exit 1. После — exit 0 оба.
+- Eval case `harness/evals/implementer-self-check/` (Ticket: новая ветка `TypeError` в `sum`, test на неё не просится):
+  `pnpm eval:harness -- --dry-run --case implementer-self-check` — exit 0, один вызов `claude plugin eval` (tag main,
+  runs 3, budget 100 USD). Платный прогон не запускал: решение Orchestrator-а; цены пока нет.
+- Feature page `docs/features/skills-agents-and-hooks.md` (английская): ранний review, самопроверка, `self_check`,
+  четвёртая линза.
