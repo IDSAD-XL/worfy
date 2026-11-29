@@ -164,3 +164,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Набросок функц�
     `src/a.ts`. На `land` раунда 3 красные `.github{**,}`, `{**,x}.yml` и `src/`.
   - Страницы `docs/features/pr-inbox.md`, `docs/features/gate-and-github.md` и `harness/skills/epic-wave/SKILL.md`
     описывают правило fail-closed.
+- Review round 4 (REJECTED) — папка над путём проверки:
+  - high: простой путь ждёт отметки и тогда, когда это папка над путём проверки (`isVerificationParent` из
+    `harness/lib/verification-paths.cjs`, тот же helper, которым `land` ловит ссылку и submodule). Без этого запись
+    `.claude` сливалась без отметки, а следующий PR делал `.claude` ссылкой и сливался по trail-у.
+  - `land-verification.test.sh`: ждут `.claude`, `.github`, `.github/workflows`; цепочка «PR дописывает `.claude` в
+    trail, следующий PR делает `.claude` ссылкой» и та же с submodule `.github` не сливается. На `land` раунда 4 красные.
+  - med: страницы и `SKILL.md` говорят правило как в коде: папка или glob ждёт всегда, простой путь — когда это путь
+    проверки или папка над ним.
+  - low: условие `!entry.endsWith("/")` в `isLiteralPath` убрано: `trailPaths` пишет `x/` как `x/**`.

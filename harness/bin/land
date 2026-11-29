@@ -51,8 +51,8 @@
 //     the trail of <epic> <NN>` until the commit status `owner` is success on its head, and its line names it. worfy
 //     writes that status on the owner's click of Allow verification change in the view of the PR, which reads what the
 //     mark is about with `land --verification <N>` (below); land never writes it. A guard rule that refuses an agent's own
-//     `gh api …/statuses` with that context is still to come. Which added trail entries count is fail-closed: a literal
-//     file path counts when it is a verification path; a folder, a glob or a brace always counts. With tickets_root
+//     `gh api …/statuses` with that context is still to come. Which added trail entries count is fail-closed: a plain
+//     path counts when it is a verification path or a folder above one; a folder, a glob or a brace always counts. With tickets_root
 //     null the trail is read from the folder `ticket root` prints. A project with no profile has the defaults and no
 //     tickets: a PR that changes one waits for the owner. The profile or git unable to answer — the PR waits;
 //   - the main branch is not red (a PR with main_fix true, the fix of a red main branch or the revert of its culprit,
@@ -229,7 +229,7 @@ const privacy = require("../lib/privacy.cjs")
 const { codeLines: codeFence } = require("../lib/code-fence.cjs")
 // The verification paths (the one list: defaults and the profile's verification.paths) and the trail of a ticket, read the
 // way the guard hook reads it.
-const { verificationPaths, isVerificationPath, touchesVerificationPath } = require("../lib/verification-paths.cjs")
+const { verificationPaths, isVerificationPath, isVerificationParent, touchesVerificationPath } = require("../lib/verification-paths.cjs")
 const { ticketOfBranch, ticketPattern, trailPaths, namedByTrail, readTrail } = require("../lib/ticket-trail.cjs")
 
 const SHA = /^[0-9a-f]{40}$/
@@ -872,10 +872,11 @@ function changedEntries(st, base, head) {
     return out
 }
 // The trail entries a PR adds that need the owner's mark: for each ticket file it changes inside the tickets root, the
-// trail entries at head that its fork point does not have, fail-closed (the owner's decision of 2026-11-29): a literal
-// file path (no `*`, `?`, `[` or `{`, not a folder — trailPaths reads `src/` as `src/**`) counts only when it is a
-// verification path (isVerificationPath, the guard's own test); every other entry — a folder, any glob or brace — counts,
-// whatever paths it could reach, so no glob is compared with another.
+// trail entries at head that its fork point does not have, fail-closed (the owner's decision of 2026-11-29): a plain
+// path (no `*`, `?`, `[` or `{`; trailPaths reads a folder `src/` as `src/**`) counts when it is a verification path
+// (isVerificationPath, the guard's own test) or a folder above one (isVerificationParent: `.claude`, `.github`), where a
+// later link or submodule the trail then names would change one; every other entry — a folder, any glob or brace —
+// counts, whatever paths it could reach, so no glob is compared with another.
 function trailExtensions(st, profile, list, paths, base, head, root) {
     const tickets = ticketsRoot(st)
     const heading = field(profile, "tickets", "trail_section")
@@ -884,7 +885,8 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
         const r = run([GIT, []], ["show", `${sha}:${file}`], st.repo)
         return r.code === 0 ? trailPaths(r.out, heading) || [] : []
     }
-    const covers = (entry) => !isLiteralPath(entry) || isVerificationPath(entry, list, { root })
+    const covers = (entry) =>
+        !isLiteralPath(entry) || isVerificationPath(entry, list, { root }) || isVerificationParent(entry, list, { root })
     const out = []
     for (const file of paths) {
         if (!file.startsWith(`${tickets}/`) || !/\.md$/i.test(file)) continue
@@ -894,8 +896,8 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
     }
     return out
 }
-// Whether a trail entry, as trailPaths writes it, names one file: no glob character and no folder ("x/" or a "/" end).
-const isLiteralPath = (entry) => !/[*?[{]/.test(entry) && !entry.endsWith("/")
+// Whether a trail entry, as trailPaths writes it, is a plain path: no glob character (a folder `x/` comes as `x/**`).
+const isLiteralPath = (entry) => !/[*?[{]/.test(entry)
 // `<epic> <NN>` of a ticket file by the template tickets.path (`.scratch/<epic>/issues/NN-*.md`), or null when the file
 // does not follow it: the words of the owner's mark name the ticket, else the file. The file's folders are tried as the
 // epic and its numbers as NN against ticketPattern of lib/ticket-trail.cjs, the glob the trail reader looks the file up by.

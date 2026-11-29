@@ -123,8 +123,9 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
   lines added and removed (`+184 −22`) with a bar of their shares, or `—` when GitHub gave none;
 - **Verification paths**, only for an open PR that `land` merges only with the owner's mark: one that adds to the trail
   of a Ticket an entry that is a verification path (CI files, the Harness, `CLAUDE.md` and the like), a folder or any
-  glob — fail-closed, the owner's decision of 2026-11-29: only a literal file path that is no verification path needs no
-  mark — or one with no Ticket that changes such a path. A line says what it changes (`Verification paths: adds .github/workflows/ci.yml to the
+  glob — fail-closed, the owner's decision of 2026-11-29: a folder or a glob always needs the mark, a plain path only
+  when it is a verification path or a folder above one (`.claude`, `.github`) — or one with no Ticket that changes such
+  a path. A line says what it changes (`Verification paths: adds .github/workflows/ci.yml to the
   trail of worfy-x 07`) and **Allow verification change** writes the commit status `owner` success on the PR's head,
   once. After it the line says `Allowed: the commit status owner is on <head>, and land may merge it`, and the button
   goes. A head that moved since the view read it is refused beside the button, and nothing is written; the line and

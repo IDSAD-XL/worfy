@@ -121,9 +121,10 @@ m2="$(q "$S" 's.prs[0].result.sha')"
     && ok "trail extension: owner success on the head -> merged, the line names it" || bad "extends with mark: exit $rc: $(cat "$W/out")"
 [ ! -e "$GHD/posted" ] && ok "trail extension: land writes no owner status itself" || bad "extends: land posted $(cat "$GHD/posted")"
 # Which added trail entries need the mark is fail-closed (the owner's decision of 2026-11-29): a folder, any glob or brace
-# always does, whatever it could reach; a literal path only when it is a verification path. (Red on the land of review
-# round 3, which compared globs: `.github{**,}`, `{**,x}.yml` and `src/` merged without the mark.)
-for wide in ".github/" ".github/*/ci.yml" "**/*.yml" "{src,.github/workflows}/ci.yml" "{.github/**,src}" ".github{**,}" "{**,x}.yml" "src/" ".github/actions/setup/action.yml"; do
+# always does, whatever it could reach; a plain path when it is a verification path or a folder above one. (Red on the
+# land of review round 3, which compared globs: `.github{**,}`, `{**,x}.yml` and `src/` merged without the mark; red on
+# the land of review round 4: `.claude`, `.github` and `.github/workflows` merged without it.)
+for wide in ".github/" ".github/*/ci.yml" "**/*.yml" "{src,.github/workflows}/ci.yml" "{.github/**,src}" ".github{**,}" "{**,x}.yml" "src/" ".github/actions/setup/action.yml" ".claude" ".github" ".github/workflows"; do
     new_world "extends-wide-$(printf '%s' "$wide" | tr -c 'a-z' 'x')" 1 2
     main_file "$TICKET" "$(ticket_text f1.txt)"
     pr_file 2 .scratch/e/issues/03-other.md "$(ticket_text f3.txt "$wide")"
@@ -140,6 +141,26 @@ state 2
 "$LAND" "$S" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 0 ] && [ "$(merged_of 2)" = 1 ] && ! grep -q "owner's mark" "$W/out" \
     && ok "trail extension: the literal paths docs/x.md and src/a.ts are no verification paths -> merged without the mark" || bad "extends plain: exit $rc: $(cat "$W/out")"
+# a folder above a verification path in a trail lets the next PR make it a link or a submodule: PR 2 adds it to the
+# trail of e 01 and PR 1 then changes it — PR 2 waits for the mark, so the trail never names it and PR 1 waits too
+for chain in "link .claude" "gitlink .github"; do
+    kind="${chain%% *}" dir="${chain#* }"
+    new_world "extends-then-$kind" 1 2
+    main_file "$TICKET" "$(ticket_text f1.txt)"
+    # PR 2 forks off the tip of main, which has the ticket file, so its squash has no conflict there
+    git -C "$W/seed" push -q -f origin "main:refs/pull/2/head"
+    pr_file 2 "$TICKET" "$(ticket_text f1.txt "$dir")"
+    if [ "$kind" = link ]; then pr_file 1 docs/x/settings.json '{"hooks":{}}'; pr_link 1 "$dir" docs/x; else pr_gitlink 1 "$dir"; fi
+    state 2 1
+    "$LAND" "$S" >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qx "#2 waits: the owner's mark: verification paths added to the trail of e 01" "$W/out" \
+        && grep -qx "#1 waits: verification paths outside the trail of e 01: $dir" "$W/out" \
+        && ok "trail extension: PR 2 adds $dir to the trail, PR 1 makes it a $kind -> both wait" || bad "extends then $kind: exit $rc: $(cat "$W/out")"
+    # the next land reads the trail at the new tip of main: had PR 2 merged, PR 1 would merge now
+    "$LAND" "$S" >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 3 ] && [ "$(merged_of 1)" = 0 ] && grep -qx "#1 waits: verification paths outside the trail of e 01: $dir" "$W/out" \
+        && ok "trail extension: the next land run still holds the $kind at $dir" || bad "extends then $kind, run 2: exit $rc: $(cat "$W/out")"
+done
 
 # --- a PR without a ticket that changes a verification path waits for the owner -------------------------------------
 new_world noticket 1

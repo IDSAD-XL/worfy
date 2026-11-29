@@ -1288,8 +1288,8 @@ of `land`. For each PR, in the order of the state file, `land`:
   outside the trail — the PR waits with `verification paths outside the trail of <epic> <NN>: <paths>`: extend
   the trail with a documents PR (the implementer's branch needs no rebase after it merges) or take the path out
   of the PR. A PR whose branch names no ticket and that changes a verification path, and a PR that adds a
-  trail entry to any ticket that is a verification path, a folder or a glob (fail-closed: only a literal file path
-  that is no verification path needs no mark), wait for
+  trail entry to any ticket that is a verification path, a folder above one, a folder or a glob (fail-closed: a
+  folder or a glob always waits; a plain path waits when it is a verification path or a folder above one), wait for
   the owner's mark: the commit status `owner` success on the PR's head, which the owner writes with **Allow
   verification change** in the view of the PR in worfy (`land` never writes it). The wait reads `the owner's
   mark: verification paths added to the trail of <epic> <NN>`, or `verification paths, and the PR has no ticket

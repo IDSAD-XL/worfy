@@ -12,7 +12,7 @@ trail Ticket-а, `land` сливал сразу и только называл �
 
 ## 2. `land` ждёт отметки владельца
 
-Code: `harness/bin/land:952-970` · key lines: 954, 957, 958, 966
+Code: `harness/bin/land:954-972` · key lines: 956, 959, 960, 968
 
 ```js
 function verified(st, pr, head, view, marks) {
@@ -48,7 +48,7 @@ function verified(st, pr, head, view, marks) {
 
 ## 3. Какая запись trail-а требует отметки
 
-Code: `harness/bin/land:879-898` · key lines: 887, 892, 898
+Code: `harness/bin/land:880-900` · key lines: 888, 894, 900
 
 ```js
 function trailExtensions(st, profile, list, paths, base, head, root) {
@@ -59,7 +59,8 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
         const r = run([GIT, []], ["show", `${sha}:${file}`], st.repo)
         return r.code === 0 ? trailPaths(r.out, heading) || [] : []
     }
-    const covers = (entry) => !isLiteralPath(entry) || isVerificationPath(entry, list, { root })
+    const covers = (entry) =>
+        !isLiteralPath(entry) || isVerificationPath(entry, list, { root }) || isVerificationParent(entry, list, { root })
     const out = []
     for (const file of paths) {
         if (!file.startsWith(`${tickets}/`) || !/\.md$/i.test(file)) continue
@@ -69,14 +70,15 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
     }
     return out
 }
-// Whether a trail entry, as trailPaths writes it, names one file: no glob character and no folder ("x/" or a "/" end).
-const isLiteralPath = (entry) => !/[*?[{]/.test(entry) && !entry.endsWith("/")
+// Whether a trail entry, as trailPaths writes it, is a plain path: no glob character (a folder `x/` comes as `x/**`).
+const isLiteralPath = (entry) => !/[*?[{]/.test(entry)
 ```
 
-- Что делает: правило fail-closed. Добавленная запись trail-а — буквальный путь файла (без `*`, `?`, `[`, `{`, не
-  папка: `trailPaths` читает `src/` как `src/**`) — требует отметки, только если это путь проверки
-  (`isVerificationPath`, та же проверка, что у guard-а). Любая другая запись — папка, glob, фигурные скобки — требует
-  отметки всегда; glob-ы друг с другом не сравниваются.
+- Что делает: правило fail-closed. Запись-папка, glob или фигурные скобки требует отметки всегда (`trailPaths` читает
+  `src/` как `src/**`); glob-ы друг с другом не сравниваются. Простой путь (без `*`, `?`, `[`, `{`) требует отметки,
+  если это путь проверки (`isVerificationPath`, та же проверка, что у guard-а) или папка над ним
+  (`isVerificationParent`: `.claude`, `.github`, `.github/workflows`): иначе следующий PR, чей trail её называет,
+  сделает её ссылкой или submodule и сольётся.
 - Почему здесь: решение владельца 2026-11-29 после review round 3: сравнение glob-ов (раунды 1–3) каждый раз
   пропускало новую форму (`.github/`, скобки, `**` на краю части скобок), и PR сливался без отметки.
 - Без него: широкая запись trail-а открывала путь проверки без решения владельца.
@@ -84,7 +86,8 @@ const isLiteralPath = (entry) => !/[*?[{]/.test(entry) && !entry.endsWith("/")
 - Риски и пробелы test-ов: правило шире нужного — `src/` или `docs/**` тоже ждут щелчка владельца. Случаи `.github/`,
   `.github/*/ci.yml`, `**/*.yml`, `{src,.github/workflows}/ci.yml`, `{.github/**,src}`, `.github{**,}`, `{**,x}.yml`,
   `src/`, `.github/actions/setup/action.yml` ждут, `docs/x.md` и `src/a.ts` сливаются — в `land-verification.test.sh`; на
-  `land` раунда 3 `.github{**,}`, `{**,x}.yml` и `src/` красные.
+  `land` раунда 3 `.github{**,}`, `{**,x}.yml` и `src/` красные. Записи `.claude`, `.github`, `.github/workflows` ждут,
+  и следующий PR, который делает `.claude` ссылкой или `.github` submodule, не сливается — на `land` раунда 4 красные.
 
 ## 4. Запись отметки — только по щелчку и один раз
 
@@ -121,7 +124,7 @@ Code: `src/main/github/owner-mark.ts:133-148` · key lines: 134, 135, 136, 137, 
 
 ## 5. `land --verification` ничего не fetch-ит
 
-Code: `harness/bin/land:1647-1658` · key lines: 1647, 1649, 1654
+Code: `harness/bin/land:1649-1660` · key lines: 1649, 1651, 1656
 
 ```js
         const set = oneSetup(args.dir, args.n, false, false)
@@ -278,9 +281,9 @@ contract test-ы затронутых модулей — exit 0; mutant-ы ра�
      говорит о следующем.
    - Строки: `src/main/github/owner-mark.ts:136`
 2. Почему запись trail-а `.github/` требует отметки, хотя сама путём проверки не является?
-   - Ответ: это папка, а по правилу fail-closed любая папка или glob требует отметки; без отметки обходится только
-     буквальный путь, который не путь проверки.
-   - Строки: `harness/bin/land:887`
+   - Ответ: это папка, а по правилу fail-closed любая папка или glob требует отметки; простой путь требует её, когда
+     это путь проверки или папка над ним, без отметки обходится только остальной простой путь.
+   - Строки: `harness/bin/land:888`
 3. Почему отказ guard-а не попадает в Journal дважды, хотя чтение запускают и `result`, и отпускание Session?
    - Ответ: чтения идут одно за другим через `guardRead`, а читатель двигает свой offset только на целые строки.
    - Строки: `src/main/autopilot/run.ts:4298-4310`
