@@ -88,3 +88,16 @@ Code: `harness/bin/epic-status:534-538` · key lines: 535, 537
 2. Ticket `claimed` с открытым ручным пунктом «в Stable» — попадёт ли он в еженедельную Card?
    - Ответ: нет, в список идут только Ticket-ы `done`; открытый Ticket ещё в работе Wave.
    - Строки: `harness/bin/epic-status:535`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review round 2 of PR #2400 (worfy-dev-speed/08), head cc29aab686c90ce24aeba00a1b944b48a45da5e9, depth medium (one reviewer). All five round-1 items are fixed: section 2 keeps a ticket blocked on any step the owner performs (sign-in, real accounts or data, consent, other people's work) whatever its needs: line says; the wider rule is written in section 2; the five rewritten owner-look lines parse as manual (`needs: mac stable`) and show in `epic-status --manual-open` (109 lines); executor items without Evidence carry «pending evidence, PR #N merged»; product-session 08 closed with MERGED PR #1648, item 14 listed; section 5 matches the command; the four round-1 mutants are killed. Exactly 12 blocked → done moves; blocked 12, none with the «look … Stable after the next update» reason; integrations 11, multi-repo-ticket 08, acceptance 10 stay blocked.
+>
+> Noted (low): product-session 29 «Итог» line 113 says item 4 needs no owner look, while lines 110–111 say the snapshot needs a human look before `scrub:`.
+>
+> Checked: epic-status.test.sh 66, agents-text.test.sh 541, plugin-neutral.test.sh 37, epic-wave-ship-ticket.test.sh 650 — all exit 0; story-check exit 0.
+>
+> Review depth: medium — ticket 08 has no Risk mark
+> Review tokens: 81516
