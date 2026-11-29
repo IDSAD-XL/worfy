@@ -64,7 +64,8 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
 (987 run-ов, без отменённых), зелёных и красных: строки `✘`/`FAIL` с именем одного из четырёх файлов. Ещё 7 log-ов —
 повторно, ради текста падения. Всего прочитано около 5300 log-ов job-ов. Доля, которую не удалось проверить: 102 из
 2281 log-ов e2e пришли пустыми; 368 из 385 run-ов дали читаемый log macOS e2e. Повторы vitest, прошедшие с CI retry
-(строка `FLAKY vitest …`), в зелёных job-ах с 11-14 не искались: шаблон поиска был в нижнем регистре.
+(строка `FLAKY vitest …`), в зелёных job-ах с 11-14 первый поиск не нашёл бы: шаблон был в нижнем регистре. Для
+`harness-scripts-1` их искали отдельно, выборкой (раунд ревью 1, ниже).
 
 **Записи** (`test/quarantine/*.json`; `owner: "worfy-dev-speed 09"`, `since` 2026-11-29, `until` 2026-12-13; только
 `darwin`: на Windows с 11-14 ни одного падения этих test-ов):
@@ -99,9 +100,27 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
   тоже красный. Часто красны сразу Linux и Windows на одной SHA. Примеры текстов: `plugin-neutral.test.sh` на worfy-polish/130, /131 и
   worfy-harness-guarantees/06; `ticket-evidence.test.sh` на worfy-multi-repo-ticket/01 (две SHA, Linux и Windows);
   Windows-пути и symlink в `land-epic-story.test.sh` на worfy-code-stories/07; `guard-areas.test.sh`: «want deny by
-  os-settings, got: allow» на worfy-harness-guarantees/06. Единственный FLAKY за 30 дней —
-  `wave-gate-heartbeat.test.sh`, push `main` 3f939821a 2026-11-03 (job 125815182538). Он старше 14 дней и в упавших
-  job-ах больше не повторялся. Flaky test-а здесь нет: число в spec-е считало и падения, которые вызвала сама ветка.
+  os-settings, got: allow» на worfy-harness-guarantees/06. Красными эти job-ы сделали ошибки веток, а не flaky test.
+  Но flaky shell test job не краснит: он проходит на retry и оставляет строку `FLAKY vitest …`. Таких строк найдено две:
+  - в 562 log-ах упавших job-ов за 30 дней — одна: `wave-gate-heartbeat.test.sh`, macos-tests, push `main` 3f939821a,
+    2026-11-03 (job 125815182538). Старше 14 дней;
+  - в выборке из 50 зелёных job-ов с 11-14 — одна: `wave-gate-merge.test.sh`, Windows (`windows (harness-scripts 2/2)`),
+    PR run 46231673434 job 141248674169 (worfy-dev-speed/08 99e03815b, 2026-11-29). Ветка не трогала `wave-gate`.
+    Выборка: 32 зелёных CI run-а с 11-14, взятых через равные промежутки из 981 (каждый 45-й, два сдвига), из них все
+    job-ы `windows (harness-scripts 1/2|2/2)` и `macos-tests` — 52 job-а, взяты первые 50 (20 + 20 Windows, 10 macOS).
+    `harness-scripts-1` шёл в 48 из 50; поиск `FLAKY vitest test/contract/harness-scripts-1` без учёта регистра. Job-ы
+    `linux-tests` в выборку не вошли.
+  Текст первой попытки `wave-gate-merge.test.sh`: `FAIL pid stale race: … [wave-gate] error: Error: EPERM: operation not
+  permitted, mkdir '…\pidstale\repo\.git\worfy-wave-gate.pid.takeover'`. `harness/bin/wave-gate:318-320` при
+  `mkdirSync(token)` считает «другая проверка уже берёт файл» только `EEXIST`. Гипотеза: на Windows mkdir папки, которую
+  другой процесс как раз удаляет, даёт `EPERM`, и проверка падает с ошибкой вместо ответа «another wave-gate check is
+  taking over». Если так, это ошибка самого `wave-gate` на Windows, а не только test-а.
+  Записи нет: метку `quarantined('<id>')(name, …)` проверка ищет в файле записи
+  (`test/quarantine.ts`, `markedNames`). Shell test-ы объявлены одним `it.concurrent.for(toRun)` в
+  `test/harness-scripts-suite.ts`, а `harness-scripts-1.test.ts` — одна строка `harnessScripts(1)`, и разбиение
+  перекладывает shell test между файлами 1–4. Чтобы поставить запись на один shell test, нужно менять suite и
+  проверку меток, а это вне файлов Ticket-а. Решать Orchestrator-у: исправление `wave-gate` (обработать `EPERM` как
+  `EEXIST` на win32) следующим PR или такая правка suite.
 - `test/e2e/limits-vendors.spec.ts`: с 2026-11-14 ни одного `✘`. Все падения — две массовые поломки: 11-08 (main
   3cc57c1e4…, вместе с autopilot-faults и evidence-capture) и 11-12 22:28 – 11-13 22:36.
   Их исправили #1855 (2026-11-14, 7-дневный reset закреплён на среду) и #1939 (2026-11-17, дата из `WORFY_NOW`).
