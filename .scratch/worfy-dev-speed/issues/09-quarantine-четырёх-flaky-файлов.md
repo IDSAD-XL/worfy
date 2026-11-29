@@ -45,6 +45,7 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
 
 - [ ] Записи Quarantine для каждого упавшего test-а четырёх файлов проходят пределы: `pnpm test --
       test/unit/quarantine.test.ts` exit 0; таблица в «Итог»: test, платформа, число падений, run-ы.
+  - evidence: test-run pass · `pnpm test -- test/unit/quarantine.test.ts` exit 0 · mac - · 0b55340bba3c4f3f1ef4490b7e13c13d08cd6ebd
 - [ ] Для каждой записи — причина в «Итог» и исправление: vitest-test — 20 повторов подряд зелёные локально
       (`WORFY_QUARANTINE=only`, цикл с exit code каждого) и под нагрузкой полного `pnpm test`; e2e-test — зелёный на
       CI этого PR в каждом shard-е, где он идёт (локальный e2e запрещён владельцем).
