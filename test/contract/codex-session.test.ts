@@ -273,6 +273,8 @@ interface Options {
   permissions?: PermissionAsker
   /** The Epic of the Wave the Session runs (SessionStart.epic). */
   epic?: string
+  /** The file of the guard's refusals (SessionStart.guardLog). */
+  guardLog?: string
 }
 
 /** What a Session gives its driver, with every call recorded in `into`. */
@@ -283,6 +285,7 @@ function startOptions(at: Fake, into: Pick<Live, 'asks' | 'refused' | 'stderr' |
     unattended: options.unattended ?? false,
     orchestrator: false,
     ...(options.epic === undefined ? {} : { epic: options.epic }),
+    ...(options.guardLog === undefined ? {} : { guardLog: options.guardLog }),
     permissions: options.permissions ?? {
       ask: (request) =>
         new Promise<string | null>((resolve, reject) => {
@@ -515,6 +518,25 @@ describe('a Codex Session: start and turns', () => {
     const wave = fake('turn')
     await (await live(wave, { unattended: true, epic: 'ep-a' })).until((event) => event.type === 'account', 'account')
     expect(wave.spawnedEnvs[0]).toMatchObject({ WORFY_UNATTENDED: '1', WORFY_GUARD_DATA_DIR: dataRoot(), WORFY_EPIC: 'ep-a' })
+  })
+
+  it('a Session with a guard file starts the app-server with WORFY_GUARD_LOG, which the guard hook inherits; one without gets the environment as it is (worfy-harness-guarantees ticket 10)', async () => {
+    const guarded = fake('turn')
+    await (await live(guarded, { guardLog: '/data/guard-log/s1.jsonl' })).until((event) => event.type === 'account', 'account')
+    expect(guarded.spawnedEnvs[0]?.WORFY_GUARD_LOG).toBe('/data/guard-log/s1.jsonl')
+    expect(guarded.requests('thread/start')[0]?.params?.config).toEqual({ compact_prompt: CODEX_COMPACT_PROMPT })
+
+    const plain = fake('turn')
+    await (await live(plain)).until((event) => event.type === 'account', 'account')
+    expect(plain.spawnedEnvs[0]?.WORFY_GUARD_LOG).toBe(process.env.WORFY_GUARD_LOG)
+
+    // Both sets together, with and without an Epic: the guard's variables of ticket 06 and the refusal file.
+    const both = fake('turn')
+    await (await live(both, { unattended: true, guardLog: '/data/guard-log/s2.jsonl' })).until((event) => event.type === 'account', 'account')
+    expect(both.spawnedEnvs[0]).toMatchObject({ WORFY_UNATTENDED: '1', WORFY_GUARD_DATA_DIR: dataRoot(), WORFY_GUARD_LOG: '/data/guard-log/s2.jsonl' })
+    const bothWave = fake('turn')
+    await (await live(bothWave, { unattended: true, epic: 'ep-a', guardLog: '/data/guard-log/s3.jsonl' })).until((event) => event.type === 'account', 'account')
+    expect(bothWave.spawnedEnvs[0]).toMatchObject({ WORFY_UNATTENDED: '1', WORFY_GUARD_DATA_DIR: dataRoot(), WORFY_EPIC: 'ep-a', WORFY_GUARD_LOG: '/data/guard-log/s3.jsonl' })
   })
 })
 

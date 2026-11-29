@@ -89,6 +89,15 @@ describe('sdkQueryFactory', () => {
     expect(options).not.toHaveProperty('effort')
   })
 
+  it("gives Claude Code the Session's file of the guard's refusals as WORFY_GUARD_LOG (worfy-harness-guarantees ticket 10)", async () => {
+    await sdkQueryFactory()({ ...request(), guardLog: '/data/guard-log/0000.jsonl' })
+    expect(sdkOptions().env).toStrictEqual({ ...LOGIN_ENV, WORFY_GUARD_DATA_DIR: dataDir, WORFY_GUARD_LOG: '/data/guard-log/0000.jsonl' })
+    // an unattended Session carries the guard's variables of ticket 06 next to it
+    mocks.query.mockClear()
+    await sdkQueryFactory()({ ...request(), unattended: true, guardLog: '/data/guard-log/0001.jsonl' })
+    expect(sdkOptions().env).toMatchObject({ WORFY_UNATTENDED: '1', WORFY_GUARD_DATA_DIR: dataDir, WORFY_GUARD_LOG: '/data/guard-log/0001.jsonl' })
+  })
+
   it("starts Claude Code with the Session's picked model, effort and permission mode (a resume continues with them)", async () => {
     await sdkQueryFactory()({ ...request(), settings: { model: 'sonnet', effort: 'low', permissionMode: 'plan' } })
     expect(sdkOptions()).toMatchObject({ model: 'sonnet', effort: 'low', permissionMode: 'plan', resume: 'sdk-123', allowDangerouslySkipPermissions: true })

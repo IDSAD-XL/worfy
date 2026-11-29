@@ -1133,3 +1133,28 @@ describe('the Auto-approval decisions of a Run', () => {
     expect((await recorder.view(project, second)).autoApproval?.shadowSoFar).toBe(4)
   })
 })
+
+// ── the guard's refusals of a Run (worfy-harness-guarantees ticket 10) ──────
+
+describe("the guard's refusals of a Run", () => {
+  it('come with its view as guard, in time order, the command as the Journal masked it; a Run without one has no field', async () => {
+    const data = await folder('data')
+    const project = 'p-guard'
+    const [withRefusals, without] = [makeRunId(new Date('2026-11-06T22:00:00.000Z'), 'ffffff'), makeRunId(new Date('2026-11-07T22:00:00.000Z'), 'aaaaab')]
+    const lines = (id: string, day: string, rest: Record<string, unknown>[]) => [
+      { at: `2026-11-${day}T22:00:00.000Z`, run: id, project, epic: 'e', kind: 'run-started' },
+      ...rest,
+      { at: `2026-11-${day}T23:00:00.000Z`, run: id, project, epic: 'e', kind: 'run-stopped', reason: 'tickets-done' },
+    ]
+    const refusal = (refusedAt: string, more: Record<string, unknown>) => ({ at: '2026-11-06T22:40:00.000Z', run: withRefusals, project, epic: 'e', kind: 'guard-deny', session: 's-1', rule: 'verification-path', tool: 'Write', command: '', refusedAt, ...more })
+    await writeJournal(data, withRefusals, lines(withRefusals, '06', [refusal('2026-11-06T22:31:00.000Z', { tool: 'Bash', command: 'GH_TOKEN=*** gh pr merge 7', rule: 'pipe-exit-code' }), refusal('2026-11-06T22:14:00.000Z', { agent: 'impl-07', ticket: 'e/07' })]))
+    await writeJournal(data, without, lines(without, '07', []))
+    const recorder = new FlightRecorder({ env: { WORFY_DATA_DIR: data, WORFY_CLAUDE_HOME: await folder('claude') }, harnessHome: await folder('harness'), projectRoot: () => base, profile: async () => profileOf({ finish: 'local-green' }), gh: async () => '[]', running: () => false, git: noGit })
+
+    expect((await recorder.view(project, withRefusals)).guard).toEqual([
+      { at: '2026-11-06T22:14:00.000Z', rule: 'verification-path', tool: 'Write', command: '', agent: 'impl-07', ticket: 'e/07' },
+      { at: '2026-11-06T22:31:00.000Z', rule: 'pipe-exit-code', tool: 'Bash', command: 'GH_TOKEN=*** gh pr merge 7' },
+    ])
+    expect(await recorder.view(project, without)).not.toHaveProperty('guard')
+  })
+})
