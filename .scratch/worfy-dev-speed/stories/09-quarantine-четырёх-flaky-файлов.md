@@ -12,25 +12,33 @@ PR 1 этого Ticket-а (#2403) отправил в Quarantine четыре fl
 
 - Требование: [Что сделать, п. 3](../issues/09-quarantine-четырёх-flaky-файлов.md#что-сделать)
 
-## 2. wave-gate уступает и при EPERM
+## 2. wave-gate уступает при EPERM, только когда токен есть
 
-Code: `harness/bin/wave-gate:316-322` · key lines: 322
+Code: `harness/bin/wave-gate:324-336` · key lines: 324, 331, 332, 336
 
 ```js
-        const token = `${file}.takeover`
-        try {
-            fs.mkdirSync(token)
-        } catch (e) {
-            // On Windows a folder another check is removing at this moment stays "delete pending", and mkdir of
-            // its name fails with EPERM, not EEXIST: that check is taking the file over too.
             if (e.code !== "EEXIST" && e.code !== "EPERM") throw e
+            let tokenStat = null
+            try {
+                tokenStat = fs.statSync(token)
+            } catch {}
+            // EPERM and no token: no other check holds it. The next attempt looks again; EPERM every time ends in
+            // the error after the attempts, with its message.
+            if (tokenStat === null && e.code === "EPERM") {
+                refused = e.message
+                continue
+            }
+            const old = tokenStat !== null && (Date.now() - tokenStat.mtimeMs) / 1000 > TAKEOVER_STALE_S
+            if (!old) fail(`another wave-gate check is taking over ${file} at the same moment`)
 ```
 
-- Что делает: если mkdir токена `<pid file>.takeover` отказал с `EPERM`, это значит то же, что `EEXIST`: другая
-  проверка перехватывает pid-файл. Дальше всё идёт по прежнему пути: свежий токен — exit 1 с «another wave-gate check
-  is taking over», старый — удалить и попробовать снова.
+- Что делает: `EPERM` при mkdir токена `<pid file>.takeover` разбирается по тому, есть ли токен. Токен есть — это
+  то же, что `EEXIST`: свежий токен — exit 1 с «another wave-gate check is taking over», старый — удалить и
+  попробовать снова. Токена нет — попытка повторяется. `EPERM` на всех пяти попытках кончается ошибкой «could not
+  create <pid file>» с текстом `EPERM` (`:383`).
 - Почему здесь: Orchestrator назвал `harness/bin/wave-gate:316-320` и попросил исправить. В Windows-log-е упала
-  именно эта строка mkdir.
+  именно эта строка mkdir. Ветку без токена потребовал review PR #2405 (round 1): иначе при постоянном `EPERM`
+  каждая проверка называла бы перехват, которого нет.
 - Без него: на Windows одна из двух проверок, начавших одновременно, иногда кончается стеком `Error: EPERM` вместо
   понятного отказа. Shell test проходит только на retry CI.
 - Требование: [Что сделать, п. 3](../issues/09-quarantine-четырёх-flaky-файлов.md#что-сделать)
@@ -64,7 +72,8 @@ fs.mkdirSync = function mkdirSync(target, ...rest) {
   `evidence-check.test.sh` (`fixtures/fake-hostname.cjs`).
 - Без него: исправление ничем не держится на Linux и macOS, а на Windows его проверяет только редкая гонка.
 - Требование: [Что сделать, п. 3](../issues/09-quarantine-четырёх-flaky-файлов.md#что-сделать)
-- Риски и пробелы test-ов: до исправления случай красный (exit 1, «passed 58, failed 1»), после — зелёный (59 из 59).
+- Риски и пробелы test-ов: два случая — `EPERM` при токене и `EPERM` без токена. Первый красный до исправления
+  («passed 58, failed 1»), второй красный на первой версии исправления («passed 59, failed 1»); сейчас 60 из 60.
 
 ## 4. Окно уничтожается без listener-а Electron
 
@@ -104,7 +113,8 @@ async function destroyFirstWindow(app: ElectronApplication): Promise<number> {
 ## 5. Что сознательно не меняли
 
 Записи двух test-ов autopilot-faults остаются: почему журнал пропадает сразу после SIGKILL, не установлено.
-`src/main/integrations/auth/oauth.ts` тоже уничтожает окно, но его не трогали — это вне Ticket-а.
+`src/main/integrations/auth/oauth.ts` тоже уничтожает показанное окно; его исправление — worfy-polish 184, заведённый в
+этом PR.
 
 ## 6. Как проверено
 
@@ -116,7 +126,7 @@ async function destroyFirstWindow(app: ElectronApplication): Promise<number> {
 1. Почему исправление wave-gate не проверено подменой платформы на win32?
    - Ответ: подмена `process.platform` переключила бы `e2e-lock.cjs` на чтение времени старта процесса через Windows.
      Поэтому условие сделано общим, а test подставляет только сам `EPERM`.
-   - Строки: `harness/bin/wave-gate:322`
+   - Строки: `harness/bin/wave-gate:324-336`
 2. Что увидит CI, если Electron переименует свой listener?
    - Ответ: снято будет 0 listener-ов, и случай «a frame of the sheet that cannot be taken» упадёт на проверке
      `removed > 0`, а не будет снова flaky.

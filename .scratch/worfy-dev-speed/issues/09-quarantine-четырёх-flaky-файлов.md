@@ -142,12 +142,15 @@ exit 1 («has no entry for this file in test/quarantine/» ×4); с запися
 настоящей гонке. До исправления: `HOME=<mktemp> bash harness/bin/tests/wave-gate-merge.test.sh` — exit 1, «passed 58,
 failed 1», проверка падает со стеком `Error: EPERM`. После — exit 0, «passed 59, failed 0».
 
-**`harness/bin/wave-gate`.** `EPERM` при mkdir токена перехвата теперь значит то же, что `EEXIST`: другая проверка
-перехватывает файл, эта уступает с сообщением «another wave-gate check is taking over» и exit 1. Отступление от
+**`harness/bin/wave-gate`.** `EPERM` при mkdir токена перехвата, когда токен есть, значит то же, что `EEXIST`: другая
+проверка перехватывает файл, эта уступает с сообщением «another wave-gate check is taking over» и exit 1. Если токена
+нет, это не чужой перехват: попытка повторяется, а `EPERM` на всех пяти попытках кончается ошибкой «could not create
+<pid file>: EPERM: …», и устаревший pid-файл остаётся (review PR #2405, round 1). Второй случай test-а — `EPERM` без
+токена; на прежней правке он красный («passed 59, failed 1»), сейчас «passed 60». Отступление от
 брифа: условие не ограничено win32. Ограничение пришлось бы проверять подменой `process.platform`, а она переключает
 `harness/lib/e2e-lock.cjs` на чтение времени старта процесса через Windows (`:90`, `:123`). На POSIX права на папку дают
-`EACCES`, а `EPERM` от mkdir внутри `.git` почти не встречается. Если встретится, проверка выйдет с кодом 1 и этим
-сообщением, без повторов.
+`EACCES`, а `EPERM` от mkdir внутри `.git` почти не встречается. Если встретится без токена, проверка выйдет с кодом 1
+и сообщением «could not create» с текстом `EPERM`.
 
 **evidence-capture — оба test-а, записи сняты.** Сценарии больше не зовут `destroy()` напрямую.
 `destroyFirstWindow` (`test/e2e/evidence-capture.spec.ts`) сначала снимает с окна собственные listener-ы Electron с
@@ -161,4 +164,9 @@ failed 1», проверка падает со стеком `Error: EPERM`. По
 приходится на файл `resources/<sha>.html` или `.trace`. Гипотеза (не проверена): этот ENOENT — след
 `app.context().tracing.stop()` на убитом app (`test/e2e/helpers.ts:214`), который убирает общие файлы трассы
 worker-а. Пропажу журнала он не объясняет. Log-ов на разбор в PR 2 ушло 3 из разрешённых 50.
+
+**Путь приложения — отдельный Ticket.** Тот же listener Electron может уронить main у пользователя. Окно входа
+Integration уничтожается показанным (`src/main/integrations/auth/oauth.ts:141`, `:173`). Заведён
+[worfy-polish 184](../../worfy-polish/issues/184-окно-входа-integration-роняет-main-при-destroy.md); `oauth.ts` в этом
+PR не правится. Причина та же, что нашёл worfy-polish 112: `hide` после `destroy()` на macOS.
 
