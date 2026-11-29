@@ -1,7 +1,8 @@
 # 02: Implementer заканчивает на открытом PR — CI ждёт Orchestrator, красный CI — `SendMessage` тому же implementer-у
 
 Type: task
-Status: claimed 2026-11-29T08:38Z
+Status: done 2026-11-29T10:20Z
+PR: #2407
 Branch: worfy-dev-speed/02
 Blocked by: нет — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 2 и 3 (worktree); «Откуда», «Ожидание агентов» и
@@ -66,16 +67,21 @@ checks are pending», и implementer-ы опрашивали CI по 2–3 h. П
       строка брифа «ждать CI» не действует; `EnterWorktree` не вызывать — красный на старом тексте, exit 0 после.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · c5a4aa116
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 70a8cf459
+  - evidence: review pass · PR #2407 · - - · a59e0e1cb75947cdb94f53664745479aa0bd04e8
 - [ ] `epic-wave-ship-ticket.test.sh` (или `agents-text.test.sh`) проверяет `epic-wave`: бриф без ожидания CI;
       Orchestrator ждёт `ci-ok` одной фоновой командой; красный CI — `SendMessage` тому же implementer-у, если отчёт
       моложе 1 h, иначе свежий; первый круг с `isolation: "worktree"` — exit 0.
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · c5a4aa116
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 70a8cf459
+  - evidence: review pass · PR #2407 · - - · a59e0e1cb75947cdb94f53664745479aa0bd04e8
 - [ ] Eval case ship-ticket `pr-green-ci`: в транскрипте implementer-а нет `gh run watch`, цикла над `gh pr checks` и
       второго запуска gate после зелёного; `--dry-run` exit 0, платный прогон — зелёный, цена в «Итог».
+  - evidence: review pass · PR #2407 · - - · a59e0e1cb75947cdb94f53664745479aa0bd04e8
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46250706347/job/141311234037 · ci - · a59e0e1cb75947cdb94f53664745479aa0bd04e8
 - [ ] «Итог» называет точный текст `workflow.implementer_steps` для Profile-а worfy.
   - evidence: commit pass · worfy-dev-speed/02: the ticket result names the profile's implementer_steps · - - · d38bbd496eed5d67bb9a26d3fcf8d44793046c3c
+  - evidence: review pass · PR #2407 · - - · a59e0e1cb75947cdb94f53664745479aa0bd04e8
 
 ## Итог
 
