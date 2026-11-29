@@ -180,13 +180,14 @@ Code: `src/renderer/pr-inbox/VerificationChange.tsx:69-80` · key lines: 73, 76,
 
 ## 7. `WORFY_GUARD_LOG` у Session-ов Claude и Codex
 
-Code: `src/main/vendors/claude/options.ts:812-819` · key lines: 816
+Code: `src/main/vendors/claude/options.ts:813-821` · key lines: 818
 
 ```ts
 function sessionEnv(input: SessionOptionsInput): Env {
   const own: Env = {
     ...(input.kind === 'product' ? { [SESSION_KIND_VARIABLE]: 'product' } : {}),
     ...(input.epic !== undefined && input.epic !== '' ? { [EPIC_VARIABLE]: input.epic } : {}),
+    ...guardVariables(input.unattended === true),
     ...(input.guardLog !== undefined && input.guardLog !== '' ? { [GUARD_LOG_VARIABLE]: input.guardLog } : {}),
   }
   return input.environment === undefined && Object.keys(own).length === 0 ? input.env : { ...input.env, ...input.environment, ...own }
@@ -194,7 +195,7 @@ function sessionEnv(input: SessionOptionsInput): Env {
 ```
 
 - Что делает: в окружение Claude Code кладётся путь файла отказов Session-а; у Codex то же делает
-  `src/main/vendors/codex/session.ts:965`. Файл один на Session: `<данные worfy>/guard-log/<id>.jsonl`.
+  `src/main/vendors/codex/session.ts:968`. Файл один на Session: `<данные worfy>/guard-log/<id>.jsonl`.
 - Почему здесь: Ticket называет `sessionEnv` и окружение Run-а Codex.
 - Без него: guard ничего не пишет (без переменной лог выключен), и Run-у нечего читать.
 - Требование: [Готово, когда, п. 1](../issues/10-отказы-guard-в-journal-и-run-history-кнопка-владельца.md#готово-когда)
