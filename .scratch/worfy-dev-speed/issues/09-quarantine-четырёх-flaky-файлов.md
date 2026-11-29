@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-11-29T05:22Z
+PR: #2403
 Branch: worfy-dev-speed/09
 Blocked by: —
 Risk: high
