@@ -43,7 +43,9 @@ for r in "$R" "$P" "$B" "$X"; do
     git init -q -b main "$r" && printf 'x\n' >"$r/a.ts" && printf '.claude/\n' >"$r/.gitignore"
     git -C "$r" add -A && git -C "$r" commit -q -m init && git -C "$r" update-ref refs/remotes/origin/main HEAD
 done
-git -C "$R" remote add origin git@github.com:acme/shop.git
+# The remote names acme/shop on a made-up host: the guard matches a repository by owner and name, and no test file keeps a
+# github.com remote next to a push (test/unit/no-github-git.test.ts). Nothing here reaches the network.
+git -C "$R" remote add origin git@git.example.test:acme/shop.git
 git -C "$R" worktree add -q -b feature "$W" main
 # The PR's branch tracks main, as a branch cut from origin/main does: a push with no refspec goes to main only when
 # push.default says to push to the upstream.
