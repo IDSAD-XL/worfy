@@ -222,6 +222,13 @@ copy; `not-verified` — the rest, with the reason: `no evidence`, `review only`
     when no profile can be read, a tickets root outside any git work tree.
 - `ticket done` prints `evidence: N of M verified` and each unverified or failed item to stderr; its exit
   code stays 0.
+- `epic-status --manual-open [--json]` lists, for every epic of the tickets root, the manual items of `done`
+  tickets that wait for a person: unticked (`[ ]`) and `not-verified`; a `failed` item is left out, its rework
+  ticket carries it. One line per item, by epic and then by ticket file:
+  `<epic> <NN> item <n> · needs <platform> [<copy>] · done <time> · <text>` (`-` for no `needs:` line or no time on
+  the Status line); `--json` gives `{"items":[{epic, num, item, needs: {platform, copy} | null, text, doneAt}]}`.
+  It reads the working tree; with `--ref` or an epic name it is exit 2. Skill epic-wave builds the owner's weekly
+  Card from it.
 
 **Code story**
 A short step-by-step account of a finished change for the person responsible for the code: the key fragments

@@ -388,6 +388,15 @@ owner answers, the ticket is claimed again and goes on in the wave. A ticket who
 People in the Pipeline (`human-review`, `awaiting-merge`, section 0) stays `claimed`: this rule
 does not cover it.
 
+**A manual item that waits only for the owner's look does not block the ticket.** A manual item
+whose `needs:` line names a Stable copy (`mac stable`, `windows stable`), with no other open item
+in the ticket, is no stop for the owner: the ticket gets `done` after its merge, like any other.
+The orchestrator's own steps that prepare the owner's look (open a screen, switch a theme) go
+with the item, and a failed item whose rework ticket exists is that ticket's: neither counts as
+another open item. The item stays `[ ]` until an `owner-check` line ticks it, and the weekly Card
+(section 5) brings it to the owner. Still `blocked`: a question only the owner decides (money,
+deleted data, an irreversible step) and an item without which the next ticket cannot start.
+
 **Where the owner-stop status is written.** worfy reads the main branch with the committed ticket
 branch of each worktree laid over it, and a branch never undoes `blocked` or `done` of the main
 branch. So:
@@ -1985,6 +1994,21 @@ column its verdict and whom it waits for: `waits: check/<name>`, `waits: people 
 The "PR" and "Production" columns are "—" with `local-green` and without `deploy`. The "Rework"
 column shows a narrow round as "+ narrow"; a narrow round that ended in `NARROW: REJECTED` is a
 `blocked` row.
+
+The manual items that wait only for the owner's look (section 2) go under the table as one line,
+`Manual items waiting for the owner: <N>`, where `<N>` is the number of lines that
+`"${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --manual-open` prints (run in the main checkout after the
+fast-forward): every manual item of a `done` ticket of the project that no `owner-check`,
+screenshot or video has verified yet, with its epic, number, item, `needs` and the date of `done`.
+
+**The weekly Card.** The first wave report of a week (Monday, or the first wave after it) also
+creates one Card for the owner: a Card on the worfy canvas, through the `create_card` tool of the
+`worfy-canvas` MCP server; a session without that tool puts the same text into the report. The
+Card holds the list of `epic-status --manual-open` and, for each item, its line
+`/worfy:owner-check <epic> <NN> <item> <pass|fail> <platform> <copy> <sha|->` with the epic, the
+number and the item filled in; the owner fills in the verdict, the platform, the copy and the
+commit, and runs the line. A Fail opens a rework ticket by skill `owner-check`, as before. A week
+whose list is empty gets no Card.
 
 Under the table, for every ticket of the table, the two report lines of its gate (section 3): its
 depth and where it came from, and the subagent tokens of each of its rounds with their sum, or

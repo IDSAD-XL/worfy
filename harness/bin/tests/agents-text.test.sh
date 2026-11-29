@@ -1143,5 +1143,29 @@ grep -qF -- '- [ ] (manual) Do: <what the owner does> → Expect: <what the owne
     && ok "to-tickets: the local ticket template shows a manual item with its needs: line" \
     || bad "to-tickets: the local ticket template shows no manual Do → Expect item with a needs: line"
 
+# --- A manual item that waits only for the owner's look does not block the ticket --------------
+# Skill epic-wave, section 2: a ticket whose only open step is the owner's look in a Stable copy after the next
+# update is done after its merge, not blocked; section 5: the report counts such items, and once a week the
+# orchestrator brings them to the owner on one Card built from `epic-status --manual-open`.
+EW2="$(awk '/^## 2\. /{s=1} s && /^## 3\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+EW5="$(awk '/^## 5\. /{s=1} s && /^## How to resume/{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+while IFS= read -r s; do
+    in_text "$EW2" "$s" && ok "epic-wave section 2: '$s'" || bad "epic-wave section 2: no '$s'"
+done <<'EOF'
+**A manual item that waits only for the owner's look does not block the ticket.**
+A manual item whose `needs:` line names a Stable copy (`mac stable`, `windows stable`), with no other open item in the ticket, is no stop for the owner: the ticket gets `done` after its merge, like any other.
+The item stays `[ ]` until an `owner-check` line ticks it, and the weekly Card (section 5) brings it to the owner.
+Still `blocked`: a question only the owner decides (money, deleted data, an irreversible step) and an item without which the next ticket cannot start.
+EOF
+while IFS= read -r s; do
+    in_text "$EW5" "$s" && ok "epic-wave section 5: '$s'" || bad "epic-wave section 5: no '$s'"
+done <<'EOF'
+`Manual items waiting for the owner: <N>`
+"${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --manual-open
+**The weekly Card.** The first wave report of a week (Monday, or the first wave after it) also creates one Card for the owner
+`/worfy:owner-check <epic> <NN> <item> <pass|fail> <platform> <copy> <sha|->`
+A Fail opens a rework ticket by skill `owner-check`, as before.
+EOF
+
 echo "passed $pass, failed $fail"
 [ "$fail" -eq 0 ]
