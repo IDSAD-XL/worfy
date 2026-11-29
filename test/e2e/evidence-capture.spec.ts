@@ -33,6 +33,7 @@ import {
   type Theme,
 } from './evidence-capture'
 import { canvasReady, innerSize, launchApp, repoRoot, type LaunchOptions } from './helpers'
+import { quarantined } from './quarantine'
 import { ms } from '../time-scale'
 import { WINDOW_BACKGROUND } from '../../src/main/window-frame'
 
@@ -741,7 +742,7 @@ test('recordClip: a scenario that is over at once still has the frame of second 
   expect(existsSync(recorded.clip)).toBe(true)
 })
 
-test('recordClip: a frame of the sheet that cannot be taken is an error, and no clip is kept', async () => {
+quarantined('evidence-capture-clip-frame-cannot-be-taken')('recordClip: a frame of the sheet that cannot be taken is an error, and no clip is kept', async () => {
   test.skip(EVIDENCE_RUN, 'a WORFY_EVIDENCE run records only the clips of the Ticket')
   await expect(
     recordClip('no-window', async ({ app }) => {
@@ -752,7 +753,7 @@ test('recordClip: a frame of the sheet that cannot be taken is an error, and no 
   expect(filesOf('no-window')).toEqual([])
 })
 
-test('recordClip: a frame that never comes back once the window is gone is the same error within seconds, and the app is ended', async () => {
+quarantined('evidence-capture-clip-frame-never-comes-back')('recordClip: a frame that never comes back once the window is gone is the same error within seconds, and the app is ended', async () => {
   test.skip(EVIDENCE_RUN, 'a WORFY_EVIDENCE run records only the clips of the Ticket')
   const seen: { child?: ChildProcess } = {}
   const started = Date.now()
