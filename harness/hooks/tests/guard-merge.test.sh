@@ -111,7 +111,8 @@ rule() {
 q() { jq -Rn --arg v "$1" '$v'; }   # a JSON string
 # The command goes to jq as it is: Git Bash would rewrite a command that starts with /usr/… into a Windows path.
 bash_() { printf '{"tool_name":"Bash","tool_input":{"command":%s},"cwd":%s,"permission_mode":"%s"%s}' "$(MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 q "$1")" "$(q "${2:-$R}")" "${MODE:-bypassPermissions}" "${3:+,$3}"; }
-asked() { [ -f "$LAND_LOG" ] && cat "$LAND_LOG"; }
+# What land was asked, with forward slashes: a registered checkout comes as node resolves it, D:\… on Windows.
+asked() { [ -f "$LAND_LOG" ] && tr '\\' '/' <"$LAND_LOG"; }
 fresh() { rm -f "$LAND_LOG"; }
 SHA=0123456789abcdef0123456789abcdef01234567
 
