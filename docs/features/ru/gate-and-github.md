@@ -791,7 +791,7 @@ Profile-а, берёт token этого аккаунта так же, как PR 
 | Нет доступа (HTTP 404, другой 4xx, кроме 403 rate limit-а) | fail: `no access to <repo> as <login>` | critical | `Use <login>`, когда push может делать другой логин |
 | Нет сети, timeout, GitHub 5xx или его rate limit (429, или 403 с `Retry-After`, осталось меньше 10 % лимита, или сообщение, называющее rate limit, — так, как читает PR inbox) | unknown: `Couldn't check: <reason>` | non-critical | — |
 
-**Сбой фичи.** PR inbox, PR badges, gate queue, Flight recorder, проба предложения ревью и Send черновиков ответов сообщают
+**Сбой фичи.** PR inbox, PR badges, gate queue, Flight recorder, проверка, можно ли предложить ревью, и Send черновиков ответов сообщают
 Health check, когда GitHub отказывает им во входе: в gh нет входа для `github.account`, HTTP 401, у gh нет никакого token-а,
 организация требует SAML. Send сообщает и тогда, когда Profile не называет `github.account`. Строка Project-а сразу становится
 `fail` — с именем фичи и первой строкой gh — ещё до любой проверки, поэтому иконка Health check краснеет без обращения к GitHub.

@@ -61,8 +61,9 @@ Bash; агент мог слить PR мимо условия merge (`gh pr merg
 4. **Проверка при старте и на новой версии Claude Code.** Session, которой worfy дал Harness, а `system/init` не
    называет plugin `worfy` или называет его ошибку, показывает notice «Harness did not load». Часть `harnessHooks`
    driver-а Claude Code читает `get_hooks_listing`, и Autopilot на Claude Code без hook-ов PreToolUse и Stop Harness-а не
-   стартует, как уже на Codex. Contract set без модели — настоящий Claude Code против stand-in Messages API, шесть
-   case-ов (`src/main/harness/contract/`) — идёт в `pnpm test` на binary SDK и в Health на Claude Code копии worfy и
+   стартует, как уже на Codex. Contract set без модели — настоящий Claude Code против stand-in Messages API, девять
+   case-ов (`src/main/harness/contract/`; четыре из них — отказы guard-а: `git reset --hard`, запись в `~/.claude`, правка пути проверки
+   Subagent-ом вне trail-а, `gh pr merge --admin`) — идёт в `pnpm test` на binary SDK и в Health на Claude Code копии worfy и
    терминала, один раз на пару версий Claude Code и Harness; провал — toast и красная строка. Платного eval-а на новой
    версии нет (Q6 (а)); ссылка на changelog — в строке Health (Q7 (б)).
 
