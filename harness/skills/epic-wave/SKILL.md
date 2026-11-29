@@ -315,9 +315,10 @@ right away, without waiting for confirmation.
 **Early review.** With `agent-review` in the Pipeline a ticket with code gets the plan line
 `<NN>: early review: yes` under the table when its trail section names more than one module (an
 entry of `F modules`; without the field, a folder two levels deep such as `src/main`, its tests
-counted with it) or when the plan estimates its diff above ~300 lines. A small ticket and a ticket of documents only get no such line. The brief of a ticket with
-that line carries `Early review: yes`; the implementer then pushes its red tests and its interface
-without a PR and reports `early_review: <branch> <sha>` before the implementation (section 3).
+counted with it) or when the plan estimates its diff above ~300 lines. A small ticket and a ticket
+of documents only get no such line. The brief of a ticket with that line carries `Early review:
+yes`; the implementer then pushes its red tests and its interface without a PR and reports
+`early_review: <branch> <sha>` before the implementation (section 3).
 
 **The wave log — every wave, with a human or without.** Every wave keeps a file of its own,
 `decisions.tsv`, in the Harness state folder of the machine, outside the repository. Its first row
