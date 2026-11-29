@@ -148,3 +148,38 @@ Mutation testing round 2 (замена в файле на месте, восст
 - R1 reader теряет `donePending`; T1 schema теряет его; W2 `inWork` без `donePending`; W3 `closed` без `donePending`;
 - C1 нет `settling` на отметке; C1b `settling` на отметке чужого Epic-а; C2 `inWorkOf` по `state`; C3 `epicInWork` по
   `state`.
+
+Round 3 (review round 2 PR #2409 — REJECTED, 2 пункта Act on и 5 Consider):
+1. Находка `evidence-check` (privacy check) теперь привязана к своей записи. `findingOwners` читает файл каждой
+   находки: файл Ticket-а `<root>/<epic>/issues/<NN>…`, его Code story или extra-файл из `prs[].files`. Если все
+   находки лежат в файлах записей, придерживаются только эти записи (строка `docs of #N … held: evidence-check found …`),
+   и documents PR собирается из остальных. Находка в файле, которого не писала ни одна запись, держит весь сброс, как
+   раньше. После исправления файла запуск `land` на state-файле собирает запись заново, и следующий сброс закрывает
+   Ticket вместе с его строками Evidence (случаи `leak` в `land-docs-hold.test.sh`).
+2. Windows: причина в том, как test строил ожидаемый путь, а не в `land`. `land` склеивает путь очереди через
+   `path.join`, и на win32 получается `D:\a\_temp\…\docs-queue-land-test.json` с обратными слешами. Test сравнивал его с
+   `tn "$Q"`, то есть с формой `D:/a/_temp/…` с прямыми слешами. Так падали оба файла, на обеих попытках:
+   `land-docs-hold` в случае «drop no queue» и `land-docs-queue` в случае «queue: file» (сравнение `prs[].queued.queue`;
+   его verdict не назвал, но он есть в том же CI run 46256045826). Теперь оба сравнения идут через `nat`, путь в форме
+   node (`path.resolve`). На Mac проверено, что `path.win32.join` и `path.win32.resolve` дают одну строку; вердикт по
+   Windows — CI job-ы.
+Consider:
+- `epic-status`: «waits for» считает блокер с `donePending` сделанным — то же правило, что `waves.ts:67`. Skill
+  `epic-wave`, раздел 1, говорит то же.
+- `cycle.ts`: `settling` ради `donePending` убрано. Он ничего не делал готовым и кончался `wave-unfinished`. Вместо
+  этого `namedDone` считает `donePending` сделанным, и run по названным Ticket-ам кончается `tickets-done`.
+- `land` `--watch`: лишнее условие `|| flushed.results.some(waits)` убрано. Записи открытого documents PR остаются в
+  очереди до merge, поэтому сброс и так «due».
+- `src/main/update/wave-boundary.ts`: `epicInWork` берёт `inWork` — Ticket из очереди не держит Stable update «at a
+  Wave boundary».
+- Skill `epic-wave`, раздел 4: вместо «drop the entry from `files`» — убрать файл из state-файла и снова запустить
+  `land`; находка `evidence-check` в файле записи придерживает запись.
+
+Красный test первым (round 3): случаи `leak` на `land` round 2 — 3 FAIL. epic-status «waits for» — FAIL. Test-ы цикла и
+wave-boundary — 2 FAIL.
+
+Mutation testing round 3 (замена на месте, восстановление из копии): все 12 убиты.
+- P1 нет владельцев находок; P2 владельцы не на ожидании; P3 находка вне записей пропускается; P4 extra-файлы без
+  владельца; P5 файл находки не читается; P6 придерживается только первая запись;
+- E10 «waits for» без `donePending`; C4 `namedDone` без `donePending`; C5 `settling` возвращён; B1 `epicInWork` по `state`;
+- S3 раздел 1 «dependant ждёт сброса»; S4 раздел 4 «drop the entry from `files`».

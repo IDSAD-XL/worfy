@@ -5,8 +5,8 @@
 // A Wave is finished when the Orchestrator's turn ended with a `result` that is neither an error
 // nor interrupted, the Session has no live background task and is idle (ADR-0029), and in a fresh
 // read of the workflow model no Ticket of the Wave is in work (ADR-0024). A Ticket merged with its done mark in the
-// docs queue of `land` (donePending) is not in work; while nothing is ready and such a mark of the Epic waits, the run
-// keeps settling until the flush has merged. Live background tasks
+// docs queue of `land` (donePending) is not in work, and it is done for its dependants and for `tickets-done`: the flush
+// of the queue changes only its status line, so the run never waits for it. Live background tasks
 // keep the run in `tasks`: their task-notifications start turns of the Session, each of them a turn
 // of the Wave whose result checks again. Without any task event for BACKGROUND_STALL_MS (nor a
 // change of a live task's output file, which run.ts looks for) the run stops with `background-stalled`; with no task left and no turn within TASKS_GRACE_MS the Wave is
@@ -403,11 +403,14 @@ function readyNums(state: CycleState, tickets: readonly CycleTicket[]): number[]
   return readyWave(tickets, state.epic, state.named).ready.map((entry) => entry.num)
 }
 
-/** A run over named Tickets: every one of them is done in the checkout (not only in its unmerged branch). */
+/**
+ * A run over named Tickets: every one of them is done in the checkout (not only in its unmerged branch), or merged with
+ * its done mark in the docs queue of `land` (donePending, worfy-dev-speed ticket 04).
+ */
 function namedDone(state: CycleState, tickets: readonly CycleTicket[]): boolean {
   const named = state.named
   if (named === undefined) return false
-  return named.every((num) => tickets.some((ticket) => ticket.epic === state.epic && ticket.num === num && ticket.state === 'done' && !doneOnlyInBranch(ticket)))
+  return named.every((num) => tickets.some((ticket) => ticket.epic === state.epic && ticket.num === num && ((ticket.state === 'done' && !doneOnlyInBranch(ticket)) || donePending(ticket))))
 }
 
 /**
@@ -466,10 +469,6 @@ function evaluate(state: CycleState, tickets: readonly CycleTicket[]): CycleStep
   }
   const finished: CycleEffect = { kind: 'wave-finished', wave: state.wave, tickets: state.tickets }
   const next = [...new Set([...readyNums(state, tickets), ...resumedTickets(tickets, state.epic, resumeOf(state, state.included ?? []))])].sort((a, b) => a - b)
-  // Nothing ready while a done mark of the Epic waits in the docs queue of `land` (donePending, worfy-dev-speed ticket
-  // 04): the documents PR of the flush has not merged yet. The run waits for it as for a Ticket in work, so a workflow
-  // change checks again; the settle time-out ends it with `wave-unfinished`.
-  if (next.length === 0 && tickets.some((ticket) => ticket.epic === state.epic && donePending(ticket))) return stay({ ...state, phase: 'settling', holding: [] })
   if (next.length === 0) return nothingReady(state, tickets, [finished])
   if (sameSet(next, state.tickets)) return ladder(state, state.tickets, 'no-progress', [finished])
   return { state: { ...state, phase: 'sending' }, effects: [finished, { kind: 'send-wave' }] }

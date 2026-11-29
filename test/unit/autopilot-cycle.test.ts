@@ -125,20 +125,15 @@ describe('the Autopilot cycle', () => {
     expect(ladder.effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'send-wave' }])
   })
 
-  it('nothing ready while a done mark of the Epic waits in the docs queue: the run waits for the flush, not no-ready-wave', () => {
+  it('nothing ready while a done mark of the Epic waits in the docs queue: the Wave finishes and the run stops at once, as nothing a flush brings could be ready', () => {
     const pending: Ticket = { ...t(2, 'work'), donePending: 41 }
-    const settling = run([ok([t(1, 'done'), pending])], inWave1())
-    expect(settling.effects).toEqual([])
-    expect(settling.state.phase).toBe('settling')
-    expect(settling.state.holding ?? []).toEqual([])
-    // the documents PR merged: 02 done, the Wave finishes, nothing is ready now
-    const flushed = run([{ type: 'workflow', tickets: [t(1, 'done'), t(2, 'done')] }], settling.state)
-    expect(flushed.effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'stopped', reason: 'no-ready-wave' }])
-    // the flush never lands: the settle time-out stops the run, with the Wave unfinished
-    expect(run([{ type: 'settle-timeout' }], settling.state).effects).toEqual([{ kind: 'stopped', reason: 'wave-unfinished' }])
-    // a done mark of another Epic in the queue does not hold this run
-    const other: Ticket = { ...t(5, 'work', [], 'other'), donePending: 42 }
-    expect(run([ok([t(1, 'done'), t(2, 'done'), other])], inWave1()).effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'stopped', reason: 'no-ready-wave' }])
+    const stopped = run([ok([t(1, 'done'), pending])], inWave1())
+    expect(stopped.effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'stopped', reason: 'no-ready-wave' }])
+    // a run over named Tickets ends with tickets-done: a merged Ticket is done but for its mark
+    const named = run([{ type: 'start', tickets: OPEN }, { type: 'wave-sent', tickets: [1, 2] }], { ...initialCycle(EPIC), named: [1, 2] }).state
+    expect(run([ok([t(1, 'done'), pending, t(3, 'open', [1, 2])])], named).effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'stopped', reason: 'tickets-done' }])
+    // and so does its start
+    expect(run([{ type: 'start', tickets: [t(1, 'done'), pending, t(3, 'open', [1, 2])] }], { ...initialCycle(EPIC), named: [1, 2] }).effects).toEqual([{ kind: 'stopped', reason: 'tickets-done' }])
   })
 
   it('a graceful Stop does not count a Ticket whose done mark waits in the docs queue as in work', () => {

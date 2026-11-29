@@ -726,6 +726,11 @@ in_text "$EW4" '**the orchestrator flushes at the end of the wave** (section 5) 
 in_text "$EW4" '`docs of #N (<epic> NN) held: <reason>`' && in_text "$EW4" '"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-drop <N> -C <repo>' \
     && in_text "$EW4" 'its ticket is then not marked done' \
     && ok "epic-wave section 4: a held entry, its rebuild and land --docs-drop" || bad "epic-wave section 4: no held entry or land --docs-drop"
+in_text "$EW1" 'A ticket blocked by it counts that blocker as done' && ! in_text "$EW1" 'a ticket blocked by it waits for the flush' \
+    && ok "epic-wave section 1: a blocker merged with its done mark queued counts as done, as in epic-status and the Wave rules" || bad "epic-wave section 1: a dependant still waits for the flush"
+in_text "$EW4" 'take it out of `files` of the state file and run `land` on that state file again' && ! in_text "$EW4" 'or drop the entry from `files`' \
+    && in_text "$EW4" 'an `evidence-check` finding in one of its files) is held back' \
+    && ok "epic-wave section 4: a red story is put right in the state file and land runs again; a privacy finding holds its entry" || bad "epic-wave section 4: the old 'drop the entry from files' advice"
 # ship-ticket step 9: a single ticket merged by land outside a wave gets its own flush, right after land
 S9="$(cat "$ROOT/skills/ship-ticket/step-9-merge.md")"
 land_at="$(printf '%s\n' "$S9" | grep -nF 'The orchestrator merges through `bin/land`' | head -n 1 | cut -d: -f1)"

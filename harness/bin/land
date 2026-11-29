@@ -114,7 +114,8 @@
 // reads the queue: such a ticket is `merged (done pending #N)`, "donePending" in --json. `--docs now` — the documents PR of
 // this run as below (a main fix, an urgent ticket); so does a checkout the gate registry has no key for, with the line
 // `docs queue: the gate registry has no key for <repo>, the documents PR opens now`. An entry whose own documents fail
-// before anything is pushed — its `ticket` call, its Code story, its extra files — is held back (prs[].held {reason, kind,
+// before anything is pushed — its `ticket` call, its Code story, its extra files, an evidence-check finding in one of
+// those files — is held back (prs[].held {reason, kind,
 // at} in the queue): the flush prints `docs of #N (<epic> NN) held: <reason>`, makes the documents PR of the other
 // entries, and counts the held entry as a wait of its kind; `pending <entries> (<held> held)`. Every flush tries a held
 // entry again, --watch does not flush for one alone, and a run of land on its state file builds it again from that file
@@ -1460,9 +1461,9 @@ function openDocsPr(file, st, d) {
     try {
         const ticket = program(process.env.LAND_TICKET, [process.execPath, [path.join(__dirname, "ticket")]])
         const appended = []
-        // a wait of one PR's own documents names it (entry): the docs queue holds that entry back and flushes the rest
+        // a wait of PRs' own documents names them (entries): the docs queue holds those entries back and flushes the rest
         const ownWait = (n, e) => {
-            if (e instanceof Wait) e.entry = n
+            if (e instanceof Wait) e.entries = [n]
             return e
         }
         for (const n of d.prs) {
@@ -1504,7 +1505,11 @@ function openDocsPr(file, st, d) {
         for (const l of `${ec.out}\n${ec.err}`.split("\n").filter((x) => x.trim())) log(`  ${l}`)
         if (ec.code === 1) {
             const m = /evidence-check: (\d+) findings?/.exec(ec.out)
-            throw new Wait(`evidence-check found ${m ? m[1] : "some"} findings in the documents, nothing pushed: the masked list is in ${path.basename(logFile)}`, "red")
+            const red = new Wait(`evidence-check found ${m ? m[1] : "some"} findings in the documents, nothing pushed: the masked list is in ${path.basename(logFile)}`, "red")
+            // every finding in a file one PR of d wrote — its ticket, its Code story, an extra file: those PRs' own wait
+            const owners = findingOwners(st, d, root, ec.out)
+            if (owners) red.entries = owners
+            throw red
         }
         if (ec.code !== 0) throw new Wait(`evidence-check could not run (exit ${ec.code}): ${firstLine(ec.err || ec.out)}`)
         // each story with an appended review step, read against the head that was merged (bin/TICKETS.md, "Story anchor", item 2)
@@ -1530,6 +1535,34 @@ function openDocsPr(file, st, d) {
         run([GIT, []], ["worktree", "remove", "--force", tree], st.repo)
         save(file, st)
     }
+}
+// The PRs of documents PR d whose files hold every finding of evidence-check (its lines `<file>:<line>: <rule>: <masked>`,
+// file relative to the repository): the ticket <root>/<epic>/issues/<NN>[-…].md, the Code story <root>/<epic>/stories/
+// <NN>-….md, an extra file <root>/<path> of prs[].files. Null when a finding lies in a file of no PR (or none can be read):
+// then the whole documents PR waits.
+function findingOwners(st, d, root, out) {
+    const lines = out.split(/\r?\n/).filter((l) => l.trim() && !/^evidence-check: /.test(l))
+    if (!lines.length) return null
+    const mine = (p, file) => {
+        for (const dir of ["issues", "stories"]) {
+            const at = `${root}/${p.epic}/${dir}/${p.ticket}`
+            if (file.startsWith(at) && (file[at.length] === "-" || file.slice(at.length) === ".md")) return true
+        }
+        return Array.isArray(p.files) && p.files.some((f) => `${root}/${f.path}` === file)
+    }
+    const owners = new Set()
+    for (const l of lines) {
+        const file = fileOf(l)
+        const prs = file ? d.prs.map((n) => st.prs.find((x) => x.number === n)).filter((p) => p && mine(p, file)) : []
+        if (!prs.length) return null
+        for (const p of prs) owners.add(p.number)
+    }
+    return [...owners].sort((a, b) => a - b)
+}
+// The file of an evidence-check finding line: the text before its `:<line>: ` (a number, "path" or "-", or an element of a clip).
+const fileOf = (line) => {
+    const m = /^(.+?):(?:\d+|path|-|[^:\s]+): [\w-]+: /.exec(line)
+    return m ? m[1] : null
 }
 async function landDocs(file, st, madeThisRun) {
     docsEntry(file, st, madeThisRun)
@@ -1581,7 +1614,8 @@ async function driveDocs(file, st) {
 // — at most one documents PR {branch, prs, pr, result}. An entry leaves the queue only once the documents PR that holds
 // it is merged (or has nothing to commit: the ticket is done on the main branch already); a documents PR closed without a
 // merge leaves its entries in the queue (closed — the numbers of such PRs), and the next flush opens a new one. An entry
-// whose own documents fail (its ticket call, its Code story, its extra files: the wait names it, Wait.entry) is held back —
+// whose own documents fail (its ticket call, its Code story, its extra files, an evidence-check finding in one of those
+// files: the wait names it, Wait.entries) is held back —
 // held {reason, kind, at} — and the flush goes on with the others; every flush tries a held entry again, a run of land on
 // its state file builds it again from that file, and `land --docs-drop <N>` takes it out of the queue.
 const QUEUE_FIELDS = ["repo", "branch", "remote", "ci", "ci_check", "ci_workflow", "docs_check", "docs_only", "tickets_root", "main_lock"]
@@ -1759,17 +1793,19 @@ async function flushDocs(qf) {
                 }
             } catch (e) {
                 if (!(e instanceof Wait)) throw e
-                const own = !d.pr && e.entry !== undefined ? q.prs.find((p) => p.number === e.entry) : null
-                if (own) {
-                    // the entry's own documents: it stays in the queue, held back with the reason, and the rest go on
-                    own.held = { reason: e.message, kind: e.kind, at: now() }
-                    heldNow.add(own.number)
+                const own = !d.pr && Array.isArray(e.entries) ? q.prs.filter((p) => e.entries.includes(p.number)) : []
+                if (own.length) {
+                    // the entries' own documents: they stay in the queue, held back with the reason, and the rest go on
+                    for (const p of own) {
+                        p.held = { reason: e.message, kind: e.kind, at: now() }
+                        heldNow.add(p.number)
+                        const line = `docs of #${p.number} (${p.epic} ${p.ticket}) held: ${e.message}`
+                        log(line)
+                        lines.push(line)
+                        results.push({ status: "waits", kind: e.kind })
+                    }
                     q.docs = []
                     save(qf, q)
-                    const line = `docs of #${own.number} (${own.epic} ${own.ticket}) held: ${e.message}`
-                    log(line)
-                    lines.push(line)
-                    results.push({ status: "waits", kind: e.kind })
                     continue
                 }
                 d.result = { status: "waits", reason: e.message, kind: e.kind, at: now() }
@@ -2097,8 +2133,9 @@ async function main() {
                 // a documents PR a run with --docs now (or before the docs queue) left in the state file goes on as it was
                 await driveDocs(file, st)
                 queued = await queueDocs(file, st, qf)
-                // --watch flushes the queue once its oldest entry is an hour old, and drives on the documents PR it opened
-                if (watch && (flushDue(qf) || flushed.results.some((r) => r.status === "waits")))
+                // --watch flushes the queue once its oldest entry not held is an hour old; the next pass drives on the
+                // documents PR it opened, whose entries stay in the queue (and so the flush due) until it is merged
+                if (watch && flushDue(qf))
                     try {
                         flushed = await flushDocs(qf)
                     } catch (e) {

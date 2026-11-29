@@ -19,6 +19,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 printf '{"repos":[{"key":"land-test","match":%s}]}\n' "$(node -p 'JSON.stringify(require("fs").realpathSync.native(process.argv[1]))' "$TN")" >"$T/gate-config.json"
 export CLAUDE_GATE_CONFIG="$TN/gate-config.json"
 gate_state() { GATE_STATE="$T/gate-$1"; mkdir -p "$GATE_STATE"; export CLAUDE_GATE_STATE="$(tn "$GATE_STATE")"; Q="$GATE_STATE/docs-queue-land-test.json"; }
+# nat <path>: a path under $T as land prints it — node's own form (C:\…\… on Windows, where land joins the queue's path
+# with the win32 separator; unchanged elsewhere)
+nat() { node -p 'require("path").resolve(process.argv[1])' "$(tn "$1")"; }
 creates() { { grep '^pr create' "$GHD/log" 2>/dev/null || true; } | wc -l | tr -d ' '; }
 # two_states: the state files $W/a.json (PR 1) and $W/b.json (PR 2) of the world, one PR each, as the orchestrator writes
 # one per merge
@@ -67,7 +70,7 @@ edit "s.prs[0].files=[{path:'demo-cart/story.md',from:$(node -p 'JSON.stringify(
 grep -qx 'docs queued: #1 (demo-cart 04); pending 1, oldest 0 min' "$W/out-a" && grep -qx 'docs queued: #2 (demo-cart 05); pending 2, oldest 0 min' "$W/out-b" \
     && ok "queue: each run prints 'docs queued: #N (<epic> NN); pending N, oldest M min'" || bad "queue: lines $(grep 'docs' "$W/out-a" "$W/out-b")"
 [ "$(q "$Q" 's.prs.map((p) => p.number + ":" + p.epic + ":" + p.ticket).join(",")')" = "1:demo-cart:04,2:demo-cart:05" ] && [ "$(q "$Q" 's.docs.length')" = 0 ] \
-    && [ "$(q "$W/a.json" 's.prs[0].queued.queue')" = "$(tn "$Q")" ] && [ "$(q "$W/a.json" 's.docs.length')" = 0 ] \
+    && [ "$(q "$W/a.json" 's.prs[0].queued.queue')" = "$(nat "$Q")" ] && [ "$(q "$W/a.json" 's.docs.length')" = 0 ] \
     && [ "$(q "$Q" 's.repo')" = "$(tn "$W/repo")" ] && [ "$(q "$Q" 's.ci_check')" = ci-ok ] \
     && ok "queue: two entries in <gate state>/docs-queue-<key>.json, each state file records it queued and has no documents PR" || bad "queue: file $(cat "$Q" 2>&1 | head -c 600)"
 grep -q "docs queue .*: queued #1, pending 1" "$W/a.log" && [ "$(grep -c 'took the main-branch lock' "$W/a.log")" = 2 ] \

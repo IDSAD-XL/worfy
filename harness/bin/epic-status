@@ -613,7 +613,8 @@ function lineFor(parent, epic, where) {
     let cur = null
     const states = new Map() // num → state of the LAST ticket with that number
     for (const t of tickets) {
-        states.set(t.num, t.state)
+        // merged, its done mark in the docs queue: done for the tickets it blocks, as in worfy's Wave rules
+        states.set(t.num, t.pending !== undefined ? "done" : t.state)
         if (t.state === "done") {
             ndone++
             continue

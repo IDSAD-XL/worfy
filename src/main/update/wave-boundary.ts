@@ -25,6 +25,7 @@ import { join } from 'node:path'
 import { waveBoundaryText } from '../../shared/agent/continue-plan'
 import type { RestartAnswer, UpdateState } from '../../shared/ipc/update'
 import type { WorkflowModel } from '../../shared/workflow/types'
+import { inWork } from '../../shared/workflow/waves'
 import { readJsonFile } from '../storage/json-file'
 import { restartFile, restartRecordSchema, sameCommit } from './restart'
 import { changeUpdateState, readUpdateState } from './state'
@@ -42,12 +43,13 @@ export interface WaveBoundaryProject {
 }
 
 /**
- * The Epic in work of a Project's workflow model: the one with the most Tickets in work (claimed, here or on their
- * branch), the first of the model's order on a tie; null when no Ticket is in work.
+ * The Epic in work of a Project's workflow model: the one with the most Tickets in work (inWork of waves.ts: claimed,
+ * here or on their branch, and not merged with its done mark in the docs queue of `land`), the first of the model's
+ * order on a tie; null when no Ticket is in work.
  */
 export function epicInWork(model: Pick<WorkflowModel, 'tickets'>): string | null {
   const counts = new Map<string, number>()
-  for (const ticket of model.tickets) if (ticket.state === 'work') counts.set(ticket.epic, (counts.get(ticket.epic) ?? 0) + 1)
+  for (const ticket of model.tickets) if (inWork(ticket)) counts.set(ticket.epic, (counts.get(ticket.epic) ?? 0) + 1)
   let best: string | null = null
   for (const [epic, count] of counts) if (best === null || count > (counts.get(best) ?? 0)) best = epic
   return best

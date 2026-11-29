@@ -204,11 +204,13 @@ wait for its notification:
 `EXIT=0` — `docs queue: empty`, or `#<N> merged <sha>` and `docs queue: flushed …`: fast-forward the
 main branch and go on. `EXIT=3` — the documents PR waits (CI, a closed PR whose entries are back in the
 queue): run it again; `EXIT=2` — red (`docs_check`, `evidence-check`, `story-check`): fix the documents
-the line names, as for the documents PR of section 4 (a line `docs of #N … held:` names one entry held
-back, and the others are flushed: section 4, Merge with land); `EXIT=1` — the gate registry has no key for the
+the line names, as for the documents PR of section 4 (a line `docs of #N … held:` names an entry held
+back — its own `ticket` call, Code story or extra file, or an `evidence-check` finding in one of its
+files — and the others are flushed: section 4, Merge with land); `EXIT=1` — the gate registry has no key for the
 checkout: there is no queue, `land` opened the documents PR in its own run. Until the flush,
 `epic-status` shows such a ticket as `merged (done pending #N)` (`donePending` in `--json`): it is merged,
-not in work, and it is not dispatched again; a ticket blocked by it waits for the flush.
+not in work, and it is not dispatched again. A ticket blocked by it counts that blocker as done — its
+code is on the main branch: `epic-status` names no wait for it, and the Autopilot's ready wave takes it.
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/bin/preflight" --epic <epic>; echo "EXIT=$?"
@@ -1404,7 +1406,8 @@ of `land`. For each PR, in the order of the state file, `land`:
   computes the next wave** (section 1): `"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch`.
   `land <state file> --watch --docs now` keeps the old way for one run — its documents PR opens and
   merges in that run: a main fix, or a ticket another one waits for right now. An entry whose own
-  documents fail (its `ticket` call, its Code story, its extra files) is held back: the flush prints
+  documents fail (its `ticket` call, its Code story, its extra files, an `evidence-check` finding in one of
+  its files) is held back: the flush prints
   `docs of #N (<epic> NN) held: <reason>`, makes the documents PR of the other entries, and ends
   `LAND=red` or `LAND=unverified` by that reason. Every flush tries a held entry again, and
   `land <its state file>` builds it again from that file once the file is put right (`docs of #N built
@@ -1571,7 +1574,8 @@ the same file. The story waits while another PR of the epic in the state file is
 documents PR waits with it (`the files of #N wait for #M of epic <epic>, not merged yet`), and the next
 `land` run after that PR merges puts it. The same bytes already on the main branch are left as they are;
 a different `story.md` there, or a symbolic link on the path, is never overwritten: the documents PR waits
-red — change that story by a PR of its own, or drop the entry from `files`. In Silent mode there is no documents PR: `land` copies the file into the
+red — change that story by a PR of its own, or take it out of `files` of the state file and run `land` on
+that state file again (a queued entry is built again from it). In Silent mode there is no documents PR: `land` copies the file into the
 Workflow folder, `<epic>/story.md` there, by the same rules, and prints `<epic>/story.md of #N written
 into the tickets outside the repository`, or `files of #N wait: <reason>`.
 

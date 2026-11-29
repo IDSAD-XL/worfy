@@ -456,13 +456,19 @@ printf '# 02 — Next\n\nStatus: open\nBlocked by: 01\n' >"$DQ/.scratch/dq/issue
 printf '# 03 — Done\n\nStatus: done\n' >"$DQ/.scratch/dq/issues/03-done.md"
 # number 01 of another epic, claimed too: an entry of dq 01 is not its
 mkdir -p "$DQ/.scratch/dq2/issues" && printf '# 01 — Other\n\nStatus: claimed 2026-11-29T08:00Z\n' >"$DQ/.scratch/dq2/issues/01-other.md"
+# a dependant numbered before its queued blocker: the line names no wait for a blocker merged with its done mark queued
+mkdir -p "$DQ/.scratch/dq3/issues" && printf '# 01 — After\n\nStatus: open\nBlocked by: 02, 03\n' >"$DQ/.scratch/dq3/issues/01-after.md"
+printf '# 02 — Merged\n\nStatus: claimed 2026-11-29T08:00Z\n' >"$DQ/.scratch/dq3/issues/02-merged.md"
+printf '# 03 — Open\n\nStatus: open\n' >"$DQ/.scratch/dq3/issues/03-open.md"
 git -C "$DQ" add -A && git -C "$DQ" -c user.name=t -c user.email=t@example.invalid commit -q -m tickets
 GS="$T/gate-state"; mkdir -p "$GS"
 dq_common="$(git -C "$DQ" rev-parse --path-format=absolute --git-common-dir)"
-node -e 'const fs=require("fs");const [f,c,o]=process.argv.slice(1);fs.writeFileSync(f,JSON.stringify({common:c,prs:[{number:41,epic:"dq",ticket:"01"},{number:43,epic:"dq",ticket:"03"}],docs:[]}));fs.writeFileSync(o,JSON.stringify({common:"/elsewhere/.git",prs:[{number:99,epic:"dq",ticket:"02"}],docs:[]}))' "$GS/docs-queue-k.json" "$dq_common" "$GS/docs-queue-other.json"
+node -e 'const fs=require("fs");const [f,c,o]=process.argv.slice(1);fs.writeFileSync(f,JSON.stringify({common:c,prs:[{number:41,epic:"dq",ticket:"01"},{number:43,epic:"dq",ticket:"03"},{number:44,epic:"dq3",ticket:"02"}],docs:[]}));fs.writeFileSync(o,JSON.stringify({common:"/elsewhere/.git",prs:[{number:99,epic:"dq",ticket:"02"}],docs:[]}))' "$GS/docs-queue-k.json" "$dq_common" "$GS/docs-queue-other.json"
 printf 'not json' >"$GS/docs-queue-broken.json"
 out="$(cd "$DQ" && CLAUDE_GATE_STATE="$GS" "$STATUS" --root "$DQ/.scratch" dq 2>"$T/err")"; rc=$?; err="$(cat "$T/err")"
 is "docs queue: a claimed ticket in the queue -> merged (done pending #N) on the line" 0 '/implement · dq 1/3 · main · ticket 01 — Merged · merged (done pending #41)'
+out="$(cd "$DQ" && CLAUDE_GATE_STATE="$GS" "$STATUS" --root "$DQ/.scratch" dq3 2>"$T/err")"; rc=$?
+is "docs queue: a blocker merged with its done mark queued counts as done for waits for, as in the Wave rules" 0 '/implement · dq3 0/3 · main · ticket 01 — After · waits for 03'
 out="$(cd "$DQ" && CLAUDE_GATE_STATE="$GS" "$STATUS" --json --root "$DQ/.scratch" 2>"$T/err")"; rc=$?
 w dq '[.num, .state, .donePending]' '[[1,"work",41],[2,"open",null],[3,"done",null]]' \
     "docs queue: --json gives donePending to the queued ticket only (not to a done one, not from another repository's queue)"

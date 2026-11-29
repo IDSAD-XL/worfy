@@ -18,6 +18,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 printf '{"repos":[{"key":"land-test","match":%s}]}\n' "$(node -p 'JSON.stringify(require("fs").realpathSync.native(process.argv[1]))' "$TN")" >"$T/gate-config.json"
 export CLAUDE_GATE_CONFIG="$TN/gate-config.json"
 gate_state() { GATE_STATE="$T/gate-$1"; mkdir -p "$GATE_STATE"; export CLAUDE_GATE_STATE="$(tn "$GATE_STATE")"; Q="$GATE_STATE/docs-queue-land-test.json"; }
+# nat <path>: a path under $T as land prints it — node's own form (C:\…\… on Windows, where land joins the queue's path
+# with the win32 separator; unchanged elsewhere)
+nat() { node -p 'require("path").resolve(process.argv[1])' "$(tn "$1")"; }
 creates() { { grep '^pr create' "$GHD/log" 2>/dev/null || true; } | wc -l | tr -d ' '; }
 # two_states: the state files $W/a.json (PR 1) and $W/b.json (PR 2) of the world, one PR each, as the orchestrator writes
 # one per merge
@@ -91,7 +94,7 @@ printf '# another story\n' >"$W/story-1.md"
 mv "$Q" "$Q.away"
 "$LAND" --docs-drop 2 -C "$W/repo" >"$W/out" 2>&1; rc=$?
 mv "$Q.away" "$Q"
-[ "$rc" = 1 ] && grep -qx "land: --docs-drop: #2 is not in the docs queue $(tn "$Q")" "$W/out" \
+[ "$rc" = 1 ] && grep -qx "land: --docs-drop: #2 is not in the docs queue $(nat "$Q")" "$W/out" \
     && ok "drop: no queue at all -> exit 1, the same line" || bad "drop no queue: exit $rc: $(cat "$W/out")"
 for bad_args in "--docs-drop" "--docs-drop x" "--docs-drop 0" "--docs-drop 2 --watch"; do
     # shellcheck disable=SC2086
@@ -137,6 +140,64 @@ rm -f "$GHD/docs-check-rc"
 [ "$rc" = 0 ] && [ "$(q "$Q" 'JSON.stringify(s.docs[0].prs)')" = '[2]' ] && "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1 \
     && [ "$(git -C "$W/origin.git" show --name-only --format= refs/pull/900/head | sort | tr '\n' ' ')" = ".scratch/e/issues/02.md " ] \
     && ok "drop: an entry of a documents PR never pushed leaves it too; the flush makes the PR of the rest" || bad "drop unpushed: exit $rc: $(cat "$W/out") $(cat "$Q")"
+
+# --- a finding of the privacy check in one entry's file: that entry held, the clean one flushed; rebuilt once fixed ------
+# Ticket e 01 carries e/story.md with a home path (the real evidence-check finds it), and an Evidence line; e 02 is clean.
+gate_state leak
+new_world leak 1 2
+two_states
+printf '%s\n' '# Epic story — e' "ran: cd /""Users/qzuser/w && pnpm test" >"$W/story-1.md"
+S="$W/a.json"; edit "s.prs[0].files=[{path:'e/story.md',from:$(node -p 'JSON.stringify(process.argv[1])' "$(tn "$W/story-1.md")")}];s.prs[0].head='$(head_of 1)';s.prs[0].evidence=[{item:1,kind:'review',verdict:'pass',ref:'PR #1'}]"
+"$LAND" "$W/a.json" >/dev/null 2>&1 && "$LAND" "$W/b.json" >/dev/null 2>&1
+"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && grep -q '^docs of #1 (e 01) held: evidence-check found 1 findings in the documents' "$W/out" && grep -qx '#900 merged [0-9a-f]\{40\}' "$W/out" \
+    && grep -qx 'docs queue: flushed #2; pending 1 (1 held)' "$W/out" && tail -n 1 "$W/out" | grep -qx 'LAND=red' \
+    && [ "$(git -C "$W/origin.git" show --name-only --format= refs/pull/900/head | sort | tr '\n' ' ')" = ".scratch/e/issues/02.md " ] \
+    && [ "$(q "$Q" 's.prs.map((p) => p.number + ":" + p.held.kind).join(",")')" = "1:red" ] && ! grep -q qzuser "$W/out" "$GATE_STATE/docs-queue-land-test.log" \
+    && ok "leak: a finding in one entry's extra file -> that entry held, the other ticket's documents PR merged, the value nowhere" \
+    || bad "leak: exit $rc: $(cat "$W/out") queue $(head -c 400 "$Q")"
+# the story put right: land on its state file builds the entry again, and the next flush closes it with its Evidence line
+printf '%s\n' '# Epic story — e' 'ran: pnpm test' >"$W/story-1.md"
+"$LAND" "$W/a.json" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && grep -qx 'docs of #1 built again from the state file, no longer held' "$W/out" || bad "leak rebuild: exit $rc: $(cat "$W/out")"
+: >"$GHD/ticket.log"
+"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && grep -qx '#901 merged [0-9a-f]\{40\}' "$W/out" && [ "$(q "$Q" 's.prs.length')" = 0 ] \
+    && [ "$(git -C "$W/origin.git" show --name-only --format= refs/pull/901/head | sort | tr '\n' ' ')" = ".scratch/e/issues/01.md .scratch/e/story.md " ] \
+    && grep -q '^evidence e 01 1 review pass --ref PR #1 ' "$GHD/ticket.log" && grep -qx 'done e 01 --pr 1 root-in-cwd=true' "$GHD/ticket.log" \
+    && ok "leak: after the fix and a rerun of its state file the flush closes the ticket, its Evidence line and story included" \
+    || bad "leak fixed: exit $rc: $(cat "$W/out") ticket $(cat "$GHD/ticket.log")"
+# findings in the files of two entries: both held by one documents attempt
+gate_state leak-two
+new_world leak-two 1 2
+two_states
+for n in 1 2; do
+    printf '%s\n' "ran: cd /""Users/qzuser/w$n" >"$W/x-$n.md"
+    S="$W/$([ "$n" = 1 ] && echo a || echo b).json"; edit "s.prs[0].files=[{path:'e/x-$n.md',from:$(node -p 'JSON.stringify(process.argv[1])' "$(tn "$W/x-$n.md")")}]"
+done
+"$LAND" "$W/a.json" >/dev/null 2>&1 && "$LAND" "$W/b.json" >/dev/null 2>&1
+"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && grep -q '^docs of #1 (e 01) held: evidence-check found 2 findings' "$W/out" && grep -q '^docs of #2 (e 02) held: evidence-check found 2 findings' "$W/out" \
+    && [ "$(creates)" = 0 ] && [ "$(grep -c 'evidence-check --changed' "$GATE_STATE/docs-queue-land-test.log")" = 1 ] \
+    && ok "leak: findings in the files of two entries -> both held by the one attempt, nothing pushed" || bad "leak two: exit $rc: $(cat "$W/out")"
+# a finding in a file of no entry holds the whole flush, as before — even with a finding in an entry's file beside it
+gate_state leak-none
+new_world leak-none 1
+S="$W/a.json"; state 1
+printf '%s\n' "ran: cd /""Users/qzuser/w" >"$W/x-1.md"
+edit "s.prs[0].files=[{path:'e/x-1.md',from:$(node -p 'JSON.stringify(process.argv[1])' "$(tn "$W/x-1.md")")}]"
+"$LAND" "$W/a.json" >/dev/null 2>&1
+mkdir -p "$W/hook"
+cat >"$W/hook/check.mjs" <<'HOOK'
+import fs from "node:fs"
+fs.mkdirSync(".scratch/other", { recursive: true })
+fs.writeFileSync(".scratch/other/note.md", "ran: cd /" + "Users/qzuser/w\n")
+HOOK
+S="$W/a.json"
+node -e 'const fs=require("fs"),[f,c]=process.argv.slice(1),q=JSON.parse(fs.readFileSync(f));q.docs_check=c;fs.writeFileSync(f,JSON.stringify(q))' "$Q" "node \"$(tn "$W/hook/check.mjs")\""
+"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && grep -q '^documents land-docs/[0-9T]* waits: evidence-check found 2 findings' "$W/out" && ! grep -q 'held:' "$W/out" && [ "$(q "$Q" '"held" in s.prs[0]')" = false ] \
+    && ok "leak: a finding in a file no entry wrote -> the documents PR waits red as a whole, no entry held" || bad "leak none: exit $rc: $(cat "$W/out")"
 
 # --- a documents PR in the state file (a run with --docs now) goes on in a run without the flag ---------------------------
 gate_state drive
