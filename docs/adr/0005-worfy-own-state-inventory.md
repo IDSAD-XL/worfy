@@ -143,3 +143,11 @@ worfy ничего не пишет в репозитории Project-ов — н
     (Ticket 11, `src/main/vendors/claude/connector-check.ts`, `CONNECTOR_CHECK_DIR`): вне всех Project-ов, без файлов
     настроек; main создаёт её перед проверкой. worfy в неё ничего не пишет; транскрипта Claude Code проверки не
     хранит (`persistSession: false`), так что и в `~/.claude/projects` она ничего не оставляет.
+- 2026-11-29 — Epic `worfy-harness-guarantees`, Ticket-ы 09 и 10 (ADR-0115): два места состояния в `WORFY_DATA_DIR`.
+  - `<WORFY_DATA_DIR>/guard-log/<id>.jsonl` — по файлу на Session, которую запустил worfy (Claude Code и Codex): worfy
+    передаёт путь Session-у в `WORFY_GUARD_LOG`, а hook guard Harness-а дописывает туда строку JSON на каждый отказ
+    (`src/main/agent/guard-log.ts`). Run Autopilot переносит отказы своей Session в свой Journal (`guard-deny`). Правило
+    хранения: worfy создаёт папку и файлы не удаляет и не чистит; блок Guard в Run history читает Journal, а не эти
+    файлы (`docs/features/storage-and-diagnostics.md`, `docs/features/flight-recorder.md`).
+  - `<WORFY_DATA_DIR>/harness-claude.json` — итог contract set-а Harness на Claude Code для строк Health, последние 12
+    пар версии Claude Code и версии Harness (`src/main/first-run/harness-claude.ts`); Run again меняет только его.

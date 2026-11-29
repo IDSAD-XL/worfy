@@ -111,3 +111,12 @@ never comments, merges or edits a label; the skill /worfy:gate-queue does that i
   review main по-прежнему не создаёт. Порядок тот же, что у Send: проверка `review-draft-lint`, отметка
   `submitting`, один POST, без автоматического повтора; новый Submit после сбоя сначала ищет ревью на GitHub.
   Resolve, re-request review, dismiss, merge main не делает.
+- **2026-11-29 — пункт 4: четвёртая запись — commit status `owner` по щелчку Allow verification change** (Epic
+  `worfy-harness-guarantees`, Ticket 10, PR #2391; Q3 (а) spec-а `.scratch/worfy-harness-guarantees/spec.md`;
+  [ADR-0115](0115-harness-guarantees-in-hook-and-land.md); образец такой поправки — ADR-0112). Main делает один
+  `POST /repos/{o}/{r}/statuses/{head}` с `context=owner` и `state=success` по щелчку владельца Allow verification
+  change в виде PR (`src/main/github/owner-mark.ts`). Перед записью main заново читает `land --verification <N>` и
+  отказывает, если PR закрыт, его head сдвинулся или у Project-а нет `github.account`; при `owner` success уже на head
+  отвечает `already` и ничего не пишет. Один щелчок за раз на PR, без автоматического повтора; каналы `local`. Чтение,
+  открытый вид и `land` ничего не пишут. Тот же токен может записать статус и скриптом агента, который guard не
+  читает: это описано в ADR-0115.

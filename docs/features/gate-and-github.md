@@ -239,6 +239,18 @@ names none, the state file's check stands, and `land` prints a line that says so
 PR without a state file, by the Profile: exit 0 when it is ready, 1 when it waits (the reason on one line), 2 when `land`
 cannot tell. Without `workflow.ci_check` in the Profile it always answers 2.
 
+**Merge only through `land`.** The rules above hold only when the merge goes through `land`, so the guard hook of the
+Harness refuses every other way an agent merges, in any permission mode and for every Session, the main one included
+([ADR-0115](../adr/0115-harness-guarantees-in-hook-and-land.md)). An agent's `gh pr merge <N>` goes on only when
+`land --check <N>` answers ready; a PR that waits is refused with `land`'s line, and a `land` that does not answer in
+time is refused too: for a merge the guard fails closed. `gh pr merge --admin` and `--auto`, a merge through the REST
+API or GraphQL, a push into the main branch or its removal and a force push without a lease are always refused, and so
+is an agent's own write of the commit statuses `review`, `check/*`, `deploy` and `owner`: `ticket mark` of the main
+Session writes the first three, and only worfy writes `owner`, on the owner's click. `land` runs its own `gh pr merge`
+from node, which no hook sees. The branch protection on GitHub does not change: only `ci-ok` is required, and an
+administrator of the repository can still push past it in an emergency. A script that runs `gh` itself passes the guard, which reads a
+command by its words. The full list and its rule ids are on [Hooks](skills-agents-and-hooks.md#hooks).
+
 **The e2e lock.** With `workflow.e2e_lock` in the Profile, `wave-gate`, the skills and the Project's rules take that folder as a
 lock for each local e2e run and Gate full. The Gate itself does not take it, so a bare `node gate.mjs full` holds nothing, and CI
 jobs do not use it. A lock older than 30 minutes counts as abandoned, and its holder touches it every 5 minutes. A file inside it may name the
@@ -311,12 +323,20 @@ the PRs of the other: [ADR-0069](../adr/0069-cross-machine-gate-label-and-roles.
 | The fields "Gate fast" and "Gate full" | `src/renderer/projects/ConnectProject.tsx` |
 | The e2e lock as the Stage reads it | `src/main/workflow/stages.ts`, `src/shared/workflow/pipeline.ts` |
 | The registry entry of the Demo project | `src/main/getting-started/demo-template.ts` |
+| The merge of ready PRs: drafts, verification paths, `land --check`, `land --verification` | `harness/bin/land` |
+| The list of verification paths and the trail of a Ticket, shared by `land` and the guard | `harness/lib/verification-paths.cjs`, `harness/lib/ticket-trail.cjs` |
+| Merge only through `land`: the guard's merge section | `harness/hooks/guard.mjs` |
+| The owner's mark: Allow verification change and its one write | `src/renderer/pr-inbox/VerificationChange.tsx`, `src/main/github/owner-mark.ts` |
 
 **Main tests.**
 
 - `harness/bin/tests/wave-gate.test.sh`, `harness/bin/tests/wave-gate-screen.test.sh`, `harness/bin/tests/wave-gate-lock.test.sh`:
   the run over a set, the locked screen and the lock.
 - `test/contract/gate-queue.test.ts`: which PR waits, and the read of the queue.
+- `harness/bin/tests/land-verification.test.sh`: drafts, verification paths against the trail on the tip of the main
+  branch, the owner's mark, `land --check` and `land --verification`.
+- `harness/hooks/tests/guard-merge.test.sh`: the guard's merge rules; `test/unit/owner-mark.test.ts` and
+  `test/unit/pr-inbox-verification.test.tsx`: the owner's mark.
 
 ## Failure records
 

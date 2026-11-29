@@ -136,6 +136,26 @@ The policy sees only the requests the agent asks. In `bypassPermissions` Claude 
 so Auto-approval makes a run no less safe than `bypassPermissions` is: it only says yes to part of what used to get no.
 The decision and its reasons are recorded in [ADR-0098](../adr/0098-approval-policy.md).
 
+**The hard deny holds without a request too.** The guard hook of the Harness, which Claude Code and Codex run on every
+tool call in any permission mode, refuses a write or a removal in the same areas, by the same ids: the secrets and
+settings of the home folder, `%APPDATA%`, worfy's data folder and the Harness home, and also a direct write into
+`.git/hooks/` or `.git/config`, a command that changes the settings of the OS and a downloaded script run by a shell. So
+these hold in `bypassPermissions` and in Codex's Full access, where the policy sees no request
+([ADR-0115](../adr/0115-harness-guarantees-in-hook-and-land.md)). Who is stopped how:
+
+| Session | A write into a protected area |
+|---|---|
+| No person at it: an Autopilot run, any unattended Session worfy starts (`WORFY_UNATTENDED=1`) | Refused |
+| Any Codex Session, a manual one too | Refused: Codex takes no question from a hook |
+| A manual Claude Code Session, in worfy or in a terminal | Claude Code asks the person, even in `bypassPermissions` |
+
+Three things differ from the policy. The guard does not refuse reads, since agents read the rules of the Harness; the
+policy still refuses a read of a secret where it sees the request. Claude Code's memory and plans, the Card folders and
+the Session's own `TMPDIR` stay open to the guard. And the rules that depend on the roots of a run (`chmod` outside
+them, sending a file from outside them, other Sessions and worktrees) stay with the policy, which knows the roots. A
+contract test keeps the two lists equal. The guard reads a command by its words: a script that writes a file itself
+passes it. The full list is on [Hooks](skills-agents-and-hooks.md#hooks).
+
 ### Implementation
 
 #### Modules
@@ -157,4 +177,6 @@ and those of the counters of a run's decisions on the [Flight Recorder](flight-r
 | `test/contract/auto-approve-claude.test.ts` | Auto-approval of an unattended Claude Code Session: Off unchanged byte for byte, Shadow, On, a switch during the run, the run's environment, a policy that cannot start or throws, a parked request of a background task, a Stop during a park. |
 | `test/contract/auto-approve-codex.test.ts` | The same on Codex over the fake app-server: Off, Shadow, On, the variables pinned in Codex's shell and the owner's `include_only` that may drop them, the login-shell wrapper, a request closed while judged, a park and its ends, a file change with a `grantRoot`. |
 | `test/contract/auto-approve-setting.test.ts` | The mode in `app-settings.json`: per Project, garbage read as Off, writes only through its channel, an edit made outside worfy, a Linked machine, the debugging port and the inspector. |
+| `test/contract/guard-policy-parity.test.ts` | The protected areas and rule ids of the Harness's guard equal those of the policy on Linux, macOS and Windows, and a table of commands gets the same hard decision from both. |
+| `harness/hooks/tests/guard-areas.test.sh` | The guard's protected areas in every permission mode: refusals, the question in a manual Session, what stays open. |
 | `test/e2e/auto-approve.spec.ts` | The built app under Playwright's debugging port: the Modes menu shows Off in force with the reason, the saved mode is read at start, nothing is written. |

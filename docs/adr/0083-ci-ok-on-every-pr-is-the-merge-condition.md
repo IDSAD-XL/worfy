@@ -197,3 +197,13 @@ scope `pc` ждёт ПК, scope решает скрипт); ADR-0081, пункт
   2026-11-09…16, 167 PR с кодом): `macos-package` шёл бы на 26 PR вместо 11 (16 % вместо 7 %), +15 run-ов по ~5 min
   (медиана 22 push-run-ов) — около 75 macOS-минут за 8 дней, ~9 min в день, считая один run на PR. Runner-ы
   бесплатные (репозиторий публичный); цена — место в очереди из 5 одновременных macOS job-ов.
+- **2026-11-29, `land` читает пути проверок и draft** (Epic `worfy-harness-guarantees`, Ticket-ы 04, 05 и 10, PR #2380,
+  #2398 и #2391; [ADR-0115](0115-harness-guarantees-in-hook-and-land.md)). К условию merge пункта 2 `land` добавляет:
+  draft не сливается (`#N waits: draft`); PR с путём проверки (список `harness/lib/verification-paths.cjs` и поле
+  Profile-а `verification.paths`) вне trail-а своего Ticket-а на вершине base branch ждёт; PR, который дописывает путь
+  проверки в trail, и PR без Ticket-а с путём проверки ждут commit status `owner` на head. Итоговый check — поле
+  Profile-а `workflow.ci_check` (`ci-ok` у worfy); state file с другим именем `land` отказывает. Hook guard пропускает
+  `gh pr merge <N>` агента, только когда `land --check <N>` говорит «готов», и всегда отказывает `--admin`, `--auto`,
+  merge через API и push в `main`. Пункт 8 не меняется (Q5 (а) spec-а): branch protection требует только `ci-ok`,
+  администратор по-прежнему может сделать push в `main` в аварии, обязательного статуса `review` или `owner` на GitHub
+  нет.

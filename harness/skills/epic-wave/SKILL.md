@@ -593,8 +593,9 @@ tip of the base branch (or in the Workflow folder), so the implementer's branch 
 reviewer refused in its review tree mutates a copy outside the repository instead. If it does not, the ticket goes
 without that edit, and the report of the wave says so. A refused `ticket mark` from a subagent is
 the orchestrator's own step (it marks the head itself); a refused `profile-set` of
-`verification.*`, `workflow.ci_check`, `workflow.pipeline` or `workflow.merge` goes to the owner
-(the Edit profile form of worfy or a terminal).
+`verification.*`, `workflow.ci_check`, `workflow.pipeline`, `workflow.merge`, `workflow.ci`,
+`workflow.ci_batch_run`, `tickets.root` or `worktree.base` (the fields the merge condition depends on, which the guard
+refuses to every agent Session) goes to the owner (the Edit profile form of worfy or a terminal).
 
 With `agent-review` before `ci` in the Pipeline (section 0) the brief's `Goal:` line ends with "no
 PR: stop after step 6 with the branch pushed; the review by agents comes first", and the PR is

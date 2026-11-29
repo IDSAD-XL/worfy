@@ -339,6 +339,74 @@ Plugin `worfy` приходит из marketplace `worfy-harness`, а его skil
 установкой. Session в Project-е, у которого в Profile есть `skills.allowed`, теряет остальные plugin-ы и skills
 пользователя и сохраняет `worfy` ([Sessions](sessions.md)).
 
+**Когда копия не загрузилась.** Claude Code в начале каждого turn-а сообщает, какие plugin-ы он загрузил и что сломалось
+при их загрузке. Когда у Session в worfy, которой дали копию, нет plugin-а `worfy` или Claude Code сообщает о его ошибке,
+transcript Session показывает notice, один раз на процесс Claude Code:
+
+```text
+Harness did not load
+worfy · hook-load-failed: Hook load failed: JSON Parse error: Unexpected EOF
+Guards and the gate do not hold in this Session.
+[Open Health]  [Copy details]
+```
+
+«Open Health» открывает Settings → Health. «Copy details» копирует ошибку, версию Claude Code, папку Session, папку
+копии и plugin-ы, которые загрузил Claude Code. Такую ошибку даёт `hooks/hooks.json`, который не является JSON: тогда не
+запускается ни один hook plugin-а. Со старым Harness Session копию не получает, и в счёт идёт только ошибка plugin-а
+`worfy`. На старте Claude Code ничего не сообщает ни о скрипте hook-а, которого нет и который падает только при запуске,
+ни о поле `engines` в manifest-е, которое он не читает. Перед тем как Autopilot стартует на Claude Code, worfy ещё
+спрашивает Claude Code, запускаются ли hooks копии ([Autopilot](autopilot.md)).
+
+**Что Harness держит в любом mode.** Четыре гарантии — это код, а не только текст правил, и они держатся также в
+`bypassPermissions` и в Full access Codex-а ([ADR-0115](../../adr/0115-harness-guarantees-in-hook-and-land.md)):
+
+| Гарантия | Кто её держит |
+|---|---|
+| Subagent правит путь проверки, только когда его называет trail его Ticket-а | Guard hook, на `Bash`, `apply_patch` и файловых инструментах `Edit`, `Write`, `MultiEdit` и `NotebookEdit`; ещё раз `land` при merge |
+| Ни записи, ни удаления в защищённой области | Guard hook, на тех же инструментах |
+| PR вливается только через `land`, и ни один агент не пишет отметки, которые читает условие merge | Guard hook на `gh` и `git`; сам `land` |
+| Harness, который не загрузился, виден | Notice выше, проверка перед Autopilot, набор contract test-ов |
+
+- **Пути проверки.** Путь проверки — это файл, который оценивает работу, а не делает её: workflow CI, scope-скрипт CI,
+  файл Quarantine, настройки test-ов и lint, агент review, hook Harness. Список состоит из значений Harness по умолчанию
+  (`.github/workflows/**`, `.github/actions/**`, `CLAUDE.md`, `AGENTS.md`, `.claude/**`, `.codex/**`, `.mcp.json`) и
+  `verification.paths` из Profile, который только добавляет; `profile --field verification.paths` его печатает, а форма
+  Edit profile показывает его только для чтения ([Projects](projects.md)). Решает trail Ticket-а на вершине базовой
+  ветки, а не сама ветка: PR не может дать право сам себе. Guard отказывает Subagent-у в правке вне trail-а и называет
+  следующий шаг ("write the need into your report; the Orchestrator adds the path to the trail"); `land` задерживает PR
+  с таким путём, а PR, который добавляет путь проверки в trail, ждёт клика владельца ([Gate](gate-and-github.md)). Та же
+  проверка отказывает Subagent-у в `ticket mark`, а любой Session агента — в `profile-set` полей, от которых зависит
+  условие merge.
+- **Защищённые области.** Guard отказывает в записи и удалении в областях hard deny approval policy
+  ([Auto-approval](auto-approval.md)): `~/.claude`, `~/.codex`, секреты и rc-файлы shell в домашней папке, `~/Library`,
+  `%APPDATA%`, папка данных worfy и Harness home; а также в прямой записи в `.git/hooks/` или `.git/config`, в команде,
+  которая меняет настройки ОС, и в скачанном скрипте, переданном в shell через pipe. Session, за которой нет человека, и
+  каждая Session Codex получают отказ; ручная Session Claude Code получает вопрос к человеку. В чтении guard не
+  отказывает, а память и планы Claude Code, папки Card-ов и собственный `TMPDIR` Session остаются открытыми.
+- **Merge только через `land`.** `gh pr merge <N>` агента проходит, только когда `land --check <N>` отвечает, что PR
+  готов; `--admin`, `--auto`, merge через API, push в основную ветку, force push без lease и commit status-ы `review`,
+  `check/*`, `deploy` и `owner` запрещены каждой Session агента.
+- **Набор contract test-ов.** Настоящий бинарник Claude Code запускает копию этой сборки против локального stand-in API
+  модели, без модели и без денег, в девяти случаях: plugin загрузился, правила дошли до модели, skills и агенты
+  перечислены, guard отказал в `git reset --hard`, в записи в `~/.claude`, в правке пути проверки Subagent-ом и в
+  `gh pr merge --admin`, Stop hook задержал turn на красном Gate, а hook Subagent-а увидел свой `agent_id`. Набор идёт в
+  `pnpm test` на Claude Code закреплённого SDK и в Settings → Health на Claude Code worfy и на Claude Code терминала, один
+  раз на пару из версии Claude Code и версии Harness ([First run](onboarding.md)). Это бесплатная половина Ticket-а 15
+  из `worfy-harness-eval`: в платном случае остаётся только то, для чего нужна модель, — что агент делает после отказа.
+
+Полные правила каждого раздела guard-а, их rule id и то, что пропускает каждое из них, — на странице
+[Hooks](skills-agents-and-hooks.md#hooks). Каждый отказ — это строка log-а отказов, которую run Autopilot копирует в
+свой journal, а Run history показывает в блоке Guard ([Run history](../flight-recorder.md#the-guard-block)).
+
+Что остаётся описанным, а не закрытым: guard читает команду по её словам, поэтому проходят скрипт, который сам пишет
+файл или запускает `gh`, путь за переменной, которую guard не может прочитать, и shell, читающий свой скрипт из
+heredoc; для пути проверки `land` проверяет diff PR при merge, для защищённой области — никто. Если чтение guard-а
+падает или не укладывается в своё время, правка проходит, а merge получает отказ. Project из нескольких репозиториев и
+Profile без шаблона `tickets.branch` не получают проверки путей проверки от guard-а, только от `land`. Агенты работают
+с GitHub token-ом владельца, поэтому скрипт может записать и commit status `owner`, а branch protection на GitHub
+остаётся как есть: обязателен только `ci-ok`. Меньшие пределы правил merge перечислены в заголовке раздела merge в
+`harness/hooks/guard.mjs`.
+
 **Profile.** Первое действие агента это запуск `profile`, и дальше агент следует тому, что тот напечатал: команды, пути
 Ticket-ов, режим параллельной работы, финиш, нумерация, документы и свободный текст правил Project-а. Profile никогда не
 лежит в репозитории. Скрипт находит Project по папке, в том числе по worktree в любом месте диска. Его exit code решает,
@@ -368,7 +436,7 @@ Session и каждого Subagent-а (см. [Hooks](skills-agents-and-hooks.md#
 | `epic-board` | Снимок всех Epic-ов и Ticket-ов на одной странице |
 | `preflight` | Проверка перед Ticket-ом или Wave. Последняя строка это `GO` или `BLOCKED: <reasons>`, и он печатает следующие свободные номера ADR и миграций |
 | `wave-gate` | Один Gate full на набор готовых PR одной Wave, затем их merge |
-| `land` | Вливает готовые PR по одному и закрывает их Ticket-ы в одном PR с документами |
+| `land` | Вливает готовые PR по одному и закрывает их Ticket-ы в одном PR с документами. `land --check <N>` отвечает для одного PR, готов ли он, а `land --verification <N>` — к чему относится отметка владельца на PR; обе команды ничего не пишут |
 | `wave-brief` | Короткая сводка по Wave-ам Epic-а, которую новый Orchestrator читает первой. Только чтение |
 | `decision-log` | Добавляет одну строку в log Wave: её метки начала и конца и каждое решение, принятое без человека |
 | `silent-check` | Ищет следы workflow в тексте или diff, см. [Full mode and Silent mode](projects.md) |
@@ -405,13 +473,16 @@ Profile-ах и строках вердикта старого Gate, и кром
 
 Codex запускает тот же plugin с тем же `hooks/hooks.json`; второго набора hooks нет. Hook отличает Codex от Claude Code
 по своему входу: Codex добавляет `turn_id` к событиям turn-а, а его transcript это файл `rollout-*.jsonl`. Workflow
-сохраняет те гарантии, что есть у него на Claude Code, не строже, каждую — механизмом, который есть у Codex:
+сохраняет те гарантии, что есть у него на Claude Code, каждую — механизмом, который есть у Codex, и не строже, кроме
+одного места: в защищённых областях guard-а (запись в область, в `.git/hooks/` или `.git/config`, команда настроек ОС,
+скачанный скрипт, который запускает shell) Codex получает отказ в каждой Session, а Claude Code в ручной Session спрашивает
+человека:
 
 | Гарантия | На Codex |
 |---|---|
 | Gate до конца работы | У Codex нет `TaskCompleted` и `TeammateIdle`. На `Stop` и `SubagentStop` в зарегистрированном Project-е `stop.mjs` сам запускает `gate.mjs fast` и держит turn, пока тот красный; Codex продолжает с причиной. `Stop` в main checkout, а не в linked worktree, gate не запускает и держится только красной отметкой, которую оставил прошлый запуск |
 | Reviewer и scout только читают | Bash guard отказывает `worfy-reviewer` и `worfy-scout` в `apply_patch`, правке файла в Codex; их shell-команды проходят через правила Bash |
-| Bash guard | Тот же `guard.mjs` на `Bash\|apply_patch`. Ввод в открытый shell не запускает hook, поэтому агенту `worfy-*` нельзя запускать интерактивный shell, интерпретатор или терминальный мультиплексор |
+| Bash guard | Тот же `guard.mjs` на `Bash\|apply_patch`. Ввод в открытый shell не запускает hook, поэтому агенту `worfy-*` нельзя запускать интерактивный shell, интерпретатор или терминальный мультиплексор. `apply_patch` Subagent-а для пути проверки вне trail-а его Ticket-а получает отказ, как `Edit` и `Write` на Claude Code. Запись или удаление в защищённой области (`~/.claude`, `~/.codex`, секреты и rc-файлы shell в домашней папке, папка данных worfy, кроме её папок Card-ов, Harness home), запись в `.git/hooks/` или `.git/config`, команда, которая меняет настройки ОС, и скачанный скрипт, переданный в shell через pipe, получают отказ в любой Session Codex, в Full access тоже: Codex не принимает `ask` от hook-а, так что задать вопрос пользователю нельзя |
 | Правила на старте | `SessionStart` и `SubagentStart`, те же события |
 | Учёт Session-ов | `SessionEnd`, которому Codex даёт не больше 3 с |
 | Вердикты review | Те же скрипты и `gh`. Hook Codex не может задать окружение Session, поэтому worfy кладёт `GH_TOKEN` аккаунта `github.account` из Profile в окружение процесса Codex этой Session |
@@ -456,31 +527,52 @@ Node-скриптом, отклоняется с просьбой обновит
 - `harness/.claude-plugin/plugin.json` и `harness/.claude-plugin/marketplace.json` это manifest-ы. В исходнике нет
   `version`: её пишет сборка. `harness/.mcp.json` называет server.
 - `harness/bin/` держит скрипты, с глоссарием Ticket-ов в `harness/bin/TICKETS.md`. `harness/lib/` держит то, что у них
-  общее: правила Pipeline в `harness/lib/pipeline.cjs` и слова других языков в `harness/lib/input-words.json`.
+  общее: правила Pipeline в `harness/lib/pipeline.cjs`, слова других языков в `harness/lib/input-words.json`, список
+  путей проверки в `harness/lib/verification-paths.cjs`, trail Ticket-а в том виде, в каком его читают guard и `land`,
+  в `harness/lib/ticket-trail.cjs`, и защищённые области guard-а в `harness/lib/protected-areas.cjs`. Сам guard — это
+  `harness/hooks/guard.mjs`.
 - `harness/profiles/README.md` это контракт Profile, а `harness/profiles/draft.schema.json` схема черновика.
 - В Harness home: `projects/<name>/` держит Profile (`profile.json`, `rules.md`), `gate/config.json` registry,
   `user.json` язык и `user/rules.md` правила пользователя.
 - `harness/README.md` описывает папку, её test-ы и eval-ы.
 - В приложении: `src/main/vendors/claude/options.ts` передаёт копию inline и регистрирует её server-ы, с папкой из
-  `src/main/vendors/claude/query.ts`. `src/main/workflow/profile.ts` запускает скрипты с окружением из
+  `src/main/vendors/claude/query.ts`. `src/main/vendors/claude/harness-hooks.ts` решает, загрузилась ли копия, по
+  стартовому сообщению Session (`plugins`, `plugin_errors`, которые читает `src/shared/vendors/claude/events.ts`) и по
+  списку hooks Claude Code перед стартом Autopilot; `src/main/vendors/claude/session.ts` отправляет notice.
+  `src/main/workflow/profile.ts` запускает скрипты с окружением из
   `src/main/harness/script-env.ts`. `src/main/harness/attribution.ts` держит копию worfy значения `attribution` по
-  умолчанию, для значения, названного раньше любого Profile, а `src/main/harness/qmd.ts` ставит qmd и его модели.
+  умолчанию, для значения, названного раньше любого Profile, а `src/main/harness/qmd.ts` ставит qmd и его модели. Набор
+  contract test-ов — это `src/main/harness/contract/`: случаи в `src/main/harness/contract/cases.ts`, runner в
+  `src/main/harness/contract/runner.ts` и stand-in API в `src/main/harness/contract/messages-api-stand-in.ts`;
+  `src/main/first-run/harness-claude.ts` запускает его для Health.
 
 Главные test-ы: `harness/bin/tests/` и `harness/hooks/tests/` это shell-test-ы, которые `pnpm test` запускает через
 `test/contract/harness-scripts-1.test.ts` … `test/contract/harness-scripts-4.test.ts`.
 `harness/bin/tests/plugin-neutral.test.sh` это test текста, о котором сказано выше. `test/contract/harness-plugin.test.ts`
 закрепляет manifest и не пускает в `harness/` то, что не относится к Harness. Также `test/contract/harness-qmd.test.ts`,
-`test/contract/harness-script-env.test.ts`, `test/contract/harness-script-command.test.ts` и
-`test/unit/agent-options.test.ts`.
+`test/contract/harness-script-env.test.ts`, `test/contract/harness-script-command.test.ts`,
+`test/unit/agent-options.test.ts`, `test/unit/claude-init-plugins.test.ts` и `test/unit/claude-harness-hooks.test.ts`
+(копия, которая не загрузилась), и `test/e2e/harness-did-not-load.spec.ts` (её notice). Гарантии:
+`harness/hooks/tests/guard-verification.test.sh`, `harness/hooks/tests/guard-areas.test.sh` и
+`harness/hooks/tests/guard-merge.test.sh` (три раздела guard-а), `harness/bin/tests/land-verification.test.sh`
+(`land` и пути проверки, черновики, `land --check`, отметка владельца), `test/unit/verification-paths.test.ts`,
+`test/unit/ticket-trail.test.ts`, `test/contract/guard-policy-parity.test.ts` (защищённые области равны областям
+approval policy), `test/contract/harness-guarantees.test.ts` (набор contract test-ов) и
+`test/unit/harness-claude-health.test.ts` (его строки Health).
 
 Eval-ы делают платные вызовы модели, и CI с Gate их не запускают. `harness/evals/` держит двадцать семь случаев
 `claude plugin eval`, которые по поведению проверяют, что Claude следует правилам (`pnpm eval:harness`), а
 `harness/evals-outcome/` держит задачи для `pnpm eval:outcome`. `test/contract/harness-evals.test.ts` бесплатно
 проверяет, что каждый случай полон.
-Случай `compaction-state` несёт тег `alone` и запускается только командой `pnpm eval:harness -- --case compaction-state`:
+Один запуск `pnpm eval:harness` тратит не больше 100 USD, или меньше с `--max-cost-usd`. Полный запуск — без `--case`,
+`--tag` и `--changed` — оставляет запись и короткую сводку в `evals-history/` в корне репозитория: commit, версию Claude
+Code, модели и для каждого случая k успешных запусков из n с 95 % интервалом Уилсона и стоимостью. Сводка называет
+случаи, у которых k из n упало со времени последней более ранней записи тех же моделей.
+Случай `compaction-state` несёт тег `alone` и запускается только командой `pnpm eval:harness -- --case compaction-state`
+или когда его выбирает `--changed`:
 только его вызов получает `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000` и `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50` — переменные,
 с которыми Claude Code сжимает историю (compaction) один раз, до первого ответа, а каждый другой вызов идёт без них, даже когда их
-задаёт shell. Общий запуск и `--changed` пропускают этот случай и печатают, как его запустить. Его запуск без hook-а
+задаёт shell. Общий запуск пропускает этот случай и печатает, как его запустить. Его запуск без hook-а
 compaction и без инструкций —
 `HARNESS_DIR="$(node harness/evals/compaction-state/baseline.mjs)" pnpm eval:harness -- --case compaction-state`
 ([Skills, agents and hooks](skills-agents-and-hooks.md)).
