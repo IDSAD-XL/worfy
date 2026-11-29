@@ -14,12 +14,15 @@ CI.
 
 ## 2. Раздел 2 судит простые команды
 
-Code: `harness/hooks/guard.mjs:555-607` · key lines: 559, 563, 569, 578, 592, 594, 603
+Code: `harness/hooks/guard.mjs:559-615` · key lines: 566, 570, 576, 585, 600, 602, 611
 
 ```js
 function pipeLoss(src, depth, pipefailBefore) {
     if (process.env.CLAUDE_GUARD_PIPE_THROW) throw new Error("a failure asked for by a test")
-    const flat = flattenHeredocs(src).flat
+    // `<( … )` and `>( … )` are substitutions, as `$( … )`: their code is no stage of the pipe around them
+    const raw = flattenHeredocs(src).flat
+    const outside = maskQuotes(raw)
+    const flat = raw.replace(/[<>](?=\()/g, (m, at) => (outside[at] === m ? "$" : m))
     // a command of redirections only (`2>&1` after a `)`) belongs to the group before it: the join spans it
     const cmds = lex(flat).filter((c) => c.length > 0)
     const depths = depthsOf(maskQuotes(flat))
@@ -47,7 +50,8 @@ function pipeLoss(src, depth, pipefailBefore) {
         let e = k
         while (e < cmds.length && pipesOn(joinAfter(flat, cmds, e))) e++
         if (e + 1 >= cmds.length || !/^[ \t;]*[;\n][\s;]*$/.test(joinAfter(flat, cmds, e))) return false
-        const next = flat.slice(cmds[e + 1].at, cmds[e + 1].end)
+        // a comment or a single-quoted string reads nothing
+        const next = maskQuotes(flat.slice(cmds[e + 1].at, cmds[e + 1].end), true).replace(/(^|\s)#[^\n]*/g, "")
         return new RegExp(`\\$\\{?pipestatus\\[${stage + 1}\\]|\\$\\{PIPESTATUS\\[${stage}\\]\\}`).test(next)
     }
     for (let k = 0; k < cmds.length; k++) {
@@ -74,24 +78,27 @@ function pipeLoss(src, depth, pipefailBefore) {
 
 - Что делает: строка делится lexer-ом `lex` на простые команды вне кавычек и heredoc; команда из одних redirect-ов
   (`2>&1` после `)`) не отдельная — join группы тянется через неё. Отказ — проверке, которая сама стоит перед `|` без
-  `pipefail` на своём уровне вложенности: уровень (subshell, группа, `if`, цикл, тело функции) наследует `pipefail`
-  сверху и теряет свой при выходе, `set +o pipefail` выключает. Первая стадия, чей код следующая команда после `;`
-  читает через `${pipestatus[1]}`/`${PIPESTATUS[0]}`, проходит. Группа в pipe целиком (`( … ) 2>&1 |`, `{ …; } |`,
+  `pipefail` в своём subshell-е: subshell (`( )`, `$( )`, `<( )`) наследует `pipefail` сверху и теряет свой при выходе;
+  группа, `if`, цикл и тело функции — тот же shell. `set +o pipefail` выключает. `<( … )` судится как подстановка.
+  Первая стадия, чей код следующая команда после `;` читает через `${pipestatus[1]}`/`${PIPESTATUS[0]}` (не в
+  комментарии и не в одинарных кавычках), проходит. Группа в pipe целиком (`( … ) 2>&1 |`, `{ …; } |`,
   `done |`, `esac |`) считает piped каждую проверку до неё, кроме той, что пишет вывод в файл и чей `$?` читает
   следующая команда. Подстановка, скрипт `sh -c` и слова `eval` судятся как отдельные строки.
 - Почему здесь: ticket называет раздел 2 и `lex` в своём следе (п. 1); redirect после `)`, уровни `pipefail` и
-  `pipestatus` — находки review раунда 1 PR #2414. Lexer отдаёт `end` — смещение оператора, который закрыл команду: по
+  `pipestatus` — находки review раунда 1 PR #2414; только subshell сбрасывает `pipefail`, и комментарий не читает код —
+  раунда 2. Lexer отдаёт `end` — смещение оператора, который закрыл команду: по
   тексту между `end` и началом следующей команды видно, `|` это или `;`.
-- Без него: `(cd x && pnpm test) 2>&1 | tail -20` проходит; `(set -o pipefail); pnpm test | tail` проходит; guard
-  снова отказывает командам с сохранённым exit code.
+- Без него: `(cd x && pnpm test) 2>&1 | tail -20` проходит; `(set -o pipefail); pnpm test | tail` проходит; `pnpm test
+  | tail; echo done # ${pipestatus[1]}` проходит; guard снова отказывает командам с сохранённым exit code.
 - Требование: [Что сделать, п. 1](../issues/06-guard-без-лишних-отказов.md#что-сделать)
 - Риски и пробелы test-ов: разбор лексический, как весь guard. Правило группы не ищет начало группы и считает все
-  проверки строки до неё — лишний отказ возможен, дыры нет. `)` шаблона `case` закрывает уровень раньше. Сбой внутри
+  проверки строки до неё — лишний отказ возможен, дыры нет. `)` шаблона `case` закрывает уровень раньше; `pipefail`
+  в теле невызванной функции считается. Сбой внутри
   раздела возвращает старое правило «до первого `|`» (`CLAUDE_GUARD_PIPE_THROW`, только test-ы).
 
 ## 3. Проверка по слову команды
 
-Code: `harness/hooks/guard.mjs:381-442` · key lines: 389, 396, 397, 404, 412, 416, 419
+Code: `harness/hooks/guard.mjs:386-449` · key lines: 394, 401, 402, 409, 417, 421, 424
 
 ```js
 function isCheck(words, depth = 0) {
@@ -154,7 +161,9 @@ function isCheck(words, depth = 0) {
     }
     // sed's `e` command or the `e` flag of s/// runs the text as a command
     if (prog === "sed") return args.some((a) => (/^s(.).*\1.*\1[gpiImM0-9]*e[gpiImM0-9]*$/.test(a) || /(^|[;\n])\s*\d*e\s/.test(a)) && VERIFY.test(a))
-    return false
+    // any other program may run a check (`python -m pytest`, `uv run`, `ssh host pnpm test`): a check word among its
+    // words counts, as before this section, unless the program only reads or prints text
+    return !TEXT_ONLY.test(prog) && !READS_ONLY.test(prog) && VERIFY.test(args.join(" "))
 }
 ```
 
@@ -163,15 +172,19 @@ function isCheck(words, depth = 0) {
   `build`; `npx vitest` и подобные; `node`/`electron` со script-ом такого tool-а, gate (`gate.mjs`) или `--test`; shell с
   `*.test.sh` или `gate.sh`; скрипт `sh -c` и слова `eval` с проверкой, чей вывод не в файл; `gh pr checks`; и то, что
   её запускает: обёртки (`env`, `timeout`, `xargs`, `sudo`), `find -exec`, `rg --pre`, `git grep -O`, `e` у `sed`.
+  Программа без своего правила и не текстовая утилита (`TEXT_ONLY`, `READS_ONLY`) — проверка, если среди её слов есть
+  слово проверки: `python -m pytest`, `uv run pytest`, `corepack pnpm test`, `ssh host pnpm test`.
   Поэтому `echo "pnpm test" | tail`, `git log --grep="pnpm test" | head` и `jq '.scripts.test' package.json | head`
   проходят.
 - Почему здесь: review раунда 1 PR #2414 — «judge a check by its command word»; список пропусков и gate/`*.test.sh`/
   `node --test` — из того же verdict-а. `sh -c` и `eval` как проверка — дыра, найденная mutation testing-ом раунда 2
-  (`bash -c "pnpm test" | tail` проходил).
+  (`bash -c "pnpm test" | tail` проходил). Запасное правило для прочих программ — находка review раунда 2: без него 14
+  форм запуска проверки (`python -m pytest | tail` и другие), которые guard main-а ловил, проходили.
 - Без него: каждая текстовая утилита со словом проверки в аргументе — снова отказ; `node harness/hooks/gate.mjs fast | grep
   green` проходит.
 - Требование: [Что сделать, п. 1](../issues/06-guard-без-лишних-отказов.md#что-сделать)
-- Риски и пробелы test-ов: проверка через переменную (`$CHECK | tail`), файл script-а, heredoc в shell и опция обёртки со
+- Риски и пробелы test-ов: незнакомая программа, которая только читает, со словом проверки в аргументе получает
+  лишний отказ, как на main. Проверка через переменную (`$CHECK | tail`), файл script-а, heredoc в shell и опция обёртки со
   значением, которую guard не знает (`timeout -s KILL 300 pnpm test`), проходят — записано в шапке раздела.
 
 ## 4. EnterWorktree от Subagent-а
@@ -206,7 +219,7 @@ if (tool === "EnterWorktree" && agentId !== "") {
 
 ## 5. Implementer не ждёт CI
 
-Code: `harness/hooks/guard.mjs:640-677` · key lines: 645, 653, 654, 657, 674
+Code: `harness/hooks/guard.mjs:648-685` · key lines: 653, 661, 662, 665, 682
 
 ```js
 function ciPoll(src, depth, inLoopBefore) {
@@ -292,8 +305,8 @@ Orchestrator. Heredoc в shell (`bash <<EOF`) остаётся известны�
 ## 8. Как проверено
 
 `bash harness/hooks/tests/guard-pipe.test.sh` на hook-ах `origin/main` — exit 1; case-ы раунда 2 на guard-е раунда 1 —
-exit 1 (36 FAIL из 165); на ветке — exit 0 (179 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
-guard отказывает 6 (все — настоящая проверка в pipe), старый — 98. Mutant-ы: раунд 1 — 56, раунд 2 — 46, все красные;
+exit 1 (36 FAIL из 165); case-ы раунда 3 на guard-е раунда 2 — exit 1 (21 FAIL); на ветке — exit 0 (205 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
+guard отказывает 6 (все — настоящая проверка в pipe), старый — 98. Mutant-ы: раунд 1 — 56, раунд 2 — 46, раунд 3 — 12, все красные;
 список — в «Итог» ticket-а. Все `harness/hooks/tests/*.test.sh`, `start-context`, `plugin-neutral`, `pnpm lint`,
 `pnpm typecheck` — exit 0.
 
@@ -302,11 +315,11 @@ guard отказывает 6 (все — настоящая проверка в 
 1. Почему `{ pnpm test; echo "EXIT=$?"; } | tail` отказ, а `{ pnpm test > o.log 2>&1; echo "EXIT=$?"; } | tail` — нет?
    - Ответ: в группе в pipe пропуск только проверке, чей вывод ушёл в файл и чей `$?` прочитан следующей командой
      после `;`; в первой команде вывод идёт в pipe.
-   - Строки: `harness/hooks/guard.mjs:591-603`
-2. Почему `(set -o pipefail); (pnpm test | tail)` отказ, а `set -o pipefail; (pnpm test | tail)` — нет?
-   - Ответ: `pipefail` живёт на своём уровне вложенности: уровень ниже наследует его, а выход из subshell отбрасывает
-     то, что subshell включил.
-   - Строки: `harness/hooks/guard.mjs:563-578`
+   - Строки: `harness/hooks/guard.mjs:599-611`
+2. Почему `(set -o pipefail); (pnpm test | tail)` отказ, а `{ set -o pipefail; }; pnpm test | tail` — нет?
+   - Ответ: `pipefail` живёт в своём subshell-е: вложенный наследует его, выход из `( )` отбрасывает то, что subshell
+     включил, а группа `{ }` — тот же shell.
+   - Строки: `harness/hooks/guard.mjs:570-585`
 3. Что происходит, если разбор раздела 2 бросает исключение?
    - Ответ: решает старое правило — проверка (`VERIFY`) до первого `|` строки, которая не начинается с текстовой утилиты.
-   - Строки: `harness/hooks/guard.mjs:612-618`
+   - Строки: `harness/hooks/guard.mjs:620-626`

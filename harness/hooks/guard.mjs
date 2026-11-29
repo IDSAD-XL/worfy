@@ -329,22 +329,25 @@ for (const form of forms) {
 // `lint:fix`, `exec vitest`); npx and the like with such a tool; node or electron running such a script, the gate
 // (`gate.mjs`) or `--test`; a shell running a `*.test.sh` or `gate.sh`, or such a file run by itself; a shell's -c
 // script or eval's words with a check that writes to no file (`bash -c "pnpm test"`); `gh pr checks`; and the
-// programs that run one: wrappers (env, timeout, xargs…), `find -exec`, `rg --pre`, `git grep -O`, sed's `e`.
+// programs that run one: wrappers (env, timeout, xargs…), `find -exec`, `rg --pre`, `git grep -O`, sed's `e`. Any
+// other program that is not a text utility (TEXT_ONLY, READS_ONLY) is a check when a check word stands among its words
+// (`python -m pytest`, `uv run pytest`, `ssh host pnpm test`), as before this section.
 // Refused: a check that is itself a stage before a `|` or `|&` with no pipefail in force. pipefail is in force after
-// `set -o pipefail`, `set -euo pipefail` or zsh `setopt pipefail` at the same nesting or above (a subshell, a group, an
-// `if`, a loop, a function body ends it), until `set +o pipefail`, `unsetopt pipefail` or `setopt nopipefail`; a
+// `set -o pipefail`, `set -euo pipefail` or zsh `setopt pipefail` in the same subshell or above (a `( )`, `$( )` or
+// `<( )` ends it; a group, an `if`, a loop and a function body do not), until `set +o pipefail`, `unsetopt pipefail` or `setopt nopipefail`; a
 // shell's -c script starts with that shell's own `-o pipefail` only. A group piped as a whole (`( … ) |`, a redirect
 // after the `)` included, `{ …; } |`, `done |`, `fi |`, `esac |`) counts every check before it in the line as piped,
 // unless that check sends its output to a file (`> f`, `>> f`, `&> f`, `2>&1 > f`) and the next command, after a `;`
 // or a newline, reads `$?` (`echo "EXIT=$?"`, `rc=$?`). Not refused: a `|` inside quotes (`pgrep -fl "vitest|pnpm
 // test"`, `--jq '.[]|.x'`); a check word that is only an argument (`grep -n "pnpm test"`, `git log --grep=vitest`,
 // `echo "pnpm lint"`); a check that is the first stage when the next command, after a `;` or a newline, reads that
-// stage's code (`${pipestatus[1]}` in zsh, `${PIPESTATUS[0]}` in bash). A `$( … )` or backquote substitution, a
-// shell's -c script and eval's words are judged as lines of their own, one level after another.
+// stage's code (`${pipestatus[1]}` in zsh, `${PIPESTATUS[0]}` in bash; not in a comment or single quotes). A `$( … )`,
+// `<( … )` or backquote substitution, a shell's -c script and eval's words are judged as lines of their own.
 // Known limits, as lexical as the rest of the guard: a check named through a variable (`$CHECK | tail`), a script
 // file, a heredoc fed to a shell (`bash <<EOF`, `cat <<EOF | bash`) or a wrapper option with a value the guard does not
 // know (`timeout -s KILL 300 pnpm test`) passes; the group rule does not find the group's own start and counts every
-// earlier check; a `)` of a case pattern closes a nesting level early. The helpers are function declarations of their
+// earlier check; a `)` of a case pattern closes a subshell level early; pipefail set in a function body counts even
+// when the function is never called. The helpers are function declarations of their
 // own, not pastWrappers and substitutionsOf below: the top level runs this section before those constants exist. A
 // failure inside the section falls back to the rule it replaced (a check before the first `|` of the line is refused;
 // CLAUDE_GUARD_PIPE_THROW, tests only, reaches that path).
@@ -376,6 +379,8 @@ function ghWords(w) {
     return pos
 }
 const CHECK_TOOLS = /^(vitest|eslint|tsc|jest|pytest)$/
+// Programs that only read or print, besides TEXT_ONLY above: a check word in their arguments is data.
+const READS_ONLY = /^(ls|ps|pgrep|which|type|whence|where|man|cut|tr|tee|file|stat|du|readlink|realpath|basename|dirname|nl|xxd|od|strings|more|test|\[\[?)$/
 const CHECK_SCRIPTS = /\b(lint|test|typecheck|check|build)\b/
 // Whether a simple command is a check, by its command word (the rules in the section's header).
 function isCheck(words, depth = 0) {
@@ -438,7 +443,9 @@ function isCheck(words, depth = 0) {
     }
     // sed's `e` command or the `e` flag of s/// runs the text as a command
     if (prog === "sed") return args.some((a) => (/^s(.).*\1.*\1[gpiImM0-9]*e[gpiImM0-9]*$/.test(a) || /(^|[;\n])\s*\d*e\s/.test(a)) && VERIFY.test(a))
-    return false
+    // any other program may run a check (`python -m pytest`, `uv run`, `ssh host pnpm test`): a check word among its
+    // words counts, as before this section, unless the program only reads or prints text
+    return !TEXT_ONLY.test(prog) && !READS_ONLY.test(prog) && VERIFY.test(args.join(" "))
 }
 // Whether a shell's -c script or eval's words run a check whose code becomes the command's: one that writes to no file.
 function scriptChecks(text, depth) {
@@ -498,8 +505,9 @@ function joinAfter(flat, cmds, k) {
 const pipesOn = (join) => join.replace(/>\|/g, "").replace(/\|\|/g, "").includes("|")
 // Output to a file: `> f`, `>> f`, `>| f`, `1> f`, `&> f` (not `2> f`, not `>&2`), quoted text masked out.
 const toFile = (text) => /(^|[^\d&<>])(&>>?|1?>>?\|?)[ \t]*(?!&)[^\s;&|]/.test(maskQuotes(text))
-// The text with every quoted string blanked to spaces of the same length: offsets stay those of the text.
-function maskQuotes(s) {
+// The text with every quoted string blanked to spaces of the same length (`keepDouble`: single-quoted ones only):
+// offsets stay those of the text.
+function maskQuotes(s, keepDouble = false) {
     let out = ""
     for (let i = 0; i < s.length; ) {
         const c = s[i]
@@ -510,7 +518,7 @@ function maskQuotes(s) {
             let j = i + 1
             while (j < s.length && s[j] !== c) j += c === '"' && s[j] === "\\" ? 2 : 1
             j = Math.min(j + 1, s.length)
-            out += " ".repeat(j - i)
+            out += keepDouble && c === '"' ? s.slice(i, j) : " ".repeat(j - i)
             i = j
         } else {
             out += c
@@ -535,18 +543,14 @@ function keywordsOf(masked) {
     }
     return out
 }
-// The nesting depth at each offset of the text: ( { if case while until for select +1; ) } fi esac done -1.
+// The subshell depth at each offset of the text: `(` +1, `)` -1. Only a subshell ends what it set; a group, an `if`,
+// a loop and a function body run in the same shell.
 function depthsOf(masked) {
     const depth = new Int16Array(masked.length + 1)
     let d = 0
-    let k = 0
-    const kws = keywordsOf(masked)
     for (let i = 0; i <= masked.length; i++) {
-        while (k < kws.length && kws[k].at === i) {
-            const w = kws[k++].word
-            if (/^(\(|\{|if|case|while|until|for|select)$/.test(w)) d++
-            else if (/^(\)|\}|fi|esac|done)$/.test(w)) d = Math.max(0, d - 1)
-        }
+        if (masked[i] === "(") d++
+        else if (masked[i] === ")") d = Math.max(0, d - 1)
         depth[i] = d
     }
     return depth
@@ -554,7 +558,10 @@ function depthsOf(masked) {
 // The first simple command of `src` that loses a check's exit code in a pipe, or null.
 function pipeLoss(src, depth, pipefailBefore) {
     if (process.env.CLAUDE_GUARD_PIPE_THROW) throw new Error("a failure asked for by a test")
-    const flat = flattenHeredocs(src).flat
+    // `<( … )` and `>( … )` are substitutions, as `$( … )`: their code is no stage of the pipe around them
+    const raw = flattenHeredocs(src).flat
+    const outside = maskQuotes(raw)
+    const flat = raw.replace(/[<>](?=\()/g, (m, at) => (outside[at] === m ? "$" : m))
     // a command of redirections only (`2>&1` after a `)`) belongs to the group before it: the join spans it
     const cmds = lex(flat).filter((c) => c.length > 0)
     const depths = depthsOf(maskQuotes(flat))
@@ -582,7 +589,8 @@ function pipeLoss(src, depth, pipefailBefore) {
         let e = k
         while (e < cmds.length && pipesOn(joinAfter(flat, cmds, e))) e++
         if (e + 1 >= cmds.length || !/^[ \t;]*[;\n][\s;]*$/.test(joinAfter(flat, cmds, e))) return false
-        const next = flat.slice(cmds[e + 1].at, cmds[e + 1].end)
+        // a comment or a single-quoted string reads nothing
+        const next = maskQuotes(flat.slice(cmds[e + 1].at, cmds[e + 1].end), true).replace(/(^|\s)#[^\n]*/g, "")
         return new RegExp(`\\$\\{?pipestatus\\[${stage + 1}\\]|\\$\\{PIPESTATUS\\[${stage}\\]\\}`).test(next)
     }
     for (let k = 0; k < cmds.length; k++) {

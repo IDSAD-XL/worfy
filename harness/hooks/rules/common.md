@@ -33,7 +33,7 @@ shorthand and figures of speech. Each code needs its plain words in the same sen
 of speech becomes the literal thing. Then ask: would an engineer who joined today understand every
 word without scrolling up? If not, rewrite.
 
-Scope: all of this governs work — reports, tickets, commits, PRs, comments. Casual
+Scope: all of this governs work — reports, tickets, ADRs, commits, PRs, code comments. Casual
 chat, jokes or a personal message drafted for someone may match that conversation's tone.
 
 **Which language.** Reports to the user follow `language.reports` as `bin/profile` prints it (the
@@ -93,7 +93,7 @@ the step breaks.
   the file (`zsh -f <file>`).
 - With isolation `"worktree"`, git that Claude Code cannot prove stays in the tree: one git command
   per call, literal paths, no `$(…)`, loops or `xargs`; read main by `git show origin/main:<path>`,
-  not by `cd` to the shared checkout.
+  not by `cd`.
 
 Quote a glob argument (`--include='*.ts'`): zsh stops at one that matches nothing.
 

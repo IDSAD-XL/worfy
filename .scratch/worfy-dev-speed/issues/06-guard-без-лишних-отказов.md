@@ -191,3 +191,27 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
 - **Известные пределы** (шапка раздела 2): проверка через переменную (`$CHECK | tail`), файл script-а, heredoc в shell,
   опция обёртки со значением, которую guard не знает (`timeout -s KILL 300 pnpm test`); правило группы считает все
   проверки строки до неё; `)` шаблона `case` закрывает уровень раньше.
+
+### Раунд 3 (review r2 PR #2414: REJECTED)
+
+- **Программы вне списков** (`isCheck`): программа без своего правила и не текстовая утилита (`TEXT_ONLY` main-а и
+  `READS_ONLY`: `ls`, `ps`, `pgrep`, `which`, `type`, `man`, `cut`, `tr`, `tee`, `stat`, `du`…) — проверка, если среди её
+  слов есть слово проверки (`VERIFY`), как в guard-е до этого ticket-а. Все 14 форм verdict-а — deny case-ы:
+  `python -m pytest`, `python3 -m pytest`, `uv run`, `poetry run`, `pipenv run`, `corepack pnpm test`, `cross-env`,
+  `dotenv --`, `direnv exec`, `mise exec --`, `op run --`, `nix develop -c`, `docker compose run`, `ssh host`; плюс
+  `env CI=1 python -m pytest`. Red first: 15 FAIL до правки.
+- **`readsStage`**: `${pipestatus[1]}` в комментарии или в одинарных кавычках не считается чтением кода — отказ.
+- **Уровни `pipefail`**: сбрасывают только subshell-ы — `( )`, `$( )`, `<( )`; группа, `if`, цикл и тело функции —
+  нет (пример verdict-а с `setopt`/`set -o` в `if` — пропуск). `<( … )` и `>( … )` судятся как подстановка: проверка в
+  них не стадия внешнего pipe (`cat <(pnpm test) | tail` — пропуск), pipe внутри — судится. Новый предел: `pipefail` в
+  теле функции считается, даже если функция не вызвана.
+- **`common.md`**: в строку Scope вернулись «ADRs» и «code comments»; байты сэкономлены в блоке isolation («not by
+  `cd`»). 6 717 B; стартовый контекст implementer-а — 14 975 из 15 000 token-ов.
+- **Mutation testing раунда 3**: 12 mutant-ов, все красные в `guard-pipe.test.sh`. Первый прогон оставил 3 живых: N08 и
+  N12 были несимметричными (открывали уровень без закрытия) — заменены честными, N11 закрыт новым case-ом. Список: N01
+  запасное правило выключено; N02 без `TEXT_ONLY`; N03 без `READS_ONLY`; N04 `VERIFY` только по первому аргументу; N05
+  одинарные кавычки читают код; N06 комментарий читает код; N07 и двойные кавычки маскируются; N08 группа сбрасывает
+  `pipefail`; N09 subshell не сбрасывает; N10 `<( )` не подстановка; N11 `<(` в кавычках переписывается; N12 уровни
+  раунда 2 (`if`, циклы, группы).
+- Не делал (Consider verdict-а, low): `node --import tsx --test x.ts | tail` проходит — значение опции останавливает
+  поиск, как на main.
