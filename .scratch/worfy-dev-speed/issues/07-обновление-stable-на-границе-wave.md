@@ -54,9 +54,11 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
 - [ ] Contract test перезапуска: Wave в работе → перезапуска нет; тихо → перезапуск; 3 h без тишины → toast, без
       перезапуска — exit 0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/unit/update-toasts.test.tsx` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <50 unit and contract test files of update, continuity, orchestrator, app-settings>` exit 0 · mac - · 379eec703da4b724cfb347558642d3f9c50b5feb
 - [ ] Contract test продолжения: после перезапуска по границе Wave простаивавшая Session Orchestrator-а получает
       «worfy updated to <version>; continue <epic>» с `wave-brief`; третий перезапуск за час — без продолжения — exit 0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/unit/update-wave-boundary.test.ts` exit 0 · mac - · 379eec703da4b724cfb347558642d3f9c50b5feb
 - [ ] `harness/hooks/rules/orchestrator.md` называет шаг после «finish this Wave»; `rules-hooks.test.sh` и предел
       10 000 знаков (`harness/hooks/inject-rules.mjs:47`) — exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
