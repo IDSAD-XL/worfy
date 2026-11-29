@@ -49,6 +49,8 @@ mkdir -p "$W/src"
 # L — a linked worktree outside .claude/worktrees: a .git file, no folder.
 L="$T/linked"; mkdir -p "$L" && printf 'gitdir: %s\n' "$R/.git/worktrees/linked" >"$L/.git"
 printf 'gitdir: %s\n' "$R/.git/worktrees/ds-01" >"$W/.git"
+# A CLAUDE_CODE_SHELL that is a plain file without the execute bit, and one that is a folder: neither runs.
+mkdir -p "$R/noexec" "$R/folder/zsh" && : >"$R/noexec/zsh" && chmod 644 "$R/noexec/zsh"
 
 # The cases: [description, want (allow | the rule id a refusal is logged under), the hook input, a part of the reason
 # (a string it holds or a RegExp it matches), extra environment].
@@ -288,7 +290,31 @@ export default ({ R, W, L }) => [
     ["SHELL=/bin/bash does not read ${pipestatus[1]}", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: undefined, SHELL: "/bin/bash" }],
     // Windows runs Git Bash whatever SHELL says: this case decides differently on each platform, by design
     ["SHELL=/bin/zsh on Windows is still Git Bash", process.platform === "win32" ? "allow" : P, bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: undefined, SHELL: "/bin/zsh" }],
-    ["CLAUDE_CODE_SHELL comes before SHELL", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "bash", SHELL: "/bin/zsh" }],
+    ["CLAUDE_CODE_SHELL, an executable file, comes before SHELL", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "/bin/bash", SHELL: "/bin/zsh" }],
+    // Claude Code runs SHELL when CLAUDE_CODE_SHELL names no executable file
+    ["CLAUDE_CODE_SHELL that does not exist: SHELL decides (${PIPESTATUS[0]})", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "/nonexistent/zsh", SHELL: "/bin/bash" }],
+    ["CLAUDE_CODE_SHELL that does not exist: SHELL decides (${pipestatus[1]})", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "/nonexistent/zsh", SHELL: "/bin/bash" }],
+    ["CLAUDE_CODE_SHELL that is not executable: SHELL decides", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: `${R}/noexec/zsh`, SHELL: "/bin/bash" }],
+    ["CLAUDE_CODE_SHELL that is a folder: SHELL decides", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: `${R}/folder/zsh`, SHELL: "/bin/bash" }],
+    // a script for a new shell trusts no pipestatus spelling, whatever the shell of the call: its own shell is not known
+    ...["zsh", "bash"].flatMap((callShell) =>
+        ["bash -c", "zsh -c", "sh -c", "timeout 600 bash -c", "ssh pc"].flatMap((runner) =>
+            ['${PIPESTATUS[0]}', '${pipestatus[1]}'].map((code) => [
+                `in ${callShell}, ${runner} reading ${code}`,
+                P,
+                bash(`${runner} 'pnpm lint | tail -5; echo "EXIT=${code}"'`),
+                "a script for a new shell",
+                { CLAUDE_GUARD_SHELL: callShell },
+            ])
+        )
+    ),
+    ["a new shell's script with its own pipefail", "allow", bash(`bash -c 'set -o pipefail; pnpm lint | tail -5; echo "EXIT=$?"'`), null, BASH_SHELL],
+    ["a new shell's script with the file form", "allow", bash(`ssh pc 'pnpm lint > o.log 2>&1; echo "EXIT=$?"; tail o.log'`)],
+    ["a group in a new shell's script: $? after the file form", "allow", bash(`bash -c '{ pnpm test > o.log 2>&1; echo "EXIT=$?"; } | tail'`)],
+    ["a group in a new shell's script: no pipestatus spelling", P, bash(`bash -c '{ pnpm test > o.log 2>&1; echo "EXIT=\${PIPESTATUS[0]}"; } | tail'`), null, BASH_SHELL],
+    // a substitution runs in the shell of the call: its spelling counts there
+    ["a substitution reads the call's spelling", "allow", bash('echo "$(pnpm test | tail; echo ${pipestatus[1]})"')],
+    ["a substitution in a new shell's script reads no spelling", P, bash(`bash -c 'echo "$(pnpm test | tail; echo \${PIPESTATUS[0]})"'`), null, BASH_SHELL],
     // the group rule: `$?`, or the code in the shell's own spelling, after a check written to a file
     ["a group: ${PIPESTATUS[0]} after a check written to a file, in bash", "allow", bash('{ pnpm test > o.log 2>&1; echo "EXIT=${PIPESTATUS[0]}"; } | tail'), null, BASH_SHELL],
     ["a group: ${PIPESTATUS[0]} after a check written to a file, in zsh", P, bash('{ pnpm test > o.log 2>&1; echo "EXIT=${PIPESTATUS[0]}"; } | tail')],

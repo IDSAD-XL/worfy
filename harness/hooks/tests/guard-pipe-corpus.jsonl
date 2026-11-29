@@ -171,3 +171,9 @@
 {"main":"deny","want":"allow","differs":"text utility","command":"fd vitest src | head"}
 {"main":"deny","want":"deny","command":"gh codespace ssh -- pnpm test | tail"}
 {"main":"deny","want":"deny","command":"gh extension exec tool pnpm test | tail"}
+{"main":"deny","want":"deny","command":"bash -c 'pnpm lint | tail -5; echo \"EXIT=${PIPESTATUS[0]}\"'"}
+{"main":"deny","want":"deny","command":"bash -c 'pnpm lint | tail -5; echo \"EXIT=${pipestatus[1]}\"'"}
+{"main":"deny","want":"deny","command":"timeout 600 bash -c 'pnpm lint | tail -5; echo \"EXIT=${pipestatus[1]}\"'"}
+{"main":"deny","want":"deny","command":"sh -c 'pnpm lint | tail -5; echo \"EXIT=${pipestatus[1]}\"'"}
+{"main":"deny","want":"deny","command":"ssh pc 'pnpm lint | tail -5; echo \"EXIT=${pipestatus[1]}\"'"}
+{"main":"deny","want":"deny","command":"ssh mac 'pnpm lint | tail -5; echo \"EXIT=${PIPESTATUS[0]}\"'"}
