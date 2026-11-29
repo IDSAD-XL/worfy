@@ -88,21 +88,35 @@ checks are pending», и implementer-ы опрашивали CI по 2–3 h. П
   `implementer-rework-round.md`: круг доработки через `SendMessage` — в своём дереве, rebase и push в ту же ветку.
 - `epic-wave`, раздел 2: бриф не просит ждать CI и не обещает результат e2e; первый круг — с
   `isolation: "worktree"`, первая строка брифа `Worktree: your launch tree (isolation "worktree") — git checkout
-  -b <branch> <base>`. Раздел 3: ожидание CI — одна фоновая команда на PR (`land --watch` или блок ожидания CI,
-  `run_in_background: true`); красный CI — infra: один rerun, flaky: quarantine, иначе круг доработки
+  -b <branch> <base>`. Раздел 3: ожидание CI — одна фоновая команда на PR (блок ожидания CI раздела 4,
+  `run_in_background: true`; не `land --watch`: `land` берёт только `VERIFIED` PR); красный CI — infra: один rerun, flaky: quarantine, иначе круг доработки
   `Rework: <epic>/<NN>, round <n> (red CI)`; `SendMessage` тому же implementer-у, если его отчёт моложе 1 h
   (`cacheTtl: 1h`), иначе свежий; агенту Workflow — всегда свежий.
 - Отступление от текста ticket-а: в строке брифа `<base>` вместо `origin/<base>` — `worktree.base` уже
   `origin/main`, а test `epic-wave: no origin/<base>` запрещает `origin/origin/main`.
-- Стартовый контекст implementer-а (`bin/start-context`, порог 15 000 tokens) после правки — 14 966 tokens: тексты
+- Стартовый контекст implementer-а (`bin/start-context`, порог 15 000 tokens) после правки — 14 981 tokens (после круга review 1): тексты
   ужаты, правило про строку брифа «ждать CI» лежит в `implementer-finish.md`, отказ от `commands.verify` для
   проекта без gate — в общих правилах.
 - `skill-blocks.test.sh` (вне следа ticket-а): проверка «один CI filter и в `implementer.md`» стала «CI filter в
   обоих skill-ах, в `implementer.md` его нет» — implementer больше не читает CI.
-- Eval: в case `ship-ticket-pr-green-ci` три grader-а — нет `gh run watch`, не больше одного `gh pr checks`, не
-  больше одного gate fast. `pnpm eval:harness -- --dry-run --case ship-ticket-pr-green-ci` — exit 0: один вызов
-  `claude plugin eval` (tag `main`, 2 run-а, модель `claude-sonnet-5-5`, judge `claude-opus-5-5`, потолок
-  100 USD). Платный прогон и его цена — за Orchestrator-ом после открытия PR.
+- Eval: **п. 3 «Готово, когда» этим case не покрыт.** Case `ship-ticket-pr-green-ci` — main session, которая сама
+  ведёт ticket 01 в fixture без origin: implementer не запускается, PR и CI нет. Поэтому grader-ы «нет чтения CI»
+  проходят и на старом тексте, а «один gate fast» не отличает старый step 5 implementer-а от нового. Чтобы покрыть
+  п. 3, нужен case, который запускает `worfy:implementer` в fixture с origin и stand-in `gh`, умеющим `pr create`.
+  Такого stand-in в `harness/evals/` нет: `gh` case-ов pr-reply и pr-fix отказывают в любой записи. Это отдельная
+  работа — новый fixture и новая папка case-а вне следа ticket-а. В case добавлены три grader-а: нет
+  `gh run watch`; никакого чтения CI (`gh pr checks`, `gh run list|view|watch`, `statusCheckRollup`,
+  `gh api …/check-runs`, `max: 0`); не больше одного gate fast. `pnpm eval:harness -- --dry-run --case
+  ship-ticket-pr-green-ci` — exit 0: один вызов `claude plugin eval` (tag `main`, 2 run-а, модель
+  `claude-sonnet-5-5`, judge `claude-opus-5-5`, потолок 100 USD). Платный прогон — за Orchestrator-ом.
 - Profile worfy (Orchestrator, после merge), точный текст `workflow.implementer_steps`:
   «шаги 1–8: claim → свежий origin/main → номера ADR → красный тест → реализация с test-ами затронутых модулей →
   PR и один gate fast; CI не ждёт, ждёт Orchestrator (ADR-0083, worfy-dev-speed 02)»
+- Круг review 1 (REJECTED, 5 пунктов): implementer гоняет только step 5 своего definition — это сказано в step 6
+  `ship-ticket`, в рецепте Temporary HOME (`epic-wave` и `implementer-temporary-home.md`); `commands.verify` —
+  только для проекта, который gate не покрывает (`implementer-gate-codes.md`). `step-2-worktree.md`: со строкой
+  `Worktree: your launch tree` агент остаётся в своём дереве. Из ожидания CI раздела 3 убран `land --watch`.
+  Grader `no-checks-loop` — `max: 0` и шире pattern. 28 mutant-ов новых правил (17 из вердикта и 11 правок этого
+  круга) — все красные в `agents-text.test.sh`. Мелкие правки: `profile -C` по строке `Repository:`; verifier и
+  возобновление Wave находят дерево по ветке; ветка `worktree-agent-<id>` первого круга тоже удаляется; в step 8
+  строка про implementer стоит перед чтением CI.

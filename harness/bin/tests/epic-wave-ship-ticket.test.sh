@@ -543,7 +543,7 @@ check "epic-wave section 3: the rework brief's Worktree, then the checkout from 
 check "epic-wave section 3: the rework brief's Worktree line names the local checkout for local-green / no origin / never pushed" \
     bash -c 'grep -A2 "^Worktree: " <<<"$1" | tail -n 1 | grep -qx " *# local-green, no origin or never pushed: git checkout <branch>"' _ "$rework_brief"
 check "epic-wave section 4: the cleanup after the merge deletes a rework round's isolation branch" \
-    in_flat "$(section "$EW" 4)" 'A rework round'"'"'s tree (`isolation: "worktree"`, section 3) leaves its own branch behind after the agent checked the ticket branch out there: delete it too (`git branch -D worktree-agent-<id>`).'
+    in_flat "$(section "$EW" 4)" 'A rework round'"'"'s tree (`isolation: "worktree"`, section 3) leaves its own branch behind after the agent checked the ticket branch out there: delete it too (`git branch -D worktree-agent-<id>`); a first round'"'"'s tree (section 2) the same.'
 check "epic-wave section 3: the old Worktree line — work in it, do not create one — is gone" \
     lacks "$EW" 'do not create one'
 check "epic-wave section 3: the second round's diff starts at the head after the rebase, from the PR comment" \

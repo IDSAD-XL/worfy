@@ -12,3 +12,8 @@ an open stdin that sends nothing, may leave the verdict of an earlier run in pla
 `0` is green only if the output has `[gate] green (…)`; `0`
 with the line `[gate] nothing ran (…)` or `[gate] not verified — environment unavailable:`
 also goes into `not_verified`.
+
+A project the gate does not cover — exit 3 with `[gate] not verified: …` naming a project the gate
+does not know, or exit 0 with `[gate] nothing ran (…)` — gets the check of `commands.verify`
+instead: `<commands.verify>; echo "EXIT=$?"`, bare, once. Its exit code is the verdict, and the
+report says the gate did not run.

@@ -546,8 +546,9 @@ The brief always fills the "Temporary HOME" line too. `yes` when the tests or ch
 must not touch the real home folder: "Write to ~/.claude" is `forbidden` and the tests may still
 write under HOME (a real Claude Code, the Agent SDK, an installer, a tool's cache or config), or the
 run must not read the developer's own shell rc files. `no` — the agent runs with its own HOME. With
-`yes` the agent runs `<F commands.verify>` and the gate by this recipe (the agents
-`worfy:implementer` and `worfy:reviewer` carry the same one):
+`yes` the agent runs its checks by this recipe (the agents `worfy:implementer` and
+`worfy:reviewer` carry the same one): an implementer only the gate line, one gate fast (its
+definition, step 5), and `<F commands.verify>` only for a project the gate does not cover:
 
 ```bash
 H="$(node "${CLAUDE_PLUGIN_ROOT}/hooks/eval-env.cjs" harness-home)"   # the real Harness home, before HOME changes
@@ -608,9 +609,10 @@ branch's head. A ticket of several repositories gets one verdict on the heads of
 (section 0, "A ticket of several repositories").
 
 **First the CI of the head.** With `pr-green-ci` and `agent-review` after `ci` the orchestrator waits for CI on the PR head with the CI wait block of section 4 before `review pending` and the verifier: the
-implementer does not wait for CI. The wait is one background command per PR — `land --watch` (section 4)
-or the CI wait block — started with `run_in_background: true`, so its end arrives as a notification and
-the orchestrator does not poll in between. Red CI goes to a rework round (below) or to the project's quarantine rule, without a verifier:
+implementer does not wait for CI. The wait is one background command per PR — the CI wait block of
+section 4, started with `run_in_background: true` — so its end arrives as a notification and the
+orchestrator does not poll in between. Not `land --watch`: `land` takes only a `VERIFIED` PR at its
+verified head, and this wait comes before the verifier. Red CI goes to a rework round (below) or to the project's quarantine rule, without a verifier:
 a failure of the infrastructure (a download, a GitHub error, no failing test) gets the one rerun
 the project's rules allow; a flaky test goes by the quarantine rule the project names for it; any other red
 goes to a rework round with the brief `Rework: <epic>/<NN>, round <n> (red CI)` — the failing
@@ -627,7 +629,7 @@ that ran someone else's `mut.sh` hung for three hours. The report is a claim, an
 gathers the evidence itself:
 
 ```bash
-cd <implementer worktree>                                     # the worktree from <F worktree.implementer> or <repo>
+cd <implementer worktree>                                     # the tree with <branch> checked out (git worktree list) or <repo>
 git diff --name-only <base>...HEAD                            # compare with files_changed
 node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"  # green: see below
 gh pr view <N> --json mergeStateStatus,headRefOid             # pr-green-ci only
@@ -1992,7 +1994,8 @@ for CI, not after. With `F workflow.ci` `batch` there is no CI to wait for: chec
 **Cleanup after the merge.** Once a ticket's PR (and the wave's documents PR) is merged — at once
 `git worktree remove <worktree>` and `git branch -D <branch>`; the verifiers' worktrees too. A
 rework round's tree (`isolation: "worktree"`, section 3) leaves its own branch behind after the
-agent checked the ticket branch out there: delete it too (`git branch -D worktree-agent-<id>`). With
+agent checked the ticket branch out there: delete it too (`git branch -D worktree-agent-<id>`); a
+first round's tree (section 2) the same. With
 `local-green` the same after `MERGED=0` (`git branch -d <branch>` — the branch, with its documents
 commit, is in the main branch by then). A
 worktree stays only for a ticket removed from the wave with an open PR. An old ticket branch in a
@@ -2167,7 +2170,7 @@ branches, PRs and worktrees (branches — the `F tickets.branch` template with e
 for b in $(git for-each-ref --format='%(refname:short)' "refs/heads/<epic>/*" "refs/remotes/origin/<epic>/*"); do
   "${CLAUDE_PLUGIN_ROOT}/bin/epic-status" --json --ref "$b" | jq -c '.tickets[] | select(.epic=="<epic>" and .state!="open")'
 done                                            # or "${CLAUDE_PLUGIN_ROOT}/bin/epic-board" — a snapshot across all branches
-ls <F worktree.root>                            # parallel: worktrees only
+git worktree list | grep -F "[<epic>/"          # parallel: worktrees: a tree by its branch, not its folder
 ```
 
 A ticket with `state: "work"` and no worktree (with `single` — no commits on its branch) — the
