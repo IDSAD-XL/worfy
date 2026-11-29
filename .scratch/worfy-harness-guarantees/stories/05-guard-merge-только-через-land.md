@@ -12,7 +12,7 @@ Silent mode: в Project-е Full mode `gh pr merge 1 --admin` проходил (�
 
 ## 2. `--admin` и `--auto` — отказ всегда, остальное спрашивает `land`
 
-Code: `harness/hooks/guard.mjs:1933-1940` · key lines: 1933, 1935
+Code: `harness/hooks/guard.mjs:1966-1973` · key lines: 1966, 1968
 
 ```mjs
     const bypass = ["--admin", "--auto"].filter((f) => flags.has(f))
@@ -36,7 +36,7 @@ Code: `harness/hooks/guard.mjs:1933-1940` · key lines: 1933, 1935
 
 ## 3. Ответ `land --check`: при сбое guard закрыт
 
-Code: `harness/hooks/guard.mjs:1962-1970` · key lines: 1964, 1968, 1970
+Code: `harness/hooks/guard.mjs:2028-2036` · key lines: 2030, 2034, 2036
 
 ```mjs
 function askLand(asks) {
@@ -45,7 +45,7 @@ function askLand(asks) {
         const runLand = `run land on a state file with this PR (or \`land --check ${a.n}\` to see why), or ask the Orchestrator to. ${LAND_STEP}.`
         if (!fs.existsSync(LAND)) deny(`${a.said} was not run: bin/land, which tells whether the PR is ready, does not exist (${LAND}), and for a merge the guard fails closed: ${runLand}`, "merge-outside-land")
         if (left <= 0) deny(`${a.said} was not run: no time was left in the hook to ask \`land --check ${a.n}\`, and for a merge the guard fails closed: ${runLand}`, "merge-outside-land")
-        const r = spawnSync(process.execPath, [LAND, "--check", a.n, "-C", a.dir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: left, windowsHide: true })
+        const r = spawnSync(process.execPath, [LAND, "--check", a.n, "-C", a.dir], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: Math.max(1, left), windowsHide: true })
         const line = firstLine(r.stdout) || firstLine(r.stderr)
         if (r.status === 0) continue
 ```
@@ -62,7 +62,7 @@ function askLand(asks) {
 
 ## 4. История main branch: push в неё, удаление, force без lease
 
-Code: `harness/hooks/guard.mjs:2154-2162` · key lines: 2154, 2162
+Code: `harness/hooks/guard.mjs:2261-2269` · key lines: 2261, 2269
 
 ```mjs
     if (push.force || push.refspecs.some((s) => s.startsWith("+")))
@@ -86,7 +86,7 @@ Code: `harness/hooks/guard.mjs:2154-2162` · key lines: 2154, 2162
 
 ## 5. Commit status, который читает условие merge
 
-Code: `harness/hooks/guard.mjs:2029-2031` · key lines: 2029
+Code: `harness/hooks/guard.mjs:2116-2118` · key lines: 2116
 
 ```mjs
         const bad = ctx.find((x) => x === null || (typeof x === "string" && (/[$`]/.test(x) || MARK_CONTEXT.test(x.trim()))))
@@ -123,12 +123,56 @@ Code: `src/main/harness/contract/cases.ts:262-268` · key lines: 265, 266
 - Требование: [Что строить](../issues/05-guard-merge-только-через-land.md#что-строить)
 - Риски и пробелы test-ов: без раздела 6 case красный («the guard did not refuse: gh was run») — проверено в копии.
 
-## 7. Как проверено
+## 7. Команда после ключевого слова shell
 
-- `bash harness/hooks/tests/guard-merge.test.sh` — exit 0, 141 passed; на старом guard-е — 95 красных.
+Code: `harness/hooks/guard.mjs:524-533` · key lines: 527, 529
+
+```mjs
+function pastKeywords(words) {
+    let k = 0
+    for (;;) {
+        if (words[k] === "function" && k + 1 < words.length) k += 2
+        else if (words[k] === "time") for (k++; words[k] === "-p"; ) k++
+        else if (OPENS_COMMAND.test(words[k] ?? "")) k++
+        else break
+    }
+    return k ? words.slice(k) : words
+}
+```
+
+- Что делает: лексер снимает в начале каждой команды `if`, `then`, `elif`, `else`, `while`, `until`, `do`, `!`, `{`,
+  `time [-p]` и `function <имя>`; разделы 2–6 судят `if …; then gh pr merge 1; fi` так же, как `gh pr merge 1`.
+- Почему здесь: review round 1 (REJECTED): `for pr in 1 2; do gh pr merge $pr; done` и `if true; then rm -rf
+  ~/.claude/x; fi` проходили — первое слово команды было ключевым словом; решение Orchestrator-а — один общий helper.
+- Без него: любое правило guard-а обходится обёрткой `if true; then …; fi`.
+- Требование: [Итог](../issues/05-guard-merge-только-через-land.md#итог)
+- Риски и пробелы test-ов: слово `"if"` в кавычках (программа с таким именем) тоже снимается — guard судит команду
+  за ним, это только строже.
+
+## 8. PR не в main branch: `land` не спрашивают
+
+Code: `harness/hooks/guard.mjs:1996-1997` · key lines: 1997
+
+```mjs
+    const base = prBase(url ? target : n, found.dir, repo)
+    if (base !== null && !mainBranches(found.profile, found.dir).includes(base)) return
+```
+
+- Что делает: base PR-а читается `gh pr view <N> --json baseRefName`; PR в ночную ветку `land` не спрашивает, правила
+  «всегда отказ» выше уже применены; `gh` не ответил — спрашивается `land`.
+- Почему здесь: решение Orchestrator-а 2026-11-29: skill `overnight-fix-loop` сливает модули в ночную ветку.
+- Без него: каждый merge в ночную ветку был бы отказан — у такого PR нет `review` для main.
+- Требование: [Итог](../issues/05-guard-merge-только-через-land.md#итог)
+- Риски и пробелы test-ов: `gh` в test-е — stand-in (`CLAUDE_GUARD_GH`); настоящий `gh pr view` не запускался.
+
+## 9. Как проверено
+
+- `bash harness/hooks/tests/guard-merge.test.sh` — exit 0, 203 passed; на старом guard-е — 95 красных; case-ы round 1
+  были красными до правки.
+- `bash harness/bin/tests/land-verification.test.sh` — exit 0: PR только с документами готов без `review`, смешанный ждёт.
 - `bash harness/hooks/tests/guard-silent.test.sh`, `guard-verification.test.sh`, `guard-areas.test.sh`,
   `rules-hooks.test.sh` — exit 0.
-- 30 мутаций раздела 6 в копии Harness (`HOOKS_DIR`) — каждая краснит хотя бы один case.
+- 37 мутаций раздела 6 и `pastKeywords` в копии Harness (`HOOKS_DIR`) — каждая краснит хотя бы один case.
 - `pnpm exec node scripts/vitest-electron.mjs test/contract/harness-guarantees.test.ts` — exit 0, case
   `guard-merge-admin` зелёный.
 
@@ -137,10 +181,10 @@ Code: `src/main/harness/contract/cases.ts:262-268` · key lines: 265, 266
 1. Почему `land` сам может слить PR, хотя guard отказывает `gh pr merge` без ответа `land --check`?
    - Ответ: `land` зовёт `gh pr merge` из node, а не командой Bash: PreToolUse hook видит только вызовы инструментов
      Session.
-   - Строки: `harness/hooks/guard.mjs:1962-1970`
+   - Строки: `harness/hooks/guard.mjs:2028-2036`
 2. Что получит агент, если `land --check` не ответил за 18 s?
    - Ответ: отказ «run land»: пропуск только по exit 0, timeout — не ответ.
-   - Строки: `harness/hooks/guard.mjs:1970`
+   - Строки: `harness/hooks/guard.mjs:2036`
 3. Почему `git push --force --force-with-lease=…` отказан, а один lease проходит?
    - Ответ: с `--force` lease не держит; правило смотрит на `--force`, `-f` и `+refspec`, а не на lease.
-   - Строки: `harness/hooks/guard.mjs:2154`
+   - Строки: `harness/hooks/guard.mjs:2261`

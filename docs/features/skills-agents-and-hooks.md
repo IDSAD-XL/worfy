@@ -23,7 +23,7 @@ plugin carries fifteen skills of worfy's own and twenty copied from Matt Pocock'
 | `owner-check` | `/worfy:owner-check <epic> <NN> <item> <pass\|fail> <platform> <copy> <sha\|->`, worfy's action "Record owner check", or the owner saying in the conversation that a manual item passed or failed | Writes the owner's decision on one manual item as an `owner-check` Evidence line: Pass ticks the item, Fail files a rework Ticket in the same Epic |
 | `orchestrator-rules` | The model, when the orchestrator rules name one of its sections | The orchestrator rules a main Session needs at one moment: Quota, Long output, Ticket status, State file, State file vs ADR |
 | `continuous-audit` | "audit", or a scheduled run | An audit Epic of findings. A finding stays a claim until a second agent has reproduced it |
-| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, by hand only | A worktree and an implementer for each module, merged into a night branch. Nothing goes into the main branch at night |
+| `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, by hand only | A worktree and an implementer for each module, merged into a night branch. Nothing goes into the main branch at night: a PR into the night branch merges without `land`, and the guard's always-refused rules (`--admin`, `--auto`, the API merges, a push into the main branch, a force push) still hold |
 | `tickets-to-tasks` | After `/worfy:to-tickets` or `/worfy:wayfinder` wrote Tickets, or when the task list is empty | Imports Tickets into Claude Code Tasks and keeps their blockers |
 | `human-review-setup` | `/worfy:human-review-setup`, or "Build" of the team reviewer offer ([Projects](projects.md)), by hand only | Reads the team's review history on GitHub, shows how much a model would read and its token estimate, and after the person agrees writes a private review skill in the team's voice |
 | `pr-reply` | `/worfy:pr-reply <owner>/<repo>#<N>`, or the action `actions.prReply` ("Draft replies"), which starts a Session on Claude Code with the template of Project settings | Reads the pull request, its diff and its review threads, checks each comment against the code at the head commit without switching the branch, and hands a draft reply for each thread that waits for an answer to `pr-reply-draft`, which checks them with `review-draft-lint --reply` and keeps them in `<Profile folder>/state/pr-inbox/drafts/`. Posts nothing |
@@ -397,20 +397,28 @@ guard does not read, passes. A failure inside the check lets the call through.
 **Merge only through `land`.** In a Project with a Profile, in any permission mode and for every Session (the main one,
 a Subagent, Codex), a PR merges only through `land`, which checks the merge condition first; `land` runs its own
 `gh pr merge` from node, which no hook sees. The guard lets an agent's `gh pr merge <N>` through only when
-`land --check <N>` answers ready; a PR that waits is refused with `land`'s line, and a `land` that cannot tell or does
-not answer within 18 s is refused with "run land" (for a merge the guard fails closed). A merge with no PR number, or
+`land --check <N>` answers ready; a PR that waits is refused as not ready, with `land`'s line, and a `land` that cannot
+tell or does not answer within 18 s is refused with "run land" (for a merge the guard fails closed; a Profile with no
+`workflow.ci_check` is such a case, and the refusal names the `profile-set` call the owner runs). A PR with documents
+only (every path inside the tickets root) is ready on the CI check alone, as `land` merges its own documents PR. A PR
+whose base is not the main branch — the night branch of `overnight-fix-loop` — is not `land`'s: the guard reads the base
+with `gh pr view <N> --json baseRefName` and does not ask `land` (no answer from `gh`: `land` is asked). A merge with no PR number, or
 after a `git push` in the same command, is refused too (`merge-outside-land`). Always refused: `gh pr merge --admin`
 and `--auto` (`merge-flag`); a merge through the REST API (`…/pulls/<N>/merge`, `…/merges`) or GraphQL
 (`mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch`) (`merge-api`); a push into the
 main branch (`worktree.base`) or its removal, also with no refspec from that branch, and a REST write of its ref
-(`push-main`); a force push without a lease — `--force`, `-f`, a `+refspec` (`push-force`); `--mirror`, `--all` and
-`--prune` (`push-all`). A push with a lease into a PR's branch, `git push --force-with-lease=<branch>:<sha> origin
+(`push-main`); a push that rewrites a branch without a lease — `--force`, `-f`, a `+refspec`, or `--force` next to a lease, which
+then does not hold (`push-force`); `--mirror`, `--all`, `--branches` and `--prune`, also as the abbreviations git
+takes (`--mirr`) (`push-all`). `git push --tags` pushes no branch and goes on. A push with a lease into a PR's branch, `git push --force-with-lease=<branch>:<sha> origin
 HEAD:<branch>`, goes on. A commit status `review`, `check/*`, `deploy` or `owner` written with `gh api …/statuses/<sha>`,
 and `ticket mark … owner`, are refused to every agent Session (`status-marks`): `ticket mark` writes the first ones, and
-only worfy writes `owner`, on the owner's click of Allow verification change ([Gate](gate-and-github.md)). With
-`workflow.merge: null` (people merge) every agent's `gh pr merge` is refused (`merge-by-people`); with `workflow.ci:
-batch` `land` is not asked, and the other rules hold. The check reads commands behind `env`, `timeout`, `xargs`, `sudo`,
-a shell's `-c` script, `eval` and `$( … )`; it is lexical, so a script that runs `gh` or `git` itself passes. A folder
+only worfy writes `owner`, on the owner's click of Allow verification change ([Gate](gate-and-github.md)). A request body the guard
+cannot read — from a pipe, a shell variable it cannot resolve, a file that is not there or that the same command writes
+first — is refused for GraphQL and for a status. With `workflow.merge: null` (people merge) every agent's
+`gh pr merge` is refused (`merge-by-people`); with `workflow.ci: batch` `land` is not asked: the main Session merges, a
+Subagent is refused, and the other rules hold. The check reads commands behind `env`, `timeout`, `xargs`, `sudo`, a
+shell's `-c` script, `eval` and `$( … )`, and past the shell's keywords (`if … then`, `for … do`, `{ … }`, `!`,
+`time`, a function body) — sections of the guard that judge paths and system settings read the same; it is lexical, so a script that runs `gh` or `git` itself passes. A folder
 in no Project is not checked; a Profile that cannot be read refuses a merge and a status write, and a push is judged
 by the main branch git names.
 

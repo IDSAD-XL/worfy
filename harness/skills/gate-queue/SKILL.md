@@ -204,6 +204,9 @@ if [ "<comment exit>" = 0 ] && [ "$v" = "$(F cross_machine_gate.checks_section) 
 else echo "no merge: report [$v], gh pr comment exit <comment exit>, check exit <check exit>"; fi
 ```
 
+The guard hook lets this `gh pr merge <N>` through only when `land --check <N>` says ready on the rebased head:
+the rebase made a new head, so its CI check and its `review` mark must be there again first; a refusal names what waits.
+
 The `request` machine does not run its own gate full again on the rebased branch before the merge:
 it checks the main branch at the start of its next wave (skill `/worfy:epic-wave`, section 1). This session takes no tickets of
 the other machine's epic and does not change their status. Each PR of the pass — its verdict, the

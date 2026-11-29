@@ -401,6 +401,8 @@ flowchart TD
   - `workflow.merge: null` (сливают люди) — любой merge агента отказан.
   - Без Profile-а (незарегистрированная папка) раздел молчит, как раздел 3.
   - `land` сам зовёт `gh` из node (`land:568`): hook этого не видит, путь через `land` открыт.
+  - 2026-11-29, Orchestrator: в batch land --check всегда exit 2; guard пропускает merge только главной Session,
+    Subagent — отказ.
 - **guard: защищённые области.**
   - Области — те же, что у hard deny Approval policy: `HOME_AREAS` (`roots.ts:184-198`: `.claude`, `.codex`, `.ssh`,
     `.gnupg`, `.config/gh`, `.gitconfig`, `.git-credentials`, `.config/git`, `.npmrc`, rc-файлы shell, `Library`),

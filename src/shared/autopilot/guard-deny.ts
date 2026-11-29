@@ -108,6 +108,14 @@ const RULE_WORDS: Readonly<Record<string, string>> = {
   'ticket-trail-edit': "edit of the ticket's trail",
   'ticket-mark-subagent': 'ticket mark by a Subagent',
   'profile-set-merge-fields': 'profile field the merge depends on',
+  'merge-flag': 'merge with --admin or --auto',
+  'merge-outside-land': 'merge outside land',
+  'merge-api': 'merge through the GitHub API',
+  'merge-by-people': 'merge in a project where people merge',
+  'push-main': 'push into the main branch',
+  'push-force': 'force push without a lease',
+  'push-all': 'push of many branches at once',
+  'status-marks': 'write of a merge-condition status',
 }
 
 /** «Guard · 2 refused»: how many refusals of the guard a Run's Journal holds. */

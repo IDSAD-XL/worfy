@@ -55,8 +55,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
 - `harness/hooks/tests/guard-merge.test.sh` (новый, имя — предложение)
 - `src/main/harness/contract/` (Ticket 08) — case merge
 - `harness/agents/implementer.md` — `:94` (отказ называет текст)
-- Только читать: `harness/bin/land` (`--check`, Ticket 04), `harness/skills/epic-wave/SKILL.md` (`:968`, `:1244`),
-  `harness/hooks/gh-token-env.mjs`
+- `harness/bin/land` — `--check`: PR только с документами готов по CI check без `review` (решение Orchestrator-а
+  2026-11-29, review round 1); шапка `:54`, `:917`
+- `harness/bin/tests/land-verification.test.sh` — `land --check` PR-а только с документами и смешанного
+- `harness/hooks/tests/guard-areas.test.sh`, `harness/hooks/tests/guard-verification.test.sh` — case-ы ключевых слов shell
+  для разделов 4 и 5
+- `src/shared/autopilot/guard-deny.ts`, `test/unit/guard-deny.test.ts`, `test/unit/flight-recorder-detail.test.tsx` — слова
+  новых правил
+- `harness/skills/gate-queue/SKILL.md` — merge после rebase ждёт `land --check`
+- Только читать: `harness/skills/epic-wave/SKILL.md` (`:968`, `:1244`), `harness/hooks/gh-token-env.mjs`
 
 ## Test-ы
 
@@ -94,7 +101,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
 
 - Сначала падающий test: `harness/hooks/tests/guard-merge.test.sh` на старом guard-е — 95 из 133 case-ов красные,
   первый — «gh pr merge 1 --admin in a Full project -> deny»: guard пропускал (`allow`). После правки — 141 из 141
-  зелёные.
+  зелёные; после review round 1 — 202 из 202.
 - Новый раздел 6 `harness/hooks/guard.mjs` — в каждом Project-е с Profile-ем, в любом permission mode, для любой Session
   (главная, Subagent, Codex). Без Profile-а молчит; Profile, который не читается, — отказ merge и записи статуса (для
   merge guard закрыт), а push судится по main branch, которую называет git (`origin/HEAD`, иначе `main` и `master`).
@@ -117,10 +124,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
   (`harness/bin/land`, функция merge: `gh(st, ["pr", "merge", …])`), hook этого вызова не видит. Команда агента
   `land <state.json>` в Bash — не `gh pr merge`, guard её пропускает и `land --check` не зовёт (test-ы «running land on
   a state file -> allow», «node bin/land --check 1 -> allow»).
-- Отступление от текста Ticket-а: с `workflow.ci: batch` guard `land` не спрашивает и пропускает `gh pr merge` (правила
-  «всегда отказ» действуют). `land --check` там всегда exit 2 («land merges on the CI check of a PR head, which only "pr"
-  has»), и по букве Ticket-а guard отказал бы каждому merge такого Project-а — а skill `epic-wave` (раздел 4) и
-  `ship-ticket` (шаг 9) ведут merge там руками.
+- `workflow.ci: batch` (решение Orchestrator-а 2026-11-29, строка в spec.md): `land --check` там всегда exit 2, поэтому
+  guard `land` не спрашивает; `gh pr merge` главной Session проходит (правила «всегда отказ» действуют), Subagent-у —
+  отказ `merge-outside-land`. Subagent guard узнаёт так же, как разделы 3 и 4 (`agent_id`, у Codex — имя агента).
 - Сроки hook-а: `HOOK_UNTIL` — 27 s от старта hook-а; раздел 3 (`silent-check`) теперь тоже останавливается по нему,
   чтобы раздел 6 успел спросить `land` в пределах 30 s `hooks.json`. Раздел 6 идёт после раздела 3: отказ «следы
   workflow» в Silent mode остаётся прежним.
@@ -132,9 +138,55 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
   каждой ветки ответа `land` (exit 1, exit 2, timeout, нет `land`), обёрток, `-c`, `$( … )`, `--delete`,
   `push.default`, `-R` — каждая краснит хотя бы один case `guard-merge.test.sh`.
 - Commit status `owner`: правило — в этом Ticket-е, сделано (`status-marks`), комментарий `src/main/github/owner-mark.ts`
-  обновлён. Комментарий в шапке `harness/bin/land` («a guard rule … is still to come», строки 54 и 917) не правлен:
-  `harness/bin/land` — путь проверки, а trail Ticket-а называет его только в пункте «Только читать», и guard раздела 4
-  отказал бы правку. Его правит Orchestrator documents PR-ом или Ticket, чей trail называет `land`.
+  обновлён; устаревшие строки шапки `harness/bin/land` («a guard rule … is still to come», 54 и 917) теперь называют
+  правило `status-marks`.
+- Review round 1 (REJECTED), исправления по решениям Orchestrator-а 2026-11-29:
+  - Ключевые слова shell: общий helper `pastKeywords` в лексере (`lex`) снимает `if`, `then`, `elif`, `else`, `while`,
+    `until`, `do`, `!`, `{`, `time [-p]`, `function <имя>` в начале команды — для разделов 2–6 сразу (тело `f() { …; }`
+    лексер и так режет на свою команду). Case-ы: `guard-merge.test.sh` (`for … do gh pr merge`, `if … then`, `{ }`, `!`,
+    тело функции, `case`, статус в цикле), `guard-areas.test.sh` (`if true; then rm -rf ~/.claude/x; fi`, os-settings,
+    run-download), `guard-verification.test.sh` (`cp` после `then`, `ticket mark` в `{ }`) — все были красными.
+  - Тело запроса, которое guard не прочёл, — отказ: `--input -` и `-F x=@-` из pipe (или без heredoc и без `< file`),
+    файл, которого нет или который пишет команда раньше в той же строке, `$( … )`, переменная shell-а, которую команда
+    не задала (в GraphQL — `$имя` без объявления `$имя:` в самом запросе). Простые присваивания (`Q='mutation…'`)
+    подставляются. `--input - < payload.json` читается.
+  - `land --check`: PR только с документами (все пути внутри tickets root, как `docs_only` null) готов по CI check без
+    `review`, Check marks, Code story и main branch — как `land` сливает свой documents PR; пути проверок (отметка
+    владельца при расширении trail-а) и конфликт читаются по-прежнему. Test-ы: `land-verification.test.sh` — PR с
+    документами при review pending — exit 0, с красным CI — exit 1; смешанный PR — ждёт review.
+  - PR не в main branch (ночная ветка `overnight-fix-loop`): guard читает base `gh pr view <N> --json baseRefName`
+    (бюджет 4 s; `CLAUDE_GUARD_GH` — stand-in в test-е) и `land` не спрашивает; нет ответа `gh` — спрашивает `land`.
+    Правила «всегда отказ» действуют.
+  - `land` exit 2 из-за Profile-а без `workflow.ci_check`: отказ называет исправление — `profile-set --field
+    workflow.ci_check --read`, затем `--expect <fingerprint> --set '{"workflow.ci_check":"<check name>"}'`. Merge через
+    guard зависит от этого поля: пока его нет, ни один `gh pr merge` агента не проходит. Orchestrator задаёт его для worfy
+    после обновления Stable; раздел 4 guard-а отказывает `profile-set` этого поля любой Session агента, так что команду
+    запускает владелец в своём терминале.
+  - Мелочи: `sudo gh pr merge 1 --admin` — отказ; `gh pr merge --help` — пропуск; `git push --tags` и
+    `git push origin --tags` с main — пропуск (ветку не пушат), `--follow-tags` — отказ; сокращения длинных опций
+    `git push`, которые принимает git (`--mirr`, `--al`, `--bra`, `--pru`, `--del`), читаются как полные; exit 1 —
+    отказ «not ready» без «run land»; слова новых правил в `src/shared/autopilot/guard-deny.ts`.
+  - skill `gate-queue`: merge после rebase теперь ждёт `land --check` «готов» на новом head — CI check и `review` на нём
+    должны появиться заново (одно предложение в `SKILL.md`). Не blocker: ни один Profile не задаёт `cross_machine_gate`.
+  - Mutation testing после round 1 (своё, каждая мутация — в своей копии `harness/`, `HOOKS_DIR`): 37 мутаций, все
+    красные. Выжившая с первого прогона — `c.piped` (stdin из pipe при heredoc другой команды) — убита новым case-ом.
+    | мутация (правило снято) | test | красных case-ов |
+    |---|---|---|
+    | `merge-flag` (`--admin`/`--auto`) | guard-merge | 45 |
+    | `merge-by-people` | guard-merge | 2 |
+    | batch: Subagent | guard-merge | 1 |
+    | base не main → без `land`; base неизвестна → как main | guard-merge | 2; 2 |
+    | merge после push; merge без номера | guard-merge | 1; 4 |
+    | `land` exit 0 → пропуск; exit 1 → «not ready»; `left <= 0`; нет `land` | guard-merge | 9; 1; 1; 1 |
+    | исправление для `workflow.ci_check`; catch раздела; `--help` | guard-merge | 1; 1; 1 |
+    | GraphQL `mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch` | guard-merge | 4; 2; 1; 1 |
+    | REST `…/pulls/N/merge`, `…/merges`, `git/refs/heads`, `statuses` | guard-merge | 5; 1; 2; 15 |
+    | нечитаемый GraphQL; stdin из pipe; файл, названный раньше; подстановка переменных | guard-merge | 6; 1; 1; 4 |
+    | `push-all`, `push-force`, `push-main`, `--branches`, сокращения, `--tags` | guard-merge | 8; 7; 22; 2; 5; 2 |
+    | `ticket mark … owner`; context `owner` | guard-merge | 2; 4 |
+    | `pastKeywords` | guard-merge; guard-areas; guard-verification | 14; 13; 4 |
+  - Ручки только для test-ов: `CLAUDE_GUARD_HOOK_MS` сокращает срок hook-а (27 s), `CLAUDE_GUARD_MERGE_THROW=1` роняет
+    раздел 6 (отказ `merge-outside-land` для merge); `spawnSync` больше не получает timeout 0.
 - Пределы (лексические, как во всём guard-е; описаны в комментарии раздела): скрипт, который сам зовёт `gh` или `git`
   (`node -e "…spawnSync('gh', …)"`), имя ветки за переменной, которую guard не прочёл, `remote.<name>.push`, REST
   contents API в main branch, токен мимо `gh` (`curl`).
