@@ -261,7 +261,9 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
 
   /** The wait for a Wave boundary ran out (worfy-dev-speed ticket 07): told once per build in this window load. */
   function drawWaveBoundary(state: UpdateSnapshot): void {
-    const wave = state.waveBoundary
+    // `?? null`: the window takes `update.changed` as it is sent, not through the schema, and a snapshot without
+    // the field must not throw here: the throw would stop the Update store's other listeners (the chip, Settings).
+    const wave = state.waveBoundary ?? null
     const { build } = state
     if (wave === null || !wave.expired || wave.failed === true || build.phase !== 'ready' || build.sha !== wave.sha) {
       dismissToast(WAVE_BOUNDARY_KEY)

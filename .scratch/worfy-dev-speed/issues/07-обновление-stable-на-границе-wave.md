@@ -94,3 +94,8 @@ Review round 1 (REJECTED), исправлено: неудачная устано
 владельца (`ownerAsked` из `UpdateService.restart`, или wish до готовности сборки) переживает конец 3 h и выключенный
 переключатель; запись `waveBoundary` пишется до первого сообщения, Project — только после удачного send; Orchestrator с
 записью только очереди продолжение получает. Новые test-ы были красными до правки; 22 mutant-а решений — красные (запуск в round 1 передавал файлы test-ов одним аргументом и test-ов не находил — его вывод о mutant-ах недействителен).
+
+CI round 2 (красный e2e на 48a8539a0), исправлено: окно берёт `update.changed` без schema, и snapshot без поля `waveBoundary`
+(так шлют e2e-specs `update-settings`, `toolbar`, `footer`) ронял `drawWaveBoundary` с TypeError; throw в listener-е
+Update store останавливал остальные listener-ы — chip и Settings не видели snapshot. Теперь `waveBoundary ?? null`;
+новый случай в `test/unit/update-toasts.test.tsx` красный до правки (exit 1), после — exit 0. Specs не менялись.

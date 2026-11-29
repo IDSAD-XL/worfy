@@ -415,6 +415,17 @@ describe('the wait for a Wave boundary (worfy-dev-speed ticket 07)', () => {
     expect(toast(WAVE_BOUNDARY_KEY)).toBeUndefined()
   })
 
+  it('a snapshot without the field (one sent as it is, not through the schema) draws the other toasts and throws nothing', () => {
+    // The window takes `update.changed` unparsed; a throw here would stop the Update store's other
+    // listeners, and the chip and Settings would keep the last snapshot (PR #2402, three e2e specs).
+    const sent: Partial<UpdateSnapshot> = { ...ready(true) }
+    delete sent.waveBoundary
+    const update = make(true)
+    expect(() => update.update(sent as UpdateSnapshot)).not.toThrow()
+    expect(toast(READY_KEY)).toBeDefined()
+    expect(toast(WAVE_BOUNDARY_KEY)).toBeUndefined()
+  })
+
   it('a failed install ends the wait without this toast: the toast of the restart tells it', () => {
     const update = make(true)
     update.update(ready(false, { waveBoundary: { ...wave(true), failed: true } }))
