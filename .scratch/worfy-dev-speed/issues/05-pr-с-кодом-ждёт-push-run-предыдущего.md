@@ -47,11 +47,14 @@ run)»).
 - [ ] `land.test.sh`: push-run в работе, `linux-tests (2/4)` ещё идёт → PR с кодом ждёт с причиной п. 1; стадия
       зелёная, macOS ещё идёт → PR вливается; `linux-tests` красный → причина красного `main` с виноватым PR —
       красный на старом `land`, exit 0 после.
+  - evidence: test-run pass · `bash harness/bin/tests/land.test.sh` exit 0 · mac - · c44f58b1847b695a37b935f588c8fa3b87a42f80
 - [ ] `land.test.sh`: PR только с документами и PR с `main_fix` не ждут; без `workflow.main_stage_jobs` — прежнее
       поведение; стадия дольше 30 min → `waits (unverified)` — exit 0.
+  - evidence: test-run pass · `bash harness/bin/tests/land.test.sh` exit 0 · mac - · c44f58b1847b695a37b935f588c8fa3b87a42f80
 - [ ] Mutation testing reviewer-а: снятие проверки стадии и снятие исключения `main_fix` краснят test.
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · c44f58b1847b695a37b935f588c8fa3b87a42f80
 - [ ] Часы красного `main` и merge-и поверх красного push-run-а после merge — Ticket 10.
 
 ## Итог
