@@ -35,13 +35,15 @@ yes`; the implementer then pushes its red tests and its interface without a PR a
 
 ## 3. Implementer: красные test-ы и интерфейс — push без PR
 
-Code: `harness/skills/ship-ticket/implementer-early-review.md:16-22` · key lines: 17, 18, 21
+Code: `harness/skills/ship-ticket/implementer-early-review.md:16-24` · key lines: 17, 19, 22
 
 ```md
 - Commit both on your branch, run the test files of the touched modules once (their exit codes go into
   `commands`; they are red, and that is expected here), and push the branch **without a PR**:
   `git push -u origin HEAD:<branch>`. A branch push starts no CI where CI runs on PRs and on the main
-  branch only; do not open a PR, and do not run gate fast now — it is red by design.
+  branch only; do not open a PR, and do not run gate fast now — it is red by design. Without `origin`
+  (`git remote get-url origin` fails: `local-green`, Silent mode) there is no push: the commit on the
+  local branch is what the reviewer reads, and `<sha>` below is its head.
 - Report and end your turn: the usual JSON report with `pr` `null`, the field
   `"early_review": "<branch> <sha>"` (the pushed head), and in `claims` one claim per red test, with
   the item it covers and the failure line it gives now. No Evidence lines and no Code story yet.
@@ -55,11 +57,12 @@ Code: `harness/skills/ship-ticket/implementer-early-review.md:16-22` · key line
   переписывания.
 - Требование: [Что сделать, п. 1](../issues/03-review-с-первого-раза-ранний-review-и-самопроверка.md#что-сделать)
 - Риски и пробелы test-ов: что push ветки не запускает CI, верно для проекта, где CI идёт только на PR и `main`;
-  текст Harness говорит это условием, без имени проекта. Поведение агента не проверено платным eval-ом.
+  текст Harness говорит это условием, без имени проекта. Без `origin` (`local-green`, Silent mode) push-а нет — его
+  место занимает commit на локальной ветке. Поведение агента не проверено платным eval-ом.
 
 ## 4. Orchestrator: reviewer `low` и verdict тому же implementer-у
 
-Code: `harness/skills/epic-wave/SKILL.md:620-629` · key lines: 622, 626, 627
+Code: `harness/skills/epic-wave/SKILL.md:620-631` · key lines: 622, 626, 629
 
 ```md
 **Early review, before the implementation.** A report with `early_review: <branch> <sha>` (a ticket
@@ -71,11 +74,15 @@ for the right reason, and is the interface the one the spec and the neighbouring
 first line is the verdict, `EARLY: OK` or `EARLY: REWORK: <items>`. The orchestrator sends that line
 as it is to the same implementer through `SendMessage` when its report came less than 1 h before (the
 rule of the rework round below); older — a new `worfy:implementer` whose brief starts with
-`Early review: <verdict>` and names the branch. The full review after the PR goes as below.
+`Early review: <verdict>` and names the branch, launched as the rework round below launches a new
+agent: the old tree removed, the branch kept by the same block, the Agent parameter `isolation:
+"worktree"`. The full review after the PR goes as below.
 ```
 
 - Что делает: один `worfy:reviewer` глубины `low` с линзой «tests and interface»; первая строка — `EARLY: OK` или
-  `EARLY: REWORK: <items>`, она уходит тому же implementer-у через `SendMessage`, если его отчёт моложе 1 h.
+  `EARLY: REWORK: <items>`, она уходит тому же implementer-у через `SendMessage`, если его отчёт моложе 1 h. Старше —
+  новый агент с брифом `Early review: <verdict>`, запущенный как новый агент круга доработки: старое дерево убрано,
+  `isolation: "worktree"`. Строка `Read` в `implementer.md` ведёт его в тот же файл раннего review, а не на step 1.
 - Почему здесь: ticket называет раздел 3 `epic-wave`; правило 1 h — из ticket-а 02 (кэш prompt-а implementer-а).
 - Без него: ранний отчёт implementer-а ушёл бы verifier-у как обычный и получил бы `REJECTED` за красные test-ы.
 - Требование: [Что сделать, п. 1](../issues/03-review-с-первого-раза-ранний-review-и-самопроверка.md#что-сделать)
@@ -84,7 +91,7 @@ rule of the rework round below); older — a new `worfy:implementer` whose brief
 
 ## 5. Самопроверка: mutation своих правил
 
-Code: `harness/skills/ship-ticket/implementer-self-check.md:13-23` · key lines: 13, 16, 22
+Code: `harness/skills/ship-ticket/implementer-self-check.md:14-24` · key lines: 14, 17, 23
 
 ```md
 Take every new condition, branch or refusal rule that an item of `tickets.done_section` names — at most
@@ -113,7 +120,7 @@ Code: `harness/agents/reviewer.md:254-257` · key lines: 254, 256
 
 ```md
 - **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy
-  (the mutation rules above): break `where` as the entry says, run its `test`, and see it go red. A
+  (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red. A
   green run, a `where` that does not hold the rule, a report of `worfy:implementer` without
   `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
 ```
@@ -132,6 +139,8 @@ Code: `harness/agents/reviewer.md:254-257` · key lines: 254, 256
 - `bash harness/bin/tests/start-context.test.sh` — exit 0; `node harness/bin/start-context`: implementer 14 981 → 14 971.
 - `pnpm eval:harness -- --dry-run --case implementer-self-check` — exit 0, один вызов.
 - gate fast — exit 0.
+- Круг review 1: 28 мутантов текстов в копиях вне дерева — все красные в `agents-text.test.sh` или
+  `epic-wave-ship-ticket.test.sh`; grader мутанта проверен на смешанном отчёте (не проходит) и на чистом (проходит).
 
 ## Проверить себя
 
@@ -141,4 +150,4 @@ Code: `harness/agents/reviewer.md:254-257` · key lines: 254, 256
 2. Что делает implementer, когда test нельзя направить на копию модуля?
    - Ответ: сохраняет оригинал в папке `mktemp -d`, ломает файл в своём дереве, возвращает его из копии, не
      `git checkout`, и проверяет `git status --porcelain`.
-   - Строки: `harness/skills/ship-ticket/implementer-self-check.md:16-21`
+   - Строки: `harness/skills/ship-ticket/implementer-self-check.md:17-22`

@@ -86,7 +86,7 @@ Windows / пути / shell — 32. Ticket делает две вещи: test-ы 
 - Самопроверка: `harness/skills/ship-ticket/implementer-self-check.md` — три раздела (mutation своих правил, не больше
   8, в копии `mktemp -d`; docs против кода; пути Windows), поле отчёта `self_check` (`implementer.md`, «Report»,
   `implementer-report.md`); verifier повторяет один мутант (`reviewer.md`, линза «implementer's report»).
-- Start context implementer-а: 14 981 до, 14 971 после (`node harness/bin/start-context`). Место дал перенос двух
+- Start context implementer-а: 14 981 до, 14 971 после первого круга, 14 986 после круга review 1 (`node harness/bin/start-context`). Место дал перенос двух
   абзацев из `implementer.md` в `implementer-finish.md` (аккаунт `gh` и отказы guard hook на merge); в
   `implementer.md` — две строки `Read` и поле `self_check`.
 - Сначала красный test: новые проверки `agents-text.test.sh` на текстах origin/main — 39 FAIL, exit 1;
@@ -96,3 +96,10 @@ Windows / пути / shell — 32. Ticket делает две вещи: test-ы 
   runs 3, budget 100 USD). Платный прогон не запускал: решение Orchestrator-а; цены пока нет.
 - Feature page `docs/features/skills-agents-and-hooks.md` (английская): ранний review, самопроверка, `self_check`,
   четвёртая линза.
+- Круг review 1 (REJECTED, три пункта `med`): бриф `Early review: <verdict>` тоже ведёт в
+  `implementer-early-review.md` (новый агент пропускает шаги 1–4 и берёт ветку как круг доработки); раздел 3
+  `epic-wave` запускает его как новый агент круга доработки (старое дерево убрано, `isolation: "worktree"`), раздел
+  «How to resume a wave» знает ветку раннего review без PR. Grader мутанта проверяет три ключа внутри одной записи
+  (смешанный отчёт из verdict-а не проходит, чистый проходит); в fixture пример пункта даёт только первый аргумент,
+  и новый grader ждёт test с не-числом во втором. Самопроверка в каждом круге доработки, второй gate fast назван
+  исключением step 5, без `origin` — commit без push. 28 мутантов текстов — все красные.
