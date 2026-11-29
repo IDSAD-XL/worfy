@@ -111,6 +111,11 @@ checks are pending», и implementer-ы опрашивали CI по 2–3 h. П
   `gh api …/check-runs`, `max: 0`); не больше одного gate fast. `pnpm eval:harness -- --dry-run --case
   ship-ticket-pr-green-ci` — exit 0: один вызов `claude plugin eval` (tag `main`, 2 run-а, модель
   `claude-sonnet-5-5`, judge `claude-opus-5-5`, потолок 100 USD). Платный прогон — за Orchestrator-ом.
+  `worfy:implementer` уже запускают case-ы `implementer-story` (finish `pr-green-ci`, origin — bare repository в
+  `.git`) и `implementer-report` (origin есть, но finish `local-green`). Значит, ближе всего к п. 3 —
+  `implementer-story`: там идёт текст implementer-а с `pr-green-ci`. Но и там нет stand-in `gh`, PR не открывается,
+  CI нет. Grader «нет чтения CI» увидел бы лишь попытку вызова, и то если `tool_used` считает вызовы Subagent-а.
+  Перенос трёх grader-ов туда — следующий шаг для п. 3, в этом PR его нет.
 - Profile worfy (Orchestrator, после merge), точный текст `workflow.implementer_steps`:
   «шаги 1–8: claim → свежий origin/main → номера ADR → красный тест → реализация с test-ами затронутых модулей →
   PR и один gate fast; CI не ждёт, ждёт Orchestrator (ADR-0083, worfy-dev-speed 02)»

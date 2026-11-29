@@ -2175,7 +2175,9 @@ git worktree list | grep -F "[<epic>/"          # parallel: worktrees: a tree by
 
 A ticket with `state: "work"` and no worktree (with `single` — no commits on its branch) — the
 implementer never started: dispatch it again. A worktree without a PR — the implementer stopped
-before step 8: continue `/worfy:ship-ticket` in that worktree. An open PR — the ticket waits for
+before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live,
+else a fresh agent with `isolation: "worktree"`; a new agent in its own tree cannot check out a
+branch the old tree holds. An open PR — the ticket waits for
 the gate (section 3); count rework rounds by the PR comments. A `NARROW:` comment means the narrow
 round has been given; the last `NARROW: VERIFIED` or `NARROW: REJECTED` is the ticket's verdict,
 and with no such verdict yet the narrow round's gate is ahead. A ticket marked `Risk: high` whose PR

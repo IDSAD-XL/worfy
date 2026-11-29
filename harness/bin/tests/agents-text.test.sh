@@ -679,7 +679,11 @@ pin "finish: the final CI check when the profile names none" "$STS/implementer-f
 pin "finish: the brief-line answer names who waits" "$STS/implementer-finish.md" '`brief asked to wait for CI: not done, the orchestrator waits for <check>`.'
 pin "rework round: a live agent works on in its tree" "$STS/implementer-rework-round.md" 'finds your tree as you left it — work there, on the same branch: rebase onto the base, fix the `Findings`, run step 5 again and push to the same branch with a lease; do not create or enter another tree.'
 pin "rework round: a new agent's brief names the first round's branch" "$STS/implementer-rework-round.md" 'A rework brief that starts a new agent names the branch of the first round, and the orchestrator launches you with `isolation: "worktree"`'
-pin "step 2: a launch tree stays the tree" "$STS/step-2-worktree.md" 'stay in that launch tree and skip the rest of this paragraph. No second tree from `F worktree.implementer`, no `EnterWorktree`'
+pin "step 2: a launch tree stays the tree" "$STS/step-2-worktree.md" 'stay in that launch tree and skip the paragraph `parallel: worktrees` below. No second tree from `F worktree.implementer`, no `EnterWorktree`'
+pin "gate codes: nothing ran is a project the gate does not cover" "$STS/implementer-gate-codes.md" 'or exit 0 with `[gate] nothing ran (…)` — gets the check of `commands.verify`'
+pin "epic-wave resume: a worktree without a PR is a rework round" "$EWF" 'before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live, else a fresh agent with `isolation: "worktree"`'
+grep -qx 'max: 0' "$ROOT/evals/ship-ticket-pr-green-ci/graders/no-checks-loop.md" \
+    && ok "pin: the no-checks-loop grader allows no CI read (max: 0)" || bad "pin: the no-checks-loop grader is not max: 0"
 pin "ship-ticket step 6: an implementer runs only its own step 5" "$STS/SKILL.md" 'An implementer agent runs only its own step 5: one gate fast.'
 pin "ship-ticket step 2 pointer: an implementer's tree is its launch tree" "$STS/SKILL.md" 'all work is in your own worktree (an implementer: its launch tree)'
 pin "temporary HOME: an implementer runs only the gate line" "$STS/implementer-temporary-home.md" 'You run only its gate line, one gate fast (your definition, step 5); its `<commands.verify>` line is only for a project the gate does not cover:'
