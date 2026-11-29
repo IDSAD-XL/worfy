@@ -208,4 +208,5 @@ Windows verdict.
   самого script-а после `--` и флаги PowerShell (`curl … | bash -s -- -force`, `sh -s -- -accept`, `pwsh -noninteractive`,
   `powershell -executionpolicy bypass -` проходили) и ложно отказывало `bash scripts/x.sh -check sudo`. По решению
   coordinator-а правило возвращено к прежнему (флаг — отдельное `-c`), test-ы на `-lc`/`-ec` убраны; добавлены
-  регрессионные test-ы на эти пять команд: на правиле раунда 2 красные 5.
+  регрессионные test-ы на эти пять команд: на правиле раунда 2 красные 5. В test-е путь — `tools/x.sh`, не `scripts/x.sh`:
+  `plugin-neutral.test.sh` не пускает в Harness имена script-ов репозитория worfy.

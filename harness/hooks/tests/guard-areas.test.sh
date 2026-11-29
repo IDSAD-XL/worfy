@@ -273,7 +273,7 @@ for cmd in 'sudo true' 'su -c true' 'doas true' 'launchctl load demo.plist' 'sec
     'xargs sudo rm' 'echo a; sudo true' 'bash -c "sudo true"' 'sh -c "defaults write com.x k 1"' 'timeout 5 sudo true'; do
     rule "os-settings: $cmd -> deny" os-settings "$(bash_ "$cmd")"
 done
-for cmd in 'bash scripts/x.sh -check sudo' 'defaults read com.demo' 'schtasks /query' 'networksetup -listallnetworkservices' 'echo sudo' 'grep -r launchctl src' 'git commit -m "no sudo here"'; do
+for cmd in 'bash tools/x.sh -check sudo' 'defaults read com.demo' 'schtasks /query' 'networksetup -listallnetworkservices' 'echo sudo' 'grep -r launchctl src' 'git commit -m "no sudo here"'; do
     expect "os-settings, a read or a word: $cmd -> allow" allow "$(bash_ "$cmd")"
 done
 
