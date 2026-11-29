@@ -6,7 +6,10 @@
 # of a command that only reads pass, and so do both forms the refusal offers. A substitution, a shell's -c script and
 # eval's words are judged as lines of their own. The sample (guard-pipe-sample.jsonl: commands the old section refused,
 # every 35th of a month's refusals, each labelled by hand) is replayed: every command labelled deny is refused, every one
-# labelled allow passes, and at most 15 % are refused. Section 7: a subagent in its worktree or at the repository root is
+# labelled allow passes, and at most 15 % are refused. The property against main (guard-pipe-corpus.jsonl: every command
+# quoted in the review verdicts of this rule and the reviewers' command sets, plus the sample; main's verdict recorded as
+# data): a command main refuses is refused unless its line names why the exit code survives, from a closed list, and a
+# command main lets through is refused only when marked stricter. Section 7: a subagent in its worktree or at the repository root is
 # told the next step, the main Session passes. Section 8: worfy:implementer (by agent_id) and worfy-implementer (Codex)
 # are refused gh run watch and a loop over gh pr checks, gh run view or gh pr view; one look, the main Session and other
 # agents pass. Every refusal is logged under its rule id (WORFY_GUARD_LOG).
@@ -20,6 +23,7 @@ HARNESS="$(cd "$(dirname "$0")/../.." && pwd)"
 HOOKS="${HOOKS_DIR:-$HARNESS/hooks}"
 GUARD="$HOOKS/guard.mjs"
 SAMPLE="$HARNESS/hooks/tests/guard-pipe-sample.jsonl"
+CORPUS="$HARNESS/hooks/tests/guard-pipe-corpus.jsonl"
 REAL_HOME="$HOME"
 . "$HARNESS/bin/tests/real-home.sh"
 . "$HARNESS/bin/tests/gh-stand-in.sh" # node_path
@@ -106,7 +110,8 @@ export default ({ R, W, L }) => [
     ["timeout wrapper", P, bash("timeout 300 pnpm test | tail")],
     ["assignment and node script", P, bash("ELECTRON_RUN_AS_NODE=1 node tools/vitest-electron.mjs t.ts | tail")],
     ["pnpm exec eslint", P, bash("pnpm exec eslint . | head")],
-    ["xargs runs the check", P, bash("ls t | xargs vitest run | tail")],
+    ["xargs before the check: the first stage only counts, as on main", "allow", bash("ls t | xargs vitest run | tail")],
+    ["xargs before the check as the first stage", P, bash("xargs vitest run < list | tail")],
     ["find -exec runs the check", P, bash("find test -name '*.test.ts' -exec vitest run {} + | tail")],
     ["rg --pre runs a program", P, bash("rg --pre vitest x | head")],
     ["sed without -n is no read (its e flag runs the text)", P, bash("sed 's/x/pnpm test/e' f | head")],
@@ -161,12 +166,28 @@ export default ({ R, W, L }) => [
     ["a shell -c that runs a shell test, piped", P, bash("sh -c ./x.test.sh 2>&1 | tail")],
     ["a shell -c whose check fails past &&, piped", P, bash('zsh -c "pnpm lint && echo ok" | tail')],
     ["eval of a check, piped", P, bash("eval pnpm test | tail")],
-    ["a shell -c whose check writes to a file, piped", "allow", bash('bash -c "pnpm test > o.log 2>&1; echo EXIT=\\$?" | tail')],
+    ["a shell -c with a check word is a check, file or not", P, bash('bash -c "pnpm test > o.log 2>&1; echo EXIT=\\$?" | tail')],
     ["a subshell's code read by ${pipestatus[1]}", "allow", bash('(pnpm test) 2>&1 | tail -n 40; echo "EXIT=${pipestatus[1]}"')],
     ["${pipestatus[1]} of a subshell whose check is not last", P, bash('(pnpm test; echo hi) | tail; echo "${pipestatus[1]}"')],
-    ["--test after node's script is the script's argument", "allow", bash("node x.mjs --test | tail")],
+    ["--test anywhere after node is a check", P, bash("node x.mjs --test | tail")],
+    ["node --import tsx --test", P, bash("node --import tsx --test x.ts | tail")],
+    ["node --run of a check tool", P, bash("node --run vitest | tail")],
+    ["bun test", P, bash("bun test | tail")],
+    ["deno task test", P, bash("deno task test | tail")],
+    ["a check tool with a longer name: vue-tsc", P, bash("vue-tsc --noEmit | tail")],
+    ["a check tool with a longer name: pytest-3", P, bash("pytest-3 -q | tail")],
+    ["pytest", P, bash("pytest -q | tail")],
+    ["vue-tsc behind pnpm exec", P, bash("pnpm exec vue-tsc --noEmit | tail")],
+    ["pytest-3 behind env -i", P, bash("env -i pytest-3 | tail")],
+    ["after the first |: node -p naming vitest", "allow", bash("cat package.json | node -p \"JSON.parse(require('fs').readFileSync(0)).devDependencies.vitest\" | head")],
+    ["after the first |: a node script with a check word", "allow", bash("git ls-files | node tools/count.mjs --tool eslint | head")],
+    ["after the first |: git show-branch", "allow", bash("echo HEAD | git show-branch vitest-fix | head")],
+    ["read: git ls-remote", "allow", bash("git ls-remote origin 'refs/heads/*vitest*' | head")],
+    ["read: git show-branch as the first stage", "allow", bash("git show-branch vitest-fix main | head")],
+    ["read: grep behind env -u", "allow", bash("env -u CI grep -rn vitest src | head")],
+    ["env -i is no option with a value", P, bash("env -i test.test.sh | tail")],
     ["env with an option value before the check", P, bash("env -u CI pnpm test | tail")],
-    ["xargs -I {} before the check", P, bash("ls t | xargs -I {} vitest run {} | tail")],
+    ["xargs -I {} before the check, first stage", P, bash("xargs -I {} vitest run {} < list | tail")],
     ["sudo before the check", P, bash("sudo pnpm test | tail")],
     ["npx vitest", P, bash("npx vitest run | tail")],
     ["pnpm -C dir test", P, bash("pnpm -C sub test | tail")],
@@ -242,7 +263,7 @@ export default ({ R, W, L }) => [
     ["${pipestatus[1]} in single quotes", P, bash("pnpm test | tail; echo 'EXIT=${pipestatus[1]}'")],
     ["pipestatus of another stage", P, bash('pnpm test | tail; echo "${pipestatus[2]}"')],
     ["pipestatus after &&", P, bash('pnpm test | tail && echo "${pipestatus[1]}"')],
-    ["pipestatus when the check is not the first stage", P, bash('cat x | pnpm test | tail; echo "${pipestatus[1]}"')],
+    ["pipestatus of a pipeline whose check is the first stage of a later line", P, bash('cat x | head; pnpm test | tail; echo "${pipestatus[2]}"')],
     // Monitor runs a shell command
     ["Monitor: a check in a pipe", P, { tool_name: "Monitor", tool_input: { command: "pnpm test | tail", description: "x" } }],
     // --- section 7: EnterWorktree
@@ -300,7 +321,7 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-const [guard, casesFile, sample, R, W, T, L] = process.argv.slice(2)
+const [guard, casesFile, sample, R, W, T, L, corpus] = process.argv.slice(2)
 const log = path.join(T, "guard.jsonl")
 let pass = 0, fail = 0
 const ok = (m) => { pass++; console.log(`ok   ${m}`) }
@@ -338,10 +359,30 @@ lines.length >= 100 ? ok(`the sample holds ${lines.length} commands`) : bad(`the
 wrong === 0 ? ok(`every command of the sample is decided as labelled`) : bad(`${wrong} commands of the sample are decided against their label`)
 share <= 0.15 ? ok(`the guard refuses ${refused} of ${lines.length} sample commands (${(share * 100).toFixed(1)} %), at most 15 %`)
     : bad(`the guard refuses ${refused} of ${lines.length} sample commands (${(share * 100).toFixed(1)} %), over 15 %`)
+// The property against the guard of main, whose verdicts are data here (`main`, recorded once from main 9fc8c588c):
+// a command main refuses is refused unless its line names why the exit code is not lost (`differs`, a closed list), and
+// a command main lets through is refused only as `stricter`. The corpus: the sample, every command quoted in the
+// review verdicts of this rule and the reviewers' own command sets. A new wrong allow or a new refusal turns it red.
+const REASONS = ["exit code kept", "pipe in quotes", "text utility", "check not piped"]
+const corpusLines = fs.readFileSync(corpus, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
+let broken = 0
+for (const [n, { command, want, main, differs }] of [...lines, ...corpusLines].entries()) {
+    const got = decide({ tool_name: "Bash", tool_input: { command } })
+    const now = got.decision === "deny" && got.rule === "pipe-exit-code" ? "deny" : "allow"
+    const why =
+        now !== want ? `want ${want}, got ${got.decision} by ${got.rule}`
+        : main === "deny" && now === "allow" && !REASONS.includes(differs) ? `main refuses it and nothing names why the code survives (${differs})`
+        : main === "allow" && now === "deny" && differs !== "stricter" ? "main lets it through and it is not marked stricter"
+        : main === now && differs ? `marked ${differs}, but main decides the same`
+        : ""
+    if (why) { broken++; bad(`corpus line ${n + 1}: ${why}: ${command.slice(0, 160)}`) }
+}
+corpusLines.length >= 100 ? ok(`the review corpus holds ${corpusLines.length} commands`) : bad(`the review corpus holds ${corpusLines.length} commands, under 100`)
+broken === 0 ? ok(`every one of ${lines.length + corpusLines.length} commands keeps main's refusal or names why not`) : bad(`${broken} commands break the property against main`)
 console.log(`node-passed ${pass} node-failed ${fail}`)
 EOF
 
-out="$(node "$T/run.mjs" "$GUARD" "$T/cases.mjs" "$SAMPLE" "$R" "$W" "$T" "$L" 2>&1)"; rc=$?
+out="$(node "$T/run.mjs" "$GUARD" "$T/cases.mjs" "$SAMPLE" "$R" "$W" "$T" "$L" "$CORPUS" 2>&1)"; rc=$?
 printf '%s\n' "$out" | grep -v '^node-'
 np="$(printf '%s\n' "$out" | sed -n 's/^node-passed \([0-9]*\) node-failed \([0-9]*\)$/\1/p')"
 nf="$(printf '%s\n' "$out" | sed -n 's/^node-passed \([0-9]*\) node-failed \([0-9]*\)$/\2/p')"

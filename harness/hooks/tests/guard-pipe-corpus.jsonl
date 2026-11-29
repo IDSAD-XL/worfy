@@ -1,0 +1,141 @@
+{"main":"deny","want":"deny","command":"( pnpm lint; pnpm test ) 2>&1 | tail"}
+{"main":"deny","want":"deny","command":"(cd x && pnpm test) 2>&1 | tail -20"}
+{"main":"deny","want":"deny","command":"(cd x && pnpm test) 2>&1 | tail"}
+{"main":"deny","want":"deny","command":"(pnpm test)2>&1|tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"(set -o pipefail); pnpm test | tail"}
+{"main":"allow","want":"allow","command":"awk '/vitest/' notes.md | head"}
+{"main":"deny","want":"deny","command":"bash tools/ci.sh pnpm test | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"bash x.test.sh 2>&1 | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"bash x.test.sh | tail"}
+{"main":"allow","want":"allow","command":"cat <(pnpm test) | tail"}
+{"main":"deny","want":"deny","command":"corepack pnpm test | tail"}
+{"main":"deny","want":"deny","command":"cross-env CI=1 vitest run | tail"}
+{"main":"deny","want":"deny","command":"deno run -A npm:vitest run | tail"}
+{"main":"allow","want":"allow","command":"diff a/eslint.config.js b/eslint.config.js | head"}
+{"main":"deny","want":"deny","command":"direnv exec . pnpm test | tail"}
+{"main":"deny","want":"deny","command":"docker compose run app pnpm test | tail"}
+{"main":"deny","want":"deny","command":"dotenv -- pnpm test | tail"}
+{"main":"allow","want":"allow","command":"echo \"pnpm test\" | tail"}
+{"main":"allow","want":"allow","command":"echo HEAD | git show-branch vitest-fix | head"}
+{"main":"deny","want":"deny","command":"env -i pytest-3 | tail"}
+{"main":"deny","want":"allow","differs":"text utility","command":"gh issue list --search \"pnpm test flaky\" | head"}
+{"main":"deny","want":"allow","differs":"text utility","command":"gh issue list --search vitest | head"}
+{"main":"deny","want":"deny","command":"git bisect run pnpm test | tail"}
+{"main":"deny","want":"allow","differs":"text utility","command":"git diff --stat -- vitest.config.ts | tail"}
+{"main":"deny","want":"allow","differs":"text utility","command":"git log --grep=\"pnpm test\" | head"}
+{"main":"deny","want":"allow","differs":"text utility","command":"git log --grep=vitest | head"}
+{"main":"allow","want":"allow","command":"git ls-files | node tools/count.mjs --tool eslint | head"}
+{"main":"deny","want":"allow","differs":"text utility","command":"git show HEAD:vitest.config.ts | head"}
+{"main":"allow","want":"allow","command":"if [ -n \"$ZSH_VERSION\" ]; then setopt pipefail; else set -o pipefail; fi; pnpm test | tail"}
+{"main":"deny","want":"deny","command":"mise exec -- pnpm test | tail"}
+{"main":"deny","want":"deny","command":"nix develop -c pnpm test | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"node --import tsx --test x.ts | tail"}
+{"main":"deny","want":"deny","command":"node --run tsc | tail"}
+{"main":"deny","want":"deny","command":"node --run vitest | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"node --test x.test.mjs | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"node --test | tail"}
+{"main":"deny","want":"deny","command":"node -e \"require('child_process').execSync('pnpm test',{stdio:'inherit'})\" | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"node harness/hooks/gate.mjs fast | grep green"}
+{"main":"deny","want":"deny","command":"node tools/run.mjs vitest run | tail"}
+{"main":"deny","want":"deny","command":"npx vue-tsc --noEmit | tail"}
+{"main":"deny","want":"deny","command":"op run -- pnpm lint | tail"}
+{"main":"deny","want":"deny","command":"pipenv run pytest | tail"}
+{"main":"deny","want":"deny","command":"pnpm build | tail"}
+{"main":"deny","want":"deny","command":"pnpm exec vue-tsc --noEmit | tail"}
+{"main":"deny","want":"allow","differs":"exit code kept","command":"pnpm test 2>&1 | tail -n 40; echo \"EXIT=${pipestatus[1]}\""}
+{"main":"deny","want":"allow","differs":"exit code kept","command":"pnpm test 2>&1 | tail; echo \"rc # ${pipestatus[1]}\""}
+{"main":"deny","want":"deny","command":"pnpm test | tail; echo done # ${pipestatus[1]}"}
+{"main":"deny","want":"deny","command":"pnpm test | tail"}
+{"main":"deny","want":"deny","command":"poetry run pytest | tail"}
+{"main":"deny","want":"deny","command":"pytest-3 -q | tail"}
+{"main":"deny","want":"deny","command":"python -m pytest -q | tail"}
+{"main":"deny","want":"deny","command":"python -m pytest | tail"}
+{"main":"deny","want":"deny","command":"python3 -m pytest tests 2>&1 | tail -20"}
+{"main":"allow","want":"allow","command":"sort eslint.log | uniq -c | head"}
+{"main":"deny","want":"deny","command":"ssh host pnpm test | tail"}
+{"main":"deny","want":"deny","command":"uv run pytest | tail"}
+{"main":"deny","want":"deny","command":"vue-tsc --noEmit | tail"}
+{"main":"allow","want":"allow","command":"wc -l vitest.config.ts | tail -1"}
+{"main":"deny","want":"deny","command":"xargs pnpm test | tail"}
+{"main":"deny","want":"deny","command":"yarn test | tail"}
+{"main":"allow","want":"allow","command":"{ set -o pipefail; } | cat; pnpm test | tail"}
+{"main":"allow","want":"allow","command":"printf '%s\\n' vitest | head"}
+{"main":"allow","want":"allow","command":"awk '/vitest/' log | head"}
+{"main":"allow","want":"allow","command":"wc -l vitest.log | tail"}
+{"main":"allow","want":"allow","command":"jq '.scripts.test' package.json | head"}
+{"main":"allow","want":"allow","command":"grep -n eslint f | head"}
+{"main":"deny","want":"deny","command":"pnpm test | tail; echo 'EXIT=${pipestatus[1]}'"}
+{"main":"allow","want":"deny","differs":"stricter","command":"x=$(set -o pipefail); pnpm test | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"cat <(set -o pipefail) ; pnpm test | tail"}
+{"main":"deny","want":"deny","command":"timeout -s KILL 300 python -m pytest | tail"}
+{"main":"deny","want":"deny","command":"sudo -u ci pnpm test | tail"}
+{"main":"deny","want":"deny","command":"ruby -e 'system(\"pnpm test\")' | tail"}
+{"main":"deny","want":"deny","command":"npx -y cross-env CI=1 vitest run | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"echo set -o pipefail; pnpm test | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"# set -o pipefail\npnpm test | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"bash -c 'set -o pipefail'; pnpm test | tail"}
+{"main":"deny","want":"deny","command":"pnpm test |& tail"}
+{"main":"deny","want":"deny","command":"make -j4 PYTEST=pytest check | tail"}
+{"main":"deny","want":"deny","command":"tox -e py311 -- pytest | tail"}
+{"main":"deny","want":"deny","command":"just test-vitest | tail"}
+{"main":"deny","want":"deny","command":"xvfb-run -a pnpm test | tail"}
+{"main":"deny","want":"deny","command":"caffeinate -i pnpm test | tail"}
+{"main":"deny","want":"deny","command":"command -v vitest | head"}
+{"main":"allow","want":"allow","command":"tree -L 2 test | head"}
+{"main":"deny","want":"allow","differs":"text utility","command":"fd vitest src | head"}
+{"main":"allow","want":"allow","command":"ls -la | grep vitest"}
+{"main":"allow","want":"allow","command":"cat package.json | grep '\"test\"'"}
+{"main":"allow","want":"allow","command":"history | grep pnpm"}
+{"main":"allow","want":"allow","command":"ps aux | grep vitest"}
+{"main":"allow","want":"allow","command":"lsof -i :5173 | grep vitest"}
+{"main":"allow","want":"allow","command":"tail -f vitest.log | grep FAIL"}
+{"main":"deny","want":"deny","command":"sqlite3 db.sqlite 'select * from runs where tool=\"vitest\"' | head"}
+{"main":"deny","want":"deny","command":"curl -s https://registry.npmjs.org/vitest | jq .version"}
+{"main":"allow","want":"allow","command":"code --list-extensions | grep eslint"}
+{"main":"allow","want":"allow","command":"brew list | grep pytest"}
+{"main":"deny","want":"deny","command":"pip show pytest | head"}
+{"main":"deny","want":"deny","command":"pip install pytest | tail"}
+{"main":"deny","want":"deny","command":"open coverage/index.html; pnpm test | tail"}
+{"main":"allow","want":"allow","command":"rg -n 'pnpm test' docs | head"}
+{"main":"allow","want":"allow","command":"date; ls test | head"}
+{"main":"allow","want":"allow","command":"nl -ba harness/hooks/tests/guard-pipe.test.sh | sed -n 1,20p"}
+{"main":"allow","want":"allow","command":"diff <(pnpm test) <(pnpm lint) | tail"}
+{"main":"deny","want":"deny","command":"env -i PATH=$PATH python -m pytest | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"x=`set -o pipefail`; pnpm test | tail"}
+{"main":"deny","want":"deny","command":"bash -c 'python -m pytest | tail'"}
+{"main":"deny","want":"deny","command":"eval 'uv run pytest | tail'"}
+{"main":"allow","want":"allow","command":"x=$((1+2)); set -o pipefail; pnpm test | tail"}
+{"main":"allow","want":"allow","command":"case a in a) set -o pipefail;; esac; pnpm test | tail"}
+{"main":"deny","want":"deny","command":"electron . --run-vitest | tail"}
+{"main":"deny","want":"deny","command":"sh ./tools/verify.sh pnpm lint | tail"}
+{"main":"allow","want":"allow","command":"python -m pytest > o.txt 2>&1; echo \"EXIT=$?\"; tail o.txt"}
+{"main":"deny","want":"allow","differs":"text utility","command":"git diff origin/main -- vitest.config.ts | head"}
+{"main":"deny","want":"allow","differs":"text utility","command":"git log --oneline -- vitest.config.ts | head"}
+{"main":"deny","want":"allow","differs":"text utility","command":"git status --short vitest.config.ts | head"}
+{"main":"allow","want":"allow","command":"node -p \"process.versions.node\" | head"}
+{"main":"allow","want":"allow","command":"git ls-files | xargs -I {} grep -l vitest {} | head"}
+{"main":"deny","want":"deny","command":"git -c alias.t='!pnpm test' t | tail"}
+{"main":"deny","want":"deny","command":"git difftool -x 'pnpm test' | tail"}
+{"main":"deny","want":"deny","command":"git -C . bisect run pnpm test 2>&1 | tail"}
+{"main":"deny","want":"deny","command":"git rebase --exec 'pnpm test' main | tail"}
+{"main":"allow","want":"allow","command":"cat package.json | node -p \"JSON.parse(require('fs').readFileSync(0)).devDependencies.vitest\" | head"}
+{"main":"allow","want":"allow","command":"git log --format=%s | node -e \"process.stdin.pipe(process.stdout)\" | grep vitest | head"}
+{"main":"deny","want":"allow","differs":"text utility","command":"git ls-remote origin 'refs/heads/*vitest*' | head"}
+{"main":"allow","want":"allow","command":"git cherry -v origin/main | head"}
+{"main":"deny","want":"deny","command":"zsh tools/ci.zsh vitest | tail"}
+{"main":"deny","want":"deny","command":"sh -x run-all.sh pnpm lint | tail"}
+{"main":"deny","want":"deny","command":"nodejs tools/x.mjs --runner=vitest | tail"}
+{"main":"deny","want":"deny","command":"electron . --test-runner jest | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"deno task test | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"deno test -A | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"bun test | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"node --test-only tests | tail"}
+{"main":"allow","want":"deny","differs":"stricter","command":"node --run=test:unit | tail"}
+{"main":"deny","want":"deny","command":"git submodule foreach 'pnpm test' | tail"}
+{"main":"deny","want":"allow","differs":"text utility","command":"git -c core.pager=cat log --grep=vitest | head"}
+{"main":"deny","want":"allow","differs":"exit code kept","command":"pnpm test | tail; echo \"#\" ${pipestatus[1]}"}
+{"main":"deny","want":"deny","command":"pnpm test | tail; echo x # \"${pipestatus[1]}\""}
+{"main":"deny","want":"allow","differs":"exit code kept","command":"pnpm test | tail; echo 'a # b' ${pipestatus[1]}"}
+{"main":"deny","want":"deny","command":"xargs -0 python -m pytest < list | tail"}
+{"main":"deny","want":"deny","command":"timeout --signal=KILL 300 pnpm test | tail"}
+{"main":"deny","want":"deny","command":"env -u CI npm run lint | tail"}

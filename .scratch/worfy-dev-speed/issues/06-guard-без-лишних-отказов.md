@@ -248,3 +248,35 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   `false`; Q10 нет `strict`; Q11 нет слова после значения; Q12 только путь значения; Q13 запасное правило без `strict`;
   Q14 комментарий ищется при открытых двойных кавычках; Q15 комментарий не вырезается; Q16 `git grep` без `-O` —
   слово проверки.
+
+### Раунд 5 (review r4 PR #2414: REJECTED, два high и med; смена подхода)
+
+- **Fail-closed** (`isCheck`, `textOnly`): простая команда со словом проверки где угодно, включая слово программы
+  (`VERIFY` main-а, дополненный `bun`/`deno` и `node --test`/`--run` в любом месте), — проверка, если она не только
+  читает или печатает текст: текстовая утилита (`TEXT_ONLY`, `READS_ONLY` + `fd`, `tree`, `lsof`, `history`, `date`,
+  `pwd`, `printenv`) после присваиваний и обёрток (и после значения опции обёртки из явного списка: `xargs -I {}`,
+  `env -u NAME`), `git` с подкомандой из `GIT_DATA` (добавлены `show-branch`, `ls-remote`, `cherry`, `diff-tree`,
+  `diff-index`, `diff-files`), `gh` кроме `pr checks`. `find -exec`, `rg --pre`, `e` у `sed`, `git grep -O` — не
+  текстовые. Ветки по программам (`node`, `deno`, shell, `npx`, `pnpm`, обёртки, `strict`, `scriptChecks`) удалены.
+- **Только первая стадия pipeline**, как на main: `cat package.json | node -p "…vitest" | head`,
+  `git ls-files | node tools/count.mjs --tool eslint | head`, `echo HEAD | git show-branch vitest-fix | head` — пропуск.
+  Цена: `ls t | xargs vitest run | tail` и `cat x | pnpm test | tail` тоже проходят (как на main) — case-ы раундов 1–2
+  переписаны на первую стадию.
+- **Найденное по ходу**: `vue-tsc`, `pytest-3`, `pnpm exec vue-tsc`, `npx vue-tsc`, `env -i pytest-3`, `node --run vitest`,
+  `node --run tsc`, `node --import tsx --test`, `node --test-only`, `deno test`, `deno task test`, `bun test` — отказ.
+  `bash -c "pnpm test > o.log; echo $?" | tail` теперь отказ (fail-closed), `node x.mjs --test | tail` — отказ.
+- **Свойство против main** (`guard-pipe.test.sh`, `guard-pipe-corpus.jsonl`, 141 команда: все команды из verdict-ов
+  r1–r4 с pipe и наборы reviewer-а c1–c5, пути `scripts/` переписаны в `tools/`; плюс выборка 100 строк с полем `main`).
+  Verdict guard-а main 9fc8c588c записан данными (`main`), живого вызова main нет. Проверка: решение совпадает с `want`;
+  если main отказывает, а guard пропускает, — у строки причина из закрытого списка (`exit code kept`, `pipe in quotes`,
+  `text utility`, `check not piped`); если main пропускает, а guard отказывает, — `stricter`. На guard-е раунда 4 —
+  16 нарушений.
+- **Red first**: case-ы раунда 5 на guard-е раунда 4 — exit 1, 32 FAIL; после — exit 0, 241 ok.
+- **Mutation testing раунда 5**: 20 mutant-ов, все красные (`guard-pipe.test.sh`; у 13 краснеет и свойство против
+  main). S01 текстовые утилиты тоже проверки; S02 всё только читает; S03 `find -exec` читает; S04 `rg --pre`; S05 `sed e`;
+  S06 `git grep -O`; S07 любая подкоманда `git` читает; S08 `gh pr checks` читает; S09 без `READS_ONLY`; S10 без
+  `TEXT_ONLY`; S11 без пропуска значения опции; S12 любая опция со значением; S13 судится каждая стадия; S14 слово
+  программы не судится; S15 без `bun`/`deno`; S16 без `node --test`/`--run` в любом месте; S17 `sudo` в обёртках (убит
+  после отката этой правки: `sudo` уходит в раздел 5); S18 `pytest` в `READS_ONLY` (убит новым case-ом `pytest -q`); S19
+  `node` в `READS_ONLY`; S20 `bisect` в `GIT_DATA`.
+- Текст правил (`common.md`) не менялся: стартовый контекст implementer-а — 14 983 из 15 000 token-ов.
