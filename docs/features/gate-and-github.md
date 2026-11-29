@@ -227,8 +227,10 @@ yet, such as the merge `land` made a moment before in the same pass, holds the n
 (<sha>) has not started yet`. A PR marked `main_fix`, a PR with documents only and the push run of a commit with documents
 only never wait for the stage. A stage not finished 30 minutes after its run started, or a push run not started 30 minutes
 after its commit, makes the PR wait as not verified (`stage did not finish in 30 min`, `has not started in 30 min`), and
-`--watch` stops asking. So does a list of jobs `gh` cannot read or a field that is not a list of job names; a PR with
-documents only still merges then. Without the field a run in progress is passed over, as before. `land --check` answers by
+`--watch` stops asking. So does a list of jobs `gh` cannot read; a PR with documents only still merges then. A field that
+is not a list of job names makes the Profile broken (`bin/profile` exits 1), so `land` holds every PR, documents ones too.
+A finished green run counts as green only when its stage passed: a run whose stage was skipped as a whole, or lists no job
+of it, gives no verdict, finished or not. Without the field a run in progress is passed over, as before. `land --check` answers by
 the same rule.
 
 **Drafts and verification paths.** `land` never merges a draft PR: it waits with the reason `draft`. A PR that changes a

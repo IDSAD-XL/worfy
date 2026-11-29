@@ -824,6 +824,8 @@ main_runs "$(mrun 5 "$C5" completed failure 1 "$NOW" 2026-11-09T10:55:00Z)" "$(b
     && [ "$(q "$MR" 's.since')" = 2026-11-09T10:20:00Z ] \
     && ok "stage: the red run finished at 10:55 -> main red since 10:20 still, the first red job of its stage" || bad "stage red finished: exit $rc: $(cat "$W/out")"
 # a PR with documents only and a PR marked main_fix do not wait for the stage, nor for a stage land cannot read
+# (bad-field: the stand-in profile prints the field unchecked; the real bin/profile refuses such a profile, exit 1, and
+# then every PR waits — profile.test.sh)
 new_world stage-docs 1
 docs_pr 2
 state 1 2
@@ -857,7 +859,7 @@ mkdir -p "$W/seed/.scratch/e/issues" && echo note >"$W/seed/.scratch/e/issues/09
 docs_sha="$(git -C "$W/seed" rev-parse HEAD)"
 main_runs "$(mrun 5 "$docs_sha" in_progress "" 1 "$NOW")" "$(base_run)"; stage_open
 "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
-[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ! grep -q '/jobs' "$GHD/log" \
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ! grep -q 'runs/5/jobs' "$GHD/log" \
     && ok "stage: the push run of a documents-only commit in progress is not waited for, its jobs not read" || bad "stage docs run: exit $rc: $(cat "$W/out")"
 # a newer push run whose stage passed covers an older one still in its stage (main holds both merges)
 new_world stage-newer 1
@@ -898,6 +900,87 @@ stage_on; main_push c5.txt 2026-11-09T10:00:00Z; main_runs "$(base_run)"
 [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && [ ! -e "$GHD/sleep.log" ] && [ "$(q "$S" 's.prs[0].result.kind')" = waits ] \
     && grep -qxF "#1 waits: main push run of ${TIP:0:8} has not started in 30 min — unverified, look at the CI of main" "$W/out" \
     && ok "stage: no push run 30 min after the tip's commit -> waits (unverified), no further pass" || bad "stage no run old: exit $rc: $(cat "$W/out")"
+# main_docs: a commit with documents only (inside the tickets root) on main of the origin; its SHA in $DOC
+main_docs() {
+    mkdir -p "$W/seed/.scratch/e/issues" && echo note >>"$W/seed/.scratch/e/issues/09.md" && git -C "$W/seed" add -A && git -C "$W/seed" commit -q -m docs && git -C "$W/seed" push -q origin main
+    DOC="$(git -C "$W/seed" rev-parse HEAD)"
+}
+# a commit with documents only above a commit of code with no run, the documents commit with a finished run or none: the
+# code commit's run is still awaited
+for docrun in with without; do
+    new_world "stage-norun-under-docs-$docrun" 1
+    state 1
+    stage_on; main_push c5.txt; code="$TIP"; main_docs
+    if [ "$docrun" = with ]; then main_runs "$(mrun 6 "$DOC" completed success 1 "$NOW")" "$(base_run)"; else main_runs "$(base_run)"; fi
+    "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "#1 waits: main push run of ${code:0:8} has not started yet" "$W/out" \
+        && ok "stage: a documents commit $docrun a run above a code commit with no run -> the code PR waits for the code commit's run" || bad "stage norun under docs $docrun: exit $rc: $(cat "$W/out")"
+done
+# a code commit with a run above a code commit with none: that run checks both, no wait for the one below
+new_world stage-norun-covered 1
+state 1
+stage_on; main_push c5.txt; main_push c6.txt; C6="$TIP"
+main_runs "$(mrun 6 "$C6" completed success 1 "$NOW")" "$(base_run)"; stage_green 6
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ok "stage: a code commit with a green run above one with no run -> covered, merged" || bad "stage norun covered: exit $rc: $(cat "$W/out")"
+# --watch: no PR is listed for the runless tip at first; once GitHub lists #42 and its run is red, the reason names #42
+new_world stage-norun-later 1
+state 1
+stage_on; main_push c5.txt; C5="$TIP"; main_runs "$(base_run)"; mkdir "$GHD/on-sleep"
+printf '[{"number":42,"merge_commit_sha":"%s"}]' "$C5" >"$GHD/on-sleep/pulls-$C5"
+printf '[%s,%s]\n' "$(mrun 5 "$C5" completed failure 1 "$NOW" 2026-11-09T10:55:00Z)" "$(base_run)" >"$GHD/on-sleep/main-runs"
+stage_red 5 && mv "$GHD/jobs-5" "$GHD/on-sleep/jobs-5"
+"$LAND" "$S" --docs now --watch >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q "^#1 waits: main red since ${C5:0:8} (#42, 2026-11-09T10:20:00Z)" "$W/out" \
+    && ok "stage: --watch, no PR listed for the commit at first, #42 later -> the red reason names #42 (no PR is not kept)" || bad "stage norun later: exit $rc: $(cat "$W/out")"
+# a code commit with no run older than the oldest run listed is beyond the runs: no wait for it
+new_world stage-norun-beyond 1
+state 1
+stage_on; main_push c5.txt 2026-11-01T00:00:00Z; main_runs "$(base_run)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ok "stage: a runless code commit older than the oldest run listed -> beyond the runs, merged" || bad "stage norun beyond: exit $rc: $(cat "$W/out")"
+# a finished green run whose stage was skipped as a whole (a commit counted as code that the CI scope gives no tests: here
+# HANDOFF.md, with no docs_only rule) or that lists no stage job gives no verdict: the red stage below it holds, for land
+# and for land --check alike
+for finished in skipped nojobs; do
+    new_world "stage-finished-$finished" 1
+    state 1
+    stage_on; main_push c5.txt; C5="$TIP"; main_push HANDOFF.md; C6="$TIP"
+    main_runs "$(mrun 6 "$C6" completed success 1 "$NOW")" "$(mrun 5 "$C5" in_progress "" 1 2026-11-09T10:00:00Z)" "$(base_run)"
+    printf '[{"number":42,"merge_commit_sha":"%s"}]' "$C5" >"$GHD/pulls-$C5"
+    if [ "$finished" = skipped ]; then jobs_of 6 "$(job changes completed success)" "$(job lint-typecheck completed success)" "$(job linux-tests completed skipped)"; fi
+    stage_red 5
+    "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q "^#1 waits: main red since ${C5:0:8} (#42, 2026-11-09T10:20:00Z)" "$W/out" \
+        && ok "stage: a finished green run with its stage $finished gives no verdict -> main red by the run below" || bad "stage finished $finished: exit $rc: $(cat "$W/out")"
+    echo '[{"id":1,"name":"ci-ok","status":"completed","conclusion":"success","started_at":"2026-10-28T10:00:00Z","details_url":"https://github.com/o/r/actions/runs/4242/job/1"}]' >"$GHD/checks-$(head_of 1)"
+    echo '[{"databaseId":4242,"status":"completed","conclusion":"success","workflowName":"CI"}]' >"$GHD/runs-$(head_of 1)"
+    "$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 1 ] && grep -q "^#1 waits: main red since ${C5:0:8} (#42" "$W/out" \
+        && ok "stage: land --check agrees over the finished run with its stage $finished -> not ready, exit 1" || bad "stage finished $finished check: exit $rc: $(cat "$W/out")"
+done
+# the jobs of a finished red run cannot be read: still red, since the end of the run, logged
+new_world stage-red-nojobs 1
+state 1
+stage_on; main_push c5.txt; C5="$TIP"
+main_runs "$(mrun 5 "$C5" completed failure 1 "$NOW" 2026-11-09T10:55:00Z)" "$(base_run)"
+printf '[{"number":42,"merge_commit_sha":"%s"}]' "$C5" >"$GHD/pulls-$C5"; : >"$GHD/jobs-fail"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "main red since ${C5:0:8} (#42, 2026-11-09T10:55:00Z) — code PRs wait; fix forward until 2026-11-09T11:55:00Z, then revert #42" "$W/out" \
+    && grep -q "push run 5: the time of its red stage job is not known" "$W/state.log" \
+    && ok "stage: the jobs of a finished red run cannot be read -> red since the end of the run, logged" || bad "stage red no jobs: exit $rc: $(cat "$W/out")"
+# --watch: the push run of #1's merge comes with a red stage; the PR of that merge is named by land's own merge (the
+# commit's PRs gh lists hold none here), not "no PR" from the first reading
+new_world stage-watch-culprit 1 2
+gate_state stage-watch-culprit
+state 1 2
+stage_on; main_runs "$(base_run)"; mkdir "$GHD/on-sleep"
+printf '[%s,%s]\n' "$(mrun 7 @main@ completed failure 1 "$NOW" 2026-11-09T10:55:00Z)" "$(base_run)" >"$GHD/on-sleep/main-runs"
+stage_red 7 && mv "$GHD/jobs-7" "$GHD/on-sleep/jobs-7"
+"$LAND" "$S" --docs now --watch >"$W/out" 2>&1; rc=$?
+m1="$(q "$S" 's.prs[0].result.sha')"
+[ "$(merged_of 1)" = 1 ] && [ "$(merged_of 2)" = 0 ] && grep -q "^#2 waits: main red since ${m1:0:8} (#1, 2026-11-09T10:20:00Z)" "$W/out" && [ "$(q "$MR" 's.pr')" = 1 ] \
+    && ok "stage: --watch, the run of #1's merge turns red -> the reason and the marker name #1" || bad "stage watch culprit: exit $rc: $(cat "$W/out")"
 # --watch passes again while the stage runs and merges once it is green
 new_world stage-watch 1
 state 1

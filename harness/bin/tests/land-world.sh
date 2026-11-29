@@ -68,7 +68,8 @@ if (cmd === "pr view") {
     // the push runs of main: main-runs — their JSON list ([] without it); main-runs-fail — gh fails
     if (has("main-runs-fail")) { process.stderr.write("HTTP 502: Bad Gateway\n"); process.exit(1) }
     const limit = a.includes("--limit") ? +a[a.indexOf("--limit") + 1] : 20
-    out(JSON.parse(read("main-runs", "[]")).slice(0, limit))
+    // @main@ in the list is the SHA main of the origin has now (a run of a merge land makes in the case)
+    out(JSON.parse(read("main-runs", "[]").replaceAll("@main@", g("-C", O, "rev-parse", "refs/heads/main"))).slice(0, limit))
 } else if (a[0] === "api" && /\/commits\/[0-9a-f]{40}\/pulls$/.test(a[1])) {
     // the PRs of a commit: pulls-<sha> — their JSON list ([] without it)
     process.stdout.write(read(`pulls-${/commits\/([0-9a-f]{40})\//.exec(a[1])[1]}`, "[]") + "\n")

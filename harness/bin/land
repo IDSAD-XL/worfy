@@ -77,9 +77,12 @@
 //     `<branch> push run <URL> of #<PR>: stage did not finish in 30 min — <jobs> have not passed; unverified, look at the
 //     run`, and a push run not started 30 min after its commit — `… has not started in 30 min — unverified, look at the CI
 //     of <branch>`: waits --watch no longer passes on. A PR with main_fix, a PR with documents only and the run of a
-//     commit with documents only do not wait for a stage; gh unable to read the jobs, git unable to read the branch, or
-//     main_stage_jobs that is not a list of job names — a PR with code waits (unverified), a PR with documents only
-//     merges. Without the field a run in progress is passed over (no merge waits for it). A run's verdict is that of its latest attempt: a red run whose failed jobs were
+//     commit with documents only do not wait for a stage; gh unable to read the jobs or git unable to read the branch —
+//     a PR with code waits (unverified), a PR with documents only merges. A main_stage_jobs that is not a list of job
+//     names makes bin/profile refuse the profile (lib/profile-rules.cjs, exit 1), so every PR waits; land's own check of
+//     the field holds only PRs with code. With the field a finished green run is a verdict only when its stage passed:
+//     a stage skipped as a whole or not listed gives none (the run is passed over, as one in progress). Without the field
+//     a run in progress is passed over (no merge waits for it). A run's verdict is that of its latest attempt: a red run whose failed jobs were
 //     rerun once and passed is green — a flaky test, not the PR's fault. land reruns nothing and reverts nothing.
 //     While it is red a PR with code waits with the reason `<branch> red since <sha> (#<PR>, <time>), run <URL> —
 //     code PRs wait; fix forward until <time + 1 h>, then revert #<PR>`: the culprit is the PR whose merge commit has
@@ -604,7 +607,10 @@ function culpritPr(st, sha) {
         if (hit) pr = `#${hit.number}`
     } catch {}
     if (r.code !== 0) log(`the PRs of ${short(sha)}: gh exit ${r.code}: ${firstLine(r.err)}`)
-    culprits.set(sha, pr)
+    // a merge of this run of land that GitHub does not list yet is named by land's own record; "no PR" is not kept, so a
+    // later reading asks again (GitHub may list it by then)
+    if (!pr && mergedBy.has(sha)) pr = `#${mergedBy.get(sha)}`
+    if (pr) culprits.set(sha, pr)
     return pr
 }
 // A wait on the main branch's verdict (red, or a rerun of a red run), not on gh: a PR with documents only may still merge.
@@ -716,7 +722,7 @@ function runlessCode(st, runs) {
 // The wait of a code PR on the push run of the commit sha that has not started: kind "ci" until LAND_STAGE_S after the
 // commit, then unverified.
 function runlessWait(st, sha) {
-    const pr = culpritPr(st, sha) || (mergedBy.has(sha) ? `#${mergedBy.get(sha)}` : null)
+    const pr = culpritPr(st, sha)
     const of = `${st.branch} push run of ${pr ? `${pr} (${short(sha)})` : short(sha)}`
     const at = Date.parse(commitTime(st, sha))
     if (Number.isFinite(at) && Date.now() - at > T.stage * 1000)
@@ -817,6 +823,23 @@ function mainGreen(st) {
             continue
         }
         if (verdict === "green") {
+            // with a stage, a green run is a verdict on the code only when its stage ran: skipped as a whole (a commit the
+            // CI scope gives no tests) or not listed, it says nothing, as a run in progress with such a stage
+            if (stage) {
+                let ran
+                try {
+                    ran = stageOf(st, r, stage).passed
+                } catch (e) {
+                    // below a red run the green one only bounds the search for the culprit: an unread stage does not stop it
+                    if (!(e instanceof Wait) || !first) throw e
+                    log(`push run ${r.databaseId} (success): its jobs cannot be read (${e.message}), taken as the green run below the red one`)
+                    ran = true
+                }
+                if (!ran) {
+                    log(`push run ${r.databaseId} on ${short(r.headSha)} (success): its stage ${listed(stage)} did not run, no verdict on the code`)
+                    continue
+                }
+            }
             green = true
             break
         }
