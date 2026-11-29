@@ -64,13 +64,16 @@ checks are pending», и implementer-ы опрашивали CI по 2–3 h. П
 - [ ] `agents-text.test.sh` проверяет фразы `implementer.md` и `implementer-finish.md`: test-ы затронутых модулей во
       время работы; gate fast один раз перед PR, без отдельного `commands.verify`; финиш — открытый PR без чтения CI;
       строка брифа «ждать CI» не действует; `EnterWorktree` не вызывать — красный на старом тексте, exit 0 после.
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · c5a4aa116
 - [ ] `epic-wave-ship-ticket.test.sh` (или `agents-text.test.sh`) проверяет `epic-wave`: бриф без ожидания CI;
       Orchestrator ждёт `ci-ok` одной фоновой командой; красный CI — `SendMessage` тому же implementer-у, если отчёт
       моложе 1 h, иначе свежий; первый круг с `isolation: "worktree"` — exit 0.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · c5a4aa116
 - [ ] Eval case ship-ticket `pr-green-ci`: в транскрипте implementer-а нет `gh run watch`, цикла над `gh pr checks` и
       второго запуска gate после зелёного; `--dry-run` exit 0, платный прогон — зелёный, цена в «Итог».
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] «Итог» называет точный текст `workflow.implementer_steps` для Profile-а worfy.
+  - evidence: commit pass · worfy-dev-speed/02: the ticket result names the profile's implementer_steps · - - · d38bbd496eed5d67bb9a26d3fcf8d44793046c3c
 
 ## Итог
 
