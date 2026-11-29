@@ -248,6 +248,16 @@ touch -t 202001010000 "$(PIDF).takeover"
 "$WG" check "$S" >"$W/out" 2>&1; rc=$?
 [ "$rc" -eq 0 ] && grep -q "pid 2147483644, which is not running" "$W/out" && [ -z "$(ls -d "$(PIDF)"* 2>/dev/null)" ] \
     && ok "pid: an old takeover token is removed and the stale pid file taken over" || bad "pid old token: exit $rc, left [$(ls -d "$(PIDF)"* 2>/dev/null)]: $(tail -3 "$W/out")"
+# On Windows mkdir of the takeover token fails with EPERM, not EEXIST, while the other check is removing it (CI job
+# 141248674169, worfy-dev-speed 09): that is the other check taking over, not an error. A preload makes that mkdir
+# fail so, on every system, with no reliance on Windows timing.
+new_world pideperm 1:a.txt
+S="$W/state.json"; state "$S" null 1
+echo 2147483644 >"$(PIDF)"
+EPERM_JS="$(cd "$HERE/fixtures" && { pwd -W 2>/dev/null || pwd -P; })/takeover-eperm.cjs"
+NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--require \"$EPERM_JS\"" "$WG" check "$S" >"$W/out" 2>&1; rc=$?
+[ "$rc" -eq 1 ] && grep -q "another wave-gate check is taking over" "$W/out" && ! grep -q "Error:" "$W/out" && [ "$(gate_count)" = 0 ] && [ "$(cat "$(PIDF)")" = 2147483644 ] \
+    && ok "pid: the takeover token refused with EPERM -> exit 1, the other check takes over, the pid file left alone" || bad "pid token EPERM: exit $rc: $(tail -3 "$W/out")"
 
 # --- between runs: ignored build output is removed, node_modules stays ---------------------------
 new_world artifacts 1:a.txt 2:RED

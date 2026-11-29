@@ -41,6 +41,8 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
 - `test/e2e/autopilot-faults.spec.ts`, `test/e2e/limits-vendors.spec.ts`, `test/e2e/evidence-capture.spec.ts` и код, на
   котором они падают (найти при разборе)
 - `test/unit/quarantine.test.ts` (пределы записей)
+- `harness/bin/wave-gate` (перехват устаревшего pid-файла: `EPERM` при mkdir на Windows; добавлен в PR 2 по слову
+  Orchestrator-а) и `harness/bin/tests/fixtures/` (preload для test-а)
 
 ## Готово, когда
 
@@ -131,3 +133,32 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
 
 **Красный test первым:** `quarantined('<id>')` у четырёх test-ов без записей — `pnpm test -- test/unit/quarantine.test.ts`
 exit 1 («has no entry for this file in test/quarantine/» ×4); с записями — exit 0, 43 passed.
+
+### PR 2 — исправления (2026-11-29)
+
+**Красный test первым.** `harness/bin/tests/wave-gate-merge.test.sh`, новый случай «pid token EPERM». Preload
+`harness/bin/tests/fixtures/takeover-eperm.cjs` (через `NODE_OPTIONS --require`) делает так, что mkdir папки
+`*.takeover` падает с `EPERM`. Так на любой системе повторяется то, что Windows-job 141248674169 показал на
+настоящей гонке. До исправления: `HOME=<mktemp> bash harness/bin/tests/wave-gate-merge.test.sh` — exit 1, «passed 58,
+failed 1», проверка падает со стеком `Error: EPERM`. После — exit 0, «passed 59, failed 0».
+
+**`harness/bin/wave-gate`.** `EPERM` при mkdir токена перехвата теперь значит то же, что `EEXIST`: другая проверка
+перехватывает файл, эта уступает с сообщением «another wave-gate check is taking over» и exit 1. Отступление от
+брифа: условие не ограничено win32. Ограничение пришлось бы проверять подменой `process.platform`, а она переключает
+`harness/lib/e2e-lock.cjs` на чтение времени старта процесса через Windows (`:90`, `:123`). На POSIX права на папку дают
+`EACCES`, а `EPERM` от mkdir внутри `.git` почти не встречается. Если встретится, проверка выйдет с кодом 1 и этим
+сообщением, без повторов.
+
+**evidence-capture — оба test-а, записи сняты.** Сценарии больше не зовут `destroy()` напрямую.
+`destroyFirstWindow` (`test/e2e/evidence-capture.spec.ts`) сначала снимает с окна собственные listener-ы Electron с
+именем `visibilityChanged`, потом уничтожает окно. Случай «a frame of the sheet that cannot be taken» ждёт, что снят
+хотя бы один такой listener: если Electron переименует свой listener, test станет красным, а не снова flaky.
+Доказательство — job-ы `macos-e2e` на CI этого PR (локальный e2e запрещён). Если test-ы там упадут, записи
+возвращаются.
+
+**autopilot-faults — записи остаются, причина не установлена.** Ещё 3 log-а (job-ы 138152794504, 141127861625,
+141167253913): упавшая попытка идёт 3,8 s против 7,5 s у зелёного retry. Ошибок app в log-е нет. ENOENT Playwright
+приходится на файл `resources/<sha>.html` или `.trace`. Гипотеза (не проверена): этот ENOENT — след
+`app.context().tracing.stop()` на убитом app (`test/e2e/helpers.ts:214`), который убирает общие файлы трассы
+worker-а. Пропажу журнала он не объясняет. Log-ов на разбор в PR 2 ушло 3 из разрешённых 50.
+

@@ -317,7 +317,9 @@ function guardPid(common) {
         try {
             fs.mkdirSync(token)
         } catch (e) {
-            if (e.code !== "EEXIST") throw e
+            // On Windows a folder another check is removing at this moment stays "delete pending", and mkdir of
+            // its name fails with EPERM, not EEXIST: that check is taking the file over too.
+            if (e.code !== "EEXIST" && e.code !== "EPERM") throw e
             let old = false
             try {
                 old = (Date.now() - fs.statSync(token).mtimeMs) / 1000 > TAKEOVER_STALE_S

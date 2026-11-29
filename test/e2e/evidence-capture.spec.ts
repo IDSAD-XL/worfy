@@ -33,7 +33,6 @@ import {
   type Theme,
 } from './evidence-capture'
 import { canvasReady, innerSize, launchApp, repoRoot, type LaunchOptions } from './helpers'
-import { quarantined } from './quarantine'
 import { ms } from '../time-scale'
 import { WINDOW_BACKGROUND } from '../../src/main/window-frame'
 
@@ -51,6 +50,32 @@ const CARD = `.react-flow__node [data-testid="ticket-node"][data-epic="${EPIC}"]
 const SIZE = { width: 1280, height: 800 }
 /** A WORFY_EVIDENCE run writes into .scratch on purpose: the checks that it stays clean are for the others. */
 const EVIDENCE_RUN = (process.env.WORFY_EVIDENCE ?? '').trim() !== ''
+
+/**
+ * Destroys the app's first window, for the two recordClip cases of a window that is gone. Electron's BrowserWindow
+ * keeps a listener of its own, visibilityChanged, on the window's show, hide, minimize, maximize and restore events, and
+ * that listener calls a method of the window: on the macOS runner one of those events came after destroy(), and the
+ * TypeError "Object has been destroyed" ended main with exit code 70 (worfy-dev-speed 09). worfy's main adds no
+ * listener of its own to these events. So Electron's goes first; the count of those removed is returned, and a case
+ * expects at least one, so a renamed listener shows up as a red test rather than the old flaky one.
+ */
+async function destroyFirstWindow(app: ElectronApplication): Promise<number> {
+  return app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    if (window === undefined) return 0
+    const emitter = window as unknown as NodeJS.EventEmitter
+    let removed = 0
+    for (const event of emitter.eventNames()) {
+      for (const listener of emitter.listeners(event)) {
+        if ((listener as { name?: string }).name !== 'visibilityChanged') continue
+        emitter.removeListener(event, listener as (...args: unknown[]) => void)
+        removed += 1
+      }
+    }
+    window.destroy()
+    return removed
+  })
+}
 
 let scratch: string
 
@@ -742,18 +767,20 @@ test('recordClip: a scenario that is over at once still has the frame of second 
   expect(existsSync(recorded.clip)).toBe(true)
 })
 
-quarantined('evidence-capture-clip-frame-cannot-be-taken')('recordClip: a frame of the sheet that cannot be taken is an error, and no clip is kept', async () => {
+test('recordClip: a frame of the sheet that cannot be taken is an error, and no clip is kept', async () => {
   test.skip(EVIDENCE_RUN, 'a WORFY_EVIDENCE run records only the clips of the Ticket')
+  const seen: { removed?: number } = {}
   await expect(
     recordClip('no-window', async ({ app }) => {
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.destroy())
+      seen.removed = await destroyFirstWindow(app)
       await new Promise((done) => setTimeout(done, 2_000))
     }),
   ).rejects.toThrow(/a frame of the contact sheet failed/)
+  expect(seen.removed, "Electron's own visibilityChanged listeners removed before destroy()").toBeGreaterThan(0)
   expect(filesOf('no-window')).toEqual([])
 })
 
-quarantined('evidence-capture-clip-frame-never-comes-back')('recordClip: a frame that never comes back once the window is gone is the same error within seconds, and the app is ended', async () => {
+test('recordClip: a frame that never comes back once the window is gone is the same error within seconds, and the app is ended', async () => {
   test.skip(EVIDENCE_RUN, 'a WORFY_EVIDENCE run records only the clips of the Ticket')
   const seen: { child?: ChildProcess } = {}
   const started = Date.now()
@@ -766,7 +793,7 @@ quarantined('evidence-capture-clip-frame-never-comes-back')('recordClip: a frame
       Object.assign(launched.window, { once: () => launched.window })
       launched.app.close = () => new Promise<void>(() => undefined)
       seen.child = launched.app.process()
-      await launched.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.destroy())
+      await destroyFirstWindow(launched.app)
       await new Promise((done) => setTimeout(done, 2_000))
     }),
   ).rejects.toThrow(/a frame of the contact sheet failed: Error: the window was destroyed/)
