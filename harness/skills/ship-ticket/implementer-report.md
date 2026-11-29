@@ -16,6 +16,14 @@ The Code story of the PR (`story-pr.md`), when you wrote one — a claim with `i
 the Workflow folder in Silent mode.
 `item` — the number of the item of `tickets.done_section` the claim proves, as `ticket evidence`
 prints it, the item you wrote its Evidence line under (step 6); `null` for a claim that proves no item.
+`self_check` — the self-check before the PR (`implementer-self-check.md`), one entry per checked place:
+`{"mutations": [{"where": "path:line", "test": "file", "red": true}], "docs": [{"claim": "...", "ok": true}],
+"windows": [{"where": "path:line", "how": "..."}], "minutes": N}`. An empty section is `[]`, and
+`not_verified` says why; a surviving mutant stays with `"red": false` and its reason there too. The
+verifier repeats one mutant of the list in its own copy, so an entry it cannot reproduce is a rejected
+claim.
+`early_review` — only in the report that ends the early review (`implementer-early-review.md`):
+`"<branch> <sha>"`, the pushed head of the red tests and the interface; absent in every other report.
 Every claim in `claims` will be re-checked by a separate agent: a claim without evidence is
 rejected, and the ticket comes back for rework.
 

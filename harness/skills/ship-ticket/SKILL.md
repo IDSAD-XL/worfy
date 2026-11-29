@@ -158,6 +158,7 @@ Make sure the test is red, and only then fix. What must be running for the tests
 
 Along the files listed in the ticket (section `F tickets.trail_section`).
 Going outside that list is a reason to say so, not to widen the change silently.
+An implementer agent whose brief says `Early review: yes` starts here after the verdict on its red tests.
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-5-smallest-change.md` before the first edit of the implementation: the change is the smallest one that does the whole ticket, and the file holds the places to list first, the order of options, what is never cut and the `shortcut:` comment.
 
@@ -171,7 +172,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-5-source.md` only to maintai
 
 ## 6. Checks — bare, with the exit code
 
-An implementer agent runs only its own step 5: one gate fast.
+An implementer agent runs only its own step 5: one gate fast. Its self-check follows.
 
 ```bash
 <F commands.verify>; echo "EXIT=$?"

@@ -1,7 +1,7 @@
 # 03: Review с первого раза — ранний review test-ов и интерфейса, самопроверка перед PR
 
 Type: task
-Status: open
+Status: claimed 2026-11-29T10:45Z
 Blocked by: 02 — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 4 и 10 (Q1 (а)); «Откуда», «Круги review»; «Ticket-ы»,
 03; «Риски» («Самопроверка удлиняет работу implementer-а», «Ранний review — лишний шаг на малом Ticket-е»)

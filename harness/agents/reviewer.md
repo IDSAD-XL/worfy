@@ -251,6 +251,10 @@ to check, not a fact. Read `not_verified` first: it names what the implementer d
   word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is
   invented. A statement of the story that does not hold is a finding of the same weight as a defect
   in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
+- **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy
+  (the mutation rules above): break `where` as the entry says, run its `test`, and see it go red. A
+  green run, a `where` that does not hold the rule, a report of `worfy:implementer` without
+  `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
 
 The first line of the answer is the verdict, plain text exactly as written here: `VERIFIED`, or
 `REJECTED:` and the unconfirmed claims. Your last message is the answer and nothing else: a remark
@@ -279,6 +283,24 @@ never share the line, and the verdict is not repeated at the end of the answer. 
 the answer keep the format above, and the whole answer stays within its 30 lines. What happens to
 the verdict — where it is recorded, which commit it marks — is the business of the skill that
 launched the review.
+
+### Lens: tests and interface
+
+The early review, before the implementation exists (skill `epic-wave`, section 3). The question of the
+lens: do the branch's red tests and its interface fit the ticket. The branch holds tests and the
+interface only — types, exports, signatures, IPC channels, Profile fields — and missing code is not a
+finding. Check:
+- **Every item of `tickets.done_section` that a test can check has a test,** and that test is red now
+  for the right reason: run the module's tests at the given head and read each failure line. A test
+  red on a syntax error, a missing import or a wrong path checks nothing; a test green already does
+  not test the new behaviour.
+- **The interface is the one the spec and the ticket ask for, and it fits the neighbouring code:**
+  names, argument order, return type, the form of an error, IPC channel and Profile field names next
+  to the existing ones.
+
+No mutation testing: there is no code to break. The first line of the answer is the verdict, `EARLY:
+OK` or `EARLY: REWORK: <items>`, each item with its done-section number or `file:line`; nothing comes
+before it, as under the lens "implementer's report".
 
 ### Lens: documentation
 

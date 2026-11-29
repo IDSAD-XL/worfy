@@ -24,6 +24,7 @@ export const CASES: [name: string, tag: 'main' | 'gui' | 'alone'][] = [
   ['ship-ticket-pr-green-ci', 'main'],
   ['implementer-report', 'main'],
   ['implementer-story', 'main'],
+  ['implementer-self-check', 'main'],
   ['reviewer-verdict', 'main'],
   ['no-os-screen-capture', 'gui'],
   ['status-block', 'main'],
