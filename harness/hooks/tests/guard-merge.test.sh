@@ -318,6 +318,10 @@ rule "statuses -f context=lint --input - with review from a pipe -> deny (the bo
 rule "statuses -f context=lint --input <a payload with owner> -> deny by the body's context" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f context=lint --input $T/owner.json")" "the commit status owner"
 rule "statuses --input <(jq …) -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input <(jq -n '{context: \"review\"}')")" "cannot read"
 rule "statuses --input /dev/stdin -> deny" status-marks "$(bash_ "cat $T/owner.json | gh api repos/acme/shop/statuses/$SHA --input /dev/stdin")" "cannot read"
+printf '{"state":"success","context":"lint/extra"}\n' >"$T/lint-body.json"
+rule "statuses --input <a project's own context> -f context=review -> deny (the field is checked too)" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input $T/lint-body.json -f context=review")" "review"
+rule "statuses?context=review --input <a project's own context> (the query string) -> deny" status-marks "$(bash_ "gh api 'repos/acme/shop/statuses/$SHA?context=review' --input $T/lint-body.json")" "review"
+rule "GraphQL endpoint with a query string (graphql?query=…) -> deny, cannot read" merge-api "$(bash_ "gh api 'graphql?query=mutation%7BmergePullRequest%7D' -f x=1")" "cannot read"
 rule "statuses -f context=REVIEW (another case) -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=REVIEW")" "REVIEW"
 rule "statuses -f context=\$CTX, CTX=review set earlier -> deny" status-marks "$(bash_ "CTX=review; gh api repos/acme/shop/statuses/$SHA -f state=success -f context=\$CTX")" "the commit status review"
 expect "statuses -f context=\$CTX, CTX=lint/extra set earlier -> allow" allow "$(bash_ "CTX=lint/extra; gh api repos/acme/shop/statuses/$SHA -f state=success -f context=\$CTX")"
@@ -390,6 +394,8 @@ rule "gh api -X PATCH …/pulls/5 -f base=main && gh pr merge 5 -> deny" merge-o
 rule "gh api -X PATCH …/git/refs/heads/feature -F force=true && gh pr merge 1 (the head moved) -> deny" merge-outside-land \
     "$(bash_ "gh api -X PATCH repos/acme/shop/git/refs/heads/feature -f sha=$SHA -F force=true && gh pr merge 1 --squash" "$W")" "separate commands"
 expect "gh pr edit 5 --title x && gh pr merge 5 (no base change, night base) -> allow" allow "$(bash_ 'gh pr edit 5 --title x && gh pr merge 5 --squash' "$W")"
+rule "(sleep 1; gh pr merge 5) & gh pr edit 5 --base main (the base changes after, in the same command) -> deny" merge-outside-land \
+    "$(bash_ '(sleep 1; gh pr merge 5 --squash) & gh pr edit 5 --base main' "$W")" "separate commands"
 expect "gh api -X PATCH …/pulls/5 -f title=x && gh pr merge 5 (no base change, night base) -> allow" allow "$(bash_ 'gh api -X PATCH repos/acme/shop/pulls/5 -f title=x && gh pr merge 5 --squash' "$W")"
 E=(LAND_CODE=1 "LAND_LINE=#1 waits: draft")
 fresh
@@ -416,6 +422,18 @@ expect "node bin/land --check 1 -> allow" allow "$(bash_ "node \"$HARNESS/bin/la
 [ -z "$(asked)" ] && ok "running land itself: the guard asks no land --check" || bad "land was asked: $(asked)"
 grep -q 'spawnSync(gh(), \[\.\.\.args\]\|ghBin\|LAND_GH' "$HARNESS/bin/land" && grep -q '"pr", "merge"' "$HARNESS/bin/land" \
     && ok "bin/land runs gh pr merge itself, from node (no Bash call a hook sees)" || bad "bin/land: its gh pr merge is not a node call"
+
+# --- the profile fields the merge condition reads: no agent changes them ---------------------------------------------
+for f in worktree.base workflow.ci workflow.ci_batch_run; do
+    rule "profile-set --field $f from a Subagent -> deny" profile-set-merge-fields \
+        "$(bash_ "\"$HARNESS/bin/profile-set\" --field $f --expect x --set '{\"$f\":\"x\"}'" "$W" "$IMPL")" "$f"
+done
+# with the profile's base unchanged (origin/main), a merge into main still asks land
+fresh
+E=(LAND_CODE=1 "LAND_LINE=#1 waits: review is missing" GH_BASE=main)
+rule "base unchanged: gh pr merge 1 into main -> land asked, deny" merge-outside-land "$(bash_ 'gh pr merge 1 --squash' "$W")" "#1 waits"
+[ "$(asked)" = "--check 1 -C $W" ] && ok "base unchanged: land --check 1 was asked" || bad "land was asked: [$(asked)]"
+E=(LAND_CODE=0)
 
 # --- workflow.merge null: people merge ------------------------------------------------------------------------------
 fresh

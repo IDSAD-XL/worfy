@@ -262,6 +262,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
     чтении base, `$( … )` и `${ … }` в GraphQL, `--push-option=x`, `verified()` для PR только с документами (PR дописывает
     путь проверки в trail — ждёт отметку владельца).
   - FIFO, подготовленный раньше в той же команде, записан в комментарий о лексических пределах guard-а.
+- Max-review (REJECTED, одна med-находка), исправления (сначала красный case у каждого):
+  - `worktree.base`, `workflow.ci`, `workflow.ci_batch_run` (и весь `worktree`) — в полях, которые `profile-set` агенту
+    запрещён (`profile-set-merge-fields`): от base зависит, какая ветка main и чей PR спрашивает `land`; `workflow.ci` не
+    «pr» отключает вопрос к `land`. Test: по case-у на поле от Subagent-а и case, что при прежнем base merge в main
+    спрашивает `land`.
+  - Статус: context проверяется во всех местах запроса сразу — поля `-f`/`-F`, query string endpoint-а
+    (`…/statuses/<sha>?context=review`) и тело `--input`. Endpoint `graphql?…` с query string — нечитаем.
+  - Смена base или REST-запись ветки где угодно в команде, не только до merge, — отказ:
+    `(sleep 1; gh pr merge 5 --squash) & gh pr edit 5 --base main` выполняет смену первой.
+  - Mutation testing этих правок (каждая мутация одна, в своей копии `harness/`): снятие каждого из трёх полей, проверки
+    query string у статусов и у GraphQL, проверки полей при `--input`, `moved` целиком и `moved` только до merge — все 8
+    красные в `guard-merge.test.sh`.
 - Пределы (лексические, как во всём guard-е; описаны в комментарии раздела): скрипт, который сам зовёт `gh` или `git`
   (`node -e "…spawnSync('gh', …)"`), имя ветки за переменной, которую guard не прочёл, `remote.<name>.push`, REST
   contents API в main branch, токен мимо `gh` (`curl`).

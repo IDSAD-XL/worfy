@@ -12,7 +12,7 @@ Silent mode: в Project-е Full mode `gh pr merge 1 --admin` проходил (�
 
 ## 2. `--admin` и `--auto` — отказ всегда, остальное спрашивает `land`
 
-Code: `harness/hooks/guard.mjs:1993-2000` · key lines: 1993, 1995
+Code: `harness/hooks/guard.mjs:1999-2006` · key lines: 1999, 2001
 
 ```mjs
     const bypass = ["--admin", "--auto"].filter((f) => flags.has(f))
@@ -36,7 +36,7 @@ Code: `harness/hooks/guard.mjs:1993-2000` · key lines: 1993, 1995
 
 ## 3. Ответ `land --check`: при сбое guard закрыт
 
-Code: `harness/hooks/guard.mjs:2056-2064` · key lines: 2058, 2062, 2064
+Code: `harness/hooks/guard.mjs:2062-2070` · key lines: 2064, 2068, 2070
 
 ```mjs
 function askLand(asks) {
@@ -62,7 +62,7 @@ function askLand(asks) {
 
 ## 4. История main branch: push в неё, удаление, force без lease
 
-Code: `harness/hooks/guard.mjs:2294-2302` · key lines: 2294, 2302
+Code: `harness/hooks/guard.mjs:2303-2311` · key lines: 2303, 2311
 
 ```mjs
     if (push.force || push.refspecs.some((s) => s.startsWith("+")))
@@ -86,7 +86,7 @@ Code: `harness/hooks/guard.mjs:2294-2302` · key lines: 2294, 2302
 
 ## 5. Commit status, который читает условие merge
 
-Code: `harness/hooks/guard.mjs:2149-2151` · key lines: 2149
+Code: `harness/hooks/guard.mjs:2158-2160` · key lines: 2158
 
 ```mjs
         const bad = ctx.find((x) => x === null || (typeof x === "string" && (/[$`]/.test(x) || MARK_CONTEXT.test(x.trim()))))
@@ -154,7 +154,7 @@ function pastKeywords(words) {
 
 ## 8. PR не в main branch: `land` не спрашивают
 
-Code: `harness/hooks/guard.mjs:2030-2031` · key lines: 2031
+Code: `harness/hooks/guard.mjs:2036-2037` · key lines: 2037
 
 ```mjs
     const base = prBase(url ? target : n, found.dir, repo)
@@ -170,7 +170,7 @@ Code: `harness/hooks/guard.mjs:2030-2031` · key lines: 2031
 
 ## 9. Как проверено
 
-- `bash harness/hooks/tests/guard-merge.test.sh` — exit 0, 235 passed; на старом guard-е — 95 красных; case-ы round 1
+- `bash harness/hooks/tests/guard-merge.test.sh` — exit 0, 244 passed; на старом guard-е — 95 красных; case-ы round 1
   были красными до правки.
 - `bash harness/bin/tests/land-verification.test.sh` — exit 0: PR только с документами готов без `review`, смешанный ждёт.
 - `bash harness/hooks/tests/guard-silent.test.sh`, `guard-verification.test.sh`, `guard-areas.test.sh`,
@@ -185,10 +185,10 @@ Code: `harness/hooks/guard.mjs:2030-2031` · key lines: 2031
 1. Почему `land` сам может слить PR, хотя guard отказывает `gh pr merge` без ответа `land --check`?
    - Ответ: `land` зовёт `gh pr merge` из node, а не командой Bash: PreToolUse hook видит только вызовы инструментов
      Session.
-   - Строки: `harness/hooks/guard.mjs:2056-2064`
+   - Строки: `harness/hooks/guard.mjs:2062-2070`
 2. Что получит агент, если `land --check` не ответил за 18 s?
    - Ответ: отказ «run land»: пропуск только по exit 0, timeout — не ответ.
-   - Строки: `harness/hooks/guard.mjs:2064`
+   - Строки: `harness/hooks/guard.mjs:2070`
 3. Почему `git push --force --force-with-lease=…` отказан, а один lease проходит?
    - Ответ: с `--force` lease не держит; правило смотрит на `--force`, `-f` и `+refspec`, а не на lease.
-   - Строки: `harness/hooks/guard.mjs:2294`
+   - Строки: `harness/hooks/guard.mjs:2303`

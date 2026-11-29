@@ -809,7 +809,9 @@ function ghApiRequest(args) {
         .replace(/\/+$/, "")
     // GitHub Enterprise by full URL: https://<host>/api/graphql.
     const graphql = p === "graphql" || p === "api/graphql"
-    return { endpoint, p, method, input, fields, graphql }
+    // the endpoint's own query string (`…/statuses/<sha>?context=review`), which gh sends as it is
+    const search = (endpoint.match(/\?([^#]*)/) || [])[1] || ""
+    return { endpoint, p, method, input, fields, graphql, search }
 }
 
 function ghApi(args, dir, checks, bodies, before) {
@@ -1065,8 +1067,12 @@ const PATH_STEP = "Write the need into your report; the Orchestrator adds the pa
 // The fields of the profile the merge condition depends on: only the owner changes them (the Edit profile form, or a
 // terminal), never an agent's session.
 // tickets.root: land --check takes a PR whose every path is inside it as documents only, ready with no review mark.
-const MERGE_FIELDS = ["workflow.ci_check", "workflow.pipeline", "workflow.merge", "tickets.root"]
-const guardedField = (f) => f === "verification" || f.startsWith("verification.") || f === "workflow" || f === "tickets" || MERGE_FIELDS.includes(f)
+// worktree.base: the main branch, which a push may not write and whose PRs land is asked about (another base: not land's).
+// workflow.ci: anything but "pr" means land is not asked at all, and the main Session merges unchecked.
+// workflow.ci_batch_run: the command of a batch CI, which bin/profile requires with workflow.ci "batch".
+const MERGE_FIELDS = ["workflow.ci_check", "workflow.pipeline", "workflow.merge", "tickets.root", "worktree.base", "workflow.ci", "workflow.ci_batch_run"]
+const guardedField = (f) =>
+    f === "verification" || f.startsWith("verification.") || f === "workflow" || f === "tickets" || f === "worktree" || MERGE_FIELDS.includes(f)
 // The time all the reads of this section share — bin/profile, git rev-parse, git symbolic-ref and the git calls of the
 // trail read — well inside the hook's limit with section 3's two tries after it (8 + 2 × 10 s of 30 s). A read that fails
 // or runs out of it counts as not answered: the call is let through, as when the hook itself fails (the spec's
@@ -2127,16 +2133,18 @@ function ghApiMerge(c, args) {
         const all = [...texts(null), ...inputText()]
         const hit = all.find((t) => typeof t === "string" && MERGE_MUTATIONS.test(t))
         if (hit) [rule, what] = ["merge-api", `the GraphQL mutation ${hit.match(MERGE_MUTATIONS)[1]}`]
-        else if ([...texts("query"), ...inputText()].some((t) => t === null || unresolved(t))) [rule, what] = ["merge-api", UNREAD_GRAPHQL]
+        else if (req.search !== "" || [...texts("query"), ...inputText()].some((t) => t === null || unresolved(t))) [rule, what] = ["merge-api", UNREAD_GRAPHQL]
     } else if (writes && /^repos\/[^/]+\/[^/]+\/pulls\/[^/]+\/merge$/.test(p)) [rule, what] = ["merge-api", "a merge of the PR through the REST API"]
     else if (writes && /^repos\/[^/]+\/[^/]+\/merges$/.test(p)) [rule, what] = ["merge-api", "a merge of one branch into another through the REST API"]
     else if (writes && /^repos\/[^/]+\/[^/]+\/git\/refs\/heads\/.+$/.test(p)) [rule, what] = ["push-main", null]
     else if (writes && /^repos\/[^/]+\/[^/]+\/statuses\/[^/]+$/.test(p)) {
-        // the context: a field, or the --input payload's; none at all — GitHub's "default", which no rule reads
-        // with --input gh sends the fields in the query string and the body from the input: the body's context counts
-        const ctx =
-            input === undefined
-                ? texts("context")
+        // every context the request may carry: the fields, the endpoint's query string and, with --input, the body (gh
+        // then sends the fields in the query string); none at all — GitHub's "default", which no rule reads
+        const ctx = [
+            ...texts("context"),
+            ...new URLSearchParams(req.search).getAll("context"),
+            ...(input === undefined
+                ? []
                 : inputText().map((t) => {
                       if (t === null) return null
                       try {
@@ -2145,7 +2153,8 @@ function ghApiMerge(c, args) {
                       } catch {
                           return null
                       }
-                  })
+                  })),
+        ]
         const bad = ctx.find((x) => x === null || (typeof x === "string" && (/[$`]/.test(x) || MARK_CONTEXT.test(x.trim()))))
         if (bad !== undefined)
             [rule, what] = ["status-marks", bad === null || /[$`]/.test(bad) ? "a commit status whose context the guard cannot read" : `the commit status ${bad.trim()}`]
@@ -2327,18 +2336,19 @@ function mergeSection() {
     if (!bash) return
     if (process.env.CLAUDE_GUARD_MERGE_THROW === "1") throw new Error("CLAUDE_GUARD_MERGE_THROW is set (a test of the failure path)")
     const asks = []
-    // what an earlier part of the command did to a PR: a git push, a change of a base, a REST write of a branch
-    let moved = null
-    for (const c of mergeCalls(cmd, cwdOf(), {}, [], [])) {
+    // what another part of the command does to a PR: a git push before the merge; a change of a base or a REST write of a
+    // branch anywhere in it, since `(sleep 1; gh pr merge 5) & gh pr edit 5 --base main` runs the change first
+    const calls = mergeCalls(cmd, cwdOf(), {}, [], [])
+    let moved = calls.map((c) => (c.prog === "gh" ? ghMoves(c) : null)).find(Boolean) ?? null
+    for (const c of calls) {
         if (c.prog === "git") {
             const push = gitPush(c)
             if (push) {
-                moved = "a git push"
+                moved ??= "a git push"
                 judgePush(push, c)
             }
         } else if (c.prog === "gh") {
             ghMerge(c, moved, asks)
-            moved ??= ghMoves(c)
         } else ticketOwnerMark(c)
     }
     askLand(asks)

@@ -353,7 +353,8 @@ path to the trail. The main Session is not refused. A Subagent is told by `agent
 Session started with `--agent` has `agent_type` too. With the Tickets outside the repository (Silent mode) the trail is
 read from the Ticket file in the Workflow folder, and a Subagent's edit of a trail section there is refused. The same check
 refuses a Subagent's `ticket mark`, and `profile-set` of `verification.*`, `workflow.ci_check`, `workflow.pipeline`,
-`workflow.merge` or `tickets.root` (it decides which PR has documents only) from any agent Session: the owner changes those fields. The check is lexical: a script that writes a file
+`workflow.merge`, `workflow.ci`, `workflow.ci_batch_run`, `worktree.base` or `tickets.root` (it decides which PR has documents
+only) from any agent Session: the owner changes those fields. The check is lexical: a script that writes a file
 itself passes, and `land` checks the PR's diff at merge.
 
 A work tree on a detached HEAD with no rebase in progress is a review tree: a Subagent there edits no verification path,
