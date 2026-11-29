@@ -68,14 +68,19 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
 - [ ] `guard-pipe.test.sh`: сохранённый exit code, `|` в кавычках, слово проверки в команде чтения, обе формы шаблона —
       пропуск; `pnpm test | tail`, `vitest run x | grep`, `gh pr checks 1 | grep` без `pipefail` — отказ — красный на
       старом guard-е, `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 после.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (exit 1 on the hooks of origin/main) · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
 - [ ] Fixture ≥ 100 команд из выборки: повторный отказ ≤ 15 %, каждый — настоящая проверка в pipe — число в «Итог»,
       test exit 0; `node scripts/check-personal.mjs` по fixture — exit 0.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused; `node scripts/check-personal.mjs` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
 - [ ] `EnterWorktree` от Subagent-а в worktree и в корне репозитория — отказ со следующим шагом; главная Session
       проходит — test exit 0.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
 - [ ] Цикл над `gh pr checks` и `gh run watch` от `worfy:implementer` — отказ `ci-poll-implementer`; одиночный
       `gh pr view --json mergeStateStatus` и те же команды главной Session — пропуск — test exit 0.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
 - [ ] `common.md` даёт шаблоны п. 2, блок isolation п. 3 и строку о glob п. 6; `rules-hooks.test.sh` и test размера
       start context (worfy-throughput 32) — exit 0.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
 - [ ] Mutation testing reviewer-а: снятие каждого нового правила пропуска и каждого нового отказа краснит test.
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
@@ -106,7 +111,9 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   (131 FAIL, 64 ok); на ветке — exit 0 (103 ok).
 - **Fixture** `harness/hooks/tests/guard-pipe-sample.jsonl`: выгрузка Orchestrator-а — 3502 уникальные команды, которым
   guard отказал «pipe eats the exit code» (транскрипты 2026-11, пути заменены). Правило выборки — каждая 35-я строка
-  (35, 70, …, 3500): 100 команд; пути репозитория — `<repo>`, временные — `<tmp>`, приложение — `<app>`. Разметка вручную:
+  (35, 70, …, 3500): 100 команд; пути репозитория — `<repo>`, временные — `<tmp>`, приложение — `<app>`; пути файлов этого репозитория
+  (`scripts/…`, `src/main/…`, `.github/workflows/…`) переписаны в `tools/…`, `src/app/…`, `ci/…` — Harness нейтрален
+  (`plugin-neutral.test.sh`), а решение guard-а от них не зависит. Разметка вручную:
   94 — пропуск, 6 — отказ. Новый guard отказывает **6 из 100 (6 %)**, и каждая — настоящая проверка в pipe без
   `pipefail` (`gh pr checks … | head` ×2, `gh pr checks … | awk`, `pnpm typecheck | grep`, `vitest … | head`,
   `vitest … | tail` в subshell с `PIPESTATUS` снаружи). Guard `origin/main` на той же выборке отказывает 98 из 100.
