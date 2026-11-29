@@ -77,6 +77,7 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (241 ok, property against main over 241 commands) after review round 4; round-5 cases exit 1 (32 FAIL) on the round-4 guard · mac - · 1b2496cb13f27815fe6dd19e77893fa43d0158fd
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (253 ok, property against main over 163 corpus commands, reason fits its line) after review round 5; round-6 cases exit 1 (26 FAIL) on the round-5 guard · mac - · 73d40adf62c66684cee39ce14410a5edf2cda255
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (282 ok, property against main over 173 corpus commands) after max review; round-7 cases exit 1 (28 FAIL) on the round-6 guard; stage code read only in the spelling of the call shell · mac - · 37d52cdf45a9fc7d7701130d5b9f94d2daa4574e
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (312 ok, property against main over 179 corpus commands) after review round 7; round-8 cases exit 1 (24 FAIL) on the round-7 guard; no pipestatus spelling trusted in a new shell script · mac - · 9338bee9d24fac9b5d4f887f6d9d016a07eb3565
 - [ ] Fixture ≥ 100 команд из выборки: повторный отказ ≤ 15 %, каждый — настоящая проверка в pipe — число в «Итог»,
       test exit 0; `node scripts/check-personal.mjs` по fixture — exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused; `node scripts/check-personal.mjs` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
@@ -100,6 +101,7 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 983 tokens) · mac - · 93bace3bbf369113c2664398670c66a754dc30af
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 988 tokens) · mac - · 73d40adf62c66684cee39ce14410a5edf2cda255
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 988 tokens) · mac - · 37d52cdf45a9fc7d7701130d5b9f94d2daa4574e
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 988 tokens) · mac - · 9338bee9d24fac9b5d4f887f6d9d016a07eb3565
 - [ ] Mutation testing reviewer-а: снятие каждого нового правила пропуска и каждого нового отказа краснит test.
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
