@@ -1,0 +1,13 @@
+{
+  "kind": "quarantine",
+  "runner": "playwright",
+  "file": "test/e2e/autopilot-faults.spec.ts",
+  "test": "the app killed with SIGKILL in the middle of a Wave and started again: the same Run goes on in its own journal, with run-continued after crash and one new Wave command — 01 continued and 02",
+  "reason": "Flaky on the GitHub macOS runner (macos-e2e), 3 times in 368 readable macOS e2e jobs of 385 CI runs 2026-11-14..2026-11-29: FLAKY on main push run 45306858000 job 138152794504 (889d4cb3f, 2026-11-24); FLAKY in PR run 45751645917 job 139680815986 (worfy-assistant/14 dfae2b3cf, 2026-11-26; that job was red because of another test); FLAKY in PR run 46192989294 job 141127861625 (worfy-harness-guarantees/10 9597b49e7, 2026-11-28). The first attempt fails about 4 s in at test/e2e/autopilot-faults.spec.ts:66 (killedInWave1; :65 in the logs, before the quarantine import), TypeError: Cannot read properties of undefined (reading 'split'): right after the app is killed with SIGKILL, journals(world.dataDir) finds no journal, although the poll at :58 saw it with its four lines a moment before. The same attempt also carries a Playwright ENOENT on a file of its own artifacts folder in the temporary folder (the live .trace, or a resources/*.html snapshot of it), so files under the temporary folder go missing during the kill in both places. The journal is only appended to (src/main/autopilot/journal.ts), never renamed or removed. Hypotheses, not established: something removes files under os.tmpdir() while the killed app's processes end; or the kill lands while main is creating the folder's first write. The retry passed every time; the change it ran on touched no Autopilot code. No timeout raised.",
+  "platforms": [
+    "darwin"
+  ],
+  "owner": "worfy-dev-speed 09",
+  "since": "2026-11-29",
+  "until": "2026-12-13"
+}

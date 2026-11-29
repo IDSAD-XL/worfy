@@ -1,0 +1,13 @@
+{
+  "kind": "quarantine",
+  "runner": "playwright",
+  "file": "test/e2e/evidence-capture.spec.ts",
+  "test": "recordClip: a frame that never comes back once the window is gone is the same error within seconds, and the app is ended",
+  "reason": "Flaky on the GitHub macOS runner (macos-e2e), 3 times in two days: FLAKY in PR run 45926338828 job 140268555787 (worfy-polish/165 ffcdcafa1, 2026-11-27), PR run 45995656110 job 140494384985 (worfy-polish/152 18947d065, 2026-11-27) and PR run 46020874317 job 140580017426 (worfy-layout/06 fcee9bdb9, 2026-11-27); red earlier in PR run 42744371417 (2026-11-10) and run 43137894411 (2026-11-12), then as 'the screenshot did not finish within 18 s' and a quit past 60 s. The text since 11-18 is the one of evidence-capture-clip-frame-cannot-be-taken: 'an uncaught exception of main ended the app with exit code 70: TypeError: Object has been destroyed at BrowserWindow.visibilityChanged (node:electron/js2c/browser_init)', at test/e2e/helpers.ts:294 from recordClip's close (test/e2e/evidence-capture.ts:634). The scenario destroys the window (evidence-capture.spec.ts:769). Hypothesis, not established: Electron's own visibility listener runs on the window after destroy() on macOS. None of the PRs touched the Evidence helpers or the window code. No timeout raised.",
+  "platforms": [
+    "darwin"
+  ],
+  "owner": "worfy-dev-speed 09",
+  "since": "2026-11-29",
+  "until": "2026-12-13"
+}
