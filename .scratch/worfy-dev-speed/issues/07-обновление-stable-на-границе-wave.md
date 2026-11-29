@@ -1,0 +1,62 @@
+# 07: Обновление Stable на границе Wave — worfy перезапускается после Wave и продолжает Epic сам
+
+Type: task
+Status: open
+Blocked by: —
+Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 12 (Q3 (а)); «Откуда», «Ожидание владельца»; «Ticket-ы»,
+07; [worfy-continuity](../../worfy-continuity/spec.md) (ADR-0108)
+
+Кто: агент. Глубина ревью — `high`. Платформенный PR (перезапуск и Update на macOS и Windows): Windows verdict до merge.
+
+## Что сделать
+
+Обновление Stable copy останавливало работу не меньше 21 раза за месяц, ночью работа после него не продолжалась.
+Что есть: «Restart when idle» сам перезапускает worfy, когда ничего не работает (`src/main/update/idle.ts:43`,
+`docs/features/updates.md`, «The restart»); после старта Session, оборванная меньше часа назад, получает продолжение
+(`src/main/agent/continuity.ts`, ADR-0108). Чего нет: установка ждёт нажатия; Orchestrator, который ведёт Wave-ы
+подряд, не простаивает никогда; простаивавшая Session Orchestrator-а продолжения не получает.
+
+1. **Настройка** «Install updates at a Wave boundary» (`app-settings.json`, рядом с `autoUpdate`,
+   `src/shared/settings/app-settings.ts:343`), по умолчанию выключена; включение — согласие владельца на перезапуск
+   без нажатия. Settings → Updates, строка с пояснением.
+2. **Граница Wave.** Обновление готово (`build.phase === 'ready'`) и настройка включена: worfy пишет Session
+   Orchestrator-а каждого Project-а с идущим Epic-ом сообщение «Update <version> is ready: finish this Wave, start no new
+   one» (один раз на обновление). Правило Orchestrator-а (`harness/hooks/rules/orchestrator.md`): после такого сообщения
+   новые implementer-ы не запускаются, Wave доводится до merge и отчёта, `wave-brief` сохраняется (skill `epic-wave`,
+   раздел 5).
+3. **Перезапуск.** Дальше — существующий «Restart when idle» (`src/main/update/restart.ts`): тишина → перезапуск. Пока
+   Wave не дошла до конца, ничего не меняется. Предел — 3 h с сообщения: потом toast владельцу, перезапуска нет.
+4. **Продолжение.** После старта новой копии, если перезапуск был по п. 3: Session Orchestrator-а получает
+   сообщение «worfy updated to <version>; continue <epic>» и текст `wave-brief` её Epic-а (`harness/bin/wave-brief`),
+   даже если до перезапуска она простаивала; строка `notice` в Session view. Session продолжает по «How to resume a wave»
+   и берёт следующую Wave. Правило часа и предел продолжений worfy-continuity (2 в час) — те же.
+5. Autopilot Run на границе Wave — как сейчас (ADR-0108): этот Ticket его не меняет.
+6. Тексты: `docs/features/updates.md` (en) и перевод в `docs/features/ru/`; ADR-0108 — dated Amendment о перезапуске на
+   границе Wave (бриф называет его).
+
+## Где в коде
+
+- `src/shared/settings/app-settings.ts`, Settings → Updates (`src/renderer/settings/`)
+- `src/main/update/restart.ts`, `idle.ts`, `src/main/ipc/update.ts`
+- `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts`
+- `harness/hooks/rules/orchestrator.md`; `harness/bin/wave-brief` (только вызвать)
+- test-ы: `test/unit/` и `test/contract/` рядом с `update` и `continuity` (найти при claim: `ls test/*/ | grep -i -E
+  'update|continu'`)
+- `docs/features/updates.md`, `docs/features/ru/updates.md`, `docs/adr/0108-work-continues-after-a-restart-of-worfy.md`
+
+## Готово, когда
+
+- [ ] Unit test настройки: по умолчанию выключена; включённая и `ready` → одно сообщение «finish this Wave» в Session
+      Orchestrator-а на обновление; выключенная → ничего — красный до правки, exit 0 после.
+- [ ] Contract test перезапуска: Wave в работе → перезапуска нет; тихо → перезапуск; 3 h без тишины → toast, без
+      перезапуска — exit 0.
+- [ ] Contract test продолжения: после перезапуска по границе Wave простаивавшая Session Orchestrator-а получает
+      «worfy updated to <version>; continue <epic>» с `wave-brief`; третий перезапуск за час — без продолжения — exit 0.
+- [ ] `harness/hooks/rules/orchestrator.md` называет шаг после «finish this Wave»; `rules-hooks.test.sh` и предел
+      10 000 знаков (`harness/hooks/inject-rules.mjs:47`) — exit 0.
+- [ ] Feature page en и ru, ADR-0108 Amendment; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный
+      на head PR, включая Windows verdict.
+- [ ] (вручную, после обновления Stable copy) Обновление во время Wave: Wave дошла до конца, worfy перезапустился,
+      следующая Wave началась без слова владельца — Ticket 11.
+
+## Итог

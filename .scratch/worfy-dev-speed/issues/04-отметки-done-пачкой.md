@@ -1,10 +1,10 @@
-# 05: Отметки done пачкой — один documents PR на Wave или раз в час
+# 04: Отметки done пачкой — один documents PR на Wave или раз в час
 
 Type: task
 Status: open
-Blocked by: —
+Blocked by: нет — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Risk: high
-Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 5; «Откуда», «Documents PR»; «Ticket-ы», 05; «Риски»
+Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 5; «Откуда», «Documents PR»; «Ticket-ы», 04; «Риски»
 («Отметка done приходит позже»)
 
 Кто: агент. Глубина ревью — `high`, затем max-review (`Risk: high`: `land`). Платформенный PR (скрипт Harness): Windows
@@ -58,6 +58,6 @@ verdict до merge.
 - [ ] Mutation testing reviewer-а: снятие сброса по возрасту и возврата записей при закрытом PR краснит test.
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
-- [ ] Доля documents PR после merge — Ticket 09 (цель ≤ 20 %, база 47 %).
+- [ ] Доля documents PR после merge — Ticket 10 (цель ≤ 20 %, база 47 %).
 
 ## Итог

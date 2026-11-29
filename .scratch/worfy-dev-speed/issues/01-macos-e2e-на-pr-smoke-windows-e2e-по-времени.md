@@ -1,0 +1,63 @@
+# 01: macOS e2e на PR — smoke и пути macOS; `windows-e2e` делится по времени
+
+Type: task
+Status: open
+Blocked by: —
+Risk: high
+Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 1 и 9 (вердикт critic-а); «Откуда», CI; «Ticket-ы», 01;
+[critic 2026-11-29](../../../docs/product/critic/worfy-dev-speed-2026-11-29.md), возражения 1 и 2, «Alternative»
+
+Кто: агент. Глубина ревью — `high`, затем max-review (`Risk: high`: условие `ci-ok`). Платформенный PR (workflow CI):
+Windows verdict — job `windows / full-suite` того же run-а (ADR-0083).
+
+## Что сделать
+
+`macos-e2e` — critical path в 81 % code run-ов PR: три shard-а по 21–23 min и очередь macOS runner-ов (5 на весь
+план). Когда macOS на PR станет коротким, critical path — `windows-e2e`: в 15 из 19 последних зелёных run-ов PR его
+последний shard кончался через 16–22 min после старта run-а (critic, возражение 1). Он делится Playwright-овским
+`--shard` по числу test-ов, не по времени (`scripts/ci-scope.mjs:218-222`).
+
+1. **`macos-e2e` на PR — smoke и пути macOS.**
+   - Smoke набор: один shard, список spec-ов в одном месте (`scripts/e2e-specs.table.json` или рядом): запуск
+     приложения и первое окно, меню приложения, Dock, уведомления, spec-и, которые зависят от упаковки; цель ≤ 7 min
+     (медиана shard-а «e2e по путям» сейчас 6,8 min).
+   - Плюс spec-и путей macOS: diff задел путь, который `scripts/ci-scope.mjs` уже считает путём macOS (правило
+     worfy-throughput 61).
+   - PR без кода приложения — `macos-e2e` не идёт, как сейчас. Push в `main` — полный `macos-e2e` в трёх shard-ах, как
+     сейчас; красный — правило красного `main`.
+2. **`windows-e2e` делится по времени.** С Playwright `--shard` на `scripts/e2e-shard.mjs` по `test/e2e/timings.json`,
+   как `macos-e2e`. Если времена macOS делят Windows плохо (shard-ы расходятся больше чем на 20 %), — свои времена
+   Windows (колонка или файл рядом, из отчётов job-а `windows-e2e`). Число shard-ов (`E2E_SHARDS['windows-e2e']`) —
+   столько, чтобы самый долгий shard вместе с установкой был ≤ 10 min. Windows runner-ы делят предел 20 job-ов с Linux
+   (worfy-throughput 59, «Итог»): число shard-ов и Linux job-ов одного run-а — в «Итог».
+3. Набор spec-ов `windows-e2e` на PR не меняется: те же файлы, что выбирает `changes` (вывод `e2e-files`).
+4. Шапка `.github/workflows/ci.yml` и абзац о macOS runner-ах («a pull request asks for at most 4 of them») — по
+   новому правилу.
+5. ADR-0083: dated Amendment — macOS e2e на PR: smoke и пути macOS, полный набор — на push в `main`; `windows-e2e` —
+   по времени, `scripts/e2e-shard.mjs` (бриф называет этот Amendment, правило implementer-а 2026-11-12).
+6. Feature page о job-ах CI (`docs/features/gate-and-github.md`) — те же факты.
+
+## Где в коде
+
+- `.github/workflows/ci.yml` (шапка `:1-100`, `changes` `:133`, `macos-e2e` `:365`, `windows-e2e` `:530`, `ci-ok` `:607`)
+- `scripts/ci-scope.mjs` (`E2E_SHARDS` `:222`, выводы `expect`, `e2e-files`, `macos-e2e-shards`, `windows-e2e-shards`),
+  `scripts/e2e-shard.mjs`, `scripts/e2e-specs.table.json`, `test/e2e/timings.json`
+- `test/contract/ci-workflow.test.ts`, `test/contract/ci-scope-e2e.test.ts`, `test/unit/e2e-shard.test.ts`
+- `docs/adr/0083-ci-ok-on-every-pr-is-the-merge-condition.md` (Amendment), `docs/features/gate-and-github.md`
+
+## Готово, когда
+
+- [ ] `test/contract/ci-scope-e2e.test.ts`: diff только в приложении → `macos-e2e` получает smoke набор; diff в пути
+      macOS → ещё и spec-и этого пути; push в `main` → все spec-и в трёх shard-ах; только документы → ни одного e2e
+      job-а — красный до правки, exit 0 после.
+- [ ] `test/contract/ci-workflow.test.ts`: `windows-e2e` берёт свои файлы из `scripts/e2e-shard.mjs`, без `--shard`
+      Playwright — красный до правки, exit 0 после.
+- [ ] `test/unit/e2e-shard.test.ts`: делёж по временам Windows (если они есть) и новое число shard-ов дают shard-ы не
+      дольше 10 min по таблице — exit 0.
+- [ ] Run CI этого PR с кодом, который гоняет все spec-и (последний head): самый долгий shard `windows-e2e` вместе с
+      установкой ≤ 10 min, smoke shard `macos-e2e` ≤ 7 min, wall time попытки ≤ 15 min; ссылка на run и числа в «Итог».
+      Медиана по окну после merge — Ticket 10.
+- [ ] ADR-0083 Amendment и feature page называют новое правило; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0;
+      `ci-ok` зелёный на head PR, включая Windows verdict.
+
+## Итог

@@ -1,9 +1,9 @@
-# 07: Ticket не ждёт «взгляда в Stable» — ручной пункт ждёт еженедельной Card владельца
+# 08: Ticket не ждёт «взгляда в Stable» — ручной пункт ждёт еженедельной Card владельца
 
 Type: task
 Status: open
 Blocked by: —
-Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 6; «Откуда», «Ожидание владельца»; «Ticket-ы», 07
+Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 6; «Откуда», «Ожидание владельца»; «Ticket-ы», 08
 
 Кто: агент. Глубина ревью — `low`. Платформенный PR (скрипт Harness `epic-status`): Windows verdict до merge.
 

@@ -1,10 +1,10 @@
-# 03: Implementer заканчивает на открытом PR — CI ждёт Orchestrator, красный CI — `SendMessage` тому же implementer-у
+# 02: Implementer заканчивает на открытом PR — CI ждёт Orchestrator, красный CI — `SendMessage` тому же implementer-у
 
 Type: task
 Status: open
-Blocked by: —
+Blocked by: нет — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 2 и 3 (worktree); «Откуда», «Ожидание агентов» и
-«Трение инструментов» (worktree); «Ticket-ы», 03; «Риски» («`SendMessage` старому implementer-у дорог», «Без опроса CI
+«Трение инструментов» (worktree); «Ticket-ы», 02; «Риски» («`SendMessage` старому implementer-у дорог», «Без опроса CI
 implementer не видит e2e»)
 
 Кто: агент. Глубина ревью — `medium`. Трогает Harness: тексты агента и skill-ов. Платформенный PR: нет (тексты).

@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 03
+Blocked by: 02 — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Risk: high
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 2 (отказ опроса CI) и 3; «Откуда», «Трение
 инструментов»; «Ticket-ы», 06; «Риски» («guard пропускает больше», «Число из выборки»)
@@ -38,7 +38,7 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
 4. **`EnterWorktree`.** Matcher PreToolUse в `harness/hooks/hooks.json` дополняется `EnterWorktree`. Subagent, чей cwd —
    уже worktree `.claude/worktrees/…` или корень репозитория, получает отказ со следующим шагом: «You were launched in
    your own worktree <path> (isolation "worktree"); work there» или «A subagent at the repository root cannot enter a
-   worktree; report it — the orchestrator launches you with isolation "worktree"». Главная Session проходит. Ticket 03
+   worktree; report it — the orchestrator launches you with isolation "worktree"». Главная Session проходит. Ticket 02
    убрал сам совет вызывать `EnterWorktree`; этот отказ ловит остаток.
 5. **Опрос CI implementer-ом** (решение 2): `worfy:implementer` / `worfy-implementer` (по `agent_id`, как раздел 4,
    worfy-harness-guarantees 03) — отказ на `gh run watch` и на цикл `until`/`while`/`for`, в теле которого `gh pr
@@ -78,6 +78,6 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
 - [ ] Mutation testing reviewer-а: снятие каждого нового правила пропуска и каждого нового отказа краснит test.
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
-- [ ] Отказы guard на 1000 tool-вызовов Subagent-ов после merge — Ticket 09 (цель ≤ 5, база 26).
+- [ ] Отказы guard на 1000 tool-вызовов Subagent-ов после merge — Ticket 10 (цель ≤ 5, база 26).
 
 ## Итог

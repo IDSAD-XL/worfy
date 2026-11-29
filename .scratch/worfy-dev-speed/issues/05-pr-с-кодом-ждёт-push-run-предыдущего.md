@@ -1,0 +1,56 @@
+# 05: Следующий PR с кодом ждёт, пока push run предыдущего пройдёт `lint-typecheck` и `linux-tests`
+
+Type: task
+Status: open
+Blocked by: нет — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
+Risk: high
+Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 11 (Q2 (б)); «Откуда», «Красный `main`»; «Ticket-ы», 05;
+«Риски» («Пауза на push run режет число merge-ей»)
+
+Кто: агент. Глубина ревью — `high`, затем max-review (`Risk: high`: `land`). Платформенный PR (скрипт Harness): Windows
+verdict до merge. Общий файл `harness/bin/land` с Ticket-ом 04: Wave после него.
+
+## Что сделать
+
+55 эпизодов красного `main` за месяц, около 15 % времени; красный виден через 0,5–2,5 h, потому что push-run с кодом
+идёт медиану 37 min. За это время вливаются следующие PR: 2026-11-28 — 5 merge-ей с кодом за 40 min, все красные.
+`land` сейчас держит PR с кодом, только пока последний push-run с вердиктом красный; run в работе он пропускает
+(шапка `harness/bin/land`: «A run still queued or in progress is passed over (no merge waits the length of a push
+run)»).
+
+1. **Стадия unit + contract.** Push-run с кодом на `main` в работе: `land` читает его job-ы (`gh api
+   repos/{owner}/{repo}/actions/runs/<id>/jobs`). Пока `lint-typecheck` и все `linux-tests (<i>/4)` не закончились, PR
+   с кодом ждёт с причиной `<branch> push run <URL> of #<PR> has not passed lint-typecheck and linux-tests yet`; оба
+   зелёные — PR вливается, остальные job-ы (macOS, Windows) run-а не ждутся; один из них красный — как красный `main`
+   сейчас (виноватый PR, 1 h на исправление, потом revert).
+2. Какие job-ы составляют стадию — поле Profile-а `workflow.main_stage_jobs` (для worfy: `lint-typecheck`, префикс
+   `linux-tests`); без поля — прежнее поведение. Поле — в `harness/profiles/README.md` и `draft.schema.json`;
+   Profile worfy (вне репозитория) — Orchestrator после merge.
+3. Не ждут: PR только с документами (`docs_only`), PR с `main_fix` (исправление красного `main` или revert виноватого),
+   push-run коммита только с документами.
+4. `--watch` повторяет проверку каждые `POLL_S` секунд, пока стадия идёт; предел ожидания одной стадии — 30 min, потом
+   `waits (unverified): stage did not finish in 30 min`.
+5. Тексты: шапка `land`, skill `epic-wave`, раздел 4 («Merge with land», абзац о красном `main`); feature page о `land`
+   (`docs/features/gate-and-github.md`); Amendment ADR-0083 — пауза до стадии unit + contract (бриф называет его).
+
+## Где в коде
+
+- `harness/bin/land` (шапка `:1-205`, `mainGreen` `:626`, `mainAllows` `:706`, `markMain` `:597`)
+- `harness/bin/tests/land.test.sh`, `land-world.sh`
+- `harness/profiles/README.md`, `harness/profiles/draft.schema.json`
+- `harness/skills/epic-wave/SKILL.md` (раздел 4 `:1260`, `:1644`)
+- `docs/features/gate-and-github.md`, `docs/adr/0083-ci-ok-on-every-pr-is-the-merge-condition.md` (Amendment)
+
+## Готово, когда
+
+- [ ] `land.test.sh`: push-run в работе, `linux-tests (2/4)` ещё идёт → PR с кодом ждёт с причиной п. 1; стадия
+      зелёная, macOS ещё идёт → PR вливается; `linux-tests` красный → причина красного `main` с виноватым PR —
+      красный на старом `land`, exit 0 после.
+- [ ] `land.test.sh`: PR только с документами и PR с `main_fix` не ждут; без `workflow.main_stage_jobs` — прежнее
+      поведение; стадия дольше 30 min → `waits (unverified)` — exit 0.
+- [ ] Mutation testing reviewer-а: снятие проверки стадии и снятие исключения `main_fix` краснят test.
+- [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
+      включая Windows verdict.
+- [ ] Часы красного `main` и merge-и поверх красного push-run-а после merge — Ticket 10.
+
+## Итог

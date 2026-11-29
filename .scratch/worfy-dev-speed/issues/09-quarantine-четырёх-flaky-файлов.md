@@ -1,10 +1,10 @@
-# 08: Quarantine четырёх flaky-файлов и починка до срока
+# 09: Quarantine четырёх flaky-файлов и починка до срока
 
 Type: task
 Status: open
 Blocked by: —
 Risk: high
-Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 7; «Откуда», «Flaky test-ы»; «Ticket-ы», 08; «Риски»
+Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 7; «Откуда», «Flaky test-ы»; «Ticket-ы», 09; «Риски»
 («Quarantine прячет настоящую поломку»)
 
 Кто: агент. Глубина ревью — `high`, затем max-review (`Risk: high`: Quarantine меняет то, что держит `ci-ok`).
@@ -21,7 +21,7 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
    (`git log -- <файл>`) падения были? Test, который больше не падает после исправления, — в «Итог», без записи.
 2. **Записи Quarantine** по правилам `test/quarantine.ts` (шапка `:1-40`): одна запись `test/quarantine/<id>.json` на
    test — `runner` (vitest или playwright), `file`, `test`, `platforms`, `reason` (run-ы, job-ы, текст падения,
-   гипотезы), `owner: "worfy-dev-speed 08"`, `since` — сегодня, `until` ≤ 14 дней; объявление `quarantined('<id>')` вместо
+   гипотезы), `owner: "worfy-dev-speed 09"`, `since` — сегодня, `until` ≤ 14 дней; объявление `quarantined('<id>')` вместо
    `it`/`test`. Предел — 15 записей вида quarantine (сейчас занята одна).
 3. **Причина и исправление до `until`.** Для каждой записи — причина (timing, порядок, общий ресурс, нагрузка машины,
    окно до paint), исправление, запись снята. Timeout-ы не поднимать (единый множитель, `rules.md` Profile-а).
@@ -48,7 +48,7 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
       (`WORFY_QUARANTINE=only`, цикл с exit code каждого) и под нагрузкой полного `pnpm test`; e2e-test — зелёный на
       CI этого PR в каждом shard-е, где он идёт (локальный e2e запрещён владельцем).
 - [ ] После снятия записей: 0 падений этих test-ов в push run-ах на `main` за 14 дней — число по `gh api` в «Итог»
-      (последний PR Ticket-а) или в Ticket 09.
+      (последний PR Ticket-а) или в Ticket 10.
 - [ ] Удалённый test (если был) — по правилу проекта, покрытие названо; ни одной записи этих файлов после `until`.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head каждого PR, включая Windows verdict.
 
