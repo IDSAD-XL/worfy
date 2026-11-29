@@ -47,8 +47,8 @@ Code: `harness/agents/implementer.md:135-140` · key lines: 135, 137, 138
    each, not the whole `commands.test`; the runs go into the report's `commands`. Before the PR, one
    bare gate fast: `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`. It
    runs lint, typecheck and tests itself: no separate `<commands.verify>`, and no second gate run
-   after a green one — again only after fixing a red gate. Filter output only under
-   `set -o pipefail`. Environment requirements — `commands.requires`. A red check is your work, not an obstacle: do not get around it.
+   after a green one — again only after fixing a red gate. Filter only under `set -o pipefail`.
+   Environment requirements — `commands.requires`. A red check is your work, not an obstacle: do not get around it.
 ```
 
 - Что делает: во время работы — test-ы затронутых модулей; перед PR — один gate fast; повтор только после красного.
@@ -56,8 +56,9 @@ Code: `harness/agents/implementer.md:135-140` · key lines: 135, 137, 138
   из ticket-а.
 - Без него: каждый implementer гоняет lint, typecheck и test дважды.
 - Требование: [Что сделать, п. 1](../issues/02-implementer-заканчивает-на-открытом-pr.md#что-сделать)
-- Риски и пробелы test-ов: проект, который gate не покрывает, теперь описан только общими правилами («the verdict comes
-  from the profile's commands.verify»): текст в definition ужат под порог `bin/start-context` в 15 000 tokens.
+- Риски и пробелы test-ов: проект, который gate не покрывает, описан в `implementer-gate-codes.md` (там
+  `commands.verify` — один раз, bare): текст definition ужат под порог `bin/start-context` в 15 000 tokens. Тот же
+  один gate сказан в step 6 `ship-ticket` и в рецепте Temporary HOME; каждое правило держит свой test.
 
 ## 4. Финиш — открытый PR без чтения CI
 
@@ -89,7 +90,7 @@ comes back to you, or to a fresh implementer, as a rework brief (`Rework: <epic>
 
 ## 5. Красный CI — тому же implementer-у в пределах 1 h
 
-Code: `harness/skills/epic-wave/SKILL.md:873-884` · key lines: 874, 877, 878, 882
+Code: `harness/skills/epic-wave/SKILL.md:875-886` · key lines: 876, 879, 880, 884
 
 ```md
 `REJECTED` (except `REJECTED: gate 3 …` — see above) gets exactly one rework round (the exception is
@@ -114,6 +115,10 @@ implementer always gets a new agent.
 
 ## 6. Что сознательно не меняли
 
+Case eval `ship-ticket-pr-green-ci` не покрывает п. 3 «Готово, когда»: в нём нет implementer-а, PR и CI. Почему и что
+нужно для покрытия — в «Итог» ticket-а.
+
+
 Правило 1 h действует и для круга после `REJECTED`, не только после красного CI: причина окна 5 min (cache 5 min)
 для implementer-а с `cacheTtl: 1h` не держится. Шаг 6 `ship-ticket` для main session не тронут: verify и gate там
 остаются.
@@ -121,14 +126,14 @@ implementer always gets a new agent.
 ## 7. Как проверено
 
 `bash harness/bin/tests/agents-text.test.sh` и `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` на текстах
-`origin/main` — exit 1, на ветке — exit 0. `skill-blocks`, `start-context`, `plugin-neutral` — exit 0. gate fast — exit 0.
+`origin/main` — exit 1, на ветке — exit 0. 28 mutant-ов новых правил — все красные в `agents-text.test.sh`. `skill-blocks`, `start-context`, `plugin-neutral` — exit 0. gate fast — exit 0.
 `pnpm eval:harness -- --dry-run --case ship-ticket-pr-green-ci` — exit 0.
 
 ## Проверить себя
 
 1. Почему окно `SendMessage` — 1 h, а не 5 min?
    - Ответ: implementer держит prompt cache 1 h (`cacheTtl: 1h`); пока cache жив, продолжение дешевле свежего агента.
-   - Строки: `harness/skills/epic-wave/SKILL.md:873-884`
+   - Строки: `harness/skills/epic-wave/SKILL.md:875-886`
 2. Что implementer делает после открытия PR, если `mergeStateStatus` — `DIRTY`?
    - Ответ: rebase на base и push с lease; CI он не читает и не ждёт.
    - Строки: `harness/skills/ship-ticket/implementer-finish.md:34-45`
