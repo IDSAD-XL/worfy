@@ -1,5 +1,10 @@
 # ship-ticket, step 2: where to work
 
+**An implementer launched in its own tree** — the brief has the line `Worktree: your launch tree
+(isolation "worktree") — …`: stay in that launch tree and skip the paragraph `parallel: worktrees` below. No second
+tree from `F worktree.implementer`, no `EnterWorktree` (Claude Code refuses it to a subagent started
+at the repository root); run the brief's `git checkout -b <branch> <base>` there.
+
 **`parallel: worktrees`.** Work from your own worktree from the first minute (`F worktree.implementer`,
 where `<branch>` = `F tickets.branch` (Silent mode: the branch `step-2-silent-branch.md` named), `<ticket-name>` = `<NN>-<slug>`, and `<epic>`, `<NN>`, `<slug>`
 in the templates come from the ticket; root `F worktree.root`, base `F worktree.base`): the checkout

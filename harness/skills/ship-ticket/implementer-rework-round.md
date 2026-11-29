@@ -6,7 +6,11 @@ list. Cover every new behaviour of the rework with a test and make sure it goes 
 that change (the mutant lives in your own tree; restore from a copy, not with `git checkout`). In
 asynchronous code (watcher, debounce, timers, IPC) think through the races before the report: an
 event between two `await`s, a file deleted while it is read, a reply after close. Every race is a
-test or a line in `not_verified`. A rework brief names the branch of the first round, and the
+test or a line in `not_verified`. **The same round in a live agent:** a rework brief that reaches
+you through `SendMessage` (`Rework: <epic>/<NN>, round <n> (red CI)` after a red CI, while your last
+report is less than 1 h old) finds your tree as you left it — work there, on the same branch: rebase
+onto the base, fix the `Findings`, run step 5 again and push to the same branch with a lease; do not
+create or enter another tree. A rework brief that starts a new agent names the branch of the first round, and the
 orchestrator launches you with `isolation: "worktree"`: your working directory is already a fresh
 tree of your own, the previous round's tree is removed. Never call `EnterWorktree` — it refuses a
 subagent started at the repository root, by `path` and by `name` — and do not create another tree.

@@ -544,17 +544,28 @@ STEP6="$(printf '%s\n' "$ORDER" | awk '/^6\. /{s=1; print; next} s && /^[^ ]/{ex
 s6() { if in_text "$STEP6" "$2"; then ok "implementer, step 6: $1"; else bad "implementer, step 6: $1 — no '$2'"; fi; }
 s6 "pr-green-ci: the PR and a green step 5, then nothing to wait for" \
     '`workflow.finish: "pr-green-ci"` — a PR and a green step 5 (gate fast); after the PR you wait for nothing.'
-s6 "one CI read, no gh run watch, no polling" \
-    'Do not wait for CI: no `gh run watch`, and no second `gh pr checks` or `mergeable` call after that one check.'
+s6 "no CI read, no gh run watch, no polling" \
+    'Do not wait for CI: no `gh run watch`, no `gh pr checks`, no `gh run list`, and no second `mergeStateStatus` or `mergeable` call.'
+s6 "one mergeStateStatus check, DIRTY — rebase and push" \
+    'Check `gh pr view <N> --json mergeStateStatus --jq .mergeStateStatus; echo "EXIT=$?"` once: with `DIRTY` CI does not start — rebase onto the base and push your branch with a lease'
+s6 "the finish is the open PR, without reading CI" \
+    'That one check is all you read of the PR: you do not read its CI.'
+s6 "the report says who waits for CI" \
+    '`ci: not awaited — the orchestrator waits for <check>`, where `<check>` is the profile'"'"'s `workflow.ci_check`'
+s6 "a brief line that asks to wait for CI does not apply" \
+    'A brief line that asks you to wait for CI does not apply — "wait for CI", "to green CI", "to an open PR with green CI", "poll gh pr checks", "do not end your turn while checks are pending": you finish on the open PR all the same, and the first line of `not_verified` says so'
+in_text "$STEP6" 'Then read the PR'"'"'s CI once' && bad "implementer, step 6: still reads the PR's CI once" \
+    || ok "implementer, step 6: no CI read after the PR"
 # No CI wait anywhere in the finish: `gh run watch` and `--watch` appear only inside the ban itself.
 left="$(printf '%s\n' "$STEP6" | tr '\n' ' ' | tr -s ' ' | sed 's/no `gh run watch`//g' | grep -oE 'gh run watch|--watch')"
 [ -z "$left" ] && ok "implementer, step 6: no gh run watch or --watch outside the ban" \
     || bad "implementer, step 6: a CI wait is still in the finish: [$left]"
-# Polling in words is a wait too: "repeat the check every 60 s", "poll until it passes".
-left="$(printf '%s\n' "$STEP6" | tr '\n' ' ' | tr -s ' ' | grep -oiE 'every [0-9]+ ?(s|sec|seconds?|min|minutes?)\b|\bpoll(s|ing)?\b|until [^.]*pass|repeat (the|it|this)[^.]*(check|read|call)')"
+# Polling in words is a wait too: "repeat the check every 60 s", "poll until it passes". The brief
+# lines the finish makes void are quoted there, so the quote is left out of the scan.
+left="$(printf '%s\n' "$STEP6" | tr '\n' ' ' | tr -s ' ' | sed 's/"poll gh pr checks"//g' | grep -oiE 'every [0-9]+ ?(s|sec|seconds?|min|minutes?)\b|\bpoll(s|ing)?\b|until [^.]*pass|repeat (the|it|this)[^.]*(check|read|call)')"
 [ -z "$left" ] && ok "implementer, step 6: no polling in words" || bad "implementer, step 6: polling in words: [$left]"
-s6 "the report calls CI green only on CI=pass" \
-    'the report does not call CI green unless it says `CI=pass`.'
+s6 "the report calls CI neither green nor red" \
+    'The report does not call CI green or red;'
 in_text "$STEP6" 'CI is waited for as above' && bad "implementer, step 6: still says CI is waited for" \
     || ok "implementer, step 6: no 'CI is waited for'"
 # Steps 1–8 of skill ship-ticket are the implementer's steps too, and step 8 waits for CI: the finish says that wait is not the implementer's.
@@ -562,7 +573,7 @@ s6 "the CI wait of ship-ticket step 8 is not the implementer's" \
     'The CI wait of skill `/worfy:ship-ticket`, step 8, is the main session'"'"'s and the orchestrator'"'"'s, not yours.'
 
 STEP8_TEXT="$(cat "$ROOT/skills/ship-ticket/step-8-pr-and-ci.md")"
-in_text "$STEP8_TEXT" 'An implementer agent (`worfy:implementer`) does not wait here: its finish is the PR, one read of its CI and its report' \
+in_text "$STEP8_TEXT" 'An implementer agent (`worfy:implementer`) reads no CI and does not wait here: its finish is the PR, one `mergeStateStatus` check and its report, without reading CI' \
     && ok "ship-ticket step 8: the CI wait is not the implementer's" || bad "ship-ticket step 8: no line that the implementer does not wait for CI"
 in_text "$(cat "$ROOT/skills/epic-wave/SKILL.md")" 'The implementer does not wait for CI: after its report the orchestrator waits for the project'"'"'s final CI check (for example `ci-ok`) on the PR head, the Pipeline stage `ci`.' \
     && ok "epic-wave: the orchestrator waits for CI after the implementer's report" || bad "epic-wave: no line that the orchestrator waits for CI after the implementer's report"
@@ -579,7 +590,7 @@ grep -F 'skills/ship-ticket/implementer-finish.md` at this step' "$RAW_IM" | gre
 EW3="$(awk '/^## 3\. /{s=1} s && /^## 4\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
 in_text "$EW3" '**First the CI of the head.** With `pr-green-ci` and `agent-review` after `ci` the orchestrator waits for CI on the PR head with the CI wait block of section 4 before `review pending` and the verifier' \
     && ok "epic-wave section 3: the CI of the head is waited for before the verifier" || bad "epic-wave section 3: no wait for the head's CI before the verifier"
-in_text "$EW3" 'Red CI goes to a rework round (below) or to the project'"'"'s quarantine rule, without a verifier.' \
+in_text "$EW3" 'Red CI goes to a rework round (below) or to the project'"'"'s quarantine rule, without a verifier:' \
     && ok "epic-wave section 3: red CI — a rework round or the quarantine rule" || bad "epic-wave section 3: red CI lost the quarantine rule"
 in_text "$EW3" 'With `F workflow.ci` `batch` this step does not exist.' \
     && ok "epic-wave section 3: no CI wait with batch" || bad "epic-wave section 3: the CI wait does not leave out batch"
@@ -589,6 +600,112 @@ first_wait="$(printf '%s\n' "$EW3" | grep -nF '**First the CI of the head.**' | 
 first_verifier="$(printf '%s\n' "$EW3" | grep -nF 'For every returned report' | head -n 1 | cut -d: -f1)"
 [ -n "$first_wait" ] && [ -n "$first_verifier" ] && [ "$first_wait" -lt "$first_verifier" ] \
     && ok "epic-wave section 3: the CI wait comes before the verifier" || bad "epic-wave section 3: the CI wait [$first_wait] is not before the verifier [$first_verifier]"
+
+# --- 11b2. implementer: tests of the touched modules, one gate fast, its launch tree ------------
+# 1636 gate runs over 686 implementers: step 5 ran commands.verify and then the gate, which runs the same
+# lint, typecheck and tests. The implementer runs the touched modules' tests while it works and one gate
+# before the PR; the orchestrator launches it in an isolation tree, where EnterWorktree is refused.
+STEP5_FLAT="$(printf '%s\n' "$STEP5" | tr '\n' ' ' | tr -s ' ')"
+s5b() { if in_text "$STEP5" "$2"; then ok "implementer, step 5: $1"; else bad "implementer, step 5: $1 — no '$2'"; fi; }
+s5b "the unit and contract tests of the touched modules while it works, not the whole suite" \
+    'While you work, run the unit and contract tests of the modules you touch — every test file of each, not the whole `commands.test`; the runs go into the report'"'"'s `commands`.'
+s5b "one gate fast before the PR" \
+    'Before the PR, one bare gate fast: `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"`.'
+s5b "no separate commands.verify, no second gate after a green one" \
+    'It runs lint, typecheck and tests itself: no separate `<commands.verify>`, and no second gate run after a green one — again only after fixing a red gate.'
+[[ "$STEP5_FLAT" != *'A bare check with the exit code: `<commands.verify>; echo "EXIT=$?"`, then'* ]] \
+    && ok "implementer, step 5: the old verify-then-gate pair is gone" || bad "implementer, step 5: still runs commands.verify and then the gate"
+WHERE="$(awk '/^## Where to work/{s=1; next} s && /^## /{exit} s' "$AGENTS/implementer.md" | tr '\n' ' ' | tr -s ' ')"
+in_text "$WHERE" 'The orchestrator launches you with `isolation: "worktree"` in every round: your working directory is a fresh tree of your own, as the brief'"'"'s `Worktree:` line says' \
+    && ok "implementer: the first round starts in its isolation tree" || bad "implementer: no isolation tree for the first round"
+in_text "$WHERE" 'Never call `EnterWorktree`: Claude Code refuses it to a subagent started at the repository root.' \
+    && ok "implementer: EnterWorktree is never called in the launch tree" || bad "implementer: no ban on EnterWorktree in the launch tree"
+in_text "$WHERE" 'The branch is `tickets.branch`, never a tree of `worktree.implementer`.' \
+    && ok "implementer: worktree.implementer makes no tree in the launch tree" || bad "implementer: worktree.implementer still makes the tree"
+in_text "$WHERE" 'Refused (it, or an Edit there) — stop, no way around through python, sed or a heredoc in Bash: the first line of `not_verified`, and report.' \
+    && ok "implementer: a refused EnterWorktree without isolation is a stop" || bad "implementer: no stop on a refused EnterWorktree"
+
+# --- 11b3. epic-wave sections 2 and 3: no CI in the brief, one background wait, the same implementer --
+EW_ALL="$(cat "$ROOT/skills/epic-wave/SKILL.md")"
+EW2="$(awk '/^## 2\. /{s=1} s && /^## 3\. /{exit} s' "$ROOT/skills/epic-wave/SKILL.md")"
+ew2() { if in_text "$EW2" "$2"; then ok "epic-wave section 2: $1"; else bad "epic-wave section 2: $1 — no '$2'"; fi; }
+ew3() { if in_text "$EW3" "$2"; then ok "epic-wave section 3: $1"; else bad "epic-wave section 3: $1 — no '$2'"; fi; }
+ew2 "the brief does not ask to wait for CI" \
+    '**The brief does not ask for CI.** No brief line tells the implementer to wait for CI or to finish "with green CI"'
+ew2 "the brief promises no e2e result; e2e comes in a rework round" \
+    'The brief promises no e2e or CI result either: the implementer sees the e2e and the CI of its PR only in a rework round (section 3)'
+ew2 "the first round starts with isolation worktree" \
+    'the orchestrator launches every implementer, the first round too, with the Agent parameter `isolation: "worktree"`'
+ew2 "the brief's first line names the launch tree" \
+    'The brief'"'"'s first line names that tree and the branch: `Worktree: your launch tree (isolation "worktree") — git checkout -b <branch> <base>`'
+first_brief="$(printf '%s\n' "$EW2" | awk '/^```$/{if (b) exit; b=1; next} b' | head -n 1)"
+[ "$first_brief" = 'Worktree: your launch tree (isolation "worktree") — git checkout -b <branch> <base>' ] \
+    && ok "epic-wave section 2: the brief template starts with the Worktree line" || bad "epic-wave section 2: the brief starts with [$first_brief]"
+printf '%s\n' "$EW2" | grep -qF 'Worktree: <F worktree.implementer>' \
+    && bad "epic-wave section 2: the brief still makes the tree by worktree.implementer" || ok "epic-wave section 2: no worktree.implementer tree in the brief"
+ew3 "one background command per PR waits for CI, with a notification" \
+    'The wait is one background command per PR — the CI wait block of section 4, started with `run_in_background: true` — so its end arrives as a notification and the orchestrator does not poll in between.'
+ew3 "land --watch is not the CI wait before the verifier" \
+    'Not `land --watch`: `land` takes only a `VERIFIED` PR at its verified head, and this wait comes before the verifier.'
+ew3 "red CI: infra rerun, quarantine, else a rework round with the failing job" \
+    'a failure of the infrastructure (a download, a GitHub error, no failing test) gets the one rerun the project'"'"'s rules allow; a flaky test goes by the quarantine rule the project names for it; any other red goes to a rework round with the brief `Rework: <epic>/<NN>, round <n> (red CI)` — the failing job, the names of the failing tests and at most 40 lines of its log.'
+ew3 "a rework round goes to the same implementer through SendMessage within 1 h" \
+    'goes through `SendMessage` to the same implementer when its last report came less than 1 h before this brief'
+ew3 "older or unknown — a fresh implementer" \
+    'Older, or a report time you do not know — a new agent `worfy:implementer` with the rework brief below, on the same branch'
+ew3 "SendMessage only to agents of the Agent tool, never to a Workflow agent" \
+    'The rule holds only for agents of the Agent tool: `SendMessage` to an agent of a Workflow starts a second copy of it'
+in_text "$EW_ALL" 'less than 5 min before this brief' && bad "epic-wave: the 5 min SendMessage window is still there" \
+    || ok "epic-wave: no 5 min SendMessage window"
+grep -qF 'cacheTtl: 1h' "$ROOT/agents/implementer.md" && ok "implementer.md: the 1 h window is the agent's cache TTL" \
+    || bad "implementer.md: no cacheTtl: 1h behind the 1 h window"
+RW_TEXT="$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")"
+in_text "$RW_TEXT" 'a rework brief that reaches you through `SendMessage` (`Rework: <epic>/<NN>, round <n> (red CI)` after a red CI, while your last report is less than 1 h old) finds your tree as you left it — work there, on the same branch' \
+    && ok "rework round: a live agent works on in its own tree and branch" || bad "rework round: no rule for a rework brief through SendMessage"
+
+# --- 11b4. The rules of review round 1 of the change, each pinned by its own sentence ----------
+# A sentence a mutant can drop without a red test is a rule nobody checks (review of worfy-dev-speed 02).
+pin() { # pin <name> <file> <literal sentence>; the file's line breaks read as spaces
+    if in_text "$(cat "$2")" "$3"; then ok "pin: $1"; else bad "pin: $1 — no '$3' in $2"; fi
+}
+IMF="$AGENTS/implementer.md"; STS="$ROOT/skills/ship-ticket"; EWF="$ROOT/skills/epic-wave/SKILL.md"
+pin "implementer: the launch tree is clean before the first edit" "$IMF" 'Before the first edit `git status --porcelain` prints nothing.'
+pin "implementer: a launch directory without isolation is someone else's" "$IMF" 'A launch directory without isolation is someone else'"'"'s tree, whatever `worktree-lock status` says.'
+pin "implementer: the first-round Worktree form and its base" "$IMF" '(`git checkout -b <branch> <base>`, `<base>` = `worktree.base`; a rework round: `implementer-rework-round.md`)'
+pin "implementer: profile -C takes the Repository: line" "$IMF" 'If the brief names a repository (line `Repository:`), run `${CLAUDE_PLUGIN_ROOT}/bin/profile -C <that path>`'
+pin "report: a brief line that asked to wait for CI is a false premise" "$STS/implementer-report.md" 'the first line is a false premise of the brief, if there was one (a brief line that asked you to wait for CI is one).'
+pin "report: with pr-green-ci not_verified carries the ci line" "$STS/implementer-report.md" 'With `pr-green-ci` it also carries the line `ci: not awaited — the orchestrator waits for <check>` of the finish (`implementer-finish.md`): CI is not yours to wait for, and the line says who waits.'
+pin "finish: the final CI check when the profile names none" "$STS/implementer-finish.md" '`workflow.ci_check` (worfy: `ci-ok`), or `the final CI check` when the profile names none.'
+pin "finish: the brief-line answer names who waits" "$STS/implementer-finish.md" '`brief asked to wait for CI: not done, the orchestrator waits for <check>`.'
+pin "rework round: a live agent works on in its tree" "$STS/implementer-rework-round.md" 'finds your tree as you left it — work there, on the same branch: rebase onto the base, fix the `Findings`, run step 5 again and push to the same branch with a lease; do not create or enter another tree.'
+pin "rework round: a new agent's brief names the first round's branch" "$STS/implementer-rework-round.md" 'A rework brief that starts a new agent names the branch of the first round, and the orchestrator launches you with `isolation: "worktree"`'
+pin "step 2: a launch tree stays the tree" "$STS/step-2-worktree.md" 'stay in that launch tree and skip the paragraph `parallel: worktrees` below. No second tree from `F worktree.implementer`, no `EnterWorktree`'
+pin "gate codes: nothing ran is a project the gate does not cover" "$STS/implementer-gate-codes.md" 'or exit 0 with `[gate] nothing ran (…)` — gets the check of `commands.verify`'
+pin "epic-wave resume: a worktree without a PR is a rework round" "$EWF" 'before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live, else a fresh agent with `isolation: "worktree"`'
+grep -qx 'max: 0' "$ROOT/evals/ship-ticket-pr-green-ci/graders/no-checks-loop.md" \
+    && ok "pin: the no-checks-loop grader allows no CI read (max: 0)" || bad "pin: the no-checks-loop grader is not max: 0"
+pin "ship-ticket step 6: an implementer runs only its own step 5" "$STS/SKILL.md" 'An implementer agent runs only its own step 5: one gate fast.'
+pin "ship-ticket step 2 pointer: an implementer's tree is its launch tree" "$STS/SKILL.md" 'all work is in your own worktree (an implementer: its launch tree)'
+pin "temporary HOME: an implementer runs only the gate line" "$STS/implementer-temporary-home.md" 'You run only its gate line, one gate fast (your definition, step 5); its `<commands.verify>` line is only for a project the gate does not cover:'
+pin "gate codes: commands.verify where the gate does not cover the project" "$STS/implementer-gate-codes.md" 'gets the check of `commands.verify` instead: `<commands.verify>; echo "EXIT=$?"`, bare, once.'
+pin "step 8: the implementer line comes before the CI read" "$STS/step-8-pr-and-ci.md" 'The CI read and the wait below are the orchestrator'"'"'s (or the main session'"'"'s, without one). CI is the PR'"'"'s checks'
+pin "epic-wave: the Worktree line's base and branch" "$EWF" '# <base> = <F worktree.base>; <branch> = <F tickets.branch>, its <epic>, <NN> from the ticket'
+pin "epic-wave: only the branch name from worktree.implementer" "$EWF" 'When only the profile command `F worktree.implementer` names the branch, the brief takes the branch name from it, never its path or its `git worktree add`.'
+pin "epic-wave: the agent never calls EnterWorktree" "$EWF" 'and the agent never calls `EnterWorktree` — Claude Code refuses that tool to a subagent started at the repository root.'
+pin "epic-wave: the recipe runs only the gate for an implementer" "$EWF" 'an implementer only the gate line, one gate fast (its definition, step 5), and `<F commands.verify>` only for a project the gate does not cover:'
+pin "epic-wave: the verifier finds the tree by its branch" "$EWF" '# the tree with <branch> checked out (git worktree list) or <repo>'
+pin "epic-wave: a first round's isolation branch is deleted too" "$EWF" 'delete it too (`git branch -D worktree-agent-<id>`); a first round'"'"'s tree (section 2) the same.'
+pin "epic-wave: resume finds a tree by its branch" "$EWF" 'git worktree list | grep -F "[<epic>/" # parallel: worktrees: a tree by its branch, not its folder'
+RB="$(awk '/^\*\*The rework brief\*\*/{p=1} p && /^```$/{if (b) exit; b=1; next} p && b' "$EWF")"
+printf '%s\n' "$RB" | grep -qxF 'Rework: <epic>/<NN>, round <n>        # after a red CI: round <n> (red CI)' \
+    && ok "pin: the rework brief names the red CI round" || bad "pin: the rework brief lost '(red CI)'"
+printf '%s\n' "$RB" | grep -qxF '                          # SendMessage to the same implementer: "your tree as you left it"' \
+    && ok "pin: the rework brief's Worktree line for a live agent" || bad "pin: the rework brief lost the SendMessage Worktree comment"
+printf '%s\n' "$RB" | grep -A1 -F '# red CI: the failing job, the names of its failing tests,' | grep -qF '#   at most 40 lines of its log' \
+    && ok "pin: the rework brief's Findings for a red CI" || bad "pin: the rework brief lost the red CI Findings"
+in_text "$(cat "$EWF")" 'an implementer subagent edits only in a tree it entered with' \
+    && bad "pin: epic-wave still says an implementer edits only in a tree it entered with EnterWorktree" \
+    || ok "pin: no 'tree it entered with EnterWorktree' for an implementer"
 
 # --- 11c. epic-wave: a deferred e2e run is not green ------------------------------------------
 # The deferred line lives in not_verified (11a); the verifier of skill epic-wave checks the report by

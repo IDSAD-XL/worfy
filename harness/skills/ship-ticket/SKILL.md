@@ -136,7 +136,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-2-preflight.md` right after 
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-2-silent-branch.md` in Silent mode, before the worktree: it names the branch by the change and records it in the ticket (several `Repo:` lines: one name in each).
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-2-worktree.md` now, before step 3: with `parallel: worktrees` all work is in your own worktree, entered with `EnterWorktree`; with `single`, in the main checkout.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-2-worktree.md` now, before step 3: with `parallel: worktrees` all work is in your own worktree (an implementer: its launch tree); with `single`, in the main checkout.
 
 ## 3. Take numbers before the content
 
@@ -170,6 +170,8 @@ no page edit.
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-5-source.md` only to maintain this step: it holds the source of its rules and their licence.
 
 ## 6. Checks — bare, with the exit code
+
+An implementer agent runs only its own step 5: one gate fast.
 
 ```bash
 <F commands.verify>; echo "EXIT=$?"

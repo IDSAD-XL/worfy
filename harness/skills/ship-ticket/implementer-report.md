@@ -3,7 +3,9 @@
 `pr` is the PR number. Fields the project does not have (`pr` with `local-green`, `worktree` with
 `single`) are `null`, not omitted.
 `not_verified` — only real gaps: what is not verified and why; the first line is a false premise of
-the brief, if there was one. Things noticed outside the ticket do not go there — they go to
+the brief, if there was one (a brief line that asked you to wait for CI is one). With `pr-green-ci`
+it also carries the line `ci: not awaited — the orchestrator waits for <check>` of the finish
+(`implementer-finish.md`): CI is not yours to wait for, and the line says who waits. Things noticed outside the ticket do not go there — they go to
 `out_of_scope` (empty — `[]`).
 `sign_in_needed` — the Browser checks that did not run for want of a sign-in, one entry per role or
 profile in exactly one of the two forms of `implementer-browser-checks.md`; `[]` when every
