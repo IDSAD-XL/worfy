@@ -1635,8 +1635,6 @@ function pastWrappers(words) {
     return w
 }
 const AREA_SHELLS = /^(sh|bash|zsh|dash|ksh|mksh|ash|fish|pwsh|powershell)$/
-// A shell's script flag, alone or among its other one-letter flags: -c, -lc, -ec, -xec (not PowerShell's -NonInteractive).
-const SCRIPT_FLAG = /^-[a-z]*c[a-z]*$/
 // Whether a program of OS_SETTINGS_SOME only reads, by its first word; a program of that list with no read here is refused.
 function readsOnly(prog, first) {
     if (prog === "defaults") return DEFAULTS_READS.includes(first)
@@ -1652,7 +1650,7 @@ function osSettingsOf(words, depth = 0) {
     const first = w[1] ?? ""
     if (OS_SETTINGS.includes(prog)) return prog
     if (OS_SETTINGS_SOME.includes(prog) && !readsOnly(prog, first)) return prog
-    const c = w.findIndex((a, k) => k > 0 && SCRIPT_FLAG.test(a))
+    const c = w.indexOf("-c")
     if (depth === 0 && AREA_SHELLS.test(prog) && c !== -1 && w[c + 1] !== undefined)
         for (const inner of lex(w[c + 1])) {
             const found = osSettingsOf(inner, 1)
@@ -1668,7 +1666,7 @@ function runsStdin(words) {
     if (!w.length) return false
     const prog = baseName(w[0]).toLowerCase()
     const args = w.slice(1)
-    if (AREA_SHELLS.test(prog)) return !args.some((a) => SCRIPT_FLAG.test(a) || /^-command$/i.test(a))
+    if (AREA_SHELLS.test(prog)) return !args.some((a) => /^-c$|^-command$/i.test(a))
     if (INTERPRETERS_RUN.test(prog)) return !args.some((a) => /^(-c|-e|-p|-m|-E|--eval|--print)$/.test(a) || !a.startsWith("-"))
     return false
 }

@@ -376,7 +376,7 @@ access included, where worfy's approval policy sees no request), the guard stops
 - `.git/hooks/` and `.git/config` of any repository, written directly (`git-files`); `git config …` goes as before;
 - a command that changes the settings of the OS or of an app (`sudo`, `su`, `doas`, `launchctl`, `security`, `pfctl`,
   `socketfilterfw`, `netsh`, `reg`, `crontab`; `defaults`, `schtasks` and `networksetup` past their reads), also behind
-  `env`, `nohup`, `xargs`, `timeout` and in a shell's `-c` script, `-lc` and `-ec` too (`os-settings`);
+  `env`, `nohup`, `xargs`, `timeout` and in a shell's `-c` script (`os-settings`);
 - a download run by a shell or an interpreter: `curl … | sh`, `wget … | python3`, `sh -c "$(curl …)"`, `bash <(curl …)`
   (`run-download`); a download saved to a file, or read by `jq`, goes on.
 

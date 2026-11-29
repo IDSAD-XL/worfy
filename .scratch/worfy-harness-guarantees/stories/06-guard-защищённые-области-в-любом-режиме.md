@@ -76,7 +76,7 @@ const refuseArea = (what, rule) => {
 
 ## 4. Раздел 5: цели записи, `.git`, команды
 
-Code: `harness/hooks/guard.mjs:1692-1716` · key lines: 1696, 1697, 1699, 1702, 1704, 1712, 1715
+Code: `harness/hooks/guard.mjs:1690-1714` · key lines: 1694, 1695, 1697, 1700, 1702, 1710, 1713
 
 ```js
 function protectedSection() {
@@ -119,7 +119,7 @@ function protectedSection() {
 
 ## 5. Сбой пропускает, `ask` ждёт раздел 3
 
-Code: `harness/hooks/guard.mjs:1719-1730` · key lines: 1721, 1724, 1726, 1727
+Code: `harness/hooks/guard.mjs:1717-1728` · key lines: 1719, 1722, 1724, 1725
 
 ```js
 // as bad as one that misses.
@@ -204,7 +204,7 @@ Code: `test/contract/guard-policy-parity.test.ts:212-226` · key lines: 216, 223
 
 - `bash harness/hooks/tests/guard-areas.test.sh` — exit 1 на старом guard-е (126 из 170 красные), exit 0 после (198 из 198
   после раунда review: ссылка и `..`, `-c` script, обёртки, `curl -o`, `tar -C`, реальные пути областей; мутант каждой
-  правки раунда краснит от 1 до 4 case-ов; раунд 2 — 224 из 224: открытые места по реальному пути, `-lc`, `ln` к
+  правки раунда краснит от 1 до 4 case-ов; раунд 2 — 224 из 224: открытые места по реальному пути, `ln` к
   области, `curl --output-dir`, `wget -P`, `unzip -d`).
 - `guard-verification`, `guard-silent`, `rules-hooks`, `calls`, `session-hooks` — exit 0.
 - `test/contract/guard-policy-parity.test.ts`, `test/contract/harness-guarantees.test.ts` (case-ы 7 и 8 на binary SDK со
@@ -223,7 +223,7 @@ Code: `test/contract/guard-policy-parity.test.ts:212-226` · key lines: 216, 223
    - Строки: `harness/lib/protected-areas.cjs:152-162`
 3. Почему `ask` выдаётся только в конце скрипта?
    - Ответ: отказ раздела 3 (следы Silent mode) должен победить вопрос, иначе разрешённый вызов прошёл бы без проверки.
-   - Строки: `harness/hooks/guard.mjs:1724-1729`
+   - Строки: `harness/hooks/guard.mjs:1722-1727`
 4. Почему `echo x > /tmp/L/../settings.json` отказан, если `/tmp/L` — ссылка на `~/.claude/plugins`?
    - Ответ: система идёт по ссылке раньше `..`, так что файл — `~/.claude/settings.json`; `kernelPath` читает путь так же.
-   - Строки: `harness/hooks/guard.mjs:1702-1704`
+   - Строки: `harness/hooks/guard.mjs:1700-1702`
