@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-11-29T10:26Z
+PR: #2414
 Branch: worfy-dev-speed/06
 Blocked by: 02 — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Risk: high
