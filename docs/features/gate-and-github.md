@@ -211,6 +211,19 @@ revert, marked `main_fix`, and a PR with documents only. When `gh` cannot read t
 `land` reruns and reverts nothing: the pause ends at the first pass that finds the newest verdict green, and the next PR
 merges then. Each reading keeps the `main-red-<key>.json` marker above.
 
+**The next code PR waits for the stage of the push run before it.** When the Profile names `workflow.main_stage_jobs`
+(worfy: `lint-typecheck` and `linux-tests`, the lint, the typecheck and the unit and contract tests on Linux), `land` also
+reads the jobs of the newest push run of code still in progress. While a job of that stage is queued or running, a PR with
+code waits with the reason `main push run <URL> of #<PR> has not passed lint-typecheck and linux-tests yet`, and
+`land --watch` asks again every 5 minutes. A job counts by its name or by its name with a matrix suffix (`linux-tests (2/4)`).
+Once every job of the stage is green or skipped the PR merges; the macOS and Windows jobs of that run are not waited for.
+A red job of the stage makes the branch red at once, as a red run does: the same reason, the same PR to blame, and the hour
+of the fix forward counted from the time that job finished. A newer run past its stage covers an older run still in it. A
+PR marked `main_fix`, a PR with documents only and the push run of a commit with documents only never wait for the stage. A
+stage not finished 30 minutes after its run started makes the PR wait as not verified, with `stage did not finish in 30 min`,
+and `--watch` stops asking. So does a list of jobs `gh` cannot read. Without the field a run in progress is passed over, as
+before. `land --check` answers by the same rule.
+
 **Drafts and verification paths.** `land` never merges a draft PR: it waits with the reason `draft`. A PR that changes a
 verification path (a file that judges work, such as a CI workflow, a Quarantine file or a Harness hook; the list is the
 Profile's `verification.paths` on top of the defaults) merges only when the trail of its Ticket names that path. A submodule
@@ -356,7 +369,7 @@ not the PR.
 | The fields "Gate fast" and "Gate full" | `src/renderer/projects/ConnectProject.tsx` |
 | The e2e lock as the Stage reads it | `src/main/workflow/stages.ts`, `src/shared/workflow/pipeline.ts` |
 | The registry entry of the Demo project | `src/main/getting-started/demo-template.ts` |
-| The merge of ready PRs: drafts, verification paths, `land --check`, `land --verification` | `harness/bin/land` |
+| The merge of ready PRs: drafts, verification paths, a red main branch and the stage of its push run, `land --check`, `land --verification` | `harness/bin/land` |
 | The list of verification paths and the trail of a Ticket, shared by `land` and the guard | `harness/lib/verification-paths.cjs`, `harness/lib/ticket-trail.cjs` |
 | Merge only through `land`: the guard's merge section | `harness/hooks/guard.mjs` |
 | The owner's mark: Allow verification change and its one write | `src/renderer/pr-inbox/VerificationChange.tsx`, `src/main/github/owner-mark.ts` |
@@ -366,6 +379,7 @@ not the PR.
 - `harness/bin/tests/wave-gate.test.sh`, `harness/bin/tests/wave-gate-screen.test.sh`, `harness/bin/tests/wave-gate-lock.test.sh`:
   the run over a set, the locked screen and the lock.
 - `test/contract/gate-queue.test.ts`: which PR waits, and the read of the queue.
+- `harness/bin/tests/land.test.sh`: a red main branch, the stage of a push run in progress (`workflow.main_stage_jobs`).
 - `harness/bin/tests/land-verification.test.sh`: drafts, verification paths against the trail on the tip of the main
   branch, the owner's mark, `land --check` and `land --verification`.
 - `harness/hooks/tests/guard-merge.test.sh`: the guard's merge rules; `test/unit/owner-mark.test.ts` and

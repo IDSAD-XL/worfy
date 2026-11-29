@@ -59,9 +59,20 @@
 //     tickets: a PR that changes one waits for the owner. The profile or git unable to answer — the PR waits;
 //   - the main branch is not red (a PR with main_fix true, the fix of a red main branch or the revert of its culprit,
 //     skips this): the push runs of ci_workflow on the branch check the merged PRs together, so the latest one with a
-//     verdict must not be red. A run still queued or in progress is passed over (no merge waits the length of a push
-//     run); so is a cancelled one, and so is the run of a commit that changed documents only (by docs_only, see
-//     below): it may check far less than a run of code. A run's verdict is that of its latest attempt: a red run whose failed jobs were
+//     verdict must not be red. A run still queued or in progress gives no verdict; so does a cancelled one, and so does
+//     the run of a commit that changed documents only (by docs_only, see below): it may check far less than a run of code.
+//     With the profile's workflow.main_stage_jobs (bin/profile --json; worfy: lint-typecheck and linux-tests, a job named
+//     as an entry or as the entry and a matrix suffix, `linux-tests (2/4)`) a run of code in progress is read for its
+//     stage (`gh api repos/{owner}/{repo}/actions/runs/<id>/jobs`), newest first: while a job of the stage of the newest
+//     such run is queued or running a PR with code waits with the reason `<branch> push run <URL> of #<PR> has not passed
+//     <jobs> yet` (a wait for CI: --watch passes again); every job of it green or skipped — the PR merges, the other jobs
+//     of the run (macOS, Windows) are not waited for, and the older runs in progress are not read; a job of the stage
+//     red — the run counts as a red verdict, since the time that job finished (the culprit and the hour below). A stage
+//     not finished LAND_STAGE_S (30 min) after its run was created — `<branch> push run <URL> of #<PR>: stage did not
+//     finish in 30 min — <jobs> have not passed; unverified, look at the run`, a wait --watch no longer passes on. A PR
+//     with main_fix, a PR with documents only and the run of a commit with documents only do not wait for a stage;
+//     gh unable to read the jobs, or main_stage_jobs that is not a list of job names — the PR waits (unverified). Without
+//     the field a run in progress is passed over (no merge waits for it). A run's verdict is that of its latest attempt: a red run whose failed jobs were
 //     rerun once and passed is green — a flaky test, not the PR's fault. land reruns nothing and reverts nothing.
 //     While it is red a PR with code waits with the reason `<branch> red since <sha> (#<PR>, <time>), run <URL> —
 //     code PRs wait; fix forward until <time + 1 h>, then revert #<PR>`: the culprit is the PR whose merge commit has
@@ -241,13 +252,15 @@
 // to <state>.log.
 //
 // --watch: passes every POLL_S seconds while a PR or the documents PR (the one of its flush too) waits for CI (a run in
-// progress, a check not finished, mergeable UNKNOWN), at most WATCH_S seconds in all. Without it — one pass.
+// progress, a check not finished, mergeable UNKNOWN, the stage of a push run on the main branch), at most WATCH_S seconds in all. Without it — one pass.
 //
 // Environment (tests set them; the defaults are the project's): LAND_GH, LAND_TICKET, LAND_EVIDENCE_CHECK,
 // LAND_PROFILE, LAND_SLEEP — an executable used instead of `gh`, of bin/ticket, bin/evidence-check and bin/profile
 // next to this script and of the wait between tries (it gets the seconds); a `.mjs` file runs with this node. LAND_POLL_S (300),
 // LAND_WATCH_S (6600), LAND_RETRY_S (10), LAND_LOCK_POLL_S (30), LAND_LOCK_STALE_S (5400: the 90 minutes after
-// which the skills call the lock stuck), LAND_DOCS_AGE_S (3600: the age of the oldest queued entry at which --watch flushes).
+// which the skills call the lock stuck), LAND_DOCS_AGE_S (3600: the age of the oldest queued entry at which --watch flushes),
+// LAND_STAGE_S (1800: how long after its run was created a stage of workflow.main_stage_jobs may run before the wait is
+// unverified).
 // shortcut: two runs of land on one state file are not kept apart, redo with a pid file like wave-gate's once a second
 // run is ever started (each merge is still guarded by the lock and --match-head-commit; the file is not).
 "use strict"
@@ -283,6 +296,7 @@ const T = {
     lockPoll: seconds("LAND_LOCK_POLL_S", 30),
     lockStale: seconds("LAND_LOCK_STALE_S", 5400),
     docsAge: seconds("LAND_DOCS_AGE_S", 3600),
+    stage: seconds("LAND_STAGE_S", 1800),
 }
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15, ...(process.platform === "win32" ? { SIGBREAK: 21 } : {}) }
 
@@ -610,6 +624,46 @@ function documentsCommit(st, sha) {
     docCommits.set(sha, docs)
     return docs
 }
+// --- the stage of a push run in progress (the profile's workflow.main_stage_jobs) ---------------------------------
+// The jobs a push run of code must pass before the next PR with code merges (worfy: lint-typecheck and linux-tests, the
+// unit and contract tests on Linux), or null: the profile names none (or there is no profile) and a run in progress is
+// passed over. A job is in the stage when its name is an entry, or the entry and a matrix suffix ` (…)` — `linux-tests (2/4)`;
+// a matrix job skipped as a whole is listed under the bare name. Not a list of names — every code PR waits (unread).
+function stageJobs(st) {
+    const v = field(profileOf(st), "workflow", "main_stage_jobs")
+    if (v === undefined || v === null) return null
+    if (!Array.isArray(v) || !v.length || !v.every((x) => typeof x === "string" && x.trim() !== "" && x === x.trim()))
+        throw unread(`the profile's workflow.main_stage_jobs is ${JSON.stringify(v)}, not a list of job names`)
+    return v
+}
+const STAGE_RED = new Set(["failure", "timed_out", "startup_failure"])
+const STAGE_PASSED = new Set(["success", "skipped", "neutral"])
+const inStage = (name, entry) => name === entry || (name.startsWith(`${entry} (`) && name.endsWith(")"))
+// "a and b", "a, b and c"
+const listed = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`)
+// The stage of the push run r in progress: {red: job} — a job of it completed red; {passed: true} — every entry has jobs
+// and each completed green or skipped; else {open: true} (a job queued, running or cancelled, or an entry with no job yet).
+// shortcut: reads the first 100 jobs of the run only, redo with --paginate once a workflow has more jobs than that.
+function stageOf(st, r, entries) {
+    const res = ghJson(st, ["api", `repos/{owner}/{repo}/actions/runs/${r.databaseId}/jobs?per_page=100`], `the jobs of the push run ${r.url || r.databaseId}`)
+    const jobs = (res && Array.isArray(res.jobs) ? res.jobs : []).filter((j) => j && typeof j.name === "string" && entries.some((e) => inStage(j.name, e)))
+    const red = jobs.find((j) => j.status === "completed" && STAGE_RED.has(j.conclusion))
+    if (red) return { red }
+    const passed = entries.every((e) => {
+        const mine = jobs.filter((j) => inStage(j.name, e))
+        return mine.length > 0 && mine.every((j) => j.status === "completed" && STAGE_PASSED.has(j.conclusion))
+    })
+    return passed ? { passed: true } : { open: true }
+}
+// The wait of a code PR on the stage of the push run r that has not passed: kind "ci" (--watch passes again) until
+// LAND_STAGE_S after the run was created, then unverified (kind "waits": a stuck or long-queued run is a person's to look at).
+function stageWait(st, r, entries) {
+    const of = `${st.branch} push run ${r.url || r.databaseId} of ${culpritPr(st, r.headSha) || short(r.headSha)}`
+    const started = Date.parse(r.createdAt || "")
+    if (Number.isFinite(started) && Date.now() - started > T.stage * 1000)
+        return mainWait(`${of}: stage did not finish in ${Math.round(T.stage / 60)} min — ${listed(entries)} have not passed; unverified, look at the run`, "waits")
+    return mainWait(`${of} has not passed ${listed(entries)} yet`, "ci")
+}
 // --- the marker of a red main branch: <gate state>/main-red-<key>.json -------------------------------------------
 // worfy reads it (by the same key as the gate markers) instead of asking gh itself: {sha, pr, since, url, line, at} — the commit of
 // the first red push run after the last green one, its PR's number (null: no PR, or older than the runs read), when that
@@ -673,6 +727,10 @@ function mainGreen(st) {
     let first = null
     let running = false
     let green = false
+    // the stage (stageJobs), read at the first run in progress; the newest run of code still in it; whether a newer one passed it
+    let stage
+    let open = null
+    let stagePassed = false
     for (const r of newest) {
         if (r.status !== "completed") {
             if (!first && Number(r.attempt) > 1) {
@@ -681,6 +739,17 @@ function mainGreen(st) {
                 throw mainWait(`the push run ${r.url || r.databaseId} on ${st.branch} (${short(r.headSha)}) is being rerun (attempt ${r.attempt}): code PRs wait for its verdict`, "ci")
             }
             if (!first) running = true
+            // a newer run past its stage covers this one: the branch at its commit holds this merge too
+            if (stagePassed) continue
+            if (stage === undefined) stage = stageJobs(st)
+            if (!stage || documentsCommit(st, r.headSha)) continue
+            const s = stageOf(st, r, stage)
+            if (s.red) {
+                // red as a finished red run is, since its red job finished: the run will end red
+                log(`push run ${r.databaseId} on ${short(r.headSha)} (in progress): ${s.red.name} ${s.red.conclusion}, red`)
+                first = { ...r, updatedAt: s.red.completed_at || r.updatedAt }
+            } else if (s.passed) stagePassed = true
+            else if (!open) open = r
             continue
         }
         const verdict = VERDICT[r.conclusion]
@@ -698,6 +767,7 @@ function mainGreen(st) {
     if (!first) {
         mainRed = null
         markMain(st, null)
+        if (open) throw stageWait(st, open, stage)
         return
     }
     const url = first.url || null

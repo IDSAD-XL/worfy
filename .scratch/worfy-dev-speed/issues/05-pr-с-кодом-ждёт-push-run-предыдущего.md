@@ -1,7 +1,8 @@
 # 05: Следующий PR с кодом ждёт, пока push run предыдущего пройдёт `lint-typecheck` и `linux-tests`
 
 Type: task
-Status: open
+Status: claimed 2026-11-29T14:38Z
+Branch: worfy-dev-speed/05
 Blocked by: нет — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Risk: high
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 11 (Q2 (б)); «Откуда», «Красный `main`»; «Ticket-ы», 05;
@@ -54,3 +55,24 @@ run)»).
 - [ ] Часы красного `main` и merge-и поверх красного push-run-а после merge — Ticket 10.
 
 ## Итог
+
+`land` читает поле Profile-а `workflow.main_stage_jobs` (список имён job-ов; job входит в стадию по имени или по имени с
+суффиксом matrix, `linux-tests (2/4)`; matrix, пропущенная целиком, приходит под голым именем). Для каждого push-run-а
+с кодом в работе, от нового к старому, `mainGreen` читает job-ы (`gh api …/actions/runs/<id>/jobs?per_page=100`,
+`stageOf`): job стадии красный — run считается красным вердиктом с момента конца этого job-а (виноватый PR, час,
+маркер `main-red`); вся стадия зелёная или skipped — более старые run-ы в работе не читаются; иначе самый новый такой
+run держит PR с кодом с причиной `main push run <URL> of #<PR> has not passed lint-typecheck and linux-tests yet`
+(kind `ci`, `--watch` повторяет через `POLL_S`). Через `LAND_STAGE_S` (1800 s) после создания run-а — `stage did not
+finish in 30 min … unverified` (kind `waits`, `--watch` больше не ждёт). Ожидание — `mainWait`, поэтому `main_fix` и PR
+только с документами его не замечают, как красный `main`; push-run коммита только с документами не читается. gh не
+отдал job-ы или поле не список имён — PR ждёт (unverified). Без поля — прежнее поведение, job-ы не читаются.
+`land --check` идёт через тот же `mainAllows`.
+
+Красный test первым: 16 новых случаев `stage:` в `land.test.sh` на `land` до правки — 9 FAIL (open, red, docs, older,
+watch, stuck, gh fail, bad field, check); после — `passed 157, failed 0`. Stand-in gh (`land-world.sh`) отдаёт
+`jobs-<id>` и `jobs-fail`.
+
+Тексты: шапка `land`, `harness/profiles/README.md` и `draft.schema.json` (поле), skill `epic-wave` раздел 4 (условие
+merge и «A red push run on the main branch»), `docs/features/gate-and-github.md`, Amendment ADR-0083 от 2026-11-29.
+Profile worfy (вне репозитория) — `workflow.main_stage_jobs: ["lint-typecheck", "linux-tests"]` ставит Orchestrator
+после merge: до этого поведение прежнее.

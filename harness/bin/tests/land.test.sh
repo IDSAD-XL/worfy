@@ -696,6 +696,147 @@ main_runs "$(mrun 3 "$C3" completed failure 1 2026-11-09T10:10:00Z)" "$(mrun 2 "
 printf '[{"number":41,"merge_commit_sha":"%s"}]' "$C2" >"$GHD/pulls-$C2"
 "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 3 ] && grep -qxF "$RED_LINE" "$W/out" && ok "red main: fewer runs than the window and none green — the oldest red one is the culprit" || bad "history: exit $rc: $(cat "$W/out")"
+
+# --- the stage of a push run in progress (workflow.main_stage_jobs): a code PR waits until its lint-typecheck and linux-tests pass
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+C5="$(sha 5)" C6="$(sha 6)"
+# stage_on: the profile names the stage of a push run, as worfy's does
+stage_on() { echo '{"workflow":{"main_stage_jobs":["lint-typecheck","linux-tests"]}}' >"$GHD/profile.json"; }
+# job <name> <status> [<conclusion>] [<completed_at>]: one job as the jobs of a run list it
+job() { printf '{"name":"%s","status":"%s","conclusion":%s,"completed_at":%s}' "$1" "$2" "$([ -n "${3:-}" ] && printf '"%s"' "$3" || echo null)" "$([ -n "${4:-}" ] && printf '"%s"' "$4" || echo null)"; }
+# jobs_of <run id> <job>…: the jobs of that run
+jobs_of() { local id="$1" s="" sep=""; shift; for j in "$@"; do s="$s$sep$j"; sep=","; done; printf '{"total_count":%s,"jobs":[%s]}\n' "$#" "$s" >"$GHD/jobs-$id"; }
+# stage_run [<createdAt>]: push run 5 of the commit C5, the merge of #42, in progress above the green run 1
+stage_run() { main_runs "$(mrun 5 "$C5" in_progress "" 1 "${1:-$NOW}")" "$R1"; printf '[{"number":42,"merge_commit_sha":"%s"}]' "$C5" >"$GHD/pulls-$C5"; }
+# the stage still running: linux-tests (2/4) in progress, macOS too
+stage_open() {
+    jobs_of "${1:-5}" "$(job changes completed success)" "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/4)' completed success)" "$(job 'linux-tests (2/4)' in_progress)" \
+        "$(job 'linux-tests (3/4)' completed success)" "$(job 'linux-tests (4/4)' completed success)" "$(job macos-tests in_progress)"
+}
+# the stage green, macOS and Windows still running
+stage_green() {
+    jobs_of "${1:-5}" "$(job changes completed success)" "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/4)' completed success)" "$(job 'linux-tests (2/4)' completed success)" \
+        "$(job 'linux-tests (3/4)' completed success)" "$(job 'linux-tests (4/4)' completed success)" "$(job macos-tests in_progress)" "$(job windows queued)"
+}
+STAGE_REASON='#1 waits: main push run https://github.com/o/r/actions/runs/5 of #42 has not passed lint-typecheck and linux-tests yet'
+new_world stage-open 1
+state 1
+stage_on; stage_run; stage_open
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "$STAGE_REASON" "$W/out" && [ "$(q "$S" 's.prs[0].result.kind')" = ci ] && tail -n 1 "$W/out" | grep -qx 'LAND=unverified' \
+    && grep -q '^api repos/{owner}/{repo}/actions/runs/5/jobs' "$GHD/log" \
+    && ok "stage: the push run of #42 in progress, linux-tests (2/4) still running -> the code PR waits for CI, the reason names the run and #42" || bad "stage open: exit $rc: $(cat "$W/out")"
+new_world stage-off 1
+state 1
+stage_run; stage_open
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ! grep -q '/jobs' "$GHD/log" \
+    && ok "stage: without workflow.main_stage_jobs a push run in progress is passed over as before, no job read, merged" || bad "stage off: exit $rc: $(cat "$W/out")"
+new_world stage-green 1
+state 1
+stage_on; stage_run; stage_green
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ! grep -q 'main red\|has not passed' "$W/out" \
+    && ok "stage: lint-typecheck and every linux-tests green, macOS and Windows still running -> merged" || bad "stage green: exit $rc: $(cat "$W/out")"
+# a skipped job of the stage (the scope of a commit) passes; a matrix job skipped as a whole is listed under its bare name
+new_world stage-skipped 1
+state 1
+stage_on; stage_run
+jobs_of 5 "$(job lint-typecheck completed success)" "$(job linux-tests completed skipped)" "$(job macos-tests in_progress)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ok "stage: linux-tests skipped as a whole (its bare name) counts as passed -> merged" || bad "stage skipped: exit $rc: $(cat "$W/out")"
+# a red job of the stage while the run goes on: main is red now, the culprit is #42, since the job finished
+new_world stage-red 1
+gate_state stage-red
+state 1
+stage_on; stage_run
+jobs_of 5 "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/4)' completed success)" "$(job 'linux-tests (2/4)' in_progress)" \
+    "$(job 'linux-tests (3/4)' completed failure 2026-11-09T10:20:00Z)" "$(job 'linux-tests (4/4)' completed success)" "$(job macos-tests in_progress)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] \
+    && grep -qxF '#1 waits: main red since 55555555 (#42, 2026-11-09T10:20:00Z), run https://github.com/o/r/actions/runs/5 — code PRs wait; fix forward until 2026-11-09T11:20:00Z, then revert #42' "$W/out" \
+    && grep -qxF 'main red since 55555555 (#42, 2026-11-09T10:20:00Z) — code PRs wait; fix forward until 2026-11-09T11:20:00Z, then revert #42' "$W/out" \
+    && [ "$(q "$MR" 's.pr')" = 42 ] && [ "$(q "$MR" 's.since')" = 2026-11-09T10:20:00Z ] \
+    && ok "stage: linux-tests (3/4) red while the run goes on -> main red, culprit #42, 1 h from the red job, the marker written" || bad "stage red: exit $rc: $(cat "$W/out")"
+# a PR with documents only and a PR marked main_fix do not wait for the stage
+new_world stage-docs 1
+docs_pr 2
+state 1 2
+edit 's.docs_only=process.env.DOCS_ONLY'
+stage_on; stage_run; stage_open
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merged_of 2)" = 1 ] && [ "$(merged_of 1)" = 0 ] && grep -qxF "$STAGE_REASON" "$W/out" \
+    && ok "stage: a PR with documents only merges while the stage runs, the code PR waits" || bad "stage docs: exit $rc: $(cat "$W/out")"
+new_world stage-fix 1
+state 1
+edit 's.prs[0].main_fix=true'
+stage_on; stage_run; stage_open
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ok "stage: a PR marked main_fix merges while the stage runs" || bad "stage main_fix: exit $rc: $(cat "$W/out")"
+# the push run of a commit with documents only gives no wait: its jobs are not read
+new_world stage-docsrun 1
+state 1
+stage_on
+mkdir -p "$W/seed/.scratch/e/issues" && echo note >"$W/seed/.scratch/e/issues/09.md" && git -C "$W/seed" add -A && git -C "$W/seed" commit -q -m docs && git -C "$W/seed" push -q origin main
+docs_sha="$(git -C "$W/seed" rev-parse HEAD)"
+main_runs "$(mrun 5 "$docs_sha" in_progress "" 1 "$NOW")" "$R1"; stage_open
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ! grep -q '/jobs' "$GHD/log" \
+    && ok "stage: the push run of a documents-only commit in progress is not waited for, its jobs not read" || bad "stage docs run: exit $rc: $(cat "$W/out")"
+# a newer push run whose stage passed covers an older one still in its stage (main holds both merges)
+new_world stage-newer 1
+state 1
+stage_on
+main_runs "$(mrun 6 "$C6" in_progress "" 1 "$NOW")" "$(mrun 5 "$C5" in_progress "" 1 "$NOW")" "$R1"; stage_green 6; stage_open 5
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && ! grep -q 'runs/5/jobs' "$GHD/log" \
+    && ok "stage: a newer push run past its stage covers an older one still in it -> merged, the older one's jobs not read" || bad "stage newer: exit $rc: $(cat "$W/out")"
+# an older push run still in its stage holds code PRs while the newer one is in it too
+new_world stage-older 1
+state 1
+stage_on
+main_runs "$(mrun 6 "$C6" in_progress "" 1 "$NOW")" "$(mrun 5 "$C5" in_progress "" 1 "$NOW")" "$R1"; stage_open 6; stage_green 5
+printf '[{"number":43,"merge_commit_sha":"%s"}]' "$C6" >"$GHD/pulls-$C6"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF '#1 waits: main push run https://github.com/o/r/actions/runs/6 of #43 has not passed lint-typecheck and linux-tests yet' "$W/out" \
+    && ok "stage: the newest push run still in its stage holds code PRs, though an older one passed" || bad "stage older: exit $rc: $(cat "$W/out")"
+# --watch passes again while the stage runs and merges once it is green
+new_world stage-watch 1
+state 1
+stage_on; stage_run; stage_open
+mkdir "$GHD/on-sleep"; stage_green && mv "$GHD/jobs-5" "$GHD/on-sleep/jobs-5"; stage_open
+"$LAND" "$S" --docs now --watch >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && [ "$(cat "$GHD/sleep.log")" = 300 ] \
+    && ok "stage: --watch waits 300 s while the stage runs, merges on the next pass" || bad "stage watch: exit $rc sleeps $(cat "$GHD/sleep.log" 2>/dev/null): $(cat "$W/out")"
+# a stage not finished 30 min after the run started: unverified, --watch stops waiting for it
+new_world stage-stuck 1
+state 1
+stage_on; stage_run 2026-11-09T10:00:00Z; stage_open
+"$LAND" "$S" --docs now --watch >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && [ ! -e "$GHD/sleep.log" ] && [ "$(q "$S" 's.prs[0].result.kind')" = waits ] \
+    && grep -qxF '#1 waits: main push run https://github.com/o/r/actions/runs/5 of #42: stage did not finish in 30 min — lint-typecheck and linux-tests have not passed; unverified, look at the run' "$W/out" \
+    && ok "stage: not finished 30 min after the run started -> waits (unverified), no further pass" || bad "stage stuck: exit $rc: $(cat "$W/out")"
+# gh cannot read the jobs, or the profile names the stage wrong: the PR waits (unverified), never merges
+new_world stage-ghfail 1
+state 1
+stage_on; stage_run; : >"$GHD/jobs-fail"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF '#1 waits: the jobs of the push run https://github.com/o/r/actions/runs/5: gh exit 1: HTTP 502: Bad Gateway' "$W/out" \
+    && ok "stage: gh cannot read the jobs -> waits (unverified), not merged" || bad "stage gh fail: exit $rc: $(cat "$W/out")"
+new_world stage-badfield 1
+state 1
+echo '{"workflow":{"main_stage_jobs":"lint-typecheck"}}' >"$GHD/profile.json"; stage_run; stage_open
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qF "#1 waits: the profile's workflow.main_stage_jobs is \"lint-typecheck\", not a list of job names" "$W/out" \
+    && ok "stage: workflow.main_stage_jobs not a list of names -> waits (unverified), not merged" || bad "stage bad field: exit $rc: $(cat "$W/out")"
+# land --check answers the same: the stage running, the code PR is not ready
+new_world stage-check 1
+stage_on; stage_run; stage_open
+echo '[{"id":1,"name":"ci-ok","status":"completed","conclusion":"success","started_at":"2026-10-28T10:00:00Z","details_url":"https://github.com/o/r/actions/runs/4242/job/1"}]' >"$GHD/checks-$(head_of 1)"
+echo '[{"databaseId":4242,"status":"completed","conclusion":"success","workflowName":"CI"}]' >"$GHD/runs-$(head_of 1)"
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 1 ] && [ "$(cat "$W/out")" = "${STAGE_REASON}" ] \
+    && ok "stage: land --check -> exit 1, the code PR waits for the stage" || bad "stage check: exit $rc: $(cat "$W/out")"
 # the input: main_fix is a boolean, docs_only null or a command, red_elsewhere null or {label, needs}, both text
 for bad_input in 's.prs[0].main_fix="yes"' 's.docs_only=""' 's.docs_only=3' 's.red_elsewhere="pc-main-red"' 's.red_elsewhere={label:"pc-main-red"}' 's.red_elsewhere={label:"",needs:"x"}'; do
     i=$((i + 1)); new_world "input$i" 1

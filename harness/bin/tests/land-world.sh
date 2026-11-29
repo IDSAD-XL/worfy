@@ -25,7 +25,8 @@ STUBS="$T/stubs"; mkdir -p "$STUBS"
 # list of check runs (one ci-ok completed success without it); status-<sha>.json — {context: state} (review
 # success without it); main-runs — the JSON list of the push runs on main ([] without it), main-runs-fail — reading
 # them fails; issues — the JSON list `gh issue list` prints ([] without it), issues-fail — reading them fails;
-# pulls-<sha> — the JSON list of the PRs of a commit; merge-fail-<N> — `pr merge` refused; kill-after-merge-<N> — after the merge of N it
+# pulls-<sha> — the JSON list of the PRs of a commit; jobs-<id> — the jobs of run <id> as `gh api …/actions/runs/<id>/jobs` prints
+# them (none without it), jobs-fail — reading them fails; merge-fail-<N> — `pr merge` refused; kill-after-merge-<N> — after the merge of N it
 # kills its parent (land) with SIGKILL. `pr merge` squash-merges refs/pull/<N>/head into main of $GH_ORIGIN and
 # logs whether $LAND_TEST_LOCK was held. `pr create` gives numbers from 900 and points refs/pull/<n>/head at the
 # pushed branch; kill-before-create — it kills its parent (land) with SIGKILL first and creates nothing.
@@ -71,6 +72,10 @@ if (cmd === "pr view") {
 } else if (a[0] === "api" && /\/commits\/[0-9a-f]{40}\/pulls$/.test(a[1])) {
     // the PRs of a commit: pulls-<sha> — their JSON list ([] without it)
     process.stdout.write(read(`pulls-${/commits\/([0-9a-f]{40})\//.exec(a[1])[1]}`, "[]") + "\n")
+} else if (a[0] === "api" && /\/actions\/runs\/\d+\/jobs(\?|$)/.test(a[1])) {
+    // the jobs of a run: jobs-<id> — the {total_count, jobs} gh prints (no jobs without it); jobs-fail — gh fails
+    if (has("jobs-fail")) { process.stderr.write("HTTP 502: Bad Gateway\n"); process.exit(1) }
+    process.stdout.write(read(`jobs-${/runs\/(\d+)\/jobs/.exec(a[1])[1]}`, '{"total_count":0,"jobs":[]}') + "\n")
 } else if (cmd === "run list") {
     const sha = a[a.indexOf("--commit") + 1]
     process.stdout.write(read(`runs-${sha}`, "[]") + "\n")

@@ -111,6 +111,7 @@
             "ci": { "enum": ["pr", "batch", null], "description": "Where GitHub CI runs: pr (absent or null resolve to it) — on every PR head, a merge condition; batch — once on the main branch per wave (bin/wave-gate ci), not a merge condition." },
             "ci_batch_run": { "type": ["string", "null"], "description": "The command that starts the CI run on a branch, $ref is the branch; required with ci batch." },
             "ci_check": { "type": ["string", "null"], "minLength": 1, "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$", "description": "The name of the CI check a merge waits for, the one that sums up the others (worfy: ci-ok); null or absent — none named." },
+            "main_stage_jobs": { "type": ["array", "null"], "minItems": 1, "items": { "type": "string", "minLength": 1, "pattern": "^\\S(.*\\S)?$" }, "description": "The jobs of a push run on the main branch a run of code must pass before the next PR with code merges (worfy: lint-typecheck, linux-tests); an entry names a job or the job of a matrix (linux-tests (2/4)). null or absent — bin/land passes over a run in progress." },
             "e2e_lock": { "type": ["string", "null"], "description": "Absolute path of the e2e lock directory (~/ is expanded); null — no lock." },
             "agents": { "enum": ["eco", "full", null], "description": "How many subagents a ticket starts (profiles/README.md, workflow.agents): full (absent or null resolve to it) — as before; eco — fewer, by the rules of skills epic-wave and ship-ticket." },
             "pipeline": {

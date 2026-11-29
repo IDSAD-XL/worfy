@@ -230,3 +230,15 @@ scope `pc` ждёт ПК, scope решает скрипт); ADR-0081, пункт
   идёт и на Windows и не изменён в PR, всплывает на push-run-е `main`, а не на PR. Run просит до 18 Linux и Windows
   job-ов одновременно (lint-typecheck, 4 `linux-tests`,
   5 `windows`, 8 `windows-e2e`) из общего предела 20; два run-а PR сразу ждут runner-ов.
+- **2026-11-29, следующий PR с кодом ждёт стадию unit + contract push-run-а перед ним** (Epic `worfy-dev-speed`,
+  Ticket 05; решение владельца 2026-11-29, Q2 (б) spec-а; меняет Amendment 2026-10-29 «красный `main` после merge»).
+  `land` больше не пропускает push-run с кодом, который ещё идёт, когда Profile называет поле
+  `workflow.main_stage_jobs` (у worfy — `lint-typecheck` и `linux-tests`). Пока job этой стадии в самом новом
+  push-run-е с кодом стоит в очереди или идёт, PR с кодом ждёт с причиной `main push run <URL> of #<PR> has not passed
+  lint-typecheck and linux-tests yet`; стадия зелёная — PR вливается, job-ы macOS и Windows этого run-а не ждутся; job
+  стадии красный — `main` красный сразу, как при красном run-е (виноватый PR, час на исправление от конца этого job-а,
+  потом revert). Не ждут: PR с `main_fix`, PR только с документами и push-run коммита только с документами. Стадия, не
+  закончившаяся за 30 min после начала run-а, — PR ждёт как непроверенный (`stage did not finish in 30 min`). Причина:
+  55 эпизодов красного `main` за месяц, красный виден через 0,5–2,5 h, а за это время вливались следующие PR
+  (2026-11-28 — 5 merge-ей с кодом за 40 min, все красные). Цена: стадия идёт около 6–8 min, так что merge-ей с кодом
+  не больше 7–8 в час.
