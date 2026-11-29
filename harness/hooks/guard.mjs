@@ -17,7 +17,8 @@
 //
 // The matcher of hooks.json is Bash, Monitor, apply_patch (Codex), the file tools of Claude Code (Edit, Write,
 // MultiEdit, NotebookEdit) and EnterWorktree. A file tool meets sections 4 and 5 only, EnterWorktree section 7 only; a
-// shell command (Bash, and the command Monitor runs) meets every other section.
+// shell command (Bash, and the command Monitor runs) meets every other section, except that section 2 judges Bash only:
+// a Monitor command is a watch, not a check run.
 //
 // Section 4, a verification path (lib/verification-paths.cjs: its defaults and the profile's
 // verification.paths). The file a call writes: tool_input.file_path of Edit, Write and MultiEdit,
@@ -328,9 +329,9 @@ for (const form of forms) {
 // (VERIFY, the program word included: `vue-tsc`, `pytest-3`, `python -m pytest`, `ssh host pnpm test`, `bash -c "pnpm
 // test"`, `node --run vitest`, `bun test`) is a check unless it only reads or prints text (textOnly): a text utility
 // (TEXT_ONLY, READS_ONLY) past assignments and wrappers, git with a subcommand that reads or records (GIT_DATA), gh with
-// anything but `pr checks`. A text utility that runs a command is not one: `find -exec`, `rg --pre`, sed's `e`, `git
-// grep -O`. Only the first stage of a pipeline is judged, as before this section: `cat f | node -p "…vitest" | head`
-// passes.
+// anything but `pr checks`, `codespace ssh` and `extension exec`. A text utility that runs a command is not one: `find
+// -exec`, `fd -x`, `rg --pre`, sed's `e`, `git grep -O`. Only the first stage of a pipeline is judged, as before this
+// section: `cat f | node -p "…vitest" | head` passes. A Monitor command is not judged here.
 // Refused: a check that is the first stage before a `|` or `|&` with no pipefail in force. pipefail is in force after
 // `set -o pipefail`, `set -euo pipefail` or zsh `setopt pipefail` in the same subshell or above (a `( )`, `$( )` or
 // `<( )` ends it; a group, an `if`, a loop and a function body do not), until `set +o pipefail`, `unsetopt pipefail`
@@ -340,7 +341,8 @@ for (const form of forms) {
 // the next command, after a `;` or a newline, reads `$?` (`echo "EXIT=$?"`, `rc=$?`). Not refused: a `|` inside quotes
 // (`pgrep -fl "vitest|pnpm test"`, `--jq '.[]|.x'`); a check word in a text utility (`grep -n "pnpm test"`,
 // `git log --grep=vitest`, `echo "pnpm lint"`); a check whose code the next command, after a `;` or a newline, reads
-// (`${pipestatus[1]}` in zsh, `${PIPESTATUS[0]}` in bash; not in a comment or single quotes). A `$( … )`, `<( … )` or
+// in the spelling of the shell that runs the call (callShell: `${pipestatus[1]}` in zsh, `${PIPESTATUS[0]}` in bash
+// and Git Bash, neither in any other shell, as the other spelling is empty there; not in a comment or single quotes). A `$( … )`, `<( … )` or
 // backquote substitution, a shell's -c script, eval's words and a word with a `|` and a space given to a program that is
 // no text utility (a quoted script for ssh, docker, wsl, pwsh, cmd, nix-shell: `ssh pc 'pnpm test | tail'`) are also
 // judged as lines of their own; a check in a substitution of the first stage (`cat <(pnpm test) | tail`) is piped.
@@ -350,13 +352,27 @@ for (const form of forms) {
 // `)` of a case pattern closes a subshell level early; pipefail set in a function body counts even when the function
 // is never called; a group piped as a whole runs in a subshell, but its pipefail counts after it; a text utility that
 // runs a command by its own means passes (`awk 'BEGIN{system("pnpm test")}'`, `sed '/x/e vitest run'`, `git -c
-// diff.external=…`, `GIT_EXTERNAL_DIFF=vitest git diff`, `sort --compress-program=vitest`). The helpers are
-// function declarations of their own, not pastWrappers and substitutionsOf below: the top level runs this section
-// before those constants exist. A failure inside the section falls back to the rule it replaced (a check before the
+// diff.external=…`, `GIT_EXTERNAL_DIFF=vitest git diff`, `sort --compress-program=vitest`). The section keeps helpers
+// of its own: pastWrappers below is hoisted, but it reads RUNS_NEXT, a constant the top level has not reached when this
+// section runs. A failure inside the section falls back to the rule it replaced (a check before the
 // first `|` of the line is refused; CLAUDE_GUARD_PIPE_THROW, tests only, reaches that path).
 const VERIFY =
     /\b(pnpm|yarn|npm|bun|deno)\b[^|]*\b(lint|test|typecheck|check|build)\b|\b(vitest|eslint|tsc|jest|pytest)\b|\bgh\b[^|]*\bpr\s+checks\b|\bgate\.(mjs|sh)\b|\.test\.sh\b|\b(node|nodejs|electron)\b[^|]*\s--(test|run[=\s]\S*\b(lint|test|typecheck|check|build))\b/
 
+// The shell that runs a Bash call, which decides how the code of a pipeline's stage is spelled: zsh, bash, or null when
+// it is unknown. Claude Code runs Git Bash on Windows; elsewhere it runs CLAUDE_CODE_SHELL, else SHELL.
+// CLAUDE_GUARD_SHELL (tests only) names it instead.
+function callShell() {
+    const env = process.env
+    const named = env.CLAUDE_GUARD_SHELL || (process.platform === "win32" ? "bash" : env.CLAUDE_CODE_SHELL || env.SHELL || "")
+    const name = programName(named)
+    return name === "zsh" || name === "bash" ? name : null
+}
+// How the shell of the call reads the code of the first stage of the last pipeline (or of the last command), or null.
+function stageCode() {
+    const shell = callShell()
+    return shell === "zsh" ? /\$\{?pipestatus\[1\]/ : shell === "bash" ? /\$\{PIPESTATUS\[0\]\}/ : null
+}
 function programName(word) {
     return String(word).replace(/.*[\\/]/, "").replace(/\.(exe|cmd)$/i, "").toLowerCase()
 }
@@ -364,10 +380,21 @@ function programName(word) {
 // of the options that take one (`env -C dir`, `xargs -I {}`, `timeout -s KILL`), `--` and numbers (`nice -n 5`).
 function pastRunners(words) {
     const runs = /^(env|command|builtin|nohup|time|exec|nice|xargs|timeout|stdbuf|caffeinate)$/
-    const valued = /^(-[IJLnPsdEaugkSCU]|--(replace|max-args|max-procs|delimiter|signal|kill-after|user|group|unset|chdir))$/
+    // the options of each wrapper that take a value as the next word
+    const VALUED = {
+        env: /^(-u|-C|--unset|--chdir)$/,
+        exec: /^-a$/,
+        nice: /^(-n|--adjustment)$/,
+        time: /^(-o|-f|--output|--format)$/,
+        xargs: /^(-[IJLnPsdEaRS]|--(replace|max-args|max-procs|max-chars|max-lines|delimiter|arg-file|eof))$/,
+        timeout: /^(-s|-k|--signal|--kill-after)$/,
+        stdbuf: /^-[ioe]$/,
+        caffeinate: /^-[tw]$/,
+    }
     let w = [...words]
     while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
     while (w.length && runs.test(programName(w[0]))) {
+        const valued = VALUED[programName(w[0])] ?? /^$/
         w = w.slice(1)
         while (w.length && (/^-/.test(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0])))
             w = w.slice(valued.test(w[0]) ? 2 : 1)
@@ -399,6 +426,7 @@ function textOnly(words) {
         const args = w.slice(1)
         if (prog === "find") return !args.some((a) => /^-(exec|execdir|ok|okdir)$/.test(a))
         if (prog === "rg") return !args.some((a) => /^--pre(=|$)/.test(a))
+        if (prog === "fd") return !args.some((a) => /^(-x|-X|--exec|--exec-batch)(=|$)/.test(a))
         if (prog === "sed") return !args.some((a) => /^s(.).*\1.*\1[gpiImM0-9]*e[gpiImM0-9]*$/.test(a) || /(^|[;\n])\s*\d*e\s/.test(a))
         if (prog === "git") {
             let i = 0
@@ -406,7 +434,7 @@ function textOnly(words) {
             if (args[i] === "grep") return !args.slice(i + 1).some((a) => /^(-O|--open-files-in-pager)/.test(a))
             return GIT_DATA.test(args[i] ?? "")
         }
-        if (prog === "gh") return ghWords(w).slice(0, 2).join(" ") !== "pr checks"
+        if (prog === "gh") return !/^(pr checks|(codespace|cs) ssh|(extension|extensions|ext) exec)$/.test(ghWords(w).slice(0, 2).join(" "))
         return TEXT_ONLY.test(prog) || READS_ONLY.test(prog)
     }
     return isText(pastRunners(words))
@@ -568,8 +596,11 @@ function pipeLoss(src, depth, pipefailBefore) {
         const change = pipefailChange(cmds[k])
         if (change) levels[d] = change > 0
     }
-    // the code of stage `stage` of the pipeline that starts at command k, read by the command after the pipeline
-    const readsStage = (k, stage) => {
+    // the code of the first stage of the pipeline that starts at command k, read by the command after the pipeline in the
+    // spelling of the shell that runs the call
+    const readsFirstStage = (k) => {
+        const code = stageCode()
+        if (!code) return false
         let e = k
         while (e < cmds.length && pipesOn(joinAfter(flat, cmds, e))) e++
         if (e + 1 >= cmds.length || !/^[ \t;]*[;\n][\s;]*$/.test(joinAfter(flat, cmds, e))) return false
@@ -577,13 +608,13 @@ function pipeLoss(src, depth, pipefailBefore) {
         const text = flat.slice(cmds[e + 1].at, cmds[e + 1].end)
         const comment = maskQuotes(text).search(/(^|\s)#/)
         const next = maskQuotes(comment === -1 ? text : text.slice(0, comment), true)
-        return new RegExp(`\\$\\{?pipestatus\\[${stage + 1}\\]|\\$\\{PIPESTATUS\\[${stage}\\]\\}`).test(next)
+        return code.test(next)
     }
     for (let k = 0; k < cmds.length; k++) {
         const join = joinAfter(flat, cmds, k)
         if (!pipesOn(join)) continue
         const first = k === 0 || !pipesOn(joinAfter(flat, cmds, k - 1))
-        if (first && !pipefailAt[k] && isCheck(cmds[k]) && !readsStage(k, 0)) return shown(k)
+        if (first && !pipefailAt[k] && isCheck(cmds[k]) && !readsFirstStage(k)) return shown(k)
         // a check in a substitution of that stage (`cat <(pnpm test) | tail`, `echo "$(vitest run)" | head`) writes into
         // the pipe, and no code of the pipeline is its own
         if (first && !pipefailAt[k] && substitutedCheck([...cmds[k], ...cmds[k].redirects])) return shown(k)
@@ -593,16 +624,18 @@ function pipeLoss(src, depth, pipefailBefore) {
         for (let j = 0; j < k; j++) {
             if (pipefailAt[j] || !isCheck(cmds[j])) continue
             const next = joinAfter(flat, cmds, j)
+            const after = flat.slice(cmds[j + 1].at, cmds[j + 1].end)
+            // `$?`, or the code in the spelling of the shell of the call (the other spelling is empty there)
             const readsCode =
                 toFile(flat.slice(cmds[j].at, cmds[j].end)) &&
                 /^[\s;]*$/.test(next) &&
-                /\$\?|\$\{\?\}|pipestatus|PIPESTATUS/.test(flat.slice(cmds[j + 1].at, cmds[j + 1].end))
+                (/\$\?|\$\{\?\}/.test(after) || (stageCode()?.test(after) ?? false))
             if (!readsCode) return shown(j)
         }
     }
     return null
 }
-if (bash) {
+if (tool === "Bash") {
     let lost
     try {
         lost = pipeLoss(cmd, 0, false)
@@ -619,7 +652,12 @@ if (bash) {
                 "the code you see is the last command's (tail, grep), not the check's. This is how lint was declared clean while it was red.\n" +
                 "Use one of the two forms, the guard accepts both:\n" +
                 '  set -o pipefail; <check> 2>&1 | tail -n 40; echo "EXIT=$?"\n' +
-                '  <check> > <file> 2>&1; echo "EXIT=$?"; tail -n 40 <file>',
+                '  <check> > <file> 2>&1; echo "EXIT=$?"; tail -n 40 <file>\n' +
+                (callShell() === "zsh"
+                    ? 'This call runs in zsh: the code of the first stage is "${pipestatus[1]}"; "${PIPESTATUS[0]}" is empty here.'
+                    : callShell() === "bash"
+                      ? 'This call runs in bash: the code of the first stage is "${PIPESTATUS[0]}"; "${pipestatus[1]}" is empty here.'
+                      : "The shell of this call is neither zsh nor bash, so no pipestatus spelling is accepted."),
             "pipe-exit-code"
         )
 }

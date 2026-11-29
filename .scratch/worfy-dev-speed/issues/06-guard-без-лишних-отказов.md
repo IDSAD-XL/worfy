@@ -324,3 +324,37 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   `sort --compress-program=vitest`. По правилу владельца «не перебарщивать с security» они не ловятся. Значение опции
   обёртки с именем текстовой утилиты (`env -u grep pnpm test`) теперь ловится — снятием значений.
 - Текст правил (`common.md`) не менялся: стартовый контекст implementer-а — 14 988 из 15 000 token-ов.
+
+### Раунд 7 (max review PR #2414: REJECTED, один high)
+
+- **Код стадии — только в написании shell-а вызова** (`callShell`, `stageCode`, `readsFirstStage`, правило группы): в
+  zsh `${PIPESTATUS[0]}` пуст (`zsh -c 'false | cat; echo "Z=[${PIPESTATUS[0]}]"'` печатает `Z=[]`), в bash и Git Bash
+  пуст `${pipestatus[1]}`. Shell вызова: на Windows — Git Bash, иначе `CLAUDE_CODE_SHELL`, иначе `SHELL` (по имени
+  файла); `CLAUDE_GUARD_SHELL` (только test-ы) задаёт его сам. zsh читает только `${pipestatus[1]}`, bash — только
+  `${PIPESTATUS[0]}`; любой другой или неизвестный shell — ни то, ни другое (отказ). Правило группы принимает `$?` и
+  написание своего shell-а. Текст отказа называет правильное написание для shell-а вызова. Так
+  `pnpm lint 2>&1 | tail -40; echo "EXIT=${PIPESTATUS[0]}"` в zsh — отказ, как на main.
+- **Test-ы** идут в zsh (`CLAUDE_GUARD_SHELL=zsh`, как Bash tool на Mac), case-ы bash, Git Bash
+  (`C:\Program Files\Git\bin\bash.exe`), `fish` и `sh` задают shell сами; case-ы без override — `SHELL=/bin/bash` и
+  `CLAUDE_CODE_SHELL` перед `SHELL` — решаются одинаково на всех платформах. Один case (`SHELL=/bin/zsh` без override)
+  по замыслу решается по-разному: на Windows — пропуск (Git Bash), иначе — отказ. Причина «exit code kept» в свойстве
+  теперь требует `$?`, `pipefail` или `${pipestatus[1]}`. Метка строки 61 выборки исправлена: `${PIPESTATUS[0]}` в zsh
+  пуст.
+- **Мелкое**: значения опций — свои у каждой обёртки (`caffeinate` берёт значение только после `-t` и `-w`), так
+  `caffeinate -d/-s/-u pnpm test | tail` — отказ; правило pipe не судит команду Monitor (наблюдение, а не запуск
+  проверки; отказ опроса CI implementer-у остаётся); `fd -x/-X/--exec/--exec-batch`, `gh codespace ssh` (`gh cs ssh`) и
+  `gh extension exec` (`gh ext exec`) — не только чтение; у `readsStage` убран параметр `stage` (всегда 0), функция
+  названа `readsFirstStage`; 100 строк выборки идут через guard один раз; комментарий о hoisting исправлен
+  (`pastWrappers` поднимается, но читает константу `RUNS_NEXT`, до которой верхний уровень ещё не дошёл).
+- **Корпус**: 173 команды (+10: `${PIPESTATUS[0]}` в zsh, группа с ним, `caffeinate`, `fd`, `gh codespace ssh`,
+  `gh extension exec`), verdict main 9fc8c588c записан данными. Выборка: по-прежнему 6 из 100 отказов.
+- **Red first**: case-ы и корпус раунда 7 на guard-е раунда 6 (ec49e3791) — exit 1, 28 FAIL (8 из них — нарушение
+  свойства против main); после — exit 0, 282 ok.
+- **Mutation testing раунда 7** (выбор shell-а и мелкое): 17 mutant-ов, 16 красные. U01 оба написания в любом
+  shell-е; U02 написания zsh и bash переставлены; U03 неизвестный shell как zsh; U05 без `CLAUDE_CODE_SHELL`; U06 без
+  `SHELL`; U07 без `CLAUDE_GUARD_SHELL`; U08 путь shell-а без имени файла; U09 правило группы берёт любое написание;
+  U10 правило группы не берёт ни одного; U11 отказ без формы shell-а; U12 Monitor снова под правилом pipe; U13
+  `caffeinate -d/-s/-u` со значением; U14 `fd -x` только читает; U15 `gh codespace ssh` и `gh extension exec` только
+  читают; U16 общий список значений для всех обёрток; U17 `readsFirstStage` без shell-а. Выжил U04 (Windows не
+  принуждается к bash): на Mac его нельзя отличить, его убивает case `SHELL=/bin/zsh` только на Windows CI job.
+- Текст правил (`common.md`) не менялся: стартовый контекст implementer-а — 14 988 из 15 000 token-ов.

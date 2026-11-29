@@ -9,7 +9,9 @@
 # labelled allow passes, and at most 15 % are refused. The property against main (guard-pipe-corpus.jsonl: every command
 # quoted in the review verdicts of this rule and the reviewers' command sets, plus the sample; main's verdict recorded as
 # data): a command main refuses is refused unless its line names why the exit code survives, from a closed list, and a
-# command main lets through is refused only when marked stricter. Section 7: a subagent in its worktree or at the repository root is
+# command main lets through is refused only when marked stricter. The shell of the call (CLAUDE_GUARD_SHELL) is zsh, as
+# for the Bash tool on a Mac, unless a case names bash, Git Bash or another shell: only that shell's spelling of the
+# first stage's code is read. A Monitor command meets no pipe rule. Section 7: a subagent in its worktree or at the repository root is
 # told the next step, the main Session passes. Section 8: worfy:implementer (by agent_id) and worfy-implementer (Codex)
 # are refused gh run watch and a loop over gh pr checks, gh run view or gh pr view; one look, the main Session and other
 # agents pass. Every refusal is logged under its rule id (WORFY_GUARD_LOG).
@@ -53,6 +55,7 @@ printf 'gitdir: %s\n' "$R/.git/worktrees/ds-01" >"$W/.git"
 # MAIN — the main Session; SUB — a subagent; IMPL — worfy:implementer; CODEX_IMPL — worfy-implementer on Codex.
 cat >"$T/cases.mjs" <<'EOF'
 const P = "pipe-exit-code"
+const BASH_SHELL = { CLAUDE_GUARD_SHELL: "/bin/bash" }
 const IMPL = { agent_id: "a1", agent_type: "worfy:implementer" }
 const CODEX_IMPL = { agent_id: "a1", agent_type: "worfy-implementer", turn_id: "t1" }
 const REVIEWER = { agent_id: "a2", agent_type: "worfy:reviewer" }
@@ -270,14 +273,50 @@ export default ({ R, W, L }) => [
     // the first stage's code read right after the pipeline
     ["zsh ${pipestatus[1]} after the pipeline", "allow", bash('pnpm test 2>&1 | tail -n 40; echo "EXIT=${pipestatus[1]}"')],
     ["${pipestatus[1]} after a # inside double quotes", "allow", bash('pnpm test 2>&1 | tail; echo "rc # ${pipestatus[1]}"')],
-    ["bash ${PIPESTATUS[0]} after the pipeline", "allow", bash('pnpm test 2>&1 | tail\necho "EXIT=${PIPESTATUS[0]}"')],
+    // only the spelling of the shell that runs the call: the other one is empty there (CLAUDE_GUARD_SHELL names the shell;
+    // the cases run in zsh, as the Bash tool on a Mac does, unless they name another)
+    ["bash ${PIPESTATUS[0]} after the pipeline", "allow", bash('pnpm test 2>&1 | tail\necho "EXIT=${PIPESTATUS[0]}"'), null, BASH_SHELL],
+    ["${PIPESTATUS[0]} in zsh is empty", P, bash('pnpm lint 2>&1 | tail -40; echo "EXIT=${PIPESTATUS[0]}"'), 'This call runs in zsh: the code of the first stage is "${pipestatus[1]}"'],
+    ["${pipestatus[1]} in bash is empty", P, bash('pnpm lint 2>&1 | tail -40; echo "EXIT=${pipestatus[1]}"'), 'This call runs in bash: the code of the first stage is "${PIPESTATUS[0]}"', BASH_SHELL],
+    ["Git Bash on Windows reads ${PIPESTATUS[0]}", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: "C:\\Program Files\\Git\\bin\\bash.exe" }],
+    ["Git Bash on Windows does not read ${pipestatus[1]}", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), null, { CLAUDE_GUARD_SHELL: "C:\\Program Files\\Git\\bin\\bash.exe" }],
+    ["an unknown shell reads neither spelling: ${pipestatus[1]}", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), "neither zsh nor bash", { CLAUDE_GUARD_SHELL: "/usr/bin/fish" }],
+    ["an unknown shell reads neither spelling: ${PIPESTATUS[0]}", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), "neither zsh nor bash", { CLAUDE_GUARD_SHELL: "/bin/sh" }],
+    ["an unknown shell still takes $? of a check written to a file", "allow", bash('pnpm test > o.log 2>&1; echo "EXIT=$?"; tail o.log'), null, { CLAUDE_GUARD_SHELL: "/bin/sh" }],
+    // with no CLAUDE_GUARD_SHELL: CLAUDE_CODE_SHELL, else SHELL, names the shell (bash on Windows in any case)
+    ["SHELL=/bin/bash reads ${PIPESTATUS[0]}", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: undefined, SHELL: "/bin/bash" }],
+    ["SHELL=/bin/bash does not read ${pipestatus[1]}", P, bash('pnpm test 2>&1 | tail; echo "EXIT=${pipestatus[1]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: undefined, SHELL: "/bin/bash" }],
+    // Windows runs Git Bash whatever SHELL says: this case decides differently on each platform, by design
+    ["SHELL=/bin/zsh on Windows is still Git Bash", process.platform === "win32" ? "allow" : P, bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: undefined, SHELL: "/bin/zsh" }],
+    ["CLAUDE_CODE_SHELL comes before SHELL", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "bash", SHELL: "/bin/zsh" }],
+    // the group rule: `$?`, or the code in the shell's own spelling, after a check written to a file
+    ["a group: ${PIPESTATUS[0]} after a check written to a file, in bash", "allow", bash('{ pnpm test > o.log 2>&1; echo "EXIT=${PIPESTATUS[0]}"; } | tail'), null, BASH_SHELL],
+    ["a group: ${PIPESTATUS[0]} after a check written to a file, in zsh", P, bash('{ pnpm test > o.log 2>&1; echo "EXIT=${PIPESTATUS[0]}"; } | tail')],
+    ["a group: ${pipestatus[1]} after a check written to a file, in zsh", "allow", bash('{ pnpm test > o.log 2>&1; echo "EXIT=${pipestatus[1]}"; } | tail')],
     ["${pipestatus[1]} in a comment", P, bash('pnpm test | tail; echo done # ${pipestatus[1]}')],
     ["${pipestatus[1]} in single quotes", P, bash("pnpm test | tail; echo 'EXIT=${pipestatus[1]}'")],
     ["pipestatus of another stage", P, bash('pnpm test | tail; echo "${pipestatus[2]}"')],
     ["pipestatus after &&", P, bash('pnpm test | tail && echo "${pipestatus[1]}"')],
     ["pipestatus of a pipeline whose check is the first stage of a later line", P, bash('cat x | head; pnpm test | tail; echo "${pipestatus[2]}"')],
-    // Monitor runs a shell command
-    ["Monitor: a check in a pipe", P, { tool_name: "Monitor", tool_input: { command: "pnpm test | tail", description: "x" } }],
+    // a Monitor command is a watch, not a check run: the pipe rule does not judge it
+    ["Monitor: a pipe is not judged", "allow", { tool_name: "Monitor", tool_input: { command: "pnpm test | tail", description: "x" } }],
+    ["Monitor: the main Session watches CI through a pipe", "allow", { tool_name: "Monitor", tool_input: { command: "until gh pr checks 5 --json state --jq '.[].state' | grep -qv PENDING; do sleep 30; done" } }],
+    // value options are each wrapper's own: caffeinate takes a value only after -t and -w
+    ["caffeinate -d before the check", P, bash("caffeinate -d pnpm test 2>&1 | tail")],
+    ["caffeinate -s before the check", P, bash("caffeinate -s pnpm test | tail")],
+    ["caffeinate -u before the check", P, bash("caffeinate -u pnpm test | tail")],
+    ["read: grep behind caffeinate -t 60", "allow", bash("caffeinate -t 60 grep -rn vitest src | head")],
+    ["read: grep behind nice -n 5", "allow", bash("nice -n 5 grep -rn vitest src | head")],
+    ["read: grep behind timeout -s KILL 60", "allow", bash("timeout -s KILL 60 grep -rn vitest src | head")],
+    ["nohup takes no option value", P, bash("nohup -d pnpm test | tail")],
+    // fd -x and gh codespace ssh, gh extension exec run commands
+    ["fd -x runs a check", P, bash("fd -e ts -x vitest run {} | tail")],
+    ["fd --exec-batch runs a check", P, bash("fd -e ts --exec-batch vitest run | tail")],
+    ["read: fd with a check word", "allow", bash("fd vitest src | head")],
+    ["gh codespace ssh runs a check", P, bash("gh codespace ssh -- pnpm test | tail")],
+    ["gh cs ssh runs a check", P, bash("gh cs ssh -c x -- pnpm test | tail")],
+    ["gh extension exec runs a check", P, bash("gh extension exec tool pnpm test | tail")],
+    ["read: gh issue list with a check word", "allow", bash("gh issue list --search vitest | head")],
     // --- section 7: EnterWorktree
     ["EnterWorktree: a subagent in its worktree", "enter-worktree", enter(W, SUB), `You were launched in your own worktree ${W}`],
     ["EnterWorktree: a subagent below its worktree", "enter-worktree", enter(`${W}/src`, IMPL), `own worktree ${W} (isolation "worktree"); work there`],
@@ -343,7 +382,7 @@ const decide = (input, env = {}) => {
     const r = spawnSync(process.execPath, [guard], {
         input: JSON.stringify({ cwd: `${T}/elsewhere`, permission_mode: "bypassPermissions", ...input }),
         encoding: "utf8",
-        env: { ...process.env, WORFY_GUARD_LOG: log, ...env },
+        env: { ...process.env, CLAUDE_GUARD_SHELL: "zsh", WORFY_GUARD_LOG: log, ...env },
     })
     let out = {}
     try { out = JSON.parse(r.stdout || "{}").hookSpecificOutput ?? {} } catch {}
@@ -360,8 +399,10 @@ for (const [what, want, input, says, env] of cases) {
 // The sample: commands the old section refused, labelled by hand.
 const lines = fs.readFileSync(sample, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
 let refused = 0, wrong = 0
+const sampleDecisions = []
 for (const [n, { command, want }] of lines.entries()) {
     const got = decide({ tool_name: "Bash", tool_input: { command } })
+    sampleDecisions.push(got)
     if (got.decision === "deny") refused++
     const good = want === "deny" ? got.decision === "deny" && got.rule === "pipe-exit-code" : got.decision === "allow"
     if (!good) { wrong++; bad(`sample line ${n + 1}: want ${want}, got ${got.decision} by ${got.rule}: ${command.slice(0, 160)}`) }
@@ -378,7 +419,7 @@ share <= 0.15 ? ok(`the guard refuses ${refused} of ${lines.length} sample comma
 // Each reason must fit its line: a read of the code or pipefail; a quoted `|`; a text utility before a `|`; more than one
 // command. A label that fits no part of the line is a typo, not a reason.
 const FITS = {
-    "exit code kept": /\$\?|\$\{\?\}|pipestatus|PIPESTATUS|pipefail/,
+    "exit code kept": /\$\?|\$\{\?\}|\$\{?pipestatus\[1\]|pipefail/,
     "pipe in quotes": /'[^']*\|[^']*'|"[^"]*\|[^"]*"/,
     "text utility": /(^|[\s;&(|])(grep|egrep|rg|cat|sed|awk|head|tail|ls|git|echo|printf|jq|wc|sort|uniq|diff|find|fd|pgrep|tr|cut|nl|tree|xargs|gh\s+(?!pr\s+checks)\S+)\b[^;&|]*\|/,
     "check not piped": /[;\n]|&&/,
@@ -387,7 +428,7 @@ const REASONS = Object.keys(FITS)
 const corpusLines = fs.readFileSync(corpus, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
 let broken = 0
 for (const [n, { command, want, main, differs }] of [...lines, ...corpusLines].entries()) {
-    const got = decide({ tool_name: "Bash", tool_input: { command } })
+    const got = n < lines.length ? sampleDecisions[n] : decide({ tool_name: "Bash", tool_input: { command } })
     const now = got.decision === "deny" && got.rule === "pipe-exit-code" ? "deny" : "allow"
     const why =
         now !== want ? `want ${want}, got ${got.decision} by ${got.rule}`

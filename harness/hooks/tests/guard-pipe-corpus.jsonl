@@ -161,3 +161,13 @@
 {"main":"allow","want":"allow","command":"ssh pc 'cd repo && git log --oneline | head'"}
 {"main":"deny","want":"allow","differs":"exit code kept","command":"node tools/vitest-electron.mjs run -t 'gate-(verdict|shim)' > o.log 2>&1; echo \"EXIT=$?\"; tail o.log"}
 {"main":"allow","want":"allow","command":"echo \"$(git rev-parse HEAD)\" | tail"}
+{"main":"deny","want":"deny","command":"pnpm lint 2>&1 | tail -40; echo \"EXIT=${PIPESTATUS[0]}\""}
+{"main":"deny","want":"deny","command":"pnpm lint 2>&1 | tail -40; exit ${PIPESTATUS[0]}"}
+{"main":"deny","want":"deny","command":"{ pnpm test > o.log 2>&1; echo \"EXIT=${PIPESTATUS[0]}\"; } | tail"}
+{"main":"deny","want":"deny","command":"caffeinate -d pnpm test 2>&1 | tail"}
+{"main":"deny","want":"deny","command":"caffeinate -s pnpm test | tail"}
+{"main":"deny","want":"allow","differs":"text utility","command":"caffeinate -t 60 grep -rn vitest src | head"}
+{"main":"deny","want":"deny","command":"fd -e ts -x vitest run {} | tail"}
+{"main":"deny","want":"allow","differs":"text utility","command":"fd vitest src | head"}
+{"main":"deny","want":"deny","command":"gh codespace ssh -- pnpm test | tail"}
+{"main":"deny","want":"deny","command":"gh extension exec tool pnpm test | tail"}
