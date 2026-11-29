@@ -62,3 +62,25 @@ Windows verdict — job `windows / full-suite` того же run-а (ADR-0083).
       `ci-ok` зелёный на head PR, включая Windows verdict.
 
 ## Итог
+
+- **macOS на PR.** `macos-e2e` гоняет smoke набор — `smoke` в `scripts/e2e-specs.table.json`: `launch`, `window`,
+  `shortcuts` (меню приложения), `quiet-windows` (Dock), `linked-notify` (уведомления), `packaged`, `terminal`
+  (node-pty) — 157,6 s test-ов по таблице macOS, один shard; установка macOS job-а в замеренных run-ах — до 133 s,
+  итого ≈ 4,8 min (≤ 7 min). Рядом — spec-и, которые таблица даёт путям macOS diff-а (`macosE2e` в
+  `scripts/ci-scope.mjs`, вывод `macos-e2e-files`); путь macOS, который таблица не сужает (`package.json`,
+  `src/main/menu.ts`, вход сборки, `ci.yml` с job-ами e2e), — все spec-и в 3 shard-ах. Push в `main` — как раньше.
+- **Windows.** Времена macOS делят Windows плохо: 8 shard-ов по 331–427 s времени Windows, на 29 % врозь (порог
+  Ticket-а — 20 %). Поэтому в `test/e2e/timings.json` — колонка `windows`: медиана по 5 push-run-ам `main`
+  (46213027954, 46209712347, 46192231946, 46184454788, 46169321432), 20 job-ов `windows-e2e`; 9 spec-ов, у которых на
+  Windows пропущен каждый test, — 0 s. По ней 8 shard-ов — 362–364 s. Самый долгий shard в каждом из пяти run-ов при
+  таком делении — 345–433 s test-ов; установка job-а (job минус test-ы) — 85–137 s; итого ≤ 570 s (≤ 10 min).
+  `E2E_SHARDS['windows-e2e']` = 8. Набор spec-ов на PR — прежний `e2e-files`.
+- **Job-ы одного run-а.** Linux и Windows одновременно: `lint-typecheck` 1, `linux-tests` 4, `windows` 5,
+  `windows-e2e` 8 — 18 из общего предела 20 (`changes` и `ci-ok` — до и после). Второй run PR в то же время ждёт
+  runner-ов.
+- **Красный test сначала.** До кода 24 test-а в `test/unit/e2e-shard.test.ts`, `test/contract/ci-scope-e2e.test.ts`,
+  `test/contract/ci-workflow.test.ts` — красные (exit 1); после — exit 0.
+- **Замер в CI этого PR.** Этот PR правит job-ы e2e в `ci.yml` — путь macOS, который таблица не сужает, — поэтому
+  его run гоняет все spec-и в 3 shard-ах macOS и 8 Windows: smoke shard `macos-e2e` в нём не виден. Числа run-а
+  (самый долгий `windows-e2e` с установкой, wall time попытки) — после run-а, Orchestrator-ом; smoke shard — первым
+  PR с кодом приложения после merge, Ticket 10.
