@@ -99,3 +99,9 @@ HEAD, неотслеживаемые файлы на пути нового Epic-
   показывает окно. (4) Workflow, по которому tools Canvas MCP Session-а (`link_card`) и Browser tools проверяют Epic и
   Ticket, читается так же, как список окна (`readWorkflow`: main-ветка, ветки Ticket-ов, исключение `local-green`), а не
   из рабочего дерева.
+- **2026-11-29 — пункт 6: `land --verification` новой записи в `.git` Project-а не делает** (Epic
+  `worfy-harness-guarantees`, Ticket 10, PR #2391; [ADR-0115](0115-harness-guarantees-in-hook-and-land.md)). Вид PR
+  читает, о чём отметка `owner`, через `land --verification <N> -C <папка Project-а>`. Этот режим не делает `git fetch`
+  — ни base branch, ни head PR, ни `refs/pull` — и ничего не пишет: он читает checkout таким, каким его оставил fetch
+  этого пункта (review round 1 PR #2391 убрал первый вариант с fetch-ем). Head, которого в checkout нет, — ответ
+  `unknown`: вид пишет «Verification paths: not known yet» без кнопки. Пункт 6 не расширяется.

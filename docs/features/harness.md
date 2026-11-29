@@ -350,6 +350,56 @@ Claude Code reports nothing at the start for a hook script that is missing, whic
 `engines` field in the manifest, which it ignores. Before Autopilot starts on Claude Code, worfy also asks Claude Code
 whether the copy's hooks run ([Autopilot](autopilot.md)).
 
+**What the Harness holds in any mode.** Four guarantees are code, not only rule text, and hold in `bypassPermissions` and
+in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-and-land.md)):
+
+| Guarantee | Who holds it |
+|---|---|
+| A Subagent edits a verification path only when the trail of its Ticket names it | The guard hook, on `Bash`, `apply_patch` and the file tools `Edit`, `Write`, `MultiEdit` and `NotebookEdit`; `land` again at merge |
+| No write or removal in a protected area | The guard hook, on the same tools |
+| A PR merges only through `land`, and no agent writes the marks the merge condition reads | The guard hook on `gh` and `git`; `land` itself |
+| A Harness that did not load is seen | The notice above, the check before Autopilot, the contract set |
+
+- **Verification paths.** A verification path is a file that judges work rather than does it: a CI workflow, a scope
+  script of CI, a Quarantine file, the settings of tests and lint, a review agent, a hook of the Harness. The list is the
+  Harness's defaults (`.github/workflows/**`, `.github/actions/**`, `CLAUDE.md`, `AGENTS.md`, `.claude/**`, `.codex/**`,
+  `.mcp.json`) and the Profile's `verification.paths`, which only adds; `profile --field verification.paths` prints it,
+  and the Edit profile form shows it read only ([Projects](projects.md)). The trail of the Ticket on the tip of the base
+  branch decides, never the branch itself: a PR cannot give itself the right. The guard refuses a Subagent's edit
+  outside the trail with the next step ("write the need into your report; the Orchestrator adds the path to the
+  trail"); `land` holds a PR with such a path, and a PR that adds a verification path to a trail waits for the owner's
+  click ([Gate](gate-and-github.md)). The same check refuses a Subagent's `ticket mark` and any agent Session's
+  `profile-set` of the fields the merge condition depends on.
+- **Protected areas.** The guard refuses a write or a removal in the areas of the hard deny of the approval policy
+  ([Auto-approval](auto-approval.md)): `~/.claude`, `~/.codex`, the secrets and shell rc files of the home folder,
+  `~/Library`, `%APPDATA%`, worfy's data folder and the Harness home; also a direct write into `.git/hooks/` or
+  `.git/config`, a command that changes the settings of the OS, and a downloaded script piped into a shell. A Session no
+  person is at and every Codex Session get a refusal; a manual Claude Code Session gets a question to the person. Reads
+  are not refused, and Claude Code's memory and plans, the Card folders and the Session's own `TMPDIR` stay open.
+- **Merge only through `land`.** An agent's `gh pr merge <N>` goes on only when `land --check <N>` answers ready;
+  `--admin`, `--auto`, a merge through the API, a push into the main branch, a force push without a lease and the
+  commit statuses `review`, `check/*`, `deploy` and `owner` are refused to every agent Session.
+- **The contract set.** A real Claude Code binary runs this build's copy against a local stand-in of the model's API,
+  with no model and no money, in nine cases: the plugin loaded, the rules reached the model, the skills and agents are
+  listed, the guard refused `git reset --hard`, a write into `~/.claude`, a Subagent's edit of a verification path and
+  `gh pr merge --admin`, the Stop hook held a turn on a red Gate, and a Subagent's hook saw its `agent_id`. It runs in
+  `pnpm test` on the Claude Code of the pinned SDK, and in Settings → Health on worfy's Claude Code and on the terminal's,
+  once per pair of a Claude Code version and a Harness version ([First run](onboarding.md)). It is the free half of
+  Ticket 15 of `worfy-harness-eval`: the paid case keeps only what takes a model, what the agent does after a refusal.
+
+The full rules of each guard section, their rule ids and what each one lets through are on
+[Hooks](skills-agents-and-hooks.md#hooks). Each refusal is a line of the refusal log, which an Autopilot run copies
+into its journal and Run history shows in its Guard block ([Run history](flight-recorder.md#the-guard-block)).
+
+What stays described rather than closed: the guard reads a command by its words, so a script that writes a file or runs
+`gh` itself, a path behind a variable it cannot read and a shell that reads its script from a heredoc pass; for a
+verification path `land` checks the PR's diff at merge, for a protected area nothing does. A read of the guard that
+fails or runs out of its time lets an edit through, but refuses a merge. A Project of several repositories and a
+Profile with no `tickets.branch` template get no verification path check from the guard, only from `land`. Agents work
+with the owner's GitHub token, so a script can write the commit status `owner` too, and the branch protection on GitHub
+stays as it is: only `ci-ok` is required. The smaller limits of the merge rules are listed in the header of the merge
+section of `harness/hooks/guard.mjs`.
+
 **The Profile.** An agent's first action is to run `profile`, and it follows what that prints: the commands, the Ticket
 paths, the parallel mode, the finish, the numbering, the documents and the free text of the Project's rules. A Profile
 is never in a repository. The script finds the Project from a folder, a worktree anywhere on disk included. Its exit
@@ -379,7 +429,7 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 | `epic-board` | A snapshot of all Epics and Tickets on one page |
 | `preflight` | The check before a Ticket or a Wave. Its last line is `GO` or `BLOCKED: <reasons>`, and it prints the next free ADR and migration numbers |
 | `wave-gate` | One Gate full for the set of a Wave's ready PRs, then their merge |
-| `land` | Merges ready PRs one by one and closes their Tickets in one documents PR |
+| `land` | Merges ready PRs one by one and closes their Tickets in one documents PR. `land --check <N>` answers for one PR whether it is ready, and `land --verification <N>` what the owner's mark of a PR is about; both write nothing |
 | `wave-brief` | The short summary of an Epic's Waves that a new Orchestrator reads first. Read-only |
 | `decision-log` | Adds one row to the log of a Wave: its start and end markers, and each decision made without a person |
 | `silent-check` | Looks for traces of the workflow in a text or a diff, see [Full mode and Silent mode](projects.md) |
@@ -468,8 +518,10 @@ Machine.
 - `harness/.claude-plugin/plugin.json` and `harness/.claude-plugin/marketplace.json` are the manifests. The source has
   no `version`: the build writes it. `harness/.mcp.json` names the server.
 - `harness/bin/` holds the scripts, with the glossary of Tickets in `harness/bin/TICKETS.md`. `harness/lib/` holds what
-  they share: the rules of a Pipeline in `harness/lib/pipeline.cjs` and the words of other languages in
-  `harness/lib/input-words.json`.
+  they share: the rules of a Pipeline in `harness/lib/pipeline.cjs`, the words of other languages in
+  `harness/lib/input-words.json`, the list of verification paths in `harness/lib/verification-paths.cjs`, the trail
+  of a Ticket as the guard and `land` read it in `harness/lib/ticket-trail.cjs`, and the protected areas of the guard
+  in `harness/lib/protected-areas.cjs`. The guard itself is `harness/hooks/guard.mjs`.
 - `harness/profiles/README.md` is the contract of a Profile, and `harness/profiles/draft.schema.json` the schema of a
   draft.
 - In the Harness home: `projects/<name>/` holds a Profile (`profile.json`, `rules.md`), `gate/config.json` the registry,
@@ -480,7 +532,10 @@ Machine.
   the start message of a Session (`plugins`, `plugin_errors`, read in `src/shared/vendors/claude/events.ts`) and from
   Claude Code's list of hooks before Autopilot starts; `src/main/vendors/claude/session.ts` sends the notice. `src/main/workflow/profile.ts` starts the scripts, with the environment of
   `src/main/harness/script-env.ts`. `src/main/harness/attribution.ts` holds worfy's copy of the default of `attribution`, for a value
-  named before any Profile exists, and `src/main/harness/qmd.ts` installs qmd and its models.
+  named before any Profile exists, and `src/main/harness/qmd.ts` installs qmd and its models. The contract set is
+  `src/main/harness/contract/`: the cases in `src/main/harness/contract/cases.ts`, the runner in
+  `src/main/harness/contract/runner.ts` and the stand-in of the API in `src/main/harness/contract/messages-api-stand-in.ts`;
+  `src/main/first-run/harness-claude.ts` runs it for Health.
 
 Main tests: `harness/bin/tests/` and `harness/hooks/tests/` are shell tests, which `pnpm test` runs through
 `test/contract/harness-scripts-1.test.ts` to `test/contract/harness-scripts-4.test.ts`.
@@ -488,7 +543,13 @@ Main tests: `harness/bin/tests/` and `harness/hooks/tests/` are shell tests, whi
 the manifest and keeps out of `harness/` what is not the Harness. Also `test/contract/harness-qmd.test.ts`,
 `test/contract/harness-script-env.test.ts`, `test/contract/harness-script-command.test.ts`,
 `test/unit/agent-options.test.ts`, `test/unit/claude-init-plugins.test.ts` and `test/unit/claude-harness-hooks.test.ts`
-(the copy that did not load), and `test/e2e/harness-did-not-load.spec.ts` (its notice).
+(the copy that did not load), and `test/e2e/harness-did-not-load.spec.ts` (its notice). The guarantees:
+`harness/hooks/tests/guard-verification.test.sh`, `harness/hooks/tests/guard-areas.test.sh` and
+`harness/hooks/tests/guard-merge.test.sh` (the three guard sections), `harness/bin/tests/land-verification.test.sh`
+(`land` and verification paths, drafts, `land --check`, the owner's mark), `test/unit/verification-paths.test.ts`,
+`test/unit/ticket-trail.test.ts`, `test/contract/guard-policy-parity.test.ts` (the protected areas equal the approval
+policy's), `test/contract/harness-guarantees.test.ts` (the contract set) and `test/unit/harness-claude-health.test.ts`
+(its Health rows).
 
 The evals make paid model calls, and CI and the Gate do not run them. `harness/evals/` holds twenty-seven `claude plugin
 eval` cases that check by behaviour that Claude follows the rules (`pnpm eval:harness`), and `harness/evals-outcome/` holds

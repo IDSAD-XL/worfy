@@ -259,7 +259,9 @@ stops are on the [Autopilot faults and recovery](autopilot-faults.md) page.
 
 Each run writes a journal: one text file with one JSON object per line. It is the record of what happened: each Wave with the
 text sent, Tickets left out, the changes of the Tickets' status, refused dialogs, a person's actions on the Session, waits,
-background tasks and the reason of the stop.
+background tasks, the refusals of the Harness's guard hook and the reason of the stop. A run with a refusal shows
+`Guard · N refused` in its header and the Guard block in [Run history](flight-recorder.md#the-guard-block): when, who,
+which rule and which command, so the owner sees what an agent tried and what stopped it.
 The [Run history](flight-recorder.md) screen draws a run from its journal and the other sources. An observer outside worfy may append a `human-input` line with `>>`, for a
 touch that only the screen shows, such as a system dialog.
 
@@ -439,6 +441,7 @@ it cannot read.
 | `retry-refused` | Auto-continue is on and the failed turn is not retried. `reason` is `not-transient`, `in-flight` or `cap`; with `in-flight`, `actions` has each call without a result (`git push origin main`): a shell call's command as the model wrote it, another tool's worfy summary, secrets replaced by `***` as in `auto-approval` (`--token ***`). `session-error` and `run-stopped` with `turn-error` follow. |
 | `session-error` | A Session failed. |
 | `refused-dialog` | An unattended Session refused a request. Has the Subagent and the reason when given, and never the command. The home folder is written as `~`. |
+| `guard-deny` | The Harness's guard hook refused a tool call of the run's Session or of one of its Subagents. Has the Session, the guard's `rule`, the tool, the `command` as the journal keeps commands (secrets hidden, the home folder as `~`), `refusedAt`, and the Subagent and its Ticket when the guard knew them. Copied from the Session's refusal log at the end of a turn, at a change of the background tasks and when the run gives the Session back, only the refusals since the run took it. |
 | `auto-approval` | The approval policy judged a permission request in Shadow or On. Has the Session, the Subagent when given, the Vendor, the `mode`, the `outcome`, the `rule`, the tool, the `targets` and, for a shell command, the `command` cut to 200 characters with secrets replaced by `***`: the values of secret-named variables, options and JSON keys, passwords in URLs, after curl's `-u`, the `-p` of mysql, docker login and sshpass, and `password` of `.netrc`, secret-named headers and known token forms. A few commands that only look like these keep their text: `sort --key=2`, a `git commit -m "auth: …"` message, a bare search word or a letters-only quoted pattern of grep and rg (`grep -rn password src/`, `rg "apiKey: string"`), and a numeric `docker run -u 1000:1000` given before the image. Each of the `targets` has its secrets replaced the same way (`touch <worktree>/ghp_…` gives the target `<worktree>/***`). The home folder is written as `~`. |
 | `human-input` | A person stepped in. `source` is `worfy` or `observer`. |
 | `background-tasks` | The set of live background tasks changed. |

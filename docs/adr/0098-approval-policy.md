@@ -112,3 +112,16 @@ Attended Session-ы не меняются. Новое правило allow — �
   `HOME` берут домашнюю папку из базы пользователей — считается, что это одна папка (на Windows со своим `HOME`, например
   `D:\home`, они могут различаться). git на Codex политика не одобряет никогда, а то, что одобрила бы на Claude Code, паркует как
   `git-without-run-environment` (worfy-auto-approve 14, PR #1498).
+- 2026-11-29 — **hard deny держит и hook guard, в любом режиме; раздел «Чего политика не закрывает» обновлён** (Epic
+  `worfy-harness-guarantees`, Ticket 06, PR #2392; [ADR-0115](0115-harness-guarantees-in-hook-and-land.md)). Раздел 5
+  `harness/hooks/guard.mjs` отказывает запись и удаление в областях hard deny (`harness/lib/protected-areas.cjs`: те же
+  области и id, что у `roots.ts`, плюс прямая запись в `.git/hooks/` и `.git/config`) и команды правил `os-settings` и
+  `run-download` на каждом вызове, и в `bypassPermissions`, и в Codex Full access, где политика запроса не видит.
+  Session без человека (`WORFY_UNATTENDED=1`) и любая Session Codex получают отказ, ручная Session Claude Code — `ask`
+  (Q2 (в) spec-а). Contract test `test/contract/guard-policy-parity.test.ts` держит списки равными. Поэтому первая
+  фраза раздела «Чего политика не закрывает» теперь неполна: в `bypassPermissions` политика по-прежнему видит только
+  запросы, которые Claude Code счёл подозрительными, но запись в область hard deny останавливает guard и без запроса.
+  Что guard не берёт и остаётся у политики там, где она видит запрос: чтение секретов (guard чтение не отказывает),
+  правила, зависящие от корней Run-а (`chmod-outside`, `send-outside`, другие Session-ы и worktree-ы), и force push с
+  lease (guard пропускает lease в ветку PR). Память Claude Code (`~/.claude/projects/*/memory/`), его планы, папки
+  Card-ов и `TMPDIR` Session-а guard оставляет открытыми. guard лексический: скрипт, который пишет файл сам, проходит.

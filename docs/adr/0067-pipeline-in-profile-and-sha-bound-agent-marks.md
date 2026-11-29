@@ -102,3 +102,12 @@ Harness ждёт вердикта Windows: отметкой `check/windows` на
 ## Amendments
 
 - 2026-11-08: личные имена заменены нейтральными словами (Epic worfy-scrub), смысл не менялся.
+- 2026-11-29 — **commit status `owner` и кто пишет отметки** (Epic `worfy-harness-guarantees`, Ticket-ы 05 и 10, PR
+  #2398 и #2391; [ADR-0115](0115-harness-guarantees-in-hook-and-land.md)). Новый context `owner` — не отметка агента и не
+  Stage: его пишет только main-процесс worfy по щелчку владельца Allow verification change в виде PR
+  (`src/main/github/owner-mark.ts`), и `land` ждёт его на head у PR, который дописывает путь проверки в trail, и у PR
+  без Ticket-а, который меняет путь проверки. Отметки `review`, `check/*` и `deploy` по-прежнему пишет только
+  `bin/ticket mark` — теперь это держит hook guard, а не текст: `ticket mark` из Subagent-а отказан, а запись любого из
+  четырёх context-ов через `gh api …/statuses/<sha>` и `ticket mark … owner` отказаны любой Session агента, главной тоже
+  (правило `status-marks`, `harness/hooks/guard.mjs`, раздел 6). Скрипт, который guard не читает, тем же токеном
+  статус записать может: это описано в ADR-0115.

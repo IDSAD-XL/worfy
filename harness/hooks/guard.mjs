@@ -1812,6 +1812,21 @@ if (bash) silentCheck()
 // named pipe (FIFO) made by an earlier command (`mkfifo /tmp/q`, then `gh api graphql -F query=@/tmp/q & echo … >
 // /tmp/q`) makes the hook's own read of that file wait until the hook's time runs out, and the command then runs unchecked. Redo:
 // none planned — the agent's own powers, described rather than closed (the spec, Q1 and Q5).
+// Known limits, each small and described rather than closed (the guard is lexical; land checks the PR at merge):
+//   - a `git push` after a merge started in the background (`gh pr merge 1 & git push …`) is not counted as a move: the
+//     calls are read in order, and the merge is judged before the push is seen;
+//   - `profile-set` of tickets.branch, tickets.path and tickets.trail_section stays open to an agent (section 4 guards
+//     tickets.root and the whole `tickets` object only), though they decide which ticket and trail land reads;
+//   - a status context in the query string is read only as `?context=`: `?Context=` is not checked;
+//   - a `cd` inside `( … )` changes the folder for the rest of the command too, where the shell keeps it in the subshell;
+//   - a clone of the same remote that no project registers is a folder in no project: the section is silent there;
+//   - MERGE_MUTATIONS names the merge mutations only: updateRef, createCommitOnBranch and deleteRef, which may write the
+//     main branch through GraphQL, are not refused;
+//   - a shell that reads its script from a heredoc or from stdin (`bash <<'EOF'`, `… | sh`) is not read as commands;
+//   - mergeReadLeft is a budget of its own (5 s from the first read), not capped by HOOK_UNTIL; LAND_MS and the base
+//     read are;
+//   - `gh pr merge <N>` need not carry `--match-head-commit <sha>`: a push to the PR between land's answer and the merge
+//     merges a head land did not check.
 const LAND = process.env.CLAUDE_LAND_BIN || path.join(BIN, "land")
 // The time land --check gets: well inside the hook's limit with the reads before it. A test may shorten it, never
 // lengthen it.
@@ -2028,7 +2043,7 @@ function ghMerge(c, moved, asks) {
     // land and the base read see the PR as it is before the command runs, not after an earlier part of it
     if (moved)
         deny(
-            `${said} comes after ${moved} in the same command: land and the guard read the PR as it was before it, not as it merges. ` +
+            `${said} and ${moved} are in the same command: land and the guard read the PR as it is before the command runs, not as it merges. ` +
                 "Do them in separate commands: push or retarget, wait for CI on the PR as it is then, and leave the merge to land.",
             "merge-outside-land"
         )

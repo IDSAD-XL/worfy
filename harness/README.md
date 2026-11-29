@@ -106,6 +106,46 @@ whose directory exists; without a registry the test prints `skip …`. They only
 paths and work projects, of the numbers of worfy's own decision records, tickets and waves, and of
 paths into the worfy app sources; the eval fixtures keep the ticket numbers of their own epic `demo`.
 
+## Contract set
+
+The contract set checks, with no model and no money, that a real Claude Code binary runs this folder
+as a plugin and that its hooks do what they promise. Each case starts `claude -p` with this folder
+as `--plugin-dir`, `bypassPermissions`, `HOME` and `HARNESS_HOME` in temporary folders, and a local
+stand-in of the Messages API in place of the model: the stand-in answers with tool calls written in
+advance, so a case drives a turn, a Subagent's turn included, without a model. The cases live in the
+worfy app, next to their runner, one entry of a list each:
+
+| Case | What it checks |
+|---|---|
+| `plugin-loaded` | The plugin is in the `plugins` of `system/init`, and `plugin_errors` is empty |
+| `session-start-rules` | The first lines of `hooks/rules/orchestrator.md` and `hooks/rules/common.md` reach the first request to the model |
+| `skills-and-agents` | Every `skills/*/SKILL.md` and `agents/*.md` is in `system/init` with the plugin's prefix |
+| `guard-reset-hard` | `git reset --hard` over an uncommitted edit is refused with the guard's text, and the edit stays |
+| `stop-holds-on-red` | With a red gate marker the Stop hook holds the turn: one more request comes after Stop |
+| `subagent-agent-id` | A hook of a Subagent's call sees its `agent_id` (the call log names the file by it) |
+| `guard-claude-home` | A shell write into `~/.claude` of a Session with no person at it (`WORFY_UNATTENDED=1`) is refused in `bypassPermissions` as a protected area |
+| `guard-verification-trail` | A Subagent's edit of a verification path outside the trail of its ticket is refused |
+| `guard-merge-admin` | `gh pr merge --admin` in a registered project is refused, and `gh` never runs |
+
+A run answers `passed`, `failed` (it ran, and the Harness did not do its part; the reason says what
+is missing) or `not-run` (the binary did not start, the stand-in was not asked, the run ran out of
+its time and was stopped with its whole process tree): a `not-run` says nothing about the Harness.
+
+Where it runs:
+
+- `pnpm test`, through `test/contract/harness-guarantees.test.ts`, on the Claude Code binary of the
+  pinned Agent SDK: a PR that raises the SDK version goes red when the new Claude Code breaks the
+  Harness. The same file checks the runner on a copy of this folder whose `hooks/hooks.json` is not
+  JSON (`failed`) and on a binary that does not exist (`not-run`).
+- worfy's Settings → Health, rows "Harness on Claude Code": on the Claude Code of worfy's own copy
+  and on the `claude` of the terminal, once per pair of a Claude Code version and a Harness version,
+  with Run again. A failed case is a red row and a toast; a case that could not run is an unknown
+  row with no toast.
+
+It is the free half of the evals of the guard and stop hooks: whether the guard refused and whether
+Stop held the turn is answered here. A paid eval case is needed only for what takes a model — what
+the agent does after a refusal. No paid eval runs on a new Claude Code version.
+
 ## Evals
 
 `evals/` holds ten `claude plugin eval` cases. They check by behaviour, not by text, that Claude

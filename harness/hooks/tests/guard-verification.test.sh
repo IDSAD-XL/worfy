@@ -279,6 +279,7 @@ expect "ticket show from a subagent -> allow" allow "$(bash_ "\"$HARNESS/bin/tic
 expect "profile-set --field tickets.root (it decides which PR has documents only) from a subagent -> deny" deny "$(bash_ "\"$HARNESS/bin/profile-set\" --field tickets.root --expect x --set '{\"tickets.root\":\"src\"}'" "$W" "$IMPL")" "tickets.root"
 expect "profile-set --field workflow.merge --set from the main Session -> deny" deny "$(bash_ "\"$HARNESS/bin/profile-set\" --field workflow.merge --expect null --set '{\"workflow.merge\":\"orchestrator\"}'" "$R")" "workflow.merge"
 expect "profile-set --field workflow (the whole object) -> deny" deny "$(bash_ "profile-set --field workflow --expect x --set '{}'" "$R")" "profile-set would change workflow,"
+expect "profile-set --field worktree (the whole object, worktree.base inside) -> deny" deny "$(bash_ "profile-set --field worktree --expect x --set '{}'" "$R")" "profile-set would change worktree,"
 expect "profile-set --field verification.paths --set from a subagent -> deny" deny "$(bash_ "node \"$HARNESS/bin/profile-set\" --field verification.paths --expect x --set -" "$W" "$IMPL")" "verification.paths"
 expect "profile-set --field verification --reset -> deny" deny "$(bash_ "profile-set --field verification --expect x --reset" "$R")" "verification"
 expect "profile-set --field workflow.ci_check -> deny" deny "$(bash_ "profile-set -C $R --field tickets.path --field workflow.ci_check --expect x --set -" "$R")" "workflow.ci_check"

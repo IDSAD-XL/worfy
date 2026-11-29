@@ -152,3 +152,12 @@ hook-ам (Ticket-ы 02–05).
   red marker прошлого run-а остаётся; `SubagentStop` в main checkout и `Stop` в linked worktree запускают gate, как
   раньше; под Claude Code ничего не меняется. Main checkout от linked worktree hook отличает по
   `git rev-parse --git-dir` и `--git-common-dir`. Решение владельца 2026-11-11, Ticket `worfy-multi-vendor` 48.
+- 2026-11-29 — **часть `harnessHooks` у Claude Code** (Epic `worfy-harness-guarantees`, Ticket 07, PR #2353;
+  [ADR-0115](0115-harness-guarantees-in-hook-and-land.md)). Риск 3 был только у Codex; у Claude Code hook-и Harness
+  не работают, когда Harness не загрузился (`hooks.json`, который не читается, нет plugin-а, hook-и выключены).
+  Driver Claude Code получил часть `harnessHooks` (`src/main/vendors/claude/harness-hooks.ts`): `trust(cwd)` читает
+  ответ `get_hooks_listing` и отвечает `approved`, когда у plugin-а `worfy` есть строки PreToolUse и Stop и ни одна не
+  `disabled`. `system/init` эта часть не читает: без сообщения пользователя Claude Code его не шлёт (Ticket 07, «Итог»).
+  `unattendedRefusal` отказывает Autopilot-у на Claude Code с причиной, как на Codex. Отдельно handle Session читает
+  `plugins` и `plugin_errors` первого `system/init` и шлёт notice «Harness did not load». Интерфейс части
+  (`src/main/vendors/harness-hooks.ts`) не изменился.
