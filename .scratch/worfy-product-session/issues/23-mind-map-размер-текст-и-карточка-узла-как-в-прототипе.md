@@ -1,9 +1,8 @@
 # 23 — Mind map: размер, текст и карточка узла как в прототипе
 
 Type: task
-Status: blocked 2026-11-09T04:52Z
-Blocked reason: code merged (#1714); waits for the owner's look at the Mind map size, node text and node card in Mac Stable after the next update, next to the prototype
-Waits: owner
+Status: done 2026-11-29T05:28Z
+PR: #1714
 Branch: worfy-product-session/23
 Blocked by: 21
 Source: сравнение собранного экрана с прототипом 2026-11-09 (строки 2, 3, 12, 13, 14 таблицы отличий); [spec.md](../spec.md),
