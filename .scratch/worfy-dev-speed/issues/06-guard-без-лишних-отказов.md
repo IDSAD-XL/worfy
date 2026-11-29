@@ -69,9 +69,11 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
       пропуск; `pnpm test | tail`, `vitest run x | grep`, `gh pr checks 1 | grep` без `pipefail` — отказ — красный на
       старом guard-е, `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 после.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (exit 1 on the hooks of origin/main) · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 after the neutral sample paths · mac - · 50ccdf701772dff5e491bbc7a1040646ba35267e
 - [ ] Fixture ≥ 100 команд из выборки: повторный отказ ≤ 15 %, каждый — настоящая проверка в pipe — число в «Итог»,
       test exit 0; `node scripts/check-personal.mjs` по fixture — exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused; `node scripts/check-personal.mjs` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused; `node scripts/check-personal.mjs` exit 0; `bash harness/bin/tests/plugin-neutral.test.sh` exit 0 · mac - · 50ccdf701772dff5e491bbc7a1040646ba35267e
 - [ ] `EnterWorktree` от Subagent-а в worktree и в корне репозитория — отказ со следующим шагом; главная Session
       проходит — test exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
