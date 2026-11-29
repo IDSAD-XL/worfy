@@ -76,6 +76,7 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (222 ok) after review round 3; round-4 cases exit 1 (10 FAIL) on the round-3 guard · mac - · 93bace3bbf369113c2664398670c66a754dc30af
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (241 ok, property against main over 241 commands) after review round 4; round-5 cases exit 1 (32 FAIL) on the round-4 guard · mac - · 1b2496cb13f27815fe6dd19e77893fa43d0158fd
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (253 ok, property against main over 163 corpus commands, reason fits its line) after review round 5; round-6 cases exit 1 (26 FAIL) on the round-5 guard · mac - · 73d40adf62c66684cee39ce14410a5edf2cda255
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (282 ok, property against main over 173 corpus commands) after max review; round-7 cases exit 1 (28 FAIL) on the round-6 guard; stage code read only in the spelling of the call shell · mac - · 37d52cdf45a9fc7d7701130d5b9f94d2daa4574e
 - [ ] Fixture ≥ 100 команд из выборки: повторный отказ ≤ 15 %, каждый — настоящая проверка в pipe — число в «Итог»,
       test exit 0; `node scripts/check-personal.mjs` по fixture — exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused; `node scripts/check-personal.mjs` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
@@ -83,6 +84,7 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused, masked tmp paths and epic names; `node scripts/check-personal.mjs` exit 0 · mac - · 8dd1d9d210dbebe40af129e6585f36e7e40f29fe
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused; `node scripts/check-personal.mjs` exit 0 with guard-pipe-corpus.jsonl · mac - · 1b2496cb13f27815fe6dd19e77893fa43d0158fd
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused, labels fixed; `node scripts/check-personal.mjs` exit 0 · mac - · 73d40adf62c66684cee39ce14410a5edf2cda255
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused, line 61 label fixed; `node scripts/check-personal.mjs` exit 0 · mac - · 37d52cdf45a9fc7d7701130d5b9f94d2daa4574e
 - [ ] `EnterWorktree` от Subagent-а в worktree и в корне репозитория — отказ со следующим шагом; главная Session
       проходит — test exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
@@ -97,6 +99,7 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 975 tokens) · mac - · a9c48075aea61f9124fb1f80b87346a6be668bb5
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 983 tokens) · mac - · 93bace3bbf369113c2664398670c66a754dc30af
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 988 tokens) · mac - · 73d40adf62c66684cee39ce14410a5edf2cda255
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 988 tokens) · mac - · 37d52cdf45a9fc7d7701130d5b9f94d2daa4574e
 - [ ] Mutation testing reviewer-а: снятие каждого нового правила пропуска и каждого нового отказа краснит test.
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
