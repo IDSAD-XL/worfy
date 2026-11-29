@@ -87,10 +87,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «На�
 ## Итог
 
 - Сначала падающий test: `harness/hooks/tests/guard-merge.test.sh` на старом guard-е — 95 из 133 case-ов красные,
-  первый — «gh pr merge 1 --admin in a Full project -> deny»: guard пропускал (`allow`). После правки — 138 из 138
+  первый — «gh pr merge 1 --admin in a Full project -> deny»: guard пропускал (`allow`). После правки — 141 из 141
   зелёные.
 - Новый раздел 6 `harness/hooks/guard.mjs` — в каждом Project-е с Profile-ем, в любом permission mode, для любой Session
-  (главная, Subagent, Codex). Без Profile-а молчит; Profile, который не читается, — отказ (для merge guard закрыт).
+  (главная, Subagent, Codex). Без Profile-а молчит; Profile, который не читается, — отказ merge и записи статуса (для
+  merge guard закрыт), а push судится по main branch, которую называет git (`origin/HEAD`, иначе `main` и `master`).
   - `gh pr merge <N>` — `land --check <N> -C <папка>` с бюджетом 18 s (`CLAUDE_GUARD_LAND_MS` может только сократить;
     `CLAUDE_LAND_BIN` — stand-in для test-ов). Exit 0 — пропуск; 1 — отказ со строкой `land`; 2, timeout, нет `land`,
     сигнал — отказ «run land». Папка — checkout репозитория из `-R <owner>/<repo>` или URL PR, иначе папка команды.

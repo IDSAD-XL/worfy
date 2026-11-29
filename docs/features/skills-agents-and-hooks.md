@@ -411,7 +411,8 @@ only worfy writes `owner`, on the owner's click of Allow verification change ([G
 `workflow.merge: null` (people merge) every agent's `gh pr merge` is refused (`merge-by-people`); with `workflow.ci:
 batch` `land` is not asked, and the other rules hold. The check reads commands behind `env`, `timeout`, `xargs`, `sudo`,
 a shell's `-c` script, `eval` and `$( … )`; it is lexical, so a script that runs `gh` or `git` itself passes. A folder
-in no Project is not checked; a Profile that cannot be read refuses what the check found.
+in no Project is not checked; a Profile that cannot be read refuses a merge and a status write, and a push is judged
+by the main branch git names.
 
 **The refusal log.** With `WORFY_GUARD_LOG` set, each refusal appends one line of JSON to that file: the time, the rule
 id, the agent, the Ticket, the tool, the command cut to 200 characters, the Session and the folder. The format is in the

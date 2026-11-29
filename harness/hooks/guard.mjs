@@ -1765,7 +1765,8 @@ if (bash) silentCheck()
 //     and worfy writes `owner` on the owner's click of Allow verification change;
 //   - with workflow.merge null (people merge) every `gh pr merge` of an agent (merge-by-people).
 // With workflow.ci "batch" a PR merges without CI on its head (bin/wave-gate), which land does not judge: `gh pr merge`
-// there is not asked of land; the other rules hold. A profile that cannot be read refuses what the section found.
+// there is not asked of land; the other rules hold. A profile that cannot be read refuses a merge and a status write;
+// a push is judged with the main branch git tells (origin/HEAD, else main and master).
 // shortcut: lexical, as every rule here: a script that runs gh or git itself (`node -e "…spawnSync('gh', …)"`), a
 // destination behind a variable the guard cannot read, a remote's own push refspecs (remote.<name>.push), the REST
 // contents API writing a file into the main branch and a token used past gh (curl) pass; the spec's risks name it. Redo:
@@ -2142,7 +2143,8 @@ function judgePush(push, c) {
     const found = mergeProject(push.dir, null)
     if (!found) return
     const said = `\`${c.w.join(" ")}\``.replace(/\s+/g, " ")
-    if (!found.profile) return unreadProfile(found, `This command pushes (${said})`, "push-main")
+    // a profile that cannot be read: the rules hold with the main branch git tells (origin/HEAD, else main and master);
+    // an ordinary push of a branch still goes on
     if (push.many.length)
         deny(
             `${said}: ${push.many.join(" and ")} pushes or removes many branches at once, the main branch among them. ` +
@@ -2155,7 +2157,7 @@ function judgePush(push, c) {
                 "After a rebase push with a lease on the head the PR had: git push --force-with-lease=<branch>:<headRefOid> origin HEAD:<branch>.",
             "push-force"
         )
-    const main = mainBranches(found.profile, push.dir)
+    const main = mainBranches(found.profile || null, push.dir)
     const glob = (t) => new RegExp(`^${t.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`)
     const hit = pushTargets(push, c.vars).find((t) => main.some((m) => (t.includes("*") ? glob(t).test(m) : t === m)))
     if (hit === undefined) return

@@ -299,6 +299,9 @@ for c in 'gh pr merge 1 --admin' 'gh pr merge 1' 'git push --force origin HEAD:m
 done
 rule "a profile that cannot be read: gh pr merge 1 --admin -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin' "$X")" "profile"
 rule "a profile that cannot be read: gh pr merge 1 -> deny" merge-outside-land "$(bash_ 'gh pr merge 1' "$X")" "profile"
+rule "a profile that cannot be read: gh api …/statuses context review -> deny" status-marks "$(bash_ "gh api repos/o/r/statuses/$SHA -f context=review" "$X")" "profile"
+rule "a profile that cannot be read: git push origin HEAD:main -> deny (main, by git)" push-main "$(bash_ 'git push origin HEAD:main' "$X")"
+expect "a profile that cannot be read: git push origin HEAD:topic, an ordinary push -> allow" allow "$(bash_ 'git push origin HEAD:topic' "$X")"
 E=()
 expect "an ordinary command in the project -> allow" allow "$(bash_ 'git status --short && gh pr list')"
 
