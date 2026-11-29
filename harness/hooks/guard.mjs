@@ -327,15 +327,18 @@ for (const form of forms) {
 // quotes; heredoc bodies are data). A check is known by its command word, not by a word anywhere in its arguments
 // (isCheck): vitest, eslint, tsc, jest, pytest; pnpm, yarn, npm or bun with a script or tool of that kind (`test`,
 // `lint:fix`, `exec vitest`); npx and the like with such a tool; node or electron running such a script, the gate
-// (`gate.mjs`) or `--test`; a shell running a `*.test.sh` or `gate.sh`, or such a file run by itself; a shell's -c
+// (`gate.mjs`), `--test` or `--run` of such a script; a shell running a `*.test.sh` or `gate.sh`, or such a file run by itself; a shell's -c
 // script or eval's words with a check that writes to no file (`bash -c "pnpm test"`); `gh pr checks`; and the
 // programs that run one: wrappers (env, timeout, xargs…), `find -exec`, `rg --pre`, `git grep -O`, sed's `e`. Any
 // other program that is not a text utility (TEXT_ONLY, READS_ONLY) is a check when a check word stands among its words
-// (`python -m pytest`, `uv run pytest`, `ssh host pnpm test`), as before this section.
+// (`python -m pytest`, `uv run pytest`, `ssh host pnpm test`), as before this section; so are node, deno and a shell
+// whose own rule found none (`node -e "…pnpm test…"`, `bash ci.sh pnpm test`), and git past a subcommand that only
+// reads or records (GIT_DATA: `git bisect run pnpm test`). Not checks: gh past `pr checks`, find past `-exec`, rg past
+// `--pre`, git grep past `-O`, sed past `e` — they run no other command.
 // Refused: a check that is itself a stage before a `|` or `|&` with no pipefail in force. pipefail is in force after
 // `set -o pipefail`, `set -euo pipefail` or zsh `setopt pipefail` in the same subshell or above (a `( )`, `$( )` or
-// `<( )` ends it; a group, an `if`, a loop and a function body do not), until `set +o pipefail`, `unsetopt pipefail` or `setopt nopipefail`; a
-// shell's -c script starts with that shell's own `-o pipefail` only. A group piped as a whole (`( … ) |`, a redirect
+// `<( )` ends it; a group, an `if`, a loop and a function body do not), until `set +o pipefail`, `unsetopt pipefail`
+// or `setopt nopipefail`; a shell's -c script starts with that shell's own `-o pipefail` only. A group piped as a whole (`( … ) |`, a redirect
 // after the `)` included, `{ …; } |`, `done |`, `fi |`, `esac |`) counts every check before it in the line as piped,
 // unless that check sends its output to a file (`> f`, `>> f`, `&> f`, `2>&1 > f`) and the next command, after a `;`
 // or a newline, reads `$?` (`echo "EXIT=$?"`, `rc=$?`). Not refused: a `|` inside quotes (`pgrep -fl "vitest|pnpm
@@ -344,11 +347,10 @@ for (const form of forms) {
 // stage's code (`${pipestatus[1]}` in zsh, `${PIPESTATUS[0]}` in bash; not in a comment or single quotes). A `$( … )`,
 // `<( … )` or backquote substitution, a shell's -c script and eval's words are judged as lines of their own.
 // Known limits, as lexical as the rest of the guard: a check named through a variable (`$CHECK | tail`), a script
-// file, a heredoc fed to a shell (`bash <<EOF`, `cat <<EOF | bash`) or a wrapper option with a value the guard does not
-// know (`timeout -s KILL 300 pnpm test`) passes; the group rule does not find the group's own start and counts every
+// file or a heredoc fed to a shell (`bash <<EOF`, `cat <<EOF | bash`) passes; the group rule does not find the group's own start and counts every
 // earlier check; a `)` of a case pattern closes a subshell level early; pipefail set in a function body counts even
-// when the function is never called. The helpers are function declarations of their
-// own, not pastWrappers and substitutionsOf below: the top level runs this section before those constants exist. A
+// when the function is never called; a group piped as a whole runs in a subshell, but its pipefail counts after it.
+// The helpers are function declarations of their own, not pastWrappers and substitutionsOf below: the top level runs this section before those constants exist. A
 // failure inside the section falls back to the rule it replaced (a check before the first `|` of the line is refused;
 // CLAUDE_GUARD_PIPE_THROW, tests only, reaches that path).
 const VERIFY =
@@ -379,24 +381,30 @@ function ghWords(w) {
     return pos
 }
 const CHECK_TOOLS = /^(vitest|eslint|tsc|jest|pytest)$/
+// git subcommands whose arguments are data: they read the repository or record into it, and run no command.
+const GIT_DATA =
+    /^(log|show|diff|status|blame|ls-files|ls-tree|cat-file|rev-parse|rev-list|branch|tag|shortlog|describe|reflog|config|remote|stash|commit|add|checkout|switch|restore|mv|rm|fetch|pull|push|merge|cherry-pick|notes|archive|format-patch|range-diff|worktree|apply|am|init|clone|reset|revert|clean|fsck|gc|help|version|var|for-each-ref|show-ref|symbolic-ref|update-ref|merge-base|name-rev|whatchanged|count-objects|check-ignore|check-attr)$/
 // Programs that only read or print, besides TEXT_ONLY above: a check word in their arguments is data.
 const READS_ONLY = /^(ls|ps|pgrep|which|type|whence|where|man|cut|tr|tee|file|stat|du|readlink|realpath|basename|dirname|nl|xxd|od|strings|more|test|\[\[?)$/
 const CHECK_SCRIPTS = /\b(lint|test|typecheck|check|build)\b/
 // Whether a simple command is a check, by its command word (the rules in the section's header).
-function isCheck(words, depth = 0) {
+// `strict`: no check-word rule for an unknown program (the word may be a wrapper option's value, `xargs -I {} grep`).
+function isCheck(words, depth = 0, strict = false) {
     let w = [...words]
     while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
     if (!w.length || depth > 4) return false
     const prog = programName(w[0])
     const args = w.slice(1)
     const nonOption = (from = 0) => args.findIndex((a, i) => i >= from && !a.startsWith("-"))
-    // a wrapper: what it runs, past its options and numbers; one more word when the first is an option's value
+    // the check word among the arguments: the rule this section replaced, for a program whose own rule found no check
+    const named = () => VERIFY.test(args.join(" "))
+    // a wrapper: what it runs, past its options and numbers; the word after when the first is an option's value
+    // (`env -u NAME pnpm test`, `xargs -I {} vitest {}`, `timeout -s KILL 300 pnpm test`)
     if (/^(env|command|builtin|nohup|time|exec|nice|xargs|timeout|stdbuf|caffeinate|sudo|watch)$/.test(prog)) {
         const rest = pastRunners(/^(sudo|watch)$/.test(prog) ? ["env", ...args] : w)
-        if (rest.length && rest.length < w.length && isCheck(rest, depth + 1)) return true
-        // the first word may be the value of the option before it (`env -u NAME pnpm test`, `xargs -I {} vitest {}`)
         const at = args.findIndex((a) => !a.startsWith("-") && !/^\d+(\.\d+)?[smhd]?$/.test(a))
-        return at > 0 && args[at - 1].startsWith("-") && args[at + 1] !== undefined && !args[at + 1].startsWith("-") && isCheck(args.slice(at + 1), depth + 1)
+        const valued = at > 0 && args[at - 1].startsWith("-") && rest[0] === args[at]
+        return (rest.length > 0 && rest.length < w.length && isCheck(rest, depth + 1, valued)) || (valued && isCheck(args.slice(at + 1), depth + 1))
     }
     if (CHECK_TOOLS.test(prog) || /\.test\.sh$/.test(prog) || prog === "gate.sh") return true
     if (/^(pnpm|yarn|npm|bun)$/.test(prog)) return args.some((a) => !a.startsWith("-") && (CHECK_SCRIPTS.test(a) || CHECK_TOOLS.test(programName(a))))
@@ -407,16 +415,18 @@ function isCheck(words, depth = 0) {
     if (/^(node|nodejs|electron|deno)$/.test(prog)) {
         for (const a of args) {
             if (a === "--test") return true
-            if (/^(-e|-p|--eval|--print)$/.test(a)) return false
-            if (!a.startsWith("-")) return /(^|[\\/._-])(vitest|jest|eslint|tsc)([\\/._-]|$)/i.test(a) || programName(a) === "gate.mjs"
+            // `node --run <script>` runs a package.json script
+            if (/^--run(=|$)/.test(a)) return CHECK_SCRIPTS.test(a === "--run" ? (args[args.indexOf(a) + 1] ?? "") : a.slice(6))
+            if (/^(-e|-p|--eval|--print)$/.test(a)) return named()
+            if (!a.startsWith("-")) return /(^|[\\/._-])(vitest|jest|eslint|tsc)([\\/._-]|$)/i.test(a) || programName(a) === "gate.mjs" || named()
         }
-        return false
+        return named()
     }
     if (/^(sh|bash|zsh|dash|ksh|mksh|ash)$/.test(prog)) {
         const c = args.findIndex((a) => /^-[A-Za-z]*c$/.test(a))
         if (c !== -1) return args[c + 1] !== undefined && scriptChecks(args[c + 1], depth)
         const s = nonOption()
-        return s !== -1 && (/\.test\.sh$/.test(args[s]) || programName(args[s]) === "gate.sh")
+        return s !== -1 && (/\.test\.sh$/.test(args[s]) || programName(args[s]) === "gate.sh" || named())
     }
     if (prog === "eval") return scriptChecks(args.join(" "), depth)
     if (prog === "gh") {
@@ -434,7 +444,10 @@ function isCheck(words, depth = 0) {
     if (prog === "git") {
         let i = 0
         while (i < args.length && args[i].startsWith("-")) i += /^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(args[i]) ? 2 : 1
-        if (args[i] !== "grep") return false
+        // a subcommand that only reads or records: its words are data; any other (`bisect run`, `rebase -x`,
+        // `submodule foreach`) may run a check
+        if (GIT_DATA.test(args[i] ?? "")) return false
+        if (args[i] !== "grep") return named()
         const g = args.slice(i + 1)
         const x = g.findIndex((a) => /^(-O|--open-files-in-pager)/.test(a))
         if (x === -1) return false
@@ -445,7 +458,7 @@ function isCheck(words, depth = 0) {
     if (prog === "sed") return args.some((a) => (/^s(.).*\1.*\1[gpiImM0-9]*e[gpiImM0-9]*$/.test(a) || /(^|[;\n])\s*\d*e\s/.test(a)) && VERIFY.test(a))
     // any other program may run a check (`python -m pytest`, `uv run`, `ssh host pnpm test`): a check word among its
     // words counts, as before this section, unless the program only reads or prints text
-    return !TEXT_ONLY.test(prog) && !READS_ONLY.test(prog) && VERIFY.test(args.join(" "))
+    return !strict && !TEXT_ONLY.test(prog) && !READS_ONLY.test(prog) && named()
 }
 // Whether a shell's -c script or eval's words run a check whose code becomes the command's: one that writes to no file.
 function scriptChecks(text, depth) {
@@ -589,8 +602,10 @@ function pipeLoss(src, depth, pipefailBefore) {
         let e = k
         while (e < cmds.length && pipesOn(joinAfter(flat, cmds, e))) e++
         if (e + 1 >= cmds.length || !/^[ \t;]*[;\n][\s;]*$/.test(joinAfter(flat, cmds, e))) return false
-        // a comment or a single-quoted string reads nothing
-        const next = maskQuotes(flat.slice(cmds[e + 1].at, cmds[e + 1].end), true).replace(/(^|\s)#[^\n]*/g, "")
+        // a comment (a `#` outside every quote) or a single-quoted string reads nothing
+        const text = flat.slice(cmds[e + 1].at, cmds[e + 1].end)
+        const comment = maskQuotes(text).search(/(^|\s)#/)
+        const next = maskQuotes(comment === -1 ? text : text.slice(0, comment), true)
         return new RegExp(`\\$\\{?pipestatus\\[${stage + 1}\\]|\\$\\{PIPESTATUS\\[${stage}\\]\\}`).test(next)
     }
     for (let k = 0; k < cmds.length; k++) {

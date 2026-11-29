@@ -14,7 +14,7 @@ CI.
 
 ## 2. Раздел 2 судит простые команды
 
-Code: `harness/hooks/guard.mjs:559-615` · key lines: 566, 570, 576, 585, 600, 602, 611
+Code: `harness/hooks/guard.mjs:572-630` · key lines: 579, 583, 589, 598, 615, 617, 626
 
 ```js
 function pipeLoss(src, depth, pipefailBefore) {
@@ -50,8 +50,10 @@ function pipeLoss(src, depth, pipefailBefore) {
         let e = k
         while (e < cmds.length && pipesOn(joinAfter(flat, cmds, e))) e++
         if (e + 1 >= cmds.length || !/^[ \t;]*[;\n][\s;]*$/.test(joinAfter(flat, cmds, e))) return false
-        // a comment or a single-quoted string reads nothing
-        const next = maskQuotes(flat.slice(cmds[e + 1].at, cmds[e + 1].end), true).replace(/(^|\s)#[^\n]*/g, "")
+        // a comment (a `#` outside every quote) or a single-quoted string reads nothing
+        const text = flat.slice(cmds[e + 1].at, cmds[e + 1].end)
+        const comment = maskQuotes(text).search(/(^|\s)#/)
+        const next = maskQuotes(comment === -1 ? text : text.slice(0, comment), true)
         return new RegExp(`\\$\\{?pipestatus\\[${stage + 1}\\]|\\$\\{PIPESTATUS\\[${stage}\\]\\}`).test(next)
     }
     for (let k = 0; k < cmds.length; k++) {
@@ -98,23 +100,25 @@ function pipeLoss(src, depth, pipefailBefore) {
 
 ## 3. Проверка по слову команды
 
-Code: `harness/hooks/guard.mjs:386-449` · key lines: 394, 401, 402, 409, 417, 421, 424
+Code: `harness/hooks/guard.mjs:392-462` · key lines: 400, 403, 409, 410, 417, 427, 431, 434, 449, 461
 
 ```js
-function isCheck(words, depth = 0) {
+function isCheck(words, depth = 0, strict = false) {
     let w = [...words]
     while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
     if (!w.length || depth > 4) return false
     const prog = programName(w[0])
     const args = w.slice(1)
     const nonOption = (from = 0) => args.findIndex((a, i) => i >= from && !a.startsWith("-"))
-    // a wrapper: what it runs, past its options and numbers; one more word when the first is an option's value
+    // the check word among the arguments: the rule this section replaced, for a program whose own rule found no check
+    const named = () => VERIFY.test(args.join(" "))
+    // a wrapper: what it runs, past its options and numbers; the word after when the first is an option's value
+    // (`env -u NAME pnpm test`, `xargs -I {} vitest {}`, `timeout -s KILL 300 pnpm test`)
     if (/^(env|command|builtin|nohup|time|exec|nice|xargs|timeout|stdbuf|caffeinate|sudo|watch)$/.test(prog)) {
         const rest = pastRunners(/^(sudo|watch)$/.test(prog) ? ["env", ...args] : w)
-        if (rest.length && rest.length < w.length && isCheck(rest, depth + 1)) return true
-        // the first word may be the value of the option before it (`env -u NAME pnpm test`, `xargs -I {} vitest {}`)
         const at = args.findIndex((a) => !a.startsWith("-") && !/^\d+(\.\d+)?[smhd]?$/.test(a))
-        return at > 0 && args[at - 1].startsWith("-") && args[at + 1] !== undefined && !args[at + 1].startsWith("-") && isCheck(args.slice(at + 1), depth + 1)
+        const valued = at > 0 && args[at - 1].startsWith("-") && rest[0] === args[at]
+        return (rest.length > 0 && rest.length < w.length && isCheck(rest, depth + 1, valued)) || (valued && isCheck(args.slice(at + 1), depth + 1))
     }
     if (CHECK_TOOLS.test(prog) || /\.test\.sh$/.test(prog) || prog === "gate.sh") return true
     if (/^(pnpm|yarn|npm|bun)$/.test(prog)) return args.some((a) => !a.startsWith("-") && (CHECK_SCRIPTS.test(a) || CHECK_TOOLS.test(programName(a))))
@@ -125,16 +129,18 @@ function isCheck(words, depth = 0) {
     if (/^(node|nodejs|electron|deno)$/.test(prog)) {
         for (const a of args) {
             if (a === "--test") return true
-            if (/^(-e|-p|--eval|--print)$/.test(a)) return false
-            if (!a.startsWith("-")) return /(^|[\\/._-])(vitest|jest|eslint|tsc)([\\/._-]|$)/i.test(a) || programName(a) === "gate.mjs"
+            // `node --run <script>` runs a package.json script
+            if (/^--run(=|$)/.test(a)) return CHECK_SCRIPTS.test(a === "--run" ? (args[args.indexOf(a) + 1] ?? "") : a.slice(6))
+            if (/^(-e|-p|--eval|--print)$/.test(a)) return named()
+            if (!a.startsWith("-")) return /(^|[\\/._-])(vitest|jest|eslint|tsc)([\\/._-]|$)/i.test(a) || programName(a) === "gate.mjs" || named()
         }
-        return false
+        return named()
     }
     if (/^(sh|bash|zsh|dash|ksh|mksh|ash)$/.test(prog)) {
         const c = args.findIndex((a) => /^-[A-Za-z]*c$/.test(a))
         if (c !== -1) return args[c + 1] !== undefined && scriptChecks(args[c + 1], depth)
         const s = nonOption()
-        return s !== -1 && (/\.test\.sh$/.test(args[s]) || programName(args[s]) === "gate.sh")
+        return s !== -1 && (/\.test\.sh$/.test(args[s]) || programName(args[s]) === "gate.sh" || named())
     }
     if (prog === "eval") return scriptChecks(args.join(" "), depth)
     if (prog === "gh") {
@@ -152,7 +158,10 @@ function isCheck(words, depth = 0) {
     if (prog === "git") {
         let i = 0
         while (i < args.length && args[i].startsWith("-")) i += /^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(args[i]) ? 2 : 1
-        if (args[i] !== "grep") return false
+        // a subcommand that only reads or records: its words are data; any other (`bisect run`, `rebase -x`,
+        // `submodule foreach`) may run a check
+        if (GIT_DATA.test(args[i] ?? "")) return false
+        if (args[i] !== "grep") return named()
         const g = args.slice(i + 1)
         const x = g.findIndex((a) => /^(-O|--open-files-in-pager)/.test(a))
         if (x === -1) return false
@@ -163,7 +172,7 @@ function isCheck(words, depth = 0) {
     if (prog === "sed") return args.some((a) => (/^s(.).*\1.*\1[gpiImM0-9]*e[gpiImM0-9]*$/.test(a) || /(^|[;\n])\s*\d*e\s/.test(a)) && VERIFY.test(a))
     // any other program may run a check (`python -m pytest`, `uv run`, `ssh host pnpm test`): a check word among its
     // words counts, as before this section, unless the program only reads or prints text
-    return !TEXT_ONLY.test(prog) && !READS_ONLY.test(prog) && VERIFY.test(args.join(" "))
+    return !strict && !TEXT_ONLY.test(prog) && !READS_ONLY.test(prog) && named()
 }
 ```
 
@@ -173,13 +182,16 @@ function isCheck(words, depth = 0) {
   `*.test.sh` или `gate.sh`; скрипт `sh -c` и слова `eval` с проверкой, чей вывод не в файл; `gh pr checks`; и то, что
   её запускает: обёртки (`env`, `timeout`, `xargs`, `sudo`), `find -exec`, `rg --pre`, `git grep -O`, `e` у `sed`.
   Программа без своего правила и не текстовая утилита (`TEXT_ONLY`, `READS_ONLY`) — проверка, если среди её слов есть
-  слово проверки: `python -m pytest`, `uv run pytest`, `corepack pnpm test`, `ssh host pnpm test`.
+  слово проверки: `python -m pytest`, `uv run pytest`, `corepack pnpm test`, `ssh host pnpm test`. Так же — `node`,
+  `deno` и shell, чьё правило проверки не нашло (`bash ci.sh pnpm test`), и `git` с подкомандой не из `GIT_DATA`
+  (`git bisect run pnpm test`). Слово после значения опции обёртки судится без этого правила (`strict`).
   Поэтому `echo "pnpm test" | tail`, `git log --grep="pnpm test" | head` и `jq '.scripts.test' package.json | head`
   проходят.
 - Почему здесь: review раунда 1 PR #2414 — «judge a check by its command word»; список пропусков и gate/`*.test.sh`/
   `node --test` — из того же verdict-а. `sh -c` и `eval` как проверка — дыра, найденная mutation testing-ом раунда 2
   (`bash -c "pnpm test" | tail` проходил). Запасное правило для прочих программ — находка review раунда 2: без него 14
-  форм запуска проверки (`python -m pytest | tail` и другие), которые guard main-а ловил, проходили.
+  форм запуска проверки (`python -m pytest | tail` и другие), которые guard main-а ловил, проходили; ветки `node`, shell и
+  `git` — находка review раунда 3 (`git bisect run pnpm test | tail` проходил).
 - Без него: каждая текстовая утилита со словом проверки в аргументе — снова отказ; `node harness/hooks/gate.mjs fast | grep
   green` проходит.
 - Требование: [Что сделать, п. 1](../issues/06-guard-без-лишних-отказов.md#что-сделать)
@@ -219,7 +231,7 @@ if (tool === "EnterWorktree" && agentId !== "") {
 
 ## 5. Implementer не ждёт CI
 
-Code: `harness/hooks/guard.mjs:648-685` · key lines: 653, 661, 662, 665, 682
+Code: `harness/hooks/guard.mjs:663-700` · key lines: 668, 676, 677, 680, 697
 
 ```js
 function ciPoll(src, depth, inLoopBefore) {
@@ -305,8 +317,9 @@ Orchestrator. Heredoc в shell (`bash <<EOF`) остаётся известны�
 ## 8. Как проверено
 
 `bash harness/hooks/tests/guard-pipe.test.sh` на hook-ах `origin/main` — exit 1; case-ы раунда 2 на guard-е раунда 1 —
-exit 1 (36 FAIL из 165); case-ы раунда 3 на guard-е раунда 2 — exit 1 (21 FAIL); на ветке — exit 0 (205 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
-guard отказывает 6 (все — настоящая проверка в pipe), старый — 98. Mutant-ы: раунд 1 — 56, раунд 2 — 46, раунд 3 — 12, все красные;
+exit 1 (36 FAIL из 165); case-ы раунда 3 на guard-е раунда 2 — exit 1 (21 FAIL); раунда 4 на guard-е раунда 3 — exit 1 (10 FAIL); на ветке —
+exit 0 (222 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
+guard отказывает 6 (все — настоящая проверка в pipe), старый — 98. Mutant-ы: раунд 1 — 56, раунд 2 — 46, раунд 3 — 12, раунд 4 — 16, все красные;
 список — в «Итог» ticket-а. Все `harness/hooks/tests/*.test.sh`, `start-context`, `plugin-neutral`, `pnpm lint`,
 `pnpm typecheck` — exit 0.
 
@@ -315,11 +328,11 @@ guard отказывает 6 (все — настоящая проверка в 
 1. Почему `{ pnpm test; echo "EXIT=$?"; } | tail` отказ, а `{ pnpm test > o.log 2>&1; echo "EXIT=$?"; } | tail` — нет?
    - Ответ: в группе в pipe пропуск только проверке, чей вывод ушёл в файл и чей `$?` прочитан следующей командой
      после `;`; в первой команде вывод идёт в pipe.
-   - Строки: `harness/hooks/guard.mjs:599-611`
+   - Строки: `harness/hooks/guard.mjs:614-626`
 2. Почему `(set -o pipefail); (pnpm test | tail)` отказ, а `{ set -o pipefail; }; pnpm test | tail` — нет?
    - Ответ: `pipefail` живёт в своём subshell-е: вложенный наследует его, выход из `( )` отбрасывает то, что subshell
      включил, а группа `{ }` — тот же shell.
-   - Строки: `harness/hooks/guard.mjs:570-585`
+   - Строки: `harness/hooks/guard.mjs:583-598`
 3. Что происходит, если разбор раздела 2 бросает исключение?
    - Ответ: решает старое правило — проверка (`VERIFY`) до первого `|` строки, которая не начинается с текстовой утилиты.
-   - Строки: `harness/hooks/guard.mjs:620-626`
+   - Строки: `harness/hooks/guard.mjs:635-641`

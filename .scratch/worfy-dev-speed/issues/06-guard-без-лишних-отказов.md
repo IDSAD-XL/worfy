@@ -217,3 +217,32 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   раунда 2 (`if`, циклы, группы).
 - Не делал (Consider verdict-а, low): `node --import tsx --test x.ts | tail` проходит — значение опции останавливает
   поиск, как на main.
+
+### Раунд 4 (review r3 PR #2414: REJECTED, один high)
+
+- **Слово проверки и в ветках `node`, shell и `git`** (`isCheck`, helper `named`): ветка, чьё правило проверки не
+  нашло, больше не отвечает `false`, а проверяет слово проверки в аргументах (`VERIFY`), как запасное правило. Deny
+  case-ы — пять форм verdict-а: `node -e "…execSync('pnpm test')…"`, `node tools/run.mjs vitest run`,
+  `deno run -A npm:vitest run`, `bash tools/ci.sh pnpm test`, `git bisect run pnpm test`; плюс `node --eval=…`,
+  `git rebase -x "pnpm lint"`, `git submodule foreach pnpm test`. Сверх verdict-а: `node --run test` (script
+  `package.json`) — проверка, `node --run dev` — нет.
+- **`git`**: подкоманды, которые только читают или записывают (`GIT_DATA`: `log`, `show`, `diff`, `status`, `commit`…),
+  — их слова данные; `git grep` без `-O` — данные; любая другая (`bisect`, `rebase`, `submodule`…) — слово проверки.
+- **Обёртки**: слово после значения опции судится без запасного правила (`strict`): `xargs -I {} grep -l vitest {}`
+  — пропуск, `timeout -s KILL 300 pnpm test` и `env -i pnpm test` — отказ. Предел «опция обёртки со значением» снят
+  из шапки.
+- **Проход по всем `return false` в `isCheck`**: изменены `node`/`deno` (`-e`/`-p`, script, только опции), shell
+  (script без `*.test.sh`), `git` (не `grep`). Оставлены: пустая команда и предел глубины; `gh` кроме `pr checks`,
+  `find` без `-exec`, `rg` без `--pre`, `git grep` без `-O`, `sed` без `e` — они не запускают другую команду, а их
+  аргументы — данные (поиск, запрос к GitHub); `sh -c` с проверкой, чей вывод в файл, — exit code сохранён.
+- **Consider**: комментарий в следующей команде ищется по тексту со всеми кавычками под маской —
+  `echo "rc # ${pipestatus[1]}"` читает код. В `common.md` вернулось «to the shared checkout»; стартовый контекст
+  implementer-а — 14 983 из 15 000 token-ов. Не делал: `{ set -o pipefail; } | cat; pnpm test | tail` проходит на обоих
+  guard-ах (группа в pipe — subshell) — записано в шапке как предел.
+- **Failing test first**: case-ы раунда 4 на guard-е раунда 3 — exit 1, 10 FAIL; после — exit 0, 222 ok.
+- **Mutation testing раунда 4**: 16 mutant-ов, все красные в `guard-pipe.test.sh`: Q01 `named` всегда `false`; Q02
+  `node -e` — `false`; Q03 script `node` без слова проверки; Q04 `node` с одними опциями — `false`; Q05 нет `--run`;
+  Q06 значение `--run=` не читается; Q07 shell без слова проверки; Q08 `GIT_DATA` пуст; Q09 прочие подкоманды `git` —
+  `false`; Q10 нет `strict`; Q11 нет слова после значения; Q12 только путь значения; Q13 запасное правило без `strict`;
+  Q14 комментарий ищется при открытых двойных кавычках; Q15 комментарий не вырезается; Q16 `git grep` без `-O` —
+  слово проверки.
