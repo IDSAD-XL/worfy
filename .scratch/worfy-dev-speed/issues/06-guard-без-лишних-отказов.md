@@ -73,6 +73,7 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 after the neutral sample paths · mac - · 50ccdf701772dff5e491bbc7a1040646ba35267e
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (179 ok) after review round 1; round-2 cases exit 1 on the round-1 guard · mac - · 8dd1d9d210dbebe40af129e6585f36e7e40f29fe
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (205 ok) after review round 2; round-3 cases exit 1 (21 FAIL) on the round-2 guard · mac - · a9c48075aea61f9124fb1f80b87346a6be668bb5
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (222 ok) after review round 3; round-4 cases exit 1 (10 FAIL) on the round-3 guard · mac - · 93bace3bbf369113c2664398670c66a754dc30af
 - [ ] Fixture ≥ 100 команд из выборки: повторный отказ ≤ 15 %, каждый — настоящая проверка в pipe — число в «Итог»,
       test exit 0; `node scripts/check-personal.mjs` по fixture — exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused; `node scripts/check-personal.mjs` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
@@ -90,6 +91,7 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 979 tokens) · mac - · 8dd1d9d210dbebe40af129e6585f36e7e40f29fe
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 975 tokens) · mac - · a9c48075aea61f9124fb1f80b87346a6be668bb5
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 983 tokens) · mac - · 93bace3bbf369113c2664398670c66a754dc30af
 - [ ] Mutation testing reviewer-а: снятие каждого нового правила пропуска и каждого нового отказа краснит test.
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
