@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-11-29T02:03Z
+PR: #2398
 Branch: worfy-harness-guarantees/05
 Blocked by: 04, 06
 Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 2; «Набросок функции» (шаг 5, схема решения guard-а);
