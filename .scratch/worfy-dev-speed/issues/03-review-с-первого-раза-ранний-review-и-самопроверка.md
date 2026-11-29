@@ -62,17 +62,17 @@ Windows / пути / shell — 32. Ticket делает две вещи: test-ы 
       `early_review`) и `implementer-self-check.md` на step 6; в файле самопроверки три раздела и предел 8 мутантов;
       `implementer-report.md` описывает `self_check`; линза «tests and interface» есть в `reviewer.md` — красный на
       старом тексте, exit 0 после.
-  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (exit 1 on the origin/main texts) · mac - · 8a41f6843
+  - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (exit 1 on the origin/main texts) · mac - · 0310eb657
 - [ ] `epic-wave-ship-ticket.test.sh`: строка плана `early review: yes` по правилу п. 1; reviewer `low` до полной
       реализации; verdict уходит тому же implementer-у `SendMessage`-ом — exit 0.
-  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 8a41f6843
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 0310eb657
 - [ ] Eval case «новая ветка без test-а»: `--dry-run` exit 0; платный прогон — в `self_check.mutations` есть мутант
       этой ветки и test, который его ловит; цена — в «Итог».
 - [ ] Start context implementer-а — в пределе test-а размера (worfy-throughput 32): новые файлы читаются только на
       своём шаге — test exit 0.
-  - evidence: test-run pass · `bash harness/bin/tests/start-context.test.sh` exit 0 · mac - · 8a41f6843
+  - evidence: test-run pass · `bash harness/bin/tests/start-context.test.sh` exit 0 · mac - · 0310eb657
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
-  - evidence: gate pass · `gate fast` exit 0 · mac - · eab7edc23
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 8f4bb5d5d
 - [ ] Доля первого круга REJECTED по ticket PR после merge — Ticket 10 (цель ≤ 25 %, база 41 %).
 
 ## Итог
