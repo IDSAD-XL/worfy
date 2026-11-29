@@ -2040,7 +2040,8 @@ function ghMerge(c, moved, asks) {
                 `Name the PR by its number: gh pr merge <N>, and it merges when \`land --check <N>\` says ready. ${LAND_STEP}.`,
             "merge-outside-land"
         )
-    // land and the base read see the PR as it is before the command runs, not after an earlier part of it
+    // land and the base read see the PR as it is before the command runs, not as another part of it leaves it (a push,
+    // a change of a base, a branch write — before the merge or after it, of this PR or another)
     if (moved)
         deny(
             `${said} and ${moved} are in the same command: land and the guard read the PR as it is before the command runs, not as it merges. ` +
