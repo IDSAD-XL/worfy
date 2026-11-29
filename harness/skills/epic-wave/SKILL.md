@@ -1396,11 +1396,13 @@ of `land`. For each PR, in the order of the state file, `land`:
   verdict, and so is the run of a commit with documents only (it may check far less than a run of code); the
   newest run being rerun holds code PRs until its verdict. With `F workflow.main_stage_jobs` (the jobs of
   the stage, e.g. lint, typecheck and the unit and contract tests on Linux) a PR with code also waits while
-  a job of that stage is queued or running in the newest push run of code in progress: the reason `<branch>
-  push run <URL> of #<PR> has not passed <jobs> yet`; once they are green it merges without waiting for the
-  rest of the run, a red one makes the branch red as a red run does, and a stage not finished 30 min after
-  its run started is `stage did not finish in 30 min` (unverified). Without the field no merge waits for a
-  run in progress. While
+  a job of that stage is queued, running or cancelled in the newest push run of code in progress: the reason
+  `<branch> push run <URL> of #<PR> has not passed <jobs> yet`; once they are green it merges without waiting
+  for the rest of the run (a stage skipped as a whole gives no verdict and covers no older run), a red one
+  makes the branch red as a red run does, and a stage not finished 30 min after its run started is `stage did
+  not finish in 30 min` (unverified). A commit of code on the main branch with no push run yet — the merge
+  `land` made a moment ago — holds the next PR with code the same way (`<branch> push run of #<PR> (<sha>)
+  has not started yet`). Without the field no merge waits for a run in progress. While
   the branch is red a PR with code waits, the reason naming the run, the commit and the culprit PR; a PR
   with documents only (`docs_only` of the state file says so) and a PR marked `main-fix` still merge. gh
   unable to read the push runs — the PR waits, never merges;
@@ -1772,7 +1774,7 @@ the main branch, so the first red one names it. With `F workflow.main_stage_jobs
 does not merge on top of a push run that has not passed its stage yet (the reason `<branch> push run <URL>
 of #<PR> has not passed <jobs> yet`; `land --watch` asks again every 5 min), so a red stage is seen before
 the next merge, not after it: a job of the stage red in a run still in progress makes the branch red at
-once, the hour counted from the time that job finished. A PR marked `main-fix` and a PR with documents only
+once, the hour counted from the time the first red job of the stage finished, also once the run is over. A PR marked `main-fix` and a PR with documents only
 do not wait for the stage. A red run is first repeated once: `gh run rerun <run>
 --failed`, one rerun per head, by the orchestrator (`land` reruns nothing). Green after the rerun —
 a flaky test, not the PR's fault: the main branch is green, the failing tests go into the wave report

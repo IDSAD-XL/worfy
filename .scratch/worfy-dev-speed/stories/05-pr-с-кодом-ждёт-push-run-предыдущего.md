@@ -13,63 +13,67 @@ Push-run с кодом идёт медиану 37 min, и за это время
 
 ## 2. Стадия — из поля Profile-а, без поля всё как раньше
 
-Code: `harness/bin/land:632-638` · key lines: 634, 636
+Code: `harness/bin/land:642-648` · key lines: 643, 644, 646
 
 ```js
 function stageJobs(st) {
     const v = field(profileOf(st), "workflow", "main_stage_jobs")
     if (v === undefined || v === null) return null
     if (!Array.isArray(v) || !v.length || !v.every((x) => typeof x === "string" && x.trim() !== "" && x === x.trim()))
-        throw unread(`the profile's workflow.main_stage_jobs is ${JSON.stringify(v)}, not a list of job names`)
+        throw mainUnread(`the profile's workflow.main_stage_jobs is ${JSON.stringify(v)}, not a list of job names`)
     return v
 }
 ```
 
-- Что делает: читает `workflow.main_stage_jobs` из Profile-а (тот же `profileOf`, что и пути проверок). Нет поля или
-  Profile-а — `null`, и `mainGreen` пропускает run в работе, как до Ticket-а. Не непустой список имён — `unread`: PR с
-  кодом ждёт как непроверенный, а не вливается.
-- Почему здесь: Ticket, п. 2 — состав стадии задаёт поле Profile-а, без поля прежнее поведение.
-- Без него: имена job-ов worfy были бы зашиты в `land`, а Harness обязан оставаться нейтральным к проекту.
+- Что делает: читает `workflow.main_stage_jobs` из Profile-а. Нет поля или Profile-а — `null`, и `mainGreen` ведёт себя
+  как до Ticket-а. Не непустой список имён без пробелов по краям — `mainUnread`: PR с кодом ждёт как непроверенный, PR
+  только с документами вливается. То же правило `bin/profile` проверяет в `harness/lib/profile-rules.cjs` (exit 1).
+- Почему здесь: Ticket, п. 2 — состав стадии задаёт поле Profile-а, без поля прежнее поведение; `main: true` — review
+  round 1, п. 4.
+- Без него: имена job-ов worfy были бы зашиты в `land`, а Harness должен оставаться нейтральным к проекту.
 - Требование: [Что сделать, п. 2](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
-- Риски и пробелы test-ов: `bin/profile` поле не проверяет (не в trail-е); проверка — здесь и в `draft.schema.json`.
+- Риски и пробелы test-ов: случаи `stage-badfield-*` на четырёх плохих значениях, `stage-docs-bad-field`.
 
-## 3. Job-ы одного run-а: красный, прошёл или ещё идёт
+## 3. Job-ы одного run-а: красный, открыт, прошёл или ничего не говорит
 
-Code: `harness/bin/land:647-657` · key lines: 648, 650, 653
+Code: `harness/bin/land:661-676` · key lines: 666, 669, 671, 673, 674
 
 ```js
 function stageOf(st, r, entries) {
-    const res = ghJson(st, ["api", `repos/{owner}/{repo}/actions/runs/${r.databaseId}/jobs?per_page=100`], `the jobs of the push run ${r.url || r.databaseId}`)
+    let res
+    try {
+        res = ghJson(st, ["api", `repos/{owner}/{repo}/actions/runs/${r.databaseId}/jobs?per_page=100`], `the jobs of the push run ${r.url || r.databaseId}`)
+    } catch (e) {
+        throw e instanceof Wait ? mainUnread(e.message) : e
+    }
     const jobs = (res && Array.isArray(res.jobs) ? res.jobs : []).filter((j) => j && typeof j.name === "string" && entries.some((e) => inStage(j.name, e)))
-    const red = jobs.find((j) => j.status === "completed" && STAGE_RED.has(j.conclusion))
+    const red = jobs
+        .filter((j) => j.status === "completed" && STAGE_RED.has(j.conclusion))
+        .sort((a, b) => String(a.completed_at || "~").localeCompare(String(b.completed_at || "~")))[0]
     if (red) return { red }
-    const passed = entries.every((e) => {
-        const mine = jobs.filter((j) => inStage(j.name, e))
-        return mine.length > 0 && mine.every((j) => j.status === "completed" && STAGE_PASSED.has(j.conclusion))
-    })
-    return passed ? { passed: true } : { open: true }
+    const mine = entries.map((e) => jobs.filter((j) => inStage(j.name, e)))
+    if (mine.some((js) => js.length === 0 || js.some((j) => j.status !== "completed" || !STAGE_PASSED.has(j.conclusion)))) return { open: true }
+    return mine.every((js) => js.some((j) => j.conclusion === "success")) ? { passed: true } : { none: true }
 }
 ```
 
-- Что делает: берёт job-ы run-а и оставляет те, чьё имя — элемент списка или элемент с суффиксом matrix
-  (`linux-tests (2/4)`; matrix, пропущенная целиком, приходит как `linux-tests`). Любой красный — `red`. Каждый элемент
-  имеет job-ы, и все `completed` с `success`, `skipped` или `neutral` — `passed`. Иначе стадия открыта: job в очереди,
-  идёт, отменён или ещё не создан.
-- Почему здесь: Ticket, п. 1 называет endpoint `actions/runs/<id>/jobs`; имена job-ов проверены на настоящем push-run-е
-  `main` (`linux-tests` skipped — под голым именем).
-- Без него: `land` не отличил бы «стадия прошла, macOS ещё идёт» от «стадия ещё идёт».
+- Что делает: оставляет job-ы, чьё имя — элемент списка или элемент с суффиксом matrix (`linux-tests (2/4)`). Красный —
+  `red`, первый по `completed_at`. У элемента нет job-а, или job в очереди, идёт, отменён — `open`. Всё закончено, у
+  каждого элемента есть `success` — `passed`. Всё закончено, но у элемента зелёного нет (пропущен целиком, упал
+  `changes`) — `none`. Сбой gh — `mainUnread`.
+- Почему здесь: Ticket, п. 1 называет endpoint `actions/runs/<id>/jobs`; `none` и `mainUnread` — review round 1, п. 1 и
+  п. 4: целиком пропущенная стадия давала `land --check` «ready» поверх красного `main`.
+- Без него: `land` не отличил бы «стадия прошла» от «стадия ещё идёт» и от «тесты не запускались».
 - Требование: [Что сделать, п. 1](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
-- Риски и пробелы test-ов: читается одна страница в 100 job-ов (`shortcut:`); у worfy их 9–20. Отменённый job стадии
-  держит PR до предела 30 min.
+- Риски и пробелы test-ов: читается одна страница в 100 job-ов (`shortcut:`); у worfy их 9–20.
 
 ## 4. В `mainGreen`: run в работе больше не пропускается молча
 
-Code: `harness/bin/land:742-752` · key lines: 743, 745, 749, 750, 752
+Code: `harness/bin/land:801-811` · key lines: 802, 803, 808, 809, 810
 
 ```js
             // a newer run past its stage covers this one: the branch at its commit holds this merge too
             if (stagePassed) continue
-            if (stage === undefined) stage = stageJobs(st)
             if (!stage || documentsCommit(st, r.headSha)) continue
             const s = stageOf(st, r, stage)
             if (s.red) {
@@ -77,114 +81,155 @@ Code: `harness/bin/land:742-752` · key lines: 743, 745, 749, 750, 752
                 log(`push run ${r.databaseId} on ${short(r.headSha)} (in progress): ${s.red.name} ${s.red.conclusion}, red`)
                 first = { ...r, updatedAt: s.red.completed_at || r.updatedAt }
             } else if (s.passed) stagePassed = true
-            else if (!open) open = r
+            else if (s.open && !open) open = r
+            continue
 ```
 
 - Что делает: для каждого push-run-а с кодом в работе, от нового к старому, читает стадию. Красная — run становится
-  красным вердиктом (`first`) с временем конца красного job-а, дальше поиск зелёного и виноватого PR идёт как раньше.
-  Прошла — более старые run-ы в работе не читаются: `main` на коммите нового run-а содержит и их merge-и. Открыта —
-  запоминается самый новый такой run. Run коммита только с документами пропускается (`documentsCommit`).
-- Почему здесь: Ticket, п. 1 и п. 3; шапка `land` прежде прямо говорила, что run в работе пропускается.
+  красным вердиктом с временем первого красного job-а. Прошла — старые run-ы в работе не читаются: `main` на коммите
+  нового run-а содержит и их merge-и. Открыта — запоминается самый новый такой run. `none` не делает ничего: ни держит,
+  ни покрывает. Run коммита только с документами пропускается.
+- Почему здесь: Ticket, п. 1 и п. 3; шапка `land` прежде говорила, что run в работе пропускается.
 - Без него: следующий merge снова шёл бы поверх push-run-а, который ещё не прошёл unit + contract.
 - Требование: [Что сделать, п. 1, п. 3](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
-- Риски и пробелы test-ов: красная стадия более старого run-а после прошедшей стадии нового не читается — новая
-  стадия её перекрывает, как зелёный run перекрывает старый красный.
+- Риски и пробелы test-ов: красная стадия старого run-а после прошедшей стадии нового не читается — новая её
+  перекрывает, как зелёный run перекрывает старый красный.
 
-## 5. Нет красного, но стадия открыта — PR ждёт
+## 5. Нет красного: коммит без run-а, потом открытая стадия
 
-Code: `harness/bin/land:767-772` · key lines: 770
+Code: `harness/bin/land:825-834` · key lines: 828, 830, 831, 832
 
 ```js
     if (!first) {
         mainRed = null
         markMain(st, null)
+        if (!stage) return
+        // the merge of a moment ago may have no push run listed yet: it is newer than every run above
+        const runless = runlessCode(st, runs)
+        if (runless) throw runlessWait(st, runless)
         if (open) throw stageWait(st, open, stage)
         return
     }
 ```
 
-- Что делает: когда красного вердикта нет, `main-red` маркер снимается, а самый новый run со стадией открытой
-  превращается в ожидание PR с кодом.
-- Почему здесь: Ticket, п. 1; почему красный вердикт проверяется раньше ожидания стадии — не записано.
-- Без него: запомненный открытый run ничего бы не держал.
-- Требование: [Что сделать, п. 1](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
-- Риски и пробелы test-ов: ожидание стадии не пишет маркер `main-red` — `main` ещё не красный.
+- Что делает: когда красного вердикта нет, маркер `main-red` снимается. Без поля — выход, как раньше. С полем сначала
+  ищется коммит с кодом без push-run-а, потом самый новый run с открытой стадией превращается в ожидание (kind `ci`,
+  через 30 min — unverified).
+- Почему здесь: review round 1, п. 2 — второй PR с кодом в одном проходе вливался раньше, чем GitHub создавал push-run
+  первого merge-а (на живом репозитории разрыв был 2 s); почему коммит без run-а проверяется раньше стадии — не записано.
+- Без него: два PR с кодом из одного state-файла вливались бы подряд — ровно тот случай, ради которого Ticket.
+- Требование: [Что сделать, п. 1, п. 4](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
+- Риски и пробелы test-ов: ожидание не пишет маркер `main-red` — `main` ещё не красный.
 
-## 6. Ожидание — `mainWait`, поэтому `main_fix` и документы проходят
+## 6. Коммит с кодом на `main`, у которого push-run ещё не появился
 
-Code: `harness/bin/land:660-666` · key lines: 661, 664, 665
+Code: `harness/bin/land:694-715` · key lines: 697, 698, 703, 708, 709
 
 ```js
-function stageWait(st, r, entries) {
-    const of = `${st.branch} push run ${r.url || r.databaseId} of ${culpritPr(st, r.headSha) || short(r.headSha)}`
-    const started = Date.parse(r.createdAt || "")
-    if (Number.isFinite(started) && Date.now() - started > T.stage * 1000)
-        return mainWait(`${of}: stage did not finish in ${Math.round(T.stage / 60)} min — ${listed(entries)} have not passed; unverified, look at the run`, "waits")
-    return mainWait(`${of} has not passed ${listed(entries)} yet`, "ci")
+function runlessCode(st, runs) {
+    const remote = st.remote || "origin"
+    try {
+        if (!readOnly) git(["fetch", "-q", remote, `+refs/heads/${st.branch}:refs/remotes/${remote}/${st.branch}`], st.repo)
+        const shas = git(["rev-list", "--first-parent", `--max-count=${MAIN_RUNS}`, `refs/remotes/${remote}/${st.branch}`], st.repo).split(/\s+/).filter(Boolean)
+        const withRun = new Set(runs.map((r) => r.headSha))
+        const oldest = runs.reduce((m, r) => (r.createdAt && (!m || r.createdAt < m) ? r.createdAt : m), null)
+        for (const sha of shas) {
+            const docs = documentsCommit(st, sha)
+            if (withRun.has(sha)) {
+                if (docs) continue
+                return null
+            }
+            if (docs) continue
+            if (oldest && Date.parse(commitTime(st, sha)) < Date.parse(oldest)) return null
+            return sha
+        }
+        return null
+    } catch (e) {
+        throw e instanceof Wait ? mainUnread(`the commits of ${st.branch} without a push run: ${e.message}`) : e
+    }
 }
 ```
 
-- Что делает: когда красного нет, а стадия самого нового run-а открыта, PR с кодом ждёт с причиной из п. 1 Ticket-а,
-  kind `ci` — `--watch` повторяет через `POLL_S`. Через `LAND_STAGE_S` (1800 s) после создания run-а причина — `stage
-  did not finish in 30 min … unverified`, kind `waits`: `--watch` больше не ждёт. Обе — `mainWait`, и `mainAllows`
-  пропускает их для PR только с документами; PR с `main_fix` до `mainGreen` не доходит.
-- Почему здесь: Ticket, п. 3 и п. 4.
-- Без него: PR только с документами ждал бы стадию, хотя п. 3 его освобождает.
-- Требование: [Что сделать, п. 3, п. 4](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
-- Риски и пробелы test-ов: gh не отдал job-ы — `unread`, не `mainWait`: ждёт и PR с документами, как при сбое чтения
-  самих run-ов.
+- Что делает: делает fetch `main` (`land --check` уже сделал его сам), идёт по first parent от вершины. Коммит с кодом и
+  с run-ом — конец поиска: его run читает `mainGreen`. Коммит только с документами пропускается. Коммит с кодом без
+  run-а — ответ; старше самого старого run-а в списке — за окном, не ответ. Сбой git — `mainUnread`.
+- Почему здесь: review round 1, п. 2 — после merge-а в этом проходе или когда вершина `main` — код без run-а.
+- Без него: `land` видел бы только run-ы, которые `gh run list` уже показывает.
+- Требование: [Что сделать, п. 1](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
+- Риски и пробелы test-ов: fetch на каждый `mainGreen` с полем — один запрос к origin до lock-а и один под ним.
 
-## 7. Test: красный job стадии — красный `main` сразу
+## 7. Час красного `main` и для законченного run-а — от первого красного job-а стадии
 
-Code: `harness/bin/tests/land.test.sh:749-761` · key lines: 753, 757, 759
+Code: `harness/bin/land:835-844` · key lines: 838, 839, 842
 
-```bash
-new_world stage-red 1
-gate_state stage-red
-state 1
-stage_on; stage_run
-jobs_of 5 "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/4)' completed success)" "$(job 'linux-tests (2/4)' in_progress)" \
-    "$(job 'linux-tests (3/4)' completed failure 2026-11-09T10:20:00Z)" "$(job 'linux-tests (4/4)' completed success)" "$(job macos-tests in_progress)"
-"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
-[ "$rc" = 3 ] && [ "$(merges)" = 0 ] \
-    && grep -qxF '#1 waits: main red since 55555555 (#42, 2026-11-09T10:20:00Z), run https://github.com/o/r/actions/runs/5 — code PRs wait; fix forward until 2026-11-09T11:20:00Z, then revert #42' "$W/out" \
-    && grep -qxF 'main red since 55555555 (#42, 2026-11-09T10:20:00Z) — code PRs wait; fix forward until 2026-11-09T11:20:00Z, then revert #42' "$W/out" \
-    && [ "$(q "$MR" 's.pr')" = 42 ] && [ "$(q "$MR" 's.since')" = 2026-11-09T10:20:00Z ] \
-    && ok "stage: linux-tests (3/4) red while the run goes on -> main red, culprit #42, 1 h from the red job, the marker written" || bad "stage red: exit $rc: $(cat "$W/out")"
-# a PR with documents only and a PR marked main_fix do not wait for the stage
+```js
+    if (stage && first.status === "completed") {
+        // the hour runs from the first red job of the stage, as while the run was in progress, not from the end of the run
+        try {
+            const s = stageOf(st, first, stage)
+            if (s.red && s.red.completed_at) first = { ...first, updatedAt: s.red.completed_at }
+        } catch (e) {
+            if (!(e instanceof Wait)) throw e
+            log(`push run ${first.databaseId}: the time of its red stage job is not known (${e.message}), the run's end stands`)
+        }
+    }
 ```
 
-- Что делает: run #5 (merge #42) в работе, `linux-tests (3/4)` красный, остальное идёт. PR с кодом ждёт с причиной
-  красного `main`, час считается от 10:20 — конца красного job-а; маркер `main-red` называет #42.
-- Почему здесь: Ticket, «Готово, когда», первый пункт.
-- Без него: красный job было бы видно только после конца всего run-а, через 30+ min.
+- Что делает: у законченного красного run-а с полем читает job-ы: красный job стадии есть — `since` и час на
+  исправление от его `completed_at`. Красное вне стадии (macOS) — прежний конец run-а. gh не ответил — строка в log и
+  прежний конец run-а.
+- Почему здесь: review round 1, п. 3 — пока run шёл, час считался от job-а, а после конца run-а сдвигался к концу run-а
+  (на run-е 46272442345 — около 35 min).
+- Без него: маркер `main-red` и причина меняли бы срок revert-а между двумя чтениями.
+- Требование: [Что сделать, п. 1](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
+- Риски и пробелы test-ов: случай `stage red finished`.
+
+## 8. Test: два PR с кодом в одном проходе
+
+Code: `harness/bin/tests/land.test.sh:879-886` · key lines: 881, 883, 884
+
+```bash
+new_world stage-two 1 2
+state 1 2
+stage_on; main_runs "$(base_run)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+m1="$(q "$S" 's.prs[0].result.sha')"
+[ "$rc" = 3 ] && [ "$(merged_of 1)" = 1 ] && [ "$(merged_of 2)" = 0 ] && grep -qxF "#2 waits: main push run of #1 (${m1:0:8}) has not started yet" "$W/out" \
+    && [ "$(q "$S" 's.prs[1].result.kind')" = ci ] \
+    && ok "stage: two code PRs in one pass -> #1 merges, #2 waits for the push run of #1's merge" || bad "stage two: exit $rc: $(cat "$W/out")"
+```
+
+- Что делает: стадия настроена, push-run-ов новее базового нет. `land` вливает #1, а #2 ждёт с причиной
+  `main push run of #1 (<sha>) has not started yet`, kind `ci`.
+- Почему здесь: review round 1, п. 2.
+- Без него: мутант без `runlessCode` проходит — #2 вливается следом.
 - Требование: [Готово, когда](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#готово-когда)
-- Риски и пробелы test-ов: gh — stand-in (`land-world.sh`, файлы `jobs-<id>`); настоящий ответ GitHub проверен один
-  раз вручную на push-run-е `main`.
+- Риски и пробелы test-ов: gh — stand-in (`land-world.sh`, файлы `jobs-<id>`); имена job-ов проверены один раз на
+  настоящем push-run-е `main`.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
-- Profile worfy (вне репозитория): `workflow.main_stage_jobs` ставит Orchestrator после merge; до этого поведение
-  прежнее.
-- `bin/profile` поле не проверяет: его нет в trail-е Ticket-а.
+- Profile worfy (вне репозитория): `workflow.main_stage_jobs` записывает Orchestrator после merge — ручной пункт 6
+  Ticket-а; до этого поведение прежнее.
 - Часы красного `main` и merge-и поверх красного push-run-а — Ticket 10.
 
-## 9. Как проверено
+## 10. Как проверено
 
-- `bash harness/bin/tests/land.test.sh` — до правки `land` 9 FAIL в новых случаях `stage:`; после — `passed 157,
-  failed 0`, exit 0.
-- `land-docs-hold`, `land-docs-queue`, `land-epic-story`, `land-story`, `land-verification`, `plugin-neutral`,
-  `agents-text`, `epic-wave-ship-ticket`, `project-connect`, `review-depth`, `profile-set` — exit 0.
-- `pnpm lint`, `pnpm typecheck` — exit 0.
+- `bash harness/bin/tests/land.test.sh` — на `land` round 0 9 FAIL, на `land` round 1 10 FAIL новых случаев; после —
+  `passed 173, failed 0`, exit 0.
+- `profile.test.sh` (временный HOME) — на старом `profile-rules.cjs` 4 FAIL, после — 77 passed, exit 0.
+- `land-story`, `land-docs-hold`, `land-docs-queue`, `land-epic-story`, `land-verification`, `profile-set`,
+  `plugin-neutral`, `agents-text`, `epic-wave-ship-ticket` — exit 0.
+- 12 мутантов `land` на урезанной копии случаев `stage:` — все убиты.
 
 ## Проверить себя
 
-1. Почему PR с документами вливается, пока стадия идёт, а при сбое чтения job-ов — нет?
-   - Ответ: ожидание стадии — `mainWait`, его `mainAllows` прощает PR с документами; сбой gh — `unread`, его не прощает.
-   - Строки: `harness/bin/land:664`, `harness/bin/land:665`
-2. Почему прошедшая стадия нового run-а снимает ожидание старого run-а, который ещё в стадии?
-   - Ответ: новый run проверяет `main` на своём коммите, а он содержит и merge старого run-а.
-   - Строки: `harness/bin/land:743`, `harness/bin/land:750`
-3. С какого момента считается час на исправление, если красный job стадии в run-е, который ещё идёт?
-   - Ответ: с `completed_at` красного job-а, а не с конца run-а.
-   - Строки: `harness/bin/land:749`
+1. Почему PR с документами вливается, пока стадия идёт или job-ы не читаются, а PR с кодом — нет?
+   - Ответ: обе причины — ожидание на `main` (`main: true`), а `mainAllows` прощает такое ожидание PR с документами.
+   - Строки: `harness/bin/land:666`, `harness/bin/land:646`
+2. Почему стадия, где `linux-tests` пропущен целиком, не покрывает более старый run в работе?
+   - Ответ: `stageOf` отдаёт `none`, а покрывает только `passed`: тестов на этом коммите не было.
+   - Строки: `harness/bin/land:674`, `harness/bin/land:809`
+3. Что держит второй PR с кодом, если GitHub ещё не создал push-run первого merge-а?
+   - Ответ: `runlessCode` находит коммит с кодом без run-а на вершине `main`, и `runlessWait` держит PR.
+   - Строки: `harness/bin/land:709`, `harness/bin/land:830`

@@ -149,6 +149,13 @@ with_fields '{"verification":{"paths":"scripts/**"}}'
 check "verification.paths a string -> exit 1" 1 "" "$PROFILE" -C "$T/repo" --name
 with_fields '{"workflow":{"ci_check":""}}'
 check "workflow.ci_check blank -> exit 1" 1 "" "$PROFILE" -C "$T/repo" --name
+# workflow.main_stage_jobs (bin/land): a non-empty list of job names as written; anything else is a broken profile
+with_fields '{"workflow":{"main_stage_jobs":["lint-typecheck","linux-tests"]}}'
+check "workflow.main_stage_jobs a list of names -> as written" 0 '"linux-tests"' "$PROFILE" -C "$T/repo" --field workflow.main_stage_jobs
+for stage in '"lint-typecheck"' '[]' '[" linux-tests"]' '[""]'; do
+    with_fields "{\"workflow\":{\"main_stage_jobs\":$stage}}"
+    check "workflow.main_stage_jobs $stage -> exit 1 naming the field" 1 "workflow.main_stage_jobs" bash -c "'$PROFILE' -C '$T/repo' --name 2>&1 >/dev/null"
+done
 cp "$T/demo-profile.json" "$T/profiles/demo/profile.json"
 check "workflow.ci_check absent -> 4" 4 "" "$PROFILE" -C "$T/repo" --field workflow.ci_check
 check "worktree outside match prefix" 0 "demo" "$PROFILE" -C "$T/elsewhere-wt" --name

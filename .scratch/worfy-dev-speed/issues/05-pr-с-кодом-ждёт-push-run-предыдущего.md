@@ -41,6 +41,8 @@ run)»).
 - `harness/profiles/README.md`, `harness/profiles/draft.schema.json`
 - `harness/skills/epic-wave/SKILL.md` (раздел 4 `:1260`, `:1644`)
 - `docs/features/gate-and-github.md`, `docs/adr/0083-ci-ok-on-every-pr-is-the-merge-condition.md` (Amendment)
+- `harness/lib/profile-rules.cjs` (правило поля `workflow.main_stage_jobs`; review round 1)
+- `harness/bin/tests/profile.test.sh`
 
 ## Готово, когда
 
@@ -56,6 +58,8 @@ run)»).
       включая Windows verdict.
   - evidence: gate pass · `gate fast` exit 0 · mac - · c44f58b1847b695a37b935f588c8fa3b87a42f80
 - [ ] Часы красного `main` и merge-и поверх красного push-run-а после merge — Ticket 10.
+- [ ] (вручную, владелец) В Profile worfy записано `workflow.main_stage_jobs: ["lint-typecheck", "linux-tests"]`
+      (Orchestrator после merge); `bin/profile --field workflow.main_stage_jobs` печатает этот список.
 
 ## Итог
 
@@ -79,3 +83,19 @@ watch, stuck, gh fail, bad field, check); после — `passed 157, failed 0`.
 merge и «A red push run on the main branch»), `docs/features/gate-and-github.md`, Amendment ADR-0083 от 2026-11-29.
 Profile worfy (вне репозитория) — `workflow.main_stage_jobs: ["lint-typecheck", "linux-tests"]` ставит Orchestrator
 после merge: до этого поведение прежнее.
+
+Review round 1 (REJECTED, 5 med): стадия без зелёного job-а у элемента (`linux-tests` пропущен целиком, упавший
+`changes`) больше не «прошла»: `stageOf` отдаёт `none` — run вердикта не даёт и старые run-ы не покрывает. Коммит с кодом
+на `main` без push-run-а (merge этого же прохода или чужой) держит следующий PR с кодом: `runlessCode` делает fetch `main`
+и идёт по first parent до первого коммита с кодом, у которого run есть; причина `main push run of #1 (<sha>) has not
+started yet`, через 30 min после коммита — unverified. Час красного `main` для законченного красного run-а — тоже от
+`completed_at` первого красного job-а стадии (и в работе — первого по времени, не по списку). Плохое поле и сбой чтения
+job-ов — `mainUnread` (`main: true`): PR только с документами вливается. Правило поля — в `harness/lib/profile-rules.cjs`
+(`bin/profile` exit 1), случаи в `profile.test.sh`. Ручной пункт владельца — запись поля в Profile worfy.
+
+Красные test-ы первыми: на `land` round 1 — 10 FAIL в новых случаях (`none red`, `none red check`, `none open`, `red`,
+`red finished`, `docs jobs-fail`, `docs bad-field`, `two`, `no run`, `no run old`); `profile.test.sh` на старом
+`profile-rules.cjs` — 4 FAIL. После: `land.test.sh` — 173 passed, `profile.test.sh` (временный HOME) — 77 passed.
+Mutation testing (своё, урезанная копия случаев `stage:`): 12 мутантов — none→passed, без `runlessCode`, без часа по
+job-у, `unread` вместо `mainUnread` (job-ы и поле), без `js.length === 0`, `open` из любого run-а, `cancelled` проходит,
+первый красный job по списку, без `stageOf`, пустой список и пробелы в имени — все убиты.

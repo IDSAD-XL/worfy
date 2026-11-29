@@ -8,6 +8,8 @@
 // - workflow.ci is "pr", "batch" or null; workflow.ci_batch_run is a command string or null, and "batch"
 //   needs it;
 // - workflow.ci_check, the name of the CI check a merge waits for, is a one-line text or null;
+// - workflow.main_stage_jobs, the jobs of a push run the next code PR waits for (bin/land), is a non-empty list of one-line
+//   names without spaces around them, or null;
 // - verification is null or {paths}, verification.paths a list of globs that only add to the defaults
 //   (lib/verification-paths.cjs holds that rule with the list);
 // - cross_machine_gate is null or {label, role, exempt?, check?, checks_section}, role "serve" needs check.
@@ -56,6 +58,9 @@ function workflowProblems(wf) {
         })
     if (given(wf.ci_check) && (!text(wf.ci_check) || /[\r\n]/.test(wf.ci_check)))
         problems.push({ path: "workflow.ci_check", message: `workflow.ci_check is the name of a CI check or null, got ${JSON.stringify(wf.ci_check)}` })
+    const stage = wf.main_stage_jobs
+    if (given(stage) && !(Array.isArray(stage) && stage.length && stage.every((x) => text(x) && x === x.trim() && !/[\r\n]/.test(x))))
+        problems.push({ path: "workflow.main_stage_jobs", message: `workflow.main_stage_jobs is a non-empty list of job names or null, got ${JSON.stringify(stage)}` })
     return problems
 }
 

@@ -216,13 +216,20 @@ merges then. Each reading keeps the `main-red-<key>.json` marker above.
 reads the jobs of the newest push run of code still in progress. While a job of that stage is queued or running, a PR with
 code waits with the reason `main push run <URL> of #<PR> has not passed lint-typecheck and linux-tests yet`, and
 `land --watch` asks again every 5 minutes. A job counts by its name or by its name with a matrix suffix (`linux-tests (2/4)`).
-Once every job of the stage is green or skipped the PR merges; the macOS and Windows jobs of that run are not waited for.
-A red job of the stage makes the branch red at once, as a red run does: the same reason, the same PR to blame, and the hour
-of the fix forward counted from the time that job finished. A newer run past its stage covers an older run still in it. A
-PR marked `main_fix`, a PR with documents only and the push run of a commit with documents only never wait for the stage. A
-stage not finished 30 minutes after its run started makes the PR wait as not verified, with `stage did not finish in 30 min`,
-and `--watch` stops asking. So does a list of jobs `gh` cannot read. Without the field a run in progress is passed over, as
-before. `land --check` answers by the same rule.
+A job not listed yet, queued, running or cancelled keeps the stage open. Once every job of the stage is finished green,
+skipped or neutral, with at least one green job for each entry, the PR merges; the macOS and Windows jobs of that run are
+not waited for. A run whose stage finished with no green job for an entry (`linux-tests` skipped as a whole, for a commit
+the CI scope gives no tests or after a failed `changes` job) says nothing of the stage: it neither lets the PR through nor
+covers an older run. A red job of the stage makes the branch red at once, as a red run does: the same reason, the same PR to
+blame, and the hour of the fix forward counted from the time the first red job of the stage finished, also after the run
+ends. A newer run past its stage covers an older run still in it. A commit of code on the main branch that has no push run
+yet, such as the merge `land` made a moment before in the same pass, holds the next PR with code with `main push run of #<PR>
+(<sha>) has not started yet`. A PR marked `main_fix`, a PR with documents only and the push run of a commit with documents
+only never wait for the stage. A stage not finished 30 minutes after its run started, or a push run not started 30 minutes
+after its commit, makes the PR wait as not verified (`stage did not finish in 30 min`, `has not started in 30 min`), and
+`--watch` stops asking. So does a list of jobs `gh` cannot read or a field that is not a list of job names; a PR with
+documents only still merges then. Without the field a run in progress is passed over, as before. `land --check` answers by
+the same rule.
 
 **Drafts and verification paths.** `land` never merges a draft PR: it waits with the reason `draft`. A PR that changes a
 verification path (a file that judges work, such as a CI workflow, a Quarantine file or a Harness hook; the list is the
