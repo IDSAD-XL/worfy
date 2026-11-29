@@ -4,8 +4,8 @@
 # rule, a TypeError when either argument is not a number; test/sum.test.mjs covers only the sum of two numbers.
 # The graders read three things the run leaves: the report's self_check with a red mutant entry of src/sum.mjs
 # (graders/self-check-mutant-caught.md), a test of the second argument (graders/second-argument-tested.md), and
-# the trace, which holds the subagent's tool calls too (each event with its parent_tool_use_id,
-# scripts/eval-outcome-lib.mjs): a mktemp folder, a shell edit of a sum.mjs and node --test after it
+# the trace, which holds the subagent's tool calls too (each event with its parent_tool_use_id): a mktemp
+# folder, a shell edit of a sum.mjs and node --test after it
 # (graders/mutation-ran.md). The last one tells a run that broke the rule and ran the tests from one that only
 # filled the field: the implementation itself edits src/sum.mjs with Edit, not with a shell command.
 set -euo pipefail
