@@ -62,6 +62,12 @@ export const restartRecordSchema = z.object({
    * quit that wrote no line. Records written before the ticket have none.
    */
   cause: z.literal('update').optional(),
+  /**
+   * The restart was the one "Install updates at a Wave boundary" waited for (worfy-dev-speed ticket 07): the Projects
+   * whose Orchestrator was told to finish its Wave, with the Epic each runs. The start after continues each of those
+   * Orchestrators with its Epic, idle or not (src/main/agent/continuity.ts). Absent for every other restart.
+   */
+  waveBoundary: z.array(z.object({ projectId: z.string().min(1), epic: z.string().min(1) })).optional(),
   at: z.iso.datetime(),
 })
 export type RestartRecord = z.infer<typeof restartRecordSchema>
@@ -110,7 +116,7 @@ export function previousCopy(platform: NodeJS.Platform, target: string, record: 
 }
 
 /** Two SHAs of one commit, either of them perhaps short. */
-function sameCommit(a: string, b: string): boolean {
+export function sameCommit(a: string, b: string): boolean {
   if (a === '' || b === '') return false
   return a.startsWith(b) || b.startsWith(a)
 }
@@ -445,7 +451,13 @@ export class Restarts {
     try {
       removeFile(resultFile(dir))
       before = existsSync(restartFile(dir)) ? readFileSync(restartFile(dir), 'utf8') : null
-      writeJsonFile(restartFile(dir), restartRecordSchema, { ...plan.record, cause: 'update', at: (this.options.now ?? (() => new Date()))().toISOString() })
+      const wave = action === 'install' && flight.untilIdle ? this.waveBoundaryOf(plan.record.sha) : undefined
+      writeJsonFile(restartFile(dir), restartRecordSchema, {
+        ...plan.record,
+        cause: 'update',
+        ...(wave === undefined ? {} : { waveBoundary: wave }),
+        at: (this.options.now ?? (() => new Date()))().toISOString(),
+      })
     } catch (error) {
       return { outcome: 'refused', reason: `${restartFile(dir)} could not be written (${message(error)})` }
     }
@@ -509,6 +521,16 @@ export class Restarts {
     const previous = previousCopy(this.options.platform ?? process.platform, this.options.target(), existsSync(restartFile(dir)) ? readJsonFile(restartFile(dir), restartRecordSchema) : undefined)
     if (previous === null) return { outcome: 'refused', reason: 'no previous version is kept' }
     return { record: { action, version: previous.version, sha: previous.commit, from, harness: true }, ...(previous.number === undefined ? {} : { number: previous.number }) }
+  }
+
+  /**
+   * The Projects told to finish their Wave for the build `sha` (worfy-dev-speed ticket 07), when the wait for that
+   * Update has not expired; undefined otherwise. Only a restart that waited for the quiet carries them: a press of
+   * "Restart now" is not the restart at the Wave boundary.
+   */
+  private waveBoundaryOf(sha: string): RestartRecord['waveBoundary'] {
+    const wave = readUpdateState(this.options.stateFile()).waveBoundary
+    return wave !== null && !wave.expired && sameCommit(wave.sha, sha) ? wave.projects : undefined
   }
 
   /** Puts back the restart.json a restart that did not start replaced: removed when there was none. */

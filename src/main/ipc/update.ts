@@ -14,6 +14,9 @@
 // state's `idle`. At the start the result of the restart that ended the last run is read. A restart
 // that began is sent to the windows as `restarting` before worfy quits (ticket 16).
 //
+// "Install updates at a Wave boundary" (worfy-dev-speed ticket 07) is src/main/update/wave-boundary.ts: looked at
+// after each change of the state and of the app settings, while Update is on.
+//
 // "What's new" (ticket 10) is src/main/update/whats-new.ts: one comparison of the running commit
 // with the new version, kept for the run.
 import { existsSync } from 'node:fs'
@@ -33,7 +36,7 @@ import {
   type UpdateSnapshot,
   type WhatsNew,
 } from '../../shared/ipc/update'
-import { autoUpdateOf } from '../../shared/settings/app-settings'
+import { autoUpdateOf, installAtWaveBoundaryOf } from '../../shared/settings/app-settings'
 import { agentEnv, recaptureAgentEnv } from '../agent/env'
 import { toEveryWindow } from '../broadcast'
 import { appBuildNumber } from '../build-number'
@@ -46,6 +49,7 @@ import { checkForUpdate, UpdateChecks } from '../update/check'
 import { updateGitHub, type UpdateGitHub } from '../update/github'
 import { autopilotRuns, IdleWatch, type IdleRun, type IdleSession } from '../update/idle'
 import { Restarts } from '../update/restart'
+import { epicInWork, WaveBoundary, type WaveBoundaryProject } from '../update/wave-boundary'
 import { readStableMetadata, runningOf, runsFromStableCopy, stableCopyPath, updateEnabled } from '../update/stable-copy'
 import { changeUpdateState, emptyUpdateState, readUpdateState, updateDir, updateStateFile } from '../update/state'
 import { WhatsNewReader, whatsNewTarget } from '../update/whats-new'
@@ -70,6 +74,8 @@ export interface UpdateServiceOptions {
   idle?: IdleWatch
   /** "Restart now", "Restart when idle" and the roll back (ticket 04); without them a restart is refused. */
   restarts?: Restarts
+  /** "Install updates at a Wave boundary" (worfy-dev-speed ticket 07); without it, none. */
+  waveBoundary?: WaveBoundary
   /**
    * How long main must have been quiet before "Update automatically" builds its head (UPDATE_QUIET_MS
    * without it; worfy-polish ticket 156).
@@ -139,7 +145,13 @@ export class UpdateService {
 
   /** worfy quits (before-quit): "Restart when idle" no longer waits, and no restart starts. */
   quitting(): void {
+    this.options.waveBoundary?.stop()
     this.options.restarts?.quitting()
+  }
+
+  /** Looks again whether a ready build waits for a Wave boundary (worfy-dev-speed ticket 07); off, nothing. */
+  checkWaveBoundary(): void {
+    if (this.options.enabled) void this.options.waveBoundary?.check()
   }
 
   /** Checks now ("Check now") and answers the snapshot after it; off, only the snapshot. */
@@ -197,6 +209,7 @@ export class UpdateService {
       console.error('[update] the result of the last restart could not be read', error)
     }
     const stopIdle = idle === undefined ? () => undefined : this.followIdle(idle)
+    this.checkWaveBoundary()
     const stopChecks = this.checks.start()
     return () => {
       this.stopped = true
@@ -352,6 +365,48 @@ function appIdleWatch(): IdleWatch {
   })
 }
 
+/**
+ * The wait for a Wave boundary over the app's parts (worfy-dev-speed ticket 07): the Projects whose open Orchestrator
+ * no Autopilot run holds and whose workflow has an Epic in work, and their Orchestrator Sessions. The modules are
+ * loaded when it first looks, as appIdleWatch does.
+ */
+function appWaveBoundary(restart: (when: 'idle' | 'cancel') => Promise<RestartAnswer>): WaveBoundary {
+  const orchestrators = async () => (await import('../agent/app-orchestrators')).sharedOrchestrators()
+  return new WaveBoundary({
+    stateFile: () => updateStateFile(),
+    enabled: () => installAtWaveBoundaryOf(appSettingsStore().get()),
+    projects: async () => {
+      const [{ projectStore }, { readWorkflow }, { harnessScriptEnv }, { claudeHome }, { sharedAutopilot }] = await Promise.all([
+        import('../projects/store'),
+        import('../workflow/reader'),
+        import('../harness/script-env'),
+        import('../storage/paths'),
+        import('./autopilot'),
+      ])
+      const open = await orchestrators()
+      const found: WaveBoundaryProject[] = []
+      for (const project of projectStore().list()) {
+        // A Run's Orchestrator goes through the restart the Run's way (ADR-0108): not told.
+        if (open.liveSession(project.id) === null || open.isUnattended(project.id) || sharedAutopilot().running(project.id)) continue
+        try {
+          const epic = epicInWork((await readWorkflow({ root: project.path, claudeHome: claudeHome(), env: harnessScriptEnv })).model)
+          if (epic !== null) found.push({ projectId: project.id, epic })
+        } catch (error) {
+          console.warn(`[update] the Epic in work of ${project.id} could not be read`, error)
+        }
+      }
+      return found
+    },
+    send: async (projectId, text) => {
+      const session = (await orchestrators()).liveSession(projectId)
+      if (session === null) throw new Error('its Orchestrator is not open')
+      session.send(text)
+    },
+    restart,
+    onChange: () => broadcast(appUpdate().snapshot()),
+  })
+}
+
 let shared: UpdateService | undefined
 
 /** The app's service, made on first use: after src/main/index.ts has set the build kind of the data folder. */
@@ -361,12 +416,18 @@ export function appUpdate(): UpdateService {
     const idle = appIdleWatch()
     // Only WORFY_UPDATE_API is passed: the client never sees GH_TOKEN or GITHUB_TOKEN.
     const client = updateGitHub({ env: { WORFY_UPDATE_API: process.env.WORFY_UPDATE_API } })
+    const waveBoundary = appWaveBoundary((when) => appUpdate().restart(when))
+    /** The snapshot to the windows, then the look of the wait for a Wave boundary: a build may have become ready. */
+    const tell = (snapshot: UpdateSnapshot): void => {
+      broadcast(snapshot)
+      appUpdate().checkWaveBoundary()
+    }
     shared = new UpdateService({
       enabled: updateEnabled({ packaged: app.isPackaged, execPath: process.execPath, env: process.env }),
       running: () => (running ??= appRunning()),
       client,
       stateFile: () => updateStateFile(),
-      broadcast,
+      broadcast: tell,
       // The configured repository and build only: never a value of GitHub's answer.
       builder: new UpdateBuilder({
         dir: updateDir(),
@@ -377,12 +438,13 @@ export function appUpdate(): UpdateService {
         // (spec item 8: install the tool, then "Check now" and "Update worfy").
         env: () => recaptureAgentEnv(),
         stateFile: () => updateStateFile(),
-        onChange: () => broadcast(appUpdate().snapshot()),
+        onChange: () => tell(appUpdate().snapshot()),
       }),
       autoUpdate: () => autoUpdateOf(appSettingsStore().get()),
       quietMs: updateQuietMs(process.env),
       openPath: (path) => shell.openPath(path),
       idle,
+      waveBoundary,
       restarts: new Restarts({
         dir: updateDir(),
         stateFile: () => updateStateFile(),
@@ -420,6 +482,8 @@ export function startUpdateChecks(): () => void {
   const service = appUpdate()
   // Kept for the whole run: the stop comes on will-quit, after before-quit.
   app.on('before-quit', () => service.quitting())
+  // The switch "Install updates at a Wave boundary" turned on or off.
+  appSettingsStore().on('changed', () => service.checkWaveBoundary())
   return service.start()
 }
 

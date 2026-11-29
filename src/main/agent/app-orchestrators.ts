@@ -41,8 +41,12 @@ import { readProjectSettings } from '../projects/settings'
 import { projectStore } from '../projects/store'
 import { appSettingsStore, autoContinueOn } from '../settings/store'
 import { claudeHome } from '../storage/paths'
+import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
+import { harnessScriptEnv } from '../harness/script-env'
 import { restartFile, restartRecordSchema } from '../update/restart'
-import { updateDir } from '../update/state'
+import { updateDir, updateStateFile } from '../update/state'
+import { noteWaveContinued, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
+import { harnessScriptCommand } from '../workflow/profile'
 import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
@@ -314,6 +318,18 @@ export async function continueAfterRestart(): Promise<void> {
     },
     now: appNow,
     clock: clockText,
+    // After a restart at a Wave boundary (worfy-dev-speed ticket 07): the record of it, the count of such
+    // continuations in the Update state, and the Epic's wave-brief by the Harness on the machine.
+    wave: {
+      restart: async () => waveRestart(updateDir(), (await import('../ipc/update')).appRunning().commit),
+      continued: (projectId, now) => waveContinuedOf(updateStateFile(), projectId, now),
+      note: (projectId, at) => noteWaveContinued(updateStateFile(), projectId, at),
+      brief: async (projectId, epic) => {
+        const harness = locateHarness(harnessHomes(claudeHome()))
+        const env = scriptEnv(harness, await harnessScriptEnv())
+        return waveBriefOf(harness.binDir, projects.get(projectId).path, epic, env, (script, args) => harnessScriptCommand(script, args, env))
+      },
+    },
   }).run()
   for (const outcome of outcomes) console.warn(`[continuity] ${outcome.projectId} ${outcome.nodeId} (${outcome.kind}): ${outcome.outcome}${outcome.reason === null ? '' : `: ${outcome.reason}`}`)
 }

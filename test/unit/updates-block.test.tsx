@@ -181,6 +181,17 @@ describe('Settings → General → Updates (worfy-update ticket 09)', () => {
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'))
   })
 
+  it('the switch "Install updates at a Wave boundary" is off by default and writes installAtWaveBoundary: true (worfy-dev-speed ticket 07)', async () => {
+    handlers['appSettings.set'] = (patch) => ({ ok: true, value: settings({ ...(patch as Partial<AppSettings>), revision: 2 }) })
+    render(<UpdatesBlock />)
+    const toggle = screen.getByRole('switch', { name: 'Install updates at a Wave boundary' })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByTestId('settings-updates-wave-row').textContent).toContain('the Orchestrator finishes its Wave and starts no new one')
+    fireEvent.click(toggle)
+    expect(callsOf('appSettings.set')).toEqual([{ installAtWaveBoundary: true }])
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'))
+  })
+
   it('without a previous copy the roll back is inactive and says so', () => {
     render(<UpdatesBlock />)
     const rollback = screen.getByTestId('settings-updates-rollback-row')

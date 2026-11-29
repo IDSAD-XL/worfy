@@ -1,0 +1,262 @@
+// "Install updates at a Wave boundary" (worfy-dev-speed ticket 07; ADR-0108, Amendment 2026-11-29): an Update built
+// while an Orchestrator runs its Waves one after another is installed after the Wave in work, without a press.
+//
+// 1. The setting (`installAtWaveBoundary` of app-settings.json, off by default) is the owner's consent to the restart.
+// 2. Once a build is `ready` and the setting is on, the Orchestrator of each Project with an Epic in work gets one
+//    message, waveBoundaryText: finish this Wave, start no new one. Once per Update: the state's `waveBoundary` names
+//    the build it was sent for and the Projects told, with their Epics. An Orchestrator a Run holds (Autopilot) gets
+//    none: the Run keeps its own way through a restart (ADR-0108), which this ticket does not change.
+// 3. Then the wish of "Restart when idle" (restart.ts): the restart comes once nothing works (idle.ts), so a Wave in
+//    work holds it. WAVE_BOUNDARY_LIMIT_MS after the message the wish is dropped and `expired` tells the owner (the
+//    toast of src/renderer/update/toasts.ts); nothing restarts by itself after that.
+// 4. The restart record (restart.json) carries the Projects told when the restart was the one waited for; the start
+//    after continues their Orchestrators with "worfy updated to <version>; continue <epic>" and the Epic's
+//    wave-brief (src/main/agent/continuity.ts, waveRestart below), even an Orchestrator that was idle.
+//
+// A worfy that starts again before the restart (a crash, a quit) with the same build ready goes on waiting for the
+// rest of the limit, without a second message. The setting turned off drops the wish.
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { waveBoundaryText } from '../../shared/agent/continue-plan'
+import type { RestartAnswer, UpdateState } from '../../shared/ipc/update'
+import type { WorkflowModel } from '../../shared/workflow/types'
+import { readJsonFile } from '../storage/json-file'
+import { restartFile, restartRecordSchema, sameCommit } from './restart'
+import { changeUpdateState, readUpdateState } from './state'
+
+/** How long after the message the restart may wait for the quiet; then the owner is told, and nothing restarts. */
+export const WAVE_BOUNDARY_LIMIT_MS = 3 * 60 * 60_000
+
+/** How long a continuation at a Wave boundary counts against the cap (CONTINUED_WINDOW_MS of live-sessions.ts). */
+export const WAVE_CONTINUED_WINDOW_MS = 60 * 60_000
+
+/** A Project whose Orchestrator was told to finish its Wave, and the Epic it runs. */
+export interface WaveBoundaryProject {
+  projectId: string
+  epic: string
+}
+
+/**
+ * The Epic in work of a Project's workflow model: the one with the most Tickets in work (claimed, here or on their
+ * branch), the first of the model's order on a tie; null when no Ticket is in work.
+ */
+export function epicInWork(model: Pick<WorkflowModel, 'tickets'>): string | null {
+  const counts = new Map<string, number>()
+  for (const ticket of model.tickets) if (ticket.state === 'work') counts.set(ticket.epic, (counts.get(ticket.epic) ?? 0) + 1)
+  let best: string | null = null
+  for (const [epic, count] of counts) if (best === null || count > (counts.get(best) ?? 0)) best = epic
+  return best
+}
+
+export interface WaveBoundaryOptions {
+  stateFile: () => string
+  /** Whether "Install updates at a Wave boundary" is on. */
+  enabled: () => boolean
+  /** The Projects with an Epic in work whose Orchestrator a person runs (no Run holds it), with that Epic. */
+  projects: () => Promise<readonly WaveBoundaryProject[]>
+  /** Sends `text` to the Project's Orchestrator Session; a busy one queues it. */
+  send: (projectId: string, text: string) => Promise<void>
+  /** The wish of "Restart when idle", or its cancel (Restarts.restart). */
+  restart: (when: 'idle' | 'cancel') => Promise<RestartAnswer>
+  /** Hears a change of the state's `waveBoundary` (the snapshot goes to the windows). */
+  onChange?: () => void
+  now?: () => Date
+  /** Calls `run` once after `ms`; answers its cancel (setTimeout by default). */
+  timer?: (run: () => void, ms: number) => () => void
+  log?: (line: string) => void
+}
+
+const defaultTimer = (run: () => void, ms: number): (() => void) => {
+  const handle = setTimeout(run, ms)
+  return () => clearTimeout(handle)
+}
+
+/** The wait of one built Update for a Wave boundary; check() after each change of the Update state and of the setting. */
+export class WaveBoundary {
+  /** The build this run of worfy waits for, with the cancel of its limit. */
+  private waiting: { sha: string; cancel: () => void } | null = null
+  private checking: Promise<void> = Promise.resolve()
+  private stopped = false
+
+  constructor(private readonly options: WaveBoundaryOptions) {}
+
+  /** Looks at the state and the setting: begins the wait for a newly ready build, goes on with one, or drops it. One look at a time. */
+  check(): Promise<void> {
+    const next = this.checking.then(() => this.look()).catch((error: unknown) => this.log(`the wait for a Wave boundary failed: ${messageOf(error)}`))
+    this.checking = next
+    return next
+  }
+
+  /** worfy quits: no wait goes on and no message is sent. */
+  stop(): void {
+    this.stopped = true
+    this.waiting?.cancel()
+    this.waiting = null
+  }
+
+  private async look(): Promise<void> {
+    if (this.stopped) return
+    if (!this.options.enabled()) {
+      if (this.waiting !== null) {
+        this.drop()
+        await this.options.restart('cancel')
+      }
+      return
+    }
+    const state = readUpdateState(this.options.stateFile())
+    const ready = readyBuild(state)
+    if (ready === null) {
+      // The build went (installed, set aside, replaced by a newer one): its wait ends with it.
+      if (this.waiting !== null) this.drop()
+      return
+    }
+    if (this.waiting !== null && sameCommit(this.waiting.sha, ready.sha)) return
+    if (this.waiting !== null) this.drop()
+    const told = state.waveBoundary
+    if (told !== null && sameCommit(told.sha, ready.sha)) {
+      if (told.expired) return
+      // Told before this start: the rest of the limit, no second message.
+      this.wait(ready.sha, Date.parse(told.at) + WAVE_BOUNDARY_LIMIT_MS - this.now().getTime())
+      return
+    }
+    await this.begin(ready)
+  }
+
+  /** The message to each Orchestrator with an Epic in work, the record of it, then the wish of "Restart when idle". */
+  private async begin(ready: { sha: string; version: string }): Promise<void> {
+    const at = this.now()
+    const projects: WaveBoundaryProject[] = []
+    for (const project of await this.options.projects()) {
+      if (this.stopped) return
+      try {
+        await this.options.send(project.projectId, waveBoundaryText(ready.version))
+        projects.push(project)
+      } catch (error) {
+        this.log(`the Orchestrator of ${project.projectId} was not told to finish its Wave: ${messageOf(error)}`)
+      }
+    }
+    changeUpdateState((state) => ({ ...state, waveBoundary: { sha: ready.sha, version: ready.version, at: at.toISOString(), projects, expired: false } }), this.options.stateFile())
+    this.options.onChange?.()
+    this.wait(ready.sha, WAVE_BOUNDARY_LIMIT_MS)
+  }
+
+  /** Keeps the wish of "Restart when idle" for `sha`, at most `ms`; then expire. */
+  private wait(sha: string, ms: number): void {
+    if (ms <= 0) {
+      this.expire(sha)
+      return
+    }
+    const cancel = (this.options.timer ?? defaultTimer)(() => {
+      if (this.waiting?.sha !== sha) return
+      this.waiting = null
+      this.expire(sha)
+    }, ms)
+    this.waiting = { sha, cancel }
+    void this.options.restart('idle').then(
+      (answer) => {
+        if (answer.outcome === 'refused') this.log(`"Restart when idle" for the Wave boundary was refused: ${answer.reason}`)
+      },
+      (error: unknown) => this.log(`"Restart when idle" for the Wave boundary failed: ${messageOf(error)}`),
+    )
+  }
+
+  /** The limit passed without a quiet: the wish goes, and the owner is told (`expired`). */
+  private expire(sha: string): void {
+    void this.options.restart('cancel').catch((error: unknown) => this.log(`the wish to restart could not be dropped: ${messageOf(error)}`))
+    changeUpdateState((state) => (state.waveBoundary !== null && sameCommit(state.waveBoundary.sha, sha) ? { ...state, waveBoundary: { ...state.waveBoundary, expired: true } } : state), this.options.stateFile())
+    this.log(`nothing was quiet within ${WAVE_BOUNDARY_LIMIT_MS / 3_600_000} h of the message: worfy does not restart by itself`)
+    this.options.onChange?.()
+  }
+
+  private drop(): void {
+    this.waiting?.cancel()
+    this.waiting = null
+  }
+
+  private now(): Date {
+    return (this.options.now ?? (() => new Date()))()
+  }
+
+  private log(line: string): void {
+    ;(this.options.log ?? ((text) => console.warn(`[update] ${text}`)))(line)
+  }
+}
+
+/** The ready build with its SHA and version, or null. */
+function readyBuild(state: UpdateState): { sha: string; version: string } | null {
+  const { build } = state
+  return build.phase === 'ready' && build.sha !== undefined && build.version !== undefined ? { sha: build.sha, version: build.version } : null
+}
+
+/** The last restart, when it was the one at a Wave boundary and this copy is the build it installed. */
+export interface WaveRestart {
+  version: string
+  /** When the restart was asked (restart.json `at`), in ms. */
+  at: number
+  projects: readonly WaveBoundaryProject[]
+}
+
+/**
+ * The restart at a Wave boundary that started this copy (restart.json in `dir`): an install that carries the Projects
+ * told, into the commit that runs now (`running`). Null for any other restart, a record that does not read, or an
+ * install that did not take effect (another commit runs).
+ */
+export function waveRestart(dir: string, running: string): WaveRestart | null {
+  const file = restartFile(dir)
+  if (!existsSync(file)) return null
+  const record = readJsonFile(file, restartRecordSchema)
+  if (record === undefined || record.action !== 'install' || record.waveBoundary === undefined) return null
+  if (!sameCommit(running, record.sha)) return null
+  const at = Date.parse(record.at)
+  return Number.isFinite(at) ? { version: record.version, at, projects: record.waveBoundary } : null
+}
+
+/** When worfy continued the Project's Orchestrator after a restart at a Wave boundary, within the last hour before `now`. */
+export function waveContinuedOf(stateFile: string, projectId: string, now: number): number[] {
+  return readUpdateState(stateFile)
+    .waveContinued.filter((entry) => entry.projectId === projectId && entry.at > now - WAVE_CONTINUED_WINDOW_MS)
+    .map((entry) => entry.at)
+}
+
+/** Counts a continuation of the Project's Orchestrator at `at`; entries older than the hour go. */
+export function noteWaveContinued(stateFile: string, projectId: string, at: number): void {
+  changeUpdateState(
+    (state) => ({ ...state, waveContinued: [...state.waveContinued.filter((entry) => entry.at > at - WAVE_CONTINUED_WINDOW_MS), { projectId, at }] }),
+    stateFile,
+  )
+}
+
+/** Runs a program in `cwd` and answers its stdout; rejects when it fails or runs past `timeout`. */
+export type RunBrief = (file: string, args: readonly string[], options: { cwd: string; env: Record<string, string | undefined>; timeout: number }) => Promise<string>
+
+/** How long `wave-brief` may run: it reads the Tickets and asks gh for the open PRs. */
+export const WAVE_BRIEF_TIMEOUT_MS = 60_000
+
+const runBrief: RunBrief = (file, args, options) =>
+  new Promise((done, fail) =>
+    execFile(file, [...args], { ...options, encoding: 'utf8', windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => (error ? fail(error) : done(stdout))),
+  )
+
+/**
+ * The text of `<binDir>/wave-brief <epic>` of the Harness on the machine, run in the Project's root; null when it
+ * could not be run or failed. `command` says how a Harness script starts (harnessScriptCommand of workflow/profile.ts).
+ */
+export async function waveBriefOf(
+  binDir: string,
+  root: string,
+  epic: string,
+  env: Record<string, string | undefined>,
+  command: (script: string, args: readonly string[]) => Promise<{ file: string; args: string[] }>,
+  run: RunBrief = runBrief,
+): Promise<string | null> {
+  try {
+    const start = await command(join(binDir, 'wave-brief'), [epic])
+    return await run(start.file, start.args, { cwd: root, env, timeout: WAVE_BRIEF_TIMEOUT_MS })
+  } catch (error) {
+    console.warn(`[update] wave-brief ${epic} could not be read in ${root}: ${messageOf(error)}`)
+    return null
+  }
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))

@@ -24,6 +24,10 @@
 //    the saved session; Codex through `thread/resume`), then one message, restartText, the queue as it was (held
 //    stays held) and the `notice` line «worfy: restarted at 14:05 (update), sent "continue"».
 //
+// 6. After a restart at a Wave boundary (worfy-dev-speed ticket 07, restart.json `waveBoundary`): the Orchestrator of
+//    each Project told to finish its Wave gets «worfy updated to <version>; continue <epic>» with the Epic's
+//    wave-brief, idle before the restart or not; the hour and the cap of point 3 hold (continueWave).
+//
 // A Session Node that is not continued gets the chip «Interrupted by restart» and Continue (NodeSessions.interrupted):
 // Continue is Resume, then the same message and queue. An Orchestrator that is not continued is only logged: the
 // spec puts the chip on the Session Node.
@@ -35,7 +39,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
 import { baseName } from '../../shared/agent/attachments'
-import { restartText, type RestartCause, type RestartSubagent } from '../../shared/agent/continue-plan'
+import { restartText, waveContinueText, type RestartCause, type RestartSubagent } from '../../shared/agent/continue-plan'
 import type { AgentEvent } from '../../shared/agent/events'
 import { LIVE_SESSIONS_FILE, parseLiveSessions, type LiveSession } from '../../shared/agent/live-sessions'
 import { unknownSideEffects, type InterruptedSubagent, type UnknownSideEffects } from '../../shared/agent/unknown-side-effects'
@@ -289,6 +293,23 @@ export interface ContinuityDeps {
   log?(line: string): void
   exitWaitMs?: number
   killExitMs?: number
+  /** The continuation after a restart at a Wave boundary (worfy-dev-speed ticket 07); without it, none. */
+  wave?: WaveContinuation
+}
+
+/**
+ * What the continuation after a restart at a Wave boundary needs (worfy-dev-speed ticket 07; the app's parts are
+ * src/main/update/wave-boundary.ts): the restart, the count of such continuations per Project and the wave-brief.
+ */
+export interface WaveContinuation {
+  /** The restart at a Wave boundary that started this copy: the version it installed, when it was asked (ms), and the Projects told; null for any other start. */
+  restart(): Promise<{ version: string; at: number; projects: readonly { projectId: string; epic: string }[] } | null>
+  /** When worfy continued the Project's Orchestrator so within the hour before `now` (ms). */
+  continued(projectId: string, now: number): number[]
+  /** Counts one at `at`. */
+  note(projectId: string, at: number): void
+  /** What `wave-brief <epic>` prints in the Project's root; null when it could not be read. */
+  brief(projectId: string, epic: string): Promise<string | null>
 }
 
 /** What became of one record. */
@@ -296,6 +317,8 @@ export interface ContinuityOutcome {
   projectId: string
   nodeId: string
   kind: LiveSession['kind']
+  /** `wave`: the continuation of an Orchestrator after a restart at a Wave boundary, which has no record (nodeId ''). */
+  from?: 'record' | 'wave'
   outcome: 'continued' | 'interrupted' | 'skipped'
   /** Why it was not continued, or skipped. */
   reason: string | null
@@ -336,6 +359,59 @@ export class Continuity {
           this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${messageOf(error)}`)
           outcomes.push({ projectId: project.id, nodeId: record.nodeId, kind: record.kind, outcome: 'skipped', reason: messageOf(error) })
         }
+      }
+    }
+    if (this.deps.wave !== undefined) outcomes.push(...(await this.continueWave(this.deps.wave, outcomes, startedAt)))
+    return outcomes
+  }
+
+  /**
+   * After a restart at a Wave boundary (worfy-dev-speed ticket 07): the Orchestrator of each Project told to finish its
+   * Wave gets waveContinueText with its Epic's wave-brief and a `notice` line, idle before the restart or not. The rule
+   * of the hour (from when the restart was asked) and the cap (CONTINUE_CAP within the hour) hold as for a record. An
+   * Orchestrator that had a record of live Sessions was decided by it already.
+   */
+  private async continueWave(wave: WaveContinuation, decided: readonly ContinuityOutcome[], startedAt: number): Promise<ContinuityOutcome[]> {
+    let restart: Awaited<ReturnType<WaveContinuation['restart']>>
+    try {
+      restart = await wave.restart()
+    } catch (error) {
+      this.log(`worfy: the restart at a Wave boundary could not be read (${messageOf(error)}); no Orchestrator is continued by it`)
+      return []
+    }
+    if (restart === null) return []
+    const at = this.deps.clock(startedAt, startedAt)
+    const outcomes: ContinuityOutcome[] = []
+    for (const { projectId, epic } of restart.projects) {
+      const done = (outcome: ContinuityOutcome['outcome'], reason: string | null): ContinuityOutcome => ({ projectId, nodeId: '', kind: 'orchestrator', from: 'wave', outcome, reason })
+      try {
+        if (decided.some((outcome) => outcome.projectId === projectId && outcome.kind === 'orchestrator')) {
+          outcomes.push(done('skipped', 'its record of live Sessions decided already'))
+          continue
+        }
+        const continued = wave.continued(projectId, startedAt)
+        if (continued.some((each) => each >= restart.at)) {
+          outcomes.push(done('skipped', 'it was continued after this restart already'))
+          continue
+        }
+        let reason: string | null = null
+        if (startedAt - restart.at >= CONTINUE_WITHIN_MS) reason = 'worfy restarted more than an hour before it started again'
+        else if (continued.length >= CONTINUE_CAP) reason = `worfy continued it ${CONTINUE_CAP} times within the hour already`
+        if (reason !== null) {
+          this.log(`worfy: the Orchestrator of ${projectId} was not continued with ${epic} after the restart at a Wave boundary: ${reason}`)
+          outcomes.push(done('interrupted', reason))
+          continue
+        }
+        // Counted before it starts, as for a record.
+        wave.note(projectId, startedAt)
+        const brief = await wave.brief(projectId, epic)
+        const session = await this.deps.orchestrator(projectId)
+        session.send(waveContinueText({ version: restart.version, epic, brief }))
+        session.notice(`worfy: updated to ${restart.version} at ${at} (Wave boundary), sent "continue ${epic}"`)
+        outcomes.push(done('continued', null))
+      } catch (error) {
+        this.log(`worfy: the Orchestrator of ${projectId} was not continued after the restart at a Wave boundary: ${messageOf(error)}`)
+        outcomes.push(done('skipped', messageOf(error)))
       }
     }
     return outcomes

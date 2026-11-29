@@ -138,3 +138,11 @@ session end, skill `worfy:orchestrator-rules`, section "State file".
 
 **State files and ADRs are different documents — never merge them**: before writing either, skill
 `worfy:orchestrator-rules`, section "State file vs ADR".
+
+## An Update at a Wave boundary
+
+worfy may send `Update <version> is ready: finish this Wave, start no new one`. After it, start no
+new implementer and no new Wave; take the Wave in work to merge and its report, save `wave-brief`
+(skill `worfy:epic-wave`, section "5. Report"), then end the turn with no background task: worfy
+restarts once nothing works. Its message `worfy updated to <version>; continue <epic>` resumes by
+"How to resume a wave" of that skill and takes the next Wave.

@@ -31,6 +31,8 @@
 // divider the person chose; absent until the first drag, and a share outside 0.1–0.9 or of the wrong
 // type in the file reads as not chosen (60 / 40), the rest of the file stays. Its `liveSummary`
 // (ticket 32) is the switch of the live summary in Settings → Sessions; absent or not a boolean reads as on.
+// `installAtWaveBoundary` (worfy-dev-speed ticket 07) is the switch "Install updates at a Wave boundary" of
+// Settings → Updates, kept only once chosen; absent or not a boolean reads as off.
 // `prInboxNotify` and `prInboxDigest` (worfy-pr-inbox ticket 07) are the switches of Settings → Pull requests, kept
 // only once chosen; absent or not a boolean reads as on.
 // `assistantSchedule` (worfy-assistant ticket 04) is read, merged and compared by src/shared/assistant/schedule/settings.ts,
@@ -157,6 +159,7 @@ const appSettingsFileSchema = z.object({
   autoCompactWindowChosen: z.object({ orchestrator: z.boolean().default(false), other: z.boolean().default(false) }).optional(),
   memoryIndicator: z.boolean().default(true),
   autoUpdate: z.boolean().default(true),
+  installAtWaveBoundary: z.boolean().optional().catch(undefined),
   sessionArchive: z.object({ after: sessionArchiveAfterSchema.optional().catch(undefined), ticketDone: z.boolean().optional() }).optional(),
   epicsOlderAfter: epicsOlderAfterSchema.optional().catch(undefined),
   browserSleep: z
@@ -219,6 +222,11 @@ function viewButtonsField(layout: AppSettings['viewButtons'] | AppSettingsPatch[
 /** Whether two states hold the same layout; absent is not the default layout made by hand. */
 function sameViewButtonsField(a: ViewButtons | undefined, b: ViewButtons | undefined): boolean {
   return a === undefined || b === undefined ? a === b : sameViewButtons(a, b)
+}
+
+/** "Install updates at a Wave boundary" (worfy-dev-speed ticket 07): kept once chosen, absent (off) before. */
+function waveBoundaryChoice(on: boolean | undefined): Pick<AppSettings, 'installAtWaveBoundary'> {
+  return on === undefined ? {} : { installAtWaveBoundary: on }
 }
 
 /** The PR inbox switches after `patch`: each one chosen, the others absent (on). */
@@ -340,6 +348,7 @@ function copy(settings: AppSettings): AppSettings {
     ...windows(roleWindow(settings, 'orchestrator'), roleWindow(settings, 'other')),
     memoryIndicator: settings.memoryIndicator,
     autoUpdate: autoUpdateOf(settings),
+    ...waveBoundaryChoice(settings.installAtWaveBoundary),
     ...archiveChoice(settings.sessionArchive),
     ...(settings.epicsOlderAfter === undefined ? {} : { epicsOlderAfter: settings.epicsOlderAfter }),
     ...sleepChoice(settings.browserSleep),
@@ -375,6 +384,7 @@ function merge(current: AppSettings, patch: AppSettingsPatch, now: number): AppS
     ...windows(windowAfter(current, 'orchestrator', patch.autoCompactWindow?.orchestrator), windowAfter(current, 'other', patch.autoCompactWindow?.other)),
     memoryIndicator: patch.memoryIndicator ?? current.memoryIndicator,
     autoUpdate: patch.autoUpdate ?? autoUpdateOf(current),
+    ...waveBoundaryChoice(patch.installAtWaveBoundary ?? current.installAtWaveBoundary),
     ...archiveChoice(current.sessionArchive, patch.sessionArchive),
     ...epicsOlderAfterChoice(current.epicsOlderAfter, patch.epicsOlderAfter),
     ...sleepChoice(current.browserSleep, patch.browserSleep),
@@ -423,6 +433,7 @@ function same(a: AppSettings, b: AppSettings): boolean {
     a.sidebar.width === b.sidebar.width &&
     a.memoryIndicator === b.memoryIndicator &&
     a.autoUpdate === b.autoUpdate &&
+    a.installAtWaveBoundary === b.installAtWaveBoundary &&
     a.sessionArchive?.after === b.sessionArchive?.after &&
     a.sessionArchive?.ticketDone === b.sessionArchive?.ticketDone &&
     a.epicsOlderAfter === b.epicsOlderAfter &&

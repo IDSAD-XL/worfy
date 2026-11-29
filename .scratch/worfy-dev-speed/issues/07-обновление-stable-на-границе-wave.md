@@ -1,7 +1,8 @@
 # 07: Обновление Stable на границе Wave — worfy перезапускается после Wave и продолжает Epic сам
 
 Type: task
-Status: open
+Status: claimed 2026-11-29T05:22Z
+Branch: worfy-dev-speed/07
 Blocked by: —
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 12 (Q3 (а)); «Откуда», «Ожидание владельца»; «Ticket-ы»,
 07; [worfy-continuity](../../worfy-continuity/spec.md) (ADR-0108)
@@ -60,3 +61,22 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
       следующая Wave началась без слова владельца — Ticket 11.
 
 ## Итог
+
+Настройка «Install updates at a Wave boundary» (`installAtWaveBoundary`, по умолчанию выключена) — в
+`app-settings.json` и Settings → General → Updates. Включена и сборка `ready`: `src/main/update/wave-boundary.ts`
+пишет Orchestrator-у каждого Project-а с Epic-ом в работе (больше всего Ticket-ов в `work`; Orchestrator открыт, Run его
+не держит) одно сообщение «Update <version> is ready: finish this Wave, start no new one» на Update и держит wish
+«Restart when idle»; через 3 h без тишины wish снимается, `waveBoundary.expired` даёт toast «worfy <version> did not
+restart: the Wave did not end within 3 h». `restart.json` такого перезапуска несёт `waveBoundary`; после старта
+`continuity.ts` (шаг 6) шлёт Orchestrator-у «worfy updated to <version>; continue <epic>.» с текстом `wave-brief` и
+строку `notice`, даже простаивавшему; правило часа и cap 2 в час — те же, счёт в `update/state.json`
+(`waveContinued`). Правило Orchestrator-а — раздел «An Update at a Wave boundary» в `harness/hooks/rules/orchestrator.md`.
+Страница `docs/features/updates.md` и перевод, ADR-0108 — Amendment 2026-11-29.
+
+Красный test до правки: новые `test/unit/update-wave-boundary.test.ts` и `test/contract/update-wave-boundary.test.ts`
+не загружались без модуля (FAIL обоих файлов), новые случаи в `test/contract/app-settings.test.ts`,
+`test/unit/update-toasts.test.tsx`, `test/unit/updates-block.test.tsx` падали (3 failed) — exit 1; после правки exit 0.
+
+Вне следа Ticket-а, но нужны для работы: `src/main/settings/store.ts` (хранение настройки),
+`src/main/agent/orchestrator.ts` (`liveSession` — Session открытого Orchestrator-а, ничего не открывая),
+`src/main/agent/app-orchestrators.ts` (wiring продолжения), `src/renderer/update/toasts.ts` (toast 3 h).

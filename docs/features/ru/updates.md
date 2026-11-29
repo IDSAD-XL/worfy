@@ -60,6 +60,7 @@ main process. Плановая проверка на экране ничего �
 | «worfy is back to <version>. Automatic updates wait for the next commit on main.» | Нет | Первый старт после отката |
 | «worfy was not updated to <version>: <reason>» или «rolled back» вместо «updated» | Нет | Перезапуск или откат не случился, или после него не запускается новая копия |
 | «The Harness was not updated» | Open Health | Harness новой копии не встал |
+| «worfy <version> did not restart: the Wave did not end within 3 h» | Restart now, Later | «Install updates at a Wave boundary» ждал 3 часа, пока ничего не будет работать; дальше worfy сам не перезапускается. Один раз на сборку |
 
 «Later» или любой другой способ закрыть toast держит его закрытым до следующего старта; toast «available» приходит один
 раз за загрузку окна, какой бы ни был commit. Новое состояние (другая сборка, новый сбой, другая версия Harness)
@@ -83,7 +84,30 @@ worfy проверяет ещё раз и собирает голову, кот�
 голова собирается сразу. «Update worfy» не ждёт никогда.
 Toast «available» тогда не приходит: chip показывает сборку, а toast «ready» приходит в её конце. Выключен — ничего не
 собирается, пока пользователь не нажмёт «Update worfy» в version popover-е, в Settings или в Command palette, или «Update» в
-toast-е. В обоих случаях сборка никогда не перезапускает worfy: перезапуск — всегда отдельное нажатие.
+toast-е. В обоих случаях сборка сама worfy не перезапускает, если не включён «Install updates at a Wave boundary».
+
+**Install updates at a Wave boundary.** Второй переключатель в Settings → General → Updates, по умолчанию выключен:
+«When an update is built, the Orchestrator finishes its Wave and starts no new one; worfy then restarts by itself once
+nothing works, and the Orchestrator continues its Epic. Waits 3 h at most.» Включить его — согласиться на перезапуск без
+нажатия. Включён — когда сборка готова, worfy один раз на Update пишет Orchestrator-у каждого Project-а с Epic-ом в работе
+сообщение «Update <version> is ready: finish this Wave, start no new one». Epic в работе — тот, у которого больше всего
+Ticket-ов в работе; Project без такого сообщения не получает. Не получает его и Orchestrator, который не открыт или
+который держит Autopilot run: run проходит перезапуск по-своему (см. [Autopilot faults](autopilot-faults.md)). Дальше
+worfy ждёт так же, как «Restart when idle»: пока Wave в работе, что-то работает, и перезапуска нет. Что Orchestrator
+делает после сообщения, говорят правила Orchestrator-а в Harness: новых implementer-ов и новой Wave не запускает, доводит
+Wave в работе до merge и отчёта, сохраняет `wave-brief` и заканчивает ход. Как только всё тихо, worfy перезапускается в
+Update. Если за 3 часа после сообщения тишины не было, worfy перестаёт ждать и показывает toast «worfy <version> did not
+restart: the Wave did not end within 3 h»; после этого сам не перезапускается. worfy, который стартовал снова до
+перезапуска (упал, его закрыли), с той же готовой сборкой ждёт остаток 3 часов, без второго сообщения. Выключенный
+переключатель снимает ожидание. «Restart now», нажатый в это время, перезапускает как всегда, но такой перезапуск — не
+перезапуск на границе Wave.
+
+После перезапуска на границе Wave Orchestrator каждого Project-а, которому писали, получает «worfy updated to <version>;
+continue <epic>.» с текстом `wave-brief <epic>` из Harness, напечатанным в Project-е, и строку `notice` «worfy: updated to
+<version> at 14:05 (Wave boundary), sent "continue <epic>"» в своём Session view. Получает даже тогда, когда до
+перезапуска простаивал. Он продолжает по «How to resume a wave» skill-а `epic-wave` и берёт следующую Wave. Правила
+продолжения те же: перезапуск, запрошенный больше часа до старта, ничего не продолжает, и за час приходит не больше двух
+таких продолжений (см. [Sessions](sessions.md)).
 
 **Сборка.** worfy собирает в своём clone в папке данных (см. [Storage and diagnostics](storage-and-diagnostics.md)):
 `~/Library/Application Support/worfy/update/repo` на macOS, `%APPDATA%\worfy\update\repo` на Windows. Clone делается
@@ -123,8 +147,8 @@ need git, node and pnpm: <missing> not found. See Settings → Health.», а Hea
 проверки свободного места заранее нет. Упавший commit worfy сам заново не собирает: следующий новый commit `main`
 собирается как обычно, а «Update worfy» собирает тот же ещё раз.
 
-**Перезапуск.** Собранный Update ставится только нажатием «Restart now» или «Restart when idle» — в toast-е, version
-popover-е, Settings или Command palette. «Restart now» предлагается всегда; пока что-то работает, рядом стоит «Restart when idle».
+**Перезапуск.** Собранный Update ставится нажатием «Restart now» или «Restart when idle» — в toast-е, version
+popover-е, Settings или Command palette, — или на границе Wave, когда включён тот переключатель (выше). «Restart now» предлагается всегда; пока что-то работает, рядом стоит «Restart when idle».
 Ничего не работает, когда ни одна Session не в ходе (busy или ждёт разрешения), ни у одной Session нет background task
 и ни один run Autopilot не в работе. Run, который ждёт Limits, бюджет или Start window, не в работе: перезапуск
 приостанавливает его, а после старта он продолжает то же ожидание. В работе: run с Wave-ом в работе, run, который ждёт
@@ -244,9 +268,11 @@ Update принадлежит Machine, на которой запущен. Вс�
   `scripts/install-stable.mjs` из clone, который системный `node` запускает отдельным процессом (detached). Его рабочая
   папка — папка Update, а не Stable copy: иначе Windows отказалась бы её переносить. Раз он приходит из clone, его
   исправления приходят вместе с самим Update. Итог он пишет в файл, и следующий старт его читает.
-- **Перезапуск — всегда нажатие пользователя.** Сборка идёт минуты, и перезапуск посреди работы был бы неожиданностью.
-  Нажатие — это и согласие на новый Harness, поэтому второго диалога нет
-  ([ADR-0089](../../adr/0089-update-builds-main-in-own-clone.md), пункт 5).
+- **Перезапуск — нажатие пользователя или согласие переключателя.** Сборка идёт минуты, и перезапуск посреди работы был
+  бы неожиданностью. Нажатие — это и согласие на новый Harness, поэтому второго диалога нет
+  ([ADR-0089](../../adr/0089-update-builds-main-in-own-clone.md), пункт 5). «Install updates at a Wave boundary» — то же
+  согласие, данное один раз, и ждёт оно конца Wave в работе, а не нажатия
+  ([ADR-0108](../../adr/0108-work-continues-after-a-restart-of-worfy.md), Amendment 2026-11-29).
 - **Одна прежняя копия.** Замена хранит заменённую копию как прежнюю и удаляет ту, что хранилась до неё. Ручной `pnpm
   install:stable` прежней не хранит: он, как раньше, удаляет копию, которую заменяет.
 - **Временные папки рядом с целью.** Пока `pnpm install:stable` работает, он держит рядом с целью
@@ -270,6 +296,8 @@ Update принадлежит Machine, на которой запущен. Вс�
 | Clone, сборка, `build.log`, недостающие инструменты | `src/main/update/build.ts` |
 | Работает ли что-нибудь | `src/main/update/idle.ts` |
 | «Restart now», «Restart when idle», откат, итог последнего перезапуска | `src/main/update/restart.ts` |
+| «Install updates at a Wave boundary»: сообщение, ожидание, его 3 часа, запись для старта после | `src/main/update/wave-boundary.ts` |
+| Продолжение Orchestrator-ов после перезапуска на границе Wave | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, тексты в `src/shared/agent/continue-plan.ts` |
 | Harness при первом старте после перезапуска | `src/main/update/harness-after-update.ts` |
 | Harness out of date | `src/main/update/harness-lag.ts` |
 | What's new | `src/main/update/whats-new.ts` |
@@ -277,7 +305,7 @@ Update принадлежит Machine, на которой запущен. Вс�
 | Замена, `--keep-previous`, `--rollback`, `--wait-pid`, `--relaunch`, `--result` | `scripts/install-stable.mjs` |
 | Каналы `update` и сервис за ними; нативный диалог отката | `src/shared/ipc/update.ts`, `src/main/ipc/update.ts` |
 | Старт и выход в приложении | `src/main/index.ts` |
-| Настройка `autoUpdate` в `app-settings.json` | `src/shared/settings/app-settings.ts` |
+| Настройки `autoUpdate` и `installAtWaveBoundary` в `app-settings.json` | `src/shared/settings/app-settings.ts`, `src/main/settings/store.ts` |
 | Строка Health «worfy version» и строка Harness | `src/main/first-run/checks.ts` |
 | Снимок в renderer; тексты шагов, прошедшее время, «Starting update…» и toast отказа | `src/renderer/update/store.ts` |
 | Version chip, его popover и What's new | `src/renderer/shell/footer/VersionChip.tsx`, `src/renderer/shell/footer/version-dot.ts`, `src/renderer/update/UpdateChip.tsx` (строка приложения), `src/renderer/update/useChipFace.tsx`, `src/renderer/update/update-signal.ts`, `src/renderer/update/WhatsNew.tsx` |
@@ -287,7 +315,7 @@ Update принадлежит Machine, на которой запущен. Вс�
 | Акцент «Update Harness» | `src/renderer/harness/harness-lines.ts` |
 
 Файлы Update лежат в `<папка данных>/update`: `state.json`, clone `repo`, `build.log`, `restart.json` (что делает
-перезапуск и из какой копии), `result.json` (что записал помощник) и `restart.log` (что помощник напечатал). Переменные
+перезапуск и из какой копии; после перезапуска на границе Wave ещё и Project-ы, которым писали, `waveBoundary`), `result.json` (что записал помощник) и `restart.log` (что помощник напечатал). Переменные
 окружения для test-ов: `WORFY_UPDATE=1` включает Update в неупакованной сборке, `WORFY_UPDATE_API` подменяет адрес GitHub
 API, `WORFY_UPDATE_REPO` — репозиторий clone-а, `WORFY_UPDATE_BUILD` — команду сборки, `WORFY_UPDATE_STABLE` — место
 Stable copy, `WORFY_UPDATE_QUIET_MINUTES` — 20 минут тишины `main` (целое число; `0` — собирать сразу, не больше суток).
@@ -295,7 +323,7 @@ Stable copy, `WORFY_UPDATE_QUIET_MINUTES` — 20 минут тишины `main` 
 Test-ы: stub GitHub `test/update-stub.ts`; `test/unit/update-check.test.ts`, `test/contract/update-github.test.ts`,
 `test/contract/update-state.test.ts`, `test/contract/update-build.test.ts`, `test/unit/update-build-light.test.ts`,
 `test/unit/update-idle.test.ts`,
-`test/contract/update-restart.test.ts`, `test/contract/update-restart-continuity.test.ts`,
+`test/contract/update-restart.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/unit/update-wave-boundary.test.ts`, `test/contract/update-wave-boundary.test.ts`,
 `test/contract/update-harness.test.ts`, `test/unit/update-harness-lag.test.ts`, `test/unit/update-whats-new.test.ts`,
 `test/unit/install-stable-update.test.ts`; интерфейс — в `test/unit/update-chip.test.tsx`,
 `test/unit/version-dot.test.tsx`, `test/unit/update-toasts.test.tsx`, `test/unit/updates-block.test.tsx`, `test/unit/whats-new-view.test.tsx`, и e2e

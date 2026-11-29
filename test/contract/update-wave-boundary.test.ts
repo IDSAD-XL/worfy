@@ -1,0 +1,264 @@
+// The restart at a Wave boundary (worfy-dev-speed ticket 07) over restart.ts and wave-boundary.ts: a built Update
+// with "Install updates at a Wave boundary" on asks for "Restart when idle"; while a Wave is in work (something works)
+// nothing restarts, the quiet restarts once and restart.json names the Projects told, and 3 h without a quiet drop the
+// wish and mark the wait expired, which the toast reads, without a restart. Then the start after: the Orchestrator of
+// each Project told, idle before the restart, gets «worfy updated to <version>; continue <epic>» with the Epic's
+// wave-brief and a notice line; a third such restart within the hour continues nothing.
+//
+// The Update side is a temporary folder with a stand-in spawn, as test/contract/update-restart.test.ts has it: no
+// helper runs and no app quits. "Nothing works" is a stand-in signal the test sets. The continuation is Continuity
+// over a Project without live-sessions.json (its Orchestrator was idle) and a stand-in Orchestrator Session.
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Continuity, type ContinuedSession, type ContinuityDeps } from '../../src/main/agent/continuity'
+import type { IdleSignal } from '../../src/main/update/idle'
+import { helperScript, restartFile, restartRecordSchema, Restarts, type SpawnDetached } from '../../src/main/update/restart'
+import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
+import { noteWaveContinued, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
+import { removeTestTree } from '../remove'
+import { findScriptNode } from '../script-node'
+import { assertTemporaryStableCopy } from '../update-stub'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined, quit: () => undefined },
+  BrowserWindow: { getAllWindows: () => [] },
+}))
+
+const BUILT_SHA = 'b'.repeat(40)
+const RUNNING_SHA = 'a'.repeat(40)
+const VERSION = '0.6.0+bbbbbbb'
+const PROJECT = 'demo-00000007'
+const TOLD: WaveBoundaryProject[] = [{ projectId: PROJECT, epic: 'demo-epic' }]
+const MINUTE = 60_000
+
+let scratch: string
+
+beforeEach(() => {
+  scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-wave-restart-')))
+})
+
+afterEach(() => removeTestTree(scratch))
+
+/** "Nothing works" as the test sets it, telling its subscribers of each change, as IdleWatch does. */
+function quietSignal(initial: boolean): IdleSignal & { set(value: boolean): void } {
+  let value = initial
+  const listeners = new Set<(idle: boolean) => void>()
+  return {
+    get idle() {
+      return value
+    },
+    recheck: () => value,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    set(next) {
+      value = next
+      for (const listener of [...listeners]) listener(next)
+    },
+  }
+}
+
+/** The Update side with a ready build, Restarts over `idle`, and the wait for a Wave boundary over them. */
+function updateAtBoundary(idle: IdleSignal) {
+  const dir = join(scratch, 'update')
+  const stateFile = join(dir, 'state.json')
+  const target = join(scratch, 'Applications', process.platform === 'win32' ? 'worfy-stable' : 'worfy-stable.app')
+  assertTemporaryStableCopy(target)
+  const appPath = join(dir, 'repo', 'dist', 'built.app')
+  mkdirSync(dirname(helperScript(dir)), { recursive: true })
+  writeFileSync(helperScript(dir), '// stands in for scripts/install-stable.mjs; never run by this test\n')
+  mkdirSync(appPath, { recursive: true })
+  changeUpdateState((state) => ({ ...state, build: { phase: 'ready', sha: BUILT_SHA, version: VERSION, appPath, log: 'build.log' } }), stateFile)
+  const spawned: string[][] = []
+  const quits: number[] = []
+  const spawn: SpawnDetached = (_file, args) => {
+    spawned.push([...args])
+    return { pid: 777, on: () => undefined, unref: () => undefined }
+  }
+  // The system's node the helper would start with, found on the PATH it is given.
+  const env = { PATH: dirname(findScriptNode(process.env)), ...(process.platform === 'win32' ? { PATHEXT: '.COM;.EXE;.BAT;.CMD' } : {}) }
+  const restarts = new Restarts({
+    dir,
+    stateFile: () => stateFile,
+    target: () => target,
+    pid: 4242,
+    env: () => Promise.resolve(env),
+    running: () => ({ commit: RUNNING_SHA, version: '0.5.0+aaaaaaa' }),
+    idle,
+    client: { compare: () => Promise.resolve({ ok: true, value: { status: 'ahead', files: [], commits: [] } }) },
+    quit: () => quits.push(1),
+    spawn,
+    platform: process.platform === 'win32' ? 'win32' : 'darwin',
+  })
+  const timers: { ms: number; run: () => void }[] = []
+  const sent: string[] = []
+  const boundary = new WaveBoundary({
+    stateFile: () => stateFile,
+    enabled: () => true,
+    projects: () => Promise.resolve(TOLD),
+    send: (_projectId, text) => {
+      sent.push(text)
+      return Promise.resolve()
+    },
+    restart: (when) => restarts.restart(when),
+    now: () => new Date(),
+    timer: (run, ms) => {
+      timers.push({ ms, run })
+      return () => undefined
+    },
+    log: () => undefined,
+  })
+  return { dir, stateFile, restarts, boundary, spawned, quits, timers, sent }
+}
+
+/** Lets the restart's awaits (the environment, the comparison) run. */
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 10; i++) await new Promise((done) => setTimeout(done, 0))
+}
+
+describe('the restart at a Wave boundary', () => {
+  it('a Wave in work holds it; the quiet restarts, and restart.json names the Projects told', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle)
+    await update.boundary.check()
+    await settle()
+    expect(update.sent.map((text) => text.split('\n')[0])).toEqual([`Update ${VERSION} is ready: finish this Wave, start no new one.`])
+    // The Wave is in work: nothing restarts, the wish waits.
+    expect(update.spawned).toEqual([])
+    expect(update.restarts.pending).toBe(true)
+
+    idle.set(true)
+    await settle()
+    expect(update.spawned).toHaveLength(1)
+    expect(update.quits).toEqual([1])
+    const record = restartRecordSchema.parse(JSON.parse(readFileSync(restartFile(update.dir), 'utf8')))
+    expect(record).toMatchObject({ action: 'install', sha: BUILT_SHA, version: VERSION, cause: 'update', waveBoundary: TOLD })
+  })
+
+  it('3 h without a quiet: the wish goes, the wait is expired for the toast, and no restart comes', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle)
+    await update.boundary.check()
+    expect(update.timers.map((timer) => timer.ms)).toEqual([WAVE_BOUNDARY_LIMIT_MS])
+    update.timers[0]?.run()
+    await settle()
+    expect(update.restarts.pending).toBe(false)
+    expect(readUpdateState(update.stateFile).waveBoundary).toMatchObject({ sha: BUILT_SHA, version: VERSION, expired: true })
+
+    // The quiet that comes after the limit restarts nothing, and the next look sends no second message.
+    idle.set(true)
+    await update.boundary.check()
+    await settle()
+    expect(update.spawned).toEqual([])
+    expect(update.sent).toHaveLength(1)
+  })
+
+  it('"Restart now" pressed while it waits is not the restart at the Wave boundary: restart.json names no Project', async () => {
+    const idle = quietSignal(false)
+    const update = updateAtBoundary(idle)
+    await update.boundary.check()
+    expect(await update.restarts.restart('now')).toEqual({ outcome: 'quitting' })
+    expect(restartRecordSchema.parse(JSON.parse(readFileSync(restartFile(update.dir), 'utf8'))).waveBoundary).toBeUndefined()
+  })
+})
+
+// ── the start after the restart ─────────────────────────────────────────────────────────────────
+
+/** The Orchestrator Session the continuation opens: what it was sent and told. */
+function orchestratorSession(): ContinuedSession & { sent: string[]; notices: string[] } {
+  const sent: string[] = []
+  const notices: string[] = []
+  return { sent, notices, send: (text) => sent.push(text), notice: (text) => notices.push(text), adoptQueue: () => undefined }
+}
+
+/** One start of worfy at `startedAt` over the Update folder: a Project with no live-sessions.json (its Orchestrator was idle). */
+function startAfter(dir: string, stateFile: string, startedAt: number) {
+  const session = orchestratorSession()
+  const briefs: string[] = []
+  const deps: ContinuityDeps = {
+    projects: () => [{ id: PROJECT, root: join(scratch, 'repo'), dataDir: join(scratch, 'data', PROJECT) }],
+    readFile: () => Promise.resolve(null),
+    liveFile: (project) => join(project.dataDir, 'live-sessions.json'),
+    transcript: () => Promise.resolve(null),
+    previous: () => Promise.resolve(null),
+    exited: () => Promise.resolve(true),
+    kill: () => undefined,
+    orchestrator: () => Promise.resolve(session),
+    node: () => Promise.reject(new Error('no Session Node in this test')),
+    keptSession: () => null,
+    interrupted: () => undefined,
+    noteContinued: () => undefined,
+    updatedAt: () => Promise.resolve(null),
+    now: () => startedAt,
+    clock: () => '04:10',
+    log: () => undefined,
+    wave: {
+      restart: () => Promise.resolve(waveRestart(dir, BUILT_SHA)),
+      continued: (projectId, now) => waveContinuedOf(stateFile, projectId, now),
+      note: (projectId, at) => noteWaveContinued(stateFile, projectId, at),
+      brief: (_projectId, epic) => {
+        briefs.push(epic)
+        return Promise.resolve(`Epic      demo-epic: 3/7 done\nNext wave 04, 05`)
+      },
+    },
+  }
+  return { continuity: new Continuity(deps), session, briefs }
+}
+
+/** A restart at a Wave boundary into the built commit, asked at `at`, as Restarts writes it. */
+function waveRecord(dir: string, at: number): void {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(
+    restartFile(dir),
+    JSON.stringify({ action: 'install', version: VERSION, sha: BUILT_SHA, from: { sha: RUNNING_SHA, version: '0.5.0+aaaaaaa' }, harness: true, cause: 'update', waveBoundary: TOLD, at: new Date(at).toISOString() }),
+  )
+}
+
+describe('the continuation after the restart at a Wave boundary', () => {
+  it('the Orchestrator idle before the restart gets «worfy updated to <version>; continue <epic>» with the wave-brief and a notice line', async () => {
+    const dir = join(scratch, 'update')
+    const stateFile = join(dir, 'state.json')
+    const now = Date.now()
+    waveRecord(dir, now - MINUTE)
+    const start = startAfter(dir, stateFile, now)
+    const outcomes = await start.continuity.run()
+    expect(outcomes).toEqual([{ projectId: PROJECT, nodeId: '', kind: 'orchestrator', from: 'wave', outcome: 'continued', reason: null }])
+    expect(start.briefs).toEqual(['demo-epic'])
+    expect(start.session.sent).toHaveLength(1)
+    const text = start.session.sent[0] ?? ''
+    expect(text.split('\n')[0]).toBe(`worfy updated to ${VERSION}; continue demo-epic.`)
+    expect(text).toContain('How to resume a wave')
+    expect(text).toContain('Epic      demo-epic: 3/7 done\nNext wave 04, 05')
+    expect(start.session.notices).toEqual([`worfy: updated to ${VERSION} at 04:10 (Wave boundary), sent "continue demo-epic"`])
+
+    // A second start from the same restart (a crash right after) sends nothing again.
+    const again = startAfter(dir, stateFile, now + MINUTE)
+    expect((await again.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['skipped'])
+    expect(again.session.sent).toEqual([])
+  })
+
+  it('a third restart at a Wave boundary within the hour is not continued', async () => {
+    const dir = join(scratch, 'update')
+    const stateFile = join(dir, 'state.json')
+    const t0 = Date.now() - 30 * MINUTE
+    const results: string[] = []
+    for (const [index, at] of [t0, t0 + 10 * MINUTE, t0 + 20 * MINUTE].entries()) {
+      waveRecord(dir, at)
+      const start = startAfter(dir, stateFile, at + MINUTE)
+      const [outcome] = await start.continuity.run()
+      results.push(`${index + 1}: ${outcome?.outcome ?? 'none'}${start.session.sent.length === 0 ? '' : ' (sent)'}`)
+    }
+    expect(results).toEqual(['1: continued (sent)', '2: continued (sent)', '3: interrupted'])
+  })
+
+  it('a restart into a commit that does not run now, or one not at a Wave boundary, continues nothing by it', async () => {
+    const dir = join(scratch, 'update')
+    waveRecord(dir, Date.now() - MINUTE)
+    expect(waveRestart(dir, RUNNING_SHA)).toBeNull()
+    writeFileSync(restartFile(dir), JSON.stringify({ action: 'install', version: VERSION, sha: BUILT_SHA, from: { sha: RUNNING_SHA, version: '0.5.0+aaaaaaa' }, harness: true, cause: 'update', at: new Date().toISOString() }))
+    expect(waveRestart(dir, BUILT_SHA)).toBeNull()
+  })
+})

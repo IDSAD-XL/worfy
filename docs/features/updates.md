@@ -57,6 +57,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 | "worfy is back to <version>. Automatic updates wait for the next commit on main." | None | The first start after a roll back |
 | "worfy was not updated to <version>: <reason>", or "rolled back" in place of "updated" | None | The restart or the roll back did not happen, or the new copy does not run after it |
 | "The Harness was not updated" | Open Health | The Harness of the new copy did not install |
+| "worfy <version> did not restart: the Wave did not end within 3 h" | Restart now, Later | "Install updates at a Wave boundary" waited 3 hours for nothing to work; worfy does not restart by itself after that. Once per build |
 
 "Later", or any other way of closing a toast, keeps it closed until the next start; the toast "available" comes once per
 window load, whatever the commit. A new state (another build, a new failure, another Harness version) is offered again.
@@ -80,7 +81,30 @@ once, after the last of them. The head's commit time comes with GitHub's answer 
 none, the head is built at once. "Update worfy" never waits. The toast
 "available" does not come then: the chip shows the build, and the toast "ready" comes at its end. Off, nothing is built
 until the user presses "Update worfy" in the version popover, Settings or the Command palette, or "Update" in the toast. In
-both cases a build never restarts worfy: the restart is always a press of its own.
+both cases a build never restarts worfy by itself, unless "Install updates at a Wave boundary" is on.
+
+**Install updates at a Wave boundary.** A second switch in Settings → General → Updates, off by default: "When an
+update is built, the Orchestrator finishes its Wave and starts no new one; worfy then restarts by itself once nothing
+works, and the Orchestrator continues its Epic. Waits 3 h at most." Turning it on is the consent to a restart without a
+press. On, once a build is ready worfy sends the Orchestrator of each Project with an Epic in work one message, "Update
+<version> is ready: finish this Wave, start no new one", once per Update. The Epic in work is the one with the most
+Tickets in work; a Project without one gets no message. An Orchestrator that is not open, or that an Autopilot run
+holds, gets none either: an Autopilot run goes through a restart its own way (see [Autopilot
+faults](autopilot-faults.md)). Then worfy waits as "Restart when idle" does: while the Wave is in work something works,
+and nothing restarts. The Harness's orchestrator rules say what the Orchestrator does after the message: it starts no
+new implementer and no new Wave, takes the Wave in work to merge and its report, saves `wave-brief` and ends its turn.
+Once all is quiet worfy restarts into the Update. When nothing has been quiet for 3 hours after the message, worfy
+stops waiting and shows the toast "worfy <version> did not restart: the Wave did not end within 3 h". After that it does not restart by
+itself. A worfy that starts again before the restart (a crash, a quit) with the same build ready waits for the rest of
+the 3 hours, without a second message. Turning the switch off drops the wait. "Restart now" pressed meanwhile restarts
+as always, but that restart is not the one at a Wave boundary.
+
+After the restart at a Wave boundary the Orchestrator of each Project told gets "worfy updated to <version>; continue
+<epic>.", with the text `wave-brief <epic>` of the Harness printed in the Project, and the `notice` line "worfy: updated
+to <version> at 14:05 (Wave boundary), sent "continue <epic>"" in its Session view. It gets this even when it was idle
+before the restart. It goes on by "How to resume a wave" of the skill `epic-wave` and takes the next Wave. The rules of
+continuity hold: a restart asked more than an hour before the start continues nothing, and at most two such
+continuations come within the hour (see [Sessions](sessions.md)).
 
 **The build.** worfy builds in its own clone in its data folder (see [Storage and
 diagnostics](storage-and-diagnostics.md)): `~/Library/Application Support/worfy/update/repo` on macOS,
@@ -121,8 +145,8 @@ command that installs it. A git step that runs longer than 30 minutes is stopped
 failed build like any other, with its log: there is no check of free space before. worfy does not build a failed commit
 again by itself: the next new commit of `main` is built as usual, and "Update worfy" builds the same one again.
 
-**The restart.** A built Update is installed only by a press of "Restart now" or "Restart when idle", in the toast, the
-version popover, Settings or the Command palette. "Restart now" is always offered; while something works, "Restart when idle"
+**The restart.** A built Update is installed by a press of "Restart now" or "Restart when idle", in the toast, the
+version popover, Settings or the Command palette, or at a Wave boundary when that switch is on (above). "Restart now" is always offered; while something works, "Restart when idle"
 stands next to it. Nothing works when no Session is in a turn (busy or waiting for a permission), no Session has a
 background task, and no Autopilot run is at work. A run that waits for the Limits, the budget or the Start window is not
 at work: the restart suspends it, and after the start it goes on with the same wait. A run with a Wave in work, one that
@@ -242,9 +266,11 @@ updates its own Stable copy.
   helper is `scripts/install-stable.mjs` of the clone, run by the system's `node` as a detached process. Its working
   folder is the folder of Update, not the Stable copy, which Windows would then refuse to move. As it comes from the
   clone, its fixes arrive with the Update itself. It writes its result to a file, and the next start reads it.
-- **A restart is always the user's press.** A build takes minutes, and a restart in the middle of work would be a
-  surprise. The press also stands for the consent to the new Harness, so there is no second dialog
-  ([ADR-0089](../adr/0089-update-builds-main-in-own-clone.md), point 5).
+- **A restart is the user's press, or the consent of a switch.** A build takes minutes, and a restart in the middle of
+  work would be a surprise. The press also stands for the consent to the new Harness, so there is no second dialog
+  ([ADR-0089](../adr/0089-update-builds-main-in-own-clone.md), point 5). "Install updates at a Wave boundary" is that
+  consent given once, and it waits for the end of the Wave in work rather than for a press
+  ([ADR-0108](../adr/0108-work-continues-after-a-restart-of-worfy.md), Amendment 2026-11-29).
 - **One previous copy.** The swap keeps the copy it replaces as the previous one and removes the one kept before. A
   manual `pnpm install:stable` keeps none: it removes the copy it replaces, as before.
 - **Temporary folders next to the target.** While `pnpm install:stable` works it keeps `<target>.installing-<pid>` and
@@ -268,6 +294,8 @@ updates its own Stable copy.
 | The clone, the build, `build.log`, the missing tools | `src/main/update/build.ts` |
 | Whether anything works | `src/main/update/idle.ts` |
 | "Restart now", "Restart when idle", the roll back, the result of the last restart | `src/main/update/restart.ts` |
+| "Install updates at a Wave boundary": the message, the wait, its 3 hours, the record for the start after | `src/main/update/wave-boundary.ts` |
+| The continuation of the Orchestrators after a restart at a Wave boundary | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, the texts in `src/shared/agent/continue-plan.ts` |
 | The Harness at the first start after a restart | `src/main/update/harness-after-update.ts` |
 | Harness out of date | `src/main/update/harness-lag.ts` |
 | What's new | `src/main/update/whats-new.ts` |
@@ -275,7 +303,7 @@ updates its own Stable copy.
 | The swap, `--keep-previous`, `--rollback`, `--wait-pid`, `--relaunch`, `--result` | `scripts/install-stable.mjs` |
 | The `update` channels and the service behind them; the native dialog of the roll back | `src/shared/ipc/update.ts`, `src/main/ipc/update.ts` |
 | Start and quit in the app | `src/main/index.ts` |
-| The setting `autoUpdate` in `app-settings.json` | `src/shared/settings/app-settings.ts` |
+| The settings `autoUpdate` and `installAtWaveBoundary` in `app-settings.json` | `src/shared/settings/app-settings.ts`, `src/main/settings/store.ts` |
 | The Health row "worfy version" and the Harness row | `src/main/first-run/checks.ts` |
 | The snapshot in the renderer; the step texts, the elapsed time, "Starting update…" and the refusal toast | `src/renderer/update/store.ts` |
 | The version chip, its popover and What's new | `src/renderer/shell/footer/VersionChip.tsx`, `src/renderer/shell/footer/version-dot.ts`, `src/renderer/update/UpdateChip.tsx` (the app row), `src/renderer/update/useChipFace.tsx`, `src/renderer/update/update-signal.ts`, `src/renderer/update/WhatsNew.tsx` |
@@ -285,7 +313,7 @@ updates its own Stable copy.
 | The accent of "Update Harness" | `src/renderer/harness/harness-lines.ts` |
 
 The files of Update are in `<data folder>/update`: `state.json`, the clone `repo`, `build.log`, `restart.json` (what the
-restart does and from which copy), `result.json` (what the helper wrote) and `restart.log` (what the helper printed).
+restart does and from which copy; after a restart at a Wave boundary also the Projects told, `waveBoundary`), `result.json` (what the helper wrote) and `restart.log` (what the helper printed).
 Environment variables for tests: `WORFY_UPDATE=1` turns Update on in an unpacked build, `WORFY_UPDATE_API` replaces the
 GitHub API address, `WORFY_UPDATE_REPO` the repository of the clone, `WORFY_UPDATE_BUILD` the build command,
 `WORFY_UPDATE_STABLE` the place of the Stable copy, and `WORFY_UPDATE_QUIET_MINUTES` the 20 minutes `main` must be quiet
@@ -293,7 +321,7 @@ GitHub API address, `WORFY_UPDATE_REPO` the repository of the clone, `WORFY_UPDA
 
 Tests: the GitHub stub `test/update-stub.ts`; `test/unit/update-check.test.ts`, `test/contract/update-github.test.ts`,
 `test/contract/update-state.test.ts`, `test/contract/update-build.test.ts`, `test/unit/update-build-light.test.ts`, `test/unit/update-idle.test.ts`,
-`test/contract/update-restart.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/contract/update-harness.test.ts`, `test/unit/update-harness-lag.test.ts`,
+`test/contract/update-restart.test.ts`, `test/contract/update-restart-continuity.test.ts`, `test/unit/update-wave-boundary.test.ts`, `test/contract/update-wave-boundary.test.ts`, `test/contract/update-harness.test.ts`, `test/unit/update-harness-lag.test.ts`,
 `test/unit/update-whats-new.test.ts`, `test/unit/install-stable-update.test.ts`; the interface in
 `test/unit/update-chip.test.tsx`, `test/unit/version-dot.test.tsx`, `test/unit/update-toasts.test.tsx`, `test/unit/updates-block.test.tsx`,
 `test/unit/whats-new-view.test.tsx`, and the e2e tests `test/e2e/update-toolbar.spec.ts`, `test/e2e/footer.spec.ts`,
