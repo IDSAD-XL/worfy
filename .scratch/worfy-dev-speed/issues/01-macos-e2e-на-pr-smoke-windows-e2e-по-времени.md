@@ -51,10 +51,13 @@ Windows verdict — job `windows / full-suite` того же run-а (ADR-0083).
 - [ ] `test/contract/ci-scope-e2e.test.ts`: diff только в приложении → `macos-e2e` получает smoke набор; diff в пути
       macOS → ещё и spec-и этого пути; push в `main` → все spec-и в трёх shard-ах; только документы → ни одного e2e
       job-а — красный до правки, exit 0 после.
+  - evidence: test-run pass · `pnpm test test/contract/ci-scope-e2e.test.ts` exit 0 · mac - · 2447443da89c3ecaf340d7e1ade1a3401c0cbcee
 - [ ] `test/contract/ci-workflow.test.ts`: `windows-e2e` берёт свои файлы из `scripts/e2e-shard.mjs`, без `--shard`
       Playwright — красный до правки, exit 0 после.
+  - evidence: test-run pass · `pnpm test test/contract/ci-workflow.test.ts` exit 0 · mac - · 2447443da89c3ecaf340d7e1ade1a3401c0cbcee
 - [ ] `test/unit/e2e-shard.test.ts`: делёж по временам Windows (если они есть) и новое число shard-ов дают shard-ы не
       дольше 10 min по таблице — exit 0.
+  - evidence: test-run pass · `pnpm test test/unit/e2e-shard.test.ts` exit 0 · mac - · 2447443da89c3ecaf340d7e1ade1a3401c0cbcee
 - [ ] Run CI этого PR с кодом, который гоняет все spec-и (последний head): самый долгий shard `windows-e2e` вместе с
       установкой ≤ 10 min, smoke shard `macos-e2e` ≤ 7 min, wall time попытки ≤ 15 min; ссылка на run и числа в «Итог».
       Медиана по окну после merge — Ticket 10.
