@@ -53,3 +53,14 @@ runs on main after the Wave" in the report.
 branch must be on top of the main branch (skill `/worfy:ship-ticket`, step 11): that rebase is
 yours — when the orchestrator sends the branch back, rebase it onto the main branch in your own
 tree, resolve conflicts there and run step 5 again. The merge itself is the orchestrator's.
+
+**The merge is not yours, in any finish.** The guard hook holds it in any permission mode: it
+refuses `gh pr merge` unless `land --check` calls the PR ready, `--admin` and `--auto`, a merge through
+the API, a push into the main branch, a force push without a lease and a commit status `review`,
+`check/*`, `deploy` or `owner` written by hand. After a rebase push your own branch with a lease:
+`git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`.
+
+**`gh` and its account.** `GH_TOKEN` of the profile's `github.account` is set by the plugin's `SessionStart` hook for
+every Bash command, yours included; do not switch the global `gh` account. If `gh` answers
+"Could not resolve to a Repository", compare `gh auth status` with `github.account` and say so in
+the report.

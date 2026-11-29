@@ -99,11 +99,7 @@ everyone.
 - Take ADR and migration numbers from the brief; migrations — only with the command
   `numbering.migrations.generate`, if the profile has it.
 - Do not merge, do not touch ADRs (`docs.adr_dir`), do not edit the state file (`docs.handoff.path`):
-  the orchestrator does that once per wave. The guard hook holds the merge part in any permission mode: it
-  refuses `gh pr merge` unless `land --check` calls the PR ready, `--admin` and `--auto`, a merge through
-  the API, a push into the main branch, a force push without a lease and a commit status `review`,
-  `check/*`, `deploy` or `owner` written by hand. After a rebase push your own branch with a lease:
-  `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`.
+  the orchestrator does that once per wave.
 - **Silent mode** — when `profile --field _resolved.mode` prints `silent`, before the first edit:
   Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-silent-mode.md` — where the workflow files live and what the branch, commits and PR texts may not carry.
 - `attribution` of the profile is `off` (any mode) — no Claude attribution lines in commits and PRs
@@ -117,10 +113,6 @@ everyone.
   Running a real Claude Code or Agent SDK (in a test, in a manual check) writes transcripts to
   `~/.claude/projects` — that is a write too. If the brief is silent, ask the orchestrator rather
   than deciding yourself.
-- `GH_TOKEN` of the profile's `github.account` is set by the plugin's `SessionStart` hook for
-  every Bash command, yours included; do not switch the global `gh` account. If `gh` answers
-  "Could not resolve to a Repository", compare `gh auth status` with `github.account` and say so in
-  the report.
 - For "why was this decided" and "have we hit this before", ask `qmd` across the whole index: the
   profile's `qmd.collections` is a hint where to expect the answer, not a filter for the
   `collections` parameter. The `qmd` index is a snapshot from the start of the session, so check what
@@ -130,6 +122,7 @@ everyone.
 
 If the profile names a skill (`workflow.ticket_skill`; a bare `ship-ticket` there (schema 1) means `/worfy:ship-ticket`), follow it, steps `workflow.implementer_steps`.
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-no-skill.md` when the profile names no skill or the skill did not load: it holds steps 1–4 for that case.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-early-review.md` when the brief has a line `Early review: yes` or `Early review: <verdict>`.
 
 Steps 5–6 are mandatory in both cases, with exactly these commands, even if the skill did not load:
 5. While you work, run the unit and contract tests of the modules you touch — every test file of
@@ -143,6 +136,7 @@ Steps 5–6 are mandatory in both cases, with exactly these commands, even if th
 
    Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-e2e.md` when the profile sets `commands.e2e`: it says which e2e files are yours to run and that you wait for the e2e lock 2 min at most.
 6. The finish, by `workflow.finish` of the profile.
+   Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-self-check.md` before the PR, after gate fast.
    Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-finish.md` at this step: it holds the `ticket evidence` lines and the Code story of the PR (with `code_stories.pr` on) before the PR, and the finish for `pr-green-ci`, `batch` CI and `local-green`; after the PR you wait for nothing.
    Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/story-pr.md` at this step, before the PR, when `profile --field code_stories.pr` prints `on` and the finish is `pr-green-ci`: where the Code story lies, what it says and how `story-check` checks it.
 
@@ -169,6 +163,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-source.md` only to ma
   "commands": [{"cmd": "...", "exit_code": 0}],
   "claims": [{"text": "...", "item": 1, "evidence": "path:line | the command and its output"}],
   "removed": ["what the change removed or replaced in existing behaviour"],
+  "self_check": {"mutations": [], "docs": [], "windows": [], "minutes": 0},
   "not_verified": ["..."],
   "out_of_scope": ["path:line — what you noticed outside the ticket"],
   "sign_in_needed": ["sign-in needed as <role>", "sign-in expired in Browser profile <name>"]

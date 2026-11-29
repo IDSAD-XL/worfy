@@ -166,26 +166,41 @@ where they came from.
 **The implementer.** It edits the files in the Ticket's trail section and those its brief names, and reports the rest as
 outside the scope. A premise of the brief that the code contradicts is not carried out silently: it reaches the outcome
 another way and says so first. It runs the check and the Gate with exit codes, opens a PR when the finish needs one and
-does not wait for CI. It does not merge, does not start review agents, and does not touch ADRs or the state file. Its
-report holds:
+does not wait for CI. It does not merge, does not start review agents, and does not touch ADRs or the state file.
+With `Early review: yes` in its brief (a Ticket with code in more than one module, or a diff the plan puts above ~300
+lines), it first commits red tests and the interface, pushes the branch without a PR and ends its turn with
+`early_review: <branch> <sha>`. It writes the implementation after the verdict `EARLY: OK` or `EARLY: REWORK: <items>`.
+Before the PR it checks itself in three ways:
+
+- it mutates each new rule the done items name, at most 8, in a copy;
+- it checks the documents it changed against the code;
+- it reads its diff for paths that break on Windows.
+
+Its report holds:
 
 - `ticket`, `branch`, `pr`, `worktree`, `files_changed`
 - `commands`, each with its exit code
 - `claims`, each with evidence, which another agent checks
 - `removed`, what the change removed from existing behaviour
 - `not_verified`, `out_of_scope` and `sign_in_needed`
+- `self_check`: the mutants with the test that caught each, the document claims checked, the Windows places, and the
+  minutes it took
 
 **The reviewer.** It gets a diff and one lens, and it tries to refute "everything is fine". A finding is about a line of
 the diff, an unmet item of the Ticket, or evidence that does not hold, and each carries a severity, a scenario and a
 fix. A defect next to the change goes on the line "outside the diff", and one outside its lens on the line "outside the
 lens". A removal that the Ticket, the spec or the brief states as intended is not a finding, unless its consequences
-seem underestimated or the change looks harmful. It asks `qmd` first whether the question was already decided. Three
+seem underestimated or the change looks harmful. It asks `qmd` first whether the question was already decided. Four
 lenses have written rules:
 
 - **Implementer's report**: the first characters of the answer are `VERIFIED`, or `REJECTED: <the unconfirmed claims>`.
   Whoever reads, saves or posts a verdict still takes the first line that starts with `VERIFIED` or `REJECTED`, with or
   without bold or a heading mark in front, and drops a sentence above it and that markup (`bin/verdict`, and the same rule
   in the app); an answer without such a line has no verdict. The eval grader stays strict: it passes only a bare line.
+  It repeats one mutant of the report's `self_check` in its own copy.
+- **Tests and interface**: the early review, before the implementation exists. Is each done item covered by a test
+  that is red for the right reason, and is the interface the one the spec asks for? The answer starts with `EARLY: OK`
+  or `EARLY: REWORK: <items>`.
 - **Simplification**: what can be deleted, reused or made simpler. A suggestion with nothing to point at is not
   reported.
 - **documentation**: whether the diff changes behaviour that a page from `docs.feature_pages` describes, without editing
@@ -232,7 +247,7 @@ pass 15 000 tokens for an agent.
 
 Main tests: `harness/bin/tests/agents-text.test.sh`, `harness/bin/tests/code-map.test.sh`,
 `harness/bin/tests/start-context.test.sh`, and the evals `harness/evals/implementer-report/`,
-`harness/evals/reviewer-verdict/`, `harness/evals/reviewer-intended-breakage/` and
+`harness/evals/implementer-self-check/`, `harness/evals/reviewer-verdict/`, `harness/evals/reviewer-intended-breakage/` and
 `harness/evals/reviewer-simplification/`.
 
 ## Hooks

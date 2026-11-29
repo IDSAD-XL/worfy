@@ -142,9 +142,9 @@ has reviewer '<commands.verify>; echo "EXIT=$?"' && ok "reviewer: verify prints 
 
 # --- 5. JSON report of the implementer and its steps 1-6 --------------------------------------
 awk '/^## Report/{r=1} r && /^```json$/{j=1; next} j && /^```$/{exit} j' "$AGENTS/implementer.md" >"$T/report.json"
-want='["branch","claims","commands","files_changed","not_verified","out_of_scope","pr","removed","sign_in_needed","ticket","worktree"]'
+want='["branch","claims","commands","files_changed","not_verified","out_of_scope","pr","removed","self_check","sign_in_needed","ticket","worktree"]'
 got="$(jq -c 'keys' "$T/report.json" 2>&1)"
-[ "$got" = "$want" ] && ok "implementer: JSON report example parses with jq and has the eleven keys" \
+[ "$got" = "$want" ] && ok "implementer: JSON report example parses with jq and has the twelve keys" \
     || bad "implementer: JSON report example: got [$got] want [$want]"
 got="$(jq -c '[(.commands[0] | keys), (.claims[0] | keys)]' "$T/report.json" 2>&1)"
 # claims[].item: the number of the "done" section item the claim proves (its Evidence line).
@@ -300,7 +300,7 @@ rv "the borrowed rules name Thermos, the file and the commit" "$THERMOS_SOURCE"
 # a run of four or more capital Latin letters; the allowed ones are names of the protocol, of files and
 # of environment variables (the temporary HOME recipe: HOME, USERPROFILE, HARNESS_HOME, EVAL_HARNESS_HOME,
 # CLAUDE_GATE_CONFIG; the format of tickets and Code stories, bin/TICKETS.md).
-CAPS_ALLOWED='VERIFIED REJECTED NARROW EXIT JSON CLAUDE PLUGIN ROOT AGENTS TOKEN SKILL HOME USERPROFILE HARNESS EVAL GATE CONFIG TICKETS'
+CAPS_ALLOWED='VERIFIED REJECTED NARROW EARLY REWORK EXIT JSON CLAUDE PLUGIN ROOT AGENTS TOKEN SKILL HOME USERPROFILE HARNESS EVAL GATE CONFIG TICKETS'
 caps="$(CAPS_ALLOWED="$CAPS_ALLOWED" perl -ne 'BEGIN { %ok = map { $_ => 1 } split " ", $ENV{CAPS_ALLOWED} }
     while (/(?<![A-Z])([A-Z]{4,})(?![A-Z])/g) { print "$.: $1\n" unless $ok{$1} }' "$AGENTS/reviewer.md")"
 [ -z "$caps" ] && ok "reviewer: no word of four or more capital letters outside the allowed names" \
@@ -725,6 +725,115 @@ in_text "$STEP5" 'e2e files green.' && in_text "$STEP5" 'Put that line into `not
     && ok "implementer: a deferred e2e run reaches the verifier through not_verified, never as green" \
     || bad "implementer: the deferred line does not go into not_verified"
 
+# --- 11d. Early review of tests and interface, self-check before the PR (worfy-dev-speed 03) -----
+# 41 % of ticket PRs came back REJECTED from the first review round; the most common findings were a rule
+# no test catches, a document that says what the code does not, and a path that breaks on Windows. A ticket
+# with the plan line `early review: yes` shows its red tests and its interface to a reviewer before the
+# implementation; every implementer checks the three findings itself before the PR.
+IMPL_RAW="$ROOT/agents/implementer.md"
+ER_PTR="$(grep -F 'skills/ship-ticket/implementer-early-review.md` ' "$IMPL_RAW")"
+# A fresh agent after the early review gets `Early review: <verdict>`: it opens the same file, not step 1 again.
+[[ "$ER_PTR" == 'Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-early-review.md` '* && "$ER_PTR" == *'`Early review: yes`'* && "$ER_PTR" == *'`Early review: <verdict>`'* ]] \
+    && ok "implementer: names implementer-early-review.md for a brief with Early review: yes or Early review: <verdict>" \
+    || bad "implementer: no Read line for implementer-early-review.md on 'Early review: yes' and 'Early review: <verdict>' [$ER_PTR]"
+ORDER_RAW="$(awk '/^## Order/{s=1; next} s && /^## /{exit} s' "$IMPL_RAW")"
+STEP6_RAW="$(printf '%s\n' "$ORDER_RAW" | awk '/^6\. /{s=1} s && /^$/{exit} s')"
+printf '%s\n' "$STEP6_RAW" | grep -qF 'Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-self-check.md` before the PR, after gate fast.' \
+    && ok "implementer, step 6: names implementer-self-check.md before the PR, after gate fast" \
+    || bad "implementer, step 6: no Read line for implementer-self-check.md before the PR, after gate fast"
+er_at="$(printf '%s\n' "$ORDER_RAW" | grep -nF 'implementer-early-review.md' | head -n 1 | cut -d: -f1)"
+s5_at="$(printf '%s\n' "$ORDER_RAW" | grep -n '^5\. ' | head -n 1 | cut -d: -f1)"
+[ -n "$er_at" ] && [ -n "$s5_at" ] && [ "$er_at" -lt "$s5_at" ] \
+    && ok "implementer: the early review comes before step 5, between the failing test and the implementation" \
+    || bad "implementer: the early-review line [$er_at] is not before step 5 [$s5_at]"
+ER_TEXT="$(cat "$ROOT/skills/ship-ticket/implementer-early-review.md" 2>/dev/null)"
+SC_TEXT="$(cat "$ROOT/skills/ship-ticket/implementer-self-check.md" 2>/dev/null)"
+while IFS= read -r s; do
+    in_text "$ER_TEXT" "$s" && ok "implementer-early-review.md: '$s'" || bad "implementer-early-review.md: no '$s'"
+done <<'EOF'
+push the branch **without a PR**: `git push -u origin HEAD:<branch>`.
+do not open a PR, and do not run gate fast now — it is red by design.
+the field `"early_review": "<branch> <sha>"` (the pushed head)
+The interface without the implementation: types, exports, function signatures, IPC channels, Profile fields
+red for the right reason — its assertion fails on the missing behaviour, not on a syntax error, a missing import or a wrong path.
+`EARLY: OK` — go on with the implementation
+`EARLY: REWORK: <items>` — fix the tests and the interface by those items first, commit, then the implementation. There is no second early round
+Without `origin` (`git remote get-url origin` fails: `local-green`, Silent mode) there is no push: the commit on the local branch is what the reviewer reads
+the usual JSON report with `pr` `null`
+in `claims` one claim per red test, with the item it covers and the failure line it gives now. No Evidence lines and no Code story yet.
+A new agent instead (the old one's report was more than 1 h old): its brief starts with `Early review: <verdict>` and names the branch, and you are that agent.
+skip steps 1–4 of the ticket skill (claim, base, numbers, failing test)
+never `git checkout -b`, the branch exists
+EOF
+# The self-check: three sections, at most 8 mutants, a copy outside the working tree, the report field.
+sc_heads="$(printf '%s\n' "$SC_TEXT" | grep '^## ' | tr '\n' '|')"
+[ "$sc_heads" = '## 1. Mutation of your own rules|## 2. Documents against the code|## 3. Windows paths|' ] \
+    && ok "implementer-self-check.md: the three sections, in order" || bad "implementer-self-check.md: sections [$sc_heads]"
+while IFS= read -r s; do
+    in_text "$SC_TEXT" "$s" && ok "implementer-self-check.md: '$s'" || bad "implementer-self-check.md: no '$s'"
+done <<'EOF'
+After a green gate fast and before the Evidence lines and the PR (`local-green`: before the report)
+Take every new condition, branch or refusal rule that an item of `tickets.done_section` names — at most 8;
+The mutant lives in a copy outside the working tree: a new folder from `mktemp -d`
+Run the module's tests: at least one goes red. Green — the mutant survived: write the test that catches it before the PR
+`{"where": "path:line", "test": "<test file>", "red": true}`
+in the changed feature pages (`docs.feature_pages`), in the ticket's result section and in the text of an ADR Amendment
+`{"claim": "<the statement>", "ok": true}`
+paths joined with `/` or cut with `split('/')`, `process.env.HOME` without `USERPROFILE`, a fixed `/tmp`, a case-sensitive comparison of paths, a shell script without the Git Bash case
+`{"where": "path:line", "how": "<what holds it on Windows>"}`
+an empty section is `[]` plus a line in `not_verified` that says why
+`minutes` is how long the whole self-check took
+when code other than a test changed, gate fast once more. That is the one exception to the rule of step 5, no second gate run after a green one.
+restore it from the saved copy, never with `git checkout`; `git status --porcelain` shows the file unchanged before you go on.
+A mutant you could not kill stays with `"red": false`, and `not_verified` names it with the reason.
+A `file:line` points at the line that says it, not at its neighbour; a number is the one the code uses.
+(`pwd -W`, `\` in paths, `.cmd` launchers), and text split on `\n` that may carry `\r\n`.
+EOF
+# The rework round runs the self-check again: the verifier rejects a report without self_check.
+in_text "$(cat "$ROOT/skills/ship-ticket/implementer-rework-round.md")" 'Before that push run the self-check again (`implementer-self-check.md`) on what the round changed: the report of every round carries its own `self_check`.' \
+    && ok "implementer-rework-round.md: every round runs the self-check and reports self_check" \
+    || bad "implementer-rework-round.md: no self-check in the rework round"
+# ship-ticket step 6 names the second gate run of the self-check.
+in_text "$(cat "$ROOT/skills/ship-ticket/SKILL.md")" 'An implementer agent runs only its own step 5: one gate fast. Its self-check follows, and may run it once more.' \
+    && ok "ship-ticket step 6: the self-check may run gate fast once more" || bad "ship-ticket step 6: no second gate run of the self-check"
+# The paragraphs moved out of implementer.md to keep its start context small: the guard's merge refusals and the lease.
+FIN_TEXT="$(cat "$ROOT/skills/ship-ticket/implementer-finish.md")"
+while IFS= read -r s; do
+    in_text "$FIN_TEXT" "$s" && ok "implementer-finish.md: '$s'" || bad "implementer-finish.md: no '$s'"
+done <<'FEOF'
+**The merge is not yours, in any finish.** The guard hook holds it in any permission mode
+refuses `gh pr merge` unless `land --check` calls the PR ready, `--admin` and `--auto`, a merge through the API, a push into the main branch, a force push without a lease
+After a rebase push your own branch with a lease: `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`.
+FEOF
+# The report: self_check in the JSON example and in implementer-report.md, early_review in implementer-report.md.
+got="$(jq -c '.self_check | keys' "$T/report.json" 2>&1)"
+[ "$got" = '["docs","minutes","mutations","windows"]' ] && ok "implementer: the JSON example carries self_check with its four keys" \
+    || bad "implementer: self_check keys in the JSON example: [$got]"
+RP_TEXT="$(cat "$ROOT/skills/ship-ticket/implementer-report.md")"
+while IFS= read -r s; do
+    in_text "$RP_TEXT" "$s" && ok "implementer-report.md: '$s'" || bad "implementer-report.md: no '$s'"
+done <<'EOF'
+`self_check` — the self-check before the PR (`implementer-self-check.md`)
+`{"mutations": [{"where": "path:line", "test": "file", "red": true}], "docs": [{"claim": "...", "ok": true}], "windows": [{"where": "path:line", "how": "..."}], "minutes": N}`
+An empty section is `[]`, and `not_verified` says why
+`early_review` — only in the report that ends the early review (`implementer-early-review.md`): `"<branch> <sha>"`
+EOF
+# The reviewer: the lens "tests and interface", inside "Lens descriptions".
+TI_LENS="### Lens: tests and interface"
+ti_at="$(line_of "$TI_LENS")"
+[ -n "$descriptions" ] && [ -n "$ti_at" ] && [ "$descriptions" -lt "$ti_at" ] && { [ -z "$next_h2" ] || [ "$ti_at" -lt "$next_h2" ]; } \
+    && ok "reviewer: 'Lens: tests and interface' is inside 'Lens descriptions'" \
+    || bad "reviewer: no '$TI_LENS' inside '## Lens descriptions' (lines: [$descriptions] [$ti_at] [$next_h2])"
+sentences "$(section "$TI_LENS")" "lens tests and interface" <<'EOF'
+before the implementation :: The early review, before the implementation exists (skill `epic-wave`, section 3).
+the question of the lens :: The question of the lens: do the branch's red tests and its interface fit the ticket.
+missing code is no finding :: The branch holds tests and the interface only — types, exports, signatures, IPC channels, Profile fields — and missing code is not a finding.
+each item has a test red for the right reason :: - **Every item of `tickets.done_section` that a test can check has a test,** and that test is red now for the right reason: run the module's tests at the given head and read each failure line.
+the interface the spec asks for :: - **The interface is the one the spec and the ticket ask for, and it fits the neighbouring code:**
+no mutation testing :: No mutation testing: there is no code to break.
+the verdict on the first line :: The first line of the answer is the verdict, `EARLY: OK` or `EARLY: REWORK: <items>`, each item with its done-section number or `file:line`; nothing comes before it
+EOF
+
 # --- 12. implementer, reviewer: deletes and -c scripts by the common rules -------------------
 # The full rule lives once, in hooks/rules/common.md, which every session and subagent gets. The
 # agents point at its section by name and keep no second copy of it.
@@ -773,6 +882,8 @@ the Code story is a claim :: - **The Code story.** The story of the PR, `<ticket
 where the story is, by mode :: In Full mode it is in the PR diff; in Silent mode it is in the Workflow folder, under the same tickets root as the Evidence lines, and the diff has none.
 what to check in the story :: Check three things: every statement of the story holds in the code; its fragments quote the PR's latest head (`"${CLAUDE_PLUGIN_ROOT}/bin/story-check" --repo <the PR's worktree> --head <head> <story>` exits 0); and no field gives a reason in place of `not recorded` (in a story in another language, its word for it) that neither the ticket, the spec, the diff nor the report holds — such a reason is invented.
 a wrong story statement weighs as a code defect :: A statement of the story that does not hold is a finding of the same weight as a defect in the code: an unconfirmed claim, with its step and the `file:line` that refutes it.
+one mutant of self_check repeated :: - **The `self_check` field.** Pick one entry of `self_check.mutations` and repeat it in your own copy (the mutation rules above): remove or invert the rule at `where`, run its `test`, and see it go red.
+what in self_check is unconfirmed :: A green run, a `where` that does not hold the rule, a report of `worfy:implementer` without `self_check`, or an empty section with no reason in `not_verified` is an unconfirmed claim.
 the verdict line, literally :: The first line of the answer is the verdict, plain text exactly as written here: `VERIFIED`, or `REJECTED:` and the unconfirmed claims.
 the last message is the answer :: Your last message is the answer and nothing else: a remark on what the last command or read showed goes into a message before your last tool call, or nowhere, and never in front of the verdict.
 a right first line :: Right: `REJECTED: node --test exits 1, the report says 0`.

@@ -1345,6 +1345,54 @@ check "epic-wave: the owner-stop rule follows 'Questions for the owner do not st
 check "epic-wave: human-review and awaiting-merge tickets still stay claimed (section 0)" has_flat "$EW" \
     'Such a ticket stays `claimed` with its PR open, the wave goes on without it, and its report row says whom it waits for (section 5): it is not `blocked`.'
 
+# --- Early review of tests and interface (worfy-dev-speed 03) -------------------------------------
+# A ticket with code across more than one module, or a diff the plan puts above ~300 lines, gets the plan
+# line `early review: yes` (section 1); its red tests and interface go to one reviewer of depth low before
+# the implementation, and the verdict goes back to the same implementer through SendMessage (section 3).
+early_plan="$(para_of "$EW" '**Early review.**')"
+early_rev="$(para_of "$EW" '**Early review, before the implementation.**')"
+check "epic-wave section 1: the early-review rule is there" grep -qF -- 'With `agent-review` in the Pipeline' <<<"$early_plan"
+check "epic-wave section 1: the early-review rule sits in section 1" grep -qF -- '**Early review.**' <<<"$(section "$EW" 1)"
+for p in \
+    'a ticket with code gets the plan line `<NN>: early review: yes` under the table' \
+    'when its trail section names more than one module' \
+    'or when the plan estimates its diff above ~300 lines' \
+    'A small ticket and a ticket of documents only get no such line.' \
+    'The brief of a ticket with that line carries `Early review: yes`' \
+    'pushes its red tests and its interface without a PR and reports `early_review: <branch> <sha>` before the implementation (section 3)'; do
+    check "epic-wave section 1: early review — '$p'" grep -qF -- "$p" <<<"$early_plan"
+done
+check "epic-wave section 3: the early-review paragraph sits in section 3" grep -qF -- '**Early review, before the implementation.**' <<<"$(section "$EW" 3)"
+for p in \
+    'A report with `early_review: <branch> <sha>`' \
+    'gets no verifier, no review mark and no round' \
+    'one agent `worfy:reviewer`, name `early-<NN>`, depth `low`, lens "tests and interface"' \
+    'covered by a test that is red now for the right reason' \
+    '`EARLY: OK` or `EARLY: REWORK: <items>`' \
+    'The orchestrator sends that line as it is to the same implementer through `SendMessage` when its report came less than 1 h before' \
+    'a new `worfy:implementer` whose brief starts with `Early review: <verdict>` and names the branch' \
+    'launched as the rework round below launches a new agent: the old tree removed, the branch kept by the same block, the Agent parameter `isolation: "worktree"`.' \
+    'The full review after the PR goes as below.'; do
+    check "epic-wave section 3: early review — '$p'" grep -qF -- "$p" <<<"$early_rev"
+done
+# The early review comes before the verifier of the same section.
+er_line="$(grep -nF '**Early review, before the implementation.**' "$EW" | head -n 1 | cut -d: -f1)"
+vr_line="$(grep -nF 'For every returned report — agent `worfy:reviewer` (name `verify-<NN>`' "$EW" | head -n 1 | cut -d: -f1)"
+check "epic-wave section 3: the early review [$er_line] comes before the verifier [$vr_line]" \
+    test -n "$er_line" -a -n "$vr_line" -a "${er_line:-0}" -lt "${vr_line:-0}"
+# Resuming a wave: a branch the early review pushed without a PR is not a stop before step 8.
+early_resume="$(para_of "$EW" 'A branch the early review pushed without a PR')"
+for p in \
+    'A branch the early review pushed without a PR (a last report `early_review: <branch> <sha>`, section 3) is no stop before step 8' \
+    'with no `EARLY:` verdict yet, start the early reviewer on that head; with one, send it to the implementer as section 3 says.'; do
+    check "epic-wave, resume: early review — '$p'" grep -qF -- "$p" <<<"$early_resume"
+done
+check "epic-wave, resume: the early-review line sits in 'How to resume a wave'" \
+    grep -qF -- 'A branch the early review pushed without a PR' <<<"$(awk '/^## How to resume a wave/{s=1} s' "$EW")"
+# ship-ticket step 5: an implementer with the early review starts the implementation after the verdict.
+check "ship-ticket step 5: an implementer with Early review: yes starts after the verdict on its red tests" \
+    in_st5 'An implementer agent whose brief says `Early review: yes` starts here after the verdict on its red tests.'
+
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
 check "the real ~/.claude and ~/.claude/worfy-harness are unchanged" test "$home_before" = "$home_after"
 

@@ -312,6 +312,14 @@ ticket out of the wave (it once took one ticket and, after it, the whole epic ou
 only via `F numbering.migrations.generate` on top of the base. Once the table is ready, dispatch
 right away, without waiting for confirmation.
 
+**Early review.** With `agent-review` in the Pipeline a ticket with code gets the plan line
+`<NN>: early review: yes` under the table when its trail section names more than one module (an
+entry of `F modules`; without the field, a folder two levels deep such as `src/main`, its tests
+counted with it) or when the plan estimates its diff above ~300 lines. A small ticket and a ticket
+of documents only get no such line. The brief of a ticket with that line carries `Early review:
+yes`; the implementer then pushes its red tests and its interface without a PR and reports
+`early_review: <branch> <sha>` before the implementation (section 3).
+
 **The wave log — every wave, with a human or without.** Every wave keeps a file of its own,
 `decisions.tsv`, in the Harness state folder of the machine, outside the repository. Its first row
 marks the start of the wave, its last row the end (section 5), and between the two go the decisions
@@ -608,6 +616,19 @@ report says so. With `agent-review` before `ci` there is no PR yet: the verifier
 ticket's branch, the checks of the PR below wait for step 8, and the review mark goes on the
 branch's head. A ticket of several repositories gets one verdict on the heads of all its branches
 (section 0, "A ticket of several repositories").
+
+**Early review, before the implementation.** A report with `early_review: <branch> <sha>` (a ticket
+with the plan line `early review: yes`, section 1) gets no verifier, no review mark and no round: the
+orchestrator starts one agent `worfy:reviewer`, name `early-<NN>`, depth `low`, lens "tests and
+interface", in its own tree at that head (`F worktree.reviewer`); the brief names the ticket file,
+the branch and the sha. Is each item of `F tickets.done_section` covered by a test that is red now
+for the right reason, and is the interface the one the spec and the neighbouring code ask for? Its
+first line is the verdict, `EARLY: OK` or `EARLY: REWORK: <items>`. The orchestrator sends that line
+as it is to the same implementer through `SendMessage` when its report came less than 1 h before (the
+rule of the rework round below); older — a new `worfy:implementer` whose brief starts with
+`Early review: <verdict>` and names the branch, launched as the rework round below launches a new
+agent: the old tree removed, the branch kept by the same block, the Agent parameter `isolation:
+"worktree"`. The full review after the PR goes as below.
 
 **First the CI of the head.** With `pr-green-ci` and `agent-review` after `ci` the orchestrator waits for CI on the PR head with the CI wait block of section 4 before `review pending` and the verifier: the
 implementer does not wait for CI. The wait is one background command per PR — the CI wait block of
@@ -2178,7 +2199,9 @@ A ticket with `state: "work"` and no worktree (with `single` — no commits on i
 implementer never started: dispatch it again. A worktree without a PR — the implementer stopped
 before step 8: handle it as a rework round of section 3 — `SendMessage` to the agent if it is live,
 else a fresh agent with `isolation: "worktree"`; a new agent in its own tree cannot check out a
-branch the old tree holds. An open PR — the ticket waits for
+branch the old tree holds. A branch the early review pushed without a PR (a last report
+`early_review: <branch> <sha>`, section 3) is no stop before step 8: with no `EARLY:` verdict yet,
+start the early reviewer on that head; with one, send it to the implementer as section 3 says. An open PR — the ticket waits for
 the gate (section 3); count rework rounds by the PR comments. A `NARROW:` comment means the narrow
 round has been given; the last `NARROW: VERIFIED` or `NARROW: REJECTED` is the ticket's verdict,
 and with no such verdict yet the narrow round's gate is ahead. A ticket marked `Risk: high` whose PR
