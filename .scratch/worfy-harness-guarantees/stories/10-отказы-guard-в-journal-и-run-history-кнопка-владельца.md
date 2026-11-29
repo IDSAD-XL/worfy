@@ -288,3 +288,11 @@ contract test-ы затронутых модулей — exit 0; mutant-ы ра�
 3. Почему отказ guard-а не попадает в Journal дважды, хотя чтение запускают и `result`, и отпускание Session?
    - Ответ: чтения идут одно за другим через `guardRead`, а читатель двигает свой offset только на целые строки.
    - Строки: `src/main/autopilot/run.ts:4298-4310`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED: rebase of the round-4b head bd0139f46 onto main after ticket 06 (#2392, f7bcc04ba); conflicts in the Session env resolved with both tickets' variables (checked by the Orchestrator, head ed9e368a2)
+>
+> - src/main/vendors/codex/session.ts: env = guardVariables of ticket 06 (guarded) → EPIC_VARIABLE when an Epic is set → WORFY_GUARD_LOG of ticket 10 when a log file is set; src/main/vendors/claude/options.ts: sessionEnv adds WORFY_GUARD_LOG next to guardVariables. guard.mjs auto-merged.
+> - The fail-closed land rule and its tests are unchanged from bd0139f46 (VERIFIED in round 4b: verdict 2391-r4b).
+> Checks: the branch contains origin/main (merge-base --is-ancestor); ci-ok on this head is the land condition.
