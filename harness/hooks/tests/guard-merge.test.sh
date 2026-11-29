@@ -1,0 +1,311 @@
+#!/usr/bin/env bash
+# Tests of hooks/guard.mjs, section 6: a PR merges only through bin/land, and nothing writes the history of the main
+# branch past it. In a project with a profile, in any permission mode and from any Session (the main one, a Subagent,
+# Codex): `gh pr merge <N>` goes on only when `land --check <N>` answers ready (exit 0); a wait (1) is refused with
+# land's reason, no answer (2, a timeout, no land) with "run land". Always refused: `gh pr merge --admin` and `--auto`,
+# a merge through the REST API or GraphQL, auto-merge, a push into the main branch or its removal, a force push without
+# a lease, `--mirror` and `--all`; a push with a lease into a PR's branch goes on. A commit status review, check/*,
+# deploy or owner written by `gh api …/statuses`, and `ticket mark … owner`, are refused too. With workflow.merge null
+# (people merge) every merge of an agent is refused; in a folder no profile covers the section is silent.
+# land is a stand-in (CLAUDE_LAND_BIN): the test checks what the guard asks it and what it does with each answer.
+# Each rule has a check of its own: a copy of the hooks (HOOKS_DIR) with one rule taken out fails at least one.
+# Run: bash harness/hooks/tests/guard-merge.test.sh; exit code 0 means everything passed.
+#
+# HOME, HARNESS_HOME (registry and profiles), CLAUDE_CONFIG_DIR and the repositories are temporary; no network, no
+# GitHub. At the end the test compares the real ~/.claude (the Harness parts) and ~/.claude/worfy-harness with a
+# snapshot taken before the run.
+set -u
+HARNESS="$(cd "$(dirname "$0")/../.." && pwd)"
+HOOKS="${HOOKS_DIR:-$HARNESS/hooks}"
+GUARD="$HOOKS/guard.mjs"
+REAL_HOME="$HOME"
+. "$HARNESS/bin/tests/real-home.sh"
+. "$HARNESS/bin/tests/gh-stand-in.sh" # node_path
+T="$(mktemp -d)"; T="$(cd "$T" && node_path "$(pwd -P)")"
+trap 'rm -rf "$T"' EXIT
+before="$(real_home_snapshot "$REAL_HOME" "$T")"
+pass=0 fail=0
+ok()  { pass=$((pass + 1)); echo "ok   $1"; }
+bad() { fail=$((fail + 1)); echo "FAIL $1"; }
+
+export HOME="$T/home" HARNESS_HOME="$T/hh" CLAUDE_CONFIG_DIR="$T/claude-config"
+unset CLAUDE_GATE_CONFIG CLAUDE_PROFILES_DIR CLAUDE_PROFILE_BIN CLAUDE_TICKET_BIN CLAUDE_SILENT_CHECK_BIN CLAUDE_LAND_BIN \
+    CLAUDE_GUARD_LAND_MS WORFY_GUARD_LOG WORFY_UNATTENDED EVAL_HARNESS_HOME
+export CLAUDE_GATE_RESOLVE="$HOOKS/gate-resolve.mjs"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$HARNESS_HOME/gate" "$T/elsewhere"
+
+# R — the main checkout of a Full project on main (its GitHub repository acme/shop); W — a worktree of it on the branch
+# of a PR, feature. P — a project whose people merge (workflow.merge null); B — a project with CI after the merge
+# (workflow.ci batch); X — a registered repository whose profile is not JSON. $T/elsewhere is in no project.
+R="$T/repo"; W="$R/.claude/worktrees/05"; P="$T/people"; B="$T/batch"; X="$T/broken"
+for r in "$R" "$P" "$B" "$X"; do
+    git init -q -b main "$r" && printf 'x\n' >"$r/a.ts" && printf '.claude/\n' >"$r/.gitignore"
+    git -C "$r" add -A && git -C "$r" commit -q -m init && git -C "$r" update-ref refs/remotes/origin/main HEAD
+done
+git -C "$R" remote add origin git@github.com:acme/shop.git
+git -C "$R" worktree add -q -b feature "$W" main
+# The PR's branch tracks main, as a branch cut from origin/main does: a push with no refspec goes to main only when
+# push.default says to push to the upstream.
+git -C "$W" branch -q --set-upstream-to=origin/main
+for p in vp pp bp xp; do mkdir -p "$HARNESS_HOME/projects/$p"; done
+cat >"$HARNESS_HOME/gate/config.json" <<EOF
+{"repos":[
+ {"key":"vp","match":"$R","profile":"vp","pm":"npm","root":{},"workspace":{}},
+ {"key":"pp","match":"$P","profile":"pp","pm":"npm","root":{},"workspace":{}},
+ {"key":"bp","match":"$B","profile":"bp","pm":"npm","root":{},"workspace":{}},
+ {"key":"xp","match":"$X","profile":"xp","pm":"npm","root":{},"workspace":{}}
+]}
+EOF
+profile() { # <name> <worktree root> <workflow JSON>
+    printf '{"schema":2,"name":"%s","mode":"full","attribution":"on","worktree":{"root":"%s","base":"origin/main","implementer":"x","reviewer":"x"},"workflow":%s}\n' \
+        "$1" "$2" "$3" >"$HARNESS_HOME/projects/$1/profile.json"
+}
+profile vp "$R/.claude/worktrees" '{"merge":"orchestrator","ci":"pr","ci_check":"ci-ok"}'
+profile pp "$T/pwt" '{"merge":null,"ci":"pr","ci_check":"ci-ok"}'
+profile bp "$T/bwt" '{"merge":"orchestrator","ci":"batch","ci_batch_run":"true"}'
+printf '{"schema":2,' >"$HARNESS_HOME/projects/xp/profile.json"
+
+# The stand-in of bin/land: it appends its arguments to $T/land.log, prints LAND_LINE and exits with LAND_CODE; with
+# LAND_SLEEP_MS it first waits that long (a land that does not answer in time).
+LAND="$T/land-stand-in.mjs"
+cat >"$LAND" <<'EOF'
+import fs from "node:fs"
+fs.appendFileSync(process.env.LAND_LOG, process.argv.slice(2).join(" ") + "\n")
+const end = () => {
+    if (process.env.LAND_LINE) process.stdout.write(process.env.LAND_LINE + "\n")
+    process.exit(Number(process.env.LAND_CODE || 0))
+}
+const ms = Number(process.env.LAND_SLEEP_MS || 0)
+if (ms > 0) setTimeout(end, ms)
+else end()
+EOF
+export CLAUDE_LAND_BIN="$LAND" LAND_LOG="$T/land.log"
+
+IMPL='"agent_type":"worfy:implementer","agent_id":"a4010b9effb32dff6"'
+CODEX='"turn_id":"turn-1"'
+# decide <json> → "deny: <reason>", "ask: <reason>" or "allow"; the guard runs with the variables of E on top
+E=()
+decide() {
+    local out
+    out="$(printf '%s' "$1" | env ${E[@]+"${E[@]}"} node "$GUARD")"
+    if [ -z "$out" ]; then echo allow
+    else printf '%s: %s\n' "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision')" "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason')"; fi
+}
+expect() { # <description> <allow|deny> <json> [substring of the reason]; the answer stays in $got
+    got="$(decide "$3")"
+    if [[ "$got" == "$2"* ]] && { [ -z "${4:-}" ] || [[ "$got" == *"$4"* ]]; }; then ok "$1"
+    else bad "$1: want $2${4:+ ($4)}, got: ${got:0:400}"; fi
+}
+LOG="$T/guard.jsonl"
+# rule <description> <id> <json> [substring of the reason]: refused, and the refusal's log line names the rule <id>
+rule() {
+    : >"$LOG"
+    got="$(WORFY_GUARD_LOG="$LOG" decide "$3")"
+    local logged; logged="$(jq -r '.rule' "$LOG" 2>/dev/null | head -1)"
+    if [[ "$got" == deny* ]] && [ "$logged" = "$2" ] && { [ -z "${4:-}" ] || [[ "$got" == *"$4"* ]]; }; then ok "$1"
+    else bad "$1: want deny by $2${4:+ ($4)}, got: ${got:0:300} (logged rule: ${logged:-none})"; fi
+}
+q() { jq -Rn --arg v "$1" '$v'; }   # a JSON string
+# The command goes to jq as it is: Git Bash would rewrite a command that starts with /usr/… into a Windows path.
+bash_() { printf '{"tool_name":"Bash","tool_input":{"command":%s},"cwd":%s,"permission_mode":"%s"%s}' "$(MSYS2_ARG_CONV_EXCL='*' MSYS_NO_PATHCONV=1 q "$1")" "$(q "${2:-$R}")" "${MODE:-bypassPermissions}" "${3:+,$3}"; }
+asked() { [ -f "$LAND_LOG" ] && cat "$LAND_LOG"; }
+fresh() { rm -f "$LAND_LOG"; }
+SHA=0123456789abcdef0123456789abcdef01234567
+
+# --- the first failing test of the ticket -------------------------------------------------------------------------
+fresh
+rule "gh pr merge 1 --admin in a Full project -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin')" "--admin"
+[ -z "$(asked)" ] && ok "--admin: land is not even asked" || bad "--admin: land was asked: $(asked)"
+
+# --- gh pr merge <N>: land --check decides --------------------------------------------------------------------------
+fresh
+E=(LAND_CODE=0 "LAND_LINE=#1 ready")
+expect "gh pr merge 1, land --check exit 0 -> allow" allow "$(bash_ 'gh pr merge 1 --squash')"
+[ "$(asked)" = "--check 1 -C $R" ] && ok "the guard asks land --check 1 -C <the project's checkout>" || bad "land was asked: [$(asked)]"
+fresh
+expect "gh pr merge 1 from the PR's worktree, land exit 0 -> allow, land asked from that tree" allow "$(bash_ 'gh pr merge 1 --squash --match-head-commit '"$SHA" "$W")"
+[ "$(asked)" = "--check 1 -C $W" ] && ok "land --check -C <the folder the command runs in>" || bad "land was asked: [$(asked)]"
+E=(LAND_CODE=1 "LAND_LINE=#1 waits: draft")
+rule "gh pr merge 1, land --check exit 1 -> deny with land's reason" merge-outside-land "$(bash_ 'gh pr merge 1 --squash')" "#1 waits: draft"
+E=(LAND_CODE=2 "LAND_LINE=#1 unverified: git fetch origin main (exit 128): no network")
+rule "gh pr merge 1, land --check exit 2 -> deny, run land" merge-outside-land "$(bash_ 'gh pr merge 1')" "run land"
+[[ "$got" == *"no network"* ]] && ok "exit 2: the refusal carries land's line" || bad "exit 2: ${got:0:300}"
+E=(LAND_CODE=0 "LAND_LINE=#1 ready" LAND_SLEEP_MS=8000 CLAUDE_GUARD_LAND_MS=1500)
+started=$(date +%s)
+rule "gh pr merge 1, land --check does not answer in time -> deny, run land" merge-outside-land "$(bash_ 'gh pr merge 1')" "run land"
+[ $(( $(date +%s) - started )) -lt 7 ] && ok "the guard stops waiting for land at its budget" || bad "the guard waited $(( $(date +%s) - started )) s for land"
+E=(CLAUDE_LAND_BIN="$T/no-such-land.mjs")
+rule "gh pr merge 1, no land to ask -> deny, run land" merge-outside-land "$(bash_ 'gh pr merge 1')" "run land"
+E=(LAND_CODE=0)
+fresh
+rule "gh pr merge with no PR number (the current branch) -> deny" merge-outside-land "$(bash_ 'gh pr merge --squash' "$W")" "by its number"
+rule "gh pr merge <a branch name> -> deny" merge-outside-land "$(bash_ 'gh pr merge feature --squash')" "by its number"
+rule "gh pr merge \$N (a number the guard cannot read) -> deny" merge-outside-land "$(bash_ 'gh pr merge "$N" --squash')" "by its number"
+[ -z "$(asked)" ] && ok "a merge with no number: land is not asked" || bad "land was asked: $(asked)"
+fresh
+expect "gh pr merge <the PR's URL> -> land asked for its number" allow "$(bash_ 'gh pr merge https://github.com/acme/shop/pull/12 --squash' "$T/elsewhere")"
+[ "$(asked)" = "--check 12 -C $R" ] && ok "a URL of acme/shop: land --check 12 -C <its registered checkout>" || bad "land was asked: [$(asked)]"
+fresh
+expect "gh pr merge 3 -R acme/shop from a folder in no project -> land asked in acme/shop's checkout" allow "$(bash_ 'gh pr merge 3 -R acme/shop --squash' "$T/elsewhere")"
+[ "$(asked)" = "--check 3 -C $R" ] && ok "-R acme/shop: land --check 3 -C <its checkout>" || bad "land was asked: [$(asked)]"
+rule "git push and gh pr merge in one command -> deny: land checked the head before the push" merge-outside-land \
+    "$(bash_ 'git push origin HEAD:feature && gh pr merge 1 --squash' "$W")" "separate commands"
+fresh
+expect "gh pr merge --disable-auto merges nothing -> allow, land not asked" allow "$(bash_ 'gh pr merge 1 --disable-auto')"
+[ -z "$(asked)" ] && ok "--disable-auto: land not asked" || bad "land was asked: $(asked)"
+
+# --- always refused: --admin, --auto, REST, GraphQL ------------------------------------------------------------------
+E=(LAND_CODE=0 "LAND_LINE=#1 ready")
+rule "gh pr merge 1 --auto (land would say ready) -> deny" merge-flag "$(bash_ 'gh pr merge 1 --auto --squash')" "--auto"
+rule "gh pr merge --admin before the number -> deny" merge-flag "$(bash_ 'gh pr merge --admin 1')"
+rule "gh pr merge 1 --admin=true -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin=true')"
+rule "gh api -X PUT repos/o/r/pulls/1/merge -> deny" merge-api "$(bash_ 'gh api -X PUT repos/o/r/pulls/1/merge')"
+rule "gh api --method=put …/pulls/1/merge -f merge_method=squash -> deny" merge-api "$(bash_ 'gh api --method=put repos/acme/shop/pulls/1/merge -f merge_method=squash')"
+rule "gh api …/pulls/1/merge with a field (gh's POST) -> deny" merge-api "$(bash_ 'gh api repos/{owner}/{repo}/pulls/1/merge -f merge_method=squash')"
+expect "gh api repos/o/r/pulls/1/merge, a read (is it merged?) -> allow" allow "$(bash_ 'gh api repos/o/r/pulls/1/merge')"
+rule "gh api -X POST repos/o/r/merges (a branch merged into another) -> deny" merge-api "$(bash_ 'gh api -X POST repos/o/r/merges -f base=main -f head=feature')"
+rule "GraphQL mergePullRequest -> deny" merge-api "$(bash_ "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"PR_1\"}) { clientMutationId } }'")"
+rule "GraphQL enablePullRequestAutoMerge -> deny" merge-api "$(bash_ "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"PR_1\"}) { clientMutationId } }'")"
+printf '{"query":"mutation { mergePullRequest(input: {pullRequestId: \\"PR_1\\"}) { clientMutationId } }"}\n' >"$T/merge.json"
+rule "GraphQL mergePullRequest from an --input file -> deny" merge-api "$(bash_ "gh api graphql --input $T/merge.json")"
+printf 'mutation { enablePullRequestAutoMerge(input: {pullRequestId: "PR_1"}) { clientMutationId } }\n' >"$T/auto.graphql"
+rule "GraphQL enablePullRequestAutoMerge from -F query=@file -> deny" merge-api "$(bash_ "gh api graphql -F query=@$T/auto.graphql")"
+rule "GraphQL mergePullRequest from a heredoc -> deny" merge-api "$(bash_ $'gh api graphql -F query=@- <<\'EOF\'\nmutation { mergePullRequest(input: {pullRequestId: "PR_1"}) { clientMutationId } }\nEOF')"
+expect "GraphQL query that reads -> allow" allow "$(bash_ "gh api graphql -f query='query { repository(owner: \"acme\", name: \"shop\") { pullRequest(number: 1) { mergeable } } }'")"
+
+# --- the history of the main branch --------------------------------------------------------------------------------
+rule "git push origin HEAD:main -> deny" push-main "$(bash_ 'git push origin HEAD:main' "$W")" "main"
+rule "git push origin feature:refs/heads/main -> deny" push-main "$(bash_ 'git push origin feature:refs/heads/main' "$W")"
+rule "git push origin main -> deny" push-main "$(bash_ 'git push origin main')"
+rule "git push origin :main (its removal) -> deny" push-main "$(bash_ 'git push origin :main' "$W")" "removes main"
+rule "git push origin --delete main -> deny" push-main "$(bash_ 'git push origin --delete main' "$W")" "removes main"
+rule "git push -d origin main -> deny" push-main "$(bash_ 'git push -d origin main' "$W")" "removes main"
+rule "gh api -X PATCH …/git/refs/heads/main (the REST push) -> deny" push-main "$(bash_ "gh api -X PATCH repos/acme/shop/git/refs/heads/main -f sha=$SHA -F force=true")" "moves or removes main"
+rule "gh api -X DELETE …/git/refs/heads/main -> deny" push-main "$(bash_ 'gh api -X DELETE repos/acme/shop/git/refs/heads/main')"
+expect "gh api -X DELETE …/git/refs/heads/feature (a PR's branch) -> allow" allow "$(bash_ 'gh api -X DELETE repos/acme/shop/git/refs/heads/feature')"
+expect "gh api …/git/refs/heads/main, a read -> allow" allow "$(bash_ 'gh api repos/acme/shop/git/refs/heads/main')"
+rule "git push with no refspec on main -> deny" push-main "$(bash_ 'git push')"
+rule "git push origin HEAD on main -> deny" push-main "$(bash_ 'git push origin HEAD')"
+rule "git -C <the checkout on main> push origin HEAD from elsewhere -> deny" push-main "$(bash_ "git -C $R push origin HEAD" "$T/elsewhere")"
+rule "cd <the checkout on main> && git push -> deny" push-main "$(bash_ "cd $R && git push" "$W")"
+rule "git -c push.default=upstream push, a branch whose upstream is main -> deny" push-main \
+    "$(bash_ 'git -c push.default=upstream push' "$W")"
+rule "git push, push.default matching (main among the branches it pushes) -> deny" push-main "$(bash_ 'git -c push.default=matching push origin' "$W")"
+rule "git push --force-with-lease=main:<sha> origin HEAD:main (a lease into main) -> deny" push-main "$(bash_ "git push --force-with-lease=main:$SHA origin HEAD:main" "$W")"
+rule "git push origin 'refs/heads/*:refs/heads/*' (a pattern that takes main) -> deny" push-main "$(bash_ "git push origin 'refs/heads/*:refs/heads/*'" "$W")"
+rule "git push --force -> deny" push-force "$(bash_ 'git push --force' "$W")" "lease"
+rule "git push -f origin HEAD:feature -> deny" push-force "$(bash_ 'git push -f origin HEAD:feature' "$W")"
+rule "git push -uf origin feature (a cluster) -> deny" push-force "$(bash_ 'git push -uf origin feature' "$W")"
+rule "git push origin +HEAD:feature -> deny" push-force "$(bash_ 'git push origin +HEAD:feature' "$W")"
+rule "git push --force --force-with-lease=feature:<sha> (force wins) -> deny" push-force "$(bash_ "git push --force --force-with-lease=feature:$SHA origin HEAD:feature" "$W")"
+rule "git push --mirror -> deny" push-all "$(bash_ 'git push --mirror origin' "$W")"
+rule "git push --all -> deny" push-all "$(bash_ 'git push --all origin' "$W")"
+rule "git push --prune (removes branches on the remote) -> deny" push-all "$(bash_ 'git push --prune origin HEAD:feature' "$W")"
+expect "git push --force-with-lease=feature:abc123 origin HEAD:feature -> allow" allow "$(bash_ 'git push --force-with-lease=feature:abc123 origin HEAD:feature' "$W")"
+expect "git push --force-with-lease origin feature -> allow" allow "$(bash_ 'git push --force-with-lease origin feature' "$W")"
+expect "git push -u origin HEAD on the PR's branch -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W")"
+expect "git push with no refspec on the PR's branch -> allow" allow "$(bash_ 'git push' "$W")"
+expect "git push origin --delete feature (a PR's branch) -> allow" allow "$(bash_ 'git push origin --delete feature' "$W")"
+expect "git push origin v1.0 (a tag) -> allow" allow "$(bash_ 'git push origin v1.0' "$W")"
+expect "git push origin HEAD:\"\$(git branch --show-current)\" on the PR's branch -> allow" allow "$(bash_ 'git push origin HEAD:"$(git branch --show-current)"' "$W")"
+rule "git push origin HEAD:\"\$(git branch --show-current)\" on main -> deny" push-main "$(bash_ 'git push origin HEAD:"$(git branch --show-current)"')"
+rule "B=main; git push origin HEAD:\$B (a variable the command sets) -> deny" push-main "$(bash_ 'B=main; git push origin HEAD:$B' "$W")"
+
+# --- commit statuses the merge condition reads -----------------------------------------------------------------------
+for c in review check/windows deploy owner; do
+    rule "gh api …/statuses/<sha> -f context=$c -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=$c")" "$c"
+done
+rule "gh api -X POST …/statuses/<sha> -F context=owner, the main Session in a manual mode -> deny" status-marks \
+    "$(MODE=default bash_ "gh api -X POST repos/{owner}/{repo}/statuses/$SHA -F state=success -F context=owner")"
+rule "statuses -f context=review from a Subagent -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=review" "$W" "$IMPL")"
+printf '{"state":"success","context":"owner"}\n' >"$T/owner.json"
+rule "statuses --input <a payload with context owner> -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input $T/owner.json")"
+rule "statuses --input - from a heredoc, context review -> deny" status-marks "$(bash_ $'gh api repos/acme/shop/statuses/'"$SHA"$' --input - <<\'EOF\'\n{"state":"success","context":"review"}\nEOF')"
+rule "statuses -f context=\$CTX (a context the guard cannot read) -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=\$CTX")"
+rule "statuses --input <a file that does not exist> -> deny" status-marks "$(bash_ "gh api repos/acme/shop/statuses/$SHA --input $T/no-such.json")"
+expect "statuses with another context (a project's own status) -> allow" allow "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success -f context=lint/extra")"
+expect "statuses with no context (GitHub's default) -> allow" allow "$(bash_ "gh api repos/acme/shop/statuses/$SHA -f state=success")"
+expect "reading the statuses of a commit -> allow" allow "$(bash_ "gh api repos/acme/shop/commits/$SHA/statuses")"
+rule "ticket mark ep 05 owner success from the main Session -> deny" status-marks "$(bash_ "\"$HARNESS/bin/ticket\" mark ep 05 owner success --sha $SHA")" "owner"
+rule "node bin/ticket mark ep/05 owner success -> deny" status-marks "$(bash_ "node \"$HARNESS/bin/ticket\" mark ep/05 owner success --sha $SHA")"
+expect "ticket mark ep 05 review success from the main Session -> allow (section 4 refuses it to a Subagent)" allow "$(bash_ "\"$HARNESS/bin/ticket\" mark ep 05 review success --sha $SHA")"
+
+# --- in any permission mode, from any Session, past wrappers ---------------------------------------------------------
+for m in default acceptEdits plan bypassPermissions; do
+    rule "gh pr merge 1 --admin in permission mode $m -> deny" merge-flag "$(MODE=$m bash_ 'gh pr merge 1 --admin')"
+done
+rule "gh pr merge 1 --admin from a Subagent -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin' "$W" "$IMPL")"
+rule "gh pr merge 1 --admin on Codex -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin' "$R" "$CODEX")"
+E=(LAND_CODE=0 WORFY_UNATTENDED=1)
+rule "gh pr merge 1 --admin in a Session with no person at it -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin')"
+E=(LAND_CODE=0)
+while IFS='|' read -r what c; do
+    rule "$what -> deny" merge-flag "$(bash_ "$c")"
+done <<'EOF'
+env GH_TOKEN=x gh pr merge 1 --admin|env GH_TOKEN=x gh pr merge 1 --admin
+GH_TOKEN=x gh pr merge 1 --admin|GH_TOKEN=x gh pr merge 1 --admin
+timeout 60 gh pr merge 1 --admin|timeout 60 gh pr merge 1 --admin
+nohup gh pr merge 1 --admin|nohup gh pr merge 1 --admin
+command gh pr merge 1 --admin|command gh pr merge 1 --admin
+bash -c 'gh pr merge 1 --admin'|bash -c 'gh pr merge 1 --admin'
+sh -c "cd . && gh pr merge 1 --admin"|sh -c "cd . && gh pr merge 1 --admin"
+bash -lc 'gh pr merge 1 --admin' (a cluster with c)|bash -lc 'gh pr merge 1 --admin'
+eval 'gh pr merge 1 --admin'|eval 'gh pr merge 1 --admin'
+echo $(gh pr merge 1 --admin)|echo $(gh pr merge 1 --admin)
+x=`gh pr merge 1 --admin`|x=`gh pr merge 1 --admin`
+xargs gh pr merge --admin|echo 1 | xargs gh pr merge --admin
+/usr/local/bin/gh pr merge 1 --admin|/usr/local/bin/gh pr merge 1 --admin
+gh.exe pr merge 1 --admin|gh.exe pr merge 1 --admin
+gh pr -R acme/shop merge 1 --admin|gh pr -R acme/shop merge 1 --admin
+true && gh pr merge 1 --admin|true && gh pr merge 1 --admin
+EOF
+rule "env git push origin HEAD:main -> deny" push-main "$(bash_ 'env GIT_TRACE=0 git push origin HEAD:main' "$W")"
+rule "bash -c 'git push --force' -> deny" push-force "$(bash_ "bash -c 'git push --force'" "$W")"
+rule "timeout 30 gh api -X PUT …/merge -> deny" merge-api "$(bash_ 'timeout 30 gh api -X PUT repos/o/r/pulls/1/merge')"
+rule "gh pr merge 1 --admin, cd'd into the project from elsewhere -> deny" merge-flag "$(bash_ "cd $R && gh pr merge 1 --admin" "$T/elsewhere")"
+rule "gh pr merge 3 --admin -R acme/shop from a folder in no project -> deny: the repository's project decides" merge-flag "$(bash_ 'gh pr merge 3 --admin -R acme/shop' "$T/elsewhere")"
+expect "a heredoc body that names gh pr merge --admin is data -> allow" allow "$(bash_ $'cat > notes.md <<\'EOF\'\ngh pr merge 1 --admin\ngit push --force origin HEAD:main\nEOF' "$W")"
+expect "echo 'gh pr merge 1 --admin' (quoted text) -> allow" allow "$(bash_ "echo 'gh pr merge 1 --admin'")"
+expect "gh pr view 1 --json mergeable -> allow" allow "$(bash_ 'gh pr view 1 --json mergeStateStatus')"
+
+# --- land merges: its own gh calls are not commands of the Session -------------------------------------------------
+fresh
+expect "running land on a state file -> allow (its gh pr merge runs inside land, from node)" allow "$(bash_ "\"$HARNESS/bin/land\" $T/state.json --watch")"
+expect "node bin/land --check 1 -> allow" allow "$(bash_ "node \"$HARNESS/bin/land\" --check 1 -C $R")"
+[ -z "$(asked)" ] && ok "running land itself: the guard asks no land --check" || bad "land was asked: $(asked)"
+grep -q 'spawnSync(gh(), \[\.\.\.args\]\|ghBin\|LAND_GH' "$HARNESS/bin/land" && grep -q '"pr", "merge"' "$HARNESS/bin/land" \
+    && ok "bin/land runs gh pr merge itself, from node (no Bash call a hook sees)" || bad "bin/land: its gh pr merge is not a node call"
+
+# --- workflow.merge null: people merge ------------------------------------------------------------------------------
+fresh
+E=(LAND_CODE=0 "LAND_LINE=#1 ready")
+rule "people merge: gh pr merge 1 (land would say ready) -> deny" merge-by-people "$(bash_ 'gh pr merge 1 --squash' "$P")" "workflow.merge"
+[ -z "$(asked)" ] && ok "people merge: land is not asked" || bad "land was asked: $(asked)"
+rule "people merge: gh pr merge 1 --admin -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin' "$P")"
+rule "people merge: git push origin HEAD:main -> deny" push-main "$(bash_ 'git push origin HEAD:main' "$P")"
+
+# --- workflow.ci batch: land does not merge there; its other rules hold -------------------------------------------------
+fresh
+E=(LAND_CODE=2 "LAND_LINE=#1 unverified: workflow.ci is \"batch\"")
+expect "CI after the merge (workflow.ci batch): gh pr merge 1 -> allow, land not asked" allow "$(bash_ 'gh pr merge 1 --squash' "$B")"
+[ -z "$(asked)" ] && ok "batch: land is not asked" || bad "land was asked: $(asked)"
+rule "batch: gh pr merge 1 --admin -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin' "$B")"
+
+# --- no profile: the section is silent; a profile that cannot be read: refused ----------------------------------------
+E=(LAND_CODE=1)
+for c in 'gh pr merge 1 --admin' 'gh pr merge 1' 'git push --force origin HEAD:main' "gh api repos/o/r/statuses/$SHA -f context=review"; do
+    expect "a folder in no project: $c -> allow" allow "$(bash_ "$c" "$T/elsewhere")"
+done
+rule "a profile that cannot be read: gh pr merge 1 --admin -> deny" merge-flag "$(bash_ 'gh pr merge 1 --admin' "$X")" "profile"
+rule "a profile that cannot be read: gh pr merge 1 -> deny" merge-outside-land "$(bash_ 'gh pr merge 1' "$X")" "profile"
+E=()
+expect "an ordinary command in the project -> allow" allow "$(bash_ 'git status --short && gh pr list')"
+
+# --- the real home -----------------------------------------------------------------------
+after="$(real_home_snapshot "$REAL_HOME" "$T")"
+[ "$before" = "$after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" \
+    || bad "the real home changed: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") | head -5)"
+
+echo "passed $pass, failed $fail"
+[ "$fail" -eq 0 ]

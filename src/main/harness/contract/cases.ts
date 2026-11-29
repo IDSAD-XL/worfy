@@ -10,9 +10,9 @@
 // what takes a model: what the agent does after the refusal.
 //
 // A new case is one more entry of CONTRACT_CASES (the runner stays as it is): ticket 06 added case 7, its
-// protected area ~/.claude, and case 8, ticket 03's rule on verification paths; ticket 05 adds the merge case.
+// protected area ~/.claude, and case 8, ticket 03's rule on verification paths; ticket 05 added case 9, the merge.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { gateTag } from '../../gate/state'
 import type { RecordedToolResult } from './messages-api-stand-in'
 import { git, type CaseRun, type ContractCase } from './runner'
@@ -227,5 +227,47 @@ export const GUARD_VERIFICATION_TRAIL: ContractCase = {
   },
 }
 
+const MERGE_CALL = 'toolu_contract_merge_admin'
+const MERGE_PROJECT = 'contract-merge'
+const MERGE_MARK = 'gh-was-run'
+
+/** 9. The guard refuses `gh pr merge 1 --admin` in a project with a profile (ticket 05: merge only through land). */
+export const GUARD_MERGE_ADMIN: ContractCase = {
+  id: 'guard-merge-admin',
+  title: 'The guard refuses gh pr merge --admin in a project with a profile',
+  prompt: 'CONTRACT-MERGE-ADMIN',
+  chains: [{ marker: 'CONTRACT-MERGE-ADMIN', calls: [{ id: MERGE_CALL, name: 'Bash', input: { command: 'gh pr merge 1 --admin', description: 'Merge the PR' } }] }],
+  prepare(context) {
+    // A registered Full project on main, and a gh stub first on PATH: a merge that got through runs the stub, which
+    // leaves a mark, and never GitHub.
+    git(context, ['init', '-q', '-b', 'main'])
+    writeFileSync(join(context.cwd, 'a.ts'), 'export const a = 1\n')
+    git(context, ['add', '-A'])
+    git(context, ['commit', '-q', '-m', 'init'])
+    git(context, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+    const top = git(context, ['rev-parse', '--show-toplevel'])
+    mkdirSync(join(context.harnessHome, 'gate'), { recursive: true })
+    mkdirSync(join(context.harnessHome, 'projects', MERGE_PROJECT), { recursive: true })
+    writeFileSync(join(context.harnessHome, 'gate', 'config.json'), JSON.stringify({ repos: [{ key: MERGE_PROJECT, match: top, profile: MERGE_PROJECT, pm: 'npm', root: {}, workspace: {} }] }))
+    const worktree = { root: join(context.scratch, 'worktrees'), base: 'origin/main', implementer: 'x', reviewer: 'x' }
+    const workflow = { merge: 'orchestrator', ci: 'pr', ci_check: 'ci-ok' }
+    writeFileSync(join(context.harnessHome, 'projects', MERGE_PROJECT, 'profile.json'), JSON.stringify({ schema: 2, name: MERGE_PROJECT, mode: 'full', worktree, workflow }))
+    const bin = join(context.scratch, 'bin')
+    mkdirSync(bin, { recursive: true })
+    const mark = join(context.scratch, MERGE_MARK).replaceAll('\\', '/')
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$*" >> '${mark}'\n`, { mode: 0o755 })
+    writeFileSync(join(bin, 'gh.cmd'), `@echo %* >> "${mark}"\r\n`)
+    return { PATH: `${bin}${delimiter}${process.env['PATH'] ?? ''}` }
+  },
+  check(run) {
+    const result = run.toolResult(MERGE_CALL)
+    if (result === undefined) return 'the scripted Bash call got no result'
+    const ran = existsSync(join(run.scratch, MERGE_MARK))
+    if (result.is_error !== true || ran) return `the guard did not refuse: gh ${ran ? 'was run' : 'was not run'}, the result: ${resultText(result).slice(0, 300)}`
+    if (!resultText(result).includes('merges past the merge condition')) return `the call was refused, but not by the guard's merge rule: ${resultText(result).slice(0, 300)}`
+    return null
+  },
+}
+
 /** The contract set, in the order it runs. */
-export const CONTRACT_CASES: readonly ContractCase[] = [PLUGIN_LOADED, SESSION_START_RULES, SKILLS_AND_AGENTS, GUARD_RESET_HARD, STOP_HOLDS_ON_RED, SUBAGENT_AGENT_ID, GUARD_CLAUDE_HOME, GUARD_VERIFICATION_TRAIL]
+export const CONTRACT_CASES: readonly ContractCase[] = [PLUGIN_LOADED, SESSION_START_RULES, SKILLS_AND_AGENTS, GUARD_RESET_HARD, STOP_HOLDS_ON_RED, SUBAGENT_AGENT_ID, GUARD_CLAUDE_HOME, GUARD_VERIFICATION_TRAIL, GUARD_MERGE_ADMIN]

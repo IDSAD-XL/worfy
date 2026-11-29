@@ -394,6 +394,25 @@ the Card folders of each Project in worfy's data folder, and the Session's own `
 check is lexical, like that of verification paths: a script that writes a file itself, or a path behind a variable the
 guard does not read, passes. A failure inside the check lets the call through.
 
+**Merge only through `land`.** In a Project with a Profile, in any permission mode and for every Session (the main one,
+a Subagent, Codex), a PR merges only through `land`, which checks the merge condition first; `land` runs its own
+`gh pr merge` from node, which no hook sees. The guard lets an agent's `gh pr merge <N>` through only when
+`land --check <N>` answers ready; a PR that waits is refused with `land`'s line, and a `land` that cannot tell or does
+not answer within 18 s is refused with "run land" (for a merge the guard fails closed). A merge with no PR number, or
+after a `git push` in the same command, is refused too (`merge-outside-land`). Always refused: `gh pr merge --admin`
+and `--auto` (`merge-flag`); a merge through the REST API (`…/pulls/<N>/merge`, `…/merges`) or GraphQL
+(`mergePullRequest`, `enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergeBranch`) (`merge-api`); a push into the
+main branch (`worktree.base`) or its removal, also with no refspec from that branch, and a REST write of its ref
+(`push-main`); a force push without a lease — `--force`, `-f`, a `+refspec` (`push-force`); `--mirror`, `--all` and
+`--prune` (`push-all`). A push with a lease into a PR's branch, `git push --force-with-lease=<branch>:<sha> origin
+HEAD:<branch>`, goes on. A commit status `review`, `check/*`, `deploy` or `owner` written with `gh api …/statuses/<sha>`,
+and `ticket mark … owner`, are refused to every agent Session (`status-marks`): `ticket mark` writes the first ones, and
+only worfy writes `owner`, on the owner's click of Allow verification change ([Gate](gate-and-github.md)). With
+`workflow.merge: null` (people merge) every agent's `gh pr merge` is refused (`merge-by-people`); with `workflow.ci:
+batch` `land` is not asked, and the other rules hold. The check reads commands behind `env`, `timeout`, `xargs`, `sudo`,
+a shell's `-c` script, `eval` and `$( … )`; it is lexical, so a script that runs `gh` or `git` itself passes. A folder
+in no Project is not checked; a Profile that cannot be read refuses what the check found.
+
 **The refusal log.** With `WORFY_GUARD_LOG` set, each refusal appends one line of JSON to that file: the time, the rule
 id, the agent, the Ticket, the tool, the command cut to 200 characters, the Session and the folder. The format is in the
 header of `guard.mjs`. Without the variable the guard writes nothing. worfy sets it for every Session it starts, on
