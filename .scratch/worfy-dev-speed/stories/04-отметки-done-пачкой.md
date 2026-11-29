@@ -216,3 +216,35 @@ function namedDone(state: CycleState, tickets: readonly CycleTicket[]): boolean 
 3. Как `epic-status` не путает Ticket-ы двух репозиториев с одной машиной?
    - Ответ: берёт только очередь, чей `common` совпадает с git common dir его репозитория.
    - Строки: `harness/bin/epic-status:154`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review round 4 (narrow, final; the owner's decision of 2026-11-29) of PR #2409 (worfy-dev-speed/04, Risk: high), head 5224d0aa2. Depth medium (one reviewer, only the round-3 Act on items and the Windows note).
+>
+> Round-3 items:
+> 1. fixed — `land --watch` flushes on every pass while the queue has an open documents PR (`docsPrOpen`, `harness/bin/land:1747-1755`, condition `:2152`). Reproduced with the `land-world.sh` stand-ins: #1 90 min old and held by a privacy finding, #2 queued by this run, #900 waits for CI → one `pr create`, #900 merged on the second pass, #1 held again, `q.docs` empty at the end. No endless loop (`q.docs` clears, and `deadline` bounds the loop), no second documents PR (`flushDocs` drives `d.pr`), a held entry is retried only in the flush after #900 merges.
+> 2. fixed — the Windows red was the test: the case at `land-docs-hold.test.sh:96-100` moves the queue file away first, so exit 1 with «#2 is not in the docs queue …» is land's expected answer; `grep -qx` read the Windows path as a regex (invalid escape, exit 2); `grep -qxF` matches. The Windows CI jobs of 5224d0aa2 are the verdict.
+> Lows taken: `findingOwners` compares the path as is and masked (`land:1548-1555`); cases leak-story, leak-masked, leak-num (016 vs 0169).
+>
+> Consider (low): `land-docs-queue.test.sh:234` also feeds a path to `grep -qx` as a regex (safe today: the `tn` form has no backslashes, but a dot matches any character) — use `-F`.
+>
+> Checked green: land-docs-hold 35, land-docs-queue 32 — exit 0; 5 mutants (no `docsPrOpen`, `docsPrOpen` → `q.prs.length`, no masked form, issues only, ticket-number boundary → true) each red.
+>
+> Review depth: medium — fourth (narrow) round
+> Review tokens: 71627
+
+Code: `harness/bin/land:1747-1755` · key lines: 1747
+
+```
+function docsPrOpen(qf) {
+    try {
+        const q = readQueue(qf)
+        return Boolean(q && q.docs.some((d) => d.pr))
+    } catch (e) {
+        if (!(e instanceof Wait)) throw e
+        return false
+    }
+}
+```
