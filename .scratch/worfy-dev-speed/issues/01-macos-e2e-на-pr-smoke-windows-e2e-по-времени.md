@@ -81,9 +81,20 @@ Windows verdict — job `windows / full-suite` того же run-а (ADR-0083).
 - **Job-ы одного run-а.** Linux и Windows одновременно: `lint-typecheck` 1, `linux-tests` 4, `windows` 5,
   `windows-e2e` 8 — 18 из общего предела 20 (`changes` и `ci-ok` — до и после). Второй run PR в то же время ждёт
   runner-ов.
-- **Красный test сначала.** До кода 24 test-а в `test/unit/e2e-shard.test.ts`, `test/contract/ci-scope-e2e.test.ts`,
-  `test/contract/ci-workflow.test.ts` — красные (exit 1); после — exit 0.
+- **Красный test сначала.** До кода 27 test-ов в `test/unit/e2e-shard.test.ts`, `test/contract/ci-scope-e2e.test.ts`,
+  `test/contract/ci-workflow.test.ts` — красные: 24 видны на Mac (exit 1), ещё 3 — test-ы PowerShell, на Mac пропущены,
+  красные на Linux; после кода — exit 0.
+- **Review round 1 (PR #2401).** Job `changes` не отдавал вывод `macos-e2e-files` — smoke shard гонял бы все spec-и;
+  добавлен, и contract test теперь сверяет каждый вывод, который читает job, с `outputs:` и с тем, что пишет
+  `ci-scope.mjs`. В `macos-e2e` идут ещё изменённые spec-файлы и выбранные spec-и с 0 s на Windows (каждый test
+  пропущен); когда таких — все выбранные, `windows-e2e` не стартует. PR, где Windows гоняет все spec-и, даёт macOS
+  smoke и 9 таких spec-ов — 16 файлов, ≈ 237 s test-ов плюс до 133 s установки, ≈ 6,2 min, один shard. Красными до
+  правки были 10 test-ов; каждая правка проверена мутантом (8 мутантов, все красные). Оставшаяся цена: регрессия,
+  видная только на macOS, в spec-е, который идёт и на Windows и не изменён в PR, всплывает на push-run-е `main`.
 - **Замер в CI этого PR.** Этот PR правит job-ы e2e в `ci.yml` — путь macOS, который таблица не сужает, — поэтому
-  его run гоняет все spec-и в 3 shard-ах macOS и 8 Windows: smoke shard `macos-e2e` в нём не виден. Числа run-а
-  (самый долгий `windows-e2e` с установкой, wall time попытки) — после run-а, Orchestrator-ом; smoke shard — первым
-  PR с кодом приложения после merge, Ticket 10.
+  его run гоняет все spec-и в 3 shard-ах macOS и 8 Windows: smoke shard `macos-e2e` в нём не виден. Run
+  [46232558300](https://github.com/IDSAD-XL/worfy/actions/runs/46232558300) (head round 1, `8e3cc63c6`, `ci-ok` success):
+  `windows-e2e` 8 shard-ов — 5,9–9,3 min каждый вместе с установкой, последний кончился через 9,5 min после старта
+  run-а (≤ 10 min). Wall time попытки — 23 min: его держали полные `macos-e2e` 20,1–22,6 min, которые этот PR
+  гоняет из-за правки `ci.yml`. Smoke shard ≤ 7 min и wall time ≤ 15 min — первым PR с кодом приложения после merge,
+  Ticket 10.

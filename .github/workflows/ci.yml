@@ -40,7 +40,8 @@ name: CI
 #   its spec files by their measured time (test/e2e/timings.json), not by test count. A pull request
 #   runs the smoke list of scripts/e2e-specs.table.json (the first window, the application menu, the
 #   Dock, the notifications, the packaged build and node-pty; one shard of about 3 min of tests) and,
-#   beside it, the spec files that table gives the macOS paths of its diff (output macos-e2e-files;
+#   beside it, its changed spec files, the chosen spec files whose every test skips on Windows, and
+#   the spec files that table gives the macOS paths of its diff (output macos-e2e-files;
 #   worfy-dev-speed ticket 01). A macOS path that the table does not narrow, a dependency or a build
 #   input among them, runs every spec file. A regression that only macOS shows in the other spec files
 #   turns the push to main red, not the pull request.
@@ -147,6 +148,7 @@ jobs:
       expect: ${{ steps.scope.outputs.expect }}
       macos-tests-files: ${{ steps.scope.outputs.macos-tests-files }}
       e2e-files: ${{ steps.scope.outputs.e2e-files }}
+      macos-e2e-files: ${{ steps.scope.outputs.macos-e2e-files }}
       macos-e2e-shards: ${{ steps.scope.outputs.macos-e2e-shards }}
       windows-e2e-shards: ${{ steps.scope.outputs.windows-e2e-shards }}
       tests-base: ${{ steps.scope.outputs.tests-base }}

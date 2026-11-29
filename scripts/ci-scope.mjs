@@ -25,10 +25,12 @@
 //   doubt, test. windows-e2e runs whenever macos-e2e does. windows-e2e runs only the spec files the
 //   diff asks for (e2eSpecs: a changed spec file, the spec files scripts/e2e-specs.table.json gives a
 //   path of src/ or harness/, every spec file for anything else), the output `e2e-files` (empty means
-//   every spec file). macos-e2e runs the smoke list of that table and, beside it, the spec files the
-//   same rules give the macOS paths of the diff (macosE2e, the output `macos-e2e-files`; a macOS path
-//   that asks for every spec file runs them all): every other spec file runs on macOS on the push to
-//   main (worfy-dev-speed ticket 01). The outputs `macos-e2e-shards` / `windows-e2e-shards`: fewer
+//   every spec file). macos-e2e runs the smoke list of that table and, beside it, the changed spec
+//   files, the chosen spec files whose every test skips on Windows (0 s in its column of
+//   test/e2e/timings.json) and the spec files the same rules give the macOS paths of the diff
+//   (macosE2e, the output `macos-e2e-files`; a macOS path that asks for every spec file runs them
+//   all): every other spec file runs on macOS on the push to main (worfy-dev-speed ticket 01). When
+//   every chosen spec file skips on Windows, windows-e2e does not run. The outputs `macos-e2e-shards` / `windows-e2e-shards`: fewer
 //   shards for fewer files. A push, a run by hand and a pull request that asks for every spec file
 //   get the full shards.
 //   linux-tests and windows run on a pull request only the unit and contract test files its diff
@@ -657,6 +659,10 @@ function pullRequest(all, ci, base) {
       expect['macos-e2e'] = false
       expect['windows-e2e'] = false
     }
+    if (e2e.windowsNone) {
+      expect['windows-e2e'] = false
+      notes.push('every spec file windows-e2e would run skips every test on Windows, so no windows-e2e')
+    }
   }
   if (darwin === null || darwin.length === 0) {
     // A test file the script cannot read or name plainly: when in doubt, the whole suite.
@@ -706,17 +712,24 @@ function pullRequestE2e(code, base, darwin) {
     chosen.files === null
       ? { files: [], shards: FULL_E2E.shards['windows-e2e'], note: `${chosen.why}, so windows-e2e runs every e2e spec file` }
       : { files: chosen.files, shards: e2eShards(chosen.files, specs, seconds['windows-e2e'], E2E_SHARDS['windows-e2e']), note: `windows-e2e runs ${chosen.why}: ${chosen.files.join(' ')}` }
-  const macos = macosE2e(code, darwin, specs, rules, quarantined, seconds['macos-e2e'])
-  return { files: windows.files, macosFiles: macos.files, shards: { 'macos-e2e': macos.shards, 'windows-e2e': windows.shards }, note: `${windows.note}; ${macos.note}` }
+  // A spec file whose every test skips on Windows (0 s in the Windows column) checks nothing in
+  // windows-e2e, and a changed spec file is checked where it was written: macos-e2e runs both beside
+  // its smoke list, so no spec the diff asks for goes untested on the pull request.
+  const skipsOnWindows = (file) => seconds['windows-e2e'][file] === 0
+  const besides = [...(chosen.files ?? specs).filter(skipsOnWindows), ...code.filter((path) => SPEC_FILE.test(path) && specs.includes(path))]
+  const macos = macosE2e(code, darwin, specs, rules, quarantined, seconds['macos-e2e'], besides)
+  const windowsNone = chosen.files !== null && chosen.files.every(skipsOnWindows)
+  return { files: windows.files, macosFiles: macos.files, windowsNone, shards: { 'macos-e2e': macos.shards, 'windows-e2e': windows.shards }, note: `${windows.note}; ${macos.note}` }
 }
 
 /**
  * The spec files and shards of macos-e2e on a pull request that changes the app: the smoke list of
- * the table, and the spec files e2eSpecs gives the macOS paths of the diff (isMacosPath, given the
- * macOS-only test files `darwin`). A macOS path that asks for every spec file, a smoke list that
- * cannot be read or names a spec file that does not exist, run every spec file.
+ * the table, the spec files `besides` (changed, or skipping every test on Windows) and the spec files
+ * e2eSpecs gives the macOS paths of the diff (isMacosPath, given the macOS-only test files `darwin`).
+ * A macOS path that asks for every spec file, a smoke list that cannot be read or names a spec file
+ * that does not exist, run every spec file.
  */
-function macosE2e(code, darwin, specs, rules, quarantined, seconds) {
+function macosE2e(code, darwin, specs, rules, quarantined, seconds, besides) {
   const full = (why) => ({ files: [], shards: FULL_E2E.shards['macos-e2e'], note: `${why}, so macos-e2e runs every e2e spec file` })
   let smoke
   try {
@@ -730,9 +743,10 @@ function macosE2e(code, darwin, specs, rules, quarantined, seconds) {
   const named = macosPaths.length === 1 ? `the macOS path ${macosPaths[0]}` : `the macOS paths ${macosPaths.join(' ')}`
   const asked = e2eSpecs(macosPaths, specs, rules, quarantined)
   if (asked.files === null) return full(`${named}: ${asked.why}`)
-  const files = [...new Set([...smoke, ...asked.files])].sort()
+  const files = [...new Set([...smoke, ...besides, ...asked.files])].sort()
+  const extra = besides.some((spec) => !smoke.includes(spec)) ? ', the changed spec files and those that skip every test on Windows,' : ''
   const what = asked.files.length === 0 ? 'and no spec file for a macOS path' : `and the spec files of ${named}`
-  return { files, shards: e2eShards(files, specs, seconds, E2E_SHARDS['macos-e2e']), note: `macos-e2e runs the smoke list of ${SPEC_TABLE} ${what}: ${files.join(' ')}` }
+  return { files, shards: e2eShards(files, specs, seconds, E2E_SHARDS['macos-e2e']), note: `macos-e2e runs the smoke list of ${SPEC_TABLE}${extra} ${what}: ${files.join(' ')}` }
 }
 
 // `node scripts/ci-scope.mjs --darwin-tests` prints the macOS-only test files of the working tree,

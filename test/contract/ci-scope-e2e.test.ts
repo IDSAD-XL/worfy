@@ -389,6 +389,15 @@ describe('scripts/e2e-specs.table.json of this repository', () => {
     const setup = (JSON.parse(readFileSync(join(REPO, 'test/e2e/timings.json'), 'utf8')) as { setup: number }).setup
     expect(setup).toBeGreaterThan(60)
     expect(smoke.reduce((sum, spec) => sum + (seconds[spec] ?? 0), 0) + setup).toBeLessThanOrEqual(7 * 60)
+    // A pull request whose windows-e2e runs every spec file adds the spec files that skip every test on
+    // Windows: still one shard within 7 min (a file the macOS times do not know counts as the median).
+    const windows = readTimings(REPO, 'windows')
+    const withSkipped = [...new Set([...smoke, ...specs.filter((spec) => windows[spec] === 0)])]
+    expect(withSkipped.length).toBeGreaterThan(smoke.length)
+    expect(e2eShards(withSkipped, specs, seconds, E2E_SHARDS['macos-e2e'])).toEqual(['1/1'])
+    const known = Object.values(seconds).sort((x, y) => x - y)
+    const middle = known[Math.floor(known.length / 2)] ?? 0
+    expect(withSkipped.reduce((sum, spec) => sum + (seconds[spec] ?? middle), 0) + setup).toBeLessThanOrEqual(7 * 60)
   })
 })
 
@@ -438,8 +447,10 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
 
   const WINDOWS_FULL = ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
   const FULL = { files: '', macosFiles: '', macos: ['1/3', '2/3', '3/3'], windows: WINDOWS_FULL }
-  /** macos-e2e of a pull request that touches no macOS path: the smoke list of the table alone, in one shard. */
+  /** macos-e2e of a pull request that touches no macOS path and asks for no spec that skips on Windows: the smoke list alone, in one shard. */
   const SMOKE = { macosFiles: 'test/e2e/packaged.spec.ts', macos: ['1/1'] }
+  /** macos-e2e of a pull request whose windows-e2e runs every spec file: the smoke list and the spec file that skips every test on Windows. */
+  const SMOKE_AND_MACOS_ONLY = { macosFiles: 'test/e2e/packaged.spec.ts test/e2e/terminal-ai-fix.spec.ts', macos: ['1/1'] }
   /** A quarantine entry (test/quarantine/<id>.json) of an e2e test of `file`. */
   const entry = (file: string): string => `${JSON.stringify({ runner: 'playwright', file, test: 'x', platforms: ['win32'], reason: 'r', owner: 'o', since: '2026-10-29', until: '2026-11-12' })}\n`
 
@@ -453,12 +464,15 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
     git('add', '-A')
     git('commit', '-q', '--allow-empty', '-m', 'change')
   }
+  const MORE_SPECS = ['test/e2e/d.spec.ts', 'test/e2e/e.spec.ts', 'test/e2e/terminal-ai-fix.spec.ts']
   const TABLE = {
     rules: [
       { paths: ['src/main/alpha/**'], specs: ['test/e2e/a.spec.ts'], why: 'test table' },
       { paths: ['harness/skills/**'], specs: ['test/e2e/b.spec.ts', 'test/e2e/c.spec.ts'], why: 'test table' },
       // A folder named for macOS (MACOS_NAME of ci-scope.mjs): a macOS path.
-      { paths: ['src/main/darwin/**'], specs: ['test/e2e/c.spec.ts'], why: 'test table' },
+      { paths: ['src/main/darwin/**'], specs: ['test/e2e/c.spec.ts', 'test/e2e/d.spec.ts', 'test/e2e/e.spec.ts'], why: 'test table' },
+      // Its one spec file skips every test on Windows: 0 s in the Windows column.
+      { paths: ['src/main/terminal-ai/**'], specs: ['test/e2e/terminal-ai-fix.spec.ts'], why: 'test table' },
     ],
     smoke: { specs: ['test/e2e/packaged.spec.ts'], why: 'test table' },
   }
@@ -470,10 +484,14 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
     mkdirSync(join(repo, 'scripts'))
     git('init', '-q')
     writeFileSync(join(repo, 'package.json'), '{}\n')
-    for (const spec of SPECS) writeFileSync(join(repo, spec), '')
+    for (const spec of [...SPECS, ...MORE_SPECS]) writeFileSync(join(repo, spec), '')
     writeFileSync(join(repo, 'test/e2e/helpers.ts'), '')
-    const windows = { seconds: { 'test/e2e/a.spec.ts': 20, 'test/e2e/b.spec.ts': 10, 'test/e2e/c.spec.ts': 10, 'test/e2e/packaged.spec.ts': 40 } }
-    writeFileSync(join(repo, 'test/e2e/timings.json'), JSON.stringify({ seconds: { 'test/e2e/a.spec.ts': 10, 'test/e2e/b.spec.ts': 30, 'test/e2e/c.spec.ts': 30, 'test/e2e/packaged.spec.ts': 30 }, windows }))
+    // The two columns differ on purpose, so a shard count taken from the other system's column shows:
+    // macOS 104 s in all, Windows 80 s.
+    const macos = { a: 10, b: 30, c: 30, d: 10, e: 10, packaged: 10, 'terminal-ai-fix': 4 }
+    const windows = { a: 10, b: 4, c: 2, d: 2, e: 2, packaged: 60, 'terminal-ai-fix': 0 }
+    const column = (times: Record<string, number>) => Object.fromEntries(Object.entries(times).map(([name, value]) => [`test/e2e/${name}.spec.ts`, value]))
+    writeFileSync(join(repo, 'test/e2e/timings.json'), JSON.stringify({ seconds: column(macos), windows: { seconds: column(windows) } }))
     writeFileSync(join(repo, SPEC_TABLE), JSON.stringify(TABLE))
     mkdirSync(join(repo, 'test', 'quarantine'))
     writeFileSync(join(repo, 'test/quarantine/old.json'), entry('test/e2e/b.spec.ts'))
@@ -498,25 +516,39 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
     expect(result.stdout).toContain('macos-e2e runs the smoke list of scripts/e2e-specs.table.json and no spec file for a macOS path: test/e2e/packaged.spec.ts')
   })
 
-  it('a pull request with more mapped time gets more Windows shards by the Windows times, never more than the files', () => {
-    // a, b and c: 40 of 80 s on Windows, 8 shards of 10 s → 4, but only 3 files. macOS: the smoke list.
+  it('a pull request with more mapped time gets more Windows shards by the Windows times; a changed spec file runs on macOS too', () => {
+    // a, b and c: 16 of 80 s on Windows, 8 shards of 10 s → 2 (by the macOS times 70 of 104 s → 3).
     commitOnBase(['harness/skills/epic-wave/SKILL.md', 'test/e2e/a.spec.ts'])
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
     expect(result.files).toBe('test/e2e/a.spec.ts test/e2e/b.spec.ts test/e2e/c.spec.ts')
-    expect(result.windows).toEqual(['1/3', '2/3', '3/3'])
-    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE)
+    expect(result.windows).toEqual(['1/2', '2/2'])
+    // The changed spec file beside the smoke list: 20 of 104 s on macOS → 1 shard (by the Windows times 70 of 80 s → 2).
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: 'test/e2e/a.spec.ts test/e2e/packaged.spec.ts', macos: ['1/1'] })
+    expect(result.stdout).toContain('macos-e2e runs the smoke list of scripts/e2e-specs.table.json, the changed spec files and those that skip every test on Windows, and no spec file for a macOS path: test/e2e/a.spec.ts test/e2e/packaged.spec.ts')
   })
 
-  it('a pull request that changes a mapped macOS path: macos-e2e runs the smoke list and the spec files of that path', () => {
-    // c and packaged: 60 of 100 s on macOS, 3 shards of 33 s → 2.
+  it('a pull request that changes a mapped macOS path: macos-e2e runs the smoke list and the spec files of that path, in shards by the macOS times', () => {
+    // c, d, e and packaged: 60 of 104 s on macOS, 3 shards of 35 s → 2 (by the Windows times 66 of 80 s → 3).
     commitOnBase(['src/main/darwin/dock.ts'])
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
     expect([result.e2e, result.windowsE2e]).toEqual([true, true])
-    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: 'test/e2e/c.spec.ts test/e2e/packaged.spec.ts', macos: ['1/2', '2/2'] })
-    expect({ files: result.files, windows: result.windows }).toEqual({ files: 'test/e2e/c.spec.ts', windows: ['1/1'] })
-    expect(result.stdout).toContain('macos-e2e runs the smoke list of scripts/e2e-specs.table.json and the spec files of the macOS path src/main/darwin/dock.ts: test/e2e/c.spec.ts test/e2e/packaged.spec.ts')
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: 'test/e2e/c.spec.ts test/e2e/d.spec.ts test/e2e/e.spec.ts test/e2e/packaged.spec.ts', macos: ['1/2', '2/2'] })
+    expect({ files: result.files, windows: result.windows }).toEqual({ files: 'test/e2e/c.spec.ts test/e2e/d.spec.ts test/e2e/e.spec.ts', windows: ['1/1'] })
+    expect(result.stdout).toContain('macos-e2e runs the smoke list of scripts/e2e-specs.table.json and the spec files of the macOS path src/main/darwin/dock.ts: test/e2e/c.spec.ts test/e2e/d.spec.ts test/e2e/e.spec.ts test/e2e/packaged.spec.ts')
+  })
+
+  it.each([
+    ['the spec file itself', ['test/e2e/terminal-ai-fix.spec.ts']],
+    ['a path the table maps only to it', ['src/main/terminal-ai/fix.ts']],
+  ])('a spec file that skips every test on Windows runs on macOS, and no windows-e2e starts for it: %s', (_name, files) => {
+    commitOnBase(files)
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect([result.e2e, result.windowsE2e]).toEqual([true, false])
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE_AND_MACOS_ONLY)
+    expect(result.stdout).toContain('every spec file windows-e2e would run skips every test on Windows, so no windows-e2e')
   })
 
   it.each([
@@ -524,13 +556,13 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
     ['an unmapped path beside a mapped one', ['src/main/alpha/run.ts', 'src/shared/x.ts']],
     ['a helper of the e2e tests', ['test/e2e/helpers.ts']],
     ['the Playwright config', ['playwright.config.ts']],
-  ])('a pull request that changes %s runs every spec file on Windows, the smoke list on macOS', (_name, files) => {
+  ])('a pull request that changes %s runs every spec file on Windows; on macOS the smoke list and the spec files that skip on Windows', (_name, files) => {
     commitOnBase(files)
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
     expect([result.e2e, result.windowsE2e]).toEqual([true, true])
     expect({ files: result.files, windows: result.windows }).toEqual({ files: '', windows: WINDOWS_FULL })
-    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE)
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE_AND_MACOS_ONLY)
     expect(result.stdout).toContain('so windows-e2e runs every e2e spec file')
   })
 
@@ -556,6 +588,15 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
     expect(result.stdout).toContain('the smoke list of scripts/e2e-specs.table.json cannot be read (no "smoke" list), so macos-e2e runs every e2e spec file')
   })
 
+  it('a pull request runs every spec file on macOS when the smoke list names a spec file that does not exist', () => {
+    // scripts/e2e-shard.mjs would refuse the name with exit code 2 and the shard would fail.
+    commitTexts({ [SPEC_TABLE]: JSON.stringify({ ...TABLE, smoke: { specs: ['test/e2e/gone.spec.ts'], why: 'w' } }), 'src/main/alpha/run.ts': 'x\n' })
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: '', macos: FULL.macos })
+    expect(result.stdout).toContain('the smoke list of scripts/e2e-specs.table.json names test/e2e/gone.spec.ts, which does not exist, so macos-e2e runs every e2e spec file')
+  })
+
   it('a pull request that changes a quarantine entry runs the spec file it names, before and after; a deleted or unreadable entry runs them all', () => {
     commitTexts({ 'test/quarantine/new.json': entry('test/e2e/a.spec.ts') })
     const added = scope({ EVENT: 'pull_request', BASE: base })
@@ -575,7 +616,7 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2
       const full = scope({ EVENT: 'pull_request', BASE: base })
       expect(full.e2e, `change ${at + 1}`).toBe(true)
       expect({ files: full.files, windows: full.windows }, `change ${at + 1}`).toEqual({ files: '', windows: WINDOWS_FULL })
-      expect({ macosFiles: full.macosFiles, macos: full.macos }, `change ${at + 1}`).toEqual(SMOKE)
+      expect({ macosFiles: full.macosFiles, macos: full.macos }, `change ${at + 1}`).toEqual(SMOKE_AND_MACOS_ONLY)
     }
   })
 

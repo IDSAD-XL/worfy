@@ -2045,7 +2045,29 @@ describe('scripts/ci-ok.mjs', () => {
 describe('ci.yml: the e2e jobs run the spec files and shards that scripts/ci-scope.mjs gives them', () => {
   it('the job changes hands on the spec files and the shards of both e2e jobs', () => {
     const outputs = under(job('changes'), '    outputs:')
-    for (const name of ['e2e-files', 'macos-e2e-shards', 'windows-e2e-shards']) expect(value(outputs, name), name).toBe(`\${{ steps.scope.outputs.${name} }}`)
+    for (const name of ['e2e-files', 'macos-e2e-files', 'macos-e2e-shards', 'windows-e2e-shards']) expect(value(outputs, name), name).toBe(`\${{ steps.scope.outputs.${name} }}`)
+  })
+
+  it('the job changes exports every output that a later job reads, and scripts/ci-scope.mjs writes each of them', () => {
+    // An output a job reads but changes does not export is always empty: an empty macos-e2e-files ran
+    // every spec file in the one smoke shard (review of worfy-dev-speed ticket 01).
+    const read = [...new Set([...code().join('\n').matchAll(/needs\.changes\.outputs\.([A-Za-z0-9_-]+)/g)].map((match) => match[1] ?? ''))].sort()
+    expect(read).toEqual(expect.arrayContaining(['e2e-files', 'expect', 'macos-e2e-files', 'macos-e2e-shards', 'macos-tests-files', 'tests-base', 'windows-e2e-shards']))
+    const scratch = mkdtempSync(join(tmpdir(), 'worfy-ci-scope-outputs-'))
+    try {
+      const output = join(scratch, 'output')
+      writeFileSync(output, '')
+      const result = spawnSync(scriptNode(), [SCOPE], { cwd: REPO, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: output, EVENT: 'push', JOB: '', BASE: '0000000000000000000000000000000000000000' } })
+      expect(result.status, result.stderr).toBe(0)
+      const written = readFileSync(output, 'utf8').split('\n').filter((line) => line !== '').map((line) => line.slice(0, line.indexOf('=')))
+      const outputs = under(job('changes'), '    outputs:')
+      for (const name of read) {
+        expect(written, name).toContain(name)
+        expect(value(outputs, name), name).toBe(`\${{ steps.scope.outputs.${name} }}`)
+      }
+    } finally {
+      removeTestTree(scratch)
+    }
   })
 
   it('each e2e job takes its matrix of shards from the job changes, every shard to its end', () => {

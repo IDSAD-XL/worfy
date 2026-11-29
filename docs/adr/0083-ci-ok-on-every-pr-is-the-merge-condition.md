@@ -222,5 +222,10 @@ scope `pc` ждёт ПК, scope решает скрипт); ADR-0081, пункт
   по 331–427 s, на 29 % врозь; времена Windows — 362–364 s. Shard-ов 8 (`E2E_SHARDS['windows-e2e']`): самый долгий
   в пяти run-ах — 433 s test-ов плюс до 137 s установки, ≤ 10 min; при 4 shard-ах Playwright последний кончался
   через 16–22 min после старта run-а. Причина: `macos-e2e` — critical path в 81 % run-ов PR, а за ним сразу шёл
-  бы `windows-e2e`. Цена: run просит до 18 Linux и Windows job-ов одновременно (lint-typecheck, 4 `linux-tests`,
+  бы `windows-e2e`. Spec-и, у которых на Windows пропущен каждый test (0 s в колонке Windows: `terminal-ai-*`,
+  `finder-path`, `epics-reading`, `health-harness-claude`, `update-toolbar`), и изменённые spec-файлы PR тоже идут в
+  `macos-e2e` рядом со smoke набором, если diff их выбрал; когда каждый выбранный spec на Windows пропущен,
+  `windows-e2e` не стартует (review round 1, PR #2401). Цена: регрессия, видная только на macOS, в spec-е, который
+  идёт и на Windows и не изменён в PR, всплывает на push-run-е `main`, а не на PR. Run просит до 18 Linux и Windows
+  job-ов одновременно (lint-typecheck, 4 `linux-tests`,
   5 `windows`, 8 `windows-e2e`) из общего предела 20; два run-а PR сразу ждут runner-ов.
