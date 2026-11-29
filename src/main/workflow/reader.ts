@@ -88,7 +88,7 @@ export interface TicketWorktree {
 }
 
 /** The Status line and the header facts beside it: a branch's status of its Ticket carries all of them. */
-type StatusFacts = Pick<Ticket, 'state' | 'statusRaw' | 'statusAt' | 'statusError' | 'blockedReason' | 'waits' | 'pr'>
+type StatusFacts = Pick<Ticket, 'state' | 'statusRaw' | 'statusAt' | 'statusError' | 'blockedReason' | 'waits' | 'pr' | 'donePending'>
 const statusFacts = (t: StatusFacts): StatusFacts => ({
   state: t.state,
   statusRaw: t.statusRaw,
@@ -97,6 +97,7 @@ const statusFacts = (t: StatusFacts): StatusFacts => ({
   blockedReason: t.blockedReason ?? null,
   waits: t.waits ?? null,
   pr: t.pr ?? null,
+  donePending: t.donePending ?? null,
 })
 
 /** What one branch said about its own Ticket, kept between reads keyed by branch name. */

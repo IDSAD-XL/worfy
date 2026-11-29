@@ -444,6 +444,40 @@ fails "--manual-open --ref: refused, the working tree is read" 2 "--manual-open 
 run --manual-open --root "$MO" zz
 fails "--manual-open with an epic: refused, the list covers every epic" 2 "--manual-open lists every epic"
 
+# --- 7. The docs queue of land: merged, done pending ----------------------------------------------
+# land puts the `ticket done` of a merged PR into <gate state>/docs-queue-<key>.json (bin/land, "the docs queue"); until the
+# flush the main branch says claimed. epic-status reads the queues of the state folder whose `common` is the repository's
+# git common dir: the line says `merged (done pending #N)`, --json gives "donePending": N; a ticket done already, a queue
+# of another repository and a queue that is no JSON change nothing.
+DQ="$T/dq-repo"; mkdir -p "$DQ/.scratch/dq/issues"
+git -C "$DQ" -c init.defaultBranch=main init -q
+printf '# 01 — Merged\n\nStatus: claimed 2026-11-29T08:00Z\nBranch: dq/01\n' >"$DQ/.scratch/dq/issues/01-merged.md"
+printf '# 02 — Next\n\nStatus: open\nBlocked by: 01\n' >"$DQ/.scratch/dq/issues/02-next.md"
+printf '# 03 — Done\n\nStatus: done\n' >"$DQ/.scratch/dq/issues/03-done.md"
+# number 01 of another epic, claimed too: an entry of dq 01 is not its
+mkdir -p "$DQ/.scratch/dq2/issues" && printf '# 01 — Other\n\nStatus: claimed 2026-11-29T08:00Z\n' >"$DQ/.scratch/dq2/issues/01-other.md"
+git -C "$DQ" add -A && git -C "$DQ" -c user.name=t -c user.email=t@example.invalid commit -q -m tickets
+GS="$T/gate-state"; mkdir -p "$GS"
+dq_common="$(git -C "$DQ" rev-parse --path-format=absolute --git-common-dir)"
+node -e 'const fs=require("fs");const [f,c,o]=process.argv.slice(1);fs.writeFileSync(f,JSON.stringify({common:c,prs:[{number:41,epic:"dq",ticket:"01"},{number:43,epic:"dq",ticket:"03"}],docs:[]}));fs.writeFileSync(o,JSON.stringify({common:"/elsewhere/.git",prs:[{number:99,epic:"dq",ticket:"02"}],docs:[]}))' "$GS/docs-queue-k.json" "$dq_common" "$GS/docs-queue-other.json"
+printf 'not json' >"$GS/docs-queue-broken.json"
+out="$(cd "$DQ" && CLAUDE_GATE_STATE="$GS" "$STATUS" --root "$DQ/.scratch" dq 2>"$T/err")"; rc=$?; err="$(cat "$T/err")"
+is "docs queue: a claimed ticket in the queue -> merged (done pending #N) on the line" 0 '/implement · dq 1/3 · main · ticket 01 — Merged · merged (done pending #41)'
+out="$(cd "$DQ" && CLAUDE_GATE_STATE="$GS" "$STATUS" --json --root "$DQ/.scratch" 2>"$T/err")"; rc=$?
+w dq '[.num, .state, .donePending]' '[[1,"work",41],[2,"open",null],[3,"done",null]]' \
+    "docs queue: --json gives donePending to the queued ticket only (not to a done one, not from another repository's queue)"
+w dq2 '[.num, .state, .donePending]' '[[1,"work",null]]' "docs queue: an entry is of its epic: dq 01 queued leaves dq2 01 claimed"
+[ "$(printf '%s' "$out" | jq -c '[.tickets[] | select(.epic == "dq") | has("donePending")]')" = '[true,false,false]' ] \
+    && ok "docs queue: a ticket outside the queue has no donePending key, its object keeps its bytes" || bad "docs queue: keys $(printf '%s' "$out" | jq -c '[.tickets[] | select(.epic == "dq") | keys]')"
+out="$(cd "$DQ" && CLAUDE_GATE_STATE="$GS" "$STATUS" --json --ref main --root "$DQ/.scratch" 2>"$T/err")"; rc=$?
+w dq '[.num, .donePending]' '[[1,41],[2,null],[3,null]]' "docs queue: --ref main reads the queue too (worfy reads the main branch so)"
+out="$(cd "$DQ" && CLAUDE_GATE_STATE="$T/no-gate-state" "$STATUS" --root "$DQ/.scratch" dq 2>"$T/err")"; rc=$?
+is "docs queue: no queue -> the line the files give" 0 '/implement · dq 1/3 · main · ticket 01 — Merged'
+# without CLAUDE_GATE_STATE the queue is in <harness home>/gate/state
+mkdir -p "$T/dq-home/gate/state" && cp "$GS/docs-queue-k.json" "$T/dq-home/gate/state/"
+out="$(cd "$DQ" && env -u CLAUDE_GATE_STATE HARNESS_HOME="$T/dq-home" "$STATUS" --json --root "$DQ/.scratch" 2>"$T/err")"; rc=$?
+w dq '[.num, .donePending]' '[[1,41],[2,null],[3,null]]' "docs queue: without CLAUDE_GATE_STATE -> the gate state folder of the harness home"
+
 # --- summary ------------------------------------------------------------------------------
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ]

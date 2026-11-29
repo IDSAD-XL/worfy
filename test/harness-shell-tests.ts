@@ -64,6 +64,8 @@ export const UNMEASURED_SECONDS = 20
  * Linux. They split the shell tests across HARNESS_SCRIPTS_FILES (inFile) and set the order they start in (startOrder).
  * shortcut: a measured snapshot, redo it when the harness-scripts files of a full run end further apart than the longest shell test takes.
  * It does not follow a shell test that grows slower, and a new one counts UNMEASURED_SECONDS.
+ * land-docs-queue and land-docs-hold (worfy-dev-speed ticket 04) are one run each on the Mac, alone (2026-11-29); not
+ * measured on Windows yet.
  */
 export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
   windows: {
@@ -153,6 +155,8 @@ export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
     'hooks/tests/gate-shim.test.sh': 25,
     'bin/tests/skill-blocks-gate.test.sh': 24,
     'bin/tests/project-connect.test.sh': 23,
+    'bin/tests/land-docs-hold.test.sh': 23,
+    'bin/tests/land-docs-queue.test.sh': 21,
     'bin/tests/wave-gate-heartbeat.test.sh': 20,
     'bin/tests/profile-attribution.test.sh': 17,
     'bin/tests/wave-brief.test.sh': 16,

@@ -4,7 +4,9 @@
 // A Wave is the set of Tickets that can be taken in parallel: open, every blocker done, and no
 // file of the trail section shared with another Ticket of the Wave or with a Ticket already in work.
 // A Ticket whose `done` comes only from its unmerged worktree branch counts as still in work: its
-// code is not in the main branch yet, which is where a dependant's worktree starts.
+// code is not in the main branch yet, which is where a dependant's worktree starts. A Ticket whose PR is merged and whose
+// `ticket done` waits in the docs queue of `land` (`donePending`) counts as done: its code is in the main branch, only its
+// status line is not.
 import type { Ticket } from './types'
 
 /** Where a Ticket sits in the blocking graph of its Epic. */
@@ -55,11 +57,14 @@ export interface ReadyWave {
 }
 
 type WaveTicket = Pick<Ticket, 'epic' | 'num' | 'state' | 'blockedRaw' | 'blockedNums' | 'blockedParsed' | 'files' | 'filesListed'> &
-  /** `fromBranch` absent or null: the status comes from the checkout. `unreadBranch`: see the Ticket schema. */
-  Partial<Pick<Ticket, 'fromBranch' | 'unreadBranch'>>
+  /** `fromBranch` absent or null: the status comes from the checkout. `unreadBranch`, `donePending`: see the Ticket schema. */
+  Partial<Pick<Ticket, 'fromBranch' | 'unreadBranch' | 'donePending'>>
 
-/** Done in the checkout: a blocker the ready Wave counts as closed. */
-const closed = (ticket: WaveTicket | undefined): boolean => ticket?.state === 'done' && !ticket.fromBranch
+/** Merged, its `ticket done` waiting in the docs queue of `land` (the Ticket schema's `donePending`). */
+export const donePending = (ticket: Partial<Pick<Ticket, 'donePending'>>): boolean => (ticket.donePending ?? null) !== null
+
+/** Done in the checkout, or merged with its done mark in the docs queue (`donePending`): a blocker the ready Wave counts as closed. */
+const closed = (ticket: WaveTicket | undefined): boolean => ticket !== undefined && ((ticket.state === 'done' && !ticket.fromBranch) || donePending(ticket))
 
 /** Done only in its unmerged worktree branch: not a closed blocker yet. */
 export const doneOnlyInBranch = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ticket, 'fromBranch'>>): boolean => ticket.state === 'done' && Boolean(ticket.fromBranch)
@@ -68,9 +73,11 @@ export const doneOnlyInBranch = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ti
  * In work: claimed, or open with a worktree branch that could not be read (`unreadBranch`): that branch may hold a
  * claim, so the Ticket counts as in work until a read works — for the ready Wave, for the Tickets a resumed run takes
  * (shared/actions/render-template.ts, resumedTickets) and for the end of an Autopilot Wave (shared/autopilot/cycle.ts).
+ * A claimed Ticket whose PR is merged and whose `ticket done` waits in the docs queue of `land` (`donePending`,
+ * worfy-dev-speed ticket 04) is not in work: nothing runs for it any more, it is not stuck.
  */
-export const inWork = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ticket, 'unreadBranch'>>): boolean =>
-  ticket.state === 'work' || (ticket.state === 'open' && ticket.unreadBranch !== undefined)
+export const inWork = (ticket: Pick<Ticket, 'state'> & Partial<Pick<Ticket, 'unreadBranch' | 'donePending'>>): boolean =>
+  (ticket.state === 'work' && !donePending(ticket)) || (ticket.state === 'open' && ticket.unreadBranch !== undefined)
 
 /** In work (inWork) or done only in its unmerged worktree branch: its files are held, its dependants wait. */
 const inFlight = (ticket: WaveTicket): boolean => inWork(ticket) || doneOnlyInBranch(ticket)
@@ -238,7 +245,8 @@ export function readyWave(tickets: readonly WaveTicket[], epic?: string, named?:
  * The Wave number of every Ticket of one Epic, keyed by Ticket number: the ready-Wave step
  * repeated to the end, as the waves table of a spec counts it. Wave 1 is the ready Wave now;
  * then its Tickets count as done, and so do Tickets that are in work today or done only in a
- * worktree branch. Done and in-work Tickets get no number; neither do Tickets that never become
+ * worktree branch; a Ticket merged with its done mark in the docs queue (`donePending`) is done
+ * already. Done and in-work Tickets get no number; neither do Tickets that never become
  * ready (a cycle, an unparsed or missing blocker, or a blocked state upstream).
  */
 export function waveNumbers(tickets: readonly WaveTicket[], epic?: string): Map<number, number> {

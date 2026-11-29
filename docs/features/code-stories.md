@@ -147,8 +147,8 @@ one already red at the merged head get nothing. Then `story-check --head <merged
 documents PR waits red. In Silent mode `land` prints `review step of #N is the orchestrator's (tickets outside the
 repository)`, and the Orchestrator appends the step in the Workflow folder.
 
-**The Epic story and `land`.** `land` merges a PR, opens its documents PR and merges that in one run, so the
-Orchestrator asks first: `land <state file> --epic-story` merges and writes nothing and prints, per Epic,
+**The Epic story and `land`.** `land` reads the Epic story when it queues the documents of the merge, in the run that
+merges the PR, so the Orchestrator asks first: `land <state file> --epic-story` merges and writes nothing and prints, per Epic,
 `epic story of <epic> is due: #N (<epic> NN) is its last PR with code`, or `is not due: tickets with code still open:
 NN, NN`; exit 3 means the Tickets could not be read, and `land` then runs without the story. A Ticket with code is any
 Ticket but one whose first `Who:` line names the owner (an owner's acceptance).

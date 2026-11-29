@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// land — merge the ready PRs of a state file one by one, close their tickets in one documents PR, and say
-// in one line per PR what happened. One command the orchestrator runs in the background instead of many
+// land — merge the ready PRs of a state file one by one, queue the closing of their tickets for one documents PR per Wave
+// or per hour (the docs queue below), and say in one line per PR what happened. One command the orchestrator runs in the background instead of many
 // model calls per merge (skill epic-wave, section 4).
 //
-//   land <state.json> [--watch]
+//   land <state.json> [--watch] [--docs now]
 //   land <state.json> --epic-story
+//   land --docs-flush [-C <dir>] [--watch]
+//   land --docs-drop <N> [-C <dir>]
 //   land --check <N> [-C <dir>]
 //   land --verification <N> [-C <dir>]
 //
@@ -92,7 +94,36 @@
 // order of the state file. No local gate runs here, and workflow.ci "batch" is refused: with it a PR head has no CI run to merge on
 // (wave-gate is that path).
 //
-// After the merges: one documents PR per run of land. In a worktree of its own (<state>.docs, a branch
+// After the merges, the docs queue: every merged PR with a ticket that no documents PR covers yet
+// goes into the queue of the machine, <gate state>/docs-queue-<key>.json next to main-red-<key>.json (key and folder as for
+// that marker, see markMain), under the main-branch lock, and no documents PR opens in this run: the line `docs queued: #N
+// (<epic> NN); pending <entries>, oldest <minutes> min`, and the PR counts as done for LAND=. The entry keeps what the
+// documents need — prs[].evidence, the head, the text of prs[].verdict, the bytes of prs[].files (read now: an extra file
+// waits, `docs of #N wait: …`, while another PR of its epic in the state file is not merged, and is queued by a later run);
+// prs[].queued records it, and a PR queued once is never queued again. A queue that cannot be read is never overwritten:
+// the PR's documents wait (red when it is no queue). `land --docs-flush [-C <dir>]` (the checkout <dir>, the working
+// directory by default; exit 1 when the gate registry has no key for it) makes one documents PR of every entry, by the path
+// below with the queue as its state file (worktree <queue>.docs, log <queue>.log), under the main-branch lock all through, and
+// merges it on ci_check: the lines `#D merged <sha>` and `docs queue: flushed #N, …; pending <entries>`, `docs queue: empty`,
+// or `#D waits: …` / `documents <branch> waits: …`; with --watch it waits for the CI of that PR as a run of land does. Entries
+// leave the queue only once that documents PR is merged (or has nothing to commit); a documents PR that was never opened
+// takes the entries queued since; one closed without a merge leaves its entries in the queue (`documents PR #D was closed
+// without a merge: … are back in the docs queue`) and the next flush opens a new branch and a new PR. `--watch` flushes by
+// itself once the oldest entry is LAND_DOCS_AGE_S (3600) old, and drives on the documents PR it opened; the orchestrator
+// flushes at the end of a Wave and before it computes the next one (skill epic-wave, sections 1, 4 and 5). bin/epic-status
+// reads the queue: such a ticket is `merged (done pending #N)`, "donePending" in --json. `--docs now` — the documents PR of
+// this run as below (a main fix, an urgent ticket); so does a checkout the gate registry has no key for, with the line
+// `docs queue: the gate registry has no key for <repo>, the documents PR opens now`. An entry whose own documents fail
+// before anything is pushed — its `ticket` call, its Code story, its extra files — is held back (prs[].held {reason, kind,
+// at} in the queue): the flush prints `docs of #N (<epic> NN) held: <reason>`, makes the documents PR of the other
+// entries, and counts the held entry as a wait of its kind; `pending <entries> (<held> held)`. Every flush tries a held
+// entry again, --watch does not flush for one alone, and a run of land on its state file builds it again from that file
+// (`docs of #N built again from the state file, no longer held`). `land --docs-drop <N> [-C <dir>]` takes entry N out of
+// the queue under the lock (`docs queue: dropped #N (<epic> NN): its ticket is not marked done …`); exit 1 when there is
+// no such entry or it is in a documents PR already pushed. Each run drives on the documents PRs its state file holds
+// already (docs, from a run with --docs now) before it queues.
+//
+// The documents PR (with --docs now: one per run of land). In a worktree of its own (<state>.docs, a branch
 // land-docs/<time> from <remote>/<branch>), for every merged PR not yet in a documents PR: one
 // `ticket evidence <epic> <NN> <item> <kind> <verdict> --ref <ref> [--platform P] --copy C --sha S --root
 // <tree>/<tickets root>` per entry of prs[].evidence (the Evidence lines of the review verdict and the green CI
@@ -192,26 +223,29 @@
 //                 relative to the tickets root, inside it (`<epic>/story.md` for the story of the epic), from the
 //                 absolute path of the ready file; the orchestrator gives them to the epic's last PR with code
 // land adds: prs[].result {status: merged|waits, sha, head, verification? | reason, kind, at} (head — the head that was
-// merged, verification — the note of its verification paths), docs [{branch, prs, pr, closed, result}], runs [{started,
-// ended, land}].
+// merged, verification — the note of its verification paths), prs[].queued {at, queue} (its documents are in the docs
+// queue <queue>), docs [{branch, prs, pr, closed, result}], runs [{started, ended, land}].
 //
-// Output: one line per PR, `#N merged <sha>` or `#N waits: <reason>`, the documents PR the same way; a merged PR that
+// Output: one line per PR, `#N merged <sha>` or `#N waits: <reason>`, the documents PR the same way; then the docs queue:
+// `docs queued: #N (<epic> NN); pending …` for each queued PR, `docs of #N wait: <reason>` for one that could not be queued,
+// and the lines of the flush --watch made (`--docs-flush` above); a merged PR that
 // changed verification paths or added one to a trail has them on its line: `#N merged <sha> — verification paths:
 // <paths> (trail of <epic> <NN>); added to the trail of <ticket file>: <paths>`; while the
 // main branch is red, the line `<branch> red since <sha> (#<PR>, <time>) — code PRs wait; fix forward until
-// <time + 1 h>, then revert #<PR>`; then `LAND=green` (every PR and the documents PR merged), `LAND=red` (a PR waits
+// <time + 1 h>, then revert #<PR>`; then `LAND=green` (every PR merged, its documents queued or their documents PR
+// merged, and the flush, if any, merged), `LAND=red` (a PR waits
 // on a red verdict: a red or cancelled check, a review or Check mark failure, a red docs_check) or `LAND=unverified`
 // (something waits for CI, a person, a rebase or the fix of a red main branch — not the PR's own red). Exit 0 green, 2 red, 3 unverified, 1 error in the input. The full log goes
 // to <state>.log.
 //
-// --watch: passes every POLL_S seconds while a PR or the documents PR waits for CI (a run in progress, a
-// check not finished, mergeable UNKNOWN), at most WATCH_S seconds in all. Without it — one pass.
+// --watch: passes every POLL_S seconds while a PR or the documents PR (the one of its flush too) waits for CI (a run in
+// progress, a check not finished, mergeable UNKNOWN), at most WATCH_S seconds in all. Without it — one pass.
 //
 // Environment (tests set them; the defaults are the project's): LAND_GH, LAND_TICKET, LAND_EVIDENCE_CHECK,
 // LAND_PROFILE, LAND_SLEEP — an executable used instead of `gh`, of bin/ticket, bin/evidence-check and bin/profile
 // next to this script and of the wait between tries (it gets the seconds); a `.mjs` file runs with this node. LAND_POLL_S (300),
 // LAND_WATCH_S (6600), LAND_RETRY_S (10), LAND_LOCK_POLL_S (30), LAND_LOCK_STALE_S (5400: the 90 minutes after
-// which the skills call the lock stuck).
+// which the skills call the lock stuck), LAND_DOCS_AGE_S (3600: the age of the oldest queued entry at which --watch flushes).
 // shortcut: two runs of land on one state file are not kept apart, redo with a pid file like wave-gate's once a second
 // run is ever started (each merge is still guarded by the lock and --match-head-commit; the file is not).
 "use strict"
@@ -246,6 +280,7 @@ const T = {
     retry: seconds("LAND_RETRY_S", 10),
     lockPoll: seconds("LAND_LOCK_POLL_S", 30),
     lockStale: seconds("LAND_LOCK_STALE_S", 5400),
+    docsAge: seconds("LAND_DOCS_AGE_S", 3600),
 }
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15, ...(process.platform === "win32" ? { SIGBREAK: 21 } : {}) }
 
@@ -582,17 +617,20 @@ function documentsCommit(st, sha) {
 // (hooks/gate-resolve.mjs --which, the key of the gate's own markers red-<key>-<tag>), the folder the gate's state folder
 // (CLAUDE_GATE_STATE, else <HARNESS_HOME>/gate/state, as hooks/gate-paths.mjs has it). A checkout the registry does not
 // know gets no marker; a marker that cannot be written or removed is logged and never stops a merge decision.
-let markerFile
-function mainMarkerFile(st) {
-    if (markerFile !== undefined) return markerFile
-    const r = run([process.execPath, [path.join(__dirname, "..", "hooks", "gate-resolve.mjs")]], ["--which", st.repo], st.repo)
+// The file <gate state>/<prefix>-<key>.json of the checkout repo, or null (logged with `what`) when the registry has no key.
+// The docs queue (below) lives there too.
+function gateFile(repo, prefix, what) {
+    const r = run([process.execPath, [path.join(__dirname, "..", "hooks", "gate-resolve.mjs")]], ["--which", repo], repo)
     const key = r.code === 0 ? r.out.split(/\r?\n/)[0].split("\t")[0] : ""
     if (!key || /[\\/]|^\.\.?$/.test(key)) {
-        log(`main-red marker: no gate key for ${st.repo} (gate-resolve.mjs --which exit ${r.code}${key ? `, key ${JSON.stringify(key)}` : ""}${r.err ? `: ${firstLine(r.err)}` : ""}) — no marker`)
-        markerFile = null
-    } else {
-        markerFile = path.join(process.env.CLAUDE_GATE_STATE || path.join(harnessHome(st.repo), "gate", "state"), `main-red-${key}.json`)
+        log(`${what}: no gate key for ${repo} (gate-resolve.mjs --which exit ${r.code}${key ? `, key ${JSON.stringify(key)}` : ""}${r.err ? `: ${firstLine(r.err)}` : ""})`)
+        return null
     }
+    return path.join(process.env.CLAUDE_GATE_STATE || path.join(harnessHome(repo), "gate", "state"), `${prefix}-${key}.json`)
+}
+let markerFile
+function mainMarkerFile(st) {
+    if (markerFile === undefined) markerFile = gateFile(st.repo, "main-red", "main-red marker")
     return markerFile
 }
 // red: the marker's fields, or null — the branch is not red.
@@ -1018,11 +1056,21 @@ async function lock(dir) {
         await sleep(T.lockPoll)
     }
 }
+// Runs fn under the main-branch lock of st (main_lock, by default <git common dir>/main.lock). A process that holds
+// the lock already (the flush of the docs queue merging its documents PR) runs fn as it is: mkdir is not reentrant.
+async function underLock(st, fn) {
+    if (heldLock) return fn()
+    await lock(st.main_lock || path.join(git(["rev-parse", "--path-format=absolute", "--git-common-dir"], st.repo), "main.lock"))
+    try {
+        return await fn()
+    } finally {
+        unlock()
+    }
+}
 // Merges PR n at head; returns the merge commit. Throws Wait when it may not merge now. verify — the merge
 // condition, read again under the lock: the lock may have been waited for long enough for a mark or a run to change.
 async function mergeOne(st, n, head, verify) {
-    await lock(st.main_lock || path.join(git(["rev-parse", "--path-format=absolute", "--git-common-dir"], st.repo), "main.lock"))
-    try {
+    return underLock(st, async () => {
         let v
         for (let retry = 0; ; retry++) {
             v = prView(st, n)
@@ -1051,9 +1099,7 @@ async function mergeOne(st, n, head, verify) {
             sha = after.mergeCommit && after.mergeCommit.oid
         } catch {}
         return sha || "unknown"
-    } finally {
-        unlock()
-    }
+    })
 }
 
 // --- one pass over the PRs ---------------------------------------------------------------------------
@@ -1089,7 +1135,8 @@ const docsBranch = (n) => `land-docs/${now().replace(/[-:]/g, "").replace(/Z$/, 
 function docsEntry(file, st, madeThisRun) {
     if (st.tickets_root === null) return
     const covered = new Set(st.docs.flatMap((d) => d.prs))
-    const todo = st.prs.filter((p) => p.result && p.result.status === "merged" && p.epic && p.ticket && !covered.has(p.number)).map((p) => p.number)
+    // a PR in the docs queue (an earlier run without --docs now) is the queue's
+    const todo = st.prs.filter((p) => p.result && p.result.status === "merged" && p.epic && p.ticket && !covered.has(p.number) && !p.queued).map((p) => p.number)
     if (!todo.length) return
     // an entry whose PR was never opened takes the new ones; otherwise one new entry per run
     const open = st.docs.find((d) => !d.pr)
@@ -1194,12 +1241,14 @@ function appendReviewStep(st, p, tree, root) {
     const head = (p.result && p.result.head) || p.head
     if (!head) throw new Wait(`the merged head of #${p.number} is unknown: the review step of ${file} cannot quote it`)
     if (!haveCommit(st, head, p.number)) throw new Wait(`the head ${short(head)} of #${p.number} is not in the checkout: the review step of ${file} cannot quote it`)
-    let answer
-    try {
-        answer = fs.readFileSync(p.verdict, "utf8")
-    } catch (e) {
-        throw new Wait(`the verdict of #${p.number} cannot be read: ${p.verdict} (${e.code || e.message})`)
-    }
+    // a queued entry carries the verdict's text, read when it was queued: the file may be gone by the flush
+    let answer = p.verdict_text
+    if (typeof answer !== "string")
+        try {
+            answer = fs.readFileSync(p.verdict, "utf8")
+        } catch (e) {
+            throw new Wait(`the verdict of #${p.number} cannot be read: ${p.verdict} (${e.code || e.message})`)
+        }
     const found = findVerdict(answer)
     if (!found) throw new Wait(`the verdict of #${p.number} (${p.verdict}) has no line that starts with VERIFIED or REJECTED`)
     // a story red at its head already (code_stories.pr off, or a PR merged by hand: no guard read it) gets no step — the
@@ -1283,12 +1332,8 @@ function putFiles(st, p, base, prefix, where) {
             }
             if (info.isSymbolicLink()) throw new Wait(`${f.path} of #${p.number}: ${path.relative(base, at).split(path.sep).join("/")} is a symbolic link, nothing is written through it`, "red")
         }
-        let bytes
-        try {
-            bytes = fs.readFileSync(f.from)
-        } catch (e) {
-            throw new Wait(`the file ${f.path} of #${p.number} cannot be read: ${f.from} (${e.code || e.message})`)
-        }
+        // a queued entry carries the file's bytes, read when it was queued
+        const bytes = typeof f.bytes === "string" ? Buffer.from(f.bytes, "base64") : readyFile(p, f)
         if (fs.existsSync(target)) {
             let there = null
             try {
@@ -1298,13 +1343,21 @@ function putFiles(st, p, base, prefix, where) {
                 log(`${f.path} of #${p.number} is in ${where} already, the same bytes: not written again`)
                 continue
             }
-            throw new Wait(`${f.path} of #${p.number} differs from the one in ${where}: not overwritten (change it there by a PR of its own, or drop the entry from "files")`, "red")
+            throw new Wait(`${f.path} of #${p.number} differs from the one in ${where}: not overwritten (change it there by a PR of its own, or drop it from "files" of the state file and run land on it again)`, "red")
         }
         fs.mkdirSync(path.dirname(target), { recursive: true })
         fs.writeFileSync(target, bytes)
         written.push(f.path)
     }
     return written
+}
+// The bytes of the ready file f of PR p (prs[].files), or a Wait.
+function readyFile(p, f) {
+    try {
+        return fs.readFileSync(f.from)
+    } catch (e) {
+        throw new Wait(`the file ${f.path} of #${p.number} cannot be read: ${f.from} (${e.code || e.message})`)
+    }
 }
 // tickets_root null: the extra files of every merged PR go into the tickets folder outside the repository. Returns the
 // output lines and the kind of the worst wait (null when every file is put; the run is then not green).
@@ -1342,7 +1395,9 @@ function ownerTicket(text) {
     return false
 }
 // The numbers of the tickets with code of <epic> that are not done: on <remote>/<branch> (fetched by the caller), or in
-// the tickets folder outside the repository. Their Status is epic-status's (the one reader of the status lines).
+// the tickets folder outside the repository. Their Status is epic-status's (the one reader of the status lines). A ticket
+// whose PR is merged and whose `ticket done` waits in the docs queue (epic-status's "donePending") counts as done: its
+// code is on the main branch, only the status line is not.
 function openCodeTickets(st, epic) {
     const root = ticketsRoot(st)
     const ref = `refs/remotes/${st.remote || "origin"}/${st.branch}`
@@ -1352,7 +1407,7 @@ function openCodeTickets(st, epic) {
     if (r.code !== 0) throw new Wait(`epic-status ${args.join(" ")} exited ${r.code}: ${firstLine(r.err || r.out)}`)
     let tickets
     try {
-        tickets = JSON.parse(r.out).tickets.filter((t) => t.epic === epic && t.state !== "done")
+        tickets = JSON.parse(r.out).tickets.filter((t) => t.epic === epic && t.state !== "done" && (t.donePending ?? null) === null)
     } catch (e) {
         throw new Wait(`epic-status ${args.join(" ")} printed no ticket list: ${e.message}`)
     }
@@ -1405,21 +1460,30 @@ function openDocsPr(file, st, d) {
     try {
         const ticket = program(process.env.LAND_TICKET, [process.execPath, [path.join(__dirname, "ticket")]])
         const appended = []
+        // a wait of one PR's own documents names it (entry): the docs queue holds that entry back and flushes the rest
+        const ownWait = (n, e) => {
+            if (e instanceof Wait) e.entry = n
+            return e
+        }
         for (const n of d.prs) {
             const p = st.prs.find((x) => x.number === n)
-            for (const e of p.evidence || []) {
-                const args = evidenceArgs(p, e, path.join(tree, root))
+            try {
+                for (const e of p.evidence || []) {
+                    const args = evidenceArgs(p, e, path.join(tree, root))
+                    const r = run(ticket, args, tree)
+                    log(`ticket ${args.join(" ")} — exit ${r.code}`)
+                    if (r.code !== 0) throw new Wait(`ticket evidence ${p.epic} ${p.ticket} ${e.item} ${e.kind} failed (exit ${r.code}): ${firstLine(r.err)}`)
+                }
+                const args = ["done", p.epic, p.ticket, "--pr", String(n), "--root", path.join(tree, root)]
                 const r = run(ticket, args, tree)
                 log(`ticket ${args.join(" ")} — exit ${r.code}`)
-                if (r.code !== 0) throw new Wait(`ticket evidence ${p.epic} ${p.ticket} ${e.item} ${e.kind} failed (exit ${r.code}): ${firstLine(r.err)}`)
+                if (r.code !== 0) throw new Wait(`ticket done ${p.epic} ${p.ticket} failed (exit ${r.code}): ${firstLine(r.err)}`)
+                const step = appendReviewStep(st, p, tree, root)
+                if (step) appended.push({ ...step, number: n })
+                for (const f of putFiles(st, p, tree, root, st.branch)) log(`${f} of #${n} written into the documents`)
+            } catch (e) {
+                throw ownWait(n, e)
             }
-            const args = ["done", p.epic, p.ticket, "--pr", String(n), "--root", path.join(tree, root)]
-            const r = run(ticket, args, tree)
-            log(`ticket ${args.join(" ")} — exit ${r.code}`)
-            if (r.code !== 0) throw new Wait(`ticket done ${p.epic} ${p.ticket} failed (exit ${r.code}): ${firstLine(r.err)}`)
-            const step = appendReviewStep(st, p, tree, root)
-            if (step) appended.push(step)
-            for (const f of putFiles(st, p, tree, root, st.branch)) log(`${f} of #${n} written into the documents`)
         }
         if (st.docs_check) {
             const r = sh(st.docs_check, tree)
@@ -1444,10 +1508,10 @@ function openDocsPr(file, st, d) {
         }
         if (ec.code !== 0) throw new Wait(`evidence-check could not run (exit ${ec.code}): ${firstLine(ec.err || ec.out)}`)
         // each story with an appended review step, read against the head that was merged (bin/TICKETS.md, "Story anchor", item 2)
-        for (const { file: story, head } of appended) {
+        for (const { file: story, head, number } of appended) {
             const sc = storyCheck(tree, head, story)
-            if (sc.code === 2) throw new Wait(`story-check is red on ${story} after the review step: ${storyProblem(sc.lines)}`, "red")
-            if (sc.code !== 0) throw new Wait(`story-check could not check ${story} after the review step (exit ${sc.code}): ${firstLine(sc.err)}`)
+            if (sc.code === 2) throw ownWait(number, new Wait(`story-check is red on ${story} after the review step: ${storyProblem(sc.lines)}`, "red"))
+            if (sc.code !== 0) throw ownWait(number, new Wait(`story-check could not check ${story} after the review step (exit ${sc.code}): ${firstLine(sc.err)}`))
         }
         const list = d.prs.map((n) => "#" + n).join(", ")
         git(["commit", "-q", "-m", `docs: mark the tickets of ${list} done`], tree)
@@ -1469,6 +1533,11 @@ function openDocsPr(file, st, d) {
 }
 async function landDocs(file, st, madeThisRun) {
     docsEntry(file, st, madeThisRun)
+    await driveDocs(file, st)
+}
+// Opens and merges each documents PR of the state file that is not merged yet: the ones of --docs now, and in the docs
+// queue's way the ones a run before it (or a run with --docs now) left waiting.
+async function driveDocs(file, st) {
     for (const d of st.docs) {
         if (d.result && (d.result.status === "merged" || d.result.status === "empty")) continue
         try {
@@ -1500,6 +1569,309 @@ async function landDocs(file, st, madeThisRun) {
         }
         save(file, st)
     }
+}
+
+// --- the docs queue: one documents PR per Wave or per hour --------------------------------------------------------------
+// <gate state>/docs-queue-<key>.json, next to main-red-<key>.json, one per checkout key of the machine; every read and write
+// is under the main-branch lock. It has the shape of a state file, so the documents PR is opened and merged by the same code
+// (openDocsPr, mergeOne): the fields of QUEUE_FIELDS from the last run that queued an entry, plus common (the git common
+// dir of repo: bin/epic-status finds the queue of its tickets by it), prs — the entries, each a merged PR of a state
+// file ({number, epic, ticket, head, evidence, verdict, files, result} as there, the verdict's text in verdict_text and
+// each file's bytes, base64, in files[].bytes, read when it was queued; queued — when; state — the state file), and docs
+// — at most one documents PR {branch, prs, pr, result}. An entry leaves the queue only once the documents PR that holds
+// it is merged (or has nothing to commit: the ticket is done on the main branch already); a documents PR closed without a
+// merge leaves its entries in the queue (closed — the numbers of such PRs), and the next flush opens a new one. An entry
+// whose own documents fail (its ticket call, its Code story, its extra files: the wait names it, Wait.entry) is held back —
+// held {reason, kind, at} — and the flush goes on with the others; every flush tries a held entry again, a run of land on
+// its state file builds it again from that file, and `land --docs-drop <N>` takes it out of the queue.
+const QUEUE_FIELDS = ["repo", "branch", "remote", "ci", "ci_check", "ci_workflow", "docs_check", "docs_only", "tickets_root", "main_lock"]
+let queueFile
+function docsQueueFile(repo) {
+    if (queueFile === undefined) queueFile = gateFile(repo, "docs-queue", "docs queue")
+    return queueFile
+}
+// The queue at qf, or null when there is none. One that cannot be read is never overwritten: a Wait.
+function readQueue(qf) {
+    let text
+    try {
+        text = fs.readFileSync(qf, "utf8")
+    } catch (e) {
+        if (e.code === "ENOENT") return null
+        throw unread(`the docs queue ${qf} cannot be read (${e.code || e.message})`)
+    }
+    let q = null
+    try {
+        q = JSON.parse(text)
+    } catch {}
+    if (!q || typeof q !== "object" || !Array.isArray(q.prs) || !Array.isArray(q.docs))
+        throw new Wait(`the docs queue ${qf} is not a queue (no "prs" and "docs" lists): nothing is added to it or flushed`, "red")
+    return q
+}
+const minutes = (at) => Math.max(0, Math.floor((Date.now() - Date.parse(at)) / 60000))
+const oldest = (prs) => prs.reduce((m, p) => (m === null || Date.parse(p.queued) < Date.parse(m) ? p.queued : m), null)
+const pendingOf = (q) => {
+    const held = q.prs.filter((p) => p.held).length
+    return `pending ${q.prs.length}${held ? ` (${held} held)` : ""}, oldest ${q.prs.length ? minutes(oldest(q.prs)) : 0} min`
+}
+// The entry of a merged PR p: what the documents PR needs of it, the files the flush cannot count on read now. A Wait when
+// it cannot be queued yet: its extra files wait for another PR of its epic in the state file (putFiles), or a file is gone.
+function queueEntry(file, st, p) {
+    const files = Array.isArray(p.files) && p.files.length ? p.files : null
+    if (files) {
+        const behind = st.prs.filter((x) => x !== p && x.epic === p.epic && !(x.result && x.result.status === "merged")).map((x) => `#${x.number}`)
+        if (behind.length) throw new Wait(`the files of #${p.number} wait for ${behind.join(", ")} of epic ${p.epic}, not merged yet`)
+    }
+    let verdictText = null
+    if (p.verdict)
+        try {
+            verdictText = fs.readFileSync(p.verdict, "utf8")
+        } catch (e) {
+            throw new Wait(`the verdict of #${p.number} cannot be read: ${p.verdict} (${e.code || e.message})`)
+        }
+    const pick = ["number", "epic", "ticket", "head", "evidence", "verdict", "result"].filter((k) => p[k] !== undefined)
+    return {
+        ...Object.fromEntries(pick.map((k) => [k, p[k]])),
+        ...(verdictText !== null ? { verdict_text: verdictText } : {}),
+        ...(files ? { files: files.map((f) => ({ ...f, bytes: readyFile(p, f).toString("base64") })) } : {}),
+        queued: now(),
+        state: file,
+    }
+}
+// After the merges: every merged PR with a ticket that no documents PR of the state file covers goes into the docs queue
+// qf instead of a documents PR of this run (prs[].queued {at, queue} records it). Returns the output lines and the results
+// of the PRs that could not be queued.
+async function queueDocs(file, st, qf) {
+    const covered = new Set(st.docs.flatMap((d) => d.prs))
+    const todo = st.prs.filter((p) => p.result && p.result.status === "merged" && p.epic && p.ticket && !covered.has(p.number) && !p.queued)
+    const lines = []
+    const results = []
+    const waits = (p, e) => {
+        if (!(e instanceof Wait)) throw e
+        lines.push(`docs of #${p.number} wait: ${e.message}`)
+        results.push({ status: "waits", kind: e.kind })
+        log(`docs of #${p.number} wait: ${e.message}`)
+    }
+    const entries = []
+    for (const p of todo)
+        try {
+            entries.push(queueEntry(file, st, p))
+        } catch (e) {
+            waits(p, e)
+        }
+    // a PR of this state file queued before whose entry is held back: built again from the state file as it is now (a
+    // verdict or an extra file put right), its age kept
+    const isHeld = (q, p) => q.prs.some((x) => x.number === p.number && x.held)
+    const again = st.prs.filter((p) => p.queued && p.epic && p.ticket && p.result && p.result.status === "merged")
+    const rebuilt = []
+    let q = null
+    try {
+        q = readQueue(qf)
+        if (entries.length || (q && again.some((p) => isHeld(q, p))))
+            await underLock(st, async () => {
+                const was = readQueue(qf) || { prs: [], docs: [] }
+                q = { ...was, ...Object.fromEntries(QUEUE_FIELDS.map((k) => [k, st[k] === undefined ? null : st[k]])), common: git(["rev-parse", "--path-format=absolute", "--git-common-dir"], st.repo) }
+                for (const e of entries) if (!q.prs.some((x) => x.number === e.number)) q.prs.push(e)
+                for (const p of again.filter((x) => isHeld(q, x))) {
+                    const i = q.prs.findIndex((x) => x.number === p.number)
+                    try {
+                        q.prs[i] = { ...queueEntry(file, st, p), queued: q.prs[i].queued }
+                        rebuilt.push(p.number)
+                    } catch (e) {
+                        waits(p, e)
+                    }
+                }
+                fs.mkdirSync(path.dirname(qf), { recursive: true })
+                save(qf, q)
+                for (const e of entries) st.prs.find((p) => p.number === e.number).queued = { at: e.queued, queue: qf }
+                if (entries.length) log(`docs queue ${qf}: queued ${entries.map((e) => `#${e.number}`).join(", ")}, pending ${q.prs.length}`)
+                for (const n of rebuilt) log(`docs queue ${qf}: #${n} built again from ${file}, no longer held`)
+            })
+    } catch (e) {
+        if (!(e instanceof Wait)) throw e
+        for (const x of entries) waits(st.prs.find((p) => p.number === x.number), e)
+    }
+    save(file, st)
+    const pending = q ? pendingOf(q) : "the queue cannot be read"
+    const queued = st.prs.filter((x) => x.queued).map((p) => `docs queued: #${p.number} (${p.epic} ${p.ticket}); ${pending}`)
+    return { lines: [...queued, ...rebuilt.map((n) => `docs of #${n} built again from the state file, no longer held`), ...lines], results }
+}
+// Whether the oldest entry of the queue qf that is not held back is LAND_DOCS_AGE_S old (60 min): --watch flushes it then.
+function flushDue(qf) {
+    try {
+        const q = readQueue(qf)
+        const free = q ? q.prs.filter((p) => !p.held) : []
+        return Boolean(free.length && (Date.now() - Date.parse(oldest(free))) / 1000 >= T.docsAge)
+    } catch (e) {
+        if (!(e instanceof Wait)) throw e
+        return false
+    }
+}
+// Flushes the queue qf: one documents PR for every entry (one opened before and not merged goes on; one never opened takes
+// the new entries), merged on ci_check alone. All of it under the main-branch lock, so no entry is queued meanwhile. An
+// entry whose own documents fail before anything is pushed is held back (held), and the documents PR is made of the rest.
+// Returns the output lines and the results (merged, or a wait with its kind; a held entry is a wait of its kind).
+async function flushDocs(qf) {
+    const lines = []
+    const results = []
+    const peek = readQueue(qf)
+    if (!peek || !peek.prs.length) return { lines: ["docs queue: empty"], results }
+    await underLock(peek, async () => {
+        const heldNow = new Set()
+        for (;;) {
+            const q = readQueue(qf)
+            if (!q || !q.prs.some((p) => !heldNow.has(p.number))) return
+            const all = () => q.prs.filter((p) => !heldNow.has(p.number)).map((p) => p.number)
+            let d = q.docs[0]
+            if (d && !d.pr) d.prs = all()
+            if (!d) q.docs = [(d = { branch: docsBranch((q.closed || []).length), prs: all(), pr: null, result: null })]
+            save(qf, q)
+            const list = d.prs.map((n) => "#" + n).join(", ")
+            try {
+                if (!d.pr) {
+                    openDocsPr(qf, q, d)
+                    // in a documents PR now, or done on the main branch: no longer held back
+                    for (const p of q.prs) if (d.prs.includes(p.number)) delete p.held
+                    save(qf, q)
+                }
+                if (!(d.result && d.result.status === "empty")) {
+                    const v = prView(q, d.pr)
+                    if (v.state === "CLOSED") {
+                        // its tickets are not done on the main branch: the entries stay, the next flush opens a new PR
+                        q.closed = [...(q.closed || []), d.pr]
+                        q.docs = []
+                        save(qf, q)
+                        const line = `documents PR #${d.pr} was closed without a merge: ${list} are back in the docs queue, pending ${q.prs.length}`
+                        log(line)
+                        lines.push(line)
+                        results.push({ status: "waits", kind: "waits" })
+                        return
+                    }
+                    let sha
+                    if (v.state === "MERGED") sha = (v.mergeCommit && v.mergeCommit.oid) || "unknown"
+                    else {
+                        if (v.state !== "OPEN") throw new Wait(`the PR is ${v.state}`)
+                        ciGreen(q, v.headRefOid)
+                        sha = await mergeOne(q, d.pr, v.headRefOid, () => ciGreen(q, v.headRefOid))
+                    }
+                    d.result = { status: "merged", sha, at: now() }
+                    lines.push(`#${d.pr} merged ${sha}`)
+                    results.push(d.result)
+                }
+            } catch (e) {
+                if (!(e instanceof Wait)) throw e
+                const own = !d.pr && e.entry !== undefined ? q.prs.find((p) => p.number === e.entry) : null
+                if (own) {
+                    // the entry's own documents: it stays in the queue, held back with the reason, and the rest go on
+                    own.held = { reason: e.message, kind: e.kind, at: now() }
+                    heldNow.add(own.number)
+                    q.docs = []
+                    save(qf, q)
+                    const line = `docs of #${own.number} (${own.epic} ${own.ticket}) held: ${e.message}`
+                    log(line)
+                    lines.push(line)
+                    results.push({ status: "waits", kind: e.kind })
+                    continue
+                }
+                d.result = { status: "waits", reason: e.message, kind: e.kind, at: now() }
+                save(qf, q)
+                const line = `${d.pr ? "#" + d.pr : `documents ${d.branch}`} waits: ${e.message}`
+                log(line)
+                lines.push(line)
+                results.push(d.result)
+                return
+            }
+            // merged, or nothing to commit (the tickets are done on the main branch already): the entries leave the queue
+            q.prs = q.prs.filter((p) => !d.prs.includes(p.number))
+            q.docs = []
+            save(qf, q)
+            const line = `docs queue: flushed ${list}${d.result.status === "empty" ? " (nothing to commit)" : ""}; pending ${q.prs.length}${q.prs.some((p) => p.held) ? ` (${q.prs.filter((p) => p.held).length} held)` : ""}`
+            log(line)
+            lines.push(line)
+        }
+    })
+    return { lines, results }
+}
+const verdictOf = (all) => (all.every((r) => r.status === "merged") ? "green" : all.some((r) => r.kind === "red") ? "red" : "unverified")
+
+// land --docs-flush [-C <dir>] [--watch]: flushes the docs queue of the checkout <dir> (the working directory by default).
+async function flushOne(argv) {
+    let dir = process.cwd()
+    let watch = false
+    for (let i = 0; i < argv.length; i++) {
+        if (argv[i] === "--docs-flush") continue
+        if (argv[i] === "--watch") watch = true
+        else if (argv[i] === "-C" && argv[i + 1]) dir = argv[++i]
+        else fail("usage: land --docs-flush [-C <dir>] [--watch]")
+    }
+    dir = path.resolve(dir)
+    const qf = docsQueueFile(dir)
+    if (!qf) fail(`--docs-flush: the gate registry has no key for ${dir} (hooks/gate-resolve.mjs --which): it has no docs queue`)
+    fs.mkdirSync(path.dirname(qf), { recursive: true })
+    logFile = qf.replace(/\.json$/, "") + ".log"
+    log(`land --docs-flush ${dir}${watch ? " --watch" : ""}`)
+    const deadline = Date.now() + T.watch * 1000
+    let res
+    for (;;) {
+        try {
+            res = await flushDocs(qf)
+        } catch (e) {
+            if (!(e instanceof Wait)) throw e
+            res = { lines: [`docs queue waits: ${e.message}`], results: [{ status: "waits", kind: e.kind }] }
+        }
+        const ci = res.results.some((r) => r.status === "waits" && r.kind === "ci")
+        if (!watch || !ci || Date.now() + T.poll * 1000 > deadline) break
+        log(`waiting ${T.poll} s for CI`)
+        await sleep(T.poll)
+    }
+    const verdict = verdictOf(res.results)
+    for (const l of [...res.lines, `LAND=${verdict}`]) {
+        log(l)
+        process.stdout.write(l + "\n")
+    }
+    return { green: 0, red: 2, unverified: 3 }[verdict]
+}
+
+// land --docs-drop <N> [-C <dir>]: takes the entry of PR N out of the docs queue of the checkout <dir>, under the main-branch
+// lock — for an entry held back that no flush and no rerun of its state file can put right. Its ticket is not marked done:
+// that is the orchestrator's, by a documents PR of its own. Exit 1 — no such entry, or it is in a documents PR already
+// pushed (that PR decides: merged, it closes the ticket; closed, the entry is back in the queue).
+async function dropOne(argv) {
+    let dir = process.cwd()
+    let n = null
+    for (let i = 0; i < argv.length; i++) {
+        if (argv[i] === "--docs-drop" && /^[1-9]\d*$/.test(argv[i + 1] || "")) n = Number(argv[++i])
+        else if (argv[i] === "-C" && argv[i + 1]) dir = argv[++i]
+        else fail("usage: land --docs-drop <N> [-C <dir>]")
+    }
+    if (n === null) fail("usage: land --docs-drop <N> [-C <dir>]")
+    dir = path.resolve(dir)
+    const qf = docsQueueFile(dir)
+    if (!qf) fail(`--docs-drop: the gate registry has no key for ${dir} (hooks/gate-resolve.mjs --which): it has no docs queue`)
+    const peek = readQueue(qf)
+    if (!peek || !peek.prs.some((p) => p.number === n)) fail(`--docs-drop: #${n} is not in the docs queue ${qf}`)
+    logFile = qf.replace(/\.json$/, "") + ".log"
+    log(`land --docs-drop ${n} ${dir}`)
+    let line = null
+    let refused = null
+    await underLock(peek, async () => {
+        const q = readQueue(qf)
+        const p = q && q.prs.find((x) => x.number === n)
+        if (!p) return (refused = `--docs-drop: #${n} is not in the docs queue ${qf}`)
+        const d = q.docs.find((x) => x.prs.includes(n))
+        if (d && d.pr) return (refused = `--docs-drop: #${n} is in documents PR #${d.pr}: once it is merged the ticket is done; closed, the entry is back in the queue`)
+        q.prs = q.prs.filter((x) => x.number !== n)
+        if (d) d.prs = d.prs.filter((x) => x !== n)
+        q.docs = q.docs.filter((x) => x.prs.length)
+        save(qf, q)
+        line = `docs queue: dropped #${n} (${p.epic} ${p.ticket}): its ticket is not marked done${p.held ? ` (it was held: ${p.held.reason})` : ""}; pending ${q.prs.length}`
+        log(line)
+    })
+    if (refused) {
+        log(refused)
+        fail(refused)
+    }
+    process.stdout.write(line + "\n")
+    return 0
 }
 
 const waitingForCi = (st) => [...st.prs, ...st.docs].some((x) => x.result && x.result.status === "waits" && x.result.kind === "ci")
@@ -1676,10 +2048,16 @@ async function main() {
     const argv = process.argv.slice(2)
     if (argv.includes("--check")) return checkOne(argv)
     if (argv.includes("--verification")) return verificationOne(argv)
+    if (argv.includes("--docs-flush")) return flushOne(argv)
+    if (argv.includes("--docs-drop")) return dropOne(argv)
     const watch = argv.includes("--watch")
     const story = argv.includes("--epic-story")
-    const files = argv.filter((a) => a !== "--watch" && a !== "--epic-story")
-    if (files.length !== 1 || files[0].startsWith("-") || (watch && story)) fail("usage: land <state.json> [--watch] | land <state.json> --epic-story | land --check <N> [-C <dir>] | land --verification <N> [-C <dir>]")
+    // --docs now: the documents PR of this run's merges in this run, as before the docs queue (a main fix, an urgent ticket)
+    const at = argv.indexOf("--docs")
+    const docsNow = at >= 0 && argv[at + 1] === "now"
+    const files = argv.filter((a, i) => a !== "--watch" && a !== "--epic-story" && !(docsNow && (i === at || i === at + 1)))
+    if (files.length !== 1 || files[0].startsWith("-") || (watch && story) || (story && docsNow))
+        fail("usage: land <state.json> [--watch] [--docs now] | land <state.json> --epic-story | land --docs-flush [-C <dir>] [--watch] | land --docs-drop <N> [-C <dir>] | land --check <N> [-C <dir>] | land --verification <N> [-C <dir>]")
     const file = path.resolve(files[0])
     const st = load(file)
     if (story) {
@@ -1694,12 +2072,18 @@ async function main() {
     }
     logFile = file.replace(/\.json$/, "") + ".log"
     const started = now()
-    log(`land ${file}${watch ? " --watch" : ""}`)
+    log(`land ${file}${watch ? " --watch" : ""}${docsNow ? " --docs now" : ""}`)
     ciCheckAgrees(file, st)
+    // the docs queue of the machine, unless --docs now, Silent mode (no documents PR at all) or a checkout the gate registry
+    // has no key for (no place for a queue: the documents PR opens in this run, as before)
+    const qf = docsNow || st.tickets_root === null ? null : docsQueueFile(st.repo)
+    const noQueue = !docsNow && st.tickets_root !== null && !qf ? `docs queue: the gate registry has no key for ${st.repo}, the documents PR opens now` : null
     const deadline = Date.now() + T.watch * 1000
     const madeThisRun = { done: false }
+    let queued = { lines: [], results: [] }
+    let flushed = { lines: [], results: [] }
     for (;;) {
-        // a pass: the code PRs in order, then the documents PR once no code PR still waits for CI
+        // a pass: the code PRs in order, then the documents (queued, or the documents PR) once no code PR still waits for CI
         try {
             git(["fetch", "-q", st.remote || "origin", `+refs/heads/${st.branch}:refs/remotes/${st.remote || "origin"}/${st.branch}`], st.repo)
         } catch (e) {
@@ -1707,8 +2091,24 @@ async function main() {
         }
         for (const pr of st.prs) await landPr(file, st, pr)
         const last = !watch || Date.now() + T.poll * 1000 > deadline
-        if (!st.prs.some((p) => p.result.status === "waits" && p.result.kind === "ci") || last) await landDocs(file, st, madeThisRun)
-        if (!watch || !waitingForCi(st) || last) break
+        if (!st.prs.some((p) => p.result.status === "waits" && p.result.kind === "ci") || last) {
+            if (!qf) await landDocs(file, st, madeThisRun)
+            else {
+                // a documents PR a run with --docs now (or before the docs queue) left in the state file goes on as it was
+                await driveDocs(file, st)
+                queued = await queueDocs(file, st, qf)
+                // --watch flushes the queue once its oldest entry is an hour old, and drives on the documents PR it opened
+                if (watch && (flushDue(qf) || flushed.results.some((r) => r.status === "waits")))
+                    try {
+                        flushed = await flushDocs(qf)
+                    } catch (e) {
+                        if (!(e instanceof Wait)) throw e
+                        flushed = { lines: [`docs queue waits: ${e.message}`], results: [{ status: "waits", kind: e.kind }] }
+                    }
+            }
+        }
+        const flushCi = flushed.results.some((r) => r.status === "waits" && r.kind === "ci")
+        if (!watch || !(waitingForCi(st) || flushCi) || last) break
         log(`waiting ${T.poll} s for CI`)
         await sleep(T.poll)
     }
@@ -1729,6 +2129,9 @@ async function main() {
         const name = d.pr ? `#${d.pr}` : `documents ${d.branch}`
         lines.push(d.result.status === "merged" ? `${name} merged ${d.result.sha}` : `${name} waits: ${d.result.reason}`)
     }
+    // the docs queue: what this run queued, and the flush --watch made
+    if (noQueue) lines.push(noQueue)
+    lines.push(...queued.lines, ...flushed.lines)
     // no documents PR: the extra files go into the tickets folder outside the repository
     const outside = filesOutside(st)
     lines.push(...outside.lines)
@@ -1738,7 +2141,9 @@ async function main() {
     if (ciCheckNote) lines.push(ciCheckNote)
     const all = [...st.prs.map((p) => p.result), ...st.docs.map((d) => d.result).filter((r) => r && r.status !== "empty")]
     if (outside.kind) all.push({ status: "waits", kind: outside.kind })
-    const verdict = all.every((r) => r.status === "merged") ? "green" : all.some((r) => r.kind === "red") ? "red" : "unverified"
+    // a queued PR is done for this run; one that could not be queued, and the flush of --watch, count
+    all.push(...queued.results, ...flushed.results)
+    const verdict = verdictOf(all)
     st.runs.push({ started, ended: now(), land: verdict })
     save(file, st)
     for (const l of [...lines, `LAND=${verdict}`]) {

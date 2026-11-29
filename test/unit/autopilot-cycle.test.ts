@@ -114,6 +114,41 @@ describe('the Autopilot cycle', () => {
     expect(finished.effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'send-wave' }])
   })
 
+  // worfy-dev-speed 04: land queues the `ticket done` of a merged PR, so the main branch says claimed until the flush.
+  it('a claimed Ticket whose done mark waits in the docs queue (donePending) finishes the Wave, and its dependant is the next one', () => {
+    const pending: Ticket = { ...t(2, 'work'), donePending: 41 }
+    const finished = run([ok([t(1, 'done'), pending, t(3, 'open', [1, 2])])], inWave1())
+    expect(finished.effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'send-wave' }])
+    expect(finished.state.phase).toBe('sending')
+    // with continuations on, the same: it is neither continued nor set aside
+    const ladder = run([ok([t(1, 'done'), pending, t(3, 'open', [1, 2])])], { ...inWave1(), maxContinuations: MAX_CONTINUATIONS })
+    expect(ladder.effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'send-wave' }])
+  })
+
+  it('nothing ready while a done mark of the Epic waits in the docs queue: the run waits for the flush, not no-ready-wave', () => {
+    const pending: Ticket = { ...t(2, 'work'), donePending: 41 }
+    const settling = run([ok([t(1, 'done'), pending])], inWave1())
+    expect(settling.effects).toEqual([])
+    expect(settling.state.phase).toBe('settling')
+    expect(settling.state.holding ?? []).toEqual([])
+    // the documents PR merged: 02 done, the Wave finishes, nothing is ready now
+    const flushed = run([{ type: 'workflow', tickets: [t(1, 'done'), t(2, 'done')] }], settling.state)
+    expect(flushed.effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'stopped', reason: 'no-ready-wave' }])
+    // the flush never lands: the settle time-out stops the run, with the Wave unfinished
+    expect(run([{ type: 'settle-timeout' }], settling.state).effects).toEqual([{ kind: 'stopped', reason: 'wave-unfinished' }])
+    // a done mark of another Epic in the queue does not hold this run
+    const other: Ticket = { ...t(5, 'work', [], 'other'), donePending: 42 }
+    expect(run([ok([t(1, 'done'), t(2, 'done'), other])], inWave1()).effects).toEqual([{ kind: 'wave-finished', wave: 1, tickets: [1, 2] }, { kind: 'stopped', reason: 'no-ready-wave' }])
+  })
+
+  it('a graceful Stop does not count a Ticket whose done mark waits in the docs queue as in work', () => {
+    const pending: Ticket = { ...t(2, 'work'), donePending: 41 }
+    expect(run([{ type: 'graceful-stop', tickets: [t(1, 'work'), pending, t(3, 'open', [1, 2])] }], inWave1()).effects).toEqual([{ kind: 'stopping', wave: 1, tickets: [1, 2], inWork: [1] }])
+    const sending = run([{ type: 'start', tickets: OPEN }]).state
+    const flagged = run([{ type: 'graceful-stop', tickets: [t(1, 'work'), pending, t(3, 'open', [1, 2])] }], sending)
+    expect(flagged.state.inWork).toEqual([1])
+  })
+
   it('a start takes an interrupted Ticket whose worktree branch could not be read (audit 204)', () => {
     const unread: Ticket = { ...t(1, 'open'), unreadBranch: 'demo/01' }
     expect(run([{ type: 'start', tickets: [unread, t(2, 'open', [1])], resume: [1] }]).effects).toEqual([{ kind: 'send-wave' }])

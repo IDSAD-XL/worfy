@@ -71,6 +71,12 @@ export const epicStatusTicketSchema = z.object({
   waits: z.string().nullable().optional(),
   /** The number of the `PR: #N` line; null for a number that does not read (`PR: #0`), as for no line. */
   pr: z.number().int().positive().nullable().optional().catch(null),
+  /**
+   * The number of the merged PR whose `ticket done` waits in the docs queue of the Harness's `land` (worfy-dev-speed
+   * ticket 04): the main branch still says claimed until the queue is flushed. Absent for any other Ticket and from an
+   * older Harness.
+   */
+  donePending: z.number().int().positive().nullable().optional().catch(null),
   blockedRaw: z.string().nullable(),
   blockedNums: z.array(z.number().int().nonnegative()),
   blockedParsed: z.boolean(),
