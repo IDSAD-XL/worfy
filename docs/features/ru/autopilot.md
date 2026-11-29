@@ -1,6 +1,6 @@
 # Autopilot
 
-> Перевод [английской версии](../autopilot.md), commit `b82c4d25`.
+> Перевод [английской версии](../autopilot.md), commit `same-pr`.
 
 Autopilot ведёт Wave-ы одного Epic-а одну за другой, без человека у Orchestrator-а. Он отправляет Wave, ждёт её конца,
 отправляет следующую готовую Wave и останавливается, когда готовой Wave нет или что-то пошло не так. Один такой проход
@@ -173,8 +173,14 @@ tooltip «⋯». Идущую очередь меняет только чело�
   или обновления в Codex окно показывает шаг «Approve the Harness hooks in Codex» с этими инструкциями и кнопкой
   «Check again» в окнах, открытых в этот момент (окно, открытое позже, его не показывает). Пока проверка не найдёт их
   одобренными, строка Codex в popover-е chip-а версии в footer-е говорит «Codex: approve hooks», у chip-а янтарная точка,
-и клик по этой строке снова открывает шаг ([Harness, Installing from the app](harness.md#installing-from-the-app)). Run на Claude Code не
-  проверяется.
+и клик по этой строке снова открывает шаг ([Harness, Installing from the app](harness.md#installing-from-the-app)). На
+  Orchestrator-е Claude Code worfy в те же моменты спрашивает, запускаются ли hook-и той копии Harness, которую он даёт
+  Session: он запускает Claude Code с этой копией и без сообщения, поэтому модель не вызывается, и читает список hook-ов
+  Claude Code. Hook-и PreToolUse и Stop plugin-а `worfy` должны быть в списке и не выключены (их выключает настройка
+  `disableAllHooks`). Пока это не так или Claude Code не отвечает за 15 секунд, run получает отказ «Autopilot did not
+  start: the Harness hooks do not run in Claude Code.» и причину после него, например «Claude Code lists no PreToolUse
+  hook of the plugin worfy.», когда его `hooks/hooks.json` — не JSON. Со старым Harness в `~/.claude` run не проверяется
+  ([Harness, Plugin](harness.md#plugin)).
 - Запрос разрешения, вопрос с вариантами ответа и `session.ask` от Card сразу получают отказ: отвечать некому. Approval,
   о котором Codex всё же спрашивает, получает `decline`. Каждый отказ идёт в journal. Если Claude Code назвал причину
   запроса разрешения, модель получает эту причину и может изменить команду.
@@ -256,7 +262,10 @@ Codex, показывают прогноз по тем же образцам Cod
 
 Каждый run пишет journal: один текстовый файл, в каждой строке один объект JSON. Это запись того, что произошло: каждая
 Wave с отправленным текстом, пропущенные Ticket-ы, изменения статуса Ticket-ов, диалоги с отказом, действия человека с
-Session, ожидания, background task-и и причина остановки. Экран [Run history](flight-recorder.md) рисует run по его journal
+Session, ожидания, background task-и, отказы guard hook-а Harness и причина остановки. Run с отказом показывает
+`Guard · N refused` в своём заголовке и блок Guard в [Run history](../flight-recorder.md#the-guard-block): когда, кто, какое
+правило и какая команда, так что владелец видит, что пытался сделать агент и что его остановило.
+Экран [Run history](flight-recorder.md) рисует run по его journal
 и другим источникам. Наблюдатель вне worfy может дописать строку `human-input` через `>>` — для действия, которое видно
 только на экране, например в системном диалоге.
 
@@ -438,6 +447,7 @@ run-а — время старта в UTC и шесть шестнадцатер
 | `retry-refused` | Auto-continue включён, а turn с ошибкой не повторяется. `reason` — `not-transient`, `in-flight` или `cap`; при `in-flight` в `actions` есть каждый вызов без результата (`git push origin main`): команда shell-вызова, как её написала модель, сводка worfy для другого инструмента, секреты заменены на `***`, как в `auto-approval` (`--token ***`). Дальше идут `session-error` и `run-stopped` с `turn-error`. |
 | `session-error` | Session упала. |
 | `refused-dialog` | Unattended Session отказала запросу. Есть Subagent и причина, если они известны, и никогда нет команды. Домашняя папка пишется как `~`. |
+| `guard-deny` | Guard hook Harness отказал вызову инструмента Session run-а или одного из её Subagent-ов. Есть Session, `rule` guard-а, инструмент, `command` в том виде, в каком journal хранит команды (секреты скрыты, домашняя папка как `~`), `refusedAt`, а также Subagent и его Ticket, когда guard их знал. Копируется из log-а отказов Session в конце turn-а, при смене background task-ов и когда run отдаёт Session обратно, только отказы с того момента, как run её взял. |
 | `auto-approval` | Approval policy оценила запрос разрешения в Shadow или On. Есть Session, Subagent, если он известен, Vendor, `mode`, `outcome`, `rule`, инструмент, `targets` и, для команды shell, `command`, обрезанная до 200 символов, с секретами, заменёнными на `***`: значения переменных, опций и ключей JSON с именем секрета, пароли в URL, после `-u` у curl, `-p` у mysql, docker login и sshpass, `password` из `.netrc`, заголовки с именем секрета и известные формы token-ов. Несколько команд, которые только похожи на них, сохраняют свой текст: `sort --key=2`, сообщение `git commit -m "auth: …"`, слово поиска без кавычек или шаблон grep и rg в кавычках из одних букв (`grep -rn password src/`, `rg "apiKey: string"`) и числовой `docker run -u 1000:1000` до имени образа. В каждом из `targets` секреты заменяются так же (`touch <worktree>/ghp_…` даёт target `<worktree>/***`). Домашняя папка пишется как `~`. |
 | `human-input` | Вмешался человек. `source` — `worfy` или `observer`. |
 | `background-tasks` | Изменился набор живых background task-ов. |

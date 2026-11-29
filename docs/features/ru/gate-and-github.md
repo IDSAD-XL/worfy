@@ -1,6 +1,6 @@
 # Gate и GitHub
 
-> Перевод [английской версии](../gate-and-github.md), commit `5d1efe69`.
+> Перевод [английской версии](../gate-and-github.md), commit `same-pr`.
 
 Шесть Feature. **Gate** — проверка, готовы ли изменения в worktree. **Gate full** — полная форма этой проверки и случаи,
 когда она нужна. **Failure records** — то, что red run Gate оставляет о каждом упавшем test-е или шаге, и команда, которая это
@@ -213,6 +213,45 @@ commit, PR, который сломал ветку, когда run законч�
 первом проходе, который находит новейший вердикт зелёным, и тогда вливается следующий PR. Каждое чтение обновляет метку
 `main-red-<key>.json`, описанную выше.
 
+**Draft-ы и пути проверки.** `land` никогда не вливает draft PR: такой PR ждёт с причиной `draft`. PR, который меняет путь
+проверки (файл, который судит работу, например workflow CI, файл Quarantine или hook Harness; список — `verification.paths`
+Profile-а поверх значений по умолчанию), вливается, только когда trail его Ticket-а называет этот путь. Submodule в папке
+над таким путём тоже считается (`tools` содержит `tools/check-*`), как и любая символическая ссылка, потому что ссылка может
+указывать куда угодно; обычный файл папку не прячет. Ticket — тот, который называет ветка PR, а его trail читается на
+вершине основной ветки, а не в точке, от которой ветку отвели. Поэтому trail, который documents PR расширил уже после
+этого, считается без rebase, а PR, который пишет путь в собственный trail, ничего не выигрывает. Считаются только пункты
+списка trail: обычный абзац ничего не разрешает, и пункт списка с пометкой «только чтение» (`Read only:`) тоже. PR с таким
+путём вне trail ждёт, и причина называет пути; так же ждёт PR, файла Ticket-а которого нет на основной ветке. Два вида PR
+ждут отметки владельца — commit status `owner` success на head PR: PR, ветка которого не называет Ticket и который меняет
+путь проверки, и PR, который добавляет путь проверки в trail Ticket-а. Какие добавленные записи trail считаются, решается
+fail-closed (решение владельца от 2026-11-29): папка (`src/`, `.github/`) и любой glob или фигурные скобки (`**/*.yml`,
+`{src,.github/workflows}/ci.yml`) считаются всегда, что бы они ни могли охватить; обычный путь считается, когда он путь
+проверки или папка над ним (`.github/workflows/ci.yml` и `.claude` считаются, `notes/x.md` — нет). Папка над путём
+считается, потому что более поздний PR, trail которого её называет, мог бы сделать её ссылкой или submodule. Владелец
+пишет отметку кнопкой **Allow verification change** в виде PR ([Pull requests](pr-inbox.md)); `land` её никогда не пишет, а
+отметка на более старом commit-е ничего не значит. Отметка никогда не пропускает путь вне trail собственного Ticket-а PR.
+`land --verification <N>` печатает одной строкой JSON, к чему относится отметка PR: его head, его статус `owner`,
+расширения trail и нужна ли ему отметка. Он не запускает `git fetch` и ничего не пишет: читает checkout как есть, а про
+head, которого в нём нет, отвечает, что тот ещё неизвестен. Строка `land` о влитом PR называет его пути проверки, как и
+строка о PR, который добавляет путь в trail. Guard hook отказывает Subagent-у в правке такого пути по тому же правилу ещё
+до того, как появится PR ([hooks](skills-agents-and-hooks.md)). Итоговая проверка CI — `workflow.ci_check` Profile-а, и
+state file, который называет другую проверку, получает отказ. Когда Profile её не называет, действует проверка из state
+file, и `land` печатает строку, которая об этом говорит. `land --check <N>` отвечает про один PR без state file, по
+Profile-у: exit 0, когда PR готов, 1, когда он ждёт (причина одной строкой), 2, когда `land` не может сказать. Без
+`workflow.ci_check` в Profile-е он всегда отвечает 2.
+
+**Merge только через `land`.** Правила выше действуют, только когда merge идёт через `land`, поэтому guard hook Harness
+отказывает любому другому способу, которым агент делает merge, в любом режиме разрешений и для каждой Session, включая
+главную ([ADR-0115](../../adr/0115-harness-guarantees-in-hook-and-land.md)). `gh pr merge <N>` агента проходит, только
+когда `land --check <N>` отвечает, что PR готов; PR, который ждёт, получает отказ со строкой `land`, и `land`, который не
+ответил вовремя, тоже даёт отказ: для merge guard при сбое отказывает (fail-closed). `gh pr merge --admin` и `--auto`,
+merge через REST API или GraphQL, push в основную ветку или её удаление и force push без lease получают отказ всегда, как
+и собственная запись агентом commit status-ов `review`, `check/*`, `deploy` и `owner`: первые три пишет `ticket mark`
+главной Session, а `owner` пишет только worfy, по клику владельца. `land` запускает свой `gh pr merge` из node, и этого не
+видит ни один hook. Защита ветки на GitHub не меняется: обязательна только `ci-ok`, и администратор репозитория в
+экстренном случае по-прежнему может сделать push в обход неё. Скрипт, который сам запускает `gh`, проходит guard: тот
+читает команду по её словам. Полный список и его rule id — на странице [Hooks](skills-agents-and-hooks.md#hooks).
+
 **Замок e2e.** Если в Profile-е есть `workflow.e2e_lock`, `wave-gate`, skills и правила Project-а берут эту папку как замок на каждый
 локальный run e2e и Gate full. Сам Gate его не берёт, поэтому голый `node gate.mjs full` ничего не держит, и job-ы CI его не используют. Замок
 старше 30 минут считается брошенным, и его владелец обновляет его каждые 5 минут. Файл внутри может называть PR этого run-а. Пока замок
@@ -284,12 +323,20 @@ CI на GitHub запускает те же виды проверок на Linux
 | Поля «Gate fast» и «Gate full» | `src/renderer/projects/ConnectProject.tsx` |
 | Замок e2e, как его читает Stage | `src/main/workflow/stages.ts`, `src/shared/workflow/pipeline.ts` |
 | Запись registry для Demo project | `src/main/getting-started/demo-template.ts` |
+| Merge готовых PR: draft-ы, пути проверки, `land --check`, `land --verification` | `harness/bin/land` |
+| Список путей проверки и trail Ticket-а, общие для `land` и guard-а | `harness/lib/verification-paths.cjs`, `harness/lib/ticket-trail.cjs` |
+| Merge только через `land`: раздел merge в guard-е | `harness/hooks/guard.mjs` |
+| Отметка владельца: Allow verification change и её единственная запись | `src/renderer/pr-inbox/VerificationChange.tsx`, `src/main/github/owner-mark.ts` |
 
 **Главные test-ы.**
 
 - `harness/bin/tests/wave-gate.test.sh`, `harness/bin/tests/wave-gate-screen.test.sh`, `harness/bin/tests/wave-gate-lock.test.sh`:
   run над набором, заблокированный экран и замок.
 - `test/contract/gate-queue.test.ts`: какой PR ждёт, и чтение очереди.
+- `harness/bin/tests/land-verification.test.sh`: draft-ы, пути проверки против trail на вершине основной ветки, отметка
+  владельца, `land --check` и `land --verification`.
+- `harness/hooks/tests/guard-merge.test.sh`: правила merge в guard-е; `test/unit/owner-mark.test.ts` и
+  `test/unit/pr-inbox-verification.test.tsx`: отметка владельца.
 
 ## Failure records
 
@@ -487,6 +534,7 @@ Chip-ы на Node-ах workflow. Ticket показывает их как под�
 | `in %TEMP%` | Ticket, Session | Worktree лежит во временной папке Windows. В tooltip предупреждение и путь. |
 | `3 open threads`, `1 open thread` | Ticket | Нити review в PR Ticket-а, которые ждут ответа пользователя, из [PR inbox](pr-inbox.md). |
 | `changes requested` | Ticket | У PR Ticket-а решение review `CHANGES_REQUESTED`, из PR inbox. |
+| `1/2 approvals`, `1/? approvals` | Ticket | PR Ticket-а открыт, и ему не хватает approvals, которых требует его базовая ветка, из PR inbox. Пропадает, когда GitHub одобрит PR. |
 
 Tooltip chip-а Gate добавляет путь к worktree, а tooltip строки Ticket-а сводит все её chip-ы. У Ticket-а с PR есть ещё действие **Open PR**,
 которое открывает адрес в браузере. Адрес, который не является страницей на `https://github.com/`, делает кнопку неактивной, и её
@@ -568,6 +616,11 @@ Click открывает вид Pull requests на первом ждущем PR,
 **Waits: N answers на доске Pipeline.** У карточки на Human review, в PR которой есть такие нити, под `Waits: team` есть
 строка `Waits: 2 answers` (`Waits: 1 answer`), сумма по PR Ticket-а над несколькими репозиториями. На любом другом Stage и
 без ждущих нитей такой строки у карточки нет.
+
+**Approvals.** Пока PR Ticket-а открыт и ему не хватает approvals (GitHub его не одобрил), у карточки Ticket-а есть chip
+approvals из [PR inbox](pr-inbox.md), `1/2 approvals`, на отдельной строке под chip-ами review: рядом с «changes
+requested» пара была бы шире карточки. Ticket над несколькими репозиториями показывает свой первый PR, которому не хватает
+approvals, и tooltip его называет. На доске Pipeline у карточки на Human review написано `Waits: team · 1/2 approvals`.
 
 **Ничего не пишется.** Badges только читают. Для них worfy не запускает никаких команд gh, кроме `gh pr list` и
 `gh auth token -u <account>`, и ничего не меняет на GitHub, в Project-е и в состоянии Gate.

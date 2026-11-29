@@ -137,6 +137,26 @@ Policy видит только те запросы, которые агент з
 без вопроса, поэтому Auto-approval не делает run опаснее, чем `bypassPermissions`: он только говорит «да» части того, что
 раньше получало «нет». Решение и его причины записаны в [ADR-0098](../../adr/0098-approval-policy.md).
 
+**Hard deny держится и без запроса.** Guard hook Harness, который Claude Code и Codex запускают на каждый вызов
+инструмента в любом permission mode, отказывает в записи и удалении в тех же областях, с теми же id: секреты и
+настройки домашней папки, `%APPDATA%`, папка данных worfy и Harness home, а также в прямой записи в `.git/hooks/` или
+`.git/config`, в команде, которая меняет настройки ОС, и в скачанном скрипте, который запускает shell. Поэтому они
+держатся в `bypassPermissions` и в Full access Codex-а, где policy не видит запроса
+([ADR-0115](../../adr/0115-harness-guarantees-in-hook-and-land.md)). Кого и как останавливают:
+
+| Session | Запись в защищённую область |
+|---|---|
+| Без человека: run Autopilot, любая unattended Session, которую запускает worfy (`WORFY_UNATTENDED=1`) | Отказ |
+| Любая Session Codex, ручная тоже | Отказ: Codex не принимает вопрос от hook-а |
+| Ручная Session Claude Code, в worfy или в терминале | Claude Code спрашивает человека, даже в `bypassPermissions` |
+
+От policy отличаются три вещи. Guard не отказывает в чтении, потому что агенты читают правила Harness; policy
+по-прежнему отказывает в чтении секрета там, где видит запрос. Память и планы Claude Code, папки Card-ов и собственный
+`TMPDIR` Session для guard-а остаются открытыми. И правила, которые зависят от root-ов run-а (`chmod` вне их, отправка
+файла извне, другие Session-ы и worktree), остаются за policy, которая знает root-ы. Contract test держит оба списка
+равными. Guard читает команду по её словам: скрипт, который сам пишет файл, проходит. Полный список — на странице
+[Hooks](skills-agents-and-hooks.md#hooks).
+
 ### Implementation
 
 #### Модули
@@ -158,4 +178,6 @@ Policy видит только те запросы, которые агент з
 | `test/contract/auto-approve-claude.test.ts` | Auto-approval unattended Session Claude Code: Off без изменений байт в байт, Shadow, On, переключение во время run-а, окружение run-а, policy, которая не стартует или бросает исключение, запрос background task-а в park, Stop во время park. |
 | `test/contract/auto-approve-codex.test.ts` | То же на Codex поверх fake app-server: Off, Shadow, On, переменные, закреплённые в shell Codex-а, и `include_only` владельца, который может их отбросить, обёртка login shell, запрос, закрытый во время оценки, park и его концы, изменение файла с `grantRoot`. |
 | `test/contract/auto-approve-setting.test.ts` | Mode в `app-settings.json`: по Project-ам, мусор читается как Off, запись только через свой канал, правка, сделанная вне worfy, Linked machine, debugging port и inspector. |
+| `test/contract/guard-policy-parity.test.ts` | Защищённые области и rule id guard-а Harness равны областям и id policy на Linux, macOS и Windows, а таблица команд получает от обоих одно и то же hard-решение. |
+| `harness/hooks/tests/guard-areas.test.sh` | Защищённые области guard-а в каждом permission mode: отказы, вопрос в ручной Session, что остаётся открытым. |
 | `test/e2e/auto-approve.spec.ts` | Собранное приложение под debugging port Playwright: меню Modes показывает действующий Off с причиной, сохранённый mode читается на старте, ничего не пишется. |
