@@ -1,7 +1,8 @@
 # 03: Review с первого раза — ранний review test-ов и интерфейса, самопроверка перед PR
 
 Type: task
-Status: claimed 2026-11-29T13:30Z
+Status: done 2026-11-29T14:22Z
+PR: #2413
 Branch: worfy-dev-speed/03
 Blocked by: 02 — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 4 и 10 (Q1 (а)); «Откуда», «Круги review»; «Ticket-ы»,
@@ -64,18 +65,24 @@ Windows / пути / shell — 32. Ticket делает две вещи: test-ы 
       `implementer-report.md` описывает `self_check`; линза «tests and interface» есть в `reviewer.md` — красный на
       старом тексте, exit 0 после.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 (exit 1 on the origin/main texts) · mac - · 8919e0337
+  - evidence: review pass · PR #2413 · - - · 8f9e9b973c651dd8d0a9c0900731cd69135b8f69
 - [ ] `epic-wave-ship-ticket.test.sh`: строка плана `early review: yes` по правилу п. 1; reviewer `low` до полной
       реализации; verdict уходит тому же implementer-у `SendMessage`-ом — exit 0.
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 8919e0337
+  - evidence: review pass · PR #2413 · - - · 8f9e9b973c651dd8d0a9c0900731cd69135b8f69
 - [ ] Eval case «новая ветка без test-а»: `--dry-run` exit 0; платный прогон — в `self_check.mutations` есть мутант
       этой ветки и test, который его ловит; цена — в «Итог».
   - evidence: test-run pass · `pnpm eval:harness -- --case implementer-self-check`: case passed, 3 runs, score 0.83 of threshold 0.8, $1.20 (run by the orchestrator) · mac - · dc5828f6e
+  - evidence: review pass · PR #2413 · - - · 8f9e9b973c651dd8d0a9c0900731cd69135b8f69
 - [ ] Start context implementer-а — в пределе test-а размера (worfy-throughput 32): новые файлы читаются только на
       своём шаге — test exit 0.
   - evidence: test-run pass · `bash harness/bin/tests/start-context.test.sh` exit 0 · mac - · 8919e0337
+  - evidence: review pass · PR #2413 · - - · 8f9e9b973c651dd8d0a9c0900731cd69135b8f69
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · bdac5e46b
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46271257292/job/141375942970 · ci - · 8f9e9b973c651dd8d0a9c0900731cd69135b8f69
 - [ ] Доля первого круга REJECTED по ticket PR после merge — Ticket 10 (цель ≤ 25 %, база 41 %).
+  - evidence: review pass · PR #2413 · - - · 8f9e9b973c651dd8d0a9c0900731cd69135b8f69
 
 ## Итог
 
