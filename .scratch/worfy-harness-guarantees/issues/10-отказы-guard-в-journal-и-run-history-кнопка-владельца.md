@@ -104,6 +104,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Набросок функц�
   - evidence: gate pass · `gate fast` exit 0 · mac - · a7ff48d933f4d5687714f94b8069ea58938ab7ab
   - evidence: gate pass · `gate fast` exit 0 · mac - · e607c3177b589bfed09aff7bb200ca6391b27805
   - evidence: gate pass · `gate fast` exit 0 · mac - · d5c45c68dd53292fd5263b678b23670ea5ce4328
+  - evidence: gate pass · `gate fast` exit 0 · mac - · e1b06dad7e3038d54b84e68d04ec2191489e76eb
 
 ## Итог
 
