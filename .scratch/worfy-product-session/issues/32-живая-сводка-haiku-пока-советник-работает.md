@@ -99,7 +99,8 @@ Live summary (термин в `CONTEXT.md`).
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 (711 files passed) · mac - · 201790dd92bfe3a72265b6f562ec26313b93360b
   - evidence: gate pass · `gate fast` exit 0 · mac - · 201790dd92bfe3a72265b6f562ec26313b93360b
   - evidence: gate pass · `gate fast` exit 0 (round 2) · mac - · 91e2e02a692c884fc312471eb42d852c45aac087
-- [ ] вручную: владелец смотрит живую сводку в чате Product Session в Mac Stable (настоящий Haiku).
+- [ ] (вручную) Владелец смотрит живую сводку в чате Product Session в Mac Stable (настоящий Haiku).
+  - needs: mac stable
 
 Шаги приёмки владельца — из `.scratch/owner-acceptance-guides.md` (перенесены 2026-11-24, `worfy-acceptance` 08): подготовка Orchestrator-а — пункты без метки, шаги владельца — пункты с меткой, по одному на шаг.
 
@@ -168,3 +169,7 @@ Live summary (термин в `CONTEXT.md`).
   `test/unit/settings-sessions.test.tsx`, `test/e2e/product-session.spec.ts`,
   `test/fixtures/agent-scripts/narrator.jsonl`
 - `docs/features/product-session.md`, `docs/features/sessions.md`, `CONTEXT.md` (термин Live summary)
+
+## Итог
+
+- Пункт 5 «Готово, когда» — pending evidence, PR #1743 merged: исполнительский пункт без строки Evidence, взгляда владельца не требует (worfy-dev-speed 08, 2026-11-29).

@@ -180,3 +180,5 @@ backticks. Теперь у каждого снимка своя строка, ga
 заменено словами «второй проект»):
 [светлая, Tree](../evidence/21-mind-map-light.png) · [тёмная, Tree](../evidence/21-mind-map-dark.png) ·
 [тёмная, Graph](../evidence/21-mind-map-dark-graph.png) · [прототип](../evidence/21-prototype-dark.png).
+
+- Пункт 5 «Готово, когда» — pending evidence, PR #1696 merged: исполнительский пункт без строки Evidence, взгляда владельца не требует (worfy-dev-speed 08, 2026-11-29).

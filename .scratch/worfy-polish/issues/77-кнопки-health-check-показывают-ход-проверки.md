@@ -144,3 +144,5 @@ Test-ы: `test/unit/settings-health.test.tsx`, блок «a pressed button shows
 действие main (8 случаев), время долгого действия на fake timers, Show log, Move…, Copy; e2e
 `test/e2e/settings-health.spec.ts` — шаг с Install, пока диалог main ждёт ответа test-а (без ожидания по часам), и снимок
 обеих тем `test-results/e2e/snapshots/settings-health-running/` (в репозиторий не кладётся).
+
+- Пункт 4 «Готово, когда» — pending evidence, PR #1739 merged: исполнительский пункт без строки Evidence, взгляда владельца не требует (worfy-dev-speed 08, 2026-11-29).

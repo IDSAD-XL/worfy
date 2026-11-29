@@ -150,3 +150,5 @@ Source: владелец 2026-11-09, дословно: «возможность 
 - `docs/features/product-session.md`
 
 ## Итог
+
+- Пункт 4 «Готово, когда» — pending evidence, PR #1740 merged: исполнительский пункт без строки Evidence, взгляда владельца не требует (worfy-dev-speed 08, 2026-11-29).
