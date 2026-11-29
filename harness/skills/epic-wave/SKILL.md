@@ -388,15 +388,6 @@ owner answers, the ticket is claimed again and goes on in the wave. A ticket who
 People in the Pipeline (`human-review`, `awaiting-merge`, section 0) stays `claimed`: this rule
 does not cover it.
 
-**A manual item that waits only for the owner's look does not block the ticket.** A manual item
-whose `needs:` line names a Stable copy (`mac stable`, `windows stable`), with no other open item
-in the ticket, is no stop for the owner: the ticket gets `done` after its merge, like any other.
-The orchestrator's own steps that prepare the owner's look (open a screen, switch a theme) go
-with the item, and a failed item whose rework ticket exists is that ticket's: neither counts as
-another open item. The item stays `[ ]` until an `owner-check` line ticks it, and the weekly Card
-(section 5) brings it to the owner. Still `blocked`: a question only the owner decides (money,
-deleted data, an irreversible step) and an item without which the next ticket cannot start.
-
 **Where the owner-stop status is written.** worfy reads the main branch with the committed ticket
 branch of each worktree laid over it, and a branch never undoes `blocked` or `done` of the main
 branch. So:
@@ -417,6 +408,15 @@ branch. So:
   orchestrator sets them again on the new head (section 4, "Checks before merge").
 - Silent mode (section 0): `ticket block` and `ticket claim` from any directory are enough; the
   status goes straight into the Workflow folder, with no commit.
+
+**A manual item that waits only for the owner's look does not block the ticket.** A manual item
+whose `needs:` line names a Stable copy (`mac stable`, `windows stable`), with no other open item
+in the ticket, is no stop for the owner: the ticket gets `done` after its merge, like any other.
+The orchestrator's own steps that prepare the owner's look (open a screen, switch a theme) go
+with the item, and a failed item whose rework ticket exists is that ticket's: neither counts as
+another open item. The item stays `[ ]` until an `owner-check` line ticks it, and the weekly Card
+(section 5) brings it to the owner. Still `blocked`: a question only the owner decides (money,
+deleted data, an irreversible step) and an item without which the next ticket cannot start.
 
 Agent `worfy:implementer` (`subagent_type: "worfy:implementer"`), name `impl-<NN>`, in the
 background: steps `F workflow.implementer_steps` of the skill `F workflow.ticket_skill` up to the
