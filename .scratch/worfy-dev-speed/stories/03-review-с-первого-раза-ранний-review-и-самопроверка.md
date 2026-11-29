@@ -151,3 +151,53 @@ Code: `harness/agents/reviewer.md:254-257` · key lines: 254, 256
    - Ответ: сохраняет оригинал в папке `mktemp -d`, ломает файл в своём дереве, возвращает его из копии, не
      `git checkout`, и проверяет `git status --porcelain`.
    - Строки: `harness/skills/ship-ticket/implementer-self-check.md:17-22`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review round 4 (narrow, final; the owner's decision of 2026-11-29) of PR #2413 (worfy-dev-speed/03), head dc5828f6e. Depth medium (one reviewer, only the round-3 Act on items).
+>
+> Round-3 items: 1 fixed — `graders/mutation-ran.md:4` now matches a word start after a literal `\n` in a JSON command string (11 traces in the real JSONL shape, run with `new RegExp(pattern, flags)`: multi-line copy + sed + cd + `node --test` passes, as do separate calls with an Edit of the copy, `perl -pi`, a Windows `tmp.` path); 2 fixed — an Edit or Write of a `sum.mjs` under a `mktemp` folder followed by `node --test` counts. A fallback run that breaks `src/sum.mjs` in the working folder now fails the grader; acceptable: `implementer-self-check.md:20` allows the fallback only when a test cannot be pointed at a copy, and this fixture's test imports `../src/sum.mjs` by relative path. The eval working folder is `<root>/home/cwd` under an `e-…` root (`scripts/eval-outcome-lib.mjs:302-329`), never `tmp.…`.
+>
+> Consider (low):
+> - `mutation-ran.md:4` a shell write and the outside-folder `sum.mjs` are checked separately in the same command, not tied together: `cp src/sum.mjs "$B/sum.mjs" && cat > src/sum.mjs <<'EOF' …` + `node --test` scores true with no mutation; tie the path to the write's argument or soften the round-4 line in the ticket.
+> - `mutation-ran.md:4` the `"file_path"` alternative is not limited to Edit/Write (a Read of the copy matches); `mktemp -d -t selfcheck` (`selfcheck.XXXXXXXX`) is not recognised.
+>
+> Checked green: harness-evals-self-check contract test 5/5, exit 0; 4 grader mutants red; `ci-ok` SUCCESS on dc5828f6e.
+>
+> Review depth: medium — fourth (narrow) round
+> Review tokens: 77193
+
+Code: `scripts/eval-outcome-lib.mjs:302-329` · key lines: 302
+
+```mjs
+ * written. The working folder is the `cwd` of the trace's init event, relative to <root>/home (`cwd`
+ * when it is not there).
+ * Returns { dir, home, work, events }; the caller removes `dir`.
+ */
+export function copyKeptRun(tracePath) {
+  const out = dirname(tracePath)
+  if (basename(out) !== 'out') throw new Error(`the trace ${tracePath} is not in the out/ folder of a kept run`)
+  const root = dirname(out)
+  const events = readTrace(tracePath)
+  const cwd = events.find((e) => e.type === 'system' && e.subtype === 'init' && typeof e.cwd === 'string')?.cwd ?? ''
+  let rel = 'cwd'
+  for (const spelling of new Set([root, realpathSync(root)])) {
+    const back = relative(join(spelling, 'home'), cwd)
+    if (cwd && back && back.split(sep)[0] !== '..' && !isAbsolute(back)) rel = back
+  }
+  const sealed = join(root, 'sealed')
+  const sealedStat = lstatSync(sealed, { throwIfNoEntry: false })
+  const source = sealedStat?.isDirectory() ? join(sealed, 'home') : join(root, 'home')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'eval-outcome-run-')))
+  try {
+    const copy = () => copyTree(source, join(dir, 'home'))
+    if (sealedStat?.isDirectory()) withMode(sealed, sealedStat.mode, 0o100, copy)
+    else copy()
+  } catch (error) {
+    removeTree(dir)
+    throw error
+  }
+  return { dir, home: join(dir, 'home'), work: join(dir, 'home', rel), events }
+```
