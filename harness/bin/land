@@ -109,13 +109,14 @@
 // leave the queue only once that documents PR is merged (or has nothing to commit); a documents PR that was never opened
 // takes the entries queued since; one closed without a merge leaves its entries in the queue (`documents PR #D was closed
 // without a merge: … are back in the docs queue`) and the next flush opens a new branch and a new PR. `--watch` flushes by
-// itself once the oldest entry is LAND_DOCS_AGE_S (3600) old, and drives on the documents PR it opened; the orchestrator
+// itself once the oldest entry is LAND_DOCS_AGE_S (3600) old, and on every pass drives on a documents PR the queue holds
+// open, held entries or not; the orchestrator
 // flushes at the end of a Wave and before it computes the next one (skill epic-wave, sections 1, 4 and 5). bin/epic-status
 // reads the queue: such a ticket is `merged (done pending #N)`, "donePending" in --json. `--docs now` — the documents PR of
 // this run as below (a main fix, an urgent ticket); so does a checkout the gate registry has no key for, with the line
 // `docs queue: the gate registry has no key for <repo>, the documents PR opens now`. An entry whose own documents fail
 // before anything is pushed — its `ticket` call, its Code story, its extra files, an evidence-check finding in one of
-// those files — is held back (prs[].held {reason, kind,
+// those files (its path compared as it is and masked) — is held back (prs[].held {reason, kind,
 // at} in the queue): the flush prints `docs of #N (<epic> NN) held: <reason>`, makes the documents PR of the other
 // entries, and counts the held entry as a wait of its kind; `pending <entries> (<held> held)`. Every flush tries a held
 // entry again, --watch does not flush for one alone, and a run of land on its state file builds it again from that file
@@ -1539,16 +1540,18 @@ function openDocsPr(file, st, d) {
 // The PRs of documents PR d whose files hold every finding of evidence-check (its lines `<file>:<line>: <rule>: <masked>`,
 // file relative to the repository): the ticket <root>/<epic>/issues/<NN>[-…].md, the Code story <root>/<epic>/stories/
 // <NN>-….md, an extra file <root>/<path> of prs[].files. Null when a finding lies in a file of no PR (or none can be read):
-// then the whole documents PR waits.
+// then the whole documents PR waits. evidence-check masks the personal data of a file's path as well (privacy.maskText),
+// so each path is compared as it is and masked.
 function findingOwners(st, d, root, out) {
     const lines = out.split(/\r?\n/).filter((l) => l.trim() && !/^evidence-check: /.test(l))
     if (!lines.length) return null
+    const options = { hostname: os.hostname(), deny: privacy.personal(harnessHome()).deny }
+    const forms = (x) => [...new Set([x, privacy.maskText(x, options)])]
     const mine = (p, file) => {
-        for (const dir of ["issues", "stories"]) {
-            const at = `${root}/${p.epic}/${dir}/${p.ticket}`
-            if (file.startsWith(at) && (file[at.length] === "-" || file.slice(at.length) === ".md")) return true
-        }
-        return Array.isArray(p.files) && p.files.some((f) => `${root}/${f.path}` === file)
+        for (const dir of ["issues", "stories"])
+            for (const at of forms(`${root}/${p.epic}/${dir}/${p.ticket}`))
+                if (file.startsWith(at) && (file[at.length] === "-" || file.slice(at.length) === ".md")) return true
+        return Array.isArray(p.files) && p.files.some((f) => forms(`${root}/${f.path}`).includes(file))
     }
     const owners = new Set()
     for (const l of lines) {
@@ -1735,6 +1738,16 @@ function flushDue(qf) {
         const q = readQueue(qf)
         const free = q ? q.prs.filter((p) => !p.held) : []
         return Boolean(free.length && (Date.now() - Date.parse(oldest(free))) / 1000 >= T.docsAge)
+    } catch (e) {
+        if (!(e instanceof Wait)) throw e
+        return false
+    }
+}
+// Whether the queue qf holds a documents PR that was opened and is not merged yet.
+function docsPrOpen(qf) {
+    try {
+        const q = readQueue(qf)
+        return Boolean(q && q.docs.some((d) => d.pr))
     } catch (e) {
         if (!(e instanceof Wait)) throw e
         return false
@@ -2133,9 +2146,10 @@ async function main() {
                 // a documents PR a run with --docs now (or before the docs queue) left in the state file goes on as it was
                 await driveDocs(file, st)
                 queued = await queueDocs(file, st, qf)
-                // --watch flushes the queue once its oldest entry not held is an hour old; the next pass drives on the
-                // documents PR it opened, whose entries stay in the queue (and so the flush due) until it is merged
-                if (watch && flushDue(qf))
+                // --watch flushes the queue once its oldest entry not held is an hour old, and on every pass while the queue
+                // holds an open documents PR: the entry that made the flush due may be held now, and the PR opened for
+                // the others still waits for CI
+                if (watch && (flushDue(qf) || docsPrOpen(qf)))
                     try {
                         flushed = await flushDocs(qf)
                     } catch (e) {

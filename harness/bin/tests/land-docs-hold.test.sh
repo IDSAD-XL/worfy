@@ -3,7 +3,9 @@
 # documents fail (an extra file other than the main branch's) is held back with its reason while the documents PR of the
 # others merges; --watch does not flush for a held entry alone; every flush tries it again; a run of land on its state
 # file builds it again from that file; `land --docs-drop <N>` takes an entry out of the queue (not one in a pushed
-# documents PR); entries queued while a documents PR is open never get a second one; a documents PR a run with
+# documents PR); a finding of the privacy check holds the entry whose ticket, Code story or extra file (its path masked
+# too) has it; --watch drives on an open documents PR while the entry that made the flush due is held; entries queued
+# while a documents PR is open never get a second one; a documents PR a run with
 # --docs now left in a state file is driven by a run without the flag; only a merged PR with a ticket is queued;
 # `land --docs-flush --watch`, the call of the skills: a poll while its documents PR waits for CI, LAND_WATCH_S, no poll
 # on red, the usage, the working directory without -C. The world is land.test.sh's (land-world.sh); gh is always the
@@ -94,7 +96,7 @@ printf '# another story\n' >"$W/story-1.md"
 mv "$Q" "$Q.away"
 "$LAND" --docs-drop 2 -C "$W/repo" >"$W/out" 2>&1; rc=$?
 mv "$Q.away" "$Q"
-[ "$rc" = 1 ] && grep -qx "land: --docs-drop: #2 is not in the docs queue $(nat "$Q")" "$W/out" \
+[ "$rc" = 1 ] && grep -qxF "land: --docs-drop: #2 is not in the docs queue $(nat "$Q")" "$W/out" \
     && ok "drop: no queue at all -> exit 1, the same line" || bad "drop no queue: exit $rc: $(cat "$W/out")"
 for bad_args in "--docs-drop" "--docs-drop x" "--docs-drop 0" "--docs-drop 2 --watch"; do
     # shellcheck disable=SC2086
@@ -198,6 +200,65 @@ node -e 'const fs=require("fs"),[f,c]=process.argv.slice(1),q=JSON.parse(fs.read
 "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && grep -q '^documents land-docs/[0-9T]* waits: evidence-check found 2 findings' "$W/out" && ! grep -q 'held:' "$W/out" && [ "$(q "$Q" '"held" in s.prs[0]')" = false ] \
     && ok "leak: a finding in a file no entry wrote -> the documents PR waits red as a whole, no entry held" || bad "leak none: exit $rc: $(cat "$W/out")"
+# a finding in an entry's Code story (<root>/<epic>/stories/<NN>-….md) holds that entry, as one in its ticket does
+gate_state leak-story
+new_world leak-story 1 2
+two_states
+mkdir -p "$W/hook"
+cat >"$W/hook/story.mjs" <<'HOOK'
+import fs from "node:fs"
+fs.mkdirSync(".scratch/e/stories", { recursive: true })
+fs.writeFileSync(".scratch/e/stories/01-one.md", "ran: cd /" + "Users/qzuser/w\n")
+HOOK
+"$LAND" "$W/a.json" >/dev/null 2>&1 && "$LAND" "$W/b.json" >/dev/null 2>&1
+node -e 'const fs=require("fs"),[f,c]=process.argv.slice(1),q=JSON.parse(fs.readFileSync(f));q.docs_check=c;fs.writeFileSync(f,JSON.stringify(q))' "$Q" "node \"$(tn "$W/hook/story.mjs")\""
+"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && grep -q '^docs of #1 (e 01) held: evidence-check found 1 findings' "$W/out" && ! grep -q '^docs of #2' "$W/out" \
+    && ok "leak: a finding in an entry's Code story -> that entry held, not the other" || bad "leak story: exit $rc: $(cat "$W/out")"
+# a finding in an extra file whose path has a deny-list word (evidence-check prints the path masked) holds that entry
+gate_state leak-masked
+new_world leak-masked 1 2
+two_states
+mkdir -p "$T/hh-masked/user" && printf '{"deny":["qzdenyword"]}\n' >"$T/hh-masked/user/privacy.json"
+printf '%s\n' "ran: cd /""Users/qzuser/w" >"$W/x-1.md"
+S="$W/a.json"; edit "s.prs[0].files=[{path:'e/qzdenyword-notes.md',from:$(node -p 'JSON.stringify(process.argv[1])' "$(tn "$W/x-1.md")")}]"
+"$LAND" "$W/a.json" >/dev/null 2>&1 && "$LAND" "$W/b.json" >/dev/null 2>&1
+HARNESS_HOME="$(tn "$T/hh-masked")" "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && grep -q '^docs of #1 (e 01) held: evidence-check found' "$W/out" && grep -qx '#900 merged [0-9a-f]\{40\}' "$W/out" \
+    && grep -q '^.* \.scratch/e/qz…(10)-notes\.md:1: home-path: ' "$GATE_STATE/docs-queue-land-test.log" \
+    && ok "leak: a finding in an extra file whose path is masked -> that entry held, the other flushed" \
+    || bad "leak masked: exit $rc: $(cat "$W/out")"
+# the ticket number ends at "-" or ".md": a finding in the file of ticket 0169 holds #169, not #16 (ticket 016)
+gate_state leak-num
+new_world leak-num 16 169
+S="$W/a.json"; state 16; S="$W/b.json"; state 169
+"$LAND" "$W/a.json" >/dev/null 2>&1 && "$LAND" "$W/b.json" >/dev/null 2>&1
+mkdir -p "$W/hook"
+cat >"$W/hook/num.mjs" <<'HOOK'
+import fs from "node:fs"
+fs.appendFileSync(".scratch/e/issues/0169.md", "ran: cd /" + "Users/qzuser/w\n")
+HOOK
+node -e 'const fs=require("fs"),[f,c]=process.argv.slice(1),q=JSON.parse(fs.readFileSync(f));q.docs_check=c;fs.writeFileSync(f,JSON.stringify(q))' "$Q" "node \"$(tn "$W/hook/num.mjs")\""
+"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && grep -q '^docs of #169 (e 0169) held: evidence-check found 1 findings' "$W/out" && ! grep -q '^docs of #16 ' "$W/out" \
+    && ok "leak: a finding in the file of ticket 0169 -> #169 held, not #16 of ticket 016" || bad "leak num: exit $rc: $(cat "$W/out")"
+# --watch drives on the documents PR its flush opened while the old entry that made the flush due is held: #1 (90 min old)
+# has a finding in its extra file, #2 is queued by this run; the flush holds #1 and opens #900 for #2, which waits for
+# GitHub (8 answers UNKNOWN); the next pass merges #900 though no entry not held is due
+gate_state watch-held
+new_world watch-held 1 2
+two_states
+printf '%s\n' "ran: cd /""Users/qzuser/w" >"$W/x-1.md"
+S="$W/a.json"; edit "s.prs[0].files=[{path:'e/x-1.md',from:$(node -p 'JSON.stringify(process.argv[1])' "$(tn "$W/x-1.md")")}]"
+"$LAND" "$W/a.json" >/dev/null 2>&1
+set_age "$(ago 90)"
+{ for _ in 1 2 3 4 5 6 7 8; do echo UNKNOWN; done; echo MERGEABLE; } >"$GHD/mergeable-900"
+LAND_POLL_S=1 LAND_WATCH_S=8 "$LAND" "$W/b.json" --watch >"$W/out" 2>&1; rc=$?
+[ "$rc" = 2 ] && grep -q '^docs of #1 (e 01) held: evidence-check found 1 findings' "$W/out" && grep -qx '#900 merged [0-9a-f]\{40\}' "$W/out" \
+    && [ "$(merged_of 900)" = 1 ] && [ "$(grep -cx 1 "$GHD/sleep.log")" = 1 ] && [ "$(q "$Q" 's.prs.map((p) => p.number).join(",")')" = 1 ] \
+    && grep -q '#900 waits: mergeable UNKNOWN after 6 retries' "$W/b.log" \
+    && ok "watch: the old entry held, the documents PR of the other waits for GitHub -> the next pass merges it, one poll" \
+    || bad "watch held: exit $rc: $(cat "$W/out") sleeps $(tr '\n' ' ' <"$GHD/sleep.log" | head -c 80)"
 
 # --- a documents PR in the state file (a run with --docs now) goes on in a run without the flag ---------------------------
 gate_state drive

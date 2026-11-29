@@ -1,7 +1,7 @@
 # 04: Отметки done пачкой — один documents PR на Wave или раз в час
 
 Type: task
-Status: claimed 2026-11-29T08:38Z
+Status: claimed 2026-11-29T13:30Z
 Branch: worfy-dev-speed/04
 Blocked by: нет — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Risk: high
@@ -183,3 +183,28 @@ Mutation testing round 3 (замена на месте, восстановлен
   владельца; P5 файл находки не читается; P6 придерживается только первая запись;
 - E10 «waits for» без `donePending`; C4 `namedDone` без `donePending`; C5 `settling` возвращён; B1 `epicInWork` по `state`;
 - S3 раздел 1 «dependant ждёт сброса»; S4 раздел 4 «drop the entry from `files`».
+
+Round 4 (review round 3 PR #2409 — REJECTED, 2 пункта [med]; узкий round с согласия владельца):
+1. `land --watch` вёл documents PR только пока сброс «due». Случай: в очереди #1 (90 min, находка privacy-проверки в
+   его extra-файле) и #2 этого запуска. Сброс придерживал #1 и открывал #900 для #2; #900 ждал CI. В следующем
+   проходе `flushDue` видел только молодую #2 (придержанные он пропускает) и давал false, так что #900 больше никто не
+   смотрел до конца `--watch`. Теперь `--watch` сбрасывает и тогда, когда в `q.docs` есть открытый documents PR
+   (`docsPrOpen`). Комментарий у условия исправлен. Test «watch held» в `land-docs-hold.test.sh`: на старом `land`
+   — FAIL (ни одного merge #900, poll до конца `LAND_WATCH_S`), теперь один poll и `#900 merged`.
+2. Windows CI (run 46261434773, «drop no queue»): `land` здесь прав. Exit 1 и строка
+   `land: --docs-drop: #2 is not in the docs queue D:\a\_temp\…\docs-queue-land-test.json` — ожидаемый ответ: test сам
+   убирает файл очереди перед вызовом. Остальные случаи `--docs-drop` на Windows прошли, то есть запись находится.
+   Падало сравнение в test-е: `land-docs-hold.test.sh:97` передавал путь `$(nat "$Q")` в `grep -qx` как регулярное
+   выражение. В пути Windows обратные слеши (`\a`, `\_`, `\t`), а в регулярном выражении это escape-последовательности, а не
+   буквальный `\`, поэтому строка не совпадала. Теперь `grep -qxF` (фиксированная строка). Проверено на Mac: та же строка
+   с `D:\a\_temp\…` через `grep -qx` — не совпадает (ugrep: invalid escape), через `grep -qxF` — exit 0;
+   `path.win32.join` пути очереди равен `path.win32.resolve` того же пути. Объяснение round 3 было неполным: `nat`
+   исправил форму пути, но не regex. `land-docs-queue` сравнивает через `=`, его это не касалось.
+Дешёвые low:
+- `findingOwners` сравнивает файл находки и как есть, и после `privacy.maskText`: `evidence-check` маскирует и путь.
+  Test «leak masked»: extra-файл `e/qzdenyword-notes.md`, слово в deny list временного `HARNESS_HOME`.
+- Случаи для мутантов M2 (находка в Code story записи) и M3 (Ticket 016 против 0169).
+
+Mutation testing round 4 (замена на месте, восстановление из копии): все 7 убиты.
+- W1 условие `--watch` без `docsPrOpen`; W2 `docsPrOpen` всегда false; K1 `forms` без маски; K2 extra-файл без маски;
+- M2 только `issues`; M2b только `stories`; M3 без границы номера Ticket-а.

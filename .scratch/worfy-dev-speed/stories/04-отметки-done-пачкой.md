@@ -12,7 +12,7 @@ Ticket-ов) на каждый свой запуск, а Orchestrator запус
 
 ## 2. После merge — запись в очередь машины, под замком main branch
 
-Code: `harness/bin/land:1701-1722` · key lines: 1704, 1707, 1711, 1719
+Code: `harness/bin/land:1704-1725` · key lines: 1707, 1710, 1714, 1722
 
 ```js
     try {
@@ -53,7 +53,7 @@ Code: `harness/bin/land:1701-1722` · key lines: 1704, 1707, 1711, 1719
 
 ## 3. Записи уходят только после merge documents PR
 
-Code: `harness/bin/land:1770-1782` · key lines: 1772, 1774, 1775
+Code: `harness/bin/land:1783-1795` · key lines: 1785, 1787, 1788
 
 ```js
                 if (!(d.result && d.result.status === "empty")) {
@@ -74,7 +74,7 @@ Code: `harness/bin/land:1770-1782` · key lines: 1772, 1774, 1775
 - Что делает: `land --docs-flush` открывает один documents PR на все записи тем же путём, что раньше
   (`openDocsPr` с очередью вместо state-файла). PR, закрытый без merge, снимается, его записи остаются в очереди, и
   следующий сброс откроет новую ветку и новый PR. Записи удаляются из очереди только после merge (строка
-  `harness/bin/land:1820`).
+  `harness/bin/land:1833`).
 - Почему здесь: не записано
 - Без него: закрытый PR потерял бы отметки done его Ticket-ов, а записи, снятые при открытии PR, пропали бы при
   красном CI.
@@ -84,7 +84,7 @@ Code: `harness/bin/land:1770-1782` · key lines: 1772, 1774, 1775
 
 ## 4. Красная запись не держит остальные
 
-Code: `harness/bin/land:1794-1810` · key lines: 1796, 1800, 1801, 1809
+Code: `harness/bin/land:1807-1823` · key lines: 1809, 1813, 1814, 1822
 
 ```js
             } catch (e) {
@@ -107,7 +107,7 @@ Code: `harness/bin/land:1794-1810` · key lines: 1796, 1800, 1801, 1809
 ```
 
 - Что делает: ожидание, которое `openDocsPr` пометил номерами записей (их `ticket`, Code story, extra-файлы, а для
-  находки `evidence-check` — файл находки, `findingOwners`, `harness/bin/land:1543-1561`), придерживает только эти записи: `held` с причиной, строка `docs of #N (<epic> NN) held: …`, и сброс идёт дальше
+  находки `evidence-check` — файл находки, `findingOwners`, `harness/bin/land:1545-1564`), придерживает только эти записи: `held` с причиной, строка `docs of #N (<epic> NN) held: …`, и сброс идёт дальше
   без неё. Каждый сброс пробует её снова; `--watch` ради одной придержанной записи не сбрасывает;
   `land --docs-drop <N>` убирает запись из очереди (не ту, что уже в открытом documents PR).
 - Почему здесь: review round 1 — одна красная запись давала exit 2 сбросу всех Ticket-ов машины.
@@ -118,7 +118,7 @@ Code: `harness/bin/land:1794-1810` · key lines: 1796, 1800, 1801, 1809
 
 ## 5. `--watch` сбрасывает очередь, когда самой старой записи час
 
-Code: `harness/bin/land:2131-2145` · key lines: 2134, 2138
+Code: `harness/bin/land:2144-2159` · key lines: 2147, 2152
 
 ```js
             if (!qf) await landDocs(file, st, madeThisRun)
@@ -126,9 +126,10 @@ Code: `harness/bin/land:2131-2145` · key lines: 2134, 2138
                 // a documents PR a run with --docs now (or before the docs queue) left in the state file goes on as it was
                 await driveDocs(file, st)
                 queued = await queueDocs(file, st, qf)
-                // --watch flushes the queue once its oldest entry not held is an hour old; the next pass drives on the
-                // documents PR it opened, whose entries stay in the queue (and so the flush due) until it is merged
-                if (watch && flushDue(qf))
+                // --watch flushes the queue once its oldest entry not held is an hour old, and on every pass while the queue
+                // holds an open documents PR: the entry that made the flush due may be held now, and the PR opened for
+                // the others still waits for CI
+                if (watch && (flushDue(qf) || docsPrOpen(qf)))
                     try {
                         flushed = await flushDocs(qf)
                     } catch (e) {
@@ -140,12 +141,15 @@ Code: `harness/bin/land:2131-2145` · key lines: 2134, 2138
 
 - Что делает: в каждом проходе `--watch` сначала ведёт documents PR, который state-файл уже держит (запуск с
   `--docs now`), потом ставит записи в очередь и сбрасывает её, если самой старой не придержанной записи не меньше
-  `LAND_DOCS_AGE_S` (3600 s), а потом ведёт открытый сбросом documents PR до merge.
+  `LAND_DOCS_AGE_S` (3600 s), а потом в каждом проходе ведёт открытый documents PR очереди до merge (`docsPrOpen`) —
+  даже когда запись, из-за которой сброс начался, теперь придержана.
 - Почему здесь: Ticket называет 60 min и `--watch`; без `--watch` запуск очередь не сбрасывает.
 - Без него: в часы без конца Wave очередь росла бы до ручного сброса; documents PR из state-файла с `--docs now`
   ждал бы вечно.
 - Требование: [Что сделать, п. 3](../issues/04-отметки-done-пачкой.md#что-сделать)
-- Риски и пробелы test-ов: возраст считается по часам машины; test сдвигает время записи, а не часы.
+- Риски и пробелы test-ов: возраст считается по часам машины; test сдвигает время записи, а не часы. Review round 3:
+  без `docsPrOpen` documents PR, открытый для свежей записи рядом со старой придержанной, не вёлся до конца `--watch`
+  (test «watch held» в `harness/bin/tests/land-docs-hold.test.sh`).
 
 ## 6. Между merge и сбросом Ticket виден как merged, а не застрявший
 
@@ -205,10 +209,10 @@ function namedDone(state: CycleState, tickets: readonly CycleTicket[]): boolean 
 
 1. Почему закрытый без merge documents PR не теряет отметки done?
    - Ответ: записи уходят из очереди только после merge; при закрытом PR снимается лишь сам PR, записи остаются.
-   - Строки: `harness/bin/land:1774`, `harness/bin/land:1775`
+   - Строки: `harness/bin/land:1787`, `harness/bin/land:1788`
 2. Почему одна красная Epic story не держит отметки других Ticket-ов?
    - Ответ: ожидание с номерами записей придерживает только их, и сброс продолжает без них.
-   - Строки: `harness/bin/land:1796`, `harness/bin/land:1809`
+   - Строки: `harness/bin/land:1809`, `harness/bin/land:1822`
 3. Как `epic-status` не путает Ticket-ы двух репозиториев с одной машиной?
    - Ответ: берёт только очередь, чей `common` совпадает с git common dir его репозитория.
    - Строки: `harness/bin/epic-status:154`
