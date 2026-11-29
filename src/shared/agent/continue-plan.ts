@@ -1087,3 +1087,38 @@ export function restartText({ at, cause, subagents }: RestartTextInput): string 
   lines.push(CUT_SENTENCE, CHECK_SENTENCE)
   return lines.join('\n')
 }
+
+/**
+ * The message a built Update sends the Orchestrator of a Project with an Epic in work, once per Update, when
+ * "Install updates at a Wave boundary" is on (worfy-dev-speed ticket 07; src/main/update/wave-boundary.ts). Its first
+ * line is the one the Harness's orchestrator rules name (harness/hooks/rules/orchestrator.md): what to do after it.
+ */
+export function waveBoundaryText(version: string): string {
+  return [
+    `Update ${version} is ready: finish this Wave, start no new one.`,
+    'worfy restarts into it once nothing works: no turn, no background task. After the restart this Session gets "continue" with the wave-brief of its Epic.',
+  ].join('\n')
+}
+
+export interface WaveContinueTextInput {
+  /** The version worfy runs now. */
+  version: string
+  epic: string
+  /** What `wave-brief <epic>` printed; null when it could not be read. */
+  brief: string | null
+}
+
+/**
+ * The message the Orchestrator gets after worfy restarted at a Wave boundary (worfy-dev-speed ticket 07;
+ * src/main/agent/continuity.ts), whether it was idle before the restart or not: the Epic to go on with and its
+ * wave-brief, which worfy ran so the Session starts from it. Like restartText it carries no text of the model.
+ */
+export function waveContinueText({ version, epic, brief }: WaveContinueTextInput): string {
+  const lines = [
+    `worfy updated to ${version}; continue ${epic}.`,
+    `Go on as the skill epic-wave says in "How to resume a wave", then take the next Wave of ${epic}. From now on this Session runs under the Harness of the new copy of worfy.`,
+  ]
+  if (brief === null || brief.trim() === '') lines.push(`The wave-brief of ${epic} could not be read: run \`wave-brief ${epic}\` before anything else.`)
+  else lines.push(`The wave-brief of ${epic}, as worfy ran it after the start:`, '```', brief.trimEnd(), '```')
+  return lines.join('\n')
+}

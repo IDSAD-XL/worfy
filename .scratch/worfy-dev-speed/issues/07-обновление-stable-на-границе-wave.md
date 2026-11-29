@@ -1,7 +1,9 @@
 # 07: Обновление Stable на границе Wave — worfy перезапускается после Wave и продолжает Epic сам
 
 Type: task
-Status: open
+Status: claimed 2026-11-29T05:22Z
+PR: #2402
+Branch: worfy-dev-speed/07
 Blocked by: —
 Source: [spec.md](../spec.md), «Решения владельца 2026-11-29», 12 (Q3 (а)); «Откуда», «Ожидание владельца»; «Ticket-ы»,
 07; [worfy-continuity](../../worfy-continuity/spec.md) (ADR-0108)
@@ -48,15 +50,52 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
 
 - [ ] Unit test настройки: по умолчанию выключена; включённая и `ready` → одно сообщение «finish this Wave» в Session
       Orchestrator-а на обновление; выключенная → ничего — красный до правки, exit 0 после.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/update-wave-boundary.test.ts test/contract/app-settings.test.ts test/unit/updates-block.test.tsx` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
 - [ ] Contract test перезапуска: Wave в работе → перезапуска нет; тихо → перезапуск; 3 h без тишины → toast, без
       перезапуска — exit 0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/unit/update-toasts.test.tsx` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <50 unit and contract test files of update, continuity, orchestrator, app-settings>` exit 0 · mac - · 379eec703da4b724cfb347558642d3f9c50b5feb
 - [ ] Contract test продолжения: после перезапуска по границе Wave простаивавшая Session Orchestrator-а получает
       «worfy updated to <version>; continue <epic>» с `wave-brief`; третий перезапуск за час — без продолжения — exit 0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/update-wave-boundary.test.ts test/unit/update-wave-boundary.test.ts` exit 0 · mac - · 379eec703da4b724cfb347558642d3f9c50b5feb
 - [ ] `harness/hooks/rules/orchestrator.md` называет шаг после «finish this Wave»; `rules-hooks.test.sh` и предел
       10 000 знаков (`harness/hooks/inject-rules.mjs:47`) — exit 0.
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · fd09339c2d6bad1c0c400abc44f059f9232a3fbe
 - [ ] Feature page en и ru, ADR-0108 Amendment; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный
       на head PR, включая Windows verdict.
 - [ ] (вручную, после обновления Stable copy) Обновление во время Wave: Wave дошла до конца, worfy перезапустился,
       следующая Wave началась без слова владельца — Ticket 11.
 
 ## Итог
+
+Настройка «Install updates at a Wave boundary» (`installAtWaveBoundary`, по умолчанию выключена) — в
+`app-settings.json` и Settings → General → Updates. Включена и сборка `ready`: `src/main/update/wave-boundary.ts`
+пишет Orchestrator-у каждого Project-а с Epic-ом в работе (больше всего Ticket-ов в `work`; Orchestrator открыт, Run его
+не держит) одно сообщение «Update <version> is ready: finish this Wave, start no new one» на Update и держит wish
+«Restart when idle»; через 3 h без тишины wish снимается, `waveBoundary.expired` даёт toast «worfy <version> did not
+restart: the Wave did not end within 3 h». `restart.json` такого перезапуска несёт `waveBoundary`; после старта
+`continuity.ts` (шаг 6) шлёт Orchestrator-у «worfy updated to <version>; continue <epic>.» с текстом `wave-brief` и
+строку `notice`, даже простаивавшему; правило часа и cap 2 в час — те же, счёт в `update/state.json`
+(`waveContinued`). Правило Orchestrator-а — раздел «An Update at a Wave boundary» в `harness/hooks/rules/orchestrator.md`.
+Страница `docs/features/updates.md` и перевод, ADR-0108 — Amendment 2026-11-29.
+
+Красный test до правки: новые `test/unit/update-wave-boundary.test.ts` и `test/contract/update-wave-boundary.test.ts`
+не загружались без модуля (FAIL обоих файлов), новые случаи в `test/contract/app-settings.test.ts`,
+`test/unit/update-toasts.test.tsx`, `test/unit/updates-block.test.tsx` падали (3 failed) — exit 1; после правки exit 0.
+
+Вне следа Ticket-а, но нужны для работы: `src/main/settings/store.ts` (хранение настройки),
+`src/main/agent/orchestrator.ts` (`liveSession` — Session открытого Orchestrator-а, ничего не открывая),
+`src/main/agent/app-orchestrators.ts` (wiring продолжения), `src/renderer/update/toasts.ts` (toast 3 h).
+
+Review round 1 (REJECTED), исправлено: неудачная установка этой сборки (`lastRestart.ok: false`) кончает ожидание с
+`failed` и больше не ставит «Restart when idle» — петли перезапусков нет; `restart.json` любой установки этой сборки во
+время ожидания («Restart now» тоже) несёт `waveBoundary`; ожидание снимает только wish, который ставило само, — нажатие
+владельца (`ownerAsked` из `UpdateService.restart`, или wish до готовности сборки) переживает конец 3 h и выключенный
+переключатель; запись `waveBoundary` пишется до первого сообщения, Project — только после удачного send; Orchestrator с
+записью только очереди продолжение получает. Новые test-ы были красными до правки; 22 mutant-а решений — красные (запуск в round 1 передавал файлы test-ов одним аргументом и test-ов не находил — его вывод о mutant-ах недействителен).
+
+CI round 2 (красный e2e на 48a8539a0), исправлено: окно берёт `update.changed` без schema, и snapshot без поля `waveBoundary`
+(так шлют e2e-specs `update-settings`, `toolbar`, `footer`) ронял `drawWaveBoundary` с TypeError; throw в listener-е
+Update store останавливал остальные listener-ы — chip и Settings не видели snapshot. Теперь `waveBoundary ?? null`;
+новый случай в `test/unit/update-toasts.test.tsx` красный до правки (exit 1), после — exit 0. Specs не менялись.

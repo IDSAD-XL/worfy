@@ -119,6 +119,34 @@ export const updateStateSchema = z.object({
     .object({ hash: z.string().regex(/^[0-9a-f]{64}$/u) })
     .optional()
     .catch(undefined),
+  /**
+   * "Install updates at a Wave boundary" (worfy-dev-speed ticket 07; src/main/update/wave-boundary.ts): the built
+   * Update the Orchestrators were told to finish their Wave for, when (`at`), and the Projects told with the Epic each
+   * one runs. `expired`: the wait is over — nothing was quiet within WAVE_BOUNDARY_LIMIT_MS of `at` (the owner is told),
+   * or `failed`: an install of this build failed, and the toast of that restart tells it. Null while no Update waited
+   * so; a value that does not read is dropped, not the state.
+   */
+  waveBoundary: z
+    .object({
+      sha,
+      version: z.string().min(1),
+      at: z.iso.datetime(),
+      projects: z.array(z.object({ projectId: z.string().min(1), epic: z.string().min(1) })),
+      expired: z.boolean(),
+      failed: z.boolean().optional(),
+    })
+    .nullable()
+    .default(null)
+    .catch(null),
+  /**
+   * When worfy continued a Project's Orchestrator after a restart at a Wave boundary (ms since the epoch), within the
+   * last hour: the cap of worfy-continuity (2 within the hour) counts them, as an Orchestrator that was idle before the
+   * restart has no record in live-sessions.json to count them in.
+   */
+  waveContinued: z
+    .array(z.object({ projectId: z.string().min(1), at: z.number().int().nonnegative() }))
+    .default([])
+    .catch([]),
 })
 export type UpdateState = z.output<typeof updateStateSchema>
 

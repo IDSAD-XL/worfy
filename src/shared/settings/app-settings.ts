@@ -345,6 +345,13 @@ export const appSettingsSchema = z.object({
    * autoUpdateOf.
    */
   autoUpdate: z.boolean().optional(),
+  /**
+   * "Install updates at a Wave boundary" (worfy-dev-speed ticket 07): a built Update asks the Orchestrators to finish
+   * their Wave and start no new one, then worfy restarts into it once nothing works, without a press
+   * (src/main/update/wave-boundary.ts). Turning it on is the owner's consent to that restart. Absent reads as off,
+   * see installAtWaveBoundaryOf.
+   */
+  installAtWaveBoundary: z.boolean().optional(),
   /** The archive settings the person chose; absent while none is (see sessionArchiveOf). */
   sessionArchive: sessionArchiveChoiceSchema.optional(),
   /** When a sidebar Epic without work moves into «Older»; absent while not chosen (see epicsOlderAfterOf). */
@@ -402,6 +409,7 @@ export const appSettingsPatchSchema = z.object({
     .optional(),
   memoryIndicator: z.boolean().optional(),
   autoUpdate: z.boolean().optional(),
+  installAtWaveBoundary: z.boolean().optional(),
   /** Each field given is chosen, the default value too; the others stay as they are. */
   sessionArchive: sessionArchiveChoiceSchema.optional(),
   /** Chosen once given, the default value too. */
@@ -464,6 +472,11 @@ export function defaultAppSettings(): AppSettings {
 /** Whether "Update automatically" is on: on unless set off. */
 export function autoUpdateOf(settings: Pick<AppSettings, 'autoUpdate'>): boolean {
   return settings.autoUpdate ?? true
+}
+
+/** Whether "Install updates at a Wave boundary" is on: off unless set on (worfy-dev-speed ticket 07). */
+export function installAtWaveBoundaryOf(settings: Pick<AppSettings, 'installAtWaveBoundary'>): boolean {
+  return settings.installAtWaveBoundary ?? false
 }
 
 /** The width of the sidebar the person chose, else SIDEBAR_WIDTH_DEFAULT; the window may show it narrower (sidebar-width.ts). */

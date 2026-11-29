@@ -1,6 +1,7 @@
 // Settings → General → Updates (worfy-update ticket 09): the state of the Update of this copy, with
 // "Check now" and "Update worfy" (once built: "Restart now", or while a Session works or an Autopilot
-// Wave is under way "Restart when idle" and "Restart now" next to it, worfy-continuity ticket 08), the switch "Update automatically" and "Roll back to previous version".
+// Wave is under way "Restart when idle" and "Restart now" next to it, worfy-continuity ticket 08), the switches "Update automatically" and
+// "Install updates at a Wave boundary" (worfy-dev-speed ticket 07), and "Roll back to previous version".
 // The texts are the spec's (.scratch/worfy-update/spec.md, "Settings → General → Updates").
 //
 // Main owns the state (src/main/ipc/update.ts) and asks the native dialog of the roll back itself
@@ -13,7 +14,7 @@
 import { useState } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import type { UpdateSnapshot } from '../../shared/ipc/update'
-import { autoUpdateOf } from '../../shared/settings/app-settings'
+import { autoUpdateOf, installAtWaveBoundaryOf } from '../../shared/settings/app-settings'
 import { invoke } from '../ipc'
 import {
   buildStepText,
@@ -200,6 +201,39 @@ function AutoUpdateRow() {
   )
 }
 
+/**
+ * The switch "Install updates at a Wave boundary" (`installAtWaveBoundary`, off by default; worfy-dev-speed ticket
+ * 07): turning it on is the consent to a restart without a press once the Wave in work has ended.
+ */
+function WaveBoundaryRow() {
+  const enabled = useAppSettings(installAtWaveBoundaryOf)
+  const [problem, setProblem] = useState<string>()
+  return (
+    <SettingRow
+      label="Install updates at a Wave boundary"
+      description={
+        problem === undefined ? (
+          'When an update is built, the Orchestrator finishes its Wave and starts no new one; worfy then restarts by itself once nothing works, and the Orchestrator continues its Epic. Waits 3 h at most.'
+        ) : (
+          <span role="alert" data-testid="settings-updates-wave-problem">
+            Not saved: {problem}
+          </span>
+        )
+      }
+      testId="settings-updates-wave-row"
+    >
+      <SettingSwitch
+        label="Install updates at a Wave boundary"
+        checked={enabled}
+        onChange={(next) => {
+          void setAppSettings({ installAtWaveBoundary: next }).then(setProblem)
+        }}
+        testId="settings-updates-wave"
+      />
+    </SettingRow>
+  )
+}
+
 /** "Roll back to previous version": inactive without a previous copy. */
 function RollbackRow({ snapshot }: { snapshot: UpdateSnapshot }) {
   const [problem, setProblem] = useState<string>()
@@ -255,6 +289,7 @@ export function UpdatesBlock({ version, now = Date.now }: { version?: string | u
     <>
       <UpdatesRow snapshot={snapshot} version={version} now={now} />
       <AutoUpdateRow />
+      <WaveBoundaryRow />
       <RollbackRow snapshot={snapshot} />
     </>
   )

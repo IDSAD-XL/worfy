@@ -13,7 +13,7 @@ import { createLinkIpc, LinkPeer, LinkSender } from '../../src/main/link/ipc-ada
 import { APP_SETTINGS_FILE, AppSettingsStore } from '../../src/main/settings/store'
 import { appSettingsChanged, appSettingsGet, appSettingsSet } from '../../src/shared/ipc/app-settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
+import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
 import { DEFAULT_VIEW_BUTTONS } from '../../src/shared/layout/view-buttons'
 import { removeTestTree } from '../remove'
 
@@ -338,6 +338,25 @@ describe('AppSettingsStore', () => {
     expect(store.set({ interfaceScale: 1.2 })).toMatchObject({ interfaceScale: 1.2, autoUpdate: false })
     expect(store.set({ autoUpdate: true }).autoUpdate).toBe(true)
     expect(new AppSettingsStore(file).get().autoUpdate).toBe(true)
+  })
+
+  it('"Install updates at a Wave boundary" is off by default and absent until chosen; on is written, read back and kept (worfy-dev-speed ticket 07)', () => {
+    expect(DEFAULT_APP_SETTINGS).not.toHaveProperty('installAtWaveBoundary')
+    const file = freshFile()
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ interfaceScale: 1.1, installAtWaveBoundary: 'yes', revision: 2 }))
+    const store = new AppSettingsStore(file)
+    // Not a boolean: not chosen, so off; the rest of the file stays.
+    expect(store.get()).not.toHaveProperty('installAtWaveBoundary')
+    expect(installAtWaveBoundaryOf(store.get())).toBe(false)
+
+    expect(store.set({ installAtWaveBoundary: true })).toMatchObject({ installAtWaveBoundary: true, interfaceScale: 1.1, revision: 3 })
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ installAtWaveBoundary: true })
+    expect(installAtWaveBoundaryOf(new AppSettingsStore(file).get())).toBe(true)
+    expect(store.set({ installAtWaveBoundary: true }).revision).toBe(3)
+    expect(store.set({ interfaceScale: 1.2 })).toMatchObject({ installAtWaveBoundary: true })
+    expect(store.set({ installAtWaveBoundary: false }).installAtWaveBoundary).toBe(false)
+    expect(installAtWaveBoundaryOf(new AppSettingsStore(file).get())).toBe(false)
   })
 
   it('the language of the worfy Guide (worfy-guide ticket 03): absent until chosen, then written, read back and kept; a language it does not know reads as not chosen', () => {

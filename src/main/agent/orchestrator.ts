@@ -628,6 +628,11 @@ export class Orchestrators {
     return session
   }
 
+  /** The live Session of the Project's Orchestrator when it is open; null otherwise. Opens nothing (worfy-dev-speed ticket 07). */
+  liveSession(projectId: string): Session | null {
+    return this.entries.get(projectId)?.run?.session ?? null
+  }
+
   /** Stops the Orchestrators of Projects that are no longer in the list. */
   retain(projectIds: ReadonlySet<string>): void {
     for (const [projectId, entry] of [...this.entries]) {

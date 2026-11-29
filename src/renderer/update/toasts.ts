@@ -12,7 +12,9 @@
 // - a refused "Update": its reason, with "Show log" when a build left a log (ticket 16, store.ts);
 // - a Harness behind this copy's: "Harness out of date: <from> → <to>" · "Update" · "Later";
 // - the end of the restart that ended the last run (`lastRestart`), and a Harness of the new copy
-//   that did not install (`harnessAfterUpdate`).
+//   that did not install (`harnessAfterUpdate`);
+// - a built Update that waited for a Wave boundary 3 h in vain (`waveBoundary.expired`, worfy-dev-speed ticket 07):
+//   "worfy <version> did not restart: the Wave did not end within 3 h" · "Restart now" · "Later", once per build.
 //
 // Each toast is offered once per window load for the same state: "Later", or any other way the
 // user closes it, keeps it closed until the next start (R12). A new state (another build, a new
@@ -41,6 +43,7 @@ export const HARNESS_KEY = 'harness-outdated'
 export const RESTART_RESULT_KEY = 'update-restart-result'
 export const HARNESS_AFTER_UPDATE_KEY = 'update-harness-failed'
 export const WAITING_KEY = 'update-restart-waiting'
+export const WAVE_BOUNDARY_KEY = 'update-wave-boundary-expired'
 /** Where a refusal or a failure of a button's call is told. */
 export const ERROR_KEY = 'update-error'
 
@@ -103,6 +106,7 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
   let lastPhase: UpdateSnapshot['build']['phase'] | undefined
   let restartTold = false
   let harnessAfterTold = false
+  let waveFor: string | undefined
 
   /** What `actions.storage` keeps under `item`; null when nothing, or when it cannot be read. */
   const stored = (item: string): string | null => {
@@ -255,6 +259,27 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
     })
   }
 
+  /** The wait for a Wave boundary ran out (worfy-dev-speed ticket 07): told once per build in this window load. */
+  function drawWaveBoundary(state: UpdateSnapshot): void {
+    // `?? null`: the window takes `update.changed` as it is sent, not through the schema, and a snapshot without
+    // the field must not throw here: the throw would stop the Update store's other listeners (the chip, Settings).
+    const wave = state.waveBoundary ?? null
+    const { build } = state
+    if (wave === null || !wave.expired || wave.failed === true || build.phase !== 'ready' || build.sha !== wave.sha) {
+      dismissToast(WAVE_BOUNDARY_KEY)
+      return
+    }
+    if (waveFor === wave.sha) return
+    waveFor = wave.sha
+    showToast({
+      kind: 'action',
+      key: WAVE_BOUNDARY_KEY,
+      testId: WAVE_BOUNDARY_KEY,
+      text: `worfy ${updateVersionLabel(state, wave.version)} did not restart: the Wave did not end within 3 h`,
+      actions: [{ label: RESTART_LABEL.now, run: () => restart('now') }, later],
+    })
+  }
+
   function draw(): void {
     // The available toast waits for the setting: R11 decides it.
     if (snapshot === undefined || !snapshot.enabled || autoUpdate === undefined) return
@@ -264,6 +289,7 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
     drawAvailable(snapshot, built)
     drawFailed(snapshot)
     drawHarness(snapshot)
+    drawWaveBoundary(snapshot)
   }
 
   return {

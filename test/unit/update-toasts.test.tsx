@@ -15,6 +15,7 @@ import {
   READY_KEY,
   RESTART_RESULT_KEY,
   WAITING_KEY,
+  WAVE_BOUNDARY_KEY,
   type UpdateToastActions,
 } from '../../src/renderer/update/toasts'
 
@@ -391,5 +392,43 @@ describe('refusals (ticket 16)', () => {
     update.update(snapshot({ available, build: { phase: 'failed', sha: SHA, version: VERSION, log: '/data/update/build.log', missing: ['pnpm'] } }))
     expect(toast(FAILED_KEY)).toMatchObject({ kind: 'action', text: 'Update failed: git, node and pnpm are needed, and pnpm was not found' })
     expect(labels(FAILED_KEY)).toEqual(['Show log'])
+  })
+})
+
+describe('the wait for a Wave boundary (worfy-dev-speed ticket 07)', () => {
+  const wave = (expired: boolean) => ({ sha: SHA, version: VERSION, at: '2026-11-29T03:00:00.000Z', projects: [{ projectId: 'demo-00000007', epic: 'demo-epic' }], expired })
+
+  it('3 h without a quiet: one toast that the Wave did not end, with "Restart now"; none while it waits', async () => {
+    answers['update.restart'] = { ok: true, value: { outcome: 'quitting' } }
+    const update = make(true)
+    update.update(ready(false, { waveBoundary: wave(false), restartWhenIdle: true }))
+    expect(toast(WAVE_BOUNDARY_KEY)).toBeUndefined()
+    update.update(ready(false, { waveBoundary: wave(true) }))
+    expect(toast(WAVE_BOUNDARY_KEY)).toMatchObject({ kind: 'action', text: `worfy ${VERSION} did not restart: the Wave did not end within 3 h` })
+    expect(labels(WAVE_BOUNDARY_KEY)).toEqual(['Restart now', 'Later'])
+    press(WAVE_BOUNDARY_KEY, 'Restart now')
+    await settle()
+    expect(calls).toContainEqual({ channel: 'update.restart', input: { when: 'now' } })
+    // Closed, it stays closed for this build in this window load.
+    dismissToast(WAVE_BOUNDARY_KEY)
+    update.update(ready(true, { waveBoundary: wave(true) }))
+    expect(toast(WAVE_BOUNDARY_KEY)).toBeUndefined()
+  })
+
+  it('a snapshot without the field (one sent as it is, not through the schema) draws the other toasts and throws nothing', () => {
+    // The window takes `update.changed` unparsed; a throw here would stop the Update store's other
+    // listeners, and the chip and Settings would keep the last snapshot (PR #2402, three e2e specs).
+    const sent: Partial<UpdateSnapshot> = { ...ready(true) }
+    delete sent.waveBoundary
+    const update = make(true)
+    expect(() => update.update(sent as UpdateSnapshot)).not.toThrow()
+    expect(toast(READY_KEY)).toBeDefined()
+    expect(toast(WAVE_BOUNDARY_KEY)).toBeUndefined()
+  })
+
+  it('a failed install ends the wait without this toast: the toast of the restart tells it', () => {
+    const update = make(true)
+    update.update(ready(false, { waveBoundary: { ...wave(true), failed: true } }))
+    expect(toast(WAVE_BOUNDARY_KEY)).toBeUndefined()
   })
 })

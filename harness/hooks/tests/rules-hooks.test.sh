@@ -594,6 +594,7 @@ ORCH_TOPICS=(
     'Subagent contract|Subagent contract|exact output format|30 lines|"not found"|repo or worktree path'
     'Phase 2|Phase 2|one file and under ~20 lines|review.lenses|leaked secrets|self-check'
     'Phase 3: status block|status block|purely conversational|Four lines|Only verified state goes in'
+    'An Update at a Wave boundary|`Update <version> is ready: finish this Wave, start no new one`|start no new implementer and no new Wave|save `wave-brief`|section "5. Report"|`worfy updated to <version>; continue <epic>`|How to resume a wave'
 )
 # The sections that moved into skill orchestrator-rules: each line is the heading of a section of the
 # skill and phrases searched in that section alone, at least one per paragraph and none of them in the
