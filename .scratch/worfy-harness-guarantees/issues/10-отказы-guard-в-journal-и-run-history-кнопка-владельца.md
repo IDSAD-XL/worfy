@@ -1,7 +1,8 @@
 # 10: Отказы guard в Journal и Run history; кнопка владельца
 
 Type: task
-Status: claimed 2026-11-28T17:26Z
+Status: done 2026-11-29T01:50Z
+PR: #2391
 Branch: worfy-harness-guarantees/10
 Blocked by: 04
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Набросок функции» (шаги 3 и 6, блок Guard, вид PR); «Решения по
@@ -84,27 +85,32 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Набросок функц�
       `guard-deny`.
   - evidence: test-run pass · `pnpm test test/unit/guard-deny.test.ts test/unit/autopilot-run.test.ts test/unit/autopilot-journal.test.ts test/contract/autopilot-journal.test.ts test/unit/agent-options.test.ts test/contract/codex-session.test.ts` exit 0 · mac - · 4889d51aeac190ca59a10005c1772fd65786d3d6
   - evidence: test-run pass · `pnpm test test/contract/app-registry-guard-log.test.ts test/unit/agent-query-factory.test.ts test/unit/autopilot-run.test.ts test/unit/guard-deny.test.ts` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
+  - evidence: review pass · PR #2391 · - - · ed9e368a25e79fb089c72e7a73b26cd5bdf9bf2f
 - [ ] Run history показывает блок Guard (время, агент, правило, команда) и строку в конце Run-а.
   - evidence: test-run pass · `pnpm test test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx test/unit/flight-recorder-journal.test.ts test/contract/flight-recorder-service.test.ts` exit 0 · mac - · 4889d51aeac190ca59a10005c1772fd65786d3d6
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-detail.test.tsx` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
+  - evidence: review pass · PR #2391 · - - · ed9e368a25e79fb089c72e7a73b26cd5bdf9bf2f
 - [ ] Вид PR, который дописывает путь проверки в trail, показывает Allow verification change; щелчок пишет commit status
       `owner` на head, без щелчка записи нет.
   - evidence: test-run pass · `pnpm test test/unit/owner-mark.test.ts test/unit/pr-inbox-verification.test.tsx test/unit/pr-inbox-view.test.tsx test/contract/pr-inbox.test.ts` exit 0 · mac - · 4889d51aeac190ca59a10005c1772fd65786d3d6
   - evidence: test-run pass · `pnpm test test/unit/owner-mark.test.ts test/unit/pr-inbox-verification.test.tsx test/unit/pr-inbox-view.test.tsx test/contract/pr-inbox.test.ts` exit 0 · mac - · ed296dd16c0421930f73eaf657abb474563e7ffc
   - evidence: test-run pass · `pnpm test test/unit/owner-mark.test.ts test/unit/pr-inbox-verification.test.tsx test/unit/pr-inbox-view.test.tsx` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
   - evidence: test-run pass · `pnpm test test/unit/owner-mark.test.ts test/unit/pr-inbox-verification.test.tsx test/unit/verification-paths.test.ts` exit 0 · mac - · a7ff48d933f4d5687714f94b8069ea58938ab7ab
+  - evidence: review pass · PR #2391 · - - · ed9e368a25e79fb089c72e7a73b26cd5bdf9bf2f
 - [ ] `land` ждёт отметки `owner` у PR, который расширяет trail на путь проверки (shell test).
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · 4889d51aeac190ca59a10005c1772fd65786d3d6
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · a7ff48d933f4d5687714f94b8069ea58938ab7ab
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · e607c3177b589bfed09aff7bb200ca6391b27805
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 · mac - · d5c45c68dd53292fd5263b678b23670ea5ce4328
+  - evidence: review pass · PR #2391 · - - · ed9e368a25e79fb089c72e7a73b26cd5bdf9bf2f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, включая Windows verdict.
   - evidence: gate pass · `gate fast` exit 0 · mac - · ba79bdceff31e22a1fe1b09f2277d3b9d28b81f8
   - evidence: gate pass · `gate fast` exit 0 · mac - · a7ff48d933f4d5687714f94b8069ea58938ab7ab
   - evidence: gate pass · `gate fast` exit 0 · mac - · e607c3177b589bfed09aff7bb200ca6391b27805
   - evidence: gate pass · `gate fast` exit 0 · mac - · d5c45c68dd53292fd5263b678b23670ea5ce4328
   - evidence: gate pass · `gate fast` exit 0 · mac - · e1b06dad7e3038d54b84e68d04ec2191489e76eb
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46211147863/job/141190348384 · ci - · ed9e368a25e79fb089c72e7a73b26cd5bdf9bf2f
 
 ## Итог
 
