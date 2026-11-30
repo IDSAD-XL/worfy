@@ -584,6 +584,19 @@ Q2 (а) и Q4–Q8 (а) — по рекомендациям («Все да»). �
    Решение владельца 2026-11-28: (а). Раздел Assistant-а и Settings → Assistant берут долю учёта; `cost-share` —
    запасной. Ticket-ы 10, 13.
 
+## Решения владельца 2026-11-30
+
+После merge Ticket-ов 01–11 и 13 (ответы «1-5 да» на вопросы Orchestrator-а):
+
+- Числа замера Ticket-а 02 в его «Итог» (доля недели, вес недели, число других папок) остаются в репозитории.
+- Разбивка «first ≈3.0 · rework ≈2.1» в строке Ticket-а блока Run history (набросок экрана выше) не построена: канал
+  `ledger.read` не даёт среза Ticket × раунд, а доработки всего Run-а видны во вкладке Rounds. Epic принимается без неё,
+  отдельного Ticket-а нет.
+- Приёмка (Ticket 14): владелец обновляет Stable, Orchestrator печатает `node scripts/agent-cost.mjs --calibrate` только на
+  чтение и ставит Card приёмки с кнопками Pass и Fail.
+- Термины в `CONTEXT.md` — английские канонические «Limits share estimate» и «Cache loss» (ADR-0017); русские названия
+  стоят в начале определений.
+
 ## Готово, когда
 
 - [ ] Run history показывает «Where the Limits went» с вкладками Tickets, Roles, Rounds, Models, Cache losses, итог с
