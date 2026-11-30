@@ -173,3 +173,50 @@ function mapChanges(previous, coverage, names, byFile) {
    Ответ: карта сравнивается со своей копией на merge-base, и выбираются только case-ы, чьи записи изменились; все
    case-ы — только у других файлов `evals/lib/` или без старой карты.
    Lines: `scripts/eval-harness-coverage.mjs:212-222`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none
+> Noted: none
+> Dismissed: none
+> Round-1 findings fixed: a coverage.json change selects only the cases whose entries are new or changed against the merge-base (scripts/eval-harness-coverage.mjs:212-222, :252; mapBefore in scripts/eval-harness.mjs:252-263), plus the cases of a changed scripts entry; folder, fixture, rename and moved-entry changes still select their cases; no merge-base exits 1, no old map runs every case; 4/4 mutants red; README :297-301 and :335-337 match. trigger-tdd-1 and trigger-grilling-1 no longer name a ticket; the four overlaps in the matrix are real; hooks/rules/orchestrator.md maps to both orchestrator-rules trigger cases. Dry run of --changed origin/main: exactly 66 trigger cases.
+> Review depth: medium — narrow round 2, one reviewer
+> Review tokens: 75909
+>
+> After the round: the paid run (66 cases, 15.1 USD on credits, 65 pass, trigger-diagnosing-bugs-2 silent 0/3) is in the matrix; head 79fa313c8 adds one commit that changes only .scratch documents (the matrix, ticket 14, its Code story, worfy-polish 187), checked by the Orchestrator with git range-diff — the four earlier commits are unchanged after the rebase.
+>
+> After land-525 stopped on the owner-mark rule (the trail of the new worfy-polish 187 named the trigger case folders, a verification path, though the ticket only runs them): head 3856c8584 names them in text instead; `land --verification 2458` now answers needsOwner false. Documents only.
+
+Code: `scripts/eval-harness-coverage.mjs:212-222` · key lines: 212
+
+```mjs
+function mapChanges(previous, coverage, names, byFile) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const before = (part) => (isObject(previous[part]) ? previous[part] : {})
+  const cases = Object.entries(coverage.cases ?? {})
+    .filter(([name, files]) => names.includes(name) && !same(files, before('cases')[name]))
+    .map(([name]) => name)
+  const scripts = coverage.scripts ?? {}
+  for (const [path, leads] of Object.entries(scripts)) {
+    if (!same(leads, before('scripts')[path])) cases.push(...scriptCases(path, scripts, names, byFile))
+  }
+  return cases
+```
+
+Code: `scripts/eval-harness.mjs:252-263` · key lines: 252
+
+```mjs
+function mapBefore(base) {
+  const git = (args) => spawnSync('git', args, { cwd: REPO, encoding: 'utf8', env: childEnv })
+  const mergeBase = git(['merge-base', base, 'HEAD'])
+  if (mergeBase.error || mergeBase.status !== 0) return null
+  const shown = git(['show', `${mergeBase.stdout.trim()}:harness/evals/lib/coverage.json`])
+  if (shown.error || shown.status !== 0) return null
+  try {
+    return JSON.parse(shown.stdout)
+  } catch {
+    return null
+  }
+}
+```
