@@ -46,6 +46,41 @@ Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», «Где �
 ## Готово, когда
 
 - [ ] Work track показывает «Limits by Epic» и итог периода рядом с «Hours by Epic».
+  - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 · mac - · 8ca4281a189fc9e5f0010a5e4e19c7acf6acacdb
 - [ ] Панель периода — вкладки Tickets, Roles, Rounds, Models, Vendors, Cache losses; панель Span-а — token-ы, доля
       чтения из cache и оценка.
+  - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 · mac - · 8ca4281a189fc9e5f0010a5e4e19c7acf6acacdb
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 8ca4281a189fc9e5f0010a5e4e19c7acf6acacdb
+
+## Итог
+
+- **Сводка периода** (`SummaryRow.tsx`). Рядом с «Hours by Epic» — «Limits by Epic · estimate from tokens»: доля недели
+  каждого Epic-а Project-а за период (`≈18%`, `≈9.0%`), тяжёлые первыми, до четырёх в двух колонках, остальные — `+N`;
+  работа без Epic-а — `—`, последней, как у часов. Итог периода — кнопка «≈32% of the week · cache losses ≈3.0%». Итог —
+  доля этого Project-а: строка «Other Projects on this Machine» — строка учёта, но не Epic этого Project-а, поэтому её
+  доля названа в tooltip-е итога и показана в панели. Без оценки — token-ы у полос, итог «N tokens · not enough data
+  yet», причина (`calibration.why`) — в tooltip-е.
+- **Панель периода** (`LimitsPanel.tsx`, новый). Щелчок по итогу открывает её под сводкой: «Where the Limits went ·
+  <период> · estimate from tokens at this window's rate (week at N%)», вкладки Tickets, Roles, Rounds, Models, Vendors,
+  Cache losses (kit `Tabs`). У строки — полоса, доля, token-ы и доля чтения из cache; доллары — только в tooltip-е,
+  «API-equivalent» (Q2). Чужие Project-ы — одна строка без имён, как её отдаёт учёт (Q7). Во вкладке Roles — подсказка
+  про Eco mode, текст со ссылкой Modes (`openOrchestratorModes`, Q6). Cache losses — причины с потерями: число,
+  переписанные token-ы, доля. Без оценки — «tokens only» в заголовке и строка «Not enough data yet: <причина>». Esc и ✕
+  закрывают; Esc при открытой панели не уводит на Canvas.
+- **Панель Span-а** (`SpanPanel.tsx`). Под таблицей — Tokens, Read from cache, Share of the week. Учёт режет по Run-у,
+  Ticket-у и Session, а не по Span-у, поэтому строка над ними говорит, чьи это token-ы: Run и его Wave — Run-а; Span с
+  Epic-ом и Ticket-ом — Ticket-а в периоде; прочее — Session в периоде; у gate run-а их нет. Run Codex — «no share»
+  (оценка Run-а null только у Codex, правило Ticket-а 07 не менялось); без калибровки — «not enough data yet» с причиной
+  в tooltip-е.
+- **Store** (`store.ts`). `ledger.read` за период читается рядом с `workTrack.read`, ответ приходит сам по себе — часы
+  не ждут token-ов; смена периода или Project-а сбрасывает его. Здесь же — тексты долей и token-ов (`percentText`,
+  `tokensText`, `shareOfWeight` = `shareOf` из `share-estimate.mjs`): lint (`react-refresh/only-export-components`) не
+  даёт экспортировать их из файла компонента.
+- **Сначала падающий test.** Шесть новых test-ов `test/unit/work-track-panel.test.tsx` до изменений кода: 6 failed,
+  10 passed (exit 1); после — 16 passed.
+- **e2e** (`test/e2e/work-track.spec.ts`, четвёртый test): журналы двух Run-ов (`worfy-alpha`, `worfy-beta`) с Wave
+  Session-ами, их fixture-транскрипты и Session вне Run-а, `limits.json` с неделей на 40 %; канал `ledger.read`
+  настоящий. Локально не запускался (правило владельца): вердикт — CI.
+- Страница `docs/features/work-track.md` дополнена (сводка, панель периода, панель Span-а, модули, test-ы); перевод
+  `docs/features/ru/` — Ticket 13.
