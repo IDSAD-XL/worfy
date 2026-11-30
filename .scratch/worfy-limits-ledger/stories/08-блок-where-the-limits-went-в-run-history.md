@@ -185,3 +185,28 @@ async function readLimits(projectId: string, run: string): Promise<void> {
 3. Когда у Run-а появляется «Not counted», если экран открыт, пока он идёт?
    - Ответ: при остановке Run-а на экране store читает учёт ещё раз, и в ответе уже есть `actual`.
    - Строки: `src/renderer/flight-recorder/store.ts:77`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider:
+> - `src/renderer/flight-recorder/LimitsBlock.tsx:77`, `:106`: `claudeRun()` infers the vendor from the ledger rows; a Codex Run with no rows (after a worfy restart live Codex usage is gone, `src/main/usage/live.ts:6`, and Codex history gives `usage: []`) is taken for Claude and, under the 5% floor, shows «0 tokens · not enough data yet: the week is at 2%»; pass the Run's vendor in the view instead of inferring it (low).
+> Noted:
+> - `LimitsBlock.tsx:60`: the tenths rounding «from whole millionths, half up» has no test; `Math.round(size * 1000)` survives (low).
+> - A Claude Run whose Waves used a Codex implementer does not arise today (one vendor per Run, `run-started.vendor`; Run-scope ledger reads only that Run's Claude transcripts and Wave Sessions, `transcripts.ts:430-431`, `service.ts:272-273`); if it ever does, those rows would show «≈0%» and «$0.00».
+> Dismissed: none.
+> Checked: every round-1 finding fixed — no API dollars on a Codex Run (`:82`), no «week at» (`:116`), «actual: unknown» and «Actual counts N of M Waves» (`:111`, `:253`, `store.ts:333`), `sharePercent` (`:53-62`), `openRun` does not await `ledger.read` (`store.ts:146`), stale answer dropped (`store.ts:89`), Modes calls `openOrchestratorModes` (`:166`); 9 mutants of 9 caught. Unit 64/64, typecheck, eslint exit 0.
+> Review depth: medium — narrow round 2
+> Review tokens: 91068
+
+Code: `src/renderer/flight-recorder/LimitsBlock.tsx:77-77` · key lines: 77
+
+```tsx
+  if (ledger.calibration.estimate) return false
+```
+
+Code: `src/main/usage/live.ts:6-6` · key lines: 6
+
+```ts
+// In memory only, for the life of the app (ADR-0092): a response older than LIVE_KEEP_MS is let go when the next one
+```

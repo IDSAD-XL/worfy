@@ -1,7 +1,8 @@
 # 08: Блок «Where the Limits went» в Run history
 
 Type: task
-Status: claimed 2026-11-30T14:08Z
+Status: done 2026-11-30T15:00Z
+PR: #2439
 Branch: worfy-limits-ledger/08
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 08; «Решение», «Где это видно», 1; «Экран»; «Решения по реализации» («Run
@@ -48,12 +49,15 @@ history и Work track»); «Решения по test-ам», Seam 3; «Риск�
 - [ ] Run history показывает «Where the Limits went» с вкладками Tickets, Roles, Rounds, Models, Cache losses.
   - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · 9fc9880d1314de768aa6118fb3beea92a3a69d4a
   - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · db413bbcd
+  - evidence: review pass · PR #2439 · - - · 9ed53c8f6c13575f47fc0cb3e057e64ae8d930c2
 - [ ] Итог с фактом журнала и «Not counted»; без оценки — token-ы и «not enough data yet».
   - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · 9fc9880d1314de768aa6118fb3beea92a3a69d4a
   - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · db413bbcd
+  - evidence: review pass · PR #2439 · - - · 9ed53c8f6c13575f47fc0cb3e057e64ae8d930c2
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 9fc9880d1314de768aa6118fb3beea92a3a69d4a
   - evidence: gate pass · `gate fast` exit 0 · mac - · db413bbcd
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46443403863/job/141937980146 · ci - · 9ed53c8f6c13575f47fc0cb3e057e64ae8d930c2
 
 ## Итог
 
