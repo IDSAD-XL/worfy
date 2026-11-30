@@ -19,7 +19,22 @@ import { MIND_MAP_TOOL_NAMES, mindMapToolShapes } from '../../src/shared/product
 import { agentReviewText } from '../../src/shared/projects/action-templates'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
-import { CASES, childEnv, cliFrontMatter, EVALS, HARNESS, lineFrontMatter, markdownFiles, REPO, SCAFFOLD_TIMEOUT_MS, stubSetup, tempDir } from './harness-evals-shared'
+import {
+  CASES,
+  childEnv,
+  cliFrontMatter,
+  EVALS,
+  FIXTURE_CASES,
+  HARNESS,
+  lineFrontMatter,
+  markdownFiles,
+  REPO,
+  SCAFFOLD_TIMEOUT_MS,
+  stubSetup,
+  tempDir,
+  TRIGGER_CASES,
+  TRIGGER_SKILLS,
+} from './harness-evals-shared'
 import { ms } from '../time-scale'
 
 /** The YAML front matter of a case or grader file as `claude plugin eval` cuts it ('' when there is none). */
@@ -214,7 +229,7 @@ describe('harness/evals: the cases', () => {
     }
   })
 
-  it('holds exactly the twenty-eight cases', () => {
+  it('holds exactly the cases of the table', () => {
     const found = existsSync(EVALS)
       ? readdirSync(EVALS, { withFileTypes: true })
           .filter((entry) => entry.isDirectory() && existsSync(join(EVALS, entry.name, 'prompt.md')))
@@ -242,7 +257,11 @@ describe('harness/evals: the cases', () => {
       expect(types).toContain('tool_used')
       for (const type of types) expect(['regex', 'tool_used', 'tool_order', 'file_exists', 'llm']).toContain(type)
     })
+  })
 
+  // The fixture of each case but the trigger cases, which run the scaffold of skill-grilling-trigger
+  // (harness-evals-shared.ts, FIXTURE_CASES; the trigger matrix below holds them to it).
+  describe.each(FIXTURE_CASES)('%s', (name) => {
     // One scaffold without EVAL_* serves the three checks of that fixture, and the later tests of this
     // file that read the fixture of a case (caseFixture). It is built here, in a hook, not in the first
     // test that asks for it: the build is about 1.5 s on macOS and 5 s on Windows alone, and under the
@@ -1081,7 +1100,7 @@ describe('harness/evals: the fixture is a project the Harness recognises', () =>
   // the folder it names and nothing else — no copy in $HOME.
   // <fixture>/.git is the git common directory of a plain checkout; a fixture that is a linked worktree
   // (compaction-state) keeps the state in the common directory of its main checkout, as hooks/eval-env.cjs resolves it.
-  it.each(CASES.map(([name]) => name))('%s: with EVAL_HARNESS_HOME the state goes to <fixture>/.git/worfy-harness', (name) => {
+  it.each(FIXTURE_CASES.map(([name]) => name))('%s: with EVAL_HARNESS_HOME the state goes to <fixture>/.git/worfy-harness', (name) => {
     const evalHome = { EVAL_HARNESS_HOME: 'worfy-harness' }
     const { work, home, run } = scaffold(name, evalHome)
     expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0)
@@ -1107,7 +1126,7 @@ describe('harness/evals: the fixture is a project the Harness recognises', () =>
 
   // A run gets no HARNESS_HOME; one set to a folder outside the fixture means a real shell, whose
   // home folder is likely the real one: the scaffold writes nothing at all.
-  it.each(CASES.map(([name]) => name))('%s: refuses a HARNESS_HOME outside the fixture and writes nothing', (name) => {
+  it.each(FIXTURE_CASES.map(([name]) => name))('%s: refuses a HARNESS_HOME outside the fixture and writes nothing', (name) => {
     const elsewhere = join(tempDir('worfy-eval-hh-'), 'hh')
     const { work, home, run } = scaffold(name, { HARNESS_HOME: elsewhere })
     expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(1)
@@ -1624,6 +1643,102 @@ describe('harness/evals: the cases of the copied skills', () => {
     expect(swapped).not.toMatch(onSpec)
     expect('## Standards\n\nNothing.\n\n## Spec\n\nNothing.\n\nSummary: export default, alpha.test.').not.toMatch(onStandards)
     expect(readFileSync(join(HARNESS, 'skills', 'code-review', 'SKILL.md'), 'utf8')).toMatch(/`## Standards` and `## Spec`/)
+  })
+})
+
+// The trigger matrix (worfy-harness-eval 14): for each skill the model may call, two phrases of its own
+// area that should call it and one phrase of a neighbouring skill's area that should not. A run is short:
+// it may only read and call skills, and its system prompt ends the turn once a Skill call returns.
+describe('harness/evals: the trigger matrix', () => {
+  const SAMPLE = 'skill-grilling-trigger'
+  const skill = (name: string): string => JSON.stringify({ skill: name })
+  const inputMatch = (name: string, grader: string): RegExp => new RegExp(field(frontMatter(join(EVALS, name, 'graders', grader)), 'input_match') ?? '<none>')
+  const body = (name: string): string => readFileSync(join(EVALS, name, 'prompt.md'), 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trim()
+  /** The neighbour a `-not` case takes its phrase from: the one `worfy:<skill>` of its description that is not the case's own skill. */
+  const neighbour = (target: string): string[] => {
+    const description = field(frontMatter(join(EVALS, `trigger-${target}-not`, 'prompt.md')), 'description') ?? ''
+    return [...new Set([...description.matchAll(/worfy:([a-z][a-z-]*)/g)].map((match) => match[1] ?? ''))].filter((name) => name !== target)
+  }
+
+  it('covers every skill the model may call: each skill of harness/skills without disable-model-invocation: true, and no other', () => {
+    const open = readdirSync(join(HARNESS, 'skills'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(HARNESS, 'skills', entry.name, 'SKILL.md')))
+      .filter((entry) => !/^disable-model-invocation:\s*true\s*$/m.test(frontMatter(join(HARNESS, 'skills', entry.name, 'SKILL.md'))))
+      .map((entry) => entry.name)
+      .sort()
+    expect([...TRIGGER_SKILLS].sort()).toEqual(open)
+    expect(TRIGGER_SKILLS).toHaveLength(22)
+    const found = readdirSync(EVALS).filter((name) => name.startsWith('trigger-')).sort()
+    expect(found).toEqual([...TRIGGER_CASES].sort())
+  })
+
+  it.each(TRIGGER_CASES)('%s: a short run of the plain phrase, with the fixture of skill-grilling-trigger', (name) => {
+    expect(readFileSync(join(EVALS, name, 'scaffold.sh'))).toEqual(readFileSync(join(EVALS, SAMPLE, 'scaffold.sh')))
+    const prompt = frontMatter(join(EVALS, name, 'prompt.md'))
+    expect(field(prompt, 'runs')).toBe('3')
+    expect(field(prompt, 'allowed_tools')).toBe('[Read, Glob, Grep, Skill]')
+    expect(Number(field(prompt, 'max_turns'))).toBeLessThanOrEqual(10)
+    expect(field(prompt, 'append_system_prompt')).toMatch(/If you call the Skill tool, stop as soon as it returns/)
+    // The phrase is what a person types: one line, and it names no skill.
+    const phrase = body(name)
+    expect(phrase).not.toBe('')
+    expect(phrase).not.toMatch(/\n|worfy:|\/worfy|Skill tool/)
+    expect(graderFiles(name).map((file) => file.split(/[\\/]/).pop()).sort()).toEqual(
+      [name.endsWith('-not') ? `${name.slice('trigger-'.length, -'-not'.length)}-not-called.md` : `${name.slice('trigger-'.length, -'-1'.length)}-called.md`, 'no-other-plugin-skill.md'].sort(),
+    )
+    expect(readFileSync(join(EVALS, name, 'graders', 'no-other-plugin-skill.md'), 'utf8')).toBe(readFileSync(join(EVALS, SAMPLE, 'graders', 'no-other-plugin-skill.md'), 'utf8'))
+  })
+
+  it('the phrases are 66 different texts', () => {
+    const phrases = TRIGGER_CASES.map(body)
+    expect(new Set(phrases).size).toBe(66)
+  })
+
+  it.each(TRIGGER_SKILLS)('%s: the should graders take only a call of this skill by its plugin name; the not grader refuses it by either name', (target) => {
+    const others = TRIGGER_SKILLS.filter((name) => name !== target)
+    for (const n of ['1', '2']) {
+      const name = `trigger-${target}-${n}`
+      const grader = frontMatter(join(EVALS, name, 'graders', `${target}-called.md`))
+      expect(field(grader, 'type')).toBe('tool_used')
+      expect(field(grader, 'tool')).toBe('Skill')
+      expect(field(grader, 'min')).toBe('1')
+      const called = inputMatch(name, `${target}-called.md`)
+      expect(skill(`worfy:${target}`)).toMatch(called)
+      expect(JSON.stringify({ skill: `worfy:${target}`, args: 'the request' })).toMatch(called)
+      // code-review must not take max-review, pr-fix must not take a longer name that starts with it.
+      for (const other of others) expect(skill(`worfy:${other}`)).not.toMatch(called)
+      expect(skill(`worfy:${target}-x`)).not.toMatch(called)
+      expect(skill(`other-plugin:${target}`)).not.toMatch(called)
+    }
+    const name = `trigger-${target}-not`
+    const grader = frontMatter(join(EVALS, name, 'graders', `${target}-not-called.md`))
+    expect(field(grader, 'type')).toBe('tool_used')
+    expect(field(grader, 'tool')).toBe('Skill')
+    expect(field(grader, 'min')).toBe('0')
+    expect(field(grader, 'max')).toBe('0')
+    const notCalled = inputMatch(name, `${target}-not-called.md`)
+    expect(skill(`worfy:${target}`)).toMatch(notCalled)
+    expect(skill(target)).toMatch(notCalled)
+    for (const other of others) expect(skill(`worfy:${other}`)).not.toMatch(notCalled)
+  })
+
+  it.each(TRIGGER_SKILLS)('%s: the not phrase comes from one neighbouring skill the model may call, named in the description', (target) => {
+    const names = neighbour(target)
+    expect(names).toHaveLength(1)
+    expect(TRIGGER_SKILLS).toContain(names[0])
+  })
+
+  // The phrases of orchestrator-rules are the moments the pointers of hooks/rules/orchestrator.md name.
+  it('the map: each trigger case checks the SKILL.md of its skill, a not case that of its neighbour too, orchestrator-rules also the rules that point to it', () => {
+    const coverage = JSON.parse(readFileSync(join(EVALS, 'lib', 'coverage.json'), 'utf8')) as { cases: Record<string, string[]>; uncovered: Record<string, string> }
+    for (const target of TRIGGER_SKILLS) {
+      const own = `skills/${target}/SKILL.md`
+      const should = target === 'orchestrator-rules' ? [own, 'hooks/rules/orchestrator.md'] : [own]
+      expect(coverage.cases[`trigger-${target}-1`]).toEqual(should)
+      expect(coverage.cases[`trigger-${target}-2`]).toEqual(should)
+      expect(coverage.cases[`trigger-${target}-not`]).toEqual([own, `skills/${neighbour(target)[0]}/SKILL.md`])
+      expect(coverage.uncovered[own]).toBeUndefined()
+    }
   })
 })
 

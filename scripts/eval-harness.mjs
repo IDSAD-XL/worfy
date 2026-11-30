@@ -49,7 +49,8 @@
 // only the cases of the files changed since <base> — `git diff <base>...HEAD` plus what
 // `git status` shows, the way the gate finds changed files — by the map harness/evals/lib/coverage.json
 // (scripts/eval-harness-coverage.mjs): rule files, the hook scripts, scripts and libraries the cases run,
-// and the shared fixtures the scaffold.sh of the cases take (worfy-harness-eval ticket 04). It prints
+// and the shared fixtures the scaffold.sh of the cases take (worfy-harness-eval ticket 04); a change of the
+// map itself chooses the cases whose entries differ from the map at the merge-base (ticket 14). It prints
 // which file chose which cases and which changed file of the map has no case. No case chosen — exit 0
 // without claude. Exit 1 without claude: an unknown <base>,
 // a git failure, --changed with --case, --tag or HARNESS_DIR, or a map that does not match harness/.
@@ -243,6 +244,25 @@ function changedFiles(base) {
 }
 
 /**
+ * The map harness/evals/lib/coverage.json at the merge-base of `base` and HEAD, the map before the
+ * change: with it a change of the map chooses only the cases whose entries changed (casesFor). null
+ * when git cannot give it (the map is new on the branch) or it is not JSON: then the map chooses
+ * every case, as any other file of evals/lib/.
+ */
+function mapBefore(base) {
+  const git = (args) => spawnSync('git', args, { cwd: REPO, encoding: 'utf8', env: childEnv })
+  const mergeBase = git(['merge-base', base, 'HEAD'])
+  if (mergeBase.error || mergeBase.status !== 0) return null
+  const shown = git(['show', `${mergeBase.stdout.trim()}:harness/evals/lib/coverage.json`])
+  if (shown.error || shown.status !== 0) return null
+  try {
+    return JSON.parse(shown.stdout)
+  } catch {
+    return null
+  }
+}
+
+/**
  * What a finished call spent: the costUsd of the aggregate-result.json in its `outputDir`, a partial
  * run's too; `granted`, the --max-cost-usd it was given, when the report is missing, unreadable or has
  * no costUsd — a call that crashed after spending must not hand its whole limit to the next one.
@@ -344,7 +364,7 @@ if (changedAt !== -1) {
   if (process.env.HARNESS_DIR) fail('--changed reads the changes of harness/ in this repository and does not go with HARNESS_DIR')
   const problems = coverageProblems(SOURCE)
   if (problems.length > 0) fail(`--changed: harness/evals/lib/coverage.json does not match harness/:\n  ${problems.join('\n  ')}`)
-  const selection = casesFor(changedFiles(base), readCoverage(SOURCE), caseTags().map(([name]) => name), fixtureUsers(SOURCE))
+  const selection = casesFor(changedFiles(base), readCoverage(SOURCE), caseTags().map(([name]) => name), fixtureUsers(SOURCE), mapBefore(base))
   for (const { path, cases } of selection.files) process.stdout.write(`eval:harness: ${path} -> ${cases.join(', ')}\n`)
   for (const { path, reason } of selection.uncovered) process.stdout.write(`eval:harness: no case: ${path} — ${reason}\n`)
   if (selection.cases.length === 0) {

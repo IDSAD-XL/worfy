@@ -204,16 +204,38 @@ function scriptCases(path, scripts, names, byFile, seen = new Set()) {
 }
 
 /**
+ * The cases a change of the map from `previous` to `coverage` chooses: a case of `names` whose entry
+ * under `cases` is new or lists other files, and the cases an entry of `scripts` that is new or leads
+ * elsewhere now leads to. A removed entry and a changed reason of `uncovered` choose nothing: a PR that
+ * adds a case runs that case, not every case of the set (worfy-harness-eval 14).
+ */
+function mapChanges(previous, coverage, names, byFile) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const before = (part) => (isObject(previous[part]) ? previous[part] : {})
+  const cases = Object.entries(coverage.cases ?? {})
+    .filter(([name, files]) => names.includes(name) && !same(files, before('cases')[name]))
+    .map(([name]) => name)
+  const scripts = coverage.scripts ?? {}
+  for (const [path, leads] of Object.entries(scripts)) {
+    if (!same(leads, before('scripts')[path])) cases.push(...scriptCases(path, scripts, names, byFile))
+  }
+  return cases
+}
+
+/**
  * The cases to run for `changedPaths` (relative to the repository root, with `/`, as git prints
  * them): a rule file of `coverage.cases` -> its cases; a file of `coverage.scripts` -> the cases its
  * entry leads to; a file in harness/evals/<case>/ -> that case, and the cases that take its folder as
  * a shared fixture (`fixtures`, from fixtureUsers); a file in another folder of harness/evals/ -> the
- * cases that take it; a file in harness/evals/lib/ -> every case (the fixture and the map are shared).
+ * cases that take it; a file in harness/evals/lib/ -> every case (the fixture is shared), but the map
+ * itself, harness/evals/lib/coverage.json, given `previous` (the map before the change, at the
+ * merge-base) -> only the cases whose entries changed (mapChanges); without `previous` (null or left
+ * out: the map is new or the old one cannot be read) it chooses every case as well.
  * A file of `coverage.uncovered` goes to `uncovered` with its reason; any other path chooses nothing.
  * Returns { cases: sorted names, files: [{ path, cases }] for each path that chose a case,
  * uncovered: [{ path, reason }] }.
  */
-export function casesFor(changedPaths, coverage, names, fixtures = {}) {
+export function casesFor(changedPaths, coverage, names, fixtures = {}, previous = null) {
   const byFile = new Map()
   for (const [name, files] of Object.entries(coverage.cases)) {
     for (const file of files) byFile.set(file, [...(byFile.get(file) ?? []), name])
@@ -227,7 +249,8 @@ export function casesFor(changedPaths, coverage, names, fixtures = {}) {
     const inside = path.slice('harness/'.length)
     const folder = /^evals\/([^/]+)\//.exec(inside)?.[1]
     let cases = []
-    if (folder === 'lib') cases = [...names]
+    if (inside === MAP && isObject(previous)) cases = mapChanges(previous, coverage, names, byFile)
+    else if (folder === 'lib') cases = [...names]
     else if (folder !== undefined) {
       if (names.includes(folder)) cases.push(folder)
       for (const [dir, users] of Object.entries(fixtures)) if (inside.startsWith(dir)) cases.push(...users.filter((name) => names.includes(name)))
