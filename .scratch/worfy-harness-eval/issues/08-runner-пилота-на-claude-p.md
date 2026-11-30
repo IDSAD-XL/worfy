@@ -132,7 +132,13 @@ GH_TOKEN); «Решения по реализации» («Runner пилота»
   `rate_limit_event` run-а, неизвестная доля. Оборванный run пишется со статусом `limit` и повторяется на
   `--resume <папка результатов>`; container, который не поднялся, — тоже (статус `infra`, exit 1).
 - Модель: run засчитывается, только если все сообщения верхнего уровня — `claude-opus-5-5`; иначе статус `excluded`,
-  scorer получает его как ошибку и не считает.
+  scorer получает его как ошибку и не считает. Сообщения модели `<synthetic>` (свои сообщения Claude Code об ошибке
+  API: отказ входа, отозванный token, кончились кредиты) моделью не считаются. Run без ответа модели — `claude` нет в
+  образе (exec exit 127), пустой trace, только `<synthetic>` — получает статус `infra`: runner останавливается
+  (exit 1), run повторяется на `--resume` (ревью, раунд 1).
+- Потолок на кредитах: перед run-ом runner сравнивает потраченное с потолком плана, меньшим из `--max-cost-usd` и
+  100 USD. `--max-cost-usd` при `--resume` может только понизить потолок плана.
+- Timeout хода (`--run-timeout-minutes`, по умолчанию 90) снимает container; run получает статус `timeout`.
 - Подсчёт: runner пишет `aggregate-result.json` в форме `claude plugin eval` (задача → ветка → run-ы с `tracePath`) и
   запускает `scripts/eval-outcome-score.mjs <результаты> --hidden-dir <папка задач>`; `pilot.json` — записи run-ов
   с метриками из `outcome.json` scorer-а. Своего подсчёта нет (test проверяет, что runner не импортирует функции
@@ -140,10 +146,23 @@ GH_TOKEN); «Решения по реализации» («Runner пилота»
 - Секреты: после run-ов runner ищет во всех файлах результатов значения token-а и ключа с машины и формы
   `sk-ant-oat…`/`sk-ant-api…`; находка — `secret-scan.json` с `clean: false`, имена файлов в stderr, exit 4, `--publish`
   ничего не копирует. `--scan <папка>` — тот же поиск отдельно.
+- Личные данные при публикации (ревью, раунд 1): `--publish` не копирует состояние Claude Code в HOME каждого run-а —
+  `.claude.json` (аккаунт входа, в нём e-mail), его копии `.claude.json*` и папку `.claude/` (своя копия transcript-а,
+  настройки, кэши); опубликованный transcript — `out/trace.jsonl`. Выбран этот путь, а не правила
+  `harness/lib/privacy.cjs`: в trace-ах всегда есть UUID (`session_id`), а в репозиториях задач — настоящие e-mail-ы
+  авторов из git; по этим правилам публикация отказывала бы почти всегда. Test подкладывает `.claude.json` с e-mail и
+  проверяет, что в опубликованной папке e-mail-а нет нигде.
+- Вопрос к Ticket-у 10: run-ы со статусами `timeout` и `error` доходят до scorer-а с полем `error`, и
+  `scripts/eval-outcome-lib.mjs:1010` выкидывает их из счёта, а не считает провалом. Spec освобождает от счёта только
+  run-ы, оборванные лимитом. Решить в Ticket-е 10: считать ли timeout и error провалом ветки; здесь
+  `eval-outcome-lib.mjs` не менялся.
 - `--dry-run`: план в случайном порядке с seed, флаги каждой ветки, кто платит с маскированным секретом
   (`<hidden, N characters>`), доля недели и оценка по `--share-per-run`; container-а и модели нет.
 - Сначала падающий test: «gives the container HOME, DISABLE_AUTOUPDATER and the subscription token alone: no GH_TOKEN»
   без runner-а — красный (`pnpm test test/contract/eval-pilot.test.ts -t 'no GH_TOKEN'` exit 1), с runner-ом — зелёный.
+  Раунд 1: новые test-ы run-а без ответа модели, потолка на кредитах и публикации без `.claude.json` красные на коде до
+  правки (3 из 23, exit 1); mutant-ы `pending = plan.runs`, без проверки потолка, без `Math.min` со 100 USD, без
+  `Math.min` при `--resume`, без правила `infra` и без фильтра публикации — каждый красит один test (exit 1).
 - Не проверено: настоящий docker и настоящий `claude -p` (платно, Ticket 11); работает ли usage-запрос SDK
   (`scripts/eval-pilot/usage.mjs`) на этой машине — он не запускался, test-ы идут на stub-е; как Claude Code 2.1.x в
   container-е под root относится к `bypassPermissions` — зависит от образа (Ticket 10).

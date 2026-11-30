@@ -82,7 +82,7 @@ export function containerCliEnv(env, login) {
 
 ## 4. Стоп у лимитов до run-а
 
-Code: `scripts/eval-pilot.mjs:455-469` · key lines: 457, 462, 466
+Code: `scripts/eval-pilot.mjs:462-476` · key lines: 464, 469, 473
 
 ```js
     if (billing === 'subscription') {
@@ -109,28 +109,35 @@ Code: `scripts/eval-pilot.mjs:455-469` · key lines: 457, 462, 466
 - Требование: [Что строить](../issues/08-runner-пилота-на-claude-p.md#что-строить)
 - Риски и пробелы test-ов: `scripts/eval-pilot/usage.mjs` на настоящем SDK не запускался; test-ы дают stub ответа.
 
-## 5. Что считается: лимит — повтор, другая модель — не в счёт
+## 5. Что считается: лимит и сломанная установка — повтор, другая модель — не в счёт
 
-Code: `scripts/eval-pilot.mjs:418-421` · key lines: 419, 420
+Code: `scripts/eval-pilot.mjs:422-428` · key lines: 423, 426, 427
 
 ```js
   if (signal) [status, reason] = ['stopped', `stopped by ${signal}`]
   else if (limits.refused) [status, reason] = ['limit', 'refused by a usage limit: not a failure, runs again on --resume']
+  // No answer of a model at all — claude missing in the image, a refused login, an empty trace — is a
+  // broken setup, not a run on another model: it stops the runner and runs again on --resume.
+  else if (!status && models.length === 0) [status, reason] = ['infra', `no answer of the model (claude exit ${record.claude_exit ?? 'none'}; ${errFile})`]
   else if (!status && !onlyModel(models, plan.model)) [status, reason] = ['excluded', `the run's model is ${models.join(', ') || 'unknown'}, not ${plan.model}: not counted`]
   else if (!status && !events.some((e) => e.type === 'result')) [status, reason] = ['error', 'the run left no result event']
 ```
 
-- Что делает: run, оборванный лимитом, получает статус `limit` и повторяется на `--resume`; run не на `claude-opus-5-5`
-  получает `excluded`, scorer видит его как ошибку и не считает.
-- Почему здесь: оба правила — в разделе spec-а «Решения по реализации», «Runner пилота».
-- Без него: отказ по лимиту выглядел бы провалом ветки, а смена модели по умолчанию — разницей веток.
+- Что делает: run, оборванный лимитом, получает статус `limit` и повторяется на `--resume`. Run, на который не ответила
+  ни одна модель (`claude` нет в образе, отказ входа — только сообщения `<synthetic>`), получает `infra`: runner
+  останавливается, run повторяется. Run не на `claude-opus-5-5` получает `excluded`, scorer видит его как ошибку и не
+  считает.
+- Почему здесь: правила лимита и модели — в разделе spec-а «Решения по реализации», «Runner пилота»; правило `infra` —
+  ревью раунда 1.
+- Без него: отказ по лимиту выглядел бы провалом ветки, смена модели по умолчанию — разницей веток, а образ без
+  `claude` дал бы «2 excluded», exit 0 и пустой `--resume`.
 - Требование: [Готово, когда](../issues/08-runner-пилота-на-claude-p.md#готово-когда)
 - Риски и пробелы test-ов: отказ узнаётся по `rate_limit_event` и тексту ошибки результата; какие ещё тексты отказа
   бывают у Claude Code — not recorded.
 
 ## 6. Подсчёт — только scorer
 
-Code: `scripts/eval-pilot.mjs:512-515` · key lines: 514, 515
+Code: `scripts/eval-pilot.mjs:519-522` · key lines: 521, 522
 
 ```js
 let failed = false
@@ -149,7 +156,7 @@ if (finished && options.score) {
 
 ## 7. Поиск секретов до публикации
 
-Code: `scripts/eval-pilot/lib.mjs:308-326` · key lines: 316, 318, 323
+Code: `scripts/eval-pilot/lib.mjs:313-331` · key lines: 321, 323, 328
 
 ```js
 export function scanSecrets(dir, values) {
@@ -185,6 +192,8 @@ export function scanSecrets(dir, values) {
 - `pnpm test test/contract/eval-pilot.test.ts -t 'no GH_TOKEN'` без runner-а — exit 1, с runner-ом — exit 0.
 - `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` — exit 0.
 - `pnpm lint` — exit 0, `pnpm typecheck` — exit 0, gate fast — exit 0.
+- Ревью, раунд 1: mutant-ы `pending = plan.runs`, без проверки потолка, без `Math.min` со 100 USD и при `--resume`, без
+  правила `infra` и без фильтра публикации `.claude.json` — каждый даёт exit 1 в `test/contract/eval-pilot.test.ts`.
 
 ## Проверить себя
 
@@ -192,6 +201,7 @@ export function scanSecrets(dir, values) {
    - Ответ: значение docker берёт из своего окружения, и в аргументы процесса, видные в списке процессов, оно не
      попадает.
    - Строки: `scripts/eval-pilot/lib.mjs:157-157`
-2. Чем run, оборванный лимитом, отличается от run-а на другой модели?
-   - Ответ: первый не закончен и повторяется на `--resume`; второй закончен и хранится, но в счёт не идёт.
-   - Строки: `scripts/eval-pilot.mjs:419-420`
+2. Почему run, где ответили только сообщения `<synthetic>`, не считается run-ом на другой модели?
+   - Ответ: `<synthetic>` пишет сам Claude Code при ошибке API; модель не ответила, значит сломана установка, и run
+     повторяется на `--resume`, а run на другой модели закончен и хранится, но в счёт не идёт.
+   - Строки: `scripts/eval-pilot.mjs:423-427`
