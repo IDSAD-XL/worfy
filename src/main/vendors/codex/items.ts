@@ -244,7 +244,8 @@ export class CodexItems {
 
   /**
    * A notification of another thread of the same process (a Subagent's): gives no events, but keeps its
-   * tool items while they run, as take() does — that thread's approvals name their item only by id.
+   * tool items while they run, as take() does — that thread's approvals name their item only by id — and
+   * gives onUsage the records of that Subagent's model responses.
    */
   follow(notification: ServerNotification): void {
     if (notification.method === 'turn/started') this.startedTurns.add(notification.params.turn.id)
