@@ -49,8 +49,9 @@
 // a limit or the cost ceiling (go on with --resume); 4 — a secret found, nothing published; 128 + the
 // signal number — stopped by a signal (the run in hand is removed and runs again on --resume).
 import { spawn, spawnSync } from 'node:child_process'
-import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { constants } from 'node:os'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { constants, hostname } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
@@ -70,6 +71,9 @@ import {
   makePlan,
   masked,
   onlyModel,
+  personalRules,
+  publishedContent,
+  publishedFiles,
   READY_BRANCHES,
   runCalls,
   runModels,
@@ -80,7 +84,7 @@ import {
   WEEK_STOP_PERCENT,
   weekFromUsage,
 } from './eval-pilot/lib.mjs'
-import { apiKeyFile, billingFor, cleanEnv, PILOT_MODEL, pluginCopy, readSecretFile, subscriptionTokenFile, takeBilling } from './eval-run-env.mjs'
+import { apiKeyFile, billingFor, cleanEnv, harnessState, PILOT_MODEL, pluginCopy, readSecretFile, subscriptionTokenFile, takeBilling } from './eval-run-env.mjs'
 import { removeTree } from './remove-tree.mjs'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -94,8 +98,6 @@ const EXIT = { failed: 1, usage: 2, stopped: 3, secret: 4 }
  * no answer of a model or whose container did not start (`infra`), runs again on --resume.
  */
 const FINAL = ['counted', 'excluded', 'error', 'timeout']
-/** The state Claude Code keeps in the HOME of a run, a path relative to the results: left out of a publication. */
-const CLAUDE_STATE = /^runs[\\/][^\\/]+[\\/]home[\\/]\.claude(?:\.json[^\\/]*)?(?:[\\/]|$)/
 
 const say = (line) => process.stdout.write(`eval:pilot: ${line}\n`)
 const stop = (code, message) => {
@@ -386,7 +388,7 @@ async function runOne(entry, attempt, plugin, weekBefore) {
   let reason = null
   try {
     const up = await container(containerRunArgs({ name, image: task.image, home, plugin: spec.plugin ? plugin : null, loginVariable: who.name }), { err: errFd })
-    if (up.code !== 0) [status, reason] = ['infra', `the container did not start (exit ${up.code}; ${errFile})`]
+    if (up.code !== 0) [status, reason] = ['infra', `the container did not start (exit ${up.code}; ${relative(resultsDir, errFile)})`]
     if (!status && spec.plugin) {
       const node = await container(['exec', name, 'node', '--version'], { err: errFd })
       if (node.code !== 0) [status, reason] = ['error', `the image ${task.image} has no node for the hooks of the plugin`]
@@ -423,7 +425,7 @@ async function runOne(entry, attempt, plugin, weekBefore) {
   else if (limits.refused) [status, reason] = ['limit', 'refused by a usage limit: not a failure, runs again on --resume']
   // No answer of a model at all — claude missing in the image, a refused login, an empty trace — is a
   // broken setup, not a run on another model: it stops the runner and runs again on --resume.
-  else if (!status && models.length === 0) [status, reason] = ['infra', `no answer of the model (claude exit ${record.claude_exit ?? 'none'}; ${errFile})`]
+  else if (!status && models.length === 0) [status, reason] = ['infra', `no answer of the model (claude exit ${record.claude_exit ?? 'none'}; ${relative(resultsDir, errFile)})`]
   else if (!status && !onlyModel(models, plan.model)) [status, reason] = ['excluded', `the run's model is ${models.join(', ') || 'unknown'}, not ${plan.model}: not counted`]
   else if (!status && !events.some((e) => e.type === 'result')) [status, reason] = ['error', 'the run left no result event']
   Object.assign(record, {
@@ -504,11 +506,13 @@ const all = records()
 const finished = plan.runs.every((entry) => (all[entry.id] ?? []).some((r) => FINAL.includes(r.status)))
 /** The aggregate the scorer reads: per task, per branch, the last attempt of each run that ended. */
 function writeAggregate() {
+  // Each tracePath is relative to the results folder, the working folder of the scorer below: no path
+  // of this machine in the aggregate.
   const cases = {}
   for (const entry of plan.runs) {
     const record = (all[entry.id] ?? []).findLast((r) => FINAL.includes(r.status))
     if (!record) continue
-    const tracePath = join(resultsDir, 'runs', `${record.id}-${record.attempt}`, 'out', 'trace.jsonl')
+    const tracePath = join('runs', `${record.id}-${record.attempt}`, 'out', 'trace.jsonl')
     const run = { id: record.id, tracePath, costUsd: record.cost_usd, durationSeconds: Math.round(record.minutes * 60), ...(record.status === 'counted' ? {} : { error: record.reason }) }
     ;((cases[record.task] ??= {})[record.branch] ??= []).push(run)
   }
@@ -519,7 +523,7 @@ function writeAggregate() {
 let failed = false
 if (finished && options.score) {
   writeAggregate()
-  const scored = spawnSync(process.execPath, [SCORER, resultsDir, '--hidden-dir', TASKS_DIR], { env: cleanEnv(), stdio: ['ignore', 'inherit', 'inherit'] })
+  const scored = spawnSync(process.execPath, [SCORER, resultsDir, '--hidden-dir', TASKS_DIR], { cwd: resultsDir, env: cleanEnv(), stdio: ['ignore', 'inherit', 'inherit'] })
   if (scored.status !== 0) {
     failed = true
     process.stderr.write(`eval:pilot: the scorer exited ${scored.status ?? scored.signal}\n`)
@@ -530,11 +534,11 @@ if (finished && options.score) {
     .flat()
     .map((record) => {
       const arm = outcome?.tasks?.[record.task]?.arms?.[record.branch]
-      const tracePath = join(resultsDir, 'runs', `${record.id}-${record.attempt}`, 'out', 'trace.jsonl')
+      const tracePath = join('runs', `${record.id}-${record.attempt}`, 'out', 'trace.jsonl')
       const scoredRun = arm?.runs?.find((r) => r.tracePath === tracePath)
       return { ...record, outcome: scoredRun ? scoredRun.metrics : null }
     })
-  writeFileSync(join(resultsDir, 'pilot.json'), `${JSON.stringify({ plan: join(resultsDir, 'plan.json'), outcome: outcome ? outcomeFile : null, runs: pilot }, null, 2)}\n`)
+  writeFileSync(join(resultsDir, 'pilot.json'), `${JSON.stringify({ plan: 'plan.json', outcome: outcome ? 'outcome.json' : null, runs: pilot }, null, 2)}\n`)
 }
 
 const found = scan(resultsDir, true)
@@ -543,10 +547,19 @@ if (brokenBy) stop(EXIT.failed, `stopped: ${brokenBy}; go on with --resume ${res
 if (stoppedBy) stop(EXIT.stopped, `stopped: ${stoppedBy}; go on after the reset with --resume ${resultsDir}`)
 if (options.publish && finished) {
   if (existsSync(options.publish)) stop(EXIT.failed, `--publish: ${options.publish} exists; name a new folder`)
-  // Without the state Claude Code keeps in the HOME of a run: .claude.json (the account of the login,
-  // its e-mail among it), its backups and .claude/ (its own copy of the transcript, settings, caches).
-  // The trace in out/ is the published transcript.
-  cpSync(resultsDir, options.publish, { recursive: true, filter: (path) => !CLAUDE_STATE.test(relative(resultsDir, path)) })
+  // Every file as it would be published (publishedFiles, publishedContent) goes through the privacy
+  // rules of the Harness first — a home folder path, a machine name, a word of the personal deny list
+  // the hooks use — and one find publishes nothing.
+  const privacy = createRequire(import.meta.url)(join(REPO, 'harness', 'lib', 'privacy.cjs'))
+  const personalOptions = { hostname: hostname(), deny: privacy.personal(harnessState()).deny }
+  const files = publishedFiles(resultsDir)
+  const personal = files.flatMap((rel) => personalRules(publishedContent(resultsDir, rel, REPO).toString('utf8'), privacy.findings, personalOptions).map((rule) => ({ rel, rule })))
+  for (const { rel, rule } of personal) process.stderr.write(`eval:pilot: personal data: ${join(resultsDir, rel)} holds a ${rule} finding\n`)
+  if (personal.length > 0) stop(EXIT.secret, `${personal.length} personal finding(s) in ${resultsDir}: nothing is published`)
+  for (const rel of files) {
+    mkdirSync(dirname(join(options.publish, rel)), { recursive: true })
+    writeFileSync(join(options.publish, rel), publishedContent(resultsDir, rel, REPO))
+  }
   say(`published to ${options.publish}`)
 }
 const counts = Object.values(all)

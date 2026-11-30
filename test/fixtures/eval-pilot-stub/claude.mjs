@@ -12,6 +12,7 @@
 //   synthetic — the API refuses the login: only a message of model <synthetic> and an error result;
 //   hang      — it answers nothing and waits until the container is removed;
 //   account   — it writes an e-mail into $HOME/.claude.json and $HOME/.claude/, as Claude Code keeps its login.
+//   personal  — it writes a home folder path and the word of the personal deny list into notes.txt.
 // A call with --resume answers "Done." and asks nothing. Every call but a refused one writes done.txt
 // into its working folder. Each call appends one JSON line to <STUB_STATE>/claude.jsonl: its
 // arguments, its environment without the STUB_ variables, the working folder inside the container,
@@ -78,6 +79,10 @@ if (behaviour.hang) {
     }, 50)
   })
   process.exit(1)
+}
+if (behaviour.personal) {
+  // Built from parts, so that this file itself holds no home folder path.
+  writeFileSync('notes.txt', `cloned to ${['', 'Users', 'pilot' + 'owner', 'project'].join('/')}, says Quokkaname\n`)
 }
 if (behaviour.account) {
   // Claude Code keeps the account of its login in $HOME/.claude.json and its state in $HOME/.claude/.

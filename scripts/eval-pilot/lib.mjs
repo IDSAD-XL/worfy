@@ -332,3 +332,42 @@ export function scanSecrets(dir, values) {
 
 /** A secret as a line may show it: never a character of it, only its length. */
 export const masked = (value) => `<hidden, ${value.length} characters>`
+
+// --- publication -----------------------------------------------------------------------------------
+
+/**
+ * The state Claude Code keeps in the HOME of a run, a path relative to the results: .claude.json (the
+ * account of the login, its e-mail among it), its backups and .claude/ (its own copy of the transcript,
+ * settings, caches). A publication leaves it out; the trace in out/ is the published transcript.
+ */
+export const CLAUDE_STATE = /^runs[\\/][^\\/]+[\\/]home[\\/]\.claude(?:\.json[^\\/]*)?(?:[\\/]|$)/
+/** A file of an agent's HOME, relative to the results: published as the agent left it. */
+const AGENT_HOME = /^runs[\\/][^\\/]+[\\/]home[\\/]/
+
+/** The files a publication of the results `dir` holds, relative to it: all but CLAUDE_STATE. */
+export const publishedFiles = (dir) => filesUnder(dir).map((path) => relative(dir, path)).filter((rel) => !CLAUDE_STATE.test(rel))
+
+/**
+ * The content the file `rel` of the results `dir` gets in a publication. In a JSON file the runner or
+ * the scorer wrote (outside an agent's HOME) the results folder becomes `.` and the repository `repo`
+ * becomes `<repo>`, as written and as JSON escapes it: the scorer's outcome.json names the aggregate
+ * and the judge by absolute paths. Every other file is published as it is.
+ */
+export function publishedContent(dir, rel, repo) {
+  const content = readFileSync(join(dir, rel))
+  if (!rel.endsWith('.json') || AGENT_HOME.test(rel)) return content
+  let text = content.toString('utf8')
+  for (const [from, to] of [
+    [dir, '.'],
+    [repo, '<repo>'],
+  ]) {
+    for (const spelling of new Set([from, JSON.stringify(from).slice(1, -1)])) text = text.split(spelling).join(to)
+  }
+  return Buffer.from(text, 'utf8')
+}
+
+/** The rules of harness/lib/privacy.cjs a publication is refused on: a trace is full of UUIDs, and a task's git history of authors' e-mails. */
+export const PUBLISH_RULES = ['home-path', 'host', 'deny']
+
+/** The PUBLISH_RULES that `findings` (privacy.cjs, with its options) finds in `text`, each once; never a value. */
+export const personalRules = (text, findings, options) => [...new Set(findings(text, options).map((f) => f.rule).filter((rule) => PUBLISH_RULES.includes(rule)))]

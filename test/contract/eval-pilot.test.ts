@@ -4,7 +4,7 @@
 // the real scripts/eval-outcome-score.mjs with a stub judge that no check here asks.
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { scriptNode } from '../script-node'
@@ -21,6 +21,7 @@ interface Behaviour {
   synthetic?: boolean
   hang?: boolean
   account?: boolean
+  personal?: boolean
   model?: string
   ask?: boolean
   limit?: boolean
@@ -115,6 +116,9 @@ function setup({ calls = [], default: fallback = {}, usage, dangerous = false, t
   writeFileSync(join(plugin, 'evals', 'case.md'), '# a case\n')
   writeFileSync(join(plugin, 'evals-outcome', 'grader.md'), '# a grader\n')
   if (token) writeFileSync(join(harnessState, 'secrets', 'claude-oauth-token'), `${TOKEN}\n`)
+  // The personal deny list the hooks read: <Harness state>/user/privacy.json.
+  mkdirSync(join(harnessState, 'user'), { recursive: true })
+  writeFileSync(join(harnessState, 'user', 'privacy.json'), JSON.stringify({ deny: ['quokkaname'] }))
   if (key) writeFileSync(join(harnessState, 'secrets', 'anthropic-api-key'), `${KEY}\n`)
   writeTask(tasks, 'alpha', dangerous)
   writeFileSync(join(state, 'config.json'), JSON.stringify({ calls, default: fallback, noStart, noClaude, probe: [tasks, join(REPO, 'scripts', 'eval-outcome', 'hidden')] }))
@@ -130,7 +134,9 @@ function setup({ calls = [], default: fallback = {}, usage, dangerous = false, t
     EVAL_PILOT_RESULTS: results,
     EVAL_PILOT_CONTAINER: JSON.stringify([node, join(STUBS, 'container.mjs'), state]),
     EVAL_PILOT_LIMITS: JSON.stringify([node, join(STUBS, 'limits.mjs'), state]),
-    EVAL_OUTCOME_JUDGE: JSON.stringify([node, '-e', '']),
+    // node by its name: the judge command goes into outcome.json, and a path of this machine there would
+    // stop a publication. No check here asks the judge.
+    EVAL_OUTCOME_JUDGE: JSON.stringify(['node', '-e', '']),
     GH_TOKEN: 'gho_must_not_reach_the_container',
     GITHUB_TOKEN: 'ghp_must_not_reach_the_container',
   })
@@ -325,6 +331,9 @@ describe('pnpm eval:pilot: the model and the limits', () => {
       // The runner stops at the first one, and the run stays to do on --resume.
       expect(records(pilot).map((r) => `${r.id}-${r.attempt} ${r.status}`), what).toEqual(['001-1 infra'])
       expect(records(pilot)[0]!.model, what).toBeNull()
+      // The reason names the log relative to the results folder, never a folder of this machine.
+      expect(records(pilot)[0]!.reason, what).toContain(join('runs', '001-1', 'out', 'container.log'))
+      expect(records(pilot)[0]!.reason, what).not.toContain(pilot.results)
       expect(pilot.run(['--resume', resultsDir(pilot)]).stdout, what).toContain('0 of 2 runs done before; 2 to go')
     }
   })
@@ -410,16 +419,40 @@ describe('pnpm eval:pilot: scoring, the record of a run, the search for secrets'
     expect(outcome.aggregate).toBe(join(dir, 'aggregate-result.json'))
     const arm = outcome.tasks.alpha!.arms.worfy!
     expect(arm.metrics.solved).toMatchObject({ k: 2, n: 2 })
-    expect(arm.runs.map((r) => r.tracePath).sort()).toEqual([join(dir, 'runs', '001-1', 'out', 'trace.jsonl'), join(dir, 'runs', '002-1', 'out', 'trace.jsonl')])
-    const pilotJson = json(join(dir, 'pilot.json')) as { runs: (RunRecord & { outcome: Record<string, unknown> })[] }
+    // The runner names each run relative to the results folder.
+    expect(arm.runs.map((r) => r.tracePath).sort()).toEqual([join('runs', '001-1', 'out', 'trace.jsonl'), join('runs', '002-1', 'out', 'trace.jsonl')])
+    const pilotJson = json(join(dir, 'pilot.json')) as { plan: string; outcome: string; runs: (RunRecord & { outcome: Record<string, unknown> })[] }
+    expect(pilotJson).toMatchObject({ plan: 'plan.json', outcome: 'outcome.json' })
     const record = pilotJson.runs[0]!
     expect(record).toMatchObject({ branch: 'worfy', task: 'alpha', model: 'claude-opus-5-5', claude_code_version: '2.1.330', cost_usd: 0.25, turns: 3, skills: ['worfy:ship-ticket'], subagents: ['worfy:scout'], questions: [] })
     expect(record.tokens.total).toBe(1170)
     expect(record.outcome).toMatchObject({ solved: true })
     expect(json(join(dir, 'secret-scan.json'))).toMatchObject({ clean: true, found: [] })
     expect(existsSync(join(published, 'outcome.json'))).toBe(true)
+    // The published copy names no folder of this machine: the results folder became `.`, the repository `<repo>`.
+    for (const name of ['outcome.json', 'aggregate-result.json', 'pilot.json', join('runs', '001-1', 'record.json')]) {
+      const text = readFileSync(join(published, name), 'utf8')
+      expect(text, name).not.toContain(JSON.stringify(dir).slice(1, -1))
+      expect(text, name).not.toContain(JSON.stringify(REPO).slice(1, -1))
+    }
+    expect((json(join(published, 'outcome.json')) as { aggregate: string }).aggregate).toBe(`.${sep}aggregate-result.json`)
     // The runner imports no scoring of its own.
     expect(readFileSync(RUNNER, 'utf8')).not.toMatch(/\b(scoreResults|scoreRun|runChecks|wilson)\b/)
+  })
+
+  it('refuses to publish files that name a home folder or a word of the personal deny list: names the file and the rule, never the value', () => {
+    const pilot = setup({ default: { personal: true } })
+    const published = join(pilot.root, 'published')
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '1', '--publish', published])
+    expect(run.status).toBe(4)
+    const notes = join(resultsDir(pilot), 'runs', '001-1', 'home', 'cwd', 'notes.txt')
+    expect(run.stderr).toContain(`personal data: ${notes} holds a home-path`)
+    expect(run.stderr).toContain(`personal data: ${notes} holds a deny`)
+    expect(output(run)).not.toContain('pilot' + 'owner')
+    expect(output(run).toLowerCase()).not.toContain('quokkaname')
+    expect(existsSync(published)).toBe(false)
+    // Without --publish nothing is published, so nothing is checked.
+    expect(setup({ default: { personal: true } }).run(['--branch', 'bare-bypass', '--runs', '1']).status).toBe(0)
   })
 
   it('publishes without the login state Claude Code keeps in HOME: .claude.json with the account e-mail and .claude/', () => {
