@@ -329,6 +329,11 @@ window. Without that estimate a line shows the tokens only. Claude Code's own ho
 it: SessionStart of a resumed Session tells whether its cache likely ran out, and PostModelSwitch the new model's
 context and cache lifetime. Their dollar estimate is not shown.
 
+The cache lifetime comes from PostModelSwitch, kept past the next response, or from the Session's last write in the
+ledger, which is read again after each response. While the lifetime is not known, no line says the cache ran out, and
+the model list shows the tokens only. The model the Session runs on has no line, also when its setting is the default.
+A Codex Session has none of these lines: the weights, the cache lifetimes and the share of the week are Claude's.
+
 **Autocompact window.** Settings → Sessions has three rows. The first two are the autocompact windows: Orchestrator,
 whose window its Subagents use too, and Other Sessions. The third, "Live summary while the advisor works", is the switch of
 a Product Session's live summary ([Product Session](product-session.md)). Each is "Claude Code default" or Custom, from 100K to 1M in steps of 10K. worfy's defaults are 400K and 500K. A

@@ -9,8 +9,12 @@
 // - the context: the Session's last `context` event; a `cache` event that came after the last response (a hook of a
 //   resume or of a model switch) tells a newer one; else the context of the last response the ledger found;
 // - when the cache runs out: the last response — the latest of the Session's `result` events and the ledger's last
-//   response — plus the life of the cache its last write went to (5 minutes or an hour; PostModelSwitch names it). A
-//   resume whose SessionStart hook says the cache is likely gone, and a model switch, need no clock;
+//   response — plus the life of the cache its last write went to (5 minutes or an hour: PostModelSwitch names it, and
+//   the store keeps what it named past the next response; else the ledger's last response). While the life is not
+//   known, no line says the cache ran out by the clock, and no line names a share of the week. A resume whose
+//   SessionStart hook says the cache is likely gone, and a model switch, need no clock;
+// - the Vendor: the weights, the cache lifetimes and `k` are Claude's, so a Session of another Vendor (Codex) gets no
+//   line at all — not in the picker, not over the field, not on Auto-continue;
 // - the weights: rereadEstimate of src/shared/usage/cache-loss.ts, the ledger's own, so the numbers agree with the
 //   ledger's screens; the share is `k` times the weight (`ledger.cache`, src/main/usage/service.ts). Claude Code's own
 //   estimate in dollars is not shown.
@@ -19,6 +23,7 @@ import { useEffect, useState } from 'react'
 import { ledgerCacheViewSchema, type LedgerCacheView } from '../../shared/ipc/ledger'
 import { CACHE_LIFETIME_MS, rereadEstimate, type CacheLifetime } from '../../shared/usage/cache-loss'
 import { FALLBACK_MODEL, isPriced, PRICES } from '../../shared/usage/response.mjs'
+import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { useOrchestratorViews } from '../canvas/nodes/orchestrator-view'
 import { invoke } from '../ipc'
 import { useSessionNodeViews } from './node-sessions'
@@ -66,8 +71,13 @@ export interface CacheState {
   model: string | null
   /** When the Session's last response came, ms; null: none known. */
   lastAt: number | null
-  /** How long the cache of its last write lives. */
-  lifetime: CacheLifetime
+  /** How long the cache of its last write lives; null: not known, so no line says the cache ran out by the clock. */
+  lifetime: CacheLifetime | null
+  /**
+   * Claude Code runs the Session: the weights, the cache lifetimes and `k` are Claude's. Another Vendor's Session
+   * (Codex) gets no line at all.
+   */
+  claude: boolean
   /** Claude Code switched the model since the last response: the next request writes a cache of the new model. */
   switched: boolean
   /** Claude Code resumed the Session and said its cache is likely gone, and no response came since. */
@@ -79,12 +89,12 @@ export type CacheCause = 'idle' | 'model-switch'
 
 /** When the cache of the Session runs out, ms; null when no response is known. */
 export function coldAt(state: CacheState): number | null {
-  return state.lastAt === null ? null : state.lastAt + CACHE_LIFETIME_MS[state.lifetime]
+  return !state.claude || state.lastAt === null || state.lifetime === null ? null : state.lastAt + CACHE_LIFETIME_MS[state.lifetime]
 }
 
 /** Why the next message re-reads the context at `now`: a model switch, a pause longer than the cache lives; null: it does not. */
 export function causeAt(state: CacheState, now: number): CacheCause | null {
-  if (state.context === null) return null
+  if (!state.claude || state.context === null) return null
   if (state.switched) return 'model-switch'
   if (state.expiredOnResume) return 'idle'
   const cold = coldAt(state)
@@ -93,32 +103,40 @@ export function causeAt(state: CacheState, now: number): CacheCause | null {
 
 /** The line of a model switch in the picker's list: the tokens and the share of the week a switch to `label` re-reads. */
 export function switchLine(state: CacheState, facts: CacheFacts, target: { label: string; model: string }): { title: string; detail: string } | null {
-  if (state.context === null) return null
-  const { reread } = rereadEstimate({ context: state.context, model: pricedModel(target.model), lifetime: state.lifetime, current: pricedModel(state.model) })
-  const share = shareOf(facts, reread)
+  if (!state.claude || state.context === null || runsOn(state, target.model)) return null
+  const { reread } = rereadEstimate({ context: state.context, model: pricedModel(target.model), lifetime: state.lifetime ?? '5m', current: pricedModel(state.model) })
+  const share = state.lifetime === null ? null : shareOf(facts, reread)
   return {
     title: `Switching to ${target.label} re-reads ${tokensText(state.context)} tokens of this conversation${weekPart(share)}`,
     detail: share === null ? tokensText(state.context) : `${tokensText(state.context)} · ${shareText(share)}`,
   }
 }
 
-/** The weight of re-reading the Session's context on the model it runs on, in API dollars. */
-function rereadWeight(state: CacheState, context: number): number {
-  const model = pricedModel(state.model)
-  return rereadEstimate({ context, model, lifetime: state.lifetime }).reread
+/**
+ * The Session runs on `model` already (worfy-limits-ledger ticket 11, round 2): the same priced model as the one it
+ * runs on, so the picker's default setting (`model` null) puts no switch line under the running model's own row.
+ */
+function runsOn(state: CacheState, model: string): boolean {
+  return state.model !== null && (state.model === model || pricedModel(state.model) === pricedModel(model))
+}
+
+/** The share of the week re-reading the Session's context on the model it runs on takes; null without an estimate or a known lifetime. */
+function rereadShare(state: CacheState, facts: CacheFacts, context: number): number | null {
+  if (state.lifetime === null) return null
+  return shareOf(facts, rereadEstimate({ context, model: pricedModel(state.model), lifetime: state.lifetime }).reread)
 }
 
 /** The line over the input field once the cache is gone. */
 export function idleLine(state: CacheState, facts: CacheFacts, cause: CacheCause): string | null {
-  if (state.context === null) return null
+  if (!state.claude || state.context === null) return null
   const what = cause === 'model-switch' ? 'New model, nothing cached yet' : 'Not cached any more'
-  return `${what}: the next message re-reads ${tokensText(state.context)} tokens${weekPart(shareOf(facts, rereadWeight(state, state.context)))}`
+  return `${what}: the next message re-reads ${tokensText(state.context)} tokens${weekPart(rereadShare(state, facts, state.context))}`
 }
 
 /** What the continuation of Auto-continue re-reads, when the cache is gone by then. */
 export function continueLine(state: CacheState, facts: CacheFacts): string | null {
-  if (state.context === null) return null
-  return `the continuation re-reads ${tokensText(state.context)} tokens${weekPart(shareOf(facts, rereadWeight(state, state.context)))}`
+  if (!state.claude || state.context === null) return null
+  return `the continuation re-reads ${tokensText(state.context)} tokens${weekPart(rereadShare(state, facts, state.context))}`
 }
 
 /** The label of the Orchestrator's «New Orchestrator Session» next to the line, with what a new Session starts with. */
@@ -129,23 +147,30 @@ export function newSessionLabel(facts: CacheFacts): { label: string; title: stri
   return { label: `New Orchestrator Session · starts with ${tokensText(start.tokens)}`, title: `A new Orchestrator Session starts with ${tokensText(start.tokens)} tokens${weekPart(share)}` }
 }
 
-/** The project of a Session the window shows: an Orchestrator's or a Session Node's; null when it knows neither. */
-export function useSessionProject(sessionId: string | null): { projectId: string | null; orchestrator: boolean } {
+/**
+ * The project of a Session the window shows: an Orchestrator's or a Session Node's; null when it knows neither. With
+ * its Vendor: a view without one, or a Session the window knows no view of, is Claude Code's (UNNAMED_VENDOR).
+ */
+export function useSessionProject(sessionId: string | null): { projectId: string | null; orchestrator: boolean; vendor: VendorId } {
   const orchestrators = useOrchestratorViews()
   const nodes = useSessionNodeViews()
-  if (sessionId === null) return { projectId: null, orchestrator: false }
+  if (sessionId === null) return { projectId: null, orchestrator: false, vendor: UNNAMED_VENDOR }
   const orchestrator = Object.values(orchestrators).find((view) => view.sessionId === sessionId)
-  if (orchestrator !== undefined) return { projectId: orchestrator.projectId, orchestrator: true }
-  return { projectId: Object.values(nodes).find((view) => view.sessionId === sessionId)?.projectId ?? null, orchestrator: false }
+  if (orchestrator !== undefined) return { projectId: orchestrator.projectId, orchestrator: true, vendor: orchestrator.vendor ?? UNNAMED_VENDOR }
+  const node = Object.values(nodes).find((view) => view.sessionId === sessionId)
+  return { projectId: node?.projectId ?? null, orchestrator: false, vendor: node?.vendor ?? UNNAMED_VENDOR }
 }
 
 /** How long an answer of `ledger.cache` serves every line of a Session: they mount together, and k moves slowly. */
 const KEEP_MS = 60_000
 const asked = new Map<string, { at: number; answer: Promise<CacheFacts> }>()
 
-/** What the ledger gives the lines of `session`, asked once a minute at most; null when main could not answer. */
-function readFacts(projectId: string, session: string): Promise<CacheFacts> {
-  const key = `${projectId}\0${session}`
+/**
+ * What the ledger gives the lines of `session`, asked once a minute at most and again after each of its responses
+ * (`resultAt`); null when main could not answer.
+ */
+function readFacts(projectId: string, session: string, resultAt: number | null): Promise<CacheFacts> {
+  const key = `${projectId}\0${session}\0${resultAt ?? ''}`
   const kept = asked.get(key)
   if (kept !== undefined && Date.now() - kept.at < KEEP_MS) return kept.answer
   const answer = invoke('ledger.cache', { projectId, session }).then((result) => {
@@ -156,30 +181,39 @@ function readFacts(projectId: string, session: string): Promise<CacheFacts> {
     const parsed = ledgerCacheViewSchema.safeParse(result.value)
     return parsed.success ? parsed.data : null
   })
+  // A key per response: the answers older than a minute go, so the map does not grow with the Session.
+  for (const [old, entry] of asked) if (Date.now() - entry.at >= KEEP_MS) asked.delete(old)
   asked.set(key, { at: Date.now(), answer })
   return answer
 }
 
-/** What the ledger gives the lines of the Session; null while it has not answered, or without a Project. */
+/**
+ * What the ledger gives the lines of the Session; null while it has not answered, or without a Project. Asked again
+ * after each response the Session gives here, so a new Session learns its last response and the lifetime of its cache;
+ * the earlier answer serves until the new one comes.
+ */
 export function useCacheFacts(projectId: string | null, sessionId: string | null): CacheFacts {
+  useEffect(ensureAgentEvents, [])
   const [found, setFound] = useState<{ key: string; facts: CacheFacts } | null>(null)
+  const resultAt = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.resultAt ?? null)))
   const key = projectId === null || sessionId === null ? null : `${projectId}\0${sessionId}`
   useEffect(() => {
     if (projectId === null || sessionId === null) return
     let active = true
-    void readFacts(projectId, sessionId).then((facts) => {
+    void readFacts(projectId, sessionId, resultAt).then((facts) => {
       if (active) setFound({ key: `${projectId}\0${sessionId}`, facts })
     })
     return () => {
       active = false
     }
-  }, [projectId, sessionId])
+  }, [projectId, sessionId, resultAt])
   return found !== null && found.key === key ? found.facts : null
 }
 
 /** What the window knows of the Session's cache: its events (cache-lines' header) and the ledger's `facts`. */
 export function useCacheState(sessionId: string | null, facts: CacheFacts): CacheState {
   useEffect(ensureAgentEvents, [])
+  const { vendor } = useSessionProject(sessionId)
   const log = useSessionLogs((store) => (sessionId === null ? undefined : store.logs[sessionId]))
   const events = log?.events ?? []
   let resultAt: number | null = null
@@ -198,7 +232,9 @@ export function useCacheState(sessionId: string | null, facts: CacheFacts): Cach
     context,
     model: (hook?.source === 'model-switch' ? hook.model : null) ?? initModel ?? last?.model ?? log?.settings?.model ?? null,
     lastAt: Number.isFinite(lastAt) ? lastAt : null,
-    lifetime: hook?.lifetime ?? last?.lifetime ?? '5m',
+    // The lifetime a hook named outlives the response after it (the store's cacheLifetime); unknown stays unknown.
+    lifetime: hook?.lifetime ?? log?.cacheLifetime ?? last?.lifetime ?? null,
+    claude: vendor === 'claude',
     switched: hook?.source === 'model-switch',
     expiredOnResume: hook?.source === 'resume' && hook.warm === false,
   }

@@ -86,10 +86,10 @@ const settle = () =>
   })
 
 /** The line in the chat of Session `sessionId`, the window knowing the Orchestrator of PROJECT and its live Session SESSION. */
-async function mount(sessionId: string | null = SESSION) {
+async function mount(sessionId: string | null = SESSION, vendor?: 'codex') {
   const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
   const { default: ContinueCountdown } = await import('../../src/renderer/session/composer/ContinueCountdown')
-  acceptOrchestratorView(view(SESSION))
+  acceptOrchestratorView({ ...view(SESSION), ...(vendor === undefined ? {} : { vendor }) })
   render(<ContinueCountdown sessionId={sessionId} busy={false} text="" setText={() => undefined} />)
   await settle()
 }
@@ -267,6 +267,14 @@ describe('the price of the continuation on the countdown line', () => {
     expect(asked('ledger.cache')).toEqual([{ channel: 'ledger.cache', input: { projectId: PROJECT, session: SESSION } }])
     expect(screen.getByTestId('continue-countdown-text').textContent).toBe(`Limits: 7-day window · resumes ${hhmm(LIMITS!.at)} (in 2:13:05)`)
     expect(screen.getByTestId('continue-countdown-cache').textContent).toBe('the continuation re-reads ≈210K tokens (≈1.6% of the week)')
+  })
+
+  it("an Orchestrator on Codex: no price — the weights, lifetimes and k are Claude's", async () => {
+    ledger.view = facts(NOW - 2 * 60_000)
+    main = preload([LIMITS])
+    await mount(SESSION, 'codex')
+    expect(screen.getByTestId('continue-countdown')).toBeTruthy()
+    expect(screen.queryByTestId('continue-countdown-cache')).toBeNull()
   })
 
   it('a retry the cache outlives: no price', async () => {

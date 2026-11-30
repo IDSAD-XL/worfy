@@ -706,9 +706,12 @@ describe('what the lines before a cache loss read', () => {
 
   it('takes the start of the Orchestrator`s latest Session before any other, and a Subagent`s response is never the last', async () => {
     const canvas: LedgerCanvasSession[] = [{ id: S1, title: 'Orchestrator', hidden: false, orchestrator: true }, ...CANVAS]
+    // The Subagent u1 answers after S1's own last response (msg_04): that answer is u1's cache, never S1's last one.
+    const subagent = join(claude, 'projects', projectDirName(LEDGER_ROOT), S1, 'subagents', 'agent-u1.jsonl')
+    await appendFile(subagent, transcriptLine(S1, '2026-03-03T09:55:00.000Z', { ...response('msg_u3', { input: 4, read: 9000 }), isSidechain: true, agentId: 'u1' }, `${LEDGER_ROOT}/.claude/worktrees/05`))
     const view = ledgerCacheViewSchema.parse(await service(undefined, { canvas: () => Promise.resolve(canvas) }).cache(PROJECT, S1))
     expect(view.newStart).toEqual({ ...newStartEstimate(S1_RESPONSES.filter((record) => record.subagent === null)), orchestrator: true })
-    expect(view.last?.at).toBe(S1_LAST)
+    expect(view.last).toEqual({ at: S1_LAST, model: 'claude-opus-5-5', lifetime: '5m', context: 3 + 2400 })
   })
 
   it('a Session with no response has no last one; without a window k is missing and the Project`s last week is read', async () => {

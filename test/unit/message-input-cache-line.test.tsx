@@ -20,6 +20,9 @@ const CONTEXT = 210_000
 /** k such that re-reading CONTEXT on Opus (5-minute write, 5 $ per million) is 1.6 % of the week. */
 const K = 0.016 / (CONTEXT * 5e-6)
 const ESTIMATE: LedgerCacheView['calibration'] = { estimate: true, utilization: 0.4, since: 0, until: 1, weight: 0.4 / K, k: K, low: K * 0.99, high: K * 1.01, unreadable: 0 }
+const NO_ESTIMATE: LedgerCacheView['calibration'] = { estimate: false, reason: 'below-minimum', why: 'too early', utilization: 0.01, since: 0, until: 1, weight: 1, unreadable: 0 }
+/** The ledger of a Session Node whose last response wrote the 5-minute cache, `ago` ms before NOW; no estimate of the week. */
+const fiveMinutes = (ago: number): LedgerCacheView => ({ projectId: PROJECT, calibration: NO_ESTIMATE, last: { at: NOW - ago, model: 'claude-opus-5-5', lifetime: '5m', context: CONTEXT }, newStart: null })
 
 let calls: { channel: string; input: unknown }[]
 let facts: LedgerCacheView | null
@@ -74,13 +77,20 @@ const result = (at: number): AgentEvent => ({
 })
 const context = (totalTokens: number): AgentEvent => ({ type: 'context', usage: { percentage: 20, totalTokens, windowTokens: 1_000_000, autoCompactThreshold: null, autoCompactEnabled: true } })
 
-/** The field of Session SESSION after `events`; an Orchestrator's of PROJECT when `orchestrator`. */
-async function mount(events: AgentEvent[], { orchestrator = false, busy = false } = {}) {
+/**
+ * The field of Session SESSION after `events`; an Orchestrator's of PROJECT when `orchestrator`, a Session Node's of
+ * PROJECT on the agent of `node` when given, else of a Session the window knows no Project of.
+ */
+async function mount(events: AgentEvent[], { orchestrator = false, busy = false, node }: { orchestrator?: boolean; busy?: boolean; node?: 'claude' | 'codex' } = {}) {
   const { acceptAgentEvent } = await import('../../src/renderer/session/store')
   for (const event of events) acceptAgentEvent({ sessionId: SESSION, event })
   if (orchestrator) {
     const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
     acceptOrchestratorView({ projectId: PROJECT, nodeId: 'orch-node', sessionId: SESSION, state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 })
+  }
+  if (node !== undefined) {
+    const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
+    acceptSessionNodeView({ projectId: PROJECT, nodeId: 'node', vendor: node, sessionId: SESSION, sdkSessionId: null, state: 'idle', error: null, cwd: '/p', model: null, version: 1 })
   }
   const { MessageInput } = await import('../../src/renderer/session/MessageInput')
   const send = vi.fn<(message: OutgoingMessage) => Promise<string | null>>(() => Promise.resolve(null))
@@ -93,7 +103,8 @@ const line = () => screen.queryByTestId('cache-line-text')?.textContent ?? null
 
 describe('the line over the input field once the cache is gone (worfy-limits-ledger ticket 11)', () => {
   it('not before the cache runs out; after it, the tokens the next message re-reads', async () => {
-    await mount([context(CONTEXT), result(NOW - 4 * MINUTE)])
+    facts = fiveMinutes(4 * MINUTE)
+    await mount([context(CONTEXT), result(NOW - 4 * MINUTE)], { node: 'claude' })
     expect(line()).toBeNull()
     await act(async () => {
       vi.setSystemTime(NOW + MINUTE + 1)
@@ -106,7 +117,7 @@ describe('the line over the input field once the cache is gone (worfy-limits-led
   })
 
   it("the Orchestrator's: the share of the week by k, and «New Orchestrator Session» with what a new one starts with", async () => {
-    facts = { projectId: PROJECT, calibration: ESTIMATE, last: null, newStart: { tokens: 30_000, cost: 0.15, orchestrator: true } }
+    facts = { ...fiveMinutes(20 * MINUTE), calibration: ESTIMATE, newStart: { tokens: 30_000, cost: 0.15, orchestrator: true } }
     await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { orchestrator: true })
     expect(calls).toContainEqual({ channel: 'ledger.cache', input: { projectId: PROJECT, session: SESSION } })
     expect(line()).toBe('Not cached any more: the next message re-reads ≈210K tokens (≈1.6% of the week)')
@@ -120,7 +131,8 @@ describe('the line over the input field once the cache is gone (worfy-limits-led
   })
 
   it('blocks nothing: the message goes as typed, with no question first', async () => {
-    const { send } = await mount([context(CONTEXT), result(NOW - 20 * MINUTE)])
+    facts = fiveMinutes(20 * MINUTE)
+    const { send } = await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { node: 'claude' })
     expect(line()).not.toBeNull()
     const field = screen.getByRole('textbox', { name: 'Message Session' })
     await act(async () => {
@@ -135,12 +147,56 @@ describe('the line over the input field once the cache is gone (worfy-limits-led
   })
 
   it('no line while a turn runs, nor without a context', async () => {
-    await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { busy: true })
+    facts = fiveMinutes(20 * MINUTE)
+    await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { busy: true, node: 'claude' })
     expect(line()).toBeNull()
     cleanup()
     vi.resetModules()
-    await mount([result(NOW - 20 * MINUTE)])
+    facts = { ...fiveMinutes(20 * MINUTE), last: null }
+    await mount([result(NOW - 20 * MINUTE)], { node: 'claude' })
     expect(line()).toBeNull()
+  })
+
+  it('no line while the lifetime of the cache is not known: no ledger answer, no hook that named it', async () => {
+    await mount([context(CONTEXT), result(NOW - 20 * MINUTE)])
+    expect(line()).toBeNull()
+  })
+
+  it('a Session of another Vendor (Codex): no line, whatever the pause — the weights, lifetimes and k are Claude\'s', async () => {
+    facts = { ...fiveMinutes(20 * MINUTE), calibration: ESTIMATE }
+    await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { node: 'codex' })
+    expect(line()).toBeNull()
+    expect(screen.queryByTestId('cache-line')).toBeNull()
+  })
+
+  it('the 1-hour lifetime PostModelSwitch named outlives the response after it: 6 minutes later the cache still lives', async () => {
+    const switched: AgentEvent = { type: 'cache', source: 'model-switch', contextTokens: CONTEXT, warm: true, sinceLastResponseMs: null, lifetime: '1h', model: 'claude-sonnet-5-5', at: NOW - 7 * MINUTE }
+    await mount([context(CONTEXT), switched, result(NOW - 6 * MINUTE)])
+    expect(line()).toBeNull()
+    await act(async () => {
+      vi.setSystemTime(NOW + 55 * MINUTE)
+      await vi.advanceTimersByTimeAsync(55 * MINUTE)
+    })
+    expect(line()).toBe('Not cached any more: the next message re-reads ≈210K tokens')
+  })
+
+  it('a new Session: the ledger is asked again after its first response, and its lifetime then counts', async () => {
+    facts = { ...fiveMinutes(0), last: null }
+    await mount([context(CONTEXT)], { node: 'claude' })
+    expect(calls.filter((call) => call.channel === 'ledger.cache')).toHaveLength(1)
+    facts = fiveMinutes(0)
+    const { acceptAgentEvent } = await import('../../src/renderer/session/store')
+    await act(async () => {
+      acceptAgentEvent({ sessionId: SESSION, event: result(NOW) })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(calls.filter((call) => call.channel === 'ledger.cache')).toHaveLength(2)
+    expect(line()).toBeNull()
+    await act(async () => {
+      vi.setSystemTime(NOW + 6 * MINUTE)
+      await vi.advanceTimersByTimeAsync(6 * MINUTE)
+    })
+    expect(line()).toBe('Not cached any more: the next message re-reads ≈210K tokens')
   })
 
   it('the last write went to the 1-hour cache (by the ledger): 30 minutes later the cache still lives', async () => {

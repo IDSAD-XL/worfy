@@ -35,7 +35,8 @@
 //   A state other than `busy` ends the quiet, as main ends it;
 // - a `cache` event (what Claude Code's hooks told of the prompt cache, worfy-limits-ledger ticket 11) is not part of
 //   the transcript either: the store keeps the latest, for the lines before a cache loss (cache-lines.ts), until the
-//   next `result` — the response that came after it — spends it.
+//   next `result` — the response that came after it — spends it. The cache lifetime it named stays past that
+//   `result` (`cacheLifetime`), and `resultAt` marks each live `result`, so the lines ask the ledger again.
 //
 // Nothing here is saved: the transcript file is the record of the Session (ADR 0002, ADR 0005).
 // A view of a Session that has a transcript — a resumed one, the Orchestrator after a restart —
@@ -46,6 +47,7 @@ import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent, AgentEventEnvelope, ContextUsage, QueueSnapshot } from '../../shared/agent/events'
 import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { SessionSettings } from '../../shared/agent/settings'
+import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
 import { quietMinutes } from './format'
 import { toolsHiddenRenamed } from './transcript-view'
@@ -88,6 +90,10 @@ export interface SessionLog {
   quietSince?: number | null
   /** What the last `cache` event told, while no `result` came after it; absent or null: nothing. */
   cache?: CacheEvent | null
+  /** The cache lifetime the last `cache` event that named one gave; it outlives the `result` after it. Absent: none named. */
+  cacheLifetime?: CacheLifetime
+  /** When the last `result` that came live arrived (its `at`); the lines before a cache loss ask the ledger again after it. */
+  resultAt?: number
   /**
    * When the store opened this log, counted over every log it opened: which of two logs `renamed` joins is
    * older. Absent: 0, the oldest — so is a log `renamed` joined, which holds the older of the two.
@@ -175,6 +181,8 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
             ...((newer.mcp ?? older.mcp) === undefined ? {} : { mcp: newer.mcp ?? older.mcp }),
             ...(newer.quietSince !== undefined ? { quietSince: newer.quietSince } : older.quietSince !== undefined ? { quietSince: older.quietSince } : {}),
             ...(newer.cache !== undefined ? { cache: newer.cache } : older.cache !== undefined ? { cache: older.cache } : {}),
+            ...((newer.cacheLifetime ?? older.cacheLifetime) === undefined ? {} : { cacheLifetime: newer.cacheLifetime ?? older.cacheLifetime }),
+            ...((newer.resultAt ?? older.resultAt) === undefined ? {} : { resultAt: newer.resultAt ?? older.resultAt }),
           },
         },
       }
@@ -194,7 +202,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
       case 'quiet':
         return { ...log, quietSince: event.quietSince }
       case 'cache':
-        return { ...log, cache: event }
+        return { ...log, cache: event, ...(event.lifetime !== null ? { cacheLifetime: event.lifetime } : {}) }
       case 'settings': {
         const picked = log.settings !== null && event.settings.model !== log.settings.model
         return { ...log, settings: event.settings, modelPick: picked ? { model: event.settings.model } : log.modelPick }
@@ -213,7 +221,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
           ...append(log, event),
           echo: event.type === 'result' ? null : log.echo,
           modelPick: event.type === 'init' ? null : log.modelPick,
-          ...(event.type === 'result' ? { narration: NO_NARRATION, cache: null } : {}),
+          ...(event.type === 'result' ? { narration: NO_NARRATION, cache: null, resultAt: event.at ?? Date.now() } : {}),
           ...(event.type === 'state' && event.state !== 'busy' ? { quietSince: null } : {}),
         }
     }

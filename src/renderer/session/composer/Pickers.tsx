@@ -403,7 +403,8 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
   // A saved model Claude Code no longer lists still shows as picked.
   const rows = model !== null && !models.some((row) => row.value === model) ? [...models, { value: model, displayName: model, efforts: [] }] : models
   // Under each model the Session does not run on: what a switch to it re-reads (worfy-limits-ledger ticket 11). Not
-  // under the default, whose model the window does not know.
+  // under the default, whose model the window does not know, nor under the model the Session runs (switchLine compares
+  // with it, so the default setting puts no line there), nor in a Session of another Vendor.
   const switchTo = (row: ModelOption): Pick<SelectOption, 'detail' | 'title'> => {
     const line = row.value === null || row.value === model ? null : switchLine(cache, facts, { label: row.displayName, model: row.value })
     return line === null ? {} : { detail: line.detail, title: line.title }
