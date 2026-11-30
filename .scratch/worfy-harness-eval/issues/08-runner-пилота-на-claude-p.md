@@ -1,7 +1,8 @@
 # 08: Runner пилота на `claude -p`: container на run, ветки, вход, лимиты, секреты; счёт — scorer
 
 Type: task
-Status: claimed 2026-11-30T18:50Z
+Status: done 2026-11-30T20:56Z
+PR: #2453
 Branch: worfy-harness-eval/08
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 08; «Решения владельца», «Подписка» (Q22) и «Задачи пилота» (Q17–Q22);
@@ -91,30 +92,37 @@ GH_TOKEN); «Решения по реализации» («Runner пилота»
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
+  - evidence: review pass · PR #2453 · - - · 739ea21579b16c7236cc7ca9b0f46b7d7340cf04
 - [ ] Вход через token подписки или API key только из папки состояния Harness; в окружении container-а нет GH_TOKEN.
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
+  - evidence: review pass · PR #2453 · - - · 739ea21579b16c7236cc7ca9b0f46b7d7340cf04
 - [ ] Стоп на первом отказе по лимиту или на 80 % недели; оборванный run повторяется.
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
+  - evidence: review pass · PR #2453 · - - · 739ea21579b16c7236cc7ca9b0f46b7d7340cf04
 - [ ] Подсчёт — только `scripts/eval-outcome-score.mjs`; run с другой моделью не засчитывается.
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
+  - evidence: review pass · PR #2453 · - - · 739ea21579b16c7236cc7ca9b0f46b7d7340cf04
 - [ ] Поиск секретов перед публикацией находит подложенный token; contract test-ы проверяют всё перечисленное.
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
+  - evidence: review pass · PR #2453 · - - · 739ea21579b16c7236cc7ca9b0f46b7d7340cf04
 - [ ] `--dry-run` печатает план без вызова модели.
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
   - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
+  - evidence: review pass · PR #2453 · - - · 739ea21579b16c7236cc7ca9b0f46b7d7340cf04
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
   - evidence: gate pass · `gate fast` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
   - evidence: gate pass · `gate fast` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46505387323/job/142173179969 · ci - · 739ea21579b16c7236cc7ca9b0f46b7d7340cf04
 
 ## Итог
 

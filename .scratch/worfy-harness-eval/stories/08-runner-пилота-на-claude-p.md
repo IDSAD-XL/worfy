@@ -237,3 +237,26 @@ Code: `scripts/eval-pilot.mjs:553-562` · key lines: 554, 556, 558, 561
    - Ответ: `<synthetic>` пишет сам Claude Code при ошибке API; модель не ответила, значит сломана установка, и run
      повторяется на `--resume`, а run на другой модели закончен и хранится, но в счёт не идёт.
    - Строки: `scripts/eval-pilot.mjs:425-429`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none
+> Noted: [low] scripts/eval-pilot.mjs:555 — the publish check reads file contents, not file names: a file the agent names with a word of the personal deny list is published under that name; run the relative path through the same rules. [low] scripts/eval-pilot.mjs:40-41, :49 — the header comment still says exit 4 means «a secret found» and does not mention the personal-data refusal and the path rewrite. [low] the infra branch «container did not start» (:391) has no direct mutant.
+> Dismissed: none
+> Round-2 med fixed: plan/outcome in pilot.json, tracePath and both infra reasons are relative to the results folder; the scorer runs with cwd resultsDir; --publish checks every file with privacy findings, rules home-path, host and deny (deny from the personal list, host from os.hostname()), refuses with exit 4 naming file and rule only, creates no publish folder; publishedContent checks and publishes the same rewritten text, so any other /Users/<name> path still refuses; the secret scan still runs first. 6/6 mutants red.
+> Review depth: high — narrow round 3, one reviewer
+> Review tokens: 82602
+
+Code: `scripts/eval-pilot.mjs:555-555` · key lines: 555
+
+```mjs
+  const files = publishedFiles(resultsDir)
+```
+
+Code: `scripts/eval-pilot.mjs:40-41` · key lines: 40
+
+```mjs
+// key of this machine and their forms; a find publishes nothing and names the files. --publish copies
+// the results to a new folder only when the search is clean.
+```
