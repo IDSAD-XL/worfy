@@ -40,6 +40,9 @@ interface Setup {
   // Switches of the container stub: its `run` fails (exit 125), its image has no claude (exit 127).
   noStart?: boolean
   noClaude?: boolean
+  // The image has no git; an `exec` with an argument that ends with this text fails (exit 3).
+  noGit?: boolean
+  failExec?: string | null
   // The task alpha as task.json gives it; more tasks by name.
   task?: Task
   tasks?: Record<string, Task>
@@ -118,7 +121,7 @@ function writeTask(tasks: string, name: string, { dangerous = false, ...rest }: 
   )
 }
 
-function setup({ calls = [], default: fallback = {}, usage, dangerous = false, token = true, key = false, noStart = false, noClaude = false, task = {}, tasks: more = {}, realHarness = false }: Setup = {}): Pilot {
+function setup({ calls = [], default: fallback = {}, usage, dangerous = false, token = true, key = false, noStart = false, noClaude = false, noGit = false, failExec = null, task = {}, tasks: more = {}, realHarness = false }: Setup = {}): Pilot {
   const root = tempDir('worfy-eval-pilot-')
   const state = join(root, 'state')
   const tasks = join(root, 'tasks')
@@ -137,7 +140,7 @@ function setup({ calls = [], default: fallback = {}, usage, dangerous = false, t
   if (key) writeFileSync(join(harnessState, 'secrets', 'anthropic-api-key'), `${KEY}\n`)
   writeTask(tasks, 'alpha', { dangerous, ...task })
   for (const [name, spec] of Object.entries(more)) writeTask(tasks, name, spec)
-  writeFileSync(join(state, 'config.json'), JSON.stringify({ calls, default: fallback, noStart, noClaude, probe: [tasks, join(REPO, 'scripts', 'eval-outcome', 'hidden')] }))
+  writeFileSync(join(state, 'config.json'), JSON.stringify({ calls, default: fallback, noStart, noClaude, noGit, failExec, probe: [tasks, join(REPO, 'scripts', 'eval-outcome', 'hidden')] }))
   writeFileSync(join(state, 'usage.json'), JSON.stringify(usage !== undefined ? usage : { rate_limits: { five_hour: { utilization: 5, resets_at: '2026-12-01T00:00:00Z' }, seven_day: { utilization: 10, resets_at: '2026-12-07T00:00:00Z' } } }))
   const node = scriptNode()
   const system = Object.fromEntries(['SystemRoot', 'TEMP', 'TMP'].filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]))
@@ -325,6 +328,9 @@ describe('pnpm eval:pilot: the branches', () => {
     expect(profile.workflow.finish).toBe('local-green')
     expect(profile.commands).toMatchObject({ test, verify: test })
     expect(profile.parallel).toBe('single')
+    // The registry names the working folder itself (the stub shows /eval/home/cwd as its host folder), not HOME.
+    const registry = json(join(state, 'gate', 'config.json')) as { repos: { key: string; match: string; profile: string }[] }
+    expect(registry.repos).toEqual([expect.objectContaining({ key: 'eval-task', match: work, profile: 'eval-task' })])
     const found = spawnSync(scriptNode(), [join(REPO, 'harness', 'bin', 'profile'), '-C', work, '--field', 'workflow.finish'], { env: childEnv(join(pilot.root, 'home'), { PATH: process.env.PATH, HARNESS_HOME: state }), encoding: 'utf8' })
     expect(found.stdout.trim(), found.stderr).toBe('local-green')
     // Nothing of it reached the Harness state or the HOME of this machine (here: of the test).
@@ -343,14 +349,31 @@ describe('pnpm eval:pilot: the branches', () => {
     ])
   })
 
-  it('ends an Autopilot run whose project does not register as an error of the run, before claude', () => {
-    // The stand-in plugin has no bin/project-connect.
-    const pilot = setup({ task: { test: 'npm test' } })
+  it('takes a failed setup of the Autopilot project for a broken setup: exit 1 before claude, the run to do again on --resume', () => {
+    for (const [what, pilot, said] of [
+      // The stand-in plugin has no bin/project-connect.
+      ['no project-connect in the plugin', setup({ task: { test: 'npm test' } }), 'the Harness project of the task was not registered'],
+      // project-connect needs git for the Harness state.
+      ['no git in the image', setup({ realHarness: true, noGit: true, task: { test: 'npm test' } }), 'the Harness project of the task was not registered'],
+      ['bin/profile does not find the project', setup({ realHarness: true, failExec: 'bin/profile', task: { test: 'npm test', seed: ['git', 'init', '-q'] } }), 'bin/profile does not find the Harness project of the task'],
+    ] as const) {
+      const run = pilot.run(['--branch', 'worfy-autopilot', '--runs', '2'])
+      expect(run.status, what).toBe(1)
+      expect(run.stderr, what).toContain(said)
+      expect(claudeCalls(pilot), what).toEqual([])
+      // The runner stops at the first one, and the run stays to do on --resume.
+      expect(records(pilot).map((r) => `${r.id}-${r.attempt} ${r.status}`), what).toEqual(['001-1 infra'])
+      expect(records(pilot)[0]!.reason, what).toContain(join('runs', '001-1', 'out', 'container.log'))
+      expect(pilot.run(['--resume', resultsDir(pilot)]).stdout, what).toContain('0 of 2 runs done before; 2 to go')
+    }
+  })
+
+  it('keeps a failed seed command of the task an error of the run, also in the Autopilot branch', () => {
+    const pilot = setup({ realHarness: true, task: { test: 'npm test', seed: ['node', '-e', 'process.exit(3)'] } })
     const run = pilot.run(['--branch', 'worfy-autopilot', '--runs', '1'])
     expect(run.status).toBe(1)
     expect(output(run)).toContain('runs: 1 error')
-    expect(records(pilot)[0]!.reason).toContain('the Harness project of the task')
-    expect(claudeCalls(pilot)).toEqual([])
+    expect(records(pilot)[0]!.reason).toContain('the seed command of the task failed (exit 3)')
   })
 })
 

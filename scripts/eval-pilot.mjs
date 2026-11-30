@@ -112,7 +112,8 @@ const EXIT = { failed: 1, usage: 2, stopped: 3, secret: 4 }
 /**
  * The statuses of a run that ended: counted, kept but not counted (another model), broken (an error of
  * the run or the image), or cut by the run timeout. A run cut by a limit or a signal, or one that got
- * no answer of a model or whose container did not start (`infra`), runs again on --resume.
+ * no answer of a model, whose container did not start or whose Autopilot project was not set up
+ * (`infra`: the setup is broken, not the run), runs again on --resume.
  */
 const FINAL = ['counted', 'excluded', 'error', 'timeout']
 
@@ -459,7 +460,9 @@ async function runOne(entry, attempt, plugin, weekBefore) {
     }
     if (!status && spec.autopilot) {
       const failed = await autopilotProject(name, task, errFd)
-      if (failed) [status, reason] = ['error', `${failed}; ${relative(resultsDir, errFile)}`]
+      // A broken setup of the runner's own (no git in the image, a failed exec), not of the task: it
+      // stops the runner and runs again on --resume, as a container that did not start.
+      if (failed) [status, reason] = ['infra', `${failed}; ${relative(resultsDir, errFile)}`]
     }
     const timeoutMs = plan.runTimeoutMinutes * 60_000
     const turn = async (prompt, resume) => {
