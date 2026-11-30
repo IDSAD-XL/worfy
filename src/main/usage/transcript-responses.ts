@@ -52,10 +52,21 @@ function textOf(content: unknown): string {
   return content.flatMap((block: unknown) => (isJson(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n')
 }
 
-/** Whether a transcript record is a refusal of the Limits: a response of Claude Code itself whose text says so (isLimitsMessage). */
+/**
+ * An error of the API Claude Code wrote as a response: its own rate limiting says «not your usage limit», and
+ * isLimitsMessage would still take its «Rate limited» for the Limits (worfy-retry ticket 01 records the text).
+ */
+const API_ERROR = /^\s*API Error:|not your usage limit/iu
+
+/**
+ * Whether a transcript record is a refusal of the Limits: a response of Claude Code itself whose text says so
+ * (isLimitsMessage), and not an error of the API.
+ */
 export function isLimitsRefusal(record: Json): boolean {
   const message = record.message
-  return record.type === 'assistant' && isJson(message) && message.model === SYNTHETIC && isLimitsMessage(textOf(message.content))
+  if (record.type !== 'assistant' || !isJson(message) || message.model !== SYNTHETIC) return false
+  const text = textOf(message.content)
+  return isLimitsMessage(text) && !API_ERROR.test(text)
 }
 
 /** Whose responses a list holds: the Session of the file, and the Subagent of a Subagent's own file (null for a Session's). */
@@ -66,9 +77,11 @@ export interface Responder {
 
 /**
  * The responses of one transcript file, fed its records in file order, each response once (the copies of one
- * `message.id` in the file merged by mergeById). `compacted` goes to the first response after a compaction summary
- * (`isCompactSummary`); `limitsRefused` to a refusal of the Limits, a record of no tokens, the text it was known by
- * dropped. A record may come whole or cut down by a reader, which then marks a refusal with `limitsRefused: true`.
+ * `message.id` in the file merged by mergeById). `compacted` goes to the first model response after a compaction
+ * summary (`isCompactSummary`), past a refusal between them: the losses of the prompt cache pass refusals over
+ * (src/shared/usage/cache-loss.ts). `limitsRefused` goes to a refusal of the Limits, a record of no tokens, the text
+ * it was known by dropped. A record may come whole or cut down by a reader, which then marks a refusal with
+ * `limitsRefused: true`.
  */
 export class ResponseList {
   readonly records: UsageRecord[] = []
@@ -87,7 +100,7 @@ export class ResponseList {
     if (record.type !== 'assistant' || !isJson(message)) return
     const response = record.limitsRefused === true || isLimitsRefusal(record) ? this.refusal(record, message) : responseOf({ type: 'assistant', timestamp: record.timestamp, message: responseFields(message) }, { ...this.who })
     if (response === null) return
-    if (this.summary) [response.compacted, this.summary] = [true, false]
+    if (this.summary && !response.limitsRefused) [response.compacted, this.summary] = [true, false]
     const seen = response.id === null ? undefined : this.byId.get(response.id)
     if (seen !== undefined) {
       mergeById([seen, response])

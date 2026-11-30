@@ -11,7 +11,7 @@
 // C with no Node, started in the worktree 07 and still being written, Session D of another Project
 // whose folder has the same name, Session E from February. Each test copies it into a temporary home
 // and sets each file's modification time to its last record's.
-import { appendFile, cp, mkdtemp, readdir, readFile, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
@@ -311,6 +311,43 @@ describe('the responses of the Sessions, for the Limits ledger', () => {
     const later: ProjectTranscriptsInput = { ...LEDGER_WEEK, period: { kind: 'week', start: midnight(3, 4) } }
     const read = await readProjectTranscripts(later, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux' })
     expect(read.usage).toEqual(S5_RESPONSES)
+  })
+
+  it('mark the first real response after a summary, not a refusal before it; a 429 is no refusal; a response in two files and one before the period', async () => {
+    const claude = join(base, 'ledger-edges')
+    const session = 'f0f0f0f0-0000-4000-8000-000000000009'
+    const dir = join(claude, 'projects', '-work-acme-shop')
+    await mkdir(join(dir, session, 'subagents'), { recursive: true })
+    const rec = (timestamp: string, value: Record<string, unknown>) => JSON.stringify({ sessionId: session, cwd: LEDGER_ROOT, timestamp, ...value })
+    const answer = (timestamp: string, message: Record<string, unknown>, more: Record<string, unknown> = {}) => rec(timestamp, { type: 'assistant', ...more, message: { role: 'assistant', ...message } })
+    const text = (value: string) => [{ type: 'text', text: value }]
+    const usage = (counts: Record<string, number>) => ({ input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...counts })
+    await writeFile(
+      join(dir, `${session}.jsonl`),
+      [
+        // Written on March 1, before the period: the file is new enough, the record is not.
+        answer('2026-03-01T05:00:00.000Z', { id: 'msg_early', model: 'claude-opus-5-5', content: text('SECRET'), usage: usage({ output_tokens: 1 }) }),
+        rec('2026-03-03T09:00:00.000Z', { type: 'user', isCompactSummary: true, message: { role: 'user', content: 'SECRET summary' } }),
+        answer('2026-03-03T09:00:01.000Z', { id: 'syn-limit', model: '<synthetic>', content: text("You've hit your limit · resets 5pm"), usage: usage({}) }),
+        rec('2026-03-03T09:01:00.000Z', { type: 'user', message: { role: 'user', content: 'SECRET go on' } }),
+        answer('2026-03-03T09:01:05.000Z', { id: 'msg_after', model: 'claude-opus-5-5', content: text('SECRET'), usage: usage({ input_tokens: 2, cache_creation_input_tokens: 3000 }) }),
+        // The API's own 429 says it is not the Limits: no refusal, and a <synthetic> response is no model call.
+        answer('2026-03-03T09:02:00.000Z', { id: 'syn-429', model: '<synthetic>', content: text('API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'), usage: usage({}) }, { isApiErrorMessage: true }),
+        // A Subagent's response copied into the Session's file, later and with a smaller count than in its own file.
+        answer('2026-03-03T09:10:00.000Z', { id: 'msg_shared', model: 'claude-opus-5-5', content: text('SECRET'), usage: usage({ output_tokens: 5 }) }),
+      ].join('\n') + '\n',
+    )
+    await writeFile(join(dir, session, 'subagents', 'agent-k1.jsonl'), answer('2026-03-03T09:09:00.000Z', { id: 'msg_shared', model: 'claude-opus-5-5', content: text('SECRET'), usage: usage({ output_tokens: 9 }) }) + '\n')
+    for (const file of [join(dir, `${session}.jsonl`), join(dir, session, 'subagents', 'agent-k1.jsonl')]) await utimes(file, new Date('2026-03-03T09:10:00.000Z'), new Date('2026-03-03T09:10:00.000Z'))
+
+    const read = await readProjectTranscripts(LEDGER_WEEK, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux' })
+    const blank = { session, subagent: null, fast: false, model: 'claude-opus-5-5', input: 0, output: 0, cacheRead: 0, write5m: 0, write1h: 0, compacted: false, limitsRefused: false }
+    expect(read.usage).toEqual([
+      { ...blank, id: 'syn-limit', ts: Date.parse('2026-03-03T09:00:01.000Z'), model: '<synthetic>', limitsRefused: true },
+      { ...blank, id: 'msg_after', ts: Date.parse('2026-03-03T09:01:05.000Z'), input: 2, write5m: 3000, compacted: true },
+      { ...blank, id: 'msg_shared', ts: Date.parse('2026-03-03T09:09:00.000Z'), subagent: 'k1', output: 9 },
+    ])
+    expect(JSON.stringify(read.usage)).not.toContain('SECRET')
   })
 
   it('cut a line to the id, the model and the usage numbers of its message, and mark a refusal of the Limits without its text', () => {

@@ -26,6 +26,7 @@ import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexHistoryPart } from '../../src/main/vendors/codex/history'
 import type { HistoryPart } from '../../src/main/vendors/history'
 import { shapedSession, writeShapedSession } from './flight-recorder-shaped-transcript'
+import { ResponseList } from '../../src/main/usage/transcript-responses'
 import { ledgerHome, LEDGER_ROOT, S1, S1_RESPONSES } from './limits-ledger-fixture'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -808,6 +809,24 @@ describe('the responses of a Run, for the Limits ledger', () => {
     const read = await readRunTranscripts(early, { env: { WORFY_CLAUDE_HOME: claude } })
     expect(read.usage).toEqual(S1_RESPONSES.filter((record) => record.ts <= Date.parse('2026-03-03T09:45:00.000Z')))
     expect(read.usage.map((record) => record.id)).toEqual(['msg_01', 'msg_u1', 'msg_02', 'syn-0001'])
+  })
+
+  it('from the compacted lines, which keep the text: a 429 is no refusal, and the summary marks the real response after a refusal', () => {
+    const compactor = new TranscriptCompactor()
+    const at = (seconds: number) => new Date(Date.parse('2026-03-03T09:00:00.000Z') + seconds * 1000).toISOString()
+    const answer = (seconds: number, id: string, model: string, text: string, usage: Record<string, number> = {}) =>
+      line({ type: 'assistant', timestamp: at(seconds), message: { id, model, role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 0, output_tokens: 0, ...usage } } })
+    const lines = [
+      line({ type: 'user', timestamp: at(0), isCompactSummary: true, message: { role: 'user', content: 'summary' } }),
+      answer(1, 'syn-429', '<synthetic>', 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'),
+      answer(2, 'syn-limit', '<synthetic>', "You've hit your weekly limit · resets Mar 8"),
+      answer(3, 'msg_after', 'claude-opus-5-5', 'go on', { cache_creation_input_tokens: 4000 }),
+    ].flatMap((each) => compactor.line(each) ?? [])
+    const records = new ResponseList({ session: S1, subagent: null }).append(lines).records
+    expect(records.map((record) => [record.id, record.limitsRefused, record.compacted])).toEqual([
+      ['syn-limit', true, false],
+      ['msg_after', false, true],
+    ])
   })
 
   it('cut a line to the id, the model and the usage numbers of its message, beside the text the facts read', () => {

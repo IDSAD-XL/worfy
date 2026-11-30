@@ -3,9 +3,10 @@
 // this Machine. Of the other Projects' transcripts only the numbers go on — the time, the model, the Session, the
 // Subagent and the counts — never a text, a folder name or a `cwd`; a file last written before the window began is
 // not opened, and the Project's own Sessions (its root and its worktrees) are left to its readers.
-import { mkdtemp, readdir, realpath, stat } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, realpath, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inspect } from 'node:util'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
 import { fileLines, TranscriptCache } from '../../src/main/work-track/transcripts'
@@ -78,6 +79,47 @@ describe('the responses of the other Projects of this Machine', () => {
     // February's Session counts for a start before it.
     const all = await readOtherProjectsUsage({ root: LEDGER_ROOT, since: '2026-01-01T00:00:00.000Z' }, options)
     expect(all.map((record) => record.id)).toEqual(['msg_old', ...OTHER_RESPONSES.map((record) => record.id)])
+  })
+
+  it('keep a cwd only of a folder that may be the Project\'s, and only the records from the start of a file new enough', async () => {
+    const claude = await ledgerHome(base, 'other-records')
+    const session = 'abab0006-0000-4000-8000-000000000006'
+    const file = join(claude, 'projects', '-work-third', `${session}.jsonl`)
+    await mkdir(join(claude, 'projects', '-work-third'))
+    const answer = (timestamp: string, id: string) =>
+      JSON.stringify({ type: 'assistant', sessionId: session, cwd: '/work/third', timestamp, message: { id, model: 'claude-opus-5-5', role: 'assistant', content: [], usage: { input_tokens: 1, output_tokens: 1 } } })
+    await writeFile(file, [answer('2026-03-01T05:00:00.000Z', 'msg_before'), answer('2026-03-04T09:00:00.000Z', 'msg_inside')].join('\n') + '\n')
+    await utimes(file, new Date('2026-03-04T09:00:00.000Z'), new Date('2026-03-04T09:00:00.000Z'))
+    const cache = new TranscriptCache()
+    const usage = await readOtherProjectsUsage({ root: LEDGER_ROOT, since: SINCE }, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', cache })
+    expect(usage.filter((record) => record.session === session).map((record) => record.id)).toEqual(['msg_inside'])
+    const kept = inspect(cache, { depth: Infinity, maxArrayLength: Infinity, maxStringLength: Infinity })
+    expect(kept).not.toContain('/work/other/place')
+    expect(kept).not.toContain('/work/third')
+    // The folder that starts like the Project's keeps the cwd that tells it is another Project.
+    expect(kept).toContain('/work/acme/shop-old')
+  })
+
+  // chmod does not take a read permission away on Windows: the test runs where it does.
+  it.skipIf(process.platform === 'win32')('a file or a folder it may not read is passed over: the others still count, and no name gets out', async () => {
+    const claude = await ledgerHome(base, 'other-locked')
+    const record = (session: string, cwd: string) =>
+      JSON.stringify({ type: 'assistant', sessionId: session, cwd, timestamp: '2026-03-04T09:00:00.000Z', message: { id: `msg_${session.slice(0, 4)}`, model: 'claude-opus-5-5', role: 'assistant', content: [], usage: { input_tokens: 1 } } }) + '\n'
+    const lockedFile = join(claude, 'projects', '-work-other-place', 'acac0007-0000-4000-8000-000000000007.jsonl')
+    await writeFile(lockedFile, record('acac0007-0000-4000-8000-000000000007', '/work/other/place'))
+    const lockedFolder = join(claude, 'projects', '-work-secret-folder')
+    await mkdir(lockedFolder)
+    await writeFile(join(lockedFolder, 'adad0008-0000-4000-8000-000000000008.jsonl'), record('adad0008-0000-4000-8000-000000000008', '/work/secret/folder'))
+    await chmod(lockedFile, 0o000)
+    await chmod(lockedFolder, 0o000)
+    try {
+      const usage = await readOtherProjectsUsage({ root: LEDGER_ROOT, since: SINCE }, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', cache: new TranscriptCache() })
+      expect(usage).toEqual(OTHER_RESPONSES)
+      expect(JSON.stringify(usage)).not.toMatch(/secret|other-place/u)
+    } finally {
+      await chmod(lockedFolder, 0o755)
+      await chmod(lockedFile, 0o644)
+    }
   })
 
   it('a Claude home with no projects folder gives nothing', async () => {
