@@ -51,6 +51,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решения владел�
 ## Готово, когда
 
 - [ ] 22 case-а срабатывания (или 21 и `orchestrator-rules` в `uncovered` с причиной) в `harness/evals/` и карте.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · 39e22265754b65c49038908fcf27a759cc0e4cde
 - [ ] `--dry-run` в описании PR; платный прогон на кредитах ниже 60 USD; строки `eval:harness …` в PR.
 - [ ] Матрица и запись прогона в репозитории; перехваты и молчания названы.
 - [ ] Ticket-ы worfy-polish на description по правилу провала — номера в «Итог».
