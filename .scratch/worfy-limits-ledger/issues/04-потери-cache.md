@@ -1,7 +1,8 @@
 # 04: Потери cache
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T09:04Z
+Branch: worfy-limits-ledger/04
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решения по реализации» («Чистые модули», `cache-loss.ts`); «Решения по
 test-ам», Seam 1; «Не в этом Epic-е» (Epic 2); «Волны», Wave 2; [critic 2026-11-28](../../../docs/product/critic/worfy-limits-ledger-2026-11-28.md),
