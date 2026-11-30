@@ -8,7 +8,7 @@
 //   limit     — the run is refused by the usage limit: a rejected rate_limit_event and an error result;
 //   weekShare — a rate_limit_event that says this share (0..1) of the weekly window is used;
 //   leak      — the name of a variable whose value it writes into leak.txt of the working folder;
-//   skills, subagents — Skill and Agent calls of the run;
+//   skills, subagents — Skill and Agent calls of the run, and one response of each subagent;
 //   synthetic — the API refuses the login: only a message of model <synthetic> and an error result;
 //   hang      — it answers nothing and waits until the container is removed;
 //   account   — it writes an e-mail into $HOME/.claude.json and $HOME/.claude/, as Claude Code keeps its login.
@@ -49,7 +49,15 @@ const uses = [
   ...(behaviour.skills ?? []).map((skill, i) => ({ type: 'tool_use', id: `skill-${i}`, name: 'Skill', input: { skill } })),
   ...(behaviour.subagents ?? []).map((type, i) => ({ type: 'tool_use', id: `agent-${i}`, name: 'Agent', input: { subagent_type: type, prompt: 'look' } })),
 ]
-if (uses.length > 0 && !resumed) out({ type: 'assistant', parent_tool_use_id: null, message: { model, content: uses, usage: { input_tokens: 10, output_tokens: 5 } } })
+if (uses.length > 0 && !resumed) {
+  out({ type: 'assistant', parent_tool_use_id: null, message: { model, content: uses, usage: { input_tokens: 10, output_tokens: 5 } } })
+  // Each subagent answers once on claude-sonnet-5-5, its response written as two lines of one message
+  // id, as a response of two content blocks is: 0.014 USD and 13 500 tokens at API list prices.
+  const usage = { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 10_000, cache_creation_input_tokens: 2000 }
+  for (const [i] of (behaviour.subagents ?? []).entries()) {
+    for (const block of ['thinking', 'text']) out({ type: 'assistant', parent_tool_use_id: `agent-${i}`, message: { id: `sub-${i}`, model: 'claude-sonnet-5-5', content: [{ type: block, text: 'looked' }], usage } })
+  }
+}
 if (behaviour.weekShare !== undefined) {
   out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed_warning', rateLimitType: 'seven_day', utilization: behaviour.weekShare, resetsAt, unifiedWindows: { seven_day: { utilization: behaviour.weekShare, resetsAt } } } })
 }

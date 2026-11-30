@@ -1,7 +1,8 @@
 # 09: Ветка worfy-Autopilot: проект Harness с локальным finish, Ticket, `/worfy:epic-wave`
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T21:02Z
+Branch: worfy-harness-eval/09
 Blocked by: 08
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решения владельца», «Задачи пилота» (Q17: worfy в обычной работе и в
 Autopilot; Q19: две ветки worfy); «Решения по реализации» («Ветки пилота», worfy Autopilot; «Отбор» — правило 15 USD);

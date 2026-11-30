@@ -7,7 +7,9 @@
 // name it does not have is left out) and `-e NAME=VALUE` as written. `exec` runs a command "inside":
 // the container's environment over the image's (PATH, and SystemRoot on Windows), the working folder
 // mapped to the host through the mounts; `claude` is the claude stub next to this file, started with
-// this process's Node, every other command is started as it is. `rm -f` forgets the container. Each
+// this process's Node, every other command is started with the container paths of its arguments, its
+// environment and its JSON standard input (`exec -i`) mapped to the host through the mounts, as the
+// container's file system would show them. `rm -f` forgets the container. Each
 // call appends one JSON line to <state>/container.jsonl: the command, its arguments, the names of the
 // variables this process got, and for `run` the container.
 import { spawnSync } from 'node:child_process'
@@ -70,10 +72,14 @@ if (command === 'run') {
 
 if (command === 'exec') {
   let workdir = null
+  let interactive = false
   let i = 0
   while (args[i]?.startsWith('-')) {
     if (args[i] === '-w') [workdir, i] = take(i)
-    else i++
+    else {
+      if (args[i] === '-i') interactive = true
+      i++
+    }
   }
   const file = join(containers, `${args[i]}.json`)
   if (!existsSync(file)) {
@@ -88,20 +94,38 @@ if (command === 'exec') {
     process.exit(127)
   }
   const inside = workdir ?? container.workdir
-  // The longest mount target that holds the path decides the host folder.
-  const mount = container.mounts.filter((m) => inside === m.target || inside.startsWith(`${m.target}/`)).sort((a, b) => b.target.length - a.target.length)[0]
-  const cwd = mount ? join(mount.source, posix.relative(mount.target, inside)) : state
+  // A path of the container as the host sees it: the longest mount target that holds it decides the
+  // host folder; any other string stays as it is.
+  const host = (path) => {
+    const mount = container.mounts.filter((m) => path === m.target || path.startsWith(`${m.target}/`)).sort((a, b) => b.target.length - a.target.length)[0]
+    return mount ? join(mount.source, posix.relative(mount.target, path)) : path
+  }
+  const cwd = host(inside) === inside ? state : host(inside)
   const image = { PATH: process.env.PATH ?? '', ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot ?? '' } : {}) }
-  const env = { ...image, ...container.env }
+  const env = { ...image, ...Object.fromEntries(Object.entries(container.env).map(([key, value]) => [key, host(value)])) }
   log({ name: args[i], program, workdir: inside })
-  const run =
-    program === 'claude'
-      ? spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'claude.mjs'), ...rest], {
-          cwd,
-          env: { ...env, STUB_STATE: state, STUB_CONTAINER_CWD: inside, STUB_CONTAINER: JSON.stringify(container) },
-          stdio: 'inherit',
-        })
-      : spawnSync(program, rest, { cwd, env, stdio: 'inherit' })
+  if (program === 'claude') {
+    const run = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'claude.mjs'), ...rest], {
+      cwd,
+      env: { ...env, STUB_STATE: state, STUB_CONTAINER_CWD: inside, STUB_CONTAINER: JSON.stringify(container) },
+      stdio: 'inherit',
+    })
+    process.exit(run.status ?? 1)
+  }
+  // Every other program sees the container's files as a process inside it would: the container paths
+  // in its arguments, its environment and, when its standard input is JSON, the strings of that JSON
+  // become their host folders.
+  const deep = (value) => (typeof value === 'string' ? host(value) : Array.isArray(value) ? value.map(deep) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, deep(v)])) : value)
+  let input
+  if (interactive) {
+    input = readFileSync(0, 'utf8')
+    try {
+      input = JSON.stringify(deep(JSON.parse(input)))
+    } catch {
+      // Not JSON: as it is.
+    }
+  }
+  const run = spawnSync(program, rest.map(host), { cwd, env, stdio: [interactive ? 'pipe' : 'inherit', 'inherit', 'inherit'], input })
   process.exit(run.status ?? 1)
 }
 

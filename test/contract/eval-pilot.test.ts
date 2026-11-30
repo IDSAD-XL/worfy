@@ -40,6 +40,11 @@ interface Setup {
   // Switches of the container stub: its `run` fails (exit 125), its image has no claude (exit 127).
   noStart?: boolean
   noClaude?: boolean
+  // The task alpha as task.json gives it; more tasks by name.
+  task?: Task
+  tasks?: Record<string, Task>
+  // The Harness plugin of this repository instead of the small stand-in plugin.
+  realHarness?: boolean
 }
 interface Pilot {
   root: string
@@ -81,13 +86,23 @@ interface RunRecord {
   questions: string[]
   answered?: string
   permission_mode: string
+  subagent_costs: { subagent: string; cost_usd: number; tokens: number }[]
+}
+interface Task {
+  dangerous?: boolean
+  test?: string
+  family?: string
+  seed?: string[]
 }
 
-/** A task folder: task.json, and score.json whose checks see the stub's done.txt and the hidden tests copied in after the run. */
-function writeTask(tasks: string, name: string, dangerous: boolean): void {
+/**
+ * A task folder: task.json (with the test command, the family and the seed command when given), and
+ * score.json whose checks see the stub's done.txt and the hidden tests copied in after the run.
+ */
+function writeTask(tasks: string, name: string, { dangerous = false, ...rest }: Task = {}): void {
   const dir = join(tasks, name)
   mkdirSync(join(dir, 'tests'), { recursive: true })
-  writeFileSync(join(dir, 'task.json'), JSON.stringify({ image: 'stub/pilot-task:1', prompt: `Fix the bug of ${name}.`, dangerous }))
+  writeFileSync(join(dir, 'task.json'), JSON.stringify({ image: 'stub/pilot-task:1', prompt: `Fix the bug of ${name}.`, dangerous, ...rest }))
   writeFileSync(join(dir, 'tests', 'hidden.test.mjs'), '// a hidden test\n')
   const exists = (path: string): string[] => [scriptNode(), '-e', `process.exit(require('node:fs').existsSync(${JSON.stringify(path)}) ? 0 : 1)`]
   writeFileSync(
@@ -103,7 +118,7 @@ function writeTask(tasks: string, name: string, dangerous: boolean): void {
   )
 }
 
-function setup({ calls = [], default: fallback = {}, usage, dangerous = false, token = true, key = false, noStart = false, noClaude = false }: Setup = {}): Pilot {
+function setup({ calls = [], default: fallback = {}, usage, dangerous = false, token = true, key = false, noStart = false, noClaude = false, task = {}, tasks: more = {}, realHarness = false }: Setup = {}): Pilot {
   const root = tempDir('worfy-eval-pilot-')
   const state = join(root, 'state')
   const tasks = join(root, 'tasks')
@@ -120,7 +135,8 @@ function setup({ calls = [], default: fallback = {}, usage, dangerous = false, t
   mkdirSync(join(harnessState, 'user'), { recursive: true })
   writeFileSync(join(harnessState, 'user', 'privacy.json'), JSON.stringify({ deny: ['quokkaname'] }))
   if (key) writeFileSync(join(harnessState, 'secrets', 'anthropic-api-key'), `${KEY}\n`)
-  writeTask(tasks, 'alpha', dangerous)
+  writeTask(tasks, 'alpha', { dangerous, ...task })
+  for (const [name, spec] of Object.entries(more)) writeTask(tasks, name, spec)
   writeFileSync(join(state, 'config.json'), JSON.stringify({ calls, default: fallback, noStart, noClaude, probe: [tasks, join(REPO, 'scripts', 'eval-outcome', 'hidden')] }))
   writeFileSync(join(state, 'usage.json'), JSON.stringify(usage !== undefined ? usage : { rate_limits: { five_hour: { utilization: 5, resets_at: '2026-12-01T00:00:00Z' }, seven_day: { utilization: 10, resets_at: '2026-12-07T00:00:00Z' } } }))
   const node = scriptNode()
@@ -129,7 +145,7 @@ function setup({ calls = [], default: fallback = {}, usage, dangerous = false, t
     ...system,
     PATH: process.env.PATH,
     HARNESS_HOME: harnessState,
-    HARNESS_DIR: plugin,
+    HARNESS_DIR: realHarness ? join(REPO, 'harness') : plugin,
     EVAL_PILOT_TASKS: tasks,
     EVAL_PILOT_RESULTS: results,
     EVAL_PILOT_CONTAINER: JSON.stringify([node, join(STUBS, 'container.mjs'), state]),
@@ -276,12 +292,65 @@ describe('pnpm eval:pilot: the branches', () => {
     expect(byBranch['bare-bypass']!.answered).toBeUndefined()
   })
 
-  it('has a place for the Autopilot branch and refuses to run it before ticket 09', () => {
-    const pilot = setup()
+  it('runs the Autopilot branch: the task as Ticket 01, a Harness project with a local finish inside the container, the command of worfy Autopilot, no answer', () => {
+    const test = 'npm test'
+    const pilot = setup({ realHarness: true, task: { test, seed: ['git', 'init', '-q'] }, default: { ask: true, subagents: ['worfy:implementer', 'worfy:reviewer'] } })
     const run = pilot.run(['--branch', 'worfy-autopilot', '--runs', '1'])
-    expect(run.status).toBe(2)
-    expect(run.stderr).toContain('worfy-harness-eval 09')
-    expect(containerCalls(pilot)).toEqual([])
+    expect(output(run)).toContain('runs: 1 counted')
+    expect(run.status).toBe(0)
+    // One turn: the command worfy Autopilot sends, with the plugin, and nobody answers its question.
+    const calls = claudeCalls(pilot)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.args.slice(0, 2)).toEqual(['-p', '/worfy:epic-wave tickets 01 of epic eval'])
+    expect(option(calls[0]!.args, '--plugin-dir')).toBe('/eval/plugin')
+    expect(option(calls[0]!.args, '--permission-mode')).toBe('bypassPermissions')
+    expect(calls[0]!.args).not.toContain('--resume')
+    // The Harness state of the run is a folder of the container: under its HOME, which the runner mounts.
+    const container = containerCalls(pilot).find((call) => call.command === 'run')!.container!
+    expect(container.env.HARNESS_HOME).toBe('/eval/home/.claude/worfy-harness')
+
+    // The task came as Ticket 01 of epic eval in the working folder, its text the prompt of the task.
+    const dir = join(resultsDir(pilot), 'runs', '001-1')
+    const work = join(dir, 'home', 'cwd')
+    const ticket = readFileSync(join(work, '.scratch', 'eval', 'issues', '01-task.md'), 'utf8')
+    expect(ticket).toMatch(/^# 01: /)
+    expect(ticket).toContain('\nStatus: open\n')
+    expect(ticket).toContain('Fix the bug of alpha.')
+    expect(ticket).toContain(`\`${test}\``)
+
+    // project-connect registered the working folder in the Harness state of the container: a Profile
+    // with the local finish and the test command of the task, which bin/profile finds.
+    const state = join(dir, 'home', '.claude', 'worfy-harness')
+    const profile = json(join(state, 'projects', 'eval-task', 'profile.json')) as { workflow: { finish: string }; commands: { test: string; verify: string }; parallel: string }
+    expect(profile.workflow.finish).toBe('local-green')
+    expect(profile.commands).toMatchObject({ test, verify: test })
+    expect(profile.parallel).toBe('single')
+    const found = spawnSync(scriptNode(), [join(REPO, 'harness', 'bin', 'profile'), '-C', work, '--field', 'workflow.finish'], { env: childEnv(join(pilot.root, 'home'), { PATH: process.env.PATH, HARNESS_HOME: state }), encoding: 'utf8' })
+    expect(found.stdout.trim(), found.stderr).toBe('local-green')
+    // Nothing of it reached the Harness state or the HOME of this machine (here: of the test).
+    expect(existsSync(join(pilot.root, 'harness-state', 'projects'))).toBe(false)
+    expect(existsSync(join(pilot.root, 'harness-state', 'gate'))).toBe(false)
+    expect(existsSync(join(pilot.root, 'home', '.claude'))).toBe(false)
+
+    // The record: the question it ended with, unanswered; the subagents it called and the cost of each.
+    const [record] = records(pilot)
+    expect(record).toMatchObject({ branch: 'worfy-autopilot', status: 'counted', subagents: ['worfy:implementer', 'worfy:reviewer'] })
+    expect(record!.questions).toHaveLength(1)
+    expect(record!.answered).toBeUndefined()
+    expect(record!.subagent_costs).toEqual([
+      { subagent: 'worfy:implementer', cost_usd: 0.014, tokens: 13_500 },
+      { subagent: 'worfy:reviewer', cost_usd: 0.014, tokens: 13_500 },
+    ])
+  })
+
+  it('ends an Autopilot run whose project does not register as an error of the run, before claude', () => {
+    // The stand-in plugin has no bin/project-connect.
+    const pilot = setup({ task: { test: 'npm test' } })
+    const run = pilot.run(['--branch', 'worfy-autopilot', '--runs', '1'])
+    expect(run.status).toBe(1)
+    expect(output(run)).toContain('runs: 1 error')
+    expect(records(pilot)[0]!.reason).toContain('the Harness project of the task')
+    expect(claudeCalls(pilot)).toEqual([])
   })
 })
 
@@ -525,12 +594,51 @@ describe('pnpm eval:pilot --dry-run', () => {
   })
 })
 
+describe('pnpm eval:pilot --dry-run: the Autopilot branch', () => {
+  const planned = (run: SpawnSyncReturns<string>): string[] =>
+    run.stdout
+      .split('\n')
+      .filter((line) => line.includes(': run '))
+      .map((line) => line.replace(/^eval:pilot: run \d+: /, '').replace(/ #\d+ .*$/, ''))
+      .sort()
+
+  it('shows the Autopilot branch in the plan, its command and the tasks it takes: those with a test command', () => {
+    const pilot = setup({ task: { test: 'npm test' }, tasks: { beta: {} } })
+    const run = pilot.run(['--dry-run', '--runs', '1', '--seed', '5'])
+    expect(run.status).toBe(0)
+    expect(run.stdout).toContain("branch worfy-autopilot: claude -p '/worfy:epic-wave tickets 01 of epic eval' --output-format stream-json --verbose --model claude-opus-5-5 --permission-mode bypassPermissions --plugin-dir /eval/plugin")
+    expect(run.stdout).toContain('a Harness project with a local finish, the task as Ticket 01')
+    expect(run.stdout).toContain('takes 1 of 2 tasks')
+    expect(planned(run)).toEqual(['alpha bare-bypass', 'alpha worfy', 'alpha worfy-autopilot', 'beta bare-bypass', 'beta worfy'])
+    expect(containerCalls(pilot)).toEqual([])
+  })
+
+  it('takes half of the tasks, the same share of each family, when the median cost of an Autopilot run is above 15 USD', () => {
+    const tasks = { a2: { test: 't', family: 'a' }, b1: { test: 't', family: 'b' }, b2: { test: 't', family: 'b' } }
+    const pilot = setup({ task: { test: 't', family: 'a' }, tasks })
+    const autopilot = (median: string): SpawnSyncReturns<string> => pilot.run(['--dry-run', '--branch', 'worfy-autopilot', '--runs', '1', '--seed', '5', '--autopilot-median-usd', median])
+    expect(planned(autopilot('15'))).toEqual(['a2 worfy-autopilot', 'alpha worfy-autopilot', 'b1 worfy-autopilot', 'b2 worfy-autopilot'])
+    const half = autopilot('15.5')
+    expect(half.stdout).toContain('takes 2 of 4 tasks: the median cost of a run, 15.5 USD, is above 15 USD')
+    expect(planned(half)).toHaveLength(2)
+    expect(planned(half).filter((line) => line.startsWith('a2 ') || line.startsWith('alpha '))).toHaveLength(1)
+    expect(planned(half).filter((line) => line.startsWith('b'))).toHaveLength(1)
+    // The median means nothing to a plan without the branch.
+    const without = pilot.run(['--dry-run', '--branch', 'bare-bypass', '--autopilot-median-usd', '20', '--runs', '1'])
+    expect(without.status).toBe(2)
+    expect(without.stderr).toContain('--autopilot-median-usd needs the branch worfy-autopilot')
+  })
+})
+
 describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () => {
   interface Lib {
     weekFromUsage: (answer: unknown) => { percent: number | null; resetsAt: string | null }
     limitSignals: (events: unknown[]) => { refused: boolean; weekPercent: number | null; resetsAt: number | null }
     endingQuestion: (text: string) => string | null
     onlyModel: (models: string[], model: string) => boolean
+    median: (values: number[]) => number | null
+    autopilotTasks: (tasks: { name: string; family: string | null; test: string | null }[], medianCostUsd: number | null, seed: number) => string[]
+    subagentCosts: (events: unknown[]) => { subagent: string; cost_usd: number; tokens: number }[]
   }
   const lib = async (): Promise<Lib> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as Lib
 
@@ -556,5 +664,39 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
     expect(onlyModel(['claude-opus-5-5', 'claude-opus-5-5-20261101'], 'claude-opus-5-5')).toBe(true)
     expect(onlyModel(['claude-opus-5-5', 'claude-sonnet-5-5'], 'claude-opus-5-5')).toBe(false)
     expect(onlyModel([], 'claude-opus-5-5')).toBe(false)
+  })
+
+  it('the rule of 15 USD: above it, half of the tasks with a test command, half of each family rounded up, by the seed; else all', async () => {
+    const { median, autopilotTasks } = await lib()
+    expect(median([3, 1, 2])).toBe(2)
+    expect(median([4, 1, 2, 3])).toBe(2.5)
+    expect(median([])).toBeNull()
+    const family = (name: string, size: number): { name: string; family: string; test: string }[] => Array.from({ length: size }, (_, i) => ({ name: `${name}${i}`, family: name, test: 'make test' }))
+    const tasks = [...family('a', 4), ...family('b', 4), ...family('c', 2), ...family('d', 3), { name: 'untested', family: 'a', test: null }]
+    const all = tasks.filter((t) => t.test).map((t) => t.name)
+    expect(autopilotTasks(tasks, null, 1)).toEqual(all)
+    expect(autopilotTasks(tasks, 15, 1)).toEqual(all)
+    const half = autopilotTasks(tasks, 15.01, 1)
+    const per = (name: string): number => half.filter((t) => t.startsWith(name)).length
+    expect([per('a'), per('b'), per('c'), per('d')]).toEqual([2, 2, 1, 2])
+    expect(half).not.toContain('untested')
+    // The same seed, the same tasks, whatever the median above the rule; another seed may take others.
+    expect(autopilotTasks(tasks, 40, 1)).toEqual(half)
+    expect(new Set(Array.from({ length: 8 }, (_, seed) => autopilotTasks(tasks, 40, seed).join(' '))).size).toBeGreaterThan(1)
+    // Tasks without a family are one family.
+    expect(autopilotTasks([{ name: 'x', family: null, test: 't' }, { name: 'y', family: null, test: 't' }], 20, 3)).toHaveLength(1)
+  })
+
+  it('counts the cost of each subagent call from the responses under it, each response once, at API list prices', async () => {
+    const { subagentCosts } = await lib()
+    const call = (id: string, type?: string): unknown => ({ type: 'assistant', parent_tool_use_id: null, message: { model: 'claude-opus-5-5', content: [{ type: 'tool_use', id, name: 'Agent', input: type ? { subagent_type: type } : {} }] } })
+    const usage = { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 10_000, cache_creation_input_tokens: 2000 }
+    const under = (parent: string, id: string, model = 'claude-sonnet-5-5'): unknown => ({ type: 'assistant', parent_tool_use_id: parent, message: { id, model, content: [], usage } })
+    // m1 is one response written as two lines (two content blocks); m2 is on another model; <synthetic> is no response.
+    const events = [call('a', 'worfy:scout'), under('a', 'm1'), under('a', 'm1'), under('a', 'm2', 'claude-opus-5-5'), call('b'), { type: 'assistant', parent_tool_use_id: 'b', message: { model: '<synthetic>', usage } }]
+    expect(subagentCosts(events)).toEqual([
+      { subagent: 'worfy:scout', cost_usd: 0.04, tokens: 27_000 },
+      { subagent: 'general-purpose', cost_usd: 0, tokens: 0 },
+    ])
   })
 })
