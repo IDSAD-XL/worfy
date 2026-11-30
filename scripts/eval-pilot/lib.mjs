@@ -2,6 +2,7 @@
 // flags, the task folder, the seeded plan, the arguments of the container and of claude, what a trace
 // says about the model, the limits, the questions and the calls of a run, and the search for secrets.
 // The runner keeps no score of its own: scripts/eval-outcome-score.mjs scores the runs.
+import { Buffer } from 'node:buffer'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 

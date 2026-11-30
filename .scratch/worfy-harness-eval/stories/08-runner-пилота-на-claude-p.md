@@ -12,7 +12,7 @@ auto mode и Autopilot-ветки. Пилот должен идти на под�
 
 ## 2. Container на run: одинаковые лимиты, вход по имени переменной, только папка run-а и копия plugin-а
 
-Code: `scripts/eval-pilot/lib.mjs:139-167` · key lines: 150, 152, 157, 158, 159
+Code: `scripts/eval-pilot/lib.mjs:140-168` · key lines: 151, 153, 158, 159, 160
 
 ```js
 export function containerRunArgs({ name, image, home, plugin, loginVariable }) {
@@ -58,7 +58,7 @@ export function containerRunArgs({ name, image, home, plugin, loginVariable }) {
 
 ## 3. Окружение самой команды container-а — короткий список
 
-Code: `scripts/eval-pilot/lib.mjs:169-178` · key lines: 174, 176, 177
+Code: `scripts/eval-pilot/lib.mjs:170-179` · key lines: 175, 177, 178
 
 ```js
 /**
@@ -156,7 +156,7 @@ if (finished && options.score) {
 
 ## 7. Поиск секретов до публикации
 
-Code: `scripts/eval-pilot/lib.mjs:313-331` · key lines: 321, 323, 328
+Code: `scripts/eval-pilot/lib.mjs:314-332` · key lines: 322, 324, 329
 
 ```js
 export function scanSecrets(dir, values) {
@@ -232,7 +232,7 @@ Code: `scripts/eval-pilot.mjs:553-562` · key lines: 554, 556, 558, 561
 1. Почему token передаётся в `docker run` как `-e CLAUDE_CODE_OAUTH_TOKEN` без значения?
    - Ответ: значение docker берёт из своего окружения, и в аргументы процесса, видные в списке процессов, оно не
      попадает.
-   - Строки: `scripts/eval-pilot/lib.mjs:157-157`
+   - Строки: `scripts/eval-pilot/lib.mjs:158-158`
 2. Почему run, где ответили только сообщения `<synthetic>`, не считается run-ом на другой модели?
    - Ответ: `<synthetic>` пишет сам Claude Code при ошибке API; модель не ответила, значит сломана установка, и run
      повторяется на `--resume`, а run на другой модели закончен и хранится, но в счёт не идёт.
