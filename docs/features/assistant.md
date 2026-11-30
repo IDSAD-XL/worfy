@@ -423,7 +423,8 @@ midnight. A wake counts once it goes, also when its Session fails to start.
 **Settings → Assistant → Usage and limits**, for "Today" or "This week": the tokens, every call counted; the share of
 each Limits window, marked "estimate", with how much of the window is used; rows for the checks of each source, the
 wakes and the conversation; for today, each wake with its time, "urgent" or "batched" and its tokens; and the daily
-limit, "Today: 3 of 20. Your own messages do not count."
+limit, "Today: 3 of 20. Your own messages do not count." The Assistant's calls are also a row of their own, the role
+Assistant, in the [Limits ledger](limits-ledger.md).
 
 ### How it works
 

@@ -77,7 +77,8 @@ Ticket worked only by Codex) has its tokens and `—` for its share, with no dol
 on this Machine**, with no names. **Roles** ends with a hint about Eco mode and a **Modes** link that opens the
 Orchestrator's Modes menu. **Cache losses** lists each cause that lost anything — compaction, model switch, after a
 Limits wait, pause > cache life, tools changed, unknown — with the losses, the tokens written again and their share.
-**Esc** and `✕` close it. Work outside this Machine (a Linked machine, claude.ai) is not counted.
+**Esc** and `✕` close it. Work outside this Machine (a Linked machine, claude.ai) is not counted. How the estimate is
+counted and what it leaves out: [Limits ledger](limits-ledger.md).
 
 #### The lanes
 
