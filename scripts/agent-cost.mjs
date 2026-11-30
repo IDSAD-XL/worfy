@@ -5,10 +5,10 @@
 //
 // Source, read only: the transcripts Claude Code writes, `<config>/projects/<folder>/*.jsonl` (a
 // main session) and `<session>/subagents/**/agent-*.jsonl` with `agent-*.meta.json` beside it (a
-// subagent). Every model response is an `assistant` line whose `message.usage` holds the token
-// counts. A response of several content blocks is written as several lines with one `message.id`;
-// the output count grows from line to line. So a response is counted once, by `message.id` across
-// all files: the earliest timestamp, the largest count of each kind.
+// subagent). How a model response turns into tokens — counted once by `message.id` across all
+// files, `<synthetic>` skipped, the 5-minute and 1-hour cache writes apart, the context, the
+// rewrite rule — and the price weights live in src/shared/usage/response.mjs, the rule the app
+// counts by too; this script adds the roles, the Tickets, the waits and the idle pauses.
 //
 // The script writes nothing: the report goes to stdout, and nothing else is opened for writing.
 import { createReadStream, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
@@ -17,22 +17,8 @@ import { dirname, join, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { FALLBACK_MODEL, contextOf, costOf as weightOf, isPriced, isRewrite, mergeById, pricesOf, responseOf, scaleOf, tokensOf } from '../src/shared/usage/response.mjs'
 
-/**
- * API list prices, dollars per million tokens: input, output, cache read, cache write with a
- * 5-minute lifetime, cache write with a 1-hour lifetime. The same table the process analytics of
- * 2026-10-27 used. A model not in the table is priced as FALLBACK_MODEL and named in the report.
- */
-export const PRICES = {
-  'claude-opus-5-5': [4, 20, 0.2, 5, 8],
-  'claude-sonnet-5-5': [2, 10, 0.2, 2.5, 4],
-  'claude-haiku-5-5': [0.1, 0.5, 0.01, 0.125, 0.2],
-  'claude-opus-4-8': [5, 25, 0.5, 6.25, 10],
-  'claude-haiku-4-5-20251001': [1, 5, 0.1, 1.25, 2],
-}
-export const FALLBACK_MODEL = 'claude-opus-5-5'
-/** A response in fast mode (`usage.speed` "fast") costs this many times the table. */
-export const FAST_MULTIPLIER = 2
 /** A pause longer than this before a request lets the 5-minute prompt cache expire. */
 export const IDLE_MS = 5 * 60 * 1000
 /** A pause up to this long keeps a 1-hour prompt cache; a longer one rewrites it with either lifetime. */
@@ -316,8 +302,6 @@ function readMeta(path) {
   }
 }
 
-const count = (value) => (Number.isFinite(value) && value > 0 ? value : 0)
-
 /**
  * The responses of one transcript, its brief (the first user message of a subagent), its working
  * directory and, for a main session, its wave commands. Only lines that carry a usage, the first
@@ -360,14 +344,9 @@ async function readTranscript(path, subagent, waits = false) {
       if (tickets !== null && !Number.isNaN(ts)) waves.push({ ts, tickets })
       continue
     }
-    const message = entry?.type === 'assistant' ? entry.message : undefined
-    const usage = message?.usage
-    if (!usage || typeof usage !== 'object' || message.model === '<synthetic>') continue
-    const ts = Date.parse(entry.timestamp)
-    if (Number.isNaN(ts)) continue
-    const split = usage.cache_creation
-    const hasSplit = split && typeof split === 'object' && ('ephemeral_5m_input_tokens' in split || 'ephemeral_1h_input_tokens' in split)
-    const written = count(usage.cache_creation_input_tokens)
+    const response = responseOf(entry, { fallbackId: `${path}#${order}` })
+    if (response === null) continue
+    const message = entry.message
     const tools = Array.isArray(message.content) ? message.content.filter((block) => block?.type === 'tool_use') : []
     // The second line of a response finds nothing pending: measure keeps the wait of its first line.
     const wait = noteWaits ? (WAIT_KINDS.find((kind) => pending.has(kind)) ?? null) : null
@@ -376,16 +355,8 @@ async function readTranscript(path, subagent, waits = false) {
     // counted once, by the notice that it ended.
     for (const block of tools) if (noteWaits && block.name === 'Bash' && block.input?.run_in_background !== true && ciWait(String(block.input?.command ?? ''))) ciTools.add(block.id)
     calls.push({
+      ...response,
       wait,
-      id: message.id || entry.requestId || `${path}#${order}`,
-      ts,
-      model: message.model || '',
-      fast: usage.speed === 'fast',
-      input: count(usage.input_tokens),
-      output: count(usage.output_tokens),
-      cacheRead: count(usage.cache_read_input_tokens),
-      write5m: hasSplit ? count(split.ephemeral_5m_input_tokens) : written,
-      write1h: hasSplit ? count(split.ephemeral_1h_input_tokens) : 0,
       edit: tools.some((block) => EDIT_TOOLS.has(block.name)),
       reads: tools.flatMap((block) => {
         if (block.name === 'Read' && typeof block.input?.file_path === 'string') return [block.input.file_path]
@@ -398,16 +369,12 @@ async function readTranscript(path, subagent, waits = false) {
   return { calls, brief: brief ?? '', cwd, waves }
 }
 
-/** Dollars of a response: [all, the cache write part]. */
+/** Dollars of a response: [all, the cache write part]; a model priced as FALLBACK_MODEL goes into `unpriced`. */
 function costOf(call, unpriced) {
-  if (!(call.model in PRICES)) unpriced.add(call.model)
-  const [input, output, read, write5m, write1h] = PRICES[call.model] ?? PRICES[FALLBACK_MODEL]
-  const k = (call.fast ? FAST_MULTIPLIER : 1) / 1e6
-  const write = (call.write5m * write5m + call.write1h * write1h) * k
-  return [(call.input * input + call.output * output + call.cacheRead * read) * k + write, write]
+  if (!isPriced(call.model)) unpriced.add(call.model)
+  const { cost, write } = weightOf(call)
+  return [cost, write]
 }
-
-const contextOf = (call) => call.input + call.cacheRead + call.write5m + call.write1h
 
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b)
@@ -417,8 +384,7 @@ function median(values) {
 
 /** The report over the transcript files: plain numbers, dollars and tokens. */
 export async function measure(files, options) {
-  const byId = new Map()
-  let duplicates = 0
+  const all = []
   const transcripts = []
   for (const path of files) {
     // A file last written before the period holds no response of it.
@@ -429,24 +395,15 @@ export async function measure(files, options) {
     const role = roleOf({ subagent, agentType: meta.agentType, name: meta.name, description: meta.description, brief: firstLine(brief) })
     const transcript = { subagent, role, calls: [], ticket: subagent ? ticketOf(brief) : null, cwd, waves }
     transcripts.push(transcript)
-    for (const call of calls) {
-      const seen = byId.get(call.id)
-      if (seen === undefined) {
-        call.transcript = transcript
-        byId.set(call.id, call)
-        continue
-      }
-      duplicates++
-      for (const key of ['input', 'output', 'cacheRead', 'write5m', 'write1h']) seen[key] = Math.max(seen[key], call[key])
-      seen.edit ||= call.edit
-      seen.reads.push(...call.reads)
-      if (call.ts < seen.ts) {
-        seen.ts = call.ts
-        seen.transcript = transcript
-      }
-    }
+    for (const call of calls) all.push(Object.assign(call, { transcript }))
   }
-  for (const call of byId.values()) call.transcript.calls.push(call)
+  // A response is counted once, in the transcript of its earliest copy.
+  const { records, duplicates } = mergeById(all, (seen, call, earlier) => {
+    seen.edit ||= call.edit
+    seen.reads.push(...call.reads)
+    if (earlier) seen.transcript = call.transcript
+  })
+  for (const call of records) call.transcript.calls.push(call)
 
   const unpriced = new Set()
   const roles = Object.fromEntries(ROLES.map((role) => [role, { calls: 0, cost: 0 }]))
@@ -473,7 +430,7 @@ export async function measure(files, options) {
       total += cost
       roles[transcript.role].calls++
       roles[transcript.role].cost += cost
-      if (pause > IDLE_MS && call.write5m + call.write1h > context / 2) {
+      if (pause > IDLE_MS && isRewrite(call)) {
         rewrite.calls++
         rewrite.cost += write
         rewrite.byRole[transcript.role].calls++
@@ -559,18 +516,18 @@ function idleOf(transcripts, inPeriod) {
       pauses ??= 0
       const pause = before === undefined ? 0 : call.ts - before.ts
       const bridged = pause > IDLE_MS && pause <= HOUR_MS
-      const [, , read, write5m, write1h] = PRICES[call.model] ?? PRICES[FALLBACK_MODEL]
-      const k = (call.fast ? FAST_MULTIPLIER : 1) / 1e6
+      const [, , read, , write1h] = pricesOf(call.model)
+      const k = scaleOf(call)
       const written = call.write5m + call.write1h
       const kept = bridged ? Math.min(written, Math.max(0, contextOf(before) - call.cacheRead - call.input)) : 0
-      const write = (call.write5m * write5m + call.write1h * write1h) * k
+      const { write } = weightOf(call)
       sum.writeCost += write
       sum.writeCost1h += ((written - kept) * write1h + kept * read) * k
       if (pause > HOUR_MS) sum.longPauses++
       if (!bridged) continue
       pauses++
       sum.pauses++
-      if (written > contextOf(call) / 2) {
+      if (isRewrite(call)) {
         sum.rewrite.calls++
         sum.rewrite.cost += write
       }
@@ -584,8 +541,6 @@ function idleOf(transcripts, inPeriod) {
     }),
   )
 }
-
-const tokensOf = (call) => call.input + call.output + call.cacheRead + call.write5m + call.write1h
 
 /**
  * A row per Ticket. A subagent's response goes to the Ticket of its brief; an Orchestrator's to
