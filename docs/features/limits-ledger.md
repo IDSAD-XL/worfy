@@ -167,7 +167,9 @@ the forecast does not use it.
 | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx` | The lines before a cache loss. |
 | `scripts/agent-cost.mjs` | The report of a folder's transcripts, and `--calibrate`. |
 
-The chip on the Canvas and the Week field have their modules on the pages that describe them.
+The chip on the Canvas (`src/renderer/canvas/badges/limits-share.ts`, `src/renderer/canvas/badges/LimitsShare.tsx`), the
+Week field and the Assistant's share by the ledger (`src/main/usage/last-calibration.ts`) are described with their
+modules on the pages they belong to.
 
 #### Data flow
 

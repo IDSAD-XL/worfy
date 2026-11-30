@@ -164,7 +164,8 @@ Orchestrator-а — контекст первого ответа последн�
 | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx` | Строки перед потерей cache. |
 | `scripts/agent-cost.mjs` | Отчёт по транскриптам папки и `--calibrate`. |
 
-Модули chip-а на Canvas и поля Week — на страницах, которые их описывают.
+Chip на Canvas (`src/renderer/canvas/badges/limits-share.ts`, `src/renderer/canvas/badges/LimitsShare.tsx`), поле Week и
+доля Assistant-а по учёту (`src/main/usage/last-calibration.ts`) описаны со своими модулями на своих страницах.
 
 #### Поток данных
 
