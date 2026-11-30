@@ -9,7 +9,6 @@ import { EPIC, files, ghCalls, journals, kindsOf, messages, prepareWorld, releas
 import { endApp } from './end-app'
 import { launchApp } from './helpers'
 import { startAutopilot } from './autopilot-start'
-import { quarantined } from './quarantine'
 import { snapshotThemes } from './snapshots'
 
 // Fault scenarios of an Autopilot Run in the built app (worfy-faults ticket 05; the scenarios table of
@@ -84,7 +83,7 @@ async function stopRun(frame: Locator, app: ElectronApplication): Promise<void> 
   await expect(status).toHaveText('stopped: user stop')
 }
 
-quarantined('autopilot-faults-killed-run-goes-on')('the app killed with SIGKILL in the middle of a Wave and started again: the same Run goes on in its own journal, with run-continued after crash and one new Wave command — 01 continued and 02', async () => {
+test('the app killed with SIGKILL in the middle of a Wave and started again: the same Run goes on in its own journal, with run-continued after crash and one new Wave command — 01 continued and 02', async () => {
   const world = prepareWorld(scratch)
   const writes: StatusWrite[] = []
   const run = await killedInWave1(world, writes)
@@ -157,7 +156,7 @@ function implementerHolds(world: ReturnType<typeof prepareWorld>): void {
   writeFileSync(join(dir, String(session), 'subagents', 'agent-impl01.jsonl'), implementer.join(''))
 }
 
-quarantined('autopilot-faults-killed-while-merging')('the app killed while the implementer of 01 merges its PR: the continued Run leaves 01 out with the mark «unknown side effects», its tooltip and toast name the call, and «Checked, include» takes it back', async () => {
+test('the app killed while the implementer of 01 merges its PR: the continued Run leaves 01 out with the mark «unknown side effects», its tooltip and toast name the call, and «Checked, include» takes it back', async () => {
   const world = prepareWorld(scratch)
   const writes: StatusWrite[] = []
   await killedInWave1(world, writes)

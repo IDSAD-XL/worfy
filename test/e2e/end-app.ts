@@ -8,9 +8,14 @@ import { ms } from '../time-scale'
  */
 const GONE_TIMEOUT_MS = ms(10_000)
 
+/** Whether `child` has exited: its 'exit' has come, as endApp and exited wait for. */
+export function hasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null
+}
+
 /** Resolves once `child` has exited; at once when it already has. */
 export function exited(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+  if (hasExited(child)) return Promise.resolve()
   return new Promise((done) => child.once('exit', () => done()))
 }
 
