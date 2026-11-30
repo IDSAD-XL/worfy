@@ -89,17 +89,19 @@ what. Every number is an estimate from the tokens of this Machine's transcripts 
 share of the week the estimate is counted from: `estimate from tokens at this window’s rate (week at 58%)`.
 
 - **The total**: `≈22% of the week by tokens · actual 24% (journal)`. The actual is the run journal's own share, as in
-  the header; a run still going has its estimate and no actual yet.
+  the header: `actual: unknown` when no Wave gave a sample, and a tooltip with how many Waves it counts when some
+  finished Wave is not in it. A run still going has its estimate and no actual yet.
 - **Not counted (journal − estimate)**: the actual less the estimate, which can be negative. Its tooltip names what the
   transcripts of this Machine do not show: other Machines, claude.ai, Live summary, Terminal AI. It shows only when the
   actual counted every Wave of the run.
 - **Without an estimate** (the week is used less than 5 %, its share or reset is unknown, or nothing weighs anything) the
   total shows the tokens and `not enough data yet` with the reason, for example `the week is at 2%`, and no row shows a
-  share. A run on Codex shows its tokens and no share of the week, and never `Not counted`.
+  share. A run on Codex shows its tokens and no share of the week: never `Not counted`, no API dollars, and no words
+  about the window's share or `not enough data yet`, since a Codex response weighs nothing against Claude's window.
 - **The tabs** Tickets, Roles, Rounds, Models and Cache losses: one row per Ticket (the Orchestrator is a row of its
   Epic), role, round (first pass or rework by its cause), model and cause of a prompt cache loss, each with its share,
-  its tokens and the part of its context read from the cache. A row's API dollars are only in its tooltip, as
-  `API-equivalent`. Under Roles a hint says what Eco mode changes, with a link that opens the Orchestrator's Modes
+  its tokens and the part of its context read from the cache. On a Claude run a row's API dollars are only in its
+  tooltip, as `API-equivalent`. Under Roles a hint says what Eco mode changes, with a link that opens the Orchestrator's Modes
   menu. Under Rounds each Ticket with rework lists its attempts `#2`, `#3`; a click selects that attempt on the timeline.
 
 The block is read when the run opens and again when the run stops on screen, not on every change of a live run. When
