@@ -334,8 +334,8 @@ git -C "$W" rebase --abort >/dev/null 2>&1
 expect "a detached tree with no rebase is still a review tree -> deny" deny "$(edit "$D/CLAUDE.md" "$D" "$IMPL")" "Mutate a copy outside the repository"
 
 # --- the matcher --------------------------------------------------------------------------------------------------
-[ "$(jq -r '.hooks.PreToolUse[] | select(.hooks[].command | test("guard.mjs")) | .matcher' "$HOOKS/hooks.json")" = "Bash|apply_patch|Edit|Write|MultiEdit|NotebookEdit" ] \
-    && ok "hooks.json: guard.mjs runs on Bash, apply_patch and the edit tools" || bad "hooks.json: the matcher of guard.mjs is $(jq -c '.hooks.PreToolUse' "$HOOKS/hooks.json")"
+[ "$(jq -r '.hooks.PreToolUse[] | select(.hooks[].command | test("guard.mjs")) | .matcher' "$HOOKS/hooks.json")" = "Bash|Monitor|apply_patch|Edit|Write|MultiEdit|NotebookEdit|EnterWorktree" ] \
+    && ok "hooks.json: guard.mjs runs on Bash, Monitor, apply_patch, the edit tools and EnterWorktree" || bad "hooks.json: the matcher of guard.mjs is $(jq -c '.hooks.PreToolUse' "$HOOKS/hooks.json")"
 
 # --- the real home -----------------------------------------------------------------------
 after="$(real_home_snapshot "$REAL_HOME" "$T")"
