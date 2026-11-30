@@ -72,9 +72,8 @@ cache lived. The tab lists each cause with its losses, the tokens written again 
 Codex work shows tokens and the share of its context read from the cache, side by side with Claude Code, but never a
 share of the week and never dollars: its responses weigh nothing in Claude's window. A row of Codex work in Work track
 shows `—` for its share, a run on Codex in Run history shows its tokens with no share and no `Not counted`, and a Codex
-Session gets no line before a cache loss. The ledger counts only the
-Codex responses of turns worfy ran while it was open: Codex keeps per-thread sums with no time of each response, and
-those cannot be put in a period.
+Session gets no line before a cache loss. The ledger counts only the Codex responses of turns worfy ran while it was
+open: Codex keeps per-thread sums with no time of each response, and those cannot be put in a period.
 
 #### What it does not count
 
