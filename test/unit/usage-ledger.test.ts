@@ -68,17 +68,34 @@ function run(over: Partial<RunFacts> = {}): RunFacts {
   }
 }
 
-/** A Subagent of Work track in Session `m`, the id as the reader writes it. */
-const subagent = (agentId: string, title: string, from: string, to: string, more: Partial<TrackFact> = {}): TrackFact => ({
-  id: `subagent:m:${agentId}`,
+/** A Subagent of Work track, the id as the reader writes it (rawAgent of src/main/work-track/transcripts.ts). */
+const subagent = (session: string, agentId: string, title: string, from: string, to: string, more: Partial<TrackFact> = {}): TrackFact => ({
+  id: `subagent:${session}:${agentId}`,
   kind: 'subagent',
   start: T(from),
   end: T(to),
   outcome: 'ok',
-  session: 'm',
+  session,
   source: 'transcript',
   title,
   ...more,
+})
+
+/**
+ * A Wave of a Run as Work track's service writes it: the Session it went to, its Epic, its Ticket only when it was
+ * sent with one (src/main/work-track/service.ts, withWaveParents gives the Session's turns and Subagents it as parent).
+ */
+const wave = (id: string, session: string, epic: string, from: string, to: string, ticket?: string): TrackFact => ({
+  id,
+  kind: 'wave',
+  start: T(from),
+  end: T(to),
+  outcome: 'ok',
+  session,
+  epic,
+  ...(ticket === undefined ? {} : { ticket }),
+  source: 'journal',
+  title: 'Wave 1',
 })
 
 const turn = (session: string, from: string, to: string, more: Partial<TrackFact> = {}): TrackFact => ({
@@ -156,48 +173,99 @@ describe('usage ledger: a Run', () => {
     expect(tokensBy(result.tickets)).toEqual({ [NO_TICKET.key]: 12 })
     expect(tokensBy(result.roles)).toEqual({ subagent: 12 })
   })
+
+  it('make the Session of a Wave the Orchestrator only within the Run', () => {
+    const after = ledger({ runs: [run({ work: runWork })], responses: [response('orch', null, '15:00', 3)] })
+    expect(tokensBy(after.roles)).toEqual({ session: 3 })
+  })
 })
 
 // ── outside a Run: Work track, the Canvas, the Orchestrator ──────────────────
 
 describe('usage ledger: outside a Run', () => {
+  // The facts as the readers give them: a Subagent or a turn has no Ticket or Epic of its own, only the Wave it ran in
+  // as its parent (or the Subagent that started it).
   const track: TrackFact[] = [
-    subagent('c-impl#1', 'impl-04', '15:00', '15:20', { epic: 'f', ticket: '04' }),
-    subagent('c-ver#1', 'verify-04', '15:25', '15:30', { epic: 'f', ticket: '04', outcome: 'rejected' }),
-    subagent('c-impl#2', 'impl-04', '15:35', '15:50', { epic: 'f', ticket: '04' }),
-    subagent('c-x#1', 'helper', '15:00', '15:10'),
-    // A Ticket with no Epic, in its chain or its own: the reader was not sure.
-    subagent('c-y#1', 'impl-05', '15:00', '15:10', { ticket: '05' }),
-    turn('side', '14:55', '15:05', { epic: 'e', ticket: '03' }),
-    turn('orch', '15:55', '16:10', { epic: 'e', ticket: '01' }),
+    wave('wave:r1:1', 'm', 'f', '14:50', '15:55', '04'),
+    subagent('m', 'c-impl#1', 'impl-04', '15:00', '15:20', { parent: 'wave:r1:1' }),
+    subagent('m', 'c-ver#1', 'verify-04', '15:25', '15:30', { parent: 'wave:r1:1', outcome: 'rejected' }),
+    subagent('m', 'c-impl#2', 'impl-04', '15:35', '15:50', { parent: 'wave:r1:1' }),
+    subagent('m', 'c-sub#1', 'helper', '15:36', '15:40', { parent: 'subagent:m:c-impl#2' }),
+    // A Wave of several Tickets: its Epic is sure, its Ticket is not.
+    wave('wave:r2:1', 'm2', 'h', '14:50', '15:55'),
+    subagent('m2', 'e-x#1', 'helper', '15:00', '15:10', { parent: 'wave:r2:1' }),
+    // A REJECTED of another Ticket, before the first implementer of f/04: no rework for f/04.
+    wave('wave:r3:1', 'm3', 'f', '14:50', '15:55', '05'),
+    subagent('m3', 'd-ver#1', 'verify-05', '14:52', '14:55', { parent: 'wave:r3:1', outcome: 'rejected' }),
+    subagent('n', 'c-x#1', 'helper', '15:00', '15:10'),
+    wave('wave:r4:1', 'orch', 'e', '15:50', '16:20', '01'),
+    turn('orch', '15:55', '16:10', { parent: 'wave:r4:1' }),
+    // Subagents of a Session on the Canvas, bound to g/07 one by one.
+    subagent('canvas', 'k-impl#1', 'impl-07', '16:30', '16:40'),
+    subagent('canvas', 'k-ver#1', 'verify-07', '16:42', '16:45', { outcome: 'rejected' }),
+    subagent('canvas', 'k-impl#2', 'impl-07', '16:50', '16:59'),
   ]
   const responses = [
     response('m', 'c-impl', '15:10', 10),
     response('m', 'c-ver', '15:27', 20),
     response('m', 'c-impl', '15:40', 40),
-    response('m', 'c-x', '15:05', 80),
-    response('m', 'c-y', '15:05', 100),
-    response('m', 'c-gone', '15:05', 200),
-    response('side', null, '15:00', 400),
+    response('m', 'c-sub', '15:38', 80),
+    response('m2', 'e-x', '15:05', 100),
+    response('n', 'c-x', '15:05', 200),
+    response('m', 'c-gone', '15:05', 400),
     response('loose', null, '15:30', 800),
     response('orch', null, '16:00', 1600),
-    response('canvas', null, '17:00', 3200),
+    response('orch2', null, '16:00', 3200),
+    response('canvas', null, '17:00', 6400),
+    response('canvas', 'k-impl', '16:35', 12_800),
+    response('canvas', 'k-ver', '16:43', 25_600),
+    response('canvas', 'k-impl', '16:55', 51_200),
   ]
+  const g07 = { kind: 'ticket', epic: 'g', num: 7 } as const
   const outside = (): Ledger =>
-    ledger({ workTrack: track, responses, orchestrators: ['orch'], bindings: [{ session: 'canvas', subagent: null, target: { kind: 'ticket', epic: 'g', num: 7 } }] })
+    ledger({
+      workTrack: track,
+      responses,
+      orchestrators: ['orch2'],
+      bindings: [
+        { session: 'canvas', subagent: null, target: g07 },
+        { session: 'canvas', subagent: 'k-impl', target: g07 },
+        { session: 'canvas', subagent: 'k-ver', target: g07 },
+        // A Binding on an Orchestrator Session does not make it a Ticket's or an Epic's.
+        { session: 'orch2', subagent: null, target: { kind: 'ticket', epic: 'g', num: 9 } },
+      ],
+    })
 
-  it('take the Ticket of a Work track fact the reader is sure of, the Binding on the Canvas, else «No Ticket»', () => {
-    expect(tokensBy(outside().tickets)).toEqual({ 'f/04': 70, 'e/03': 400, 'g/07': 3200, 'orchestrator:e': 1600, [NO_TICKET.key]: 1180 })
+  it('take the Ticket of a Wave of one Ticket up the parent chain, the Binding on the Canvas, else «No Ticket»', () => {
+    expect(tokensBy(outside().tickets)).toEqual({ 'f/04': 150, 'g/07': 96_000, 'orchestrator:e': 1600, orchestrator: 3200, [NO_TICKET.key]: 1500 })
     expect(row(outside().tickets, NO_TICKET.key).label).toBe('No Ticket')
   })
 
-  it('make the implementer of a Ticket after a REJECTED verdict a rework', () => {
-    expect(tokensBy(outside().rounds)).toEqual({ first: 10, 'rework:rejected': 40, none: 6400 })
+  it('make the implementer of a Ticket after a REJECTED verdict of that Ticket a rework, by the Wave or by the Binding', () => {
+    expect(tokensBy(outside().rounds)).toEqual({ first: 12_810, 'rework:rejected': 51_240, none: 38_400 })
   })
 
-  it('give a Session the Orchestrator role by the list of Orchestrators, and keep its Ticket off it', () => {
-    expect(tokensBy(outside().roles)).toEqual({ implementer: 150, verifier: 20, subagent: 280, session: 4400, orchestrator: 1600 })
-    expect(tokensBy(outside().epics)).toEqual({ f: 70, e: 2000, g: 3200, 'no-epic': 1180 })
+  it('give a Session the Orchestrator role by its Wave or the list of Orchestrators, and keep a Ticket off it', () => {
+    expect(tokensBy(outside().roles)).toEqual({ implementer: 64_050, verifier: 25_620, subagent: 780, session: 7200, orchestrator: 4800 })
+    expect(tokensBy(outside().epics)).toEqual({ f: 150, g: 96_000, e: 1600, h: 100, 'no-epic': 4600 })
+  })
+
+  it('keep a bound implementer stretch begun before the REJECTED a first pass to its end', () => {
+    const result = ledger({
+      workTrack: [subagent('canvas', 'k-impl#1', 'impl-07', '16:30', '16:40'), subagent('canvas', 'k-ver#1', 'verify-07', '16:31', '16:33', { outcome: 'rejected' })],
+      responses: [response('canvas', 'k-impl', '16:38', 5)],
+      bindings: [
+        { session: 'canvas', subagent: 'k-impl', target: g07 },
+        { session: 'canvas', subagent: 'k-ver', target: g07 },
+      ],
+    })
+    expect(tokensBy(result.rounds)).toEqual({ first: 5 })
+  })
+
+  it('count the three responses of the Wave «epic f, ticket 04» to f/04, the last a rework after REJECTED', () => {
+    const result = ledger({ workTrack: track.slice(0, 4), responses: responses.slice(0, 3) })
+    expect(tokensBy(result.tickets)).toEqual({ 'f/04': 70 })
+    expect(tokensBy(result.rounds)).toEqual({ first: 10, 'rework:rejected': 40, none: 20 })
   })
 
   it('prefer the Run to Work track for a response both hold', () => {

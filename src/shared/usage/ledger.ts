@@ -139,10 +139,13 @@ interface Place {
   /** `<epic>/<NN>`; null — «No Ticket» (the Orchestrator's row is by `role`). */
   ticket: string | null
   round: Round
+  /** The start of the Work track fact that holds the response: the round of an implementer placed by its Binding. */
+  start?: number
 }
 
 const FIRST: Round = { kind: 'first' }
 const NONE: Round = { kind: 'none' }
+const REWORK_REJECTED: Round = { kind: 'rework', cause: 'rejected' }
 
 const epicOf = (ticket: string): string => ticket.slice(0, ticket.lastIndexOf('/'))
 const ms = (iso: string): number => Date.parse(iso)
@@ -219,6 +222,7 @@ interface TrackIndex {
   orchestrators: ReadonlySet<string>
   /** The Subagents that ended with a REJECTED verdict (the reader's outcome `rejected`). */
   rejected: readonly TrackFact[]
+  bindings: readonly SessionBinding[]
 }
 
 /**
@@ -239,7 +243,7 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
   else list.push(value)
 }
 
-function indexTrack(facts: readonly TrackFact[]): TrackIndex {
+function indexTrack(facts: readonly TrackFact[], bindings: readonly SessionBinding[]): TrackIndex {
   const subagents = new Map<string, TrackFact[]>()
   const turns = new Map<string, TrackFact[]>()
   const orchestrators = new Set<string>()
@@ -251,7 +255,7 @@ function indexTrack(facts: readonly TrackFact[]): TrackIndex {
     if (agent !== null) push(subagents, `${fact.session}\0${agent}`, fact)
   }
   const rejected = facts.filter((fact) => fact.kind === 'subagent' && fact.outcome === 'rejected' && fact.end !== null)
-  return { byId: new Map(facts.map((fact) => [fact.id, fact])), subagents, turns, orchestrators, rejected }
+  return { byId: new Map(facts.map((fact) => [fact.id, fact])), subagents, turns, orchestrators, rejected, bindings }
 }
 
 const holds = (fact: TrackFact, ts: number): boolean => ms(fact.start) <= ts && (fact.end === null || ts <= ms(fact.end))
@@ -266,10 +270,36 @@ function trackEpic(track: TrackIndex, fact: TrackFact): string | null {
   return null
 }
 
-/** The Ticket of a fact, `<epic>/<NN>`: only its own, which the reader sets when sure, and only with an Epic. */
+/**
+ * The Ticket of a fact, `<epic>/<NN>`: the first `ticket` up its parent chain, with the Epic of the fact that names it.
+ * The readers put no Ticket on a turn or a Subagent; Work track's service puts one on a Wave sent with one Ticket
+ * (src/main/work-track/service.ts) and makes that Wave the parent of the turns and Subagents of its Session.
+ */
 function trackTicket(track: TrackIndex, fact: TrackFact): string | null {
-  const epic = trackEpic(track, fact)
-  return fact.ticket === undefined || epic === null ? null : `${epic}/${fact.ticket}`
+  let current: TrackFact | undefined = fact
+  for (let depth = 0; current !== undefined && depth < 16; depth++) {
+    if (current.ticket !== undefined) {
+      const epic = trackEpic(track, current)
+      return epic === null ? null : `${epic}/${current.ticket}`
+    }
+    current = current.parent === undefined ? undefined : track.byId.get(current.parent)
+  }
+  return null
+}
+
+const bindingOf = (track: TrackIndex, session: string, subagent: string | null): SessionBinding | undefined =>
+  track.bindings.find((item) => item.session === session && item.subagent === subagent)
+
+const bindingTicket = (binding: SessionBinding | undefined): string | null => (binding?.target.kind === 'ticket' ? bindingTargetLabel(binding.target) : null)
+
+/** The Ticket of a REJECTED Subagent: by its parent chain, else by its Binding. */
+const rejectedTicket = (track: TrackIndex, fact: TrackFact): string | null =>
+  trackTicket(track, fact) ?? (fact.session === null ? null : bindingTicket(bindingOf(track, fact.session, trackAgentOf(fact))))
+
+/** Outside a Run only the implementer's rounds are known: a rework once a Subagent of its Ticket ended REJECTED before it began. */
+function trackRound(track: TrackIndex, role: LedgerRole, ticket: string | null, start: number): Round {
+  if (role !== 'implementer' || ticket === null) return NONE
+  return track.rejected.some((other) => ms(other.end!) <= start && rejectedTicket(track, other) === ticket) ? REWORK_REJECTED : FIRST
 }
 
 function placeInTrack(track: TrackIndex, response: LedgerResponse, orchestrator: boolean): Place | null {
@@ -286,17 +316,11 @@ function placeInTrack(track: TrackIndex, response: LedgerResponse, orchestrator:
   if (fact === undefined) return null
   const role = roleOf(fact.title)
   const ticket = trackTicket(track, fact)
-  // Outside a Run only the implementer's rounds are known: a rework after a REJECTED verdict on its Ticket.
-  let round = NONE
-  if (role === 'implementer' && ticket !== null) {
-    const start = ms(fact.start)
-    const rejected = track.rejected.some((other) => ms(other.end!) <= start && trackTicket(track, other) === ticket)
-    round = rejected ? { kind: 'rework', cause: 'rejected' } : FIRST
-  }
-  return { role, epic: trackEpic(track, fact), ticket, round }
+  const start = ms(fact.start)
+  return { role, epic: trackEpic(track, fact), ticket, round: trackRound(track, role, ticket, start), start }
 }
 
-function placeOf(response: LedgerResponse, runs: readonly RunIndex[], track: TrackIndex, orchestrators: ReadonlySet<string>, bindings: readonly SessionBinding[]): Place {
+function placeOf(response: LedgerResponse, runs: readonly RunIndex[], track: TrackIndex, orchestrators: ReadonlySet<string>): Place {
   for (const run of runs) {
     const place = placeInRun(run, response)
     if (place !== null) return place
@@ -307,10 +331,10 @@ function placeOf(response: LedgerResponse, runs: readonly RunIndex[], track: Tra
   const role: LedgerRole = place?.role ?? (orchestrator ? 'orchestrator' : response.subagent === null ? 'session' : 'subagent')
   const base: Place = place ?? { role, epic: null, ticket: null, round: NONE }
   if (role === 'orchestrator') return base
-  const binding = bindings.find((item) => item.session === response.session && item.subagent === response.subagent)
+  const binding = bindingOf(track, response.session, response.subagent)
   if (binding === undefined) return base
-  const target = binding.target
-  return { ...base, epic: target.epic, ticket: target.kind === 'ticket' ? bindingTargetLabel(target) : null }
+  const ticket = bindingTicket(binding)
+  return { ...base, epic: binding.target.epic, ticket, round: trackRound(track, role, ticket, base.start ?? response.ts) }
 }
 
 // ── the slices ───────────────────────────────────────────────────────────────
@@ -376,9 +400,8 @@ export function buildLedger(input: LedgerInput): Ledger {
   const { start, end } = input.period
   const inPeriod = (ts: number): boolean => ts >= start && ts < end
   const runs = (input.runs ?? []).map(indexRun)
-  const track = indexTrack(input.workTrack ?? [])
+  const track = indexTrack(input.workTrack ?? [], input.bindings ?? [])
   const orchestrators = new Set(input.orchestrators ?? [])
-  const bindings = input.bindings ?? []
 
   const total = empty()
   const slices = { epics: new Slice(), tickets: new Slice(), sessions: new Slice(), roles: new Slice(), rounds: new Slice(), models: new Slice(), vendors: new Slice() }
@@ -389,7 +412,7 @@ export function buildLedger(input: LedgerInput): Ledger {
 
   for (const response of input.responses) {
     if (!inPeriod(response.ts)) continue
-    const place = placeOf(response, runs, track, orchestrators, bindings)
+    const place = placeOf(response, runs, track, orchestrators)
     const epic = place.epic === null ? NO_EPIC : plain(place.epic)
     const ticket = place.role === 'orchestrator' ? orchestratorRow(place.epic) : place.ticket === null ? NO_TICKET : plain(place.ticket)
     addAll(
