@@ -78,7 +78,7 @@ import type { CodexRuntime } from './binary'
 import compactionRules from '../../../../harness/hooks/rules/compaction.md?raw'
 import { codexModelOptions, codexPermissionPreset, codexPresetFor, codexSandboxPolicy, codexSettings, type CodexModelSource } from './capabilities'
 import { codexCommandOf, codexSlashCommands, CODEX_BUILT_IN_COMMANDS, slashName, type CodexCommand, type CodexSkillSource } from './commands'
-import { boundedText, CodexItems } from './items'
+import { boundedText, CodexItems, type CodexUsageRecord } from './items'
 import { CODEX_VENDOR, codexLimitReachedEvent, codexLimitsEvent } from './limits'
 import type { SpawnProcess } from './launch'
 import { appCodexMcp, codexMcpListParams, codexMcpLoginParams, codexMcpRow, codexStartupRow, worfyServerNames, type CodexMcpLive, type CodexMcpResolver } from './mcp'
@@ -118,6 +118,11 @@ export interface CodexServerOptions {
   log?: (line: string) => void
   /** Where the windows of each `limits` event of the Session go: the app's LimitsTracker; nowhere by default. */
   limits?: (windows: readonly LimitWindow[]) => void
+  /**
+   * Where each model response of the Session and its Subagents goes, with the Session's folder (worfy-limits-ledger
+   * ticket 07): the Limits ledger's live records (src/main/usage/service.ts); nowhere by default.
+   */
+  usage?: (record: CodexUsageRecord, cwd: string) => void
   /** worfy's MCP servers of a Session (mcp.ts, ticket 33); without it a Session gets none. */
   mcp?: CodexMcpResolver
   /** Opens the sign-in page of an MCP server (worfy-mcp-live ticket 06): Electron's shell.openExternal by default; tests replace it. */
@@ -295,6 +300,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     private readonly openUrl: (url: string) => Promise<void> = openWithShell,
     /** How long a sign-in to an MCP server waits for its completion (CodexServerOptions.mcpLoginTimeoutMs). */
     private readonly mcpLoginTimeoutMs: number = MCP_LOGIN_TIMEOUT_MS,
+    /** Where each model response goes (CodexServerOptions.usage); none — no record is made. */
+    recordUsage?: (record: CodexUsageRecord, cwd: string) => void,
   ) {
     // Effort is not part of thread/start: the thread starts on Codex's own, and the first turn names the Session's.
     this.told = { model: opts.settings.model, effort: null, preset }
@@ -305,6 +312,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       version: () => this.version,
       model: () => this.model,
       preset: () => this.told.preset,
+      ...(recordUsage === undefined ? {} : { onUsage: (record: CodexUsageRecord) => recordUsage(record, opts.cwd) }),
     })
   }
 
@@ -938,7 +946,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
 async function open(options: CodexServerOptions, opts: SessionStart, resume: string | undefined): Promise<SessionHandle> {
   const preset = codexPresetFor(opts.settings.permissionMode)
   if (preset === undefined) throw new Error(`${opts.settings.permissionMode} is no permission preset of Codex`)
-  const session = new CodexSession(opts, preset.id, options.limits, options.openUrl, options.mcpLoginTimeoutMs)
+  const session = new CodexSession(opts, preset.id, options.limits, options.openUrl, options.mcpLoginTimeoutMs, options.usage)
   const { CodexAppServer, OUTPUT_AFTER_EXIT_MS } = await import('./app-server')
   const spawnProcess = options.spawnProcess ?? spawn
   // The servers' token goes to the process through its environment only (mcp.ts, MCP_TOKEN_ENV).
@@ -1031,15 +1039,17 @@ export function codexSessions(options: () => Promise<CodexServerOptions>): Sessi
 
 /**
  * The app's app-server: the pinned Codex of this build, or the fake under WORFY_CODEX=fake; a Session's
- * windows go to the app's LimitsTracker, worfy's MCP servers come from appCodexMcp.
+ * windows go to the app's LimitsTracker and its model responses to the Limits ledger's live records, worfy's MCP
+ * servers come from appCodexMcp.
  */
 export async function appServerOptions(): Promise<CodexServerOptions> {
-  const [{ app }, { appLimits }] = await Promise.all([import('electron'), import('../../agent/limits')])
+  const [{ app }, { appLimits }, { appLiveUsage }] = await Promise.all([import('electron'), import('../../agent/limits'), import('../../usage/live')])
   return {
     runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch },
     appPath: app.getAppPath(),
     clientVersion: app.getVersion(),
     limits: (windows) => appLimits().setWindows(CODEX_VENDOR, windows),
+    usage: (record, cwd) => appLiveUsage.note(record, cwd),
     mcp: appCodexMcp,
     ghToken: appGhToken,
     githubFailure: appGithubFailure,

@@ -13,8 +13,10 @@
 // - What: only the lines of a response are parsed (and the lines up to the first `cwd`), and of each response only its
 //   time, model, Session, Subagent and counts go on (responseOf of src/shared/usage/response.mjs, over responseFields).
 //   No text, no folder name and no `cwd` leaves this module; a `<synthetic>` response is no model call and is skipped.
+// - Not the folders the caller names (`exclude`): Sessions another source counts, as usage.json counts the Assistant's.
 // - A file or a folder it may not read (no permission, gone half-way) is passed over: the other folders still count, and
-//   the error — whose message names the folder — goes nowhere.
+//   the error — whose message names the folder — goes nowhere; only `onUnreadable` hears of it, so a caller can say
+//   how many the calibration missed (ticket 07).
 //
 // What each file gave is kept in memory by (path, modification time, size) for the life of the app (TranscriptCache), a
 // cache for each Project root, since whether a folder may be the Project's depends on it; the `cwd` of a file is kept
@@ -34,6 +36,8 @@ export interface OtherProjectsInput {
   root: string
   /** Where the window or the period starts (ISO): a file last written before it is not opened, a response before it not taken. */
   since: string
+  /** Folders whose Sessions are counted elsewhere (the Assistant's: its usage.json): their folders here are not read. */
+  exclude?: readonly string[]
 }
 
 export interface OtherProjectsOptions {
@@ -43,6 +47,8 @@ export interface OtherProjectsOptions {
   cache?: TranscriptCache
   /** Where the lines of a file come from; fileLines by default. */
   lines?: (file: string) => AsyncIterable<string>
+  /** Told once for each file or folder that could not be read and was passed over. */
+  onUnreadable?: () => void
 }
 
 /** How many files are read at once. */
@@ -102,6 +108,8 @@ export async function readOtherProjectsUsage(input: OtherProjectsInput, options:
   const projects = join(claudeHome(options.env), 'projects')
   const own = projectDirName(input.root)
   const root = input.root.normalize('NFC')
+  const excluded = new Set((input.exclude ?? []).map(projectDirName))
+  const unreadable = (): void => options.onUnreadable?.()
 
   /** What a file gave; null for a file that is gone, was last written before `since`, or could not be read. */
   const read = async (dir: string, name: string, who: Responder, wantCwd: boolean): Promise<FileResponses | null> => {
@@ -112,14 +120,20 @@ export async function readOtherProjectsUsage(input: OtherProjectsInput, options:
       return await cache.get(dir, name, stamp.mtimeMs, stamp.size, () => readResponses(lines(file), who, wantCwd))
     } catch {
       // Its message names the folder: the file is passed over, the error goes nowhere.
+      unreadable()
       return null
     }
   }
   /** The names in a folder; none for a folder that cannot be read, its error dropped as a file's is. */
-  const namesIn = (dir: string): Promise<string[]> => listDir(dir).catch(() => [])
+  const namesIn = (dir: string): Promise<string[]> =>
+    listDir(dir).catch(() => {
+      unreadable()
+      return []
+    })
 
   const found: (readonly UsageRecord[])[] = []
   for (const folder of await namesIn(projects)) {
+    if (excluded.has(folder)) continue
     const mayBeOwn = folder === own || folder.startsWith(`${own}-`)
     const dir = join(projects, folder)
     const names = await namesIn(dir)

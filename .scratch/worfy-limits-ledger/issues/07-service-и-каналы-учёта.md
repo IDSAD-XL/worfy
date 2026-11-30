@@ -1,7 +1,8 @@
 # 07: Service и каналы учёта
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T10:38Z
+Branch: worfy-limits-ledger/07
 Blocked by: 02, 03, 04, 05, 06
 Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реализации» («Service и каналы», «Калибровка по текущему
 7-дневному окну», «Assistant», «Хранение и приватность»); «Риски» («Работа вне этой Machine», «Чтение транскриптов

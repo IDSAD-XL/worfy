@@ -56,6 +56,18 @@ export interface LedgerInput {
   assistant?: readonly AssistantCall[]
   /** The responses of the other folders of this Machine: only their counts, time and model are read. */
   otherProjects?: readonly LedgerResponse[]
+  /**
+   * Only the responses placed on this Ticket (`<epic>/<NN>`): the ledger of one Ticket. The Assistant's calls, the
+   * other folders and the Orchestrator are no Ticket's, so none of them is in it.
+   */
+  ticket?: string
+}
+
+/** Where a response belongs: its role, its Epic and its Ticket (`<epic>/<NN>`; null for «No Ticket» and the Orchestrator). */
+export interface LedgerPlace {
+  role: LedgerRole
+  epic: string | null
+  ticket: string | null
 }
 
 // ── the output ───────────────────────────────────────────────────────────────
@@ -395,13 +407,31 @@ const orchestratorRow = (epic: string | null): Key => (epic === null ? { key: 'o
 const modelKey = (model: string | null): Key => (model === null || model === '' ? UNKNOWN_MODEL : plain(model))
 const vendorKey = (vendor: VendorId): Key => ({ key: vendor, label: VENDOR_LABELS[vendor] })
 
+/** The facts a response is placed by: those of LedgerInput. */
+export type LedgerFacts = Pick<LedgerInput, 'runs' | 'workTrack' | 'orchestrators' | 'bindings'>
+
+function placer(facts: LedgerFacts): (response: LedgerResponse) => Place {
+  const runs = (facts.runs ?? []).map(indexRun)
+  const track = indexTrack(facts.workTrack ?? [], facts.bindings ?? [])
+  const orchestrators = new Set(facts.orchestrators ?? [])
+  return (response) => placeOf(response, runs, track, orchestrators)
+}
+
+/** Where each response belongs by the facts, as buildLedger places it: for a caller that keeps a Ticket's part of something else. */
+export function ledgerPlacer(facts: LedgerFacts): (response: LedgerResponse) => LedgerPlace {
+  const place = placer(facts)
+  return (response) => {
+    const { role, epic, ticket } = place(response)
+    return { role, epic, ticket }
+  }
+}
+
 /** The ledger of a period: every slice of the responses, the Assistant's calls and the other folders, and the total. */
 export function buildLedger(input: LedgerInput): Ledger {
   const { start, end } = input.period
   const inPeriod = (ts: number): boolean => ts >= start && ts < end
-  const runs = (input.runs ?? []).map(indexRun)
-  const track = indexTrack(input.workTrack ?? [], input.bindings ?? [])
-  const orchestrators = new Set(input.orchestrators ?? [])
+  const placeOfResponse = placer(input)
+  const ticketOnly = input.ticket
 
   const total = empty()
   const slices = { epics: new Slice(), tickets: new Slice(), sessions: new Slice(), roles: new Slice(), rounds: new Slice(), models: new Slice(), vendors: new Slice() }
@@ -412,7 +442,8 @@ export function buildLedger(input: LedgerInput): Ledger {
 
   for (const response of input.responses) {
     if (!inPeriod(response.ts)) continue
-    const place = placeOf(response, runs, track, orchestrators)
+    const place = placeOfResponse(response)
+    if (ticketOnly !== undefined && place.ticket !== ticketOnly) continue
     const epic = place.epic === null ? NO_EPIC : plain(place.epic)
     const ticket = place.role === 'orchestrator' ? orchestratorRow(place.epic) : place.ticket === null ? NO_TICKET : plain(place.ticket)
     addAll(
@@ -429,7 +460,7 @@ export function buildLedger(input: LedgerInput): Ledger {
     )
   }
 
-  for (const call of input.assistant ?? []) {
+  for (const call of ticketOnly === undefined ? (input.assistant ?? []) : []) {
     if (!inPeriod(call.at)) continue
     const { usage } = call
     addAll(
@@ -438,7 +469,7 @@ export function buildLedger(input: LedgerInput): Ledger {
     )
   }
 
-  for (const response of input.otherProjects ?? []) {
+  for (const response of ticketOnly === undefined ? (input.otherProjects ?? []) : []) {
     if (!inPeriod(response.ts)) continue
     addAll({ epics: OTHER_PROJECTS, tickets: OTHER_PROJECTS, sessions: OTHER_PROJECTS, roles: OTHER_PROJECTS, rounds: OTHER_PROJECTS, models: OTHER_PROJECTS, vendors: OTHER_PROJECTS }, countsOf(response))
   }
