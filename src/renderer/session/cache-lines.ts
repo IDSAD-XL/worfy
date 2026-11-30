@@ -112,12 +112,26 @@ export function switchLine(state: CacheState, facts: CacheFacts, target: { label
   }
 }
 
+/** A family alias of the model picker (`opus`, `sonnet`, `haiku`), with or without a `[…]` suffix. */
+const FAMILY_ALIAS = /^(?:opus|sonnet|haiku)$/iu
+
 /**
- * The Session runs on `model` already (worfy-limits-ledger ticket 11, round 2): the same priced model as the one it
- * runs on, so the picker's default setting (`model` null) puts no switch line under the running model's own row.
+ * The model a name runs, as far as the window knows it: the name without its `[…]` suffix; a family alias is the
+ * current model of its family in the price table (the model the alias takes now, as the weights already assume). A full
+ * name is never mapped to another: a model missing from the table (claude-sonnet-4-5) stays itself.
+ */
+function runningModel(model: string): string {
+  const bare = model.replace(/\[[^\]]*\]$/u, '').trim()
+  return FAMILY_ALIAS.test(bare) ? pricedModel(bare) : bare
+}
+
+/**
+ * The Session runs on `model` already (worfy-limits-ledger ticket 11, rounds 2 and 3): so the picker's default setting
+ * (`model` null) puts no switch line under the alias row of the model it runs, while a switch between two models of
+ * one family (claude-sonnet-4-5 to `sonnet`) keeps its line.
  */
 function runsOn(state: CacheState, model: string): boolean {
-  return state.model !== null && (state.model === model || pricedModel(state.model) === pricedModel(model))
+  return state.model !== null && (state.model === model || runningModel(state.model) === runningModel(model))
 }
 
 /** The share of the week re-reading the Session's context on the model it runs on takes; null without an estimate or a known lifetime. */
@@ -192,8 +206,11 @@ function readFacts(projectId: string, session: string, resultAt: number | null):
  * after each response the Session gives here, so a new Session learns its last response and the lifetime of its cache;
  * the earlier answer serves until the new one comes.
  */
-export function useCacheFacts(projectId: string | null, sessionId: string | null): CacheFacts {
+export function useCacheFacts(sessionProject: string | null, sessionId: string | null): CacheFacts {
   useEffect(ensureAgentEvents, [])
+  // A Session of another Vendor has no line, so the ledger is never asked for it.
+  const { vendor } = useSessionProject(sessionId)
+  const projectId = vendor === 'claude' ? sessionProject : null
   const [found, setFound] = useState<{ key: string; facts: CacheFacts } | null>(null)
   const resultAt = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.resultAt ?? null)))
   const key = projectId === null || sessionId === null ? null : `${projectId}\0${sessionId}`

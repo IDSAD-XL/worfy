@@ -282,6 +282,7 @@ describe('the line of a model switch in the model list', () => {
           const models = [
             { value: 'opus', displayName: 'Opus', efforts: [] },
             { value: 'sonnet', displayName: 'Sonnet', efforts: [] },
+            { value: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5', efforts: [] },
           ]
           return Promise.resolve({ ok: true, value: { models } })
         }
@@ -331,10 +332,24 @@ describe('the line of a model switch in the model list', () => {
 
   it('the default setting: no line under the model the Session runs (its init model), a line under the other', async () => {
     await mountWith(ESTIMATE, CONTEXT, { model: null, init: 'claude-opus-5-5' })
-    const { opus, sonnet } = rows()
+    const { opus, sonnet, '': fallback } = rows()
     expect(opus?.title).toBe('')
     expect(opus?.textContent).toBe('Opus')
     expect(sonnet?.title).toBe('Switching to Sonnet re-reads ≈180K tokens of this conversation (≈0.7% of the week)')
+    // The default row is the model the Session runs: no line either.
+    expect(fallback?.title).toBe('')
+  })
+
+  it('a model missing from the price table is not its family\'s current one: claude-sonnet-4-5 to `sonnet` or claude-sonnet-5-5 keeps the line', async () => {
+    await mountWith(ESTIMATE, CONTEXT, { model: null, init: 'claude-sonnet-4-5' })
+    const list = rows()
+    expect(list['sonnet']?.title).toBe('Switching to Sonnet re-reads ≈180K tokens of this conversation (≈0.7% of the week)')
+    expect(list['claude-sonnet-5-5']?.title).toBe('Switching to Sonnet 5.5 re-reads ≈180K tokens of this conversation (≈0.7% of the week)')
+  })
+
+  it('an older model of the table (claude-opus-4-8) to `opus`: the line, `opus` being the current Opus', async () => {
+    await mountWith(ESTIMATE, CONTEXT, { model: null, init: 'claude-opus-4-8' })
+    expect(rows()['opus']?.title).toMatch(/^Switching to Opus re-reads ≈180K tokens of this conversation/u)
   })
 
   it('the lifetime of the cache not known: the tokens only, no share of the week', async () => {
@@ -345,6 +360,8 @@ describe('the line of a model switch in the model list', () => {
 
   it('a Session of another Vendor (Codex): no line under any model — the weights, lifetimes and k are Claude\'s', async () => {
     await mountWith(ESTIMATE, CONTEXT, { vendor: 'codex' })
+    // Nor is the ledger asked for it.
+    expect(asked.some((call) => call.channel === 'ledger.cache')).toBe(false)
     const list = rows()
     for (const row of Object.values(list)) {
       expect(row.title).toBe('')

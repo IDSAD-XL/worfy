@@ -167,6 +167,13 @@ describe('the line over the input field once the cache is gone (worfy-limits-led
     await mount([context(CONTEXT), result(NOW - 20 * MINUTE)], { node: 'codex' })
     expect(line()).toBeNull()
     expect(screen.queryByTestId('cache-line')).toBeNull()
+    // Nor is the ledger asked, not even after a response.
+    const { acceptAgentEvent } = await import('../../src/renderer/session/store')
+    await act(async () => {
+      acceptAgentEvent({ sessionId: SESSION, event: result(NOW) })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(calls.some((call) => call.channel === 'ledger.cache')).toBe(false)
   })
 
   it('the 1-hour lifetime PostModelSwitch named outlives the response after it: 6 minutes later the cache still lives', async () => {
