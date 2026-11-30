@@ -54,6 +54,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решения владел�
 - [ ] 22 case-а срабатывания (или 21 и `orchestrator-rules` в `uncovered` с причиной) в `harness/evals/` и карте.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · 39e22265754b65c49038908fcf27a759cc0e4cde
 - [ ] `--dry-run` в описании PR; платный прогон на кредитах ниже 60 USD; строки `eval:harness …` в PR.
+  - evidence: test-run pass · eval-harness --changed origin/main, 66 cases, 15.1 USD, 2026-11-30 · mac - · 99a6227afdad889d840601530195272e82c3ff99
 - [ ] Матрица и запись прогона в репозитории; перехваты и молчания названы.
 - [ ] Ticket-ы worfy-polish на description по правилу провала — номера в «Итог».
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
@@ -76,7 +77,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решения владел�
   `SKILL.md` соседа. 14 `SKILL.md` ушли из `uncovered`; причины у их файлов-спутников (`codebase-design/DEEPENING.md`
   и др.) и у `bin/profile-set`, `bin/project-connect` переписаны: trigger-case кончается на вызове skill-а.
 - Матрица — `.scratch/worfy-harness-eval/trigger-matrix.md`: skill × фраза, сосед фразы «не должен», как
-  прогнать и как заполнить «k из n». Столбцы пусты: платный прогон не делался (бриф: ни одного платного вызова).
+  прогнать, и числа прогона (ниже).
 - Проверка без денег: настоящий `claude plugin eval` закреплённой версии загрузил case-ы `trigger-code-review-*`
   (ключи front matter, grader-ы) против мёртвого порта API: `ECONNREFUSED`, ни одного запроса к модели.
 - Красный test сначала: новый `describe('harness/evals: the trigger matrix')` в
@@ -85,9 +86,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решения владел�
   `skills/epic-wave/SKILL.md` теперь выбирает 8 case-ов, а не 3, поэтому test-ы «три вызова» берут
   `agents/reviewer.md` (те же три вызова); пример файла без case-а — `skills/overnight-fix-loop/SKILL.md` вместо
   `skills/qmd/SKILL.md`.
-- Не сделано (Orchestrator): платный прогон до 60 USD, строки `eval:harness …` в PR, матрица с числами, перехваты и
-  молчания, Ticket-ы worfy-polish по правилу провала. Суженный прогон (`--changed` или `--case`) записи в
-  `evals-history/` не пишет.
+- Платный прогон — Orchestrator, 2026-11-30, на head `99a6227af`: `node scripts/eval-harness.mjs --changed origin/main
+  --billing credits --max-cost-usd 60`, Claude Code 2.1.332, 66 case-ов, 198 run-ов, 15.1 USD, exit скрипта 1.
+  65 case-ов прошли. Перехватов нет: все 22 case-а «не должен» — 3 из 3. Молчит `diagnosing-bugs` на фразе 2
+  (`trigger-diagnosing-bugs-2`, регрессия производительности): 0 из 3, score 0.50. По одному промаху из трёх
+  (score 0.83, case прошёл) — `trigger-diagnosing-bugs-1`, `trigger-qmd-2`, `trigger-tdd-2`,
+  `trigger-writing-for-agents-1`: не провал ни по правилу Ticket-а, ни по правилу spec, Ticket-ов на них нет.
+  Числа по case-ам — в `.scratch/worfy-harness-eval/trigger-matrix.md`. Запись в `evals-history/` прогон не писал:
+  он сужен `--changed`; запись — у полного прогона.
+- Ticket-ы worfy-polish по правилу провала: **187** — `diagnosing-bugs` молчит на просьбе найти регрессию
+  производительности (новый `description`, повтор `trigger-diagnosing-bugs-2`).
 - Review round 1 (REJECTED, 4 замечания):
   - правка `evals/lib/coverage.json` больше не выбирает все case-ы: `casesFor` (`scripts/eval-harness-coverage.mjs`,
     `mapChanges`) сравнивает карту с её копией на merge-base (`mapBefore` в `scripts/eval-harness.mjs`) и берёт

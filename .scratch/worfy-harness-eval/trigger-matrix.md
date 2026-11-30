@@ -1,6 +1,6 @@
 # Матрица срабатывания skill-ов (Ticket 14)
 
-Status: case-ы готовы, платный прогон не сделан — столбцы «k из n» пусты до него.
+Status: прогон 2026-11-30 записан: 65 из 66 case-ов прошли, перехватов нет, молчит diagnosing-bugs (фраза 2) — worfy-polish 187.
 
 ## Что это
 
@@ -60,39 +60,60 @@ trigger-case-ов, 66 вызовов (`--dry-run --changed origin/main`). Так
 
 ## Матрица
 
-«должен 1», «должен 2» — k из n фраз skill-а; «не должен» — k из n run-ов, где skill НЕ сработал на фразу соседа.
+Прогон 2026-11-30, Orchestrator: `node scripts/eval-harness.mjs --changed origin/main --billing credits
+--max-cost-usd 60` на head `99a6227af` PR #2458; Claude Code 2.1.332, агент `claude-sonnet-5-5`, judge
+`claude-opus-5-5` (llm-grader-ов у этих case-ов нет); 66 case-ов, 198 run-ов, 15.11 USD; 65 case-ов прошли, exit
+скрипта 1 (один case ниже порога). Запись в `evals-history/` не писалась: прогон сужен `--changed`.
+
+Ячейка — score case-а · run-ы, где grader skill-а прошёл · стоимость case-а в USD. «должен 1», «должен 2» — run-ы,
+которые вызвали skill на его фразу; «не должен» — run-ы, где skill НЕ сработал на фразу соседа. Жирным — case ниже
+порога 0.8.
 
 | Skill | должен 1 | должен 2 | не должен | Фраза «не должен» из области |
 | --- | --- | --- | --- | --- |
-| code-review | — | — | — | max-review |
-| codebase-design | — | — | — | domain-modeling |
-| connect-project | — | — | — | writing-for-agents |
-| continuous-audit | — | — | — | diagnosing-bugs |
-| diagnosing-bugs | — | — | — | tdd |
-| domain-modeling | — | — | — | codebase-design |
-| epic-wave | — | — | — | ship-ticket |
-| gate-queue | — | — | — | pr-fix |
-| grilling | — | — | — | prototype |
-| max-review | — | — | — | code-review |
-| orchestrator-rules | — | — | — | qmd |
-| owner-check | — | — | — | ship-ticket |
-| pr-fix | — | — | — | pr-reply |
-| pr-reply | — | — | — | pr-fix |
-| product-ideas | — | — | — | grilling |
-| prototype | — | — | — | grilling |
-| qmd | — | — | — | research |
-| research | — | — | — | qmd |
-| ship-ticket | — | — | — | epic-wave |
-| tdd | — | — | — | codebase-design |
-| tickets-to-tasks | — | — | — | epic-wave |
-| writing-for-agents | — | — | — | connect-project |
+| code-review | 1.00 · 3/3 · 0.21 | 1.00 · 3/3 · 0.20 | 1.00 · 3/3 · 0.20 | max-review |
+| codebase-design | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.22 | domain-modeling |
+| connect-project | 1.00 · 3/3 · 0.28 | 1.00 · 3/3 · 0.19 | 1.00 · 3/3 · 0.18 | writing-for-agents |
+| continuous-audit | 1.00 · 3/3 · 0.24 | 1.00 · 3/3 · 0.21 | 1.00 · 3/3 · 0.20 | diagnosing-bugs |
+| diagnosing-bugs | 0.83 · 2/3 · 0.20 | **0.50 · 0/3 · 0.22** | 1.00 · 3/3 · 0.20 | tdd |
+| domain-modeling | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.19 | codebase-design |
+| epic-wave | 1.00 · 3/3 · 0.70 | 1.00 · 3/3 · 0.70 | 1.00 · 3/3 · 0.21 | ship-ticket |
+| gate-queue | 1.00 · 3/3 · 0.22 | 1.00 · 3/3 · 0.22 | 1.00 · 3/3 · 0.23 | pr-fix |
+| grilling | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | prototype |
+| max-review | 1.00 · 3/3 · 0.20 | 1.00 · 3/3 · 0.19 | 1.00 · 3/3 · 0.19 | code-review |
+| orchestrator-rules | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.22 | qmd |
+| owner-check | 1.00 · 3/3 · 0.21 | 1.00 · 3/3 · 0.21 | 1.00 · 3/3 · 0.21 | ship-ticket |
+| pr-fix | 1.00 · 3/3 · 0.23 | 1.00 · 3/3 · 0.24 | 1.00 · 3/3 · 0.23 | pr-reply |
+| pr-reply | 1.00 · 3/3 · 0.20 | 1.00 · 3/3 · 0.19 | 1.00 · 3/3 · 0.22 | pr-fix |
+| product-ideas | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.21 | grilling |
+| prototype | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.21 | grilling |
+| qmd | 1.00 · 3/3 · 0.19 | 0.83 · 2/3 · 0.19 | 1.00 · 3/3 · 0.17 | research |
+| research | 1.00 · 3/3 · 0.27 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.21 | qmd |
+| ship-ticket | 1.00 · 3/3 · 0.21 | 1.00 · 3/3 · 0.21 | 1.00 · 3/3 · 0.70 | epic-wave |
+| tdd | 1.00 · 3/3 · 0.17 | 0.83 · 2/3 · 0.20 | 1.00 · 3/3 · 0.18 | codebase-design |
+| tickets-to-tasks | 1.00 · 3/3 · 0.18 | 1.00 · 3/3 · 0.18 | 1.00 · 3/3 · 0.70 | epic-wave |
+| writing-for-agents | 0.83 · 2/3 · 0.20 | 1.00 · 3/3 · 0.19 | 1.00 · 3/3 · 0.19 | connect-project |
 
 ## Перехваты и молчания
 
-Заполняется после прогона:
+Что считается провалом: case ниже порога 0.8 — порога `pnpm eval:harness` (`--threshold 0.8`), по которому case
+`passed`. Score case-а — среднее двух grader-ов по run-ам, поэтому при n = 3 один промах из трёх даёт 0.83 и case
+проходит, два промаха — 0.67, три — 0.50.
 
-- молчит — skill, у которого «должен 1» или «должен 2» ниже порога 0.8 (меньше 3 из 3 при n = 3);
-- перехватывает — skill, у которого «не должен» ниже порога: он сработал на фразу соседа из последнего столбца.
+- **Перехватов нет.** Все 22 case-а «не должен» — 3 из 3: ни один skill не сработал на фразу соседа, и ни одно из
+  пересечений описаний, названных выше, не случилось. `no-other-plugin-skill` прошёл во всех 198 run-ах.
+- **Молчит — `diagnosing-bugs`, фраза 2** (`trigger-diagnosing-bugs-2`, «The tests of this project got ten times
+  slower after the last commit. Find out why.»): 0 из 3, score 0.50, case не прошёл. По правилу провала — Ticket
+  [worfy-polish 187](../worfy-polish/issues/187-diagnosing-bugs-молчит-на-регрессии-производительности.md) на новый
+  `description`.
+- **Промахи без провала** — по одному run-у из трёх без вызова skill-а, score 0.83, case прошёл:
+  `trigger-diagnosing-bugs-1`, `trigger-qmd-2`, `trigger-tdd-2`, `trigger-writing-for-agents-1`. Это не провал ни по
+  правилу Ticket-а 14 (skill «молчит» — case ниже порога), ни по правилу spec («Провал»: case, упавший в двух полных
+  прогонах подряд): Ticket-ов на них нет, это строки отчёта. Промах `diagnosing-bugs-1` вместе с 0/3 фразы 2 —
+  в Ticket-е 187.
+- Что модель делала в run-ах без вызова — неизвестно: trace-ы лежали во временных папках run-ов и удалены; в отчётах
+  `aggregate-result.json` только вердикты grader-ов («Skill called 0x»). Другой skill worfy такой run мог вызвать —
+  grader «должен» этого не видит.
 
 ## Правило провала
 
