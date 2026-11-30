@@ -40,8 +40,8 @@ Windows verdict — job `windows / full-suite` того же run-а (ADR-0083).
 ## Где в коде
 
 - `.github/workflows/ci.yml` (шапка `:1-100`, `changes` `:133`, `macos-e2e` `:365`, `windows-e2e` `:530`, `ci-ok` `:607`)
-- `scripts/ci-scope.mjs` (`E2E_SHARDS` `:222`, выводы `expect`, `e2e-files`, `macos-e2e-shards`, `windows-e2e-shards`),
-  `scripts/e2e-shard.mjs`, `scripts/e2e-specs.table.json`, `test/e2e/timings.json`
+- `scripts/ci-scope.mjs` (`E2E_SHARDS` `:222`, выводы `expect`, `e2e-files`, `macos-e2e-shards`, `windows-e2e-shards`)
+- `scripts/e2e-shard.mjs`, `scripts/e2e-specs.table.json`, `test/e2e/timings.json`
 - `test/contract/ci-workflow.test.ts`, `test/contract/ci-scope-e2e.test.ts`, `test/unit/e2e-shard.test.ts`
 - `docs/adr/0083-ci-ok-on-every-pr-is-the-merge-condition.md` (Amendment), `docs/features/gate-and-github.md`
 
