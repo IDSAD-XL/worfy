@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-11-30T14:08Z
+PR: #2440
 Branch: worfy-limits-ledger/09
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», «Где это видно», 2; «Как пользователь этим пользуется», шаги
