@@ -174,3 +174,33 @@ export function subagentCosts(events) {
 3. Какие задачи ветка Autopilot не возьмёт никогда, при любой медиане?
    - Ответ: задачи без `test` в `task.json`: Profile нужна команда test-ов.
    - Строки: `scripts/eval-pilot/lib.mjs:144-144`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none
+> Noted: [low] test/fixtures/eval-pilot-stub/container.mjs:110-112 — the host-path check matches by substring and counts bare /tmp as a host root: a future fixture whose seed command or prompt mentions /tmp gets a false exit 125; compare by path prefix. [low] :111 — the check misses the repo checkout and HARNESS_DIR: mutant using PLUGIN_SOURCE instead of CONTAINER_PLUGIN for project-connect (scripts/eval-pilot.mjs:414) stays green 30/30, while in docker every Autopilot run would end infra; add those roots. [low] scripts/eval-pilot.mjs:413 — «Ticket 01 not written» has no own test (same line 465 path).
+> Dismissed: none
+> Round-1 med fixed: a failed Autopilot setup is infra (:465), the task's own seed failure stays error (:459); the setup, seed, noGit and failExec cases each turn red under their mutants; node in a real image is still checked at :455.
+> Review depth: medium — narrow round 2, one reviewer
+> Review tokens: 71310
+
+Code: `test/fixtures/eval-pilot-stub/container.mjs:110-112` · key lines: 110
+
+```mjs
+  const tmp = tmpdir()
+  const roots = [...new Set([...container.mounts.map((m) => m.source), state, tmp, existsSync(tmp) ? realpathSync(tmp) : tmp, homedir()])]
+  const hostPath = (text) => /(?:^|[^A-Za-z])[A-Za-z]:[\\/]/.test(text) || roots.some((root) => text.includes(root))
+```
+
+Code: `scripts/eval-pilot.mjs:414-414` · key lines: 414
+
+```mjs
+  const connect = await node([`${CONTAINER_PLUGIN}/bin/project-connect`, '--no-qmd'], JSON.stringify(autopilotDraft(task)))
+```
+
+Code: `scripts/eval-pilot.mjs:413-413` · key lines: 413
+
+```mjs
+  if (ticket.code !== 0) return `the Ticket of the task was not written (exit ${ticket.code})`
+```
