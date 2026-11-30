@@ -1,7 +1,7 @@
 # 04: Потери cache
 
 Type: task
-Status: claimed 2026-11-30T09:04Z
+Status: done 2026-11-30T09:49Z
 PR: #2427
 Branch: worfy-limits-ledger/04
 Blocked by: 01
@@ -56,12 +56,16 @@ test-ам», Seam 1; «Не в этом Epic-е» (Epic 2); «Волны», Wave
 
 - [ ] `cache-loss.ts` находит потери, называет причину по порядку и считает цену (unit test на каждую причину).
   - evidence: test-run pass · `pnpm test test/unit/usage-cache-loss.test.ts` exit 0 · mac - · b8ab26b362fc3b8e72c1f01a1bb92f185f5ee063
+  - evidence: review pass · PR #2427 · - - · 56548b95ab4822b3d19b57cca7b757b9975e89a7
 - [ ] Ожидание Limits узнаётся и по транскрипту (`limitsRefused`), и по журналу Run-а.
   - evidence: test-run pass · `pnpm test test/unit/usage-cache-loss.test.ts` exit 0 · mac - · b8ab26b362fc3b8e72c1f01a1bb92f185f5ee063
+  - evidence: review pass · PR #2427 · - - · 56548b95ab4822b3d19b57cca7b757b9975e89a7
 - [ ] Оценка перечитывания и нового старта для строк перед действием (unit test-ы).
   - evidence: test-run pass · `pnpm test test/unit/usage-cache-loss.test.ts` exit 0 · mac - · b8ab26b362fc3b8e72c1f01a1bb92f185f5ee063
+  - evidence: review pass · PR #2427 · - - · 56548b95ab4822b3d19b57cca7b757b9975e89a7
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · b8ab26b362fc3b8e72c1f01a1bb92f185f5ee063
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46389671154/job/141753776593 · ci - · 56548b95ab4822b3d19b57cca7b757b9975e89a7
 
 ## Итог
 
