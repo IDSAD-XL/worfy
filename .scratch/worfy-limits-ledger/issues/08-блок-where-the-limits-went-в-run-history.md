@@ -46,5 +46,35 @@ history и Work track»); «Решения по test-ам», Seam 3; «Риск�
 ## Готово, когда
 
 - [ ] Run history показывает «Where the Limits went» с вкладками Tickets, Roles, Rounds, Models, Cache losses.
+  - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · 9fc9880d1314de768aa6118fb3beea92a3a69d4a
 - [ ] Итог с фактом журнала и «Not counted»; без оценки — token-ы и «not enough data yet».
+  - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · 9fc9880d1314de768aa6118fb3beea92a3a69d4a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 9fc9880d1314de768aa6118fb3beea92a3a69d4a
+
+## Итог
+
+- **Блок.** `src/renderer/flight-recorder/LimitsBlock.tsx` стоит сразу под сводкой «Where the time went»
+  (`RunHistoryView.tsx`). Заголовок «Where the Limits went» называет долю окна, от которой посчитан `k`: «estimate from
+  tokens at this window’s rate (week at 58%)». Итог: «≈22% of the week by tokens · actual 24% (journal)»; строка «Not
+  counted (journal − estimate) ≈2%» с tooltip-ом «other Machines, claude.ai, Live summary, Terminal AI», со знаком,
+  если оценка выше факта. Правила оценки и «Not counted» — service-а Ticket-а 07, блок их не меняет: Run Claude имеет
+  оценку и пока идёт; у Run-а Codex нет доли и никогда нет «Not counted»; «Not counted» — только когда `notCounted` есть.
+- **Без оценки** — token-ы и «not enough data yet» с причиной: «the week is at 2%» для `below-minimum`, иначе текст
+  `why` калибровки; строки без доли.
+- **Вкладки** Tickets, Roles, Rounds, Models, Cache losses (kit `Tabs`). Строка: доля (`k × вес`, через `shareOf`),
+  token-ы, доля чтения из cache; доллары — только в tooltip-е строки, «$25.00 API-equivalent» (Q2 (а)). Roles —
+  подсказка про Eco mode со ссылкой «Modes» (`openOrchestratorModes`, Q6 (а)). Rounds — под строками раундов Ticket-ы с
+  доработкой и их попытки `#2`, `#3` из timeline; щелчок выделяет попытку (`revealSpan`). Cache losses — причины с
+  потерями: число, переписанные token-ы, доля недели; доллары в tooltip-е.
+- **Store.** `store.ts` читает `ledger.read` для Run-а, когда пришёл его timeline, и ещё раз, когда Run остановился на
+  экране (тогда появляется `actual`); на каждый `runs.changed` живого Run-а учёт не пересчитывается. Ответ для
+  другого Run-а или после ухода с экрана отбрасывается.
+- **Test-ы.** Сначала падающий test: 12 новых случаев `test/unit/flight-recorder-view.test.tsx` были красными до
+  блока (12 failed, 47 passed), после — 59 passed. e2e (`test/e2e/flight-recorder.spec.ts`): Run `demo-ledger` с
+  транскриптом Session Wave-а, Session вне Run-а и `limits.json` (30 %) — блок под сводкой, итог «≈15% … actual 24%
+  (journal)», «Not counted ≈9%», вкладки, подсказка Eco mode. e2e локально не запускался (правило владельца): вердикт —
+  job-ы e2e в CI.
+- **Документация.** `docs/features/flight-recorder.md`: раздел «Where the Limits went», модули и поток данных.
+- **Не сделано.** В Tickets нет разбивки «first ≈3.0 · rework ≈2.1» из экрана spec-а: в ответе `ledger.read` нет
+  среза Ticket × раунд, а правила канала этот Ticket не меняет.
