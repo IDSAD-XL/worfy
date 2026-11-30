@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-11-30T21:02Z
+PR: #2457
 Branch: worfy-harness-eval/09
 Blocked by: 08
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решения владельца», «Задачи пилота» (Q17: worfy в обычной работе и в
