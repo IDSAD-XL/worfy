@@ -1,7 +1,9 @@
 // scripts/ci-scope.mjs on a pull request: which e2e spec files macos-e2e and windows-e2e run, and in
-// how many shards. A changed spec file runs itself; a path of src/ or harness/ runs the spec files
-// scripts/e2e-specs.table.json gives it; any other app path, and a path the table does not know, runs
-// every spec file. A push to main runs every spec file in the full shards.
+// how many shards. For windows-e2e a changed spec file runs itself; a path of src/ or harness/ runs the
+// spec files scripts/e2e-specs.table.json gives it; any other app path, and a path the table does not
+// know, runs every spec file. macos-e2e runs the smoke list of that table, and beside it the spec files
+// the same rules give the macOS paths of the diff (worfy-dev-speed ticket 01). A push to main runs
+// every spec file in the full shards of both.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -26,13 +28,14 @@ interface CiScope {
   readSpecTable: (root: string) => Rule[]
   e2eSpecs: (paths: string[], specs: string[], rules: Rule[] | Error) => { files: string[] | null; why: string }
   e2eShards: (files: string[] | null, specs: string[], seconds: Record<string, number>, full: number) => string[]
+  readSmokeSpecs: (root: string) => string[]
 }
 interface E2eShard {
   listSpecs: (root: string) => string[]
-  readTimings: (root: string) => Record<string, number>
+  readTimings: (root: string, system?: string) => Record<string, number>
   e2eShard: (args: string[], io: { out: (text: string) => void; err: (line: string) => void }) => number
 }
-const { SPEC_TABLE, E2E_SHARDS, globRegExp, readSpecTable, e2eSpecs, e2eShards } = (await import(pathToFileURL(SCOPE).href)) as CiScope
+const { SPEC_TABLE, E2E_SHARDS, globRegExp, readSpecTable, e2eSpecs, e2eShards, readSmokeSpecs } = (await import(pathToFileURL(SCOPE).href)) as CiScope
 const { listSpecs, readTimings, e2eShard } = (await import(pathToFileURL(join(REPO, 'scripts', 'e2e-shard.mjs')).href)) as E2eShard
 
 const rulesOf = (rules: Array<{ paths: string[]; specs: string[] }>): Rule[] =>
@@ -118,6 +121,21 @@ describe('scripts/ci-scope.mjs: the e2e spec files of a pull request', () => {
       mkdirSync(join(root, 'scripts'))
       writeFileSync(join(root, SPEC_TABLE), JSON.stringify(table))
       expect(() => readSpecTable(root)).toThrow(reason)
+    } finally {
+      removeTestTree(root)
+    }
+  })
+
+  it.each([
+    ['no smoke list', { rules: [] }, /no "smoke" list/],
+    ['an empty smoke list', { rules: [], smoke: { specs: [], why: 'w' } }, /no "smoke" list/],
+    ['a smoke entry that is not a spec file', { rules: [], smoke: { specs: ['test/e2e/helpers.ts'], why: 'w' } }, /smoke: test\/e2e\/helpers\.ts is not a spec file/],
+  ])('refuses a smoke list with %s', (_name, table, reason) => {
+    const root = mkdtempSync(join(tmpdir(), 'worfy-ci-scope-smoke-'))
+    try {
+      mkdirSync(join(root, 'scripts'))
+      writeFileSync(join(root, SPEC_TABLE), JSON.stringify(table))
+      expect(() => readSmokeSpecs(root)).toThrow(reason)
     } finally {
       removeTestTree(root)
     }
@@ -340,11 +358,50 @@ describe('scripts/e2e-specs.table.json of this repository', () => {
       expect(e2eShard([shard], { out: (text) => listed.push(...text.split('\n').filter((line) => line !== '')), err: () => {} }), shard).toBe(0)
     }
     expect(listed.sort()).toEqual(specs)
-    expect(E2E_SHARDS).toEqual({ 'macos-e2e': 3, 'windows-e2e': 4 })
+    // The full run of windows-e2e: the same script on the Windows times, every spec file too.
+    const windows: string[] = []
+    for (const shard of e2eShards(null, specs, readTimings(REPO, 'windows'), E2E_SHARDS['windows-e2e'])) {
+      expect(e2eShard(['--system', 'windows', shard], { out: (text) => windows.push(...text.split('\n').filter((line) => line !== '')), err: () => {} }), shard).toBe(0)
+    }
+    expect(windows.sort()).toEqual(specs)
+    // windows-e2e: as many shards as keep the longest one, with the setup of its job, within 10 min
+    // by the Windows times (test/unit/e2e-shard.test.ts holds the table to it).
+    expect(E2E_SHARDS).toEqual({ 'macos-e2e': 3, 'windows-e2e': 8 })
+  })
+
+  it('has a smoke list for macos-e2e on a pull request: spec files that exist, with a reason, one shard of at most 7 min with the setup of the job', () => {
+    const smoke = readSmokeSpecs(REPO)
+    const table = JSON.parse(readFileSync(join(REPO, SPEC_TABLE), 'utf8')) as { smoke: { why?: unknown } }
+    expect(typeof table.smoke.why === 'string' && table.smoke.why.length > 20).toBe(true)
+    // The first window, the application menu, the Dock, the notifications and the packaged build.
+    expect(smoke).toEqual([
+      'test/e2e/launch.spec.ts',
+      'test/e2e/linked-notify.spec.ts',
+      'test/e2e/packaged.spec.ts',
+      'test/e2e/quiet-windows.spec.ts',
+      'test/e2e/shortcuts.spec.ts',
+      'test/e2e/terminal.spec.ts',
+      'test/e2e/window.spec.ts',
+    ])
+    for (const spec of smoke) expect(specs, spec).toContain(spec)
+    const seconds = readTimings(REPO)
+    expect(e2eShards(smoke, specs, seconds, E2E_SHARDS['macos-e2e'])).toEqual(['1/1'])
+    const setup = (JSON.parse(readFileSync(join(REPO, 'test/e2e/timings.json'), 'utf8')) as { setup: number }).setup
+    expect(setup).toBeGreaterThan(60)
+    expect(smoke.reduce((sum, spec) => sum + (seconds[spec] ?? 0), 0) + setup).toBeLessThanOrEqual(7 * 60)
+    // A pull request whose windows-e2e runs every spec file adds the spec files that skip every test on
+    // Windows: still one shard within 7 min (a file the macOS times do not know counts as the median).
+    const windows = readTimings(REPO, 'windows')
+    const withSkipped = [...new Set([...smoke, ...specs.filter((spec) => windows[spec] === 0)])]
+    expect(withSkipped.length).toBeGreaterThan(smoke.length)
+    expect(e2eShards(withSkipped, specs, seconds, E2E_SHARDS['macos-e2e'])).toEqual(['1/1'])
+    const known = Object.values(seconds).sort((x, y) => x - y)
+    const middle = known[Math.floor(known.length / 2)] ?? 0
+    expect(withSkipped.reduce((sum, spec) => sum + (seconds[spec] ?? middle), 0) + setup).toBeLessThanOrEqual(7 * 60)
   })
 })
 
-describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-shards and windows-e2e-shards', () => {
+describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-files, macos-e2e-shards and windows-e2e-shards', () => {
   let scratch = ''
   let repo = ''
   let base = ''
@@ -382,12 +439,18 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-shards and wind
       e2e: expectLine === undefined ? undefined : (JSON.parse(expectLine) as Record<string, boolean>)['macos-e2e'],
       windowsE2e: expectLine === undefined ? undefined : (JSON.parse(expectLine) as Record<string, boolean>)['windows-e2e'],
       files: line('e2e-files'),
+      macosFiles: line('macos-e2e-files'),
       macos: JSON.parse(line('macos-e2e-shards') ?? 'null') as unknown,
       windows: JSON.parse(line('windows-e2e-shards') ?? 'null') as unknown,
     }
   }
 
-  const FULL = { files: '', macos: ['1/3', '2/3', '3/3'], windows:['1/4', '2/4', '3/4', '4/4'] }
+  const WINDOWS_FULL = ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
+  const FULL = { files: '', macosFiles: '', macos: ['1/3', '2/3', '3/3'], windows: WINDOWS_FULL }
+  /** macos-e2e of a pull request that touches no macOS path and asks for no spec that skips on Windows: the smoke list alone, in one shard. */
+  const SMOKE = { macosFiles: 'test/e2e/packaged.spec.ts', macos: ['1/1'] }
+  /** macos-e2e of a pull request whose windows-e2e runs every spec file: the smoke list and the spec file that skips every test on Windows. */
+  const SMOKE_AND_MACOS_ONLY = { macosFiles: 'test/e2e/packaged.spec.ts test/e2e/terminal-ai-fix.spec.ts', macos: ['1/1'] }
   /** A quarantine entry (test/quarantine/<id>.json) of an e2e test of `file`. */
   const entry = (file: string): string => `${JSON.stringify({ runner: 'playwright', file, test: 'x', platforms: ['win32'], reason: 'r', owner: 'o', since: '2026-10-29', until: '2026-11-12' })}\n`
 
@@ -401,11 +464,17 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-shards and wind
     git('add', '-A')
     git('commit', '-q', '--allow-empty', '-m', 'change')
   }
+  const MORE_SPECS = ['test/e2e/d.spec.ts', 'test/e2e/e.spec.ts', 'test/e2e/terminal-ai-fix.spec.ts']
   const TABLE = {
     rules: [
       { paths: ['src/main/alpha/**'], specs: ['test/e2e/a.spec.ts'], why: 'test table' },
       { paths: ['harness/skills/**'], specs: ['test/e2e/b.spec.ts', 'test/e2e/c.spec.ts'], why: 'test table' },
+      // A folder named for macOS (MACOS_NAME of ci-scope.mjs): a macOS path.
+      { paths: ['src/main/darwin/**'], specs: ['test/e2e/c.spec.ts', 'test/e2e/d.spec.ts', 'test/e2e/e.spec.ts'], why: 'test table' },
+      // Its one spec file skips every test on Windows: 0 s in the Windows column.
+      { paths: ['src/main/terminal-ai/**'], specs: ['test/e2e/terminal-ai-fix.spec.ts'], why: 'test table' },
     ],
+    smoke: { specs: ['test/e2e/packaged.spec.ts'], why: 'test table' },
   }
 
   beforeAll(() => {
@@ -415,9 +484,14 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-shards and wind
     mkdirSync(join(repo, 'scripts'))
     git('init', '-q')
     writeFileSync(join(repo, 'package.json'), '{}\n')
-    for (const spec of SPECS) writeFileSync(join(repo, spec), '')
+    for (const spec of [...SPECS, ...MORE_SPECS]) writeFileSync(join(repo, spec), '')
     writeFileSync(join(repo, 'test/e2e/helpers.ts'), '')
-    writeFileSync(join(repo, 'test/e2e/timings.json'), JSON.stringify({ seconds: { 'test/e2e/a.spec.ts': 10, 'test/e2e/b.spec.ts': 30, 'test/e2e/c.spec.ts': 30, 'test/e2e/packaged.spec.ts': 30 } }))
+    // The two columns differ on purpose, so a shard count taken from the other system's column shows:
+    // macOS 104 s in all, Windows 80 s.
+    const macos = { a: 10, b: 30, c: 30, d: 10, e: 10, packaged: 10, 'terminal-ai-fix': 4 }
+    const windows = { a: 10, b: 4, c: 2, d: 2, e: 2, packaged: 60, 'terminal-ai-fix': 0 }
+    const column = (times: Record<string, number>) => Object.fromEntries(Object.entries(times).map(([name, value]) => [`test/e2e/${name}.spec.ts`, value]))
+    writeFileSync(join(repo, 'test/e2e/timings.json'), JSON.stringify({ seconds: column(macos), windows: { seconds: column(windows) } }))
     writeFileSync(join(repo, SPEC_TABLE), JSON.stringify(TABLE))
     mkdirSync(join(repo, 'test', 'quarantine'))
     writeFileSync(join(repo, 'test/quarantine/old.json'), entry('test/e2e/b.spec.ts'))
@@ -430,25 +504,68 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-shards and wind
     removeTestTree(scratch)
   })
 
-  it('a pull request that changes a mapped path runs its spec files in one shard on each system', () => {
+  it('a pull request that changes a mapped path of the app only: windows-e2e runs its spec files, macos-e2e the smoke list, one shard each', () => {
     commitOnBase(['src/main/alpha/run.ts'])
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
     expect([result.e2e, result.windowsE2e]).toEqual([true, true])
     expect(result.files).toBe('test/e2e/a.spec.ts')
-    expect(result.macos).toEqual(['1/1'])
     expect(result.windows).toEqual(['1/1'])
-    expect(result.stdout).toContain('the e2e jobs run 1 spec files by scripts/e2e-specs.table.json: test/e2e/a.spec.ts')
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE)
+    expect(result.stdout).toContain('windows-e2e runs 1 spec files by scripts/e2e-specs.table.json: test/e2e/a.spec.ts')
+    expect(result.stdout).toContain('macos-e2e runs the smoke list of scripts/e2e-specs.table.json and no spec file for a macOS path: test/e2e/packaged.spec.ts')
   })
 
-  it('a pull request with more mapped time gets more shards, never more than a full run', () => {
-    // a, b and c: 70 of 100 s. macOS: 3 shards of 33 s → 3, a full run; Windows: 4 of 25 s → 3.
+  it('a pull request with more mapped time gets more Windows shards by the Windows times; a changed spec file runs on macOS too', () => {
+    // a, b and c: 16 of 80 s on Windows, 8 shards of 10 s → 2 (by the macOS times 70 of 104 s → 3).
     commitOnBase(['harness/skills/epic-wave/SKILL.md', 'test/e2e/a.spec.ts'])
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
     expect(result.files).toBe('test/e2e/a.spec.ts test/e2e/b.spec.ts test/e2e/c.spec.ts')
-    expect(result.macos).toEqual(['1/3', '2/3', '3/3'])
-    expect(result.windows).toEqual(['1/3', '2/3', '3/3'])
+    expect(result.windows).toEqual(['1/2', '2/2'])
+    // The changed spec file beside the smoke list: 20 of 104 s on macOS → 1 shard (by the Windows times 70 of 80 s → 2).
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: 'test/e2e/a.spec.ts test/e2e/packaged.spec.ts', macos: ['1/1'] })
+    expect(result.stdout).toContain('macos-e2e runs the smoke list of scripts/e2e-specs.table.json, the changed spec files and those that skip every test on Windows, and no spec file for a macOS path: test/e2e/a.spec.ts test/e2e/packaged.spec.ts')
+  })
+
+  it('a pull request that changes a mapped macOS path: macos-e2e runs the smoke list and the spec files of that path, in shards by the macOS times', () => {
+    // c, d, e and packaged: 60 of 104 s on macOS, 3 shards of 35 s → 2 (by the Windows times 66 of 80 s → 3).
+    commitOnBase(['src/main/darwin/dock.ts'])
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect([result.e2e, result.windowsE2e]).toEqual([true, true])
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: 'test/e2e/c.spec.ts test/e2e/d.spec.ts test/e2e/e.spec.ts test/e2e/packaged.spec.ts', macos: ['1/2', '2/2'] })
+    expect({ files: result.files, windows: result.windows }).toEqual({ files: 'test/e2e/c.spec.ts test/e2e/d.spec.ts test/e2e/e.spec.ts', windows: ['1/1'] })
+    expect(result.stdout).toContain('macos-e2e runs the smoke list of scripts/e2e-specs.table.json and the spec files of the macOS path src/main/darwin/dock.ts: test/e2e/c.spec.ts test/e2e/d.spec.ts test/e2e/e.spec.ts test/e2e/packaged.spec.ts')
+  })
+
+  it('a spec file that skips every test on Windows runs on macOS, and no windows-e2e starts for a path the table maps only to it', () => {
+    commitOnBase(['src/main/terminal-ai/fix.ts'])
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect([result.e2e, result.windowsE2e]).toEqual([true, false])
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE_AND_MACOS_ONLY)
+    expect(result.stdout).toContain('every spec file windows-e2e would run skips every test on Windows, so no windows-e2e')
+  })
+
+  it('a changed spec file that skipped every test on Windows still runs on Windows: the diff may have removed the skip', () => {
+    // Its 0 s comes from runs of main before the change (review round 2 of worfy-dev-speed ticket 01).
+    commitOnBase(['test/e2e/terminal-ai-fix.spec.ts'])
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect([result.e2e, result.windowsE2e]).toEqual([true, true])
+    expect({ files: result.files, windows: result.windows }).toEqual({ files: 'test/e2e/terminal-ai-fix.spec.ts', windows: ['1/1'] })
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE_AND_MACOS_ONLY)
+    expect(result.stdout).not.toContain('so no windows-e2e')
+  })
+
+  it('a chosen set that mixes spec files skipped on Windows with others runs windows-e2e', () => {
+    commitOnBase(['src/main/terminal-ai/fix.ts', 'src/main/alpha/run.ts'])
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect([result.e2e, result.windowsE2e]).toEqual([true, true])
+    expect(result.files).toBe('test/e2e/a.spec.ts test/e2e/terminal-ai-fix.spec.ts')
+    expect(result.macosFiles).toBe('test/e2e/packaged.spec.ts test/e2e/terminal-ai-fix.spec.ts')
   })
 
   it.each([
@@ -456,21 +573,52 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-shards and wind
     ['an unmapped path beside a mapped one', ['src/main/alpha/run.ts', 'src/shared/x.ts']],
     ['a helper of the e2e tests', ['test/e2e/helpers.ts']],
     ['the Playwright config', ['playwright.config.ts']],
-    ['package.json', ['package.json']],
-  ])('a pull request that changes %s runs every spec file in the full shards', (_name, files) => {
+  ])('a pull request that changes %s runs every spec file on Windows; on macOS the smoke list and the spec files that skip on Windows', (_name, files) => {
     commitOnBase(files)
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
     expect([result.e2e, result.windowsE2e]).toEqual([true, true])
-    expect({ files: result.files, macos: result.macos, windows: result.windows }).toEqual(FULL)
-    expect(result.stdout).toContain('so every e2e spec file runs')
+    expect({ files: result.files, windows: result.windows }).toEqual({ files: '', windows: WINDOWS_FULL })
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual(SMOKE_AND_MACOS_ONLY)
+    expect(result.stdout).toContain('so windows-e2e runs every e2e spec file')
+  })
+
+  it.each([
+    ['package.json, a macOS path of the dependencies', ['package.json']],
+    ['the application menu, a macOS path the table does not map', ['src/main/menu.ts']],
+    ['an unmapped macOS path beside a mapped one', ['src/main/alpha/run.ts', 'src/main/darwin-tools.ts']],
+  ])('a pull request that changes %s runs every spec file on macOS too, in the full shards', (_name, files) => {
+    commitOnBase(files)
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: '', macos: FULL.macos })
+    expect(result.stdout).toContain(`the macOS path ${files.at(-1) ?? ''}`)
+    expect(result.stdout).toContain('so macos-e2e runs every e2e spec file')
+  })
+
+  it('a pull request runs every spec file on macOS when the smoke list cannot be read', () => {
+    commitTexts({ [SPEC_TABLE]: JSON.stringify({ rules: TABLE.rules }), 'src/main/alpha/run.ts': 'x\n' })
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect({ files: result.files, windows: result.windows }).toEqual({ files: 'test/e2e/a.spec.ts', windows: ['1/1'] })
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: '', macos: FULL.macos })
+    expect(result.stdout).toContain('the smoke list of scripts/e2e-specs.table.json cannot be read (no "smoke" list), so macos-e2e runs every e2e spec file')
+  })
+
+  it('a pull request runs every spec file on macOS when the smoke list names a spec file that does not exist', () => {
+    // scripts/e2e-shard.mjs would refuse the name with exit code 2 and the shard would fail.
+    commitTexts({ [SPEC_TABLE]: JSON.stringify({ ...TABLE, smoke: { specs: ['test/e2e/gone.spec.ts'], why: 'w' } }), 'src/main/alpha/run.ts': 'x\n' })
+    const result = scope({ EVENT: 'pull_request', BASE: base })
+    expect(result.status, result.stderr).toBe(0)
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: '', macos: FULL.macos })
+    expect(result.stdout).toContain('the smoke list of scripts/e2e-specs.table.json names test/e2e/gone.spec.ts, which does not exist, so macos-e2e runs every e2e spec file')
   })
 
   it('a pull request that changes a quarantine entry runs the spec file it names, before and after; a deleted or unreadable entry runs them all', () => {
     commitTexts({ 'test/quarantine/new.json': entry('test/e2e/a.spec.ts') })
     const added = scope({ EVENT: 'pull_request', BASE: base })
     expect(added.status, added.stderr).toBe(0)
-    expect({ files: added.files, macos: added.macos }).toEqual({ files: 'test/e2e/a.spec.ts', macos: ['1/1'] })
+    expect({ files: added.files, windows: added.windows, macosFiles: added.macosFiles }).toEqual({ files: 'test/e2e/a.spec.ts', windows: ['1/1'], macosFiles: SMOKE.macosFiles })
     // The entry moves from b to c: both spec files call quarantined('old').
     commitTexts({ 'test/quarantine/old.json': entry('test/e2e/c.spec.ts') })
     expect(scope({ EVENT: 'pull_request', BASE: base }).files).toBe('test/e2e/b.spec.ts test/e2e/c.spec.ts')
@@ -484,7 +632,8 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-shards and wind
       change()
       const full = scope({ EVENT: 'pull_request', BASE: base })
       expect(full.e2e, `change ${at + 1}`).toBe(true)
-      expect({ files: full.files, macos: full.macos, windows: full.windows }, `change ${at + 1}`).toEqual(FULL)
+      expect({ files: full.files, windows: full.windows }, `change ${at + 1}`).toEqual({ files: '', windows: WINDOWS_FULL })
+      expect({ macosFiles: full.macosFiles, macos: full.macos }, `change ${at + 1}`).toEqual(SMOKE_AND_MACOS_ONLY)
     }
   })
 
@@ -512,7 +661,9 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-shards and wind
     commitOnBase([SPEC_TABLE, 'src/main/alpha/run.ts'])
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
-    expect({ files: result.files, macos: result.macos, windows: result.windows }).toEqual(FULL)
+    expect({ files: result.files, windows: result.windows }).toEqual({ files: '', windows: WINDOWS_FULL })
+    // The smoke list sits in the same table: macos-e2e runs every spec file too.
+    expect({ macosFiles: result.macosFiles, macos: result.macos }).toEqual({ macosFiles: '', macos: FULL.macos })
     expect(result.stdout).toContain('scripts/e2e-specs.table.json cannot be read')
   })
 
@@ -521,10 +672,10 @@ describe('scripts/ci-scope.mjs: the outputs e2e-files, macos-e2e-shards and wind
     const push = scope({ EVENT: 'push', BASE: base })
     expect(push.status, push.stderr).toBe(0)
     expect([push.e2e, push.windowsE2e]).toEqual([true, true])
-    expect({ files: push.files, macos: push.macos, windows: push.windows }).toEqual(FULL)
+    expect({ files: push.files, macosFiles: push.macosFiles, macos: push.macos, windows: push.windows }).toEqual(FULL)
     const byHand = scope({ EVENT: 'workflow_dispatch', JOB: 'full-macos' })
     expect(byHand.status, byHand.stderr).toBe(0)
     expect(byHand.e2e).toBe(true)
-    expect({ files: byHand.files, macos: byHand.macos, windows: byHand.windows }).toEqual(FULL)
+    expect({ files: byHand.files, macosFiles: byHand.macosFiles, macos: byHand.macos, windows: byHand.windows }).toEqual(FULL)
   })
 })

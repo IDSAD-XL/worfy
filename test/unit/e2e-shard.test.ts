@@ -1,5 +1,6 @@
-// scripts/e2e-shard.mjs: the spec files of one macos-e2e shard, split by the measured seconds of each
-// file in test/e2e/timings.json instead of Playwright's split by the count of tests.
+// scripts/e2e-shard.mjs: the spec files of one macos-e2e or windows-e2e shard, split by the measured
+// seconds of each file in test/e2e/timings.json (a column per system) instead of Playwright's split by
+// the count of tests.
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -25,12 +26,13 @@ interface Io {
 }
 interface E2eShard {
   listSpecs: (root: string) => string[]
-  readTimings: (root: string) => Record<string, number>
+  readTimings: (root: string, system?: string) => Record<string, number>
   median: (values: number[]) => number
   splitShards: (files: string[], seconds: Record<string, number>, n: number) => Shard[]
   e2eShard: (args: string[], io: Io) => number
 }
 const { listSpecs, readTimings, median, splitShards, e2eShard } = (await import(pathToFileURL(SCRIPT).href)) as E2eShard
+const { E2E_SHARDS } = (await import(pathToFileURL(join(REPO, 'scripts', 'ci-scope.mjs')).href)) as { E2E_SHARDS: Record<'macos-e2e' | 'windows-e2e', number> }
 
 const dirs: string[] = []
 afterEach(() => {
@@ -113,6 +115,46 @@ describe('scripts/e2e-shard.mjs', () => {
     expect(Math.max(...seconds) - Math.min(...seconds)).toBeLessThan((total / 3) * 0.1)
   })
 
+  it('splits windows-e2e by the Windows times of the table: each shard, with the setup of its job, within 10 min', () => {
+    // The macOS times split Windows unevenly (8 shards 331–427 s of Windows time, 29 % apart), so the
+    // table has a column of Windows times measured on windows-e2e (worfy-dev-speed ticket 01).
+    const table = JSON.parse(readFileSync(join(REPO, 'test/e2e/timings.json'), 'utf8')) as { windows: { runs: number[]; setup: number } }
+    expect(table.windows.runs.length).toBeGreaterThanOrEqual(5)
+    // setup: the longest a measured job took beyond its tests (checkout, install, Electron, build).
+    expect(table.windows.setup).toBeGreaterThan(60)
+    const windows = readTimings(REPO, 'windows')
+    expect(Object.keys(windows).length).toBeGreaterThan(50)
+    expect(windows).not.toEqual(readTimings(REPO))
+    const shards = splitShards(listSpecs(REPO), windows, E2E_SHARDS['windows-e2e'])
+    const seconds = shards.map((shard) => shard.seconds)
+    for (const [at, value] of seconds.entries()) expect(value + table.windows.setup, `shard ${at + 1}/${shards.length}`).toBeLessThanOrEqual(600)
+    const total = seconds.reduce((sum, value) => sum + value, 0)
+    expect(Math.max(...seconds) - Math.min(...seconds)).toBeLessThan((total / shards.length) * 0.2)
+  })
+
+  it('reads the times of the system --system names: the column of that system, macOS when none is named', () => {
+    const root = tree(['test/e2e/a.spec.ts', 'test/e2e/b.spec.ts', 'test/e2e/c.spec.ts'], { 'test/e2e/a.spec.ts': 30, 'test/e2e/b.spec.ts': 10, 'test/e2e/c.spec.ts': 10 })
+    const table = JSON.parse(readFileSync(join(root, 'test/e2e/timings.json'), 'utf8')) as Record<string, unknown>
+    writeFileSync(join(root, 'test/e2e/timings.json'), JSON.stringify({ ...table, windows: { runs: [1], setup: 90, seconds: { 'test/e2e/a.spec.ts': 5, 'test/e2e/b.spec.ts': 20, 'test/e2e/c.spec.ts': 0 } } }))
+    expect(run(['1/2'], root).out).toBe('test/e2e/a.spec.ts\n')
+    expect(run(['--system', 'macos', '1/2'], root).out).toBe('test/e2e/a.spec.ts\n')
+    const windows = run(['--system', 'windows', '1/2'], root)
+    expect(windows.code, windows.err).toBe(0)
+    expect(windows.out).toBe('test/e2e/b.spec.ts\n')
+    expect(run(['--system', 'windows', '2/2'], root).out).toBe('test/e2e/a.spec.ts\ntest/e2e/c.spec.ts\n')
+    expect(windows.output).toEqual(['files=test/e2e/b.spec.ts'])
+  })
+
+  it('refuses a system it has no times for: exit code 2 for a name it does not know, 1 for a table without the column', () => {
+    const odd = run(['--system', 'linux', '1/2'])
+    expect(odd.code).toBe(2)
+    expect(odd.err).toMatch(/--system "linux" is not macos or windows/)
+    const root = tree(['test/e2e/a.spec.ts'], { 'test/e2e/a.spec.ts': 1 })
+    const missing = run(['--system', 'windows', '1/1'], root)
+    expect(missing.code).toBe(1)
+    expect(missing.err).toMatch(/cannot read test\/e2e\/timings.json: no "windows" times/)
+  })
+
   it('splits only the spec files given after <i>/<n>, not every file', () => {
     const subset = ['test/e2e/browser.spec.ts', 'test/e2e/terminal.spec.ts', './test/e2e/agent.spec.ts']
     const one = run(['1/2', ...subset])
@@ -175,6 +217,6 @@ describe('scripts/e2e-shard.mjs', () => {
     const result = spawnSync(scriptNode(), [SCRIPT, '2/2'], { cwd: REPO, encoding: 'utf8', timeout: ms(30_000), env: { ...process.env, GITHUB_OUTPUT: '' } })
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout.split('\n').filter((line) => line !== '')).toEqual(shardsOf(2)[1])
-    expect(result.stderr).toMatch(/^e2e-shard: shard 2\/2: \d+ of \d+ spec files, [\d.]+ s expected of [\d.]+ s/)
+    expect(result.stderr).toMatch(/^e2e-shard: macos shard 2\/2: \d+ of \d+ spec files, [\d.]+ s expected of [\d.]+ s/)
   })
 })
