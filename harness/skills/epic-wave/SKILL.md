@@ -1392,9 +1392,18 @@ of `land`. For each PR, in the order of the state file, `land`:
   mark: verification paths added to the trail of <epic> <NN>`, or `verification paths, and the PR has no ticket
   (<why>): <paths> — the owner decides`; with the mark the PR merges, and its line names the paths;
 - needs the main branch not red: the latest push run of the CI workflow on it with a verdict is not red
-  ("A red push run on the main branch" below). A run still queued or in progress is passed over, so no
-  merge waits the length of a push run, and so is the run of a commit with documents only (it may check
-  far less than a run of code); the newest run being rerun holds code PRs until its verdict. While
+  ("A red push run on the main branch" below). A run still queued or in progress is passed over for the
+  verdict, and so is the run of a commit with documents only (it may check far less than a run of code); the
+  newest run being rerun holds code PRs until its verdict. With `F workflow.main_stage_jobs` (the jobs of
+  the stage, e.g. lint, typecheck and the unit and contract tests on Linux) a PR with code also waits while
+  a job of that stage is queued, running or cancelled in the newest push run of code in progress: the reason
+  `<branch> push run <URL> of #<PR> has not passed <jobs> yet`; once they are green it merges without waiting
+  for the rest of the run (a stage skipped as a whole holds the PR until the run's verdict, then gives none and
+  covers no older run; a run cancelled before its stage passed holds it as unverified, `rerun it`), a red one
+  makes the branch red as a red run does, and a stage not finished 30 min after its run started is `stage did
+  not finish in 30 min` (unverified). A commit of code on the main branch with no push run yet — the merge
+  `land` made a moment ago — holds the next PR with code the same way (`<branch> push run of #<PR> (<sha>)
+  has not started yet`). Without the field no merge waits for a run in progress. While
   the branch is red a PR with code waits, the reason naming the run, the commit and the culprit PR; a PR
   with documents only (`docs_only` of the state file says so) and a PR marked `main-fix` still merge. gh
   unable to read the push runs — the PR waits, never merges;
@@ -1756,13 +1765,18 @@ below. With `F workflow.ci` `batch` there are no push runs: the rule for a red b
 diff touches, as the project's `rules.md` says; every push to the main branch runs the whole suite,
 so a red push run names the merge that broke the main branch. While the final CI check of the latest
 push run on the main branch is red, no PR with code is merged; a PR with documents only may be.
-`bin/land` holds this pause itself ("Merge with land" above): it reads the push runs, passes over one
-still queued or in progress, and while the latest one with a verdict is red a PR with code waits with the
+`bin/land` holds this pause itself ("Merge with land" above): it reads the push runs, takes no verdict
+from one still queued or in progress, and while the latest one with a verdict is red a PR with code waits with the
 reason `main red since <sha> (#<PR>, <time>), run <URL> — code PRs wait; fix forward until <time + 1 h>,
 then revert #<PR>`, and its output carries the same line without the URL. With no green push run among
 the newest 50 the reason says the culprit is older than they are: find it by hand. The culprit is the PR whose
 squash commit got the first red push run after the last green one: a push run runs on every commit of
-the main branch, so the first red one names it. A red run is first repeated once: `gh run rerun <run>
+the main branch, so the first red one names it. With `F workflow.main_stage_jobs` the next PR with code
+does not merge on top of a push run that has not passed its stage yet (the reason `<branch> push run <URL>
+of #<PR> has not passed <jobs> yet`; `land --watch` asks again every 5 min), so a red stage is seen before
+the next merge, not after it: a job of the stage red in a run still in progress makes the branch red at
+once, the hour counted from the time the first red job of the stage finished, also once the run is over. A PR marked `main-fix` and a PR with documents only
+do not wait for the stage. A red run is first repeated once: `gh run rerun <run>
 --failed`, one rerun per head, by the orchestrator (`land` reruns nothing). Green after the rerun —
 a flaky test, not the PR's fault: the main branch is green, the failing tests go into the wave report
 as a flaky test and into the quarantine the project's rules name for a flaky test. Red again — the culprit stands. The fix goes forward first, for at most one hour from

@@ -59,9 +59,33 @@
 //     tickets: a PR that changes one waits for the owner. The profile or git unable to answer — the PR waits;
 //   - the main branch is not red (a PR with main_fix true, the fix of a red main branch or the revert of its culprit,
 //     skips this): the push runs of ci_workflow on the branch check the merged PRs together, so the latest one with a
-//     verdict must not be red. A run still queued or in progress is passed over (no merge waits the length of a push
-//     run); so is a cancelled one, and so is the run of a commit that changed documents only (by docs_only, see
-//     below): it may check far less than a run of code. A run's verdict is that of its latest attempt: a red run whose failed jobs were
+//     verdict must not be red. A run still queued or in progress gives no verdict; so does a cancelled one, and so does
+//     the run of a commit that changed documents only (by docs_only, see below): it may check far less than a run of code.
+//     With the profile's workflow.main_stage_jobs (bin/profile --json; worfy: lint-typecheck and linux-tests, a job named
+//     as an entry or as the entry and a matrix suffix, `linux-tests (2/4)`) a run of code in progress is read for its
+//     stage (`gh api repos/{owner}/{repo}/actions/runs/<id>/jobs`), newest first: while a job of the stage of the newest
+//     such run is queued, running or cancelled, or an entry has no job yet, a PR with code waits with the reason
+//     `<branch> push run <URL> of #<PR> has not passed <jobs> yet` (a wait for CI: --watch passes again); every job of it
+//     finished green, skipped or neutral with a green one for each entry — the PR merges, the other jobs of the run (macOS,
+//     Windows) are not waited for, and the older runs in progress are not read; every job of the stage finished but an
+//     entry has no green job (skipped as a whole, a failed job the stage needs) — the run holds the PR until its own
+//     verdict, and finished green it says nothing of the stage: it neither holds the PR nor covers an older run, and the
+//     search for a commit with no run goes past it; a run cancelled before its stage passed holds a PR with code as
+//     not verified, `<branch> push run <URL> of #<PR> was cancelled before <jobs> passed — unverified, rerun it`; a job
+//     of the stage red — the run counts as a red verdict, since the time the first red job
+//     of the stage finished (the culprit and the hour below; a finished red run takes that time too). A commit of code on
+//     the main branch newer than every listed run of code and with no push run yet — the merge land made a moment ago, or
+//     one made elsewhere; the branch is fetched and read by its first parents — holds a PR with code with `<branch> push run
+//     of #<PR> (<sha>) has not started yet`. A stage not finished LAND_STAGE_S (30 min) after its run was created —
+//     `<branch> push run <URL> of #<PR>: stage did not finish in 30 min — <jobs> have not passed; unverified, look at the
+//     run`, and a push run not started 30 min after its commit — `… has not started in 30 min — unverified, look at the CI
+//     of <branch>`: waits --watch no longer passes on. A PR with main_fix, a PR with documents only and the run of a
+//     commit with documents only do not wait for a stage; gh unable to read the jobs or git unable to read the branch —
+//     a PR with code waits (unverified), a PR with documents only merges. A main_stage_jobs that is not a list of job
+//     names makes bin/profile refuse the profile (lib/profile-rules.cjs, exit 1), so every PR waits; land's own check of
+//     the field holds only PRs with code. With the field a finished green run is a verdict only when its stage passed:
+//     a stage skipped as a whole or not listed gives none (the run is passed over, as one in progress). Without the field
+//     a run in progress is passed over (no merge waits for it). A run's verdict is that of its latest attempt: a red run whose failed jobs were
 //     rerun once and passed is green — a flaky test, not the PR's fault. land reruns nothing and reverts nothing.
 //     While it is red a PR with code waits with the reason `<branch> red since <sha> (#<PR>, <time>), run <URL> —
 //     code PRs wait; fix forward until <time + 1 h>, then revert #<PR>`: the culprit is the PR whose merge commit has
@@ -241,13 +265,15 @@
 // to <state>.log.
 //
 // --watch: passes every POLL_S seconds while a PR or the documents PR (the one of its flush too) waits for CI (a run in
-// progress, a check not finished, mergeable UNKNOWN), at most WATCH_S seconds in all. Without it — one pass.
+// progress, a check not finished, mergeable UNKNOWN, the stage of a push run on the main branch), at most WATCH_S seconds in all. Without it — one pass.
 //
 // Environment (tests set them; the defaults are the project's): LAND_GH, LAND_TICKET, LAND_EVIDENCE_CHECK,
 // LAND_PROFILE, LAND_SLEEP — an executable used instead of `gh`, of bin/ticket, bin/evidence-check and bin/profile
 // next to this script and of the wait between tries (it gets the seconds); a `.mjs` file runs with this node. LAND_POLL_S (300),
 // LAND_WATCH_S (6600), LAND_RETRY_S (10), LAND_LOCK_POLL_S (30), LAND_LOCK_STALE_S (5400: the 90 minutes after
-// which the skills call the lock stuck), LAND_DOCS_AGE_S (3600: the age of the oldest queued entry at which --watch flushes).
+// which the skills call the lock stuck), LAND_DOCS_AGE_S (3600: the age of the oldest queued entry at which --watch flushes),
+// LAND_STAGE_S (1800: how long after its run was created a stage of workflow.main_stage_jobs may run before the wait is
+// unverified).
 // shortcut: two runs of land on one state file are not kept apart, redo with a pid file like wave-gate's once a second
 // run is ever started (each merge is still guarded by the lock and --match-head-commit; the file is not).
 "use strict"
@@ -283,6 +309,7 @@ const T = {
     lockPoll: seconds("LAND_LOCK_POLL_S", 30),
     lockStale: seconds("LAND_LOCK_STALE_S", 5400),
     docsAge: seconds("LAND_DOCS_AGE_S", 3600),
+    stage: seconds("LAND_STAGE_S", 1800),
 }
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15, ...(process.platform === "win32" ? { SIGBREAK: 21 } : {}) }
 
@@ -583,7 +610,10 @@ function culpritPr(st, sha) {
         if (hit) pr = `#${hit.number}`
     } catch {}
     if (r.code !== 0) log(`the PRs of ${short(sha)}: gh exit ${r.code}: ${firstLine(r.err)}`)
-    culprits.set(sha, pr)
+    // a merge of this run of land that GitHub does not list yet is named by land's own record; "no PR" is not kept, so a
+    // later reading asks again (GitHub may list it by then)
+    if (!pr && mergedBy.has(sha)) pr = `#${mergedBy.get(sha)}`
+    if (pr) culprits.set(sha, pr)
     return pr
 }
 // A wait on the main branch's verdict (red, or a rerun of a red run), not on gh: a PR with documents only may still merge.
@@ -609,6 +639,101 @@ function documentsCommit(st, sha) {
     }
     docCommits.set(sha, docs)
     return docs
+}
+// --- the stage of a push run in progress (the profile's workflow.main_stage_jobs) ---------------------------------
+// A wait because land cannot read what the stage needs (the profile's field, the jobs of a run, the tip of the main
+// branch): unverified, but a wait on the main branch, so a PR with documents only still merges (mainAllows).
+const mainUnread = (reason) => Object.assign(unread(reason), { main: true })
+// The jobs a push run of code must pass before the next PR with code merges (worfy: lint-typecheck and linux-tests, the
+// unit and contract tests on Linux), or null: the profile names none (or there is no profile) and a run in progress is
+// passed over. A job is in the stage when its name is an entry, or the entry and a matrix suffix ` (…)` — `linux-tests (2/4)`;
+// a matrix job skipped as a whole is listed under the bare name. Not a list of names — every code PR waits (unread).
+function stageJobs(st) {
+    const v = field(profileOf(st), "workflow", "main_stage_jobs")
+    if (v === undefined || v === null) return null
+    if (!Array.isArray(v) || !v.length || !v.every((x) => typeof x === "string" && x.trim() !== "" && x === x.trim()))
+        throw mainUnread(`the profile's workflow.main_stage_jobs is ${JSON.stringify(v)}, not a list of job names`)
+    return v
+}
+const STAGE_RED = new Set(["failure", "timed_out", "startup_failure"])
+// a finished job that lets the stage pass beside a green one of its entry; cancelled is not one of them
+const STAGE_PASSED = new Set(["success", "skipped", "neutral"])
+const inStage = (name, entry) => name === entry || (name.startsWith(`${entry} (`) && name.endsWith(")"))
+// "a and b", "a, b and c"
+const listed = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`)
+// The stage of the push run r: {red: job} — a job of it completed red, the one that finished first; {open: true} — an entry
+// with no job yet, or a job of it queued, running, cancelled or of another conclusion; {passed: true} — every job finished
+// green, skipped or neutral and every entry has a green one; else {none: true} — finished, but an entry has no green job
+// (linux-tests skipped as a whole, a failed job the stage needs): the run says nothing of the stage, it neither holds a PR
+// nor covers an older run. gh unable to read the jobs — a code PR waits (mainUnread).
+// shortcut: reads the first 100 jobs of the run only, redo with --paginate once a workflow has more jobs than that.
+function stageOf(st, r, entries) {
+    let res
+    try {
+        res = ghJson(st, ["api", `repos/{owner}/{repo}/actions/runs/${r.databaseId}/jobs?per_page=100`], `the jobs of the push run ${r.url || r.databaseId}`)
+    } catch (e) {
+        throw e instanceof Wait ? mainUnread(e.message) : e
+    }
+    const jobs = (res && Array.isArray(res.jobs) ? res.jobs : []).filter((j) => j && typeof j.name === "string" && entries.some((e) => inStage(j.name, e)))
+    const red = jobs
+        .filter((j) => j.status === "completed" && STAGE_RED.has(j.conclusion))
+        .sort((a, b) => String(a.completed_at || "~").localeCompare(String(b.completed_at || "~")))[0]
+    if (red) return { red }
+    const mine = entries.map((e) => jobs.filter((j) => inStage(j.name, e)))
+    if (mine.some((js) => js.length === 0 || js.some((j) => j.status !== "completed" || !STAGE_PASSED.has(j.conclusion)))) return { open: true }
+    return mine.every((js) => js.some((j) => j.conclusion === "success")) ? { passed: true } : { none: true }
+}
+// The wait of a code PR on the stage of the push run r that has not passed: kind "ci" (--watch passes again) until
+// LAND_STAGE_S after the run was created, then unverified (kind "waits": a stuck or long-queued run is a person's to look at).
+// A run cancelled before its stage passed: unverified at once, nothing changes until someone reruns it.
+function stageWait(st, r, entries) {
+    const of = `${st.branch} push run ${r.url || r.databaseId} of ${culpritPr(st, r.headSha) || short(r.headSha)}`
+    if (r.status === "completed") return mainWait(`${of} was cancelled before ${listed(entries)} passed — unverified, rerun it`, "waits")
+    const started = Date.parse(r.createdAt || "")
+    if (Number.isFinite(started) && Date.now() - started > T.stage * 1000)
+        return mainWait(`${of}: stage did not finish in ${Math.round(T.stage / 60)} min — ${listed(entries)} have not passed; unverified, look at the run`, "waits")
+    return mainWait(`${of} has not passed ${listed(entries)} yet`, "ci")
+}
+// The merge commits of this run of land: sha -> the PR number (a merge GitHub has not given a push run yet is named by it).
+const mergedBy = new Map()
+const commitTime = (st, sha) => git(["show", "-s", "--format=%cI", sha], st.repo)
+// The newest commit of code on the main branch whose push run has not started yet: the push runs gh lists may not hold the
+// merge land made a moment ago, or one made elsewhere. The main branch is fetched (land --check fetched it already), then
+// read by its first parents, newest first: a commit of code with a run ends the search (that run is read by mainGreen), a
+// commit with documents only is passed over, run or not, and so is one in silent (its finished green run gave no verdict
+// on the stage, as mainGreen passes it over: land and land --check, whose documents rules differ, reach the same commit);
+// a commit of code with no run older than the oldest run listed is beyond them. Returns the sha, or null.
+function runlessCode(st, runs, silent) {
+    const remote = st.remote || "origin"
+    try {
+        if (!readOnly) git(["fetch", "-q", remote, `+refs/heads/${st.branch}:refs/remotes/${remote}/${st.branch}`], st.repo)
+        const shas = git(["rev-list", "--first-parent", `--max-count=${MAIN_RUNS}`, `refs/remotes/${remote}/${st.branch}`], st.repo).split(/\s+/).filter(Boolean)
+        const withRun = new Set(runs.map((r) => r.headSha))
+        const oldest = runs.reduce((m, r) => (r.createdAt && (!m || r.createdAt < m) ? r.createdAt : m), null)
+        for (const sha of shas) {
+            const docs = documentsCommit(st, sha)
+            if (withRun.has(sha)) {
+                if (docs || silent.has(sha)) continue
+                return null
+            }
+            if (docs) continue
+            if (oldest && Date.parse(commitTime(st, sha)) < Date.parse(oldest)) return null
+            return sha
+        }
+        return null
+    } catch (e) {
+        throw e instanceof Wait ? mainUnread(`the commits of ${st.branch} without a push run: ${e.message}`) : e
+    }
+}
+// The wait of a code PR on the push run of the commit sha that has not started: kind "ci" until LAND_STAGE_S after the
+// commit, then unverified.
+function runlessWait(st, sha) {
+    const pr = culpritPr(st, sha)
+    const of = `${st.branch} push run of ${pr ? `${pr} (${short(sha)})` : short(sha)}`
+    const at = Date.parse(commitTime(st, sha))
+    if (Number.isFinite(at) && Date.now() - at > T.stage * 1000)
+        return mainWait(`${of} has not started in ${Math.round(T.stage / 60)} min — unverified, look at the CI of ${st.branch}`, "waits")
+    return mainWait(`${of} has not started yet`, "ci")
 }
 // --- the marker of a red main branch: <gate state>/main-red-<key>.json -------------------------------------------
 // worfy reads it (by the same key as the gate markers) instead of asking gh itself: {sha, pr, since, url, line, at} — the commit of
@@ -673,14 +798,45 @@ function mainGreen(st) {
     let first = null
     let running = false
     let green = false
+    // the stage (stageJobs); the newest run of code still in it; whether a newer one passed it
+    const stage = stageJobs(st)
+    let open = null
+    let stagePassed = false
+    // the commits whose finished green run gave no verdict on the stage: runlessCode goes past them, as this loop does
+    const silent = new Set()
     for (const r of newest) {
-        if (r.status !== "completed") {
-            if (!first && Number(r.attempt) > 1) {
+        const done = r.status === "completed"
+        // a run in progress, or (with a stage) one cancelled: its stage decides, as far as it got
+        if (!done || (stage && r.conclusion === "cancelled")) {
+            if (!done && !first && Number(r.attempt) > 1) {
                 // the main-red marker stays: a red run is what gets rerun, the branch is red until its verdict
                 mainRed = null
                 throw mainWait(`the push run ${r.url || r.databaseId} on ${st.branch} (${short(r.headSha)}) is being rerun (attempt ${r.attempt}): code PRs wait for its verdict`, "ci")
             }
-            if (!first) running = true
+            // running: a run newer than the culprit may bring the green verdict; the red run itself is not one
+            const before = running
+            if (!done && !first) running = true
+            // a newer run past its stage covers this one: the branch at its commit holds this merge too
+            if (stagePassed) continue
+            if (!stage || documentsCommit(st, r.headSha)) continue
+            const how = done ? r.conclusion : "in progress"
+            let s
+            try {
+                s = stageOf(st, r, stage)
+            } catch (e) {
+                // below a red run an unread one does not take the red verdict away
+                if (!(e instanceof Wait) || !first) throw e
+                log(`push run ${r.databaseId} (${how}): its jobs cannot be read (${e.message}), passed over below the red one`)
+                continue
+            }
+            if (s.red) {
+                // red as a finished red run is, since its red job finished: the run will end red
+                log(`push run ${r.databaseId} on ${short(r.headSha)} (${how}): ${s.red.name} ${s.red.conclusion}, red`)
+                first = { ...r, updatedAt: s.red.completed_at || r.updatedAt }
+                running = before
+            } else if (s.passed) stagePassed = true
+            // open, or no green job of an entry (changes failed): code PRs wait for the verdict of this run
+            else if (!open) open = r
             continue
         }
         const verdict = VERDICT[r.conclusion]
@@ -690,6 +846,24 @@ function mainGreen(st) {
             continue
         }
         if (verdict === "green") {
+            // with a stage, a green run is a verdict on the code only when its stage ran: skipped as a whole (a commit the
+            // CI scope gives no tests) or not listed, it says nothing, as a run in progress with such a stage
+            if (stage) {
+                let ran
+                try {
+                    ran = stageOf(st, r, stage).passed
+                } catch (e) {
+                    // below a red run the green one only bounds the search for the culprit: an unread stage does not stop it
+                    if (!(e instanceof Wait) || !first) throw e
+                    log(`push run ${r.databaseId} (success): its jobs cannot be read (${e.message}), taken as the green run below the red one`)
+                    ran = true
+                }
+                if (!ran) {
+                    log(`push run ${r.databaseId} on ${short(r.headSha)} (success): its stage ${listed(stage)} did not run, no verdict on the code`)
+                    silent.add(r.headSha)
+                    continue
+                }
+            }
             green = true
             break
         }
@@ -698,7 +872,22 @@ function mainGreen(st) {
     if (!first) {
         mainRed = null
         markMain(st, null)
+        if (!stage) return
+        // the merge of a moment ago may have no push run listed yet: it is newer than every run above
+        const runless = runlessCode(st, runs, silent)
+        if (runless) throw runlessWait(st, runless)
+        if (open) throw stageWait(st, open, stage)
         return
+    }
+    if (stage && first.status === "completed") {
+        // the hour runs from the first red job of the stage, as while the run was in progress, not from the end of the run
+        try {
+            const s = stageOf(st, first, stage)
+            if (s.red && s.red.completed_at) first = { ...first, updatedAt: s.red.completed_at }
+        } catch (e) {
+            if (!(e instanceof Wait)) throw e
+            log(`push run ${first.databaseId}: the time of its red stage job is not known (${e.message}), the run's end stands`)
+        }
     }
     const url = first.url || null
     if (!green && runs.length >= MAIN_RUNS) {
@@ -1122,6 +1311,7 @@ async function landPr(file, st, pr) {
             note = ready(st, pr, head, true, v)
             sha = await mergeOne(st, pr.number, head, () => ready(st, pr, head, false, v))
             log(`#${pr.number}: merged at ${head} as ${sha}`)
+            if (SHA.test(sha)) mergedBy.set(sha, pr.number)
         }
         pr.result = { status: "merged", sha, head: v.headRefOid, ...(note ? { verification: note } : {}), at: now() }
     } catch (e) {
