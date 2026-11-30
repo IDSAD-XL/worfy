@@ -9,11 +9,24 @@ Run history показывал, куда ушло время Run-а, и долю
 
 - Требование: [Что происходит](../issues/08-блок-where-the-limits-went-в-run-history.md#что-происходит)
 
-## 2. Итог: оценка, факт журнала и строка без доли
+## 2. Итог: оценка, факт журнала, Run Claude и Run Codex
 
-Code: `src/renderer/flight-recorder/LimitsBlock.tsx:73-95` · key lines: 74, 90, 91, 94
+Code: `src/renderer/flight-recorder/LimitsBlock.tsx:75-112` · key lines: 76, 82, 89, 106, 111
 
 ```tsx
+function claudeRun(ledger: LedgerView): boolean {
+  if (ledger.run?.estimate != null) return true
+  if (ledger.calibration.estimate) return false
+  return !ledger.ledger.vendors.some((row) => row.key === 'codex')
+}
+
+/** A row's API dollars for its tooltip; none on a Codex Run, whose responses weigh nothing. */
+const dollars = (ledger: LedgerView, weight: number): string | undefined => (claudeRun(ledger) ? `$${weight.toFixed(2)} API-equivalent` : undefined)
+
+/**
+ * The share of the week a weight took, by the calibration; null when the Run has no estimate — a Run of Codex, or no
+ * calibration — so no row shows a share the total does not.
+ */
 function shareFor(ledger: LedgerView, weight: number): number | null {
   if (ledger.run?.estimate == null) return null
   return shareOf(ledger.calibration, weight)?.share ?? null
@@ -32,34 +45,38 @@ function totalWords(ledger: LedgerView): string {
   const tokens = `${tokensShort(ledger.ledger.total.tokens)} tokens`
   let estimate: string
   if (run?.estimate != null) estimate = `${approxShare(run.estimate.share, true)} of the week by tokens`
-  else if (!calibration.estimate) estimate = `${tokens} · not enough data yet: ${noEstimateWords(calibration)}`
+  else if (claudeRun(ledger) && !calibration.estimate) estimate = `${tokens} · not enough data yet: ${noEstimateWords(calibration)}`
   else estimate = `${tokens} · no share of the week: Codex tokens weigh nothing in Claude’s window`
+  // The Journal's actual as the Run header says it: unknown when no Wave gave a sample.
   const actual = run?.actual
-  return actual != null && actual.counted > 0 ? `${estimate} · actual ${shareText(actual.share)} (journal)` : estimate
+  if (actual == null) return estimate
+  return `${estimate} · ${actual.counted === 0 ? 'actual: unknown' : `actual ${shareText(actual.share)}`} (journal)`
 }
 ```
 
-- Что делает: итог Run-а — «≈22% of the week by tokens» из `run.estimate`, рядом факт журнала «actual 24% (journal)».
-  Без калибровки — token-ы и «not enough data yet» с причиной («the week is at 2%» для `below-minimum`). Run Codex
-  (калибровка есть, `run.estimate` нет) — token-ы без доли. Доля строки — `shareOf` калибровки и веса строки, и только
-  когда у Run-а есть оценка: строка не показывает долю, которой нет в итоге.
+- Что делает: `claudeRun` отличает Run Claude от Run-а Codex: оценка есть — Claude; калибровка есть, оценки нет — Codex;
+  калибровки нет — по строкам Vendor-а `codex`. Только у Run-а Claude доллары в tooltip-е («$N API-equivalent»),
+  основа оценки в заголовке и «not enough data yet» с причиной («the week is at 2%»). Итог — «≈22% of the week by
+  tokens» из `run.estimate`, рядом факт журнала как в шапке Run-а: «actual: unknown», если ни одна Wave не дала
+  выборку. Доля строки — `shareOf` калибровки и веса строки, только когда у Run-а есть оценка.
 - Почему здесь: Ticket называет `LimitsBlock.tsx` и задаёт итог и «not enough data yet»; правило «оценка null только
   у Run-а не Claude» — service Ticket-а 07 (`src/main/usage/service.ts`), блок его не меняет.
-- Без него: Run Codex показал бы «≈0%» вместо отсутствия доли, а при недостатке данных — пустой итог без причины.
+- Без него: Run Codex показал бы «≈0%» и «$0.00 API-equivalent» у каждой строки — будто его работа ничего не стоила
+  (вердикт ревью раунда 1: у ответа Codex вес 0, `src/shared/usage/ledger.ts`), а при недостатке данных — пустой итог.
 - Требование: [Что строить](../issues/08-блок-where-the-limits-went-в-run-history.md#что-строить)
-- Риски и пробелы test-ов: формулировки причин `no-window` и `no-weight` берутся из `why` калибровки как есть; test
-  проверяет только `no-window` и `below-minimum`.
+- Риски и пробелы test-ов: Run Codex без калибровки и без единого ответа Codex неотличим от Run-а Claude без ответов:
+  оба показывают «not enough data yet». Причины `no-window` и `no-weight` берутся из `why` калибровки как есть.
 
 ## 3. «Not counted» только когда service его дал
 
-Code: `src/renderer/flight-recorder/LimitsBlock.tsx:231-243` · key lines: 231, 238, 239, 240
+Code: `src/renderer/flight-recorder/LimitsBlock.tsx:249-261` · key lines: 249, 256, 257, 258
 
 ```tsx
   const notCounted = ledger.run?.notCounted ?? null
   return (
     <>
       <div className="w-fr-limits__totals">
-        <span className="w-fr-total__value" data-testid="run-history-limits-total">
+        <span className="w-fr-total__value" data-testid="run-history-limits-total" title={actualNote(ledger.run?.actual)}>
           {totalWords(ledger)}
         </span>
         {notCounted !== null ? (
@@ -80,7 +97,7 @@ Code: `src/renderer/flight-recorder/LimitsBlock.tsx:231-243` · key lines: 231, 
 
 ## 4. Rounds ведёт к попыткам `#2`, `#3`
 
-Code: `src/renderer/flight-recorder/LimitsBlock.tsx:164-172` · key lines: 168, 171
+Code: `src/renderer/flight-recorder/LimitsBlock.tsx:182-190` · key lines: 186, 189
 
 ```tsx
 function reworkByTicket(spans: readonly Span[]): [string, Span[]][] {
@@ -133,8 +150,9 @@ async function readLimits(projectId: string, run: string): Promise<void> {
 }
 ```
 
-- Что делает: читает `ledger.read` для Run-а после его timeline и ещё раз, когда Run остановился на экране; ответ для
-  другого Run-а, после новой выборки или ухода с экрана отбрасывается.
+- Что делает: читает `ledger.read` для Run-а после его timeline (без ожидания: открытие отвечает, когда есть timeline)
+  и ещё раз, когда Run остановился на экране; ответ для другого Run-а, более раннего чтения того же Run-а или после
+  ухода с экрана отбрасывается.
 - Почему здесь: Ticket называет `store.ts` — «запрос канала учёта для Run-а». Учёт считается из транскриптов при
   каждом чтении (ADR-0092); почему не на каждый `runs.changed` — not recorded, это выбор этого Ticket-а по цене чтения.
 - Без него: у Run-а, остановившегося на экране, не появились бы `actual` и «Not counted» до повторного открытия.
@@ -150,18 +168,20 @@ async function readLimits(projectId: string, run: string): Promise<void> {
 
 ## 7. Как проверено
 
-- `pnpm test test/unit/flight-recorder-view.test.tsx`: до блока 12 failed, 47 passed (exit 1); после — 59 passed, exit 0.
-- Unit и contract test-ы модуля (17 файлов, 408 test-ов) — exit 0; `pnpm typecheck` и eslint затронутых файлов — exit 0.
+- `pnpm test test/unit/flight-recorder-view.test.tsx`: до блока 12 failed, 47 passed (exit 1); после раунда 2 — 64
+  passed, exit 0. Мутанты раунда 2 убиты: доллары на любом Run-е, основа оценки на Run-е Codex, без сброса устаревшего
+  ответа, ссылка Modes без вызова, округление `Math.round`, «actual: unknown» и tooltip факта.
+- Unit и contract test-ы модуля (17 файлов, 413 test-ов) — exit 0; `pnpm typecheck` и eslint затронутых файлов — exit 0.
 - gate fast с временным HOME — exit 0, `[gate] green`. e2e локально не запускался: вердикт — job-ы e2e в CI.
 
 ## Проверить себя
 
-1. Почему у Run-а Codex блок не показывает долю ни в итоге, ни в строках, хотя калибровка есть?
-   - Ответ: доля показывается только при `run.estimate`, а service оставляет его null для Run-а не Claude.
-   - Строки: `src/renderer/flight-recorder/LimitsBlock.tsx:74`, `src/renderer/flight-recorder/LimitsBlock.tsx:92`
+1. Почему у Run-а Codex нет tooltip-а «$N API-equivalent», хотя у строк есть `weight`?
+   - Ответ: вес ответа Codex — 0; при калибровке без оценки Run — не Claude, и `dollars` ничего не отдаёт.
+   - Строки: `src/renderer/flight-recorder/LimitsBlock.tsx:82`, `src/renderer/flight-recorder/LimitsBlock.tsx:77`
 2. Почему блок не вычитает оценку из `actual` сам?
    - Ответ: когда «Not counted» имеет смысл (Run Claude, все Wave-ы посчитаны), решает service; блок показывает только `notCounted`.
-   - Строки: `src/renderer/flight-recorder/LimitsBlock.tsx:231`, `src/renderer/flight-recorder/LimitsBlock.tsx:238`
+   - Строки: `src/renderer/flight-recorder/LimitsBlock.tsx:249`, `src/renderer/flight-recorder/LimitsBlock.tsx:256`
 3. Когда у Run-а появляется «Not counted», если экран открыт, пока он идёт?
    - Ответ: при остановке Run-а на экране store читает учёт ещё раз, и в ответе уже есть `actual`.
    - Строки: `src/renderer/flight-recorder/store.ts:77`

@@ -47,10 +47,13 @@ history и Work track»); «Решения по test-ам», Seam 3; «Риск�
 
 - [ ] Run history показывает «Where the Limits went» с вкладками Tickets, Roles, Rounds, Models, Cache losses.
   - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · 9fc9880d1314de768aa6118fb3beea92a3a69d4a
+  - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · db413bbcd
 - [ ] Итог с фактом журнала и «Not counted»; без оценки — token-ы и «not enough data yet».
   - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · 9fc9880d1314de768aa6118fb3beea92a3a69d4a
+  - evidence: test-run pass · `pnpm test test/unit/flight-recorder-view.test.tsx` exit 0 · mac - · db413bbcd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 9fc9880d1314de768aa6118fb3beea92a3a69d4a
+  - evidence: gate pass · `gate fast` exit 0 · mac - · db413bbcd
 
 ## Итог
 
@@ -78,3 +81,10 @@ history и Work track»); «Решения по test-ам», Seam 3; «Риск�
 - **Документация.** `docs/features/flight-recorder.md`: раздел «Where the Limits went», модули и поток данных.
 - **Не сделано.** В Tickets нет разбивки «first ≈3.0 · rework ≈2.1» из экрана spec-а: в ответе `ledger.read` нет
   среза Ticket × раунд, а правила канала этот Ticket не меняет.
+- **Раунд 2 (REJECTED раунда 1).** Run Codex больше не несёт «$0.00 API-equivalent» ни в строке, ни в потере cache, ни в
+  Ticket-е с доработкой; у него нет основы оценки «week at N%» и «not enough data yet» (`claudeRun`: оценка есть —
+  Claude; калибровка без оценки — Codex; без калибровки — по строкам Vendor-а `codex`). Факт в итоге — как в шапке
+  Run-а: «actual: unknown» при `counted` 0 и tooltip «Actual counts N of M Waves» (`actualNote` в `store.ts`, общий с
+  шапкой). Доли округляются от целых миллионных (`sharePercent`). `openRun` не ждёт чтения учёта. Новые test-ы: Codex
+  (tooltip-ы всех вкладок, заголовок), факт, округление, устаревший ответ того же Run-а, вызов `openOrchestratorModes`
+  с Project-ом; каждый красный на своём мутанте. 64 test-а файла — exit 0.
