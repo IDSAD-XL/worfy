@@ -51,12 +51,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реал
 - [ ] Канал учёта отдаёт срезы, потери cache, `k` с разбросом и `U` для периода, Run-а, Ticket-а и Session (contract
       test).
   - evidence: test-run pass · `pnpm test test/contract/usage-service.test.ts` exit 0 (red before the service: the import failed) · mac - · 20b1f39d8
+  - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0, 22/22 (Bindings, hand Wave, per-Run marks; 8 new tests red on round 1) · mac - · 14b5afbd1
 - [ ] Вызовы Assistant-а из `usage.json` — роль Assistant; Run — `actual` журнала и «Not counted».
   - evidence: test-run pass · `pnpm test test/contract/usage-service.test.ts test/unit/usage-ledger.test.ts test/unit/assistant-usage-ledger.test.ts` exit 0 · mac - · 20b1f39d8
+  - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (Codex Run and partly counted Run: estimate and Not counted null) · mac - · 14b5afbd1
 - [ ] Учёт ничего не пишет на диск (contract test).
   - evidence: test-run pass · `pnpm test test/contract/usage-service.test.ts` exit 0 (data folder and Claude home unchanged) · mac - · 20b1f39d8
+  - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (data folder and Claude home unchanged) · mac - · 14b5afbd1
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 20b1f39d8
+  - evidence: gate pass · gate fast exit 0 · mac - · 14b5afbd1
 
 ## Итог
 
@@ -71,12 +75,12 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реал
   Run-ов с их транскриптами (`readRunTranscripts`) — законченный Run держится в памяти по размеру и mtime журнала;
   чужие папки (`readOtherProjectsUsage`, Ticket 05); живые ответы Codex (`src/main/usage/live.ts`, в памяти, неделя
   и день запаса); `usage.json` Assistant-а; `seven_day` из `limits.json`. Оба файла читаются без записи: файл, который
-  не разбирается, не откладывается (это дело `LimitsTracker` и `AssistantUsageLedger`). Факты Work track — без Wave-
-  родителей (`withWaveParents` — внутри `WorkTrackService`): ответ Wave-а Run-а сначала размещает Run.
+  не разбирается, не откладывается (это дело `LimitsTracker` и `AssistantUsageLedger`). Факты Work track получают
+  факты Wave-ов Run-ов и их как родителей (`journalRunFacts` и `withWaveParents`, теперь общие с `WorkTrackService`).
 - **`W` калибровки** — Claude-ответы этой Machine от начала окна до `receivedAt`: этого Project-а (отдельное чтение с
   начала окна), чужих папок и вызовы Assistant-а (`costUsd`). Codex веса не имеет (решение spec-а). Чужие папки
-  читаются один раз — с начала окна, а для периода — с более раннего из начала окна и начала периода (строка «Other
-  Projects on this Machine» периода).
+  читаются один раз, с начала окна (spec, «Чтение транскриптов дорого»); строка «Other Projects on this Machine»
+  периода берёт из них то, что попало в период.
 - **Замечания ревью Ticket-ов 02–06.** (a) Codex: `CodexServerOptions.usage` — каждый ответ Session-а уходит с её
   папкой в `appLiveUsage` (`session.ts`, `appServerOptions`); service берёт ответы Session-ов, начатых в корне
   Project-а или под ним. История Codex (`HistoryPart.usage`) в срезы не идёт: суммы без времени ответа в период не
@@ -92,10 +96,21 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реал
   (handler, сборка service-а приложения: Canvas с отметкой Orchestrator-а, состояние Autopilot, история Codex, папки
   Assistant-а). Handler-ы и preload находятся сами (`import.meta.glob`, общий bridge preload) — правок в
   `src/preload/index.ts` не нужно. Список `READ_CALLS` в `test/unit/link-access.test.ts` назвал новый канал.
-- **Не подключено.** Binding-и Canvas (`bindings`) приложение не передаёт: ответ, который не разместили Run и Work
-  track, идёт в «No Ticket». Событие `mcp` (смена tools) service не читает: причина «tools-changed» здесь не
-  возникает.
+- **Раунд 2 (ревью раунда 1 — REJECTED).** (1) Binding-и Canvas: `canvasBindings` (`src/main/usage/service.ts`)
+  разрешает их так же, как Canvas — `resolveAgentBindings` перенесён в `src/shared/binding/agents.ts`, store renderer-а
+  его реэкспортирует; канал даёт хранимые Binding-и, сигналы транскриптов (у Codex — из thread) и модель workflow.
+  Session, привязанная к Ticket-у без Run-а, и Subagent-ы ручной Wave-ы (путь Ticket-а в задаче) теперь на своём
+  Ticket-е, с раундом «rework · rejected» после REJECTED verifier-а. (2) Строки `limits-hit`/`resumed` идут только
+  беседам Session-ов, в которые шли Wave-ы этого Run-а; ручная Session в ту же паузу — «простой». (3) Для Run-а
+  Codex и для Run-а с `counted < waves` оценка и «Not counted» — null. (4) Run вне периода отбрасывается по датам
+  журнала до чтения транскриптов; журнал держится в памяти отдельно от транскриптов. (5) Живые записи Codex
+  сливаются по id (`mergeById`); чужие папки читаются с начала окна. Фильтр живых записей по времени Run-а убран:
+  `buildLedger` и потери cache и так берут только время Run-а (мутант был эквивалентным).
+- **Не подключено.** Событие `mcp` (смена tools) service не читает: причина «tools-changed» здесь не возникает.
 - **Красный test сначала.** `test/contract/usage-service.test.ts` без `service.ts` — красный (import не находит
-  модуль); с ним — 11 из 11, exit 0, и в часовых поясах UTC, UTC−8, UTC−12 и UTC+14.
-- **Проверки.** `pnpm lint`, `pnpm typecheck` — exit 0; unit и contract test-ы затронутых модулей (23 файла: usage,
-  Codex session, IPC, link-access, readers) и 6 файлов бюджета Assistant-а — exit 0; gate fast — exit 0, `[gate] green`.
+  модуль). Раунд 2: 8 новых test-ов красные на service раунда 1 (Binding-и, ручная Wave, ожидание Limits, Codex
+  Run, частичный Run, старый Run, чужие папки, двойная запись Codex); test 8 дней хранения убивает мутант 7 дней.
+  С service-ом — 22 из 22, exit 0, и в часовых поясах UTC, UTC−8, UTC−12 и UTC+14.
+- **Проверки.** `pnpm lint`, `pnpm typecheck` — exit 0; unit и contract test-ы затронутых модулей (39 файлов: usage,
+  Codex, IPC, link-access, Work track, Flight Recorder, Binding-и, бюджет Assistant-а) — exit 0; gate fast — exit 0,
+  `[gate] green`.

@@ -12,57 +12,106 @@ cache и калибровка лежали отдельно, канала для
 
 ## 2. Ответы scope-а и факты, по которым они размещаются
 
-Code: `src/main/usage/service.ts:198-219` · key lines: 202, 204, 208, 211, 216
+Code: `src/main/usage/service.ts:265-294` · key lines: 267, 282, 291, 294
 
 ```ts
     if (scope.kind === 'run') {
       const summary = summaries.find((item) => item.run === scope.run)
-      run = summary === undefined ? null : await this.runOf(projectId, root, summary, summaries[0]?.run, now)
-      if (run === null) throw new Error(`The Project has no Run ${scope.run}`)
+      const kept = summary === undefined ? null : await this.journalOf(projectId, summary, summaries[0]?.run, now)
+      if (kept === null) throw new Error(`The Project has no Run ${scope.run}`)
+      run = await this.runOf(root, kept, now)
       bounds = { start: run.start, end: run.end + 1 }
-      const sessions = new Set(run.journal.waves.flatMap((wave) => (wave.session === undefined ? [] : [wave.session])))
-      responses = [...run.usage, ...live.filter((record) => sessions.has(record.session) && record.ts >= bounds.start && record.ts < bounds.end)]
+      // The live responses of the Run's Sessions; the ledger and the cache losses keep those within the Run's time.
+      const { sessions } = run
+      responses = [...run.usage, ...live.filter((record) => sessions.has(record.session))]
       runs = [run]
     } else {
       bounds = periodBounds(scope.period)
+      runs = []
+      for (const summary of summaries) {
+        if (Date.parse(summary.startedAt) >= bounds.end) continue
+        // A Run is dropped by its Journal's dates before its transcripts are read.
+        const kept = await this.journalOf(projectId, summary, summaries[0]?.run, now)
+        if (kept !== null && kept.journal.start < bounds.end && kept.journal.end >= bounds.start) runs.push(await this.runOf(root, kept, now))
+      }
       const read = await this.projectTranscripts(root, scope.period, canvas, now, true)
       const inBounds = (record: UsageRecord): boolean => record.ts >= bounds.start && record.ts < bounds.end
       responses = [...read.usage, ...live.filter(inBounds)]
       if (scope.kind === 'session') responses = responses.filter((record) => record.session === scope.session)
-      workTrack = read.facts
-      runs = []
-      for (const summary of summaries) {
-        if (Date.parse(summary.startedAt) >= bounds.end) continue
-        const each = await this.runOf(projectId, root, summary, summaries[0]?.run, now)
-        if (each !== null && each.end >= bounds.start) runs.push(each)
-      }
+      // The turns and Subagents of a Run's Wave Session get that Wave as their parent, as Work track shows them; the
+      // Wave names its Ticket when it was sent with one.
+      const facts: WorkFact[] = [...read.facts, ...runs.flatMap((each) => each.track.facts)]
+      workTrack = withWaveParents(facts, runs.flatMap((each) => each.track.waves), iso(now))
     }
+    const sessions = [...new Set(responses.map((record) => record.session))]
+    const bindings = (await this.options.bindings?.({ id: projectId, root }, sessions)) ?? []
 ```
 
 - Что делает: для Run-а берёт ответы его транскриптов, период — от старта до остановки; для периода, Ticket-а и
-  Session — ответы и факты Work track Project-а за период плюс живые ответы Codex и все Run-ы, которые период
-  задевает. Session оставляет свои ответы.
+  Session — ответы и факты Work track Project-а плюс живые ответы Codex и Run-ы, которые период задевает. Run вне
+  периода отбрасывается по датам журнала до чтения транскриптов. Факты Work track получают Wave-ы Run-ов родителями
+  (`journalRunFacts` и `withWaveParents` из `src/main/work-track/service.ts`), а Session-ы ответов — Binding-и Canvas.
 - Почему здесь: Ticket называет `src/main/usage/service.ts` и требует срезы «для периода, Run-а, Ticket-а или
-  Session»; порядок размещения (Run, потом Work track) задан в `src/shared/usage/ledger.ts`.
-- Без него: канал не знал бы, какие ответы относятся к scope-у, и Run не получил бы своих фактов для ролей и
-  раундов.
+  Session»; порядок размещения (Run, Work track, Binding) задан в `src/shared/usage/ledger.ts`. Ревью раунда 1:
+  без Binding-ов и Wave-фактов ответ вне Run-а никогда не попадал на Ticket, а период читал транскрипты всех старых
+  Run-ов.
+- Без него: `/ship-ticket` или Wave, запущенные руками, давали бы Ticket-у 0 ответов; каждый период читал бы
+  транскрипты всех Run-ов, начатых до его конца.
 - Требование: [Что строить](../issues/07-service-и-каналы-учёта.md#что-строить)
-- Риски и пробелы test-ов: факты Work track идут без Wave-родителей (`withWaveParents` закрыт внутри
-  `WorkTrackService`); ответ Wave-а, который не разместил Run, уходит в «No Ticket». Test на такой ответ нет.
+- Риски и пробелы test-ов: отдельного test-а на `withWaveParents` в учёте нет: ответ Wave-а Run-а сначала размещает
+  сам Run, и без родителей результат test-ов тот же.
 
-## 3. Калибровка: `W` всех ответов этой Machine
+## 3. Binding-и Canvas
 
-Code: `src/main/usage/service.ts:223-242` · key lines: 224, 226, 230, 231, 240
+Code: `src/main/usage/service.ts:111-128` · key lines: 115, 119, 121, 124
+
+```ts
+export function canvasBindings(sources: BindingSources): NonNullable<LedgerServiceOptions['bindings']> {
+  return async (project, sessions) => {
+    const signals = new Map<string, SessionBindingSignals>()
+    for (const session of sessions) {
+      const found = await sources.signals(project.root, session)
+      if (found !== null) signals.set(session, { found: true, ...found })
+    }
+    const manual = sources.stored(project.id)
+    const resolved = resolveAgentBindings({ sessionIds: sessions, signals, manual, workflow: await sources.workflow(project.root) })
+    return sessions.flatMap((session) => {
+      const agents = new Set<string | null>([null, ...(signals.get(session)?.subagents ?? []).map((agent) => agent.agentId)])
+      for (const binding of manual) if (binding.sessionId === session && binding.agentId) agents.add(binding.agentId)
+      return [...agents].flatMap((subagent): SessionBinding[] => {
+        const binding = resolved.get(agentKey(session, subagent))
+        return binding === undefined ? [] : [{ session, subagent, target: binding.target }]
+      })
+    })
+  }
+```
+
+- Что делает: для каждой Session ответов и её Subagent-ов находит Binding так же, как Canvas: ручной, launch, иначе
+  сигналы транскрипта (`/ship-ticket`, claim, ветка, worktree, путь Ticket-а в задаче Subagent-а).
+  `resolveAgentBindings` перенесён из `src/renderer/binding/store.ts` в `src/shared/binding/agents.ts`, store
+  реэкспортирует его. Канал (`src/main/ipc/ledger.ts`) даёт источники приложения: `bindingStore`, сигналы через
+  `ClaudeHomeRegistry.transcriptPath` и `BindingSignalReader.session` (у Codex — из его thread), модель workflow
+  через `workflowHub.model`.
+- Почему здесь: замечание (1) ревью — канал не передавал Binding-и; spec, «Срезы»: ответ вне Run-а идёт на Ticket
+  своего Binding-а.
+- Без него: Session, привязанная к Ticket-у на Canvas, и Subagent-ы ручной Wave-ы шли бы в «No Ticket», а раунды
+  вне Run-а всегда были бы «Not by round».
+- Требование: [Готово, когда](../issues/07-service-и-каналы-учёта.md#готово-когда)
+- Риски и пробелы test-ов: test-ы service-а читают сигналы из папки Project-а напрямую, а не через
+  `ClaudeHomeRegistry`; сборка источников в `sharedLedger` test-ом не покрыта (нужен Electron).
+
+## 4. Калибровка: `W` всех ответов этой Machine
+
+Code: `src/main/usage/service.ts:299-317` · key lines: 301, 305, 315
 
 ```ts
     let unreadable = 0
-    const otherSince = scope.kind === 'period' ? Math.min(since ?? Infinity, bounds.start) : since
     const [windowRead, others] = await Promise.all([
       since === null ? Promise.resolve(null) : this.projectTranscripts(root, { kind: 'month', start: iso(since) }, canvas, now, false),
-      otherSince === null
+      since === null
         ? Promise.resolve([])
         : readOtherProjectsUsage(
-            { root, since: iso(otherSince), exclude: this.options.exclude ?? [] },
+            { root, since: iso(since), exclude: this.options.exclude ?? [] },
             { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(root), onUnreadable: () => void unreadable++ },
           ),
     ])
@@ -78,20 +127,20 @@ Code: `src/main/usage/service.ts:223-242` · key lines: 224, 226, 230, 231, 240
 ```
 
 - Что делает: читает ответы Project-а с начала окна и чужие папки (без папок Assistant-а, считая нечитаемые файлы)
-  и отдаёт их с вызовами Assistant-а в `estimateShare`. Для периода чужие папки читаются с более раннего из начала
-  окна и начала периода — они же дают строку «Other Projects on this Machine».
+  и отдаёт их с вызовами Assistant-а в `estimateShare`. Чужие папки читаются один раз, с начала окна; они же дают
+  строку «Other Projects on this Machine» периода.
 - Почему здесь: spec, «Калибровка по текущему 7-дневному окну»: делитель `W` — все ответы этой Machine от начала окна
-  до `receivedAt` и вызовы `usage.json`. Исключение папок Assistant-а и счёт нечитаемых — замечания (c) и (d) ревью
-  Ticket-ов 02–06 из брифа.
+  до `receivedAt` и вызовы `usage.json`; spec, «Чтение транскриптов дорого»: проход по чужим папкам — с начала окна.
+  Исключение папок Assistant-а и счёт нечитаемых — замечания (c) и (d) ревью Ticket-ов 02–06 из брифа.
 - Без него: `k` считался бы только по этому Project-у и был бы завышен; транскрипт Session-а Assistant-а посчитался
   бы дважды (он уже в `usage.json`); пропущенные файлы молча занижали бы `W`.
 - Требование: [Что строить](../issues/07-service-и-каналы-учёта.md#что-строить)
-- Риски и пробелы test-ов: Session-ы Assistant-а идут с `persistSession: false`, так что исключение — страховка;
-  test кладёт туда транскрипт сам. Нечитаемый файл в test-е — папка с именем `.jsonl`, а не файл без прав.
+- Риски и пробелы test-ов: строка «Other Projects on this Machine» периода, начатого раньше окна, не видит ответов
+  чужих папок до начала окна. Session-ы Assistant-а идут с `persistSession: false`, так что исключение — страховка.
 
-## 4. Вызов wake-а — во времени wake-а; срезы и потери Ticket-а
+## 5. Вызов wake-а — во времени wake-а; потери cache по журналу своего Run-а
 
-Code: `src/main/usage/service.ts:245-268` · key lines: 246, 255, 258, 259, 266
+Code: `src/main/usage/service.ts:320-345` · key lines: 321, 326, 340, 344
 
 ```ts
     const wakeTimes = new Map((assistant?.wakes ?? []).map((wake) => [wake.id, wake.at]))
@@ -112,25 +161,58 @@ Code: `src/main/usage/service.ts:245-268` · key lines: 246, 255, 258, 259, 266
     })
 
     // The cache losses of the scope's conversations; a Ticket keeps those of its responses.
-    const marks = (scope.kind === 'run' ? [run!] : runs).flatMap((each) => each.marks)
-    let losses = lossesOf(responses, marks).filter((loss) => loss.record.ts >= bounds.start && loss.record.ts < bounds.end)
+    // A conversation waits for the Limits only in a Run: its Session took one of the Run's Waves (cacheLosses reads
+    // the Journal of the Run it ran in). In the Run's own scope every response is the Run's.
+    const marksFor = (session: string): JournalMark[] => (run !== null ? run.marks : runs.filter((each) => each.sessions.has(session)).flatMap((each) => each.marks))
+    let losses = lossesOf(responses, marksFor).filter((loss) => loss.record.ts >= bounds.start && loss.record.ts < bounds.end)
     if (scope.kind === 'ticket') {
       const place = ledgerPlacer(facts)
       losses = losses.filter((loss) => place(forLedger(loss.record)).ticket === scope.ticket)
     }
 ```
 
-- Что делает: вызов Assistant-а по wake-у кладёт во время wake-а (`countedAt`), как экран Assistant-а; отказ Limits не
-  идёт в срезы, но остаётся для потерь cache; Ticket получает фильтр `ticket`, его потери cache — по тому же
-  размещению `ledgerPlacer`.
-- Почему здесь: замечание (b) брифа — `budget.ts` считал вызов wake-а по времени wake-а, `ledger.ts` — по `call.at`.
-  Почему отказ Limits не считается ответом, не записано; в этом PR — потому что это не вызов модели.
-- Без него: вызов wake-а в 23:59 → 00:05 попадал бы в разные дни на двух экранах.
+- Что делает: вызов Assistant-а по wake-у кладёт во время wake-а (`countedAt`), как экран Assistant-а; отказ Limits
+  не идёт в срезы, но остаётся для потерь cache. Беседа получает строки `limits-hit` и `resumed` только тех Run-ов,
+  чьи Wave-ы шли в её Session; беседа вне Run-ов — никаких. Потери Ticket-а — по тому же размещению `ledgerPlacer`.
+- Почему здесь: `cacheLosses` берёт журнал Run-а, в котором шла беседа (`src/shared/usage/cache-loss.ts:33`);
+  замечание (2) ревью. Время wake-а — замечание (b) брифа.
+- Без него: ручная Session, простоявшая дольше cache во время ожидания Limits любого Run-а, шла бы причиной
+  «ожидание Limits» вместо «простой».
 - Требование: [Готово, когда](../issues/07-service-и-каналы-учёта.md#готово-когда)
 - Риски и пробелы test-ов: `W` берёт фактическое время вызова, а срезы — время wake-а; на границе окна разница —
   минуты.
 
-## 5. Фильтр Ticket-а в срезах
+## 6. Оценка Run-а и «Not counted»
+
+Code: `src/main/usage/service.ts:347-361` · key lines: 351, 361
+
+```ts
+    const share = shareOf(estimate, ledger.total.weight)
+    const actual = run?.journal.actual ?? null
+    // The estimate is of the Run's Claude responses on this Machine: a Run of another Vendor has none to weigh, and an
+    // `actual` that counted only some of its Waves is not the whole Run the estimate is of.
+    const comparable = run !== null && (run.journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR && actual !== null && actual.counted >= actual.waves
+    return {
+      projectId,
+      scope,
+      now: iso(now),
+      period: bounds,
+      ledger,
+      cacheLosses: lossSummary(losses),
+      calibration: calibrationOf(estimate, unreadable),
+      share,
+      run: run === null ? null : { actual, estimate: comparable ? share : null, notCounted: comparable && share !== null ? actual!.share - share.share : null },
+```
+
+- Что делает: для Run-а Claude, у которого `actual` посчитал все Wave-ы, отдаёт оценку `k × вес` и «Not counted» =
+  `actual` минус оценка; для Run-а Codex и для частично посчитанного Run-а оба поля — null, `actual` остаётся.
+- Почему здесь: замечание (3) ревью: у Codex веса нет, и «Not counted» был бы всей долей Run-а; при
+  `counted < waves` часть Run-а сравнивалась бы с целым.
+- Без него: Run Codex показывал бы «Not counted» = вся его доля, частичный Run — ложный разрыв.
+- Требование: [Готово, когда](../issues/07-service-и-каналы-учёта.md#готово-когда)
+- Риски и пробелы test-ов: not recorded.
+
+## 7. Фильтр Ticket-а в срезах
 
 Code: `src/shared/usage/ledger.ts:443-447` · key lines: 446
 
@@ -149,7 +231,7 @@ Code: `src/shared/usage/ledger.ts:443-447` · key lines: 446
 - Требование: [Что строить](../issues/07-service-и-каналы-учёта.md#что-строить)
 - Риски и пробелы test-ов: not recorded.
 
-## 6. Живые ответы Codex с папкой Session-а
+## 8. Живые ответы Codex с папкой Session-а
 
 Code: `src/main/vendors/codex/session.ts:1046-1053` · key lines: 1046, 1052
 
@@ -165,37 +247,36 @@ Code: `src/main/vendors/codex/session.ts:1046-1053` · key lines: 1046, 1052
 ```
 
 - Что делает: каждый ответ Session-а Codex уходит в `appLiveUsage` вместе с папкой, где Session начата; service берёт
-  ответы Session-ов в корне Project-а или под ним.
+  ответы Session-ов в корне Project-а или под ним и сливает записи с одним id (`mergeById`).
 - Почему здесь: замечание (a) брифа — `session.ts` не передавал `onUsage`. История Codex — суммы без времени, поэтому
   живые записи — единственный источник ответов Codex.
 - Без него: Codex в учёте не появился бы вовсе.
 - Требование: [Что строить](../issues/07-service-и-каналы-учёта.md#что-строить)
-- Риски и пробелы test-ов: записи живут в памяти неделю и день; ход, прошедший при закрытом worfy, в срезы не
-  попадает.
+- Риски и пробелы test-ов: записи живут в памяти 8 дней; ход, прошедший при закрытом worfy, в срезы не попадает.
 
-## 7. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - `src/preload/index.ts` и `src/main/ipc/index.ts`: handler-ы находятся сами (`import.meta.glob`), bridge preload
   общий.
-- Binding-и Canvas приложение не передаёт; событие `mcp` (смена tools) service не читает.
+- Событие `mcp` (смена tools) service не читает.
 - `limits.json` и `usage.json` читаются без `LimitsTracker` и `AssistantUsageLedger`: те откладывают файл, который не
   разбирается, а учёт ничего не пишет.
 
-## 8. Как проверено
+## 10. Как проверено
 
-- `pnpm test test/contract/usage-service.test.ts` без `service.ts` — красный (import); с ним — 11 из 11, exit 0, и в
-  часовых поясах UTC, UTC−8, UTC−12, UTC+14.
-- Unit и contract test-ы затронутых модулей (29 файлов) — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0.
+- `pnpm test test/contract/usage-service.test.ts` без `service.ts` — красный (import); с ним — 22 из 22, exit 0, и в
+  часовых поясах UTC, UTC−8, UTC−12, UTC+14. 8 test-ов раунда 2 красные на service раунда 1.
+- Unit и contract test-ы затронутых модулей (39 файлов) — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0.
 - gate fast — exit 0, `[gate] green`.
 
 ## Проверить себя
 
 1. Почему транскрипт в папке Session-а Assistant-а не должен попасть в `W`?
    - Ответ: те же вызовы уже есть в `usage.json` с их `costUsd`, и `W` посчитал бы их дважды.
-   - Строки: `src/main/usage/service.ts:230`, `src/main/usage/service.ts:240`
-2. Почему чужие папки для периода читаются не с начала окна?
-   - Ответ: они дают и строку «Other Projects on this Machine» периода, а период может начаться раньше окна.
-   - Строки: `src/main/usage/service.ts:224`, `src/main/usage/service.ts:258`
-3. В какой день попадёт вызов wake-а, начатого в 23:59 и закончившегося в 00:05?
-   - Ответ: в день wake-а: срезы берут время wake-а через `countedAt`.
-   - Строки: `src/main/usage/service.ts:246`
+   - Строки: `src/main/usage/service.ts:305`, `src/main/usage/service.ts:315`
+2. Почему ручная Session во время ожидания Limits Run-а получает причину «простой», а не «ожидание Limits»?
+   - Ответ: строки журнала идут только беседам Session-ов, в которые шли Wave-ы этого Run-а.
+   - Строки: `src/main/usage/service.ts:340`
+3. Почему у Run-а Codex нет «Not counted»?
+   - Ответ: у ответов Codex нет веса, оценка была бы 0, и «Not counted» стал бы всей долей Run-а.
+   - Строки: `src/main/usage/service.ts:351`, `src/main/usage/service.ts:361`
