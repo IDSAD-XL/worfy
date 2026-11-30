@@ -62,7 +62,8 @@ Autopilot; Q19: две ветки worfy); «Решения по реализац
   команды `seed` задачи, runner через `docker exec … node` пишет Ticket `.scratch/eval/issues/01-task.md` (текст —
   prompt задачи, в «Done when» — команда test-ов), регистрирует рабочую папку `/eval/home/cwd` вызовом
   `/eval/plugin/bin/project-connect --no-qmd` и спрашивает `bin/profile -C /eval/home/cwd --field workflow.finish`.
-  Сбой любого из трёх шагов — run со статусом `error` до вызова `claude`. Prompt run-а —
+  Сбой любого из трёх шагов — run со статусом `infra` до вызова `claude` (ревью, раунд 1): runner останавливается
+  с exit 1, run повторяется на `--resume`; сбой `seed` задачи остаётся `error`. Prompt run-а —
   `/worfy:epic-wave tickets 01 of epic eval`, ответа на вопрос нет.
 - Profile проекта `eval-task` (`autopilotDraft` в `scripts/eval-pilot/lib.mjs`): Full mode, `parallel: single`,
   `workflow.finish: local-green`, `commands.test` и `commands.verify` — команда test-ов задачи. Состояние Harness —
