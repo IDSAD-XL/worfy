@@ -58,8 +58,8 @@ Code: `src/main/usage/service.ts:265-294` · key lines: 267, 282, 291, 294
 - Без него: `/ship-ticket` или Wave, запущенные руками, давали бы Ticket-у 0 ответов; каждый период читал бы
   транскрипты всех Run-ов, начатых до его конца.
 - Требование: [Что строить](../issues/07-service-и-каналы-учёта.md#что-строить)
-- Риски и пробелы test-ов: отдельного test-а на `withWaveParents` в учёте нет: ответ Wave-а Run-а сначала размещает
-  сам Run, и без родителей результат test-ов тот же.
+- Риски и пробелы test-ов: Wave как родитель виден только там, где Run не разместил ответ сам: test берёт Subagent,
+  начатый в Wave-е и ответивший после остановки Run-а. Без родителей или без фактов Run-а этот test красный.
 
 ## 3. Binding-и Canvas
 
@@ -184,14 +184,16 @@ Code: `src/main/usage/service.ts:320-345` · key lines: 321, 326, 340, 344
 
 ## 6. Оценка Run-а и «Not counted»
 
-Code: `src/main/usage/service.ts:347-361` · key lines: 351, 361
+Code: `src/main/usage/service.ts:347-363` · key lines: 352, 353, 363
 
 ```ts
     const share = shareOf(estimate, ledger.total.weight)
     const actual = run?.journal.actual ?? null
-    // The estimate is of the Run's Claude responses on this Machine: a Run of another Vendor has none to weigh, and an
-    // `actual` that counted only some of its Waves is not the whole Run the estimate is of.
-    const comparable = run !== null && (run.journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR && actual !== null && actual.counted >= actual.waves
+    // The estimate is of the Run's Claude responses on this Machine: a Run of another Vendor has none to weigh. «Not
+    // counted» compares it with an `actual` that counted all the Run's Waves; a Run in progress has no `actual` yet.
+    const claudeRun = run !== null && (run.journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
+    const runEstimate = claudeRun ? share : null
+    const whole = actual !== null && actual.counted >= actual.waves
     return {
       projectId,
       scope,
@@ -201,14 +203,16 @@ Code: `src/main/usage/service.ts:347-361` · key lines: 351, 361
       cacheLosses: lossSummary(losses),
       calibration: calibrationOf(estimate, unreadable),
       share,
-      run: run === null ? null : { actual, estimate: comparable ? share : null, notCounted: comparable && share !== null ? actual!.share - share.share : null },
+      run: run === null ? null : { actual, estimate: runEstimate, notCounted: whole && runEstimate !== null ? actual.share - runEstimate.share : null },
 ```
 
-- Что делает: для Run-а Claude, у которого `actual` посчитал все Wave-ы, отдаёт оценку `k × вес` и «Not counted» =
-  `actual` минус оценка; для Run-а Codex и для частично посчитанного Run-а оба поля — null, `actual` остаётся.
-- Почему здесь: замечание (3) ревью: у Codex веса нет, и «Not counted» был бы всей долей Run-а; при
-  `counted < waves` часть Run-а сравнивалась бы с целым.
-- Без него: Run Codex показывал бы «Not counted» = вся его доля, частичный Run — ложный разрыв.
+- Что делает: Run Claude всегда получает оценку `k × вес`, пока оценка есть; «Not counted» = `actual` минус оценка —
+  только когда `actual` есть и посчитал все Wave-ы. У Run-а Codex оба поля — null, `actual` остаётся.
+- Почему здесь: замечание (3) ревью раунда 1: у Codex веса нет, и «Not counted» был бы всей долей Run-а; при
+  `counted < waves` часть Run-а сравнивалась бы с целым. Ревью раунда 2: оценка нужна и Run-у в работе, без
+  `run-stopped` (`src/shared/ipc/ledger.ts:106`).
+- Без него: Run Codex показывал бы «Not counted» = вся его доля, частичный Run — ложный разрыв, а Run в работе —
+  не имел бы оценки.
 - Требование: [Готово, когда](../issues/07-service-и-каналы-учёта.md#готово-когда)
 - Риски и пробелы test-ов: not recorded.
 
@@ -264,8 +268,10 @@ Code: `src/main/vendors/codex/session.ts:1046-1053` · key lines: 1046, 1052
 
 ## 10. Как проверено
 
-- `pnpm test test/contract/usage-service.test.ts` без `service.ts` — красный (import); с ним — 22 из 22, exit 0, и в
-  часовых поясах UTC, UTC−8, UTC−12, UTC+14. 8 test-ов раунда 2 красные на service раунда 1.
+- `pnpm test test/contract/usage-service.test.ts` без `service.ts` — красный (import); с ним — 25 из 25, exit 0, и в
+  часовых поясах UTC, UTC−8, UTC−12, UTC+14. 8 test-ов раунда 2 красные на service раунда 1; 2 test-а раунда 3
+  (Run без `run-stopped`, частичный Run) красные на service раунда 2. Мутанты «без Wave-родителей», «без фактов
+  Run-а», «без Subagent-ов с ручным Binding-ом» и «хранение 7 дней» убиты.
 - Unit и contract test-ы затронутых модулей (39 файлов) — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0.
 - gate fast — exit 0, `[gate] green`.
 
@@ -279,4 +285,4 @@ Code: `src/main/vendors/codex/session.ts:1046-1053` · key lines: 1046, 1052
    - Строки: `src/main/usage/service.ts:340`
 3. Почему у Run-а Codex нет «Not counted»?
    - Ответ: у ответов Codex нет веса, оценка была бы 0, и «Not counted» стал бы всей долей Run-а.
-   - Строки: `src/main/usage/service.ts:351`, `src/main/usage/service.ts:361`
+   - Строки: `src/main/usage/service.ts:352`, `src/main/usage/service.ts:363`

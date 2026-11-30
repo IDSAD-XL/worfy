@@ -52,15 +52,19 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реал
       test).
   - evidence: test-run pass · `pnpm test test/contract/usage-service.test.ts` exit 0 (red before the service: the import failed) · mac - · 20b1f39d8
   - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0, 22/22 (Bindings, hand Wave, per-Run marks; 8 new tests red on round 1) · mac - · 14b5afbd1
+  - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0, 25/25 (Wave parent, hand-bound Codex Subagent, 8-day keep) · mac - · bd914d753
 - [ ] Вызовы Assistant-а из `usage.json` — роль Assistant; Run — `actual` журнала и «Not counted».
   - evidence: test-run pass · `pnpm test test/contract/usage-service.test.ts test/unit/usage-ledger.test.ts test/unit/assistant-usage-ledger.test.ts` exit 0 · mac - · 20b1f39d8
   - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (Codex Run and partly counted Run: estimate and Not counted null) · mac - · 14b5afbd1
+  - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (Claude Run without run-stopped keeps its estimate; Codex Run none; Not counted only with a whole actual) · mac - · bd914d753
 - [ ] Учёт ничего не пишет на диск (contract test).
   - evidence: test-run pass · `pnpm test test/contract/usage-service.test.ts` exit 0 (data folder and Claude home unchanged) · mac - · 20b1f39d8
   - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (data folder and Claude home unchanged) · mac - · 14b5afbd1
+  - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (data folder and Claude home unchanged) · mac - · bd914d753
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 20b1f39d8
   - evidence: gate pass · gate fast exit 0 · mac - · 14b5afbd1
+  - evidence: gate pass · gate fast exit 0 · mac - · bd914d753
 
 ## Итог
 
@@ -102,7 +106,8 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реал
   Session, привязанная к Ticket-у без Run-а, и Subagent-ы ручной Wave-ы (путь Ticket-а в задаче) теперь на своём
   Ticket-е, с раундом «rework · rejected» после REJECTED verifier-а. (2) Строки `limits-hit`/`resumed` идут только
   беседам Session-ов, в которые шли Wave-ы этого Run-а; ручная Session в ту же паузу — «простой». (3) Для Run-а
-  Codex и для Run-а с `counted < waves` оценка и «Not counted» — null. (4) Run вне периода отбрасывается по датам
+  Codex оценка и «Not counted» — null; для Run-а Claude без `actual` (в работе) или с `counted < waves` оценка есть,
+  «Not counted» — null (уточнено в раунде 3: раунд 2 снимал оценку и у Run-а в работе). (4) Run вне периода отбрасывается по датам
   журнала до чтения транскриптов; журнал держится в памяти отдельно от транскриптов. (5) Живые записи Codex
   сливаются по id (`mergeById`); чужие папки читаются с начала окна. Фильтр живых записей по времени Run-а убран:
   `buildLedger` и потери cache и так берут только время Run-а (мутант был эквивалентным).
@@ -110,7 +115,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реал
 - **Красный test сначала.** `test/contract/usage-service.test.ts` без `service.ts` — красный (import не находит
   модуль). Раунд 2: 8 новых test-ов красные на service раунда 1 (Binding-и, ручная Wave, ожидание Limits, Codex
   Run, частичный Run, старый Run, чужие папки, двойная запись Codex); test 8 дней хранения убивает мутант 7 дней.
-  С service-ом — 22 из 22, exit 0, и в часовых поясах UTC, UTC−8, UTC−12 и UTC+14.
+  Раунд 3: test-ы Run-а без `run-stopped` и частичного Run-а красные на service раунда 2; новые test-ы убивают
+  мутанты «без Wave-родителей», «без фактов Run-а» (Subagent, начатый в Wave-е, отвечает после остановки Run-а),
+  «без Subagent-ов с ручным Binding-ом» (Subagent Codex без транскрипта) и «хранение 7 дней». С service-ом — 25 из
+  25, exit 0, и в часовых поясах UTC, UTC−8, UTC−12 и UTC+14.
 - **Проверки.** `pnpm lint`, `pnpm typecheck` — exit 0; unit и contract test-ы затронутых модулей (39 файлов: usage,
   Codex, IPC, link-access, Work track, Flight Recorder, Binding-и, бюджет Assistant-а) — exit 0; gate fast — exit 0,
   `[gate] green`.
