@@ -49,6 +49,7 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
 - [ ] Записи Quarantine для каждого упавшего test-а четырёх файлов проходят пределы: `pnpm test --
       test/unit/quarantine.test.ts` exit 0; таблица в «Итог»: test, платформа, число падений, run-ы.
   - evidence: test-run pass · `pnpm test -- test/unit/quarantine.test.ts` exit 0 · mac - · 0b55340bba3c4f3f1ef4490b7e13c13d08cd6ebd
+  - evidence: test-run pass · `pnpm test -- test/unit/quarantine.test.ts` exit 0 · mac - · 723abcb382e83fefcd1629dd5d8f44b15ff2de0b
 - [ ] Для каждой записи — причина в «Итог» и исправление: vitest-test — 20 повторов подряд зелёные локально
       (`WORFY_QUARANTINE=only`, цикл с exit code каждого) и под нагрузкой полного `pnpm test`; e2e-test — зелёный на
       CI этого PR в каждом shard-е, где он идёт (локальный e2e запрещён владельцем).
@@ -170,3 +171,66 @@ Integration уничтожается показанным (`src/main/integration
 [worfy-polish 184](../../worfy-polish/issues/184-окно-входа-integration-роняет-main-при-destroy.md); `oauth.ts` в этом
 PR не правится. Причина та же, что нашёл worfy-polish 112: `hide` после `destroy()` на macOS.
 
+
+### PR 3 — причина autopilot-faults (2026-11-30)
+
+**Причина найдена: test заканчивался раньше своего тела.** Доказательство — trace самого test-а (`test.trace` из
+`trace.zip`) упавшей попытки `autopilot-faults.spec.ts:86` в артефакте `e2e-results-1-1` PR run-а 45751645917 (job
+139680815986). По времени: poll журнала зелёный (107655 ms), SIGKILL (107657–107682), `Stop tracing` из
+`saveArtifacts` (`test/e2e/helpers.ts:215`) начат в 107682. В 107692 приходит ошибка
+`ENOENT … playwright-artifacts-…/<hash>.trace` без стека, и **сразу начинается `afterEach`**, хотя `Stop tracing` ещё
+идёт (кончится в 107695 с «Target page, context or browser has been closed»). Рядом в stderr —
+`PromiseRejectionHandledWarning`. Потом тело test-а продолжается и падает на `:65`: `afterEach` уже удалил `scratch`,
+а с ним журнал. Log job-а 141167253913 (второй test, `:159`) показывает то же: ENOENT (`stat … .trace`), та же
+строка предупреждения и TypeError.
+
+Цепочка по коду Playwright 1.63:
+1. Playwright запускает Electron с временной папкой artifacts (`playwright-artifacts-*` в `os.tmpdir()`), в ней
+   живой trace. Когда процесс app закрывается, `launchProcess` удаляет эту папку (`removeFolders(tempDirectories)`).
+2. `tracing.stop({ path })` на убитом app в редкий момент ещё получает список файлов trace. Его zip
+   (`localUtils.zip`) создаёт promise до `await`-ов mkdir и записи stack-ов. yazl ловит ENOENT на файле, который
+   удаление только что забрало, и отклоняет этот promise, пока на него никто не ждёт: это unhandled rejection.
+3. Worker Playwright (`process.on('unhandledRejection')` → `unhandledError` → `_stop()`) засчитывает её как падение
+   текущего test-а и прерывает его: hooks идут сразу, тело test-а ещё работает.
+4. `afterEach` спецификации удаляет `scratch` (там `WORFY_DATA_DIR` мира), тело читает `journals()` — пусто.
+
+ENOENT Playwright и пропажа журнала — одно событие: первое — причина, второе — следствие. Гипотеза об «уборке
+temp-папки» снята: кроме своей папки artifacts, Playwright ничего не удаляет, а журнал удаляет `afterEach`
+самого test-а.
+
+**Исправление.** `close()` из `launchApp` не снимает ни trace, ни screenshot у app, чей процесс уже вышел
+(`hasExited` и `artifactsToSave`, `test/e2e/end-app.ts`). Такой trace уже удалён вместе с папкой artifacts, так что сохранять нечего;
+в зелёных попытках `tracing.stop` тут тоже падал («Target … closed»), и его поглощал `within`. Исправление
+действует для всех `close()` после выхода процесса app: `session-restart.spec.ts:131` (после SIGKILL) и
+`autopilot-quit.spec.ts:64` (app вышел сам) тоже его получают. Timeout-ы не тронуты, retry не добавлен. Обе записи Quarantine удалены, `quarantined(...)` заменены на
+`test(...)`.
+
+**Красный test первым:** `test/contract/e2e-end-app.test.ts`, `describe('hasExited')`, два случая.
+До `hasExited` — `pnpm test -- test/contract/e2e-end-app.test.ts` exit 1 («hasExited is not a function» ×2,
+8 passed). После — exit 0. Сам flaky test локально не запускался (локальный e2e запрещён владельцем).
+
+**Что доказывает CI этого PR.** Зелёный `macos-e2e` этого PR причину **не доказывает**. Test падал примерно 4 раза
+на 368 job-ов macOS e2e, около одного раза на 100 job-ов, и один зелёный run не отличает «исправлено» от
+«не исправлено». Он показывает только, что test-ы снова идут и что исправление ничего не сломало. Причину
+доказывает пункт 3 «Готово, когда»: 0 падений этих test-ов в push run-ах на `main` за 14 дней после снятия записей.
+
+**Review round 1 (PR #2451).**
+- Решение «что сохранить при close()» вынесено в чистую функцию `artifactsToSave({ windowGone, exited, tracing })`
+  рядом с `hasExited` (`test/e2e/end-app.ts`), и `close()` из `launchApp` берёт его оттуда. Контрактный test
+  `describe('artifactsToSave')` в `test/contract/e2e-end-app.test.ts`: у вышедшего процесса нет ни `tracing.stop`,
+  ни screenshot; у живого app с окном есть оба; у живого app без окна есть только trace; trace, который не
+  запускали, не останавливается; плюс случай с настоящим `endApp`. Mutant-ы, каждый в копии файла (после прогона
+  файл восстановлен из копии): `exited` не учитывается вовсе — exit 1, 2 failed; не учитывается только для
+  screenshot — exit 1, 1 failed; только для trace — exit 1, 2 failed.
+- Windows (`child` — это cmd.exe над app): screenshot по живому pid app не делал, это осознанная уступка. Довод
+  round 1 («Playwright освобождает context вместе с app, и screenshot не снять») был неверен, review round 2 его
+  поправил. Выход cmd.exe освобождает только dispatcher `ElectronApplication`
+  (`playwright-core` 1.63, `coreBundle.js:44302`, `:55563-55566`). Родитель dispatcher-а context — scope
+  (`:55557`), страница — потомок context, а CDP-соединение живёт, пока жив Electron. Значит, если Electron
+  переживёт cmd.exe (kill его не задел), окно может быть живым, а screenshot его всё равно не будет сделан: для
+  screenshot и trace решает один выход `hasExited(child)`. Trace там тоже уже удалён: папка artifacts уходит вместе
+  с cmd.exe. Такой app и так покажет проверка самого kill: `endApp` отклоняется, если процесс app пережил SIGKILL.
+  Связывать screenshot с pid app на win32 не стал: понадобились бы ожидание pid внутри `close()`, ветка по
+  платформе и свой test ради редкого случая.
+
+Log-ов на разбор в PR 3: 1 log job-а (141167253913) и 2 артефакта run-а 45751645917 из разрешённых 30.

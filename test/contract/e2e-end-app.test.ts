@@ -4,7 +4,7 @@
 // shape, so the case is checked here on macOS and Linux too.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { endApp, exited, killThenClean, running } from '../e2e/end-app'
+import { artifactsToSave, endApp, exited, hasExited, killThenClean, running } from '../e2e/end-app'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
@@ -134,6 +134,60 @@ describe('endApp', () => {
 
     expect(trees).toEqual([child.pid])
     await exited(child)
+  })
+})
+
+// launchApp's close (test/e2e/helpers.ts) saves no trace of an app whose process has exited: Playwright removes the
+// launch's artifacts folder, the live trace in it, as that process closes, and a trace stopped then raced the removal
+// into an unhandled rejection that ended the test early (worfy-dev-speed 09, autopilot-faults.spec.ts).
+describe('hasExited', () => {
+  it('is false while the process runs and true at once after endApp', async () => {
+    const child = app()
+    await new Promise((done) => child.once('spawn', done))
+    expect(hasExited(child)).toBe(false)
+
+    await endApp(child, child.pid)
+
+    expect(hasExited(child)).toBe(true)
+  })
+
+  it('is true for a process that exited by itself, once exited() resolves', async () => {
+    const child = spawn(scriptNode(), ['-e', 'process.exit(3)'], { stdio: 'ignore' })
+    started.push(child)
+
+    await exited(child)
+
+    expect(hasExited(child)).toBe(true)
+    expect(child.exitCode).toBe(3)
+  })
+})
+
+describe('artifactsToSave', () => {
+  it('saves nothing of an app whose process has exited: no tracing.stop, no screenshot', () => {
+    expect(artifactsToSave({ windowGone: false, exited: true, tracing: true })).toEqual({ screenshot: false, stopTracing: false })
+    expect(artifactsToSave({ windowGone: true, exited: true, tracing: true })).toEqual({ screenshot: false, stopTracing: false })
+  })
+
+  it('saves the screenshot and the trace of a live app with its window', () => {
+    expect(artifactsToSave({ windowGone: false, exited: false, tracing: true })).toEqual({ screenshot: true, stopTracing: true })
+  })
+
+  it('keeps the trace of a live app whose window is gone, without a screenshot', () => {
+    expect(artifactsToSave({ windowGone: true, exited: false, tracing: true })).toEqual({ screenshot: false, stopTracing: true })
+  })
+
+  it('stops no trace the launch never started', () => {
+    expect(artifactsToSave({ windowGone: false, exited: false, tracing: false })).toEqual({ screenshot: true, stopTracing: false })
+  })
+
+  it('decides from the process of a real kill: after endApp nothing is saved', async () => {
+    const child = app()
+    await new Promise((done) => child.once('spawn', done))
+    expect(artifactsToSave({ windowGone: false, exited: hasExited(child), tracing: true })).toEqual({ screenshot: true, stopTracing: true })
+
+    await endApp(child, child.pid)
+
+    expect(artifactsToSave({ windowGone: true, exited: hasExited(child), tracing: true })).toEqual({ screenshot: false, stopTracing: false })
   })
 })
 

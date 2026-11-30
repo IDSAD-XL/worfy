@@ -8,7 +8,7 @@ import { _electron, expect, type ElectronApplication, type Locator, type Page } 
 import type { Reporter, TestCase, TestResult } from '@playwright/test/reporter'
 import { MIN_SIZE } from '../../src/shared/window/bounds'
 import { checkTargets, listProblems, overlaps, passOf, passProblems, translateOf, type BoxPass, type ListRule, type Rect } from './box-checks'
-import { endApp, exited, killThenClean } from './end-app'
+import { artifactsToSave, endApp, exited, hasExited, killThenClean } from './end-app'
 import { SHOW_POLL_MS, waitForFirstWindowShown } from './first-window-shown'
 import { launchEnv } from './launch-env'
 import { installStallProbe, installWatchCounter, reportStalls, STALL_PROBE, startAppTrace, watchCall } from './app-stall'
@@ -147,6 +147,7 @@ export interface LaunchedApp {
    * directories. A quit that hangs is ended with SIGKILL and reported as a failure of the test.
    * With `windowGone` (the test destroyed the window, or it stopped answering) no screenshot of it is
    * taken, the quit gets GONE_QUIT_TIMEOUT_MS, and the kill after it is expected, not a failure.
+   * An app whose process has already exited (the test killed it) leaves neither a screenshot nor a trace.
    */
   close: (options?: CloseOptions) => Promise<void>
 }
@@ -380,7 +381,9 @@ export async function launchApp(options: LaunchOptions = {}): Promise<LaunchedAp
       claudeHome,
       close: async (closeOptions = {}) => {
         const gone = closeOptions.windowGone === true
-        await saveArtifacts(app, gone ? null : window, tracing)
+        // Nothing of an app whose process has exited: its trace is gone with Playwright's artifacts folder (artifactsToSave).
+        const save = artifactsToSave({ windowGone: gone, exited: hasExited(child), tracing })
+        await saveArtifacts(app, save.screenshot ? window : null, save.stopTracing)
         // Once the window is gone, a quit that fails is ended by the kill too, as one that hangs.
         const quit = app.close().then(() => 'closed' as const, (error: unknown) => (gone ? ('timeout' as const) : Promise.reject(error)))
         const closed = await Promise.race([quit, timeout(gone ? GONE_QUIT_TIMEOUT_MS : QUIT_TIMEOUT_MS)])

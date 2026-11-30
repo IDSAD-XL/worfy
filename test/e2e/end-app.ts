@@ -8,9 +8,42 @@ import { ms } from '../time-scale'
  */
 const GONE_TIMEOUT_MS = ms(10_000)
 
+/** Whether `child` has exited: its 'exit' has come, as endApp and exited wait for. */
+export function hasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null
+}
+
+/** What close() of launchApp (helpers.ts) saves before it quits the app. */
+export interface ArtifactsToSave {
+  /** A screenshot of the window. */
+  screenshot: boolean
+  /** The app's trace: tracing.stop with a path. */
+  stopTracing: boolean
+}
+
+/**
+ * What close() saves, from the state of the launch. `windowGone`: the caller says the window is gone. `exited`:
+ * hasExited of the process Playwright started. `tracing`: the launch started a trace.
+ *
+ * An app whose process has exited (the test killed it, or it ended by itself) leaves nothing to save. Playwright
+ * removes the launch's artifacts folder, the live trace in it, as that process closes; on macOS and Linux that
+ * process is the app, so its window is gone too. Stopping the trace then raced the removal: Playwright's zip of the
+ * trace failed on a file the removal had just taken, before anything waited on that zip, and the Playwright worker
+ * counts such an unhandled rejection as the test's failure and runs afterEach at once, while the test body still
+ * runs. autopilot-faults.spec.ts lost its scratch folder, the run journal in it, that way (worfy-dev-speed 09).
+ *
+ * The trade-off on Windows: the started process is cmd.exe over the app. If Electron outlives cmd.exe (a kill that
+ * missed it), its window may still be live and Playwright's context still open, but no screenshot of it is taken:
+ * the exit of the started process decides for both. The trace is gone there as well (the artifacts folder goes with
+ * cmd.exe), and such an app is reported by the kill's own check (endApp), not by a screenshot.
+ */
+export function artifactsToSave(state: { windowGone: boolean; exited: boolean; tracing: boolean }): ArtifactsToSave {
+  return { screenshot: !state.windowGone && !state.exited, stopTracing: state.tracing && !state.exited }
+}
+
 /** Resolves once `child` has exited; at once when it already has. */
 export function exited(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+  if (hasExited(child)) return Promise.resolve()
   return new Promise((done) => child.once('exit', () => done()))
 }
 
