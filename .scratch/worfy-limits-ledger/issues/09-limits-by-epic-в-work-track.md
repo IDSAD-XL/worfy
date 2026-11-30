@@ -1,7 +1,8 @@
 # 09: «Limits by Epic» в Work track
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T14:08Z
+Branch: worfy-limits-ledger/09
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», «Где это видно», 2; «Как пользователь этим пользуется», шаги
 1–3; «Экран»; «Решения по реализации» («Run history и Work track»); «Решения по test-ам», Seam 3; «Риски» («Прошлые

@@ -3,17 +3,32 @@
 // up to three columns, the Epics past six as «+N»; then «of work in total», «PRs merged», «Autopilot Runs» and
 // «no-data gaps» with its hint. The numbers are main's summary of the answer (src/shared/work-track/summary.ts):
 // hours are the union of the work, so parallel Subagents count once.
+//
+// Beside the hours, «Limits by Epic · estimate from tokens» (Epic worfy-limits-ledger, ticket 09; spec «Screen»): the
+// share of the week each Epic of the Project took in the period, by the ledger of the period (store.ts), the work of
+// no Epic «—» last as with the hours, and the period's total «≈41% of the week · cache losses ≈6%». The total is this
+// Project's: the other Projects of this Machine are a row of the ledger but no Epic of this one, so they show in the
+// total's tooltip and in the panel. Without an estimate the bars carry tokens and the total says «not enough data
+// yet», its tooltip why. A click on the total opens the period's panel (LimitsPanel.tsx) under the row.
+import { useCallback, useState, type ReactNode } from 'react'
+import type { LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
+import { NO_EPIC, OTHER_PROJECTS } from '../../shared/usage/ledger'
 import { WORK_SOURCE_LABELS } from '../../shared/work-track/facts'
-import { hoursText } from './store'
+import { NO_EPIC as NO_EPIC_NAME } from '../../shared/work-track/lanes'
+import { LimitsPanel } from './LimitsPanel'
+import { hoursText, notEnoughText, percentText, shareOfWeight, spreadText, tokensText, useWorkTrack } from './store'
 
 /** The Epics with a bar of their own: three columns of two rows. */
 const SHOWN_EPICS = 6
+/** The Epics with a bar of their own among the Limits: two columns of two rows. */
+const SHOWN_LIMITS = 4
 /** The width of the longest Epic's bar, in pixels. */
 const BAR_PX = 56
 
 const TOTAL_TIP = 'Turns, Subagents and Waves, each moment once: work done in parallel counts once'
 const GAPS_TIP = 'Parts of the period where a source has no data. Hover a hatched area to see the source and why.'
+const LIMITS_TIP = "Estimate from tokens at this window's rate; work outside this Machine is not counted. Click for where the Limits went."
 
 function Kpi({ value, words, testId, title }: { value: string; words: string; testId: string; title?: string }) {
   return (
@@ -26,42 +41,133 @@ function Kpi({ value, words, testId, title }: { value: string; words: string; te
   )
 }
 
-export function SummaryRow({ summary }: { summary: WorkTrackView['summary'] }) {
-  const shown = summary.byEpic.slice(0, SHOWN_EPICS)
-  const rest = summary.byEpic.slice(SHOWN_EPICS)
-  const most = Math.max(1, ...shown.map((epic) => epic.ms))
-  const gapsTip = [GAPS_TIP, ...summary.gaps.map((gap) => `${WORK_SOURCE_LABELS[gap.source]}: ${gap.why.join(' ')}`)].join('\n')
+interface EpicLimits {
+  epic: string
+  weight: number
+  tokens: number
+}
+
+/** The Epics of the Project in the ledger of the period, the heaviest first, the work of no Epic last as «—». */
+function limitsByEpic(limits: LedgerView): EpicLimits[] {
+  const rows = limits.ledger.epics.filter((row) => row.key !== OTHER_PROJECTS.key)
+  const of = (epic: string, row: (typeof rows)[number]): EpicLimits => ({ epic, weight: row.weight, tokens: row.tokens })
+  return [...rows.filter((row) => row.key !== NO_EPIC.key).map((row) => of(row.label, row)), ...rows.filter((row) => row.key === NO_EPIC.key).map((row) => of(NO_EPIC_NAME, row))]
+}
+
+/** The period's total: this Project's share and its cache losses, or its tokens without an estimate. */
+function totalOf(limits: LedgerView): { value: string; words: string; title: string } {
+  const { calibration } = limits
+  const others = limits.ledger.epics.find((row) => row.key === OTHER_PROJECTS.key)
+  const weight = Math.max(0, limits.ledger.total.weight - (others?.weight ?? 0))
+  const tokens = Math.max(0, limits.ledger.total.tokens - (others?.tokens ?? 0))
+  if (!calibration.estimate) return { value: `${tokensText(tokens)} tokens`, words: 'not enough data yet', title: notEnoughText(calibration) }
+  const share = shareOfWeight(calibration, weight)!
+  const losses = shareOfWeight(calibration, limits.cacheLosses.total.cost)!
+  const elsewhere = others === undefined ? '' : `\nOther Projects on this Machine ${percentText(shareOfWeight(calibration, others.weight)!.share)} more, in the panel.`
+  return {
+    value: percentText(share.share),
+    words: `of the week · cache losses ${percentText(losses.share)}`,
+    title: `This Project's share of the 7-day window in this period, ${spreadText(share)}.${elsewhere}\n${LIMITS_TIP}`,
+  }
+}
+
+function LimitsByEpic({ limits, open }: { limits: LedgerView; open: () => void }) {
+  const epics = limitsByEpic(limits)
+  const shown = epics.slice(0, SHOWN_LIMITS)
+  const rest = epics.slice(SHOWN_LIMITS)
+  const most = Math.max(Number.MIN_VALUE, ...shown.map((epic) => epic.weight))
+  const valueOf = (epic: EpicLimits): string => {
+    const share = shareOfWeight(limits.calibration, epic.weight)
+    return share === null ? `${tokensText(epic.tokens)} tok` : percentText(share.share)
+  }
+  const total = totalOf(limits)
   return (
-    <section className="w-wt-summary" data-testid="work-track-summary" aria-label="Summary of the period">
+    <>
       <div className="w-wt-summary__epics">
         <h3 className="w-wt-summary__title">
-          Hours by Epic
+          Limits by Epic · estimate from tokens
           {rest.length > 0 ? (
-            <span className="w-wt-summary__more" data-testid="work-track-epic-more" title={rest.map((epic) => `${epic.epic} ${hoursText(epic.ms)}`).join('\n')}>
+            <span className="w-wt-summary__more" title={rest.map((epic) => `${epic.epic} ${valueOf(epic)}`).join('\n')}>
               +{rest.length}
             </span>
           ) : null}
         </h3>
         {shown.length === 0 ? (
-          <span className="w-wt-summary__none">No work in this period</span>
+          <span className="w-wt-summary__none">No tokens in this period</span>
         ) : (
-          <div className="w-wt-summary__grid">
+          <div className="w-wt-summary__grid w-wt-summary__grid--limits">
             {shown.map((epic) => (
-              <div key={epic.epic} className="w-wt-epic" data-testid="work-track-epic-hours">
+              <div key={epic.epic} className="w-wt-epic" data-testid="work-track-epic-limits">
                 <span className="w-wt-epic__name" title={epic.epic}>
                   {epic.epic}
                 </span>
-                <span className="w-wt-epic__bar" aria-hidden="true" style={{ width: `${Math.max(3, (epic.ms / most) * BAR_PX)}px` }} />
-                <span className="w-wt-epic__hours">{hoursText(epic.ms)}</span>
+                <span className="w-wt-epic__bar w-wt-epic__bar--limits" aria-hidden="true" style={{ width: `${Math.max(3, (epic.weight / most) * BAR_PX)}px` }} />
+                <span className="w-wt-epic__hours">{valueOf(epic)}</span>
               </div>
             ))}
           </div>
         )}
       </div>
-      <Kpi value={hoursText(summary.workMs)} words="of work in total" testId="work-track-total" title={TOTAL_TIP} />
-      <Kpi value={String(summary.prsMerged)} words="PRs merged" testId="work-track-prs" />
-      <Kpi value={String(summary.runs)} words="Autopilot Runs" testId="work-track-runs" />
-      <Kpi value={String(summary.gapCount)} words="no-data gaps" testId="work-track-gaps" title={gapsTip} />
-    </section>
+      <button type="button" className="w-wt-kpi w-wt-kpi--button" data-testid="work-track-limits-total" title={total.title} aria-haspopup="dialog" onClick={open}>
+        <b className="w-wt-kpi__value">{total.value}</b>
+        <span className="w-wt-kpi__words">{total.words}</span>
+      </button>
+    </>
+  )
+}
+
+export function SummaryRow({ summary }: { summary: WorkTrackView['summary'] }) {
+  const limits = useWorkTrack((state) => (state.limits?.projectId === state.projectId ? state.limits : undefined))
+  const limitsError = useWorkTrack((state) => state.limitsError)
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  const shown = summary.byEpic.slice(0, SHOWN_EPICS)
+  const rest = summary.byEpic.slice(SHOWN_EPICS)
+  const most = Math.max(1, ...shown.map((epic) => epic.ms))
+  const gapsTip = [GAPS_TIP, ...summary.gaps.map((gap) => `${WORK_SOURCE_LABELS[gap.source]}: ${gap.why.join(' ')}`)].join('\n')
+
+  let limitsPart: ReactNode
+  if (limits !== undefined) limitsPart = <LimitsByEpic limits={limits} open={() => setOpen(true)} />
+  else if (limitsError !== null) limitsPart = <span className="w-wt-summary__none">The Limits could not be read: {limitsError}</span>
+  else limitsPart = <span className="w-wt-summary__none">Reading the Limits…</span>
+
+  return (
+    <>
+      <section className="w-wt-summary" data-testid="work-track-summary" aria-label="Summary of the period">
+        <div className="w-wt-summary__epics">
+          <h3 className="w-wt-summary__title">
+            Hours by Epic
+            {rest.length > 0 ? (
+              <span className="w-wt-summary__more" data-testid="work-track-epic-more" title={rest.map((epic) => `${epic.epic} ${hoursText(epic.ms)}`).join('\n')}>
+                +{rest.length}
+              </span>
+            ) : null}
+          </h3>
+          {shown.length === 0 ? (
+            <span className="w-wt-summary__none">No work in this period</span>
+          ) : (
+            <div className="w-wt-summary__grid">
+              {shown.map((epic) => (
+                <div key={epic.epic} className="w-wt-epic" data-testid="work-track-epic-hours">
+                  <span className="w-wt-epic__name" title={epic.epic}>
+                    {epic.epic}
+                  </span>
+                  <span className="w-wt-epic__bar" aria-hidden="true" style={{ width: `${Math.max(3, (epic.ms / most) * BAR_PX)}px` }} />
+                  <span className="w-wt-epic__hours">{hoursText(epic.ms)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="w-wt-summary__limits" data-testid="work-track-limits">
+          {limitsPart}
+        </div>
+        <Kpi value={hoursText(summary.workMs)} words="of work in total" testId="work-track-total" title={TOTAL_TIP} />
+        <Kpi value={String(summary.prsMerged)} words="PRs merged" testId="work-track-prs" />
+        <Kpi value={String(summary.runs)} words="Autopilot Runs" testId="work-track-runs" />
+        <Kpi value={String(summary.gapCount)} words="no-data gaps" testId="work-track-gaps" title={gapsTip} />
+      </section>
+      {open && limits !== undefined ? <LimitsPanel view={limits} onClose={close} /> : null}
+    </>
   )
 }

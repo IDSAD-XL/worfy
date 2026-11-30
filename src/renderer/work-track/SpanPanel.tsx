@@ -15,8 +15,15 @@
 //
 // Only names reach the panel, as they reach the facts: no text of a turn (owner decision 7). The view gives the
 // panel a `key` of the Span, so another Span starts with no problem shown.
+//
+// Under the table, the Limits of the work (Epic worfy-limits-ledger, ticket 09): its tokens, the share of its context
+// read from the prompt cache and the estimate of its share of the week, by the ledger (`ledger.read`). The ledger cuts
+// by Run, Ticket and Session, not by Span, so the panel says whose tokens they are: a Run and its Waves — the Run's; a
+// Span with its Epic and Ticket — the Ticket's in this period; else its Session's in this period; a gate run has none.
+// A Codex Run has no estimate (its responses weigh nothing yet), never «not enough data».
 import { useEffect, useState } from 'react'
 import { agentSubkind } from '../../shared/flight-recorder/spans'
+import type { LedgerScope, LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
 import { WORK_SOURCE_LABELS, type WorkFact, type WorkFactKind } from '../../shared/work-track/facts'
 import type { WorkSpan } from '../../shared/work-track/lanes'
@@ -31,7 +38,7 @@ import { nodeSession, openSession, type OpenedSession } from '../session/navigat
 import { sessionNodeViewOf } from '../session/node-sessions'
 import { openLayers } from '../theme/open-layers'
 import { useWorkflow } from '../workflow/useWorkflow'
-import { startOfDay } from './store'
+import { cachedText, notEnoughText, percentText, readLimits, spreadText, startOfDay, tokensText } from './store'
 
 const KIND_WORDS: Readonly<Record<WorkFactKind, string>> = {
   run: 'Autopilot Run',
@@ -94,6 +101,80 @@ function Row({ name, children }: { name: string; children: string }) {
       <th scope="row">{name}</th>
       <td>{children}</td>
     </tr>
+  )
+}
+
+/** Whose tokens the panel shows for a Span, in the ledger's scopes; null — the work of no Session, Ticket or Run. */
+function limitsScope(span: Pick<WorkSpan, 'kind' | 'epic' | 'ticket'>, run: string | null, session: string | null, period: WorkTrackView['period']): { scope: LedgerScope; words: string } | null {
+  if (run !== null && (span.kind === 'run' || span.kind === 'wave')) return { scope: { kind: 'run', run }, words: 'Limits of the Run' }
+  if (span.epic !== undefined && span.ticket !== undefined && /^\d+$/u.test(span.ticket)) {
+    const ticket = `${span.epic}/${span.ticket}`
+    return { scope: { kind: 'ticket', ticket, period }, words: `Limits of Ticket ${ticket} in this period` }
+  }
+  if (session !== null) return { scope: { kind: 'session', session, period }, words: 'Limits of the Session in this period' }
+  return null
+}
+
+/** The share of the week of the ledger's scope: its estimate, or why there is none. */
+function ShareOfWeek({ view }: { view: LedgerView }) {
+  const { calibration } = view
+  if (!calibration.estimate) return <span title={notEnoughText(calibration)}>not enough data yet</span>
+  // A Run's estimate is null only for a Run of another Vendor: its responses are not weighed.
+  const share = view.run === null ? view.share : view.run.estimate
+  if (share === null) return <>no share: Codex responses are not weighed</>
+  return <span title={`${spreadText(share)} · $${view.ledger.total.weight.toFixed(2)} API-equivalent`}>{percentText(share.share)}</span>
+}
+
+interface SpanLimitsProps extends Pick<WorkSpan, 'kind' | 'epic' | 'ticket'> {
+  projectId: string
+  run: string | null
+  session: string | null
+  periodKind: WorkTrackView['period']['kind']
+  periodStart: string
+}
+
+/** The Limits of a Span's work, read once per whose tokens they are: a later answer of the view makes a new Span of the same work. */
+function SpanLimits({ projectId, kind, epic, ticket, run, session, periodKind, periodStart }: SpanLimitsProps) {
+  const [answer, setAnswer] = useState<{ view: LedgerView } | { error: string } | null>(null)
+  const scope = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart })
+  useEffect(() => {
+    const asked = limitsScope({ kind, epic, ticket }, run, session, { kind: periodKind, start: periodStart })
+    if (asked === null) return
+    let live = true
+    void readLimits(projectId, asked.scope).then((result) => {
+      if (live) setAnswer(result.ok ? { view: result.value } : { error: result.error })
+    })
+    return () => {
+      live = false
+    }
+  }, [projectId, kind, epic, ticket, run, session, periodKind, periodStart])
+
+  let body
+  if (scope === null) body = 'No tokens: this work is of no Session, Ticket or Run'
+  else if (answer === null) body = <p className="w-wt-panel__limits-what">Reading the Limits…</p>
+  else if ('error' in answer) body = <p className="w-wt-panel__limits-what">The Limits could not be read: {answer.error}</p>
+  else {
+    const { total } = answer.view.ledger
+    body = (
+      <>
+        <p className="w-wt-panel__limits-what">{scope.words}</p>
+        <dl className="w-wt-panel__limits">
+          <dt>Tokens</dt>
+          <dd>{tokensText(total.tokens)}</dd>
+          <dt>Read from cache</dt>
+          <dd>{cachedText(total.cacheReadShare) ?? '—'}</dd>
+          <dt>Share of the week</dt>
+          <dd>
+            <ShareOfWeek view={answer.view} />
+          </dd>
+        </dl>
+      </>
+    )
+  }
+  return (
+    <div className="w-wt-panel__limits-box" data-testid="work-track-panel-limits">
+      {body}
+    </div>
   )
 }
 
@@ -166,6 +247,7 @@ export function SpanPanel({ projectId, span, view, onClose }: SpanPanelProps) {
           <Row name="Outcome">{outcome}</Row>
         </tbody>
       </table>
+      <SpanLimits projectId={projectId} kind={span.kind} epic={span.epic} ticket={span.ticket} run={run} session={session} periodKind={view.period.kind} periodStart={view.period.start} />
       <div className="w-wt-panel__actions">
         <button
           type="button"

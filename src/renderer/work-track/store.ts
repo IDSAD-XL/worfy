@@ -3,8 +3,15 @@
 // the density, the Sessions whose Subagents are unfolded, and the last answer of `workTrack.read`
 // (src/shared/ipc/work-track.ts). Main answers at once without the slow sources and names them in
 // `loading`; the view shows that answer and asks again with `wait`.
+//
+// Beside it, the ledger of the same period (`ledger.read`, src/shared/ipc/ledger.ts; Epic worfy-limits-ledger,
+// ticket 09): «Limits by Epic» of the summary and the period's panel «Where the Limits went» show it. It is read at
+// the same time, and its answer comes on its own: the hours never wait for the tokens.
 import { create } from 'zustand'
+import type { IpcResult } from '../../shared/ipc/channels'
+import type { LedgerCalibration, LedgerScope, LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
+import { shareOf } from '../../shared/usage/share-estimate.mjs'
 import type { Period, PeriodKind } from '../../shared/work-track/facts'
 import { intervalUnionLength } from '../../shared/flight-recorder/summary'
 import { periodBounds, type Lane, type WorkSpan } from '../../shared/work-track/lanes'
@@ -32,9 +39,13 @@ export interface WorkTrackState {
   view: WorkTrackView | undefined
   /** Why the last read failed. */
   error: string | null
+  /** The ledger of the period on screen; undefined while it is read. */
+  limits: LedgerView | undefined
+  /** Why the last read of the ledger failed. */
+  limitsError: string | null
 }
 
-const INITIAL: WorkTrackState = { tabs: {}, period: 'week', day: null, lanes: 'session', density: 'compact', expanded: new Set(), projectId: null, view: undefined, error: null }
+const INITIAL: WorkTrackState = { tabs: {}, period: 'week', day: null, lanes: 'session', density: 'compact', expanded: new Set(), projectId: null, view: undefined, error: null, limits: undefined, limitsError: null }
 
 export const useWorkTrack = create<WorkTrackState>(() => INITIAL)
 
@@ -89,13 +100,29 @@ export function canGoLater(state: Pick<WorkTrackState, 'period' | 'day'>): boole
 /** Bumped by every read: an answer to an older one is for a screen that is no longer there. */
 let asked = 0
 
-/** Reads the period on screen for the Project on screen: at once, then again with `wait` while sources load. */
+/** Reads the period on screen for the Project on screen, and its ledger: the work at once, then again with `wait` while sources load. */
 export async function readWorkTrack(): Promise<void> {
   const state = useWorkTrack.getState()
   if (state.projectId === null) return
   asked += 1
   const mine = asked
   const input = { projectId: state.projectId, period: periodOf(state) }
+  await Promise.all([readWork(mine, input), readPeriodLimits(mine, input)])
+}
+
+/** The ledger of a Project for a scope: a Span's Ticket, Session or Run (SpanPanel.tsx). */
+export function readLimits(projectId: string, scope: LedgerScope): Promise<IpcResult<LedgerView>> {
+  return invoke('ledger.read', { projectId, scope })
+}
+
+async function readPeriodLimits(mine: number, { projectId, period }: { projectId: string; period: Period }): Promise<void> {
+  useWorkTrack.setState({ limitsError: null })
+  const answer = await readLimits(projectId, { kind: 'period', period })
+  if (mine !== asked) return
+  useWorkTrack.setState(answer.ok ? { limits: answer.value } : { limitsError: answer.error })
+}
+
+async function readWork(mine: number, input: { projectId: string; period: Period }): Promise<void> {
   useWorkTrack.setState({ error: null })
   const first = await invoke('workTrack.read', input)
   if (mine !== asked) return
@@ -114,13 +141,13 @@ export async function readWorkTrack(): Promise<void> {
 /** Shows the Work track of a Project: read again each time the view opens, the sources move on. */
 export function showWorkTrack(projectId: string): Promise<void> {
   const { projectId: before } = useWorkTrack.getState()
-  useWorkTrack.setState(before === projectId ? { projectId } : { projectId, view: undefined, expanded: new Set() })
+  useWorkTrack.setState(before === projectId ? { projectId } : { projectId, view: undefined, limits: undefined, expanded: new Set() })
   return readWorkTrack()
 }
 
 /** Another period on screen: what was shown is of the old one, so nothing is shown until the answer. */
 function movePeriod(change: Pick<WorkTrackState, 'period' | 'day'>): Promise<void> {
-  useWorkTrack.setState({ ...change, view: undefined })
+  useWorkTrack.setState({ ...change, view: undefined, limits: undefined })
   return readWorkTrack()
 }
 
@@ -206,6 +233,47 @@ export function monthScale(lanes: readonly Lane[], days: readonly number[]): num
   }
   return Math.min(14 * HOUR, Math.max(4 * HOUR, most))
 }
+
+// ── shares of the week and tokens (SummaryRow.tsx, LimitsPanel.tsx, SpanPanel.tsx) ──
+
+/** A share of the 7-day window with its spread from the rounding of the window's share. */
+export type Share = { share: number; low: number; high: number }
+
+/** A share of the week as a number of percent: whole from 10 up, one decimal below, `<0.1` for a sliver. */
+function percentNumber(share: number): string {
+  const percent = share * 100
+  if (percent === 0) return '0'
+  if (percent < 0.05) return '<0.1'
+  return percent >= 9.95 ? String(Math.round(percent)) : percent.toFixed(1)
+}
+
+/** A share of the week as the screens write it: `≈18%`, `≈2.4%`, `<0.1%`. */
+export function percentText(share: number): string {
+  const number = percentNumber(share)
+  return number.startsWith('<') ? `${number}%` : `≈${number}%`
+}
+
+/** The spread of a share: `≈9.9–10% of the week`. */
+export const spreadText = (share: Share): string => `≈${percentNumber(share.low)}–${percentNumber(share.high)}% of the week`
+
+/** Tokens as the screens write them: `4.2M`, `210K`, `900`. */
+export function tokensText(tokens: number): string {
+  if (tokens >= 999_950) return `${(tokens / 1_000_000).toFixed(1)}M`
+  if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`
+  return String(Math.round(tokens))
+}
+
+/** The share of a context read from the prompt cache: `91%`; null without any context. */
+export const cachedText = (share: number | null): string | null => (share === null ? null : `${Math.round(share * 100)}%`)
+
+/**
+ * The share of the week `weight` API dollars took: `k` of the calibration times the weight (shareOf of
+ * share-estimate.mjs, as src/shared/ipc/ledger.ts leaves it to the renderer); null without an estimate.
+ */
+export const shareOfWeight = (calibration: LedgerCalibration, weight: number): Share | null => shareOf(calibration, weight)
+
+/** Why there is no estimate, as a line: `Not enough data yet: <why>`. */
+export const notEnoughText = (calibration: Extract<LedgerCalibration, { estimate: false }>): string => `Not enough data yet: ${calibration.why}`
 
 // ── the switch of the Runs tab ───────────────────────────────────────────────
 

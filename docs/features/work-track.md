@@ -59,6 +59,24 @@ One row over the lanes:
 
 Work is the turns of Sessions, the Subagents and the Waves. Gate runs, CI runs and PRs are not hours of work.
 
+Beside the hours, **Limits by Epic · estimate from tokens**: the share of the 7-day Limits window each Epic of the
+Project took in the period, as `≈18%`, heaviest first, up to four in two columns, the rest as `+N`. Work with no Epic
+is `—`, last. The share is an estimate from the tokens of this Machine's transcripts, at this window's rate: the week's
+share now divided by the weight of every response of this Machine since the window began. A past period is counted at
+the same rate. The total next to it reads `≈32% of the week · cache losses ≈3.0%`: this Project's share and the share
+the prompt cache losses cost. The other Projects of this Machine are not in it; its tooltip names their share. While
+there is no estimate (the week is used less than 5%, or its share is unknown) the bars carry tokens, the total says
+`not enough data yet`, and its tooltip says why.
+
+A click on the total opens **Where the Limits went · <period> · estimate from tokens at this window's rate (week at
+N%)** under the summary, with the tabs **Tickets**, **Roles**, **Rounds**, **Models**, **Vendors** and **Cache
+losses**. A row has its bar, its share, its tokens and how much of its context was read from the prompt cache; its API
+dollars are only in its tooltip, as `API-equivalent`. The other Projects of this Machine are one row, **Other Projects
+on this Machine**, with no names. **Roles** ends with a hint about Eco mode and a **Modes** link that opens the
+Orchestrator's Modes menu. **Cache losses** lists each cause that lost anything — compaction, model switch, after a
+Limits wait, pause > cache life, tools changed, unknown — with the losses, the tokens written again and their share.
+**Esc** and `✕` close it. Work outside this Machine (a Linked machine, claude.ai) is not counted.
+
 #### The lanes
 
 Over the lanes is the time axis, in local time: every two hours on a Day, a button per day on a Week, which opens that
@@ -148,6 +166,10 @@ A click on a bar, on a PR's diamond or on a mark of CI runs or status changes op
 - **Open Run**: Run history at the run the Span is part of. Off for work outside a run, a Wave sent by hand included;
 - **Open PR**: the PR's page in the system's browser, on the repository that remote `origin` of the Project names.
   Off, with the reason in its tooltip, when no PR is known or the remote is not a repository on a GitHub host;
+- the Limits of the work: **Tokens**, **Read from cache** and **Share of the week**. The ledger counts by Run, Ticket
+  and Session, so the line above them says whose: a Run and its Waves give the Run's, a Span with an Epic and a
+  Ticket gives the Ticket's in the period, other work its Session's in the period. A gate run has none. Without an
+  estimate the share says `not enough data yet`, with the reason in its tooltip; a Codex run has no share;
 - the line `Source: <source>. Only titles are shown here; the contents of turns never enter Work track.`
 
 **Esc** and `✕` close the panel; that Esc does not leave for the Canvas. Another period or Project closes it too. The
@@ -239,9 +261,10 @@ first 15 lines of a file going to another state. Its time comes from the value w
 | `src/renderer/work-track/WorkTrackView.tsx` | The view: the controls, the summary, the lanes, the panel, the legend. |
 | `src/renderer/work-track/Lanes.tsx` | The axis, the rows of CI runs and status changes, the names of the lanes and their bars, the gaps. |
 | `src/renderer/work-track/MonthGrid.tsx` | The Month: the days and their cells. |
-| `src/renderer/work-track/SummaryRow.tsx` | The summary row. |
-| `src/renderer/work-track/SpanPanel.tsx` | The Span panel and its buttons. |
-| `src/renderer/work-track/store.ts` | The state of the view, the periods and the reads. |
+| `src/renderer/work-track/SummaryRow.tsx` | The summary row, with Limits by Epic and the period's total. |
+| `src/renderer/work-track/LimitsPanel.tsx` | Where the Limits went in the period: the tabs, and how shares and tokens are written. |
+| `src/renderer/work-track/SpanPanel.tsx` | The Span panel, its buttons and the Limits of its work. |
+| `src/renderer/work-track/store.ts` | The state of the view, the periods and the reads, the ledger of the period (`ledger.read`) too. |
 | `src/renderer/work-track/work-track.css` | The styles, over the tokens of `src/renderer/theme/tokens.css`. |
 
 #### Data flow
@@ -253,6 +276,9 @@ first 15 lines of a file going to another state. Its time comes from the value w
 4. The view builds the lanes itself from the answer with `lanesBySession` or `lanesByEpic`, and the rows of marks with
    `markRows`: which Sessions are unfolded is the view's state, so switching the lanes or unfolding a Session reads
    nothing.
+5. At the same time as step 1 the view asks `ledger.read` for the ledger of the period, and the Span panel asks it for
+   its Run, Ticket or Session (`src/main/usage/service.ts`). The share of a row is `k` of the answer's calibration
+   times the row's weight, worked out in the view.
 
 #### Windows
 
@@ -275,6 +301,6 @@ is a stand-in named by `WORFY_GH` (`test/fixtures/work-track/gh/gh-work-track.mj
 | `test/contract/work-track-ticket-status.test.ts` | The status changes of a branch squashed into the main branch and of the main branch alone, their times. |
 | `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. |
 | `test/unit/work-track-view.test.tsx` | The switch of the Runs view, the periods and `‹ ›`, the lanes, the marks of CI runs and status changes, the gaps, the Month, the slow sources, Retry. |
-| `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too. |
+| `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too; Limits by Epic, the period's panel with its tabs, the Span's tokens and share, and both without an estimate. |
 | `test/unit/palette-commands.test.tsx` | **Open Run history** shows Run history after Work track was chosen. |
-| `test/e2e/work-track.spec.ts` | The built app: the Week, a Day, the Month, the summary, Open Run into Run history, a CI run's mark into its panel, the GitHub and git gaps, and the palette's Open Run history after Work track. |
+| `test/e2e/work-track.spec.ts` | The built app: the Week, a Day, the Month, the summary, Open Run into Run history, a CI run's mark into its panel, the GitHub and git gaps, the palette's Open Run history after Work track, and Limits by Epic with its panel from fixture transcripts and `limits.json`. |
