@@ -1,7 +1,8 @@
 # 06: Usage Codex
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T09:03Z
+Branch: worfy-limits-ledger/06
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реализации» («Codex», «Калибровка по текущему 7-дневному окну» —
 Codex без оценки доли); «Решения по test-ам», Seam 2; «Риски» («Codex отдаёт неполные числа»); «Не в этом Epic-е»;
