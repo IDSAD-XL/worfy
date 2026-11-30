@@ -286,3 +286,37 @@ Code: `src/main/vendors/codex/session.ts:1046-1053` · key lines: 1046, 1052
 3. Почему у Run-а Codex нет «Not counted»?
    - Ответ: у ответов Codex нет веса, оценка была бы 0, и «Not counted» стал бы всей долей Run-а.
    - Строки: `src/main/usage/service.ts:352`, `src/main/usage/service.ts:363`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none.
+> Noted: resolving Bindings reads every transcript of the period's Sessions in full (`src/main/usage/service.ts:118`), roughly doubling the first open of a month (low, from round 2); `listRuns` re-parses every Journal on each read (outside the diff).
+> Dismissed: none.
+> Checked: the round-2 med is fixed — `service.ts:351-363`: a Claude Run has its estimate with or without `run-stopped` (`test/contract/usage-service.test.ts:547`) and with `counted < waves` (`:559`); the estimate is null only for a non-Claude Run; «Not counted» only with `actual`, `counted >= waves` and an estimate; `src/shared/ipc/ledger.ts:106-112` agrees. Nine mutants (no Wave parents, no Run facts, no hand-bound Subagents, 7- and 9-day keep, estimate for Codex, estimate requiring actual, `whole` ignoring counted, «Not counted» without `whole`) all fail the contract test. 25 tests exit 0, typecheck, eslint and evidence-check exit 0.
+> Review depth: medium — narrow round 3
+> Review tokens: 55517
+
+Code: `src/main/usage/service.ts:118-118` · key lines: 118
+
+```ts
+    const manual = sources.stored(project.id)
+```
+
+Code: `test/contract/usage-service.test.ts:547-547` · key lines: 547
+
+```ts
+  it('is there for a Claude Run with no run-stopped line, with no «Not counted»', async () => {
+```
+
+Code: `src/shared/ipc/ledger.ts:106-112` · key lines: 106
+
+```ts
+  /** The ledger's estimate of the Run's share: `k` times the weight of its responses; null without an estimate. */
+  estimate: ledgerShareSchema,
+  /**
+   * «Not counted»: `actual` less the estimate — work outside this Machine's transcripts. Negative when the estimate
+   * is higher. Null without either.
+   */
+  notCounted: z.number().nullable(),
+```
