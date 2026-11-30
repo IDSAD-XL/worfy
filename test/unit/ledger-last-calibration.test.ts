@@ -16,7 +16,8 @@ describe('the last calibration of the ledger', () => {
   it('is that of the last answer of `ledger.read`, whichever Project asked', async () => {
     expect(lastCalibration()).toBeNull()
     const answers = [answer('alpha', WITH_ESTIMATE), answer('beta', NO_ESTIMATE)]
-    const [handler] = ledgerHandlers(async () => ({ read: async () => answers.shift()! })) as unknown as [{ handle: (input: unknown, context: unknown) => Promise<unknown> }]
+    // `cache` (ticket 11) is not read here.
+    const [handler] = ledgerHandlers(async () => ({ read: async () => answers.shift()!, cache: () => Promise.reject(new Error('not read')) })) as unknown as [{ handle: (input: unknown, context: unknown) => Promise<unknown> }]
     const scope = { kind: 'period', period: { kind: 'month', start: '2026-11-03T00:00:00.000Z' } }
     await handler.handle({ projectId: 'alpha', scope }, {})
     expect(lastCalibration()).toEqual(WITH_ESTIMATE)
