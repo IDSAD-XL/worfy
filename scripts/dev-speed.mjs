@@ -17,9 +17,10 @@
 // The output holds numbers, job names and the guard's rule ids: no user name, path, host or repository name. The
 // script writes nothing.
 import { execFile, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { createReadStream, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
@@ -44,6 +45,9 @@ guard refusals, red main, Tickets waiting for the owner, Stable updates. Reads o
                           the app's data folder.
   --journals <folder>     the Autopilot Journals. Default: <data>/autopilot.
   --tickets <folder>      the Ticket folders, <folder>/<epic>/issues/*.md. Default: .scratch of this repository.
+  --project <folder>      the repository whose guard log lines (by their cwd: the folder or one of its worktrees)
+                          and Autopilot Runs (by their Project id) count; the guard log and the Journals hold
+                          every Project's. Default: the main checkout of this repository.
   --gh-replay <file>      answers of gh recorded in a JSON file, {"<arguments joined by a space>": <answer>},
                           instead of gh (a test fixture).
   --json                  JSON instead of the table.
@@ -104,6 +108,7 @@ export function parseArgs(args, now = Date.now()) {
     '--journals': 'journals',
     '--tickets': 'tickets',
     '--gh-replay': 'ghReplay',
+    '--project': 'project',
   }
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
@@ -315,31 +320,36 @@ export function githubNumbers({ runs, merged }, options, documents) {
 /**
  * Red main: an episode runs from the end of a failed attempt of a code push run on main to the end of the next
  * green attempt; one still red at the window's end ends there (`open`). Attempt 1 ends with its last job, the
- * latest attempt of a rerun run at the run's update. A merged code PR whose merge falls inside an episode was
- * merged over a red push run (worfy-dev-speed ticket 05).
+ * latest attempt of a rerun run at the run's update. A merged code PR was merged over a red push run (worfy-dev-speed
+ * ticket 05) when its merge falls between the creation of the failed push run that opened the episode (the merge of
+ * the guilty commit: the baseline counts the merges made while that run still ran) and the episode's end, never
+ * before the end of the episode before it, so that no merge counts twice. The hours stay from the failure's end.
  */
 function redMain(runs, codePrs, options) {
   const ends = []
   for (const { run, first } of runs) {
     if (run.event !== 'push' || !first.code) continue
     const verdict = (conclusion) => (conclusion === 'success' ? 'green' : conclusion === 'failure' || conclusion === 'timed_out' ? 'red' : null)
-    if (first.end !== null && verdict(first.conclusion) !== null) ends.push({ at: first.end, verdict: verdict(first.conclusion) })
+    if (first.end !== null && verdict(first.conclusion) !== null) ends.push({ at: first.end, verdict: verdict(first.conclusion), created: time(run.created_at) })
     const latest = time(run.updated_at)
-    if (run.run_attempt > 1 && latest !== null && verdict(run.conclusion) !== null) ends.push({ at: latest, verdict: verdict(run.conclusion) })
+    if (run.run_attempt > 1 && latest !== null && verdict(run.conclusion) !== null) ends.push({ at: latest, verdict: verdict(run.conclusion), created: time(run.created_at) })
   }
   ends.sort((a, b) => a.at - b.at)
   const episodes = []
   let start = null
+  let mergesFrom = null
   for (const end of ends) {
-    if (end.verdict === 'red' && start === null) start = end.at
-    else if (end.verdict === 'green' && start !== null) {
-      episodes.push({ start, end: end.at, open: false })
+    if (end.verdict === 'red' && start === null) {
+      start = end.at
+      mergesFrom = Math.max(end.created ?? end.at, episodes.at(-1)?.end ?? -Infinity)
+    } else if (end.verdict === 'green' && start !== null) {
+      episodes.push({ start, mergesFrom, end: end.at, open: false })
       start = null
     }
   }
-  if (start !== null) episodes.push({ start, end: options.untilMs, open: true })
+  if (start !== null) episodes.push({ start, mergesFrom, end: options.untilMs, open: true })
   const hours = episodes.reduce((sum, e) => sum + (e.end - e.start), 0) / HOUR_MS
-  const over = episodes.map((e) => codePrs.filter(({ merged }) => merged !== null && merged >= e.start && merged < e.end).length)
+  const over = episodes.map((e) => codePrs.filter(({ merged }) => merged !== null && merged >= e.mergesFrom && merged < e.end).length)
   return {
     episodes: episodes.length,
     open: episodes.filter((e) => e.open).length,
@@ -367,7 +377,7 @@ function commandStarts(command) {
 }
 
 const GH_CI = /^gh\s+(?:pr\s+(?:checks|view)|run\s+(?:view|list|watch))\b/
-const TESTS = /^(?:pnpm\s+(?:exec\s+|run\s+)?(?:test(?!:e2e)\b|vitest\b)|npx\s+vitest\b|vitest\b|node\s+\S*vitest-electron\.mjs\b)/
+const TESTS = /^(?:pnpm\s+(?:exec\s+|run\s+)?(?:test(?![:\w])|vitest\b)|npx\s+vitest\b|vitest\b|node\s+\S*vitest-electron\.mjs\b)/
 const LOOP = /\b(?:until|while|for)\b[\s\S]*\bdo\b/
 const SLEEP = /^sleep\s/
 
@@ -533,8 +543,25 @@ function filesOf(folder, ending) {
   }
 }
 
-/** The Subagents' refusals in the window by rule id; a line without a time or a rule is left out. */
-function guardRefusals(folder, options) {
+/** A path as git spells it: forward slashes, no slash at the end. */
+const slashed = (path) => path.replaceAll('\\', '/').replace(/(?<=.)\/+$/, '')
+
+/** Whether `cwd` is the repository `root` or a folder in it (its worktrees under .claude/worktrees); a Windows drive in any case. */
+export function inProject(cwd, root) {
+  if (typeof cwd !== 'string' || cwd === '') return false
+  const fold = (path) => (/^[A-Za-z]:/.test(path) ? path.toLowerCase() : path)
+  const [c, r] = [fold(slashed(cwd)), fold(slashed(root))]
+  return c === r || c.startsWith(r.endsWith('/') ? r : `${r}/`)
+}
+
+/** The Project id worfy gives the repository `root` (projectId of src/main/projects/store.ts): `<folder name>-<sha256 of the path>[0:8]`. */
+export function projectIdOf(root) {
+  const path = slashed(root)
+  return `${path.split('/').pop() || 'root'}-${createHash('sha256').update(path).digest('hex').slice(0, 8)}`
+}
+
+/** The Subagents' refusals in the window by rule id, of the Project's folders only; a line without a time or a rule is left out. */
+function guardRefusals(folder, options, root) {
   const byRule = {}
   let lines = 0
   for (const file of filesOf(folder, '.jsonl')) {
@@ -550,20 +577,22 @@ function guardRefusals(folder, options) {
       const at = time(entry?.time)
       if (at === null || at < options.sinceMs || at >= options.untilMs) continue
       if (typeof entry.rule !== 'string' || entry.rule === '' || typeof entry.agent_id !== 'string' || entry.agent_id === '') continue
+      if (!inProject(entry.cwd, root)) continue
       byRule[entry.rule] = (byRule[entry.rule] ?? 0) + 1
     }
   }
   return { lines, byRule }
 }
 
-/** The Autopilot Runs continued after a restart of worfy in the window (`run-continued`, ADR-0108). */
-function journalContinued(folder, options) {
+/** The Project's Autopilot Runs continued after a restart of worfy in the window (`run-continued`, ADR-0108). */
+function journalContinued(folder, options, root) {
+  const project = projectIdOf(root)
   let continued = 0
   let events = 0
   for (const file of filesOf(folder, '.jsonl')) {
     for (const event of parseJournal(readFileSync(file, 'utf8')).events) {
       events++
-      if (event.kind === 'run-continued' && event.at >= options.sinceMs && event.at < options.untilMs) continued++
+      if (event.kind === 'run-continued' && event.project === project && event.at >= options.sinceMs && event.at < options.untilMs) continued++
     }
   }
   return { events, continued }
@@ -612,7 +641,7 @@ function rows(r) {
     ['The job most often on the critical path', 'macos-e2e (970 of 1194)', top === null ? '—' : `${top.job} (${top.count} of ${ci.criticalPath.n})`, '—'],
     ['Longest windows-e2e shard with its setup, median', '8.6–12.2 min (median shard)', min(ci.windowsE2e.longestShardMedian), '≤ 10 min'],
     ['End of the last windows-e2e shard after the run start, median', '16–22 min (critic)', min(ci.windowsE2e.lastShardEndMedian), '—'],
-    ['CI wall time per merged code PR, median', '50 min', min(ci.mergedCodePrs.ciMinutesMedian), '—'],
+    ['CI wall time per merged code PR (attempt 1 of each run), median', '50 min', min(ci.mergedCodePrs.ciMinutesMedian), '—'],
     ['CI runs per merged code PR, median', '2.4 (mean)', num(ci.mergedCodePrs.runsMedian), '—'],
     ['Implementer waiting share (CI poll, gate, unit and contract tests)', '35 %', pct(i.waitShare), '≤ 20 %'],
     ['Implementer CI wait (gh loops, gh run watch, single reads)', '38 h a month', hrs(i.ciHours), '0'],
@@ -719,8 +748,10 @@ export async function devSpeed(args, deps = systemDeps()) {
   }
   const numbers = githubNumbers(github, options, deps.documents)
   const transcripts = await transcriptNumbers(folders['--transcripts'] === undefined ? defaultTranscriptFolders(deps.env, deps.home) : [folders['--transcripts']], options)
-  const guard = guardRefusals(folders['--guard-log'] ?? join(data, 'guard-log'), options)
-  const journal = journalContinued(folders['--journals'] ?? journalsFolder(deps.env, deps.home, deps.platform), options)
+  // The main checkout of this repository, also when the script runs from a worktree (repoRoot of agent-cost.mjs).
+  const root = options.project === undefined ? dirname(SCRIPTS).split(`${sep}.claude${sep}worktrees${sep}`)[0] : isAbsolute(options.project) ? options.project : resolve(deps.cwd, options.project)
+  const guard = guardRefusals(folders['--guard-log'] ?? join(data, 'guard-log'), options, root)
+  const journal = journalContinued(folders['--journals'] ?? journalsFolder(deps.env, deps.home, deps.platform), options, root)
   const tickets = blockedTickets(folders['--tickets'] ?? join(dirname(SCRIPTS), '.scratch'))
   const per1000 = (count) => (transcripts.subagentCalls > 0 ? (count * 1000) / transcripts.subagentCalls : null)
   const refusals = Object.values(guard.byRule).reduce((sum, n) => sum + n, 0)

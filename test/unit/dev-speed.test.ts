@@ -18,16 +18,20 @@
 //   Push runs on main: 201 fails (attempt 1 ends 11-02 13:21), 202 fails in attempt 1 (14:31) and passes in attempt
 //     2 (16:00): episode 1, 13:21 → 16:00, 2.65 h. 203 passes. 204 fails (11-06 10:31), 205 passes (11:41): episode
 //     2, 1 h 10 min. 206 fails, but no test ran: no code run, no episode. 207 fails (11-07 20:31) and nothing passes
-//     after it: episode 3, still red at the window's end, 3 h 29 min. 7.3 h in a 7-day window.
+//     after it: episode 3, still red at the window's end, 3 h 29 min. 208 (created 11-03 10:00, the push of a merge)
+//     fails at 10:40 and 209 passes at 11:30: episode 4, 50 min. 8.1333 h in a 7-day window. A merge counts over
+//     red from the creation of the failed push run (the guilty merge) to the episode's end: 13:00, 11-06 10:00,
+//     11-07 20:00 and 11-03 10:00.
 //   Merged PRs: 11 demo-a/01 (src/a.ts; first verdict REJECTED; merged 11-02 14:10, inside episode 1; runs 101+102
 //     = 33 min), 12 demo-b/02 (code; first verdict VERIFIED after a comment without one; run 103 = 31 min, 104
 //     cancelled), 13 docs/x (documents), 14 demo-c/03 (harness/x.mjs; a stranger's VERIFIED does not count, the
 //     first verdict is REJECTED; merged inside episode 2; run 106 = 11 min), 15 land-docs/abc (documents, merged
 //     inside episode 2: not code, not counted), 16 demo-d/04 (code, opened before the window: run 108 is not
 //     summed; merged inside episode 2; no verdict), 17 demo-f/06 (code, merged 19 min after episode 2 ended; run
-//     111 came before the PR: no CI sum; no verdict).
-//   → documents 2 of 7, 2 per 5 code PRs; Ticket PRs 5, with a verdict 3, first REJECTED 2; CI per merged code PR
-//     33, 31, 11 → median 31, p90 33, runs median 1; merges over red 3, at most 2 in one episode.
+//     111 came before the PR: no CI sum; no verdict), 18 demo-g/07 and 19 demo-h/08 (code, merged 11-03 10:10 and
+//     10:20 while push run 208 still ran: both over red; no runs, no verdict).
+//   → documents 2 of 9, 2 per 7 code PRs; Ticket PRs 7, with a verdict 3, first REJECTED 2; CI per merged code PR
+//     33, 31, 11 → median 31, p90 33, runs median 1; merges over red 1 + 2 + 0 + 2 = 5, at most 2 in one episode.
 // transcripts/: s-orch.jsonl, a main session: "Update 0.5.1 is ready" twice and "Update 0.5.2 is ready" in the
 //   window (2 versions), one "worfy updated to 0.5.1; continue demo-a" (a tool result quoting the text is no
 //   message), an update notice of 10-25 (out of the window), a main session tool call (not a Subagent's).
@@ -38,9 +42,11 @@
 //   rule. agent-aold (implementer, 10-20): out of the window.
 //   → implementers 2, wall 160 min, slice 92 min = 57.5 %, CI 41 min, gate fast 3 = 1.5 per implementer; Subagent
 //     tool calls 16, the transcript's pipe refusals 1.
-// guard-log/g1.jsonl: Subagent refusals in the window pipe-exit-code 1 and ci-poll-implementer 2; the main
-//   Session's line, a line of 10-20, a line that is no JSON and one without a rule are left out → 3 per 16 calls.
-// journals/run-1.jsonl: one run-continued in the window, one of 10-20.
+// guard-log/g1.jsonl (--project /repo): Subagent refusals in the window pipe-exit-code 1 (cwd /repo) and
+//   ci-poll-implementer 2 (cwd a worktree of /repo); the main Session's line, a line of 10-20, a line that is no
+//   JSON, one without a rule and three of other folders (/other, /repo-other/…, none) are left out → 3 per 16 calls.
+// journals/: run-1.jsonl of the Project of /repo, one run-continued in the window and one of 10-20; run-2.jsonl of
+//   the Projects of /other and /repo-other, two run-continued in the window that do not count.
 // tickets/demo-a/issues/: 01 blocked, Waits: owner, on a look in Stable; 02 blocked, Waits: owner; 03 blocked,
 //   Waits: team; 04 open.
 import { spawnSync } from 'node:child_process'
@@ -70,8 +76,10 @@ interface DevSpeed {
   waitKind: (command: string) => string | null
   isGateFast: (command: string) => boolean
   percentile: (values: number[], p: number) => number | null
+  inProject: (cwd: unknown, root: string) => boolean
+  projectIdOf: (root: string) => string
 }
-const { devSpeed, waitKind, isGateFast, percentile } = (await import(pathToFileURL(SCRIPT).href)) as DevSpeed
+const { devSpeed, waitKind, isGateFast, percentile, inProject, projectIdOf } = (await import(pathToFileURL(SCRIPT).href)) as DevSpeed
 
 const WINDOW = ['--since', '2026-11-01', '--until', '2026-11-07']
 const SOURCES = [
@@ -85,6 +93,8 @@ const SOURCES = [
   join(FIXTURE, 'journals'),
   '--tickets',
   join(FIXTURE, 'tickets'),
+  '--project',
+  '/repo',
 ]
 
 /** Runs the script under the real node (test/script-node.ts): it spawns scripts/ci-scope.mjs --documents itself. */
@@ -174,11 +184,11 @@ describe('dev-speed on the fixture week', () => {
   })
 
   it('counts documents PRs among the merged PRs', () => {
-    expect(report.docs).toEqual({ merged: 7, documents: 2, share: 2 / 7, perCodePr: 0.4 })
+    expect(report.docs).toEqual({ merged: 9, documents: 2, share: 2 / 9, perCodePr: 2 / 7 })
   })
 
   it('counts the Ticket PRs whose first verdict comment is REJECTED', () => {
-    expect(report.review).toEqual({ ticketPrs: 5, withVerdict: 3, firstRejected: 2, share: 2 / 3 })
+    expect(report.review).toEqual({ ticketPrs: 7, withVerdict: 3, firstRejected: 2, share: 2 / 3 })
   })
 
   it('counts the guard refusals per 1000 Subagent tool calls, by rule, and the pipe refusals of the transcripts', () => {
@@ -191,13 +201,13 @@ describe('dev-speed on the fixture week', () => {
     })
   })
 
-  it('measures red main from the end of a failed code push run to the end of the next green one', () => {
+  it('measures red main from the end of a failed code push run to the end of the next green one, merges over it from the creation of that run', () => {
     const red = report.redMain
-    expect(red.episodes).toBe(3)
+    expect(red.episodes).toBe(4)
     expect(red.open).toBe(1)
-    expect(red.hours).toBeCloseTo(2.65 + 70 / 60 + 209 / 60, 6)
-    expect(red.hoursPerWeek).toBeCloseTo(2.65 + 70 / 60 + 209 / 60, 6)
-    expect(red.mergesOverRed).toBe(3)
+    expect(red.hours).toBeCloseTo(2.65 + 70 / 60 + 209 / 60 + 50 / 60, 6)
+    expect(red.hoursPerWeek).toBeCloseTo(2.65 + 70 / 60 + 209 / 60 + 50 / 60, 6)
+    expect(red.mergesOverRed).toBe(5)
     expect(red.maxMergesPerEpisode).toBe(2)
   })
 
@@ -218,6 +228,7 @@ describe('dev-speed table', () => {
     expect(result.stdout).toContain('| Median wall time of a PR code run | 27.6 min | 12 min | ≤ 15 min |')
     expect(result.stdout).toContain('| PR code runs with a macOS job as the critical path | 81 % | 50 % | ≤ 20 % |')
     expect(result.stdout).toContain('| Gate fast runs per implementer | 2.4 | 1.5 | ≤ 1.3 |')
+    expect(result.stdout).toContain('| CI wall time per merged code PR (attempt 1 of each run), median | 50 min | 31 min | — |')
     expect(result.stdout).toContain('| Guard refusals per 1000 Subagent tool calls | 26 | 187.5 | ≤ 5 |')
     for (const secret of ['demo-owner', 'demo-repo', FIXTURE, '/opt/', '/repo']) expect(result.stdout).not.toContain(secret)
   })
@@ -228,7 +239,7 @@ describe('dev-speed table', () => {
     const urls = asked.map((args) => (args[0] === 'api' ? (args[3] ?? '') : args.slice(0, 2).join(' ')))
     expect(urls.filter((url) => url.includes('/actions/workflows/ci.yml/runs')).length).toBe(7)
     expect(urls.filter((url) => url.includes('/jobs')).sort()).toEqual(
-      [101, 102, 103, 105, 106, 108, 110, 111, 201, 202, 203, 204, 205, 206, 207].map((id) => `repos/demo-owner/demo-repo/actions/runs/${id}/attempts/1/jobs?per_page=100`).sort(),
+      [101, 102, 103, 105, 106, 108, 110, 111, 201, 202, 203, 204, 205, 206, 207, 208, 209].map((id) => `repos/demo-owner/demo-repo/actions/runs/${id}/attempts/1/jobs?per_page=100`).sort(),
     )
     expect(urls.filter((url) => url === 'pr list').length).toBe(1)
   })
@@ -255,6 +266,7 @@ describe('the wait kind of a shell command', () => {
     ['set -o pipefail; pnpm test test/unit/a.test.ts | tail -5', 'tests'],
     ['CI=1 pnpm vitest run test/unit/a.test.ts', 'tests'],
     ['pnpm test:e2e', null],
+    ['pnpm test:package', null],
     ['grep -n "pnpm test" README.md', null],
     ['gh run watch 12 --exit-status', 'ci-watch'],
     ['gh pr checks 12 --watch', 'ci-watch'],
@@ -271,6 +283,19 @@ describe('the wait kind of a shell command', () => {
   it('tells gate fast from gate full', () => {
     expect(isGateFast('node "$H/hooks/gate.mjs" fast </dev/null')).toBe(true)
     expect(isGateFast('node /opt/harness/hooks/gate.mjs full </dev/null')).toBe(false)
+  })
+
+  it('keeps the guard lines of the repository and its worktrees only, a Windows drive in any case', () => {
+    expect(inProject('/repo', '/repo')).toBe(true)
+    expect(inProject('/repo/.claude/worktrees/07', '/repo/')).toBe(true)
+    expect(inProject('/repo-other', '/repo')).toBe(false)
+    expect(inProject('C:\\Work\\Repo\\.claude\\worktrees\\07', 'c:/work/repo')).toBe(true)
+    expect(inProject(null, '/repo')).toBe(false)
+  })
+
+  it('names the Project as worfy does: the folder name and 8 hex digits of the path as git spells it', () => {
+    expect(projectIdOf('/repo')).toBe('repo-816fc349')
+    expect(projectIdOf('\\repo')).toBe('repo-816fc349')
   })
 
   it('takes a percentile by the nearest rank', () => {

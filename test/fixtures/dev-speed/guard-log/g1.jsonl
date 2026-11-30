@@ -1,7 +1,10 @@
 {"time":"2026-11-02T10:30:00.000Z","rule":"pipe-exit-code","agent":"worfy:implementer","agent_id":"a1","ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":"/repo"}
-{"time":"2026-11-03T09:15:00.000Z","rule":"ci-poll-implementer","agent":"worfy:implementer","agent_id":"a2","ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":"/repo"}
-{"time":"2026-11-03T09:16:00.000Z","rule":"ci-poll-implementer","agent":"worfy:implementer","agent_id":"a2","ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":"/repo"}
+{"time":"2026-11-03T09:15:00.000Z","rule":"ci-poll-implementer","agent":"worfy:implementer","agent_id":"a2","ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":"/repo/.claude/worktrees/07"}
+{"time":"2026-11-03T09:16:00.000Z","rule":"ci-poll-implementer","agent":"worfy:implementer","agent_id":"a2","ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":"/repo/.claude/worktrees/07"}
 {"time":"2026-11-04T10:00:00.000Z","rule":"uncommitted-work","agent":null,"agent_id":null,"ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":"/repo"}
 {"time":"2026-10-20T09:32:00.000Z","rule":"pipe-exit-code","agent":"worfy:implementer","agent_id":"a3","ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":"/repo"}
 not a JSON line: a guard of another version
-{"time":"2026-11-04T11:00:00.000Z","rule":"","agent_id":"a4"}
+{"time":"2026-11-04T11:00:00.000Z","rule":"","agent_id":"a4","cwd":"/repo"}
+{"time":"2026-11-04T12:00:00.000Z","rule":"pipe-exit-code","agent":"worfy:implementer","agent_id":"b1","ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":"/other"}
+{"time":"2026-11-04T12:01:00.000Z","rule":"pipe-exit-code","agent":"worfy:implementer","agent_id":"b1","ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":"/repo-other/.claude/worktrees/02"}
+{"time":"2026-11-04T12:02:00.000Z","rule":"pipe-exit-code","agent":"worfy:implementer","agent_id":"b2","ticket":null,"tool":"Bash","command":"pnpm lint | grep error","session":"s-orch","cwd":null}
