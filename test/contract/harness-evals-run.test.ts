@@ -669,7 +669,7 @@ interface CoverageModule {
   fixtureUsers: (harnessDir: string) => Record<string, string[]>
   readCoverage: (harnessDir: string) => Coverage
   coverageProblems: (harnessDir: string) => string[]
-  casesFor: (changedPaths: string[], coverage: Coverage, caseNames: string[], fixtures?: Record<string, string[]>) => Selection
+  casesFor: (changedPaths: string[], coverage: Coverage, caseNames: string[], fixtures?: Record<string, string[]>, previous?: Coverage | null) => Selection
 }
 const coverageModule = async (): Promise<CoverageModule> => (await import(COVERAGE_MODULE)) as CoverageModule
 const CASE_NAMES = CASES.map(([name]) => name)
@@ -764,7 +764,8 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
       'epic-wave-old-form', 'epic-wave-tickets', 'reviewer-verdict', 'trigger-epic-wave-1', 'trigger-epic-wave-2', 'trigger-epic-wave-not', 'trigger-ship-ticket-not',
       'trigger-tickets-to-tasks-not',
     ])
-    expect(pick('harness/hooks/rules/orchestrator.md').cases).toEqual(['status-block'])
+    // The trigger cases of orchestrator-rules take their two moments from the pointers of orchestrator.md (worfy-harness-eval 14).
+    expect(pick('harness/hooks/rules/orchestrator.md').cases).toEqual(['status-block', 'trigger-orchestrator-rules-1', 'trigger-orchestrator-rules-2'])
     expect(pick('harness/hooks/inject-rules.mjs').cases).toEqual(['compaction-state', 'status-block'])
     // PreCompact and the SessionStart hook of the compact branch are entries of hooks.json (worfy-continuity 13).
     expect(pick('harness/hooks/hooks.json').cases).toEqual(['compaction-state', 'status-block'])
@@ -781,12 +782,46 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
     expect(pick('harness/evals/results/2026-01-01T00-00-00-000Z-main/aggregate-result.json').cases).toEqual([])
     // Several paths: each case once, and what each path chose.
     const many = casesFor(['harness/agents/implementer.md', 'README.md', 'harness/hooks/hooks.json', 'harness/hooks/rules/orchestrator.md'], coverage, CASE_NAMES)
-    expect(many.cases).toEqual(['compaction-state', 'implementer-report', 'implementer-story', 'status-block'])
+    expect(many.cases).toEqual(['compaction-state', 'implementer-report', 'implementer-story', 'status-block', 'trigger-orchestrator-rules-1', 'trigger-orchestrator-rules-2'])
     expect(many.files).toEqual([
       { path: 'harness/agents/implementer.md', cases: ['implementer-report', 'implementer-story'] },
       { path: 'harness/hooks/hooks.json', cases: ['compaction-state', 'status-block'] },
-      { path: 'harness/hooks/rules/orchestrator.md', cases: ['status-block'] },
+      { path: 'harness/hooks/rules/orchestrator.md', cases: ['status-block', 'trigger-orchestrator-rules-1', 'trigger-orchestrator-rules-2'] },
     ])
+  })
+
+  // A PR that adds a case edits the map, and a map that chose every case made its paid --changed run
+  // the whole set: 94 cases, past the 100 USD of a run (worfy-harness-eval 14, review round 1). With the
+  // map at the merge-base, a change of the map chooses only the cases whose entries changed.
+  it('casesFor: a change of the map chooses the cases whose entries changed, and every case only without the map before it', async () => {
+    const { casesFor, readCoverage } = await coverageModule()
+    const coverage = readCoverage(HARNESS)
+    const map = ['harness/evals/lib/coverage.json']
+    const before = (change: (old: Coverage) => void): Coverage => {
+      const old = JSON.parse(JSON.stringify(coverage)) as Coverage
+      change(old)
+      return old
+    }
+    // One case added: that case only.
+    const added = casesFor(map, coverage, CASE_NAMES, {}, before((old) => delete old.cases['trigger-tdd-1']))
+    expect(added.cases).toEqual(['trigger-tdd-1'])
+    expect(added.files).toEqual([{ path: 'harness/evals/lib/coverage.json', cases: ['trigger-tdd-1'] }])
+    // The rule files of a case changed: that case.
+    expect(casesFor(map, coverage, CASE_NAMES, {}, before((old) => (old.cases['status-block'] = ['hooks/hooks.json']))).cases).toEqual(['status-block'])
+    // An entry of `scripts` changed: the cases it leads to now.
+    expect(casesFor(map, coverage, CASE_NAMES, {}, before((old) => (old.scripts['bin/pr-reply-draft'] = ['pr-reply-guards']))).cases).toEqual(
+      casesFor(['harness/bin/pr-reply-draft'], coverage, CASE_NAMES).cases,
+    )
+    // A removed case or only a new reason in `uncovered`: no case.
+    expect(casesFor(map, coverage, CASE_NAMES, {}, before((old) => (old.cases['gone-case'] = ['hooks/hooks.json']))).cases).toEqual([])
+    expect(casesFor(map, coverage, CASE_NAMES, {}, before((old) => (old.uncovered['bin/loop-log'] = 'Another reason.'))).cases).toEqual([])
+    // Nothing changed in the map but its text: no case.
+    expect(casesFor(map, coverage, CASE_NAMES, {}, coverage).cases).toEqual([])
+    // Without the map before the change (a new map, an unreadable one): every case, as before.
+    expect(casesFor(map, coverage, CASE_NAMES).cases).toEqual([...CASE_NAMES].sort())
+    expect(casesFor(map, coverage, CASE_NAMES, {}, null).cases).toEqual([...CASE_NAMES].sort())
+    // The other files of evals/lib/ are the fixture of every case: every case, whatever the map.
+    expect(casesFor(['harness/evals/lib/demo-project.sh'], coverage, CASE_NAMES, {}, coverage).cases).toEqual([...CASE_NAMES].sort())
   })
 
   // The second kind of file of the map (worfy-harness-eval 04): the files the cases run — the hook
@@ -1215,6 +1250,29 @@ describe('pnpm eval:harness -- --changed <base> (claude replaced by a stub, a te
     expect(run.status, run.stderr).toBe(0)
     expect(calls).toEqual([])
     expect(run.stdout).toMatch(/no case: harness\/skills\/overnight-fix-loop\/SKILL\.md — \S/)
+  })
+
+  // The map at the merge-base is the one before the change: a branch that adds a case, and an
+  // uncommitted change to the entry of one case, run that case only (worfy-harness-eval 14).
+  it('runs only the case a branch adds, with its entry of the map, and only the case whose entry an uncommitted change edits', () => {
+    const { repo, git } = changedRepo()
+    expect(git('checkout', '-q', '-b', 'topic').status).toBe(0)
+    cpSync(join(repo, 'harness', 'evals', 'status-block'), join(repo, 'harness', 'evals', 'status-block-two'), { recursive: true })
+    const caseYaml = join(repo, 'harness', 'evals', 'status-block-two', 'case.yaml')
+    writeFileSync(caseYaml, readFileSync(caseYaml, 'utf8').replace('name: status-block', 'name: status-block-two'))
+    editCoverage(join(repo, 'harness'), (coverage) => (coverage.cases['status-block-two'] = ['hooks/rules/orchestrator.md']))
+    expect(git('add', '-A').status).toBe(0)
+    expect(git('commit', '-q', '-m', 'add a case').status).toBe(0)
+    const added = evalIn(repo, ['--changed', 'main'])
+    expect(added.run.status, added.run.stderr).toBe(0)
+    expect(caseArgs(added.calls)).toEqual([['status-block-two']])
+    expect(added.run.stdout).toContain('harness/evals/lib/coverage.json -> status-block-two')
+
+    const edited = changedRepo()
+    editCoverage(join(edited.repo, 'harness'), (coverage) => coverage.cases['status-block']?.push('hooks/rules/common.md'))
+    const one = evalIn(edited.repo, ['--changed', 'HEAD'])
+    expect(one.run.status, one.run.stderr).toBe(0)
+    expect(caseArgs(one.calls)).toEqual([['status-block']])
   })
 
   const none = (): NodeJS.ProcessEnv => ({})

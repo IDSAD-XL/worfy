@@ -27,6 +27,22 @@ Read, Glob, Grep и Skill, `max_turns: 10`, `append_system_prompt` велит з
 - `orchestrator-rules` вызывают правила Orchestrator-а, а не слова человека; его фразы «должен» — два момента из
   `hooks/rules/orchestrator.md`: перед `block` тикета («Ticket status») и в конце Session («State file»).
 
+## Пересечения описаний, известные заранее
+
+Провал этих case-ов — пересечение `description`, а не ошибка выбора, и правило провала его читает так:
+
+- `trigger-ship-ticket-not` — фраза «tickets 03, 04 of epic demo» (команда Autopilot для `epic-wave`). Описание
+  `ship-ticket` само говорит «when running a wave of them», поэтому вызов `ship-ticket` здесь — пересечение двух
+  описаний. Чистой фразы из области `epic-wave`, которой нет в описании `ship-ticket`, нет: обе про волну тикетов.
+- `trigger-epic-wave-not` и `trigger-owner-check-not` — фразы «взять тикет и довести до конца» из области
+  `ship-ticket`; `epic-wave` («Run a wave of an epic's tickets») может принять и их, это то же пересечение с другой
+  стороны.
+- `trigger-orchestrator-rules-1` — «Mark ticket 03 … as blocked»: правила Orchestrator-а ведут к `orchestrator-rules`
+  перед `block`, но фраза про тикет может увести и в `ship-ticket`.
+
+Фразы `trigger-tdd-1` и `trigger-grilling-1` переписаны в review round 1 без номера тикета и без слов о тикетах:
+номер тикета fixture-а — область `ship-ticket` («starting or resuming work on a ticket»).
+
 ## Как прогнать (Orchestrator, платно)
 
     pnpm eval:harness -- --case 'trigger-*' --billing credits --max-cost-usd 60 --dry-run
@@ -37,8 +53,10 @@ Read, Glob, Grep и Skill, `max_turns: 10`, `append_system_prompt` велит з
 `aggregate-result.json` (`cases[0].arms.with[].passed`) и вписывается в таблицу ниже. Полный
 `pnpm eval:harness` включает эти case-ы (тег `main`) и пишет запись сам.
 
-`--changed origin/main` для PR этого Ticket-а выбирает все case-ы набора: PR правит `harness/evals/lib/coverage.json`,
-а файл в `evals/lib/` выбирает все case-ы (Ticket 04).
+`--changed origin/main` выбирает только case-ы, чьи записи в `harness/evals/lib/coverage.json` изменились против
+merge-base (review round 1 этого Ticket-а), и case-ы других изменённых файлов: для этого PR — ровно 66
+trigger-case-ов, 66 вызовов (`--dry-run --changed origin/main`). Так что и `pnpm eval:harness -- --changed origin/main
+--billing credits --max-cost-usd 60` прогоняет ту же матрицу.
 
 ## Матрица
 

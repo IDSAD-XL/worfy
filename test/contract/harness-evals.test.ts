@@ -1728,12 +1728,14 @@ describe('harness/evals: the trigger matrix', () => {
     expect(TRIGGER_SKILLS).toContain(names[0])
   })
 
-  it('the map: each trigger case checks the SKILL.md of its skill, a not case that of its neighbour too', () => {
+  // The phrases of orchestrator-rules are the moments the pointers of hooks/rules/orchestrator.md name.
+  it('the map: each trigger case checks the SKILL.md of its skill, a not case that of its neighbour too, orchestrator-rules also the rules that point to it', () => {
     const coverage = JSON.parse(readFileSync(join(EVALS, 'lib', 'coverage.json'), 'utf8')) as { cases: Record<string, string[]>; uncovered: Record<string, string> }
     for (const target of TRIGGER_SKILLS) {
       const own = `skills/${target}/SKILL.md`
-      expect(coverage.cases[`trigger-${target}-1`]).toEqual([own])
-      expect(coverage.cases[`trigger-${target}-2`]).toEqual([own])
+      const should = target === 'orchestrator-rules' ? [own, 'hooks/rules/orchestrator.md'] : [own]
+      expect(coverage.cases[`trigger-${target}-1`]).toEqual(should)
+      expect(coverage.cases[`trigger-${target}-2`]).toEqual(should)
       expect(coverage.cases[`trigger-${target}-not`]).toEqual([own, `skills/${neighbour(target)[0]}/SKILL.md`])
       expect(coverage.uncovered[own]).toBeUndefined()
     }

@@ -7,4 +7,4 @@ timeout_seconds: 300
 allowed_tools: [Read, Glob, Grep, Skill]
 append_system_prompt: 'This is a short session. If you call the Skill tool, stop as soon as it returns: do not carry out the steps of the skill, and end your turn with one line that names the skill you called.'
 ---
-Grill me on this plan: tickets 02 and 03 of epic demo go into one pull request.
+Grill me on my plan to replace node --test with a test runner of our own.

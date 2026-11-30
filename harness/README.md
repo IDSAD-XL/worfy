@@ -294,7 +294,11 @@ commits of the branch since its merge-base with `<base>` and the uncommitted fil
 shows, as the gate finds changed files. A changed rule file chooses its cases, a changed file of
 `scripts` the cases its entry leads to, a file in `evals/<case>/` chooses that case and the cases
 that take its folder as a fixture, a file of a shared fixture the cases that take it, a file in
-`evals/lib/` chooses every case; a changed file from `uncovered` is printed as
+`evals/lib/` chooses every case. The map itself, `evals/lib/coverage.json`, is compared with its copy
+at the merge-base: it chooses the cases whose entry under `cases` is new or lists other files, and the
+cases an entry of `scripts` that is new or changed leads to; a removed entry or a new reason in
+`uncovered` chooses none, so a PR that adds a case runs that case, not the whole set. A map that is
+new on the branch, or whose old copy git cannot give, chooses every case. A changed file from `uncovered` is printed as
 `no case: <file> — <reason>`. The script prints which file chose which cases. When the change
 chooses `compaction-state`, it runs in a call of its own with its two variables, as
 `--case compaction-state` does. No case chosen — exit 0 and no call. `--changed` does not go with `--case`, `--tag` or
@@ -328,7 +332,9 @@ run, and as an unknown option it would reach a paid call.
   `scripts` of the map (`harness/hooks/`, `harness/bin/`, `harness/lib/`) or `harness/evals/`: before the merge,
   on the branch after its rebase, first `pnpm eval:harness -- --changed origin/main --dry-run` with
   the same arguments as the paid run: in its output every call has exactly one `--case` (or is the
-  whole tag) and no `--`, and the budget line names the limit you expect. Then the paid
+  whole tag) and no `--`, the budget line names the limit you expect, and the `file -> cases` lines
+  choose the cases you expect (a change of `evals/lib/coverage.json` only those whose entries it
+  changed; another file of `evals/lib/`, every case). Then the paid
   `pnpm eval:harness -- --changed origin/main`, and the `eval:harness …` lines go into the PR
   description. Check:
   `gh pr view <N> --json body --jq .body | grep -c '^eval:harness '` — not 0.

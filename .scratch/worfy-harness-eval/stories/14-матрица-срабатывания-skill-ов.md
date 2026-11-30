@@ -104,13 +104,43 @@ Code: `harness/evals/lib/coverage.json:50-52` · key lines: 52
 - Риски и пробелы test-ов: правка `skills/epic-wave/SKILL.md` выбирает теперь 8 case-ов, а не 3; test-ы «три вызова»
   в `harness-evals-run.test.ts` перешли на `agents/reviewer.md`.
 
-## 6. Что сознательно не меняли
+## 6. Правка карты выбирает только case-ы изменённых записей
+
+Code: `scripts/eval-harness-coverage.mjs:212-222` · key lines: 215, 219
+
+```js
+function mapChanges(previous, coverage, names, byFile) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const before = (part) => (isObject(previous[part]) ? previous[part] : {})
+  const cases = Object.entries(coverage.cases ?? {})
+    .filter(([name, files]) => names.includes(name) && !same(files, before('cases')[name]))
+    .map(([name]) => name)
+  const scripts = coverage.scripts ?? {}
+  for (const [path, leads] of Object.entries(scripts)) {
+    if (!same(leads, before('scripts')[path])) cases.push(...scriptCases(path, scripts, names, byFile))
+  }
+  return cases
+```
+
+- Что делает: `casesFor` получает карту с merge-base (`mapBefore` в `scripts/eval-harness.mjs`) и для
+  `evals/lib/coverage.json` берёт только case-ы с новой или изменённой записью `cases` и case-ы, к которым ведёт
+  новая или изменённая запись `scripts`. Удалённая запись и новая причина в `uncovered` не выбирают ничего. Без
+  старой карты — все case-ы, как раньше.
+- Почему здесь: review round 1 этого PR — раньше любой файл `evals/lib/` выбирал все case-ы, а каждый PR с новым
+  case-ом (Ticket-ы 15, 16, 17) правит карту: 94 case-а упирались бы в потолок 100 USD прогона.
+- Без него: `--changed origin/main` этого PR выбрал бы 94 case-а вместо 66, а PR следующих Ticket-ов — весь набор.
+- Требование: [Test-ы](../issues/14-матрица-срабатывания-skill-ов.md#test-ы) (платный `--changed` по `harness/README.md`)
+- Риски и пробелы test-ов: запись `scripts` сравнивается сама по себе; если поменялась запись, на которую она
+  ссылается, выбираются case-ы той записи — их же получает и ссылающаяся. Остальные файлы `evals/lib/` по-прежнему
+  выбирают все case-ы: это fixture каждого case-а, trigger-case-ов тоже.
+
+## 7. Что сознательно не меняли
 
 Платного прогона нет (бриф: ни одного платного вызова), поэтому таблица в `.scratch/worfy-harness-eval/trigger-matrix.md`
-без чисел и Ticket-ов worfy-polish нет. `scripts/eval-harness.mjs` не тронут: отдельного тега для trigger-case-ов нет,
-они в `main` и входят в полный прогон. `harness/README.md` («ten cases») не тронут — документация Epic-а у Ticket-а 20.
+без чисел и Ticket-ов worfy-polish нет. Отдельного тега для trigger-case-ов нет: они в `main` и входят в полный
+прогон. Строка `harness/README.md` «ten cases» не тронута — документация Epic-а у Ticket-а 20.
 
-## 7. Как проверено
+## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts -t "trigger matrix|holds exactly"` до case-ов —
   114 красных, exit 1.
@@ -120,6 +150,10 @@ Code: `harness/evals/lib/coverage.json:50-52` · key lines: 52
 - `claude plugin eval` закреплённой версии с `--case 'trigger-code-review-*'` против мёртвого порта API: case-ы и
   grader-ы загружены, run-ы — `ECONNREFUSED`, к модели ни одного запроса.
 - `node scripts/eval-harness.mjs --dry-run --case 'trigger-*' --max-cost-usd 60` — exit 0, 66 вызовов.
+- `node scripts/eval-harness.mjs --dry-run --changed origin/main --max-cost-usd 60` — exit 0, 66 вызовов, только
+  trigger-case-ы.
+- Review round 1: два новых test-а `harness-evals-run.test.ts` красные до правки `casesFor` и на мутанте без
+  `mapChanges`, зелёные после.
 - `pnpm lint`, `pnpm typecheck` — exit 0; gate fast с временным HOME — exit 0, `[gate] green (fast)`.
 
 ## Проверить себя
@@ -132,3 +166,7 @@ Code: `harness/evals/lib/coverage.json:50-52` · key lines: 52
    Ответ: их `scaffold.sh` байт в байт тот же, что у `skill-grilling-trigger`, — fixture та же, и её уже строят и
    проверяют под тем case-ом; лишние сборки стоили бы минут на Windows.
    Lines: `test/contract/harness-evals-shared.ts:64-70`
+3. Почему PR, который добавляет один case, больше не прогоняет весь набор, хотя правит файл в `evals/lib/`?
+   Ответ: карта сравнивается со своей копией на merge-base, и выбираются только case-ы, чьи записи изменились; все
+   case-ы — только у других файлов `evals/lib/` или без старой карты.
+   Lines: `scripts/eval-harness-coverage.mjs:212-222`

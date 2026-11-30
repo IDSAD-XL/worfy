@@ -86,6 +86,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решения владел�
   `agents/reviewer.md` (те же три вызова); пример файла без case-а — `skills/overnight-fix-loop/SKILL.md` вместо
   `skills/qmd/SKILL.md`.
 - Не сделано (Orchestrator): платный прогон до 60 USD, строки `eval:harness …` в PR, матрица с числами, перехваты и
-  молчания, Ticket-ы worfy-polish по правилу провала. `--changed origin/main` этого PR выбирает все case-ы набора
-  (правится `evals/lib/coverage.json`), поэтому прогон — `--case 'trigger-*'`; такой прогон записи в
+  молчания, Ticket-ы worfy-polish по правилу провала. Суженный прогон (`--changed` или `--case`) записи в
   `evals-history/` не пишет.
+- Review round 1 (REJECTED, 4 замечания):
+  - правка `evals/lib/coverage.json` больше не выбирает все case-ы: `casesFor` (`scripts/eval-harness-coverage.mjs`,
+    `mapChanges`) сравнивает карту с её копией на merge-base (`mapBefore` в `scripts/eval-harness.mjs`) и берёт
+    case-ы с новой или изменённой записью `cases` и case-ы изменённой записи `scripts`; без старой карты — все case-ы,
+    как раньше; остальные файлы `evals/lib/` (fixture всех case-ов, trigger-case-ов тоже) — все case-ы. Правило — в
+    `harness/README.md`. Красный test сначала: два новых test-а в `test/contract/harness-evals-run.test.ts` красные до
+    правки и на мутанте без `mapChanges`. `--dry-run --changed origin/main` этого PR — 66 вызовов, только
+    trigger-case-ы (было бы 94);
+  - `trigger-tdd-1` и `trigger-grilling-1` переписаны без номера тикета и слов о тикетах;
+  - пересечение описаний у `trigger-ship-ticket-not` (и ещё у трёх case-ов) названо заранее в `trigger-matrix.md`;
+  - `trigger-orchestrator-rules-1` и `-2` в карте проверяют и `hooks/rules/orchestrator.md`.
