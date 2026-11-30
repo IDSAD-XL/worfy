@@ -19,10 +19,17 @@ import type { WorkTrackView } from '../../src/shared/ipc/work-track'
 import { REASONS } from '../../src/shared/usage/share-estimate.mjs'
 import type { Period, SessionInfo, WorkFact } from '../../src/shared/work-track/facts'
 import { summarize } from '../../src/shared/work-track/summary'
+import { openOrchestratorModes } from '../../src/renderer/autopilot/start-modal'
 import { RunsView } from '../../src/renderer/flight-recorder/RunsView'
 import { resetRunHistory, useRunHistory } from '../../src/renderer/flight-recorder/store'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { resetWorkTrack, runsTabOf, setPeriod, useWorkTrack } from '../../src/renderer/work-track/store'
+
+// The Modes link of the Roles tab: the call is watched, the Session view it would open is not in this test.
+vi.mock('../../src/renderer/autopilot/start-modal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/renderer/autopilot/start-modal')>()),
+  openOrchestratorModes: vi.fn(),
+}))
 
 const at = (day: number, hour: number, minute = 0): string => new Date(2026, 10, day, hour, minute).toISOString()
 const NOW = new Date(2026, 10, 5, 14, 0)
@@ -75,13 +82,27 @@ const totalOf = (rows: readonly Row[], cached = 0.9): LedgerView['ledger']['tota
     cached,
   )
 const OTHERS = row('other-projects', 'Other Projects on this Machine', 1_500_000, 9)
-const ESTIMATE = { estimate: true as const, utilization: 0.58, since: 0, until: 1, weight: 58, k: 0.01, low: 0.575 / 58, high: 0.585 / 58, unreadable: 0 }
+// Two files of the other Projects could not be read: the panel says the estimate errs high.
+const ESTIMATE = { estimate: true as const, utilization: 0.58, since: 0, until: 1, weight: 58, k: 0.01, low: 0.575 / 58, high: 0.585 / 58, unreadable: 2 }
 const NO_ESTIMATE = { estimate: false as const, reason: 'below-minimum' as const, why: REASONS['below-minimum'], utilization: 0.02, since: 0, until: 1, weight: 30, unreadable: 0 }
 const SMALL_SHARE = { share: 0.024, low: 0.0238, high: 0.0242 }
+/** What the screens say for Codex work: tokens and no weight. */
+const NO_WEIGHT_TIP = 'no share: Codex responses are not weighed: tokens only'
 
-/** The ledger of the period: Epics worfy-alpha (18 dollars) and worfy-beta (9), no Epic (5), the other Projects (9). */
-function periodLedger(scope: LedgerScope, estimate: boolean): LedgerView {
-  const epics = [row('worfy-alpha', 'worfy-alpha', 4_200_000, 18), OTHERS, row('worfy-beta', 'worfy-beta', 2_000_000, 9), row('no-epic', 'No Epic', 500_000, 5, 0.8)]
+/**
+ * The Epics of the period, the heaviest first as the ledger gives them: worfy-alpha (18 dollars), no Epic (12), the
+ * other Projects (9), worfy-beta (9), and worfy-gamma, worked only by Codex — 800K tokens and no weight.
+ */
+const EPICS = [
+  row('worfy-alpha', 'worfy-alpha', 4_200_000, 18),
+  row('no-epic', 'No Epic', 500_000, 12, 0.8),
+  OTHERS,
+  row('worfy-beta', 'worfy-beta', 2_000_000, 9),
+  row('worfy-gamma', 'worfy-gamma', 800_000, 0, 0.7),
+]
+
+/** The ledger of the period, by Epic `epics`. */
+function periodLedger(scope: LedgerScope, estimate: boolean, epics: readonly Row[] = EPICS): LedgerView {
   return {
     projectId: PROJECT,
     scope,
@@ -96,11 +117,12 @@ function periodLedger(scope: LedgerScope, estimate: boolean): LedgerView {
         row('worfy-beta/07', 'worfy-beta/07', 2_000_000, 9, 0.94),
         row('orchestrator:worfy-alpha', 'Orchestrator · worfy-alpha', 200_000, 8, 0.95),
         row('no-ticket', 'No Ticket', 500_000, 5, 0.88),
+        row('worfy-gamma/03', 'worfy-gamma/03', 800_000, 0, 0.7),
       ],
       sessions: [],
       roles: [row('implementer', 'Implementer', 3_000_000, 12), row('reviewer', 'Reviewer', 2_000_000, 11), OTHERS, row('orchestrator', 'Orchestrator', 1_700_000, 9)],
       rounds: [row('first', 'First pass', 5_000_000, 25), OTHERS, row('rework:REJECTED', 'Rework · REJECTED', 1_700_000, 7)],
-      models: [row('claude-opus-5-5', 'claude-opus-5-5', 6_000_000, 30), OTHERS, row('claude-sonnet-5', 'claude-sonnet-5', 700_000, 2)],
+      models: [row('claude-opus-5-5', 'claude-opus-5-5', 6_000_000, 30), OTHERS, row('claude-sonnet-5', 'claude-sonnet-5', 700_000, 2), row('gpt-5.5-codex', 'gpt-5.5-codex', 300_000, 0, null)],
       vendors: [row('claude', 'Claude Code', 6_700_000, 32), OTHERS, row('codex', 'Codex', 300_000, 0, null)],
     },
     cacheLosses: {
@@ -120,23 +142,41 @@ function periodLedger(scope: LedgerScope, estimate: boolean): LedgerView {
   }
 }
 
-/** The ledger of one Ticket, Session or Run: 1.2M tokens, 94% of their context read from the cache, 2.4 dollars. */
-function smallLedger(scope: LedgerScope, estimate: boolean, run: LedgerView['run'] = null): LedgerView {
+/**
+ * The ledger of one Ticket, Session or Run: 1.2M tokens, 94% of their context read from the cache, 2.4 dollars; with
+ * `codex`, the same tokens of Codex: no weight, and the share k × 0 the service gives such a scope.
+ */
+function smallLedger(scope: LedgerScope, estimate: boolean, run: LedgerView['run'] = null, codex = false): LedgerView {
   return {
     ...periodLedger(scope, estimate),
-    ledger: { total: totalOf([row('x', 'x', 1_200_000, 2.4)], 0.94), epics: [], tickets: [], sessions: [], roles: [], rounds: [], models: [], vendors: [] },
+    ledger: { total: totalOf([row('x', 'x', 1_200_000, codex ? 0 : 2.4)], 0.94), epics: [], tickets: [], sessions: [], roles: [], rounds: [], models: [], vendors: [] },
     cacheLosses: { byCause: [], total: { losses: 0, tokens: 0, cost: 0 } },
-    share: estimate ? SMALL_SHARE : null,
+    share: estimate ? (codex ? { share: 0, low: 0, high: 0 } : SMALL_SHARE) : null,
     run,
   }
 }
 
-/**
- * Main as a fake bridge; `repoUrl` null — the Project's origin is no repository on GitHub; `estimate` false — the week
- * is at 2%, too little for an estimate; `codexRun` — the Run is of Codex: the ledger has no estimate of its share.
- */
-function fakeMain(options: { facts?: readonly WorkFact[]; repoUrl?: string | null; estimate?: boolean; codexRun?: boolean } = {}) {
+interface FakeMainOptions {
+  facts?: readonly WorkFact[]
+  /** null — the Project's origin is no repository on GitHub. */
+  repoUrl?: string | null
+  /** false — the week is at 2%, too little for an estimate. */
+  estimate?: boolean
+  /** The Run is of Codex: the ledger has no estimate of its share. */
+  codexRun?: boolean
+  /** The Tickets and Sessions of the Span panel are Codex work: tokens and no weight. */
+  codexScope?: boolean
+  /** The Epics of the period's ledger. */
+  epics?: readonly Row[]
+  /** The answers of `ledger.read` for a period wait until the test gives them, in the order it chooses. */
+  deferLedger?: boolean
+}
+
+/** Main as a fake bridge. */
+function fakeMain(options: FakeMainOptions = {}) {
   const calls: { channel: string; input: unknown }[] = []
+  /** The answers of `ledger.read` for a period held back with `deferLedger`, in the order they were asked. */
+  const held: { period: string; answer: () => void }[] = []
   const bridge: WorfyBridge = {
     invoke: (channel, input) => {
       calls.push({ channel, input })
@@ -152,8 +192,12 @@ function fakeMain(options: { facts?: readonly WorkFact[]; repoUrl?: string | nul
       if (channel === 'ledger.read') {
         const { scope } = input as { scope: LedgerScope }
         const estimate = options.estimate ?? true
-        if (scope.kind === 'period') return Promise.resolve({ ok: true, value: periodLedger(scope, estimate) })
-        if (scope.kind !== 'run') return Promise.resolve({ ok: true, value: smallLedger(scope, estimate) })
+        if (scope.kind === 'period') {
+          const value = periodLedger(scope, estimate, options.epics)
+          if (options.deferLedger !== true) return Promise.resolve({ ok: true, value })
+          return new Promise((resolve) => held.push({ period: scope.period.kind, answer: () => resolve({ ok: true, value }) }))
+        }
+        if (scope.kind !== 'run') return Promise.resolve({ ok: true, value: smallLedger(scope, estimate, null, options.codexScope === true) })
         const run = { actual: null, estimate: estimate && options.codexRun !== true ? SMALL_SHARE : null, notCounted: null }
         return Promise.resolve({ ok: true, value: smallLedger(scope, estimate, run) })
       }
@@ -163,7 +207,7 @@ function fakeMain(options: { facts?: readonly WorkFact[]; repoUrl?: string | nul
     off: () => undefined,
   }
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
-  return { calls }
+  return { calls, held }
 }
 
 const settle = () =>
@@ -274,16 +318,17 @@ async function tab(panel: HTMLElement, name: string): Promise<(string | null)[][
 }
 
 describe('the Limits of the period (worfy-limits-ledger ticket 09)', () => {
-  it('shows «Limits by Epic» beside «Hours by Epic»: the Epics heaviest first, no Epic «—» last, and the total of the period', async () => {
+  it('shows «Limits by Epic» beside «Hours by Epic»: the Epics heaviest first, no Epic «—» last though heavier, a Codex-only Epic by its tokens, and the total of the period', async () => {
     const { calls } = fakeMain()
     await openDay()
     const limits = screen.getByTestId('work-track-limits')
     expect(within(limits).getByRole('heading').textContent).toBe('Limits by Epic · estimate from tokens')
-    // The other Projects are no Epic of this one: their row is in the panel, not here.
-    expect(within(limits).getAllByTestId('work-track-epic-limits').map((each) => each.textContent)).toEqual(['worfy-alpha≈18%', 'worfy-beta≈9.0%', '—≈5.0%'])
-    // This Project's share: 18 + 9 + 5 dollars at 1% each; the cache losses 3 dollars.
+    // The other Projects are no Epic of this one: their row is in the panel, not here. No Epic is the second heaviest
+    // in the ledger and still last. worfy-gamma, worked only by Codex, has no weight: its tokens, not «≈0%».
+    expect(within(limits).getAllByTestId('work-track-epic-limits').map((each) => each.textContent)).toEqual(['worfy-alpha≈18%', 'worfy-beta≈9.0%', 'worfy-gamma800K tok', '—≈12%'])
+    // This Project's share: 18 + 12 + 9 dollars at 1% each; the cache losses 3 dollars.
     const total = within(limits).getByTestId('work-track-limits-total')
-    expect(total.textContent).toBe('≈32%of the week · cache losses ≈3.0%')
+    expect(total.textContent).toBe('≈39%of the week · cache losses ≈3.0%')
     expect(total.getAttribute('title')).toMatch(/Other Projects on this Machine ≈9\.0%/u)
     // The Week first, as Work track opens; then the Day on screen.
     expect(ledgerCalls(calls).map((input) => (input as { scope: { period: { kind: string } } }).scope.period.kind)).toEqual(['week', 'day'])
@@ -306,21 +351,37 @@ describe('the Limits of the period (worfy-limits-ledger ticket 09)', () => {
       ['worfy-beta/07', '≈9.0%', '2.0M tok', '94% cached'],
       ['Orchestrator · worfy-alpha', '≈8.0%', '200K tok', '95% cached'],
       ['No Ticket', '≈5.0%', '500K tok', '88% cached'],
+      // Codex work: its tokens and cache reads, no share and no dollars.
+      ['worfy-gamma/03', '—', '800K tok', '70% cached'],
     ])
-    expect(within(panel).getAllByTestId('work-track-limits-row')[0]!.getAttribute('title')).toBe('$10.00 API-equivalent · ≈9.9–10% of the week')
+    const titles = () => within(panel).getAllByTestId('work-track-limits-row').map((each) => each.getAttribute('title'))
+    expect(titles()[0]).toBe('$10.00 API-equivalent · ≈9.9–10% of the week')
+    expect(titles().at(-1)).toBe(NO_WEIGHT_TIP)
+    expect(within(panel).getByTestId('work-track-limits-unreadable').textContent).toBe('2 files of other Projects could not be read: the estimate errs high.')
 
     expect(await tab(panel, 'Vendors')).toEqual([
       ['Claude Code', '≈32%', '6.7M tok', '90% cached'],
       ['Other Projects on this Machine', '≈9.0%', '1.5M tok', '90% cached'],
-      ['Codex', '≈0%', '300K tok', '—'],
+      ['Codex', '—', '300K tok', '—'],
     ])
+    expect(titles().at(-1)).toBe(NO_WEIGHT_TIP)
     expect((await tab(panel, 'Rounds')).map((each) => each[0])).toEqual(['First pass', 'Other Projects on this Machine', 'Rework · REJECTED'])
-    expect((await tab(panel, 'Models')).map((each) => each[0])).toEqual(['claude-opus-5-5', 'Other Projects on this Machine', 'claude-sonnet-5'])
+    expect((await tab(panel, 'Models')).map((each) => each.slice(0, 2))).toEqual([
+      ['claude-opus-5-5', '≈30%'],
+      ['Other Projects on this Machine', '≈9.0%'],
+      ['claude-sonnet-5', '≈2.0%'],
+      ['gpt-5.5-codex', '—'],
+    ])
+    expect(titles().at(-1)).toBe(NO_WEIGHT_TIP)
 
-    // Roles: the hint about Eco mode, text with a way to Modes.
+    // Roles: the hint about Eco mode, text with a way to Modes: the Orchestrator's Modes menu of this Project.
     expect((await tab(panel, 'Roles')).map((each) => each[0])).toEqual(['Implementer', 'Reviewer', 'Other Projects on this Machine', 'Orchestrator'])
     expect(within(panel).getByTestId('work-track-limits-eco').textContent).toMatch(/Eco mode/u)
-    expect(within(panel).getByRole('button', { name: 'Modes' })).toBeTruthy()
+    vi.mocked(openOrchestratorModes).mockClear()
+    await act(async () => {
+      fireEvent.click(within(panel).getByRole('button', { name: 'Modes' }))
+    })
+    expect(vi.mocked(openOrchestratorModes).mock.calls).toEqual([[PROJECT]])
 
     // Cache losses: the causes that lost anything, with the losses, the tokens written again and their share.
     await act(async () => {
@@ -344,9 +405,9 @@ describe('the Limits of the period (worfy-limits-ledger ticket 09)', () => {
     fakeMain({ estimate: false })
     await openDay()
     const limits = screen.getByTestId('work-track-limits')
-    expect(within(limits).getAllByTestId('work-track-epic-limits').map((each) => each.textContent)).toEqual(['worfy-alpha4.2M tok', 'worfy-beta2.0M tok', '—500K tok'])
+    expect(within(limits).getAllByTestId('work-track-epic-limits').map((each) => each.textContent)).toEqual(['worfy-alpha4.2M tok', 'worfy-beta2.0M tok', 'worfy-gamma800K tok', '—500K tok'])
     const total = within(limits).getByTestId('work-track-limits-total')
-    expect(total.textContent).toBe('6.7M tokensnot enough data yet')
+    expect(total.textContent).toBe('7.5M tokensnot enough data yet')
     expect(total.getAttribute('title')).toBe(`Not enough data yet: ${REASONS['below-minimum']}`)
     const panel = await openLimits()
     expect(within(panel).getByTestId('work-track-limits-title').textContent).toBe('Where the Limits went · Wed 4 Nov 2026 · tokens only')
@@ -393,6 +454,70 @@ describe('the Limits of the period (worfy-limits-ledger ticket 09)', () => {
     await openDay()
     const panel = await clickSpan(`wave:${RUN}:1`)
     expect(within(panel).getByTestId('work-track-panel-limits').textContent).toBe('Limits of the RunTokens1.2MRead from cache94%Share of the weekno share: Codex responses are not weighed')
+  })
+
+  it('in the Span panel: a Codex Session or Ticket shows its tokens and no share, never «≈0%» or dollars', async () => {
+    fakeMain({ codexScope: true })
+    await openDay()
+    let panel = await clickSpan('turn:t1')
+    let limits = within(panel).getByTestId('work-track-panel-limits')
+    expect(limits.textContent).toBe('Limits of the Session in this periodTokens1.2MRead from cache94%Share of the weekno share: Codex responses are not weighed')
+    expect(limits.innerHTML).not.toMatch(/API-equivalent|≈0/u)
+    panel = await clickSpan('subagent:s-orch:a2')
+    limits = within(panel).getByTestId('work-track-panel-limits')
+    expect(limits.textContent).toBe('Limits of Ticket worfy-alpha/02 in this periodTokens1.2MRead from cache94%Share of the weekno share: Codex responses are not weighed')
+  })
+
+  it('shows four Epics at most and the rest as «+N» with their shares in the tooltip', async () => {
+    const epics = ['e1', 'e2', 'e3', 'e4', 'e5', 'e6'].map((epic, index) => row(epic, epic, 1_000_000, 10 - index))
+    fakeMain({ epics })
+    await openDay()
+    const limits = screen.getByTestId('work-track-limits')
+    expect(within(limits).getAllByTestId('work-track-epic-limits').map((each) => each.textContent)).toEqual(['e1≈10%', 'e2≈9.0%', 'e3≈8.0%', 'e4≈7.0%'])
+    const more = within(limits).getByText('+2')
+    expect(more.getAttribute('title')).toBe('e5 ≈6.0%\ne6 ≈5.0%')
+  })
+
+  it('keeps the answer of the period on screen: an older answer that comes later is dropped, and another period shows nothing until its own', async () => {
+    const { held } = fakeMain({ deferLedger: true })
+    render(<RunsView activeProjectId={PROJECT} />)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Work track' }))
+    })
+    await settle()
+    // The Week is asked as Work track opens, then the Day; both answers wait.
+    await act(async () => {
+      useWorkTrack.setState({ day: new Date(2026, 10, 4).getTime() })
+      void setPeriod('day')
+    })
+    await settle()
+    expect(held.map((each) => each.period)).toEqual(['week', 'day'])
+    expect(within(screen.getByTestId('work-track-limits')).getByText('Reading the Limits…')).toBeTruthy()
+
+    // The Day's answer first, then the Week's: the Week's is for a screen that is no longer there.
+    await act(async () => {
+      held[1]!.answer()
+    })
+    await settle()
+    await act(async () => {
+      held[0]!.answer()
+    })
+    await settle()
+    expect(useWorkTrack.getState().limits?.scope).toEqual({ kind: 'period', period: DAY_PERIOD })
+    expect(screen.getAllByTestId('work-track-epic-limits')).toHaveLength(4)
+
+    // Another period: the Day's ledger goes at once, and the Week shows «Reading the Limits…» until its answer.
+    await act(async () => {
+      void setPeriod('week')
+    })
+    expect(useWorkTrack.getState().limits).toBeUndefined()
+    await settle()
+    expect(within(screen.getByTestId('work-track-limits')).getByText('Reading the Limits…')).toBeTruthy()
+    await act(async () => {
+      held[2]!.answer()
+    })
+    await settle()
+    expect(useWorkTrack.getState().limits?.scope).toMatchObject({ kind: 'period', period: { kind: 'week' } })
   })
 })
 

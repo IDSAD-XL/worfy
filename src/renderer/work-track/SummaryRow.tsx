@@ -9,7 +9,8 @@
 // no Epic «—» last as with the hours, and the period's total «≈41% of the week · cache losses ≈6%». The total is this
 // Project's: the other Projects of this Machine are a row of the ledger but no Epic of this one, so they show in the
 // total's tooltip and in the panel. Without an estimate the bars carry tokens and the total says «not enough data
-// yet», its tooltip why. A click on the total opens the period's panel (LimitsPanel.tsx) under the row.
+// yet», its tooltip why. Codex work has tokens and no weight (the ledger weighs only Claude responses): an Epic worked
+// only by Codex carries its tokens, never «≈0%». A click on the total opens the period's panel (LimitsPanel.tsx) under the row.
 import { useCallback, useState, type ReactNode } from 'react'
 import type { LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
@@ -17,7 +18,7 @@ import { NO_EPIC, OTHER_PROJECTS } from '../../shared/usage/ledger'
 import { WORK_SOURCE_LABELS } from '../../shared/work-track/facts'
 import { NO_EPIC as NO_EPIC_NAME } from '../../shared/work-track/lanes'
 import { LimitsPanel } from './LimitsPanel'
-import { hoursText, notEnoughText, percentText, shareOfWeight, spreadText, tokensText, useWorkTrack } from './store'
+import { hoursText, NO_WEIGHT, notEnoughText, percentText, shareOfWeight, spreadText, tokensText, unweighed, useWorkTrack } from './store'
 
 /** The Epics with a bar of their own: three columns of two rows. */
 const SHOWN_EPICS = 6
@@ -60,6 +61,7 @@ function totalOf(limits: LedgerView): { value: string; words: string; title: str
   const others = limits.ledger.epics.find((row) => row.key === OTHER_PROJECTS.key)
   const weight = Math.max(0, limits.ledger.total.weight - (others?.weight ?? 0))
   const tokens = Math.max(0, limits.ledger.total.tokens - (others?.tokens ?? 0))
+  if (unweighed({ weight, tokens })) return { value: `${tokensText(tokens)} tokens`, words: NO_WEIGHT, title: `${NO_WEIGHT}: tokens only` }
   if (!calibration.estimate) return { value: `${tokensText(tokens)} tokens`, words: 'not enough data yet', title: notEnoughText(calibration) }
   const share = shareOfWeight(calibration, weight)!
   const losses = shareOfWeight(calibration, limits.cacheLosses.total.cost)!
@@ -76,8 +78,9 @@ function LimitsByEpic({ limits, open }: { limits: LedgerView; open: () => void }
   const shown = epics.slice(0, SHOWN_LIMITS)
   const rest = epics.slice(SHOWN_LIMITS)
   const most = Math.max(Number.MIN_VALUE, ...shown.map((epic) => epic.weight))
+  // An Epic worked only by Codex has tokens and no weight: its tokens, never «≈0%».
   const valueOf = (epic: EpicLimits): string => {
-    const share = shareOfWeight(limits.calibration, epic.weight)
+    const share = unweighed(epic) ? null : shareOfWeight(limits.calibration, epic.weight)
     return share === null ? `${tokensText(epic.tokens)} tok` : percentText(share.share)
   }
   const total = totalOf(limits)

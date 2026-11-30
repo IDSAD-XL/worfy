@@ -2,7 +2,8 @@
 // «Screen»): a click on the total of «Limits by Epic» (SummaryRow.tsx) opens it under the summary row — «Where the
 // Limits went · <period> · estimate from tokens at this window's rate (week at N%)», the tabs Tickets, Roles, Rounds,
 // Models, Vendors and Cache losses. A row has its bar, its share of the week, its tokens and the share of its context
-// read from the prompt cache; its API dollars only in its tooltip, «API-equivalent» (owner decision Q2). The other
+// read from the prompt cache; its API dollars only in its tooltip, «API-equivalent» (owner decision Q2). Codex work
+// (tokens, no weight: the ledger weighs only Claude responses) has its tokens and no share or dollars. The other
 // Projects of this Machine are one row with no name in every tab (Q7): the ledger names them so. Roles has the hint
 // about Eco mode, only text with a way to Modes (Q6). Without an estimate the rows have their tokens and the panel says
 // «not enough data yet» and why. Esc and ✕ close it.
@@ -12,18 +13,24 @@
 // says (the spec's risk «past weeks at the current k»). The helpers that write shares and tokens are in store.ts,
 // shared with the summary row and the Span panel.
 import { useEffect, useState } from 'react'
-import type { LedgerView } from '../../shared/ipc/ledger'
+import type { LedgerCalibration, LedgerView } from '../../shared/ipc/ledger'
 import type { CacheLossCause } from '../../shared/usage/cache-loss'
 import { OTHER_PROJECTS } from '../../shared/usage/ledger'
 import { openOrchestratorModes } from '../autopilot/start-modal'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { openLayers } from '../theme/open-layers'
-import { cachedText, notEnoughText, percentText, periodLabel, shareOfWeight, spreadText, tokensText, type Share } from './store'
+import { cachedText, NO_WEIGHT, notEnoughText, percentText, periodLabel, shareOfWeight, spreadText, tokensText, unweighed } from './store'
 
-/** A row's tooltip: its API dollars, «API-equivalent», and the spread of its share. */
-function rowTitle(weight: number, share: Share | null): string {
+/**
+ * A row's share and its tooltip. Work with tokens and no weight is Codex's: no share and no API dollars (the ledger
+ * weighs only Claude responses). Else the share — none without an estimate — and the tooltip with the API dollars,
+ * «API-equivalent», and the spread of the share.
+ */
+function shareCell(calibration: LedgerCalibration, weight: number, tokens: number): { text: string; title: string } {
+  if (unweighed({ weight, tokens })) return { text: '—', title: `${NO_WEIGHT}: tokens only` }
+  const share = shareOfWeight(calibration, weight)
   const dollars = `$${weight.toFixed(2)} API-equivalent`
-  return share === null ? dollars : `${dollars} · ${spreadText(share)}`
+  return share === null ? { text: '—', title: dollars } : { text: percentText(share.share), title: `${dollars} · ${spreadText(share)}` }
 }
 
 type TabId = 'tickets' | 'roles' | 'rounds' | 'models' | 'vendors' | 'cache'
@@ -60,13 +67,13 @@ function SliceTable({ view, tab }: { view: LedgerView; tab: SliceTab }) {
     <table className="w-wt-limits__table">
       <tbody>
         {rows.map((row) => {
-          const share = shareOfWeight(view.calibration, row.weight)
+          const share = shareCell(view.calibration, row.weight, row.tokens)
           return (
-            <tr key={row.key} data-testid="work-track-limits-row" data-row-key={row.key} title={rowTitle(row.weight, share)} className={row.key === OTHER_PROJECTS.key ? 'w-wt-limits__others' : undefined}>
+            <tr key={row.key} data-testid="work-track-limits-row" data-row-key={row.key} title={share.title} className={row.key === OTHER_PROJECTS.key ? 'w-wt-limits__others' : undefined}>
               <td className="w-wt-limits__name">{row.label}</td>
               <td className="w-wt-limits__share">
                 <span className="w-wt-limits__bar" aria-hidden="true" style={{ width: `${Math.max(2, (row.weight / most) * BAR_PX)}px` }} />
-                {share === null ? '—' : percentText(share.share)}
+                {share.text}
               </td>
               <td className="w-wt-limits__tokens">{tokensText(row.tokens)} tok</td>
               <td className="w-wt-limits__cached">{row.cacheReadShare === null ? '—' : `${cachedText(row.cacheReadShare)} cached`}</td>
@@ -93,13 +100,13 @@ function LossTable({ view }: { view: LedgerView }) {
       </thead>
       <tbody>
         {lost.map((row) => {
-          const share = shareOfWeight(view.calibration, row.cost)
+          const share = shareCell(view.calibration, row.cost, row.tokens)
           return (
-            <tr key={row.cause} data-testid="work-track-limits-loss" title={rowTitle(row.cost, share)}>
+            <tr key={row.cause} data-testid="work-track-limits-loss" title={share.title}>
               <td className="w-wt-limits__name">{CAUSE_WORDS[row.cause]}</td>
               <td className="w-wt-limits__count">{row.losses}</td>
               <td className="w-wt-limits__tokens">{tokensText(row.tokens)}</td>
-              <td className="w-wt-limits__share">{share === null ? '—' : percentText(share.share)}</td>
+              <td className="w-wt-limits__share">{share.text}</td>
             </tr>
           )
         })}
@@ -144,7 +151,7 @@ export function LimitsPanel({ view, onClose }: { view: LedgerView; onClose: () =
         </p>
       )}
       {calibration.unreadable > 0 ? (
-        <p className="w-wt-limits__why">
+        <p className="w-wt-limits__why" data-testid="work-track-limits-unreadable">
           {calibration.unreadable} file{calibration.unreadable === 1 ? '' : 's'} of other Projects could not be read: the estimate errs high.
         </p>
       ) : null}

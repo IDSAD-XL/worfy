@@ -20,7 +20,8 @@
 // read from the prompt cache and the estimate of its share of the week, by the ledger (`ledger.read`). The ledger cuts
 // by Run, Ticket and Session, not by Span, so the panel says whose tokens they are: a Run and its Waves — the Run's; a
 // Span with its Epic and Ticket — the Ticket's in this period; else its Session's in this period; a gate run has none.
-// A Codex Run has no estimate (its responses weigh nothing yet), never «not enough data».
+// Codex work — a Codex Run, or a Ticket or Session with tokens and no weight — has no share (its responses weigh
+// nothing), never «not enough data» and never «≈0%».
 import { useEffect, useState } from 'react'
 import { agentSubkind } from '../../shared/flight-recorder/spans'
 import type { LedgerScope, LedgerView } from '../../shared/ipc/ledger'
@@ -38,7 +39,7 @@ import { nodeSession, openSession, type OpenedSession } from '../session/navigat
 import { sessionNodeViewOf } from '../session/node-sessions'
 import { openLayers } from '../theme/open-layers'
 import { useWorkflow } from '../workflow/useWorkflow'
-import { cachedText, notEnoughText, percentText, readLimits, spreadText, startOfDay, tokensText } from './store'
+import { cachedText, NO_WEIGHT, notEnoughText, percentText, readLimits, spreadText, startOfDay, tokensText, unweighed } from './store'
 
 const KIND_WORDS: Readonly<Record<WorkFactKind, string>> = {
   run: 'Autopilot Run',
@@ -118,10 +119,12 @@ function limitsScope(span: Pick<WorkSpan, 'kind' | 'epic' | 'ticket'>, run: stri
 /** The share of the week of the ledger's scope: its estimate, or why there is none. */
 function ShareOfWeek({ view }: { view: LedgerView }) {
   const { calibration } = view
+  // Codex work of any scope — a Run, a Ticket or a Session — has tokens and no weight: no share, whatever the window.
+  if (unweighed(view.ledger.total)) return <>{NO_WEIGHT}</>
   if (!calibration.estimate) return <span title={notEnoughText(calibration)}>not enough data yet</span>
   // A Run's estimate is null only for a Run of another Vendor: its responses are not weighed.
   const share = view.run === null ? view.share : view.run.estimate
-  if (share === null) return <>no share: Codex responses are not weighed</>
+  if (share === null) return <>{NO_WEIGHT}</>
   return <span title={`${spreadText(share)} · $${view.ledger.total.weight.toFixed(2)} API-equivalent`}>{percentText(share.share)}</span>
 }
 

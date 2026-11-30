@@ -66,12 +66,14 @@ share now divided by the weight of every response of this Machine since the wind
 the same rate. The total next to it reads `≈32% of the week · cache losses ≈3.0%`: this Project's share and the share
 the prompt cache losses cost. The other Projects of this Machine are not in it; its tooltip names their share. While
 there is no estimate (the week is used less than 5%, or its share is unknown) the bars carry tokens, the total says
-`not enough data yet`, and its tooltip says why.
+`not enough data yet`, and its tooltip says why. Codex work has tokens but no weight: only Claude responses are
+weighed, so an Epic worked only by Codex shows its tokens, never `≈0%`.
 
 A click on the total opens **Where the Limits went · <period> · estimate from tokens at this window's rate (week at
 N%)** under the summary, with the tabs **Tickets**, **Roles**, **Rounds**, **Models**, **Vendors** and **Cache
 losses**. A row has its bar, its share, its tokens and how much of its context was read from the prompt cache; its API
-dollars are only in its tooltip, as `API-equivalent`. The other Projects of this Machine are one row, **Other Projects
+dollars are only in its tooltip, as `API-equivalent`. A row of Codex work (the Codex Vendor, a Codex model, a
+Ticket worked only by Codex) has its tokens and `—` for its share, with no dollars. The other Projects of this Machine are one row, **Other Projects
 on this Machine**, with no names. **Roles** ends with a hint about Eco mode and a **Modes** link that opens the
 Orchestrator's Modes menu. **Cache losses** lists each cause that lost anything — compaction, model switch, after a
 Limits wait, pause > cache life, tools changed, unknown — with the losses, the tokens written again and their share.
@@ -169,7 +171,8 @@ A click on a bar, on a PR's diamond or on a mark of CI runs or status changes op
 - the Limits of the work: **Tokens**, **Read from cache** and **Share of the week**. The ledger counts by Run, Ticket
   and Session, so the line above them says whose: a Run and its Waves give the Run's, a Span with an Epic and a
   Ticket gives the Ticket's in the period, other work its Session's in the period. A gate run has none. Without an
-  estimate the share says `not enough data yet`, with the reason in its tooltip; a Codex run has no share;
+  estimate the share says `not enough data yet`, with the reason in its tooltip. Codex work — a Codex run, or a
+  Ticket or Session with tokens and no weight — says `no share: Codex responses are not weighed`;
 - the line `Source: <source>. Only titles are shown here; the contents of turns never enter Work track.`
 
 **Esc** and `✕` close the panel; that Esc does not leave for the Canvas. Another period or Project closes it too. The

@@ -272,6 +272,16 @@ export const cachedText = (share: number | null): string | null => (share === nu
  */
 export const shareOfWeight = (calibration: LedgerCalibration, weight: number): Share | null => shareOf(calibration, weight)
 
+/**
+ * Whether totals are Codex work: tokens with no weight. The ledger weighs only Claude responses (countsOf of
+ * src/shared/usage/ledger.ts, lossCostOf of cache-loss.ts), so such work has no share of the week and no API dollars:
+ * the screens show its tokens only.
+ */
+export const unweighed = ({ weight, tokens }: { weight: number; tokens: number }): boolean => weight === 0 && tokens > 0
+
+/** What the screens say instead of a share for work with no weight. */
+export const NO_WEIGHT = 'no share: Codex responses are not weighed'
+
 /** Why there is no estimate, as a line: `Not enough data yet: <why>`. */
 export const notEnoughText = (calibration: Extract<LedgerCalibration, { estimate: false }>): string => `Not enough data yet: ${calibration.why}`
 
