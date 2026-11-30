@@ -152,7 +152,7 @@ export function defaultTranscriptFolders(env = process.env, home = homedir(), ro
 const projectsFolder = (env, home) => join(env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : join(home, '.claude'), 'projects')
 
 /** Every transcript under `folder`; `journal.jsonl` of a Workflow is a step log without usage. */
-function listTranscripts(folder, found = []) {
+export function listTranscripts(folder, found = []) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name)
     if (entry.isDirectory()) listTranscripts(path, found)
@@ -326,7 +326,8 @@ export function roleOf({ subagent, agentType = '', name = '', description = '', 
   return 'other'
 }
 
-function readMeta(path) {
+/** The meta.json beside a subagent's transcript (agentType, name, description), or {} without one. */
+export function readMeta(path) {
   try {
     const meta = JSON.parse(readFileSync(path.replace(/\.jsonl$/, '.meta.json'), 'utf8'))
     return meta && typeof meta === 'object' ? meta : {}
