@@ -230,8 +230,13 @@ after its commit, makes the PR wait as not verified (`stage did not finish in 30
 `--watch` stops asking. So does a list of jobs `gh` cannot read; a PR with documents only still merges then. A field that
 is not a list of job names makes the Profile broken (`bin/profile` exits 1), so `land` holds every PR, documents ones too.
 A finished green run counts as green only when its stage passed: a run whose stage was skipped as a whole, or lists no job
-of it, gives no verdict, finished or not. Without the field a run in progress is passed over, as before. `land --check` answers by
-the same rule.
+of it, gives no verdict. Such a run still in progress holds the next PR with code until it ends. Finished, it is passed
+over, and so is its commit when `land` looks for a commit of code with no run. A run cancelled before its stage passed
+holds a PR with code as not verified (`was cancelled before <jobs> passed — unverified, rerun it`). Without the field a run
+in progress is passed over, as before. `land --check` reads the push runs by the same rule, but it does not know the
+project's documents rule (`docs_only`): it counts a commit such as one changing only `HANDOFF.md` as code. A run of such a
+commit that skipped its stage is passed over by both. A green run of it that passed its stage is a verdict for `land --check`
+and none for `land`, so the two can answer differently over a red run below it.
 
 **Drafts and verification paths.** `land` never merges a draft PR: it waits with the reason `draft`. A PR that changes a
 verification path (a file that judges work, such as a CI workflow, a Quarantine file or a Harness hook; the list is the

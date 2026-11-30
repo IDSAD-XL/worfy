@@ -13,7 +13,7 @@ Push-run с кодом идёт медиану 37 min, и за это время
 
 ## 2. Стадия — из поля Profile-а, без поля всё как раньше
 
-Code: `harness/bin/land:648-654` · key lines: 649, 650, 652
+Code: `harness/bin/land:651-657` · key lines: 652, 653, 655
 
 ```js
 function stageJobs(st) {
@@ -37,7 +37,7 @@ function stageJobs(st) {
 
 ## 3. Job-ы одного run-а: красный, открыт, прошёл или ничего не говорит
 
-Code: `harness/bin/land:667-682` · key lines: 672, 675, 677, 680, 681
+Code: `harness/bin/land:670-685` · key lines: 675, 681, 683, 684
 
 ```js
 function stageOf(st, r, entries) {
@@ -70,27 +70,52 @@ function stageOf(st, r, entries) {
 
 ## 4. В `mainGreen`: run в работе больше не пропускается молча
 
-Code: `harness/bin/land:807-817` · key lines: 808, 809, 814, 815, 816
+Code: `harness/bin/land:809-841` · key lines: 810, 818, 828, 836, 839
 
 ```js
+        // a run in progress, or (with a stage) one cancelled: its stage decides, as far as it got
+        if (!done || (stage && r.conclusion === "cancelled")) {
+            if (!done && !first && Number(r.attempt) > 1) {
+                // the main-red marker stays: a red run is what gets rerun, the branch is red until its verdict
+                mainRed = null
+                throw mainWait(`the push run ${r.url || r.databaseId} on ${st.branch} (${short(r.headSha)}) is being rerun (attempt ${r.attempt}): code PRs wait for its verdict`, "ci")
+            }
+            // running: a run newer than the culprit may bring the green verdict; the red run itself is not one
+            const before = running
+            if (!done && !first) running = true
             // a newer run past its stage covers this one: the branch at its commit holds this merge too
             if (stagePassed) continue
             if (!stage || documentsCommit(st, r.headSha)) continue
-            const s = stageOf(st, r, stage)
+            const how = done ? r.conclusion : "in progress"
+            let s
+            try {
+                s = stageOf(st, r, stage)
+            } catch (e) {
+                // below a red run an unread one does not take the red verdict away
+                if (!(e instanceof Wait) || !first) throw e
+                log(`push run ${r.databaseId} (${how}): its jobs cannot be read (${e.message}), passed over below the red one`)
+                continue
+            }
             if (s.red) {
                 // red as a finished red run is, since its red job finished: the run will end red
-                log(`push run ${r.databaseId} on ${short(r.headSha)} (in progress): ${s.red.name} ${s.red.conclusion}, red`)
+                log(`push run ${r.databaseId} on ${short(r.headSha)} (${how}): ${s.red.name} ${s.red.conclusion}, red`)
                 first = { ...r, updatedAt: s.red.completed_at || r.updatedAt }
+                running = before
             } else if (s.passed) stagePassed = true
-            else if (s.open && !open) open = r
+            // open, or no green job of an entry (changes failed): code PRs wait for the verdict of this run
+            else if (!open) open = r
             continue
+        }
 ```
 
-- Что делает: для каждого push-run-а с кодом в работе, от нового к старому, читает стадию. Красная — run становится
-  красным вердиктом с временем первого красного job-а. Прошла — старые run-ы в работе не читаются: `main` на коммите
-  нового run-а содержит и их merge-и. Открыта — запоминается самый новый такой run. `none` не делает ничего: ни держит,
-  ни покрывает. Run коммита только с документами пропускается.
-- Почему здесь: Ticket, п. 1 и п. 3; шапка `land` прежде говорила, что run в работе пропускается.
+- Что делает: для каждого push-run-а с кодом в работе или отменённого (`cancelled`), от нового к старому, читает
+  стадию. Красная — run становится красным вердиктом с временем первого красного job-а, и сам он не считается «новым
+  run-ом, который ещё может стать зелёным» (`running = before`): `--watch` выходит с причиной красного `main`. Прошла —
+  старые run-ы в работе не читаются: `main` на коммите нового run-а содержит и их merge-и. Открыта или `none` (упал
+  `changes`) — запоминается самый новый такой run: PR с кодом ждёт его вердикта. Job-ы run-а не читаются, а выше уже
+  красный — run пропускается со строкой в log, красный вердикт остаётся. Run коммита только с документами пропускается.
+- Почему здесь: Ticket, п. 1 и п. 3; шапка `land` прежде говорила, что run в работе пропускается. `cancelled`,
+  `none` в работе, `running` и сбой чтения под красным — max review (Consider, четыре low).
 - Без него: следующий merge снова шёл бы поверх push-run-а, который ещё не прошёл unit + contract.
 - Требование: [Что сделать, п. 1, п. 3](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
 - Риски и пробелы test-ов: красная стадия старого run-а после прошедшей стадии нового не читается — новая её
@@ -98,7 +123,7 @@ Code: `harness/bin/land:807-817` · key lines: 808, 809, 814, 815, 816
 
 ## 5. Нет красного: коммит без run-а, потом открытая стадия
 
-Code: `harness/bin/land:848-857` · key lines: 851, 853, 854, 855
+Code: `harness/bin/land:872-881` · key lines: 875, 877, 878, 879
 
 ```js
     if (!first) {
@@ -106,7 +131,7 @@ Code: `harness/bin/land:848-857` · key lines: 851, 853, 854, 855
         markMain(st, null)
         if (!stage) return
         // the merge of a moment ago may have no push run listed yet: it is newer than every run above
-        const runless = runlessCode(st, runs)
+        const runless = runlessCode(st, runs, silent)
         if (runless) throw runlessWait(st, runless)
         if (open) throw stageWait(st, open, stage)
         return
@@ -124,10 +149,10 @@ Code: `harness/bin/land:848-857` · key lines: 851, 853, 854, 855
 
 ## 6. Коммит с кодом на `main`, у которого push-run ещё не появился
 
-Code: `harness/bin/land:700-721` · key lines: 703, 704, 709, 714, 715
+Code: `harness/bin/land:706-727` · key lines: 709, 710, 716, 720, 721
 
 ```js
-function runlessCode(st, runs) {
+function runlessCode(st, runs, silent) {
     const remote = st.remote || "origin"
     try {
         if (!readOnly) git(["fetch", "-q", remote, `+refs/heads/${st.branch}:refs/remotes/${remote}/${st.branch}`], st.repo)
@@ -137,7 +162,7 @@ function runlessCode(st, runs) {
         for (const sha of shas) {
             const docs = documentsCommit(st, sha)
             if (withRun.has(sha)) {
-                if (docs) continue
+                if (docs || silent.has(sha)) continue
                 return null
             }
             if (docs) continue
@@ -152,16 +177,20 @@ function runlessCode(st, runs) {
 ```
 
 - Что делает: делает fetch `main` (`land --check` уже сделал его сам), идёт по first parent от вершины. Коммит с кодом и
-  с run-ом — конец поиска: его run читает `mainGreen`. Коммит только с документами пропускается. Коммит с кодом без
-  run-а — ответ; старше самого старого run-а в списке — за окном, не ответ. Сбой git — `mainUnread`.
-- Почему здесь: review round 1, п. 2 — после merge-а в этом проходе или когда вершина `main` — код без run-а.
+  с run-ом — конец поиска: его run читает `mainGreen`. Коммит только с документами пропускается, и коммит из `silent`
+  тоже: его законченный зелёный run пропустил стадию, `mainGreen` его тоже пропустил. Коммит с кодом без run-а —
+  ответ; старше самого старого run-а в списке — за окном, не ответ. Сбой git — `mainUnread`.
+- Почему здесь: review round 1, п. 2 — после merge-а в этом проходе или когда вершина `main` — код без run-а. `silent` —
+  max review (med): над коммитом C5 без run-а — коммит только с `HANDOFF.md`, его run зелёный, `linux-tests` пропущен.
+  `land` (с `docs_only`) считал его документами и ждал C5; `land --check` (без `docs_only`) считал его кодом с run-ом,
+  останавливал поиск и отвечал «ready».
 - Без него: `land` видел бы только run-ы, которые `gh run list` уже показывает.
 - Требование: [Что сделать, п. 1](../issues/05-pr-с-кодом-ждёт-push-run-предыдущего.md#что-сделать)
 - Риски и пробелы test-ов: fetch на каждый `mainGreen` с полем — один запрос к origin до lock-а и один под ним.
 
 ## 7. Час красного `main` и для законченного run-а — от первого красного job-а стадии
 
-Code: `harness/bin/land:858-867` · key lines: 861, 862, 865
+Code: `harness/bin/land:882-891` · key lines: 885, 886, 889
 
 ```js
     if (stage && first.status === "completed") {
@@ -187,7 +216,7 @@ Code: `harness/bin/land:858-867` · key lines: 861, 862, 865
 
 ## 8. Законченный зелёный run — вердикт, только если его стадия прошла
 
-Code: `harness/bin/land:825-845` · key lines: 828, 831, 834, 838
+Code: `harness/bin/land:848-869` · key lines: 851, 854, 858, 861, 863
 
 ```js
         if (verdict === "green") {
@@ -205,6 +234,7 @@ Code: `harness/bin/land:825-845` · key lines: 828, 831, 834, 838
                 }
                 if (!ran) {
                     log(`push run ${r.databaseId} on ${short(r.headSha)} (success): its stage ${listed(stage)} did not run, no verdict on the code`)
+                    silent.add(r.headSha)
                     continue
                 }
             }
@@ -214,7 +244,8 @@ Code: `harness/bin/land:825-845` · key lines: 828, 831, 834, 838
 ```
 
 - Что делает: с полем законченный зелёный run с кодом считается зелёным вердиктом, только если `stageOf` говорит
-  `passed`. Стадия пропущена целиком (`none`) или job-ов стадии нет (`open`) — run пропускается, поиск идёт ниже. Если
+  `passed`. Стадия пропущена целиком (`none`) или job-ов стадии нет (`open`) — run пропускается, поиск идёт ниже, а его
+  коммит идёт в `silent`: поиск коммита без run-а (шаг 6) его тоже проходит. Если
   job-ы такого run-а не читаются, а выше уже найден красный — run только ограничивает поиск виноватого.
 - Почему здесь: review round 2 — зелёный run на коммите только с `HANDOFF.md` (его `linux-tests` пропущен) над красным
   run-ом с кодом: `land` (с `docs_only`) говорил «красный», `land --check` (без `docs_only`) — «ready».
@@ -225,7 +256,7 @@ Code: `harness/bin/land:825-845` · key lines: 828, 831, 834, 838
 
 ## 9. Test: два PR с кодом в одном проходе
 
-Code: `harness/bin/tests/land.test.sh:881-888` · key lines: 883, 885, 886
+Code: `harness/bin/tests/land.test.sh:914-921` · key lines: 916, 918, 919
 
 ```bash
 new_world stage-two 1 2
@@ -254,8 +285,8 @@ m1="$(q "$S" 's.prs[0].result.sha')"
 
 ## 11. Как проверено
 
-- `bash harness/bin/tests/land.test.sh` — на `land` round 0 9 FAIL, на `land` round 1 10 FAIL, на `land` round 2 5 FAIL
-  новых случаев; после — `passed 184, failed 0`, exit 0.
+- `bash harness/bin/tests/land.test.sh` — на `land` round 0 9 FAIL, на `land` round 1 10 FAIL, на `land` round 2 5 FAIL,
+  на `land` round 3 5 FAIL новых случаев; после — `passed 190, failed 0`, exit 0.
 - `profile.test.sh` (временный HOME) — на старом `profile-rules.cjs` 4 FAIL, после — 77 passed, exit 0.
 - `land-story`, `land-docs-hold`, `land-docs-queue`, `land-epic-story`, `land-verification`, `profile-set`,
   `plugin-neutral`, `agents-text`, `epic-wave-ship-ticket` — exit 0.
@@ -265,10 +296,10 @@ m1="$(q "$S" 's.prs[0].result.sha')"
 
 1. Почему PR с документами вливается, пока стадия идёт или job-ы не читаются, а PR с кодом — нет?
    - Ответ: обе причины — ожидание на `main` (`main: true`), а `mainAllows` прощает такое ожидание PR с документами.
-   - Строки: `harness/bin/land:672`, `harness/bin/land:652`
+   - Строки: `harness/bin/land:675`, `harness/bin/land:655`
 2. Почему стадия, где `linux-tests` пропущен целиком, не покрывает более старый run в работе?
    - Ответ: `stageOf` отдаёт `none`, а покрывает только `passed`: тестов на этом коммите не было.
-   - Строки: `harness/bin/land:681`, `harness/bin/land:815`
+   - Строки: `harness/bin/land:684`, `harness/bin/land:837`
 3. Что держит второй PR с кодом, если GitHub ещё не создал push-run первого merge-а?
    - Ответ: `runlessCode` находит коммит с кодом без run-а на вершине `main`, и `runlessWait` держит PR.
-   - Строки: `harness/bin/land:715`, `harness/bin/land:853`
+   - Строки: `harness/bin/land:721`, `harness/bin/land:878`

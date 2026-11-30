@@ -119,3 +119,15 @@ state-файле Orchestrator-а, в Profile его нет — дать его `
 Красные первыми: на `land` round 2 — 5 FAIL. После: `land.test.sh` — 184 passed. Мутанты round 3 (11 + 2): все убиты,
 включая выживших в round 2 на строках `runlessCode` и часа законченного run-а (кроме git-сбоя в `runlessCode` — случая
 нет).
+
+Max review (REJECTED, 1 med + 4 low): `runlessCode` проходит и коммит, чей законченный зелёный run не дал вердикта по
+стадии (`silent`, его заполняет `mainGreen`), — `land` и `land --check` доходят до коммита C5 без run-а под коммитом
+только с `HANDOFF.md`, чей run пропустил `linux-tests`, и оба ждут. Lows: run в работе со стадией `none` (упал
+`changes`) держит PR с кодом до своего вердикта (kind `ci`); законченный `cancelled` run с полем читается как run в
+работе — стадия не прошла, PR с кодом ждёт unverified с причиной `was cancelled before lint-typecheck and linux-tests
+passed — unverified, rerun it`; run, давший красный вердикт, не ставит `running` — `--watch` выходит с причиной
+красного `main` (kind `waits`), а не спит до `WATCH_S`; сбой чтения job-ов более старого run-а под красным пишет строку
+в log и не отменяет красный вердикт. Фраза feature page «`land --check` answers by the same rule» заменена: без
+`docs_only` `--check` считает коммит с одним `HANDOFF.md` кодом, и над красным run-ом ответы могут расходиться, если
+стадия такого коммита прошла. Красные первыми: 5 FAIL новых случаев на `land` round 3; после — `land.test.sh` 190
+passed. Stand-in gh — `jobs-fail-<id>`.

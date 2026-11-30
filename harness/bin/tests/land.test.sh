@@ -781,14 +781,31 @@ echo '[{"databaseId":4242,"status":"completed","conclusion":"success","workflowN
 "$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 1 ] && grep -q "^#1 waits: main red since ${C5:0:8} (#42" "$W/out" \
     && ok "stage: land --check says the same over the skipped stage -> not ready, exit 1" || bad "stage none red check: exit $rc: $(cat "$W/out")"
-new_world stage-none-open 1
+# changes failed and both stage jobs skipped in the newer run 6: still in progress it holds code PRs until its verdict;
+# finished green it covers nothing, and the older run's open stage holds them
+for newer in running finished; do
+    new_world "stage-none-open-$newer" 1
+    state 1
+    stage_on; two_runs
+    [ "$newer" = finished ] && main_runs "$(mrun 6 "$C6" completed success 1 "$NOW")" "$(mrun 5 "$C5" in_progress "" 1 "$NOW")" "$(base_run)"
+    jobs_of 6 "$(job changes completed failure)" "$(job lint-typecheck completed skipped)" "$(job linux-tests completed skipped)"
+    stage_open 5
+    if [ "$newer" = running ]; then want='#1 waits: main push run https://github.com/o/r/actions/runs/6 of #43 has not passed lint-typecheck and linux-tests yet'; else want="$STAGE_REASON"; fi
+    "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+    [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "$want" "$W/out" && [ "$(q "$S" 's.prs[0].result.kind')" = ci ] \
+        && ok "stage: changes failed, both stage jobs skipped in the newer run $newer -> the code PR waits for CI (${want##*runs/})" || bad "stage none open $newer: exit $rc: $(cat "$W/out")"
+done
+# the only push run of code above the green one finished cancelled: its stage never passed, the code PR waits (unverified:
+# nothing moves until someone reruns it)
+new_world stage-run-cancelled 1
 state 1
-stage_on; two_runs
-jobs_of 6 "$(job changes completed failure)" "$(job lint-typecheck completed skipped)" "$(job linux-tests completed skipped)"
-stage_open 5
-"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
-[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "$STAGE_REASON" "$W/out" \
-    && ok "stage: changes failed and both stage jobs skipped in the newer run -> it covers nothing, the older run's open stage holds the PR" || bad "stage none open: exit $rc: $(cat "$W/out")"
+stage_on; stage_run
+main_runs "$(mrun 5 "$C5" completed cancelled 1 "$NOW" "$NOW")" "$(base_run)"
+jobs_of 5 "$(job lint-typecheck completed success)" "$(job 'linux-tests (1/4)' completed success)" "$(job 'linux-tests (2/4)' completed cancelled)"
+"$LAND" "$S" --docs now --watch >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && [ ! -e "$GHD/sleep.log" ] && [ "$(q "$S" 's.prs[0].result.kind')" = waits ] \
+    && grep -qxF '#1 waits: main push run https://github.com/o/r/actions/runs/5 of #42 was cancelled before lint-typecheck and linux-tests passed — unverified, rerun it' "$W/out" \
+    && ok "stage: the push run of #42 finished cancelled before its stage passed -> the code PR waits (unverified), no further pass" || bad "stage run cancelled: exit $rc: $(cat "$W/out")"
 # a run just created: no job of the stage listed yet, or only changes -> the PR waits
 for listed_jobs in none changes; do
     new_world "stage-early-$listed_jobs" 1
@@ -823,6 +840,22 @@ main_runs "$(mrun 5 "$C5" completed failure 1 "$NOW" 2026-11-09T10:55:00Z)" "$(b
 [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "main red since ${C5:0:8} (#42, 2026-11-09T10:20:00Z) — code PRs wait; fix forward until 2026-11-09T11:20:00Z, then revert #42" "$W/out" \
     && [ "$(q "$MR" 's.since')" = 2026-11-09T10:20:00Z ] \
     && ok "stage: the red run finished at 10:55 -> main red since 10:20 still, the first red job of its stage" || bad "stage red finished: exit $rc: $(cat "$W/out")"
+# --watch: the red run in progress is the culprit, not a newer run that may bring a green verdict: no further pass
+new_world stage-red-watch 1
+state 1
+stage_on; stage_run; stage_red
+"$LAND" "$S" --docs now --watch >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && [ ! -e "$GHD/sleep.log" ] && [ "$(q "$S" 's.prs[0].result.kind')" = waits ] \
+    && grep -q "^#1 waits: main red since ${C5:0:8} (#42, 2026-11-09T10:20:00Z)" "$W/out" \
+    && ok "stage: --watch, a red stage job in the run in progress -> the red reason, waits, no further pass" || bad "stage red watch: exit $rc sleeps $(wc -l <"$GHD/sleep.log" 2>/dev/null): $(cat "$W/out")"
+# a red stage job in the newer run 6 in progress; the jobs of the older run 5 in progress cannot be read: still red by #43
+new_world stage-red-older-unread 1
+state 1
+stage_on; two_runs; stage_red 6; : >"$GHD/jobs-fail-5"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q "^#1 waits: main red since ${C6:0:8} (#43, 2026-11-09T10:20:00Z)" "$W/out" \
+    && grep -q "push run 5 (in progress): its jobs cannot be read" "$W/state.log" \
+    && ok "stage: the jobs of an older run in progress cannot be read below a red one -> main red by #43 still, logged" || bad "stage red older unread: exit $rc: $(cat "$W/out")"
 # a PR with documents only and a PR marked main_fix do not wait for the stage, nor for a stage land cannot read
 # (bad-field: the stand-in profile prints the field unchecked; the real bin/profile refuses such a profile, exit 1, and
 # then every PR waits — profile.test.sh)
@@ -959,6 +992,22 @@ for finished in skipped nojobs; do
     [ "$rc" = 1 ] && grep -q "^#1 waits: main red since ${C5:0:8} (#42" "$W/out" \
         && ok "stage: land --check agrees over the finished run with its stage $finished -> not ready, exit 1" || bad "stage finished $finished check: exit $rc: $(cat "$W/out")"
 done
+# a code commit C5 with no run under HANDOFF.md, whose finished green run skipped the stage: land (docs_only calls it
+# documents) and land --check (no docs_only: code, but its run gives no verdict) both go past it to C5 and wait
+new_world stage-norun-under-silent 1
+state 1
+edit 's.docs_only=process.env.DOCS_ONLY'
+stage_on; main_push c5.txt; C5="$TIP"; main_push HANDOFF.md
+main_runs "$(mrun 6 "$TIP" completed success 1 "$NOW")" "$(base_run)"
+jobs_of 6 "$(job changes completed success)" "$(job lint-typecheck completed success)" "$(job linux-tests completed skipped)"
+"$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "#1 waits: main push run of ${C5:0:8} has not started yet" "$W/out" \
+    && ok "stage: a runless code commit under a documents commit with a green run -> land waits for its run" || bad "stage norun under silent: exit $rc: $(cat "$W/out")"
+echo '[{"id":1,"name":"ci-ok","status":"completed","conclusion":"success","started_at":"2026-10-28T10:00:00Z","details_url":"https://github.com/o/r/actions/runs/4242/job/1"}]' >"$GHD/checks-$(head_of 1)"
+echo '[{"databaseId":4242,"status":"completed","conclusion":"success","workflowName":"CI"}]' >"$GHD/runs-$(head_of 1)"
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 1 ] && [ "$(cat "$W/out")" = "#1 waits: main push run of ${C5:0:8} has not started yet" ] \
+    && ok "stage: land --check agrees: past the run that skipped its stage to the runless code commit -> not ready, exit 1" || bad "stage norun under silent check: exit $rc: $(cat "$W/out")"
 # the jobs of a finished red run cannot be read: still red, since the end of the run, logged
 new_world stage-red-nojobs 1
 state 1
