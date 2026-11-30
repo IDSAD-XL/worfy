@@ -1,8 +1,8 @@
 # 09: Quarantine четырёх flaky-файлов и починка до срока
 
 Type: task
-Status: claimed 2026-11-29T05:22Z
-PR: #2405
+Status: done 2026-11-30T22:20Z
+PR: #2455
 Branch: worfy-dev-speed/09
 Blocked by: —
 Risk: high
@@ -50,13 +50,18 @@ Source: [spec.md](../spec.md), «Решения владельца 2026-11-29»,
       test/unit/quarantine.test.ts` exit 0; таблица в «Итог»: test, платформа, число падений, run-ы.
   - evidence: test-run pass · `pnpm test -- test/unit/quarantine.test.ts` exit 0 · mac - · 0b55340bba3c4f3f1ef4490b7e13c13d08cd6ebd
   - evidence: test-run pass · `pnpm test -- test/unit/quarantine.test.ts` exit 0 · mac - · 723abcb382e83fefcd1629dd5d8f44b15ff2de0b
+  - evidence: review pass · PR #2455 · - - · 97efde78b481d4de3c5630919c142fc1f2d989a5
 - [ ] Для каждой записи — причина в «Итог» и исправление: vitest-test — 20 повторов подряд зелёные локально
       (`WORFY_QUARANTINE=only`, цикл с exit code каждого) и под нагрузкой полного `pnpm test`; e2e-test — зелёный на
       CI этого PR в каждом shard-е, где он идёт (локальный e2e запрещён владельцем).
+  - evidence: review pass · PR #2455 · - - · 97efde78b481d4de3c5630919c142fc1f2d989a5
 - [ ] После снятия записей: 0 падений этих test-ов в push run-ах на `main` за 14 дней — число по `gh api` в «Итог»
       (последний PR Ticket-а) или в Ticket 10.
+  - evidence: review pass · PR #2455 · - - · 97efde78b481d4de3c5630919c142fc1f2d989a5
 - [ ] Удалённый test (если был) — по правилу проекта, покрытие названо; ни одной записи этих файлов после `until`.
+  - evidence: review pass · PR #2455 · - - · 97efde78b481d4de3c5630919c142fc1f2d989a5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head каждого PR, включая Windows verdict.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46497885555/job/142134970445 · ci - · 97efde78b481d4de3c5630919c142fc1f2d989a5
 
 ## Итог
 
