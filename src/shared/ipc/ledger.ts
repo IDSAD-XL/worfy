@@ -131,8 +131,34 @@ export type LedgerView = z.infer<typeof ledgerViewSchema>
 /** The ledger of the Project for the scope, computed now. A Run the Project has no Journal of fails the call. */
 export const ledgerRead = invokeChannel('ledger.read', z.object({ projectId, scope: ledgerScopeSchema }), ledgerViewSchema, 'project', 'read')
 
+/**
+ * What the lines before a cache loss of a Session read (worfy-limits-ledger ticket 11; src/renderer/session/cache-lines.ts):
+ * `k` of the current window, the Session's last response and what a new Session starts with. The renderer weighs the
+ * context itself (rereadEstimate of src/shared/usage/cache-loss.ts) and takes the share with `k`.
+ */
+export const ledgerCacheViewSchema = z.object({
+  projectId,
+  calibration: ledgerCalibrationSchema,
+  /**
+   * The Session's last response of its own (no Subagent's) this Machine's transcripts hold: when, on which model, what
+   * context it sent, and the lifetime of the cache the conversation's last write went to (lifetimeOf; 5 minutes
+   * without a write). Null without one.
+   */
+  last: z.object({ at: ms, model: z.string(), lifetime: z.enum(['5m', '1h']), context: amount }).nullable(),
+  /**
+   * What a new Session starts with (newStartEstimate): the first response of the Orchestrator's latest Session
+   * (`orchestrator` true), else of the Project's latest Session. Null without any.
+   */
+  newStart: z.object({ tokens: amount, cost: amount, orchestrator: z.boolean() }).nullable(),
+})
+export type LedgerCacheView = z.infer<typeof ledgerCacheViewSchema>
+
+/** What the lines before a cache loss of the Session read, computed now. */
+export const ledgerCache = invokeChannel('ledger.cache', z.object({ projectId, session: z.string().min(1) }), ledgerCacheViewSchema, 'project', 'read')
+
 declare module './channels' {
   interface IpcContract {
     'ledger.read': typeof ledgerRead
+    'ledger.cache': typeof ledgerCache
   }
 }

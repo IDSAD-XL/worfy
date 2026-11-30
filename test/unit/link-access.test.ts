@@ -282,6 +282,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // Where the Limits of a Project went (worfy-limits-ledger ticket 07): the transcripts, the Journals, limits.json
     // and usage.json are read; nothing is stored.
     'ledger.read',
+    // What the lines before a cache loss of a Session read (worfy-limits-ledger ticket 11): the same, for one Session.
+    'ledger.cache',
     'orchestrator.view',
     // Read-only git and gh, the marks files and the e2e lock, as checks.get; subscribing and leaving count as reading.
     'pipeline.close',

@@ -7,6 +7,7 @@ import { readOnlyNow } from '../../projects/read-only-now'
 import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
+import { coldAt, continueLine, useCacheFacts, useCacheState } from '../cache-lines'
 import type { ComposerItemProps } from './index'
 
 // The countdown of Auto-continue over the Orchestrator's input field (worfy-retry ticket 07): while the
@@ -22,6 +23,9 @@ import type { ComposerItemProps } from './index'
 // `autoContinue.waitChanged`; a run's comes with its state (`autopilot.changed`), and the wait is read
 // again then. Only the Orchestrator has the line: a regular Session has none. On a read-only screen the
 // buttons show and do nothing.
+//
+// When the Orchestrator's prompt cache is gone by the time the continuation goes, the line says what it re-reads
+// (worfy-limits-ledger ticket 11, cache-lines.ts): «the continuation re-reads ≈210K tokens (≈1.6% of the week)».
 //
 // An item of the bar (composer/index.ts) on the hint line, drawn over the field (session.css,
 // `.w-continue`): the field's bar has no room for a line of its own.
@@ -81,12 +85,27 @@ function useNow(running: boolean): number {
   return now
 }
 
-/** The line of the Orchestrator of `projectId`. */
-function Countdown({ projectId }: { projectId: string }) {
+/**
+ * What the continuation re-reads (worfy-limits-ledger ticket 11, cache-lines.ts): the Orchestrator's context and its
+ * share of the week, when the cache is gone by the time it goes — or already gone; null while the cache outlives the
+ * wait, or nothing is known of it.
+ */
+function useContinuePrice(projectId: string, sessionId: string, wait: ContinueWaitView): string | null {
+  const facts = useCacheFacts(wait === null ? null : projectId, sessionId)
+  const state = useCacheState(sessionId, facts)
+  if (wait === null) return null
+  const cold = coldAt(state)
+  const gone = state.switched || state.expiredOnResume || (cold !== null && wait.at > cold)
+  return gone ? continueLine(state, facts) : null
+}
+
+/** The line of the Orchestrator of `projectId`, whose live Session is `sessionId`. */
+function Countdown({ projectId, sessionId }: { projectId: string; sessionId: string }) {
   const [wait, readAgain] = useContinueWait(projectId)
   const now = useNow(wait !== null)
   const readOnly = useReadOnly()
   const [acting, setActing] = useState(false)
+  const price = useContinuePrice(projectId, sessionId, wait)
   if (wait === null) return null
 
   const act = (channel: 'autoContinue.retryNow' | 'autoContinue.cancel', what: string) => {
@@ -105,6 +124,11 @@ function Countdown({ projectId }: { projectId: string }) {
       <span className="w-continue__text w-mono" data-testid="continue-countdown-text">
         {countdownLine(wait, now)}
       </span>
+      {price !== null ? (
+        <span className="w-continue__price w-mono" data-testid="continue-countdown-cache">
+          {price}
+        </span>
+      ) : null}
       {wait.kind === 'retry' ? (
         <button
           type="button"
@@ -133,5 +157,5 @@ function Countdown({ projectId }: { projectId: string }) {
 export default function ContinueCountdown({ sessionId }: ComposerItemProps) {
   const views = useOrchestratorViews()
   const projectId = sessionId === null ? undefined : Object.values(views).find((each) => each.sessionId === sessionId)?.projectId
-  return projectId === undefined ? null : <Countdown key={projectId} projectId={projectId} />
+  return projectId === undefined || sessionId === null ? null : <Countdown key={projectId} projectId={projectId} sessionId={sessionId} />
 }

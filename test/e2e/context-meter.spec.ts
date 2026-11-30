@@ -18,6 +18,8 @@ import { animatedText, launchApp } from './helpers'
 // the 1280×800 window with the sidebar and the rail shown the permission mode of the default model
 // is whole, in every state of the meter (test/e2e/session-controls.spec.ts asks the same of the
 // pickers).
+//
+// After a turn, the model list says what a switch to another model re-reads (worfy-limits-ledger ticket 11).
 
 const EVIDENCE_DIR = process.env.WORFY_EVIDENCE_DIR
 
@@ -178,6 +180,32 @@ test('the context meter shows the share of the autocompact threshold after each 
     await expectPickersKeepTheirRoom(composer, 'a wide bar')
     const [meterBox, barBox] = [await box(meter), await box(composer.locator('.w-composer__bar'))]
     expect(barBox.x + barBox.width - (meterBox.x + meterBox.width)).toBeLessThan(16)
+  } finally {
+    await app.close()
+  }
+})
+
+// worfy-limits-ledger ticket 11: the model list says what a switch to another model re-reads — the context the meter
+// read after the turn. Without the 7-day window of the Limits (no limits.json here) there is no share of the week:
+// the tokens only.
+test('the model list says what a switch to another model re-reads, by the context of the last turn', async () => {
+  const app = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'context-meter' } })
+  try {
+    const { window } = app
+    const view = await openSession(window)
+    const field = view.getByRole('textbox', { name: 'Message Orchestrator' })
+    await field.fill('turn 1')
+    await field.press('Enter')
+    await expect(view.getByTestId('transcript-turn-done')).toHaveCount(1)
+    await expect(animatedText(view.getByTestId('context-meter-value'))).toHaveText('10%')
+
+    await view.getByTestId('picker-model').click()
+    const sonnet = window.getByTestId('picker-model-list').locator('[role="option"][data-value="sonnet"]')
+    await expect(sonnet).toBeVisible()
+    await expect(sonnet).toHaveAttribute('title', 'Switching to Sonnet re-reads ≈17K tokens of this conversation')
+    await expect(sonnet.locator('.w-select-option__detail')).toHaveText('≈17K')
+    await expect(sonnet.locator('.w-select-option__detail')).toBeVisible()
+    await window.keyboard.press('Escape')
   } finally {
     await app.close()
   }

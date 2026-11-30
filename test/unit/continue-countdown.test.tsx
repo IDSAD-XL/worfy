@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContinueWaitView } from '../../src/shared/ipc/auto-continue'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { LedgerCacheView } from '../../src/shared/ipc/ledger'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 
 const readOnly = vi.hoisted(() => ({ hint: null as string | null }))
@@ -36,6 +37,8 @@ interface FakeMain {
 }
 
 let main: FakeMain
+/** What `ledger.cache` answers (worfy-limits-ledger ticket 11); null: main has no ledger, as in the tests before it. */
+const ledger: { view: LedgerCacheView | null } = { view: null }
 
 function preload(waits: ContinueWaitView[]): FakeMain {
   const listeners = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
@@ -56,6 +59,8 @@ function preload(waits: ContinueWaitView[]): FakeMain {
         case 'autoContinue.retryNow':
         case 'autoContinue.cancel':
           return Promise.resolve({ ok: true, value: { done: true } } as never)
+        case 'ledger.cache':
+          return Promise.resolve((ledger.view === null ? { ok: false, error: 'no ledger here' } : { ok: true, value: ledger.view }) as never)
         default:
           return Promise.resolve({ ok: false, error: `no ${channel} here` } as never)
       }
@@ -81,10 +86,10 @@ const settle = () =>
   })
 
 /** The line in the chat of Session `sessionId`, the window knowing the Orchestrator of PROJECT and its live Session SESSION. */
-async function mount(sessionId: string | null = SESSION) {
+async function mount(sessionId: string | null = SESSION, vendor?: 'codex') {
   const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
   const { default: ContinueCountdown } = await import('../../src/renderer/session/composer/ContinueCountdown')
-  acceptOrchestratorView(view(SESSION))
+  acceptOrchestratorView({ ...view(SESSION), ...(vendor === undefined ? {} : { vendor }) })
   render(<ContinueCountdown sessionId={sessionId} busy={false} text="" setText={() => undefined} />)
   await settle()
 }
@@ -100,6 +105,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
   vi.setSystemTime(NOW)
   readOnly.hint = null
+  ledger.view = null
 })
 
 afterEach(() => {
@@ -237,5 +243,45 @@ describe("the countdown in the Orchestrator's chat (worfy-retry ticket 07)", () 
     await settle()
     expect(screen.queryByTestId('continue-countdown')).toBeNull()
     expect(asked('autoContinue.wait')).toHaveLength(4)
+  })
+})
+
+// worfy-limits-ledger ticket 11: the continuation the line counts down to re-reads the Orchestrator's context when the
+// cache is gone by then — the line says how many tokens and, with k of the ledger (`ledger.cache`), what share of the
+// week. A continuation the cache outlives says nothing more.
+describe('the price of the continuation on the countdown line', () => {
+  const CONTEXT = 210_000
+  /** k such that re-reading CONTEXT on Opus (5-minute write, 5 $ per million) is 1.6 % of the week. */
+  const K = 0.016 / (CONTEXT * 5e-6)
+  const facts = (lastAt: number): LedgerCacheView => ({
+    projectId: PROJECT,
+    calibration: { estimate: true, utilization: 0.4, since: 0, until: 1, weight: 0.4 / K, k: K, low: K * 0.99, high: K * 1.01, unreadable: 0 },
+    last: { at: lastAt, model: 'claude-opus-5-5', lifetime: '5m', context: CONTEXT },
+    newStart: null,
+  })
+
+  it('a wait for the Limits outlives the cache: the tokens the continuation re-reads and their share of the week', async () => {
+    ledger.view = facts(NOW - 2 * 60_000)
+    main = preload([LIMITS])
+    await mount()
+    expect(asked('ledger.cache')).toEqual([{ channel: 'ledger.cache', input: { projectId: PROJECT, session: SESSION } }])
+    expect(screen.getByTestId('continue-countdown-text').textContent).toBe(`Limits: 7-day window · resumes ${hhmm(LIMITS!.at)} (in 2:13:05)`)
+    expect(screen.getByTestId('continue-countdown-cache').textContent).toBe('the continuation re-reads ≈210K tokens (≈1.6% of the week)')
+  })
+
+  it("an Orchestrator on Codex: no price — the weights, lifetimes and k are Claude's", async () => {
+    ledger.view = facts(NOW - 2 * 60_000)
+    main = preload([LIMITS])
+    await mount(SESSION, 'codex')
+    expect(screen.getByTestId('continue-countdown')).toBeTruthy()
+    expect(screen.queryByTestId('continue-countdown-cache')).toBeNull()
+  })
+
+  it('a retry the cache outlives: no price', async () => {
+    ledger.view = facts(NOW - 30_000)
+    main = preload([RETRY])
+    await mount()
+    expect(screen.getByTestId('continue-countdown')).toBeTruthy()
+    expect(screen.queryByTestId('continue-countdown-cache')).toBeNull()
   })
 })

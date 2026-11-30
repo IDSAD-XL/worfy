@@ -96,7 +96,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, posix, win32 } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
-import type { McpServerConfig, McpStdioServerConfig, Options, SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
+import type { HookInput, McpServerConfig, McpStdioServerConfig, Options, SpawnedProcess, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
+import type { SessionCacheFacts } from '../../../shared/agent/events'
 import { GUARD_LOG_VARIABLE } from '../../../shared/autopilot/guard-deny'
 import { DEFAULT_SETTINGS, EFFORT_LEVELS, PERMISSION_MODES, type EffortChoice, type PermissionModeChoice, type SessionSettings } from '../../../shared/agent/settings'
 import { BROWSER_SERVER_NAME } from '../../../shared/browser/tools'
@@ -382,6 +383,11 @@ export interface SessionOptionsInput {
    */
   toolUse?: ((use: ToolUseFacts) => void) | undefined
   /**
+   * Told what Claude Code knows of the prompt cache: the SessionStart hook of a resume and the PostModelSwitch hook
+   * of the query (cacheHooks, worfy-limits-ledger ticket 11), next to toolUseHooks. Absent: neither hook.
+   */
+  cache?: ((facts: SessionCacheFacts) => void) | undefined
+  /**
    * The SessionKind (worfy-product-session ticket 01). `product`: the PreToolUse hook refuses what a Product
    * Session may not do (productToolDecision, ticket 02) and the environment carries
    * `WORFY_SESSION_KIND=product`. Absent: a plain Session, as before.
@@ -507,6 +513,65 @@ export function toolUseHooks(observe?: ((use: ToolUseFacts) => void) | undefined
       },
     ],
   }
+}
+
+const tokenCount = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null)
+
+/**
+ * What a cache hook's input tells of the prompt cache, in worfy's words (the `cache` event); null for an input that
+ * tells nothing of it: a SessionStart that is no resume (a new Session, a compaction, a fork) or an input without
+ * its numbers. The cost Claude Code estimates (`estimated_cache_write_usd`) is left out: the lines before a cache
+ * loss weigh tokens with the ledger's weights, so that their numbers agree with the ledger's screens.
+ */
+export function cacheFactsOf(input: HookInput): SessionCacheFacts | null {
+  if (input.hook_event_name === 'SessionStart') {
+    const context = tokenCount(input.context_tokens)
+    if (input.source !== 'resume' || context === null) return null
+    const since = tokenCount(input.seconds_since_last_response)
+    const expired = input.prompt_cache_likely_expired
+    return {
+      source: 'resume',
+      contextTokens: context,
+      warm: typeof expired === 'boolean' ? !expired : null,
+      sinceLastResponseMs: since === null ? null : since * 1000,
+      lifetime: null,
+      model: typeof input.model === 'string' && input.model !== '' ? input.model : null,
+    }
+  }
+  if (input.hook_event_name === 'PostModelSwitch') {
+    const context = tokenCount(input.context_tokens)
+    if (context === null) return null
+    return {
+      source: 'model-switch',
+      contextTokens: context,
+      warm: typeof input.prompt_cache_warm === 'boolean' ? input.prompt_cache_warm : null,
+      sinceLastResponseMs: null,
+      lifetime: input.cache_ttl === '1h' || input.cache_ttl === '5m' ? input.cache_ttl : null,
+      model: typeof input.to_model === 'string' && input.to_model !== '' ? input.to_model : null,
+    }
+  }
+  return null
+}
+
+/**
+ * The hooks that tell `observe` what Claude Code knows of the Session's prompt cache (worfy-limits-ledger ticket 11):
+ * SessionStart of a resumed Session — the time since its last response, its context and whether the cache likely ran
+ * out — and PostModelSwitch — the context the new model reads again, whether the cache was warm and its lifetime. Set
+ * next to toolUseHooks, never in their place. Each answers `{}`, whatever it was told and whatever `observe` does: no
+ * decision and no output, so the Session goes on as without the hook, and no `hook` event is made of it. PreModelSwitch
+ * is not set: its `ask` refuses the switch in a Session without a person, and worfy's line shows before the switch.
+ */
+export function cacheHooks(observe: (facts: SessionCacheFacts) => void): NonNullable<Options['hooks']> {
+  const tell = (input: HookInput): Promise<Record<string, never>> => {
+    try {
+      const facts = cacheFactsOf(input)
+      if (facts !== null) observe(facts)
+    } catch (error) {
+      console.warn(`[claude] the ${input.hook_event_name} hook could not tell the prompt cache`, error)
+    }
+    return Promise.resolve({})
+  }
+  return { SessionStart: [{ hooks: [tell] }], PostModelSwitch: [{ hooks: [tell] }] }
 }
 
 /**
@@ -852,7 +917,12 @@ export function sessionOptions(input: SessionOptionsInput): Options {
   if (input.spawned !== undefined) options.spawnClaudeCodeProcess = watchedSpawn(input.spawned, input.stderr)
   if (input.canUseTool !== undefined) options.canUseTool = input.canUseTool
   const guard = input.kind === 'product' ? productGuard(input.productFolder ?? null, input.cwd, input.runtime.platform, input.productWrites) : undefined
-  if (input.toolUse !== undefined || guard !== undefined) options.hooks = toolUseHooks(input.toolUse, guard)
+  // The cache hooks go next to the PreToolUse hook, never in its place (worfy-limits-ledger ticket 11).
+  const hooks = {
+    ...(input.toolUse !== undefined || guard !== undefined ? toolUseHooks(input.toolUse, guard) : {}),
+    ...(input.cache !== undefined ? cacheHooks(input.cache) : {}),
+  }
+  if (Object.keys(hooks).length > 0) options.hooks = hooks
   if (input.outputFormat !== undefined) options.outputFormat = input.outputFormat
   if (input.disallowedTools !== undefined && input.disallowedTools.length > 0) options.disallowedTools = [...input.disallowedTools]
   if (input.allowedTools !== undefined && input.allowedTools.length > 0) options.allowedTools = [...input.allowedTools]

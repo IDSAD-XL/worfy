@@ -1,6 +1,7 @@
 // The Limits ledger service (Epic worfy-limits-ledger, ticket 07): where the Limits of a Project went over a period, a
 // Run, a Ticket or a Session, through the pure modules of src/shared/usage/. The `ledger` IPC domain
-// (src/main/ipc/ledger.ts) serves it.
+// (src/main/ipc/ledger.ts) serves it. It also gives the lines before a cache loss of a Session (`cache`, ticket 11)
+// what they read: k of the current window, the Session's last response and what a new Session starts with.
 //
 // The sources, all of this Machine and all only read:
 // - the model responses of the Project's Claude Code Sessions and their Subagents with the Work track facts they fall
@@ -37,10 +38,10 @@ import type { BindingWorkflow } from '../../shared/binding/resolve'
 import { journalFacts, type JournalFacts } from '../../shared/flight-recorder/from-journal'
 import type { RunFacts } from '../../shared/flight-recorder/spans'
 import { agentKey, type ManualBinding, type SessionBindingSignals } from '../../shared/ipc/bindings'
-import type { LedgerScope, LedgerView } from '../../shared/ipc/ledger'
-import { CACHE_LOSS_CAUSES, cacheLosses, type CacheLoss, type JournalMark } from '../../shared/usage/cache-loss'
+import type { LedgerCacheView, LedgerScope, LedgerView } from '../../shared/ipc/ledger'
+import { CACHE_LOSS_CAUSES, cacheLosses, lifetimeOf, newStartEstimate, type CacheLoss, type JournalMark } from '../../shared/usage/cache-loss'
 import { buildLedger, ledgerPlacer, type AssistantCall, type LedgerInput, type LedgerResponse, type SessionBinding } from '../../shared/usage/ledger'
-import { mergeById, type UsageRecord } from '../../shared/usage/response.mjs'
+import { contextOf, mergeById, type UsageRecord } from '../../shared/usage/response.mjs'
 import { estimateShare, REASONS, shareOf, type ShareEstimate, type NoShareEstimate } from '../../shared/usage/share-estimate.mjs'
 import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import { DEFAULT_PIPELINE } from '../../shared/workflow/pipeline'
@@ -163,6 +164,8 @@ interface KeptRun {
 /** The Journal lines a cache loss reads: a wait for the Limits. */
 const WAIT_KINDS = new Set(['limits-hit', 'resumed'])
 const iso = (ms: number): string => new Date(ms).toISOString()
+/** How far back the lines before a cache loss read the Project's transcripts when the window is not known. */
+const WEEK_MS = 7 * 24 * 60 * 60_000
 
 /** A JSON file of worfy's data folder as `schema` reads it; null when it is not there or does not parse. */
 async function readData<T>(file: string, parse: (value: unknown) => { success: true; data: T } | { success: false }): Promise<T | null> {
@@ -251,11 +254,6 @@ export class LedgerService {
     // A response noted twice (a turn's usage sent again) counts once.
     const live = mergeById(this.live.of(root, platform)).records
 
-    // The window: U, and where W starts.
-    const week = limits?.windows.seven_day
-    const windowMinutes = claudeWindowMinutes('seven_day')
-    const since = week?.resetsAt != null && windowMinutes !== null ? week.resetsAt * 1000 - windowMinutes * 60_000 : null
-
     // The scope's responses and the facts they are placed by.
     let bounds: { start: number; end: number }
     let responses: UsageRecord[]
@@ -293,28 +291,9 @@ export class LedgerService {
     const sessions = [...new Set(responses.map((record) => record.session))]
     const bindings = (await this.options.bindings?.({ id: projectId, root }, sessions)) ?? []
 
-    // What W counts: this Machine's Claude responses from the window start. The other folders are read once, from the
-    // window start (spec.md, the risk that reading transcripts is costly): the period's row «Other Projects on this
-    // Machine» has what of the period falls in the window.
-    let unreadable = 0
-    const [windowRead, others] = await Promise.all([
-      since === null ? Promise.resolve(null) : this.projectTranscripts(root, { kind: 'month', start: iso(since) }, canvas, now, false),
-      since === null
-        ? Promise.resolve([])
-        : readOtherProjectsUsage(
-            { root, since: iso(since), exclude: this.options.exclude ?? [] },
-            { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(root), onUnreadable: () => void unreadable++ },
-          ),
-    ])
+    // The period's row «Other Projects on this Machine» has what of the period falls in the window.
+    const { estimate, unreadable, others } = await this.calibrate(root, canvas, limits, assistant, now)
     const calls = assistant?.calls ?? []
-    const estimate = estimateShare({
-      utilization: week?.utilization ?? null,
-      resetsAt: week?.resetsAt ?? null,
-      receivedAt: week?.receivedAt ?? null,
-      windowMinutes,
-      records: [...(windowRead?.usage ?? []), ...others],
-      calls,
-    })
 
     // The ledger. A Limits refusal is no model call: the slices leave it out, the cache losses read it.
     const wakeTimes = new Map((assistant?.wakes ?? []).map((wake) => [wake.id, wake.at]))
@@ -362,6 +341,88 @@ export class LedgerService {
       share,
       run: run === null ? null : { actual, estimate: runEstimate, notCounted: whole && runEstimate !== null ? actual.share - runEstimate.share : null },
     }
+  }
+
+  /**
+   * What the lines before a cache loss of `session` read (worfy-limits-ledger ticket 11): `k` of the current window, the
+   * Session's last response of its own and what a new Session starts with — the first response of the Orchestrator's
+   * latest Session, else of the Project's latest Session. Read from the Project's transcripts since the window start,
+   * or over the last week without a window.
+   */
+  async cache(projectId: string, session: string): Promise<LedgerCacheView> {
+    const root = this.options.projectRoot(projectId)
+    const now = this.now()
+    const data = dataRoot(this.env)
+    const [canvas, limits, assistant] = await Promise.all([
+      this.options.canvas(projectId),
+      readData<LimitsState>(join(data, LIMITS_FILE), (value) => limitsStateSchema.safeParse(value)),
+      readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)),
+    ])
+    const { estimate, unreadable, windowRead } = await this.calibrate(root, canvas, limits, assistant, now)
+    const read = windowRead ?? (await this.projectTranscripts(root, { kind: 'week', start: iso(now - WEEK_MS) }, canvas, now, false))
+    // The conversations of the Sessions themselves, in time order: a Subagent's cache is its own, and a refusal of the
+    // Limits is no response.
+    const bySession = new Map<string, UsageRecord[]>()
+    for (const record of [...read.usage].sort((a, b) => a.ts - b.ts)) {
+      if (record.subagent !== null || record.limitsRefused) continue
+      const list = bySession.get(record.session)
+      if (list === undefined) bySession.set(record.session, [record])
+      else list.push(record)
+    }
+    const own = bySession.get(session) ?? []
+    const lastRecord = own.at(-1)
+    const writer = own.findLast((record) => record.write5m + record.write1h > 0)
+    // shortcut: a Session begun before the window (or the week) read has its first response there taken for its start;
+    // the latest Session is taken, which as a rule began inside it. Redo when the readers tell a transcript's first line.
+    const latest = (ids: Iterable<string>): UsageRecord[] | undefined => {
+      let found: UsageRecord[] | undefined
+      for (const id of ids) {
+        const list = bySession.get(id)
+        if (list?.[0] !== undefined && (found?.[0] === undefined || list[0].ts > found[0].ts)) found = list
+      }
+      return found
+    }
+    const orchestrator = latest(canvas.filter((each) => each.orchestrator).map((each) => each.id))
+    const start = orchestrator ?? latest(bySession.keys())
+    const newStart = start === undefined ? null : newStartEstimate(start)
+    return {
+      projectId,
+      calibration: calibrationOf(estimate, unreadable),
+      last: lastRecord === undefined ? null : { at: lastRecord.ts, model: lastRecord.model, lifetime: writer === undefined ? '5m' : lifetimeOf(writer), context: contextOf(lastRecord) },
+      newStart: newStart === null ? null : { ...newStart, orchestrator: orchestrator !== undefined },
+    }
+  }
+
+  /**
+   * The calibration of the current window (estimateShare): U over the weight W of this Machine's Claude responses from
+   * the window start — the Project's, the other folders' and the Assistant's calls. The other folders are read once,
+   * from the window start (spec.md, the risk that reading transcripts is costly). With the Project's transcripts and the
+   * other folders' responses from the window start: null and none without a window.
+   */
+  private async calibrate(root: string, canvas: readonly CanvasSession[], limits: LimitsState | null, assistant: UsageLedger | null, now: number) {
+    const week = limits?.windows.seven_day
+    const windowMinutes = claudeWindowMinutes('seven_day')
+    const since = week?.resetsAt != null && windowMinutes !== null ? week.resetsAt * 1000 - windowMinutes * 60_000 : null
+    const platform = this.options.platform ?? process.platform
+    let unreadable = 0
+    const [windowRead, others] = await Promise.all([
+      since === null ? Promise.resolve(null) : this.projectTranscripts(root, { kind: 'month', start: iso(since) }, canvas, now, false),
+      since === null
+        ? Promise.resolve([])
+        : readOtherProjectsUsage(
+            { root, since: iso(since), exclude: this.options.exclude ?? [] },
+            { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(root), onUnreadable: () => void unreadable++ },
+          ),
+    ])
+    const estimate = estimateShare({
+      utilization: week?.utilization ?? null,
+      resetsAt: week?.resetsAt ?? null,
+      receivedAt: week?.receivedAt ?? null,
+      windowMinutes,
+      records: [...(windowRead?.usage ?? []), ...others],
+      calls: assistant?.calls ?? [],
+    })
+    return { estimate, unreadable, windowRead, others }
   }
 
   /** The responses and the Work track facts of the Project's transcripts over a period; with the Codex threads when `withCodex`. */

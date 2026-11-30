@@ -477,6 +477,8 @@ export function sdkQueryFactory(
       // The file of the guard's refusals (worfy-harness-guarantees ticket 10): WORFY_GUARD_LOG.
       guardLog: request.guardLog,
       toolUse: request.toolUse,
+      // What Claude Code knows of the prompt cache, for the lines before a cache loss (worfy-limits-ledger ticket 11).
+      cache: request.cache,
       // A Product Session's limits (worfy-product-session ticket 02): the PreToolUse guard and its kind in the environment.
       // A write outside its folder is asked about (worfy-polish ticket 82): the Project's list, the closed folders, the person.
       ...(product ? { kind: 'product' as const, productFolder: folder, productWrites: productWritesFor(request, productWriteList) } : {}),

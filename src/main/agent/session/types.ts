@@ -2,7 +2,7 @@
 // (src/main/vendors/claude/session.ts): what it reads of the SDK's query and how a query is started.
 // Structural, without the SDK's import (ADR-0094 item 4). The Session's own types (EventSink,
 // SessionInfo, SessionControls) live here too, as importers read them from src/main/agent/session.ts.
-import type { AgentEvent, QueueSnapshot, SessionState } from '../../../shared/agent/events'
+import type { AgentEvent, QueueSnapshot, SessionCacheFacts, SessionState } from '../../../shared/agent/events'
 import type { EffortChoice, PermissionModeChoice, SessionSettings } from '../../../shared/agent/settings'
 import type { SessionKind } from '../../../shared/ipc/sessions'
 import type { AgentProcess } from '../../vendors/session'
@@ -189,6 +189,12 @@ export interface QueryRequest {
    * the agent's `cd`s left it in. Absent: no hook.
    */
   toolUse?: ((use: ToolUseFacts) => void) | undefined
+  /**
+   * Told what Claude Code knows of the prompt cache — the SessionStart hook of a resume and the PostModelSwitch hook
+   * of the query (options.ts, cacheHooks; worfy-limits-ledger ticket 11): the Claude driver hands it on as a `cache`
+   * event. Absent: neither hook.
+   */
+  cache?: ((facts: SessionCacheFacts) => void) | undefined
   /**
    * Told the whole environment Claude Code's process starts with, before it starts: the approval policy
    * judges each request of the process in it (worfy-auto-approve ticket 04). Absent: not told.
