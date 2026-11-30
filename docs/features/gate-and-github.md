@@ -236,7 +236,11 @@ holds a PR with code as not verified (`was cancelled before <jobs> passed — un
 in progress is passed over, as before. `land --check` reads the push runs by the same rule, but it does not know the
 project's documents rule (`docs_only`): it counts a commit such as one changing only `HANDOFF.md` as code. A run of such a
 commit that skipped its stage is passed over by both. A green run of it that passed its stage is a verdict for `land --check`
-and none for `land`, so the two can answer differently over a red run below it.
+and none for `land`, so the two can answer differently in two cases. Over a red run below it, `land --check` answers
+ready and `land` holds the PR. Over a commit of code with no run below it (a push of several commits, or a squash with
+`[skip ci]` and a documents push after it), `land` holds a PR with code (it waits for CI, then holds it as unverified
+after 1800 s), while `land --check` answers ready: that green run compared from the commit before the push, so it
+tested a tree that holds the commit of code.
 
 **Drafts and verification paths.** `land` never merges a draft PR: it waits with the reason `draft`. A PR that changes a
 verification path (a file that judges work, such as a CI workflow, a Quarantine file or a Harness hook; the list is the
