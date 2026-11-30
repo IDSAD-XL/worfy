@@ -433,7 +433,7 @@ describe('pnpm eval:pilot: scoring, the record of a run, the search for secrets'
     expect(readdirSync(join(published, home)).sort()).toEqual(['cwd'])
     const everything = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? everything(join(dir, entry.name)) : [readFileSync(join(dir, entry.name), 'utf8')]))
-    expect(everything(published).join('\n')).not.toContain('pilot.owner@personal.test')
+    expect(everything(published).join('\n')).not.toContain('pilot.owner@example.com')
     expect(existsSync(join(published, home, 'cwd', 'done.txt'))).toBe(true)
   })
 

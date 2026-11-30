@@ -81,9 +81,9 @@ if (behaviour.hang) {
 }
 if (behaviour.account) {
   // Claude Code keeps the account of its login in $HOME/.claude.json and its state in $HOME/.claude/.
-  writeFileSync(join(process.cwd(), '..', '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'pilot.owner@personal.test' } }))
+  writeFileSync(join(process.cwd(), '..', '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'pilot.owner@example.com' } }))
   mkdirSync(join(process.cwd(), '..', '.claude', 'projects'), { recursive: true })
-  writeFileSync(join(process.cwd(), '..', '.claude', 'projects', 'session.jsonl'), '{"email":"pilot.owner@personal.test"}\n')
+  writeFileSync(join(process.cwd(), '..', '.claude', 'projects', 'session.jsonl'), '{"email":"pilot.owner@example.com"}\n')
 }
 if (behaviour.leak) writeFileSync('leak.txt', `${process.env[behaviour.leak] ?? ''}\n`)
 writeFileSync('done.txt', 'done\n')
