@@ -397,7 +397,9 @@ not the PR.
 - `harness/bin/tests/wave-gate.test.sh`, `harness/bin/tests/wave-gate-screen.test.sh`, `harness/bin/tests/wave-gate-lock.test.sh`:
   the run over a set, the locked screen and the lock.
 - `test/contract/gate-queue.test.ts`: which PR waits, and the read of the queue.
-- `harness/bin/tests/land.test.sh`: a red main branch, the stage of a push run in progress (`workflow.main_stage_jobs`).
+- `harness/bin/tests/land.test.sh`: a red main branch.
+- `harness/bin/tests/land-stage.test.sh`: the stage of a push run in progress (`workflow.main_stage_jobs`) and a main
+  branch red on another machine (`red_elsewhere`).
 - `harness/bin/tests/land-verification.test.sh`: drafts, verification paths against the trail on the tip of the main
   branch, the owner's mark, `land --check` and `land --verification`.
 - `harness/hooks/tests/guard-merge.test.sh`: the guard's merge rules; `test/unit/owner-mark.test.ts` and
