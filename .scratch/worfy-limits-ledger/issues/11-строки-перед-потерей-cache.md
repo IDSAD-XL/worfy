@@ -63,15 +63,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», «Где �
       Session» с оценкой нового старта; строка Auto-continue — та же оценка.
   - evidence: test-run pass · `pnpm test test/unit/pickers-captions.test.tsx test/unit/message-input-cache-line.test.tsx test/unit/continue-countdown.test.tsx test/contract/usage-service.test.ts` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
   - evidence: test-run pass · `pnpm test test/unit/pickers-captions.test.tsx test/unit/message-input-cache-line.test.tsx test/unit/continue-countdown.test.tsx test/contract/usage-service.test.ts` exit 0 · mac - · d343e17fb
+  - evidence: test-run pass · `pnpm test test/unit/pickers-captions.test.tsx test/unit/message-input-cache-line.test.tsx test/unit/continue-countdown.test.tsx test/contract/usage-service.test.ts` exit 0 · mac - · d60a93bde
 - [ ] Строки ничего не блокируют.
   - evidence: test-run pass · `pnpm test test/unit/message-input-cache-line.test.tsx test/unit/pickers-captions.test.tsx` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
   - evidence: test-run pass · `pnpm test test/unit/message-input-cache-line.test.tsx test/unit/pickers-captions.test.tsx` exit 0 · mac - · d343e17fb
 - [ ] Hook-и `SessionStart` и `PostModelSwitch` стоят рядом с `toolUseHooks`; `sdk-compat` держит их поля.
   - evidence: test-run pass · `pnpm test test/unit/claude-cache-hooks.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
   - evidence: test-run pass · `pnpm test test/unit/claude-cache-hooks.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · d343e17fb
+  - evidence: test-run pass · `pnpm test test/unit/claude-cache-hooks.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · d60a93bde
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
   - evidence: gate pass · `gate fast` exit 0 · mac - · d343e17fb
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, unit and contract tests of the touched modules exit 0 · mac - · d60a93bde
 
 ## Итог
 
@@ -108,3 +111,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», «Где �
   держится в store после `result` (`cacheLifetime`); каждый живой `result` отмечает `resultAt`, и `ledger.cache`
   спрашивается снова; пока жизнь не известна, строка по часам не появляется, а доля недели не показывается. Contract
   test канала держит ответ Subagent-а после последнего ответа Session. На каждую правку — mutant, все красные.
+- **Третий круг.** `runsOn` сравнивает имена моделей, а не модели прайса: alias семейства (`opus`, `sonnet`, `haiku`)
+  — текущая модель семейства в таблице цен, полное имя остаётся собой. Session на claude-sonnet-4-5 при смене на
+  `sonnet` или claude-sonnet-5-5 снова видит строку; при настройке по умолчанию и init claude-opus-5-5 строки под `opus`
+  нет. Для Session на Codex `ledger.cache` не спрашивается вовсе.
