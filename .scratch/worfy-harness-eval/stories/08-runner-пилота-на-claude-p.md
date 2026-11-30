@@ -1,0 +1,197 @@
+# Code story — worfy-harness-eval 08: Runner пилота на `claude -p`: container на run, ветки, вход, лимиты, секреты; счёт — scorer
+
+Kind: pr · Epic: worfy-harness-eval · Ticket: 08 · PR: - · Language: ru
+
+## 1. Что было не так
+
+Сравнить worfy с Claude Code без plugin-а было нечем: у `claude plugin eval` нет выбора режима разрешений, значит нет
+auto mode и Autopilot-ветки. Пилот должен идти на подписке в свежих container-ах, останавливаться у лимитов и не
+публиковать token. Подсчёт исхода уже был — `scripts/eval-outcome-score.mjs`.
+
+- Требование: [Что происходит](../issues/08-runner-пилота-на-claude-p.md#что-происходит)
+
+## 2. Container на run: одинаковые лимиты, вход по имени переменной, только папка run-а и копия plugin-а
+
+Code: `scripts/eval-pilot/lib.mjs:139-167` · key lines: 150, 152, 157, 158, 159
+
+```js
+export function containerRunArgs({ name, image, home, plugin, loginVariable }) {
+  const mount = (source, target, readonly) => {
+    if (source.includes(',')) throw new Error(`a folder with a comma cannot be mounted: ${source}`)
+    return ['--mount', `type=bind,source=${source},target=${target}${readonly ? ',readonly' : ''}`]
+  }
+  return [
+    'run',
+    '-d',
+    '--name',
+    name,
+    '--cpus',
+    LIMITS.cpus,
+    '--memory',
+    LIMITS.memory,
+    '-e',
+    `HOME=${CONTAINER_HOME}`,
+    '-e',
+    'DISABLE_AUTOUPDATER=1',
+    ...(loginVariable ? ['-e', loginVariable] : []),
+    ...mount(home, CONTAINER_HOME, false),
+    ...(plugin ? mount(plugin, CONTAINER_PLUGIN, true) : []),
+    '-w',
+    CONTAINER_WORK,
+    '--entrypoint',
+    'sleep',
+    image,
+    'infinity',
+  ]
+}
+```
+
+- Что делает: собирает аргументы `docker run -d` одного run-а: `--cpus 4 --memory 8g`, `HOME`, `DISABLE_AUTOUPDATER` и
+  переменную входа только по имени (значение docker берёт из своего окружения), папку run-а как HOME и, в ветках с
+  plugin-ом, копию plugin-а только для чтения. Папка задачи со скрытыми test-ами не монтируется.
+- Почему здесь: Ticket называет `scripts/eval-pilot/` местом runner-а; одинаковые лимиты, «нет GH_TOKEN» и «grader-ы
+  вне container-а» — из «Решено советником» spec-а.
+- Без него: token попал бы в аргументы процесса (их видит список процессов), а агент мог бы прочитать скрытые test-ы.
+- Требование: [Что строить](../issues/08-runner-пилота-на-claude-p.md#что-строить)
+- Риски и пробелы test-ов: настоящий docker не запускался, только stub; путь с запятой отказывается, потому что
+  `--mount` его не примет.
+
+## 3. Окружение самой команды container-а — короткий список
+
+Code: `scripts/eval-pilot/lib.mjs:169-178` · key lines: 174, 176, 177
+
+```js
+/**
+ * The environment of the container command itself: what docker needs to reach its daemon and the
+ * login variable, nothing else of this process (no GH_TOKEN, no other token). The container gets only
+ * the variables containerRunArgs names.
+ */
+const CONTAINER_CLI_VARIABLES = ['PATH', 'Path', 'HOME', 'USERPROFILE', 'SystemRoot', 'TEMP', 'TMP', 'TMPDIR', 'XDG_RUNTIME_DIR', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'DOCKER_CERT_PATH', 'DOCKER_TLS_VERIFY']
+export function containerCliEnv(env, login) {
+  const kept = Object.fromEntries(CONTAINER_CLI_VARIABLES.filter((key) => env[key] !== undefined).map((key) => [key, env[key]]))
+  return { ...kept, ...login }
+}
+```
+
+- Что делает: команде `docker` достаются только переменные, нужные ей для связи с daemon-ом, и переменная входа.
+- Почему здесь: `-e NAME` берёт значение из окружения docker; с полным окружением runner-а лишняя переменная попала бы
+  в container одной правкой аргументов.
+- Без него: GH_TOKEN и другие token-ы shell-а были бы в окружении процесса, который создаёт container.
+- Требование: [Готово, когда](../issues/08-runner-пилота-на-claude-p.md#готово-когда)
+- Риски и пробелы test-ов: на Windows docker может понадобиться переменная вне списка — не проверено.
+
+## 4. Стоп у лимитов до run-а
+
+Code: `scripts/eval-pilot.mjs:455-469` · key lines: 457, 462, 466
+
+```js
+    if (billing === 'subscription') {
+      const week = weekNow()
+      if (week.percent === null) {
+        stoppedBy = `the weekly share is unknown (${week.problem ?? 'the usage answer has no weekly window'})`
+        break
+      }
+      weekBefore = week.percent
+      if (week.percent >= WEEK_STOP_PERCENT) {
+        stoppedBy = `${week.percent.toFixed(1)} % of the week is used (stop at ${WEEK_STOP_PERCENT} %); the week resets ${week.resetsAt ?? 'at an unknown time'}`
+        break
+      }
+    } else if (spent >= plan.maxCostUsd) {
+      stoppedBy = `${spent.toFixed(2)} USD spent, the ceiling is ${plan.maxCostUsd} USD`
+      break
+    }
+```
+
+- Что делает: на подписке перед каждым run-ом спрашивает долю недели (тот же usage-запрос, что у Limits worfy) и
+  останавливается на 80 % или когда доля неизвестна; на кредитах — у потолка в USD.
+- Почему здесь: правило «стоп на 80 % недели, продолжение после сброса» — решение владельца Q22 в spec-е.
+- Без него: ночной пилот съел бы неделю подписки, общую с работой владельца.
+- Требование: [Что строить](../issues/08-runner-пилота-на-claude-p.md#что-строить)
+- Риски и пробелы test-ов: `scripts/eval-pilot/usage.mjs` на настоящем SDK не запускался; test-ы дают stub ответа.
+
+## 5. Что считается: лимит — повтор, другая модель — не в счёт
+
+Code: `scripts/eval-pilot.mjs:418-421` · key lines: 419, 420
+
+```js
+  if (signal) [status, reason] = ['stopped', `stopped by ${signal}`]
+  else if (limits.refused) [status, reason] = ['limit', 'refused by a usage limit: not a failure, runs again on --resume']
+  else if (!status && !onlyModel(models, plan.model)) [status, reason] = ['excluded', `the run's model is ${models.join(', ') || 'unknown'}, not ${plan.model}: not counted`]
+  else if (!status && !events.some((e) => e.type === 'result')) [status, reason] = ['error', 'the run left no result event']
+```
+
+- Что делает: run, оборванный лимитом, получает статус `limit` и повторяется на `--resume`; run не на `claude-opus-5-5`
+  получает `excluded`, scorer видит его как ошибку и не считает.
+- Почему здесь: оба правила — в разделе spec-а «Решения по реализации», «Runner пилота».
+- Без него: отказ по лимиту выглядел бы провалом ветки, а смена модели по умолчанию — разницей веток.
+- Требование: [Готово, когда](../issues/08-runner-пилота-на-claude-p.md#готово-когда)
+- Риски и пробелы test-ов: отказ узнаётся по `rate_limit_event` и тексту ошибки результата; какие ещё тексты отказа
+  бывают у Claude Code — not recorded.
+
+## 6. Подсчёт — только scorer
+
+Code: `scripts/eval-pilot.mjs:512-515` · key lines: 514, 515
+
+```js
+let failed = false
+if (finished && options.score) {
+  writeAggregate()
+  const scored = spawnSync(process.execPath, [SCORER, resultsDir, '--hidden-dir', TASKS_DIR], { env: cleanEnv(), stdio: ['ignore', 'inherit', 'inherit'] })
+```
+
+- Что делает: пишет `aggregate-result.json` в форме `claude plugin eval` и отдаёт папку результатов
+  `scripts/eval-outcome-score.mjs`, папка задач — его скрытая папка.
+- Почему здесь: возражение 1 критика 2026-11-24, принятое владельцем: подсчёт не пишется заново.
+- Без него: у пилота был бы второй, непроверенный подсчёт.
+- Требование: [Что строить](../issues/08-runner-пилота-на-claude-p.md#что-строить)
+- Риски и пробелы test-ов: ветки названы по имени (`worfy`, `bare-bypass`), а сравнение двух рук scorer делает только
+  для `with` и `without`; сравнение веток пилота — анализ Ticket-а 12.
+
+## 7. Поиск секретов до публикации
+
+Code: `scripts/eval-pilot/lib.mjs:308-326` · key lines: 316, 318, 323
+
+```js
+export function scanSecrets(dir, values) {
+  const found = []
+  const exact = Object.entries(values).filter(([, value]) => typeof value === 'string' && value.length >= 8)
+  for (const path of filesUnder(dir)) {
+    if (statSync(path).size === 0) continue
+    const content = readFileSync(path)
+    const text = content.toString('latin1')
+    const kinds = new Set()
+    for (const [kind, value] of exact) if (content.includes(value)) kinds.add(kind)
+    for (const [kind, pattern] of SECRET_FORMS) {
+      if (kinds.size === 0 && pattern.test(text)) {
+        kinds.add(kind)
+        break
+      }
+    }
+    for (const kind of kinds) found.push({ file: relative(dir, path), kind })
+  }
+  return found
+}
+```
+
+- Что делает: ищет в каждом файле результатов значения token-а и ключа с этой машины, а если их нет — их формы
+  `sk-ant-…`; возвращает файл и вид находки, никогда значение.
+- Почему здесь: риск spec-а «Token в container-е»: агент в `bypassPermissions` может прочитать token из окружения.
+- Без него: token мог бы уйти в публикуемые сырые результаты.
+- Требование: [Готово, когда](../issues/08-runner-пилота-на-claude-p.md#готово-когда)
+- Риски и пробелы test-ов: token в другой кодировке (base64, URL-кодирование) не находится.
+
+## 8. Как проверено
+
+- `pnpm test test/contract/eval-pilot.test.ts -t 'no GH_TOKEN'` без runner-а — exit 1, с runner-ом — exit 0.
+- `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` — exit 0.
+- `pnpm lint` — exit 0, `pnpm typecheck` — exit 0, gate fast — exit 0.
+
+## Проверить себя
+
+1. Почему token передаётся в `docker run` как `-e CLAUDE_CODE_OAUTH_TOKEN` без значения?
+   - Ответ: значение docker берёт из своего окружения, и в аргументы процесса, видные в списке процессов, оно не
+     попадает.
+   - Строки: `scripts/eval-pilot/lib.mjs:157-157`
+2. Чем run, оборванный лимитом, отличается от run-а на другой модели?
+   - Ответ: первый не закончен и повторяется на `--resume`; второй закончен и хранится, но в счёт не идёт.
+   - Строки: `scripts/eval-pilot.mjs:419-420`
