@@ -8,7 +8,8 @@
 // whole percents by the rule of the forecast lines (share-percent.ts). A Run over a queue of Epics names them
 // in order in its list item and its header, three at most and «+N» (worfy-autopilot-queue ticket 18). After the stop
 // reason, «Guard · N refused» when the guard hook refused calls of the Run (worfy-harness-guarantees ticket 10); the
-// block «Guard» under the details lists them.
+// block «Guard» under the details lists them. Under the summary, «Where the Limits went» (LimitsBlock.tsx; Epic
+// worfy-limits-ledger ticket 08): the Run's share of the week by Ticket, role, round, model and cache loss.
 import { useEffect, useRef } from 'react'
 import { guardCountText } from '../../shared/autopilot/guard-deny'
 import { RUN_MODE_LABELS } from '../../shared/autopilot/run-mode'
@@ -17,8 +18,9 @@ import type { Span } from '../../shared/flight-recorder/spans'
 import type { RunListItem, RunView } from '../../shared/ipc/runs'
 import { setView, useNavigation } from '../session/navigation'
 import { layerOf, openLayers } from '../theme/open-layers'
-import { chooseRun, formatDuration, formatLocal, leaveRunHistory, useRunHistory } from './store'
+import { actualNote, chooseRun, formatDuration, formatLocal, leaveRunHistory, useRunHistory } from './store'
 import { DetailPanel, GithubNotice } from './DetailPanel'
+import { LimitsBlock } from './LimitsBlock'
 import { epicsText, stopReasonText } from './span-words'
 import { SummaryStrip } from './SummaryStrip'
 import { Timeline } from './Timeline'
@@ -29,9 +31,6 @@ const STARTED_BY: Record<string, string> = { button: 'the Autopilot button', com
 function runOption(item: RunListItem): string {
   return `${formatLocal(Date.parse(item.startedAt))} · ${epicsText(item.epics ?? [item.epic])}${item.live ? ' · live' : ''}`
 }
-
-/** Why a finished Wave is not in the actual: the rule of the samples (waveGrowth, limits-estimate.ts). */
-const UNCOUNTED_WHY = 'a Wave counts only with fresh Limits at both ends and no week reset inside it'
 
 /**
  * «Forecast 18–31% · actual 24%»: the Epic forecast at the Run's start beside the share of the week its
@@ -44,7 +43,7 @@ function ForecastAndActual({ item }: { item: RunListItem }) {
   if (forecast === null) return null
   const range = forecast.low === null || forecast.high === null ? 'Forecast: not enough data' : `Forecast ${shareRangeText({ low: forecast.low, high: forecast.high })}`
   const fact = actual === null || actual.counted === 0 ? 'actual: unknown' : `actual ${shareText(actual.share)}`
-  const title = actual !== null && actual.counted < actual.waves ? `Actual counts ${actual.counted} of ${actual.waves} Waves: ${UNCOUNTED_WHY}` : undefined
+  const title = actualNote(actual)
   return (
     <span data-testid="run-history-forecast" title={title}>
       {range} · {fact}
@@ -237,6 +236,7 @@ export function RunHistoryView({ activeProjectId }: { activeProjectId?: string }
         ) : null}
         <GithubNotice view={view} />
         <SummaryStrip view={view} />
+        <LimitsBlock view={view} />
         {/* A Run of its own: the filter of another Run does not carry over. */}
         <Timeline key={view.run} view={view} />
         <DetailPanel view={view} />

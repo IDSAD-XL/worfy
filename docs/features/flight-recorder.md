@@ -82,6 +82,31 @@ Under the header, three groups say where the time went:
 - **Waits by cause**: the total of each cause and its share of the run. The cause `background tasks` counts only the
   time when no work of the run goes on, and says `without work`: its total is shorter than its bars on the Wait lane.
 
+#### Where the Limits went
+
+Under the summary, the block **Where the Limits went** says what share of the 7-day Limits window the run took and on
+what. Every number is an estimate from the tokens of this Machine's transcripts and carries `≈`. The heading names the
+share of the week the estimate is counted from: `estimate from tokens at this window’s rate (week at 58%)`.
+
+- **The total**: `≈22% of the week by tokens · actual 24% (journal)`. The actual is the run journal's own share, as in
+  the header: `actual: unknown` when no Wave gave a sample, and a tooltip with how many Waves it counts when some
+  finished Wave is not in it. A run still going has its estimate and no actual yet.
+- **Not counted (journal − estimate)**: the actual less the estimate, which can be negative. Its tooltip names what the
+  transcripts of this Machine do not show: other Machines, claude.ai, Live summary, Terminal AI. It shows only when the
+  actual counted every Wave of the run.
+- **Without an estimate** (the week is used less than 5 %, its share or reset is unknown, or nothing weighs anything) the
+  total shows the tokens and `not enough data yet` with the reason, for example `the week is at 2%`, and no row shows a
+  share. A run on Codex shows its tokens and no share of the week: never `Not counted`, no API dollars, and no words
+  about the window's share or `not enough data yet`, since a Codex response weighs nothing against Claude's window.
+- **The tabs** Tickets, Roles, Rounds, Models and Cache losses: one row per Ticket (the Orchestrator is a row of its
+  Epic), role, round (first pass or rework by its cause), model and cause of a prompt cache loss, each with its share,
+  its tokens and the part of its context read from the cache. On a Claude run a row's API dollars are only in its
+  tooltip, as `API-equivalent`. Under Roles a hint says what Eco mode changes, with a link that opens the Orchestrator's Modes
+  menu. Under Rounds each Ticket with rework lists its attempts `#2`, `#3`; a click selects that attempt on the timeline.
+
+The block is read when the run opens and again when the run stops on screen, not on every change of a live run. When
+the ledger cannot be read, the block says so with the reason.
+
 #### The timeline
 
 Over the tree are the controls: **Fit** (the whole run, which follows the end of a live run), **Zoom out** (twice the
@@ -340,7 +365,8 @@ is over is read whole, once per computation, and kept nowhere.
 | `src/shared/autopilot/guard-deny.ts`, `src/main/agent/guard-log.ts` | A line of the guard's log as a `guard-deny` journal line, the words of its rules, the count `Guard · N refused`; the log file of a Session and the reader that follows it. |
 | `src/shared/autopilot/auto-approval-summary.ts` | The counters of a run's Auto-approval decisions and the line in the Orchestrator's chat at the end of a run. Pure. |
 | `src/renderer/flight-recorder/SummaryStrip.tsx` | The summary. |
-| `src/renderer/flight-recorder/store.ts` | The state of the screen and the rows of the tree. |
+| `src/renderer/flight-recorder/LimitsBlock.tsx` | The block Where the Limits went, over the run's ledger of `ledger.read` (`src/shared/ipc/ledger.ts`, `src/main/usage/service.ts`). |
+| `src/renderer/flight-recorder/store.ts` | The state of the screen, the run's ledger, and the rows of the tree. |
 | `src/renderer/flight-recorder/stop-toast.ts` | The stop toast. |
 | `src/renderer/flight-recorder/open.ts` | `openRunHistory`, which every entry calls. |
 | `src/renderer/canvas/actions/AutopilotAction.tsx` | "History" by the status line and "Run history" in "⋯". |
@@ -356,6 +382,8 @@ is over is read whole, once per computation, and kept nowhere.
    Tickets end with a PR), the gate logs, and the marks file and git for Tickets without a PR. Each reader hands facts
    over; `buildTimeline` makes the spans and `summarize` the summary. The run's `auto-approval` lines go into the view
    as they are; with one in Shadow the service also reads every journal of the Project for `Shadow: N decisions so far`.
+   Once the timeline is there, the window asks `ledger.read` for the run's ledger, and again when the run stops on
+   screen.
 3. While the run is live and the window holds it, the service computes again on growth of its files and sends
    `runs.changed`. `runs.close` lets the run go when the window shows another run or leaves the view.
 4. `runs.retry` asks GitHub at once and answers the new timeline.
