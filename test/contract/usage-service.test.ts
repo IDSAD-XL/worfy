@@ -16,7 +16,9 @@
 // - the Bindings of the Canvas: a Session bound to a Ticket by hand, with no Run, and the Subagents of a Wave run by
 //   hand (their Ticket path in their task) are on that Ticket, with the rework round after a REJECTED verifier;
 // - a Limits wait of a Run's Journal is the cause of a loss only in the conversations of that Run's Sessions;
-// - a Run of another Vendor, or one whose `actual` counted only some of its Waves, has no estimate and no «Not counted»;
+// - a Run of another Vendor has no estimate and no «Not counted»; a Run with no `actual`, or one that counted only
+//   some of its Waves, has its estimate and no «Not counted»; a Subagent begun in a Run's Wave answers on its Ticket
+//   after the Run stopped (the Wave is its parent in Work track); a Codex Subagent bound by hand is on its Ticket;
 // - a Run outside the period has its transcripts not read; the other folders are read from the window start;
 // - the live Codex store keeps a response 8 days, counts a response noted twice once, and a Run's scope takes its
 //   Sessions' live responses within the Run's time only;
@@ -31,7 +33,7 @@ import { hasExited } from '../../src/main/agent/session/process'
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { readRunTranscripts } from '../../src/main/flight-recorder/transcripts'
-import { LIVE_KEEP_MS, LiveUsage } from '../../src/main/usage/live'
+import { LiveUsage } from '../../src/main/usage/live'
 import { canvasBindings, LedgerService, type LedgerCanvasSession, type LedgerServiceOptions } from '../../src/main/usage/service'
 import { assistantSessionDir } from '../../src/main/vendors/claude/assistant-session'
 import { connectorCheckDir } from '../../src/main/vendors/claude/connector-check'
@@ -463,6 +465,35 @@ describe('the Bindings of the Canvas outside a Run', () => {
   })
 })
 
+describe('the Waves of a Run in Work track', () => {
+  it('make a Subagent of the Wave Session, begun in the Wave, answer on its Ticket after the Run stopped', async () => {
+    // The Run stops at 09:30; u1, launched by S1 at 09:00 in the Wave of Ticket 05, answers again at 09:49. The Run
+    // places only its first response; Work track places the second by its parent, the Wave.
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T09:30:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+      { at: '2026-03-03T09:30:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL },
+    ])
+    const view = await read({ kind: 'ticket', ticket: 'shop/05', period: WEEK })
+    expect(view.ledger.total.responses).toBe(2)
+    expect(row(view.ledger.roles, 'implementer')).toMatchObject({ responses: 2 })
+  })
+})
+
+describe('a Subagent bound by hand with no transcript of its own', () => {
+  it('is on its Ticket: a Codex Subagent the user bound', async () => {
+    const store = new LiveUsage(() => NOW)
+    const record: CodexUsageRecord = { vendor: 'codex', session: 'thr_1', subagent: 'thr_sub_1', id: 'thr_sub_1:1', ts: Date.parse('2026-03-05T09:00:00.000Z'), model: 'gpt-5.5-codex', fast: false, input: 100, output: 20, cacheRead: 300, write5m: 0, write1h: 0, compacted: false, limitsRefused: false }
+    store.note(record, LEDGER_ROOT)
+    const stored = [{ sessionId: 'thr_1', agentId: 'thr_sub_1', target: { kind: 'ticket', epic: 'shop', num: 5 } }] as ManualBinding[]
+    const view = await read({ kind: 'ticket', ticket: 'shop/05', period: WEEK }, store, { bindings: bindings(stored) })
+    // The Run's two responses of u1, and the Codex Subagent's.
+    expect(view.ledger.total.responses).toBe(3)
+    expect(row(view.ledger.vendors, 'codex')).toMatchObject({ responses: 1 })
+  })
+})
+
 describe('a Limits wait of a Run', () => {
   const S7 = 'ffff0007-0000-4000-8000-000000000017'
 
@@ -513,7 +544,20 @@ describe('the estimate of a Run', () => {
     expect(view.run).toEqual({ actual, estimate: null, notCounted: null })
   })
 
-  it('is none, nor «Not counted», for a Run whose actual counted only some of its Waves', async () => {
+  it('is there for a Claude Run with no run-stopped line, with no «Not counted»', async () => {
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+    ])
+    const view = await read({ kind: 'run', run: RUN })
+    const estimate = shareOf(expectedEstimate(0.4), weightOf(S1_COUNTED))!
+    expect(view.run!.actual).toBeNull()
+    expect(view.run!.estimate!.share).toBeCloseTo(estimate.share, 12)
+    expect(view.run!.notCounted).toBeNull()
+  })
+
+  it('has its estimate and no «Not counted» for a Run whose actual counted only some of its Waves', async () => {
     const actual = { share: 0.1, waves: 2, counted: 1 }
     await journal(RUN, [
       { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
@@ -524,8 +568,10 @@ describe('the estimate of a Run', () => {
       { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual },
     ])
     const view = await read({ kind: 'run', run: RUN })
-    expect(view.run).toEqual({ actual, estimate: null, notCounted: null })
-    // The responses are there all the same.
+    const estimate = shareOf(expectedEstimate(0.4), weightOf(S1_COUNTED))!
+    expect(view.run!.actual).toEqual(actual)
+    expect(view.run!.estimate!.share).toBeCloseTo(estimate.share, 12)
+    expect(view.run!.notCounted).toBeNull()
     expect(view.ledger.total.responses).toBe(S1_COUNTED.length)
   })
 })
@@ -571,17 +617,20 @@ describe('the live Codex store', () => {
     limitsRefused: false,
   })
 
-  it('keeps a response 8 days', () => {
-    let now = Date.parse('2026-03-01T00:00:00.000Z')
+  it('keeps a response 8 days: the 7-day window and a day of margin', () => {
+    const DAY = 24 * 60 * 60_000
+    const first = Date.parse('2026-03-01T00:00:00.000Z')
+    let now = first
     const store = new LiveUsage(() => now)
     store.note(live('thr_1', 'thr_1:1', '2026-03-01T00:00:00.000Z'), LEDGER_ROOT)
-    now += LIVE_KEEP_MS - 12 * 60 * 60_000
+    // Seven and a half days on, the first response is still there.
+    now = first + 7.5 * DAY
     store.note(live('thr_1', 'thr_1:2', new Date(now).toISOString()), LEDGER_ROOT)
     expect(store.of(LEDGER_ROOT, 'linux').map((record) => record.id)).toEqual(['thr_1:1', 'thr_1:2'])
-    now = Date.parse('2026-03-01T00:00:00.000Z') + LIVE_KEEP_MS + 60_000
+    // Past eight days it is let go when the next one comes.
+    now = first + 8 * DAY + 60_000
     store.note(live('thr_1', 'thr_1:3', new Date(now).toISOString()), LEDGER_ROOT)
     expect(store.of(LEDGER_ROOT, 'linux').map((record) => record.id)).toEqual(['thr_1:2', 'thr_1:3'])
-    expect(LIVE_KEEP_MS).toBe(8 * 24 * 60 * 60_000)
   })
 
   it('counts a response noted twice once', async () => {

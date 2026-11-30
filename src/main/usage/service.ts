@@ -346,9 +346,11 @@ export class LedgerService {
 
     const share = shareOf(estimate, ledger.total.weight)
     const actual = run?.journal.actual ?? null
-    // The estimate is of the Run's Claude responses on this Machine: a Run of another Vendor has none to weigh, and an
-    // `actual` that counted only some of its Waves is not the whole Run the estimate is of.
-    const comparable = run !== null && (run.journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR && actual !== null && actual.counted >= actual.waves
+    // The estimate is of the Run's Claude responses on this Machine: a Run of another Vendor has none to weigh. «Not
+    // counted» compares it with an `actual` that counted all the Run's Waves; a Run in progress has no `actual` yet.
+    const claudeRun = run !== null && (run.journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
+    const runEstimate = claudeRun ? share : null
+    const whole = actual !== null && actual.counted >= actual.waves
     return {
       projectId,
       scope,
@@ -358,7 +360,7 @@ export class LedgerService {
       cacheLosses: lossSummary(losses),
       calibration: calibrationOf(estimate, unreadable),
       share,
-      run: run === null ? null : { actual, estimate: comparable ? share : null, notCounted: comparable && share !== null ? actual!.share - share.share : null },
+      run: run === null ? null : { actual, estimate: runEstimate, notCounted: whole && runEstimate !== null ? actual.share - runEstimate.share : null },
     }
   }
 
