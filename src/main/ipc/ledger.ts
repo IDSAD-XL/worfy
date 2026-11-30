@@ -3,13 +3,17 @@
 // Journals, limits.json and usage.json are only read, and nothing is stored.
 //
 // `project` and `read`: a window on a Linked machine reads the ledger of the Machine the Project is on.
-import { ledgerRead } from '../../shared/ipc/ledger'
+import { ledgerCache, ledgerRead } from '../../shared/ipc/ledger'
 import type { LedgerCanvasSession, LedgerService } from '../usage/service'
 import { defineHandler, type HandlerModule } from './index'
 
 /** The handlers over a service; the app's (sharedLedger) when the module is loaded. */
-export function ledgerHandlers(service: () => Promise<Pick<LedgerService, 'read'>>): HandlerModule {
-  return [defineHandler(ledgerRead, async ({ projectId, scope }) => (await service()).read(projectId, scope))]
+export function ledgerHandlers(service: () => Promise<Pick<LedgerService, 'read' | 'cache'>>): HandlerModule {
+  return [
+    defineHandler(ledgerRead, async ({ projectId, scope }) => (await service()).read(projectId, scope)),
+    // What the lines before a cache loss of a Session read (worfy-limits-ledger ticket 11).
+    defineHandler(ledgerCache, async ({ projectId, session }) => (await service()).cache(projectId, session)),
+  ]
 }
 
 let shared: Promise<LedgerService> | undefined

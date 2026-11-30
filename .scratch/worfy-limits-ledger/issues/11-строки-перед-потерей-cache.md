@@ -1,7 +1,8 @@
 # 11: Строки перед потерей cache
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T14:08Z
+Branch: worfy-limits-ledger/11
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», «Где это видно», 4; «Как пользователь этим пользуется», шаг 6;
 «Экран» (Session view); «Решения по реализации» («Строки перед действием», «Hook-и SDK»); «Решения по test-ам», Seam 2
@@ -63,3 +64,33 @@ Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», «Где �
 - [ ] Строки ничего не блокируют.
 - [ ] Hook-и `SessionStart` и `PostModelSwitch` стоят рядом с `toolUseHooks`; `sdk-compat` держит их поля.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Hook-и SDK.** `cacheHooks` в `src/main/vendors/claude/options.ts` ставит `SessionStart` и `PostModelSwitch` рядом с
+  `toolUseHooks` (объединение ключей, PreToolUse не заменяется); `PreModelSwitch` не ставится. Callback переводит вход
+  в `SessionCacheFacts` (`cacheFactsOf`: resume — время с последнего ответа, контекст, `prompt_cache_likely_expired`;
+  смена модели — контекст, `prompt_cache_warm`, `cache_ttl`, новая модель), отдаёт наблюдателю и всегда отвечает `{}`:
+  ни решения, ни вывода, ход Session не меняется; брошенная наблюдателем ошибка ловится. `estimated_cache_write_usd`
+  дальше не идёт. Каждая Session Claude Code получает наблюдателя из драйвера (`session.ts` → новое событие `cache`).
+- **Канал.** `ledger.cache` (`src/shared/ipc/ledger.ts`, `src/main/ipc/ledger.ts`, `LedgerService.cache`): `k` текущего
+  окна, последний ответ Session (время, модель, контекст, жизнь cache последней записи) и оценка нового старта — первый
+  ответ последней Session Orchestrator-а, иначе последней Session Project-а. Калибровка вынесена из `read` в общий
+  `calibrate`, правила Ticket-а 07 не менялись; `ledger.read` и `LedgerView` те же.
+- **Строки.** `src/renderer/session/cache-lines.ts` считает всё в renderer-е по `rereadEstimate` Ticket-а 04 и `k`:
+  в picker-е модели — справа у каждой другой модели token-ы и доля, в tooltip-е «Switching to Sonnet re-reads ≈180K
+  tokens of this conversation (≈0.7% of the week)» (у «Default model» строки нет: окно не знает, какая это модель);
+  над полем ввода (`CacheLine.tsx`) — «Not cached any more: …» после паузы дольше жизни cache, «New model, nothing cached
+  yet: …» после смены модели до следующего ответа, у Orchestrator-а кнопка «New Orchestrator Session · starts with ≈30K»
+  (`orchestrator.newConversation`); на строке Auto-continue — «the continuation re-reads …», когда cache к продолжению
+  уже остынет. Без оценки — только token-ы. Ничего не блокирует: отправка идёт как была, без вопроса.
+- **Вне «Где в коде»** (нужно для события hook-а и канала): `src/shared/agent/events.ts` (событие `cache`),
+  `src/main/agent/session/types.ts` и `src/main/vendors/claude/query.ts` (наблюдатель в `QueryRequest` и в options),
+  `src/renderer/session/store.ts` (событие держится вне транскрипта до следующего `result`), `src/shared/ipc/ledger.ts`,
+  `src/main/ipc/ledger.ts`, `src/main/usage/service.ts` (канал), `session.css`, `test/unit/link-access.test.ts` (новый
+  канал `read`), `docs/features/sessions.md`.
+- **Красный test сначала.** Новые и дополненные test-ы (`test/unit/claude-cache-hooks.test.ts`,
+  `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,
+  `test/unit/continue-countdown.test.tsx`, `test/contract/sdk-compat.test.ts`, `test/contract/usage-service.test.ts`) на
+  нынешнем коде — 19 красных, exit 1; после — exit 0. e2e — `test/e2e/context-meter.spec.ts`: строка в picker-е модели у
+  fake Session; локально не запускался (правило владельца), вердикт — CI.

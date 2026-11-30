@@ -4,6 +4,7 @@ import { invoke } from '../../ipc'
 import { useReadOnly } from '../../projects/useProjects'
 import { Popover } from '../../theme/kit/Popover'
 import { Select, SelectChevron, type SelectOption } from '../../theme/Select'
+import { switchLine, useCacheFacts, useCacheState, useSessionProject } from '../cache-lines'
 import { useSessionControls } from '../store'
 import { useCapabilities } from '../useCapabilities'
 import type { ComposerItemProps } from './index'
@@ -27,6 +28,10 @@ import type { ComposerItemProps } from './index'
 //
 // The model and the permission mode are lists on the shared Select (theme/Select.tsx). The effort
 // is a slider in a popover of its button, with the levels of the picked model as its marks.
+//
+// Each model of the list other than the Session's says, on its right and in its tooltip, what a switch to it re-reads
+// (worfy-limits-ledger ticket 11, cache-lines.ts): «Switching to Sonnet re-reads ≈180K tokens of this conversation
+// (≈0.7% of the week)». The switch itself asks nothing more.
 
 export const order = 10
 
@@ -374,6 +379,9 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
   const readOnly = useReadOnly()
   const disabled = sessionId === null || settings === null || capabilities === undefined || readOnly !== null
   const { ref, captions } = useCaptions()
+  const { projectId } = useSessionProject(sessionId)
+  const facts = useCacheFacts(projectId, sessionId)
+  const cache = useCacheState(sessionId, facts)
   // A capability the Vendor lacks: the picker is inactive, and its tooltip says why. A Product Session's
   // field shows no pickers (worfy-product-session ticket 19), and main refuses another model for it.
   const modelReason = capabilities?.modelSwitchStable === false ? capabilities.unsupported.modelSwitchStable : undefined
@@ -394,9 +402,15 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
   const model = settings?.model ?? null
   // A saved model Claude Code no longer lists still shows as picked.
   const rows = model !== null && !models.some((row) => row.value === model) ? [...models, { value: model, displayName: model, efforts: [] }] : models
+  // Under each model the Session does not run on: what a switch to it re-reads (worfy-limits-ledger ticket 11). Not
+  // under the default, whose model the window does not know.
+  const switchTo = (row: ModelOption): Pick<SelectOption, 'detail' | 'title'> => {
+    const line = row.value === null || row.value === model ? null : switchLine(cache, facts, { label: row.displayName, model: row.value })
+    return line === null ? {} : { detail: line.detail, title: line.title }
+  }
   const modelOptions: SelectOption[] = [
     ...(rows.some((row) => row.value === null) ? [] : [{ value: DEFAULT_VALUE, label: 'Default model' }]),
-    ...rows.map((row) => ({ value: row.value ?? DEFAULT_VALUE, label: row.displayName })),
+    ...rows.map((row) => ({ value: row.value ?? DEFAULT_VALUE, label: row.displayName, ...switchTo(row) })),
   ]
   // While the list of models is empty (it has not arrived, or main could not get it) every level of the Vendor is on offer.
   const efforts = models.length === 0 ? effortOrder : (rows.find((row) => row.value === model)?.efforts ?? [])

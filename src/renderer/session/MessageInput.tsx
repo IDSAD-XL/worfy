@@ -9,6 +9,7 @@ import { Button } from '../theme/Button'
 import { Tooltip } from '../theme/kit/Tooltip'
 import { escapeBelongsToPopup } from '../theme/open-layers'
 import { attachFiles as attachFilesIn, roomFor, takeAttached, type FileKind } from './attach-files'
+import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
 import { formatSize } from './attachment-format'
@@ -55,6 +56,10 @@ import { useSlashMenu } from './SlashMenu'
 // What is typed and not sent is the field's draft (`draft`, drafts.ts; worfy-polish ticket 95): a field
 // made again — another Session picked and back, another Project, a restart — opens with it, and a
 // send clears it. A failed send puts the text back, and so the draft too.
+//
+// Over the field, once the Session's prompt cache is gone (a pause longer than it lives, a model switch), a line says
+// what the next message re-reads (CacheLine.tsx, worfy-limits-ledger ticket 11). It asks nothing: the message goes
+// as typed.
 
 /** A message as the field sends it. */
 export interface OutgoingMessage {
@@ -484,6 +489,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
     return (
       <div className="w-composer w-composer--product" data-testid="message-input" data-toast-keep-out="">
         {above}
+        <CacheLine sessionId={sessionId} busy={busy} />
         <div className="w-composer__anchor">
           {slash.element}
           {attachments}
@@ -506,6 +512,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
   return (
     <div className="w-composer" data-testid="message-input" data-toast-keep-out="">
       {above}
+      <CacheLine sessionId={sessionId} busy={busy} />
       <div className="w-composer__anchor">
         {slash.element}
         <div

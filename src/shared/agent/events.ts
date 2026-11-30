@@ -139,6 +139,24 @@ export const agentEvent = z.discriminatedUnion('type', [
    */
   timed({ type: z.literal('context'), usage: contextUsageSchema.nullable() }),
   /**
+   * What Claude Code told about the Session's prompt cache (worfy-limits-ledger ticket 11), through the hooks of
+   * its query (cacheHooks, src/main/vendors/claude/options.ts): `resume` — the SessionStart hook of a resumed
+   * Session; `model-switch` — the PostModelSwitch hook. `contextTokens`: what the next request sends again;
+   * `warm`: whether the cache is likely still alive, null when not told; `sinceLastResponseMs`: of a resume, the
+   * time since the transcript's last response; `lifetime`: of a model switch, the lifetime the Session's cache is
+   * written with; `model`: the model the next request runs on, when told. Not part of the transcript: the window
+   * keeps only the latest, as it does a `context` event.
+   */
+  timed({
+    type: z.literal('cache'),
+    source: z.enum(['resume', 'model-switch']),
+    contextTokens: z.number().nonnegative(),
+    warm: z.boolean().nullable(),
+    sinceLastResponseMs: z.number().nonnegative().nullable(),
+    lifetime: z.enum(['5m', '1h']).nullable(),
+    model: nullableString,
+  }),
+  /**
    * The MCP servers of the Session (worfy-mcp-live ticket 02, src/shared/agent/mcp-status.ts), asked
    * after each system/init, each `result`, each action on a server and when a window asks (agent.mcp);
    * `servers` null: no data (the ask failed). Sent only when it differs from the Session's last one.
@@ -394,6 +412,9 @@ export const agentEvent = z.discriminatedUnion('type', [
   timed({ type: z.literal('unknown'), sdkType: z.string() }),
 ])
 export type AgentEvent = z.infer<typeof agentEvent>
+
+/** What a `cache` event tells, without its type and time: what the Claude driver's cache hooks hand on. */
+export type SessionCacheFacts = Omit<Extract<AgentEvent, { type: 'cache' }>, 'type' | 'at'>
 
 /**
  * Whether an event stays in the main process: the Session's observers get it (Autopilot), its

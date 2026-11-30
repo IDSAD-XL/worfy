@@ -11,7 +11,9 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type {
+  HookEvent,
   McpServerStatus,
+  PostModelSwitchHookInput,
   Query,
   SDKControlReloadPluginsResponse,
   SDKAssistantMessage,
@@ -22,11 +24,13 @@ import type {
   SDKTaskProgressMessage,
   SDKTaskStartedMessage,
   SDKUserMessage,
+  SessionStartHookInput,
 } from '@anthropic-ai/claude-agent-sdk'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import type { QueryHandle } from '../../src/main/agent/session'
 import type { ClaudeUserMessage } from '../../src/main/agent/session/types'
+import { sessionOptions, toolUseHooks } from '../../src/main/vendors/claude/options'
 import { mcpServerRowsOf } from '../../src/shared/vendors/claude/events'
 
 const ROOT = join(import.meta.dirname, '..', '..')
@@ -411,5 +415,55 @@ describe('the SDK user message against the one worfy writes', () => {
     // QueryRequest.prompt is typed loosely while src/main/projects/connect.ts still hands it the
     // SDK's own type (worfy-multi-vendor ticket 16): this check holds what the Claude driver writes.
     expectTypeOf<ClaudeUserMessage>().toExtend<SDKUserMessage>()
+  })
+})
+
+// worfy-limits-ledger ticket 11: the lines before a cache loss take what Claude Code knows of the prompt cache from
+// two hooks of every Session's query (cacheHooks, src/main/vendors/claude/options.ts), next to the PreToolUse hook of
+// toolUseHooks. The fields worfy reads must stay in the pinned SDK; PreModelSwitch is not set (its `ask` refuses the
+// switch in a Session without a person).
+describe('the cache hooks of a Session against the pinned SDK (worfy-limits-ledger ticket 11)', () => {
+  const sdkTypes = readFileSync(join(installedSdk(), 'sdk.d.ts'), 'utf8')
+  /** The body of `export declare type <name> = …;`, up to the next declaration. */
+  const declaration = (name: string): string => {
+    const start = sdkTypes.indexOf(`export declare type ${name} =`)
+    expect(start, `${name} in sdk.d.ts`).toBeGreaterThanOrEqual(0)
+    const end = sdkTypes.indexOf('export declare', start + 1)
+    return sdkTypes.slice(start, end)
+  }
+
+  it('SessionStart of a resume gives the time since the last response, the context and whether the cache is likely gone (tsc)', () => {
+    expectTypeOf<SessionStartHookInput['hook_event_name']>().toEqualTypeOf<'SessionStart'>()
+    expectTypeOf<'resume'>().toExtend<SessionStartHookInput['source']>()
+    expectTypeOf<SessionStartHookInput['seconds_since_last_response']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<SessionStartHookInput['context_tokens']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<SessionStartHookInput['prompt_cache_likely_expired']>().toEqualTypeOf<boolean | undefined>()
+    expectTypeOf<SessionStartHookInput['model']>().toEqualTypeOf<string | undefined>()
+    const text = declaration('SessionStartHookInput')
+    for (const field of ['seconds_since_last_response', 'context_tokens', 'prompt_cache_likely_expired']) expect(text, field).toContain(`${field}?:`)
+  })
+
+  it('PostModelSwitch gives the context, whether the cache was warm, its lifetime and the new model (tsc)', () => {
+    expectTypeOf<PostModelSwitchHookInput['hook_event_name']>().toEqualTypeOf<'PostModelSwitch'>()
+    expectTypeOf<PostModelSwitchHookInput['context_tokens']>().toEqualTypeOf<number>()
+    expectTypeOf<PostModelSwitchHookInput['prompt_cache_warm']>().toEqualTypeOf<boolean>()
+    expectTypeOf<PostModelSwitchHookInput['cache_ttl']>().toEqualTypeOf<'5m' | '1h'>()
+    expectTypeOf<PostModelSwitchHookInput['to_model']>().toEqualTypeOf<string>()
+    const text = declaration('PostModelSwitchHookInput')
+    for (const field of ['context_tokens', 'prompt_cache_warm', 'cache_ttl', 'to_model']) expect(text, field).toContain(`${field}:`)
+    expectTypeOf<'SessionStart' | 'PostModelSwitch' | 'PreToolUse'>().toExtend<HookEvent>()
+  })
+
+  it('the options of a Session hold the PreToolUse hook of toolUseHooks and both cache hooks, and no PreModelSwitch', () => {
+    const options = sessionOptions({
+      cwd: '/repo',
+      env: { PATH: '/usr/bin' },
+      runtime: { packaged: false, resourcesPath: '/nowhere', platform: 'linux', arch: 'x64' },
+      toolUse: () => undefined,
+      cache: () => undefined,
+    })
+    expect(Object.keys(options.hooks ?? {}).sort()).toEqual(['PostModelSwitch', 'PreToolUse', 'SessionStart'])
+    const { PreToolUse } = toolUseHooks(() => undefined)
+    expect(options.hooks?.PreToolUse?.length).toBe(PreToolUse?.length)
   })
 })

@@ -246,3 +246,82 @@ describe("the pickers read the Vendor's capabilities", () => {
     expect(within(screen.getByTestId('picker-permissions-list')).getAllByRole('option').map((row) => row.textContent)).toEqual(['Bypass permissions', 'Accept edits', 'Ask before tools', 'Plan only'])
   })
 })
+
+// worfy-limits-ledger ticket 11: under each model other than the Session's, the model list says what a switch re-reads
+// — the context of the Session's last `context` event, at the write weight of that model — and what share of the week
+// that is by k of the ledger (`ledger.cache`); without an estimate, the tokens only. Nothing asks before the switch.
+describe('the line of a model switch in the model list', () => {
+  const PROJECT = 'demo-0000000d'
+  const CONTEXT = 180_000
+  /** k such that re-reading CONTEXT on Sonnet (5-minute write, 2.5 $ per million) is 0.7 % of the week. */
+  const K = 0.007 / (CONTEXT * 2.5e-6)
+  const ESTIMATE = { estimate: true, utilization: 0.4, since: 0, until: 1, weight: 0.4 / K, k: K, low: K * 0.99, high: K * 1.01, unreadable: 0 }
+  const NONE = { estimate: false, reason: 'below-minimum', why: 'too early', utilization: 0.01, since: 0, until: 1, weight: 1, unreadable: 0 }
+  const asked: { channel: string; input: unknown }[] = []
+
+  async function mountWith(calibration: unknown, context: number | null): Promise<void> {
+    asked.length = 0
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      invoke: (channel: string, input: unknown) => {
+        asked.push({ channel, input })
+        if (channel === 'agent.controls') return Promise.resolve({ ok: true, value: { settings: { model: 'opus', effort: null, permissionMode: 'bypassPermissions' }, queue: { items: [], paused: false } } })
+        if (channel === 'agent.models') {
+          const models = [
+            { value: 'opus', displayName: 'Opus', efforts: [] },
+            { value: 'sonnet', displayName: 'Sonnet', efforts: [] },
+          ]
+          return Promise.resolve({ ok: true, value: { models } })
+        }
+        if (channel === 'ledger.cache') return Promise.resolve({ ok: true, value: { projectId: PROJECT, calibration, last: null, newStart: null } })
+        return Promise.resolve({ ok: false, error: `no ${channel} here` })
+      },
+      on: () => 1,
+      off: () => undefined,
+    } as unknown as WorfyBridge
+    const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
+    acceptOrchestratorView({ projectId: PROJECT, nodeId: 'orch-node', sessionId: 's', state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 })
+    if (context !== null) {
+      const { acceptAgentEvent } = await import('../../src/renderer/session/store')
+      const usage = { percentage: 18, totalTokens: context, windowTokens: 1_000_000, autoCompactThreshold: null, autoCompactEnabled: true }
+      acceptAgentEvent({ sessionId: 's', event: { type: 'context', usage } })
+    }
+    await mount()
+  }
+
+  /** The rows of the opened model list by value: '' is Claude Code's default model. */
+  const rows = (): Record<string, HTMLElement> => {
+    act(() => {
+      fireEvent.click(model())
+    })
+    return Object.fromEntries(within(screen.getByTestId('picker-model-list')).getAllByRole('option').map((row) => [row.dataset['value'] ?? '', row]))
+  }
+
+  it("another model: the tokens and the share of the week it re-reads; the Session's own model and the default: nothing", async () => {
+    await mountWith(ESTIMATE, CONTEXT)
+    expect(asked).toContainEqual({ channel: 'ledger.cache', input: { projectId: PROJECT, session: 's' } })
+    const { opus, sonnet, '': fallback } = rows()
+    expect(sonnet?.title).toBe('Switching to Sonnet re-reads ≈180K tokens of this conversation (≈0.7% of the week)')
+    expect(sonnet?.textContent).toBe('Sonnet≈180K · ≈0.7%')
+    expect(opus?.title).toBe('')
+    expect(opus?.textContent).toBe('Opus')
+    // Which model the default is, the window does not know: no line.
+    expect(fallback?.title).toBe('')
+  })
+
+  it('without an estimate of the week: the tokens only', async () => {
+    await mountWith(NONE, CONTEXT)
+    const { sonnet } = rows()
+    expect(sonnet?.title).toBe('Switching to Sonnet re-reads ≈180K tokens of this conversation')
+    expect(sonnet?.textContent).toBe('Sonnet≈180K')
+  })
+
+  it('no context known yet: no line; picking the model still goes straight to main', async () => {
+    await mountWith(ESTIMATE, null)
+    const { sonnet } = rows()
+    expect(sonnet?.title).toBe('')
+    act(() => {
+      if (sonnet !== undefined) fireEvent.click(sonnet)
+    })
+    expect(asked).toContainEqual({ channel: 'agent.configure', input: { sessionId: 's', change: { model: 'sonnet' } } })
+  })
+})

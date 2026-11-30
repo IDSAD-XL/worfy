@@ -32,7 +32,10 @@
 // - a `quiet` event (since when the running turn has gone without a sign of life, worfy-stuck-agents
 //   ticket 03) is not part of the transcript either: the store keeps the latest `quietSince`, for the chip
 //   and the hint line of a quiet turn (ticket 06), and takes main's from `agent.controls` when none came.
-//   A state other than `busy` ends the quiet, as main ends it.
+//   A state other than `busy` ends the quiet, as main ends it;
+// - a `cache` event (what Claude Code's hooks told of the prompt cache, worfy-limits-ledger ticket 11) is not part of
+//   the transcript either: the store keeps the latest, for the lines before a cache loss (cache-lines.ts), until the
+//   next `result` — the response that came after it — spends it.
 //
 // Nothing here is saved: the transcript file is the record of the Session (ADR 0002, ADR 0005).
 // A view of a Session that has a transcript — a resumed one, the Orchestrator after a restart —
@@ -49,6 +52,9 @@ import { toolsHiddenRenamed } from './transcript-view'
 
 /** Events kept per Session; older ones are dropped first. */
 export const KEEP_EVENTS = 5000
+
+/** A `cache` event: what Claude Code's hooks told of the prompt cache (worfy-limits-ledger ticket 11). */
+export type CacheEvent = Extract<AgentEvent, { type: 'cache' }>
 
 export interface SessionLog {
   events: readonly AgentEvent[]
@@ -80,6 +86,8 @@ export interface SessionLog {
   mcp?: SessionMcp
   /** Since when the running turn has been quiet, by the last `quiet` event or `agent.controls`; null: it is not. Absent: nothing came yet. */
   quietSince?: number | null
+  /** What the last `cache` event told, while no `result` came after it; absent or null: nothing. */
+  cache?: CacheEvent | null
   /**
    * When the store opened this log, counted over every log it opened: which of two logs `renamed` joins is
    * older. Absent: 0, the oldest — so is a log `renamed` joined, which holds the older of the two.
@@ -166,6 +174,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
             narration: newer.narration ?? older.narration ?? NO_NARRATION,
             ...((newer.mcp ?? older.mcp) === undefined ? {} : { mcp: newer.mcp ?? older.mcp }),
             ...(newer.quietSince !== undefined ? { quietSince: newer.quietSince } : older.quietSince !== undefined ? { quietSince: older.quietSince } : {}),
+            ...(newer.cache !== undefined ? { cache: newer.cache } : older.cache !== undefined ? { cache: older.cache } : {}),
           },
         },
       }
@@ -184,6 +193,8 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
         return { ...log, mcp: { servers: event.servers, at: event.at ?? Date.now() } }
       case 'quiet':
         return { ...log, quietSince: event.quietSince }
+      case 'cache':
+        return { ...log, cache: event }
       case 'settings': {
         const picked = log.settings !== null && event.settings.model !== log.settings.model
         return { ...log, settings: event.settings, modelPick: picked ? { model: event.settings.model } : log.modelPick }
@@ -202,7 +213,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
           ...append(log, event),
           echo: event.type === 'result' ? null : log.echo,
           modelPick: event.type === 'init' ? null : log.modelPick,
-          ...(event.type === 'result' ? { narration: NO_NARRATION } : {}),
+          ...(event.type === 'result' ? { narration: NO_NARRATION, cache: null } : {}),
           ...(event.type === 'state' && event.state !== 'busy' ? { quietSince: null } : {}),
         }
     }

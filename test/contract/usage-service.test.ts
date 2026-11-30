@@ -22,6 +22,7 @@
 // - a Run outside the period has its transcripts not read; the other folders are read from the window start;
 // - the live Codex store keeps a response 8 days, counts a response noted twice once, and a Run's scope takes its
 //   Sessions' live responses within the Run's time only;
+// - the lines before a cache loss (ticket 11): k, a Session's last response and the start of the latest new Session;
 // - nothing in the data folder or the Claude home changes.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -46,7 +47,8 @@ import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
 import type { UsageLedger } from '../../src/shared/assistant/budget'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import type { ManualBinding } from '../../src/shared/ipc/bindings'
-import { ledgerViewSchema, type LedgerScope, type LedgerView } from '../../src/shared/ipc/ledger'
+import { ledgerCacheViewSchema, ledgerViewSchema, type LedgerScope, type LedgerView } from '../../src/shared/ipc/ledger'
+import { newStartEstimate } from '../../src/shared/usage/cache-loss'
 import { costOf } from '../../src/shared/usage/response.mjs'
 import { estimateShare, REASONS, shareOf, type ShareEstimate } from '../../src/shared/usage/share-estimate.mjs'
 import type { Period } from '../../src/shared/work-track/facts'
@@ -678,6 +680,42 @@ describe('what the ledger writes', () => {
     await ledger.read(PROJECT, { kind: 'period', period: WEEK })
     await ledger.read(PROJECT, { kind: 'run', run: RUN })
     await ledger.read(PROJECT, { kind: 'ticket', ticket: 'shop/05', period: WEEK })
+    await ledger.cache(PROJECT, S1)
     expect([await snapshot(data), await snapshot(claude)]).toEqual(before)
+  })
+})
+
+// worfy-limits-ledger ticket 11: the lines before a cache loss read k, the Session's last response — when it was, on
+// which model, what its cache lives and what context it sent — and what a new Session starts with: the first response
+// of the Orchestrator's latest Session, else of the Project's latest Session.
+describe('what the lines before a cache loss read', () => {
+  const S1_LAST = Date.parse('2026-03-03T09:50:05.000Z')
+
+  it('gives k, the Session`s last response with the lifetime of its last write, and the start of the latest Session', async () => {
+    const view = ledgerCacheViewSchema.parse(await service().cache(PROJECT, S1))
+    const expected = expectedEstimate(0.4)
+    expect(view.calibration).toMatchObject({ estimate: true, utilization: 0.4, unreadable: 1 })
+    if (!view.calibration.estimate) throw new Error('an estimate was expected')
+    expect(view.calibration.k).toBeCloseTo(expected.k, 12)
+    // msg_04 read its context from the cache; the last write before it (msg_02) was a 5-minute one.
+    expect(view.last).toEqual({ at: S1_LAST, model: 'claude-opus-5-5', lifetime: '5m', context: 3 + 2400 })
+    // No Orchestrator on the Canvas: the Project's latest Session, S5 in its worktree.
+    expect(view.newStart).toEqual({ ...newStartEstimate(S5_RESPONSES), orchestrator: false })
+    expect(JSON.stringify(view)).not.toMatch(/SECRET|other-place|\/work\/other/u)
+  })
+
+  it('takes the start of the Orchestrator`s latest Session before any other, and a Subagent`s response is never the last', async () => {
+    const canvas: LedgerCanvasSession[] = [{ id: S1, title: 'Orchestrator', hidden: false, orchestrator: true }, ...CANVAS]
+    const view = ledgerCacheViewSchema.parse(await service(undefined, { canvas: () => Promise.resolve(canvas) }).cache(PROJECT, S1))
+    expect(view.newStart).toEqual({ ...newStartEstimate(S1_RESPONSES.filter((record) => record.subagent === null)), orchestrator: true })
+    expect(view.last?.at).toBe(S1_LAST)
+  })
+
+  it('a Session with no response has no last one; without a window k is missing and the Project`s last week is read', async () => {
+    await rm(join(data, 'limits.json'))
+    const view = ledgerCacheViewSchema.parse(await service(undefined, { now: () => Date.parse('2026-03-08T12:00:00.000Z') }).cache(PROJECT, 'no-such-session'))
+    expect(view.last).toBeNull()
+    expect(view.calibration).toMatchObject({ estimate: false, reason: 'no-window' })
+    expect(view.newStart).toEqual({ ...newStartEstimate(S5_RESPONSES), orchestrator: false })
   })
 })

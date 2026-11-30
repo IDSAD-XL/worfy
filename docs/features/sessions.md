@@ -309,6 +309,26 @@ at 60% and 85%. Before the first report it says "no data". The tooltip reads
 the Cost in the header and on the Orchestrator's Node does. The first figure shows at once, and so does every new one
 under Reduce motion.
 
+**Lines before a cache loss.** Three lines say what the next request reads again when the prompt cache is lost. None of
+them asks anything or holds the action back.
+
+- In the model list, each model other than the Session's own has the tokens on its right, and the tooltip
+  `Switching to Sonnet re-reads ≈180K tokens of this conversation (≈0.7% of the week)`. "Default model" has no line:
+  the window does not know which model it is.
+- Over the input field, once the last response is older than its cache lives (5 minutes, or an hour when the last write
+  went to the 1-hour cache): `Not cached any more: the next message re-reads ≈210K tokens (≈1.6% of the week)`. After a
+  model switch, until the next response: `New model, nothing cached yet: …`. The Orchestrator's line has the button
+  "New Orchestrator Session · starts with ≈30K": the first response of the Orchestrator's latest Session, else of the
+  Project's latest Session. No line while a turn runs.
+- On the Auto-continue countdown, when the cache is gone by the time the continuation goes:
+  `the continuation re-reads ≈210K tokens (≈1.6% of the week)`.
+
+The tokens are the context of the last context reading. The share of the week is these tokens at the cache-write
+weight of the model, times the 7-day window's share per API dollar that the Limits ledger calibrates by the current
+window. Without that estimate a line shows the tokens only. Claude Code's own hooks refine
+it: SessionStart of a resumed Session tells whether its cache likely ran out, and PostModelSwitch the new model's
+context and cache lifetime. Their dollar estimate is not shown.
+
 **Autocompact window.** Settings → Sessions has three rows. The first two are the autocompact windows: Orchestrator,
 whose window its Subagents use too, and Other Sessions. The third, "Live summary while the advisor works", is the switch of
 a Product Session's live summary ([Product Session](product-session.md)). Each is "Claude Code default" or Custom, from 100K to 1M in steps of 10K. worfy's defaults are 400K and 500K. A
@@ -451,6 +471,7 @@ for a process also asks the system.
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
+| Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx` |
@@ -466,8 +487,9 @@ The modules of the Modes menu, of Auto-continue and of the countdown are on the
 message to the Session, keeping the order of one Session's messages. The Session passes it to its Vendor's SessionHandle, or to
 the queue during a turn. The driver of the Vendor turns its agent's messages into `AgentEvent`s, the shared schema that
 transcript files are parsed into ([Vendors](vendors.md)). The
-events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. `queue`, `settings` and
-`context` events are not transcript rows: the store keeps only the latest of each.
+events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. `queue`, `settings`,
+`context` and `cache` events are not transcript rows: the store keeps only the latest of each, and a `cache` event only until
+the next `result`.
 
 **Main tests.**
 
@@ -487,6 +509,9 @@ events go to every client on `agent.event`, and the renderer store keeps the new
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes.
+- `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,
+  `test/unit/continue-countdown.test.tsx`, `test/contract/sdk-compat.test.ts`, `test/contract/usage-service.test.ts`: the
+  lines before a cache loss and the hooks they read.
 
 ## Subagent
 

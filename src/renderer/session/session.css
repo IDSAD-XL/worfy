@@ -2097,6 +2097,41 @@
   color: var(--blocked-text);
 }
 
+/* What the continuation re-reads once the cache is gone (worfy-limits-ledger ticket 11): after the countdown, cut first. */
+.w-continue__price {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-12);
+  color: var(--text-secondary);
+}
+
+/* Input field: the line over it once the prompt cache is gone (CacheLine.tsx, worfy-limits-ledger ticket 11) */
+.w-cache-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-bottom: 6px;
+}
+
+.w-cache-line__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-12);
+  color: var(--text-secondary);
+}
+
+.w-cache-line__problem {
+  color: var(--blocked-text);
+  font-size: var(--text-12);
+}
+
 /* Input field: the queue chip and its list (composer/Queue.tsx) */
 .w-queue {
   position: relative;
