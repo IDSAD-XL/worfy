@@ -38,7 +38,7 @@ Source: матрица срабатывания skill-ов, worfy-harness-eval 1
 
 - `harness/skills/diagnosing-bugs/SKILL.md` — `description`.
 - `harness/skills/THIRD_PARTY.md` — раздел «Reference edits».
-- `harness/evals/trigger-diagnosing-bugs-1/`, `-2/`, `-not/` — только читать и прогонять.
+- Case-ы срабатывания diagnosing-bugs (1, 2 и not) не меняются: их только прогоняют командой из «Готово, когда».
 - `.scratch/worfy-harness-eval/trigger-matrix.md` — строка `diagnosing-bugs` после прогона.
 
 ## Готово, когда
