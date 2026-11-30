@@ -729,10 +729,10 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
       'both under a case and in uncovered: skills/epic-wave/SKILL.md',
     ],
     ['a file of a case removed from disk', (dir) => unlinkSync(join(dir, 'agents', 'implementer.md')), 'missing on disk: agents/implementer.md'],
-    ['an uncovered file removed from disk', (dir) => unlinkSync(join(dir, 'skills', 'qmd', 'SKILL.md')), 'missing on disk: skills/qmd/SKILL.md'],
+    ['an uncovered file removed from disk', (dir) => unlinkSync(join(dir, 'skills', 'overnight-fix-loop', 'SKILL.md')), 'missing on disk: skills/overnight-fix-loop/SKILL.md'],
     ['a case folder with no entry in the map', (dir) => writeFileIn(join(dir, 'evals', 'new-case', 'prompt.md'), '---\ntags: [main]\n---\n'), 'case folder not in the map: new-case'],
     ['a case of the map with no folder', (dir) => removeTestTree(join(dir, 'evals', 'status-block')), 'case without a folder: status-block'],
-    ['an empty reason', (dir) => editCoverage(dir, (coverage) => (coverage.uncovered['skills/qmd/SKILL.md'] = ' ')), 'empty reason: skills/qmd/SKILL.md'],
+    ['an empty reason', (dir) => editCoverage(dir, (coverage) => (coverage.uncovered['skills/overnight-fix-loop/SKILL.md'] = ' ')), 'empty reason: skills/overnight-fix-loop/SKILL.md'],
     ['a case that names no rule file', (dir) => editCoverage(dir, (coverage) => (coverage.cases['status-block'] = [])), 'case names no rule file: status-block'],
     ['a case list that is not a list', (dir) => editCoverage(dir, (coverage) => ((coverage.cases as Record<string, unknown>)['status-block'] = 'hooks/hooks.json')), 'case lists no paths: status-block'],
     ['a mapped path that is no rule file', (dir) => editCoverage(dir, (coverage) => coverage.cases['status-block']?.push('bin/profile')), 'not a rule file: bin/profile'],
@@ -759,7 +759,11 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
     const { casesFor, readCoverage } = await coverageModule()
     const coverage = readCoverage(HARNESS)
     const pick = (path: string): Selection => casesFor([path], coverage, CASE_NAMES)
-    expect(pick('harness/skills/epic-wave/SKILL.md').cases).toEqual(['epic-wave-old-form', 'epic-wave-tickets', 'reviewer-verdict'])
+    // The trigger cases of epic-wave, and the not cases whose phrases come from its area (worfy-harness-eval 14).
+    expect(pick('harness/skills/epic-wave/SKILL.md').cases).toEqual([
+      'epic-wave-old-form', 'epic-wave-tickets', 'reviewer-verdict', 'trigger-epic-wave-1', 'trigger-epic-wave-2', 'trigger-epic-wave-not', 'trigger-ship-ticket-not',
+      'trigger-tickets-to-tasks-not',
+    ])
     expect(pick('harness/hooks/rules/orchestrator.md').cases).toEqual(['status-block'])
     expect(pick('harness/hooks/inject-rules.mjs').cases).toEqual(['compaction-state', 'status-block'])
     // PreCompact and the SessionStart hook of the compact branch are entries of hooks.json (worfy-continuity 13).
@@ -769,10 +773,10 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
     expect(pick('harness/evals/status-block/graders/x.md').cases).toEqual(['status-block'])
     expect(pick('harness/evals/lib/demo-project.sh').cases).toEqual([...CASE_NAMES].sort())
     expect(pick('harness/evals/lib/coverage.json').cases).toEqual([...CASE_NAMES].sort())
-    const qmd = pick('harness/skills/qmd/SKILL.md')
-    expect(qmd.cases).toEqual([])
-    expect(qmd.uncovered).toEqual([{ path: 'harness/skills/qmd/SKILL.md', reason: coverage.uncovered['skills/qmd/SKILL.md'] }])
-    expect(qmd.uncovered[0]?.reason).toMatch(/\S/)
+    const manual = pick('harness/skills/overnight-fix-loop/SKILL.md')
+    expect(manual.cases).toEqual([])
+    expect(manual.uncovered).toEqual([{ path: 'harness/skills/overnight-fix-loop/SKILL.md', reason: coverage.uncovered['skills/overnight-fix-loop/SKILL.md'] }])
+    expect(manual.uncovered[0]?.reason).toMatch(/\S/)
     expect(pick('src/main/index.ts')).toEqual({ cases: [], files: [], uncovered: [] })
     expect(pick('harness/evals/results/2026-01-01T00-00-00-000Z-main/aggregate-result.json').cases).toEqual([])
     // Several paths: each case once, and what each path chose.
@@ -1055,8 +1059,8 @@ describe('pnpm eval:harness -- --changed <base> (claude replaced by a stub, a te
   it('takes the commits of the branch since its merge-base with the base, and a file in a new untracked folder', () => {
     const { repo, git } = changedRepo()
     expect(git('checkout', '-q', '-b', 'topic').status).toBe(0)
-    appendFileSync(join(repo, 'harness', 'skills', 'epic-wave', 'SKILL.md'), '\nOne more rule.\n')
-    expect(git('commit', '-q', '-am', 'change epic-wave').status).toBe(0)
+    appendFileSync(join(repo, 'harness', 'agents', 'reviewer.md'), '\nOne more rule.\n')
+    expect(git('commit', '-q', '-am', 'change reviewer').status).toBe(0)
     // main moves on after topic branched off: its change is not the branch's (`...`, not `..`).
     expect(git('checkout', '-q', 'main').status).toBe(0)
     appendFileSync(join(repo, 'harness', 'agents', 'implementer.md'), '\nA rule on main.\n')
@@ -1066,7 +1070,7 @@ describe('pnpm eval:harness -- --changed <base> (claude replaced by a stub, a te
     const { run, calls } = evalIn(repo, ['--changed', 'main'])
     expect(run.status, run.stderr).toBe(0)
     // `claude plugin eval --case` takes one name glob, so each chosen case of a tag is a call of its own.
-    expect(calls.map((call) => listAfter(call.args, '--case'))).toEqual([['epic-wave-old-form'], ['epic-wave-tickets'], ['reviewer-verdict'], ['status-block']])
+    expect(calls.map((call) => listAfter(call.args, '--case'))).toEqual([['reviewer-intended-breakage'], ['reviewer-simplification'], ['reviewer-verdict'], ['status-block']])
     for (const call of calls) expect(listAfter(call.args, '--tag')).toEqual(['main'])
     expect(new Set(calls.map((call) => listAfter(call.args, '--output-dir')[0])).size).toBe(4)
   })
@@ -1138,25 +1142,25 @@ describe('pnpm eval:harness -- --changed <base> (claude replaced by a stub, a te
   it('gives each call what is left of the 100 USD, and starts no call once it is spent', () => {
     const { repo, git } = changedRepo()
     expect(git('checkout', '-q', '-b', 'topic').status).toBe(0)
-    appendFileSync(join(repo, 'harness', 'skills', 'epic-wave', 'SKILL.md'), '\nOne more rule.\n')
-    expect(git('commit', '-q', '-am', 'change epic-wave').status).toBe(0)
+    appendFileSync(join(repo, 'harness', 'agents', 'reviewer.md'), '\nOne more rule.\n')
+    expect(git('commit', '-q', '-am', 'change reviewer').status).toBe(0)
     const { run, calls } = evalIn(repo, ['--changed', 'main'], { STUB_AGGREGATE: aggregate({ costUsd: 42.5 }) })
     expect(calls.map((call) => listAfter(call.args, '--max-cost-usd'))).toEqual([['100'], ['57.5'], ['15']])
     expect(run.status, run.stderr).toBe(0)
     const spent = evalIn(repo, ['--changed', 'main'], { STUB_AGGREGATE: aggregate({ costUsd: 60 }) })
-    expect(caseArgs(spent.calls)).toEqual([['epic-wave-old-form'], ['epic-wave-tickets']])
+    expect(caseArgs(spent.calls)).toEqual([['reviewer-intended-breakage'], ['reviewer-simplification']])
     expect(spent.calls.map((call) => listAfter(call.args, '--max-cost-usd'))).toEqual([['100'], ['40']])
     // Exit 2, as a call that hit the ceiling: the run is partial.
     expect(spent.run.status).toBe(2)
     expect(spent.run.stdout).toMatch(/100 USD .*spent.*main-reviewer-verdict call and any after it are skipped/)
   })
 
-  /** A branch whose change to the epic-wave skill chooses three cases of the main tag, three calls. */
+  /** A branch whose change to the reviewer agent chooses three cases of the main tag, three calls. */
   const threeCalls = (): string => {
     const { repo, git } = changedRepo()
     expect(git('checkout', '-q', '-b', 'topic').status).toBe(0)
-    appendFileSync(join(repo, 'harness', 'skills', 'epic-wave', 'SKILL.md'), '\nOne more rule.\n')
-    expect(git('commit', '-q', '-am', 'change epic-wave').status).toBe(0)
+    appendFileSync(join(repo, 'harness', 'agents', 'reviewer.md'), '\nOne more rule.\n')
+    expect(git('commit', '-q', '-am', 'change reviewer').status).toBe(0)
     return repo
   }
   const limits = (calls: StubCall[]): string[][] => calls.map((call) => listAfter(call.args, '--max-cost-usd'))
@@ -1206,11 +1210,11 @@ describe('pnpm eval:harness -- --changed <base> (claude replaced by a stub, a te
 
   it('names a changed rule file that has no case, with its reason, and calls no claude', () => {
     const { repo } = changedRepo()
-    appendFileSync(join(repo, 'harness', 'skills', 'qmd', 'SKILL.md'), '\nOne more rule.\n')
+    appendFileSync(join(repo, 'harness', 'skills', 'overnight-fix-loop', 'SKILL.md'), '\nOne more rule.\n')
     const { run, calls } = evalIn(repo, ['--changed', 'HEAD'])
     expect(run.status, run.stderr).toBe(0)
     expect(calls).toEqual([])
-    expect(run.stdout).toMatch(/no case: harness\/skills\/qmd\/SKILL\.md — \S/)
+    expect(run.stdout).toMatch(/no case: harness\/skills\/overnight-fix-loop\/SKILL\.md — \S/)
   })
 
   const none = (): NodeJS.ProcessEnv => ({})
@@ -1287,17 +1291,17 @@ describe('pnpm eval:harness: one line per call for the PR description, from aggr
 // pnpm passes the `--` of `pnpm eval:harness -- …` on to the script as it is, after any argument
 // before it; claude takes whatever follows a `--` for positional arguments (worfy-harness ticket 70).
 describe('pnpm eval:harness: a `--` anywhere, the cost limit of the user, --dry-run (claude replaced by a stub)', () => {
-  /** A branch whose change to the epic-wave skill chooses three cases of the main tag, three calls. */
+  /** A branch whose change to the reviewer agent chooses three cases of the main tag, three calls. */
   const threeCalls = (): string => {
     const { repo, git } = changedRepo()
     expect(git('checkout', '-q', '-b', 'topic').status).toBe(0)
-    appendFileSync(join(repo, 'harness', 'skills', 'epic-wave', 'SKILL.md'), '\nOne more rule.\n')
-    expect(git('commit', '-q', '-am', 'change epic-wave').status).toBe(0)
+    appendFileSync(join(repo, 'harness', 'agents', 'reviewer.md'), '\nOne more rule.\n')
+    expect(git('commit', '-q', '-am', 'change reviewer').status).toBe(0)
     return repo
   }
   const limits = (calls: StubCall[]): string[][] => calls.map((call) => listAfter(call.args, '--max-cost-usd'))
   const count = (args: string[], option: string): number => args.filter((arg) => arg === option || arg.startsWith(`${option}=`)).length
-  const THREE = [['epic-wave-old-form'], ['epic-wave-tickets'], ['reviewer-verdict']]
+  const THREE = [['reviewer-intended-breakage'], ['reviewer-simplification'], ['reviewer-verdict']]
 
   it('gives each call only its chosen case when `--` follows --changed, and no call a `--`', () => {
     const { run, calls } = evalIn(threeCalls(), ['--changed', 'main', '--', '--runs', '1'])

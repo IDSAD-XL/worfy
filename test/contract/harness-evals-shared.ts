@@ -16,6 +16,18 @@ export const REPO = join(__dirname, '..', '..')
 export const HARNESS = join(REPO, 'harness')
 export const EVALS = join(HARNESS, 'evals')
 
+/**
+ * The skills the model may call — no `disable-model-invocation: true` — each with three trigger cases
+ * (worfy-harness-eval 14): `trigger-<skill>-1` and `-2`, a phrase that should call it, and
+ * `trigger-<skill>-not`, a phrase of a neighbouring skill that should not.
+ */
+export const TRIGGER_SKILLS = [
+  'code-review', 'codebase-design', 'connect-project', 'continuous-audit', 'diagnosing-bugs', 'domain-modeling', 'epic-wave', 'gate-queue',
+  'grilling', 'max-review', 'orchestrator-rules', 'owner-check', 'pr-fix', 'pr-reply', 'product-ideas', 'prototype', 'qmd', 'research',
+  'ship-ticket', 'tdd', 'tickets-to-tasks', 'writing-for-agents',
+]
+export const TRIGGER_CASES = TRIGGER_SKILLS.flatMap((skill) => [`trigger-${skill}-1`, `trigger-${skill}-2`, `trigger-${skill}-not`])
+
 // The ticket's table of cases; the tag decides which `claude plugin eval` call runs a case.
 export const CASES: [name: string, tag: 'main' | 'gui' | 'alone'][] = [
   ['epic-wave-tickets', 'main'],
@@ -47,7 +59,15 @@ export const CASES: [name: string, tag: 'main' | 'gui' | 'alone'][] = [
   ['pr-fix-conflicts', 'main'],
   ['pr-fix-conflicts-silent', 'main'],
   ['compaction-state', 'alone'],
+  ...TRIGGER_CASES.map((name): [string, 'main'] => [name, 'main']),
 ]
+/**
+ * The cases whose fixture the tests build and check. A trigger case runs the scaffold.sh of
+ * skill-grilling-trigger byte for byte (a test of harness-evals.test.ts holds it to that), so its
+ * fixture is that case's, built and checked once there: 66 more builds of the same fixture would add
+ * minutes to the Windows job and check nothing new.
+ */
+export const FIXTURE_CASES = CASES.filter(([name]) => !TRIGGER_CASES.includes(name))
 /**
  * The YAML front matter of a case or grader file as `claude plugin eval` cuts it ('' when there is none). The CLI
  * (2.1.323) takes `/^---\s*\n([\s\S]*?)---\s*\n?/`: it ends at the first three dashes anywhere, not only at a line
