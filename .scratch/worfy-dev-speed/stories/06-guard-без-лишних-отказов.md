@@ -445,3 +445,19 @@ guard отказывает 6 (все — настоящая проверка в 
 3. Что происходит, если разбор раздела 2 бросает исключение?
    - Ответ: решает старое правило — проверка (`VERIFY`) до первого `|` строки, которая не начинается с текстовой утилиты.
    - Строки: `harness/hooks/guard.mjs:725-730`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none.
+> Noted: `harness/hooks/guard.mjs:619` — `$?` or `${pipestatus[1]}` inside a double-quoted `eval` word is expanded by the call shell before `eval` runs (`eval "{ pnpm test > o.log 2>&1; echo EXIT=$?; } | tail"` prints `EXIT=0` on a red run; main refuses); the `early` flag is set only for new-shell scripts (low: an unusual form, the owner's «don't overdo security» rule). Fail-closed extra denies: `nice time`, `command time` and a group with `time` under zsh (main refuses them too). Evidence lines of the ticket name pre-rebase shas (same tree in `harness`).
+> Dismissed: none.
+> Second max review items fixed: `time` under zsh — all 29 forms refused (time -p, time ( … ), time { … }, true && time, ! time, |&, if … then time), external `\time` and `/usr/bin/time` keep the code and pass, bash PIPESTATUS after time counts; the code read masks comments, single quotes and `\$`; `$?` inside a double-quoted new-shell script (ssh pc "…", bash -c "…${?}…", nested) does not count; for a worfy:implementer the CI-poll rule runs first and logs `ci-poll-implementer` (checked by WORFY_GUARD_LOG), the main Session's same loop meets the pipe rule. No wrong deny of main-allowed plain forms in 27 probes. Tests (temp HOME): guard-pipe 337 ok, guard-verification 131, rules-hooks 388, guard-areas 250 — all EXIT=0; 6 of 6 mutants killed. ci-ok success on 75568371d.
+> Review depth: medium — narrow round 10 after the second MAX-REVIEW REJECTED
+> Review tokens: 91046
+
+Code: `harness/hooks/guard.mjs:619-619` · key lines: 619
+
+```mjs
+                const early = Boolean(s.shell) && /(?<!\\)\$(\?|\{\?\})/.test(doubled)
+```
