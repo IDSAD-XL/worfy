@@ -36,6 +36,12 @@
 // process of the Vendor). The facts are the same as a Claude Run's (from-transcript.ts, appendEntries).
 // A Wave with no session, or one the history cannot read, is lost as a deleted transcript is; a
 // Subagent the history cannot read keeps its spans from the Orchestrator's transcript alone.
+//
+// Next to the facts the reader hands on the model responses of the Run (worfy-limits-ledger ticket 05): those of the
+// Orchestrator's Sessions and of the Subagents it reads, within the Run's Waves, as UsageRecord — the id, the model,
+// the usage numbers and the marks `compacted` and `limitsRefused`, no text (src/main/usage/transcript-responses.ts).
+// A live Run keeps the responses of each file as it keeps its parse (TranscriptParses). A Run of another Vendor gives
+// none here: its usage is read from that Vendor.
 // shortcut: such a Run is read whole at each recompute (no tail, no kept parse); redo with a tail of the
 // history part once a Vendor's driver can give the entries since the last read.
 import { createReadStream } from 'node:fs'
@@ -46,9 +52,11 @@ import type { LostFact, TurnFact, WaveFact, WorkFact } from '../../shared/flight
 import { SubagentParse, TranscriptParse, transcriptCwd, wavePromptTimes } from '../../shared/flight-recorder/from-transcript'
 import type { TranscriptEntry } from '../../shared/transcript/parse'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
+import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { isInsidePath, projectDirName } from '../claude-home/registry'
 import { claudeHome } from '../storage/paths'
+import { oneList, ResponseList, responseFields, type Responder } from '../usage/transcript-responses'
 import type { HistoryPart } from '../vendors/history'
 import { vendorDriver } from '../vendors/registry'
 import { canonicalWorktree, type CanonicalOptions } from './worktree-path'
@@ -114,6 +122,8 @@ export interface RunTranscripts {
   work: WorkFact[]
   turns: TurnFact[]
   lost: LostFact[]
+  /** The model responses of the Run's Claude Code transcripts within its Waves, in time order, each once. */
+  usage: UsageRecord[]
 }
 
 const missing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')
@@ -124,7 +134,7 @@ const SEND_TOOL = 'SendMessage'
 type Json = Record<string, unknown>
 const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The fields of a record the facts of the transcripts read (from-transcript.ts and the parse it calls); the rest is dropped. */
+/** The fields of a record the facts of the transcripts and the responses read (from-transcript.ts and the parse it calls; ResponseList); the rest is dropped. */
 const KEPT_FIELDS = ['type', 'timestamp', 'cwd', 'isSidechain', 'isMeta', 'isCompactSummary', 'operation'] as const
 /** What the facts read of a call of an agent (`Agent`, `Task`) and of `SendMessage`, and of the result of either. */
 const AGENT_INPUT = ['name', 'subagent_type', 'description', 'prompt'] as const
@@ -146,7 +156,8 @@ function only(value: Json, fields: readonly string[]): Json {
  * `toolUseResult` of their results (a file read, a command's output), thinking and image blocks,
  * the attachments but a queued command, the content of a queue operation but an enqueue, and the
  * fields no reader looks at. Kept whole: the text of every message, the result of an agent's call
- * (its report); of the call itself and of its `toolUseResult`, the fields the facts read. A line that is
+ * (its report); of the call itself and of its `toolUseResult`, the fields the facts read; of a model
+ * response, its id, model and usage numbers (responseFields), for its UsageRecord. A line that is
  * not a JSON object reads as nothing, as it does in from-transcript.ts. One instance per file: it
  * remembers the agent calls it has seen, whose results follow them in the file.
  */
@@ -193,7 +204,7 @@ export class TranscriptCompactor {
             return []
           })
         : content
-      kept.message = { role: message.role, content: blocks }
+      kept.message = { role: message.role, content: blocks, ...responseFields(message) }
     }
     if (ofAgent && isJson(record.toolUseResult)) kept.toolUseResult = only(record.toolUseResult, AGENT_RESULT)
     return JSON.stringify(kept)
@@ -216,6 +227,7 @@ interface Fed<P> {
 export class TranscriptParses {
   private readonly orchestrators = new Map<string, Fed<TranscriptParse>>()
   private readonly subagents = new Map<string, Fed<SubagentParse>>()
+  private readonly responses = new Map<string, Fed<ResponseList>>()
   private used = new Set<string>()
   /** How each file was parsed in the last read: from its start, or on from the last read, and how many lines. */
   readonly last = new Map<string, { from: 'start' | 'cursor'; lines: number }>()
@@ -232,12 +244,13 @@ export class TranscriptParses {
   }
 
   settle(): void {
-    for (const files of [this.orchestrators, this.subagents]) for (const file of files.keys()) if (!this.used.has(file)) files.delete(file)
+    for (const files of [this.orchestrators, this.subagents, this.responses]) for (const file of files.keys()) if (!this.used.has(file)) files.delete(file)
   }
 
   clear(): void {
     this.orchestrators.clear()
     this.subagents.clear()
+    this.responses.clear()
     this.last.clear()
   }
 
@@ -249,18 +262,23 @@ export class TranscriptParses {
     return this.feed(this.subagents, file, lines, () => new SubagentParse())
   }
 
-  private feed<P extends { append(lines: readonly string[]): P }>(parses: Map<string, Fed<P>>, file: string, lines: readonly string[], make: () => P): P {
+  /** The model responses of a file, taken on from the lines the last read took, as its parse is; `last` tells of the parse. */
+  responsesOf(file: string, lines: readonly string[], who: Responder): readonly UsageRecord[] {
+    return this.feed(this.responses, file, lines, () => new ResponseList(who), false).records
+  }
+
+  private feed<P extends { append(lines: readonly string[]): P }>(parses: Map<string, Fed<P>>, file: string, lines: readonly string[], make: () => P, told = true): P {
     this.used.add(file)
     const known = parses.get(file)
     if (known !== undefined && known.lines === lines && lines.length >= known.taken) {
       known.parse.append(lines.slice(known.taken))
-      this.last.set(file, { from: 'cursor', lines: lines.length - known.taken })
+      if (told) this.last.set(file, { from: 'cursor', lines: lines.length - known.taken })
       known.taken = lines.length
       return known.parse
     }
     const parse = make().append(lines)
     parses.set(file, { lines, taken: lines.length, parse })
-    this.last.set(file, { from: 'start', lines: lines.length })
+    if (told) this.last.set(file, { from: 'start', lines: lines.length })
     return parse
   }
 }
@@ -322,8 +340,8 @@ async function inParallel<T, R>(items: readonly T[], limit: number, each: (item:
   return answers
 }
 
-/** The files of the Subagents `ids` of a Session, parsed; an id that names no file is left out. */
-async function subagentFiles(dir: string, session: string, ids: ReadonlySet<string>, readLines: ReadLines, parses: TranscriptParses): Promise<Map<string, { meta: unknown; parse: SubagentParse }>> {
+/** The files of the Subagents `ids` of a Session, parsed, with their responses; an id that names no file is left out. */
+async function subagentFiles(dir: string, session: string, ids: ReadonlySet<string>, readLines: ReadLines, parses: TranscriptParses): Promise<{ files: Map<string, { meta: unknown; parse: SubagentParse }>; usage: (readonly UsageRecord[])[] }> {
   const folder = join(dir, session, 'subagents')
   const read = await inParallel([...ids].filter((id) => FILE_ID.test(id)), READ_AT_ONCE, async (id) => {
     const file = join(folder, `agent-${id}.jsonl`)
@@ -337,8 +355,13 @@ async function subagentFiles(dir: string, session: string, ids: ReadonlySet<stri
     return lines !== null || metaLines !== null ? { id, file, meta, lines: lines ?? [] } : null
   })
   const files = new Map<string, { meta: unknown; parse: SubagentParse }>()
-  for (const each of read) if (each !== null) files.set(each.id, { meta: each.meta, parse: parses.subagent(each.file, each.lines) })
-  return files
+  const usage: (readonly UsageRecord[])[] = []
+  for (const each of read) {
+    if (each === null) continue
+    files.set(each.id, { meta: each.meta, parse: parses.subagent(each.file, each.lines) })
+    usage.push(parses.responsesOf(each.file, each.lines, { session, subagent: each.id }))
+  }
+  return { files, usage }
 }
 
 const ms = (iso: Iso): number => Date.parse(iso)
@@ -399,7 +422,7 @@ async function readHistoryTranscripts(run: TranscriptRun, history: HistoryPart, 
     turns.push(...facts.turns)
   }
   placeByWorktree(work)
-  return { work, turns, lost }
+  return { work, turns, lost, usage: [] }
 }
 
 /** The facts of the transcripts of a Run. */
@@ -468,10 +491,14 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
 
   const work: WorkFact[] = []
   const turns: TurnFact[] = []
+  const usage: UsageRecord[] = []
   for (const [session, window] of windows) {
-    const parse = parses.orchestrator(join(dir, `${session}.jsonl`), read.get(session)!)
+    const file = join(dir, `${session}.jsonl`)
+    const parse = parses.orchestrator(file, read.get(session)!)
     const inside = (at: Iso) => ms(at) >= window.start && ms(at) <= window.end
-    const subagents = await subagentFiles(dir, session, parse.agentIdsIn(inside), readLines, parses)
+    const { files: subagents, usage: ofSubagents } = await subagentFiles(dir, session, parse.agentIdsIn(inside), readLines, parses)
+    const responses = oneList([parses.responsesOf(file, read.get(session)!, { session, subagent: null }), ...ofSubagents])
+    usage.push(...responses.filter((record) => record.ts >= window.start && record.ts <= window.end))
     const facts = parse.facts({ session, epic: run.epic, tickets, subagents, inside })
     const placed = await inParallel(
       facts.work,
@@ -484,5 +511,5 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
 
   placeByWorktree(work)
   parses.settle()
-  return { work, turns, lost }
+  return { work, turns, lost, usage: oneList([usage]) }
 }

@@ -18,6 +18,9 @@
 //   (src/shared/flight-recorder/from-transcript.ts): a turn runs from a prompt to its last answer, a
 //   Subagent from its call to its report. A Subagent's own file gives the times of its records (where
 //   one that never reported was last seen) and the Subagents it started itself (`parent`).
+// - Responses: of a model response NamesOnly keeps its id, model and usage numbers too, and the reader
+//   hands them on as a list of UsageRecord next to the facts (src/main/usage/transcript-responses.ts;
+//   worfy-limits-ledger ticket 05), with the marks `compacted` and `limitsRefused` and no text.
 // - Still going: a turn or a Subagent with no end is going on while its file was written within
 //   LIVE_MS of `now`; otherwise its Claude Code stopped, and it is cut off at its last record.
 // - Gaps: Claude Code deletes the transcripts last written more than `cleanupPeriodDays` ago (its
@@ -43,9 +46,11 @@ import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import type { VendorId } from '../../shared/vendors/vendor'
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkSource } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
+import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/registry'
 import { claudeHome } from '../storage/paths'
+import { isLimitsRefusal, oneList, ResponseList, responseFields } from '../usage/transcript-responses'
 import type { HistoryPart } from '../vendors/history'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -67,8 +72,9 @@ const CODEX_THREADS = 'codex:'
 /** How many files are read at once. */
 const READ_AT_ONCE = 8
 const DAY_MS = 24 * 60 * 60_000
-const SESSION_FILE = /^([A-Za-z0-9_-]{1,128})\.jsonl$/u
-const AGENT_FILE = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/u
+/** A Session's transcript in a folder of `<Claude home>/projects/`, and a Subagent's in `<session>/subagents/`: the id in group 1. */
+export const SESSION_FILE = /^([A-Za-z0-9_-]{1,128})\.jsonl$/u
+export const AGENT_FILE = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/u
 const SEND_TOOL = 'SendMessage'
 const LAUNCHED = /^\s*Async agent launched/iu
 
@@ -105,6 +111,12 @@ export interface ProjectTranscripts {
   facts: WorkFact[]
   sessions: SessionInfo[]
   gaps: SourceGap[]
+  /**
+   * The model responses of the Project's Claude Code Sessions and their Subagents in the period, in time order, each
+   * once (Epic worfy-limits-ledger): next to the facts, not inside them, as the losses of the prompt cache read the
+   * responses of a conversation one after the other. None of Codex: its usage is read elsewhere.
+   */
+  usage: UsageRecord[]
 }
 
 // ── names only ───────────────────────────────────────────────────────────────
@@ -149,7 +161,9 @@ const SEND_INPUT = ['to', 'recipient'] as const
 const AGENT_RESULT = ['agentId', 'status', 'resumedAgentId', 'description', 'agentType'] as const
 
 /**
- * Cuts each line of one transcript file down to what the facts read, with no text: one instance per
+ * Cuts each line of one transcript file down to what the facts read, with no text — and, of a model
+ * response, its id, model and usage numbers (responseFields), and `limitsRefused` for a refusal of
+ * the Limits, for the Limits ledger (worfy-limits-ledger ticket 05): one instance per
  * file, as it remembers the agent calls whose results follow them. A Subagent's own file is read as
  * the transcript of a Session (`sidechain: false` drops its `isSidechain`), so the Subagents it
  * started are found the same way.
@@ -192,8 +206,10 @@ export class NamesOnly {
             return []
           })
         : textOf(message.content)
-      kept.message = { role: message.role, content }
+      kept.message = { role: message.role, content, ...responseFields(message) }
     }
+    // A refusal of the Limits leaves its mark, not its text, as a verifier's report leaves its verdict.
+    if (isLimitsRefusal(record)) kept.limitsRefused = true
     if (ofAgent && isJson(record.toolUseResult)) kept.toolUseResult = only(record.toolUseResult, AGENT_RESULT)
     return kept
   }
@@ -213,7 +229,7 @@ export async function* fileLines(file: string): AsyncIterable<string> {
   }
 }
 
-async function listDir(dir: string): Promise<string[]> {
+export async function listDir(dir: string): Promise<string[]> {
   try {
     return await readdir(dir)
   } catch (error) {
@@ -222,7 +238,7 @@ async function listDir(dir: string): Promise<string[]> {
   }
 }
 
-async function statOf(file: string): Promise<{ mtimeMs: number; size: number } | null> {
+export async function statOf(file: string): Promise<{ mtimeMs: number; size: number } | null> {
   try {
     const { mtimeMs, size } = await stat(file)
     return { mtimeMs, size }
@@ -233,7 +249,7 @@ async function statOf(file: string): Promise<{ mtimeMs: number; size: number } |
 }
 
 /** `each` of every item, at most `limit` at once; the answers in the order of the items. */
-async function inParallel<T, R>(items: readonly T[], limit: number, each: (item: T) => Promise<R>): Promise<R[]> {
+export async function inParallel<T, R>(items: readonly T[], limit: number, each: (item: T) => Promise<R>): Promise<R[]> {
   const answers = new Array<R>(items.length)
   let next = 0
   const worker = async (): Promise<void> => {
@@ -291,17 +307,21 @@ interface SessionParse {
   firstAt: Iso | undefined
   lastAt: Iso | undefined
   parse: TranscriptParse
+  /** Its model responses, each once. */
+  usage: readonly UsageRecord[]
 }
 
-/** What one Subagent file says: the times of its records, and the parse of the Subagents it started. */
+/** What one Subagent file says: the times of its records, the parse of the Subagents it started, its responses. */
 interface AgentParse {
   times: Float64Array
   parse: TranscriptParse
+  usage: readonly UsageRecord[]
 }
 
-async function readSession(lines: AsyncIterable<string>): Promise<SessionParse> {
+async function readSession(lines: AsyncIterable<string>, session: string): Promise<SessionParse> {
   const names = new NamesOnly()
   const parse = new TranscriptParse()
+  const responses = new ResponseList({ session, subagent: null })
   let cwd: string | undefined
   let firstAt: Iso | undefined
   let lastAt: Iso | undefined
@@ -315,13 +335,15 @@ async function readSession(lines: AsyncIterable<string>): Promise<SessionParse> 
       lastAt = at
     }
     parse.append([JSON.stringify(record)])
+    responses.take(record)
   }
-  return { cwd, firstAt, lastAt, parse }
+  return { cwd, firstAt, lastAt, parse, usage: responses.records }
 }
 
-async function readAgent(lines: AsyncIterable<string>): Promise<AgentParse> {
+async function readAgent(lines: AsyncIterable<string>, session: string, agent: string): Promise<AgentParse> {
   const names = new NamesOnly(false)
   const parse = new TranscriptParse()
+  const responses = new ResponseList({ session, subagent: agent })
   const times: number[] = []
   for await (const line of lines) {
     const record = names.record(line)
@@ -329,8 +351,9 @@ async function readAgent(lines: AsyncIterable<string>): Promise<AgentParse> {
     const at = Date.parse(String(record.timestamp))
     if (Number.isFinite(at)) times.push(at)
     parse.append([JSON.stringify(record)])
+    responses.take(record)
   }
-  return { times: Float64Array.from(times), parse }
+  return { times: Float64Array.from(times), parse, usage: responses.records }
 }
 
 async function readMeta(file: string): Promise<unknown> {
@@ -459,6 +482,8 @@ interface Read {
   facts: WorkFact[]
   sessions: { info: SessionInfo; first: number }[]
   gaps: SourceGap[]
+  /** The responses of each file read, as its parse keeps them. */
+  usage: (readonly UsageRecord[])[]
 }
 
 /** The Claude Code Sessions of the Project. */
@@ -475,7 +500,7 @@ async function readClaude(input: ProjectTranscriptsInput, options: ProjectTransc
 
   // The oldest record of the Project the files still hold: a file last written before the period began before it.
   let oldest = Infinity
-  const read: Read = { facts: [], sessions: [], gaps: [] }
+  const read: Read = { facts: [], sessions: [], gaps: [], usage: [] }
   for (const dir of dirs) {
     const names = await listDir(dir)
     cache.prune(dir, new Set(names))
@@ -490,7 +515,7 @@ async function readClaude(input: ProjectTranscriptsInput, options: ProjectTransc
         oldest = Math.min(oldest, stamp.mtimeMs)
         return null
       }
-      const main = await cache.get(dir, name, stamp.mtimeMs, stamp.size, () => readSession(lines(file)))
+      const main = await cache.get(dir, name, stamp.mtimeMs, stamp.size, () => readSession(lines(file), id))
       if (main.cwd === undefined || !isInsidePath(main.cwd.normalize('NFC'), root, platform)) return null
       if (main.firstAt !== undefined) oldest = Math.min(oldest, Date.parse(main.firstAt))
       return { id, main, live: now - stamp.mtimeMs < LIVE_MS }
@@ -508,13 +533,14 @@ async function readClaude(input: ProjectTranscriptsInput, options: ProjectTransc
       const parsed = await inParallel(agentFiles, READ_AT_ONCE, async ({ id, name, file, metaName }) => {
         const stamp = await statOf(file)
         if (stamp === null || stamp.mtimeMs < bounds.start) return null
-        const parse = await cache.get(folder, name, stamp.mtimeMs, stamp.size, () => readAgent(lines(file)))
+        const parse = await cache.get(folder, name, stamp.mtimeMs, stamp.size, () => readAgent(lines(file), session.id, id))
         const metaFile = join(folder, metaName)
         const metaStamp = await statOf(metaFile)
         const meta = metaStamp === null ? null : await cache.get(folder, metaName, metaStamp.mtimeMs, metaStamp.size, () => readMeta(metaFile))
         return { id, value: { parse, live: now - stamp.mtimeMs < LIVE_MS, meta } }
       })
       for (const each of parsed) if (each !== null) agents.set(each.id, each.value)
+      read.usage.push(session.main.usage, ...[...agents.values()].map((agent) => agent.parse.usage))
       const info = sessionInfo(session.id, 'claude', session.main.cwd, canvas)
       const facts = placed(sessionFacts(session.id, info.name, session.main, agents, session.live), session.id, 'transcript', bounds)
       if (facts.length === 0) continue
@@ -545,9 +571,9 @@ async function readCodex(input: ProjectTranscriptsInput, history: HistoryPart, c
   try {
     listed = await history.list(input.root)
   } catch {
-    return { facts: [], sessions: [], gaps: [{ source: 'codex', ...whole, why: 'Codex history did not answer' }] }
+    return { facts: [], sessions: [], gaps: [{ source: 'codex', ...whole, why: 'Codex history did not answer' }], usage: [] }
   }
-  const read: Read = { facts: [], sessions: [], gaps: [] }
+  const read: Read = { facts: [], sessions: [], gaps: [], usage: [] }
   if (listed.length > 0) {
     // The history lists no archived thread (history.ts asks `archived: false`): they are a lane of no data.
     read.sessions.push({ info: { id: CODEX_ARCHIVED_SESSION, name: CODEX_ARCHIVED_NAME, vendor: 'codex', hidden: false, archived: true }, first: Infinity })
@@ -607,6 +633,7 @@ async function readCodex(input: ProjectTranscriptsInput, history: HistoryPart, c
 export async function readProjectTranscripts(input: ProjectTranscriptsInput, options: ProjectTranscriptsOptions = {}): Promise<ProjectTranscripts> {
   const cache = options.cache ?? appTranscriptCache
   const canvas = new Map(input.canvas.map((session) => [session.id, session]))
+  const bounds = periodBounds(input.period)
   const parts = [await readClaude(input, options, cache, canvas)]
   if (options.codex) parts.push(await readCodex(input, options.codex, cache, canvas))
   const ms = (iso: Iso) => Date.parse(iso)
@@ -617,5 +644,6 @@ export async function readProjectTranscripts(input: ProjectTranscriptsInput, opt
       .sort((a, b) => a.first - b.first || a.info.id.localeCompare(b.info.id))
       .map((session) => session.info),
     gaps: parts.flatMap((part) => part.gaps),
+    usage: oneList(parts.flatMap((part) => part.usage)).filter((record) => record.ts >= bounds.start && record.ts < bounds.end),
   }
 }

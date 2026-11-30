@@ -26,6 +26,8 @@ import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexHistoryPart } from '../../src/main/vendors/codex/history'
 import type { HistoryPart } from '../../src/main/vendors/history'
 import { shapedSession, writeShapedSession } from './flight-recorder-shaped-transcript'
+import { ResponseList } from '../../src/main/usage/transcript-responses'
+import { ledgerHome, LEDGER_ROOT, S1, S1_RESPONSES } from './limits-ledger-fixture'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 
@@ -763,6 +765,81 @@ describe('the reader on a live Run keeps one parse per file (TranscriptParses, w
 // scenario test/fixtures/codex-scripts/flight-recorder-run.jsonl), not from the Claude home. The scenario
 // answers three `thread/read`s in turn — the Orchestrator's thread, then its two Subagents' — so the
 // three reads share one fake process here; in the app each read starts its own.
+// The responses of a Run (Epic worfy-limits-ledger, ticket 05): a list of UsageRecord next to the facts, those of the
+// Orchestrator's Session and of the Subagents the Run read, within the Run's Waves; the id, the model, the usage
+// numbers and the marks `compacted` and `limitsRefused`, never the text of a turn, from raw lines and compacted alike.
+describe('the responses of a Run, for the Limits ledger', () => {
+  const LEDGER_RUN: TranscriptRun = {
+    epic: 'shop',
+    root: LEDGER_ROOT,
+    startedAt: '2026-03-03T09:00:00.000Z',
+    stoppedAt: '2026-03-03T10:00:00.000Z',
+    waves: [{ number: 1, startedAt: '2026-03-03T09:00:00.000Z', finishedAt: '2026-03-03T10:00:00.000Z', tickets: ['shop/05'], session: S1 }],
+  }
+
+  it('give each response of the Orchestrator and its Subagent once, with its numbers and marks, and no text', async () => {
+    const claude = await ledgerHome(base, 'ledger-run')
+    const read = await readRunTranscripts(LEDGER_RUN, { env: { WORFY_CLAUDE_HOME: claude } })
+    expect(read.work.map((fact) => fact.agent)).toContain('u1')
+    expect(read.usage).toEqual(S1_RESPONSES)
+    expect(JSON.stringify(read.usage)).not.toMatch(/SECRET|work|acme/u)
+  })
+
+  it('give the same from the compacted lines of a live Run, and take a response appended since the last read', async () => {
+    const claude = await ledgerHome(base, 'ledger-live')
+    const tail = new TailLines()
+    const options = { env: { WORFY_CLAUDE_HOME: claude }, readLines: tail.read, parses: tail.parses }
+    const live: TranscriptRun = { ...LEDGER_RUN, stoppedAt: null, waves: LEDGER_RUN.waves.map((wave) => ({ ...wave, finishedAt: null })) }
+    expect((await readRunTranscripts(live, options)).usage).toEqual(S1_RESPONSES)
+    // A new response: only its line is parsed, and the list gives what a whole read of the raw lines gives.
+    const file = join(claude, 'projects', projectDirName(LEDGER_ROOT), `${S1}.jsonl`)
+    const usage = { input_tokens: 2, output_tokens: 3, cache_read_input_tokens: 4, cache_creation_input_tokens: 0 }
+    await appendFile(file, `${line({ type: 'assistant', timestamp: '2026-03-03T09:55:00.000Z', cwd: LEDGER_ROOT, message: { id: 'msg_05', model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'SECRET-ANSWER-5' }], usage } })}\n`)
+    const grown = await readRunTranscripts(live, options)
+    expect(tail.parses.last.get(file)).toEqual({ from: 'cursor', lines: 1 })
+    const added = { ...S1_RESPONSES[0]!, id: 'msg_05', ts: Date.parse('2026-03-03T09:55:00.000Z'), fast: false, input: 2, output: 3, cacheRead: 4, write5m: 0, write1h: 0 }
+    expect(grown.usage).toEqual([...S1_RESPONSES, added])
+    expect(grown).toEqual(await readRunTranscripts(live, { env: { WORFY_CLAUDE_HOME: claude } }))
+    expect(JSON.stringify(grown.usage)).not.toContain('SECRET')
+  })
+
+  it('keep only the responses within the Run\'s Waves', async () => {
+    const claude = await ledgerHome(base, 'ledger-window')
+    const early: TranscriptRun = { ...LEDGER_RUN, stoppedAt: '2026-03-03T09:45:00.000Z', waves: LEDGER_RUN.waves.map((wave) => ({ ...wave, finishedAt: '2026-03-03T09:45:00.000Z' })) }
+    const read = await readRunTranscripts(early, { env: { WORFY_CLAUDE_HOME: claude } })
+    expect(read.usage).toEqual(S1_RESPONSES.filter((record) => record.ts <= Date.parse('2026-03-03T09:45:00.000Z')))
+    expect(read.usage.map((record) => record.id)).toEqual(['msg_01', 'msg_u1', 'msg_02', 'syn-0001'])
+  })
+
+  it('from the compacted lines, which keep the text: a 429 is no refusal, and the summary marks the real response after a refusal', () => {
+    const compactor = new TranscriptCompactor()
+    const at = (seconds: number) => new Date(Date.parse('2026-03-03T09:00:00.000Z') + seconds * 1000).toISOString()
+    const answer = (seconds: number, id: string, model: string, text: string, usage: Record<string, number> = {}) =>
+      line({ type: 'assistant', timestamp: at(seconds), message: { id, model, role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 0, output_tokens: 0, ...usage } } })
+    const lines = [
+      line({ type: 'user', timestamp: at(0), isCompactSummary: true, message: { role: 'user', content: 'summary' } }),
+      answer(1, 'syn-429', '<synthetic>', 'API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'),
+      answer(2, 'syn-limit', '<synthetic>', "You've hit your weekly limit · resets Mar 8"),
+      answer(3, 'msg_after', 'claude-opus-5-5', 'go on', { cache_creation_input_tokens: 4000 }),
+    ].flatMap((each) => compactor.line(each) ?? [])
+    const records = new ResponseList({ session: S1, subagent: null }).append(lines).records
+    expect(records.map((record) => [record.id, record.limitsRefused, record.compacted])).toEqual([
+      ['syn-limit', true, false],
+      ['msg_after', false, true],
+    ])
+  })
+
+  it('cut a line to the id, the model and the usage numbers of its message, beside the text the facts read', () => {
+    const usage = { input_tokens: 1, output_tokens: 2, cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 }, speed: 'fast', service_tier: 'standard', iterations: [{ note: 'SECRET' }] }
+    const kept = new TranscriptCompactor().line(line({ type: 'assistant', timestamp: '2026-03-03T09:00:00.000Z', message: { id: 'msg_1', model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'the answer' }], usage } }))
+    expect(JSON.parse(kept ?? '{}')).toEqual({
+      type: 'assistant',
+      timestamp: '2026-03-03T09:00:00.000Z',
+      message: { role: 'assistant', content: [{ type: 'text', text: 'the answer' }], id: 'msg_1', model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: 2, cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 }, speed: 'fast' } },
+    })
+  })
+})
+
 describe('a Run on Codex: the transcripts come through the Codex driver\'s history', () => {
   const ORCH = '019a0000-0000-7000-8000-000000000401'
   const SUB_A = '019a0000-0000-7000-8000-000000000402'
@@ -858,6 +935,11 @@ describe('a Run on Codex: the transcripts come through the Codex driver\'s histo
       { kind: 'orchestrator-turn', name: 'Orchestrator', source: 'transcript-deleted', start: at(91), end: at(100) },
       { kind: 'agent', ticket: 'worfy-multi-vendor/42', name: 'impl-42', source: 'transcript-deleted' },
     ])
+  })
+
+  it('gives no responses of the Claude kind: Codex counts its usage elsewhere (worfy-limits-ledger ticket 06)', async () => {
+    const empty: HistoryPart = { list: () => Promise.resolve([]), read: () => Promise.resolve([]) }
+    expect((await readRunTranscripts(RUN, { history: () => empty })).usage).toEqual([])
   })
 
   it('a Run with no vendor is Claude\'s: read from the Claude home, never through a driver\'s history', async () => {

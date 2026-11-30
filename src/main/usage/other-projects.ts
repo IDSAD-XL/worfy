@@ -1,0 +1,148 @@
+// The pass over the other folders of the Claude home for the Limits ledger (Epic worfy-limits-ledger, ticket 05; owner's
+// decision Q7 (a), 2026-11-28). The window of the Limits is one per account, so the calibration of the share of the
+// window divides by the responses of every Project of this Machine, not of this one alone.
+//
+// - Where: every folder under `<Claude home>/projects/` (claudeHome, the folder the readers of Work track and Flight
+//   Recorder read): `<session>.jsonl` and the Subagents in `<session>/subagents/agent-<id>.jsonl`.
+// - Not the Project's own Sessions: its readers count those. A Session lives in the folder named by the folder it
+//   started in (projectDirName), so only a folder named like the Project's root, or starting so (a worktree inside
+//   it, or another Project whose name starts the same), may hold one; there the first `cwd` of the file decides, as in
+//   the Work track reader.
+// - Which files: those last written at `since` or after. A Session whose own file was last written before is passed
+//   over with its Subagents, as the Work track reader does.
+// - What: only the lines of a response are parsed (and the lines up to the first `cwd`), and of each response only its
+//   time, model, Session, Subagent and counts go on (responseOf of src/shared/usage/response.mjs, over responseFields).
+//   No text, no folder name and no `cwd` leaves this module; a `<synthetic>` response is no model call and is skipped.
+// - A file or a folder it may not read (no permission, gone half-way) is passed over: the other folders still count, and
+//   the error — whose message names the folder — goes nowhere.
+//
+// What each file gave is kept in memory by (path, modification time, size) for the life of the app (TranscriptCache), a
+// cache for each Project root, since whether a folder may be the Project's depends on it; the `cwd` of a file is kept
+// only in such a folder. Nothing is written anywhere (ADR-0005, ADR-0092).
+import { join } from 'node:path'
+import { mergeById, responseOf, type UsageRecord } from '../../shared/usage/response.mjs'
+import { isInsidePath, projectDirName } from '../claude-home/registry'
+import { claudeHome } from '../storage/paths'
+import { AGENT_FILE, fileLines, inParallel, listDir, SESSION_FILE, statOf, TranscriptCache } from '../work-track/transcripts'
+import { oneList, responseFields, type Responder } from './transcript-responses'
+
+type Env = Readonly<Record<string, string | undefined>>
+type Json = Record<string, unknown>
+
+export interface OtherProjectsInput {
+  /** The Project's root: its own Sessions, in the root or a worktree inside it, are left to its readers. */
+  root: string
+  /** Where the window or the period starts (ISO): a file last written before it is not opened, a response before it not taken. */
+  since: string
+}
+
+export interface OtherProjectsOptions {
+  env?: Env
+  platform?: NodeJS.Platform
+  /** What the files gave in earlier passes for this root; the app's own for the root (otherProjectsCache) by default. */
+  cache?: TranscriptCache
+  /** Where the lines of a file come from; fileLines by default. */
+  lines?: (file: string) => AsyncIterable<string>
+}
+
+/** How many files are read at once. */
+const READ_AT_ONCE = 8
+
+/** The caches of the app for this pass, by Project root. */
+const appCaches = new Map<string, TranscriptCache>()
+
+/**
+ * The cache of the app for the pass of a Project root. Its own, not the Work track reader's: the two keep other values
+ * under the same files of the Project's folders.
+ */
+export function otherProjectsCache(root: string): TranscriptCache {
+  const known = appCaches.get(root) ?? new TranscriptCache()
+  appCaches.set(root, known)
+  return known
+}
+
+/** What one file gave: the first `cwd` of its records when asked for (whose Session it is), and its responses, each once. */
+interface FileResponses {
+  cwd: string | undefined
+  usage: UsageRecord[]
+}
+
+const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+async function readResponses(lines: AsyncIterable<string>, who: Responder, wantCwd: boolean): Promise<FileResponses> {
+  let cwd: string | undefined
+  const usage: UsageRecord[] = []
+  for await (const line of lines) {
+    // A line that names no assistant is no response: it is parsed only while a `cwd` is wanted and not known yet.
+    if ((!wantCwd || cwd !== undefined) && !line.includes('"assistant"')) continue
+    let record: unknown
+    try {
+      record = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (!isJson(record)) continue
+    if (wantCwd && cwd === undefined && typeof record.cwd === 'string' && record.cwd !== '') cwd = record.cwd
+    if (!isJson(record.message)) continue
+    const response = responseOf({ type: record.type, timestamp: record.timestamp, message: responseFields(record.message) }, who)
+    if (response !== null) usage.push(response)
+  }
+  return { cwd, usage: mergeById(usage).records }
+}
+
+/**
+ * The responses of the Sessions of the other Projects of this Machine, and of their Subagents, from `since` on, in time
+ * order, each once: the numbers of each response, its time, model, Session and Subagent, and nothing else.
+ */
+export async function readOtherProjectsUsage(input: OtherProjectsInput, options: OtherProjectsOptions = {}): Promise<UsageRecord[]> {
+  const cache = options.cache ?? otherProjectsCache(input.root)
+  const lines = options.lines ?? fileLines
+  const platform = options.platform ?? process.platform
+  const since = Date.parse(input.since)
+  const projects = join(claudeHome(options.env), 'projects')
+  const own = projectDirName(input.root)
+  const root = input.root.normalize('NFC')
+
+  /** What a file gave; null for a file that is gone, was last written before `since`, or could not be read. */
+  const read = async (dir: string, name: string, who: Responder, wantCwd: boolean): Promise<FileResponses | null> => {
+    const file = join(dir, name)
+    try {
+      const stamp = await statOf(file)
+      if (stamp === null || stamp.mtimeMs < since) return null
+      return await cache.get(dir, name, stamp.mtimeMs, stamp.size, () => readResponses(lines(file), who, wantCwd))
+    } catch {
+      // Its message names the folder: the file is passed over, the error goes nowhere.
+      return null
+    }
+  }
+  /** The names in a folder; none for a folder that cannot be read, its error dropped as a file's is. */
+  const namesIn = (dir: string): Promise<string[]> => listDir(dir).catch(() => [])
+
+  const found: (readonly UsageRecord[])[] = []
+  for (const folder of await namesIn(projects)) {
+    const mayBeOwn = folder === own || folder.startsWith(`${own}-`)
+    const dir = join(projects, folder)
+    const names = await namesIn(dir)
+    cache.prune(dir, new Set(names))
+    const sessions = names.flatMap((name) => {
+      const id = SESSION_FILE.exec(name)?.[1]
+      return id === undefined ? [] : [{ id, name }]
+    })
+    const each = await inParallel(sessions, READ_AT_ONCE, async ({ id, name }): Promise<(readonly UsageRecord[])[]> => {
+      const main = await read(dir, name, { session: id, subagent: null }, mayBeOwn)
+      if (main === null) return []
+      if (mayBeOwn && main.cwd !== undefined && isInsidePath(main.cwd.normalize('NFC'), root, platform)) return []
+      const subagents = join(dir, id, 'subagents')
+      const agentNames = await namesIn(subagents)
+      cache.prune(subagents, new Set(agentNames))
+      const agents = agentNames.flatMap((file) => {
+        const agent = AGENT_FILE.exec(file)?.[1]
+        return agent === undefined ? [] : [{ agent, file }]
+      })
+      const ofAgents = await inParallel(agents, READ_AT_ONCE, async ({ agent, file }) => (await read(subagents, file, { session: id, subagent: agent }, false))?.usage ?? [])
+      return [main.usage, ...ofAgents]
+    })
+    found.push(...each.flat())
+  }
+  return oneList(found).filter((record) => record.ts >= since)
+}

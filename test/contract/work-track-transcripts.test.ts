@@ -11,7 +11,7 @@
 // C with no Node, started in the worktree 07 and still being written, Session D of another Project
 // whose folder has the same name, Session E from February. Each test copies it into a temporary home
 // and sets each file's modification time to its last record's.
-import { appendFile, cp, mkdtemp, readdir, readFile, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CODEX_ARCHIVED_SESSION, fileLines, NamesOnly, readProjectTranscripts, TranscriptCache, type CanvasSession, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import type { HistoryPart, HistorySession } from '../../src/main/vendors/history'
 import type { TranscriptEntry } from '../../src/shared/transcript/parse'
+import { ledgerHome, LEDGER_ROOT, S1_RESPONSES, S4, S5_RESPONSES } from './limits-ledger-fixture'
 import { removeTestTree } from '../remove'
 
 const FIXTURE = join(__dirname, '..', 'fixtures', 'work-track', 'claude-home')
@@ -279,5 +280,91 @@ describe('the verdict a cut-down transcript keeps', () => {
     expect(resultOf('VERIFIED')).toBe('VERIFIED')
     expect(notificationOf('Checked.\nVERIFIED\nRan: node --test')).toBe('<task-notification><task-id>t1</task-id><status>completed</status><result>VERIFIED</result></task-notification>')
     expect(notificationOf('Nothing was REJECTED.')).toBe('<task-notification><task-id>t1</task-id><status>completed</status></task-notification>')
+  })
+})
+
+// The responses of the Project's Sessions (Epic worfy-limits-ledger, ticket 05): a list of UsageRecord next to the
+// facts, with the id, the model, the usage numbers and the marks `compacted` and `limitsRefused`; no text of a turn,
+// no response of another Project, and none with no usage (it stays «Not counted», not zero).
+describe('the responses of the Sessions, for the Limits ledger', () => {
+  const LEDGER_WEEK: ProjectTranscriptsInput = { ...WEEK, root: LEDGER_ROOT, canvas: [] }
+
+  it('give each response once with its numbers and marks, in time order, and no text of a turn', async () => {
+    const claude = await ledgerHome(base, 'ledger')
+    const cache = new TranscriptCache()
+    const options = { env: { WORFY_CLAUDE_HOME: claude }, cache, platform: 'linux' as const }
+    const read = await readProjectTranscripts(LEDGER_WEEK, options)
+    expect(read.usage).toEqual([...S1_RESPONSES, ...S5_RESPONSES])
+    // Not another Project whose folder only starts like the Project's.
+    expect(read.usage.map((record) => record.session)).not.toContain(S4)
+    expect(JSON.stringify(read)).not.toContain('SECRET')
+    expect(inspect(cache, { depth: Infinity, maxArrayLength: Infinity, maxStringLength: Infinity })).not.toContain('SECRET')
+    // The cache holds the list too: a second read opens no file and gives the same.
+    const second = counted()
+    expect(await readProjectTranscripts(LEDGER_WEEK, { ...options, lines: second.lines })).toEqual(read)
+    expect(second.opened).toEqual([])
+  })
+
+  it('keep only the responses in the period', async () => {
+    const claude = await ledgerHome(base, 'ledger-later')
+    // From March 4: S1 answered on March 3, S5 on March 4 at 15:00 UTC — on either side of that midnight in every time zone.
+    const later: ProjectTranscriptsInput = { ...LEDGER_WEEK, period: { kind: 'week', start: midnight(3, 4) } }
+    const read = await readProjectTranscripts(later, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux' })
+    expect(read.usage).toEqual(S5_RESPONSES)
+  })
+
+  it('mark the first real response after a summary, not a refusal before it; a 429 is no refusal; a response in two files and one before the period', async () => {
+    const claude = join(base, 'ledger-edges')
+    const session = 'f0f0f0f0-0000-4000-8000-000000000009'
+    const dir = join(claude, 'projects', '-work-acme-shop')
+    await mkdir(join(dir, session, 'subagents'), { recursive: true })
+    const rec = (timestamp: string, value: Record<string, unknown>) => JSON.stringify({ sessionId: session, cwd: LEDGER_ROOT, timestamp, ...value })
+    const answer = (timestamp: string, message: Record<string, unknown>, more: Record<string, unknown> = {}) => rec(timestamp, { type: 'assistant', ...more, message: { role: 'assistant', ...message } })
+    const text = (value: string) => [{ type: 'text', text: value }]
+    const usage = (counts: Record<string, number>) => ({ input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...counts })
+    await writeFile(
+      join(dir, `${session}.jsonl`),
+      [
+        // Written on March 1, before the period: the file is new enough, the record is not.
+        answer('2026-03-01T05:00:00.000Z', { id: 'msg_early', model: 'claude-opus-5-5', content: text('SECRET'), usage: usage({ output_tokens: 1 }) }),
+        rec('2026-03-03T09:00:00.000Z', { type: 'user', isCompactSummary: true, message: { role: 'user', content: 'SECRET summary' } }),
+        answer('2026-03-03T09:00:01.000Z', { id: 'syn-limit', model: '<synthetic>', content: text("You've hit your limit · resets 5pm"), usage: usage({}) }),
+        rec('2026-03-03T09:01:00.000Z', { type: 'user', message: { role: 'user', content: 'SECRET go on' } }),
+        answer('2026-03-03T09:01:05.000Z', { id: 'msg_after', model: 'claude-opus-5-5', content: text('SECRET'), usage: usage({ input_tokens: 2, cache_creation_input_tokens: 3000 }) }),
+        // The API's own 429 says it is not the Limits: no refusal, and a <synthetic> response is no model call.
+        answer('2026-03-03T09:02:00.000Z', { id: 'syn-429', model: '<synthetic>', content: text('API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited'), usage: usage({}) }, { isApiErrorMessage: true }),
+        // A Subagent's response copied into the Session's file, later and with a smaller count than in its own file.
+        answer('2026-03-03T09:10:00.000Z', { id: 'msg_shared', model: 'claude-opus-5-5', content: text('SECRET'), usage: usage({ output_tokens: 5 }) }),
+      ].join('\n') + '\n',
+    )
+    await writeFile(join(dir, session, 'subagents', 'agent-k1.jsonl'), answer('2026-03-03T09:09:00.000Z', { id: 'msg_shared', model: 'claude-opus-5-5', content: text('SECRET'), usage: usage({ output_tokens: 9 }) }) + '\n')
+    for (const file of [join(dir, `${session}.jsonl`), join(dir, session, 'subagents', 'agent-k1.jsonl')]) await utimes(file, new Date('2026-03-03T09:10:00.000Z'), new Date('2026-03-03T09:10:00.000Z'))
+
+    const read = await readProjectTranscripts(LEDGER_WEEK, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux' })
+    const blank = { session, subagent: null, fast: false, model: 'claude-opus-5-5', input: 0, output: 0, cacheRead: 0, write5m: 0, write1h: 0, compacted: false, limitsRefused: false }
+    expect(read.usage).toEqual([
+      { ...blank, id: 'syn-limit', ts: Date.parse('2026-03-03T09:00:01.000Z'), model: '<synthetic>', limitsRefused: true },
+      { ...blank, id: 'msg_after', ts: Date.parse('2026-03-03T09:01:05.000Z'), input: 2, write5m: 3000, compacted: true },
+      { ...blank, id: 'msg_shared', ts: Date.parse('2026-03-03T09:09:00.000Z'), subagent: 'k1', output: 9 },
+    ])
+    expect(JSON.stringify(read.usage)).not.toContain('SECRET')
+  })
+
+  it('cut a line to the id, the model and the usage numbers of its message, and mark a refusal of the Limits without its text', () => {
+    const names = new NamesOnly()
+    const usage = { input_tokens: 1, output_tokens: 2, cache_creation_input_tokens: 3, cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 }, speed: 'fast', service_tier: 'SECRET tier' }
+    const at = '2026-03-03T09:00:00.000Z'
+    const answer = names.record(JSON.stringify({ type: 'assistant', timestamp: at, message: { id: 'msg_1', model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'SECRET' }], usage } }))
+    expect(answer?.message).toEqual({
+      role: 'assistant',
+      content: [{ type: 'text', text: '' }],
+      id: 'msg_1',
+      model: 'claude-opus-5-5',
+      usage: { input_tokens: 1, output_tokens: 2, cache_creation_input_tokens: 3, cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 }, speed: 'fast' },
+    })
+    const refusal = names.record(JSON.stringify({ type: 'assistant', timestamp: at, message: { id: 'syn', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: "You've hit your limit · resets SECRET" }] } }))
+    expect(refusal).toEqual({ type: 'assistant', timestamp: at, limitsRefused: true, message: { role: 'assistant', content: [{ type: 'text', text: '' }], id: 'syn', model: '<synthetic>' } })
+    const other = names.record(JSON.stringify({ type: 'assistant', timestamp: at, message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'No response requested.' }] } }))
+    expect(other).not.toHaveProperty('limitsRefused')
   })
 })
