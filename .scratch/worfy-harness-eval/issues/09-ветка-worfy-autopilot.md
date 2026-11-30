@@ -50,10 +50,13 @@ Autopilot; Q19: две ветки worfy); «Решения по реализац
 
 - [ ] Ветка worfy-Autopilot в runner-е: проект Harness с локальным finish в container-е, Ticket, команда Autopilot.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · b1fd101a6786045de45c8b8bc8e7ebd9ee8c0ed9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · 7e9ff5835
 - [ ] Правило 15 USD — чистая функция с test-ами.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · b1fd101a6786045de45c8b8bc8e7ebd9ee8c0ed9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · 7e9ff5835
 - [ ] `--dry-run` показывает ветку в плане.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · b1fd101a6786045de45c8b8bc8e7ebd9ee8c0ed9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · 7e9ff5835
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
