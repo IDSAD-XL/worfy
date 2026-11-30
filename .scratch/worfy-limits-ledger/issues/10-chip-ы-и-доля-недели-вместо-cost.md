@@ -68,6 +68,44 @@ Assistant-а»); «Вопросы владельцу», Q2, Q5, Q8; «Волны
 ## Готово, когда
 
 - [ ] Chip `≈ · cached` есть на карточке Ticket-а и на Node Session и Orchestrator-а; высота карточки верна (unit test).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-share.test.tsx test/unit/ticket-card.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
 - [ ] Cost в шапке Session view и на Node Orchestrator-а показывает долю недели; доллары — в tooltip-е «API-equivalent» (Q2 (а)).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/orchestrator-node.test.tsx test/unit/session-view.test.tsx` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
 - [ ] Раздел Assistant-а и Settings → Assistant показывают долю учёта, без оценки — `cost-share` (Q8 (а)).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-usage-ledger.test.ts test/unit/assistant-panel.test.tsx test/unit/settings-assistant.test.tsx test/unit/assistant-window.test.ts test/unit/assistant-settings-panel.test.ts test/unit/ledger-last-calibration.test.ts` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
+
+## Итог
+
+- **Chip доли** (`src/renderer/canvas/badges/LimitsShare.tsx`, слова и store — `limits-share.ts`, вид —
+  `limits-share.css`). Последний badge (order 50) карточки Ticket-а и Node Session: `≈3.0% · 91% cached`; без оценки —
+  `12K tokens · 90% cached`. Tooltip — доля с пояснением калибровки, token-ы и доля чтения из cache, доллары
+  «API-equivalent» (только Claude), период; при наведении — первый проход и доработка, роли, модели, потери cache из
+  учёта этого Ticket-а или Session. У Epic-а chip-а нет. Данные — один snapshot `ledger.read` на Project за 28 дней,
+  раз в 120 с, пока окно в фокусе.
+- **Ловушка Codex.** Session Codex и строка без веса — только token-ы: ни доли, ни «≈0%», ни долларов; у каждого
+  изменённого места есть unit test на Codex.
+- **Высота карточки** (`ticket-card.ts`, `LIMITS_LINE` = 18 px): строку получает только карточка, которую называет
+  snapshot (`limitsLinesOf`), через `sources/epics.ts` и `epic-layout.ts` — как chip-ы ревью.
+- **Cost → доля недели.** Node Orchestrator-а и поле шапки Session view (подпись теперь «Week») показывают долю недели
+  Session с «≈», без оценки — token-ы, у любой Session, а не только у Orchestrator-а. Доллары CostCounter-а — в
+  tooltip-е «API-equivalent» (Q2 (а)). `CostCounter` и `turn-cost.ts` не менялись.
+- **Assistant (Q8 (а)).** Обработчик `ledger.read` запоминает последнюю калибровку (`src/main/usage/last-calibration.ts`);
+  `withLedgerShare` (`src/shared/assistant/budget.ts`) берёт долю 7-дневного окна из учёта, когда у калибровки есть
+  оценка того же окна, иначе остаётся `cost-share`. Метод виден в разделе Assistant-а и в Settings → Assistant.
+- **Сначала падающий test.** Новые и изменённые test-ы на исходниках origin/main: 18 failed, 2 файла не импортируются
+  (`limits-share.test.tsx`, `ledger-last-calibration.test.ts`), exit 1. После кода — 66 файлов unit и contract test-ов
+  затронутых модулей, 1478 passed, exit 0; `pnpm lint`, `pnpm typecheck` — exit 0; gate fast с временным HOME —
+  exit 0, `[gate] green`.
+- **e2e** (`test/e2e/limits-share.spec.ts`, новый): Project с Epic-ом из двух Ticket-ов, fixture-транскрипты
+  Orchestrator-а и worker-а, привязка worker-а к Ticket-у 01, `limits.json` с неделей на 30 % — chip
+  `≈15% · 90% cached` на карточке 01, нет chip-а у 02, `≈15%` на Node Orchestrator-а. В `orchestrator.spec.ts` и
+  `session-view.spec.ts` доллары теперь проверяются в `title`. Локально не запускались (правило владельца): вердикт —
+  CI. Строка в `scripts/e2e-specs.table.json` не добавлена: это файл проверки вне списка Ticket-а, spec без строки
+  запускается всё равно.
+- **Вне списка файлов Ticket-а** (нужны для того же поведения): `epic-layout.ts` и `sources/epics.ts` (высота карточки
+  из snapshot-а), `LimitsBlock.tsx` (`approxShare` и `tokensShort` переехали в `session/format.ts`, общие с chip-ом),
+  `src/main/ipc/ledger.ts` и `last-calibration.ts` (калибровка для Assistant-а), `src/main/assistant/window/view.ts`,
+  `settings/panel.ts`, `src/shared/assistant/{budget,window,settings-view}.ts` (метод доли), страницы
+  `docs/features/transcripts-and-usage.md`, `sessions.md`, `assistant.md`; перевод на русский не делался.
