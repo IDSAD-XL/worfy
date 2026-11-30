@@ -61,6 +61,43 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решения по реал
 
 - [ ] Readers Work track и Flight Recorder отдают `UsageRecord` с `id`, `model`, числами `usage` и отметками
       `compacted` и `limitsRefused`; текст ходов не проходит (contract test-ы).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-transcripts.test.ts test/contract/flight-recorder-transcripts.test.ts` exit 0 · mac - · fb5e2f472
 - [ ] Проход по другим папкам отдаёт только числа, время, модель и Session; имён папок нет (contract test).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/usage-other-projects.test.ts` exit 0 · mac - · fb5e2f472
 - [ ] Contract test-ы readers зелёные на Windows runner-е.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR; Windows verdict — в «Итог».
+  - evidence: gate pass · `gate fast` exit 0 · mac - · fb5e2f472
+
+## Итог
+
+- **Общая часть readers.** `src/main/usage/transcript-responses.ts`: `responseFields` оставляет от `message` только
+  `id`, `model` и числа `usage` (числовые поля, числа `cache_creation` 5m/1h и `speed` одним словом; строки вроде
+  `service_tier` и вложенные объекты отбрасываются); `isLimitsRefusal` — ответ `<synthetic>`, чей текст
+  `isLimitsMessage`; `ResponseList` собирает записи одного файла по правилу `responseOf` Ticket-а 01 (копии одного `id`
+  сливает `mergeById`), ставит `compacted` первому ответу после строки `isCompactSummary`, а запись отказа (`<synthetic>`,
+  без token-ов, `limitsRefused: true`) строит сам — `responseOf` такой ответ пропускает. Ответ без `usage` записи не
+  даёт: он остаётся в «Not counted» (журнал минус оценка), а не считается нулём. `oneList` сливает списки файлов в один
+  по `id` (на копиях: списки живут в кэше) и сортирует по времени.
+- **Work track.** `NamesOnly` кладёт в `kept.message` ещё `id`, `model`, числа `usage`, а отказу ставит
+  `limitsRefused: true` и отбрасывает его текст, как вердикт у `verdictOf`. `readProjectTranscripts` отдаёт `usage`
+  рядом с `facts`: ответы Session-ов Project-а и их Subagent-ов за период. `TranscriptCache` держит список вместе с
+  разбором файла.
+- **Flight Recorder.** `TranscriptCompactor` оставляет те же числа (текст сообщений он держал и раньше: его читают факты);
+  `readRunTranscripts` отдаёт `usage` — ответы Orchestrator-а и прочитанных Subagent-ов внутри Wave-ов Run-а.
+  `TranscriptParses.responsesOf` держит список каждого файла и на живом Run-е берёт только новые строки. Run другого
+  Vendor-а отдаёт пустой список: usage Codex — Ticket 06.
+- **Чужие папки.** `src/main/usage/other-projects.ts`, `readOtherProjectsUsage({ root, since })`: все папки
+  `<claudeHome>/projects`, кроме Session-ов этого Project-а (папка с именем корня или начинающаяся так — по первому
+  `cwd`); файл, записанный до `since`, не открывается; разбираются только строки ответов (и строки до первого `cwd`);
+  наружу — время, модель, Session, Subagent и счётчики, без отметок, текста, имени папки и `cwd`. Кэш свой
+  (`appOtherProjectsCache`). `transcript-responses.ts` в «Где в коде» не назван: это общая часть трёх проходов, рядом
+  с `other-projects.ts`. Для прохода `work-track/transcripts.ts` теперь экспортирует `listDir`, `statOf`, `inParallel`,
+  `SESSION_FILE` и `AGENT_FILE`.
+- **Test-ы.** Fixture `test/fixtures/limits-ledger/claude-home/` (без домашних путей) и `test/contract/limits-ledger-fixture.ts`;
+  новые describe в `test/contract/work-track-transcripts.test.ts`, `test/contract/flight-recorder-transcripts.test.ts`
+  и новый `test/contract/usage-other-projects.test.ts`. Каждый ищет `SECRET` (есть в каждой строке текста fixture-а) в
+  выходе и не находит; другой Project, папка `-work-acme-shop-old` и февральский файл не доходят.
+- **Сначала красный test.** До правки readers: `node scripts/vitest-electron.mjs` на трёх файлах — 8 test-ов упали
+  (`usage` — `undefined`, `kept.message` без чисел), третий файл не загрузился (нет `other-projects`), exit 1.
+  После — 46 test-ов, exit 0. `pnpm lint`, `pnpm typecheck` — exit 0; gate fast — exit 0, `[gate] green`.
+- **Windows verdict:** ждёт CI на head PR (Windows runner гоняет весь `pnpm test`).
