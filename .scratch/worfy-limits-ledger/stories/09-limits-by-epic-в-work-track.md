@@ -254,3 +254,46 @@ export function lossCostOf(record: UsageRecord & { vendor?: string }): number {
 3. Что будет, если учёт периода ответит после того, как пользователь сменил период?
    - Ответ: ответ выброшен: `mine` не равен `asked`, и в store остаётся пусто до ответа на новый период.
    - Строки: `src/renderer/work-track/store.ts:121`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none.
+> Noted:
+> - `src/renderer/work-track/SummaryRow.tsx:64`: no test holds the branch for a period whose total is Codex only; without it the total would read «≈0% of the week» (low).
+> - `src/renderer/work-track/LimitsPanel.tsx:103`: no test holds «—» for a Cache losses cause that is Codex only (low).
+> - Outside the diff: `src/shared/usage/share-estimate.mjs:33` `windowWeight` weighs every record with `costOf` whatever its vendor; W stays right only because `src/main/usage/service.ts:315` passes it Claude transcripts alone.
+> Dismissed: none.
+> Checked: every round-1 high and med fixed and held by a test that fails without it — Codex rows «—» with «no share…» (`LimitsPanel.tsx:30`, test `:340`), Span panel Codex Session/Ticket before «not enough data yet» (`SpanPanel.tsx:123`, test `:459`), Codex-only Epic bar (`SummaryRow.tsx:83`, test `:321`), `lossCostOf` 0 for a non-Claude record (`src/shared/usage/cache-loss.ts:65`, test `usage-cache-loss.test.ts:175`; live Codex records carry `vendor: 'codex'`), no-Epic row last now held (2 tests fail without it), stale period answer and reset held (test `:481`); a mixed Epic or Ticket keeps the Claude share and never shows «≈0%». 8 test files, 194 passed; typecheck, lint exit 0; 9 mutants, 7 caught.
+> Review depth: medium — narrow round 2
+> Review tokens: 78325
+
+Code: `src/renderer/work-track/SummaryRow.tsx:64-64` · key lines: 64
+
+```tsx
+  if (unweighed({ weight, tokens })) return { value: `${tokensText(tokens)} tokens`, words: NO_WEIGHT, title: `${NO_WEIGHT}: tokens only` }
+```
+
+Code: `src/renderer/work-track/LimitsPanel.tsx:103-103` · key lines: 103
+
+```tsx
+          const share = shareCell(view.calibration, row.cost, row.tokens)
+```
+
+Code: `src/shared/usage/share-estimate.mjs:33-33` · key lines: 33
+
+```mjs
+  return weight
+```
+
+Code: `src/main/usage/service.ts:315-315` · key lines: 315
+
+```ts
+      records: [...(windowRead?.usage ?? []), ...others],
+```
+
+Code: `src/shared/usage/cache-loss.ts:65-65` · key lines: 65
+
+```ts
+  if ((record.vendor ?? 'claude') !== 'claude') return 0
+```
