@@ -303,3 +303,32 @@ m1="$(q "$S" 's.prs[0].result.sha')"
 3. Что держит второй PR с кодом, если GitHub ещё не создал push-run первого merge-а?
    - Ответ: `runlessCode` находит коммит с кодом без run-а на вершине `main`, и `runlessWait` держит PR.
    - Строки: `harness/bin/land:721`, `harness/bin/land:878`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none.
+> Noted: `harness/bin/land:713` with `:827-829` — on a main where code commit C5 has no push run and a documents-only commit D above it has a run that passed the stage (a multi-commit push, or a `[skip ci]` squash followed by a documents push), `land` holds code PRs (CI wait, then unverified after 1800 s) while `land --check` answers ready; D's run compared from `event.before` (`ci.yml:173`, `scripts/ci-scope.mjs:613-620`), so it tested a tree holding C5 and the "ready" is not false — the hold is fail-closed and visible (low: raised as med, the reviewer agreed to low after the Orchestrator's challenge); the paragraph added to `docs/features/gate-and-github.md` that limits the difference between `land` and `land --check` to a red run below D is incomplete (low).
+> Dismissed: none.
+> Max-review items fixed: runlessCode goes past a commit whose finished green run gave no stage verdict — on C5 under D (stage skipped) both `land` and `land --check` wait; D in progress, D cancelled, two documents commits over C5 agree; a run in progress with stage none holds a code PR (kind ci) until it ends (`land:837`); a finished cancelled run holds as unverified, "rerun it" (`land:691`; push runs are never cancelled by the `ci.yml` concurrency, `:141`); the red run no longer counts as running (`land:836`), so `--watch` exits with the red reason; an unreadable jobs read under a red run keeps the red verdict (`land:827-829`). Tests (temp HOME): land.test.sh 190/0, land-docs-hold 35/0, land-docs-queue 32/0, land-verification 76/0, profile.test.sh 77/0, owner-check.test.sh 35/0 (one run) — all EXIT=0; 5 of 5 mutants killed.
+> Review depth: medium — narrow round 4 after MAX-REVIEW REJECTED
+> Review tokens: 194217
+
+Code: `harness/bin/land:713-713` · key lines: 713
+
+```
+        for (const sha of shas) {
+```
+
+Code: `scripts/ci-scope.mjs:613-620` · key lines: 613
+
+```mjs
+  if (event !== 'pull_request' && event !== 'push') return { error: `event ${JSON.stringify(event)}: expected pull_request, push or workflow_dispatch` }
+  const files = changedFiles(env.BASE ?? '')
+  if (files === null) return { expect: only(JOBS), why: `the files changed since ${JSON.stringify(env.BASE ?? '')} could not be read` }
+  if (files.length === 0) return { expect: only(JOBS), why: 'no file changed' }
+  const code = files.filter((file) => !isDocument(file))
+  if (code.length === 0) return { expect: only(['lint-typecheck']), why: `documents only: ${files.join(' ')}` }
+  const why = `code changed: ${code.slice(0, 20).join(' ')}${code.length > 20 ? ` and ${code.length - 20} more` : ''}`
+  if (event === 'push') return { expect: only(JOBS), why }
+```
