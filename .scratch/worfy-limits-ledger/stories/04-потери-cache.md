@@ -144,3 +144,19 @@ export function rereadEstimate({ context, model, lifetime = '5m', fast = false, 
 3. Когда журнал Run-а не даёт причину `limits-wait`, хотя в нём есть `limits-hit`?
    - Ответ: когда внутри паузы нет `resumed` после этого `limits-hit`, или строки лежат вне паузы.
    - Строки: `src/shared/usage/cache-loss.ts:75`, `src/shared/usage/cache-loss.ts:77`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none.
+> Noted: test gaps found by mutation (all low): the implementer's choice that the cache lifetime comes from the last response that wrote (`src/shared/usage/cache-loss.ts:110`, `:118`) has no test with a response that writes nothing between the writer and the loss; the reset of the refusal flag after an ordinary response (`:119`), a journal `resumed` before `limits-hit` (`:77`) and the read price of the current model in rereadEstimate (`:150`; the test models share the read price) are untested. A seam with ticket 05 (low): a Limits refusal record is skipped before its `compacted` mark is read (`:97-100`), so a compact summary followed by a `<synthetic>` refusal names the loss `limits-wait` instead of `compaction`. An undescribed choice (low): a mixed 5m+1h write counts as 5 min (`:57`); the spec says only "where the previous response wrote" (`spec.md:309`, `:361`).
+> Dismissed: none.
+> Checked: report lens — all four «Готово, когда» items and every file:line held; 43 tests (25 cache-loss) exit 0, lint and typecheck exit 0, story-check exit 0, ticket evidence 4/4; 7 of 8 mutants killed. Correctness lens — cause order compaction → model-switch → limits-wait → idle → tools-changed → unknown (`spec.md:304-311`), the first response of a conversation is not a loss, the journal pair counts only inside the pause, the price in API dollars (x2 for fast) matches the ticket's formula, rereadEstimate and newStartEstimate match the spec; journal and mcp event shapes checked against `journal.ts:12-21` and `events.ts:79`, `:147`; 11 of 18 mutants killed, the rest above or behaviour-neutral.
+> Review depth: medium — the ticket's line
+> Review tokens: 157642
+
+Code: `src/shared/usage/cache-loss.ts:110-110` · key lines: 110
+
+```ts
+            : pauseMs > CACHE_LIFETIME_MS[writer === undefined ? '5m' : lifetimeOf(writer)]
+```
