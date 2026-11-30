@@ -107,7 +107,7 @@ Code: `src/main/usage/service.ts:372-393` · key lines: 373, 374, 385, 386, 391
 
 ## 5. Состояние cache в renderer-е
 
-Code: `src/renderer/session/cache-lines.ts:226-240` · key lines: 228, 230, 236, 237
+Code: `src/renderer/session/cache-lines.ts:243-257` · key lines: 245, 247, 253, 254
 
 ```ts
   const hook = log?.cache ?? null
@@ -144,7 +144,7 @@ Code: `src/renderer/session/cache-lines.ts:226-240` · key lines: 228, 230, 236,
 
 ## 6. Причина строки и строка picker-а
 
-Code: `src/renderer/session/cache-lines.ts:91-121` · key lines: 92, 97, 106, 108, 120
+Code: `src/renderer/session/cache-lines.ts:91-135` · key lines: 92, 97, 106, 108, 125, 134
 
 ```ts
 export function coldAt(state: CacheState): number | null {
@@ -171,12 +171,26 @@ export function switchLine(state: CacheState, facts: CacheFacts, target: { label
   }
 }
 
+/** A family alias of the model picker (`opus`, `sonnet`, `haiku`), with or without a `[…]` suffix. */
+const FAMILY_ALIAS = /^(?:opus|sonnet|haiku)$/iu
+
 /**
- * The Session runs on `model` already (worfy-limits-ledger ticket 11, round 2): the same priced model as the one it
- * runs on, so the picker's default setting (`model` null) puts no switch line under the running model's own row.
+ * The model a name runs, as far as the window knows it: the name without its `[…]` suffix; a family alias is the
+ * current model of its family in the price table (the model the alias takes now, as the weights already assume). A full
+ * name is never mapped to another: a model missing from the table (claude-sonnet-4-5) stays itself.
+ */
+function runningModel(model: string): string {
+  const bare = model.replace(/\[[^\]]*\]$/u, '').trim()
+  return FAMILY_ALIAS.test(bare) ? pricedModel(bare) : bare
+}
+
+/**
+ * The Session runs on `model` already (worfy-limits-ledger ticket 11, rounds 2 and 3): so the picker's default setting
+ * (`model` null) puts no switch line under the alias row of the model it runs, while a switch between two models of
+ * one family (claude-sonnet-4-5 to `sonnet`) keeps its line.
  */
 function runsOn(state: CacheState, model: string): boolean {
-  return state.model !== null && (state.model === model || pricedModel(state.model) === pricedModel(model))
+  return state.model !== null && (state.model === model || runningModel(state.model) === runningModel(model))
 }
 ```
 
@@ -187,20 +201,26 @@ function runsOn(state: CacheState, model: string): boolean {
   `continueLine`). У Session не на Claude Code нет ни одной строки.
 - Почему здесь: тексты строк и правило «без оценки — только token-ы» записаны в Ticket-е; файлы `Pickers.tsx`,
   `MessageInput.tsx`, `ContinueCountdown.tsx` названы в нём. Сравнение с работающей моделью (`runsOn`) — из review
-  первого круга: при настройке по умолчанию строка вставала под моделью, на которой Session уже работает.
+  первого круга: при настройке по умолчанию строка вставала под моделью, на которой Session уже работает. Сравнение
+  по имени, а не по модели прайса, — из review второго круга: модель не из таблицы (claude-sonnet-4-5) брала модель
+  прайса своего семейства, и смена на `sonnet` теряла строку.
 - Без него: picker, поле ввода и Auto-continue считали бы цену трижды по-разному, а строка обещала бы перечитывание
   при «смене» на ту же модель.
 - Требование: [Что строить](../issues/11-строки-перед-потерей-cache.md#что-строить)
-- Риски и пробелы test-ов: модели сравниваются по модели прайса; две модели с одной моделью прайса (неизвестное имя
-  берёт fallback) считаются одной, и строки под ней нет. У «Default model» строки нет — окно не знает, какая это модель.
+- Риски и пробелы test-ов: alias семейства (`opus`, `sonnet`, `haiku`) считается текущей моделью семейства в таблице
+  цен — какую модель alias берёт на самом деле, окно не знает; при устаревшей таблице строка под alias-ом может
+  пропасть. У «Default model» строки нет — окно не знает, какая это модель.
 
 ## 7. Учёт спрашивается заново после каждого ответа
 
-Code: `src/renderer/session/cache-lines.ts:195-211` · key lines: 198, 203, 209
+Code: `src/renderer/session/cache-lines.ts:209-228` · key lines: 213, 215, 220, 226
 
 ```ts
-export function useCacheFacts(projectId: string | null, sessionId: string | null): CacheFacts {
+export function useCacheFacts(sessionProject: string | null, sessionId: string | null): CacheFacts {
   useEffect(ensureAgentEvents, [])
+  // A Session of another Vendor has no line, so the ledger is never asked for it.
+  const { vendor } = useSessionProject(sessionId)
+  const projectId = vendor === 'claude' ? sessionProject : null
   const [found, setFound] = useState<{ key: string; facts: CacheFacts } | null>(null)
   const resultAt = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.resultAt ?? null)))
   const key = projectId === null || sessionId === null ? null : `${projectId}\0${sessionId}`
@@ -219,7 +239,8 @@ export function useCacheFacts(projectId: string | null, sessionId: string | null
 ```
 
 - Что делает: store отмечает время каждого живого `result` (`resultAt`); по нему `ledger.cache` спрашивается снова, а
-  прежний ответ служит, пока не пришёл новый. Ответ на старый запрос после нового отбрасывается флагом `active`.
+  прежний ответ служит, пока не пришёл новый. Ответ на старый запрос после нового отбрасывается флагом `active`. Для
+  Session другого Vendor-а учёт не спрашивается вовсе: строк у неё нет.
 - Почему здесь: из review первого круга — новая Session (`last: null`) иначе не узнавала свой последний ответ и жизнь
   cache до перезапуска окна.
 - Без него: новая Session никогда не показала бы строку по часам (жизнь cache не известна), а Session, у которой учёт
@@ -244,6 +265,10 @@ export function useCacheFacts(projectId: string | null, sessionId: string | null
 - Mutant-ы второго круга, все красные: Vendor не читается (3 test-а), нет сравнения с работающей моделью (1), жизнь
   cache не держится после `result` (1), учёт не спрашивается заново (1), неизвестная жизнь — `5m` (2), фильтр Subagent-а
   в `cache` снят (1).
+- Третий круг: 7 файлов test-ов Ticket-а — 115 test-ов, exit 0; unit и contract test-ы затронутых модулей (82 файла,
+  2151 test) — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0; gate fast — exit 0 (с `pipefail`), `[gate] green
+  (fast)`. Mutant-ы, все красные: сравнение по модели прайса, как во втором круге (1 test), alias не сводится к модели
+  (1), учёт спрашивается для Codex (2).
 - e2e `test/e2e/context-meter.spec.ts` (строка в picker-е модели у fake Session) локально не запускался — вердикт CI.
 
 ## Проверить себя
@@ -254,9 +279,9 @@ export function useCacheFacts(projectId: string | null, sessionId: string | null
    - Строки: `src/main/vendors/claude/options.ts:568`, `src/main/vendors/claude/options.ts:572`
 2. Session на Codex простояла 20 минут после ответа на 210K token-ов. Что покажет поле ввода и почему?
    - Ответ: ничего: `claude` ложно, и `causeAt` не даёт причины — вес, жизнь cache и `k` здесь Claude, у Codex они не те.
-   - Строки: `src/renderer/session/cache-lines.ts:97`, `src/renderer/session/cache-lines.ts:237`
+   - Строки: `src/renderer/session/cache-lines.ts:97`, `src/renderer/session/cache-lines.ts:254`
 3. PostModelSwitch назвал cache на час, потом пришёл ответ. Скажет ли строка «Not cached any more» через 6 минут?
    - Ответ: нет: событие hook-а уходит с `result`, но названная жизнь остаётся в store (`cacheLifetime`) и берётся раньше
      учёта, поэтому cache остынет только через час.
-   - Строки: `src/renderer/session/cache-lines.ts:236`, `src/renderer/session/cache-lines.ts:92`
+   - Строки: `src/renderer/session/cache-lines.ts:253`, `src/renderer/session/cache-lines.ts:92`
 
