@@ -1,7 +1,7 @@
 # 06: guard без лишних отказов — exit code, worktree, glob; отказ опроса CI implementer-у
 
 Type: task
-Status: claimed 2026-11-29T10:26Z
+Status: done 2026-11-30T06:31Z
 PR: #2414
 Branch: worfy-dev-speed/06
 Blocked by: 02 — плюс вне Epic-а worfy-harness-guarantees 05 (PR #2398 — epic-status его не проверяет: Orchestrator сверяет перед claim)
@@ -80,6 +80,7 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (312 ok, property against main over 179 corpus commands) after review round 7; round-8 cases exit 1 (24 FAIL) on the round-7 guard; no pipestatus spelling trusted in a new shell script · mac - · 9338bee9d24fac9b5d4f887f6d9d016a07eb3565
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (321 ok) after review round 8; round-9 cases exit 1 (4 FAIL) on the round-8 guard; CLAUDE_CODE_SHELL bare name on PATH, eval in the call shell · mac - · ed964a993e954d99b006e18b5d8bee7b27ca3cbc
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 (337 ok, corpus 186) after the second max review; round-10 cases exit 1 (11 FAIL) on the round-9 guard; zsh time, masked code reads, ci-poll before the pipe rule · mac - · 9e5cd6d14394210526e8e8c2fb6c75af82f2d5f4
+  - evidence: review pass · PR #2414 · - - · 75568371dbbd5b202663980eff877fa9d843f5fe
 - [ ] Fixture ≥ 100 команд из выборки: повторный отказ ≤ 15 %, каждый — настоящая проверка в pipe — число в «Итог»,
       test exit 0; `node scripts/check-personal.mjs` по fixture — exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused; `node scripts/check-personal.mjs` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
@@ -88,14 +89,17 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused; `node scripts/check-personal.mjs` exit 0 with guard-pipe-corpus.jsonl · mac - · 1b2496cb13f27815fe6dd19e77893fa43d0158fd
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused, labels fixed; `node scripts/check-personal.mjs` exit 0 · mac - · 73d40adf62c66684cee39ce14410a5edf2cda255
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0, sample 6 of 100 refused, line 61 label fixed; `node scripts/check-personal.mjs` exit 0 · mac - · 37d52cdf45a9fc7d7701130d5b9f94d2daa4574e
+  - evidence: review pass · PR #2414 · - - · 75568371dbbd5b202663980eff877fa9d843f5fe
 - [ ] `EnterWorktree` от Subagent-а в worktree и в корне репозитория — отказ со следующим шагом; главная Session
       проходит — test exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
+  - evidence: review pass · PR #2414 · - - · 75568371dbbd5b202663980eff877fa9d843f5fe
 - [ ] Цикл над `gh pr checks` и `gh run watch` от `worfy:implementer` — отказ `ci-poll-implementer`; одиночный
       `gh pr view --json mergeStateStatus` и те же команды главной Session — пропуск — test exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 with -R, --watch=, run list, ! until, loops after then/do/{ and Monitor · mac - · 8dd1d9d210dbebe40af129e6585f36e7e40f29fe
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0: an implementer until-loop over gh pr checks piped into grep is refused as ci-poll-implementer · mac - · 9e5cd6d14394210526e8e8c2fb6c75af82f2d5f4
+  - evidence: review pass · PR #2414 · - - · 75568371dbbd5b202663980eff877fa9d843f5fe
 - [ ] `common.md` даёт шаблоны п. 2, блок isolation п. 3 и строку о glob п. 6; `rules-hooks.test.sh` и test размера
       start context (worfy-throughput 32) — exit 0.
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 · mac - · 654ec3efad8cfa5f584b6c1930747b35d0c2816a
@@ -105,10 +109,14 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 988 tokens) · mac - · 73d40adf62c66684cee39ce14410a5edf2cda255
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 988 tokens) · mac - · 37d52cdf45a9fc7d7701130d5b9f94d2daa4574e
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0, `bash harness/bin/tests/start-context.test.sh` exit 0 (implementer 14 988 tokens) · mac - · 9338bee9d24fac9b5d4f887f6d9d016a07eb3565
+  - evidence: review pass · PR #2414 · - - · 75568371dbbd5b202663980eff877fa9d843f5fe
 - [ ] Mutation testing reviewer-а: снятие каждого нового правила пропуска и каждого нового отказа краснит test.
+  - evidence: review pass · PR #2414 · - - · 75568371dbbd5b202663980eff877fa9d843f5fe
 - [ ] Shell test-ы Harness — exit 0; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR,
       включая Windows verdict.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46365301906/job/141673738975 · ci - · 75568371dbbd5b202663980eff877fa9d843f5fe
 - [ ] Отказы guard на 1000 tool-вызовов Subagent-ов после merge — Ticket 10 (цель ≤ 5, база 26).
+  - evidence: review pass · PR #2414 · - - · 75568371dbbd5b202663980eff877fa9d843f5fe
 
 ## Итог
 
