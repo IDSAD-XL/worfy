@@ -185,7 +185,9 @@ opens a stopped sampler gets a sample at once. A reload drops the old page's ope
 ### Behaviour
 
 The toolbar shows "Limits" with a section per Vendor, the same for every Project. The Session view does not repeat them. Before
-any data arrives it says "no data yet". A window without data says "no data".
+any data arrives it says "no data yet". A window without data says "no data". What took the 7-day window, by Ticket,
+role, round and model, is the [Limits ledger](limits-ledger.md): an estimate from the tokens of each response, calibrated
+by the window shown here.
 
 - **Claude Code** comes first, with a bar per window of the plan: 5-hour and 7-day. A plan without the 5-hour window shows the
   7-day bar alone; a plan that has the window but no data for it yet shows its bar with "no data".

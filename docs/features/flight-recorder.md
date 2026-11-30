@@ -105,7 +105,8 @@ share of the week the estimate is counted from: `estimate from tokens at this wi
   menu. Under Rounds each Ticket with rework lists its attempts `#2`, `#3`; a click selects that attempt on the timeline.
 
 The block is read when the run opens and again when the run stops on screen, not on every change of a live run. When
-the ledger cannot be read, the block says so with the reason.
+the ledger cannot be read, the block says so with the reason. How the estimate is counted and what it leaves out: [Limits
+ledger](limits-ledger.md).
 
 #### The timeline
 

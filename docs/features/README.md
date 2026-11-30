@@ -41,6 +41,7 @@ the [ADRs](../adr/) and in Tickets, and a page links to them.
 | [Orchestrator modes](orchestrator-modes.md) | The Modes menu: Eco mode, Auto-approval, Auto-continue; the continuation of a manual turn of the Orchestrator and its countdown |
 | [Vendors](vendors.md) | Vendor: Claude Code and Codex, the driver of each |
 | [Transcripts and usage](transcripts-and-usage.md) | Transcript, Claude home, Memory, Limits |
+| [Limits ledger](limits-ledger.md) | Where the Limits went: usage by Session, role, Ticket, round, model and Vendor, the estimate of the share of the week, prompt cache losses |
 | [Gate and GitHub](gate-and-github.md) | Gate, Gate full, Failure records, PR and CI badges |
 | [Pull requests](pr-inbox.md) | PR inbox: the user's open PRs and review requests of a Project, review threads, the sidebar section |
 | [Assistant](assistant.md) | Assistant: worfy's own agent over every Project of the Machine; turning it on and its introduction, its section (Waits, Summary, Journal, Chat), Duty and Action mode, Check of Slack, Jira and the CI of the main branch, wakes, the daily limit and usage, its notifications, a Linked machine |

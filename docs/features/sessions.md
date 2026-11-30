@@ -327,8 +327,8 @@ them asks anything or holds the action back.
   `the continuation re-reads ≈210K tokens (≈1.6% of the week)`.
 
 The tokens are the context of the last context reading. The share of the week is these tokens at the cache-write
-weight of the model, times the 7-day window's share per API dollar that the Limits ledger calibrates by the current
-window. Without that estimate a line shows the tokens only. Claude Code's own hooks refine
+weight of the model, times the 7-day window's share per API dollar that the [Limits ledger](limits-ledger.md) calibrates
+by the current window. Without that estimate a line shows the tokens only. Claude Code's own hooks refine
 it: SessionStart of a resumed Session tells whether its cache likely ran out, and PostModelSwitch the new model's
 context and cache lifetime. Their dollar estimate is not shown.
 

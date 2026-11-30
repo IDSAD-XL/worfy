@@ -225,7 +225,8 @@ of the last 10 samples by the Wave's end is the duration, by the nearest rank; u
 `wave-finished` lines, divided by its Tickets. A Wave with a number older than 30 minutes at either end, with a window
 reset inside it, or with a share that fell gives no sample. The samples are those of the last 10 Waves that give one,
 from the journals of the Project's 30 newest runs on this Machine, over any Epic. All Tickets weigh the same. The numbers
-are shares of the week, without prices.
+are shares of the week, without prices. The [Limits ledger](limits-ledger.md) estimates the share of work already done
+another way, from the tokens of each response and the current window; the forecast does not use it.
 
 **The range is a bootstrap.** The forecast draws 1000 times. In each draw every Ticket left gets a sample picked at
 random, with replacement, and the sums are kept at each Wave boundary. The range is the 10th and 90th percentile (p10
