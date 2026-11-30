@@ -1,7 +1,8 @@
 # 06: Usage Codex
 
 Type: task
-Status: claimed 2026-11-30T09:03Z
+Status: done 2026-11-30T10:20Z
+PR: #2428
 Branch: worfy-limits-ledger/06
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реализации» («Codex», «Калибровка по текущему 7-дневному окну» —
@@ -51,13 +52,17 @@ Codex без оценки доли); «Решения по test-ам», Seam 2; 
 - [ ] Живой ход Codex даёт запись token-ов с cache-счётчиками (contract test).
   - evidence: test-run pass · `pnpm test test/contract/codex-usage.test.ts` exit 0 (red before the code: 4 of 5 failed) · mac - · cb05e8610
   - evidence: test-run pass · `pnpm test test/contract/codex-usage.test.ts test/unit/codex-items.test.ts` exit 0 (round 2: Subagent model, no record without counts) · mac - · 4fe978e1d
+  - evidence: review pass · PR #2428 · - - · c058c6d6cc810d9014e5926cd537dfd65fe95fb6
 - [ ] `HistoryPart.usage(id)` Codex отдаёт суммы thread-а по модели через `account/usage/read`; `null` — «unknown».
   - evidence: test-run pass · `pnpm test test/contract/codex-usage.test.ts` exit 0 · mac - · cb05e8610
   - evidence: test-run pass · `pnpm test test/contract/codex-usage.test.ts` exit 0 (round 2: negative count is unknown) · mac - · 4fe978e1d
+  - evidence: review pass · PR #2428 · - - · c058c6d6cc810d9014e5926cd537dfd65fe95fb6
 - [ ] fake app-server умеет оба сообщения.
   - evidence: test-run pass · `pnpm test test/contract/codex-usage.test.ts test/contract/codex-fake.test.ts test/contract/codex-compat.test.ts` exit 0 · mac - · cb05e8610
   - evidence: test-run pass · `pnpm test test/contract/codex-usage.test.ts test/contract/codex-fake.test.ts test/contract/codex-compat.test.ts` exit 0 · mac - · 4fe978e1d
+  - evidence: review pass · PR #2428 · - - · c058c6d6cc810d9014e5926cd537dfd65fe95fb6
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46395549113/job/141778470125 · ci - · c058c6d6cc810d9014e5926cd537dfd65fe95fb6
 
 ## Итог
 
