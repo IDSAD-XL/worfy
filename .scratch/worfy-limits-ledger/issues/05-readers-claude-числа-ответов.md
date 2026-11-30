@@ -1,7 +1,8 @@
 # 05: Readers Claude: числа ответов без текста
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T09:03Z
+Branch: worfy-limits-ledger/05
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решения по реализации» («Readers оставляют числа и отметки, текст —
 нет», «Транскрипты других папок — только числа», «Хранение и приватность»); «Решения по test-ам», Seam 2; «Риски»

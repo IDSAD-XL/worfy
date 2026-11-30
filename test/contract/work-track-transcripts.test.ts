@@ -19,6 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CODEX_ARCHIVED_SESSION, fileLines, NamesOnly, readProjectTranscripts, TranscriptCache, type CanvasSession, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import type { HistoryPart, HistorySession } from '../../src/main/vendors/history'
 import type { TranscriptEntry } from '../../src/shared/transcript/parse'
+import { ledgerHome, LEDGER_ROOT, S1_RESPONSES, S4, S5_RESPONSES } from './limits-ledger-fixture'
 import { removeTestTree } from '../remove'
 
 const FIXTURE = join(__dirname, '..', 'fixtures', 'work-track', 'claude-home')
@@ -279,5 +280,54 @@ describe('the verdict a cut-down transcript keeps', () => {
     expect(resultOf('VERIFIED')).toBe('VERIFIED')
     expect(notificationOf('Checked.\nVERIFIED\nRan: node --test')).toBe('<task-notification><task-id>t1</task-id><status>completed</status><result>VERIFIED</result></task-notification>')
     expect(notificationOf('Nothing was REJECTED.')).toBe('<task-notification><task-id>t1</task-id><status>completed</status></task-notification>')
+  })
+})
+
+// The responses of the Project's Sessions (Epic worfy-limits-ledger, ticket 05): a list of UsageRecord next to the
+// facts, with the id, the model, the usage numbers and the marks `compacted` and `limitsRefused`; no text of a turn,
+// no response of another Project, and none with no usage (it stays «Not counted», not zero).
+describe('the responses of the Sessions, for the Limits ledger', () => {
+  const LEDGER_WEEK: ProjectTranscriptsInput = { ...WEEK, root: LEDGER_ROOT, canvas: [] }
+
+  it('give each response once with its numbers and marks, in time order, and no text of a turn', async () => {
+    const claude = await ledgerHome(base, 'ledger')
+    const cache = new TranscriptCache()
+    const options = { env: { WORFY_CLAUDE_HOME: claude }, cache, platform: 'linux' as const }
+    const read = await readProjectTranscripts(LEDGER_WEEK, options)
+    expect(read.usage).toEqual([...S1_RESPONSES, ...S5_RESPONSES])
+    // Not another Project whose folder only starts like the Project's.
+    expect(read.usage.map((record) => record.session)).not.toContain(S4)
+    expect(JSON.stringify(read)).not.toContain('SECRET')
+    expect(inspect(cache, { depth: Infinity, maxArrayLength: Infinity, maxStringLength: Infinity })).not.toContain('SECRET')
+    // The cache holds the list too: a second read opens no file and gives the same.
+    const second = counted()
+    expect(await readProjectTranscripts(LEDGER_WEEK, { ...options, lines: second.lines })).toEqual(read)
+    expect(second.opened).toEqual([])
+  })
+
+  it('keep only the responses in the period', async () => {
+    const claude = await ledgerHome(base, 'ledger-later')
+    // From March 4: S1 answered on March 3, S5 on March 4 at 15:00 UTC — on either side of that midnight in every time zone.
+    const later: ProjectTranscriptsInput = { ...LEDGER_WEEK, period: { kind: 'week', start: midnight(3, 4) } }
+    const read = await readProjectTranscripts(later, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux' })
+    expect(read.usage).toEqual(S5_RESPONSES)
+  })
+
+  it('cut a line to the id, the model and the usage numbers of its message, and mark a refusal of the Limits without its text', () => {
+    const names = new NamesOnly()
+    const usage = { input_tokens: 1, output_tokens: 2, cache_creation_input_tokens: 3, cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 }, speed: 'fast', service_tier: 'SECRET tier' }
+    const at = '2026-03-03T09:00:00.000Z'
+    const answer = names.record(JSON.stringify({ type: 'assistant', timestamp: at, message: { id: 'msg_1', model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'SECRET' }], usage } }))
+    expect(answer?.message).toEqual({
+      role: 'assistant',
+      content: [{ type: 'text', text: '' }],
+      id: 'msg_1',
+      model: 'claude-opus-5-5',
+      usage: { input_tokens: 1, output_tokens: 2, cache_creation_input_tokens: 3, cache_creation: { ephemeral_5m_input_tokens: 1, ephemeral_1h_input_tokens: 2 }, speed: 'fast' },
+    })
+    const refusal = names.record(JSON.stringify({ type: 'assistant', timestamp: at, message: { id: 'syn', model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: "You've hit your limit · resets SECRET" }] } }))
+    expect(refusal).toEqual({ type: 'assistant', timestamp: at, limitsRefused: true, message: { role: 'assistant', content: [{ type: 'text', text: '' }], id: 'syn', model: '<synthetic>' } })
+    const other = names.record(JSON.stringify({ type: 'assistant', timestamp: at, message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'No response requested.' }] } }))
+    expect(other).not.toHaveProperty('limitsRefused')
   })
 })
