@@ -103,7 +103,7 @@ export function assistantSettingsView(deps: SettingsPanelDeps): AssistantSetting
     usage: {
       day: period(usage.day),
       week: period(usage.week),
-      shares: deps.shares().map((share) => ({ window: share.window, utilization: percent(share.utilization), share: percent(share.share) })),
+      shares: deps.shares().map((share) => ({ window: share.window, utilization: percent(share.utilization), share: percent(share.share), method: share.method })),
       estimate: true,
     },
   }

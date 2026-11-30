@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LimitWindowState, LimitsState } from '../../src/shared/agent/limits'
-import type { UsageCallInput } from '../../src/shared/assistant/budget'
+import { withLedgerShare, type UsageCallInput } from '../../src/shared/assistant/budget'
 import { removeTestTree } from '../remove'
 import { AssistantUsageLedger, USAGE_FILE } from '../../src/main/assistant/budget/ledger'
 
@@ -191,6 +191,38 @@ describe('the share of the Limits windows, an estimate', () => {
     expect(ledger.limitsShare(state({ seven_day_opus: opus, overage: resetsInTwoHours(0.5) }))).toEqual([
       { window: 'seven_day_opus', estimate: true, method: 'cost-share', utilization: 0.3, share: 0.3, since: NOW - 4 * DAY },
     ])
+  })
+})
+
+describe("the Assistant's share of the week by the Limits ledger (worfy-limits-ledger ticket 10, Q8 (a))", () => {
+  const since = NOW - 4 * DAY
+  const costShare = [
+    { window: 'five_hour', estimate: true as const, method: 'cost-share' as const, utilization: 0.6, share: 0.15, since: NOW - 3 * HOUR },
+    { window: 'seven_day', estimate: true as const, method: 'cost-share' as const, utilization: 0.2, share: 0.05, since },
+  ]
+  const at = (time: number, costUsd: number) => ({ at: time, kind: 'conversation' as const, source: null, wakeId: null, model: 'claude-sonnet-5', usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, costUsd })
+  // k = 0.2 of the week per 4 API dollars of every response on this Machine.
+  const calibration = { estimate: true as const, utilization: 0.2, since, until: NOW - HOUR, weight: 4, k: 0.05, low: 0.04875, high: 0.05125 }
+
+  it("takes the week's share from the ledger's k times the Assistant's calls in the window; the 5-hour window keeps cost-share", () => {
+    // One call before the window, one in it, one after `now`: only the one in it counts.
+    const calls = [at(since - HOUR, 5), at(NOW - 2 * DAY, 1), at(NOW + HOUR, 7)]
+    expect(withLedgerShare(costShare, calibration, calls, NOW)).toEqual([costShare[0], { ...costShare[1], method: 'ledger', share: expect.closeTo(0.05) }])
+  })
+
+  it('grows with the calls made after the calibration was read, at its rate, up to the window’s own share', () => {
+    // The calibration was read an hour ago, when the Assistant had spent $1; $2 more since then.
+    const calls = [at(NOW - 2 * DAY, 1), at(NOW - 30 * 60_000, 2)]
+    expect(withLedgerShare(costShare, calibration, calls, NOW)[1]).toEqual({ ...costShare[1], method: 'ledger', share: expect.closeTo(0.15) })
+    // $10 more: k times $11 is above the week's 20 %, and the Assistant's part of it never is.
+    expect(withLedgerShare(costShare, calibration, [...calls, at(NOW - 60_000, 8)], NOW)[1]).toEqual({ ...costShare[1], method: 'ledger', share: 0.2 })
+  })
+
+  it('keeps cost-share without an estimate, without a calibration, or for a window the calibration is not of', () => {
+    const calls = [at(NOW - 2 * DAY, 1)]
+    expect(withLedgerShare(costShare, null, calls, NOW)).toEqual(costShare)
+    expect(withLedgerShare(costShare, { estimate: false, reason: 'below-minimum', utilization: 0.02, since, until: NOW, weight: 4 }, calls, NOW)).toEqual(costShare)
+    expect(withLedgerShare(costShare, { ...calibration, since: since - DAY }, calls, NOW)).toEqual(costShare)
   })
 })
 

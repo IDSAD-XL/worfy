@@ -3,15 +3,15 @@ import type { AgentEvent } from '../../shared/agent/events'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
+import { limitsWords, refreshLimits, useSessionLimits } from '../canvas/badges/limits-share'
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
 import { earlierControl, loadEarlierTranscript, loadEarlierUntil, sessionTranscriptNow, useSessionTranscript } from '../claude-home/useClaudeHome'
 import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
-import { AnimatedNumber } from '../theme/AnimatedNumber'
 import { showToast } from '../toast/toasts'
-import { costNumber, permissionLabel } from './format'
+import { apiDollars, permissionLabel, shareHeading } from './format'
 import { codexDefaultEffort, headerEffort, headerModel, useCodexModels } from './header-facts'
 import { promptHistory } from './history'
 import { ExternalSessionPanel } from './ExternalSessionPanel'
@@ -41,7 +41,7 @@ import './session.css'
 
 // The Session view (the Session side of the toolbar's Canvas / Session switch): one Session in
 // full. A header with its state, the Vendor of a Session Node's agent (VendorBadge.tsx), model,
-// effort, permission mode and cost, and an Interrupt button; the transcript; the input field, whose bar holds the chip of its MCP
+// effort, permission mode and the share of the week (once its Cost), and an Interrupt button; the transcript; the input field, whose bar holds the chip of its MCP
 // servers (composer/McpServers.tsx, worfy-mcp-live ticket 09); and on the right the rail, made of the blocks in
 // rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
 // or else the active Project's Orchestrator.
@@ -54,7 +54,7 @@ import './session.css'
 // A Product Session (a Session Node of kind `product`, worfy-product-session ticket 07) is headed
 // «Product Session» and has its own body (ProductSessionPanel.tsx): the Mind map, a divider and the
 // chat, with an agents strip in place of the rail and no Binding. As in the owner's prototype (ticket 19),
-// its header names the topic and has no Model, Effort, Permissions, Cost or Hide tools, its chat has a
+// its header names the topic and has no Model, Effort, Permissions, Week or Hide tools, its chat has a
 // heading of its own and draws the conversation only, and its input field has no pickers, meter or queue.
 
 export interface SessionViewProps {
@@ -148,6 +148,33 @@ function Interrupt({ onClick, disabled, testId }: { onClick: () => void; disable
       Interrupt
       <kbd className="w-session__kbd w-mono">esc</kbd>
     </button>
+  )
+}
+
+/**
+ * The header's field «Week»: the share of the week this Session took, in place of its price (worfy-limits-ledger ticket
+ * 10, the critic's objection 3) — for every Session, not only the Orchestrator. `≈1.6%` from the Limits ledger
+ * (canvas/badges/limits-share.ts), its tokens without an estimate, `—` before the ledger counted a response of it. API
+ * dollars only in the tooltip, «API-equivalent» (owner's decision 2026-11-28, Q2 (a)): the Orchestrator's from its
+ * CostCounter, another Session's from the ledger; a Codex Session has tokens and no dollars. The Orchestrator's
+ * snapshot is read again when a turn ends, as its Node does.
+ */
+function SessionShare({ projectId, sessionId, vendor, cost }: { projectId: string; sessionId: string | null; vendor: string; cost: number | undefined }) {
+  const claude = vendor === UNNAMED_VENDOR
+  const { row, calibration } = useSessionLimits(projectId, sessionId)
+  useEffect(() => {
+    if (cost !== undefined) void refreshLimits(projectId)
+  }, [projectId, cost])
+  const words = limitsWords(row, calibration, { claude, ...(claude && cost !== undefined ? { dollars: cost } : {}) })
+  const lines = words?.lines ?? ['No response of this Session counted yet', ...(claude && cost !== undefined ? [apiDollars(cost)] : [])]
+  return (
+    <span className="w-session__fact" title={[shareHeading(claude), ...lines].join('\n')}>
+      <span className="w-session__fact-label">Week</span>
+      <span className="w-mono w-session__cost" data-testid="session-cost" data-share={words?.share ? 'true' : undefined}>
+        {words?.amount ?? '—'}
+      </span>
+      <span className="w-session__fact-label">this session</span>
+    </span>
   )
 }
 
@@ -371,7 +398,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
         ) : null}
         <SessionStateChip sessionId={sessionId} state={state} error={view?.error} />
         <SessionPicker projectId={projectId} shown={{ nodeId, projectId }} shownTitle={heading} />
-        {/* A Product Session's header has no Model, Effort, Permissions, Cost or Hide tools (ticket 19, Q3), and no
+        {/* A Product Session's header has no Model, Effort, Permissions, Week or Hide tools (ticket 19, Q3), and no
             layout switch (owner, 2026-11-09, Q3); its advice share brings its own divider, once there is advice. */}
         {product ? null : (
           <>
@@ -412,13 +439,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
                 </span>
               )}
             </span>
-            <span className="w-session__fact">
-              <span className="w-session__fact-label">Cost</span>
-              <span className="w-mono w-session__cost" data-testid="session-cost">
-                {orchestrator ? <AnimatedNumber {...costNumber(orchestrator.costUsd)} /> : '—'}
-              </span>
-              <span className="w-session__fact-label">this session</span>
-            </span>
+            <SessionShare projectId={projectId} sessionId={claudeSessionId} vendor={view?.vendor ?? UNNAMED_VENDOR} cost={orchestrator?.costUsd} />
           </>
         )}
         {/* The share of the advisor's advice the Product owner accepted (worfy-product-session ticket 14). */}

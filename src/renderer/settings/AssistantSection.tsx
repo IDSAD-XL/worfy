@@ -8,7 +8,8 @@
 //   the modes the action may have), its counters and its pause with Resume; how many ignored or disliked items in a row
 //   pause a duty.
 // - Usage and limits: the tokens of the day or the week by source, by wake and for the conversation, the share of each
-//   Limits window marked as an estimate, and the daily limit of automatic wakes.
+//   Limits window marked as an estimate — the week's by the Limits ledger once it has one (worfy-limits-ledger ticket
+//   10, Q8 (a)), else from the Assistant's own cost — and the daily limit of automatic wakes.
 // - Memory: the rules the user's dislikes wrote, each with Delete.
 // The switch, the work hours, the checks, the notifications and the daily limit are app settings of this Machine
 // (`assistant` and `assistantSchedule`); the rest is main's (useAssistantSettings.ts). The texts are English (docs/design/BRIEF.md).
@@ -359,9 +360,12 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
             <b>{tokensText(period.total.tokens)}</b> tokens, every call counted
           </div>
           {view.usage.shares.map((share) => (
-            <div key={share.window}>
+            <div key={share.window} data-testid="assistant-share" data-window={share.window} data-method={share.method}>
               <b>≈{share.share}%</b> of the {WINDOW_LABELS[share.window] ?? share.window} <span className="w-asst-set__chip">estimate</span>
-              <span className="w-asst-set__muted"> · the window is at {Math.round(share.utilization)} %</span>
+              <span className="w-asst-set__muted">
+                {' '}
+                · the window is at {Math.round(share.utilization)} % · {share.method === 'ledger' ? 'by the Limits ledger' : 'from the Assistant’s own cost'}
+              </span>
             </div>
           ))}
         </div>
@@ -382,7 +386,7 @@ function Usage({ view }: { view: AssistantSettingsView }): ReactElement {
             ))}
           </div>
         ) : null}
-        <p className="w-asst-set__note">Tokens are counted for every call: Assistant Sessions and each check of a source. The shares of the Limits are estimates: worfy sees only the whole percentage of each window, so the Assistant’s share is worked out from its own cost.</p>
+        <p className="w-asst-set__note">Tokens are counted for every call: Assistant Sessions and each check of a source. The shares of the Limits are estimates: worfy sees only the whole percentage of each window. The week’s share comes from the Limits ledger, which counts every response on this Machine, the terminal’s too; until the ledger has an estimate, and for the other windows, it is worked out from the Assistant’s own cost.</p>
       </div>
       <SettingRow label="Daily limit of automatic wakes" description={`Today: ${view.wakesToday} of ${limit}. Your own messages do not count.`} testId="settings-assistant-wake-limit">
         <Select

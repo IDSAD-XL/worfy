@@ -7,6 +7,7 @@
 // it (src/renderer/settings/AssistantSection.tsx). The work hours, the checks' own switches and intervals, the switch of
 // the Assistant and the daily limit are app settings: the section reads them there.
 import { z } from 'zod'
+import { LIMITS_SHARE_METHODS } from './budget'
 import { DUTY_ACTIONS, dutyActionModeSchema, dutyCountersSchema } from './duties'
 import { checkKindSchema } from './schedule/settings'
 
@@ -91,7 +92,9 @@ export const assistantSettingsViewSchema = z.object({
     day: usagePeriodViewSchema,
     week: usagePeriodViewSchema,
     /** The Assistant's share of each Limits window in force, in percent: an estimate, never a measure. */
-    shares: z.array(z.object({ window: z.string(), utilization: z.number().nonnegative(), share: z.number().nonnegative() })),
+    // `method`: by the Limits ledger, or from the Assistant's own cost (worfy-limits-ledger ticket 10, Q8 (a)); absent
+    // in a view of a build before that ticket.
+    shares: z.array(z.object({ window: z.string(), utilization: z.number().nonnegative(), share: z.number().nonnegative(), method: z.enum(LIMITS_SHARE_METHODS).optional() })),
     estimate: z.literal(true),
   }),
 })

@@ -150,6 +150,11 @@ export interface CardContext {
    * `<epic>/<num>`: such a card in work draws the mark on a line of its own (TicketNode.tsx).
    */
   sideEffects?: Readonly<Record<string, true>> | undefined
+  /**
+   * The Tickets the Limits ledger's snapshot has tokens for (worfy-limits-ledger ticket 10), by `<epic>/<num>`
+   * (`limitsLinesOf` of badges/limits-share.ts): such a card draws the chip of its share of the week on a line of its own.
+   */
+  limits?: Readonly<Record<string, true>> | undefined
 }
 
 export const routeKey = (blocker: number, blocked: number): string => `${blocker}->${blocked}`
@@ -275,6 +280,7 @@ export function cardHeights(tickets: readonly LayoutTicket[], columns: EpicColum
       reviewChips: cards.reviewChips?.[`${t.epic}/${t.num}`],
       sideEffects: cards.sideEffects?.[`${t.epic}/${t.num}`] === true,
       changes: showsChanges(t),
+      limits: cards.limits?.[`${t.epic}/${t.num}`] === true,
     })
     heights.set(t.num, height)
   }

@@ -13,13 +13,14 @@
 // Eco mode, only words with a way to Modes (Q6); the tab Rounds leads from a Ticket with rework to its attempts on the
 // timeline.
 import { useState } from 'react'
-import { sharePercent, shareText, shareUnits } from '../../shared/autopilot/share-percent'
+import { shareText } from '../../shared/autopilot/share-percent'
 import type { Span } from '../../shared/flight-recorder/spans'
 import type { LedgerView } from '../../shared/ipc/ledger'
 import type { RunView } from '../../shared/ipc/runs'
 import type { CacheLossCause } from '../../shared/usage/cache-loss'
 import { shareOf } from '../../shared/usage/share-estimate.mjs'
 import { openOrchestratorModes } from '../autopilot/start-modal'
+import { approxShare, tokensShort } from '../session/format'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { actualNote, revealSpan, useRunHistory } from './store'
 
@@ -44,29 +45,6 @@ const CAUSE_WORDS: Readonly<Record<CacheLossCause, string>> = {
 
 const NOT_COUNTED_WHY = 'Work this Machine’s transcripts do not show: other Machines, claude.ai, Live summary, Terminal AI'
 const ECO_HINT = 'Eco mode runs every agent role on Sonnet with medium effort, from the next Ticket. It is set in'
-
-/**
- * A share of the week as an estimate, as the spec's screen writes it: a row `≈5.1%` under 10 % and `≈15%` above, a
- * total in whole percents (`≈22%`); `≈<0.1%` (`≈<1%`) above nothing, `≈−2%` below nothing. Rounded half up from whole
- * millionths, by the rule of share-percent.ts.
- */
-function approxShare(share: number, whole = false): string {
-  const size = Math.abs(share)
-  const sign = share < 0 ? '−' : ''
-  if (shareUnits(size) === 0) return '≈0%'
-  const percent = sharePercent(size)
-  if (whole || percent >= 10) return percent === 0 ? `≈${sign}<1%` : `≈${sign}${percent}%`
-  // Tenths of a percent: a thousand millionths each, half up.
-  const tenths = Math.floor((shareUnits(size) + 500) / 1000)
-  return tenths === 0 ? `≈${sign}<0.1%` : `≈${sign}${(tenths / 10).toFixed(1)}%`
-}
-
-/** Tokens in short: `850`, `12K`, `4.2M`. */
-function tokensShort(tokens: number): string {
-  if (tokens < 1000) return String(Math.round(tokens))
-  if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}K`
-  return `${(tokens / 1_000_000).toFixed(1)}M`
-}
 
 /**
  * Whether the Run's responses are Claude Code's, whose weight is in API dollars. The service gives a Claude Run its

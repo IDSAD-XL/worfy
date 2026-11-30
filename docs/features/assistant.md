@@ -447,7 +447,13 @@ the open proposals, its commitments and the user's answers. Every answer of `wor
 gives this Session its own rules (`harness/hooks/rules/assistant.md`; [Skills, agents and
 hooks](skills-agents-and-hooks.md)). The Assistant runs on Claude Code only, not on Codex.
 
-**The estimate.** worfy sees only how much of a Limits window is used, never one call's part. It notes the cost of every
+**The estimate.** worfy sees only how much of a Limits window is used, never one call's part. The 7-day window's share
+comes from the Limits ledger once it has an estimate ([Transcripts and usage](transcripts-and-usage.md), "The share of the
+week on the Canvas"): the ledger's share of the week per API dollar, counted by every response of this Machine — the
+terminal's too — times the Assistant's calls from the window's start up to now, so it grows with each call, and never
+above the window's own share. The section's tooltip and Settings → Assistant say
+"by the Limits ledger". Until the ledger has an estimate, and for the 5-hour window, the share is worked out from the
+Assistant's own cost. worfy notes the cost of every
 call of the Assistant and estimates its share as the window's use times the Assistant's part of the cost of all turns
 worfy noted since the window began. The other turns are every turn worfy runs on Claude Code besides the Assistant's
 own: the Orchestrator, Session Nodes, Autopilot's Sessions, Product Sessions and their narrator, Terminal AI, the
@@ -464,6 +470,7 @@ Claude Code restored only part of its total.
 | The decision to wake, its file `assistant/wake.json` | `src/main/assistant/wake/` |
 | The check before a wake | `src/main/assistant/budget/wake-gate.ts`, `src/main/agent/limits-gate.ts` |
 | The usage ledger `assistant/usage.json`, the estimate | `src/main/assistant/budget/ledger.ts`, `src/shared/assistant/budget.ts` |
+| The week's share by the Limits ledger: its last calibration | `src/main/usage/last-calibration.ts`, `src/main/ipc/ledger.ts` |
 | The cost of the other turns, noted once each | `src/main/agent/turn-cost.ts` |
 | The Session of the Assistant | `src/main/vendors/claude/assistant-session.ts`, `src/main/assistant/session/` |
 | The MCP server `worfy-app` and its rules | `src/main/mcp/app-server.ts`, `src/shared/assistant/app-tools.ts`, `src/main/mcp/agent-instructions-app.md` |

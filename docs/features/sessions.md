@@ -281,9 +281,12 @@ at most, and an image's long side is scaled down to 1568 pixels before main chec
   comment that no longer reads back is dropped alone: the other comments of the tray and of a waiting round stay.
 
 **Session view.** The second view of the window, beside the Canvas. Its header holds the title ("Orchestrator" or "Session"
-and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Cost,
-Hide tools and Interrupt. Cost shows
-a figure for the Orchestrator only: `$0.00`, with four decimals below a dollar. Other Sessions show a dash. The chip «MCP
+and the Project), the Vendor badge of a Session Node, the state chip, the Session picker, Model, Effort, Permissions, Week,
+Hide tools and Interrupt. Week is the share of the 7-day Limits window this Session took, for every Session: `≈1.6%`, an
+estimate of the Limits ledger ([Transcripts and usage](transcripts-and-usage.md), "The share of the week on the Canvas").
+Without an estimate it shows the Session's tokens (`42K tokens`), and a dash before the ledger has counted a response of
+it. Its tooltip names the API dollars, `$0.0125 API-equivalent`: the Orchestrator's own cost, another Session's by the
+ledger. A Codex Session shows tokens only, with no share and no dollars. The chip «MCP
 n/m» stands in the bar under the input field, just left of the context meter (it left the header, which had grown too
 crowded); a Product Session has none. It counts the Session's MCP servers, n connected of m, and opens a popover above it
 with their status and actions: Reconnect, Sign in, Turn off for this Session, Allow and Allow all. The whole Feature, with taking in a server added while the Session runs and
@@ -306,7 +309,7 @@ rest. Subagents are not in it.
 autocompact off, or with no threshold known, it shows Claude Code's own percentage, which may pass 100. It changes colour
 at 60% and 85%. Before the first report it says "no data". The tooltip reads
 `84.2K / 200K tokens · autocompact at 167K`, or ends in `autocompact off`. A new figure rolls its digits into place, as
-the Cost in the header and on the Orchestrator's Node does. The first figure shows at once, and so does every new one
+the Limits in the toolbar do. The first figure shows at once, and so does every new one
 under Reduce motion.
 
 **Lines before a cache loss.** Three lines say what the next request reads again when the prompt cache is lost. None of
@@ -348,8 +351,8 @@ neither the trigger nor the tokens. What the summary keeps is the Harness's affa
 through a hook, and to Codex as the thread's `compact_prompt`, which replaces a `compact_prompt` of the user's own Codex
 config for the threads worfy starts.
 
-**Orchestrator.** The Project's main Session. The Node shows its state, model, summed cost and the last status block of its
-answers.
+**Orchestrator.** The Project's main Session. The Node shows its state, model, its share of the week (`≈15%`, the summed
+cost in its tooltip as `API-equivalent`) and the last status block of its answers.
 
 - "New Orchestrator Session" replaces the Orchestrator's Session with a new one. Its tooltip: "The current Session goes to
   the history; the Orchestrator starts again with a clean context." It is refused in `busy` and while Autopilot runs. The

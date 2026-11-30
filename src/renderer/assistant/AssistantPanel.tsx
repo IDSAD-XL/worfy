@@ -4,6 +4,7 @@
 // While the one offer to turn the Assistant on stands, it heads the body (ticket 16, Offer.tsx); in the conversation the
 // card of the first setup of its introduction follows the message that hands it over.
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
+import type { LimitsShareMethod } from '../../shared/assistant/budget'
 import type { AssistantView, JournalRow, WindowItem, WindowProposal } from '../../shared/assistant/window'
 import { rowTimeOf, useToday } from '../session/row-time'
 import { RowTime } from '../session/RowTime'
@@ -408,6 +409,15 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
 const percent = (value: number | null): string => (value === null ? '—' : `≈${value < 10 ? value.toFixed(1) : Math.round(value)}%`)
 const thousands = (tokens: number): string => (tokens < 1000 ? String(tokens) : `${(tokens / 1000).toFixed(1)}k`)
 
+/**
+ * Where the week's share comes from (worfy-limits-ledger ticket 10; owner's decision 2026-11-28, Q8 (a)): the Limits
+ * ledger, which sees the terminal too, once it has an estimate; until then the Assistant's own cost.
+ */
+const WEEK_FROM: Readonly<Record<LimitsShareMethod, string>> = {
+  ledger: 'From the Limits ledger: the Assistant’s calls at this window’s rate, counted by every response on this Machine',
+  'cost-share': 'From the Assistant’s own cost: the Limits ledger has no estimate of the week yet',
+}
+
 /** The Assistant's own use of tokens and of the Limits: the share is an estimate, and says so. */
 function UsageLine({ view }: { view: AssistantView }): ReactElement {
   const five = view.usage.fiveHour
@@ -427,7 +437,7 @@ function UsageLine({ view }: { view: AssistantView }): ReactElement {
       <span>
         <b>{percent(five)}</b> 5-hour
       </span>
-      <span>
+      <span data-testid="assistant-usage-week" data-method={view.usage.sevenDayMethod ?? undefined} title={WEEK_FROM[view.usage.sevenDayMethod ?? 'cost-share']}>
         <b>{percent(view.usage.sevenDay)}</b> week
       </span>
       <span className="w-asst-chip w-asst-chip--estimate">estimate</span>

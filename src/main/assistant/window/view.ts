@@ -25,6 +25,7 @@
 // card told of are kept in the section's own file (store.ts).
 import { createHash, randomUUID } from 'node:crypto'
 import type { ActionJournalLine, ActionRefusal } from '../../../shared/assistant/actions'
+import type { LimitsShareMethod } from '../../../shared/assistant/budget'
 import { LINKED_ITEMS_MAX, linkedItemOf, type LinkedMachineWaits, type LinkedWaits } from '../../../shared/assistant/linked'
 import { OPEN_STATES, type AttentionItem, type AttentionState } from '../../../shared/assistant/attention'
 import type { DutyLook, MemoryRule, ShownItem } from '../../../shared/assistant/duties'
@@ -120,7 +121,7 @@ export interface AssistantWindowDeps {
   /** Adds a line to the journal of actions (the user's Undo of a card, ticket 25); absent: Undo writes none. */
   record?(line: ActionJournalLine): void
   /** The Assistant's tokens today and this week, and its estimated share (0..1) of each Limits window. */
-  usage(): { today: number; week: number; shares: readonly { window: string; share: number }[] }
+  usage(): { today: number; week: number; shares: readonly { window: string; share: number; method?: LimitsShareMethod }[] }
   workHours(): WorkHours
   /** The settings Apply changes; absent: a card shows no rows and Apply is refused. */
   settings?: WindowSettings
@@ -456,7 +457,8 @@ export class AssistantWindow {
       journal,
       conversation,
       summary: this.summary(now, items, shownItems, lines, conversation, names),
-      usage: { today: usage.today, week: usage.week, fiveHour: share('five_hour'), sevenDay: share('seven_day'), estimate: true },
+      // The week's share by the Limits ledger once it has an estimate (worfy-limits-ledger ticket 10, Q8 (a)).
+      usage: { today: usage.today, week: usage.week, fiveHour: share('five_hour'), sevenDay: share('seven_day'), sevenDayMethod: usage.shares.find((each) => each.window === 'seven_day')?.method ?? null, estimate: true },
       workHours: inWorkHours(now, this.deps.workHours()),
       linked: [...(this.deps.linked?.() ?? [])],
       offer: this.deps.offer?.() ?? { ...NO_OFFER },

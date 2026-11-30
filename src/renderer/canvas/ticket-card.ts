@@ -11,8 +11,8 @@
 // lines as the browser draws. What the card shows from main's snapshots rather than from the
 // Ticket — the Stage's name, the checks chips, "Open PR" — gets room for its widest form.
 //
-// Every number here mirrors a rule of epic-frame.css, stepper.css, checks-badges.css, badges/evidence.css or
-// badges/review-threads.css; change both.
+// Every number here mirrors a rule of epic-frame.css, stepper.css, checks-badges.css, badges/evidence.css,
+// badges/review-threads.css or badges/limits-share.css; change both.
 import { DEFAULT_PIPELINE, stageLabel } from '../../shared/workflow/pipeline'
 import type { Ticket, TicketState } from '../../shared/workflow/types'
 import { unparsedText } from '../../shared/workflow/waves'
@@ -75,6 +75,13 @@ export const REVIEW_LINE = 16 + 2
  * and the card's 4 px gap. It comes from main's Autopilot state, so only a card that state marks gets the room.
  */
 export const SIDE_EFFECTS_LINE = 18 + 4
+/**
+ * A Ticket the Limits ledger has tokens for draws the chip of its share of the week (badges/LimitsShare.tsx,
+ * worfy-limits-ledger ticket 10) on a line of its own under the badges and actions: 2 px and the 16 px chip
+ * (badges/limits-share.css). The chip comes from the ledger's snapshot, not from the Ticket, so only a card the snapshot
+ * names gets the room (`limits`, from limitsLinesOf of badges/limits-share.ts).
+ */
+export const LIMITS_LINE = 2 + 16
 /**
  * A Ticket with something for Changes to read draws the action "Changes" (actions/Changes.tsx, worfy-changes-view
  * ticket 03), and its action row then may not fit one line: «Resolve conflicts ▾ Open PR Changes» is 285 px against
@@ -341,6 +348,8 @@ export interface CardInput {
   sideEffects?: boolean | undefined
   /** The card draws the action "Changes" (`showsChanges`): the second line of actions. */
   changes?: boolean | undefined
+  /** The card draws the chip of its share of the week (badges/LimitsShare.tsx): its line. */
+  limits?: boolean | undefined
 }
 
 /** The chips of one row of checks badges: two lines (16 px each, 2 px apart), as SLOTS_HEIGHT allows for. */
@@ -364,14 +373,14 @@ export function checkRowsHeight(repos: readonly string[]): number {
 /** The room the checks rows take past the one row of chips SLOTS_HEIGHT gives every card. */
 const extraCheckRows = (card: CardInput): number => checkRowsHeight(card.checkRepos ?? []) - CHIP_LINES
 
-/** The card's height for `card`: border, padding, the top row, the title, the mark of Unknown side effects, the reason or blockers line, the slots (with the review and Evidence lines and the second line of actions). */
+/** The card's height for `card`: border, padding, the top row, the title, the mark of Unknown side effects, the reason or blockers line, the slots (with the review and Evidence lines, the second line of actions and the line of the share of the week). */
 export function cardHeight(card: CardInput): number {
   const title = TITLE_LINE * lines(card.title, { size: 13, weight: 600 }, CONTENT_WIDTH)
   const line =
     card.reason !== null
       ? 2 * REASON_PAD_Y + REASON_LINE * Math.max(1, lines(card.reason, { size: 12 }, CONTENT_WIDTH - 2 * REASON_PAD_X))
       : META_LINE * Math.max(1, textLines(metaRuns(card.meta), CONTENT_WIDTH))
-  return 2 * BORDER + 2 * PADDING_Y + topHeight(card) + CARD_GAP + title + CARD_GAP + line + CARD_GAP + SLOTS_HEIGHT + extraCheckRows(card) + REVIEW_LINE * (card.reviewChips ?? 0) + (card.evidence ? EVIDENCE_LINE : 0) + (card.sideEffects === true && card.state === 'work' ? SIDE_EFFECTS_LINE : 0) + (card.changes === true ? ACTIONS_LINE : 0)
+  return 2 * BORDER + 2 * PADDING_Y + topHeight(card) + CARD_GAP + title + CARD_GAP + line + CARD_GAP + SLOTS_HEIGHT + extraCheckRows(card) + REVIEW_LINE * (card.reviewChips ?? 0) + (card.evidence ? EVIDENCE_LINE : 0) + (card.sideEffects === true && card.state === 'work' ? SIDE_EFFECTS_LINE : 0) + (card.changes === true ? ACTIONS_LINE : 0) + (card.limits === true ? LIMITS_LINE : 0)
 }
 
 // ── the blockers line ────────────────────────────────────────────────────────

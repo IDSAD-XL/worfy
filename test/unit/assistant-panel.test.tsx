@@ -192,6 +192,15 @@ describe('the Assistant section', () => {
     expect(usage.textContent).toMatch(/1[.,]?2\s?k|1,?200/)
     expect(usage.textContent?.toLowerCase()).toContain('estimate')
   })
+
+  it("the week's share says where it comes from: the Limits ledger once it has an estimate, else the Assistant's own cost (worfy-limits-ledger 10, Q8 (a))", () => {
+    const { unmount } = render(<AssistantPanel view={view({ usage: { today: 1200, week: 5400, fiveHour: 0.02, sevenDay: 0.4, sevenDayMethod: 'ledger', estimate: true } })} />)
+    expect(screen.getByTestId('assistant-usage-week').dataset.method).toBe('ledger')
+    expect(screen.getByTestId('assistant-usage-week').title).toContain('From the Limits ledger')
+    unmount()
+    render(<AssistantPanel view={view()} />)
+    expect(screen.getByTestId('assistant-usage-week').title).toContain('From the Assistant’s own cost')
+  })
 })
 
 // worfy-assistant ticket 18 (spec, two machines; boundary 5): what waits on the Linked machine is in the list too, under

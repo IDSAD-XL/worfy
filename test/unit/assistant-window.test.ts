@@ -593,7 +593,12 @@ describe('the summary and the usage', () => {
 
   it("shows the Assistant's tokens and its share of the Limits as an estimate", () => {
     const usage = world().window.view().usage
-    expect(usage).toEqual({ today: 25_800, week: 244_600, fiveHour: 1.1, sevenDay: 0.2, estimate: true })
+    expect(usage).toEqual({ today: 25_800, week: 244_600, fiveHour: 1.1, sevenDay: 0.2, sevenDayMethod: null, estimate: true })
+  })
+
+  it("names how the week's share was found: by the Limits ledger once it has an estimate (worfy-limits-ledger ticket 10, Q8 (a))", () => {
+    const w = world({}, { usage: () => ({ today: 1, week: 2, shares: [{ window: 'seven_day', share: 0.004, method: 'ledger' as const }] }) })
+    expect(w.window.view().usage).toMatchObject({ sevenDay: 0.4, sevenDayMethod: 'ledger' })
   })
 })
 

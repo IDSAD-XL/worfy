@@ -1,6 +1,6 @@
 // How a Session's facts read on screen; shared by the Session view and the Orchestrator Node.
 import type { SessionState } from '../../shared/agent/events'
-import type { AnimatedNumberProps } from '../theme/AnimatedNumber'
+import { sharePercent, shareUnits } from '../../shared/autopilot/share-percent'
 import type { Status } from '../theme/primitives'
 
 /** The chip of each Session state: a status colour always paired with its label (F-SPEC). */
@@ -29,14 +29,41 @@ export function quietMinutes(quietSince: number, now: number): number {
 }
 
 /**
- * The cost as src/renderer/theme/AnimatedNumber.tsx draws it: dollars with cents, or with four decimals
- * below a dollar, where a turn costs fractions of a cent (`$0.00`, `$0.0125`, `$12.50`). The value is
- * rounded by toFixed first, as the text was before the digits rolled: Intl rounds the shortest decimal
- * form (1.005 → 1.01), toFixed the exact binary value (1.005 → 1.00).
+ * API dollars as a tooltip writes them: cents, or four decimals below a dollar, where a turn costs fractions of a cent
+ * (`$0.0125 API-equivalent`, `$12.50 API-equivalent`). The price of the tokens at the API's rates, never what the
+ * subscription charged (worfy-limits-ledger, owner's decision 2026-11-28, Q2).
  */
-export function costNumber(usd: number): AnimatedNumberProps {
-  const decimals = usd !== 0 && usd < 1 ? 4 : 2
-  return { value: Number(usd.toFixed(decimals)), prefix: '$', format: { minimumFractionDigits: decimals, maximumFractionDigits: decimals } }
+export function apiDollars(usd: number): string {
+  return `$${usd.toFixed(usd !== 0 && usd < 1 ? 4 : 2)} API-equivalent`
+}
+
+/**
+ * The first line of the tooltip of a Session's share (the Orchestrator Node, the Session view's field «Week»): a Codex
+ * Session takes no share of Claude's week, so its tooltip names its tokens instead (worfy-limits-ledger ticket 10).
+ */
+export const shareHeading = (claude: boolean): string => (claude ? 'This Session’s share of the week' : 'This Session’s tokens')
+
+/**
+ * A share of the week as an estimate (worfy-limits-ledger): `≈5.1%` under 10 % and `≈15%` above, `whole` in whole
+ * percents (`≈22%`); `≈<0.1%` (`≈<1%`) above nothing, `≈−2%` below nothing. Rounded half up from whole millionths, by
+ * the rule of share-percent.ts.
+ */
+export function approxShare(share: number, whole = false): string {
+  const size = Math.abs(share)
+  const sign = share < 0 ? '−' : ''
+  if (shareUnits(size) === 0) return '≈0%'
+  const percent = sharePercent(size)
+  if (whole || percent >= 10) return percent === 0 ? `≈${sign}<1%` : `≈${sign}${percent}%`
+  // Tenths of a percent: a thousand millionths each, half up.
+  const tenths = Math.floor((shareUnits(size) + 500) / 1000)
+  return tenths === 0 ? `≈${sign}<0.1%` : `≈${sign}${(tenths / 10).toFixed(1)}%`
+}
+
+/** Tokens in short: `850`, `12K`, `4.2M`. */
+export function tokensShort(tokens: number): string {
+  if (tokens < 1000) return String(Math.round(tokens))
+  if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}K`
+  return `${(tokens / 1_000_000).toFixed(1)}M`
 }
 
 /** Claude Code's permission modes, as the Session header names them. */

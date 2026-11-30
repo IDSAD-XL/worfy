@@ -39,6 +39,7 @@ import { usePipeline } from '../../pipeline/usePipeline'
 import { usePrInbox } from '../../pr-inbox/usePrInbox'
 import { openLayers } from '../../theme/open-layers'
 import { useWorkflow } from '../../workflow/useWorkflow'
+import { limitsLinesOf, useLimitsLedger } from '../badges/limits-share'
 import { reviewChipsOf } from '../badges/review-threads'
 import { useProjectRepos } from '../badges/use-checks'
 import { elkEngine, elkKey, requestEpicLayout, useElkAnswers, type ElkAnswer, type ElkRequest } from '../elk/client'
@@ -428,7 +429,7 @@ function frameLayout(
 
 /** The card context as one string, to tell a new one from the same. */
 const cardsKey = (cards: CardContext | undefined): string =>
-  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null])
+  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null, cards?.limits ?? null])
 
 /** Per Project and Epic, the last computed frame, so an Epic that did not change keeps its objects. */
 const cache = new Map<string, EpicEntry>()
@@ -795,6 +796,10 @@ function useEpicNodes({ projectId, layout }: NodeSourceContext): readonly Canvas
   // The Tickets marked for Unknown side effects (worfy-continuity ticket 07), as one string: their line on the card.
   const marks = useSideEffectsMarks(projectId)
   const sideEffects = useMemo(() => JSON.stringify(Object.fromEntries(marks.map((mark) => [`${mark.epic}/${mark.ticket}`, true]))), [marks])
+  // The Tickets with the chip of their share of the week (badges/LimitsShare.tsx), as one string: a new snapshot of the
+  // ledger that names the same Tickets changes no height.
+  const ledger = useLimitsLedger(projectId)
+  const limits = useMemo(() => JSON.stringify(limitsLinesOf(ledger, model?.tickets ?? NO_TICKETS)), [ledger, model])
   const cards = useMemo<CardContext>(
     () => ({
       stages: titles === null ? undefined : (JSON.parse(titles) as string[]),
@@ -802,8 +807,9 @@ function useEpicNodes({ projectId, layout }: NodeSourceContext): readonly Canvas
       repoNames: names === null ? undefined : (JSON.parse(names) as string[]),
       reviewChips: JSON.parse(reviews) as Record<string, number>,
       sideEffects: JSON.parse(sideEffects) as Record<string, true>,
+      limits: JSON.parse(limits) as Record<string, true>,
     }),
-    [titles, severalRepos, names, reviews, sideEffects],
+    [titles, severalRepos, names, reviews, sideEffects, limits],
   )
   const nodes = useMemo(
     () => buildEpicNodes(projectId, root, model, layout, doneExpanded, derived, answers, cards),

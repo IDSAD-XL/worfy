@@ -66,7 +66,7 @@ const panel = (over: Partial<AssistantSettingsView> = {}): AssistantSettingsView
   usage: {
     day: { from: NOW - 10 * 60 * MIN, total: { tokens: 25_800, calls: 12 }, sources: [{ source: 'slack', tokens: 5_200, calls: 9 }], wakes: { count: 3, total: { tokens: 18_000, calls: 3 }, byWake: [{ id: 'w3', at: NOW - 30 * MIN, urgent: true, tokens: 6_000 }] }, conversation: { tokens: 2_600, calls: 1 } },
     week: { from: NOW - 6 * 24 * 60 * MIN, total: { tokens: 244_600, calls: 80 }, sources: [{ source: 'slack', tokens: 52_300, calls: 60 }, { source: 'jira', tokens: 15_600, calls: 10 }], wakes: { count: 20, total: { tokens: 150_000, calls: 20 }, byWake: [] }, conversation: { tokens: 26_700, calls: 4 } },
-    shares: [{ window: 'five_hour', utilization: 34, share: 1.1 }],
+    shares: [{ window: 'five_hour', utilization: 34, share: 1.1 }, { window: 'seven_day', utilization: 30, share: 0.4, method: 'ledger' }],
     estimate: true,
   },
   ...over,
@@ -316,6 +316,11 @@ describe('Settings → Assistant: Usage and limits, Memory', () => {
     expect(usage.textContent).toContain('Conversation')
     expect(usage.textContent).toContain('≈1.1% of the 5-hour window')
     expect(usage.textContent?.toLowerCase()).toContain('estimate')
+    // The week's share by the Limits ledger, the 5-hour one from the Assistant's own cost (worfy-limits-ledger 10, Q8 (a)).
+    const shares = within(usage).getAllByTestId('assistant-share')
+    expect(shares.map((share) => share.dataset.method)).toEqual([undefined, 'ledger'])
+    expect(shares[0]!.textContent).toContain('from the Assistant’s own cost')
+    expect(shares[1]!.textContent).toContain('by the Limits ledger')
     fireEvent.click(within(usage).getByRole('button', { name: 'This week' }))
     expect(usage.textContent).toContain('244.6k')
     expect(usage.textContent).toContain('Jira checks')

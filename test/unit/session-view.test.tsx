@@ -7,6 +7,7 @@ import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { LedgerView } from '../../src/shared/ipc/ledger'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 import { foldTranscript } from '../../src/renderer/session/fold'
@@ -18,6 +19,7 @@ import { collectRailBlocks, type RailBlockProps } from '../../src/renderer/sessi
 import { collectComposerItems } from '../../src/renderer/session/composer/index'
 import type { OutgoingMessage } from '../../src/renderer/session/MessageInput'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
+import { ledgerRow, ledgerView, NO_ESTIMATE } from './ledger-view'
 
 type Result = Extract<AgentEvent, { type: 'result' }>
 
@@ -754,6 +756,44 @@ describe('composer: pickers and queue (ticket 19)', () => {
   })
 })
 
+describe('the field «Week» in the header (worfy-limits-ledger ticket 10)', () => {
+  async function mountWith(ledger: LedgerView, over: Partial<OrchestratorView> = {}) {
+    answers['ledger.read'] = () => ledger
+    answers['orchestrator.view'] = () => ({ view: view(over) })
+    const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+    render(<SessionPanel projectId="alpha" projectName="alpha" nodeId="orch" blocks={[]} />)
+    await screen.findByText('claude-opus-5-5')
+  }
+
+  it('names the share of the week, not a price: «≈» and the share, the dollars in its tooltip «API-equivalent»', async () => {
+    await mountWith(ledgerView('alpha', { sessions: [ledgerRow('sdk-1', 900_000, 0.1, 0.9)] }), { sessionId: 'sdk-1' })
+    await vi.waitFor(() => expect(screen.getByTestId('session-cost').textContent).toBe('≈1.5%'))
+    const field = screen.getByTestId('session-cost').parentElement!
+    expect(within(field).getByText('Week')).toBeTruthy()
+    expect(within(field).queryByText('Cost')).toBeNull()
+    expect(field.title).toContain('≈1.5% of the week')
+    expect(field.title).toContain('$0.0125 API-equivalent')
+  })
+
+  it('shows the tokens without an estimate', async () => {
+    await mountWith(ledgerView('alpha', { sessions: [ledgerRow('sdk-1', 900_000, 0.1, 0.9)], calibration: NO_ESTIMATE }), { sessionId: 'sdk-1' })
+    await vi.waitFor(() => expect(screen.getByTestId('session-cost').textContent).toBe('900K tokens'))
+  })
+
+  it('a Codex Session: tokens only, no share of the week, no «≈0%», no dollars', async () => {
+    await mountWith(ledgerView('alpha', { sessions: [ledgerRow('thr-1', 900_000, 0, 0.9)] }), { sessionId: 'thr-1', vendor: 'codex', costUsd: 0 })
+    await vi.waitFor(() => expect(screen.getByTestId('session-cost').textContent).toBe('900K tokens'))
+    expect(screen.getByTestId('session-cost').parentElement!.title).not.toMatch(/≈|\$|API-equivalent/u)
+  })
+
+  it('a Codex Session the ledger has not counted yet: no dollars and no share of the week, whatever its cost', async () => {
+    await mountWith(ledgerView('alpha', {}), { sessionId: 'thr-2', vendor: 'codex', costUsd: 0.0125 })
+    await vi.waitFor(() => expect(screen.getByTestId('session-cost').parentElement!.title).toBe('This Session’s tokens\nNo response of this Session counted yet'))
+    expect(screen.getByTestId('session-cost').textContent).toBe('—')
+    expect(screen.getByTestId('session-cost').parentElement!.title).not.toMatch(/\$|of the week/u)
+  })
+})
+
 describe('SessionPanel', () => {
   /** `fakeClock`: the test runs on vitest's fake timers, which Testing Library's findBy* never lets run, so the wait is vi.waitFor's. */
   async function mountPanel(blocks: Record<string, unknown> = {}, { fakeClock = false }: { fakeClock?: boolean } = {}) {
@@ -768,7 +808,9 @@ describe('SessionPanel', () => {
 
   it('shows the header facts, sends a message as a prompt row, and draws the answer and the cost', async () => {
     await mountPanel()
-    expect(screen.getByTestId('session-cost').textContent).toBe('$0.0125')
+    // No ledger answer: no share yet; the Orchestrator's CostCounter is in the tooltip as API dollars.
+    expect(screen.getByTestId('session-cost').textContent).toBe('—')
+    expect(screen.getByTestId('session-cost').parentElement!.title).toContain('$0.0125 API-equivalent')
     expect(screen.queryByTestId('session-rail')).toBeNull()
     const field = screen.getByRole('textbox', { name: 'Message Orchestrator' })
     fireEvent.change(field, { target: { value: 'ответь блоком состояния' } })
@@ -1132,7 +1174,7 @@ describe('SessionPanel', () => {
       await mountKind('product')
       const header = screen.getByRole('banner')
       for (const testId of ['session-model', 'session-effort', 'session-permissions', 'session-cost', 'session-hide-tools']) expect(within(header).queryByTestId(testId), testId).toBeNull()
-      for (const label of ['Model', 'Effort', 'Permissions', 'Cost']) expect(within(header).queryByText(label), label).toBeNull()
+      for (const label of ['Model', 'Effort', 'Permissions', 'Week']) expect(within(header).queryByText(label), label).toBeNull()
       expect(within(header).getByTestId('session-vendor').textContent).toBe('Claude Code')
       expect(within(header).getByTestId('session-state').textContent).toBe('idle')
       await vi.waitFor(() => expect(within(header).getByTestId('product-session-accepted')).toBeTruthy())

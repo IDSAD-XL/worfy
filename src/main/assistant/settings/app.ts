@@ -4,13 +4,12 @@
 import type { CheckKind } from '../../../shared/assistant/schedule/settings'
 import type { AssistantSettingsView, CheckNowRefusal } from '../../../shared/assistant/settings-view'
 import type { DutyChoice } from '../duties/duties'
-import { appLimits } from '../../agent/limits'
 import { projectStore } from '../../projects/store'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
 import { checkScheduler } from '../schedule/app'
 import { appAssistant } from '../session/app'
-import { appAssistantWindow } from '../window/app'
+import { appAssistantWindow, assistantShares } from '../window/app'
 import { assistantSettingsView, checkDutyProjects } from './panel'
 
 /** What Settings → Assistant reads and changes in main; the IPC handlers (src/main/ipc/assistant.ts) call it. */
@@ -39,7 +38,7 @@ export function appAssistantSettings(): AssistantSettingsPanel {
         projects: () => projectStore().list(),
         checks: checkScheduler(),
         usage: () => ledger.summary(),
-        shares: () => ledger.limitsShare(appLimits().snapshot()),
+        shares: assistantShares,
         wakesToday: () => ledger.automaticWakesToday(),
       })
     },
