@@ -30,9 +30,10 @@ window's share the estimate is counted from: `estimate from tokens at this windo
 appear only in tooltips, marked `API-equivalent` (`$25.00 API-equivalent`): they are the unit the ledger weighs in, not
 what the subscription costs.
 
-There is no estimate while the window's share or its reset is unknown, while the week is used less than 5 %, or while no
-response of this Machine weighs anything since the window began. Then the screens show tokens and `not enough data yet`,
-and say why: for example `the week is at 2%`. The first hours after the window resets usually look like this.
+There is no estimate while the window's share or its reset is unknown, or the share was read outside its window (after it
+reset), while the week is used less than 5 %, or while no response of this Machine weighs anything since the window
+began. Then the screens show tokens and `not enough data yet`, and say why: for example `the week is at 2%`. The first
+hours after the window resets usually look like this.
 
 #### The slices
 
@@ -129,7 +130,7 @@ then the Binding of its Session or Subagent on the Canvas. Otherwise it is **No 
 
 **Rounds.** In a run, attempt 1 of a Ticket is the first pass, and attempt 2 or later is rework. Its cause is the run's
 own word (`narrow-round`, `ticket-continued`, `session-error`), else the outcome of the attempt it repeats (`rejected`,
-`stopped`, `failed`). Outside a run, an implementer of a Ticket is rework, `rejected`, when a Subagent of the same Ticket
+`stopped`, `failed`), else `retry`. Outside a run, an implementer of a Ticket is rework, `rejected`, when a Subagent of the same Ticket
 ended REJECTED before it began. Other roles outside a run are Not by round.
 
 **After a Limits wait in a run.** The run's journal marks the wait for the Limits and the resume. A loss counts as after a
@@ -137,9 +138,10 @@ Limits wait only in a conversation of a Session that took one of the run's Waves
 same pause counts as a pause.
 
 **Before a cache loss.** The lines in the Session view take k and the Session's last response from the ledger and count in
-the window: the context re-read at the new model's cache-write weight against its cache-read weight. What a new
-Orchestrator Session starts with is the context of the first response of the Orchestrator's latest Session, else of the
-Project's latest Session.
+the window: k times the whole context at the cache-write weight of the model that will read it (the new model after a
+switch). That is the full re-write of the context, unlike the cost of a loss, which counts only the write less the read.
+What a new Orchestrator Session starts with is the context of the first response of the Orchestrator's latest Session,
+else of the Project's latest Session.
 
 **Not the Epic forecast.** The Epic forecast of [Run planning](run-planning.md) estimates the share of Waves still to
 come from the growth of the week's share over past Waves. The ledger is another calibration, of work already done, and
