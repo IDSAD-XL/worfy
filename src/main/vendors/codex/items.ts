@@ -22,9 +22,10 @@
 //   gives one (`responseTooManyFailedAttempts:429`): turnFailureKind reads both (worfy-retry ticket 08);
 // - `thread/tokenUsage/updated` → `context`; and, for a turn that started while worfy listened, the counts of
 //   its latest model request as a UsageRecord of Vendor `codex`, given to the context's onUsage
-//   (worfy-limits-ledger ticket 06) — also for a Subagent's thread, through follow(). Right after
-//   `thread/resume` Codex tells the usage of an older turn again (codex-messages/resume.jsonl:10): no
-//   new response, so no record;
+//   (worfy-limits-ledger ticket 06) — also for a Subagent's thread, through follow(), with the model its
+//   `subAgentActivity` item named. Right after `thread/resume` Codex tells the usage of an older turn again
+//   (codex-messages/resume.jsonl:10), and a compaction tells one without counts (compact.jsonl:5): neither
+//   is a new response, so neither gives a record;
 // - a completed `contextCompaction` (Codex compacted the thread) → `notice` "Context compacted"
 //   (worfy-continuity ticket 12);
 // - a notification or an item of a kind worfy does not know → `unknown`, named by its method or
@@ -229,6 +230,8 @@ export class CodexItems {
   private readonly runningHooks = new Set<string>()
   /** The turns of this thread and its Subagents' that started while worfy listened: only their usage is a new response. */
   private readonly startedTurns = new Set<string>()
+  /** The model of each Subagent's thread: resolved (`subAgentActivity`), else asked for by its spawn. */
+  private readonly subagentModels = new Map<string, { model: string; resolved: boolean }>()
 
   constructor(private readonly context: CodexTurnContext) {}
 
@@ -249,12 +252,17 @@ export class CodexItems {
    */
   follow(notification: ServerNotification): void {
     if (notification.method === 'turn/started') this.startedTurns.add(notification.params.turn.id)
-    if (notification.method === 'thread/tokenUsage/updated') this.usage(notification.params, notification.params.threadId, '')
+    if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
+    if (notification.method === 'thread/tokenUsage/updated') {
+      const thread = notification.params.threadId
+      this.usage(notification.params, thread, this.subagentModels.get(thread)?.model ?? this.context.model())
+    }
     if (notification.method === 'item/started' && toolUse(notification.params.item) !== null) this.started.set(notification.params.item.id, notification.params.item)
     if (notification.method === 'item/completed') this.started.delete(notification.params.item.id)
   }
 
   take(notification: ServerNotification): AgentEvent[] {
+    if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
     switch (notification.method) {
       case 'turn/started':
         this.startedTurns.add(notification.params.turn.id)
@@ -296,12 +304,14 @@ export class CodexItems {
    * thread itself. Codex's `inputTokens` holds the whole prompt — `totalTokens` is `inputTokens` plus
    * `outputTokens` in every live recording — so `input` is what neither the cache read nor the cache write
    * holds. The id is the thread's with its running total, which every response raises: the same response
-   * told twice keeps one id, and mergeById counts it once. A Subagent's notification names no model ('').
+   * told twice keeps one id, and mergeById counts it once. A usage without counts (a compaction) is no
+   * request of the model and gives none.
    */
   private usage(params: ThreadTokenUsageUpdatedNotification, subagent: string | null, model: string): void {
     if (this.context.onUsage === undefined || !this.startedTurns.has(params.turnId)) return
     const { last, total } = params.tokenUsage
     const write = last.cacheWriteInputTokens ?? 0
+    if (last.inputTokens + last.cachedInputTokens + write + last.outputTokens === 0) return
     this.context.onUsage({
       vendor: 'codex',
       session: this.context.threadId(),
@@ -318,6 +328,20 @@ export class CodexItems {
       compacted: false,
       limitsRefused: false,
     })
+  }
+
+  /**
+   * Keeps the model a Subagent runs: the one a `subAgentActivity` resolved (subagent.jsonl:48), else the one
+   * its spawn asked for until then. A Subagent's own notifications never name it; with neither known, its
+   * usage takes the parent's model.
+   */
+  private rememberModel(item: ThreadItem): void {
+    if (item.type === 'subAgentActivity' && typeof item.model === 'string' && item.model !== '') {
+      this.subagentModels.set(item.agentThreadId, { model: item.model, resolved: true })
+      return
+    }
+    if (item.type !== 'collabAgentToolCall' || item.tool !== 'spawnAgent' || typeof item.model !== 'string' || item.model === '') return
+    for (const thread of item.receiverThreadIds) if (this.subagentModels.get(thread)?.resolved !== true) this.subagentModels.set(thread, { model: item.model, resolved: false })
   }
 
   private init(): AgentEvent {

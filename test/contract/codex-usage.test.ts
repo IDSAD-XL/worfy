@@ -3,7 +3,9 @@
 // - live: every `thread/tokenUsage/updated` of a turn that started in the Session is one model response, a
 //   UsageRecord of Vendor `codex` with its cache counters (src/main/vendors/codex/items.ts); the usage Codex
 //   replays for an older turn right after `thread/resume` (test/fixtures/codex-messages/resume.jsonl:10) is no
-//   new response and gives none; a Subagent's thread gives the record of that Subagent;
+//   new response and gives none, and neither does a usage without counts (a compaction,
+//   codex-messages/compact.jsonl:5); a Subagent's thread gives the record of that Subagent, with the model its
+//   `subAgentActivity` item names (codex-messages/subagent.jsonl:48);
 // - history: `usage(id)` of the Codex history part asks `account/usage/read` with the thread and sums its
 //   groups per model and for the thread (src/main/vendors/codex/history.ts); a count Codex gives as null is
 //   unknown (null), never zero, and the credit estimates go nowhere.
@@ -77,7 +79,7 @@ function fake(script: string) {
 const exited = (child: ChildProcess): Promise<void> => (hasExited(child) ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve())))
 
 describe('the live counts of a Codex turn (thread/tokenUsage/updated)', () => {
-  it('gives one record per model response of a started turn, with its cache counters; the replay after a resume gives none', async () => {
+  it('gives one record per model response of a started turn, with its cache counters; the replay after a resume and a usage without counts give none', async () => {
     const at = fake('usage-turn')
     const records: CodexUsageRecord[] = []
     const items = new CodexItems({ threadId: () => 'thr_fake_1', cwd: () => '/fake/project', version: () => '0.166.0', model: () => 'gpt-5.5-codex', preset: () => 'default', onUsage: (record) => records.push(record) })
@@ -107,16 +109,16 @@ describe('the live counts of a Codex turn (thread/tokenUsage/updated)', () => {
     expect(records).toEqual([
       // inputTokens holds the whole prompt (totalTokens = inputTokens + outputTokens in the recordings): the uncached part is what the cache did not give.
       { ...base, subagent: null, id: 'thr_fake_1:41360', model: 'gpt-5.5-codex', input: 9_500, output: 120, cacheRead: 30_000, write5m: 500 },
-      // A Subagent's thread names no model in its notifications.
-      { ...base, subagent: 'thr_sub_1', id: 'thr_sub_1:5030', model: '', input: 904, output: 30, cacheRead: 4_096, write5m: 0 },
+      // The Subagent's model is the one its subAgentActivity item named.
+      { ...base, subagent: 'thr_sub_1', id: 'thr_sub_1:5030', model: 'gpt-5.4-mini', input: 904, output: 30, cacheRead: 4_096, write5m: 0 },
       { ...base, subagent: null, id: 'thr_fake_1:82440', model: 'gpt-5.5-codex', input: 1_000, output: 80, cacheRead: 40_000, write5m: 0 },
     ])
     for (const record of records) {
       expect(record.ts).toBeGreaterThanOrEqual(before)
       expect(record.ts).toBeLessThanOrEqual(after)
     }
-    // The `context` event stays as it was: one per notification of the thread, the replay included.
-    expect(contexts).toHaveLength(3)
+    // The `context` event stays as it was: one per notification of the thread, the replay and the one without counts included.
+    expect(contexts).toHaveLength(4)
     expect(contexts[2]).toMatchObject({ totalTokens: 41_080, windowTokens: 272_000 })
   })
 })
@@ -129,10 +131,12 @@ describe('the token counts of a past Codex Session (account/usage/read)', () => 
     const result = await history.usage?.('thr_worfy_1')
     expect(at.sent().filter((message) => message.method === 'account/usage/read').map((message) => message.params)).toEqual([{ threadId: 'thr_worfy_1' }])
     expect(result).toEqual({
-      total: { input: null, output: 855, cacheRead: null },
+      total: { input: null, output: 862, cacheRead: null },
       models: [
         { model: 'gpt-5.5-codex', input: 3_000, output: 800, cacheRead: 38_000 },
         { model: 'gpt-5.4-mini', input: null, output: 50, cacheRead: null },
+        // A negative count is broken, so unknown.
+        { model: 'gpt-5.3-nano', input: null, output: 7, cacheRead: null },
         { model: null, input: 10, output: 5, cacheRead: 0 },
       ],
     })
