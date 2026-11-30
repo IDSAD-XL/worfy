@@ -62,12 +62,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», «Где �
 - [ ] Picker модели и Session после простоя показывают оценку перечитывания; у Orchestrator-а рядом «New Orchestrator
       Session» с оценкой нового старта; строка Auto-continue — та же оценка.
   - evidence: test-run pass · `pnpm test test/unit/pickers-captions.test.tsx test/unit/message-input-cache-line.test.tsx test/unit/continue-countdown.test.tsx test/contract/usage-service.test.ts` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
+  - evidence: test-run pass · `pnpm test test/unit/pickers-captions.test.tsx test/unit/message-input-cache-line.test.tsx test/unit/continue-countdown.test.tsx test/contract/usage-service.test.ts` exit 0 · mac - · d343e17fb
 - [ ] Строки ничего не блокируют.
   - evidence: test-run pass · `pnpm test test/unit/message-input-cache-line.test.tsx test/unit/pickers-captions.test.tsx` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
+  - evidence: test-run pass · `pnpm test test/unit/message-input-cache-line.test.tsx test/unit/pickers-captions.test.tsx` exit 0 · mac - · d343e17fb
 - [ ] Hook-и `SessionStart` и `PostModelSwitch` стоят рядом с `toolUseHooks`; `sdk-compat` держит их поля.
   - evidence: test-run pass · `pnpm test test/unit/claude-cache-hooks.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
+  - evidence: test-run pass · `pnpm test test/unit/claude-cache-hooks.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · d343e17fb
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
+  - evidence: gate pass · `gate fast` exit 0 · mac - · d343e17fb
 
 ## Итог
 
@@ -98,3 +102,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», «Где �
   `test/unit/continue-countdown.test.tsx`, `test/contract/sdk-compat.test.ts`, `test/contract/usage-service.test.ts`) на
   нынешнем коде — 19 красных, exit 1; после — exit 0. e2e — `test/e2e/context-meter.spec.ts`: строка в picker-е модели у
   fake Session; локально не запускался (правило владельца), вердикт — CI.
+- **Второй круг (REJECTED первого круга).** Session на Codex не получает ни одной строки: вес, жизнь cache и `k` здесь
+  Claude (`claude` в `CacheState`, Vendor из вида Orchestrator-а или Session Node). Picker не ставит строку под моделью,
+  на которой Session работает, и при настройке по умолчанию (`runsOn`). Жизнь cache, названная `PostModelSwitch`,
+  держится в store после `result` (`cacheLifetime`); каждый живой `result` отмечает `resultAt`, и `ledger.cache`
+  спрашивается снова; пока жизнь не известна, строка по часам не появляется, а доля недели не показывается. Contract
+  test канала держит ответ Subagent-а после последнего ответа Session. На каждую правку — mutant, все красные.
