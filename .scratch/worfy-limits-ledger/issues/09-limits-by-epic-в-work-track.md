@@ -1,7 +1,7 @@
 # 09: «Limits by Epic» в Work track
 
 Type: task
-Status: claimed 2026-11-30T14:08Z
+Status: done 2026-11-30T15:22Z
 PR: #2440
 Branch: worfy-limits-ledger/09
 Blocked by: 07
@@ -49,13 +49,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», «Где �
 - [ ] Work track показывает «Limits by Epic» и итог периода рядом с «Hours by Epic».
   - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 · mac - · 8ca4281a189fc9e5f0010a5e4e19c7acf6acacdb
   - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 · mac - · 37f7c8610e888ecb40db6183ac20144415403393
+  - evidence: review pass · PR #2440 · - - · cfa207f8ab74194c42a8cc0f98b7fa85475517ff
 - [ ] Панель периода — вкладки Tickets, Roles, Rounds, Models, Vendors, Cache losses; панель Span-а — token-ы, доля
       чтения из cache и оценка.
   - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 · mac - · 8ca4281a189fc9e5f0010a5e4e19c7acf6acacdb
   - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx test/unit/usage-cache-loss.test.ts` exit 0 · mac - · 37f7c8610e888ecb40db6183ac20144415403393
+  - evidence: review pass · PR #2440 · - - · cfa207f8ab74194c42a8cc0f98b7fa85475517ff
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 8ca4281a189fc9e5f0010a5e4e19c7acf6acacdb
   - evidence: gate pass · `gate fast` exit 0 · mac - · 37f7c8610e888ecb40db6183ac20144415403393
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46445627656/job/141951591923 · ci - · cfa207f8ab74194c42a8cc0f98b7fa85475517ff
 
 ## Итог
 
