@@ -165,3 +165,25 @@ Code: `src/main/usage/other-projects.ts:107-134` · key lines: 110, 115, 119, 12
    - Ответ: `cwd` нужен только в папках с именем, как у корня Project-а (`mayBeOwn`); недоступный файл даёт `null`, и
      его ошибка с путём дальше не идёт.
    - Строки: `src/main/usage/other-projects.ts:115`, `src/main/usage/other-projects.ts:132`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none.
+> Noted: three test gaps (low): the default per-root cache of the other-folders reader (`src/main/usage/other-projects.ts:58`) — every test passes its own cache, so a mutant with one shared cache survives; each half of `API_ERROR` (`src/main/usage/transcript-responses.ts:59`) alone covers the one tested text, so dropping either half survives; the copy in `oneList` (`:143`) is still untested (from round 1).
+> Dismissed: none.
+> Checked: the three meds of round 1 are fixed — (a) an unreadable file or folder of another Project is skipped and its error with the path never leaves the module (`other-projects.ts:109-116`, `:119`; a `chmod 000` test, skipped on win32), other folders still count, no other throw/log/reject path carries a path; (b) `compacted` survives a `<synthetic>` Limits refusal (`transcript-responses.ts:103`): summary → refusal → a real response with a cache write is classed `compaction` by `src/shared/usage/cache-loss.ts` on origin/main; (c) the 429 "not your usage limit · Rate limited" and `API Error: 429 {…rate_limit_error…}` give no `limitsRefused`, the real refusal texts ("You've hit your limit · resets 5pm", weekly limit, "Claude AI usage limit reached|…", "5-hour limit reached ∙ resets 3am") still do (`:59`, `:69`). The lows of round 1 are done (cwd kept only for may-be-own folders, merge across Session and Subagent files, per-record period filters, one cache per Project root). 98 tests in 7 files exit 0, lint and typecheck exit 0; 11 of 14 mutants killed.
+> Review depth: medium — narrow round 2
+> Review tokens: 79960
+
+Code: `src/main/usage/other-projects.ts:58-58` · key lines: 58
+
+```ts
+export function otherProjectsCache(root: string): TranscriptCache {
+```
+
+Code: `src/main/usage/transcript-responses.ts:59-59` · key lines: 59
+
+```ts
+const API_ERROR = /^\s*API Error:|not your usage limit/iu
+```

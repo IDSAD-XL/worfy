@@ -1,7 +1,8 @@
 # 05: Readers Claude: числа ответов без текста
 
 Type: task
-Status: claimed 2026-11-30T09:03Z
+Status: done 2026-11-30T10:25Z
+PR: #2430
 Branch: worfy-limits-ledger/05
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решения по реализации» («Readers оставляют числа и отметки, текст —
@@ -62,11 +63,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решения по реал
 - [ ] Readers Work track и Flight Recorder отдают `UsageRecord` с `id`, `model`, числами `usage` и отметками
       `compacted` и `limitsRefused`; текст ходов не проходит (contract test-ы).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/work-track-transcripts.test.ts test/contract/flight-recorder-transcripts.test.ts` exit 0 · mac - · 99e31100e
+  - evidence: review pass · PR #2430 · - - · f14c5a1a54e9d154dcd80c838916485125737cc2
 - [ ] Проход по другим папкам отдаёт только числа, время, модель и Session; имён папок нет (contract test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/usage-other-projects.test.ts` exit 0 · mac - · 99e31100e
+  - evidence: review pass · PR #2430 · - - · f14c5a1a54e9d154dcd80c838916485125737cc2
 - [ ] Contract test-ы readers зелёные на Windows runner-е.
+  - evidence: review pass · PR #2430 · - - · f14c5a1a54e9d154dcd80c838916485125737cc2
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR; Windows verdict — в «Итог».
   - evidence: gate pass · `gate fast` exit 0 · mac - · 99e31100e
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46396712186/job/141778334455 · ci - · f14c5a1a54e9d154dcd80c838916485125737cc2
 
 ## Итог
 
