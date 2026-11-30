@@ -206,18 +206,26 @@ function scriptCases(path, scripts, names, byFile, seen = new Set()) {
 /**
  * The cases a change of the map from `previous` to `coverage` chooses: a case of `names` whose entry
  * under `cases` is new or lists other files, and the cases an entry of `scripts` that is new or leads
- * elsewhere now leads to. A removed entry and a changed reason of `uncovered` choose nothing: a PR that
- * adds a case runs that case, not every case of the set (worfy-harness-eval 14).
+ * elsewhere now leads to and did not lead to before. A removed entry and a changed reason of `uncovered`
+ * choose nothing: a PR that adds a case runs that case, not every case of the set (worfy-harness-eval 14),
+ * also when it adds the case to the entry of a script that already leads to others: those ran with that
+ * script before, and the map tells nothing new about them (worfy-harness-eval 15).
  */
 function mapChanges(previous, coverage, names, byFile) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-  const before = (part) => (isObject(previous[part]) ? previous[part] : {})
+  const before = (part) => Object.fromEntries(Object.entries(isObject(previous[part]) ? previous[part] : {}).filter(([, value]) => Array.isArray(value)))
   const cases = Object.entries(coverage.cases ?? {})
     .filter(([name, files]) => names.includes(name) && !same(files, before('cases')[name]))
     .map(([name]) => name)
+  const oldByFile = new Map()
+  for (const [name, files] of Object.entries(before('cases'))) {
+    for (const file of files) oldByFile.set(file, [...(oldByFile.get(file) ?? []), name])
+  }
   const scripts = coverage.scripts ?? {}
   for (const [path, leads] of Object.entries(scripts)) {
-    if (!same(leads, before('scripts')[path])) cases.push(...scriptCases(path, scripts, names, byFile))
+    if (same(leads, before('scripts')[path])) continue
+    const old = new Set(scriptCases(path, before('scripts'), names, oldByFile))
+    cases.push(...scriptCases(path, scripts, names, byFile).filter((name) => !old.has(name)))
   }
   return cases
 }
