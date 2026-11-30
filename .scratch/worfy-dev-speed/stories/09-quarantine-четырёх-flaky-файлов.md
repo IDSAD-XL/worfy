@@ -39,7 +39,7 @@ Code: `test/e2e/helpers.ts:383-386` · key lines: 385, 386
 
 ## 3. artifactsToSave — чистое решение «что сохранить»
 
-Code: `test/e2e/end-app.ts:37-39` · key lines: 38
+Code: `test/e2e/end-app.ts:40-42` · key lines: 41
 
 ```ts
 export function artifactsToSave(state: { windowGone: boolean; exited: boolean; tracing: boolean }): ArtifactsToSave {
@@ -50,9 +50,9 @@ export function artifactsToSave(state: { windowGone: boolean; exited: boolean; t
 - Что делает: screenshot — только у живого app с окном; trace — только у живого app и только если launch его
   запускал.
 - Почему здесь: review PR #2451 (round 1) потребовал вынести решение из `close()` в чистую функцию рядом с
-  `hasExited`, чтобы проверить его контрактным test-ом. Почему screenshot на Windows не смотрит на pid самого app:
-  когда закрывается cmd.exe, Playwright освобождает `ElectronApplication` вместе с context, и screenshot уже не
-  снять. Это записано в «Итог» Ticket-а.
+  `hasExited`, чтобы проверить его контрактным test-ом. На Windows screenshot не смотрит на pid самого app: это
+  осознанная уступка, записанная в «Итог» Ticket-а. Если Electron переживёт cmd.exe, окно может быть ещё живым, но
+  screenshot его не будет сделан.
 - Без него: guard в `close()` нечем проверить. Если убрать `!state.exited`, ни один быстрый test не покраснеет.
 - Требование: [Готово, когда, п. 2](../issues/09-quarantine-четырёх-flaky-файлов.md#готово-когда)
 - Риски и пробелы test-ов: mutant-ы, которые не учитывают `exited` для обоих полей, только для screenshot или только

@@ -222,10 +222,15 @@ temp-папки» снята: кроме своей папки artifacts, Playwr
   запускали, не останавливается; плюс случай с настоящим `endApp`. Mutant-ы, каждый в копии файла (после прогона
   файл восстановлен из копии): `exited` не учитывается вовсе — exit 1, 2 failed; не учитывается только для
   screenshot — exit 1, 1 failed; только для trace — exit 1, 2 failed.
-- Windows (`child` — это cmd.exe над app): screenshot по живому pid app не делал. Это ничего не даёт. Когда
-  закрывается процесс, который запустил Playwright (на Windows — cmd.exe), Playwright шлёт `close` своему
-  `ElectronApplication` и освобождает его вместе с context (`playwright-core` 1.63, `coreBundle.js:44302` и
-  `:55563-55566`). После этого screenshot окна через Playwright не снять, даже если Electron ещё жив. Поэтому и
-  для screenshot решает только `hasExited(child)`.
+- Windows (`child` — это cmd.exe над app): screenshot по живому pid app не делал, это осознанная уступка. Довод
+  round 1 («Playwright освобождает context вместе с app, и screenshot не снять») был неверен, review round 2 его
+  поправил. Выход cmd.exe освобождает только dispatcher `ElectronApplication`
+  (`playwright-core` 1.63, `coreBundle.js:44302`, `:55563-55566`). Родитель dispatcher-а context — scope
+  (`:55557`), страница — потомок context, а CDP-соединение живёт, пока жив Electron. Значит, если Electron
+  переживёт cmd.exe (kill его не задел), окно может быть живым, а screenshot его всё равно не будет сделан: для
+  screenshot и trace решает один выход `hasExited(child)`. Trace там тоже уже удалён: папка artifacts уходит вместе
+  с cmd.exe. Такой app и так покажет проверка самого kill: `endApp` отклоняется, если процесс app пережил SIGKILL.
+  Связывать screenshot с pid app на win32 не стал: понадобились бы ожидание pid внутри `close()`, ветка по
+  платформе и свой test ради редкого случая.
 
 Log-ов на разбор в PR 3: 1 log job-а (141167253913) и 2 артефакта run-а 45751645917 из разрешённых 30.
