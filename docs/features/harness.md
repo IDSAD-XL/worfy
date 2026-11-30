@@ -580,5 +580,7 @@ at the lower of `--max-cost-usd` and 100 USD. The runner scores nothing itself: 
 folder of every run goes to `scripts/eval-outcome-score.mjs`, whose hidden tests and graders are never mounted into a
 container. Before anything is published (`--publish <dir>`) it searches the raw results for the token and the key and
 their forms; a find publishes nothing and names the file. The publication leaves out the login state Claude Code keeps
-in each run's HOME (`.claude.json` with the account's e-mail, and `.claude/`). `--dry-run` prints the plan, the flags of each branch, who pays
+in each run's HOME (`.claude.json` with the account's e-mail, and `.claude/`), writes the results folder as `.` and the
+repository as `<repo>` in the runner's and the scorer's JSON files, and is refused when any file to publish names a home
+folder, a machine name or a word of the personal deny list of the Harness hooks. `--dry-run` prints the plan, the flags of each branch, who pays
 with the secret hidden and the weekly share, without a model call or a container.

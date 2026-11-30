@@ -155,10 +155,17 @@ GH_TOKEN); «Решения по реализации» («Runner пилота»
   ничего не копирует. `--scan <папка>` — тот же поиск отдельно.
 - Личные данные при публикации (ревью, раунд 1): `--publish` не копирует состояние Claude Code в HOME каждого run-а —
   `.claude.json` (аккаунт входа, в нём e-mail), его копии `.claude.json*` и папку `.claude/` (своя копия transcript-а,
-  настройки, кэши); опубликованный transcript — `out/trace.jsonl`. Выбран этот путь, а не правила
-  `harness/lib/privacy.cjs`: в trace-ах всегда есть UUID (`session_id`), а в репозиториях задач — настоящие e-mail-ы
-  авторов из git; по этим правилам публикация отказывала бы почти всегда. Test подкладывает `.claude.json` с e-mail и
+  настройки, кэши); опубликованный transcript — `out/trace.jsonl`. Test подкладывает `.claude.json` с e-mail и
   проверяет, что в опубликованной папке e-mail-а нет нигде.
+- Пути и личные данные при публикации (ревью, раунд 2). Runner пишет пути относительно папки результатов: `tracePath`
+  в `aggregate-result.json`, при этом scorer работает в этой папке; `plan` и `outcome` в `pilot.json`; путь к логу в
+  причинах `record.json`. В JSON-файлах runner-а и scorer-а при публикации папка результатов становится `.`, а
+  репозиторий — `<repo>`: `outcome.json` scorer-а пишет aggregate и judge абсолютными путями, а
+  `eval-outcome-lib.mjs` не менялся. Перед `--publish` каждый файл в опубликованном виде проверяется правилами
+  `home-path`, `host` и `deny` из `harness/lib/privacy.cjs`, со списком `deny` hook-ов (`personal(<папка состояния
+  Harness>)`) и `os.hostname()`. Находка — exit 4, файл и правило в stderr, значение не печатается, ничего не
+  публикуется. Правила `uuid` и `email` не берутся: в trace-ах всегда есть UUID (`session_id`), а в git-истории
+  репозиториев задач — e-mail-ы авторов.
 - Вопрос к Ticket-у 10: run-ы со статусами `timeout` и `error` доходят до scorer-а с полем `error`, и
   `scripts/eval-outcome-lib.mjs:1010` выкидывает их из счёта, а не считает провалом. Spec освобождает от счёта только
   run-ы, оборванные лимитом. Решить в Ticket-е 10: считать ли timeout и error провалом ветки; здесь

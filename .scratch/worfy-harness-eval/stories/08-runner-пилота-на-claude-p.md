@@ -82,7 +82,7 @@ export function containerCliEnv(env, login) {
 
 ## 4. Стоп у лимитов до run-а
 
-Code: `scripts/eval-pilot.mjs:462-476` · key lines: 464, 469, 473
+Code: `scripts/eval-pilot.mjs:464-478` · key lines: 466, 471, 475
 
 ```js
     if (billing === 'subscription') {
@@ -111,14 +111,14 @@ Code: `scripts/eval-pilot.mjs:462-476` · key lines: 464, 469, 473
 
 ## 5. Что считается: лимит и сломанная установка — повтор, другая модель — не в счёт
 
-Code: `scripts/eval-pilot.mjs:422-428` · key lines: 423, 426, 427
+Code: `scripts/eval-pilot.mjs:424-430` · key lines: 425, 428, 429
 
 ```js
   if (signal) [status, reason] = ['stopped', `stopped by ${signal}`]
   else if (limits.refused) [status, reason] = ['limit', 'refused by a usage limit: not a failure, runs again on --resume']
   // No answer of a model at all — claude missing in the image, a refused login, an empty trace — is a
   // broken setup, not a run on another model: it stops the runner and runs again on --resume.
-  else if (!status && models.length === 0) [status, reason] = ['infra', `no answer of the model (claude exit ${record.claude_exit ?? 'none'}; ${errFile})`]
+  else if (!status && models.length === 0) [status, reason] = ['infra', `no answer of the model (claude exit ${record.claude_exit ?? 'none'}; ${relative(resultsDir, errFile)})`]
   else if (!status && !onlyModel(models, plan.model)) [status, reason] = ['excluded', `the run's model is ${models.join(', ') || 'unknown'}, not ${plan.model}: not counted`]
   else if (!status && !events.some((e) => e.type === 'result')) [status, reason] = ['error', 'the run left no result event']
 ```
@@ -137,13 +137,13 @@ Code: `scripts/eval-pilot.mjs:422-428` · key lines: 423, 426, 427
 
 ## 6. Подсчёт — только scorer
 
-Code: `scripts/eval-pilot.mjs:519-522` · key lines: 521, 522
+Code: `scripts/eval-pilot.mjs:523-526` · key lines: 525, 526
 
 ```js
 let failed = false
 if (finished && options.score) {
   writeAggregate()
-  const scored = spawnSync(process.execPath, [SCORER, resultsDir, '--hidden-dir', TASKS_DIR], { env: cleanEnv(), stdio: ['ignore', 'inherit', 'inherit'] })
+  const scored = spawnSync(process.execPath, [SCORER, resultsDir, '--hidden-dir', TASKS_DIR], { cwd: resultsDir, env: cleanEnv(), stdio: ['ignore', 'inherit', 'inherit'] })
 ```
 
 - Что делает: пишет `aggregate-result.json` в форме `claude plugin eval` и отдаёт папку результатов
@@ -187,13 +187,45 @@ export function scanSecrets(dir, values) {
 - Требование: [Готово, когда](../issues/08-runner-пилота-на-claude-p.md#готово-когда)
 - Риски и пробелы test-ов: token в другой кодировке (base64, URL-кодирование) не находится.
 
-## 8. Как проверено
+## 8. Публикация без личных данных и путей этой машины
+
+Code: `scripts/eval-pilot.mjs:553-562` · key lines: 554, 556, 558, 561
+
+```js
+  const privacy = createRequire(import.meta.url)(join(REPO, 'harness', 'lib', 'privacy.cjs'))
+  const personalOptions = { hostname: hostname(), deny: privacy.personal(harnessState()).deny }
+  const files = publishedFiles(resultsDir)
+  const personal = files.flatMap((rel) => personalRules(publishedContent(resultsDir, rel, REPO).toString('utf8'), privacy.findings, personalOptions).map((rule) => ({ rel, rule })))
+  for (const { rel, rule } of personal) process.stderr.write(`eval:pilot: personal data: ${join(resultsDir, rel)} holds a ${rule} finding\n`)
+  if (personal.length > 0) stop(EXIT.secret, `${personal.length} personal finding(s) in ${resultsDir}: nothing is published`)
+  for (const rel of files) {
+    mkdirSync(dirname(join(options.publish, rel)), { recursive: true })
+    writeFileSync(join(options.publish, rel), publishedContent(resultsDir, rel, REPO))
+  }
+```
+
+- Что делает: берёт файлы публикации без состояния Claude Code в HOME run-а (`.claude.json*`, `.claude/`). В JSON-файлах
+  runner-а и scorer-а заменяет папку результатов на `.`, а репозиторий — на `<repo>`. Каждый файл в том виде, в каком
+  он будет опубликован, проверяет правилами `home-path`, `host` и `deny` из `harness/lib/privacy.cjs` со списком
+  `deny`, который читают hook-и. Одна находка — exit 4, файл и правило в stderr, значение не печатается, ничего не
+  публикуется.
+- Почему здесь: ревью, раунды 1 и 2: `outcome.json` scorer-а пишет абсолютные пути (aggregate, judge), а папка
+  результатов по умолчанию лежит в репозитории, то есть в домашней папке владельца. Правила `uuid` и `email` не
+  берутся: в trace-ах всегда есть UUID, а в git-истории репозиториев задач — e-mail-ы авторов.
+- Без него: опубликованные файлы несли бы `/Users/<имя>/…`, имя машины или слово из личного списка.
+- Требование: [Что строить](../issues/08-runner-пилота-на-claude-p.md#что-строить)
+- Риски и пробелы test-ов: правило `host` может сработать на чужом `*.local` в файлах задачи. Тогда публикация
+  отказывает, и файл называется: решать человеку.
+
+## 9. Как проверено
 
 - `pnpm test test/contract/eval-pilot.test.ts -t 'no GH_TOKEN'` без runner-а — exit 1, с runner-ом — exit 0.
 - `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` — exit 0.
 - `pnpm lint` — exit 0, `pnpm typecheck` — exit 0, gate fast — exit 0.
 - Ревью, раунд 1: mutant-ы `pending = plan.runs`, без проверки потолка, без `Math.min` со 100 USD и при `--resume`, без
   правила `infra` и без фильтра публикации `.claude.json` — каждый даёт exit 1 в `test/contract/eval-pilot.test.ts`.
+- Ревью, раунд 2: test-ы путей и отказа публикации красные до правки (3 из 24, exit 1). Mutant-ы «публиковать
+  несмотря на находку» и «не заменять папку результатов» — каждый даёт exit 1.
 
 ## Проверить себя
 
@@ -204,4 +236,4 @@ export function scanSecrets(dir, values) {
 2. Почему run, где ответили только сообщения `<synthetic>`, не считается run-ом на другой модели?
    - Ответ: `<synthetic>` пишет сам Claude Code при ошибке API; модель не ответила, значит сломана установка, и run
      повторяется на `--resume`, а run на другой модели закончен и хранится, но в счёт не идёт.
-   - Строки: `scripts/eval-pilot.mjs:423-427`
+   - Строки: `scripts/eval-pilot.mjs:425-429`
