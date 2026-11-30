@@ -649,9 +649,9 @@ describe('agent-cost --calibrate on the calibrate fixture', () => {
   })
 
   it('takes the data folder from WORFY_DATA_DIR, else the packaged app folder of the platform', () => {
-    expect(dataFolder({ WORFY_DATA_DIR: CALIBRATE_ENV.WORFY_DATA_DIR }, '/home/u', 'darwin')).toBe(CALIBRATE_ENV.WORFY_DATA_DIR)
-    expect(dataFolder({}, '/Users/someone', 'darwin')).toBe('/Users/someone/Library/Application Support/worfy')
-    expect(dataFolder({ APPDATA: 'C:\\Users\\u\\AppData\\Roaming' }, 'C:\\Users\\u', 'win32')).toBe('C:\\Users\\u\\AppData\\Roaming\\worfy')
-    expect(dataFolder({}, 'C:\\Users\\u', 'win32')).toBe('C:\\Users\\u\\AppData\\Roaming\\worfy')
+    expect(dataFolder({ WORFY_DATA_DIR: CALIBRATE_ENV.WORFY_DATA_DIR }, '/home/owner', 'darwin')).toBe(CALIBRATE_ENV.WORFY_DATA_DIR)
+    expect(dataFolder({}, '/Users/owner', 'darwin')).toBe('/Users/owner/Library/Application Support/worfy')
+    expect(dataFolder({ APPDATA: 'C:\\Users\\owner\\AppData\\Roaming' }, 'C:\\Users\\owner', 'win32')).toBe('C:\\Users\\owner\\AppData\\Roaming\\worfy')
+    expect(dataFolder({}, 'C:\\Users\\owner', 'win32')).toBe('C:\\Users\\owner\\AppData\\Roaming\\worfy')
   })
 })
