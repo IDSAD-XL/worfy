@@ -12,8 +12,9 @@
 // model, so a change of any of the three shows at once.
 import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
-import { bindingWorkflowOf, resolveBinding, type Binding, type BindingTarget, type BindingWorkflow } from '../../shared/binding/resolve'
-import { agentKey, isLaunchBinding, type BindingAgent, type ManualBinding, type SessionBindingSignals } from '../../shared/ipc/bindings'
+import { resolveAgentBindings, type AgentBindingsInput } from '../../shared/binding/agents'
+import { bindingWorkflowOf, type Binding, type BindingTarget } from '../../shared/binding/resolve'
+import { isLaunchBinding, type BindingAgent, type ManualBinding, type SessionBindingSignals } from '../../shared/ipc/bindings'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { invoke, subscribe } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
@@ -206,41 +207,8 @@ export function useSessionSignals(root: string | undefined, sessionIds: readonly
 
 // ── resolving ───────────────────────────────────────────────────────────────
 
-export interface AgentBindingsInput {
-  sessionIds: readonly string[]
-  signals: ReadonlyMap<string, SessionBindingSignals>
-  manual: readonly ManualBinding[]
-  workflow: BindingWorkflow | undefined
-}
-
-/**
- * The Binding of every agent of these Sessions, by agentKey(): each Session, each Subagent that
- * has a transcript, and each Subagent the user bound by hand. Agents without a Binding are left out.
- */
-export function resolveAgentBindings({ sessionIds, signals, manual, workflow }: AgentBindingsInput): Map<string, Binding> {
-  const byKey = (launch: boolean) =>
-    new Map(manual.filter((binding) => isLaunchBinding(binding) === launch).map((binding) => [agentKey(binding.sessionId, binding.agentId), binding.target]))
-  const manualByKey = byKey(false)
-  const launchByKey = byKey(true)
-  const result = new Map<string, Binding>()
-  const add = (key: string, binding: Binding | null) => {
-    if (binding) result.set(key, binding)
-  }
-  for (const sessionId of sessionIds) {
-    const found = signals.get(sessionId)
-    add(sessionId, resolveBinding({ manual: manualByKey.get(sessionId), launch: launchByKey.get(sessionId), signals: found?.session }, workflow))
-    for (const { agentId, signals: own } of found?.subagents ?? []) {
-      const key = agentKey(sessionId, agentId)
-      add(key, resolveBinding({ manual: manualByKey.get(key), launch: launchByKey.get(key), signals: own, subagent: true }, workflow))
-    }
-    for (const binding of manual) {
-      const key = agentKey(binding.sessionId, binding.agentId)
-      if (binding.sessionId === sessionId && binding.agentId !== null && !result.has(key))
-        add(key, resolveBinding({ manual: manualByKey.get(key), launch: launchByKey.get(key), subagent: true }, workflow))
-    }
-  }
-  return result
-}
+// resolveAgentBindings lives in src/shared/binding/agents.ts: main's Limits ledger resolves the same Bindings.
+export { resolveAgentBindings, type AgentBindingsInput }
 
 /** True once main has answered `bindings.get` for the Project, with its Bindings or with an error. */
 export const manualRead = (state: Pick<BindingsStore, 'manual' | 'manualError'>, projectId: string): boolean =>

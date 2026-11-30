@@ -279,6 +279,9 @@ describe('the read-or-write mark of `project` channels', () => {
     'layout.get',
     // The batches of the archive timer a window missed while its page loaded: what layout.archived tells.
     'layout.recentBatches',
+    // Where the Limits of a Project went (worfy-limits-ledger ticket 07): the transcripts, the Journals, limits.json
+    // and usage.json are read; nothing is stored.
+    'ledger.read',
     'orchestrator.view',
     // Read-only git and gh, the marks files and the e2e lock, as checks.get; subscribing and leaving count as reading.
     'pipeline.close',

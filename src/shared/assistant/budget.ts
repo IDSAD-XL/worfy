@@ -163,8 +163,11 @@ function add(totals: TokenTotals, call: UsageCall): void {
   totals.costUsd += call.costUsd
 }
 
-/** When a call counts: a `wake` call at the time of its wake when the ledger holds it, any other at its own time. */
-function countedAt(call: UsageCall, wakeTimes: ReadonlyMap<string, number>): number {
+/**
+ * When a call counts: a `wake` call at the time of its wake when the ledger holds it, any other at its own time. The
+ * Limits ledger counts the calls of a period by it too (src/main/usage/service.ts), so both screens agree.
+ */
+export function countedAt(call: UsageCall, wakeTimes: ReadonlyMap<string, number>): number {
   return (call.kind === 'wake' && call.wakeId !== null ? wakeTimes.get(call.wakeId) : undefined) ?? call.at
 }
 

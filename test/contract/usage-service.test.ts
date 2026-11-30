@@ -1,0 +1,683 @@
+// The Limits ledger service (src/main/usage/service.ts, Epic worfy-limits-ledger ticket 07) on fixtures in temporary
+// folders: the Claude home of the readers' tests (test/contract/limits-ledger-fixture.ts: Session S1 of the Project with
+// its Subagent u1, S5 in a worktree, the other Projects' S2, S3, S4) as WORFY_CLAUDE_HOME, and a data folder
+// (WORFY_DATA_DIR) with limits.json, the Assistant's usage.json and the Journal of one Run whose Wave sent Ticket
+// shop/05 to S1. The answer passes the channel's schema (src/shared/ipc/ledger.ts):
+// - a period: the slices with the Assistant's calls as their own role, the Orchestrator as a row of its Epic, the other
+//   folders as one row; the cache losses by cause; k with its spread and the U it is counted from;
+// - an Assistant wake's call counts at the time of its wake, as the Assistant's own screen counts it;
+// - U below the minimum: no estimate, and the reason named;
+// - a Run: the Journal's `actual` and «Not counted» (actual less the estimate);
+// - a Ticket and a Session: their own responses only;
+// - the transcripts of the Assistant's folders are not read, and a file of another folder that cannot be read is
+//   counted as unreadable;
+// - Codex: the live responses of a Session of the Project count as Vendor codex, those of another folder do not; a
+//   Codex Session hands its responses on with its folder (CodexServerOptions.usage);
+// - the Bindings of the Canvas: a Session bound to a Ticket by hand, with no Run, and the Subagents of a Wave run by
+//   hand (their Ticket path in their task) are on that Ticket, with the rework round after a REJECTED verifier;
+// - a Limits wait of a Run's Journal is the cause of a loss only in the conversations of that Run's Sessions;
+// - a Run of another Vendor has no estimate and no «Not counted»; a Run with no `actual`, or one that counted only
+//   some of its Waves, has its estimate and no «Not counted»; a Subagent begun in a Run's Wave answers on its Ticket
+//   after the Run stopped (the Wave is its parent in Work track); a Codex Subagent bound by hand is on its Ticket;
+// - a Run outside the period has its transcripts not read; the other folders are read from the window start;
+// - the live Codex store keeps a response 8 days, counts a response noted twice once, and a Run's scope takes its
+//   Sessions' live responses within the Run's time only;
+// - nothing in the data folder or the Claude home changes.
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { hasExited } from '../../src/main/agent/session/process'
+import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
+import { projectDirName } from '../../src/main/claude-home/registry'
+import { readRunTranscripts } from '../../src/main/flight-recorder/transcripts'
+import { LiveUsage } from '../../src/main/usage/live'
+import { canvasBindings, LedgerService, type LedgerCanvasSession, type LedgerServiceOptions } from '../../src/main/usage/service'
+import { assistantSessionDir } from '../../src/main/vendors/claude/assistant-session'
+import { connectorCheckDir } from '../../src/main/vendors/claude/connector-check'
+import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
+import type { CodexUsageRecord } from '../../src/main/vendors/codex/items'
+import { codexSessions } from '../../src/main/vendors/codex/session'
+import type { SessionHandle } from '../../src/main/vendors/session'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
+import type { UsageLedger } from '../../src/shared/assistant/budget'
+import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
+import type { ManualBinding } from '../../src/shared/ipc/bindings'
+import { ledgerViewSchema, type LedgerScope, type LedgerView } from '../../src/shared/ipc/ledger'
+import { costOf } from '../../src/shared/usage/response.mjs'
+import { estimateShare, REASONS, shareOf, type ShareEstimate } from '../../src/shared/usage/share-estimate.mjs'
+import type { Period } from '../../src/shared/work-track/facts'
+import { removeTestTree } from '../remove'
+import { scriptNode } from '../script-node'
+import { ms } from '../time-scale'
+import { ledgerHome, LEDGER_ROOT, OTHER_RESPONSES, S1, S1_RESPONSES, S5, S5_RESPONSES } from './limits-ledger-fixture'
+
+// The Run reader as it is, watched: a Run outside the period must not have its transcripts read.
+vi.mock('../../src/main/flight-recorder/transcripts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../src/main/flight-recorder/transcripts')>()
+  return { ...original, readRunTranscripts: vi.fn(original.readRunTranscripts) }
+})
+
+const PROJECT = 'shop-0a1b2c3d'
+const NOW = Date.parse('2026-03-06T12:00:00.000Z')
+/** A local midnight, as a Work track period starts (src/shared/work-track/facts.ts). */
+const midnight = (day: number): string => new Date(2026, 2, day).toISOString()
+const WEEK: Period = { kind: 'week', start: midnight(2) }
+/** The 7-day window: it resets on 2026-03-09, so it began on 2026-03-02. */
+const RESETS_AT = Date.parse('2026-03-09T00:00:00.000Z') / 1000
+const RUN = makeRunId(new Date('2026-03-03T09:00:00.000Z'), 'aaaaaa')
+const ACTUAL = { share: 0.1, waves: 1, counted: 1 }
+const CANVAS: LedgerCanvasSession[] = [{ id: S5, title: 'Side quest', hidden: false, orchestrator: false }]
+
+const tokens = (input: number, output: number) => ({ inputTokens: input, outputTokens: output, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 })
+/** A wake at 23:59 local time whose call ended after midnight, and a conversation the next morning. */
+const ASSISTANT: UsageLedger = {
+  wakes: [{ id: 'w1', at: new Date(2026, 2, 4, 23, 59).getTime(), urgent: false }],
+  calls: [
+    { at: new Date(2026, 2, 5, 0, 5).getTime(), kind: 'wake', source: null, wakeId: 'w1', model: 'claude-opus-5-5', usage: tokens(100, 50), costUsd: 0.5 },
+    { at: new Date(2026, 2, 5, 10, 0).getTime(), kind: 'conversation', source: null, wakeId: null, model: 'claude-opus-5-5', usage: tokens(10, 5), costUsd: 0.25 },
+  ],
+  otherCost: {},
+  otherTotals: {},
+}
+const CALLS = ASSISTANT.calls.map(({ at, costUsd }) => ({ at, costUsd }))
+
+let base: string
+let claude: string
+let data: string
+
+async function put(path: string, text: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, text)
+}
+
+/** The Journal of a Run of the Project in Epic shop. */
+async function journal(run: string, events: Record<string, unknown>[]): Promise<void> {
+  const lines = events.map((event) => formatJournalLine({ run, project: PROJECT, epic: 'shop', ...event } as JournalEvent))
+  await put(join(data, 'autopilot', `${run}.jsonl`), lines.join(''))
+}
+
+const limitsJson = (utilization: number) => JSON.stringify({ windows: { seven_day: { utilization, resetsAt: RESETS_AT, status: 'allowed', receivedAt: NOW, source: 'sdk' } } })
+
+/** A Session of the Assistant with one heavy response: had it a transcript, usage.json would already count it. */
+async function assistantTranscript(folder: string, id: string): Promise<void> {
+  const usage = { input_tokens: 9_000, output_tokens: 9_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  const line = { type: 'assistant', sessionId: id, cwd: folder, timestamp: '2026-03-05T12:00:00.000Z', message: { id: `msg-${id}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'SECRET' }], usage } }
+  await put(join(claude, 'projects', projectDirName(folder), `${id}.jsonl`), `${JSON.stringify(line)}\n`)
+}
+
+beforeEach(async () => {
+  base = await realpath(await mkdtemp(join(tmpdir(), 'worfy-ledger-service-')))
+  claude = await ledgerHome(base, 'claude')
+  data = join(base, 'data')
+
+  vi.mocked(readRunTranscripts).mockClear()
+  // The Run: one Wave of Ticket 05 sent to S1, over when the Journal says how much of the week it took.
+  await journal(RUN, [
+    { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+    { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+    { at: '2026-03-03T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+    { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL },
+  ])
+  await put(join(data, 'limits.json'), limitsJson(0.4))
+  await put(join(data, 'assistant', 'usage.json'), JSON.stringify(ASSISTANT))
+
+  // The Assistant's folders, and a «file» of another Project that cannot be read (a folder by that name).
+  await assistantTranscript(assistantSessionDir(data), 'ffff0007-0000-4000-8000-000000000007')
+  await assistantTranscript(connectorCheckDir(data), 'ffff0008-0000-4000-8000-000000000008')
+  await mkdir(join(claude, 'projects', '-work-other-place', 'ffff0006-0000-4000-8000-000000000006.jsonl'), { recursive: true })
+})
+
+afterEach(() => removeTestTree(base))
+
+/**
+ * The Bindings of the Canvas as the app resolves them (canvasBindings): these stored ones, and the signals of the
+ * Sessions' transcripts in the Project's own folder; no workflow model.
+ */
+function bindings(stored: readonly ManualBinding[] = []): LedgerServiceOptions['bindings'] {
+  const reader = new BindingSignalReader()
+  return canvasBindings({
+    stored: () => stored,
+    signals: async (root, sessionId) => {
+      const path = join(claude, 'projects', projectDirName(root), `${sessionId}.jsonl`)
+      return (await stat(path).catch(() => null)) === null ? null : reader.session(path)
+    },
+    workflow: () => Promise.resolve(undefined),
+  })
+}
+
+function service(live = new LiveUsage(() => NOW), options: Partial<LedgerServiceOptions> = {}): LedgerService {
+  return new LedgerService({
+    env: { WORFY_CLAUDE_HOME: claude, WORFY_DATA_DIR: data },
+    projectRoot: (projectId) => {
+      if (projectId !== PROJECT) throw new Error(`no Project ${projectId}`)
+      return LEDGER_ROOT
+    },
+    canvas: () => Promise.resolve(CANVAS),
+    running: () => false,
+    exclude: [assistantSessionDir(data), connectorCheckDir(data)],
+    live,
+    platform: 'linux',
+    now: () => NOW,
+    bindings: bindings(),
+    ...options,
+  })
+}
+
+async function read(scope: LedgerScope, live?: LiveUsage, options?: Partial<LedgerServiceOptions>): Promise<LedgerView> {
+  return ledgerViewSchema.parse(await service(live, options).read(PROJECT, scope))
+}
+
+/** What the calibration should give from the fixture: every Claude response of this Machine in the window, and the Assistant's calls. */
+function expectedEstimate(utilization: number): ShareEstimate {
+  const estimate = estimateShare({ utilization, resetsAt: RESETS_AT, receivedAt: NOW, windowMinutes: 7 * 24 * 60, records: [...S1_RESPONSES, ...S5_RESPONSES, ...OTHER_RESPONSES], calls: CALLS })
+  if (!estimate.estimate) throw new Error('the fixture should give an estimate')
+  return estimate
+}
+
+const row = (rows: LedgerView['ledger']['roles'], key: string) => rows.find((item) => item.key === key)
+const weightOf = (records: typeof S1_RESPONSES) => records.reduce((all, record) => all + costOf(record).cost, 0)
+const S1_COUNTED = S1_RESPONSES.filter((record) => !record.limitsRefused)
+
+describe('the ledger of a period', () => {
+  it('gives the slices with the Assistant as its own role, the cache losses by cause, and k with its spread and U', async () => {
+    const view = await read({ kind: 'period', period: WEEK })
+    const { ledger } = view
+
+    // S1 and its Subagent (the refusal is no model call), S5, the Assistant's two calls, the other folders' three.
+    expect(ledger.total.responses).toBe(S1_COUNTED.length + 1 + 2 + OTHER_RESPONSES.length)
+    expect(row(ledger.roles, 'assistant')).toMatchObject({ label: 'Assistant', responses: 2, weight: 0.75 })
+    expect(row(ledger.roles, 'implementer')).toMatchObject({ responses: 2 })
+    expect(row(ledger.roles, 'orchestrator')).toMatchObject({ responses: 3 })
+    expect(row(ledger.roles, 'session')).toMatchObject({ responses: 1 })
+    expect(row(ledger.tickets, 'shop/05')).toMatchObject({ responses: 2 })
+    expect(row(ledger.tickets, 'orchestrator:shop')).toMatchObject({ label: 'Orchestrator · shop', responses: 3 })
+    expect(row(ledger.epics, 'other-projects')).toMatchObject({ label: 'Other Projects on this Machine', responses: OTHER_RESPONSES.length })
+
+    // The compaction made S1's first response after it write its context again.
+    expect(view.cacheLosses.total).toMatchObject({ losses: 1, tokens: 2000 })
+    expect(view.cacheLosses.byCause.find((item) => item.cause === 'compaction')).toMatchObject({ losses: 1, tokens: 2000 })
+    expect(view.cacheLosses.byCause.map((item) => item.cause)).toEqual(['compaction', 'model-switch', 'limits-wait', 'idle', 'tools-changed', 'unknown'])
+
+    // k = U / W over every Claude response of this Machine in the window: the Assistant's folders are not read, and
+    // the «file» that is a folder is one unreadable.
+    const expected = expectedEstimate(0.4)
+    expect(view.calibration).toMatchObject({ estimate: true, utilization: 0.4, since: Date.parse('2026-03-02T00:00:00.000Z'), until: NOW, unreadable: 1 })
+    if (!view.calibration.estimate) throw new Error('an estimate was expected')
+    expect(view.calibration.weight).toBeCloseTo(expected.weight, 12)
+    expect(view.calibration.k).toBeCloseTo(expected.k, 12)
+    expect(view.calibration.low).toBeCloseTo(expected.low, 12)
+    expect(view.calibration.high).toBeCloseTo(expected.high, 12)
+    expect(view.calibration.low).toBeLessThan(view.calibration.k)
+    expect(view.calibration.high).toBeGreaterThan(view.calibration.k)
+    const share = shareOf(expected, ledger.total.weight)!
+    expect(view.share!.share).toBeCloseTo(share.share, 12)
+    expect(view.run).toBeNull()
+    expect(JSON.stringify(view)).not.toMatch(/SECRET|other-place|\/work\/other/u)
+  })
+
+  it('counts a call of an Assistant wake at the time of its wake, as the Assistant counts it', async () => {
+    const wakeDay = await read({ kind: 'period', period: { kind: 'day', start: midnight(4) } })
+    expect(row(wakeDay.ledger.roles, 'assistant')).toMatchObject({ responses: 1, weight: 0.5 })
+    const nextDay = await read({ kind: 'period', period: { kind: 'day', start: midnight(5) } })
+    expect(row(nextDay.ledger.roles, 'assistant')).toMatchObject({ responses: 1, weight: 0.25 })
+  })
+
+  it('gives no estimate below the minimum share of the window, and names the reason', async () => {
+    await put(join(data, 'limits.json'), limitsJson(0.03))
+    const view = await read({ kind: 'period', period: WEEK })
+    expect(view.calibration).toMatchObject({ estimate: false, reason: 'below-minimum', why: REASONS['below-minimum'], utilization: 0.03 })
+    expect(view.share).toBeNull()
+    // The tokens are there all the same.
+    expect(view.ledger.total.tokens).toBeGreaterThan(0)
+  })
+
+  it('gives no estimate without limits.json', async () => {
+    await rm(join(data, 'limits.json'))
+    const view = await read({ kind: 'period', period: WEEK })
+    expect(view.calibration).toMatchObject({ estimate: false, reason: 'no-window', why: REASONS['no-window'] })
+  })
+})
+
+describe('the ledger of a Run, a Ticket and a Session', () => {
+  it('a Run: its responses, the Journal\'s actual and «Not counted» — the actual less the estimate', async () => {
+    const view = await read({ kind: 'run', run: RUN })
+    expect(view.ledger.total.responses).toBe(S1_COUNTED.length)
+    expect(view.ledger.total.weight).toBeCloseTo(weightOf(S1_COUNTED), 12)
+    expect(row(view.ledger.roles, 'assistant')).toBeUndefined()
+    const estimate = shareOf(expectedEstimate(0.4), weightOf(S1_COUNTED))!
+    expect(view.run!.actual).toEqual(ACTUAL)
+    expect(view.run!.estimate!.share).toBeCloseTo(estimate.share, 12)
+    expect(view.run!.notCounted).toBeCloseTo(ACTUAL.share - estimate.share, 12)
+    expect(view.period).toEqual({ start: Date.parse('2026-03-03T09:00:00.000Z'), end: Date.parse('2026-03-03T10:00:00.000Z') + 1 })
+  })
+
+  it('a Run the Project has no Journal of fails', async () => {
+    await expect(service().read(PROJECT, { kind: 'run', run: makeRunId(new Date('2026-03-01T00:00:00.000Z'), 'bbbbbb') })).rejects.toThrow('has no Run')
+  })
+
+  it('a Ticket: the responses placed on it, with no Assistant, Orchestrator or other folder', async () => {
+    const view = await read({ kind: 'ticket', ticket: 'shop/05', period: WEEK })
+    expect(view.ledger.total.responses).toBe(2)
+    expect(view.ledger.roles.map((item) => item.key)).toEqual(['implementer'])
+    expect(view.cacheLosses.total.losses).toBe(0)
+    expect(view.calibration.estimate).toBe(true)
+  })
+
+  it('a Session: its responses only', async () => {
+    const view = await read({ kind: 'session', session: S5, period: WEEK })
+    expect(view.ledger.total.responses).toBe(1)
+    expect(view.ledger.sessions.map((item) => item.key)).toEqual([S5])
+  })
+})
+
+describe('the live Codex responses', () => {
+  const codexRecord = (session: string, id: string): CodexUsageRecord => ({
+    vendor: 'codex',
+    session,
+    subagent: null,
+    id,
+    ts: Date.parse('2026-03-05T09:00:00.000Z'),
+    model: 'gpt-5.5-codex',
+    fast: false,
+    input: 100,
+    output: 20,
+    cacheRead: 300,
+    write5m: 0,
+    write1h: 0,
+    compacted: false,
+    limitsRefused: false,
+  })
+
+  it('count as Vendor codex for a Session of the Project or its worktree, with tokens and no weight; another folder\'s do not', async () => {
+    const live = new LiveUsage(() => NOW)
+    live.note(codexRecord('thr_1', 'thr_1:420'), `${LEDGER_ROOT}/.claude/worktrees/07`)
+    live.note(codexRecord('thr_2', 'thr_2:420'), '/work/other/place')
+    const view = await read({ kind: 'period', period: WEEK }, live)
+    expect(row(view.ledger.vendors, 'codex')).toMatchObject({ label: 'Codex', responses: 1, tokens: 420, weight: 0 })
+  })
+
+  it('come from a Codex Session with its folder (CodexServerOptions.usage)', async () => {
+    const cwd = await realpath(await mkdtemp(join(base, 'codex-')))
+    const got: { record: CodexUsageRecord; cwd: string }[] = []
+    const children: ChildProcess[] = []
+    const runtime: CodexRuntime = { packaged: false, resourcesPath: '/Resources', platform: process.platform, arch: process.arch }
+    const part = codexSessions(() =>
+      Promise.resolve({
+        runtime,
+        appPath: join(import.meta.dirname, '..', '..'),
+        clientVersion: '9.9.9',
+        env: { ...process.env, WORFY_CODEX_SCRIPT: 'usage-turn', WORFY_CODEX_LOG: join(cwd, 'codex.log') },
+        spawnProcess: (_file: string, args: readonly string[], options: SpawnOptions): ChildProcess => {
+          const child = spawn(scriptNode(), [...args], options)
+          children.push(child)
+          return child
+        },
+        log: () => undefined,
+        usage: (record: CodexUsageRecord, folder: string) => got.push({ record, cwd: folder }),
+      }),
+    )
+    let handle: SessionHandle | undefined
+    try {
+      handle = await part.resume('thr_fake_1', {
+        cwd,
+        settings: DEFAULT_SETTINGS,
+        unattended: false,
+        orchestrator: false,
+        permissions: { ask: () => Promise.resolve(null), askQuestions: () => Promise.resolve({ outcome: 'cancelled' }) },
+        refused: () => undefined,
+        stderr: () => undefined,
+        spawned: () => undefined,
+      })
+      const events: AgentEvent[] = []
+      void (async () => {
+        try {
+          for await (const event of handle.events) events.push(event)
+        } catch {
+          // The process ended; the test looks at what came.
+        }
+      })()
+      await handle.send({ text: 'Say hello', attachments: [] })
+      const deadline = Date.now() + ms(10_000)
+      while (!events.some((event) => event.type === 'result')) {
+        if (Date.now() > deadline) throw new Error(`no result in time: ${JSON.stringify(events)}`)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+    } finally {
+      handle?.close()
+      for (const child of children) {
+        if (child.pid === undefined || hasExited(child)) continue
+        const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()))
+        child.kill('SIGKILL')
+        await exited
+      }
+    }
+    // The turn's two responses of the thread and the one of its Subagent (test/fixtures/codex-scripts/usage-turn.jsonl).
+    expect(got.map((each) => [each.record.id, each.record.subagent, each.cwd])).toEqual([
+      ['thr_fake_1:41360', null, cwd],
+      ['thr_sub_1:5030', 'thr_sub_1', cwd],
+      ['thr_fake_1:82440', null, cwd],
+    ])
+  })
+})
+
+/** A line of a Claude Code transcript of the Project. */
+const transcriptLine = (session: string, at: string, rest: Record<string, unknown>, cwd = LEDGER_ROOT): string => `${JSON.stringify({ sessionId: session, cwd, timestamp: at, isSidechain: false, ...rest })}\n`
+/** A model response with its usage; `content` is its text or tool calls. */
+const response = (id: string, usage: { input: number; output?: number; read?: number; write?: number }, content: unknown[] = [{ type: 'text', text: 'SECRET' }]) => ({
+  type: 'assistant',
+  message: {
+    type: 'message',
+    role: 'assistant',
+    id,
+    model: 'claude-opus-5-5',
+    content,
+    usage: { input_tokens: usage.input, output_tokens: usage.output ?? 1, cache_read_input_tokens: usage.read ?? 0, cache_creation_input_tokens: usage.write ?? 0 },
+  },
+})
+const userText = (text: string) => ({ type: 'user', message: { role: 'user', content: text } })
+const transcriptFile = (session: string, folder = LEDGER_ROOT) => join(claude, 'projects', projectDirName(folder), `${session}.jsonl`)
+
+describe('the Bindings of the Canvas outside a Run', () => {
+  const S6 = 'ffff0006-0000-4000-8000-000000000016'
+  const TASK = 'Ticket: .scratch/shop/issues/07-seven.md SECRET-TASK'
+  const WORKTREE = `${LEDGER_ROOT}/.claude/worktrees/07`
+
+  /** A Subagent of S6 started with the Ticket path in its task. */
+  const agentCall = (tool: string, name: string, type: string, background: boolean) => ({ type: 'tool_use', id: tool, name: 'Agent', input: { name, description: `${name} SECRET`, subagent_type: type, prompt: TASK, ...(background ? { run_in_background: true } : {}) } })
+  const completed = (tool: string, agentId: string, type: string) => ({
+    type: 'user',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tool, content: [{ type: 'text', text: 'SECRET-REPORT' }] }] },
+    toolUseResult: { status: 'completed', agentId, agentType: type, description: 'SECRET', content: [{ type: 'text', text: 'SECRET-REPORT' }], prompt: TASK },
+  })
+  async function subagent(agentId: string, lines: [string, Record<string, unknown>][]): Promise<void> {
+    const text = lines.map(([at, rest]) => transcriptLine(S6, at, { ...rest, isSidechain: true, agentId }, WORKTREE)).join('')
+    await put(join(claude, 'projects', projectDirName(LEDGER_ROOT), S6, 'subagents', `agent-${agentId}.jsonl`), text)
+  }
+
+  /**
+   * A Wave of Ticket shop/07 run by hand in Session S6 on 2026-03-05, in no Run: the implementer h1, the verifier h2
+   * that ends REJECTED, the implementer h3 of the rework round; each Subagent's task holds the Ticket's path.
+   */
+  async function handWave(): Promise<void> {
+    const main: [string, Record<string, unknown>][] = [
+      ['2026-03-05T10:00:00.000Z', userText('SECRET run ticket 07 by hand')],
+      ['2026-03-05T10:00:05.000Z', response('msg_s6a', { input: 10 }, [agentCall('toolu_h1', 'impl-07', 'worfy:implementer', false)])],
+      ['2026-03-05T10:20:00.000Z', completed('toolu_h1', 'h1', 'worfy:implementer')],
+      ['2026-03-05T10:20:10.000Z', response('msg_s6b', { input: 10 }, [agentCall('toolu_h2', 'verify-07', 'worfy:verifier', true)])],
+      [
+        '2026-03-05T10:20:11.000Z',
+        {
+          type: 'user',
+          message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_h2', content: [{ type: 'text', text: 'Async agent launched successfully.\nagentId: h2' }] }] },
+          toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'h2', description: 'SECRET', prompt: TASK },
+        },
+      ],
+      ['2026-03-05T10:40:00.000Z', userText('<task-notification>\n<task-id>h2</task-id>\n<tool-use-id>toolu_h2</tool-use-id>\n<status>completed</status>\n<summary>Agent "SECRET" completed</summary>\n<result>REJECTED: SECRET-REASON</result>\n</task-notification>')],
+      ['2026-03-05T10:41:00.000Z', response('msg_s6c', { input: 10 }, [agentCall('toolu_h3', 'impl-07', 'worfy:implementer', false)])],
+      ['2026-03-05T11:00:00.000Z', completed('toolu_h3', 'h3', 'worfy:implementer')],
+      ['2026-03-05T11:00:05.000Z', response('msg_s6d', { input: 10 })],
+    ]
+    await put(transcriptFile(S6), main.map(([at, rest]) => transcriptLine(S6, at, rest)).join(''))
+    await subagent('h1', [
+      ['2026-03-05T10:00:06.000Z', userText(TASK)],
+      ['2026-03-05T10:19:50.000Z', response('msg_h1', { input: 20 })],
+    ])
+    await subagent('h2', [
+      ['2026-03-05T10:20:12.000Z', userText(TASK)],
+      ['2026-03-05T10:39:58.000Z', response('msg_h2', { input: 30 }, [{ type: 'text', text: 'REJECTED: SECRET-REASON' }])],
+    ])
+    await subagent('h3', [
+      ['2026-03-05T10:41:06.000Z', userText(TASK)],
+      ['2026-03-05T10:59:50.000Z', response('msg_h3', { input: 40 })],
+    ])
+  }
+
+  it('a Session bound to a Ticket on the Canvas has its responses on that Ticket', async () => {
+    const stored: ManualBinding[] = [{ sessionId: S5, agentId: null, target: { kind: 'ticket', epic: 'shop', num: 5 } }]
+    const view = await read({ kind: 'ticket', ticket: 'shop/05', period: WEEK }, undefined, { bindings: bindings(stored) })
+    // The Run's two responses of the implementer, and S5's.
+    expect(view.ledger.total.responses).toBe(3)
+    expect(row(view.ledger.roles, 'session')).toMatchObject({ responses: 1 })
+    expect(view.ledger.sessions.map((item) => item.key).sort()).toEqual([S1, S5].sort())
+  })
+
+  it('the Subagents of a Wave run by hand are on its Ticket, the implementer after a REJECTED verifier in the rework round', async () => {
+    await handWave()
+    const view = await read({ kind: 'ticket', ticket: 'shop/07', period: WEEK })
+    expect(view.ledger.total.responses).toBe(3)
+    expect(row(view.ledger.roles, 'implementer')).toMatchObject({ responses: 2 })
+    expect(row(view.ledger.roles, 'verifier')).toMatchObject({ responses: 1 })
+    expect(row(view.ledger.rounds, 'first')).toMatchObject({ responses: 1 })
+    expect(row(view.ledger.rounds, 'rework:rejected')).toMatchObject({ responses: 1 })
+    // The Session that sent them is on no Ticket: its task names none.
+    const period = await read({ kind: 'period', period: WEEK })
+    expect(row(period.ledger.tickets, 'shop/07')).toMatchObject({ responses: 3 })
+  })
+
+  it('without the Bindings the hand Wave is on no Ticket', async () => {
+    await handWave()
+    const view = await read({ kind: 'ticket', ticket: 'shop/07', period: WEEK }, undefined, { bindings: undefined })
+    expect(view.ledger.total.responses).toBe(0)
+  })
+})
+
+describe('the Waves of a Run in Work track', () => {
+  it('make a Subagent of the Wave Session, begun in the Wave, answer on its Ticket after the Run stopped', async () => {
+    // The Run stops at 09:30; u1, launched by S1 at 09:00 in the Wave of Ticket 05, answers again at 09:49. The Run
+    // places only its first response; Work track places the second by its parent, the Wave.
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T09:30:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+      { at: '2026-03-03T09:30:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL },
+    ])
+    const view = await read({ kind: 'ticket', ticket: 'shop/05', period: WEEK })
+    expect(view.ledger.total.responses).toBe(2)
+    expect(row(view.ledger.roles, 'implementer')).toMatchObject({ responses: 2 })
+  })
+})
+
+describe('a Subagent bound by hand with no transcript of its own', () => {
+  it('is on its Ticket: a Codex Subagent the user bound', async () => {
+    const store = new LiveUsage(() => NOW)
+    const record: CodexUsageRecord = { vendor: 'codex', session: 'thr_1', subagent: 'thr_sub_1', id: 'thr_sub_1:1', ts: Date.parse('2026-03-05T09:00:00.000Z'), model: 'gpt-5.5-codex', fast: false, input: 100, output: 20, cacheRead: 300, write5m: 0, write1h: 0, compacted: false, limitsRefused: false }
+    store.note(record, LEDGER_ROOT)
+    const stored = [{ sessionId: 'thr_1', agentId: 'thr_sub_1', target: { kind: 'ticket', epic: 'shop', num: 5 } }] as ManualBinding[]
+    const view = await read({ kind: 'ticket', ticket: 'shop/05', period: WEEK }, store, { bindings: bindings(stored) })
+    // The Run's two responses of u1, and the Codex Subagent's.
+    expect(view.ledger.total.responses).toBe(3)
+    expect(row(view.ledger.vendors, 'codex')).toMatchObject({ responses: 1 })
+  })
+})
+
+describe('a Limits wait of a Run', () => {
+  const S7 = 'ffff0007-0000-4000-8000-000000000017'
+
+  beforeEach(async () => {
+    // The Run waited for the Limits from 09:51 to 09:57.
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T09:51:00.000Z', kind: 'limits-hit', window: 'seven_day', resetsAt: null },
+      { at: '2026-03-03T09:57:00.000Z', kind: 'resumed' },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL },
+    ])
+    // S1 writes its context again after the wait; S7, a Session of no Run, after a pause over the same minutes.
+    await appendFile(transcriptFile(S1), transcriptLine(S1, '2026-03-03T09:58:00.000Z', response('msg_05', { input: 3, write: 3000 })))
+    await put(
+      transcriptFile(S7),
+      [transcriptLine(S7, '2026-03-03T09:50:30.000Z', response('msg_71', { input: 3, write: 1000 })), transcriptLine(S7, '2026-03-03T09:58:30.000Z', response('msg_72', { input: 3, write: 1100 }))].join(''),
+    )
+  })
+
+  const cause = (view: LedgerView, name: string) => view.cacheLosses.byCause.find((item) => item.cause === name)!.losses
+
+  it('is the cause of a loss of the Run\'s conversation, and not of a Session outside the Run', async () => {
+    const view = await read({ kind: 'period', period: WEEK })
+    expect(cause(view, 'limits-wait')).toBe(1)
+    expect(cause(view, 'idle')).toBe(1)
+    expect(cause(view, 'compaction')).toBe(1)
+    const s7 = await read({ kind: 'session', session: S7, period: WEEK })
+    expect(cause(s7, 'idle')).toBe(1)
+    expect(cause(s7, 'limits-wait')).toBe(0)
+    const run = await read({ kind: 'run', run: RUN })
+    expect(cause(run, 'limits-wait')).toBe(1)
+  })
+})
+
+describe('the estimate of a Run', () => {
+  it('is none, nor «Not counted», for a Run of Codex', async () => {
+    const codexRun = makeRunId(new Date('2026-03-04T09:00:00.000Z'), 'cccccc')
+    const actual = { share: 0.08, waves: 1, counted: 1 }
+    await journal(codexRun, [
+      { at: '2026-03-04T09:00:00.000Z', kind: 'run-started', vendor: 'codex' },
+      { at: '2026-03-04T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['06'], session: 'thr_run_1' },
+      { at: '2026-03-04T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['06'] },
+      { at: '2026-03-04T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual },
+    ])
+    const view = await read({ kind: 'run', run: codexRun })
+    expect(view.run).toEqual({ actual, estimate: null, notCounted: null })
+  })
+
+  it('is there for a Claude Run with no run-stopped line, with no «Not counted»', async () => {
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+    ])
+    const view = await read({ kind: 'run', run: RUN })
+    const estimate = shareOf(expectedEstimate(0.4), weightOf(S1_COUNTED))!
+    expect(view.run!.actual).toBeNull()
+    expect(view.run!.estimate!.share).toBeCloseTo(estimate.share, 12)
+    expect(view.run!.notCounted).toBeNull()
+  })
+
+  it('has its estimate and no «Not counted» for a Run whose actual counted only some of its Waves', async () => {
+    const actual = { share: 0.1, waves: 2, counted: 1 }
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T09:30:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] },
+      { at: '2026-03-03T09:30:00.000Z', kind: 'wave-started', wave: 2, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'wave-finished', wave: 2, tickets: ['05'] },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual },
+    ])
+    const view = await read({ kind: 'run', run: RUN })
+    const estimate = shareOf(expectedEstimate(0.4), weightOf(S1_COUNTED))!
+    expect(view.run!.actual).toEqual(actual)
+    expect(view.run!.estimate!.share).toBeCloseTo(estimate.share, 12)
+    expect(view.run!.notCounted).toBeNull()
+    expect(view.ledger.total.responses).toBe(S1_COUNTED.length)
+  })
+})
+
+describe('what a period reads', () => {
+  it('reads no transcript of a Run outside the period', async () => {
+    const old = makeRunId(new Date('2026-02-10T09:00:00.000Z'), 'dddddd')
+    await journal(old, [
+      { at: '2026-02-10T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-02-10T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['01'], session: 'ffff0009-0000-4000-8000-000000000019' },
+      { at: '2026-02-10T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['01'] },
+      { at: '2026-02-10T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done' },
+    ])
+    await read({ kind: 'period', period: WEEK })
+    const read1 = vi.mocked(readRunTranscripts).mock.calls.map(([input]) => input.startedAt)
+    expect(read1).toEqual(['2026-03-03T09:00:00.000Z'])
+  })
+
+  it('reads the other folders from the window start: the period\'s row has none of them from before it', async () => {
+    // A response of another Project on March 1st, in the month but before the window began (March 2nd).
+    const early = 'ffff000a-0000-4000-8000-00000000001a'
+    await put(transcriptFile(early, '/work/other/place'), transcriptLine(early, '2026-03-01T12:00:00.000Z', response('msg_early', { input: 5 }), '/work/other/place'))
+    const view = await read({ kind: 'period', period: { kind: 'month', start: midnight(1) } })
+    expect(row(view.ledger.epics, 'other-projects')).toMatchObject({ responses: OTHER_RESPONSES.length })
+  })
+})
+
+describe('the live Codex store', () => {
+  const live = (session: string, id: string, at: string): CodexUsageRecord => ({
+    vendor: 'codex',
+    session,
+    subagent: null,
+    id,
+    ts: Date.parse(at),
+    model: 'gpt-5.5-codex',
+    fast: false,
+    input: 100,
+    output: 20,
+    cacheRead: 300,
+    write5m: 0,
+    write1h: 0,
+    compacted: false,
+    limitsRefused: false,
+  })
+
+  it('keeps a response 8 days: the 7-day window and a day of margin', () => {
+    const DAY = 24 * 60 * 60_000
+    const first = Date.parse('2026-03-01T00:00:00.000Z')
+    let now = first
+    const store = new LiveUsage(() => now)
+    store.note(live('thr_1', 'thr_1:1', '2026-03-01T00:00:00.000Z'), LEDGER_ROOT)
+    // Seven and a half days on, the first response is still there.
+    now = first + 7.5 * DAY
+    store.note(live('thr_1', 'thr_1:2', new Date(now).toISOString()), LEDGER_ROOT)
+    expect(store.of(LEDGER_ROOT, 'linux').map((record) => record.id)).toEqual(['thr_1:1', 'thr_1:2'])
+    // Past eight days it is let go when the next one comes.
+    now = first + 8 * DAY + 60_000
+    store.note(live('thr_1', 'thr_1:3', new Date(now).toISOString()), LEDGER_ROOT)
+    expect(store.of(LEDGER_ROOT, 'linux').map((record) => record.id)).toEqual(['thr_1:2', 'thr_1:3'])
+  })
+
+  it('counts a response noted twice once', async () => {
+    const store = new LiveUsage(() => NOW)
+    store.note(live('thr_1', 'thr_1:420', '2026-03-05T09:00:00.000Z'), LEDGER_ROOT)
+    store.note(live('thr_1', 'thr_1:420', '2026-03-05T09:00:00.000Z'), LEDGER_ROOT)
+    const view = await read({ kind: 'period', period: WEEK }, store)
+    expect(row(view.ledger.vendors, 'codex')).toMatchObject({ responses: 1, tokens: 420 })
+  })
+
+  it('gives a Run the live responses of its Sessions within its time only', async () => {
+    const store = new LiveUsage(() => NOW)
+    store.note(live(S1, 'live:in', '2026-03-03T09:30:00.000Z'), LEDGER_ROOT)
+    store.note(live(S1, 'live:after', '2026-03-03T11:00:00.000Z'), LEDGER_ROOT)
+    store.note(live(S5, 'live:other', '2026-03-03T09:30:00.000Z'), LEDGER_ROOT)
+    const view = await read({ kind: 'run', run: RUN }, store)
+    expect(row(view.ledger.vendors, 'codex')).toMatchObject({ responses: 1 })
+    expect(view.ledger.total.responses).toBe(S1_COUNTED.length + 1)
+  })
+})
+
+describe('what the ledger writes', () => {
+  /** Every file under a folder with its size, modification time and a hash of its contents. */
+  async function snapshot(root: string): Promise<string[]> {
+    const entries = await readdir(root, { recursive: true, withFileTypes: true })
+    const lines = await Promise.all(
+      entries.map(async (entry) => {
+        const path = join(entry.parentPath, entry.name)
+        if (!entry.isFile()) return `${path} (folder)`
+        const info = await stat(path)
+        const hash = createHash('sha256')
+          .update(await readFile(path))
+          .digest('hex')
+        return `${path} ${info.size} ${info.mtimeMs} ${hash}`
+      }),
+    )
+    return lines.sort()
+  }
+
+  it('is nothing: the data folder and the Claude home are as they were', async () => {
+    // A usage.json that does not parse is not set aside either: that is its owner's to do.
+    await put(join(data, 'assistant', 'usage.json'), '{ not json')
+    const before = [await snapshot(data), await snapshot(claude)]
+    const ledger = service()
+    await ledger.read(PROJECT, { kind: 'period', period: WEEK })
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    await ledger.read(PROJECT, { kind: 'ticket', ticket: 'shop/05', period: WEEK })
+    expect([await snapshot(data), await snapshot(claude)]).toEqual(before)
+  })
+})
