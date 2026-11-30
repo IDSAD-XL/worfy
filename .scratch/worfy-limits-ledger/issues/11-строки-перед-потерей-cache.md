@@ -61,9 +61,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», «Где �
 
 - [ ] Picker модели и Session после простоя показывают оценку перечитывания; у Orchestrator-а рядом «New Orchestrator
       Session» с оценкой нового старта; строка Auto-continue — та же оценка.
+  - evidence: test-run pass · `pnpm test test/unit/pickers-captions.test.tsx test/unit/message-input-cache-line.test.tsx test/unit/continue-countdown.test.tsx test/contract/usage-service.test.ts` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
 - [ ] Строки ничего не блокируют.
+  - evidence: test-run pass · `pnpm test test/unit/message-input-cache-line.test.tsx test/unit/pickers-captions.test.tsx` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
 - [ ] Hook-и `SessionStart` и `PostModelSwitch` стоят рядом с `toolUseHooks`; `sdk-compat` держит их поля.
+  - evidence: test-run pass · `pnpm test test/unit/claude-cache-hooks.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
 
 ## Итог
 
