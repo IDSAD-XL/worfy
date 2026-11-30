@@ -67,11 +67,11 @@ export function responseOf(entry, { session, subagent, fallbackId } = {}) {
 }
 
 /**
- * The records counted once by id, in the order each id first came; a record without an id stays on its own. A later copy of an id is merged into the first
- * record, which is changed in place: the largest of each count, a reader mark set by either copy, and the time,
- * Session and Subagent of the earlier copy. The model and `fast` stay the first copy's. `onMerge(seen, copy,
- * earlier)` runs after each merge, so a caller merges the fields of its own; `earlier` says the copy was earlier
- * than every copy before it. `duplicates` is the number of copies merged.
+ * The records counted once by id, in the order each id first came; a record without an id stays on its own. A later
+ * copy of an id is merged into the first record, which is changed in place: the largest of each count, a reader mark
+ * set by either copy, and the time, Session and Subagent of the earlier copy. The model and `fast` stay the first
+ * copy's. `onMerge(seen, copy, earlier)` runs after each merge, so a caller merges the fields of its own; `earlier`
+ * says the copy was earlier than every copy before it. `duplicates` is the number of copies merged.
  */
 export function mergeById(records, onMerge) {
   const byId = new Map()
