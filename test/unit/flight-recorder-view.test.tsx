@@ -22,6 +22,10 @@ import { openRunHistory } from '../../src/renderer/flight-recorder/open'
 import { RunHistoryView } from '../../src/renderer/flight-recorder/RunHistoryView'
 import { chooseRun, formatDuration, formatLocal, holdsRun, resetRunHistory, setTimeWindow, useRunHistory } from '../../src/renderer/flight-recorder/store'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
+import { openOrchestratorModes } from '../../src/renderer/autopilot/start-modal'
+
+// The link «Modes» of the block «Where the Limits went» opens the Orchestrator's Modes menu: watched, not run.
+vi.mock('../../src/renderer/autopilot/start-modal', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../src/renderer/autopilot/start-modal')>()), openOrchestratorModes: vi.fn() }))
 
 const NIGHT: RunView = runViewSchema.parse(JSON.parse(readFileSync(join(import.meta.dirname, '../fixtures/flight-recorder/night-run-view.json'), 'utf8')))
 const NIGHT_ITEM: RunListItem = { run: NIGHT.run, epic: 'worfy-pipeline', startedAt: '2026-10-17T22:29:32.707Z', stoppedAt: '2026-10-18T03:17:34.592Z', reason: 'blocked-tickets', live: false, tickets: [], by: 'button', mode: null, forecast: null, actual: null }
@@ -61,11 +65,21 @@ function viewOf(facts: RunFacts, run = SMALL_RUN): RunView {
 
 const smallItem = (over: Partial<RunListItem> = {}): RunListItem => ({ run: SMALL_RUN, epic: 'e', startedAt: T('10:00'), stoppedAt: T('12:00'), reason: 'blocked-tickets', live: false, tickets: ['e/01', 'e/02'], by: null, mode: null, forecast: null, actual: null, ...over })
 
+/** Lets the answers main has already given reach the screen. */
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+
+/** What main answers a Run's ledger.read with: a ledger, one it answers later, or one per read in turn. */
+type LedgerAnswer = LedgerView | Promise<LedgerView>
+type LedgerAnswers = LedgerAnswer | LedgerAnswer[]
+
 /**
  * Main as a fake bridge: answers runs.list and runs.open from `views` and ledger.read from `ledgers`, keeps the calls
  * of the Runs in `calls` and the Runs whose ledger was read in `ledgerReads`, and sends events.
  */
-function fakeMain(projectId: string, items: RunListItem[], views: Record<string, RunView>, ledgers: Record<string, LedgerView> = {}) {
+function fakeMain(projectId: string, items: RunListItem[], views: Record<string, RunView>, ledgers: Record<string, LedgerAnswers> = {}) {
   const calls: string[] = []
   const ledgerReads: string[] = []
   const handlers = new Map<string, Set<(payload: unknown) => void>>()
@@ -75,8 +89,11 @@ function fakeMain(projectId: string, items: RunListItem[], views: Record<string,
       if (channel === 'ledger.read') {
         const { scope } = input as { scope: { kind: string; run?: string } }
         ledgerReads.push(scope.run ?? scope.kind)
-        const ledger = scope.run === undefined ? undefined : ledgers[scope.run]
-        return Promise.resolve(ledger === undefined ? { ok: false, error: `no ledger of ${scope.run}` } : { ok: true, value: ledger })
+        const answers = scope.run === undefined ? undefined : ledgers[scope.run]
+        // A list answers its reads in turn, the last one again and again.
+        const ledger = Array.isArray(answers) ? (answers.length > 1 ? answers.shift() : answers[0]) : answers
+        if (ledger === undefined) return Promise.resolve({ ok: false, error: `no ledger of ${scope.run}` })
+        return Promise.resolve(ledger).then((value) => ({ ok: true, value }))
       }
       const { run } = (input ?? {}) as { run?: string }
       calls.push(`${channel}${run === undefined ? '' : ` ${run}`}`)
@@ -106,10 +123,12 @@ function fakeMain(projectId: string, items: RunListItem[], views: Record<string,
   }
 }
 
-async function show(projectId: string, items: RunListItem[], views: Record<string, RunView>, run?: string, ledgers?: Record<string, LedgerView>) {
+async function show(projectId: string, items: RunListItem[], views: Record<string, RunView>, run?: string, ledgers?: Record<string, LedgerAnswers>) {
   const main = fakeMain(projectId, items, views, ledgers)
   render(<RunHistoryView />)
   await act(() => openRunHistory(projectId, run))
+  // The open answers with the timeline; the ledger read after it answers on the next turn.
+  await settle()
   return main
 }
 
@@ -910,12 +929,93 @@ describe('the block «Where the Limits went»', () => {
     expect(totalText()).toBe('9.8M tokens · not enough data yet: the share of the window is unknown')
   })
 
-  it('a Run of Codex has tokens and no share of the week, never «Not counted»', async () => {
-    const ledger = ledgerOf({ run: { actual: { share: 0.24, waves: 1, counted: 1 }, estimate: null, notCounted: null } })
+  /** Every tooltip in the block, on every tab. */
+  const titlesOfEveryTab = (): string[] => {
+    const titles: string[] = []
+    for (const name of ['Tickets', 'Roles', 'Rounds', 'Models', 'Cache losses']) {
+      fireEvent.click(tab(name))
+      titles.push(...[...block().querySelectorAll<HTMLElement>('[title]')].map((each) => each.title))
+    }
+    return titles
+  }
+
+  it('a Run of Codex has tokens and no share of the week, never «Not counted», no API dollars and no word about the window', async () => {
+    const codexRows = { ...ledgerOf().ledger, vendors: [row('codex', 'Codex', 0, 9_800_000)] }
+    const ledger = ledgerOf({ ledger: codexRows, run: { actual: { share: 0.24, waves: 1, counted: 1 }, estimate: null, notCounted: null } })
     await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledger })
     expect(totalText()).toBe('9.8M tokens · no share of the week: Codex tokens weigh nothing in Claude’s window · actual 24% (journal)')
     expect(within(block()).queryByTestId('run-history-limits-not-counted')).toBeNull()
     expect(within(block()).queryAllByTestId('run-history-limits-share')).toEqual([])
+    expect(within(block()).getByRole('heading').textContent).not.toContain('week at')
+    expect(titlesOfEveryTab().filter((title) => title.includes('API-equivalent'))).toEqual([])
+    // A Claude Run has them: the same check finds the dollars there.
+    cleanup()
+    resetRunHistory()
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
+    expect(titlesOfEveryTab().filter((title) => title.includes('API-equivalent')).length).toBeGreaterThan(0)
+  })
+
+  it('a Run of Codex under the minimum share of the window does not say «not enough data yet»', async () => {
+    const calibration = { estimate: false as const, reason: 'below-minimum' as const, why: 'the window is used less than 5%', utilization: 0.02, since: CALIBRATION.since, until: CALIBRATION.until, weight: 12, unreadable: 0 }
+    const codexRows = { ...ledgerOf().ledger, vendors: [row('codex', 'Codex', 0, 9_800_000)] }
+    const ledger = ledgerOf({ calibration, share: null, ledger: codexRows, run: { actual: null, estimate: null, notCounted: null } })
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledger })
+    expect(totalText()).toBe('9.8M tokens · no share of the week: Codex tokens weigh nothing in Claude’s window')
+    expect(titlesOfEveryTab().filter((title) => title.includes('API-equivalent'))).toEqual([])
+  })
+
+  it('the actual as the Run header says it: «unknown» when no Wave gave a sample, the Waves it counts in its tooltip', async () => {
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf({ run: { actual: { share: 0, waves: 2, counted: 0 }, estimate: { share: 0.22, low: 0.2178, high: 0.2222 }, notCounted: null } }) })
+    expect(totalText()).toBe('≈22% of the week by tokens · actual: unknown (journal)')
+    expect(within(block()).getByTestId('run-history-limits-total').title).toBe('Actual counts 0 of 2 Waves: a Wave counts only with fresh Limits at both ends and no week reset inside it')
+    cleanup()
+    resetRunHistory()
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf({ run: { actual: { share: 0.24, waves: 4, counted: 3 }, estimate: { share: 0.22, low: 0.2178, high: 0.2222 }, notCounted: null } }) })
+    expect(totalText()).toBe('≈22% of the week by tokens · actual 24% (journal)')
+    expect(within(block()).getByTestId('run-history-limits-total').title).toBe('Actual counts 3 of 4 Waves: a Wave counts only with fresh Limits at both ends and no week reset inside it')
+    // Every Wave counted: no tooltip.
+    cleanup()
+    resetRunHistory()
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
+    expect(within(block()).getByTestId('run-history-limits-total').title).toBe('')
+  })
+
+  it('rounds the shares from whole millionths, as the Run header does', async () => {
+    // 0.285 × 100 is 28.499999999999996 in floating point; in millionths it is 285 000, which rounds to 29. A row of
+    // 0.04285 is 42 850 millionths: 4.3 % to a tenth.
+    const ledger = ledgerOf({ run: { actual: { share: 0.24, waves: 1, counted: 1 }, estimate: { share: 0.285, low: 0.28, high: 0.29 }, notCounted: -0.045 } })
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: { ...ledger, calibration: { ...CALIBRATION, k: 0.001714 } } })
+    expect(totalText()).toBe('≈29% of the week by tokens · actual 24% (journal)')
+    expect(within(block()).getByTestId('run-history-limits-not-counted').textContent).toBe('Not counted (journal − estimate) ≈−5%')
+    expect(within(rowsOf().find((each) => each.dataset.key === 'e/02')!).getByTestId('run-history-limits-share').textContent).toBe('≈4.3%')
+  })
+
+  it('an answer for an earlier read of the same Run is not taken over the later one', async () => {
+    let answerFirst: (ledger: LedgerView) => void = () => undefined
+    const first = new Promise<LedgerView>((resolve) => (answerFirst = resolve))
+    const other = '2026-10-21T10-00-00-000Z-bbbbbb'
+    const views = { [SMALL_RUN]: viewOf(smallFacts()), [other]: viewOf(smallFacts({ run: { ...smallFacts().run, id: other } }), other) }
+    const ledgers = { [SMALL_RUN]: [first, ledgerOf()], [other]: ledgerOf({ scope: { kind: 'run', run: other } }) }
+    const main = await show('p-1', [smallItem(), smallItem({ run: other, startedAt: '2026-10-21T10:00:00.000Z' })], views, SMALL_RUN, ledgers)
+    expect(within(block()).queryByTestId('run-history-limits-total')).toBeNull()
+    // Another Run, then this one again: its second read answers at once.
+    await act(() => chooseRun(other))
+    await act(() => chooseRun(SMALL_RUN))
+    await settle()
+    expect(main.ledgerReads).toEqual([SMALL_RUN, other, SMALL_RUN])
+    expect(totalText()).toBe('≈22% of the week by tokens · actual 24% (journal)')
+    // The first read answers last, with another estimate: the screen keeps the later answer.
+    answerFirst(ledgerOf({ run: { actual: null, estimate: { share: 0.5, low: 0.5, high: 0.5 }, notCounted: null } }))
+    await settle()
+    expect(totalText()).toBe('≈22% of the week by tokens · actual 24% (journal)')
+  })
+
+  it('the link «Modes» opens the Modes menu of the Project’s Orchestrator', async () => {
+    vi.mocked(openOrchestratorModes).mockClear()
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
+    fireEvent.click(tab('Roles'))
+    fireEvent.click(within(within(block()).getByTestId('run-history-limits-eco')).getByRole('button', { name: 'Modes' }))
+    expect(openOrchestratorModes).toHaveBeenCalledExactlyOnceWith('p-1')
   })
 
   it('a Run still going has its estimate and no actual yet; its ledger is read again when it stops on screen, with «Not counted»', async () => {

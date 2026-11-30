@@ -7,11 +7,13 @@
 // a Claude Run has its estimate while it still goes on, a Run of Codex has none (no share, never «Not counted»), and
 // «Not counted» comes only with an actual that counted every Wave. Without a calibration the block shows tokens and
 // «not enough data yet» with the reason. A row's share is `k` of the calibration times its weight (shareOf); its API
-// dollars are only in its tooltip, «API-equivalent» (owner's decision 2026-11-28, Q2). The tab Roles has a hint about
+// dollars are only in its tooltip, «API-equivalent» (owner's decision 2026-11-28, Q2), and only on a Claude Run: a
+// Codex response weighs nothing (src/shared/usage/ledger.ts), so a Codex Run has tokens and no dollars, no share and
+// no word about the window. The tab Roles has a hint about
 // Eco mode, only words with a way to Modes (Q6); the tab Rounds leads from a Ticket with rework to its attempts on the
 // timeline.
 import { useState } from 'react'
-import { shareText } from '../../shared/autopilot/share-percent'
+import { sharePercent, shareText, shareUnits } from '../../shared/autopilot/share-percent'
 import type { Span } from '../../shared/flight-recorder/spans'
 import type { LedgerView } from '../../shared/ipc/ledger'
 import type { RunView } from '../../shared/ipc/runs'
@@ -19,7 +21,7 @@ import type { CacheLossCause } from '../../shared/usage/cache-loss'
 import { shareOf } from '../../shared/usage/share-estimate.mjs'
 import { openOrchestratorModes } from '../autopilot/start-modal'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
-import { revealSpan, useRunHistory } from './store'
+import { actualNote, revealSpan, useRunHistory } from './store'
 
 type LimitsTab = 'tickets' | 'roles' | 'rounds' | 'models' | 'losses'
 const TABS: readonly (readonly [LimitsTab, string])[] = [
@@ -45,16 +47,18 @@ const ECO_HINT = 'Eco mode runs every agent role on Sonnet with medium effort, f
 
 /**
  * A share of the week as an estimate, as the spec's screen writes it: a row `≈5.1%` under 10 % and `≈15%` above, a
- * total in whole percents (`≈22%`); `≈<0.1%` (`≈<1%`) above nothing, `≈−2%` below nothing.
+ * total in whole percents (`≈22%`); `≈<0.1%` (`≈<1%`) above nothing, `≈−2%` below nothing. Rounded half up from whole
+ * millionths, by the rule of share-percent.ts.
  */
 function approxShare(share: number, whole = false): string {
-  const percent = share * 100
-  const size = Math.abs(percent)
-  const sign = percent < 0 ? '−' : ''
-  if (size === 0) return '≈0%'
-  const least = whole ? 0.5 : 0.05
-  if (size < least) return `≈${sign}<${whole ? 1 : 0.1}%`
-  return `≈${sign}${size < 10 && !whole ? size.toFixed(1) : Math.round(size)}%`
+  const size = Math.abs(share)
+  const sign = share < 0 ? '−' : ''
+  if (shareUnits(size) === 0) return '≈0%'
+  const percent = sharePercent(size)
+  if (whole || percent >= 10) return percent === 0 ? `≈${sign}<1%` : `≈${sign}${percent}%`
+  // Tenths of a percent: a thousand millionths each, half up.
+  const tenths = Math.floor((shareUnits(size) + 500) / 1000)
+  return tenths === 0 ? `≈${sign}<0.1%` : `≈${sign}${(tenths / 10).toFixed(1)}%`
 }
 
 /** Tokens in short: `850`, `12K`, `4.2M`. */
@@ -64,7 +68,18 @@ function tokensShort(tokens: number): string {
   return `${(tokens / 1_000_000).toFixed(1)}M`
 }
 
-const dollars = (weight: number): string => `$${weight.toFixed(2)} API-equivalent`
+/**
+ * Whether the Run's responses are Claude Code's, whose weight is in API dollars. The service gives a Claude Run its
+ * estimate whenever there is a calibration (src/main/usage/service.ts); without one, a Codex Run has Codex rows.
+ */
+function claudeRun(ledger: LedgerView): boolean {
+  if (ledger.run?.estimate != null) return true
+  if (ledger.calibration.estimate) return false
+  return !ledger.ledger.vendors.some((row) => row.key === 'codex')
+}
+
+/** A row's API dollars for its tooltip; none on a Codex Run, whose responses weigh nothing. */
+const dollars = (ledger: LedgerView, weight: number): string | undefined => (claudeRun(ledger) ? `$${weight.toFixed(2)} API-equivalent` : undefined)
 
 /**
  * The share of the week a weight took, by the calibration; null when the Run has no estimate — a Run of Codex, or no
@@ -88,14 +103,17 @@ function totalWords(ledger: LedgerView): string {
   const tokens = `${tokensShort(ledger.ledger.total.tokens)} tokens`
   let estimate: string
   if (run?.estimate != null) estimate = `${approxShare(run.estimate.share, true)} of the week by tokens`
-  else if (!calibration.estimate) estimate = `${tokens} · not enough data yet: ${noEstimateWords(calibration)}`
+  else if (claudeRun(ledger) && !calibration.estimate) estimate = `${tokens} · not enough data yet: ${noEstimateWords(calibration)}`
   else estimate = `${tokens} · no share of the week: Codex tokens weigh nothing in Claude’s window`
+  // The Journal's actual as the Run header says it: unknown when no Wave gave a sample.
   const actual = run?.actual
-  return actual != null && actual.counted > 0 ? `${estimate} · actual ${shareText(actual.share)} (journal)` : estimate
+  if (actual == null) return estimate
+  return `${estimate} · ${actual.counted === 0 ? 'actual: unknown' : `actual ${shareText(actual.share)}`} (journal)`
 }
 
 function Heading({ ledger }: { ledger: LedgerView | null }) {
-  const calibration = ledger?.calibration
+  // The share of the window the estimate is counted from: only for a Run that gets a share.
+  const calibration = ledger !== null && claudeRun(ledger) ? ledger.calibration : undefined
   const unreadable = calibration?.unreadable ?? 0
   return (
     <h3 className="w-fr-summary__title w-fr-limits__title">
@@ -127,7 +145,7 @@ function SliceTable({ ledger, rows }: { ledger: LedgerView; rows: readonly Row[]
           const share = shareFor(ledger, row.weight)
           const size = (byWeight ? row.weight : row.tokens) / max
           return (
-            <tr key={row.key} data-testid="run-history-limits-row" data-key={row.key} title={dollars(row.weight)}>
+            <tr key={row.key} data-testid="run-history-limits-row" data-key={row.key} title={dollars(ledger, row.weight)}>
               <td className="w-fr-limits__name" data-testid="run-history-limits-name">
                 {row.label}
               </td>
@@ -181,7 +199,7 @@ function Rework({ ledger, view }: { ledger: LedgerView; view: RunView }) {
         const row = ledger.ledger.tickets.find((each) => each.key === ticket)
         const share = row === undefined ? null : shareFor(ledger, row.weight)
         return (
-          <span key={ticket} className="w-fr-limits__ticket" title={row === undefined ? undefined : dollars(row.weight)}>
+          <span key={ticket} className="w-fr-limits__ticket" title={row === undefined ? undefined : dollars(ledger, row.weight)}>
             <b>{ticket}</b>
             {share !== null ? ` ${approxShare(share)}` : ''}
             {attempts.map((span) => (
@@ -213,7 +231,7 @@ function CacheLosses({ ledger }: { ledger: LedgerView }) {
         {rows.map((row) => {
           const share = shareFor(ledger, row.cost)
           return (
-            <tr key={row.cause} data-testid="run-history-limits-loss" data-cause={row.cause} title={dollars(row.cost)}>
+            <tr key={row.cause} data-testid="run-history-limits-loss" data-cause={row.cause} title={dollars(ledger, row.cost)}>
               <td className="w-fr-limits__name">{CAUSE_WORDS[row.cause]}</td>
               <td>{row.losses}</td>
               <td>{tokensShort(row.tokens)}</td>
@@ -232,7 +250,7 @@ function Body({ ledger, view }: { ledger: LedgerView; view: RunView }) {
   return (
     <>
       <div className="w-fr-limits__totals">
-        <span className="w-fr-total__value" data-testid="run-history-limits-total">
+        <span className="w-fr-total__value" data-testid="run-history-limits-total" title={actualNote(ledger.run?.actual)}>
           {totalWords(ledger)}
         </span>
         {notCounted !== null ? (

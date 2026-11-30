@@ -18,7 +18,7 @@ import type { Span } from '../../shared/flight-recorder/spans'
 import type { RunListItem, RunView } from '../../shared/ipc/runs'
 import { setView, useNavigation } from '../session/navigation'
 import { layerOf, openLayers } from '../theme/open-layers'
-import { chooseRun, formatDuration, formatLocal, leaveRunHistory, useRunHistory } from './store'
+import { actualNote, chooseRun, formatDuration, formatLocal, leaveRunHistory, useRunHistory } from './store'
 import { DetailPanel, GithubNotice } from './DetailPanel'
 import { LimitsBlock } from './LimitsBlock'
 import { epicsText, stopReasonText } from './span-words'
@@ -32,9 +32,6 @@ function runOption(item: RunListItem): string {
   return `${formatLocal(Date.parse(item.startedAt))} · ${epicsText(item.epics ?? [item.epic])}${item.live ? ' · live' : ''}`
 }
 
-/** Why a finished Wave is not in the actual: the rule of the samples (waveGrowth, limits-estimate.ts). */
-const UNCOUNTED_WHY = 'a Wave counts only with fresh Limits at both ends and no week reset inside it'
-
 /**
  * «Forecast 18–31% · actual 24%»: the Epic forecast at the Run's start beside the share of the week its
  * Waves took. Nothing for a Run without a forecast line (before worfy-resource-planner ticket 07). The
@@ -46,7 +43,7 @@ function ForecastAndActual({ item }: { item: RunListItem }) {
   if (forecast === null) return null
   const range = forecast.low === null || forecast.high === null ? 'Forecast: not enough data' : `Forecast ${shareRangeText({ low: forecast.low, high: forecast.high })}`
   const fact = actual === null || actual.counted === 0 ? 'actual: unknown' : `actual ${shareText(actual.share)}`
-  const title = actual !== null && actual.counted < actual.waves ? `Actual counts ${actual.counted} of ${actual.waves} Waves: ${UNCOUNTED_WHY}` : undefined
+  const title = actualNote(actual)
   return (
     <span data-testid="run-history-forecast" title={title}>
       {range} · {fact}

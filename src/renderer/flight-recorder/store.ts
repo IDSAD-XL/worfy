@@ -142,7 +142,8 @@ async function openRun(projectId: string, run: string): Promise<void> {
     return
   }
   useRunHistory.setState({ view: result.value, error: null, expanded: defaultExpanded(result.value), window: null, selected: null })
-  await readLimits(projectId, run)
+  // Not awaited: the open answers once the timeline is there; the ledger, computed from the transcripts, comes after.
+  void readLimits(projectId, run)
 }
 
 /**
@@ -321,6 +322,17 @@ export function resetRunHistory(): void {
 // ── words and numbers on screen ──────────────────────────────────────────────
 
 const two = (value: number): string => String(value).padStart(2, '0')
+
+/** Why a finished Wave is not in the actual: the rule of the samples (waveGrowth, limits-estimate.ts). */
+const UNCOUNTED_WHY = 'a Wave counts only with fresh Limits at both ends and no week reset inside it'
+
+/**
+ * The tooltip of a Run's actual share (run-stopped.actual) when some finished Wave is not in it: the Run header and the
+ * block «Where the Limits went» say it alike. Undefined when every Wave is counted.
+ */
+export function actualNote(actual: { waves: number; counted: number } | null | undefined): string | undefined {
+  return actual != null && actual.counted < actual.waves ? `Actual counts ${actual.counted} of ${actual.waves} Waves: ${UNCOUNTED_WHY}` : undefined
+}
 
 /** A duration as the screen writes it: `40s`, `12m 05s`, `4h 48m`. */
 export function formatDuration(ms: number): string {
