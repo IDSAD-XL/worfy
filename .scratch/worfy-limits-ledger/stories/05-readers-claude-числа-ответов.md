@@ -12,7 +12,7 @@ Readers Work track и Flight Recorder оставляли от ответа мо�
 
 ## 2. Одна запись на ответ, отметки ставит reader
 
-Code: `src/main/usage/transcript-responses.ts:81-98` · key lines: 82, 88, 90, 93
+Code: `src/main/usage/transcript-responses.ts:94-111` · key lines: 95, 101, 103, 106
 
 ```ts
   take(record: Json): void {
@@ -24,7 +24,7 @@ Code: `src/main/usage/transcript-responses.ts:81-98` · key lines: 82, 88, 90, 9
     if (record.type !== 'assistant' || !isJson(message)) return
     const response = record.limitsRefused === true || isLimitsRefusal(record) ? this.refusal(record, message) : responseOf({ type: 'assistant', timestamp: record.timestamp, message: responseFields(message) }, { ...this.who })
     if (response === null) return
-    if (this.summary) [response.compacted, this.summary] = [true, false]
+    if (this.summary && !response.limitsRefused) [response.compacted, this.summary] = [true, false]
     const seen = response.id === null ? undefined : this.byId.get(response.id)
     if (seen !== undefined) {
       mergeById([seen, response])
@@ -35,7 +35,8 @@ Code: `src/main/usage/transcript-responses.ts:81-98` · key lines: 82, 88, 90, 9
   }
 ```
 
-- Что делает: строка `isCompactSummary` взводит флаг, и первый следующий ответ получает `compacted`; отказ Limits
+- Что делает: строка `isCompactSummary` взводит флаг, и первый следующий настоящий ответ получает `compacted` (отказ
+  между ними флаг не снимает: потери cache отказы пропускают); отказ Limits
   становится записью без token-ов с `limitsRefused`; любой другой ответ идёт через `responseOf` Ticket-а 01, но только
   с `id`, `model` и числами `usage` (`responseFields`), так что текст в запись не попадает, даже если строка пришла
   целой. Копии одного `id` в файле сливает `mergeById`.
@@ -45,8 +46,8 @@ Code: `src/main/usage/transcript-responses.ts:81-98` · key lines: 82, 88, 90, 9
 - Без него: каждый reader разбирал бы `usage` по-своему, а отказ Limits терялся бы вместе с `<synthetic>`.
 - Требование: [Что строить](../issues/05-readers-claude-числа-ответов.md#что-строить)
 - Риски и пробелы test-ов: ответ без `usage` записи не даёт (идёт в «Not counted»); сколько таких ответов, reader не
-  считает. Отказ узнаётся по тексту (`isLimitsMessage`), и его шаблон ловит ещё «rate limit» — ошибку API 429 он тоже
-  пометит отказом Limits.
+  считает. Отказ узнаётся по тексту (`isLimitsMessage`); ошибку API (`API Error:` или «not your usage limit») исключает
+  `isLimitsRefusal`, другой текст ошибки с «rate limit» шаблон всё ещё примет за отказ.
 
 ## 3. Work track: текст отказа уходит, отметка остаётся
 
@@ -96,39 +97,57 @@ Code: `src/main/flight-recorder/transcripts.ts:494-501` · key lines: 500, 501
 
 ## 5. Чужие папки: только числа, старые файлы не открываются
 
-Code: `src/main/usage/other-projects.ts:104-117` · key lines: 106, 117
+Code: `src/main/usage/other-projects.ts:107-134` · key lines: 110, 115, 119, 123, 132, 134
 
 ```ts
+  const read = async (dir: string, name: string, who: Responder, wantCwd: boolean): Promise<FileResponses | null> => {
+    const file = join(dir, name)
+    try {
+      const stamp = await statOf(file)
+      if (stamp === null || stamp.mtimeMs < since) return null
+      return await cache.get(dir, name, stamp.mtimeMs, stamp.size, () => readResponses(lines(file), who, wantCwd))
+    } catch {
+      // Its message names the folder: the file is passed over, the error goes nowhere.
+      return null
+    }
+  }
+  /** The names in a folder; none for a folder that cannot be read, its error dropped as a file's is. */
+  const namesIn = (dir: string): Promise<string[]> => listDir(dir).catch(() => [])
+
   const found: (readonly UsageRecord[])[] = []
-  for (const folder of await listDir(projects)) {
+  for (const folder of await namesIn(projects)) {
     const mayBeOwn = folder === own || folder.startsWith(`${own}-`)
     const dir = join(projects, folder)
-    const names = await listDir(dir)
+    const names = await namesIn(dir)
     cache.prune(dir, new Set(names))
     const sessions = names.flatMap((name) => {
       const id = SESSION_FILE.exec(name)?.[1]
       return id === undefined ? [] : [{ id, name }]
     })
     const each = await inParallel(sessions, READ_AT_ONCE, async ({ id, name }): Promise<(readonly UsageRecord[])[]> => {
-      const main = await read(dir, name, { session: id, subagent: null })
+      const main = await read(dir, name, { session: id, subagent: null }, mayBeOwn)
       if (main === null) return []
       if (mayBeOwn && main.cwd !== undefined && isInsidePath(main.cwd.normalize('NFC'), root, platform)) return []
 ```
 
 - Что делает: идёт по всем папкам `<claudeHome>/projects`; Session этого Project-а (папка с именем корня или
-  начинающаяся так, и первый `cwd` внутри корня) пропускает — её считают readers. Файл, записанный до `since`, не
-  открывается (`read` смотрит время изменения), и наружу идут только записи `responseOf`.
+  начинающаяся так, и первый `cwd` внутри корня) пропускает — её считают readers; `cwd` читается и хранится только для
+  таких папок. Файл, записанный до `since`, не открывается (`read` смотрит время изменения), и наружу идут только
+  записи `responseOf`. Файл или папку, которые прочитать нельзя, проход пропускает, а ошибку, в которой стоит путь чужой
+  папки, никуда не передаёт.
 - Почему здесь: путь к папке — `claudeHome`, как велит «Где в коде»; имя файла — предложение Ticket-а. Решение
   читать чужие папки — Q7 (а) владельца 2026-11-28.
 - Без него: делитель калибровки видел бы только этот Project и завышал бы долю окна на token.
 - Требование: [Что строить](../issues/05-readers-claude-числа-ответов.md#что-строить)
 - Риски и пробелы test-ов: Session, чей собственный файл записан до `since`, пропускается вместе с Subagent-ами, даже
-  если файл Subagent-а новее (так же поступает reader Work track). В кэше в памяти лежит `cwd` файла — наружу он не
-  выходит.
+  если файл Subagent-а новее (так же поступает reader Work track). Пропущенный недоступный файл молча занижает
+  делитель: проход не сообщает, сколько файлов пропустил. Test недоступных файла и папки на Windows пропущен — chmod
+  там права на чтение не снимает.
 
 ## 6. Как проверено
 
 - До правки readers три файла test-ов — 8 test-ов упали, третий файл не загрузился, exit 1; после — 46 test-ов, exit 0.
+- Раунд 2: новые test-ы до правки — 4 упали, exit 1; после — 50 test-ов, exit 0; семь mutant-ов правок раунда убиты.
 - Все unit и contract test-ы затронутых модулей (14 файлов: `flight-recorder-*`, `work-track-*`, `runs-ipc`,
   `usage-*`) — exit 0.
 - `pnpm lint`, `pnpm typecheck` — exit 0; gate fast — exit 0, `[gate] green`.
@@ -137,11 +156,12 @@ Code: `src/main/usage/other-projects.ts:104-117` · key lines: 106, 117
 
 1. Почему у reader-а Work track отказ Limits узнаётся по отметке `limitsRefused`, а не по тексту?
    - Ответ: `NamesOnly` уже вычистил текст; отметку он ставит до того, как текст уходит, и `ResponseList` читает её.
-   - Строки: `src/main/work-track/transcripts.ts:212`, `src/main/usage/transcript-responses.ts:88`
+   - Строки: `src/main/work-track/transcripts.ts:212`, `src/main/usage/transcript-responses.ts:101`
 2. Чем плох ответ без `usage`, записанный нулём, и что с ним делает reader?
    - Ответ: ноль выглядел бы как посчитанный ответ; `responseOf` возвращает `null`, записи нет, и ответ остаётся в «Not
      counted».
-   - Строки: `src/main/usage/transcript-responses.ts:88`, `src/main/usage/transcript-responses.ts:89`
-3. Когда проход по чужим папкам вообще читает `cwd`, и выходит ли он наружу?
-   - Ответ: решает только для папок с именем, как у корня Project-а (`mayBeOwn`); наружу идут лишь записи ответа.
-   - Строки: `src/main/usage/other-projects.ts:106`, `src/main/usage/other-projects.ts:117`
+   - Строки: `src/main/usage/transcript-responses.ts:101`, `src/main/usage/transcript-responses.ts:102`
+3. Когда проход по чужим папкам вообще читает `cwd`, и что будет с файлом, который нельзя прочитать?
+   - Ответ: `cwd` нужен только в папках с именем, как у корня Project-а (`mayBeOwn`); недоступный файл даёт `null`, и
+     его ошибка с путём дальше не идёт.
+   - Строки: `src/main/usage/other-projects.ts:115`, `src/main/usage/other-projects.ts:132`
