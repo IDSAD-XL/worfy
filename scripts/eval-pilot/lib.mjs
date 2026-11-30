@@ -183,14 +183,19 @@ const top = (e) => e.type === 'assistant' && !e.parent_tool_use_id
 const uses = (events) => events.flatMap((e) => (e.type === 'assistant' && Array.isArray(e.message?.content) ? e.message.content.filter((b) => b.type === 'tool_use') : []))
 
 /**
- * The model of a run: the models of its top-level assistant messages, else of its init events. Model
- * calls Claude Code makes for itself (a smaller model in `modelUsage`) are not the run's model.
+ * The model of a run: the models of its top-level assistant messages, without SYNTHETIC; none when no
+ * model answered. The model of the init event is only what was asked for, and model calls Claude Code
+ * makes for itself (a smaller model in `modelUsage`) are not the run's model.
  */
 export function runModels(events) {
-  const said = new Set(events.filter(top).map((e) => e.message?.model).filter((m) => typeof m === 'string'))
-  if (said.size === 0) for (const e of events) if (e.type === 'system' && e.subtype === 'init' && typeof e.model === 'string') said.add(e.model)
-  return [...said]
+  return [...new Set(events.filter(top).map((e) => e.message?.model).filter((m) => typeof m === 'string' && m !== SYNTHETIC))]
 }
+
+/**
+ * The model name of the messages Claude Code writes itself, not a model: an API error such as a refused
+ * login, a revoked token or a spent credit balance. A run with only these got no answer from a model.
+ */
+export const SYNTHETIC = '<synthetic>'
 
 /** Whether `models` is the pilot model alone (a dated name of it counts). */
 export const onlyModel = (models, model) => models.length > 0 && models.every((m) => m === model || m.startsWith(`${model}-`))

@@ -51,7 +51,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { constants } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { fileURLToPath } from 'node:url'
@@ -90,10 +90,12 @@ const BUDGET_USD = 100
 const EXIT = { failed: 1, usage: 2, stopped: 3, secret: 4 }
 /**
  * The statuses of a run that ended: counted, kept but not counted (another model), broken (an error of
- * the run or the image), or cut by the run timeout. A run cut by a limit or a signal, or whose container
- * did not start (`infra`), runs again on --resume.
+ * the run or the image), or cut by the run timeout. A run cut by a limit or a signal, or one that got
+ * no answer of a model or whose container did not start (`infra`), runs again on --resume.
  */
 const FINAL = ['counted', 'excluded', 'error', 'timeout']
+/** The state Claude Code keeps in the HOME of a run, a path relative to the results: left out of a publication. */
+const CLAUDE_STATE = /^runs[\\/][^\\/]+[\\/]home[\\/]\.claude(?:\.json[^\\/]*)?(?:[\\/]|$)/
 
 const say = (line) => process.stdout.write(`eval:pilot: ${line}\n`)
 const stop = (code, message) => {
@@ -239,7 +241,8 @@ if (options.resume) {
   } catch (error) {
     usage(`--resume: no plan.json in ${resultsDir} (${error instanceof Error ? error.message : String(error)})`)
   }
-  options.maxCost = options.maxCost ?? plan.maxCostUsd ?? null
+  // A --max-cost-usd given again can only lower the ceiling of the plan, never raise it.
+  if (options.maxCost !== null && plan.maxCostUsd !== null) plan.maxCostUsd = Math.min(plan.maxCostUsd, options.maxCost)
   if (plan.billing !== billing) usage(`--resume: the plan runs on --billing ${plan.billing}; give the same`)
 } else {
   const names = options.tasks.length > 0 ? options.tasks : taskNames(TASKS_DIR)
@@ -396,6 +399,7 @@ async function runOne(entry, attempt, plugin, weekBefore) {
     const turn = async (prompt, resume) => {
       const ran = await container(['exec', '-w', CONTAINER_WORK, name, 'claude', ...claudeArgs(entry.branch, prompt, plan.model, resume)], { out: fd, err: errFd, timeoutMs })
       if (ran.timedOut && !signal) [status, reason] = ['timeout', `the turn ran longer than ${plan.runTimeoutMinutes} min`]
+      record.claude_exit = ran.code
     }
     if (!status) await turn(task.prompt, null)
     if (!status && !signal && spec.answerOnce) {
@@ -417,6 +421,9 @@ async function runOne(entry, attempt, plugin, weekBefore) {
   const totals = runTotals(events)
   if (signal) [status, reason] = ['stopped', `stopped by ${signal}`]
   else if (limits.refused) [status, reason] = ['limit', 'refused by a usage limit: not a failure, runs again on --resume']
+  // No answer of a model at all — claude missing in the image, a refused login, an empty trace — is a
+  // broken setup, not a run on another model: it stops the runner and runs again on --resume.
+  else if (!status && models.length === 0) [status, reason] = ['infra', `no answer of the model (claude exit ${record.claude_exit ?? 'none'}; ${errFile})`]
   else if (!status && !onlyModel(models, plan.model)) [status, reason] = ['excluded', `the run's model is ${models.join(', ') || 'unknown'}, not ${plan.model}: not counted`]
   else if (!status && !events.some((e) => e.type === 'result')) [status, reason] = ['error', 'the run left no result event']
   Object.assign(record, {
@@ -536,7 +543,10 @@ if (brokenBy) stop(EXIT.failed, `stopped: ${brokenBy}; go on with --resume ${res
 if (stoppedBy) stop(EXIT.stopped, `stopped: ${stoppedBy}; go on after the reset with --resume ${resultsDir}`)
 if (options.publish && finished) {
   if (existsSync(options.publish)) stop(EXIT.failed, `--publish: ${options.publish} exists; name a new folder`)
-  cpSync(resultsDir, options.publish, { recursive: true })
+  // Without the state Claude Code keeps in the HOME of a run: .claude.json (the account of the login,
+  // its e-mail among it), its backups and .claude/ (its own copy of the transcript, settings, caches).
+  // The trace in out/ is the published transcript.
+  cpSync(resultsDir, options.publish, { recursive: true, filter: (path) => !CLAUDE_STATE.test(relative(resultsDir, path)) })
   say(`published to ${options.publish}`)
 }
 const counts = Object.values(all)

@@ -18,12 +18,20 @@ import { fileURLToPath } from 'node:url'
 
 const [state, command, ...args] = process.argv.slice(2)
 const containers = join(state, 'containers')
+// <state>/config.json may set noStart (`run` fails with exit 125, as docker does without its daemon) and
+// noClaude (`exec … claude` fails with exit 127, an image without claude).
+const config = existsSync(join(state, 'config.json')) ? JSON.parse(readFileSync(join(state, 'config.json'), 'utf8')) : {}
 const log = (entry) => appendFileSync(join(state, 'container.jsonl'), `${JSON.stringify({ command, args, cliEnv: Object.keys(process.env).sort(), ...entry })}\n`)
 
 /** The value of the option at `args[i]` and the index after it. */
 const take = (i) => [args[i + 1], i + 2]
 
 if (command === 'run') {
+  if (config.noStart) {
+    log({})
+    process.stderr.write('container stub: cannot connect to the daemon\n')
+    process.exit(125)
+  }
   const container = { name: '', image: '', cpus: null, memory: null, env: {}, mounts: [], workdir: '/', entrypoint: null, command: [] }
   let i = 0
   while (i < args.length) {
@@ -74,6 +82,11 @@ if (command === 'exec') {
   }
   const container = JSON.parse(readFileSync(file, 'utf8'))
   const [program, ...rest] = args.slice(i + 1)
+  if (program === 'claude' && config.noClaude) {
+    log({ name: args[i], program })
+    process.stderr.write('exec: "claude": executable file not found in $PATH\n')
+    process.exit(127)
+  }
   const inside = workdir ?? container.workdir
   // The longest mount target that holds the path decides the host folder.
   const mount = container.mounts.filter((m) => inside === m.target || inside.startsWith(`${m.target}/`)).sort((a, b) => b.target.length - a.target.length)[0]

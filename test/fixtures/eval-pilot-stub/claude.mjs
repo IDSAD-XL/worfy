@@ -8,14 +8,18 @@
 //   limit     — the run is refused by the usage limit: a rejected rate_limit_event and an error result;
 //   weekShare — a rate_limit_event that says this share (0..1) of the weekly window is used;
 //   leak      — the name of a variable whose value it writes into leak.txt of the working folder;
-//   skills, subagents — Skill and Agent calls of the run.
+//   skills, subagents — Skill and Agent calls of the run;
+//   synthetic — the API refuses the login: only a message of model <synthetic> and an error result;
+//   hang      — it answers nothing and waits until the container is removed;
+//   account   — it writes an e-mail into $HOME/.claude.json and $HOME/.claude/, as Claude Code keeps its login.
 // A call with --resume answers "Done." and asks nothing. Every call but a refused one writes done.txt
 // into its working folder. Each call appends one JSON line to <STUB_STATE>/claude.jsonl: its
 // arguments, its environment without the STUB_ variables, the working folder inside the container,
 // the container's mounts with the names in each, and for each path of `probe` in the config whether a mount shows it.
-import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, isAbsolute } from 'node:path'
 import process from 'node:process'
+import { clearInterval, setInterval } from 'node:timers'
 
 const state = process.env.STUB_STATE
 const args = process.argv.slice(2)
@@ -52,6 +56,34 @@ if (behaviour.limit && !resumed) {
   out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt } })
   out({ type: 'result', subtype: 'success', is_error: true, result: `Claude AI usage limit reached|${resetsAt}`, total_cost_usd: 0, num_turns: 1, duration_ms: 10 })
   process.exit(1)
+}
+if (behaviour.synthetic) {
+  // What Claude Code writes when the API refuses the login: its own message, model <synthetic>.
+  const said = 'Invalid API key · Please run /login'
+  out({ type: 'assistant', parent_tool_use_id: null, message: { model: '<synthetic>', content: [{ type: 'text', text: said }] } })
+  out({ type: 'result', subtype: 'success', is_error: true, result: said, total_cost_usd: 0, num_turns: 1, duration_ms: 10 })
+  process.exit(1)
+}
+if (behaviour.hang) {
+  // Waits until the container is removed (`rm -f` of the container stub forgets its file), as a
+  // process inside a real container ends with it; at most 30 s.
+  const file = join(state, 'containers', `${container.name}.json`)
+  const until = Date.now() + 30_000
+  await new Promise((done) => {
+    const timer = setInterval(() => {
+      if (!existsSync(file) || Date.now() > until) {
+        clearInterval(timer)
+        done()
+      }
+    }, 50)
+  })
+  process.exit(1)
+}
+if (behaviour.account) {
+  // Claude Code keeps the account of its login in $HOME/.claude.json and its state in $HOME/.claude/.
+  writeFileSync(join(process.cwd(), '..', '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'pilot.owner@personal.test' } }))
+  mkdirSync(join(process.cwd(), '..', '.claude', 'projects'), { recursive: true })
+  writeFileSync(join(process.cwd(), '..', '.claude', 'projects', 'session.jsonl'), '{"email":"pilot.owner@personal.test"}\n')
 }
 if (behaviour.leak) writeFileSync('leak.txt', `${process.env[behaviour.leak] ?? ''}\n`)
 writeFileSync('done.txt', 'done\n')
