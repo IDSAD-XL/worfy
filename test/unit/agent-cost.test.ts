@@ -49,7 +49,7 @@
 // The report runs in this process: spawning the script takes seconds on a loaded Windows runner.
 // Two tests spawn it, once each: the one that checks it writes nothing and the missing folder.
 import { spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -92,7 +92,7 @@ interface TicketRow extends Part {
   beforeFirstEdit: Part & { agents: number; filesRead: number; filesReadEarlier: number }
   scoutingShare: Part
 }
-type Deps = { env: Record<string, string | undefined>; home: string; cwd: string; out: (text: string) => void; err: (line: string) => void }
+type Deps = { env: Record<string, string | undefined>; home: string; cwd: string; now?: () => number; out: (text: string) => void; err: (line: string) => void }
 interface AgentCost {
   agentCost: (args: string[], deps: Deps) => Promise<number>
   ticketOf: (brief: string) => string | null
@@ -102,8 +102,9 @@ interface AgentCost {
   defaultTranscriptFolders: (env: Record<string, string | undefined>, home: string, root: string) => string[]
   roleOf: (agent: { subagent: boolean; agentType?: string; name?: string; description?: string; brief?: string }) => string
   ciWait: (command: string) => boolean
+  dataFolder: (env: Record<string, string | undefined>, home: string, platform: string) => string
 }
-const { agentCost, parseArgs, ticketOf, waveTickets, shellReads, defaultTranscriptFolders, roleOf, ciWait } = (await import(pathToFileURL(SCRIPT).href)) as AgentCost
+const { agentCost, parseArgs, ticketOf, waveTickets, shellReads, defaultTranscriptFolders, roleOf, ciWait, dataFolder } = (await import(pathToFileURL(SCRIPT).href)) as AgentCost
 
 const dirs: string[] = []
 const locked: string[] = []
@@ -540,5 +541,161 @@ describe('agent-cost --idle on the idle fixture', () => {
     expect(result.stdout).toContain('Pauses a 1-hour prompt cache keeps (5-60 min)')
     expect(result.stdout).toMatch(/\n {2}implementer +3 +2 +2 +5 +1 +4 /)
     expect(result.stdout).not.toMatch(/\n {2}scout /)
+  })
+})
+
+// The calibrate fixture (test/fixtures/agent-cost/calibrate/, synthetic): a Claude config folder with two transcript
+// folders and a worfy data folder. The 7-day window of data/limits.json resets at 2026-11-30T00:00Z, so it began at
+// 2026-11-23T00:00Z; U = 0.58 was read at 2026-11-28T00:00Z. Every response is output only, so its weight is easy to read:
+//   - config/projects/-work-repo, the folder --transcripts names: msg_a0 before the window start ($10, left out); msg_a1
+//     in the window, written on two lines (output 20 000, then 50 000: $1); msg_a2 after the share was read ($10, left
+//     out); its subagent agent-aimpl's msg_i1 ($1);
+//   - config/projects/-other-repo: msg_b1 on claude-sonnet-5-5, 200 000 output at $10 per million ($2), and a later copy
+//     of msg_i1, counted once, in the folder of its earliest copy;
+//   - data/assistant/usage.json: an Assistant call before the window start ($5, left out) and one in it ($0.50).
+// So W = $2 of this folder + $2 of the other one + $0.50 of the Assistant = $4.50, and k = 0.58 / 4.5.
+const CALIBRATE = join(import.meta.dirname, '..', 'fixtures', 'agent-cost', 'calibrate')
+const WORK_FOLDER = join(CALIBRATE, 'config', 'projects', '-work-repo')
+const CALIBRATE_ENV = { CLAUDE_CONFIG_DIR: join(CALIBRATE, 'config'), WORFY_DATA_DIR: join(CALIBRATE, 'data') }
+const READ_AT = Date.parse('2026-11-28T00:00:00Z')
+
+interface Calibration {
+  source: string
+  utilization: number | null
+  resetsAt: string | null
+  since: string | null
+  until: string | null
+  /** All null when the window is not known: nothing is weighed then. */
+  weight: { total: number | null; thisFolder: number | null; otherFolders: number | null; assistant: number | null }
+  responses: { thisFolder: number | null; otherFolders: number | null; assistant: number | null }
+  otherFolders: number
+  estimate: boolean
+  reason: string | null
+  k: number | null
+  low: number | null
+  high: number | null
+}
+
+async function calibrate(args: string[], env: Record<string, string> = CALIBRATE_ENV): Promise<{ status: number; stdout: string; stderr: string }> {
+  let stdout = ''
+  let stderr = ''
+  const deps = { env, home: tempDir(), cwd: process.cwd(), now: () => READ_AT, out: (text: string) => (stdout += text), err: (line: string) => (stderr += `${line}\n`) }
+  const status = await agentCost(['--calibrate', ...args], deps)
+  return { status, stdout, stderr }
+}
+
+async function calibration(args: string[], env?: Record<string, string>): Promise<Calibration> {
+  const result = await calibrate([...args, '--json'], env)
+  expect(result.stderr).toBe('')
+  expect(result.status).toBe(0)
+  return JSON.parse(result.stdout) as Calibration
+}
+
+describe('agent-cost --calibrate on the calibrate fixture', () => {
+  it('reads U from limits.json of the data folder and gives W of this folder, the other folders and the Assistant, k and its spread', async () => {
+    const c = await calibration(['--transcripts', WORK_FOLDER])
+    expect(c).toMatchObject({ source: 'limits.json', utilization: 0.58, resetsAt: '2026-11-30T00:00:00.000Z', since: '2026-11-23T00:00:00.000Z', until: '2026-11-28T00:00:00.000Z', estimate: true, reason: null, otherFolders: 1 })
+    expect(c.weight.thisFolder).toBeCloseTo(2, 9)
+    expect(c.weight.otherFolders).toBeCloseTo(2, 9)
+    expect(c.weight.assistant).toBeCloseTo(0.5, 9)
+    expect(c.weight.total).toBeCloseTo(4.5, 9)
+    expect(c.responses).toEqual({ thisFolder: 2, otherFolders: 1, assistant: 1 })
+    expect(c.k).toBeCloseTo(0.58 / 4.5, 12)
+    expect(c.low).toBeCloseTo(0.575 / 4.5, 12)
+    expect(c.high).toBeCloseTo(0.585 / 4.5, 12)
+  })
+
+  it('prints U, the window start, W, k and its spread, and no name of another folder', async () => {
+    const result = await calibrate(['--transcripts', WORK_FOLDER])
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('U: 58% of the 7-day window, read 2026-11-28T00:00:00.000Z (limits.json)')
+    expect(result.stdout).toContain('Window start: 2026-11-23T00:00:00.000Z (resets 2026-11-30T00:00:00.000Z)')
+    expect(result.stdout).toContain('W: $4.50 at API list prices: this folder $2.00 (2 responses), 1 other folder $2.00 (1 response), Assistant $0.50 (1 call)')
+    expect(result.stdout).toMatch(/^k: 0\.1289 of the window per API dollar \(0\.1278 \.\. 0\.1300 from rounding U to a whole percent\)$/m)
+    expect(result.stdout).not.toContain('other-repo')
+    expect(result.stdout).not.toContain('work-repo')
+  })
+
+  it('takes U and the reset time from --utilization and --resets-at, read now', async () => {
+    const c = await calibration(['--transcripts', WORK_FOLDER, '--utilization', '58', '--resets-at', '2026-11-30T00:00:00Z'], { CLAUDE_CONFIG_DIR: CALIBRATE_ENV.CLAUDE_CONFIG_DIR, WORFY_DATA_DIR: tempDir() })
+    expect(c).toMatchObject({ source: 'arguments', utilization: 0.58, until: '2026-11-28T00:00:00.000Z', estimate: true })
+    expect(c.weight.assistant).toBe(0)
+    expect(c.k).toBeCloseTo(0.58 / 4, 12)
+  })
+
+  it('takes every folder of the config as another folder without --transcripts when none is this repository', async () => {
+    const c = await calibration([])
+    expect(c.otherFolders).toBe(2)
+    expect(c.weight.thisFolder).toBe(0)
+    expect(c.weight.otherFolders).toBeCloseTo(4, 9)
+    expect(c.k).toBeCloseTo(0.58 / 4.5, 12)
+  })
+
+  it('gives no estimate below 5 points or without a 7-day window, names the reason, and still exits 0', async () => {
+    const below = await calibrate(['--transcripts', WORK_FOLDER, '--utilization', '4', '--resets-at', '2026-11-30T00:00:00Z'])
+    expect(below.status).toBe(0)
+    expect(below.stdout).toContain('No estimate: the window is used less than 5%')
+    const none = await calibration(['--transcripts', WORK_FOLDER], { CLAUDE_CONFIG_DIR: CALIBRATE_ENV.CLAUDE_CONFIG_DIR, WORFY_DATA_DIR: tempDir() })
+    expect(none).toMatchObject({ source: 'limits.json', estimate: false, reason: 'no-window', utilization: null, k: null })
+    expect(none.weight).toEqual({ total: null, thisFolder: null, otherFolders: null, assistant: null })
+    expect(none.responses).toEqual({ thisFolder: null, otherFolders: null, assistant: null })
+  })
+
+  it('gives no estimate, exit 0, when U was read after its window reset: from --resets-at in the past or from limits.json', async () => {
+    const past = ['--transcripts', WORK_FOLDER, '--utilization', '50', '--resets-at', '2020-01-01']
+    const table = await calibrate(past)
+    expect(table.stderr).toBe('')
+    expect(table.status).toBe(0)
+    expect(table.stdout).toContain('No estimate: the share of the window, its reset time or its length is unknown, or the share was read outside the window')
+    expect(table.stdout).not.toContain('W:')
+    expect(table.stdout).not.toContain('Window start')
+    const json = await calibration(past)
+    expect(json).toMatchObject({ estimate: false, reason: 'no-window', k: null })
+    expect(json.weight).toEqual({ total: null, thisFolder: null, otherFolders: null, assistant: null })
+    expect(json.responses).toEqual({ thisFolder: null, otherFolders: null, assistant: null })
+    const data = tempDir()
+    const limits = JSON.parse(readFileSync(join(CALIBRATE_ENV.WORFY_DATA_DIR, 'limits.json'), 'utf8')) as { windows: { seven_day: { resetsAt: number; receivedAt: number } } }
+    limits.windows.seven_day.receivedAt = limits.windows.seven_day.resetsAt * 1000 + 1
+    writeFileSync(join(data, 'limits.json'), JSON.stringify(limits))
+    const env = { CLAUDE_CONFIG_DIR: CALIBRATE_ENV.CLAUDE_CONFIG_DIR, WORFY_DATA_DIR: data }
+    const stale = await calibrate(['--transcripts', WORK_FOLDER], env)
+    expect(stale.status).toBe(0)
+    expect(stale.stdout).toContain('No estimate: the share of the window')
+    expect((await calibration(['--transcripts', WORK_FOLDER], env)).weight.total).toBeNull()
+  })
+
+  it('keeps the parent of a --transcripts subfolder among the other folders, without the subfolder counted twice', async () => {
+    const c = await calibration(['--transcripts', join(WORK_FOLDER, 's-a')])
+    expect(c.otherFolders).toBe(2)
+    expect(c.weight.thisFolder).toBeCloseTo(1, 9)
+    expect(c.weight.otherFolders).toBeCloseTo(3, 9)
+    expect(c.weight.total).toBeCloseTo(4.5, 9)
+    expect(c.responses).toEqual({ thisFolder: 1, otherFolders: 2, assistant: 1 })
+  })
+
+  it('counts a response in the folder of its earliest copy, also when that is another folder', async () => {
+    // msg_i1 is written in -work-repo at 09:00:05 and in -other-repo at 09:00:06; here -other-repo is this folder.
+    const c = await calibration(['--transcripts', join(CALIBRATE, 'config', 'projects', '-other-repo')])
+    expect(c.weight.thisFolder).toBeCloseTo(2, 9)
+    expect(c.weight.otherFolders).toBeCloseTo(2, 9)
+    expect(c.responses).toEqual({ thisFolder: 1, otherFolders: 2, assistant: 1 })
+  })
+
+  it('refuses the options of the report with --calibrate, its own options without it, and half of --utilization and --resets-at', async () => {
+    expect(() => parseArgs(['--calibrate', '--by-ticket'])).toThrow('--calibrate takes only --transcripts, --utilization, --resets-at and --json')
+    expect(() => parseArgs(['--utilization', '50', '--resets-at', '2026-11-30'])).toThrow('--utilization and --resets-at need --calibrate')
+    expect(() => parseArgs(['--calibrate', '--utilization', '50'])).toThrow('--utilization and --resets-at go together')
+    expect(() => parseArgs(['--calibrate', '--utilization', 'half', '--resets-at', '2026-11-30'])).toThrow('--utilization needs a number from 0 to 100')
+    expect((await calibrate(['--since', '2026-11-01'])).status).toBe(2)
+  })
+
+  it('takes the data folder from WORFY_DATA_DIR, else the packaged app folder of the platform', () => {
+    expect(dataFolder({ WORFY_DATA_DIR: CALIBRATE_ENV.WORFY_DATA_DIR }, '/home/owner', 'darwin')).toBe(CALIBRATE_ENV.WORFY_DATA_DIR)
+    expect(dataFolder({}, '/Users/owner', 'darwin')).toBe('/Users/owner/Library/Application Support/worfy')
+    expect(dataFolder({ APPDATA: 'C:\\Users\\owner\\AppData\\Roaming' }, 'C:\\Users\\owner', 'win32')).toBe('C:\\Users\\owner\\AppData\\Roaming\\worfy')
+    expect(dataFolder({}, 'C:\\Users\\owner', 'win32')).toBe('C:\\Users\\owner\\AppData\\Roaming\\worfy')
+    expect(dataFolder({ APPDATA: 'D:\\Roaming' }, 'C:\\Users\\owner', 'win32')).toBe('D:\\Roaming\\worfy')
+    expect(dataFolder({ APPDATA: 'Roaming' }, 'C:\\Users\\owner', 'win32')).toBe('C:\\Users\\owner\\AppData\\Roaming\\worfy')
   })
 })

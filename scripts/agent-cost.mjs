@@ -9,15 +9,18 @@
 // files, `<synthetic>` skipped, the 5-minute and 1-hour cache writes apart, the context, the
 // rewrite rule — and the price weights live in src/shared/usage/response.mjs, the rule the app
 // counts by too; this script adds the roles, the Tickets, the waits and the idle pauses.
+// --calibrate prints the share of the 7-day Limits window per API dollar instead, by the rule of
+// src/shared/usage/share-estimate.mjs.
 //
 // The script writes nothing: the report goes to stdout, and nothing else is opened for writing.
 import { createReadStream, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { FALLBACK_MODEL, contextOf, costOf as weightOf, isPriced, isRewrite, mergeById, pricesOf, responseOf, scaleOf, tokensOf } from '../src/shared/usage/response.mjs'
+import { REASONS, SEVEN_DAY_MINUTES, estimateShare, windowWeight } from '../src/shared/usage/share-estimate.mjs'
 
 /** A pause longer than this before a request lets the 5-minute prompt cache expire. */
 export const IDLE_MS = 5 * 60 * 1000
@@ -57,6 +60,20 @@ an Orchestrator call and the start context of a subagent, from Claude Code trans
                           cache write cost now against the cost with 1 hour: every write at the
                           1-hour price, the context the 5-minute cache lost in a 5-60 min pause
                           read instead of written.
+  --calibrate             instead of the report, the share of the 7-day Limits window per API
+                          dollar: U, the used share of the window; the window start, its reset
+                          time less 7 days; W, the weight at API list prices of every response
+                          from the window start to the moment U was read, of this folder (the
+                          --transcripts folder, else this repository's), of the other folders
+                          of <config>/projects (counted, never named) and of the Assistant's
+                          calls (<data>/assistant/usage.json); k = U / W and its spread from
+                          rounding U to a whole percent, (U +- 0.005) / W. U comes from the
+                          seven_day window of <data>/limits.json, <data> being WORFY_DATA_DIR
+                          or the app's data folder (~/Library/Application Support/worfy on
+                          macOS, %APPDATA%\\worfy on Windows). No estimate, with the reason,
+                          without that window, below 5% of it or with W of 0.
+  --utilization <0..100>  with --calibrate: U in percent instead of limits.json, read now.
+  --resets-at <date>      with --calibrate and --utilization: when the window resets, ISO.
   --json                  JSON instead of the table.
   --help                  this text.
 
@@ -75,11 +92,12 @@ function parseTime(text, end) {
 
 /** Options from the arguments; throws with the reason when they are wrong. */
 export function parseArgs(args) {
-  const options = { json: false, help: false, byTicket: false, waits: false, idle: false }
-  const valued = { '--transcripts': 'transcripts', '--since': 'since', '--until': 'until' }
+  const options = { json: false, help: false, byTicket: false, waits: false, idle: false, calibrate: false }
+  const valued = { '--transcripts': 'transcripts', '--since': 'since', '--until': 'until', '--utilization': 'utilizationArg', '--resets-at': 'resetsAtArg' }
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
     if (arg === '--json') options.json = true
+    else if (arg === '--calibrate') options.calibrate = true
     else if (arg === '--by-ticket') options.byTicket = true
     else if (arg === '--waits') options.waits = true
     else if (arg === '--idle') options.idle = true
@@ -92,6 +110,18 @@ export function parseArgs(args) {
   }
   options.sinceMs = options.since === undefined ? -Infinity : parseTime(options.since, false)
   options.untilMs = options.until === undefined ? Infinity : parseTime(options.until, true)
+  if (options.calibrate && (options.since !== undefined || options.until !== undefined || options.byTicket || options.waits || options.idle)) {
+    throw new Error('--calibrate takes only --transcripts, --utilization, --resets-at and --json')
+  }
+  const given = [options.utilizationArg, options.resetsAtArg].filter((value) => value !== undefined).length
+  if (given > 0 && !options.calibrate) throw new Error('--utilization and --resets-at need --calibrate')
+  if (given === 1) throw new Error('--utilization and --resets-at go together')
+  if (given === 2) {
+    const percent = Number(options.utilizationArg)
+    if (!/^\d+(?:\.\d+)?$/.test(options.utilizationArg) || percent > 100) throw new Error('--utilization needs a number from 0 to 100')
+    options.utilization = percent / 100
+    options.resetsAtMs = parseTime(options.resetsAtArg, false)
+  }
   return options
 }
 
@@ -107,7 +137,7 @@ function repoRoot() {
  * repository and its worktrees under .claude/worktrees share the prefix.
  */
 export function defaultTranscriptFolders(env = process.env, home = homedir(), root = repoRoot()) {
-  const projects = join(env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : join(home, '.claude'), 'projects')
+  const projects = projectsFolder(env, home)
   const prefix = root.replace(/[^a-zA-Z0-9]/g, '-')
   let names
   try {
@@ -117,6 +147,9 @@ export function defaultTranscriptFolders(env = process.env, home = homedir(), ro
   }
   return names.filter((name) => name === prefix || name.startsWith(`${prefix}-`)).map((name) => join(projects, name))
 }
+
+/** `<config>/projects`, <config> being CLAUDE_CONFIG_DIR or ~/.claude. */
+const projectsFolder = (env, home) => join(env.CLAUDE_CONFIG_DIR ? resolve(env.CLAUDE_CONFIG_DIR) : join(home, '.claude'), 'projects')
 
 /** Every transcript under `folder`; `journal.jsonl` of a Workflow is a step log without usage. */
 function listTranscripts(folder, found = []) {
@@ -719,6 +752,163 @@ function toTable(report) {
   return `${out.join('\n')}\n`
 }
 
+/** isWindowsAbsolutePath of src/shared/paths.ts, copied from scripts/critical-path.mjs: `C:\…`, `C:/…` or UNC. */
+const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/
+
+/** worfy's data folder: WORFY_DATA_DIR, else the packaged app's, as dataRoot of src/main/storage/paths.ts names it. */
+export function dataFolder(env = process.env, home = homedir(), platform = process.platform) {
+  if (env.WORFY_DATA_DIR) return resolve(env.WORFY_DATA_DIR)
+  if (platform === 'win32') {
+    const appData = env.APPDATA !== undefined && WINDOWS_ABSOLUTE.test(env.APPDATA) ? env.APPDATA : win32.join(home, 'AppData', 'Roaming')
+    return win32.join(appData, 'worfy')
+  }
+  return posix.join(home, 'Library', 'Application Support', 'worfy')
+}
+
+/** A JSON file's value, or undefined when it is missing or not JSON. */
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch {
+    return undefined
+  }
+}
+
+const finite = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
+
+/** The seven_day window of limits.json (src/main/agent/limits.ts): U 0..1, the reset in Unix seconds, when it was read (ms). */
+function sevenDayOf(dataDir) {
+  const window = readJson(join(dataDir, 'limits.json'))?.windows?.seven_day
+  return { utilization: finite(window?.utilization), resetsAt: finite(window?.resetsAt), receivedAt: finite(window?.receivedAt) }
+}
+
+/** The Assistant's calls of usage.json (src/main/assistant/budget/ledger.ts) with their weight, `costUsd`. */
+function assistantCalls(dataDir) {
+  const calls = readJson(join(dataDir, 'assistant', 'usage.json'))?.calls
+  return Array.isArray(calls) ? calls.filter((call) => finite(call?.at) !== null && finite(call?.costUsd) !== null && call.costUsd >= 0) : []
+}
+
+/** The model responses of one transcript, with nothing else of its lines: a pass for the weight alone. */
+async function readResponses(path) {
+  const records = []
+  let order = 0
+  const lines = createInterface({ input: createReadStream(path, { encoding: 'utf8' }), crlfDelay: Infinity })
+  for await (const line of lines) {
+    if (!line.includes('"usage"')) continue
+    let entry
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      continue
+    }
+    const response = responseOf(entry, { fallbackId: `${path}#${order}` })
+    if (response === null) continue
+    records.push(response)
+    order++
+  }
+  return records
+}
+
+/** Whether `path` is `folder` or lies under it. */
+function within(folder, path) {
+  const rel = relative(folder, path)
+  return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
+}
+
+/**
+ * The --calibrate report. This folder is the --transcripts folder, else this repository's folders; the other folders
+ * are the rest of <config>/projects: the window is one per account, so W takes every response of this Machine (the
+ * owner's answer Q7 (a) of the Epic's spec). A folder that holds a folder of this one stays among the others, less
+ * the transcripts of this one. A response is counted once, in the folder of its earliest copy. A transcript last
+ * written before the window start holds no response of it and is not read. Without a window (U, its reset or the time
+ * it was read unknown, or U read outside the window) nothing is read, and the weights are null.
+ */
+async function calibration(options, deps) {
+  const dataDir = dataFolder(deps.env, deps.home)
+  const fromArgs = options.utilization !== undefined
+  const window = fromArgs ? { utilization: options.utilization, resetsAt: options.resetsAtMs / 1000, receivedAt: deps.now?.() ?? Date.now() } : sevenDayOf(dataDir)
+  const calls = assistantCalls(dataDir)
+  const here = options.transcripts !== undefined ? [resolve(deps.cwd, options.transcripts)] : defaultTranscriptFolders(deps.env, deps.home)
+  const projects = projectsFolder(deps.env, deps.home)
+  const others = (isFolder(projects) ? readdirSync(projects, { withFileTypes: true }) : [])
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => join(projects, entry.name))
+    .filter((folder) => !here.some((mine) => within(mine, folder)))
+  const inHere = (path) => here.some((mine) => within(mine, path))
+  // estimateShare gives a weight, 0 without records, exactly when the window is known.
+  const first = estimateShare({ ...window, windowMinutes: SEVEN_DAY_MINUTES })
+  const known = first.weight !== null
+  const records = []
+  if (known) {
+    for (const [part, folders] of [
+      ['thisFolder', here],
+      ['otherFolders', others],
+    ]) {
+      for (const path of folders.flatMap((folder) => listTranscripts(folder))) {
+        if (statSync(path).mtimeMs < first.since || (part === 'otherFolders' && inHere(path))) continue
+        for (const record of await readResponses(path)) records.push(Object.assign(record, { part }))
+      }
+    }
+  }
+  const counted = mergeById(records, (seen, copy, earlier) => {
+    if (earlier) seen.part = copy.part
+  }).records
+  const estimate = estimateShare({ ...window, windowMinutes: SEVEN_DAY_MINUTES, records: counted, calls })
+  const span = { since: estimate.since, until: estimate.until }
+  const inSpan = (ts) => ts >= span.since && ts <= span.until
+  const ofPart = (part) => counted.filter((record) => record.part === part)
+  const weighed = (value) => (known ? value() : null)
+  const iso = (ms) => (ms === null ? null : new Date(ms).toISOString())
+  return {
+    source: fromArgs ? 'arguments' : 'limits.json',
+    utilization: estimate.utilization,
+    resetsAt: iso(window.resetsAt === null ? null : window.resetsAt * 1000),
+    since: iso(estimate.since),
+    until: iso(estimate.until),
+    weight: {
+      total: estimate.weight,
+      thisFolder: weighed(() => windowWeight(span, ofPart('thisFolder'))),
+      otherFolders: weighed(() => windowWeight(span, ofPart('otherFolders'))),
+      assistant: weighed(() => windowWeight(span, [], calls)),
+    },
+    responses: {
+      thisFolder: weighed(() => ofPart('thisFolder').filter((record) => inSpan(record.ts)).length),
+      otherFolders: weighed(() => ofPart('otherFolders').filter((record) => inSpan(record.ts)).length),
+      assistant: weighed(() => calls.filter((call) => inSpan(call.at)).length),
+    },
+    otherFolders: others.length,
+    estimate: estimate.estimate,
+    reason: estimate.estimate ? null : estimate.reason,
+    k: estimate.k ?? null,
+    low: estimate.low ?? null,
+    high: estimate.high ?? null,
+  }
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+const precise = (n) => n.toPrecision(4)
+
+/** The --calibrate lines. */
+function toCalibrationLines(c) {
+  const percentOf = (u) => `${Number((u * 100).toFixed(2))}%`
+  const out = ['Share of the 7-day Limits window per API dollar, calibrated by the current window (k = U / W)']
+  out.push(c.utilization === null ? `U: unknown (${c.source === 'limits.json' ? 'limits.json has no 7-day window' : 'not given'})` : `U: ${percentOf(c.utilization)} of the 7-day window, read ${c.until} (${c.source})`)
+  if (c.weight.total !== null) {
+    const w = c.weight
+    out.push(
+      `Window start: ${c.since} (resets ${c.resetsAt})`,
+      `W: ${dollars(w.total)} at API list prices: this folder ${dollars(w.thisFolder)} (${plural(c.responses.thisFolder, 'response')}), ${plural(c.otherFolders, 'other folder')} ${dollars(w.otherFolders)} (${plural(c.responses.otherFolders, 'response')}), Assistant ${dollars(w.assistant)} (${plural(c.responses.assistant, 'call')})`,
+    )
+  }
+  if (c.estimate) {
+    out.push(
+      `k: ${precise(c.k)} of the window per API dollar (${precise(c.low)} .. ${precise(c.high)} from rounding U to a whole percent)`,
+      `1% of the window is about ${dollars(0.01 / c.k)} at API list prices`,
+    )
+  } else out.push(`No estimate: ${REASONS[c.reason]}`)
+  return `${out.join('\n')}\n`
+}
+
 /** Runs the report and returns the exit code; `deps` is the real system unless a test passes its own. */
 export async function agentCost(args, deps = { env: process.env, home: homedir(), cwd: process.cwd(), out: (t) => process.stdout.write(t), err: (l) => process.stderr.write(`${l}\n`) }) {
   let options
@@ -726,7 +916,7 @@ export async function agentCost(args, deps = { env: process.env, home: homedir()
     options = parseArgs(args)
   } catch (error) {
     deps.err(`agent-cost: ${error.message}`)
-    deps.err('usage: node scripts/agent-cost.mjs [--transcripts <folder>] [--since <date>] [--until <date>] [--by-ticket] [--waits] [--idle] [--json] | --help')
+    deps.err('usage: node scripts/agent-cost.mjs [--transcripts <folder>] [--since <date>] [--until <date>] [--by-ticket] [--waits] [--idle] [--json] | --calibrate [--transcripts <folder>] [--utilization <0..100> --resets-at <date>] [--json] | --help')
     return REFUSED
   }
   if (options.help) {
@@ -734,10 +924,16 @@ export async function agentCost(args, deps = { env: process.env, home: homedir()
     return 0
   }
   const folders = options.transcripts !== undefined ? [resolve(deps.cwd, options.transcripts)] : defaultTranscriptFolders(deps.env, deps.home)
-  const missing = folders.length === 0 ? '(none for this repository)' : folders.find((folder) => !isFolder(folder))
+  // --calibrate reads the other folders of the Machine too, so this repository may have none of its own.
+  const missing = folders.length === 0 && !options.calibrate ? '(none for this repository)' : folders.find((folder) => !isFolder(folder))
   if (missing !== undefined) {
     deps.err(`agent-cost: no transcripts folder: ${missing}`)
     return REFUSED
+  }
+  if (options.calibrate) {
+    const result = await calibration(options, deps)
+    deps.out(options.json ? `${JSON.stringify(result, null, 2)}\n` : toCalibrationLines(result))
+    return 0
   }
   const report = await measure(folders.flatMap((folder) => listTranscripts(folder)), options)
   deps.out(options.json ? `${JSON.stringify(report, null, 2)}\n` : toTable(report))
