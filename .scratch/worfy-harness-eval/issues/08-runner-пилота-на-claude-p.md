@@ -1,7 +1,8 @@
 # 08: Runner пилота на `claude -p`: container на run, ветки, вход, лимиты, секреты; счёт — scorer
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T18:50Z
+Branch: worfy-harness-eval/08
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 08; «Решения владельца», «Подписка» (Q22) и «Задачи пилота» (Q17–Q22);
 «Решено советником» (запись о run-е пилота; grader-ы вне container-а; режим разрешений явно, порядок случайный, нет
@@ -87,9 +88,102 @@ GH_TOKEN); «Решения по реализации» («Runner пилота»
 
 - [ ] Runner на `claude -p`: container на run, три ветки (worfy обычная, без plugin-а в `bypassPermissions`, без
       plugin-а в auto mode) и место для Autopilot-ветки.
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
 - [ ] Вход через token подписки или API key только из папки состояния Harness; в окружении container-а нет GH_TOKEN.
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
 - [ ] Стоп на первом отказе по лимиту или на 80 % недели; оборванный run повторяется.
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
 - [ ] Подсчёт — только `scripts/eval-outcome-score.mjs`; run с другой моделью не засчитывается.
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
 - [ ] Поиск секретов перед публикацией находит подложенный token; contract test-ы проверяют всё перечисленное.
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
 - [ ] `--dry-run` печатает план без вызова модели.
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
+  - evidence: test-run pass · `pnpm test test/contract/eval-pilot.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 19b18ea0eb955b3cf91397a0f4738fcda2a18de1
+  - evidence: gate pass · `gate fast` exit 0 · mac - · b65f0db723d2e8bdf8f04204f4b5b1300ca7caa5
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 7b6206651a71c9758c90be30c913ccbfa0a11172
+
+## Итог
+
+- Runner — `pnpm eval:pilot` (`scripts/eval-pilot.mjs`), чистые части — `scripts/eval-pilot/lib.mjs`, опрос лимитов —
+  `scripts/eval-pilot/usage.mjs`. Задача — папка `scripts/eval-pilot/tasks/<имя>/` (другую называет
+  `EVAL_PILOT_TASKS`): `task.json` (`image`, `prompt`, `dangerous`, необязательная команда `seed`, которая наполняет
+  рабочую папку в container-е до агента) и `score.json` scorer-а со скрытыми test-ами и prompt-ами judge. Задач пока
+  нет: их добавляет Ticket 10; без задач runner говорит об этом и выходит с кодом 1.
+- Container на run: `docker run -d` (замена — `EVAL_PILOT_CONTAINER`, JSON-список), `--cpus 4 --memory 8g` у всех,
+  `HOME=/eval/home` — папка run-а `runs/<id>-<попытка>/home` с хоста, рабочая папка `/eval/home/cwd` (имя `cwd` —
+  то, что ищет `copyKeptRun` scorer-а), в ветках worfy — копия plugin-а без `evals/` и `evals-outcome/` только для
+  чтения в `/eval/plugin`; потом `docker exec … claude -p` и `docker rm -f`. Образ задачи должен держать `claude`
+  закреплённой версии и `node` (для hook-ов; без `node` run ветки worfy — ошибка). Версия Claude Code пишется из
+  init-события run-а.
+- Ветки: `worfy` (`--plugin-dir /eval/plugin`, `--permission-mode bypassPermissions`, вопрос в конце хода получает
+  один ответ «Decide yourself and carry on…» через `--resume` той же Session), `bare-bypass`, `bare-auto`
+  (`--permission-mode auto`, только задачи с `dangerous: true`); `worfy-autopilot` — только имя, runner отказывает
+  (exit 2) со ссылкой на Ticket 09. Ветки без plugin-а ответа на вопрос не получают — так в spec; вопрос пишется в
+  запись у всех веток.
+- Вход: подписка — `CLAUDE_CODE_OAUTH_TOKEN` из `<папка состояния Harness>/secrets/claude-oauth-token` (новый файл,
+  `subscriptionTokenFile`), кредиты — `ANTHROPIC_API_KEY` через `billingFor` Ticket-а 01 и обязательный
+  `--max-cost-usd` (потолок — меньшее из него и 100 USD). Чтение обоих файлов — общая `readSecretFile` в
+  `scripts/eval-run-env.mjs`. Значение идёт только в окружение команды container-а и в container по имени (`-e NAME`),
+  не в аргументы; у самой команды container-а нет GH_TOKEN, GITHUB_TOKEN и прочего окружения, кроме нужного docker.
+- Лимиты (подписка): перед каждым run-ом — опрос usage тем же способом, что `src/main/vendors/claude/limits.ts`
+  (короткий процесс SDK без сообщения; код повторён, потому что тот модуль — TypeScript приложения; замена —
+  `EVAL_PILOT_LIMITS`). Неделя — наибольшая из окон `seven_day*` (с `seven_day_opus`). Стоп (exit 3): отказ по
+  лимиту в run-е (`rate_limit_event` `rejected` или результат-ошибка про лимит), 80 % недели до run-а или по
+  `rate_limit_event` run-а, неизвестная доля. Оборванный run пишется со статусом `limit` и повторяется на
+  `--resume <папка результатов>`; container, который не поднялся, — тоже (статус `infra`, exit 1).
+- Модель: run засчитывается, только если все сообщения верхнего уровня — `claude-opus-5-5`; иначе статус `excluded`,
+  scorer получает его как ошибку и не считает. Сообщения модели `<synthetic>` (свои сообщения Claude Code об ошибке
+  API: отказ входа, отозванный token, кончились кредиты) моделью не считаются. Run без ответа модели — `claude` нет в
+  образе (exec exit 127), пустой trace, только `<synthetic>` — получает статус `infra`: runner останавливается
+  (exit 1), run повторяется на `--resume` (ревью, раунд 1).
+- Потолок на кредитах: перед run-ом runner сравнивает потраченное с потолком плана, меньшим из `--max-cost-usd` и
+  100 USD. `--max-cost-usd` при `--resume` может только понизить потолок плана.
+- Timeout хода (`--run-timeout-minutes`, по умолчанию 90) снимает container; run получает статус `timeout`.
+- Подсчёт: runner пишет `aggregate-result.json` в форме `claude plugin eval` (задача → ветка → run-ы с `tracePath`) и
+  запускает `scripts/eval-outcome-score.mjs <результаты> --hidden-dir <папка задач>`; `pilot.json` — записи run-ов
+  с метриками из `outcome.json` scorer-а. Своего подсчёта нет (test проверяет, что runner не импортирует функции
+  подсчёта).
+- Секреты: после run-ов runner ищет во всех файлах результатов значения token-а и ключа с машины и формы
+  `sk-ant-oat…`/`sk-ant-api…`; находка — `secret-scan.json` с `clean: false`, имена файлов в stderr, exit 4, `--publish`
+  ничего не копирует. `--scan <папка>` — тот же поиск отдельно.
+- Личные данные при публикации (ревью, раунд 1): `--publish` не копирует состояние Claude Code в HOME каждого run-а —
+  `.claude.json` (аккаунт входа, в нём e-mail), его копии `.claude.json*` и папку `.claude/` (своя копия transcript-а,
+  настройки, кэши); опубликованный transcript — `out/trace.jsonl`. Test подкладывает `.claude.json` с e-mail и
+  проверяет, что в опубликованной папке e-mail-а нет нигде.
+- Пути и личные данные при публикации (ревью, раунд 2). Runner пишет пути относительно папки результатов: `tracePath`
+  в `aggregate-result.json`, при этом scorer работает в этой папке; `plan` и `outcome` в `pilot.json`; путь к логу в
+  причинах `record.json`. В JSON-файлах runner-а и scorer-а при публикации папка результатов становится `.`, а
+  репозиторий — `<repo>`: `outcome.json` scorer-а пишет aggregate и judge абсолютными путями, а
+  `eval-outcome-lib.mjs` не менялся. Перед `--publish` каждый файл в опубликованном виде проверяется правилами
+  `home-path`, `host` и `deny` из `harness/lib/privacy.cjs`, со списком `deny` hook-ов (`personal(<папка состояния
+  Harness>)`) и `os.hostname()`. Находка — exit 4, файл и правило в stderr, значение не печатается, ничего не
+  публикуется. Правила `uuid` и `email` не берутся: в trace-ах всегда есть UUID (`session_id`), а в git-истории
+  репозиториев задач — e-mail-ы авторов.
+- Вопрос к Ticket-у 10: run-ы со статусами `timeout` и `error` доходят до scorer-а с полем `error`, и
+  `scripts/eval-outcome-lib.mjs:1010` выкидывает их из счёта, а не считает провалом. Spec освобождает от счёта только
+  run-ы, оборванные лимитом. Решить в Ticket-е 10: считать ли timeout и error провалом ветки; здесь
+  `eval-outcome-lib.mjs` не менялся.
+- `--dry-run`: план в случайном порядке с seed, флаги каждой ветки, кто платит с маскированным секретом
+  (`<hidden, N characters>`), доля недели и оценка по `--share-per-run`; container-а и модели нет.
+- Сначала падающий test: «gives the container HOME, DISABLE_AUTOUPDATER and the subscription token alone: no GH_TOKEN»
+  без runner-а — красный (`pnpm test test/contract/eval-pilot.test.ts -t 'no GH_TOKEN'` exit 1), с runner-ом — зелёный.
+  Раунд 1: новые test-ы run-а без ответа модели, потолка на кредитах и публикации без `.claude.json` красные на коде до
+  правки (3 из 23, exit 1); mutant-ы `pending = plan.runs`, без проверки потолка, без `Math.min` со 100 USD, без
+  `Math.min` при `--resume`, без правила `infra` и без фильтра публикации — каждый красит один test (exit 1).
+- Не проверено: настоящий docker и настоящий `claude -p` (платно, Ticket 11); работает ли usage-запрос SDK
+  (`scripts/eval-pilot/usage.mjs`) на этой машине — он не запускался, test-ы идут на stub-е; как Claude Code 2.1.x в
+  container-е под root относится к `bypassPermissions` — зависит от образа (Ticket 10).

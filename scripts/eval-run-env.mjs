@@ -99,12 +99,41 @@ export const BILLINGS = ['subscription', 'credits']
  */
 export const KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']
 
+/** The state folder of the Harness: HARNESS_HOME, else ~/.claude/worfy-harness (as harness/hooks/eval-env.cjs reads it). */
+export const harnessState = (env = process.env) => env.HARNESS_HOME || join(homedir(), '.claude', 'worfy-harness')
+
 /**
  * The file of the Console API key: <Harness state>/secrets/anthropic-api-key, the state folder being
  * HARNESS_HOME or ~/.claude/worfy-harness (as harness/hooks/eval-env.cjs reads it outside a run). It
  * is never in a repository.
  */
-export const apiKeyFile = (env = process.env) => join(env.HARNESS_HOME || join(homedir(), '.claude', 'worfy-harness'), 'secrets', 'anthropic-api-key')
+export const apiKeyFile = (env = process.env) => join(harnessState(env), 'secrets', 'anthropic-api-key')
+
+/**
+ * The file of the subscription token `claude setup-token` prints, which the pilot runner
+ * (scripts/eval-pilot.mjs) gives its containers: <Harness state>/secrets/claude-oauth-token. It is
+ * never in a repository.
+ */
+export const subscriptionTokenFile = (env = process.env) => join(harnessState(env), 'secrets', 'claude-oauth-token')
+
+/**
+ * One secret of the Harness state read from `file`: { value } when it is one line of printable ASCII
+ * without spaces, as a Console key and a setup-token token are; else { problem } — `missing` (no such
+ * file), `empty`, `not-ascii` (a NUL byte of a UTF-16 file, as Out-File of Windows PowerShell 5.1
+ * writes it, would make spawnSync throw an error whose text holds the secret) or the text of another
+ * read error. A problem never quotes a character of the file.
+ */
+export function readSecretFile(file) {
+  let value
+  try {
+    value = readFileSync(file, 'utf8').trim()
+  } catch (error) {
+    return { problem: error?.code === 'ENOENT' ? 'missing' : error instanceof Error ? error.message : String(error) }
+  }
+  if (value === '') return { problem: 'empty' }
+  if (!/^[\x21-\x7e]+$/.test(value)) return { problem: 'not-ascii' }
+  return { value }
+}
 
 /**
  * Takes `--billing <name>` (or `--billing=<name>`) out of `args` in place and returns the name,
@@ -140,19 +169,11 @@ export function billingFor(billing, env, fail) {
     return { vars: {}, line: `billing subscription: the runs use the claude sign-in of this machine (${KEY_VARIABLES.join(' and ')} taken out)` }
   }
   const file = apiKeyFile()
-  let key
-  try {
-    key = readFileSync(file, 'utf8').trim()
-  } catch (error) {
-    return fail(`--billing credits needs the Console API key in ${file}: ${error?.code === 'ENOENT' ? 'no such file' : error instanceof Error ? error.message : String(error)}`)
-  }
-  if (key === '') return fail(`--billing credits needs the Console API key in ${file}: the file is empty`)
-  // Printable ASCII without spaces, as a Console key is. A NUL byte (a UTF-16 file, as Out-File of
-  // Windows PowerShell 5.1 writes it) would make spawnSync throw an error whose text holds the key;
-  // the message names the file and never a character of the key.
-  if (!/^[\x21-\x7e]+$/.test(key)) {
+  const { value: key, problem } = readSecretFile(file)
+  if (problem === 'not-ascii') {
     return fail(`--billing credits: the key in ${file} is not one line of printable ASCII without spaces (a UTF-16 file? save it as plain ASCII)`)
   }
+  if (problem) return fail(`--billing credits needs the Console API key in ${file}: ${problem === 'missing' ? 'no such file' : problem === 'empty' ? 'the file is empty' : problem}`)
   return { vars: { ANTHROPIC_API_KEY: key }, line: `billing credits: ANTHROPIC_API_KEY=<hidden> from ${file}` }
 }
 
@@ -207,15 +228,18 @@ const RESULTS = [join('evals', 'results'), join('evals-outcome', 'results')]
  * Copies the plugin at `source` into a new temporary folder, without the results of either eval and
  * without `dependencies` in .claude-plugin/plugin.json (a run installs only the plugin under test,
  * and Claude Code does not load a plugin whose dependency is missing); returns the copy's real path.
- * The caller removes dirname() of it.
+ * `leaveOut` names more folders of the plugin, relative to `source`, that the copy goes without (the
+ * pilot runner leaves out both eval folders, whose graders its runs must not read). The caller
+ * removes dirname() of it.
  */
-export function pluginCopy(source) {
+export function pluginCopy(source, { leaveOut = [] } = {}) {
   const target = join(realpathSync(mkdtempSync(join(tmpdir(), 'eval-plugin-'))), 'harness')
+  const out = [...RESULTS, ...leaveOut.map((folder) => join(folder))]
   cpSync(source, target, {
     recursive: true,
     filter: (path) => {
       const inside = relative(source, path)
-      return !path.endsWith(`${sep}.DS_Store`) && !RESULTS.some((results) => inside === results || inside.startsWith(`${results}${sep}`))
+      return !path.endsWith(`${sep}.DS_Store`) && !out.some((folder) => inside === folder || inside.startsWith(`${folder}${sep}`))
     },
   })
   const manifestPath = join(target, '.claude-plugin', 'plugin.json')

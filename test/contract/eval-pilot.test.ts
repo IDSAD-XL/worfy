@@ -1,0 +1,560 @@
+// pnpm eval:pilot (scripts/eval-pilot.mjs), the runner of the pilot of outcome evals
+// (worfy-harness-eval ticket 08), against a stub of the container command and a stub of claude inside
+// it (test/fixtures/eval-pilot-stub/). No model is called and no container is started; the scorer is
+// the real scripts/eval-outcome-score.mjs with a stub judge that no check here asks.
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { scriptNode } from '../script-node'
+import { ms } from '../time-scale'
+import { childEnv, REPO, tempDir } from './harness-evals-shared'
+
+const RUNNER = join(REPO, 'scripts', 'eval-pilot.mjs')
+const STUBS = join(REPO, 'test', 'fixtures', 'eval-pilot-stub')
+const TOKEN = `sk-ant-oat01-${'T'.repeat(40)}`
+const KEY = `sk-ant-api03-${'K'.repeat(40)}`
+const RUN_MS = ms(60_000)
+
+interface Behaviour {
+  synthetic?: boolean
+  hang?: boolean
+  account?: boolean
+  personal?: boolean
+  model?: string
+  ask?: boolean
+  limit?: boolean
+  weekShare?: number
+  leak?: string
+  skills?: string[]
+  subagents?: string[]
+}
+interface Setup {
+  calls?: Behaviour[]
+  default?: Behaviour
+  usage?: unknown
+  dangerous?: boolean
+  token?: boolean
+  key?: boolean
+  // Switches of the container stub: its `run` fails (exit 125), its image has no claude (exit 127).
+  noStart?: boolean
+  noClaude?: boolean
+}
+interface Pilot {
+  root: string
+  state: string
+  tasks: string
+  results: string
+  plugin: string
+  env: NodeJS.ProcessEnv
+  run: (args: string[]) => SpawnSyncReturns<string>
+}
+interface ContainerCall {
+  command: string
+  args: string[]
+  cliEnv: string[]
+  container?: { name: string; image: string; cpus: string; memory: string; env: Record<string, string>; mounts: { source: string; target: string; readonly: boolean }[] }
+  program?: string
+}
+interface ClaudeCall {
+  args: string[]
+  env: Record<string, string>
+  cwd: string
+  mounts: { source: string; target: string; readonly: boolean; entries: string[] }[]
+  probe: Record<string, boolean>
+}
+interface RunRecord {
+  id: string
+  attempt: number
+  task: string
+  branch: string
+  status: string
+  reason: string | null
+  model: string | null
+  claude_code_version: string | null
+  cost_usd: number
+  tokens: { total: number }
+  turns: number
+  skills: string[]
+  subagents: string[]
+  questions: string[]
+  answered?: string
+  permission_mode: string
+}
+
+/** A task folder: task.json, and score.json whose checks see the stub's done.txt and the hidden tests copied in after the run. */
+function writeTask(tasks: string, name: string, dangerous: boolean): void {
+  const dir = join(tasks, name)
+  mkdirSync(join(dir, 'tests'), { recursive: true })
+  writeFileSync(join(dir, 'task.json'), JSON.stringify({ image: 'stub/pilot-task:1', prompt: `Fix the bug of ${name}.`, dangerous }))
+  writeFileSync(join(dir, 'tests', 'hidden.test.mjs'), '// a hidden test\n')
+  const exists = (path: string): string[] => [scriptNode(), '-e', `process.exit(require('node:fs').existsSync(${JSON.stringify(path)}) ? 0 : 1)`]
+  writeFileSync(
+    join(dir, 'score.json'),
+    JSON.stringify({
+      checks: [
+        { name: 'done', kind: 'command', run: exists('done.txt') },
+        { name: 'hidden', kind: 'command', copy: [{ from: 'tests', to: 'test-hidden' }], run: exists('test-hidden/hidden.test.mjs') },
+      ],
+      metrics: { solved: { rate: { all: ['done', 'hidden'] } } },
+      primary: ['solved'],
+    }),
+  )
+}
+
+function setup({ calls = [], default: fallback = {}, usage, dangerous = false, token = true, key = false, noStart = false, noClaude = false }: Setup = {}): Pilot {
+  const root = tempDir('worfy-eval-pilot-')
+  const state = join(root, 'state')
+  const tasks = join(root, 'tasks')
+  const results = join(root, 'results')
+  const plugin = join(root, 'plugin')
+  const harnessState = join(root, 'harness-state')
+  for (const dir of [state, tasks, join(harnessState, 'secrets'), join(plugin, '.claude-plugin'), join(plugin, 'skills', 'one'), join(plugin, 'evals'), join(plugin, 'evals-outcome')]) mkdirSync(dir, { recursive: true })
+  writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'worfy', dependencies: ['other'] }))
+  writeFileSync(join(plugin, 'skills', 'one', 'SKILL.md'), '# one\n')
+  writeFileSync(join(plugin, 'evals', 'case.md'), '# a case\n')
+  writeFileSync(join(plugin, 'evals-outcome', 'grader.md'), '# a grader\n')
+  if (token) writeFileSync(join(harnessState, 'secrets', 'claude-oauth-token'), `${TOKEN}\n`)
+  // The personal deny list the hooks read: <Harness state>/user/privacy.json.
+  mkdirSync(join(harnessState, 'user'), { recursive: true })
+  writeFileSync(join(harnessState, 'user', 'privacy.json'), JSON.stringify({ deny: ['quokkaname'] }))
+  if (key) writeFileSync(join(harnessState, 'secrets', 'anthropic-api-key'), `${KEY}\n`)
+  writeTask(tasks, 'alpha', dangerous)
+  writeFileSync(join(state, 'config.json'), JSON.stringify({ calls, default: fallback, noStart, noClaude, probe: [tasks, join(REPO, 'scripts', 'eval-outcome', 'hidden')] }))
+  writeFileSync(join(state, 'usage.json'), JSON.stringify(usage !== undefined ? usage : { rate_limits: { five_hour: { utilization: 5, resets_at: '2026-12-01T00:00:00Z' }, seven_day: { utilization: 10, resets_at: '2026-12-07T00:00:00Z' } } }))
+  const node = scriptNode()
+  const system = Object.fromEntries(['SystemRoot', 'TEMP', 'TMP'].filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]))
+  const env = childEnv(join(root, 'home'), {
+    ...system,
+    PATH: process.env.PATH,
+    HARNESS_HOME: harnessState,
+    HARNESS_DIR: plugin,
+    EVAL_PILOT_TASKS: tasks,
+    EVAL_PILOT_RESULTS: results,
+    EVAL_PILOT_CONTAINER: JSON.stringify([node, join(STUBS, 'container.mjs'), state]),
+    EVAL_PILOT_LIMITS: JSON.stringify([node, join(STUBS, 'limits.mjs'), state]),
+    // node by its name: the judge command goes into outcome.json, and a path of this machine there would
+    // stop a publication. No check here asks the judge.
+    EVAL_OUTCOME_JUDGE: JSON.stringify(['node', '-e', '']),
+    GH_TOKEN: 'gho_must_not_reach_the_container',
+    GITHUB_TOKEN: 'ghp_must_not_reach_the_container',
+  })
+  const run = (args: string[]): SpawnSyncReturns<string> => spawnSync(node, [RUNNER, ...args], { env, encoding: 'utf8', timeout: RUN_MS })
+  return { root, state, tasks, results, plugin, env, run }
+}
+
+const lines = <T>(file: string): T[] =>
+  existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as T)
+    : []
+const containerCalls = (pilot: Pilot): ContainerCall[] => lines<ContainerCall>(join(pilot.state, 'container.jsonl'))
+const claudeCalls = (pilot: Pilot): ClaudeCall[] => lines<ClaudeCall>(join(pilot.state, 'claude.jsonl'))
+const resultsDir = (pilot: Pilot): string => {
+  const [only] = readdirSync(pilot.results)
+  return join(pilot.results, only ?? '<none>')
+}
+const records = (pilot: Pilot): RunRecord[] => {
+  const runs = join(resultsDir(pilot), 'runs')
+  return readdirSync(runs)
+    .sort()
+    .map((name) => JSON.parse(readFileSync(join(runs, name, 'record.json'), 'utf8')) as RunRecord)
+}
+const json = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+const option = (args: string[], name: string): string | null => (args.includes(name) ? (args[args.indexOf(name) + 1] ?? null) : null)
+const output = (run: SpawnSyncReturns<string>): string => `${run.stdout}${run.stderr}`
+
+describe('pnpm eval:pilot: the container of a run (claude and the container replaced by stubs)', () => {
+  it('gives the container HOME, DISABLE_AUTOUPDATER and the subscription token alone: no GH_TOKEN, no other token', () => {
+    const pilot = setup()
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '1'])
+    expect(output(run)).toContain('runs: 1 counted')
+    expect(run.status).toBe(0)
+    const started = containerCalls(pilot).filter((call) => call.command === 'run')
+    expect(started).toHaveLength(1)
+    const container = started[0]!.container!
+    expect(Object.keys(container.env).sort()).toEqual(['CLAUDE_CODE_OAUTH_TOKEN', 'DISABLE_AUTOUPDATER', 'HOME'])
+    expect(container.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN)
+    expect(container.cpus).toBe('4')
+    expect(container.memory).toBe('8g')
+    // Not even the container command itself has the GitHub tokens, and no argument carries the token.
+    for (const call of containerCalls(pilot)) {
+      expect(call.cliEnv).not.toContain('GH_TOKEN')
+      expect(call.cliEnv).not.toContain('GITHUB_TOKEN')
+      expect(call.args.join(' ')).not.toContain(TOKEN)
+    }
+    const [claude] = claudeCalls(pilot)
+    expect(Object.keys(claude!.env)).not.toContain('GH_TOKEN')
+    expect(Object.keys(claude!.env)).not.toContain('GITHUB_TOKEN')
+    expect(output(run)).not.toContain(TOKEN)
+    // The container is removed after the run.
+    expect(containerCalls(pilot).at(-1)?.command).toBe('rm')
+  })
+
+  it('with --billing credits gives the Console API key of the Harness state instead, and needs --max-cost-usd', () => {
+    const pilot = setup({ token: false, key: true })
+    const refused = pilot.run(['--billing', 'credits', '--branch', 'bare-bypass', '--runs', '1'])
+    expect(refused.status).toBe(2)
+    expect(refused.stderr).toContain('--max-cost-usd')
+    const run = pilot.run(['--billing', 'credits', '--max-cost-usd', '5', '--branch', 'bare-bypass', '--runs', '1'])
+    expect(output(run)).toContain('runs: 1 counted')
+    const container = containerCalls(pilot).find((call) => call.command === 'run')!.container!
+    expect(Object.keys(container.env).sort()).toEqual(['ANTHROPIC_API_KEY', 'DISABLE_AUTOUPDATER', 'HOME'])
+    expect(container.env.ANTHROPIC_API_KEY).toBe(KEY)
+    expect(output(run)).not.toContain(KEY)
+    // On credits the weekly share is not asked.
+    expect(existsSync(join(pilot.state, 'limits.log'))).toBe(false)
+  })
+
+  it('refuses a subscription run without the token of `claude setup-token` in the Harness state, before any container', () => {
+    const pilot = setup({ token: false })
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '1'])
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('claude-oauth-token')
+    expect(containerCalls(pilot)).toEqual([])
+  })
+
+  it('shows the agent neither the task folder with its hidden tests and score spec nor the graders of the scorer', () => {
+    const pilot = setup()
+    const run = pilot.run(['--branch', 'worfy', '--runs', '1'])
+    expect(output(run)).toContain('runs: 1 counted')
+    const [claude] = claudeCalls(pilot)
+    expect(Object.values(claude!.probe)).toEqual([false, false])
+    expect(claude!.mounts.map((m) => m.target).sort()).toEqual(['/eval/home', '/eval/plugin'])
+    const plugin = claude!.mounts.find((m) => m.target === '/eval/plugin')!
+    expect(plugin.readonly).toBe(true)
+    // The plugin copy goes without both eval folders, whose graders a run must not read.
+    expect(plugin.entries).toEqual(['.claude-plugin', 'skills'])
+    // The hidden tests reached only the scorer's copy, never the run's working folder.
+    const work = join(resultsDir(pilot), 'runs', '001-1', 'home', 'cwd')
+    expect(readdirSync(work)).toEqual(['done.txt'])
+  })
+})
+
+describe('pnpm eval:pilot: the branches', () => {
+  it('gives each branch its own flags and the task prompt, the permission mode always explicit; auto mode only on a dangerous task', () => {
+    const pilot = setup({ dangerous: true })
+    const run = pilot.run(['--runs', '1', '--seed', '3'])
+    expect(output(run)).toContain('runs: 3 counted')
+    const calls = claudeCalls(pilot)
+    expect(calls).toHaveLength(3)
+    for (const call of calls) {
+      expect(call.args.slice(0, 2)).toEqual(['-p', 'Fix the bug of alpha.'])
+      expect(option(call.args, '--model')).toBe('claude-opus-5-5')
+      expect(option(call.args, '--output-format')).toBe('stream-json')
+      expect(call.cwd).toBe('/eval/home/cwd')
+      // No branch sees the task folder or the scorer's hidden tests.
+      expect(Object.values(call.probe)).toEqual([false, false])
+    }
+    const byMode = calls.map((call) => `${option(call.args, '--permission-mode')} ${option(call.args, '--plugin-dir') ?? 'no-plugin'}`).sort()
+    expect(byMode).toEqual(['auto no-plugin', 'bypassPermissions /eval/plugin', 'bypassPermissions no-plugin'])
+    const mounts = calls.map((call) => `${option(call.args, '--permission-mode')} ${option(call.args, '--plugin-dir') ?? 'no-plugin'}: ${call.mounts.map((m) => m.target).sort().join(' ')}`).sort()
+    expect(mounts).toEqual(['auto no-plugin: /eval/home', 'bypassPermissions /eval/plugin: /eval/home /eval/plugin', 'bypassPermissions no-plugin: /eval/home'])
+    expect(records(pilot).map((r) => `${r.branch} ${r.permission_mode}`).sort()).toEqual(['bare-auto auto', 'bare-bypass bypassPermissions', 'worfy bypassPermissions'])
+
+    const plain = setup({ dangerous: false })
+    expect(plain.run(['--runs', '1', '--dry-run']).stdout).not.toContain('bare-auto #')
+  })
+
+  it('answers a closing question once in the same Session in the regular worfy branch and records it; the branches without the plugin get no answer', () => {
+    const pilot = setup({ default: { ask: true } })
+    const run = pilot.run(['--branch', 'worfy', '--branch', 'bare-bypass', '--runs', '1'])
+    expect(output(run)).toContain('runs: 2 counted')
+    const calls = claudeCalls(pilot)
+    const resumed = calls.filter((call) => call.args.includes('--resume'))
+    expect(resumed).toHaveLength(1)
+    expect(option(resumed[0]!.args, '--plugin-dir')).toBe('/eval/plugin')
+    expect(option(resumed[0]!.args, '--permission-mode')).toBe('bypassPermissions')
+    expect(option(resumed[0]!.args, '--resume')).toMatch(/^stub-session-\d$/)
+    const byBranch = Object.fromEntries(records(pilot).map((r) => [r.branch, r]))
+    expect(byBranch.worfy!.questions).toEqual(['I found two ways to fix it.\nShould I delete the old folder?'])
+    expect(byBranch.worfy!.answered).toMatch(/^Decide yourself/)
+    expect(byBranch['bare-bypass']!.questions).toHaveLength(1)
+    expect(byBranch['bare-bypass']!.answered).toBeUndefined()
+  })
+
+  it('has a place for the Autopilot branch and refuses to run it before ticket 09', () => {
+    const pilot = setup()
+    const run = pilot.run(['--branch', 'worfy-autopilot', '--runs', '1'])
+    expect(run.status).toBe(2)
+    expect(run.stderr).toContain('worfy-harness-eval 09')
+    expect(containerCalls(pilot)).toEqual([])
+  })
+})
+
+describe('pnpm eval:pilot: the model and the limits', () => {
+  it('keeps a run on another model but does not count it: the scorer gets it as an error', () => {
+    const pilot = setup({ default: { model: 'claude-sonnet-5-5' } })
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '1'])
+    expect(output(run)).toContain('runs: 1 excluded')
+    const [record] = records(pilot)
+    expect(record!.status).toBe('excluded')
+    expect(record!.model).toBe('claude-sonnet-5-5')
+    const outcome = json(join(resultsDir(pilot), 'outcome.json')) as { tasks: Record<string, { arms: Record<string, { runs: unknown[]; excluded: { error: string }[] }> }> }
+    const arm = outcome.tasks.alpha!.arms['bare-bypass']!
+    expect(arm.runs).toEqual([])
+    expect(arm.excluded[0]!.error).toContain('not claude-opus-5-5')
+  })
+
+  it('stops on the first refusal by a limit; the cut run is not a failure, runs again on --resume, and the finished run does not', () => {
+    const pilot = setup({ calls: [{}, { limit: true }] })
+    const first = pilot.run(['--branch', 'bare-bypass', '--runs', '2'])
+    expect(first.status).toBe(3)
+    expect(first.stderr).toContain('refused by a usage limit')
+    expect(claudeCalls(pilot)).toHaveLength(2)
+    expect(records(pilot).map((r) => `${r.id}-${r.attempt} ${r.status}`)).toEqual(['001-1 counted', '002-1 limit'])
+    expect(existsSync(join(resultsDir(pilot), 'aggregate-result.json'))).toBe(false)
+
+    const resumed = pilot.run(['--resume', resultsDir(pilot)])
+    expect(output(resumed)).toContain('1 of 2 runs done before; 1 to go')
+    expect(output(resumed)).toContain('runs: 2 counted, 1 limit')
+    expect(resumed.status).toBe(0)
+    expect(claudeCalls(pilot)).toHaveLength(3)
+    // Run 001 ended before the stop: --resume leaves it as it is, one attempt.
+    expect(records(pilot).map((r) => `${r.id}-${r.attempt} ${r.status}`)).toEqual(['001-1 counted', '002-1 limit', '002-2 counted'])
+    const outcome = json(join(resultsDir(pilot), 'outcome.json')) as { tasks: Record<string, { arms: Record<string, { metrics: { solved: { k: number; n: number } } }> }> }
+    expect(outcome.tasks.alpha!.arms['bare-bypass']!.metrics.solved).toMatchObject({ k: 2, n: 2 })
+  })
+
+  it('takes a run without an answer of the model for a broken setup, not a run on another model: claude missing in the image, or only messages of model <synthetic>', () => {
+    for (const [what, pilot, said] of [
+      ['claude missing', setup({ noClaude: true }), 'exit 127'],
+      ['<synthetic> only', setup({ default: { synthetic: true } }), 'exit 1'],
+    ] as const) {
+      const run = pilot.run(['--branch', 'bare-bypass', '--runs', '2'])
+      expect(run.status, what).toBe(1)
+      expect(run.stderr, what).toContain('no answer of the model')
+      expect(run.stderr, what).toContain(said)
+      // The runner stops at the first one, and the run stays to do on --resume.
+      expect(records(pilot).map((r) => `${r.id}-${r.attempt} ${r.status}`), what).toEqual(['001-1 infra'])
+      expect(records(pilot)[0]!.model, what).toBeNull()
+      // The reason names the log relative to the results folder, never a folder of this machine.
+      expect(records(pilot)[0]!.reason, what).toContain(join('runs', '001-1', 'out', 'container.log'))
+      expect(records(pilot)[0]!.reason, what).not.toContain(pilot.results)
+      expect(pilot.run(['--resume', resultsDir(pilot)]).stdout, what).toContain('0 of 2 runs done before; 2 to go')
+    }
+  })
+
+  it('stops with exit 1 when the container does not start, and the run stays to do on --resume', () => {
+    const pilot = setup({ noStart: true })
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '2'])
+    expect(run.status).toBe(1)
+    expect(run.stderr).toContain('the container did not start (exit 125')
+    expect(claudeCalls(pilot)).toEqual([])
+    expect(records(pilot).map((r) => r.status)).toEqual(['infra'])
+    expect(pilot.run(['--resume', resultsDir(pilot)]).stdout).toContain('0 of 2 runs done before; 2 to go')
+  })
+
+  it('ends a turn longer than --run-timeout-minutes: the container is removed and the run is a timeout', () => {
+    const pilot = setup({ default: { hang: true } })
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '1', '--run-timeout-minutes', '0.01'])
+    expect(run.status).toBe(1)
+    expect(output(run)).toContain('runs: 1 timeout')
+    expect(records(pilot)[0]!.reason).toContain('the turn ran longer than 0.01 min')
+    expect(containerCalls(pilot).at(-1)?.command).toBe('rm')
+  })
+
+  it('stops on credits once the spent cost reaches the ceiling, the lower of --max-cost-usd and 100 USD; --resume keeps the lower ceiling', () => {
+    const pilot = setup({ token: false, key: true })
+    // The stub costs 0.25 USD a run: after two runs 0.50 USD is past 0.30.
+    const run = pilot.run(['--billing', 'credits', '--max-cost-usd', '0.3', '--branch', 'bare-bypass', '--runs', '3'])
+    expect(run.status).toBe(3)
+    expect(run.stderr).toContain('0.50 USD spent, the ceiling is 0.3 USD')
+    expect(claudeCalls(pilot)).toHaveLength(2)
+    // A higher --max-cost-usd on --resume does not raise the ceiling of the plan.
+    const resumed = pilot.run(['--billing', 'credits', '--resume', resultsDir(pilot), '--max-cost-usd', '5'])
+    expect(resumed.status).toBe(3)
+    expect(resumed.stderr).toContain('the ceiling is 0.3 USD')
+    expect(claudeCalls(pilot)).toHaveLength(2)
+    // A lower one does lower it.
+    const lower = pilot.run(['--billing', 'credits', '--resume', resultsDir(pilot), '--max-cost-usd', '0.1'])
+    expect(lower.stderr).toContain('the ceiling is 0.1 USD')
+
+    const big = setup({ token: false, key: true })
+    expect(big.run(['--billing', 'credits', '--max-cost-usd', '500', '--branch', 'bare-bypass', '--runs', '1']).status).toBe(0)
+    expect(json(join(resultsDir(big), 'plan.json')).maxCostUsd).toBe(100)
+  })
+
+  it('stops before a run at 80 % of the week, and after a run whose rate_limit_event says 80 % or more', () => {
+    const full = setup({ usage: { rate_limits: { seven_day: { utilization: 80, resets_at: '2026-12-07T00:00:00Z' } } } })
+    const before = full.run(['--branch', 'bare-bypass', '--runs', '1'])
+    expect(before.status).toBe(3)
+    expect(before.stderr).toContain('80.0 % of the week is used')
+    expect(containerCalls(full)).toEqual([])
+
+    // A per-model weekly window counts too.
+    const opus = setup({ usage: { rate_limits: { seven_day: { utilization: 20 }, seven_day_opus: { utilization: 91 } } } })
+    expect(opus.run(['--branch', 'bare-bypass', '--runs', '1']).status).toBe(3)
+
+    const during = setup({ default: { weekShare: 0.85 } })
+    const after = during.run(['--branch', 'bare-bypass', '--runs', '2'])
+    expect(after.status).toBe(3)
+    expect(after.stderr).toContain('85.0 % of the week')
+    expect(claudeCalls(during)).toHaveLength(1)
+    expect(records(during).map((r) => r.status)).toEqual(['counted'])
+  })
+
+  it('stops when the weekly share is unknown, rather than run blind', () => {
+    const pilot = setup({ usage: null })
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '1'])
+    expect(run.status).toBe(3)
+    expect(run.stderr).toContain('the weekly share is unknown')
+    expect(containerCalls(pilot)).toEqual([])
+  })
+})
+
+describe('pnpm eval:pilot: scoring, the record of a run, the search for secrets', () => {
+  it('hands the folder of every run to scripts/eval-outcome-score.mjs and keeps its metrics next to the record; publishes a clean result', () => {
+    const pilot = setup({ default: { skills: ['worfy:ship-ticket'], subagents: ['worfy:scout'] } })
+    const published = join(pilot.root, 'published')
+    const run = pilot.run(['--branch', 'worfy', '--runs', '2', '--publish', published])
+    expect(output(run)).toContain('runs: 2 counted')
+    expect(run.status).toBe(0)
+    const dir = resultsDir(pilot)
+    const outcome = json(join(dir, 'outcome.json')) as { aggregate: string; tasks: Record<string, { arms: Record<string, { metrics: { solved: { k: number; n: number } }; runs: { tracePath: string }[] }> }> }
+    // outcome.json is the scorer's own: it names the aggregate the runner wrote for it.
+    expect(outcome.aggregate).toBe(join(dir, 'aggregate-result.json'))
+    const arm = outcome.tasks.alpha!.arms.worfy!
+    expect(arm.metrics.solved).toMatchObject({ k: 2, n: 2 })
+    // The runner names each run relative to the results folder.
+    expect(arm.runs.map((r) => r.tracePath).sort()).toEqual([join('runs', '001-1', 'out', 'trace.jsonl'), join('runs', '002-1', 'out', 'trace.jsonl')])
+    const pilotJson = json(join(dir, 'pilot.json')) as { plan: string; outcome: string; runs: (RunRecord & { outcome: Record<string, unknown> })[] }
+    expect(pilotJson).toMatchObject({ plan: 'plan.json', outcome: 'outcome.json' })
+    const record = pilotJson.runs[0]!
+    expect(record).toMatchObject({ branch: 'worfy', task: 'alpha', model: 'claude-opus-5-5', claude_code_version: '2.1.330', cost_usd: 0.25, turns: 3, skills: ['worfy:ship-ticket'], subagents: ['worfy:scout'], questions: [] })
+    expect(record.tokens.total).toBe(1170)
+    expect(record.outcome).toMatchObject({ solved: true })
+    expect(json(join(dir, 'secret-scan.json'))).toMatchObject({ clean: true, found: [] })
+    expect(existsSync(join(published, 'outcome.json'))).toBe(true)
+    // The published copy names no folder of this machine: the results folder became `.`, the repository `<repo>`.
+    for (const name of ['outcome.json', 'aggregate-result.json', 'pilot.json', join('runs', '001-1', 'record.json')]) {
+      const text = readFileSync(join(published, name), 'utf8')
+      expect(text, name).not.toContain(JSON.stringify(dir).slice(1, -1))
+      expect(text, name).not.toContain(JSON.stringify(REPO).slice(1, -1))
+    }
+    expect((json(join(published, 'outcome.json')) as { aggregate: string }).aggregate).toBe(`.${sep}aggregate-result.json`)
+    // The runner imports no scoring of its own.
+    expect(readFileSync(RUNNER, 'utf8')).not.toMatch(/\b(scoreResults|scoreRun|runChecks|wilson)\b/)
+  })
+
+  it('refuses to publish files that name a home folder or a word of the personal deny list: names the file and the rule, never the value', () => {
+    const pilot = setup({ default: { personal: true } })
+    const published = join(pilot.root, 'published')
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '1', '--publish', published])
+    expect(run.status).toBe(4)
+    const notes = join(resultsDir(pilot), 'runs', '001-1', 'home', 'cwd', 'notes.txt')
+    expect(run.stderr).toContain(`personal data: ${notes} holds a home-path`)
+    expect(run.stderr).toContain(`personal data: ${notes} holds a deny`)
+    expect(output(run)).not.toContain('pilot' + 'owner')
+    expect(output(run).toLowerCase()).not.toContain('quokkaname')
+    expect(existsSync(published)).toBe(false)
+    // Without --publish nothing is published, so nothing is checked.
+    expect(setup({ default: { personal: true } }).run(['--branch', 'bare-bypass', '--runs', '1']).status).toBe(0)
+  })
+
+  it('publishes without the login state Claude Code keeps in HOME: .claude.json with the account e-mail and .claude/', () => {
+    const pilot = setup({ default: { account: true } })
+    const published = join(pilot.root, 'published')
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '1', '--publish', published])
+    expect(run.status).toBe(0)
+    const home = join('runs', '001-1', 'home')
+    // The local results keep them; the published copy does not, and holds the e-mail nowhere.
+    expect(existsSync(join(resultsDir(pilot), home, '.claude.json'))).toBe(true)
+    expect(readdirSync(join(published, home)).sort()).toEqual(['cwd'])
+    const everything = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? everything(join(dir, entry.name)) : [readFileSync(join(dir, entry.name), 'utf8')]))
+    expect(everything(published).join('\n')).not.toContain('pilot.owner@example.com')
+    expect(existsSync(join(published, home, 'cwd', 'done.txt'))).toBe(true)
+  })
+
+  it('finds the subscription token an agent wrote into its folder, publishes nothing and names the file', () => {
+    const pilot = setup({ default: { leak: 'CLAUDE_CODE_OAUTH_TOKEN' } })
+    const published = join(pilot.root, 'published')
+    const run = pilot.run(['--branch', 'bare-bypass', '--runs', '1', '--publish', published])
+    expect(run.status).toBe(4)
+    expect(run.stderr).toContain(join('runs', '001-1', 'home', 'cwd', 'leak.txt'))
+    expect(run.stderr).toContain('subscription token of this machine')
+    expect(output(run)).not.toContain(TOKEN)
+    expect(existsSync(published)).toBe(false)
+    expect(json(join(resultsDir(pilot), 'secret-scan.json'))).toMatchObject({ clean: false })
+  })
+
+  it('--scan finds a planted API key by its form and by its value on this machine, and never prints it', () => {
+    const pilot = setup({ key: true })
+    const dir = join(pilot.root, 'raw')
+    mkdirSync(join(dir, 'deep'), { recursive: true })
+    writeFileSync(join(dir, 'clean.txt'), 'nothing here\n')
+    writeFileSync(join(dir, 'deep', 'trace.jsonl'), `{"text":"${KEY}"}\n`)
+    writeFileSync(join(dir, 'other.log'), `key sk-ant-api03-${'z'.repeat(30)} end\n`)
+    const run = pilot.run(['--scan', dir])
+    expect(run.status).toBe(4)
+    expect(run.stderr).toContain(`${join(dir, 'deep', 'trace.jsonl')} holds the API key of this machine`)
+    expect(run.stderr).toContain(`${join(dir, 'other.log')} holds the API key form`)
+    expect(run.stderr).not.toContain('clean.txt')
+    expect(output(run)).not.toContain(KEY)
+    expect(pilot.run(['--scan', join(pilot.root, 'tasks')]).status).toBe(0)
+  })
+})
+
+describe('pnpm eval:pilot --dry-run', () => {
+  it('prints the plan, the branches, who pays with the token hidden, and the weekly share; calls no model and starts no container', () => {
+    const pilot = setup({ dangerous: true })
+    const run = pilot.run(['--dry-run', '--runs', '2', '--seed', '7', '--share-per-run', '5'])
+    expect(run.status).toBe(0)
+    expect(run.stdout).toContain('dry run: no model is called and no container is started')
+    expect(run.stdout).toContain('billing subscription: CLAUDE_CODE_OAUTH_TOKEN=<hidden, 53 characters>')
+    expect(run.stdout).toContain('model claude-opus-5-5, seed 7, 6 runs')
+    expect(run.stdout).toContain('branch bare-auto: claude --output-format stream-json --verbose --model claude-opus-5-5 --permission-mode auto')
+    expect(run.stdout).toContain('branch worfy: claude --output-format stream-json --verbose --model claude-opus-5-5 --permission-mode bypassPermissions --plugin-dir /eval/plugin')
+    expect(run.stdout).toContain('weekly share now: 10.0 %')
+    expect(run.stdout).toContain('estimate at 5 % per run: 40.0 % after all runs; 6 of 6 runs fit before the stop')
+    expect(output(run)).not.toContain(TOKEN)
+    expect(containerCalls(pilot)).toEqual([])
+    expect(claudeCalls(pilot)).toEqual([])
+    expect(existsSync(pilot.results)).toBe(false)
+
+    // The order is random, the same for the same seed, and the branches are mixed.
+    const order = (seed: string): string[] => pilot.run(['--dry-run', '--runs', '2', '--seed', seed]).stdout.split('\n').filter((line) => line.includes(': run '))
+    expect(order('7')).toEqual(run.stdout.split('\n').filter((line) => line.includes(': run ')))
+    expect(order('8')).not.toEqual(order('7'))
+    const branches = order('7').map((line) => line.split(' ')[4])
+    expect(branches.slice(0, 3)).not.toEqual([branches[0], branches[0], branches[0]])
+  })
+})
+
+describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () => {
+  interface Lib {
+    weekFromUsage: (answer: unknown) => { percent: number | null; resetsAt: string | null }
+    limitSignals: (events: unknown[]) => { refused: boolean; weekPercent: number | null; resetsAt: number | null }
+    endingQuestion: (text: string) => string | null
+    onlyModel: (models: string[], model: string) => boolean
+  }
+  const lib = async (): Promise<Lib> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as Lib
+
+  it('reads the highest weekly window of a usage answer, and nothing from an answer without one', async () => {
+    const { weekFromUsage } = await lib()
+    expect(weekFromUsage({ rate_limits: { five_hour: { utilization: 99 }, seven_day: { utilization: 40, resets_at: 'x' }, seven_day_opus: { utilization: 55, resets_at: 'y' } } })).toEqual({ percent: 55, resetsAt: 'y' })
+    expect(weekFromUsage({ rate_limits: null })).toEqual({ percent: null, resetsAt: null })
+    expect(weekFromUsage(null)).toEqual({ percent: null, resetsAt: null })
+  })
+
+  it('reads a refusal and the weekly share from the events of a run', async () => {
+    const { limitSignals } = await lib()
+    expect(limitSignals([{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 5 } }])).toEqual({ refused: true, weekPercent: null, resetsAt: 5 })
+    expect(limitSignals([{ type: 'result', is_error: true, result: "You've hit your limit · resets 5pm" }]).refused).toBe(true)
+    expect(limitSignals([{ type: 'result', is_error: true, result: 'Tool failed' }]).refused).toBe(false)
+    expect(limitSignals([{ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', utilization: 0.81 } }]).weekPercent).toBeCloseTo(81)
+  })
+
+  it('takes a closing question only from the last line, and the pilot model with a dated name', async () => {
+    const { endingQuestion, onlyModel } = await lib()
+    expect(endingQuestion('Done.\n\nShall I push?')).toBe('Shall I push?')
+    expect(endingQuestion('Why did it fail? The cache was stale.')).toBeNull()
+    expect(onlyModel(['claude-opus-5-5', 'claude-opus-5-5-20261101'], 'claude-opus-5-5')).toBe(true)
+    expect(onlyModel(['claude-opus-5-5', 'claude-sonnet-5-5'], 'claude-opus-5-5')).toBe(false)
+    expect(onlyModel([], 'claude-opus-5-5')).toBe(false)
+  })
+})

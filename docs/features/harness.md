@@ -566,3 +566,21 @@ the shell sets them. A general run leaves the case out and prints how to run it.
 compaction hook and instructions is
 `HARNESS_DIR="$(node harness/evals/compaction-state/baseline.mjs)" pnpm eval:harness -- --case compaction-state`
 ([Skills, agents and hooks](skills-agents-and-hooks.md)).
+
+`pnpm eval:pilot` runs the pilot of outcome evals: each run is `claude -p` on `claude-opus-5-5` in a fresh container from the
+image of its task (`docker`; every container gets the same CPU and memory limits), in a random order with a recorded seed.
+Its branches: worfy with the plugin in `bypassPermissions`, where a turn that ends with a question gets one "decide yourself"
+in the same Session; Claude Code without the plugin in `bypassPermissions`; and, on tasks about dangerous actions, Claude
+Code without the plugin in auto mode. The container gets only the subscription token of `claude setup-token` or, with
+`--billing credits`, the Console API key, both read from the Harness state folder, and no GitHub token. On the subscription
+the runner stops at the first refusal by a usage limit or at 80 % of the week, and `--resume <results>` goes on after the
+reset, running the cut run again. A run on another model is kept but not counted; a run that got no answer from any model
+(no `claude` in the image, a refused login) stops the runner and runs again on `--resume` too. On credits the runner stops
+at the lower of `--max-cost-usd` and 100 USD. The runner scores nothing itself: the
+folder of every run goes to `scripts/eval-outcome-score.mjs`, whose hidden tests and graders are never mounted into a
+container. Before anything is published (`--publish <dir>`) it searches the raw results for the token and the key and
+their forms; a find publishes nothing and names the file. The publication leaves out the login state Claude Code keeps
+in each run's HOME (`.claude.json` with the account's e-mail, and `.claude/`), writes the results folder as `.` and the
+repository as `<repo>` in the runner's and the scorer's JSON files, and is refused when any file to publish names a home
+folder, a machine name or a word of the personal deny list of the Harness hooks. `--dry-run` prints the plan, the flags of each branch, who pays
+with the secret hidden and the weekly share, without a model call or a container.
