@@ -42,6 +42,14 @@ describe('estimateShare', () => {
     expect(windowWeight({ since: SINCE, until: RECEIVED_AT }, records, calls)).toBeCloseTo(2, 9)
   })
 
+  it('counts a call exactly at the window start and one exactly when the share was read', () => {
+    const calls = [
+      { at: SINCE, costUsd: 0.25 },
+      { at: RECEIVED_AT, costUsd: 0.75 },
+    ]
+    expect(estimateShare({ ...window, calls }).weight).toBeCloseTo(1, 9)
+  })
+
   it('gives the spread of k from rounding U to a whole percent: (U ± 0.005) / W', () => {
     const estimate = estimateShare({ ...window, records: [response('2026-11-24T00:00:00Z', 2)] })
     expect(ROUNDING).toBe(0.005)

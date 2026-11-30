@@ -815,14 +815,13 @@ function within(folder, path) {
   return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
-/** Whether one path is the other or lies under it. */
-const nested = (a, b) => within(a, b) || within(b, a)
-
 /**
  * The --calibrate report. This folder is the --transcripts folder, else this repository's folders; the other folders
  * are the rest of <config>/projects: the window is one per account, so W takes every response of this Machine (the
- * owner's answer Q7 (a) of the Epic's spec). A response is counted once, in the folder of its earliest copy. A
- * transcript last written before the window start holds no response of it and is not read.
+ * owner's answer Q7 (a) of the Epic's spec). A folder that holds a folder of this one stays among the others, less
+ * the transcripts of this one. A response is counted once, in the folder of its earliest copy. A transcript last
+ * written before the window start holds no response of it and is not read. Without a window (U, its reset or the time
+ * it was read unknown, or U read outside the window) nothing is read, and the weights are null.
  */
 async function calibration(options, deps) {
   const dataDir = dataFolder(deps.env, deps.home)
@@ -834,16 +833,19 @@ async function calibration(options, deps) {
   const others = (isFolder(projects) ? readdirSync(projects, { withFileTypes: true }) : [])
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(projects, entry.name))
-    .filter((folder) => !here.some((mine) => nested(mine, folder)))
+    .filter((folder) => !here.some((mine) => within(mine, folder)))
+  const inHere = (path) => here.some((mine) => within(mine, path))
+  // estimateShare gives a weight, 0 without records, exactly when the window is known.
   const first = estimateShare({ ...window, windowMinutes: SEVEN_DAY_MINUTES })
+  const known = first.weight !== null
   const records = []
-  if (first.since !== null) {
+  if (known) {
     for (const [part, folders] of [
       ['thisFolder', here],
       ['otherFolders', others],
     ]) {
       for (const path of folders.flatMap((folder) => listTranscripts(folder))) {
-        if (statSync(path).mtimeMs < first.since) continue
+        if (statSync(path).mtimeMs < first.since || (part === 'otherFolders' && inHere(path))) continue
         for (const record of await readResponses(path)) records.push(Object.assign(record, { part }))
       }
     }
@@ -852,9 +854,10 @@ async function calibration(options, deps) {
     if (earlier) seen.part = copy.part
   }).records
   const estimate = estimateShare({ ...window, windowMinutes: SEVEN_DAY_MINUTES, records: counted, calls })
-  const span = { since: estimate.since ?? Infinity, until: estimate.until ?? -Infinity }
+  const span = { since: estimate.since, until: estimate.until }
   const inSpan = (ts) => ts >= span.since && ts <= span.until
   const ofPart = (part) => counted.filter((record) => record.part === part)
+  const weighed = (value) => (known ? value() : null)
   const iso = (ms) => (ms === null ? null : new Date(ms).toISOString())
   return {
     source: fromArgs ? 'arguments' : 'limits.json',
@@ -862,11 +865,16 @@ async function calibration(options, deps) {
     resetsAt: iso(window.resetsAt === null ? null : window.resetsAt * 1000),
     since: iso(estimate.since),
     until: iso(estimate.until),
-    weight: { total: estimate.weight, thisFolder: windowWeight(span, ofPart('thisFolder')), otherFolders: windowWeight(span, ofPart('otherFolders')), assistant: windowWeight(span, [], calls) },
+    weight: {
+      total: estimate.weight,
+      thisFolder: weighed(() => windowWeight(span, ofPart('thisFolder'))),
+      otherFolders: weighed(() => windowWeight(span, ofPart('otherFolders'))),
+      assistant: weighed(() => windowWeight(span, [], calls)),
+    },
     responses: {
-      thisFolder: ofPart('thisFolder').filter((record) => inSpan(record.ts)).length,
-      otherFolders: ofPart('otherFolders').filter((record) => inSpan(record.ts)).length,
-      assistant: calls.filter((call) => inSpan(call.at)).length,
+      thisFolder: weighed(() => ofPart('thisFolder').filter((record) => inSpan(record.ts)).length),
+      otherFolders: weighed(() => ofPart('otherFolders').filter((record) => inSpan(record.ts)).length),
+      assistant: weighed(() => calls.filter((call) => inSpan(call.at)).length),
     },
     otherFolders: others.length,
     estimate: estimate.estimate,
@@ -885,7 +893,7 @@ function toCalibrationLines(c) {
   const percentOf = (u) => `${Number((u * 100).toFixed(2))}%`
   const out = ['Share of the 7-day Limits window per API dollar, calibrated by the current window (k = U / W)']
   out.push(c.utilization === null ? `U: unknown (${c.source === 'limits.json' ? 'limits.json has no 7-day window' : 'not given'})` : `U: ${percentOf(c.utilization)} of the 7-day window, read ${c.until} (${c.source})`)
-  if (c.since !== null) {
+  if (c.weight.total !== null) {
     const w = c.weight
     out.push(
       `Window start: ${c.since} (resets ${c.resetsAt})`,
