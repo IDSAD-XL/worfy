@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { projectDirName } from '../../src/main/claude-home/registry'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { launchApp, pinWindowClock, viewButton } from './helpers'
 
@@ -24,6 +25,11 @@ import { launchApp, pinWindowClock, viewButton } from './helpers'
 // The third test (ticket 13) asks the stub for GitHub and git gaps too: the rows of CI runs and status changes
 // under the axis are hatched there, a CI run's mark opens its panel, and «Open Run history» of the Command
 // palette shows Run history although Work track was the last choice of the Runs tab.
+//
+// The fourth test (Epic worfy-limits-ledger, ticket 09) leaves the channel `ledger.read` real: fixture transcripts
+// of two Sessions, each the Wave Session of a Run of its own Epic, one more Session of no Run, and a limits.json with
+// the week at 40%. «Limits by Epic» beside «Hours by Epic» has both Epics and «—», the period's total opens the panel
+// «Where the Limits went» with its tabs.
 
 const PROJECT = 'CanvasForAI-0e2e0e2e'
 const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
@@ -430,6 +436,110 @@ test('Work track: CI runs and Ticket status changes under the axis, GitHub and g
     await expect(window.getByTestId('run-history')).toBeVisible()
     await expect(track).toBeHidden()
     await expect(pressed(window, 'Runs view')).toHaveText('Run history')
+  } finally {
+    await launched.close()
+  }
+})
+
+/** A Run of the ledger's test: one Wave, sent to `session`, from 5 minutes after the start to 5 minutes before the end. */
+interface LedgerRun extends RealRun {
+  session: string
+}
+
+function ledgerJournal(dataDir: string, run: LedgerRun): void {
+  const iso = (time: number) => new Date(time).toISOString()
+  const events: Record<string, unknown>[] = [
+    { at: iso(run.start), kind: 'run-started', by: 'command' },
+    { at: iso(run.start + 5 * 60_000), kind: 'wave-started', wave: 1, tickets: ['01'], session: run.session },
+    { at: iso(run.end - 5 * 60_000), kind: 'wave-finished', wave: 1, tickets: ['01'] },
+    { at: iso(run.end), kind: 'run-stopped', reason: 'all-tickets-done' },
+  ]
+  mkdirSync(join(dataDir, 'autopilot'), { recursive: true })
+  writeFileSync(join(dataDir, 'autopilot', `${run.id}.jsonl`), events.map((event) => formatJournalLine({ run: run.id, project: PROJECT, epic: run.epic, ...event } as JournalEvent)).join(''))
+}
+
+/**
+ * The transcript of a Session of the Project in the Claude home: a prompt at `start`, then `responses` model responses
+ * 10 minutes apart, each reading `cached` tokens from the prompt cache. Only numbers and a word of text.
+ */
+function ledgerTranscript(claudeHome: string, root: string, session: string, start: number, responses: number, cached: number): void {
+  const at = (time: number) => new Date(time).toISOString()
+  const lines: Record<string, unknown>[] = [{ type: 'user', sessionId: session, cwd: root, timestamp: at(start), isSidechain: false, message: { role: 'user', content: 'go on' } }]
+  for (let index = 1; index <= responses; index += 1) {
+    const usage = { input_tokens: 50, output_tokens: 2_000, cache_read_input_tokens: cached, cache_creation_input_tokens: 4_000, cache_creation: { ephemeral_5m_input_tokens: 4_000, ephemeral_1h_input_tokens: 0 } }
+    const message = { type: 'message', role: 'assistant', id: `msg-${session.slice(0, 4)}-${index}`, model: 'claude-opus-5-5', content: [{ type: 'text', text: 'done' }], usage }
+    lines.push({ type: 'assistant', sessionId: session, cwd: root, timestamp: at(start + index * 10 * 60_000), isSidechain: false, requestId: `req-${session.slice(0, 4)}-${index}`, message })
+  }
+  const folder = join(claudeHome, 'projects', projectDirName(root))
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, `${session}.jsonl`), lines.map((line) => `${JSON.stringify(line)}\n`).join(''))
+}
+
+test('Work track: «Limits by Epic» from fixture transcripts of two Epics and limits.json; its total → «Where the Limits went» (worfy-limits-ledger ticket 09)', async () => {
+  const yesterday = new Date()
+  yesterday.setDate(yesterday.getDate() - 1)
+  const hour = (at: number) => new Date(yesterday.getFullYear(), yesterday.getMonth(), yesterday.getDate(), at).getTime()
+  const alpha: LedgerRun = { id: makeRunId(new Date(hour(3)), 'a10b11'), epic: 'worfy-alpha', start: hour(3), end: hour(5), session: 'aaaa0001-0000-4000-8000-00000000000a' }
+  const beta: LedgerRun = { id: makeRunId(new Date(hour(6)), 'a10b12'), epic: 'worfy-beta', start: hour(6), end: hour(8), session: 'bbbb0002-0000-4000-8000-00000000000b' }
+  const loose = 'cccc0003-0000-4000-8000-00000000000c'
+  const env = prepare()
+  const dataDir = env.WORFY_DATA_DIR!
+  ledgerJournal(dataDir, alpha)
+  ledgerJournal(dataDir, beta)
+  // The week is at 40% and resets in 3 days: the window began 4 days ago, before every response of the test.
+  const now = Date.now()
+  writeFileSync(join(dataDir, 'limits.json'), JSON.stringify({ windows: { seven_day: { utilization: 0.4, resetsAt: Math.floor((now + 3 * 86_400_000) / 1000), status: null, receivedAt: now - 60_000, source: 'usage' } } }))
+
+  const launched = await launchApp({ env })
+  try {
+    const { window, app, claudeHome } = launched
+    // The Project's root as the app has it: prepare() names it so.
+    const root = join(scratch, 'CanvasForAI')
+    // worfy-alpha's Wave Session answers six times, worfy-beta's three times, a Session of no Run twice.
+    ledgerTranscript(claudeHome, root, alpha.session, alpha.start + 5 * 60_000, 6, 100_000)
+    ledgerTranscript(claudeHome, root, beta.session, beta.start + 5 * 60_000, 3, 100_000)
+    ledgerTranscript(claudeHome, root, loose, hour(10), 2, 100_000)
+
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1600, 1000))
+    await stubWorkTrack(app)
+    await expect(window.getByTestId('app-shell')).toBeVisible()
+    await viewButton(window, 'history').click()
+    await window.getByRole('button', { name: 'Work track' }).click()
+    await expect(window.getByTestId('work-track')).toBeVisible()
+
+    // Beside «Hours by Epic»: both Epics, the heavier first, and the Session of no Run as «—» last.
+    const summary = window.getByTestId('work-track-summary')
+    await expect(summary.getByTestId('work-track-epic-hours').first()).toBeVisible()
+    const limits = summary.getByTestId('work-track-limits')
+    await expect(limits.getByRole('heading')).toHaveText('Limits by Epic · estimate from tokens')
+    const epics = limits.getByTestId('work-track-epic-limits')
+    await expect(epics).toHaveCount(3)
+    await expect(epics.nth(0)).toHaveText(/^worfy-alpha≈\d/u)
+    await expect(epics.nth(1)).toHaveText(/^worfy-beta≈\d/u)
+    await expect(epics.nth(2)).toHaveText(/^—≈\d/u)
+    // Every response of the window is this Project's and in this Week: the Week took all of the 40%.
+    const total = limits.getByTestId('work-track-limits-total')
+    await expect(total).toHaveText(/^≈40%of the week · cache losses ≈/u)
+
+    // The total opens the period's panel with its tabs.
+    await total.click()
+    const panel = window.getByTestId('work-track-limits-panel')
+    await expect(panel).toBeVisible()
+    await expect(panel.getByTestId('work-track-limits-title')).toContainText("Where the Limits went · ")
+    await expect(panel.getByTestId('work-track-limits-title')).toContainText("estimate from tokens at this window's rate (week at 40%)")
+    await expect(panel.getByRole('tab')).toHaveText(['Tickets', 'Roles', 'Rounds', 'Models', 'Vendors', 'Cache losses'])
+    await expect(panel.getByTestId('work-track-limits-row').first()).toBeVisible()
+    await snapshots(window, 'limits', 'll-09')
+    await panel.getByRole('tab', { name: 'Vendors' }).click()
+    await expect(panel.getByTestId('work-track-limits-row')).toHaveCount(1)
+    await expect(panel.getByTestId('work-track-limits-row').first()).toContainText('Claude Code')
+    await panel.getByRole('tab', { name: 'Roles' }).click()
+    await expect(panel.getByTestId('work-track-limits-eco')).toContainText('Eco mode')
+
+    // Esc closes the panel and leaves Work track on screen.
+    await window.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    await expect(window.getByTestId('work-track')).toBeVisible()
   } finally {
     await launched.close()
   }

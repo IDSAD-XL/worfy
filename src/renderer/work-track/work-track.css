@@ -113,12 +113,154 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 16px;
-  height: 62px;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  /* Two lines on a narrow window: the Limits by Epic (ticket 09 of worfy-limits-ledger) beside the hours. */
+  min-height: 62px;
   padding: var(--space-1) var(--space-3);
   overflow: hidden;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
+}
+.w-wt-summary__limits {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding-left: 14px;
+  border-left: 1px solid var(--border);
+}
+.w-wt-summary__grid--limits {
+  grid-template-columns: repeat(2, 200px);
+}
+.w-wt-summary__grid--limits .w-wt-epic__name {
+  width: 100px;
+}
+.w-wt-epic__bar--limits {
+  background: var(--accent);
+}
+.w-wt-kpi--button {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+.w-wt-kpi--button:hover .w-wt-kpi__words {
+  color: var(--text);
+  text-decoration: underline;
+}
+.w-wt-kpi--button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ── the period's panel of the Limits (LimitsPanel.tsx, worfy-limits-ledger ticket 09) ─── */
+
+.w-wt-limits {
+  position: relative;
+  flex: none;
+  max-height: 45%;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+.w-wt-limits__title {
+  margin: 0 24px 4px 0;
+  font-size: var(--text-13);
+  font-weight: 600;
+}
+.w-wt-limits__why {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: var(--text-11);
+}
+.w-wt-limits__tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}
+.w-wt-limits__tab {
+  font: inherit;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+  padding: 2px var(--space-2);
+}
+.w-wt-limits__tab[aria-selected='true'] {
+  color: var(--text);
+  background: var(--bg);
+  border-color: var(--border);
+  font-weight: 600;
+}
+.w-wt-limits__tab:focus-visible,
+.w-wt-limits__link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.w-wt-limits__body {
+  padding-top: var(--space-1);
+}
+.w-wt-limits__table {
+  border-collapse: collapse;
+  font-size: var(--text-11);
+}
+.w-wt-limits__table th,
+.w-wt-limits__table td {
+  padding: 2px 12px 2px 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.w-wt-limits__table th {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.w-wt-limits__name {
+  min-width: 180px;
+  font-family: var(--font-mono);
+}
+.w-wt-limits__others .w-wt-limits__name {
+  font-family: inherit;
+  font-style: italic;
+}
+.w-wt-limits__barcell {
+  width: 84px;
+}
+.w-wt-limits__bar {
+  display: inline-block;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.w-wt-limits__share,
+.w-wt-limits__tokens,
+.w-wt-limits__count,
+.w-wt-limits__cached {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+.w-wt-limits__none,
+.w-wt-limits__hint {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-11);
+}
+.w-wt-limits__link {
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .w-wt-summary__epics {
   min-width: 0;
@@ -741,6 +883,31 @@ button.w-wt-toggle {
 .w-wt-panel__close:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+.w-wt-panel__limits-box {
+  margin: 0 0 var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: var(--text-11);
+}
+.w-wt-panel__limits-what {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+}
+.w-wt-panel__limits {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 3px 8px;
+  margin: 0;
+}
+.w-wt-panel__limits dt {
+  color: var(--text-muted);
+}
+.w-wt-panel__limits dd {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
 }
 .w-wt-panel__problem {
   margin: var(--space-2) 0 0;

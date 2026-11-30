@@ -171,6 +171,21 @@ describe('the price of a loss', () => {
     const loss = only(cacheLosses([warm(0), cold(1, { model: SONNET })]))
     expect(loss.cost).toBeCloseTo((100_000 * (w5 - read)) / 1e6, 10)
   })
+
+  it('is nothing for a response of another Vendor: a Codex write is no Claude-priced loss (ticket 09 of worfy-limits-ledger)', () => {
+    const codex = { ...record({ write5m: 1_000_000, model: 'gpt-5.5-codex' }), vendor: 'codex' as const }
+    expect(lossCostOf(codex)).toBe(0)
+    // The loss is still found and counted in tokens; only its price is 0.
+    const codexRecords: (UsageRecord & { vendor: 'codex' })[] = [
+      { ...warm(0), vendor: 'codex' },
+      { ...cold(1), vendor: 'codex' },
+    ]
+    const loss = only(cacheLosses(codexRecords))
+    expect(loss.tokens).toBeGreaterThan(0)
+    expect(loss.cost).toBe(0)
+    // A record that names Claude Code is priced as one without a Vendor.
+    expect(lossCostOf({ ...record({ write5m: 1_000_000 }), vendor: 'claude' })).toBeCloseTo(4.8, 10)
+  })
 })
 
 describe('lifetimeOf', () => {

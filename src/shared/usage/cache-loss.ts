@@ -56,8 +56,13 @@ export interface CacheLoss {
  */
 export const lifetimeOf = (record: UsageRecord): CacheLifetime => (record.write1h > 0 && record.write5m === 0 ? '1h' : '5m')
 
-/** The weight a loss cost: the written tokens times the write weight less the read weight, in API dollars. */
-export function lossCostOf(record: UsageRecord): number {
+/**
+ * The weight a loss cost: the written tokens times the write weight less the read weight, in API dollars. A response
+ * of another Vendor (a Codex record carries `vendor`) weighs nothing, as in the ledger (countsOf of ledger.ts): the
+ * prices are Claude's.
+ */
+export function lossCostOf(record: UsageRecord & { vendor?: string }): number {
+  if ((record.vendor ?? 'claude') !== 'claude') return 0
   const [, , read, write5m, write1h] = pricesOf(record.model)
   return (record.write5m * (write5m - read) + record.write1h * (write1h - read)) * scaleOf(record)
 }
