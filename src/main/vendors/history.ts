@@ -18,6 +18,22 @@ export interface HistorySession {
   origin: 'worfy' | 'external' | null
 }
 
+/** Token counts of a past Session as the Vendor gives them; null is unknown, never zero. */
+export interface HistoryTokens {
+  /** Tokens sent uncached. */
+  input: number | null
+  output: number | null
+  /** Tokens read from the prompt cache. */
+  cacheRead: number | null
+}
+
+/** The tokens of a past Session: the sums of the whole Session and per model (worfy-limits-ledger ticket 06). */
+export interface HistoryUsage {
+  total: HistoryTokens
+  /** In the order the Vendor first names each model; `model` null for counts the Vendor names no model of. */
+  models: (HistoryTokens & { model: string | null })[]
+}
+
 export interface HistoryPart {
   /** The Sessions of the folder `cwd`. */
   list(cwd: string): Promise<HistorySession[]>
@@ -26,4 +42,9 @@ export interface HistoryPart {
    * ignores `cwd`); rejects when there is none.
    */
   read(id: string, cwd: string): Promise<TranscriptEntry[]>
+  /**
+   * The tokens of the Session `id`; null when the Vendor gives none for it; rejects when there is no such
+   * Session. A Vendor without it keeps no token history of its past Sessions.
+   */
+  usage?(id: string): Promise<HistoryUsage | null>
 }

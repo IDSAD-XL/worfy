@@ -363,6 +363,9 @@ const EXCEPTIONS: readonly Exception[] = [
   { kind: 'result config/mcpServer/reload', reason: 'the live run reloaded no MCP server' },
   { kind: 'result mcpServer/oauth/login', reason: 'the live run signed in to no MCP server: its servers needed no sign-in' },
   { kind: 'notify mcpServer/oauthLogin/completed', reason: 'the live run signed in to no MCP server: no sign-in completed' },
+  // The tokens of a past thread (worfy-limits-ledger ticket 06): the live run asked no account/usage/read. The fake
+  // plays it by the schema of 0.166.0 (GetAccountTokenUsageResponse, ThreadUsage, ThreadUsageBreakdownGroup).
+  { kind: 'result account/usage/read', reason: 'the live run asked no account/usage/read' },
 
   // JSON types at a key path the recordings have with another type. Each is one the generated schema
   // allows there (`X | null`, src/main/vendors/codex/protocol/ts/v2/) and worfy reads; where worfy reads

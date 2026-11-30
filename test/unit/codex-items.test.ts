@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { agentEvent, isMainOnlyEvent, type AgentEvent } from '../../src/shared/agent/events'
 import { approvalAsk, CODEX_APPROVAL_OPTIONS, decisionOf, isApprovalRequest, type CodexApprovalRequest } from '../../src/main/vendors/codex/approvals'
-import { boundedText, CodexItems, contextUsageOf, ERROR_TEXT_LIMIT, toolResult, toolUse, type CodexTurnContext } from '../../src/main/vendors/codex/items'
+import { boundedText, CodexItems, contextUsageOf, ERROR_TEXT_LIMIT, toolResult, toolUse, type CodexTurnContext, type CodexUsageRecord } from '../../src/main/vendors/codex/items'
 import type { ServerNotification } from '../../src/main/vendors/codex/protocol/ts/ServerNotification'
 import type { ServerRequest } from '../../src/main/vendors/codex/protocol/ts/ServerRequest'
 import type { ThreadItem } from '../../src/main/vendors/codex/protocol/ts/v2/ThreadItem'
@@ -373,6 +373,99 @@ describe('the events of a turn: what the scripts do not play', () => {
     expect(items.item('msg_1')).toBeUndefined()
     // Nothing of what it followed shows up in the thread's own events.
     expect(items.take(completed as ServerNotification)).toEqual([expect.objectContaining({ type: 'tool_use', id: 'cmd_1' }), expect.objectContaining({ type: 'tool_result', toolUseId: 'cmd_1' })])
+  })
+})
+
+/**
+ * The usage records of `notifications` (worfy-limits-ledger ticket 06), routed as the Codex Session routes them
+ * (session.ts): the notifications of `thread` to take(), another thread's to follow(). The parent runs `model`.
+ */
+function usageOf(notifications: readonly ServerNotification[], thread: string, model = 'parent-model'): CodexUsageRecord[] {
+  const records: CodexUsageRecord[] = []
+  const items = new CodexItems({ ...CONTEXT, threadId: () => thread, model: () => model, onUsage: (record) => records.push(record) })
+  for (const notification of notifications) {
+    const of = (notification.params as { threadId?: unknown }).threadId
+    if (typeof of === 'string' && of !== thread) items.follow(notification)
+    else items.take(notification)
+  }
+  return records
+}
+
+/** The thread of the first turn of a recording: the Session's own. */
+const sessionThreadOf = (notifications: readonly ServerNotification[]): string => {
+  const first = notifications.find((notification) => notification.method === 'turn/started')
+  return (first?.params as { threadId: string }).threadId
+}
+
+const tokenUsage = (thread: string, turn: string, last: { input: number; cached: number; write: number; output: number }, total: number): ServerNotification =>
+  ({
+    method: 'thread/tokenUsage/updated',
+    params: {
+      threadId: thread,
+      turnId: turn,
+      tokenUsage: {
+        modelContextWindow: 272000,
+        last: { inputTokens: last.input, cachedInputTokens: last.cached, cacheWriteInputTokens: last.write, outputTokens: last.output, reasoningOutputTokens: 0, totalTokens: last.input + last.output },
+        total: { inputTokens: total, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0, totalTokens: total },
+      },
+    },
+  }) as ServerNotification
+
+const turnStarted = (thread: string, turn: string): ServerNotification => ({ method: 'turn/started', params: { threadId: thread, turn: { id: turn, items: [], status: 'inProgress', startedAt: 1 } } }) as unknown as ServerNotification
+
+const itemStarted = (thread: string, item: Record<string, unknown>): ServerNotification => ({ method: 'item/started', params: { threadId: thread, turnId: 'turn_1', startedAtMs: 1, item } }) as ServerNotification
+
+describe('the usage records of a turn (worfy-limits-ledger ticket 06)', () => {
+  it('names a Subagent by the model its subAgentActivity item gives, on the live recording', () => {
+    const notifications = notificationsOf('subagent', RECORDINGS)
+    const thread = sessionThreadOf(notifications)
+    const records = usageOf(notifications, thread)
+    const ofSubagents = records.filter((record) => record.subagent !== null)
+    expect(ofSubagents.length).toBeGreaterThan(0)
+    // subagent.jsonl:48 — the subAgentActivity of the one Subagent names its resolved model.
+    expect(new Set(ofSubagents.map((record) => record.model))).toEqual(new Set(['gpt-6.1-sol']))
+    expect(records.filter((record) => record.subagent === null).every((record) => record.model === 'parent-model')).toBe(true)
+  })
+
+  it('takes the model a spawn asked for while no subAgentActivity named one, else the parent\'s', () => {
+    const spawn = { type: 'collabAgentToolCall', id: 'call_spawn', tool: 'spawnAgent', status: 'completed', senderThreadId: 'thr_main', receiverThreadIds: ['thr_spawned'], prompt: null, model: 'gpt-5.4-mini', reasoningEffort: null, agentsStates: {}, startedAtMs: 1, completedAtMs: 2 }
+    const activity = { type: 'subAgentActivity', model: 'gpt-5.5-codex-max', reasoningEffort: null, id: 'act_1', kind: 'started', agentThreadId: 'thr_spawned', agentPath: '/root/a', startedAtMs: 3, completedAtMs: null }
+    const records = usageOf(
+      [
+        turnStarted('thr_main', 'turn_1'),
+        { method: 'item/completed', params: { threadId: 'thr_main', turnId: 'turn_1', completedAtMs: 2, item: spawn } } as ServerNotification,
+        turnStarted('thr_spawned', 'turn_s'),
+        tokenUsage('thr_spawned', 'turn_s', { input: 100, cached: 0, write: 0, output: 1 }, 101),
+        itemStarted('thr_main', activity),
+        tokenUsage('thr_spawned', 'turn_s', { input: 200, cached: 0, write: 0, output: 1 }, 302),
+        // A spawn's request does not override the model the Subagent resolved.
+        { method: 'item/started', params: { threadId: 'thr_main', turnId: 'turn_1', startedAtMs: 4, item: { ...spawn, id: 'call_spawn_2' } } } as ServerNotification,
+        tokenUsage('thr_spawned', 'turn_s', { input: 300, cached: 0, write: 0, output: 1 }, 603),
+        turnStarted('thr_unknown', 'turn_u'),
+        tokenUsage('thr_unknown', 'turn_u', { input: 50, cached: 0, write: 0, output: 1 }, 51),
+      ],
+      'thr_main',
+    )
+    expect(records.map((record) => [record.subagent, record.model])).toEqual([
+      ['thr_spawned', 'gpt-5.4-mini'],
+      ['thr_spawned', 'gpt-5.5-codex-max'],
+      ['thr_spawned', 'gpt-5.5-codex-max'],
+      ['thr_unknown', 'parent-model'],
+    ])
+  })
+
+  it('gives no record for a usage without counts (the compaction of the live recording)', () => {
+    const notifications = notificationsOf('compact', RECORDINGS)
+    const records = usageOf(notifications, sessionThreadOf(notifications))
+    // compact.jsonl:5 — the compaction's usage has a total but no counts.
+    expect(records.every((record) => record.input + record.output + record.cacheRead + record.write5m > 0)).toBe(true)
+    const zero = usageOf([turnStarted('thr_main', 'turn_1'), tokenUsage('thr_main', 'turn_1', { input: 0, cached: 0, write: 0, output: 0 }, 500)], 'thr_main')
+    expect(zero).toEqual([])
+  })
+
+  it('never counts uncached input below zero when the cache read and write exceed the input Codex gives', () => {
+    const records = usageOf([turnStarted('thr_main', 'turn_1'), tokenUsage('thr_main', 'turn_1', { input: 1_000, cached: 900, write: 300, output: 5 }, 1_005)], 'thr_main')
+    expect(records).toEqual([expect.objectContaining({ input: 0, cacheRead: 900, write5m: 300, output: 5 })])
   })
 })
 

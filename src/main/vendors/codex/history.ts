@@ -16,6 +16,9 @@
 //   notices a Claude transcript gives for them, and the items about Subagents (spawn_agent,
 //   send_message, followup_task, wait, subAgentActivity) the `subagent` events of a Claude transcript
 //   (ticket 40: the Flight Recorder reads a Codex Run's agents from them). Each entry has its item's time.
+// - usage(id): `account/usage/read` with the thread (worfy-limits-ledger ticket 06): its groups summed per
+//   model and for the thread (codexHistoryUsage). A `Turn` has no counts, so the history of Codex has the
+//   sums of a thread only; the credit estimates (`estimatedUsageCreditsMicros`) are not taken.
 //
 // worfy writes nothing into CODEX_HOME (ADR-0005): it only looks whether the folder exists, and no
 // Codex is started when it does not: such a Codex has no threads.
@@ -23,16 +26,18 @@ import { existsSync } from 'node:fs'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { TranscriptEntry } from '../../../shared/transcript/parse'
 import { isInsidePath, oneLineTitle } from '../../claude-home/registry'
-import type { HistoryPart, HistorySession } from '../history'
+import type { HistoryPart, HistorySession, HistoryTokens, HistoryUsage } from '../history'
 import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, codexHomeOf, withCodex, type StartCodex } from './account'
 import { CodexItems } from './items'
 import type { CollabAgentStatus } from './protocol/ts/v2/CollabAgentStatus'
 import type { CollabAgentTool } from './protocol/ts/v2/CollabAgentTool'
+import type { GetAccountTokenUsageResponse } from './protocol/ts/v2/GetAccountTokenUsageResponse'
 import type { Thread } from './protocol/ts/v2/Thread'
 import type { ThreadItem } from './protocol/ts/v2/ThreadItem'
 import type { ThreadListResponse } from './protocol/ts/v2/ThreadListResponse'
 import type { ThreadReadResponse } from './protocol/ts/v2/ThreadReadResponse'
 import type { ThreadSourceKind } from './protocol/ts/v2/ThreadSourceKind'
+import type { ThreadUsage } from './protocol/ts/v2/ThreadUsage'
 import type { Turn } from './protocol/ts/v2/Turn'
 
 /** The sources a person starts a thread from; the Subagents' threads (`subAgent*`) are not Sessions of their own. */
@@ -187,6 +192,41 @@ export function codexTranscript(thread: Thread): TranscriptEntry[] {
   })
 }
 
+/** A count of a usage group: the protocol types it bigint, JSON gives a number; null when Codex gives none. */
+function countOf(value: bigint | number | null): number | null {
+  const count = typeof value === 'bigint' ? Number(value) : value
+  return typeof count === 'number' && Number.isFinite(count) && count >= 0 ? count : null
+}
+
+/** The sum of two counts; unknown when either is. */
+const sum = (a: number | null, b: number | null): number | null => (a === null || b === null ? null : a + b)
+
+const TOKEN_KEYS = ['input', 'output', 'cacheRead'] as const
+
+/**
+ * The tokens of a thread from its usage groups (one per model, reasoning effort and speed): summed per model
+ * and for the thread. Codex's `inputTokens` holds the whole prompt, the cached part with it (as
+ * `thread/tokenUsage/updated` gives it, items.ts), so `input` is what the cache did not give. A count Codex
+ * gives as null makes every sum it goes into unknown: a model's and the thread's.
+ */
+export function codexHistoryUsage(usage: ThreadUsage): HistoryUsage {
+  const total: HistoryTokens = { input: 0, output: 0, cacheRead: 0 }
+  const models = new Map<string | null, HistoryUsage['models'][number]>()
+  for (const group of usage.groups) {
+    const prompt = countOf(group.inputTokens)
+    const cacheRead = countOf(group.cachedInputTokens)
+    const counts: HistoryTokens = { input: prompt === null || cacheRead === null ? null : Math.max(0, prompt - cacheRead), output: countOf(group.outputTokens), cacheRead }
+    const model = typeof group.model === 'string' && group.model !== '' ? group.model : null
+    const sums = models.get(model) ?? { model, input: 0, output: 0, cacheRead: 0 }
+    models.set(model, sums)
+    for (const key of TOKEN_KEYS) {
+      sums[key] = sum(sums[key], counts[key])
+      total[key] = sum(total[key], counts[key])
+    }
+  }
+  return { total, models: [...models.values()] }
+}
+
 export interface CodexHistoryOptions {
   /** appCodexStarter by default; tests start the fake. */
   start?: StartCodex
@@ -225,6 +265,11 @@ export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart
       if (!existsSync(codexHome())) throw new Error(`Codex has no thread ${id}: it has no home folder`)
       const answer = await withCodex(start, undefined, (ask) => ask.request<ThreadReadResponse, 'thread/read'>('thread/read', { threadId: id, includeTurns: true }, CODEX_ASK_TIMEOUT_MS))
       return codexTranscript(answer.thread)
+    },
+    async usage(id) {
+      if (!existsSync(codexHome())) throw new Error(`Codex has no thread ${id}: it has no home folder`)
+      const answer = await withCodex(start, undefined, (ask) => ask.request<GetAccountTokenUsageResponse, 'account/usage/read'>('account/usage/read', { threadId: id }, CODEX_ASK_TIMEOUT_MS))
+      return answer.threadUsage === null || answer.threadUsage === undefined ? null : codexHistoryUsage(answer.threadUsage)
     },
   }
 }
