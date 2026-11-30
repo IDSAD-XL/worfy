@@ -4,7 +4,7 @@
 // shape, so the case is checked here on macOS and Linux too.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { endApp, exited, hasExited, killThenClean, running } from '../e2e/end-app'
+import { artifactsToSave, endApp, exited, hasExited, killThenClean, running } from '../e2e/end-app'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
@@ -159,6 +159,35 @@ describe('hasExited', () => {
 
     expect(hasExited(child)).toBe(true)
     expect(child.exitCode).toBe(3)
+  })
+})
+
+describe('artifactsToSave', () => {
+  it('saves nothing of an app whose process has exited: no tracing.stop, no screenshot', () => {
+    expect(artifactsToSave({ windowGone: false, exited: true, tracing: true })).toEqual({ screenshot: false, stopTracing: false })
+    expect(artifactsToSave({ windowGone: true, exited: true, tracing: true })).toEqual({ screenshot: false, stopTracing: false })
+  })
+
+  it('saves the screenshot and the trace of a live app with its window', () => {
+    expect(artifactsToSave({ windowGone: false, exited: false, tracing: true })).toEqual({ screenshot: true, stopTracing: true })
+  })
+
+  it('keeps the trace of a live app whose window is gone, without a screenshot', () => {
+    expect(artifactsToSave({ windowGone: true, exited: false, tracing: true })).toEqual({ screenshot: false, stopTracing: true })
+  })
+
+  it('stops no trace the launch never started', () => {
+    expect(artifactsToSave({ windowGone: false, exited: false, tracing: false })).toEqual({ screenshot: true, stopTracing: false })
+  })
+
+  it('decides from the process of a real kill: after endApp nothing is saved', async () => {
+    const child = app()
+    await new Promise((done) => child.once('spawn', done))
+    expect(artifactsToSave({ windowGone: false, exited: hasExited(child), tracing: true })).toEqual({ screenshot: true, stopTracing: true })
+
+    await endApp(child, child.pid)
+
+    expect(artifactsToSave({ windowGone: true, exited: hasExited(child), tracing: true })).toEqual({ screenshot: false, stopTracing: false })
   })
 })
 

@@ -13,6 +13,31 @@ export function hasExited(child: ChildProcess): boolean {
   return child.exitCode !== null || child.signalCode !== null
 }
 
+/** What close() of launchApp (helpers.ts) saves before it quits the app. */
+export interface ArtifactsToSave {
+  /** A screenshot of the window. */
+  screenshot: boolean
+  /** The app's trace: tracing.stop with a path. */
+  stopTracing: boolean
+}
+
+/**
+ * What close() saves, from the state of the launch. `windowGone`: the caller says the window is gone. `exited`:
+ * hasExited of the process Playwright started. `tracing`: the launch started a trace.
+ *
+ * An app whose process has exited (the test killed it, or it ended by itself) leaves nothing to save. Playwright
+ * removes the launch's artifacts folder, the live trace in it, as that process closes, and disposes the app's
+ * context, so neither a trace nor a screenshot can be taken. Stopping the trace then raced the removal: Playwright's
+ * zip of the trace failed on a file the removal had just taken, before anything waited on that zip, and the
+ * Playwright worker counts such an unhandled rejection as the test's failure and runs afterEach at once, while the
+ * test body still runs. autopilot-faults.spec.ts lost its scratch folder, the run journal in it, that way
+ * (worfy-dev-speed 09). On Windows the started process is cmd.exe over the app: once it has exited, Playwright has
+ * disposed the context all the same, so its exit decides here too.
+ */
+export function artifactsToSave(state: { windowGone: boolean; exited: boolean; tracing: boolean }): ArtifactsToSave {
+  return { screenshot: !state.windowGone && !state.exited, stopTracing: state.tracing && !state.exited }
+}
+
 /** Resolves once `child` has exited; at once when it already has. */
 export function exited(child: ChildProcess): Promise<void> {
   if (hasExited(child)) return Promise.resolve()

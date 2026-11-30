@@ -8,7 +8,7 @@ import { _electron, expect, type ElectronApplication, type Locator, type Page } 
 import type { Reporter, TestCase, TestResult } from '@playwright/test/reporter'
 import { MIN_SIZE } from '../../src/shared/window/bounds'
 import { checkTargets, listProblems, overlaps, passOf, passProblems, translateOf, type BoxPass, type ListRule, type Rect } from './box-checks'
-import { endApp, exited, hasExited, killThenClean } from './end-app'
+import { artifactsToSave, endApp, exited, hasExited, killThenClean } from './end-app'
 import { SHOW_POLL_MS, waitForFirstWindowShown } from './first-window-shown'
 import { launchEnv } from './launch-env'
 import { installStallProbe, installWatchCounter, reportStalls, STALL_PROBE, startAppTrace, watchCall } from './app-stall'
@@ -381,14 +381,9 @@ export async function launchApp(options: LaunchOptions = {}): Promise<LaunchedAp
       claudeHome,
       close: async (closeOptions = {}) => {
         const gone = closeOptions.windowGone === true
-        // An app whose process has exited (the test killed it, or it ended by itself) has no trace left to save:
-        // Playwright removes the launch's artifacts folder, the live trace in it, as that process closes. Stopping the
-        // trace then raced the removal: Playwright's zip of the trace failed on a file the removal had just taken,
-        // before anything waited on that zip, and the Playwright worker counts such an unhandled rejection as the
-        // test's failure and runs afterEach at once, while the test body still runs. autopilot-faults.spec.ts lost its
-        // scratch folder, the run journal in it, that way (worfy-dev-speed 09).
-        const ended = hasExited(child)
-        await saveArtifacts(app, gone || ended ? null : window, tracing && !ended)
+        // Nothing of an app whose process has exited: its trace is gone with Playwright's artifacts folder (artifactsToSave).
+        const save = artifactsToSave({ windowGone: gone, exited: hasExited(child), tracing })
+        await saveArtifacts(app, save.screenshot ? window : null, save.stopTracing)
         // Once the window is gone, a quit that fails is ended by the kill too, as one that hangs.
         const quit = app.close().then(() => 'closed' as const, (error: unknown) => (gone ? ('timeout' as const) : Promise.reject(error)))
         const closed = await Promise.race([quit, timeout(gone ? GONE_QUIT_TIMEOUT_MS : QUIT_TIMEOUT_MS)])
