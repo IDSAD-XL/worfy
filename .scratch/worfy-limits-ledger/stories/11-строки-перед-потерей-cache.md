@@ -102,11 +102,12 @@ Code: `src/main/usage/service.ts:372-393` · key lines: 373, 374, 385, 386, 391
   Session» — с чего начнётся новая Session.
 - Требование: [Что строить](../issues/11-строки-перед-потерей-cache.md#что-строить)
 - Риски и пробелы test-ов: `shortcut:` — Session, начатая до прочитанного окна, считается начатой с первого ответа в
-  нём; берётся последняя Session, которая обычно начата внутри окна.
+  нём; берётся последняя Session, которая обычно начата внутри окна. Что ответ Subagent-а после последнего ответа
+  Session не становится её «последним», держит contract test с таким ответом в fixture.
 
 ## 5. Состояние cache в renderer-е
 
-Code: `src/renderer/session/cache-lines.ts:192-204` · key lines: 194, 196, 201, 202, 203
+Code: `src/renderer/session/cache-lines.ts:226-240` · key lines: 228, 230, 236, 237
 
 ```ts
   const hook = log?.cache ?? null
@@ -118,7 +119,9 @@ Code: `src/renderer/session/cache-lines.ts:192-204` · key lines: 194, 196, 201,
     context,
     model: (hook?.source === 'model-switch' ? hook.model : null) ?? initModel ?? last?.model ?? log?.settings?.model ?? null,
     lastAt: Number.isFinite(lastAt) ? lastAt : null,
-    lifetime: hook?.lifetime ?? last?.lifetime ?? '5m',
+    // The lifetime a hook named outlives the response after it (the store's cacheLifetime); unknown stays unknown.
+    lifetime: hook?.lifetime ?? log?.cacheLifetime ?? last?.lifetime ?? null,
+    claude: vendor === 'claude',
     switched: hook?.source === 'model-switch',
     expiredOnResume: hook?.source === 'resume' && hook.warm === false,
   }
@@ -126,22 +129,31 @@ Code: `src/renderer/session/cache-lines.ts:192-204` · key lines: 194, 196, 201,
 
 - Что делает: сводит три источника: событие hook-а (store держит его вне транскрипта до следующего `result`), событие
   `context` и последний ответ из канала учёта. Время последнего ответа — самое позднее из трёх, контекст — сначала от
-  hook-а, жизнь cache — от hook-а или от последней записи, иначе 5 min.
+  hook-а. Жизнь cache — от hook-а, затем та, что hook назвал раньше (store хранит её и после `result`), затем от
+  последней записи в учёте; иначе она не известна (`null`). `claude` — Session ведёт Claude Code: Vendor берётся из
+  вида Orchestrator-а или Session Node, вид без Vendor-а — Claude Code.
 - Почему здесь: Ticket берёт контекст из события `context` (`src/shared/agent/events.ts:140`) и говорит, что hook-и
-  «уточняют причину и контекст»; порядок источников — выбор реализации, в Ticket-е не записан.
-- Без него: после смены модели строка показывала бы контекст прошлого замера, а после resume не знала бы, что cache уже
-  остыл.
+  «уточняют причину и контекст». Vendor и неизвестная жизнь cache — из review первого круга: у Codex доли недели Claude
+  нет, а жизнь `5m` по умолчанию давала «Not cached any more» через 5 минут при cache на час.
+- Без него: после смены модели строка показывала бы контекст прошлого замера, после resume не знала бы, что cache уже
+  остыл, а Session на Codex получала бы цену и жизнь cache Claude.
 - Требование: [Что строить](../issues/11-строки-перед-потерей-cache.md#что-строить)
 - Риски и пробелы test-ов: оба hook-а в unit test-е подаются событием в store; что SDK действительно зовёт `SessionStart`
-  с source `resume` у resumed Session, проверено только по типам `sdk.d.ts`.
+  с source `resume` у resumed Session, проверено только по типам `sdk.d.ts`. Session, вид которой окно не знает,
+  считается Session Claude Code.
 
 ## 6. Причина строки и строка picker-а
 
-Code: `src/renderer/session/cache-lines.ts:86-103` · key lines: 88, 89, 90, 92, 97, 100
+Code: `src/renderer/session/cache-lines.ts:91-121` · key lines: 92, 97, 106, 108, 120
 
 ```ts
+export function coldAt(state: CacheState): number | null {
+  return !state.claude || state.lastAt === null || state.lifetime === null ? null : state.lastAt + CACHE_LIFETIME_MS[state.lifetime]
+}
+
+/** Why the next message re-reads the context at `now`: a model switch, a pause longer than the cache lives; null: it does not. */
 export function causeAt(state: CacheState, now: number): CacheCause | null {
-  if (state.context === null) return null
+  if (!state.claude || state.context === null) return null
   if (state.switched) return 'model-switch'
   if (state.expiredOnResume) return 'idle'
   const cold = coldAt(state)
@@ -150,39 +162,88 @@ export function causeAt(state: CacheState, now: number): CacheCause | null {
 
 /** The line of a model switch in the picker's list: the tokens and the share of the week a switch to `label` re-reads. */
 export function switchLine(state: CacheState, facts: CacheFacts, target: { label: string; model: string }): { title: string; detail: string } | null {
-  if (state.context === null) return null
-  const { reread } = rereadEstimate({ context: state.context, model: pricedModel(target.model), lifetime: state.lifetime, current: pricedModel(state.model) })
-  const share = shareOf(facts, reread)
+  if (!state.claude || state.context === null || runsOn(state, target.model)) return null
+  const { reread } = rereadEstimate({ context: state.context, model: pricedModel(target.model), lifetime: state.lifetime ?? '5m', current: pricedModel(state.model) })
+  const share = state.lifetime === null ? null : shareOf(facts, reread)
   return {
     title: `Switching to ${target.label} re-reads ${tokensText(state.context)} tokens of this conversation${weekPart(share)}`,
     detail: share === null ? tokensText(state.context) : `${tokensText(state.context)} · ${shareText(share)}`,
   }
 }
+
+/**
+ * The Session runs on `model` already (worfy-limits-ledger ticket 11, round 2): the same priced model as the one it
+ * runs on, so the picker's default setting (`model` null) puts no switch line under the running model's own row.
+ */
+function runsOn(state: CacheState, model: string): boolean {
+  return state.model !== null && (state.model === model || pricedModel(state.model) === pricedModel(model))
+}
 ```
 
 - Что делает: строка над полем ввода появляется, когда модель сменилась и ещё не ответила, когда hook resume сказал,
-  что cache остыл, или когда с последнего ответа прошло больше жизни cache. В picker-е каждая другая модель получает
-  token-ы и долю недели по `rereadEstimate` Ticket-а 04; без оценки `k` — только token-ы. Строка над полем ввода и строка
-  Auto-continue считают так же (`idleLine`, `continueLine`), а кнопка у Orchestrator-а — по `newStart` канала.
+  что cache остыл, или когда с последнего ответа прошло больше известной жизни cache. В picker-е каждая модель, на
+  которой Session не работает, получает token-ы и долю недели по `rereadEstimate` Ticket-а 04; без оценки `k` или без
+  известной жизни cache — только token-ы. Строка над полем ввода и строка Auto-continue считают так же (`idleLine`,
+  `continueLine`). У Session не на Claude Code нет ни одной строки.
 - Почему здесь: тексты строк и правило «без оценки — только token-ы» записаны в Ticket-е; файлы `Pickers.tsx`,
-  `MessageInput.tsx`, `ContinueCountdown.tsx` названы в нём, общий модуль строк — выбор реализации.
-- Без него: picker, поле ввода и Auto-continue считали бы цену трижды по-разному.
+  `MessageInput.tsx`, `ContinueCountdown.tsx` названы в нём. Сравнение с работающей моделью (`runsOn`) — из review
+  первого круга: при настройке по умолчанию строка вставала под моделью, на которой Session уже работает.
+- Без него: picker, поле ввода и Auto-continue считали бы цену трижды по-разному, а строка обещала бы перечитывание
+  при «смене» на ту же модель.
 - Требование: [Что строить](../issues/11-строки-перед-потерей-cache.md#что-строить)
-- Риски и пробелы test-ов: у «Default model» строки нет — окно не знает, какая это модель; доля недели зависит от `k`
-  Ticket-а 02 и показывается только при оценке.
+- Риски и пробелы test-ов: модели сравниваются по модели прайса; две модели с одной моделью прайса (неизвестное имя
+  берёт fallback) считаются одной, и строки под ней нет. У «Default model» строки нет — окно не знает, какая это модель.
 
-## 7. Что сознательно не меняли
+## 7. Учёт спрашивается заново после каждого ответа
+
+Code: `src/renderer/session/cache-lines.ts:195-211` · key lines: 198, 203, 209
+
+```ts
+export function useCacheFacts(projectId: string | null, sessionId: string | null): CacheFacts {
+  useEffect(ensureAgentEvents, [])
+  const [found, setFound] = useState<{ key: string; facts: CacheFacts } | null>(null)
+  const resultAt = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.resultAt ?? null)))
+  const key = projectId === null || sessionId === null ? null : `${projectId}\0${sessionId}`
+  useEffect(() => {
+    if (projectId === null || sessionId === null) return
+    let active = true
+    void readFacts(projectId, sessionId, resultAt).then((facts) => {
+      if (active) setFound({ key: `${projectId}\0${sessionId}`, facts })
+    })
+    return () => {
+      active = false
+    }
+  }, [projectId, sessionId, resultAt])
+  return found !== null && found.key === key ? found.facts : null
+}
+```
+
+- Что делает: store отмечает время каждого живого `result` (`resultAt`); по нему `ledger.cache` спрашивается снова, а
+  прежний ответ служит, пока не пришёл новый. Ответ на старый запрос после нового отбрасывается флагом `active`.
+- Почему здесь: из review первого круга — новая Session (`last: null`) иначе не узнавала свой последний ответ и жизнь
+  cache до перезапуска окна.
+- Без него: новая Session никогда не показала бы строку по часам (жизнь cache не известна), а Session, у которой учёт
+  ответил давно, считала бы по старой записи.
+- Требование: [Что строить](../issues/11-строки-перед-потерей-cache.md#что-строить)
+- Риски и пробелы test-ов: что Claude Code пишет строку ответа в транскрипт раньше, чем приходит `result`, не
+  проверено; если позже, новый ответ учёт увидит только на следующем `result`.
+
+## 8. Что сознательно не меняли
 
 - `PreModelSwitch` не ставится, `estimated_cache_write_usd` дальше hook-а не идёт — так записано в Ticket-е.
 - Строки ничего не блокируют: отправка сообщения, смена модели и Auto-continue идут как раньше, без вопроса и диалога
   (решение владельца, Q4 (а)).
 - `ledger.read`, `LedgerView` и правила учёта Ticket-а 07 не менялись.
+- Session на Codex не получает и долю чтения из cache, которую spec даёт Codex: в этом Ticket-е у неё просто нет строк.
 
-## 8. Как проверено
+## 9. Как проверено
 
-- Новые и дополненные test-ы на старом коде — 19 красных, exit 1; после — exit 0 (6 файлов, 678 test-ов).
-- Unit и contract test-ы затронутых модулей (41 файл) — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0.
-- gate fast — exit 0, `[gate] green (fast)`.
+- Новые и дополненные test-ы на старом коде — 19 красных, exit 1; после — exit 0.
+- Второй круг: 7 файлов test-ов Ticket-а — 113 test-ов, exit 0; unit и contract test-ы затронутых модулей (83 файла,
+  2169 test-ов) — exit 0; `pnpm lint`, `pnpm typecheck` — exit 0; gate fast — exit 0, `[gate] green (fast)`.
+- Mutant-ы второго круга, все красные: Vendor не читается (3 test-а), нет сравнения с работающей моделью (1), жизнь
+  cache не держится после `result` (1), учёт не спрашивается заново (1), неизвестная жизнь — `5m` (2), фильтр Subagent-а
+  в `cache` снят (1).
 - e2e `test/e2e/context-meter.spec.ts` (строка в picker-е модели у fake Session) локально не запускался — вердикт CI.
 
 ## Проверить себя
@@ -191,12 +252,11 @@ export function switchLine(state: CacheState, facts: CacheFacts, target: { label
    - Ответ: hook не должен менять ход Session: пустой ответ — это «продолжай как без hook-а», а ошибка наблюдателя
      ловится и пишется в лог, а не уходит в SDK.
    - Строки: `src/main/vendors/claude/options.ts:568`, `src/main/vendors/claude/options.ts:572`
-2. Что пропало бы, если бы `options.hooks` присваивался только из `cacheHooks`?
-   - Ответ: `PreToolUse` от `toolUseHooks` — наблюдение за tool-ами и guard записи Product Session; поэтому наборы
-     сливаются по ключам.
-   - Строки: `src/main/vendors/claude/options.ts:922`, `src/main/vendors/claude/options.ts:923`
-3. После смены модели замер `context` старый, а hook `PostModelSwitch` дал новый контекст. Какой покажет строка и когда
-   она исчезнет?
-   - Ответ: контекст hook-а — он стоит первым; строка держится, пока store хранит событие `cache`, то есть до
-     следующего `result`.
-   - Строки: `src/renderer/session/cache-lines.ts:196`, `src/renderer/session/cache-lines.ts:202`
+2. Session на Codex простояла 20 минут после ответа на 210K token-ов. Что покажет поле ввода и почему?
+   - Ответ: ничего: `claude` ложно, и `causeAt` не даёт причины — вес, жизнь cache и `k` здесь Claude, у Codex они не те.
+   - Строки: `src/renderer/session/cache-lines.ts:97`, `src/renderer/session/cache-lines.ts:237`
+3. PostModelSwitch назвал cache на час, потом пришёл ответ. Скажет ли строка «Not cached any more» через 6 минут?
+   - Ответ: нет: событие hook-а уходит с `result`, но названная жизнь остаётся в store (`cacheLifetime`) и берётся раньше
+     учёта, поэтому cache остынет только через час.
+   - Строки: `src/renderer/session/cache-lines.ts:236`, `src/renderer/session/cache-lines.ts:92`
+
