@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-11-30T21:09Z
+PR: #2458
 Branch: worfy-harness-eval/14
 Blocked by: 01, 02, 03
 Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решения владельца», «Что значит весь Harness» (срабатывание всех skill-ов,
