@@ -404,3 +404,28 @@ verdict до merge. Общий файл `harness/hooks/guard.mjs` с worfy-harne
 - **Red first**: новые case-ы на guard-е раунда 8 (804cfe0bf) — exit 1, 4 FAIL; после — exit 0, 321 ok.
 - **Mutation testing раунда 9**: 4 mutant-а, все красные. P01 голое имя не ищется на `PATH`; P02 голое имя берётся без
   поиска; P03 годится любое имя, не только `bash`/`zsh`; P04 слово `eval` снова скрипт нового shell-а.
+
+### Раунд 10 (второй max review PR #2414: REJECTED, один high)
+
+- **`time` в zsh** (`timed`): в zsh `time` сбрасывает `pipestatus` (`zsh -f -c 'f(){ return 7; }; time f | cat; echo
+  "EXIT=${pipestatus[1]}"'` печатает `EXIT=0`), bash `PIPESTATUS` после `time` сохраняет. Fail-closed: в zsh чтение
+  `${pipestatus[1]}` не засчитывается, если между концом предыдущей команды и концом проверки (вне кавычек) стоит
+  слово `time` — `time pnpm test`, `time -p`, `time ( … )`, `cd x && time …`, `nice time …`; так же в правиле группы.
+  Цена: проверка с аргументом-словом `time` и чтением `${pipestatus[1]}` в zsh получает лишний отказ
+  (`time.test.ts` — не слово `time`, пропуск).
+- **Код читается так, как его читает shell** (`readable`): без комментария, без одинарных кавычек и без `\$`. Так
+  `echo \${pipestatus[1]}`, `{ …; echo 'EXIT=$?'; } | tail` и `echo EXIT=\$?` — отказ. `$?` в скрипте нового shell-а в
+  двойных кавычках (`ssh pc "{ … > o.log; echo EXIT=$?; } | tail"`) не засчитывается: его подставляет shell строки
+  (`expanded` в `pipeLoss`); в одинарных — засчитывается.
+- **Порядок разделов**: раздел 8 (implementer не ждёт CI) перенесён перед отказом раздела 2, так что
+  `until gh pr checks 5 … | grep -qv PENDING; do sleep 30; done` у implementer-а отказывается как `ci-poll-implementer`;
+  у главной Session тот же цикл по-прежнему встречает правило pipe. Известный предел записан в шапке раздела 8 и на
+  странице: цикл над `gh api …/check-runs`, `gh api …/actions/runs` или `gh pr status` проходит.
+- **Корпус**: 186 команд (+7 форм `time`, `\$`, одинарных кавычек и `ssh "…$?…"`; у main и у ветки — отказ).
+  Выборка — по-прежнему 6 из 100 отказов.
+- **Red first**: новые case-ы на guard-е раунда 9 (564a810e9) — exit 1, 11 FAIL; после — exit 0, 337 ok.
+- **Mutation testing раунда 10**: 6 mutant-ов, все красные. Q01 `time` не ищется; Q02 `time` сбрасывает и в bash; Q03
+  текст хранит `\$`; Q04 `$?` группы засчитывается в скрипте в двойных кавычках; Q05 правило группы читает одинарные
+  кавычки; Q06 правило группы не видит `time`. Перенос раздела 8 держит case
+  `implementer: an until loop over gh pr checks with a pipe` (на guard-е раунда 9 — `pipe-exit-code`).
+- Текст правил (`common.md`) не менялся: стартовый контекст implementer-а — 14 988 из 15 000 token-ов.

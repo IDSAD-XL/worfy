@@ -14,12 +14,14 @@ CI.
 
 ## 2. Раздел 2 судит простые команды
 
-Code: `harness/hooks/guard.mjs:590-659` · key lines: 592, 597, 604, 609, 614, 623, 638, 641, 643, 654, 655
+Code: `harness/hooks/guard.mjs:592-669` · key lines: 596, 601, 608, 613, 619, 629, 635, 637, 648, 651, 653, 664, 665
 
 ```js
 // The check whose code a pipe loses, as { text, nested }, or null. `nested`: src is a script for a new shell (a shell's -c
 // script, a quoted word for ssh), where no pipestatus spelling is trusted: that shell is not known to be the call's.
-function pipeLoss(src, depth, pipefailBefore, nested = false) {
+// `expanded`: src is a new shell's script written in double quotes with a `$?` in them, which the shell of the line
+// replaces before that shell runs.
+function pipeLoss(src, depth, pipefailBefore, nested = false, expanded = false) {
     if (process.env.CLAUDE_GUARD_PIPE_THROW) throw new Error("a failure asked for by a test")
     // `<( … )` and `>( … )` are substitutions, as `$( … )`: their code is no stage of the pipe around them
     const raw = flattenHeredocs(src).flat
@@ -41,7 +43,9 @@ function pipeLoss(src, depth, pipefailBefore, nested = false) {
         pipefailAt[k] = levels[d]
         if (depth < 3)
             for (const s of carried([...cmds[k], ...cmds[k].redirects])) {
-                const lost = pipeLoss(s.text, depth + 1, s.shell ? s.pipefail : levels[d], nested || Boolean(s.shell))
+                const doubled = (maskQuotes(raw.slice(cmds[k].at, cmds[k].end), true).match(/"(?:[^"\\]|\\.)*"/g) ?? []).join(" ")
+                const early = Boolean(s.shell) && /(?<!\\)\$(\?|\{\?\})/.test(doubled)
+                const lost = pipeLoss(s.text, depth + 1, s.shell ? s.pipefail : levels[d], nested || Boolean(s.shell), expanded || early)
                 if (lost) return lost
             }
         const change = pipefailChange(cmds[k])
@@ -49,17 +53,21 @@ function pipeLoss(src, depth, pipefailBefore, nested = false) {
     }
     // the code of the first stage of the pipeline that starts at command k, read by the command after the pipeline in the
     // spelling of the shell that runs the call; in a script for a new shell, in none
+    // the text of a command as the shell reads a status in it: no comment, no single-quoted string, no `\$`
+    const readable = (text) => {
+        const comment = maskQuotes(text).search(/(^|\s)#/)
+        return maskQuotes(comment === -1 ? text : text.slice(0, comment), true).replace(/\\\$/g, "  ")
+    }
+    // zsh's `time` resets pipestatus: in zsh a pipestatus read after a timed command counts for nothing (bash keeps it).
+    // Any `time` word between the previous command and the end of this one counts (`time (…)`, `nice time …`).
+    const timed = (k) => callShell() === "zsh" && /(^|[\s;&|(){}!])time(\s|$)/.test(maskQuotes(flat.slice(k ? cmds[k - 1].end : 0, cmds[k].end)))
     const readsFirstStage = (k) => {
-        const code = nested ? null : stageCode()
+        const code = nested || timed(k) ? null : stageCode()
         if (!code) return false
         let e = k
         while (e < cmds.length && pipesOn(joinAfter(flat, cmds, e))) e++
         if (e + 1 >= cmds.length || !/^[ \t;]*[;\n][\s;]*$/.test(joinAfter(flat, cmds, e))) return false
-        // a comment (a `#` outside every quote) or a single-quoted string reads nothing
-        const text = flat.slice(cmds[e + 1].at, cmds[e + 1].end)
-        const comment = maskQuotes(text).search(/(^|\s)#/)
-        const next = maskQuotes(comment === -1 ? text : text.slice(0, comment), true)
-        return code.test(next)
+        return code.test(readable(flat.slice(cmds[e + 1].at, cmds[e + 1].end)))
     }
     for (let k = 0; k < cmds.length; k++) {
         const join = joinAfter(flat, cmds, k)
@@ -75,13 +83,13 @@ function pipeLoss(src, depth, pipefailBefore, nested = false) {
         for (let j = 0; j < k; j++) {
             if (pipefailAt[j] || !isCheck(cmds[j])) continue
             const next = joinAfter(flat, cmds, j)
-            const after = flat.slice(cmds[j + 1].at, cmds[j + 1].end)
-            // `$?`, or the code in the spelling of the shell of the call (the other spelling is empty there), not in a script
-            // for a new shell
+            const after = readable(flat.slice(cmds[j + 1].at, cmds[j + 1].end))
+            // `$?` (not when the shell of the line expands it first: a double-quoted script), or the code in the spelling
+            // of the shell of the call (the other spelling is empty there), not in a script for a new shell
             const readsCode =
                 toFile(flat.slice(cmds[j].at, cmds[j].end)) &&
                 /^[\s;]*$/.test(next) &&
-                (/\$\?|\$\{\?\}/.test(after) || (!nested && (stageCode()?.test(after) ?? false)))
+                ((!expanded && /\$\?|\$\{\?\}/.test(after)) || (!nested && !timed(j) && (stageCode()?.test(after) ?? false)))
             if (!readsCode) return shown(j)
         }
     }
@@ -93,8 +101,10 @@ function pipeLoss(src, depth, pipefailBefore, nested = false) {
   (`2>&1` после `)`) не отдельная — join группы тянется через неё. Отказ — проверке, которая сама стоит перед `|` без
   `pipefail` в своём subshell-е: subshell (`( )`, `$( )`, `<( )`) наследует `pipefail` сверху и теряет свой при выходе;
   группа, `if`, цикл и тело функции — тот же shell. `set +o pipefail` выключает. `<( … )` судится как подстановка.
-  Первая стадия, чей код следующая команда после `;` читает в написании shell-а вызова (раздел 5; не в комментарии и
-  не в одинарных кавычках), проходит. Команда Monitor правилом pipe не судится: это наблюдение, а не запуск проверки. Группа в pipe целиком (`( … ) 2>&1 |`, `{ …; } |`,
+  Первая стадия, чей код следующая команда после `;` читает в написании shell-а вызова (раздел 5; не в комментарии, не
+  в одинарных кавычках и не как `\$` — `readable`), проходит; в zsh — не после слова `time`, которое сбрасывает
+  `pipestatus` (`timed`). `$?` группы в скрипте нового shell-а в двойных кавычках не засчитывается: его подставляет
+  shell строки (`expanded`). Команда Monitor правилом pipe не судится: это наблюдение, а не запуск проверки. Группа в pipe целиком (`( … ) 2>&1 |`, `{ …; } |`,
   `done |`, `esac |`) считает piped каждую проверку до неё, кроме той, что пишет вывод в файл и чей `$?` читает
   следующая команда. Подстановка, скрипт `sh -c` и слова `eval` судятся как отдельные строки; проверка в подстановке
   первой стадии считается переданной в pipe (`substitutedCheck`, раздел 4).
@@ -112,7 +122,7 @@ function pipeLoss(src, depth, pipefailBefore, nested = false) {
 
 ## 3. Проверка — любое слово проверки, кроме текстовых утилит
 
-Code: `harness/hooks/guard.mjs:441-466` · key lines: 445, 447, 448, 453, 455, 458, 465
+Code: `harness/hooks/guard.mjs:443-468` · key lines: 447, 449, 450, 455, 457, 460, 467
 
 ```js
 function textOnly(words) {
@@ -165,7 +175,7 @@ function isCheck(words) {
 
 ## 4. Скрипт в кавычках и проверка в подстановке
 
-Code: `harness/hooks/guard.mjs:467-520` · key lines: 497, 502, 504, 506, 509, 515, 518
+Code: `harness/hooks/guard.mjs:469-522` · key lines: 499, 504, 506, 508, 511, 517, 520
 
 ```js
 // The scripts a command carries: its `$( … )` and backquote substitutions, a shell's -c script, eval's words, and any
@@ -227,7 +237,7 @@ function substitutedCheck(words) {
 - Что делает: `carried` отдаёт скрипты команды — подстановки, скрипт `-c` shell-а (после `--` тоже), слова `eval` (они
   идут в shell-е вызова) и, у команды, которая не текстовая утилита и не `eval`, каждое слово с `|` и пробелом вне подстановок: скрипт в кавычках для
   `ssh`, `docker exec`/`run`, `wsl`, `pwsh`, `cmd`, `nix-shell`, `flock`, `script` от данных не отличить, и он судится как
-  строка нового shell-а без `pipefail`. `pastRunners` (`guard.mjs:399`) снимает обёртки вместе со значениями их опций — у
+  строка нового shell-а без `pipefail`. `pastRunners` (`guard.mjs:401`) снимает обёртки вместе со значениями их опций — у
   каждой обёртки свой список (`env -C w`, `xargs -I {}`, `timeout -k 5`, `caffeinate -t 60`, но не `caffeinate -d`) — и `--`. `substitutedCheck`: проверка в подстановке первой стадии или её
   redirect-а (`cat <(pnpm test) | tail`, `tee o.log < <(pnpm test) | tail`) — в pipe, если не пишет в файл.
 - Почему здесь: review r5 PR #2414 — main отказывал этим формам, а guard раунда 5 их пропускал (high и med).
@@ -240,7 +250,7 @@ function substitutedCheck(words) {
 
 ## 5. Код стадии — в написании shell-а вызова
 
-Code: `harness/hooks/guard.mjs:363-393` · key lines: 370, 371, 372, 375, 378, 383, 392
+Code: `harness/hooks/guard.mjs:365-395` · key lines: 372, 373, 374, 377, 380, 385, 394
 
 ```js
 // The shell that runs a Bash call, which decides how the code of a pipeline's stage is spelled: zsh, bash, or null when
@@ -324,7 +334,7 @@ if (tool === "EnterWorktree" && agentId !== "") {
 
 ## 7. Implementer не ждёт CI
 
-Code: `harness/hooks/guard.mjs:701-738` · key lines: 706, 712, 713, 715, 718, 733
+Code: `harness/hooks/guard.mjs:682-719` · key lines: 687, 693, 694, 696, 699, 714
 
 ```js
 function ciPoll(src, depth, inLoopBefore) {
@@ -372,12 +382,14 @@ if (bash && subagent && ["worfy:implementer", "worfy-implementer"].includes(agen
   которого `gh pr checks`, `gh pr view`, `gh run view` или `gh run list`. Флаги `gh` до subcommand (`-R`/`--repo`)
   пропускаются. Цикл начинается с начала своей команды (после `!`, `then`, `do`, `{`) и кончается своим `done`. Одиночный
   взгляд — только `gh pr view --json mergeStateStatus`; главная Session и reviewer не отказываются. Так же судится
-  команда Monitor.
+  команда Monitor. Раздел стоит перед отказом раздела 2: цикл опроса с `|` у implementer-а отказывается как
+  `ci-poll-implementer`.
 - Почему здесь: решение владельца 2 в spec — CI ждёт Orchestrator; ticket называет `agent_id` и id правила (п. 5, 7).
   `-R`, `--watch=`, `run list`, `! until` и Monitor — находки review раунда 1 PR #2414.
 - Без него: запрет держится только текстом агента, а опрос CI стоил 38 h за месяц.
 - Требование: [Что сделать, п. 5](../issues/06-guard-без-лишних-отказов.md#что-сделать)
-- Риски и пробелы test-ов: цикл, который ждёт через файл script-а или через несколько вызовов, проходит. Сбой разбора
+- Риски и пробелы test-ов: цикл, который ждёт через файл script-а или через несколько вызовов, проходит; цикл над
+  `gh api …/check-runs`, `gh api …/actions/runs` или `gh pr status` тоже (`POLLS` их не называет). Сбой разбора
   пропускает команду. Что Claude Code шлёт PreToolUse с `tool_name` Monitor, живым запуском не проверено: мой вызов
   Monitor дошёл до guard-а как `tool_name` Bash.
 
@@ -414,9 +426,9 @@ Orchestrator. Heredoc в shell (`bash <<EOF`) остаётся известны�
 exit 1 (36 FAIL из 165); case-ы раунда 3 на guard-е раунда 2 — exit 1 (21 FAIL); раунда 4 на guard-е раунда 3 — exit 1 (10 FAIL); раунда 5 на guard-е раунда 4 — exit 1 (32 FAIL, из них 16 —
 свойство против main); раунда 6 на guard-е раунда 5 — exit 1 (26 FAIL, из них 19 — свойство против main); раунда 7 на guard-е раунда 6 —
 exit 1 (28 FAIL, из них 8 — свойство против main); раунда 8 на guard-е раунда 7 — exit 1 (24 FAIL); раунда 9 на guard-е раунда 8 — exit 1 (4 FAIL);
-на ветке — exit 0 (321 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
+раунда 10 на guard-е раунда 9 — exit 1 (11 FAIL); на ветке — exit 0 (337 ok). Выборка: каждая 35-я строка выгрузки 3502 отказов — 100 команд,
 guard отказывает 6 (все — настоящая проверка в pipe), старый — 98. Mutant-ы: раунд 1 — 56, раунд 2 — 46, раунд 3 — 12, раунд 4 — 16, раунд 5 — 20, раунд 6 — 14 (13 красные, один эквивалентный — его строка удалена), раунд 7 — 17 (16 красные; ветку Windows
-на Mac не отличить), раунд 8 — 11, раунд 9 — 4, все красные;
+на Mac не отличить), раунд 8 — 11, раунд 9 — 4, раунд 10 — 6, все красные;
 список — в «Итог» ticket-а. Все `harness/hooks/tests/*.test.sh`, `start-context`, `plugin-neutral`, `pnpm lint`,
 `pnpm typecheck` — exit 0.
 
@@ -425,11 +437,11 @@ guard отказывает 6 (все — настоящая проверка в 
 1. Почему `{ pnpm test; echo "EXIT=$?"; } | tail` отказ, а `{ pnpm test > o.log 2>&1; echo "EXIT=$?"; } | tail` — нет?
    - Ответ: в группе в pipe пропуск только проверке, чей вывод ушёл в файл и чей `$?` прочитан следующей командой
      после `;`; в первой команде вывод идёт в pipe.
-   - Строки: `harness/hooks/guard.mjs:642-655`
+   - Строки: `harness/hooks/guard.mjs:652-667`
 2. Почему `(set -o pipefail); (pnpm test | tail)` отказ, а `{ set -o pipefail; }; pnpm test | tail` — нет?
    - Ответ: `pipefail` живёт в своём subshell-е: вложенный наследует его, выход из `( )` отбрасывает то, что subshell
      включил, а группа `{ }` — тот же shell.
-   - Строки: `harness/hooks/guard.mjs:602-618`
+   - Строки: `harness/hooks/guard.mjs:606-624`
 3. Что происходит, если разбор раздела 2 бросает исключение?
    - Ответ: решает старое правило — проверка (`VERIFY`) до первого `|` строки, которая не начинается с текстовой утилиты.
-   - Строки: `harness/hooks/guard.mjs:664-669`
+   - Строки: `harness/hooks/guard.mjs:725-730`

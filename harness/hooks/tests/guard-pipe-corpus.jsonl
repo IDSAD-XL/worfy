@@ -177,3 +177,10 @@
 {"main":"deny","want":"deny","command":"sh -c 'pnpm lint | tail -5; echo \"EXIT=${pipestatus[1]}\"'"}
 {"main":"deny","want":"deny","command":"ssh pc 'pnpm lint | tail -5; echo \"EXIT=${pipestatus[1]}\"'"}
 {"main":"deny","want":"deny","command":"ssh mac 'pnpm lint | tail -5; echo \"EXIT=${PIPESTATUS[0]}\"'"}
+{"main":"deny","want":"deny","command":"time pnpm test 2>&1 | tail -20; echo \"EXIT=${pipestatus[1]}\""}
+{"main":"deny","want":"deny","command":"time (pnpm test) 2>&1 | tail; echo \"EXIT=${pipestatus[1]}\""}
+{"main":"deny","want":"deny","command":"cd x && time pnpm test | tail; echo \"EXIT=${pipestatus[1]}\""}
+{"main":"deny","want":"deny","command":"nice time pnpm test | tail; echo \"EXIT=${pipestatus[1]}\""}
+{"main":"deny","want":"deny","command":"pnpm test | tail; echo \\${pipestatus[1]}"}
+{"main":"deny","want":"deny","command":"{ pnpm test > o.log 2>&1; echo 'EXIT=$?'; } | tail"}
+{"main":"deny","want":"deny","command":"ssh pc \"{ pnpm test > o.log 2>&1; echo EXIT=$?; } | tail\""}

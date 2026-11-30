@@ -343,7 +343,9 @@ for (const form of forms) {
 // `git log --grep=vitest`, `echo "pnpm lint"`); a check whose code the next command, after a `;` or a newline, reads
 // in the spelling of the shell that runs the call (callShell: `${pipestatus[1]}` in zsh, `${PIPESTATUS[0]}` in bash
 // and Git Bash, neither in any other shell, as the other spelling is empty there; neither in a script for a new shell, a
-// -c script or a quoted script for ssh, whose shell is not known; not in a comment or single quotes). A `$( … )`, `<( … )` or
+// -c script or a quoted script for ssh, whose shell is not known; in zsh not after a `time` word, which resets
+// pipestatus; not in a comment, single quotes or as `\$`; a group's `$?` not in a double-quoted script for a new shell,
+// where the line's shell replaces it). A `$( … )`, `<( … )` or
 // backquote substitution, a shell's -c script, eval's words and a word with a `|` and a space given to a program that is
 // no text utility (a quoted script for ssh, docker, wsl, pwsh, cmd, nix-shell: `ssh pc 'pnpm test | tail'`) are also
 // judged as lines of their own; a check in a substitution of the first stage (`cat <(pnpm test) | tail`) is piped.
@@ -589,7 +591,9 @@ function depthsOf(masked) {
 // The first simple command of `src` that loses a check's exit code in a pipe, or null.
 // The check whose code a pipe loses, as { text, nested }, or null. `nested`: src is a script for a new shell (a shell's -c
 // script, a quoted word for ssh), where no pipestatus spelling is trusted: that shell is not known to be the call's.
-function pipeLoss(src, depth, pipefailBefore, nested = false) {
+// `expanded`: src is a new shell's script written in double quotes with a `$?` in them, which the shell of the line
+// replaces before that shell runs.
+function pipeLoss(src, depth, pipefailBefore, nested = false, expanded = false) {
     if (process.env.CLAUDE_GUARD_PIPE_THROW) throw new Error("a failure asked for by a test")
     // `<( … )` and `>( … )` are substitutions, as `$( … )`: their code is no stage of the pipe around them
     const raw = flattenHeredocs(src).flat
@@ -611,7 +615,9 @@ function pipeLoss(src, depth, pipefailBefore, nested = false) {
         pipefailAt[k] = levels[d]
         if (depth < 3)
             for (const s of carried([...cmds[k], ...cmds[k].redirects])) {
-                const lost = pipeLoss(s.text, depth + 1, s.shell ? s.pipefail : levels[d], nested || Boolean(s.shell))
+                const doubled = (maskQuotes(raw.slice(cmds[k].at, cmds[k].end), true).match(/"(?:[^"\\]|\\.)*"/g) ?? []).join(" ")
+                const early = Boolean(s.shell) && /(?<!\\)\$(\?|\{\?\})/.test(doubled)
+                const lost = pipeLoss(s.text, depth + 1, s.shell ? s.pipefail : levels[d], nested || Boolean(s.shell), expanded || early)
                 if (lost) return lost
             }
         const change = pipefailChange(cmds[k])
@@ -619,17 +625,21 @@ function pipeLoss(src, depth, pipefailBefore, nested = false) {
     }
     // the code of the first stage of the pipeline that starts at command k, read by the command after the pipeline in the
     // spelling of the shell that runs the call; in a script for a new shell, in none
+    // the text of a command as the shell reads a status in it: no comment, no single-quoted string, no `\$`
+    const readable = (text) => {
+        const comment = maskQuotes(text).search(/(^|\s)#/)
+        return maskQuotes(comment === -1 ? text : text.slice(0, comment), true).replace(/\\\$/g, "  ")
+    }
+    // zsh's `time` resets pipestatus: in zsh a pipestatus read after a timed command counts for nothing (bash keeps it).
+    // Any `time` word between the previous command and the end of this one counts (`time (…)`, `nice time …`).
+    const timed = (k) => callShell() === "zsh" && /(^|[\s;&|(){}!])time(\s|$)/.test(maskQuotes(flat.slice(k ? cmds[k - 1].end : 0, cmds[k].end)))
     const readsFirstStage = (k) => {
-        const code = nested ? null : stageCode()
+        const code = nested || timed(k) ? null : stageCode()
         if (!code) return false
         let e = k
         while (e < cmds.length && pipesOn(joinAfter(flat, cmds, e))) e++
         if (e + 1 >= cmds.length || !/^[ \t;]*[;\n][\s;]*$/.test(joinAfter(flat, cmds, e))) return false
-        // a comment (a `#` outside every quote) or a single-quoted string reads nothing
-        const text = flat.slice(cmds[e + 1].at, cmds[e + 1].end)
-        const comment = maskQuotes(text).search(/(^|\s)#/)
-        const next = maskQuotes(comment === -1 ? text : text.slice(0, comment), true)
-        return code.test(next)
+        return code.test(readable(flat.slice(cmds[e + 1].at, cmds[e + 1].end)))
     }
     for (let k = 0; k < cmds.length; k++) {
         const join = joinAfter(flat, cmds, k)
@@ -645,49 +655,18 @@ function pipeLoss(src, depth, pipefailBefore, nested = false) {
         for (let j = 0; j < k; j++) {
             if (pipefailAt[j] || !isCheck(cmds[j])) continue
             const next = joinAfter(flat, cmds, j)
-            const after = flat.slice(cmds[j + 1].at, cmds[j + 1].end)
-            // `$?`, or the code in the spelling of the shell of the call (the other spelling is empty there), not in a script
-            // for a new shell
+            const after = readable(flat.slice(cmds[j + 1].at, cmds[j + 1].end))
+            // `$?` (not when the shell of the line expands it first: a double-quoted script), or the code in the spelling
+            // of the shell of the call (the other spelling is empty there), not in a script for a new shell
             const readsCode =
                 toFile(flat.slice(cmds[j].at, cmds[j].end)) &&
                 /^[\s;]*$/.test(next) &&
-                (/\$\?|\$\{\?\}/.test(after) || (!nested && (stageCode()?.test(after) ?? false)))
+                ((!expanded && /\$\?|\$\{\?\}/.test(after)) || (!nested && !timed(j) && (stageCode()?.test(after) ?? false)))
             if (!readsCode) return shown(j)
         }
     }
     return null
 }
-if (tool === "Bash") {
-    let lost
-    try {
-        lost = pipeLoss(cmd, 0, false)
-    } catch {
-        // the rule this section replaced: a check before the first `|` of a line that does not start with a text utility,
-        // with no pipefail before it
-        const line = noHeredoc.replace(/\|\|/g, " ")
-        const before = line.indexOf("|") === -1 ? "" : line.slice(0, line.indexOf("|"))
-        lost = !textual && !/pipefail/.test(before) && VERIFY.test(before) ? { text: before.trim(), nested: false } : null
-    }
-    if (lost)
-        deny(
-            `The pipe eats the exit code: \`${lost.text.length > 120 ? lost.text.slice(0, 119) + "…" : lost.text}\` is a check that runs before a \`|\`, and without pipefail ` +
-                "the code you see is the last command's (tail, grep), not the check's. This is how lint was declared clean while it was red.\n" +
-                "Use one of the two forms, the guard accepts both:\n" +
-                '  set -o pipefail; <check> 2>&1 | tail -n 40; echo "EXIT=$?"\n' +
-                '  <check> > <file> 2>&1; echo "EXIT=$?"; tail -n 40 <file>\n' +
-                (lost.nested
-                    ? "This check runs in a script for a new shell (a -c script, a quoted script for ssh or docker), whose shell " +
-                      "the guard does not know: there only pipefail (in the script or as the shell's -o pipefail) or the file form " +
-                      "keeps the code, and no pipestatus spelling is accepted."
-                    : callShell() === "zsh"
-                      ? 'This call runs in zsh: the code of the first stage is "${pipestatus[1]}"; "${PIPESTATUS[0]}" is empty here.'
-                      : callShell() === "bash"
-                        ? 'This call runs in bash: the code of the first stage is "${PIPESTATUS[0]}"; "${pipestatus[1]}" is empty here.'
-                        : "The shell of this call is neither zsh nor bash, so no pipestatus spelling is accepted."),
-            "pipe-exit-code"
-        )
-}
-
 // --- 8. An implementer waits for no CI -------------------------------------------------------------------------------
 // The orchestrator watches CI and resumes the implementer when it goes red (skill epic-wave); an implementer that polls
 // spends hours of its own on it. A subagent worfy:implementer (Claude Code, by agent_id) or worfy-implementer (Codex) is
@@ -696,7 +675,9 @@ if (tool === "Bash") {
 // flags before the subcommand are skipped; a substitution, a shell's -c script and eval's words are read too). One look —
 // a single `gh pr view --json mergeStateStatus` — goes on; the main Session and the other agents are not refused. A loop
 // is found by its keywords in command position outside quotes (after `!`, `do`, `then`, `{` too), up to its `done` (a
-// loop with no `done`, zsh's `repeat N { … }`, runs to the end of the line). The same holds for Monitor's command.
+// loop with no `done`, zsh's `repeat N { … }`, runs to the end of the line). The same holds for Monitor's command. The
+// section runs before the refusal of section 2, so a polling loop with a pipe is refused under its own id. Known limit:
+// a loop over `gh api …/check-runs`, `gh api …/actions/runs` or `gh pr status` passes (POLLS names only the four above).
 const POLLS = /^(pr (checks|view)|run (view|list))$/
 function ciPoll(src, depth, inLoopBefore) {
     const flat = flattenHeredocs(src).flat
@@ -734,6 +715,37 @@ if (bash && subagent && ["worfy:implementer", "worfy-implementer"].includes(agen
             `This command waits for CI (${poll}). The orchestrator waits for CI (skill epic-wave). Finish at the open PR and report: ` +
                 "the orchestrator resumes you by message if CI goes red. One look stays allowed: a single `gh pr view --json mergeStateStatus`.",
             "ci-poll-implementer"
+        )
+}
+
+if (tool === "Bash") {
+    let lost
+    try {
+        lost = pipeLoss(cmd, 0, false)
+    } catch {
+        // the rule this section replaced: a check before the first `|` of a line that does not start with a text utility,
+        // with no pipefail before it
+        const line = noHeredoc.replace(/\|\|/g, " ")
+        const before = line.indexOf("|") === -1 ? "" : line.slice(0, line.indexOf("|"))
+        lost = !textual && !/pipefail/.test(before) && VERIFY.test(before) ? { text: before.trim(), nested: false } : null
+    }
+    if (lost)
+        deny(
+            `The pipe eats the exit code: \`${lost.text.length > 120 ? lost.text.slice(0, 119) + "…" : lost.text}\` is a check that runs before a \`|\`, and without pipefail ` +
+                "the code you see is the last command's (tail, grep), not the check's. This is how lint was declared clean while it was red.\n" +
+                "Use one of the two forms, the guard accepts both:\n" +
+                '  set -o pipefail; <check> 2>&1 | tail -n 40; echo "EXIT=$?"\n' +
+                '  <check> > <file> 2>&1; echo "EXIT=$?"; tail -n 40 <file>\n' +
+                (lost.nested
+                    ? "This check runs in a script for a new shell (a -c script, a quoted script for ssh or docker), whose shell " +
+                      "the guard does not know: there only pipefail (in the script or as the shell's -o pipefail) or the file form " +
+                      "keeps the code, and no pipestatus spelling is accepted."
+                    : callShell() === "zsh"
+                      ? 'This call runs in zsh: the code of the first stage is "${pipestatus[1]}"; "${PIPESTATUS[0]}" is empty here.'
+                      : callShell() === "bash"
+                        ? 'This call runs in bash: the code of the first stage is "${PIPESTATUS[0]}"; "${pipestatus[1]}" is empty here.'
+                        : "The shell of this call is neither zsh nor bash, so no pipestatus spelling is accepted."),
+            "pipe-exit-code"
         )
 }
 

@@ -300,6 +300,22 @@ export default ({ R, W, L }) => [
     ["a bare CLAUDE_CODE_SHELL on no PATH folder: SHELL decides", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "zsh", SHELL: "/bin/bash", PATH: `${R}/onpath` }],
     ["a bare CLAUDE_CODE_SHELL that is not executable on PATH: SHELL decides", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "zsh", SHELL: "/bin/bash", PATH: `${R}/noexec` }],
     ["CLAUDE_CODE_SHELL with neither bash nor zsh in its name: SHELL decides", "allow", bash('pnpm test 2>&1 | tail; echo "EXIT=${PIPESTATUS[0]}"'), null, { CLAUDE_GUARD_SHELL: undefined, CLAUDE_CODE_SHELL: "/bin/sh", SHELL: "/bin/bash" }],
+    // zsh's `time` resets pipestatus (`time f | cat; echo ${pipestatus[1]}` prints 0); bash keeps PIPESTATUS
+    ["zsh: ${pipestatus[1]} after time counts for nothing", P, bash('time pnpm test 2>&1 | tail -20; echo "EXIT=${pipestatus[1]}"')],
+    ["zsh: ${pipestatus[1]} after time -p", P, bash('time -p pnpm test | tail; echo "EXIT=${pipestatus[1]}"')],
+    ["zsh: ${pipestatus[1]} after time ( )", P, bash('time (pnpm test) 2>&1 | tail; echo "EXIT=${pipestatus[1]}"')],
+    ["zsh: ${pipestatus[1]} after cd && time", P, bash('cd x && time pnpm test | tail; echo "EXIT=${pipestatus[1]}"')],
+    ["zsh: ${pipestatus[1]} after time behind a wrapper", P, bash('nice time pnpm test | tail; echo "EXIT=${pipestatus[1]}"')],
+    ["zsh: a group's ${pipestatus[1]} after time", P, bash('{ time pnpm test > o.log 2>&1; echo "EXIT=${pipestatus[1]}"; } | tail')],
+    ["zsh: time with pipefail", "allow", bash('set -o pipefail; time pnpm test | tail; echo "EXIT=$?"')],
+    ["zsh: a test file named after time", "allow", bash('vitest run time.test.ts 2>&1 | tail; echo "EXIT=${pipestatus[1]}"')],
+    ["bash: ${PIPESTATUS[0]} after time counts", "allow", bash('time pnpm test 2>&1 | tail -20; echo "EXIT=${PIPESTATUS[0]}"'), null, BASH_SHELL],
+    // the code read as the shell reads it: no `\$`, no single quotes, no `$?` the line's shell replaces first
+    ["an escaped \\${pipestatus[1]} reads nothing", P, bash('pnpm test | tail; echo \\${pipestatus[1]}')],
+    ["a group: $? in single quotes reads nothing", P, bash(`{ pnpm test > o.log 2>&1; echo 'EXIT=$?'; } | tail`)],
+    ["a group: an escaped \\$? reads nothing", P, bash('{ pnpm test > o.log 2>&1; echo EXIT=\\$?; } | tail')],
+    ["a double-quoted ssh script: $? is the line's own", P, bash('ssh pc "{ pnpm test > o.log 2>&1; echo EXIT=$?; } | tail"')],
+    ["a single-quoted ssh script: $? is the script's", "allow", bash(`ssh pc '{ pnpm test > o.log 2>&1; echo EXIT=$?; } | tail'`)],
     // eval runs its words in the shell of the call: that shell's spelling counts
     ["eval in zsh reads ${pipestatus[1]}", "allow", bash(`eval 'pnpm lint | tail -5; echo "EXIT=\${pipestatus[1]}"'`)],
     ["eval in zsh: ${PIPESTATUS[0]} is empty", P, bash(`eval 'pnpm lint | tail -5; echo "EXIT=\${PIPESTATUS[0]}"'`), 'This call runs in zsh'],
@@ -399,6 +415,9 @@ export default ({ R, W, L }) => [
     ["implementer: a loop after do", "ci-poll-implementer", bash("for a in 1; do until gh pr checks 5 > /dev/null; do sleep 9; done; done", IMPL)],
     ["implementer: a loop after {", "ci-poll-implementer", bash("{ while :; do gh run view 1; sleep 9; done; }", IMPL)],
     ["implementer: timeout 3000 gh run watch", "ci-poll-implementer", bash("timeout 3000 gh run watch 12", IMPL)],
+    // the CI-poll rule runs before the pipe rule: a polling loop with a pipe is refused under its own id
+    ["implementer: an until loop over gh pr checks with a pipe", "ci-poll-implementer", bash("until gh pr checks 5 --json state --jq '.[].state' | grep -qv PENDING; do sleep 30; done", IMPL)],
+    ["main Session: the same loop meets the pipe rule", P, bash("until gh pr checks 5 --json state --jq '.[].state' | grep -qv PENDING; do sleep 30; done")],
     ["implementer: Monitor over gh pr checks", "ci-poll-implementer", { tool_name: "Monitor", tool_input: { command: "while true; do gh pr checks 5; sleep 30; done" }, ...IMPL }],
     ["implementer: one gh run list", "allow", bash("gh run list --limit 1 > runs.txt", IMPL)],
     ["main Session: Monitor over gh pr checks", "allow", { tool_name: "Monitor", tool_input: { command: "while true; do gh pr checks 5 > c.txt; sleep 30; done" } }],
