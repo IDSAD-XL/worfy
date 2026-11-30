@@ -54,6 +54,29 @@ test-ам», Seam 1; «Не в этом Epic-е» (Epic 2); «Волны», Wave
 ## Готово, когда
 
 - [ ] `cache-loss.ts` находит потери, называет причину по порядку и считает цену (unit test на каждую причину).
+  - evidence: test-run pass · `pnpm test test/unit/usage-cache-loss.test.ts` exit 0 · mac - · b8ab26b362fc3b8e72c1f01a1bb92f185f5ee063
 - [ ] Ожидание Limits узнаётся и по транскрипту (`limitsRefused`), и по журналу Run-а.
+  - evidence: test-run pass · `pnpm test test/unit/usage-cache-loss.test.ts` exit 0 · mac - · b8ab26b362fc3b8e72c1f01a1bb92f185f5ee063
 - [ ] Оценка перечитывания и нового старта для строк перед действием (unit test-ы).
+  - evidence: test-run pass · `pnpm test test/unit/usage-cache-loss.test.ts` exit 0 · mac - · b8ab26b362fc3b8e72c1f01a1bb92f185f5ee063
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · b8ab26b362fc3b8e72c1f01a1bb92f185f5ee063
+
+## Итог
+
+- **Модуль.** `src/shared/usage/cache-loss.ts` — чистый модуль над `UsageRecord` из `src/shared/usage/response.mjs`
+  (Ticket 01): правило перезаписи `isRewrite`, цены `pricesOf` и `scaleOf` взяты оттуда, своей копии нет.
+- **Потери.** `cacheLosses(records, { journal, toolsChanged })` читает ответы одного разговора по времени; первый ответ
+  — не потеря; отказ Limits (`limitsRefused`) — ни потеря, ни «прошлый ответ», только отметка ожидания. Причина — первая
+  по порядку: `compaction`, `model-switch`, `limits-wait` (отказ между ответами или пара `limits-hit` → `resumed`
+  журнала внутри паузы), `idle` (пауза дольше жизни cache), `tools-changed`, `unknown`. Цена — `lossCostOf`:
+  `write5m × (вес 5m − вес чтения) + write1h × (вес 1h − вес чтения)`, в долларах API, ×2 для `fast`.
+- **Жизнь cache.** `lifetimeOf`: 1 h, только когда ответ писал в 1-часовой cache и ничего в 5-минутный; иначе 5 min (хвост
+  разговора в 5m уходит первым). Берётся у последнего ответа, который что-то записал: ответ без записи жизни не говорит.
+- **Смена tools.** `toolsChangesOf(events)` из событий `mcp` даёт времена, когда сменились подключённые серверы или число
+  их tools; первый список — старт, не смена; `servers: null` пропускается.
+- **Оценки для строк перед действием (Ticket 11).** `rereadEstimate({ context, model, lifetime, fast, current })` —
+  контекст × вес записи новой модели против контекста × вес чтения текущей; `newStartEstimate(records)` — контекст
+  первого ответа новой Session и его вес.
+- **Красный test сначала.** `test/unit/usage-cache-loss.test.ts` до модуля — exit 1 (модуль не найден); после — 25
+  test-ов, exit 0.
