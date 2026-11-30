@@ -16,29 +16,72 @@ let shared: Promise<LedgerService> | undefined
 
 /**
  * The app's service, made on first use: the Projects of the store, the Session Nodes of their Canvas (the
- * Orchestrator's marked), Autopilot's state for whether a Run goes on, the Codex history while Codex has a home on this
- * Machine, and the folders of the Assistant's Sessions and source checks, whose calls usage.json counts. Imported
- * lazily, so loading this module starts none of them.
+ * Orchestrator's marked), the Bindings of the Canvas (the stored ones, the signals of the transcripts — a Codex
+ * Session's from its thread — and the workflow model the Project's window watches), Autopilot's state for whether a
+ * Run goes on, the Codex history while Codex has a home on this Machine, and the folders of the Assistant's Sessions
+ * and source checks, whose calls usage.json counts. Imported lazily, so loading this module starts none of them.
  */
 export function sharedLedger(): Promise<LedgerService> {
   shared ??= (async () => {
-    const [{ existsSync }, { LedgerService }, { sharedAutopilot }, { projectStore }, { layoutStore }, { codexHistory }, { codexHomeOf }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { dataRoot }, { assistantSessionDir }, { connectorCheckDir }] =
-      await Promise.all([
-        import('node:fs'),
-        import('../usage/service'),
-        import('./autopilot'),
-        import('../projects/store'),
-        import('../layout/store'),
-        import('../vendors/codex/history'),
-        import('../vendors/codex/account'),
-        import('../../shared/ipc/sessions'),
-        import('../../shared/ipc/orchestrator'),
-        import('../../shared/layout/types'),
-        import('../storage/paths'),
-        import('../vendors/claude/assistant-session'),
-        import('../vendors/claude/connector-check'),
-      ])
+    const [
+      { existsSync },
+      { LedgerService, canvasBindings },
+      { sharedAutopilot },
+      { projectStore },
+      { layoutStore },
+      { codexHistory },
+      { codexHomeOf },
+      { SESSION_NODE_KIND },
+      { ORCHESTRATOR_KIND },
+      { isArchived },
+      { dataRoot, claudeHome },
+      { assistantSessionDir },
+      { connectorCheckDir },
+      { bindingStore },
+      { BindingSignalReader },
+      { ClaudeHomeRegistry },
+      { workflowHub },
+      { bindingWorkflowOf },
+      { appCodexBindingSignals },
+      { appCodexSessions },
+    ] = await Promise.all([
+      import('node:fs'),
+      import('../usage/service'),
+      import('./autopilot'),
+      import('../projects/store'),
+      import('../layout/store'),
+      import('../vendors/codex/history'),
+      import('../vendors/codex/account'),
+      import('../../shared/ipc/sessions'),
+      import('../../shared/ipc/orchestrator'),
+      import('../../shared/layout/types'),
+      import('../storage/paths'),
+      import('../vendors/claude/assistant-session'),
+      import('../vendors/claude/connector-check'),
+      import('../layout/bindings'),
+      import('../claude-home/binding-signals'),
+      import('../claude-home/registry'),
+      import('./workflow'),
+      import('../../shared/binding/resolve'),
+      import('../vendors/codex/binding'),
+      import('../vendors/codex/sessions-on-canvas'),
+    ])
+    // This Machine's own call (RegistryRoot), as the archiver's Bindings (src/main/index.ts, installAutoArchive).
+    const local = (path: string) => ({ path, local: true })
+    const registry = new ClaudeHomeRegistry({ home: claudeHome() })
+    const reader = new BindingSignalReader()
+    const codexBinding = appCodexBindingSignals(appCodexSessions((root) => registry.roots(local(root))))
     return new LedgerService({
+      bindings: canvasBindings({
+        stored: (projectId) => bindingStore().get(projectId).bindings,
+        signals: async (root, sessionId) => {
+          const path = await registry.transcriptPath(local(root), sessionId)
+          if (path !== null) return reader.session(path)
+          const session = await codexBinding.session(root, sessionId)
+          return session === null ? null : { session, subagents: [] }
+        },
+        workflow: async (root) => bindingWorkflowOf((await workflowHub.model(root)) ?? undefined),
+      }),
       projectRoot: (projectId) => projectStore().get(projectId).path,
       // The Session Nodes of the Canvas, the hidden and the archived ones too, as Work track reads them.
       canvas: async (projectId) =>

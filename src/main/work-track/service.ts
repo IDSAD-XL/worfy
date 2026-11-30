@@ -24,7 +24,7 @@
 //
 // A source that fails is a gap of the period with the reason, never an empty answer: the others still come.
 import { readFile } from 'node:fs/promises'
-import { journalFacts as parseJournal } from '../../shared/flight-recorder/from-journal'
+import { journalFacts as parseJournal, type JournalFacts } from '../../shared/flight-recorder/from-journal'
 import type { WorkTrackSlowSource, WorkTrackView } from '../../shared/ipc/work-track'
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkSource, WorkTrackInput } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
@@ -96,7 +96,7 @@ interface SlowRead {
 }
 
 /** A Wave of a Journal, with what tells it from a marker. */
-interface JournalWave {
+export interface JournalWave {
   fact: WorkFact
   epic: string
   tickets: readonly string[]
@@ -197,33 +197,9 @@ export class WorkTrackService {
       const live = run.stoppedAt === null && newest === summary.run && this.options.running(projectId, epic)
       const runEnd = run.stoppedAt ?? (live ? null : (run.lastSeenAt ?? run.startedAt))
       if (Date.parse(runEnd ?? now) < bounds.start) continue
-      const runId = `run:${summary.run}`
-      facts.push({ id: runId, kind: 'run', start: run.startedAt, end: runEnd, outcome: runEnd === null ? null : (run.outcome ?? 'stopped'), session: null, epic, source: 'journal', title: `Run · ${epic}` })
-      for (const [index, wave] of journal.waves.entries()) {
-        const last = index === journal.waves.length - 1
-        const end = wave.finishedAt ?? (live && last ? null : (wave.lastSeenAt ?? runEnd ?? wave.startedAt))
-        const numbers = wave.tickets.map(ticketNumber)
-        const fact: WorkFact = {
-          id: `wave:${summary.run}:${wave.number}`,
-          kind: 'wave',
-          start: wave.startedAt,
-          end,
-          outcome: wave.finishedAt !== null ? 'ok' : end === null ? null : 'stopped',
-          session: wave.session ?? null,
-          parent: runId,
-          epic,
-          ...(numbers.length === 1 ? { ticket: numbers[0] } : {}),
-          source: 'journal',
-          title: numbers.length === 0 ? `Wave ${wave.number}` : `Wave ${wave.number} · tickets ${numbers.join(', ')}`,
-        }
-        facts.push(fact)
-        waves.push({ fact, epic, tickets: wave.tickets })
-      }
-      for (const wait of journal.waits) {
-        if (wait.cause !== 'restart' || wait.end === null) continue
-        const title = wait.detail === undefined ? 'restart' : `restart (${wait.detail})`
-        facts.push({ id: `wait:${summary.run}:${wait.id}`, kind: 'wait', start: wait.start, end: wait.end, outcome: 'ok', session: null, parent: runId, epic, source: 'journal', title })
-      }
+      const of = journalRunFacts(summary.run, journal, live)
+      facts.push(...of.facts)
+      waves.push(...of.waves)
     }
     return { facts, gaps: [], waves }
   }
@@ -259,10 +235,49 @@ export class WorkTrackService {
 }
 
 /**
+ * The facts of a Run's Journal as Work track shows them: the Run, its Waves (each with its Ticket when it sent one)
+ * and its Waits `restart`. `live`: the Run goes on (the Project's newest, no run-stopped, Autopilot on its Epic). The
+ * Limits ledger (src/main/usage/service.ts) places responses by the same Waves.
+ */
+export function journalRunFacts(run: string, journal: JournalFacts, live: boolean): { facts: WorkFact[]; waves: JournalWave[] } {
+  const { epic } = journal
+  const runEnd = journal.run.stoppedAt ?? (live ? null : (journal.run.lastSeenAt ?? journal.run.startedAt))
+  const runId = `run:${run}`
+  const facts: WorkFact[] = [{ id: runId, kind: 'run', start: journal.run.startedAt, end: runEnd, outcome: runEnd === null ? null : (journal.run.outcome ?? 'stopped'), session: null, epic, source: 'journal', title: `Run · ${epic}` }]
+  const waves: JournalWave[] = []
+  for (const [index, wave] of journal.waves.entries()) {
+    const last = index === journal.waves.length - 1
+    const end = wave.finishedAt ?? (live && last ? null : (wave.lastSeenAt ?? runEnd ?? wave.startedAt))
+    const numbers = wave.tickets.map(ticketNumber)
+    const fact: WorkFact = {
+      id: `wave:${run}:${wave.number}`,
+      kind: 'wave',
+      start: wave.startedAt,
+      end,
+      outcome: wave.finishedAt !== null ? 'ok' : end === null ? null : 'stopped',
+      session: wave.session ?? null,
+      parent: runId,
+      epic,
+      ...(numbers.length === 1 ? { ticket: numbers[0] } : {}),
+      source: 'journal',
+      title: numbers.length === 0 ? `Wave ${wave.number}` : `Wave ${wave.number} · tickets ${numbers.join(', ')}`,
+    }
+    facts.push(fact)
+    waves.push({ fact, epic, tickets: wave.tickets })
+  }
+  for (const wait of journal.waits) {
+    if (wait.cause !== 'restart' || wait.end === null) continue
+    const title = wait.detail === undefined ? 'restart' : `restart (${wait.detail})`
+    facts.push({ id: `wait:${run}:${wait.id}`, kind: 'wait', start: wait.start, end: wait.end, outcome: 'ok', session: null, parent: runId, epic, source: 'journal', title })
+  }
+  return { facts, waves }
+}
+
+/**
  * The turns and Subagents with the Wave of a Run they were part of as their parent: of the Session the
  * Wave went to, begun within it, with no parent and no Epic of their own.
  */
-function withWaveParents(facts: readonly WorkFact[], waves: readonly JournalWave[], now: Iso): WorkFact[] {
+export function withWaveParents(facts: readonly WorkFact[], waves: readonly JournalWave[], now: Iso): WorkFact[] {
   const bySession = new Map<string, WorkFact[]>()
   for (const { fact } of waves) if (fact.session !== null) bySession.set(fact.session, [...(bySession.get(fact.session) ?? []), fact])
   return facts.map((fact) => {
