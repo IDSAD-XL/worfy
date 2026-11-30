@@ -189,3 +189,19 @@ Code: `src/main/vendors/codex/history.ts:269-273` · key lines: 270, 271, 272
 3. Что получит сумма thread-а, если у одной группы `cachedInputTokens` — `null`?
    - Ответ: `input` и `cacheRead` этой модели и всего thread-а станут `null` («unknown»), `output` останется числом.
    - Строки: `src/main/vendors/codex/history.ts:218`, `src/main/vendors/codex/history.ts:224`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none.
+> Noted: two test gaps (low): removing `rememberModel` from `follow()` (`src/main/vendors/codex/items.ts:255`) survives — a nested Subagent's `subAgentActivity` arrives in the parent Subagent's stream; and removing the `typeof item.model === 'string'` check (`:339`) survives — a later `subAgentActivity` with `model: null` between two requests of one Subagent; the code is right in both, the live recordings do not exercise them.
+> Dismissed: none.
+> Checked: the round-1 med is fixed — both requests of the Subagent at `test/fixtures/codex-messages/subagent.jsonl:48` get `gpt-6.1-sol`; else the spawnAgent model, else the parent's; a spawn never overrides a resolved model (`items.ts:255-259`, `:338-345`), each branch killed by its own mutant. The lows are done: the input clamp, a negative group count → null (`history.ts:198`), a usage notification with all counts zero gives no record (`items.ts:314`) — skipping by the counts, not by `last.totalTokens` (24492 at `compact.jsonl:5`), drops no real request: only `compact.jsonl:5` and the resume re-send `resume.jsonl:10` have zero counts in all 28 recordings, which yield one record per real request with unique ids; the turn's `result` usage unchanged (`items.ts:287-292`). 58 tests exit 0, typecheck and lint exit 0; 8 of 11 mutants killed.
+> Review depth: medium — narrow round 2
+> Review tokens: 80530
+
+Code: `src/main/vendors/codex/items.ts:255-255` · key lines: 255
+
+```ts
+    if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
+```
