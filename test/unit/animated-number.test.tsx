@@ -54,7 +54,12 @@ describe('AnimatedNumber text', () => {
 
   it('writes a cost with cents, or four decimals below a dollar, rounded as toFixed rounds', async () => {
     const { AnimatedNumber } = await import('../../src/renderer/theme/AnimatedNumber')
-    const { costNumber } = await import('../../src/renderer/session/format')
+    // Dollars as a cost was drawn before worfy-limits-ledger ticket 10 replaced it with the share of the week: rounded
+    // by toFixed first, since Intl rounds the shortest decimal form (1.005 → 1.01) and toFixed the binary value (1.00).
+    const costNumber = (usd: number) => {
+      const decimals = usd !== 0 && usd < 1 ? 4 : 2
+      return { value: Number(usd.toFixed(decimals)), prefix: '$', format: { minimumFractionDigits: decimals, maximumFractionDigits: decimals } }
+    }
     const textOf = (usd: number): string | null => {
       const { container, unmount } = render(<AnimatedNumber {...costNumber(usd)} />)
       const text = container.textContent

@@ -5,9 +5,10 @@ import { invoke } from '../../ipc'
 import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
 import { openSession } from '../../session/navigation'
-import { apiDollars, STATE_CHIPS } from '../../session/format'
+import { apiDollars, shareHeading, STATE_CHIPS } from '../../session/format'
 import { StatusChip } from '../../theme/primitives'
-import { limitsWords, refreshLimits, useSessionLimits } from '../badges/limits-share'
+import { chipText, detailLines, limitsWords, refreshLimits, sessionScope, useLimitsDetails, useSessionLimits } from '../badges/limits-share'
+import '../badges/limits-share.css'
 import { KIND, type NodeKindColour } from '../kind-colours'
 import { KindBand, KindIcon } from '../kind-icons'
 import { NodeResizeClamp } from '../NodeResizeClamp'
@@ -97,24 +98,38 @@ const transcriptIdOf = (view: Pick<OrchestratorView, 'sessionId'> | undefined, s
 
 /**
  * The share of the week this Session took, in place of its price (worfy-limits-ledger ticket 10, the critic's objection
- * 3): `≈15%` from the Limits ledger (badges/limits-share.ts), its tokens without an estimate, `—` before the ledger
- * counted a response of it. The dollars of the Session's CostCounter are in the tooltip, «API-equivalent» (owner's
- * decision 2026-11-28, Q2 (a)); a Codex Orchestrator has tokens only, and no dollars. The snapshot is read again when
- * a turn ends — its cost moves — so the share follows the Session.
+ * 3): the chip of a Session Node, `≈15% · 95% cached`, from the Limits ledger (badges/limits-share.ts), its tokens
+ * without an estimate, `—` before the ledger counted a response of it. The dollars of the Session's CostCounter are in
+ * the tooltip, «API-equivalent» (owner's decision 2026-11-28, Q2 (a)), and on hover the Session's rounds, roles, models
+ * and cache losses, as LimitsShare.tsx reads them; a Codex Orchestrator has tokens only, and no dollars. The snapshot
+ * is read again when a turn ends — its cost moves — so the share follows the Session.
  */
 function OrchestratorShare({ view, saved }: { view: OrchestratorView | undefined; saved: string | null | undefined }) {
   const projectId = view?.projectId
   const claude = (view?.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
-  const { row, calibration } = useSessionLimits(projectId, transcriptIdOf(view, saved))
+  const session = transcriptIdOf(view, saved)
+  const { row, calibration } = useSessionLimits(projectId, session)
   const cost = view?.costUsd
   useEffect(() => {
     if (projectId !== undefined && cost !== undefined) void refreshLimits(projectId)
   }, [projectId, cost])
+  const [want, setWant] = useState(false)
+  const details = useLimitsDetails(projectId ?? '', sessionScope(session ?? ''),want && projectId !== undefined && row !== undefined)
   const words = limitsWords(row, calibration, { claude, ...(claude && cost !== undefined ? { dollars: cost } : {}) })
   const lines = words?.lines ?? ['No response of this Session counted yet', ...(claude && cost !== undefined ? [apiDollars(cost)] : [])]
+  // What LimitsShare.tsx adds for a Session on hover: its rounds, roles, models and cache losses.
+  const more = words === null ? [] : details === undefined ? (want ? ['Counting the rounds, roles, models and cache losses…'] : []) : detailLines(details)
+  const shown = view !== undefined && words !== null
   return (
-    <span className="w-mono" data-testid="orchestrator-cost" data-share={words?.share ? 'true' : undefined} title={[`This Session’s share of the week`, ...lines].join('\n')}>
-      {view && words ? words.amount : '—'}
+    <span
+      className={shown ? 'w-mono w-limits-share' : 'w-mono'}
+      data-testid="orchestrator-cost"
+      data-share={words?.share ? 'true' : undefined}
+      title={[shareHeading(claude), ...lines, ...more].join('\n')}
+      onPointerEnter={() => setWant(true)}
+      onFocus={() => setWant(true)}
+    >
+      {shown ? chipText(words) : '—'}
     </span>
   )
 }

@@ -37,6 +37,9 @@ export function limitsPeriod(now: number): { kind: 'month'; start: string } {
   return { kind: 'month', start: new Date(day.getFullYear(), day.getMonth(), day.getDate() - (LIMITS_DAYS - 1)).toISOString() }
 }
 
+/** The ledger of one Session over the chips' period now: the scope of its details (LimitsShare.tsx, the Orchestrator Node). */
+export const sessionScope = (sessionId: string): LedgerScope => ({ kind: 'session', session: sessionId, period: limitsPeriod(Date.now()) })
+
 // ── the words ────────────────────────────────────────────────────────────────
 
 /** What a chip or a field shows for a row: the share or the tokens, the cache-read share, and the tooltip's lines. */

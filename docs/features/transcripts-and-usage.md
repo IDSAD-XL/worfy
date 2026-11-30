@@ -226,7 +226,8 @@ full ([Flight Recorder](flight-recorder.md), "Where the Limits went"). On the Ca
   share and the window it is counted at (`week at 30%`), the tokens and the share of the context read from the prompt
   cache, and the API dollars, marked `API-equivalent`. When the pointer comes to the chip, the tooltip adds the first
   pass and the rework, the roles, the models and the cache losses of that Ticket or Session. An Epic frame has no chip.
-- **The Orchestrator Node** shows `≈15%` where its dollars were, with the Session's dollars in the tooltip.
+- **The Orchestrator Node** shows the same chip, `≈15% · 90% cached`, where its dollars were, with the Session's dollars
+  in the tooltip and, on hover, the Session's rounds, roles, models and cache losses.
 - **Without an estimate** — the window's share is unknown, or under 5 % just after a reset — the chip and the Node show
   the tokens (`42K tokens`) and the tooltip says why.
 - **Codex work** has tokens and the cache-read share only: its responses weigh nothing in Claude's window, so it never

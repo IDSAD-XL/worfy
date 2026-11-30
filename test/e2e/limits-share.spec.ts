@@ -1,18 +1,20 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { canvasReady, launchApp } from './helpers'
+import { catScript } from '../harness-node'
 
 // The share of the week on the Canvas (worfy-limits-ledger ticket 10) in the built app on the fake agent: a Project with
 // one Epic of two Tickets, its Orchestrator saved on a Session whose transcript has one model response, and a Session
 // bound to Ticket 01 by hand with one response just like it, both in the 7-day window of limits.json (30 % used). k is
 // U over the weight of both, so each took half of the week's share: 15 %. The card of Ticket 01 draws the chip
 // `≈15% · 90% cached` on a line the card has room for; the card of Ticket 02, which the ledger has no tokens for, has
-// none; the Orchestrator Node shows `≈15%` in place of its dollars, which its tooltip names «API-equivalent».
+// none; the Orchestrator Node shows the same chip in place of its dollars, which its tooltip names «API-equivalent».
+// The Epic and its Tickets come from a stand-in `epic-status`.
 //
 // The times are the machine's own, an hour or two ago: the ledger and the chips count the last four weeks of the clock
 // main and the window run on.
@@ -22,7 +24,12 @@ const EPIC = 'demo-ledger'
 const ORCHESTRATOR = '0a0e0000-0000-4000-8000-000000000010'
 const WORKER = '0a0e0000-0000-4000-8000-000000000011'
 
-const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+// Each fixture response: 4 000 input tokens and 36 000 read from the prompt cache, so 90 % of its context was cached.
+const INPUT = 4_000
+const CACHE_READ = 36_000
+const CACHED = `${Math.round((CACHE_READ / (INPUT + CACHE_READ)) * 100)}% cached`
+
+const removeDir =(dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 let scratch: string
 
 test.beforeEach(() => {
@@ -50,6 +57,15 @@ function prepare() {
   git(root, 'commit', '-q', '-m', 'init')
 
   const claudeHome = join(scratch, 'claude')
+  // The Epic and its Tickets come from `bin/epic-status` of the Claude home, a process of its own: a stand-in that
+  // prints them, as the other Epic specs have (binding.spec.ts), on every platform.
+  mkdirSync(join(claudeHome, 'bin'), { recursive: true })
+  const answer = join(scratch, 'epic-status.json')
+  const ticket = (num: number, slug: string, title: string) => ({ epic: EPIC, num, slug, title, statusRaw: 'open', state: 'open', blockedRaw: '—', blockedNums: [], blockedParsed: true })
+  writeFileSync(answer, JSON.stringify({ ref: 'main', epics: [{ epic: EPIC, hasSpec: true, hasMap: false }], tickets: [ticket(1, 'first', '01 — First'), ticket(2, 'second', '02 — Second')] }))
+  const script = join(claudeHome, 'bin', 'epic-status')
+  writeFileSync(script, catScript(answer))
+  chmodSync(script, 0o755)
   const sessions = join(claudeHome, 'projects', projectDirName(root))
   mkdirSync(sessions, { recursive: true })
   const at = (ms: number) => new Date(ms).toISOString()
@@ -59,7 +75,7 @@ function prepare() {
       {
         type: 'assistant',
         timestamp: at(now - 2 * 3_600_000 + 60_000),
-        message: { type: 'message', role: 'assistant', id, model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Done' }], usage: { input_tokens: 4_000, output_tokens: 0, cache_read_input_tokens: 36_000, cache_creation_input_tokens: 0 } },
+        message: { type: 'message', role: 'assistant', id, model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Done' }], usage: { input_tokens: INPUT, output_tokens: 0, cache_read_input_tokens: CACHE_READ, cache_creation_input_tokens: 0 } },
       },
     ]
       .map((entry) => `${JSON.stringify({ sessionId: session, cwd: root, isSidechain: false, ...entry })}\n`)
@@ -97,7 +113,7 @@ test('the chip of the share of the week on a Ticket card, room for it on the car
     // Ticket 01: the chip, whole, on its card.
     const first = window.locator(`[data-testid="ticket-node"][data-epic="${EPIC}"][data-ticket="1"]`)
     const chip = first.getByTestId('limits-share')
-    await expect(chip).toHaveText('≈15% · 90% cached')
+    await expect(chip).toHaveText(`≈15% · ${CACHED}`)
     await expect(chip).toHaveAttribute('title', /≈15% of the week: an estimate from tokens at this window’s rate \(week at 30%\)/u)
     await expect(chip).toHaveAttribute('title', /API-equivalent/u)
     const [card, mark] = [await first.boundingBox(), await chip.boundingBox()]
@@ -112,11 +128,13 @@ test('the chip of the share of the week on a Ticket card, room for it on the car
     await chip.hover()
     await expect(chip).toHaveAttribute('title', /Roles: /u)
 
-    // The Orchestrator: its share of the week where its dollars were.
+    // The Orchestrator: the chip of its share of the week where its dollars were, and on hover its Session's details.
     const share = node.getByTestId('orchestrator-cost')
-    await expect(share).toHaveText('≈15%')
+    await expect(share).toHaveText(`≈15% · ${CACHED}`)
     await expect(share).toHaveAttribute('title', /This Session’s share of the week/u)
     await expect(share).toHaveAttribute('title', /API-equivalent/u)
+    await share.hover()
+    await expect(share).toHaveAttribute('title', /Models: claude-opus-5-5/u)
 
     for (const scheme of ['light', 'dark'] as const) {
       await window.emulateMedia({ colorScheme: scheme })

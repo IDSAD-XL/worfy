@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { LedgerScope, LedgerView } from '../../../shared/ipc/ledger'
 import type { SlotProps, SlotSubject } from './index'
-import { chipText, detailLines, limitsPeriod, limitsWords, sessionRow, ticketRow, useLimitsDetails, useLimitsLedger, type LedgerRow } from './limits-share'
+import { chipText, detailLines, limitsPeriod, limitsWords, sessionRow, sessionScope, ticketRow, useLimitsDetails, useLimitsLedger, type LedgerRow } from './limits-share'
 import './limits-share.css'
 
 // The chip of the share of the week on a Ticket card and a Session Node (Epic worfy-limits-ledger, ticket 10; the
@@ -28,7 +28,7 @@ function targetOf(subject: SlotSubject): Target | null {
     const { ticket } = subject
     return { scope: { kind: 'ticket', ticket: `${ticket.epic}/${String(ticket.num).padStart(2, '0')}`, period }, pick: (view) => ticketRow(view, ticket) }
   }
-  if (subject.kind === 'session') return { scope: { kind: 'session', session: subject.sessionId, period }, pick: (view) => sessionRow(view, subject.sessionId) }
+  if (subject.kind === 'session') return { scope: sessionScope(subject.sessionId), pick: (view) => sessionRow(view, subject.sessionId) }
   return null
 }
 

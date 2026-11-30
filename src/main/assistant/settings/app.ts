@@ -1,18 +1,15 @@
 // Settings → Assistant in the running app (worfy-assistant ticket 15): the view of panel.ts over the app's duties, the
 // scheduler of checks, the usage ledger and the Limits, and what the section changes there. After a change the section of
 // the rail is told (AssistantWindow.changed): the window asks the view again on each `assistant.changed`.
-import { withLedgerShare } from '../../../shared/assistant/budget'
 import type { CheckKind } from '../../../shared/assistant/schedule/settings'
 import type { AssistantSettingsView, CheckNowRefusal } from '../../../shared/assistant/settings-view'
 import type { DutyChoice } from '../duties/duties'
-import { appLimits } from '../../agent/limits'
 import { projectStore } from '../../projects/store'
-import { lastCalibration } from '../../usage/last-calibration'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
 import { checkScheduler } from '../schedule/app'
 import { appAssistant } from '../session/app'
-import { appAssistantWindow } from '../window/app'
+import { appAssistantWindow, assistantShares } from '../window/app'
 import { assistantSettingsView, checkDutyProjects } from './panel'
 
 /** What Settings → Assistant reads and changes in main; the IPC handlers (src/main/ipc/assistant.ts) call it. */
@@ -41,7 +38,7 @@ export function appAssistantSettings(): AssistantSettingsPanel {
         projects: () => projectStore().list(),
         checks: checkScheduler(),
         usage: () => ledger.summary(),
-        shares: () => withLedgerShare(ledger.limitsShare(appLimits().snapshot()), lastCalibration(), ledger.snapshot().calls),
+        shares: assistantShares,
         wakesToday: () => ledger.automaticWakesToday(),
       })
     },

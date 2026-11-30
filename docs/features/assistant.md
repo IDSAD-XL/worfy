@@ -450,7 +450,8 @@ hooks](skills-agents-and-hooks.md)). The Assistant runs on Claude Code only, not
 **The estimate.** worfy sees only how much of a Limits window is used, never one call's part. The 7-day window's share
 comes from the Limits ledger once it has an estimate ([Transcripts and usage](transcripts-and-usage.md), "The share of the
 week on the Canvas"): the ledger's share of the week per API dollar, counted by every response of this Machine — the
-terminal's too — times the Assistant's calls since the window began. The section's tooltip and Settings → Assistant say
+terminal's too — times the Assistant's calls from the window's start up to now, so it grows with each call, and never
+above the window's own share. The section's tooltip and Settings → Assistant say
 "by the Limits ledger". Until the ledger has an estimate, and for the 5-hour window, the share is worked out from the
 Assistant's own cost. worfy notes the cost of every
 call of the Assistant and estimates its share as the window's use times the Assistant's part of the cost of all turns

@@ -11,7 +11,7 @@ import { invoke } from '../ipc'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { showToast } from '../toast/toasts'
-import { apiDollars, permissionLabel } from './format'
+import { apiDollars, permissionLabel, shareHeading } from './format'
 import { codexDefaultEffort, headerEffort, headerModel, useCodexModels } from './header-facts'
 import { promptHistory } from './history'
 import { ExternalSessionPanel } from './ExternalSessionPanel'
@@ -168,7 +168,7 @@ function SessionShare({ projectId, sessionId, vendor, cost }: { projectId: strin
   const words = limitsWords(row, calibration, { claude, ...(claude && cost !== undefined ? { dollars: cost } : {}) })
   const lines = words?.lines ?? ['No response of this Session counted yet', ...(claude && cost !== undefined ? [apiDollars(cost)] : [])]
   return (
-    <span className="w-session__fact" title={['This Session’s share of the week', ...lines].join('\n')}>
+    <span className="w-session__fact" title={[shareHeading(claude), ...lines].join('\n')}>
       <span className="w-session__fact-label">Week</span>
       <span className="w-mono w-session__cost" data-testid="session-cost" data-share={words?.share ? 'true' : undefined}>
         {words?.amount ?? '—'}

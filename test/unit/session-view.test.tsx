@@ -785,6 +785,13 @@ describe('the field «Week» in the header (worfy-limits-ledger ticket 10)', () 
     await vi.waitFor(() => expect(screen.getByTestId('session-cost').textContent).toBe('900K tokens'))
     expect(screen.getByTestId('session-cost').parentElement!.title).not.toMatch(/≈|\$|API-equivalent/u)
   })
+
+  it('a Codex Session the ledger has not counted yet: no dollars and no share of the week, whatever its cost', async () => {
+    await mountWith(ledgerView('alpha', {}), { sessionId: 'thr-2', vendor: 'codex', costUsd: 0.0125 })
+    await vi.waitFor(() => expect(screen.getByTestId('session-cost').parentElement!.title).toBe('This Session’s tokens\nNo response of this Session counted yet'))
+    expect(screen.getByTestId('session-cost').textContent).toBe('—')
+    expect(screen.getByTestId('session-cost').parentElement!.title).not.toMatch(/\$|of the week/u)
+  })
 })
 
 describe('SessionPanel', () => {

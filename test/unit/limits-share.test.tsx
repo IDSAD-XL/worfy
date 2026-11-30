@@ -2,11 +2,13 @@
 // worfy-limits-ledger ticket 10) and its words (limits-share.ts), over a stand-in of `ledger.read`: a share with «≈»
 // for Claude work with an estimate, tokens without one, and tokens only — never a share, «≈0%» or dollars — for Codex
 // work, which weighs nothing in Claude's window.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { ReactFlowProvider } from '@xyflow/react'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { LedgerScope, LedgerView } from '../../src/shared/ipc/ledger'
-import type { Ticket } from '../../src/shared/workflow/types'
+import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import LimitsShare, { order } from '../../src/renderer/canvas/badges/LimitsShare'
 import { chipText, detailLines, limitsLinesOf, limitsPeriod, limitsWords, resetLimits, LIMITS_DAYS } from '../../src/renderer/canvas/badges/limits-share'
 import { ledgerRow, ledgerView, NO_ESTIMATE, WITH_ESTIMATE } from './ledger-view'
@@ -27,6 +29,9 @@ beforeEach(() => {
   details = new Map()
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: { projectId: string; scope: LedgerScope }) => {
+      // The Epic source's own reads (sources/epics.ts): this Project and its Tickets.
+      if (channel === 'projects.list') return Promise.resolve({ ok: true, value: { projects: [{ id: PROJECT, name: 'alpha', path: '/repo' }], activeId: PROJECT, revision: 1 } })
+      if (channel === 'workflow.open') return Promise.resolve({ ok: true, value: { root: '/repo', epics: [], tickets: [ticket(1), ticket(2)], error: null, branchErrors: [] } satisfies WorkflowModel })
       if (channel !== 'ledger.read') return Promise.resolve({ ok: false, error: `no ${channel}` })
       asked.push({ scope: input.scope })
       if (input.scope.kind === 'period') return Promise.resolve({ ok: true, value: snapshot })
@@ -191,6 +196,20 @@ describe('LimitsShare on a Ticket card and a Session Node', () => {
     await shown()
     expect(screen.getByTestId('limits-share').title).toContain('Codex: 2.0M tokens, no share of Claude’s week')
     expect(screen.getByTestId('limits-share').title).not.toMatch(/≈|\$/u)
+  })
+
+  it('the Epic source gives the card of a Ticket the snapshot has tokens for the line of the chip; the others keep their height', async () => {
+    snapshot = ledgerView(PROJECT, { tickets: [ledgerRow('demo/01', 4_200_000, 0.2, 0.91)] })
+    const { default: source } = await import('../../src/renderer/canvas/sources/epics')
+    const { cardHeights, epicColumns } = await import('../../src/renderer/canvas/epic-layout')
+    const { LIMITS_LINE } = await import('../../src/renderer/canvas/ticket-card')
+    const wrapper = ({ children }: { children: ReactNode }) => <ReactFlowProvider>{children}</ReactFlowProvider>
+    const context = { projectId: PROJECT, layout: { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } } } as Parameters<typeof source.useNodes>[0]
+    const { result } = renderHook(() => source.useNodes(context), { wrapper })
+    const heightOf = (num: number) => result.current.find((node) => node.type === 'ticket' && node.id.endsWith(`/${num}`))?.height
+    const plain = cardHeights([ticket(1), ticket(2)], epicColumns([ticket(1), ticket(2)]))
+    await waitFor(() => expect(heightOf(1)).toBe(plain.get(1)! + LIMITS_LINE))
+    expect(heightOf(2)).toBe(plain.get(2))
   })
 
   it('draws nothing on an Epic', async () => {

@@ -234,16 +234,17 @@ export function limitsShare(ledger: UsageLedger, windows: Readonly<Record<string
 
 /**
  * The shares with the 7-day window's by the Limits ledger (method `ledger`) when its calibration has an estimate of the
- * same window: `k` times the Assistant's calls from the window start to the moment the window's share was read, as the
- * calibration counts them. Without an estimate, or for another window, the `cost-share` estimate stays.
+ * same window: `k` — the window's rate per API dollar, as the calibration found it — times the Assistant's calls from
+ * the window start up to `now`. So the share grows with each call made after the calibration was read, as `cost-share`
+ * did, and never goes above the window's own share. Without an estimate, or for another window, `cost-share` stays.
  */
-export function withLedgerShare(shares: readonly LimitsShareEstimate[], calibration: ShareEstimate | NoShareEstimate | null, calls: UsageLedger['calls']): LimitsShareEstimate[] {
+export function withLedgerShare(shares: readonly LimitsShareEstimate[], calibration: ShareEstimate | NoShareEstimate | null, calls: UsageLedger['calls'], now: number): LimitsShareEstimate[] {
   if (calibration === null || !calibration.estimate) return [...shares]
-  const { since, until } = calibration
+  const { since } = calibration
   return shares.map((share) => {
     if (share.window !== 'seven_day' || share.since !== since) return share
-    const found = shareOf(calibration, windowWeight({ since, until }, [], calls))
-    return found === null ? share : { ...share, method: 'ledger', share: found.share }
+    const found = shareOf(calibration, windowWeight({ since, until: now }, [], calls))
+    return found === null ? share : { ...share, method: 'ledger', share: Math.min(found.share, share.utilization) }
   })
 }
 

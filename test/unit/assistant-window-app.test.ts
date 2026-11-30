@@ -8,8 +8,9 @@ import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Assistant, AssistantRun } from '../../src/main/assistant/session/runner'
 import type { AssistantWake } from '../../src/main/assistant/wake/planner'
+import type { LimitsState } from '../../src/shared/agent/limits'
 
-const app = vi.hoisted(() => ({ assistant: null as Assistant | null, runs: new Set<(run: AssistantRun) => void>() }))
+const app = vi.hoisted(() => ({ assistant: null as Assistant | null, runs: new Set<(run: AssistantRun) => void>(), limits: { windows: {} } as LimitsState }))
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-assistant-window-app-'))
 vi.stubEnv('WORFY_DATA_DIR', temp)
@@ -21,6 +22,9 @@ vi.mock('../../src/main/assistant/session/app', () => ({
     return () => void app.runs.delete(listener)
   },
 }))
+
+// The Limits the app reads: a stand-in, so no status line file is followed.
+vi.mock('../../src/main/agent/limits', async (original) => ({ ...(await original<typeof import('../../src/main/agent/limits')>()), appLimits: () => ({ snapshot: () => app.limits }) }))
 
 const { composeAssistant } = await import('../../src/main/assistant/session/runner')
 const { appAssistantWindow, followAssistantRuns } = await import('../../src/main/assistant/window/app')
@@ -92,5 +96,26 @@ describe("the texts of the Assistant's wakes in the app", () => {
     expect(app.runs.size).toBe(0)
     const saved = JSON.parse(readFileSync(join(temp, 'assistant', 'window.json'), 'utf8')) as { conversation: { reason: string; text: string }[] }
     expect(saved.conversation.at(-1)).toMatchObject({ reason: 'morning', text: 'Good morning. Nothing stopped.' })
+  })
+})
+
+describe("the Assistant's share of the week in the app (worfy-limits-ledger ticket 10, Q8 (a))", () => {
+  it('the section and Settings → Assistant take it from the last calibration of the Limits ledger, counting the calls since', async () => {
+    const { noteCalibration } = await import('../../src/main/usage/last-calibration')
+    const { appAssistantUsage } = await import('../../src/main/assistant/budget/ledger')
+    const { appAssistantSettings } = await import('../../src/main/assistant/settings/app')
+    const now = Date.now()
+    const resetsAt = Math.floor(now / 1000) + 3 * 24 * 3600
+    const since = resetsAt * 1000 - 7 * 24 * 3600_000
+    app.limits = { windows: { seven_day: { utilization: 0.4, resetsAt, status: null, receivedAt: now, source: 'sdk' } } }
+    const call = { kind: 'conversation' as const, source: null, wakeId: null, model: 'claude-sonnet-5', usage: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 } }
+    appAssistantUsage().noteCall({ ...call, costUsd: 1 })
+    // Before any calibration: cost-share, the Assistant's part of the cost worfy saw — all of it here.
+    expect(appAssistantWindow().view().usage).toMatchObject({ sevenDay: 40, sevenDayMethod: 'cost-share' })
+    // k = 0.05 of the week per API dollar, read when the Assistant had spent $1; $2 more since.
+    noteCalibration({ estimate: true, utilization: 0.4, since, until: now - 60_000, weight: 8, k: 0.05, low: 0.049, high: 0.051, unreadable: 0 })
+    appAssistantUsage().noteCall({ ...call, costUsd: 2 })
+    expect(appAssistantWindow().view().usage).toMatchObject({ sevenDay: 15, sevenDayMethod: 'ledger' })
+    expect(appAssistantSettings().view().usage.shares).toEqual([{ window: 'seven_day', utilization: 40, share: 15, method: 'ledger' }])
   })
 })

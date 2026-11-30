@@ -2,7 +2,7 @@
 // the Orchestrator: asked for once with `orchestrator.view`, then followed on
 // `orchestrator.changed`. The answer and a later event can arrive in either order; the bridge is
 // a fake whose answer the test releases by hand.
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
@@ -104,7 +104,8 @@ describe('OrchestratorNode', () => {
       await Promise.resolve()
     })
     const cost = screen.getByTestId('orchestrator-cost')
-    expect(cost.textContent).toBe('≈15%')
+    // The chip of a Session Node: the share and the cache-read share.
+    expect(cost.textContent).toBe('≈15% · 95% cached')
     expect(cost.dataset.share).toBe('true')
     expect(cost.title).toContain('≈15% of the week: an estimate from tokens at this window’s rate (week at 30%)')
     expect(cost.title).toContain('$0.0125 API-equivalent')
@@ -115,6 +116,46 @@ describe('OrchestratorNode', () => {
     expect(ledgerAsked).toBeGreaterThan(before)
   })
 
+  it('on hover, the tooltip adds the Session’s rounds, roles, models and cache losses, as the chip of a Session Node does', async () => {
+    ledger = ledgerView('alpha-0000000a', { sessions: [ledgerRow('sdk-1', 3_000_000, 1, 0.95)] })
+    await mount()
+    await act(async () => answer({ view: view(1, { sessionId: 'sdk-1' }) }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.getByTestId('orchestrator-cost').title).not.toContain('Roles:')
+    // The Session's own ledger: the same stand-in answers every read, so its rows are set before the hover.
+    ledger = ledgerView('alpha-0000000a', {
+      sessions: [ledgerRow('sdk-1', 3_000_000, 1, 0.95)],
+      rounds: [ledgerRow('first', 10, 1, 0.9, 'First pass')],
+      roles: [ledgerRow('orchestrator', 10, 1, 0.9, 'orchestrator')],
+      losses: [{ cause: 'idle', losses: 1, tokens: 10_000, cost: 0.1 }],
+    })
+    const before = ledgerAsked
+    fireEvent.pointerEnter(screen.getByTestId('orchestrator-cost'))
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(ledgerAsked).toBe(before + 1)
+    const title = screen.getByTestId('orchestrator-cost').title
+    expect(title).toContain('First pass ≈15%')
+    expect(title).toContain('Roles: orchestrator ≈15%')
+    expect(title).toContain('Cache losses: 1 (pause > cache life 1) · ≈1.5% of the week')
+  })
+
+  it('a Codex Orchestrator the ledger has not counted yet: no dollars and no share of the week in its tooltip', async () => {
+    await mount()
+    await act(async () => answer({ view: view(1, { sessionId: 'thr-2', vendor: 'codex', costUsd: 0.0125 }) }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const cost = screen.getByTestId('orchestrator-cost')
+    expect(cost.textContent).toBe('—')
+    expect(cost.title).toBe('This Session’s tokens\nNo response of this Session counted yet')
+    expect(cost.title).not.toMatch(/\$|of the week/u)
+  })
+
   it('shows the tokens without an estimate', async () => {
     ledger = ledgerView('alpha-0000000a', { sessions: [ledgerRow('sdk-1', 42_000, 0.5)], calibration: NO_ESTIMATE })
     await mount()
@@ -122,7 +163,7 @@ describe('OrchestratorNode', () => {
     await act(async () => {
       await Promise.resolve()
     })
-    expect(screen.getByTestId('orchestrator-cost').textContent).toBe('42K tokens')
+    expect(screen.getByTestId('orchestrator-cost').textContent).toBe('42K tokens · 90% cached')
     expect(screen.getByTestId('orchestrator-cost').title).toContain('No share of the week yet: the week is at 2%')
   })
 
@@ -134,7 +175,7 @@ describe('OrchestratorNode', () => {
       await Promise.resolve()
     })
     const cost = screen.getByTestId('orchestrator-cost')
-    expect(cost.textContent).toBe('2.5M tokens')
+    expect(cost.textContent).toBe('2.5M tokens · 70% cached')
     expect(cost.title).not.toMatch(/≈|\$|API-equivalent/u)
   })
 
