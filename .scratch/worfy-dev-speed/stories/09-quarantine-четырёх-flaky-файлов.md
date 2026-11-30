@@ -154,3 +154,55 @@ test/contract/e2e-end-app.test.ts test/unit/quarantine.test.ts test/unit/e2e-*.t
    - Ответ: test падал примерно раз на 100 job-ов, так что один зелёный run ничего не различает. Доказательство —
      14 дней push run-ов на `main` без падений.
    - Строки: `test/e2e/autopilot-faults.spec.ts:58-65`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none
+> Noted: [low] test/e2e/end-app.ts:36-37 — the comment's reason for declining the Windows finding is wrong: in playwright-core 1.63.0 the exit of the launched process (cmd.exe on Windows) disposes only the ElectronApplication dispatcher (coreBundle.js:44302, :55563-55566); the context and page dispatchers are children of the scope (:55557, :54205) and survive, and the CDP socket stays open while Electron lives — so on Windows a screenshot of a still-live window is skipped; the same claim is in the ticket summary (:225-228) and the Code story (:54); [low] the call in close() (test/e2e/helpers.ts:386) ignoring artifactsToSave turns no test red — the link is checked by reading only.
+> Dismissed: none
+> Round-1 med fixed: the decision is the pure function artifactsToSave (test/e2e/end-app.ts:37); close() uses its answer for both the screenshot and tracing.stop; 7/7 mutants of the function turn test/contract/e2e-end-app.test.ts red; the delta adds no other defect.
+> Review depth: high — narrow round 2, one reviewer
+> Review tokens: 69259
+>
+> After the round: head 97efde78b only rewrites the comment at test/e2e/end-app.ts:24-39, the ticket summary and the Code story to state the Windows trade-off honestly (checked by the Orchestrator: no code line changed between 4d070b590 and 97efde78b).
+
+Code: `test/e2e/end-app.ts:36-37` · key lines: 36
+
+```ts
+ * missed it), its window may still be live and Playwright's context still open, but no screenshot of it is taken:
+ * the exit of the started process decides for both. The trace is gone there as well (the artifacts folder goes with
+```
+
+Code: `test/e2e/helpers.ts:386-386` · key lines: 386
+
+```ts
+        await saveArtifacts(app, save.screenshot ? window : null, save.stopTracing)
+```
+
+Code: `test/e2e/end-app.ts:37-37` · key lines: 37
+
+```ts
+ * the exit of the started process decides for both. The trace is gone there as well (the artifacts folder goes with
+```
+
+Code: `test/e2e/end-app.ts:24-39` · key lines: 24
+
+```ts
+/**
+ * What close() saves, from the state of the launch. `windowGone`: the caller says the window is gone. `exited`:
+ * hasExited of the process Playwright started. `tracing`: the launch started a trace.
+ *
+ * An app whose process has exited (the test killed it, or it ended by itself) leaves nothing to save. Playwright
+ * removes the launch's artifacts folder, the live trace in it, as that process closes; on macOS and Linux that
+ * process is the app, so its window is gone too. Stopping the trace then raced the removal: Playwright's zip of the
+ * trace failed on a file the removal had just taken, before anything waited on that zip, and the Playwright worker
+ * counts such an unhandled rejection as the test's failure and runs afterEach at once, while the test body still
+ * runs. autopilot-faults.spec.ts lost its scratch folder, the run journal in it, that way (worfy-dev-speed 09).
+ *
+ * The trade-off on Windows: the started process is cmd.exe over the app. If Electron outlives cmd.exe (a kill that
+ * missed it), its window may still be live and Playwright's context still open, but no screenshot of it is taken:
+ * the exit of the started process decides for both. The trace is gone there as well (the artifacts folder goes with
+ * cmd.exe), and such an app is reported by the kill's own check (endApp), not by a screenshot.
+ */
+```
