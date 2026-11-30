@@ -19,8 +19,14 @@
 //   with no other turn noted it is the whole window. Other turns are kept by the hour, so both sides
 //   are counted from the start of the hour the window began in: up to an hour of turns from before
 //   the window, the Assistant's and the others' alike.
+// - Method `ledger` (worfy-limits-ledger ticket 10; owner's decision 2026-11-28, Q8 (a)): the share of the 7-day window
+//   the Limits ledger gives the Assistant's calls — `k` of its calibration by every response of this Machine
+//   (share-estimate.mjs) times the Assistant's cost since the window began (withLedgerShare). The ledger sees the
+//   terminal too, so it divides the window among more turns than `cost-share` does; `cost-share` stays while the ledger
+//   has no estimate, and for the windows the ledger does not calibrate.
 import { z } from 'zod'
 import { claudeWindowMinutes } from '../agent/limits'
+import { shareOf, windowWeight, type NoShareEstimate, type ShareEstimate } from '../usage/share-estimate.mjs'
 
 /** Automatic wakes of the Assistant a local day allows by default; the user's own calls are not counted. */
 export const ASSISTANT_DAILY_WAKE_LIMIT = 20
@@ -115,11 +121,15 @@ export interface UsageSummary {
   week: UsagePeriod
 }
 
+/** How the Assistant's share of a window was found: from its own cost, or by the Limits ledger. */
+export const LIMITS_SHARE_METHODS = ['cost-share', 'ledger'] as const
+export type LimitsShareMethod = (typeof LIMITS_SHARE_METHODS)[number]
+
 export interface LimitsShareEstimate {
   window: string
   /** Always true: the share of one caller is never known, see the method. */
   estimate: true
-  method: 'cost-share'
+  method: LimitsShareMethod
   /** The share of the whole window, 0..1, as the Limits give it. */
   utilization: number
   /** The Assistant's estimated part of it, 0..utilization. */
@@ -220,6 +230,21 @@ export function limitsShare(ledger: UsageLedger, windows: Readonly<Record<string
     out.push({ window, estimate: true, method: 'cost-share', utilization: state.utilization, share: all > 0 ? (state.utilization * assistant) / all : 0, since })
   }
   return out
+}
+
+/**
+ * The shares with the 7-day window's by the Limits ledger (method `ledger`) when its calibration has an estimate of the
+ * same window: `k` times the Assistant's calls from the window start to the moment the window's share was read, as the
+ * calibration counts them. Without an estimate, or for another window, the `cost-share` estimate stays.
+ */
+export function withLedgerShare(shares: readonly LimitsShareEstimate[], calibration: ShareEstimate | NoShareEstimate | null, calls: UsageLedger['calls']): LimitsShareEstimate[] {
+  if (calibration === null || !calibration.estimate) return [...shares]
+  const { since, until } = calibration
+  return shares.map((share) => {
+    if (share.window !== 'seven_day' || share.since !== since) return share
+    const found = shareOf(calibration, windowWeight({ since, until }, [], calls))
+    return found === null ? share : { ...share, method: 'ledger', share: found.share }
+  })
 }
 
 /** The ledger without what is older than USAGE_KEEP_MS at `now`. */

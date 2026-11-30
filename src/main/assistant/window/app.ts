@@ -8,6 +8,7 @@
 //
 // The conversation reaches the Assistant's Session of ticket 10 (src/main/assistant/session/app.ts, appAssistant) while
 // it runs: the switch of Settings → Assistant (ticket 15) starts it; while it is off a message is refused with ASSISTANT_OFF.
+import { withLedgerShare } from '../../../shared/assistant/budget'
 import { workHoursOf } from '../../../shared/assistant/schedule/settings'
 import { systemNoticesOf } from '../../../shared/assistant/settings'
 import { assistantReveal, assistantWaiting } from '../../../shared/ipc/assistant'
@@ -23,6 +24,7 @@ import { electronWindowNoteDeps, openNote } from '../../notify'
 import { projectStore } from '../../projects/store'
 import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
+import { lastCalibration } from '../../usage/last-calibration'
 import { actionJournalFile, actionJournalPath } from '../actions/journal'
 import { appAssistantUsage } from '../budget/ledger'
 import { appAttentionCore } from '../core/app'
@@ -86,7 +88,7 @@ export function appAssistantWindow(): AssistantWindow {
     usage: () => {
       const ledger = appAssistantUsage()
       const summary = ledger.summary()
-      return { today: summary.day.total.tokens, week: summary.week.total.tokens, shares: ledger.limitsShare(appLimits().snapshot()) }
+      return { today: summary.day.total.tokens, week: summary.week.total.tokens, shares: withLedgerShare(ledger.limitsShare(appLimits().snapshot()), lastCalibration(), ledger.snapshot().calls) }
     },
     workHours: () => workHoursOf(appSettingsStore().get()),
     // A card «before → after» reads the settings and the duties as they are, and its Apply (ticket 15) and Undo (ticket

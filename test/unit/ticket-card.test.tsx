@@ -14,7 +14,7 @@ import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import TicketNode, { defaultHeight, defaultWidth } from '../../src/renderer/canvas/nodes/TicketNode'
 import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 import { buildEpicNodes } from '../../src/renderer/canvas/sources/epics'
-import { ACTIONS_LINE, cardHeight, charEm, checkRowsHeight, CONTENT_WIDTH, REVIEW_LINE, showsChanges, SIDE_EFFECTS_LINE, textLines, TICKET_MIN_HEIGHT, TICKET_WIDTH, type CardInput } from '../../src/renderer/canvas/ticket-card'
+import { ACTIONS_LINE, cardHeight, charEm, checkRowsHeight, CONTENT_WIDTH, LIMITS_LINE, REVIEW_LINE, showsChanges, SIDE_EFFECTS_LINE, textLines, TICKET_MIN_HEIGHT, TICKET_WIDTH, type CardInput } from '../../src/renderer/canvas/ticket-card'
 import { takeMarks } from '../../src/renderer/autopilot/unknown-side-effects'
 
 // The badges and actions are their own tests' business: none here.
@@ -388,5 +388,35 @@ describe('the mark of Unknown side effects (worfy-continuity ticket 07)', () => 
     expect(height(1) - height(3)).toBe(SIDE_EFFECTS_LINE)
     expect(cardHeight({ ...base, state: 'work', sideEffects: true }) - cardHeight({ ...base, state: 'work' })).toBe(SIDE_EFFECTS_LINE)
     expect(cardHeight({ ...base, state: 'done', sideEffects: true })).toBe(cardHeight({ ...base, state: 'done' }))
+  })
+})
+
+describe('the line of the share of the week (worfy-limits-ledger ticket 10)', () => {
+  it('a card the ledger has tokens for is LIMITS_LINE taller, 2 px and the 16 px chip; the others keep their height', () => {
+    expect(LIMITS_LINE).toBe(18)
+    expect(cardHeight({ ...base, limits: true }) - cardHeight(base)).toBe(LIMITS_LINE)
+    expect(cardHeight({ ...base, limits: false })).toBe(TICKET_MIN_HEIGHT)
+  })
+
+  it("the layout gives the line only to a card the ledger's snapshot names", () => {
+    snapshot = { root: ROOT, pipeline: PIPELINE, tickets: [], error: null }
+    repoNames = ['repo']
+    bridge()
+    const model: WorkflowModel = { root: ROOT, epics: [{ epic: 'demo', hasSpec: true, hasMap: false, title: 'Demo' }], tickets: [ticket(1, { title: 'Short' }), ticket(2, { title: 'Short' })], error: null, branchErrors: [] }
+    const nodes = buildEpicNodes(`p-card-${(project += 1)}`, ROOT, model, { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } }, {}, [], {}, { limits: { 'demo/1': true } })
+    expect(nodes.filter((node) => node.type === 'ticket').map((node) => node.height)).toEqual([TICKET_MIN_HEIGHT + LIMITS_LINE, TICKET_MIN_HEIGHT])
+  })
+
+  it('the chip stands out of the row of badges and actions, at the bottom of the room the slots get only while they hold it', () => {
+    const rules = rulesFor(css('canvas/badges/limits-share.css'), ['.w-limits-share'])
+    const slots = rules.find((rule) => rule.selector === '.w-ticket__slots:has(.w-limits-share)')!.body
+    expect(slots).toMatch(/position:\s*relative/u)
+    expect(slots).toMatch(new RegExp(`padding-bottom:\\s*${LIMITS_LINE}px`, 'u'))
+    const chip = rules.find((rule) => rule.selector === '.w-ticket__slots .w-limits-share')!.body
+    expect(chip).toMatch(/position:\s*absolute/u)
+    expect(chip).toMatch(/bottom:\s*0/u)
+    const own = rules.find((rule) => rule.selector === '.w-limits-share')!.body
+    expect(own).toMatch(/height:\s*16px/u)
+    expect(own).toMatch(/white-space:\s*nowrap/u)
   })
 })

@@ -1,5 +1,6 @@
 // How a Session's facts read on screen; shared by the Session view and the Orchestrator Node.
 import type { SessionState } from '../../shared/agent/events'
+import { sharePercent, shareUnits } from '../../shared/autopilot/share-percent'
 import type { AnimatedNumberProps } from '../theme/AnimatedNumber'
 import type { Status } from '../theme/primitives'
 
@@ -37,6 +38,37 @@ export function quietMinutes(quietSince: number, now: number): number {
 export function costNumber(usd: number): AnimatedNumberProps {
   const decimals = usd !== 0 && usd < 1 ? 4 : 2
   return { value: Number(usd.toFixed(decimals)), prefix: '$', format: { minimumFractionDigits: decimals, maximumFractionDigits: decimals } }
+}
+
+/**
+ * API dollars as a tooltip writes them, by the rule of costNumber: `$0.0125 API-equivalent`. The price of the tokens
+ * at the API's rates, never what the subscription charged (worfy-limits-ledger, owner's decision 2026-11-28, Q2).
+ */
+export function apiDollars(usd: number): string {
+  return `$${usd.toFixed(usd !== 0 && usd < 1 ? 4 : 2)} API-equivalent`
+}
+
+/**
+ * A share of the week as an estimate (worfy-limits-ledger): `≈5.1%` under 10 % and `≈15%` above, `whole` in whole
+ * percents (`≈22%`); `≈<0.1%` (`≈<1%`) above nothing, `≈−2%` below nothing. Rounded half up from whole millionths, by
+ * the rule of share-percent.ts.
+ */
+export function approxShare(share: number, whole = false): string {
+  const size = Math.abs(share)
+  const sign = share < 0 ? '−' : ''
+  if (shareUnits(size) === 0) return '≈0%'
+  const percent = sharePercent(size)
+  if (whole || percent >= 10) return percent === 0 ? `≈${sign}<1%` : `≈${sign}${percent}%`
+  // Tenths of a percent: a thousand millionths each, half up.
+  const tenths = Math.floor((shareUnits(size) + 500) / 1000)
+  return tenths === 0 ? `≈${sign}<0.1%` : `≈${sign}${(tenths / 10).toFixed(1)}%`
+}
+
+/** Tokens in short: `850`, `12K`, `4.2M`. */
+export function tokensShort(tokens: number): string {
+  if (tokens < 1000) return String(Math.round(tokens))
+  if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}K`
+  return `${(tokens / 1_000_000).toFixed(1)}M`
 }
 
 /** Claude Code's permission modes, as the Session header names them. */

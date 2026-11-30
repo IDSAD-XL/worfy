@@ -1,7 +1,8 @@
 # 10: Chip-ы доли и доля недели вместо Cost
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T15:06Z
+Branch: worfy-limits-ledger/10
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение», «Где это видно», 3; «Экран» (карточка Ticket-а); «Решения по
 реализации» («Chip», «Cost → доля недели», «Assistant»); «Риски» («Высота карточки Ticket-а», «Две оценки доли

@@ -5,6 +5,7 @@
 // (src/main/assistant/window/view.ts) from the attention core, the duties, the proposals, the journal of actions and the
 // usage ledger; the window draws it (src/renderer/assistant/) and changes nothing itself: every click goes back to main.
 import { z } from 'zod'
+import { LIMITS_SHARE_METHODS } from './budget'
 import { attentionSourceSchema, attentionStateSchema, attentionSubjectSchema, isUrgentStop, type AttentionItem } from './attention'
 import { offerViewSchema } from './intro'
 import { linkedMachineWaitsSchema } from './linked'
@@ -175,6 +176,11 @@ export const usageViewSchema = z.object({
   /** Percent of the window, 0..100; null when the window is not known. */
   fiveHour: z.number().nonnegative().nullable(),
   sevenDay: z.number().nonnegative().nullable(),
+  /**
+   * How `sevenDay` was found (worfy-limits-ledger ticket 10, Q8 (a)): by the Limits ledger, or from the Assistant's own
+   * cost while the ledger has no estimate; null without a share. Absent in a view of a build before that ticket.
+   */
+  sevenDayMethod: z.enum(LIMITS_SHARE_METHODS).nullable().optional(),
   estimate: z.literal(true),
 })
 export type UsageView = z.output<typeof usageViewSchema>

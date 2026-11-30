@@ -215,6 +215,26 @@ any data arrives it says "no data yet". A window without data says "no data".
 - **Narrow window:** up to 1100 px wide, each bar shows its value alone, with no "Limits" heading, label or reset time. The
   value's tooltip names the rest: `5-hour: 62% · resets 14:20`, with `· as of 13:05` for old data.
 
+#### The share of the week on the Canvas
+
+The Limits ledger counts what the work of this Machine took of the 7-day window: the tokens of each model response,
+weighed by the API's prices and turned into a share of the week by the current window's rate. Run history shows it in
+full ([Flight Recorder](flight-recorder.md), "Where the Limits went"). On the Canvas it is a figure of the last 28 days:
+
+- **The chip on a Ticket card and on a Session Node:** `≈3% · 91% cached`. It stands on a line of its own at the bottom of
+  the card, and the card is one line taller, only while the ledger has tokens for that Ticket. The tooltip gives the
+  share and the window it is counted at (`week at 30%`), the tokens and the share of the context read from the prompt
+  cache, and the API dollars, marked `API-equivalent`. When the pointer comes to the chip, the tooltip adds the first
+  pass and the rework, the roles, the models and the cache losses of that Ticket or Session. An Epic frame has no chip.
+- **The Orchestrator Node** shows `≈15%` where its dollars were, with the Session's dollars in the tooltip.
+- **Without an estimate** — the window's share is unknown, or under 5 % just after a reset — the chip and the Node show
+  the tokens (`42K tokens`) and the tooltip says why.
+- **Codex work** has tokens and the cache-read share only: its responses weigh nothing in Claude's window, so it never
+  shows a share of the week or dollars.
+
+The figures are read again every two minutes while the window has focus, and on the Orchestrator at the end of each turn.
+The Session view's header shows the same share in its field **Week** ([Sessions](sessions.md)).
+
 ### How it works
 
 - **Three sources.** The SDK's `rate_limit_event` from any Session. The `rate_limits` that Claude Code passes to the status line
@@ -258,6 +278,8 @@ event that says the data folder is gone: Windows would send such events without 
 | The script behind the status line | `scripts/statusline-bridge.sh`, `scripts/statusline-bridge.mjs` |
 | Handlers, channels | `src/main/ipc/limits.ts`, `src/shared/ipc/limits.ts` |
 | The bars | `src/renderer/shell/toolbar/LimitsMeter.tsx`, `src/renderer/limits/LimitBar.tsx`, `src/renderer/limits/useLimits.ts` |
+| The share of the week on the Canvas: the snapshot of the ledger, its words, the chip and the room on the card | `src/renderer/canvas/badges/limits-share.ts`, `src/renderer/canvas/badges/LimitsShare.tsx`, `src/renderer/canvas/badges/limits-share.css`, `src/renderer/canvas/ticket-card.ts` |
+| The ledger it reads | `src/main/usage/service.ts`, `src/shared/ipc/ledger.ts` |
 
 **Data flow.** Each source gives per-window updates to `LimitsTracker`, which merges them, saves the state and tells subscribers.
 Codex's windows go to the same tracker as a list per Vendor. A window opens `limits.open`, then receives `limits.changed` with the
@@ -266,4 +288,6 @@ stale without a new value.
 
 **Main tests.** `test/unit/limits.test.ts`, `test/unit/limits-usage.test.ts`, `test/contract/limits.test.ts`,
 `test/contract/limits-watch-root.test.ts`, `test/unit/limits-meter.test.tsx`, `test/contract/codex-session-limits.test.ts`,
-`test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`.
+`test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`; the share of the week on the Canvas:
+`test/unit/limits-share.test.tsx`, `test/unit/ticket-card.test.tsx`, `test/unit/orchestrator-node.test.tsx`,
+`test/e2e/limits-share.spec.ts`.

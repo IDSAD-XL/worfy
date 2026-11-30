@@ -1,12 +1,13 @@
-import { Fragment, useState, type CSSProperties } from 'react'
-import type { ORCHESTRATOR_HEIGHT, ORCHESTRATOR_KIND, ORCHESTRATOR_WIDTH } from '../../../shared/ipc/orchestrator'
+import { Fragment, useEffect, useState, type CSSProperties } from 'react'
+import { readOrchestratorData, type ORCHESTRATOR_HEIGHT, type ORCHESTRATOR_KIND, type ORCHESTRATOR_WIDTH, type OrchestratorView } from '../../../shared/ipc/orchestrator'
+import { UNNAMED_VENDOR } from '../../../shared/vendors/vendor'
 import { invoke } from '../../ipc'
 import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
 import { openSession } from '../../session/navigation'
-import { costNumber, STATE_CHIPS } from '../../session/format'
-import { AnimatedNumber } from '../../theme/AnimatedNumber'
+import { apiDollars, STATE_CHIPS } from '../../session/format'
 import { StatusChip } from '../../theme/primitives'
+import { limitsWords, refreshLimits, useSessionLimits } from '../badges/limits-share'
 import { KIND, type NodeKindColour } from '../kind-colours'
 import { KindBand, KindIcon } from '../kind-icons'
 import { NodeResizeClamp } from '../NodeResizeClamp'
@@ -17,7 +18,7 @@ import { useOrchestratorView } from './orchestrator-view'
 
 // The Orchestrator: the Project's main Session (CONTEXT.md, "Orchestrator"), collapsed to a Node.
 // main creates it locked (it can be moved and resized, not removed). What it shows — state, model,
-// cost and the last status block of the Session's answers, verbatim — is main's view of the
+// the share of the week and the last status block of the Session's answers, verbatim — is main's view of the
 // Orchestrator (src/main/agent/orchestrator.ts), asked for once and then followed on
 // `orchestrator.changed` (orchestrator-view.ts). A double click opens the Session view on its
 // Session (src/renderer/session/SessionView.tsx). "New Orchestrator Session" (ticket 18) sends the current
@@ -88,9 +89,40 @@ const styles = {
   problem: { padding: '0 var(--space-3)', fontSize: 'var(--text-11)', color: 'var(--text-secondary)', overflowWrap: 'anywhere' },
 } satisfies Record<string, CSSProperties>
 
-export default function OrchestratorNode({ id, selected }: CanvasNodeProps) {
+/** The id of the Session's transcript: the live one once Claude Code reported it, else the one the Node saved. */
+const transcriptIdOf = (view: Pick<OrchestratorView, 'sessionId'> | undefined, saved: string | null | undefined): string | null => {
+  const live = view?.sessionId ?? null
+  return live !== null && !live.startsWith('pending-') ? live : (saved ?? null)
+}
+
+/**
+ * The share of the week this Session took, in place of its price (worfy-limits-ledger ticket 10, the critic's objection
+ * 3): `≈15%` from the Limits ledger (badges/limits-share.ts), its tokens without an estimate, `—` before the ledger
+ * counted a response of it. The dollars of the Session's CostCounter are in the tooltip, «API-equivalent» (owner's
+ * decision 2026-11-28, Q2 (a)); a Codex Orchestrator has tokens only, and no dollars. The snapshot is read again when
+ * a turn ends — its cost moves — so the share follows the Session.
+ */
+function OrchestratorShare({ view, saved }: { view: OrchestratorView | undefined; saved: string | null | undefined }) {
+  const projectId = view?.projectId
+  const claude = (view?.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
+  const { row, calibration } = useSessionLimits(projectId, transcriptIdOf(view, saved))
+  const cost = view?.costUsd
+  useEffect(() => {
+    if (projectId !== undefined && cost !== undefined) void refreshLimits(projectId)
+  }, [projectId, cost])
+  const words = limitsWords(row, calibration, { claude, ...(claude && cost !== undefined ? { dollars: cost } : {}) })
+  const lines = words?.lines ?? ['No response of this Session counted yet', ...(claude && cost !== undefined ? [apiDollars(cost)] : [])]
+  return (
+    <span className="w-mono" data-testid="orchestrator-cost" data-share={words?.share ? 'true' : undefined} title={[`This Session’s share of the week`, ...lines].join('\n')}>
+      {view && words ? words.amount : '—'}
+    </span>
+  )
+}
+
+export default function OrchestratorNode({ id, selected, data }: CanvasNodeProps) {
   const ops = useLayoutOps()
   const view = useOrchestratorView(id)
+  const saved = data?.node?.data ? readOrchestratorData(data.node.data).sessionId : undefined
   const chip = STATE_CHIPS[view?.state ?? 'starting']
   const busy = view?.state === 'busy'
   const readOnly = useReadOnly()
@@ -155,9 +187,7 @@ export default function OrchestratorNode({ id, selected }: CanvasNodeProps) {
         <span className="w-mono" data-testid="orchestrator-model">
           {view?.model ?? '—'}
         </span>
-        <span className="w-mono" data-testid="orchestrator-cost" title="Cost of this Session">
-          {view ? <AnimatedNumber {...costNumber(view.costUsd)} /> : '—'}
-        </span>
+        <OrchestratorShare view={view} saved={saved} />
       </div>
       {view?.statusBlock ? (
         <div className="w-mono nodrag nowheel" style={styles.block} data-testid="orchestrator-status-block">

@@ -92,7 +92,7 @@ describe('the view of Settings → Assistant', () => {
     expect(usage.day.wakes).toMatchObject({ count: 1, total: { tokens: 1200, calls: 1 }, byWake: [{ id: 'wake-1', urgent: true, tokens: 1200 }] })
     expect(usage.day.conversation).toEqual({ tokens: 0, calls: 0 })
     expect(usage.day.total).toEqual({ tokens: 1320, calls: 2 })
-    expect(usage.shares).toEqual([{ window: 'five_hour', utilization: 34, share: 5 }])
+    expect(usage.shares).toEqual([{ window: 'five_hour', utilization: 34, share: 5, method: 'cost-share' }])
   })
 
   it('a paused duty shows since when and why; the rules of dislikes are listed', () => {
