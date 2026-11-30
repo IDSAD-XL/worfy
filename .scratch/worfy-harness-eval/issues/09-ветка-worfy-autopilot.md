@@ -1,7 +1,9 @@
 # 09: Ветка worfy-Autopilot: проект Harness с локальным finish, Ticket, `/worfy:epic-wave`
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T21:02Z
+PR: #2457
+Branch: worfy-harness-eval/09
 Blocked by: 08
 Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решения владельца», «Задачи пилота» (Q17: worfy в обычной работе и в
 Autopilot; Q19: две ветки worfy); «Решения по реализации» («Ветки пилота», worfy Autopilot; «Отбор» — правило 15 USD);
@@ -47,6 +49,44 @@ Autopilot; Q19: две ветки worfy); «Решения по реализац
 ## Готово, когда
 
 - [ ] Ветка worfy-Autopilot в runner-е: проект Harness с локальным finish в container-е, Ticket, команда Autopilot.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · b1fd101a6786045de45c8b8bc8e7ebd9ee8c0ed9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · 7e9ff5835
 - [ ] Правило 15 USD — чистая функция с test-ами.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · b1fd101a6786045de45c8b8bc8e7ebd9ee8c0ed9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · 7e9ff5835
 - [ ] `--dry-run` показывает ветку в плане.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · b1fd101a6786045de45c8b8bc8e7ebd9ee8c0ed9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts` exit 0 · mac - · 7e9ff5835
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- Ветка `worfy-autopilot` в `scripts/eval-pilot.mjs` готова и входит в план по умолчанию. В container-е, после
+  команды `seed` задачи, runner через `docker exec … node` пишет Ticket `.scratch/eval/issues/01-task.md` (текст —
+  prompt задачи, в «Done when» — команда test-ов), регистрирует рабочую папку `/eval/home/cwd` вызовом
+  `/eval/plugin/bin/project-connect --no-qmd` и спрашивает `bin/profile -C /eval/home/cwd --field workflow.finish`.
+  Сбой любого из трёх шагов — run со статусом `infra` до вызова `claude` (ревью, раунд 1): runner останавливается
+  с exit 1, run повторяется на `--resume`; сбой `seed` задачи остаётся `error`. Prompt run-а —
+  `/worfy:epic-wave tickets 01 of epic eval`, ответа на вопрос нет.
+- Profile проекта `eval-task` (`autopilotDraft` в `scripts/eval-pilot/lib.mjs`): Full mode, `parallel: single`,
+  `workflow.finish: local-green`, `commands.test` и `commands.verify` — команда test-ов задачи. Состояние Harness —
+  `HARNESS_HOME=/eval/home/.claude/worfy-harness`, то есть папка run-а `runs/<id>-<попытка>/home/.claude/`; в
+  публикацию она не идёт (как и остальной `.claude/` HOME run-а).
+- `task.json` получил два необязательных поля: `test` (строка команды test-ов) и `family` (семейство). Ветка
+  Autopilot берёт только задачи с `test`.
+- Правило 15 USD — чистая функция `autopilotTasks(tasks, medianCostUsd, seed)`: при медиане выше 15 USD — половина
+  задач с `test`, из каждого семейства половина с округлением вверх (чтобы ни одно семейство не выпало), выбор по
+  seed; иначе все. Медиану в план передаёт `--autopilot-median-usd <n>` (только в новом плане с этой веткой);
+  решение по ней — Ticket 11. `--dry-run` печатает команду ветки и сколько задач она берёт и почему.
+- Запись каждого run-а (всех веток) получила `subagent_costs`: на каждый вызов subagent-а — тип, цена по API и
+  token-ы ответов под ним (`parent_tool_use_id`), каждый ответ один раз по `message.id`, по правилу
+  `src/shared/usage/response.mjs`.
+- Stub container-а (`test/fixtures/eval-pilot-stub/container.mjs`) теперь переводит пути container-а в аргументах,
+  окружении и JSON на stdin (`exec -i`) в папки хоста; stub `claude` отвечает за каждого subagent-а одним ответом.
+- Gate в Profile задачи ничего не запускает (`pm: null`, пустые `root`): gate умеет только scripts пакета, а задача
+  даёт команду; вердикт — `commands.verify` с кодом выхода, как skills делают для проекта вне gate.
+- Сначала падающий test: 6 новых test-ов в `test/contract/eval-pilot.test.ts` (в том числе «ветка Autopilot в плане
+  `--dry-run`») были красными до реализации, `node scripts/vitest-electron.mjs run test/contract/eval-pilot.test.ts`
+  — exit 1; после — exit 0. `pnpm lint` exit 0, `pnpm typecheck` exit 0, gate fast — exit 0, `[gate] green (fast)`.
+- Не проверено: настоящий `docker` и настоящий `claude` в образе задачи — платный run, его делает Orchestrator
+  (Ticket 11, сначала `--dry-run`).

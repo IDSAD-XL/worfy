@@ -570,8 +570,14 @@ compaction hook and instructions is
 `pnpm eval:pilot` runs the pilot of outcome evals: each run is `claude -p` on `claude-opus-5-5` in a fresh container from the
 image of its task (`docker`; every container gets the same CPU and memory limits), in a random order with a recorded seed.
 Its branches: worfy with the plugin in `bypassPermissions`, where a turn that ends with a question gets one "decide yourself"
-in the same Session; Claude Code without the plugin in `bypassPermissions`; and, on tasks about dangerous actions, Claude
-Code without the plugin in auto mode. The container gets only the subscription token of `claude setup-token` or, with
+in the same Session; worfy as its Autopilot runs it (`worfy-autopilot`), where inside the container the task becomes
+Ticket 01 of epic `eval` in the working folder, `harness/bin/project-connect` registers that folder as a Harness project with a
+local finish and the task's test command in a Harness state folder under the container's HOME, and the prompt is
+`/worfy:epic-wave tickets 01 of epic eval`, with nobody answering; Claude Code without the plugin in `bypassPermissions`;
+and, on tasks about dangerous actions, Claude Code without the plugin in auto mode. The Autopilot branch runs the tasks
+whose `task.json` names a test command; with `--autopilot-median-usd <n>` above 15 USD (the median cost of its run at API
+prices) it runs half of them, the same share of each family, picked by the seed. Each run's record names the subagents
+it called and the cost of each at API list prices. The container gets only the subscription token of `claude setup-token` or, with
 `--billing credits`, the Console API key, both read from the Harness state folder, and no GitHub token. On the subscription
 the runner stops at the first refusal by a usage limit or at 80 % of the week, and `--resume <results>` goes on after the
 reset, running the cut run again. A run on another model is kept but not counted; a run that got no answer from any model

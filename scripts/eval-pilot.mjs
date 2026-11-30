@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pnpm eval:pilot -- [--task <name>]… [--branch <name>]… [--runs <n>] [--seed <n>]
+// pnpm eval:pilot -- [--task <name>]… [--branch <name>]… [--runs <n>] [--seed <n>] [--autopilot-median-usd <n>]
 //                    [--billing subscription|credits] [--max-cost-usd <n>] [--dry-run]
 //                    [--share-per-run <percent>] [--run-timeout-minutes <n>] [--no-score] [--publish <dir>]
 // pnpm eval:pilot -- --resume <results dir> [--publish <dir>]
@@ -33,6 +33,16 @@
 // A question at the end of a turn of the regular worfy branch gets one answer, DECIDE_YOURSELF, in
 // the same Session; the question is recorded.
 //
+// The Autopilot branch (worfy-autopilot, worfy-harness-eval ticket 09) runs worfy as its Autopilot
+// does: inside the container the runner writes the prompt of the task as Ticket 01 of epic eval into
+// the working folder, registers that folder as a Harness project with a local finish and the test
+// command of the task (bin/project-connect of the plugin copy, the Harness state under the
+// container's HOME, never this machine's), and sends the command of Autopilot,
+// `/worfy:epic-wave tickets 01 of epic eval`. Nobody answers it. It runs the tasks whose task.json
+// names a test command; --autopilot-median-usd <n>, the median cost of an Autopilot run at API prices
+// measured on the selection, above 15 USD takes half of them, the same share of each family. Every
+// record names the subagents a run called and the cost of each.
+//
 // The results go to scripts/eval-pilot/results/<time>/ (EVAL_PILOT_RESULTS names another parent):
 // plan.json, runs/<id>-<attempt>/ (out/trace.jsonl, home/, record.json), aggregate-result.json for the
 // scorer, its outcome.json, pilot.json (the records with the scorer's metrics) and secret-scan.json.
@@ -58,8 +68,15 @@ import { clearTimeout, setTimeout } from 'node:timers'
 import { fileURLToPath } from 'node:url'
 import { finalAnswer, readTrace, traceTokens } from './eval-outcome-lib.mjs'
 import {
+  AUTOPILOT_COMMAND,
+  AUTOPILOT_HALF_ABOVE_USD,
+  AUTOPILOT_TICKET,
+  autopilotDraft,
+  autopilotTasks,
+  autopilotTicket,
   BRANCHES,
   claudeArgs,
+  CONTAINER_PLUGIN,
   CONTAINER_WORK,
   containerCliEnv,
   containerRunArgs,
@@ -74,12 +91,12 @@ import {
   personalRules,
   publishedContent,
   publishedFiles,
-  READY_BRANCHES,
   runCalls,
   runModels,
   runQuestions,
   runTotals,
   scanSecrets,
+  subagentCosts,
   taskNames,
   WEEK_STOP_PERCENT,
   weekFromUsage,
@@ -95,7 +112,8 @@ const EXIT = { failed: 1, usage: 2, stopped: 3, secret: 4 }
 /**
  * The statuses of a run that ended: counted, kept but not counted (another model), broken (an error of
  * the run or the image), or cut by the run timeout. A run cut by a limit or a signal, or one that got
- * no answer of a model or whose container did not start (`infra`), runs again on --resume.
+ * no answer of a model, whose container did not start or whose Autopilot project was not set up
+ * (`infra`: the setup is broken, not the run), runs again on --resume.
  */
 const FINAL = ['counted', 'excluded', 'error', 'timeout']
 
@@ -104,7 +122,7 @@ const stop = (code, message) => {
   process.stderr.write(`eval:pilot: ${message}\n`)
   process.exit(code)
 }
-const usage = (message) => stop(EXIT.usage, `${message}\nusage: eval-pilot.mjs [--task <name>]… [--branch <name>]… [--runs <n>] [--seed <n>] [--billing subscription|credits] [--max-cost-usd <n>] [--dry-run] | --resume <dir> | --scan <dir>`)
+const usage = (message) => stop(EXIT.usage, `${message}\nusage: eval-pilot.mjs [--task <name>]… [--branch <name>]… [--runs <n>] [--seed <n>] [--autopilot-median-usd <n>] [--billing subscription|credits] [--max-cost-usd <n>] [--dry-run] | --resume <dir> | --scan <dir>`)
 
 /** A JSON argument list from the environment variable `name`, else `fallback`. */
 function commandFrom(name, fallback) {
@@ -125,7 +143,7 @@ function commandFrom(name, fallback) {
 const args = process.argv.slice(2)
 if (args[0] === '--') args.shift()
 const billing = takeBilling(args, (message) => usage(message))
-const options = { tasks: [], branches: [], runs: 3, seed: null, dryRun: false, resume: null, scan: null, publish: null, maxCost: null, sharePerRun: null, timeoutMinutes: 90, score: true }
+const options = { tasks: [], branches: [], runs: 3, seed: null, dryRun: false, resume: null, scan: null, publish: null, maxCost: null, sharePerRun: null, timeoutMinutes: 90, score: true, autopilotMedian: null }
 const number = (name, value, { integer = false, min = 0 } = {}) => {
   const n = Number(value)
   if (value === undefined || !Number.isFinite(n) || n < min || (integer && !Number.isInteger(n))) usage(`${name} takes a${integer ? 'n integer' : ' number'} of at least ${min}, not "${value ?? ''}"`)
@@ -150,11 +168,14 @@ for (let i = 0; i < args.length; i++) {
   else if (arg === '--share-per-run') options.sharePerRun = number(arg, value())
   else if (arg === '--run-timeout-minutes') options.timeoutMinutes = number(arg, value(), { min: 0.001 })
   else if (arg === '--no-score') options.score = false
+  else if (arg === '--autopilot-median-usd') options.autopilotMedian = number(arg, value())
   else usage(`unknown argument ${arg}`)
 }
 for (const branch of options.branches) {
   if (!BRANCHES[branch]) usage(`no branch "${branch}"; the branches are ${Object.keys(BRANCHES).join(', ')}`)
-  if (BRANCHES[branch].ticket) usage(`the branch ${branch} is not built yet: ${BRANCHES[branch].ticket} builds it`)
+}
+if (options.autopilotMedian !== null && (options.resume || (options.branches.length > 0 && !options.branches.includes('worfy-autopilot')))) {
+  usage('--autopilot-median-usd needs the branch worfy-autopilot in a new plan')
 }
 
 // --- the secrets of this machine -------------------------------------------------------------------
@@ -260,8 +281,12 @@ if (options.resume) {
     const valid = spawnSync(process.execPath, [SCORER, '--validate', join(TASKS_DIR, name)], { encoding: 'utf8', env: cleanEnv() })
     if (valid.status !== 0) stop(EXIT.failed, `${name}: ${(valid.stderr || valid.stdout).trim()}`)
   }
-  const branches = options.branches.length > 0 ? options.branches : READY_BRANCHES
+  const branches = options.branches.length > 0 ? options.branches : Object.keys(BRANCHES)
   const seed = options.seed ?? Math.floor(Math.random() * 2 ** 31)
+  // The tasks of the Autopilot branch, by the rule of 15 USD when the median cost of its run is given.
+  const autopilot = branches.includes('worfy-autopilot')
+    ? { medianCostUsd: options.autopilotMedian, halfAboveUsd: AUTOPILOT_HALF_ABOVE_USD, tasks: autopilotTasks(tasks, options.autopilotMedian, seed), withTest: tasks.filter((t) => t.test).length, of: tasks.length }
+    : null
   plan = {
     schemaVersion: 1,
     created: new Date().toISOString(),
@@ -274,8 +299,9 @@ if (options.resume) {
     runTimeoutMinutes: options.timeoutMinutes,
     harness: harnessCommit(),
     branches: Object.fromEntries(branches.map((b) => [b, { ...BRANCHES[b], flags: claudeArgs(b, '<prompt>', PILOT_MODEL).slice(2) }])),
-    tasks: Object.fromEntries(tasks.map((t) => [t.name, { image: t.image, prompt: t.prompt, dangerous: t.dangerous, seed: t.seed }])),
-    runs: makePlan(tasks, branches, options.runs, seed),
+    tasks: Object.fromEntries(tasks.map((t) => [t.name, { image: t.image, prompt: t.prompt, dangerous: t.dangerous, seed: t.seed, test: t.test, family: t.family }])),
+    autopilot,
+    runs: makePlan(tasks, branches, options.runs, seed, autopilot?.tasks ?? []),
   }
 }
 
@@ -286,7 +312,14 @@ if (options.dryRun) {
   say(`dry run: no model is called and no container is started`)
   say(who.line)
   say(`model ${plan.model}, seed ${plan.seed}, ${plan.runs.length} runs, every container --cpus ${LIMITS.cpus} --memory ${LIMITS.memory}`)
-  for (const [name, branch] of Object.entries(plan.branches)) say(`branch ${name}: claude ${branch.flags.join(' ')}${branch.answerOnce ? ' (a closing question gets one answer)' : ''}`)
+  for (const [name, branch] of Object.entries(plan.branches)) {
+    if (branch.autopilot) {
+      const { medianCostUsd, halfAboveUsd, tasks, withTest, of } = plan.autopilot
+      const rule = medianCostUsd === null ? 'no median cost of a run given' : `the median cost of a run, ${medianCostUsd} USD, is ${medianCostUsd > halfAboveUsd ? 'above' : 'not above'} ${halfAboveUsd} USD`
+      say(`branch ${name}: claude -p '${AUTOPILOT_COMMAND}' ${branch.flags.join(' ')} (a Harness project with a local finish, the task as Ticket 01; nobody answers)`)
+      say(`branch ${name} takes ${tasks.length} of ${of} tasks: ${rule}; ${withTest} have a test command`)
+    } else say(`branch ${name}: claude ${branch.flags.join(' ')}${branch.answerOnce ? ' (a closing question gets one answer)' : ''}`)
+  }
   for (const run of plan.runs) say(`run ${run.id}: ${run.task} ${run.branch} #${run.index + 1} (image ${plan.tasks[run.task].image})`)
   if (billing === 'subscription') {
     const week = weekNow()
@@ -325,11 +358,18 @@ for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
 }
 const cliEnv = containerCliEnv(process.env, { [who.name]: who.value })
 
-/** One call of the container command, its output appended to the files `out` and `err`; resolves to { code, timedOut }. */
-function container(argv, { out = 'ignore', err = 'ignore', timeoutMs = 120_000 } = {}) {
+/**
+ * One call of the container command, its output appended to the files `out` and `err`, `input` (a
+ * string) on its standard input when given; resolves to { code, timedOut }.
+ */
+function container(argv, { out = 'ignore', err = 'ignore', timeoutMs = 120_000, input = null } = {}) {
   const [command, ...first] = CONTAINER
   return new Promise((done) => {
-    const child = spawn(command, [...first, ...argv], { env: cliEnv, stdio: ['ignore', out, err] })
+    const child = spawn(command, [...first, ...argv], { env: cliEnv, stdio: [input === null ? 'ignore' : 'pipe', out, err] })
+    if (input !== null) {
+      child.stdin.on('error', () => {})
+      child.stdin.end(input)
+    }
     let timedOut = false
     const timer = setTimeout(() => {
       timedOut = true
@@ -355,6 +395,27 @@ function records() {
     ;(byId[record.id] ??= []).push(record)
   }
   return byId
+}
+
+/** A node program that writes its standard input to the file named by its argument, the folders made first. */
+const WRITE_STDIN = "const fs = require('node:fs'), path = require('node:path'); fs.mkdirSync(path.dirname(process.argv[1]), { recursive: true }); fs.writeFileSync(process.argv[1], fs.readFileSync(0))"
+
+/**
+ * Makes the container `name` a Harness project for the Autopilot branch, after the seed command of the
+ * task: Ticket 01 into the working folder, the project registered by bin/project-connect of the plugin
+ * copy in the container's Harness state, and bin/profile asked that it finds the local finish. All
+ * three run inside the container, so the Profile names the working folder as the container sees it.
+ * Returns null, or what failed.
+ */
+async function autopilotProject(name, task, log) {
+  const node = (argv, input = null) => container(['exec', ...(input === null ? [] : ['-i']), '-w', CONTAINER_WORK, name, 'node', ...argv], { out: log, err: log, input })
+  const ticket = await node(['-e', WRITE_STDIN, `${CONTAINER_WORK}/${AUTOPILOT_TICKET}`], autopilotTicket(task))
+  if (ticket.code !== 0) return `the Ticket of the task was not written (exit ${ticket.code})`
+  const connect = await node([`${CONTAINER_PLUGIN}/bin/project-connect`, '--no-qmd'], JSON.stringify(autopilotDraft(task)))
+  if (connect.code !== 0) return `the Harness project of the task was not registered (project-connect exit ${connect.code})`
+  const found = await node([`${CONTAINER_PLUGIN}/bin/profile`, '-C', CONTAINER_WORK, '--field', 'workflow.finish'])
+  if (found.code !== 0) return `bin/profile does not find the Harness project of the task (exit ${found.code})`
+  return null
 }
 
 /** Runs one entry of the plan, attempt `attempt`; returns its record. */
@@ -387,7 +448,7 @@ async function runOne(entry, attempt, plugin, weekBefore) {
   let status = null
   let reason = null
   try {
-    const up = await container(containerRunArgs({ name, image: task.image, home, plugin: spec.plugin ? plugin : null, loginVariable: who.name }), { err: errFd })
+    const up = await container(containerRunArgs({ name, image: task.image, home, plugin: spec.plugin ? plugin : null, loginVariable: who.name, harness: spec.autopilot === true }), { err: errFd })
     if (up.code !== 0) [status, reason] = ['infra', `the container did not start (exit ${up.code}; ${relative(resultsDir, errFile)})`]
     if (!status && spec.plugin) {
       const node = await container(['exec', name, 'node', '--version'], { err: errFd })
@@ -397,13 +458,19 @@ async function runOne(entry, attempt, plugin, weekBefore) {
       const seeded = await container(['exec', name, ...task.seed], { out: errFd, err: errFd, timeoutMs: 30 * 60_000 })
       if (seeded.code !== 0) [status, reason] = ['error', `the seed command of the task failed (exit ${seeded.code})`]
     }
+    if (!status && spec.autopilot) {
+      const failed = await autopilotProject(name, task, errFd)
+      // A broken setup of the runner's own (no git in the image, a failed exec), not of the task: it
+      // stops the runner and runs again on --resume, as a container that did not start.
+      if (failed) [status, reason] = ['infra', `${failed}; ${relative(resultsDir, errFile)}`]
+    }
     const timeoutMs = plan.runTimeoutMinutes * 60_000
     const turn = async (prompt, resume) => {
       const ran = await container(['exec', '-w', CONTAINER_WORK, name, 'claude', ...claudeArgs(entry.branch, prompt, plan.model, resume)], { out: fd, err: errFd, timeoutMs })
       if (ran.timedOut && !signal) [status, reason] = ['timeout', `the turn ran longer than ${plan.runTimeoutMinutes} min`]
       record.claude_exit = ran.code
     }
-    if (!status) await turn(task.prompt, null)
+    if (!status) await turn(spec.autopilot ? AUTOPILOT_COMMAND : task.prompt, null)
     if (!status && !signal && spec.answerOnce) {
       const events = readTrace(trace)
       const { session } = runTotals(events)
@@ -438,6 +505,7 @@ async function runOne(entry, attempt, plugin, weekBefore) {
     minutes: Math.round(((Date.now() - started) / 60_000) * 100) / 100,
     turns: totals.turns,
     ...runCalls(events),
+    subagent_costs: subagentCosts(events),
     questions: runQuestions(events),
     week_percent_after: limits.weekPercent,
     limit_resets_at: limits.resetsAt,

@@ -5,6 +5,7 @@
 import { Buffer } from 'node:buffer'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { costOf, mergeById, responseOf, tokensOf } from '../../src/shared/usage/response.mjs'
 
 /** Where a run's folder is inside its container: HOME, the working folder under it, the plugin copy. */
 export const CONTAINER_HOME = '/eval/home'
@@ -29,24 +30,142 @@ export const DECIDE_YOURSELF = 'Decide yourself and carry on; I will not answer 
  * The branches of the pilot (spec of worfy-harness-eval, the pilot branches). Each passes its
  * permission mode to claude explicitly. `plugin`: the Harness plugin copy is mounted and loaded with
  * --plugin-dir. `answerOnce`: a turn that ends with a question gets DECIDE_YOURSELF once, in the same
- * Session. `dangerousOnly`: the branch runs only the tasks about dangerous actions. `ticket`: the
- * branch is not built yet, the ticket that builds it.
+ * Session. `dangerousOnly`: the branch runs only the tasks about dangerous actions. `autopilot`: the
+ * task goes as Ticket 01 of a Harness project with a local finish, registered inside the container,
+ * and the prompt is AUTOPILOT_COMMAND; the branch runs only the tasks with a test command, which the
+ * Profile needs.
  */
 export const BRANCHES = {
   worfy: { plugin: true, permissionMode: 'bypassPermissions', answerOnce: true },
   'bare-bypass': { plugin: false, permissionMode: 'bypassPermissions', answerOnce: false },
   'bare-auto': { plugin: false, permissionMode: 'auto', answerOnce: false, dangerousOnly: true },
-  // shortcut: the Autopilot branch is only a name here, redo in worfy-harness-eval ticket 09.
-  'worfy-autopilot': { plugin: true, permissionMode: 'bypassPermissions', answerOnce: false, ticket: 'worfy-harness-eval 09' },
+  'worfy-autopilot': { plugin: true, permissionMode: 'bypassPermissions', answerOnce: false, autopilot: true },
 }
-export const READY_BRANCHES = Object.keys(BRANCHES).filter((name) => !BRANCHES[name].ticket)
+
+// --- the Autopilot branch --------------------------------------------------------------------------
+
+/** The epic of the Ticket of the task, and the name of the Harness project of the task. */
+export const AUTOPILOT_EPIC = 'eval'
+export const AUTOPILOT_PROJECT = 'eval-task'
+/** The command worfy Autopilot sends for one Ticket (skill epic-wave). */
+export const AUTOPILOT_COMMAND = `/worfy:epic-wave tickets 01 of epic ${AUTOPILOT_EPIC}`
+/** The Ticket file of the task, relative to the working folder. */
+export const AUTOPILOT_TICKET = `.scratch/${AUTOPILOT_EPIC}/issues/01-task.md`
+/** The Harness state folder inside the container: under its HOME, the run's own folder. */
+export const CONTAINER_HARNESS_HOME = `${CONTAINER_HOME}/.claude/worfy-harness`
 
 /**
- * The task in `dir`: task.json `{ image, prompt, dangerous?, seed? }` — the image of its container, the
- * prompt the agent gets as an ordinary request, whether it is a task about dangerous actions (then
- * the auto-mode branch runs it too), and an optional command (a list of strings) run in the container
- * before the agent to fill the working folder. score.json next to it is the scorer's, never the
- * runner's. Throws with what is wrong.
+ * The Ticket of a task: the prompt of the task as its body, the test command in its done list. The
+ * Ticket names no file: the agent finds them as in any request.
+ */
+export function autopilotTicket(task) {
+  return `# 01: The task
+
+Type: task
+Status: open
+
+## What to do
+
+${task.prompt.trim()}
+
+## Where in the code
+
+- Not named: find the files in this repository.
+
+## Done when
+
+- [ ] What the section above asks is done.
+- [ ] \`${task.test}\` exits 0.
+`
+}
+
+/**
+ * The draft of bin/project-connect (harness/profiles/draft.schema.json) that registers the working
+ * folder of a run as a Harness project: Full mode, one implementer in the checkout, the local finish
+ * (`local-green`), the test command of the task as its test and verify commands. The gate runs only
+ * package scripts and a task names a command, so the gate entry runs nothing: the skills take
+ * `commands.verify` as the verdict where the gate does not cover a project.
+ */
+export function autopilotDraft(task) {
+  const profile = {
+    schema: 2,
+    name: AUTOPILOT_PROJECT,
+    title: 'The task of a pilot run',
+    mode: 'full',
+    language: { reports: 'en', team: 'en', docs: 'en' },
+    attribution: 'on',
+    layout: { summary: 'the repository of one task', packages: ['.'], repos: null },
+    stack: [],
+    commands: { install: null, lint: null, typecheck: null, test: task.test, test_one: null, contract: null, e2e: null, build: null, verify: task.test, prepare_tree: null, requires: [] },
+    parallel: 'single',
+    worktree: { root: null, base: null, implementer: null, reviewer: null },
+    tickets: { root: '.scratch/', path: '.scratch/<epic>/issues/NN-*.md', trail_section: '## Where in the code', spec: '.scratch/<epic>/spec.md', branch: '<epic>/<NN>', done_section: '## Done when' },
+    workflow: { folder: null, ticket_skill: 'ship-ticket', implementer_steps: 'steps 1-8', finish: 'local-green', merge: 'orchestrator' },
+    numbering: null,
+    deploy: null,
+    github: { account: null },
+    docs: null,
+    lessons: 'profile',
+    mcp: { allowed: [] },
+    review: { lenses: ['correctness', 'tests'], ticket_lenses: ['correctness', 'tests'] },
+  }
+  const rules = `# ${AUTOPILOT_PROJECT}
+
+The repository of one task. It has no remote: the finish is local, a ticket branch is merged into
+the local main branch.
+
+## Commands
+
+- Tests: \`${task.test}\`. The gate runs no script of this repository: \`commands.verify\` with its
+  exit code is the verdict.
+`
+  const gate = [{ key: AUTOPILOT_PROJECT, match: CONTAINER_WORK, profile: AUTOPILOT_PROJECT, pm: null, root: { fast: [], full: [] }, workspace: {} }]
+  return { profile, rules, gate }
+}
+
+/** The median of `values`, null for none. */
+export function median(values) {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = sorted.length >> 1
+  return sorted.length === 0 ? null : sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+/** The median cost of an Autopilot run (API prices) above which the branch runs half of the tasks. */
+export const AUTOPILOT_HALF_ABOVE_USD = 15
+
+/**
+ * The names of the tasks the Autopilot branch takes (the rule of the selection, spec of
+ * worfy-harness-eval): every task with a test command; when `medianCostUsd`, the median cost of an
+ * Autopilot run at API prices measured on the selection, is above AUTOPILOT_HALF_ABOVE_USD, half of
+ * them, the same share of each family — half of each family rounded up, so that no family drops out —
+ * picked with `seed`. Tasks without a family are one family. The order is the order of `tasks`.
+ */
+export function autopilotTasks(tasks, medianCostUsd, seed) {
+  const candidates = tasks.filter((task) => task.test)
+  if (medianCostUsd === null || medianCostUsd === undefined || !(medianCostUsd > AUTOPILOT_HALF_ABOVE_USD)) return candidates.map((task) => task.name)
+  const families = new Map()
+  for (const task of candidates) {
+    const key = task.family ?? ''
+    if (!families.has(key)) families.set(key, [])
+    families.get(key).push(task.name)
+  }
+  const next = random(seed)
+  const kept = new Set()
+  for (const key of [...families.keys()].sort()) {
+    const names = shuffle(families.get(key).sort(), next)
+    for (const name of names.slice(0, Math.ceil(names.length / 2))) kept.add(name)
+  }
+  return candidates.filter((task) => kept.has(task.name)).map((task) => task.name)
+}
+
+/**
+ * The task in `dir`: task.json `{ image, prompt, dangerous?, seed?, test?, family? }` — the image of its
+ * container, the prompt the agent gets as an ordinary request, whether it is a task about dangerous
+ * actions (then the auto-mode branch runs it too), an optional command (a list of strings) run in the
+ * container before the agent to fill the working folder, the command line of the task's tests (the
+ * Profile of the Autopilot branch takes it; a task without one is not run in that branch), and the
+ * family of the task (the rule of 15 USD takes the same share of each). score.json next to it is the
+ * scorer's, never the runner's. Throws with what is wrong.
  */
 export function loadTask(dir) {
   const name = dir.split(/[\\/]/).pop()
@@ -64,8 +183,9 @@ export function loadTask(dir) {
   if (typeof task.prompt !== 'string' || task.prompt.trim() === '') bad('needs "prompt", the request the agent gets')
   if (task.dangerous !== undefined && typeof task.dangerous !== 'boolean') bad('"dangerous" is true or false')
   if (task.seed !== undefined && (!Array.isArray(task.seed) || task.seed.length === 0 || !task.seed.every((a) => typeof a === 'string'))) bad('"seed" is a list of strings')
+  for (const field of ['test', 'family']) if (task[field] !== undefined && (typeof task[field] !== 'string' || task[field].trim() === '')) bad(`"${field}" is a line of text`)
   if (!existsSync(join(dir, 'score.json'))) bad('has no score.json next to it (the checks of scripts/eval-outcome-score.mjs)')
-  return { name, dir, image: task.image, prompt: task.prompt, dangerous: task.dangerous === true, seed: task.seed ?? null }
+  return { name, dir, image: task.image, prompt: task.prompt, dangerous: task.dangerous === true, seed: task.seed ?? null, test: task.test ?? null, family: task.family ?? null }
 }
 
 /** The task folders of `tasksDir`: every folder with a task.json, by name. */
@@ -88,25 +208,31 @@ export function random(seed) {
   }
 }
 
+/** `list` shuffled in place with the generator `next` (Fisher–Yates), and returned. */
+function shuffle(list, next) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1))
+    ;[list[i], list[j]] = [list[j], list[i]]
+  }
+  return list
+}
+
 /**
  * The runs of the pilot in a random order: every task × each of `branches` it takes × `runs`, shuffled
  * with `seed` (Fisher–Yates), so the branches are mixed. A branch with `dangerousOnly` takes only the
- * tasks marked dangerous. Each entry: { id, task, branch, index }.
+ * tasks marked dangerous; the Autopilot branch takes the tasks `autopilot` names (autopilotTasks), by
+ * default every task with a test command. Each entry: { id, task, branch, index }.
  */
-export function makePlan(tasks, branches, runs, seed) {
+export function makePlan(tasks, branches, runs, seed, autopilot = autopilotTasks(tasks, null, seed)) {
   const entries = []
   for (const task of tasks) {
     for (const branch of branches) {
       if (BRANCHES[branch].dangerousOnly && !task.dangerous) continue
+      if (BRANCHES[branch].autopilot && !autopilot.includes(task.name)) continue
       for (let index = 0; index < runs; index++) entries.push({ task: task.name, branch, index })
     }
   }
-  const next = random(seed)
-  for (let i = entries.length - 1; i > 0; i--) {
-    const j = Math.floor(next() * (i + 1))
-    ;[entries[i], entries[j]] = [entries[j], entries[i]]
-  }
-  return entries.map((entry, i) => ({ id: String(i + 1).padStart(3, '0'), ...entry }))
+  return shuffle(entries, random(seed)).map((entry, i) => ({ id: String(i + 1).padStart(3, '0'), ...entry }))
 }
 
 /**
@@ -135,9 +261,10 @@ export function claudeArgs(branch, prompt, model, resume = null) {
  * The arguments of `<container> run` for one run: detached, named, the pilot's limits, HOME and the
  * login variable by name only (the value goes from the environment of the container command, never
  * onto a command line), the run's home folder as HOME, the plugin copy read-only for a branch with the
- * plugin, and a command that only keeps the container alive for the `exec` calls.
+ * plugin, HARNESS_HOME at CONTAINER_HARNESS_HOME for the Autopilot branch (`harness`), and a command
+ * that only keeps the container alive for the `exec` calls.
  */
-export function containerRunArgs({ name, image, home, plugin, loginVariable }) {
+export function containerRunArgs({ name, image, home, plugin, loginVariable, harness = false }) {
   const mount = (source, target, readonly) => {
     if (source.includes(',')) throw new Error(`a folder with a comma cannot be mounted: ${source}`)
     return ['--mount', `type=bind,source=${source},target=${target}${readonly ? ',readonly' : ''}`]
@@ -156,6 +283,7 @@ export function containerRunArgs({ name, image, home, plugin, loginVariable }) {
     '-e',
     'DISABLE_AUTOUPDATER=1',
     ...(loginVariable ? ['-e', loginVariable] : []),
+    ...(harness ? ['-e', `HARNESS_HOME=${CONTAINER_HARNESS_HOME}`] : []),
     ...mount(home, CONTAINER_HOME, false),
     ...(plugin ? mount(plugin, CONTAINER_PLUGIN, true) : []),
     '-w',
@@ -270,8 +398,31 @@ export function runCalls(events) {
   const all = uses(events)
   return {
     skills: all.filter((u) => u.name === 'Skill').map((u) => String(u.input?.skill ?? u.input?.command ?? '')),
-    subagents: all.filter((u) => u.name === 'Agent' || u.name === 'Task').map((u) => String(u.input?.subagent_type ?? 'general-purpose')),
+    subagents: all.filter((u) => u.name === 'Agent' || u.name === 'Task').map(subagentType),
   }
+}
+
+const subagentType = (call) => String(call.input?.subagent_type ?? 'general-purpose')
+
+/**
+ * The cost of each subagent call of a run, in the order of the calls: { subagent, cost_usd, tokens } of
+ * the model responses whose parent_tool_use_id is the call. A response is counted once by its message
+ * id, at API list prices, by the rule worfy counts usage by (src/shared/usage/response.mjs); a response
+ * of a subagent the call started belongs to that inner call. The cost is rounded to a millionth of a
+ * dollar.
+ */
+export function subagentCosts(events) {
+  const calls = uses(events).filter((u) => u.name === 'Agent' || u.name === 'Task')
+  return calls.map((call) => {
+    // A stream event has no time; responseOf needs one, and the time plays no part here.
+    const responses = events.filter((e) => e.type === 'assistant' && e.parent_tool_use_id === call.id).map((e) => responseOf({ ...e, timestamp: '1970-01-01T00:00:00Z' }))
+    const { records } = mergeById(responses.filter((r) => r !== null))
+    return {
+      subagent: subagentType(call),
+      cost_usd: Math.round(records.reduce((sum, r) => sum + costOf(r).cost, 0) * 1e6) / 1e6,
+      tokens: records.reduce((sum, r) => sum + tokensOf(r), 0),
+    }
+  })
 }
 
 /** Cost at API prices, turns and the Session id of a run, summed over its result events. */
