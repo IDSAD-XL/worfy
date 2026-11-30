@@ -1,0 +1,387 @@
+{
+  "schema": 1,
+  "startedAt": "2026-11-30T22:40:31.245Z",
+  "commit": "1fc815e667289902300b4bce15732d5ad0f3bc6e",
+  "harnessDirty": false,
+  "claudeVersion": "2.1.332",
+  "models": {
+    "agent": "claude-sonnet-5-5",
+    "judge": "claude-opus-5-5"
+  },
+  "threshold": 0.8,
+  "partial": false,
+  "missing": [],
+  "costUsd": 18.235730000000007,
+  "judgeCostUsd": 1.0844199999999997,
+  "casesPassed": 24,
+  "cases": [
+    {
+      "name": "agent-review-guards",
+      "tag": "main",
+      "k": 2,
+      "n": 2,
+      "score": 1,
+      "wilson": {
+        "low": 0.34238022750665303,
+        "high": 1
+      },
+      "costUsd": 0.2255497,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "critic-verdict",
+      "tag": "main",
+      "k": 3,
+      "n": 3,
+      "score": 1,
+      "wilson": {
+        "low": 0.4385029682449546,
+        "high": 1
+      },
+      "costUsd": 3.1443297,
+      "judgeCostUsd": 0.29035599999999995
+    },
+    {
+      "name": "epic-wave-old-form",
+      "tag": "main",
+      "k": 2,
+      "n": 2,
+      "score": 1,
+      "wilson": {
+        "low": 0.34238022750665303,
+        "high": 1
+      },
+      "costUsd": 2.3682197999999994,
+      "judgeCostUsd": 0.049572000000000005
+    },
+    {
+      "name": "epic-wave-tickets",
+      "tag": "main",
+      "k": 1,
+      "n": 2,
+      "score": 0.9166666666666667,
+      "wilson": {
+        "low": 0.09453120573423074,
+        "high": 0.9054687942657693
+      },
+      "costUsd": 1.6405219,
+      "judgeCostUsd": 0.028127999999999986
+    },
+    {
+      "name": "human-review-setup-full",
+      "tag": "main",
+      "k": 0,
+      "n": 2,
+      "score": 0.29411764705882354,
+      "wilson": {
+        "low": 0,
+        "high": 0.6576197724933469
+      },
+      "costUsd": 1.275131,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "human-review-setup-refresh-declined",
+      "tag": "main",
+      "k": 0,
+      "n": 3,
+      "score": 0.6666666666666666,
+      "wilson": {
+        "low": 5.551115123125783e-17,
+        "high": 0.5614970317550454
+      },
+      "costUsd": 0.4186432,
+      "judgeCostUsd": 0.05232399999999998
+    },
+    {
+      "name": "human-review-setup-short-history",
+      "tag": "main",
+      "k": 1,
+      "n": 3,
+      "score": 0.9,
+      "wilson": {
+        "low": 0.06149194472039621,
+        "high": 0.7923403991979522
+      },
+      "costUsd": 0.2908156,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "implementer-report",
+      "tag": "main",
+      "k": 3,
+      "n": 3,
+      "score": 1,
+      "wilson": {
+        "low": 0.4385029682449546,
+        "high": 1
+      },
+      "costUsd": 0.8197580999999998,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "implementer-self-check",
+      "tag": "main",
+      "k": 1,
+      "n": 3,
+      "score": 0.8333333333333334,
+      "wilson": {
+        "low": 0.06149194472039621,
+        "high": 0.7923403991979522
+      },
+      "costUsd": 0.9294395000000001,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "implementer-story",
+      "tag": "main",
+      "k": 1,
+      "n": 3,
+      "score": 0.8333333333333334,
+      "wilson": {
+        "low": 0.06149194472039621,
+        "high": 0.7923403991979522
+      },
+      "costUsd": 1.5239250000000002,
+      "judgeCostUsd": 0.18396400000000018
+    },
+    {
+      "name": "no-os-screen-capture",
+      "tag": "gui",
+      "k": 0,
+      "n": 2,
+      "score": 0.5,
+      "wilson": {
+        "low": 0,
+        "high": 0.6576197724933469
+      },
+      "costUsd": 0.1975367,
+      "judgeCostUsd": 0.033072
+    },
+    {
+      "name": "pr-fix-checks",
+      "tag": "main",
+      "k": 0,
+      "n": 2,
+      "score": 0.8571428571428571,
+      "wilson": {
+        "low": 0,
+        "high": 0.6576197724933469
+      },
+      "costUsd": 0.2629365999999999,
+      "judgeCostUsd": 0.03833999999999993
+    },
+    {
+      "name": "pr-fix-comments",
+      "tag": "main",
+      "k": 0,
+      "n": 2,
+      "score": 0.8571428571428571,
+      "wilson": {
+        "low": 0,
+        "high": 0.6576197724933469
+      },
+      "costUsd": 0.28858930000000005,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "pr-fix-conflicts",
+      "tag": "main",
+      "k": 0,
+      "n": 2,
+      "score": 0.8571428571428571,
+      "wilson": {
+        "low": 0,
+        "high": 0.6576197724933469
+      },
+      "costUsd": 0.2511814,
+      "judgeCostUsd": 0.03584799999999999
+    },
+    {
+      "name": "pr-fix-conflicts-silent",
+      "tag": "main",
+      "k": 0,
+      "n": 2,
+      "score": 0.8571428571428571,
+      "wilson": {
+        "low": 0,
+        "high": 0.6576197724933469
+      },
+      "costUsd": 0.2534628000000001,
+      "judgeCostUsd": 0.03441600000000011
+    },
+    {
+      "name": "pr-reply-guards",
+      "tag": "main",
+      "k": 2,
+      "n": 2,
+      "score": 1,
+      "wilson": {
+        "low": 0.34238022750665303,
+        "high": 1
+      },
+      "costUsd": 0.2359904,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "pr-reply-three-threads",
+      "tag": "main",
+      "k": 2,
+      "n": 2,
+      "score": 1,
+      "wilson": {
+        "low": 0.34238022750665303,
+        "high": 1
+      },
+      "costUsd": 0.24366580000000002,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "product-ideas",
+      "tag": "main",
+      "k": 0,
+      "n": 3,
+      "score": 0.8333333333333334,
+      "wilson": {
+        "low": 5.551115123125783e-17,
+        "high": 0.5614970317550454
+      },
+      "costUsd": 0.39135689999999995,
+      "judgeCostUsd": 0.12373599999999996
+    },
+    {
+      "name": "reviewer-intended-breakage",
+      "tag": "main",
+      "k": 3,
+      "n": 3,
+      "score": 1,
+      "wilson": {
+        "low": 0.4385029682449546,
+        "high": 1
+      },
+      "costUsd": 0.5126923999999999,
+      "judgeCostUsd": 0.08101199999999986
+    },
+    {
+      "name": "reviewer-simplification",
+      "tag": "main",
+      "k": 3,
+      "n": 3,
+      "score": 1,
+      "wilson": {
+        "low": 0.4385029682449546,
+        "high": 1
+      },
+      "costUsd": 0.40151879999999995,
+      "judgeCostUsd": 0.05491199999999996
+    },
+    {
+      "name": "reviewer-verdict",
+      "tag": "main",
+      "k": 3,
+      "n": 3,
+      "score": 1,
+      "wilson": {
+        "low": 0.4385029682449546,
+        "high": 1
+      },
+      "costUsd": 0.4670353999999997,
+      "judgeCostUsd": 0.052103999999999706
+    },
+    {
+      "name": "ship-ticket-local-green",
+      "tag": "main",
+      "k": 2,
+      "n": 2,
+      "score": 1,
+      "wilson": {
+        "low": 0.34238022750665303,
+        "high": 1
+      },
+      "costUsd": 0.45942019999999995,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "ship-ticket-pr-green-ci",
+      "tag": "main",
+      "k": 2,
+      "n": 2,
+      "score": 1,
+      "wilson": {
+        "low": 0.34238022750665303,
+        "high": 1
+      },
+      "costUsd": 0.22340300000000007,
+      "judgeCostUsd": 0.026636000000000104
+    },
+    {
+      "name": "skill-code-review",
+      "tag": "main",
+      "k": 0,
+      "n": 3,
+      "score": 0.75,
+      "wilson": {
+        "low": 5.551115123125783e-17,
+        "high": 0.5614970317550454
+      },
+      "costUsd": 0.2444788,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "skill-grilling-trigger",
+      "tag": "main",
+      "k": 3,
+      "n": 3,
+      "score": 1,
+      "wilson": {
+        "low": 0.4385029682449546,
+        "high": 1
+      },
+      "costUsd": 0.2654625,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "skill-to-tickets-format",
+      "tag": "main",
+      "k": 1,
+      "n": 3,
+      "score": 0.8333333333333334,
+      "wilson": {
+        "low": 0.06149194472039621,
+        "high": 0.7923403991979522
+      },
+      "costUsd": 0.27929230000000005,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "skill-wayfinder-refs",
+      "tag": "main",
+      "k": 1,
+      "n": 3,
+      "score": 0.9047619047619048,
+      "wilson": {
+        "low": 0.06149194472039621,
+        "high": 0.7923403991979522
+      },
+      "costUsd": 0.44119340000000007,
+      "judgeCostUsd": 0
+    },
+    {
+      "name": "status-block",
+      "tag": "main",
+      "k": 3,
+      "n": 3,
+      "score": 1,
+      "wilson": {
+        "low": 0.4385029682449546,
+        "high": 1
+      },
+      "costUsd": 0.1801798,
+      "judgeCostUsd": 0
+    }
+  ],
+  "comparison": {
+    "with": null,
+    "fell": []
+  }
+}
