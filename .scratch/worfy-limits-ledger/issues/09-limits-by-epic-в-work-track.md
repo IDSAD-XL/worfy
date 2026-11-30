@@ -48,11 +48,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», «Где �
 
 - [ ] Work track показывает «Limits by Epic» и итог периода рядом с «Hours by Epic».
   - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 · mac - · 8ca4281a189fc9e5f0010a5e4e19c7acf6acacdb
+  - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 · mac - · 37f7c8610e888ecb40db6183ac20144415403393
 - [ ] Панель периода — вкладки Tickets, Roles, Rounds, Models, Vendors, Cache losses; панель Span-а — token-ы, доля
       чтения из cache и оценка.
   - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 · mac - · 8ca4281a189fc9e5f0010a5e4e19c7acf6acacdb
+  - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx test/unit/usage-cache-loss.test.ts` exit 0 · mac - · 37f7c8610e888ecb40db6183ac20144415403393
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 8ca4281a189fc9e5f0010a5e4e19c7acf6acacdb
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 37f7c8610e888ecb40db6183ac20144415403393
 
 ## Итог
 
@@ -85,3 +88,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решение», «Где �
   настоящий. Локально не запускался (правило владельца): вердикт — CI.
 - Страница `docs/features/work-track.md` дополнена (сводка, панель периода, панель Span-а, модули, test-ы); перевод
   `docs/features/ru/` — Ticket 13.
+- **Раунд 2 (ревью PR #2440, REJECTED).** Работа Codex (token-ы без веса: учёт взвешивает только ответы Claude) больше
+  не показывает `≈0%` и «$0.00 API-equivalent»: строки вкладок — `—` и tooltip «no share: Codex responses are not
+  weighed», Epic только Codex в сводке — свои token-ы, итог периода только Codex — token-ы; панель Span-а — «no share»
+  у Session, Ticket-а и Run-а Codex, раньше проверки калибровки. `lossCostOf` (`src/shared/usage/cache-loss.ts`) даёт 0
+  у записи другого Vendor-а: потеря Codex остаётся в token-ах, но не дорожает по ценам Claude. Новые test-ы: Session
+  и Ticket Codex в панели Span-а, Epic только Codex, `—` последним при весе больше, чем у Epic-а, `+N` после четырёх
+  Epic-ов, ответ старого периода выброшен и учёт сброшен при смене периода, ссылка Modes зовёт `openOrchestratorModes`,
+  цена 0 у потери Codex. Mutation testing: 8 мутантов, все убиты.
