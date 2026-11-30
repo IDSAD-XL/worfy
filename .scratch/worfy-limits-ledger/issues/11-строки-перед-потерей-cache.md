@@ -1,7 +1,8 @@
 # 11: Строки перед потерей cache
 
 Type: task
-Status: claimed 2026-11-30T14:08Z
+Status: done 2026-11-30T17:24Z
+PR: #2441
 Branch: worfy-limits-ledger/11
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», «Где это видно», 4; «Как пользователь этим пользуется», шаг 6;
@@ -64,17 +65,21 @@ Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решение», «Где �
   - evidence: test-run pass · `pnpm test test/unit/pickers-captions.test.tsx test/unit/message-input-cache-line.test.tsx test/unit/continue-countdown.test.tsx test/contract/usage-service.test.ts` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
   - evidence: test-run pass · `pnpm test test/unit/pickers-captions.test.tsx test/unit/message-input-cache-line.test.tsx test/unit/continue-countdown.test.tsx test/contract/usage-service.test.ts` exit 0 · mac - · d343e17fb
   - evidence: test-run pass · `pnpm test test/unit/pickers-captions.test.tsx test/unit/message-input-cache-line.test.tsx test/unit/continue-countdown.test.tsx test/contract/usage-service.test.ts` exit 0 · mac - · d60a93bde
+  - evidence: review pass · PR #2441 · - - · ffee9081a0ea6ce37a816b3c26315f03855f0c95
 - [ ] Строки ничего не блокируют.
   - evidence: test-run pass · `pnpm test test/unit/message-input-cache-line.test.tsx test/unit/pickers-captions.test.tsx` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
   - evidence: test-run pass · `pnpm test test/unit/message-input-cache-line.test.tsx test/unit/pickers-captions.test.tsx` exit 0 · mac - · d343e17fb
+  - evidence: review pass · PR #2441 · - - · ffee9081a0ea6ce37a816b3c26315f03855f0c95
 - [ ] Hook-и `SessionStart` и `PostModelSwitch` стоят рядом с `toolUseHooks`; `sdk-compat` держит их поля.
   - evidence: test-run pass · `pnpm test test/unit/claude-cache-hooks.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
   - evidence: test-run pass · `pnpm test test/unit/claude-cache-hooks.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · d343e17fb
   - evidence: test-run pass · `pnpm test test/unit/claude-cache-hooks.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · d60a93bde
+  - evidence: review pass · PR #2441 · - - · ffee9081a0ea6ce37a816b3c26315f03855f0c95
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 7137fd584507833c98e9a7b2892b1dcb9c5be810
   - evidence: gate pass · `gate fast` exit 0 · mac - · d343e17fb
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, unit and contract tests of the touched modules exit 0 · mac - · d60a93bde
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46454376589/job/141998730644 · ci - · ffee9081a0ea6ce37a816b3c26315f03855f0c95
 
 ## Итог
 

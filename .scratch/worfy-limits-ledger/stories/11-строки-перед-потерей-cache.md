@@ -285,3 +285,32 @@ export function useCacheFacts(sessionProject: string | null, sessionId: string |
      учёта, поэтому cache остынет только через час.
    - Строки: `src/renderer/session/cache-lines.ts:253`, `src/renderer/session/cache-lines.ts:92`
 
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider:
+> - `src/renderer/session/cache-lines.ts:125`: a full model name without a date now equals only itself; with the default setting and no init event the running model comes from the ledger's dated id (`src/main/usage/service.ts:391`), so a picker row with the undated name (`claude-haiku-4-5`) gets a switch line under the model the Session runs (low; the same for haiku 4.5 in round 2; the real SDK model list is unknown).
+> Noted:
+> - `test/unit/pickers-captions.test.tsx`: the `[1m]` suffix strip in `runningModel` (`cache-lines.ts:124`) has no test; `const bare = model` survives 27/27 — init `claude-opus-5-5[1m]` (fixture `test/contract/agent-controls.test.ts:444`) with the default setting would put a line under `opus` (low).
+> Dismissed: none.
+> Checked: the round-2 med is fixed — `runsOn` compares names through `runningModel` (`cache-lines.ts:123-135`); restoring the `pricedModel` comparison fails «claude-sonnet-4-5 to `sonnet` or claude-sonnet-5-5 keeps the line»; a Codex Session never asks `ledger.cache` (`:212-213`, 2 tests fail without it); alias resolution held by the default-setting test. Probe of edge names: `[1m]` variants, dated haiku → `haiku`, opus-4-8 → `opus`, null → `opus`, unknown aliases — none puts a line under the running model or hides a real switch. 13 test files 374/374 (with usage-cache-loss and usage-service after the rebase on ticket 09); typecheck, eslint exit 0; 4 mutants, 3 caught.
+> Review depth: medium — narrow round 3 (high ticket)
+> Review tokens: 77710
+
+Code: `src/renderer/session/cache-lines.ts:125-125` · key lines: 125
+
+```ts
+  return FAMILY_ALIAS.test(bare) ? pricedModel(bare) : bare
+```
+
+Code: `src/main/usage/service.ts:391-391` · key lines: 391
+
+```ts
+      last: lastRecord === undefined ? null : { at: lastRecord.ts, model: lastRecord.model, lifetime: writer === undefined ? '5m' : lifetimeOf(writer), context: contextOf(lastRecord) },
+```
+
+Code: `test/contract/agent-controls.test.ts:444-444` · key lines: 444
+
+```ts
+    expect(h.ofType('init').at(-1)).toMatchObject({ model: 'claude-opus-5-5[1m]' })
+```
