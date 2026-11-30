@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-11-30T09:04Z
+PR: #2427
 Branch: worfy-limits-ledger/04
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решения по реализации» («Чистые модули», `cache-loss.ts`); «Решения по
