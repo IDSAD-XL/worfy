@@ -180,3 +180,26 @@ round 1 — ещё 10; после кода три файла (`test/unit/e2e-sha
 3. Где кончается изменение: меняется ли набор spec-ов `windows-e2e` на PR?
    Ответ: нет — `e2e-files` по-прежнему из `e2eSpecs` diff-а; меняются только деление и число shard-ов.
    Строки: `scripts/ci-scope.mjs:711-714`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review round 3 of PR #2401 (worfy-dev-speed/01), head 674bbae42. Depth: the Orchestrator's own check of the round-3 diff (6 files, +41/−13); max-review of the whole branch follows (Risk: high).
+>
+> Round 2 items:
+> 1. [med] fixed — `scripts/ci-scope.mjs:723`: `windowsNone` is true only when every chosen spec skips on Windows and none of them is in the diff; the new test in `test/contract/ci-scope-e2e.test.ts` (a diff changing only `test/e2e/terminal-ai-fix.spec.ts` gives `windows-e2e` true, running that file) was red before the fix; mutant «drop the `code` check» red.
+> 2. [low] fixed — the fixture mixing 0 s and non-zero specs expects `windows-e2e` true; mutant `every` → `some` red.
+>
+> The case is named in the ADR-0083 Amendment, on the feature page and in «Итог». The implementer's runs: ci-workflow, ci-scope-e2e, e2e-shard tests 394 passed (exit 0), typecheck exit 0, lint exit 0, story-check exit 0.
+>
+> Review depth: medium — third round (Orchestrator check)
+> Review tokens: 0
+>
+> Re-verified on c5390bb42eb4c978d1b9e66b33f7b791a99b043c after a rebase onto main: `git range-diff` against 674bbae42 shows one change, the context of the ADR-0083 Amendment list (the harness-guarantees entry of main kept above this ticket's Amendment); the code is the same.
+
+Code: `scripts/ci-scope.mjs:723-723` · key lines: 723
+
+```mjs
+  const windowsNone = chosen.files !== null && chosen.files.every((file) => skipsOnWindows(file) && !code.includes(file))
+```

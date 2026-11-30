@@ -1,7 +1,8 @@
 # 01: macOS e2e на PR — smoke и пути macOS; `windows-e2e` делится по времени
 
 Type: task
-Status: claimed 2026-11-29T05:22Z
+Status: done 2026-11-30T05:54Z
+PR: #2401
 Branch: worfy-dev-speed/01
 Blocked by: —
 Risk: high
@@ -52,17 +53,22 @@ Windows verdict — job `windows / full-suite` того же run-а (ADR-0083).
       macOS → ещё и spec-и этого пути; push в `main` → все spec-и в трёх shard-ах; только документы → ни одного e2e
       job-а — красный до правки, exit 0 после.
   - evidence: test-run pass · `pnpm test test/contract/ci-scope-e2e.test.ts` exit 0 · mac - · 2447443da89c3ecaf340d7e1ade1a3401c0cbcee
+  - evidence: review pass · PR #2401 · - - · c5390bb42eb4c978d1b9e66b33f7b791a99b043c
 - [ ] `test/contract/ci-workflow.test.ts`: `windows-e2e` берёт свои файлы из `scripts/e2e-shard.mjs`, без `--shard`
       Playwright — красный до правки, exit 0 после.
   - evidence: test-run pass · `pnpm test test/contract/ci-workflow.test.ts` exit 0 · mac - · 2447443da89c3ecaf340d7e1ade1a3401c0cbcee
+  - evidence: review pass · PR #2401 · - - · c5390bb42eb4c978d1b9e66b33f7b791a99b043c
 - [ ] `test/unit/e2e-shard.test.ts`: делёж по временам Windows (если они есть) и новое число shard-ов дают shard-ы не
       дольше 10 min по таблице — exit 0.
   - evidence: test-run pass · `pnpm test test/unit/e2e-shard.test.ts` exit 0 · mac - · 2447443da89c3ecaf340d7e1ade1a3401c0cbcee
+  - evidence: review pass · PR #2401 · - - · c5390bb42eb4c978d1b9e66b33f7b791a99b043c
 - [ ] Run CI этого PR с кодом, который гоняет все spec-и (последний head): самый долгий shard `windows-e2e` вместе с
       установкой ≤ 10 min, smoke shard `macos-e2e` ≤ 7 min, wall time попытки ≤ 15 min; ссылка на run и числа в «Итог».
       Медиана по окну после merge — Ticket 10.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46360005816/job/141660669709 · ci - · c5390bb42eb4c978d1b9e66b33f7b791a99b043c
 - [ ] ADR-0083 Amendment и feature page называют новое правило; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0;
       `ci-ok` зелёный на head PR, включая Windows verdict.
+  - evidence: review pass · PR #2401 · - - · c5390bb42eb4c978d1b9e66b33f7b791a99b043c
 
 ## Итог
 
