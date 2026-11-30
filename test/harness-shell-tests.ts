@@ -67,10 +67,14 @@ export const UNMEASURED_SECONDS = 20
  * land-docs-queue and land-docs-hold (worfy-dev-speed ticket 04) are one run each on the Mac, alone (2026-11-29); not
  * measured on Windows yet. land-docs-hold has 4 s more for the 5 cases added after (an estimate by the case count: the
  * Mac was loaded then).
+ * land and land-stage (split 2026-11-30, after the macOS push run 46370066782 cut land.test.sh off at 360 s) are one run
+ * each on the Mac, alone: 60 and 54 s, where the whole file took 115 s. Windows is an estimate: the 656 s the whole file
+ * took there, shared in the same proportion.
  */
 export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
   windows: {
-    'bin/tests/land.test.sh': 292,
+    'bin/tests/land.test.sh': 345,
+    'bin/tests/land-stage.test.sh': 311,
     'hooks/tests/guard-silent.test.sh': 198,
     'bin/tests/profile-set-move-recover.test.sh': 137,
     'bin/tests/profile-schema2.test.sh': 131,
@@ -140,8 +144,9 @@ export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
   },
   other: {
     'hooks/tests/guard-silent.test.sh': 97,
-    'bin/tests/land.test.sh': 73,
     'bin/tests/profile-set-move-recover.test.sh': 63,
+    'bin/tests/land.test.sh': 60,
+    'bin/tests/land-stage.test.sh': 54,
     'bin/tests/wave-gate-lock.test.sh': 46,
     'bin/tests/review-history.test.sh': 41,
     'bin/tests/wave-gate.test.sh': 40,
