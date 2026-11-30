@@ -198,3 +198,42 @@ export function withLedgerShare(shares: readonly LimitsShareEstimate[], calibrat
    - Ответ: «This Session’s tokens» и «No response of this Session counted yet» — без «$» и без «of the week»: и
      заголовок, и строка долларов зависят от `claude`.
    - Строки: `src/renderer/canvas/nodes/OrchestratorNode.tsx:119`, `src/renderer/canvas/nodes/OrchestratorNode.tsx:128`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+> Consider: none.
+> Noted:
+> - `test/e2e/limits-share.spec.ts:31`: `const removeDir =(dir: string)` misses a space after `=`; lint has no formatting check (low).
+> Dismissed: none.
+> Checked: every round-1 med fixed and held by a test that fails without it — the Assistant share counts calls up to now, capped at the window's `utilization` (`src/shared/assistant/budget.ts:241-249`; `assistant-usage-ledger.test.ts:213`, `assistant-window-app.test.ts:103`); both Assistant panels take the ledger share (`window/app.ts:101`, `settings/app.ts:41` — plain `ledger.limitsShare` gives `cost-share 40` against `ledger 15`); the Orchestrator Node chip with the detail tooltip (`OrchestratorNode.tsx:107-135`, `orchestrator-node.test.tsx:119`); the Codex check on the Node and the Session header (`orchestrator-node.test.tsx:147`, `session-view.test.tsx:789`). The windows-e2e fix by reading: the `bin/epic-status` stand-in matches `binding.spec.ts:94-117` and the app looks there first (`src/main/harness/locate.ts:70`); expected «≈15%», «90% cached» and `/Models: claude-opus-5-5/` hold for the fixture. The Assistant share can exceed neither the window nor a window the calibration does not cover (`share.since !== since` keeps cost-share). 7 unit files 161 passed; typecheck, eslint exit 0; 12 mutants, 12 caught.
+> Review depth: medium — narrow round 2
+> Review tokens: 89020
+>
+> Rebase re-check (orchestrator): head 360921678567c176b6a79b59c4cef142180ccc4b is 2aa34bf9d rebased on main after ticket 11 (#2441); git range-diff: commits 2–5 identical, commit 1 differs only by ticket 11's context (the ledger.cache handler in src/main/ipc/ledger.ts, its lines in docs/features/sessions.md), one new commit gives the test stand-in in test/unit/ledger-last-calibration.test.ts the cache read; the round-2 verdict stands. Implementer after rebase: 72 unit+contract files 1574 passed, typecheck, lint, check-feature-docs, gate fast green.
+
+Code: `test/e2e/limits-share.spec.ts:31-31` · key lines: 31
+
+```ts
+
+```
+
+Code: `src/shared/assistant/budget.ts:241-249` · key lines: 241
+
+```ts
+export function withLedgerShare(shares: readonly LimitsShareEstimate[], calibration: ShareEstimate | NoShareEstimate | null, calls: UsageLedger['calls'], now: number): LimitsShareEstimate[] {
+  if (calibration === null || !calibration.estimate) return [...shares]
+  const { since } = calibration
+  return shares.map((share) => {
+    if (share.window !== 'seven_day' || share.since !== since) return share
+    const found = shareOf(calibration, windowWeight({ since, until: now }, [], calls))
+    return found === null ? share : { ...share, method: 'ledger', share: Math.min(found.share, share.utilization) }
+  })
+}
+```
+
+Code: `src/main/harness/locate.ts:70-70` · key lines: 70
+
+```ts
+  const checked: HarnessLocation['checked'] = [join(legacyBin, 'epic-status'), join(pluginBin, 'epic-status')]
+```

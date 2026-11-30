@@ -1,7 +1,8 @@
 # 10: Chip-ы доли и доля недели вместо Cost
 
 Type: task
-Status: claimed 2026-11-30T15:06Z
+Status: done 2026-11-30T17:58Z
+PR: #2444
 Branch: worfy-limits-ledger/10
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решение», «Где это видно», 3; «Экран» (карточка Ticket-а); «Решения по
@@ -70,15 +71,19 @@ Assistant-а»); «Вопросы владельцу», Q2, Q5, Q8; «Волны
 - [ ] Chip `≈ · cached` есть на карточке Ticket-а и на Node Session и Orchestrator-а; высота карточки верна (unit test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-share.test.tsx test/unit/ticket-card.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-share.test.tsx test/unit/ticket-card.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 75bff4a05
+  - evidence: review pass · PR #2444 · - - · 360921678567c176b6a79b59c4cef142180ccc4b
 - [ ] Cost в шапке Session view и на Node Orchestrator-а показывает долю недели; доллары — в tooltip-е «API-equivalent» (Q2 (а)).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/orchestrator-node.test.tsx test/unit/session-view.test.tsx` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/orchestrator-node.test.tsx test/unit/session-view.test.tsx` exit 0 · mac - · 75bff4a05
+  - evidence: review pass · PR #2444 · - - · 360921678567c176b6a79b59c4cef142180ccc4b
 - [ ] Раздел Assistant-а и Settings → Assistant показывают долю учёта, без оценки — `cost-share` (Q8 (а)).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-usage-ledger.test.ts test/unit/assistant-panel.test.tsx test/unit/settings-assistant.test.tsx test/unit/assistant-window.test.ts test/unit/assistant-settings-panel.test.ts test/unit/ledger-last-calibration.test.ts` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-usage-ledger.test.ts test/unit/assistant-window-app.test.ts test/unit/assistant-panel.test.tsx test/unit/settings-assistant.test.tsx` exit 0 · mac - · 75bff4a05
+  - evidence: review pass · PR #2444 · - - · 360921678567c176b6a79b59c4cef142180ccc4b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
   - evidence: gate pass · `gate fast` exit 0 · mac - · 75bff4a05
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46475795952/job/142056268229 · ci - · 360921678567c176b6a79b59c4cef142180ccc4b
 
 ## Итог
 
