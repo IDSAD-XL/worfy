@@ -114,7 +114,7 @@ function OrchestratorShare({ view, saved }: { view: OrchestratorView | undefined
     if (projectId !== undefined && cost !== undefined) void refreshLimits(projectId)
   }, [projectId, cost])
   const [want, setWant] = useState(false)
-  const details = useLimitsDetails(projectId ?? '', sessionScope(session ?? ''),want && projectId !== undefined && row !== undefined)
+  const details = useLimitsDetails(projectId ?? '', sessionScope(session ?? ''), want && projectId !== undefined && row !== undefined)
   const words = limitsWords(row, calibration, { claude, ...(claude && cost !== undefined ? { dollars: cost } : {}) })
   const lines = words?.lines ?? ['No response of this Session counted yet', ...(claude && cost !== undefined ? [apiDollars(cost)] : [])]
   // What LimitsShare.tsx adds for a Session on hover: its rounds, roles, models and cache losses.

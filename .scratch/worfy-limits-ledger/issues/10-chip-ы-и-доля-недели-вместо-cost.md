@@ -69,12 +69,16 @@ Assistant-а»); «Вопросы владельцу», Q2, Q5, Q8; «Волны
 
 - [ ] Chip `≈ · cached` есть на карточке Ticket-а и на Node Session и Orchestrator-а; высота карточки верна (unit test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-share.test.tsx test/unit/ticket-card.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/limits-share.test.tsx test/unit/ticket-card.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 75bff4a05
 - [ ] Cost в шапке Session view и на Node Orchestrator-а показывает долю недели; доллары — в tooltip-е «API-equivalent» (Q2 (а)).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/orchestrator-node.test.tsx test/unit/session-view.test.tsx` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/orchestrator-node.test.tsx test/unit/session-view.test.tsx` exit 0 · mac - · 75bff4a05
 - [ ] Раздел Assistant-а и Settings → Assistant показывают долю учёта, без оценки — `cost-share` (Q8 (а)).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-usage-ledger.test.ts test/unit/assistant-panel.test.tsx test/unit/settings-assistant.test.tsx test/unit/assistant-window.test.ts test/unit/assistant-settings-panel.test.ts test/unit/ledger-last-calibration.test.ts` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-usage-ledger.test.ts test/unit/assistant-window-app.test.ts test/unit/assistant-panel.test.tsx test/unit/settings-assistant.test.tsx` exit 0 · mac - · 75bff4a05
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 25e7f846542435c0015c2de3a8c8767d2ac73637
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 75bff4a05
 
 ## Итог
 
@@ -109,3 +113,11 @@ Assistant-а»); «Вопросы владельцу», Q2, Q5, Q8; «Волны
   `src/main/ipc/ledger.ts` и `last-calibration.ts` (калибровка для Assistant-а), `src/main/assistant/window/view.ts`,
   `settings/panel.ts`, `src/shared/assistant/{budget,window,settings-view}.ts` (метод доли), страницы
   `docs/features/transcripts-and-usage.md`, `sessions.md`, `assistant.md`; перевод на русский не делался.
+- **Раунд 1 review (REJECTED, PR #2444).** Доля Assistant-а больше не застывает на последней калибровке: `k` калибровки
+  умножается на вызовы Assistant-а до сейчас, не выше доли окна; обе панели берут её из `assistantShares()`
+  (`src/main/assistant/window/app.ts`). Node Orchestrator-а показывает chip `≈15% · 95% cached` и при наведении —
+  детали Session, как `LimitsShare.tsx`. У Codex-Session tooltip Node и шапки начинается с «This Session’s tokens», без
+  «of the week» и «$». Новые test-ы: проводка в `appAssistantWindow().view()` и `appAssistantSettings().view()`, Codex
+  без строки учёта с ценой, строка `limits` у карточек через источник Epic-ов. 12 мутантов — все убиты. `costNumber`
+  убран из `format.ts`. e2e `limits-share.spec.ts` упал на windows-e2e: рамки Epic-а не было — у spec-а не было
+  stand-in-а `bin/epic-status`, которым Epic получают остальные spec-и Epic-ов (`binding.spec.ts`); добавлен.
