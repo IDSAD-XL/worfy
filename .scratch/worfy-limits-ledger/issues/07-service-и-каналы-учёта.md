@@ -1,7 +1,8 @@
 # 07: Service и каналы учёта
 
 Type: task
-Status: claimed 2026-11-30T10:38Z
+Status: done 2026-11-30T14:01Z
+PR: #2437
 Branch: worfy-limits-ledger/07
 Blocked by: 02, 03, 04, 05, 06
 Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реализации» («Service и каналы», «Калибровка по текущему
@@ -53,18 +54,22 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реал
   - evidence: test-run pass · `pnpm test test/contract/usage-service.test.ts` exit 0 (red before the service: the import failed) · mac - · 20b1f39d8
   - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0, 22/22 (Bindings, hand Wave, per-Run marks; 8 new tests red on round 1) · mac - · 14b5afbd1
   - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0, 25/25 (Wave parent, hand-bound Codex Subagent, 8-day keep) · mac - · bd914d753
+  - evidence: review pass · PR #2437 · - - · c73dfdb1a9261ebdc8207a64b6ce68c3156de3a8
 - [ ] Вызовы Assistant-а из `usage.json` — роль Assistant; Run — `actual` журнала и «Not counted».
   - evidence: test-run pass · `pnpm test test/contract/usage-service.test.ts test/unit/usage-ledger.test.ts test/unit/assistant-usage-ledger.test.ts` exit 0 · mac - · 20b1f39d8
   - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (Codex Run and partly counted Run: estimate and Not counted null) · mac - · 14b5afbd1
   - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (Claude Run without run-stopped keeps its estimate; Codex Run none; Not counted only with a whole actual) · mac - · bd914d753
+  - evidence: review pass · PR #2437 · - - · c73dfdb1a9261ebdc8207a64b6ce68c3156de3a8
 - [ ] Учёт ничего не пишет на диск (contract test).
   - evidence: test-run pass · `pnpm test test/contract/usage-service.test.ts` exit 0 (data folder and Claude home unchanged) · mac - · 20b1f39d8
   - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (data folder and Claude home unchanged) · mac - · 14b5afbd1
   - evidence: test-run pass · pnpm test test/contract/usage-service.test.ts exit 0 (data folder and Claude home unchanged) · mac - · bd914d753
+  - evidence: review pass · PR #2437 · - - · c73dfdb1a9261ebdc8207a64b6ce68c3156de3a8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 20b1f39d8
   - evidence: gate pass · gate fast exit 0 · mac - · 14b5afbd1
   - evidence: gate pass · gate fast exit 0 · mac - · bd914d753
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46414474504/job/141839546367 · ci - · c73dfdb1a9261ebdc8207a64b6ce68c3156de3a8
 
 ## Итог
 
