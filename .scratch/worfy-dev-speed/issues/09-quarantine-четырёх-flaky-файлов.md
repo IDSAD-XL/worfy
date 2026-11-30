@@ -199,7 +199,7 @@ temp-папки» снята: кроме своей папки artifacts, Playwr
 самого test-а.
 
 **Исправление.** `close()` из `launchApp` не снимает ни trace, ни screenshot у app, чей процесс уже вышел
-(`hasExited`, `test/e2e/end-app.ts`). Такой trace уже удалён вместе с папкой artifacts, так что сохранять нечего;
+(`hasExited` и `artifactsToSave`, `test/e2e/end-app.ts`). Такой trace уже удалён вместе с папкой artifacts, так что сохранять нечего;
 в зелёных попытках `tracing.stop` тут тоже падал («Target … closed»), и его поглощал `within`. Исправление
 действует для всех `close()` после выхода процесса app: `session-restart.spec.ts:131` (после SIGKILL) и
 `autopilot-quit.spec.ts:64` (app вышел сам) тоже его получают. Timeout-ы не тронуты, retry не добавлен. Обе записи Quarantine удалены, `quarantined(...)` заменены на
@@ -207,7 +207,25 @@ temp-папки» снята: кроме своей папки artifacts, Playwr
 
 **Красный test первым:** `test/contract/e2e-end-app.test.ts`, `describe('hasExited')`, два случая.
 До `hasExited` — `pnpm test -- test/contract/e2e-end-app.test.ts` exit 1 («hasExited is not a function» ×2,
-8 passed). После — exit 0. Сам flaky test локально не запускался (локальный e2e запрещён владельцем). Вердикт —
-`macos-e2e` на CI этого PR.
+8 passed). После — exit 0. Сам flaky test локально не запускался (локальный e2e запрещён владельцем).
+
+**Что доказывает CI этого PR.** Зелёный `macos-e2e` этого PR причину **не доказывает**. Test падал примерно 4 раза
+на 368 job-ов macOS e2e, около одного раза на 100 job-ов, и один зелёный run не отличает «исправлено» от
+«не исправлено». Он показывает только, что test-ы снова идут и что исправление ничего не сломало. Причину
+доказывает пункт 3 «Готово, когда»: 0 падений этих test-ов в push run-ах на `main` за 14 дней после снятия записей.
+
+**Review round 1 (PR #2451).**
+- Решение «что сохранить при close()» вынесено в чистую функцию `artifactsToSave({ windowGone, exited, tracing })`
+  рядом с `hasExited` (`test/e2e/end-app.ts`), и `close()` из `launchApp` берёт его оттуда. Контрактный test
+  `describe('artifactsToSave')` в `test/contract/e2e-end-app.test.ts`: у вышедшего процесса нет ни `tracing.stop`,
+  ни screenshot; у живого app с окном есть оба; у живого app без окна есть только trace; trace, который не
+  запускали, не останавливается; плюс случай с настоящим `endApp`. Mutant-ы, каждый в копии файла (после прогона
+  файл восстановлен из копии): `exited` не учитывается вовсе — exit 1, 2 failed; не учитывается только для
+  screenshot — exit 1, 1 failed; только для trace — exit 1, 2 failed.
+- Windows (`child` — это cmd.exe над app): screenshot по живому pid app не делал. Это ничего не даёт. Когда
+  закрывается процесс, который запустил Playwright (на Windows — cmd.exe), Playwright шлёт `close` своему
+  `ElectronApplication` и освобождает его вместе с context (`playwright-core` 1.63, `coreBundle.js:44302` и
+  `:55563-55566`). После этого screenshot окна через Playwright не снять, даже если Electron ещё жив. Поэтому и
+  для screenshot решает только `hasExited(child)`.
 
 Log-ов на разбор в PR 3: 1 log job-а (141167253913) и 2 артефакта run-а 45751645917 из разрешённых 30.
