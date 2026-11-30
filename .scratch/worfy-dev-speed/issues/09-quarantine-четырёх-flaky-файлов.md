@@ -1,7 +1,9 @@
 # 09: Quarantine четырёх flaky-файлов и починка до срока
 
 Type: task
-Status: done 2026-11-30T22:20Z
+Status: blocked 2026-11-30T22:26Z
+Blocked reason: the code is merged (#2403, #2405, #2455); item 3 needs 14 days of main push runs without these failures, until 2026-12-14
+Waits: agent
 PR: #2455
 Branch: worfy-dev-speed/09
 Blocked by: —
