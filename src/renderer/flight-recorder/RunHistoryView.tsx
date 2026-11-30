@@ -8,7 +8,8 @@
 // whole percents by the rule of the forecast lines (share-percent.ts). A Run over a queue of Epics names them
 // in order in its list item and its header, three at most and «+N» (worfy-autopilot-queue ticket 18). After the stop
 // reason, «Guard · N refused» when the guard hook refused calls of the Run (worfy-harness-guarantees ticket 10); the
-// block «Guard» under the details lists them.
+// block «Guard» under the details lists them. Under the summary, «Where the Limits went» (LimitsBlock.tsx; Epic
+// worfy-limits-ledger ticket 08): the Run's share of the week by Ticket, role, round, model and cache loss.
 import { useEffect, useRef } from 'react'
 import { guardCountText } from '../../shared/autopilot/guard-deny'
 import { RUN_MODE_LABELS } from '../../shared/autopilot/run-mode'
@@ -19,6 +20,7 @@ import { setView, useNavigation } from '../session/navigation'
 import { layerOf, openLayers } from '../theme/open-layers'
 import { chooseRun, formatDuration, formatLocal, leaveRunHistory, useRunHistory } from './store'
 import { DetailPanel, GithubNotice } from './DetailPanel'
+import { LimitsBlock } from './LimitsBlock'
 import { epicsText, stopReasonText } from './span-words'
 import { SummaryStrip } from './SummaryStrip'
 import { Timeline } from './Timeline'
@@ -237,6 +239,7 @@ export function RunHistoryView({ activeProjectId }: { activeProjectId?: string }
         ) : null}
         <GithubNotice view={view} />
         <SummaryStrip view={view} />
+        <LimitsBlock view={view} />
         {/* A Run of its own: the filter of another Run does not carry over. */}
         <Timeline key={view.run} view={view} />
         <DetailPanel view={view} />

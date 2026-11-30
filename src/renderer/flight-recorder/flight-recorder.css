@@ -152,6 +152,82 @@
   font-weight: 600;
 }
 
+/* «Where the Limits went» under the summary (LimitsBlock.tsx; worfy-limits-ledger ticket 08): its own scroll, so a long
+   slice does not push the timeline away. */
+.w-fr-limits {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 200px;
+  overflow: auto;
+  padding: 6px var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+.w-fr-limits__basis {
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.w-fr-limits__totals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  align-items: baseline;
+}
+.w-fr-limits__panel {
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.w-fr-limits__table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.w-fr-limits__table th {
+  padding: 0 var(--space-3) 2px 0;
+  color: var(--text-secondary);
+  font-weight: 400;
+  text-align: left;
+}
+.w-fr-limits__table td {
+  padding: 1px var(--space-3) 1px 0;
+  white-space: nowrap;
+}
+.w-fr-limits__name {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.w-fr-limits__bar {
+  display: inline-block;
+  vertical-align: middle;
+}
+.w-fr-limits__hint {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+}
+.w-fr-limits__rework {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-top: 4px;
+}
+.w-fr-limits__ticket {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+}
+.w-fr-limits__link {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* The timeline */
 
 .w-fr-timeline {

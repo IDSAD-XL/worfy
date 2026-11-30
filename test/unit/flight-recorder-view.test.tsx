@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildTimeline, type RunFacts } from '../../src/shared/flight-recorder/spans'
 import { summarize, WITHOUT_WORK_NOTE } from '../../src/shared/flight-recorder/summary'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { LedgerView } from '../../src/shared/ipc/ledger'
 import { runViewSchema, type RunListItem, type RunView } from '../../src/shared/ipc/runs'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
 import { LABEL_GAP } from '../../src/renderer/flight-recorder/label-layout'
@@ -60,13 +61,23 @@ function viewOf(facts: RunFacts, run = SMALL_RUN): RunView {
 
 const smallItem = (over: Partial<RunListItem> = {}): RunListItem => ({ run: SMALL_RUN, epic: 'e', startedAt: T('10:00'), stoppedAt: T('12:00'), reason: 'blocked-tickets', live: false, tickets: ['e/01', 'e/02'], by: null, mode: null, forecast: null, actual: null, ...over })
 
-/** Main as a fake bridge: answers runs.list and runs.open from `views`, keeps the calls, and sends events. */
-function fakeMain(projectId: string, items: RunListItem[], views: Record<string, RunView>) {
+/**
+ * Main as a fake bridge: answers runs.list and runs.open from `views` and ledger.read from `ledgers`, keeps the calls
+ * of the Runs in `calls` and the Runs whose ledger was read in `ledgerReads`, and sends events.
+ */
+function fakeMain(projectId: string, items: RunListItem[], views: Record<string, RunView>, ledgers: Record<string, LedgerView> = {}) {
   const calls: string[] = []
+  const ledgerReads: string[] = []
   const handlers = new Map<string, Set<(payload: unknown) => void>>()
   const ids = new Map<number, () => void>()
   const bridge: WorfyBridge = {
     invoke: (channel, input) => {
+      if (channel === 'ledger.read') {
+        const { scope } = input as { scope: { kind: string; run?: string } }
+        ledgerReads.push(scope.run ?? scope.kind)
+        const ledger = scope.run === undefined ? undefined : ledgers[scope.run]
+        return Promise.resolve(ledger === undefined ? { ok: false, error: `no ledger of ${scope.run}` } : { ok: true, value: ledger })
+      }
       const { run } = (input ?? {}) as { run?: string }
       calls.push(`${channel}${run === undefined ? '' : ` ${run}`}`)
       if (channel === 'runs.list') return Promise.resolve({ ok: true, value: { runs: items } })
@@ -87,6 +98,7 @@ function fakeMain(projectId: string, items: RunListItem[], views: Record<string,
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
   return {
     calls,
+    ledgerReads,
     projectId,
     send: (channel: string, payload: unknown) => {
       for (const handler of handlers.get(channel) ?? []) handler(payload)
@@ -94,8 +106,8 @@ function fakeMain(projectId: string, items: RunListItem[], views: Record<string,
   }
 }
 
-async function show(projectId: string, items: RunListItem[], views: Record<string, RunView>, run?: string) {
-  const main = fakeMain(projectId, items, views)
+async function show(projectId: string, items: RunListItem[], views: Record<string, RunView>, run?: string, ledgers?: Record<string, LedgerView>) {
+  const main = fakeMain(projectId, items, views, ledgers)
   render(<RunHistoryView />)
   await act(() => openRunHistory(projectId, run))
   return main
@@ -480,6 +492,8 @@ function slowMain(items: RunListItem[] | (() => RunListItem[]), views: Record<st
   const handlers = new Set<(payload: unknown) => void>()
   const bridge: WorfyBridge = {
     invoke: (channel, input) => {
+      // The ledger of a Run is not what these tests hold main to: it answers at once, with none.
+      if (channel === 'ledger.read') return Promise.resolve({ ok: false, error: 'no ledger in this test' })
       const { run } = (input ?? {}) as { run?: string }
       calls.push(`${channel}${run === undefined ? '' : ` ${run}`}`)
       if (channel === 'runs.close') {
@@ -796,5 +810,179 @@ describe('the rows and labels of the rework', () => {
     expect(rowOf(id).textContent).not.toContain('transcript deleted')
     act(() => main.send('runs.changed', viewOf(smallFacts({ lost }))))
     expect(rowOf(id).textContent).toContain('transcript deleted')
+  })
+})
+
+// ── worfy-limits-ledger ticket 08: the block «Where the Limits went» under the summary ──────────────────
+
+describe('the block «Where the Limits went»', () => {
+  /** k: 0.2 % of the week per API dollar, its spread from the rounding of U. */
+  const CALIBRATION = { estimate: true as const, utilization: 0.58, since: Date.parse('2026-10-15T00:00:00.000Z'), until: Date.parse('2026-10-20T12:00:00.000Z'), weight: 290, k: 0.002, low: 0.00198, high: 0.00202, unreadable: 0 }
+  const totals = (weight: number, tokens: number, cacheReadShare: number | null = 0.9) => ({ responses: 3, input: tokens / 10, output: tokens / 10, cacheRead: (tokens * 8) / 10, cacheWrite: 0, tokens, weight, cacheReadShare })
+  const row = (key: string, label: string, weight: number, tokens: number) => ({ key, label, ...totals(weight, tokens) })
+  const noLosses = { losses: 0, tokens: 0, cost: 0 }
+
+  /** The ledger of the small Run: 110 API dollars, ≈22 % of the week by k, the Journal's actual 24 %. */
+  function ledgerOf(over: Partial<LedgerView> = {}): LedgerView {
+    return {
+      projectId: 'p-1',
+      scope: { kind: 'run', run: SMALL_RUN },
+      now: T('12:00'),
+      period: { start: Date.parse(T('10:00')), end: Date.parse(T('12:00')) + 1 },
+      ledger: {
+        total: totals(110, 9_800_000),
+        epics: [row('e', 'e', 110, 9_800_000)],
+        tickets: [row('orchestrator:e', 'Orchestrator · e', 75, 5_600_000), row('e/02', 'e/02', 25, 4_200_000), row('e/01', 'e/01', 10, 0)],
+        sessions: [],
+        roles: [row('orchestrator', 'Orchestrator', 75, 5_600_000), row('implementer', 'Implementer', 35, 4_200_000)],
+        rounds: [row('first', 'First pass', 20, 2_000_000), row('rework:rejected', 'Rework · rejected', 15, 2_200_000), row('none', 'Not by round', 75, 5_600_000)],
+        models: [row('claude-opus-5-5', 'claude-opus-5-5', 100, 9_000_000), row('claude-sonnet-5-5', 'claude-sonnet-5-5', 10, 800_000)],
+        vendors: [row('claude', 'Claude Code', 110, 9_800_000)],
+      },
+      cacheLosses: {
+        byCause: [
+          { cause: 'compaction', ...noLosses },
+          { cause: 'model-switch', losses: 2, tokens: 300_000, cost: 2 },
+          { cause: 'limits-wait', losses: 1, tokens: 400_000, cost: 2 },
+          { cause: 'idle', losses: 41, tokens: 2_000_000, cost: 9.5 },
+          { cause: 'tools-changed', ...noLosses },
+          { cause: 'unknown', ...noLosses },
+        ],
+        total: { losses: 44, tokens: 2_700_000, cost: 13.5 },
+      },
+      calibration: CALIBRATION,
+      share: { share: 0.22, low: 0.2178, high: 0.2222 },
+      run: { actual: { share: 0.24, waves: 1, counted: 1 }, estimate: { share: 0.22, low: 0.2178, high: 0.2222 }, notCounted: 0.02 },
+      ...over,
+    }
+  }
+
+  const block = () => screen.getByTestId('run-history-limits')
+  const tab = (name: string) => within(block()).getByRole('tab', { name })
+  const rowsOf = () => within(block()).getAllByTestId('run-history-limits-row')
+  const totalText = () => within(block()).getByTestId('run-history-limits-total').textContent
+
+  it('stands under the summary «Where the time went» with the tabs Tickets, Roles, Rounds, Models and Cache losses', async () => {
+    const main = await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
+    expect(main.ledgerReads).toEqual([SMALL_RUN])
+    expect(screen.getByTestId('run-history-summary').nextElementSibling).toBe(block())
+    expect(within(block()).getByRole('heading').textContent).toContain('Where the Limits went')
+    expect(within(block()).getAllByRole('tab').map((each) => each.textContent)).toEqual(['Tickets', 'Roles', 'Rounds', 'Models', 'Cache losses'])
+  })
+
+  it('totals the Run «≈22% of the week by tokens · actual 24% (journal)», and says what is not counted, with its tooltip', async () => {
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
+    expect(totalText()).toBe('≈22% of the week by tokens · actual 24% (journal)')
+    const notCounted = within(block()).getByTestId('run-history-limits-not-counted')
+    expect(notCounted.textContent).toBe('Not counted (journal − estimate) ≈2%')
+    expect(notCounted.title).toBe('Work this Machine’s transcripts do not show: other Machines, claude.ai, Live summary, Terminal AI')
+    // The header of the block names the share of the week its estimate is counted from.
+    expect(within(block()).getByRole('heading').textContent).toContain('estimate from tokens at this window’s rate (week at 58%)')
+  })
+
+  it('a row has its share, its tokens and its cached share; its API dollars only in its tooltip', async () => {
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
+    const ticket = rowsOf().find((each) => each.dataset.key === 'e/02')!
+    expect(within(ticket).getByTestId('run-history-limits-name').textContent).toBe('e/02')
+    expect(within(ticket).getByTestId('run-history-limits-share').textContent).toBe('≈5.0%')
+    expect(within(ticket).getByTestId('run-history-limits-tokens').textContent).toBe('4.2M tok')
+    expect(within(ticket).getByTestId('run-history-limits-cached').textContent).toBe('90% cached')
+    expect(ticket.title).toBe('$25.00 API-equivalent')
+    expect(ticket.textContent).not.toContain('$')
+    expect(rowsOf().find((each) => each.dataset.key === 'orchestrator:e')?.textContent).toContain('≈15%')
+  })
+
+  it('without an estimate shows the tokens and «not enough data yet» with the reason, and no «Not counted»', async () => {
+    const calibration = { estimate: false as const, reason: 'below-minimum' as const, why: 'the window is used less than 5%', utilization: 0.02, since: CALIBRATION.since, until: CALIBRATION.until, weight: 12, unreadable: 0 }
+    const ledger = ledgerOf({ calibration, share: null, run: { actual: { share: 0.24, waves: 1, counted: 1 }, estimate: null, notCounted: null } })
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledger })
+    expect(totalText()).toBe('9.8M tokens · not enough data yet: the week is at 2% · actual 24% (journal)')
+    expect(within(block()).queryByTestId('run-history-limits-not-counted')).toBeNull()
+    expect(within(block()).queryAllByTestId('run-history-limits-share')).toEqual([])
+    expect(within(rowsOf().find((each) => each.dataset.key === 'e/02')!).getByTestId('run-history-limits-tokens').textContent).toBe('4.2M tok')
+    expect(within(block()).getByRole('heading').textContent).not.toContain('week at')
+  })
+
+  it('names the reason of the calibration when the window is unknown', async () => {
+    const calibration = { estimate: false as const, reason: 'no-window' as const, why: 'the share of the window is unknown', utilization: null, since: null, until: null, weight: null, unreadable: 0 }
+    const ledger = ledgerOf({ calibration, share: null, run: { actual: null, estimate: null, notCounted: null } })
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledger })
+    expect(totalText()).toBe('9.8M tokens · not enough data yet: the share of the window is unknown')
+  })
+
+  it('a Run of Codex has tokens and no share of the week, never «Not counted»', async () => {
+    const ledger = ledgerOf({ run: { actual: { share: 0.24, waves: 1, counted: 1 }, estimate: null, notCounted: null } })
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledger })
+    expect(totalText()).toBe('9.8M tokens · no share of the week: Codex tokens weigh nothing in Claude’s window · actual 24% (journal)')
+    expect(within(block()).queryByTestId('run-history-limits-not-counted')).toBeNull()
+    expect(within(block()).queryAllByTestId('run-history-limits-share')).toEqual([])
+  })
+
+  it('a Run still going has its estimate and no actual yet; its ledger is read again when it stops on screen, with «Not counted»', async () => {
+    const going = (now: string) => viewOf(smallFacts({ run: { id: SMALL_RUN, startedAt: T('10:00'), stoppedAt: null, live: true }, now: T(now) }))
+    const ledgers = { [SMALL_RUN]: ledgerOf({ run: { actual: null, estimate: { share: 0.22, low: 0.2178, high: 0.2222 }, notCounted: null } }) }
+    const main = await show('p-1', [smallItem({ live: true, stoppedAt: null, reason: null })], { [SMALL_RUN]: going('11:00') }, undefined, ledgers)
+    expect(totalText()).toBe('≈22% of the week by tokens')
+    expect(within(block()).queryByTestId('run-history-limits-not-counted')).toBeNull()
+    // More timelines of the live Run read no ledger.
+    act(() => main.send('runs.changed', going('11:30')))
+    expect(main.ledgerReads).toEqual([SMALL_RUN])
+    ledgers[SMALL_RUN] = ledgerOf()
+    await act(async () => {
+      main.send('runs.changed', viewOf(smallFacts()))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(main.ledgerReads).toEqual([SMALL_RUN, SMALL_RUN])
+    expect(totalText()).toBe('≈22% of the week by tokens · actual 24% (journal)')
+    expect(within(block()).getByTestId('run-history-limits-not-counted').textContent).toBe('Not counted (journal − estimate) ≈2%')
+  })
+
+  it('an estimate above the journal gives a negative «Not counted»', async () => {
+    const ledger = ledgerOf({ run: { actual: { share: 0.2, waves: 1, counted: 1 }, estimate: { share: 0.22, low: 0.2178, high: 0.2222 }, notCounted: -0.02 } })
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledger })
+    expect(within(block()).getByTestId('run-history-limits-not-counted').textContent).toBe('Not counted (journal − estimate) ≈−2%')
+  })
+
+  it('the tab Roles has the hint about Eco mode: only words, with a way to Modes', async () => {
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
+    expect(within(block()).queryByTestId('run-history-limits-eco')).toBeNull()
+    fireEvent.click(tab('Roles'))
+    expect(rowsOf().map((each) => each.dataset.key)).toEqual(['orchestrator', 'implementer'])
+    const hint = within(block()).getByTestId('run-history-limits-eco')
+    expect(hint.textContent).toContain('Eco mode')
+    expect(within(hint).getByRole('button', { name: 'Modes' })).toBeTruthy()
+  })
+
+  it('the tab Rounds leads from a Ticket with rework to its attempt #2 on the timeline', async () => {
+    const view = viewOf(smallFacts())
+    await show('p-1', [smallItem()], { [SMALL_RUN]: view }, undefined, { [SMALL_RUN]: ledgerOf() })
+    fireEvent.click(tab('Rounds'))
+    expect(rowsOf().map((each) => each.dataset.key)).toEqual(['first', 'rework:rejected', 'none'])
+    const rework = within(block()).getByTestId('run-history-limits-rework')
+    expect(rework.textContent).toContain('e/02')
+    const retry = view.timeline.spans.find((each) => each.attempt === 2)!
+    fireEvent.click(within(rework).getByRole('button', { name: '#2' }))
+    expect(useRunHistory.getState().selected).toBe(retry.id)
+  })
+
+  it('the tabs Models and Cache losses: the models by weight, the losses by cause with their share', async () => {
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
+    fireEvent.click(tab('Models'))
+    expect(rowsOf().map((each) => each.dataset.key)).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
+    fireEvent.click(tab('Cache losses'))
+    const losses = within(block()).getAllByTestId('run-history-limits-loss')
+    // Only the causes with a loss, in the order the causes are tried.
+    expect(losses.map((each) => each.dataset.cause)).toEqual(['model-switch', 'limits-wait', 'idle'])
+    const idle = losses.find((each) => each.dataset.cause === 'idle')!
+    expect(idle.textContent).toContain('pause > cache life')
+    expect(idle.textContent).toContain('41')
+    expect(idle.textContent).toContain('2.0M')
+    expect(idle.textContent).toContain('≈1.9%')
+    expect(idle.title).toBe('$9.50 API-equivalent')
+  })
+
+  it('says so when the ledger could not be read', async () => {
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) })
+    expect(block().textContent).toContain(`The Limits of the Run could not be read: no ledger of ${SMALL_RUN}`)
   })
 })

@@ -1,7 +1,8 @@
 # 08: Блок «Where the Limits went» в Run history
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T14:08Z
+Branch: worfy-limits-ledger/08
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 08; «Решение», «Где это видно», 1; «Экран»; «Решения по реализации» («Run
 history и Work track»); «Решения по test-ам», Seam 3; «Риски» («Оценку примут за факт»); «Волны», Wave 4

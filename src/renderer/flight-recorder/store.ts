@@ -2,8 +2,11 @@
 // the Runs to choose from, the timeline main computed for the Run (src/shared/ipc/runs.ts), and what the
 // user did on it — the span selected, the rows open, the stretch of time on screen. Main keeps sending
 // `runs.changed` for the open Run while it goes on (decision 07); the screen lets the Run go
-// (`runs.close`) when it shows another one or the window leaves the view.
+// (`runs.close`) when it shows another one or the window leaves the view. The ledger of the Run on screen
+// (`ledger.read`, Epic worfy-limits-ledger ticket 08) is read once its timeline is there, and again when the Run
+// stops on screen: its Journal's `actual` comes with the stop.
 import { create } from 'zustand'
+import type { LedgerView } from '../../shared/ipc/ledger'
 import type { RunListItem, RunView } from '../../shared/ipc/runs'
 import type { Span } from '../../shared/flight-recorder/spans'
 import { invoke, subscribe } from '../ipc'
@@ -32,9 +35,14 @@ export interface RunHistoryState {
   window: TimeWindow | null
   /** Bumped by each openRunHistory: the screen moves the focus to the Run picker once the list is there. */
   focusAsked: number
+  /** Where the Limits of a Run went (LimitsBlock.tsx): the ledger of `run`, or why it could not be read; undefined until main answers. */
+  limits: RunLimits | undefined
 }
 
-const INITIAL: RunHistoryState = { projectId: null, epic: null, runs: undefined, run: null, view: undefined, error: null, selected: null, expanded: new Set(), window: null, focusAsked: 0 }
+/** The answer of `ledger.read` for a Run: its ledger, or the error. */
+export type RunLimits = { run: string; ledger: LedgerView; error: null } | { run: string; ledger: null; error: string }
+
+const INITIAL: RunHistoryState = { projectId: null, epic: null, runs: undefined, run: null, view: undefined, error: null, selected: null, expanded: new Set(), window: null, focusAsked: 0, limits: undefined }
 
 export const useRunHistory = create<RunHistoryState>(() => INITIAL)
 
@@ -55,14 +63,32 @@ let subscribed = false
  * that is no longer there, and opens nothing.
  */
 let shown = 0
+/** Bumped by every ledger read and by every change of the Run on screen: an older answer is not taken. */
+let limitsAsked = 0
 
 function onChanged(view: RunView): void {
   const state = useRunHistory.getState()
   if (view.projectId !== state.projectId || view.run !== state.run) return
   const stopped = state.view?.run === view.run && state.view.timeline.live && !view.timeline.live
   useRunHistory.setState({ view })
-  // The Run stopped on screen: the list read while it went on still calls it live.
-  if (stopped) void relist()
+  // The Run stopped on screen: the list read while it went on still calls it live, and its ledger had no `actual`.
+  if (stopped) {
+    void relist()
+    void readLimits(view.projectId, view.run)
+  }
+}
+
+/**
+ * Reads the ledger of the Run on screen. The ledger is computed from the transcripts each time (ADR-0092), so a live
+ * Run is not read again on every `runs.changed`: only on its open and on its stop.
+ */
+async function readLimits(projectId: string, run: string): Promise<void> {
+  limitsAsked += 1
+  const asked = limitsAsked
+  const result = await invoke('ledger.read', { projectId, scope: { kind: 'run', run } })
+  const state = useRunHistory.getState()
+  if (asked !== limitsAsked || state.projectId !== projectId || state.run !== run) return
+  useRunHistory.setState({ limits: result.ok ? { run, ledger: result.value, error: null } : { run, ledger: null, error: result.error } })
 }
 
 /** Reads the list of Runs again for the screen as it is; dropped when the screen changed meanwhile. */
@@ -116,6 +142,7 @@ async function openRun(projectId: string, run: string): Promise<void> {
     return
   }
   useRunHistory.setState({ view: result.value, error: null, expanded: defaultExpanded(result.value), window: null, selected: null })
+  await readLimits(projectId, run)
 }
 
 /**
@@ -125,6 +152,7 @@ async function openRun(projectId: string, run: string): Promise<void> {
 export async function showRuns(projectId: string, run?: string, epic?: string): Promise<void> {
   letGo()
   shown += 1
+  limitsAsked += 1
   const asked = shown
   const { focusAsked } = useRunHistory.getState()
   useRunHistory.setState({ ...INITIAL, projectId, epic: epic ?? null, run: run ?? null, focusAsked })
@@ -145,7 +173,8 @@ export async function showRuns(projectId: string, run?: string, epic?: string): 
 export async function chooseRun(run: string): Promise<void> {
   const { projectId } = useRunHistory.getState()
   if (projectId === null) return
-  useRunHistory.setState({ run, view: undefined, error: null, selected: null, window: null })
+  limitsAsked += 1
+  useRunHistory.setState({ run, view: undefined, error: null, selected: null, window: null, limits: undefined })
   await openRun(projectId, run)
 }
 
@@ -283,6 +312,7 @@ export function expandableIds(spans: readonly Span[]): string[] {
 export function resetRunHistory(): void {
   held = null
   shown += 1
+  limitsAsked += 1
   // A test gives each case a bridge of its own: the next open subscribes to it.
   subscribed = false
   useRunHistory.setState(INITIAL)

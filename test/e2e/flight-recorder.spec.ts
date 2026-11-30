@@ -20,7 +20,9 @@ import { relocatedJsonText } from './relocate-fixture'
 // Journal ends without run-stopped (cut-off) and whose block reason is too long for its row; and a Run in the
 // Run mode Start window with the Epic forecast at its start, a wait for the window and the actual share at its
 // stop (worfy-resource-planner ticket 11); and a Run over a queue of Epics that waited for its busy Orchestrator
-// first (worfy-autopilot-queue ticket 18). The fixture is
+// first (worfy-autopilot-queue ticket 18); and a Run with its Orchestrator's transcript, `limits.json` and the actual
+// share at its stop, whose block «Where the Limits went» stands under the summary (worfy-limits-ledger ticket 08). The
+// fixture is
 // copied with its root `/Users/someone/Stuff/CanvasForAI` replaced by a folder of the test, so the transcripts'
 // `cwd` lies in the Project and gh runs in a folder that exists. openRunHistory (src/renderer/flight-recorder/
 // open.ts) opens the screen through the page's `__worfyRunHistory`, which an init script defines before the
@@ -40,6 +42,10 @@ const BLOCKED_RUN = makeRunId(new Date('2026-10-19T09:00:00.000Z'), 'b10c4e')
 const CUT_RUN = makeRunId(new Date('2026-10-20T09:00:00.000Z'), 'c07c07')
 const PLAN_RUN = makeRunId(new Date('2026-10-21T09:00:00.000Z'), 'f0ca57')
 const QUEUE_RUN = makeRunId(new Date('2026-10-18T09:00:00.000Z'), 'a9e0e0')
+const LEDGER_RUN = makeRunId(new Date('2026-10-20T12:00:00.000Z'), '1ed9e0')
+/** The Orchestrator Session of LEDGER_RUN's Wave, and a Session of the Project outside every Run. */
+const LEDGER_SESSION = '1ed9e000-0000-4000-8000-000000000008'
+const OUTSIDE_SESSION = '1ed9e000-0000-4000-8000-000000000009'
 const LONG_REASON = 'The owner has to choose between the two designs of the Settings window before the implementer goes on with the rest of it'
 
 const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
@@ -161,6 +167,35 @@ function prepareNight() {
     { at: at('21', '10:22'), kind: 'run-stopped', reason: 'tickets-done', actual: { share: 0.24, waves: 1, counted: 1 } },
   ])
 
+  // The Limits of a Run (worfy-limits-ledger ticket 08): one model response in its Wave's Session and one just like it
+  // in a Session outside the Run, both in the 7-day window of limits.json (30 % used, from 2026-10-18 to 2026-10-25).
+  // k is U over the weight of both, so the Run's estimate is half of U, 15 %; its actual is 24 %, so 9 % is not counted.
+  writeRun(dataDir, LEDGER_RUN, 'demo-ledger', [
+    { at: at('20', '12:00'), kind: 'run-started', by: 'command' },
+    { at: at('20', '12:01'), kind: 'wave-started', wave: 1, tickets: ['01'], session: LEDGER_SESSION },
+    { at: at('20', '12:02'), kind: 'ticket-status', ticket: '01', state: 'claimed' },
+    { at: at('20', '12:40'), kind: 'ticket-status', ticket: '01', state: 'done' },
+    { at: at('20', '12:41'), kind: 'wave-finished', wave: 1, tickets: ['01'] },
+    { at: at('20', '12:42'), kind: 'run-stopped', reason: 'tickets-done', actual: { share: 0.24, waves: 1, counted: 1 } },
+  ])
+  const transcript = (session: string, day: string, id: string): string =>
+    [
+      { type: 'user', message: { role: 'user', content: 'Run the Wave' }, timestamp: at(day, '12:05') },
+      {
+        type: 'assistant',
+        timestamp: at(day, '12:10'),
+        message: { type: 'message', role: 'assistant', id, model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Done' }], usage: { input_tokens: 40_000, output_tokens: 2_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } },
+      },
+    ]
+      .map((entry) => `${JSON.stringify({ sessionId: session, cwd: root, isSidechain: false, ...entry })}\n`)
+      .join('')
+  const sessions = join(claudeHome, 'projects', projectDirName(root))
+  mkdirSync(sessions, { recursive: true })
+  writeFileSync(join(sessions, `${LEDGER_SESSION}.jsonl`), transcript(LEDGER_SESSION, '20', 'msg_ledger_run'))
+  writeFileSync(join(sessions, `${OUTSIDE_SESSION}.jsonl`), transcript(OUTSIDE_SESSION, '19', 'msg_ledger_outside'))
+  const week = { utilization: 0.3, resetsAt: Date.parse(at('25', '00:00')) / 1000, status: 'allowed', receivedAt: Date.parse(at('21', '00:00')), source: 'sdk' }
+  writeFileSync(join(dataDir, 'limits.json'), JSON.stringify({ windows: { seven_day: week } }))
+
   const log = join(scratch, 'gh.jsonl')
   writeFileSync(log, '')
   const env = {
@@ -270,6 +305,11 @@ test('openRunHistory shows a Run over the whole main area: header, zoom, rows, l
     await expect(window.getByTestId('run-history-duration')).toHaveText('4h 48m')
     await expect(window.getByTestId('run-history-reason')).toHaveText('stopped: blocked-tickets')
     await expect(window.getByTestId('run-history-stage-card')).toHaveCount(3)
+    // «Where the Limits went» right under the summary «Where the time went».
+    const limits = window.getByTestId('run-history-limits')
+    await expect(limits).toBeVisible()
+    const [summaryBox, limitsBox] = [await window.getByTestId('run-history-summary').boundingBox(), await limits.boundingBox()]
+    expect(limitsBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height - 1)
     // The keyboard is on the screen at once: the focus is on the Run picker.
     await expect(window.getByTestId('run-history-choose')).toBeFocused()
     // The `Runs` View button is the one pressed (worfy-flight-recorder ticket 28), in the footer by default (worfy-layout ticket 04).
@@ -409,6 +449,21 @@ test('openRunHistory shows a Run over the whole main area: header, zoom, rows, l
     await expect(window.locator('[data-testid="run-history-row"][data-row-id="run"] [data-testid="run-history-note"]')).toHaveCount(3)
     expect(await expectLabelsClear(window)).toBeGreaterThan(0)
     await snapshots(window, 'queue-run')
+
+    // The Run with its Orchestrator's transcript and limits.json (worfy-limits-ledger ticket 08): the total with the
+    // Journal's actual, «Not counted», and the tabs.
+    await window.getByTestId('run-history-choose').selectOption(LEDGER_RUN)
+    await expect(window.getByTestId('run-history-epic')).toHaveText('demo-ledger')
+    await expect(limits.getByTestId('run-history-limits-total')).toHaveText('≈15% of the week by tokens · actual 24% (journal)')
+    await expect(limits.getByTestId('run-history-limits-not-counted')).toHaveText('Not counted (journal − estimate) ≈9%')
+    await expect(limits.getByRole('heading')).toContainText('week at 30%')
+    await expect(limits.getByRole('tab')).toHaveText(['Tickets', 'Roles', 'Rounds', 'Models', 'Cache losses'])
+    await expect(limits.getByTestId('run-history-limits-name')).toHaveText(['Orchestrator · demo-ledger'])
+    await limits.getByRole('tab', { name: 'Roles' }).click()
+    await expect(limits.getByTestId('run-history-limits-eco')).toContainText('Eco mode')
+    await limits.getByRole('tab', { name: 'Models' }).click()
+    await expect(limits.getByTestId('run-history-limits-name')).toHaveText(['claude-opus-5-5'])
+    await snapshots(window, 'limits')
 
     // Esc: the Canvas again.
     await window.getByTestId('run-history-timeline').click({ position: { x: 5, y: 5 } })
