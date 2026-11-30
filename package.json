@@ -23,6 +23,7 @@
     "install:stable": "node scripts/install-stable.mjs",
     "eval:harness": "node scripts/eval-harness.mjs",
     "eval:outcome": "node scripts/eval-outcome.mjs",
+    "eval:pilot": "node scripts/eval-pilot.mjs",
     "postinstall": "node scripts/postinstall.mjs"
   },
   "dependencies": {

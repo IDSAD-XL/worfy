@@ -1,7 +1,8 @@
 # 08: Runner пилота на `claude -p`: container на run, ветки, вход, лимиты, секреты; счёт — scorer
 
 Type: task
-Status: open
+Status: claimed 2026-11-30T18:50Z
+Branch: worfy-harness-eval/08
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 08; «Решения владельца», «Подписка» (Q22) и «Задачи пилота» (Q17–Q22);
 «Решено советником» (запись о run-е пилота; grader-ы вне container-а; режим разрешений явно, порядок случайный, нет

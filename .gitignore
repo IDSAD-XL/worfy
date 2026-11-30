@@ -14,3 +14,5 @@ ZzVitestProbe*
 harness/evals/results/
 # Results of `pnpm eval:outcome`: reports, outcome.json and the copy of git stay local, outside harness/.
 scripts/eval-outcome/results/
+# Results of `pnpm eval:pilot`: the runs, their kept folders and the scores stay local until a clean publication.
+scripts/eval-pilot/results/
