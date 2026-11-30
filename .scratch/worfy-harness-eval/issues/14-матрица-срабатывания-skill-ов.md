@@ -1,7 +1,7 @@
 # 14: Матрица срабатывания 22 skill-ов
 
 Type: task
-Status: claimed 2026-11-30T21:09Z
+Status: done 2026-11-30T23:21Z
 PR: #2458
 Branch: worfy-harness-eval/14
 Blocked by: 01, 02, 03
@@ -53,11 +53,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 14; «Решения владел�
 
 - [ ] 22 case-а срабатывания (или 21 и `orchestrator-rules` в `uncovered` с причиной) в `harness/evals/` и карте.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · 39e22265754b65c49038908fcf27a759cc0e4cde
+  - evidence: review pass · PR #2458 · - - · 3856c85843c82a93c279723169fe1ad0a7f68fc4
 - [ ] `--dry-run` в описании PR; платный прогон на кредитах ниже 60 USD; строки `eval:harness …` в PR.
   - evidence: test-run pass · eval-harness --changed origin/main, 66 cases, 15.1 USD, 2026-11-30 · mac - · 99a6227afdad889d840601530195272e82c3ff99
+  - evidence: review pass · PR #2458 · - - · 3856c85843c82a93c279723169fe1ad0a7f68fc4
 - [ ] Матрица и запись прогона в репозитории; перехваты и молчания названы.
+  - evidence: review pass · PR #2458 · - - · 3856c85843c82a93c279723169fe1ad0a7f68fc4
 - [ ] Ticket-ы worfy-polish на description по правилу провала — номера в «Итог».
+  - evidence: review pass · PR #2458 · - - · 3856c85843c82a93c279723169fe1ad0a7f68fc4
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46533296093/job/142260119836 · ci - · 3856c85843c82a93c279723169fe1ad0a7f68fc4
 
 ## Итог
 
