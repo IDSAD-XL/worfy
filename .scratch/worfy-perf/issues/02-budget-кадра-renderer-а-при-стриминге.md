@@ -39,7 +39,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения �
 - `test/e2e/frame-budget.spec.ts` — e2e (новый).
 - `test/e2e/frame-budget.ts` — разбор кадров и решение по budget-у, без Playwright (новый).
 - `test/unit/frame-budget.test.ts` — unit test этого разбора (новый).
-- `test/perf/known/frames/06-frames-streaming.ts` — известное нарушение (новый). В подпапке `frames/`, а не в
+- `test/perf/known/frames/06-frames-streaming.ts` — известное нарушение (новый). В подпапке frames, а не прямо в
   `test/perf/known/`: budget test main thread читает каждый `.ts` этой папки как свой сценарий (Orchestrator 2026-12-01).
 - `scripts/ci-scope.mjs` — `APP_FILES`: файлы fixture-а Ticket-а 01, которые импортирует e2e
   (`test/contract/perf/budget.ts`, `test/contract/perf/heavy-user.ts`, `test/contract/scratch-gen.ts`).
