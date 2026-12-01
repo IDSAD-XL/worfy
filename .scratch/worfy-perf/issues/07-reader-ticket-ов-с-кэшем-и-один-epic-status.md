@@ -1,7 +1,8 @@
 # 07 — Reader Ticket-ов с кэшем по mtime и один epic-status на все ref-ы
 
 Type: task
-Status: claimed 2026-12-01T19:30Z
+Status: done 2026-12-01T22:58Z
+PR: #2500
 Branch: worfy-perf/07
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 7; «Решения владельца», Q1 (часть 5); «Решения по реализации»
@@ -56,18 +57,24 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 7; «Решения �
 - [ ] Contract test: после изменения одного Ticket-а из ~500 reader разбирает один файл, а snapshot равен snapshot-у
       полного разбора.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts -t "worfy-perf 07"` exit 0 · mac - · 69c7e1b74
+  - evidence: review pass · PR #2500 · - - · 978e87a69d058e8760dcb7a8cabb95efcece775d
 - [ ] Contract test: удалённый Ticket уходит из snapshot-а; файл с тем же mtime, но другим размером разбирается
       заново.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts -t "worfy-perf 07"` exit 0 · mac - · 69c7e1b74
+  - evidence: review pass · PR #2500 · - - · 978e87a69d058e8760dcb7a8cabb95efcece775d
 - [ ] Contract test: одно обновление stages с 5 ref-ами worktree запускает один процесс `epic-status`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-stages.test.ts -t "worfy-perf 07"` exit 0 · mac - · 69c7e1b74
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts test/contract/workflow-stages.test.ts` exit 0 · mac - · 0e8fe4ec1
+  - evidence: review pass · PR #2500 · - - · 978e87a69d058e8760dcb7a8cabb95efcece775d
 - [ ] Если правился `harness/bin/epic-status`: test на несколько `--ref`, и вызов с одним `--ref` отвечает как раньше.
   - evidence: test-run pass · `bash harness/bin/tests/epic-status.test.sh` exit 0 · mac - · 69c7e1b74
+  - evidence: review pass · PR #2500 · - - · 978e87a69d058e8760dcb7a8cabb95efcece775d
 - [ ] Сценарий «reader Ticket-ов и stages» budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms;
       его файл в `test/perf/known/` удалён; числа до и после — в «Итог».
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 69c7e1b74
+  - evidence: review pass · PR #2500 · - - · 978e87a69d058e8760dcb7a8cabb95efcece775d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46755573760/job/143062493600 · ci - · 978e87a69d058e8760dcb7a8cabb95efcece775d
 
 ## Итог
 
