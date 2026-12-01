@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-01T10:33Z
+PR: #2481
 Branch: worfy-memory/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решение», часть 2; «Решения владельца», Q9 и Q12; «Решено
