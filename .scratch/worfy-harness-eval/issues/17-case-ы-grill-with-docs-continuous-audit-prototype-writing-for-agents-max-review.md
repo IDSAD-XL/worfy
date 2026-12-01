@@ -53,6 +53,7 @@ case не помещается, он переходит в новый Ticket с�
   - evidence: test-run pass · node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts exit 0 · mac - · 030c3cd84fb72e22276db25453288071cedb0a65
   - evidence: test-run pass · node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts exit 0 · mac - · 33a208ecc2956d310dae0c52174e35cc796d8f41
   - evidence: test-run pass · node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts exit 0 · mac - · 7a26c914830fd619dbf6cfb22ad267249b867e5b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts` exit 0 · mac - · ee8911bf1407a3e04a2b673fdaec1ebef73967f6
 - [ ] `--dry-run` в описании PR; платные отладочные прогоны на кредитах, сумма Ticket-а ниже 95 USD; строки
       `eval:harness …` в PR.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
@@ -60,6 +61,7 @@ case не помещается, он переходит в новый Ticket с�
   - evidence: gate pass · gate fast exit 0 · mac - · 030c3cd84fb72e22276db25453288071cedb0a65
   - evidence: gate pass · gate fast exit 0 · mac - · 33a208ecc2956d310dae0c52174e35cc796d8f41
   - evidence: gate pass · gate fast exit 0 · mac - · dc45e1f2fd7666417c689ec06fd59e631643d05b
+  - evidence: gate pass · `gate fast` exit 0 · mac - · ee8911bf1407a3e04a2b673fdaec1ebef73967f6
 
 ## Итог
 

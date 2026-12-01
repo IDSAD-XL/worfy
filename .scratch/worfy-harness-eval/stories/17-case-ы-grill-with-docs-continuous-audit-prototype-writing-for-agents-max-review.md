@@ -215,6 +215,10 @@ Code: `harness/evals/lib/coverage.json:39-43` · key lines: 39, 43
   writing-for-agents, содержание Refund — без неё (мутант) делает свой test красным.
 - `node scripts/eval-harness.mjs --changed origin/main --dry-run` — пять case-ов, exit 0.
 - `pnpm lint`, `pnpm typecheck`, `bash harness/bin/tests/plugin-neutral.test.sh`, `gate fast` — exit 0.
+- Раунд 6: тот же набор и `test/contract/ci-workflow.test.ts`, `test/unit/check-cyrillic.test.ts`,
+  `test/unit/check-lessons.test.ts` — exit 0 (1691 passed). Четыре мутанта `state.cjs` (шаблон «negative Entry»
+  заменён на «negative», 0001 не исключён, глоссарий без negative, без `.sort()`): три красные, `.sort()` выжил —
+  порядок файлов, который отдаёт macOS, уже отсортирован.
 
 ## Проверить себя
 
