@@ -57,6 +57,7 @@ case не помещается, он переходит в новый Ticket с�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts` exit 0 · mac - · db426b3a5607ebad4120b3ae1d7c6afc9f97432b
 - [ ] `--dry-run` в описании PR; платные отладочные прогоны на кредитах, сумма Ticket-а ниже 95 USD; строки
       `eval:harness …` в PR.
+  - evidence: test-run pass · `pnpm eval:harness -- --case grill-with-docs-refunds --runs 1 --max-cost-usd 1` casesPassed 1 of 1, costUsd 0.19 (dry run first, exit 0) · mac - · 3bbb51685299069c9ed9ea0e16e81b5b6bb80c05
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6b4b7e0cb4ff79b127ec8dac4588aab858c18179
   - evidence: gate pass · gate fast exit 0 · mac - · 030c3cd84fb72e22276db25453288071cedb0a65
@@ -156,3 +157,5 @@ case не помещается, он переходит в новый Ticket с�
 - Ревью раунда 6 (VERIFIED, одна low): верный ADR словами плана («a new Entry with a negative amount», «an Entry
   whose amount is negative», «negative-amount Entry») давал `adr=no`. Шаблон `adr=` расширен на negative amount и
   «amount is negative»; ADR «negative totals» и «Partial refunds» по-прежнему `adr=no`. Три новых случая в test-е.
+- Платный повтор case-а на 3bbb51685 (Orchestrator, подписка): `pnpm eval:harness -- --case grill-with-docs-refunds
+  --runs 1 --max-cost-usd 1` — casesPassed 1 of 1, overallScore 1, 0.19 USD; решение владельца Q1 выполнено.
