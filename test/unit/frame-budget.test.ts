@@ -1,0 +1,188 @@
+// The verdict of the renderer's frame budget (worfy-perf ticket 02), outside Playwright: the numbers of
+// a run of rAF intervals, the frame that counts as on time on a display, the CI noise decision, the
+// ratchet of a known violation, the fake agent's streaming script and the folder of the known file.
+// The e2e test that measures the frames is test/e2e/frame-budget.spec.ts; it runs on the macOS CI runner.
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { readKnown, type KnownViolation } from '../contract/perf/budget'
+import {
+  FRAME_BUDGET,
+  frameBudgetMode,
+  frameNoiseDecision,
+  FRAMES_KNOWN_DIR,
+  FRAMES_SCENARIO,
+  frameStats,
+  judgeFrames,
+  NOISE_WINDOWS,
+  onTimeMs,
+  RECORDED_FRAME_NOISE,
+  streamingScript,
+} from '../e2e/frame-budget'
+import { removeTestTree } from '../remove'
+
+describe('the numbers of a run of frames', () => {
+  it('p95, p99, the longest frame and the median, by nearest rank', () => {
+    // 100 intervals: 1 … 100 ms, out of order.
+    const intervals = Array.from({ length: 100 }, (_, n) => ((n * 37) % 100) + 1)
+    expect(frameStats(intervals)).toEqual({ frames: 100, p95Ms: 95, p99Ms: 99, maxMs: 100, medianMs: 50.5 })
+  })
+
+  it('one long frame among many on time shows in the maximum, not in p99', () => {
+    const intervals = [...Array.from({ length: 199 }, () => 16.7), 340]
+    expect(frameStats(intervals)).toMatchObject({ frames: 200, p95Ms: 16.7, p99Ms: 16.7, maxMs: 340 })
+  })
+
+  it('rounds to a tenth of a millisecond', () => {
+    expect(frameStats([16.66666, 16.71234, 33.3333])).toMatchObject({ p99Ms: 33.3, maxMs: 33.3, medianMs: 16.7 })
+  })
+
+  it('refuses a run without a frame: a window that drew nothing measured nothing', () => {
+    expect(() => frameStats([])).toThrow('no frames')
+  })
+})
+
+describe('the frame on time', () => {
+  it('a 60 Hz display: a frame of one refresh (16.7 ms) is on time, one that missed a refresh is not', () => {
+    // rAF fires once per refresh: no frame on a 60 Hz display is shorter than 16.7 ms.
+    expect(onTimeMs(16.6)).toBe(24.9)
+    expect(16.7).toBeLessThanOrEqual(onTimeMs(16.7))
+    expect(33.4).toBeGreaterThan(onTimeMs(16.7))
+  })
+
+  it('a faster display keeps the 16 ms of the budget', () => {
+    expect(onTimeMs(8.3)).toBe(FRAME_BUDGET.frameMs)
+    expect(onTimeMs(0)).toBe(16)
+  })
+})
+
+describe('the CI noise decision', () => {
+  const quiet = [16.8, 16.9, 16.7, 17, 16.8]
+  const noisy = [16.8, 33.4, 16.7, 17, 16.8]
+
+  it('pnpm test:frames checks the 16 ms part, whatever the runner measured', () => {
+    expect(frameNoiseDecision(false, noisy, 25.1, 'full')).toEqual({ checkFrame: true, failure: null, warning: null })
+    expect(frameBudgetMode({ npm_lifecycle_event: 'test:frames' })).toBe('full')
+    expect(frameBudgetMode({ WORFY_FRAME_BUDGET: 'full' })).toBe('full')
+    expect(frameBudgetMode({ npm_lifecycle_event: 'test:e2e' })).toBeUndefined()
+  })
+
+  it('without a recorded decision the run decides by its own empty Canvas and says so', () => {
+    const fromQuiet = frameNoiseDecision(null, quiet, 25.1, undefined)
+    expect(fromQuiet).toMatchObject({ checkFrame: true, failure: null })
+    expect(fromQuiet.warning).toMatch(/no recorded decision/)
+    expect(frameNoiseDecision(null, noisy, 25.1, undefined)).toMatchObject({ checkFrame: false, failure: null })
+  })
+
+  it('an empty Canvas that dropped a frame at p99 in one of its runs means CI checks only frames over 200 ms', () => {
+    expect(frameNoiseDecision(false, noisy, 25.1, undefined)).toEqual({ checkFrame: false, failure: null, warning: null })
+  })
+
+  it('a run noisier than a recorded «16 ms is checked» is red: its 16 ms verdict cannot be trusted', () => {
+    const decision = frameNoiseDecision(true, noisy, 25.1, undefined)
+    expect(decision.checkFrame).toBe(true)
+    expect(decision.failure).toMatch(/33.4.*over 25.1 ms/)
+  })
+
+  it('a run quieter than a recorded «200 ms only» says so without turning red', () => {
+    const decision = frameNoiseDecision(false, quiet, 25.1, undefined)
+    expect(decision).toMatchObject({ checkFrame: false, failure: null })
+    expect(decision.warning).toMatch(/quieter than the recorded decision/)
+  })
+
+  it('fewer runs of the empty Canvas than NOISE_WINDOWS are not quiet', () => {
+    expect(frameNoiseDecision(null, quiet.slice(0, NOISE_WINDOWS - 1), 25.1, undefined).checkFrame).toBe(false)
+  })
+
+  it('the recorded decision, once there is one, names its run and five empty-Canvas p99s', () => {
+    if (RECORDED_FRAME_NOISE === null) return
+    expect(RECORDED_FRAME_NOISE.run).toMatch(/^\d+$/)
+    expect(RECORDED_FRAME_NOISE.emptyP99Ms).toHaveLength(NOISE_WINDOWS)
+  })
+})
+
+describe('the verdict on the streaming frames', () => {
+  const options = { checkFrame: true, onTimeMs: 25.1, speedMs: 10 }
+
+  it('without a known violation: red on a frame over 200 ms, and on p99 over the frame on time only when that is checked', () => {
+    expect(judgeFrames('s', { p99Ms: 16.7, maxMs: 120 }, null, options)).toEqual({ ok: true, failures: [], notes: [] })
+    expect(judgeFrames('s', { p99Ms: 16.7, maxMs: 201 }, null, options).failures).toEqual(['s: a frame of 201 ms, over the budget of 200 ms'])
+    expect(judgeFrames('s', { p99Ms: 33.4, maxMs: 120 }, null, options).failures).toEqual(['s: p99 of a frame 33.4 ms, over the frame on time of 25.1 ms (16 ms budget, one display refresh)'])
+    expect(judgeFrames('s', { p99Ms: 33.4, maxMs: 120 }, null, { ...options, checkFrame: false }).ok).toBe(true)
+  })
+
+  const known: KnownViolation = { scenario: 's', ticket: '06', maxMs: 400, p99Ms: 50, speedMs: 10 }
+
+  it('with a known violation: red only past the saved number plus 50 % or 25 ms, whichever is more', () => {
+    expect(judgeFrames('s', { p99Ms: 75, maxMs: 600 }, known, options).ok).toBe(true)
+    expect(judgeFrames('s', { p99Ms: 75.1, maxMs: 600 }, known, options).failures).toEqual(['s: p99 of a frame 75.1 ms, over the known 50 ms (50 ms saved × speed 1.00) plus the noise margin: limit 75 ms (ticket 06)'])
+    expect(judgeFrames('s', { p99Ms: 50, maxMs: 600.1 }, known, options).failures).toEqual(['s: the longest frame 600.1 ms, over the known 400 ms (400 ms saved × speed 1.00) plus the noise margin: limit 600 ms (ticket 06)'])
+  })
+
+  it('with a known violation, on a noisy runner: p99 is not compared, the longest frame is', () => {
+    const noisy = { ...options, checkFrame: false }
+    expect(judgeFrames('s', { p99Ms: 300, maxMs: 600 }, known, noisy).ok).toBe(true)
+    expect(judgeFrames('s', { p99Ms: 300, maxMs: 601 }, known, noisy).ok).toBe(false)
+  })
+
+  it('scales the saved numbers by the speed of this machine against the measuring one, 1 to 2 times', () => {
+    // This machine takes 15 ms where the saved one took 10: the known 400 ms is 600 ms here, the limit 900 ms.
+    expect(judgeFrames('s', { p99Ms: 50, maxMs: 900 }, known, { ...options, speedMs: 15 }).ok).toBe(true)
+    expect(judgeFrames('s', { p99Ms: 50, maxMs: 900.1 }, known, { ...options, speedMs: 15 }).ok).toBe(false)
+    // A faster machine keeps the saved numbers (scale 1).
+    expect(judgeFrames('s', { p99Ms: 50, maxMs: 600.1 }, known, { ...options, speedMs: 5 }).ok).toBe(false)
+  })
+
+  it('a number that fell by more than the margin is a note; a scenario within the budget says the file can go', () => {
+    const fell = judgeFrames('s', { p99Ms: 40, maxMs: 150 }, known, options)
+    expect(fell.ok).toBe(true)
+    expect(fell.notes).toEqual(['s: the longest frame fell to 150 ms from the known 400 ms — ticket 06 may lower the saved number'])
+    const within = judgeFrames('s', { p99Ms: 16.7, maxMs: 150 }, known, options)
+    expect(within.notes).toContain('s: within the budget — the file of ticket 06 in test/perf/known/frames/ can be deleted')
+  })
+})
+
+describe("the fake agent's streaming script", () => {
+  it('waits for the message, then streams each text delta after one release, and ends the turn with the whole text', () => {
+    const lines = streamingScript(3, 'frames').trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+    expect(lines[0]).toEqual({ fake: 'wait_message' })
+    const deltas = lines.filter((line) => line.type === 'stream_event')
+    expect(deltas).toHaveLength(3)
+    expect(lines.filter((line) => line.fake === 'wait_release' && line.name === 'frames')).toHaveLength(3)
+    // Each delta waits for its own release.
+    const firstDelta = lines.indexOf(deltas[0]!)
+    expect(lines[firstDelta - 1]).toEqual({ fake: 'wait_release', name: 'frames' })
+    const text = deltas.map((line) => (line.event as { delta: { text: string } }).delta.text).join('')
+    const assistant = lines.find((line) => line.type === 'assistant') as { message: { content: { text: string }[] } }
+    expect(assistant.message.content[0]!.text).toBe(text)
+    expect(lines.at(-1)).toMatchObject({ type: 'result', subtype: 'success', result: text })
+    // Every SDK message has its own uuid.
+    const uuids = lines.flatMap((line) => (typeof line.uuid === 'string' ? [line.uuid] : []))
+    expect(new Set(uuids).size).toBe(uuids.length)
+  })
+})
+
+describe('the known violation of the frames', () => {
+  it('lies in a folder of its own, which the main-thread budget test does not read', () => {
+    // readKnown of test/contract/perf/budget.ts reads only the files of test/perf/known/ itself; a frame
+    // file there would be a scenario main-thread-budget.test.ts does not have.
+    expect(FRAMES_KNOWN_DIR.replaceAll('\\', '/')).toMatch(/test\/perf\/known\/frames$/)
+  })
+
+  it('is a known violation of the streaming scenario, when there is one', async () => {
+    const files = await readKnown(FRAMES_KNOWN_DIR)
+    expect([...files.keys()].filter((name) => name !== FRAMES_SCENARIO)).toEqual([])
+  })
+
+  it('a folder with a frame file is read by readKnown under its scenario', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'worfy-frames-known-'))
+    try {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, `06-${FRAMES_SCENARIO}.ts`), `export default { scenario: '${FRAMES_SCENARIO}', ticket: '06', maxMs: 400, p99Ms: 50, speedMs: 10 }\n`)
+      expect((await readKnown(dir)).get(FRAMES_SCENARIO)).toEqual({ scenario: FRAMES_SCENARIO, ticket: '06', maxMs: 400, p99Ms: 50, speedMs: 10 })
+    } finally {
+      removeTestTree(dir)
+    }
+  })
+})

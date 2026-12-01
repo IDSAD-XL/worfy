@@ -1,7 +1,8 @@
 # 02 — Budget кадра renderer-а при стриминге: e2e на heavy-user fixture
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T19:35Z
+Branch: worfy-perf/02
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения владельца», Q1 (часть 1) и Q2; «Решено Orchestrator-ом»
 («Как мерить кадр renderer-а», «Шум CI решает замер», «Список известных нарушений»); «Решения по test-ам», Seam 2;
