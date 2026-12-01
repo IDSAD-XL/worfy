@@ -8,13 +8,13 @@ Kind: pr · Epic: worfy-harness-eval · Ticket: 07 · PR: - · Language: ru
 бесплатный шаг: план запуска и набор case-ов в «Итог», чтобы владелец посмотрел их до платного run-а. Кода PR не
 меняет: он несёт в «Итог» Ticket-а этот план, а после одобрения набора владельцем — итог бесплатных шагов 0 и 1:
 набор, собранный во временной папке вне репозитория, проверку fixture-ов на хосте и исправленные команды платных
-шагов. Платный run и вывод «шум или нет» — следующие шаги.
+шагов, а после платных run-ов Orchestrator-а — их итог, цену и вывод «шум или нет».
 
 - Требование: [Что строить](../issues/07-проба-tier-3-skillevaluator.md#что-строить)
 
 ## 2. Деньги: потолок агента ниже потолка Ticket-а
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:141-146` · key lines: 142, 143, 145
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:143-148` · key lines: 144, 145, 147
 
 ```md
 Деньги — потолок Ticket-а 50 USD вместе с judge:
@@ -37,7 +37,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 
 ## 3. Успех case-а решает grader, а не judge
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:172-174` · key lines: 172, 173
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:174-176` · key lines: 174, 175
 
 ```md
 - Успех case-а решает детерминированный grader (`checks` или `evals/grader.sh`). Judge ставит свои оценки как обычно,
@@ -56,7 +56,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 
 ## 4. Скрытый test остаётся скрытым
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:291-301` · key lines: 293, 294, 297
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:293-303` · key lines: 295, 296, 299
 
 ```md
 #### Скрытый test агенту не виден
@@ -84,7 +84,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 
 ## 5. Fixture-ы проверены на хосте: красный до правки, зелёный после
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:319-324` · key lines: 319, 323
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:321-326` · key lines: 321, 325
 
 ```md
 25 ожиданий из 25, exit 0. После первого прогона grader research перестал считать ссылку на блог пометкой
@@ -108,7 +108,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 
 ## 6. Чего проба у research не измерит
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:203-206` · key lines: 203, 205
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:205-208` · key lines: 205, 207
 
 ```md
 Предел research: skill велит запустить агента в фоне, а Claude Code в container-е SkillEvaluator идёт с выключенными
@@ -126,16 +126,78 @@ bridge убирает его только для NVIDIA Build. Значит, п�
 - Риски и пробелы test-ов: не проверено, что делает Claude Code 2.1.292 в container-е, когда skill просит фон:
   отказ, запуск на переднем плане или пропуск шага.
 
-## 7. Что сознательно не меняли
+## 7. Дефект набора, найденный в run-е, и как его обошли
 
-- Модель, `claude` и container с агентом не вызывались; Docker не запускался; файл ключа не читался.
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:425-436` · key lines: 425, 428, 432
+
+```md
+1. **В container-е не было git.** У Docker SkillEvaluator не собирает свой базовый image (`base_image_mode:
+   disabled`), и `evals/environment/Dockerfile` пошёл как есть: `python:3.12-slim` + `nodejs`, без git. Шаг 1 этого
+   не поймал: проверка раскладки смотрела, что скрыто, а не что установлено. Следствия:
+   - grader diagnosing-bugs упал (`FileNotFoundError` в проверке regression test) во всех 24 trial-ах четырёх
+     positive case-ов, в обоих arm-ах. Его метрик у них в `result.json` нет; оценки judge от этого не пострадали;
+   - агент тоже не мог читать историю git: в `db-04-export-slow` он увидел `git: command not found` и нашёл
+     причину медленного экспорта по коду, без истории.
+   Workspace-ы trial-ов не сохранились, trajectory — сохранились. Поэтому скрытые test-ы прогнаны заново на хосте:
+   `$T/proof/replay.py` берёт копию fixture-ы, повторяет по порядку команды Bash и вызовы Edit агента из
+   trajectory (поиск `find /` пропущен, вместо git — заглушка с тем же «command not found», `sed -i` — в поведении
+   GNU sed, как в container-е) и запускает тот же `evals/grader.py`. Модель при этом не вызывается. Метрики
+   positive case-ов diagnosing-bugs ниже — из этого повтора, а не из run-а.
+```
+
+- Что делает: признаёт, что grader diagnosing-bugs не отработал в run-е, и восстанавливает его вердикт повтором
+  правок агента из trajectory на хосте.
+- Почему здесь: Ticket требует сверить оценку judge с исходом test-ов там, где test-ы есть; без повтора этой сверки
+  у diagnosing-bugs не было бы.
+- Без него: таблица diagnosing-bugs держалась бы только на judge, а падение grader-а выглядело бы как провал агента.
+- Требование: [Что строить](../issues/07-проба-tier-3-skillevaluator.md#что-строить)
+- Риски и пробелы test-ов: повтор — не тот же container: другая ОС, Node v24 вместо Node из Debian, заглушки git и
+  sed. Повтор не исполняет команды `find /`.
+
+## 8. Вывод: Skill Lift — шум, judge — нет
+
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:520-532` · key lines: 522, 526, 529, 531
+
+```md
+#### Вывод: шум или нет
+
+- **Skill Lift на этом наборе — шум.** У diagnosing-bugs его нет вовсе: skill не сработал ни разу, оба arm-а вели
+  себя одинаково, и по каждому case-у исходы совпали. У research +4,6 пункта — в нейтральной полосе самого
+  SkillEvaluator, интервалы Wilson обоих arm-ов совпадают (0,57…1,0), а smoke на одном trial-е дал +29 пунктов.
+  При 5 case-ах и 3 попытках на arm такую разницу от нуля не отличить.
+- **Judge — не шум.** В diagnosing-bugs он ставил один и тот же вердикт во всех трёх попытках каждого case-а, со
+  скрытыми test-ами сошёлся в 24 из 30 trial-ов, а шесть расхождений сам объяснил строгостью `expected_output`.
+  Опасение spec-а «judge засчитал 15 из 15 известных провалов» здесь не подтвердилось: провалы `db-02` он отклонил.
+- Разница 0,63 против 0,84 у diagnosing-bugs — не довод за «шум»: это разные формулы среднего для двух arm-ов (см.
+  выше). Расхождение grader-а и judge у research — тоже не довод: это дефект моей метрики `no_stale_claim`.
+- **Решение по Tier 3:** по правилу spec-а (числа — шум) Tier 3 дальше не используется. diagnosing-bugs без
+  владельца не повторяется, повтор — только после worfy-polish 187 (решение владельца 2026-12-01).
+```
+
+- Что делает: отделяет шум в разнице arm-ов (Skill Lift) от надёжности самого judge и выносит решение по Tier 3
+  по правилу spec-а.
+- Почему здесь: пункт 4 «Готово, когда» требует вывод «шум или нет» и решение по Tier 3; spec велит при шуме Tier 3
+  дальше не использовать.
+- Без него: заголовочные 0,63 против 0,84 читались бы как «skill вредит», хотя это разные формулы среднего, а
+  расхождение grader-а с judge — как шум judge, хотя это дефект метрики.
+- Требование: [Готово, когда](../issues/07-проба-tier-3-skillevaluator.md#готово-когда)
+- Риски и пробелы test-ов: 5 case-ов и 3 попытки на arm; стабильность judge проверена только на diagnosing-bugs, где
+  оба arm-а вели себя одинаково. Цена judge — оценка, точная сумма только в Console → Usage.
+
+## 9. Что сознательно не меняли
+
+- Модель, `claude` и container с агентом этот implementer не вызывал; платные run-ы шагов 2 и 3 запускал
+  Orchestrator; файл ключа не читался.
 - Fixture-ы и `evals/` в репозиторий не попали: они живут только во временной папке пробы и удаляются с ней.
+- Набор после run-а не правился: два дефекта описаны в «Итог», а не исправлены — повтор run-а решает владелец.
 - `harness/skills/` — только чтение; `docs/product/` правит Product Session.
 
-## 8. Как проверено
+## 10. Как проверено
 
 - Шаг 1, во временной папке: `run_proof.py` — 25 ожиданий из 25, exit 0; `stage_check.py` — 20 task-ов из 20,
   exit 0; четыре `tier3 validate --strict` (с `--harbor-contract` и без) — exit 0.
+- Шаги 2 и 3: `analyze.py` и `replay.py` (через `run-replay.sh`) — exit 0; числа таблиц сверены с `result.json`
+  и `run_config.json` run-ов.
 - `pnpm lint` — exit 0.
 - gate fast — exit 0 со строкой `[gate] nothing ran`: изменения не касаются проверяемого пакета, это не «зелёный».
 
@@ -144,12 +206,16 @@ bridge убирает его только для NVIDIA Build. Значит, п�
 1. Почему лимит агента 35 USD, если потолок Ticket-а 50 USD?
    Ответ: лимит SkillEvaluator не считает judge и только запрещает новые trial-ы, поэтому 15 USD оставлены judge и
    перерасходу.
-   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:141-146`
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:143-148`
 2. Почему вердикт judge не решает успех case-а?
    Ответ: judge засчитал успехом 15 из 15 известных провалов; успех решает grader без модели, а judge с ним
    сверяется.
-   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:172-174`
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:174-176`
 3. Почему скрытые test-ы вписаны в `grader.py`, а не лежат рядом отдельными файлами?
    Ответ: SkillEvaluator кладёт grader в `tests/`, а Harbor загружает `tests/` в container только на проверке,
    после работы агента; `evals/` из копии skill-а вырезается, а fixture из `files/` агент видит.
-   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:291-301`
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:293-303`
+4. Почему разница 0,63 против 0,84 у diagnosing-bugs не говорит, что skill вредит?
+   Ответ: skill не сработал ни разу, оба arm-а вели себя одинаково, а 0,63 и 0,84 — разные формулы среднего для двух
+   arm-ов.
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:520-532`

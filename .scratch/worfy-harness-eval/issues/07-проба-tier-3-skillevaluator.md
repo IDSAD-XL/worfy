@@ -53,7 +53,9 @@ diagnosing-bugs и research до 50 USD; если числа окажутся ш
       успехом; набор одобрен или поправлен до запуска.
   - needs: mac
 - [ ] Проба на кредитах, сумма Ticket-а не больше 50 USD вместе с judge; run-ы и цена в «Итог».
+  - evidence: commit pass · worfy-harness-eval/07: paid Tier 3 probe results, cost and the noise verdict · - - · 7993b9cd1b6ab1c3d624dc269e7e9acb1a7928ce
 - [ ] Вывод «шум или нет» и решение по Tier 3 в «Итог».
+  - evidence: commit pass · worfy-harness-eval/07: paid Tier 3 probe results, cost and the noise verdict · - - · 7993b9cd1b6ab1c3d624dc269e7e9acb1a7928ce
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · 78abeb2c8601d60b64ffe1fffaf160428fbcb7d4
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · 9cdb3b40431a99769614fb947a8b964cb790c97c
@@ -522,8 +524,8 @@ Run-ы запускал Orchestrator; этот раздел собран по и
   SkillEvaluator, интервалы Wilson обоих arm-ов совпадают (0,57…1,0), а smoke на одном trial-е дал +29 пунктов.
   При 5 case-ах и 3 попытках на arm такую разницу от нуля не отличить.
 - **Judge — не шум.** В diagnosing-bugs он ставил один и тот же вердикт во всех трёх попытках каждого case-а, со
-  скрытыми test-ами сошёлся в 24 из 30 trial-ов, а шесть расхождений сам объяснил строгостью `expected_output`. Опасение spec-а «judge
-  засчитал 15 из 15 известных провалов» здесь не подтвердилось: известные провалы (`db-02`) judge отклонил.
+  скрытыми test-ами сошёлся в 24 из 30 trial-ов, а шесть расхождений сам объяснил строгостью `expected_output`.
+  Опасение spec-а «judge засчитал 15 из 15 известных провалов» здесь не подтвердилось: провалы `db-02` он отклонил.
 - Разница 0,63 против 0,84 у diagnosing-bugs — не довод за «шум»: это разные формулы среднего для двух arm-ов (см.
   выше). Расхождение grader-а и judge у research — тоже не довод: это дефект моей метрики `no_stale_claim`.
 - **Решение по Tier 3:** по правилу spec-а (числа — шум) Tier 3 дальше не используется. diagnosing-bugs без
