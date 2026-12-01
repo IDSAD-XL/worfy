@@ -80,16 +80,25 @@ Harness, PR ждёт проверки на Windows.
 
 - [ ] Test: второй вызов guard-а в том же cwd не запускает `bin/profile` и `git rev-parse`; смена ветки, файла Profile-а
       или реестра даёт промах кэша.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-cache.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: на `harness/hooks/tests/guard-pipe-corpus.jsonl` guard с кэшем и без даёт одинаковые решения.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-cache.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: вызовы Read, Grep и Glob не запускают ни одного процесса hook-а Harness.
+  - evidence: test-run pass · `bash harness/hooks/tests/calls.test.sh` exit 0; `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: чистка папки state идёт не чаще раза в час.
+  - evidence: test-run pass · `bash harness/hooks/tests/calls.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: status-line bridge не пишет файл limits без изменения содержимого и пишет не чаще раза в 5 s.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/statusline-bridge.test.ts` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: при отметке `qmd-refresh` моложе 300 s hook Stop не запускает процесс `qmd-refresh`.
+  - evidence: test-run pass · `bash harness/hooks/tests/session-hooks.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: `stage-lines.mjs` запускает один `epic-status` на prompt и печатает те же строки.
+  - evidence: test-run pass · `bash harness/hooks/tests/session-hooks.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Замер 100 вызовов смешанного набора: процессы и CPU hook-ов до и после — в «Итог»; вывод о постоянном процессе
       hook-ов (нужен или нет, по порогу 2 s CPU на 100 вызовов) — там же.
+  - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Feature page `docs/features/skills-agents-and-hooks.md` называет matcher-ы и то, что log вызовов не видит
       повторов Read, Grep и Glob.
+  - evidence: commit pass · worfy-perf/12: cheaper Harness hooks: a cache of profile and work tree, matchers, rarer writes · - - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] (вручную) Сделай: в Stable worfy запусти Wave из 5 Ticket-ов и смотри, как уходит prompt в Session Orchestrator-а
       → Должно быть: prompt уходит без заметной паузы; Activity Monitor не показывает десятков процессов node в
       секунду.
