@@ -6,9 +6,10 @@
 // HANDOFF.md at the root or an ADR file directly in docs/adr of the same root. `docs.read`
 // (src/main/ipc/docs.ts) hands out nothing else.
 //
-// DocsWatcher follows those files with one recursive fs.watch of the root and reports a new state
-// after a short quiet period; DocsHub shares one watcher per Project between the windows that
-// opened it. Nothing here writes a file: the watch only listens, the rest only reads.
+// DocsWatcher follows those files with a watch of the root and of the folders they live in only
+// (watchRootFolders) and reports a new state after a short quiet period; DocsHub shares one watcher
+// per Project between the windows that opened it. Nothing here writes a file: the watch only
+// listens, the rest only reads.
 //
 // The same watch follows the topics of the Product Session folder (ADR-0101; Epic
 // worfy-product-session, ticket 05): `docs/product/<topic>/` in Full mode, `<Workflow folder>/product/<topic>/`
@@ -16,7 +17,7 @@
 // (src/main/product/topic.ts) after the same quiet period and reports it on its own, apart from the
 // documents: HANDOFF.md and the ADRs are not read again for it.
 import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { readdirSync, realpathSync } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { resolve, sep } from 'node:path'
@@ -27,7 +28,7 @@ import { accepted, DEFAULT_DOC_HEADINGS, escapeRegExp, OLD_DOC_HEADINGS } from '
 import { nodeProductFs, projectFolders, readTopic, type ProductReadOptions, type ProductTopic } from '../product/topic'
 import { refTree, resolveSource, type RefGitRunner, type RepoTree, type SourceLayout } from '../workflow/main-ref'
 import { cachedLinks, isInside, leadsToRemote, leavesFolder, UNCHECKED, walkLinks, type LinkFs, type PathRules } from '../remote-links'
-import { namesTheFolder, notThere, watchWithNode } from '../watch-gone'
+import { namesTheFolder, notThere, watchWithNode, type NodeWatch } from '../watch-gone'
 import { labelled } from '../perf/watchdog'
 
 /** A larger file is refused: HANDOFF and ADRs are short text. */
@@ -273,11 +274,194 @@ function firstLine(error: unknown): string {
   return message.split(/\r?\n/u).find((line) => line.trim() !== '')?.trim() ?? 'unknown error'
 }
 
-/** A watch of the root with everything below it; `close` ends it. */
-export type WatchRoot = (root: string, onEvent: (filename: string | null) => void, onError: (error: unknown) => void) => { close: () => void }
+/**
+ * A watch of the root with everything below it that the documents can be in; `close` ends it. `folders` names the
+ * folders at the top of the root the documents live in (`docs`, the first folder of the Product Session folder): a
+ * change anywhere else below the root may go unheard, a change of a name at the top may not.
+ */
+export type WatchRoot = (root: string, onEvent: (filename: string | null) => void, onError: (error: unknown) => void, folders: readonly string[]) => { close: () => void }
 
-// One recursive watch of the root (FSEvents on macOS).
-const watchRootWithNode: WatchRoot = (root, onEvent, onError) => watchWithNode(root, true, onEvent, onError)
+/**
+ * Folders at the top of a Project's root that are never watched, even when asked for (worfy-perf ticket 08): the
+ * dependencies, git's own files and the build. `pnpm install`, git and a build write thousands of files a second there.
+ * Names are compared without case: on the disks of Windows and macOS `Node_Modules` is the same folder as
+ * `node_modules`. `folders` is compared with its case: a document is read only from `docs` spelled so (resolveDocPath
+ * checks the real path by isDocument), so a folder `Docs` holds no document and is not watched.
+ */
+export const SKIPPED_FOLDERS: readonly string[] = ['node_modules', '.git', 'out']
+
+const skipped = (name: string): boolean => SKIPPED_FOLDERS.includes(name.toLowerCase())
+
+/** An entry at the top of the root: its name on the disk, and whether it is a folder (a link to one is not). */
+export interface TopEntry {
+  name: string
+  folder: boolean
+}
+
+export interface FoldersWatchOptions {
+  /** The watch of one folder by the system; replaced in tests. */
+  watch?: NodeWatch
+  /** The entries at the top of the root as they are now; replaced in tests. */
+  list?: (root: string) => readonly TopEntry[]
+  /** The path rules of the system; path.win32 in tests on any system. */
+  paths?: Pick<typeof nativePath, 'join' | 'sep' | 'isAbsolute'>
+  /** When a folder that appears at the top is reported again, in ms after its watch is made (default SETTLE_READS_MS). */
+  settleMs?: readonly number[]
+}
+
+const listTop = (root: string): TopEntry[] => readdirSync(root, { withFileTypes: true }).map((entry) => ({ name: entry.name, folder: entry.isDirectory() }))
+
+/**
+ * The watch of the root the docs watch uses (worfy-perf ticket 08): a watch of the root itself, not recursive, and a
+ * recursive watch of each of `folders` that is a folder at its top. Nothing else below the root is watched, so the
+ * events of node_modules, .git and out — and of src/ and the rest, where an agent writes — never reach JavaScript. The
+ * events come named under the root, as one recursive watch of the root names them, so DocsWatcher reads them as before.
+ *
+ * Why not one recursive watch of each folder at the top except the skipped ones: on macOS libuv keeps one FSEvents
+ * stream for all the watches of the process, and closing any of them rebuilds it and waits for that on the main thread,
+ * some 3 ms a watch (measured for the ticket: 21 watches closed in 50 to 100 ms, 61 in 190 to 320 ms). The documents
+ * live in one or two folders at the top; the rest of the tree is not worth those watches.
+ *
+ * - The watch of the root sees what comes and goes at the top. A name that came or went (not a mere `change`) looks at
+ *   the top again: a folder of `folders` that appears gets its watch, one gone loses it. The name of the watch is the
+ *   one the disk gives, so a folder renamed only in case (`Docs` to `docs`) gets a new watch under its new name. A link
+ *   to a folder is not watched, as one recursive watch did not follow it either.
+ * - A new folder is reported once more at each of `settleMs`: the stream of its watch starts a moment after the watch
+ *   is made (FSEvents on macOS, the walk of Node's recursive watch on Linux), and a file written in that moment is
+ *   picked up by the read those reports ask for.
+ * - A folder at the top that is not watched: on macOS (FSEvents) and Linux (inotify) nothing of it reaches JavaScript,
+ *   libuv drops an event below the top of a watch that is not recursive. On Windows the watch of the root reports a
+ *   `change` of such a folder when an entry is made or removed directly in it (the folder's write time). That event is
+ *   dropped here at once: by its name for a skipped folder, by the last look at the top for any other. Writes deeper
+ *   in the folder give no event.
+ * - A folder at the top that is removed: on Windows its watch names it by its `\\?\` path without end (watch-gone.ts),
+ *   on Linux by '' (Node has closed that watch): the watch is closed. On macOS it names it by its last name, and the
+ *   watch, which follows the path, is kept while the folder is there. Each looks at the top again and comes out as the
+ *   folder's name under the root. The root's own events may have been handled with the folder already made again
+ *   under the same name, which kept the old watch: this look gives the new folder its watch.
+ * - A watch of a folder that cannot be made for another reason than its absence is said once and left out.
+ */
+export function watchRootFolders(options: FoldersWatchOptions = {}): WatchRoot {
+  const watch = options.watch ?? watchWithNode
+  const list = options.list ?? listTop
+  const paths = options.paths ?? nativePath
+  const settleMs = options.settleMs ?? SETTLE_READS_MS
+  return (root, onEvent, onError, folders) => {
+    const wanted = new Set(folders.filter((name) => !skipped(name)))
+    let closed = false
+    const below = new Map<string, { close: () => void }>()
+    /** The folders at the top that are not watched, as the last look found them. */
+    let others = new Set<string>()
+    const timers = new Set<ReturnType<typeof setTimeout>>()
+    const said = new Set<string>()
+    const report = (name: string | null): void => {
+      if (!closed) onEvent(name)
+    }
+    const unwatch = (name: string): void => {
+      below.get(name)?.close()
+      below.delete(name)
+    }
+    const watchBelow = (name: string): boolean => {
+      const mine: { handle: { close: () => void } | null } = { handle: null }
+      try {
+        mine.handle = watch(
+          paths.join(root, name),
+          true,
+          (event) => {
+            if (closed || below.get(name) !== mine.handle) return
+            if (event === null) return report(null)
+            // The folder itself, gone: on Windows by a full path, without end; on Linux by '', the watch closed by Node; on
+            // macOS by its last name, from a watch that follows the path. The top is looked at again: the root's events
+            // may have been handled with the folder already made again, and then the new folder needs a watch of its own.
+            const gone = namesTheFolder(event, paths.isAbsolute) || event === ''
+            if (gone || event === name) {
+              if (gone) unwatch(name)
+              lookAgain()
+              return report(name)
+            }
+            report(`${name}${paths.sep}${event}`)
+          },
+          (error) => {
+            if (!closed && below.get(name) === mine.handle) onError(error)
+          },
+        )
+      } catch (error) {
+        if (!notThere(error) && !said.has(name)) {
+          said.add(name)
+          console.error(`[docs] cannot watch ${paths.join(root, name)}: changes below it are not followed`, error)
+        }
+        return false
+      }
+      below.set(name, mine.handle)
+      return true
+    }
+    /** Watches each folder of `folders` at the top, and only those; `settle` reports a new one again later. */
+    const look = (settle: boolean): void => {
+      const now = new Set<string>()
+      const rest = new Set<string>()
+      for (const entry of list(root)) if (entry.folder) (wanted.has(entry.name) ? now : rest).add(entry.name)
+      others = rest
+      for (const name of [...below.keys()]) if (!now.has(name)) unwatch(name)
+      for (const name of now) {
+        if (below.has(name) || !watchBelow(name) || !settle) continue
+        for (const delay of settleMs) {
+          const timer = setTimeout(() => {
+            timers.delete(timer)
+            if (below.has(name)) report(name)
+          }, delay)
+          timers.add(timer)
+        }
+      }
+    }
+    const lookAgain = (): void => {
+      try {
+        look(true)
+      } catch (error) {
+        // The root is gone (DocsWatcher hears of it from the same event) or cannot be listed now: no folder below it is
+        // watched until a later event lists it.
+        if (!notThere(error)) console.error(`[docs] cannot list ${root}: its folders are looked at again at its next change`, error)
+        for (const name of [...below.keys()]) unwatch(name)
+        others = new Set()
+      }
+    }
+    const top = watch(
+      root,
+      false,
+      (event, kind) => {
+        if (closed) return
+        if (event === null) {
+          lookAgain()
+          return report(null)
+        }
+        // The root itself, gone (Windows).
+        if (namesTheFolder(event, paths.isAbsolute)) return report(event)
+        if (skipped(event) || (kind === 'change' && others.has(event))) return
+        if (kind !== 'change') lookAgain()
+        report(event)
+      },
+      (error) => {
+        if (!closed) onError(error)
+      },
+    )
+    const close = (): void => {
+      closed = true
+      top.close()
+      for (const name of [...below.keys()]) unwatch(name)
+      for (const timer of timers) clearTimeout(timer)
+      timers.clear()
+    }
+    try {
+      look(false)
+    } catch (error) {
+      close()
+      throw error
+    }
+    return { close }
+  }
+}
+
+// The default watch of the root (FSEvents on macOS).
+const watchRootWithNode: WatchRoot = watchRootFolders()
 
 const isFolder = (path: string): Promise<boolean> =>
   stat(path).then(
@@ -314,7 +498,7 @@ export interface DocsWatchOptions {
   debounceMs?: number
   /** Called with the new state after every read that changed something. */
   onChange: (docs: Docs) => void
-  /** The watch of the system; replaced in tests. */
+  /** The watch of the root (watchRootFolders of the system); replaced in tests. */
   watch?: WatchRoot
   /** Whether the name an event carries is a full path; path.win32's rule in tests on any system. */
   isAbsolute?: (filename: string) => boolean
@@ -606,6 +790,12 @@ export class DocsWatcher {
     return queued
   }
 
+  /** The folders at the top of the root the documents live in: `docs` (the ADRs) and the first folder of the Product Session folder. */
+  private folders(): string[] {
+    const product = this.options.productDir?.[0]
+    return product === undefined || product === ADR_PARTS[0] ? [ADR_PARTS[0]!] : [ADR_PARTS[0]!, product]
+  }
+
   private watch(): void {
     const { root } = this.options
     const full = this.options.isAbsolute ?? nativePath.isAbsolute
@@ -613,8 +803,8 @@ export class DocsWatcher {
     // On macOS the root itself, removed, renamed away, made again or renamed back, comes as one
     // event named by its last name on the disk (see the header of DocsWatcher).
     const itself = nameOnDisk(root)
-    // Events for any other path of the repository (node_modules, .git, out/) are dropped by name
-    // here, before any read.
+    // Events for any other path of the repository are dropped by name here, before any read; those of
+    // node_modules, .git, out and the rest of the tree do not come at all (watchRootFolders).
     mine.handle = (this.options.watch ?? watchRootWithNode)(
       root,
       labelled('watch:docs', (filename: string | null) => {
@@ -639,6 +829,7 @@ export class DocsWatcher {
         this.fail(`[docs] the watch of ${root} failed: its documents are not followed until it is made anew`, error)
         this.drop()
       },
+      this.folders(),
     )
     this.watcher = mine.handle
     // The event stream starts a moment after watch() returns, and a change in that moment is not

@@ -693,10 +693,15 @@ Project's Machine. "Open in Editor" and file links show `File is on <Machine>` i
   [ADR-0005](../adr/0005-worfy-own-state-inventory.md)). `docs.read` hands out only these files: a path is resolved with its
   symbolic links, and must then be `HANDOFF.md` at the root or an ADR directly in `docs/adr` of the same root. The text of
   HANDOFF is never copied into the Layout.
-- **One watch per Project.** One recursive `fs.watch` of the root is shared by everyone who opened the documents, and it stops
-  when the last one leaves. Events for other paths are dropped by name before any read. A read runs 50 ms after the last event,
-  and a state goes out only when something changed. The event stream starts a moment after the watch is made, so reads at 100,
-  400 and 1000 ms pick up what changed in that moment.
+- **One watch per Project.** One watch of the root is shared by everyone who opened the documents, and it stops when the last
+  one leaves. It is an `fs.watch` of the root itself, not recursive, plus a recursive one of each folder at the top the
+  documents live in: `docs`, and `product` for a Silent mode Project. Nothing else below the root is watched, so the writes of
+  `pnpm install`, git, a build or an agent in `node_modules`, `.git`, `out` or `src` never reach the main thread. On Windows one
+  event still comes when an entry is made directly in such a folder (its write time changes), and it is dropped at once.
+  `node_modules`, `.git` and `out` are never watched at all. Such a folder that appears at the top later gets its watch at once. Events for
+  other paths are dropped by name before any read. A read runs 50 ms after the last event, and a state goes out only when
+  something changed. The event stream starts a moment after the watch is made, so reads at 100, 400 and 1000 ms pick up what
+  changed in that moment; a documents folder that appears later is read again at the same times.
 - **The same watch follows Product Session topics** ([ADR-0101](../adr/0101-product-session-folder-and-mind-map.md)):
   `docs/product/<topic>/` in Full mode, `<Workflow folder>/product/<topic>/` in Silent mode. A change of a topic's files reads
   that topic 50 ms after its last event and sends `product.changed` with the topic as it reads now, or `null` when its folder
@@ -742,7 +747,10 @@ starts the watcher and answers with the state. Each change sends `docs.changed` 
 - `test/e2e/handoff.spec.ts`: the Node, an edit within a second, the ADR list and panel in the built app, and the repository
   untouched.
 - `test/unit/adr-section.test.tsx`: palette requests, "Open in Editor", and the window on a Linked machine.
-- `test/contract/docs-watch-root.test.ts`, `test/unit/docs-watch-root-gone.test.ts`: a root that is removed and comes back.
+- `test/contract/docs-watch-root.test.ts`, `test/unit/docs-watch-root-gone.test.ts`: a root that is removed and comes back;
+  the unit file also holds the watch of the root and its folders under Windows paths.
+- `test/contract/docs-watch-ignored.test.ts`: 10 000 files written into `node_modules`, `.git` and `out` give no event in
+  JavaScript, and a documents folder that appears later is followed.
 - `test/contract/product-watch.test.ts`: Product Session topics followed in both modes, two quick writes, the Product Session
   folder removed whole.
 - `test/unit/docs-remote-links.test.ts`: the rules for shares, under Windows paths on any system.
