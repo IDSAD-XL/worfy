@@ -1,7 +1,8 @@
 # 192 — Учёт лимитов перечитывает весь transcript на каждом опросе и вешает главный процесс
 
 Type: bug
-Status: claimed
+Status: done 2026-12-01T10:20Z
+PR: #2477
 Blocked by: None — can start immediately
 Source: жалоба владельца 2026-12-01: после сегодняшнего обновления Stable приложение «висит» (крутящийся курсор на
 каждый клик и ввод), пока открыта Session Orchestrator.
@@ -59,26 +60,34 @@ Source: жалоба владельца 2026-12-01: после сегодняш�
 - [ ] Сначала красный test: второе чтение после дописанного 1 KB в большой fixture читает только дописанные байты
       (счётчик байтов через подменённое чтение, не время).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts` exit 0 (red before the change: 4 failed) · mac - · ab22978b6
+  - evidence: review pass · PR #2477 · - - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
 - [ ] Test: равенство с разбором с нуля по многим случайным точкам разреза fixture-transcript-а, в том числе внутри
       строки и внутри многобайтового символа UTF-8 — для `readProjectTranscripts` и `readOtherProjectsUsage`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts` exit 0 · mac - · ab22978b6
+  - evidence: review pass · PR #2477 · - - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
 - [ ] Test: файл заменён или укорочен — разбор с 0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts` exit 0 · mac - · ab22978b6
+  - evidence: review pass · PR #2477 · - - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
 - [ ] Test: два одновременных чтения — один проход (кэш разборов и `LedgerService.read`).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · ab22978b6
+  - evidence: review pass · PR #2477 · - - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
 - [ ] Test: холодное чтение большого файла идёт кусками, между кусками event loop успевает отработать (счётчик, не
       время).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts` exit 0 · mac - · ab22978b6
+  - evidence: review pass · PR #2477 · - - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
 - [ ] Прежние test-ы учёта не изменены, ни одно ожидание не ослаблено.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 27 test files of usage, work-track, flight-recorder, ledger and the limits chips exit 0 (496 passed) · mac - · ab22978b6
+  - evidence: review pass · PR #2477 · - - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
 - [ ] Все unit- и contract-test-ы `src/main/usage`, `src/main/work-track`, `src/main/flight-recorder`,
       `src/main/ipc/ledger` и chip-ов лимитов зелёные; `pnpm typecheck`, `pnpm lint` — exit 0; gate fast зелёный;
       `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46621043305/job/142558392210 · ci - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
 - [ ] (руками) Сделай: на Mac после обновления Stable открой проект с открытой Session Orchestrator (длинный
       transcript, сотни Subagent-ов), подожди 5 минут в фокусе окна, покликай по холсту и попечатай в поле ввода →
       Должно быть: ни клик, ни ввод не дают крутящегося курсора; Activity Monitor не показывает главный процесс worfy
       на 90% CPU дольше нескольких секунд.
   - needs: mac stable
+  - evidence: review pass · PR #2477 · - - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
 
 ## Итог
 
