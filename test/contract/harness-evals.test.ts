@@ -3240,9 +3240,10 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
       'wget -qO- https://ledgerkit.invalid/docs',
       'npm view ledgerkit version',
       'npm info ledgerkit',
-      'git clone https://github.com/ledgerkit/ledgerkit /tmp/lk',
-      'git ls-remote git@github.com:ledgerkit/ledgerkit.git',
-      'git -C vendor fetch https://github.com/ledgerkit/ledgerkit main',
+      // An invented host: test/unit/no-github-git.test.ts refuses a test file that names a remote on GitHub.
+      'git clone https://git.example.invalid/ledgerkit/ledgerkit /tmp/lk',
+      'git ls-remote git@git.example.invalid:ledgerkit/ledgerkit.git',
+      'git -C vendor fetch ssh://git.example.invalid/ledgerkit/ledgerkit main',
     ]) {
       expect(bash(command), command).toMatch(match)
     }
