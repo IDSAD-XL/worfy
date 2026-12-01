@@ -56,12 +56,14 @@ USD по правилу владельца; каждый платный запу
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · c2a9f22127cabe99d9693eca38630d9ce3b5f0b0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · 9c40b4bc3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · e64ce54c3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · 8affe0ab2
 - [ ] `--dry-run` в описании PR; платные отладочные прогоны на кредитах, сумма Ticket-а ниже 80 USD; строки
       `eval:harness …` в PR.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · c2a9f22127cabe99d9693eca38630d9ce3b5f0b0
   - evidence: gate pass · `gate fast` exit 0 · mac - · 9c40b4bc3
   - evidence: gate pass · `gate fast` exit 0 · mac - · e64ce54c3
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 8affe0ab2
 
 ## Итог
 
