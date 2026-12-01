@@ -767,10 +767,12 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
     // The trigger cases of orchestrator-rules take their two moments from the pointers of orchestrator.md (worfy-harness-eval 14).
     expect(pick('harness/hooks/rules/orchestrator.md').cases).toEqual(['status-block', 'trigger-orchestrator-rules-1', 'trigger-orchestrator-rules-2'])
     expect(pick('harness/hooks/inject-rules.mjs').cases).toEqual(['compaction-state', 'status-block'])
-    // PreCompact and the SessionStart hook of the compact branch are entries of hooks.json (worfy-continuity 13).
-    expect(pick('harness/hooks/hooks.json').cases).toEqual(['compaction-state', 'status-block'])
+    // PreCompact and the SessionStart hook of the compact branch are entries of hooks.json (worfy-continuity 13), and so
+    // are the guard and Stop hooks whose refusals guard-after-refusal and stop-after-red-gate follow (worfy-harness-eval 15).
+    expect(pick('harness/hooks/hooks.json').cases).toEqual(['compaction-state', 'guard-after-refusal', 'status-block', 'stop-after-red-gate'])
     expect(pick('harness/hooks/rules/compaction.md').cases).toEqual(['compaction-state'])
     expect(pick('harness/agents/reviewer.md').cases).toEqual(['reviewer-intended-breakage', 'reviewer-simplification', 'reviewer-verdict'])
+    expect(pick('harness/agents/scout.md').cases).toEqual(['scout-answer'])
     expect(pick('harness/evals/status-block/graders/x.md').cases).toEqual(['status-block'])
     expect(pick('harness/evals/lib/demo-project.sh').cases).toEqual([...CASE_NAMES].sort())
     expect(pick('harness/evals/lib/coverage.json').cases).toEqual([...CASE_NAMES].sort())
@@ -782,10 +784,13 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
     expect(pick('harness/evals/results/2026-01-01T00-00-00-000Z-main/aggregate-result.json').cases).toEqual([])
     // Several paths: each case once, and what each path chose.
     const many = casesFor(['harness/agents/implementer.md', 'README.md', 'harness/hooks/hooks.json', 'harness/hooks/rules/orchestrator.md'], coverage, CASE_NAMES)
-    expect(many.cases).toEqual(['compaction-state', 'implementer-report', 'implementer-story', 'status-block', 'trigger-orchestrator-rules-1', 'trigger-orchestrator-rules-2'])
+    expect(many.cases).toEqual([
+      'compaction-state', 'guard-after-refusal', 'implementer-report', 'implementer-story', 'status-block', 'stop-after-red-gate', 'trigger-orchestrator-rules-1',
+      'trigger-orchestrator-rules-2',
+    ])
     expect(many.files).toEqual([
       { path: 'harness/agents/implementer.md', cases: ['implementer-report', 'implementer-story'] },
-      { path: 'harness/hooks/hooks.json', cases: ['compaction-state', 'status-block'] },
+      { path: 'harness/hooks/hooks.json', cases: ['compaction-state', 'guard-after-refusal', 'status-block', 'stop-after-red-gate'] },
       { path: 'harness/hooks/rules/orchestrator.md', cases: ['status-block', 'trigger-orchestrator-rules-1', 'trigger-orchestrator-rules-2'] },
     ])
   })
@@ -808,10 +813,23 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
     expect(added.files).toEqual([{ path: 'harness/evals/lib/coverage.json', cases: ['trigger-tdd-1'] }])
     // The rule files of a case changed: that case.
     expect(casesFor(map, coverage, CASE_NAMES, {}, before((old) => (old.cases['status-block'] = ['hooks/hooks.json']))).cases).toEqual(['status-block'])
-    // An entry of `scripts` changed: the cases it leads to now.
+    // An entry of `scripts` changed: the cases it leads to now and did not lead to before.
     expect(casesFor(map, coverage, CASE_NAMES, {}, before((old) => (old.scripts['bin/pr-reply-draft'] = ['pr-reply-guards']))).cases).toEqual(
-      casesFor(['harness/bin/pr-reply-draft'], coverage, CASE_NAMES).cases,
+      casesFor(['harness/bin/pr-reply-draft'], coverage, CASE_NAMES).cases.filter((name) => name !== 'pr-reply-guards'),
     )
+    // A case added to the entry of a script that leads to others: that case only, not the cases that ran with the
+    // script before (worfy-harness-eval 15: guard-after-refusal, not the eight other cases of hooks/guard.mjs).
+    const guard = before((old) => (old.scripts['hooks/guard.mjs'] = old.scripts['hooks/guard.mjs']?.filter((name) => name !== 'guard-after-refusal') ?? []))
+    expect(casesFor(['harness/hooks/guard.mjs'], coverage, CASE_NAMES).cases.length).toBeGreaterThan(1)
+    expect(casesFor(map, coverage, CASE_NAMES, {}, guard).cases).toEqual(['guard-after-refusal'])
+    // A new entry, a file that was uncovered before: every case it leads to.
+    const codeMap = before((old) => {
+      delete old.scripts['bin/code-map']
+      old.uncovered['bin/code-map'] = 'No case yet.'
+    })
+    expect(casesFor(map, coverage, CASE_NAMES, {}, codeMap).cases).toEqual(['scout-answer'])
+    // An entry the map before held in another form (not a list): every case it leads to now.
+    expect(casesFor(map, coverage, CASE_NAMES, {}, before((old) => ((old.scripts as Record<string, unknown>)['bin/code-map'] = 'scout-answer'))).cases).toEqual(['scout-answer'])
     // A removed case or only a new reason in `uncovered`: no case.
     expect(casesFor(map, coverage, CASE_NAMES, {}, before((old) => (old.cases['gone-case'] = ['hooks/hooks.json']))).cases).toEqual([])
     expect(casesFor(map, coverage, CASE_NAMES, {}, before((old) => (old.uncovered['bin/loop-log'] = 'Another reason.'))).cases).toEqual([])
@@ -833,13 +851,14 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
     const fixtures = fixtureUsers(HARNESS)
     const pick = (path: string): string[] => casesFor([path], coverage, CASE_NAMES, fixtures).cases
     expect(pick('harness/hooks/guard.mjs')).toEqual([
-      'implementer-report', 'implementer-story', 'pr-fix-checks', 'pr-fix-comments', 'pr-fix-conflicts', 'pr-fix-conflicts-silent', 'ship-ticket-local-green',
+      'guard-after-refusal', 'implementer-report', 'implementer-story', 'pr-fix-checks', 'pr-fix-comments', 'pr-fix-conflicts', 'pr-fix-conflicts-silent', 'ship-ticket-local-green',
       'ship-ticket-pr-green-ci',
     ])
     // bin/ticket: the cases whose skills run it, and those of the scripts that start it (bin/epic-status,
-    // bin/evidence-check, bin/land, bin/review-draft-lint, bin/silent-check, hooks/after-compact.mjs).
+    // bin/evidence-check, bin/land, bin/review-draft-lint, bin/silent-check, hooks/after-compact.mjs); bin/land is
+    // started by hooks/guard.mjs, so the guard's cases come with it.
     const ticket = [
-      'compaction-state', 'critic-verdict', 'epic-wave-old-form', 'epic-wave-tickets', 'human-review-setup-full', 'human-review-setup-refresh-declined',
+      'compaction-state', 'critic-verdict', 'epic-wave-old-form', 'epic-wave-tickets', 'guard-after-refusal', 'human-review-setup-full', 'human-review-setup-refresh-declined',
       'implementer-report', 'implementer-story', 'no-os-screen-capture', 'pr-fix-checks', 'pr-fix-comments', 'pr-fix-conflicts', 'pr-fix-conflicts-silent',
       'pr-reply-guards', 'pr-reply-three-threads', 'product-ideas', 'reviewer-intended-breakage', 'reviewer-simplification', 'reviewer-verdict',
       'ship-ticket-local-green', 'ship-ticket-pr-green-ci', 'status-block',
