@@ -465,13 +465,16 @@ describe('the verdict on a scenario', () => {
     expect(judge('heavy', { maxMs: 2500, p99Ms: 600 }, saved, { ...same, speedMs: 200 }).ok).toBe(false)
   })
 
-  it('bounds the speed scale to 0.5–2, so one slow probe cannot hide a regression', () => {
+  it('bounds the speed scale to 1–2, so one slow probe cannot hide a regression', () => {
     // A probe ten times slower than the saved one scales by 2, not 10: the known 1000 ms is 2000 ms, the limit 2400 ms.
     expect(speedScale(100, 1000)).toBe(SPEED_SCALE.max)
     expect(judge('heavy', { maxMs: 2500, p99Ms: 300 }, saved, { ...same, speedMs: 1000 }).ok).toBe(false)
-    // A probe ten times faster scales by 0.5: the known 1000 ms is 500 ms, the limit 600 ms.
+    // A faster machine keeps the saved numbers of the Linux CI runner: the Mac probes at 10.5 ms against its 14.5 ms,
+    // yet its p99 of limits was 207 ms against 204 ms there — scaled down, it would be red without a change of code.
+    expect(speedScale(14.5, 10.5)).toBe(1)
     expect(speedScale(100, 10)).toBe(SPEED_SCALE.min)
-    expect(judge('heavy', { maxMs: 700, p99Ms: 150 }, saved, { ...same, speedMs: 10 }).ok).toBe(false)
+    expect(judge('heavy', { maxMs: 1150, p99Ms: 300 }, saved, { ...same, speedMs: 10 }).ok).toBe(true)
+    expect(judge('heavy', { maxMs: 1300, p99Ms: 300 }, saved, { ...same, speedMs: 10 }).ok).toBe(false)
     expect(speedScale(100, 150)).toBe(1.5)
   })
 

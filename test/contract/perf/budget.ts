@@ -83,10 +83,11 @@ export function budgetMode(env: NodeJS.ProcessEnv): 'full' | undefined {
  * measure with this one (noiseDecision).
  */
 export const RECORDED_NOISE = {
+  // Every p99 of the empty scenario at 1.1 ms or less, far under NOISE_P99_MS: CI checks 50 ms and 200 ms.
   checksP99: true,
-  /** The run that measured it: GitHub Actions run, job linux-tests. */
+  /** The run that measured it: GitHub Actions run, job linux-tests (4/4), 2026-12-01. */
   run: '46697301979',
-  emptyP99Ms: [] as readonly number[],
+  emptyP99Ms: [0.1, 0.2, 0.1, 0.1, 1.1] as readonly number[],
 } as const
 
 export interface NoiseDecision {
@@ -127,8 +128,13 @@ export function noiseDecision(recorded: boolean, emptyP99Ms: readonly number[], 
   return { checkP99: recorded, failure: null, warning: null }
 }
 
-/** The bounds of the speed scale: the probe is CPU work only and tells little about the reads of the I/O scenarios. */
-export const SPEED_SCALE = { min: 0.5, max: 2 } as const
+/**
+ * The bounds of the speed scale: the probe is CPU work only and tells little about the reads of the
+ * I/O scenarios. The known numbers come from the Linux CI runner, the reference; a faster machine
+ * keeps them as they are (min 1): the Mac probes at 10.5 ms against the runner's 14.5 ms, yet its p99
+ * of limits was 207 ms against 204 ms there, and a scale of 0.72 turned it red with no change of code.
+ */
+export const SPEED_SCALE = { min: 1, max: 2 } as const
 
 /** The factor on a known violation's saved numbers: this machine's speed over the saved one, within SPEED_SCALE. */
 export function speedScale(savedSpeedMs: number, speedMs: number): number {
@@ -207,7 +213,7 @@ export interface JudgeOptions {
 
 /**
  * The verdict on one scenario. Without a known violation it is the budget itself. With one, the
- * saved numbers (scaled to this machine, by 0.5 to 2) are the limit plus the noise margin; a number that fell
+ * saved numbers (scaled to this machine, by 1 to 2) are the limit plus the noise margin; a number that fell
  * below the saved one by more than that margin is a note, and a scenario within the budget is a
  * note that the file can be deleted.
  */
