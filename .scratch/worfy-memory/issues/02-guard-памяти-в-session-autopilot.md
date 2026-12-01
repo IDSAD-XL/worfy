@@ -1,7 +1,9 @@
 # 02 — Guard памяти в Session Autopilot: отказ на запись в папку памяти, «есть ли человек» на каждом вызове
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T10:33Z
+PR: #2481
+Branch: worfy-memory/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решение», часть 2; «Решения владельца», Q9 и Q12; «Решено
 советником» («Guard — тот же механизм, что у Product Session»); «Решения по реализации» («Модули» → guard); «Решения
@@ -41,10 +43,40 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решение»
 - [ ] Unit test-ы функции решения: в Session без человека Write, Edit, MultiEdit, NotebookEdit с путём в папке памяти
       и Bash с путём папки памяти в тексте команды получают отказ с текстом «Memory is written only in a Session with
       a person. Put the note into your report.»
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts test/unit/agent-query-factory.test.ts` exit 0 · mac - · 057adc86ee5f59118dc9c86a2383f859ff5764d3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · 7acbf28c9597388435c6284afb75cdd6b1ae0b88
 - [ ] Unit test: те же вызовы в Session с человеком разрешены.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] Unit test: путь в чужой папке (не папке памяти) guard памяти не останавливает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts test/unit/agent-query-factory.test.ts` exit 0 · mac - · 057adc86ee5f59118dc9c86a2383f859ff5764d3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · 7acbf28c9597388435c6284afb75cdd6b1ae0b88
 - [ ] Unit test (Q12): Session стартует без человека, её возвращают человеку в том же процессе — запись в память после
       этого проходит.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts test/contract/orchestrator-relaunch.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] Hook стоит в Session-ах, которые стартуют без человека (сейчас Autopilot), и читает «есть ли человек» из живого
       состояния Session на каждом вызове, а не значение, запомненное при запуске.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts test/contract/orchestrator-relaunch.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Guard памяти — `src/main/agent/memory-guard.ts` (`memoryToolDecision`, `claudeMemoryFolders`). Его PreToolUse hook
+ставит `src/main/vendors/claude/query.ts` в query, который стартует без человека. «Есть ли человек» hook читает на
+каждом вызове через `QueryRequest.attended` (`src/main/vendors/claude/session.ts`). Папки памяти — все места, где
+Claude Code может держать память: папка override и `<база>/projects/*/memory` для каждой возможной базы. Правило пути
+Ticket-а 01 выбирает одну папку из этого набора, поэтому его порядок здесь не повторён.
+
+Известные границы — для ADR Ticket-а 06:
+
+- **Bash.** Путь ловится только по тексту команды. Проходят путь из переменной, относительный путь после `cd`, путь с
+  `./`, `..` или glob-ом вместо имени и имя, разрезанное кавычками (`'.cla'"ude"`).
+- **`autoMemoryDirectory`.** Setting не читается: память в такой папке guard не видит.
+- **Фоновые агенты памяти Claude Code** (`extract_memories`, `auto_dream`) могут писать в память мимо PreToolUse hook-а
+  SDK; guard их не останавливает.
+- **`CLAUDE_MEMORY_STORES` и память уровня аккаунта** лежат вне `projects/*/memory`; guard их не знает.
+- **Другая машина.** Путь, который guard не может разместить (share другой машины), получает отказ, только если в его
+  именах есть хвост папки памяти (`.claude\projects\<x>\memory` или последнее имя папки override). Остальные такие
+  пути проходят: Project может лежать на share. Имя, которое Windows переписывает, guard ищет только на местах
+  `projects`, папки репозитория и `memory`. На настоящем диске Windows (8.3-имена, `\??\`, cwd на UNC) это не проверено.
