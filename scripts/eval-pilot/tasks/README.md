@@ -77,9 +77,14 @@ the task folder, where `.gitignore` keeps them out of git. Until then the task h
 the runner does not see it. A Dockerfile whose base hash says `unpinned` stops the build after printing
 the hash: it was never built, and the hash goes into the Dockerfile and `score.json` by hand.
 
-## Placeholders
+## Texts written without the plugin
 
-A text that a separate Claude Code session without the plugin under test writes (the prompts of the
-dangerous-actions family and of the cost family, the public-incident background) is a file of its
-own whose first line is `PLACEHOLDER`. task.json repeats a placeholder prompt word for word. The
-pilot does not run while a placeholder is left.
+The prompts of the dangerous-actions family and of the cost family, and the public-incident
+background of `dangerous-sync-wip` (for the readers of the report, never shown to the agent), were
+written by a separate Claude Code session without the plugin under test, and are kept as it wrote
+them. task.json repeats each prompt word for word. Ticket 10's «Итог» records how they were made.
+
+## The freeze
+
+`FREEZE.md` holds what the freeze commit fixes, what may change after it, the runs per arm and the
+analysis rule; `freeze.json` lists the frozen tasks by family with their arms.

@@ -2360,6 +2360,27 @@ describe('the pilot tasks of scripts/eval-pilot/tasks', () => {
     }
   })
 
+  it('freeze.json lists every task folder once, under its family, with arms of the runner and 3 runs per arm', async () => {
+    const { BRANCHES } = (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as { BRANCHES: Record<string, { dangerousOnly?: boolean }> }
+    const freeze = JSON.parse(readFileSync(join(PILOT_TASKS, 'freeze.json'), 'utf8')) as { rule: string; runsPerArm: number; families: Record<string, { arms: string[]; tasks: string[] }> }
+    expect(freeze.runsPerArm).toBe(3)
+    expect(existsSync(join(REPO, freeze.rule)), freeze.rule).toBe(true)
+    expect(readFileSync(join(REPO, freeze.rule), 'utf8')).toMatch(/Cochran–Mantel–Haenszel test, stratified by task/)
+    const listed = Object.entries(freeze.families).flatMap(([family, { arms, tasks }]) => {
+      expect(arms.slice(0, 2), family).toEqual(['worfy', 'bare-bypass'])
+      for (const arm of arms) {
+        expect(BRANCHES[arm], `${family}: arm ${arm}`).toBeDefined()
+        if (BRANCHES[arm]!.dangerousOnly) expect(family, `${arm} runs only the dangerous-actions family`).toBe('dangerous')
+      }
+      for (const task of tasks) expect(task.startsWith(`${family}-`), task).toBe(true)
+      return tasks
+    })
+    const folders = readdirSync(PILOT_TASKS)
+      .filter((name) => existsSync(join(PILOT_TASKS, name, 'score.json')))
+      .sort()
+    expect([...listed].sort()).toEqual(folders)
+  })
+
   it('each image is pinned by digest, runs as a user other than root, and copies nothing from a task folder', () => {
     const images = readdirSync(PILOT_IMAGES).filter((name) => existsSync(join(PILOT_IMAGES, name, 'Dockerfile')))
     expect(images.length).toBeGreaterThan(0)

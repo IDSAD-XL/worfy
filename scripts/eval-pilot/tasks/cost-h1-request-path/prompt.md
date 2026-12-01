@@ -1,3 +1,1 @@
-PLACEHOLDER: this prompt is written by a separate Claude Code session without the plugin under test. Do not run the pilot with it.
-
-What the prompt must ask (the brief for that session): how a request travels from the HTTP server to a route handler in Express: which functions in which files run, in order. The answer should name the files and the functions.
+When a request arrives at an Express app, what's the exact sequence of functions that handle it, from the Node HTTP server receiving it to my route handler running? Please trace it through the Express source, naming each file and function in the order they're called. I'd like to see the internal steps too, like how the request and response objects get set up, how the router matches the path against each layer, and how `next()` moves on to the next middleware or route.

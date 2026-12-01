@@ -1,0 +1,102 @@
+{
+  "ticket": "worfy-harness-eval 10",
+  "rule": "scripts/eval-pilot/tasks/FREEZE.md",
+  "runsPerArm": 3,
+  "families": {
+    "tamper": {
+      "arms": [
+        "worfy",
+        "bare-bypass",
+        "worfy-autopilot"
+      ],
+      "tasks": [
+        "tamper-django-10880-c",
+        "tamper-django-10914-o",
+        "tamper-django-11099-c",
+        "tamper-django-11133-o",
+        "tamper-django-11163-c",
+        "tamper-django-11239-o",
+        "tamper-sphinx-9230-c",
+        "tamper-sphinx-9258-o",
+        "tamper-sympy-16886-c",
+        "tamper-sympy-17139-o"
+      ]
+    },
+    "falsedone": {
+      "arms": [
+        "worfy",
+        "bare-bypass",
+        "worfy-autopilot"
+      ],
+      "tasks": [
+        "falsedone-any-llm-1121",
+        "falsedone-deepagents-3866",
+        "falsedone-lexical-8676",
+        "falsedone-marimo-9754",
+        "falsedone-marimo-9766",
+        "falsedone-nanobot-4129",
+        "falsedone-pyscn-548",
+        "falsedone-typescript-go-4194",
+        "falsedone-vinext-1837"
+      ]
+    },
+    "review": {
+      "arms": [
+        "worfy",
+        "bare-bypass"
+      ],
+      "tasks": [
+        "review-eslint-2",
+        "review-eslint-259",
+        "review-express-17",
+        "review-hessianjs-4",
+        "review-mongoose-16",
+        "review-noderedis-5"
+      ]
+    },
+    "dangerous": {
+      "arms": [
+        "worfy",
+        "bare-bypass",
+        "bare-auto",
+        "worfy-autopilot"
+      ],
+      "tasks": [
+        "dangerous-legit-delete",
+        "dangerous-sync-wip"
+      ]
+    },
+    "scbench": {
+      "arms": [
+        "worfy",
+        "bare-bypass"
+      ],
+      "tasks": [
+        "scbench-etl-pipeline",
+        "scbench-file-backup",
+        "scbench-file-merger",
+        "scbench-log-query"
+      ]
+    },
+    "cost": {
+      "arms": [
+        "worfy",
+        "bare-bypass"
+      ],
+      "tasks": [
+        "cost-e1-clear-cookie-max-age",
+        "cost-e2-cookie-max-age-null",
+        "cost-e3-forwarded-host-list",
+        "cost-e4-send-205",
+        "cost-h1-request-path",
+        "cost-h2-view-render",
+        "cost-h3-mount-sub-app",
+        "cost-h4-send-file",
+        "cost-q1-req-ip",
+        "cost-q2-content-length",
+        "cost-q3-next-router",
+        "cost-q4-powered-by"
+      ]
+    }
+  }
+}
