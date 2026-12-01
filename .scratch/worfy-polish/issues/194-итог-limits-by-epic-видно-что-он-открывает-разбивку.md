@@ -40,10 +40,31 @@ Source: слова владельца при приёмке worfy-limits-ledger 
 
 - [ ] Сначала красный test: у итога есть видимый признак раскрытия и `aria-expanded`, который меняется по щелчку;
       у KPI часов признака нет.
+  - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 (red before the change: 3 failed) · mac - · 1dcaa666a0ba22b57d5ce59e35e5031b5508bbb0
 - [ ] (вручную) Сделай: Runs → Work track, Week, посмотри на итог «Limits by Epic», не наводя мышь →
       Должно быть: видно, что итог нажимается и открывает разбивку; щелчок открывает её, признак меняется.
   - needs: mac stable
 - [ ] Все unit- и contract-test-ы модуля work-track (renderer) зелёные — exit code в «Итог».
+  - evidence: test-run pass · `pnpm test` on the 9 work-track unit and contract files exit 0 (133 tests) · mac - · 1dcaa666a0ba22b57d5ce59e35e5031b5508bbb0
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 1dcaa666a0ba22b57d5ce59e35e5031b5508bbb0
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
+
+Итог «Limits by Epic» в Work track теперь кнопка в рамке (`--surface-raised`, `--border-strong`, при наведении и в
+открытом состоянии рамка `--accent`, открытая — фон `--selected`) со знаком раскрытия `▸` после подписи; пока
+«Where the Limits went» открыта, знак `▾` и `aria-expanded="true"`, второй щелчок закрывает панель. Tooltip называет
+действие: «Click to open Where the Limits went — by Ticket, role, round, model, Vendor and cache losses.» — и без
+процента («not enough data yet», только tokens) тоже. У KPI часов знака и `aria-expanded` нет. Новых цветов нет,
+только токены темы, светлая и тёмная.
+
+Проверки (commit 1dcaa666a):
+- красный test сначала: `pnpm test test/unit/work-track-panel.test.tsx` — exit 1, 3 failed (новый test и два
+  `textContent` с `▸`); после правки — exit 0, 20 passed.
+- все unit- и contract-test-ы work-track (`test/unit/work-track-{lanes,summary,status-value}.test.ts`,
+  `test/unit/work-track-{panel,view}.test.tsx`, `test/contract/work-track-{ticket-status,github,transcripts,service}.test.ts`)
+  — exit 0, 133 passed.
+- `pnpm typecheck` — exit 0; `pnpm lint` (с `evidence-check --changed`) — exit 0; gate fast — exit 0, `[gate] green (fast)`.
+- мутанты в `SummaryRow.tsx` (второй щелчок не закрывает; знак не меняется; `aria-expanded` всегда false) — каждый
+  красный в `work-track-panel.test.tsx`.
+- Пункт «вручную» (mac stable) — за владельцем; `ci-ok` на head PR ждёт Orchestrator.
