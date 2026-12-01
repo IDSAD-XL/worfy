@@ -108,12 +108,13 @@ describe('docs watch and the folders it skips, real folders', () => {
     await writeNoise()
     // An agent at work in src/: not a documents folder, not watched either.
     for (let n = 0; n < 100; n++) writeFileSync(join(root, 'src', `code-${n}.ts`), `export const n = ${n}\n`)
-    // A file in a watched folder after the writes: once both watches have heard it, the events of the writes are in.
+    // A file in a watched folder after the writes: once the app's watch has heard it, the events of the writes are in.
     writeFileSync(join(root, 'docs', 'sentinel.txt'), 'after the writes\n')
-    await until(() => {
-      expect(heard('sentinel.txt')).toBe(true)
-      expect(whole.some((name) => name?.endsWith('sentinel.txt'))).toBe(true)
-    })
+    await until(() => expect(heard('sentinel.txt')).toBe(true))
+    // The control watch heard the writes: a name below a skipped folder, or — on Windows, whose buffer of one
+    // recursive watch overflows under 10 000 writes and then drops the rest, the sentinel too (CI run 46741696331) —
+    // the event without a name that says so.
+    await until(() => expect(whole.some((name) => name === null || SKIPPED_FOLDERS.some((folder) => name.startsWith(`${folder}${sep}`)))).toBe(true))
 
     // An event of the writes: its path under the root starts with a skipped folder or src.
     const noise = counted.heard.filter(({ folder, name }) => {
@@ -127,7 +128,6 @@ describe('docs watch and the folders it skips, real folders', () => {
     } else {
       expect({ calls: noise.length, first: noise.slice(0, 3) }).toEqual({ calls: 0, first: [] })
     }
-    expect(whole.filter((name) => name === null || SKIPPED_FOLDERS.some((folder) => name.startsWith(`${folder}${sep}`))).length).toBeGreaterThan(0)
     expect(changes).toEqual([])
   })
 
