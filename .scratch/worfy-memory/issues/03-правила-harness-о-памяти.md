@@ -39,3 +39,7 @@ Harness, «Правила Harness, по смыслу»); «Решения по t
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f84104990
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · f84104990
+
+## Итог
+
+Раздел «Claude memory» стоит в `harness/hooks/rules/orchestrator.md`, а не в `common.md`: Subagent-ы его не получают, потому что стартовый контекст implementer-а — 14 988 из 15 000 token-ов, и раздел в `common.md` его превышал. Поэтому Subagent-у Session с человеком никакое правило не запрещает сохранять чужой текст в память, а guard Autopilot из Ticket-а 02 закрывает только Session без человека; освободить место в `common.md` может следующий Ticket.
