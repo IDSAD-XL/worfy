@@ -1,7 +1,9 @@
 # worfy-perf: worfy не замирает под нагрузкой — budget main thread, тяжёлое чтение в worker, push вместо опросов
 
 Status: черновик Orchestrator-а 2026-12-01 по решениям владельца (Q1–Q5)
-Critic: — (ещё не было; файл ревью критика встанет сюда ссылкой)
+Critic: [docs/product/critic/worfy-perf-2026-12-01.md](../../docs/product/critic/worfy-perf-2026-12-01.md) — Keep, три
+возражения; правки по ним внесены в черновик 2026-12-01 (чтение учёта лимитов — по коду `main`, ratchet вместо
+«нарушение ещё есть», метка watchdog-а через `await`).
 Source: решения владельца 2026-12-01 на вопросы Q1–Q5 («1-5 все да»); карта нагрузки Orchestrator-а от 2026-12-01
 (`<home>/Stuff/worfy-orch/perf/load-map-2026-12-01.md`, вне репозитория: чтение кода `origin/main` и 6 снимков `sample`
 main process установленного приложения). Строки кода сверены с `3526fb7cc`. Ticket `worfy-polish` 193 (учёт лимитов
@@ -44,8 +46,11 @@ Ticket-ы: Epic `worfy-perf`, 14 Ticket-ов, `issues/01`–`issues/14`, нум�
 - Auto-archive каждые 10 минут проходит все Project-ы (`src/main/layout/archive.ts:58`, `:315`).
 - Учёт лимитов: renderer спрашивает каждые 120 s (`src/renderer/canvas/badges/limits-share.ts:27`) и ещё после каждого
   turn-а, на каждое изменение costUsd (`src/renderer/session/SessionView.tsx:166`,
-  `src/renderer/canvas/nodes/OrchestratorNode.tsx:114`). Чтения идут внахлёст. Transcript-ы живого Run-а перечитываются на
-  каждом чтении.
+  `src/renderer/canvas/nodes/OrchestratorNode.tsx:114`). Одно чтение Project-а и периода в полёте уже есть
+  (`once()`, `src/main/usage/service.ts:265`, `worfy-polish` 192, PR #2477), а transcript-ы живого Run-а уже читаются
+  хвостами (`TailLines`, `service.ts:244`, `:551`). Чего нет: предела чтений от изменений costUsd — `refreshLimits`
+  запускает новое чтение сразу после конца прошлого (`limits-share.ts:197`); хвосты живого Run-а разбираются в main
+  thread, а не в worker; сигналы Binding-ов всех Session читаются заново на каждое чтение (`service.ts:117-122`).
 - Docs watch: recursive `fs.watch` на корень каждого открытого Project-а (`src/main/docs/watch.ts:617`). Каждое событие
   в `node_modules`, `.git` и `out` доходит до JS и отбрасывается там — тысячи в секунду во время `pnpm install`.
 
@@ -99,9 +104,9 @@ Ticket-ы: Epic `worfy-perf`, 14 Ticket-ов, `issues/01`–`issues/14`, нум�
 
 И ещё, по тому же решению:
 
-- чтения учёта лимитов сливаются: одно в полёте на Project и период, не чаще одного обновления в 20 s от изменений
-  costUsd;
-- transcript-ы живого Run-а хранятся хвостами и считаются в worker;
+- чтения учёта лимитов от изменений costUsd — не чаще одного в 20 s (одно чтение в полёте на Project и период уже
+  есть, PR #2477);
+- хвосты transcript-ов живого Run-а (уже есть, `TailLines`) считаются в worker, а не в main thread;
 - Flight Recorder пересчитывает по новым строкам, а не всё заново;
 - `registry.sessions` без `git` и `ps` на каждую запись;
 - auto-archive проходит только изменившееся;
@@ -148,14 +153,19 @@ Ticket-ы: Epic `worfy-perf`, 14 Ticket-ов, `issues/01`–`issues/14`, нум�
   проверяется локально командой из Ticket-а 01. Ticket 02 так же решает о кадре: если пустой Canvas на runner-е macOS не
   держит 16 ms, CI проверяет только кадры > 200 ms, а 16 ms меряется локально. Решение и числа — в «Итог» Ticket-а.
   Это расширяет правило Q2 на кадры; владелец подтверждает.
-- **Список известных нарушений.** Budget test приходит раньше исправлений, а `ci-ok` должен остаться зелёным. Поэтому
-  у каждого сценария, который сегодня нарушает budget, есть файл `test/perf/known/<NN>-<сценарий>.ts` с номером
-  Ticket-а, который его чинит. Для такого сценария test проверяет обратное: нарушение ещё есть (иначе красный — файл
-  забыли удалить) — и печатает числа. Ticket, который чинит сценарий, удаляет свой файл. Это не карантин: test идёт и
-  проверяет. Отдельные файлы, а не один список, — чтобы Ticket-ы одной Wave не правили общий файл. На приёмке папка
-  пуста.
-- **Метка задачи watchdog-а.** Таймеры, обработчики IPC и обработчики событий файлов main получают имя через одну
-  обёртку. Watchdog пишет имя той задачи, что шла в момент блока, а блок без имени — как `unknown`. Log лежит в папке
+- **Ratchet известных нарушений** (возражение критика 2). Budget test приходит раньше исправлений, а `ci-ok` должен
+  остаться зелёным. Поэтому у каждого сценария, который сегодня нарушает budget, есть файл
+  `test/perf/known/<NN>-<сценарий>.ts`: номер Ticket-а-владельца, который его чинит, и измеренные максимум и p99. Для
+  такого сценария test красный, только если число выросло выше сохранённого больше чем на запас шума (20 % или
+  20 ms — что больше). Если число упало, test печатает сообщение; упало ниже budget-а — сообщение «файл можно
+  удалить». Ticket, который улучшил число своего сценария, снижает сохранённое значение; файл чужого сценария он не
+  трогает — его снижает Ticket-владелец или Orchestrator после Wave. Так Ticket-ы одной Wave не правят общий файл, а
+  улучшение чужого сценария не делает PR красным. Ticket-владелец удаляет файл, когда сценарий в budget-е; дальше
+  test проверяет budget напрямую. Это не карантин: test идёт и проверяет. На приёмке папка пуста.
+- **Метка задачи watchdog-а** (возражение критика 3). Таймеры, обработчики IPC и обработчики событий файлов main
+  получают имя через одну обёртку на `AsyncLocalStorage` Node: метка идёт и через `await`, в callback `fs.stat` и в
+  продолжения promise-ов задачи. Watchdog пишет метку того callback-а, что держал main thread, а блок без метки — как
+  `unknown`. Цена механизма меряется против предела 1 ms к p99. Log лежит в папке
   данных worfy, по строке на блок; он ротируется на 1 MiB и занимает не больше 4 MiB, как строки `[link]`.
 - **Порог watchdog-а = 200 ms**, как предел budget-а (Q4). Сам watchdog дешёвый: одна гистограмма и один таймер, без
   записи в обычном случае.
@@ -207,7 +217,7 @@ Ticket-ы: Epic `worfy-perf`, 14 Ticket-ов, `issues/01`–`issues/14`, нум�
     `setInterval` (Ticket 05).
   - main: reader Ticket-ов с кэшем по пути, mtime и размеру; один `epic-status` на все ref-ы (Ticket 07).
   - main: docs watch без событий `node_modules`, `.git`, `out` (Ticket 08).
-  - main: слияние чтений учёта лимитов (Ticket 09); Flight Recorder по новым строкам (Ticket 10); `registry.sessions`
+  - renderer и worker: предел чтений учёта лимитов от costUsd, хвосты живого Run-а в worker (Ticket 09); main: Flight Recorder по новым строкам (Ticket 10); `registry.sessions`
     и auto-archive (Ticket 11).
   - Harness: hook-и (Ticket 12).
 - **Heavy-user fixture, по смыслу.** Пишется во временную папку test-а при запуске, в репозиторий ничего такого размера
@@ -223,14 +233,14 @@ Ticket-ы: Epic `worfy-perf`, 14 Ticket-ов, `issues/01`–`issues/14`, нум�
 - **Никаких реальных данных.** Test-ы и генератор работают только во временных папках (`HOME` и `CLAUDE_CONFIG_DIR`
   test-а). Test проверяет, что в репозиторий fixture-Project-а и в папку Claude ничего не записано (ADR 0005).
 - **ADR.** Budget main thread как правило worfy: тяжёлое чтение — в worker, обновления — push через общий scheduler,
-  budget test и известные нарушения. Номер даёт Orchestrator при брифе Ticket-а 13.
+  budget test и ratchet известных нарушений. Номер даёт Orchestrator при брифе Ticket-а 13.
 
 ## Решения по test-ам
 
 - Хороший test проверяет то, что видит пользователь или разработчик: длину блока, длину кадра, число событий, данные
   ответа. Не внутренние вызовы.
 - **Seam 1 — budget test main thread** на heavy-user fixture (Ticket 01). Контракт: сценарий, его p99 и максимум против
-  50 ms и 200 ms; список известных нарушений. Prior art — `test/big-transcript.ts` и contract test-ы
+  50 ms и 200 ms; ratchet известных нарушений. Prior art — `test/big-transcript.ts` и contract test-ы
   `test/contract/flight-recorder-service.test.ts`.
 - **Seam 2 — e2e кадров** (Ticket 02). Prior art — `test/e2e/session-history-tail.spec.ts` (большой transcript в
   e2e) и `test/e2e/app-stall.ts`.
@@ -256,7 +266,8 @@ Ticket-ы: Epic `worfy-perf`, 14 Ticket-ов, `issues/01`–`issues/14`, нум�
 
 ## Ticket-ы (черновая нарезка)
 
-1. **Heavy-user fixture и budget test main thread в CI.** Генератор, сценарии, замер шума CI, известные нарушения.
+1. **Heavy-user fixture и budget test main thread в CI.** Генератор, сценарии, замер шума CI, ratchet известных
+   нарушений.
    Blocked by: —.
 2. **Budget кадра renderer-а при стриминге: e2e.** Blocked by: 1.
 3. **Watchdog main thread и Settings → Diagnostics.** Blocked by: —.
@@ -266,7 +277,7 @@ Ticket-ы: Epic `worfy-perf`, 14 Ticket-ов, `issues/01`–`issues/14`, нум�
 6. **Renderer: store на Session, delta по кадрам, раскладка Subagent-ов на Session.** Blocked by: 2.
 7. **Reader Ticket-ов с кэшем по mtime и один `epic-status` на все ref-ы.** Blocked by: 1.
 8. **Docs watch без событий `node_modules`, `.git`, `out` в JS.** Blocked by: 1.
-9. **Учёт лимитов: слияние чтений и хвосты transcript-ов живого Run-а в worker.** Blocked by: 4; вне Epic-а —
+9. **Учёт лимитов: предел чтений от costUsd и хвосты живого Run-а в worker.** Blocked by: 4; вне Epic-а —
    `worfy-polish` 193.
 10. **Flight Recorder по новым строкам.** Blocked by: 9.
 11. **`registry.sessions` без `git` и `ps` на каждую запись; auto-archive по изменившемуся.** Blocked by: 4.
@@ -284,7 +295,7 @@ Ticket-ы: Epic `worfy-perf`, 14 Ticket-ов, `issues/01`–`issues/14`, нум�
 
 Ticket-ы одной Wave не правят общих файлов. Поэтому Ticket 05 идёт после 06 (оба правят
 `src/renderer/claude-home/subagents.ts`), а 09 — после 04 (оба правят worker индекса transcript-ов). Папку
-`test/perf/known/` правят многие Ticket-ы, но каждый — только свой файл в ней.
+`test/perf/known/` правят многие Ticket-ы, но каждый — только файлы своих сценариев.
 
 ## Риски
 
