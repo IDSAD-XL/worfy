@@ -251,3 +251,39 @@ Code: `scripts/statusline-bridge.mjs:112-118` · key lines: 114
 3. Два Stop пришли с разницей в секунду при старой отметке. Сколько процессов `qmd-refresh` запустится?
    - Ответ: один: первый Stop пишет отметку до запуска, второй видит её свежей и выходит.
    - Строки: `harness/hooks/stop.mjs:358-362`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> CI fix after run 46722061363 (Windows "harness-scripts 2/2" red at e7c17e1a3), checked by the orchestrator at 7e7085ce6. Only two test files change; no Harness code changes.
+>
+> - `harness/bin/tests/epic-status.test.sh:259-264` (the `--with-lines` case this PR added): the lines are joined by node instead of `jq -r '... | join("\n")'`. A native jq.exe writes each `\n` as `\r\n` and Git Bash strips only the last one, so the multi-line comparison failed on Windows while the one-line jq checks passed. The comparison with the bare run stays exact, and a failure now prints both sides with `od -c`.
+> - `harness/hooks/tests/guard-cache.test.sh:190-196`: "a failed bin/profile is not kept" now requires each call to ask bin/profile at least once, not exactly once. With no profile the guard also asks for its own cwd (`guard.mjs:2039-2040`), and on Windows that is another spelling of the same folder (`D:/…` vs `D:\…`), so one call asks twice (34 → 38). The safety property is unchanged: a kept failure makes the second call ask zero times — the mutant keeping any status is red (30 → 31 → 31).
+>
+> Rounds 1–3 and the eval (97/105, no hook-related failure) stand.
+>
+> Ran (implementer, macOS, exit codes): epic-status 0 (81), guard-cache 0 (47), guard-areas 0, guard-merge 0, guard-pipe 0, guard-verification 0, guard-silent 0, session-hooks 0, rules-hooks 0, calls 0, hook-cost 0; pnpm typecheck 0; pnpm lint 0; story-check 0; evidence-check 0; gate fast green. Windows is confirmed only by the next CI run.
+
+Code: `harness/bin/tests/epic-status.test.sh:259-264` · key lines: 259
+
+```sh
+# The lines joined by node, not jq: a native jq.exe on Windows writes each \n of its output as \r\n, and Git Bash
+# strips only the last one.
+lines="$(printf '%s' "$out" | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => process.stdout.write(JSON.parse(s).lines.join("\n")))')"
+[ "$rc" = 0 ] && [ "$lines" = "$bare" ] \
+    && ok "--with-lines: \"lines\" are the lines of the bare run, without its branch line" \
+    || bad "--with-lines: lines (exit $rc): $(printf '%s' "$lines" | od -c | head -3); bare: $(printf '%s' "$bare" | od -c | head -3)"
+```
+
+Code: `harness/hooks/tests/guard-cache.test.sh:190-196` · key lines: 190
+
+```sh
+# Each call asks at least once; one call may ask twice: with no profile the guard also asks for its cwd (guard.mjs,
+# `own`), and on Windows that is another spelling of the same folder (git prints D:/…, the cwd is D:\… or /d/…).
+p0="$(profiles)"; decide "$(edit "$SRC" "$W")" GC_PROFILE_FAIL=1 >/dev/null
+p1="$(profiles)"; decide "$(edit "$SRC" "$W")" GC_PROFILE_FAIL=1 >/dev/null
+p2="$(profiles)"
+[ "$p1" -gt "$p0" ] && [ "$p2" -gt "$p1" ] && ok "a failed bin/profile is not kept: asked again on the next call" \
+    || bad "a failed bin/profile: runs $p0 -> $p1 -> $p2 in two calls"
+```

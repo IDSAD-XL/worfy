@@ -161,3 +161,17 @@ Test-ы модуля (17 файлов) дважды подряд — exit 0 об
 3. Папку `docs` удалили. Что станет с её рекурсивным watch-ем?
    - Ответ: событие `rename` корня заново читает верх; `docs` там нет, и её watch закрывается (`unwatch`).
    - Строки: `src/main/docs/watch.ts:402-404`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> CI fix after run 46741696331 (Windows "windows (2/3) / full-suite" red at e9a2381fd, retry x1 also red), checked by the orchestrator at de8f62ab0. Only `test/contract/docs-watch-ignored.test.ts` changes (+6/−6); no product code changes.
+>
+> - The test waited at `:115` until the control watch (one recursive `fs.watch` of the whole root, the shape before this ticket) heard `sentinel.txt`. On Windows one recursive watch overflows its ReadDirectoryChangesW buffer under 10 000 writes and drops the rest, the sentinel included, so the wait ran out (72 s). The app's own watch heard the sentinel.
+> - Now the test waits for the app's watch to hear the sentinel, then waits for the control watch to hear a name below a skipped folder or the event without a name that reports an overflow. That is the same condition the old final `expect(...).toBeGreaterThan(0)` checked, moved into a wait; the proof that the writes make events a whole-root watch hears stays.
+> - The main assertion is unchanged: zero handler calls in JavaScript for the skipped folders on macOS and Linux, only the folders' own events at the root watch on Windows; `changes` stays empty. No timeout raised, no retry added.
+>
+> Ran (implementer, macOS, exit codes): `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts` 0 (5 tests); mutant "default back to one recursive root watch" red (calls 19379 vs 0), `watch.ts` restored; eslint on the file 0; `pnpm typecheck` 0. Windows is confirmed only by the next CI run.
+>
+> Rounds 1–2 stand.

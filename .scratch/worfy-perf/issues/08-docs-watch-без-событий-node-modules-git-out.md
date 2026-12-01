@@ -1,7 +1,8 @@
 # 08 — Docs watch без событий node_modules, .git и out в JS
 
 Type: task
-Status: claimed 2026-12-01T19:30Z
+Status: done 2026-12-01T22:49Z
+PR: #2499
 Branch: worfy-perf/08
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 8; «Решения владельца», Q1 (часть 6); «Решения по реализации»
@@ -50,19 +51,23 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 8; «Решения �
       обработчика событий в JS.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts` exit 0 · mac - · 9db628f8b
+  - evidence: review pass · PR #2499 · - - · de8f62ab03b8ecc1b38ded60f250446531215451
 - [ ] Contract test: изменение ADR, `HANDOFF.md` и файла в новой папке первого уровня видно в docs так же, как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts test/unit/docs-watch-root-gone.test.ts` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts test/unit/docs-watch-root-gone.test.ts` exit 0 · mac - · 9db628f8b
+  - evidence: review pass · PR #2499 · - - · de8f62ab03b8ecc1b38ded60f250446531215451
 - [ ] Сценарий «docs watch» budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms; его файл в
       `test/perf/known/` удалён; числа до и после — в «Итог».
   - evidence: test-run pass · `pnpm test:perf -t docs-watch` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
   - evidence: test-run pass · `pnpm test:perf -t docs-watch` exit 0 · mac - · 9db628f8b
+  - evidence: review pass · PR #2499 · - - · de8f62ab03b8ecc1b38ded60f250446531215451
 - [ ] (вручную) Сделай: в Stable worfy открой Project и запусти в его папке `pnpm install` с чистым `node_modules` →
       Должно быть: worfy не замирает, пока идёт установка; ADR, открытый в docs, обновляется после правки, как раньше.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
   - evidence: gate pass · `gate fast` exit 0 · mac - · 9db628f8b
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46752881617/job/143058209615 · ci - · de8f62ab03b8ecc1b38ded60f250446531215451
 
 ## Итог
 
