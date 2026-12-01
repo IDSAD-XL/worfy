@@ -1,7 +1,8 @@
 # 13 — ADR о budget-е main thread и термины в глоссарии
 
 Type: task
-Status: claimed 2026-12-01T19:31Z
+Status: done 2026-12-01T20:45Z
+PR: #2497
 Branch: worfy-perf/13
 Blocked by: 01, 03
 Source: [spec.md](../spec.md), «Ticket-ы», строка 13; «Решения владельца», Q2 и Q4; «Решено Orchestrator-ом» («Как
@@ -52,13 +53,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 13; «Решения 
 - [ ] ADR с номером из брифа записывает budget main thread и кадра, пороги CI и локальной команды, worker и push как
       правило, ratchet известных нарушений и watchdog; вторая строка — «Дата: … Статус: принят.».
   - evidence: commit pass · worfy-perf/13: ADR-0116 on the main-thread budget, glossary terms, ratchet margin text · - - · 86fab2d41
+  - evidence: review pass · PR #2497 · - - · 234f2157c64f8a22aa02c907541ccb3823fb1f41
 - [ ] Числа ADR совпадают с «Итог» Ticket-ов 01 и 03.
   - evidence: commit pass · worfy-perf/13: ADR-0116 on the main-thread budget, glossary terms, ratchet margin text · - - · 86fab2d41
+  - evidence: review pass · PR #2497 · - - · 234f2157c64f8a22aa02c907541ccb3823fb1f41
 - [ ] В `CONTEXT.md` есть Heavy-user fixture и Main-thread budget (раздел «Tests») и Main-thread block (раздел «App»), с
       определением и `_Avoid_`.
   - evidence: commit pass · worfy-perf/13: ADR-0116 on the main-thread budget, glossary terms, ratchet margin text · - - · 86fab2d41
+  - evidence: review pass · PR #2497 · - - · 234f2157c64f8a22aa02c907541ccb3823fb1f41
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e9183bd0c
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46733634958/job/142954592430 · ci - · 234f2157c64f8a22aa02c907541ccb3823fb1f41
 
 ## Итог
 

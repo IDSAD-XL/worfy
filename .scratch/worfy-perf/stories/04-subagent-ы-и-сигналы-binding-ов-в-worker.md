@@ -213,3 +213,20 @@ Code: `src/main/index.ts:400-401` · key lines: 401
 3. Transcript Session-а лежит вне `<home>/projects`. Будет ли изменение в нём видно без события?
    - Ответ: да: для такого пути `indexedAgentFs` делает stat и list при каждом вопросе, без кэша индекса.
    - Строки: `src/main/usage/transcript-index/protocol.ts:57-69`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review depth: medium. Lens: correctness + tests, at dcf7af5a1.
+>
+> Holds:
+> - Staleness cannot mislead auto-archive: it asks for one Session's own transcript (`bindingFile`) and archives a done ticket's Session only after 60 minutes of registry idle time, so a transcript changed in the last 15 minutes is never a candidate. A lost file event shows a stale Subagent tree or Binding chip until the next sweep, at most 15 minutes (confirmed: old answer at 14 min, right one after 16). "Session closed" is still read fresh from `sessions/<pid>.json`.
+> - New and old readers (faithful copy in `test/contract/agents-before-04.ts`) give equal answers, through events and without, for: truncated and regrown agent files, rename-replace, a partial then completed last line, CRLF, delete and re-create, an emptied and restored Session transcript, a removed and restored Session folder. A listed-but-gone file is now absent; the old readers showed an empty Subagent for one poll.
+> - Worker failure: a crash fails only that question (the archive keeps the Session for that run); the next question starts a new worker with a new answer version, so nothing stale is reused; a worker that never answers falls back to the same code in main with its own watch.
+> - Windows path handling (`isInsidePath`, `indexKey`, `lastPathSegment`) handles `\` and ignores case.
+> - Mutants red: stamp check removed (4 tests), cached answer always returned (5), `indexedAgentFs` never starting the watch or sweep (2).
+>
+> Low (non-blocking): the 8 ms slicer of the in-thread path (`agents.ts:152-158`) has no test — a no-yield mutant stayed green; the worker's per-file records, kept answers and index stamps (`agents.ts:165-170`, `index.ts:78-80`, `agents.ts:467`) are never dropped on Project close — unbounded as before, only larger.
+>
+> Ran (exit codes): 9 module test files 0 (258 passed); pnpm typecheck 0; pnpm lint 0; pnpm test:perf -t "subagents|binding-signals|auto-archive" 0 (2.5/2.8, 2.6/2.6, 2.5/2.8 ms); story-check 0; evidence-check --changed 0.
