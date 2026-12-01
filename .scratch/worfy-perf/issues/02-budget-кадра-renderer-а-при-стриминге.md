@@ -2,6 +2,7 @@
 
 Type: task
 Status: claimed 2026-12-01T19:35Z
+PR: #2502
 Branch: worfy-perf/02
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения владельца», Q1 (часть 1) и Q2; «Решено Orchestrator-ом»
