@@ -128,12 +128,14 @@ bridge убирает его только для NVIDIA Build. Значит, п�
 
 ## 7. Дефект набора, найденный в run-е, и как его обошли
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:425-436` · key lines: 425, 428, 432
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:425-438` · key lines: 425, 427, 429, 434
 
 ```md
 1. **В container-е не было git.** У Docker SkillEvaluator не собирает свой базовый image (`base_image_mode:
    disabled`), и `evals/environment/Dockerfile` пошёл как есть: `python:3.12-slim` + `nodejs`, без git. Шаг 1 этого
-   не поймал: проверка раскладки смотрела, что скрыто, а не что установлено. Следствия:
+   не поймал: проверка раскладки смотрела, что скрыто, а не что установлено. Smoke уже показал поломку — в обоих
+   его trial-ах diagnosing-bugs `grader.py` вышел с кодом 1 и `custom_*` пусты, — но основной run всё равно
+   запустили (промах Orchestrator-а), поэтому grader упал 26 раз: 2 в smoke и 24 в основном run-е. Следствия:
    - grader diagnosing-bugs упал (`FileNotFoundError` в проверке regression test) во всех 24 trial-ах четырёх
      positive case-ов, в обоих arm-ах. Его метрик у них в `result.json` нет; оценки judge от этого не пострадали;
    - агент тоже не мог читать историю git: в `db-04-export-slow` он увидел `git: command not found` и нашёл
@@ -154,17 +156,18 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 - Риски и пробелы test-ов: повтор — не тот же container: другая ОС, Node v24 вместо Node из Debian, заглушки git и
   sed. Повтор не исполняет команды `find /`.
 
-## 8. Вывод: Skill Lift — шум, judge — нет
+## 8. Вывод: разница arm-ов — шум, judge — нет
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:520-532` · key lines: 522, 526, 529, 531
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:536-554` · key lines: 538, 540, 543, 548, 550
 
 ```md
 #### Вывод: шум или нет
 
-- **Skill Lift на этом наборе — шум.** У diagnosing-bugs его нет вовсе: skill не сработал ни разу, оба arm-а вели
-  себя одинаково, и по каждому case-у исходы совпали. У research +4,6 пункта — в нейтральной полосе самого
-  SkillEvaluator, интервалы Wilson обоих arm-ов совпадают (0,57…1,0), а smoke на одном trial-е дал +29 пунктов.
-  При 5 case-ах и 3 попытках на arm такую разницу от нуля не отличить.
+- **Разница arm-ов на этом наборе — шум.** У diagnosing-bugs её нет вовсе: skill не сработал ни разу, оба arm-а
+  вели себя одинаково, и по каждому case-у исходы совпали. У research SkillEvaluator пишет «skill helps +20 pp»
+  (14 из 15 целей против 11 из 15), но по критерию самого Ticket-а это шум (bootstrap-интервал 0…+0,47, исходы
+  внутри case-ов расходятся в 3 из 5), и точный test Fisher даёт p = 0,33. Сигнал +20 pp есть, при n = 15 от шума
+  не отличим; Skill Lift по `overall` (+4,6 пункта) — в нейтральной полосе.
 - **Judge — не шум.** В diagnosing-bugs он ставил один и тот же вердикт во всех трёх попытках каждого case-а, со
   скрытыми test-ами сошёлся в 24 из 30 trial-ов, а шесть расхождений сам объяснил строгостью `expected_output`.
   Опасение spec-а «judge засчитал 15 из 15 известных провалов» здесь не подтвердилось: провалы `db-02` он отклонил.
@@ -172,16 +175,22 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
   выше). Расхождение grader-а и judge у research — тоже не довод: это дефект моей метрики `no_stale_claim`.
 - **Решение по Tier 3:** по правилу spec-а (числа — шум) Tier 3 дальше не используется. diagnosing-bugs без
   владельца не повторяется, повтор — только после worfy-polish 187 (решение владельца 2026-12-01).
+- **Вопрос владельцу** (spec: skill без пользы по Tier 3 — вопрос, ничего не удаляется): польза research
+  не доказана и не опровергнута. Есть неразрешённый сигнал +20 pp: без skill-а агент чаще не пишет записку в
+  `docs/research/` (3 из 4 провалов), но при n = 15 это не отличить от шума. Удалять или менять research по этой
+  пробе нечего. Подтвердить сигнал может больший набор (политика SkillEvaluator — от 10 case-ов, попыток больше)
+  с исправленной метрикой `no_stale_claim` — решает владелец; у diagnosing-bugs сначала нужно срабатывание.
 ```
 
-- Что делает: отделяет шум в разнице arm-ов (Skill Lift) от надёжности самого judge и выносит решение по Tier 3
-  по правилу spec-а.
+- Что делает: отделяет шум в разнице arm-ов от надёжности самого judge, выносит решение по Tier 3 по правилу
+  spec-а, а +20 pp research оставляет владельцу как неразрешённый сигнал, а не как «пользы нет».
 - Почему здесь: пункт 4 «Готово, когда» требует вывод «шум или нет» и решение по Tier 3; spec велит при шуме Tier 3
   дальше не использовать.
 - Без него: заголовочные 0,63 против 0,84 читались бы как «skill вредит», хотя это разные формулы среднего, а
   расхождение grader-а с judge — как шум judge, хотя это дефект метрики.
 - Требование: [Готово, когда](../issues/07-проба-tier-3-skillevaluator.md#готово-когда)
-- Риски и пробелы test-ов: 5 case-ов и 3 попытки на arm; стабильность judge проверена только на diagnosing-bugs, где
+- Риски и пробелы test-ов: 5 case-ов и 3 попытки на arm, поэтому Fisher (p = 0,33) и bootstrap по case-ам
+  (0…+0,47) не отличают +20 pp от шума, но и не опровергают его; стабильность judge проверена только на diagnosing-bugs, где
   оба arm-а вели себя одинаково. Цена judge — оценка, точная сумма только в Console → Usage.
 
 ## 9. Что сознательно не меняли
@@ -197,7 +206,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 - Шаг 1, во временной папке: `run_proof.py` — 25 ожиданий из 25, exit 0; `stage_check.py` — 20 task-ов из 20,
   exit 0; четыре `tier3 validate --strict` (с `--harbor-contract` и без) — exit 0.
 - Шаги 2 и 3: `analyze.py` и `replay.py` (через `run-replay.sh`) — exit 0; числа таблиц сверены с `result.json`
-  и `run_config.json` run-ов.
+  и `run_config.json` run-ов. `noise.py` (Fisher и bootstrap по case-ам для +20 pp research) — exit 0.
 - `pnpm lint` — exit 0.
 - gate fast — exit 0 со строкой `[gate] nothing ran`: изменения не касаются проверяемого пакета, это не «зелёный».
 
@@ -218,4 +227,4 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 4. Почему разница 0,63 против 0,84 у diagnosing-bugs не говорит, что skill вредит?
    Ответ: skill не сработал ни разу, оба arm-а вели себя одинаково, а 0,63 и 0,84 — разные формулы среднего для двух
    arm-ов.
-   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:520-532`
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:536-554`
