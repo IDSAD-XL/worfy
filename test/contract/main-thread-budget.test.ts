@@ -35,7 +35,7 @@ import { StageReader, type StageSources } from '../../src/main/workflow/stages'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { bindingWorkflowOf } from '../../src/shared/binding/resolve'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
-import { block, budgetMode, checksP99, judge, machineSpeedMs, measureBlocks, NOISE_P99_MS, NOISE_RUNS, readKnown, reportLine, type Blocks, type KnownViolation } from './perf/budget'
+import { block, budgetMode, checksP99, judge, machineSpeedMs, measureBlocks, medianOf, noiseDecision, NOISE_RUNS, readKnown, RECORDED_NOISE, reportLine, SPEED_SCALE, speedScale, type Blocks, type KnownViolation, type NoiseDecision } from './perf/budget'
 import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './perf/heavy-user'
 import { removeTestTree } from '../remove'
 
@@ -63,7 +63,9 @@ let base: string
 let user: HeavyUser
 let known: Map<string, KnownViolation>
 let speedMs: number
-let p99Checked: boolean
+/** The noise decision of this run (the noise test); a scenario run alone takes the recorded one. */
+let decision: NoiseDecision | undefined
+const checkP99 = (): boolean => (decision ?? noiseDecision(RECORDED_NOISE.checksP99, [], budgetMode(process.env))).checkP99
 /** Each scenario's blocks, for the summary line at the end. */
 const results = new Map<string, Blocks>()
 /** Files of the fixture a writer of the test itself changes: the streamed transcripts and the noise of docs watch. */
@@ -308,7 +310,16 @@ it('has a scenario for every file in test/perf/known/', async () => {
   expect([...(await readKnown()).keys()].filter((name) => !names.has(name))).toEqual([])
 })
 
-describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixture', () => {
+if (!RUNS_SCENARIOS) console.info('[perf] the budget scenarios are skipped: they run on Linux in CI and under pnpm test:perf')
+
+// On Linux in CI every scenario must have run: a wrong RUNS_SCENARIOS would skip them all, the ADR 0005 check with them, and stay green.
+afterAll(() => {
+  if (process.env.CI === 'true' && process.platform === 'linux' && results.size < SCENARIOS.length) {
+    throw new Error(`[perf] ${results.size} of ${SCENARIOS.length} budget scenarios ran on Linux in CI`)
+  }
+})
+
+describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixture (Linux in CI and pnpm test:perf only)', () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), 'worfy-budget-')))
     user = writeHeavyUser(base, { seed: 20261201, scale: SCALE })
@@ -326,7 +337,7 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
 
   afterAll(async () => {
     vi.unstubAllEnvs()
-    if (results.size > 0) console.info(`[perf] summary (scale ${SCALE}, machine speed at the start ${speedMs} ms, 50 ms ${p99Checked ? 'checked' : 'not checked'}): ${[...results].map(([name, blocks]) => `${name} ${blocks.p99Ms}/${blocks.maxMs}`).join(', ')}`)
+    if (results.size > 0) console.info(`[perf] summary (scale ${SCALE}, machine speed at the start ${speedMs} ms, 50 ms ${checkP99() ? 'checked' : 'not checked'}): ${[...results].map(([name, blocks]) => `${name} ${blocks.p99Ms}/${blocks.maxMs}`).join(', ')}`)
     if (base !== undefined) await removeTestTree(base)
   })
 
@@ -337,17 +348,20 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
       p99s.push(blocks.p99Ms)
       console.info(reportLine(`empty ${n + 1}`, blocks, speedMs))
     }
-    p99Checked = checksP99(p99s, budgetMode(process.env))
+    decision = noiseDecision(RECORDED_NOISE.checksP99, p99s, budgetMode(process.env))
     console.info(
-      `[perf] noise: empty p99 ${p99s.join(', ')} ms → ${p99Checked ? 'this run checks p99 ≤ 50 ms and no block > 200 ms' : `p99 over ${NOISE_P99_MS} ms in a run: this run checks no block > 200 ms only; p99 ≤ 50 ms is checked by pnpm test:perf`}`,
+      `[perf] noise: empty p99 ${p99s.join(', ')} ms (alone it would decide: ${checksP99(p99s, undefined) ? '50 ms and 200 ms' : '200 ms only'}) → this run checks ${decision.checkP99 ? 'p99 ≤ 50 ms and no block > 200 ms' : 'no block > 200 ms only; p99 ≤ 50 ms is checked by pnpm test:perf'} (recorded decision: run ${RECORDED_NOISE.run})`,
     )
+    if (decision.warning !== null) console.warn(`[perf] WARNING: ${decision.warning}`)
     // An idle loop never holds the main thread for long, noisy runner or not.
     expect(Math.max(...p99s)).toBeLessThan(200)
+    expect(decision.failure).toBeNull()
   })
 
   it.each(SCENARIOS)('%s', async (name, scenario) => {
-    // The speed of the machine right before and right after the scenario, the slower of the two: the
-    // load of a shared machine changes within a run.
+    // The speed of the machine at the start of the run, right before and right after the scenario,
+    // and the median of the three: the load of a shared machine changes within a run, and one slow
+    // probe must not set the scale.
     const speedBefore = machineSpeedMs()
     const streaming = startStreaming(user)
     let blocks: Blocks
@@ -356,11 +370,10 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
     } finally {
       await streaming.stop()
     }
-    const speed = Math.max(speedBefore, machineSpeedMs())
+    const speed = medianOf([speedMs, speedBefore, machineSpeedMs()])
     results.set(name, blocks)
     console.info(reportLine(name, blocks, speed))
-    // A scenario run alone (-t) has no noise measure: the whole budget.
-    const verdict = judge(name, blocks, known.get(name) ?? null, { checkP99: p99Checked ?? true, speedMs: speed })
+    const verdict = judge(name, blocks, known.get(name) ?? null, { checkP99: checkP99(), speedMs: speed })
     for (const note of verdict.notes) console.info(`[perf] ${note}`)
     if (!verdict.ok) console.info(`[perf] to record as known: ${JSON.stringify({ scenario: name, maxMs: blocks.maxMs, p99Ms: blocks.p99Ms, speedMs: speed })}`)
     expect(verdict.failures).toEqual([])
@@ -450,6 +463,44 @@ describe('the verdict on a scenario', () => {
     // Measured where the workload took 100 ms; this machine takes 200 ms: the known 1000 ms is 2000 ms here.
     expect(judge('heavy', { maxMs: 2300, p99Ms: 600 }, saved, { ...same, speedMs: 200 }).ok).toBe(true)
     expect(judge('heavy', { maxMs: 2500, p99Ms: 600 }, saved, { ...same, speedMs: 200 }).ok).toBe(false)
+  })
+
+  it('bounds the speed scale to 0.5–2, so one slow probe cannot hide a regression', () => {
+    // A probe ten times slower than the saved one scales by 2, not 10: the known 1000 ms is 2000 ms, the limit 2400 ms.
+    expect(speedScale(100, 1000)).toBe(SPEED_SCALE.max)
+    expect(judge('heavy', { maxMs: 2500, p99Ms: 300 }, saved, { ...same, speedMs: 1000 }).ok).toBe(false)
+    // A probe ten times faster scales by 0.5: the known 1000 ms is 500 ms, the limit 600 ms.
+    expect(speedScale(100, 10)).toBe(SPEED_SCALE.min)
+    expect(judge('heavy', { maxMs: 700, p99Ms: 150 }, saved, { ...same, speedMs: 10 }).ok).toBe(false)
+    expect(speedScale(100, 150)).toBe(1.5)
+  })
+
+  it('takes the median of the probes, not the slowest', () => {
+    // Ten probes on a loaded Mac read 13–103 ms: one slow probe must not set the scale.
+    expect(medianOf([13, 103, 14])).toBe(14)
+    expect(medianOf([13, 103, 14, 15])).toBe(14.5)
+    expect(() => medianOf([])).toThrow()
+  })
+
+  it('takes the recorded noise decision, and fails a run that measures a noisier runner than it allows', () => {
+    const quiet = [2, 2, 3, 2, 2]
+    const noisy = [2, 30, 3, 2, 2]
+    // Recorded «CI checks 50 ms and 200 ms»: a quiet run agrees; a noisy one cannot trust its 50 ms verdict and fails.
+    expect(noiseDecision(true, quiet, undefined)).toEqual({ checkP99: true, failure: null, warning: null })
+    const louder = noiseDecision(true, noisy, undefined)
+    expect(louder.checkP99).toBe(true)
+    expect(louder.failure).toMatch(/disagrees with the recorded decision/)
+    // Recorded «CI checks 200 ms only»: the 50 ms part stays off; a quiet run says the decision may be measured again.
+    expect(noiseDecision(false, noisy, undefined)).toEqual({ checkP99: false, failure: null, warning: null })
+    const calmer = noiseDecision(false, quiet, undefined)
+    expect(calmer.checkP99).toBe(false)
+    expect(calmer.failure).toBeNull()
+    expect(calmer.warning).toMatch(/quieter than the recorded decision/)
+    // pnpm test:perf checks the whole budget, whatever was recorded or measured.
+    expect(noiseDecision(false, noisy, 'full')).toEqual({ checkP99: true, failure: null, warning: null })
+    // A scenario run alone, without the noise test: the recorded decision.
+    expect(noiseDecision(true, [], undefined).checkP99).toBe(true)
+    expect(noiseDecision(false, [], undefined).checkP99).toBe(false)
   })
 
   it('decides from the empty runs whether p99 is checked', () => {

@@ -52,21 +52,27 @@ const within = (value: number, target: number): void => {
   expect(value).toBeLessThanOrEqual(target * 1.05)
 }
 
+/**
+ * The heavy user of the spec (owner's answer Q1), written out here rather than read from the
+ * generator: a generator shrunk until a budget passes must fail this test.
+ */
+const SPEC = { transcriptBytes: 142 * 1024 * 1024, subagents: 1700, projects: 30, tickets: 500 } as const
+
 describe('the heavy-user fixture', () => {
   it('holds a transcript of about 142 MB, about 1700 Subagents, 30 Projects and about 500 Tickets', () => {
     const user = writeHeavyUser(folder(), { seed: 1 })
-    within(statSync(user.session.transcript).size, HEAVY_USER.transcriptBytes)
+    within(statSync(user.session.transcript).size, SPEC.transcriptBytes)
     expect(user.session.transcriptBytes).toBe(statSync(user.session.transcript).size)
     const names = readdirSync(user.session.subagents)
-    within(names.filter((name) => name.endsWith('.jsonl')).length, HEAVY_USER.subagents)
-    within(names.filter((name) => name.endsWith('.meta.json')).length, HEAVY_USER.subagents)
-    expect(user.projects).toHaveLength(HEAVY_USER.projects)
+    within(names.filter((name) => name.endsWith('.jsonl')).length, SPEC.subagents)
+    within(names.filter((name) => name.endsWith('.meta.json')).length, SPEC.subagents)
+    expect(user.projects).toHaveLength(SPEC.projects)
     // Each Project has its folder of transcripts in the Claude home, under projects/.
-    expect(new Set(user.projects.map((project) => project.transcripts)).size).toBe(HEAVY_USER.projects)
-    expect(readdirSync(join(user.claudeHome, 'projects'))).toHaveLength(HEAVY_USER.projects)
-    within(user.workflow.tickets, HEAVY_USER.tickets)
+    expect(new Set(user.projects.map((project) => project.transcripts)).size).toBe(SPEC.projects)
+    expect(readdirSync(join(user.claudeHome, 'projects'))).toHaveLength(SPEC.projects)
+    within(user.workflow.tickets, SPEC.tickets)
     const ticketFiles = user.workflow.epics.flatMap((epic) => readdirSync(join(user.workflow.root, '.scratch', epic, 'issues')))
-    within(ticketFiles.length, HEAVY_USER.tickets)
+    within(ticketFiles.length, SPEC.tickets)
     expect(user.workflow.epics.length).toBeGreaterThan(1)
     expect(user.workflow.branches.length).toBeGreaterThan(0)
     expect(user.session.running).toHaveLength(HEAVY_USER.running)

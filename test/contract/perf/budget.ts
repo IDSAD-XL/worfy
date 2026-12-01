@@ -77,7 +77,74 @@ export function budgetMode(env: NodeJS.ProcessEnv): 'full' | undefined {
   return env.WORFY_PERF_BUDGET === 'full' || env.npm_lifecycle_event === 'test:perf' ? 'full' : undefined
 }
 
-/** Whether this run checks the 50 ms part: forced by `full` (pnpm test:perf), else by the empty scenario's p99 of each run. */
+/**
+ * What the empty scenario measured on the Linux CI runner, and the decision taken from it (the CI
+ * noise rule): whether CI checks the 50 ms part. A run does not decide again; it compares its own
+ * measure with this one (noiseDecision).
+ */
+export const RECORDED_NOISE = {
+  checksP99: true,
+  /** The run that measured it: GitHub Actions run, job linux-tests. */
+  run: '46697301979',
+  emptyP99Ms: [] as readonly number[],
+} as const
+
+export interface NoiseDecision {
+  /** Whether this run checks p99 ≤ 50 ms. */
+  checkP99: boolean
+  /** Why the run is red: it measured a noisier runner than the recorded decision allows. */
+  failure: string | null
+  /** What the run says without turning red: it was quieter than the recorded decision assumed. */
+  warning: string | null
+}
+
+/**
+ * The noise decision of one run. `pnpm test:perf` (mode `full`) checks the whole budget. Otherwise
+ * the recorded decision holds, and the run's own empty-scenario p99s are checked against it: a run
+ * noisier than a recorded «50 ms is checked» fails — its 50 ms verdicts cannot be trusted, and a
+ * quiet run would go red on code it did not touch; a run quieter than a recorded «200 ms only» says
+ * so loudly, as the decision may be measured again. Without measures (a scenario run alone) the
+ * recorded decision holds.
+ */
+export function noiseDecision(recorded: boolean, emptyP99Ms: readonly number[], mode: string | undefined): NoiseDecision {
+  if (mode === 'full') return { checkP99: true, failure: null, warning: null }
+  if (emptyP99Ms.length === 0) return { checkP99: recorded, failure: null, warning: null }
+  const quiet = checksP99(emptyP99Ms, undefined)
+  if (recorded && !quiet) {
+    return {
+      checkP99: true,
+      failure: `the empty scenario's p99 ${emptyP99Ms.join(', ')} ms is over ${NOISE_P99_MS} ms: this runner disagrees with the recorded decision (CI checks p99 ≤ 50 ms, run ${RECORDED_NOISE.run}); its 50 ms verdicts are not to be trusted`,
+      warning: null,
+    }
+  }
+  if (!recorded && quiet) {
+    return {
+      checkP99: false,
+      failure: null,
+      warning: `the empty scenario's p99 ${emptyP99Ms.join(', ')} ms is quieter than the recorded decision (CI checks 200 ms only, run ${RECORDED_NOISE.run}): p99 ≤ 50 ms stays unchecked here; the decision may be measured again`,
+    }
+  }
+  return { checkP99: recorded, failure: null, warning: null }
+}
+
+/** The bounds of the speed scale: the probe is CPU work only and tells little about the reads of the I/O scenarios. */
+export const SPEED_SCALE = { min: 0.5, max: 2 } as const
+
+/** The factor on a known violation's saved numbers: this machine's speed over the saved one, within SPEED_SCALE. */
+export function speedScale(savedSpeedMs: number, speedMs: number): number {
+  if (!(savedSpeedMs > 0) || !(speedMs > 0)) return 1
+  return Math.min(SPEED_SCALE.max, Math.max(SPEED_SCALE.min, speedMs / savedSpeedMs))
+}
+
+/** The median of `values` (the mean of the two middle ones for an even count); throws on none. */
+export function medianOf(values: readonly number[]): number {
+  if (values.length === 0) throw new Error('medianOf: no values')
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2
+}
+
+/** Whether a run checks the 50 ms part by its own empty-scenario p99s alone: forced by `full`; noiseDecision weighs it against the recorded decision. */
 export function checksP99(emptyP99Ms: readonly number[], mode: string | undefined): boolean {
   if (mode === 'full') return true
   return emptyP99Ms.length > 0 && emptyP99Ms.every((p99) => p99 <= NOISE_P99_MS)
@@ -134,13 +201,13 @@ export interface Verdict {
 export interface JudgeOptions {
   /** Whether the 50 ms part is checked (checksP99). */
   checkP99: boolean
-  /** machineSpeedMs() of this run; the saved numbers of a known violation are scaled by it. */
+  /** machineSpeedMs() of this run (the median of its probes); the saved numbers of a known violation are scaled by it, within SPEED_SCALE. */
   speedMs: number
 }
 
 /**
  * The verdict on one scenario. Without a known violation it is the budget itself. With one, the
- * saved numbers (scaled to this machine) are the limit plus the noise margin; a number that fell
+ * saved numbers (scaled to this machine, by 0.5 to 2) are the limit plus the noise margin; a number that fell
  * below the saved one by more than that margin is a note, and a scenario within the budget is a
  * note that the file can be deleted.
  */
@@ -153,7 +220,7 @@ export function judge(scenario: string, blocks: Pick<Blocks, 'p99Ms' | 'maxMs'>,
     if (options.checkP99 && blocks.p99Ms > BUDGET.p99Ms) failures.push(`${scenario}: p99 ${blocks.p99Ms} ms, over the budget of ${BUDGET.p99Ms} ms`)
     return { ok: failures.length === 0, failures, notes }
   }
-  const scale = known.speedMs > 0 && options.speedMs > 0 ? options.speedMs / known.speedMs : 1
+  const scale = speedScale(known.speedMs, options.speedMs)
   const compare = (name: string, measured: number, saved: number): void => {
     const here = round(saved * scale)
     const limit = round(allowance(here))
