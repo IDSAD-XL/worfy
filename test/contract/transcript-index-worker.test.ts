@@ -2,7 +2,7 @@
 // bundled here as electron-vite bundles it for the app (one file of its own) and run in a real worker thread of plain
 // Node: it loads nothing of Electron, and its answers, cloned across the thread, are those of the readers reading every
 // file from its start. The app's own wiring (`?modulePath`) is checked by `pnpm build`.
-import { mkdir, mkdtemp, realpath } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, stat, utimes } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,8 +15,12 @@ import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscr
 import { removeTestTree } from '../remove'
 import { ledgerHome, LEDGER_ROOT, S5 } from './limits-ledger-fixture'
 
+/** What this test uses of esbuild's API. */
+interface Esbuild {
+  build(options: { entryPoints: string[]; bundle: true; platform: 'node'; format: 'cjs'; outfile: string; metafile: true; logLevel: 'silent' }): Promise<{ metafile: { inputs: Record<string, unknown> } }>
+}
 /** esbuild, as vite (a dev dependency) has it: the bundler electron-vite's own builds run on. */
-const esbuild = createRequire(createRequire(import.meta.url).resolve('vite/package.json'))('esbuild') as typeof import('esbuild')
+const esbuild = createRequire(createRequire(import.meta.url).resolve('vite/package.json'))('esbuild') as Esbuild
 
 const WORKER = join(__dirname, '..', '..', 'src', 'main', 'usage', 'transcript-index', 'worker.ts')
 const midnight = (month: number, day: number): string => new Date(2026, month - 1, day).toISOString()
@@ -37,7 +41,15 @@ afterAll(() => {
   removeTestTree(base)
 })
 
-const start = (home = claude) => () => new Worker(bundle, { workerData: { home } })
+/** Every file under a folder with its size and modification time: what a read must leave as it was. */
+async function snapshot(folder: string): Promise<string[]> {
+  const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name))
+  return (await Promise.all(files.map(async (file) => `${file} ${(await stat(file)).size} ${(await stat(file)).mtimeMs}`))).sort()
+}
+
+let folders = 0
+/** A worker of the bundle over `home`, its index on disk in a folder of its own (`folder`). */
+const start = (home = claude, folder = join(base, `index-${++folders}`)) => () => new Worker(bundle, { workerData: { home, folder } })
 
 describe('the worker thread of the transcript index', () => {
   it('loads no module of Electron: what it bundles is its own code, the shared modules and Node', () => {
@@ -57,8 +69,28 @@ describe('the worker thread of the transcript index', () => {
       const since = '2026-03-01T00:00:00.000Z'
       const others = await index.otherProjects({ root: LEDGER_ROOT, since, exclude: [] }, 'linux')
       expect(others).toEqual({ usage: await readOtherProjectsUsage({ root: LEDGER_ROOT, since }, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', cache: new TranscriptCache(), lines: fileLines }), unreadable: 0 })
-      // Saved at once on the app's quit: here there is nothing to save, and the answer comes.
+      // The fixture is older than what the index keeps on disk (HORIZON_MS): nothing to save, and the answer comes.
       expect(index.flushSync(5_000)).toBe(true)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('saves its index on the app\'s quit, in its own folder, the Claude home only read', async () => {
+    // The fixture written today: within what the index keeps on disk.
+    const home = await ledgerHome(base, 'claude-today')
+    const today = new Date()
+    for (const entry of await readdir(home, { recursive: true, withFileTypes: true })) if (entry.isFile()) await utimes(join(entry.parentPath, entry.name), today, today)
+    const before = await snapshot(home)
+    const folder = join(base, 'index-saved')
+    const index = new WorkerIndex(start(home, folder))
+    try {
+      const input: ProjectTranscriptsInput = { ...INPUT, period: { kind: 'week', start: new Date(today.getTime() - 3 * 24 * 60 * 60_000).toISOString() }, now: today.toISOString() }
+      await index.projectTranscripts(input, 'linux')
+      await index.otherProjects({ root: LEDGER_ROOT, since: input.period.start }, 'linux')
+      expect(index.flushSync(5_000)).toBe(true)
+      expect((await readdir(join(folder, 'files'))).length).toBeGreaterThan(3)
+      expect(await snapshot(home)).toEqual(before)
     } finally {
       await index.close()
     }
