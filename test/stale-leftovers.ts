@@ -34,9 +34,11 @@ export function removeStaleProbes(dir: string): void {
  * src/ modules in worfy-glob-probe-*, test/global-setup-contract.ts makes the folder of a run's
  * Claude homes, worfy-contract-claude-homes-*, and the harness-evals tests make the folders of
  * their stand-in claude in worfy-eval-stub-* (test/contract/harness-evals-shared.ts; one holds a
- * copy of Git's sh.exe, about 22 MB).
+ * copy of Git's sh.exe, about 22 MB). The main-thread budget test and the unit test of its fixture
+ * write the heavy-user fixture, about 170 MB, into worfy-budget-* and worfy-heavy-user-*
+ * (worfy-perf ticket 01).
  */
-export const STALE_PREFIXES = ['worfy-glob-probe-', 'worfy-contract-claude-homes-', 'worfy-eval-stub-'] as const
+export const STALE_PREFIXES = ['worfy-glob-probe-', 'worfy-contract-claude-homes-', 'worfy-eval-stub-', 'worfy-budget-', 'worfy-heavy-user-'] as const
 
 /** How old a folder of a run is when no run still uses it: a whole run takes minutes. */
 export const STALE_AFTER_MS = 60 * 60 * 1000

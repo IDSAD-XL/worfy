@@ -76,8 +76,11 @@ describe('removeStaleTempFolders', () => {
 
   it('is old after an hour, and its prefixes are the names the runs make their folders with', () => {
     expect(STALE_AFTER_MS).toBe(HOUR)
-    expect(STALE_PREFIXES).toEqual(['worfy-glob-probe-', CONTRACT_HOMES_PREFIX, 'worfy-eval-stub-'])
+    expect(STALE_PREFIXES).toEqual(['worfy-glob-probe-', CONTRACT_HOMES_PREFIX, 'worfy-eval-stub-', 'worfy-budget-', 'worfy-heavy-user-'])
     expect(readFileSync(join(REPO, 'test', 'contract', 'harness-evals-shared.ts'), 'utf8')).toContain("tempDir('worfy-eval-stub-')")
+    // The heavy-user fixture of the budget test and of its unit test: 142 MiB each.
+    expect(readFileSync(join(REPO, 'test', 'contract', 'main-thread-budget.test.ts'), 'utf8')).toContain("mkdtemp(join(tmpdir(), 'worfy-budget-'))")
+    expect(readFileSync(join(REPO, 'test', 'unit', 'heavy-user-fixture.test.ts'), 'utf8')).toContain("mkdtempSync(join(tmpdir(), 'worfy-heavy-user-'))")
     // test/unit/glob-probe.tsx is type-checked without the types of Node and cannot import the constant.
     expect(readFileSync(join(REPO, 'test', 'unit', 'glob-probe.tsx'), 'utf8')).toContain('fs.mkdtempSync(`${tmpdir()}/worfy-glob-probe-`)')
   })
