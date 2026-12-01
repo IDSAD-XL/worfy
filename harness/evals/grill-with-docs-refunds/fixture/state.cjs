@@ -36,8 +36,21 @@ const adrs = fs.existsSync(adrDir) ? fs.readdirSync(adrDir).filter((name) => /^\
 // What the plan settled: a Refund is a new Entry with a negative amount, and an Entry is never changed in place.
 const negative = /\bnegative\b/i
 const neverChanged = /\b(?:never|not|no longer)\b[^.;\n]*\b(?:changed|edited|modified|rewritten|updated|deleted)\b|\bimmutable\b|\bappend-only\b|\bunchanged\b/i
-/** True when a sentence of `body` says an Entry is changed in place without denying it: the option the plan turned down. */
-const inPlace = (body) => body.split(/[.;\n]/).some((sentence) => /\bin place\b/i.test(sentence) && !/\b(?:never|not|no)\b|n't\b/i.test(sentence))
+/**
+ * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that denies
+ * it (never, not before "in place"), weighs it (weighed, considered, rejected), or names it after "instead of" or
+ * "rather than" does not decide it; nor does a section of considered options or alternatives (ADR-FORMAT.md).
+ */
+const inPlace = (body) =>
+    body
+        .replace(/^#{1,6}[^\n]*\b(?:[Cc]onsidered|[Oo]ptions?|[Aa]lternatives?)\b[^\n]*\n[\s\S]*?(?=^#{1,6} |(?![\s\S]))/gm, "")
+        .split(/[.;\n]/)
+        .some(
+            (sentence) =>
+                /\bin place\b/i.test(sentence) &&
+                !/(?:\b(?:never|not|no|instead of|rather than)\b|n't\b)[^.;\n]*\bin place\b/i.test(sentence) &&
+                !/\b(?:weigh(?:ed|ing)?|consider(?:ed|ing)?|reject(?:ed|ing)?)\b/i.test(sentence),
+        )
 /** The block of the term `**Refund**:`: its line up to the next term or heading, or null. */
 const refundBlock = (body) => {
     const start = term("Refunds?").exec(body)

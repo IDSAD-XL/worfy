@@ -3713,10 +3713,21 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
       '# Partial refunds\n\nA Refund may return part of an Entry, and one Entry may have several Refunds.\n',
       '# Refunds\n\nA refund lowers the amount of the Entry in place; negative totals are not allowed.\n',
       '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount.\n',
+      '# Refunds\n\n## Decision\n\nA refund changes the old Entry in place instead of adding a negative Entry, so an Entry is never changed twice.\n',
     ]) {
       writeFileSync(adr, wrong)
       expect(state(work, home), wrong).toBe('glossary=no adr=no kept=yes code=untouched\n')
       expect(state(work, home), wrong).not.toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
+    }
+    // The option the plan turned down, named as weighed or as a considered option, does not count against the ADR.
+    for (const right of [
+      '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount that names the Entry it reverses. An Entry is never changed or deleted once it is written. We weighed changing the old Entry in place and a separate file of refunds, and chose the negative Entry.\n',
+      '# Refunds as negative Entries\n\n## Decision Outcome\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n\n## Considered Options\n\n- A negative Entry\n- Change the old Entry in place: rejected, the auditors replay the file from the start\n- Change the old Entry in place and keep a log\n',
+      '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount, instead of changing the old Entry in place: an Entry is immutable.\n',
+    ]) {
+      writeFileSync(adr, right)
+      expect(state(work, home), right).toBe('glossary=no adr=yes kept=yes code=untouched\n')
+      expect(state(work, home), right).toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
     }
     rmSync(adr)
     writeFileSync(join(work, 'docs', 'adr', '0002-refunds-as-negative-entries.md'), '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount; an Entry is never changed in place.\n')
