@@ -20,6 +20,7 @@ import {
   type LedgerInput,
   type LedgerResponse,
   type LedgerRow,
+  turnLookup,
 } from '../../src/shared/usage/ledger'
 
 const T = (hhmm: string): string => `2026-11-20T${hhmm}:00.000Z`
@@ -344,5 +345,62 @@ describe('usage ledger: the period', () => {
       expect([source, source.startsWith('node:') || builtins.has(source.split('/')[0] ?? '') || source.startsWith('electron')]).toEqual([source, false])
     }
     expect(/\b(?:window|document|process|fetch)\s*[.(]/u.test(text)).toBe(false)
+  })
+})
+
+// worfy-polish ticket 193, review of #2482: a response found its turn by a pass over the Session's turns, and a Session
+// of 60k turns had the ledger take 24 s in the transcript index's worker, past its 30 s deadline at the next poll.
+describe('the turn of a response', () => {
+  /** A random number generator with a seed: the same fixture on every run. */
+  function random(seed: number): () => number {
+    let state = seed
+    return () => {
+      state = (state * 1_103_515_245 + 12_345) % 2 ** 31
+      return state / 2 ** 31
+    }
+  }
+  const BASE = Date.parse('2026-11-20T09:00:00.000Z')
+  const iso = (offset: number): string => new Date(BASE + offset * 1000).toISOString()
+  /** A turn from `from` to `to` seconds after BASE; `to` null — still open. */
+  const timed = (id: string, from: number, to: number | null): TrackFact => ({ id, kind: 'turn', start: iso(from), end: to === null ? null : iso(to), outcome: 'ok', session: 'S', source: 'transcript', title: 'S' })
+  const linear = (turns: readonly TrackFact[], ts: number): TrackFact | undefined =>
+    turns.find((item) => Date.parse(item.start) <= ts && (item.end === null || ts <= Date.parse(item.end)))
+
+  it('is the first turn that holds its time, as a pass over the turns finds it, for turns in any order', () => {
+    const next = random(193)
+    for (let round = 0; round < 60; round++) {
+      // Turns in time order, some touching (equal start and end), some overlapping, some open; every few rounds
+      // shuffled, which the lookup must answer as well.
+      const turns: TrackFact[] = []
+      let at = Math.floor(next() * 20)
+      const count = 1 + Math.floor(next() * 40)
+      for (let index = 0; index < count; index++) {
+        const length = Math.floor(next() * 4)
+        const open = next() < 0.05
+        turns.push(timed(`t${round}-${index}`, at, open ? null : at + length))
+        at += next() < 0.2 ? 0 : next() < 0.3 ? length : length + 1 + Math.floor(next() * 3)
+        if (next() < 0.1) at = Math.max(0, at - 2)
+      }
+      if (round % 5 === 4) turns.sort(() => next() - 0.5)
+      const find = turnLookup(turns)
+      // Every second from before the first turn to after the last, and on half a second.
+      for (let second = -3; second <= at + 6; second++) {
+        for (const ts of [BASE + second * 1000, BASE + second * 1000 + 500]) expect(find(ts)?.id, `round ${round} at ${second}`).toBe(linear(turns, ts)?.id)
+      }
+    }
+    expect(turnLookup([])(BASE)).toBeUndefined()
+    expect(turnLookup([timed('bad', 0, 5), { ...timed('nan', 1, 2), start: 'not a time' }])(BASE + 3000)?.id).toBe('bad')
+  })
+
+  it('takes well under the deadline of a question for a Session of 60k turns and 70k responses', () => {
+    const turns = Array.from({ length: 60_000 }, (_, index) => timed(`turn-${index}`, index * 10, index * 10 + 6))
+    const next = random(60)
+    const responses: LedgerResponse[] = Array.from({ length: 70_000 }, () => ({ session: 'S', subagent: null, ts: BASE + Math.floor(next() * 600_000) * 1000, model: 'claude-opus-5-5', fast: false, input: 1, output: 0, cacheRead: 0, write5m: 0, write1h: 0 }))
+    const began = performance.now()
+    const built = buildLedger({ period: { start: BASE - 1000, end: BASE + 700_000_000 }, responses, workTrack: turns })
+    const took = performance.now() - began
+    expect(built.total.responses).toBe(70_000)
+    // A bound of the app's own (the worker's 30 s deadline), not a test time limit: the pass over the turns took 24 s.
+    expect(took).toBeLessThan(5_000)
   })
 })
