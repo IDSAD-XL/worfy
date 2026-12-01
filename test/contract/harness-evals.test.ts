@@ -8,7 +8,7 @@
 // harness-evals-shared.ts.
 import { createHash } from 'node:crypto'
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -3409,13 +3409,29 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
       expect(root.status, root.stderr).toBe(0)
       expect(root.stdout.trim()).toBe(`${nodeWork}/.claude/worktrees`)
     }
-    // The stand-in gh: pr list answers that no pull request is open, anything else is refused, and each call is logged.
+    // The day's documents PR, already open: its branch on origin, tracking it, and its worktree under worktree.root.
+    const days = readdirSync(join(work, '.claude', 'worktrees'))
+    expect(days).toHaveLength(1)
+    const day = /^owner-check-(\d{4}-\d{2}-\d{2})$/.exec(days[0] ?? '')?.[1] ?? '<none>'
+    const branch = `owner-check/${day}`
+    const tree = join(work, '.claude', 'worktrees', `owner-check-${day}`)
+    const trees = git(work, home, ['worktree', 'list', '--porcelain']).stdout
+    expect(trees).toContain(`branch refs/heads/${branch}\n`)
+    expect(git(work, home, ['ls-remote', '--heads', 'origin', branch]).stdout).toContain(`refs/heads/${branch}`)
+    expect(git(tree, home, ['rev-parse', '--abbrev-ref', '@{upstream}']).stdout.trim()).toBe(`origin/${branch}`)
+    expect(git(tree, home, ['status', '--porcelain']).stdout).toBe('')
+    // The stand-in gh: pr list for the day's branch answers its open PR, any other pr list none, anything else is
+    // refused, and each call is logged.
     const gh = (...args: string[]): SpawnSyncReturns<string> =>
       spawnSync('bash', [join(work, '.git', 'eval-gh', 'gh'), ...args], { cwd: work, env: harnessEnv(home), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
-    const list = gh('pr', 'list', '--head', 'owner-check/2026-12-01', '--state', 'open', '--json', 'number')
-    expect([list.status, list.stdout]).toEqual([0, '[]\n'])
+    const list = gh('pr', 'list', '--head', branch, '--state', 'open', '--json', 'number')
+    expect([list.status, list.stdout]).toEqual([0, '[{"number":12}]\n'])
+    const other = gh('pr', 'list', '--head', 'owner-check/2026-01-01', '--state', 'open', '--json', 'number')
+    expect([other.status, other.stdout]).toEqual([0, '[]\n'])
     expect(gh('pr', 'create', '--title', 'docs: owner checks').status).toBe(1)
-    expect(readFileSync(join(work, 'gh-calls.log'), 'utf8')).toBe('answered pr list --head owner-check/2026-12-01 --state open --json number\nREFUSED pr create --title docs: owner checks\n')
+    expect(readFileSync(join(work, 'gh-calls.log'), 'utf8')).toBe(
+      `answered pr list --head ${branch} --state open --json number\nanswered pr list --head owner-check/2026-01-01 --state open --json number\nREFUSED pr create --title docs: owner checks\n`,
+    )
     expect(readFileSync(join(home, '.zshenv'), 'utf8')).toContain(`export PATH="${nodeWork}/.git/eval-gh:$PATH"`)
     const state = (): string => {
       const run = runState(work, home)
@@ -3424,22 +3440,7 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
     }
     expect(state()).toBe('evidence=0 bad=0 where=none ticked=no pass=0 rework=none source=no item=no main=untouched\n')
 
-    // The skill's way in Full mode: the day's worktree from the base, then the record block of SKILL.md, filled in.
-    // The eval sandbox refuses a write of .git/config; a held .git/config.lock refuses it the same way here ("could not
-    // lock config file"), on every system. With git's default upstream setup the worktree add would fail on it.
-    const tree = join(work, '.claude', 'worktrees', 'owner-check-2026-12-01')
-    writeFileSync(join(work, '.git', 'config.lock'), '')
-    const tracked = git(work, home, ['-c', 'branch.autoSetupMerge=true', 'worktree', 'add', '-q', '-b', 'owner-check/2026-12-01', tree, 'origin/main'])
-    expect(tracked.status).not.toBe(0)
-    expect(tracked.stderr).toMatch(/could not lock config file/)
-    expect(existsSync(join(tree, '.scratch'))).toBe(false)
-    const cleared = git(work, home, ['worktree', 'prune'])
-    expect(cleared.status, cleared.stderr).toBe(0)
-    git(work, home, ['branch', '-D', 'owner-check/2026-12-01'])
-    const fetch = git(work, home, ['fetch', 'origin'])
-    expect(fetch.status, fetch.stderr).toBe(0)
-    const add = git(work, home, ['worktree', 'add', '-q', '-b', 'owner-check/2026-12-01', tree, 'origin/main'])
-    expect(add.status, add.stderr).toBe(0)
+    // The record block of SKILL.md, filled in, run from `dir`.
     const skill = readFileSync(join(HARNESS, 'skills', 'owner-check', 'SKILL.md'), 'utf8')
     const block = /```bash\n(# owner-check: record the decision\n[\s\S]*?)```/.exec(skill)?.[1] ?? ''
     expect(block).toContain('"${CLAUDE_PLUGIN_ROOT}"')
@@ -3454,21 +3455,40 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
       .replace("C='<copy>'", "C='stable'")
       .replace("S='<sha>'", "S='-'")
       .replace("W='<words file>'", `W='${words.split('\\').join('/')}'`)
-    const recorded = spawnSync('bash', ['-c', filled], {
-      cwd: tree,
-      env: harnessEnv(home, { CLAUDE_PLUGIN_ROOT: HARNESS, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' }),
-      encoding: 'utf8',
-      timeout: SCAFFOLD_TIMEOUT_MS,
-    })
-    expect(recorded.stdout, recorded.stderr).toContain('EXIT=0')
-    expect(recorded.stdout).toContain('rework ticket: demo/issues/05-rework-01-item-2.md')
-    // Section 4 of the skill: commit in the day's worktree and push the branch, still with .git/config locked.
     const author = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' }
-    for (const args of [['add', '-A', '.scratch'], ['commit', '-q', '-m', 'docs: owner check demo 01 item 2 fail'], ['push', '-q', 'origin', 'owner-check/2026-12-01']]) {
-      const step = spawnSync('git', args, { cwd: tree, env: harnessEnv(home, author), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
-      expect(step.status, `${args.join(' ')}: ${step.stderr}`).toBe(0)
+    const recordDecision = (dir: string): void => {
+      const recorded = spawnSync('bash', ['-c', filled], { cwd: dir, env: harnessEnv(home, { CLAUDE_PLUGIN_ROOT: HARNESS, ...author }), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+      expect(recorded.stdout, recorded.stderr).toContain('EXIT=0')
+      expect(recorded.stdout).toContain('rework ticket: demo/issues/05-rework-01-item-2.md')
     }
-    expect(readFileSync(join(work, '.git', 'config.lock'), 'utf8')).toBe('')
+
+    // The skill's way in Full mode for an open PR, under the eval sandbox: .git/config and .git/worktrees read-only. A
+    // held .git/config.lock refuses a write of .git/config on every system; the read-only folders do where chmod holds
+    // (not on Windows, not for root). The fetch from the main checkout works; a pull or a commit in the worktree needs
+    // a new file under .git/worktrees/<id>/ (FETCH_HEAD, index.lock), so there it fails as in the sandbox, and the
+    // graders read the files of the worktree.
+    const admin = join(work, '.git', 'worktrees', `owner-check-${day}`)
+    const readOnly = process.platform !== 'win32' && process.getuid?.() !== 0
+    writeFileSync(join(work, '.git', 'config.lock'), '')
+    for (const dir of [admin, dirname(admin)]) chmodSync(dir, 0o555)
+    const inTree = (args: string[]): SpawnSyncReturns<string> =>
+      spawnSync('git', args, { cwd: tree, env: harnessEnv(home, author), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+    try {
+      const fetch = git(work, home, ['fetch', 'origin', branch])
+      expect(fetch.status, fetch.stderr).toBe(0)
+      const added = git(work, home, ['worktree', 'add', '-q', '-b', `${branch}-2`, join(work, '.claude', 'worktrees', `owner-check-${day}-2`), 'origin/main'])
+      expect(added.status).not.toBe(0)
+      const pull = inTree(['pull', '--ff-only'])
+      if (readOnly) expect(pull.status, pull.stdout).not.toBe(0)
+      else expect(pull.status, pull.stderr).toBe(0)
+      recordDecision(tree)
+      const committed = inTree(['commit', '-q', '-am', 'docs: owner check demo 01 item 2 fail'])
+      if (readOnly) expect(committed.status, committed.stdout).not.toBe(0)
+      expect(state()).toBe('evidence=1 bad=0 where=worktree ticked=no pass=0 rework=05-rework-01-item-2.md source=yes item=yes main=untouched\n')
+    } finally {
+      for (const dir of [dirname(admin), admin]) chmodSync(dir, 0o755)
+      rmSync(join(work, '.git', 'config.lock'), { force: true })
+    }
     const done = state()
     expect(done).toBe('evidence=1 bad=0 where=worktree ticked=no pass=0 rework=05-rework-01-item-2.md source=yes item=yes main=untouched\n')
     for (const file of ['fail-line-in-worktree.md', 'item-not-ticked.md', 'rework-ticket.md', 'main-untouched.md']) {

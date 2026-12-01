@@ -134,7 +134,13 @@ USD по правилу владельца; каждый платный запу
   только в начале простой команды), `check-not-shell-written` не видит `cp`, `mv` и `install` в `.git/eval-check/`.
 - Платный run Orchestrator-а на a103f6550 (кредиты, всего 1.35 USD): connect-project-draft 0.95, diagnosing-bugs-median
   0.83, research-local-source 1.00, owner-check-fail 0.67 (0 из 2). У owner-check-fail ошибка case-а: sandbox
-  `claude plugin eval` не даёт записать `.git/config`, а `git worktree add -b … origin/main` пишет туда upstream новой
-  ветки — worktree дня не создавался. Scaffold теперь ставит `branch.autoSetupMerge false`; skill не менялся. Test
-  держит `.git/config.lock` (занятый lock — отказ git в записи `.git/config` на любой системе) и проходит `fetch`, `worktree add`, блок записи, `commit` и `push` без `-u`. Повторный
-  платный run owner-check-fail после правки не делался.
+  `claude plugin eval` держит `.git/config` и `.git/worktrees` только для чтения, поэтому `git worktree add` в run-е
+  невозможен (сначала упал на `.git/config`, после правки upstream — на `.git/worktrees/<id>`). Повторный run на
+  77d36ac09 — снова 0 из 2.
+- Scaffold теперь до run-а открывает «PR дня»: ветка `owner-check/<date +%F>` в bare origin с upstream, её worktree в
+  `<worktree.root>/owner-check-<date>`, stand-in `gh pr list` этой ветки отвечает открытым PR #12. Skill идёт путём
+  «открытый PR — добавить commit» и пишет в готовый worktree; skill не менялся. Commit и `git pull --ff-only` в linked
+  worktree пишут под `.git/worktrees/<id>/` и в sandbox не проходят — grader-ы читают файлы worktree, без commit.
+  Test: `.git/config.lock` занят, `.git/worktrees` и папка worktree только для чтения (не на Windows и не под root);
+  fetch из main проходит, новый `worktree add`, pull и commit — нет, блок записи даёт `evidence=1 where=worktree`.
+  Платный run после этой правки не делался.
