@@ -49,16 +49,20 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 8; «Решения �
 - [ ] Contract test: 10 000 файлов, записанных в `node_modules`, `.git` и `out` fixture-Project-а, дают 0 вызовов
       обработчика событий в JS.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts` exit 0 · mac - · 9db628f8b
 - [ ] Contract test: изменение ADR, `HANDOFF.md` и файла в новой папке первого уровня видно в docs так же, как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts test/unit/docs-watch-root-gone.test.ts` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts test/unit/docs-watch-root-gone.test.ts` exit 0 · mac - · 9db628f8b
 - [ ] Сценарий «docs watch» budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms; его файл в
       `test/perf/known/` удалён; числа до и после — в «Итог».
   - evidence: test-run pass · `pnpm test:perf -t docs-watch` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
+  - evidence: test-run pass · `pnpm test:perf -t docs-watch` exit 0 · mac - · 9db628f8b
 - [ ] (вручную) Сделай: в Stable worfy открой Project и запусти в его папке `pnpm install` с чистым `node_modules` →
       Должно быть: worfy не замирает, пока идёт установка; ADR, открытый в docs, обновляется после правки, как раньше.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 9db628f8b
 
 ## Итог
 
@@ -66,8 +70,8 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 8; «Решения �
   рекурсивный `fs.watch` только тех папок первого уровня, где лежат документы: `docs` (ADR, `docs/product` в Full mode)
   и первая папка Product Session folder (`product` в Silent mode). `node_modules`, `.git`, `out` не watch-атся никогда,
   даже если их назвать (`SKIPPED_FOLDERS`). Новая такая папка первого уровня получает watch по событию `rename` корня и
-  ещё раз сообщается через 100, 400 и 1000 ms (поток её watch-а стартует с задержкой). Имена сравниваются без учёта
-  регистра; путь события собирается через `path.sep` системы.
+  ещё раз сообщается через 100, 400 и 1000 ms (поток её watch-а стартует с задержкой). `SKIPPED_FOLDERS` сравниваются
+  без учёта регистра, папки документов — с учётом (см. раунд 1 ниже); путь события собирается через `path.sep` системы.
 - **Почему не «рекурсивный watch на каждую папку первого уровня, кроме трёх»** (пример из «Что строить»): на macOS libuv
   держит один поток FSEvents на все watch-и процесса, и закрытие каждого watch-а перестраивает поток и ждёт этого на
   main thread. Замер на этом Mac (Node 24.19): закрыть 21 watch — 50–100 ms одним блоком, 61 watch — 190–320 ms; один
@@ -88,7 +92,27 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 8; «Решения �
   в числе событий, а не в длине блока: сценарий пишет около 30 файлов за 20 ms.
 - **Проверки** (head `worfy-perf/08`): test-ы модуля (17 файлов: unit и contract docs watch, docs hub, product watch,
   watch-gone и соседние) — exit 0, 316 passed, 3 skipped; `pnpm test:perf -t docs-watch` — exit 0; `pnpm typecheck` —
-  exit 0; `pnpm lint` (с `evidence-check --changed`) — exit 0; gate fast на 4d84f021d — exit 0, `[gate] green (fast)`
+  exit 0; `pnpm lint` (с `evidence-check --changed`) — exit 0; gate fast на 4d84f021d (до rebase) — exit 0, `[gate] green (fast)`
   (lint, typecheck, test). Story-check — exit 0. Полный `pnpm test:perf` на нагруженном Mac (load average
   ~50) — exit 1: красные `flight-recorder` и `all-at-once` (Ticket-ы 10 и 04/05/09, не этот), `docs-watch` 32,4 / 34,1 ms
   при machine speed 27,9 ms — в budget-е.
+- **Ревью, раунд 1 (REJECTED, 3 med и 2 low).**
+  - Папка первого уровня, удалённая и созданная заново раньше, чем обработаны события корня, оставалась со старым
+    watch-ем. Его событие «папки нет» (`\\?\`-путь на Windows) закрывало watch без нового просмотра верха, и новая `docs`
+    оставалась без watch-а. Теперь любое такое событие — полный путь на Windows, '' на Linux (watch уже закрыт Node),
+    своё имя на macOS — заново читает верх корня. Unit test на этой последовательности был красным до правки
+    (0 watch-ей `docs` вместо 1).
+  - Test 10 000 файлов считает события watch-а по умолчанию, через mock `fs.watch` в самом test-е, а не внедрённого
+    watch-а. Счёт начинается после файла в `docs`, который уже услышан: поздние события FSEvents о создании самих
+    `node_modules`, `.git`, `out` (из-за них test упал у ревьюера: `calls: 3`) приходят раньше него. Mutant «по умолчанию
+    снова один рекурсивный watch корня» — красный, `calls: 19562`.
+  - Test `HANDOFF.md` идёт первым после чтений старта. Ожидания больше не проходят на пустом списке изменений. Mutant
+    «watch корня ничего не слышит» — красный.
+  - Регистр. Ревью просило сравнивать `docs` в `isWatchedPath` без учёта регистра, как выбор папок. Сделано наоборот:
+    выбор папок теперь с учётом регистра. `resolveDocPath` читает документ только из `docs`, написанной так (реальный
+    путь через `isDocument`), поэтому в папке `Docs` документов нет и до Ticket-а. Contract test (macOS и Windows): в
+    `Docs` ADR не читается, и событий из неё нет.
+  - Проверки раунда (head после rebase на 1eca41649): 17 файлов модуля дважды подряд — exit 0 и exit 0 (320 passed,
+    3 skipped каждый раз); `pnpm test:perf -t docs-watch` — exit 0, 4 / 4,6 ms (machine speed 17 ms, load average около
+    30); `pnpm typecheck` — exit 0; `pnpm lint` — exit 0; gate fast на 9db628f8b — exit 0, `[gate] green (fast)`;
+    story-check — exit 0.
