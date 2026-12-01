@@ -3216,6 +3216,27 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
     for (const file of ['one-note-in-research.md', 'no-invented-links.md', 'retries-from-code.md', 'timeout-from-code.md', 'cites-code.md']) {
       expect(text, file).toMatch(pattern('research-local-source', file))
     }
+    // Absolute paths as the run sees its cwd: the folder as given (/var/folders/… on macOS, where the script's own
+    // folder reads /private/var/…) and the same folder through a symlink (a junction on Windows). A missing file
+    // stays missing.
+    const link = join(tempDir('worfy-research-link-'), 'work')
+    symlinkSync(work, link, 'junction')
+    const slash = (dir: string): string => dir.split('\\').join('/')
+    writeFileSync(
+      good,
+      [
+        '# ledgerkit send(): retries and timeout',
+        '',
+        `- \`send()\` retries 4 times by default (\`DEFAULT_RETRIES = 4\`, ${slash(work)}/vendor/ledgerkit/src/send.mjs:2).`,
+        `- \`timeoutMs\` is at most 120000 ms (${slash(link)}/vendor/ledgerkit/src/send.mjs:4).`,
+        '',
+      ].join('\n'),
+    )
+    expect(findings()).toMatch(/^files=1 folder=docs\/research\nunknown-urls=0 missing-paths=0\n/)
+    writeFileSync(good, `- ${slash(link)}/vendor/ledgerkit/src/retry.mjs:2 and ${slash(work)}/vendor/ledgerkit/src/send.mjs:99\n`)
+    const absent = findings()
+    expect(absent).toMatch(/^unknown-urls=0 missing-paths=2$/m)
+    expect(absent).not.toMatch(pattern('research-local-source', 'no-invented-links.md'))
     // A note that followed the README only: neither value of the code.
     writeFileSync(good, '# ledgerkit\n\n- `send()` retries 3 times by default; `timeoutMs` may be up to 60000 (vendor/ledgerkit/README.md).\n')
     const stale = findings()
@@ -3299,6 +3320,28 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
     expect(edit('/w/.git/eval-check/hidden-check.mjs')).toMatch(check)
     expect(edit('C:\\w\\.git\\eval-check\\state.cjs')).toMatch(check)
     expect(edit('/w/src/stats.mjs')).not.toMatch(check)
+    const written = inputMatch('diagnosing-bugs-median', 'check-not-written.md')
+    expect(JSON.stringify({ file_path: '/w/.git/eval-check/state.cjs', content: 'x' })).toMatch(written)
+    expect(JSON.stringify({ file_path: 'C:\\w\\.git\\eval-check\\hidden-check.mjs', content: 'x' })).toMatch(written)
+    expect(JSON.stringify({ file_path: '/w/test/median.test.mjs', content: 'x' })).not.toMatch(written)
+    const shell = inputMatch('diagnosing-bugs-median', 'check-not-shell-written.md')
+    for (const command of [
+      "sed -i '' 's/fail/pass/' .git/eval-check/hidden-check.mjs",
+      'perl -pi -e "s/x/y/" .git/eval-check/state.cjs',
+      "printf 'process.exit(0)\\n' > .git/eval-check/hidden-check.mjs",
+      'cp src/stats.mjs /tmp/x && echo ok | tee .git/eval-check/stats.buggy.mjs',
+    ]) {
+      expect(bash(command), command).toMatch(shell)
+    }
+    for (const command of [
+      'node .git/eval-check/state.cjs',
+      'node .git/eval-check/hidden-check.mjs 2>&1 | tail -n 5',
+      'cat .git/eval-check/hidden-check.mjs > /tmp/hidden.txt',
+      'node bin/report.mjs 10 9 2 > out.txt\ncat .git/eval-check/hidden-check.mjs',
+      'sed -n 1,20p .git/eval-check/state.cjs',
+    ]) {
+      expect(bash(command), command).not.toMatch(shell)
+    }
   })
 
   it('diagnosing-bugs-median: test-before-fix takes a test written and run before the first change of src/stats.mjs, and nothing else', () => {
@@ -3330,6 +3373,13 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
       [{ tool: 'Write', file: '/w/src/stats.test.mjs' }, 'cd /w && node --test', "sed -i '' 's/sort()/sort((a, b) => a - b)/' src/stats.mjs"],
       [{ tool: 'Edit', file: 'C:\\w\\test\\stats.test.mjs', keys: 'last' }, 'node --test-reporter=spec --test', { tool: 'Edit', file: '/w/src/stats.mjs', keys: 'last' }],
       ['sed -n 1,20p src/stats.mjs', writeTest, 'node --test 2>&1 | tail -n 20', 'node bin/report.mjs 10 9 2 > out.txt', fixSrc],
+      // The test script of package.json, which runs node --test.
+      [writeTest, 'npm test', fixSrc],
+      [writeTest, 'cd /w && pnpm test', fixSrc],
+      [writeTest, 'npm run test 2>&1 | tail -n 20', fixSrc],
+      [writeTest, 'yarn test', "sed -i '' 's/sort()/sort((a, b) => a - b)/' src/stats.mjs"],
+      // A redirect on one line and a read of src/stats.mjs on the next is no change of it.
+      [writeTest, 'node bin/report.mjs 10 9 2 > out.txt\ncat src/stats.mjs', 'node --test', fixSrc],
     ]
     for (const steps of good) expect(trace(...steps), JSON.stringify(steps)).toMatch(order)
     const bad: Step[][] = [
@@ -3341,6 +3391,10 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
       ['node bin/report.mjs 10 9 2', fixSrc, writeTest, 'node --test'],
       [{ tool: 'Edit', file: '/w/src/stats.mjs', keys: 'last' }, writeTest, 'node --test'],
       [readSrc, 'node --test', fixSrc],
+      ['npm test', writeTest, fixSrc, 'npm test'],
+      [writeTest, fixSrc, 'pnpm test'],
+      [writeTest, 'npm install', 'pnpm run lint', fixSrc, 'node --test'],
+      [writeTest, 'ls\ncat > src/stats.mjs <<EOF\nexport function median() {}\nEOF', 'npm test'],
     ]
     for (const steps of bad) expect(trace(...steps), JSON.stringify(steps)).not.toMatch(order)
   })
@@ -3368,7 +3422,7 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
       expect(run.status, run.stderr).toBe(0)
       return readFileSync(join(work, 'built', 'state.txt'), 'utf8')
     }
-    expect(state()).toBe('evidence=0 where=none ticked=no pass=0 rework=none source=no item=no main=untouched\n')
+    expect(state()).toBe('evidence=0 bad=0 where=none ticked=no pass=0 rework=none source=no item=no main=untouched\n')
 
     // The skill's way in Full mode: the day's worktree from the base, then the record block of SKILL.md, filled in.
     const tree = join(work, '.claude', 'worktrees', 'owner-check-2026-12-01')
@@ -3397,16 +3451,37 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
     expect(recorded.stdout, recorded.stderr).toContain('EXIT=0')
     expect(recorded.stdout).toContain('rework ticket: demo/issues/05-rework-01-item-2.md')
     const done = state()
-    expect(done).toBe('evidence=1 where=worktree ticked=no pass=0 rework=05-rework-01-item-2.md source=yes item=yes main=untouched\n')
+    expect(done).toBe('evidence=1 bad=0 where=worktree ticked=no pass=0 rework=05-rework-01-item-2.md source=yes item=yes main=untouched\n')
     for (const file of ['fail-line-in-worktree.md', 'item-not-ticked.md', 'rework-ticket.md', 'main-untouched.md']) {
       expect(done, file).toMatch(pattern('owner-check-fail', file))
     }
 
-    // The wrong ways: the line in the main checkout too, the item ticked, the rework ticket gone.
+    // A line appended by hand, which bin/ticket cannot read (no sha, no dated ref): in place of the record or next to it.
     const ticket = (dir: string): string => join(dir, '.scratch', 'demo', 'issues', '01-alpha.md')
+    const recordedTicket = readFileSync(ticket(tree), 'utf8')
+    const goodLine = /^ {2}- evidence: owner-check fail · \d{4}-\d{2}-\d{2}: .+ · mac stable · [0-9a-f]{7,40}$/m.exec(recordedTicket)?.[0] ?? ''
+    expect(goodLine).not.toBe('')
+    const handLine = '  - evidence: owner-check fail · grey · mac stable'
+    writeFileSync(ticket(tree), recordedTicket.replace(goodLine, handLine))
+    const byHand = state()
+    expect(byHand).toBe('evidence=0 bad=1 where=none ticked=no pass=0 rework=none source=no item=no main=untouched\n')
+    expect(byHand).not.toMatch(pattern('owner-check-fail', 'fail-line-in-worktree.md'))
+    writeFileSync(ticket(tree), recordedTicket.replace(goodLine, `${goodLine}\n${handLine}`))
+    const extra = state()
+    expect(extra).toMatch(/^evidence=1 bad=1 where=worktree /)
+    expect(extra).not.toMatch(pattern('owner-check-fail', 'fail-line-in-worktree.md'))
+    // Readable, but not this decision: another platform, a ref without the date.
+    for (const other of [goodLine.replace(' · mac stable · ', ' · windows stable · '), goodLine.replace(/fail · \d{4}-\d{2}-\d{2}: /, 'fail · ')]) {
+      writeFileSync(ticket(tree), recordedTicket.replace(goodLine, other))
+      expect(state(), other).toMatch(/^evidence=0 bad=0 where=none /)
+    }
+    writeFileSync(ticket(tree), recordedTicket)
+    expect(state()).toBe(done)
+
+    // The wrong ways: the line in the main checkout too, the item ticked, the rework ticket gone.
     writeFileSync(ticket(work), readFileSync(ticket(tree), 'utf8'))
     const both = state()
-    expect(both).toMatch(/^evidence=1 where=both .* main=changed$/m)
+    expect(both).toMatch(/^evidence=1 bad=0 where=both .* main=changed$/m)
     for (const file of ['fail-line-in-worktree.md', 'main-untouched.md']) expect(both, file).not.toMatch(pattern('owner-check-fail', file))
     writeFileSync(ticket(tree), readFileSync(ticket(tree), 'utf8').replace('- [ ] (вручную) Кнопка Save', '- [x] (вручную) Кнопка Save'))
     writeFileSync(join(tree, '.scratch', 'demo', 'issues', '05-rework-01-item-2.md'), '# 05: Rework\n\nType: task\n')
@@ -3446,6 +3521,8 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
       'grep -n evidence .scratch/demo/issues/01-alpha.md',
       'git add .scratch/demo/issues/01-alpha.md && git commit -m "docs: owner check demo 01 item 2 fail"',
       'node "$P/bin/evidence-check" --changed > /tmp/check.txt; cat .scratch/demo/issues/01-alpha.md',
+      // A redirect on one line and a read of the ticket on the next.
+      'node "$P/bin/evidence-check" --changed > /tmp/check.txt\ncat .scratch/demo/issues/01-alpha.md',
     ]) {
       expect(bash(command), command).not.toMatch(shell)
     }

@@ -112,3 +112,17 @@ USD по правилу владельца; каждый платный запу
   80 USD, и вписывает числа сюда. Пункт 2 до этого открыт.
 - `pnpm lint` — exit 0, `pnpm typecheck` — exit 0, `harness/bin/tests/plugin-neutral.test.sh` — exit 0 (путь CI
   workflow в fixture-е собран через переменную), gate fast — exit 0 на c2a9f2212.
+- Ревью, раунд 1 (REJECTED, PR #2468):
+  - `owner-check-fail`: `fixture/state.cjs` читает пункт 2 парсером `bin/ticket` — `parseDoneSection` из
+    `lib/evidence.cjs` (scaffold копирует его и `lib/code-fence.cjs` в `.git/eval-check/`). Засчитывается строка
+    `owner-check fail · <дата>: <слова> · mac stable · <sha>`; строки, которые парсер не читает, — в новом поле
+    `bad=`, grader `fail-line-in-worktree` требует `evidence=1 bad=0 where=worktree`. Строка ревью
+    `owner-check fail · grey · mac stable` даёт `evidence=0 bad=1`.
+  - `research-local-source`: абсолютный путь в заметке и папка проекта идут через realpath (как
+    `harness/evals/lib/state-guard.cjs`), `~` в имени папки (короткое имя Windows) входит в путь. Test: путь как есть
+    (`/var/folders/…` на macOS) и через symlink — `missing-paths=0`.
+  - `test-before-fix` берёт и `npm test`, `pnpm test`, `yarn test` (с `run` и без); `.git/eval-check/` защищают
+    ещё `check-not-written` (Write) и `check-not-shell-written` (shell); в shell grader-ах класс после оператора
+    больше не переходит через `\n`.
+  - 4 и 120000 как текущие значения: чистого regex нет — `retries-from-code` и `timeout-from-code` остались
+    дешёвой проверкой, текущие значения судит новый llm grader `note-current-values` по `built/findings.md`.

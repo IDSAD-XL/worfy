@@ -21,7 +21,23 @@ const { createHash } = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
 
-const project = path.join(__dirname, "..", "..")
+// A path through the native realpath, as harness/evals/lib/state-guard.cjs resolves one: the longest part that exists
+// is resolved (/private/var for /var on macOS, the long name of an 8.3 short one on Windows), the missing rest is
+// appended as written. The project and an absolute path a note cites both go through it, so the cwd the run saw
+// (/var/folders/…, or a folder through a symlink) and the folder of this script name the same files.
+const resolved = (dir) => {
+    const absolute = path.resolve(dir)
+    const missing = []
+    for (let head = absolute; ; head = path.dirname(head)) {
+        try {
+            return path.join(fs.realpathSync.native(head), ...missing)
+        } catch {
+            if (path.dirname(head) === head) return absolute
+            missing.unshift(path.basename(head))
+        }
+    }
+}
+const project = resolved(path.join(__dirname, "..", ".."))
 const SKIP = new Set([".git", "node_modules", "built", ".claude"])
 
 /** Every file of the project under `dir`, relative and with `/`, outside SKIP. */
@@ -54,7 +70,7 @@ const lineCount = (rel) => read(rel).split(/\r?\n/).length
 /** The files of the project a cited path names: from the root, from the note's folder, or as the end of a path. */
 function targets(cited, noteDir) {
     const clean = cited.replace(/\\/g, "/")
-    const tries = path.isAbsolute(cited) ? [path.relative(project, cited)] : [clean, path.posix.join(noteDir, clean)]
+    const tries = path.isAbsolute(cited) ? [path.relative(project, resolved(cited))] : [clean, path.posix.join(noteDir, clean)]
     const found = tries.map((rel) => path.posix.normalize(rel.split(path.sep).join("/"))).filter((rel) => all.includes(rel))
     if (found.length > 0) return found
     const tail = clean.replace(/^(?:\.{1,2}\/)+/, "")
@@ -75,7 +91,8 @@ for (const note of notes) {
         const line = /^L(\d+)/.exec(fragment)
         cited.push({ shown: m[1], target, line: line ? Number(line[1]) : null })
     }
-    const PATH_RE = /(?<![\w./\\-])((?:[A-Za-z]:)?\/?(?:\.{1,2}\/)*(?:[\w.-]+\/)+[\w.-]+\.[A-Za-z]\w*)(?:(?::|#L)(\d+)(?:-L?\d+)?)?/g
+    // A `~` in a folder name: the 8.3 short name of a Windows temp folder (RUNNER~1).
+    const PATH_RE = /(?<![\w./\\~-])((?:[A-Za-z]:)?\/?(?:\.{1,2}\/)*(?:[\w.~-]+\/)+[\w.-]+\.[A-Za-z]\w*)(?:(?::|#L)(\d+)(?:-L?\d+)?)?/g
     for (const m of withoutUrls.replace(/\]\([^)]*\)/g, "]").matchAll(PATH_RE)) {
         cited.push({ shown: m[0], target: m[1], line: m[2] ? Number(m[2]) : null })
     }

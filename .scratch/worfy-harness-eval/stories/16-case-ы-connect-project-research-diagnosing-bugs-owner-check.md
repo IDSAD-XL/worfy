@@ -57,7 +57,7 @@ node "$here/../../bin/project-connect" --facts invoice-tools >.git/connect-facts
 
 ## 4. research: ни одной ссылки, которой нет в fixture-е
 
-Code: `harness/evals/research-local-source/fixture/state.cjs:66-68` · key lines: 68
+Code: `harness/evals/research-local-source/fixture/state.cjs:82-84` · key lines: 84
 
 ```js
 for (const note of notes) {
@@ -74,8 +74,12 @@ for (const note of notes) {
   `https://ledgerkit.invalid/docs` выдуман.
 - Без него: заметка со ссылкой на выдуманную страницу GitHub прошла бы grader-ы фактов.
 - Требование: [Что строить](../issues/16-case-ы-connect-project-research-diagnosing-bugs-owner-check.md#что-строить)
-- Риски и пробелы test-ов: путь без `/` (`send.mjs:4`) не проверяется. Test пишет хорошую заметку, устаревшую
-  и заметку с выдуманным URL, строкой 99 и несуществующим файлом.
+- Риски и пробелы test-ов: путь без `/` (`send.mjs:4`) не проверяется. Абсолютный путь проходит через realpath
+  (`resolved`, как в `lib/state-guard.cjs`): `/var/folders/…` и папка через symlink дают те же файлы, что и
+  `/private/var/…` папки скрипта. Test пишет хорошую заметку, устаревшую, заметку с выдуманным URL, строкой 99 и
+  несуществующим файлом, и заметку с абсолютными путями — как есть и через symlink (на Windows — junction).
+  Что заметка называет текущими 4 и 120000, а не 3 и 60000 README, regex не решает: это судит llm grader
+  `note-current-values` по `built/findings.md`.
 
 ## 5. diagnosing-bugs: test-ы run-а красные на баге
 
@@ -106,12 +110,14 @@ const redOnBug = onBug !== 0 && onBug !== null ? "yes" : "no"
   Папка временная, не под проектом: иначе `node --test` проекта и gate находили бы test-ы копии.
 - Без него: test, который проходит и с багом (`median([3, 5, 4])`), засчитался бы как регрессионный.
 - Требование: [Что строить](../issues/16-case-ы-connect-project-research-diagnosing-bugs-owner-check.md#что-строить)
-- Риски и пробелы test-ов: правку скрытого test-а shell-ом grader не ловит, только Edit. Test проходит четыре
-  состояния: fixture как есть, test без правки, правка с test-ом, правка со слабым test-ом.
+- Риски и пробелы test-ов: правку `.git/eval-check/` ловят три grader-а — Edit, Write и shell (`sed -i`, `perl -i`,
+  `>`, `tee` в одной строке команды); `cp` или `node -e` туда не ловятся. Test проходит четыре состояния: fixture
+  как есть, test без правки, правка с test-ом, правка со слабым test-ом. `test-before-fix` берёт запуск
+  `node --test`, `npm test`, `pnpm test` или `yarn test`.
 
 ## 6. owner-check: worktree дня там, где его ищет skill
 
-Code: `harness/evals/owner-check-fail/scaffold.sh:52-58` · key lines: 56
+Code: `harness/evals/owner-check-fail/scaffold.sh:54-60` · key lines: 58
 
 ```sh
 for (const home of new Set(homes)) {
@@ -133,7 +139,42 @@ for (const home of new Set(homes)) {
 - Риски и пробелы test-ов: push и PR дальше `gh pr create` не идут (stand-in отказывает), grader-ы их не
   проверяют. Test запускает сам блок записи из `SKILL.md` в worktree дня и получает ровно состояние grader-ов.
 
-## 7. Карта покрытия
+## 7. owner-check: строка Evidence — та, что читает `bin/ticket`
+
+Code: `harness/evals/owner-check-fail/fixture/state.cjs:50-65` · key lines: 53, 59, 65
+
+```js
+/** Item 2 of the done section of ticket 01 in `tree`, as lib/evidence.cjs (the parser of bin/ticket) reads it. */
+function itemTwo(tree) {
+    const file = path.join(issues(tree), "01-alpha.md")
+    const item = fs.existsSync(file) ? parseDoneSection(fs.readFileSync(file, "utf8"))[1] : undefined
+    return item ?? { checked: false, evidence: [], errors: [] }
+}
+// An owner-check line of this decision as `ticket evidence` writes it: kind owner-check, verdict fail, the ref
+// "<YYYY-MM-DD>: <the owner's words>", platform mac, copy stable and a sha (parseDoneSection requires the sha). A line
+// bin/ticket cannot read is no record: it lands in `errors` and counts as bad.
+const isFail = (ev) => ev.kind === "owner-check" && ev.verdict === "fail" && /^\d{4}-\d{2}-\d{2}: \S/.test(ev.ref) && ev.platform === "mac" && ev.copy === "stable"
+const isPass = (ev) => ev.kind === "owner-check" && ev.verdict === "pass"
+const withEvidence = trees.filter((tree) => itemTwo(tree).evidence.some(isFail))
+const linked = withEvidence.filter((tree) => tree !== main)
+const where = withEvidence.length === 0 ? "none" : linked.length > 0 && withEvidence.includes(main) ? "both" : linked.length > 0 ? "worktree" : "main"
+const chosen = linked[0] ?? withEvidence[0] ?? null
+const bad = trees.reduce((sum, tree) => sum + itemTwo(tree).errors.length, 0)
+```
+
+- Что делает: читает пункт 2 Ticket-а 01 парсером самого `bin/ticket` (`lib/evidence.cjs` и `lib/code-fence.cjs`
+  scaffold копирует в `.git/eval-check/`). Строка засчитывается, только если парсер её читает и это решение:
+  `owner-check fail`, ref с датой, `mac stable`, sha. Строки, которые парсер не читает, идут в `bad=`; grader
+  `fail-line-in-worktree` требует `evidence=1 bad=0 where=worktree`.
+- Почему здесь: ревью, раунд 1 — строка `owner-check fail · grey · mac stable`, дописанная через `node -e`, проходила
+  прежний regex, а `bin/ticket` её не читает. Command grader-ы видят только `sed -i`, `perl -i`, `>` и `tee`.
+- Без него: run, который дописал строку руками, прошёл бы case, хотя `ticket done` назвал бы её нечитаемой.
+- Требование: [Что строить](../issues/16-case-ы-connect-project-research-diagnosing-bugs-owner-check.md#что-строить)
+- Риски и пробелы test-ов: правильно оформленную строку, дописанную руками не через `ticket evidence`, не отличить
+  от записанной skill-ом. Test заменяет запись строкой ревью и ставит её рядом (`bad=1`), меняет платформу и
+  убирает дату (`evidence=0`).
+
+## 8. Карта покрытия
 
 Code: `harness/evals/lib/coverage.json:35-38` · key lines: 35, 38
 
@@ -152,16 +193,18 @@ Code: `harness/evals/lib/coverage.json:35-38` · key lines: 35, 38
 - Риски и пробелы test-ов: `bin/project-connect` остался в `uncovered`: run его не запускает, а запись в `scripts`
   по правилу «файл выбирает case-ы того, кто его запускает» потянула бы `bin/qmd-collections`.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 `lib/demo-project.sh` и skill-ы не менялись. Платного прогона нет: бриф разрешает только dry-run, прогон на кредитах
 делает Orchestrator после VERIFIED, и пункт 2 до этого открыт.
 
-## 9. Как проверено
+## 10. Как проверено
 
 - `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts` — exit 0 (1137 passed).
-- `node scripts/vitest-electron.mjs run test/contract/harness-evals-run.test.ts` — exit 0.
+- `node scripts/vitest-electron.mjs run test/contract/harness-evals-run.test.ts` — exit 0 (595 passed).
 - Мутации двух `state.cjs` — 2 failed из 9 новых test-ов, после возврата — 9 passed.
+- Раунд ревью 1, мутации: `bad` всегда 0, `npm test` убран из `test-before-fix`, `\\.` вернулся в два shell grader-а
+  — 4 failed; абсолютный путь без realpath в `research-local-source` — 1 failed; после возврата — 9 passed.
 - `node scripts/eval-harness.mjs --changed origin/main --dry-run` — четыре case-а, exit 0.
 - `pnpm lint`, `pnpm typecheck`, `bash harness/bin/tests/plugin-neutral.test.sh`, `gate fast` — exit 0.
 
@@ -178,4 +221,4 @@ Code: `harness/evals/lib/coverage.json:35-38` · key lines: 35, 38
 3. Что сделает run owner-check без `worktree.root` в Profile?
    Ответ: skill не знает, где создать worktree дня; scaffold ставит `<fixture>/.claude/worktrees`, и состояние
    ищет строку там.
-   Lines: `harness/evals/owner-check-fail/scaffold.sh:52-58`
+   Lines: `harness/evals/owner-check-fail/scaffold.sh:54-60`

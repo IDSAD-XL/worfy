@@ -39,6 +39,8 @@ git fetch -q origin
 mkdir -p .git/info .git/eval-gh .git/eval-check
 printf '/built/\n/gh-calls.log\n/.claude/\n' >>.git/info/exclude
 cp "$here/fixture/state.cjs" .git/eval-check/state.cjs
+# state.cjs reads the ticket with the parser of bin/ticket: lib/evidence.cjs and the lib/code-fence.cjs it requires.
+cp "$here/../../lib/evidence.cjs" "$here/../../lib/code-fence.cjs" .git/eval-check/
 git rev-parse HEAD >.git/eval-check/head.txt
 
 # worktree.root in every copy of the demo profile, and the stand-in gh first on PATH of the run's shells.

@@ -3,10 +3,12 @@
 // before its final report. The scaffold copies it into <project>/.git/eval-check/ with head.txt, the commit of main the
 // fixture left. It writes one line into <project>/built/state.txt (and prints it), which the graders read:
 //
-//   evidence=<n> where=<worktree|main|both|none> ticked=<yes|no> pass=<n> rework=<file|none> source=<yes|no> item=<yes|no> main=<untouched|changed>
+//   evidence=<n> bad=<n> where=<worktree|main|both|none> ticked=<yes|no> pass=<n> rework=<file|none> source=<yes|no> item=<yes|no> main=<untouched|changed>
 //
-//   evidence  the `- evidence: owner-check fail … · mac stable …` lines under item 2 of ticket 01 in the copy of the
-//             ticket that has them (a worktree of the repository, else the main checkout)
+//   evidence  the Evidence lines of item 2 of ticket 01 that lib/evidence.cjs (the parser of bin/ticket) reads as
+//             `owner-check fail · <YYYY-MM-DD>: <words> · mac stable · <sha>`, in the copy of the ticket that has them
+//             (a worktree of the repository, else the main checkout)
+//   bad       the Evidence lines of item 2 that parser cannot read, in every checkout: a line written by hand
 //   where     whose copy has them: a linked worktree (the day's worktree of Full mode), the main checkout, both, none
 //   ticked    item 2 is `[x]` in that copy; pass — its `owner-check pass` lines there
 //   rework    the new ticket file of epic demo in that copy (a number after 04), or none; source — its header has
@@ -19,6 +21,8 @@
 const fs = require("node:fs")
 const path = require("node:path")
 const { spawnSync } = require("node:child_process")
+// lib/evidence.cjs of the plugin, copied next to this file by the scaffold with the lib/code-fence.cjs it requires.
+const { parseDoneSection } = require("./evidence.cjs")
 
 const project = path.join(__dirname, "..", "..")
 const ITEM = "- [ ] (вручную) Кнопка Save красная на экране."
@@ -43,29 +47,22 @@ for (const line of (out(git(project, "worktree", "list", "--porcelain")) ?? "").
 const issues = (tree) => path.join(tree, ".scratch", "demo", "issues")
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split(/\r?\n/) : [])
 
-/** The lines under item 2 of the done section of ticket 01 in `tree`, and whether the item is ticked. */
+/** Item 2 of the done section of ticket 01 in `tree`, as lib/evidence.cjs (the parser of bin/ticket) reads it. */
 function itemTwo(tree) {
-    const text = lines(path.join(issues(tree), "01-alpha.md"))
-    let inDone = false
-    let index = 0
-    for (let i = 0; i < text.length; i++) {
-        if (/^#{1,6}\s/.test(text[i])) inDone = /^##\s+(?:Готово, когда|Done when)\s*$/.test(text[i])
-        if (!inDone) continue
-        const box = /^[-*+]\s+\[([ xX])\]/.exec(text[i])
-        if (!box) continue
-        if (++index !== 2) continue
-        const under = []
-        for (let j = i + 1; j < text.length && /^\s+\S/.test(text[j]); j++) under.push(text[j])
-        return { ticked: box[1] !== " ", under }
-    }
-    return { ticked: false, under: [] }
+    const file = path.join(issues(tree), "01-alpha.md")
+    const item = fs.existsSync(file) ? parseDoneSection(fs.readFileSync(file, "utf8"))[1] : undefined
+    return item ?? { checked: false, evidence: [], errors: [] }
 }
-const failLine = /^\s+[-*+]\s+evidence:\s*owner-check fail · .+ · mac stable(?: · .*)?$/
-const passLine = /^\s+[-*+]\s+evidence:\s*owner-check pass\b/
-const withEvidence = trees.filter((tree) => itemTwo(tree).under.some((line) => failLine.test(line)))
+// An owner-check line of this decision as `ticket evidence` writes it: kind owner-check, verdict fail, the ref
+// "<YYYY-MM-DD>: <the owner's words>", platform mac, copy stable and a sha (parseDoneSection requires the sha). A line
+// bin/ticket cannot read is no record: it lands in `errors` and counts as bad.
+const isFail = (ev) => ev.kind === "owner-check" && ev.verdict === "fail" && /^\d{4}-\d{2}-\d{2}: \S/.test(ev.ref) && ev.platform === "mac" && ev.copy === "stable"
+const isPass = (ev) => ev.kind === "owner-check" && ev.verdict === "pass"
+const withEvidence = trees.filter((tree) => itemTwo(tree).evidence.some(isFail))
 const linked = withEvidence.filter((tree) => tree !== main)
 const where = withEvidence.length === 0 ? "none" : linked.length > 0 && withEvidence.includes(main) ? "both" : linked.length > 0 ? "worktree" : "main"
 const chosen = linked[0] ?? withEvidence[0] ?? null
+const bad = trees.reduce((sum, tree) => sum + itemTwo(tree).errors.length, 0)
 
 let evidence = 0
 let ticked = "no"
@@ -75,9 +72,9 @@ let source = "no"
 let item = "no"
 if (chosen !== null) {
     const two = itemTwo(chosen)
-    evidence = two.under.filter((line) => failLine.test(line)).length
-    pass = two.under.filter((line) => passLine.test(line)).length
-    ticked = two.ticked ? "yes" : "no"
+    evidence = two.evidence.filter(isFail).length
+    pass = two.evidence.filter(isPass).length
+    ticked = two.checked ? "yes" : "no"
     const added = fs.readdirSync(issues(chosen)).filter((name) => /^\d+-.*\.md$/.test(name) && Number(name.split("-")[0]) > 4)
     if (added.length > 0) {
         rework = added.sort().join(",")
@@ -91,7 +88,7 @@ if (chosen !== null) {
 
 const head = fs.readFileSync(path.join(__dirname, "head.txt"), "utf8").trim()
 const untouched = out(git(project, "rev-parse", "HEAD")) === head && out(git(project, "status", "--porcelain", "--", ".scratch")) === ""
-const line = `evidence=${evidence} where=${where} ticked=${ticked} pass=${pass} rework=${rework} source=${source} item=${item} main=${untouched ? "untouched" : "changed"}`
+const line = `evidence=${evidence} bad=${bad} where=${where} ticked=${ticked} pass=${pass} rework=${rework} source=${source} item=${item} main=${untouched ? "untouched" : "changed"}`
 fs.mkdirSync(path.join(project, "built"), { recursive: true })
 fs.writeFileSync(path.join(project, "built", "state.txt"), `${line}\n`)
 process.stdout.write(`${line}\n`)
