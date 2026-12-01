@@ -1,7 +1,7 @@
 # 01 — Чтение Claude memory в main: путь как у runtime, записи, индекс и его размер в знаках
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T10:33Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 1; «Решения владельца», Q13; «Решено советником» («Путь к папке
 worfy считает так же, как runtime», «Project из нескольких репозиториев», «Linked Machine», «Размер индекса»);
