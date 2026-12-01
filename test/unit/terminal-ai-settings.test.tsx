@@ -103,9 +103,10 @@ describe('Settings → Terminal AI', () => {
   it('is a section of the Settings window, in the Agents group after Assistant', () => {
     const section = settingsSections.find(({ id }) => id === 'TerminalAiSection')
     expect(section).toMatchObject({ title: 'Terminal AI', order: 50, group: 'Agents' })
-    // The owner's order of the Agents group (worfy-polish 166): Assistant, then Terminal AI.
+    // The owner's order of the Agents group (worfy-polish 166): Assistant, then Terminal AI; Claude memory stands next
+    // to Settings → Assistant → Memory between them (worfy-memory ticket 04).
     const titles = settingsSections.map(({ title }) => title)
-    expect(titles.slice(titles.indexOf('Assistant'), titles.indexOf('Assistant') + 2)).toEqual(['Assistant', 'Terminal AI'])
+    expect(titles.slice(titles.indexOf('Assistant'), titles.indexOf('Assistant') + 3)).toEqual(['Assistant', 'Claude memory', 'Terminal AI'])
   })
 
   it('shows the values of terminalAi.state on the switches and on the model of Next command', async () => {

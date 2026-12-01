@@ -1,7 +1,8 @@
 # 04 — Раздел Settings → Claude memory: список по репозиториям, поиск, тип, кто записал, размер индекса
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T12:28Z
+Branch: worfy-memory/04
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 4; «Решение», часть 3; «Решения владельца», Q10 и Q13; «Решено
 советником» («Имя: Claude memory, не Memory», «Project из нескольких репозиториев», «Linked Machine», «Размер

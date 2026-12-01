@@ -1,0 +1,160 @@
+/* The Claude memory of a Project (ClaudeMemoryPanel.tsx, worfy-memory ticket 04). Tokens of the worfy theme only, so
+   both themes follow; the buttons and chips look like those of Settings → Assistant. */
+.w-cmem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.w-cmem__note,
+.w-cmem__index,
+.w-cmem__description,
+.w-cmem__by {
+  margin: 2px 0;
+  font-size: var(--text-12);
+  line-height: 16px;
+  color: var(--text-secondary);
+}
+.w-cmem__muted {
+  color: var(--text-muted);
+  font-size: var(--text-12);
+}
+.w-cmem__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.w-cmem__search {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-12);
+}
+.w-cmem__types {
+  display: inline-flex;
+  gap: 2px;
+}
+.w-cmem__type {
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-12);
+  cursor: pointer;
+}
+.w-cmem__type[aria-pressed='true'] {
+  border-color: var(--assistant-border);
+  background: var(--assistant-tint);
+  color: var(--assistant-text);
+  font-weight: 600;
+}
+.w-cmem__repo {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.w-cmem__repo-name {
+  margin: 0 0 4px;
+  font-size: var(--text-13);
+  font-weight: 600;
+  color: var(--text);
+}
+.w-cmem__folder {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.w-cmem__path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-11);
+  color: var(--text-muted);
+}
+.w-cmem__index b[data-over] {
+  color: var(--danger-text);
+}
+.w-cmem__warning {
+  margin: 2px 0;
+  padding: 4px 8px;
+  border-radius: var(--radius-button);
+  border: 1px solid var(--health-warning);
+  font-size: var(--text-12);
+  line-height: 16px;
+  color: var(--text);
+}
+.w-cmem__warning[data-level='over'] {
+  border-color: var(--danger);
+}
+.w-cmem__problem {
+  margin: 2px 0;
+  font-size: var(--text-12);
+  color: var(--danger-text);
+}
+.w-cmem__entries {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.w-cmem__entry {
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.w-cmem__entry-head {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-13);
+  text-align: left;
+  cursor: pointer;
+}
+.w-cmem__entry-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.w-cmem__chip {
+  padding: 0 6px;
+  border-radius: var(--radius-chip);
+  background: var(--assistant-tint);
+  color: var(--assistant-text);
+  font-size: var(--text-11);
+}
+.w-cmem__link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.w-cmem__text pre {
+  max-height: 320px;
+  margin: 4px 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: var(--text-11);
+  line-height: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

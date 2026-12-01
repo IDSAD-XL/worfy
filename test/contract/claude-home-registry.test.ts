@@ -152,8 +152,11 @@ describe('project folder names', () => {
     ['/Users/test/projects/demo/.claude/worktrees/07', '-Users-test-projects-demo--claude-worktrees-07'],
     ['/Users/test/My Projects/demo.app', '-Users-test-My-Projects-demo-app'],
     ['/Users/test/проект', '-Users-test-------'],
-    // NFD input (macOS file names) gives the same folder as NFC: one dash per letter, not two.
-    ['/Users/test/café', '-Users-test-caf-'],
+    // The path as written, as Claude Code 2.1.332 encodes it (worfy-memory ticket 04): a composed letter (NFC) is one
+    // dash, a decomposed one (NFD, as macOS file names may be) a letter and a dash. The registry matches a folder
+    // against both forms of a root (claude-home-link-root.test.ts).
+    ['/Users/test/caf\u00e9', '-Users-test-caf-'],
+    ['/Users/test/cafe\u0301', '-Users-test-cafe-'],
   ])('%s → %s', (cwd, dir) => {
     expect(projectDirName(cwd)).toBe(dir)
   })
