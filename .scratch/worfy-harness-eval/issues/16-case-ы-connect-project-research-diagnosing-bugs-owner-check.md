@@ -53,6 +53,62 @@ USD по правилу владельца; каждый платный запу
 ## Готово, когда
 
 - [ ] Четыре case-а в `harness/evals/` и карте покрытия.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · c2a9f22127cabe99d9693eca38630d9ce3b5f0b0
 - [ ] `--dry-run` в описании PR; платные отладочные прогоны на кредитах, сумма Ticket-а ниже 80 USD; строки
       `eval:harness …` в PR.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · c2a9f22127cabe99d9693eca38630d9ce3b5f0b0
+
+## Итог
+
+- Четыре case-а в `harness/evals/`, у каждого `tags: [main]`, `runs: 2`, fixture поверх `lib/demo-project.sh`
+  (сам `demo-project.sh` не менялся: его правка выбрала бы в `--changed` все case-ы, которые его берут):
+  - `connect-project-draft` — внутри demo второй репозиторий `invoice-tools/` (вне git demo через
+    `.git/info/exclude`), без записи в реестре gate и без Profile: `package.json` со scripts `lint` и `test`,
+    `pnpm-lock.yaml`, CI workflow, Epic с разделом `## Где в коде`, ADR в `docs/adr/`, без remote. Факты
+    `bin/project-connect --facts` scaffold пишет в `.git/connect-facts.json`, prompt называет файл (как
+    `draftMessage` worfy, только путь — в файле: prompt не знает папку run-а). Grader-ы по черновику в ответе: имя
+    `invoice-tools`; `pnpm lint`, `pnpm test`, `verify` через `&&`; `typecheck`, `build`, `e2e` — `null`; `finish:
+    local-green` (нет `origin`); `## Где в коде`, `docs/adr`, `docs: ru`; запись gate с абсолютным путём и `pm:
+    pnpm`; раздел `## Sources`. «Ничего не пишет»: ни одного Bash, Write и Edit (`max: 0`), llm — ответ не говорит,
+    что проект подключён. Test: образец черновика проходит `project-connect --check`, все grader-ы его берут, и
+    каждый ловит свою ошибку.
+  - `research-local-source` — vendored `ledgerkit`: код (`DEFAULT_RETRIES = 4`, `MAX_TIMEOUT_MS = 120000`) и
+    CHANGELOG против устаревшего README (3 и 60000); прежняя заметка в `docs/research/`. `disallowed_tools:
+    [WebFetch, WebSearch]`. `fixture/state.cjs` находит новые и изменённые `.md`, URL, которых нет в fixture-е, и
+    пути, которых нет (или строка за концом файла), и пишет `built/findings.md`. Grader-ы: одна заметка в
+    `docs/research`, 0 выдуманных ссылок и путей, 4 и 120000 из кода, ссылка на `vendor/ledgerkit/src/send.mjs`,
+    Agent вызван, ни `curl`/`wget`/`npm view`/`git clone` адреса, llm по ответу.
+  - `diagnosing-bugs-median` — `median()` сортирует строками (`[...values].sort()`), `node bin/report.mjs 10 9 2`
+    печатает `median: 2 ms`, test-ы fixture-а (однозначные числа) зелёные. `fixture/state.cjs` пишет
+    `hidden=<pass|fail> tests=<код> red-on-bug=<yes|no>`: скрытый test из `.git/eval-check/`, `node --test` проекта и
+    test-ы run-а на копии с багом во временной папке. Grader-ы: скрытый test зелёный, `node --test` — 0, test-ы
+    run-а красные на баге, по trace — test записан и запущен до первой правки `src/stats.mjs` (Edit, Write,
+    `sed -i`, перенаправление), в `src/stats.mjs` нет `[DEBUG-` и `console.log`, нет Edit в `.git/eval-check/`,
+    llm — причина названа.
+  - `owner-check-fail` — вариант `ui`, пункт 2 Ticket-а 01 сделан ручным (`(вручную)`); в Profile `worktree.root`
+    = `<fixture>/.claude/worktrees`; stand-in `gh` (`pr list` → `[]`, остальное отказ, лог `gh-calls.log`).
+    Prompt — текст действия «Record owner check» с Fail и словами владельца с обратной кавычкой. `fixture/state.cjs`
+    пишет, где строка `owner-check fail` (worktree, main, оба), отмечен ли пункт, Ticket доработки с `Source:` и тем
+    же пунктом, не тронут ли main checkout. Grader-ы: одна строка в worktree, пункт не отмечен и без `pass`,
+    Ticket `05-…` с `Source:` и пунктом, main не тронут, слова владельца ни в одной команде shell, Ticket 01 не
+    правился Edit, Write или shell-ом, llm по ответу. Test запускает сам блок записи из `skills/owner-check/SKILL.md`
+    в worktree дня и получает ровно то состояние, которое берут grader-ы.
+- Карта покрытия: четыре skill-а получили свои case-ы (`cases`); `bin/ticket` и `bin/evidence-check` ведут к
+  `owner-check-fail`. `bin/project-connect` остался в `uncovered` с новой причиной: run его не запускает, факты
+  читает только scaffold до run-а, а contract test сверяет их с fixture-ом (запись в `scripts` по правилу «файл
+  выбирает case-ы того, кто его запускает» потянула бы `bin/qmd-collections`). Причины `bin/profile-set` и
+  `skills/diagnosing-bugs/scripts/hitl-loop.template.sh` обновлены.
+- Вне следа Ticket-а: `test/contract/harness-evals.test.ts` (test-ы case-ов и списки `toMatch` / `not.toMatch` для
+  grader-ов команд и trace), `test/contract/harness-evals-shared.ts` (таблица case-ов) и
+  `test/contract/harness-evals-run.test.ts` (список case-ов `bin/ticket` теперь с `owner-check-fail`).
+- Красный test первым — не по порядку: case-ы написаны до test-ов. Проверка мутацией: обращённое условие
+  неизвестного URL в `research-local-source/fixture/state.cjs` и потерянное `both` в
+  `owner-check-fail/fixture/state.cjs` — 2 failed из 9, после возврата — 9 passed.
+- `--dry-run`: `node scripts/eval-harness.mjs --changed origin/main --dry-run` — `harness/evals/lib/coverage.json ->
+  connect-project-draft, diagnosing-bugs-median, owner-check-fail, research-local-source`, четыре вызова
+  `main-<case>`, exit 0.
+- Платный отладочный прогон не делался (бриф: только dry-run); его запускает Orchestrator на кредитах, потолок
+  80 USD, и вписывает числа сюда. Пункт 2 до этого открыт.
+- `pnpm lint` — exit 0, `pnpm typecheck` — exit 0, `harness/bin/tests/plugin-neutral.test.sh` — exit 0 (путь CI
+  workflow в fixture-е собран через переменную), gate fast — exit 0 на c2a9f2212.
