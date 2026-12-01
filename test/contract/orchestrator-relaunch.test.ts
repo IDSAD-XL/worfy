@@ -281,8 +281,12 @@ describe('going attended while a turn runs gives the Session back as it runs, wi
 
   it("the same Session and process go on attended in the Node's mode: the turn ends there, nothing starts again, and the next request asks the person", async () => {
     const { h, releases, session, events, modeChanges, order } = await inTurn()
+    // The memory guard of the run's query reads the person at each tool call (worfy-memory ticket 02, Q12): no one yet.
+    expect(h.requests[1]?.attended?.()).toBe(false)
     await h.orchestrators.setUnattended(PROJECT, false)
     expect(h.orchestrators.isUnattended(PROJECT)).toBe(false)
+    // The same query of the same process now has a person: a write to Claude memory goes through again.
+    expect(h.requests[1]?.attended?.()).toBe(true)
     expect(h.orchestrators.awaitsGiveBack(session.id)).toBe(false)
     expect(h.registry.get(h.view().sessionId ?? '')).toBe(session)
     expect(session.unattended).toBe(false)

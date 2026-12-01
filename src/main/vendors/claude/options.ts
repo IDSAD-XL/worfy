@@ -106,6 +106,7 @@ import type { SessionKind } from '../../../shared/ipc/sessions'
 import { MIND_MAP_SERVER_NAME } from '../../../shared/product/tools'
 import type { HarnessKind } from '../../../shared/projects/action-templates'
 import type { Env } from '../../agent/env'
+import { memoryToolDecision } from '../../agent/memory-guard'
 import type { CanUseToolHandler } from '../../agent/permissions'
 import { productToolDecision, type ProductToolDecision, type ProductWriteAsker, type ProductWriteList } from '../../agent/product-guard'
 import type { ToolUseFacts } from '../../agent/session/types'
@@ -424,6 +425,11 @@ export interface SessionOptionsInput {
    * Absent or empty: no such variable.
    */
   guardLog?: string | undefined
+  /**
+   * The memory guard of a Session that starts without a person (worfy-memory ticket 02, src/main/agent/memory-guard.ts):
+   * the PreToolUse hook refuses a write to Claude memory while no one is at the Session. Absent: no memory guard.
+   */
+  memoryGuard?: MemoryGuard | undefined
 }
 
 /**
@@ -474,7 +480,8 @@ export const ASKED_ALLOW_REASON = 'The user allowed this tool call in worfy.'
 /**
  * The PreToolUse hook that tells `observe` the shell folder (`cwd`) and the scratchpad
  * (`scratchpad_dir`) of each tool call (worfy-auto-approve ticket 04), and asks `guard` whether the call
- * may run (a Product Session, worfy-product-session ticket 02). Claude Code runs PreToolUse hooks before
+ * may run (a Product Session, worfy-product-session ticket 02; a Session that starts without a person, worfy-memory
+ * ticket 02). Claude Code runs PreToolUse hooks before
  * it asks canUseTool, and gives no folder to canUseTool itself. Without a refusal the hook answers `{}`:
  * no decision and no output, so the tool call goes on as without it, and no `hook` event is made of it
  * (hookSaidSomething, src/shared/vendors/claude/events.ts). A refusal answers `permissionDecision: deny`
@@ -622,6 +629,36 @@ export function productGuard(productFolder: string | null, cwd: string, platform
       case 'unattended':
         return { allow: false, reason: `${decision.reason} No one is at this Session to allow a write outside it, so it is refused.` }
     }
+  }
+}
+
+/**
+ * What the memory guard of a Session that starts without a person needs (worfy-memory ticket 02): the Claude memory
+ * folders (claudeMemoryFolders), the home folder `~` stands for in its commands, and whether a person is at the
+ * Session now — read at each tool call, never kept from the start (Q12): a stopped run gives the Session back to a
+ * person in the same process.
+ */
+export interface MemoryGuard {
+  folders: readonly string[]
+  home: string | null
+  attended: () => boolean
+}
+
+/** The guard of a Session in `cwd` that refuses a write to Claude memory while no one is at it (memoryToolDecision). */
+export function memoryGuard(memory: MemoryGuard, cwd: string, platform: NodeJS.Platform): ToolUseGuard {
+  return (tool, input, at) => memoryToolDecision(tool, input, { memoryFolders: memory.folders, cwd: at ?? cwd, attended: memory.attended(), home: memory.home }, platform)
+}
+
+/** `guards` one after another: the first refusal stands; with none, the last answer (the Product Session's «asked»). */
+function eachGuard(guards: readonly ToolUseGuard[]): ToolUseGuard | undefined {
+  if (guards.length <= 1) return guards[0]
+  return async (tool, input, cwd, call) => {
+    let decision: ProductToolDecision = { allow: true }
+    for (const guard of guards) {
+      decision = await guard(tool, input, cwd, call)
+      if (!decision.allow) return decision
+    }
+    return decision
   }
 }
 
@@ -916,7 +953,11 @@ export function sessionOptions(input: SessionOptionsInput): Options {
   if (input.stderr !== undefined) options.stderr = input.stderr
   if (input.spawned !== undefined) options.spawnClaudeCodeProcess = watchedSpawn(input.spawned, input.stderr)
   if (input.canUseTool !== undefined) options.canUseTool = input.canUseTool
-  const guard = input.kind === 'product' ? productGuard(input.productFolder ?? null, input.cwd, input.runtime.platform, input.productWrites) : undefined
+  // The memory guard first (worfy-memory ticket 02): its refusal stands before a Product Session's question is asked.
+  const guard = eachGuard([
+    ...(input.memoryGuard === undefined ? [] : [memoryGuard(input.memoryGuard, input.cwd, input.runtime.platform)]),
+    ...(input.kind === 'product' ? [productGuard(input.productFolder ?? null, input.cwd, input.runtime.platform, input.productWrites)] : []),
+  ])
   // The cache hooks go next to the PreToolUse hook, never in its place (worfy-limits-ledger ticket 11).
   const hooks = {
     ...(input.toolUse !== undefined || guard !== undefined ? toolUseHooks(input.toolUse, guard) : {}),

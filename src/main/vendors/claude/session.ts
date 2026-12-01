@@ -679,6 +679,8 @@ export function claudeSessions(factory: QueryFactory, given: Partial<UserDefault
       settings: handle.startSettings(opts.settings),
       canUseTool: liveCanUseTool(opts, folders),
       unattended: opts.unattended,
+      // Read at each tool call by the memory guard (worfy-memory ticket 02): becomeAttended turns it true in this process.
+      attended: () => !opts.unattended,
       spawned: opts.spawned,
       orchestrator: opts.orchestrator,
       ...(opts.kind === undefined ? {} : { kind: opts.kind }),

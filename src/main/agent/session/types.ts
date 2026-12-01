@@ -155,6 +155,12 @@ export interface QueryRequest {
   /** No person is at the Session (session-settings.ts): Claude Code must run in bypassPermissions. A Session always sets it. */
   unattended?: boolean | undefined
   /**
+   * Whether a person is at the Session now (SessionStart.unattended, read at each call): a stopped run gives an unattended
+   * Session back to a person in the same process (Session.becomeAttended). The memory guard of a query that starts
+   * unattended reads it at each tool call (worfy-memory ticket 02, Q12). Absent: no one, as long as `unattended` holds.
+   */
+  attended?: (() => boolean) | undefined
+  /**
    * Told of each Claude Code process the query starts (app-registry.ts, through the SDK's
    * spawnClaudeCodeProcess), so the Session can wait for its exit. A Session always sets it; a
    * factory with no process of its own (the fake agent) never calls it.

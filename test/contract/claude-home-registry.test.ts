@@ -152,8 +152,10 @@ describe('project folder names', () => {
     ['/Users/test/projects/demo/.claude/worktrees/07', '-Users-test-projects-demo--claude-worktrees-07'],
     ['/Users/test/My Projects/demo.app', '-Users-test-My-Projects-demo-app'],
     ['/Users/test/проект', '-Users-test-------'],
-    // NFD input (macOS file names) gives the same folder as NFC: one dash per letter, not two.
-    ['/Users/test/café', '-Users-test-caf-'],
+    // NFD input (macOS file names) gives the same folder as NFC: one dash per letter, not two. Claude Code 2.1.332
+    // keeps every path in NFC before it names a folder.
+    ['/Users/test/caf\u00e9', '-Users-test-caf-'],
+    ['/Users/test/cafe\u0301', '-Users-test-caf-'],
   ])('%s → %s', (cwd, dir) => {
     expect(projectDirName(cwd)).toBe(dir)
   })

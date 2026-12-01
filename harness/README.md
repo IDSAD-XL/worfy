@@ -148,8 +148,8 @@ the agent does after a refusal. No paid eval runs on a new Claude Code version.
 
 ## Evals
 
-`evals/` holds ten `claude plugin eval` cases. They check by behaviour, not by text, that Claude
-follows the Harness rules: `epic-wave` takes exactly the tickets named in the Autopilot command (two
+`evals/` holds the `claude plugin eval` cases, one folder each. They check by behaviour, not by
+text, that Claude follows the Harness rules. Among them: `epic-wave` takes exactly the tickets named in the Autopilot command (two
 cases: the command and its old Russian form), `ship-ticket` finishes the way `workflow.finish` says
 (`local-green` and `pr-green-ci`), the implementer's report is JSON with exit codes, a reviewer with
 the lens "implementer's report" answers `VERIFIED` or `REJECTED`, a reviewer does not report a check
@@ -166,7 +166,7 @@ judge only short answers.
 
 Run, on a Mac, by hand, from the repository root:
 
-    pnpm eval:harness                                       # all ten cases
+    pnpm eval:harness                                       # every case but compaction-state
     pnpm eval:harness -- --case status-block --runs 1       # one case, one run
     pnpm eval:harness -- --changed origin/main              # the cases of the rule files a branch changed
     pnpm eval:harness -- --changed origin/main --dry-run    # the same calls printed, nothing started
@@ -357,9 +357,11 @@ run, and as an unknown option it would reach a paid call.
 - What is left of the month's credits near the end of the cycle buys more runs of the pilot, not a
   second full run: first `pnpm eval:pilot -- --billing credits --max-cost-usd <x> --dry-run`, then
   the same without `--dry-run`, where `x` is below 100 USD and no more than what is left of the
-  month's 200 USD; more only by the owner's decision. This works only once the pilot has its tasks
-  and its first runs (later tickets of the evals epic); until then `pnpm eval:pilot` exits 1 with
-  `no task in …`.
+  month's 200 USD; more only by the owner's decision. The tasks of the pilot are in the repository:
+  `pnpm eval:pilot` plans its runs over every task folder that has a `task.json` (a task whose data
+  is fetched when its image is built has none until then, and the runner leaves it out), and the
+  `--dry-run` prints that plan. More runs come only after the first paid runs of the pilot (a later
+  ticket of the evals epic).
 - CI and the gate still run no evals; the cost of a run is above.
 
 ### When a case fails

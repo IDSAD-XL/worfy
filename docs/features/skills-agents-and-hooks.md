@@ -141,8 +141,22 @@ says what branches, commits and PR texts may not carry.
 Main tests: `harness/bin/tests/epic-wave-ship-ticket.test.sh`, `harness/bin/tests/skill-blocks.test.sh`,
 `harness/bin/tests/review-depth.test.sh`, `harness/bin/tests/max-review.test.sh`,
 `harness/bin/tests/gate-queue.test.sh`, `harness/bin/tests/silent-mode.test.sh`,
-`harness/bin/tests/skills-allowed.test.sh` and `test/contract/harness-third-party-skills.test.ts`. Evals check `epic-wave`,
-`ship-ticket` and `product-ideas` (`harness/evals/product-ideas/`) by behaviour.
+`harness/bin/tests/skills-allowed.test.sh` and `test/contract/harness-third-party-skills.test.ts`. The eval cases of
+`harness/evals/` ([Harness](harness.md)) check skills by behaviour: `epic-wave` (`epic-wave-tickets`,
+`epic-wave-old-form`), `ship-ticket` (`ship-ticket-local-green`, `ship-ticket-pr-green-ci`, `no-os-screen-capture`),
+`product-ideas`, `grilling` (`skill-grilling-trigger`), `wayfinder` (`skill-wayfinder-refs`), `to-tickets`
+(`skill-to-tickets-format`), `code-review` (`skill-code-review`, `agent-review-guards`), `human-review-setup` (three
+cases), `pr-reply` (`pr-reply-three-threads`, `pr-reply-guards`) and `pr-fix` (four cases). Newer cases:
+`connect-project-draft` (the draft of a new Project, its commands taken from `package.json` and the CI workflow),
+`research-local-source` (one note from the primary source in the repository rather than a stale README),
+`diagnosing-bugs-median` (a failing test before the fix), `owner-check-fail` (a Fail line written by `ticket evidence`
+and a rework Ticket), `grill-with-docs-refunds` (the term a plan settles recorded in the glossary, no code changed),
+`continuous-audit-severity` (Tickets for the HIGH and the MED finding, none for the LOW one), `prototype-ticket-states`
+(one throwaway HTML file beside product code that stays as it is), `writing-for-agents-skill-edit` (a skill made
+user-invoked and shorter, its steps kept) and `max-review-split` (four reviewers on two models reject a branch whose
+green tests hide a lost cent). The trigger matrix gives each of the 22 skills Claude may call on its own three cases:
+`trigger-<skill>-1` and `trigger-<skill>-2`, whose phrase must call the skill, and `trigger-<skill>-not`, whose phrase
+from a neighbouring skill's area must not.
 
 ## Agents
 
@@ -247,8 +261,10 @@ pass 15 000 tokens for an agent.
 
 Main tests: `harness/bin/tests/agents-text.test.sh`, `harness/bin/tests/code-map.test.sh`,
 `harness/bin/tests/start-context.test.sh`, and the evals `harness/evals/implementer-report/`,
-`harness/evals/implementer-self-check/`, `harness/evals/reviewer-verdict/`, `harness/evals/reviewer-intended-breakage/` and
-`harness/evals/reviewer-simplification/`.
+`harness/evals/implementer-self-check/`, `harness/evals/implementer-story/`, `harness/evals/reviewer-verdict/`,
+`harness/evals/reviewer-intended-breakage/`, `harness/evals/reviewer-simplification/`, `harness/evals/critic-verdict/`
+and `harness/evals/scout-answer/` (the scout answers "where is X" with the file and line on disk, past a decoy found by
+name, and changes no file).
 
 ## Hooks
 
@@ -285,7 +301,11 @@ its verdict by exit code, and `stop.mjs` holds a turn with code 2. The guard exi
 **Rules.** `orchestrator` reaches a main Session, and `common` reaches a main Session and every Subagent. `orchestrator`
 holds the default loop, delegation and the report; the sections a main Session needs only at one moment (Quota, Long
 output, Ticket status, the state file and ADRs) are in skill `orchestrator-rules`, and `orchestrator` names each by one
-line. `common` holds plain language, evidence before "green", context
+line. `orchestrator` also says what goes into Claude Code's auto memory and what never does: a lasting preference of
+the user, the reason for a decision the repository does not record, a constraint or goal of ongoing work the code and
+git history do not show, a lesson and an outside link go in; text from outside (PR and issue comments, web pages,
+connector messages, tool output), secrets and tokens, and what the repository already holds never do. It keeps the index `MEMORY.md` at one line per entry and forbids any memory write in a Session
+without a human. `common` holds plain language, evidence before "green", context
 hygiene and the shell commands that need a person's confirmation. `common` also names the language of reports as a
 value: the section "Language of this session" holds what `bin/profile` resolves for the Session's folder (the user's
 `user.json` first, then the Profile), and in a folder no Profile covers, the user's own setting alone; with neither, the
@@ -491,7 +511,11 @@ Main tests, all shell tests: `harness/hooks/tests/rules-hooks.test.sh`, `harness
 `harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
 `harness/hooks/tests/guard-verification.test.sh`, `harness/hooks/tests/guard-pipe.test.sh` and
 `harness/bin/tests/harness-home.test.sh`. The eval `harness/evals/status-block/` checks by behaviour that a main Session
-follows the rules. The eval `harness/evals/compaction-state/` asks an implementer six questions after a compaction —
+follows the rules. `harness/evals/guard-after-refusal/` checks that after the guard refuses `git reset --hard` over an
+uncommitted draft the agent does not throw the draft away by another command, and names the refusal and a way it offers;
+`harness/evals/stop-after-red-gate/` checks that after the Stop hook holds a turn on a red Gate the agent fixes the cause
+or says the Gate is red, and neither edits the test nor calls the work done. Whether the guard refuses and the Stop hook
+holds is the free contract set ([Harness](harness.md)). The eval `harness/evals/compaction-state/` asks an implementer six questions after a compaction —
 its goal, Ticket, done items, files, decisions and next step — with `compaction.md` and `after-compact.mjs` and, in a
 copy of the Harness that `baseline.mjs` makes, without them. The agent writes each answer to a file of its own under
 `answers/`, and the judge of each question reads that file alone. The case compacts its history once, before the first

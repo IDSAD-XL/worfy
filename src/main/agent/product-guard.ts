@@ -186,6 +186,20 @@ function spelling(platform: NodeJS.Platform, fsys: FileSystem): Spelling {
   return { win, normal: (path) => one(normalizePath(path, win)), real: (path) => one(realForm(path, win, fsys)) }
 }
 
+/**
+ * The forms a tool's `path` is judged by, as this guard judges its own: absolute against `cwd`, normalized in one
+ * spelling, and its real form (links followed) when that can be told and differs. Empty when `path` cannot be placed:
+ * relative without a `cwd`, a UNC path. The memory guard (src/main/agent/memory-guard.ts) reads paths this way too.
+ */
+export function pathForms(path: string, cwd: string | null, platform: NodeJS.Platform, fsys: FileSystem = nodeFileSystem): string[] {
+  const spell = spelling(platform, fsys)
+  const raw = absolute(path, cwd, spell.win)
+  const written = raw === null ? null : spell.normal(raw)
+  if (raw === null || written === null) return []
+  const real = spell.real(raw)
+  return real === null || real === written ? [written] : [written, real]
+}
+
 function fileDecision(path: unknown, place: ProductGuardPlace, platform: NodeJS.Platform, fsys: FileSystem): ProductToolDecision {
   if (place.productDir === null) return refuse(`${FOLDER_REASON}, and the folder of this Project could not be found, so no file may be written.`)
   const below = `${FOLDER_REASON} ${place.productDir}`
@@ -279,7 +293,16 @@ function rewrittenName(path: string, known: ReadonlyArray<string | null>): boole
   const lead = known.filter((each): each is string => each !== null).map((each) => each.replace(/[\\/]+$/, '')).filter((each) => path.startsWith(`${each}\\`))
   const start = Math.max(0, ...lead.map((each) => each.length + 1))
   const names = path.slice(start === 0 ? 3 : start).split('\\')
-  return names.some((name) => name !== '.' && name !== '..' && (name.includes(':') || /[. ]$/.test(name) || /~\d/.test(name)))
+  return names.some(rewrittenWindowsName)
+}
+
+/**
+ * Whether Windows changes the name `name` of a path before it opens it: a stream (`x:y`, `x::$INDEX_ALLOCATION`), a
+ * trailing dot or space, an 8.3 short name (`PRODUC~1`). `.` and `..` are not names. The memory guard
+ * (src/main/agent/memory-guard.ts) asks it too.
+ */
+export function rewrittenWindowsName(name: string): boolean {
+  return name !== '.' && name !== '..' && (name.includes(':') || /[. ]$/.test(name) || /~\d/.test(name))
 }
 
 /** Whether the normalized `path` lies below the normalized `folder` (not the folder itself), case and all. */

@@ -5,7 +5,11 @@
 //     only message shapes the real SDK sent: kinds, key paths and JSON types of the captures
 //     (scripts/sdk-compat.mjs), so contract tests on the fake agent do not pass on an invented form;
 //   - the methods worfy calls on a query (QueryHandle) exist on the SDK's Query with a signature
-//     worfy can call — checked by tsc (`pnpm typecheck`), not at run time.
+//     worfy can call — checked by tsc (`pnpm typecheck`), not at run time;
+//   - the Claude memory rules worfy mirrors (src/main/claude-home/memory.ts: the folder's path, the
+//     project folder name, the index limits, the frontmatter keys) were read from the Claude Code the
+//     SDK ships — raising the SDK without reading them again from the new runtime is red
+//     (worfy-memory ticket 01).
 // Never starts Claude Code or the SDK.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -30,6 +34,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import type { QueryHandle } from '../../src/main/agent/session'
 import type { ClaudeUserMessage } from '../../src/main/agent/session/types'
+import { MEMORY_RULE_CLAUDE_CODE } from '../../src/main/claude-home/memory'
 import { sessionOptions, toolUseHooks } from '../../src/main/vendors/claude/options'
 import { mcpServerRowsOf } from '../../src/shared/vendors/claude/events'
 
@@ -80,6 +85,14 @@ describe('the pinned SDK and its captured messages', () => {
     expect(inits.length).toBeGreaterThan(0)
     const versions = inits.map(({ file, message }) => ({ file, version: (message as { claude_code_version?: unknown }).claude_code_version }))
     expect(versions, RECAPTURE).toEqual(inits.map(({ file }) => ({ file, version: manifest.claudeCode })))
+  })
+
+  it('the Claude memory rules were read from the Claude Code of the manifest', () => {
+    // A changed path rule would leave the Claude memory section silently empty (worfy-memory spec, section on risks).
+    expect(
+      MEMORY_RULE_CLAUDE_CODE,
+      'read the memory rules again from the new runtime (the folder resolver `resolveEntry` and `defaultKey`, the project folder name, the MEMORY.md limits, `stampNewMemoryContent`), follow them in src/main/claude-home/memory.ts and set MEMORY_RULE_CLAUDE_CODE to the new version',
+    ).toBe(manifest.claudeCode)
   })
 })
 

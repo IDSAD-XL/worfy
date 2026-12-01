@@ -12,7 +12,12 @@ function hash32(text: string): number {
   return h
 }
 
-/** The folder under projects/ where Claude Code keeps the transcripts of Sessions started in `cwd`. */
+/**
+ * The folder under projects/ where Claude Code keeps the transcripts of Sessions started in `cwd`, and the memory of
+ * a repository rooted there. The path is taken in NFC first: Claude Code 2.1.332 keeps every path it names a folder
+ * by in NFC (the start cwd is realpath, then NFC), so a decomposed letter (NFD, as macOS file names may be) is one
+ * dash, as a composed one.
+ */
 export function projectDirName(cwd: string): string {
   const path = cwd.normalize('NFC')
   const name = path.replace(/[^a-zA-Z0-9]/g, '-')
