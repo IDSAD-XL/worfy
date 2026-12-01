@@ -58,13 +58,19 @@ Source: жалоба владельца 2026-12-01: после сегодняш�
 
 - [ ] Сначала красный test: второе чтение после дописанного 1 KB в большой fixture читает только дописанные байты
       (счётчик байтов через подменённое чтение, не время).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts` exit 0 (red before the change: 4 failed) · mac - · ab22978b6
 - [ ] Test: равенство с разбором с нуля по многим случайным точкам разреза fixture-transcript-а, в том числе внутри
       строки и внутри многобайтового символа UTF-8 — для `readProjectTranscripts` и `readOtherProjectsUsage`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts` exit 0 · mac - · ab22978b6
 - [ ] Test: файл заменён или укорочен — разбор с 0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts` exit 0 · mac - · ab22978b6
 - [ ] Test: два одновременных чтения — один проход (кэш разборов и `LedgerService.read`).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts test/contract/usage-service.test.ts` exit 0 · mac - · ab22978b6
 - [ ] Test: холодное чтение большого файла идёт кусками, между кусками event loop успевает отработать (счётчик, не
       время).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-grow.test.ts` exit 0 · mac - · ab22978b6
 - [ ] Прежние test-ы учёта не изменены, ни одно ожидание не ослаблено.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 27 test files of usage, work-track, flight-recorder, ledger and the limits chips exit 0 (496 passed) · mac - · ab22978b6
 - [ ] Все unit- и contract-test-ы `src/main/usage`, `src/main/work-track`, `src/main/flight-recorder`,
       `src/main/ipc/ledger` и chip-ов лимитов зелёные; `pnpm typecheck`, `pnpm lint` — exit 0; gate fast зелёный;
       `ci-ok` зелёный на head PR.
@@ -75,3 +81,24 @@ Source: жалоба владельца 2026-12-01: после сегодняш�
   - needs: mac stable
 
 ## Итог
+
+- Чтение с места остановки — `TranscriptCache.grow` (`src/main/work-track/transcripts.ts:347`, `:360`): файл, который
+  только вырос, читается `readNewLines` (`src/main/claude-home/tail.ts`) с курсора, сохранённый разбор берёт новые целые
+  строки; заменённый (`dev:ino`), укороченный или переписанный файл разбирается с 0. Куски по `TAIL_CHUNK_BYTES` = 256 KB
+  (`:278`), между ними `setImmediate`. Один разбор файла за раз: второй ждёт первый и находит его результат. Чтение с
+  ошибкой ничего не оставляет — следующее начнёт с 0.
+- Разборы, которые дополняются: `sessionGrowing` и `agentGrowing` (`:430`, `:456`) вместо `readSession` и `readAgent`;
+  `responsesGrowing` в `src/main/usage/other-projects.ts:91` вместо `readResponses`. Опция `lines` (ею test-ы считают
+  открытые файлы) осталась: такой источник читает файл целиком при каждом изменении (`wholeFile`).
+- Сервис: `LedgerService.read` и `.cache` делят одно обещание на (проект, scope) и (проект, Session)
+  (`src/main/usage/service.ts:255`, `:265`); живой Claude Run, у всех Wave-ов которого есть Session, читается хвостом
+  `TailLines`, как его читает Flight Recorder (`:518`, `:550`). Интервал опроса renderer-а не менялся.
+- Отличие от прежнего чтения: последняя строка файла без `\n` ждёт своего `\n` и до него не разбирается. Прежний разбор
+  брал её, если она уже была целым JSON. Claude Code пишет каждую строку с `\n`, так что строка без него — недописанная.
+- Сначала красный: `test/contract/transcript-grow.test.ts` до изменения — 4 из 5 упали (равенство проходило и на старом
+  чтении с нуля); два новых test-а `test/contract/usage-service.test.ts` («the cost of a read») — красные на прежнем
+  `service.ts`. Мутанты (в дереве, восстановлены из копии): без замка на файл, без сохранённого курсора, без сброса при
+  замене, `NamesOnly` заново на каждое чтение, без слияния ответов по id — все дают красный test.
+- Проверки: 27 файлов test-ов модулей — exit 0 (496 passed); `pnpm typecheck` — exit 0; `pnpm lint` — exit 0; gate
+  fast — exit 0, `[gate] green (fast)`.
+- Не проверено: замер на настоящей Session на 142 MB (только fixture-ы, по правилу владельца) и `ci-ok` на head PR.
