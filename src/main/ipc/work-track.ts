@@ -30,7 +30,7 @@ async function harnessProject(root: string): Promise<string | null> {
  */
 export function sharedWorkTrack(): Promise<WorkTrackService> {
   shared ??= (async () => {
-    const [{ existsSync }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexHomeOf }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }] = await Promise.all([
+    const [{ existsSync }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexHomeOf }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }] = await Promise.all([
       import('node:fs'),
       import('../work-track/service'),
       import('./autopilot'),
@@ -44,9 +44,12 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
       import('../../shared/ipc/sessions'),
       import('../../shared/ipc/orchestrator'),
       import('../../shared/layout/types'),
+      import('../usage/transcript-index/app-index'),
     ])
     return new WorkTrackService({
       harnessHome: harnessHomes(claudeHome()).harnessHome,
+      // The Claude Code transcripts through the app's transcript index, in its worker thread (worfy-polish ticket 193).
+      index: appTranscriptIndex(),
       projectRoot: (projectId) => projectStore().get(projectId).path,
       harnessProject,
       // The Session Nodes of the Canvas, the hidden and the archived ones too: the title names the Session.

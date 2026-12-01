@@ -36,6 +36,7 @@ import { gitRunner, type GitRunner } from '../workflow/stages'
 import { GITHUB_READ_INTERVAL_MS, WorkGithubReader } from './github'
 import { readGateRuns, readWaveMarkers, sameWave, type MarkerWave } from './harness-state'
 import { readTicketStatusFacts } from './ticket-status'
+import type { TranscriptIndexPort } from '../usage/transcript-index/client'
 import { readProjectTranscripts, type CanvasSession, type ProjectTranscripts, type TranscriptCache } from './transcripts'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -64,6 +65,11 @@ export interface WorkTrackOptions {
   gitProgram?: string
   /** The parses of the transcripts kept between reads; the app's own by default. */
   transcriptCache?: TranscriptCache
+  /**
+   * The transcript index (src/main/usage/transcript-index/; the app's, in its worker thread): the Claude Code
+   * transcripts are read through it, and `transcriptCache` keeps only the Codex threads. None — they are read here.
+   */
+  index?: TranscriptIndexPort
   platform?: NodeJS.Platform
   /** The clock, in ms; Date.now by default. */
   now?: () => number
@@ -212,6 +218,7 @@ export class WorkTrackService {
 
   private async transcripts(projectId: string, root: string, period: Period, now: Iso): Promise<Part> {
     const canvas = await this.options.canvas(projectId)
+    const { index } = this.options
     const read: ProjectTranscripts = await readProjectTranscripts(
       { root, period, now, canvas },
       {
@@ -219,6 +226,7 @@ export class WorkTrackService {
         codex: this.options.codex?.() ?? null,
         ...(this.options.platform ? { platform: this.options.platform } : {}),
         ...(this.options.transcriptCache ? { cache: this.options.transcriptCache } : {}),
+        ...(index ? { claude: (input, platform) => index.projectTranscripts(input, platform) } : {}),
       },
     )
     return read

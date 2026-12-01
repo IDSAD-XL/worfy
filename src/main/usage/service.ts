@@ -63,6 +63,7 @@ import { journalRunFacts, withWaveParents, type JournalWave } from '../work-trac
 import { readProjectTranscripts, type CanvasSession, type TranscriptCache } from '../work-track/transcripts'
 import { appLiveUsage, type LiveUsage } from './live'
 import { otherProjectsCache, readOtherProjectsUsage } from './other-projects'
+import type { TranscriptIndexPort } from './transcript-index/client'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -95,6 +96,12 @@ export interface LedgerServiceOptions {
   transcriptCache?: TranscriptCache
   /** What the other folders' files gave in earlier reads; the app's own for the Project's root by default. */
   otherCache?: TranscriptCache
+  /**
+   * The transcript index (src/main/usage/transcript-index/; the app's, in its worker thread): the Project's transcripts
+   * and the other folders are read through it, and `transcriptCache` and `otherCache` are not used. None — they are read
+   * here, over those caches.
+   */
+  index?: TranscriptIndexPort
   platform?: NodeJS.Platform
   /** The clock, in ms; Date.now by default. */
   now?: () => number
@@ -307,12 +314,18 @@ export class LedgerService {
     } else {
       bounds = periodBounds(scope.period)
       runs = []
+      /** The Journals of the live Runs this read tailed. */
+      const tailed = new Set<string>()
       for (const summary of summaries) {
         if (Date.parse(summary.startedAt) >= bounds.end) continue
         // A Run is dropped by its Journal's dates before its transcripts are read.
         const kept = await this.journalOf(projectId, summary, summaries[0]?.run, now)
-        if (kept !== null && kept.journal.start < bounds.end && kept.journal.end >= bounds.start) runs.push(await this.runOf(root, kept, now))
+        if (kept === null || kept.journal.start >= bounds.end || kept.journal.end < bounds.start) continue
+        runs.push(await this.runOf(root, kept, now))
+        if (kept.journal.live) tailed.add(kept.file)
       }
+      // What was tailed of a Run that is not going on now, or that this read did not reach, is let go.
+      for (const file of [...this.tails.keys()]) if (!tailed.has(file)) this.tails.delete(file)
       const read = await this.projectTranscripts(root, scope.period, canvas, now, true)
       const inBounds = (record: UsageRecord): boolean => record.ts >= bounds.start && record.ts < bounds.end
       responses = [...read.usage, ...live.filter(inBounds)]
@@ -439,14 +452,16 @@ export class LedgerService {
     const since = week?.resetsAt != null && windowMinutes !== null ? week.resetsAt * 1000 - windowMinutes * 60_000 : null
     const platform = this.options.platform ?? process.platform
     let unreadable = 0
+    const otherFolders = async (from: number): Promise<UsageRecord[]> => {
+      const input = { root, since: iso(from), exclude: this.options.exclude ?? [] }
+      if (this.options.index === undefined) return readOtherProjectsUsage(input, { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(root), onUnreadable: () => void unreadable++ })
+      const answer = await this.options.index.otherProjects(input, platform)
+      unreadable += answer.unreadable
+      return answer.usage
+    }
     const [windowRead, others] = await Promise.all([
       since === null ? Promise.resolve(null) : this.projectTranscripts(root, { kind: 'month', start: iso(since) }, canvas, now, false),
-      since === null
-        ? Promise.resolve([])
-        : readOtherProjectsUsage(
-            { root, since: iso(since), exclude: this.options.exclude ?? [] },
-            { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(root), onUnreadable: () => void unreadable++ },
-          ),
+      since === null ? Promise.resolve([]) : otherFolders(since),
     ])
     const estimate = estimateShare({
       utilization: week?.utilization ?? null,
@@ -461,6 +476,7 @@ export class LedgerService {
 
   /** The responses and the Work track facts of the Project's transcripts over a period; with the Codex threads when `withCodex`. */
   private projectTranscripts(root: string, period: Period, canvas: readonly CanvasSession[], now: number, withCodex: boolean) {
+    const { index } = this.options
     return readProjectTranscripts(
       { root, period, now: iso(now), canvas: canvas.map(({ id, title, hidden }) => ({ id, title, hidden })) },
       {
@@ -468,6 +484,7 @@ export class LedgerService {
         codex: withCodex ? (this.options.codex?.() ?? null) : null,
         ...(this.options.platform ? { platform: this.options.platform } : {}),
         ...(this.options.transcriptCache ? { cache: this.options.transcriptCache } : {}),
+        ...(index ? { claude: (input, platform) => index.projectTranscripts(input, platform) } : {}),
       },
     )
   }
@@ -502,7 +519,11 @@ export class LedgerService {
       read: null,
     }
     if (live) this.runs.delete(summary.file)
-    else this.runs.set(summary.file, entry)
+    else {
+      this.runs.set(summary.file, entry)
+      // The Run is over: what its transcripts' tail kept goes; its read is kept whole with the Run.
+      this.tails.delete(summary.file)
+    }
     return entry
   }
 
@@ -558,7 +579,9 @@ export class LedgerService {
         kept.lines.settle()
         return transcripts
       } catch (error) {
+        // What the tail kept no longer matches a cursor: let go, the next read starts over.
         kept.lines.clear()
+        if (this.tails.get(file) === kept) this.tails.delete(file)
         throw error
       }
     }
