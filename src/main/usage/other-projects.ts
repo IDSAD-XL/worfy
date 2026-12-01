@@ -20,12 +20,14 @@
 //
 // What each file gave is kept in memory by (path, modification time, size) for the life of the app (TranscriptCache), a
 // cache for each Project root, since whether a folder may be the Project's depends on it; the `cwd` of a file is kept
-// only in such a folder. Nothing is written anywhere (ADR-0005, ADR-0092).
+// only in such a folder. A file that only grew is read on from where the last read stopped, and what it gave takes the
+// new responses (TranscriptCache.grow; worfy-polish ticket 192). Nothing is written anywhere (ADR-0005, ADR-0092).
 import { join } from 'node:path'
 import { mergeById, responseOf, type UsageRecord } from '../../shared/usage/response.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/registry'
+import { readNewLines } from '../claude-home/tail'
 import { claudeHome } from '../storage/paths'
-import { AGENT_FILE, fileLines, inParallel, listDir, SESSION_FILE, statOf, TranscriptCache } from '../work-track/transcripts'
+import { AGENT_FILE, inParallel, listDir, SESSION_FILE, statOf, TranscriptCache, wholeFile, type Growing, type Tail } from '../work-track/transcripts'
 import { oneList, responseFields, type Responder } from './transcript-responses'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -45,8 +47,13 @@ export interface OtherProjectsOptions {
   platform?: NodeJS.Platform
   /** What the files gave in earlier passes for this root; the app's own for the root (otherProjectsCache) by default. */
   cache?: TranscriptCache
-  /** Where the lines of a file come from; fileLines by default. */
+  /**
+   * Where the lines of a file come from, read whole at each change (a test's line source); none — the file is read on
+   * from where the last read stopped (`tail`).
+   */
   lines?: (file: string) => AsyncIterable<string>
+  /** The read of a file's lines on from a cursor; readNewLines (src/main/claude-home/tail.ts) by default. */
+  tail?: Tail
   /** Told once for each file or folder that could not be read and was passed over. */
   onUnreadable?: () => void
 }
@@ -75,25 +82,40 @@ interface FileResponses {
 
 const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-async function readResponses(lines: AsyncIterable<string>, who: Responder, wantCwd: boolean): Promise<FileResponses> {
-  let cwd: string | undefined
-  const usage: UsageRecord[] = []
-  for await (const line of lines) {
-    // A line that names no assistant is no response: it is parsed only while a `cwd` is wanted and not known yet.
-    if ((!wantCwd || cwd !== undefined) && !line.includes('"assistant"')) continue
-    let record: unknown
-    try {
-      record = JSON.parse(line)
-    } catch {
-      continue
-    }
-    if (!isJson(record)) continue
-    if (wantCwd && cwd === undefined && typeof record.cwd === 'string' && record.cwd !== '') cwd = record.cwd
-    if (!isJson(record.message)) continue
-    const response = responseOf({ type: record.type, timestamp: record.timestamp, message: responseFields(record.message) }, who)
-    if (response !== null) usage.push(response)
+/** What a file gave as it grows: its responses so far, each once, by id. */
+interface ResponsesState extends FileResponses {
+  byId: Map<string, UsageRecord>
+}
+
+/** A file's responses, the copies of one id merged as mergeById merges them, in file order; its first `cwd` when wanted. */
+function responsesGrowing(who: Responder, wantCwd: boolean): Growing<ResponsesState> {
+  return {
+    start: () => ({ cwd: undefined, usage: [], byId: new Map() }),
+    take: (state, lines) => {
+      for (const line of lines) {
+        // A line that names no assistant is no response: it is parsed only while a `cwd` is wanted and not known yet.
+        if ((!wantCwd || state.cwd !== undefined) && !line.includes('"assistant"')) continue
+        let record: unknown
+        try {
+          record = JSON.parse(line)
+        } catch {
+          continue
+        }
+        if (!isJson(record)) continue
+        if (wantCwd && state.cwd === undefined && typeof record.cwd === 'string' && record.cwd !== '') state.cwd = record.cwd
+        if (!isJson(record.message)) continue
+        const response = responseOf({ type: record.type, timestamp: record.timestamp, message: responseFields(record.message) }, who)
+        if (response === null) continue
+        const seen = response.id === null ? undefined : state.byId.get(response.id)
+        if (seen !== undefined) {
+          mergeById([seen, response])
+          continue
+        }
+        state.usage.push(response)
+        if (response.id !== null) state.byId.set(response.id, response)
+      }
+    },
   }
-  return { cwd, usage: mergeById(usage).records }
 }
 
 /**
@@ -102,7 +124,7 @@ async function readResponses(lines: AsyncIterable<string>, who: Responder, wantC
  */
 export async function readOtherProjectsUsage(input: OtherProjectsInput, options: OtherProjectsOptions = {}): Promise<UsageRecord[]> {
   const cache = options.cache ?? otherProjectsCache(input.root)
-  const lines = options.lines ?? fileLines
+  const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
   const platform = options.platform ?? process.platform
   const since = Date.parse(input.since)
   const projects = join(claudeHome(options.env), 'projects')
@@ -117,7 +139,7 @@ export async function readOtherProjectsUsage(input: OtherProjectsInput, options:
     try {
       const stamp = await statOf(file)
       if (stamp === null || stamp.mtimeMs < since) return null
-      return await cache.get(dir, name, stamp.mtimeMs, stamp.size, () => readResponses(lines(file), who, wantCwd))
+      return await cache.grow(dir, name, stamp, responsesGrowing(who, wantCwd), tail)
     } catch {
       // Its message names the folder: the file is passed over, the error goes nowhere.
       unreadable()

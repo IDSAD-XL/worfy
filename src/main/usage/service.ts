@@ -29,6 +29,11 @@
 //
 // Nothing is written anywhere (ADR-0005, ADR-0092): limits.json and usage.json are read with no set-aside of a file
 // that does not parse, which is the owners' (LimitsTracker, AssistantUsageLedger) to do.
+//
+// The cost of a read (worfy-polish ticket 192): the renderer asks every two minutes, and a read went over gigabytes of
+// transcripts. A read of a scope while the same one goes on waits for it and gets its answer; the readers read a file
+// that only grew on from where they stopped (TranscriptCache.grow), and a live Run's transcripts are tailed as the
+// Flight Recorder tails them (TailLines of src/main/flight-recorder/service.ts).
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { limitsStateSchema, claudeWindowMinutes, type LimitsState } from '../../shared/agent/limits'
@@ -50,7 +55,8 @@ import { periodBounds } from '../../shared/work-track/lanes'
 import { LIMITS_FILE } from '../agent/limits'
 import { USAGE_FILE } from '../assistant/budget/ledger'
 import { listRuns, type RunSummary } from '../autopilot/journal'
-import { readRunTranscripts } from '../flight-recorder/transcripts'
+import { TailLines } from '../flight-recorder/service'
+import { readRunTranscripts, type RunTranscripts, type TranscriptReadOptions, type TranscriptRun } from '../flight-recorder/transcripts'
 import { dataRoot } from '../storage/paths'
 import type { HistoryPart } from '../vendors/history'
 import { journalRunFacts, withWaveParents, type JournalWave } from '../work-track/service'
@@ -155,6 +161,8 @@ interface RunRead extends JournalRead {
 
 /** A Journal read, by its file's size and modification time, with its transcripts once a read needed them. */
 interface KeptRun {
+  /** The Journal's file. */
+  file: string
   size: number
   mtimeMs: number
   journal: JournalRead
@@ -232,6 +240,10 @@ export class LedgerService {
   private readonly live: LiveUsage
   /** The Runs that are over, by Journal file. */
   private readonly runs = new Map<string, KeptRun>()
+  /** The live Runs whose transcripts are tailed, by Journal file: their lines and parses, and the read of them going on. */
+  private readonly tails = new Map<string, { lines: TailLines; busy: Promise<unknown> }>()
+  /** The reads going on, by what they read: a read of the same while one goes on gets its answer. */
+  private readonly pending = new Map<string, Promise<unknown>>()
 
   constructor(private readonly options: LedgerServiceOptions) {
     this.env = options.env ?? process.env
@@ -239,8 +251,30 @@ export class LedgerService {
     this.live = options.live ?? appLiveUsage
   }
 
-  /** The ledger of the Project for the scope, computed now. */
-  async read(projectId: string, scope: LedgerScope): Promise<LedgerView> {
+  /** The ledger of the Project for the scope, computed now; while the same one is being computed, its answer. */
+  read(projectId: string, scope: LedgerScope): Promise<LedgerView> {
+    return this.once(`read\0${projectId}\0${JSON.stringify(scope)}`, () => this.computeRead(projectId, scope))
+  }
+
+  /** What the lines before a cache loss of `session` read (computeCache); while the same is being computed, its answer. */
+  cache(projectId: string, session: string): Promise<LedgerCacheView> {
+    return this.once(`cache\0${projectId}\0${session}`, () => this.computeCache(projectId, session))
+  }
+
+  /** The answer of `compute`, shared by every call with the same key while it goes on. */
+  private once<T>(key: string, compute: () => Promise<T>): Promise<T> {
+    const going = this.pending.get(key)
+    if (going !== undefined) return going as Promise<T>
+    const answer = compute()
+    this.pending.set(key, answer)
+    const done = (): void => {
+      if (this.pending.get(key) === answer) this.pending.delete(key)
+    }
+    answer.then(done, done)
+    return answer
+  }
+
+  private async computeRead(projectId: string, scope: LedgerScope): Promise<LedgerView> {
     const root = this.options.projectRoot(projectId)
     const now = this.now()
     const data = dataRoot(this.env)
@@ -349,7 +383,7 @@ export class LedgerService {
    * latest Session, else of the Project's latest Session. Read from the Project's transcripts since the window start,
    * or over the last week without a window.
    */
-  async cache(projectId: string, session: string): Promise<LedgerCacheView> {
+  private async computeCache(projectId: string, session: string): Promise<LedgerCacheView> {
     const root = this.options.projectRoot(projectId)
     const now = this.now()
     const data = dataRoot(this.env)
@@ -452,6 +486,7 @@ export class LedgerService {
     const live = journal.run.stoppedAt === null && newest === summary.run && journal.epics.some((epic) => this.options.running(projectId, epic))
     const stoppedAt = journal.run.stoppedAt ?? (live ? null : (journal.run.lastSeenAt ?? null))
     const entry: KeptRun = {
+      file: summary.file,
       size: info.size,
       mtimeMs: info.mtimeMs,
       journal: {
@@ -478,9 +513,15 @@ export class LedgerService {
     // A Run of another Vendor is read through its history part: without one its transcripts give nothing here.
     const codex = this.options.codex?.() ?? null
     const claude = (journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
+    // A live Claude Run whose Waves all name their Session is tailed, as the Flight Recorder tails it; a Wave found by its
+    // text would have every transcript of the folder read and kept.
+    const tailed = live && claude && journal.waves.every((wave) => wave.session !== undefined)
+    if (!tailed) this.tails.delete(kept.file)
     const transcripts =
       claude || codex !== null
-        ? await readRunTranscripts(
+        ? await this.runTranscripts(
+            kept.file,
+            tailed,
             { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt, waves: journal.waves, vendor: journal.vendor },
             { env: this.env, ...(codex === null ? {} : { history: () => codex }), ...(this.options.platform ? { platform: this.options.platform } : {}) },
           )
@@ -500,5 +541,29 @@ export class LedgerService {
     }
     kept.read = { ...kept.journal, facts, usage: transcripts.usage }
     return kept.read
+  }
+
+  /**
+   * The transcripts of a Run. Tailed: read on from where the last read of the Run's Journal `file` stopped, each file's
+   * parse kept (TailLines), one read of the Run at a time; a read that fails lets go what was kept. Otherwise read whole.
+   */
+  private runTranscripts(file: string, tailed: boolean, run: TranscriptRun, options: TranscriptReadOptions): Promise<RunTranscripts> {
+    if (!tailed) return readRunTranscripts(run, options)
+    const kept = this.tails.get(file) ?? { lines: new TailLines(), busy: Promise.resolve() }
+    this.tails.set(file, kept)
+    const read = async (): Promise<RunTranscripts> => {
+      kept.lines.begin()
+      try {
+        const transcripts = await readRunTranscripts(run, { ...options, readLines: kept.lines.read, parses: kept.lines.parses })
+        kept.lines.settle()
+        return transcripts
+      } catch (error) {
+        kept.lines.clear()
+        throw error
+      }
+    }
+    const answer = kept.busy.then(read, read)
+    kept.busy = answer.catch(() => undefined)
+    return answer
   }
 }

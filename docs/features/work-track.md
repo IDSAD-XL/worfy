@@ -198,7 +198,8 @@ read-only access is enough.
 and copies nothing for later ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md),
 [ADR-0005](../adr/0005-worfy-own-state-inventory.md), [ADR-0092](../adr/0092-run-history.md)). Only the readers' own
 memory caches outlive a read: the parse of each transcript file, by its path, modification time and size, for the life
-of the app; the answer of GitHub for a minute.
+of the app; the answer of GitHub for a minute. A transcript file that only grew is read on from where the last read
+stopped, and its kept parse takes the new lines; one replaced or cut shorter is parsed again from its start.
 
 **The sources.**
 

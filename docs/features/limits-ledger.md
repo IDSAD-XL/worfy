@@ -185,6 +185,12 @@ modules on the pages they belong to.
 5. `ledger.cache` gives a Session's lines k, the Session's last response and what a new start reads. They ask again after
    each response.
 
+A read costs what the transcripts grew by since the last one, not their size. A transcript file that only grew is read
+on from where the last read stopped, at a whole line, and the kept parse takes the new lines; a file replaced or cut
+shorter is read again from its start. A cold read goes in steps of 256 KB and lets the main process answer the window
+between them. A live run's transcripts are read on the same way, as Run history reads them. A read of a scope asked
+again while it is still being counted, and so `ledger.cache` for one Session, waits for that read and gets its answer.
+
 Run history reads the ledger when a run opens and again when it stops on screen, Work track when the period loads.
 
 #### Tests
@@ -198,7 +204,8 @@ Run history reads the ledger when a run opens and again when it stops on screen,
 | `test/unit/agent-cost.test.ts` | The script's report unchanged, and `--calibrate`. |
 | `test/contract/work-track-transcripts.test.ts`, `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/usage-other-projects.test.ts` | The counts and marks reach the ledger; no text and no other Project's name does. |
 | `test/contract/codex-usage.test.ts` | Codex's live counts and its per-thread history. |
-| `test/contract/usage-service.test.ts` | The scopes, the sources, the calibration, the Limits wait of a run, the channel of the lines. |
+| `test/contract/usage-service.test.ts` | The scopes, the sources, the calibration, the Limits wait of a run, the channel of the lines; two reads of one scope at once share one pass, a live run's transcripts are read on from the last read. |
+| `test/contract/transcript-grow.test.ts` | A transcript that only grew: 1 KB appended reads 1 KB, the parse read on equals a parse from the start at any split point (inside a line or a UTF-8 character), a file replaced or cut shorter is read from its start, two reads at once read a file once, a cold read goes in steps with the event loop turning between them. |
 | `test/contract/sdk-compat.test.ts` | The fields of the SDK's hooks the lines read. |
 | `test/unit/flight-recorder-view.test.tsx`, `test/unit/work-track-panel.test.tsx` | The blocks of Run history and Work track, with and without an estimate, and Codex. |
 | `test/unit/pickers-captions.test.tsx`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/continue-countdown.test.tsx`, `test/unit/claude-cache-hooks.test.ts` | The lines before a cache loss and the hooks behind them. |
