@@ -90,6 +90,7 @@ import { fileURLToPath } from "node:url"
 import { codexAgent, isCodexInput, isHarnessAgent, READ_ONLY_AGENTS } from "./codex-input.mjs"
 import { git as GIT, harnessHome as harnessHomeOf } from "./eval-env.cjs"
 import { gateConfigFile } from "./gate-paths.mjs"
+import { cachedProfile, cachedTree } from "./hook-cache.mjs"
 
 // bin/ of this Harness: the folder above hooks/, found from this script's real file.
 const BIN = path.join(path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)))), "bin")
@@ -1790,7 +1791,9 @@ function marksAndFields() {
 }
 
 // The profile of the project a folder is in (bin/profile -C <folder> --json), read once per folder: null — no project
-// (exit 3) or no bin/profile; {profile: null, unread} — it could not be read.
+// (exit 3) or no bin/profile; {profile: null, unread} — it could not be read. Between calls the answer is kept by
+// hook-cache.mjs, as long as none of the files it was computed from (the registry, the profile files, the folder's git)
+// changed; a failure or a timeout is never kept, so it is asked again.
 const profileAt = new Map()
 function projectProfile(dir, left = section4Left) {
     if (profileAt.has(dir)) return profileAt.get(dir)
@@ -1798,7 +1801,13 @@ function projectProfile(dir, left = section4Left) {
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at)
     let read = null
     if (fs.existsSync(PROFILE)) {
-        const r = spawnSync(process.execPath, [PROFILE, "-C", at, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: left(), windowsHide: true })
+        const r = cachedProfile(
+            PROFILE,
+            at,
+            () => spawnSync(process.execPath, [PROFILE, "-C", at, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: left(), windowsHide: true }),
+            process.env,
+            cwdOf()
+        )
         if (r.status === 3) read = null
         else if (r.error || r.status !== 0) read = { profile: null, unread: r.error ? `${r.error.code || r.error.message}` : `exit ${r.status}: ${firstLine(r.stderr)}` }
         else
@@ -1855,22 +1864,30 @@ function kernelPath(dir, p) {
 const HAS_PARENT = /(^|[\\/])\.\.([\\/]|$)/
 
 // The work tree a folder is in and the branch checked out there: {top, branch}, or null outside git (or no answer).
+// Between calls the answer is kept by hook-cache.mjs while the folder's git files (the .git entries above it, HEAD, the
+// config, a rebase's head-name) stay the same; git that did not answer is asked again on the next call.
 const treeOfDir = new Map()
 function treeOf(dir) {
     if (treeOfDir.has(dir)) return treeOfDir.get(dir)
-    const r = spawnSync(GIT, ["-C", dir, "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"], { encoding: "utf8", timeout: section4Left(), windowsHide: true })
-    const lines = r.status === 0 ? r.stdout.trim().split("\n") : []
-    let tree = null
-    if (lines.length === 2) {
-        tree = { top: lines[0].trim(), branch: lines[1].trim() }
-        try {
-            tree.top = fs.realpathSync.native(tree.top)
-        } catch {}
-        // HEAD is detached during a rebase too: the branch being rebased is the branch (git keeps its name in
-        // rebase-merge/head-name, or rebase-apply/head-name for the apply backend); a detached HEAD with neither is a
-        // review tree
-        if (tree.branch === "HEAD") tree.branch = rebasedBranch(dir) || "HEAD"
-    }
+    const tree = cachedTree(
+        dir,
+        () => {
+            const r = spawnSync(GIT, ["-C", dir, "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"], { encoding: "utf8", timeout: section4Left(), windowsHide: true })
+            const lines = r.status === 0 ? r.stdout.trim().split("\n") : []
+            if (lines.length !== 2) return r.error || r.signal || (r.status !== 0 && r.status !== 128) ? null : { tree: null }
+            const found = { top: lines[0].trim(), branch: lines[1].trim() }
+            try {
+                found.top = fs.realpathSync.native(found.top)
+            } catch {}
+            // HEAD is detached during a rebase too: the branch being rebased is the branch (git keeps its name in
+            // rebase-merge/head-name, or rebase-apply/head-name for the apply backend); a detached HEAD with neither is a
+            // review tree
+            if (found.branch === "HEAD") found.branch = rebasedBranch(dir) || "HEAD"
+            return { tree: found }
+        },
+        process.env,
+        cwdOf()
+    )
     treeOfDir.set(dir, tree)
     return tree
 }

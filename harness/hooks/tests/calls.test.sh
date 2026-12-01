@@ -181,7 +181,21 @@ for i in $(seq 1 25); do bash_call s10 "" "echo $i" ""; done
 [ "$(lines "$C/s10.jsonl")" = 20 ] && ok "the call log keeps the last 20 calls" || bad "s10 has $(lines "$C/s10.jsonl") lines"
 [ "$quiet" = 1 ] && ok "no output there either" || bad "a call exited non-zero or printed"
 
-# --- 6. Clean-up: logs older than 7 days go, loops.jsonl stays and keeps its last 2000 lines ----------------
+# --- 6. Clean-up: at most once an hour, logs older than 7 days go, loops.jsonl stays and keeps its last 2000 lines
+age() { node -e 'const t = (Date.now() - Number(process.argv[2]) * 86400000) / 1000; require("fs").utimesSync(process.argv[1], t, t)' -- "$1" "$2"; }
+# The first clean-up ran with the first call above and left its time in .swept: within the hour no new log, of a
+# new Session or a new Subagent, reads the folder again.
+[ -e "$C/.swept" ] && ok "the first call cleaned up and left the time of it in calls/.swept" || bad "no calls/.swept: $(ls -A "$C")"
+printf '{}\n' >"$C/stale-in-hour.jsonl"
+age "$C/stale-in-hour.jsonl" 8
+age "$C/.swept" 0.04   # about 58 minutes ago
+bash_call s-new-1 "" "ls" ""
+bash_call s-new-2 agent-new "ls" ""
+[ -e "$C/stale-in-hour.jsonl" ] && ok "within the hour two new logs (a Session, a Subagent) clean nothing up: a log of 8 days stays" || bad "a clean-up ran within the hour"
+age "$C/.swept" 0.05   # 72 minutes ago
+bash_call s-new-1 "" "ls" ""
+[ ! -e "$C/stale-in-hour.jsonl" ] && ok "after the hour the next call, of an owner already known, cleans up" || bad "no clean-up after the hour: $(ls "$C")"
+age "$C/.swept" 0.05
 old="$C/old-session.jsonl"
 printf '{"t":"2020-01-01T00:00:00.000Z","tool":"Bash","in":"x","out":"ok","fail":false}\n' >"$old"
 touch -t 202001010000 "$old" "$L"
@@ -190,13 +204,12 @@ printf '{"t":"2020-01-01T00:00:00.000Z","tool":"Bash","in":"x","out":"ok","fail"
 # Ages around the 7 days: a log of 8 days goes, one of 6 days stays; a leftover temporary file of an old write
 # goes; a file of another kind stays, however old.
 for name in eight-days.jsonl six-days.jsonl old-write.jsonl.123.tmp x.txt; do printf '{}\n' >"$C/$name"; done
-age() { node -e 'const t = (Date.now() - Number(process.argv[2]) * 86400000) / 1000; require("fs").utimesSync(process.argv[1], t, t)' -- "$1" "$2"; }
 age "$C/eight-days.jsonl" 8
 age "$C/six-days.jsonl" 6
 age "$C/old-write.jsonl.123.tmp" 8
 age "$C/x.txt" 30
 bash_call s11 "" "ls" ""
-[ ! -e "$old" ] && [ -e "$fresh" ] && [ -e "$L" ] && ok "a new log removes logs older than 7 days, keeps a newer one and loops.jsonl" || bad "clean-up: $(ls "$C")"
+[ ! -e "$old" ] && [ -e "$fresh" ] && [ -e "$L" ] && ok "a clean-up removes logs older than 7 days, keeps a newer one and loops.jsonl" || bad "clean-up: $(ls "$C")"
 [ ! -e "$C/eight-days.jsonl" ] && [ -e "$C/six-days.jsonl" ] && ok "the limit is 7 days: a log of 8 days goes, one of 6 days stays" || bad "7 days: $(ls "$C")"
 [ ! -e "$C/old-write.jsonl.123.tmp" ] && [ -e "$C/x.txt" ] && ok "an old temporary file of a write goes; an old file of another kind stays" || bad "kinds: $(ls "$C")"
 node -e '
@@ -230,6 +243,32 @@ read -r rc ms out <<<"$(cd "$W" && timed closed)"
 [ "$rc" = 0 ] && [ "$ms" -lt 1500 ] && [ "$out" = '""' ] && ok "a closed stdin: exit 0, empty stdout, done in ${ms} ms (under 1.5 s, not the 2 s wait)" || bad "closed stdin: exit $rc in $ms ms, stdout $out"
 read -r rc ms out <<<"$(cd "$W" && timed open)"
 [ "$rc" = 0 ] && [ "$ms" -ge 1900 ] && [ "$ms" -lt 4500 ] && [ "$out" = '""' ] && ok "an open pipe that sends nothing: the hook ends by itself after its 2 s wait (${ms} ms), exit 0, empty stdout" || bad "silent pipe: exit $rc in $ms ms, stdout $out"
+
+# --- 8. The matchers of hooks.json: Read, Grep and Glob start no hook of the Harness ------------------------------
+# The guard already left them out; now calls.mjs does too. A matcher is read as
+# Claude Code and Codex read it (test/fixtures/codex-app-server/hook-runner.mjs, matcherOf): none or "*" is every tool,
+# letters, digits, _ and | an exact list, anything else a regular expression. The regex has no lookahead: the regex
+# crate of Codex has none, and a matcher it cannot compile skips the group there.
+matched="$(node -e '
+    const hooks = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).hooks
+    const match = (m, name) => m === undefined || m === "" || m === "*" ? true : /^[A-Za-z0-9_|]+$/.test(m) ? m.split("|").includes(name) : new RegExp(m).test(name)
+    const lookahead = (m) => typeof m === "string" && /\(\?[=!<]/.test(m)
+    const out = []
+    for (const name of process.argv.slice(2)) {
+        const run = []
+        for (const event of ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest"])
+            for (const g of hooks[event] || []) {
+                if (lookahead(g.matcher)) run.push("lookahead:" + g.matcher)
+                if (match(g.matcher, name)) for (const h of g.hooks) run.push(`${event}:${h.command.replace(/.*\//, "").replace(/"$/, "")}`)
+            }
+        out.push(`${name}=${run.join(",")}`)
+    }
+    console.log(out.join(" "))
+' -- "$HOOKS/hooks.json" Read Grep Glob Bash Edit Write Agent WebFetch mcp__plugin_worfy_qmd__query apply_patch)"
+[[ "$matched" == "Read= Grep= Glob= "* ]] && ok "Read, Grep and Glob match no PreToolUse, PostToolUse, PostToolUseFailure or PermissionRequest hook" \
+    || bad "a hook runs on Read, Grep or Glob: $matched"
+want="Bash=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Edit=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Write=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Agent=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs WebFetch=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs mcp__plugin_worfy_qmd__query=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs apply_patch=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs"
+[ "$matched" = "Read= Grep= Glob= $want" ] && ok "every other tool, MCP tools included, still runs calls.mjs; the guard keeps its matcher" || bad "matchers: $matched"
 
 echo
 echo "passed: $pass, failed: $fail"

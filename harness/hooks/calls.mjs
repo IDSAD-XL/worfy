@@ -4,7 +4,7 @@
 // would-hint on the 3rd repeat, would-deny on the 4th, once per pattern and owner. bin/loop-log reads them.
 //
 // The agent gets nothing: the hook prints nothing on stdout, always exits 0, and swallows any error of
-// reading or writing. It runs on every tool call of every agent, so it starts no process, and the state
+// reading or writing. It runs on every tool call of every agent but Read, Grep and Glob, so it starts no process, and the state
 // folder is that of the gate (gate-paths.mjs: CLAUDE_GATE_STATE, else <Harness home>/gate/state).
 //
 // The owner of a log is the Session (session_id), and for a Subagent the Session and its agent_id: Claude
@@ -21,8 +21,11 @@
 // NotebookEdit, apply_patch) as its files with the hash of their content after it. Paths are hashed too;
 // only loops.jsonl keeps the start of a command (200 characters), on this machine.
 //
-// Files: owner logs older than 7 days are removed when a new owner's log is written; loops.jsonl, which
-// the measurement two weeks later reads, is kept, at its last 2000 lines.
+// Files: owner logs older than 7 days are removed at most once an hour, by the time of the .swept file in
+// calls/ (before, every new log of a Session or a Subagent read the whole folder);
+// loops.jsonl, which the measurement two weeks later reads, is kept, at its last 2000 lines.
+// The matcher of hooks.json leaves Read, Grep and Glob out (a decision of the owner): no process
+// starts for them, so the log does not see their repeats.
 // Tests: harness/hooks/tests/calls.test.sh; Codex inputs in test/contract/harness-codex-hooks.test.ts;
 // the patterns in test/unit/loop-patterns.test.ts.
 
@@ -35,6 +38,8 @@ import { readStdin } from "./hook-stdin.mjs"
 import { isCiWait, levelOf, MAX_CALLS, repeats } from "./loop-patterns.mjs"
 
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
+const SWEEP_EVERY_MS = 60 * 60 * 1000
+const SWEPT = ".swept"
 const MAX_LOOPS = 2000
 const HEAD = 200
 /** The longest the hook waits for the first byte of its input: well inside the 5 s hooks.json gives it. */
@@ -149,9 +154,15 @@ function replace(file, text) {
     }
 }
 
-// Removes the owner logs of `dir` older than 7 days; loops.jsonl stays.
+// Removes the owner logs of `dir` older than 7 days, at most once an hour (the time of the .swept file);
+// loops.jsonl stays.
 function sweep(dir) {
     const now = Date.now()
+    const marker = path.join(dir, SWEPT)
+    try {
+        if (now - fs.statSync(marker).mtimeMs < SWEEP_EVERY_MS) return
+    } catch {}
+    fs.writeFileSync(marker, "")
     for (const name of fs.readdirSync(dir)) {
         if (name === LOOPS || !/\.(jsonl|tmp)$/.test(name)) continue
         const file = path.join(dir, name)
@@ -178,7 +189,6 @@ function main(input) {
     const dir = path.join(gateStateDir(process.env, str(payload.cwd) || undefined), "calls")
     fs.mkdirSync(dir, { recursive: true })
     const log = path.join(dir, `${owner}.jsonl`)
-    const known = fs.existsSync(log)
 
     const calls = []
     for (const line of readLines(log)) {
@@ -189,7 +199,7 @@ function main(input) {
     calls.push(call.record)
     const kept = calls.slice(-MAX_CALLS)
     replace(log, `${kept.map((c) => JSON.stringify(c)).join("\n")}\n`)
-    if (!known) sweep(dir)
+    sweep(dir)
 
     const found = repeats(kept)
         .map(({ pattern, count }) => ({ pattern, level: levelOf(count) }))

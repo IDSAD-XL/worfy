@@ -804,7 +804,9 @@ for (const l of out) process.stdout.write(l + "\n")' "$HJ" "$1" 2>/dev/null
 if [ "$(hj valid)" = ok ]; then ok "hooks.json is valid JSON with .hooks"; else bad "hooks.json missing or invalid"; fi
 
 # The hooks of ~/.claude/settings.json:5-109, plus the five inject-rules entries; qmd-refresh came
-# with the qmd server of the plugin. Codex runs the same file (README.md, "On Codex"): SubagentStop,
+# with the qmd server of the plugin, and now stop.mjs starts it (at most once in 300 s), so it
+# has no line of its own; calls.mjs has the matcher NOT_READS, every tool name but Read, Grep and Glob, written without
+# a lookahead (hooks/tests/calls.test.sh, section 8). Codex runs the same file (README.md, "On Codex"): SubagentStop,
 # the 900 s of stop.mjs (it runs the gate on Codex) and apply_patch in the guard's matcher are for it;
 # under Claude Code stop.mjs does nothing on SubagentStop and no tool is called apply_patch. No WorktreeCreate: hooks/worktree-create.sh stays unregistered until
 # a project with a worktree.root outside the repository is connected (decided 2026-10-09). Every Node script runs as an explicit
@@ -815,6 +817,7 @@ if [ "$(hj valid)" = ok ]; then ok "hooks.json is valid JSON with .hooks"; else 
 # One line per hook: event|matcher|command|timeout.
 R='"${CLAUDE_PLUGIN_ROOT}'
 N='node "${CLAUDE_PLUGIN_ROOT}'
+NOT_READS='^(?:.{0,3}|.{5,}|[^GR]...|R[^e]..|Re[^a].|Rea[^d]|G[^lr]..|Gr[^e].|Gre[^p]|Gl[^o].|Glo[^b])$'
 # Read outside $(…): macOS bash 3.2 cannot parse a here-document with an odd number of quotes
 # inside a command substitution.
 IFS= read -r -d '' hooks_expected <<EOF
@@ -834,11 +837,10 @@ TeammateIdle||$R/hooks/gate.sh" fast|900
 Stop||$N/hooks/stop.mjs"|900
 SubagentStop||$N/hooks/stop.mjs"|900
 Stop||$N/bin/worktree-lock" beat|5
-Stop||$N/bin/qmd-refresh" --quiet|15
 SessionEnd||$N/bin/worktree-lock" release|5
 PreToolUse|Bash|Monitor|apply_patch|Edit|Write|MultiEdit|NotebookEdit|EnterWorktree|$N/hooks/guard.mjs"|30
-PostToolUse||$N/hooks/calls.mjs"|5
-PostToolUseFailure||$N/hooks/calls.mjs"|5
+PostToolUse|$NOT_READS|$N/hooks/calls.mjs"|5
+PostToolUseFailure|$NOT_READS|$N/hooks/calls.mjs"|5
 EOF
 expected="$(printf '%s' "$hooks_expected" | sort)"
 actual="$(hj hooks | sort)"
@@ -860,7 +862,9 @@ while IFS= read -r cmd; do
             esac ;;
     esac
 done < <(hj commands)
-if grep -q 'bin/qmd-refresh' "$HJ" 2>/dev/null; then ok "hooks.json: Stop runs bin/qmd-refresh"; else bad "hooks.json: no bin/qmd-refresh hook"; fi
+if grep -qF '"bin", "qmd-refresh"' "$HOOKS/stop.mjs" 2>/dev/null && grep -qF 'spawnSync(process.execPath, [bin, "--quiet"]' "$HOOKS/stop.mjs"; then
+    ok "stop.mjs (the Stop hook) starts bin/qmd-refresh --quiet through node"
+else bad "stop.mjs does not start bin/qmd-refresh --quiet through node"; fi
 # No hook runs a zsh script directly: Windows has no zsh, and Claude Code shows such a hook's exit 127
 # as "Stop hook error occurred" on every turn. A command either starts with
 # `node ` or names a script whose #! line is sh or bash.
@@ -1073,21 +1077,23 @@ else {
 EOF
 cat >"$T/es-fake.js" <<'EOF'
 const mode = process.env.FAKE_ES || ""
-const arg = process.argv[2]
+// The hook asks one run: epic-status --json --with-lines [<epic>].
+const args = process.argv.slice(2)
+const epic = args[0] === "--json" && args[1] === "--with-lines" ? args[2] : "not asked as the hook asks"
 // FAKE_CRLF: line ends as a Windows program may print them.
 if (process.env.FAKE_CRLF) { const write = process.stdout.write.bind(process.stdout); process.stdout.write = (s) => write(String(s).replace(/\n/g, "\r\n")) }
 if (mode === "fail") { process.stderr.write("epic-status: cannot read a ticket\n"); process.exit(1) }
 if (mode === "hang") { require("fs").appendFileSync(process.env.FAKE_PID, process.pid + "\n"); setInterval(() => {}, 1000) }
+else if (epic === "not asked as the hook asks") { process.stderr.write(`epic-status: unexpected arguments ${args.join(" ")}\n`); process.exit(2) }
 else if (mode === "long") {
-    const lines = ["main:", ...["e2", "e3", "e4", "e5", "e6"].map((e) => `/implement · ${e} 0/1 · next ` + "x".repeat(500))]
-    process.stdout.write(arg === "--json" ? JSON.stringify({ ref: "main", tickets: [] }) : lines.join("\n") + "\n")
+    const lines = ["e2", "e3", "e4", "e5", "e6"].map((e) => `/implement · ${e} 0/1 · next ` + "x".repeat(500))
+    process.stdout.write(JSON.stringify({ ref: "main", tickets: [], lines, own: null }) + "\n")
 } else {
-    const lines = ["e7/05:", "closed · e1 2/2", "/implement · e2 1/3 · next two · blocked", "/implement · e3 0/1 · next three",
-        "/implement · e4 1/2 · next four", "/implement · e5 0/2 · next five", "/implement · e6 0/2 · next six", "/implement · e7 0/2 · next seven", ""]
+    const lines = ["closed · e1 2/2", "/implement · e2 1/3 · next two · blocked", "/implement · e3 0/1 · next three",
+        "/implement · e4 1/2 · next four", "/implement · e5 0/2 · next five", "/implement · e6 0/2 · next six", "/implement · e7 0/2 · next seven"]
     const tickets = mode === "none" ? [] : [{ epic: "e3", num: 1, state: "work" }, { epic: "e5", num: 2, state: "done" }, { epic: "e2", num: 1, state: "blocked" }]
-    if (arg === "--json") process.stdout.write(JSON.stringify({ ref: "e7/05", tickets }))
-    else if (arg === "e7") process.stdout.write("/implement · e7 0/2 · e7/05 · next seven\n")
-    else process.stdout.write(lines.join("\n"))
+    const own = epic === "e7" ? "/implement · e7 0/2 · e7/05 · next seven" : null
+    process.stdout.write(JSON.stringify({ ref: "e7/05", tickets, lines, own }) + "\n")
 }
 EOF
 # A repository whose local branches, newest commit first, are e7/05 (checked out), e5/02 (its ticket done),
@@ -1104,7 +1110,9 @@ mkdir -p "$REPO"
         [ "$b" = e7/05 ] || git checkout -q main
     done
 ) >"$T/repo.log" 2>&1 && ok "stage-lines: the branch fixture is built" || bad "stage-lines: branch fixture: $(tail -n 3 "$T/repo.log" | tr '\n' ' ')"
-FAKES=(CLAUDE_PROFILE_BIN="$T/profile-fake.js" CLAUDE_EPIC_STATUS_BIN="$T/es-fake.js")
+# The stand-in profile answers by FAKE_PROFILE, which no file holds: the hook cache (hook-cache.mjs, keyed by files) is
+# off for it, so each run asks it.
+FAKES=(CLAUDE_PROFILE_BIN="$T/profile-fake.js" CLAUDE_EPIC_STATUS_BIN="$T/es-fake.js" CLAUDE_HOOK_CACHE=off)
 epics() { ctx | sed 1d | sed 's/^[^·]* · \([^ ]*\) .*/\1/' | tr '\n' ' '; }
 
 stage "$REPO" "${FAKES[@]}"
@@ -1154,7 +1162,7 @@ done < <(ctx | sed 1d)
     && ok "stage-lines: a line over 300 characters is cut to 300 with …; five long Epics give three lines, $total characters in all" \
     || bad "stage-lines: long lines: $(ctx | sed 1d | grep -c '') lines, $total characters (want $want)"
 mkdir -p "$T/plain/.scratch/x/issues" && printf '# 01 — a\n\nStatus: open\n' >"$T/plain/.scratch/x/issues/01-a.md"
-stage "$T/plain" CLAUDE_PROFILE_BIN="$T/profile-fake.js" FAKE_PROFILE=no-tickets
+stage "$T/plain" CLAUDE_PROFILE_BIN="$T/profile-fake.js" FAKE_PROFILE=no-tickets CLAUDE_HOOK_CACHE=off
 [ "$rc" -eq 0 ] && [ ! -s "$T/out" ] && [ ! -s "$T/err" ] && ok "stage-lines: a profile without tickets.path gets nothing, even with a .scratch folder; no stderr" \
     || bad "stage-lines: no tickets.path: exit $rc, out '$(cat "$T/out")', err '$(cat "$T/err")'"
 stage "$REPO" "${FAKES[@]}" FAKE_PROFILE=fail

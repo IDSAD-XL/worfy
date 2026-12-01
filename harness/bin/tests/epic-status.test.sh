@@ -250,6 +250,28 @@ run --ref main
 fails "--ref without --json -> exit 2" 2 "--ref only together with --json"
 run --json --ref
 fails "--ref without a value -> exit 2" 2 "--ref without a value"
+# --json --with-lines [epic]: in one run, the slice of --json, the lines of the bare run and the line of `<epic>`
+# (hooks/stage-lines.mjs hands them to each prompt).
+run --root "$S"; bare="${out#main:$'\n'}"   # the bare run: a line "<branch>:", then a line per epic
+run --root "$S" fin; own="$out"
+run --json --root "$S"; slice="$out"
+run --json --with-lines --root "$S" fin
+[ "$rc" = 0 ] && [ "$(printf '%s' "$out" | jq -r '.lines | join("\n")')" = "$bare" ] \
+    && ok "--with-lines: \"lines\" are the lines of the bare run, without its branch line" || bad "--with-lines: lines (exit $rc): ${out:0:300}"
+[ "$(printf '%s' "$out" | jq -r '.own')" = "$own" ] && ok "--with-lines fin: \"own\" is the line of \`epic-status fin\`" \
+    || bad "--with-lines: own is $(printf '%s' "$out" | jq -c '.own'), want $own"
+[ "$(printf '%s' "$out" | jq -c 'del(.lines, .own)')" = "$(printf '%s' "$slice" | jq -c .)" ] \
+    && ok "--with-lines: the rest is the slice of --json" || bad "--with-lines: the slice differs"
+run --json --with-lines --root "$S"
+[ "$rc" = 0 ] && [ "$(printf '%s' "$out" | jq -c '.own')" = null ] && ok "--with-lines without an epic: \"own\" is null" \
+    || bad "--with-lines without an epic: exit $rc, own $(printf '%s' "$out" | jq -c '.own')"
+run --json --with-lines --root "$S" nope
+[ "$rc" = 0 ] && [ "$(printf '%s' "$out" | jq -c '.own')" = null ] && ok "--with-lines with no such epic: \"own\" is null, exit 0" \
+    || bad "--with-lines nope: exit $rc, own $(printf '%s' "$out" | jq -c '.own')"
+run --with-lines --root "$S"
+fails "--with-lines without --json -> exit 2" 2 "--with-lines only together with --json"
+run --json --with-lines --ref main
+fails "--with-lines with --ref -> exit 2" 2 "--with-lines only together with --json"
 run --root
 fails "--root without a value -> exit 2" 2 "--root without a value"
 run --root ""

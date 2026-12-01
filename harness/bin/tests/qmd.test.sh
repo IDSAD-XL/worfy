@@ -775,8 +775,10 @@ done
 # The old tool prefix is spelled in two halves, so this file does not match itself.
 grep -rn 'mcp__''qmd__' "$PLUGIN" >/dev/null; rc=$?
 [ "$rc" -eq 1 ] && ok "no old qmd tool names (mcp__ + qmd__) left in the plugin (grep exit 1)" || bad "old qmd tool names in the plugin: grep exit $rc"
-node -e 'process.exit(require(process.argv[1]).hooks.Stop.flatMap((h) => h.hooks.map((c) => c.command)).includes(process.argv[2]) ? 0 : 1)' "$PLUGIN/hooks/hooks.json" 'node "${CLAUDE_PLUGIN_ROOT}/bin/qmd-refresh" --quiet' \
-    && ok "hooks.json: Stop runs node bin/qmd-refresh --quiet" || bad "hooks.json: no Stop hook bin/qmd-refresh --quiet"
+# The Stop hook stop.mjs starts it, at most once in 300 s (hooks/tests/session-hooks.test.sh).
+node -e 'process.exit(require(process.argv[1]).hooks.Stop.flatMap((h) => h.hooks.map((c) => c.command)).includes(process.argv[2]) ? 0 : 1)' "$PLUGIN/hooks/hooks.json" 'node "${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs"' \
+    && grep -qF 'spawnSync(process.execPath, [bin, "--quiet"]' "$PLUGIN/hooks/stop.mjs" && grep -qF '"bin", "qmd-refresh"' "$PLUGIN/hooks/stop.mjs" \
+    && ok "hooks.json: Stop runs stop.mjs, which starts node bin/qmd-refresh --quiet" || bad "the Stop hook does not start bin/qmd-refresh --quiet through node"
 for s in qmd-mcp qmd-refresh qmd-sync-main; do
     [ "$(head -n 1 "$PLUGIN/bin/$s")" = '#!/usr/bin/env node' ] && ok "bin/$s starts with #!/usr/bin/env node" || bad "bin/$s: $(head -n 1 "$PLUGIN/bin/$s")"
 done

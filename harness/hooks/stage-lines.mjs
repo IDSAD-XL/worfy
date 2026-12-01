@@ -29,17 +29,23 @@
 // A broken hook must not hold the prompt back: every failure — stdin that is not JSON, a `cwd` that is not a
 // directory, bin/profile failing
 // (other than exit 3, a directory of no registered project) or epic-status failing, or either running past
-// STEP_MS (then it is killed) — is one line on stderr and exit 0. Nothing is written anywhere.
+// STEP_MS (then it is killed) — is one line on stderr and exit 0. Nothing is written but the profile's entry in the
+// hook cache (hook-cache.mjs, in the gate state folder).
+//
+// One prompt costs one epic-status (`--json --with-lines [<epic>]`: the lines, the ticket states and the branch's own
+// line at once), two git and, only when the cache misses, one bin/profile.
 //
 // For tests: CLAUDE_HOOK_STDIN_WAIT_MS shortens the wait for the input (hook-stdin.mjs);
 // CLAUDE_PROFILE_BIN replaces bin/profile, CLAUDE_EPIC_STATUS_BIN replaces bin/epic-status, and
-// CLAUDE_STAGE_STEP_MS shortens STEP_MS. Tests: hooks/tests/rules-hooks.test.sh, section 9.
+// CLAUDE_STAGE_STEP_MS shortens STEP_MS. Tests: hooks/tests/rules-hooks.test.sh, section 9, and
+// hooks/tests/session-hooks.test.sh (one epic-status, the same lines, the cache).
 
 import { spawn } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { git as GIT } from "./eval-env.cjs"
+import { cachedProfileAsync } from "./hook-cache.mjs"
 import { FIRST_BYTE_MS, firstByteWait, readStdin } from "./hook-stdin.mjs"
 
 const MAX_LINES = 3
@@ -175,12 +181,24 @@ async function main() {
     const cwd = typeof hook?.cwd === "string" ? hook.cwd : process.cwd()
 
     const bin = path.join(path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)))), "bin")
-    const profile = await node(process.env.CLAUDE_PROFILE_BIN || path.join(bin, "profile"), ["-C", cwd, "--json"], cwd)
-    if (profile.code === NOT_REGISTERED) return
-    if (profile.code !== 0) throw new Quiet(`bin/profile ${why(profile)}`)
+    // The profile is kept between prompts by hook-cache.mjs, the cache of the guard, while the registry, the profile
+    // files and the folder's git stay the same.
+    const profileBin = process.env.CLAUDE_PROFILE_BIN || path.join(bin, "profile")
+    const answer = await cachedProfileAsync(
+        profileBin,
+        cwd,
+        async () => {
+            const r = await node(profileBin, ["-C", cwd, "--json"], cwd)
+            return r.code === null ? { status: null, stdout: "", failed: r } : { status: r.code, stdout: r.out }
+        },
+        process.env,
+        cwd,
+    )
+    if (answer.status === NOT_REGISTERED) return
+    if (answer.status !== 0) throw new Quiet(`bin/profile ${answer.failed ? why(answer.failed) : `exit ${answer.status}`}`)
     let tickets
     try {
-        tickets = JSON.parse(profile.out)?.tickets
+        tickets = JSON.parse(answer.stdout)?.tickets
     } catch {
         throw new Quiet("bin/profile --json printed no JSON")
     }
@@ -194,28 +212,27 @@ async function main() {
     const current = head.code === 0 ? form(head.out.trim()) : null
     const branches = refs.code === 0 ? refs.out.split("\n").map((name) => form(name.trim())).filter(Boolean) : []
 
-    // The lines, the ticket states and the current branch's own line at once: one after the other they cost
-    // a second on a large project.
+    // The lines, the ticket states and the current branch's own line in one run (epic-status --json --with-lines
+    // <epic>): three runs cost three processes of node on every prompt.
     const epicStatus = process.env.CLAUDE_EPIC_STATUS_BIN || path.join(bin, "epic-status")
-    const [bare, raw, own] = await Promise.all([
-        node(epicStatus, [], cwd),
-        node(epicStatus, ["--json"], cwd),
-        current ? node(epicStatus, [current.epic], cwd) : Promise.resolve(null),
-    ])
-    if (bare.code !== 0) throw new Quiet(`bin/epic-status ${why(bare)}`)
+    const status = await node(epicStatus, ["--json", "--with-lines", ...(current ? [current.epic] : [])], cwd)
+    if (status.code !== 0) throw new Quiet(`bin/epic-status ${why(status)}`)
+    let parsed
+    try {
+        parsed = JSON.parse(status.out)
+    } catch {
+        throw new Quiet("bin/epic-status --json printed no JSON")
+    }
     const lines = new Map()
-    for (const line of bare.out.split("\n")) {
+    for (const raw of Array.isArray(parsed?.lines) ? parsed.lines : []) {
+        const line = typeof raw === "string" ? raw.replace(/[\r\n]+/g, " ").trimEnd() : ""
         const epic = line.includes(" · ") ? epicOf(line) : ""
-        if (epic && !lines.has(epic)) lines.set(epic, line.trimEnd())
+        if (epic && !lines.has(epic)) lines.set(epic, line)
     }
     if (lines.size === 0) return
-    const ownLine = own?.code === 0 ? own.out.split("\n").find((l) => epicOf(l) === current.epic) : undefined
+    const ownLine = typeof parsed.own === "string" && current && epicOf(parsed.own) === current.epic ? parsed.own : undefined
     if (ownLine) lines.set(current.epic, ownLine.trimEnd())
-    let all = []
-    try {
-        const parsed = raw.code === 0 ? JSON.parse(raw.out) : null
-        if (Array.isArray(parsed?.tickets)) all = parsed.tickets
-    } catch {}
+    const all = Array.isArray(parsed.tickets) ? parsed.tickets : []
 
     const cut = (s) => ([...s].length > MAX_LINE ? `${[...s].slice(0, MAX_LINE - 1).join("")}…` : s)
     const chosen = inPlay({ lines, tickets: all, current, branches }).slice(0, MAX_LINES)

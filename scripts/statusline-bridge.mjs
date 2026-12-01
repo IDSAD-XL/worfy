@@ -26,7 +26,7 @@
 // line: any error of the Limits part is ignored.
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
-import { existsSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
 import process from 'node:process'
@@ -85,11 +85,22 @@ export function rateLimitsOf(input) {
   }
 }
 
+/** The least time between two writes of the Limits file of a folder (worfy-perf ticket 12). */
+export const WRITE_EVERY_MS = 5_000
+
 /**
  * Writes `limits` into each folder that exists, beside the target and renamed over it, so worfy never
- * reads half a file. Returns how many folders got it.
+ * reads half a file. A folder whose file already holds the same text is left alone, and so is one whose
+ * file was written less than WRITE_EVERY_MS before `now`: Claude Code updates the status line up to
+ * about three times a second while it streams, and each write woke worfy's watcher of the file
+ * (worfy-perf ticket 12). Returns how many folders hold the Limits as they are handled: written, the
+ * same already, or written a moment ago.
+ * shortcut: a change that comes within 5 s of the last write waits for the next update of the status
+ * line, which may come only with the next turn; the Limits move by whole percents in minutes, so worfy
+ * shows them at most one turn late. Redo when worfy needs them to the second (a small process that
+ * outlives the status line command, or worfy reading the transcript instead).
  */
-export function writeLimits(folders, limits) {
+export function writeLimits(folders, limits, now = Date.now()) {
   let written = 0
   for (const folder of folders) {
     try {
@@ -97,10 +108,20 @@ export function writeLimits(folders, limits) {
     } catch {
       continue
     }
+    const target = join(folder, LIMITS_FILE)
+    try {
+      const current = statSync(target)
+      if (current.isFile() && (readFileSync(target, 'utf8') === `${limits}\n` || now - current.mtimeMs < WRITE_EVERY_MS)) {
+        written += 1
+        continue
+      }
+    } catch {
+      // No file yet: write it.
+    }
     const tmp = join(folder, `.${LIMITS_FILE}.${process.pid}`)
     try {
       writeFileSync(tmp, `${limits}\n`)
-      renameSync(tmp, join(folder, LIMITS_FILE))
+      renameSync(tmp, target)
       written += 1
     } catch {
       // unlinkSync, not rmSync: under the Node of Electron 44 on Windows rmSync refuses a
@@ -171,8 +192,9 @@ export function runCommand(command, input, timeoutMs = COMMAND_TIMEOUT_MS) {
 
 /**
  * The first argument of the entry statusline-bridge.sh: write the Limits and nothing else, print
- * `written` when a file was written and exit 2 when none was, so the entry falls back to jq also
- * for a `node` that exits 0 without running this script.
+ * `written` when a folder holds them (written now, the same already, or written less than 5 s ago:
+ * writeLimits) and exit 2 when none does, so the entry falls back to jq also for a `node` that exits
+ * 0 without running this script, and not on a write this script left out on purpose.
  */
 export const LIMITS_ONLY = '--worfy-limits-only'
 

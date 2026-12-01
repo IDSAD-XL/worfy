@@ -513,6 +513,76 @@ b="$(actx | head -c 20000 | wc -c | tr -d ' ')"
 [ "$b" -le 10001 ] && [ "$b" -ge 8000 ] && [[ "$(actx)" == *"OPEN-PR-LINE"* ]] && ok "after-compact: on Codex a multi-byte brief is cut within 10,000 bytes ($b)" \
     || bad "after-compact: Codex bytes: $b"
 
+# --- stop.mjs: the qmd index refresh at most once in 300 s ----------------------------------
+# The Stop hook starts bin/qmd-refresh --quiet only when its last start, the file qmd-refresh-started in the gate state
+# folder, is 300 s old or more; a stand-in qmd-refresh (CLAUDE_QMD_REFRESH_BIN) logs each start. A folder outside git:
+# the gate part of the hook has nothing to say there.
+mkdir -p "$T/qmd/state" "$T/qmd/work"
+printf 'require("fs").appendFileSync(process.env.QMD_LOG, process.argv.slice(2).join(" ") + "\\n")\n' >"$T/qmd/refresh.js"
+STOP="$HOOKS/stop.mjs"
+qstop() { # <event>
+    (cd "$T/qmd/work" && printf '{"session_id":"q-1","hook_event_name":"%s","cwd":"%s"}' "$1" "$T/qmd/work" \
+        | CLAUDE_GATE_STATE="$T/qmd/state" CLAUDE_QMD_REFRESH_BIN="$T/qmd/refresh.js" QMD_LOG="$T/qmd/log" node "$STOP" >"$T/qmd/out" 2>"$T/qmd/err"); qrc=$?
+}
+qruns() { grep -c '' "$T/qmd/log" 2>/dev/null || echo 0; }
+qage() { node -e 'const t = Date.now() / 1000 - Number(process.argv[2]); require("fs").utimesSync(process.argv[1], t, t)' -- "$T/qmd/state/qmd-refresh-started" "$1"; }
+qstop Stop
+[ "$qrc" -eq 0 ] && [ "$(qruns)" = 1 ] && [ "$(cat "$T/qmd/log")" = "--quiet" ] && [ -e "$T/qmd/state/qmd-refresh-started" ] && [ ! -s "$T/qmd/out" ] \
+    && ok "stop: the first Stop starts qmd-refresh --quiet once and keeps the time of the start; nothing on stdout" \
+    || bad "stop: first Stop: exit $qrc, $(qruns) runs, log '$(cat "$T/qmd/log" 2>/dev/null)', out '$(cat "$T/qmd/out")', err '$(cat "$T/qmd/err")'"
+qstop Stop
+[ "$(qruns)" = 1 ] && ok "stop: a Stop right after it starts no qmd-refresh process" || bad "stop: second Stop ran qmd-refresh ($(qruns) runs)"
+qage 290; qstop Stop
+[ "$(qruns)" = 1 ] && ok "stop: a start 290 s ago is still fresh: no process" || bad "stop: 290 s: $(qruns) runs"
+qage 301; qstop Stop
+[ "$(qruns)" = 2 ] && ok "stop: a start 301 s ago: qmd-refresh runs again, so a new note reaches the index within 300 s" || bad "stop: 301 s: $(qruns) runs"
+qage 400; qstop SubagentStop
+[ "$(qruns)" = 2 ] && ok "stop: SubagentStop starts no qmd-refresh, as before (it was a Stop hook only)" || bad "stop: SubagentStop ran it"
+throttle="$(sed -n 's/^const THROTTLE = \([0-9]*\).*/\1/p' "$BIN/qmd-refresh")"
+ttl="$(sed -n 's/^export const QMD_REFRESH_TTL_MS = \([0-9_]*\).*/\1/p' "$STOP" | tr -d _)"
+[ -n "$throttle" ] && [ "$ttl" = "$((throttle * 1000))" ] && ok "stop: the TTL of the Stop hook ($ttl ms) is THROTTLE of bin/qmd-refresh ($throttle s)" \
+    || bad "stop: TTL '$ttl' ms against THROTTLE '$throttle' s"
+
+# --- stage-lines.mjs: one epic-status per prompt, the same lines, the profile from the cache ---
+# The demo project of the eval cases (four open tickets of epic demo) on the branch demo/01, so the branch's own line
+# (epic-status demo, branch included) is used. The real bin/profile and bin/epic-status run behind stand-ins that log
+# each start; the lines must be the ones the three runs of before gave: the bare run and `epic-status demo`.
+SL="$T/stage"; mkdir -p "$SL/demo" "$SL/home"
+(cd "$SL/demo" && env -u HARNESS_HOME -u CLAUDE_PROFILES_DIR -u CLAUDE_GATE_CONFIG HOME="$SL/home" USERPROFILE="$SL/home" EVAL_HARNESS_HOME="$SL/demo/.git/worfy-harness" \
+    bash "$HARNESS/evals/lib/demo-project.sh" local-green none >"$SL/demo.log" 2>&1) && git -C "$SL/demo" checkout -q -b demo/01 \
+    && ok "stage-lines: the demo project is built, on demo/01" || bad "stage-lines: demo-project.sh failed: $(tail -n 3 "$SL/demo.log" | tr '\n' ' ')"
+# The epic-status stand-in hands its own children (ticket root asks bin/profile) the real bin/profile: the profile log
+# counts the hook's own runs only.
+for who in profile epic-status; do
+    printf 'require("fs").appendFileSync(process.env.STAND_IN_LOG, %s + " " + process.argv.slice(2).join(" ") + "\\n")\n%s\nprocess.argv.splice(1, 1, %s)\nrequire(process.argv[1])\n' \
+        "\"$who\"" "$([ "$who" = epic-status ] && echo 'delete process.env.CLAUDE_PROFILE_BIN')" "$(node -e 'process.stdout.write(JSON.stringify(process.argv[1]))' "$BIN/$who")" >"$SL/$who.js"
+done
+sl_env=(HOME="$SL/home" USERPROFILE="$SL/home" HARNESS_HOME="$SL/demo/.git/worfy-harness" STAND_IN_LOG="$SL/log" CLAUDE_PROFILE_BIN="$SL/profile.js" CLAUDE_EPIC_STATUS_BIN="$SL/epic-status.js")
+sl_prompt() {
+    (printf '{"session_id":"s-1","hook_event_name":"UserPromptSubmit","cwd":"%s","prompt":"x"}' "$SL/demo" \
+        | env -u CLAUDE_PROFILES_DIR -u CLAUDE_GATE_CONFIG -u CLAUDE_GATE_STATE "${sl_env[@]}" node "$HOOKS/stage-lines.mjs" >"$SL/out" 2>"$SL/err")
+}
+sl_runs() { grep -c "^$1 " "$SL/log" 2>/dev/null || echo 0; }
+sl_prompt
+first="$(ctx <"$SL/out")"
+[ "$(sl_runs epic-status)" = 1 ] && grep -q '^epic-status --json --with-lines demo$' "$SL/log" && [ ! -s "$SL/err" ] \
+    && ok "stage-lines: one prompt runs epic-status once (--json --with-lines demo)" || bad "stage-lines: epic-status runs: $(grep '^epic-status' "$SL/log" | tr '\n' ';') err '$(cat "$SL/err")'"
+own="$(cd "$SL/demo" && env -u CLAUDE_PROFILES_DIR -u CLAUDE_GATE_CONFIG "${sl_env[@]:0:3}" node "$BIN/epic-status" demo)"
+bare="$(cd "$SL/demo" && env -u CLAUDE_PROFILES_DIR -u CLAUDE_GATE_CONFIG "${sl_env[@]:0:3}" node "$BIN/epic-status" | grep ' · ')"
+[ "$(printf '%s\n' "$first" | sed -n 2p)" = "$own" ] && [ "${own#*demo/01}" != "$own" ] && [ "$(printf '%s\n' "$first" | grep -c '')" = 2 ] \
+    && ok "stage-lines: the line is the one \`epic-status demo\` prints, branch included" || bad "stage-lines: context [$first], own [$own], bare [$bare]"
+p1="$(sl_runs profile)"
+sl_prompt
+second="$(ctx <"$SL/out")"
+[ "$second" = "$first" ] && [ "$(sl_runs profile)" = "$p1" ] && [ "$(sl_runs epic-status)" = 2 ] \
+    && ok "stage-lines: the next prompt prints the same and runs no bin/profile (kept in the hook cache; $p1 run in all)" \
+    || bad "stage-lines: second prompt: profile runs $p1 -> $(sl_runs profile), epic-status $(sl_runs epic-status), same text: $([ "$second" = "$first" ] && echo yes || echo no)"
+git -C "$SL/demo" checkout -q main
+sl_prompt
+third="$(ctx <"$SL/out")"
+[ "$(printf '%s\n' "$third" | sed -n 2p)" = "$bare" ] && ok "stage-lines: on main (no epic in the branch name) the line is the bare run's" \
+    || bad "stage-lines: main: context [$third], bare [$bare]"
+
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"
 [ "$home_before" = "$home_after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" \
     || bad "the real home changed: $(diff <(printf '%s\n' "$home_before") <(printf '%s\n' "$home_after") | head -5)"
