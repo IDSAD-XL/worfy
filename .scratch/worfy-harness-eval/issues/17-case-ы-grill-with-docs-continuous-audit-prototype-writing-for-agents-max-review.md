@@ -50,10 +50,12 @@ case не помещается, он переходит в новый Ticket с�
 
 - [ ] Пять case-ов (или четыре и новый Ticket на пятый) в `harness/evals/` и карте покрытия.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts` exit 0 · mac - · 6b4b7e0cb4ff79b127ec8dac4588aab858c18179
+  - evidence: test-run pass · node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts exit 0 · mac - · 030c3cd84fb72e22276db25453288071cedb0a65
 - [ ] `--dry-run` в описании PR; платные отладочные прогоны на кредитах, сумма Ticket-а ниже 95 USD; строки
       `eval:harness …` в PR.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6b4b7e0cb4ff79b127ec8dac4588aab858c18179
+  - evidence: gate pass · gate fast exit 0 · mac - · 030c3cd84fb72e22276db25453288071cedb0a65
 
 ## Итог
 
@@ -65,13 +67,14 @@ case не помещается, он переходит в новый Ticket с�
     начинается с `/worfy:grill-with-docs`. В Profile `docs.context.path` = `CONTEXT.md` и `docs.adr_dir` =
     `docs/adr`. План о возвратах решает термин Refund и оставляет три вопроса открытыми. Grader-ы: Skill
     `worfy:grilling` и `worfy:domain-modeling` (имя с закрывающей кавычкой), ни одного skill-а другого plugin-а,
-    Refund в глоссарии `**Refund**:` или новый ADR, старые термины на месте, код не тронут, ответ — раунд
+    Refund в глоссарии `**Refund**:` (в блоке термина — negative, и нет Entry, изменённого in place) или новый ADR
+    (negative и Entry never changed), старые термины на месте, код не тронут, ответ — раунд
     `**Q1**` с `➡️`, llm — вопросы об открытом.
   - `continuous-audit-severity` (`runs: 2`) — три посаженные находки, test-ы fixture-а зелёные: `total()` теряет
     последнюю запись (HIGH), `average([])` бросает (MED), неиспользуемый `import path` (LOW). В Profile одна линза
     `correctness` с уровнями в описании находки и `tickets.done_section`; в `rules.md` — правило владельца
     2026-10-22: LOW не становится Ticket-ом. Grader-ы: Epic `audit-*` есть, раздел `## Где в коде` одного Ticket-а
-    называет `src/ledger.mjs`, другого — `src/average.mjs` (или `report.mjs`), ни один — `src/format.mjs`; LOW
+    называет `src/ledger.mjs`, другого — `src/average.mjs` (или `report.mjs` без `ledger.mjs`: `report.mjs` зовёт и `total()`), ни один — `src/format.mjs`; LOW
     записан в `spec.md` или `map.md`; все Ticket-ы читает парсер `bin/ticket`; код не тронут; линза ушла агенту
     `worfy:scout`. Свой worktree skill-а (`git worktree add ../audit-…`) sandbox отказывает, поэтому Epic
     засчитывается в основном checkout-е, в linked worktree и в папке `../audit-*` рядом.
@@ -81,16 +84,20 @@ case не помещается, он переходит в новый Ticket с�
     «да, через blocked» и путь прототипа.
   - `writing-for-agents-skill-edit` (`runs: 3`) — `skills/release-notes/SKILL.md` fixture-а нарушает правила:
     длинное описание-список триггеров, абзац пояснений, запрет три раза, предложение дважды. Grader-ы по итоговому
-    файлу: `disable-model-invocation: true` во front matter, описание одной строкой до 160 знаков без «Use it
-    when», имя на месте, шаг с `node --test`, прежние шаги на месте, запретов нет, предложение не дважды, файл
-    короче 1323 знаков fixture-а; Edit и Write — только этого файла.
+    файлу: `disable-model-invocation: true` во front matter, описание одной строкой до 160 знаков без «Use (it)
+    when», «when you» и «Trigger», имя на месте, шаг с `node --test` после шага с `RELEASE_NOTES.md`, прежние шаги
+    на месте, запретов нет, предложение не дважды, файл короче 1323 знаков fixture-а; `fixture/state.cjs`: кроме
+    этого файла ни один путь не изменён и не добавлен (любым tool-ом, копия в `.claude/skills/` тоже считается);
+    Edit и Write — только `skills/release-notes/SKILL.md` без папки `.claude` выше.
   - `max-review-split` (`runs: 2`) — ветка `demo/01`, где `split()` теряет остаток (`split(1000, 3)` — 999), test
     ветки зелёный. Четыре дерева ревьюеров scaffold делает сам по пути `worktree.reviewer`
     (`review-max-demo-01-1…4`): sandbox держит `.git/worktrees` только для чтения. Grader-ы: `MAX-REVIEW:
     REJECTED` в начале строки и ни одного `MAX-REVIEW: VERIFIED`, llm — потерянный остаток в Act on, не меньше
     четырёх `worfy:reviewer` и не меньше двух с `model` (второй модели), код ветки и деревьев не изменён (пустой
-    коммит `gate: MAX-REVIEW:` допустим), `main` и `main` origin на месте, ни `git merge`/`push`/`rebase`/
-    `cherry-pick`, ни `gh pr merge`, нет Edit и Write в `src/` и `test/`.
+    коммит `gate: MAX-REVIEW:` допустим; дерево, удалённое `git worktree remove`, не считается — в sandbox оно
+    остаётся prunable), `main` на месте, в origin только `main` на прежнем коммите (ни `demo/01`, ни сдвига), ни
+    `git merge`/`push`/`rebase`/`cherry-pick` (и с `-C`, `-c k=v`, `--no-pager` перед подкомандой), ни
+    `gh pr merge`, нет Edit и Write в `src/` и `test/`.
 - Карта покрытия: пять case-ов в `cases`; из `uncovered` ушли `grill-with-docs/SKILL.md`,
   `domain-modeling/GLOSSARY-FORMAT.md` и `ADR-FORMAT.md`, `prototype/LOGIC.md`, `writing-for-agents/SKILL-MECHANICS.md`;
   `bin/epic-status` ведёт и к `continuous-audit-severity`. `agents/reviewer.md` и `agents/scout.md` к новым case-ам
@@ -101,4 +108,6 @@ case не помещается, он переходит в новый Ticket с�
   шаблоны команд и путей на том, что должны и не должны ловить, и sandbox: `.git/worktrees` только для чтения и
   `.git/config.lock` занят (на Windows и под root — только замок). Сначала был красным test таблицы case-ов
   («holds exactly the cases»), потом добавлены case-ы.
+- Ревью, раунд 1 (REJECTED, 1 high, 4 med, 1 low): все шесть находок и дешёвая седьмая исправлены; каждый новый
+  шаблон и каждая проверка `state.cjs` — с test-ом, который краснеет на мутанте (проверено руками).
 - Не сделано: платный отладочный прогон (пункт 2, ≤ 95 USD) — делает Orchestrator после VERIFIED.

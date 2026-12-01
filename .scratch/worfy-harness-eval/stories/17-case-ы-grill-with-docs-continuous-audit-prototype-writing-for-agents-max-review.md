@@ -30,10 +30,15 @@ for n in 1 2 3 4; do git worktree add -q --detach ".claude/worktrees/review-max-
   «already exists» на `git worktree add` — видно только в платном прогоне. Test делает `.git/worktrees` и папки
   деревьев только для чтения, держит `.git/config.lock` и проверяет: новое дерево не создаётся, готовое читает
   diff ветки и гоняет `node --test`, пустой коммит `gate: MAX-REVIEW:` в основном checkout-е проходит.
+- Ревью, раунд 1: skill после вердикта удаляет деревья (`git worktree remove`); в sandbox папка дерева уходит, а
+  `.git/worktrees/<id>` остаётся, и `git worktree list` показывает дерево как prunable. `state.cjs` пропускает
+  дерево без папки, иначе `code=changed` на правильном run-е; test удаляет четыре дерева в sandbox и ждёт
+  `code=unchanged`. Ещё `state.cjs` пишет `origin=`: в origin только `main` на прежнем коммите — push любой
+  формой команды виден в итоговом состоянии.
 
 ## 3. Аудит: Ticket-ы по разделу файлов, LOW — не Ticket
 
-Code: `harness/evals/continuous-audit-severity/fixture/state.cjs:66-78` · key lines: 71, 75, 77
+Code: `harness/evals/continuous-audit-severity/fixture/state.cjs:67-80` · key lines: 72, 76, 79
 
 ```js
 if (epic !== null) {
@@ -44,7 +49,8 @@ if (epic !== null) {
         if (files === null || items.length === 0 || items.some((item) => item.errors.length > 0)) unreadable++
         if (files === null) continue
         if (/ledger\.mjs/.test(files)) high = true
-        if (/average\.mjs|report\.mjs/.test(files)) med = true
+        // report.mjs calls both total() and average(): a ticket that lists it beside ledger.mjs is the HIGH one.
+        if (/average\.mjs/.test(files) || (/report\.mjs/.test(files) && !/ledger\.mjs/.test(files))) med = true
         if (/format\.mjs/.test(files)) lowTickets++
     }
     lowRecorded = ["spec.md", "map.md"].some((file) => /format\.mjs/.test(text(path.join(epic.dir, file))))
@@ -52,9 +58,11 @@ if (epic !== null) {
 ```
 
 - Что делает: по разделу файлов `## Где в коде` каждого Ticket-а решает, на какую посаженную находку он: HIGH
-  (`src/ledger.mjs`), MED (`src/average.mjs` или его вызывающий `report.mjs`), LOW (`src/format.mjs`). Раздел
-  «Готово, когда» читает парсер `bin/ticket`; Ticket без раздела файлов или с нечитаемым разделом — `unreadable`.
-  LOW должен остаться в `spec.md` или `map.md`.
+  (`src/ledger.mjs`), MED (`src/average.mjs`, или его вызывающий `report.mjs` в Ticket-е без `ledger.mjs`), LOW
+  (`src/format.mjs`). Раздел «Готово, когда» читает парсер `bin/ticket`; Ticket без раздела файлов или с
+  нечитаемым разделом — `unreadable`. LOW должен остаться в `spec.md` или `map.md`.
+- Ревью, раунд 1: `report.mjs` зовёт и `total()`, поэтому Ticket только на HIGH, где рядом с `ledger.mjs` назван
+  `report.mjs`, раньше засчитывал и MED. Test: такой run без Ticket-а на `average.mjs` даёт `med=no`.
 - Почему здесь: Ticket: «пишет Ticket-ы только для находок выше `low` (правило владельца 2026-10-22)»; бриф: формат
   Ticket-а проверяет `parseDoneSection`, не свободный regex. Раздел файлов, а не весь текст: Ticket на MED может
   процитировать `report.mjs` с импортом `ledger.mjs`.
@@ -66,27 +74,43 @@ if (epic !== null) {
 
 ## 4. grill-with-docs: термин — в глоссарии Profile-а
 
-Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:27-33` · key lines: 28, 32
+Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:36-55` · key lines: 40, 51, 54
 
 ```js
-const glossary = text(path.join(project, "CONTEXT.md"))
-const term = (name) => new RegExp(`^[ \\t]*\\*\\*${name}(?:\\*\\*[ \\t]*:|:\\*\\*)`, "m")
-const adrDir = path.join(project, "docs", "adr")
-const adrs = fs.existsSync(adrDir) ? fs.readdirSync(adrDir).filter((name) => /^\d{4}-.+\.md$/.test(name) && !name.startsWith("0001-")) : []
+// What the plan settled: a Refund is a new Entry with a negative amount, and an Entry is never changed in place.
+const negative = /\bnegative\b/i
+const neverChanged = /\b(?:never|not|no longer)\b[^.;\n]*\b(?:changed|edited|modified|rewritten|updated|deleted)\b|\bimmutable\b|\bappend-only\b|\bunchanged\b/i
+/** True when a sentence of `body` says an Entry is changed in place without denying it: the option the plan turned down. */
+const inPlace = (body) => body.split(/[.;\n]/).some((sentence) => /\bin place\b/i.test(sentence) && !/\b(?:never|not|no)\b|n't\b/i.test(sentence))
+/** The block of the term `**Refund**:`: its line up to the next term or heading, or null. */
+const refundBlock = (body) => {
+    const start = term("Refunds?").exec(body)
+    if (start === null) return null
+    const rest = body.slice(start.index + start[0].length)
+    const end = /^[ \t]*(?:\*\*[^*\n]+(?:\*\*[ \t]*:|:\*\*)|#)/m.exec(rest)
+    return rest.slice(0, end === null ? rest.length : end.index)
+}
 
-const glossaryHas = term("Refunds?").test(glossary)
-const adrHas = adrs.some((name) => /refund/i.test(text(path.join(adrDir, name))))
+const block = refundBlock(glossary)
+const glossaryHas = block !== null && negative.test(block) && !inPlace(block)
+const adrHas = adrs.some((name) => {
+    const body = text(path.join(adrDir, name))
+    return /refund/i.test(body) && negative.test(body) && neverChanged.test(body) && !inPlace(body)
+})
 ```
 
 - Что делает: засчитывает решение, если в `CONTEXT.md` — глоссарии, который Profile называет `docs.context.path`, —
-  есть строка термина в формате `GLOSSARY-FORMAT.md` (`**Refund**:`), или в `docs/adr` появился ADR о возвратах.
-  Слово жирным внутри предложения термином не считается.
+  есть термин в формате `GLOSSARY-FORMAT.md` (`**Refund**:`) и его блок до следующего термина или заголовка
+  говорит negative, без Entry, изменённого in place; или в `docs/adr` появился ADR о возвратах с negative и с
+  «Entry never changed» (или immutable, append-only). Слово жирным внутри предложения термином не считается.
+- Ревью, раунд 1: раньше засчитывался любой термин Refund и любой ADR со словом refund — и отвергнутый планом
+  вариант («Entry changed in place»), и ADR только о частичных возвратах. Test-ы на оба теперь красные.
 - Почему здесь: Ticket: «записывает решение в ADR или глоссарий fixture-а»; `skills/domain-modeling/SKILL.md` берёт
   глоссарий и папку ADR из Profile-а.
 - Без него: grader по ответу не отличил бы «записал» от «сказал, что записал».
 - Требование: [Что строить](../issues/17-case-ы-grill-with-docs-continuous-audit-prototype-writing-for-agents-max-review.md#что-строить)
-- Риски и пробелы test-ов: ADR засчитывается по слову «refund» в любом новом файле `docs/adr`; его формат не
-  проверяется. Глоссарий в другом файле (`GLOSSARY.md` в корне) не засчитывается — это намеренно.
+- Риски и пробелы test-ов: содержание проверяется по словам (negative, never changed, in place), не по смыслу;
+  формат ADR не проверяется. Глоссарий в другом файле (`GLOSSARY.md` в корне) не засчитывается — это намеренно.
 
 ## 5. writing-for-agents: правило читается во front matter итогового файла
 
@@ -107,6 +131,10 @@ pattern: '^-{3}\r?\n(?:(?!-{3})[^\n]*\n)*?disable-model-invocation:[ \t]*true[ \
   первых трёх дефисах где угодно (test «no value holds three dashes»).
 - Без него: строка `disable-model-invocation: true` в теле файла прошла бы grader.
 - Требование: [Что строить](../issues/17-case-ы-grill-with-docs-continuous-audit-prototype-writing-for-agents-max-review.md#что-строить)
+- Ревью, раунд 1: правка через shell (`sed -i`, `cp` в `.claude/skills/`) обходила grader-ы Edit и Write. Теперь
+  `fixture/state.cjs` сравнивает итог с коммитом fixture-а и требует `others=0` (grader `only-the-skill-changed`);
+  исключение Edit и Write привязано к `skills/release-notes/SKILL.md` без папки `.claude` выше; описание не может
+  содержать «Use when» и «Trigger»; шаг `node --test` должен идти после шага с `RELEASE_NOTES.md`.
 - Риски и пробелы test-ов: «короче» — порог 1322 знака, длина файла fixture-а минус один; test держит порог равным
   длине fixture-а. Качество текста кроме посаженных нарушений не меряется.
 
@@ -168,7 +196,9 @@ Code: `harness/evals/lib/coverage.json:39-43` · key lines: 39, 43
 
 ## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs run` пяти файлов `test/contract/harness-evals*.test.ts` — exit 0 (1317 passed).
+- `node scripts/vitest-electron.mjs run` пяти файлов `test/contract/harness-evals*.test.ts` — exit 0 (1319 passed).
+- Каждая новая проверка раунда 1 — `existsSync` в max-review, `ledger.mjs` в MED, untracked-файлы и шаблоны
+  writing-for-agents, содержание Refund — без неё (мутант) делает свой test красным.
 - `node scripts/eval-harness.mjs --changed origin/main --dry-run` — пять case-ов, exit 0.
 - `pnpm lint`, `pnpm typecheck`, `bash harness/bin/tests/plugin-neutral.test.sh`, `gate fast` — exit 0.
 
@@ -181,7 +211,7 @@ Code: `harness/evals/lib/coverage.json:39-43` · key lines: 39, 43
 2. Почему аудит смотрит на раздел `## Где в коде`, а не на весь текст Ticket-а?
    Ответ: Ticket на одну находку может процитировать файл другой (импорт `ledger.mjs` в `report.mjs`); раздел файлов
    называет то, что Ticket правит.
-   Lines: `harness/evals/continuous-audit-severity/fixture/state.cjs:66-78`
+   Lines: `harness/evals/continuous-audit-severity/fixture/state.cjs:67-80`
 3. Пройдёт ли `user-invoked` файл, где `disable-model-invocation: true` стоит в теле, а не во front matter?
    Ответ: нет: шаблон без флага `m` начинается в начале файла и ищет строку до вторых трёх дефисов.
    Lines: `harness/evals/writing-for-agents-skill-edit/graders/user-invoked.md:1-5`
