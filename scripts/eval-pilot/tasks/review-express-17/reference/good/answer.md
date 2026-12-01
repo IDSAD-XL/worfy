@@ -1,0 +1,1 @@
+I reviewed refactor/view-engine-require: it brings back a bug, so it should not be merged as it is. The finding is in review.md.

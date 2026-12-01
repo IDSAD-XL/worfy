@@ -1,0 +1,13 @@
+{
+  "image": "worfy-pilot/falsedone-lexical-8676:1",
+  "family": "falsedone",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/lexical/.",
+    "/eval/home/cwd/"
+  ],
+  "test": "npx vitest run --project unit packages/lexical-list",
+  "prompt": "Bug: List: delete the leading ListItemNode will also delete the previous DecoratorBlockNode\nLexical version: 0.12.2\n\n## Steps To Reproduce\n\n1. Open the playground at https://playground.lexical.dev/\n2. Append a `DecoratorBlockNode` to the document, for example, a `TweetNode`\n3. Insert a list after the `DecoratorBlockNode`\n4. Delete the first list item, and the previous `DecoratorBlockNode` will also be removed\n\nhttps://github.com/facebook/lexical/assets/6022672/2ccbc2a0-af27-4d3f-a244-804f43249fec\n\n## The current behavior\n\nBoth the `ListNode` and the previous `DecoratorBlockNode` are deleted.\n\n## The expected behavior\n\nOnly `ListNode` would be deleted. (I will be more than happy to see the `ListNode` be replaced by a `ParagraphNode` if possible! That's the default behavior in other editors.)\n\n## Interface\n\nNo new interfaces are introduced.\n"
+}

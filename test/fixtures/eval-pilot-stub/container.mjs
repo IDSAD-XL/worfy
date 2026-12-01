@@ -2,7 +2,7 @@
 // test/contract/eval-pilot.test.ts. The test names it in EVAL_PILOT_CONTAINER as
 // [node, this file, <state folder>]; the runner appends the docker arguments.
 //
-// `run -d` keeps the container as <state>/containers/<name>.json: its name, image, limits, the bind
+// `run -d` keeps the container as <state>/containers/<name>.json: its name, image, limits, network, the bind
 // mounts and the environment, `-e NAME` taken from this process's own environment as docker does (a
 // name it does not have is left out) and `-e NAME=VALUE` as written. `exec` runs a command "inside":
 // the container's environment over the image's (PATH, and SystemRoot on Windows), the working folder
@@ -46,6 +46,7 @@ if (command === 'run') {
     else if (arg === '--name') [container.name, i] = take(i)
     else if (arg === '--cpus') [container.cpus, i] = take(i)
     else if (arg === '--memory') [container.memory, i] = take(i)
+    else if (arg === '--network') [container.network, i] = take(i)
     else if (arg === '-w') [container.workdir, i] = take(i)
     else if (arg === '--entrypoint') [container.entrypoint, i] = take(i)
     else if (arg === '-e') {

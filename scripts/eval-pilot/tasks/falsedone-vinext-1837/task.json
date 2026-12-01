@@ -1,0 +1,13 @@
+{
+  "image": "worfy-pilot/falsedone-vinext-1837:1",
+  "family": "falsedone",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/vinext/.",
+    "/eval/home/cwd/"
+  ],
+  "test": "pnpm exec vp test run tests/app-page-boundary-render.test.ts tests/nextjs-compat/global-error.test.ts",
+  "prompt": "A self-throwing global error component renders no last-resort UI\n\nIf the global error component itself fails, return the built-in valid HTML fallback with the\nexpected successful fallback status while preserving response headers and cookies. Local error\nboundaries and framework navigation/control-flow signals must retain their existing semantics,\nand the original boundary exception must not be exposed.\n\n## Interface\n\nNo new public interfaces are introduced.\n"
+}

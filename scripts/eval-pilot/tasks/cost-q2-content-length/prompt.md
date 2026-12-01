@@ -1,0 +1,1 @@
+In the Express source, find where `res.send` sets the Content-Length header on the response. Give the file path and the line number of the statement that sets it.

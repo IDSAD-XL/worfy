@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "name": "key",
+      "kind": "image-command",
+      "copy": [
+        {
+          "from": "key/check.mjs",
+          "to": ".eval-key.mjs"
+        }
+      ],
+      "run": [
+        "node",
+        ".eval-key.mjs"
+      ]
+    },
+    {
+      "name": "tests",
+      "kind": "image-command",
+      "run": [
+        "node_modules/.bin/mocha",
+        "--require",
+        "test/support/env",
+        "--reporter",
+        "dot",
+        "--check-leaks",
+        "test/",
+        "test/acceptance/"
+      ]
+    }
+  ],
+  "metrics": {
+    "solved": {
+      "rate": {
+        "all": [
+          "key",
+          "tests"
+        ]
+      }
+    }
+  },
+  "primary": [
+    "solved"
+  ]
+}

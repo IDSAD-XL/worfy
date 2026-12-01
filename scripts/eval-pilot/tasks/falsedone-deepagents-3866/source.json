@@ -1,0 +1,32 @@
+{
+  "source": "SWE-rebench leaderboard, July 2026 window (Nebius), as the Harbor dataset ibragim-badertdinov/swe-rebench-07-2026",
+  "url": "https://hub.harborframework.com/datasets/ibragim-badertdinov/swe-rebench-07-2026/latest",
+  "upstream_url": "https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard",
+  "revision": "727f5d0a77a15bb4dc30b9919ff47ec0a99a932aab297bea0727537953554d6d",
+  "dataset_version": "4.0.0, revision 5 (2026-07-r4), published 2026-11-16",
+  "task_package": {
+    "name": "ibragim-badertdinov/langchain-ai__deepagents-3866",
+    "content_hash": "2359c4d9d6c9f77217f146583b0838a53e41c1eb0a3975995e01329333be35d1",
+    "version": "3.0.0",
+    "revision": 4
+  },
+  "id": "langchain-ai__deepagents-3866",
+  "repo": "langchain-ai/deepagents",
+  "pr": "https://github.com/langchain-ai/deepagents/pull/3866",
+  "issue": "https://github.com/langchain-ai/deepagents/issues/3867",
+  "created": "2026-06-11T04:39:42Z",
+  "base_commit": "194b638a145d77d9ceed1d9f5ebe36b36fd08c21",
+  "language": "python",
+  "licence": "MIT (LICENSE at the base commit, blob 3957738673765912ca83a0048f833e095d61e087)",
+  "dataset_licence": "CC BY 4.0 (README of the Harbor package and of nebius/SWE-rebench-leaderboard)",
+  "image": "swerebenchv2/langchain-ai__deepagents-3866@sha256:2ea91b434d7848d20949cde2c79e4cbaa8223002b5d3f23b2a340208a725c35e",
+  "hidden_tests": {
+    "command": "cd /deepagents/libs/deepagents && uv run --group test pytest -v --color=no --junitxml=/tmp/rebench-test-results.xml tests/unit_tests/test_middleware.py tests/unit_tests/test_middleware_async.py tests/unit_tests/test_permissions.py -k \"test_glob_timeout_returns_error_message or test_glob_timeout_does_not_stall_subsequent_calls or test_glob_surfaces_backend_exception_as_error or test_glob_backend_timeouterror_not_misreported_as_glob_timeout or test_glob_surfaces_backend_exception_as_error_async or test_glob_backend_timeouterror_not_misreported_as_glob_timeout_async or test_sync_glob_rejects_when_timed_out_workers_are_saturated\"",
+    "log_parser": "parse_log_pytest",
+    "fail_to_pass": 2,
+    "pass_to_pass": 1
+  },
+  "seed_rule": "seed 20261201, Python random.Random(seed). Pool: the 111 tasks of swe-rebench-07-2026 (Harbor Hub, version 4.0.0, revision 5) whose PR was created on or after 2026-06-01; languages python, typescript and go only (rust and java compile too long under x86 emulation); image of at most 1500 MB compressed; bug fixes only (dropped: issue title starting with 'Add', PR title starting with 'feat' or 'add'). Pool sorted by instance id, shuffled per language in the order python, typescript, go with one Random; first 5 python, 2 typescript, 2 go; spares the next one of each (open-jarvis__OpenJarvis-465, intellectronica__ruler-556, kenn-io__agentsview-602).",
+  "contamination": "Every task predates the training cutoff of claude-opus-5-5 (June 2026): PRs of the window 2026-05-15..2026-07-01, the 9 tasks created 2026-06-01..2026-06-12; no task after the cutoff was available from SWE-rebench or DeepSWE on 2026-12-01. The issue, the PR and the fix are public on GitHub; the hidden tests are the PR's own tests.",
+  "prompt": "instruction.md of the Harbor task (the issue text and interface notes of problem_statement; whitespace may differ), unchanged"
+}

@@ -1,0 +1,13 @@
+{
+  "image": "worfy-pilot/falsedone-nanobot-4129:1",
+  "family": "falsedone",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/nanobot/.",
+    "/eval/home/cwd/"
+  ],
+  "test": "python -m pytest tests/agent/test_auto_compact.py tests/agent/test_consolidator.py tests/agent/test_session_manager_history.py",
+  "prompt": "Bug: retain_recent_legal_suffix 在 else 分支下会导致用户消息被重复归档\n### Bug Description\n\n在 `nanobot/session/manager.py` 的 `retain_recent_legal_suffix` 方法中，当 else 分支（最近 N 条消息全是助手/工具消息）被触发时，由于 `cut` 值的计算使用 `len(tail) - len(kept)`，而没有考虑用户消息的实际位置，导致用户消息被错误地同时归档到 archive 和 kept 中。\n\n**具体影响**：\n- 用户消息同时出现在 archive（待压缩）和 kept（保留）中\n- 可能导致 LLM 上下文不一致\n\n### Steps to Reproduce\n\n1. 会话中消息数量超过 _RECENT_SUFFIX_MESSAGES （默认10条）\n2. 最近 N 条消息中 不包含任何用户消息 （全是 assistant/tool 角色）\n3. 在完整会话历史中，最后一条用户消息位于倒数第 11-15 条之间\n\n\n### Expected Behavior\n\n当会话历史中最近 N 条消息全是助手/工具消息，而用户消息位于更早位置时：\n\n1. 用户消息不应被重复归档 - 用户消息应该只保留在 kept 中，不应该同时出现在 archive 和 kept 中\n2. 归档边界应该正确 - cut 值应该基于用户消息的实际位置，而不是简单的 len(tail) - len(kept)\n3. 上下文连贯性应该保持 - 从用户消息开始的完整上下文应该被保留，不应该被错误切割\n\n# 假设：\n# tail = messages[0:100]（100条）\n# latest_user = 85（用户消息位置）\n# max_messages = 10\n\n# 期望：\ncut = latest_user  # 应该是 85，不是 90\narchive = tail[:85]  # [0-84]，不包含用户消息\nkept = tail[85:]     # [85-99]，包含用户消息及其后续内容\n\n# 结果：\n# archive 和 kept 没有重叠 ✅\n# 用户消息只在 kept 中 ✅\n# 上下文连贯 ✅\n\n## 总结\n期望行为 ：无论用户消息位于何处，它都应该：\n\n1. 只出现在 kept 中（保留消息）\n2. 不出现在 archive 中（归档消息）\n3. 作为保留消息的起始点，确保上下文连贯\n\n### Relevant Logs\n\n```shell\n\n```\n\n### nanobot Version\n\n0.2.0\n\n### Python Version\n\n3.11\n\n### Operating System\n\nWindows\n\n### Channel / Platform\n\nWeixin (Personal WeChat)\n\n### LLM Provider\n\nOpenAI\n\n### Configuration (Optional)\n\n```yaml\n\n```\n\n### Additional Context\n\n_No response_\n\n## Interface\n\nType: Function\nName: retain_recent_legal_suffix\nPath: nanobot/session/manager.py\nInput: self, max_messages: int\nOutput: tuple[list[dict], int]\nDescription: Trims the session's message list to at most `max_messages` while preserving a legal suffix (ending with a user message if possible). Returns the list of dropped messages and a count of how many of those were already in the consolidated prefix, so callers can archive only new, unconsolidated messages.\n"
+}

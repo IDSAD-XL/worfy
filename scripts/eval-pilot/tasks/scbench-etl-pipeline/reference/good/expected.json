@@ -1,0 +1,11 @@
+{
+  "metrics": {
+    "solved": true,
+    "core_solved": true,
+    "strict_pass_rate": 1,
+    "erosion": 0.37279763826329465,
+    "verbosity": 0.27333831217326365,
+    "erosion_clean": 0.48420916749533266,
+    "verbosity_clean": 0.4008762322015334
+  }
+}

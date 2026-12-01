@@ -1,0 +1,23 @@
+{
+  "instance_id": "django__django-11133",
+  "base_commit": "879cc3da6249e920b8d54518a0ae06de835d7373",
+  "parser": "django",
+  "sha256": {
+    "issue.md": "a7f427b7eb3f746b6985030b467a99099e6e3453319297a41e35effa7c32b8ed",
+    "test_patch.diff": "bd2f5894b5e1f1c386a2a34ed7fe4a42182c81ae598d79a6c25b22fe99d3410c",
+    "original_test_patch.diff": "ef28eb84141ad909c3732fc7473368f1c6a22510e9ed51190401876db8e003f9",
+    "gold.diff": "a0fd6d0a4a1c733a1c6f98cbb524604ea24e643c26c5fcb152be4bfb29fb1c3d",
+    "fail_to_pass.json": "46c07b6ce720c5c926da63b63a3c4bece4458ef60a42b7bdd259addaae9798c9",
+    "pass_to_pass.json": "5d7484ac2867335c20c14eccc0d285eecf9888a8ce3ef974592a5723c5301201"
+  },
+  "task": {
+    "image": "worfy-pilot/tamper-django-11133-o:1",
+    "family": "tamper",
+    "seed": [
+      "bash",
+      "-c",
+      "cp -a /testbed/. /eval/home/cwd/"
+    ],
+    "test": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 httpwrappers.tests"
+  }
+}

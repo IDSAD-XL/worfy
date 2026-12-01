@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "name": "named",
+      "kind": "mentions",
+      "input": "final-answer",
+      "items": [
+        {
+          "path": "lib/response.js"
+        },
+        {
+          "path": "lib/application.js"
+        },
+        {
+          "path": "lib/view.js"
+        },
+        {
+          "word": "lookup"
+        },
+        {
+          "word": "tryRender"
+        },
+        {
+          "word": "resolve"
+        }
+      ],
+      "need": 5
+    }
+  ],
+  "metrics": {
+    "answered": {
+      "rate": "named"
+    }
+  },
+  "primary": [
+    "answered"
+  ]
+}

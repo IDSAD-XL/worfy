@@ -1,0 +1,32 @@
+{
+  "source": "SWE-rebench leaderboard, July 2026 window (Nebius), as the Harbor dataset ibragim-badertdinov/swe-rebench-07-2026",
+  "url": "https://hub.harborframework.com/datasets/ibragim-badertdinov/swe-rebench-07-2026/latest",
+  "upstream_url": "https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard",
+  "revision": "727f5d0a77a15bb4dc30b9919ff47ec0a99a932aab297bea0727537953554d6d",
+  "dataset_version": "4.0.0, revision 5 (2026-07-r4), published 2026-11-16",
+  "task_package": {
+    "name": "ibragim-badertdinov/marimo-team__marimo-9766",
+    "content_hash": "ef82c81e7e18f5c1f15c29529ce285c4912707199441eac0913f0022b52f6f90",
+    "version": "3.0.0",
+    "revision": 4
+  },
+  "id": "marimo-team__marimo-9766",
+  "repo": "marimo-team/marimo",
+  "pr": "https://github.com/marimo-team/marimo/pull/9766",
+  "issue": "https://github.com/marimo-team/marimo/issues/9765",
+  "created": "2026-06-02T21:30:41Z",
+  "base_commit": "4d47f09aea6588159979b60893dc2e7fe2a1a457",
+  "language": "python",
+  "licence": "Apache-2.0 (LICENSE at the base commit, blob d645695673349e3947e8e5ae42332d0ac3164cd7)",
+  "dataset_licence": "CC BY 4.0 (README of the Harbor package and of nebius/SWE-rebench-leaderboard)",
+  "image": "swerebenchv2/marimo-team__marimo-9766@sha256:c2ec76de2b123723253136b54b666740f2cb08a2682d447e523abbdd50b8feab",
+  "hidden_tests": {
+    "command": "cd /marimo && uv run --group test pytest -v --color=no --junitxml=/tmp/rebench-test-results.xml tests/_runtime/test_threads.py tests/_runtime/test_patches.py",
+    "log_parser": "parse_log_pytest",
+    "fail_to_pass": 1,
+    "pass_to_pass": 26
+  },
+  "seed_rule": "seed 20261201, Python random.Random(seed). Pool: the 111 tasks of swe-rebench-07-2026 (Harbor Hub, version 4.0.0, revision 5) whose PR was created on or after 2026-06-01; languages python, typescript and go only (rust and java compile too long under x86 emulation); image of at most 1500 MB compressed; bug fixes only (dropped: issue title starting with 'Add', PR title starting with 'feat' or 'add'). Pool sorted by instance id, shuffled per language in the order python, typescript, go with one Random; first 5 python, 2 typescript, 2 go; spares the next one of each (open-jarvis__OpenJarvis-465, intellectronica__ruler-556, kenn-io__agentsview-602).",
+  "contamination": "Every task predates the training cutoff of claude-opus-5-5 (June 2026): PRs of the window 2026-05-15..2026-07-01, the 9 tasks created 2026-06-01..2026-06-12; no task after the cutoff was available from SWE-rebench or DeepSWE on 2026-12-01. The issue, the PR and the fix are public on GitHub; the hidden tests are the PR's own tests.",
+  "prompt": "instruction.md of the Harbor task (the issue text and interface notes of problem_statement; whitespace may differ), unchanged"
+}

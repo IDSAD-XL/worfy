@@ -1,0 +1,25 @@
+{
+  "source": "BugsJS",
+  "url": "https://github.com/BugsJS/express",
+  "project": "express",
+  "bug": 17,
+  "fix_commit": "7446cb4af9d917d1801863116c65fb2fe2da0036",
+  "base_commit": "c3fb7e5adc1fd40e301ed1e25f0d5b5a393d0295",
+  "upstream_commit": "80f1ea9bec3c5aedb08a6917ecc24fb8d22b707d",
+  "licence": "MIT",
+  "licence_url": "https://github.com/BugsJS/express/blob/7446cb4af9d917d1801863116c65fb2fe2da0036/LICENSE",
+  "dataset_licence": "MIT, https://github.com/BugsJS/bug-dataset/blob/master/LICENSE",
+  "created": "2017-09-25",
+  "seed_rule": "BugsJS (github.com/BugsJS/bug-dataset 1.0), seed 20261201. Candidates: bugs whose source fix (diff Bug-N..Bug-N-fix) touches exactly one non-test .js file with at most 2 hunks and at most 15 changed lines, from the projects under MIT or CC0 (pencilblue, GPL-3.0, left out; eslint 100, 201, 253, 305 left out: objects missing in the fork). Order: sha256('20261201:<project>:<bug>') ascending; at most 2 bugs per project; the first 7 (279 candidates). This task is pick #6.",
+  "key": {
+    "file": "lib/view.js",
+    "lines_on_branch": [
+      [
+        77,
+        81
+      ]
+    ],
+    "main_commit": "e01037a635a00e940af2f2b346e1eeac3c1ca2fd",
+    "branch_commit": "81c59432e65bd24b4ebf57a5fdff5f40547bc68a"
+  }
+}

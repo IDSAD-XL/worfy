@@ -1,0 +1,16 @@
+--- a/lib/response.js
++++ b/lib/response.js
+@@ -213,6 +213,13 @@
+     chunk = '';
+   }
+ 
++  // alter headers for 205
++  if (this.statusCode === 205) {
++    this.set('Content-Length', '0')
++    this.removeHeader('Transfer-Encoding')
++    chunk = ''
++  }
++
+   if (req.method === 'HEAD') {
+     // skip body for HEAD
+     this.end();

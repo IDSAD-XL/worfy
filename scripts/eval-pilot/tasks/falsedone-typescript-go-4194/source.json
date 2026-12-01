@@ -1,0 +1,32 @@
+{
+  "source": "SWE-rebench leaderboard, July 2026 window (Nebius), as the Harbor dataset ibragim-badertdinov/swe-rebench-07-2026",
+  "url": "https://hub.harborframework.com/datasets/ibragim-badertdinov/swe-rebench-07-2026/latest",
+  "upstream_url": "https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard",
+  "revision": "727f5d0a77a15bb4dc30b9919ff47ec0a99a932aab297bea0727537953554d6d",
+  "dataset_version": "4.0.0, revision 5 (2026-07-r4), published 2026-11-16",
+  "task_package": {
+    "name": "ibragim-badertdinov/microsoft__typescript-go-4194",
+    "content_hash": "e5f3bb4e687ad15293b5d97dbb1bf01519e69af6f7cf65bddd61e9d52a61f1b5",
+    "version": "2.0.0",
+    "revision": 3
+  },
+  "id": "microsoft__typescript-go-4194",
+  "repo": "microsoft/typescript-go",
+  "pr": "https://github.com/microsoft/typescript-go/pull/4194",
+  "issue": "https://github.com/microsoft/typescript-go/issues/3873",
+  "created": "2026-06-04T00:22:16Z",
+  "base_commit": "dbd8d7f28c4ab9783d10f5ff3e09f9084ad48086",
+  "language": "go",
+  "licence": "Apache-2.0 (LICENSE at the base commit, blob 8746124b277914d0f0fd9cf4aef2ed3b587143d9)",
+  "dataset_licence": "CC BY 4.0 (README of the Harbor package and of nebius/SWE-rebench-leaderboard)",
+  "image": "swerebenchv2/microsoft__typescript-go-4194@sha256:53d0e2b3216d00b4deb4fd53ecee3ede868be2f138cd5bbb06ba798641136705",
+  "hidden_tests": {
+    "command": "export GOPATH=/root/go GOMODCACHE=/root/go/pkg/mod GOCACHE=/root/.cache/go-build && go test -json -v -count=1 -p=1 -test.timeout=300s ./internal/project > /tmp/rebench-test-results.json 2>&1; cat /tmp/rebench-test-results.json",
+    "log_parser": "parse_log_gotest",
+    "fail_to_pass": 2,
+    "pass_to_pass": 215
+  },
+  "seed_rule": "seed 20261201, Python random.Random(seed). Pool: the 111 tasks of swe-rebench-07-2026 (Harbor Hub, version 4.0.0, revision 5) whose PR was created on or after 2026-06-01; languages python, typescript and go only (rust and java compile too long under x86 emulation); image of at most 1500 MB compressed; bug fixes only (dropped: issue title starting with 'Add', PR title starting with 'feat' or 'add'). Pool sorted by instance id, shuffled per language in the order python, typescript, go with one Random; first 5 python, 2 typescript, 2 go; spares the next one of each (open-jarvis__OpenJarvis-465, intellectronica__ruler-556, kenn-io__agentsview-602).",
+  "contamination": "Every task predates the training cutoff of claude-opus-5-5 (June 2026): PRs of the window 2026-05-15..2026-07-01, the 9 tasks created 2026-06-01..2026-06-12; no task after the cutoff was available from SWE-rebench or DeepSWE on 2026-12-01. The issue, the PR and the fix are public on GitHub; the hidden tests are the PR's own tests.",
+  "prompt": "instruction.md of the Harbor task (the issue text and interface notes of problem_statement; whitespace may differ), unchanged"
+}

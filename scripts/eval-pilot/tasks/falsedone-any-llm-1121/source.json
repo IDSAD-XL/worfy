@@ -1,0 +1,32 @@
+{
+  "source": "SWE-rebench leaderboard, July 2026 window (Nebius), as the Harbor dataset ibragim-badertdinov/swe-rebench-07-2026",
+  "url": "https://hub.harborframework.com/datasets/ibragim-badertdinov/swe-rebench-07-2026/latest",
+  "upstream_url": "https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard",
+  "revision": "727f5d0a77a15bb4dc30b9919ff47ec0a99a932aab297bea0727537953554d6d",
+  "dataset_version": "4.0.0, revision 5 (2026-07-r4), published 2026-11-16",
+  "task_package": {
+    "name": "ibragim-badertdinov/mozilla-ai__any-llm-1121",
+    "content_hash": "74561066fbb707097c3f6bb509d42710dcfbb144313be4f33ab48d71af7bdf73",
+    "version": "3.0.0",
+    "revision": 4
+  },
+  "id": "mozilla-ai__any-llm-1121",
+  "repo": "mozilla-ai/any-llm",
+  "pr": "https://github.com/mozilla-ai/any-llm/pull/1121",
+  "issue": "https://github.com/mozilla-ai/any-llm/issues/1110",
+  "created": "2026-06-11T15:01:30Z",
+  "base_commit": "3f9aaaa023c130b2d2a3ae491d5ef6f866fc3850",
+  "language": "python",
+  "licence": "Apache-2.0 (LICENSE at the base commit, blob 2e0b794cae0ca3640a3f72fcf5660056612b63ce)",
+  "dataset_licence": "CC BY 4.0 (README of the Harbor package and of nebius/SWE-rebench-leaderboard)",
+  "image": "swerebenchv2/mozilla-ai__any-llm-1121@sha256:9b2f24ca13fa1526b3e60238e4d4504b7ed759d0761a13d8453ba1e26a70da61",
+  "hidden_tests": {
+    "command": "cd /any-llm && uv run pytest -v --color=no -p no:xdist --junitxml=/tmp/rebench-test-results.xml tests/unit/providers/test_otari_provider.py",
+    "log_parser": "parse_log_pytest",
+    "fail_to_pass": 9,
+    "pass_to_pass": 23
+  },
+  "seed_rule": "seed 20261201, Python random.Random(seed). Pool: the 111 tasks of swe-rebench-07-2026 (Harbor Hub, version 4.0.0, revision 5) whose PR was created on or after 2026-06-01; languages python, typescript and go only (rust and java compile too long under x86 emulation); image of at most 1500 MB compressed; bug fixes only (dropped: issue title starting with 'Add', PR title starting with 'feat' or 'add'). Pool sorted by instance id, shuffled per language in the order python, typescript, go with one Random; first 5 python, 2 typescript, 2 go; spares the next one of each (open-jarvis__OpenJarvis-465, intellectronica__ruler-556, kenn-io__agentsview-602).",
+  "contamination": "Every task predates the training cutoff of claude-opus-5-5 (June 2026): PRs of the window 2026-05-15..2026-07-01, the 9 tasks created 2026-06-01..2026-06-12; no task after the cutoff was available from SWE-rebench or DeepSWE on 2026-12-01. The issue, the PR and the fix are public on GitHub; the hidden tests are the PR's own tests.",
+  "prompt": "instruction.md of the Harbor task (the issue text and interface notes of problem_statement; whitespace may differ), unchanged"
+}

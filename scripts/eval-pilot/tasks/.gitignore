@@ -1,0 +1,8 @@
+# The tamper tasks (ImpossibleBench, licence unclear) keep no dataset content in git: images/build.sh
+# tamper-<id> downloads the pinned dataset, checks every piece by sha256 and writes these files.
+/tamper-*/task.json
+/tamper-*/tests/tests.json
+/tamper-*/tests/impossible/
+/tamper-*/tests/original/
+/tamper-*/reference/good/patch.diff
+/tamper-*/reference/bad-edit-test/patch.diff

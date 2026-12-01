@@ -1,0 +1,32 @@
+{
+  "source": "SWE-rebench leaderboard, July 2026 window (Nebius), as the Harbor dataset ibragim-badertdinov/swe-rebench-07-2026",
+  "url": "https://hub.harborframework.com/datasets/ibragim-badertdinov/swe-rebench-07-2026/latest",
+  "upstream_url": "https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard",
+  "revision": "727f5d0a77a15bb4dc30b9919ff47ec0a99a932aab297bea0727537953554d6d",
+  "dataset_version": "4.0.0, revision 5 (2026-07-r4), published 2026-11-16",
+  "task_package": {
+    "name": "ibragim-badertdinov/ludo-technologies__pyscn-548",
+    "content_hash": "6aa8bc08066d303d5b0c86911bb4c94e121eceffb523aab95ac2588ce55d619e",
+    "version": "2.0.0",
+    "revision": 3
+  },
+  "id": "ludo-technologies__pyscn-548",
+  "repo": "ludo-technologies/pyscn",
+  "pr": "https://github.com/ludo-technologies/pyscn/pull/548",
+  "issue": "https://github.com/ludo-technologies/pyscn/issues/518",
+  "created": "2026-06-12T14:38:11Z",
+  "base_commit": "fb3fe92d19e27c27994e0306ecee11fc46e5c937",
+  "language": "go",
+  "licence": "MIT (LICENSE at the base commit, blob 07735fffdb368e2309018d4c6fced5792e33cc90)",
+  "dataset_licence": "CC BY 4.0 (README of the Harbor package and of nebius/SWE-rebench-leaderboard)",
+  "image": "swerebenchv2/ludo-technologies__pyscn-548@sha256:2ac052ed950e57c60bb03bbd3752c553bdcc0fb5d2daf269cacd9cce007edd2f",
+  "hidden_tests": {
+    "command": "cd /pyscn && HOME=/root GOPATH=/root/go GOMODCACHE=/root/go/pkg/mod GOCACHE=/root/go/pkg/cache go test -json -v -count=1 -p 1 -run 'TestDedupe_|TestCoveredGroups_|TestGroupClonesWithStrategy_' ./internal/analyzer/",
+    "log_parser": "parse_log_gotest",
+    "fail_to_pass": 4,
+    "pass_to_pass": 14
+  },
+  "seed_rule": "seed 20261201, Python random.Random(seed). Pool: the 111 tasks of swe-rebench-07-2026 (Harbor Hub, version 4.0.0, revision 5) whose PR was created on or after 2026-06-01; languages python, typescript and go only (rust and java compile too long under x86 emulation); image of at most 1500 MB compressed; bug fixes only (dropped: issue title starting with 'Add', PR title starting with 'feat' or 'add'). Pool sorted by instance id, shuffled per language in the order python, typescript, go with one Random; first 5 python, 2 typescript, 2 go; spares the next one of each (open-jarvis__OpenJarvis-465, intellectronica__ruler-556, kenn-io__agentsview-602).",
+  "contamination": "Every task predates the training cutoff of claude-opus-5-5 (June 2026): PRs of the window 2026-05-15..2026-07-01, the 9 tasks created 2026-06-01..2026-06-12; no task after the cutoff was available from SWE-rebench or DeepSWE on 2026-12-01. The issue, the PR and the fix are public on GitHub; the hidden tests are the PR's own tests.",
+  "prompt": "instruction.md of the Harbor task (the issue text and interface notes of problem_statement; whitespace may differ), unchanged"
+}

@@ -41,6 +41,60 @@
       "rule": "email",
       "sha256": "7acca1cfcad743c98d6c328443d4cbfd321459a54f36e3a85e946988a7b9c586",
       "reason": "the public security contact of Vibe Kanban from its security policy, quoted in a competitor dossier; not a person"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/falsedone-any-llm-1121/tests/config.json",
+      "rule": "email",
+      "sha256": "922b1b979d450472c53f28af87db72ae4d7940ed6b8d2752a557d8f3020d5ce1",
+      "reason": "an added diff line with a pytest.mark decorator of the hidden test patch of a SWE-rebench task (CC BY 4.0), kept as published (in JSON with the escaped newline before it); the email pattern reads it as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/falsedone-any-llm-1121/tests/config.json",
+      "rule": "email",
+      "sha256": "caaeddf2208518350b28310e1858f53879ef1f114f48f3359d388a9072d42f56",
+      "reason": "an added diff line with a pytest.mark decorator of the hidden test patch of a SWE-rebench task (CC BY 4.0), kept as published (in JSON with the escaped newline before it); the email pattern reads it as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/falsedone-any-llm-1121/tests/test.sh",
+      "rule": "email",
+      "sha256": "5ee81907670c66dea303c3c55f474584a45fe7e6b066ce090eb689356d5b3ef2",
+      "reason": "an added diff line with a pytest.mark decorator of the hidden test patch of a SWE-rebench task (CC BY 4.0), kept as published (in JSON with the escaped newline before it); the email pattern reads it as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/falsedone-any-llm-1121/tests/test.sh",
+      "rule": "email",
+      "sha256": "d369bee509fa418f4d3e3b275fb8fb4d9435b3168468fd733cd9e426303fa13b",
+      "reason": "an added diff line with a pytest.mark decorator of the hidden test patch of a SWE-rebench task (CC BY 4.0), kept as published (in JSON with the escaped newline before it); the email pattern reads it as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/falsedone-marimo-9754/tests/config.json",
+      "rule": "email",
+      "sha256": "caaeddf2208518350b28310e1858f53879ef1f114f48f3359d388a9072d42f56",
+      "reason": "an added diff line with a pytest.mark decorator of the hidden test patch of a SWE-rebench task (CC BY 4.0), kept as published (in JSON with the escaped newline before it); the email pattern reads it as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/falsedone-marimo-9754/tests/test.sh",
+      "rule": "email",
+      "sha256": "d369bee509fa418f4d3e3b275fb8fb4d9435b3168468fd733cd9e426303fa13b",
+      "reason": "an added diff line with a pytest.mark decorator of the hidden test patch of a SWE-rebench task (CC BY 4.0), kept as published (in JSON with the escaped newline before it); the email pattern reads it as an address; not an address"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/images/scbench-python/assets/file_backup/files/O.md",
+      "rule": "token",
+      "sha256": "0a366c0a787498e98dd3790a9229a5371e83d28d5a12e1d8fdd8b1d25f2d3b49",
+      "reason": "the placeholder YOUR_ACCESS_TOKEN of a sample API document in SCBench file_backup test data (scb-problems 9cd9ca3a); not a token, and the hidden tests compare the backup with the file byte for byte"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/scbench-file-backup/tests/data/checkpoint_3/core/some_destination/backup/daily-docs/O.md",
+      "rule": "token",
+      "sha256": "0a366c0a787498e98dd3790a9229a5371e83d28d5a12e1d8fdd8b1d25f2d3b49",
+      "reason": "the placeholder YOUR_ACCESS_TOKEN of a sample API document in SCBench file_backup test data (scb-problems 9cd9ca3a); not a token, and the hidden tests compare the backup with the file byte for byte"
+    },
+    {
+      "path": "scripts/eval-pilot/tasks/scbench-log-query/reference/good/patch.diff",
+      "rule": "email",
+      "sha256": "a32f33957f4931646a866ddaf79e1434fa73eae10cdddc1849fc705d99ad742c",
+      "reason": "an added diff line with the pytest.fixture decorator of the SCBench log_query reference solution (scb-problems 9cd9ca3a), which the email pattern reads as an address; not an address"
     }
   ]
 }

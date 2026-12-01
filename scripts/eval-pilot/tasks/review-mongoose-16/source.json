@@ -1,0 +1,25 @@
+{
+  "source": "BugsJS",
+  "url": "https://github.com/BugsJS/mongoose",
+  "project": "mongoose",
+  "bug": 16,
+  "fix_commit": "786479105fadf28b7bb50a2fd9086170232d3ffe",
+  "base_commit": "1e2f5bc697b399e86f22100d25afd701858f87de",
+  "upstream_commit": "f5097a3db29da5e29a69222e1827979842840cb1",
+  "licence": "MIT (text in README.md, section License; no LICENSE file at this commit)",
+  "licence_url": "https://github.com/BugsJS/mongoose/blob/786479105fadf28b7bb50a2fd9086170232d3ffe/README.md",
+  "dataset_licence": "MIT, https://github.com/BugsJS/bug-dataset/blob/master/LICENSE",
+  "created": "2013-05-08",
+  "seed_rule": "BugsJS (github.com/BugsJS/bug-dataset 1.0), seed 20261201. Candidates: bugs whose source fix (diff Bug-N..Bug-N-fix) touches exactly one non-test .js file with at most 2 hunks and at most 15 changed lines, from the projects under MIT or CC0 (pencilblue, GPL-3.0, left out; eslint 100, 201, 253, 305 left out: objects missing in the fork). Order: sha256('20261201:<project>:<bug>') ascending; at most 2 bugs per project; the first 7 (279 candidates). This task is pick #2.",
+  "key": {
+    "file": "lib/model.js",
+    "lines_on_branch": [
+      [
+        340,
+        344
+      ]
+    ],
+    "main_commit": "bb1139835973adf6e7a7b32f2154e7b9c5c550fc",
+    "branch_commit": "310aa97fc1b27337642ca5041f28a382bc2815e1"
+  }
+}
