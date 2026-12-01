@@ -45,11 +45,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решение»
       a person. Put the note into your report.»
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts test/unit/agent-query-factory.test.ts` exit 0 · mac - · 057adc86ee5f59118dc9c86a2383f859ff5764d3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · 7acbf28c9597388435c6284afb75cdd6b1ae0b88
 - [ ] Unit test: те же вызовы в Session с человеком разрешены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] Unit test: путь в чужой папке (не папке памяти) guard памяти не останавливает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts test/unit/agent-query-factory.test.ts` exit 0 · mac - · 057adc86ee5f59118dc9c86a2383f859ff5764d3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · 7acbf28c9597388435c6284afb75cdd6b1ae0b88
 - [ ] Unit test (Q12): Session стартует без человека, её возвращают человеку в том же процессе — запись в память после
       этого проходит.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts test/contract/orchestrator-relaunch.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
