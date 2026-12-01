@@ -3,15 +3,17 @@
 // with each file streamed whole; src/main/usage/other-projects.ts, readOtherProjectsUsage), on the fixtures of Work track
 // and of the Limits ledger, and the ledger's views through it are those without it. Its run in a real worker thread is
 // test/contract/transcript-index-worker.test.ts.
-import { cp, mkdir, mkdtemp, readdir, readFile, realpath, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { readNewLines } from '../../src/main/claude-home/tail'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
 import { LedgerService, type LedgerCanvasSession } from '../../src/main/usage/service'
 import { inThread } from '../../src/main/usage/transcript-index/client'
-import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
-import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
+import { SWEEP_MS, TranscriptIndex } from '../../src/main/usage/transcript-index/index'
+import { watchRecursive } from '../../src/main/usage/transcript-index/watch'
+import { fileLines, listDir, readProjectTranscripts, statOf, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import type { LedgerScope } from '../../src/shared/ipc/ledger'
 import { removeTestTree } from '../remove'
@@ -150,5 +152,151 @@ describe('the Limits ledger through the transcript index', () => {
     expect(view.ledger.total.weight).toBeGreaterThan(0)
     expect(view.calibration.unreadable).toBe(1)
     expect(await through.cache(PROJECT, S1)).toEqual(await without.cache(PROJECT, S1))
+  })
+})
+
+describe('what the transcript index reads again', () => {
+  const S1_FILE = (claude: string) => join(claude, 'projects', '-work-acme-shop', `${S1}.jsonl`)
+  const WEEK_INPUT: ProjectTranscriptsInput = { root: ROOT, period: { kind: 'week', start: midnight(3, 2) }, now: NOW, canvas: CANVAS }
+  const OTHERS = { root: '/work/other/place', since: '2026-03-01T00:00:00.000Z' }
+  const WRITTEN = new Date('2026-03-05T18:00:00.000Z')
+  const line = (id: string) =>
+    `${JSON.stringify({ type: 'assistant', sessionId: S1, cwd: ROOT, timestamp: '2026-03-05T17:59:00.000Z', message: { id, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'SECRET' }], usage: { input_tokens: 3, output_tokens: 4 } } })}\n`
+
+  /** An index whose reads are counted, its watch a stub the test tells of changes, its clock the test's. */
+  function counted(claude: string, options: { watch?: boolean } = {}) {
+    const reads: { file: string; bytes: number }[] = []
+    const stats: string[] = []
+    const lists: string[] = []
+    let told: ((path: string | null) => void) | null = null
+    let failed: ((error: Error) => void) | null = null
+    let now = Date.parse(NOW)
+    const index = new TranscriptIndex({
+      home: claude,
+      now: () => now,
+      tail: async (file, cursor, given) => {
+        const chunk = await readNewLines(file, cursor, given)
+        reads.push({ file, bytes: chunk.bytesRead })
+        return chunk
+      },
+      stat: (file) => {
+        stats.push(file)
+        return statOf(file)
+      },
+      list: (dir) => {
+        lists.push(dir)
+        return listDir(dir)
+      },
+      ...(options.watch === false
+        ? {}
+        : {
+            watch: (_root: string, changed: (path: string | null) => void, broke: (error: Error) => void) => {
+              told = changed
+              failed = broke
+              return { close: () => undefined }
+            },
+          }),
+    })
+    const clear = (): void => {
+      reads.length = 0
+      stats.length = 0
+      lists.length = 0
+    }
+    return {
+      index,
+      reads,
+      stats,
+      lists,
+      clear,
+      tell: (path: string | null) => told?.(path),
+      fail: () => failed?.(new Error('EMFILE: too many open files, watch')),
+      later: (ms: number) => void (now += ms),
+      bytesOf: (file: string) => reads.filter((read) => read.file === file).reduce((all, read) => all + read.bytes, 0),
+    }
+  }
+
+  it('an appended line marks only its file: the next answer stats and reads only that file, only its new bytes', async () => {
+    const claude = await datedHome(LEDGER_FIXTURE, 'events-append')
+    const index = counted(claude)
+    await throughIndex(index.index, claude, WEEK_INPUT)
+    await index.index.otherProjects(OTHERS, 'linux')
+    expect(index.stats.length).toBeGreaterThan(4)
+    index.clear()
+
+    const appended = line('msg_appended')
+    await appendFile(S1_FILE(claude), appended)
+    await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
+    index.tell(S1_FILE(claude))
+    // The file and its folder (whose names may have changed), nothing else.
+    expect(index.index.pending).toBe(2)
+    index.later(60_000)
+    const read = await throughIndex(index.index, claude, WEEK_INPUT)
+    const others = await index.index.otherProjects(OTHERS, 'linux')
+    expect(index.stats).toEqual([S1_FILE(claude)])
+    expect(index.lists).toEqual([dirname(S1_FILE(claude))])
+    // Each parse of the file (Work track's and the other folders' pass) reads the new bytes and the byte before them.
+    expect(index.reads.map((each) => each.file)).toEqual([S1_FILE(claude), S1_FILE(claude)])
+    expect(index.bytesOf(S1_FILE(claude))).toBe(2 * (Buffer.byteLength(appended) + 1))
+    expect(read.usage.map((record) => record.id)).toContain('msg_appended')
+    expect(read).toEqual(await fromTheStart.transcripts(claude, WEEK_INPUT))
+    expect(others.usage).toEqual(await fromTheStart.others(claude, OTHERS.root, OTHERS.since))
+  })
+
+  it('a lost event is caught by the sweep: within SWEEP_MS the answer may be old, after it the change is read', async () => {
+    const claude = await datedHome(LEDGER_FIXTURE, 'events-lost')
+    const index = counted(claude)
+    const first = await throughIndex(index.index, claude, WEEK_INPUT)
+    await appendFile(S1_FILE(claude), line('msg_untold'))
+    await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
+    // The watch says nothing: nothing is stated again before the sweep is due.
+    index.later(SWEEP_MS - 1)
+    index.clear()
+    expect(await throughIndex(index.index, claude, WEEK_INPUT)).toEqual(first)
+    expect(index.stats).toEqual([])
+    expect(index.lists).toEqual([])
+    index.later(1)
+    const swept = await throughIndex(index.index, claude, WEEK_INPUT)
+    expect(swept.usage.map((record) => record.id)).toContain('msg_untold')
+    expect(swept).toEqual(await fromTheStart.transcripts(claude, WEEK_INPUT))
+  })
+
+  it('with no watch, or a watch that failed, every question sweeps; what was read stays kept', async () => {
+    const claude = await datedHome(LEDGER_FIXTURE, 'events-none')
+    for (const index of [counted(claude, { watch: false }), counted(claude)]) {
+      await throughIndex(index.index, claude, WEEK_INPUT)
+      index.fail()
+      index.clear()
+      await throughIndex(index.index, claude, WEEK_INPUT)
+      expect(index.stats.length).toBeGreaterThan(1)
+      expect(index.lists.length).toBeGreaterThan(1)
+      // An unchanged file is stated, not read.
+      expect(index.reads).toEqual([])
+    }
+  })
+
+  it('an event with no path is a sweep', async () => {
+    const claude = await datedHome(LEDGER_FIXTURE, 'events-no-path')
+    const index = counted(claude)
+    await throughIndex(index.index, claude, WEEK_INPUT)
+    index.tell(null)
+    index.clear()
+    await throughIndex(index.index, claude, WEEK_INPUT)
+    expect(index.stats.length).toBeGreaterThan(1)
+  })
+
+  it('the watch of the file system tells of an appended line (recursive fs.watch: FSEvents, ReadDirectoryChangesW, inotify)', async () => {
+    const claude = await datedHome(LEDGER_FIXTURE, 'events-real')
+    const index = new TranscriptIndex({ home: claude, watch: watchRecursive })
+    try {
+      await throughIndex(index, claude, WEEK_INPUT)
+      await appendFile(S1_FILE(claude), line('msg_watched'))
+      await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
+      await vi.waitFor(() => expect(index.pending).toBeGreaterThan(0), { timeout: 10_000, interval: 20 })
+      const read = await throughIndex(index, claude, WEEK_INPUT)
+      expect(read.usage.map((record) => record.id)).toContain('msg_watched')
+      expect(read).toEqual(await fromTheStart.transcripts(claude, WEEK_INPUT))
+    } finally {
+      index.close()
+    }
   })
 })

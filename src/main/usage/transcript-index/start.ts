@@ -2,6 +2,7 @@
 // main process makes the same one in its own thread when the worker cannot start (app-index.ts).
 import { TranscriptIndex } from './index'
 import type { IndexAnswers } from './protocol'
+import { watchRecursive } from './watch'
 
 /** The worker's data: plain values, cloned into the thread. */
 export interface IndexStart {
@@ -9,7 +10,7 @@ export interface IndexStart {
   home: string
 }
 
-/** The index of `start`. */
+/** The index of `start`: it hears of the changes in the Claude home by its recursive watch. */
 export function startIndex(start: IndexStart): IndexAnswers {
-  return new TranscriptIndex({ home: start.home })
+  return new TranscriptIndex({ home: start.home, watch: watchRecursive })
 }

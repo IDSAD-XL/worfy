@@ -12,12 +12,13 @@
 // - When a folder is listed and a file stated again: once it is marked changed (`mark`, the events of the file system,
 //   watch.ts), and at a sweep — every name and stamp taken anew, at the first question and then at most every
 //   SWEEP_MS, to catch an event that was lost. With no watch running every question is a sweep.
-import { dirname, posix, win32 } from 'node:path'
+import { dirname, join, posix, win32 } from 'node:path'
 import type { UsageRecord } from '../../../shared/usage/response.mjs'
 import { readNewLines } from '../../claude-home/tail'
 import { claudePart, listDir, statOf, TranscriptCache, type ClaudePart, type ProjectTranscriptsInput, type Stamp, type Tail, type TranscriptFiles } from '../../work-track/transcripts'
 import { otherProjectsUsage, type OtherProjectsInput } from '../other-projects'
 import type { Growing } from './parsers'
+import type { Watch } from './watch'
 
 /** How long the index trusts what it keeps with no event telling otherwise: a lost event is caught within it. */
 export const SWEEP_MS = 15 * 60_000
@@ -47,6 +48,8 @@ export interface TranscriptIndexOptions {
   saves?: boolean
   /** Told the folder and name of a file whose parse was set or let go: the index on disk saves it again. */
   onChange?: (dir: string, name: string) => void
+  /** What tells of the changes under `<home>/projects` (watchRecursive in the app); none — every question sweeps. */
+  watch?: Watch
 }
 
 /**
@@ -79,8 +82,9 @@ export class TranscriptIndex {
   private readonly marked = new Set<string>()
   private sweep = 0
   private sweptAt = -Infinity
-  /** Changes are told (`watching`): without, every question sweeps. */
-  protected watching = false
+  private readonly watch: Watch | undefined
+  /** The watch running; none — every question sweeps, and the next one tries to start it again. */
+  private watcher: { close(): void } | null = null
   readonly files: TranscriptFiles
 
   constructor(options: TranscriptIndexOptions) {
@@ -90,6 +94,7 @@ export class TranscriptIndex {
     this.tail = options.tail ?? readNewLines
     this.listOf = options.list ?? listDir
     this.statFile = options.stat ?? statOf
+    this.watch = options.watch
     const cache = (): TranscriptCache => new TranscriptCache({ now: this.now, ...(options.onChange === undefined ? {} : { onChange: options.onChange }) })
     this.sessions = cache()
     this.responses = cache()
@@ -140,12 +145,43 @@ export class TranscriptIndex {
     return this.marked.size
   }
 
-  /** Before a question: a sweep when none ran within SWEEP_MS, or when no change is told. */
-  protected begin(): void {
+  /** Stops the watch. */
+  close(): void {
+    this.watcher?.close()
+    this.watcher = null
+  }
+
+  /**
+   * Before a question: the watch started when it is not running, and a sweep when none ran within SWEEP_MS, when no
+   * watch runs, or when it has just started (what changed before it was not told).
+   */
+  private begin(): void {
     const now = this.now()
-    if (this.watching && now - this.sweptAt < SWEEP_MS) return
+    if (this.watching() === 'running' && now - this.sweptAt < SWEEP_MS) return
     this.sweptAt = now
     this.invalidate()
+  }
+
+  /** Whether changes are told: by a watch running since an earlier question, one started now, or none. */
+  private watching(): 'running' | 'started' | 'none' {
+    if (this.watcher !== null) return 'running'
+    if (this.watch === undefined) return 'none'
+    const root = join(this.home, 'projects')
+    try {
+      const watcher = this.watch(
+        root,
+        (path) => (path === null ? this.invalidate() : this.mark(path)),
+        () => {
+          // Stopped: what it did not tell is caught by the sweep of every question until it runs again.
+          if (this.watcher === watcher) this.close()
+        },
+      )
+      this.watcher = watcher
+      return 'started'
+    } catch {
+      // No folder yet, or the system refuses: the sweep of every question, and another try at the next one.
+      return 'none'
+    }
   }
 
   private cacheOf(growing: Growing<unknown>): TranscriptCache {
