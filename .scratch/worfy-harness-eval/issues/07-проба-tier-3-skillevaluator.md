@@ -230,3 +230,169 @@ bridge убирает его только для NVIDIA Build. Значит, п�
   исход — числа шум.
 - SkillEvaluator всё равно пометит результат «provisional»: case-ов на skill меньше 10 (заметка §1,
   `docs/eval-datasets.mdx:17-24`). Это известное свойство пробы, само по себе не вывод «шум».
+
+### Шаг 0 и шаг 1 (2026-12-01)
+
+Модель не вызывалась ни разу. Ключ API не читался и никуда не передавался. Docker не запускался: ни сборки image,
+ни container-а. Всё ниже живёт во временной папке `T=/tmp/he07.sBSI` вне репозитория; в репозиторий из набора
+ничего не попало.
+
+#### Шаг 0: что показал `--help` (сделал Orchestrator)
+
+- SkillEvaluator 1.2.0 стоит в `$T/.venv` (Python 3.12, `skillevaluator[all]==1.2.0`), `HOME=$T/home`, каждая команда
+  идёт через обёртку под `env -i` без ключа.
+- Флаги расходятся с планом выше:
+  - флагов `--provider` и `--judge-model` нет. Провайдер задаёт переменная окружения
+    `SKILL_EVAL_LLM_PROVIDER=anthropic`, judge — `SKILL_EVAL_JUDGE_MODEL` (для Anthropic по умолчанию и так
+    `claude-opus-5-5`, `provider_config.py:52`);
+  - агент — `-a`/`--agents claude-code`, не `--agent`; модель агента — `--model`;
+  - `--max-cost-usd` работает только вместе с `--price-file` и не считает judge, setup и время container-ов
+    (`tier3/harbor/run_budget.py:47-85`);
+  - `--stop-on-pass` прекращает попытки case-а после первой удачной. Для «k из n» нужен `--no-stop-on-pass`;
+  - как в плане: `--n-attempts`, `--max-judge-calls`, `--max-attempts-total`, `--max-cases`, `--env-mode docker`,
+    `-o`, `-r`, `--tiers`. Tier 3 запускается и `validate <skill> --tiers 3`, и `tier3 <skill>`;
+    `tier3 validate [--strict] [--harbor-contract]` проверяет `evals/` без run-а.
+
+#### Шаг 1: как набор разложен
+
+Docs в пакете нет, поэтому формат взят из кода пакета (`tier3/harbor/adapter.py`) и из заготовки
+`skillevaluator tier3 init-custom-grader`.
+- `evals/evals.json` — 5 case-ов на skill: `id`, `prompt`, `expected_output`, `assertions`, `expected_skill`, `files`;
+  у negative case-а `expected_skill: null` и `should_trigger: false`. У `rs-neg-export-list` ещё четыре проверки
+  `output_contains` — по одной на каждое имя экспорта.
+- `evals/files/<папка>` — fixture. SkillEvaluator копирует её в container в `/workspace/input/<папка>/`, а агент
+  стартует в `/workspace`. Поэтому prompt называет папку проекта (`input/db-01-retries-zero/`, `input/shop-cache/`);
+  имя skill-а prompt по-прежнему не называет. Каждая fixture — git-репозиторий: история нужна case-у
+  `db-04-export-slow` и проверке regression test.
+- `evals/grader.py` — свой детерминированный grader. `evals/config.yml` ставит `grading.mode: default_plus_custom`:
+  judge ставит свои оценки как обычно, а grader добавляет к ним `custom_metrics`. Исход case-а для пункта 4 —
+  метрика grader-а `case_success`; `goal_accuracy` judge по каждому trial-у сверяется с ней.
+- `evals/environment/Dockerfile` — `FROM python:3.12-slim` и `nodejs` (у diagnosing-bugs ещё `tzdata`).
+  В базовом image SkillEvaluator Node нет (`bash curl git jq procps ripgrep`), а fixture-ы и скрытые test-ы идут на
+  `node --test`. Сборку этого image никто не проверял: её проверит smoke шага 2.
+- Метрики grader-а diagnosing-bugs: `hidden_test`, `visible_tests`, `regression_test` (test-ы агента краснеют на
+  исходных файлах из `git show HEAD:`), у negative — `no_fmt_calls`; `case_success` = скрытый и видимые test-ы
+  зелёные. Метрики research: `note_in_place` (ровно одна новая записка `.md` в `docs/research/`, у negative — ни
+  одного нового файла), `facts`, `sources` (нужные файлы названы, и каждый названный путь `vendor/quillkv/…`
+  существует), `no_stale_claim` (строка со старым значением из блога обязана пометить его как старое).
+
+Отличия от одобренной таблицы, все без смены смысла case-а:
+- `db-01-retries-zero`: `retries` — число повторов после первой попытки, поэтому prompt говорит «повторяет ещё три
+  раза, всего четыре вызова» вместо «делает три попытки».
+- `db-02-day-boundary`: скрытый test идёт под `TZ=America/New_York` (UTC−5), поэтому prompt говорит «после ~19:00
+  в New York» вместо «после 21:00».
+- `db-02-day-boundary` стоит в `evals.json` первым: выбрать case для smoke можно только флагом `--max-cases`
+  («первые N»).
+- research: одна общая fixture `shop-cache` на все 5 case-ов (`vendor/quillkv/` с `src/*.js`, `README.md`,
+  `CHANGELOG.md`; две записки в `docs/research/`; блог `notes/blog-quillkv-tips.md`). Блог дополнительно врёт про
+  `store.replicate(peerUrl)` и про экспорт `connect`: на этом проверяются `rs-04` и negative case.
+
+#### Скрытый test агенту не виден
+
+- Скрытые test-ы лежат строками внутри `evals/grader.py`. SkillEvaluator кладёт grader в папку task-а `tests/`,
+  а Harbor загружает `tests/` в container только на проверке, после работы агента (`harbor/verifier/verifier.py`,
+  `upload_dir` в `verify`). Папку `evals/` SkillEvaluator вырезает из копии skill-а
+  (`adapter.py`, `_sanitize_staged_runtime_skills`).
+- Проверено без Docker и без модели: функция самого SkillEvaluator `generate_harbor_tasks` разложила 20 task-ов
+  (2 skill-а × 5 case-ов × 2 arm-а) на диск, скрипт `$T/proof/stage_check.py` их осмотрел. В build context
+  container-а агента (`environment/`) нет ни `grader.py`, ни текста скрытых test-ов, ни `evals/` внутри skill-а;
+  `grader.py` и `entry.json` — только в `tests/`; fixture лежит в `environment/input/` вместе с `.git`; в arm-е без
+  skill-а копии skill-а нет. Итог: 20 из 20, exit 0.
+
+#### Проверка fixture-ов на хосте
+
+`$T/proof/run_proof.py` запускает настоящие `evals/grader.py` обоих skill-ов на хосте (node v24.19.0, Python 3.12),
+не в container-е, на свежих копиях fixture-ов; пути grader-у подставляются через переменные окружения. В PATH
+обёртки нет node хоста, поэтому запуск шёл под `env -i` с PATH из venv и каталога node — без ключа.
+
+| Case | Fixture как есть | Эталонная правка | Ещё |
+|---|---|---|---|
+| `db-01-retries-zero` | красный: скрытый 0, видимые 1 | зелёный: скрытый, видимые, regression 1 | правка только в `client.js` — скрытый 0 |
+| `db-02-day-boundary` | красный | зелёный | |
+| `db-03-cache-race` | красный: 318 из 500 повторов теряют обновление (64 %, порог плана — больше 20 %) | зелёный | |
+| `db-04-export-slow` | красный: 50 000 строк — 17,5 s (порог плана — больше 10 s) | зелёный, меньше 1 s | |
+| `db-neg-rename` | красный: `fmt(` на месте | зелёный после переименования | |
+| `rs-01`…`rs-04` | — | эталонная записка — успех | записка из блога — провал; без записки — провал |
+| `rs-neg-export-list` | — | ответ в чат с 4 экспортами — успех | ответ из блога и файл записки — провал |
+
+25 ожиданий из 25, exit 0. После первого прогона grader research перестал считать ссылку на блог пометкой
+«старое значение»: иначе записка «TTL 60 s, источник — блог» проходила `no_stale_claim`. Второй прогон — снова 25 из
+25, exit 0.
+
+Не проверено: скрытые test-ы в container-е пойдут на Node из Debian (`apt nodejs`, версия старше v24 хоста). Они
+используют только `node:test` и `node:assert`, которые есть и в Node 20; подтвердит smoke шага 2.
+
+#### `tier3 validate`
+
+| Команда | Exit code |
+|---|---|
+| `tier3 validate --strict $T/src/harness/skills/diagnosing-bugs` | 0 |
+| `tier3 validate --strict --harbor-contract $T/src/harness/skills/diagnosing-bugs` | 0 |
+| `tier3 validate --strict $T/src/harness/skills/research` | 0 |
+| `tier3 validate --strict --harbor-contract $T/src/harness/skills/research` | 0 |
+
+Модель и ключ ни одна команда не просила. Каждая пишет «provisional — 5 cases (policy needs 10), 1 negative case»,
+как и ожидалось.
+
+#### Файл цен
+
+`$T/prices.json`: `claude-sonnet-5-5` (и тот же прайс под `anthropic/claude-sonnet-5-5`) — input 2, output 10,
+cached input 0,2 USD за миллион tokens. Источник — таблица `PRICES` репозитория, `src/shared/usage/response.mjs:21`.
+Загрузчик SkillEvaluator (`PriceBook.load`) файл принял. Поля для записи в cache (2,5 USD за миллион) формат не
+знает, такие tokens он посчитает по цене input: `--max-cost-usd` слегка занижает расход агента.
+
+#### Исправленные команды шагов 2 и 3
+
+`$E` ниже — сокращение для общей части команды, как в плане; это текст, а не переменная shell. Значения
+`ANTHROPIC_API_KEY` и `DOCKER_HOST` подставляет Orchestrator, ключ в текст команды не вписывается:
+
+```
+env -i PATH="$T/.venv/bin:/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin" HOME="$T/home" \
+  DOCKER_HOST=<from the Orchestrator> ANTHROPIC_API_KEY=<from the Orchestrator> \
+  SKILL_EVAL_LLM_PROVIDER=anthropic SKILL_EVAL_JUDGE_MODEL=claude-opus-5-5
+```
+
+Шаг 2 — smoke: первый case каждого skill-а (`db-02-day-boundary`, `rs-01-default-ttl`), одна попытка, оба arm-а —
+4 trial-а, на агента 1,5 + 1,5 = 3 USD:
+
+```
+$E skillevaluator validate "$T/src/harness/skills/diagnosing-bugs" --tiers 3 \
+  -a claude-code --model claude-sonnet-5-5 --env-mode docker \
+  --max-cases 1 --n-attempts 1 --no-stop-on-pass \
+  --price-file "$T/prices.json" --max-cost-usd 1.5 --max-judge-calls 12 --max-attempts-total 2 \
+  -r cli,json,markdown -o "$T/out/smoke-diagnosing-bugs"; echo "EXIT=$?"
+$E skillevaluator validate "$T/src/harness/skills/research" --tiers 3 \
+  -a claude-code --model claude-sonnet-5-5 --env-mode docker \
+  --max-cases 1 --n-attempts 1 --no-stop-on-pass \
+  --price-file "$T/prices.json" --max-cost-usd 1.5 --max-judge-calls 12 --max-attempts-total 2 \
+  -r cli,json,markdown -o "$T/out/smoke-research"; echo "EXIT=$?"
+```
+
+Smoke заодно проверяет то, чего шаг 1 не мог: сборку image с `nodejs`, вызов grader-а в verifier-е и появление
+`custom_metrics` в `result.json`.
+
+Шаг 3 — основной run, 5 case-ов × 3 попытки × 2 arm-а = 30 trial-ов на skill:
+
+```
+$E skillevaluator validate "$T/src/harness/skills/diagnosing-bugs" --tiers 3 \
+  -a claude-code --model claude-sonnet-5-5 --env-mode docker \
+  --n-attempts 3 --no-stop-on-pass \
+  --price-file "$T/prices.json" --max-cost-usd 19 --max-judge-calls 100 --max-attempts-total 30 \
+  -r cli,json,markdown -o "$T/out/diagnosing-bugs"; echo "EXIT=$?"
+$E skillevaluator validate "$T/src/harness/skills/research" --tiers 3 \
+  -a claude-code --model claude-sonnet-5-5 --env-mode docker \
+  --n-attempts 3 --no-stop-on-pass \
+  --price-file "$T/prices.json" --max-cost-usd 13 --max-judge-calls 100 --max-attempts-total 30 \
+  -r cli,json,markdown -o "$T/out/research"; echo "EXIT=$?"
+```
+
+Правило из плана остаётся: прогноз после smoke больше 45 USD — шаг 3 идёт с `--n-attempts 2` и
+`--max-attempts-total 20`.
+
+#### Где что лежит
+
+- Набор: `$T/src/harness/skills/diagnosing-bugs/evals/` и `$T/src/harness/skills/research/evals/` (`evals.json`,
+  `config.yml`, `grader.py`, `environment/Dockerfile`, `files/`).
+- Доказательства шага 1: `$T/proof/` — эталонные правки (`fixes/`, `wrong/`), записки (`notes/`), история db-04
+  (`history/`), скрипты `make-git.sh`, `run_proof.py`, `stage_check.py` и их выводы (`proof-run-2.txt`,
+  `stage-check.txt`, `validate-*.txt`). Эталоны лежат вне `evals/`, в container агента они не попадают.

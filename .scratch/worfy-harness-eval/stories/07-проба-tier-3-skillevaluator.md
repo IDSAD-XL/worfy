@@ -6,7 +6,9 @@ Kind: pr · Epic: worfy-harness-eval · Ticket: 07 · PR: - · Language: ru
 
 Владелец разрешил пробу Tier 3 SkillEvaluator на двух skill-ах с потолком 50 USD, но Ticket требует сначала
 бесплатный шаг: план запуска и набор case-ов в «Итог», чтобы владелец посмотрел их до платного run-а. Кода PR не
-меняет: он несёт этот план в «Итог» Ticket-а. Платный run, взгляд владельца и вывод «шум или нет» — следующие шаги.
+меняет: он несёт в «Итог» Ticket-а этот план, а после одобрения набора владельцем — итог бесплатных шагов 0 и 1:
+набор, собранный во временной папке вне репозитория, проверку fixture-ов на хосте и исправленные команды платных
+шагов. Платный run и вывод «шум или нет» — следующие шаги.
 
 - Требование: [Что строить](../issues/07-проба-tier-3-skillevaluator.md#что-строить)
 
@@ -49,10 +51,62 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
   из 15 известных провалов.
 - Без него: вывод «шум или нет» опирался бы на того же judge, которому проект сам не доверяет.
 - Требование: [Что строить](../issues/07-проба-tier-3-skillevaluator.md#что-строить)
-- Риски и пробелы test-ов: как SkillEvaluator прячет скрытый test от агента, заметка не описывает; план сверяет это
-  с docs на шаге 0, до платного run-а. У `rs-04-not-in-sources` часть успеха остаётся на judge.
+- Риски и пробелы test-ов: как SkillEvaluator прячет скрытый test от агента, заметка не описывает; ответ — в шаге 4
+  этой истории. У `rs-04-not-in-sources` часть успеха остаётся на judge.
 
-## 4. Чего проба у research не измерит
+## 4. Скрытый test остаётся скрытым
+
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:290-300` · key lines: 292, 293, 296
+
+```md
+#### Скрытый test агенту не виден
+
+- Скрытые test-ы лежат строками внутри `evals/grader.py`. SkillEvaluator кладёт grader в папку task-а `tests/`,
+  а Harbor загружает `tests/` в container только на проверке, после работы агента (`harbor/verifier/verifier.py`,
+  `upload_dir` в `verify`). Папку `evals/` SkillEvaluator вырезает из копии skill-а
+  (`adapter.py`, `_sanitize_staged_runtime_skills`).
+- Проверено без Docker и без модели: функция самого SkillEvaluator `generate_harbor_tasks` разложила 20 task-ов
+  (2 skill-а × 5 case-ов × 2 arm-а) на диск, скрипт `$T/proof/stage_check.py` их осмотрел. В build context
+  container-а агента (`environment/`) нет ни `grader.py`, ни текста скрытых test-ов, ни `evals/` внутри skill-а;
+  `grader.py` и `entry.json` — только в `tests/`; fixture лежит в `environment/input/` вместе с `.git`; в arm-е без
+  skill-а копии skill-а нет. Итог: 20 из 20, exit 0.
+```
+
+- Что делает: показывает, что скрытые test-ы попадают в container только после работы агента, и проверяет это
+  раскладкой настоящих task-ов SkillEvaluator без Docker.
+- Почему здесь: бриф шага 1 требует, чтобы агент не видел скрытый test, и велит остановиться, если формат
+  SkillEvaluator этого не умеет. SkillEvaluator копирует в `tests/` только один файл grader-а, поэтому test-ы
+  вписаны в сам `grader.py`.
+- Без него: агент мог бы прочитать скрытый test и подогнать правку под него — успех case-а перестал бы что-то значить.
+- Требование: [Что строить](../issues/07-проба-tier-3-skillevaluator.md#что-строить)
+- Риски и пробелы test-ов: раскладка проверена на диске, а не в живом container-е; образ с `nodejs` не собирался.
+  Это проверит smoke шага 2.
+
+## 5. Fixture-ы проверены на хосте: красный до правки, зелёный после
+
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:318-323` · key lines: 318, 322
+
+```md
+25 ожиданий из 25, exit 0. После первого прогона grader research перестал считать ссылку на блог пометкой
+«старое значение»: иначе записка «TTL 60 s, источник — блог» проходила `no_stale_claim`. Второй прогон — снова 25 из
+25, exit 0.
+
+Не проверено: скрытые test-ы в container-е пойдут на Node из Debian (`apt nodejs`, версия старше v24 хоста). Они
+используют только `node:test` и `node:assert`, которые есть и в Node 20; подтвердит smoke шага 2.
+```
+
+- Что делает: фиксирует итог прогона настоящих grader-ов на хосте: у каждого case-а diagnosing-bugs скрытый test
+  красный на fixture-е и зелёный на эталонной правке; у research grader проходит на эталонной записке и падает на
+  записке из блога.
+- Почему здесь: план шага 1 в «Итог» требует ровно этой проверки до платного run-а («Не сошлось — fixture правится
+  до шага 2»).
+- Без него: case с fixture-ой, которую не ловит её же test, съел бы деньги платного run-а и дал бы шум вместо
+  сигнала.
+- Требование: [Готово, когда](../issues/07-проба-tier-3-skillevaluator.md#готово-когда)
+- Риски и пробелы test-ов: на хосте Node v24, в container-е — Node из Debian; regression test агента и проверка
+  «старое значение помечено» — эвристики, их пределы видны только на настоящих trial-ах.
+
+## 6. Чего проба у research не измерит
 
 Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:202-205` · key lines: 202, 204
 
@@ -72,18 +126,18 @@ bridge убирает его только для NVIDIA Build. Значит, п�
 - Риски и пробелы test-ов: не проверено, что делает Claude Code 2.1.292 в container-е, когда skill просит фон:
   отказ, запуск на переднем плане или пропуск шага.
 
-## 5. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
-- SkillEvaluator не ставился и не запускался; модель, `claude` и container с агентом не вызывались; файл ключа не
-  читался.
-- Fixture-ы и `evals/` не писались: они живут только во временной папке платного шага и удаляются с ней.
+- Модель, `claude` и container с агентом не вызывались; Docker не запускался; файл ключа не читался.
+- Fixture-ы и `evals/` в репозиторий не попали: они живут только во временной папке пробы и удаляются с ней.
 - `harness/skills/` — только чтение; `docs/product/` правит Product Session.
 
-## 6. Как проверено
+## 8. Как проверено
 
+- Шаг 1, во временной папке: `run_proof.py` — 25 ожиданий из 25, exit 0; `stage_check.py` — 20 task-ов из 20,
+  exit 0; четыре `tier3 validate --strict` (с `--harbor-contract` и без) — exit 0.
 - `pnpm lint` — exit 0.
-- `evidence-check --changed` — exit 0.
-- gate fast — exit 0 со строкой `[gate] nothing ran`: изменения не касаются проверяемого пакета, это не «зелёный».
+- gate fast — его код выхода и строка вердикта в отчёте implementer-а этого шага.
 
 ## Проверить себя
 
@@ -95,3 +149,7 @@ bridge убирает его только для NVIDIA Build. Значит, п�
    Ответ: judge засчитал успехом 15 из 15 известных провалов; успех решает grader без модели, а judge с ним
    сверяется.
    Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:171-173`
+3. Почему скрытые test-ы вписаны в `grader.py`, а не лежат рядом отдельными файлами?
+   Ответ: SkillEvaluator кладёт grader в `tests/`, а Harbor загружает `tests/` в container только на проверке,
+   после работы агента; `evals/` из копии skill-а вырезается, а fixture из `files/` агент видит.
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:290-300`
