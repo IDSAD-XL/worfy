@@ -18,20 +18,22 @@
 //   the error — whose message names the folder — goes nowhere; only `onUnreadable` hears of it, so a caller can say
 //   how many the calibration missed (ticket 07).
 //
-// What each file gave is kept in memory by (path, modification time, size) for the life of the app (TranscriptCache), a
-// cache for each Project root, since whether a folder may be the Project's depends on it; the `cwd` of a file is kept
-// only in such a folder. A file that only grew is read on from where the last read stopped, and what it gave takes the
-// new responses (TranscriptCache.grow; worfy-polish ticket 192). Nothing is written anywhere (ADR-0005, ADR-0092).
+// What each file gave is kept by (path, modification time, size) for the life of the app (TranscriptCache), a cache for
+// each Project root, since whether a folder may be the Project's depends on it; the `cwd` of a file is kept only in such
+// a folder (in the transcript index, as a parse of its own: `responses-cwd`). A file that only grew is read on from where the last read stopped, and what it gave takes the new responses
+// (TranscriptCache.grow; worfy-polish ticket 192). In the app the pass runs in the worker thread of the transcript index
+// (otherProjectsUsage over its files; src/main/usage/transcript-index/, worfy-polish ticket 193), which keeps what each
+// file gave on disk, in worfy's data folder (ADR-0005 and ADR-0092, the Amendments of 2026-12-01).
 import { join } from 'node:path'
-import { mergeById, responseOf, type UsageRecord } from '../../shared/usage/response.mjs'
-import { isInsidePath, projectDirName } from '../claude-home/registry'
+import type { UsageRecord } from '../../shared/usage/response.mjs'
+import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { readNewLines } from '../claude-home/tail'
 import { claudeHome } from '../storage/paths'
-import { AGENT_FILE, inParallel, listDir, SESSION_FILE, statOf, TranscriptCache, wholeFile, type Growing, type Tail } from '../work-track/transcripts'
-import { oneList, responseFields, type Responder } from './transcript-responses'
+import { AGENT_FILE, filesOn, inParallel, SESSION_FILE, TranscriptCache, wholeFile, type Tail, type TranscriptFiles } from '../work-track/transcripts'
+import { responsesGrowing, type FileResponses } from './transcript-index/parsers'
+import { oneList, type Responder } from './transcript-responses'
 
 type Env = Readonly<Record<string, string | undefined>>
-type Json = Record<string, unknown>
 
 export interface OtherProjectsInput {
   /** The Project's root: its own Sessions, in the root or a worktree inside it, are left to its readers. */
@@ -74,50 +76,6 @@ export function otherProjectsCache(root: string): TranscriptCache {
   return known
 }
 
-/** What one file gave: the first `cwd` of its records when asked for (whose Session it is), and its responses, each once. */
-interface FileResponses {
-  cwd: string | undefined
-  usage: UsageRecord[]
-}
-
-const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
-
-/** What a file gave as it grows: its responses so far, each once, by id. */
-interface ResponsesState extends FileResponses {
-  byId: Map<string, UsageRecord>
-}
-
-/** A file's responses, the copies of one id merged as mergeById merges them, in file order; its first `cwd` when wanted. */
-function responsesGrowing(who: Responder, wantCwd: boolean): Growing<ResponsesState> {
-  return {
-    start: () => ({ cwd: undefined, usage: [], byId: new Map() }),
-    take: (state, lines) => {
-      for (const line of lines) {
-        // A line that names no assistant is no response: it is parsed only while a `cwd` is wanted and not known yet.
-        if ((!wantCwd || state.cwd !== undefined) && !line.includes('"assistant"')) continue
-        let record: unknown
-        try {
-          record = JSON.parse(line)
-        } catch {
-          continue
-        }
-        if (!isJson(record)) continue
-        if (wantCwd && state.cwd === undefined && typeof record.cwd === 'string' && record.cwd !== '') state.cwd = record.cwd
-        if (!isJson(record.message)) continue
-        const response = responseOf({ type: record.type, timestamp: record.timestamp, message: responseFields(record.message) }, who)
-        if (response === null) continue
-        const seen = response.id === null ? undefined : state.byId.get(response.id)
-        if (seen !== undefined) {
-          mergeById([seen, response])
-          continue
-        }
-        state.usage.push(response)
-        if (response.id !== null) state.byId.set(response.id, response)
-      }
-    },
-  }
-}
-
 /**
  * The responses of the Sessions of the other Projects of this Machine, and of their Subagents, from `since` on, in time
  * order, each once: the numbers of each response, its time, model, Session and Subagent, and nothing else.
@@ -125,21 +83,24 @@ function responsesGrowing(who: Responder, wantCwd: boolean): Growing<ResponsesSt
 export async function readOtherProjectsUsage(input: OtherProjectsInput, options: OtherProjectsOptions = {}): Promise<UsageRecord[]> {
   const cache = options.cache ?? otherProjectsCache(input.root)
   const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
-  const platform = options.platform ?? process.platform
+  return otherProjectsUsage(input, filesOn(cache, tail), claudeHome(options.env), options.platform ?? process.platform, () => options.onUnreadable?.())
+}
+
+/** readOtherProjectsUsage over the files of the Claude home `home` as `files` gives them: the transcript index runs it too. */
+export async function otherProjectsUsage(input: OtherProjectsInput, files: TranscriptFiles, home: string, platform: NodeJS.Platform, unreadable: () => void): Promise<UsageRecord[]> {
   const since = Date.parse(input.since)
-  const projects = join(claudeHome(options.env), 'projects')
+  const projects = join(home, 'projects')
   const own = projectDirName(input.root)
   const root = input.root.normalize('NFC')
   const excluded = new Set((input.exclude ?? []).map(projectDirName))
-  const unreadable = (): void => options.onUnreadable?.()
 
   /** What a file gave; null for a file that is gone, was last written before `since`, or could not be read. */
   const read = async (dir: string, name: string, who: Responder, wantCwd: boolean): Promise<FileResponses | null> => {
     const file = join(dir, name)
     try {
-      const stamp = await statOf(file)
+      const stamp = await files.stat(file)
       if (stamp === null || stamp.mtimeMs < since) return null
-      return await cache.grow(dir, name, stamp, responsesGrowing(who, wantCwd), tail)
+      return await files.grow(dir, name, stamp, responsesGrowing(who, wantCwd))
     } catch {
       // Its message names the folder: the file is passed over, the error goes nowhere.
       unreadable()
@@ -148,7 +109,7 @@ export async function readOtherProjectsUsage(input: OtherProjectsInput, options:
   }
   /** The names in a folder; none for a folder that cannot be read, its error dropped as a file's is. */
   const namesIn = (dir: string): Promise<string[]> =>
-    listDir(dir).catch(() => {
+    files.list(dir).catch(() => {
       unreadable()
       return []
     })
@@ -159,7 +120,7 @@ export async function readOtherProjectsUsage(input: OtherProjectsInput, options:
     const mayBeOwn = folder === own || folder.startsWith(`${own}-`)
     const dir = join(projects, folder)
     const names = await namesIn(dir)
-    cache.prune(dir, new Set(names))
+    files.prune(dir, new Set(names))
     const sessions = names.flatMap((name) => {
       const id = SESSION_FILE.exec(name)?.[1]
       return id === undefined ? [] : [{ id, name }]
@@ -170,7 +131,7 @@ export async function readOtherProjectsUsage(input: OtherProjectsInput, options:
       if (mayBeOwn && main.cwd !== undefined && isInsidePath(main.cwd.normalize('NFC'), root, platform)) return []
       const subagents = join(dir, id, 'subagents')
       const agentNames = await namesIn(subagents)
-      cache.prune(subagents, new Set(agentNames))
+      files.prune(subagents, new Set(agentNames))
       const agents = agentNames.flatMap((file) => {
         const agent = AGENT_FILE.exec(file)?.[1]
         return agent === undefined ? [] : [{ agent, file }]

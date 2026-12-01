@@ -23,7 +23,7 @@
 // listings.
 import { execFile } from 'node:child_process'
 import { open, readdir, readFile, stat } from 'node:fs/promises'
-import { join, posix, relative, resolve, sep, win32 } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { watch, type FSWatcher } from 'chokidar'
 import { z } from 'zod'
@@ -31,6 +31,7 @@ import type { HistorySession, LiveSession } from '../../shared/ipc/claude-home'
 import { parseTranscriptRecord } from '../../shared/transcript/parse'
 import { powershellScriptCommand, runFile, type RunFile } from '../agent/env'
 import { closeForGood } from '../chokidar-close'
+import { isInsidePath, projectDirName } from './project-dir'
 import { splitLines } from './tail'
 
 const run = promisify(execFile)
@@ -38,22 +39,9 @@ const run = promisify(execFile)
 // ---------------------------------------------------------------------------------------------
 // Folder names
 
-const MAX_DIR_NAME = 200
-
-/** Claude Code's 32-bit string hash (`h = h * 31 + charCode`), as in the Agent SDK. */
-function hash32(text: string): number {
-  let h = 0
-  for (let index = 0; index < text.length; index += 1) h = ((h << 5) - h + text.charCodeAt(index)) | 0
-  return h
-}
-
-/** The folder under projects/ where Claude Code keeps the transcripts of Sessions started in `cwd`. */
-export function projectDirName(cwd: string): string {
-  const path = cwd.normalize('NFC')
-  const name = path.replace(/[^a-zA-Z0-9]/g, '-')
-  if (name.length <= MAX_DIR_NAME) return name
-  return `${name.slice(0, MAX_DIR_NAME)}-${Math.abs(hash32(path)).toString(36)}`
-}
+// projectDirName and isInsidePath live in project-dir.ts, with no import but node:path (the transcript index's worker
+// thread loads them); the registry's callers import them from here as before.
+export { isInsidePath, projectDirName }
 
 /**
  * How a folder under projects/ relates to the Project with these roots: `root` — named exactly
@@ -70,19 +58,6 @@ function dirMatch(dirName: string, roots: readonly string[]): DirMatch {
   if (roots.some((path) => projectDirName(path) === dirName)) return 'root'
   if (roots.some((path) => dirName.startsWith(`${projectDirName(path)}-`))) return 'subfolder'
   return 'none'
-}
-
-/**
- * Is `path` the folder `root` or inside it? Both are resolved by the rules of `platform`. On Windows
- * the separator is `\` and the comparison ignores case, as the file system does by default
- * (worfy-windows ticket 08): a Session started in a subfolder of a Project belongs to it.
- */
-export function isInsidePath(path: string, root: string, platform: NodeJS.Platform = process.platform): boolean {
-  const paths = platform === 'win32' ? win32 : posix
-  const fold = (text: string): string => (platform === 'win32' ? text.toLowerCase() : text)
-  const inner = fold(paths.resolve(path))
-  const outer = fold(paths.resolve(root))
-  return inner === outer || inner.startsWith(outer.endsWith(paths.sep) ? outer : `${outer}${paths.sep}`)
 }
 
 /**
