@@ -289,7 +289,8 @@ describe('no folder is the Project\'s by its name alone (worfy-link ticket 32, r
     const id = 'c1111111-1111-4111-8111-111111111111'
     const cwd = project.normalize('NFD')
     expect(cwd).not.toBe(project)
-    await write(cwd, id, [userLine('a prompt in the café', cwd, `${id}-u`)])
+    // The folder is named from the NFC form, as Claude Code names it; the transcript's cwd stays NFD.
+    await write(cwd, id, [userLine('a prompt in the café', cwd, `${id}-u`)], cwd.normalize('NFC'))
     for (const sender of [linked, window]) expect(await history(project, sender)).toEqual([id])
   })
 })

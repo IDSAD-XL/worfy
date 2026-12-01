@@ -24,12 +24,21 @@
 // Claude memory section silently empty.
 //
 // Memory of another Linked machine is not read: the folder is this machine's.
-import { readdir, readFile, realpath, stat } from 'node:fs/promises'
+//
+// The list (readClaudeMemory) is what the Claude memory section shows (ticket 04), so it holds against a folder
+// Claude Code changes meanwhile and against what an agent may put there: a file is opened once and its time comes from
+// the open file, so one deleted between two calls is left out rather than rejecting the whole list; a file is read up
+// to MEMORY_READ_CAP and marked truncated past it; only a regular file is read, and a symbolic link only when it leads
+// to one inside the folder.
+import { open, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
+import { INDEX_CHAR_LIMIT, INDEX_LINE_LIMIT, MEMORY_TYPES, type MemoryType } from '../../shared/claude-memory'
 import { claudeConfigDir } from '../storage/paths'
 import { claudeConfigKey, type KeyDisk } from '../vendors/claude/project-mcp'
 import { projectDirName } from './registry'
+
+export { INDEX_CHAR_LIMIT, INDEX_LINE_LIMIT, MEMORY_TYPES, type MemoryType }
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -37,11 +46,9 @@ type Env = Readonly<Record<string, string | undefined>>
 export const MEMORY_RULE_CLAUDE_CODE = '2.1.332'
 
 export const MEMORY_INDEX = 'MEMORY.md'
-export const INDEX_LINE_LIMIT = 200
-export const INDEX_CHAR_LIMIT = 25_000
 
-export const MEMORY_TYPES = ['user', 'feedback', 'project', 'reference'] as const
-export type MemoryType = (typeof MEMORY_TYPES)[number]
+/** The most of one file the list reads, in bytes: an entry or an index past it is cut there and marked truncated. */
+export const MEMORY_READ_CAP = 256 * 1024
 
 /** Where the folder came from: the env override, the setting autoMemoryDirectory, or <base>/projects/<name>/memory. */
 export type MemoryDirSource = 'override' | 'setting' | 'default'
@@ -117,12 +124,16 @@ async function settingValue(file: string): Promise<string | undefined> {
 }
 
 /**
- * The first autoMemoryDirectory of the setting files worfy reads, in the runtime's order: the repository's
- * .claude/settings.local.json, then the user's settings.json in the config folder. Managed policy and flag settings
- * (read before them) and the checked-in .claude/settings.json (ignored by the runtime for this key) are not read.
+ * The first autoMemoryDirectory of the setting files worfy reads, in the runtime's order for a trusted workspace (an
+ * SDK Session is one): the repository's .claude/settings.local.json, then its checked-in .claude/settings.json, then
+ * the user's settings.json in the config folder. Managed policy and flag settings, read before them, are not read.
+ *
+ * The repository's files are written by whoever writes the repository. worfy takes nothing else from them: only this
+ * one string, used as a folder to read and to show in Finder (never opened as a program); their `env`, hooks and
+ * other keys have no effect here.
  */
 export async function autoMemoryDirectorySetting(root: string, configDir: string): Promise<string | undefined> {
-  for (const file of [join(root, '.claude', 'settings.local.json'), join(configDir, 'settings.json')]) {
+  for (const file of [join(root, '.claude', 'settings.local.json'), join(root, '.claude', 'settings.json'), join(configDir, 'settings.json')]) {
     const value = await settingValue(file)
     if (value !== undefined) return value
   }
@@ -156,6 +167,12 @@ function scalar(raw: string): string | null {
 const KEY_LINE = /^(\s*)(["']?)([A-Za-z_][\w-]*)\2\s*:(?:\s+(.*))?\s*$/
 const indentOf = (line: string): number => line.length - line.trimStart().length
 
+/** Whether the first non-blank line after `index`, before `end`, is an indented key. */
+function opensBlock(lines: readonly string[], index: number, end: number): boolean {
+  const next = lines.slice(index + 1, end).find((line) => line.trim() !== '')
+  return next !== undefined && indentOf(next) > 0 && KEY_LINE.test(next)
+}
+
 /**
  * The keys of a frontmatter block: the top level, and the one nested level under `metadata:` the runtime writes.
  * A block scalar (`|`, `>`) and an indented continuation of a plain scalar are joined, enough for a description.
@@ -176,10 +193,13 @@ function frontmatterOf(text: string): { top: Map<string, string | null>; metadat
     const value = match[4] ?? ''
     if (indent > 0 && parent !== 'metadata') continue
     const target = indent > 0 ? metadata : top
-    if (indent === 0) parent = value.trim() === '' ? key : null
+    // A top-level key without a value opens a nested block when its next line is an indented key (`metadata:`);
+    // otherwise its value sits on the indented lines after it.
+    const nested = indent === 0 && value.trim() === '' && opensBlock(lines, index, end)
+    if (indent === 0) parent = nested ? key : null
     let next = index + 1
     const more: string[] = []
-    while (next < end && (lines[next]!.trim() === '' || indentOf(lines[next]!) > indent) && !(indent === 0 && value.trim() === '')) {
+    while (next < end && (lines[next]!.trim() === '' || indentOf(lines[next]!) > indent) && !nested) {
       more.push(lines[next]!.trim())
       next += 1
     }
@@ -243,6 +263,15 @@ export interface ClaudeMemoryEntry extends MemoryEntryFields {
   mtimeMs: number
   /** Whether a link of MEMORY.md points at the file. */
   inIndex: boolean
+  /** The file's text, up to MEMORY_READ_CAP bytes. */
+  text: string
+  /** Whether the file is longer than MEMORY_READ_CAP and `text` is its beginning only. */
+  truncated: boolean
+}
+
+export interface ClaudeMemoryIndex extends MemoryIndexSize {
+  /** Whether MEMORY.md is longer than MEMORY_READ_CAP: the size is then of its beginning, already over the limit. */
+  truncated: boolean
 }
 
 export interface ClaudeMemoryRepo {
@@ -252,9 +281,9 @@ export interface ClaudeMemoryRepo {
   source: MemoryDirSource
   /** Whether the folder exists; the runtime creates it only when a Session of the repository builds its prompt. */
   exists: boolean
-  /** The index's size; null when MEMORY.md is missing. */
-  index: MemoryIndexSize | null
-  /** The entries, by file name: every `*.md` of the folder but MEMORY.md. */
+  /** The index's size; null when MEMORY.md is missing, or a link out of the folder. */
+  index: ClaudeMemoryIndex | null
+  /** The entries, by file name: every `*.md` of the folder but MEMORY.md that can be read. */
   entries: ClaudeMemoryEntry[]
 }
 
@@ -263,11 +292,48 @@ export interface ReadMemoryOptions {
   home?: string
 }
 
-async function readText(file: string): Promise<string | null> {
+interface CappedText {
+  text: string
+  truncated: boolean
+  mtimeMs: number
+}
+
+/** Whether `real` lies inside the folder `realDir`, both with links resolved; `path` is the platform's path module. */
+export function insideFolder(realDir: string, real: string, path: typeof posix = process.platform === 'win32' ? win32 : posix): boolean {
+  const rel = path.relative(realDir, real)
+  return rel !== '' && rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !path.isAbsolute(rel)
+}
+
+/**
+ * The file `file` of the folder `realDir`, up to MEMORY_READ_CAP bytes, with the time of the open file. Null for a
+ * file gone, unreadable, not a regular file, or a link that leads out of the folder. A FIFO, a socket or a device is
+ * refused by its stat before it is opened: opening a FIFO waits for a writer and would hold the read, and a thread of
+ * the pool, forever. A cut never splits a character: the decoder holds back the bytes of an unfinished one.
+ */
+async function readCapped(realDir: string, file: string): Promise<CappedText | null> {
+  let real: string
   try {
-    return await readFile(file, 'utf8')
+    real = await realpath(join(realDir, file))
+    if (!insideFolder(realDir, real) || !(await stat(real)).isFile()) return null
   } catch {
     return null
+  }
+  let handle: Awaited<ReturnType<typeof open>> | undefined
+  try {
+    // shortcut: a FIFO swapped in for the file between the stat and the open still holds the read, open with
+    // O_NONBLOCK once such a swap is seen in a memory folder.
+    handle = await open(real, 'r')
+    const info = await handle.stat()
+    if (!info.isFile()) return null
+    const buffer = Buffer.alloc(Math.min(info.size, MEMORY_READ_CAP))
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+    const truncated = info.size > MEMORY_READ_CAP
+    const text = new TextDecoder('utf-8').decode(buffer.subarray(0, bytesRead), { stream: truncated })
+    return { text, truncated, mtimeMs: info.mtimeMs }
+  } catch {
+    return null
+  } finally {
+    await handle?.close().catch(() => undefined)
   }
 }
 
@@ -275,23 +341,24 @@ async function readRepo(root: string, env: Env, home: string): Promise<ClaudeMem
   const configDir = claudeConfigDir(env, process.platform, home)
   const { path: dir, source } = claudeMemoryDir({ root, env, home, autoMemoryDirectory: await autoMemoryDirectorySetting(root, configDir) })
   let names: string[]
+  let realDir: string
   try {
-    names = (await readdir(dir, { withFileTypes: true })).filter((item) => item.isFile()).map((item) => item.name)
+    // A link is listed too: readCapped follows it only into the folder.
+    names = (await readdir(dir, { withFileTypes: true })).filter((item) => item.isFile() || item.isSymbolicLink()).map((item) => item.name)
+    realDir = await realpath(dir)
   } catch {
     return { root, dir, source, exists: false, index: null, entries: [] }
   }
-  const indexText = names.includes(MEMORY_INDEX) ? await readText(join(dir, MEMORY_INDEX)) : null
-  const targets = indexTargets(indexText ?? '')
+  const index = names.includes(MEMORY_INDEX) ? await readCapped(realDir, MEMORY_INDEX) : null
+  const targets = indexTargets(index?.text ?? '')
   const files = names.filter((name) => name.toLowerCase().endsWith('.md') && name !== MEMORY_INDEX).sort()
   const entries: ClaudeMemoryEntry[] = []
   for (const file of files) {
-    const path = join(dir, file)
-    const text = await readText(path)
-    if (text === null) continue
-    const { mtimeMs } = await stat(path)
-    entries.push({ file, ...parseMemoryEntry(text), mtimeMs, inIndex: targets.has(file) })
+    const read = await readCapped(realDir, file)
+    if (read === null) continue
+    entries.push({ file, ...parseMemoryEntry(read.text), mtimeMs: read.mtimeMs, inIndex: targets.has(file), text: read.text, truncated: read.truncated })
   }
-  return { root, dir, source, exists: true, index: indexText === null ? null : indexSize(indexText), entries }
+  return { root, dir, source, exists: true, index: index === null ? null : { ...indexSize(index.text), truncated: index.truncated }, entries }
 }
 
 /**
