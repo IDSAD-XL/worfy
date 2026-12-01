@@ -17,7 +17,7 @@ import { imageRef } from '../agent/attachments'
 import { HiddenSubagents } from '../claude-home/hidden-subagents'
 import { ClaudeHomeRegistry, rootPath, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
 import { SEARCH_LIMITS, TranscriptSearch, type VendorThreads } from '../claude-home/search'
-import { SubagentReader, subagentTranscriptPath } from '../claude-home/subagents'
+import { appAgentIndex, SubagentReader, subagentTranscriptPath } from '../claude-home/subagents'
 import { readLinesBefore, readNewLines, type TailCursor } from '../claude-home/tail'
 import { FIND_LIMITS, findInTranscript } from '../claude-home/transcript-find'
 import { ClientHolders, clientOf, type Client, type ClientId } from '../clients'
@@ -364,4 +364,5 @@ export function claudeHomeHandlers(
 const appRegistry = new ClaudeHomeRegistry({ home: claudeHome() })
 const appCodex = appCodexSessions((root) => appRegistry.roots({ path: root, local: true }))
 
-export default claudeHomeHandlers(appRegistry, undefined, undefined, undefined, undefined, undefined, appCodex, appCodexSubagents(appCodex)) satisfies HandlerModule
+// The Subagent files are read in the worker thread of the transcript index (worfy-perf ticket 04).
+export default claudeHomeHandlers(appRegistry, undefined, new SubagentReader({ index: appAgentIndex }), undefined, undefined, undefined, appCodex, appCodexSubagents(appCodex)) satisfies HandlerModule

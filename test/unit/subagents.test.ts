@@ -750,7 +750,8 @@ describe('SubagentReader: when a Subagent transcript last changed', () => {
   it('gives the later of the file mtime and its last record time, and writes nothing to the Claude home', async () => {
     const folder = join(home, 'projects', '-Users-test-projects-quiet', SESSION, 'subagents')
     mkdirSync(folder, { recursive: true })
-    writeFileSync(join(home, 'projects', '-Users-test-projects-quiet', `${SESSION}.jsonl`), '')
+    const transcript = join(home, 'projects', '-Users-test-projects-quiet', `${SESSION}.jsonl`)
+    writeFileSync(transcript, '')
     // Written to after its last timed record: the mtime is later.
     const touched = join(folder, 'agent-a1.jsonl')
     writeFileSync(touched, `${record('2026-06-01T10:00:00.000Z')}\n`)
@@ -762,7 +763,7 @@ describe('SubagentReader: when a Subagent transcript last changed', () => {
     const before = snapshot(home)
 
     const reader = new SubagentReader({ processState: async () => 'alive' })
-    const files = await reader.files(folder)
+    const { files } = await reader.session(transcript)
     expect(files.map(({ agentId, lastAt, changedAt }) => ({ agentId, lastAt, changedAt }))).toEqual([
       { agentId: 'a1', lastAt: T, changedAt: T + 5 * 60_000 },
       { agentId: 'a2', lastAt: T + 7 * 60_000, changedAt: T + 7 * 60_000 },
@@ -773,7 +774,7 @@ describe('SubagentReader: when a Subagent transcript last changed', () => {
     appendFileSync(touched, `${record('2026-06-01T10:20:00.000Z')}\n`)
     utimesSync(touched, new Date(T + 21 * 60_000), new Date(T + 21 * 60_000))
     const after = snapshot(home)
-    expect((await reader.files(folder)).find((file) => file.agentId === 'a1')?.changedAt).toBe(T + 21 * 60_000)
+    expect((await reader.session(transcript)).files.find((file) => file.agentId === 'a1')?.changedAt).toBe(T + 21 * 60_000)
     expect(snapshot(home)).toEqual(after)
   })
 })

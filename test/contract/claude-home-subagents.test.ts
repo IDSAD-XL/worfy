@@ -13,6 +13,13 @@ import { execFileSync } from 'node:child_process'
 import { HIDDEN_SUBAGENTS_FILE, HiddenSubagents } from '../../src/main/claude-home/hidden-subagents'
 import { ClaudeHomeRegistry, processAlive, processState } from '../../src/main/claude-home/registry'
 import { SubagentReader, transcriptSessionId } from '../../src/main/claude-home/subagents'
+import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
+import { readNewLines } from '../../src/main/claude-home/tail'
+import { AgentFiles, localAgentIndex } from '../../src/main/usage/transcript-index/agents'
+import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
+import { indexedAgentFs } from '../../src/main/usage/transcript-index/protocol'
+import { listDir, statOf, TAIL_CHUNK_BYTES } from '../../src/main/work-track/transcripts'
+import { BindingSignalReaderBefore04, SubagentReaderBefore04 } from './agents-before-04'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -629,19 +636,20 @@ describe('claudeHome.subagents: Subagents of workflow scripts', () => {
     // A long-running agent: 400 KB of answers before its last records.
     const filler = JSON.stringify({ type: 'assistant', isSidechain: true, agentId: IMPL, timestamp: '2026-09-12T10:01:00.000Z', message: { model: 'claude-sonnet-5', content: [{ type: 'text', text: 'x'.repeat(4000) }], stop_reason: 'tool_use' } })
     await writeFile(implementer, `${[first!, ...Array.from({ length: 100 }, () => filler), ...rest.slice(0, -1)].join('\n')}\n`)
-    const reader = readerWith()
+    const files = new AgentFiles()
+    const reader = new SubagentReader({ processState: async () => 'gone', index: localAgentIndex(files) })
     const transcript = join(home, S12_DIR, `${S12}.jsonl`)
     await reader.session(transcript)
-    const firstRead = reader.bytesRead
+    const firstRead = files.bytesRead
     expect(firstRead).toBeGreaterThan(400_000)
     const last = `${rest.at(-1)!}\n`
     await appendFile(implementer, last)
-    const { files } = await reader.session(transcript)
-    const again = reader.bytesRead - firstRead
-    // The appended line, and one byte per other file to check it was not rewritten in place.
-    expect(again).toBeGreaterThanOrEqual(Buffer.byteLength(last))
-    expect(again).toBeLessThan(Buffer.byteLength(last) + 16)
-    expect(files.find((file) => file.agentId === IMPL)?.lastAt).toBe(Date.parse('2026-09-12T10:04:00.000Z'))
+    const answer = await reader.session(transcript)
+    const again = files.bytesRead - firstRead
+    // The appended line and the byte before it, to check the file was not rewritten in place; a file whose stamp
+    // did not change is not read at all.
+    expect(again).toBe(Buffer.byteLength(last) + 1)
+    expect(answer.files.find((file) => file.agentId === IMPL)?.lastAt).toBe(Date.parse('2026-09-12T10:04:00.000Z'))
   })
 
   it('keeps an agent running while its run and its Session run, and ends it by its journal record', async () => {
@@ -724,5 +732,123 @@ describe('reading a large Session', () => {
     expect(tree).toHaveLength(24)
     expect(tree.every((info) => info.status === 'running')).toBe(true)
     expect(elapsed).toBeLessThan(1000)
+  })
+})
+
+describe('reading through the transcript index (worfy-perf ticket 04)', () => {
+  const WORKFLOW = '/Users/test/projects/workflow'
+  const S12 = '12121212-1212-4121-8121-121212121212'
+  const S12_DIR = join('projects', projectDir(WORKFLOW))
+  const RUN_DIR = join(S12_DIR, S12, 'subagents', 'workflows', 'wf_0a1b2c3d-4e5')
+  const IMPL = 'a8100000000000260'
+  const unknown = async (): Promise<'unknown'> => 'unknown'
+
+  /**
+   * The files of Subagents read over a transcript index of `home` whose watch the test drives (`tell`), with every
+   * listing, stat and read counted.
+   */
+  function counted(home: string) {
+    const counts = { list: 0, stat: 0, reads: [] as { file: string; maxBytes: number; bytesRead: number }[] }
+    let told: ((path: string | null) => void) | undefined
+    const index = new TranscriptIndex({
+      home,
+      watch: (_root, changed) => {
+        told = changed
+        return { close: () => undefined }
+      },
+      list: (dir) => {
+        counts.list++
+        return listDir(dir)
+      },
+      stat: (file) => {
+        counts.stat++
+        return statOf(file)
+      },
+    })
+    const files = new AgentFiles({
+      fs: indexedAgentFs(index),
+      tail: async (file, cursor, options) => {
+        const chunk = await readNewLines(file, cursor, options)
+        counts.reads.push({ file, maxBytes: options.maxBytes, bytesRead: chunk.bytesRead })
+        return chunk
+      },
+    })
+    const clear = (): void => {
+      counts.list = 0
+      counts.stat = 0
+      counts.reads.length = 0
+    }
+    return { counts, clear, port: localAgentIndex(files), tell: (path: string) => told!(path) }
+  }
+
+  it('asked again with nothing changed, lists, states and reads no file and gives the answer it kept; an appended line is read alone', async () => {
+    const home = await copyOfFixture()
+    const transcript = join(home, S12_DIR, `${S12}.jsonl`)
+    const { counts, clear, port, tell } = counted(home)
+    const reader = new SubagentReader({ processState: unknown, index: port })
+    const first = await reader.session(transcript)
+    expect(first.files).toHaveLength(3)
+    expect(counts.stat).toBeGreaterThan(3)
+    expect(counts.reads.length).toBeGreaterThan(3)
+
+    clear()
+    const second = await reader.session(transcript)
+    expect(counts).toEqual({ list: 0, stat: 0, reads: [] })
+    expect(second.files).toBe(first.files)
+
+    // A line appended to a workflow agent's file, told by the watch: the next answer has it, and only that file is
+    // stated and read on from its cursor (the byte before the cursor and the new line).
+    const implementer = join(home, RUN_DIR, `agent-${IMPL}.jsonl`)
+    const line = JSON.stringify({ type: 'assistant', isSidechain: true, agentId: IMPL, timestamp: '2026-09-12T11:00:00.000Z', message: { model: 'claude-sonnet-5', content: [{ type: 'text', text: 'Synthetic late answer.' }], stop_reason: 'end_turn' } })
+    await appendFile(implementer, `${line}\n`)
+    clear()
+    tell(implementer)
+    const third = await reader.session(transcript)
+    expect(third.files).not.toBe(first.files)
+    expect(third.files.find((file) => file.agentId === IMPL)).toMatchObject({ lastAt: Date.parse('2026-09-12T11:00:00.000Z'), finalText: 'Synthetic late answer.' })
+    expect(counts.reads).toEqual([{ file: implementer, maxBytes: TAIL_CHUNK_BYTES, bytesRead: Buffer.byteLength(line) + 2 }])
+    expect(counts.stat).toBe(1)
+    // The same answer as the reader before the ticket gives, reading every file anew.
+    expect(third).toEqual(await new SubagentReaderBefore04({ processState: unknown }).session(transcript))
+  })
+
+  it('gives the Binding signals from the same reads: asked again, nothing is read; a line appended to a Subagent shows', async () => {
+    const home = await copyOfFixture()
+    const transcript = join(home, S7_DIR, `${S7}.jsonl`)
+    const { counts, clear, port, tell } = counted(home)
+    const tree = new SubagentReader({ processState: unknown, index: port })
+    const bindings = new BindingSignalReader({ index: port })
+    await tree.session(transcript)
+    clear()
+    // The Subagent tree read every file the Binding signals need: they read none again.
+    const first = await bindings.session(transcript)
+    expect(first.subagents.length).toBeGreaterThan(1)
+    expect(counts.reads).toEqual([])
+    expect(await bindings.session(transcript)).toBe(first)
+    expect(await bindings.file(transcript, false)).toBe(first.session)
+
+    const scout = join(home, S7_DIR, S7, 'subagents', 'agent-a4000000000000286.jsonl')
+    await appendFile(scout, `${JSON.stringify({ type: 'user', isSidechain: true, cwd: '/Users/test/projects/agents/sub', sessionId: S7, timestamp: '2026-09-12T11:00:00.000Z', message: { role: 'user', content: 'Synthetic follow-up.' } })}\n`)
+    clear()
+    tell(scout)
+    const after = await bindings.session(transcript)
+    expect(after).not.toBe(first)
+    expect(counts.reads.map((read) => read.file)).toEqual([scout])
+    expect(after).toEqual(await new BindingSignalReaderBefore04().session(transcript))
+  })
+
+  it('reads a large transcript chunk by chunk, never whole', async () => {
+    const home = await tempDir()
+    const sessionId = '88888888-8888-4888-8888-888888888888'
+    const transcript = join(home, S7_DIR, `${sessionId}.jsonl`)
+    await mkdir(join(home, S7_DIR), { recursive: true })
+    const line = JSON.stringify({ type: 'assistant', cwd: AGENTS, sessionId, timestamp: '2026-06-01T09:00:00.000Z', message: { model: 'm', content: [{ type: 'text', text: 'x'.repeat(2000) }] } })
+    await writeFile(transcript, `${Array.from({ length: 1500 }, () => line).join('\n')}\n`)
+    const { counts, port } = counted(home)
+    await new SubagentReader({ processState: unknown, index: port }).session(transcript)
+    const reads = counts.reads.filter((read) => read.file === transcript)
+    // About 3 MB: a dozen reads of TAIL_CHUNK_BYTES (and the byte before the cursor), none of the whole file.
+    expect(reads.length).toBeGreaterThanOrEqual(10)
+    expect(reads.every((read) => read.maxBytes === TAIL_CHUNK_BYTES && read.bytesRead <= TAIL_CHUNK_BYTES + 1)).toBe(true)
   })
 })

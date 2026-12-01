@@ -594,16 +594,19 @@ then to 200, then to the summary line, and the answer says that it was truncated
 | What | Where |
 | ---- | ----- |
 | Signals, the tree and the quiet mark (pure) | `src/shared/transcript/subagents.ts` |
-| Reading files, incrementally | `src/main/claude-home/subagents.ts` |
+| Reading files, incrementally, in the worker thread of the transcript index | `src/main/usage/transcript-index/agents.ts` |
+| Asking for them, whether the Session runs | `src/main/claude-home/subagents.ts` |
 | Hidden entries, `hidden-subagents.json` in the Project's data folder | `src/main/claude-home/hidden-subagents.ts` |
 | The answer for a Linked machine | `src/main/ipc/claude-home.ts` |
 | Renderer state, fold, labels | `src/renderer/claude-home/subagents.ts` |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 
-**Data flow.** The renderer asks `claudeHome.subagents` every 2 seconds while a Subagent runs. `SubagentReader` reads only what
-was appended to each file since the last call, notes when each Subagent file last changed, adds `session-closed` when the
-Session's process is gone, and `buildSubagentTree` makes the tree.
+**Data flow.** The renderer asks `claudeHome.subagents` every 2 seconds while a Subagent runs. `SubagentReader` asks the worker
+thread of the transcript index, which keeps a cursor in each file and reads only what was appended since, and only for a file
+the file system's events say changed; it notes when each Subagent file last changed. An answer with nothing changed comes back
+as the one the main process already has, so the main process lists, states and reads no Subagent file. `SubagentReader` adds
+`session-closed` when the Session's process is gone, and `buildSubagentTree` makes the tree.
 
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,

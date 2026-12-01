@@ -17,7 +17,12 @@ import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
 import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import { removeTestTree } from '../remove'
 import { limitsStateSchema } from '../../src/shared/agent/limits'
+import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
+import { SubagentReader } from '../../src/main/claude-home/subagents'
+import { BindingSignalReaderBefore04, SubagentReaderBefore04 } from './agents-before-04'
+import { copyClaudeHome } from './claude-home-fixture'
 import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
+import { writeHeavyUser } from './perf/heavy-user'
 
 /** What this test uses of esbuild's API. */
 interface Esbuild {
@@ -198,6 +203,55 @@ describe.skipIf(build === null)('the worker file electron-vite builds for the ap
 })
 
 // worfy-polish ticket 193, review of #2482: a worker that stops or hangs never holds the questions after it.
+describe('the Subagents and Binding signals the worker reads (worfy-perf ticket 04)', () => {
+  /** Every Session transcript of a Claude home: the `.jsonl` files right in the folders of its projects/. */
+  async function sessionsOf(home: string): Promise<string[]> {
+    const projects = join(home, 'projects')
+    const out: string[] = []
+    for (const folder of await readdir(projects)) {
+      for (const name of await readdir(join(projects, folder))) if (name.endsWith('.jsonl')) out.push(join(projects, folder, name))
+    }
+    return out.sort()
+  }
+
+  it('gives the Subagent trees, their statuses and the Binding signals the readers before the ticket gave, the Claude home only read', async () => {
+    const fixture = await copyClaudeHome(join(base, 'agents-home'))
+    // The heavy user of the budget test, smaller: a transcript of several chunks and its Subagents, a running one among them.
+    const heavy = writeHeavyUser(join(base, 'heavy'), { seed: 20261201, scale: 0.02 })
+    const unknown = async (): Promise<'unknown'> => 'unknown'
+    for (const home of [fixture, heavy.claudeHome]) {
+      const before = await snapshot(home)
+      const workerIndex = new WorkerIndex(start(home))
+      try {
+        const reader = new SubagentReader({ processState: unknown, index: workerIndex.port })
+        const bindings = new BindingSignalReader({ index: workerIndex.port })
+        const old = new SubagentReaderBefore04({ processState: unknown })
+        const oldBindings = new BindingSignalReaderBefore04()
+        let files = 0
+        let signals = 0
+        for (const path of await sessionsOf(home)) {
+          const tree = await reader.session(path)
+          expect(tree, path).toEqual(await old.session(path))
+          files += tree.files.length
+          const session = await bindings.session(path)
+          expect(session, path).toEqual(await oldBindings.session(path))
+          signals += session.subagents.length
+          expect(await bindings.file(path, false), path).toEqual(await oldBindings.file(path, false))
+          // Asked again with nothing changed: the answer kept, not a copy.
+          const again = await reader.session(path)
+          expect(again.files).toBe(tree.files)
+          expect(await bindings.session(path)).toBe(session)
+        }
+        expect(files).toBeGreaterThan(home === fixture ? 8 : 30)
+        expect(signals).toBeGreaterThan(home === fixture ? 6 : 30)
+      } finally {
+        await workerIndex.close()
+      }
+      expect(await snapshot(home)).toEqual(before)
+    }
+  })
+})
+
 describe('the worker thread of the transcript index, when it stops or hangs', () => {
   /** A worker that answers its first question (with `answer`) and quits; or, `mute`, one that never answers. */
   const fake = (mode: 'once' | 'mute', answer: unknown = { usage: [], unreadable: 0 }) =>

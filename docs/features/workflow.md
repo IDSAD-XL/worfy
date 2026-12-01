@@ -607,7 +607,7 @@ The claim, the Ticket path and the worktree folder are read with `\` as well as 
 | The rules and targets | `src/shared/binding/resolve.ts` |
 | Signals from transcript records | `src/shared/binding/signals.ts` |
 | Reading a branch or a folder as a Ticket | `src/shared/workflow/ticket-ref.ts` |
-| Reading transcripts incrementally | `src/main/claude-home/binding-signals.ts` |
+| Reading transcripts incrementally, in the worker thread of the transcript index | `src/main/usage/transcript-index/agents.ts`; the asking side `src/main/claude-home/binding-signals.ts` |
 | Reading a Codex Session's thread | `src/main/vendors/codex/binding.ts` |
 | The store of manual and launch Bindings | `src/main/layout/bindings.ts` |
 | IPC | `src/shared/ipc/bindings.ts`, `src/main/ipc/bindings.ts` |
@@ -618,7 +618,9 @@ The claim, the Ticket path and the worktree folder are read with `\` as well as 
 | The readers elsewhere | `src/renderer/canvas/family.ts`, `src/main/layout/archive.ts`, `src/renderer/canvas/arrange-by-epic-command.ts`, `src/renderer/canvas/arrangement-record.ts` |
 
 **Data flow.** `useSessionSignals` calls `bindings.signals` for each Session on the plane, and `BindingSignalReader` answers with
-the signals of the Session and of each Subagent that has a transcript. `useManualBindings` calls `bindings.get`, then follows
+the signals of the Session and of each Subagent that has a transcript. It reads no file itself: the worker thread of the
+transcript index reads the files, from the same reads as the Subagent tree, and an answer with nothing changed comes back as
+the one the main process already has. The automatic Archive and the Limits ledger ask it the same way. `useManualBindings` calls `bindings.get`, then follows
 `bindings.changed`. `resolveAgentBindings` runs the rules over both and the workflow model, so a change of any of the three shows
 at once. `sources/workflow-bindings.ts` hangs invisible anchor Nodes on the agents and targets, and `edges/bindings.ts` draws
 the lines between them.
