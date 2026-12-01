@@ -1,7 +1,8 @@
 # 04 — Раздел Settings → Claude memory: список по репозиториям, поиск, тип, кто записал, размер индекса
 
 Type: task
-Status: claimed 2026-12-01T12:28Z
+Status: done 2026-12-01T17:16Z
+PR: #2486
 Branch: worfy-memory/04
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 4; «Решение», часть 3; «Решения владельца», Q10 и Q13; «Решено
@@ -42,16 +43,23 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 4; «Решение»
       у Project-а из двух репозиториев их память раздельно.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx test/unit/claude-memory-ipc.test.ts test/unit/settings-dialog.test.tsx` exit 0 · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
   - evidence: test-run pass · `pnpm test test/unit/claude-memory-app.test.ts test/unit/settings-claude-memory.test.tsx` exit 0 (review round 1) · mac - · 482e180a4db1df3f5301a37c1c5ad2c9c8e12918
+  - evidence: review pass · PR #2486 · - - · 64210ac1144735d82a83b0d9d2a44ffb663ec5fd
 - [ ] Раздел — отдельный компонент, который можно поставить в другое место без переделки.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx` exit 0 (ClaudeMemoryPanel mounted alone with a projectId) · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
+  - evidence: review pass · PR #2486 · - - · 64210ac1144735d82a83b0d9d2a44ffb663ec5fd
 - [ ] У записи видны тип, Session, которая её записала, и время; щелчок открывает эту Session; запись читается целиком.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx test/unit/claude-memory.test.ts` exit 0 · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
+  - evidence: review pass · PR #2486 · - - · 64210ac1144735d82a83b0d9d2a44ffb663ec5fd
 - [ ] Видны строки и знаки индекса против 200 строк и 25 000 знаков; путь папки памяти виден и открывается в Finder.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx test/unit/claude-memory-ipc.test.ts` exit 0 · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
   - evidence: test-run pass · `pnpm test test/unit/claude-memory-app.test.ts test/unit/claude-memory-ipc.test.ts test/unit/settings-claude-memory.test.tsx` exit 0 (Show in Finder, review round 1) · mac - · 482e180a4db1df3f5301a37c1c5ad2c9c8e12918
+  - evidence: review pass · PR #2486 · - - · 64210ac1144735d82a83b0d9d2a44ffb663ec5fd
 - [ ] Component test-ы, как у вкладки Settings → Assistant → Memory: список, поиск, фильтр по типу, предупреждение о
       пределе.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx` exit 0 · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
+  - evidence: review pass · PR #2486 · - - · 64210ac1144735d82a83b0d9d2a44ffb663ec5fd
 - [ ] Индекс на кириллице не даёт предупреждения раньше настоящего предела runtime (знаки, не байты).
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx test/unit/claude-memory.test.ts` exit 0 · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
+  - evidence: review pass · PR #2486 · - - · 64210ac1144735d82a83b0d9d2a44ffb663ec5fd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46666983997/job/142712216395 · ci - · 64210ac1144735d82a83b0d9d2a44ffb663ec5fd
