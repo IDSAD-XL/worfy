@@ -51,7 +51,33 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 13; «Решения 
 
 - [ ] ADR с номером из брифа записывает budget main thread и кадра, пороги CI и локальной команды, worker и push как
       правило, ratchet известных нарушений и watchdog; вторая строка — «Дата: … Статус: принят.».
+  - evidence: commit pass · worfy-perf/13: ADR-0116 on the main-thread budget, glossary terms, ratchet margin text · - - · 86fab2d41
 - [ ] Числа ADR совпадают с «Итог» Ticket-ов 01 и 03.
+  - evidence: commit pass · worfy-perf/13: ADR-0116 on the main-thread budget, glossary terms, ratchet margin text · - - · 86fab2d41
 - [ ] В `CONTEXT.md` есть Heavy-user fixture и Main-thread budget (раздел «Tests») и Main-thread block (раздел «App»), с
       определением и `_Avoid_`.
+  - evidence: commit pass · worfy-perf/13: ADR-0116 on the main-thread budget, glossary terms, ratchet margin text · - - · 86fab2d41
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck && pnpm test` exit 0 · mac - · e9183bd0c
+
+## Итог
+
+- **ADR-0116** — `docs/adr/0116-main-thread-budget.md`. Номер взят по preflight (наибольший на `origin/main` и в ветках
+  `origin/*` — 0115); открытые PR (#2495, #2494, #2493, #2052) файлов в `docs/adr/` не меняют. ADR описывает правило,
+  каким его влили Ticket-ы 01 и 03: budget 50 / 200 ms на эталонном runner-е (run 46697301979, скорость 14,5 ms);
+  budget умножается на скорость машины в пределах 1–2; ratchet `test/perf/known/` с запасом 50 % или 25 ms; лучший из
+  трёх прогонов только после красного; CI проверяет 50 ms и 200 ms по замеру шума; worker и push как правило; watchdog
+  Ticket-а 03 (порог 200 ms, метки через `AsyncLocalStorage`, log 1 MiB × 4, Settings → Diagnostics). Числа сверены с
+  `test/contract/perf/budget.ts`, `src/main/perf/watchdog.ts` и «Итог» Ticket-ов 01 и 03.
+- **Кадр 16 ms** записан как правило (Q2, Q-a). Решение «что проверяет CI, а что локальная команда» для кадра — за
+  замером Ticket-а 02, который ещё не влит; ADR говорит, что оно дописывается разделом `## Amendments`.
+- **Запас ratchet-а.** Абзац «Ratchet известных нарушений» spec-а и пункт «Ratchet» в «Готово, когда» Ticket-а 01
+  теперь говорят 50 % или 25 ms, со старым числом рядом: Orchestrator принял изменение 2026-12-01 после CI run
+  46706889574 — на runner-е в 1,5 раза медленнее эталона 20 % / 20 ms давал красный без регрессии.
+- **`CONTEXT.md`.** Heavy-user fixture и Main-thread budget — раздел «Tests»; Main-thread block — раздел «App». У каждого
+  определение и `_Avoid_`.
+- **Проверено:** `pnpm lint && pnpm typecheck && pnpm test` — exit 0 (1017 файлов test-ов прошли, 7 пропущены);
+  `story-check` Code story — exit 0. Gate fast — exit 0, но с `[gate] nothing ran (fast)`: diff не трогает пакетов,
+  которые gate проверяет; поэтому вердикт — `commands.verify` выше.
+- **Не сделано здесь.** ADR-0005 в списке собственных файлов worfy не называет `diagnostics/main-thread.log` Ticket-а 03;
+  правка чужого ADR — решение Orchestrator-а.
