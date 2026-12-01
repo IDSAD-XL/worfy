@@ -213,18 +213,21 @@ function scriptCases(path, scripts, names, byFile, seen = new Set()) {
  */
 function mapChanges(previous, coverage, names, byFile) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  // The entries of the map before that are lists; another form counts as no entry.
   const before = (part) => Object.fromEntries(Object.entries(isObject(previous[part]) ? previous[part] : {}).filter(([, value]) => Array.isArray(value)))
+  const oldCases = before('cases')
+  const oldScripts = before('scripts')
   const cases = Object.entries(coverage.cases ?? {})
-    .filter(([name, files]) => names.includes(name) && !same(files, before('cases')[name]))
+    .filter(([name, files]) => names.includes(name) && !same(files, oldCases[name]))
     .map(([name]) => name)
   const oldByFile = new Map()
-  for (const [name, files] of Object.entries(before('cases'))) {
+  for (const [name, files] of Object.entries(oldCases)) {
     for (const file of files) oldByFile.set(file, [...(oldByFile.get(file) ?? []), name])
   }
   const scripts = coverage.scripts ?? {}
   for (const [path, leads] of Object.entries(scripts)) {
-    if (same(leads, before('scripts')[path])) continue
-    const old = new Set(scriptCases(path, before('scripts'), names, oldByFile))
+    if (same(leads, oldScripts[path])) continue
+    const old = new Set(scriptCases(path, oldScripts, names, oldByFile))
     cases.push(...scriptCases(path, scripts, names, byFile).filter((name) => !old.has(name)))
   }
   return cases
