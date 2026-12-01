@@ -2,14 +2,14 @@
 // saved index reads no byte of a file that did not change, reads on a file that only grew, and parses anew a file
 // written anew, cut shorter or replaced; a saved file that cannot be trusted is set aside and built again. Every
 // answer equals what the readers give from the start. The Claude home is only read.
-import { appendFile, copyFile, mkdtemp, readdir, readFile, realpath, rename, stat, truncate, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readNewLines, type TailCursor } from '../../src/main/claude-home/tail'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
 import { indexKey } from '../../src/main/usage/transcript-index/index'
-import { HORIZON_MS, INDEX_VERSION, SavedIndex, savedName } from '../../src/main/usage/transcript-index/store'
+import { HORIZON_MS, INDEX_VERSION, KEEP_ASIDE_MS, SavedIndex, savedName } from '../../src/main/usage/transcript-index/store'
 import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import { removeTestTree } from '../remove'
 import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
@@ -180,6 +180,31 @@ describe('the transcript index on disk', () => {
     expect((await readdir(files)).sort()).toEqual([...all].sort())
     const rebuilt = JSON.parse(await readFile(broken, 'utf8')) as { version: number }
     expect(rebuilt.version).toBe(INDEX_VERSION)
+  })
+
+  // Review of #2482: an index of an older version, set aside whole, is not kept forever.
+  it('removes at a start what was set aside, and temporary files left behind, once older than KEEP_ASIDE_MS', async () => {
+    const claude = await ledgerHome(base, 'claude-old-aside')
+    const folder = join(base, 'index-old-aside')
+    const aside = join(folder, 'set-aside')
+    const files = join(folder, 'files')
+    await mkdir(aside, { recursive: true })
+    await mkdir(files, { recursive: true })
+    const old = new Date(Date.parse(NOW) - KEEP_ASIDE_MS - 60_000)
+    const recent = new Date(Date.parse(NOW) - KEEP_ASIDE_MS + 60_000)
+    for (const [file, at] of [
+      [join(aside, 'a.2026-02-01T00-00-00-000Z.json'), old],
+      [join(aside, 'b.2026-03-04T00-00-00-000Z.json'), recent],
+      [join(files, 'c.json.123.tmp'), old],
+      [join(files, 'd.json.456.tmp'), recent],
+    ] as const) {
+      await writeFile(file, '{}')
+      await utimes(file, at, at)
+    }
+    const { ask } = saved(claude, folder)
+    expect(await ask()).toEqual(await fromTheStart(claude))
+    expect((await readdir(aside)).sort()).toEqual(['b.2026-03-04T00-00-00-000Z.json'])
+    expect((await readdir(files)).filter((name) => name.endsWith('.tmp'))).toEqual(['d.json.456.tmp'])
   })
 
   it('keeps a file id as the tail reads it, a string of 64-bit numbers, and trusts a file only by it', async () => {

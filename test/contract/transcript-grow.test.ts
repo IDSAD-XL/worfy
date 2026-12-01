@@ -419,9 +419,12 @@ describe('a read on from a cursor, at its edges', () => {
 describe('the last line of a file with no line end', () => {
   const last = (claude: string, cache: TranscriptCache) => readProjectTranscripts(WEEK, { env: { WORFY_CLAUDE_HOME: claude }, cache, platform: 'linux' })
   const idsOf = (read: { usage: { id: string | null }[] }) => read.usage.map((record) => record.id)
-  /** Ten turns, then a response with no line end. */
+  /**
+   * Ten turns, then a response with no line end. It calls an Agent: counted twice, it would give the Work track facts a
+   * second call (the responses alone are merged by id and would not tell).
+   */
   const lines = () => {
-    const open = JSON.stringify({ type: 'assistant', sessionId: SESSION, cwd: ROOT, timestamp: at(300), message: { id: 'msg_open', model: 'claude-opus-5-5', role: 'assistant', content: [], usage: usage(5) } })
+    const open = JSON.stringify({ type: 'assistant', sessionId: SESSION, cwd: ROOT, timestamp: at(300), message: { id: 'msg_open', model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_open', name: 'Agent', input: { name: 'impl-open', description: 'Work', subagent_type: 'worfy:implementer', prompt: TEXT } }], usage: usage(5) } })
     return { head: bytes(sessionLines(10)), open: Buffer.from(open, 'utf8') }
   }
 

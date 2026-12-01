@@ -11,9 +11,10 @@
 // - At a start each file is read back and trusted only as far as the transcript still is that file: one whose `dev:ino`
 //   changed is parsed anew; one that changed otherwise is read on, or parsed anew, by the rules of TranscriptCache.grow
 //   (the stamp, the first bytes). A file that does not parse, or of another version, is set aside (`set-aside/`) and the
-//   index builds its part again.
+//   index builds its part again. What is set aside, and a temporary file a write left behind (the app stopped in it), is
+//   removed at a start once older than KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { removeFile } from '../../storage/remove'
@@ -30,6 +31,8 @@ export const SETTLE_MS = 5_000
 export const SAVE_AT_LEAST_MS = 2 * 60_000
 /** A parse of a file last written longer ago is not saved: a month is the widest window read, and a margin. */
 export const HORIZON_MS = 35 * 24 * 60 * 60_000
+/** A file set aside, or a temporary file left behind, is removed at a start once it is older than this. */
+export const KEEP_ASIDE_MS = 3 * 24 * 60 * 60_000
 
 type Json = Record<string, unknown>
 type CacheName = 'sessions' | 'responses' | 'responsesCwd'
@@ -213,6 +216,8 @@ export class SavedIndex implements IndexAnswers {
 
   /** Reads the index on disk back into the caches: each file as far as its transcript is still the file it read. */
   private async read(): Promise<void> {
+    this.removeOld(join(this.folder, 'set-aside'), () => true)
+    this.removeOld(this.files, (name) => name.endsWith('.tmp'))
     let names: string[]
     try {
       names = readdirSync(this.files).filter((name) => name.endsWith('.json'))
@@ -267,12 +272,34 @@ export class SavedIndex implements IndexAnswers {
     }
   }
 
+  /** Removes the files of `folder` that `which` names and that were last written more than KEEP_ASIDE_MS ago. */
+  private removeOld(folder: string, which: (name: string) => boolean): void {
+    let names: string[]
+    try {
+      names = readdirSync(folder).filter(which)
+    } catch {
+      return
+    }
+    for (const name of names) {
+      const path = join(folder, name)
+      try {
+        if (statSync(path).mtimeMs < this.now() - KEEP_ASIDE_MS) removeFile(path)
+      } catch {
+        // Gone already, or not to be removed now: the next start tries again.
+      }
+    }
+  }
+
   /** Moves a saved file that cannot be trusted out of the way, under a name not taken yet; the index builds it anew. */
   private setAside(path: string, why: string): void {
     const folder = join(this.folder, 'set-aside')
     try {
       mkdirSync(folder, { recursive: true })
-      renameSync(path, join(folder, `${basename(path, '.json')}.${new Date(this.now()).toISOString().replace(/[:.]/gu, '-')}.json`))
+      const aside = join(folder, `${basename(path, '.json')}.${new Date(this.now()).toISOString().replace(/[:.]/gu, '-')}.json`)
+      renameSync(path, aside)
+      // Dated when it was set aside: its age is counted from then (removeOld).
+      const now = new Date(this.now())
+      utimesSync(aside, now, now)
     } catch {
       removeFile(path)
     }

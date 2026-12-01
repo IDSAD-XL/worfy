@@ -160,7 +160,8 @@ the forecast does not use it.
 | `src/main/usage/transcript-responses.ts` | What the readers keep of a response: id, model and counts, the compaction and Limits refusal marks, no text. |
 | `src/main/usage/other-projects.ts` | The responses of the other folders of the Claude home: numbers only, no names. |
 | `src/main/usage/live.ts` | The Codex responses worfy saw live, in memory for 8 days. |
-| `src/main/usage/service.ts` | `LedgerService`: the sources, the scopes (a period, a run, a Ticket, a Session), the calibration and the data of the lines before a cache loss. |
+| `src/main/usage/service.ts` | `LedgerService`: the sources only the main process reads (the Canvas, the runs, `limits.json`, `usage.json`, the Bindings), sent as a question. |
+| `src/main/usage/ledger-view.ts` | The scopes (a period, a run, a Ticket, a Session), the calibration and the data of the lines before a cache loss, counted from a question and the transcripts: in the transcript index's worker in the app. |
 | `src/shared/ipc/ledger.ts`, `src/main/ipc/ledger.ts` | The channels `ledger.read` and `ledger.cache`, and the shape of their answers. |
 | `src/renderer/flight-recorder/LimitsBlock.tsx` | Where the Limits went in Run history. |
 | `src/renderer/work-track/SummaryRow.tsx`, `src/renderer/work-track/LimitsPanel.tsx`, `src/renderer/work-track/SpanPanel.tsx` | Limits by Epic, the period's panel and the Span's Limits in Work track. |
@@ -187,8 +188,13 @@ modules on the pages they belong to.
 
 A read costs what the transcripts grew by since the last one, not their size. The Project's transcripts and the other
 folders of the Claude home are read by the transcript index (`src/main/usage/transcript-index/`), which runs in a worker
-thread of its own: the main process asks it and gets the responses and the Work track facts back, and parses no line of
-a transcript for the ledger. The index keeps the names of each folder, the stamp of each file and the parse of each
+thread of its own. The ledger is counted there too (`src/main/usage/ledger-view.ts`): the main process sends what only it
+reads — the Canvas, `limits.json`, `usage.json`, the runs with their transcripts, the live Codex responses, the Codex
+threads' facts and the Bindings — and gets the finished view back, a few KB; it parses no line of a transcript for the
+ledger and counts none of its responses. With Bindings on the Canvas it first asks which Sessions the scope's responses
+are of, reads their Bindings, then asks for the view. Work track gets the facts with no responses. A question the worker
+does not answer within 30 seconds fails, the worker is stopped, and the next question starts a new one; a worker that
+never started leaves the index to the main process, with one warning. The index keeps the names of each folder, the stamp of each file and the parse of each
 file. One recursive watch of `<Claude home>/projects` (`fs.watch`: FSEvents on macOS, ReadDirectoryChangesW on Windows,
 inotify on Linux) tells it which files changed; only those are stated and read again. A sweep that states every file
 catches an event that was lost: at the first question, when the watch starts again, and then at most every 15 minutes;
@@ -200,13 +206,15 @@ The index keeps what it read in `<WORFY_DATA_DIR>/usage-index/` (one file per tr
 no text), so the first read after a start reads only what changed while the app was closed. It is saved 5 seconds after
 the changes stop, at least every 2 minutes while they go on, and when the app quits. A saved file is trusted only while
 its transcript is the same file (`dev:ino`); one that does not parse is moved to `usage-index/set-aside/` and built
-again. Files last written more than 35 days ago are not kept. Nothing is written in the Claude home.
+again. Files last written more than 35 days ago are not kept; files set aside, and temporary files a write left behind,
+are removed at a start once older than 3 days. Nothing is written in the Claude home.
 
 A last line with no line end is being written: it waits for its line end. When its file has not changed for a minute and
 the line is a whole JSON object, it is taken as final; should the file then go on, it is read again from its start.
 
 A live run's transcripts are read on the same way, as Run history reads them, in the main process; what is kept of
-them is let go when the run stops, when its read fails, or when a read does not reach it. A read of a scope asked again
+them is kept while the run goes on, even through reads of a period it is not in, and let go when the run stops or when
+its read fails. A read of a scope asked again
 while it is still being counted, and so `ledger.cache` for one Session, waits for that read and gets its answer.
 
 Run history reads the ledger when a run opens and again when it stops on screen, Work track when the period loads.
