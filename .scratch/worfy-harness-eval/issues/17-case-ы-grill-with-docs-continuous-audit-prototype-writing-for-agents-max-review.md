@@ -1,7 +1,8 @@
 # 17: Case-ы: grill-with-docs, continuous-audit, prototype, writing-for-agents, max-review
 
 Type: task
-Status: open 2026-12-01T08:54Z
+Status: done 2026-12-01T11:46Z
+PR: #2470
 Branch: worfy-harness-eval/17
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 17; «Решения владельца», «Что значит весь Harness» (12 новых case-ов);
@@ -55,9 +56,11 @@ case не помещается, он переходит в новый Ticket с�
   - evidence: test-run pass · node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts exit 0 · mac - · 7a26c914830fd619dbf6cfb22ad267249b867e5b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts` exit 0 · mac - · ee8911bf1407a3e04a2b673fdaec1ebef73967f6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts` exit 0 · mac - · db426b3a5607ebad4120b3ae1d7c6afc9f97432b
+  - evidence: review pass · PR #2470 · - - · 6f1d06ceb8bd6524500cc03451d33d018f111247
 - [ ] `--dry-run` в описании PR; платные отладочные прогоны на кредитах, сумма Ticket-а ниже 95 USD; строки
       `eval:harness …` в PR.
   - evidence: test-run pass · `pnpm eval:harness -- --case grill-with-docs-refunds --runs 1 --max-cost-usd 1` casesPassed 1 of 1, costUsd 0.19 (dry run first, exit 0) · mac - · 3bbb51685299069c9ed9ea0e16e81b5b6bb80c05
+  - evidence: review pass · PR #2470 · - - · 6f1d06ceb8bd6524500cc03451d33d018f111247
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6b4b7e0cb4ff79b127ec8dac4588aab858c18179
   - evidence: gate pass · gate fast exit 0 · mac - · 030c3cd84fb72e22276db25453288071cedb0a65
@@ -65,6 +68,7 @@ case не помещается, он переходит в новый Ticket с�
   - evidence: gate pass · gate fast exit 0 · mac - · dc45e1f2fd7666417c689ec06fd59e631643d05b
   - evidence: gate pass · `gate fast` exit 0 · mac - · ee8911bf1407a3e04a2b673fdaec1ebef73967f6
   - evidence: gate pass · `gate fast` exit 0 · mac - · db426b3a5607ebad4120b3ae1d7c6afc9f97432b
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46618862466/job/142551343267 · ci - · 6f1d06ceb8bd6524500cc03451d33d018f111247
 
 ## Итог
 
