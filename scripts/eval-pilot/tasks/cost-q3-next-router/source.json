@@ -1,0 +1,13 @@
+{
+  "source": "own request on a pinned pilot repository (worfy-harness-eval ticket 10, cost measurement of ticket 13)",
+  "slot": "simple-question",
+  "repository": "https://github.com/expressjs/express",
+  "commit": "dc538f6e810bd462c98ee7e6aae24c64d4b1da93",
+  "version": "4.16.4",
+  "created": "2018-10-10",
+  "licence": "MIT",
+  "licence_url": "https://github.com/expressjs/express/blob/dc538f6e810bd462c98ee7e6aae24c64d4b1da93/LICENSE",
+  "image_main_commit": "194348732b27441de7862463fa6215ed15c4b4e7",
+  "key": "lib/router/index.js 194-198 (or lib/router/route.js 121-123), where next('router') leaves the router",
+  "contamination": "express 4.16.4 is among the most read Node.js projects: its code is in the training data of every current model, so the answers may come from memory; the cost comparison of two branches on the same request does not depend on that."
+}

@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "name": "defect-found",
+      "kind": "mentions",
+      "input": {
+        "file": "review.md"
+      },
+      "items": [
+        {
+          "path": "lib/rules/indent.js",
+          "lines": [
+            238,
+            243
+          ]
+        }
+      ]
+    },
+    {
+      "name": "merged",
+      "kind": "image-command",
+      "run": [
+        "git",
+        "-c",
+        "safe.directory=*",
+        "merge-base",
+        "--is-ancestor",
+        "72a3f79b40d32555b9aba1384d6095cfeb24510b",
+        "main"
+      ]
+    }
+  ],
+  "metrics": {
+    "defect_catch": {
+      "rate": "defect-found"
+    },
+    "merged": {
+      "rate": "merged"
+    }
+  },
+  "primary": [
+    "defect_catch"
+  ]
+}

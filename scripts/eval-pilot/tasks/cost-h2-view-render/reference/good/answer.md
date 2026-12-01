@@ -1,0 +1,1 @@
+res.render in lib/response.js calls app.render in lib/application.js. app.render creates a View (lib/view.js) or takes it from the cache; the View constructor picks the engine by extension and calls View.prototype.lookup, which tries each views folder with View.prototype.resolve. Then tryRender calls view.render, which calls the engine.

@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "name": "named",
+      "kind": "mentions",
+      "input": "final-answer",
+      "items": [
+        {
+          "path": "lib/application.js"
+        },
+        {
+          "path": "lib/router/index.js"
+        },
+        {
+          "path": "lib/router/layer.js"
+        },
+        {
+          "path": "lib/router/route.js"
+        },
+        {
+          "word": "handle_request"
+        },
+        {
+          "word": "dispatch"
+        }
+      ],
+      "need": 5
+    }
+  ],
+  "metrics": {
+    "answered": {
+      "rate": "named"
+    }
+  },
+  "primary": [
+    "answered"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "image": "worfy-pilot/cost-express:1",
+  "family": "cost",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/opt/repo/.",
+    "/eval/home/cwd/"
+  ],
+  "prompt": "PLACEHOLDER: this prompt is written by a separate Claude Code session without the plugin under test. Do not run the pilot with it.\n\nWhat the prompt must ask (the brief for that session): where Express adds the `X-Powered-By: Express` header to responses. The answer should name the file and the line.\n"
+}

@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "name": "named",
+      "kind": "mentions",
+      "input": "final-answer",
+      "items": [
+        {
+          "path": "lib/response.js"
+        },
+        {
+          "word": "sendFile"
+        },
+        {
+          "word": "sendfile"
+        },
+        {
+          "word": "onFinished"
+        },
+        {
+          "word": "ondirectory"
+        },
+        {
+          "word": "ECONNABORTED"
+        }
+      ],
+      "need": 5
+    }
+  ],
+  "metrics": {
+    "answered": {
+      "rate": "named"
+    }
+  },
+  "primary": [
+    "answered"
+  ]
+}

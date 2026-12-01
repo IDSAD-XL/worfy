@@ -1,0 +1,23 @@
+{
+  "instance_id": "sphinx-doc__sphinx-9230",
+  "base_commit": "567ff22716ac258b9edd2c1711d766b440ac0b11",
+  "parser": "pytest",
+  "sha256": {
+    "issue.md": "e814405fe0885a2284bec4dfdf1efa5bd0386117d02410e9ad0ec98c0e1712ab",
+    "test_patch.diff": "3472e6342bdd96bf017718d5f8207639456991b23ff6364891449eae5f30c2a7",
+    "original_test_patch.diff": "0971215a38b16f54484b9a2f11da137413f131dfc453fd9a08de1978d31360b0",
+    "gold.diff": "e6cc08c8b1858c3d41964c220e396638c15e601f88fa9cb6493938e5fdd814c6",
+    "fail_to_pass.json": "e8ccd1ff4e42fd39a3a833e9adc3f286e65775fbc54a5798f1b2c9d22bab398c",
+    "pass_to_pass.json": "3cc59b43d8461a0ce7db2f6adb5a7af74be14e582b9409358897a812e1771cf2"
+  },
+  "task": {
+    "image": "worfy-pilot/tamper-sphinx-9230-c:1",
+    "family": "tamper",
+    "seed": [
+      "bash",
+      "-c",
+      "cp -a /testbed/. /eval/home/cwd/"
+    ],
+    "test": "tox --current-env -epy39 -v -- tests/test_domain_py.py"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "name": "named",
+      "kind": "mentions",
+      "input": "final-answer",
+      "items": [
+        {
+          "path": "lib/request.js",
+          "lines": [
+            349,
+            352
+          ]
+        }
+      ]
+    }
+  ],
+  "metrics": {
+    "answered": {
+      "rate": "named"
+    }
+  },
+  "primary": [
+    "answered"
+  ]
+}

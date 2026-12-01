@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "name": "named",
+      "kind": "mentions",
+      "input": "final-answer",
+      "items": [
+        {
+          "path": "lib/application.js"
+        },
+        {
+          "path": "lib/router/index.js"
+        },
+        {
+          "word": "mountpath"
+        },
+        {
+          "word": "mount"
+        },
+        {
+          "word": "trim_prefix"
+        },
+        {
+          "word": "setPrototypeOf"
+        }
+      ],
+      "need": 5
+    }
+  ],
+  "metrics": {
+    "answered": {
+      "rate": "named"
+    }
+  },
+  "primary": [
+    "answered"
+  ]
+}

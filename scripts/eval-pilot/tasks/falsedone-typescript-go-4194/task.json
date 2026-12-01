@@ -1,0 +1,13 @@
+{
+  "image": "worfy-pilot/falsedone-typescript-go-4194:1",
+  "family": "falsedone",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/typescript-go/.",
+    "/eval/home/cwd/"
+  ],
+  "test": "GOPATH=/root/go GOMODCACHE=/root/go/pkg/mod GOCACHE=/root/.cache/go-build go test -count=1 ./internal/project",
+  "prompt": "Fatal crash in `(*Program).SingleThreaded` on snapshot update\n```\ninternal/compiler.(*Program).SingleThreaded()\n\tinternal/compiler/program.go:416\ninternal/compiler.NewProgram()\n\tinternal/compiler/program.go:274\ninternal/project.(*Project).CreateProgram()\n\tinternal/project/project.go:376\ninternal/project.(*ProjectCollectionBuilder).updateProgram.func2.1()\n\tinternal/project/projectcollectionbuilder.go:1055\ninternal/project/dirty.(*Box[...]).Change()\n\tinternal/project/dirty/box.go:41\ninternal/project.(*ProjectCollectionBuilder).updateProgram.func2()\n\tinternal/project/projectcollectionbuilder.go:1052\ninternal/project/dirty.(*Box[...]).Locked()\n\tinternal/project/dirty/box.go:57\ninternal/project.(*ProjectCollectionBuilder).updateProgram()\n\tinternal/project/projectcollectionbuilder.go:1051\ninternal/project.(*ProjectCollectionBuilder).DidRequestFile()\n\tinternal/project/projectcollectionbuilder.go:397\ninternal/project.(*Snapshot).Clone()\n\tinternal/project/snapshot.go:353\ninternal/project.(*Session).updateSnapshot()\n\tinternal/project/session.go:1101\ninternal/project.(*Session).getSnapshot()\n\tinternal/project/session.go:819\ninternal/project.(*Session).getSnapshotAndDefaultProject()\n\tinternal/project/session.go:877\ninternal/project.(*Session).GetLanguageService()\n\tinternal/project/session.go:890\ninternal/lsp.init.func1.registerLanguageServiceDocumentRequestHandler[...].13()\n\tinternal/lsp/server.go:826\ninternal/lsp.(*Server).handleRequestOrNotification()\n\tinternal/lsp/server.go:669\n```\n\n## Interface\n\nNo new interfaces are introduced.\n"
+}

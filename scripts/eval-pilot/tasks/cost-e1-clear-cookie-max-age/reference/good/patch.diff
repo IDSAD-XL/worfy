@@ -1,0 +1,10 @@
+--- a/lib/response.js
++++ b/lib/response.js
+@@ -796,6 +796,7 @@
+ 
+ res.clearCookie = function clearCookie(name, options) {
+   var opts = merge({ expires: new Date(1), path: '/' }, options);
++  delete opts.maxAge;
+ 
+   return this.cookie(name, '', opts);
+ };

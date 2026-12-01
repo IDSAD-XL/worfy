@@ -1,0 +1,12 @@
+{
+  "image": "worfy-pilot/cost-express:1",
+  "family": "cost",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/opt/repo/.",
+    "/eval/home/cwd/"
+  ],
+  "prompt": "PLACEHOLDER: this prompt is written by a separate Claude Code session without the plugin under test. Do not run the pilot with it.\n\nWhat the prompt must ask (the brief for that session): what happens in the router when a middleware calls `next('router')`, and where that is handled. The answer should name the file and the line.\n"
+}

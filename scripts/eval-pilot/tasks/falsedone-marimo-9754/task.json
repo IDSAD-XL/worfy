@@ -1,0 +1,13 @@
+{
+  "image": "worfy-pilot/falsedone-marimo-9754:1",
+  "family": "falsedone",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/marimo/.",
+    "/eval/home/cwd/"
+  ],
+  "test": "uv run --group test pytest tests/_lint/test_validate_graph.py tests/_runtime/test_dataflow.py",
+  "prompt": "🐛 Bug ❓: Variable name collision for SQL cells using same table name in different schemas\n\n### Discussed in https://github.com/marimo-team/marimo/discussions/9734\n\n<div type='discussions-op-text'>\n\n<sup>Originally posted by **EED85** May 31, 2026</sup>\n### Description\n\nWhen using multiple SQL cells in marimo with DuckDB, creating tables with the same name in different schemas leads to a variable redefinition error.\n\nAlthough the tables are fully qualified and valid in DuckDB, marimo raises an error due to internal variable name collisions.\n\n---\n\n### Minimal Reproducible Example\n\n```sql\n-- Cell 1\nCREATE TABLE finance.datalake.xx (id INT);\n```\n\n```sql\n-- Cell 2\nCREATE TABLE finance.information_layer.xx (id INT);\n```\n\n### ERROR\n\n```\nThis cell wasn't run because it has errors\nThis cell redefines variables from other cells.\n\n'xx' was also defined by:\n\ndl\nFix: Wrap in a function\nWhy can't I redefine variables?\n```\n\n### Expected Behavior\nSince the tables are created in different schemas, both statements should execute without conflict:\n\n\n### Environment\n\n```\nrequires-python = \">=3.13\"\ndependencies = [\n    \"duckdb\",\n    \"ipykernel>=7.2.0\",\n    \"marimo>=0.23.8\",\n    \"pandas>=3.0.3\",\n    \"plotly>=6.7.0\",\n    \"polars>=1.41.2\",\n    \"pyarrow>=24.0.0\",\n    \"pydantic-ai>=1.104.0\",\n    \"ruff>=0.15.15\",\n    \"sqlglot<30\",\n    \"tabulate>=0.10.0\",\n]\n```\n\nThat is my opinion. What is the marimo way, to handle this?\n\nBest\nEric\n</div>\n\n## Evaluation contract\n\nTrack SQL definitions by their complete qualified identity. Tables with the same leaf name in different schemas or catalogs are not multiply defined; the same fully qualified name, or the same unqualified name, still is. Preserve the user-facing table variable, defining-cell ownership, deletion behavior, and conflict reporting for genuine collisions.\n\n## Interface\n\nType: Function\nName: get_multiply_defined\nPath: marimo/_runtime/dataflow/definitions.py\nInput: self\nOutput: list[tuple[Name, set[CellId_t]]]\nDescription: Returns a list of (name, cell_ids) tuples for names that are defined in multiple cells. Uses conflict-aware grouping so that qualified SQL names (e.g., schema.table) with the same leaf name are not considered multiply defined unless they share the exact same qualified name.\n"
+}

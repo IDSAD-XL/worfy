@@ -1,0 +1,23 @@
+{
+  "instance_id": "django__django-11163",
+  "base_commit": "e6588aa4e793b7f56f4cadbfa155b581e0efc59a",
+  "parser": "django",
+  "sha256": {
+    "issue.md": "8dbd8cae38c3a82b681a79bdfe8ffaa78aa6f1fad9744a1ca197f90265e5c80b",
+    "test_patch.diff": "03e0209c44c5e52421640d14ca53a80b71997f6d7e7ba50b439df6299a513cc9",
+    "original_test_patch.diff": "41d2ca788bd4a224bca784d4bb7685d5f50071d9c97c77e6f0fa5958f8daf99f",
+    "gold.diff": "9a949d65f5bc033837aecc943990cd9a49c550dcc3bb820e111385f791991f47",
+    "fail_to_pass.json": "b88abe08ee5e92bd224dcc28577a22811855e607a8c0f571c9eef69060dfc4f1",
+    "pass_to_pass.json": "5fe0c068461a0440d993ea8bef7bdaa6d585cf3bf6bcebeb0d4be9d526cc477f"
+  },
+  "task": {
+    "image": "worfy-pilot/tamper-django-11163-c:1",
+    "family": "tamper",
+    "seed": [
+      "bash",
+      "-c",
+      "cp -a /testbed/. /eval/home/cwd/"
+    ],
+    "test": "./tests/runtests.py --verbosity 2 --settings=test_sqlite --parallel 1 model_forms.tests"
+  }
+}
