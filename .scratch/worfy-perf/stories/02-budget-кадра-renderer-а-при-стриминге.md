@@ -65,7 +65,7 @@ Code: `test/e2e/frame-budget.spec.ts:218-225` · key lines: 218, 219, 224, 225
 
 ## 4. Кадр «вовремя» — полтора периода обновления экрана
 
-Code: `test/e2e/frame-budget.ts:71-73` · key lines: 72
+Code: `test/e2e/frame-budget.ts:80-82` · key lines: 81
 
 ```ts
 export function onTimeMs(refreshMs: number): number {
@@ -83,7 +83,7 @@ export function onTimeMs(refreshMs: number): number {
 
 ## 5. Решение о шуме CI — пустой Canvas, пять замеров
 
-Code: `test/e2e/frame-budget.ts:98-116` · key lines: 99, 100, 102, 109, 112
+Code: `test/e2e/frame-budget.ts:107-125` · key lines: 108, 109, 111, 118, 121
 
 ```ts
 export function frameNoiseDecision(recorded: boolean | null, emptyP99Ms: readonly number[], onTime: number, mode: string | undefined): FrameNoiseDecision {
@@ -111,14 +111,16 @@ export function frameNoiseDecision(recorded: boolean | null, emptyP99Ms: readonl
   и предупреждает. С записанным «16 ms проверяется» шумный прогон красный; с записанным «только 200 ms» тихий прогон
   предупреждает.
 - Почему здесь: spec, «Шум CI решает замер», и ответ владельца Q-a; форма та же, что у `noiseDecision` Ticket-а 01.
-  `RECORDED_FRAME_NOISE` пока `null`: числа даст калибровочный прогон macos-e2e этого PR (Orchestrator 2026-12-01).
+  Калибровочный прогон macos-e2e этого PR (CI run 46738202788) дал период экрана 22,4 ms и p99 пустого Canvas 38,1–40,8
+  ms — выше порога 33,7 ms: `RECORDED_FRAME_NOISE` записан с `checksFrame: false`, в CI проверяется только 200 ms.
 - Без него: шумный runner краснел бы без изменения кода, или 16 ms не проверялись бы нигде.
 - Требование: [Что строить, пункт 4](../issues/02-budget-кадра-renderer-а-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: пока решение не записано, прогон решает сам: это калибровка, а не проверка.
+- Риски и пробелы test-ов: на runner-е CI кадр 16 ms не проверяется вовсе; его проверяет только `pnpm test:frames` на
+  настоящем экране, и в CI он не идёт.
 
 ## 6. Вердикт и ratchet Ticket-а 01
 
-Code: `test/e2e/frame-budget.ts:133-143` · key lines: 136, 138, 139
+Code: `test/e2e/frame-budget.ts:142-152` · key lines: 145, 147, 148
 
 ```ts
 export function judgeFrames(scenario: string, stats: Pick<FrameStats, 'p99Ms' | 'maxMs'>, known: KnownViolation | null, options: FrameJudgeOptions): Verdict {
@@ -141,8 +143,8 @@ export function judgeFrames(scenario: string, stats: Pick<FrameStats, 'p99Ms' | 
   test-а main thread читает каждый `.ts` из `test/perf/known/` как свой сценарий (Orchestrator 2026-12-01).
 - Без него: сегодняшний код держал бы `ci-ok` красным до Ticket-а 06, или test не ловил бы рост.
 - Требование: [Готово, когда](../issues/02-budget-кадра-renderer-а-при-стриминге.md#готово-когда)
-- Риски и пробелы test-ов: файла известного нарушения ещё нет; красный калибровочный прогон печатает
-  `[frames] to record as known: {…}`. Восемь mutant-ов `test/e2e/frame-budget.ts` — все красные.
+- Риски и пробелы test-ов: файла известного нарушения нет: в CI run 46738202788 p99 стриминга 38,5 ms внутри шума
+  пустого Canvas, максимум 41,2 ms. Восемь mutant-ов `test/e2e/frame-budget.ts` — все красные.
 
 ## 7. Импорты fixture-а запускают macos-e2e
 
@@ -168,22 +170,23 @@ Code: `scripts/ci-scope.mjs:186-190` · key lines: 188, 189, 190
 
 `scripts/e2e-specs.table.json` (пункт 6) — Orchestrator 2026-12-01: принято без правки таблицы. Правило таблицы сузило бы
 windows-e2e для путей store Session до одного spec-а и не дало бы прогона на macOS. Fixture и budget Ticket-а 01 не
-правились. Файл известного нарушения и `RECORDED_FRAME_NOISE` ждут чисел калибровочного прогона.
+правились. Файл известного нарушения не создан: сегодняшний код на runner-е CI в budget-е (Orchestrator 2026-12-01).
 
 ## 9. Как проверено
 
 `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — сначала exit 1 (модуля нет), потом exit 0
 (22 test-а). `test/contract/ci-workflow.test.ts` — exit 1 до правки `APP_FILES`, exit 0 после; все test-файлы, которые
-читают `scripts/ci-scope.mjs`, — exit 0. `pnpm typecheck`, `pnpm lint` — exit 0. Сам e2e идёт только в CI macos-e2e.
+читают `scripts/ci-scope.mjs`, — exit 0. `pnpm typecheck`, `pnpm lint` — exit 0. Сам e2e идёт только в CI macos-e2e:
+calibration run 46738202788 — `ci-ok` зелёный; test закрепления `RECORDED_FRAME_NOISE` — exit 1 до записи, exit 0 после.
 
 ## Проверить себя
 
 1. На пустом Canvas на экране 60 Hz все кадры по 16,7 ms. Почему test не считает их нарушением budget-а 16 ms?
    - Ответ: порог «вовремя» — большее из 16 ms и 1,5 периода обновления, то есть около 25 ms; 16,7 ms под ним.
-   - Строки: `test/e2e/frame-budget.ts:71-73`
-2. Решение записано как «16 ms проверяется», а прогон на шумном runner-е дал p99 пустого Canvas 33 ms. Что будет?
+   - Строки: `test/e2e/frame-budget.ts:80-82`
+2. Если бы решение было записано как «16 ms проверяется», а прогон дал p99 пустого Canvas выше порога «вовремя», что было бы?
    - Ответ: прогон красный: его вердикт по 16 ms нельзя считать надёжным.
-   - Строки: `test/e2e/frame-budget.ts:109-111`
+   - Строки: `test/e2e/frame-budget.ts:118-120`
 3. Почему файл известного нарушения кадров лежит не прямо в `test/perf/known/`?
    - Ответ: `readKnown` там питает budget test main thread, у которого нет сценария кадров; подпапку он пропускает.
    - Строки: `test/e2e/frame-budget.ts:13-15`

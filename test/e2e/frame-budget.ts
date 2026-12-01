@@ -37,10 +37,19 @@ export const FRAMES_KNOWN_DIR = join(import.meta.dirname, '..', 'perf', 'known',
 
 /**
  * What the empty Canvas measured on the macOS CI runner, and the decision taken from it: whether CI
- * checks the 16 ms part. null until a CI run of the e2e test has measured it; until then each run
- * decides by its own empty Canvas, and says so.
+ * checks the 16 ms part. A run does not decide again; it compares its own measure with this one
+ * (frameNoiseDecision).
  */
-export const RECORDED_FRAME_NOISE: { checksFrame: boolean; run: string; emptyP99Ms: readonly number[]; refreshMs: number } | null = null
+export const RECORDED_FRAME_NOISE: { checksFrame: boolean; run: string; emptyP99Ms: readonly number[]; refreshMs: number } = {
+  // The runner's display refreshed every 22.4 ms (the median frame), and every p99 of the empty Canvas was
+  // past the frame on time of 33.7 ms: on the CI macOS runner only the 200 ms bound is checked; the 16 ms
+  // frame is checked by `pnpm test:frames` on a real display.
+  checksFrame: false,
+  /** The run that measured it: GitHub Actions run, job macos-e2e of PR #2502 (head 26926b90c), 2026-12-01. */
+  run: '46738202788',
+  emptyP99Ms: [40, 39.7, 40.8, 39.1, 38.1],
+  refreshMs: 22.4,
+}
 
 export interface FrameStats {
   /** How many frames the run drew. */

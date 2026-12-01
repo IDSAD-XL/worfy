@@ -95,10 +95,14 @@ describe('the CI noise decision', () => {
     expect(frameNoiseDecision(null, quiet.slice(0, NOISE_WINDOWS - 1), 25.1, undefined).checkFrame).toBe(false)
   })
 
-  it('the recorded decision, once there is one, names its run and five empty-Canvas p99s', () => {
-    if (RECORDED_FRAME_NOISE === null) return
-    expect(RECORDED_FRAME_NOISE.run).toMatch(/^\d+$/)
+  it('pins the recorded decision: the macOS CI runner of run 46738202788 checks only the 200 ms bound', () => {
+    expect(RECORDED_FRAME_NOISE).toEqual({ checksFrame: false, run: '46738202788', emptyP99Ms: [40, 39.7, 40.8, 39.1, 38.1], refreshMs: 22.4 })
     expect(RECORDED_FRAME_NOISE.emptyP99Ms).toHaveLength(NOISE_WINDOWS)
+    // The decision follows from its own numbers: every p99 of the empty Canvas is past the frame on time.
+    const own = frameNoiseDecision(null, RECORDED_FRAME_NOISE.emptyP99Ms, onTimeMs(RECORDED_FRAME_NOISE.refreshMs), undefined)
+    expect(own.checkFrame).toBe(RECORDED_FRAME_NOISE.checksFrame)
+    // A run like it agrees with the record: no failure and no warning.
+    expect(frameNoiseDecision(RECORDED_FRAME_NOISE.checksFrame, RECORDED_FRAME_NOISE.emptyP99Ms, onTimeMs(RECORDED_FRAME_NOISE.refreshMs), undefined)).toEqual({ checkFrame: false, failure: null, warning: null })
   })
 })
 

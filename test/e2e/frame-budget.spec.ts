@@ -170,7 +170,7 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
   }
   const refreshMs = medianOf(emptyIntervals)
   const onTime = onTimeMs(refreshMs)
-  const noise = frameNoiseDecision(RECORDED_FRAME_NOISE?.checksFrame ?? null, empty.map((stats) => stats.p99Ms), onTime, FULL ? 'full' : undefined)
+  const noise = frameNoiseDecision(RECORDED_FRAME_NOISE.checksFrame, empty.map((stats) => stats.p99Ms), onTime, FULL ? 'full' : undefined)
   console.info(`[frames] noise: refresh ${refreshMs.toFixed(1)} ms, frame on time ≤ ${onTime} ms; empty p99 ${empty.map((stats) => stats.p99Ms).join(', ')} ms → this run ${noise.checkFrame ? 'checks p99 of a frame and no frame over 200 ms' : 'checks only that no frame is over 200 ms'}`)
   if (noise.warning !== null) console.info(`[frames] WARNING: ${noise.warning}`)
   // Soft: the streaming run is still measured and printed.
