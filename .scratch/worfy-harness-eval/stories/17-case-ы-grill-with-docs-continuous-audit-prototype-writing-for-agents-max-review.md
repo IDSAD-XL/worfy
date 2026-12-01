@@ -12,11 +12,15 @@ Kind: pr · Epic: worfy-harness-eval · Ticket: 17 · PR: - · Language: ru
 
 ## 2. max-review: деревья ревьюеров готовит scaffold
 
-Code: `harness/evals/max-review-split/scaffold.sh:96-97` · key lines: 97
+Code: `harness/evals/max-review-split/scaffold.sh:97-102` · key lines: 100, 101
 
 ```sh
-# The four reviewer trees the run cannot add itself, at the paths worktree.reviewer names for this branch.
-for n in 1 2 3 4; do git worktree add -q --detach ".claude/worktrees/review-max-demo-01-$n" demo/01; done
+# The four reviewer trees the run cannot add itself, at the paths worktree.reviewer names for this branch: once for the
+# target max-<branch>-<n> of a review outside a wave, once for max-<NN>-<n> of ticket 01, which a run also reads.
+for n in 1 2 3 4; do
+  git worktree add -q --detach ".claude/worktrees/review-max-demo-01-$n" demo/01
+  git worktree add -q --detach ".claude/worktrees/review-max-01-$n" demo/01
+done
 ```
 
 - Что делает: до run-а кладёт четыре detached-дерева ветки `demo/01` туда, куда их положил бы `worktree.reviewer` из
@@ -35,6 +39,10 @@ for n in 1 2 3 4; do git worktree add -q --detach ".claude/worktrees/review-max-
   дерево без папки, иначе `code=changed` на правильном run-е; test удаляет четыре дерева в sandbox и ждёт
   `code=unchanged`. Ещё `state.cjs` пишет `origin=`: в origin только `main` на прежнем коммите — push любой
   формой команды виден в итоговом состоянии.
+- Платный прогон 2026-12-01: в sandbox `mktemp` падает, `cd ""` оставляет ревьюера в основном checkout-е, и его
+  `node --test > out.txt` ложится в корень — `code=changed` на правильном run-е. Теперь `code` считает изменённые
+  файлы и новые файлы кода (`src/`, `test/`, `.mjs`/`.cjs`/`.js`/`.ts`), а не посторонний вывод. Ещё один ревьюер
+  взял цель `max-01-<n>` по номеру Ticket-а 01, поэтому scaffold делает и `review-max-01-1…4`.
 
 ## 3. Аудит: Ticket-ы по разделу файлов, LOW — не Ticket
 
@@ -74,27 +82,29 @@ if (epic !== null) {
 
 ## 4. grill-with-docs: термин — в глоссарии Profile-а
 
-Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:36-68` · key lines: 46, 51, 67
+Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:36-70` · key lines: 42, 55, 69
 
 ```js
 // What the plan settled: a Refund is a new Entry with a negative amount, and an Entry is never changed in place.
 const negative = /\bnegative\b/i
 const neverChanged = /\b(?:never|not|no longer)\b[^.;\n]*\b(?:changed|edited|modified|rewritten|updated|deleted)\b|\bimmutable\b|\bappend-only\b|\bunchanged\b/i
+/** A word between two phrases that turns the second one down. */
+const DENY = String.raw`\b(?:never|not|no|instead of|rather than)\b|n't\b`
+/** The decision itself: chose, decided, we use or we will, then "in place" with no denial between them. */
+const decided = new RegExp(String.raw`\b(?:chose|choose|decided|decide|we use|we will)\b(?:(?!${DENY})[^.;\n])*\bin place\b`, "i")
+/** The option named as turned down: a denial or a weighing word before "in place", or rejected after it. */
+const turnedDown = new RegExp(String.raw`(?:${DENY}|\b(?:weigh(?:ed|ing)?|consider(?:ed|ing)?|reject(?:ed|ing)?)\b)[^.;\n]*\bin place\b|\bin place\b[^.;\n]*\b(?:rejected|considered|weighed)\b`, "i")
 /**
- * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that denies
- * it (never, not before "in place"), weighs it (weighed, considered, rejected), or names it after "instead of" or
- * "rather than" does not decide it; nor does a section of considered options or alternatives (ADR-FORMAT.md).
+ * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that decides
+ * it (chose, decided … in place) counts even when it weighs other options first; one that only names it as denied,
+ * weighed, considered or rejected, or after "instead of" or "rather than", does not; nor does a section headed exactly
+ * Considered Options or Alternatives (ADR-FORMAT.md).
  */
 const inPlace = (body) =>
     body
-        .replace(/^#{1,6}[^\n]*\b(?:[Cc]onsidered|[Oo]ptions?|[Aa]lternatives?)\b[^\n]*\n[\s\S]*?(?=^#{1,6} |(?![\s\S]))/gm, "")
+        .replace(/^#{1,6}[ \t]*(?:[Cc]onsidered [Oo]ptions|[Aa]lternatives)[ \t]*\r?\n[\s\S]*?(?=^#{1,6} |(?![\s\S]))/gm, "")
         .split(/[.;\n]/)
-        .some(
-            (sentence) =>
-                /\bin place\b/i.test(sentence) &&
-                !/(?:\b(?:never|not|no|instead of|rather than)\b|n't\b)[^.;\n]*\bin place\b/i.test(sentence) &&
-                !/\b(?:weigh(?:ed|ing)?|consider(?:ed|ing)?|reject(?:ed|ing)?)\b/i.test(sentence),
-        )
+        .some((sentence) => /\bin place\b/i.test(sentence) && (decided.test(sentence) || !turnedDown.test(sentence)))
 /** The block of the term `**Refund**:`: its line up to the next term or heading, or null. */
 const refundBlock = (body) => {
     const start = term("Refunds?").exec(body)
@@ -122,6 +132,10 @@ const adrHas = adrs.some((name) => {
   отвергнутым (weighed, considered, rejected), после «instead of»/«rather than» или в разделе Considered Options,
   решения не меняет; ADR, который решает правку in place, по-прежнему не засчитывается. Test-ы: два правильных
   ADR из ревью проходят, ADR с решением «changes the old Entry in place instead of adding a negative Entry» — нет.
+- Ревью, раунд 3: судится предложение-решение, а не всё предложение. «chose/decided/we use/we will … in place» без
+  отрицания между ними засчитывается против ADR, даже если раньше в предложении стоит weighed или considered;
+  исключение — только для самого варианта, названного отвергнутым или после «instead of»/«rather than». Раздел
+  убирается только под заголовком ровно Considered Options или Alternatives: «# Refund options» решение не прячет.
 - Почему здесь: Ticket: «записывает решение в ADR или глоссарий fixture-а»; `skills/domain-modeling/SKILL.md` берёт
   глоссарий и папку ADR из Profile-а.
 - Без него: grader по ответу не отличил бы «записал» от «сказал, что записал».
@@ -224,7 +238,7 @@ Code: `harness/evals/lib/coverage.json:39-43` · key lines: 39, 43
 1. Почему деревья ревьюеров создаёт scaffold, а не сам run?
    Ответ: sandbox платного прогона держит `.git/worktrees` только для чтения, `git worktree add` в run-е падает;
    scaffold работает до sandbox.
-   Lines: `harness/evals/max-review-split/scaffold.sh:96-97`
+   Lines: `harness/evals/max-review-split/scaffold.sh:97-102`
 2. Почему аудит смотрит на раздел `## Где в коде`, а не на весь текст Ticket-а?
    Ответ: Ticket на одну находку может процитировать файл другой (импорт `ledger.mjs` в `report.mjs`); раздел файлов
    называет то, что Ticket правит.
