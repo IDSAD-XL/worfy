@@ -1,7 +1,8 @@
 # 17: Case-ы: grill-with-docs, continuous-audit, prototype, writing-for-agents, max-review
 
 Type: task
-Status: open 2026-12-01T06:37Z
+Status: blocked 2026-12-01T07:05Z
+Blocked reason: round 5 REJECTED, PR #2470: rule-based reading of the ADR decision (state.cjs) still misjudges natural sentences both ways; owner decides
 Branch: worfy-harness-eval/17
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 17; «Решения владельца», «Что значит весь Harness» (12 новых case-ов);
