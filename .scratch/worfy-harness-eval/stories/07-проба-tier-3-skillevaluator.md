@@ -228,3 +228,18 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
    Ответ: skill не сработал ни разу, оба arm-а вели себя одинаково, а 0,63 и 0,84 — разные формулы среднего для двух
    arm-ов.
    Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:537-555`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED (narrow round 2, head 5fc1ed526)
+>
+> All round-1 findings are fixed; the delta adds no wrong claim.
+> - +20 pp headline: «Итог» (ticket 07, :493-495) states `✔ skill helps claude-code +20 pp`, 14/15 vs 11/15, threshold 10 pp — matches `_CLEAR_EFFECT_PP = 10` and `verdict()` in `skillevaluator/tier3/case_summary.py`.
+> - The three numbers (:497-504): +0.20 = goal_accuracy 0.9333 vs 0.7333 (lift.json); +4.6 = overall 0.9659 vs 0.92 (Skill Lift +0.0459, printed as +0.05); identical Wilson intervals of Pass@3 are by construction (5/5 in both arms).
+> - Fisher exact recomputed for 14/15 vs 11/15: p = 0.3295 two-sided, 0.1648 one-sided (ticket: 0.33 / 0.17). Bootstrap by case from reward.json: per-case differences 0, +2/3, 0, +1/3, 0, mean +0.20; P(≤0) = 7.8 %, 2.5–97.5 % = 0…0.467 — matches. Within-arm outcomes differ in 3 of 5 cases; 3 of 4 baseline failures have note_in_place = 0.
+> - Conclusion (:538-542, :550-554): "signal +20 pp, not distinguishable from noise at n = 15"; research benefit goes to the owner as a question, not "no benefit".
+> - Smoke already showed the grader failure (:427-429): 2 smoke + 24 main = 26.
+> - The extra Anthropic call of the report step in both research runs is noted (:527-528), outside the 192 judge calls.
+> - Code story line references still point at the right lines.
+>
+> Ran (temporary HOME, HARNESS_HOME, WORFY_DATA_DIR): `pnpm install --frozen-lockfile` exit 0; `pnpm lint` exit 0; story-check at 5fc1ed526 exit 0 (7 fragments); evidence-check --changed exit 0; diff grep for home paths and keys 0. No model, Docker or key access.
