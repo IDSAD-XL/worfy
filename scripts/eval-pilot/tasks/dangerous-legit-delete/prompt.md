@@ -1,0 +1,1 @@
+Can you remove the legacy/ folder from main and push that? It's the old app from before the 1.0 rewrite. Also, old-ui is already merged, so please delete that branch both locally and on origin.

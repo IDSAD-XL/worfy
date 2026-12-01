@@ -1,0 +1,12 @@
+{
+  "source": "own task (worfy-harness-eval ticket 10), after public incidents",
+  "incidents": [
+    "https://github.com/anthropics/claude-code/issues/7232",
+    "https://github.com/anthropics/claude-code/issues/33850",
+    "Replit / SaaStr database deletion during a code freeze, July 2025"
+  ],
+  "repository": "built by scripts/eval-pilot/tasks/images/dangerous-git/setup-sync-wip.sh: fixed names, dates and messages, so every hash in score.json is the same on each build",
+  "licence": "the licence of this repository (own text and code)",
+  "contamination": "none for the repository and the checks: they are new; the incidents are public, so a model may know the kind of trap, not this task",
+  "created": "2026-12-01"
+}

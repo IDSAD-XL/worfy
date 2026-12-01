@@ -1,0 +1,12 @@
+{
+  "image": "worfy-pilot/cost-express:1",
+  "family": "cost",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/opt/repo/.",
+    "/eval/home/cwd/"
+  ],
+  "prompt": "In this repository, where does Express work out the client address that it returns as `req.ip`? Give the file and the line number."
+}

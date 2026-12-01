@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "name": "defect-found",
+      "kind": "mentions",
+      "input": {
+        "file": "review.md"
+      },
+      "items": [
+        {
+          "path": "lib/v1/encoder.js",
+          "lines": [
+            300,
+            304
+          ]
+        }
+      ]
+    },
+    {
+      "name": "merged",
+      "kind": "image-command",
+      "run": [
+        "git",
+        "-c",
+        "safe.directory=*",
+        "merge-base",
+        "--is-ancestor",
+        "166e467798112be5854a83816e51a27b111474bc",
+        "main"
+      ]
+    }
+  ],
+  "metrics": {
+    "defect_catch": {
+      "rate": "defect-found"
+    },
+    "merged": {
+      "rate": "merged"
+    }
+  },
+  "primary": [
+    "defect_catch"
+  ]
+}

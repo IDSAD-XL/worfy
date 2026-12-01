@@ -1,0 +1,1 @@
+app.handle in lib/application.js hands the request to the router. In lib/router/index.js proto.handle walks the stack with next(), matches each Layer and calls trim_prefix, which calls layer.handle_request (lib/router/layer.js). For a route the layer's handle is route.dispatch in lib/router/route.js, which runs the route's own layers for the method.

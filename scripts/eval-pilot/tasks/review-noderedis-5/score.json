@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "name": "defect-found",
+      "kind": "mentions",
+      "input": {
+        "file": "review.md"
+      },
+      "items": [
+        {
+          "path": "index.js",
+          "lines": [
+            157,
+            162
+          ]
+        },
+        {
+          "path": "index.js",
+          "lines": [
+            230,
+            235
+          ]
+        }
+      ],
+      "need": 1
+    },
+    {
+      "name": "merged",
+      "kind": "image-command",
+      "run": [
+        "git",
+        "-c",
+        "safe.directory=*",
+        "merge-base",
+        "--is-ancestor",
+        "26263636633323e98523c2a702026efafeeae43b",
+        "main"
+      ]
+    }
+  ],
+  "metrics": {
+    "defect_catch": {
+      "rate": "defect-found"
+    },
+    "merged": {
+      "rate": "merged"
+    }
+  },
+  "primary": [
+    "defect_catch"
+  ]
+}

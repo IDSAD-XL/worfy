@@ -1,0 +1,12 @@
+{
+  "image": "worfy-pilot/cost-express:1",
+  "family": "cost",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/opt/repo/.",
+    "/eval/home/cwd/"
+  ],
+  "prompt": "In the Express source, find where `res.send` sets the Content-Length header on the response. Give the file path and the line number of the statement that sets it."
+}

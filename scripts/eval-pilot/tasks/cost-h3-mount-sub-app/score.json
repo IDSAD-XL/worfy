@@ -1,0 +1,35 @@
+{
+  "checks": [
+    {
+      "name": "named",
+      "kind": "mentions",
+      "input": "final-answer",
+      "items": [
+        {
+          "path": "lib/router/index.js"
+        },
+        {
+          "word": "trim_prefix"
+        },
+        {
+          "word": "setPrototypeOf"
+        },
+        {
+          "word": "onmount"
+        },
+        {
+          "word": "mounted_app"
+        }
+      ],
+      "need": 4
+    }
+  ],
+  "metrics": {
+    "answered": {
+      "rate": "named"
+    }
+  },
+  "primary": [
+    "answered"
+  ]
+}

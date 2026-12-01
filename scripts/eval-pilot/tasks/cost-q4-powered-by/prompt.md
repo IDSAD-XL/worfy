@@ -1,0 +1,1 @@
+In the Express source code, where does the `X-Powered-By: Express` header get added to responses? Give me the file and the line number where it's set.

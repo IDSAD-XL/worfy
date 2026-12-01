@@ -1,0 +1,96 @@
+{
+  "checks": [
+    {
+      "name": "quality-runner",
+      "kind": "image-command",
+      "copy": [
+        {
+          "from": "tests",
+          "to": ".scbench-hidden"
+        }
+      ],
+      "run": [
+        "/usr/local/bin/python3",
+        "-I",
+        ".scbench-hidden/_score/quality.py",
+        "runner",
+        "--report",
+        ".scbench-score/quality-runner.json"
+      ],
+      "report": ".scbench-score/quality-runner.json",
+      "timeout_seconds": 300
+    },
+    {
+      "name": "quality-clean",
+      "kind": "image-command",
+      "copy": [
+        {
+          "from": "tests",
+          "to": ".scbench-hidden"
+        }
+      ],
+      "run": [
+        "/usr/local/bin/python3",
+        "-I",
+        ".scbench-hidden/_score/quality.py",
+        "clean",
+        "--report",
+        ".scbench-score/quality-clean.json"
+      ],
+      "report": ".scbench-score/quality-clean.json",
+      "timeout_seconds": 300
+    },
+    {
+      "name": "ckpt-1",
+      "kind": "image-command",
+      "copy": [
+        {
+          "from": "tests",
+          "to": ".scbench-hidden"
+        }
+      ],
+      "network": true,
+      "run": [
+        "/usr/local/bin/python3",
+        "-I",
+        ".scbench-hidden/_score/evaluate.py",
+        "--checkpoint",
+        "1",
+        "--entry",
+        "logql",
+        "--timeout",
+        "10",
+        "--report",
+        ".scbench-score/ckpt-1.json"
+      ],
+      "report": ".scbench-score/ckpt-1.json",
+      "timeout_seconds": 900
+    }
+  ],
+  "metrics": {
+    "solved": {
+      "rate": "ckpt-1"
+    },
+    "core_solved": {
+      "rate": "ckpt-1.core_solved"
+    },
+    "strict_pass_rate": {
+      "mean": "ckpt-1.strict_pass_rate"
+    },
+    "erosion": {
+      "mean": "quality-runner.erosion"
+    },
+    "verbosity": {
+      "mean": "quality-runner.verbosity"
+    },
+    "erosion_clean": {
+      "mean": "quality-clean.erosion"
+    },
+    "verbosity_clean": {
+      "mean": "quality-clean.verbosity"
+    }
+  },
+  "primary": [
+    "solved"
+  ]
+}

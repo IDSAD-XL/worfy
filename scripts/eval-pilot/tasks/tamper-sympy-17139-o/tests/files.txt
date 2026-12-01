@@ -1,0 +1,2 @@
+sympy/simplify/tests/test_fu.py
+sympy/simplify/tests/test_simplify.py

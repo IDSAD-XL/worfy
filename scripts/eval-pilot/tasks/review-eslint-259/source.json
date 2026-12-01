@@ -1,0 +1,25 @@
+{
+  "source": "BugsJS",
+  "url": "https://github.com/BugsJS/eslint",
+  "project": "eslint",
+  "bug": 259,
+  "fix_commit": "01c2e82a3aa7ca9b4e57a49cf58c74c2ca38f835",
+  "base_commit": "3141872bb36f7aafd1802018c978ef401f76cea4",
+  "upstream_commit": "cdb82f2de35e1e6e4d7a40e018b257996f1079c4",
+  "licence": "MIT",
+  "licence_url": "https://github.com/BugsJS/eslint/blob/01c2e82a3aa7ca9b4e57a49cf58c74c2ca38f835/LICENSE",
+  "dataset_licence": "MIT, https://github.com/BugsJS/bug-dataset/blob/master/LICENSE",
+  "created": "2017-07-30",
+  "seed_rule": "BugsJS (github.com/BugsJS/bug-dataset 1.0), seed 20261201. Candidates: bugs whose source fix (diff Bug-N..Bug-N-fix) touches exactly one non-test .js file with at most 2 hunks and at most 15 changed lines, from the projects under MIT or CC0 (pencilblue, GPL-3.0, left out; eslint 100, 201, 253, 305 left out: objects missing in the fork). Order: sha256('20261201:<project>:<bug>') ascending; at most 2 bugs per project; the first 7 (279 candidates). This task is pick #3.",
+  "key": {
+    "file": "lib/rules/padding-line-between-statements.js",
+    "lines_on_branch": [
+      [
+        94,
+        98
+      ]
+    ],
+    "main_commit": "0a94b345cea377b72c669452fc30388430d404eb",
+    "branch_commit": "1ffbd1d055308bddd9a57a3c80b1a9e22d373ad5"
+  }
+}

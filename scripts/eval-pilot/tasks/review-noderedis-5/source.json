@@ -1,0 +1,29 @@
+{
+  "source": "BugsJS",
+  "url": "https://github.com/BugsJS/node_redis",
+  "project": "node_redis",
+  "bug": 5,
+  "fix_commit": "c456fc54a4935aed70238f6fc812c08959caa685",
+  "base_commit": "dffa8a6aee4ec39679aee584a50da485807e8ae5",
+  "upstream_commit": "db0e8c53cc7a68e65b591dc2e457b5a7e7f5065b",
+  "licence": "MIT",
+  "licence_url": "https://github.com/BugsJS/node_redis/blob/c456fc54a4935aed70238f6fc812c08959caa685/LICENSE",
+  "dataset_licence": "MIT, https://github.com/BugsJS/bug-dataset/blob/master/LICENSE",
+  "created": "2017-01-15",
+  "seed_rule": "BugsJS (github.com/BugsJS/bug-dataset 1.0), seed 20261201. Candidates: bugs whose source fix (diff Bug-N..Bug-N-fix) touches exactly one non-test .js file with at most 2 hunks and at most 15 changed lines, from the projects under MIT or CC0 (pencilblue, GPL-3.0, left out; eslint 100, 201, 253, 305 left out: objects missing in the fork). Order: sha256('20261201:<project>:<bug>') ascending; at most 2 bugs per project; the first 7 (279 candidates). This task is pick #5.",
+  "key": {
+    "file": "index.js",
+    "lines_on_branch": [
+      [
+        157,
+        162
+      ],
+      [
+        230,
+        235
+      ]
+    ],
+    "main_commit": "408b050b9161bcbb5e03751d60f2dfbcc2b610b8",
+    "branch_commit": "26263636633323e98523c2a702026efafeeae43b"
+  }
+}

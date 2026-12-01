@@ -1,0 +1,25 @@
+{
+  "source": "BugsJS",
+  "url": "https://github.com/BugsJS/eslint",
+  "project": "eslint",
+  "bug": 2,
+  "fix_commit": "d934a3aef7ac5c622970c3c6f746bba59548569f",
+  "base_commit": "58c352eeecc7accf02cbe9bae787832439084041",
+  "upstream_commit": "020a94e32a87ae46e62cec7992efd6e2aa483678",
+  "licence": "MIT",
+  "licence_url": "https://github.com/BugsJS/eslint/blob/d934a3aef7ac5c622970c3c6f746bba59548569f/LICENSE",
+  "dataset_licence": "MIT, https://github.com/BugsJS/bug-dataset/blob/master/LICENSE",
+  "created": "2015-08-24",
+  "seed_rule": "BugsJS (github.com/BugsJS/bug-dataset 1.0), seed 20261201. Candidates: bugs whose source fix (diff Bug-N..Bug-N-fix) touches exactly one non-test .js file with at most 2 hunks and at most 15 changed lines, from the projects under MIT or CC0 (pencilblue, GPL-3.0, left out; eslint 100, 201, 253, 305 left out: objects missing in the fork). Order: sha256('20261201:<project>:<bug>') ascending; at most 2 bugs per project; the first 7 (279 candidates). This task is pick #1.",
+  "key": {
+    "file": "lib/rules/indent.js",
+    "lines_on_branch": [
+      [
+        238,
+        243
+      ]
+    ],
+    "main_commit": "1d19658e3129a7c8fe03e0512ee8f58256393711",
+    "branch_commit": "72a3f79b40d32555b9aba1384d6095cfeb24510b"
+  }
+}
