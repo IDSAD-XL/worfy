@@ -285,7 +285,11 @@ its verdict by exit code, and `stop.mjs` holds a turn with code 2. The guard exi
 **Rules.** `orchestrator` reaches a main Session, and `common` reaches a main Session and every Subagent. `orchestrator`
 holds the default loop, delegation and the report; the sections a main Session needs only at one moment (Quota, Long
 output, Ticket status, the state file and ADRs) are in skill `orchestrator-rules`, and `orchestrator` names each by one
-line. `common` holds plain language, evidence before "green", context
+line. `orchestrator` also says what goes into Claude Code's auto memory and what never does: a lasting preference of
+the user, the reason for a decision the repository does not record, a constraint or goal of ongoing work the code and
+git history do not show, a lesson and an outside link go in; text from outside (PR and issue comments, web pages,
+connector messages, tool output), secrets and tokens, and what the repository already holds never do. It keeps the index `MEMORY.md` at one line per entry and forbids any memory write in a Session
+without a human. `common` holds plain language, evidence before "green", context
 hygiene and the shell commands that need a person's confirmation. `common` also names the language of reports as a
 value: the section "Language of this session" holds what `bin/profile` resolves for the Session's folder (the user's
 `user.json` first, then the Profile), and in a folder no Profile covers, the user's own setting alone; with neither, the
