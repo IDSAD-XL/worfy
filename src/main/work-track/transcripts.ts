@@ -805,9 +805,22 @@ export async function readProjectTranscripts(input: ProjectTranscriptsInput, opt
     const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
     claude = await claudePart(input, filesOn(options.cache ?? appTranscriptCache, tail), claudeHome(options.env), platform)
   }
-  if (!options.codex) return { facts: claude.facts, sessions: claude.sessions.map((session) => session.info), gaps: claude.gaps, usage: claude.usage }
+  return withCodexPart(claude, options.codex ? await codexPart(input, options.codex, options.cache) : null)
+}
+
+/** The part of the Project's Codex threads over the period: their facts, Sessions and gaps, and no responses. */
+export async function codexPart(input: ProjectTranscriptsInput, history: HistoryPart, cache: TranscriptCache = appTranscriptCache): Promise<ClaudePart> {
+  const { facts, sessions, gaps } = await readCodex(input, history, cache, new Map(input.canvas.map((session) => [session.id, session])))
+  return { facts, sessions, gaps, usage: [] }
+}
+
+/**
+ * The Project's transcripts of the Claude Code part and the Codex part (none — Claude Code alone), as
+ * readProjectTranscripts gives them: the transcript index's worker joins them so too (src/main/usage/ledger-view.ts).
+ */
+export function withCodexPart(claude: ClaudePart, codex: ClaudePart | null): ProjectTranscripts {
+  if (codex === null) return { facts: claude.facts, sessions: claude.sessions.map((session) => session.info), gaps: claude.gaps, usage: claude.usage }
   // Codex threads give no responses (their usage is read elsewhere): the Claude part's are the whole list.
-  const codex = await readCodex(input, options.codex, options.cache ?? appTranscriptCache, new Map(input.canvas.map((session) => [session.id, session])))
   return {
     facts: [...claude.facts, ...codex.facts].sort(byStart),
     sessions: [...claude.sessions, ...codex.sessions].sort(byFirst).map((session) => session.info),

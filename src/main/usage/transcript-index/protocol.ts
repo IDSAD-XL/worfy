@@ -1,14 +1,23 @@
 // The messages between the main process and the worker thread of the transcript index (worker.ts, client.ts): a
 // question with its id, its answer or its error with the same id. Plain data only: they are cloned across the thread.
+// The ledger's questions (ledger-view.ts) carry what the main process read and get the finished view back, so the
+// records of the transcripts stay in the worker; Work track's gets the facts with no records.
 // A flush also carries a shared buffer, which the worker sets and wakes once the index is saved (Atomics), so the main
 // process can wait for it while it quits.
+import type { LedgerCacheView, LedgerView } from '../../../shared/ipc/ledger'
 import type { ClaudePart, ProjectTranscriptsInput } from '../../work-track/transcripts'
+import { ledgerCacheView, ledgerSessions, ledgerView, type LedgerCacheQuestion, type LedgerQuestion, type LedgerTranscripts } from '../ledger-view'
 import type { OtherProjectsInput } from '../other-projects'
 import type { OtherProjectsAnswer } from './index'
 
 export interface IndexQuestions {
   projectTranscripts: { args: [input: ProjectTranscriptsInput, platform: NodeJS.Platform]; answer: ClaudePart }
+  /** The Claude Code part for Work track: its facts, Sessions and gaps, with no responses (`usage` empty). */
+  workTrackTranscripts: { args: [input: ProjectTranscriptsInput, platform: NodeJS.Platform]; answer: ClaudePart }
   otherProjects: { args: [input: OtherProjectsInput, platform: NodeJS.Platform]; answer: OtherProjectsAnswer }
+  ledgerSessions: { args: [question: LedgerQuestion]; answer: string[] }
+  ledgerView: { args: [question: LedgerQuestion]; answer: LedgerView }
+  ledgerCache: { args: [question: LedgerCacheQuestion]; answer: LedgerCacheView }
 }
 
 export type IndexMethod = keyof IndexQuestions
@@ -17,12 +26,32 @@ export type IndexRequest = { [M in IndexMethod]: { id: number; method: M; args: 
 
 export type IndexReply = { id: number; ok: true; answer: unknown } | { id: number; ok: false; error: { message: string; code?: string } }
 
-/** What answers the questions: the index itself (TranscriptIndex, or the saving one of store.ts). */
+/** What answers the questions of the files: the index itself (TranscriptIndex, or the saving one of store.ts). */
 export interface IndexAnswers {
   projectTranscripts(...args: IndexQuestions['projectTranscripts']['args']): Promise<ClaudePart>
   otherProjects(...args: IndexQuestions['otherProjects']['args']): Promise<OtherProjectsAnswer>
   /** Saves now what changed; none to save — nothing. */
   flush?(): void
+}
+
+/** Every question answered: a method of each. */
+export type PortAnswers = { [M in IndexMethod]: (...args: IndexQuestions[M]['args']) => Promise<IndexQuestions[M]['answer']> }
+
+/** The transcripts of the ledger's questions, from `index` for the platform of the question. */
+export function ledgerTranscripts(index: IndexAnswers, platform: NodeJS.Platform): LedgerTranscripts {
+  return { claude: (input) => index.projectTranscripts(input, platform), others: (input) => index.otherProjects(input, platform) }
+}
+
+/** Every question answered from the index: the files' by the index, the ledger's by ledger-view.ts over it. */
+export function answersOf(index: IndexAnswers): PortAnswers {
+  return {
+    projectTranscripts: (input, platform) => index.projectTranscripts(input, platform),
+    workTrackTranscripts: async (input, platform) => ({ ...(await index.projectTranscripts(input, platform)), usage: [] }),
+    otherProjects: (input, platform) => index.otherProjects(input, platform),
+    ledgerSessions: (question) => ledgerSessions(question, ledgerTranscripts(index, question.platform)),
+    ledgerView: (question) => ledgerView(question, ledgerTranscripts(index, question.platform)),
+    ledgerCache: (question) => ledgerCacheView(question, ledgerTranscripts(index, question.platform)),
+  }
 }
 
 /** An error as it crosses the thread: its message and its code (ENOENT, EISDIR) only. */
@@ -39,6 +68,7 @@ export function errorFrom(error: { message: string; code?: string }): Error {
 
 /** Answers the questions that come through `port` with `index`, each reply with its question's id. */
 export function serve(port: { on(event: 'message', listener: (request: IndexRequest) => void): unknown; postMessage(reply: IndexReply): void }, index: IndexAnswers): void {
+  const answers = answersOf(index)
   port.on('message', (request) => {
     if (request.method === 'flush') {
       try {
@@ -50,10 +80,28 @@ export function serve(port: { on(event: 'message', listener: (request: IndexRequ
       }
       return
     }
-    const answer = request.method === 'projectTranscripts' ? index.projectTranscripts(...request.args) : index.otherProjects(...request.args)
+    const answer = ask(answers, request)
     answer.then(
       (value) => port.postMessage({ id: request.id, ok: true, answer: value }),
       (error: unknown) => port.postMessage({ id: request.id, ok: false, error: errorOf(error) }),
     )
   })
+}
+
+/** The answer of `answers` to a question. */
+function ask(answers: PortAnswers, request: Exclude<IndexRequest, { method: 'flush' }>): Promise<unknown> {
+  switch (request.method) {
+    case 'projectTranscripts':
+      return answers.projectTranscripts(...request.args)
+    case 'workTrackTranscripts':
+      return answers.workTrackTranscripts(...request.args)
+    case 'otherProjects':
+      return answers.otherProjects(...request.args)
+    case 'ledgerSessions':
+      return answers.ledgerSessions(...request.args)
+    case 'ledgerView':
+      return answers.ledgerView(...request.args)
+    case 'ledgerCache':
+      return answers.ledgerCache(...request.args)
+  }
 }

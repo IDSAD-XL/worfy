@@ -154,6 +154,39 @@ describe('the Limits ledger through the transcript index', () => {
     expect(view.calibration.unreadable).toBe(1)
     expect(await through.cache(PROJECT, S1)).toEqual(await without.cache(PROJECT, S1))
   })
+
+  // worfy-polish ticket 193 (review of #2482): the service asks the index for the view and parses no transcript itself.
+  it('asks the index for the ledger, a view of a few KB, and reads no transcript in its own caches', async () => {
+    const claude = await datedHome(LEDGER_FIXTURE, 'ledger-asks')
+    const data = join(base, 'ledger-asks-data')
+    await put(join(data, 'limits.json'), JSON.stringify({ windows: { seven_day: { utilization: 0.4, resetsAt: RESETS_AT, status: 'allowed', receivedAt: Date.parse(NOW), source: 'sdk' } } }))
+    const port = inThread(new TranscriptIndex({ home: claude }))
+    const views = vi.spyOn(port, 'ledgerView')
+    const caches = vi.spyOn(port, 'ledgerCache')
+    const files = vi.spyOn(port, 'projectTranscripts')
+    const transcriptCache = new TranscriptCache()
+    const otherCache = new TranscriptCache()
+    const service = new LedgerService({
+      env: { WORFY_CLAUDE_HOME: claude, WORFY_DATA_DIR: data },
+      projectRoot: () => LEDGER_ROOT,
+      canvas: () => Promise.resolve(LEDGER_CANVAS),
+      running: () => false,
+      platform: 'linux',
+      now: () => Date.parse(NOW),
+      transcriptCache,
+      otherCache,
+      index: port,
+    })
+    const view = await service.read(PROJECT, { kind: 'period', period: { kind: 'week', start: midnight(3, 2) } })
+    await service.cache(PROJECT, S1)
+    expect(views).toHaveBeenCalledTimes(1)
+    expect(caches).toHaveBeenCalledTimes(1)
+    // The records stay where the index is: the service asks for no part of the transcripts.
+    expect(files).not.toHaveBeenCalled()
+    expect([...transcriptCache.entries(), ...otherCache.entries()]).toEqual([])
+    expect(view.ledger.total.responses).toBeGreaterThan(0)
+    expect(JSON.stringify(view).length).toBeLessThan(64 * 1024)
+  })
 })
 
 describe('what the transcript index reads again', () => {

@@ -36,8 +36,12 @@ import { gitRunner, type GitRunner } from '../workflow/stages'
 import { GITHUB_READ_INTERVAL_MS, WorkGithubReader } from './github'
 import { readGateRuns, readWaveMarkers, sameWave, type MarkerWave } from './harness-state'
 import { readTicketStatusFacts } from './ticket-status'
+import { withWaveParents, type JournalWave } from './wave-parents'
 import type { TranscriptIndexPort } from '../usage/transcript-index/client'
 import { readProjectTranscripts, type CanvasSession, type ProjectTranscripts, type TranscriptCache } from './transcripts'
+
+// The Waves of the Journals as parents: in a module of no Electron and no git, as the transcript index's worker builds the ledger with them too.
+export { withWaveParents, type JournalWave }
 
 type Env = Readonly<Record<string, string | undefined>>
 type Iso = string
@@ -99,13 +103,6 @@ interface SlowRead {
   /** When it started, in ms. */
   at: number
   sources: Record<WorkTrackSlowSource, Pending>
-}
-
-/** A Wave of a Journal, with what tells it from a marker. */
-export interface JournalWave {
-  fact: WorkFact
-  epic: string
-  tickets: readonly string[]
 }
 
 const iso = (time: number): Iso => new Date(time).toISOString()
@@ -226,7 +223,8 @@ export class WorkTrackService {
         codex: this.options.codex?.() ?? null,
         ...(this.options.platform ? { platform: this.options.platform } : {}),
         ...(this.options.transcriptCache ? { cache: this.options.transcriptCache } : {}),
-        ...(index ? { claude: (input, platform) => index.projectTranscripts(input, platform) } : {}),
+        // Work track shows no responses: the worker sends the facts without them.
+        ...(index ? { claude: (input, platform) => index.workTrackTranscripts(input, platform) } : {}),
       },
     )
     return read
@@ -279,19 +277,4 @@ export function journalRunFacts(run: string, journal: JournalFacts, live: boolea
     facts.push({ id: `wait:${run}:${wait.id}`, kind: 'wait', start: wait.start, end: wait.end, outcome: 'ok', session: null, parent: runId, epic, source: 'journal', title })
   }
   return { facts, waves }
-}
-
-/**
- * The turns and Subagents with the Wave of a Run they were part of as their parent: of the Session the
- * Wave went to, begun within it, with no parent and no Epic of their own.
- */
-export function withWaveParents(facts: readonly WorkFact[], waves: readonly JournalWave[], now: Iso): WorkFact[] {
-  const bySession = new Map<string, WorkFact[]>()
-  for (const { fact } of waves) if (fact.session !== null) bySession.set(fact.session, [...(bySession.get(fact.session) ?? []), fact])
-  return facts.map((fact) => {
-    if ((fact.kind !== 'turn' && fact.kind !== 'subagent') || fact.session === null || fact.parent !== undefined || fact.epic !== undefined) return fact
-    const at = Date.parse(fact.start)
-    const wave = bySession.get(fact.session)?.find((candidate) => at >= Date.parse(candidate.start) && at <= Date.parse(candidate.end ?? now))
-    return wave === undefined ? fact : { ...fact, parent: wave.id }
-  })
 }

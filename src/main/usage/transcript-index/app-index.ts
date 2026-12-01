@@ -28,6 +28,6 @@ export function appTranscriptIndex(): TranscriptIndexPort {
     worker.flushSync(FLUSH_ON_QUIT_MS)
     local?.flush?.()
   })
-  shared = withFallback(worker, () => inThread((local = startIndex(start))))
+  shared = withFallback(worker.port, () => inThread((local = startIndex(start))))
   return shared
 }

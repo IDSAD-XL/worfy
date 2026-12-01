@@ -777,11 +777,12 @@ describe('the cost of a read', () => {
     expect((await ledger.cache(PROJECT, S1)).projectId).toBe(PROJECT)
   })
 
-  it('what the tail of a live Run kept is let go when its read fails, and when no read reaches the Run', async () => {
-    await journal(RUN, [
+  it('what the tail of a live Run kept is let go when its read fails and when the Run stops, and kept while it goes on', async () => {
+    const started = [
       { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
       { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
-    ])
+    ]
+    await journal(RUN, started)
     const ledger = service(undefined, { running: () => true })
     const tails = (ledger as unknown as { tails: Map<string, unknown> }).tails
     await ledger.read(PROJECT, { kind: 'run', run: RUN })
@@ -794,8 +795,20 @@ describe('the cost of a read', () => {
     // The read after the failure starts over with a tail of its own.
     expect(options.at(-1)!.readLines).not.toBe(options[0]!.readLines)
     expect(tails.size).toBe(1)
-    // A period the Run is not in: no read reaches it, and what was kept of it goes.
+    // A period the Run is not in: no read reaches it, and what was kept of it stays for the Run's next read, which reads
+    // on from where the last one stopped (worfy-polish ticket 193, review of #2482).
+    await ledger.read(PROJECT, { kind: 'period', period: { kind: 'week', start: midnight(23) } })
+    expect(tails.size).toBe(1)
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    const kept = vi.mocked(readRunTranscripts).mock.calls.map(([, given]) => given!)
+    expect(kept.at(-1)!.readLines).toBe(kept.at(-2)!.readLines)
+    // The Run stops: the read of its Journal lets the tail go, even by a read of a period the Run is not in; the Run
+    // is then read whole once and kept.
+    await journal(RUN, [...started, { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL }])
     await ledger.read(PROJECT, { kind: 'period', period: { kind: 'week', start: midnight(23) } })
     expect(tails.size).toBe(0)
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    expect(tails.size).toBe(0)
+    expect(vi.mocked(readRunTranscripts).mock.calls.at(-1)![1]!.readLines).toBeUndefined()
   })
 })

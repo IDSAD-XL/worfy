@@ -1,11 +1,13 @@
 // The main process's side of the transcript index (worfy-polish ticket 193): its questions go to the worker thread
 // (worker.ts) as messages, and the answers come back; nothing of a transcript is parsed here. The worker starts at the
 // first question; one that stopped (an error, an exit) fails the questions it had, and the next question starts it again.
+// A question not answered within QUESTION_DEADLINE_MS fails, and its worker is stopped: one that hangs would otherwise
+// hold every later read of the same scope, which waits for the read going on.
 import type { Worker } from 'node:worker_threads'
-import type { ClaudePart, ProjectTranscriptsInput } from '../../work-track/transcripts'
-import type { OtherProjectsInput } from '../other-projects'
-import type { OtherProjectsAnswer } from './index'
-import { errorFrom, type IndexAnswers, type IndexMethod, type IndexQuestions, type IndexReply, type IndexRequest } from './protocol'
+import { answersOf, errorFrom, type IndexAnswers, type IndexMethod, type IndexQuestions, type IndexReply, type IndexRequest, type PortAnswers } from './protocol'
+
+/** How long a question waits for its answer before its worker is stopped: a bound of the app, not of a test. */
+export const QUESTION_DEADLINE_MS = 30_000
 
 /** Marks the error of a question whose worker stopped (not one the index answered with). */
 const STOPPED = Symbol('worker stopped')
@@ -14,26 +16,28 @@ const STOPPED = Symbol('worker stopped')
 export const workerStopped = (error: unknown): boolean => typeof error === 'object' && error !== null && STOPPED in error
 
 /** What the Limits ledger and Work track ask the transcript index. */
-export interface TranscriptIndexPort {
-  projectTranscripts(input: ProjectTranscriptsInput, platform: NodeJS.Platform): Promise<ClaudePart>
-  otherProjects(input: OtherProjectsInput, platform: NodeJS.Platform): Promise<OtherProjectsAnswer>
+export type TranscriptIndexPort = PortAnswers
+
+const METHODS: readonly IndexMethod[] = ['projectTranscripts', 'workTrackTranscripts', 'otherProjects', 'ledgerSessions', 'ledgerView', 'ledgerCache']
+
+/** A port whose every question goes through `go`. */
+function portOf(go: <M extends IndexMethod>(method: M, args: IndexQuestions[M]['args']) => Promise<IndexQuestions[M]['answer']>): TranscriptIndexPort {
+  return Object.fromEntries(METHODS.map((method) => [method, (...args: unknown[]) => go(method, args as never)])) as unknown as TranscriptIndexPort
 }
 
 /** The index in a worker thread that `start` makes. */
-export class WorkerIndex implements TranscriptIndexPort {
+export class WorkerIndex {
   private worker: Worker | null = null
   private next = 0
   private readonly waiting = new Map<number, { worker: Worker; resolve: (answer: unknown) => void; reject: (error: Error) => void }>()
+  /** Its questions as a port. */
+  readonly port: TranscriptIndexPort = portOf((method, args) => this.ask(method, args))
 
-  constructor(private readonly start: () => Worker) {}
-
-  projectTranscripts(input: ProjectTranscriptsInput, platform: NodeJS.Platform): Promise<ClaudePart> {
-    return this.ask('projectTranscripts', [input, platform])
-  }
-
-  otherProjects(input: OtherProjectsInput, platform: NodeJS.Platform): Promise<OtherProjectsAnswer> {
-    return this.ask('otherProjects', [input, platform])
-  }
+  /** `deadlineMs`: how long a question waits for its answer (QUESTION_DEADLINE_MS). */
+  constructor(
+    private readonly start: () => Worker,
+    private readonly deadlineMs: number = QUESTION_DEADLINE_MS,
+  ) {}
 
   /**
    * Has the worker save what changed, and waits for it at most `ms` — synchronously: the app calls it while it quits,
@@ -62,9 +66,29 @@ export class WorkerIndex implements TranscriptIndexPort {
     }
     const id = this.next++
     return new Promise((resolve, reject) => {
-      this.waiting.set(id, { worker, resolve: resolve as (answer: unknown) => void, reject })
+      const timer = setTimeout(() => {
+        // No answer in time: the worker hangs. It is stopped, its questions fail, and the next one starts another.
+        if (this.worker === worker) this.worker = null
+        this.fail(worker, Object.assign(new Error(`The transcript index did not answer ${method} within ${this.deadlineMs} ms`), { [STOPPED]: true }))
+        void worker.terminate()
+      }, this.deadlineMs)
+      timer.unref()
+      const done = <T>(settle: (value: T) => void) => (value: T): void => {
+        clearTimeout(timer)
+        settle(value)
+      }
+      this.waiting.set(id, { worker, resolve: done(resolve as (answer: unknown) => void), reject: done(reject) })
       worker.postMessage({ id, method, args } as IndexRequest)
     })
+  }
+
+  /** Fails every question `worker` had with `error`. */
+  private fail(worker: Worker, error: Error): void {
+    for (const [id, asked] of this.waiting) {
+      if (asked.worker !== worker) continue
+      this.waiting.delete(id)
+      asked.reject(error)
+    }
   }
 
   private running(): Worker {
@@ -81,12 +105,7 @@ export class WorkerIndex implements TranscriptIndexPort {
     })
     const stopped = (cause: Error): void => {
       if (this.worker === worker) this.worker = null
-      const error = Object.assign(cause, { [STOPPED]: true })
-      for (const [id, asked] of this.waiting) {
-        if (asked.worker !== worker) continue
-        this.waiting.delete(id)
-        asked.reject(error)
-      }
+      this.fail(worker, Object.assign(cause, { [STOPPED]: true }))
     }
     worker.on('error', stopped)
     worker.on('exit', (code) => stopped(new Error(`The transcript index stopped (exit code ${code})`)))
@@ -97,7 +116,7 @@ export class WorkerIndex implements TranscriptIndexPort {
 
 /** The index answering in this thread: a test's, or the app's when its worker cannot start. */
 export function inThread(index: IndexAnswers): TranscriptIndexPort {
-  return { projectTranscripts: (input, platform) => index.projectTranscripts(input, platform), otherProjects: (input, platform) => index.otherProjects(input, platform) }
+  return answersOf(index)
 }
 
 /**
@@ -108,7 +127,8 @@ export function inThread(index: IndexAnswers): TranscriptIndexPort {
 export function withFallback(worker: TranscriptIndexPort, local: () => TranscriptIndexPort, warn: (message: string) => void = console.warn): TranscriptIndexPort {
   let fallback: TranscriptIndexPort | null = null
   let answered = false
-  const go = async <T>(ask: (port: TranscriptIndexPort) => Promise<T>): Promise<T> => {
+  return portOf(async (method, args) => {
+    const ask = (port: TranscriptIndexPort) => (port[method] as (...each: typeof args) => Promise<IndexQuestions[typeof method]['answer']>)(...args)
     if (fallback !== null) return ask(fallback)
     try {
       const answer = await ask(worker)
@@ -120,6 +140,5 @@ export function withFallback(worker: TranscriptIndexPort, local: () => Transcrip
       fallback ??= local()
       return ask(fallback)
     }
-  }
-  return { projectTranscripts: (input, platform) => go((port) => port.projectTranscripts(input, platform)), otherProjects: (input, platform) => go((port) => port.otherProjects(input, platform)) }
+  })
 }
