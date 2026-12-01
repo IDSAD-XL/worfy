@@ -1,7 +1,8 @@
 # 13 — ADR о budget-е main thread и термины в глоссарии
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T19:31Z
+Branch: worfy-perf/13
 Blocked by: 01, 03
 Source: [spec.md](../spec.md), «Ticket-ы», строка 13; «Решения владельца», Q2 и Q4; «Решено Orchestrator-ом» («Как
 мерить блок main thread», «Шум CI решает замер», «Список известных нарушений», «Метка задачи watchdog-а»); «Решения

@@ -393,6 +393,10 @@ _Avoid_: справка, help, мануал, встроенная докумен
 Один экран Guide об одной функции или группе связанных функций: сверху схема и короткий текст, ниже свёрнутый Under the hood с техническими деталями.
 _Avoid_: глава, раздел, статья, страница (страница — файл в `docs/features/`)
 
+**Main-thread block**:
+Время, когда event loop main process worfy не отвечает: задержка таймера, как её меряет `monitorEventLoopDelay` Node. Блок длиннее 200 ms watchdog пишет в log папки данных worfy с меткой задачи, которая держала main thread (канал IPC, таймер, обработчик событий файлов; без метки — `unknown`). Settings → Diagnostics показывает число таких блоков по дням за 14 дней и три частые метки дня ([ADR-0116](docs/adr/0116-main-thread-budget.md)).
+_Avoid_: фриз, лаг, зависание, hang (hang — это отчёт `hang-<время>-<pid>.txt` о зависшем процессе)
+
 ## Machines
 
 **Machine**:
@@ -480,6 +484,14 @@ _Avoid_: chaos test, fault lab
 **Recovery invariant**:
 Правило, которое держится после любого Fault scenario (И1–И10): команда Wave одна, статус Ticket-а один раз, Journal называет причину, Run снова стартует.
 _Avoid_: «гарантия», health check
+
+**Heavy-user fixture**:
+Данные пользователя с большой историей, которые test пишет во временную папку по seed: transcript Session 142 MiB, 1700 файлов Subagent-ов, 30 Project-ов, Workflow folder на 500 Ticket-ов и живой стриминг. На них меряют Main-thread budget; в репозиторий такие данные не коммитятся ([ADR-0116](docs/adr/0116-main-thread-budget.md)).
+_Avoid_: тяжёлые данные, большой fixture, stress-данные, реальные данные пользователя
+
+**Main-thread budget**:
+Правило worfy о Main-thread block-ах на Heavy-user fixture: p99 блока за сценарий ≤ 50 ms и ни одного блока > 200 ms на эталонном runner-е Linux CI; на машине медленнее эталона числа умножаются на её скорость, не больше чем вдвое. Проверяет budget test (`pnpm test:perf` и CI); сценарий, который нарушает budget до своего исправления, держит файл известного нарушения в `test/perf/known/`, и test краснеет только на его росте ([ADR-0116](docs/adr/0116-main-thread-budget.md)).
+_Avoid_: лимит производительности, perf-порог, SLA, timeout
 
 ## Relationships
 

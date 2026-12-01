@@ -95,8 +95,9 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
   - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] Ratchet: для сценария с файлом в `test/perf/known/` test красный, только если максимум или p99 выросли выше
-      сохранённых больше чем на 20 % или 20 ms (что больше); упавшее число и число ниже budget-а дают сообщение, а не
-      красный. Unit test-ы на все три случая.
+      сохранённых больше чем на 50 % или 25 ms (что больше; было 20 % или 20 ms — запас изменил Orchestrator
+      2026-12-01 после CI run 46706889574: на runner-е в 1,5 раза медленнее эталона 20 % / 20 ms давал красный без
+      регрессии); упавшее число и число ниже budget-а дают сообщение, а не красный. Unit test-ы на все три случая.
   - evidence: test-run pass · `pnpm test -- test/contract/main-thread-budget.test.ts` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
   - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
