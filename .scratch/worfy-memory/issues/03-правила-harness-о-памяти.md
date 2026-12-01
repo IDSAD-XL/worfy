@@ -1,7 +1,8 @@
 # 03 — Правила Harness о памяти: что агент пишет в память, а что никогда
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T10:33Z
+Branch: worfy-memory/03
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 3; «Решение», часть 1; «Решения по реализации» («Модули» →
 Harness, «Правила Harness, по смыслу»); «Решения по test-ам» (правила test-ом не проверяются); истории 15, 16, 17, 20;
