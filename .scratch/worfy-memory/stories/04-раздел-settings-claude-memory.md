@@ -186,3 +186,21 @@ Gate fast — exit 0. Мутанты round 1 (одиннадцать) и round 2
 3. Почему индекс из 12 000 букв кириллицы не даёт предупреждения?
    Ответ: порог считается в знаках UTF-16: 12 000 меньше 80 % от 25 000, хотя байт там 24 000.
    Строки: `src/shared/claude-memory.ts:30`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED: round 2 (narrow, one reviewer) at 64210ac11. All round-1 findings are fixed; one low.
+>
+> - `src/main/ipc/claude-memory.ts:64`: [low] the ticket item says the folder "opens in Finder"; `showItemInFolder(memory.dir)` opens the parent `~/.claude/projects/<name>/` with `memory` selected. `showItemInFolder(join(dir, 'MEMORY.md'))` when the index exists would open inside the folder, equally safe.
+>
+> Round-1 findings, each mutated once (restored from a copy): NFC dropped → claude-home-registry.test.ts:159 and claude-memory.test.ts:420 red; the NFD → `-caf-` case back (claude-home-registry.test.ts:158); link-root fixture named from NFC (claude-home-link-root.test.ts:293); stat before open removed → claude-memory.test.ts:438 red (FIFO read hangs); `openPath` back → claude-memory-app.test.ts:97 red; project settings skipped / local and project swapped / user first → claude-memory.test.ts:460 (and :168) red; appRepos covered by test/unit/claude-memory-app.test.ts; win32 `..\` branch removed → claude-memory.test.ts:487 red. `git diff origin/main...HEAD -- src/main/claude-home/registry.ts` is only a doc comment.
+>
+> Holds: the autoMemoryDirectory order matches Claude Code 2.1.332 for worfy's Sessions (SDK Sessions are non-interactive, so local and project settings count; worfy sets no ignore-persisted-trust; settingSources user, project, local at options.ts:842,862,893); `showItemInFolder` selects, never launches (as projects.ts:503); the FIFO time-of-check shortcut needs write access to the memory folder and costs one stuck read, commented with its limit; no expectation weakened (the removed "file manager failure" case is moot with showItemInFolder).
+>
+> Ran (temporary HOME, HARNESS_HOME): 64 unit+contract files — exit 0 (1789 passed, 7 skipped); `pnpm typecheck`, `pnpm lint`, story-check at 64210ac11, evidence-check --changed — exit 0; 7 mutants, 7 red. Not verified: Finder/Explorer on a real `.app` value; Windows.
+
+Code: `src/main/ipc/claude-memory.ts:64-64` · key lines: 64
+
+```ts
+  showFolder: async (path) => (await import('electron')).shell.showItemInFolder(path),
+```
