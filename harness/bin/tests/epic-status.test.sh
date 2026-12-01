@@ -256,8 +256,12 @@ run --root "$S"; bare="${out#main:$'\n'}"   # the bare run: a line "<branch>:", 
 run --root "$S" fin; own="$out"
 run --json --root "$S"; slice="$out"
 run --json --with-lines --root "$S" fin
-[ "$rc" = 0 ] && [ "$(printf '%s' "$out" | jq -r '.lines | join("\n")')" = "$bare" ] \
-    && ok "--with-lines: \"lines\" are the lines of the bare run, without its branch line" || bad "--with-lines: lines (exit $rc): ${out:0:300}"
+# The lines joined by node, not jq: a native jq.exe on Windows writes each \n of its output as \r\n, and Git Bash
+# strips only the last one.
+lines="$(printf '%s' "$out" | node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => process.stdout.write(JSON.parse(s).lines.join("\n")))')"
+[ "$rc" = 0 ] && [ "$lines" = "$bare" ] \
+    && ok "--with-lines: \"lines\" are the lines of the bare run, without its branch line" \
+    || bad "--with-lines: lines (exit $rc): $(printf '%s' "$lines" | od -c | head -3); bare: $(printf '%s' "$bare" | od -c | head -3)"
 [ "$(printf '%s' "$out" | jq -r '.own')" = "$own" ] && ok "--with-lines fin: \"own\" is the line of \`epic-status fin\`" \
     || bad "--with-lines: own is $(printf '%s' "$out" | jq -c '.own'), want $own"
 [ "$(printf '%s' "$out" | jq -c 'del(.lines, .own)')" = "$(printf '%s' "$slice" | jq -c .)" ] \

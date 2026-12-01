@@ -187,9 +187,13 @@ same "the folder becomes a repository: a miss, refused from its own root" "$(edi
 # Each case starts from an empty cache, so the first call asks bin/profile and git.
 SRC="$W/src/a.ts"
 rm -rf "$CACHE"
-p0="$(profiles)"; decide "$(edit "$SRC" "$W")" GC_PROFILE_FAIL=1 >/dev/null; decide "$(edit "$SRC" "$W")" GC_PROFILE_FAIL=1 >/dev/null
-[ "$(profiles)" -eq $((p0 + 2)) ] && ok "a failed bin/profile is not kept: asked again on the next call" \
-    || bad "a failed bin/profile: runs $p0 -> $(profiles) in two calls"
+# Each call asks at least once; one call may ask twice: with no profile the guard also asks for its cwd (guard.mjs,
+# `own`), and on Windows that is another spelling of the same folder (git prints D:/…, the cwd is D:\… or /d/…).
+p0="$(profiles)"; decide "$(edit "$SRC" "$W")" GC_PROFILE_FAIL=1 >/dev/null
+p1="$(profiles)"; decide "$(edit "$SRC" "$W")" GC_PROFILE_FAIL=1 >/dev/null
+p2="$(profiles)"
+[ "$p1" -gt "$p0" ] && [ "$p2" -gt "$p1" ] && ok "a failed bin/profile is not kept: asked again on the next call" \
+    || bad "a failed bin/profile: runs $p0 -> $p1 -> $p2 in two calls"
 same "bin/profile answers again: allowed, as without the cache" "$(edit "$SRC" "$W")" allow
 rm -rf "$CACHE"
 p0="$(profiles)"; decide "$(edit "$SRC" "$W")" GIT_CEILING_DIRECTORIES="$T/none" >/dev/null; decide "$(edit "$SRC" "$W")" GIT_CEILING_DIRECTORIES="$T/none" >/dev/null
