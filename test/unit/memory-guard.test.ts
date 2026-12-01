@@ -141,15 +141,28 @@ describe('the memory guard on Windows paths (win32: `\\` and `/`, drive letters,
   it('refuses a write to a memory folder through a device path or an administrative share', () => {
     expect(write('\\\\?\\C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')).toEqual(refused)
     expect(write('\\\\.\\C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')).toEqual(refused)
+    expect(write('\\??\\C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')).toEqual(refused)
     expect(write('\\\\localhost\\C$\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')).toEqual(refused)
     expect(write('//127.0.0.1/c$/Users/owner/.claude/projects/C--work-repo/memory/MEMORY.md')).toEqual(refused)
     expect(write('\\\\?\\C:\\work\\repo\\notes.md')).toEqual(allowed)
   })
 
-  it('fails closed on a path it cannot place: another machine\'s share is refused, not let through', () => {
+  // A Project may sit on a share (docs/features/projects.md): a path the guard cannot place is refused only when its
+  // names hold a memory folder's tail (`.claude\\projects\\<x>\\memory`, or the override folder's last name).
+  it('fails closed on a share path that names a memory folder, and lets any other share path through', () => {
     const decision = write('\\\\fileserver\\share\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')
     expect(decision).toMatchObject({ allow: false, reason: expect.stringContaining('cannot place') as unknown })
-    expect(write('\\\\?\\UNC\\fileserver\\share\\notes.md')).toMatchObject({ allow: false })
+    expect(write('\\\\THIS-PC\\C$\\Users\\owner\\.CLAUDE\\projects\\r\\Memory\\x.md')).toMatchObject({ allow: false })
+    expect(write('//this-pc/c$/Users/owner/.claude/projects/r/memory/x.md')).toMatchObject({ allow: false })
+    expect(write('\\\\nas\\share\\repo\\a.ts')).toEqual(allowed)
+    expect(write('\\\\?\\UNC\\fileserver\\share\\notes.md')).toEqual(allowed)
+    expect(write('\\\\nas\\share\\repo\\.claude\\projects\\r\\notes.md')).toEqual(allowed)
+    const onShare: MemoryGuardPlace = { ...place, cwd: '\\\\wsl.localhost\\Ubuntu\\home\\u\\repo' }
+    expect(memoryToolDecision('Write', { file_path: 'a.ts', content: 'x' }, onShare, 'win32', disk)).toEqual(allowed)
+    expect(memoryToolDecision('Write', { file_path: '.claude\\projects\\r\\memory\\a.md', content: 'x' }, onShare, 'win32', disk)).toMatchObject({ allow: false })
+    const override: MemoryGuardPlace = { ...place, memoryFolders: ['C:\\x\\override'] }
+    expect(memoryToolDecision('Write', { file_path: '\\\\nas\\share\\override\\a.md', content: 'x' }, override, 'win32', disk)).toMatchObject({ allow: false })
+    expect(memoryToolDecision('Write', { file_path: '\\\\nas\\share\\repo\\a.md', content: 'x' }, override, 'win32', disk)).toEqual(allowed)
   })
 
   it('refuses a name below the projects folder that Windows rewrites before it opens it', () => {
@@ -158,6 +171,14 @@ describe('the memory guard on Windows paths (win32: `\\` and `/`, drive letters,
     expect(write('C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory::$INDEX_ALLOCATION\\a.md')).toEqual(refused)
     expect(write('C:\\Users\\owner\\.claude\\projects\\C--work-repo\\MEMORY~1\\a.md')).toEqual(refused)
     expect(write('C:\\work\\repo\\notes.\\a.md')).toEqual(allowed)
+  })
+
+  it('looks for a rewritten name only where projects, the repository folder and memory stand', () => {
+    expect(write('C:\\Users\\owner\\.claude\\projects\\r\\session~1.jsonl')).toEqual(allowed)
+    expect(write('C:\\Users\\owner\\.claude\\projects\\r\\notes.\\a.md')).toEqual(allowed)
+    expect(write('C:\\Users\\owner\\.claude\\projects\\r\\memory\\..\\tools\\x~1.md')).toEqual(allowed)
+    expect(write('C:\\Users\\owner\\.claude\\projects\\r\\MEMORY~1\\x')).toEqual(refused)
+    expect(write('C:\\Users\\owner\\.claude\\PROJEC~1\\r\\memory\\x')).toEqual(refused)
   })
 })
 

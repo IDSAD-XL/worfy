@@ -10,10 +10,12 @@
 // - Edit, MultiEdit, Write and NotebookEdit are refused a path in a memory folder: by its written form (`..` folded,
 //   relative to the shell's folder) and by its real form (links followed). Compared without regard to case: refusing
 //   a path in another case is safe, and macOS and Windows disks ignore it. On Windows a device path (`\\?\C:\…`) and
-//   a share of this machine (`\\localhost\C$\…`) are read as the drive path they name, and a name below the folder
-//   above the memory folders that Windows rewrites (`memory.`, `memory::$INDEX_ALLOCATION`, `MEMORY~1`) is refused. A
-//   path the guard cannot place at all (another machine's share) is refused: the guard fails closed, as the Product
-//   Session guard does.
+//   a share of this machine (`\\localhost\C$\…`) are read as the drive path they name, and a name Windows rewrites in
+//   the place of `projects`, the repository's folder or `memory` (`memory.`, `memory::$INDEX_ALLOCATION`, `MEMORY~1`)
+//   is refused. A
+//   path the guard cannot place at all (another machine's share) is refused when its names hold a memory folder's tail
+//   (`.claude\projects\<x>\memory`, the override folder's last name); any other is let through: a Project may sit on
+//   a share (`\\nas\share`, `\\wsl.localhost\…`).
 // - Bash (and PowerShell, Claude Code's shell tool on Windows) is refused a command whose text names a memory folder:
 //   absolute, or below the home folder through `~`, `$HOME`, `$USERPROFILE`, `$env:USERPROFILE`, `%USERPROFILE%` and
 //   their `${…}` forms; quotes may stand around a separator (`"$HOME"/.claude/…`, `~/'.claude/…'`).
@@ -80,8 +82,14 @@ export function memoryToolDecision(
     const own = win ? driveForm(path) : path
     // A share left after driveForm is another machine's (or a `\\?\UNC\` path): not a path below the shell's folder.
     const forms = win && /^[\\/]{2}/.test(own) ? [] : pathForms(own, place.cwd, platform, fsys).map(segments)
-    if (forms.length === 0) return { allow: false, reason: `${MEMORY_REFUSAL} The guard cannot place ${path}, so it is refused.` }
     const folders = folderForms(place.memoryFolders, platform, fsys)
+    if (forms.length === 0) {
+      // A Project may sit on a share (\\nas\share, \\wsl.localhost\…): only a path whose names hold a memory folder's tail is refused.
+      const relative = !/^(?:[\\/]|[A-Za-z]:)/.test(own)
+      const names = segments(relative && place.cwd !== null ? `${place.cwd}\\${own}` : own)
+      if (!folders.some((folder) => holdsTail(names, folder))) return ALLOW
+      return { allow: false, reason: `${MEMORY_REFUSAL} The guard cannot place ${path}, so it is refused.` }
+    }
     if (forms.some((form) => folders.some((folder) => within(form, folder)))) return REFUSE
     return win && forms.some((form) => folders.some((folder) => rewrittenBelow(form, folder))) ? REFUSE : ALLOW
   }
@@ -136,25 +144,55 @@ function segments(path: string): string[] {
 
 /**
  * `path` as the drive path a Windows device path or a share of this machine names: `\\?\C:\x`, `\\.\C:\x`,
- * `\\localhost\C$\x`, `//127.0.0.1/c$/x` → `C:\x`. Any other path stays as it is.
+ * the NT spelling `\??\C:\x`, `\\localhost\C$\x`, `//127.0.0.1/c$/x` → `C:\x`. Any other path stays as it is.
  */
 function driveForm(path: string): string {
   const text = path.replaceAll('/', '\\')
-  const device = /^\\\\[?.]\\([A-Za-z]:(?:\\.*)?)$/s.exec(text)
+  const device = /^(?:\\\\[?.]|\\\?\?)\\([A-Za-z]:(?:\\.*)?)$/s.exec(text)
   if (device !== null) return device[1] ?? path
   const share = /^\\\\(?:localhost|127\.0\.0\.1|\[::1\])\\([A-Za-z])\$(\\.*)?$/is.exec(text)
   return share === null ? path : `${share[1] ?? ''}:${share[2] ?? '\\'}`
 }
 
 /**
- * Whether `path` lies below the folder above the memory folder `folder` — the names before its `*`, or its parent — and
- * a name of it below that folder is one Windows rewrites before it opens it (rewrittenWindowsName): `memory.` and
- * `memory::$INDEX_ALLOCATION` open `memory`, and an 8.3 name may be it.
+ * Whether the names `path` of a path that cannot be placed hold the tail of the memory folder `folder`: the two names
+ * before its `*` and the rest (`.claude`, `projects`, any, `memory`), or the last name of a folder without one.
+ */
+function holdsTail(path: readonly string[], folder: readonly string[]): boolean {
+  const star = folder.indexOf('*')
+  const tail = star < 0 ? folder.slice(-1) : folder.slice(Math.max(0, star - 2))
+  for (let at = 0; at + tail.length <= path.length; at += 1) {
+    if (tail.every((name, index) => name === '*' || name === path[at + index])) return true
+  }
+  return false
+}
+
+/** `name` as Windows opens it: without a stream (`x:y`, `x::$INDEX_ALLOCATION`) and without trailing dots and spaces. */
+const openedAs = (name: string): string => name.replace(/:.*$/s, '').replace(/[. ]+$/, '')
+
+/** Whether `name` has the form of an 8.3 short name (`MEMORY~1`, `PROJEC~1`): at most 8 characters, `~` and a digit, an extension of at most 3. */
+const shortName = (name: string): boolean => /^[^.~]{1,6}~\d{1,6}(?:\.[^.]{1,3})?$/.test(name) && (name.split('.')[0] ?? '').length <= 8
+
+/**
+ * Whether `path` reaches into the memory folder `folder` through names Windows rewrites before it opens it
+ * (rewrittenWindowsName): only where `projects`, the repository's folder and `memory` stand (the last name of a folder
+ * without `*`), and only with a name below them. Each such name is the folder's own, opens as it (`memory.`,
+ * `memory::$INDEX_ALLOCATION`) or may be its 8.3 name (`MEMORY~1`); one of them at least is rewritten. A file of the
+ * repository's folder (`projects\\r\\session~1.jsonl`) is not looked at.
  */
 function rewrittenBelow(path: readonly string[], folder: readonly string[]): boolean {
   const star = folder.indexOf('*')
-  const above = star < 0 ? folder.slice(0, -1) : folder.slice(0, star)
-  return above.length > 0 && within(path, above) && path.slice(above.length).some(rewrittenWindowsName)
+  const first = (star < 0 ? folder.length : star) - 1
+  if (first < 0 || path.length <= folder.length || !within(path, folder.slice(0, first))) return false
+  let rewritten = false
+  for (let index = first; index < folder.length; index += 1) {
+    const name = path[index] ?? ''
+    const own = folder[index] ?? ''
+    if (own === '*' || name === own) continue
+    if (!rewrittenWindowsName(name) || !(openedAs(name) === own || shortName(name))) return false
+    rewritten = true
+  }
+  return rewritten
 }
 
 /** Whether `path` is the folder `folder` (names, `*` for any one) or lies below it. */
