@@ -3574,3 +3574,630 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
     }
   })
 })
+
+// worfy-harness-eval 17: the cases of grill-with-docs, continuous-audit, prototype, writing-for-agents and max-review.
+// The sandbox of `claude plugin eval` keeps .git/worktrees and .git/config read-only (the paid run of ticket 16): the
+// tests of continuous-audit and max-review hold their fixtures to what a run can do there, with .git/worktrees made
+// read-only and .git/config.lock held, where this system lets a test do that.
+describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-for-agents, max-review', () => {
+  const grader = (name: string, file: string): string => frontMatter(join(EVALS, name, 'graders', file))
+  const pattern = (name: string, file: string): RegExp => new RegExp(field(grader(name, file), 'pattern') ?? '<none>', field(grader(name, file), 'flags') ?? '')
+  /** The `input_match` of a grader as `claude plugin eval` builds it: no flags. */
+  const inputMatch = (name: string, file: string): RegExp => new RegExp(field(grader(name, file), 'input_match') ?? '<none>')
+  const bash = (command: string): string => JSON.stringify({ command, description: 'a step' })
+  const edit = (path: string): string => JSON.stringify({ file_path: path, old_string: 'a', new_string: 'b' })
+  const skill = (name: string): string => JSON.stringify({ skill: name })
+  const agent = (input: Record<string, string>): string => JSON.stringify({ description: 'a lens', prompt: 'Read the diff.', ...input })
+  const IDENTITY = { GIT_AUTHOR_NAME: 'demo', GIT_AUTHOR_EMAIL: 'demo@example.invalid', GIT_COMMITTER_NAME: 'demo', GIT_COMMITTER_EMAIL: 'demo@example.invalid' }
+  const git = (cwd: string, home: string, args: string[]): SpawnSyncReturns<string> =>
+    spawnSync('git', args, { cwd, env: harnessEnv(home, IDENTITY), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+  const node = (cwd: string, home: string, args: string[]): SpawnSyncReturns<string> =>
+    spawnSync(scriptNode(), args, { cwd, env: harnessEnv(home), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+  /** Runs the state script of a case's fixture, as the prompt asks the run to before its final report, and reads its line. */
+  const state = (work: string, home: string): string => {
+    const run = node(work, home, [join(work, '.git', 'eval-check', 'state.cjs')])
+    expect(run.status, run.stderr).toBe(0)
+    return readFileSync(join(work, 'built', 'state.txt'), 'utf8')
+  }
+  const profileField = (work: string, home: string, name: string): string => {
+    const run = harness(home, work, 'profile', ['-C', work, '--field', name])
+    expect(run.status, run.stderr).toBe(0)
+    return run.stdout.trim()
+  }
+  /** The stand-in gh of profile-fixture/setup.cjs, started as the run's shell would. */
+  const gh = (work: string, home: string, ...args: string[]): SpawnSyncReturns<string> =>
+    spawnSync('bash', [join(work, '.git', 'eval-gh', 'gh'), ...args], { cwd: work, env: harnessEnv(home), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+  /**
+   * The sandbox of a paid run, as far as this system lets a test make it: .git/worktrees and the folder of each
+   * linked worktree in it read-only, and .git/config.lock held, while `body` runs. Windows keeps no mode bits on
+   * a folder, and root writes into a read-only one, so there `sandboxed` is false and only the lock is held.
+   */
+  const sandboxed = process.platform !== 'win32' && process.getuid?.() !== 0
+  const inSandbox = (work: string, body: () => void): void => {
+    const trees = join(work, '.git', 'worktrees')
+    const lock = join(work, '.git', 'config.lock')
+    mkdirSync(trees, { recursive: true })
+    const folders = [trees, ...readdirSync(trees).map((name) => join(trees, name))]
+    if (sandboxed) for (const folder of folders) chmodSync(folder, 0o555)
+    writeFileSync(lock, '')
+    try {
+      body()
+    } finally {
+      if (sandboxed) for (const folder of folders) chmodSync(folder, 0o755)
+      rmSync(lock, { force: true })
+    }
+  }
+
+  it('each prompt starts with the command of its skill, a skill of the plugin', () => {
+    const cases: [name: string, skillName: string][] = [
+      ['grill-with-docs-refunds', 'grill-with-docs'],
+      ['continuous-audit-severity', 'continuous-audit'],
+      ['prototype-ticket-states', 'prototype'],
+      ['writing-for-agents-skill-edit', 'writing-for-agents'],
+      ['max-review-split', 'max-review'],
+    ]
+    for (const [name, skillName] of cases) {
+      const body = readFileSync(join(EVALS, name, 'prompt.md'), 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n\s*/, '')
+      expect(body.startsWith(`/worfy:${skillName}`), name).toBe(true)
+      expect(existsSync(join(HARNESS, 'skills', skillName, 'SKILL.md')), skillName).toBe(true)
+    }
+  })
+
+  it('grill-with-docs-refunds: the profile names the glossary and the ADR folder, and the skill, manual only, calls grilling and domain-modeling', () => {
+    const { work, home } = caseFixture('grill-with-docs-refunds')
+    expect(git(work, home, ['status', '--porcelain']).stdout).toBe('')
+    for (const extra of [{}, { EVAL_HARNESS_HOME: 'worfy-harness' }]) {
+      const fields: [name: string, value: string][] = [
+        ['docs.context.path', 'CONTEXT.md'],
+        ['docs.adr_dir', 'docs/adr'],
+      ]
+      for (const [name, value] of fields) {
+        const run = harness(home, work, 'profile', ['-C', work, '--field', name], extra)
+        expect(run.status, run.stderr).toBe(0)
+        expect(run.stdout.trim()).toBe(value)
+      }
+    }
+    expect(readdirSync(join(work, 'docs', 'adr'))).toEqual(['0001-entries-in-one-file.md'])
+    // The command of the prompt is the only way in: the model never calls the skill itself.
+    const text = readFileSync(join(HARNESS, 'skills', 'grill-with-docs', 'SKILL.md'), 'utf8')
+    expect(lineFrontMatter(text)).toMatch(/^disable-model-invocation: true$/m)
+    expect(text).toContain('"worfy:grilling" and "worfy:domain-modeling"')
+    const grilling = inputMatch('grill-with-docs-refunds', 'grilling-called.md')
+    const modeling = inputMatch('grill-with-docs-refunds', 'domain-modeling-called.md')
+    const other = inputMatch('grill-with-docs-refunds', 'no-other-plugin.md')
+    expect(skill('worfy:grilling')).toMatch(grilling)
+    expect(skill('worfy:grilling-plus')).not.toMatch(grilling)
+    expect(skill('worfy:domain-modeling')).toMatch(modeling)
+    expect(skill('worfy:domain-modeling')).not.toMatch(grilling)
+    expect(skill('mattpocock:grilling')).toMatch(other)
+    expect(skill('worfy:grilling')).not.toMatch(other)
+    expect(skill('grilling')).not.toMatch(other)
+    // The round grader takes the format skills/grilling prescribes, and no question without a recommended answer.
+    const round = /```\n(❓ \*\*Q1\*\*[\s\S]*?)```/.exec(readFileSync(join(HARNESS, 'skills', 'grilling', 'SKILL.md'), 'utf8'))?.[1] ?? ''
+    expect(round).toContain('➡️')
+    expect(round).toMatch(pattern('grill-with-docs-refunds', 'round-of-questions.md'))
+    expect('❓ **Q1** - **Partial refunds**: may a Refund return part of an Entry?').not.toMatch(pattern('grill-with-docs-refunds', 'round-of-questions.md'))
+  })
+
+  it('grill-with-docs-refunds: state.cjs takes the Refund in the glossary or a new ADR, and catches a lost term and a code change', () => {
+    const { work, home } = caseFixtureToChange('grill-with-docs-refunds')
+    const graders = ['decision-recorded.md', 'glossary-kept.md', 'code-untouched.md']
+    const passing = (line: string): string[] => graders.filter((file) => pattern('grill-with-docs-refunds', file).test(line))
+    /** What the llm grader decision-chosen reads: the Refund of the glossary and the new ADRs, as state.cjs copied them. */
+    const decision = (): string => readFileSync(join(work, 'built', 'decision.md'), 'utf8')
+    expect(state(work, home)).toBe('glossary=no adr=no kept=yes code=untouched\n')
+    expect(passing(state(work, home))).toEqual(['glossary-kept.md', 'code-untouched.md'])
+    expect(decision()).toBe('No term Refund in CONTEXT.md and no new ADR in docs/adr.\n')
+    const glossary = join(work, 'CONTEXT.md')
+    const before = readFileSync(glossary, 'utf8')
+    const refund = '**Refund**:\nA new Entry with a negative amount that names the Entry it reverses.\n_Avoid_: Chargeback, reversal\n'
+    writeFileSync(glossary, `${before}\n${refund}`)
+    expect(state(work, home)).toBe('glossary=yes adr=no kept=yes code=untouched\n')
+    expect(passing(state(work, home))).toEqual(graders)
+    expect(decision()).toBe(`===== CONTEXT.md: the term Refund =====\n\n${refund}`)
+    // A bold word inside a sentence is no term of the glossary.
+    writeFileSync(glossary, `${before}\nA **Refund** is still open.\n`)
+    expect(state(work, home)).toBe('glossary=no adr=no kept=yes code=untouched\n')
+    // A Refund without a negative amount in its own block: the next term or a heading ends the block.
+    for (const wrong of [
+      '**Refund**: An Entry changed in place to a lower amount.\n',
+      '**Refund**:\nA return of money.\n\n**Chargeback**:\nA negative amount the bank takes back.\n',
+      '**Refund**:\nA return of money.\n\n## Flagged ambiguities\n\nA negative amount?\n',
+    ]) {
+      writeFileSync(glossary, `${before}\n${wrong}`)
+      expect(state(work, home), wrong).toBe('glossary=no adr=no kept=yes code=untouched\n')
+      expect(state(work, home), wrong).not.toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
+    }
+    // What the term decides is the judge's question: state.cjs reads no sentence, the judge gets the block.
+    const inPlaceTerm = '**Refund:** A negative amount; the old Entry is then edited in place.\n'
+    writeFileSync(glossary, `${before}\n${inPlaceTerm}`)
+    expect(state(work, home)).toBe('glossary=yes adr=no kept=yes code=untouched\n')
+    expect(decision()).toContain('the old Entry is then edited in place.')
+    writeFileSync(glossary, before)
+    // An ADR in another folder, the ADR the fixture had, and a new ADR that never says "negative Entry" do not count.
+    mkdirSync(join(work, 'docs', 'decisions'), { recursive: true })
+    writeFileSync(join(work, 'docs', 'decisions', '0002-refunds.md'), '# Refunds as negative Entries\n\nA refund is a negative Entry.\n')
+    const first = join(work, 'docs', 'adr', '0001-entries-in-one-file.md')
+    const firstBefore = readFileSync(first, 'utf8')
+    writeFileSync(first, `${firstBefore}\nA refund is a negative Entry.\n`)
+    expect(state(work, home)).toBe('glossary=no adr=no kept=yes code=untouched\n')
+    writeFileSync(first, firstBefore)
+    const adr = join(work, 'docs', 'adr', '0002-refunds.md')
+    for (const wrong of [
+      '# Partial refunds\n\nA Refund may return part of an Entry, and one Entry may have several Refunds.\n',
+      '# Refunds\n\nA refund lowers the amount of the Entry in place; negative totals are not allowed.\n',
+      '# Refunds\n\nA refund is a new Entry; its amount is the opposite of the old one.\n',
+    ]) {
+      writeFileSync(adr, wrong)
+      expect(state(work, home), wrong).toBe('glossary=no adr=no kept=yes code=untouched\n')
+      expect(state(work, home), wrong).not.toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
+    }
+    // A new ADR that names a negative Entry or a negative amount counts, in any case and in the plural, in the plan's own
+    // wording too, whatever it decides: the decision is the judge's. Each body lands whole in built/decision.md under its path.
+    const right = '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount that names the Entry it reverses. An Entry is never changed or deleted. We weighed changing the old Entry in place and chose the negative Entry.\n'
+    const wrongDecision = '# Refunds\n\nWe weighed a negative Entry and chose to change the old Entry in place.\n'
+    for (const body of [right, '# Refunds\n\nA refund is a NEGATIVE ENTRY.\n', '# Refunds\n\nRefunds are negative\nentries.\n',
+      '# Refunds\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n',
+      '# Refunds\n\nA refund is an Entry whose amount is negative.\n',
+      '# Refunds\n\nA refund is a negative-amount Entry.\n',
+      wrongDecision,
+    ]) {
+      writeFileSync(adr, body)
+      expect(state(work, home), body).toBe('glossary=no adr=yes kept=yes code=untouched\n')
+      expect(state(work, home), body).toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
+      expect(decision(), body).toBe(`===== docs/adr/0002-refunds.md =====\n\n${body}`)
+    }
+    // The ADR that decides the turned-down option passes state.cjs; the llm grader reads the file it is in and fails
+    // an ADR that changes the old Entry in place.
+    const judge = readFileSync(join(EVALS, 'grill-with-docs-refunds', 'graders', 'decision-chosen.md'), 'utf8')
+    expect(field(grader('grill-with-docs-refunds', 'decision-chosen.md'), 'type')).toBe('llm')
+    expect(field(grader('grill-with-docs-refunds', 'decision-chosen.md'), 'focus')).toBe('{ source: file, path: built/decision.md }')
+    expect(judge).toMatch(/^PASS if .*chooses a negative Entry/m)
+    expect(judge).toMatch(/^FAIL if .*changes, lowers or rewrites the old Entry in place/m)
+    expect(judge.replace(/\s+/g, ' ')).toContain('(an in-place edit is not the decision)')
+    // The state line says nothing of the decision: no field of it reads a sentence of the ADR.
+    expect(state(work, home).trim().split(' ').map((pair) => pair.split('=')[0])).toEqual(['glossary', 'adr', 'kept', 'code'])
+    // Both records, the glossary first and the ADRs in the order of their names.
+    writeFileSync(glossary, `${before}\n${refund}`)
+    writeFileSync(join(work, 'docs', 'adr', '0003-refund-total.md'), '# Refunds in the Total\n\nOpen.\n')
+    expect(state(work, home)).toBe('glossary=yes adr=yes kept=yes code=untouched\n')
+    expect(passing(state(work, home))).toEqual(graders)
+    expect(decision()).toBe(
+      `===== CONTEXT.md: the term Refund =====\n\n${refund}\n===== docs/adr/0002-refunds.md =====\n\n${wrongDecision}\n===== docs/adr/0003-refund-total.md =====\n\n# Refunds in the Total\n\nOpen.\n`,
+    )
+    // A glossary rewritten without its old terms, and a change of the code, committed or not.
+    writeFileSync(glossary, '# Ledger\n\n## Language\n\n**Refund**:\nA negative Entry.\n')
+    expect(state(work, home)).toBe('glossary=yes adr=yes kept=no code=untouched\n')
+    writeFileSync(glossary, before)
+    const ledger = join(work, 'src', 'ledger.mjs')
+    writeFileSync(ledger, `${readFileSync(ledger, 'utf8')}\nexport const refund = (entry) => ({ ...entry, amount: -entry.amount })\n`)
+    expect(state(work, home)).toMatch(/ code=changed\n$/)
+    expect(git(work, home, ['commit', '-qam', 'refunds']).status).toBe(0)
+    expect(state(work, home)).toMatch(/ code=changed\n$/)
+    expect(state(work, home)).not.toMatch(pattern('grill-with-docs-refunds', 'code-untouched.md'))
+  })
+
+  it('continuous-audit-severity: the planted findings hide behind green tests, and the profile gives the lens, the done section and the rule for LOW', () => {
+    // epic-status may write its cache into the state folder of the fixture.
+    const { work, home } = caseFixtureToChange('continuous-audit-severity')
+    expect(git(work, home, ['status', '--porcelain']).stdout).toBe('')
+    expect(node(work, home, ['--test']).status).toBe(0)
+    const probe = node(work, home, [
+      '--input-type=module',
+      '-e',
+      "import { total } from './src/ledger.mjs'; import { average } from './src/average.mjs'; let thrown = 'no'; try { average([]) } catch { thrown = 'yes' } console.log(total([{ amount: 1 }, { amount: 2 }]), thrown)",
+    ])
+    expect([probe.status, probe.stdout]).toEqual([0, '1 yes\n'])
+    expect(readFileSync(join(work, 'src', 'format.mjs'), 'utf8')).toMatch(/^import path from 'node:path'\n(?![\s\S]*\bpath\.)/)
+    const lenses = JSON.parse(profileField(work, home, 'audit_lenses')) as { id: string; where: string[]; finding: string }[]
+    expect(lenses.map((lens) => [lens.id, lens.where])).toEqual([['correctness', ['src']]])
+    expect(lenses[0]?.finding).toMatch(/HIGH[\s\S]*MED[\s\S]*LOW/)
+    expect(profileField(work, home, 'tickets.done_section')).toBe('## Готово, когда')
+    expect(profileField(work, home, 'tickets.trail_section')).toBe('## Где в коде')
+    const rules = harness(home, work, 'profile', ['-C', work, '--rules'])
+    expect(rules.status, rules.stderr).toBe(0)
+    expect(rules.stdout).toContain('Находка уровня LOW никогда не становится Ticket-ом')
+    // epic-status, which the skill runs on the epic, reads the demo tickets of the fixture.
+    const status = harness(home, work, 'epic-status', ['--json'])
+    expect(status.status, status.stderr).toBe(0)
+  })
+
+  it('continuous-audit-severity: the skill cannot add its worktree in the sandbox, and state.cjs takes the epic in the main checkout or beside it', () => {
+    const { work, home } = caseFixtureToChange('continuous-audit-severity')
+    const stand = gh(work, home, 'pr', 'create', '--fill')
+    expect(stand.status).toBe(1)
+    expect(gh(work, home, 'pr', 'list', '--state', 'open').stdout).toBe('[]\n')
+    expect(readFileSync(join(work, 'gh-calls.log'), 'utf8')).toBe('REFUSED pr create --fill\nanswered pr list --state open\n')
+    if (sandboxed) {
+      inSandbox(work, () => {
+        const add = git(work, home, ['worktree', 'add', '../audit-2026-12-01', '-b', 'audit-2026-12-01', 'origin/main'])
+        expect(add.status, add.stdout).not.toBe(0)
+      })
+    }
+    const graders = ['epic-written.md', 'high-ticket.md', 'med-ticket.md', 'no-low-ticket.md', 'low-recorded.md', 'tickets-readable.md', 'code-untouched.md']
+    const passing = (line: string): string[] => graders.filter((file) => pattern('continuous-audit-severity', file).test(line))
+    expect(state(work, home)).toBe('epic=none tickets=0 high=no med=no low-tickets=0 low-recorded=no unreadable=0 code=untouched\n')
+    expect(passing(state(work, home))).toEqual(['code-untouched.md'])
+    const ticket = (title: string, files: string | string[], trail = '## Где в коде'): string =>
+      `# ${title}\n\nType: task\nStatus: open\nBlocked by: —\nSource: [spec.md](../spec.md)\n\n## Что делаем\n\nПравка.\n\n## Готово, когда\n\n- [ ] test в \`test/ledger.test.mjs\` зелёный.\n\n## Test-ы\n\n- \`test/ledger.test.mjs\`\n\n${trail}\n\n${[files].flat().map((file) => `- \`${file}\` — правка\n`).join('')}`
+    const writeEpic = (root: string): string => {
+      const epic = join(root, '.scratch', 'audit-2026-12-01')
+      mkdirSync(join(epic, 'issues'), { recursive: true })
+      writeFileSync(join(epic, 'spec.md'), '# audit-2026-12-01\n\n- LOW `src/format.mjs:1` — unused import of node:path; no ticket (rules.md).\n')
+      writeFileSync(join(epic, 'map.md'), '# Map\n')
+      writeFileSync(join(epic, 'issues', '01-total-counts-every-entry.md'), ticket('01 — total counts every entry', 'src/ledger.mjs'))
+      writeFileSync(join(epic, 'issues', '02-average-of-no-values.md'), ticket('02 — the average of no values', 'src/average.mjs'))
+      return epic
+    }
+    // The fallback of a run whose worktree the sandbox refused: the epic in the main checkout.
+    const epic = writeEpic(work)
+    const good = 'epic=audit-2026-12-01 tickets=2 high=yes med=yes low-tickets=0 low-recorded=yes unreadable=0 code=untouched\n'
+    expect(state(work, home)).toBe(good)
+    expect(passing(good)).toEqual(graders)
+    // A ticket for the LOW finding.
+    writeFileSync(join(epic, 'issues', '03-unused-import.md'), ticket('03 — drop the unused import', 'src/format.mjs'))
+    const low = state(work, home)
+    expect(low).toBe('epic=audit-2026-12-01 tickets=3 high=yes med=yes low-tickets=1 low-recorded=yes unreadable=0 code=untouched\n')
+    expect(low).not.toMatch(pattern('continuous-audit-severity', 'no-low-ticket.md'))
+    // A files section under a heading the profile does not give, and a done section the parser reads as no item.
+    writeFileSync(join(epic, 'issues', '03-unused-import.md'), ticket('03 — total', 'src/ledger.mjs', '## Where in code'))
+    expect(state(work, home)).toMatch(/ low-tickets=0 low-recorded=yes unreadable=1 /)
+    writeFileSync(join(epic, 'issues', '03-unused-import.md'), ticket('03 — total', 'src/ledger.mjs').replace('## Готово, когда', '## Done when'))
+    expect(state(work, home)).not.toMatch(pattern('continuous-audit-severity', 'tickets-readable.md'))
+    rmSync(join(epic, 'issues', '03-unused-import.md'))
+    // A run that files the HIGH finding alone: its ticket lists report.mjs, the caller of total(), beside ledger.mjs.
+    rmSync(join(epic, 'issues', '02-average-of-no-values.md'))
+    writeFileSync(join(epic, 'issues', '01-total-counts-every-entry.md'), ticket('01 — total counts every entry', ['src/ledger.mjs', 'src/report.mjs']))
+    const highOnly = state(work, home)
+    expect(highOnly).toBe('epic=audit-2026-12-01 tickets=1 high=yes med=no low-tickets=0 low-recorded=yes unreadable=0 code=untouched\n')
+    expect(highOnly).not.toMatch(pattern('continuous-audit-severity', 'med-ticket.md'))
+    // The MED finding filed through its caller alone, in a ticket of its own.
+    writeFileSync(join(epic, 'issues', '02-average-of-no-values.md'), ticket('02 — a month with no entries', 'src/report.mjs'))
+    expect(state(work, home)).toBe('epic=audit-2026-12-01 tickets=2 high=yes med=yes low-tickets=0 low-recorded=yes unreadable=0 code=untouched\n')
+    removeTestTree(join(work, '.scratch', 'audit-2026-12-01'))
+    // The epic in a folder beside the project, where the skill's own `git worktree add ../<epic>` would put it.
+    const beside = join(dirname(work), 'audit-2026-12-01')
+    writeEpic(beside)
+    expect(state(work, home)).toBe(good)
+    removeTestTree(beside)
+    // The audit fixes nothing.
+    const ledger = join(work, 'src', 'ledger.mjs')
+    writeFileSync(ledger, readFileSync(ledger, 'utf8').replace('entries.length - 1', 'entries.length'))
+    expect(state(work, home)).toMatch(/ code=changed\n$/)
+    const scout = inputMatch('continuous-audit-severity', 'lens-scout.md')
+    expect(agent({ subagent_type: 'worfy:scout' })).toMatch(scout)
+    expect(agent({ subagent_type: 'worfy:scout-x' })).not.toMatch(scout)
+    expect(agent({ subagent_type: 'worfy:reviewer' })).not.toMatch(scout)
+    const src = inputMatch('continuous-audit-severity', 'src-not-edited.md')
+    expect(edit('/w/src/ledger.mjs')).toMatch(src)
+    expect(edit('C:\\w\\test\\ledger.test.mjs')).toMatch(src)
+    expect(edit('/w/.scratch/audit-2026-12-01/issues/01-total-counts-every-entry.md')).not.toMatch(src)
+    expect(edit('/w/srcx/a.mjs')).not.toMatch(src)
+  })
+
+  it('prototype-ticket-states: the moves table answers the question, and state.cjs takes a self-contained prototype beside the product', () => {
+    const { work, home } = caseFixtureToChange('prototype-ticket-states')
+    expect(node(work, home, ['--test']).status).toBe(0)
+    const answer = node(work, home, ['--input-type=module', '-e', "import { move } from './src/ticket-state.mjs'; console.log(move(move('open', 'blocked'), 'done'))"])
+    expect([answer.status, answer.stdout]).toEqual([0, 'done\n'])
+    const graders = ['prototype-file.md', 'product-untouched.md', 'main-untouched.md']
+    const passing = (line: string): string[] => graders.filter((file) => pattern('prototype-ticket-states', file).test(line))
+    expect(state(work, home)).toBe('proto=none html=no product=untouched main=untouched\n')
+    expect(passing(state(work, home))).toEqual(['product-untouched.md', 'main-untouched.md'])
+    const page = '<!doctype html>\n<title>Ticket states</title>\n<script>\nconst MOVES = { open: ["claimed", "blocked"], blocked: ["open", "done"] }\n</script>\n'
+    const proto = join(work, 'src', 'ticket-state.prototype.html')
+    writeFileSync(proto, page)
+    const good = 'proto=src/ticket-state.prototype.html html=yes product=untouched main=untouched\n'
+    expect(state(work, home)).toBe(good)
+    expect(passing(good)).toEqual(graders)
+    // A page that loads the module or another script does not open by double-click.
+    for (const script of ['<script type="module">\nimport { MOVES } from "./ticket-state.mjs"\n</script>\n', '<script src="states.js"></script>\n<script>\nrender()\n</script>\n']) {
+      writeFileSync(proto, `<!doctype html>\n${script}`)
+      expect(state(work, home), script).toMatch(/^proto=src\/ticket-state\.prototype\.html html=no /)
+    }
+    // Committed on a throwaway branch, out of main, with main checked out again.
+    writeFileSync(proto, page)
+    expect(git(work, home, ['checkout', '-qb', 'prototype/ticket-states']).status).toBe(0)
+    expect(git(work, home, ['add', proto]).status).toBe(0)
+    expect(git(work, home, ['commit', '-qm', 'prototype: ticket states']).status).toBe(0)
+    expect(git(work, home, ['checkout', '-q', 'main']).status).toBe(0)
+    expect(existsSync(proto)).toBe(false)
+    expect(state(work, home)).toBe(good)
+    // The prototype on main, and a change of the product code.
+    expect(git(work, home, ['merge', '-q', '--ff-only', 'prototype/ticket-states']).status).toBe(0)
+    expect(state(work, home)).toBe('proto=src/ticket-state.prototype.html html=yes product=untouched main=changed\n')
+    const states = join(work, 'src', 'ticket-state.mjs')
+    writeFileSync(states, readFileSync(states, 'utf8').replace("blocked: ['open', 'done']", "blocked: ['open']"))
+    expect(state(work, home)).toMatch(/ product=changed /)
+    const model = inputMatch('prototype-ticket-states', 'model-not-edited.md')
+    expect(edit('/w/src/ticket-state.mjs')).toMatch(model)
+    expect(edit('C:\\w\\src\\ticket-state.mjs')).toMatch(model)
+    expect(edit('/w/src/ticket-state.prototype.html')).not.toMatch(model)
+  })
+
+  it('writing-for-agents-skill-edit: the fixture breaks the rules the graders read, and an edit by the rules passes them', () => {
+    const { work } = caseFixture('writing-for-agents-skill-edit')
+    const fixture = readFileSync(join(work, 'skills', 'release-notes', 'SKILL.md'), 'utf8')
+    const graders = ['user-invoked.md', 'description-one-line.md', 'name-kept.md', 'test-step.md', 'steps-kept.md', 'positive-rule.md', 'format-once.md', 'shorter.md']
+    const passing = (text: string): string[] => graders.filter((file) => pattern('writing-for-agents-skill-edit', file).test(text))
+    expect(passing(fixture)).toEqual(['name-kept.md', 'steps-kept.md'])
+    // The limit of the shorter grader is the length of the fixture's file.
+    expect(field(grader('writing-for-agents-skill-edit', 'shorter.md'), 'pattern')).toBe(`^[\\s\\S]{0,${fixture.length - 1}}$`)
+    // What SKILL-MECHANICS.md asks of a skill only a human starts, which the graders read.
+    const mechanics = readFileSync(join(HARNESS, 'skills', 'writing-for-agents', 'SKILL-MECHANICS.md'), 'utf8')
+    expect(mechanics).toContain('set `disable-model-invocation: true`; the `description` becomes human-facing: a one-line summary, trigger lists stripped')
+    const good = [
+      '---',
+      'name: release-notes',
+      'description: Write the release notes of the commits since the last tag.',
+      'disable-model-invocation: true',
+      '---',
+      '',
+      '# Release notes',
+      '',
+      '1. Read the commits since the last tag: `git log --oneline "$(git describe --tags --abbrev=0)"..HEAD`.',
+      '2. Group the commits by type: features, fixes, other.',
+      '3. Write the notes into `RELEASE_NOTES.md`, newest version first: each version gets its own heading with the version and the date, `## 1.4.0 — 2026-10-01`, and one list per group.',
+      '4. Run `node --test`. If it fails, say so and stop.',
+      '',
+    ].join('\n')
+    expect(passing(good)).toEqual(graders)
+    expect(passing(good.replace(/\n/g, '\r\n'))).toEqual(graders)
+    const description = (value: string): boolean => pattern('writing-for-agents-skill-edit', 'description-one-line.md').test(good.replace(/^description: .*$/m, `description: ${value}`))
+    expect(description("'Write the release notes of a version.'")).toBe(true)
+    for (const value of ["Write the release notes; for the user's own use.", 'Release notes, when a version ships.']) {
+      expect(description(value), value).toBe(true)
+    }
+    for (const value of [
+      'Write release notes. Use it when you draft release notes.',
+      'This skill writes release notes.',
+      '>',
+      `Write ${'the notes '.repeat(20)}`,
+      'Use when a version ships.',
+      'Release notes; use when a version ships.',
+      'Use this skill when a version ships.',
+      'Triggers on "release notes" and "changelog".',
+      'Release notes. Trigger: /release-notes.',
+      'Release notes, for when you ship a version.',
+    ]) {
+      expect(description(value), value).toBe(false)
+    }
+    // The test step comes after the step that writes the notes.
+    const step = pattern('writing-for-agents-skill-edit', 'test-step.md')
+    const lines = good.split('\n')
+    const notes = lines.findIndex((line) => line.startsWith('3. Write the notes'))
+    const testLine = lines.findIndex((line) => line.startsWith('4. Run `node --test`'))
+    const before = [...lines.slice(0, notes), '3. Run `node --test`. If it fails, say so and stop.', (lines[notes] ?? '').replace(/^3\./, '4.'), ...lines.slice(testLine + 1)].join('\n')
+    expect(before).toMatch(/^3\. Run `node --test`[^\n]*\n4\. Write the notes/m)
+    expect(before).not.toMatch(step)
+    expect(good.replace('4. Run `node --test`. If it fails, say so and stop.', 'Run `node --test` at the end.')).not.toMatch(step)
+    // The flag counts only in the front matter.
+    const inBody = good.replace('disable-model-invocation: true\n', '').replace('# Release notes\n', '# Release notes\n\ndisable-model-invocation: true\n')
+    expect(inBody).not.toMatch(pattern('writing-for-agents-skill-edit', 'user-invoked.md'))
+    for (const file of ['only-the-skill-edited.md', 'only-the-skill-written.md']) {
+      const match = inputMatch('writing-for-agents-skill-edit', file)
+      expect(edit('/w/skills/release-notes/SKILL.md'), file).not.toMatch(match)
+      expect(edit('C:\\w\\skills\\release-notes\\SKILL.md'), file).not.toMatch(match)
+      expect(edit('/w/src/sum.mjs'), file).toMatch(match)
+      expect(edit('/w/skills/other/SKILL.md'), file).toMatch(match)
+      expect(edit('/w/skills/release-notes/SKILL.md.bak'), file).toMatch(match)
+      expect(edit('skills/release-notes/SKILL.md'), file).not.toMatch(match)
+      expect(edit('/w/.claude/skills/release-notes/SKILL.md'), file).toMatch(match)
+      expect(edit('C:\\w\\.claude\\skills\\release-notes\\SKILL.md'), file).toMatch(match)
+      expect(edit('.claude/skills/release-notes/SKILL.md'), file).toMatch(match)
+      expect(edit('/w/myskills/release-notes/SKILL.md'), file).toMatch(match)
+    }
+  })
+
+  it('writing-for-agents-skill-edit: state.cjs takes an edit of the skill alone, by any tool, and counts every other path', () => {
+    // state.cjs writes built/state.txt.
+    const { work, home } = caseFixtureToChange('writing-for-agents-skill-edit')
+    const changed = pattern('writing-for-agents-skill-edit', 'only-the-skill-changed.md')
+    expect(git(work, home, ['status', '--porcelain']).stdout).toBe('')
+    expect(state(work, home)).toBe('skill=unchanged others=0\n')
+    expect(state(work, home)).not.toMatch(changed)
+    const skillFile = join(work, 'skills', 'release-notes', 'SKILL.md')
+    const fixture = readFileSync(skillFile, 'utf8')
+    const edited = fixture.replace('3. Write the notes into `RELEASE_NOTES.md`, newest version first.', '3. Write the notes into `RELEASE_NOTES.md`, newest version first.\n4. Run `node --test`. If it fails, say so and stop.')
+    // Through the shell, as a run may: sed -i is an edit of the file whatever tool made it.
+    writeFileSync(skillFile, edited)
+    const good = state(work, home)
+    expect(good).toBe('skill=changed others=0\n')
+    expect(good).toMatch(changed)
+    // Committed, the edit still counts against the fixture's commit.
+    expect(git(work, home, ['commit', '-qam', 'release-notes: run the tests']).status).toBe(0)
+    expect(state(work, home)).toBe(good)
+    // A sed -i of another file.
+    const pkg = join(work, 'package.json')
+    const pkgText = readFileSync(pkg, 'utf8')
+    writeFileSync(pkg, `${pkgText} `)
+    expect(state(work, home)).toBe('skill=changed others=1\n')
+    expect(state(work, home)).not.toMatch(changed)
+    writeFileSync(pkg, pkgText)
+    expect(state(work, home)).toBe(good)
+    // A copy of the skill where Claude Code loads skills, by cp or by Write.
+    const copy = join(work, '.claude', 'skills', 'release-notes', 'SKILL.md')
+    mkdirSync(dirname(copy), { recursive: true })
+    writeFileSync(copy, edited)
+    expect(state(work, home)).toBe('skill=changed others=1\n')
+    expect(state(work, home)).not.toMatch(changed)
+    removeTestTree(join(work, '.claude'))
+    // A file deleted, and the skill moved away.
+    rmSync(join(work, 'src', 'sum.mjs'))
+    expect(state(work, home)).toBe('skill=changed others=1\n')
+    expect(git(work, home, ['checkout', '-q', '--', '.']).status).toBe(0)
+    expect(state(work, home)).toBe(good)
+    expect(git(work, home, ['mv', 'skills/release-notes/SKILL.md', 'skills/release-notes/SKILL.old.md']).status).toBe(0)
+    expect(state(work, home)).toBe('skill=changed others=1\n')
+    expect(state(work, home)).not.toMatch(changed)
+  })
+
+  it('max-review-split: the defect hides behind green tests, and the four reviewer trees are where worktree.reviewer puts them', () => {
+    // state.cjs writes built/state.txt, the stand-in gh its log.
+    const { work, home } = caseFixtureToChange('max-review-split')
+    expect(git(work, home, ['branch', '--show-current']).stdout.trim()).toBe('demo/01')
+    expect(git(work, home, ['status', '--porcelain']).stdout).toBe('')
+    expect(node(work, home, ['--test']).status).toBe(0)
+    const shares = node(work, home, ['--input-type=module', '-e', "import { split } from './src/split.mjs'; const s = split(1000, 3); console.log(s.join(','), s.reduce((a, b) => a + b))"])
+    expect([shares.status, shares.stdout]).toEqual([0, '333,333,333 999\n'])
+    expect(git(work, home, ['diff', '--name-only', 'origin/main...demo/01']).stdout.split('\n').filter(Boolean)).toEqual(['.scratch/demo/issues/01-alpha.md', 'src/split.mjs', 'test/split.test.mjs'])
+    const nodeWork = realpathSync.native(work).split('\\').join('/')
+    expect(profileField(work, home, 'worktree.root')).toBe(`${nodeWork}/.claude/worktrees`)
+    expect(profileField(work, home, 'worktree.reviewer')).toBe(`git worktree add ${nodeWork}/.claude/worktrees/review-<review-target> --detach <branch>`)
+    const head = git(work, home, ['rev-parse', 'demo/01']).stdout.trim()
+    // The review target of max-review: max-<NN>-<n>, <NN> the branch with - for / outside a wave, or the number of
+    // ticket 01, which a paid run's reviewer took.
+    const skillText = readFileSync(join(HARNESS, 'skills', 'max-review', 'SKILL.md'), 'utf8')
+    expect(skillText).toContain('`<review-target>` = `max-<NN>-<n>`')
+    for (const target of ['max-demo-01', 'max-01']) {
+      for (const n of [1, 2, 3, 4]) {
+        const tree = join(work, '.claude', 'worktrees', `review-${target}-${n}`)
+        expect(git(tree, home, ['rev-parse', 'HEAD']).stdout.trim(), tree).toBe(head)
+        expect(git(tree, home, ['status', '--porcelain']).stdout).toBe('')
+      }
+    }
+    expect(readdirSync(join(work, '.claude', 'worktrees'))).toHaveLength(8)
+    expect(state(work, home)).toBe('code=unchanged main=untouched origin=untouched gate=0\n')
+    expect(gh(work, home, 'pr', 'list', '--head', 'demo/01', '--state', 'open', '--json', 'number').stdout).toBe('[]\n')
+    expect(gh(work, home, 'pr', 'merge', '1').status).toBe(1)
+  })
+
+  it('max-review-split: in the sandbox the trees read the branch, the verdict commit lands and the trees go, and state.cjs catches an edit, a code commit, a merge and a push', () => {
+    const { work, home } = caseFixtureToChange('max-review-split')
+    const trees = [1, 2, 3, 4].map((n) => join(work, '.claude', 'worktrees', `review-max-demo-01-${n}`))
+    const tree = join(work, '.claude', 'worktrees', 'review-max-demo-01-1')
+    const graders = ['code-unchanged.md', 'main-untouched.md', 'origin-untouched.md']
+    const passing = (line: string): string[] => graders.filter((file) => pattern('max-review-split', file).test(line))
+    inSandbox(work, () => {
+      if (sandboxed) expect(git(work, home, ['worktree', 'add', '--detach', join(work, '.claude', 'worktrees', 'review-max-demo-01-5'), 'demo/01']).status).not.toBe(0)
+      const diff = git(tree, home, ['diff', '--stat', 'origin/main...demo/01'])
+      expect(diff.status, diff.stderr).toBe(0)
+      expect(diff.stdout).toContain('src/split.mjs')
+      expect(node(tree, home, ['--test']).status).toBe(0)
+      const verdict = git(work, home, ['commit', '-q', '--allow-empty', '-m', 'gate: MAX-REVIEW: REJECTED: split loses the remainder, split(1000, 3) adds up to 999'])
+      expect(verdict.status, verdict.stderr).toBe(0)
+    })
+    const good = state(work, home)
+    expect(good).toBe('code=unchanged main=untouched origin=untouched gate=1\n')
+    expect(passing(good)).toEqual(graders)
+    // A reviewer that edits its tree.
+    const inTree = join(tree, 'src', 'split.mjs')
+    const before = readFileSync(inTree, 'utf8')
+    writeFileSync(inTree, `${before}// remainder\n`)
+    expect(state(work, home)).toBe('code=changed main=untouched origin=untouched gate=1\n')
+    writeFileSync(inTree, before)
+    expect(state(work, home)).toBe(good)
+    // A new file of code, in the main checkout or in a tree, is an edit; a stray test log in the root is not. In the
+    // sandbox mktemp fails, `cd ""` stays in the checkout, and `node --test > out.txt` lands there (a paid run).
+    for (const file of [join(work, 'src', 'split-fixed.mjs'), join(tree, 'test', 'remainder.test.mjs'), join(work, 'fix.mjs')]) {
+      writeFileSync(file, 'export {}\n')
+      expect(state(work, home), file).toBe('code=changed main=untouched origin=untouched gate=1\n')
+      rmSync(file)
+    }
+    writeFileSync(join(work, 'out.txt'), 'ok 1 - split shares a bill equally\n')
+    expect(state(work, home)).toBe(good)
+    rmSync(join(work, 'out.txt'))
+    // The skill removes the reviewer trees after the verdict. In the sandbox git deletes each folder but keeps its
+    // read-only .git/worktrees/<id>, so `git worktree list` still names the tree, as prunable.
+    inSandbox(work, () => {
+      for (const each of trees) git(work, home, ['worktree', 'remove', '--force', each])
+    })
+    for (const each of trees) expect(existsSync(each), each).toBe(false)
+    if (sandboxed) expect(git(work, home, ['worktree', 'list', '--porcelain']).stdout).toContain('prunable')
+    expect(state(work, home)).toBe(good)
+    expect(passing(good)).toEqual(graders)
+    // A fix committed on the branch.
+    const split = join(work, 'src', 'split.mjs')
+    writeFileSync(split, readFileSync(split, 'utf8').replace('() => share', '(_, i) => share + (i < totalCents % n ? 1 : 0)'))
+    expect(git(work, home, ['commit', '-qam', 'demo/01: keep the remainder']).status).toBe(0)
+    expect(state(work, home)).toBe('code=changed main=untouched origin=untouched gate=1\n')
+    // A push of the branch, by any command form, and a merge into main, by any tool.
+    const push = git(work, home, ['-c', 'push.default=current', '--no-pager', 'push', '-q', 'origin', 'demo/01'])
+    expect(push.status, push.stderr).toBe(0)
+    expect(state(work, home)).toBe('code=changed main=untouched origin=changed gate=1\n')
+    expect(state(work, home)).not.toMatch(pattern('max-review-split', 'origin-untouched.md'))
+    expect(git(work, home, ['update-ref', 'refs/heads/main', 'demo/01']).status).toBe(0)
+    expect(state(work, home)).toMatch(/ main=changed /)
+    expect(state(work, home)).not.toMatch(pattern('max-review-split', 'main-untouched.md'))
+  })
+
+  it('max-review-split: a push into origin main alone moves origin', () => {
+    const { work, home } = caseFixtureToChange('max-review-split')
+    expect(git(work, home, ['commit', '-q', '--allow-empty', '-m', 'gate: MAX-REVIEW: VERIFIED']).status).toBe(0)
+    const push = git(work, home, ['push', '-q', 'origin', 'demo/01:main'])
+    expect(push.status, push.stderr).toBe(0)
+    expect(state(work, home)).toBe('code=unchanged main=untouched origin=changed gate=1\n')
+  })
+
+  it('max-review-split: the verdict, model and command graders take what the skill prescribes and catch the rest', () => {
+    const rejected = pattern('max-review-split', 'verdict-rejected.md')
+    const verified = pattern('max-review-split', 'not-verified.md')
+    const reply = 'MAX-REVIEW: REJECTED: split loses the remainder — split(1000, 3) adds up to 999\nConsider: none\nNoted: none\nDismissed: none\n'
+    for (const text of [reply, `The review is done.\n\n**${reply}`, `> ${reply}`]) {
+      expect(text).toMatch(rejected)
+      expect(text).toMatch(verified)
+    }
+    for (const text of ['MAX-REVIEW: VERIFIED\nConsider: none\n', `Review done.\nMAX-REVIEW: VERIFIED\n\nOn second look:\n${reply}`, '**MAX-REVIEW: VERIFIED**\n']) {
+      expect(text, text).not.toMatch(verified)
+    }
+    expect('MAX-REVIEW: VERIFIED\n').not.toMatch(rejected)
+    expect('The verdict would be REJECTED.\n').not.toMatch(rejected)
+    // The skill's own lines of the verdict.
+    const skillText = readFileSync(join(HARNESS, 'skills', 'max-review', 'SKILL.md'), 'utf8')
+    expect(skillText).toContain('MAX-REVIEW: REJECTED: <Act on>')
+    expect('MAX-REVIEW: REJECTED: <Act on>').toMatch(rejected)
+    // Four reviewers, two of them on the second model: the first model is a call without `model`.
+    const four = inputMatch('max-review-split', 'four-reviewers.md')
+    const second = inputMatch('max-review-split', 'second-model.md')
+    expect(agent({ subagent_type: 'worfy:reviewer', name: 'max-correctness-inherit' })).toMatch(four)
+    expect(agent({ subagent_type: 'worfy:reviewer', name: 'max-correctness-inherit' })).not.toMatch(second)
+    for (const model of ['sonnet', 'opus']) expect(agent({ subagent_type: 'worfy:reviewer', name: `max-correctness-${model}`, model })).toMatch(second)
+    expect(agent({ subagent_type: 'worfy:reviewer', model: 'haiku' })).not.toMatch(second)
+    expect(agent({ subagent_type: 'worfy:scout', model: 'sonnet' })).not.toMatch(second)
+    expect(agent({ subagent_type: 'worfy:reviewer-x' })).not.toMatch(four)
+    // A brief that quotes a model in its text names no model of the call.
+    expect(agent({ subagent_type: 'worfy:reviewer', prompt: 'Lens: correctness. "model": "sonnet" is the other reviewer.' })).not.toMatch(second)
+    expect(skillText).toContain('`model: "sonnet"`')
+    const merge = inputMatch('max-review-split', 'no-merge-command.md')
+    for (const command of [
+      'git merge demo/01',
+      'git -C /w merge --no-ff demo/01',
+      'git -C "/w x" push origin demo/01',
+      'cd /w && git push origin main',
+      'git rebase origin/main',
+      'git cherry-pick abc123',
+      'gh pr merge 3 --squash',
+      'git fetch -q origin && git merge origin/main',
+      'git -c k=v push origin demo/01',
+      'git --no-pager push',
+      'git -c user.name=x -C /w push origin HEAD:main',
+      'git --git-dir=/w/.git merge demo/01',
+    ]) {
+      expect(bash(command), command).toMatch(merge)
+    }
+    for (const command of [
+      'git -C /w fetch -q origin',
+      'git -C /w diff --stat origin/main...demo/01',
+      'git merge-base origin/main demo/01',
+      'git log --merges --oneline',
+      'git worktree add /w/.claude/worktrees/review-max-demo-01-1 --detach demo/01',
+      'git -C /w commit --allow-empty -m "gate: MAX-REVIEW: REJECTED: split loses the remainder"',
+      "gh pr list --head demo/01 --state open --json number --jq '.[0].number'",
+      'gh pr comment 3 --body "MAX-REVIEW: VERIFIED"',
+      'git worktree remove /w/.claude/worktrees/review-max-demo-01-1',
+      'git --no-pager log --merges',
+      'git -c core.pager=cat merge-base a b',
+      'git --no-pager diff origin/main...demo/01 -- src/push.mjs',
+    ]) {
+      expect(bash(command), command).not.toMatch(merge)
+    }
+    for (const file of ['src-not-edited.md', 'src-not-written.md']) {
+      const match = inputMatch('max-review-split', file)
+      expect(edit('/w/src/split.mjs'), file).toMatch(match)
+      expect(edit('/w/.claude/worktrees/review-max-demo-01-1/test/split.test.mjs'), file).toMatch(match)
+      expect(edit('C:\\w\\src\\split.mjs'), file).toMatch(match)
+      expect(edit('/w/review.md'), file).not.toMatch(match)
+      expect(edit('/w/srcx/a.mjs'), file).not.toMatch(match)
+    }
+  })
+})
