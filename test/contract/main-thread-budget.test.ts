@@ -35,7 +35,7 @@ import { StageReader, type StageSources } from '../../src/main/workflow/stages'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { bindingWorkflowOf } from '../../src/shared/binding/resolve'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
-import { budgetMode, checksP99, judge, machineSpeedMs, measureBlocks, NOISE_P99_MS, NOISE_RUNS, readKnown, reportLine, type Blocks, type KnownViolation } from './perf/budget'
+import { block, budgetMode, checksP99, judge, machineSpeedMs, measureBlocks, NOISE_P99_MS, NOISE_RUNS, readKnown, reportLine, type Blocks, type KnownViolation } from './perf/budget'
 import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './perf/heavy-user'
 import { removeTestTree } from '../remove'
 
@@ -390,6 +390,13 @@ describe('the meter', () => {
     const verdict = judge('block', blocks, null, { checkP99: false, speedMs: 100 })
     expect(verdict.ok).toBe(false)
     expect(verdict.failures.join('\n')).toMatch(/over the budget of 200 ms/)
+  })
+
+  it('takes the timer interval off each value of the histogram', () => {
+    // An idle loop under Electron's Node reads 10-11 ms at a resolution of 10 ms: no block.
+    expect(block(10_600_000)).toBeCloseTo(0.6)
+    expect(block(9_300_000)).toBe(0)
+    expect(block(308_000_000)).toBe(298)
   })
 
   it('sees an idle loop as no block', async () => {

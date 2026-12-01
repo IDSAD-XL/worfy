@@ -45,7 +45,8 @@ export interface Blocks {
   durationMs: number
 }
 
-const block = (nanoseconds: number): number => Math.max(0, nanoseconds / 1e6 - RESOLUTION_MS)
+/** A value of the histogram (ns) as a block (ms): the interval of the timer taken off. */
+export const block = (nanoseconds: number): number => Math.max(0, nanoseconds / 1e6 - RESOLUTION_MS)
 const round = (value: number): number => Math.round(value * 10) / 10
 
 /**
