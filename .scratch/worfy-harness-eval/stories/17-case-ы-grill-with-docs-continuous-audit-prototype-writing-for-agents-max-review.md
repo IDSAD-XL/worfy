@@ -74,14 +74,27 @@ if (epic !== null) {
 
 ## 4. grill-with-docs: термин — в глоссарии Profile-а
 
-Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:36-55` · key lines: 40, 51, 54
+Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:36-68` · key lines: 46, 51, 67
 
 ```js
 // What the plan settled: a Refund is a new Entry with a negative amount, and an Entry is never changed in place.
 const negative = /\bnegative\b/i
 const neverChanged = /\b(?:never|not|no longer)\b[^.;\n]*\b(?:changed|edited|modified|rewritten|updated|deleted)\b|\bimmutable\b|\bappend-only\b|\bunchanged\b/i
-/** True when a sentence of `body` says an Entry is changed in place without denying it: the option the plan turned down. */
-const inPlace = (body) => body.split(/[.;\n]/).some((sentence) => /\bin place\b/i.test(sentence) && !/\b(?:never|not|no)\b|n't\b/i.test(sentence))
+/**
+ * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that denies
+ * it (never, not before "in place"), weighs it (weighed, considered, rejected), or names it after "instead of" or
+ * "rather than" does not decide it; nor does a section of considered options or alternatives (ADR-FORMAT.md).
+ */
+const inPlace = (body) =>
+    body
+        .replace(/^#{1,6}[^\n]*\b(?:[Cc]onsidered|[Oo]ptions?|[Aa]lternatives?)\b[^\n]*\n[\s\S]*?(?=^#{1,6} |(?![\s\S]))/gm, "")
+        .split(/[.;\n]/)
+        .some(
+            (sentence) =>
+                /\bin place\b/i.test(sentence) &&
+                !/(?:\b(?:never|not|no|instead of|rather than)\b|n't\b)[^.;\n]*\bin place\b/i.test(sentence) &&
+                !/\b(?:weigh(?:ed|ing)?|consider(?:ed|ing)?|reject(?:ed|ing)?)\b/i.test(sentence),
+        )
 /** The block of the term `**Refund**:`: its line up to the next term or heading, or null. */
 const refundBlock = (body) => {
     const start = term("Refunds?").exec(body)
@@ -105,6 +118,10 @@ const adrHas = adrs.some((name) => {
   «Entry never changed» (или immutable, append-only). Слово жирным внутри предложения термином не считается.
 - Ревью, раунд 1: раньше засчитывался любой термин Refund и любой ADR со словом refund — и отвергнутый планом
   вариант («Entry changed in place»), и ADR только о частичных возвратах. Test-ы на оба теперь красные.
+- Ревью, раунд 2: ADR судится по решению, а не по любому упоминанию in place. Вариант, названный взвешенным,
+  отвергнутым (weighed, considered, rejected), после «instead of»/«rather than» или в разделе Considered Options,
+  решения не меняет; ADR, который решает правку in place, по-прежнему не засчитывается. Test-ы: два правильных
+  ADR из ревью проходят, ADR с решением «changes the old Entry in place instead of adding a negative Entry» — нет.
 - Почему здесь: Ticket: «записывает решение в ADR или глоссарий fixture-а»; `skills/domain-modeling/SKILL.md` берёт
   глоссарий и папку ADR из Profile-а.
 - Без него: grader по ответу не отличил бы «записал» от «сказал, что записал».

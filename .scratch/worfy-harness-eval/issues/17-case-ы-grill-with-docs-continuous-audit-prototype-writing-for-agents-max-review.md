@@ -51,11 +51,13 @@ case не помещается, он переходит в новый Ticket с�
 - [ ] Пять case-ов (или четыре и новый Ticket на пятый) в `harness/evals/` и карте покрытия.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts` exit 0 · mac - · 6b4b7e0cb4ff79b127ec8dac4588aab858c18179
   - evidence: test-run pass · node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts exit 0 · mac - · 030c3cd84fb72e22276db25453288071cedb0a65
+  - evidence: test-run pass · node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts test/contract/harness-evals-outcome.test.ts test/contract/harness-evals-self-check.test.ts test/contract/harness-evals-story.test.ts exit 0 · mac - · 33a208ecc2956d310dae0c52174e35cc796d8f41
 - [ ] `--dry-run` в описании PR; платные отладочные прогоны на кредитах, сумма Ticket-а ниже 95 USD; строки
       `eval:harness …` в PR.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6b4b7e0cb4ff79b127ec8dac4588aab858c18179
   - evidence: gate pass · gate fast exit 0 · mac - · 030c3cd84fb72e22276db25453288071cedb0a65
+  - evidence: gate pass · gate fast exit 0 · mac - · 33a208ecc2956d310dae0c52174e35cc796d8f41
 
 ## Итог
 
@@ -110,4 +112,7 @@ case не помещается, он переходит в новый Ticket с�
   («holds exactly the cases»), потом добавлены case-ы.
 - Ревью, раунд 1 (REJECTED, 1 high, 4 med, 1 low): все шесть находок и дешёвая седьмая исправлены; каждый новый
   шаблон и каждая проверка `state.cjs` — с test-ом, который краснеет на мутанте (проверено руками).
+- Ревью, раунд 2 (одна новая med): ADR grill-with-docs судится по решению — правка in place, названная как
+  взвешенный или отвергнутый вариант, или в разделе Considered Options, ADR не портит; ADR, решающий правку in
+  place, не засчитывается.
 - Не сделано: платный отладочный прогон (пункт 2, ≤ 95 USD) — делает Orchestrator после VERIFIED.
