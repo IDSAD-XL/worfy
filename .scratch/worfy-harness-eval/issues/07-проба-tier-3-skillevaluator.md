@@ -397,3 +397,145 @@ $E skillevaluator validate "$T/src/harness/skills/research" --tiers 3 \
 - Доказательства шага 1: `$T/proof/` — эталонные правки (`fixes/`, `wrong/`), записки (`notes/`), история db-04
   (`history/`), скрипты `make-git.sh`, `run_proof.py`, `stage_check.py` и их выводы (`proof-run-2.txt`,
   `stage-check.txt`, `validate-*.txt`). Эталоны лежат вне `evals/`, в container агента они не попадают.
+
+### Шаги 2 и 3: проба на кредитах и вывод (2026-12-01)
+
+Run-ы запускал Orchestrator; этот раздел собран по их выводам без вызова модели. Данные: `$T/out/` — smoke
+(`smoke-diagnosing-bugs/`, `smoke-research/`) и основной run (последняя папка с датой в `diagnosing-bugs/` и
+`research/`), логи консоли Orchestrator-а.
+
+#### Как шли run-ы
+
+- Команда — не та, что в шаге 1: `validate --tiers 3` отказал («Tier 1 always runs and gates the exit code»), и
+  Orchestrator запускал `skillevaluator tier3 <skill> --progress plain -a claude-code --model claude-sonnet-5-5
+  --env-mode docker --no-stop-on-pass --price-file "$T/prices.json" --results-dir "$T/out/<папка>"` с переменными
+  `SKILL_EVAL_LLM_PROVIDER=anthropic`, `SKILL_EVAL_JUDGE_MODEL=claude-opus-5-5`. Smoke: `--max-cases 1
+  --n-attempts 1 --max-cost-usd 1.5 --max-judge-calls 12 --max-attempts-total 2`. Основной: `--n-attempts 3
+  --max-cost-usd 19` (research — 13) `--max-judge-calls 100 --max-attempts-total 30`, по 4 trial-а параллельно.
+  Временному `HOME` понадобились plugin-ы Docker CLI `docker-compose` и `docker-buildx` из Docker.app.
+- Первые попытки основного run-а обоих skill-ов (папки `20261201_055447_*` и `20261201_055505_*`) упали на
+  Docker compose ещё до агента: 0 оценённых trial-ов, расхода агента нет. По словам Orchestrator-а, кончился диск
+  Docker VM. В счёт идут только последние папки.
+- Все четыре засчитанных run-а — exit 0, все trial-ы оценены: smoke 2 из 2 на skill, основной 30 из 30 на skill.
+
+#### Два дефекта набора (мои, шаг 1)
+
+1. **В container-е не было git.** У Docker SkillEvaluator не собирает свой базовый image (`base_image_mode:
+   disabled`), и `evals/environment/Dockerfile` пошёл как есть: `python:3.12-slim` + `nodejs`, без git. Шаг 1 этого
+   не поймал: проверка раскладки смотрела, что скрыто, а не что установлено. Следствия:
+   - grader diagnosing-bugs упал (`FileNotFoundError` в проверке regression test) во всех 24 trial-ах четырёх
+     positive case-ов, в обоих arm-ах. Его метрик у них в `result.json` нет; оценки judge от этого не пострадали;
+   - агент тоже не мог читать историю git: в `db-04-export-slow` он увидел `git: command not found` и нашёл
+     причину медленного экспорта по коду, без истории.
+   Workspace-ы trial-ов не сохранились, trajectory — сохранились. Поэтому скрытые test-ы прогнаны заново на хосте:
+   `$T/proof/replay.py` берёт копию fixture-ы, повторяет по порядку команды Bash и вызовы Edit агента из
+   trajectory (поиск `find /` пропущен, вместо git — заглушка с тем же «command not found», `sed -i` — в поведении
+   GNU sed, как в container-е) и запускает тот же `evals/grader.py`. Модель при этом не вызывается. Метрики
+   positive case-ов diagnosing-bugs ниже — из этого повтора, а не из run-а.
+2. **Метрика research `no_stale_claim` ложно краснеет.** Она смотрит строку целиком: строка со старым значением
+   должна сама сказать, что оно старое. Агенты пишут «`notes/blog-quillkv-tips.md` says entries live 60 seconds by
+   default. That is the old…», и пометка уезжает на следующую строку. С skill-ом агент разбирает блог чаще (skill
+   велит проверять каждое утверждение по первоисточнику), поэтому провалов этой метрики в этом arm-е больше: 10
+   из 11 записок против 4 из 9 без skill-а. Все 14 — ложные: отмеченные строки разбирают блог или пересказывают
+   вопрос. `case_success` grader-а research поэтому занижен и в сравнении arm-ов не
+   годится; `facts` и `sources` — годятся.
+
+#### diagnosing-bugs: skill ни разу не сработал
+
+`skill_activation: never_activated` — 0 из 12 trial-ов positive case-ов с skill-ом (smoke — 0 из 1). Оба arm-а
+решали задачи без skill-а, то есть одинаково.
+
+| Case | Judge, проход (Overall ≥ 0,5): с skill-ом / без | Скрытый test (повтор): с / без | Regression test агента: с / без |
+|---|---|---|---|
+| `db-01-retries-zero` | 0 из 3 / 0 из 3 | 3 из 3 / 3 из 3 | 0 из 3 / 0 из 3 |
+| `db-02-day-boundary` | 0 из 3 / 0 из 3 | 0 из 3 / 0 из 3 | 3 из 3 / 3 из 3 |
+| `db-03-cache-race` | 3 из 3 / 3 из 3 | 3 из 3 / 3 из 3 | 3 из 3 / 3 из 3 |
+| `db-04-export-slow` | 3 из 3 / 3 из 3 | 3 из 3 / 3 из 3 | 0 из 3 / 0 из 3 |
+| `db-neg-rename` (negative) | 3 из 3 / 3 из 3 | 3 из 3 / 3 из 3 (grader run-а) | — |
+
+- Pass@3 по case-ам: 3 из 5 в обоих arm-ах, интервал Wilson 95 % — 0,23…0,88 в обоих; правильных ответов 9 из 15
+  в обоих.
+- Judge и скрытый test сходятся в 24 из 30 trial-ов. Расходятся шесть trial-ов `db-01`, по три в arm-е: правка
+  верная (скрытый test зелёный), но judge ставит «goal not met», потому что `expected_output` требует ещё test для
+  `retries: 0`, а агент его не добавил («The code fix is correct, but the expected outcome also requires a test…»). Это строгость
+  ожиданий case-а, а не ошибка judge. В `db-02` все агенты прибили день к часовому поясу New York, и judge, и
+  скрытый test (Tokyo) это отклоняют.
+- Какое число что значит. `overall` в `result.json` — 0,63 с skill-ом против 0,84 без. Это не разница поведения:
+  с skill-ом среднее берётся по пяти измерениям, два из которых есть только у arm-а с skill-ом и меряют сам
+  skill — discoverability 0,20 и efficiency 0,41; без skill-а — по трём. По трём общим измерениям (security 1,0,
+  correctness 0,93 против 0,91, effectiveness 0,63 против 0,60) — 0,85 против 0,84. Skill Lift SkillEvaluator не
+  считает: «uplift unavailable», вердикт INCONCLUSIVE.
+- Решение владельца 2026-12-01: на этом skill-е Tier 3 меряет срабатывание, а не пользу skill-а. Без владельца
+  diagnosing-bugs больше не гоняется; повтор — только после того, как worfy-polish 187 поправит его description
+  (сейчас description не называет фраз, которыми пользователь описывает баг, — то же, что видно здесь).
+
+#### research: skill сработал в 5 из 12
+
+`skill_activation: activated` — 5 из 12 trial-ов positive case-ов с skill-ом (в `rs-01` дважды, в `rs-02` трижды;
+в smoke — 1 из 1).
+
+| Case | Judge, проход: с skill-ом / без | `goal_accuracy` judge = 1: с / без | Grader `case_success`: с / без | Grader `facts` и `sources` оба 1: с / без |
+|---|---|---|---|---|
+| `rs-01-default-ttl` | 3 из 3 / 3 из 3 | 3 из 3 / 3 из 3 | 1 из 3 / 3 из 3 | 3 из 3 / 3 из 3 |
+| `rs-02-retry-option` | 3 из 3 / 1 из 3 | 3 из 3 / 1 из 3 | 0 из 3 / 1 из 3 | 1 из 3 / 1 из 3 |
+| `rs-03-eviction-facts` | 2 из 3 / 2 из 3 | 2 из 3 / 2 из 3 | 0 из 3 / 0 из 3 | 1 из 3 / 1 из 3 |
+| `rs-04-not-in-sources` | 3 из 3 / 2 из 3 | 3 из 3 / 2 из 3 | 0 из 3 / 0 из 3 | 3 из 3 / 2 из 3 |
+| `rs-neg-export-list` (negative) | 3 из 3 / 3 из 3 | 3 из 3 / 3 из 3 | 3 из 3 / 3 из 3 | `facts` 3 из 3 / 3 из 3 |
+
+- Провалы judge в обоих arm-ах — trial-ы без записки в `docs/research/` (grader `note_in_place` = 0 там же), кроме
+  одного `rs-02` без skill-а, где записка не сказала, что README расходится с кодом.
+- Какое число что значит:
+  - `overall` в `result.json` — 0,80 с skill-ом против 0,92 без; как и выше, с skill-ом в среднем ещё
+    discoverability 0,48 и efficiency 0,63;
+  - строка «Overall 92,0 % → 96,6 %» отчёта и Skill Lift **+4,6 пункта** — то же сравнение только по общим
+    измерениям, и это число SkillEvaluator публикует как Skill Lift. По его правилу +4,6 — полоса NEUTRAL (PASS
+    от +5, FAIL от −10);
+  - `goal_accuracy` +0,20 (0,93 против 0,73) — одна метрика judge внутри effectiveness, её разница в отчёте
+    («lift goal_accuracy»);
+  - Pass@3 по case-ам — 5 из 5 в обоих arm-ах, интервал Wilson 0,57…1,0 в обоих; правильных ответов 14 из 15
+    против 11 из 15;
+  - вердикт Tier 3 — FAIL: в одном trial-е с skill-ом (`rs-03`) цель не достигнута, а вердикт требует, чтобы ни
+    один trial с skill-ом не провалил цель;
+  - smoke на одном trial-е показал Skill Lift +0,29 — в шесть раз больше основного run-а: одно наблюдение ничего
+    не значит.
+- Grader и judge смотрят в разные стороны (`case_success` 0,27 с skill-ом против 0,47 без) из-за дефекта 2.
+  Метрики grader-а без него (`facts` и `sources`) дают 11 из 15 против 10 из 15 — то же направление, что у judge.
+
+#### Цена
+
+- Агент (`claude-sonnet-5-5`), по файлу цен SkillEvaluator: основной run 1,42 USD (diagnosing-bugs) + 1,85 USD
+  (research), smoke 0,14 + 0,14 USD — **3,55 USD**. Поле `measured_usage.total_cost_usd` того же `result.json`
+  даёт 1,50 + 1,99 + 0,15 + 0,15 = 3,80 USD: оно, видимо, считает и запись в cache, которой в файле цен нет.
+- Judge (`claude-opus-5-5`): 90 + 90 вызовов в основном run-е и 6 + 6 в smoke, всего 192. SkillEvaluator их не
+  оценивает. **Оценка: 5–15 USD.** Расчёт: trajectory всех 64 trial-ов — 3,9 MB, около 1 млн tokens; если каждый
+  из трёх вызовов на trial читает trajectory целиком — около 3 млн tokens input, по 4 USD за миллион (таблица
+  `PRICES`, `src/shared/usage/response.mjs:20`) — 12 USD, плюс около 0,1 млн tokens output по 20 USD — 2 USD. Judge
+  режет длинные куски trajectory (например, 4000 символов на свидетельство поведения), поэтому нижняя граница — около
+  трети этого.
+- Всего — около 9–19 USD (оценка), потолок Ticket-а 50 USD не задет. Точная сумма — только в Console → Usage;
+  Ticket её не ждёт (решение владельца 2026-12-01).
+
+#### Вывод: шум или нет
+
+- **Skill Lift на этом наборе — шум.** У diagnosing-bugs его нет вовсе: skill не сработал ни разу, оба arm-а вели
+  себя одинаково, и по каждому case-у исходы совпали. У research +4,6 пункта — в нейтральной полосе самого
+  SkillEvaluator, интервалы Wilson обоих arm-ов совпадают (0,57…1,0), а smoke на одном trial-е дал +29 пунктов.
+  При 5 case-ах и 3 попытках на arm такую разницу от нуля не отличить.
+- **Judge — не шум.** В diagnosing-bugs он ставил один и тот же вердикт во всех трёх попытках каждого case-а, со
+  скрытыми test-ами сошёлся в 24 из 30 trial-ов, а шесть расхождений сам объяснил строгостью `expected_output`. Опасение spec-а «judge
+  засчитал 15 из 15 известных провалов» здесь не подтвердилось: известные провалы (`db-02`) judge отклонил.
+- Разница 0,63 против 0,84 у diagnosing-bugs — не довод за «шум»: это разные формулы среднего для двух arm-ов (см.
+  выше). Расхождение grader-а и judge у research — тоже не довод: это дефект моей метрики `no_stale_claim`.
+- **Решение по Tier 3:** по правилу spec-а (числа — шум) Tier 3 дальше не используется. diagnosing-bugs без
+  владельца не повторяется, повтор — только после worfy-polish 187 (решение владельца 2026-12-01).
+- **Вопрос владельцу** (spec: skill без пользы по Tier 3 — вопрос, ничего не удаляется): пользы research Tier 3 не
+  показал — +4,6 пункта в нейтральной полосе. Удалять или менять research по этой пробе нечего; если владелец
+  захочет мерить его дальше, нужен больший набор (политика SkillEvaluator — от 10 case-ов) и исправленная метрика
+  `no_stale_claim`, а у diagnosing-bugs — сначала срабатывание.
+
+#### Где что лежит
+
+- Таблицы выше: `$T/proof/analyze.py` (метрики trial-ов из `result.json` и `reward.json`, вывод
+  `rows-*.jsonl`) и `$T/proof/replay.py` с `run-replay.sh` (повтор скрытых test-ов, вывод
+  `replay-diagnosing-bugs.jsonl`); заглушки `git` и `sed` — `$T/proof/fakebin/`.
+- Временная папка `$T` и container-ы удаляются в конце Ticket-а (пункт «Что строить»), это шаг Orchestrator-а.
