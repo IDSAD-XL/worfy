@@ -55,3 +55,22 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решение»
       состояния Session на каждом вызове, а не значение, запомненное при запуске.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts test/contract/orchestrator-relaunch.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Guard памяти — `src/main/agent/memory-guard.ts` (`memoryToolDecision`, `claudeMemoryFolders`). Его PreToolUse hook
+ставит `src/main/vendors/claude/query.ts` в query, который стартует без человека. «Есть ли человек» hook читает на
+каждом вызове через `QueryRequest.attended` (`src/main/vendors/claude/session.ts`). Папки памяти — все места, где
+Claude Code может держать память: папка override и `<база>/projects/*/memory` для каждой возможной базы. Правило пути
+Ticket-а 01 выбирает одну папку из этого набора, поэтому его порядок здесь не повторён.
+
+Известные границы — для ADR Ticket-а 06:
+
+- **Bash.** Путь ловится только по тексту команды. Проходят путь из переменной, относительный путь после `cd`, путь с
+  `./`, `..` или glob-ом вместо имени и имя, разрезанное кавычками (`'.cla'"ude"`).
+- **`autoMemoryDirectory`.** Setting не читается: память в такой папке guard не видит.
+- **Фоновые агенты памяти Claude Code** (`extract_memories`, `auto_dream`) могут писать в память мимо PreToolUse hook-а
+  SDK; guard их не останавливает.
+- **`CLAUDE_MEMORY_STORES` и память уровня аккаунта** лежат вне `projects/*/memory`; guard их не знает.
+- **Другая машина.** Путь, который guard не может разместить (share другой машины), получает отказ: guard закрывается
+  на неизвестном пути, как guard Product Session.

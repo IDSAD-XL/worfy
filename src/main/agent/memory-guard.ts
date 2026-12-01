@@ -9,16 +9,22 @@
 //
 // - Edit, MultiEdit, Write and NotebookEdit are refused a path in a memory folder: by its written form (`..` folded,
 //   relative to the shell's folder) and by its real form (links followed). Compared without regard to case: refusing
-//   a path in another case is safe, and macOS and Windows disks ignore it.
+//   a path in another case is safe, and macOS and Windows disks ignore it. On Windows a device path (`\\?\C:\…`) and
+//   a share of this machine (`\\localhost\C$\…`) are read as the drive path they name, and a name below the folder
+//   above the memory folders that Windows rewrites (`memory.`, `memory::$INDEX_ALLOCATION`, `MEMORY~1`) is refused. A
+//   path the guard cannot place at all (another machine's share) is refused: the guard fails closed, as the Product
+//   Session guard does.
 // - Bash (and PowerShell, Claude Code's shell tool on Windows) is refused a command whose text names a memory folder:
-//   absolute, or below the home folder through `~`, `$HOME`, `${HOME}`, `$env:USERPROFILE`, `%USERPROFILE%`.
-// - A path the shell builds — from a variable, or relative after a `cd` — is not in the text, and goes through. This is
-//   the known boundary (ADR of worfy-memory ticket 06); the Harness rules forbid such a write without a person.
+//   absolute, or below the home folder through `~`, `$HOME`, `$USERPROFILE`, `$env:USERPROFILE`, `%USERPROFILE%` and
+//   their `${…}` forms; quotes may stand around a separator (`"$HOME"/.claude/…`, `~/'.claude/…'`).
+// - A path the shell builds — from a variable, relative after a `cd`, with `./`, `..` or a glob in place of a name, or a
+//   name cut by quotes — is not in the text, and goes through. This is the known boundary (ADR of worfy-memory ticket
+//   06); the Harness rules forbid such a write without a person.
 // - Every other tool is allowed, a read of a memory folder included; so is everything in a Session with a person.
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { nodeFileSystem, type FileSystem } from './auto-approve/roots'
-import { pathForms } from './product-guard'
+import { pathForms, rewrittenWindowsName } from './product-guard'
 
 /** What the agent reads when the guard refuses a write to Claude memory (English: ADR-0074). */
 export const MEMORY_REFUSAL = 'Memory is written only in a Session with a person. Put the note into your report.'
@@ -70,9 +76,14 @@ export function memoryToolDecision(
   if (field !== undefined) {
     const path = fieldOf(input, field)
     if (typeof path !== 'string' || path === '') return ALLOW
-    const forms = pathForms(path, place.cwd, platform, fsys)
+    const win = platform === 'win32'
+    const own = win ? driveForm(path) : path
+    // A share left after driveForm is another machine's (or a `\\?\UNC\` path): not a path below the shell's folder.
+    const forms = win && /^[\\/]{2}/.test(own) ? [] : pathForms(own, place.cwd, platform, fsys).map(segments)
+    if (forms.length === 0) return { allow: false, reason: `${MEMORY_REFUSAL} The guard cannot place ${path}, so it is refused.` }
     const folders = folderForms(place.memoryFolders, platform, fsys)
-    return forms.some((form) => folders.some((folder) => within(segments(form), folder))) ? REFUSE : ALLOW
+    if (forms.some((form) => folders.some((folder) => within(form, folder)))) return REFUSE
+    return win && forms.some((form) => folders.some((folder) => rewrittenBelow(form, folder))) ? REFUSE : ALLOW
   }
   if (SHELL_TOOLS.has(tool)) {
     const command = fieldOf(input, 'command')
@@ -123,6 +134,29 @@ function segments(path: string): string[] {
     .map((name) => name.toLowerCase())
 }
 
+/**
+ * `path` as the drive path a Windows device path or a share of this machine names: `\\?\C:\x`, `\\.\C:\x`,
+ * `\\localhost\C$\x`, `//127.0.0.1/c$/x` → `C:\x`. Any other path stays as it is.
+ */
+function driveForm(path: string): string {
+  const text = path.replaceAll('/', '\\')
+  const device = /^\\\\[?.]\\([A-Za-z]:(?:\\.*)?)$/s.exec(text)
+  if (device !== null) return device[1] ?? path
+  const share = /^\\\\(?:localhost|127\.0\.0\.1|\[::1\])\\([A-Za-z])\$(\\.*)?$/is.exec(text)
+  return share === null ? path : `${share[1] ?? ''}:${share[2] ?? '\\'}`
+}
+
+/**
+ * Whether `path` lies below the folder above the memory folder `folder` — the names before its `*`, or its parent — and
+ * a name of it below that folder is one Windows rewrites before it opens it (rewrittenWindowsName): `memory.` and
+ * `memory::$INDEX_ALLOCATION` open `memory`, and an 8.3 name may be it.
+ */
+function rewrittenBelow(path: readonly string[], folder: readonly string[]): boolean {
+  const star = folder.indexOf('*')
+  const above = star < 0 ? folder.slice(0, -1) : folder.slice(0, star)
+  return above.length > 0 && within(path, above) && path.slice(above.length).some(rewrittenWindowsName)
+}
+
 /** Whether `path` is the folder `folder` (names, `*` for any one) or lies below it. */
 function within(path: readonly string[], folder: readonly string[]): boolean {
   return path.length >= folder.length && folder.every((name, index) => name === '*' || name === path[index])
@@ -145,13 +179,14 @@ function folderForms(folders: readonly string[], platform: NodeJS.Platform, fsys
   return out
 }
 
-const SEP = '[\\\\/]+'
+/** Between two names: a separator, with quotes around it (`"$HOME"/.claude`, `~/'.claude/…'`). */
+const SEP = '[\'"]*[\\\\/]+[\'"]*'
 /** One name of a path in a command: what a word may hold up to the next separator, quote or shell operator. */
 const ANY_NAME = '[^\\\\/\\s\'"`;|&<>(){}]+'
 /** After a folder's last name: the end, a separator, a space, a quote or a shell operator. */
 const END = '(?=$|[\\\\/\\s\'"`;|&<>)}])'
 /** How a command names the home folder. */
-const HOME_SPELLINGS = ['~', '$HOME', '${HOME}', '$env:USERPROFILE', '$env:HOME', '%USERPROFILE%']
+const HOME_SPELLINGS = ['~', '$HOME', '${HOME}', '$USERPROFILE', '${USERPROFILE}', '$env:USERPROFILE', '${env:USERPROFILE}', '$env:HOME', '${env:HOME}', '%USERPROFILE%']
 
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** A name as a command spells it: a space may come escaped (`a\ b`). */

@@ -127,6 +127,73 @@ describe('the memory guard on Windows paths (win32: `\\` and `/`, drive letters,
     expect(shell('PowerShell', 'Set-Content -Path C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\a.md -Value x')).toEqual(refused)
     expect(shell('Bash', 'echo x > C:/Users/owner/.claude/projects/C--work-repo/notes.md')).toEqual(allowed)
   })
+
+  it('refuses the other home spellings of Git Bash, PowerShell and cmd, quotes inside the path included', () => {
+    expect(shell('Bash', 'echo x > $USERPROFILE/.claude/projects/C--work-repo/memory/a.md')).toEqual(refused)
+    expect(shell('Bash', 'echo x > "${USERPROFILE}"/.claude/projects/C--work-repo/memory/a.md')).toEqual(refused)
+    expect(shell('PowerShell', 'Set-Content ${env:USERPROFILE}\\.claude\\projects\\C--work-repo\\memory\\a.md x')).toEqual(refused)
+    expect(shell('PowerShell', 'Set-Content $env:HOME/.claude/projects/C--work-repo/memory/a.md x')).toEqual(refused)
+    expect(shell('Bash', 'cmd /c "echo x > %USERPROFILE%\\.claude\\projects\\C--work-repo\\memory\\a.md"')).toEqual(refused)
+    expect(shell('Bash', 'echo x > %USERPROFILE%\\.claude\\projects\\C--work-repo\\notes.md')).toEqual(allowed)
+  })
+
+  // A device path (`\\?\`, `\\.\`) or a share of this machine (`\\localhost\C$`) names the same file another way.
+  it('refuses a write to a memory folder through a device path or an administrative share', () => {
+    expect(write('\\\\?\\C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')).toEqual(refused)
+    expect(write('\\\\.\\C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')).toEqual(refused)
+    expect(write('\\\\localhost\\C$\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')).toEqual(refused)
+    expect(write('//127.0.0.1/c$/Users/owner/.claude/projects/C--work-repo/memory/MEMORY.md')).toEqual(refused)
+    expect(write('\\\\?\\C:\\work\\repo\\notes.md')).toEqual(allowed)
+  })
+
+  it('fails closed on a path it cannot place: another machine\'s share is refused, not let through', () => {
+    const decision = write('\\\\fileserver\\share\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')
+    expect(decision).toMatchObject({ allow: false, reason: expect.stringContaining('cannot place') as unknown })
+    expect(write('\\\\?\\UNC\\fileserver\\share\\notes.md')).toMatchObject({ allow: false })
+  })
+
+  it('refuses a name below the projects folder that Windows rewrites before it opens it', () => {
+    expect(write('C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory.\\a.md')).toEqual(refused)
+    expect(write('C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory \\a.md')).toEqual(refused)
+    expect(write('C:\\Users\\owner\\.claude\\projects\\C--work-repo\\memory::$INDEX_ALLOCATION\\a.md')).toEqual(refused)
+    expect(write('C:\\Users\\owner\\.claude\\projects\\C--work-repo\\MEMORY~1\\a.md')).toEqual(refused)
+    expect(write('C:\\work\\repo\\notes.\\a.md')).toEqual(allowed)
+  })
+})
+
+describe('the memory guard on a folder without `*`: the override folder of CLAUDE_COWORK_MEMORY_PATH_OVERRIDE', () => {
+  const disk: FileSystem = { lstat: () => 'dir', realpath: (path) => path, readdir: () => null, readFile: () => null }
+  const place: MemoryGuardPlace = { memoryFolders: ['/x/override'], cwd: '/work/repo', attended: false, home: '/x/my home' }
+  const write = (file_path: string) => memoryToolDecision('Write', { file_path, content: 'x' }, place, 'linux', disk)
+  const bash = (command: string) => memoryToolDecision('Bash', { command }, place, 'linux', disk)
+
+  it('refuses a write in it and lets one beside it through', () => {
+    expect(write('/x/override/MEMORY.md')).toEqual(refused)
+    expect(write('/x/override/deep/a.md')).toEqual(refused)
+    expect(write('/x/override-old/a.md')).toEqual(allowed)
+    expect(write('/x/a.md')).toEqual(allowed)
+  })
+
+  it('refuses Bash naming it and lets Bash naming a folder beside it through', () => {
+    expect(bash('echo x > /x/override/MEMORY.md')).toEqual(refused)
+    expect(bash('rm -rf "/x/override"')).toEqual(refused)
+    expect(bash('ls /x/overrides')).toEqual(allowed)
+    expect(bash('echo x > /x/a.md')).toEqual(allowed)
+  })
+})
+
+describe('the memory guard on a home folder with a space (Bash spells it escaped)', () => {
+  const disk: FileSystem = { lstat: () => 'dir', realpath: (path) => path, readdir: () => null, readFile: () => null }
+  const place: MemoryGuardPlace = { memoryFolders: ['/x/my home/.claude/projects/*/memory'], cwd: '/work/repo', attended: false, home: '/x/my home' }
+  const bash = (command: string) => memoryToolDecision('Bash', { command }, place, 'linux', disk)
+
+  it('refuses the path with its space escaped or quoted, and through ~ with quotes inside', () => {
+    expect(bash('echo x > /x/my\\ home/.claude/projects/r/memory/a.md')).toEqual(refused)
+    expect(bash('echo x > "/x/my home/.claude/projects/r/memory/a.md"')).toEqual(refused)
+    expect(bash('echo x > ~/\'.claude/projects/r/memory/a.md\'')).toEqual(refused)
+    expect(bash('echo x > "$HOME"/.claude/projects/r/memory/a.md')).toEqual(refused)
+    expect(bash('echo x > /x/my\\ home/.claude/projects/r/notes.md')).toEqual(allowed)
+  })
 })
 
 describe('claudeMemoryFolders: every place Claude Code may keep memory, as folders the guard takes', () => {

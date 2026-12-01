@@ -293,7 +293,16 @@ function rewrittenName(path: string, known: ReadonlyArray<string | null>): boole
   const lead = known.filter((each): each is string => each !== null).map((each) => each.replace(/[\\/]+$/, '')).filter((each) => path.startsWith(`${each}\\`))
   const start = Math.max(0, ...lead.map((each) => each.length + 1))
   const names = path.slice(start === 0 ? 3 : start).split('\\')
-  return names.some((name) => name !== '.' && name !== '..' && (name.includes(':') || /[. ]$/.test(name) || /~\d/.test(name)))
+  return names.some(rewrittenWindowsName)
+}
+
+/**
+ * Whether Windows changes the name `name` of a path before it opens it: a stream (`x:y`, `x::$INDEX_ALLOCATION`), a
+ * trailing dot or space, an 8.3 short name (`PRODUC~1`). `.` and `..` are not names. The memory guard
+ * (src/main/agent/memory-guard.ts) asks it too.
+ */
+export function rewrittenWindowsName(name: string): boolean {
+  return name !== '.' && name !== '..' && (name.includes(':') || /[. ]$/.test(name) || /~\d/.test(name))
 }
 
 /** Whether the normalized `path` lies below the normalized `folder` (not the folder itself), case and all. */

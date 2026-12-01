@@ -192,6 +192,28 @@ describe('sdkQueryFactory', () => {
       expect((await run?.(call('Write', { file_path: join(home, 'repo', 'notes.md'), content: 'x' }), new AbortController().signal))?.decision).not.toBe('deny')
     })
 
+    // Both guards in one hook (options.ts, eachGuard): the memory refusal first, the Product Session's answer still given.
+    it('stands before the guard of an unattended Product Session, which still answers for its own folder', async () => {
+      const { fakePreToolUse } = await import('../../src/main/vendors/claude/query')
+      const project = join(home, 'repo')
+      const product = join(project, 'docs', 'product')
+      mkdirSync(product, { recursive: true })
+      await sdkQueryFactory(undefined, undefined, {
+        productFolder: () => Promise.resolve(product),
+        productWriteList: () => ({ read: () => [], add: () => undefined }),
+        mindMap: () => Promise.resolve(null),
+      })({ ...request(), cwd: project, kind: 'product', unattended: true, attended: () => false })
+      const run = fakePreToolUse(sdkOptions().hooks as Parameters<typeof fakePreToolUse>[0])
+      const signal = new AbortController().signal
+      const write = (path: string) => run?.({ toolName: 'Write', toolUseId: 't', input: { file_path: path, content: 'x' }, cwd: project }, signal)
+
+      expect(await write(memoryFile())).toMatchObject({ decision: 'deny', reason: MEMORY_REFUSAL })
+      const outside = await write(join(project, 'src', 'a.ts'))
+      expect(outside?.decision).toBe('deny')
+      expect(outside?.reason).toMatch(/Product Session/)
+      expect((await write(join(product, 'brief.md')))?.decision).not.toBe('deny')
+    })
+
     it('is not set in a Session that starts with a person (story 18)', async () => {
       await sdkQueryFactory()({ ...request(), cwd: join(home, 'repo'), attended: () => true })
       expect(sdkOptions()).not.toHaveProperty('hooks')

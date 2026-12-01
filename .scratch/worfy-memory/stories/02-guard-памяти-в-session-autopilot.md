@@ -12,7 +12,7 @@ Session Autopilot идёт в bypassPermissions, и никто не видит, 
 
 ## 2. Функция решения
 
-Code: `src/main/agent/memory-guard.ts:61-83` · key lines: 68, 75, 80
+Code: `src/main/agent/memory-guard.ts:67-93` · key lines: 74, 82, 83, 85, 86, 91
 
 ```ts
 export function memoryToolDecision(
@@ -27,9 +27,14 @@ export function memoryToolDecision(
   if (field !== undefined) {
     const path = fieldOf(input, field)
     if (typeof path !== 'string' || path === '') return ALLOW
-    const forms = pathForms(path, place.cwd, platform, fsys)
+    const win = platform === 'win32'
+    const own = win ? driveForm(path) : path
+    // A share left after driveForm is another machine's (or a `\\?\UNC\` path): not a path below the shell's folder.
+    const forms = win && /^[\\/]{2}/.test(own) ? [] : pathForms(own, place.cwd, platform, fsys).map(segments)
+    if (forms.length === 0) return { allow: false, reason: `${MEMORY_REFUSAL} The guard cannot place ${path}, so it is refused.` }
     const folders = folderForms(place.memoryFolders, platform, fsys)
-    return forms.some((form) => folders.some((folder) => within(segments(form), folder))) ? REFUSE : ALLOW
+    if (forms.some((form) => folders.some((folder) => within(form, folder)))) return REFUSE
+    return win && forms.some((form) => folders.some((folder) => rewrittenBelow(form, folder))) ? REFUSE : ALLOW
   }
   if (SHELL_TOOLS.has(tool)) {
     const command = fieldOf(input, 'command')
@@ -37,24 +42,27 @@ export function memoryToolDecision(
     return commandPatterns(place, platform, fsys).some((pattern) => pattern.test(command)) ? REFUSE : ALLOW
   }
   return ALLOW
-}
 ```
 
 - Что делает: в Session с человеком пропускает всё. Иначе Write, Edit, MultiEdit и NotebookEdit получают отказ, если путь
   лежит в папке памяти — по записанной форме (`..` свёрнуты, относительный путь от папки shell-а) и по настоящей (link-и
-  пройдены); Bash и PowerShell — если текст команды называет папку памяти: абсолютно или через `~`, `$HOME`,
-  `$env:USERPROFILE`. Регистр не различается. Отказ — текст `MEMORY_REFUSAL`.
+  пройдены). На Windows device path (`\\?\C:\…`) и share этой машины (`\\localhost\C$\…`) читаются как путь диска, имя,
+  которое Windows переписывает (`memory.`, `memory::$INDEX_ALLOCATION`, `MEMORY~1`), ниже папки `projects` — отказ, а путь,
+  который guard не может разместить (share другой машины), — тоже отказ. Bash и PowerShell — отказ, если текст команды
+  называет папку памяти: абсолютно или через `~`, `$HOME`, `$USERPROFILE`, `$env:USERPROFILE`, `%USERPROFILE%`, с
+  кавычками вокруг разделителя. Регистр не различается. Отказ — текст `MEMORY_REFUSAL`.
 - Почему здесь: Ticket называет `product-guard.ts` образцом функции решения; путь читается её же `pathForms`, вынесенной из
-  `fileDecision`, чтобы второй разбор пути не появился.
+  `fileDecision`, а переписанное имя — её `rewrittenWindowsName`, чтобы второй разбор пути не появился. Отказ на пути,
+  который нельзя разместить, — замечание review раунда 1: guard Product Session закрывается так же.
 - Без него: запись в память из Autopilot проходила бы, как раньше.
 - Требование: [Готово, когда, п. 1–3](../issues/02-guard-памяти-в-session-autopilot.md#готово-когда)
 - Риски и пробелы test-ов: путь, который shell собирает из переменной или после `cd`, в тексте не виден и проходит — это
-  граница из п. 6 Ticket-а, test стоит именно на неё. Путь, разорванный кавычками (`'/a/.cla'"ude/…"`), тоже проходит; test-а
-  на него нет.
+  граница из п. 6 Ticket-а, test стоит именно на неё. Путь с `./`, `..` или glob-ом и имя, разорванное кавычками
+  (`'.cla'"ude"`), тоже проходят; эти границы записаны в «Итог» Ticket-а для ADR Ticket-а 06.
 
 ## 3. Какие папки считаются папками памяти
 
-Code: `src/main/agent/memory-guard.ts:98-106` · key lines: 102, 103, 104
+Code: `src/main/agent/memory-guard.ts:109-117` · key lines: 113, 114, 115
 
 ```ts
   const given = (name: string): string | null => {
@@ -132,10 +140,13 @@ export function memoryGuard(memory: MemoryGuard, cwd: string, platform: NodeJS.P
 
 ## 7. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` — exit 0: 11 test-ов, отказ четырём file tools и Bash,
-  пропуск с человеком, чужая папка, граница с переменной и `cd`, пути Windows.
+- `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` — exit 0: 18 test-ов, отказ четырём file tools и Bash,
+  пропуск с человеком, чужая папка, граница с переменной и `cd`, папка override, пути Windows (device path, share,
+  переписанные имена, share другой машины), написания домашней папки с кавычками и экранированным пробелом.
 - `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts` — exit 0: hook Autopilot отказывает, после
   `attended() === true` тот же hook пропускает; мутант «прочитать флаг один раз при старте» делает этот test красным.
+  Unattended Product Session: запись в память получает отказ памяти, запись вне папки Product Session — ответ её guard-а;
+  мутант `return guards[0]` в `eachGuard` делает этот test красным.
 - `node scripts/vitest-electron.mjs test/contract/orchestrator-relaunch.test.ts` — exit 0: `setUnattended(false)` во время
   turn-а переводит `attended()` того же query в true.
 
@@ -148,7 +159,7 @@ export function memoryGuard(memory: MemoryGuard, cwd: string, platform: NodeJS.P
 2. Агент в Autopilot пишет `D=~/.claude/projects/x; echo n > "$D/memory/a.md"`. Что ответит guard и почему?
    - Ответ: пропустит: путь папки памяти целиком в тексте не стоит, shell собирает его из переменной — это граница
      Ticket-а.
-   - Строки: `src/main/agent/memory-guard.ts:77-81`
+   - Строки: `src/main/agent/memory-guard.ts:88-92`
 3. Почему набор папок памяти не повторяет порядок правила runtime?
    - Ответ: guard берёт все места сразу; папка, которую выберет правило Ticket-а 01, в этом наборе при любом порядке.
-   - Строки: `src/main/agent/memory-guard.ts:102-104`
+   - Строки: `src/main/agent/memory-guard.ts:113-115`
