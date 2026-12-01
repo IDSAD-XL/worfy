@@ -48,12 +48,14 @@ diagnosing-bugs и research до 50 USD; если числа окажутся ш
 ## Готово, когда
 
 - [ ] План запуска и набор case-ов в «Итог» до платного run-а.
+  - evidence: commit pass · worfy-harness-eval/07: Tier 3 probe launch plan and case set before the paid run · - - · 78abeb2c8601d60b64ffe1fffaf160428fbcb7d4
 - [ ] (вручную) Сделай: прочитай набор case-ов Tier 3 в «Итог» → Должно быть: у каждого case-а понятно, что считать
       успехом; набор одобрен или поправлен до запуска.
   - needs: mac
 - [ ] Проба на кредитах, сумма Ticket-а не больше 50 USD вместе с judge; run-ы и цена в «Итог».
 - [ ] Вывод «шум или нет» и решение по Tier 3 в «Итог».
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0 · mac - · 78abeb2c8601d60b64ffe1fffaf160428fbcb7d4
 
 ## Итог
 
