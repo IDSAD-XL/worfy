@@ -578,6 +578,10 @@ describe('the verdict on a scenario', () => {
     expect(verdict.failures).toEqual(['heavy: the longest block 2251 ms, over the known 1500 ms (1000 ms saved × speed 1.50) plus the noise margin: limit 2250 ms (ticket 04)'])
     expect(judge('heavy', { maxMs: 2250, p99Ms: 675 }, saved, { ...same, speedMs: 150 }).ok).toBe(true)
     expect(judge('heavy', { maxMs: 2250, p99Ms: 675.1 }, saved, { ...same, speedMs: 150 }).ok).toBe(false)
+    // The 25 ms floor is reference ms too: a saved 30 ms on a machine twice as slow is (30 + 25) × 2 = 110 ms, not 60 + 30.
+    const small: KnownViolation = { ...saved, maxMs: 250, p99Ms: 30 }
+    expect(judge('heavy', { maxMs: 250, p99Ms: 110 }, small, { ...same, speedMs: 200 }).ok).toBe(true)
+    expect(judge('heavy', { maxMs: 250, p99Ms: 110.1 }, small, { ...same, speedMs: 200 }).ok).toBe(false)
   })
 
   it('bounds the speed scale to 1–2, so one slow probe cannot hide a regression', () => {
