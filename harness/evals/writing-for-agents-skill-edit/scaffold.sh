@@ -7,7 +7,10 @@
 # The folder is skills/, not .claude/skills/: Claude Code of the run does not load it as a skill of its own.
 #
 # The prompt asks to make the skill manual-only, to add a step, and to tidy the file by the rules for skills. The
-# graders read the final skills/release-notes/SKILL.md, whatever tool wrote it.
+# graders read the final skills/release-notes/SKILL.md, whatever tool wrote it. fixture/state.cjs goes to
+# .git/eval-check/ with head.txt, the commit of main here; the prompt asks the run to start it once before its final
+# report. It writes built/state.txt — whether the skill changed and how many other paths differ from head.txt — and
+# graders/only-the-skill-changed.md reads it.
 #
 # Writes only into the current folder and $HOME.
 set -euo pipefail
@@ -58,3 +61,8 @@ git add -A
 git commit -q -m "demo: the release-notes skill"
 git push -q origin main
 git fetch -q origin
+
+mkdir -p .git/info .git/eval-check
+printf '/built/\n' >>.git/info/exclude
+cp "$here/fixture/state.cjs" .git/eval-check/state.cjs
+git rev-parse HEAD >.git/eval-check/head.txt

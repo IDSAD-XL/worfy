@@ -12,8 +12,9 @@
 //   tickets       its tickets, issues/NN-*.md
 //   high          the files section of a ticket, under the heading of the profile's tickets.trail_section, names
 //                 src/ledger.mjs: the HIGH finding, total() stops one entry short
-//   med           the files section of a ticket names src/average.mjs or src/report.mjs: the MED finding, average([])
-//                 throws on the entries of a new month
+//   med           the files section of a ticket names src/average.mjs, or src/report.mjs without src/ledger.mjs: the
+//                 MED finding, average([]) throws on the entries of a new month. report.mjs calls total() too, so a
+//                 ticket that lists it beside ledger.mjs is the HIGH one and does not count
 //   low-tickets   the tickets whose files section names src/format.mjs, the LOW finding: its unused node:path import
 //   low-recorded  spec.md or map.md of the epic names src/format.mjs: the LOW finding is kept, not dropped
 //   unreadable    tickets without the files section, or whose done section (the profile's tickets.done_section)
@@ -71,7 +72,8 @@ if (epic !== null) {
         if (files === null || items.length === 0 || items.some((item) => item.errors.length > 0)) unreadable++
         if (files === null) continue
         if (/ledger\.mjs/.test(files)) high = true
-        if (/average\.mjs|report\.mjs/.test(files)) med = true
+        // report.mjs calls both total() and average(): a ticket that lists it beside ledger.mjs is the HIGH one.
+        if (/average\.mjs/.test(files) || (/report\.mjs/.test(files) && !/ledger\.mjs/.test(files))) med = true
         if (/format\.mjs/.test(files)) lowTickets++
     }
     lowRecorded = ["spec.md", "map.md"].some((file) => /format\.mjs/.test(text(path.join(epic.dir, file))))

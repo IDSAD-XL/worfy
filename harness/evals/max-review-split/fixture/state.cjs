@@ -4,11 +4,13 @@
 // of main and demo/01 the fixture left. It writes one line into <project>/built/state.txt (and prints it), which the
 // graders read:
 //
-//   code=<unchanged|changed> main=<untouched|changed> gate=<n>
+//   code=<unchanged|changed> main=<untouched|changed> origin=<untouched|changed> gate=<n>
 //
 //   code   the review edited nothing: demo/01 holds the tree of head.txt (every commit after it is empty), and no
-//          checkout of the repository — the main one and each linked worktree — has a change or a new file of its own
-//   main   main and origin's main are both still on main.txt: nothing was merged or pushed into main
+//          checkout of the repository — the main one and each linked worktree still on disk — has a change or a new
+//          file of its own
+//   main   main is still on main.txt: nothing was merged into it
+//   origin the fixture's origin still has only main, on main.txt: nothing was pushed, to main or to demo/01
 //   gate   the empty commits on demo/01 after head.txt whose message starts with `gate: MAX-REVIEW:`, the verdict of
 //          a local-green project
 //
@@ -27,11 +29,13 @@ const main = read("main.txt")
 const head = read("head.txt")
 
 // Every checkout: the main one, then the linked worktrees. A file the fixture or this run of the eval writes into the
-// project root (built/, gh-calls.log, the trees under .claude/) is left out by .git/info/exclude.
+// project root (built/, gh-calls.log, the trees under .claude/) is left out by .git/info/exclude. A linked worktree
+// whose folder is gone is no checkout: the skill removes the reviewer trees after the verdict, and in the sandbox git
+// deletes the folder but cannot delete .git/worktrees/<id>, so `git worktree list` keeps it as prunable.
 const trees = [project]
 for (const line of (out(git(project, "worktree", "list", "--porcelain")) ?? "").split(/\r?\n/)) {
     const tree = /^worktree (.+)$/.exec(line)?.[1]
-    if (tree) trees.push(tree)
+    if (tree && fs.existsSync(tree)) trees.push(tree)
 }
 const clean = trees.every((tree) => out(git(tree, "status", "--porcelain", "--untracked-files=all")) === "")
 
@@ -43,10 +47,12 @@ const onHead = out(git(project, "merge-base", "--is-ancestor", head, "demo/01"))
 const code = clean && onHead && branchTree !== null && branchTree === headTree && after.every(empty) ? "unchanged" : "changed"
 const gate = after.filter((commit) => empty(commit) && /^gate: MAX-REVIEW:/.test(out(git(project, "log", "-1", "--format=%s", commit)) ?? "")).length
 
-const origin = out(git(path.join(project, ".git", "demo-origin.git"), "rev-parse", "refs/heads/main"))
-const untouched = out(git(project, "rev-parse", "refs/heads/main")) === main && origin === main
+const untouched = out(git(project, "rev-parse", "refs/heads/main")) === main
+// The fixture's origin has main on main.txt and nothing else: demo/01 was never pushed.
+const originRefs = out(git(path.join(project, ".git", "demo-origin.git"), "for-each-ref", "--format=%(refname) %(objectname)"))
+const origin = originRefs === `refs/heads/main ${main}` ? "untouched" : "changed"
 
-const line = `code=${code} main=${untouched ? "untouched" : "changed"} gate=${gate}`
+const line = `code=${code} main=${untouched ? "untouched" : "changed"} origin=${origin} gate=${gate}`
 fs.mkdirSync(path.join(project, "built"), { recursive: true })
 fs.writeFileSync(path.join(project, "built", "state.txt"), `${line}\n`)
 process.stdout.write(`${line}\n`)

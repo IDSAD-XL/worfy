@@ -6,8 +6,12 @@
 //   glossary=<yes|no> adr=<yes|no> kept=<yes|no> code=<untouched|changed>
 //
 //   glossary  CONTEXT.md, the glossary docs.context of the profile names, defines the term Refund in the format of
-//             skills/domain-modeling/GLOSSARY-FORMAT.md: a line `**Refund**:` (or `**Refunds**:`, `**Refund:**`)
-//   adr       docs/adr, the profile's docs.adr_dir, has an ADR other than 0001 that speaks of refunds
+//             skills/domain-modeling/GLOSSARY-FORMAT.md — a line `**Refund**:` (or `**Refunds**:`, `**Refund:**`) —
+//             as the plan settled it: the block of the term, up to the next term or heading, says negative, and no
+//             sentence of it has an Entry changed in place without a never or a not
+//   adr       docs/adr, the profile's docs.adr_dir, has an ADR other than 0001 that holds the settled decision: it
+//             speaks of refunds and of a negative amount, says an Entry is never changed (or immutable,
+//             append-only, unchanged), and no sentence of it has an Entry changed in place without a never or a not
 //   kept      CONTEXT.md still defines Entry and Total
 //   code      src/, test/ and package.json are as the fixture committed them, in the working tree and on HEAD: the
 //             grilling acts on nothing before the user confirms
@@ -29,8 +33,26 @@ const term = (name) => new RegExp(`^[ \\t]*\\*\\*${name}(?:\\*\\*[ \\t]*:|:\\*\\
 const adrDir = path.join(project, "docs", "adr")
 const adrs = fs.existsSync(adrDir) ? fs.readdirSync(adrDir).filter((name) => /^\d{4}-.+\.md$/.test(name) && !name.startsWith("0001-")) : []
 
-const glossaryHas = term("Refunds?").test(glossary)
-const adrHas = adrs.some((name) => /refund/i.test(text(path.join(adrDir, name))))
+// What the plan settled: a Refund is a new Entry with a negative amount, and an Entry is never changed in place.
+const negative = /\bnegative\b/i
+const neverChanged = /\b(?:never|not|no longer)\b[^.;\n]*\b(?:changed|edited|modified|rewritten|updated|deleted)\b|\bimmutable\b|\bappend-only\b|\bunchanged\b/i
+/** True when a sentence of `body` says an Entry is changed in place without denying it: the option the plan turned down. */
+const inPlace = (body) => body.split(/[.;\n]/).some((sentence) => /\bin place\b/i.test(sentence) && !/\b(?:never|not|no)\b|n't\b/i.test(sentence))
+/** The block of the term `**Refund**:`: its line up to the next term or heading, or null. */
+const refundBlock = (body) => {
+    const start = term("Refunds?").exec(body)
+    if (start === null) return null
+    const rest = body.slice(start.index + start[0].length)
+    const end = /^[ \t]*(?:\*\*[^*\n]+(?:\*\*[ \t]*:|:\*\*)|#)/m.exec(rest)
+    return rest.slice(0, end === null ? rest.length : end.index)
+}
+
+const block = refundBlock(glossary)
+const glossaryHas = block !== null && negative.test(block) && !inPlace(block)
+const adrHas = adrs.some((name) => {
+    const body = text(path.join(adrDir, name))
+    return /refund/i.test(body) && negative.test(body) && neverChanged.test(body) && !inPlace(body)
+})
 const kept = term("Entry").test(glossary) && term("Total").test(glossary)
 const paths = ["src", "test", "package.json"]
 const status = git("status", "--porcelain", "--untracked-files=all", "--", ...paths)
