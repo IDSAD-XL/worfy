@@ -114,9 +114,7 @@ USD по правилу владельца; каждый платный запу
 - `--dry-run`: `node scripts/eval-harness.mjs --changed origin/main --dry-run` — `harness/evals/lib/coverage.json ->
   connect-project-draft, diagnosing-bugs-median, owner-check-fail, research-local-source`, четыре вызова
   `main-<case>`, exit 0.
-- Платный отладочный прогон не делался (бриф: только dry-run); его запускает Orchestrator на кредитах, потолок
-  80 USD, и вписывает числа сюда. Пункт 2 до этого открыт.
-- `pnpm lint` — exit 0, `pnpm typecheck` — exit 0, `harness/bin/tests/plugin-neutral.test.sh` — exit 0 (путь CI
+- Платные отладочные прогоны — Orchestrator, кредиты, итог ниже.- `pnpm lint` — exit 0, `pnpm typecheck` — exit 0, `harness/bin/tests/plugin-neutral.test.sh` — exit 0 (путь CI
   workflow в fixture-е собран через переменную), gate fast — exit 0 на c2a9f2212.
 - Ревью, раунд 1 (REJECTED, PR #2468):
   - `owner-check-fail`: `fixture/state.cjs` читает пункт 2 парсером `bin/ticket` — `parseDoneSection` из
@@ -145,4 +143,9 @@ USD по правилу владельца; каждый платный запу
   worktree пишут под `.git/worktrees/<id>/` и в sandbox не проходят — grader-ы читают файлы worktree, без commit.
   Test: `.git/config.lock` занят, `.git/worktrees` и папка worktree только для чтения (не на Windows и не под root);
   fetch из main проходит, новый `worktree add`, pull и commit — нет, блок записи даёт `evidence=1 where=worktree`.
-  Платный run после этой правки не делался.
+  Платный run на 114aff11a (Orchestrator, `--case owner-check-fail`): 2 из 2, оценка 1,00, 0,41 USD.
+- Платные прогоны Ticket-а (кредиты, `claude-sonnet-5-5`, judge `claude-opus-5-5`): `--changed origin/main
+  --max-cost-usd 80` на a103f6550 — 1,35 USD; отладка owner-check-fail — 0,25 + 0,23 + 0,24 USD на a103f6550 и
+  77d36ac09, 0,41 USD на 114aff11a. Сумма Ticket-а — 2,48 USD против потолка 80 USD. Итог по case-ам:
+  research-local-source 1,00 (2 из 2), connect-project-draft 0,95 (1 из 2), diagnosing-bugs-median 0,83 (1 из 2),
+  owner-check-fail 1,00 (2 из 2, после правки). Ключей API в логах — 0.
