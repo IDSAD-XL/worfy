@@ -60,6 +60,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения �
       максимум кадра.
 - [ ] Budget кадра ≤ 16 ms проверяется; без файла в `test/perf/known/` кадр > 16 ms (или > 200 ms, если так решил
       замер шума) делает test красным.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 · mac - · 3773081a9852734ab9e04400fcf52b620874b7e4
 - [ ] Замер шума на runner-е macOS сделан (5 прогонов пустого Canvas); решение и числа — в «Итог».
 - [ ] Числа кадров на сегодняшнем коде — в «Итог»: baseline для Ticket-а 06.
 - [ ] Файл `test/perf/known/06-frames-streaming.ts` хранит измеренные максимум и p99 кадра; test красный, только если
@@ -70,6 +71,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения �
       запишет ему 0 s на Windows; причина — в «Итог».
 - [ ] Локальная команда из `package.json` проверяет кадр ≤ 16 ms и завершается сама.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 3773081a9852734ab9e04400fcf52b620874b7e4
 
 ## Итог
 
