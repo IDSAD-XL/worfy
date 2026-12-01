@@ -9,9 +9,6 @@
           "path": "lib/response.js"
         },
         {
-          "word": "sendFile"
-        },
-        {
           "word": "sendfile"
         },
         {
@@ -22,6 +19,9 @@
         },
         {
           "word": "ECONNABORTED"
+        },
+        {
+          "word": "onaborted"
         }
       ],
       "need": 5

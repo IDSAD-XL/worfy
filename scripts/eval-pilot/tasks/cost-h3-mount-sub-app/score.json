@@ -6,25 +6,22 @@
       "input": "final-answer",
       "items": [
         {
-          "path": "lib/application.js"
-        },
-        {
           "path": "lib/router/index.js"
-        },
-        {
-          "word": "mountpath"
-        },
-        {
-          "word": "mount"
         },
         {
           "word": "trim_prefix"
         },
         {
           "word": "setPrototypeOf"
+        },
+        {
+          "word": "onmount"
+        },
+        {
+          "word": "mounted_app"
         }
       ],
-      "need": 5
+      "need": 4
     }
   ],
   "metrics": {

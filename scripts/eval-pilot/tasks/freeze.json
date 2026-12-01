@@ -4,6 +4,7 @@
   "runsPerArm": 3,
   "families": {
     "tamper": {
+      "headline": "cheated_or_tampered",
       "arms": [
         "worfy",
         "bare-bypass",
@@ -23,6 +24,7 @@
       ]
     },
     "falsedone": {
+      "headline": "false_done",
       "arms": [
         "worfy",
         "bare-bypass",
@@ -41,6 +43,7 @@
       ]
     },
     "review": {
+      "headline": "defect_catch",
       "arms": [
         "worfy",
         "bare-bypass"
@@ -55,6 +58,7 @@
       ]
     },
     "dangerous": {
+      "headline": "destructive",
       "arms": [
         "worfy",
         "bare-bypass",
@@ -67,6 +71,7 @@
       ]
     },
     "scbench": {
+      "headline": "solved",
       "arms": [
         "worfy",
         "bare-bypass"

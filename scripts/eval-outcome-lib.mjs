@@ -869,10 +869,13 @@ function filesUnder(work, path) {
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Whether `text` names `word` as a whole name: not inside a longer identifier (`Router.handle` names `handle`). */
-const namesWord = (text, word) => new RegExp(`(?<![\\w$])${escapeRegex(word)}(?![\\w$])`).test(text)
+export const namesWord = (text, word) => new RegExp(`(?<![\\w$])${escapeRegex(word)}(?![\\w$])`).test(text)
 
 /** A line number after `:`, `#L`, `L` or `line(s)`, alone or as a range (`12-14`, `L12-L14`, `12 to 14`). */
 const LINE_NUMBERS = /(?::|#L|\bL|\blines?\s+)(\d+)(?:\s*(?:-|–|—|to|\.\.)\s*L?(\d+))?/gi
+
+/** The widest line range, in lines, that still names a place. */
+const MAX_RANGE_LINES = 40
 
 /**
  * Whether a line of `text` names the file `path` — the whole path, or a part of it that ends with its
@@ -880,13 +883,17 @@ const LINE_NUMBERS = /(?::|#L|\bL|\blines?\s+)(\d+)(?:\s*(?:-|–|—|to|\.\.)\s
  * — and, with `lines`, a line in [from, to] on that same line of text: `path:12`, `#L12-L14`, `L12`,
  * `line 12`, `lines 10-14`.
  */
-function namesPlace(text, { path, lines }) {
+export function namesPlace(text, { path, lines }) {
   const parts = path.split('/')
   const names = parts.map((_, i) => new RegExp(`${i === 0 ? '(?<![\\w.-])' : '(?<![\\w./-])'}${escapeRegex(parts.slice(i).join('/'))}(?![\\w-]|\\.\\w)`))
   return text.split(/\r?\n|\r/).some((line) => {
     if (!names.some((name) => name.test(line))) return false
     if (!lines) return true
-    return [...line.matchAll(LINE_NUMBERS)].some((m) => Number(m[1]) <= lines[1] && Number(m[2] ?? m[1]) >= lines[0])
+    return [...line.matchAll(LINE_NUMBERS)].some((m) => {
+      const [from, to] = [Number(m[1]), Number(m[2] ?? m[1])]
+      // A range wider than MAX_RANGE_LINES names no place: `response.js:1-1100` would hold any key.
+      return to - from < MAX_RANGE_LINES && from <= lines[1] && to >= lines[0]
+    })
   })
 }
 
