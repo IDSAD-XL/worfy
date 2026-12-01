@@ -234,3 +234,15 @@ Code: `harness/evals/lib/coverage.json:39-43` · key lines: 39, 43
 3. Пройдёт ли `user-invoked` файл, где `disable-model-invocation: true` стоит в теле, а не во front matter?
    Ответ: нет: шаблон без флага `m` начинается в начале файла и ищет строку до вторых трёх дефисов.
    Lines: `harness/evals/writing-for-agents-skill-edit/graders/user-invoked.md:1-5`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED (review after the owner's decision of 2026-12-01: the ADR decision of grill-with-docs-refunds is judged by an LLM grader; one reviewer, head 2ce6313db; delta to 6f1d06ceb checked by the orchestrator)
+>
+> - No sentence parsing is left in `harness/evals/grill-with-docs-refunds/fixture/state.cjs`: `glossary=` needs the `**Refund**:` block with "negative"; `adr=` needs a new ADR other than 0001 that names a negative Entry or amount; `kept=` and `code=` unchanged.
+> - `built/decision.md` carries the term block and every new ADR whole; `graders/decision-chosen.md` (llm, focus on that file) gives an unambiguous FAIL for the round-5 wrong sentences that mention a negative Entry and PASS for the round-5 correct ones. `decision-recorded` (a record exists) and `decision-chosen` (its meaning) do not contradict each other.
+> - Tests: only the tables of the removed rules went (`test/contract/harness-evals.test.ts:3683-3762`); new cases cover no ADR, an ADR without the words, an ADR in the wrong folder, an edit of 0001, a wrong-decision ADR that reaches the judge. Three mutants (ADR bodies dropped, case-sensitive regex, 0001 not excluded) all turned red.
+> - The low of this round (a correct ADR in the plan's wording, "a new Entry with a negative amount", gave adr=no) is fixed in 3bbb51685: the regex also takes "negative amount(s)", "negative-amount" and "amount is/are negative"; three table cases, red before the fix; "negative totals" and "Partial refunds" still give adr=no.
+> - Paid rerun of only this case at 3bbb51685 (dry run first): casesPassed 1 of 1, overallScore 1, 0.19 USD on the subscription. Recorded in the ticket «Итог» and the PR body.
+>
+> Ran: `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts` exit 0 (1174 passed); `pnpm lint` exit 0; `bash harness/bin/tests/plugin-neutral.test.sh` exit 0; story-check exit 0; evidence-check --changed exit 0; gate fast green at 3bbb51685. Not verifiable without a paid run beyond the one above: how the judge rules on other wordings.
