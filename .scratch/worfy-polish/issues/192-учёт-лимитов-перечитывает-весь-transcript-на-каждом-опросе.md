@@ -82,12 +82,13 @@ Source: жалоба владельца 2026-12-01: после сегодняш�
       `src/main/ipc/ledger` и chip-ов лимитов зелёные; `pnpm typecheck`, `pnpm lint` — exit 0; gate fast зелёный;
       `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46621043305/job/142558392210 · ci - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
-- [ ] (руками) Сделай: на Mac после обновления Stable открой проект с открытой Session Orchestrator (длинный
+- [x] (вручную) Сделай: на Mac после обновления Stable открой проект с открытой Session Orchestrator (длинный
       transcript, сотни Subagent-ов), подожди 5 минут в фокусе окна, покликай по холсту и попечатай в поле ввода →
       Должно быть: ни клик, ни ввод не дают крутящегося курсора; Activity Monitor не показывает главный процесс worfy
       на 90% CPU дольше нескольких секунд.
   - needs: mac stable
   - evidence: review pass · PR #2477 · - - · 603f8e186f20834a7cdc42d9c0dc066c9aa0fd9a
+  - evidence: owner-check pass · 2026-12-01: Обновил, вроде бы не подвисает · mac stable · 3526fb7cc0dd57672089e90d700eef0a29dee391
 
 ## Итог
 
