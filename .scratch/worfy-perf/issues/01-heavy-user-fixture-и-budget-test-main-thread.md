@@ -82,20 +82,28 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
 
 - [ ] Генератор пишет heavy-user fixture во временную папку: transcript ~142 MB, ~1700 файлов Subagent-ов, ~30
       Project-ов, ~500 Ticket-ов, живой стриминг; unit test на размеры и на один seed — те же файлы.
+  - evidence: test-run pass · `pnpm test -- test/unit/heavy-user-fixture.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] Каждый сценарий из «Что строить», пункт 3, есть в budget test-е и печатает p99 и максимум блока main thread.
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] Budget test: сценарий без файла в `test/perf/known/` краснеет на блоке > 200 ms (и на p99 > 50 ms, если CI его
       проверяет); test измерителя на искусственном блоке 300 ms это показывает.
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] Ratchet: для сценария с файлом в `test/perf/known/` test красный, только если максимум или p99 выросли выше
       сохранённых больше чем на 20 % или 20 ms (что больше); упавшее число и число ниже budget-а дают сообщение, а не
       красный. Unit test-ы на все три случая.
+  - evidence: test-run pass · `pnpm test -- test/contract/main-thread-budget.test.ts` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] Замер шума CI сделан (5 прогонов пустого сценария на runner-е Linux); решение «CI проверяет 50 ms и 200 ms» или
       «CI проверяет 200 ms, 50 ms — локально» и числа записаны в «Итог».
 - [ ] Числа всех сценариев на сегодняшнем коде — в «Итог»: это baseline Epic-а. Список файлов `test/perf/known/` с
       номерами Ticket-ов — там же.
+  - evidence: commit pass · worfy-perf/01: heavy-user fixture and the main-thread budget test · - - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] Локальная команда из `package.json` проверяет полный budget (p99 ≤ 50 ms, ни одного блока > 200 ms) и завершается
       сама, без watch.
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] Test проверяет, что в репозиторий fixture-Project-а и в папку Claude test-а ничего не записано.
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 
 ## Итог
 
@@ -146,4 +154,6 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
   flight-recorder.
 - **Проверено:** `pnpm test:perf` exit 0 (21 test, 28 s, при load average около 17); unit test генератора и обычный
   прогон файла budget-а — exit 0. Mutation: запись файла в Project fixture в сценарии делает test ADR 0005 красным
-  (`repos/project-03/mutant.txt`).
+  (`repos/project-03/mutant.txt`). Пять мутантов `budget.ts` (без вычитания разрешения, `min` вместо `max` в запасе,
+  обратное отношение скоростей, `<` вместо `<=` в правиле шума, `>=` вместо `>` в budget-е) — каждый красный. Gate
+  fast на 0c4fba615 — green; `pnpm test:perf` на нём — exit 0, 22 test-а.
