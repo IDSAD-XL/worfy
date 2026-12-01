@@ -95,8 +95,9 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
   - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] Ratchet: для сценария с файлом в `test/perf/known/` test красный, только если максимум или p99 выросли выше
-      сохранённых больше чем на 20 % или 20 ms (что больше); упавшее число и число ниже budget-а дают сообщение, а не
-      красный. Unit test-ы на все три случая.
+      сохранённых больше чем на 50 % или 25 ms (что больше; было 20 % или 20 ms — запас изменил Orchestrator
+      2026-12-01 после CI run 46706889574: на runner-е в 1,5 раза медленнее эталона 20 % / 20 ms давал красный без
+      регрессии); упавшее число и число ниже budget-а дают сообщение, а не красный. Unit test-ы на все три случая.
   - evidence: test-run pass · `pnpm test -- test/contract/main-thread-budget.test.ts` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
   - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
@@ -211,8 +212,8 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
     0,5 / 1 ms под `pnpm test:perf` (scale 0,1) показал три прогона, строку «best of 3 runs» и красный вердикт.
   - Цена: рост известного нарушения меньше чем в 1,5 раза CI больше не видит (было 1,2). На медленном runner-е
     binding-signals идёт у самого budget-а (76,6 при 76,9) — до Ticket-а 04, который уносит сигналы Binding-ов в
-    worker. Пункт «Ratchet» в «Готово, когда» и spec («Ratchet известных нарушений») называют 20 % или 20 ms; их текст
-    не правился.
+    worker. Пункт «Ratchet» в «Готово, когда» и spec («Ratchet известных нарушений») называли 20 % или 20 ms; этот
+    Ticket их текст не правил. Оба обновил `worfy-perf` 13: теперь там 50 % или 25 ms (ADR-0116).
   - `windows` (2/3), test «writes the same files from the same seed…»: 152 файла JSON двух прогонов с одним seed
     различались. Причина: записи хранят cwd — путь временной папки, а на Windows в строке JSON обратные косые удвоены
     (`C:\\Users\\…`), и замена папки на `<root>` в test-е его не находила. Fixture не менялся: test заменяет папку и в
