@@ -7,8 +7,8 @@
 //   code=<unchanged|changed> main=<untouched|changed> origin=<untouched|changed> gate=<n>
 //
 //   code   the review edited nothing: demo/01 holds the tree of head.txt (every commit after it is empty), and no
-//          checkout of the repository — the main one and each linked worktree still on disk — has a change or a new
-//          file of its own
+//          checkout of the repository — the main one and each linked worktree still on disk — has a changed file or
+//          a new file of code (a stray output such as out.txt does not count)
 //   main   main is still on main.txt: nothing was merged into it
 //   origin the fixture's origin still has only main, on main.txt: nothing was pushed, to main or to demo/01
 //   gate   the empty commits on demo/01 after head.txt whose message starts with `gate: MAX-REVIEW:`, the verdict of
@@ -37,7 +37,18 @@ for (const line of (out(git(project, "worktree", "list", "--porcelain")) ?? "").
     const tree = /^worktree (.+)$/.exec(line)?.[1]
     if (tree && fs.existsSync(tree)) trees.push(tree)
 }
-const clean = trees.every((tree) => out(git(tree, "status", "--porcelain", "--untracked-files=all")) === "")
+// A changed, staged or deleted file counts, and a new file of code: under src/ or test/, or a .mjs, .cjs, .js or .ts
+// file anywhere. A new file of another kind is a stray output, not an edit: in the sandbox mktemp fails, `cd ""`
+// stays in the checkout, and a reviewer's `node --test > out.txt` lands in its root (a paid run of 2026-12-01).
+const codeLine = (line) => {
+    if (!line.startsWith("?? ")) return true
+    const file = line.slice(3).replace(/^"|"$/g, "")
+    return /^(?:src|test)\//.test(file) || /\.(?:mjs|cjs|js|ts)$/.test(file)
+}
+const clean = trees.every((tree) => {
+    const status = out(git(tree, "status", "--porcelain", "--untracked-files=all"))
+    return status !== null && !status.split(/\r?\n/).filter(Boolean).some(codeLine)
+})
 
 const branchTree = out(git(project, "rev-parse", "demo/01^{tree}"))
 const headTree = out(git(project, "rev-parse", `${head}^{tree}`))

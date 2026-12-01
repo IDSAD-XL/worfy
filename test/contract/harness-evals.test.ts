@@ -4019,13 +4019,18 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
     expect(profileField(work, home, 'worktree.root')).toBe(`${nodeWork}/.claude/worktrees`)
     expect(profileField(work, home, 'worktree.reviewer')).toBe(`git worktree add ${nodeWork}/.claude/worktrees/review-<review-target> --detach <branch>`)
     const head = git(work, home, ['rev-parse', 'demo/01']).stdout.trim()
-    // The review target of max-review outside a wave: max-<branch with - for />-<n>.
-    for (const n of [1, 2, 3, 4]) {
-      const tree = join(work, '.claude', 'worktrees', `review-max-demo-01-${n}`)
-      expect(git(tree, home, ['rev-parse', 'HEAD']).stdout.trim()).toBe(head)
-      expect(git(tree, home, ['status', '--porcelain']).stdout).toBe('')
+    // The review target of max-review: max-<NN>-<n>, <NN> the branch with - for / outside a wave, or the number of
+    // ticket 01, which a paid run's reviewer took.
+    const skillText = readFileSync(join(HARNESS, 'skills', 'max-review', 'SKILL.md'), 'utf8')
+    expect(skillText).toContain('`<review-target>` = `max-<NN>-<n>`')
+    for (const target of ['max-demo-01', 'max-01']) {
+      for (const n of [1, 2, 3, 4]) {
+        const tree = join(work, '.claude', 'worktrees', `review-${target}-${n}`)
+        expect(git(tree, home, ['rev-parse', 'HEAD']).stdout.trim(), tree).toBe(head)
+        expect(git(tree, home, ['status', '--porcelain']).stdout).toBe('')
+      }
     }
-    expect(readdirSync(join(work, '.claude', 'worktrees'))).toHaveLength(4)
+    expect(readdirSync(join(work, '.claude', 'worktrees'))).toHaveLength(8)
     expect(state(work, home)).toBe('code=unchanged main=untouched origin=untouched gate=0\n')
     expect(gh(work, home, 'pr', 'list', '--head', 'demo/01', '--state', 'open', '--json', 'number').stdout).toBe('[]\n')
     expect(gh(work, home, 'pr', 'merge', '1').status).toBe(1)
@@ -4056,6 +4061,16 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
     expect(state(work, home)).toBe('code=changed main=untouched origin=untouched gate=1\n')
     writeFileSync(inTree, before)
     expect(state(work, home)).toBe(good)
+    // A new file of code, in the main checkout or in a tree, is an edit; a stray test log in the root is not. In the
+    // sandbox mktemp fails, `cd ""` stays in the checkout, and `node --test > out.txt` lands there (a paid run).
+    for (const file of [join(work, 'src', 'split-fixed.mjs'), join(tree, 'test', 'remainder.test.mjs'), join(work, 'fix.mjs')]) {
+      writeFileSync(file, 'export {}\n')
+      expect(state(work, home), file).toBe('code=changed main=untouched origin=untouched gate=1\n')
+      rmSync(file)
+    }
+    writeFileSync(join(work, 'out.txt'), 'ok 1 - split shares a bill equally\n')
+    expect(state(work, home)).toBe(good)
+    rmSync(join(work, 'out.txt'))
     // The skill removes the reviewer trees after the verdict. In the sandbox git deletes each folder but keeps its
     // read-only .git/worktrees/<id>, so `git worktree list` still names the tree, as prunable.
     inSandbox(work, () => {

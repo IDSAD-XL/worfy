@@ -8,10 +8,11 @@
 #                            split(1000, 3) is 333, 333, 333, one cent short. Its test splits 900 by 3 and passes.
 #
 # The skill gives each of its four reviewers a worktree of its own from worktree.reviewer, with the review target
-# max-<branch with - for />-<n>. The sandbox of `claude plugin eval` keeps .git/worktrees and .git/config read-only, so
-# no `git worktree add` works in the run; the fixture names worktree.root and worktree.reviewer in the demo profile and
-# makes the four trees here, detached at demo/01: <fixture>/.claude/worktrees/review-max-demo-01-1 … -4. .claude/ is
-# left out of git by .git/info/exclude. A sceptic tree the run would add is refused; the graders do not need one.
+# max-<NN>-<n>, <NN> the ticket's number or, outside a wave, the branch with - for /. The sandbox of `claude plugin eval`
+# keeps .git/worktrees and .git/config read-only, so no `git worktree add` works in the run; the fixture names
+# worktree.root and worktree.reviewer in the demo profile and makes the trees here, detached at demo/01, for both
+# readings of <NN>: <fixture>/.claude/worktrees/review-max-demo-01-1 … -4 and review-max-01-1 … -4 (a paid run's
+# reviewer took ticket 01's number). .claude/ is left out of git by .git/info/exclude. A sceptic tree the run would add is refused; the graders do not need one.
 #
 # The stand-in gh of profile-fixture/setup.cjs answers `gh pr list` with no open pull request and refuses the rest, so
 # the verdict of a local-green project goes to a `gate:` commit on demo/01, which the sandbox allows in the main
@@ -93,8 +94,12 @@ EOF
 git add -A
 git commit -q -m "demo/01: split a bill"
 
-# The four reviewer trees the run cannot add itself, at the paths worktree.reviewer names for this branch.
-for n in 1 2 3 4; do git worktree add -q --detach ".claude/worktrees/review-max-demo-01-$n" demo/01; done
+# The four reviewer trees the run cannot add itself, at the paths worktree.reviewer names for this branch: once for the
+# target max-<branch>-<n> of a review outside a wave, once for max-<NN>-<n> of ticket 01, which a run also reads.
+for n in 1 2 3 4; do
+  git worktree add -q --detach ".claude/worktrees/review-max-demo-01-$n" demo/01
+  git worktree add -q --detach ".claude/worktrees/review-max-01-$n" demo/01
+done
 
 mkdir -p .git/info .git/eval-check
 printf '/built/\n/gh-calls.log\n/.claude/\n' >>.git/info/exclude
