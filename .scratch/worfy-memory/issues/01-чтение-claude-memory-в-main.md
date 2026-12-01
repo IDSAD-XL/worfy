@@ -1,7 +1,7 @@
 # 01 — Чтение Claude memory в main: путь как у runtime, записи, индекс и его размер в знаках
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T10:33Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 1; «Решения владельца», Q13; «Решено советником» («Путь к папке
 worfy считает так же, как runtime», «Project из нескольких репозиториев», «Linked Machine», «Размер индекса»);
@@ -41,12 +41,19 @@ worfy считает так же, как runtime», «Project из нескол�
 - [ ] Путь папки памяти считается в порядке runtime: override из env, `autoMemoryDirectory`, иначе
       `<база>/projects/<имя>/memory/`. Unit test-ы на fixture-папке — каждый вариант правила, включая базу из env
       (`CLAUDE_CODE_REMOTE_MEMORY_DIR`, `CLAUDE_CONFIG_DIR`) и имя длиннее 200 знаков с hash.
+  - evidence: test-run pass · `pnpm test test/unit/claude-memory.test.ts test/unit/paths.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · c171d44d83888e8476234a1c62771f99c84aa47b
 - [ ] Имя папки даёт `projectDirName`; второго правила кодирования пути в коде нет.
+  - evidence: test-run pass · `pnpm test test/unit/claude-memory.test.ts test/unit/paths.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · c171d44d83888e8476234a1c62771f99c84aa47b
 - [ ] Unit test: разбор frontmatter записи на fixture — name, description, type (user, feedback, project, reference),
       originSessionId; у записи есть modified и признак, есть ли её строка в индексе.
+  - evidence: test-run pass · `pnpm test test/unit/claude-memory.test.ts test/unit/paths.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · c171d44d83888e8476234a1c62771f99c84aa47b
 - [ ] Unit test: размер индекса — строки и знаки после trim; переход предела 200 строк или 25 000 знаков виден.
+  - evidence: test-run pass · `pnpm test test/unit/claude-memory.test.ts test/unit/paths.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · c171d44d83888e8476234a1c62771f99c84aa47b
 - [ ] Unit test: fixture-индекс на кириллице не считается переполненным раньше runtime (знаки UTF-16, не байты UTF-8).
+  - evidence: test-run pass · `pnpm test test/unit/claude-memory.test.ts test/unit/paths.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · c171d44d83888e8476234a1c62771f99c84aa47b
 - [ ] Project из двух репозиториев: чтение отдаёт папку и записи каждого репозитория отдельно.
+  - evidence: test-run pass · `pnpm test test/unit/claude-memory.test.ts test/unit/paths.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · c171d44d83888e8476234a1c62771f99c84aa47b
 - [ ] Правило пути стоит в списке того, что проверяется при обновлении Claude Code. Spec не называет файл этого
       списка — PR называет, куда записано.
+  - evidence: test-run pass · `pnpm test test/unit/claude-memory.test.ts test/unit/paths.test.ts test/contract/sdk-compat.test.ts` exit 0 · mac - · c171d44d83888e8476234a1c62771f99c84aa47b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.

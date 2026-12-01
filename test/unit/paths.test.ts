@@ -1,7 +1,7 @@
 import { homedir } from 'node:os'
 import { join, resolve, win32 } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { claudeHome, dataRoot, harnessHome, setBuildKind } from '../../src/main/storage/paths'
+import { claudeConfigDir, claudeHome, dataRoot, harnessHome, setBuildKind } from '../../src/main/storage/paths'
 
 describe('storage paths', () => {
   it('uses WORFY_DATA_DIR as the data root when it is set', () => {
@@ -34,6 +34,23 @@ describe('storage paths', () => {
 
   it('resolves a relative WORFY_CLAUDE_HOME to an absolute path', () => {
     expect(claudeHome({ WORFY_CLAUDE_HOME: 'rel/claude' })).toBe(join(process.cwd(), 'rel', 'claude'))
+  })
+})
+
+describe('Claude Code config folder (worfy-memory ticket 01)', () => {
+  it('is CLAUDE_CONFIG_DIR when set, else <home>/.claude', () => {
+    expect(claudeConfigDir({ CLAUDE_CONFIG_DIR: '/tmp/claude-config' }, 'darwin', '/Users/owner')).toBe('/tmp/claude-config')
+    expect(claudeConfigDir({}, 'darwin', '/Users/owner')).toBe('/Users/owner/.claude')
+    expect(claudeConfigDir({ CLAUDE_CONFIG_DIR: '' }, 'darwin', '/Users/owner')).toBe('/Users/owner/.claude')
+  })
+
+  it('lets WORFY_CLAUDE_HOME win, so a test never reaches a configuration folder of the shell', () => {
+    expect(claudeConfigDir({ WORFY_CLAUDE_HOME: '/tmp/fixture', CLAUDE_CONFIG_DIR: '/tmp/claude-config' }, 'darwin', '/Users/owner')).toBe('/tmp/fixture')
+  })
+
+  it('uses the Windows path rules on win32', () => {
+    expect(claudeConfigDir({}, 'win32', 'C:\\Users\\owner')).toBe('C:\\Users\\owner\\.claude')
+    expect(claudeConfigDir({ CLAUDE_CONFIG_DIR: 'D:\\claude' }, 'win32', 'C:\\Users\\owner')).toBe('D:\\claude')
   })
 })
 

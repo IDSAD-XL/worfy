@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import { join, resolve, win32 } from 'node:path'
+import { join, posix, resolve, win32 } from 'node:path'
 import { isWindowsAbsolutePath } from '../../shared/paths'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -50,6 +50,19 @@ export function dataRoot(env: Env = process.env, kind: BuildKind = currentBuildK
 export function claudeHome(env: Env = process.env): string {
   const override = env.WORFY_CLAUDE_HOME
   return override ? resolve(override) : join(homedir(), '.claude')
+}
+
+/**
+ * The folder Claude Code started with `env` keeps its configuration in: CLAUDE_CONFIG_DIR when set, else
+ * `<home>/.claude` (the runtime's config home; worfy-memory ticket 01). WORFY_CLAUDE_HOME still wins, so a test or
+ * e2e run with a temporary Claude home never reaches a real configuration folder named in the shell's environment.
+ * `platform` picks the path rules, so the Windows form is computed on any host.
+ */
+export function claudeConfigDir(env: Env = process.env, platform: NodeJS.Platform = process.platform, home: string = homedir()): string {
+  const path = platform === 'win32' ? win32 : posix
+  if (env.WORFY_CLAUDE_HOME) return path.resolve(env.WORFY_CLAUDE_HOME)
+  if (env.CLAUDE_CONFIG_DIR) return path.resolve(env.CLAUDE_CONFIG_DIR)
+  return path.join(home, '.claude')
 }
 
 /**
