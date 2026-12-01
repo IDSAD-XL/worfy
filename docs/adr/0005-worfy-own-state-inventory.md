@@ -151,3 +151,12 @@ worfy ничего не пишет в репозитории Project-ов — н
     файлы (`docs/features/storage-and-diagnostics.md`, `docs/features/flight-recorder.md`).
   - `<WORFY_DATA_DIR>/harness-claude.json` — итог contract set-а Harness на Claude Code для строк Health, последние 12
     пар версии Claude Code и версии Harness (`src/main/first-run/harness-claude.ts`); Run again меняет только его.
+- 2026-12-01 — `worfy-polish` Ticket 193 (зависание главного процесса 2026-12-01, ADR-0092 Amendment того же дня): одно
+  место состояния в `WORFY_DATA_DIR`.
+  - `<WORFY_DATA_DIR>/usage-index/` — индекс transcript-ов учёта лимитов и Work track
+    (`src/main/usage/transcript-index/store.ts`): `files/<hash пути>.json`, по файлу на файл transcript-а из
+    `<Claude home>/projects/` — где остановилось чтение (смещение, `dev:ino` строкой, hash первых 4 KB) и сжатые записи
+    разбора (время, id, числа токенов, без текста); `set-aside/` — сохранённые файлы, которые не разобрались или другой
+    версии. Пишет Worker индекса атомарно (временный файл и rename) после затишья 5 с, не реже раза в 2 минуты и при
+    выходе. Правило хранения: файл transcript-а, последний раз записанный больше 35 дней назад, выпадает; удалить папку
+    можно в любой момент — следующее чтение разберёт transcript-ы заново. В `~/.claude` индекс ничего не пишет.

@@ -197,9 +197,12 @@ read-only access is enough.
 **A view, not a store.** Work track is computed from the sources each time it is read. worfy writes no index of work
 and copies nothing for later ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md),
 [ADR-0005](../adr/0005-worfy-own-state-inventory.md), [ADR-0092](../adr/0092-run-history.md)). Only the readers' own
-memory caches outlive a read: the parse of each transcript file, by its path, modification time and size, for the life
-of the app; the answer of GitHub for a minute. A transcript file that only grew is read on from where the last read
-stopped, and its kept parse takes the new lines; one replaced or cut shorter is parsed again from its start.
+caches outlive a read: the parse of each transcript file, by its path, modification time and size; the answer of GitHub
+for a minute. The Claude Code transcripts are read by the transcript index of the Limits ledger
+([Limits ledger](limits-ledger.md)), in a worker thread of its own: it hears of changed files by a watch of the file
+system, reads only those, and keeps its parses in `<WORFY_DATA_DIR>/usage-index/` across starts (the Amendments of
+ADR-0005 and ADR-0092 of 2026-12-01). A transcript file that only grew is read on from where the last read stopped, and
+its kept parse takes the new lines; one replaced, cut shorter or written anew in place is parsed again from its start.
 
 **The sources.**
 

@@ -27,13 +27,17 @@
 // Codex weighs nothing in this Epic. How many files of the other folders could not be read goes with it (`unreadable`):
 // W counts none of them.
 //
-// Nothing is written anywhere (ADR-0005, ADR-0092): limits.json and usage.json are read with no set-aside of a file
-// that does not parse, which is the owners' (LimitsTracker, AssistantUsageLedger) to do.
+// The service writes nothing: limits.json and usage.json are read with no set-aside of a file that does not parse,
+// which is the owners' (LimitsTracker, AssistantUsageLedger) to do. The transcript index it reads through (`index`)
+// keeps its own state in `<WORFY_DATA_DIR>/usage-index/` (ADR-0005 and ADR-0092, the Amendments of 2026-12-01).
 //
-// The cost of a read (worfy-polish ticket 192): the renderer asks every two minutes, and a read went over gigabytes of
-// transcripts. A read of a scope while the same one goes on waits for it and gets its answer; the readers read a file
-// that only grew on from where they stopped (TranscriptCache.grow), and a live Run's transcripts are tailed as the
-// Flight Recorder tails them (TailLines of src/main/flight-recorder/service.ts).
+// The cost of a read (worfy-polish tickets 192 and 193): the renderer asks every two minutes, and a read went over
+// gigabytes of transcripts in the main process. A read of a scope while the same one goes on waits for it and gets its
+// answer. In the app the Project's transcripts and the other folders are read by the transcript index in its worker
+// thread (src/main/usage/transcript-index/): it hears of changed files by events, reads only their new bytes, and keeps
+// its parses on disk across starts. A live Run's transcripts are tailed here as the Flight Recorder tails them (TailLines
+// of src/main/flight-recorder/service.ts), and what the tail kept is let go when the Run stops, when its read fails, or
+// when a period read does not reach it.
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { limitsStateSchema, claudeWindowMinutes, type LimitsState } from '../../shared/agent/limits'
