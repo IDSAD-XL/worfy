@@ -61,6 +61,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 7; «Решения �
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts -t "worfy-perf 07"` exit 0 · mac - · 69c7e1b74
 - [ ] Contract test: одно обновление stages с 5 ref-ами worktree запускает один процесс `epic-status`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-stages.test.ts -t "worfy-perf 07"` exit 0 · mac - · 69c7e1b74
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts test/contract/workflow-stages.test.ts` exit 0 · mac - · 0e8fe4ec1
 - [ ] Если правился `harness/bin/epic-status`: test на несколько `--ref`, и вызов с одним `--ref` отвечает как раньше.
   - evidence: test-run pass · `bash harness/bin/tests/epic-status.test.sh` exit 0 · mac - · 69c7e1b74
 - [ ] Сценарий «reader Ticket-ов и stages» budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms;
@@ -81,7 +82,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 7; «Решения �
   `--ref`. Один `--ref` печатает то же, что раньше: прежние case-ы `harness/bin/tests/epic-status.test.sh` не менялись.
 - **Reader.** `EpicStatusRunner` получил необязательный `refs(cwd, refs)`. `readBranches` при двух и больше устаревших
   ветках спрашивает их одним запуском. Скрипт до этого тикета берёт последний `--ref` и печатает один объект без
-  `refs` — тогда ветки читаются по одной, как раньше. Упавший запуск помечает упавшей каждую свою ветку.
+  `refs` — тогда ветки читаются по одной, как раньше. Запуск с несколькими ref-ами, упавший целиком (скрипт упал на
+  одной ветке, `git cat-file`, timeout), тоже переходит на чтение по одной: каждая ветка получает свою ошибку и своё
+  время повтора (ревью PR #2500, раунд 1; test «only the branch that crashes the script fails» сначала был красным).
 - **Кэш разбора Ticket-а** — `TicketCache` в `reader.ts`, ключ — путь, mtime и размер; хранит files трейла, manual
   checks, Evidence и version. Каждое чтение Tickets root оставляет в кэше только файлы, которые видело: удалённый
   Ticket уходит вместе с этим чтением. Смена заголовков Profile-а сбрасывает root. Ticket-ы, прочитанные из git-объектов

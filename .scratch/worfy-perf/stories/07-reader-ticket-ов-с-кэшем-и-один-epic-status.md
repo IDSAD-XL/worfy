@@ -66,10 +66,10 @@ Code: `src/main/workflow/reader.ts:200-211` · key lines: 201, 204, 206
 
 ## 4. Один запуск на все устаревшие ветки
 
-Code: `src/main/workflow/reader.ts:843-856` · key lines: 843, 846, 847
+Code: `src/main/workflow/reader.ts:844-857` · key lines: 844, 847, 848
 
 ```ts
-  const together = stale.length > 1 && run.refs ? await run.refs(root, stale.map((worktree) => worktree.branch)).catch((error: unknown) => stale.map((): RefAnswer => ({ ok: false, error }))) : null
+  const together = stale.length > 1 && run.refs ? await run.refs(root, stale.map((worktree) => worktree.branch)).catch(() => null) : null
   const fresh =
     together !== null
       ? stale.map((worktree, n) => settle(worktree, together[n]!))
@@ -86,13 +86,15 @@ Code: `src/main/workflow/reader.ts:843-856` · key lines: 843, 846, 847
 ```
 
 - Что делает: две и больше ветки с новым head — один запуск; одна ветка, runner без `refs` или старый скрипт — по
-  одной, как раньше. Упавший запуск помечает упавшей каждую свою ветку, с прежними паузами повтора.
+  одной, как раньше. Если запуск с несколькими ref-ами упал целиком (скрипт упал на Ticket-е одной ветки, `git
+  cat-file` не сработал, timeout), ветки читаются по одной: каждая получает свою ошибку и своё время повтора, и одна
+  плохая ветка не валит остальные (ревью PR, раунд 1).
 - Почему здесь: `readBranches` — единственное место, где запускается `epic-status --ref` для веток (его зовут
   `watch.ts` и `readWorkflow`); `stages.ts` в тикете назван, но процессов не запускает.
 - Без него: 5 веток — 5 процессов.
 - Требование: [Готово, когда, пункт 3](../issues/07-reader-ticket-ов-с-кэшем-и-один-epic-status.md#готово-когда)
 - Риски и пробелы test-ов: один запуск читает ветки подряд, а не по четыре сразу; предел 60 s теперь на все ветки
-  вместе. На 5 ветках не замерялось.
+  вместе, а после timeout-а запуска ветки ещё раз читаются по одной. На 5 ветках не замерялось.
 
 ## 5. Кэш разбора Ticket-а по пути, mtime и размеру
 
