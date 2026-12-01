@@ -128,26 +128,45 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
 - **Где идут сценарии.** На Linux в CI (`CI=true`) и под `pnpm test:perf` на любой машине. Обычный `pnpm test` на Mac и
   на ПК их пропускает: общая машина с агентами меряет их работу, а не worfy. Test измерителя, вердикта, ratchet-а и
   проверка файлов `known/` идут везде.
-- **Шум CI решает код.** Test «measures the CI noise» 5 раз гоняет пустой сценарий (600 ms) и печатает строку
-  `[perf] noise: empty p99 a, b, c, d, e ms → …`. Если p99 > 25 ms хотя бы в одном прогоне, этот прогон проверяет
-  только 200 ms, иначе 50 ms и 200 ms. `pnpm test:perf` проверяет 50 ms всегда. Числа CI я не видел.
-  **Orchestrator:** из лога первого CI run-а на head PR (job `linux-tests`, shard с project-ом `budget`) перенести
-  сюда строку `[perf] noise` и строку `[perf] summary`: это решение «CI проверяет 50 ms и 200 ms» или «CI проверяет
-  200 ms, 50 ms — локально» и baseline Linux.
+- **Замер шума CI и решение: CI проверяет 50 ms и 200 ms.** CI run 46697301979 (head 000a4d9f4), job `linux-tests`
+  (4/4), shard с project-ом `budget`. Строки лога:
+
+  ```
+  [perf] empty 1: p99 0.1 ms, max 0.3 ms (58 samples over 599.8 ms; machine speed 14.5 ms)
+  [perf] empty 2: p99 0.2 ms, max 1.1 ms (58 samples over 599.4 ms; machine speed 14.5 ms)
+  [perf] empty 3: p99 0.1 ms, max 1.1 ms (58 samples over 600.1 ms; machine speed 14.5 ms)
+  [perf] empty 4: p99 0.1 ms, max 0.1 ms (58 samples over 599.7 ms; machine speed 14.5 ms)
+  [perf] empty 5: p99 1.1 ms, max 1.1 ms (58 samples over 599.9 ms; machine speed 14.5 ms)
+  [perf] noise: empty p99 0.1, 0.2, 0.1, 0.1, 1.1 ms → this run checks p99 ≤ 50 ms and no block > 200 ms
+  [perf] summary (scale 1, machine speed at the start 14.5 ms, 50 ms checked): subagents 135.6/242.8, binding-signals 24.2/78.9, registry-sessions 0.9/1.1, flight-recorder 47.3/223.8, tickets-and-stages 9.5/18.3, auto-archive 0.7/1, limits 204.3/311.9, docs-watch 1.7/1.7, all-at-once 239.4/300.4
+  ```
+
+  p99 пустого сценария не выше 1,1 ms во всех 5 прогонах, это далеко от порога 25 ms. Решение записано константой
+  `RECORDED_NOISE` (`test/contract/perf/budget.ts`): `checksP99: true`, run 46697301979, пять p99. Прогон больше не
+  решает сам: он сверяет свой замер с константой (`noiseDecision`). Прогон шумнее записанного падает: его вердикт
+  по 50 ms ненадёжен. Если когда-нибудь записано «только 200 ms», а прогон тихий, он печатает `[perf] WARNING`.
+  `pnpm test:perf` проверяет 50 ms всегда.
 - **Ratchet и скорость машины.** Файл `known/` хранит максимум, p99 и `speedMs` — время эталонной синхронной работы
-  (`machineSpeedMs`: разбор и печать 20 000 записей transcript-а) на машине замера. Сохранённые числа умножаются на
-  отношение скоростей этой машины и машины замера. Скорость меряется до и после каждого сценария, берётся медленная.
-  Без этого числа Mac-а были бы «ростом» на каждом более медленном runner-е. Красный — рост больше 20 % или 20 ms (что
-  больше). Падение больше чем на тот же запас — сообщение; сценарий в budget-е — сообщение «file … can be deleted».
-  Упавший сценарий печатает `[perf] to record as known: {…}` — готовые числа для файла.
-- **Baseline на сегодняшнем коде** (`main` 998149fe1, Mac, 2026-12-01; p99 / максимум, ms; наибольшее из трёх
-  прогонов при speed 10,2–11,2 ms): subagents 71,7 / 128,9; binding-signals 29,9 / 67,8; registry-sessions 2,7 / 3,5;
-  flight-recorder 33,6 / 150,2; tickets-and-stages 12,5 / 13; auto-archive 2,6 / 4,4; limits 213,1 / 252,7;
-  docs-watch 2,9 / 2,9; all-at-once 214,1 / 228. Пустой сценарий: p99 2–2,4.
-- **Файлы `test/perf/known/`:** `04-subagents.ts` (p99 > 50), `09-limits.ts` (блок > 200, p99 > 50),
-  `10-flight-recorder.ts`, `05-all-at-once.ts` (блок > 200, p99 > 50). Flight Recorder на Mac в budget-е (150 из
-  200 ms), но на машине в 1,4 раза медленнее уже нет; файл держит CI зелёным до Ticket-а 10 и печатает на Mac «can be
-  deleted». Всё сразу отдано Ticket-у 05: он последний из кодовых (Wave 4).
+  (`machineSpeedMs`: разбор и печать 20 000 записей transcript-а) на машине замера. Эталон — runner Linux CI
+  (`speedMs` 14,5). Сохранённые числа умножаются на отношение скоростей этой машины и runner-а, в пределах от 1 до 2.
+  Скорость сценария — медиана трёх замеров: в начале прогона, до и после сценария. Нижний предел 1 — по замеру: Mac
+  меряет скорость 10,5 ms против 14,5 ms на runner-е, а p99 limits у него 207 ms против 204 ms. С множителем 0,72
+  `pnpm test:perf` краснел без изменения кода. Красный — рост больше 20 % или 20 ms (что больше). Падение больше чем
+  на тот же запас — сообщение; сценарий в budget-е — сообщение «file … can be deleted». Упавший сценарий печатает
+  `[perf] to record as known: {…}` — готовые числа для файла.
+- **Baseline на сегодняшнем коде, Linux CI** (эталон; p99 / максимум, ms; run 46697301979): subagents 135,6 / 249
+  (две попытки: 100,6 / 249 и 135,6 / 242,8); binding-signals 24,2 / 78,9; registry-sessions 0,9 / 1,1;
+  flight-recorder 47,3 / 223,8; tickets-and-stages 9,5 / 18,3; auto-archive 0,7 / 1; limits 204,3 / 311,9;
+  docs-watch 1,7 / 1,7; all-at-once 239,4 / 300,4.
+- **Baseline на Mac** (`main` 998149fe1, 2026-12-01; наибольшее из трёх прогонов при speed 10,2–11,2 ms): subagents
+  71,7 / 128,9; binding-signals 29,9 / 67,8; registry-sessions 2,7 / 3,5; flight-recorder 33,6 / 150,2;
+  tickets-and-stages 12,5 / 13; auto-archive 2,6 / 4,4; limits 213,1 / 252,7; docs-watch 2,9 / 2,9; all-at-once
+  214,1 / 228. Пустой сценарий: p99 1–2,4.
+- **Файлы `test/perf/known/`** (числа и скорость Linux CI): `04-subagents.ts` — 249 / 135,6 (блок > 200, p99 > 50);
+  `09-limits.ts` — 311,9 / 204,3 (блок > 200, p99 > 50); `10-flight-recorder.ts` — 223,8 / 47,3 (блок > 200 на Linux;
+  на Mac 150–172 ms, там он в budget-е); `05-all-at-once.ts` — 300,4 / 239,4 (блок > 200, p99 > 50). Всё сразу отдано
+  Ticket-у 05: он последний из кодовых (Wave 4). Первый CI run (числа Mac, множитель без предела) был красным на
+  subagents: 249 ms против предела 187,7 ms. Числа Linux это закрывают.
 - **Порядок источников не тот, что в карте нагрузки.** Блоков по 6 s fixture не даёт: limits — 250 ms. В fixture
   в окне недели около 1700 ответов агентов, а у владельца больше; основная масса transcript-а
   (`big-transcript.ts`) датирована 2026-10-01 и без `usage`. Самые тяжёлые сценарии на fixture: limits, subagents,
@@ -157,3 +176,18 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
   (`repos/project-03/mutant.txt`). Пять мутантов `budget.ts` (без вычитания разрешения, `min` вместо `max` в запасе,
   обратное отношение скоростей, `<` вместо `<=` в правиле шума, `>=` вместо `>` в budget-е) — каждый красный. Gate
   fast на 0c4fba615 — green; `pnpm test:perf` на нём — exit 0, 22 test-а.
+- **Review, круг 1 (REJECTED, high).** Множитель скорости был без предела и брал медленный замер. Решение о шуме
+  принималось заново в каждом прогоне. Чисел CI не было. Test размеров fixture сверял генератор с его же константой.
+  Исправлено:
+  - предел множителя 1–2 и медиана трёх замеров;
+  - `RECORDED_NOISE` и `noiseDecision`;
+  - числа Linux CI в `known/`;
+  - test размеров сверяет с числами spec (142 MiB, 1700, 30, 500).
+
+  Мелкие пункты ревью тоже сделаны:
+  - на Linux в CI `afterAll` падает, если прошли не все 9 сценариев;
+  - пропуск печатает причину;
+  - `worfy-budget-` и `worfy-heavy-user-` — в `STALE_PREFIXES`.
+
+  Новые test-ы были красными до кода; 7 мутантов круга красные. `pnpm test:perf` с числами Linux в `known/` — exit 0,
+  25 test-ов, на Mac при speed 13,4 ms (limits 214,3 / 277,8 — в пределе 245,2 / 374,3).
