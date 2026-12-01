@@ -41,12 +41,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 4; «Решение»
 - [ ] Settings → Claude memory стоит рядом с Settings → Assistant → Memory и показывает записи по репозиториям Project-а;
       у Project-а из двух репозиториев их память раздельно.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx test/unit/claude-memory-ipc.test.ts test/unit/settings-dialog.test.tsx` exit 0 · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
+  - evidence: test-run pass · `pnpm test test/unit/claude-memory-app.test.ts test/unit/settings-claude-memory.test.tsx` exit 0 (review round 1) · mac - · 482e180a4db1df3f5301a37c1c5ad2c9c8e12918
 - [ ] Раздел — отдельный компонент, который можно поставить в другое место без переделки.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx` exit 0 (ClaudeMemoryPanel mounted alone with a projectId) · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
 - [ ] У записи видны тип, Session, которая её записала, и время; щелчок открывает эту Session; запись читается целиком.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx test/unit/claude-memory.test.ts` exit 0 · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
 - [ ] Видны строки и знаки индекса против 200 строк и 25 000 знаков; путь папки памяти виден и открывается в Finder.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx test/unit/claude-memory-ipc.test.ts` exit 0 · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
+  - evidence: test-run pass · `pnpm test test/unit/claude-memory-app.test.ts test/unit/claude-memory-ipc.test.ts test/unit/settings-claude-memory.test.tsx` exit 0 (Show in Finder, review round 1) · mac - · 482e180a4db1df3f5301a37c1c5ad2c9c8e12918
 - [ ] Component test-ы, как у вкладки Settings → Assistant → Memory: список, поиск, фильтр по типу, предупреждение о
       пределе.
   - evidence: test-run pass · `pnpm test test/unit/settings-claude-memory.test.tsx` exit 0 · mac - · eea971da0dbb540d17c9815cc1abbdf302111213
