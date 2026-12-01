@@ -81,14 +81,17 @@ test-ам», Seam 3; «Как поймём, что работает»; исто�
 - [ ] Unit test: блок main thread 250 ms пишет в log строку с временем, меткой задачи и ms; блок 150 ms не пишет
       ничего.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/main-watchdog.test.ts` exit 0 · mac - · 936aed44e0fd49cf614fcf3af735f61797855de8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/main-watchdog.test.ts` exit 0 · mac - · e8e789615
 - [ ] Unit test: блок внутри обработчика IPC получает имя канала; блок вне помеченной задачи — `unknown`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/main-watchdog.test.ts` exit 0 · mac - · 936aed44e0fd49cf614fcf3af735f61797855de8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/main-watchdog.test.ts` exit 0 · mac - · e8e789615
 - [ ] Unit test: блок, который начинается в callback-е `fs.stat` после `await` внутри помеченной задачи, пишется с
       меткой этой задачи, а не `unknown`; механизм переноса метки через `await` (`AsyncLocalStorage` или равный) и его
       цена к p99 — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/main-watchdog.test.ts` exit 0 · mac - · 936aed44e0fd49cf614fcf3af735f61797855de8
 - [ ] Log лежит в папке данных worfy, ротируется на 1 MiB и занимает не больше 4 MiB; test на ротацию.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/main-watchdog.test.ts` exit 0 · mac - · 936aed44e0fd49cf614fcf3af735f61797855de8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/main-watchdog.test.ts` exit 0 · mac - · e8e789615
 - [ ] Watchdog ничего не отправляет по сети и не пишет вне папки данных worfy; test на это.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/main-watchdog.test.ts` exit 0 · mac - · 936aed44e0fd49cf614fcf3af735f61797855de8
 - [ ] Settings → Diagnostics показывает число блоков > 200 ms по дням за 14 дней и три частые метки дня; component
@@ -105,6 +108,7 @@ test-ам», Seam 3; «Как поймём, что работает»; исто�
   - evidence: commit pass · worfy-perf/03: main-thread watchdog, block log and Settings -> Diagnostics · - - · 59ab5c1df
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 59ab5c1df
+  - evidence: gate pass · `gate fast` exit 0 · mac - · e8e789615
 
 ## Итог
 

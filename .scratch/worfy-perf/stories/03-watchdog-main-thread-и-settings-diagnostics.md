@@ -12,7 +12,7 @@ log-а не было, раздела Settings → Diagnostics не было. П�
 
 ## 2. Метка задачи — store `AsyncLocalStorage` и своя рамка синхронной части
 
-Code: `src/main/perf/watchdog.ts:49-60` · key lines: 51, 54, 56, 58
+Code: `src/main/perf/watchdog.ts:58-69` · key lines: 60, 63, 65, 67
 
 ```ts
 export function runLabelled<R>(label: string, task: () => R): R {
@@ -43,7 +43,7 @@ export function runLabelled<R>(label: string, task: () => R): R {
 
 ## 3. Какой callback держал поток — `before`/`after` и только своё время
 
-Code: `src/main/perf/watchdog.ts:229-261` · key lines: 231, 233, 244, 246, 247, 248, 259
+Code: `src/main/perf/watchdog.ts:247-279` · key lines: 249, 251, 262, 264, 265, 266, 277
 
 ```ts
   const enter = (id: number, label: string | undefined): void => {
@@ -89,33 +89,42 @@ Code: `src/main/perf/watchdog.ts:229-261` · key lines: 231, 233, 244, 246, 247,
 - Без него: один долгий callback внутри другого писался бы дважды; `after`, который не пришёл из-за исключения,
   ломал бы стек — поэтому поиск рамки по id (`lastIndexOf`).
 - Требование: [Готово, когда, пункт 3](../issues/03-watchdog-main-thread-и-settings-diagnostics.md#готово-когда)
-- Риски и пробелы test-ов: hook меряет и каждое продолжение promise-а: +0,1 µs к `await` (0,013 → 0,110 µs на 10⁶
-  `await`). На пустом цикле p99 не изменился (разница ≤ 0,03 ms). Дешёвый вариант `trackPromises: false` описан в
+- Риски и пробелы test-ов: hook меряет и каждое продолжение promise-а: `await` стоит 0,22–0,25 µs вместо 0,015 µs (сам
+  модуль, 10⁶ `await`, Mac под нагрузкой; ревьюер на более загруженной машине намерил до 0,75 µs). На пустом цикле p99 не изменился (разница ≤ 0,03 ms). Дешёвый вариант `trackPromises: false` описан в
   «Итог» тикета. Test на `after` без пары нет.
 
 ## 4. Tick: одна гистограмма, один таймер, запись только при блоке
 
-Code: `src/main/perf/watchdog.ts:263-270` · key lines: 264, 268, 269
+Code: `src/main/perf/watchdog.ts:281-295` · key lines: 284, 285, 292, 293, 294
 
 ```ts
   const tick = (): void => {
     const longest = histogram.max / 1e6
     histogram.reset()
+    const cpuNow = cpuTime()
+    const cpuSpent = cpuNow - cpuAtTick
+    cpuAtTick = cpuNow
     // shortcut: a block the hook missed is dropped when the hook kept another one in the same second; when the log shows
     // many `unknown` gaps next to labelled blocks, keep the histogram's samples per callback instead.
-    if (seen.length === 0 && longest > threshold) seen.push({ at: wallNow() - longest, label: UNKNOWN_TASK, ms: Math.round(longest) })
+    // shortcut: CPU time is the whole process's, and a block outside any callback that waited on a synchronous call
+    // spends little of it, so such a block is dropped; when the owner sees stalls the log does not have, compare the
+    // main thread's own CPU time instead.
+    const unseen = seen.length === 0 && longest > threshold && longest <= MAX_UNSEEN_BLOCK_MS && cpuSpent >= longest * UNSEEN_BLOCK_CPU_SHARE
+    if (unseen) seen.push({ at: wallNow() - longest, label: UNKNOWN_TASK, ms: Math.round(longest) })
     for (const block of seen.splice(0)) options.write(block)
   }
 ```
 
 - Что делает: раз в секунду пишет блоки, которые сохранил hook. Если hook ничего не сохранил, а гистограмма
-  `monitorEventLoopDelay` видела задержку больше 200 ms, пишет её одним блоком `unknown`.
+  `monitorEventLoopDelay` видела задержку больше 200 ms, пишет её одним блоком `unknown` — только когда процесс за этот
+  tick потратил не меньше половины её длины в CPU-времени и задержка не длиннее 10 s (раунд 1 ревью).
 - Почему здесь: Ticket, пункт 4: «одна гистограмма и один таймер, без записи, пока блоков нет». Гистограмма ловит
   JavaScript, который Electron вызывает из native-кода вне любого callback-а: его hook не видит.
 - Без него: такой блок не попал бы в log совсем.
 - Требование: [Что строить, пункт 4](../issues/03-watchdog-main-thread-и-settings-diagnostics.md#что-строить)
 - Риски и пробелы test-ов: `shortcut:` — блок, которого hook не видел, теряется, если в ту же секунду hook сохранил
-  другой. На Windows сон машины может попасть в гистограмму как `unknown` — не измерено.
+  другой. Второй `shortcut:` — блок вне callback-ов, который ждал синхронного вызова и мало потратил CPU, тоже теряется.
+  CPU-время всего процесса: worker-ы, занятые во время App Nap, могут дать ложный блок — не измерено.
 
 ## 5. Вызов IPC идёт под именем канала
 
@@ -157,18 +166,51 @@ Code: `src/main/ipc/diagnostics.ts:21-26` · key lines: 23, 24, 25
 - Риски и пробелы test-ов: сам `shell.openPath` в test-ах не вызывается — проверено, что раздел зовёт канал и
   показывает отказ. Ручной пункт тикета — владельцу на Stable.
 
-## 7. Что сознательно не меняли
+## 7. Rework, раунд 1: остановленный процесс — не блок
+
+Code: `src/main/perf/watchdog.ts:281-293` · key lines: 285, 292, 293
+
+```ts
+  const tick = (): void => {
+    const longest = histogram.max / 1e6
+    histogram.reset()
+    const cpuNow = cpuTime()
+    const cpuSpent = cpuNow - cpuAtTick
+    cpuAtTick = cpuNow
+    // shortcut: a block the hook missed is dropped when the hook kept another one in the same second; when the log shows
+    // many `unknown` gaps next to labelled blocks, keep the histogram's samples per callback instead.
+    // shortcut: CPU time is the whole process's, and a block outside any callback that waited on a synchronous call
+    // spends little of it, so such a block is dropped; when the owner sees stalls the log does not have, compare the
+    // main thread's own CPU time instead.
+    const unseen = seen.length === 0 && longest > threshold && longest <= MAX_UNSEEN_BLOCK_MS && cpuSpent >= longest * UNSEEN_BLOCK_CPU_SHARE
+    if (unseen) seen.push({ at: wallNow() - longest, label: UNKNOWN_TASK, ms: Math.round(longest) })
+```
+
+- Что делает: считает CPU-время процесса за tick и пропускает задержку гистограммы, если на неё ушло меньше половины её
+  длины в CPU или она длиннее 10 s.
+- Почему здесь: вердикт ревью раунда 1: дочерний процесс, остановленный SIGSTOP на 700 ms, записал `709 unknown`. Так
+  же ведут себя сон, пробуждение Windows, App Nap и пауза отладчика, а критерий Epic-а — «0 блоков > 200 ms за неделю».
+  Проверено до правки: при SIGSTOP 700 ms гистограмма показала 709 ms, а CPU — 1,2 ms.
+- Без него: каждый сон Mac или скрытое окно под App Nap добавляли бы блоки `unknown` в счёт Settings → Diagnostics.
+- Требование: [Готово, когда, пункт 1](../issues/03-watchdog-main-thread-и-settings-diagnostics.md#готово-когда)
+- Риски и пробелы test-ов: test-ы на test-часах: 709 ms при 5 ms CPU — не пишется; 800 ms при 399 ms — не пишется, при
+  400 ms — пишется; 10 001 ms — не пишется, 10 000 ms — пишется. Настоящие сон, App Nap и пробуждение Windows не
+  воспроизведены. `powerMonitor` не используется: модуль не импортирует Electron.
+
+## 8. Что сознательно не меняли
 
 Остальные таймеры main не помечены: их блоки — `unknown`, как разрешает тикет. Код `LinkLogFile` не обобщали: ротация
 log-а блоков повторяет её в `watchdog.ts`, потому что `src/main/link/log-file.ts` нет в «Где в коде». Budget test
 Ticket-а 01 здесь не нужен (Ticket, пункт 7).
 
-## 8. Как проверено
+## 9. Как проверено
 
-Сначала красные: test метки IPC и test таймера с `labelled(...)` писали `unknown`. Восемь mutant-ов (порог, метка,
-`unknown` гистограммы, ротация, вложенное время, окно 14 дней, три метки, обёртка IPC) — все красные на
-`test/unit/main-watchdog.test.ts`. `pnpm lint`, `pnpm typecheck` — exit 0; test-ы тронутых модулей (17 файлов) — exit
-0; gate fast — exit 0, `[gate] green (fast)`.
+Сначала красные: test метки IPC и test таймера с `labelled(...)` писали `unknown`. Восемь mutant-ов первого раунда
+меняли условия целиком и были красными, но mutant-ы границ (порог 180, `<=` → `<`, `>` → `>=`, `maxBytes ?? 1024`)
+оставались зелёными — это нашло ревью. Раунд 1: test-ы 200 против 201 ms на обоих путях, ровно 1 MiB, новый log с нуля
+байт, чтение `.1`–`.3`, обе границы окна 14 дней, задержка без CPU и длиннее 10 s. Test-ы на CPU, 10 s и счёт с нуля
+были красными до правки. Десять mutant-ов раунда 1 — все красные. `pnpm lint`, `pnpm typecheck` — exit 0; test-ы
+тронутых модулей (17 файлов) — exit 0; gate fast — exit 0, `[gate] green (fast)`.
 
 ## Проверить себя
 
@@ -176,12 +218,12 @@ Ticket-а 01 здесь не нужен (Ticket, пункт 7).
    почему не `unknown`?
    - Ответ: с меткой задачи: продолжение после `await` — свой callback promise-а, и в его `before` store уже метка
      задачи.
-   - Строки: `src/main/perf/watchdog.ts:258-261`
+   - Строки: `src/main/perf/watchdog.ts:276-279`
 2. Таймер обёрнут `labelled('timer:x', fn)`, `fn` держит поток 250 ms. Почему в log одна строка `timer:x`, а не ещё и
    `unknown` от callback-а таймера?
    - Ответ: рамка синхронной части записала блок и прибавила 250 ms к `nested` рамки таймера; собственное время рамки
      таймера ≈ 0, и она ничего не пишет.
-   - Строки: `src/main/perf/watchdog.ts:244-248`
+   - Строки: `src/main/perf/watchdog.ts:262-266`
 3. В одну секунду hook записал блок 220 ms, а гистограмма видела 900 ms. Что будет в log?
    - Ответ: только блок 220 ms: при сохранённом блоке задержка гистограммы считается им (`shortcut:`).
-   - Строки: `src/main/perf/watchdog.ts:263-270`
+   - Строки: `src/main/perf/watchdog.ts:281-295`
