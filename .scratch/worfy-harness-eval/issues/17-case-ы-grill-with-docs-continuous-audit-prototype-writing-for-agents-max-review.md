@@ -1,7 +1,8 @@
 # 17: Case-ы: grill-with-docs, continuous-audit, prototype, writing-for-agents, max-review
 
 Type: task
-Status: claimed 2026-12-01T03:00Z
+Status: blocked 2026-12-01T05:21Z
+Blocked reason: round 4 REJECTED, PR #2470: grill-with-docs-refunds state.cjs:42 decision check — unlisted verbs pass a wrong ADR, and the round-4 edit fails a correct one; owner decides (5th round or another way)
 Branch: worfy-harness-eval/17
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 17; «Решения владельца», «Что значит весь Harness» (12 новых case-ов);
