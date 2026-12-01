@@ -838,9 +838,10 @@ export async function readBranches(
     const failures = (before?.head === worktree.head ? (before.retry?.failures ?? 0) : 0) + 1
     return [worktree.branch, { head: worktree.head, ticket: before?.ticket ?? null, error: errorOf(answer.error).message, retry: { at: now() + retryWait(retryMs, failures), failures } }]
   }
-  // Several branches in one run of epic-status (worfy-perf ticket 07); one by one when there is one, or when the script
-  // reads one ref a run. A run that fails fails each of its branches, as their own runs would have.
-  const together = stale.length > 1 && run.refs ? await run.refs(root, stale.map((worktree) => worktree.branch)).catch((error: unknown) => stale.map((): RefAnswer => ({ ok: false, error }))) : null
+  // Several branches in one run of epic-status (worfy-perf ticket 07); one by one when there is one, when the script
+  // reads one ref a run, or when the run with several fails as a whole (a crash on one branch's Ticket, a failed
+  // `git cat-file`, a timeout): one bad branch then fails alone, with its own error and its own retry time.
+  const together = stale.length > 1 && run.refs ? await run.refs(root, stale.map((worktree) => worktree.branch)).catch(() => null) : null
   const fresh =
     together !== null
       ? stale.map((worktree, n) => settle(worktree, together[n]!))

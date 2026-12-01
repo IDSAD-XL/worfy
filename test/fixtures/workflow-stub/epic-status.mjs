@@ -31,6 +31,8 @@ const git = (...a) => execFileSync('git', a, { encoding: 'utf8' })
 /** What `--json --ref <ref>` prints, as an object; `ref` null — the working tree. */
 function slice(ref) {
 appendFileSync(process.env.STUB_LOG, (ref ?? '.') + '\n')
+// STUB_CRASH_REF: a read of that ref ends the whole run with an error, as a crash of the real script does.
+if (ref !== null && ref === process.env.STUB_CRASH_REF) { process.stderr.write(`stub crashed on ${ref}\n`); process.exit(5) }
 let files
 if (ref) {
   files = git('ls-tree', '-r', '--name-only', ref, '--', '.scratch').split('\n').filter(Boolean).map((p) => [p, () => git('show', ref + ':' + p)])

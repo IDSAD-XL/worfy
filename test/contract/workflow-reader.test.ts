@@ -2835,6 +2835,41 @@ describe('workflow reader: the parse of the Ticket files kept by path, mtime and
       delete process.env.STUB_RUNS
     }
   })
+
+  it('reads the branches one run each when the run with several refs fails: only the branch that crashes the script fails, with its own retry', async () => {
+    const repo = makeRepo(dir)
+    const { home } = makeClaudeHome(dir)
+    claimInWorktree(repo, 'demo/02', '02', '02-second.md')
+    claimInWorktree(repo, 'demo/03', '03', '03-third.md')
+    claimInWorktree(repo, 'demo/04', '04', '04-fourth.md')
+    const run = epicStatusRunner(home, ownEnv)
+    const checkout = await readCheckout(repo, run)
+    const worktrees = await ticketWorktrees(repo)
+    const runs = join(dir, 'stub-runs.log')
+    writeFileSync(runs, '')
+    process.env.STUB_RUNS = runs
+    // A read of demo/03 crashes the whole script, as a parse failure of one branch's Ticket or a failed git cat-file does.
+    process.env.STUB_CRASH_REF = 'demo/03'
+    try {
+      const branches = await readBranches(repo, checkout, worktrees, new Map(), run, { now: () => 1_000 })
+      const model = applyBranches(checkout, branches)
+      const lines = readFileSync(runs, 'utf8').split('\n').filter(Boolean)
+      // The run with all three refs, then one run per branch.
+      expect(lines[0]!.split(' ').sort()).toEqual(['demo/02', 'demo/03', 'demo/04'])
+      expect(lines.slice(1).sort()).toEqual(['demo/02', 'demo/03', 'demo/04'])
+      expect(ticketOf(model, 2)).toMatchObject({ state: 'work', fromBranch: 'demo/02' })
+      expect(ticketOf(model, 4)).toMatchObject({ state: 'work', fromBranch: 'demo/04' })
+      expect(model.branchErrors.map((each) => each.branch)).toEqual(['demo/03'])
+      expect(model.branchErrors[0]!.message).toContain('epic-status failed for demo/03:')
+      expect(model.branchErrors[0]!.message).toContain('stub crashed on demo/03')
+      expect(branches.get('demo/02')).toMatchObject({ error: null, retry: null })
+      expect(branches.get('demo/04')).toMatchObject({ error: null, retry: null })
+      expect(branches.get('demo/03')!.retry).toEqual({ at: 1_000 + BRANCH_RETRY_MS[0]!, failures: 1 })
+    } finally {
+      delete process.env.STUB_RUNS
+      delete process.env.STUB_CRASH_REF
+    }
+  })
 })
 
 // On Windows each Ticket file and folder is checked for a link to a share before it is read
