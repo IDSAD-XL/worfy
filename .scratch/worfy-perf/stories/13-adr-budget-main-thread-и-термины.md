@@ -127,3 +127,38 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:169-173` · key lines: 171, 17
    - Ответ: к числу прибавлен запас (50 % или 25 ms, что больше), и сумма умножена на множитель скорости машины от 1
      до 2.
    - Строки: `docs/adr/0116-main-thread-budget.md:53-55`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 (narrow) at 234f2157c. Lens: claims against the code. All four round-1 items are fixed, and no fix states anything false.
+>
+> Holds: ADR-0116 item 7 (`:69-81`) now says the worker answers only projectTranscripts, workTrackTranscripts, otherProjects and ledger* (matches `src/main/usage/transcript-index/protocol.ts:13-20`); Subagent trees, Binding signals and live Run tails are still read on main (`src/main/usage/service.ts:234,441`), with no shared scheduler yet; tickets 04, 05 and 09 are named as the planned work. Ticket 02's frame e2e is in the future tense (`:20-21`). The speed probes match the test: one at the start (`main-thread-budget.test.ts:340`) plus one before and after each run (`:375-385`), 3 — or 5/7 with reruns. CONTEXT.md entries carry no repository paths, commands or API names; the watchdog facts match `src/main/perf/watchdog.ts:2,42`. Story line ranges match the head.
+>
+> Ran (exit codes): story-check 0 (5 fragments), evidence-check --changed 0.
+
+Code: `src/main/usage/transcript-index/protocol.ts:13-20` · key lines: 13
+
+```ts
+export interface IndexQuestions {
+  projectTranscripts: { args: [input: ProjectTranscriptsInput, platform: NodeJS.Platform]; answer: ClaudePart }
+  /** The Claude Code part for Work track: its facts, Sessions and gaps, with no responses (`usage` empty). */
+  workTrackTranscripts: { args: [input: ProjectTranscriptsInput, platform: NodeJS.Platform]; answer: ClaudePart }
+  otherProjects: { args: [input: OtherProjectsInput, platform: NodeJS.Platform]; answer: OtherProjectsAnswer }
+  ledgerSessions: { args: [question: LedgerQuestion]; answer: string[] }
+  ledgerView: { args: [question: LedgerQuestion]; answer: LedgerView }
+  ledgerCache: { args: [question: LedgerCacheQuestion]; answer: LedgerCacheView }
+```
+
+Code: `src/main/usage/service.ts:234-234` · key lines: 234
+
+```ts
+  private readonly tails = new Map<string, { lines: TailLines; busy: Promise<unknown> }>()
+```
+
+Code: `src/main/perf/watchdog.ts:2-2` · key lines: 2
+
+```ts
+// becomes one line of a local log in worfy's data folder (ADR 0005) — its time, the label of the task that held the
+```

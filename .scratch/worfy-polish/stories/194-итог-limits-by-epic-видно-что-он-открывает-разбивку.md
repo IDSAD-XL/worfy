@@ -125,3 +125,21 @@ contract-test-ов work-track — exit 0 (133 passed). `pnpm typecheck`, `pnpm l
 3. Почему итог без процента не требует своей ветки, чтобы выглядеть и открываться так же?
    - Ответ: это одна и та же кнопка; меняются только значение, подпись и tooltip, а знак и переключение общие.
    - Строки: `src/renderer/work-track/SummaryRow.tsx:118-132`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review depth: low. Lens: correctness + tests, at fa1b07aa5.
+>
+> Holds: toggle (`aria-expanded={open}`, `onClick={toggle}`, `SummaryRow.tsx:124-125`; Esc and ✕ still close); sign ▸/▾ (`:129-131`); the no-estimate branch keeps the same button, sign and OPEN_TIP; hour KPIs unchanged (no sign, no aria-expanded — asserted); `.w-wt-kpi.w-wt-kpi--button` outranks the later `.w-wt-kpi`; tokens defined in light and dark; e2e `work-track.spec.ts:522` is a prefix match, the trailing sign keeps it valid; feature pages en/ru match the code. Mutants red: a second click not closing (1 failed), the sign stuck on ▸ (2 failed).
+>
+> Low (non-blocking): the Codex-only total's tooltip (`SummaryRow.tsx:66`) has no assertion — a mutant dropping OPEN_TIP there survived; `test/unit/work-track-panel.test.tsx:92` lost the space before the quote.
+>
+> Ran: 9 work-track unit+contract files exit 0 (133 passed), pnpm typecheck 0, pnpm lint 0, evidence-check --changed 0, story-check 0.
+
+Code: `test/unit/work-track-panel.test.tsx:92-92` · key lines: 92
+
+```tsx
+const NO_WEIGHT_TIP ='no share: Codex responses are not weighed: tokens only'
+```

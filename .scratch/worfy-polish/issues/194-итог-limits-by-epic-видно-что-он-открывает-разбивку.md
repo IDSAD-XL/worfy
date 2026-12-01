@@ -1,7 +1,8 @@
 # 194 — Итог «Limits by Epic» видно как кнопку, которая открывает разбивку
 
 Type: task
-Status: claimed 2026-12-01T18:22Z
+Status: done 2026-12-01T20:45Z
+PR: #2495
 Branch: worfy-polish/194
 Blocked by: None — can start immediately
 Source: слова владельца при приёмке worfy-limits-ledger 14, пункт 2 (2026-12-01, Pass): «все отлично, только добавь
@@ -41,13 +42,16 @@ Source: слова владельца при приёмке worfy-limits-ledger 
 - [ ] Сначала красный test: у итога есть видимый признак раскрытия и `aria-expanded`, который меняется по щелчку;
       у KPI часов признака нет.
   - evidence: test-run pass · `pnpm test test/unit/work-track-panel.test.tsx` exit 0 (red before the change: 3 failed) · mac - · 1dcaa666a0ba22b57d5ce59e35e5031b5508bbb0
+  - evidence: review pass · PR #2495 · - - · fa1b07aa5156801789e4596c5cd47d05307127d7
 - [ ] (вручную) Сделай: Runs → Work track, Week, посмотри на итог «Limits by Epic», не наводя мышь →
       Должно быть: видно, что итог нажимается и открывает разбивку; щелчок открывает её, признак меняется.
   - needs: mac stable
 - [ ] Все unit- и contract-test-ы модуля work-track (renderer) зелёные — exit code в «Итог».
   - evidence: test-run pass · `pnpm test` on the 9 work-track unit and contract files exit 0 (133 tests) · mac - · 1dcaa666a0ba22b57d5ce59e35e5031b5508bbb0
   - evidence: gate pass · `gate fast` exit 0 · mac - · 1dcaa666a0ba22b57d5ce59e35e5031b5508bbb0
+  - evidence: review pass · PR #2495 · - - · fa1b07aa5156801789e4596c5cd47d05307127d7
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46716820109/job/142897695991 · ci - · fa1b07aa5156801789e4596c5cd47d05307127d7
 
 ## Итог
 

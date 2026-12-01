@@ -1,7 +1,8 @@
 # 04 — Subagent-ы и сигналы Binding-ов в worker индекса transcript-ов
 
 Type: task
-Status: claimed 2026-12-01T19:30Z
+Status: done 2026-12-01T20:45Z
+PR: #2501
 Branch: worfy-perf/04
 Blocked by: 01 — плюс вне Epic-а worfy-polish 193 (PR #2482 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Ticket-ы», строка 4; «Решения владельца», Q1 (часть 2); «Решено Orchestrator-ом»
@@ -65,18 +66,24 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 4; «Решения �
 - [ ] Contract test: на одной fixture новый путь даёт те же деревья Subagent-ов, их статусы и сигналы Binding-ов, что
       старый.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
+  - evidence: review pass · PR #2501 · - - · dcf7af5a1ced497153182a5cc38c57c805a3742e
 - [ ] Contract test: вызов `claudeHome.subagents` без изменений файлов не делает в main ни stat, ни чтения файлов
       агентов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
+  - evidence: review pass · PR #2501 · - - · dcf7af5a1ced497153182a5cc38c57c805a3742e
 - [ ] Contract test: строка, дописанная в файл агента, видна в следующем ответе; transcript 142 MB не читается в
       память целиком.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
+  - evidence: review pass · PR #2501 · - - · dcf7af5a1ced497153182a5cc38c57c805a3742e
 - [ ] Сценарии «Subagent-ы» и «сигналы Binding-ов» budget test-а: p99 ≤ 50 ms, ни одного блока > 200 ms на
       heavy-user fixture; их файлы в `test/perf/known/` удалены; числа до и после — в «Итог».
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
+  - evidence: review pass · PR #2501 · - - · dcf7af5a1ced497153182a5cc38c57c805a3742e
 - [ ] Auto-archive читает сигналы Binding-ов тем же путём и решает так же; его test-ы зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/layout-archive.test.ts test/contract/main-archive-wiring.test.ts test/unit/archive-rule.test.ts test/contract/bindings.test.ts` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
+  - evidence: review pass · PR #2501 · - - · dcf7af5a1ced497153182a5cc38c57c805a3742e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46737622481/job/142977528479 · ci - · dcf7af5a1ced497153182a5cc38c57c805a3742e
 
 ## Итог
 
