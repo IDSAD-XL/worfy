@@ -7,7 +7,8 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DocsWatcher, errorEndsWatch, ROOT_RETRY_MS, SETTLE_READS_MS, type Docs, type DocsTreeSource, type DocsWatchOptions, type WatchRoot } from '../../src/main/docs/watch'
+import { DocsWatcher, errorEndsWatch, ROOT_RETRY_MS, SETTLE_READS_MS, SKIPPED_FOLDERS, watchRootFolders, type Docs, type DocsTreeSource, type DocsWatchOptions, type TopEntry, type WatchRoot } from '../../src/main/docs/watch'
+import type { NodeWatch, WatchEvent } from '../../src/main/watch-gone'
 import type { RepoTree } from '../../src/main/workflow/main-ref'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
@@ -530,5 +531,227 @@ describe('DocsWatcher: the reads after the start of its watch', () => {
     expect(at).toEqual([0, 10, 30])
     await vi.advanceTimersByTimeAsync(10_000)
     expect(at).toEqual([0, 10, 30])
+  })
+})
+
+// The watch of the root and of the folders the documents live in only (worfy-perf ticket 08), on a stand-in watch of the
+// system and a stand-in list of the top of the root, under Windows paths: every case runs on any system. The same
+// watch over real folders is in test/contract/docs-watch-ignored.test.ts.
+describe('watchRootFolders: the root and the folders asked for, never node_modules, .git or out', () => {
+  const ROOT = 'C:\\p\\repo'
+
+  interface Folders {
+    watch: NodeWatch
+    /** The watches made so far, by path; `closed` once closed. */
+    made: { path: string; recursive: boolean; closed: boolean; event: (name: string | null, kind?: WatchEvent) => void; fail: (error: unknown) => void }[]
+    /** What the next look at the top of the root gives, or throws; `lists` counts the looks. */
+    top: () => TopEntry[]
+    lists: number
+    /** Paths whose watch throws with the code given. */
+    refuse: Map<string, string>
+  }
+
+  const dirs = (...names: string[]): TopEntry[] => names.map((name) => ({ name, folder: true }))
+  const failing = (code: string) => (): TopEntry[] => {
+    throw Object.assign(new Error(`${code}: scandir`), { code })
+  }
+
+  function folders(top: TopEntry[]): Folders {
+    const model: Folders = {
+      made: [],
+      top: () => top,
+      lists: 0,
+      refuse: new Map(),
+      watch: (path, recursive, onEvent, onError) => {
+        const code = model.refuse.get(path)
+        if (code !== undefined) throw Object.assign(new Error(`${code}: watch ${path}`), { code })
+        const one = { path, recursive, closed: false, event: onEvent, fail: onError }
+        model.made.push(one)
+        return { close: () => void (one.closed = true) }
+      },
+    }
+    return model
+  }
+
+  const open = (model: Folders): { path: string; recursive: boolean }[] => model.made.filter((one) => !one.closed).map(({ path, recursive }) => ({ path, recursive }))
+  const of = (model: Folders, path: string): Folders['made'][number] => model.made.findLast((one) => one.path === path)!
+
+  function begin(model: Folders, settleMs: readonly number[] = [], folders: readonly string[] = ['docs', 'src']): { names: (string | null)[]; errors: unknown[]; close: () => void } {
+    const names: (string | null)[] = []
+    const errors: unknown[] = []
+    const list = (at: string): TopEntry[] => {
+      expect(at).toBe(ROOT)
+      model.lists += 1
+      return model.top()
+    }
+    const handle = watchRootFolders({ watch: model.watch, list, paths: win32, settleMs })(ROOT, (name) => names.push(name), (error) => errors.push(error), folders)
+    return { names, errors, close: handle.close }
+  }
+
+  it('watches the root itself, not recursively, and each folder asked for at its top recursively, by its name on the disk in any case: no other folder, not a file, not a link, never node_modules, .git or out', () => {
+    const model = folders([...dirs('Docs', 'src', 'lib', 'node_modules', '.git', 'out', 'Node_Modules', '.GIT', 'OUT'), { name: 'HANDOFF.md', folder: false }, { name: 'product', folder: false }])
+    begin(model, [], ['docs', 'product', 'node_modules', '.git', 'Out'])
+    expect(SKIPPED_FOLDERS).toEqual(['node_modules', '.git', 'out'])
+    expect(open(model)).toEqual([
+      { path: ROOT, recursive: false },
+      { path: 'C:\\p\\repo\\Docs', recursive: true },
+    ])
+  })
+
+  it('names an event below a folder under the root, with the separator of the system; no name stays no name', () => {
+    const model = folders(dirs('docs'))
+    const { names } = begin(model)
+    of(model, 'C:\\p\\repo\\docs').event('adr\\0001-first.md', 'change')
+    of(model, 'C:\\p\\repo\\docs').event(null)
+    of(model, ROOT).event('HANDOFF.md', 'change')
+    expect(names).toEqual(['docs\\adr\\0001-first.md', null, 'HANDOFF.md'])
+  })
+
+  it('an event of the root that names a skipped folder, in any case, is dropped before anything: no report, no look at the top', () => {
+    const model = folders(dirs('docs'))
+    const { names } = begin(model)
+    const looks = model.lists
+    for (const name of ['node_modules', '.git', 'out', 'NODE_MODULES', '.Git']) for (const kind of ['change', 'rename'] as const) of(model, ROOT).event(name, kind)
+    expect(names).toEqual([])
+    expect(model.lists).toBe(looks)
+  })
+
+  it('a folder that appears at the top gets its watch, is reported at once and again at each settle time; a mere change looks at nothing', () => {
+    vi.useFakeTimers()
+    const model = folders(dirs('src'))
+    const { names } = begin(model, [100, 400])
+    of(model, ROOT).event('src', 'change')
+    expect(model.lists).toBe(1)
+    model.top = () => dirs('src', 'docs')
+    of(model, ROOT).event('docs', 'rename')
+    expect(open(model)).toContainEqual({ path: 'C:\\p\\repo\\docs', recursive: true })
+    expect(names).toEqual(['src', 'docs'])
+    vi.advanceTimersByTime(100)
+    expect(names).toEqual(['src', 'docs', 'docs'])
+    vi.advanceTimersByTime(300)
+    expect(names).toEqual(['src', 'docs', 'docs', 'docs'])
+    vi.advanceTimersByTime(10_000)
+    expect(names).toHaveLength(4)
+    of(model, 'C:\\p\\repo\\docs').event('adr\\0002-second.md')
+    expect(names.at(-1)).toBe('docs\\adr\\0002-second.md')
+  })
+
+  it('a folder that appears at the top gets a watch only when it was asked for; a change of another folder at the top is dropped, as on Windows its write time comes', () => {
+    const model = folders(dirs('docs'))
+    const { names } = begin(model, [], ['docs', 'product'])
+    model.top = () => dirs('docs', 'node_modules', 'Out', 'lib')
+    of(model, ROOT).event('lib', 'rename')
+    expect(open(model).map(({ path }) => path)).toEqual([ROOT, 'C:\\p\\repo\\docs'])
+    model.top = () => dirs('docs', 'node_modules', 'Out', 'lib', 'product')
+    of(model, ROOT).event('product', 'rename')
+    expect(open(model).map(({ path }) => path)).toEqual([ROOT, 'C:\\p\\repo\\docs', 'C:\\p\\repo\\product'])
+    const looks = model.lists
+    of(model, ROOT).event('lib', 'change')
+    of(model, ROOT).event('Out', 'change')
+    expect(names).toEqual(['lib', 'product'])
+    expect(model.lists).toBe(looks)
+  })
+
+  it('a folder gone from the top loses its watch; a folder renamed only in case gets a new one under its new name', () => {
+    const model = folders(dirs('Docs', 'src'))
+    const { names } = begin(model)
+    const old = of(model, 'C:\\p\\repo\\Docs')
+    model.top = () => dirs('docs', 'src')
+    of(model, ROOT).event('Docs', 'rename')
+    of(model, ROOT).event('docs', 'rename')
+    expect(open(model).map(({ path }) => path)).toEqual([ROOT, 'C:\\p\\repo\\src', 'C:\\p\\repo\\docs'])
+    // The old watch is heard no more.
+    old.event('adr\\x.md')
+    expect(names).toEqual(['Docs', 'docs'])
+    model.top = () => dirs('src')
+    of(model, ROOT).event('docs', 'rename')
+    expect(open(model).map(({ path }) => path)).toEqual([ROOT, 'C:\\p\\repo\\src'])
+  })
+
+  it('a folder at the top that is gone on Windows — its watch names it by a full path — is closed at the first such event and reported by its name under the root', () => {
+    const model = folders(dirs('docs'))
+    const { names } = begin(model)
+    const docs = of(model, 'C:\\p\\repo\\docs')
+    for (let n = 0; n < 1000; n++) docs.event('\\\\?\\C:\\p\\repo\\docs')
+    expect(docs.closed).toBe(true)
+    expect(names).toEqual(['docs'])
+    expect(of(model, ROOT).closed).toBe(false)
+  })
+
+  it("a folder at the top that is gone on macOS (its own last name) or on Linux (no name, '') is reported by its name under the root", () => {
+    const model = folders(dirs('docs'))
+    const { names } = begin(model)
+    of(model, 'C:\\p\\repo\\docs').event('docs')
+    of(model, 'C:\\p\\repo\\docs').event('')
+    expect(names).toEqual(['docs', 'docs'])
+  })
+
+  it('the root itself gone on Windows is reported by its full path, as one recursive watch reported it', () => {
+    const model = folders(dirs('docs'))
+    const { names } = begin(model)
+    of(model, ROOT).event('\\\\?\\C:\\p\\repo')
+    expect(names).toEqual(['\\\\?\\C:\\p\\repo'])
+  })
+
+  it('a root that cannot be listed at a later look drops every watch below it and keeps the watch of the root', () => {
+    const model = folders(dirs('docs', 'src'))
+    const { names } = begin(model)
+    model.top = failing('ENOENT')
+    of(model, ROOT).event('repo', 'rename')
+    expect(open(model)).toEqual([{ path: ROOT, recursive: false }])
+    expect(names).toEqual(['repo'])
+  })
+
+  it('a folder whose watch cannot be made is left out: not there — nothing said; another reason — said once; the rest are watched', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const model = folders(dirs('gone', 'locked', 'docs'))
+    model.refuse.set('C:\\p\\repo\\gone', 'ENOENT')
+    model.refuse.set('C:\\p\\repo\\locked', 'EACCES')
+    begin(model, [], ['gone', 'locked', 'docs'])
+    of(model, ROOT).event('other', 'rename')
+    expect(open(model).map(({ path }) => path)).toEqual([ROOT, 'C:\\p\\repo\\docs'])
+    expect(error.mock.calls.map(([line]) => line)).toEqual(['[docs] cannot watch C:\\p\\repo\\locked: changes below it are not followed'])
+  })
+
+  it('an error of any of its watches is the error of the whole; a root that cannot be listed at the start fails the start and leaves no watch', () => {
+    const model = folders(dirs('docs'))
+    const { errors } = begin(model)
+    const failure = new Error('EPERM')
+    of(model, 'C:\\p\\repo\\docs').fail(failure)
+    of(model, ROOT).fail(failure)
+    expect(errors).toEqual([failure, failure])
+    const broken = folders([])
+    broken.top = failing('EACCES')
+    expect(() => begin(broken)).toThrow('EACCES')
+    expect(open(broken)).toEqual([])
+  })
+
+  it('close closes every watch and the reports still due; nothing is reported after it', () => {
+    vi.useFakeTimers()
+    const model = folders(dirs('docs'))
+    const { names, close } = begin(model, [100], ['docs', 'product'])
+    model.top = () => dirs('docs', 'product')
+    of(model, ROOT).event('product', 'rename')
+    close()
+    expect(open(model)).toEqual([])
+    vi.advanceTimersByTime(1000)
+    of(model, ROOT).event('HANDOFF.md')
+    of(model, 'C:\\p\\repo\\docs').event('adr\\x.md')
+    expect(names).toEqual(['product'])
+  })
+})
+
+describe('DocsWatcher: the folders its watch of the root follows', () => {
+  it('docs alone; with the Product Session folder in Silent mode, product too; in Full mode docs/product lies in docs', async () => {
+    const asked: (readonly string[])[] = []
+    const watch: WatchRoot = (_root, _onEvent, _onError, folders) => {
+      asked.push(folders)
+      return { close: () => undefined }
+    }
+    for (const productDir of [undefined, ['product'], ['docs', 'product']]) {
+      const watcher = await DocsWatcher.start({ root, debounceMs: 0, onChange: () => undefined, watch, settleReadsMs: [], ...(productDir ? { productDir } : {}) })
+      watchers.push(watcher)
+    }
+    expect(asked).toEqual([['docs'], ['docs', 'product'], ['docs']])
   })
 })

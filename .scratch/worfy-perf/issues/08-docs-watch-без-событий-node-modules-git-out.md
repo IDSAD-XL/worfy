@@ -1,7 +1,8 @@
 # 08 — Docs watch без событий node_modules, .git и out в JS
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T19:30Z
+Branch: worfy-perf/08
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 8; «Решения владельца», Q1 (часть 6); «Решения по реализации»
 («Модули» → docs watch); «Решения по test-ам», Seam 3; истории 1, 5; «Волны», Wave 2
