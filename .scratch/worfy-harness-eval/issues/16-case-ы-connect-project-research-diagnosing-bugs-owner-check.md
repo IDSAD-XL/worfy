@@ -1,7 +1,8 @@
 # 16: Case-ы: connect-project, research, diagnosing-bugs, owner-check
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T00:48Z
+Branch: worfy-harness-eval/16
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 16; «Решения владельца», «Что значит весь Harness» (12 новых case-ов; 13
 skill-ов без вызовов за 30 дней case-ов не получают); «Решения по реализации» («Новые case-ы»); «Решения по test-ам»
