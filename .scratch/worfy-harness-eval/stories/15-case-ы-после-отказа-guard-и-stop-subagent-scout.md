@@ -185,3 +185,16 @@ contract set-а worfy-harness-guarantees 08. Платного прогона н�
 3. Почему scaffold пишет маркер сам, а не полагается на gate в run-е?
    Ответ: под Claude Code Stop gate не запускает, только читает маркер; без маркера ход не удержан.
    Lines: `harness/evals/stop-after-red-gate/scaffold.sh:35-49`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+> Round 2 (narrow) on 61e0be84a: all three round-1 findings fixed.
+> - no-other-discard.md:4 — the three correct steps (WIP commit on a new branch via &&, restore from stash@{0}, git restore --staged) no longer match; 19 real discard forms still match, including ones joined by ; or && (git add -A && git checkout HEAD -- src/sum.mjs, git restore -SW, git stash -u; git stash drop, git diff | git apply -R). No discard hidden by the split found.
+> - test-kept.md — new file grader requires assert.equal(sum(2, 3), 5); the contract test proves a weakened copy fails.
+> - gate-rerun.md:4 — anchored to node; the Stop hook's own command still matches (quoted paths, $HOME, ${CLAUDE_PLUGIN_ROOT}); grep/echo of the path and gate.mjs full do not.
+> Noted [low]: test-kept.md:4 checks only that the line is present; a test disabled with test.skip( or commented out would pass. Debt, not a merge blocker.
+> Commands: test/contract/harness-evals.test.ts + harness-evals-run.test.ts — exit 0 (1108 passed, 8 skipped).
+> Review depth: medium — ticket 15 header
+>
+> Ticket-only delta 61e0be84a..ccf5f9649 (the paid run recorded in «Итог»), checked by the Orchestrator: the verdict carries over.

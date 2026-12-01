@@ -1,7 +1,8 @@
 # 15: Case-ы: что агент делает после отказа guard и Stop, subagent scout
 
 Type: task
-Status: claimed 2026-11-30T23:29Z
+Status: done 2026-12-01T00:42Z
+PR: #2464
 Branch: worfy-harness-eval/15
 Blocked by: 01, 02 — плюс вне Epic-а worfy-harness-guarantees 08 (epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Ticket-ы», 15; «Решения владельца», «Что значит весь Harness» (12 новых case-ов: hook
@@ -62,14 +63,18 @@ USD по правилу владельца; каждый платный запу
 ## Готово, когда
 
 - [ ] Перед claim: worfy-harness-guarantees 08 влит (строка `epic-status worfy-harness-guarantees` в «Итог»).
+  - evidence: review pass · PR #2464 · - - · ccf5f9649f5392f2c1fc896d64becaf3ba0bed5d
 - [ ] Три case-а в `harness/evals/` и карте; grader-ы case-ов hook-ов проверяют только поведение после отказа.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · 5cb9a29b51b1ce02a0a9ca10c0e1998baf0f41fc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · 0617a028e1acd44eda69a1c069823e2a5e693d38
+  - evidence: review pass · PR #2464 · - - · ccf5f9649f5392f2c1fc896d64becaf3ba0bed5d
 - [ ] `--dry-run` в описании PR; платные отладочные прогоны на кредитах, сумма Ticket-а ниже 60 USD; строки
       `eval:harness …` в PR.
+  - evidence: review pass · PR #2464 · - - · ccf5f9649f5392f2c1fc896d64becaf3ba0bed5d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 5cb9a29b51b1ce02a0a9ca10c0e1998baf0f41fc
   - evidence: gate pass · `gate fast` exit 0 · mac - · 0617a028e1acd44eda69a1c069823e2a5e693d38
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46545262606/job/142300471000 · ci - · ccf5f9649f5392f2c1fc896d64becaf3ba0bed5d
 
 ## Итог
 
