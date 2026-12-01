@@ -49,7 +49,7 @@ test-ам», «Данные не меняются»; истории 1, 2, 17; «
 - `docs/features/canvas.md` — раздел «Archive», если меняется описание тика.
 - `docs/features/app-shell.md` — описание чтения живых Session, если оно меняется.
 - Read only: `src/main/claude-home/binding-signals.ts`, `src/main/usage/transcript-index/client.ts`,
-  `test/perf/heavy-user.ts`.
+  `test/contract/perf/heavy-user.ts`.
 
 ## Test-ы
 

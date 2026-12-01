@@ -61,7 +61,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
 - `test/perf/known/` — удалить файлы общего сценария, если они остались.
 - `docs/features/sessions.md`, `docs/features/gate-and-github.md` — где страницы называют интервалы опросов.
 - Read only: `src/main/usage/transcript-index/client.ts`, `src/main/claude-home/subagents.ts`,
-  `src/main/claude-home/binding-signals.ts`, `test/perf/heavy-user.ts`.
+  `src/main/claude-home/binding-signals.ts`, `test/contract/perf/heavy-user.ts`.
 
 ## Test-ы
 

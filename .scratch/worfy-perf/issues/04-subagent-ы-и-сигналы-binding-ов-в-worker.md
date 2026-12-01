@@ -50,7 +50,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 4; «Решения �
 - `test/perf/known/` — удалить файлы сценариев Subagent-ов и Binding-ов.
 - `docs/features/sessions.md` — раздел о Subagent-ах, если он описывает, как они читаются.
 - Read only: `src/main/layout/archive.ts`, `src/renderer/claude-home/subagents.ts`, `src/renderer/binding/store.ts`,
-  `test/perf/heavy-user.ts`.
+  `test/contract/perf/heavy-user.ts`.
 
 ## Test-ы
 
