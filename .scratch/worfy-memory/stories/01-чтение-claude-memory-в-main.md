@@ -121,3 +121,36 @@ exit 0. `pnpm typecheck` — exit 0. Восемь мутантов правил 
 2. Почему индекс на кириллице из 20 000 знаков не переполнен?
    Ответ: предел считается в знаках UTF-16 (длина строки JS), а 40 000 байт UTF-8 не считаются.
    Строки: `src/main/claude-home/memory.ts:219-221`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED (round 1, depth medium, one reviewer, head c5c4d72a4)
+>
+> - Path rule compared with the Claude Code 2.1.332 runtime in node_modules: override (no `~` expansion), then the `autoMemoryDirectory` setting (`~/` and `~\` expanded; a rejected value falls through to the default, not to the next source), then the default folder; base = `CLAUDE_CODE_REMOTE_MEMORY_DIR` else the config folder; `CLAUDE_CODE_PROJECT_DIR_NAME` only when the base equals the config folder; long names use the same hash and 200-character cut. The checked-in `.claude/settings.json` is ignored for that key, as in the runtime.
+> - Index size matches the runtime: `trim()`, lines = newlines + 1, length in UTF-16 characters, limits > 200 / > 25000.
+> - The realpath check holds; a missing folder gives `exists: false`; the version pin chain (installed SDK = manifest = `MEMORY_RULE_CLAUDE_CODE`) holds.
+> - Every done item has a test; mutants (base === config, index trim, realpath check, order of the two settings files) each turned test/unit/claude-memory.test.ts red.
+>
+> Low (to ticket 04, which builds the Settings section on this reader):
+> - `src/main/claude-home/memory.ts:289-291`: `stat` after `readText` is not guarded — an entry deleted between the two calls rejects the whole read (empty section).
+> - `memory.ts:266-268`: entries and the index are read whole with no size cap.
+> - `memory.ts:279`: a symlinked entry or `MEMORY.md` is skipped (Dirent `isFile()` false).
+> - `memory.ts:125`: `.claude/settings.local.json` is read even when the runtime would not (untrusted workspace, `--ignore-persisted-trust`).
+> - `memory.ts:177-182`: a top-level key whose value sits on the indented next line comes back null.
+> - Outside the diff: `src/main/claude-home/registry.ts:52` normalises to NFC before encoding; the runtime encodes the raw path (an NFD repo path gets another folder name).
+>
+> Ran (temporary HOME, HARNESS_HOME): 76 unit+contract files importing claude-home/ or storage/paths — exit 0 (2885 passed); `pnpm typecheck` exit 0; `pnpm lint` exit 0; story-check exit 0; evidence-check --changed exit 0.
+
+Code: `src/main/claude-home/memory.ts:289-291` · key lines: 289
+
+```ts
+    const text = await readText(path)
+    if (text === null) continue
+    const { mtimeMs } = await stat(path)
+```
+
+Code: `src/main/claude-home/registry.ts:52-52` · key lines: 52
+
+```ts
+  const path = cwd.normalize('NFC')
+```

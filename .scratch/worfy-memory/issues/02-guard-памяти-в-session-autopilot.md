@@ -1,7 +1,7 @@
 # 02 — Guard памяти в Session Autopilot: отказ на запись в папку памяти, «есть ли человек» на каждом вызове
 
 Type: task
-Status: claimed 2026-12-01T10:33Z
+Status: done 2026-12-01T14:28Z
 PR: #2481
 Branch: worfy-memory/02
 Blocked by: —
@@ -46,19 +46,25 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решение»
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts test/unit/agent-query-factory.test.ts` exit 0 · mac - · 057adc86ee5f59118dc9c86a2383f859ff5764d3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · 7acbf28c9597388435c6284afb75cdd6b1ae0b88
+  - evidence: review pass · PR #2481 · - - · d70eb3c79d04814e24691bd1d718c5e880e12cd4
 - [ ] Unit test: те же вызовы в Session с человеком разрешены.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
+  - evidence: review pass · PR #2481 · - - · d70eb3c79d04814e24691bd1d718c5e880e12cd4
 - [ ] Unit test: путь в чужой папке (не папке памяти) guard памяти не останавливает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts test/unit/agent-query-factory.test.ts` exit 0 · mac - · 057adc86ee5f59118dc9c86a2383f859ff5764d3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · 7acbf28c9597388435c6284afb75cdd6b1ae0b88
+  - evidence: review pass · PR #2481 · - - · d70eb3c79d04814e24691bd1d718c5e880e12cd4
 - [ ] Unit test (Q12): Session стартует без человека, её возвращают человеку в том же процессе — запись в память после
       этого проходит.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts test/contract/orchestrator-relaunch.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
+  - evidence: review pass · PR #2481 · - - · d70eb3c79d04814e24691bd1d718c5e880e12cd4
 - [ ] Hook стоит в Session-ах, которые стартуют без человека (сейчас Autopilot), и читает «есть ли человек» из живого
       состояния Session на каждом вызове, а не значение, запомненное при запуске.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts test/contract/orchestrator-relaunch.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
+  - evidence: review pass · PR #2481 · - - · d70eb3c79d04814e24691bd1d718c5e880e12cd4
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46643623549/job/142659767562 · ci - · d70eb3c79d04814e24691bd1d718c5e880e12cd4
 
 ## Итог
 

@@ -170,3 +170,23 @@ export function memoryGuard(memory: MemoryGuard, cwd: string, platform: NodeJS.P
 3. Почему набор папок памяти не повторяет порядок правила runtime?
    - Ответ: guard берёт все места сразу; папка, которую выберет правило Ticket-а 01, в этом наборе при любом порядке.
    - Строки: `src/main/agent/memory-guard.ts:121-123`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: round 3 (narrow, one reviewer). All round-2 findings are fixed; one low remains and goes to worfy-memory 06 (guard hardening), it does not block the merge (high/med only).
+>
+> - `src/main/agent/memory-guard.ts:88-90`: [low, from the round-2 rework] on win32, for a share path the guard cannot place, `holdsTail` (`:161`) compares the names as typed: no `.`/`..` folding, no trailing dot/space/`:stream` strip, no 8.3 short names. `\\pc\C$\<home>\.claude\projects\r\x\..\memory\a.md`, `…\.claude\.\projects\…`, `…\r\MEMORY~1\x.md`, `…\r\memory.\x.md`, `…\projects.\r\memory\x.md` and the override folder's `override.` / `OVERRI~1` are allowed in an unattended Session. Fix in 06: `win32.normalize` before `holdsTail`, then compare each tail name the way `rewrittenBelow` does (`openedAs(name) === own || shortName(name)`).
+>
+> Round-2 findings, fixed — each mutated once, the named test turned red: share writes refused for every path (`:86-92`) → memory-guard.test.ts:154 and :157; `\??\` in driveForm (`:151`) → :144; rewrittenBelow limited to the projects/<x>/memory positions (`:183-196`) → :177. The host-name change in the test weakened no expectation.
+>
+> Holds: no false refusal (`\\nas\share\repo\a.ts`; relative `a.ts`, `src\memory\a.ts`, `memory.md` with a share cwd; `projects\r\session~1.jsonl`; a repo folder named memory; Read, Glob, Grep on the memory folder); still refused: `\??\` spellings, `\\pc\C$\…\memory` in mixed case and with `/`, `\\?\UNC\…`, `\\LOCALHOST.\C$`, `memory\..\memory`, `memory.`, `MEMORY~1`, `memory:x` and the override forms on a drive path. Known limit (also before this round, in the ticket «Итог» for 06): rewritten names above `projects` (`.claude.`, `CLAUDE~1`).
+>
+> Ran (temporary HOME, HARNESS_HOME): 52 unit+contract files — exit 0 (1478 passed, 5 skipped); `pnpm typecheck`, `pnpm lint`, story-check at d70eb3c79, evidence-check --changed — exit 0; 4 mutants, 4 red. Not verified: a real Windows disk.
+
+Code: `src/main/agent/memory-guard.ts:88-90` · key lines: 88
+
+```ts
+      const relative = !/^(?:[\\/]|[A-Za-z]:)/.test(own)
+      const names = segments(relative && place.cwd !== null ? `${place.cwd}\\${own}` : own)
+      if (!folders.some((folder) => holdsTail(names, folder))) return ALLOW
+```

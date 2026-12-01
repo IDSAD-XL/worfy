@@ -1,7 +1,8 @@
 # 03 — Правила Harness о памяти: что агент пишет в память, а что никогда
 
 Type: task
-Status: claimed 2026-12-01T10:33Z
+Status: done 2026-12-01T14:28Z
+PR: #2480
 Branch: worfy-memory/03
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 3; «Решение», часть 1; «Решения по реализации» («Модули» →
@@ -35,10 +36,13 @@ Harness, «Правила Harness, по смыслу»); «Решения по t
       секреты и token-ы, то, что читается из репозитория), индекс по одной строке на запись, в Session без человека —
       не писать совсем.
   - evidence: commit pass · worfy-memory/03: Harness rules about Claude memory in the orchestrator rules · - - · f84104990
+  - evidence: review pass · PR #2480 · - - · 38651d62e82b8b55a92eeb2744f2644e3d204055
 - [ ] Правила получает агент Session с человеком (история 15).
   - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f84104990
+  - evidence: review pass · PR #2480 · - - · 38651d62e82b8b55a92eeb2744f2644e3d204055
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · f84104990
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46633532830/job/142594000658 · ci - · 38651d62e82b8b55a92eeb2744f2644e3d204055
 
 ## Итог
 

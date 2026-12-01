@@ -89,3 +89,26 @@ implementer-а, второй — путь проверок вне следа Tic
 3. Зачем индекс держать по одной строке на запись?
    - Ответ: при старте берутся только первые 200 строк или 25 000 знаков индекса, остальное отбрасывается.
    - Строки: `harness/hooks/rules/orchestrator.md:162-163`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED (round 1, depth medium, one reviewer at ef5d6dae1; the three lows fixed in 38651d62e, checked by the orchestrator)
+>
+> - The "## Claude memory" section in `harness/hooks/rules/orchestrator.md` covers every point of the ticket and the spec: what to write, what never, one index line per entry, no memory writes in a session without a human (the note goes to the report). Its limits match the runtime (`MEMORY.md`, 200 lines, 25000 characters). English, plain, no contradiction with the other rules files.
+> - Placement: `harness/hooks/inject-rules.mjs:62` gives the orchestrator part to every session that is neither a Product Session nor the Assistant, so both the attended Orchestrator and Autopilot get it; `harness/hooks/tests/rules-hooks.test.sh:158` checks the whole file is delivered. Subagents get only `common` (hooks.json:88-99): moving the section there would push the implementer's start context from 14988 to about 15244 tokens over the 15000 bound. The gap is recorded in the ticket «Итог».
+> - Fixed after review: "Write there only …" forbade what Claude Code's own auto-memory prompt asks for (constraints and goals of ongoing work) — now named; the Code story no longer links the feature-page edit to done item 2.
+> - Feature page `docs/features/skills-agents-and-hooks.md` is accurate.
+>
+> Ran: plugin-neutral.test.sh, rules-hooks.test.sh, start-context.test.sh (130 passed; implementer 14988 tokens) — exit 0; `pnpm lint` exit 0; story-check exit 0; evidence-check --changed exit 0 (3 of 3 evidence lines verify).
+
+Code: `harness/hooks/inject-rules.mjs:62-62` · key lines: 62
+
+```mjs
+    if (part === "orchestrator") return !KINDS.includes(kind)
+```
+
+Code: `harness/hooks/tests/rules-hooks.test.sh:158-158` · key lines: 158
+
+```sh
+    [ "$rc" -eq 0 ] && [ "$(ctx)" = "$(sed 's#${CLAUDE_PLUGIN_ROOT}#/opt/worfy-plugin#g' "$RULES/orchestrator.md")" ] \
+```
