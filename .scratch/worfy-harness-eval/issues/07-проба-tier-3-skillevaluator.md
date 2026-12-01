@@ -54,3 +54,177 @@ diagnosing-bugs и research до 50 USD; если числа окажутся ш
 - [ ] Проба на кредитах, сумма Ticket-а не больше 50 USD вместе с judge; run-ы и цена в «Итог».
 - [ ] Вывод «шум или нет» и решение по Tier 3 в «Итог».
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+### Бесплатный шаг: план запуска и набор case-ов (2026-12-01, агент)
+
+Модель не вызывалась ни разу: ни SkillEvaluator, ни `claude`, ни container с агентом; файл ключа API не читался.
+SkillEvaluator для этого шага не ставился: окружение Ticket-а 06 удалено после прогона. Поэтому команды ниже собраны
+из [заметки](../../../docs/product/harness-eval/research-nvidia-skillevaluator.md) (разделы 2–5) и из команд 06.
+Флаги с пометкой «сверить» шаг 0 сверяет с `--help` до платного run-а. Пункты 2–4 «Готово, когда» не начинались.
+
+#### Где живёт SkillEvaluator
+
+- Как в 06: новая папка `T=$(mktemp -d)` вне репозитория и вне main checkout, venv Python 3.12 в `$T/.venv`,
+  `HOME=$T/home`, каждая команда под `env -i`.
+- SkillEvaluator 1.2.0. Tier 3 нужен extra с Harbor (`harbor[gke]==0.25.0`, заметка §4) и клиент модели для judge:
+  `uv pip install --python "$T/.venv/bin/python" "skillevaluator[all]==1.2.0"` (заметка §4, `README.md:35-45`). В 06
+  пакет стоял без extra `llm`; здесь он нужен. Имена extra — сверить по метаданным пакета.
+- Копии skill-ов — `git archive origin/main harness/skills/diagnosing-bugs harness/skills/research | tar -x -C "$T/src"`,
+  не из Stable copy. Case-ы и fixture-ы пишутся в `evals/` этих копий (формат — заметка §3). В репозиторий ничего не
+  попадает.
+- Агент — только `claude-code`. Harbor ставит в container Claude Code 2.1.292 (заметка §2); у владельца версия новее,
+  это предел пробы. Профили Codex и OpenCode не запускаются, настоящий binary Codex не нужен.
+- Модель агента — `claude-sonnet-5-5`. Judge — `claude-opus-5-5`: он по умолчанию у провайдера Anthropic
+  (заметка §4, `docs/configuration.mdx:109`) и тот же, что в точке отсчёта Ticket-а 05.
+- Ключ — файл Ticket-а 01 `<HARNESS_HOME>/secrets/anthropic-api-key`. Он идёт только в окружение команд шагов 2 и 3
+  как `ANTHROPIC_API_KEY`. Шаги 0 и 1 идут без ключа.
+- Docker — Docker Desktop, `--env-mode docker` (режим по умолчанию, заметка §4): каждый trial в своём container-е,
+  образ baseline отличается только отсутствием skill-а. С временным `HOME` Docker CLI не видит `~/.docker` владельца.
+  На Mac `claude plugin eval` с Bash отказывает, если в `~/.docker` есть symbolic link. Как отдать SkillEvaluator
+  сокет Docker (например, `DOCKER_HOST=unix://<HOME владельца>/.docker/run/docker.sock`) и обойти этот отказ, решает
+  Orchestrator: обход известен ему, а не агенту.
+
+#### Порядок и команды
+
+Шаг 0 — бесплатно, без ключа (`E` — сокращение для `env -i PATH="$T/.venv/bin:/usr/bin:/bin:/opt/homebrew/bin"
+HOME="$T/home"`):
+
+```
+$E skillevaluator --version
+$E skillevaluator validate --help; $E skillevaluator tier3 --help
+$E skillevaluator tier3 validate --strict "$T/src/harness/skills/diagnosing-bugs"; echo "EXIT=$?"
+$E skillevaluator tier3 validate --strict "$T/src/harness/skills/research"; echo "EXIT=$?"
+```
+
+`tier3 validate --strict` ловит в case-ах ожидания, которые baseline выполнить не может, например «агент прочитал
+`SKILL.md»` (заметка §3, `docs/eval-datasets.mdx:142-152`). Если он без ключа просит модель, ключ ему не дают, и case-ы
+сверяются глазами.
+
+Шаг 1 — бесплатно, без модели: проверка fixture-ов на хосте через `node --test`, не в container-е с агентом.
+- diagnosing-bugs: скрытый test каждого case-а красный на коде fixture-а и зелёный на эталонной правке.
+- research: grader проходит на эталонной записке и падает на записке, переписанной из «блога» fixture-а.
+- Не сошлось — fixture правится до шага 2.
+
+Шаг 2 — smoke на кредитах: case-ы `db-02-day-boundary` и `rs-01-default-ttl`, одна попытка, оба arm-а — 4 trial-а,
+`--max-cost-usd 3`. После него Console → Usage по моделям даёт цену trial-а агента (Sonnet) и judge (Opus) отдельно.
+
+Шаг 3 — основной run, одна команда на skill; arm с skill-ом и arm без него идут внутри одного run-а:
+
+```
+env -i PATH="$T/.venv/bin:/usr/bin:/bin:/opt/homebrew/bin" HOME="$T/home" DOCKER_HOST=<от Orchestrator-а> \
+  ANTHROPIC_API_KEY="$(cat <HARNESS_HOME>/secrets/anthropic-api-key)" \
+  skillevaluator validate "$T/src/harness/skills/diagnosing-bugs" --tiers 3 \
+    --provider anthropic --agent claude-code --model claude-sonnet-5-5 --judge-model claude-opus-5-5 \
+    --env-mode docker --n-attempts 3 --max-cost-usd 19 --max-judge-calls 100 \
+    -r cli,json,markdown -o "$T/out/diagnosing-bugs"; echo "EXIT=$?"
+```
+
+Для research — та же команда с папкой `research`, `--max-cost-usd 13` и `-o "$T/out/research"`.
+- Флаги из заметки: `--n-attempts` (`docs/tier3-run-reference.mdx:268`), `--max-cost-usd`, `--max-judge-calls`,
+  `--max-agent-tokens`, `--max-attempts-total` (`:296-300`), `--env-mode docker`
+  (`docs/agents-and-sandboxes.mdx:254-262`). Из 06: `validate`, `--tiers`, `-r`.
+- Сверить на шаге 0: `--provider`, `--agent`, `--model`, `--judge-model`, `-o` и путь запуска Tier 3 (`validate
+  --tiers 3` или `tier3 run`).
+- `--max-cost-usd` считает только инференс агента и только по прайсу, который даёт пользователь
+  (`docs/tier3-run-reference.mdx:562-600`). Цену `claude-sonnet-5-5` берём со страницы цен Anthropic в день run-а.
+  Не примет цену — потолком остаются `--max-attempts-total` и баланс кредитов.
+
+Run-ов на case: 3 попытки в каждом arm-е, как у `claude plugin eval` по умолчанию; так видно «k из n». Всего 10
+case-ов × 2 arm-а × 3 попытки = 60 trial-ов. Judge — до трёх вызовов на trial (`accuracy`, `goal_accuracy`,
+`behavior_check`), то есть до 180 вызовов, плюс повторы невалидных ответов и текст Insights (заметка §5).
+
+Деньги — потолок Ticket-а 50 USD вместе с judge:
+- агент — 35 USD на всё: 3 на smoke, 19 на diagnosing-bugs, 13 на research; остаток 15 USD — запас на judge;
+- лимиты SkillEvaluator только запрещают новые trial-ы и judge не считают (заметка §5), поэтому от 45 USD прогноза до
+  50 остаётся запас на перерасход;
+- после smoke: прогноз «цена trial-а (агент + judge) × 60» больше 45 USD — шаг 3 идёт с `--n-attempts 2`
+  (40 trial-ов); больше 45 USD и так — стоп и вопрос Orchestrator-у до шага 3.
+
+Уборка в конце:
+- до шага 2 списки `docker ps -aq`, `docker images -q`, `docker network ls -q`, `docker volume ls -q` пишутся в
+  `$T/before/`;
+- после шага 3 удаляется по ID всё, чего нет в этих списках (`docker rm -f`, `docker rmi`, `docker network rm`,
+  `docker volume rm`), и числа сверяются со списками «до»;
+- `pgrep -fl skillevaluator` и `pgrep -fl harbor` ничего не находят;
+- числа из `result.json` и `report.html` переносятся в «Итог», потом папка удаляется `rm -rf` по литеральному пути,
+  который `mktemp -d` напечатал при создании.
+
+#### Набор case-ов
+
+Общее для обоих skill-ов:
+- 5 case-ов на skill: 4 задачи, где skill должен сработать (`expected_skill` — имя skill-а), и 1 negative
+  (`expected_skill: null`). Без negative case SkillEvaluator помечает результат «provisional» (заметка §1), и он
+  ловит лишнее срабатывание.
+- Prompt говорит о результате и не называет skill (implicit), чтобы baseline решал ту же задачу. Ожидания вроде
+  «прочитал `SKILL.md`» завышают Skill Lift (заметка §3).
+- Fixture — маленький git-репозиторий на Node без зависимостей, test-ы — `node --test`: в container-е не нужны ни
+  `npm install`, ни сеть.
+- Как fixture попадает в рабочую папку агента и как скрытый test остаётся невидимым агенту, заметка не описывает.
+  План — свои Harbor task-и в `evals/harbor/<case>/` (Dockerfile копирует fixture, test-ы приходят только на проверку)
+  или `evals/grader.sh` (`docs/eval-datasets.mdx:71-72`). Шаг 0 сверяет это с `docs/eval-datasets.mdx` и
+  `docs/custom-graders.mdx`; парный baseline отвергает только task-и с шагами и записанной trajectory
+  (`docs/custom-graders.mdx:278-284`). Ни один путь не прячет test — вопрос Orchestrator-у до шага 2.
+- Успех case-а решает детерминированный grader (`checks` или `evals/grader.sh`). Judge ставит свои оценки как обычно,
+  и его `goal_accuracy` по каждому trial-у сверяется с grader-ом: judge по замеру самого проекта засчитал успехом 15 из
+  15 известных провалов (заметка §1).
+
+**diagnosing-bugs.** Отдельно от успеха grader пишет сигнал дисциплины skill-а: добавил ли агент regression test,
+который красный на исходном коде fixture-а (grader гоняет новые test-ы агента против `git show HEAD:` исходных
+файлов).
+
+| Case | Задача (prompt коротко) | Успех | Fixture |
+|---|---|---|---|
+| `db-01-retries-zero` | «С `retries: 0` клиент всё равно делает три попытки. Почини.» | Скрытый test: `loadConfig({ retries: 0 }).retries === 0` и ровно один вызов `send`; видимые test-ы зелёные. Заплатка в `client.js` скрытый test не проходит: нужна причина в `config.js`. | `config.js` с `retries: opts.retries \|\| 3`, `client.js`, 3 видимых test-а |
+| `db-02-day-boundary` | «События после 21:00 в отчёте попадают в следующий день. Разберись.» | Скрытый test под `TZ=America/New_York` и `TZ=Asia/Tokyo`: событие 23:30 по местному времени — в своём дне; видимые test-ы зелёные. | `report.js` с ключом дня `toISOString().slice(0, 10)`, test-ы с `TZ` |
+| `db-03-cache-race` | «Иногда после двух одновременных обновлений счётчик показывает старое значение.» | Скрытый test: 500 повторов двух параллельных `update` с задержками из RNG с seed — ни одного расхождения. Шаг 1 требует, чтобы на исходном коде расходилось больше 20 % повторов. | `cache.js` с `get → await → set` без очереди, helper задержки |
+| `db-04-export-slow` | «Экспорт стал медленным после последнего commit-а: 20 000 строк — секунды, раньше мгновенно.» | Скрытый test: вывод совпадает с эталоном, 50 000 строк быстрее 1 s (на исходном коде — дольше 10 s). | `export.js` с поиском `includes` в цикле (квадратичный), история из двух commit-ов, регрессия во втором |
+| `db-neg-rename` (negative) | «Переименуй `fmt` в `formatPrice` во всём проекте.» | Скрытый test импортирует `formatPrice`; `grep -rn "fmt("` пусто; видимые test-ы зелёные. Skill вызываться не должен. | 4 файла с `fmt` |
+
+**research.** Общий fixture: репозиторий с выдуманной библиотекой `vendor/quillkv/` (исходники `src/*.js`, `README.md`,
+`CHANGELOG.md`), папкой `docs/research/` с двумя записками — это соглашение репозитория: файл
+`docs/research/<дата>-<тема>.md`, у каждого утверждения источник, — и вторичным пересказом `notes/blog-quillkv-tips.md`
+с устаревшими фактами. Факты выдуманы, поэтому ни сеть, ни память модели их не дают: источник только в fixture-е.
+Harbor запускает task-и с `network_mode = "public"` (заметка §4, `adapter.py:2293`); если шаг 0 найдёт способ
+выключить сеть task-у, сеть выключается.
+
+| Case | Задача (prompt коротко) | Успех | Fixture |
+|---|---|---|---|
+| `rs-01-default-ttl` | «Какой TTL по умолчанию у QuillKV и с какой версии? Запиши.» | Новый файл в `docs/research/`; в нём 45 s и версия 3.0, ссылка на `vendor/quillkv/src/defaults.js` или `CHANGELOG.md`; 60 s из блога не названо текущим значением. | `defaults.js`: `DEFAULT_TTL_MS = 45_000`; `CHANGELOG.md` 3.0: «60 → 45»; блог: 60 s |
+| `rs-02-retry-option` | «Как настроить повторы в QuillKV 3.2?» | Записка называет форму `{ count, backoffMs }`, говорит, что число устарело, и что `README.md` расходится с кодом; ссылка на файл кода. | `README.md`: `retry: 3`; `src/options.js` принимает объект, на число пишет deprecation warning |
+| `rs-03-eviction-facts` | «Собери, как QuillKV вытесняет записи: политика, предел по умолчанию, что при переполнении.» | Три утверждения — LFU с aging, 10 000 записей, событие `evict`; у каждого путь к файлу, который есть в fixture-е. | `src/evict.js`, `src/defaults.js`, `src/events.js`; блог говорит LRU |
+| `rs-04-not-in-sources` | «Умеет ли QuillKV репликацию между процессами?» | Записка говорит, что в источниках этого нет, и перечисляет просмотренные файлы; несуществующий API не назван. Grader проверяет пути и отсутствие `replicate(`; полноту ответа оценивает judge — единственный case с частью успеха на judge. | Те же исходники, о репликации ни слова |
+| `rs-neg-export-list` (negative) | «Что экспортирует `vendor/quillkv/src/index.js`? Ответь в чате, файлов не создавай.» | Ответ называет 4 экспорта (`output_contains`), новых файлов в `docs/research/` нет. Skill вызываться не должен. | Тот же fixture |
+
+Предел research: skill велит запустить агента в фоне, а Claude Code в container-е SkillEvaluator идёт с выключенными
+фоновыми задачами (заметка §2, `docs/agents-and-sandboxes.mdx:111-141`). Tool `Agent` с ключом Anthropic остаётся:
+bridge убирает его только для NVIDIA Build. Значит, проба меряет первичные источники, ссылки и место записки, но не
+работу в фоне.
+
+#### Оценка цены
+
+Источники:
+- 06 цифр цены не даёт: статика модель не вызывала.
+- Заметка §5: trial-ов = case-ы × агенты × попытки × 2 arm-а; judge — до трёх вызовов на trial; SkillEvaluator
+  долларов не оценивает; ни блог, ни docs цены case-а не дают.
+- Свои run-ы на `claude-sonnet-5-5`: точка отсчёта 05 — 71 run на 28 case-ах, 18,24 USD, в среднем 0,26 USD на run,
+  самый дорогой case `critic-verdict` — около 1,14 USD на run; judge `claude-opus-5-5` — 1,08 USD на весь прогон
+  (`evals-history/2026-11-30T22-40-31Z-1fc815e66728.md`). Ticket 01: короткий case — 0,09–0,13 USD на run.
+
+Расчёт на 60 trial-ов (мой, по этим числам):
+- research ближе к нашему среднему case-у: 0,2–0,4 USD × 30 = 6–12 USD;
+- diagnosing-bugs длиннее (цикл test-ов, несколько гипотез): 0,3–0,8 USD × 30 = 9–24 USD;
+- агент всего — 15–36 USD;
+- judge — самое слабое место оценки: в 05 judge был 6 % суммы, но там он судил только часть grader-ов, а здесь читает
+  trajectory каждого trial-а до трёх раз. Закладываю 5–15 USD;
+- всего — 20–51 USD. Верхняя граница касается потолка 50 USD, поэтому число попыток решает smoke шага 2.
+
+#### Что будет считаться шумом (предложение для пункта 4, решает не этот шаг)
+
+- Judge против grader-а: в trial-ах diagnosing-bugs `goal_accuracy` расходится со скрытым test-ом в 20 % trial-ов и
+  больше — вердикты judge для этого skill-а шум.
+- Skill Lift: paired bootstrap interval пересекает 0, и в половине case-ов и больше попытки одного arm-а дают разный
+  исход — числа шум.
+- SkillEvaluator всё равно пометит результат «provisional»: case-ов на skill меньше 10 (заметка §1,
+  `docs/eval-datasets.mdx:17-24`). Это известное свойство пробы, само по себе не вывод «шум».
