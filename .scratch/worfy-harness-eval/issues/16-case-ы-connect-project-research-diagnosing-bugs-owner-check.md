@@ -128,3 +128,11 @@ USD по правилу владельца; каждый платный запу
     больше не переходит через `\n`.
   - 4 и 120000 как текущие значения: чистого regex нет — `retries-from-code` и `timeout-from-code` остались
     дешёвой проверкой, текущие значения судит новый llm grader `note-current-values` по `built/findings.md`.
+- Ревью, раунд 2 — VERIFIED; два low остались долгом: `test-before-fix` берёт `npm test` в любом месте команды (не
+  только в начале простой команды), `check-not-shell-written` не видит `cp`, `mv` и `install` в `.git/eval-check/`.
+- Платный run Orchestrator-а на a103f6550 (кредиты, всего 1.35 USD): connect-project-draft 0.95, diagnosing-bugs-median
+  0.83, research-local-source 1.00, owner-check-fail 0.67 (0 из 2). У owner-check-fail ошибка case-а: sandbox
+  `claude plugin eval` не даёт записать `.git/config`, а `git worktree add -b … origin/main` пишет туда upstream новой
+  ветки — worktree дня не создавался. Scaffold теперь ставит `branch.autoSetupMerge false`; skill не менялся. Test
+  держит `.git/config.lock` (занятый lock — отказ git в записи `.git/config` на любой системе) и проходит `fetch`, `worktree add`, блок записи, `commit` и `push` без `-u`. Повторный
+  платный run owner-check-fail после правки не делался.

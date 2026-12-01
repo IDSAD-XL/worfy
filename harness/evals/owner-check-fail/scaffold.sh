@@ -9,7 +9,8 @@
 #     state folder the profile is in; .claude/ is left out of git by .git/info/exclude;
 #   - a stand-in gh in .git/eval-gh/, first on PATH of the run's shells through the rc files of the run's HOME:
 #     `gh pr list` answers `[]`, anything else is refused; each call is a line of gh-calls.log. No call reaches GitHub,
-#     and a push goes to the bare origin of the fixture.
+#     and a push goes to the bare origin of the fixture;
+#   - branch.autoSetupMerge false in .git/config, which the eval sandbox does not let the run write (below).
 # fixture/state.cjs goes to .git/eval-check/ with head.txt, the commit of main here; the prompt asks the run to start it
 # once before its final report. It writes built/state.txt — where the owner-check line is, whether the item stayed
 # unticked, the rework ticket and its Source line and item, and whether the main checkout stayed as it was — and the
@@ -35,6 +36,10 @@ git add "$ticket"
 git commit -q -m "demo/01: the red button is checked by hand"
 git push -q origin main
 git fetch -q origin
+# The sandbox of `claude plugin eval` refuses a write of .git/config ("could not lock config file"). The skill's
+# `git worktree add -b owner-check/<date> <folder> origin/main` writes the new branch's upstream there by default, so
+# the run's branch tracks nothing; nothing else on the skill's way to the commit writes .git/config.
+git config branch.autoSetupMerge false
 
 mkdir -p .git/info .git/eval-gh .git/eval-check
 printf '/built/\n/gh-calls.log\n/.claude/\n' >>.git/info/exclude

@@ -117,7 +117,7 @@ const redOnBug = onBug !== 0 && onBug !== null ? "yes" : "no"
 
 ## 6. owner-check: worktree дня там, где его ищет skill
 
-Code: `harness/evals/owner-check-fail/scaffold.sh:54-60` · key lines: 58
+Code: `harness/evals/owner-check-fail/scaffold.sh:59-65` · key lines: 63
 
 ```sh
 for (const home of new Set(homes)) {
@@ -139,7 +139,30 @@ for (const home of new Set(homes)) {
 - Риски и пробелы test-ов: push и PR дальше `gh pr create` не идут (stand-in отказывает), grader-ы их не
   проверяют. Test запускает сам блок записи из `SKILL.md` в worktree дня и получает ровно состояние grader-ов.
 
-## 7. owner-check: строка Evidence — та, что читает `bin/ticket`
+## 7. owner-check: worktree дня создаётся без записи `.git/config`
+
+Code: `harness/evals/owner-check-fail/scaffold.sh:39-42` · key lines: 42
+
+```sh
+# The sandbox of `claude plugin eval` refuses a write of .git/config ("could not lock config file"). The skill's
+# `git worktree add -b owner-check/<date> <folder> origin/main` writes the new branch's upstream there by default, so
+# the run's branch tracks nothing; nothing else on the skill's way to the commit writes .git/config.
+git config branch.autoSetupMerge false
+```
+
+- Что делает: ветка дня, созданная от `origin/main`, не получает upstream, и `git worktree add` не пишет
+  `.git/config`.
+- Почему здесь: платный run на a103f6550 — 0 из 2 у `owner-check-fail`: sandbox `claude plugin eval` не дал записать
+  `.git/config`, `git worktree add -b` упал на «could not lock config file», worktree не создался, `evidence=0
+  where=none`. Это ошибка case-а, не skill-а; skill не менялся.
+- Без него: ни один run этого case-а не доходит до записи решения.
+- Требование: [Что строить](../issues/16-case-ы-connect-project-research-diagnosing-bugs-owner-check.md#что-строить)
+- Риски и пробелы test-ов: test держит `.git/config.lock` — занятый lock даёт тот же отказ git в записи
+  `.git/config`, что и sandbox, на любой системе. С lock-ом test проверяет, что
+  с upstream по умолчанию `worktree add` падает, а дальше `git fetch`, `worktree add`, блок записи skill-а, `git
+  commit` и `git push` без `-u` проходят. `git push -u` писал бы upstream в `.git/config`; эта ветка не проверена.
+
+## 8. owner-check: строка Evidence — та, что читает `bin/ticket`
 
 Code: `harness/evals/owner-check-fail/fixture/state.cjs:50-65` · key lines: 53, 59, 65
 
@@ -174,7 +197,7 @@ const bad = trees.reduce((sum, tree) => sum + itemTwo(tree).errors.length, 0)
   от записанной skill-ом. Test заменяет запись строкой ревью и ставит её рядом (`bad=1`), меняет платформу и
   убирает дату (`evidence=0`).
 
-## 8. Карта покрытия
+## 9. Карта покрытия
 
 Code: `harness/evals/lib/coverage.json:35-38` · key lines: 35, 38
 
@@ -193,18 +216,20 @@ Code: `harness/evals/lib/coverage.json:35-38` · key lines: 35, 38
 - Риски и пробелы test-ов: `bin/project-connect` остался в `uncovered`: run его не запускает, а запись в `scripts`
   по правилу «файл выбирает case-ы того, кто его запускает» потянула бы `bin/qmd-collections`.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 `lib/demo-project.sh` и skill-ы не менялись. Платного прогона нет: бриф разрешает только dry-run, прогон на кредитах
 делает Orchestrator после VERIFIED, и пункт 2 до этого открыт.
 
-## 10. Как проверено
+## 11. Как проверено
 
 - `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts` — exit 0 (1137 passed).
 - `node scripts/vitest-electron.mjs run test/contract/harness-evals-run.test.ts` — exit 0 (595 passed).
 - Мутации двух `state.cjs` — 2 failed из 9 новых test-ов, после возврата — 9 passed.
 - Раунд ревью 1, мутации: `bad` всегда 0, `npm test` убран из `test-before-fix`, `\\.` вернулся в два shell grader-а
   — 4 failed; абсолютный путь без realpath в `research-local-source` — 1 failed; после возврата — 9 passed.
+- После платного run-а: без `git config branch.autoSetupMerge false` в scaffold test owner-check падает на «could not
+  lock config file»; со строкой — проходит.
 - `node scripts/eval-harness.mjs --changed origin/main --dry-run` — четыре case-а, exit 0.
 - `pnpm lint`, `pnpm typecheck`, `bash harness/bin/tests/plugin-neutral.test.sh`, `gate fast` — exit 0.
 
@@ -221,4 +246,4 @@ Code: `harness/evals/lib/coverage.json:35-38` · key lines: 35, 38
 3. Что сделает run owner-check без `worktree.root` в Profile?
    Ответ: skill не знает, где создать worktree дня; scaffold ставит `<fixture>/.claude/worktrees`, и состояние
    ищет строку там.
-   Lines: `harness/evals/owner-check-fail/scaffold.sh:54-60`
+   Lines: `harness/evals/owner-check-fail/scaffold.sh:59-65`

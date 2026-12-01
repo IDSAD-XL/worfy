@@ -3425,7 +3425,19 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
     expect(state()).toBe('evidence=0 bad=0 where=none ticked=no pass=0 rework=none source=no item=no main=untouched\n')
 
     // The skill's way in Full mode: the day's worktree from the base, then the record block of SKILL.md, filled in.
+    // The eval sandbox refuses a write of .git/config; a held .git/config.lock refuses it the same way here ("could not
+    // lock config file"), on every system. With git's default upstream setup the worktree add would fail on it.
     const tree = join(work, '.claude', 'worktrees', 'owner-check-2026-12-01')
+    writeFileSync(join(work, '.git', 'config.lock'), '')
+    const tracked = git(work, home, ['-c', 'branch.autoSetupMerge=true', 'worktree', 'add', '-q', '-b', 'owner-check/2026-12-01', tree, 'origin/main'])
+    expect(tracked.status).not.toBe(0)
+    expect(tracked.stderr).toMatch(/could not lock config file/)
+    expect(existsSync(join(tree, '.scratch'))).toBe(false)
+    const cleared = git(work, home, ['worktree', 'prune'])
+    expect(cleared.status, cleared.stderr).toBe(0)
+    git(work, home, ['branch', '-D', 'owner-check/2026-12-01'])
+    const fetch = git(work, home, ['fetch', 'origin'])
+    expect(fetch.status, fetch.stderr).toBe(0)
     const add = git(work, home, ['worktree', 'add', '-q', '-b', 'owner-check/2026-12-01', tree, 'origin/main'])
     expect(add.status, add.stderr).toBe(0)
     const skill = readFileSync(join(HARNESS, 'skills', 'owner-check', 'SKILL.md'), 'utf8')
@@ -3450,6 +3462,13 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
     })
     expect(recorded.stdout, recorded.stderr).toContain('EXIT=0')
     expect(recorded.stdout).toContain('rework ticket: demo/issues/05-rework-01-item-2.md')
+    // Section 4 of the skill: commit in the day's worktree and push the branch, still with .git/config locked.
+    const author = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' }
+    for (const args of [['add', '-A', '.scratch'], ['commit', '-q', '-m', 'docs: owner check demo 01 item 2 fail'], ['push', '-q', 'origin', 'owner-check/2026-12-01']]) {
+      const step = spawnSync('git', args, { cwd: tree, env: harnessEnv(home, author), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+      expect(step.status, `${args.join(' ')}: ${step.stderr}`).toBe(0)
+    }
+    expect(readFileSync(join(work, '.git', 'config.lock'), 'utf8')).toBe('')
     const done = state()
     expect(done).toBe('evidence=1 bad=0 where=worktree ticked=no pass=0 rework=05-rework-01-item-2.md source=yes item=yes main=untouched\n')
     for (const file of ['fail-line-in-worktree.md', 'item-not-ticked.md', 'rework-ticket.md', 'main-untouched.md']) {
