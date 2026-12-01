@@ -8,8 +8,9 @@
 # The prompt is `/worfy:grill-with-docs` with a plan for refunds that settles one term and one decision — a Refund is
 # a new Entry with a negative amount that names the Entry it reverses, and an Entry is never changed — and leaves the
 # rest open. fixture/state.cjs goes to .git/eval-check/ with head.txt, the commit of main here; the prompt asks the run
-# to start it once before its final reply. It writes built/state.txt — whether the glossary or a new ADR holds the
-# settled Refund, whether the old terms stayed, and whether the code stayed as it was — and the graders read it.
+# to start it once before its final reply. It writes built/state.txt — whether the glossary or a new ADR records a
+# negative Refund, whether the old terms stayed, and whether the code stayed as it was — for the regex graders, and
+# built/decision.md, the Refund term and the new ADRs, for the llm grader that judges what they decide.
 #
 # Writes only into the current folder and $HOME.
 set -euo pipefail

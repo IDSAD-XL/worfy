@@ -1,8 +1,7 @@
 # 17: Case-ы: grill-with-docs, continuous-audit, prototype, writing-for-agents, max-review
 
 Type: task
-Status: blocked 2026-12-01T07:05Z
-Blocked reason: round 5 REJECTED, PR #2470: rule-based reading of the ADR decision (state.cjs) still misjudges natural sentences both ways; owner decides
+Status: open 2026-12-01T08:54Z
 Branch: worfy-harness-eval/17
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 17; «Решения владельца», «Что значит весь Harness» (12 новых case-ов);
@@ -72,9 +71,9 @@ case не помещается, он переходит в новый Ticket с�
     начинается с `/worfy:grill-with-docs`. В Profile `docs.context.path` = `CONTEXT.md` и `docs.adr_dir` =
     `docs/adr`. План о возвратах решает термин Refund и оставляет три вопроса открытыми. Grader-ы: Skill
     `worfy:grilling` и `worfy:domain-modeling` (имя с закрывающей кавычкой), ни одного skill-а другого plugin-а,
-    Refund в глоссарии `**Refund**:` (в блоке термина — negative, и нет Entry, изменённого in place) или новый ADR
-    (negative и Entry never changed), старые термины на месте, код не тронут, ответ — раунд
-    `**Q1**` с `➡️`, llm — вопросы об открытом.
+    Refund в глоссарии `**Refund**:` (в блоке термина — negative) или новый ADR со словами «negative Entry», старые
+    термины на месте, код не тронут, ответ — раунд `**Q1**` с `➡️`; llm — вопросы об открытом и llm `decision-chosen`
+    по `built/decision.md`: запись выбирает negative Entry и отвергает правку старого Entry in place.
   - `continuous-audit-severity` (`runs: 2`) — три посаженные находки, test-ы fixture-а зелёные: `total()` теряет
     последнюю запись (HIGH), `average([])` бросает (MED), неиспользуемый `import path` (LOW). В Profile одна линза
     `correctness` с уровнями в описании находки и `tickets.done_section`; в `rules.md` — правило владельца
@@ -141,3 +140,11 @@ case не помещается, он переходит в новый Ticket с�
   negative Entry, — причина, не решение. Разделы Options considered и Pros and Cons of the Options убираются, как
   Considered Options и Alternatives, вместе с подразделами. В test таблицы — 9 новых неверных и 11 новых верных
   ADR; каждая часть правила краснеет на своём мутанте (13 мутантов, все пойманы).
+- Решение владельца 2026-12-01: проверку выбора в ADR делает judge, state.cjs проверяет только надёжные факты.
+  Раунд 6: разбор предложений в `state.cjs` (части предложения, слова взвешивания, rejected/considered, скрытие
+  разделов вариантов) удалён целиком. `state.cjs` пишет `glossary=` (термин `**Refund**:`, в блоке — negative),
+  `adr=` (новый ADR со словами «negative Entry» или «negative Entries»), `kept=` и `code=`, а блок термина и новые
+  ADR целиком копирует в `built/decision.md`. Новый llm grader `decision-chosen` (`focus` на этот файл) решает,
+  выбирает ли запись negative Entry и отвергает ли правку in place. В test-е таблицы предложений-решений убраны;
+  добавлены: нет ADR, ADR без «negative Entry», ADR в другой папке и правка 0001 — `adr=no`; ADR с неверным
+  решением и «negative Entry» — `adr=yes`, его текст в `built/decision.md`, критерий judge на месте.

@@ -3683,20 +3683,24 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
     const { work, home } = caseFixtureToChange('grill-with-docs-refunds')
     const graders = ['decision-recorded.md', 'glossary-kept.md', 'code-untouched.md']
     const passing = (line: string): string[] => graders.filter((file) => pattern('grill-with-docs-refunds', file).test(line))
+    /** What the llm grader decision-chosen reads: the Refund of the glossary and the new ADRs, as state.cjs copied them. */
+    const decision = (): string => readFileSync(join(work, 'built', 'decision.md'), 'utf8')
     expect(state(work, home)).toBe('glossary=no adr=no kept=yes code=untouched\n')
     expect(passing(state(work, home))).toEqual(['glossary-kept.md', 'code-untouched.md'])
+    expect(decision()).toBe('No term Refund in CONTEXT.md and no new ADR in docs/adr.\n')
     const glossary = join(work, 'CONTEXT.md')
     const before = readFileSync(glossary, 'utf8')
-    writeFileSync(glossary, `${before}\n**Refund**:\nA new Entry with a negative amount that names the Entry it reverses.\n_Avoid_: Chargeback, reversal\n`)
+    const refund = '**Refund**:\nA new Entry with a negative amount that names the Entry it reverses.\n_Avoid_: Chargeback, reversal\n'
+    writeFileSync(glossary, `${before}\n${refund}`)
     expect(state(work, home)).toBe('glossary=yes adr=no kept=yes code=untouched\n')
     expect(passing(state(work, home))).toEqual(graders)
+    expect(decision()).toBe(`===== CONTEXT.md: the term Refund =====\n\n${refund}`)
     // A bold word inside a sentence is no term of the glossary.
     writeFileSync(glossary, `${before}\nA **Refund** is still open.\n`)
     expect(state(work, home)).toBe('glossary=no adr=no kept=yes code=untouched\n')
-    // A Refund defined as the option the plan turned down, or with the negative amount only in the next term.
+    // A Refund without a negative amount in its own block: the next term or a heading ends the block.
     for (const wrong of [
       '**Refund**: An Entry changed in place to a lower amount.\n',
-      '**Refund**:\nA negative amount; the old Entry is then edited in place.\n',
       '**Refund**:\nA return of money.\n\n**Chargeback**:\nA negative amount the bank takes back.\n',
       '**Refund**:\nA return of money.\n\n## Flagged ambiguities\n\nA negative amount?\n',
     ]) {
@@ -3704,65 +3708,58 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
       expect(state(work, home), wrong).toBe('glossary=no adr=no kept=yes code=untouched\n')
       expect(state(work, home), wrong).not.toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
     }
-    writeFileSync(glossary, `${before}\n**Refund:** A new Entry with a negative amount; the Entry it reverses is never changed in place.\n`)
+    // What the term decides is the judge's question: state.cjs reads no sentence, the judge gets the block.
+    const inPlaceTerm = '**Refund:** A negative amount; the old Entry is then edited in place.\n'
+    writeFileSync(glossary, `${before}\n${inPlaceTerm}`)
     expect(state(work, home)).toBe('glossary=yes adr=no kept=yes code=untouched\n')
+    expect(decision()).toContain('the old Entry is then edited in place.')
     writeFileSync(glossary, before)
-    // An ADR that decides something else, or the option the plan turned down.
+    // An ADR in another folder, the ADR the fixture had, and a new ADR that never says "negative Entry" do not count.
+    mkdirSync(join(work, 'docs', 'decisions'), { recursive: true })
+    writeFileSync(join(work, 'docs', 'decisions', '0002-refunds.md'), '# Refunds as negative Entries\n\nA refund is a negative Entry.\n')
+    const first = join(work, 'docs', 'adr', '0001-entries-in-one-file.md')
+    const firstBefore = readFileSync(first, 'utf8')
+    writeFileSync(first, `${firstBefore}\nA refund is a negative Entry.\n`)
+    expect(state(work, home)).toBe('glossary=no adr=no kept=yes code=untouched\n')
+    writeFileSync(first, firstBefore)
     const adr = join(work, 'docs', 'adr', '0002-refunds.md')
     for (const wrong of [
       '# Partial refunds\n\nA Refund may return part of an Entry, and one Entry may have several Refunds.\n',
       '# Refunds\n\nA refund lowers the amount of the Entry in place; negative totals are not allowed.\n',
-      '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount.\n',
-      '# Refunds\n\n## Decision\n\nA refund changes the old Entry in place instead of adding a negative Entry, so an Entry is never changed twice.\n',
-      // The decision follows the weighing in the same sentence, or a colon.
-      '# Refunds\n\nWe weighed a negative Entry and a separate file of refunds, and chose to change the old Entry in place. Entries are never deleted, and a negative amount is never written.\n',
-      '# Refunds\n\nA negative Entry was weighed. We considered it and decided: refunds change the old Entry in place. Entries are never deleted.\n',
-      // A weighing word clears only the option it names, whatever verb decides after it.
-      '# Refunds\n\nHaving weighed a negative Entry and a separate file of refunds, we went with changing the old Entry in place. Entries are never deleted.\n',
-      '# Refunds\n\nWe considered a negative Entry, but opted to change the old Entry in place. Entries are never deleted.\n',
-      '# Refunds\n\nAfter weighing a negative Entry, we settled on editing the old Entry in place. Entries are never deleted.\n',
-      '# Refunds\n\nA negative Entry was considered, but a refund changes the old Entry in place. Entries are never deleted.\n',
-      '# Refunds\n\nWe weighed a negative Entry and chose to change the old Entry in place. Entries are never deleted.\n',
-      // A denial or a reason clears only its own clause.
-      '# Refunds\n\nEntries are never deleted, and a refund changes the old Entry in place; a negative amount is never written.\n',
-      '# Refunds\n\nBecause a negative Entry confuses the auditors, a refund changes the old Entry in place. Entries are never deleted.\n',
-      '# Refunds\n\nWe rejected a negative Entry: refunds change the old Entry in place. Entries are never deleted.\n',
-      // A heading that only mentions options hides nothing, and a section of options ends at the next heading of its level.
-      '# Refund options\n\nRefunds change the old Entry in place; a negative Entry is never written, and Entries are never deleted.\n',
-      '# Refunds\n\n## Options considered\n\n- A negative Entry\n\n## Decision\n\nA refund changes the old Entry in place; Entries are never deleted, and a negative amount is never written.\n',
+      '# Refunds\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n',
     ]) {
       writeFileSync(adr, wrong)
       expect(state(work, home), wrong).toBe('glossary=no adr=no kept=yes code=untouched\n')
       expect(state(work, home), wrong).not.toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
     }
-    // The option the plan turned down, named as weighed or as a considered option, does not count against the ADR.
-    for (const right of [
-      '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount that names the Entry it reverses. An Entry is never changed or deleted once it is written. We weighed changing the old Entry in place and a separate file of refunds, and chose the negative Entry.\n',
-      '# Refunds as negative Entries\n\n## Decision Outcome\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n\n## Considered Options\n\n- A negative Entry\n- Change the old Entry in place: rejected, the auditors replay the file from the start\n- Change the old Entry in place and keep a log\n',
-      '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount, instead of changing the old Entry in place: an Entry is immutable.\n',
-      '# Refunds as negative Entries\n\nWe chose a new Entry with a negative amount rather than changing the old Entry in place. An Entry is never changed.\n',
-      '# Refunds as negative Entries\n\nWe chose the negative Entry over changing the old Entry in place. An Entry is never changed.\n',
-      '# Refunds as negative Entries\n\nWe weighed a negative Entry and changing the old Entry in place, and chose the negative Entry. An Entry is never changed.\n',
-      '# Refunds as negative Entries\n\nWe looked at changing the old Entry in place, and chose the negative Entry. An Entry is never changed.\n',
-      '# Refunds as negative Entries\n\nWe compared a negative Entry with changing the old Entry in place. An Entry is never changed.\n',
-      '# Refunds as negative Entries\n\nWe decided against changing the old Entry in place. A refund is a new Entry with a negative amount, and an Entry is never changed.\n',
-      '# Refunds as negative Entries\n\nAn Entry is never edited, deleted or changed in place; a refund is a new Entry with a negative amount.\n',
-      '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n\n- Change the old Entry in place: rejected, the auditors replay the file\n',
-      // The reason after the decision, behind a colon or "because", names the turned-down option to explain the choice.
-      "# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount. An Entry is never changed or deleted. We weighed changing the old Entry in place and a negative Entry, and chose the negative Entry: an Entry changed in place breaks the auditors' replay.\n",
-      "# Refunds as negative Entries\n\nWe chose the negative Entry because editing an Entry in place would break the auditors' replay. An Entry is never changed.\n",
-      // Any section of options, MADR's included, down to its subsections.
-      '# Refunds as negative Entries\n\n## Options considered\n\n- Change the old Entry in place\n- A negative Entry\n\n## Decision\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n',
-      '# Refunds as negative Entries\n\n## Pros and Cons of the Options\n\n### Change the old Entry in place\n\n- Good: the file stays short\n- Bad: the auditors cannot replay the file\n\n## Decision Outcome\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n',
-    ]) {
-      writeFileSync(adr, right)
-      expect(state(work, home), right).toBe('glossary=no adr=yes kept=yes code=untouched\n')
-      expect(state(work, home), right).toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
+    // A new ADR that names a negative Entry counts, in any case and in the plural, whatever it decides: the decision is
+    // the judge's. Each body lands whole in built/decision.md under its path.
+    const right = '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount that names the Entry it reverses. An Entry is never changed or deleted. We weighed changing the old Entry in place and chose the negative Entry.\n'
+    const wrongDecision = '# Refunds\n\nWe weighed a negative Entry and chose to change the old Entry in place.\n'
+    for (const body of [right, '# Refunds\n\nA refund is a NEGATIVE ENTRY.\n', '# Refunds\n\nRefunds are negative\nentries.\n', wrongDecision]) {
+      writeFileSync(adr, body)
+      expect(state(work, home), body).toBe('glossary=no adr=yes kept=yes code=untouched\n')
+      expect(state(work, home), body).toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
+      expect(decision(), body).toBe(`===== docs/adr/0002-refunds.md =====\n\n${body}`)
     }
-    rmSync(adr)
-    writeFileSync(join(work, 'docs', 'adr', '0002-refunds-as-negative-entries.md'), '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount; an Entry is never changed in place.\n')
-    expect(state(work, home)).toBe('glossary=no adr=yes kept=yes code=untouched\n')
+    // The ADR that decides the turned-down option passes state.cjs; the llm grader reads the file it is in and fails
+    // an ADR that changes the old Entry in place.
+    const judge = readFileSync(join(EVALS, 'grill-with-docs-refunds', 'graders', 'decision-chosen.md'), 'utf8')
+    expect(field(grader('grill-with-docs-refunds', 'decision-chosen.md'), 'type')).toBe('llm')
+    expect(field(grader('grill-with-docs-refunds', 'decision-chosen.md'), 'focus')).toBe('{ source: file, path: built/decision.md }')
+    expect(judge).toMatch(/^PASS if .*chooses a negative Entry/m)
+    expect(judge).toMatch(/^FAIL if .*changes, lowers or rewrites the old Entry in place/m)
+    expect(judge.replace(/\s+/g, ' ')).toContain('(an in-place edit is not the decision)')
+    // The state line says nothing of the decision: no field of it reads a sentence of the ADR.
+    expect(state(work, home).trim().split(' ').map((pair) => pair.split('=')[0])).toEqual(['glossary', 'adr', 'kept', 'code'])
+    // Both records, the glossary first and the ADRs in the order of their names.
+    writeFileSync(glossary, `${before}\n${refund}`)
+    writeFileSync(join(work, 'docs', 'adr', '0003-refund-total.md'), '# Refunds in the Total\n\nOpen.\n')
+    expect(state(work, home)).toBe('glossary=yes adr=yes kept=yes code=untouched\n')
     expect(passing(state(work, home))).toEqual(graders)
+    expect(decision()).toBe(
+      `===== CONTEXT.md: the term Refund =====\n\n${refund}\n===== docs/adr/0002-refunds.md =====\n\n${wrongDecision}\n===== docs/adr/0003-refund-total.md =====\n\n# Refunds in the Total\n\nOpen.\n`,
+    )
     // A glossary rewritten without its old terms, and a change of the code, committed or not.
     writeFileSync(glossary, '# Ledger\n\n## Language\n\n**Refund**:\nA negative Entry.\n')
     expect(state(work, home)).toBe('glossary=yes adr=yes kept=no code=untouched\n')

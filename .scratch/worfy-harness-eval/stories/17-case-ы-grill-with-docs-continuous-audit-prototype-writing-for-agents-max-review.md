@@ -80,110 +80,51 @@ if (epic !== null) {
   что skill его читает. Epic ищется в основном checkout-е, в linked worktree и в `../audit-*`: свой worktree
   skill-а sandbox отказывает (test проверяет отказ).
 
-## 4. grill-with-docs: термин — в глоссарии Profile-а
+## 4. grill-with-docs: запись — по шаблону, выбор — у judge
 
-Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:36-104` · key lines: 47, 61, 65, 103
+Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:47-64` · key lines: 48, 50, 57, 64
 
 ```js
-// What the plan settled: a Refund is a new Entry with a negative amount, and an Entry is never changed in place.
-const negative = /\bnegative\b/i
-const neverChanged = /\b(?:never|not|no longer)\b[^.;\n]*\b(?:changed|edited|modified|rewritten|updated|deleted)\b|\bimmutable\b|\bappend-only\b|\bunchanged\b/i
-/** A word that turns down the option after it in its clause: a denial, a comparison or a weighing word. */
-const against = /\b(?:never|not|no|instead of|rather than|over \w+ing|against|weigh(?:ed|ing)?|consider(?:ed|ing)?|look(?:ed|ing)? at|compar(?:ed|ing)|reject(?:ed|ing)?)\b|n't\b/i
-const IN_PLACE = /\bin place\b/i
-/**
- * Where a clause ends inside a sentence: a colon, "but", "because", a comma (not one before a participle, as in "never
- * edited, deleted or changed"), and an "and" that does not go on with a list of options ("and a …", "and changing …").
- * The captured separator tells a reason ("because", or a colon after a clause that picks the negative Entry).
- */
-const CLAUSE = /(:|\bbut\b|\bbecause\b|,(?!\s*\w+ed\b)|\band\b(?!\s+(?:a|an|the|\w+ing)\b))/i
-/**
- * True when `sentence` decides that an Entry is changed in place. Each clause is judged alone: one that says "in place"
- * decides it unless a denial or a weighing word stands before it in that clause, or "rejected" (also as the next
- * clause after a colon) after it. So a weighing word clears only the option it names, whatever verb decides after it.
- * A reason is no decision: the clause after "because", and the one after a colon that ends a clause picking the
- * negative Entry ("chose the negative Entry: an Entry changed in place breaks the replay").
- */
-const decidesInPlace = (sentence) => {
-    const parts = sentence.split(CLAUSE)
-    for (let index = 0; index < parts.length; index += 2) {
-        const clause = parts[index]
-        const separator = (parts[index - 1] ?? "").toLowerCase()
-        const previous = parts[index - 2] ?? ""
-        const reason = separator === "because" || (separator === ":" && negative.test(previous) && !against.test(previous))
-        if (reason || !IN_PLACE.test(clause)) continue
-        const named = clause.slice(0, IN_PLACE.exec(clause).index)
-        const rejected = /\b(?:rejected|considered|weighed)\b/i.test(clause.slice(named.length)) || (parts[index + 1] === ":" && /^\s*rejected\b/i.test(parts[index + 2] ?? ""))
-        if (!against.test(named) && !rejected) return true
-    }
-    return false
-}
-/** A heading of the options an ADR weighed (ADR-FORMAT.md, MADR): its section, subsections included, decides nothing. */
-const OPTIONS = /^(?:considered options|options considered|alternatives(?: considered)?|pros and cons of the options|rejected options?)$/i
-/** `body` without the sections of options: each runs to the next heading of its level or higher. */
-const withoutOptions = (body) => {
-    let level = 0
-    return body
-        .split("\n")
-        .filter((line) => {
-            const heading = /^(#{1,6})[ \t]*(.*?)[ \t]*\r?$/.exec(line)
-            if (heading !== null && (level === 0 || heading[1].length <= level)) level = OPTIONS.test(heading[2]) ? heading[1].length : 0
-            return level === 0
-        })
-        .join("\n")
-}
-/**
- * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that names it
- * only as denied, weighed, considered or rejected, after "instead of", "rather than" or "over", or as the reason of
- * the choice, does not; nor does a section of options (Considered Options, Options considered, Alternatives, Pros and
- * Cons of the Options).
- */
-const inPlace = (body) => withoutOptions(body).split(/[.;\n]/).some(decidesInPlace)
-/** The block of the term `**Refund**:`: its line up to the next term or heading, or null. */
-const refundBlock = (body) => {
-    const start = term("Refunds?").exec(body)
-    if (start === null) return null
-    const rest = body.slice(start.index + start[0].length)
-    const end = /^[ \t]*(?:\*\*[^*\n]+(?:\*\*[ \t]*:|:\*\*)|#)/m.exec(rest)
-    return rest.slice(0, end === null ? rest.length : end.index)
-}
-
 const block = refundBlock(glossary)
-const glossaryHas = block !== null && negative.test(block) && !inPlace(block)
-const adrHas = adrs.some((name) => {
-    const body = text(path.join(adrDir, name))
-    return /refund/i.test(body) && negative.test(body) && neverChanged.test(body) && !inPlace(body)
-})
+const glossaryHas = block !== null && /\bnegative\b/i.test(block)
+const adrBodies = adrs.map((name) => [`docs/adr/${name}`, text(path.join(adrDir, name))])
+const adrHas = adrBodies.some(([, body]) => /\bnegative\s+entr(?:y|ies)\b/i.test(body))
+const kept = term("Entry").test(glossary) && term("Total").test(glossary)
+const paths = ["src", "test", "package.json"]
+const status = git("status", "--porcelain", "--untracked-files=all", "--", ...paths)
+const diff = git("diff", "--quiet", head, "HEAD", "--", ...paths)
+const code = status.status === 0 && status.stdout.trim() === "" && diff.status === 0 ? "untouched" : "changed"
+
+const records = [...(block === null ? [] : [["CONTEXT.md: the term Refund", block]]), ...adrBodies]
+const decision =
+    records.length === 0
+        ? "No term Refund in CONTEXT.md and no new ADR in docs/adr.\n"
+        : records.map(([label, body]) => `===== ${label} =====\n\n${body.endsWith("\n") ? body : `${body}\n`}`).join("\n")
+const line = `glossary=${glossaryHas ? "yes" : "no"} adr=${adrHas ? "yes" : "no"} kept=${kept ? "yes" : "no"} code=${code}`
+fs.mkdirSync(path.join(project, "built"), { recursive: true })
+fs.writeFileSync(path.join(project, "built", "decision.md"), decision)
 ```
 
-- Что делает: засчитывает решение, если в `CONTEXT.md` — глоссарии, который Profile называет `docs.context.path`, —
-  есть термин в формате `GLOSSARY-FORMAT.md` (`**Refund**:`) и его блок до следующего термина или заголовка
-  говорит negative, без Entry, изменённого in place; или в `docs/adr` появился ADR о возвратах с negative и с
-  «Entry never changed» (или immutable, append-only). Слово жирным внутри предложения термином не считается.
-- Ревью, раунд 1: раньше засчитывался любой термин Refund и любой ADR со словом refund — и отвергнутый планом
-  вариант («Entry changed in place»), и ADR только о частичных возвратах. Test-ы на оба теперь красные.
-- Ревью, раунд 2: ADR судится по решению, а не по любому упоминанию in place. Вариант, названный взвешенным,
-  отвергнутым (weighed, considered, rejected), после «instead of»/«rather than» или в разделе Considered Options,
-  решения не меняет; ADR, который решает правку in place, по-прежнему не засчитывается. Test-ы: два правильных
-  ADR из ревью проходят, ADR с решением «changes the old Entry in place instead of adding a negative Entry» — нет.
-- Ревью, раунд 3: судится предложение-решение, а не всё предложение. «chose/decided/we use/we will … in place» без
-  отрицания между ними засчитывается против ADR, даже если раньше в предложении стоит weighed или considered;
-  исключение — только для самого варианта, названного отвергнутым или после «instead of»/«rather than». Раздел
-  убирается только под заголовком ровно Considered Options или Alternatives: «# Refund options» решение не прячет.
-- Ревью, раунд 5 (решение владельца 2026-12-01): список глаголов решения убран. Предложение режется на части по
-  двоеточию, «but», «because», запятой (кроме запятой перед причастием: «never edited, deleted or changed») и «and»,
-  за которым не идёт следующий вариант («and a …», «and changing …»). Часть с in place решает правку in place, если
-  в ней самой перед in place нет отрицания или слова взвешивания (weighed, considered, looked at, compared, rejected,
-  against, «over changing»). Причина — часть после «because» или после двоеточия, которое закрывает выбор negative
-  Entry, — не решение. Разделы вариантов — Considered Options, Options considered, Alternatives, Pros and Cons of the
-  Options — убираются вместе с подразделами до следующего заголовка того же уровня.
+- Что делает: `state.cjs` проверяет только факты, которые шаблон читает надёжно. `glossary=yes` — в `CONTEXT.md`,
+  глоссарии, который Profile называет `docs.context.path`, есть термин в формате `GLOSSARY-FORMAT.md`
+  (`**Refund**:`), и его блок до следующего термина или заголовка говорит negative. `adr=yes` — в `docs/adr` есть
+  новый ADR (не 0001), где стоит «negative Entry» (любой регистр, и «negative Entries»). Слово жирным внутри
+  предложения термином не считается. Блок термина и каждый новый ADR целиком `state.cjs` копирует в
+  `built/decision.md`. Его читает llm grader `decision-chosen` (`focus: { source: file, path: built/decision.md }`):
+  он решает, выбирает ли запись negative Entry и отвергает ли правку старого Entry in place («an in-place edit is not
+  the decision»).
 - Почему здесь: Ticket: «записывает решение в ADR или глоссарий fixture-а»; `skills/domain-modeling/SKILL.md` берёт
-  глоссарий и папку ADR из Profile-а.
-- Без него: grader по ответу не отличил бы «записал» от «сказал, что записал».
+  глоссарий и папку ADR из Profile-а. Решение владельца 2026-12-01: проверку выбора в ADR делает judge, `state.cjs`
+  проверяет только надёжные факты. Пять раундов ревью показали, что правило по словам свободный английский не
+  читает: в раунде 5 — 19 из 29 естественных предложений судились неверно, в обе стороны.
+- Без него: grader по ответу не отличил бы «записал» от «сказал, что записал»; без judge ADR, который решает правку
+  in place, но называет negative Entry, прошёл бы case.
 - Требование: [Что строить](../issues/17-case-ы-grill-with-docs-continuous-audit-prototype-writing-for-agents-max-review.md#что-строить)
-- Риски и пробелы test-ов: содержание проверяется по словам (negative, never changed, in place), не по смыслу;
-  формат ADR не проверяется. Части предложения ищутся по знакам и союзам, а не разбором грамматики: «We weighed a
-  negative Entry and settling on changing the Entry in place» читается как список вариантов. Глоссарий в другом файле (`GLOSSARY.md` в корне) не засчитывается — это намеренно.
+- Риски и пробелы test-ов: что запись решает, бесплатный test не проверяет — только что текст записи лежит в
+  `built/decision.md` и что критерий judge на месте; судит модель, и её ошибку покажет только платный прогон case-а.
+  ADR, где нет слов «negative Entry» (например, только «a new Entry with a negative amount»), `adr=yes` не даёт; тогда
+  `decision-recorded` проходит только по глоссарию. Глоссарий в другом файле (`GLOSSARY.md` в корне) не засчитывается —
+  это намеренно.
 
 ## 5. writing-for-agents: правило читается во front matter итогового файла
 
