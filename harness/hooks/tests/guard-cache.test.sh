@@ -158,7 +158,7 @@ same "the profile drops it again: allowed" "$(edit "$W/src/a.ts" "$W")" allow
 X="$T/x"; git init -q -b main "$X" && mkdir -p "$X/$GW" && printf 'on: push\n' >"$X/$GW/a.yml" && git -C "$X" add -A && git -C "$X" commit -q -m init && git -C "$X" checkout -q -b misc
 mkdir -p "$HARNESS_HOME/projects/xp"
 same "an unregistered repository: allowed (no profile)" "$(edit "$X/$GW/a.yml" "$X")" allow
-same "the same call again (kept: no project): allowed" "$(edit "$X/$GW/a.yml" "$X")" allow
+same "the same call again: allowed" "$(edit "$X/$GW/a.yml" "$X")" allow
 printf '{"schema":2,"name":"xp","mode":"full",%s,"worktree":{"root":"%s","base":"origin/main","implementer":"x","reviewer":"x"}}\n' "$TICKETS" "$T/xwt" >"$HARNESS_HOME/projects/xp/profile.json"
 registry ",{\"key\":\"xp\",\"match\":\"$X\",\"profile\":\"xp\",\"pm\":\"npm\",\"root\":{},\"workspace\":{}}"
 same "the registry adds the repository: a miss, refused" "$(edit "$X/$GW/a.yml" "$X")" deny "names no ticket"
@@ -212,7 +212,29 @@ else
     [ "$(toplevels)" -eq $((g0 + 2)) ] && ok "git refuses a folder with a .git: not kept, git asked again on the next call" \
         || bad "git refused the folder: rev-parse runs $g0 -> $(toplevels) in two calls"
     same "git answers again: allowed, as without the cache" "$(edit "$SRC" "$W")" allow
+    # O — a worktree of R outside R's folder, on the branch misc. While git refuses, bin/profile falls back to O's own
+    # path, which no registry entry matches: exit 3, "no project". That answer must not be kept: with git healthy again
+    # the edit of a workflow file in O is refused, as without the cache.
+    O="$T/outside"; git -C "$R" worktree add -q "$O" misc
+    rm -rf "$CACHE"
+    decide "$(edit "$O/$GW/main.yml" "$O")" GC_GIT_REFUSE=1 >/dev/null
+    same "a worktree outside the registry's folder, after a call while git refused it: refused, as without the cache" \
+        "$(edit "$O/$GW/main.yml" "$O")" deny
 fi
+
+# --- the clean-up of the cache folder -----------------------------------------------------------------------------------------
+# A write removes the entries older than a day, at most once an hour (the time of .swept). Each storing call below
+# asks from a folder not asked before, so it misses and writes.
+aged() { node -e 'const t = Date.now() / 1000 - Number(process.argv[2]); require("fs").utimesSync(process.argv[1], t, t)' "$(node_path "$1")" "$2"; }
+OLD="$CACHE/tree-0000old.json"
+printf '{"key":["x"],"deps":[],"value":null}\n' >"$OLD"; aged "$OLD" $((2 * 86400))
+touch "$CACHE/.swept"
+n0="$(entries)"; decide "$(edit "$RUN" "$W")" >/dev/null
+[ "$(entries)" -gt "$n0" ] && [ -f "$OLD" ] && ok "clean-up: a write within the hour of the last clean-up leaves the old entry" || bad "clean-up within the hour: entries $n0 -> $(entries), old entry $([ -f "$OLD" ] && echo kept || echo gone)"
+aged "$CACHE/.swept" $((2 * 3600))
+n0="$(entries)"; decide "$(edit "$W/$GW/named.yml" "$W")" >/dev/null
+[ ! -f "$OLD" ] && [ "$(entries)" -ge "$n0" ] && ok "clean-up: an hour after the last one, a write removes the entry older than a day" || bad "clean-up: the old entry is still there"
+[ "$(entries)" -ge 2 ] && ok "clean-up: the fresh entries stay ($(entries))" || bad "clean-up removed fresh entries: $(entries) left"
 
 # --- a broken entry ----------------------------------------------------------------------------------------------------------
 for f in $(find "$CACHE" -name '*.json'); do printf '{"key":' >"$f"; done

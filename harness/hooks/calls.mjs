@@ -162,7 +162,12 @@ function sweep(dir) {
     try {
         if (now - fs.statSync(marker).mtimeMs < SWEEP_EVERY_MS) return
     } catch {}
-    fs.writeFileSync(marker, "")
+    try {
+        fs.writeFileSync(marker, "")
+    } catch {
+        // No marker, no clean-up this time; the call is still logged and checked for a loop.
+        return
+    }
     for (const name of fs.readdirSync(dir)) {
         if (name === LOOPS || !/\.(jsonl|tmp)$/.test(name)) continue
         const file = path.join(dir, name)
@@ -199,7 +204,11 @@ function main(input) {
     calls.push(call.record)
     const kept = calls.slice(-MAX_CALLS)
     replace(log, `${kept.map((c) => JSON.stringify(c)).join("\n")}\n`)
-    sweep(dir)
+    try {
+        sweep(dir)
+    } catch {
+        // A failed clean-up never stops the loop check below.
+    }
 
     const found = repeats(kept)
         .map(({ pattern, count }) => ({ pattern, level: levelOf(count) }))

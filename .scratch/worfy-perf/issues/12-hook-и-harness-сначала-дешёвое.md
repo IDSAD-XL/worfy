@@ -127,7 +127,7 @@ PostToolUse hook-и `hooks.json`. «До» — тот же script на копи�
 
 - Кэш ответов `bin/profile` и `git rev-parse` — `harness/hooks/hook-cache.mjs`, в `<gate state>/hook-cache/`. Вместо
   mtime ответ держится на хэше содержимого: `.git` каждой папки вверх до репозитория, `HEAD`, config, `commondir`,
-  файлы реестра, `user.json` и файлы Profile-ей всех имён реестра. Упавший или медленный запуск не сохраняется;
+  файлы реестра, `user.json` и файлы Profile-ей всех имён реестра. Упавший или медленный запуск не сохраняется, exit 3 («нет проекта») рядом с `.git` тоже (review раунда 1: при отказе git `bin/profile` отвечает по пути самой папки);
   переменные `GIT_CONFIG*` входят в ключ, а при `GIT_DIR`, `GIT_WORK_TREE` и других переменных, которые меняют поиск репозитория, кэш выключен; `CLAUDE_HOOK_CACHE=off` выключает его тоже; записи старше суток удаляются не чаще раза в час. Пользуются guard и
   `stage-lines.mjs`.
 - Matcher `calls.mjs` на PostToolUse и PostToolUseFailure — всё, кроме Read, Grep и Glob, регулярным выражением без
@@ -146,4 +146,4 @@ PostToolUse hook-и `hooks.json`. «До» — тот же script на копи�
 **Что ушло из поведения:** log вызовов не видит повторов Read, Grep и Glob (цена Q5); если `epic-status` падает,
 `stage-lines.mjs` не печатает ни одной строки (раньше голый запуск мог пройти один); `qmd-refresh` не запускается в
 test-ах, где задан `CLAUDE_GATE_STATE` без `CLAUDE_QMD_REFRESH_BIN`; новая заметка попадает в индекс до 300 s позже
-первого Stop после неё.
+первого Stop после неё; в незарегистрированном репозитории `bin/profile` идёт на каждом вызове guard-а, как до кэша.

@@ -1093,7 +1093,9 @@ else if (mode === "long") {
         "/implement · e4 1/2 · next four", "/implement · e5 0/2 · next five", "/implement · e6 0/2 · next six", "/implement · e7 0/2 · next seven"]
     const tickets = mode === "none" ? [] : [{ epic: "e3", num: 1, state: "work" }, { epic: "e5", num: 2, state: "done" }, { epic: "e2", num: 1, state: "blocked" }]
     const own = epic === "e7" ? "/implement · e7 0/2 · e7/05 · next seven" : null
-    process.stdout.write(JSON.stringify({ ref: "e7/05", tickets, lines, own }) + "\n")
+    // FAKE_CRLF: a carriage return inside the JSON strings too, as epic-status reading CRLF ticket files may leave one.
+    const cr = (s) => (process.env.FAKE_CRLF && s !== null ? s + "\r" : s)
+    process.stdout.write(JSON.stringify({ ref: "e7/05", tickets, lines: lines.map(cr), own: cr(own) }) + "\n")
 }
 EOF
 # A repository whose local branches, newest commit first, are e7/05 (checked out), e5/02 (its ticket done),
