@@ -69,15 +69,17 @@ there is no estimate (the week is used less than 5%, or its share is unknown) th
 `not enough data yet`, and its tooltip says why. Codex work has tokens but no weight: only Claude responses are
 weighed, so an Epic worked only by Codex shows its tokens, never `≈0%`.
 
-A click on the total opens **Where the Limits went · <period> · estimate from tokens at this window's rate (week at
-N%)** under the summary, with the tabs **Tickets**, **Roles**, **Rounds**, **Models**, **Vendors** and **Cache
+The total is framed as a button and ends with a disclosure sign `▸`, unlike the hour figures beside it: a click on
+it opens **Where the Limits went · <period> · estimate from tokens at this window's rate (week at
+N%)** under the summary, the sign turns to `▾` while it is open, and a second click closes it. Its tooltip names the
+breakdown. The panel has the tabs **Tickets**, **Roles**, **Rounds**, **Models**, **Vendors** and **Cache
 losses**. A row has its bar, its share, its tokens and how much of its context was read from the prompt cache; its API
 dollars are only in its tooltip, as `API-equivalent`. A row of Codex work (the Codex Vendor, a Codex model, a
 Ticket worked only by Codex) has its tokens and `—` for its share, with no dollars. The other Projects of this Machine are one row, **Other Projects
 on this Machine**, with no names. **Roles** ends with a hint about Eco mode and a **Modes** link that opens the
 Orchestrator's Modes menu. **Cache losses** lists each cause that lost anything — compaction, model switch, after a
 Limits wait, pause > cache life, tools changed, unknown — with the losses, the tokens written again and their share.
-**Esc** and `✕` close it. Work outside this Machine (a Linked machine, claude.ai) is not counted. How the estimate is
+**Esc**, `✕` and a second click on the total close it. Work outside this Machine (a Linked machine, claude.ai) is not counted. How the estimate is
 counted and what it leaves out: [Limits ledger](limits-ledger.md).
 
 #### The lanes
@@ -309,6 +311,6 @@ is a stand-in named by `WORFY_GH` (`test/fixtures/work-track/gh/gh-work-track.mj
 | `test/contract/work-track-ticket-status.test.ts` | The status changes of a branch squashed into the main branch and of the main branch alone, their times. |
 | `test/contract/work-track-service.test.ts` | Every source together, a Wave sent by hand, the gate gap, GitHub not answering, and that nothing is written. |
 | `test/unit/work-track-view.test.tsx` | The switch of the Runs view, the periods and `‹ ›`, the lanes, the marks of CI runs and status changes, the gaps, the Month, the slow sources, Retry. |
-| `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too; Limits by Epic, the period's panel with its tabs, the Span's tokens and share, and both without an estimate. |
+| `test/unit/work-track-panel.test.tsx` | The summary and the Span panel with its buttons and Esc, for a CI run and a status change too; Limits by Epic, the total's disclosure sign and `aria-expanded`, the period's panel with its tabs, the Span's tokens and share, and both without an estimate. |
 | `test/unit/palette-commands.test.tsx` | **Open Run history** shows Run history after Work track was chosen. |
 | `test/e2e/work-track.spec.ts` | The built app: the Week, a Day, the Month, the summary, Open Run into Run history, a CI run's mark into its panel, the GitHub and git gaps, the palette's Open Run history after Work track, and Limits by Epic with its panel from fixture transcripts and `limits.json`. |

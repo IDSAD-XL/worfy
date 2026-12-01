@@ -10,7 +10,7 @@
 // Project's: the other Projects of this Machine are a row of the ledger but no Epic of this one, so they show in the
 // total's tooltip and in the panel. Without an estimate the bars carry tokens and the total says «not enough data
 // yet», its tooltip why. Codex work has tokens and no weight (the ledger weighs only Claude responses): an Epic worked
-// only by Codex carries its tokens, never «≈0%». A click on the total opens the period's panel (LimitsPanel.tsx) under the row.
+// only by Codex carries its tokens, never «≈0%». A click on the total opens the period's panel (LimitsPanel.tsx) under the row, a second click closes it.
 import { useCallback, useState, type ReactNode } from 'react'
 import type { LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
@@ -29,7 +29,9 @@ const BAR_PX = 56
 
 const TOTAL_TIP = 'Turns, Subagents and Waves, each moment once: work done in parallel counts once'
 const GAPS_TIP = 'Parts of the period where a source has no data. Hover a hatched area to see the source and why.'
-const LIMITS_TIP = "Estimate from tokens at this window's rate; work outside this Machine is not counted. Click for where the Limits went."
+/** What a click on the total does, in every tooltip of it (worfy-polish 194: the owner could not tell it opens anything). */
+const OPEN_TIP = 'Click to open Where the Limits went — by Ticket, role, round, model, Vendor and cache losses.'
+const LIMITS_TIP = `Estimate from tokens at this window's rate; work outside this Machine is not counted. ${OPEN_TIP}`
 
 function Kpi({ value, words, testId, title }: { value: string; words: string; testId: string; title?: string }) {
   return (
@@ -61,8 +63,8 @@ function totalOf(limits: LedgerView): { value: string; words: string; title: str
   const others = limits.ledger.epics.find((row) => row.key === OTHER_PROJECTS.key)
   const weight = Math.max(0, limits.ledger.total.weight - (others?.weight ?? 0))
   const tokens = Math.max(0, limits.ledger.total.tokens - (others?.tokens ?? 0))
-  if (unweighed({ weight, tokens })) return { value: `${tokensText(tokens)} tokens`, words: NO_WEIGHT, title: `${NO_WEIGHT}: tokens only` }
-  if (!calibration.estimate) return { value: `${tokensText(tokens)} tokens`, words: 'not enough data yet', title: notEnoughText(calibration) }
+  if (unweighed({ weight, tokens })) return { value: `${tokensText(tokens)} tokens`, words: NO_WEIGHT, title: `${NO_WEIGHT}: tokens only\n${OPEN_TIP}` }
+  if (!calibration.estimate) return { value: `${tokensText(tokens)} tokens`, words: 'not enough data yet', title: `${notEnoughText(calibration)}\n${OPEN_TIP}` }
   const share = shareOfWeight(calibration, weight)!
   const losses = shareOfWeight(calibration, limits.cacheLosses.total.cost)!
   const elsewhere = others === undefined ? '' : `\nOther Projects on this Machine ${percentText(shareOfWeight(calibration, others.weight)!.share)} more, in the panel.`
@@ -73,7 +75,7 @@ function totalOf(limits: LedgerView): { value: string; words: string; title: str
   }
 }
 
-function LimitsByEpic({ limits, open }: { limits: LedgerView; open: () => void }) {
+function LimitsByEpic({ limits, open, toggle }: { limits: LedgerView; open: boolean; toggle: () => void }) {
   const epics = limitsByEpic(limits)
   const shown = epics.slice(0, SHOWN_LIMITS)
   const rest = epics.slice(SHOWN_LIMITS)
@@ -111,9 +113,22 @@ function LimitsByEpic({ limits, open }: { limits: LedgerView; open: () => void }
           </div>
         )}
       </div>
-      <button type="button" className="w-wt-kpi w-wt-kpi--button" data-testid="work-track-limits-total" title={total.title} aria-haspopup="dialog" onClick={open}>
+      {/* Unlike the hour KPIs, the total opens something: a frame, a pointer and a disclosure sign that turns while
+          its panel is open, so it reads as a button before the pointer is on it (worfy-polish 194). */}
+      <button
+        type="button"
+        className="w-wt-kpi w-wt-kpi--button"
+        data-testid="work-track-limits-total"
+        title={total.title}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={toggle}
+      >
         <b className="w-wt-kpi__value">{total.value}</b>
         <span className="w-wt-kpi__words">{total.words}</span>
+        <span className="w-wt-kpi__disclosure" data-testid="work-track-limits-disclosure" aria-hidden="true">
+          {open ? '▾' : '▸'}
+        </span>
       </button>
     </>
   )
@@ -124,13 +139,14 @@ export function SummaryRow({ summary }: { summary: WorkTrackView['summary'] }) {
   const limitsError = useWorkTrack((state) => state.limitsError)
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
+  const toggle = useCallback(() => setOpen((was) => !was), [])
   const shown = summary.byEpic.slice(0, SHOWN_EPICS)
   const rest = summary.byEpic.slice(SHOWN_EPICS)
   const most = Math.max(1, ...shown.map((epic) => epic.ms))
   const gapsTip = [GAPS_TIP, ...summary.gaps.map((gap) => `${WORK_SOURCE_LABELS[gap.source]}: ${gap.why.join(' ')}`)].join('\n')
 
   let limitsPart: ReactNode
-  if (limits !== undefined) limitsPart = <LimitsByEpic limits={limits} open={() => setOpen(true)} />
+  if (limits !== undefined) limitsPart = <LimitsByEpic limits={limits} open={open} toggle={toggle} />
   else if (limitsError !== null) limitsPart = <span className="w-wt-summary__none">The Limits could not be read: {limitsError}</span>
   else limitsPart = <span className="w-wt-summary__none">Reading the Limits…</span>
 

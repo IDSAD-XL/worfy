@@ -87,7 +87,9 @@ const ESTIMATE = { estimate: true as const, utilization: 0.58, since: 0, until: 
 const NO_ESTIMATE = { estimate: false as const, reason: 'below-minimum' as const, why: REASONS['below-minimum'], utilization: 0.02, since: 0, until: 1, weight: 30, unreadable: 0 }
 const SMALL_SHARE = { share: 0.024, low: 0.0238, high: 0.0242 }
 /** What the screens say for Codex work: tokens and no weight. */
-const NO_WEIGHT_TIP = 'no share: Codex responses are not weighed: tokens only'
+const OPEN_TIP = 'Click to open Where the Limits went — by Ticket, role, round, model, Vendor and cache losses.'
+const LIMITS_TIP = `Estimate from tokens at this window's rate; work outside this Machine is not counted. ${OPEN_TIP}`
+const NO_WEIGHT_TIP ='no share: Codex responses are not weighed: tokens only'
 
 /**
  * The Epics of the period, the heaviest first as the ledger gives them: worfy-alpha (18 dollars), no Epic (12), the
@@ -328,7 +330,7 @@ describe('the Limits of the period (worfy-limits-ledger ticket 09)', () => {
     expect(within(limits).getAllByTestId('work-track-epic-limits').map((each) => each.textContent)).toEqual(['worfy-alpha≈18%', 'worfy-beta≈9.0%', 'worfy-gamma800K tok', '—≈12%'])
     // This Project's share: 18 + 12 + 9 dollars at 1% each; the cache losses 3 dollars.
     const total = within(limits).getByTestId('work-track-limits-total')
-    expect(total.textContent).toBe('≈39%of the week · cache losses ≈3.0%')
+    expect(total.textContent).toBe('≈39%of the week · cache losses ≈3.0%▸')
     expect(total.getAttribute('title')).toMatch(/Other Projects on this Machine ≈9\.0%/u)
     // The Week first, as Work track opens; then the Day on screen.
     expect(ledgerCalls(calls).map((input) => (input as { scope: { period: { kind: string } } }).scope.period.kind)).toEqual(['week', 'day'])
@@ -401,15 +403,56 @@ describe('the Limits of the period (worfy-limits-ledger ticket 09)', () => {
     expect(screen.queryByTestId('work-track-limits-panel')).toBeNull()
   })
 
+  it('the total looks like a button that opens the breakdown (worfy-polish 194): a disclosure sign that turns while the panel is open, a second click closes it; the hour KPIs have no sign', async () => {
+    fakeMain()
+    await openDay()
+    const total = within(screen.getByTestId('work-track-limits')).getByTestId('work-track-limits-total')
+    const sign = () => within(total).getByTestId('work-track-limits-disclosure')
+    expect(total.tagName).toBe('BUTTON')
+    expect(total.getAttribute('aria-expanded')).toBe('false')
+    expect(sign().textContent).toBe('▸')
+    expect(sign().getAttribute('aria-hidden')).toBe('true')
+    expect(total.getAttribute('title')?.endsWith(`\n${LIMITS_TIP}`)).toBe(true)
+
+    await act(async () => {
+      fireEvent.click(total)
+    })
+    expect(screen.getByTestId('work-track-limits-panel')).toBeTruthy()
+    expect(total.getAttribute('aria-expanded')).toBe('true')
+    expect(sign().textContent).toBe('▾')
+
+    // A second click on the total closes the panel again.
+    await act(async () => {
+      fireEvent.click(total)
+    })
+    expect(screen.queryByTestId('work-track-limits-panel')).toBeNull()
+    expect(total.getAttribute('aria-expanded')).toBe('false')
+    expect(sign().textContent).toBe('▸')
+
+    // The hour KPIs open nothing: no sign, no aria-expanded. The only sign of the summary is the total's.
+    const summary = screen.getByTestId('work-track-summary')
+    expect(within(summary).getAllByTestId('work-track-limits-disclosure')).toHaveLength(1)
+    for (const id of ['work-track-total', 'work-track-prs', 'work-track-runs', 'work-track-gaps']) {
+      const kpi = within(summary).getByTestId(id).closest('.w-wt-kpi')!
+      expect(kpi.tagName).toBe('DIV')
+      expect(kpi.hasAttribute('aria-expanded')).toBe(false)
+      expect(kpi.querySelector('[data-testid="work-track-limits-disclosure"]')).toBeNull()
+    }
+  })
+
   it('without an estimate shows tokens and «not enough data yet» with the reason', async () => {
     fakeMain({ estimate: false })
     await openDay()
     const limits = screen.getByTestId('work-track-limits')
     expect(within(limits).getAllByTestId('work-track-epic-limits').map((each) => each.textContent)).toEqual(['worfy-alpha4.2M tok', 'worfy-beta2.0M tok', 'worfy-gamma800K tok', '—500K tok'])
     const total = within(limits).getByTestId('work-track-limits-total')
-    expect(total.textContent).toBe('7.5M tokensnot enough data yet')
-    expect(total.getAttribute('title')).toBe(`Not enough data yet: ${REASONS['below-minimum']}`)
+    // Without a share the total is the same button with the same sign (worfy-polish 194).
+    expect(total.textContent).toBe('7.5M tokensnot enough data yet▸')
+    expect(total.getAttribute('aria-expanded')).toBe('false')
+    expect(total.getAttribute('title')).toBe(`Not enough data yet: ${REASONS['below-minimum']}\n${OPEN_TIP}`)
     const panel = await openLimits()
+    expect(total.getAttribute('aria-expanded')).toBe('true')
+    expect(within(total).getByTestId('work-track-limits-disclosure').textContent).toBe('▾')
     expect(within(panel).getByTestId('work-track-limits-title').textContent).toBe('Where the Limits went · Wed 4 Nov 2026 · tokens only')
     expect(within(panel).getByTestId('work-track-limits-why').textContent).toBe(`Not enough data yet: ${REASONS['below-minimum']}`)
     expect(cells(within(panel).getAllByTestId('work-track-limits-row')[0]!)).toEqual(['worfy-alpha/01', '—', '4.0M tok', '91% cached'])
