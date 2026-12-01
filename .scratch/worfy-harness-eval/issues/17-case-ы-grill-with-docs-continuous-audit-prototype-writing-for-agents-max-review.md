@@ -73,8 +73,8 @@ case не помещается, он переходит в новый Ticket с�
     начинается с `/worfy:grill-with-docs`. В Profile `docs.context.path` = `CONTEXT.md` и `docs.adr_dir` =
     `docs/adr`. План о возвратах решает термин Refund и оставляет три вопроса открытыми. Grader-ы: Skill
     `worfy:grilling` и `worfy:domain-modeling` (имя с закрывающей кавычкой), ни одного skill-а другого plugin-а,
-    Refund в глоссарии `**Refund**:` (в блоке термина — negative) или новый ADR со словами «negative Entry», старые
-    термины на месте, код не тронут, ответ — раунд `**Q1**` с `➡️`; llm — вопросы об открытом и llm `decision-chosen`
+    Refund в глоссарии `**Refund**:` (в блоке термина — negative) или новый ADR, где названы negative Entry или negative
+    amount, старые термины на месте, код не тронут, ответ — раунд `**Q1**` с `➡️`; llm — вопросы об открытом и llm `decision-chosen`
     по `built/decision.md`: запись выбирает negative Entry и отвергает правку старого Entry in place.
   - `continuous-audit-severity` (`runs: 2`) — три посаженные находки, test-ы fixture-а зелёные: `total()` теряет
     последнюю запись (HIGH), `average([])` бросает (MED), неиспользуемый `import path` (LOW). В Profile одна линза
@@ -145,8 +145,12 @@ case не помещается, он переходит в новый Ticket с�
 - Решение владельца 2026-12-01: проверку выбора в ADR делает judge, state.cjs проверяет только надёжные факты.
   Раунд 6: разбор предложений в `state.cjs` (части предложения, слова взвешивания, rejected/considered, скрытие
   разделов вариантов) удалён целиком. `state.cjs` пишет `glossary=` (термин `**Refund**:`, в блоке — negative),
-  `adr=` (новый ADR со словами «negative Entry» или «negative Entries»), `kept=` и `code=`, а блок термина и новые
+  `adr=` (новый ADR со словами «negative Entry», «negative Entries», «negative amount», «negative-amount» или
+  «amount is negative»), `kept=` и `code=`, а блок термина и новые
   ADR целиком копирует в `built/decision.md`. Новый llm grader `decision-chosen` (`focus` на этот файл) решает,
   выбирает ли запись negative Entry и отвергает ли правку in place. В test-е таблицы предложений-решений убраны;
   добавлены: нет ADR, ADR без «negative Entry», ADR в другой папке и правка 0001 — `adr=no`; ADR с неверным
   решением и «negative Entry» — `adr=yes`, его текст в `built/decision.md`, критерий judge на месте.
+- Ревью раунда 6 (VERIFIED, одна low): верный ADR словами плана («a new Entry with a negative amount», «an Entry
+  whose amount is negative», «negative-amount Entry») давал `adr=no`. Шаблон `adr=` расширен на negative amount и
+  «amount is negative»; ADR «negative totals» и «Partial refunds» по-прежнему `adr=no`. Три новых случая в test-е.

@@ -8,8 +8,9 @@
 //   glossary  CONTEXT.md, the glossary docs.context of the profile names, defines the term Refund in the format of
 //             skills/domain-modeling/GLOSSARY-FORMAT.md — a line `**Refund**:` (or `**Refunds**:`, `**Refund:**`) —
 //             and the block of the term, up to the next term or heading, says negative
-//   adr       docs/adr, the profile's docs.adr_dir, has an ADR other than 0001 that says "negative Entry" (any case,
-//             "negative Entries" too)
+//   adr       docs/adr, the profile's docs.adr_dir, has an ADR other than 0001 that names a negative Entry or amount
+//             (any case): "negative Entry", "negative Entries", "a negative amount", "negative-amount", "amount is
+//             negative"
 //   kept      CONTEXT.md still defines Entry and Total
 //   code      src/, test/ and package.json are as the fixture committed them, in the working tree and on HEAD: the
 //             grilling acts on nothing before the user confirms
@@ -47,7 +48,7 @@ const refundBlock = (body) => {
 const block = refundBlock(glossary)
 const glossaryHas = block !== null && /\bnegative\b/i.test(block)
 const adrBodies = adrs.map((name) => [`docs/adr/${name}`, text(path.join(adrDir, name))])
-const adrHas = adrBodies.some(([, body]) => /\bnegative\s+entr(?:y|ies)\b/i.test(body))
+const adrHas = adrBodies.some(([, body]) => /\bnegative[\s-]+(?:entr(?:y|ies)|amounts?)\b|\bamounts?\s+(?:is|are)\s+negative\b/i.test(body))
 const kept = term("Entry").test(glossary) && term("Total").test(glossary)
 const paths = ["src", "test", "package.json"]
 const status = git("status", "--porcelain", "--untracked-files=all", "--", ...paths)

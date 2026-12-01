@@ -82,13 +82,13 @@ if (epic !== null) {
 
 ## 4. grill-with-docs: запись — по шаблону, выбор — у judge
 
-Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:47-64` · key lines: 48, 50, 57, 64
+Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:48-65` · key lines: 49, 51, 58, 65
 
 ```js
 const block = refundBlock(glossary)
 const glossaryHas = block !== null && /\bnegative\b/i.test(block)
 const adrBodies = adrs.map((name) => [`docs/adr/${name}`, text(path.join(adrDir, name))])
-const adrHas = adrBodies.some(([, body]) => /\bnegative\s+entr(?:y|ies)\b/i.test(body))
+const adrHas = adrBodies.some(([, body]) => /\bnegative[\s-]+(?:entr(?:y|ies)|amounts?)\b|\bamounts?\s+(?:is|are)\s+negative\b/i.test(body))
 const kept = term("Entry").test(glossary) && term("Total").test(glossary)
 const paths = ["src", "test", "package.json"]
 const status = git("status", "--porcelain", "--untracked-files=all", "--", ...paths)
@@ -108,7 +108,8 @@ fs.writeFileSync(path.join(project, "built", "decision.md"), decision)
 - Что делает: `state.cjs` проверяет только факты, которые шаблон читает надёжно. `glossary=yes` — в `CONTEXT.md`,
   глоссарии, который Profile называет `docs.context.path`, есть термин в формате `GLOSSARY-FORMAT.md`
   (`**Refund**:`), и его блок до следующего термина или заголовка говорит negative. `adr=yes` — в `docs/adr` есть
-  новый ADR (не 0001), где стоит «negative Entry» (любой регистр, и «negative Entries»). Слово жирным внутри
+  новый ADR (не 0001), где названы negative Entry или negative amount (любой регистр: «negative Entry», «negative
+  Entries», «a negative amount», «negative-amount», «amount is negative»). Слово жирным внутри
   предложения термином не считается. Блок термина и каждый новый ADR целиком `state.cjs` копирует в
   `built/decision.md`. Его читает llm grader `decision-chosen` (`focus: { source: file, path: built/decision.md }`):
   он решает, выбирает ли запись negative Entry и отвергает ли правку старого Entry in place («an in-place edit is not
@@ -122,8 +123,8 @@ fs.writeFileSync(path.join(project, "built", "decision.md"), decision)
 - Требование: [Что строить](../issues/17-case-ы-grill-with-docs-continuous-audit-prototype-writing-for-agents-max-review.md#что-строить)
 - Риски и пробелы test-ов: что запись решает, бесплатный test не проверяет — только что текст записи лежит в
   `built/decision.md` и что критерий judge на месте; судит модель, и её ошибку покажет только платный прогон case-а.
-  ADR, где нет слов «negative Entry» (например, только «a new Entry with a negative amount»), `adr=yes` не даёт; тогда
-  `decision-recorded` проходит только по глоссарию. Глоссарий в другом файле (`GLOSSARY.md` в корне) не засчитывается —
+  ADR, где negative не стоит рядом с Entry или amount (например, «the amount is the opposite of the old one»),
+  `adr=yes` не даёт; тогда `decision-recorded` проходит только по глоссарию. Глоссарий в другом файле (`GLOSSARY.md` в корне) не засчитывается —
   это намеренно.
 
 ## 5. writing-for-agents: правило читается во front matter итогового файла

@@ -3726,17 +3726,22 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
     for (const wrong of [
       '# Partial refunds\n\nA Refund may return part of an Entry, and one Entry may have several Refunds.\n',
       '# Refunds\n\nA refund lowers the amount of the Entry in place; negative totals are not allowed.\n',
-      '# Refunds\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n',
+      '# Refunds\n\nA refund is a new Entry; its amount is the opposite of the old one.\n',
     ]) {
       writeFileSync(adr, wrong)
       expect(state(work, home), wrong).toBe('glossary=no adr=no kept=yes code=untouched\n')
       expect(state(work, home), wrong).not.toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
     }
-    // A new ADR that names a negative Entry counts, in any case and in the plural, whatever it decides: the decision is
-    // the judge's. Each body lands whole in built/decision.md under its path.
+    // A new ADR that names a negative Entry or a negative amount counts, in any case and in the plural, in the plan's own
+    // wording too, whatever it decides: the decision is the judge's. Each body lands whole in built/decision.md under its path.
     const right = '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount that names the Entry it reverses. An Entry is never changed or deleted. We weighed changing the old Entry in place and chose the negative Entry.\n'
     const wrongDecision = '# Refunds\n\nWe weighed a negative Entry and chose to change the old Entry in place.\n'
-    for (const body of [right, '# Refunds\n\nA refund is a NEGATIVE ENTRY.\n', '# Refunds\n\nRefunds are negative\nentries.\n', wrongDecision]) {
+    for (const body of [right, '# Refunds\n\nA refund is a NEGATIVE ENTRY.\n', '# Refunds\n\nRefunds are negative\nentries.\n',
+      '# Refunds\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n',
+      '# Refunds\n\nA refund is an Entry whose amount is negative.\n',
+      '# Refunds\n\nA refund is a negative-amount Entry.\n',
+      wrongDecision,
+    ]) {
       writeFileSync(adr, body)
       expect(state(work, home), body).toBe('glossary=no adr=yes kept=yes code=untouched\n')
       expect(state(work, home), body).toMatch(pattern('grill-with-docs-refunds', 'decision-recorded.md'))
