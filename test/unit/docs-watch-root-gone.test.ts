@@ -588,13 +588,13 @@ describe('watchRootFolders: the root and the folders asked for, never node_modul
     return { names, errors, close: handle.close }
   }
 
-  it('watches the root itself, not recursively, and each folder asked for at its top recursively, by its name on the disk in any case: no other folder, not a file, not a link, never node_modules, .git or out', () => {
-    const model = folders([...dirs('Docs', 'src', 'lib', 'node_modules', '.git', 'out', 'Node_Modules', '.GIT', 'OUT'), { name: 'HANDOFF.md', folder: false }, { name: 'product', folder: false }])
-    begin(model, [], ['docs', 'product', 'node_modules', '.git', 'Out'])
+  it('watches the root itself, not recursively, and each folder asked for at its top recursively: no other folder, not a file, not a link, never node_modules, .git or out in any case', () => {
+    const model = folders([...dirs('docs', 'src', 'lib', 'node_modules', '.git', 'out', 'Node_Modules', '.GIT', 'OUT'), { name: 'HANDOFF.md', folder: false }, { name: 'product', folder: false }])
+    begin(model, [], ['docs', 'product', 'node_modules', '.git', 'Out', 'OUT'])
     expect(SKIPPED_FOLDERS).toEqual(['node_modules', '.git', 'out'])
     expect(open(model)).toEqual([
       { path: ROOT, recursive: false },
-      { path: 'C:\\p\\repo\\Docs', recursive: true },
+      { path: 'C:\\p\\repo\\docs', recursive: true },
     ])
   })
 
@@ -653,37 +653,79 @@ describe('watchRootFolders: the root and the folders asked for, never node_modul
   })
 
   it('a folder gone from the top loses its watch; a folder renamed only in case gets a new one under its new name', () => {
-    const model = folders(dirs('Docs', 'src'))
-    const { names } = begin(model)
-    const old = of(model, 'C:\\p\\repo\\Docs')
-    model.top = () => dirs('docs', 'src')
-    of(model, ROOT).event('Docs', 'rename')
-    of(model, ROOT).event('docs', 'rename')
-    expect(open(model).map(({ path }) => path)).toEqual([ROOT, 'C:\\p\\repo\\src', 'C:\\p\\repo\\docs'])
+    const model = folders(dirs('docs', 'src'))
+    const { names } = begin(model, [], ['docs', 'src', 'Src'])
+    const old = of(model, 'C:\\p\\repo\\src')
+    model.top = () => dirs('docs', 'Src')
+    of(model, ROOT).event('src', 'rename')
+    of(model, ROOT).event('Src', 'rename')
+    expect(open(model).map(({ path }) => path)).toEqual([ROOT, 'C:\\p\\repo\\docs', 'C:\\p\\repo\\Src'])
     // The old watch is heard no more.
-    old.event('adr\\x.md')
-    expect(names).toEqual(['Docs', 'docs'])
+    old.event('x.md')
+    expect(names).toEqual(['src', 'Src'])
+    model.top = () => dirs('docs', 'src')
+    of(model, ROOT).event('Src', 'rename')
+    expect(open(model).map(({ path }) => path)).toEqual([ROOT, 'C:\\p\\repo\\docs', 'C:\\p\\repo\\src'])
     model.top = () => dirs('src')
     of(model, ROOT).event('docs', 'rename')
     expect(open(model).map(({ path }) => path)).toEqual([ROOT, 'C:\\p\\repo\\src'])
+  })
+
+  it('a folder asked for is matched with its case, as resolveDocPath reads a document only from docs spelled so: Docs or Product is not watched', () => {
+    const model = folders(dirs('Docs', 'Product'))
+    const { names } = begin(model, [], ['docs', 'product'])
+    expect(open(model)).toEqual([{ path: ROOT, recursive: false }])
+    of(model, ROOT).event('Docs', 'change')
+    expect(names).toEqual([])
   })
 
   it('a folder at the top that is gone on Windows — its watch names it by a full path — is closed at the first such event and reported by its name under the root', () => {
     const model = folders(dirs('docs'))
     const { names } = begin(model)
     const docs = of(model, 'C:\\p\\repo\\docs')
+    model.top = () => []
     for (let n = 0; n < 1000; n++) docs.event('\\\\?\\C:\\p\\repo\\docs')
     expect(docs.closed).toBe(true)
     expect(names).toEqual(['docs'])
-    expect(of(model, ROOT).closed).toBe(false)
+    expect(open(model)).toEqual([{ path: ROOT, recursive: false }])
   })
 
-  it("a folder at the top that is gone on macOS (its own last name) or on Linux (no name, '') is reported by its name under the root", () => {
+  it("a folder at the top that is gone on Linux (no name, '') loses its watch, which Node has closed, and is reported by its name under the root", () => {
     const model = folders(dirs('docs'))
     const { names } = begin(model)
-    of(model, 'C:\\p\\repo\\docs').event('docs')
-    of(model, 'C:\\p\\repo\\docs').event('')
+    const docs = of(model, 'C:\\p\\repo\\docs')
+    model.top = () => []
+    docs.event('')
+    expect(docs.closed).toBe(true)
+    expect(names).toEqual(['docs'])
+    expect(open(model)).toEqual([{ path: ROOT, recursive: false }])
+  })
+
+  it('a folder at the top that is gone on macOS (its own last name) is reported by its name under the root; its watch, which follows the path, stays while the folder is there', () => {
+    const model = folders(dirs('docs'))
+    const { names } = begin(model)
+    const docs = of(model, 'C:\\p\\repo\\docs')
+    docs.event('docs')
+    expect(docs.closed).toBe(false)
+    model.top = () => []
+    docs.event('docs')
+    expect(docs.closed).toBe(true)
     expect(names).toEqual(['docs', 'docs'])
+  })
+
+  it("docs removed and made again before the root's events are handled: the old watch's gone event (Windows: a full path; Linux: '') looks at the top again, and the new docs has one watch", () => {
+    for (const gone of ['\\\\?\\C:\\p\\repo\\docs', '']) {
+      const model = folders(dirs('docs'))
+      begin(model)
+      const old = of(model, 'C:\\p\\repo\\docs')
+      // The root's events of the removal and of the creation are handled with docs there again: the old watch is kept.
+      of(model, ROOT).event('docs', 'rename')
+      of(model, ROOT).event('docs', 'rename')
+      expect(model.made.filter(({ path }) => path === 'C:\\p\\repo\\docs')).toHaveLength(1)
+      old.event(gone)
+      expect(old.closed).toBe(true)
+      expect(open(model).filter(({ path }) => path === 'C:\\p\\repo\\docs')).toEqual([{ path: 'C:\\p\\repo\\docs', recursive: true }])
+    }
   })
 
   it('the root itself gone on Windows is reported by its full path, as one recursive watch reported it', () => {

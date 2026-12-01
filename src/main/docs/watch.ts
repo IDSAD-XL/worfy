@@ -284,8 +284,9 @@ export type WatchRoot = (root: string, onEvent: (filename: string | null) => voi
 /**
  * Folders at the top of a Project's root that are never watched, even when asked for (worfy-perf ticket 08): the
  * dependencies, git's own files and the build. `pnpm install`, git and a build write thousands of files a second there.
- * Names are compared without case, here and for `folders`: on the disks of Windows and macOS `Node_Modules` is the same
- * folder as `node_modules`, and `Docs` the same as `docs`.
+ * Names are compared without case: on the disks of Windows and macOS `Node_Modules` is the same folder as
+ * `node_modules`. `folders` is compared with its case: a document is read only from `docs` spelled so (resolveDocPath
+ * checks the real path by isDocument), so a folder `Docs` holds no document and is not watched.
  */
 export const SKIPPED_FOLDERS: readonly string[] = ['node_modules', '.git', 'out']
 
@@ -333,9 +334,11 @@ const listTop = (root: string): TopEntry[] => readdirSync(root, { withFileTypes:
  *   `change` of such a folder when an entry is made or removed directly in it (the folder's write time). That event is
  *   dropped here at once: by its name for a skipped folder, by the last look at the top for any other. Writes deeper
  *   in the folder give no event.
- * - A folder at the top that is removed: on Windows its watch names it by its `\\?\` path without end (watch-gone.ts)
- *   and is closed at the first; on macOS it names it by its last name, and on Linux by '': both come out as the
- *   folder's name under the root.
+ * - A folder at the top that is removed: on Windows its watch names it by its `\\?\` path without end (watch-gone.ts),
+ *   on Linux by '' (Node has closed that watch): the watch is closed. On macOS it names it by its last name, and the
+ *   watch, which follows the path, is kept while the folder is there. Each looks at the top again and comes out as the
+ *   folder's name under the root. The root's own events may have been handled with the folder already made again
+ *   under the same name, which kept the old watch: this look gives the new folder its watch.
  * - A watch of a folder that cannot be made for another reason than its absence is said once and left out.
  */
 export function watchRootFolders(options: FoldersWatchOptions = {}): WatchRoot {
@@ -344,7 +347,7 @@ export function watchRootFolders(options: FoldersWatchOptions = {}): WatchRoot {
   const paths = options.paths ?? nativePath
   const settleMs = options.settleMs ?? SETTLE_READS_MS
   return (root, onEvent, onError, folders) => {
-    const wanted = new Set(folders.map((name) => name.toLowerCase()).filter((name) => !skipped(name)))
+    const wanted = new Set(folders.filter((name) => !skipped(name)))
     let closed = false
     const below = new Map<string, { close: () => void }>()
     /** The folders at the top that are not watched, as the last look found them. */
@@ -367,11 +370,16 @@ export function watchRootFolders(options: FoldersWatchOptions = {}): WatchRoot {
           (event) => {
             if (closed || below.get(name) !== mine.handle) return
             if (event === null) return report(null)
-            if (namesTheFolder(event, paths.isAbsolute)) {
-              unwatch(name)
+            // The folder itself, gone: on Windows by a full path, without end; on Linux by '', the watch closed by Node; on
+            // macOS by its last name, from a watch that follows the path. The top is looked at again: the root's events
+            // may have been handled with the folder already made again, and then the new folder needs a watch of its own.
+            const gone = namesTheFolder(event, paths.isAbsolute) || event === ''
+            if (gone || event === name) {
+              if (gone) unwatch(name)
+              lookAgain()
               return report(name)
             }
-            report(event === name || event === '' ? name : `${name}${paths.sep}${event}`)
+            report(`${name}${paths.sep}${event}`)
           },
           (error) => {
             if (!closed && below.get(name) === mine.handle) onError(error)
@@ -391,7 +399,7 @@ export function watchRootFolders(options: FoldersWatchOptions = {}): WatchRoot {
     const look = (settle: boolean): void => {
       const now = new Set<string>()
       const rest = new Set<string>()
-      for (const entry of list(root)) if (entry.folder) (wanted.has(entry.name.toLowerCase()) ? now : rest).add(entry.name)
+      for (const entry of list(root)) if (entry.folder) (wanted.has(entry.name) ? now : rest).add(entry.name)
       others = rest
       for (const name of [...below.keys()]) if (!now.has(name)) unwatch(name)
       for (const name of now) {
