@@ -94,6 +94,7 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
   - evidence: test-run pass · `pnpm test -- test/contract/main-thread-budget.test.ts` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] Замер шума CI сделан (5 прогонов пустого сценария на runner-е Linux); решение «CI проверяет 50 ms и 200 ms» или
       «CI проверяет 200 ms, 50 ms — локально» и числа записаны в «Итог».
+  - evidence: commit pass · worfy-perf/01: CI noise measure, Linux baseline and the round-1 Code story · - - · dc759d3e5bf5cce822219819681d0b4b31f84905
 - [ ] Числа всех сценариев на сегодняшнем коде — в «Итог»: это baseline Epic-а. Список файлов `test/perf/known/` с
       номерами Ticket-ов — там же.
   - evidence: commit pass · worfy-perf/01: heavy-user fixture and the main-thread budget test · - - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
