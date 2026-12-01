@@ -137,9 +137,9 @@ describe('the folder of a repository’s Claude memory, in the order of Claude C
     })
 
     it('names the folder like the transcripts folder, C:\\a\\b → C--a-b, under %USERPROFILE%\\.claude', () => {
-      const dir = claudeMemoryDir({ root: 'C:\\Users\\dev\\repo', env: {}, home: 'C:\\Users\\dev', platform: 'win32', disk: disk({ 'C:\\Users\\dev\\repo\\.git\\HEAD': 'ref' }) })
-      expect(dir).toEqual({ path: 'C:\\Users\\dev\\.claude\\projects\\C--Users-dev-repo\\memory', source: 'default' })
-      expect(win32.basename(win32.dirname(dir.path))).toBe(projectDirName('C:\\Users\\dev\\repo'))
+      const dir = claudeMemoryDir({ root: 'C:\\Users\\owner\\repo', env: {}, home: 'C:\\Users\\owner', platform: 'win32', disk: disk({ 'C:\\Users\\owner\\repo\\.git\\HEAD': 'ref' }) })
+      expect(dir).toEqual({ path: 'C:\\Users\\owner\\.claude\\projects\\C--Users-owner-repo\\memory', source: 'default' })
+      expect(win32.basename(win32.dirname(dir.path))).toBe(projectDirName('C:\\Users\\owner\\repo'))
     })
 
     it('keys a linked worktree by its main checkout, and takes CLAUDE_CONFIG_DIR as the base', () => {
@@ -149,13 +149,13 @@ describe('the folder of a repository’s Claude memory, in the order of Claude C
         'D:\\src\\main\\.git\\worktrees\\wt\\gitdir': 'D:/wt/.git',
         'D:\\wt\\.git': 'gitdir: D:/src/main/.git/worktrees/wt',
       }
-      const dir = claudeMemoryDir({ root: 'D:\\wt', env: { CLAUDE_CONFIG_DIR: 'E:\\claude' }, home: 'C:\\Users\\dev', platform: 'win32', disk: disk(files) })
+      const dir = claudeMemoryDir({ root: 'D:\\wt', env: { CLAUDE_CONFIG_DIR: 'E:\\claude' }, home: 'C:\\Users\\owner', platform: 'win32', disk: disk(files) })
       expect(dir.path).toBe('E:\\claude\\projects\\D--src-main\\memory')
     })
 
     it('expands ~\\ in the setting and rejects a drive root and a UNC path', () => {
-      const at = { root: 'C:\\repo', env: {}, home: 'C:\\Users\\dev', platform: 'win32' as const, disk: disk({ 'C:\\repo\\.git\\HEAD': 'ref' }) }
-      expect(claudeMemoryDir({ ...at, autoMemoryDirectory: '~\\mem' }).path).toBe('C:\\Users\\dev\\mem')
+      const at = { root: 'C:\\repo', env: {}, home: 'C:\\Users\\owner', platform: 'win32' as const, disk: disk({ 'C:\\repo\\.git\\HEAD': 'ref' }) }
+      expect(claudeMemoryDir({ ...at, autoMemoryDirectory: '~\\mem' }).path).toBe('C:\\Users\\owner\\mem')
       expect(claudeMemoryDir({ ...at, autoMemoryDirectory: 'C:\\' }).source).toBe('default')
       expect(claudeMemoryDir({ ...at, autoMemoryDirectory: '\\\\server\\share\\mem' }).source).toBe('default')
     })
