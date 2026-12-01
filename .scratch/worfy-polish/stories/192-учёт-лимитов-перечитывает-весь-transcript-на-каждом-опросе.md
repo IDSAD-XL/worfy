@@ -240,3 +240,35 @@ exit 0, `[gate] green (fast)`. Шесть мутантов (замок, курс
 3. Почему чтение, упавшее на середине, удаляет запись файла, а не оставляет её?
    - Ответ: состояние уже взяло часть строк, а курсор остался старым; следующее чтение взяло бы их ещё раз.
    - Строки: `src/main/work-track/transcripts.ts:423-427`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED (round 1, depth high; correctness reviewer VERIFIED at c7d91a35d; the owner ordered the merge of this urgent fix without waiting for the second lens — its findings, if any, go to the follow-up redesign ticket worfy-polish 193; delta to 603f8e186 checked by the orchestrator)
+>
+> - Incremental reads give the same result as a full re-parse for append, an append inside a line, a split inside a multi-byte character, rename/replace (new inode), truncate, and a file deleted between stat and read (full re-parse or the same ENOENT as before). Two readers wait on the per-file lock; `growNow` never calls back into `grow`; `busy`/`pending` entries are deleted on resolve and reject; a failed read drops the entry. Batched append/take/merge give the same order and values as before.
+> - Cold read of a 150 MB fixture: 664 ms, max event-loop lag 56 ms with 300 Subagent files; a read after a 1-line append: 6 ms.
+> - Fixed in 3e508cd19 (from this review): a file rewritten in place at the same size with a new mtime, or rewritten longer with a line break at the old cursor, kept the old parse — now a file is continued only if it grew and the sha of its first 4 KB is unchanged; one test each.
+> - Fixed in 603f8e186 (Windows CI red, run 46615923560): a folder named `*.jsonl` among the other projects was read as an empty file on Windows (no EISDIR), so `unreadable` was 0; `statOf` now reports `isFile` and `grow` rejects a non-file with EISDIR; a stub reader reproduces it on every OS.
+> - Existing tests: only additions, no expectation weakened.
+>
+> Low (to worfy-polish 193): every read still recomputes O(Subagent records + responses) in full (`src/main/work-track/transcripts.ts:535`, `src/main/usage/transcript-responses.ts:143`; 420 ms with a 250 ms synchronous stretch at 1500 Subagent files); `src/main/usage/service.ts:518` keeps a live Run's TailLines until that Run is read again.
+>
+> Ran: 56 test paths of usage, work-track, flight-recorder, tail, ledger and limits (temp HOME) exit 0; at 603f8e186 the 27 module test files exit 0 (499 passed); `pnpm typecheck` exit 0; `pnpm lint` exit 0; gate fast green; story-check exit 0; evidence-check --changed exit 0. Not verified: a real 142 MB session (fixtures only by rule); whether Claude Code always ends a transcript line with "\n" (a last line without one is counted once its "\n" arrives).
+
+Code: `src/main/work-track/transcripts.ts:535-535` · key lines: 535
+
+```ts
+  const settings = await readMeta(join(home, 'settings.json'))
+```
+
+Code: `src/main/usage/transcript-responses.ts:143-143` · key lines: 143
+
+```ts
+  for (const list of lists) for (const record of list) copies.push({ ...record })
+```
+
+Code: `src/main/usage/service.ts:518-518` · key lines: 518
+
+```ts
+    const tailed = live && claude && journal.waves.every((wave) => wave.session !== undefined)
+```
