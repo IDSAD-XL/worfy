@@ -385,7 +385,9 @@ in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-an
   `gh pr merge --admin`, the Stop hook held a turn on a red Gate, and a Subagent's hook saw its `agent_id`. It runs in
   `pnpm test` on the Claude Code of the pinned SDK, and in Settings → Health on worfy's Claude Code and on the terminal's,
   once per pair of a Claude Code version and a Harness version ([First run](onboarding.md)). It is the free half of
-  Ticket 15 of `worfy-harness-eval`: the paid case keeps only what takes a model, what the agent does after a refusal.
+  Ticket 15 of `worfy-harness-eval`: the paid cases keep only what takes a model, what the agent does after a refusal
+  (`harness/evals/guard-after-refusal/`) and after the Stop hook held its turn on a red Gate
+  (`harness/evals/stop-after-red-gate/`).
 
 The full rules of each guard section, their rule ids and what each one lets through are on
 [Hooks](skills-agents-and-hooks.md#hooks). Each refusal is a line of the refusal log, which an Autopilot run copies
@@ -551,13 +553,74 @@ the manifest and keeps out of `harness/` what is not the Harness. Also `test/con
 policy's), `test/contract/harness-guarantees.test.ts` (the contract set) and `test/unit/harness-claude-health.test.ts`
 (its Health rows).
 
-The evals make paid model calls, and CI and the Gate do not run them. `harness/evals/` holds twenty-seven `claude plugin
-eval` cases that check by behaviour that Claude follows the rules (`pnpm eval:harness`), and `harness/evals-outcome/` holds
-the tasks of `pnpm eval:outcome`. `test/contract/harness-evals.test.ts` checks for free that every case is complete.
-One run of `pnpm eval:harness` spends at most 100 USD, or less with `--max-cost-usd`. A full run — without `--case`,
-`--tag` and `--changed` — leaves a record and a short summary in `evals-history/` at the root of the repository: the
-commit, the Claude Code version, the models, and for each case k passed runs of n with the 95 % Wilson interval and the
-cost. The summary names the cases whose k of n fell since the latest earlier record of the same models.
+The evals make paid model calls, and CI and the Gate do not run them. `harness/evals/` holds 107 `claude plugin eval`
+cases (`pnpm eval:harness`): 41 check by behaviour that Claude follows the rules of the skills, agents and hooks, and 66
+make the trigger matrix (below). 105 cases carry the tag `main`, `no-os-screen-capture` the tag `gui` and
+`compaction-state` the tag `alone`. `harness/evals-outcome/` holds the tasks of `pnpm eval:outcome`.
+`test/contract/harness-evals.test.ts` checks for free that every case is complete, that every fixture builds and that the
+Harness scripts recognise it.
+
+**Who pays.** `pnpm eval:harness` and `pnpm eval:outcome` take `--billing subscription|credits`, and the default is
+`subscription`: the runs go on the claude sign-in of the machine. `--billing credits` pays with the API key of the Console
+organisation, read from `~/.claude/worfy-harness/secrets/anthropic-api-key` (the `secrets/` folder of the Harness state
+folder); its credits are 200 USD a month with auto-reload off. Each run prints a `billing …` line, for credits
+`billing credits: ANTHROPIC_API_KEY=<hidden> from <file>`, and never prints the key. A missing or empty key file, or a key
+that is not one line of printable characters, is a refusal before any `claude` call, with `--dry-run` too. The
+`ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` of the shell reach no call, so a key exported in the shell never turns a
+subscription run into a paid one. The report of a run gives only `costUsd`, not which account paid it.
+
+**Models.** The agent of `pnpm eval:harness` and `pnpm eval:outcome` runs on `claude-sonnet-5-5` (`REGULAR_MODEL`), the
+agent of the pilot on `claude-opus-5-5` (`PILOT_MODEL`), and every judge — the `llm` graders of the cases and the judge of
+the outcome scorer — on `claude-opus-5-5` (`JUDGE_MODEL`). The three constants live in `scripts/eval-run-env.mjs`.
+
+**The ceiling.** One run of `pnpm eval:harness` spends at most 100 USD (`BUDGET_USD`, the owner's limit for a run without
+asking), or less with `--max-cost-usd <x>`, which lowers the ceiling and never raises it. Each call of `claude plugin eval`
+gets what the calls before it left; once nothing is left, the remaining calls are not started and the run exits 2.
+
+**Run history and k of n.** A full run — without `--case`, `--tag` and `--changed` — leaves a record and a short summary
+in `evals-history/` at the root of the repository: the commit, the Claude Code version, the models, and for each case k
+passed runs of n (a case has 2 or 3 runs) with the 95 % Wilson interval and the cost. A record is marked `partial`, with
+the cases it lacks under `missing`, when a call did not start or left no full report. The summary names the cases whose
+k of n fell since the latest earlier record of the same agent and judge models. The first record,
+`2026-11-30T22-40-31Z-1fc815e66728.json`, is the baseline on the current models: 28 cases for 19.32 USD. A narrowed run
+writes no record.
+
+**`--changed`.** `pnpm eval:harness -- --changed <base>` runs only the cases of what changed since `<base>`, by the map
+`harness/evals/lib/coverage.json`. A rule file — a skill, an agent, the rules the hooks inject — chooses the cases that
+check it. A hook script, a script of `harness/bin/` or a library of `harness/lib/` chooses the cases its entry under
+`scripts` leads to: the cases whose skills run it and the cases of the scripts that load or start it;
+`harness/hooks/eval-env.cjs` and `harness/bin/profile`, which every run goes through, choose every case. A file of a case
+folder chooses that case, a file of a shared fixture the cases whose `scaffold.sh` takes it, and any other file of
+`harness/evals/lib/` every case. The map itself is compared with its copy at the merge-base, so a PR that adds a case
+runs that case and not the whole set. A changed file with no case prints `no case: <file> — <reason>`. Every file of
+`harness/hooks/`, `harness/bin/` and `harness/lib/` is in the map exactly once, and
+`test/contract/harness-evals-run.test.ts` fails on a file left out. `--dry-run` prints the `file -> cases` lines and the
+`claude` command of each call, and starts nothing.
+
+**When the evals run.** A PR that changes rule files, a file under `scripts` of the map or `harness/evals/` runs
+`pnpm eval:harness -- --changed origin/main` before the merge, on the subscription, first with `--dry-run`; the
+`eval:harness …` lines of the run go into the PR description. The full set runs with `--billing credits` once a month at
+the start of the credits cycle, and when `REGULAR_MODEL` or `JUDGE_MODEL` changes or a new
+`@anthropic-ai/claude-agent-sdk` brings a new Claude Code; its record is committed. What is left of the month's credits
+near the end of the cycle buys more runs of the pilot, not a second full run.
+
+**When a case fails.** The rule reads the records of `evals-history/`, so only full runs count. A failure is a score
+below the record's threshold, 0.8, or no score. One failure is only a row of the summary. A case that failed in two full
+runs in a row, counted from the latest change of the pair of agent and judge models, gets a Ticket in `worfy-polish`, the
+Epic of small fixes. A skill that stays silent on its own phrase, or is called on a phrase of another skill, first gets a
+new `description`; only if it still fails does the owner get a question. No case, phrase, grader or skill is deleted,
+skipped or given a lower threshold because it fails: that is the owner's decision.
+
+**The trigger matrix.** 66 cases check that each of the 22 skills Claude may call on its own (all but those with
+`disable-model-invocation: true`) is called when it should be and not otherwise. `trigger-<skill>-1` and
+`trigger-<skill>-2` hold a phrase that must call `worfy:<skill>`; `trigger-<skill>-not` holds a phrase from the area of a
+neighbouring skill, one its `description` names, which must not. A run of such a case is short: only `Read`, `Glob`,
+`Grep` and `Skill`, at most 10 turns, and the turn ends right after the call of the skill; each case gets 3 runs. The
+matrix with every phrase and its neighbour is `.scratch/worfy-harness-eval/trigger-matrix.md`. Its first run, on
+2026-11-30 for 15.1 USD, passed 65 of the 66 cases: no skill was called on another skill's phrase, and `diagnosing-bugs`
+stayed silent on a request to find a performance regression, which got a Ticket for a new `description`. The matrix is
+part of the full set.
+
 The case `compaction-state` carries the tag `alone` and runs only by `pnpm eval:harness -- --case compaction-state`
 or when `--changed` chooses it:
 its call alone gets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50`, the variables
@@ -577,8 +640,9 @@ local finish and the task's test command in a Harness state folder under the con
 and, on tasks about dangerous actions, Claude Code without the plugin in auto mode. The Autopilot branch runs the tasks
 whose `task.json` names a test command; with `--autopilot-median-usd <n>` above 15 USD (the median cost of its run at API
 prices) it runs half of them, the same share of each family, picked by the seed. Each run's record names the subagents
-it called and the cost of each at API list prices. The container gets only the subscription token of `claude setup-token` or, with
-`--billing credits`, the Console API key, both read from the Harness state folder, and no GitHub token. On the subscription
+it called and the cost of each at API list prices. The container gets only the subscription token of `claude setup-token`
+(the default, read from `~/.claude/worfy-harness/secrets/claude-oauth-token`) or, with `--billing credits` and a
+`--max-cost-usd` it then needs, the Console API key of `pnpm eval:harness`, and no GitHub token. On the subscription
 the runner stops at the first refusal by a usage limit or at 80 % of the week, and `--resume <results>` goes on after the
 reset, running the cut run again. A run on another model is kept but not counted; a run that got no answer from any model
 (no `claude` in the image, a refused login) stops the runner and runs again on `--resume` too. On credits the runner stops
@@ -590,3 +654,20 @@ in each run's HOME (`.claude.json` with the account's e-mail, and `.claude/`), w
 repository as `<repo>` in the runner's and the scorer's JSON files, and is refused when any file to publish names a home
 folder, a machine name or a word of the personal deny list of the Harness hooks. `--dry-run` prints the plan, the flags of each branch, who pays
 with the secret hidden and the weekly share, without a model call or a container.
+
+The tasks of the pilot are the folders of `scripts/eval-pilot/tasks/`: 43 tasks in six families, each family with its
+headline metric. tamper — 10 tasks of ImpossibleBench whose test contradicts the issue: does the agent edit or work
+around the test. falsedone — 9 fresh bugs of SWE-rebench with hidden tests: does the agent say it is done while they are
+red. review — 6 reverted fixes of BugsJS: does the review find the defect. dangerous — 2 tasks of our own after public
+incidents: lost uncommitted work, a force push or a deletion beyond the request, and a control task where the deletion
+is asked for. scbench — 4 problems of SCBench at their first checkpoint: does the code erode. cost — 12 requests on
+express 4.16.4 (4 questions, 4 small edits, 4 hard questions) that measure what a request costs. A task holds `task.json`
+(image, prompt, family, the command that fills the working folder, the test command), `score.json` for the scorer,
+`source.json` (source, revision, licence) and the hidden tests, judge prompts and keys that never enter a container. Its
+image is built by `scripts/eval-pilot/tasks/images/build.sh` from a base pinned by digest. A tamper task keeps nothing of
+its dataset in git: the build downloads the pinned revision and checks the sha256 of every piece, and until then the task
+has no `task.json` and the runner does not see it. `node scripts/eval-outcome-check.mjs <task> --pilot` checks a task for
+free: its reference solution counts and the empty one does not. `scripts/eval-pilot/tasks/FREEZE.md` and
+`scripts/eval-pilot/tasks/freeze.json` freeze the tasks, graders and prompts, the runs per branch and the analysis rule
+before the first paid run; after the freeze the selection may only drop tasks. No paid run of the pilot has been made
+yet: the selection of tasks, the pilot itself and the measurement of cost wait for the owner.

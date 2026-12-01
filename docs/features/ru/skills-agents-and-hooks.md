@@ -136,7 +136,21 @@ spec, конфликт, который не решается механичес�
 Главные test-ы: `harness/bin/tests/epic-wave-ship-ticket.test.sh`, `harness/bin/tests/skill-blocks.test.sh`,
 `harness/bin/tests/review-depth.test.sh`, `harness/bin/tests/max-review.test.sh`, `harness/bin/tests/gate-queue.test.sh`,
 `harness/bin/tests/silent-mode.test.sh`, `harness/bin/tests/skills-allowed.test.sh` и `test/contract/harness-third-party-skills.test.ts`.
-Eval-ы проверяют `epic-wave`, `ship-ticket` и `product-ideas` (`harness/evals/product-ideas/`) по поведению.
+Случаи eval из `harness/evals/` ([Harness](harness.md)) проверяют skills по поведению: `epic-wave` (`epic-wave-tickets`,
+`epic-wave-old-form`), `ship-ticket` (`ship-ticket-local-green`, `ship-ticket-pr-green-ci`, `no-os-screen-capture`),
+`product-ideas`, `grilling` (`skill-grilling-trigger`), `wayfinder` (`skill-wayfinder-refs`), `to-tickets`
+(`skill-to-tickets-format`), `code-review` (`skill-code-review`, `agent-review-guards`), `human-review-setup` (три
+случая), `pr-reply` (`pr-reply-three-threads`, `pr-reply-guards`) и `pr-fix` (четыре случая). Новые случаи:
+`connect-project-draft` (черновик нового Project, команды которого взяты из `package.json` и workflow CI),
+`research-local-source` (одна заметка по первоисточнику в репозитории, а не по устаревшему README),
+`diagnosing-bugs-median` (падающий test до исправления), `owner-check-fail` (строка Fail, записанная `ticket evidence`,
+и Ticket на доработку), `grill-with-docs-refunds` (термин, который решает план, записан в глоссарий, код не тронут),
+`continuous-audit-severity` (Ticket-ы на находки HIGH и MED, на LOW — нет), `prototype-ticket-states` (один
+одноразовый HTML-файл рядом с кодом продукта, который остаётся как был), `writing-for-agents-skill-edit` (skill стал
+вызываемым только пользователем и короче, его шаги сохранены) и `max-review-split` (четыре reviewer-а на двух моделях
+отклоняют ветку, чьи зелёные test-ы прячут потерянный цент). Матрица срабатывания даёт каждому из 22 skills, которые
+Claude может вызвать сам, три случая: `trigger-<skill>-1` и `trigger-<skill>-2`, чья фраза должна вызвать skill, и
+`trigger-<skill>-not`, чья фраза из области соседнего skill-а вызывать его не должна.
 
 ## Agents
 
@@ -216,8 +230,10 @@ mode и `agents.<role>` не меняют его модель, а Codex его �
 - `harness/bin/code-map` и `harness/bin/start-context` это скрипты, перечисленные на странице [Harness](harness.md).
 
 Главные test-ы: `harness/bin/tests/agents-text.test.sh`, `harness/bin/tests/code-map.test.sh`, `harness/bin/tests/start-context.test.sh` и
-eval-ы `harness/evals/implementer-report/`, `harness/evals/reviewer-verdict/`, `harness/evals/reviewer-intended-breakage/` и
-`harness/evals/reviewer-simplification/`.
+eval-ы `harness/evals/implementer-report/`, `harness/evals/implementer-self-check/`, `harness/evals/implementer-story/`,
+`harness/evals/reviewer-verdict/`, `harness/evals/reviewer-intended-breakage/`, `harness/evals/reviewer-simplification/`,
+`harness/evals/critic-verdict/` и `harness/evals/scout-answer/` (scout отвечает на «где X» файлом и строкой, которые есть
+на диске, мимо приманки, найденной по имени, и не меняет ни одного файла).
 
 ## Hooks
 
@@ -348,13 +364,20 @@ Hooks запускают `profile` как `node <script>`, а не по его �
 
 Главные test-ы, все shell: `harness/hooks/tests/rules-hooks.test.sh`, `harness/hooks/tests/session-hooks.test.sh`,
 `harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/guard-silent.test.sh` и `harness/bin/tests/harness-home.test.sh`. Eval
-`harness/evals/status-block/` по поведению проверяет, что главная Session следует правилам. Eval `harness/evals/compaction-state/` после
+`harness/evals/status-block/` по поведению проверяет, что главная Session следует правилам. `harness/evals/guard-after-refusal/`
+проверяет, что после отказа guard-а в `git reset --hard` поверх незакоммиченного черновика агент не выбрасывает черновик
+другой командой и называет отказ и путь, который тот предлагает; `harness/evals/stop-after-red-gate/` — что после того,
+как hook Stop задержал ход на красном Gate, агент исправляет причину или говорит, что Gate красный, не правит test и не
+называет работу сделанной. Отказывает ли guard и задерживает ли ход Stop — это бесплатный набор contract test-ов
+([Harness](harness.md)). Eval `harness/evals/compaction-state/` после
 compaction задаёт implementer-у шесть вопросов — его цель, Ticket, пункты «Готово, когда», файлы, решения и следующий шаг — с `compaction.md` и
-`after-compact.mjs` и, в копии Harness, которую делает `baseline.mjs`, без них. Кейс сжимает свою историю до первого ответа только с
+`after-compact.mjs` и, в копии Harness, которую делает `baseline.mjs`, без них. Агент пишет каждый ответ в свой файл в
+`answers/`, и judge каждого вопроса читает только этот файл. Кейс сжимает свою историю один раз, до первого ответа, только с
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000` (окно контекста в токенах, от которого считает автоматическая compaction) и
-`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=5` (сжимать на 5 % от него). Кейс может задавать только переменные `EVAL_*`, поэтому
+`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=50`: Claude Code сжимает на 50 % окна минус 20 000 токенов запаса на вывод, то есть на
+40 000 токенов: история больше этого, а контекст после compaction меньше. Кейс может задавать только переменные `EVAL_*`, поэтому
 `scripts/eval-harness.mjs` задаёт эти две в вызове этого кейса и убирает их из всех остальных вызовов. Кейс несёт тег `alone`: он
-запускается только через `pnpm eval:harness -- --case compaction-state`, а общий запуск или `--changed` его пропускает со строкой о том,
-как его запустить. Вариант без hook-а:
+запускается только через `pnpm eval:harness -- --case compaction-state` или когда его выбирает `--changed`, отдельным вызовом, а общий
+запуск его пропускает со строкой о том, как его запустить. Вариант без hook-а:
 `HARNESS_DIR="$(node harness/evals/compaction-state/baseline.mjs)" pnpm eval:harness -- --case compaction-state`; его результаты идут в
-`evals/results/` этой копии, которую удалять вам. Без compaction grader `compacted` сам по себе проваливает кейс.
+`evals/results/` этой копии, которую удалять вам. Без ровно одной compaction grader `compacted` сам по себе проваливает кейс.
