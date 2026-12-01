@@ -81,6 +81,8 @@ const GLYPHS: Record<SettingsIconName, ReactElement> = {
   ),
   // A plug: the outside services worfy connects to.
   plug: line(<path d="M6 2v3M10 2v3M4.5 5h7v2.3a3.5 3.5 0 0 1-7 0zM8 10.8V14" />),
+  // A pulse line: Diagnostics, how often the main thread stalled.
+  activity: line(<path d="M1.8 8h2.7l1.8-4.5 3.2 9 1.8-4.5h2.9" />),
 }
 
 /** The glyph of a section row; decoration only, the row carries the section's name. */

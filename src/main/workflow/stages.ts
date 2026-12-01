@@ -38,6 +38,7 @@ import type { PipelineProfile } from './profile'
 import { isTopLevel, ticketBranches } from './reader'
 import type { ReleaseReader } from './release'
 import type { WorkflowSubscriber } from './watch'
+import { labelled } from '../perf/watchdog'
 
 const run = promisify(execFile)
 
@@ -404,7 +405,7 @@ class ProjectStages {
     await this.opened
     await this.refresh()
     if (this.closed) return
-    this.timer = setInterval(() => void this.refresh(), this.sources.intervalMs ?? 60_000)
+    this.timer = setInterval(labelled('timer:stages.refresh', () => void this.refresh()), this.sources.intervalMs ?? 60_000)
     this.timer.unref?.()
   }
 

@@ -1,7 +1,8 @@
 # 03 — Watchdog main thread: блоки > 200 ms в локальный log, число по дням в Settings → Diagnostics
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T16:09Z
+Branch: worfy-perf/03
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 3; «Решения владельца», Q1 (часть 1) и Q4; «Решено Orchestrator-ом»
 («Метка задачи watchdog-а», «Порог watchdog-а»); «Решения по реализации» («Модули» → main и IPC); «Решения по
@@ -57,6 +58,13 @@ test-ам», Seam 3; «Как поймём, что работает»; исто�
 - `test/unit/main-watchdog.test.ts` — test watchdog-а (новый).
 - `test/unit/diagnostics-section.test.tsx` — component test раздела (новый).
 - `docs/features/storage-and-diagnostics.md` — раздел Diagnostics: строка таблицы и подраздел о блоках main thread.
+- `docs/features/ru/storage-and-diagnostics.md` — перевод тех же правок.
+- `src/main/flight-recorder/service.ts` — label only: таймер пересчёта живого Run-а (`timer:flightRecorder.recompute`).
+- `src/main/workflow/stages.ts` — label only: таймер Stages (`timer:stages.refresh`).
+- `src/main/layout/archive.ts` — label only: таймер auto-archive (`timer:archive.tick`).
+- `src/main/claude-home/registry.ts` — label only: опрос папки Session-ов (`timer:registry.poll`).
+- `src/main/docs/watch.ts` — label only: callback `fs.watch` docs watch (`watch:docs`).
+- `test/unit/settings-dialog.test.tsx` — в списке разделов группы App появляется Diagnostics.
 
 ## Test-ы
 

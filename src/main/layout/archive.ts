@@ -52,6 +52,7 @@ import type { SessionArchive, SessionArchiveAfter } from '../../shared/settings/
 import { ClaudeHomeRegistry, listGitWorktrees, processState, type RegistryOptions } from '../claude-home/registry'
 import { appNow } from '../clock'
 import { samePath } from '../harness/status-line'
+import { labelled } from '../perf/watchdog'
 import type { LayoutStore } from './store'
 
 /** How often the archive runs after the run at start (ADR-0076, point 3). */
@@ -497,7 +498,7 @@ export class AutoArchiver {
       }
     }
     void tick()
-    const timer = setInterval(() => void tick(), everyMs)
+    const timer = setInterval(labelled('timer:archive.tick', () => void tick()), everyMs)
     return () => {
       clearInterval(timer)
       stopReads()

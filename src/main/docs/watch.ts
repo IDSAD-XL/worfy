@@ -28,6 +28,7 @@ import { nodeProductFs, projectFolders, readTopic, type ProductReadOptions, type
 import { refTree, resolveSource, type RefGitRunner, type RepoTree, type SourceLayout } from '../workflow/main-ref'
 import { cachedLinks, isInside, leadsToRemote, leavesFolder, UNCHECKED, walkLinks, type LinkFs, type PathRules } from '../remote-links'
 import { namesTheFolder, notThere, watchWithNode } from '../watch-gone'
+import { labelled } from '../perf/watchdog'
 
 /** A larger file is refused: HANDOFF and ADRs are short text. */
 export const DOC_SIZE_MAX = 1024 * 1024
@@ -616,7 +617,7 @@ export class DocsWatcher {
     // here, before any read.
     mine.handle = (this.options.watch ?? watchRootWithNode)(
       root,
-      (filename) => {
+      labelled('watch:docs', (filename: string | null) => {
         // A watch that was closed may still have events on the way.
         if (this.watcher !== mine.handle) return
         this.failing = false
@@ -630,7 +631,7 @@ export class DocsWatcher {
         const product = this.options.productDir === undefined ? null : productPathOf(filename.split(sep), this.options.productDir)
         if (product === 'folder') this.scheduleTopics()
         else if (product !== null) this.scheduleTopic(product.topic)
-      },
+      }),
       (error) => {
         if (this.watcher !== mine.handle) return
         if (!(this.options.errorEnds ?? errorEndsWatch(process.platform))) return console.error(`[docs] the watch of ${root} reported an error; it goes on`, error)

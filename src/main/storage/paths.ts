@@ -44,6 +44,14 @@ export function dataRoot(env: Env = process.env, kind: BuildKind = currentBuildK
 }
 
 /**
+ * The folder of worfy's diagnostics in its data root: the log of main-thread blocks the watchdog writes
+ * (src/main/perf/watchdog.ts, worfy-perf ticket 03).
+ */
+export function diagnosticsDir(env: Env = process.env): string {
+  return join(dataRoot(env), 'diagnostics')
+}
+
+/**
  * Root of Claude Code's home directory, read but never written by worfy. WORFY_CLAUDE_HOME
  * overrides it, so tests run against a fixture directory.
  */
