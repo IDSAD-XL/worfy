@@ -367,8 +367,8 @@ runs only, since a narrowed run writes no record.
   matrix (cases `trigger-<skill>-1`, `trigger-<skill>-2` and `trigger-<skill>-not`, one phrase each)
   is part of the full set, so a phrase of the matrix fails the same way.
 - "Two runs in a row" counts the records of one pair of agent and judge models (`models` of the
-  record), in time order; a record of another pair neither counts nor breaks a series, and a model
-  change starts the count over. A case named in `missing` of a partial record did not run there: that
+  record), in time order; records of another pair do not count, and a model change starts the count
+  over. A case named in `missing` of a partial record did not run there: that
   record does not count for it. The first record of the current pair,
   `evals-history/2026-11-30T22-40-31Z-1fc815e66728.json` (the baseline run), is where the count
   starts: each case below 0.8 there has its first failure.
