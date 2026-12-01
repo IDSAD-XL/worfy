@@ -22,10 +22,15 @@ const PR_ITEM = /^(?:([A-Za-z0-9._-]+))?#([0-9]+)$/
 const RELEASE_TAG = /^([A-Za-z0-9._-]+)[ \t]+tag[ \t]+([^ \t]+)$/
 const RELEASE_PACKAGE = /^([A-Za-z0-9._-]+)[ \t]+package[ \t]+(@?[^@ \t]+@[^@ \t]+)$/
 const args = process.argv.slice(2)
-const ref = args.includes('--ref') ? args[args.indexOf('--ref') + 1] : null
-appendFileSync(process.env.STUB_LOG, (ref ?? '.') + '\n')
+// Every --ref of the run: several are read in one run and answered as {"refs":[…]}, as the real script does
+// (worfy-perf ticket 07). STUB_LOG gets one line per ref read; STUB_RUNS, when set, one line per run.
+const refs = args.flatMap((a, i) => (a === '--ref' ? [args[i + 1]] : []))
+if (process.env.STUB_RUNS) appendFileSync(process.env.STUB_RUNS, (refs.length === 0 ? '.' : refs.join(' ')) + '\n')
 if (process.env.STUB_DELAY_MS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.STUB_DELAY_MS))
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8' })
+/** What `--json --ref <ref>` prints, as an object; `ref` null — the working tree. */
+function slice(ref) {
+appendFileSync(process.env.STUB_LOG, (ref ?? '.') + '\n')
 let files
 if (ref) {
   files = git('ls-tree', '-r', '--name-only', ref, '--', '.scratch').split('\n').filter(Boolean).map((p) => [p, () => git('show', ref + ':' + p)])
@@ -88,6 +93,15 @@ for (const [path, read] of files) {
   tickets.push({ epic, num: Number(m[1]), slug: m[2], title: /^#[ \t]+([^ \t].*?)[ \t]*$/m.exec(text.replace(/\r/g, ''))?.[1] ?? '', statusRaw: status, state, ...facts,
     blockedRaw: blocked, blockedNums: nums, blockedParsed: nums.every((n) => !Number.isNaN(n)), ...lines, ref: ref ?? '.', secret: 'not-for-the-renderer' })
 }
+return { ref: ref ?? 'main', epics: [...epics.values()], tickets, extra: { secret: 'not-for-the-renderer' } }
+}
+// One ref, or none: that ref's object, and a ref git does not know fails the run. Several: a ref git does not know
+// is an error entry in its place. STUB_MODE=single answers as a script from before several refs did: the last --ref
+// alone.
+const answer =
+  refs.length > 1 && process.env.STUB_MODE !== 'single'
+    ? { refs: refs.map((ref) => { try { return slice(ref) } catch { return { ref, error: `epic-status: no such ref: ${ref}` } } }) }
+    : slice(refs.at(-1) ?? null)
 if (process.env.STUB_MODE === 'fail') { process.stderr.write('stub broke on purpose\n'); process.exit(3) }
 if (process.env.STUB_MODE === 'garbage') { process.stdout.write('not json at all'); process.exit(0) }
-process.stdout.write(JSON.stringify({ ref: ref ?? 'main', epics: [...epics.values()], tickets, extra: { secret: 'not-for-the-renderer' } }))
+process.stdout.write(JSON.stringify(answer))

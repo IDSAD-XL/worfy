@@ -1,7 +1,8 @@
 # 07 — Reader Ticket-ов с кэшем по mtime и один epic-status на все ref-ы
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T19:30Z
+Branch: worfy-perf/07
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 7; «Решения владельца», Q1 (часть 5); «Решения по реализации»
 («Модули» → reader Ticket-ов); «Решения по test-ам», Seam 3 и «Данные не меняются»; истории 1, 2, 17; «Волны», Wave 2

@@ -49,8 +49,19 @@ import {
   type WorkflowModel,
 } from '../../shared/workflow/types'
 
+/** What one ref of a run with several said: its snapshot, or why it could not be read. */
+export type RefAnswer = { ok: true; snapshot: EpicStatusSnapshot } | { ok: false; error: unknown }
+
 /** Runs `epic-status --json`, or `--json --ref <ref>`, in `cwd` and resolves its stdout. */
-export type EpicStatusRunner = (cwd: string, ref: string | null) => Promise<string>
+export interface EpicStatusRunner {
+  (cwd: string, ref: string | null): Promise<string>
+  /**
+   * Reads all of `refs` in one run, `--json --ref <ref> --ref <ref>…` (worfy-perf ticket 07): one answer per ref, in
+   * order. Null when the script reads one ref a run (a Harness from before that ticket prints the last ref's object
+   * alone): the caller then reads them one by one. A runner without it reads one ref a run.
+   */
+  refs?: (cwd: string, refs: readonly string[]) => Promise<RefAnswer[] | null>
+}
 
 export interface ReaderOptions {
   /** The Project's repository root. */
@@ -156,20 +167,47 @@ export const epicStatusPath = (claudeHome: string): string => join(locateHarness
  * `#!` line. Both the first run and the retry run below take the environment asked here, once per call.
  */
 export function epicStatusRunner(claudeHome: string, env: HarnessScriptEnvSource): EpicStatusRunner {
-  return async (cwd, ref) => {
+  const run = async (cwd: string, refs: readonly string[]): Promise<string> => {
     const base = await env()
     const harness = locateHarness(harnessHomes(claudeHome))
     try {
-      return await runEpicStatus(harness, base, cwd, ref)
+      return await runEpicStatus(harness, base, cwd, refs)
     } catch (error) {
       // The Harness changed under the run — the move (ticket 14) took the old scripts away while
       // they ran: one more run, with the Harness found now, instead of an error that would stay
       // on the canvas until the next change in the Project.
       const now = locateHarness(harnessHomes(claudeHome))
       if (now.kind === harness.kind && now.binDir === harness.binDir) throw error
-      return runEpicStatus(now, base, cwd, ref)
+      return runEpicStatus(now, base, cwd, refs)
     }
   }
+  return Object.assign((cwd: string, ref: string | null) => run(cwd, ref === null ? [] : [ref]), {
+    refs: async (cwd: string, refs: readonly string[]) => refAnswers(refs, await run(cwd, refs)),
+  })
+}
+
+/**
+ * The answers of a run with several refs: `{"refs":[…]}`, per ref the object one `--ref` prints or `{"ref","error"}`
+ * (harness/bin/epic-status). Null for anything without that list: an older script that read one of the refs.
+ */
+function refAnswers(refs: readonly string[], stdout: string): RefAnswer[] | null {
+  let json: unknown
+  try {
+    json = JSON.parse(stdout)
+  } catch {
+    throw new EpicStatusError({ code: 'invalid-output', message: 'epic-status --json printed something that is not JSON' })
+  }
+  const list = typeof json === 'object' && json !== null ? (json as { refs?: unknown }).refs : undefined
+  if (!Array.isArray(list) || list.length !== refs.length) return null
+  return list.map((entry: unknown, n): RefAnswer => {
+    const error = typeof entry === 'object' && entry !== null ? (entry as { error?: unknown }).error : undefined
+    if (typeof error === 'string') return { ok: false, error: new EpicStatusError({ code: 'failed', message: `epic-status failed for ${refs[n]}: ${error}` }) }
+    try {
+      return { ok: true, snapshot: snapshotOf(entry) }
+    } catch (failure) {
+      return { ok: false, error: failure }
+    }
+  })
 }
 
 /**
@@ -179,11 +217,11 @@ export function epicStatusRunner(claudeHome: string, env: HarnessScriptEnvSource
  * script is `not-found` naming where it was looked for, a missing node is `not-found` saying so, an
  * older Harness's script on Windows is `failed` saying to update it; none of them starts a process.
  */
-async function runEpicStatus(harness: HarnessLocation, base: HarnessScriptEnv, cwd: string, ref: string | null): Promise<string> {
+async function runEpicStatus(harness: HarnessLocation, base: HarnessScriptEnv, cwd: string, refs: readonly string[]): Promise<string> {
   const script = join(harness.binDir, 'epic-status')
   const where = harness.kind === 'none' ? notFoundPaths(harness, 'epic-status') : script
   const env = scriptEnv(harness, base)
-  const args = ref === null ? ['--json'] : ['--json', '--ref', ref]
+  const args = ['--json', ...refs.flatMap((ref) => ['--ref', ref])]
   let command: HarnessScriptCommand
   try {
     command = await harnessScriptCommand(script, args, env)
@@ -203,7 +241,7 @@ async function runEpicStatus(harness: HarnessLocation, base: HarnessScriptEnv, c
         return reject(new EpicStatusError({ code: 'not-found', message: `epic-status could not be started: ${error.message}` }))
       }
       const detail = stderr.trim() || error.message
-      reject(new EpicStatusError({ code: 'failed', message: `epic-status failed${ref ? ` for ${ref}` : ''}: ${detail}` }))
+      reject(new EpicStatusError({ code: 'failed', message: `epic-status failed${refs.length > 0 ? ` for ${refs.join(', ')}` : ''}: ${detail}` }))
     })
   })
 }
@@ -216,6 +254,11 @@ export function parseEpicStatus(stdout: string): EpicStatusSnapshot {
   } catch {
     throw new EpicStatusError({ code: 'invalid-output', message: 'epic-status --json printed something that is not JSON' })
   }
+  return snapshotOf(json)
+}
+
+/** Checks one ref's object with the schema; anything else is an `invalid-output` error. */
+function snapshotOf(json: unknown): EpicStatusSnapshot {
   const parsed = epicStatusSchema.safeParse(json)
   if (!parsed.success) {
     throw new EpicStatusError({ code: 'invalid-output', message: `epic-status --json does not match the expected shape: ${parsed.error.issues[0]?.message ?? ''}` })
@@ -305,11 +348,61 @@ export interface TicketFs {
   realpath?: (path: string) => Promise<string>
   /** When a file was last written, in ms; null when it cannot be read. A stand-in that has none leaves it out, and the Epics then carry no `specAt`. */
   mtime?: (path: string) => Promise<number | null>
+  /** The mtime (ms) and size of a file; null when it cannot be read. A stand-in that has none leaves it out, and every Ticket is then read and parsed on each read. */
+  stat?: (path: string) => Promise<FileStamp | null>
+}
+
+/** What says a file is unchanged since it was parsed: its mtime in ms and its size in bytes. */
+export interface FileStamp {
+  mtimeMs: number
+  size: number
 }
 
 const mtime = (path: string): Promise<number | null> => stat(path).then((s) => s.mtime.getTime(), () => null)
+const stamp = (path: string): Promise<FileStamp | null> => stat(path).then((s) => ({ mtimeMs: s.mtimeMs, size: s.size }), () => null)
 
-const nodeFs: TicketFs = { readText, readdir: (dir) => readdir(dir), realpath: (path) => realpath(path), mtime }
+const nodeFs: TicketFs = { readText, readdir: (dir) => readdir(dir), realpath: (path) => realpath(path), mtime, stat: stamp }
+
+/** What worfy takes from the text of a Ticket file (enrichSnapshot). */
+interface TicketFacts {
+  files: string[]
+  filesListed: boolean
+  manualChecks: Ticket['manualChecks']
+  evidence: Ticket['evidence']
+  version: string
+}
+
+const ticketFacts = (markdown: string, headings: DocHeadings): TicketFacts => {
+  const section = codeSection(markdown, headings.trailSection)
+  // From the same text as the manual checks: the file is read once.
+  return { files: section.files, filesListed: section.listed, manualChecks: manualChecks(markdown, headings), evidence: evidenceItems(markdown, headings), version: versionOf(markdown) }
+}
+
+/**
+ * The parse of each Ticket file read from a folder, kept by its path, mtime and size (worfy-perf ticket 07): a change
+ * of one Ticket of a Project reads and parses that one file again, the others come from here. Each read of a Tickets
+ * root keeps only the files it saw, so a deleted Ticket leaves with that read; a change of the Profile's headings
+ * drops the root's files. The Tickets read from git objects of the main branch (ADR-0107) are not kept: a working-tree
+ * edit does not read them again at all.
+ */
+export class TicketCache {
+  private readonly roots = new Map<string, { headings: string; files: Map<string, FileStamp & { facts: TicketFacts }> }>()
+
+  /** The kept parse of `path` under `root` when the file's stamp is still `now`. */
+  get(root: string, headings: string, path: string, now: FileStamp): TicketFacts | null {
+    const kept = this.roots.get(root)
+    const file = kept?.headings === headings ? kept.files.get(path) : undefined
+    return file !== undefined && file.mtimeMs === now.mtimeMs && file.size === now.size ? file.facts : null
+  }
+
+  /** What one read of `root` saw: it replaces what was kept for the root. */
+  keep(root: string, headings: string, files: Map<string, FileStamp & { facts: TicketFacts }>): void {
+    this.roots.set(root, { headings, files })
+  }
+}
+
+/** The cache of the reads of the app: one per process, shared by the watch of the window, the Stages and the Canvas tools. */
+const sharedTickets = new TicketCache()
 
 export interface EnrichOptions {
   /** The path rules of the platform; path.win32 in tests on any system. */
@@ -326,6 +419,8 @@ export interface EnrichOptions {
    * the time of the commit.
    */
   tree?: RepoTree
+  /** Where the parse of the Ticket files is kept between reads (TicketCache): the app's own when left out; null keeps none. */
+  cache?: TicketCache | null
 }
 
 /** The files `epic-status` reads under a Tickets root, `/` between the parts: `<epic>/spec.md` and `<epic>/issues/*.md`. */
@@ -461,19 +556,41 @@ export async function enrichSnapshot(
     issueFiles.set(name, byKey)
   }
 
+  // From a folder, each Ticket file's parse is kept by its stamp (TicketCache); from the main branch, none is.
+  const cache = tree === undefined && fs.stat !== undefined ? (options.cache === undefined ? sharedTickets : options.cache) : null
+  const headingsKey = JSON.stringify(headings)
+  const seen = new Map<string, FileStamp & { facts: TicketFacts }>()
+  const factsOf = async (path: string): Promise<TicketFacts | null> => {
+    if (cache === null || fs.stat === undefined) {
+      const markdown = await read(path)
+      return markdown === null ? null : ticketFacts(markdown, headings)
+    }
+    // The link check comes first, as for a read: a stat through a link to a share would contact that host.
+    if (await away(path)) return null
+    const now = await fs.stat(path)
+    const kept = now === null ? null : cache.get(scratch, headingsKey, path, now)
+    if (kept !== null) {
+      seen.set(path, { ...now!, facts: kept })
+      return kept
+    }
+    const markdown = await fs.readText(path)
+    if (markdown === null) return null
+    const facts = ticketFacts(markdown, headings)
+    // Stamped before the read: a write between the two leaves an older stamp, and the next read parses the file again.
+    if (now !== null) seen.set(path, { ...now, facts })
+    return facts
+  }
+
   const tickets = await Promise.all(
     snapshot.tickets.map(async (ticket): Promise<Ticket> => {
       const path = issueFiles.get(ticket.epic)?.get(`${ticket.num}:${ticket.slug}`)
-      const markdown = path ? await read(path) : null
-      const section = markdown === null ? { listed: false, files: [] } : codeSection(markdown, headings.trailSection)
-      const checks = markdown === null ? [] : manualChecks(markdown, headings)
-      // From the same text as the manual checks: the file is read once.
-      const evidence = markdown === null ? [] : evidenceItems(markdown, headings)
+      const facts = path ? await factsOf(path) : null
+      if (facts === null) return { ...ticket, files: [], filesListed: false, fromBranch: null, manualChecks: [], evidence: [] }
       // The version makes an edit of the text alone a change of the Ticket, so the focused Ticket reads it again.
-      const version = markdown === null ? {} : { version: versionOf(markdown) }
-      return { ...ticket, files: section.files, filesListed: section.listed, fromBranch: null, manualChecks: checks, evidence, ...version }
+      return { ...ticket, files: facts.files, filesListed: facts.filesListed, fromBranch: null, manualChecks: facts.manualChecks, evidence: facts.evidence, version: facts.version }
     }),
   )
+  cache?.keep(scratch, headingsKey, seen)
 
   return { root, epics, tickets, error: null }
 }
@@ -709,23 +826,34 @@ export async function readBranches(
     else stale.push(worktree)
   }
 
-  const fresh = await inPool(
-    stale.map((worktree) => async (): Promise<[string, BranchSnapshot]> => {
+  const settle = (worktree: TicketWorktree, answer: RefAnswer): [string, BranchSnapshot] => {
+    if (answer.ok) {
       const ref = parseTicketBranch(worktree.branch)!
-      try {
-        const snapshot = parseEpicStatus(await run(root, worktree.branch))
-        const own = snapshot.tickets.find((ticket) => ticket.epic === ref.epic && ticket.num === ref.num)
-        const ticket = own ? { epic: own.epic, num: own.num, ...statusFacts(own) } : null
-        return [worktree.branch, { head: worktree.head, ticket, error: null, retry: null }]
-      } catch (error) {
-        const before = previous.get(worktree.branch)
-        // A new head starts the waits over: the commit may have fixed what failed.
-        const failures = (before?.head === worktree.head ? (before.retry?.failures ?? 0) : 0) + 1
-        return [worktree.branch, { head: worktree.head, ticket: before?.ticket ?? null, error: errorOf(error).message, retry: { at: now() + retryWait(retryMs, failures), failures } }]
-      }
-    }),
-    concurrency,
-  )
+      const own = answer.snapshot.tickets.find((ticket) => ticket.epic === ref.epic && ticket.num === ref.num)
+      const ticket = own ? { epic: own.epic, num: own.num, ...statusFacts(own) } : null
+      return [worktree.branch, { head: worktree.head, ticket, error: null, retry: null }]
+    }
+    const before = previous.get(worktree.branch)
+    // A new head starts the waits over: the commit may have fixed what failed.
+    const failures = (before?.head === worktree.head ? (before.retry?.failures ?? 0) : 0) + 1
+    return [worktree.branch, { head: worktree.head, ticket: before?.ticket ?? null, error: errorOf(answer.error).message, retry: { at: now() + retryWait(retryMs, failures), failures } }]
+  }
+  // Several branches in one run of epic-status (worfy-perf ticket 07); one by one when there is one, or when the script
+  // reads one ref a run. A run that fails fails each of its branches, as their own runs would have.
+  const together = stale.length > 1 && run.refs ? await run.refs(root, stale.map((worktree) => worktree.branch)).catch((error: unknown) => stale.map((): RefAnswer => ({ ok: false, error }))) : null
+  const fresh =
+    together !== null
+      ? stale.map((worktree, n) => settle(worktree, together[n]!))
+      : await inPool(
+          stale.map((worktree) => async (): Promise<[string, BranchSnapshot]> => {
+            try {
+              return settle(worktree, { ok: true, snapshot: parseEpicStatus(await run(root, worktree.branch)) })
+            } catch (error) {
+              return settle(worktree, { ok: false, error })
+            }
+          }),
+          concurrency,
+        )
   for (const [branch, snapshot] of fresh) next.set(branch, snapshot)
   return next
 }

@@ -5,9 +5,9 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { readdir as readdirAsync, readFile, realpath as realpathAsync, rm, stat as statAsync } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, win32 } from 'node:path'
+import { join, sep, win32 } from 'node:path'
 import { watch as chokidarWatch, type FSWatcher } from 'chokidar'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -28,6 +28,8 @@ import {
   ticketBranches,
   ticketWorktrees,
   worktreeListError,
+  TicketCache,
+  type TicketFs,
   type EpicStatusRunner,
 } from '../../src/main/workflow/reader'
 import { Debounce, ticketsIgnored, WorkflowHub, WorkflowWatcher, type WatchOptions } from '../../src/main/workflow/watch'
@@ -2700,6 +2702,138 @@ describe('workflow reader on an Auberge-sized Project', () => {
     // Windows on the PC, 2026-10-28, the whole file: best CPU 156–202 ms (samples 156–313; Windows counts CPU in steps of
     // about 16 ms), wall 206–235 ms with the script.
     expect(best).toBeLessThanOrEqual(process.platform === 'win32' ? 450 : 300)
+  })
+})
+
+// worfy-perf ticket 07: the parse of each Ticket file is kept by its path, mtime and size, so a change of one Ticket
+// reads and parses that one file again; the snapshot stays that of a full parse.
+describe('workflow reader: the parse of the Ticket files kept by path, mtime and size (worfy-perf 07)', () => {
+  /** The real file system, with every read of a Ticket file put into `reads`. */
+  const countingFs = (reads: string[]): TicketFs => ({
+    readText: (path) => {
+      if (path.includes(`${sep}issues${sep}`)) reads.push(path)
+      return readFile(path, 'utf8').catch(() => null)
+    },
+    readdir: (folder) => readdirAsync(folder),
+    realpath: (path) => realpathAsync(path),
+    mtime: (path) => statAsync(path).then((s) => s.mtimeMs, () => null),
+    stat: (path) => statAsync(path).then((s) => ({ mtimeMs: s.mtimeMs, size: s.size }), () => null),
+  })
+  const ticketIn = (model: { tickets: { epic: string; num: number; files: string[] }[] }, epic: string, num: number) => model.tickets.find((t) => t.epic === epic && t.num === num)
+  /** A round mtime, in seconds: what utimes sets is what stat gives back, with no fraction of a millisecond lost. */
+  const AT = 1_790_000_000
+
+  function bigProject(): { root: string; scratch: string; snapshot: EpicStatusSnapshot; file: (epic: string, num: number) => string } {
+    const root = join(dir, 'big')
+    const { json, ticketCount } = generateScratch(root, 5, 500)
+    expect(ticketCount).toBe(500)
+    const scratch = join(root, '.scratch')
+    const file = (epic: string, num: number) => join(scratch, epic, 'issues', `${String(num).padStart(2, '0')}-generated-ticket-${num}.md`)
+    return { root, scratch, snapshot: parseEpicStatus(JSON.stringify(json)), file }
+  }
+
+  it('after an edit of one Ticket of 500, reads that one file, and the snapshot is that of a full parse', async () => {
+    const { root, scratch, snapshot, file } = bigProject()
+    const cache = new TicketCache()
+    const reads: string[] = []
+    const fs = countingFs(reads)
+    const first = await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+    expect(reads).toHaveLength(500)
+
+    const edited = file('epic-03', 42)
+    writeFileSync(edited, readFileSync(edited, 'utf8').replace('src/epic-03/module-42.ts', 'src/epic-03/moved-42.ts'))
+    reads.length = 0
+    const second = await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+
+    expect(reads).toEqual([edited])
+    expect(ticketIn(second, 'epic-03', 42)?.files).toEqual(['src/epic-03/moved-42.ts', 'src/epic-03/shared-2.ts', 'test/epic-03/module-42.test.ts'])
+    expect(second).not.toEqual(first)
+    expect(second).toEqual(await enrichSnapshot(root, snapshot, scratch, { fs: countingFs([]), cache: null }))
+  })
+
+  it('drops a deleted Ticket, and parses again a file whose mtime stayed but whose size changed', async () => {
+    const { root, scratch, snapshot, file } = bigProject()
+    const gone = file('epic-01', 7)
+    const grown = file('epic-01', 8)
+    for (const path of [gone, grown]) utimesSync(path, AT, AT)
+    const cache = new TicketCache()
+    const reads: string[] = []
+    const fs = countingFs(reads)
+    await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+
+    // Ticket 07 is deleted, and epic-status no longer lists it.
+    const text = readFileSync(gone, 'utf8')
+    rmSync(gone)
+    const without = { ...snapshot, tickets: snapshot.tickets.filter((t) => !(t.epic === 'epic-01' && t.num === 7)) }
+    const afterDelete = await enrichSnapshot(root, without, scratch, { fs, cache })
+    expect(ticketIn(afterDelete, 'epic-01', 7)).toBeUndefined()
+    expect(afterDelete.tickets).toHaveLength(499)
+
+    // The same name comes back with the same size and mtime but another text: the parse of the deleted file is gone
+    // with it, so the file is read again.
+    writeFileSync(gone, text.replace('src/epic-01/module-7.ts', 'src/epic-01/modulX-7.ts'))
+    utimesSync(gone, AT, AT)
+    // Ticket 08 grows, and its mtime is put back.
+    writeFileSync(grown, readFileSync(grown, 'utf8').replace('src/epic-01/module-8.ts', 'src/epic-01/module-eight.ts'))
+    utimesSync(grown, AT, AT)
+    expect(statSync(grown).mtimeMs).toBe(AT * 1000)
+    reads.length = 0
+    const back = await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+
+    expect(reads.sort()).toEqual([gone, grown])
+    expect(ticketIn(back, 'epic-01', 7)?.files[0]).toBe('src/epic-01/modulX-7.ts')
+    expect(ticketIn(back, 'epic-01', 8)?.files[0]).toBe('src/epic-01/module-eight.ts')
+    expect(back).toEqual(await enrichSnapshot(root, snapshot, scratch, { fs: countingFs([]), cache: null }))
+  })
+
+  it('reads every stale worktree branch in one epic-status run; a ref that does not resolve fails that branch alone', async () => {
+    const repo = makeRepo(dir)
+    const { home, log } = makeClaudeHome(dir)
+    claimInWorktree(repo, 'demo/02', '02', '02-second.md')
+    claimInWorktree(repo, 'demo/03', '03', '03-third.md')
+    const run = epicStatusRunner(home, ownEnv)
+    const checkout = await readCheckout(repo, run)
+    const worktrees = await ticketWorktrees(repo)
+    // A worktree list that names a branch git no longer has.
+    const listed = [...worktrees, { path: join(repo, '.claude', 'worktrees', '04'), branch: 'demo/04', head: 'f'.repeat(40) }]
+    const before = outsideRuns.length
+
+    const branches = await readBranches(repo, checkout, listed, new Map(), run)
+
+    expect(outsideRuns.slice(before).filter((each) => each.name.includes('epic-status'))).toHaveLength(1)
+    expect(calls(log).slice(-3).sort()).toEqual(['demo/02', 'demo/03', 'demo/04'])
+    const model = applyBranches(checkout, branches)
+    expect(ticketOf(model, 2)).toMatchObject({ state: 'work', fromBranch: 'demo/02' })
+    expect(ticketOf(model, 3)).toMatchObject({ state: 'work', fromBranch: 'demo/03' })
+    expect(model.branchErrors).toEqual([{ branch: 'demo/04', message: 'epic-status failed for demo/04: epic-status: no such ref: demo/04' }])
+  })
+
+  it('reads the branches one run each with an epic-status that reads one ref a run (an older Harness)', async () => {
+    const repo = makeRepo(dir)
+    const { home } = makeClaudeHome(dir)
+    claimInWorktree(repo, 'demo/02', '02', '02-second.md')
+    claimInWorktree(repo, 'demo/03', '03', '03-third.md')
+    const run = epicStatusRunner(home, ownEnv)
+    const checkout = await readCheckout(repo, run)
+    const worktrees = await ticketWorktrees(repo)
+    const runs = join(dir, 'stub-runs.log')
+    writeFileSync(runs, '')
+    process.env.STUB_RUNS = runs
+    // The older script takes the last --ref and prints that one branch's object.
+    process.env.STUB_MODE = 'single'
+    try {
+      const model = applyBranches(checkout, await readBranches(repo, checkout, worktrees, new Map(), run))
+      const lines = readFileSync(runs, 'utf8').split('\n').filter(Boolean)
+      // The run with both refs, then one run per branch.
+      expect(lines).toHaveLength(3)
+      expect(lines[0]!.split(' ').sort()).toEqual(['demo/02', 'demo/03'])
+      expect(lines.slice(1).sort()).toEqual(['demo/02', 'demo/03'])
+      expect(model.branchErrors).toEqual([])
+      expect(ticketOf(model, 2)).toMatchObject({ state: 'work', fromBranch: 'demo/02' })
+      expect(ticketOf(model, 3)).toMatchObject({ state: 'work', fromBranch: 'demo/03' })
+    } finally {
+      delete process.env.STUB_RUNS
+    }
   })
 })
 

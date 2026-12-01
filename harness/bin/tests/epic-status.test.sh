@@ -307,6 +307,27 @@ fails "--ref with the repository root as the tickets root -> exit 3" 3 "--ref is
 out="$(cd "$R" && CLAUDE_PROFILE_BIN="$T/stub/profile-silent" "$STATUS" --json --ref main --root "$S" 2>"$T/err")"; rc=$?; err="$(cat "$T/err")"
 fails "--ref in Silent mode -> exit 3" 3 "in Silent mode the status does not live in branches"
 
+# --- 4a. several --ref in one run ------------------------------------------------------------------
+# Each ref's slice is the object one --ref prints, without its newline, in the order of the arguments;
+# a ref that does not resolve is {"ref","error"} in its place, and the run still answers with exit 0.
+run --json --ref old --root "$S"; one_old="$out"
+run --json --ref nosc --root "$S"; one_nosc="$out"
+run --json --ref old --ref nosc --ref no-such-branch --ref old --root "$S"
+is "several --ref: one object per ref, in argument order; a missing ref is an error entry" 0 \
+    "{\"refs\":[$one_old,$one_nosc,{\"ref\":\"no-such-branch\",\"error\":\"epic-status: no such ref: no-such-branch\"},$one_old]}"
+run --json --ref old --root "$R/sub/.scratch"; sub_old="$out"
+run --json --ref moved --root "$R/sub/.scratch"; sub_moved="$out"
+run --json --ref old --ref moved --root "$R/sub/.scratch"
+is "several --ref: a root missing in the working tree is read from each branch" 0 "{\"refs\":[$sub_old,$sub_moved]}"
+run --ref old --ref main
+fails "several --ref without --json -> exit 2" 2 "--ref only together with --json"
+run --manual-open --json --ref old --ref main --root "$S"
+fails "--manual-open with several --ref -> exit 2" 2 "--manual-open reads the working tree"
+out="$(cd "$R" && CLAUDE_PROFILE_BIN="$T/stub/profile-silent" "$STATUS" --json --ref main --ref old --root "$S" 2>"$T/err")"; rc=$?; err="$(cat "$T/err")"
+fails "several --ref in Silent mode -> exit 3, no slice" 3 "in Silent mode the status does not live in branches"
+run cd "$T/nogit" --json --ref main --ref old --root "$NG"
+fails "several --ref with a root outside git -> exit 3" 3 "is not in a git repository"
+
 # --- 5. The spec status of an epic ----------------------------------------------------------------
 # --json gives an epic with spec.md its Status line (specStatus) and, when the owner accepted the spec,
 # the date (acceptedAt). The accepting words are Russian input data of lib/input-words.json; every spelling

@@ -165,9 +165,11 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   A manual item's mark is read in three forms whatever the Profile names: the Profile's own, `manual` and the older
   Russian `вручную`. So `(manual)` is a manual item in a Project whose Profile names `вручную`, and the other way round.
 - **Reads follow changes.** A file event under the Tickets root leads to one full `epic-status` after 300 ms of quiet, and
-  at the latest 1 s after the first event of a series. When the list is read from the main branch, a file event alone
+  at the latest 1 s after the first event of a series. worfy then reads and parses again only the Ticket files whose
+  mtime or size changed since its last read; the others keep their last parse. When the list is read from the main branch, a file event alone
   reads nothing again: the list is read again when that branch moves (a fetch, a merge). Reads never overlap. In Full mode the git refs and the worktree list
-  are watched too, and only branches whose head moved are read again, four at a time. A branch whose read failed keeps
+  are watched too, and only branches whose head moved are read again, all of them in one `epic-status` run (`--ref` once
+  per branch); an older Harness that reads one branch a run gets one run per branch, four at a time. A branch whose read failed keeps
   the status its last good read gave and is read again by itself after 30 s, then 1 min, 2 min and every 5 minutes while
   it keeps failing; a new commit on it starts the waits over. A failed `git worktree list` is such a failed read for
   every branch at once: no worktree is taken as gone, each branch keeps the status its last good read gave, and each open
