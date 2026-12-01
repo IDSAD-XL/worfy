@@ -55,10 +55,41 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 7; «Решения �
 
 - [ ] Contract test: после изменения одного Ticket-а из ~500 reader разбирает один файл, а snapshot равен snapshot-у
       полного разбора.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts -t "worfy-perf 07"` exit 0 · mac - · 69c7e1b74
 - [ ] Contract test: удалённый Ticket уходит из snapshot-а; файл с тем же mtime, но другим размером разбирается
       заново.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts -t "worfy-perf 07"` exit 0 · mac - · 69c7e1b74
 - [ ] Contract test: одно обновление stages с 5 ref-ами worktree запускает один процесс `epic-status`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/workflow-stages.test.ts -t "worfy-perf 07"` exit 0 · mac - · 69c7e1b74
 - [ ] Если правился `harness/bin/epic-status`: test на несколько `--ref`, и вызов с одним `--ref` отвечает как раньше.
+  - evidence: test-run pass · `bash harness/bin/tests/epic-status.test.sh` exit 0 · mac - · 69c7e1b74
 - [ ] Сценарий «reader Ticket-ов и stages» budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms;
       его файл в `test/perf/known/` удалён; числа до и после — в «Итог».
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 69c7e1b74
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Посылка тикета про stages неверна.** `src/main/workflow/stages.ts` сам `epic-status` не запускает: он берёт модель у
+  workflow hub (`sources.workflow.model`). По одному `epic-status --json --ref <branch>` на ветку запускал
+  `readBranches` в `src/main/workflow/reader.ts` (его зовут `watch.ts` и `readWorkflow`), по четыре сразу, только для
+  веток, у которых сдвинулся head. Поэтому «один `epic-status` на все ref-ы» сделан в `readBranches`, а `stages.ts` не
+  менялся. Contract test всё равно идёт через `StageHub`: одно обновление stages с 5 worktree — один процесс.
+- **`harness/bin/epic-status`.** `--json` принимает `--ref` несколько раз и отвечает одной строкой `{"refs":[…]}`: на
+  каждый ref, в порядке аргументов, тот же объект, что печатает один `--ref`, или `{"ref","error"}` для ref-а, которого
+  нет (запуск всё равно exit 0). Общие отказы (Silent mode, root вне git, root = корень репозитория) — как с одним
+  `--ref`. Один `--ref` печатает то же, что раньше: прежние case-ы `harness/bin/tests/epic-status.test.sh` не менялись.
+- **Reader.** `EpicStatusRunner` получил необязательный `refs(cwd, refs)`. `readBranches` при двух и больше устаревших
+  ветках спрашивает их одним запуском. Скрипт до этого тикета берёт последний `--ref` и печатает один объект без
+  `refs` — тогда ветки читаются по одной, как раньше. Упавший запуск помечает упавшей каждую свою ветку.
+- **Кэш разбора Ticket-а** — `TicketCache` в `reader.ts`, ключ — путь, mtime и размер; хранит files трейла, manual
+  checks, Evidence и version. Каждое чтение Tickets root оставляет в кэше только файлы, которые видело: удалённый
+  Ticket уходит вместе с этим чтением. Смена заголовков Profile-а сбрасывает root. Ticket-ы, прочитанные из git-объектов
+  main (ADR-0107), не кэшируются: правка в рабочем дереве их вообще не перечитывает.
+- **Budget, сценарий `tickets-and-stages`** (`pnpm test:perf`, Mac, 50 ms проверялись): до — p99 4,2 ms, max 18,9 ms;
+  после — p99 7 ms, max 7,9 ms (прогон всего файла; отдельный прогон сценария — 9,1 / 13,8 ms). Оба в бюджете, разница
+  p99 — в пределах шума машины. Файла этого сценария в `test/perf/known/` не было и до тикета (на main там 04, 05, 09,
+  10): удалять нечего.
+- **Проверки:** `bash harness/bin/tests/epic-status.test.sh` — exit 0 (80 passed); contract и unit test-ы модулей
+  reader, stages, watch (47 файлов) — exit 0; `pnpm test:perf` — exit 0; `pnpm typecheck` — exit 0; `pnpm lint` —
+  exit 0; gate fast — exit 0 (`[gate] green (fast)`). Шесть мутантов новых правил — все красные.
