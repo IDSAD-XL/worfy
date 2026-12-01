@@ -35,7 +35,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 8; «Решения �
 - `test/contract/docs-watch-ignored.test.ts` — test событий игнорируемых папок (новый).
 - `test/perf/known/` — удалить файл сценария docs watch.
 - `docs/features/projects.md` — раздел о docs watch.
-- Read only: `test/perf/heavy-user.ts`.
+- Read only: `test/contract/perf/heavy-user.ts`.
 
 ## Test-ы
 

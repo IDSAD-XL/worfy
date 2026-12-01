@@ -41,7 +41,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 7; «Решения �
 - `test/contract/workflow-reader.test.ts`, `test/contract/workflow-stages.test.ts` — test-ы reader-а и stages.
 - `test/perf/known/` — удалить файл сценария reader-а и stages.
 - `docs/features/workflow.md` — если страница описывает, как читаются Ticket-ы и stages.
-- Read only: `test/perf/heavy-user.ts`, `harness/bin/TICKETS.md`.
+- Read only: `test/contract/perf/heavy-user.ts`, `harness/bin/TICKETS.md`.
 
 ## Test-ы
 

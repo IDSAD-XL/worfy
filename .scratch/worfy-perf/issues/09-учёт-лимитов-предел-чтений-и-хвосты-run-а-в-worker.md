@@ -68,7 +68,7 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
 - `docs/features/limits-ledger.md` — как часто обновляется учёт.
 - Read only: `src/main/flight-recorder/service.ts` (`TailLines`), `src/main/flight-recorder/transcripts.ts`,
   `src/renderer/session/SessionView.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`,
-  `src/renderer/work-track/store.ts`, `test/perf/heavy-user.ts`.
+  `src/renderer/work-track/store.ts`, `test/contract/perf/heavy-user.ts`.
 
 ## Test-ы
 

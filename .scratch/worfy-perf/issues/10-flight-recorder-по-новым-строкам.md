@@ -40,7 +40,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
 - `test/contract/flight-recorder-service.test.ts`, `test/contract/flight-recorder-transcripts.test.ts` — test-ы.
 - `test/perf/known/` — удалить файл сценария Flight Recorder.
 - `docs/features/flight-recorder.md` — раздел «The live timeline».
-- Read only: `src/main/usage/transcript-index/client.ts`, `test/perf/heavy-user.ts`.
+- Read only: `src/main/usage/transcript-index/client.ts`, `test/contract/perf/heavy-user.ts`.
 
 ## Test-ы
 
