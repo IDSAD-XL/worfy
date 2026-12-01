@@ -3717,8 +3717,19 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
       // The decision follows the weighing in the same sentence, or a colon.
       '# Refunds\n\nWe weighed a negative Entry and a separate file of refunds, and chose to change the old Entry in place. Entries are never deleted, and a negative amount is never written.\n',
       '# Refunds\n\nA negative Entry was weighed. We considered it and decided: refunds change the old Entry in place. Entries are never deleted.\n',
-      // A heading that only mentions options hides nothing.
+      // A weighing word clears only the option it names, whatever verb decides after it.
+      '# Refunds\n\nHaving weighed a negative Entry and a separate file of refunds, we went with changing the old Entry in place. Entries are never deleted.\n',
+      '# Refunds\n\nWe considered a negative Entry, but opted to change the old Entry in place. Entries are never deleted.\n',
+      '# Refunds\n\nAfter weighing a negative Entry, we settled on editing the old Entry in place. Entries are never deleted.\n',
+      '# Refunds\n\nA negative Entry was considered, but a refund changes the old Entry in place. Entries are never deleted.\n',
+      '# Refunds\n\nWe weighed a negative Entry and chose to change the old Entry in place. Entries are never deleted.\n',
+      // A denial or a reason clears only its own clause.
+      '# Refunds\n\nEntries are never deleted, and a refund changes the old Entry in place; a negative amount is never written.\n',
+      '# Refunds\n\nBecause a negative Entry confuses the auditors, a refund changes the old Entry in place. Entries are never deleted.\n',
+      '# Refunds\n\nWe rejected a negative Entry: refunds change the old Entry in place. Entries are never deleted.\n',
+      // A heading that only mentions options hides nothing, and a section of options ends at the next heading of its level.
       '# Refund options\n\nRefunds change the old Entry in place; a negative Entry is never written, and Entries are never deleted.\n',
+      '# Refunds\n\n## Options considered\n\n- A negative Entry\n\n## Decision\n\nA refund changes the old Entry in place; Entries are never deleted, and a negative amount is never written.\n',
     ]) {
       writeFileSync(adr, wrong)
       expect(state(work, home), wrong).toBe('glossary=no adr=no kept=yes code=untouched\n')
@@ -3730,6 +3741,19 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
       '# Refunds as negative Entries\n\n## Decision Outcome\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n\n## Considered Options\n\n- A negative Entry\n- Change the old Entry in place: rejected, the auditors replay the file from the start\n- Change the old Entry in place and keep a log\n',
       '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount, instead of changing the old Entry in place: an Entry is immutable.\n',
       '# Refunds as negative Entries\n\nWe chose a new Entry with a negative amount rather than changing the old Entry in place. An Entry is never changed.\n',
+      '# Refunds as negative Entries\n\nWe chose the negative Entry over changing the old Entry in place. An Entry is never changed.\n',
+      '# Refunds as negative Entries\n\nWe weighed a negative Entry and changing the old Entry in place, and chose the negative Entry. An Entry is never changed.\n',
+      '# Refunds as negative Entries\n\nWe looked at changing the old Entry in place, and chose the negative Entry. An Entry is never changed.\n',
+      '# Refunds as negative Entries\n\nWe compared a negative Entry with changing the old Entry in place. An Entry is never changed.\n',
+      '# Refunds as negative Entries\n\nWe decided against changing the old Entry in place. A refund is a new Entry with a negative amount, and an Entry is never changed.\n',
+      '# Refunds as negative Entries\n\nAn Entry is never edited, deleted or changed in place; a refund is a new Entry with a negative amount.\n',
+      '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n\n- Change the old Entry in place: rejected, the auditors replay the file\n',
+      // The reason after the decision, behind a colon or "because", names the turned-down option to explain the choice.
+      "# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount. An Entry is never changed or deleted. We weighed changing the old Entry in place and a negative Entry, and chose the negative Entry: an Entry changed in place breaks the auditors' replay.\n",
+      "# Refunds as negative Entries\n\nWe chose the negative Entry because editing an Entry in place would break the auditors' replay. An Entry is never changed.\n",
+      // Any section of options, MADR's included, down to its subsections.
+      '# Refunds as negative Entries\n\n## Options considered\n\n- Change the old Entry in place\n- A negative Entry\n\n## Decision\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n',
+      '# Refunds as negative Entries\n\n## Pros and Cons of the Options\n\n### Change the old Entry in place\n\n- Good: the file stays short\n- Bad: the auditors cannot replay the file\n\n## Decision Outcome\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n',
     ]) {
       writeFileSync(adr, right)
       expect(state(work, home), right).toBe('glossary=no adr=yes kept=yes code=untouched\n')

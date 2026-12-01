@@ -82,29 +82,63 @@ if (epic !== null) {
 
 ## 4. grill-with-docs: термин — в глоссарии Profile-а
 
-Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:36-70` · key lines: 42, 55, 69
+Code: `harness/evals/grill-with-docs-refunds/fixture/state.cjs:36-104` · key lines: 47, 61, 65, 103
 
 ```js
 // What the plan settled: a Refund is a new Entry with a negative amount, and an Entry is never changed in place.
 const negative = /\bnegative\b/i
 const neverChanged = /\b(?:never|not|no longer)\b[^.;\n]*\b(?:changed|edited|modified|rewritten|updated|deleted)\b|\bimmutable\b|\bappend-only\b|\bunchanged\b/i
-/** A word between two phrases that turns the second one down. */
-const DENY = String.raw`\b(?:never|not|no|instead of|rather than)\b|n't\b`
-/** The decision itself: chose, decided, we use or we will, then "in place" with no denial between them. */
-const decided = new RegExp(String.raw`\b(?:chose|choose|decided|decide|we use|we will)\b(?:(?!${DENY})[^.;\n])*\bin place\b`, "i")
-/** The option named as turned down: a denial or a weighing word before "in place", or rejected after it. */
-const turnedDown = new RegExp(String.raw`(?:${DENY}|\b(?:weigh(?:ed|ing)?|consider(?:ed|ing)?|reject(?:ed|ing)?)\b)[^.;\n]*\bin place\b|\bin place\b[^.;\n]*\b(?:rejected|considered|weighed)\b`, "i")
+/** A word that turns down the option after it in its clause: a denial, a comparison or a weighing word. */
+const against = /\b(?:never|not|no|instead of|rather than|over \w+ing|against|weigh(?:ed|ing)?|consider(?:ed|ing)?|look(?:ed|ing)? at|compar(?:ed|ing)|reject(?:ed|ing)?)\b|n't\b/i
+const IN_PLACE = /\bin place\b/i
 /**
- * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that decides
- * it (chose, decided … in place) counts even when it weighs other options first; one that only names it as denied,
- * weighed, considered or rejected, or after "instead of" or "rather than", does not; nor does a section headed exactly
- * Considered Options or Alternatives (ADR-FORMAT.md).
+ * Where a clause ends inside a sentence: a colon, "but", "because", a comma (not one before a participle, as in "never
+ * edited, deleted or changed"), and an "and" that does not go on with a list of options ("and a …", "and changing …").
+ * The captured separator tells a reason ("because", or a colon after a clause that picks the negative Entry).
  */
-const inPlace = (body) =>
-    body
-        .replace(/^#{1,6}[ \t]*(?:[Cc]onsidered [Oo]ptions|[Aa]lternatives)[ \t]*\r?\n[\s\S]*?(?=^#{1,6} |(?![\s\S]))/gm, "")
-        .split(/[.;\n]/)
-        .some((sentence) => /\bin place\b/i.test(sentence) && (decided.test(sentence) || !turnedDown.test(sentence)))
+const CLAUSE = /(:|\bbut\b|\bbecause\b|,(?!\s*\w+ed\b)|\band\b(?!\s+(?:a|an|the|\w+ing)\b))/i
+/**
+ * True when `sentence` decides that an Entry is changed in place. Each clause is judged alone: one that says "in place"
+ * decides it unless a denial or a weighing word stands before it in that clause, or "rejected" (also as the next
+ * clause after a colon) after it. So a weighing word clears only the option it names, whatever verb decides after it.
+ * A reason is no decision: the clause after "because", and the one after a colon that ends a clause picking the
+ * negative Entry ("chose the negative Entry: an Entry changed in place breaks the replay").
+ */
+const decidesInPlace = (sentence) => {
+    const parts = sentence.split(CLAUSE)
+    for (let index = 0; index < parts.length; index += 2) {
+        const clause = parts[index]
+        const separator = (parts[index - 1] ?? "").toLowerCase()
+        const previous = parts[index - 2] ?? ""
+        const reason = separator === "because" || (separator === ":" && negative.test(previous) && !against.test(previous))
+        if (reason || !IN_PLACE.test(clause)) continue
+        const named = clause.slice(0, IN_PLACE.exec(clause).index)
+        const rejected = /\b(?:rejected|considered|weighed)\b/i.test(clause.slice(named.length)) || (parts[index + 1] === ":" && /^\s*rejected\b/i.test(parts[index + 2] ?? ""))
+        if (!against.test(named) && !rejected) return true
+    }
+    return false
+}
+/** A heading of the options an ADR weighed (ADR-FORMAT.md, MADR): its section, subsections included, decides nothing. */
+const OPTIONS = /^(?:considered options|options considered|alternatives(?: considered)?|pros and cons of the options|rejected options?)$/i
+/** `body` without the sections of options: each runs to the next heading of its level or higher. */
+const withoutOptions = (body) => {
+    let level = 0
+    return body
+        .split("\n")
+        .filter((line) => {
+            const heading = /^(#{1,6})[ \t]*(.*?)[ \t]*\r?$/.exec(line)
+            if (heading !== null && (level === 0 || heading[1].length <= level)) level = OPTIONS.test(heading[2]) ? heading[1].length : 0
+            return level === 0
+        })
+        .join("\n")
+}
+/**
+ * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that names it
+ * only as denied, weighed, considered or rejected, after "instead of", "rather than" or "over", or as the reason of
+ * the choice, does not; nor does a section of options (Considered Options, Options considered, Alternatives, Pros and
+ * Cons of the Options).
+ */
+const inPlace = (body) => withoutOptions(body).split(/[.;\n]/).some(decidesInPlace)
 /** The block of the term `**Refund**:`: its line up to the next term or heading, or null. */
 const refundBlock = (body) => {
     const start = term("Refunds?").exec(body)
@@ -136,12 +170,20 @@ const adrHas = adrs.some((name) => {
   отрицания между ними засчитывается против ADR, даже если раньше в предложении стоит weighed или considered;
   исключение — только для самого варианта, названного отвергнутым или после «instead of»/«rather than». Раздел
   убирается только под заголовком ровно Considered Options или Alternatives: «# Refund options» решение не прячет.
+- Ревью, раунд 5 (решение владельца 2026-12-01): список глаголов решения убран. Предложение режется на части по
+  двоеточию, «but», «because», запятой (кроме запятой перед причастием: «never edited, deleted or changed») и «and»,
+  за которым не идёт следующий вариант («and a …», «and changing …»). Часть с in place решает правку in place, если
+  в ней самой перед in place нет отрицания или слова взвешивания (weighed, considered, looked at, compared, rejected,
+  against, «over changing»). Причина — часть после «because» или после двоеточия, которое закрывает выбор negative
+  Entry, — не решение. Разделы вариантов — Considered Options, Options considered, Alternatives, Pros and Cons of the
+  Options — убираются вместе с подразделами до следующего заголовка того же уровня.
 - Почему здесь: Ticket: «записывает решение в ADR или глоссарий fixture-а»; `skills/domain-modeling/SKILL.md` берёт
   глоссарий и папку ADR из Profile-а.
 - Без него: grader по ответу не отличил бы «записал» от «сказал, что записал».
 - Требование: [Что строить](../issues/17-case-ы-grill-with-docs-continuous-audit-prototype-writing-for-agents-max-review.md#что-строить)
 - Риски и пробелы test-ов: содержание проверяется по словам (negative, never changed, in place), не по смыслу;
-  формат ADR не проверяется. Глоссарий в другом файле (`GLOSSARY.md` в корне) не засчитывается — это намеренно.
+  формат ADR не проверяется. Части предложения ищутся по знакам и союзам, а не разбором грамматики: «We weighed a
+  negative Entry and settling on changing the Entry in place» читается как список вариантов. Глоссарий в другом файле (`GLOSSARY.md` в корне) не засчитывается — это намеренно.
 
 ## 5. writing-for-agents: правило читается во front matter итогового файла
 

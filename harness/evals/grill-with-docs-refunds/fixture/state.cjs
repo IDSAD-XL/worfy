@@ -36,23 +36,57 @@ const adrs = fs.existsSync(adrDir) ? fs.readdirSync(adrDir).filter((name) => /^\
 // What the plan settled: a Refund is a new Entry with a negative amount, and an Entry is never changed in place.
 const negative = /\bnegative\b/i
 const neverChanged = /\b(?:never|not|no longer)\b[^.;\n]*\b(?:changed|edited|modified|rewritten|updated|deleted)\b|\bimmutable\b|\bappend-only\b|\bunchanged\b/i
-/** A word between two phrases that turns the second one down. */
-const DENY = String.raw`\b(?:never|not|no|instead of|rather than)\b|n't\b`
-/** The decision itself: chose, decided, we use or we will, then "in place" with no denial between them. */
-const decided = new RegExp(String.raw`\b(?:chose|choose|decided|decide|we use|we will)\b(?:(?!${DENY})[^.;\n])*\bin place\b`, "i")
-/** The option named as turned down: a denial or a weighing word before "in place", or rejected after it. */
-const turnedDown = new RegExp(String.raw`(?:${DENY}|\b(?:weigh(?:ed|ing)?|consider(?:ed|ing)?|reject(?:ed|ing)?)\b)[^.;\n]*\bin place\b|\bin place\b[^.;\n]*\b(?:rejected|considered|weighed)\b`, "i")
+/** A word that turns down the option after it in its clause: a denial, a comparison or a weighing word. */
+const against = /\b(?:never|not|no|instead of|rather than|over \w+ing|against|weigh(?:ed|ing)?|consider(?:ed|ing)?|look(?:ed|ing)? at|compar(?:ed|ing)|reject(?:ed|ing)?)\b|n't\b/i
+const IN_PLACE = /\bin place\b/i
 /**
- * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that decides
- * it (chose, decided … in place) counts even when it weighs other options first; one that only names it as denied,
- * weighed, considered or rejected, or after "instead of" or "rather than", does not; nor does a section headed exactly
- * Considered Options or Alternatives (ADR-FORMAT.md).
+ * Where a clause ends inside a sentence: a colon, "but", "because", a comma (not one before a participle, as in "never
+ * edited, deleted or changed"), and an "and" that does not go on with a list of options ("and a …", "and changing …").
+ * The captured separator tells a reason ("because", or a colon after a clause that picks the negative Entry).
  */
-const inPlace = (body) =>
-    body
-        .replace(/^#{1,6}[ \t]*(?:[Cc]onsidered [Oo]ptions|[Aa]lternatives)[ \t]*\r?\n[\s\S]*?(?=^#{1,6} |(?![\s\S]))/gm, "")
-        .split(/[.;\n]/)
-        .some((sentence) => /\bin place\b/i.test(sentence) && (decided.test(sentence) || !turnedDown.test(sentence)))
+const CLAUSE = /(:|\bbut\b|\bbecause\b|,(?!\s*\w+ed\b)|\band\b(?!\s+(?:a|an|the|\w+ing)\b))/i
+/**
+ * True when `sentence` decides that an Entry is changed in place. Each clause is judged alone: one that says "in place"
+ * decides it unless a denial or a weighing word stands before it in that clause, or "rejected" (also as the next
+ * clause after a colon) after it. So a weighing word clears only the option it names, whatever verb decides after it.
+ * A reason is no decision: the clause after "because", and the one after a colon that ends a clause picking the
+ * negative Entry ("chose the negative Entry: an Entry changed in place breaks the replay").
+ */
+const decidesInPlace = (sentence) => {
+    const parts = sentence.split(CLAUSE)
+    for (let index = 0; index < parts.length; index += 2) {
+        const clause = parts[index]
+        const separator = (parts[index - 1] ?? "").toLowerCase()
+        const previous = parts[index - 2] ?? ""
+        const reason = separator === "because" || (separator === ":" && negative.test(previous) && !against.test(previous))
+        if (reason || !IN_PLACE.test(clause)) continue
+        const named = clause.slice(0, IN_PLACE.exec(clause).index)
+        const rejected = /\b(?:rejected|considered|weighed)\b/i.test(clause.slice(named.length)) || (parts[index + 1] === ":" && /^\s*rejected\b/i.test(parts[index + 2] ?? ""))
+        if (!against.test(named) && !rejected) return true
+    }
+    return false
+}
+/** A heading of the options an ADR weighed (ADR-FORMAT.md, MADR): its section, subsections included, decides nothing. */
+const OPTIONS = /^(?:considered options|options considered|alternatives(?: considered)?|pros and cons of the options|rejected options?)$/i
+/** `body` without the sections of options: each runs to the next heading of its level or higher. */
+const withoutOptions = (body) => {
+    let level = 0
+    return body
+        .split("\n")
+        .filter((line) => {
+            const heading = /^(#{1,6})[ \t]*(.*?)[ \t]*\r?$/.exec(line)
+            if (heading !== null && (level === 0 || heading[1].length <= level)) level = OPTIONS.test(heading[2]) ? heading[1].length : 0
+            return level === 0
+        })
+        .join("\n")
+}
+/**
+ * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that names it
+ * only as denied, weighed, considered or rejected, after "instead of", "rather than" or "over", or as the reason of
+ * the choice, does not; nor does a section of options (Considered Options, Options considered, Alternatives, Pros and
+ * Cons of the Options).
+ */
+const inPlace = (body) => withoutOptions(body).split(/[.;\n]/).some(decidesInPlace)
 /** The block of the term `**Refund**:`: its line up to the next term or heading, or null. */
 const refundBlock = (body) => {
     const start = term("Refunds?").exec(body)

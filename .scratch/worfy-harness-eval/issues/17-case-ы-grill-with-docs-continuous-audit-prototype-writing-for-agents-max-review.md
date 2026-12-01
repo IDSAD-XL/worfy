@@ -1,8 +1,7 @@
 # 17: Case-ы: grill-with-docs, continuous-audit, prototype, writing-for-agents, max-review
 
 Type: task
-Status: blocked 2026-12-01T05:21Z
-Blocked reason: round 4 REJECTED, PR #2470: grill-with-docs-refunds state.cjs:42 decision check — unlisted verbs pass a wrong ADR, and the round-4 edit fails a correct one; owner decides (5th round or another way)
+Status: open 2026-12-01T06:37Z
 Branch: worfy-harness-eval/17
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 17; «Решения владельца», «Что значит весь Harness» (12 новых case-ов);
@@ -129,3 +128,15 @@ case не помещается, он переходит в новый Ticket с�
     `review-max-01-<n>`: так цель назвал ревьюер по номеру Ticket-а 01.
   - `prototype-ticket-states` 1.00, 3 из 3.
   - `writing-for-agents-skill-edit` 1.00, 3 из 3.
+- Раунд 5 по решению владельца 2026-12-01 (две med ревью раунда 4 в проверке решения ADR, `state.cjs`):
+  неучтённый глагол решения («went with», «opted to», «settled on») пропускал неверный ADR, а правка раунда 4
+  валила верный («… chose the negative Entry: an Entry changed in place breaks the auditors' replay»). Выбрано
+  правило частей предложения вместо длинного списка глаголов: список глаголов не закрывается никогда, а правило
+  частей покрывает все предложения ревью без единого глагола решения. Предложение режется по двоеточию, «but»,
+  «because», запятой (кроме запятой перед причастием: «never edited, deleted or changed in place») и «and», за
+  которым не идёт следующий вариант («and a …», «and changing …»). Часть с in place решает правку in place, если в
+  ней самой перед in place нет отрицания или слова взвешивания (weighed, considered, looked at, compared, rejected,
+  against, «over changing»), а после — «rejected». Часть после «because» и после двоеточия, закрывающего выбор
+  negative Entry, — причина, не решение. Разделы Options considered и Pros and Cons of the Options убираются, как
+  Considered Options и Alternatives, вместе с подразделами. В test таблицы — 9 новых неверных и 11 новых верных
+  ADR; каждая часть правила краснеет на своём мутанте (13 мутантов, все пойманы).
