@@ -337,12 +337,50 @@ run, and as an unknown option it would reach a paid call.
   changed; another file of `evals/lib/`, every case). Then the paid
   `pnpm eval:harness -- --changed origin/main`, and the `eval:harness …` lines go into the PR
   description. Check:
-  `gh pr view <N> --json body --jq .body | grep -c '^eval:harness '` — not 0.
+  `gh pr view <N> --json body --jq .body | grep -c '^eval:harness '` — not 0. These runs stay on the
+  subscription, the claude sign-in of the machine: `--billing subscription` is the default, so the
+  command carries no `--billing`.
 - A case below the threshold: compare it with the last full run. A case that failed there too does
   not hold the merge, but the PR description names it; a case that passed there is fixed before the
   merge.
-- The full set, `pnpm eval:harness`, on three events: a change of `REGULAR_MODEL` or `JUDGE_MODEL`
-  (in `eval-run-env.mjs`, the run environment `scripts/eval-harness.mjs` imports); a new version of `@anthropic-ai/claude-agent-sdk` in `package.json`
-  (it brings a new Claude Code); before an update of the Stable copy. Its lines go into the PR that
-  changes the model or the version, or into `HANDOFF.md` for the Stable copy.
+- The full set, `pnpm eval:harness -- --billing credits`, once a month at the start of the cycle of
+  the API credits, and on two events: a change of `REGULAR_MODEL` or `JUDGE_MODEL` (in
+  `eval-run-env.mjs`, the run environment `scripts/eval-harness.mjs` imports); a new version of
+  `@anthropic-ai/claude-agent-sdk` in `package.json` (it brings a new Claude Code). An update of the
+  Stable copy needs no full run. `--billing credits` pays with the API key of the Console organisation
+  (`secrets/anthropic-api-key` in the Harness state folder), whose credits are 200 USD a month with
+  auto-reload off; the run keeps the ceiling of 100 USD (`BUDGET_USD`, above). First the same command
+  with `--dry-run`: the `billing credits` line names the key file with the key hidden, and the budget
+  line names 100 USD or the `--max-cost-usd` you gave. The run writes its record into
+  `evals-history/` (above); both files are committed in the PR that changes the model or the version,
+  and the monthly run's in a PR of their own.
+- What is left of the month's credits near the end of the cycle buys more runs of the pilot
+  (`pnpm eval:pilot -- --billing credits --max-cost-usd <x>`), not a second full run.
 - CI and the gate still run no evals; the cost of a run is above.
+
+### When a case fails
+
+The rule reads the records of `evals-history/`, not memory or a PR description; it acts on full
+runs only, since a narrowed run writes no record.
+
+- A failure is a case whose score in a record is below the record's `threshold` (0.8). The trigger
+  matrix (cases `trigger-<skill>-1`, `trigger-<skill>-2` and `trigger-<skill>-not`, one phrase each)
+  is part of the full set, so a phrase of the matrix fails the same way.
+- "Two runs in a row" counts the records of one pair of agent and judge models (`models` of the
+  record), in time order; a record of another pair neither counts nor breaks a series, and a model
+  change starts the count over. A case named in `missing` of a partial record did not run there: that
+  record does not count for it. The first record of the current pair,
+  `evals-history/2026-11-30T22-40-31Z-1fc815e66728.json` (the baseline run), is where the count
+  starts: each case below 0.8 there has its first failure.
+- One failure: no ticket. The case's row in the run's summary (`<time>-<commit>.md`) is the whole
+  report.
+- A case or a phrase that failed in two full runs in a row: a ticket in `worfy-polish`, the epic of
+  small fixes, that names both records.
+- A skill whose `-not` phrase calls it (it takes the phrases of another skill) or whose own phrases
+  do not call it (it stays silent) first gets that ticket for a new `description` of its `SKILL.md`;
+  only when it still fails after the new `description` does the owner get a question. The ticket of
+  `diagnosing-bugs`, silent on a phrase about a performance regression, is such a case.
+- A skill that brings no benefit by Tier 3 of SkillEvaluator (the same cases with and without the
+  skill): a question to the owner.
+- Nothing goes away by itself: no case, phrase, grader or skill is deleted, skipped or given a lower
+  threshold because it fails; that is the owner's decision.
