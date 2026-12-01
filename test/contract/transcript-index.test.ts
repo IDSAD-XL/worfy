@@ -17,6 +17,7 @@ import { fileLines, listDir, readProjectTranscripts, statOf, TranscriptCache, ty
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import type { LedgerScope } from '../../src/shared/ipc/ledger'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 import { LEDGER_FIXTURE, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
 
 const WORK_FIXTURE = join(__dirname, '..', 'fixtures', 'work-track', 'claude-home')
@@ -291,7 +292,7 @@ describe('what the transcript index reads again', () => {
       await throughIndex(index, claude, WEEK_INPUT)
       await appendFile(S1_FILE(claude), line('msg_watched'))
       await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
-      await vi.waitFor(() => expect(index.pending).toBeGreaterThan(0), { timeout: 10_000, interval: 20 })
+      await vi.waitFor(() => expect(index.pending).toBeGreaterThan(0), { timeout: ms(10_000), interval: 20 })
       const read = await throughIndex(index, claude, WEEK_INPUT)
       expect(read.usage.map((record) => record.id)).toContain('msg_watched')
       expect(read).toEqual(await fromTheStart.transcripts(claude, WEEK_INPUT))

@@ -13,9 +13,10 @@
 //   (the stamp, the first bytes). A file that does not parse, or of another version, is set aside (`set-aside/`) and the
 //   index builds its part again.
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { removeFile } from '../../storage/remove'
 import { AGENT_FILE, SESSION_FILE, statOf, type Kept, type Rest, type TranscriptCache } from '../../work-track/transcripts'
 import { indexKey, TranscriptIndex, type OtherProjectsAnswer, type TranscriptIndexOptions } from './index'
 import { agentGrowing, responsesGrowing, sessionGrowing, type Growing, type GrowingKind } from './parsers'
@@ -159,7 +160,7 @@ export class SavedIndex implements IndexAnswers {
         if (saved !== null) parses.push(saved)
       }
       if (parses.length === 0) {
-        rmSync(target, { force: true })
+        removeFile(target)
         continue
       }
       const temporary = `${target}.${process.pid}.tmp`
@@ -235,7 +236,7 @@ export class SavedIndex implements IndexAnswers {
       const [stamp, fileId] = await Promise.all([statOf(transcript).catch(() => null), fileIdOf(transcript)])
       if (stamp === null || fileId === null || stamp.mtimeMs < this.now() - HORIZON_MS) {
         // Gone, or out of every window the ledger reads: nothing to read on.
-        rmSync(path, { force: true })
+        removeFile(path)
         continue
       }
       const restored: { cache: CacheName; kept: Kept }[] = []
@@ -273,7 +274,7 @@ export class SavedIndex implements IndexAnswers {
       mkdirSync(folder, { recursive: true })
       renameSync(path, join(folder, `${basename(path, '.json')}.${new Date(this.now()).toISOString().replace(/[:.]/gu, '-')}.json`))
     } catch {
-      rmSync(path, { force: true })
+      removeFile(path)
     }
     this.warn(`worfy: a file of the transcript index was set aside (${why}): ${basename(path)}`)
   }
