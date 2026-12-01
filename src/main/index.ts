@@ -50,13 +50,14 @@ import { archiveRegistry, archiveSettings, archiveTickMs, AutoArchiver, sessionB
 import { bindingStore } from './layout/bindings'
 import { layoutStore } from './layout/store'
 import { appWaitsSources, electronNotifyDeps, followAppLinkPauses, installGateQueueNotifications, installNotifications, installPrInboxNotifications } from './notify'
+import { startAppWatchdog } from './perf/watchdog'
 import { projectStore } from './projects/store'
 import { appSubagentCalls, followShutdown, OpenCalls, QUIT_HALT_TURN_MS, QuitGrace, quitSteps, setAppQuitGrace } from './quit-grace'
 import { quietWindows } from './quiet-windows'
 import { registerAppSchemes } from './schemes'
 import { appSettingsStore } from './settings/store'
 import { checkDataFolder, inStep, reportStartupFailure } from './startup-failure'
-import { claudeHome, dataRoot, setBuildKind } from './storage/paths'
+import { claudeHome, dataRoot, diagnosticsDir, setBuildKind } from './storage/paths'
 import { updateGitHub } from './update/github'
 import { installHarnessAfterUpdate } from './update/harness-after-update'
 import { HarnessLagChecks } from './update/harness-lag'
@@ -131,6 +132,10 @@ function dataFolderUsable(): boolean {
 }
 
 function start(): void {
+  // The main-thread watchdog (worfy-perf ticket 03): first, so a block during the start is logged too. Each block over
+  // 200 ms becomes a line of <data folder>/diagnostics/main-thread.log; nothing is sent anywhere.
+  app.on('will-quit', startAppWatchdog(diagnosticsDir()))
+
   // True once the startup below has created the first window.
   let started = false
 

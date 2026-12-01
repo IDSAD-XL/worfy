@@ -8,7 +8,8 @@
 //
 // Every handler is wrapped: the call is accepted only from the app's own window, the input is
 // parsed with the channel's zod schema, an exception becomes {ok:false}, and the output is parsed
-// too, so main never sends anything the contract does not describe.
+// too, so main never sends anything the contract does not describe. The call runs labelled with its channel's name
+// for the main-thread watchdog (src/main/perf/watchdog.ts).
 import { pathToFileURL } from 'node:url'
 import type { IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
@@ -22,6 +23,7 @@ import {
   type IpcContract,
   type IpcResult,
 } from '../../shared/ipc/channels'
+import { runLabelled } from '../perf/watchdog'
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -135,7 +137,9 @@ function isHandlerModule(value: unknown): value is HandlerModule {
 
 function wrap(handler: InvokeHandler, isTrustedSender: (url: string) => boolean) {
   const { channel, handle } = handler
-  return async (event: IpcMainInvokeEvent, input: unknown): Promise<IpcResult<unknown>> => {
+  // The call runs under its channel's name: a main-thread block in it, or in anything it awaits, is logged with that
+  // label (src/main/perf/watchdog.ts, worfy-perf ticket 03).
+  const call = async (event: IpcMainInvokeEvent, input: unknown): Promise<IpcResult<unknown>> => {
     const frameUrl = event.senderFrame?.url
     if (frameUrl === undefined || !isTrustedSender(frameUrl)) {
       return { ok: false, error: `${channel.name}: call rejected, it came from an untrusted frame (${frameUrl ?? 'no frame'})` }
@@ -162,6 +166,7 @@ function wrap(handler: InvokeHandler, isTrustedSender: (url: string) => boolean)
     }
     return { ok: true, value: parsedOutput.data }
   }
+  return (event: IpcMainInvokeEvent, input: unknown): Promise<IpcResult<unknown>> => runLabelled(channel.name, () => call(event, input))
 }
 
 /**

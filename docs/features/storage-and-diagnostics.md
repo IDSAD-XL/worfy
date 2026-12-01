@@ -2,7 +2,8 @@
 
 Two Features. The **data folder** is where worfy keeps its own state on a Machine. **Diagnostics** are what worfy
 records and shows about itself when something goes wrong: the error window of a failed start, the record of a process
-that ended, the stack of an uncaught exception, the stacks of a hung app, and the memory figure in the version popover. Terms
+that ended, the stack of an uncaught exception, the stacks of a hung app, the memory figure in the version popover, and
+the log of main-thread blocks with its count in Settings → Diagnostics. Terms
 are explained in [Concepts](concepts.md).
 
 ## Data folder
@@ -234,10 +235,11 @@ The subfolder of a Project:
 | An uncaught exception in main | The stack on stderr, then Electron's error box |
 | worfy stopped answering (macOS) | Thread stacks in files, from a script run by hand |
 | How much memory worfy uses | A figure in the popover of the version chip in the footer |
+| The main process was busy for more than 200 ms | One line in a log file in the data folder; a count by day in Settings → Diagnostics |
 
 worfy has no general log file. Console output goes to the stdout and stderr of the process. Two Features keep files of
 their own: the [Autopilot](autopilot.md) journal, and the `[link]` lines of [Link](link.md), which rotate at 1 MiB and
-take 4 MiB at most.
+take 4 MiB at most. The log of main-thread blocks rotates the same way.
 
 #### A failed start
 
@@ -337,6 +339,28 @@ keeps the last value, with one warning until a read succeeds.
 "Memory in the version popover" in Settings → General turns it off, in every open window at once and without a reload. It is on
 by default, also with a settings file written before the setting existed. While it is off, nothing is sampled.
 
+#### Blocks of the main thread
+
+Each time worfy's main process runs JavaScript for more than 200 ms without a break, the window cannot get an answer
+from it for that long. Each such block becomes one line of `diagnostics/main-thread.log` in the data folder:
+
+```text
+2026-12-01T10:00:00.150Z 250 claudeHome.subagents
+```
+
+The line holds the time the block began, its length in ms and the label of the task that held the thread. The label of
+an IPC call is its channel. The timers and the file watcher that read the most also name themselves:
+`timer:flightRecorder.recompute`, `timer:stages.refresh`, `timer:archive.tick`, `timer:registry.poll` and `watch:docs`.
+The label follows the task across `await`, so a block that begins in a file callback the task waited for still carries
+the task's label. A block that no labelled task held is `unknown`. When the file would grow past 1 MiB it becomes
+`main-thread.log.1`, the older files move up to `.3`, and the oldest goes: 4 MiB at most. Nothing is written while there
+are no blocks, and nothing is ever sent anywhere.
+
+**Settings → Diagnostics** (group App) reads the log each time it opens. It shows the days of the last 14 that had
+blocks, the newest first. Each day shows its number of blocks and its three most frequent labels, for example
+`claudeHome.subagents × 3`. With no blocks it says "No blocks over 200 ms". "Open log folder" opens the folder of the log
+in Finder, and makes it first when nothing was written yet.
+
 #### Windows
 
 The script for a hung app refuses with code 2, since it runs the `sample` program of macOS. The code of the other
@@ -345,7 +369,8 @@ diagnostics on this page has no branch by system, and their files go to the data
 #### On a Linked machine
 
 The memory figure is always that of the screen's own Machine: its channels are `local`, and a Linked machine never
-reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, and no IPC channel reads them.
+reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, and no IPC channel reads them. The
+`diagnostics` channels are `local` too: Settings → Diagnostics shows the blocks of the screen's own Machine.
 
 ### How it works
 
@@ -364,6 +389,23 @@ reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, a
   has the figure open. A window that opens the figure on a stopped sampler gets a sample at once. Each window's opens are
   counted. They are dropped when the window is destroyed or a new document commits in its main frame, because a page that
   reloads sends no close.
+- **The label rides on `AsyncLocalStorage`.** `runLabelled` and `labelled` run a task in a store of Node's
+  `AsyncLocalStorage`, which follows it into callbacks and promise continuations. An `async_hooks` hook with `before`
+  and `after` times every callback and reads the store of the callback about to run. The synchronous part of a labelled
+  task is timed as a frame of its own, because the callback it runs in may have begun without the label. A callback
+  counts only its own time: the blocks of callbacks nested in it are not counted twice.
+- **The watchdog writes only on its tick.** No file is touched inside a hook. A tick every second writes what the hook
+  kept. It also reads `perf_hooks.monitorEventLoopDelay`: a delay over 200 ms that the hook did not see, such as
+  JavaScript that Electron ran outside any callback, is written as one `unknown` block. When the hook kept a block in
+  that second, the delay is taken as that block.
+- **A suspended process is no block.** A delay only the histogram saw is written only when the process spent at least
+  half of its length in CPU time and it is not over 10 s. Sleep, resume on Windows, App Nap throttling a hidden worfy, a
+  debugger pause and SIGSTOP make the timer late with no CPU spent (a process stopped for 700 ms showed a 709 ms delay
+  and 1.2 ms of CPU), so none of them adds to the count. The price: a block outside any callback that waited on a
+  synchronous call, spending less than half its length in CPU, is not written.
+- **Its own cost.** On an idle event loop the p99 delay is the same with the watchdog and without it. The hook does add
+  to each `await`, since every promise continuation is timed too: 0.22–0.25 µs instead of 0.015 µs, measured on a Mac
+  under load, and up to 0.75 µs on a busier one.
 
 ### Implementation
 
@@ -379,6 +421,10 @@ reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, a
 | `src/shared/ipc/memory.ts`, `src/main/ipc/memory.ts` | The channels `memory.open`, `memory.close` and `memory.changed`, and the count of opens per window. |
 | `src/renderer/memory/AppMemory.tsx`, `src/renderer/memory/useAppMemory.ts` | The figure and its subscription. |
 | `scripts/hang-sample.mjs` | The stacks: `node scripts/hang-sample.mjs <pid> [seconds]`. |
+| `src/main/perf/watchdog.ts` | The labels (`runLabelled`, `labelled`), the watchdog, the log with its rotation, and the count by day. |
+| `src/main/ipc/index.ts` | Runs each IPC call labelled with its channel. |
+| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | The channels `diagnostics.blocks` and `diagnostics.openFolder`. |
+| `src/renderer/settings/DiagnosticsSection.tsx` | Settings → Diagnostics. |
 
 The kinds in the memory split come from Electron's process types: `Browser` is Main, `Tab` is Windows, `GPU` is GPU, and
 every other type is Other.
@@ -399,5 +445,10 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/hang-sample.test.ts`: which processes are sampled, the exit codes and the folder, with `ps`, `pgrep` and
   `sample` faked.
 - `test/unit/memory.test.ts`, `test/unit/app-memory.test.tsx`: the sum, the format and the figure.
+- `test/unit/main-watchdog.test.ts`: on a test clock, a 250 ms block is written with its label and a 150 ms one is not;
+  200 ms against 201 ms on both paths; the label of an IPC call, of a timer, and of a block in an `fs.stat` callback
+  after an `await`; `unknown`; a delay with no CPU behind it or over 10 s; the rotation at exactly 1 MiB; the rotated
+  files read back; and that the log is the only file written.
+- `test/unit/diagnostics-section.test.tsx`: the days with their labels, the empty log and "Open log folder".
 - `test/contract/memory.test.ts`, `test/contract/memory-app.test.ts`: the sampler, the channels and the setting.
 - `test/e2e/memory.spec.ts`: the figure and the switch in Settings, in real windows.

@@ -51,6 +51,7 @@ import { readGateLogs } from './gate-logs'
 import { GITHUB_READ_INTERVAL_MS, GithubReader, repoPageUrl } from './github'
 import { readLocalVerdicts, type LocalTicket } from './local-verdicts'
 import { readRunTranscripts, streamLines, TranscriptCompactor, TranscriptParses, type ReadLines, type TranscriptReadOptions } from './transcripts'
+import { labelled } from '../perf/watchdog'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -448,7 +449,7 @@ export class FlightRecorder {
           const timer = setInterval(() => void tick(), ms)
           return () => clearInterval(timer)
         })
-      this.stopTimer = schedule(() => this.tick(), RECOMPUTE_INTERVAL_MS)
+      this.stopTimer = schedule(labelled('timer:flightRecorder.recompute', () => this.tick()), RECOMPUTE_INTERVAL_MS)
     } else if (!needed && this.stopTimer !== null) {
       this.stopTimer()
       this.stopTimer = null

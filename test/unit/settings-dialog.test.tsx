@@ -105,7 +105,7 @@ describe('collectSections', () => {
   it('the section files of the window fall into App, Agents, Workflow and Workspace', async () => {
     const { settingsSections: real } = await vi.importActual<typeof import('../../src/renderer/settings/sections')>('../../src/renderer/settings/sections')
     expect(groupSections(real).map(({ group, sections: inGroup }) => [group, inGroup.map(({ title }) => title)])).toEqual([
-      ['App', ['General', 'Health', 'Shortcuts', 'Machines']],
+      ['App', ['General', 'Health', 'Shortcuts', 'Machines', 'Diagnostics']],
       ['Agents', ['Assistant', 'Claude memory', 'Terminal AI', 'Vendors', 'Sessions']],
       ['Workflow', ['Autopilot', 'Plan', 'Pipeline', 'Pull requests']],
       ['Workspace', ['Canvas', 'Browser', 'Integrations']],

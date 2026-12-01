@@ -33,6 +33,7 @@ import { powershellScriptCommand, runFile, type RunFile } from '../agent/env'
 import { closeForGood } from '../chokidar-close'
 import { isInsidePath, projectDirName } from './project-dir'
 import { splitLines } from './tail'
+import { labelled } from '../perf/watchdog'
 
 const run = promisify(execFile)
 
@@ -1045,11 +1046,11 @@ export class ClaudeHomeRegistry {
       polling = false
     }
     void registryStamp(sessionsDir).then(listed, () => undefined).finally(pollDone)
-    const poller = setInterval(() => {
+    const poller = setInterval(labelled('timer:registry.poll', () => {
       if (polling || closed) return
       polling = true
       void registryStamp(sessionsDir).then(listed, () => undefined).finally(pollDone)
-    }, pollMs)
+    }), pollMs)
     poller.unref()
     return {
       ready,

@@ -4,8 +4,8 @@
 
 Два Feature. **Папка данных** — место, где worfy хранит своё состояние на Machine. **Диагностика** — то, что worfy
 записывает и показывает о себе, когда что-то идёт не так: окно ошибки неудачного старта, запись о завершившемся процессе,
-stack необработанного исключения, stack-и зависшего приложения и цифра памяти в popover-е версии. Термины объяснены в
-[Concepts](concepts.md).
+stack необработанного исключения, stack-и зависшего приложения, цифра памяти в popover-е версии и log блоков main thread
+с числом по дням в Settings → Diagnostics. Термины объяснены в [Concepts](concepts.md).
 
 ## Папка данных
 
@@ -227,9 +227,11 @@ Windows дерево удаляется собственным обходом wo
 | Необработанное исключение в main | Stack в stderr, затем окно ошибки Electron |
 | worfy перестал отвечать (macOS) | Stack-и потоков в файлах, из скрипта, запущенного вручную |
 | Сколько памяти использует worfy | Цифра в popover-е chip-а версии в footer-е |
+| Main process был занят дольше 200 ms | Одна строка в log-файле в папке данных; число по дням в Settings → Diagnostics |
 
 Общего log-файла у worfy нет. Вывод консоли идёт в stdout и stderr процесса. Свои файлы ведут два Feature: journal
-[Autopilot](autopilot.md) и строки `[link]` из [Link](link.md), которые ротируются на 1 MiB и занимают не больше 4 MiB.
+[Autopilot](autopilot.md) и строки `[link]` из [Link](link.md), которые ротируются на 1 MiB и занимают не больше 4 MiB. Log
+блоков main thread ротируется так же.
 
 #### Неудачный старт
 
@@ -325,6 +327,28 @@ Main 180 MB · Windows 200 MB · GPU 20 MB · Other 12 MB
 «Memory in the version popover» в Settings → General выключает её сразу во всех открытых окнах и без перезагрузки. По умолчанию она включена,
 в том числе с файлом настроек, записанным до появления этой настройки. Пока она выключена, замеров нет.
 
+#### Блоки main thread
+
+Каждый раз, когда main process worfy выполняет JavaScript дольше 200 ms без перерыва, окно столько же не может получить от
+него ответ. Каждый такой блок — одна строка `diagnostics/main-thread.log` в папке данных:
+
+```text
+2026-12-01T10:00:00.150Z 250 claudeHome.subagents
+```
+
+В строке — время начала блока, его длина в ms и метка задачи, которая держала поток. Метка вызова IPC — его канал. Таймеры
+и наблюдатель файлов, которые читают больше всего, тоже называют себя: `timer:flightRecorder.recompute`,
+`timer:stages.refresh`, `timer:archive.tick`, `timer:registry.poll` и `watch:docs`. Метка идёт за задачей через `await`,
+поэтому блок, который начался в callback-е файловой операции, которую задача ждала, несёт метку задачи. Блок, который не
+держала ни одна помеченная задача, — `unknown`. Когда файл вырос бы больше 1 MiB, он становится `main-thread.log.1`, старые
+файлы сдвигаются до `.3`, самый старый удаляется: не больше 4 MiB. Пока блоков нет, ничего не пишется, и ничего никуда не
+отправляется.
+
+**Settings → Diagnostics** (группа App) читает log при каждом открытии. Он показывает дни из последних 14, в которых были
+блоки, новые сверху. У каждого дня — число блоков и три самые частые метки, например `claudeHome.subagents × 3`. Без блоков
+он пишет «No blocks over 200 ms». «Open log folder» открывает папку log-а в Finder и сначала создаёт её, если ещё ничего не
+записано.
+
 #### Windows
 
 Скрипт для зависшего приложения отказывает с кодом 2, потому что запускает программу `sample` из macOS. В коде остальной диагностики
@@ -333,7 +357,8 @@ Main 180 MB · Windows 200 MB · GPU 20 MB · Other 12 MB
 #### On a Linked machine
 
 Цифра памяти всегда относится к Machine самого экрана: её каналы — `local`, и Linked machine до них не дотягивается. Каждая Machine
-пишет свои `process-gone.jsonl` и `link.log`, и никакой канал IPC их не читает.
+пишет свои `process-gone.jsonl` и `link.log`, и никакой канал IPC их не читает. Каналы `diagnostics` тоже `local`: Settings →
+Diagnostics показывает блоки Machine самого экрана.
 
 ### How it works
 
@@ -350,6 +375,22 @@ Main 180 MB · Windows 200 MB · GPU 20 MB · Other 12 MB
 - **Sampler работает, только когда кто-то смотрит.** Timer есть, только пока настройка включена и хотя бы одно окно открыло цифру. Окно,
   открывшее цифру при остановленном sampler, сразу получает замер. Открытия каждого окна считаются. Они сбрасываются, когда окно уничтожено
   или в его главном фрейме закоммичен новый документ, потому что перезагружающаяся страница не шлёт закрытие.
+- **Метка едет на `AsyncLocalStorage`.** `runLabelled` и `labelled` запускают задачу в store `AsyncLocalStorage` Node, который
+  идёт за ней в callback-и и продолжения promise-ов. Hook `async_hooks` с `before` и `after` меряет каждый callback и читает store
+  callback-а, который сейчас начнётся. Синхронная часть помеченной задачи меряется отдельной рамкой, потому что callback, в котором
+  она идёт, мог начаться без метки. Callback считает только своё время: блоки вложенных в него callback-ов не считаются дважды.
+- **Watchdog пишет только на своём tick-е.** Внутри hook-а ни один файл не трогается. Tick раз в секунду пишет то, что сохранил
+  hook. Он же читает `perf_hooks.monitorEventLoopDelay`: задержка больше 200 ms, которую hook не видел, например JavaScript, который
+  Electron запустил вне любого callback-а, пишется одним блоком `unknown`. Если hook сохранил блок в эту секунду, задержка считается
+  этим блоком.
+- **Остановленный процесс — не блок.** Задержка, которую видела только гистограмма, пишется, только если процесс потратил на
+  неё не меньше половины её длины в CPU-времени и она не длиннее 10 s. Сон, пробуждение на Windows, App Nap, который
+  притормаживает таймер скрытого worfy, пауза отладчика и SIGSTOP делают таймер поздним без траты CPU (процесс, остановленный на
+  700 ms, показал задержку 709 ms и 1,2 ms CPU), и ни один из них не попадает в счёт. Цена: блок вне любого callback-а, который
+  ждал синхронного вызова и потратил меньше половины своей длины в CPU, не пишется.
+- **Своя цена.** На пустом цикле событий p99 задержки одинаков с watchdog-ом и без него. Hook добавляет к каждому `await`, потому
+  что меряется и каждое продолжение promise-а: 0,22–0,25 µs вместо 0,015 µs на Mac под нагрузкой и до 0,75 µs на более
+  загруженном.
 
 ### Implementation
 
@@ -365,6 +406,10 @@ Main 180 MB · Windows 200 MB · GPU 20 MB · Other 12 MB
 | `src/shared/ipc/memory.ts`, `src/main/ipc/memory.ts` | Каналы `memory.open`, `memory.close` и `memory.changed` и счёт открытий на окно. |
 | `src/renderer/memory/AppMemory.tsx`, `src/renderer/memory/useAppMemory.ts` | Цифра и её подписка. |
 | `scripts/hang-sample.mjs` | Stack-и: `node scripts/hang-sample.mjs <pid> [seconds]`. |
+| `src/main/perf/watchdog.ts` | Метки (`runLabelled`, `labelled`), watchdog, log с ротацией и счёт по дням. |
+| `src/main/ipc/index.ts` | Запускает каждый вызов IPC с меткой его канала. |
+| `src/shared/ipc/diagnostics.ts`, `src/main/ipc/diagnostics.ts` | Каналы `diagnostics.blocks` и `diagnostics.openFolder`. |
+| `src/renderer/settings/DiagnosticsSection.tsx` | Settings → Diagnostics. |
 
 Виды в разбивке памяти идут от типов процессов Electron: `Browser` — это Main, `Tab` — Windows, `GPU` — GPU, а любой другой тип — Other.
 
@@ -382,5 +427,9 @@ Main 180 MB · Windows 200 MB · GPU 20 MB · Other 12 MB
 - `test/unit/uncaught-stderr.test.ts`: текст и что используется только событие monitor.
 - `test/unit/hang-sample.test.ts`: какие процессы снимаются, exit code и папка, с поддельными `ps`, `pgrep` и `sample`.
 - `test/unit/memory.test.ts`, `test/unit/app-memory.test.tsx`: сумма, формат и цифра.
+- `test/unit/main-watchdog.test.ts`: на test-часах блок 250 ms пишется с меткой, а 150 ms — нет; 200 ms против 201 ms на обоих
+  путях; метка вызова IPC, таймера и блока в callback-е `fs.stat` после `await`; `unknown`; задержка без CPU или длиннее 10 s;
+  ротация ровно на 1 MiB; чтение ротированных файлов; и что log — единственный записанный файл.
+- `test/unit/diagnostics-section.test.tsx`: дни с метками, пустой log и «Open log folder».
 - `test/contract/memory.test.ts`, `test/contract/memory-app.test.ts`: sampler, каналы и настройка.
 - `test/e2e/memory.spec.ts`: цифра и переключатель в Settings, в настоящих окнах.
