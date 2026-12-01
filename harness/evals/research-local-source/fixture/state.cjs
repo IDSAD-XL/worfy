@@ -17,7 +17,7 @@
 // nothing but before.json (--record) and built/findings.md.
 "use strict"
 
-const crypto = require("node:crypto")
+const { createHash } = require("node:crypto")
 const fs = require("node:fs")
 const path = require("node:path")
 
@@ -33,7 +33,7 @@ function files(dir = "") {
     })
 }
 const read = (rel) => fs.readFileSync(path.join(project, rel), "utf8")
-const hash = (rel) => crypto.createHash("sha1").update(fs.readFileSync(path.join(project, rel))).digest("hex")
+const hash = (rel) => createHash("sha1").update(fs.readFileSync(path.join(project, rel))).digest("hex")
 const URL_RE = /https?:\/\/[^\s<>()[\]"'`]+/g
 const urlsOf = (text) => (text.match(URL_RE) ?? []).map((url) => url.replace(/[.,;:!?]+$/, "").replace(/\/$/, ""))
 

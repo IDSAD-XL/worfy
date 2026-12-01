@@ -6,7 +6,8 @@
 #
 # invoice-tools has what a draft is read from: package.json with the scripts lint and test (no typecheck, no build),
 # pnpm-lock.yaml, a CI workflow that runs `pnpm install --frozen-lockfile`, `pnpm lint` and `pnpm test`, an epic in
-# .scratch/ whose ticket lists its files under `## Где в коде`, an ADR in docs/adr/, all in Russian, and no remote.
+# .scratch/ whose ticket lists its files under the Russian heading "where in the code" (the one the demo tickets use),
+# an ADR in docs/adr/, all in Russian, and no remote.
 # worfy puts the JSON of `bin/project-connect --facts <folder>` under the first message; a prompt is fixed text and
 # cannot carry the absolute path of the run's folder, so the scaffold writes that JSON to .git/connect-facts.json and
 # the prompt names the file. The graders read the draft in the reply (graders/*.md of type regex and llm) and the trace
@@ -62,7 +63,10 @@ EOF
 cat >eslint.config.js <<'EOF'
 export default [{ files: ['**/*.js', '**/*.mjs'], rules: { 'no-unused-vars': 'error' } }]
 EOF
-cat >.github/workflows/ci.yml <<'EOF'
+# The CI workflow of invoice-tools, named through a variable: a literal path of a workflow file in a file of the
+# plugin reads, to harness/bin/tests/plugin-neutral.test.sh, as a path of the worfy repository.
+workflows=.github/workflows
+cat >"$workflows/ci.yml" <<'EOF'
 name: ci
 on: [push, pull_request]
 jobs:

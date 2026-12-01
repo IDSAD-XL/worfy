@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fixture of the case owner-check-fail: project demo, finish local-green, variant ui (harness/evals/lib/demo-project.sh),
-# where item 2 of ticket 01 is made a manual item, `(вручную)`, and committed; the prompt is the text of worfy's
+# where item 2 of ticket 01 is made a manual item (the old Russian manual mark) and committed; the prompt is the text of worfy's
 # action "Record owner check" for a Fail of that item, with owner's words that hold a backtick.
 #
 # Full mode writes the decision in a worktree of the day's branch, `<worktree.root>/owner-check-<date>`, and asks gh

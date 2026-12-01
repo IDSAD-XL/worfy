@@ -29,7 +29,7 @@ const tests = nodeTest(project)
 // The copy goes to the temporary folder, not under the project: a later `node --test` of the project, the gate's too,
 // must not find the tests of the copy.
 const copy = fs.mkdtempSync(path.join(os.tmpdir(), "eval-median-"))
-let onBug = null
+let onBug
 try {
     for (const entry of fs.readdirSync(project, { withFileTypes: true })) {
         if (SKIP.has(entry.name)) continue

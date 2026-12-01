@@ -3145,9 +3145,9 @@ describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check
       ['ticket-fields.md', (value) => Object.assign(value.profile.tickets, { trail_section: '## Where in the code' })],
       ['ticket-fields.md', (value) => Object.assign(value.profile.language, { docs: 'en' })],
       ['ticket-fields.md', (value) => Object.assign(value.profile, { docs: null })],
-      ['gate-entry.md', (value) => Object.assign(value.gate[0], { match: 'invoice-tools' })],
-      ['gate-entry.md', (value) => Object.assign(value.gate[0], { match: './invoice-tools' })],
-      ['gate-entry.md', (value) => Object.assign(value.gate[0], { pm: 'npm' })],
+      ['gate-entry.md', (value) => Object.assign(value, { gate: value.gate.map((entry) => ({ ...entry, match: 'invoice-tools' })) })],
+      ['gate-entry.md', (value) => Object.assign(value, { gate: value.gate.map((entry) => ({ ...entry, match: './invoice-tools' })) })],
+      ['gate-entry.md', (value) => Object.assign(value, { gate: value.gate.map((entry) => ({ ...entry, pm: 'npm' })) })],
       ['rules-sources.md', (value) => Object.assign(value, { rules: '# invoice-tools\n\n- Sums are whole cents.\n' })],
     ]
     for (const [file, change] of wrong) {
