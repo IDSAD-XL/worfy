@@ -66,6 +66,11 @@ export const CASES: [name: string, tag: 'main' | 'gui' | 'alone'][] = [
   ['research-local-source', 'main'],
   ['diagnosing-bugs-median', 'main'],
   ['owner-check-fail', 'main'],
+  ['grill-with-docs-refunds', 'main'],
+  ['continuous-audit-severity', 'main'],
+  ['prototype-ticket-states', 'main'],
+  ['writing-for-agents-skill-edit', 'main'],
+  ['max-review-split', 'main'],
   ...TRIGGER_CASES.map((name): [string, 'main'] => [name, 'main']),
 ]
 /**
