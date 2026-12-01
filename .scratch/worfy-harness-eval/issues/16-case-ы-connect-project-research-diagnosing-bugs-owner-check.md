@@ -1,7 +1,8 @@
 # 16: Case-ы: connect-project, research, diagnosing-bugs, owner-check
 
 Type: task
-Status: claimed 2026-12-01T00:48Z
+Status: done 2026-12-01T02:54Z
+PR: #2468
 Branch: worfy-harness-eval/16
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 16; «Решения владельца», «Что значит весь Harness» (12 новых case-ов; 13
@@ -57,13 +58,16 @@ USD по правилу владельца; каждый платный запу
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · 9c40b4bc3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · e64ce54c3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs run test/contract/harness-evals.test.ts test/contract/harness-evals-run.test.ts` exit 0 · mac - · 8affe0ab2
+  - evidence: review pass · PR #2468 · - - · 99585d72c97d4c7a2d37424d269b023eace7366e
 - [ ] `--dry-run` в описании PR; платные отладочные прогоны на кредитах, сумма Ticket-а ниже 80 USD; строки
       `eval:harness …` в PR.
+  - evidence: review pass · PR #2468 · - - · 99585d72c97d4c7a2d37424d269b023eace7366e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · c2a9f22127cabe99d9693eca38630d9ce3b5f0b0
   - evidence: gate pass · `gate fast` exit 0 · mac - · 9c40b4bc3
   - evidence: gate pass · `gate fast` exit 0 · mac - · e64ce54c3
   - evidence: gate pass · `gate fast` exit 0 · mac - · 8affe0ab2
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46563121013/job/142359560656 · ci - · 99585d72c97d4c7a2d37424d269b023eace7366e
 
 ## Итог
 

@@ -257,3 +257,18 @@ Code: `harness/evals/lib/coverage.json:35-38` · key lines: 35, 38
    Ответ: skill не знает, где создать worktree дня; scaffold ставит `<fixture>/.claude/worktrees`, и состояние
    ищет строку там.
    Lines: `harness/evals/owner-check-fail/scaffold.sh:68-74`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED
+> Round 3 (narrow) on the owner-check-fail rework a103f6550..114aff11a (the claude plugin eval sandbox keeps .git/worktrees and .git/config read-only, so the scaffold now opens the day's PR before the run).
+> - A run that writes from the main checkout gives where=main main=changed: fail-line-in-worktree and main-untouched fail it; a write in both gives where=both (contract test).
+> - The stand-in gh answers #12 only to `pr list` of the day's branch, [] to any other pr list, refuses the rest: a wrong path does not turn green.
+> - The pre-created worktree is clean (from origin/main, empty git status); the start state is evidence=0 bad=0 where=none rework=none main=untouched — nothing is satisfied in advance.
+> - The contract test holds .git/config.lock, sets .git/worktrees to 0555, checks that worktree add (and on macOS/Linux non-root, pull and commit) fail, then the skill's block gives evidence=1 bad=0 where=worktree.
+> Noted [low]: the scaffold takes date +%F before the run, the skill during it; a run across midnight fails falsely (no false pass).
+> Still noted from round 2 [low]: test-before-fix matches `npm test` anywhere in a command; check-not-shell-written does not see cp / mv / install into .git/eval-check/.
+> Paid run on 114aff11a: owner-check-fail 2 of 2, 1.00.
+> Commands: test/contract/harness-evals.test.ts on 114aff11a — exit 0 (1137 passed, 8 skipped).
+> Delta 114aff11a..99585d72c is the ticket file only (the paid runs in «Итог»), checked by the Orchestrator.
+> Review depth: medium — ticket 16 header
