@@ -10,13 +10,15 @@
 //     as under Claude Code; an agent of the Harness opens no interactive shell (write_stdin passes no hook);
 //   - SessionEnd runs only the lock release, ends inside Codex's 3 s, and writes no retrospective log for
 //     a profile that still carries session.retro_reminder_after (worfy-skills 02 removed session-end.mjs);
-//   - PostToolUse runs the call log calls.mjs on every tool (worfy-stuck-agents ticket 07): the recorded
+//   - PostToolUse runs the call log calls.mjs on every tool but Read, Grep and Glob (worfy-stuck-agents ticket 07;
+//     the matcher, worfy-perf ticket 12, has no lookahead, which the regex of Codex lacks): the recorded
 //     inputs give call records with the outcome by the exit code or the hash of the output, a Subagent's go
 //     to a log of its own, and the agent gets nothing. The fake does not play PostToolUse in a turn
 //     (hook-runner.mjs, PLAYED_EVENTS): its handler is loaded with `all` and run here by runHooks.
 // And under Claude Code nothing changes: its Stop input runs no gate, its SubagentStop does nothing.
 // Only the hooks of stop.mjs, guard.mjs and the lock release are run, and any hook of SessionEnd: the others
-// (qmd-refresh, the SessionStart ones) read the machine's own setup and are none of these guarantees.
+// (the SessionStart ones) read the machine's own setup and are none of these guarantees; stop.mjs starts no
+// qmd-refresh here, since the tests set their own gate state (CLAUDE_GATE_STATE).
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -648,9 +650,12 @@ describe('the call log on Codex: PostToolUse runs calls.mjs, which only writes',
     runHooks(callHandlers, 'PostToolUse', { input: { ...input, cwd }, matchValue: String(input.tool_name), cwd })
   const owner = (input: Record<string, unknown>) => (input.agent_id === undefined ? String(input.session_id) : `${String(input.session_id)}.${String(input.agent_id)}`)
 
-  it('is declared on PostToolUse for every tool with a limit of 5 s; PostToolUseFailure, an event Codex does not know, is not loaded', () => {
-    expect(callHandlers.map((handler) => [handler.event, handler.matcher, handler.declared.timeout])).toEqual([['PostToolUse', null, 5]])
-    expect(callHandlers[0]!.match(['mcp__capture__echo'])).toBe(true)
+  it('is declared on PostToolUse for every tool but Read, Grep and Glob with a limit of 5 s; PostToolUseFailure, an event Codex does not know, is not loaded', () => {
+    expect(callHandlers.map((handler) => [handler.event, handler.declared.timeout])).toEqual([['PostToolUse', 5]])
+    // A matcher Codex compiles: no lookahead or lookbehind, which its regex crate has none of.
+    expect(callHandlers[0]!.matcher).not.toMatch(/\(\?[=!<]/)
+    for (const tool of ['mcp__capture__echo', 'Bash', 'apply_patch', 'spawn_agent']) expect(callHandlers[0]!.match([tool]), tool).toBe(true)
+    for (const tool of ['Read', 'Grep', 'Glob']) expect(callHandlers[0]!.match([tool]), tool).toBe(false)
   })
 
   it('logs each recorded call of Bash and apply_patch with its outcome: the exit code where there is one, else the hash of the output', async () => {

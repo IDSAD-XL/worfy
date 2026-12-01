@@ -23,6 +23,12 @@
 //                            line about the grep fallback at most once a day
 //   qmd-refresh --wait     — do not go to the background, wait for the end (for checking by hand)
 //
+// The Stop hook (hooks/stop.mjs) starts `qmd-refresh --quiet` at most once per THROTTLE: it keeps the time of its
+// last start and does not start this process while that is younger (its QMD_REFRESH_TTL_MS is
+// THROTTLE in milliseconds, and hooks/tests/session-hooks.test.sh holds the two equal). So a note newer than the index,
+// which this script indexes without waiting for THROTTLE, reaches the index at the first Stop after it, at most
+// THROTTLE seconds later.
+//
 // The check runs in place and costs one network call; the update itself (`update` +
 // `embed`) goes to the BACKGROUND, because embed takes minutes and a hook cannot wait.
 //

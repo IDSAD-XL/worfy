@@ -139,12 +139,26 @@ const git = (...a) => {
 }
 const checkout = git("rev-parse", "--show-toplevel")
 let canon = abs
+let common = null
 if (checkout) {
-    const common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
     if (common) canon = path.dirname(common)
     try {
         canon = fs.realpathSync.native(canon)
     } catch {}
+}
+// git did not answer although a .git is above the folder (a folder of another owner without safe.directory, a broken
+// git config, no git on PATH): the folder is resolved by its own path, as always, and this line on stderr says so.
+// The hook cache (hooks/hook-cache.mjs, GIT_UNANSWERED) keeps no answer that carries it: with git healthy the same
+// folder may belong to another project.
+if (!common) {
+    for (let dir = abs; ; dir = path.dirname(dir)) {
+        if (fs.existsSync(path.join(dir, ".git"))) {
+            process.stderr.write(`profile: git did not answer for ${abs} although ${dir} has a .git; resolved by the folder's own path\n`)
+            break
+        }
+        if (path.dirname(dir) === dir) break
+    }
 }
 
 // --- gate resolver: the same code that picks the checks ----------------------------

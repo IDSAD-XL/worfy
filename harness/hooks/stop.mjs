@@ -334,13 +334,50 @@ function isMain() {
     }
 }
 
+// The qmd index refresh on Stop (bin/qmd-refresh --quiet). It was a hook of its own in
+// hooks.json, a process of node at the end of every turn, although qmd-refresh asks the network at most once in its
+// THROTTLE of 300 s and first walks the notes for one newer than the index. Now this hook starts it only when the time
+// of its last start, the file qmd-refresh-started in the gate state folder, is QMD_REFRESH_TTL_MS old or more (or there
+// is none), and writes that time first: a new note reaches the index at the first Stop after the 300 s. It waits for the
+// check as hooks.json did (its limit was 15 s); qmd-refresh sends the update itself to the background. Its output is
+// dropped: Codex reads the stdout of a Stop hook as its decision. Any failure is left alone. For tests:
+// CLAUDE_QMD_REFRESH_BIN replaces bin/qmd-refresh; a test's own gate state (CLAUDE_GATE_STATE, which only tests set)
+// without it starts no qmd-refresh at all, since the real one reads the machine's index and may ask the network (the
+// Stop hooks of the Codex tests run with the real home). Tests: hooks/tests/session-hooks.test.sh.
+export const QMD_REFRESH_TTL_MS = 300_000
+const QMD_REFRESH_MS = 15_000
+function refreshQmd(input) {
+    let payload = null
+    try {
+        payload = JSON.parse(input)
+    } catch {}
+    if (field(payload, "hook_event_name") !== "Stop") return
+    if (process.env.CLAUDE_GATE_STATE && !process.env.CLAUDE_QMD_REFRESH_BIN) return
+    const marker = path.join(gateStateDir(), "qmd-refresh-started")
+    try {
+        if (Date.now() - fs.statSync(marker).mtimeMs < QMD_REFRESH_TTL_MS) return
+    } catch {}
+    try {
+        fs.mkdirSync(path.dirname(marker), { recursive: true })
+        fs.writeFileSync(marker, "")
+    } catch {}
+    const here = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)))
+    const bin = process.env.CLAUDE_QMD_REFRESH_BIN || path.join(path.dirname(here), "bin", "qmd-refresh")
+    spawnSync(process.execPath, [bin, "--quiet"], { stdio: "ignore", timeout: QMD_REFRESH_MS, windowsHide: true })
+}
+
 if (isMain()) {
     let code = 0
+    let input = ""
     try {
-        code = main(await readStdin(STDIN_FIRST_BYTE_MS))
+        input = await readStdin(STDIN_FIRST_BYTE_MS)
+        code = main(input)
     } catch (e) {
         // code stays 0: a broken hook must not hold the turn.
         process.stderr.write(`stop: ${String(e?.message ?? e).split("\n")[0]}\n`)
     }
+    try {
+        refreshQmd(input)
+    } catch {}
     process.exitCode = code
 }

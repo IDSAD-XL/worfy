@@ -242,6 +242,9 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
 
 - **Three sources.** The SDK's `rate_limit_event` from any Session. The `rate_limits` that Claude Code passes to the status line
   command, copied to a file by a small script worfy puts in front of the user's own command. And a usage request of the SDK.
+  Claude Code updates the status line up to about three times a second while it streams, so the script rewrites the file
+  only when its content changed, and at most once in 5 seconds. A change that comes sooner waits for the next update of
+  the status line, which may come only with the next turn.
   worfy watches that file's folder and also checks the file every second (on Windows only the check, see below).
 - **Passive sources first.** The usage request goes at most every 30 minutes, and is skipped while the passive sources are fresh. It
   costs no tokens: its process keeps no session and has no settings, MCP servers, tools or API keys

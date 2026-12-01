@@ -378,7 +378,11 @@ describe('the qmd scripts of the Harness, as Claude Code starts them', () => {
     const mcp = JSON.parse(readFileSync(join(HARNESS, '.mcp.json'), 'utf8')) as { mcpServers: Record<string, unknown> }
     expect(mcp.mcpServers.qmd).toEqual({ command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/bin/qmd-mcp'] })
     const hooks = JSON.parse(readFileSync(join(HARNESS, 'hooks', 'hooks.json'), 'utf8')) as { hooks: { Stop: { hooks: { command: string }[] }[] } }
-    expect(hooks.hooks.Stop.flatMap((group) => group.hooks.map((hook) => hook.command))).toContain('node "${CLAUDE_PLUGIN_ROOT}/bin/qmd-refresh" --quiet')
+    // Since worfy-perf ticket 12 the Stop hook stop.mjs starts qmd-refresh, at most once in 300 s.
+    expect(hooks.hooks.Stop.flatMap((group) => group.hooks.map((hook) => hook.command))).toContain('node "${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs"')
+    const stop = readFileSync(join(HARNESS, 'hooks', 'stop.mjs'), 'utf8')
+    expect(stop).toContain('path.join(path.dirname(here), "bin", "qmd-refresh")')
+    expect(stop).toContain('spawnSync(process.execPath, [bin, "--quiet"]')
   })
 })
 

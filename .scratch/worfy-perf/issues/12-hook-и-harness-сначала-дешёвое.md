@@ -1,7 +1,8 @@
 # 12 — Hook-и Harness, сначала дешёвое: кэш profile и корня репозитория, matcher-ы, status-line bridge, редкая чистка, TTL отметки qmd-refresh
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T16:09Z
+Branch: worfy-perf/12
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 12; «Решения владельца», Q1 (часть 7) и Q5; «Решено Orchestrator-ом»
 («`stage-lines.mjs` входит в Ticket hook-ов»); «Не в этом Epic-е» (постоянный процесс hook-ов); «Риски» («Hook-и
@@ -79,18 +80,70 @@ Harness, PR ждёт проверки на Windows.
 
 - [ ] Test: второй вызов guard-а в том же cwd не запускает `bin/profile` и `git rev-parse`; смена ветки, файла Profile-а
       или реестра даёт промах кэша.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-cache.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: на `harness/hooks/tests/guard-pipe-corpus.jsonl` guard с кэшем и без даёт одинаковые решения.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-cache.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: вызовы Read, Grep и Glob не запускают ни одного процесса hook-а Harness.
+  - evidence: test-run pass · `bash harness/hooks/tests/calls.test.sh` exit 0; `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: чистка папки state идёт не чаще раза в час.
+  - evidence: test-run pass · `bash harness/hooks/tests/calls.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: status-line bridge не пишет файл limits без изменения содержимого и пишет не чаще раза в 5 s.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/statusline-bridge.test.ts` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: при отметке `qmd-refresh` моложе 300 s hook Stop не запускает процесс `qmd-refresh`.
+  - evidence: test-run pass · `bash harness/hooks/tests/session-hooks.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Test: `stage-lines.mjs` запускает один `epic-status` на prompt и печатает те же строки.
+  - evidence: test-run pass · `bash harness/hooks/tests/session-hooks.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Замер 100 вызовов смешанного набора: процессы и CPU hook-ов до и после — в «Итог»; вывод о постоянном процессе
       hook-ов (нужен или нет, по порогу 2 s CPU на 100 вызовов) — там же.
+  - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] Feature page `docs/features/skills-agents-and-hooks.md` называет matcher-ы и то, что log вызовов не видит
       повторов Read, Grep и Glob.
+  - evidence: commit pass · worfy-perf/12: cheaper Harness hooks: a cache of profile and work tree, matchers, rarer writes · - - · 92117715683c168da4b66aa4280069d244c1ec0d
 - [ ] (вручную) Сделай: в Stable worfy запусти Wave из 5 Ticket-ов и смотри, как уходит prompt в Session Orchestrator-а
       → Должно быть: prompt уходит без заметной паузы; Activity Monitor не показывает десятков процессов node в
       секунду.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+**Замер** (`bash harness/hooks/tests/hook-cost.test.sh`, Mac, машина делится с другими агентами): 100 вызовов tool-ов
+Subagent-а в worktree зарегистрированного Project-а, половина — Read, Grep и Glob, каждый через PreToolUse и
+PostToolUse hook-и `hooks.json`. «До» — тот же script на копии Harness с `origin/main` (`HOOK_COST_HARNESS`).
+
+| | Процессы | Из них node | git | CPU | Время |
+|---|---|---|---|---|---|
+| До | 301 | 211: `calls.mjs` 100, `guard.mjs` 50, `profile` 30, `gate-resolve.mjs` 30 | 90 | 8,11 s | 8,7 s |
+| После | 107 | 103: `guard.mjs` 50, `calls.mjs` 50, `profile` 1, `gate-resolve.mjs` 1 | 4 | 3,1–4,7 s | 3,5–6,0 s |
+
+(В обеих строках ещё один node — сам driver замера.)
+
+**Вывод о постоянном процессе hook-ов: порог превышен.** После правок CPU — 3,1–4,7 s на 100 вызовов (разброс — нагрузка других агентов), больше порога
+2 s. Остаток — почти целиком запуск node: 50 процессов guard-а и 50 процессов `calls.mjs`, по одному на вызов, который
+пишет. Кэш больше ничего не снимет: `bin/profile` и `git rev-parse` уже идут один раз на папку. Orchestrator
+спрашивает владельца о постоянном процессе hook-ов (Q5). На Windows замер не сделан: там script не считает git и CPU.
+
+**Что сделано:**
+
+- Кэш ответов `bin/profile` и `git rev-parse` — `harness/hooks/hook-cache.mjs`, в `<gate state>/hook-cache/`. Вместо
+  mtime ответ держится на хэше содержимого: `.git` каждой папки вверх до репозитория, `HEAD`, config, `commondir`,
+  файлы реестра, `user.json` и файлы Profile-ей всех имён реестра. Упавший или медленный запуск не сохраняется, любой ответ, данный, пока git не отвечал в папке с `.git` (review раундов 1 и 2: `bin/profile` тогда отвечает по пути самой папки и пишет об этом строку в stderr), тоже; папка берётся с раскрытыми symlink-ами;
+  переменные `GIT_CONFIG*` входят в ключ, а при `GIT_DIR`, `GIT_WORK_TREE` и других переменных, которые меняют поиск репозитория, кэш выключен; `CLAUDE_HOOK_CACHE=off` выключает его тоже; записи старше суток удаляются не чаще раза в час. Пользуются guard и
+  `stage-lines.mjs`.
+- Matcher `calls.mjs` на PostToolUse и PostToolUseFailure — всё, кроме Read, Grep и Glob, регулярным выражением без
+  lookahead (Codex читает matcher crate-ом regex Rust, там lookahead нет).
+- Чистка `calls/` — не чаще раза в час, по файлу `.swept`.
+- Status-line bridge не пишет тот же текст и пишет не чаще раза в 5 s; `--worfy-limits-only` при пропуске всё равно
+  печатает `written`, чтобы `.sh` не уходил в jq.
+- `qmd-refresh` больше не отдельный Stop hook: его запускает `stop.mjs`, только на Stop и только когда отметка
+  `qmd-refresh-started` старше 300 s (`QMD_REFRESH_TTL_MS` = `THROTTLE`, test держит их равными).
+- `stage-lines.mjs` — один `epic-status --json --with-lines [<epic>]` (новый флаг) вместо трёх.
+
+**Test-ы, красные на базе** (те же файлы против копии `origin/main`): `guard-cache.test.sh` (5 провалов; теперь 34 проверки, в том числе «упавший `bin/profile`, отказ git и Profile, изменённый во время запуска, не сохраняются»),
+`calls.test.sh` (4), `session-hooks.test.sh` (8), `hook-cost.test.sh` (2). Решения guard-а на
+`guard-pipe-corpus.jsonl` и правках файлов (198 вызовов, 135 отказов) одинаковы без кэша, с холодным и с тёплым кэшем.
+
+**Что ушло из поведения:** log вызовов не видит повторов Read, Grep и Glob (цена Q5); если `epic-status` падает,
+`stage-lines.mjs` не печатает ни одной строки (раньше голый запуск мог пройти один); `qmd-refresh` не запускается в
+test-ах, где задан `CLAUDE_GATE_STATE` без `CLAUDE_QMD_REFRESH_BIN`; новая заметка попадает в индекс до 300 s позже
+первого Stop после неё.

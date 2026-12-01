@@ -5,7 +5,7 @@
 // against it and, where /bin/sh is, against the entry scripts/statusline-bridge.sh that the user's
 // `statusLine` names in the .app.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, relative, win32 } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -365,7 +365,8 @@ interface Bridge {
   limitsFolders: (env: Record<string, string | undefined>, platform: NodeJS.Platform, home?: string) => string[]
   commandRunner: (command: string, platform: NodeJS.Platform, env: Record<string, string | undefined>, exists: (path: string) => boolean) => { file: string; args: string[]; shell: boolean }
   LIMITS_FILE: string
-  writeLimits: (folders: string[], limits: string) => number
+  WRITE_EVERY_MS: number
+  writeLimits: (folders: string[], limits: string, now?: number) => number
 }
 const bridge = async (): Promise<Bridge> => (await import(pathToFileURL(MJS).href)) as Bridge
 
@@ -395,6 +396,55 @@ describe('statusline-bridge.mjs: writeLimits', () => {
     expect(readdirSync(fine)).toEqual([LIMITS_FILE])
     expect(readFileSync(join(fine, LIMITS_FILE), 'utf8')).toBe('{"five_hour":{"used_percentage":12}}\n')
     expect(readdirSync(scratch).sort()).toEqual(['a-file', 'blocked', 'fine'])
+  })
+
+  // worfy-perf ticket 12: the status line updates up to about three times a second while Claude Code streams, and
+  // each write woke worfy's watcher of the file.
+  it('does not write the file again when it already holds the same Limits, and still counts the folder', async () => {
+    const { LIMITS_FILE, writeLimits } = await bridge()
+    const file = join(scratch, LIMITS_FILE)
+    writeFileSync(file, '{"five_hour":{"used_percentage":12}}\n')
+    const old = new Date(Date.now() - 60_000)
+    utimesSync(file, old, old)
+    const before = statSync(file)
+    expect(writeLimits([scratch], '{"five_hour":{"used_percentage":12}}')).toBe(1)
+    const after = statSync(file)
+    expect([after.mtimeMs, after.ino]).toEqual([before.mtimeMs, before.ino])
+    expect(readdirSync(scratch)).toEqual([LIMITS_FILE])
+  })
+
+  it('writes at most once in 5 s: ten new Limits within 5 s give one write, the next one after 5 s is written', async () => {
+    const { LIMITS_FILE, WRITE_EVERY_MS, writeLimits } = await bridge()
+    expect(WRITE_EVERY_MS).toBe(5_000)
+    const file = join(scratch, LIMITS_FILE)
+    const limits = (n: number) => `{"five_hour":{"used_percentage":${n}}}`
+    const start = Date.now()
+    let writes = 0
+    let seen = ''
+    for (let n = 0; n < 10; n += 1) {
+      // Each update counts the folder: the entry statusline-bridge.sh must not fall back to jq and write it after all.
+      expect(writeLimits([scratch], limits(n), start + n * 450)).toBe(1)
+      const now = existsSync(file) ? `${statSync(file).mtimeMs}:${readFileSync(file, 'utf8')}` : ''
+      if (now !== seen) writes += 1
+      seen = now
+    }
+    expect(writes).toBe(1)
+    expect(readFileSync(file, 'utf8')).toBe(`${limits(0)}\n`)
+    expect(writeLimits([scratch], limits(10), statSync(file).mtimeMs + WRITE_EVERY_MS + 1)).toBe(1)
+    expect(readFileSync(file, 'utf8')).toBe(`${limits(10)}\n`)
+    expect(readdirSync(scratch)).toEqual([LIMITS_FILE])
+  })
+
+  it('run as the entry asks (--worfy-limits-only) on the same Limits: prints written and leaves the file as it was', () => {
+    const status = JSON.stringify(STATUS)
+    expect(spawnSync(scriptNode(), [MJS, '--worfy-limits-only'], { input: status, encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS, env: { PATH: process.env.PATH ?? '', HOME: scratch, USERPROFILE: scratch, WORFY_DATA_DIR: scratch } }).stdout).toBe('written\n')
+    const file = join(scratch, 'statusline-limits.json')
+    const old = new Date(Date.now() - 60_000)
+    utimesSync(file, old, old)
+    const before = statSync(file).mtimeMs
+    const again = spawnSync(scriptNode(), [MJS, '--worfy-limits-only'], { input: status, encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS, env: { PATH: process.env.PATH ?? '', HOME: scratch, USERPROFILE: scratch, WORFY_DATA_DIR: scratch } })
+    expect([again.status, again.stdout]).toEqual([0, 'written\n'])
+    expect(statSync(file).mtimeMs).toBe(before)
   })
 })
 

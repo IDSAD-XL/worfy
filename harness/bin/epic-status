@@ -15,6 +15,11 @@
 //   accepted it (specStatusOf below; TICKETS.md, "Spec status"); an epic without one has neither key.
 //   --ref in a Silent project (profile mode "silent") is exit 3: there the status does not live in branches.
 //
+// epic-status --json --with-lines [epic] — the same object, and after "tickets" two keys more: "lines", the Stage line of
+//   every epic as the bare run prints them, and "own", the line `epic-status <epic>` prints (branch included), or null
+//   without an epic or with one that does not exist. One run instead of three for hooks/stage-lines.mjs, which hands the
+//   lines to each prompt. Not with --ref.
+//
 // epic-status --manual-open [--json] — the manual items of the "done" section of every done ticket of every epic
 //   that no person has checked yet (manualOpen below): one line per item, or {"items":[…]} with --json. It reads
 //   the working tree only: with --ref or an epic name it is exit 2.
@@ -526,7 +531,7 @@ function specStatusOf(raw) {
     return { status: B(Array.from(value).slice(0, SPEC_STATUS_MAX).join("")), acceptedAt: date ? date[0] : null }
 }
 
-function jsonDump(tree, ref) {
+function jsonDump(tree, ref, extra = "") {
     const label = jsonRaw(ref)
     const epics = tree.exists ? tree.epics() : []
     const specs = tree.readFiles(
@@ -540,7 +545,7 @@ function jsonDump(tree, ref) {
     }
     const e = epics.map((n) => `{"epic":${jsonRaw(n)},"hasSpec":${tree.hasFile(n, "spec.md")},"hasMap":${tree.hasFile(n, "map.md")}${specJson(n)}}`)
     const t = rows(tree, null).map((r) => ticketJson(r, ref))
-    out(`{"ref":${label},"epics":[${e.join(",")}],"tickets":[${t.join(",")}]}\n`)
+    out(`{"ref":${label},"epics":[${e.join(",")}],"tickets":[${t.join(",")}]${extra}}\n`)
 }
 
 // --- --manual-open ---------------------------------------------------------------------------
@@ -597,6 +602,7 @@ function manualOpen(tree, json) {
 
 // --- the Stage line ----------------------------------------------------------------------
 const pad2 = (n) => (n.length < 2 ? "0" + n : n)
+// The Stage line of one epic, without its line break (bytes as a string).
 function lineFor(parent, epic, where) {
     const tree = diskTree(parent)
     const tickets = rows(tree, epic === "" ? null : epic)
@@ -604,7 +610,7 @@ function lineFor(parent, epic, where) {
     const DOT = B(" · ")
     if (tickets.length === 0) {
         const stage = isFile(dir + "/spec.md") ? "/to-spec" : isFile(dir + "/map.md") ? "/wayfinder" : "—"
-        return out(`${B(stage)}${DOT}${epic}${where} ${B("—")} no tickets\n`)
+        return `${B(stage)}${DOT}${epic}${where} ${B("—")} no tickets`
     }
     let ndone = 0
     let working = false
@@ -648,7 +654,7 @@ function lineFor(parent, epic, where) {
     }
     if (nostatus > 0) line += `${DOT}${nostatus} without Status`
     if (oldhdr > 0) line += `${DOT}${oldhdr} with an old header ${B("—")} run ticket migrate`
-    out(line + "\n")
+    return line
 }
 
 // --- main ------------------------------------------------------------------------------
@@ -658,11 +664,13 @@ function main() {
     let JSON_REF = ""
     let ROOT_ARG = ""
     let MANUAL_OPEN = false
+    let WITH_LINES = false
     const argv = process.argv.slice(2)
     let i = 0
     for (; i < argv.length; i++) {
         const a = argv[i]
         if (a === "--json") JSON_MODE = true
+        else if (a === "--with-lines") WITH_LINES = true
         else if (a === "--manual-open") MANUAL_OPEN = true
         else if (a === "--ref") {
             if (i + 1 >= argv.length) fail(2, "epic-status: --ref without a value")
@@ -687,6 +695,7 @@ function main() {
     if (MANUAL_OPEN && JSON_REF !== "") fail(2, "epic-status: --manual-open reads the working tree; --ref is not supported with it")
     if (MANUAL_OPEN && rest.length > 0) fail(2, "epic-status: --manual-open lists every epic; it takes no epic name")
     if (!JSON_MODE && JSON_REF !== "") fail(2, "epic-status: --ref only together with --json")
+    if (WITH_LINES && (!JSON_MODE || JSON_REF !== "" || MANUAL_OPEN)) fail(2, "epic-status: --with-lines only together with --json, without --ref")
 
     // --- tickets root ----------------------------------------------------------------------
     // One reader for everyone: `ticket root` (profile, --root, git top-level). An explicit --root is
@@ -790,7 +799,17 @@ function main() {
             }
             tree = refTree(entries, scratchGit)
         }
-        jsonDump(tree, B(JSON_REF || branch || "."))
+        let extra = ""
+        if (WITH_LINES) {
+            // The lines of the bare run and of `epic-status <epic>`, in the same run (hooks/stage-lines.mjs).
+            const lines = isDir(scratch) ? diskTree(scratch).epics().map((epic) => jstr(lineFor(scratch, epic, ""))) : []
+            let epic = rest[0] ?? ""
+            if (epic.endsWith("/")) epic = epic.slice(0, -1)
+            epic = epic.slice(epic.lastIndexOf("/") + 1)
+            const own = epic && isDir(scratch + "/" + epic) ? jstr(lineFor(scratch, B(epic), branch ? B(" · " + branch) : "")) : "null"
+            extra = `,"lines":[${lines.join(",")}],"own":${own}`
+        }
+        jsonDump(tree, B(JSON_REF || branch || "."), extra)
         finish(0)
     }
 
@@ -807,10 +826,10 @@ function main() {
             out(B(`no epic "${epic}" in ${scratch}`) + "\n")
             finish(1)
         }
-        lineFor(scratch, B(epic), branch ? B(" · " + branch) : "")
+        out(lineFor(scratch, B(epic), branch ? B(" · " + branch) : "") + "\n")
     } else {
         if (branch) out(B(branch + ":") + "\n")
-        for (const epic of diskTree(scratch).epics()) lineFor(scratch, epic, "")
+        for (const epic of diskTree(scratch).epics()) out(lineFor(scratch, epic, "") + "\n")
     }
 }
 
