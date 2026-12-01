@@ -212,8 +212,9 @@ describe('the log of blocks', () => {
   })
 
   it('the watchdog module reaches no network and no other folder: it imports only fs, path, async_hooks, perf_hooks and the removal helper', () => {
+    // A Windows checkout may end the lines with \r\n.
     const source = readFileSync(join(__dirname, '../../src/main/perf/watchdog.ts'), 'utf8')
-    const imports = [...source.matchAll(/^import .* from '([^']+)'$/gm)].map((match) => match[1])
+    const imports = [...source.matchAll(/^import .* from '([^']+)'\r?$/gm)].map((match) => match[1])
     expect(imports.sort()).toEqual(['../../shared/ipc/diagnostics', '../storage/remove', 'node:async_hooks', 'node:fs', 'node:fs/promises', 'node:path', 'node:perf_hooks'])
   })
 })

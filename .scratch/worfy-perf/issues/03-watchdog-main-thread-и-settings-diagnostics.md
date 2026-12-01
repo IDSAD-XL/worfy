@@ -96,3 +96,42 @@ test-ам», Seam 3; «Как поймём, что работает»; исто�
   - needs: mac stable
 - [ ] Feature page `docs/features/storage-and-diagnostics.md` описывает блоки main thread, log и раздел.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Механизм метки.** `AsyncLocalStorage` Node (`runLabelled`, `labelled` в `src/main/perf/watchdog.ts`) плюс hook
+  `async_hooks` только с `before`/`after`. `before` берёт время и `getStore()` callback-а, который сейчас начнётся;
+  `after` меряет его. Под Node Electron 44 (v24.22.2, `AsyncLocalStorage` на AsyncContextFrame) проверено до кода:
+  `getStore()` в `before` отдаёт store callback-а — для продолжения promise-а после `await fs.promises.stat`, для
+  callback-а `fs.stat`, для таймера, поставленного задачей, и для таймера внутри `setImmediate`. Синхронная часть
+  помеченной задачи — своя рамка: callback, в котором она идёт (таймер с `labelled(...)`, вызов IPC из native-кода
+  Electron), начался без метки. Вложенный callback считает только своё время, блок не пишется дважды. Почему не
+  обёртка «метка на входе, снятие на выходе»: она покрыла бы только синхронную часть, а блок из «Проблемы» spec-а
+  начинался в callback-е `fs.stat`.
+- **Tick.** Один таймер 1 s (`unref`) и одна гистограмма `monitorEventLoopDelay` (resolution 20 ms). Задержка > 200 ms,
+  которой hook не видел, пишется одним блоком `unknown`; если в ту же секунду hook сохранил блок, задержка считается им
+  (`shortcut:` в коде). Внутри hook-а файлы не трогаются, без блоков ничего не пишется.
+- **Метки.** IPC — имя канала (обёртка в `src/main/ipc/index.ts`). Источники «Проблемы» spec-а, одна строка на место
+  (след дополнен по решению Orchestrator-а 2026-12-01): `timer:flightRecorder.recompute`, `timer:stages.refresh`,
+  `timer:archive.tick`, `timer:registry.poll`, `watch:docs`. Остальное — `unknown`.
+- **Цена (замер под Node Electron 44 на Mac, разовый vitest-файл, не в репозитории).** Пустой цикл, p99
+  `monitorEventLoopDelay` (resolution 1 ms), окна по 1,2 s, три раунда: без watchdog-а 1,211 / 1,182 / 1,247 ms, с ним
+  1,208 / 1,180 / 1,225 ms — разница ≤ 0,03 ms при пределе 1 ms. Под нагрузкой promise-ами (2000 `await` каждые
+  20 ms): p99 1,25–1,37 ms → 1,74–2,16 ms (+0,4…0,9 ms). Цена одного `await` в цикле из 10⁶: 0,013 µs без hook-а,
+  0,110 µs с hook-ом — каждое продолжение promise-а тоже меряется.
+- **Дешёвый вариант, если цена `await` окажется дорогой** (выбор Orchestrator-а с владельцем; по критерию тикета —
+  пустой цикл — полный вариант укладывается): `createHook({ before, after, trackPromises: false })` — опция есть в
+  Node Electron 44. Замер: 0,013 µs на `await`, как без hook-а. Цена в точности: блок в продолжении promise-а после
+  `await` пишется `unknown` (его ловит только гистограмма); блок в callback-е `fs.stat` или таймера сохраняет метку —
+  `AsyncLocalStorage` переносит её и без promise hook-ов.
+- **Log.** `<папка данных>/diagnostics/main-thread.log` (`diagnosticsDir()` в `src/main/storage/paths.ts`), строка
+  `<ISO-время> <ms> <метка>`; ротация на 1 MiB в `.1`…`.3`, не больше 4 MiB.
+- **Settings → Diagnostics** — группа App, после Machines; дни с блоками за 14 дней, три частые метки дня, «Open log
+  folder» (`shell.openPath` папки, которую main знает сам). IPC-домен `diagnostics`, каналы `local`.
+- **Test-ы.** Красными сначала были test метки IPC (писал `unknown` вместо `diagnostics.openFolder`) и test таймера с
+  `labelled(...)` (писал `unknown`) — до обёртки в `src/main/ipc/index.ts` и рамки синхронной части. Остальные test-ы
+  `test/unit/main-watchdog.test.ts` и `test/unit/diagnostics-section.test.tsx` написаны после первой версии модуля.
+  Восемь mutant-ов (порог, метка, `unknown` гистограммы, ротация, вложенное время, окно 14 дней, три метки, обёртка IPC)
+  — все красные.
+- **Не проверено.** Ручной пункт — владельцу на Stable. На Windows `performance.now()` и гистограмма могут считать сон
+  машины блоком `unknown` (на macOS монотонные часы во сне стоят) — не измерено.
