@@ -172,3 +172,58 @@ p99 4,2 → 7 ms, max 18,9 → 7,9 ms; `pnpm typecheck`, `pnpm lint` — exit 0;
 3. Одна ветка из пяти ссылается на ref, которого в git уже нет. Что будет с остальными четырьмя?
    - Ответ: прочитаются: скрипт отдаёт для этого ref-а запись `error`, и упавшей помечается только его ветка.
    - Строки: `harness/bin/epic-status:815-824`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Rebase onto origin/main after #2493 (worfy-perf 12) landed, checked by the orchestrator with `git range-diff` at 978e87a69. Only one conflict, in `harness/bin/epic-status`, and one follow-up commit; no other change to the reviewed work.
+>
+> - `harness/bin/epic-status:539-559`: both sides kept. #2493's `extra` argument (the `lines` and `own` fields of `--with-lines`) now goes through this PR's `jsonSlice(tree, ref, extra = "")`, after `tickets`; `jsonDump(tree, ref, extra)` prints the slice and the newline. The `--with-lines` call (`:837`) is the one #2493 merged, so its output is unchanged; the run with several `--ref` calls `jsonSlice(t, B(ref))` without `extra` (`:818`), and `--with-lines` with any `--ref` is still refused with exit 2 (`:710`).
+> - `harness/bin/tests/epic-status.test.sh` merged without a conflict: #2493's node join of the `--with-lines` lines and this PR's section on several `--ref` are both there.
+> - 978e87a69 only moves the line numbers of the Code story (`harness/bin/epic-status:806-815` → `815-824`); story-check was exit 2 before it, exit 0 after.
+>
+> Ran (implementer, macOS, exit codes): epic-status.test.sh 0, session-hooks.test.sh 0, guard-cache.test.sh 0, `node scripts/vitest-electron.mjs test/contract/workflow-reader.test.ts test/contract/workflow-stages.test.ts` 0 (143 passed, 1 skipped), `pnpm typecheck` 0, `pnpm lint` 0, story-check 0, evidence-check 0.
+>
+> Rounds 1–2 and the eval (main 16/17; the two weak cases do not read epic-status) stand.
+
+Code: `harness/bin/epic-status:539-559` · key lines: 539
+
+```
+// The --json object of `tree`, labelled `ref`, with `extra` after "tickets", without the newline.
+function jsonSlice(tree, ref, extra = "") {
+    const label = jsonRaw(ref)
+    const epics = tree.exists ? tree.epics() : []
+    const specs = tree.readFiles(
+        epics.filter((n) => tree.hasFile(n, "spec.md")),
+        "spec.md",
+    )
+    const specJson = (n) => {
+        if (!specs.has(n)) return ""
+        const s = specStatusOf(specs.get(n))
+        return `,"specStatus":${s.status === null ? "null" : jstr(s.status)},"acceptedAt":${s.acceptedAt === null ? "null" : jstr(s.acceptedAt)}`
+    }
+    const e = epics.map((n) => `{"epic":${jsonRaw(n)},"hasSpec":${tree.hasFile(n, "spec.md")},"hasMap":${tree.hasFile(n, "map.md")}${specJson(n)}}`)
+    const t = rows(tree, null).map((r) => ticketJson(r, ref))
+    return `{"ref":${label},"epics":[${e.join(",")}],"tickets":[${t.join(",")}]${extra}}`
+}
+
+function jsonDump(tree, ref, extra = "") {
+    out(jsonSlice(tree, ref, extra) + "\n")
+}
+```
+
+Code: `harness/bin/epic-status:806-815` · key lines: 806
+
+```
+                        if (tab < 0) continue
+                        const [mode, type, oid] = rec.slice(0, tab).split(" ")
+                        const p = rec.slice(tab + 1)
+                        if (type !== "blob" || mode === "120000" || !p.startsWith(prefix)) continue
+                        entries.push([p.slice(prefix.length), oid])
+                    }
+                }
+                return refTree(entries, scratchGit)
+            }
+            if (JSON_REFS.length > 1) {
+```
