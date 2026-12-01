@@ -228,8 +228,8 @@ interface TrackIndex {
   byId: ReadonlyMap<string, TrackFact>
   /** Subagent facts by `<session>\0<agent id>`. */
   subagents: ReadonlyMap<string, readonly TrackFact[]>
-  /** Turn facts by Session. */
-  turns: ReadonlyMap<string, readonly TrackFact[]>
+  /** The turn of a Session that holds a time (turnLookup), by Session. */
+  turns: ReadonlyMap<string, (ts: number) => TrackFact | undefined>
   /** The Sessions of Waves: Orchestrators. */
   orchestrators: ReadonlySet<string>
   /** The Subagents that ended with a REJECTED verdict (the reader's outcome `rejected`). */
@@ -255,6 +255,52 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V): void => {
   else list.push(value)
 }
 
+/** The first index of a sorted list whose value is at least `value`; the list's length when none is. */
+function firstAtLeast(sorted: readonly number[], value: number): number {
+  let low = 0
+  let high = sorted.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (sorted[middle]! < value) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/** The first index of a sorted list whose value is above `value`; the list's length when none is. */
+function firstAbove(sorted: readonly number[], value: number): number {
+  let low = 0
+  let high = sorted.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (sorted[middle]! <= value) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/**
+ * The first turn of the list, in its order, that holds a time (`holds`): what `turns.find((turn) => holds(turn, ts))`
+ * gives, without a pass over the list for each response (a Session of 60k turns had the ledger take 24 s; review of
+ * #2482). For turns in the order of their starts — as the readers give them — a binary search on the starts and on the
+ * running maximum of the ends: the first turn whose end reaches the time is the first one that holds it, when its
+ * start is not after it. Turns in another order, or with a time that does not parse, are searched one by one.
+ */
+export function turnLookup(turns: readonly TrackFact[]): (ts: number) => TrackFact | undefined {
+  const starts = turns.map((turn) => ms(turn.start))
+  const ends = turns.map((turn) => (turn.end === null ? Infinity : ms(turn.end)))
+  const ordered = starts.every((start, index) => !Number.isNaN(start) && !Number.isNaN(ends[index]!) && (index === 0 || start >= starts[index - 1]!))
+  if (!ordered) return (ts) => turns.find((turn) => holds(turn, ts))
+  const reach: number[] = []
+  for (const end of ends) reach.push(Math.max(end, reach.at(-1) ?? -Infinity))
+  return (ts) => {
+    // The turns that start at or before the time are those before `started`; the first whose end reaches it holds it.
+    const started = firstAbove(starts, ts)
+    const first = firstAtLeast(reach, ts)
+    return first < started ? turns[first] : undefined
+  }
+}
+
 function indexTrack(facts: readonly TrackFact[], bindings: readonly SessionBinding[]): TrackIndex {
   const subagents = new Map<string, TrackFact[]>()
   const turns = new Map<string, TrackFact[]>()
@@ -267,7 +313,8 @@ function indexTrack(facts: readonly TrackFact[], bindings: readonly SessionBindi
     if (agent !== null) push(subagents, `${fact.session}\0${agent}`, fact)
   }
   const rejected = facts.filter((fact) => fact.kind === 'subagent' && fact.outcome === 'rejected' && fact.end !== null)
-  return { byId: new Map(facts.map((fact) => [fact.id, fact])), subagents, turns, orchestrators, rejected, bindings }
+  const lookups = new Map([...turns].map(([session, list]) => [session, turnLookup(list)]))
+  return { byId: new Map(facts.map((fact) => [fact.id, fact])), subagents, turns: lookups, orchestrators, rejected, bindings }
 }
 
 const holds = (fact: TrackFact, ts: number): boolean => ms(fact.start) <= ts && (fact.end === null || ts <= ms(fact.end))
@@ -317,7 +364,7 @@ function trackRound(track: TrackIndex, role: LedgerRole, ticket: string | null, 
 function placeInTrack(track: TrackIndex, response: LedgerResponse, orchestrator: boolean): Place | null {
   const { ts } = response
   if (response.subagent === null) {
-    const fact = track.turns.get(response.session)?.find((item) => holds(item, ts))
+    const fact = track.turns.get(response.session)?.(ts)
     if (fact === undefined) return null
     const epic = trackEpic(track, fact)
     if (orchestrator) return { role: 'orchestrator', epic, ticket: null, round: NONE }

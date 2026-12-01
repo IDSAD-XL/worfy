@@ -27,49 +27,52 @@
 // Codex weighs nothing in this Epic. How many files of the other folders could not be read goes with it (`unreadable`):
 // W counts none of them.
 //
-// Nothing is written anywhere (ADR-0005, ADR-0092): limits.json and usage.json are read with no set-aside of a file
-// that does not parse, which is the owners' (LimitsTracker, AssistantUsageLedger) to do.
+// The service writes nothing: limits.json and usage.json are read with no set-aside of a file that does not parse,
+// which is the owners' (LimitsTracker, AssistantUsageLedger) to do. The transcript index it reads through (`index`)
+// keeps its own state in `<WORFY_DATA_DIR>/usage-index/` (ADR-0005 and ADR-0092, the Amendments of 2026-12-01).
 //
-// The cost of a read (worfy-polish ticket 192): the renderer asks every two minutes, and a read went over gigabytes of
-// transcripts. A read of a scope while the same one goes on waits for it and gets its answer; the readers read a file
-// that only grew on from where they stopped (TranscriptCache.grow), and a live Run's transcripts are tailed as the
-// Flight Recorder tails them (TailLines of src/main/flight-recorder/service.ts).
+// The cost of a read (worfy-polish tickets 192 and 193): the renderer asks every two minutes, and a read went over
+// gigabytes of transcripts in the main process. A read of a scope while the same one goes on waits for it and gets its
+// answer. In the app the Project's transcripts and the other folders are read by the transcript index in its worker
+// thread (src/main/usage/transcript-index/): it hears of changed files by events, reads only their new bytes, and keeps
+// its parses on disk across starts. The ledger itself is computed there too (ledger-view.ts): this service reads what
+// only the main process has, sends it as a question, and gets the view back, not the records. A live Run's transcripts
+// are tailed here as the Flight Recorder tails them (TailLines of src/main/flight-recorder/service.ts), and what the
+// tail kept stays while the Run goes on and is let go when the Run stops or when its read fails.
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { limitsStateSchema, claudeWindowMinutes, type LimitsState } from '../../shared/agent/limits'
-import { countedAt, usageLedgerSchema, type UsageLedger } from '../../shared/assistant/budget'
+import { limitsStateSchema, type LimitsState } from '../../shared/agent/limits'
+import { usageLedgerSchema, type UsageLedger } from '../../shared/assistant/budget'
 import { resolveAgentBindings } from '../../shared/binding/agents'
 import type { BindingWorkflow } from '../../shared/binding/resolve'
 import { journalFacts, type JournalFacts } from '../../shared/flight-recorder/from-journal'
 import type { RunFacts } from '../../shared/flight-recorder/spans'
 import { agentKey, type ManualBinding, type SessionBindingSignals } from '../../shared/ipc/bindings'
 import type { LedgerCacheView, LedgerScope, LedgerView } from '../../shared/ipc/ledger'
-import { CACHE_LOSS_CAUSES, cacheLosses, lifetimeOf, newStartEstimate, type CacheLoss, type JournalMark } from '../../shared/usage/cache-loss'
-import { buildLedger, ledgerPlacer, type AssistantCall, type LedgerInput, type LedgerResponse, type SessionBinding } from '../../shared/usage/ledger'
-import { contextOf, mergeById, type UsageRecord } from '../../shared/usage/response.mjs'
-import { estimateShare, REASONS, shareOf, type ShareEstimate, type NoShareEstimate } from '../../shared/usage/share-estimate.mjs'
+import type { JournalMark } from '../../shared/usage/cache-loss'
+import type { SessionBinding } from '../../shared/usage/ledger'
+import { mergeById, type UsageRecord } from '../../shared/usage/response.mjs'
 import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import { DEFAULT_PIPELINE } from '../../shared/workflow/pipeline'
-import type { Period, WorkFact } from '../../shared/work-track/facts'
+import type { WorkFact } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
 import { LIMITS_FILE } from '../agent/limits'
 import { USAGE_FILE } from '../assistant/budget/ledger'
 import { listRuns, type RunSummary } from '../autopilot/journal'
 import { TailLines } from '../flight-recorder/service'
 import { readRunTranscripts, type RunTranscripts, type TranscriptReadOptions, type TranscriptRun } from '../flight-recorder/transcripts'
-import { dataRoot } from '../storage/paths'
+import { claudeHome, dataRoot } from '../storage/paths'
 import type { HistoryPart } from '../vendors/history'
-import { journalRunFacts, withWaveParents, type JournalWave } from '../work-track/service'
-import { readProjectTranscripts, type CanvasSession, type TranscriptCache } from '../work-track/transcripts'
+import { journalRunFacts, type JournalWave } from '../work-track/service'
+import { appTranscriptCache, claudePart, codexPart, filesOn, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
+import { ledgerCacheView, ledgerSessions, ledgerView, type LedgerCanvasSession, type LedgerQuestion, type LedgerRun, type LedgerTranscripts } from './ledger-view'
 import { appLiveUsage, type LiveUsage } from './live'
 import { otherProjectsCache, readOtherProjectsUsage } from './other-projects'
+import type { TranscriptIndexPort } from './transcript-index/client'
+
+export type { LedgerCanvasSession }
 
 type Env = Readonly<Record<string, string | undefined>>
-
-/** A Session with a Node on the Canvas; `orchestrator` for the Orchestrator Node's. */
-export interface LedgerCanvasSession extends CanvasSession {
-  orchestrator: boolean
-}
 
 export interface LedgerServiceOptions {
   /** WORFY_DATA_DIR (Journals, limits.json, usage.json) and WORFY_CLAUDE_HOME (the transcripts); process.env by default. */
@@ -95,6 +98,12 @@ export interface LedgerServiceOptions {
   transcriptCache?: TranscriptCache
   /** What the other folders' files gave in earlier reads; the app's own for the Project's root by default. */
   otherCache?: TranscriptCache
+  /**
+   * The transcript index (src/main/usage/transcript-index/; the app's, in its worker thread): the Project's transcripts
+   * and the other folders are read through it, and `transcriptCache` and `otherCache` are not used. None — they are read
+   * here, over those caches.
+   */
+  index?: TranscriptIndexPort
   platform?: NodeJS.Platform
   /** The clock, in ms; Date.now by default. */
   now?: () => number
@@ -172,8 +181,22 @@ interface KeptRun {
 /** The Journal lines a cache loss reads: a wait for the Limits. */
 const WAIT_KINDS = new Set(['limits-hit', 'resumed'])
 const iso = (ms: number): string => new Date(ms).toISOString()
-/** How far back the lines before a cache loss read the Project's transcripts when the window is not known. */
-const WEEK_MS = 7 * 24 * 60 * 60_000
+/** The Canvas Sessions as plain data, as the transcript readers take them. */
+const plainCanvas = (canvas: readonly CanvasSession[]): CanvasSession[] => canvas.map(({ id, title, hidden }) => ({ id, title, hidden }))
+/** The Canvas Sessions as plain data for a ledger question. */
+const ledgerCanvas = (canvas: readonly LedgerCanvasSession[]): LedgerCanvasSession[] => canvas.map(({ id, title, hidden, orchestrator }) => ({ id, title, hidden, orchestrator }))
+/** A Run's read as plain data for a ledger question. */
+const ledgerRun = (run: RunRead): LedgerRun => ({
+  facts: run.facts,
+  usage: run.usage,
+  marks: run.marks,
+  sessions: [...run.sessions],
+  track: run.track,
+  start: run.start,
+  end: run.end,
+  vendor: run.journal.vendor ?? null,
+  actual: run.journal.actual ?? null,
+})
 
 /** A JSON file of worfy's data folder as `schema` reads it; null when it is not there or does not parse. */
 async function readData<T>(file: string, parse: (value: unknown) => { success: true; data: T } | { success: false }): Promise<T | null> {
@@ -200,39 +223,6 @@ function marksOf(lines: readonly string[]): JournalMark[] {
   }
   return marks
 }
-
-/**
- * The cache losses of the responses, each conversation — a Session or one Subagent — on its own, with the Journal lines
- * of the Runs whose Waves went to its Session (none outside every Run): cacheLosses takes the Journal of the Run the
- * conversation ran in.
- */
-function lossesOf(records: readonly UsageRecord[], marksOf: (session: string) => JournalMark[]): CacheLoss[] {
-  const conversations = new Map<string, UsageRecord[]>()
-  for (const record of records) {
-    const key = `${record.session}\0${record.subagent ?? ''}`
-    const list = conversations.get(key)
-    if (list === undefined) conversations.set(key, [record])
-    else list.push(record)
-  }
-  return [...conversations.values()].flatMap((list) => cacheLosses(list, { journal: marksOf(list[0]!.session) }))
-}
-
-function lossSummary(losses: readonly CacheLoss[]): LedgerView['cacheLosses'] {
-  const sum = (list: readonly CacheLoss[]) => ({ losses: list.length, tokens: list.reduce((all, loss) => all + loss.tokens, 0), cost: list.reduce((all, loss) => all + loss.cost, 0) })
-  return { byCause: CACHE_LOSS_CAUSES.map((cause) => ({ cause, ...sum(losses.filter((loss) => loss.cause === cause)) })), total: sum(losses) }
-}
-
-function calibrationOf(estimate: ShareEstimate | NoShareEstimate, unreadable: number): LedgerView['calibration'] {
-  if (estimate.estimate) {
-    const { utilization, since, until, weight, k, low, high } = estimate
-    return { estimate: true, utilization, since, until, weight, k, low, high, unreadable }
-  }
-  const { reason, utilization, since, until, weight } = estimate
-  return { estimate: false, reason, why: REASONS[reason], utilization, since, until, weight, unreadable }
-}
-
-/** A response for the ledger: a Codex one keeps its Vendor, a Claude one has none (Claude Code). */
-const forLedger = (record: UsageRecord & { vendor?: 'codex' }): LedgerResponse => record
 
 export class LedgerService {
   private readonly env: Env
@@ -288,188 +278,85 @@ export class LedgerService {
     // A response noted twice (a turn's usage sent again) counts once.
     const live = mergeById(this.live.of(root, platform)).records
 
-    // The scope's responses and the facts they are placed by.
-    let bounds: { start: number; end: number }
-    let responses: UsageRecord[]
-    let runs: RunRead[]
-    let workTrack: LedgerInput['workTrack'] = []
-    let run: RunRead | null = null
+    // The Runs of the scope, with their transcripts: the Run itself, or those that overlap the period.
+    const runs: RunRead[] = []
+    let codex: ClaudePart | null = null
     if (scope.kind === 'run') {
       const summary = summaries.find((item) => item.run === scope.run)
       const kept = summary === undefined ? null : await this.journalOf(projectId, summary, summaries[0]?.run, now)
       if (kept === null) throw new Error(`The Project has no Run ${scope.run}`)
-      run = await this.runOf(root, kept, now)
-      bounds = { start: run.start, end: run.end + 1 }
-      // The live responses of the Run's Sessions; the ledger and the cache losses keep those within the Run's time.
-      const { sessions } = run
-      responses = [...run.usage, ...live.filter((record) => sessions.has(record.session))]
-      runs = [run]
+      runs.push(await this.runOf(root, kept, now))
     } else {
-      bounds = periodBounds(scope.period)
-      runs = []
+      const bounds = periodBounds(scope.period)
       for (const summary of summaries) {
         if (Date.parse(summary.startedAt) >= bounds.end) continue
         // A Run is dropped by its Journal's dates before its transcripts are read.
         const kept = await this.journalOf(projectId, summary, summaries[0]?.run, now)
-        if (kept !== null && kept.journal.start < bounds.end && kept.journal.end >= bounds.start) runs.push(await this.runOf(root, kept, now))
+        if (kept === null || kept.journal.start >= bounds.end || kept.journal.end < bounds.start) continue
+        runs.push(await this.runOf(root, kept, now))
       }
-      const read = await this.projectTranscripts(root, scope.period, canvas, now, true)
-      const inBounds = (record: UsageRecord): boolean => record.ts >= bounds.start && record.ts < bounds.end
-      responses = [...read.usage, ...live.filter(inBounds)]
-      if (scope.kind === 'session') responses = responses.filter((record) => record.session === scope.session)
-      // The turns and Subagents of a Run's Wave Session get that Wave as their parent, as Work track shows them; the
-      // Wave names its Ticket when it was sent with one.
-      const facts: WorkFact[] = [...read.facts, ...runs.flatMap((each) => each.track.facts)]
-      workTrack = withWaveParents(facts, runs.flatMap((each) => each.track.waves), iso(now))
+      const history = this.options.codex?.() ?? null
+      if (history !== null) codex = await codexPart({ root, period: scope.period, now: iso(now), canvas: plainCanvas(canvas) }, history, this.options.transcriptCache)
     }
-    const sessions = [...new Set(responses.map((record) => record.session))]
-    const bindings = (await this.options.bindings?.({ id: projectId, root }, sessions)) ?? []
-
-    // The period's row «Other Projects on this Machine» has what of the period falls in the window.
-    const { estimate, unreadable, others } = await this.calibrate(root, canvas, limits, assistant, now)
-    const calls = assistant?.calls ?? []
-
-    // The ledger. A Limits refusal is no model call: the slices leave it out, the cache losses read it.
-    const wakeTimes = new Map((assistant?.wakes ?? []).map((wake) => [wake.id, wake.at]))
-    const assistantCalls: AssistantCall[] = scope.kind === 'period' ? calls.map((call) => ({ at: countedAt(call, wakeTimes), model: call.model, usage: call.usage, costUsd: call.costUsd })) : []
-    const facts = {
-      runs: runs.map((each) => each.facts),
-      workTrack,
-      orchestrators: canvas.filter((session) => session.orchestrator).map((session) => session.id),
-      bindings,
-    }
-    const ledger = buildLedger({
-      period: bounds,
-      responses: responses.filter((record) => !record.limitsRefused).map(forLedger),
-      ...facts,
-      assistant: assistantCalls,
-      otherProjects: scope.kind === 'period' ? others : [],
-      ...(scope.kind === 'ticket' ? { ticket: scope.ticket } : {}),
-    })
-
-    // The cache losses of the scope's conversations; a Ticket keeps those of its responses.
-    // A conversation waits for the Limits only in a Run: its Session took one of the Run's Waves (cacheLosses reads
-    // the Journal of the Run it ran in). In the Run's own scope every response is the Run's.
-    const marksFor = (session: string): JournalMark[] => (run !== null ? run.marks : runs.filter((each) => each.sessions.has(session)).flatMap((each) => each.marks))
-    let losses = lossesOf(responses, marksFor).filter((loss) => loss.record.ts >= bounds.start && loss.record.ts < bounds.end)
-    if (scope.kind === 'ticket') {
-      const place = ledgerPlacer(facts)
-      losses = losses.filter((loss) => place(forLedger(loss.record)).ticket === scope.ticket)
-    }
-
-    const share = shareOf(estimate, ledger.total.weight)
-    const actual = run?.journal.actual ?? null
-    // The estimate is of the Run's Claude responses on this Machine: a Run of another Vendor has none to weigh. «Not
-    // counted» compares it with an `actual` that counted all the Run's Waves; a Run in progress has no `actual` yet.
-    const claudeRun = run !== null && (run.journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
-    const runEstimate = claudeRun ? share : null
-    const whole = actual !== null && actual.counted >= actual.waves
-    return {
+    const question: LedgerQuestion = {
       projectId,
       scope,
-      now: iso(now),
-      period: bounds,
-      ledger,
-      cacheLosses: lossSummary(losses),
-      calibration: calibrationOf(estimate, unreadable),
-      share,
-      run: run === null ? null : { actual, estimate: runEstimate, notCounted: whole && runEstimate !== null ? actual.share - runEstimate.share : null },
+      now,
+      root,
+      platform,
+      canvas: ledgerCanvas(canvas),
+      limits,
+      assistant,
+      runs: runs.map(ledgerRun),
+      live,
+      codex,
+      exclude: this.options.exclude ?? [],
+      bindings: [],
     }
+    // The Bindings of the Sessions of the scope's responses, which the transcripts name; then the ledger, in the
+    // transcript index's worker when there is one: what comes back is the view, not the records.
+    const ledger = this.ledger()
+    const { bindings } = this.options
+    if (bindings !== undefined) question.bindings = await bindings({ id: projectId, root }, await ledger.ledgerSessions(question))
+    return ledger.ledgerView(question)
   }
 
   /**
-   * What the lines before a cache loss of `session` read (worfy-limits-ledger ticket 11): `k` of the current window, the
-   * Session's last response of its own and what a new Session starts with — the first response of the Orchestrator's
-   * latest Session, else of the Project's latest Session. Read from the Project's transcripts since the window start,
-   * or over the last week without a window.
+   * What the lines before a cache loss of `session` read (worfy-limits-ledger ticket 11; ledgerCacheView of
+   * ledger-view.ts), in the transcript index's worker when there is one.
    */
   private async computeCache(projectId: string, session: string): Promise<LedgerCacheView> {
     const root = this.options.projectRoot(projectId)
-    const now = this.now()
     const data = dataRoot(this.env)
     const [canvas, limits, assistant] = await Promise.all([
       this.options.canvas(projectId),
       readData<LimitsState>(join(data, LIMITS_FILE), (value) => limitsStateSchema.safeParse(value)),
       readData<UsageLedger>(join(data, USAGE_FILE), (value) => usageLedgerSchema.safeParse(value)),
     ])
-    const { estimate, unreadable, windowRead } = await this.calibrate(root, canvas, limits, assistant, now)
-    const read = windowRead ?? (await this.projectTranscripts(root, { kind: 'week', start: iso(now - WEEK_MS) }, canvas, now, false))
-    // The conversations of the Sessions themselves, in time order: a Subagent's cache is its own, and a refusal of the
-    // Limits is no response.
-    const bySession = new Map<string, UsageRecord[]>()
-    for (const record of [...read.usage].sort((a, b) => a.ts - b.ts)) {
-      if (record.subagent !== null || record.limitsRefused) continue
-      const list = bySession.get(record.session)
-      if (list === undefined) bySession.set(record.session, [record])
-      else list.push(record)
-    }
-    const own = bySession.get(session) ?? []
-    const lastRecord = own.at(-1)
-    const writer = own.findLast((record) => record.write5m + record.write1h > 0)
-    // shortcut: a Session begun before the window (or the week) read has its first response there taken for its start;
-    // the latest Session is taken, which as a rule began inside it. Redo when the readers tell a transcript's first line.
-    const latest = (ids: Iterable<string>): UsageRecord[] | undefined => {
-      let found: UsageRecord[] | undefined
-      for (const id of ids) {
-        const list = bySession.get(id)
-        if (list?.[0] !== undefined && (found?.[0] === undefined || list[0].ts > found[0].ts)) found = list
-      }
-      return found
-    }
-    const orchestrator = latest(canvas.filter((each) => each.orchestrator).map((each) => each.id))
-    const start = orchestrator ?? latest(bySession.keys())
-    const newStart = start === undefined ? null : newStartEstimate(start)
-    return {
-      projectId,
-      calibration: calibrationOf(estimate, unreadable),
-      last: lastRecord === undefined ? null : { at: lastRecord.ts, model: lastRecord.model, lifetime: writer === undefined ? '5m' : lifetimeOf(writer), context: contextOf(lastRecord) },
-      newStart: newStart === null ? null : { ...newStart, orchestrator: orchestrator !== undefined },
-    }
+    const platform = this.options.platform ?? process.platform
+    return this.ledger().ledgerCache({ projectId, session, now: this.now(), root, platform, canvas: ledgerCanvas(canvas), limits, assistant, exclude: this.options.exclude ?? [] })
   }
 
   /**
-   * The calibration of the current window (estimateShare): U over the weight W of this Machine's Claude responses from
-   * the window start — the Project's, the other folders' and the Assistant's calls. The other folders are read once,
-   * from the window start (spec.md, the risk that reading transcripts is costly). With the Project's transcripts and the
-   * other folders' responses from the window start: null and none without a window.
+   * Where the ledger is computed: the transcript index's worker (`index`), or this thread over the readers of the
+   * transcript caches — the same code (ledger-view.ts) either way.
    */
-  private async calibrate(root: string, canvas: readonly CanvasSession[], limits: LimitsState | null, assistant: UsageLedger | null, now: number) {
-    const week = limits?.windows.seven_day
-    const windowMinutes = claudeWindowMinutes('seven_day')
-    const since = week?.resetsAt != null && windowMinutes !== null ? week.resetsAt * 1000 - windowMinutes * 60_000 : null
+  private ledger(): Pick<TranscriptIndexPort, 'ledgerSessions' | 'ledgerView' | 'ledgerCache'> {
+    if (this.options.index !== undefined) return this.options.index
     const platform = this.options.platform ?? process.platform
-    let unreadable = 0
-    const [windowRead, others] = await Promise.all([
-      since === null ? Promise.resolve(null) : this.projectTranscripts(root, { kind: 'month', start: iso(since) }, canvas, now, false),
-      since === null
-        ? Promise.resolve([])
-        : readOtherProjectsUsage(
-            { root, since: iso(since), exclude: this.options.exclude ?? [] },
-            { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(root), onUnreadable: () => void unreadable++ },
-          ),
-    ])
-    const estimate = estimateShare({
-      utilization: week?.utilization ?? null,
-      resetsAt: week?.resetsAt ?? null,
-      receivedAt: week?.receivedAt ?? null,
-      windowMinutes,
-      records: [...(windowRead?.usage ?? []), ...others],
-      calls: assistant?.calls ?? [],
-    })
-    return { estimate, unreadable, windowRead, others }
-  }
-
-  /** The responses and the Work track facts of the Project's transcripts over a period; with the Codex threads when `withCodex`. */
-  private projectTranscripts(root: string, period: Period, canvas: readonly CanvasSession[], now: number, withCodex: boolean) {
-    return readProjectTranscripts(
-      { root, period, now: iso(now), canvas: canvas.map(({ id, title, hidden }) => ({ id, title, hidden })) },
-      {
-        env: this.env,
-        codex: withCodex ? (this.options.codex?.() ?? null) : null,
-        ...(this.options.platform ? { platform: this.options.platform } : {}),
-        ...(this.options.transcriptCache ? { cache: this.options.transcriptCache } : {}),
+    const transcripts: LedgerTranscripts = {
+      claude: (input) => claudePart(input, filesOn(this.options.transcriptCache ?? appTranscriptCache), claudeHome(this.env), platform),
+      others: async (input) => {
+        let unreadable = 0
+        const usage = await readOtherProjectsUsage(input, { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })
+        return { usage, unreadable }
       },
-    )
+    }
+    return {
+      ledgerSessions: (question) => ledgerSessions(question, transcripts),
+      ledgerView: (question) => ledgerView(question, transcripts),
+      ledgerCache: (question) => ledgerCacheView(question, transcripts),
+    }
   }
 
   /** A Run's Journal, kept while its file stays the same once the Run is over; null for a Journal gone or unreadable. */
@@ -502,7 +389,11 @@ export class LedgerService {
       read: null,
     }
     if (live) this.runs.delete(summary.file)
-    else this.runs.set(summary.file, entry)
+    else {
+      this.runs.set(summary.file, entry)
+      // The Run is over: what its transcripts' tail kept goes; its read is kept whole with the Run.
+      this.tails.delete(summary.file)
+    }
     return entry
   }
 
@@ -558,7 +449,9 @@ export class LedgerService {
         kept.lines.settle()
         return transcripts
       } catch (error) {
+        // What the tail kept no longer matches a cursor: let go, the next read starts over.
         kept.lines.clear()
+        if (this.tails.get(file) === kept) this.tails.delete(file)
         throw error
       }
     }

@@ -160,7 +160,8 @@ the forecast does not use it.
 | `src/main/usage/transcript-responses.ts` | What the readers keep of a response: id, model and counts, the compaction and Limits refusal marks, no text. |
 | `src/main/usage/other-projects.ts` | The responses of the other folders of the Claude home: numbers only, no names. |
 | `src/main/usage/live.ts` | The Codex responses worfy saw live, in memory for 8 days. |
-| `src/main/usage/service.ts` | `LedgerService`: the sources, the scopes (a period, a run, a Ticket, a Session), the calibration and the data of the lines before a cache loss. |
+| `src/main/usage/service.ts` | `LedgerService`: the sources only the main process reads (the Canvas, the runs, `limits.json`, `usage.json`, the Bindings), sent as a question. |
+| `src/main/usage/ledger-view.ts` | The scopes (a period, a run, a Ticket, a Session), the calibration and the data of the lines before a cache loss, counted from a question and the transcripts: in the transcript index's worker in the app. |
 | `src/shared/ipc/ledger.ts`, `src/main/ipc/ledger.ts` | The channels `ledger.read` and `ledger.cache`, and the shape of their answers. |
 | `src/renderer/flight-recorder/LimitsBlock.tsx` | Where the Limits went in Run history. |
 | `src/renderer/work-track/SummaryRow.tsx`, `src/renderer/work-track/LimitsPanel.tsx`, `src/renderer/work-track/SpanPanel.tsx` | Limits by Epic, the period's panel and the Span's Limits in Work track. |
@@ -185,11 +186,36 @@ modules on the pages they belong to.
 5. `ledger.cache` gives a Session's lines k, the Session's last response and what a new start reads. They ask again after
    each response.
 
-A read costs what the transcripts grew by since the last one, not their size. A transcript file that only grew is read
-on from where the last read stopped, at a whole line, and the kept parse takes the new lines; a file replaced or cut
-shorter is read again from its start. A cold read goes in steps of 256 KB and lets the main process answer the window
-between them. A live run's transcripts are read on the same way, as Run history reads them. A read of a scope asked
-again while it is still being counted, and so `ledger.cache` for one Session, waits for that read and gets its answer.
+A read costs what the transcripts grew by since the last one, not their size. The Project's transcripts and the other
+folders of the Claude home are read by the transcript index (`src/main/usage/transcript-index/`), which runs in a worker
+thread of its own. The ledger is counted there too (`src/main/usage/ledger-view.ts`): the main process sends what only it
+reads — the Canvas, `limits.json`, `usage.json`, the runs with their transcripts, the live Codex responses, the Codex
+threads' facts and the Bindings — and gets the finished view back, a few KB; it parses no line of a transcript for the
+ledger and counts none of its responses. With Bindings on the Canvas it first asks which Sessions the scope's responses
+are of, reads their Bindings, then asks for the view. Work track gets the facts with no responses. A question the worker
+does not answer within 30 seconds fails, the worker is stopped, and the next question starts a new one; a worker that
+never started leaves the index to the main process, with one warning. The index keeps the names of each folder, the stamp of each file and the parse of each
+file. One recursive watch of `<Claude home>/projects` (`fs.watch`: FSEvents on macOS, ReadDirectoryChangesW on Windows,
+inotify on Linux) tells it which files changed; only those are stated and read again. A sweep that states every file
+catches an event that was lost: at the first question, when the watch starts again, and then at most every 15 minutes;
+with no watch running, every question sweeps. A transcript file that only grew is read on from where the last read
+stopped, at a whole line, and the kept parse takes the new lines; a file replaced, cut shorter or written anew in place
+is read again from its start. A file last written before the period or the window asked is never read.
+
+The index keeps what it read in `<WORFY_DATA_DIR>/usage-index/` (one file per transcript, with the cut-down records and
+no text), so the first read after a start reads only what changed while the app was closed. It is saved 5 seconds after
+the changes stop, at least every 2 minutes while they go on, and when the app quits. A saved file is trusted only while
+its transcript is the same file (`dev:ino`); one that does not parse is moved to `usage-index/set-aside/` and built
+again. Files last written more than 35 days ago are not kept; files set aside, and temporary files a write left behind,
+are removed at a start once older than 3 days. Nothing is written in the Claude home.
+
+A last line with no line end is being written: it waits for its line end. When its file has not changed for a minute and
+the line is a whole JSON object, it is taken as final; should the file then go on, it is read again from its start.
+
+A live run's transcripts are read on the same way, as Run history reads them, in the main process; what is kept of
+them is kept while the run goes on, even through reads of a period it is not in, and let go when the run stops or when
+its read fails. A read of a scope asked again
+while it is still being counted, and so `ledger.cache` for one Session, waits for that read and gets its answer.
 
 Run history reads the ledger when a run opens and again when it stops on screen, Work track when the period loads.
 
@@ -205,7 +231,10 @@ Run history reads the ledger when a run opens and again when it stops on screen,
 | `test/contract/work-track-transcripts.test.ts`, `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/usage-other-projects.test.ts` | The counts and marks reach the ledger; no text and no other Project's name does. |
 | `test/contract/codex-usage.test.ts` | Codex's live counts and its per-thread history. |
 | `test/contract/usage-service.test.ts` | The scopes, the sources, the calibration, the Limits wait of a run, the channel of the lines; two reads of one scope at once share one pass, a live run's transcripts are read on from the last read. |
-| `test/contract/transcript-grow.test.ts` | A transcript that only grew: 1 KB appended reads 1 KB, the parse read on equals a parse from the start at any split point (inside a line or a UTF-8 character), a file replaced or cut shorter is read from its start, two reads at once read a file once, a cold read goes in steps with the event loop turning between them. |
+| `test/contract/transcript-grow.test.ts` | A transcript that only grew: 1 KB appended reads 1 KB, the parse read on equals a parse from the start at any split point (inside a line or a UTF-8 character), a file replaced or cut shorter is read from its start, two reads at once read a file once, a cold read goes in steps with the event loop turning between them; a read in small chunks and one that fails after its first chunk give what a read from the start gives; a last line with no line end waits, and is final after a minute. |
+| `test/contract/transcript-index.test.ts` | The transcript index answers as the readers from the start on the Work track and ledger fixtures, and the ledger's views through it are those without it; an appended line marks only its file and the next read reads only its new bytes; a lost event is caught by the sweep. |
+| `test/contract/transcript-index-store.test.ts` | The index on disk: a start reads 0 bytes of unchanged files; a file grown, written anew, replaced or cut shorter is read on or from its start; a broken or older saved file is set aside and built again. |
+| `test/contract/transcript-index-worker.test.ts` | The worker bundled as the app bundles it loads no Electron module, answers the same in a real worker thread, and saves on quit. |
 | `test/contract/sdk-compat.test.ts` | The fields of the SDK's hooks the lines read. |
 | `test/unit/flight-recorder-view.test.tsx`, `test/unit/work-track-panel.test.tsx` | The blocks of Run history and Work track, with and without an estimate, and Codex. |
 | `test/unit/pickers-captions.test.tsx`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/continue-countdown.test.tsx`, `test/unit/claude-cache-hooks.test.ts` | The lines before a cache loss and the hooks behind them. |

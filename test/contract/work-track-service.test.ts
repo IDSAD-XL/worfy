@@ -10,9 +10,11 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, realpath, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { TIMINGS_KEPT_MS } from '../../src/main/flight-recorder/gate-logs'
+import { inThread } from '../../src/main/usage/transcript-index/client'
+import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
 import { GATE_GAP_WHY } from '../../src/main/work-track/harness-state'
 import { WorkTrackService, type WorkTrackOptions } from '../../src/main/work-track/service'
 import { TranscriptCache, type CanvasSession } from '../../src/main/work-track/transcripts'
@@ -162,6 +164,22 @@ function service(over: Partial<WorkTrackOptions> = {}): WorkTrackService {
 const brief = (view: WorkTrackView) => view.facts.map((fact) => [fact.kind, fact.source, fact.title, fact.start, fact.end, fact.session, fact.epic ?? null, fact.parent ?? null])
 
 describe('the Work track of a Project', () => {
+  // worfy-polish ticket 193 (review of #2482): with the transcript index the Claude Code transcripts are asked of it,
+  // and its answer carries no responses; nothing of them is parsed in the service's own cache.
+  it('reads the Claude Code transcripts through the transcript index when it has one, and gives the same view', async () => {
+    const port = inThread(new TranscriptIndex({ home: claude }))
+    const asked = vi.spyOn(port, 'workTrackTranscripts')
+    const cache = new TranscriptCache()
+    const through = await service({ index: port, transcriptCache: cache }).read(PROJECT, WEEK, { wait: true })
+    expect(asked).toHaveBeenCalled()
+    expect(await asked.mock.results[0]!.value).toMatchObject({ usage: [] })
+    expect([...cache.entries()]).toEqual([])
+    const without = await service().read(PROJECT, WEEK, { wait: true })
+    expect(brief(through)).toEqual(brief(without))
+    expect(through.sessions).toEqual(without.sessions)
+    expect(brief(through).some(([kind]) => kind === 'turn')).toBe(true)
+  })
+
   it('gives every fact of every source: the Run, a Wave sent by hand, the turns of three Sessions, the PR, CI, gate and the status change', async () => {
     const view = await service().read(PROJECT, WEEK, { wait: true })
     expect(() => workTrackViewSchema.parse(view)).not.toThrow()

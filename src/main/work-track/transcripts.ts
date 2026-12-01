@@ -33,11 +33,22 @@
 //   <first 4 of the id> · <worktree>», and it is `archived` (owner's decision: the title Claude Code
 //   writes into a transcript is the model's text).
 //
-// The parse of each file is kept in memory by (path, modification time, size) for the life of the
-// app (TranscriptCache), a Codex thread by its update time; nothing is written anywhere (ADR-0005,
-// ADR-0092). A file that only grew is read on from where the last read stopped, and its kept parse
-// takes the new lines (TranscriptCache.grow; worfy-polish ticket 192: the live Orchestrator transcript
-// of 142 MB was parsed from its first byte on every poll of the Limits ledger and held the main process).
+// The parse of each file is kept by (path, modification time, size) for the life of the app
+// (TranscriptCache), a Codex thread by its update time. A file that only grew is read on from where
+// the last read stopped, and its kept parse takes the new lines (TranscriptCache.grow; worfy-polish
+// ticket 192: the live Orchestrator transcript of 142 MB was parsed from its first byte on every poll
+// of the Limits ledger and held the main process).
+//
+// Where the files come from (TranscriptFiles): the file system through a TranscriptCache (filesOn), or
+// the transcript index of the app (src/main/usage/transcript-index/, worfy-polish ticket 193), which
+// runs the same Claude Code part (claudePart) in a worker thread over the files it keeps, knows a
+// change by the events of the file system and keeps its parses on disk. The parses of a line
+// (NamesOnly and the rest) are in src/main/usage/transcript-index/parsers.ts.
+//
+// The last line of a file with no line end: Claude Code writes every line with one, so such a line
+// is being written and waits for its end. When the file has not changed for FINAL_MS and the line is
+// a whole JSON object, it is final (a writer stopped half-way through the file, not the line) and is
+// taken; should the file change again after that, it is parsed from its start.
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { open, readdir, readFile, stat, type FileHandle } from 'node:fs/promises'
@@ -45,21 +56,24 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { WorkFact as RecorderFact, TurnFact } from '../../shared/flight-recorder/facts'
 import { SubagentParse, TranscriptParse } from '../../shared/flight-recorder/from-transcript'
-import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import type { VendorId } from '../../shared/vendors/vendor'
 import type { Period, SessionInfo, SourceGap, WorkFact, WorkSource } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
-import { findVerdict } from '../../shared/workflow/verdict.mjs'
-import { isInsidePath, projectDirName } from '../claude-home/registry'
+import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { readNewLines, type TailChunk, type TailCursor } from '../claude-home/tail'
 import { claudeHome } from '../storage/paths'
-import { isLimitsRefusal, oneList, ResponseList, responseFields } from '../usage/transcript-responses'
+import { agentGrowing, sessionGrowing, type AgentParse, type Growing, type SessionParse } from '../usage/transcript-index/parsers'
+import { oneList } from '../usage/transcript-responses'
 import type { HistoryPart } from '../vendors/history'
+
+export { NamesOnly, type Growing } from '../usage/transcript-index/parsers'
 
 type Env = Readonly<Record<string, string | undefined>>
 type Iso = string
 type Json = Record<string, unknown>
+
+const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * How long after its last write a file still counts as written: a Session or a Subagent waiting on a
@@ -79,8 +93,6 @@ const DAY_MS = 24 * 60 * 60_000
 /** A Session's transcript in a folder of `<Claude home>/projects/`, and a Subagent's in `<session>/subagents/`: the id in group 1. */
 export const SESSION_FILE = /^([A-Za-z0-9_-]{1,128})\.jsonl$/u
 export const AGENT_FILE = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/u
-const SEND_TOOL = 'SendMessage'
-const LAUNCHED = /^\s*Async agent launched/iu
 
 /** A Session that has a Node on the Canvas. */
 export interface CanvasSession {
@@ -114,6 +126,11 @@ export interface ProjectTranscriptsOptions {
   lines?: (file: string) => AsyncIterable<string>
   /** The read of a file's lines on from a cursor; readNewLines (src/main/claude-home/tail.ts) by default. */
   tail?: Tail
+  /**
+   * Where the part of the Claude Code Sessions is computed: the transcript index of the app (its worker thread) over
+   * the files it keeps; none — here, over `cache`, `lines` and `tail`.
+   */
+  claude?: (input: ProjectTranscriptsInput, platform: NodeJS.Platform) => Promise<ClaudePart>
 }
 
 export interface ProjectTranscripts {
@@ -126,102 +143,6 @@ export interface ProjectTranscripts {
    * responses of a conversation one after the other. None of Codex: its usage is read elsewhere.
    */
   usage: UsageRecord[]
-}
-
-// ── names only ───────────────────────────────────────────────────────────────
-
-const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
-const str = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
-
-function only(value: Json, fields: readonly string[]): Json {
-  const kept: Json = {}
-  for (const field of fields) if (value[field] !== undefined) kept[field] = value[field]
-  return kept
-}
-
-function tagOf(text: string, name: string): string {
-  const value = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'u').exec(text)?.[1]?.trim()
-  return value === undefined ? '' : `<${name}>${value}</${name}>`
-}
-
-/** A verifier's verdict, the one word of a report the facts take: from its first line that starts with VERIFIED or REJECTED. */
-const verdictOf = (text: string): string => findVerdict(text)?.verdict ?? ''
-
-/**
- * A text of a record as the facts need it: a task-notification keeps the id, the call and the status
- * of its Subagent and the verdict of its result; any other text is emptied.
- */
-function textOf(text: unknown): string {
-  if (typeof text !== 'string' || !text.trimStart().startsWith('<task-notification>')) return ''
-  const result = /<result>([\s\S]*?)<\/result>/u.exec(text)?.[1] ?? ''
-  const verdict = verdictOf(result)
-  return `<task-notification>${tagOf(text, 'task-id')}${tagOf(text, 'tool-use-id')}${tagOf(text, 'status')}${verdict === '' ? '' : `<result>${verdict}</result>`}</task-notification>`
-}
-
-function resultText(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  return content.flatMap((block: unknown) => (isJson(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('\n')
-}
-
-const KEPT_FIELDS = ['type', 'timestamp', 'cwd', 'isSidechain', 'isMeta', 'isCompactSummary', 'operation'] as const
-const AGENT_INPUT = ['name', 'subagent_type', 'description'] as const
-const SEND_INPUT = ['to', 'recipient'] as const
-const AGENT_RESULT = ['agentId', 'status', 'resumedAgentId', 'description', 'agentType'] as const
-
-/**
- * Cuts each line of one transcript file down to what the facts read, with no text — and, of a model
- * response, its id, model and usage numbers (responseFields), and `limitsRefused` for a refusal of
- * the Limits, for the Limits ledger (worfy-limits-ledger ticket 05): one instance per
- * file, as it remembers the agent calls whose results follow them. A Subagent's own file is read as
- * the transcript of a Session (`sidechain: false` drops its `isSidechain`), so the Subagents it
- * started are found the same way.
- */
-export class NamesOnly {
-  private readonly calls = new Set<string>()
-
-  constructor(private readonly sidechain = true) {}
-
-  /** The record of the line cut down; null for a line that is not a JSON object. */
-  record(line: string): Json | null {
-    let record: unknown
-    try {
-      record = JSON.parse(line)
-    } catch {
-      return null
-    }
-    if (!isJson(record)) return null
-    const kept = only(record, KEPT_FIELDS)
-    if (!this.sidechain) delete kept.isSidechain
-    if (typeof record.content === 'string') kept.content = textOf(record.content)
-    if (isJson(record.attachment) && record.attachment.type === 'queued_command') kept.attachment = { type: 'queued_command', prompt: textOf(record.attachment.prompt) }
-    const message = record.message
-    let ofAgent = false
-    if (isJson(message)) {
-      const content = Array.isArray(message.content)
-        ? message.content.flatMap((block: unknown): Json[] => {
-            if (!isJson(block)) return []
-            if (block.type === 'text') return [{ type: 'text', text: textOf(block.text) }]
-            if (block.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string' && (AGENT_TOOLS.has(block.name) || block.name === SEND_TOOL)) {
-              this.calls.add(block.id)
-              return [{ type: 'tool_use', id: block.id, name: block.name, input: isJson(block.input) ? only(block.input, block.name === SEND_TOOL ? SEND_INPUT : AGENT_INPUT) : {} }]
-            }
-            if (block.type === 'tool_result' && typeof block.tool_use_id === 'string' && this.calls.has(block.tool_use_id)) {
-              ofAgent = true
-              const text = resultText(block.content)
-              return [{ type: 'tool_result', tool_use_id: block.tool_use_id, is_error: block.is_error === true, content: LAUNCHED.test(text) ? 'Async agent launched' : verdictOf(text) }]
-            }
-            // Another tool's call or result, thinking, an image: none of them a fact reads.
-            return []
-          })
-        : textOf(message.content)
-      kept.message = { role: message.role, content, ...responseFields(message) }
-    }
-    // A refusal of the Limits leaves its mark, not its text, as a verifier's report leaves its verdict.
-    if (isLimitsRefusal(record)) kept.limitsRefused = true
-    if (ofAgent && isJson(record.toolUseResult)) kept.toolUseResult = only(record.toolUseResult, AGENT_RESULT)
-    return kept
-  }
 }
 
 // ── the files ────────────────────────────────────────────────────────────────
@@ -285,16 +206,17 @@ export async function inParallel<T, R>(items: readonly T[], limit: number, each:
  */
 export const TAIL_CHUNK_BYTES = 256 * 1024
 
+/**
+ * How long a file must stay unchanged before a last line of it with no line end, a whole JSON object, is taken as
+ * final: Claude Code writes a line in one write, so a writer that stopped a minute ago will not end it.
+ */
+export const FINAL_MS = 60_000
+
 /** The read of a file's complete lines on from a cursor, as readNewLines of src/main/claude-home/tail.ts reads them. */
 export type Tail = (file: string, cursor: TailCursor | undefined, options: { maxBytes: number }) => Promise<TailChunk>
 
-/** A parse of a file that the file's new lines extend as the file grows. */
-export interface Growing<S> {
-  /** The parse of no line yet. */
-  start(): S
-  /** Takes the next complete lines of the file, in file order. */
-  take(state: S, lines: readonly string[]): void
-}
+/** The `fileId` of the cursor of a file read whole (wholeFile): it has no cursor, nor a last line left over. */
+const WHOLE = 'whole'
 
 /**
  * A Tail over a source that reads a file whole (the `lines` of a test): every read gives all the lines, as of a file
@@ -304,7 +226,7 @@ export function wholeFile(lines: (file: string) => AsyncIterable<string>): Tail 
   return async (file) => {
     const all: string[] = []
     for await (const line of lines(file)) all.push(line)
-    return { lines: all, offsets: [], cursor: { offset: 0, fileId: 'whole' }, reset: true, more: false, bytesRead: 0 }
+    return { lines: all, offsets: [], cursor: { offset: 0, fileId: WHOLE }, reset: true, more: false, bytesRead: 0 }
   }
 }
 
@@ -338,26 +260,73 @@ async function headOf(file: string, bytes: number): Promise<string | null> {
   }
 }
 
+/** The bytes of a file from `offset` to its end; null when it cannot be read. */
+async function restOf(file: string, offset: number): Promise<Buffer | null> {
+  let handle: FileHandle
+  try {
+    handle = await open(file, 'r')
+  } catch {
+    return null
+  }
+  try {
+    const { size } = await handle.stat()
+    const buffer = Buffer.alloc(Math.max(0, size - offset))
+    let filled = 0
+    while (filled < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, offset + filled)
+      if (bytesRead === 0) break
+      filled += bytesRead
+    }
+    return buffer.subarray(0, filled)
+  } catch {
+    return null
+  } finally {
+    await handle.close()
+  }
+}
+
+/**
+ * The bytes of a file after where its read stopped: `none` — none; `waiting` — the start of a line with no line end yet;
+ * `taken` — a last line with no line end, taken as final (FINAL_MS); `settled` — such bytes, looked at after FINAL_MS
+ * and not a JSON object, so left out.
+ */
+export type Rest = 'none' | 'waiting' | 'taken' | 'settled'
+
 /** What a file's parse is kept as, with the stamp it was read at, and where a growing file's read stopped. */
-interface Kept {
+export interface Kept {
   mtimeMs: number
   size: number
   value: unknown
   cursor?: TailCursor
   /** The hash of the file's first bytes, up to HEAD_BYTES and the cursor, when it was read. */
   head?: { bytes: number; hash: string }
+  rest?: Rest
+  /** The parse the value is of (grow): what saves it for the index on disk. None for a file read whole (get). */
+  growing?: Growing<unknown>
+}
+
+export interface TranscriptCacheOptions {
+  /** The clock, in ms; Date.now by default. */
+  now?: () => number
+  /** Told the folder and the name of a file whose kept parse was set or let go: the index on disk saves it. */
+  onChange?: (dir: string, name: string) => void
 }
 
 /**
  * The parses of the transcript files read so far, by path, each with the modification time and the
- * size it was read at: a file is read again only when either changed. In memory only, for the life
- * of the app; a file gone from its folder is let go at the next read of the folder.
+ * size it was read at: a file is read again only when either changed. Kept for the life of the app (the transcript
+ * index keeps its own on disk too); a file gone from its folder is let go at the next read of the folder.
  */
 export class TranscriptCache {
   /** By folder, then by file name. */
   private readonly kept = new Map<string, Map<string, Kept>>()
   /** The read of each file going on now (grow): another read of the file waits for it. */
   private readonly busy = new Map<string, Promise<unknown>>()
+  private readonly now: () => number
+
+  constructor(private readonly options: TranscriptCacheOptions = {}) {
+    this.now = options.now ?? Date.now
+  }
 
   private filesOf(dir: string): Map<string, Kept> {
     const files = this.kept.get(dir) ?? new Map<string, Kept>()
@@ -365,11 +334,23 @@ export class TranscriptCache {
     return files
   }
 
+  private set(dir: string, name: string, kept: Kept): void {
+    this.filesOf(dir).set(name, kept)
+    this.options.onChange?.(dir, name)
+  }
+
+  private drop(dir: string, name: string): void {
+    const files = this.kept.get(dir)
+    if (files?.delete(name) !== true) return
+    if (files.size === 0) this.kept.delete(dir)
+    this.options.onChange?.(dir, name)
+  }
+
   async get<T>(dir: string, name: string, mtimeMs: number, size: number, read: () => Promise<T>): Promise<T> {
-    const known = this.filesOf(dir).get(name)
+    const known = this.kept.get(dir)?.get(name)
     if (known !== undefined && known.mtimeMs === mtimeMs && known.size === size) return known.value as T
     const value = await read()
-    this.filesOf(dir).set(name, { mtimeMs, size, value })
+    this.set(dir, name, { mtimeMs, size, value })
     return value
   }
 
@@ -378,10 +359,11 @@ export class TranscriptCache {
    * as a streamed read of it did — on Windows the tail opens a folder and reads it as an empty file, so it is refused
    * by its stamp, before any read. A file that only grew since the last read — larger, its first HEAD_BYTES the same,
    * the same file (`dev:ino`), the byte before where that read stopped still a line end — is read on from there, and its
-   * kept parse takes the new complete lines; a half-written last line waits for the next read. A file read for the
-   * first time, replaced or cut shorter is parsed from its start. The file is read in steps of TAIL_CHUNK_BYTES, the
-   * event loop turning between them. One read of a file at a time: a second one waits for the first, then finds the
-   * parse it left. A read that fails keeps nothing of the file, so the next one starts over.
+   * kept parse takes the new complete lines; a half-written last line waits for the next read, and is taken once the
+   * file has stayed unchanged for FINAL_MS and it is a whole JSON object. A file read for the first time, replaced,
+   * cut shorter, or changed after such a last line was taken is parsed from its start. The file is read in steps of
+   * TAIL_CHUNK_BYTES, the event loop turning between them. One read of a file at a time: a second one waits for the
+   * first, then finds the parse it left. A read that fails keeps nothing of the file, so the next one starts over.
    */
   grow<S>(dir: string, name: string, stamp: Stamp, growing: Growing<S>, tail: Tail = readNewLines): Promise<S> {
     const file = join(dir, name)
@@ -398,21 +380,33 @@ export class TranscriptCache {
     return read
   }
 
+  /** How many files are being read now: a read's entry goes once it is over, whatever its end. */
+  get reading(): number {
+    return this.busy.size
+  }
+
   private async growNow<S>(dir: string, name: string, mtimeMs: number, size: number, growing: Growing<S>, tail: Tail): Promise<S> {
     const file = join(dir, name)
-    const known = this.filesOf(dir).get(name)
-    if (known?.cursor !== undefined && known.mtimeMs === mtimeMs && known.size === size) return known.value as S
+    const known = this.kept.get(dir)?.get(name)
+    const final = this.now() - mtimeMs >= FINAL_MS
+    if (known?.cursor !== undefined && known.mtimeMs === mtimeMs && known.size === size) {
+      if (known.rest !== 'waiting' || !final) return known.value as S
+      // Unchanged since FINAL_MS, its last line still with no line end: it is final.
+      await this.settle(file, known, growing)
+      this.options.onChange?.(dir, name)
+      return known.value as S
+    }
     // Read on only a file that grew and whose first bytes are those read before: the same size with another time, or
     // another start, is the file written anew in place, which the byte before the cursor need not tell (it may be a
-    // line end again).
-    const goesOn = known?.cursor !== undefined && known.head !== undefined && size > known.size && (await headOf(file, known.head.bytes)) === known.head.hash
+    // line end again). A last line taken with no line end may have been written on: the file is parsed anew.
+    const goesOn = known?.cursor !== undefined && known.rest !== 'taken' && known.head !== undefined && size > known.size && (await headOf(file, known.head.bytes)) === known.head.hash
     let cursor = goesOn ? known.cursor : undefined
     let state = goesOn ? (known.value as S) : growing.start()
     try {
       for (;;) {
-        const chunk = await tail(join(dir, name), cursor, { maxBytes: TAIL_CHUNK_BYTES })
+        const chunk = await tail(file, cursor, { maxBytes: TAIL_CHUNK_BYTES })
         // Gone since its stat: as a streamed read of it failed.
-        if (chunk.cursor.fileId === null) throw Object.assign(new Error(`ENOENT: no such file, open '${join(dir, name)}'`), { code: 'ENOENT' })
+        if (chunk.cursor.fileId === null) throw Object.assign(new Error(`ENOENT: no such file, open '${file}'`), { code: 'ENOENT' })
         // Another file under the name, or this one cut shorter or rewritten: what was read of it no longer stands.
         if (chunk.reset) state = growing.start()
         growing.take(state, chunk.lines)
@@ -422,103 +416,84 @@ export class TranscriptCache {
       }
     } catch (error) {
       // The kept parse may have taken some of the lines: it matches no cursor any more.
-      this.filesOf(dir).delete(name)
+      this.drop(dir, name)
       throw error
     }
     const bytes = Math.min(HEAD_BYTES, cursor?.offset ?? 0)
     const hash = await headOf(file, bytes)
-    this.filesOf(dir).set(name, { mtimeMs, size, value: state, cursor, ...(hash === null ? {} : { head: { bytes, hash } }) })
+    const kept: Kept = { mtimeMs, size, value: state, cursor, rest: cursor?.fileId !== WHOLE && (cursor?.offset ?? 0) < size ? 'waiting' : 'none', growing: growing as Growing<unknown> }
+    if (hash !== null) kept.head = { bytes, hash }
+    if (kept.rest === 'waiting' && final) await this.settle(file, kept, growing)
+    this.set(dir, name, kept)
     return state
+  }
+
+  /** The bytes after the cursor of a file unchanged since FINAL_MS: a whole JSON object with no line end is taken. */
+  private async settle<S>(file: string, kept: Kept, growing: Growing<S>): Promise<void> {
+    const rest = await restOf(file, kept.cursor?.offset ?? 0)
+    // Gone, or more lines came since the stat: the next read sees the file changed.
+    if (rest === null || rest.includes(0x0a)) return
+    kept.rest = 'settled'
+    const line = rest.toString('utf8').replace(/\r$/u, '')
+    try {
+      const record: unknown = JSON.parse(line)
+      if (typeof record !== 'object' || record === null || Array.isArray(record)) return
+    } catch {
+      return
+    }
+    growing.take(kept.value as S, [line])
+    kept.rest = 'taken'
   }
 
   /** Lets go the files of `dir` that are not among `names`. */
   prune(dir: string, names: ReadonlySet<string>): void {
     const files = this.kept.get(dir)
     if (files === undefined) return
-    for (const name of files.keys()) if (!names.has(name)) files.delete(name)
-    if (files.size === 0) this.kept.delete(dir)
+    for (const name of [...files.keys()]) if (!names.has(name)) this.drop(dir, name)
+  }
+
+  /** The kept parse of a file, if any. */
+  entry(dir: string, name: string): Kept | undefined {
+    return this.kept.get(dir)?.get(name)
+  }
+
+  /** Every file kept, with its folder and name. */
+  *entries(): IterableIterator<{ dir: string; name: string; kept: Kept }> {
+    for (const [dir, files] of this.kept) for (const [name, kept] of files) yield { dir, name, kept }
+  }
+
+  /** Keeps a parse loaded from the index on disk, as a read would have left it; no change is told. */
+  restore(dir: string, name: string, kept: Kept): void {
+    this.filesOf(dir).set(name, kept)
   }
 }
 
 /** The cache of the app: kept from one opening of Work track to the next. */
 export const appTranscriptCache = new TranscriptCache()
 
-/** What one Session file says, its text dropped. */
-interface SessionParse {
-  /** The first `cwd` its records name: whose Session it is. */
-  cwd: string | undefined
-  firstAt: Iso | undefined
-  lastAt: Iso | undefined
-  parse: TranscriptParse
-  /** Its model responses, each once. */
-  usage: readonly UsageRecord[]
+/**
+ * Where a reader takes the files of the Claude home from: the names in a folder (none for a folder that is not there),
+ * the stamp of a file (null for one that is not there), the kept parse of a transcript and of a small JSON file, and the
+ * files let go when they left their folder.
+ */
+export interface TranscriptFiles {
+  list(dir: string): Promise<string[]>
+  stat(file: string): Promise<Stamp | null>
+  grow<S>(dir: string, name: string, stamp: Stamp, growing: Growing<S>): Promise<S>
+  get<T>(dir: string, name: string, stamp: Stamp, read: () => Promise<T>): Promise<T>
+  prune(dir: string, names: ReadonlySet<string>): void
+  /** The parses are saved (the index on disk): they keep the records they took. */
+  readonly saves?: boolean
 }
 
-/** What one Subagent file says: the times of its records, the parse of the Subagents it started, its responses. */
-interface AgentParse {
-  times: readonly number[]
-  parse: TranscriptParse
-  usage: readonly UsageRecord[]
-}
-
-/** A Session file's parse as it grows: what the file says, with the cut and the responses of its lines so far. */
-interface SessionState extends SessionParse {
-  names: NamesOnly
-  responses: ResponseList
-}
-
-/** A Subagent file's parse as it grows. */
-interface AgentState extends AgentParse {
-  times: number[]
-  names: NamesOnly
-  responses: ResponseList
-}
-
-/** A Session's file: each line cut down to names only (NamesOnly), then parsed as the Flight Recorder parses a Run's. */
-function sessionGrowing(session: string): Growing<SessionState> {
+/** The files of the file system, each folder listed and each file stated at every read, the parses in `cache`. */
+export function filesOn(cache: TranscriptCache, tail: Tail = readNewLines): TranscriptFiles {
   return {
-    start: () => {
-      const responses = new ResponseList({ session, subagent: null })
-      return { cwd: undefined, firstAt: undefined, lastAt: undefined, parse: new TranscriptParse(), usage: responses.records, names: new NamesOnly(), responses }
-    },
-    take: (state, lines) => {
-      const kept: string[] = []
-      for (const line of lines) {
-        const record = state.names.record(line)
-        if (record === null) continue
-        state.cwd ??= str(record.cwd)
-        const at = str(record.timestamp)
-        if (at !== undefined && Number.isFinite(Date.parse(at))) {
-          state.firstAt ??= at
-          state.lastAt = at
-        }
-        kept.push(JSON.stringify(record))
-        state.responses.take(record)
-      }
-      state.parse.append(kept)
-    },
-  }
-}
-
-/** A Subagent's own file, read as the transcript of a Session (its `isSidechain` dropped), with the times of its records. */
-function agentGrowing(session: string, agent: string): Growing<AgentState> {
-  return {
-    start: () => {
-      const responses = new ResponseList({ session, subagent: agent })
-      return { times: [], parse: new TranscriptParse(), usage: responses.records, names: new NamesOnly(false), responses }
-    },
-    take: (state, lines) => {
-      const kept: string[] = []
-      for (const line of lines) {
-        const record = state.names.record(line)
-        if (record === null) continue
-        const at = Date.parse(String(record.timestamp))
-        if (Number.isFinite(at)) state.times.push(at)
-        kept.push(JSON.stringify(record))
-        state.responses.take(record)
-      }
-      state.parse.append(kept)
-    },
+    list: listDir,
+    stat: statOf,
+    grow: (dir, name, stamp, growing) => cache.grow(dir, name, stamp, growing, tail),
+    get: (dir, name, stamp, read) => cache.get(dir, name, stamp.mtimeMs, stamp.size, read),
+    prune: (dir, names) => cache.prune(dir, names),
   }
 }
 
@@ -652,36 +627,62 @@ interface Read {
   usage: (readonly UsageRecord[])[]
 }
 
+/**
+ * The part of the Claude Code Sessions of a Project: its facts and its Sessions in their order, the gaps, and the
+ * responses of the period in time order, each once — what readProjectTranscripts gives of them. The transcript index
+ * computes it in its worker thread; it crosses the thread whole, so it holds plain data only.
+ */
+export interface ClaudePart {
+  facts: WorkFact[]
+  sessions: { info: SessionInfo; first: number }[]
+  gaps: SourceGap[]
+  usage: UsageRecord[]
+}
+
+const byStart = (a: WorkFact, b: WorkFact): number => Date.parse(a.start) - Date.parse(b.start) || a.id.localeCompare(b.id)
+const byFirst = (a: Read['sessions'][number], b: Read['sessions'][number]): number => a.first - b.first || a.info.id.localeCompare(b.info.id)
+
+/** The Claude Code part of the Project's transcripts over the period, from the files of the Claude home `home`. */
+export async function claudePart(input: ProjectTranscriptsInput, files: TranscriptFiles, home: string, platform: NodeJS.Platform): Promise<ClaudePart> {
+  const bounds = periodBounds(input.period)
+  const read = await readClaude(input, files, home, platform, new Map(input.canvas.map((session) => [session.id, session])))
+  return {
+    facts: read.facts.sort(byStart),
+    sessions: read.sessions.sort(byFirst),
+    gaps: read.gaps,
+    usage: oneList(read.usage).filter((record) => record.ts >= bounds.start && record.ts < bounds.end),
+  }
+}
+
 /** The Claude Code Sessions of the Project. */
-async function readClaude(input: ProjectTranscriptsInput, options: ProjectTranscriptsOptions, cache: TranscriptCache, canvas: ReadonlyMap<string, CanvasSession>): Promise<Read> {
-  const platform = options.platform ?? process.platform
-  const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
+async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles, home: string, platform: NodeJS.Platform, canvas: ReadonlyMap<string, CanvasSession>): Promise<Read> {
   const bounds = periodBounds(input.period)
   const now = Date.parse(input.now)
-  const home = claudeHome(options.env)
+  // The index on disk saves the records a parse took.
+  const keep = { keep: files.saves === true }
   const projects = join(home, 'projects')
   const own = projectDirName(input.root)
-  const dirs = (await listDir(projects)).filter((name) => name === own || name.startsWith(`${own}-`)).map((name) => join(projects, name))
+  const dirs = (await files.list(projects)).filter((name) => name === own || name.startsWith(`${own}-`)).map((name) => join(projects, name))
   const root = input.root.normalize('NFC')
 
   // The oldest record of the Project the files still hold: a file last written before the period began before it.
   let oldest = Infinity
   const read: Read = { facts: [], sessions: [], gaps: [], usage: [] }
   for (const dir of dirs) {
-    const names = await listDir(dir)
-    cache.prune(dir, new Set(names))
+    const names = await files.list(dir)
+    files.prune(dir, new Set(names))
     const sessions = names.flatMap((name) => {
       const id = SESSION_FILE.exec(name)?.[1]
       return id === undefined ? [] : [{ id, name, file: join(dir, name) }]
     })
     const found = await inParallel(sessions, READ_AT_ONCE, async ({ id, name, file }) => {
-      const stamp = await statOf(file)
+      const stamp = await files.stat(file)
       if (stamp === null) return null
       if (stamp.mtimeMs < bounds.start) {
         oldest = Math.min(oldest, stamp.mtimeMs)
         return null
       }
-      const main = await cache.grow(dir, name, stamp, sessionGrowing(id), tail)
+      const main: SessionParse = await files.grow(dir, name, stamp, sessionGrowing(id, keep))
       if (main.cwd === undefined || !isInsidePath(main.cwd.normalize('NFC'), root, platform)) return null
       if (main.firstAt !== undefined) oldest = Math.min(oldest, Date.parse(main.firstAt))
       return { id, main, live: now - stamp.mtimeMs < LIVE_MS }
@@ -689,20 +690,20 @@ async function readClaude(input: ProjectTranscriptsInput, options: ProjectTransc
     for (const session of found) {
       if (session === null) continue
       const folder = join(dir, session.id, 'subagents')
-      const agentNames = await listDir(folder)
-      cache.prune(folder, new Set(agentNames))
+      const agentNames = await files.list(folder)
+      files.prune(folder, new Set(agentNames))
       const agentFiles = agentNames.flatMap((name) => {
         const id = AGENT_FILE.exec(name)?.[1]
         return id === undefined ? [] : [{ id, name, file: join(folder, name), metaName: `agent-${id}.meta.json` }]
       })
       const agents = new Map<string, { parse: AgentParse; live: boolean; meta: unknown }>()
       const parsed = await inParallel(agentFiles, READ_AT_ONCE, async ({ id, name, file, metaName }) => {
-        const stamp = await statOf(file)
+        const stamp = await files.stat(file)
         if (stamp === null || stamp.mtimeMs < bounds.start) return null
-        const parse = await cache.grow(folder, name, stamp, agentGrowing(session.id, id), tail)
+        const parse: AgentParse = await files.grow(folder, name, stamp, agentGrowing(session.id, id, keep))
         const metaFile = join(folder, metaName)
-        const metaStamp = await statOf(metaFile)
-        const meta = metaStamp === null ? null : await cache.get(folder, metaName, metaStamp.mtimeMs, metaStamp.size, () => readMeta(metaFile))
+        const metaStamp = await files.stat(metaFile)
+        const meta = metaStamp === null ? null : await files.get(folder, metaName, metaStamp, () => readMeta(metaFile))
         return { id, value: { parse, live: now - stamp.mtimeMs < LIVE_MS, meta } }
       })
       for (const each of parsed) if (each !== null) agents.set(each.id, each.value)
@@ -797,19 +798,33 @@ async function readCodex(input: ProjectTranscriptsInput, history: HistoryPart, c
 
 /** The turns and the Subagents of every Session of the Project over the period, its Sessions and the gaps. */
 export async function readProjectTranscripts(input: ProjectTranscriptsInput, options: ProjectTranscriptsOptions = {}): Promise<ProjectTranscripts> {
-  const cache = options.cache ?? appTranscriptCache
-  const canvas = new Map(input.canvas.map((session) => [session.id, session]))
-  const bounds = periodBounds(input.period)
-  const parts = [await readClaude(input, options, cache, canvas)]
-  if (options.codex) parts.push(await readCodex(input, options.codex, cache, canvas))
-  const ms = (iso: Iso) => Date.parse(iso)
+  const platform = options.platform ?? process.platform
+  let claude: ClaudePart
+  if (options.claude !== undefined) claude = await options.claude(input, platform)
+  else {
+    const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
+    claude = await claudePart(input, filesOn(options.cache ?? appTranscriptCache, tail), claudeHome(options.env), platform)
+  }
+  return withCodexPart(claude, options.codex ? await codexPart(input, options.codex, options.cache) : null)
+}
+
+/** The part of the Project's Codex threads over the period: their facts, Sessions and gaps, and no responses. */
+export async function codexPart(input: ProjectTranscriptsInput, history: HistoryPart, cache: TranscriptCache = appTranscriptCache): Promise<ClaudePart> {
+  const { facts, sessions, gaps } = await readCodex(input, history, cache, new Map(input.canvas.map((session) => [session.id, session])))
+  return { facts, sessions, gaps, usage: [] }
+}
+
+/**
+ * The Project's transcripts of the Claude Code part and the Codex part (none — Claude Code alone), as
+ * readProjectTranscripts gives them: the transcript index's worker joins them so too (src/main/usage/ledger-view.ts).
+ */
+export function withCodexPart(claude: ClaudePart, codex: ClaudePart | null): ProjectTranscripts {
+  if (codex === null) return { facts: claude.facts, sessions: claude.sessions.map((session) => session.info), gaps: claude.gaps, usage: claude.usage }
+  // Codex threads give no responses (their usage is read elsewhere): the Claude part's are the whole list.
   return {
-    facts: parts.flatMap((part) => part.facts).sort((a, b) => ms(a.start) - ms(b.start) || a.id.localeCompare(b.id)),
-    sessions: parts
-      .flatMap((part) => part.sessions)
-      .sort((a, b) => a.first - b.first || a.info.id.localeCompare(b.info.id))
-      .map((session) => session.info),
-    gaps: parts.flatMap((part) => part.gaps),
-    usage: oneList(parts.flatMap((part) => part.usage)).filter((record) => record.ts >= bounds.start && record.ts < bounds.end),
+    facts: [...claude.facts, ...codex.facts].sort(byStart),
+    sessions: [...claude.sessions, ...codex.sessions].sort(byFirst).map((session) => session.info),
+    gaps: [...claude.gaps, ...codex.gaps],
+    usage: claude.usage,
   }
 }

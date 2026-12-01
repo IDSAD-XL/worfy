@@ -758,4 +758,57 @@ describe('the cost of a read', () => {
     expect(options[1]!.parses).toBe(options[0]!.parses)
     expect(options[1]!.parses!.last.get(transcriptFile(S1))).toEqual({ from: 'cursor', lines: 1 })
   })
+
+  // Carried over from the tests review of #2477 (worfy-polish ticket 193).
+  it('a pass that failed is let go too: the next read of the scope reads again', async () => {
+    let calls = 0
+    const ledger = service(undefined, {
+      projectRoot: () => {
+        if (++calls === 1) throw new Error('the store is not ready')
+        return LEDGER_ROOT
+      },
+    })
+    const scope: LedgerScope = { kind: 'period', period: WEEK }
+    await expect(ledger.read(PROJECT, scope)).rejects.toThrow('the store is not ready')
+    await expect(ledger.cache(PROJECT, S1)).resolves.toMatchObject({ projectId: PROJECT })
+    calls = 0
+    await expect(ledger.cache(PROJECT, S1)).rejects.toThrow('the store is not ready')
+    expect((await ledger.read(PROJECT, scope)).ledger.total.responses).toBeGreaterThan(0)
+    expect((await ledger.cache(PROJECT, S1)).projectId).toBe(PROJECT)
+  })
+
+  it('what the tail of a live Run kept is let go when its read fails and when the Run stops, and kept while it goes on', async () => {
+    const started = [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+    ]
+    await journal(RUN, started)
+    const ledger = service(undefined, { running: () => true })
+    const tails = (ledger as unknown as { tails: Map<string, unknown> }).tails
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    expect(tails.size).toBe(1)
+    vi.mocked(readRunTranscripts).mockRejectedValueOnce(Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }))
+    await expect(ledger.read(PROJECT, { kind: 'run', run: RUN })).rejects.toMatchObject({ code: 'EIO' })
+    expect(tails.size).toBe(0)
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    const options = vi.mocked(readRunTranscripts).mock.calls.map(([, given]) => given!)
+    // The read after the failure starts over with a tail of its own.
+    expect(options.at(-1)!.readLines).not.toBe(options[0]!.readLines)
+    expect(tails.size).toBe(1)
+    // A period the Run is not in: no read reaches it, and what was kept of it stays for the Run's next read, which reads
+    // on from where the last one stopped (worfy-polish ticket 193, review of #2482).
+    await ledger.read(PROJECT, { kind: 'period', period: { kind: 'week', start: midnight(23) } })
+    expect(tails.size).toBe(1)
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    const kept = vi.mocked(readRunTranscripts).mock.calls.map(([, given]) => given!)
+    expect(kept.at(-1)!.readLines).toBe(kept.at(-2)!.readLines)
+    // The Run stops: the read of its Journal lets the tail go, even by a read of a period the Run is not in; the Run
+    // is then read whole once and kept.
+    await journal(RUN, [...started, { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL }])
+    await ledger.read(PROJECT, { kind: 'period', period: { kind: 'week', start: midnight(23) } })
+    expect(tails.size).toBe(0)
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    expect(tails.size).toBe(0)
+    expect(vi.mocked(readRunTranscripts).mock.calls.at(-1)![1]!.readLines).toBeUndefined()
+  })
 })

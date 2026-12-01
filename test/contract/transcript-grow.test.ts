@@ -4,8 +4,8 @@
 // Subagent's file) and the pass over the other folders (src/main/usage/other-projects.ts), both over TranscriptCache.
 //
 // - A second read after 1 KB appended reads only those bytes (counted through the injected tail, not timed).
-// - What the kept parse gives after a read on equals a read from the start, for many split points of a fixture
-//   transcript: inside a line, inside a multi-byte UTF-8 character, at a line end.
+// - What the kept parse gives after a read on equals a read from the start, at chosen split points of a small fixture
+//   transcript: inside a line, inside a multi-byte UTF-8 character, at a line end and past it (under 2 s alone).
 // - A file replaced (a new inode) or cut shorter is read again from its start.
 // - Two reads at once read a file once.
 // - A cold read of a large file goes in chunks of TAIL_CHUNK_BYTES at most, the event loop turning between them.
@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readNewLines, type TailCursor } from '../../src/main/claude-home/tail'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
-import { readProjectTranscripts, TAIL_CHUNK_BYTES, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
+import { FINAL_MS, fileLines, readProjectTranscripts, TAIL_CHUNK_BYTES, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import { removeTestTree } from '../remove'
 
 const ROOT = '/work/acme/shop'
@@ -136,7 +136,11 @@ function random(seed: number): () => number {
   }
 }
 
-/** The split points: random ones, and inside a multi-byte character, inside a line, at a line end and past it, the ends. */
+/**
+ * The split points, chosen: the ends; inside a multi-byte character (each byte of the emoji, the second of a Cyrillic
+ * letter); inside a line, at a line end and just past it; inside a compaction summary; between the two lines of a
+ * response with one id. And `count` random ones. Chunk boundaries of the tail are tested by a small `maxBytes` below.
+ */
 function splitPoints(file: Buffer, count: number): number[] {
   const next = random(192)
   const points = new Set<number>([0, file.length])
@@ -144,7 +148,10 @@ function splitPoints(file: Buffer, count: number): number[] {
   const emoji = file.indexOf(Buffer.from('🎉', 'utf8'))
   const cyrillic = file.indexOf(Buffer.from('П', 'utf8'))
   const newline = file.indexOf(0x0a)
-  for (const point of [emoji + 1, emoji + 2, emoji + 3, cyrillic + 1, Math.floor(newline / 2), newline, newline + 1]) points.add(point)
+  const compaction = file.indexOf(Buffer.from('"isCompactSummary"', 'utf8'))
+  const split = file.indexOf(Buffer.from('"msg_0_b"', 'utf8'))
+  const between = file.indexOf(0x0a, split) + 1
+  for (const point of [emoji + 1, emoji + 2, emoji + 3, cyrillic + 1, Math.floor(newline / 2), newline, newline + 1, compaction + 5, between - 1, between]) points.add(point)
   return [...points].sort((a, b) => a - b)
 }
 
@@ -181,11 +188,13 @@ describe('a transcript that only grew', () => {
   })
 
   it('gives what a read from the start gives, at any split point: inside a line or a UTF-8 character', async () => {
-    const main = bytes(sessionLines(60))
-    const agent = bytes(agentLines(30))
+    // Five turns hold every kind of line the fixture has (the fifth a compaction summary); the reads of each split point are of the whole file.
+    const main = bytes(sessionLines(5))
+    const agent = bytes(agentLines(5))
     const files = await home(main, agent)
-    const points = splitPoints(main, 40)
-    expect(points.length).toBeGreaterThan(40)
+    const points = splitPoints(main, 3)
+    expect(points.length).toBeGreaterThanOrEqual(13)
+    expect(main.includes(Buffer.from('"isCompactSummary"', 'utf8'))).toBe(true)
     const fresh = await transcripts(files.claude, new TranscriptCache())
     const freshOthers = await others(files.claude, new TranscriptCache())
     expect(fresh.facts.length).toBeGreaterThan(0)
@@ -337,5 +346,123 @@ describe('a transcript that only grew', () => {
     // The Project's own folder: the read fails, as a streamed read of a folder did.
     await mkdir(join(files.claude, DIR, 'ffff0007-0000-4000-8000-000000000007.jsonl'))
     await expect(transcripts(files.claude, new TranscriptCache(), windowsTail)).rejects.toMatchObject({ code: 'EISDIR' })
+  })
+})
+
+// Carried over from the tests review of #2477 (worfy-polish ticket 193): the edges of the read on from a cursor.
+describe('a read on from a cursor, at its edges', () => {
+  type CountedTail = ReturnType<typeof counted>['tail']
+  /** A tail with a small step: the file is read in many chunks. */
+  const smallSteps =
+    (maxBytes: number, inner: CountedTail = (file, cursor, options) => readNewLines(file, cursor, options)) =>
+    (file: string, cursor: TailCursor | undefined) =>
+      inner(file, cursor, { maxBytes })
+  /** The same files read with no cursor at all: each file's lines streamed whole (the `lines` source). */
+  const reference = async (claude: string) => ({
+    transcripts: await readProjectTranscripts(WEEK, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux', lines: fileLines }),
+    others: await readOtherProjectsUsage({ root: OTHER_ROOT, since: SINCE }, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', cache: new TranscriptCache(), lines: fileLines }),
+  })
+
+  it('split into chunks gives what a parse with no cursor gives', async () => {
+    const files = await home(bytes(sessionLines(30)), bytes(agentLines(12)))
+    const chunks = counted()
+    const tail = smallSteps(700, chunks.tail)
+    const read = await readProjectTranscripts(WEEK, { env: { WORFY_CLAUDE_HOME: files.claude }, cache: new TranscriptCache(), platform: 'linux', tail })
+    const readOthers = await readOtherProjectsUsage({ root: OTHER_ROOT, since: SINCE }, { env: { WORFY_CLAUDE_HOME: files.claude }, platform: 'linux', cache: new TranscriptCache(), tail })
+    // Many chunks of each file: the first line of each continued chunk is one a wrong read would drop.
+    expect(chunks.calls.filter((call) => call.file === files.main).length).toBeGreaterThan(40)
+    const whole = await reference(files.claude)
+    expect(read).toEqual(whole.transcripts)
+    expect(readOthers).toEqual(whole.others)
+    expect(read.usage.length).toBeGreaterThan(60)
+  })
+
+  it('that fails after its first chunk keeps no half of a parse: the next read gives a read from the start', async () => {
+    const files = await home(bytes(sessionLines(10)), bytes(agentLines(3)))
+    const cache = new TranscriptCache()
+    const otherCache = new TranscriptCache()
+    await transcripts(files.claude, cache)
+    await others(files.claude, otherCache)
+    await add(files.main, bytes(sessionLines(20, 10)))
+    // The second call of the tail on the Session's file fails: the first chunk of the new bytes was taken.
+    const failing = () => {
+      let calls = 0
+      return smallSteps(900, async (file, cursor, options) => {
+        if (file === files.main && ++calls === 2) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' })
+        return readNewLines(file, cursor, options)
+      })
+    }
+    await expect(readProjectTranscripts(WEEK, { env: { WORFY_CLAUDE_HOME: files.claude }, cache, platform: 'linux', tail: failing() })).rejects.toMatchObject({ code: 'EIO' })
+    let unreadable = 0
+    await readOtherProjectsUsage({ root: OTHER_ROOT, since: SINCE }, { env: { WORFY_CLAUDE_HOME: files.claude }, platform: 'linux', cache: otherCache, tail: failing(), onUnreadable: () => void unreadable++ })
+    expect(unreadable).toBe(1)
+    // Nothing of the failed read is kept, nor its lock.
+    expect(cache.reading).toBe(0)
+    expect(otherCache.reading).toBe(0)
+    const whole = await reference(files.claude)
+    expect(await transcripts(files.claude, cache)).toEqual(whole.transcripts)
+    expect(await others(files.claude, otherCache)).toEqual(whole.others)
+  })
+
+  it('lets go of the lock of a file once its read is over', async () => {
+    const files = await home(bytes(sessionLines(5)), bytes(agentLines(2)))
+    const cache = new TranscriptCache()
+    const going = transcripts(files.claude, cache)
+    let seen = 0
+    while (cache.reading === 0 && seen++ < 1000) await new Promise((resolve) => setImmediate(resolve))
+    expect(cache.reading).toBeGreaterThan(0)
+    await going
+    expect(cache.reading).toBe(0)
+  })
+})
+
+describe('the last line of a file with no line end', () => {
+  const last = (claude: string, cache: TranscriptCache) => readProjectTranscripts(WEEK, { env: { WORFY_CLAUDE_HOME: claude }, cache, platform: 'linux' })
+  const idsOf = (read: { usage: { id: string | null }[] }) => read.usage.map((record) => record.id)
+  /**
+   * Ten turns, then a response with no line end. It calls an Agent: counted twice, it would give the Work track facts a
+   * second call (the responses alone are merged by id and would not tell).
+   */
+  const lines = () => {
+    const open = JSON.stringify({ type: 'assistant', sessionId: SESSION, cwd: ROOT, timestamp: at(300), message: { id: 'msg_open', model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_open', name: 'Agent', input: { name: 'impl-open', description: 'Work', subagent_type: 'worfy:implementer', prompt: TEXT } }], usage: usage(5) } })
+    return { head: bytes(sessionLines(10)), open: Buffer.from(open, 'utf8') }
+  }
+
+  it('waits for its line end while the file is being written, then counts once', async () => {
+    const { head, open } = lines()
+    const files = await home(Buffer.concat([head, open]), bytes(agentLines(1)))
+    // A second after the last write: the line may still be being written.
+    const cache = new TranscriptCache({ now: () => WRITTEN.getTime() + 1000 })
+    expect(idsOf(await last(files.claude, cache))).not.toContain('msg_open')
+    await add(files.main, Buffer.from('\n', 'utf8'))
+    const read = await last(files.claude, cache)
+    expect(idsOf(read).filter((id) => id === 'msg_open')).toHaveLength(1)
+    expect(read).toEqual(await last(files.claude, new TranscriptCache()))
+  })
+
+  it('is counted once the file has not changed for FINAL_MS, and once only when the file goes on after it', async () => {
+    const { head, open } = lines()
+    const files = await home(Buffer.concat([head, open]), bytes(agentLines(1)))
+    let now = WRITTEN.getTime() + 1000
+    const cache = new TranscriptCache({ now: () => now })
+    expect(idsOf(await last(files.claude, cache))).not.toContain('msg_open')
+    // The same file, a minute later: the writer stopped; the line is a whole JSON object, so it is final.
+    now = WRITTEN.getTime() + FINAL_MS
+    const final = await last(files.claude, cache)
+    expect(idsOf(final).filter((id) => id === 'msg_open')).toHaveLength(1)
+    expect(final).toEqual(await readProjectTranscripts(WEEK, { env: { WORFY_CLAUDE_HOME: files.claude }, cache: new TranscriptCache(), platform: 'linux', lines: fileLines }))
+    // Resumed: its line end and more turns come. Counted once, as a read from the start counts it.
+    await add(files.main, Buffer.concat([Buffer.from('\n', 'utf8'), bytes(sessionLines(2, 20))]))
+    const after = await last(files.claude, cache)
+    expect(idsOf(after).filter((id) => id === 'msg_open')).toHaveLength(1)
+    expect(after).toEqual(await last(files.claude, new TranscriptCache({ now: () => now })))
+  })
+
+  it('that is no JSON object is left out, final or not', async () => {
+    const { head } = lines()
+    const files = await home(Buffer.concat([head, Buffer.from('{"type":"assistant","message":{"id":"msg_cut"', 'utf8')]), bytes(agentLines(1)))
+    const read = await last(files.claude, new TranscriptCache({ now: () => WRITTEN.getTime() + FINAL_MS }))
+    expect(idsOf(read)).not.toContain('msg_cut')
+    expect(read.usage.length).toBeGreaterThan(0)
   })
 })

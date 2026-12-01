@@ -1,6 +1,7 @@
 // Handlers of the `ledger` domain (src/shared/ipc/ledger.ts): where the Limits of a Project went, from the app's one
-// Limits ledger service (src/main/usage/service.ts). Read-only (ADR-0002, ADR-0005, ADR-0092): the transcripts, the
-// Journals, limits.json and usage.json are only read, and nothing is stored.
+// Limits ledger service (src/main/usage/service.ts). The transcripts, the Journals, limits.json and usage.json are only
+// read (ADR-0002); the one thing stored is the transcript index's state in `<WORFY_DATA_DIR>/usage-index/` (ADR-0005 and
+// ADR-0092, the Amendments of 2026-12-01; src/main/usage/transcript-index/).
 //
 // `project` and `read`: a window on a Linked machine reads the ledger of the Machine the Project is on.
 import { ledgerCache, ledgerRead } from '../../shared/ipc/ledger'
@@ -54,6 +55,7 @@ export function sharedLedger(): Promise<LedgerService> {
       { bindingWorkflowOf },
       { appCodexBindingSignals },
       { appCodexSessions },
+      { appTranscriptIndex },
     ] = await Promise.all([
       import('node:fs'),
       import('../usage/service'),
@@ -75,6 +77,7 @@ export function sharedLedger(): Promise<LedgerService> {
       import('../../shared/binding/resolve'),
       import('../vendors/codex/binding'),
       import('../vendors/codex/sessions-on-canvas'),
+      import('../usage/transcript-index/app-index'),
     ])
     // This Machine's own call (RegistryRoot), as the archiver's Bindings (src/main/index.ts, installAutoArchive).
     const local = (path: string) => ({ path, local: true })
@@ -82,6 +85,9 @@ export function sharedLedger(): Promise<LedgerService> {
     const reader = new BindingSignalReader()
     const codexBinding = appCodexBindingSignals(appCodexSessions((root) => registry.roots(local(root))))
     return new LedgerService({
+      // The Project's transcripts and the other folders through the app's transcript index, in its worker thread
+      // (worfy-polish ticket 193).
+      index: appTranscriptIndex(),
       bindings: canvasBindings({
         stored: (projectId) => bindingStore().get(projectId).bindings,
         signals: async (root, sessionId) => {

@@ -1,0 +1,308 @@
+// The transcript index on disk (worfy-polish ticket 193): what it keeps of each file of `<Claude home>/projects/`, so
+// the first question after a start reads only what changed since the app quit, not gigabytes. In worfy's data folder
+// (`<WORFY_DATA_DIR>/usage-index/`, ADR-0005 and ADR-0092, the Amendments of 2026-12-01); never in the Claude home.
+//
+// - One file per transcript file, `files/<hash of its path>.json`: its folder and name, and each parse kept of it (the
+//   cut-down records it took, with no text, or its responses; a Subagent's meta as read), with the stamp, the cursor
+//   (`dev:ino` as a string), the hash of its first bytes and its last line's state.
+// - Written whole to a temporary file and renamed over the old one, after the changes settle (SETTLE_MS, and at least
+//   every SAVE_AT_LEAST_MS while they go on) and on the app's quit (flush). A parse of a file last written before
+//   HORIZON_MS is not saved: the widest window the ledger reads is a month.
+// - At a start each file is read back and trusted only as far as the transcript still is that file: one whose `dev:ino`
+//   changed is parsed anew; one that changed otherwise is read on, or parsed anew, by the rules of TranscriptCache.grow
+//   (the stamp, the first bytes). A file that does not parse, or of another version, is set aside (`set-aside/`) and the
+//   index builds its part again. What is set aside, and a temporary file a write left behind (the app stopped in it), is
+//   removed at a start once older than KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
+import { createHash } from 'node:crypto'
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+import { removeFile } from '../../storage/remove'
+import { AGENT_FILE, SESSION_FILE, statOf, type Kept, type Rest, type TranscriptCache } from '../../work-track/transcripts'
+import { indexKey, TranscriptIndex, type OtherProjectsAnswer, type TranscriptIndexOptions } from './index'
+import { agentGrowing, responsesGrowing, sessionGrowing, type Growing, type GrowingKind } from './parsers'
+import type { IndexAnswers } from './protocol'
+
+/** The form of the files; another one is set aside. */
+export const INDEX_VERSION = 1
+/** How long the changes must stop before the index is saved. */
+export const SETTLE_MS = 5_000
+/** How long changes that go on may wait to be saved. */
+export const SAVE_AT_LEAST_MS = 2 * 60_000
+/** A parse of a file last written longer ago is not saved: a month is the widest window read, and a margin. */
+export const HORIZON_MS = 35 * 24 * 60 * 60_000
+/** A file set aside, or a temporary file left behind, is removed at a start once it is older than this. */
+export const KEEP_ASIDE_MS = 3 * 24 * 60 * 60_000
+
+type Json = Record<string, unknown>
+type CacheName = 'sessions' | 'responses' | 'responsesCwd'
+const CACHES: readonly CacheName[] = ['sessions', 'responses', 'responsesCwd']
+
+/** A parse as saved: `json` — a small file read whole (a Subagent's meta). */
+interface SavedParse {
+  cache: CacheName
+  kind: GrowingKind | 'json'
+  mtimeMs: number
+  size: number
+  cursor?: { offset: number; fileId: string | null }
+  head?: { bytes: number; hash: string }
+  rest?: Rest
+  value: unknown
+}
+
+interface SavedFile {
+  version: number
+  dir: string
+  name: string
+  parses: SavedParse[]
+}
+
+const isJson = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
+const RESTS: readonly Rest[] = ['none', 'waiting', 'taken', 'settled']
+const KINDS: readonly SavedParse['kind'][] = ['session', 'agent', 'responses', 'responses-cwd', 'json']
+
+function savedParse(value: unknown): value is SavedParse {
+  if (!isJson(value) || !CACHES.includes(value.cache as CacheName) || !KINDS.includes(value.kind as SavedParse['kind'])) return false
+  if (typeof value.mtimeMs !== 'number' || typeof value.size !== 'number') return false
+  const cursor = value.cursor
+  if (cursor !== undefined && !(isJson(cursor) && typeof cursor.offset === 'number' && (cursor.fileId === null || typeof cursor.fileId === 'string'))) return false
+  const head = value.head
+  if (head !== undefined && !(isJson(head) && typeof head.bytes === 'number' && typeof head.hash === 'string')) return false
+  return value.rest === undefined || RESTS.includes(value.rest as Rest)
+}
+
+function savedFile(value: unknown): value is SavedFile {
+  return isJson(value) && value.version === INDEX_VERSION && typeof value.dir === 'string' && typeof value.name === 'string' && Array.isArray(value.parses) && value.parses.every(savedParse)
+}
+
+/** The name of a transcript file's saved state: a hash of its key, so any path fits a file name. */
+export function savedName(path: string, platform: NodeJS.Platform): string {
+  return `${createHash('sha256').update(indexKey(path, platform)).digest('hex').slice(0, 40)}.json`
+}
+
+/** The parse a saved one is of, as the readers make it for the file (its Session and Subagent from its path). */
+function growingOf(kind: GrowingKind, dir: string, name: string): Growing<unknown> | null {
+  // A Subagent's file is in `<session>/subagents/` (its name would pass for a Session's too).
+  const inSubagents = basename(dir) === 'subagents'
+  const agent = inSubagents ? AGENT_FILE.exec(name)?.[1] : undefined
+  const session = inSubagents ? undefined : SESSION_FILE.exec(name)?.[1]
+  const who = session !== undefined ? { session, subagent: null } : agent !== undefined ? { session: basename(dirname(dir)), subagent: agent } : null
+  if (who === null) return null
+  if (kind === 'session') return session === undefined ? null : (sessionGrowing(session, { keep: true }) as Growing<unknown>)
+  if (kind === 'agent') return agent === undefined ? null : (agentGrowing(who.session, agent, { keep: true }) as Growing<unknown>)
+  return responsesGrowing(who, kind === 'responses-cwd') as Growing<unknown>
+}
+
+/** The `dev:ino` of a file as the tail reads it (bigints: Windows' file ids have 64 bits); null when it is gone. */
+async function fileIdOf(file: string): Promise<string | null> {
+  try {
+    const info = await stat(file, { bigint: true })
+    return `${info.dev}:${info.ino}`
+  } catch {
+    return null
+  }
+}
+
+export interface SavedIndexOptions extends Omit<TranscriptIndexOptions, 'saves' | 'onChange'> {
+  /** The folder of the index on disk: `<WORFY_DATA_DIR>/usage-index`. */
+  folder: string
+  /** A warning (a file set aside); console.warn by default. */
+  warn?: (message: string) => void
+}
+
+/** The transcript index that keeps what it read on disk: loaded before its first answer, saved as its parses change. */
+export class SavedIndex implements IndexAnswers {
+  readonly index: TranscriptIndex
+  private readonly folder: string
+  private readonly files: string
+  private readonly platform: NodeJS.Platform
+  private readonly now: () => number
+  private readonly warn: (message: string) => void
+  /** The transcript files whose parses changed since they were last saved, by path. */
+  private readonly unsaved = new Map<string, { dir: string; name: string }>()
+  private firstUnsaved: number | null = null
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private loaded: Promise<void> | null = null
+
+  constructor(options: SavedIndexOptions) {
+    this.folder = options.folder
+    this.files = join(options.folder, 'files')
+    this.platform = options.platform ?? process.platform
+    this.now = options.now ?? Date.now
+    this.warn = options.warn ?? console.warn
+    this.index = new TranscriptIndex({ ...options, saves: true, onChange: (dir, name) => this.changed(dir, name) })
+  }
+
+  async projectTranscripts(...args: Parameters<TranscriptIndex['projectTranscripts']>): ReturnType<TranscriptIndex['projectTranscripts']> {
+    await this.load()
+    return this.index.projectTranscripts(...args)
+  }
+
+  async otherProjects(...args: Parameters<TranscriptIndex['otherProjects']>): Promise<OtherProjectsAnswer> {
+    await this.load()
+    return this.index.otherProjects(...args)
+  }
+
+  /** Saves now the files whose parses changed: each written whole, then renamed over its old state. */
+  flush(): void {
+    if (this.timer !== null) clearTimeout(this.timer)
+    this.timer = null
+    this.firstUnsaved = null
+    const horizon = this.now() - HORIZON_MS
+    const changed = [...this.unsaved.values()]
+    this.unsaved.clear()
+    mkdirSync(this.files, { recursive: true })
+    for (const { dir, name } of changed) {
+      const path = join(dir, name)
+      const target = join(this.files, savedName(path, this.platform))
+      const parses: SavedParse[] = []
+      for (const cache of CACHES) {
+        const kept = this.cacheOf(cache).entry(dir, name)
+        if (kept === undefined || kept.mtimeMs < horizon) continue
+        const saved = this.saved(cache, kept)
+        if (saved !== null) parses.push(saved)
+      }
+      if (parses.length === 0) {
+        removeFile(target)
+        continue
+      }
+      const temporary = `${target}.${process.pid}.tmp`
+      writeFileSync(temporary, JSON.stringify({ version: INDEX_VERSION, dir, name, parses } satisfies SavedFile))
+      renameSync(temporary, target)
+    }
+  }
+
+  /** Stops the watch and the timer; what changed and was not saved stays unsaved. */
+  close(): void {
+    if (this.timer !== null) clearTimeout(this.timer)
+    this.timer = null
+    this.index.close()
+  }
+
+  private cacheOf(name: CacheName): TranscriptCache {
+    return name === 'sessions' ? this.index.sessions : name === 'responses' ? this.index.responses : this.index.responsesCwd
+  }
+
+  private saved(cache: CacheName, kept: Kept): SavedParse | null {
+    const base = { cache, mtimeMs: kept.mtimeMs, size: kept.size }
+    if (kept.growing === undefined) return { ...base, kind: 'json', value: kept.value }
+    const { kind, save } = kept.growing
+    if (kind === undefined || save === undefined || kept.cursor === undefined) return null
+    return { ...base, kind, cursor: kept.cursor, ...(kept.head === undefined ? {} : { head: kept.head }), ...(kept.rest === undefined ? {} : { rest: kept.rest }), value: save(kept.value) }
+  }
+
+  /** A parse was set or let go: its file is saved once the changes settle, or at the latest SAVE_AT_LEAST_MS after the first. */
+  private changed(dir: string, name: string): void {
+    this.unsaved.set(join(dir, name), { dir, name })
+    const now = this.now()
+    this.firstUnsaved ??= now
+    if (this.timer !== null) clearTimeout(this.timer)
+    this.timer = setTimeout(() => this.save(), Math.max(0, Math.min(SETTLE_MS, this.firstUnsaved + SAVE_AT_LEAST_MS - now)))
+    this.timer.unref?.()
+  }
+
+  private save(): void {
+    try {
+      this.flush()
+    } catch (error) {
+      this.warn(`worfy: the transcript index was not saved: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  private load(): Promise<void> {
+    this.loaded ??= this.read()
+    return this.loaded
+  }
+
+  /** Reads the index on disk back into the caches: each file as far as its transcript is still the file it read. */
+  private async read(): Promise<void> {
+    this.removeOld(join(this.folder, 'set-aside'), () => true)
+    this.removeOld(this.files, (name) => name.endsWith('.tmp'))
+    let names: string[]
+    try {
+      names = readdirSync(this.files).filter((name) => name.endsWith('.json'))
+    } catch {
+      return
+    }
+    for (const file of names) {
+      const path = join(this.files, file)
+      let saved: unknown
+      try {
+        saved = JSON.parse(readFileSync(path, 'utf8'))
+      } catch {
+        this.setAside(path, 'it does not parse')
+        continue
+      }
+      if (!savedFile(saved)) {
+        this.setAside(path, 'it is of another version or form')
+        continue
+      }
+      const transcript = join(saved.dir, saved.name)
+      const [stamp, fileId] = await Promise.all([statOf(transcript).catch(() => null), fileIdOf(transcript)])
+      if (stamp === null || fileId === null || stamp.mtimeMs < this.now() - HORIZON_MS) {
+        // Gone, or out of every window the ledger reads: nothing to read on.
+        removeFile(path)
+        continue
+      }
+      const restored: { cache: CacheName; kept: Kept }[] = []
+      let broken = false
+      for (const parse of saved.parses) {
+        // Another file under the name: what was read of the old one no longer stands.
+        if (parse.cursor !== undefined && parse.cursor.fileId !== fileId) continue
+        if (parse.kind === 'json') {
+          restored.push({ cache: parse.cache, kept: { mtimeMs: parse.mtimeMs, size: parse.size, value: parse.value } })
+          continue
+        }
+        const growing = growingOf(parse.kind, saved.dir, saved.name)
+        const value = growing?.load?.(parse.value) ?? null
+        if (growing === null || value === null || parse.cursor === undefined) {
+          broken = true
+          break
+        }
+        const kept: Kept = { mtimeMs: parse.mtimeMs, size: parse.size, value, cursor: parse.cursor, growing }
+        if (parse.head !== undefined) kept.head = parse.head
+        if (parse.rest !== undefined) kept.rest = parse.rest
+        restored.push({ cache: parse.cache, kept })
+      }
+      if (broken) {
+        this.setAside(path, 'a parse in it does not load')
+        continue
+      }
+      for (const { cache, kept } of restored) this.cacheOf(cache).restore(saved.dir, saved.name, kept)
+    }
+  }
+
+  /** Removes the files of `folder` that `which` names and that were last written more than KEEP_ASIDE_MS ago. */
+  private removeOld(folder: string, which: (name: string) => boolean): void {
+    let names: string[]
+    try {
+      names = readdirSync(folder).filter(which)
+    } catch {
+      return
+    }
+    for (const name of names) {
+      const path = join(folder, name)
+      try {
+        if (statSync(path).mtimeMs < this.now() - KEEP_ASIDE_MS) removeFile(path)
+      } catch {
+        // Gone already, or not to be removed now: the next start tries again.
+      }
+    }
+  }
+
+  /** Moves a saved file that cannot be trusted out of the way, under a name not taken yet; the index builds it anew. */
+  private setAside(path: string, why: string): void {
+    const folder = join(this.folder, 'set-aside')
+    try {
+      mkdirSync(folder, { recursive: true })
+      const aside = join(folder, `${basename(path, '.json')}.${new Date(this.now()).toISOString().replace(/[:.]/gu, '-')}.json`)
+      renameSync(path, aside)
+      // Dated when it was set aside: its age is counted from then (removeOld).
+      const now = new Date(this.now())
+      utimesSync(aside, now, now)
+    } catch {
+      removeFile(path)
+    }
+    this.warn(`worfy: a file of the transcript index was set aside (${why}): ${basename(path)}`)
+  }
+}

@@ -151,3 +151,18 @@ worfy ничего не пишет в репозитории Project-ов — н
     файлы (`docs/features/storage-and-diagnostics.md`, `docs/features/flight-recorder.md`).
   - `<WORFY_DATA_DIR>/harness-claude.json` — итог contract set-а Harness на Claude Code для строк Health, последние 12
     пар версии Claude Code и версии Harness (`src/main/first-run/harness-claude.ts`); Run again меняет только его.
+- 2026-12-01 — `worfy-polish` Ticket 193 (зависание главного процесса 2026-12-01, ADR-0092 Amendment того же дня): одно
+  место состояния в `WORFY_DATA_DIR`.
+  - `<WORFY_DATA_DIR>/usage-index/` — индекс transcript-ов учёта лимитов и Work track
+    (`src/main/usage/transcript-index/store.ts`): `files/<hash пути>.json`, по файлу на файл transcript-а из
+    `<Claude home>/projects/` — где остановилось чтение (смещение, `dev:ino` строкой, hash первых 4 KB) и сжатые записи
+    разбора без текста prompt-ов и ответов. Из строки остаются: тип, время, `cwd`, признаки Subagent-а, служебной строки
+    и сжатия контекста; у ответа модели — id, модель и числа токенов, у отказа по лимитам — только отметка; у вызова
+    Agent — его id, `name`, `description` и `subagent_type`; у вызова SendMessage — получатель (`to`, `recipient`); у
+    результата вызова Agent — `agentId`, `status`, `description`, `agentType` и вердикт отчёта; у
+    `<task-notification>` — id задачи и вызова, статус и вердикт. Ответы других папок — id, время, модель, числа токенов,
+    Session и Subagent, и `cwd` там, где по нему отделяют Project. `set-aside/` — сохранённые файлы, которые не
+    разобрались или другой версии. Пишет Worker индекса атомарно (временный файл и rename) после затишья 5 с, не реже
+    раза в 2 минуты и при выходе. Правило хранения: файл transcript-а, последний раз записанный больше 35 дней назад,
+    выпадает; отложенные файлы и оставшиеся временные удаляются при запуске, когда им больше 3 дней; удалить папку можно
+    в любой момент — следующее чтение разберёт transcript-ы заново. В `~/.claude` индекс ничего не пишет.

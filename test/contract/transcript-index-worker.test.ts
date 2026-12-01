@@ -1,0 +1,277 @@
+// The worker thread of the transcript index (worfy-polish ticket 193; src/main/usage/transcript-index/worker.ts),
+// bundled here as electron-vite bundles it for the app (one file of its own) and run in a real worker thread of plain
+// Node: it loads nothing of Electron, and its answers, cloned across the thread, are those of the readers reading every
+// file from its start. The app's own wiring (`?modulePath`) is checked by `pnpm build`.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { mkdir, mkdtemp, readdir, realpath, stat, utimes } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { Worker } from 'node:worker_threads'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { LedgerQuestion } from '../../src/main/usage/ledger-view'
+import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
+import { inThread, WorkerIndex, withFallback, workerStopped } from '../../src/main/usage/transcript-index/client'
+import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
+import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
+import { removeTestTree } from '../remove'
+import { limitsStateSchema } from '../../src/shared/agent/limits'
+import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
+
+/** What this test uses of esbuild's API. */
+interface Esbuild {
+  build(options: { entryPoints: string[]; bundle: true; platform: 'node'; format: 'cjs'; outfile: string; metafile: true; logLevel: 'silent' }): Promise<{ metafile: { inputs: Record<string, unknown> } }>
+}
+/** esbuild, as vite (a dev dependency) has it: the bundler electron-vite's own builds run on. */
+const esbuild = createRequire(createRequire(import.meta.url).resolve('vite/package.json'))('esbuild') as Esbuild
+
+const WORKER = join(__dirname, '..', '..', 'src', 'main', 'usage', 'transcript-index', 'worker.ts')
+const midnight = (month: number, day: number): string => new Date(2026, month - 1, day).toISOString()
+const INPUT: ProjectTranscriptsInput = { root: LEDGER_ROOT, period: { kind: 'week', start: midnight(3, 2) }, now: '2026-03-06T12:00:00.000Z', canvas: [{ id: S5, title: 'Side quest', hidden: false }] }
+
+/** A ledger question of a week with a known window, as LedgerService asks it with no Run (ledger-view.ts). */
+const QUESTION: LedgerQuestion = {
+  projectId: 'shop-0a1b2c3d',
+  scope: { kind: 'period', period: INPUT.period },
+  now: Date.parse(INPUT.now),
+  root: LEDGER_ROOT,
+  platform: 'linux',
+  canvas: [{ id: S5, title: 'Side quest', hidden: false, orchestrator: false }],
+  limits: limitsStateSchema.parse({ windows: { seven_day: { utilization: 0.4, resetsAt: Date.parse('2026-03-09T00:00:00.000Z') / 1000, status: 'allowed', receivedAt: Date.parse(INPUT.now), source: 'sdk' } } }),
+  assistant: null,
+  runs: [],
+  live: [],
+  codex: null,
+  exclude: [],
+  bindings: [],
+}
+const CACHE_QUESTION = { projectId: QUESTION.projectId, session: S1, now: QUESTION.now, root: LEDGER_ROOT, platform: 'linux' as const, canvas: QUESTION.canvas, limits: QUESTION.limits, assistant: null, exclude: [] }
+
+let base: string
+let bundle: string
+let inputs: string[]
+let claude: string
+beforeAll(async () => {
+  base = await realpath(await mkdtemp(join(tmpdir(), 'worfy-index-worker-')))
+  bundle = join(base, 'worker.cjs')
+  const built = await esbuild.build({ entryPoints: [WORKER], bundle: true, platform: 'node', format: 'cjs', outfile: bundle, metafile: true, logLevel: 'silent' })
+  inputs = Object.keys(built.metafile.inputs)
+  claude = await ledgerHome(base, 'claude')
+})
+afterAll(() => {
+  removeTestTree(base)
+})
+
+/** Every file under a folder with its size and modification time: what a read must leave as it was. */
+async function snapshot(folder: string): Promise<string[]> {
+  const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name))
+  return (await Promise.all(files.map(async (file) => `${file} ${(await stat(file)).size} ${(await stat(file)).mtimeMs}`))).sort()
+}
+
+let folders = 0
+/** A worker of the bundle over `home`, its index on disk in a folder of its own (`folder`). */
+const start = (home = claude, folder = join(base, `index-${++folders}`)) => () => new Worker(bundle, { workerData: { home, folder } })
+
+describe('the worker thread of the transcript index', () => {
+  it('loads no module of Electron: what it bundles is its own code, the shared modules and Node', () => {
+    expect(inputs.some((input) => input.endsWith('src/main/usage/transcript-index/worker.ts'))).toBe(true)
+    expect(inputs.filter((input) => /(^|\/)node_modules\/(electron|chokidar)\//u.test(input) || /(^|\/)src\/(renderer|preload)\//u.test(input))).toEqual([])
+    // No import of a module Node does not have is left for the thread to load.
+    expect(inputs.filter((input) => input.includes('node_modules') && !input.includes('node_modules/zod/'))).toEqual([])
+  })
+
+  it('answers in a thread of plain Node what the readers give from the start', async () => {
+    const workerIndex = new WorkerIndex(start())
+    const index = workerIndex.port
+    try {
+      const expected = await readProjectTranscripts(INPUT, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux', lines: fileLines })
+      const read = await readProjectTranscripts(INPUT, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', claude: (input, platform) => index.projectTranscripts(input, platform) })
+      expect(read).toEqual(expected)
+      expect(read.usage.length).toBeGreaterThan(3)
+      const since = '2026-03-01T00:00:00.000Z'
+      const others = await index.otherProjects({ root: LEDGER_ROOT, since, exclude: [] }, 'linux')
+      expect(others).toEqual({ usage: await readOtherProjectsUsage({ root: LEDGER_ROOT, since }, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', cache: new TranscriptCache(), lines: fileLines }), unreadable: 0 })
+      // The ledger is computed there: the view comes back, as this thread computes it.
+      const local = inThread(new TranscriptIndex({ home: claude }))
+      const view = await index.ledgerView(QUESTION)
+      expect(view).toEqual(await local.ledgerView(QUESTION))
+      expect(view.ledger.total.responses).toBeGreaterThan(3)
+      expect(await index.ledgerSessions(QUESTION)).toEqual(await local.ledgerSessions(QUESTION))
+      expect(await index.ledgerCache(CACHE_QUESTION)).toEqual(await local.ledgerCache(CACHE_QUESTION))
+      expect((await index.workTrackTranscripts(INPUT, 'linux')).usage).toEqual([])
+      // The fixture is older than what the index keeps on disk (HORIZON_MS): nothing to save, and the answer comes.
+      expect(workerIndex.flushSync(5_000)).toBe(true)
+    } finally {
+      await workerIndex.close()
+    }
+  })
+
+  it('saves its index on the app\'s quit, in its own folder, the Claude home only read', async () => {
+    // The fixture written today: within what the index keeps on disk.
+    const home = await ledgerHome(base, 'claude-today')
+    const today = new Date()
+    for (const entry of await readdir(home, { recursive: true, withFileTypes: true })) if (entry.isFile()) await utimes(join(entry.parentPath, entry.name), today, today)
+    const before = await snapshot(home)
+    const folder = join(base, 'index-saved')
+    const workerIndex = new WorkerIndex(start(home, folder))
+    const index = workerIndex.port
+    try {
+      const input: ProjectTranscriptsInput = { ...INPUT, period: { kind: 'week', start: new Date(today.getTime() - 3 * 24 * 60 * 60_000).toISOString() }, now: today.toISOString() }
+      await index.projectTranscripts(input, 'linux')
+      await index.otherProjects({ root: LEDGER_ROOT, since: input.period.start }, 'linux')
+      expect(workerIndex.flushSync(5_000)).toBe(true)
+      expect((await readdir(join(folder, 'files'))).length).toBeGreaterThan(3)
+      expect(await snapshot(home)).toEqual(before)
+    } finally {
+      await workerIndex.close()
+    }
+  })
+
+  it('passes a reader\'s error back with its code', async () => {
+    const home = await ledgerHome(base, 'claude-folder')
+    await mkdir(join(home, 'projects', '-work-acme-shop', 'ffff0007-0000-4000-8000-000000000007.jsonl'))
+    const workerIndex = new WorkerIndex(start(home))
+    const index = workerIndex.port
+    try {
+      await expect(index.projectTranscripts(INPUT, 'linux')).rejects.toMatchObject({ code: 'EISDIR' })
+    } finally {
+      await workerIndex.close()
+    }
+  })
+
+  it('that cannot start leaves the index to this thread, said once', async () => {
+    const warnings: string[] = []
+    let locals = 0
+    const port = withFallback(
+      new WorkerIndex(() => new Worker(join(base, 'no-such-worker.cjs'))).port,
+      () => {
+        locals++
+        return inThread(new TranscriptIndex({ home: claude }))
+      },
+      (message) => warnings.push(message),
+    )
+    const expected = await readProjectTranscripts(INPUT, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux', lines: fileLines })
+    expect(await readProjectTranscripts(INPUT, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', claude: (input, platform) => port.projectTranscripts(input, platform) })).toEqual(expected)
+    await port.otherProjects({ root: LEDGER_ROOT, since: '2026-03-01T00:00:00.000Z' }, 'linux')
+    expect(locals).toBe(1)
+    expect(warnings).toHaveLength(1)
+  })
+})
+
+// worfy-polish ticket 193, review of #2482: the worker file the app loads is the one electron-vite builds
+// (`./worker?modulePath` of app-index.ts). CI runs the tests with no build, so this needs `pnpm build` first: it is
+// skipped, and says so, without an out/ as new as the sources.
+const OUT = join(__dirname, '..', '..', 'out', 'main')
+const SOURCES = join(__dirname, '..', '..', 'src', 'main', 'usage')
+/** The newest modification time of the files under a folder. */
+const newest = (folder: string): number =>
+  Math.max(...readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => statSync(join(entry.parentPath, entry.name)).mtimeMs))
+/** The built chunk that starts the worker, and the worker file it names; null without a build as new as the sources. */
+function built(): { chunk: string; worker: string } | null {
+  if (!existsSync(OUT)) return null
+  const chunks = readdirSync(OUT).filter((name) => name.endsWith('.js')).map((name) => join(OUT, name))
+  const chunk = chunks.find((file) => readFileSync(file, 'utf8').includes('worfy transcript index'))
+  if (chunk === undefined || statSync(chunk).mtimeMs < newest(SOURCES)) return null
+  const named = /join\(import\.meta\.dirname, "\.\/(worker-[\w-]+\.js)"\)/u.exec(readFileSync(chunk, 'utf8'))?.[1]
+  return { chunk, worker: named === undefined ? '' : join(OUT, named) }
+}
+const build = built()
+if (build === null) console.warn('transcript-index-worker.test.ts: the built worker is not tested — run `pnpm build` first (no out/main as new as src/main/usage)')
+
+describe.skipIf(build === null)('the worker file electron-vite builds for the app', () => {
+  it('is the file the app starts, and answers there with no fallback to this thread', async () => {
+    expect(build!.worker).toMatch(/worker-[\w-]+\.js$/u)
+    expect(existsSync(build!.worker)).toBe(true)
+    const warnings: string[] = []
+    const workerIndex = new WorkerIndex(() => new Worker(build!.worker, { workerData: { home: claude, folder: join(base, 'index-built') } }))
+    const port = withFallback(workerIndex.port, () => inThread(new TranscriptIndex({ home: claude })), (message) => warnings.push(message))
+    try {
+      const local = inThread(new TranscriptIndex({ home: claude }))
+      expect(await port.ledgerView(QUESTION)).toEqual(await local.ledgerView(QUESTION))
+      expect(await port.projectTranscripts(INPUT, 'linux')).toEqual(await local.projectTranscripts(INPUT, 'linux'))
+      expect(warnings).toEqual([])
+    } finally {
+      await workerIndex.close()
+    }
+  })
+})
+
+// worfy-polish ticket 193, review of #2482: a worker that stops or hangs never holds the questions after it.
+describe('the worker thread of the transcript index, when it stops or hangs', () => {
+  /** A worker that answers its first question (with `answer`) and quits; or, `mute`, one that never answers. */
+  const fake = (mode: 'once' | 'mute', answer: unknown = { usage: [], unreadable: 0 }) =>
+    new Worker(
+      mode === 'mute'
+        ? "require('node:worker_threads').parentPort.on('message', () => undefined)"
+        : "const { parentPort, workerData } = require('node:worker_threads'); parentPort.once('message', (m) => { parentPort.postMessage({ id: m.id, ok: true, answer: workerData }); setImmediate(() => process.exit(0)) })",
+      { eval: true, workerData: answer },
+    )
+  const OTHERS = { root: LEDGER_ROOT, since: '2026-03-01T00:00:00.000Z' }
+
+  it('that quit after an answer is started again by the next question, which it answers', async () => {
+    const started: Worker[] = []
+    const index = new WorkerIndex(() => {
+      const worker = fake('once', { usage: [], unreadable: started.length })
+      started.push(worker)
+      return worker
+    }, 2_000)
+    try {
+      expect(await index.port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 0 })
+      await once(started[0]!, 'exit')
+      expect(await index.port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 1 })
+      expect(started).toHaveLength(2)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that does not answer within its deadline is stopped: the question fails, and the next one starts another worker', async () => {
+    const started: Worker[] = []
+    const index = new WorkerIndex(() => {
+      const worker = fake(started.length === 0 ? 'mute' : 'once')
+      started.push(worker)
+      return worker
+    }, 300)
+    try {
+      const error: unknown = await index.port.otherProjects(OTHERS, 'linux').catch((caught: unknown) => caught)
+      expect(error).toBeInstanceOf(Error)
+      expect((error as Error).message).toMatch(/did not answer otherProjects within 300 ms/u)
+      expect(workerStopped(error)).toBe(true)
+      // Asked at once, while the stopped worker may not have quit yet: a new worker answers.
+      expect(await index.port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 0 })
+      expect(started).toHaveLength(2)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that never answered and hangs leaves the index to this thread; one that answered once is never replaced by it', async () => {
+    const local = () => inThread(new TranscriptIndex({ home: claude }))
+    const warnings: string[] = []
+    const hung = withFallback(new WorkerIndex(() => fake('mute'), 300).port, local, (message) => warnings.push(message))
+    expect((await hung.otherProjects(OTHERS, 'linux')).unreadable).toBe(0)
+    expect(warnings).toHaveLength(1)
+
+    let starts = 0
+    let locals = 0
+    const stopped: Worker[] = []
+    const answered = withFallback(
+      new WorkerIndex(() => {
+        if (++starts > 1) throw new Error('the worker file is gone')
+        const worker = fake('once')
+        stopped.push(worker)
+        return worker
+      }, 2_000).port,
+      () => {
+        locals++
+        return local()
+      },
+      () => undefined,
+    )
+    await answered.otherProjects(OTHERS, 'linux')
+    await once(stopped[0]!, 'exit')
+    await expect(answered.otherProjects(OTHERS, 'linux')).rejects.toThrow('the worker file is gone')
+    expect(locals).toBe(0)
+  })
+})

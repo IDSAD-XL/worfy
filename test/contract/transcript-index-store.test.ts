@@ -1,0 +1,246 @@
+// The transcript index on disk (worfy-polish ticket 193; src/main/usage/transcript-index/store.ts): a start with the
+// saved index reads no byte of a file that did not change, reads on a file that only grew, and parses anew a file
+// written anew, cut shorter or replaced; a saved file that cannot be trusted is set aside and built again. Every
+// answer equals what the readers give from the start. The Claude home is only read.
+import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, truncate, utimes, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { readNewLines, type TailCursor } from '../../src/main/claude-home/tail'
+import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
+import { indexKey } from '../../src/main/usage/transcript-index/index'
+import { HORIZON_MS, INDEX_VERSION, KEEP_ASIDE_MS, SavedIndex, savedName } from '../../src/main/usage/transcript-index/store'
+import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
+import { removeTestTree } from '../remove'
+import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
+
+const midnight = (month: number, day: number): string => new Date(2026, month - 1, day).toISOString()
+const NOW = '2026-03-06T12:00:00.000Z'
+const INPUT: ProjectTranscriptsInput = { root: LEDGER_ROOT, period: { kind: 'week', start: midnight(3, 2) }, now: NOW, canvas: [{ id: S5, title: 'Side quest', hidden: false }] }
+const OTHERS = { root: '/work/other/place', since: '2026-03-01T00:00:00.000Z' }
+const WRITTEN = new Date('2026-03-05T18:00:00.000Z')
+
+let base: string
+beforeAll(async () => {
+  base = await realpath(await mkdtemp(join(tmpdir(), 'worfy-index-store-')))
+})
+afterAll(() => {
+  removeTestTree(base)
+})
+
+const S1_FILE = (claude: string) => join(claude, 'projects', '-work-acme-shop', `${S1}.jsonl`)
+
+/** A saved index over `claude`, its reads counted: the file, where each read began, the bytes it read. */
+function saved(claude: string, folder: string, warnings: string[] = []) {
+  const reads: { file: string; from: number; bytes: number }[] = []
+  const index = new SavedIndex({
+    home: claude,
+    folder,
+    now: () => Date.parse(NOW),
+    warn: (message) => warnings.push(message),
+    tail: async (file: string, cursor: TailCursor | undefined, options: { maxBytes: number }) => {
+      const chunk = await readNewLines(file, cursor, options)
+      reads.push({ file, from: chunk.reset ? 0 : (cursor?.offset ?? 0), bytes: chunk.bytesRead })
+      return chunk
+    },
+  })
+  const ask = async () => ({
+    transcripts: await readProjectTranscripts(INPUT, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', claude: (input, platform) => index.projectTranscripts(input, platform) }),
+    others: (await index.otherProjects(OTHERS, 'linux')).usage,
+  })
+  return { index, reads, ask, of: (file: string) => reads.filter((read) => read.file === file) }
+}
+
+const fromTheStart = async (claude: string) => ({
+  transcripts: await readProjectTranscripts(INPUT, { env: { WORFY_CLAUDE_HOME: claude }, cache: new TranscriptCache(), platform: 'linux', lines: fileLines }),
+  others: await readOtherProjectsUsage(OTHERS, { env: { WORFY_CLAUDE_HOME: claude }, platform: 'linux', cache: new TranscriptCache(), lines: fileLines }),
+})
+
+/** Every file under a folder with its size and modification time. */
+async function snapshot(folder: string): Promise<string[]> {
+  const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name))
+  return (await Promise.all(files.map(async (file) => `${file} ${(await stat(file)).size} ${(await stat(file)).mtimeMs}`))).sort()
+}
+
+let homes = 0
+/** A Claude home of the ledger's fixture and an index saved over it by a first run of the app. */
+async function savedOnce() {
+  const name = `home-${++homes}`
+  const claude = await ledgerHome(base, name)
+  const folder = join(base, `${name}-index`)
+  const first = saved(claude, folder)
+  await first.ask()
+  first.index.flush()
+  first.index.close()
+  return { claude, folder }
+}
+
+const line = (id: string) =>
+  `${JSON.stringify({ type: 'assistant', sessionId: S1, cwd: LEDGER_ROOT, timestamp: '2026-03-05T17:59:00.000Z', message: { id, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'SECRET' }], usage: { input_tokens: 3, output_tokens: 4 } } })}\n`
+
+describe('the transcript index on disk', () => {
+  it('a start with it reads 0 bytes of the files that did not change, and answers as from the start', async () => {
+    const { claude, folder } = await savedOnce()
+    const before = await snapshot(claude)
+    expect((await readdir(join(folder, 'files'))).length).toBeGreaterThan(4)
+    const next = saved(claude, folder)
+    const answer = await next.ask()
+    expect(next.reads).toEqual([])
+    expect(answer).toEqual(await fromTheStart(claude))
+    expect(answer.transcripts.usage.length).toBeGreaterThan(3)
+    // The Claude home is only read; what is saved holds no text of a transcript.
+    expect(await snapshot(claude)).toEqual(before)
+    for (const file of await readdir(join(folder, 'files'))) expect(await readFile(join(folder, 'files', file), 'utf8')).not.toContain('SECRET')
+  })
+
+  it('reads on a file that only grew: its new bytes and the byte before them', async () => {
+    const { claude, folder } = await savedOnce()
+    const appended = line('msg_grown')
+    await appendFile(S1_FILE(claude), appended)
+    await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
+    const next = saved(claude, folder)
+    const answer = await next.ask()
+    // Work track's parse and the other folders' pass each read the new bytes.
+    expect(next.of(S1_FILE(claude)).map((read) => read.bytes)).toEqual([Buffer.byteLength(appended) + 1, Buffer.byteLength(appended) + 1])
+    expect(next.reads.filter((read) => read.file !== S1_FILE(claude))).toEqual([])
+    expect(answer).toEqual(await fromTheStart(claude))
+  })
+
+  it.each([
+    [
+      'written anew in place at the same size, with a later time',
+      async (file: string) => {
+        const text = await readFile(file, 'utf8')
+        // One id changed at the same length: the size the same, the time later, the same file.
+        const rewritten = text.replace(/"msg_([a-z0-9])/u, '"msg_Z')
+        expect(Buffer.byteLength(rewritten)).toBe(Buffer.byteLength(text))
+        await writeFile(file, rewritten)
+        const later = new Date(WRITTEN.getTime() + 60_000)
+        await utimes(file, later, later)
+      },
+    ],
+    [
+      'written anew with another start, and longer',
+      async (file: string) => {
+        const text = await readFile(file, 'utf8')
+        await writeFile(file, text.replace(LEDGER_ROOT, `${LEDGER_ROOT}/sub`) + line('msg_after'))
+        await utimes(file, WRITTEN, WRITTEN)
+      },
+    ],
+    [
+      'replaced by another file of the same size and time (another dev:ino)',
+      async (file: string) => {
+        const info = await stat(file)
+        await copyFile(file, `${file}.new`)
+        await rename(`${file}.new`, file)
+        await utimes(file, info.mtime, info.mtime)
+      },
+    ],
+    [
+      'cut shorter',
+      async (file: string) => {
+        const text = await readFile(file, 'utf8')
+        const kept = text.split('\n').slice(0, 2).join('\n') + '\n'
+        await truncate(file, Buffer.byteLength(kept))
+        await utimes(file, WRITTEN, WRITTEN)
+      },
+    ],
+  ])('parses from its start a file %s', async (_name, change) => {
+    const { claude, folder } = await savedOnce()
+    await change(S1_FILE(claude))
+    const next = saved(claude, folder)
+    const answer = await next.ask()
+    const reads = next.of(S1_FILE(claude))
+    expect(reads.length).toBeGreaterThan(0)
+    expect(reads.every((read) => read.from === 0)).toBe(true)
+    expect(next.reads.filter((read) => read.file !== S1_FILE(claude))).toEqual([])
+    expect(answer).toEqual(await fromTheStart(claude))
+  })
+
+  it('sets aside a saved file that does not parse or is of another version, and builds it again', async () => {
+    const { claude, folder } = await savedOnce()
+    const files = join(folder, 'files')
+    const all = await readdir(files)
+    const broken = join(files, savedName(S1_FILE(claude), process.platform))
+    expect(all).toContain(savedName(S1_FILE(claude), process.platform))
+    await writeFile(broken, '{"version": 1, "dir": ')
+    const other = join(files, all.find((file) => file !== savedName(S1_FILE(claude), process.platform))!)
+    const older = JSON.parse(await readFile(other, 'utf8')) as { version: number; dir: string; name: string }
+    await writeFile(other, JSON.stringify({ ...older, version: INDEX_VERSION - 1 }))
+    const warnings: string[] = []
+    const next = saved(claude, folder, warnings)
+    const answer = await next.ask()
+    expect(answer).toEqual(await fromTheStart(claude))
+    expect(warnings).toHaveLength(2)
+    expect(await readdir(join(folder, 'set-aside'))).toHaveLength(2)
+    // Only the two set aside are read again, each from its start.
+    expect(new Set(next.reads.map((read) => read.file))).toEqual(new Set([S1_FILE(claude), join(older.dir, older.name)]))
+    expect(next.reads.every((read) => read.from === 0)).toBe(true)
+    next.index.flush()
+    expect((await readdir(files)).sort()).toEqual([...all].sort())
+    const rebuilt = JSON.parse(await readFile(broken, 'utf8')) as { version: number }
+    expect(rebuilt.version).toBe(INDEX_VERSION)
+  })
+
+  // Review of #2482: an index of an older version, set aside whole, is not kept forever.
+  it('removes at a start what was set aside, and temporary files left behind, once older than KEEP_ASIDE_MS', async () => {
+    const claude = await ledgerHome(base, 'claude-old-aside')
+    const folder = join(base, 'index-old-aside')
+    const aside = join(folder, 'set-aside')
+    const files = join(folder, 'files')
+    await mkdir(aside, { recursive: true })
+    await mkdir(files, { recursive: true })
+    const old = new Date(Date.parse(NOW) - KEEP_ASIDE_MS - 60_000)
+    const recent = new Date(Date.parse(NOW) - KEEP_ASIDE_MS + 60_000)
+    for (const [file, at] of [
+      [join(aside, 'a.2026-02-01T00-00-00-000Z.json'), old],
+      [join(aside, 'b.2026-03-04T00-00-00-000Z.json'), recent],
+      [join(files, 'c.json.123.tmp'), old],
+      [join(files, 'd.json.456.tmp'), recent],
+    ] as const) {
+      await writeFile(file, '{}')
+      await utimes(file, at, at)
+    }
+    const { ask } = saved(claude, folder)
+    expect(await ask()).toEqual(await fromTheStart(claude))
+    expect((await readdir(aside)).sort()).toEqual(['b.2026-03-04T00-00-00-000Z.json'])
+    expect((await readdir(files)).filter((name) => name.endsWith('.tmp'))).toEqual(['d.json.456.tmp'])
+  })
+
+  it('keeps a file id as the tail reads it, a string of 64-bit numbers, and trusts a file only by it', async () => {
+    const { claude, folder } = await savedOnce()
+    const file = join(folder, 'files', savedName(S1_FILE(claude), process.platform))
+    const kept = JSON.parse(await readFile(file, 'utf8')) as { parses: { cursor?: { fileId: string | null } }[] }
+    const info = await stat(S1_FILE(claude), { bigint: true })
+    expect(kept.parses.map((parse) => parse.cursor?.fileId)).toEqual(kept.parses.map(() => `${info.dev}:${info.ino}`))
+    // Another id past 2^53, as NTFS has: written and read back as it is, it is not this file's.
+    const far = '18446744073709551615:9007199254740993'
+    await writeFile(file, JSON.stringify({ ...kept, parses: kept.parses.map((parse) => ({ ...parse, cursor: { ...parse.cursor, fileId: far } })) }))
+    expect(JSON.parse(await readFile(file, 'utf8')).parses[0].cursor.fileId).toBe(far)
+    const next = saved(claude, folder)
+    expect(await next.ask()).toEqual(await fromTheStart(claude))
+    expect(next.of(S1_FILE(claude)).every((read) => read.from === 0)).toBe(true)
+    expect(next.of(S1_FILE(claude)).length).toBeGreaterThan(0)
+  })
+
+  it('saves no parse of a file last written before HORIZON_MS', async () => {
+    const claude = await ledgerHome(base, 'home-old')
+    const folder = join(base, 'home-old-index')
+    const index = new SavedIndex({ home: claude, folder, now: () => Date.parse(NOW) + HORIZON_MS })
+    await index.otherProjects({ root: LEDGER_ROOT, since: '2026-01-01T00:00:00.000Z' }, 'linux')
+    index.flush()
+    expect(await readdir(join(folder, 'files'))).toEqual([])
+  })
+})
+
+describe('the keys of the transcript index', () => {
+  it('are one for a path written with either separator and any case on Windows, and keep case elsewhere', () => {
+    const windows = 'C:\\Users\\someone\\.claude\\projects\\C--work-shop\\aaaa0001.jsonl'
+    const sameOnWindows = 'c:/users/SOMEONE/.claude/projects/c--work-shop/AAAA0001.jsonl'
+    expect(indexKey(sameOnWindows, 'win32')).toBe(indexKey(windows, 'win32'))
+    expect(savedName(sameOnWindows, 'win32')).toBe(savedName(windows, 'win32'))
+    expect(indexKey('/home/someone/.claude/projects/a/B.jsonl', 'linux')).not.toBe(indexKey('/home/someone/.claude/projects/a/b.jsonl', 'linux'))
+    // Unicode as the folder names are compared: NFC.
+    expect(indexKey('/p/Cafe\u0301/x.jsonl', 'darwin')).toBe(indexKey('/p/Caf\u00e9/x.jsonl', 'darwin'))
+  })
+})
