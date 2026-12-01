@@ -65,12 +65,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения �
 - [ ] Файл `test/perf/known/06-frames-streaming.ts` хранит измеренные максимум и p99 кадра; test красный, только если
       кадр вырос выше них больше чем на запас шума.
 - [ ] Spec стоит в таблице e2e по путям store Session и деревьев Subagent-ов.
+      Orchestrator 2026-12-01: принято без правки таблицы — цена: при правке store Session или деревьев Subagent-ов
+      spec идёт на macOS только на push в `main` (и в PR, который меняет сам spec), пока `test/e2e/timings.json` не
+      запишет ему 0 s на Windows; причина — в «Итог».
 - [ ] Локальная команда из `package.json` проверяет кадр ≤ 16 ms и завершается сама.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
 
-Раунд 1 (implementer), не закончен: PR не открыт, gate fast красный по причине вне следа Ticket-а (последний пункт).
+Раунд 1 — код и unit test-ы; раунд 2 — `APP_FILES` после правки следа (#2498), Code story и PR. Числа кадров и решение
+о шуме даст первый прогон macos-e2e PR-а (калибровочный, как у Ticket-а 01).
 
 - **Где лежит.** E2e — `test/e2e/frame-budget.spec.ts`. Всё, что не Playwright (числа кадров, кадр «вовремя», решение о
   шуме CI, вердикт с ratchet-ом, script fake agent-а), — `test/e2e/frame-budget.ts`; его unit test —
@@ -96,7 +100,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения �
   стали бы красными, а эти файлы в этой Wave не правятся. Подпапку `readKnown` пропускает. Красный прогон печатает
   `[frames] to record as known: {…}` — готовое содержимое файла. Ratchet — Ticket-а 01: `allowance` (50 % или 25 ms) и
   `speedScale` (1–2) из `test/contract/perf/budget.ts`; p99 сравнивается, только когда решение о шуме проверяет 16 ms.
-- **Таблица e2e по путям не правилась.** Правило в `scripts/e2e-specs.table.json` действует так: для пути из правила
+- **Orchestrator 2026-12-01: принято без правки таблицы.** Таблица e2e по путям не правилась. Правило в `scripts/e2e-specs.table.json` действует так: для пути из правила
   windows-e2e идёт только по spec-ам правила, macos-e2e — только для macOS-путей. Store Session и деревья Subagent-ов
   видят десятки spec-ов, а не этот один; правило «store → frame-budget» сузило бы windows-e2e для этих путей до одного
   spec-а, который на Windows пропускается, и не добавило бы прогона на macOS (это не macOS-пути). Сейчас эти пути не в
@@ -107,9 +111,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения �
   exit 0; с `test/contract/main-thread-budget.test.ts` и `test/contract/ci-scope-e2e.test.ts` — exit 0 (99 passed, 11
   skipped); eslint трёх файлов — exit 0; `tsc -p tsconfig.test.node.json` — exit 0. Восемь mutant-ов
   `test/e2e/frame-budget.ts` (условия шума, границы вердикта, ratchet, `onTimeMs`) — все красные.
-- **Gate fast — exit 2.** Красный один test: `test/contract/ci-workflow.test.ts` «every file outside test/e2e that the e2e
-  tests import makes a pull request run macos-e2e» — spec импортирует `test/contract/perf/budget.ts` и
-  `test/contract/perf/heavy-user.ts`, а их нет в `APP_FILES` `scripts/ci-scope.mjs`. Это verification path вне следа
-  Ticket-а. Нужно добавить в `APP_FILES` `test/contract/perf/budget.ts`, `test/contract/perf/heavy-user.ts` и
-  `test/contract/scratch-gen.ts` (его импортирует heavy-user): без этого PR, который меняет fixture, не запустит
-  macos-e2e. Решает Orchestrator: путь в след, затем раунд 2.
+- **Раунд 1: gate fast — exit 2.** Красный один test: `test/contract/ci-workflow.test.ts` «every file outside
+  test/e2e that the e2e tests import makes a pull request run macos-e2e»: spec импортирует
+  `test/contract/perf/budget.ts` и `test/contract/perf/heavy-user.ts`, а их не было в `APP_FILES`
+  `scripts/ci-scope.mjs`. Orchestrator добавил этот файл в след (#2498).
+- **Раунд 2.** В `APP_FILES` добавлены `test/contract/perf/budget.ts`, `test/contract/perf/heavy-user.ts` и
+  `test/contract/scratch-gen.ts` (его импортирует heavy-user): PR, который меняет fixture, теперь гоняет macos-e2e.
+  `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` до правки — exit 1 (тот же test), после — exit 0;
+  все 8 test-файлов, которые читают `scripts/ci-scope.mjs`, и test-ы кадров — exit 0.

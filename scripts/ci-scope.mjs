@@ -183,6 +183,11 @@ const APP_FILES = new Set([
   'test/claude-home-legacy.ts',
   'test/update-stub.ts',
   'test/autopilot-invariants.ts',
+  // The heavy-user fixture and the budget's meter of worfy-perf ticket 01, which test/e2e/frame-budget.spec.ts
+  // runs (ticket 02); scratch-gen.ts writes the fixture's Workflow folder.
+  'test/contract/perf/budget.ts',
+  'test/contract/perf/heavy-user.ts',
+  'test/contract/scratch-gen.ts',
 ])
 // The folders of test/fixtures that the e2e tests and their helpers read. The others (eval-stub,
 // sdk-messages, …) only unit and contract tests read: a pull request that changes one of them runs no
