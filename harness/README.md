@@ -203,10 +203,10 @@ SIGINT, `129` SIGHUP, `143` SIGTERM); after a signal the remaining calls are not
 
 Every run and every `llm` grader is a real model call on your account. The agent runs on
 `claude-sonnet-5-5` and the judge on `claude-opus-5-5` (`REGULAR_MODEL` and `JUDGE_MODEL`; `PILOT_MODEL`,
-`claude-opus-5-5`, is the agent of the pilot). The full set (ten
-cases, 25 runs, then on `claude-sonnet-5` with a `claude-haiku-4-5` judge) cost 15 USD and took an hour on 2026-10-18: an `epic-wave` or `ship-ticket` run costs 0.4–1.9 USD, a
-`reviewer` run about 0.25 USD, a `status-block` run about 0.12 USD. The first full run on the
-new models is the new baseline; its cost replaces these figures.
+`claude-opus-5-5`, is the agent of the pilot). The baseline full run on these models, on
+2026-11-30, had 28 cases and cost 19.32 USD (runs 18.24, judge 1.08); its record and summary are
+`evals-history/2026-11-30T22-40-31Z-1fc815e66728.json` and `.md`, with the cost of each case. The
+66 cases of the trigger matrix came after it; their own run the same day cost 15.1 USD.
 The report is `evals/results/<time>-main/report.html` (and `-gui`), next to
 `aggregate-result.json`; `evals/results/` holds run transcripts and stays out of git and out of
 the app (`electron.vite.config.ts`, `HARNESS_NOT_BUNDLED`). CI and the gate do not run the evals:
@@ -354,8 +354,12 @@ run, and as an unknown option it would reach a paid call.
   line names 100 USD or the `--max-cost-usd` you gave. The run writes its record into
   `evals-history/` (above); both files are committed in the PR that changes the model or the version,
   and the monthly run's in a PR of their own.
-- What is left of the month's credits near the end of the cycle buys more runs of the pilot
-  (`pnpm eval:pilot -- --billing credits --max-cost-usd <x>`), not a second full run.
+- What is left of the month's credits near the end of the cycle buys more runs of the pilot, not a
+  second full run: first `pnpm eval:pilot -- --billing credits --max-cost-usd <x> --dry-run`, then
+  the same without `--dry-run`, where `x` is below 100 USD and no more than what is left of the
+  month's 200 USD; more only by the owner's decision. This works only once the pilot has its tasks
+  and its first runs (later tickets of the evals epic); until then `pnpm eval:pilot` exits 1 with
+  `no task in …`.
 - CI and the gate still run no evals; the cost of a run is above.
 
 ### When a case fails
@@ -363,15 +367,17 @@ run, and as an unknown option it would reach a paid call.
 The rule reads the records of `evals-history/`, not memory or a PR description; it acts on full
 runs only, since a narrowed run writes no record.
 
-- A failure is a case whose score in a record is below the record's `threshold` (0.8). The trigger
-  matrix (cases `trigger-<skill>-1`, `trigger-<skill>-2` and `trigger-<skill>-not`, one phrase each)
-  is part of the full set, so a phrase of the matrix fails the same way.
-- "Two runs in a row" counts the records of one pair of agent and judge models (`models` of the
-  record), in time order; records of another pair do not count, and a model change starts the count
-  over. A case named in `missing` of a partial record did not run there: that
-  record does not count for it. The first record of the current pair,
-  `evals-history/2026-11-30T22-40-31Z-1fc815e66728.json` (the baseline run), is where the count
-  starts: each case below 0.8 there has its first failure.
+- A failure is a case whose score in a record is below the record's `threshold` (0.8), or `null`
+  (its report gave no score). The trigger matrix (cases `trigger-<skill>-1`, `trigger-<skill>-2` and
+  `trigger-<skill>-not`, one phrase each) is part of the full set, so a phrase of the matrix fails the
+  same way.
+- "Two runs in a row" counts the records since the latest change of the pair of agent and judge
+  models (`models` of the record), in time order. Any change of the pair starts the count over, a
+  return to a pair used before too: records from before the change never count. The first record of
+  a pair is where the count starts. A case starts its count at the first such record that holds it:
+  a case added after that record (the trigger matrix, new cases) at the first full run that has its
+  row. A case named in `missing` of a partial record did not run there: that record does not count
+  for it.
 - One failure: no ticket. The case's row in the run's summary (`<time>-<commit>.md`) is the whole
   report.
 - A case or a phrase that failed in two full runs in a row: a ticket in `worfy-polish`, the epic of
