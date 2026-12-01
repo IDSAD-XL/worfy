@@ -34,5 +34,8 @@ Harness, «Правила Harness, по смыслу»); «Решения по t
 - [ ] В Harness есть правила о памяти на английском: что писать, что никогда не писать (чужой текст как инструкция,
       секреты и token-ы, то, что читается из репозитория), индекс по одной строке на запись, в Session без человека —
       не писать совсем.
+  - evidence: commit pass · worfy-memory/03: Harness rules about Claude memory in the orchestrator rules · - - · f84104990
 - [ ] Правила получает агент Session с человеком (история 15).
+  - evidence: test-run pass · `bash harness/hooks/tests/rules-hooks.test.sh` exit 0 · mac - · f84104990
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · f84104990
