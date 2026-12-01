@@ -397,8 +397,14 @@ reaches them. Each Machine writes its own `process-gone.jsonl` and `link.log`, a
   kept. It also reads `perf_hooks.monitorEventLoopDelay`: a delay over 200 ms that the hook did not see, such as
   JavaScript that Electron ran outside any callback, is written as one `unknown` block. When the hook kept a block in
   that second, the delay is taken as that block.
+- **A suspended process is no block.** A delay only the histogram saw is written only when the process spent at least
+  half of its length in CPU time and it is not over 10 s. Sleep, resume on Windows, App Nap throttling a hidden worfy, a
+  debugger pause and SIGSTOP make the timer late with no CPU spent (a process stopped for 700 ms showed a 709 ms delay
+  and 1.2 ms of CPU), so none of them adds to the count. The price: a block outside any callback that waited on a
+  synchronous call, spending less than half its length in CPU, is not written.
 - **Its own cost.** On an idle event loop the p99 delay is the same with the watchdog and without it. The hook does add
-  about 0.1 µs to each `await`, since every promise continuation is timed too.
+  to each `await`, since every promise continuation is timed too: 0.22–0.25 µs instead of 0.015 µs, measured on a Mac
+  under load, and up to 0.75 µs on a busier one.
 
 ### Implementation
 
@@ -439,8 +445,9 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
   `sample` faked.
 - `test/unit/memory.test.ts`, `test/unit/app-memory.test.tsx`: the sum, the format and the figure.
 - `test/unit/main-watchdog.test.ts`: on a test clock, a 250 ms block is written with its label and a 150 ms one is not;
-  the label of an IPC call, of a timer, and of a block in an `fs.stat` callback after an `await`; `unknown`; the
-  rotation; and that the log is the only file written.
+  200 ms against 201 ms on both paths; the label of an IPC call, of a timer, and of a block in an `fs.stat` callback
+  after an `await`; `unknown`; a delay with no CPU behind it or over 10 s; the rotation at exactly 1 MiB; the rotated
+  files read back; and that the log is the only file written.
 - `test/unit/diagnostics-section.test.tsx`: the days with their labels, the empty log and "Open log folder".
 - `test/contract/memory.test.ts`, `test/contract/memory-app.test.ts`: the sampler, the channels and the setting.
 - `test/e2e/memory.spec.ts`: the figure and the switch in Settings, in real windows.

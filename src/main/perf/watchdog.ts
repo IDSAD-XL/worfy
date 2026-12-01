@@ -19,7 +19,10 @@
 // The tick. One timer (1 s, unref'd) and one histogram (perf_hooks.monitorEventLoopDelay). The histogram catches what
 // the hook does not see — JS that Electron calls from native code outside any async resource, such as an event
 // emitted by a window. When it saw a delay over the limit and the hook kept no block in that second, the tick writes
-// one `unknown` block of that length. Without blocks the tick writes nothing.
+// one `unknown` block of that length — but only when the process spent at least half of that length in CPU time and
+// the delay is not over 10 s. A delay with no JS behind it is no block: the Mac asleep, Windows resuming, App Nap
+// throttling the timer of a hidden worfy, a debugger pause or SIGSTOP all make the timer late without any CPU spent.
+// Without blocks the tick writes nothing.
 //
 // The log. <data folder>/diagnostics/main-thread.log, one line per block: `<ISO time> <ms> <label>`. When a line would
 // take the file past 1 MiB, it becomes main-thread.log.1 and the older ones move up to .3: at most 4 MiB in all, as
@@ -42,6 +45,12 @@ export const BLOCK_LOG_FILE = 'main-thread.log'
 
 /** How often the watchdog looks at what it saw. */
 export const WATCHDOG_TICK_MS = 1_000
+
+/** A delay only the histogram saw that is longer than this is taken for a suspended process, not a block. */
+export const MAX_UNSEEN_BLOCK_MS = 10_000
+
+/** The share of a delay only the histogram saw that the process must have spent in CPU time for it to be a block. */
+export const UNSEEN_BLOCK_CPU_SHARE = 0.5
 
 const tasks = new AsyncLocalStorage<string>()
 
@@ -137,7 +146,7 @@ export class BlockLog {
     try {
       if (this.size === undefined) {
         mkdirSync(this.options.dir, { recursive: true })
-        this.size = sizeOf(this.path)
+        this.size = Math.max(0, sizeOf(this.path))
       }
       if (this.size > 0 && this.size + bytes > this.maxBytes) this.tryRotate()
       appendFileSync(this.path, line, { mode: 0o600 })
@@ -194,6 +203,8 @@ export interface WatchdogOptions {
   write: (block: Block) => void
   /** A monotonic clock in ms, for lengths; performance.now() by default (it stands still while the Mac sleeps). */
   clock?: () => number
+  /** The CPU time the process has spent, ms (user and system); process.cpuUsage() by default. */
+  cpuTime?: () => number
   /** The wall clock in ms since the epoch, for the time of a block; Date.now by default. */
   wallNow?: () => number
   thresholdMs?: number
@@ -215,6 +226,13 @@ export function startWatchdog(options: WatchdogOptions): Watchdog {
   const wallNow = options.wallNow ?? Date.now
   const threshold = options.thresholdMs ?? BLOCK_THRESHOLD_MS
   const histogram = options.histogram ?? monitorEventLoopDelay({ resolution: 20 })
+  const cpuTime =
+    options.cpuTime ??
+    (() => {
+      const { user, system } = process.cpuUsage()
+      return (user + system) / 1000
+    })
+  let cpuAtTick = cpuTime()
 
   // The callbacks that are running, innermost last: their async id, start, label, and the time of the blocks of
   // nested callbacks already kept, which is not theirs.
@@ -263,9 +281,16 @@ export function startWatchdog(options: WatchdogOptions): Watchdog {
   const tick = (): void => {
     const longest = histogram.max / 1e6
     histogram.reset()
+    const cpuNow = cpuTime()
+    const cpuSpent = cpuNow - cpuAtTick
+    cpuAtTick = cpuNow
     // shortcut: a block the hook missed is dropped when the hook kept another one in the same second; when the log shows
     // many `unknown` gaps next to labelled blocks, keep the histogram's samples per callback instead.
-    if (seen.length === 0 && longest > threshold) seen.push({ at: wallNow() - longest, label: UNKNOWN_TASK, ms: Math.round(longest) })
+    // shortcut: CPU time is the whole process's, and a block outside any callback that waited on a synchronous call
+    // spends little of it, so such a block is dropped; when the owner sees stalls the log does not have, compare the
+    // main thread's own CPU time instead.
+    const unseen = seen.length === 0 && longest > threshold && longest <= MAX_UNSEEN_BLOCK_MS && cpuSpent >= longest * UNSEEN_BLOCK_CPU_SHARE
+    if (unseen) seen.push({ at: wallNow() - longest, label: UNKNOWN_TASK, ms: Math.round(longest) })
     for (const block of seen.splice(0)) options.write(block)
   }
 

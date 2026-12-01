@@ -12,6 +12,8 @@ import { defineHandler, registerIpc } from '../../src/main/ipc/index'
 import {
   BLOCK_LOG_FILE,
   BlockLog,
+  blockLine,
+  readBlockDays,
   countBlockDays,
   labelled,
   runLabelled,
@@ -28,6 +30,8 @@ const BASE = Date.parse('2026-12-01T10:00:00.000Z')
 
 let root: string
 let now: number
+/** The CPU time the process spent, ms: a block spends it, a suspended or napping process does not. */
+let cpu: number
 let dog: Watchdog | undefined
 let written: Block[]
 
@@ -39,6 +43,7 @@ const watch = (options: { histogram?: DelayHistogram; write?: (block: Block) => 
     write: options.write ?? ((block) => void written.push(block)),
     clock: () => now,
     wallNow: () => BASE + now,
+    cpuTime: () => cpu,
     histogram: options.histogram ?? histogram(),
     schedule: () => () => undefined,
   })
@@ -48,6 +53,7 @@ const watch = (options: { histogram?: DelayHistogram; write?: (block: Block) => 
 /** Holds the main thread for `ms` of the test clock. */
 const block = (ms: number): void => {
   now += ms
+  cpu += ms
 }
 
 const nextTimer = (callback: () => void): Promise<void> =>
@@ -61,6 +67,7 @@ const nextTimer = (callback: () => void): Promise<void> =>
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'worfy-watchdog-'))
   now = 0
+  cpu = 0
   written = []
 })
 
@@ -124,6 +131,7 @@ describe('the watchdog of the main thread', () => {
   it('writes a delay the hook did not see (JS that native code ran outside any callback) as `unknown`, and nothing more when the hook saw one', async () => {
     let seen = histogram(320)
     watch({ histogram: { get max() { return seen.max }, reset: () => undefined, enable: () => true, disable: () => true } })
+    cpu += 320
     dog!.tick()
     expect(written).toEqual([{ at: BASE - 320, label: 'unknown', ms: 320 }])
 
@@ -132,6 +140,57 @@ describe('the watchdog of the main thread', () => {
     seen = histogram(400)
     dog!.tick()
     expect(written.map(({ label, ms }) => ({ label, ms }))).toEqual([{ label: 'claudeHome.subagents', ms: 400 }])
+  })
+
+  it('a 200 ms block writes nothing and a 201 ms block writes, through the hook', async () => {
+    watch()
+    await nextTimer(() => block(200))
+    dog!.tick()
+    expect(written).toEqual([])
+    await nextTimer(() => block(201))
+    dog!.tick()
+    expect(written.map(({ ms }) => ms)).toEqual([201])
+  })
+
+  it('a 200 ms delay writes nothing and a 201 ms delay writes, through the histogram', () => {
+    let seen = histogram(200)
+    watch({ histogram: { get max() { return seen.max }, reset: () => undefined, enable: () => true, disable: () => true } })
+    cpu += 200
+    dog!.tick()
+    expect(written).toEqual([])
+    seen = histogram(201)
+    cpu += 201
+    dog!.tick()
+    expect(written.map(({ label, ms }) => ({ label, ms }))).toEqual([{ label: 'unknown', ms: 201 }])
+  })
+
+  it('a delay the process spent suspended (sleep, SIGSTOP, App Nap, a debugger pause) is no block: no CPU went into it', () => {
+    let seen = histogram(709)
+    watch({ histogram: { get max() { return seen.max }, reset: () => undefined, enable: () => true, disable: () => true } })
+    cpu += 5
+    dog!.tick()
+    expect(written).toEqual([])
+    // A delay with less than half of its length in CPU time is not written either.
+    seen = histogram(800)
+    cpu += 399
+    dog!.tick()
+    expect(written).toEqual([])
+    // Half of it is: a block that waited on a synchronous call spends less CPU than its length.
+    cpu += 400
+    dog!.tick()
+    expect(written.map(({ ms }) => ms)).toEqual([800])
+  })
+
+  it('a delay the hook did not see that is longer than 10 s is no block, even with CPU spent', () => {
+    let seen = histogram(10_001)
+    watch({ histogram: { get max() { return seen.max }, reset: () => undefined, enable: () => true, disable: () => true } })
+    cpu += 10_001
+    dog!.tick()
+    expect(written).toEqual([])
+    seen = histogram(10_000)
+    cpu += 10_000
+    dog!.tick()
+    expect(written.map(({ ms }) => ms)).toEqual([10_000])
   })
 
   it('stops seeing blocks once stopped', async () => {
@@ -190,6 +249,32 @@ describe('the log of blocks', () => {
     expect(names.reduce((sum, name) => sum + statSync(join(dir, name)).size, 0)).toBeLessThanOrEqual(4 * MiB)
   })
 
+  it('a line that makes the log exactly 1 MiB does not rotate it; the next line does', () => {
+    const dir = join(root, 'diagnostics')
+    mkdirSync(dir)
+    const bytes = Buffer.byteLength(`${blockLine(line)}\n`)
+    writeFileSync(join(dir, BLOCK_LOG_FILE), 'x'.repeat(MiB - bytes - 1) + '\n')
+    const log = new BlockLog({ dir })
+    log.write(line)
+    expect(readdirSync(dir)).toEqual([BLOCK_LOG_FILE])
+    expect(statSync(join(dir, BLOCK_LOG_FILE)).size).toBe(MiB)
+    log.write(line)
+    expect(readdirSync(dir).sort()).toEqual([BLOCK_LOG_FILE, `${BLOCK_LOG_FILE}.1`])
+    expect(statSync(join(dir, `${BLOCK_LOG_FILE}.1`)).size).toBe(MiB)
+    expect(statSync(join(dir, BLOCK_LOG_FILE)).size).toBe(bytes)
+  })
+
+  it('a new log counts its size from zero bytes: half a MiB and one byte, then half a MiB, rotates', () => {
+    const dir = join(root, 'diagnostics')
+    const log = new BlockLog({ dir })
+    // A line is 30 bytes and its label: `<24-character time> 250 <label>\n`.
+    const sized = (bytes: number): Block => ({ ...line, label: 'x'.repeat(bytes - 30) })
+    log.write(sized(MiB / 2 + 1))
+    log.write(sized(MiB / 2))
+    expect(readdirSync(dir).sort()).toEqual([BLOCK_LOG_FILE, `${BLOCK_LOG_FILE}.1`])
+    expect(statSync(join(dir, BLOCK_LOG_FILE)).size).toBe(MiB / 2)
+  })
+
   it('a log under 1 MiB is appended to, not rotated', () => {
     const dir = join(root, 'diagnostics')
     const log = new BlockLog({ dir })
@@ -246,6 +331,41 @@ describe('the blocks by day', () => {
         ],
       },
       { day: '2026-11-20', blocks: 1, labels: [{ label: 'registry.sessions', blocks: 1 }] },
+    ])
+  })
+
+  it('the window starts at local midnight 13 days back and ends now', () => {
+    const now = new Date(2026, 11, 14, 18).getTime()
+    const text = [
+      `${new Date(2026, 11, 1, 0, 0, 0, 0).toISOString()} 250 first.moment`,
+      `${new Date(2026, 10, 30, 23, 59, 59, 999).toISOString()} 250 day.before`,
+      `${new Date(now).toISOString()} 250 now`,
+      `${new Date(now + 1).toISOString()} 250 future`,
+    ].join('\n')
+    expect(countBlockDays(text, now).map(({ day, labels }) => [day, labels.map(({ label }) => label)])).toEqual([
+      ['2026-12-14', ['now']],
+      ['2026-12-01', ['first.moment']],
+    ])
+  })
+
+  it('reads the rotated files of the log too', async () => {
+    const dir = join(root, 'diagnostics')
+    mkdirSync(dir)
+    const day = (hour: number, label: string): string => `${blockLine({ at: new Date(2026, 11, 1, hour).getTime(), label, ms: 250 })}\n`
+    writeFileSync(join(dir, BLOCK_LOG_FILE), day(12, 'current'))
+    writeFileSync(join(dir, `${BLOCK_LOG_FILE}.1`), day(10, 'first'))
+    writeFileSync(join(dir, `${BLOCK_LOG_FILE}.3`), day(8, 'third') + day(9, 'third'))
+    const days = await readBlockDays(dir, new Date(2026, 11, 1, 18).getTime())
+    expect(days).toEqual([
+      {
+        day: '2026-12-01',
+        blocks: 4,
+        labels: [
+          { label: 'third', blocks: 2 },
+          { label: 'current', blocks: 1 },
+          { label: 'first', blocks: 1 },
+        ],
+      },
     ])
   })
 
