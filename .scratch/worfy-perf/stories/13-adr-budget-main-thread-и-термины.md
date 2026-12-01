@@ -83,14 +83,35 @@ _Avoid_: фриз, лаг, зависание, hang (hang — это отчёт 
 - Требование: [Что строить, пункт 2](../issues/13-adr-budget-main-thread-и-термины.md#что-строить)
 - Риски и пробелы test-ов: not recorded.
 
-## 6. Что сознательно не меняли
+## 6. Log watchdog-а — в списке собственных файлов worfy
+
+Code: `docs/adr/0005-worfy-own-state-inventory.md:169-173` · key lines: 171, 173
+
+```md
+- 2026-12-01 — `worfy-perf` Ticket 03 (PR #2490), [ADR-0116](0116-main-thread-budget.md): одно место состояния в
+  `WORFY_DATA_DIR`.
+  - `<WORFY_DATA_DIR>/diagnostics/main-thread.log` — log блоков main thread длиннее 200 ms (`diagnosticsDir()` в
+    `src/main/storage/paths.ts`, пишет `src/main/perf/watchdog.ts`): строка `<ISO-время> <ms> <метка задачи>` на блок.
+    Ротация на 1 MiB в `main-thread.log.1`…`.3`, всего не больше 4 MiB. Читает его Settings → Diagnostics (число блоков
+```
+
+- Что делает: дописывает датированный раздел в `## Amendments` ADR-0005: log блоков, его путь, формат строки и
+  ротацию.
+- Почему здесь: ADR-0005 — опись всего, что worfy пишет на Machine; Ticket 03 добавил файл, а опись его не называла.
+  Trail Ticket-а 13 называет ADR-0005, Orchestrator велел дописать Amendment в этом PR; правило проекта меняет принятый
+  ADR только датированным Amendment.
+- Без него: опись собственного состояния worfy была бы неполной, и проверка «worfy пишет только в свою папку» не
+  знала бы об этом файле.
+- Требование: [Где в коде](../issues/13-adr-budget-main-thread-и-термины.md#где-в-коде)
+- Риски и пробелы test-ов: путь и ротация сверены с `src/main/perf/watchdog.ts` глазами; test-а на совпадение описи
+  с кодом нет.
+
+## 7. Что сознательно не меняли
 
 Код budget test-а, fixture и `test/perf/known/` не тронуты: бриф Wave 2 их запрещает. Порог кадра 16 ms записан как
 правило, а решение «что проверяет CI» для кадра оставлено замеру Ticket-а 02 и будущему разделу `## Amendments`.
-ADR-0005 не правился, хотя его список собственных файлов worfy не называет `diagnostics/main-thread.log`: правка
-чужого ADR — решение Orchestrator-а.
 
-## 7. Как проверено
+## 8. Как проверено
 
 `pnpm lint`, `pnpm typecheck` и gate fast — коды выхода в «Итог» Ticket-а 13. Числа ADR сверены с
 `test/contract/perf/budget.ts`, `src/main/perf/watchdog.ts` и «Итог» Ticket-ов 01 и 03.

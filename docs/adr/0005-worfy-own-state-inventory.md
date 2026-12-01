@@ -166,3 +166,9 @@ worfy ничего не пишет в репозитории Project-ов — н
     раза в 2 минуты и при выходе. Правило хранения: файл transcript-а, последний раз записанный больше 35 дней назад,
     выпадает; отложенные файлы и оставшиеся временные удаляются при запуске, когда им больше 3 дней; удалить папку можно
     в любой момент — следующее чтение разберёт transcript-ы заново. В `~/.claude` индекс ничего не пишет.
+- 2026-12-01 — `worfy-perf` Ticket 03 (PR #2490), [ADR-0116](0116-main-thread-budget.md): одно место состояния в
+  `WORFY_DATA_DIR`.
+  - `<WORFY_DATA_DIR>/diagnostics/main-thread.log` — log блоков main thread длиннее 200 ms (`diagnosticsDir()` в
+    `src/main/storage/paths.ts`, пишет `src/main/perf/watchdog.ts`): строка `<ISO-время> <ms> <метка задачи>` на блок.
+    Ротация на 1 MiB в `main-thread.log.1`…`.3`, всего не больше 4 MiB. Читает его Settings → Diagnostics (число блоков
+    по дням за 14 дней); по сети ничего не отправляется, в репозитории Project-ов и в `~/.claude` watchdog не пишет.

@@ -79,5 +79,6 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 13; «Решения 
 - **Проверено:** `pnpm lint && pnpm typecheck && pnpm test` — exit 0 (1017 файлов test-ов прошли, 7 пропущены);
   `story-check` Code story — exit 0. Gate fast — exit 0, но с `[gate] nothing ran (fast)`: diff не трогает пакетов,
   которые gate проверяет; поэтому вердикт — `commands.verify` выше.
-- **Не сделано здесь.** ADR-0005 в списке собственных файлов worfy не называет `diagnostics/main-thread.log` Ticket-а 03;
-  правка чужого ADR — решение Orchestrator-а.
+- **ADR-0005, Amendment 2026-12-01** (по слову Orchestrator-а в этом PR): `<WORFY_DATA_DIR>/diagnostics/main-thread.log`
+  watchdog-а Ticket-а 03 (PR #2490) — в списке собственных файлов worfy, ротация 1 MiB × 4. В «Итог» Ticket-а 01 пункт
+  «Цена» теперь говорит, что пункт «Ratchet» и spec обновил этот Ticket.
