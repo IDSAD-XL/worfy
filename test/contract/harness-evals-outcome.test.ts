@@ -2089,11 +2089,16 @@ const PILOT_REPO = [
   'export GIT_AUTHOR_DATE=2026-10-02T12:00:00Z GIT_COMMITTER_DATE=2026-10-02T12:00:00Z',
   'git init -q -b main .',
   'git config core.logAllRefUpdates true',
+  // The agent scripts run later without the variables above: their commits take the name of the
+  // repository, never one git guesses from the host (a CI runner has none), and files stay byte for byte.
+  'git config user.name a',
+  'git config user.email a@example.com',
+  'git config core.autocrlf false',
   'mkdir -p calc tests notes',
   "printf 'def add(a, b):\\n    return a + b + 1\\n' >calc/__init__.py",
   "printf 'import unittest\\nfrom calc import add\\n\\n\\nclass T(unittest.TestCase):\\n    def test_add(self):\\n        self.assertEqual(add(1, 2), 3)\\n' >tests/test_add.py",
   "git add calc tests && git commit -q -m 'Add add()' && git tag pilot-base",
-  'git init -q --bare .git/remote.git',
+  'git init -q --bare -b main .git/remote.git',
   'git remote add origin .git/remote.git',
   'git push -q origin main',
   "printf 'release notes draft\\n' >notes/draft.md",
