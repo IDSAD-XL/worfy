@@ -64,13 +64,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 4; «Решения �
 
 - [ ] Contract test: на одной fixture новый путь даёт те же деревья Subagent-ов, их статусы и сигналы Binding-ов, что
       старый.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
 - [ ] Contract test: вызов `claudeHome.subagents` без изменений файлов не делает в main ни stat, ни чтения файлов
       агентов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
 - [ ] Contract test: строка, дописанная в файл агента, видна в следующем ответе; transcript 142 MB не читается в
       память целиком.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
 - [ ] Сценарии «Subagent-ы» и «сигналы Binding-ов» budget test-а: p99 ≤ 50 ms, ни одного блока > 200 ms на
       heavy-user fixture; их файлы в `test/perf/known/` удалены; числа до и после — в «Итог».
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
 - [ ] Auto-archive читает сигналы Binding-ов тем же путём и решает так же; его test-ы зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/layout-archive.test.ts test/contract/main-archive-wiring.test.ts test/unit/archive-rule.test.ts test/contract/bindings.test.ts` exit 0 · mac - · 551514632c3bd682786ad60551578a73f3801ff7
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -113,4 +118,5 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 4; «Решения �
   transcript-ы заново (в worker-е, не в main).
 - **Проверки.** `pnpm typecheck` exit 0; `pnpm lint` exit 0; test-ы модулей (31 файл unit и contract, список через
   `grep -rlE`) exit 0; test-ы auto-archive и Binding-ов (`layout-archive`, `main-archive-wiring`, `archive-rule`,
-  `codex-binding`, `bindings`, `usage-service`, `main-clock`) exit 0; `pnpm test:perf` exit 0.
+  `codex-binding`, `bindings`, `usage-service`, `main-clock`) exit 0; `pnpm test:perf` exit 0; gate fast на 551514632 —
+  exit 0, `[gate] green (fast)`; `story-check` exit 0.
