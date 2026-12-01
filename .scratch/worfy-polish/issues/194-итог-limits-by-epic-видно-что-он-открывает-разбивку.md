@@ -1,7 +1,8 @@
 # 194 — Итог «Limits by Epic» видно как кнопку, которая открывает разбивку
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T18:22Z
+Branch: worfy-polish/194
 Blocked by: None — can start immediately
 Source: слова владельца при приёмке worfy-limits-ledger 14, пункт 2 (2026-12-01, Pass): «все отлично, только добавь
 какую-то видимость кликабельности процентов, что можно вообще в это меню попасть, а то не интуитивно».

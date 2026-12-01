@@ -140,20 +140,33 @@
 .w-wt-epic__bar--limits {
   background: var(--accent);
 }
-.w-wt-kpi--button {
+/* The total opens «Where the Limits went»: unlike the hour KPIs beside it, it is framed like a button and carries a
+   disclosure sign, so it reads as clickable before the pointer is on it (worfy-polish 194). Theme tokens only. */
+.w-wt-kpi.w-wt-kpi--button {
   font: inherit;
   color: inherit;
   text-align: left;
-  background: none;
-  border-top: 0;
-  border-right: 0;
-  border-bottom: 0;
-  border-radius: 0;
+  padding: 2px var(--space-2);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
   cursor: pointer;
+}
+.w-wt-kpi.w-wt-kpi--button:hover {
+  border-color: var(--accent);
 }
 .w-wt-kpi--button:hover .w-wt-kpi__words {
   color: var(--text);
   text-decoration: underline;
+}
+.w-wt-kpi.w-wt-kpi--button[aria-expanded='true'] {
+  background: var(--selected);
+  border-color: var(--accent);
+}
+.w-wt-kpi__disclosure {
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: var(--text-11);
 }
 .w-wt-kpi--button:focus-visible {
   outline: 2px solid var(--accent);
