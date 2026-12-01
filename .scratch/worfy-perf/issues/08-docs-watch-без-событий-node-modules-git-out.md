@@ -48,10 +48,47 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 8; «Решения �
 
 - [ ] Contract test: 10 000 файлов, записанных в `node_modules`, `.git` и `out` fixture-Project-а, дают 0 вызовов
       обработчика событий в JS.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
 - [ ] Contract test: изменение ADR, `HANDOFF.md` и файла в новой папке первого уровня видно в docs так же, как раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/docs-watch-ignored.test.ts test/unit/docs-watch-root-gone.test.ts` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
 - [ ] Сценарий «docs watch» budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms; его файл в
       `test/perf/known/` удалён; числа до и после — в «Итог».
+  - evidence: test-run pass · `pnpm test:perf -t docs-watch` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
 - [ ] (вручную) Сделай: в Stable worfy открой Project и запусти в его папке `pnpm install` с чистым `node_modules` →
       Должно быть: worfy не замирает, пока идёт установка; ADR, открытый в docs, обновляется после правки, как раньше.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 4d84f021d3ac473d7203afdf91ac4c6eeb9f5b9a
+
+## Итог
+
+- **Механизм** (`watchRootFolders`, `src/main/docs/watch.ts`): не рекурсивный `fs.watch` самого корня плюс
+  рекурсивный `fs.watch` только тех папок первого уровня, где лежат документы: `docs` (ADR, `docs/product` в Full mode)
+  и первая папка Product Session folder (`product` в Silent mode). `node_modules`, `.git`, `out` не watch-атся никогда,
+  даже если их назвать (`SKIPPED_FOLDERS`). Новая такая папка первого уровня получает watch по событию `rename` корня и
+  ещё раз сообщается через 100, 400 и 1000 ms (поток её watch-а стартует с задержкой). Имена сравниваются без учёта
+  регистра; путь события собирается через `path.sep` системы.
+- **Почему не «рекурсивный watch на каждую папку первого уровня, кроме трёх»** (пример из «Что строить»): на macOS libuv
+  держит один поток FSEvents на все watch-и процесса, и закрытие каждого watch-а перестраивает поток и ждёт этого на
+  main thread. Замер на этом Mac (Node 24.19): закрыть 21 watch — 50–100 ms одним блоком, 61 watch — 190–320 ms; один
+  рекурсивный watch корня закрывается за 0,2–1,3 ms. Документы лежат в одной-двух папках; watch остальных папок
+  (`src`, `test`…) ничего не даёт docs watch-у, а запись агента в `src` теперь тоже не доходит до JS.
+- **Windows.** Ожидается (по фильтрам `ReadDirectoryChangesW`, которые ставит libuv; не измерено), что не рекурсивный watch
+  корня сообщает `change` папки первого уровня, когда прямо в ней создают или удаляют запись (меняется время записи папки). Такое событие отбрасывается сразу: по имени для `SKIPPED_FOLDERS`,
+  по последнему просмотру корня для остальных папок. Записи глубже событий не должны давать. Contract test допускает на Windows
+  только такие события (имя самой папки, у watch-а корня); на Windows локально не проверено — первый прогон там даст job
+  Windows в CI. Папка первого уровня, удалённая на Windows, шлёт `\\?\`-путь без конца (как корень в worfy-windows 27):
+  её watch закрывается на первом таком событии. Chokidar в docs watch нет — запасного механизма, который тоже надо было
+  бы научить пропускать эти папки, не существует.
+- **Числа.** Contract test `test/contract/docs-watch-ignored.test.ts`, 10 000 файлов в `node_modules`, `.git`, `out` и
+  100 в `src`: до — 19 469 вызовов обработчика событий в JS (прогон test-а против прежнего механизма), после — 0 (macOS).
+  Сценарий «docs watch» budget test-а (`pnpm test:perf -t docs-watch`, этот Mac): до 2,8 / 3 ms (p99 / максимум,
+  machine speed 10,9 ms), после 2,6 / 2,8 ms (machine speed 11,6 ms); в Итоге Ticket-а 01 — 1,7 / 1,7 и 2,9 / 2,9.
+  Сценарий был под budget-ом и до Ticket-а, файла `docs-watch` в `test/perf/known/` не было — удалять нечего. Выигрыш —
+  в числе событий, а не в длине блока: сценарий пишет около 30 файлов за 20 ms.
+- **Проверки** (head `worfy-perf/08`): test-ы модуля (17 файлов: unit и contract docs watch, docs hub, product watch,
+  watch-gone и соседние) — exit 0, 316 passed, 3 skipped; `pnpm test:perf -t docs-watch` — exit 0; `pnpm typecheck` —
+  exit 0; `pnpm lint` (с `evidence-check --changed`) — exit 0; gate fast на 4d84f021d — exit 0, `[gate] green (fast)`
+  (lint, typecheck, test). Story-check — exit 0. Полный `pnpm test:perf` на нагруженном Mac (load average
+  ~50) — exit 1: красные `flight-recorder` и `all-at-once` (Ticket-ы 10 и 04/05/09, не этот), `docs-watch` 32,4 / 34,1 ms
+  при machine speed 27,9 ms — в budget-е.
