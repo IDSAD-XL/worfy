@@ -13,7 +13,7 @@ fixture, budget main thread и блок main thread. Кроме того, spec �
 
 ## 2. Запас ratchet-а в ADR — как влит, а не как задуман
 
-Code: `docs/adr/0116-main-thread-budget.md:52-54` · key lines: 53, 54
+Code: `docs/adr/0116-main-thread-budget.md:53-55` · key lines: 54, 55
 
 ```md
    чинит, измеренные максимум и p99 и скорость машины замера (`speedMs`). Для такого сценария test красный, только если
@@ -32,7 +32,7 @@ Code: `docs/adr/0116-main-thread-budget.md:52-54` · key lines: 53, 54
 
 ## 3. Почему запас изменён — одна запись с run-ом и причиной
 
-Code: `docs/adr/0116-main-thread-budget.md:94-96` · key lines: 94, 95, 96
+Code: `docs/adr/0116-main-thread-budget.md:102-104` · key lines: 102, 103, 104
 
 ```md
 **Изменение запаса ratchet-а.** Spec и Ticket 01 сначала называли запас 20 % или 20 ms. Orchestrator принял 50 % или
@@ -72,11 +72,12 @@ Code: `CONTEXT.md:396-398` · key lines: 397, 398
 
 ```md
 **Main-thread block**:
-Время, когда event loop main process worfy не отвечает: задержка таймера, как её меряет `monitorEventLoopDelay` Node. Блок длиннее 200 ms watchdog пишет в log папки данных worfy с меткой задачи, которая держала main thread (канал IPC, таймер, обработчик событий файлов; без метки — `unknown`). Settings → Diagnostics показывает число таких блоков по дням за 14 дней и три частые метки дня ([ADR-0116](docs/adr/0116-main-thread-budget.md)).
-_Avoid_: фриз, лаг, зависание, hang (hang — это отчёт `hang-<время>-<pid>.txt` о зависшем процессе)
+Время, когда main process worfy занят одной задачей и не отвечает ни на что другое: на столько опаздывает таймер, который должен был сработать. Блок длиннее 200 ms worfy записывает в свой log на этой Machine вместе с именем задачи, которая держала main process (вызов из окна, таймер, реакция на изменение файла; задача без имени — `unknown`). Settings → Diagnostics показывает число таких блоков по дням за 14 дней и три частые метки дня ([ADR-0116](docs/adr/0116-main-thread-budget.md)).
+_Avoid_: фриз, лаг, зависание, hang (hang — это отчёт о зависшем процессе)
 ```
 
 - Что делает: даёт имя тому, что считает Settings → Diagnostics, и отделяет его от отчёта о зависшем процессе.
+  Словами, без путей, команд и имён API: подробности — в ADR-0116.
 - Почему здесь: Ticket кладёт Main-thread block в раздел «App», Heavy-user fixture и Main-thread budget — в «Tests».
 - Без него: в Ticket-ах и коде блок называли бы по-разному («фриз», «hang»), а hang уже занят отчётами
   `hang-<время>-<pid>.txt` (`docs/features/storage-and-diagnostics.md`).
@@ -121,8 +122,8 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:169-173` · key lines: 171, 17
 1. Почему ADR пишет запас 50 % или 25 ms, хотя spec, принятый владельцем, говорил 20 % или 20 ms?
    - Ответ: на runner-е в 1,5 раза медленнее эталона (CI run 46706889574) старый запас давал красный без регрессии;
      Orchestrator принял новый запас 2026-12-01.
-   - Строки: `docs/adr/0116-main-thread-budget.md:94-96`
+   - Строки: `docs/adr/0116-main-thread-budget.md:102-104`
 2. Чем предел для сценария с файлом `test/perf/known/` отличается от сохранённого в нём числа?
    - Ответ: к числу прибавлен запас (50 % или 25 ms, что больше), и сумма умножена на множитель скорости машины от 1
      до 2.
-   - Строки: `docs/adr/0116-main-thread-budget.md:52-54`
+   - Строки: `docs/adr/0116-main-thread-budget.md:53-55`
