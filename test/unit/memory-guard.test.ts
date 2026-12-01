@@ -152,7 +152,7 @@ describe('the memory guard on Windows paths (win32: `\\` and `/`, drive letters,
   it('fails closed on a share path that names a memory folder, and lets any other share path through', () => {
     const decision = write('\\\\fileserver\\share\\Users\\owner\\.claude\\projects\\C--work-repo\\memory\\MEMORY.md')
     expect(decision).toMatchObject({ allow: false, reason: expect.stringContaining('cannot place') as unknown })
-    expect(write('\\\\THIS-PC\\C$\\Users\\owner\\.CLAUDE\\projects\\r\\Memory\\x.md')).toMatchObject({ allow: false })
+    expect(write('\\\\pc\\C$\\Users\\owner\\.CLAUDE\\projects\\r\\Memory\\x.md')).toMatchObject({ allow: false })
     expect(write('//this-pc/c$/Users/owner/.claude/projects/r/memory/x.md')).toMatchObject({ allow: false })
     expect(write('\\\\nas\\share\\repo\\a.ts')).toEqual(allowed)
     expect(write('\\\\?\\UNC\\fileserver\\share\\notes.md')).toEqual(allowed)
