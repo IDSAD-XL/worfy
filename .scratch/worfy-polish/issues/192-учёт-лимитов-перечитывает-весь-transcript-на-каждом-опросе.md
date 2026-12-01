@@ -52,6 +52,7 @@ Source: жалоба владельца 2026-12-01: после сегодняш�
 - `src/main/claude-home/tail.ts` — только читается (`readNewLines`), не меняется.
 - `src/main/flight-recorder/service.ts` — только читается (`TailLines`), не меняется.
 - Test-ы: `test/contract/transcript-grow.test.ts` (новый), `test/contract/usage-service.test.ts`.
+- `docs/features/limits-ledger.md`, `docs/features/work-track.md` — чтение с места остановки и общий проход.
 
 ## Готово, когда
 

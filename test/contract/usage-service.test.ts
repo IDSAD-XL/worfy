@@ -722,3 +722,40 @@ describe('what the lines before a cache loss read', () => {
     expect(view.newStart).toEqual({ ...newStartEstimate(S5_RESPONSES), orchestrator: false })
   })
 })
+
+// worfy-polish ticket 192: the renderer asks for the ledger every two minutes, and a read went over every transcript.
+describe('the cost of a read', () => {
+  it('two reads of one scope at once share one pass, and so do two reads of the lines before a cache loss', async () => {
+    const canvas = vi.fn(() => Promise.resolve(CANVAS))
+    const ledger = service(undefined, { canvas })
+    const scope: LedgerScope = { kind: 'period', period: WEEK }
+    const [one, two] = await Promise.all([ledger.read(PROJECT, scope), ledger.read(PROJECT, scope)])
+    expect(two).toBe(one)
+    expect(canvas).toHaveBeenCalledTimes(1)
+    // Another scope at the same time is a pass of its own; a read after the first one is over reads again.
+    const [again] = await Promise.all([ledger.read(PROJECT, scope), ledger.read(PROJECT, { kind: 'session', session: S5, period: WEEK })])
+    expect(again).not.toBe(one)
+    expect(again).toEqual(one)
+    expect(canvas).toHaveBeenCalledTimes(3)
+    const [first, second] = await Promise.all([ledger.cache(PROJECT, S1), ledger.cache(PROJECT, S1)])
+    expect(second).toBe(first)
+    expect(canvas).toHaveBeenCalledTimes(4)
+  })
+
+  it('a live Run is tailed: the read after the first parses only the lines appended to its transcript', async () => {
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+    ])
+    const ledger = service(undefined, { running: () => true })
+    const before = await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    await appendFile(transcriptFile(S1), transcriptLine(S1, '2026-03-03T09:58:00.000Z', response('msg_new', { input: 1 })))
+    const after = await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    expect(after.ledger.total.responses).toBe(before.ledger.total.responses + 1)
+    const options = vi.mocked(readRunTranscripts).mock.calls.map(([, given]) => given!)
+    expect(options).toHaveLength(2)
+    expect(options[1]!.readLines).toBe(options[0]!.readLines)
+    expect(options[1]!.parses).toBe(options[0]!.parses)
+    expect(options[1]!.parses!.last.get(transcriptFile(S1))).toEqual({ from: 'cursor', lines: 1 })
+  })
+})

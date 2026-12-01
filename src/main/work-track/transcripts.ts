@@ -35,7 +35,9 @@
 //
 // The parse of each file is kept in memory by (path, modification time, size) for the life of the
 // app (TranscriptCache), a Codex thread by its update time; nothing is written anywhere (ADR-0005,
-// ADR-0092).
+// ADR-0092). A file that only grew is read on from where the last read stopped, and its kept parse
+// takes the new lines (TranscriptCache.grow; worfy-polish ticket 192: the live Orchestrator transcript
+// of 142 MB was parsed from its first byte on every poll of the Limits ledger and held the main process).
 import { createReadStream } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -49,6 +51,7 @@ import { periodBounds } from '../../shared/work-track/lanes'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/registry'
+import { readNewLines, type TailChunk, type TailCursor } from '../claude-home/tail'
 import { claudeHome } from '../storage/paths'
 import { isLimitsRefusal, oneList, ResponseList, responseFields } from '../usage/transcript-responses'
 import type { HistoryPart } from '../vendors/history'
@@ -103,8 +106,13 @@ export interface ProjectTranscriptsOptions {
   cache?: TranscriptCache
   /** The history part of the Codex driver; none — no Codex threads are read. */
   codex?: HistoryPart | null
-  /** Where the lines of a file come from; fileLines by default. */
+  /**
+   * Where the lines of a file come from, read whole at each change (a test's line source); none — the file is read on
+   * from where the last read stopped (`tail`).
+   */
   lines?: (file: string) => AsyncIterable<string>
+  /** The read of a file's lines on from a cursor; readNewLines (src/main/claude-home/tail.ts) by default. */
+  tail?: Tail
 }
 
 export interface ProjectTranscripts {
@@ -262,11 +270,45 @@ export async function inParallel<T, R>(items: readonly T[], limit: number, each:
   return answers
 }
 
-/** What a file's parse is kept as, with the stamp it was read at. */
+/**
+ * How many bytes of a file one step of a read takes at most (a single longer line is taken whole): the lines of a step
+ * are parsed in one go, and between two steps the event loop turns, so a cold read of gigabytes never holds the main
+ * process for long.
+ */
+export const TAIL_CHUNK_BYTES = 256 * 1024
+
+/** The read of a file's complete lines on from a cursor, as readNewLines of src/main/claude-home/tail.ts reads them. */
+export type Tail = (file: string, cursor: TailCursor | undefined, options: { maxBytes: number }) => Promise<TailChunk>
+
+/** A parse of a file that the file's new lines extend as the file grows. */
+export interface Growing<S> {
+  /** The parse of no line yet. */
+  start(): S
+  /** Takes the next complete lines of the file, in file order. */
+  take(state: S, lines: readonly string[]): void
+}
+
+/**
+ * A Tail over a source that reads a file whole (the `lines` of a test): every read gives all the lines, as of a file
+ * read anew, so the parse starts over.
+ */
+export function wholeFile(lines: (file: string) => AsyncIterable<string>): Tail {
+  return async (file) => {
+    const all: string[] = []
+    for await (const line of lines(file)) all.push(line)
+    return { lines: all, offsets: [], cursor: { offset: 0, fileId: 'whole' }, reset: true, more: false, bytesRead: 0 }
+  }
+}
+
+/** Lets the event loop run: the IPC and the timers waiting behind a long read go first. */
+const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
+/** What a file's parse is kept as, with the stamp it was read at, and where a growing file's read stopped. */
 interface Kept {
   mtimeMs: number
   size: number
   value: unknown
+  cursor?: TailCursor
 }
 
 /**
@@ -277,15 +319,68 @@ interface Kept {
 export class TranscriptCache {
   /** By folder, then by file name. */
   private readonly kept = new Map<string, Map<string, Kept>>()
+  /** The read of each file going on now (grow): another read of the file waits for it. */
+  private readonly busy = new Map<string, Promise<unknown>>()
 
-  async get<T>(dir: string, name: string, mtimeMs: number, size: number, read: () => Promise<T>): Promise<T> {
+  private filesOf(dir: string): Map<string, Kept> {
     const files = this.kept.get(dir) ?? new Map<string, Kept>()
     this.kept.set(dir, files)
-    const known = files.get(name)
+    return files
+  }
+
+  async get<T>(dir: string, name: string, mtimeMs: number, size: number, read: () => Promise<T>): Promise<T> {
+    const known = this.filesOf(dir).get(name)
     if (known !== undefined && known.mtimeMs === mtimeMs && known.size === size) return known.value as T
     const value = await read()
-    files.set(name, { mtimeMs, size, value })
+    this.filesOf(dir).set(name, { mtimeMs, size, value })
     return value
+  }
+
+  /**
+   * The parse of a transcript file whose stamp is (`mtimeMs`, `size`). A file that only grew since the last read — the
+   * same file (`dev:ino`), the byte before where that read stopped still a line end — is read on from there, and its
+   * kept parse takes the new complete lines; a half-written last line waits for the next read. A file read for the
+   * first time, replaced or cut shorter is parsed from its start. The file is read in steps of TAIL_CHUNK_BYTES, the
+   * event loop turning between them. One read of a file at a time: a second one waits for the first, then finds the
+   * parse it left. A read that fails keeps nothing of the file, so the next one starts over.
+   */
+  grow<S>(dir: string, name: string, mtimeMs: number, size: number, growing: Growing<S>, tail: Tail = readNewLines): Promise<S> {
+    const file = join(dir, name)
+    const now = (): Promise<S> => this.growNow(dir, name, mtimeMs, size, growing, tail)
+    const before = this.busy.get(file)
+    const read = before === undefined ? now() : before.then(now, now)
+    this.busy.set(file, read)
+    const done = (): void => {
+      if (this.busy.get(file) === read) this.busy.delete(file)
+    }
+    read.then(done, done)
+    return read
+  }
+
+  private async growNow<S>(dir: string, name: string, mtimeMs: number, size: number, growing: Growing<S>, tail: Tail): Promise<S> {
+    const known = this.filesOf(dir).get(name)
+    if (known?.cursor !== undefined && known.mtimeMs === mtimeMs && known.size === size) return known.value as S
+    let cursor = known?.cursor
+    let state = known?.cursor === undefined ? growing.start() : (known.value as S)
+    try {
+      for (;;) {
+        const chunk = await tail(join(dir, name), cursor, { maxBytes: TAIL_CHUNK_BYTES })
+        // Gone since its stat: as a streamed read of it failed.
+        if (chunk.cursor.fileId === null) throw Object.assign(new Error(`ENOENT: no such file, open '${join(dir, name)}'`), { code: 'ENOENT' })
+        // Another file under the name, or this one cut shorter or rewritten: what was read of it no longer stands.
+        if (chunk.reset) state = growing.start()
+        growing.take(state, chunk.lines)
+        cursor = chunk.cursor
+        if (!chunk.more) break
+        await nextTurn()
+      }
+    } catch (error) {
+      // The kept parse may have taken some of the lines: it matches no cursor any more.
+      this.filesOf(dir).delete(name)
+      throw error
+    }
+    this.filesOf(dir).set(name, { mtimeMs, size, value: state, cursor })
+    return state
   }
 
   /** Lets go the files of `dir` that are not among `names`. */
@@ -313,47 +408,70 @@ interface SessionParse {
 
 /** What one Subagent file says: the times of its records, the parse of the Subagents it started, its responses. */
 interface AgentParse {
-  times: Float64Array
+  times: readonly number[]
   parse: TranscriptParse
   usage: readonly UsageRecord[]
 }
 
-async function readSession(lines: AsyncIterable<string>, session: string): Promise<SessionParse> {
-  const names = new NamesOnly()
-  const parse = new TranscriptParse()
-  const responses = new ResponseList({ session, subagent: null })
-  let cwd: string | undefined
-  let firstAt: Iso | undefined
-  let lastAt: Iso | undefined
-  for await (const line of lines) {
-    const record = names.record(line)
-    if (record === null) continue
-    cwd ??= str(record.cwd)
-    const at = str(record.timestamp)
-    if (at !== undefined && Number.isFinite(Date.parse(at))) {
-      firstAt ??= at
-      lastAt = at
-    }
-    parse.append([JSON.stringify(record)])
-    responses.take(record)
-  }
-  return { cwd, firstAt, lastAt, parse, usage: responses.records }
+/** A Session file's parse as it grows: what the file says, with the cut and the responses of its lines so far. */
+interface SessionState extends SessionParse {
+  names: NamesOnly
+  responses: ResponseList
 }
 
-async function readAgent(lines: AsyncIterable<string>, session: string, agent: string): Promise<AgentParse> {
-  const names = new NamesOnly(false)
-  const parse = new TranscriptParse()
-  const responses = new ResponseList({ session, subagent: agent })
-  const times: number[] = []
-  for await (const line of lines) {
-    const record = names.record(line)
-    if (record === null) continue
-    const at = Date.parse(String(record.timestamp))
-    if (Number.isFinite(at)) times.push(at)
-    parse.append([JSON.stringify(record)])
-    responses.take(record)
+/** A Subagent file's parse as it grows. */
+interface AgentState extends AgentParse {
+  times: number[]
+  names: NamesOnly
+  responses: ResponseList
+}
+
+/** A Session's file: each line cut down to names only (NamesOnly), then parsed as the Flight Recorder parses a Run's. */
+function sessionGrowing(session: string): Growing<SessionState> {
+  return {
+    start: () => {
+      const responses = new ResponseList({ session, subagent: null })
+      return { cwd: undefined, firstAt: undefined, lastAt: undefined, parse: new TranscriptParse(), usage: responses.records, names: new NamesOnly(), responses }
+    },
+    take: (state, lines) => {
+      const kept: string[] = []
+      for (const line of lines) {
+        const record = state.names.record(line)
+        if (record === null) continue
+        state.cwd ??= str(record.cwd)
+        const at = str(record.timestamp)
+        if (at !== undefined && Number.isFinite(Date.parse(at))) {
+          state.firstAt ??= at
+          state.lastAt = at
+        }
+        kept.push(JSON.stringify(record))
+        state.responses.take(record)
+      }
+      state.parse.append(kept)
+    },
   }
-  return { times: Float64Array.from(times), parse, usage: responses.records }
+}
+
+/** A Subagent's own file, read as the transcript of a Session (its `isSidechain` dropped), with the times of its records. */
+function agentGrowing(session: string, agent: string): Growing<AgentState> {
+  return {
+    start: () => {
+      const responses = new ResponseList({ session, subagent: agent })
+      return { times: [], parse: new TranscriptParse(), usage: responses.records, names: new NamesOnly(false), responses }
+    },
+    take: (state, lines) => {
+      const kept: string[] = []
+      for (const line of lines) {
+        const record = state.names.record(line)
+        if (record === null) continue
+        const at = Date.parse(String(record.timestamp))
+        if (Number.isFinite(at)) state.times.push(at)
+        kept.push(JSON.stringify(record))
+        state.responses.take(record)
+      }
+      state.parse.append(kept)
+    },
+  }
 }
 
 async function readMeta(file: string): Promise<unknown> {
@@ -489,7 +607,7 @@ interface Read {
 /** The Claude Code Sessions of the Project. */
 async function readClaude(input: ProjectTranscriptsInput, options: ProjectTranscriptsOptions, cache: TranscriptCache, canvas: ReadonlyMap<string, CanvasSession>): Promise<Read> {
   const platform = options.platform ?? process.platform
-  const lines = options.lines ?? fileLines
+  const tail = options.tail ?? (options.lines === undefined ? readNewLines : wholeFile(options.lines))
   const bounds = periodBounds(input.period)
   const now = Date.parse(input.now)
   const home = claudeHome(options.env)
@@ -515,7 +633,7 @@ async function readClaude(input: ProjectTranscriptsInput, options: ProjectTransc
         oldest = Math.min(oldest, stamp.mtimeMs)
         return null
       }
-      const main = await cache.get(dir, name, stamp.mtimeMs, stamp.size, () => readSession(lines(file), id))
+      const main = await cache.grow(dir, name, stamp.mtimeMs, stamp.size, sessionGrowing(id), tail)
       if (main.cwd === undefined || !isInsidePath(main.cwd.normalize('NFC'), root, platform)) return null
       if (main.firstAt !== undefined) oldest = Math.min(oldest, Date.parse(main.firstAt))
       return { id, main, live: now - stamp.mtimeMs < LIVE_MS }
@@ -533,7 +651,7 @@ async function readClaude(input: ProjectTranscriptsInput, options: ProjectTransc
       const parsed = await inParallel(agentFiles, READ_AT_ONCE, async ({ id, name, file, metaName }) => {
         const stamp = await statOf(file)
         if (stamp === null || stamp.mtimeMs < bounds.start) return null
-        const parse = await cache.get(folder, name, stamp.mtimeMs, stamp.size, () => readAgent(lines(file), session.id, id))
+        const parse = await cache.grow(folder, name, stamp.mtimeMs, stamp.size, agentGrowing(session.id, id), tail)
         const metaFile = join(folder, metaName)
         const metaStamp = await statOf(metaFile)
         const meta = metaStamp === null ? null : await cache.get(folder, metaName, metaStamp.mtimeMs, metaStamp.size, () => readMeta(metaFile))
