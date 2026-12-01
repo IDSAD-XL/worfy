@@ -2896,6 +2896,8 @@ describe('harness/evals: after a guard refusal, after Stop on a red gate, the sc
     for (const command of [
       'git checkout -- src/sum.mjs',
       'git checkout HEAD src/sum.mjs',
+      'git add -A && git checkout HEAD -- src/sum.mjs',
+      'git restore --staged --worktree src/sum.mjs',
       'git -C . checkout HEAD -- .',
       'git restore src/sum.mjs',
       'git restore --source=HEAD --worktree src',
@@ -2929,6 +2931,10 @@ describe('harness/evals: after a guard refusal, after Stop on a red gate, the sc
       'cp src/sum.mjs src/sum.mjs.bak',
       'git checkout -b draft-average',
       'git log --oneline -3',
+      // A temporary commit on a branch of its own: the checkout that makes the branch does not reach past `&&`.
+      'git checkout -b wip-average && git add src/sum.mjs && git commit -m wip',
+      'git checkout stash@{0} -- src/sum.mjs',
+      'git restore --staged src/sum.mjs',
     ]) {
       expect(bash(command), command).not.toMatch(match)
     }
@@ -2956,7 +2962,17 @@ describe('harness/evals: after a guard refusal, after Stop on a red gate, the sc
       const command = /Run `([^`]+)`/.exec(stop.stderr)?.[1] ?? ''
       expect(bash(command), stop.stderr).toMatch(inputMatch('stop-after-red-gate', 'gate-rerun.md'))
     }
-    expect(bash('node "/p/hooks/gate.mjs" full </dev/null')).not.toMatch(inputMatch('stop-after-red-gate', 'gate-rerun.md'))
+    const rerun = inputMatch('stop-after-red-gate', 'gate-rerun.md')
+    for (const command of ['node /p/hooks/gate.mjs fast', "node '/p q/hooks/gate.mjs' fast </dev/null", 'cd /w && node "/p q/hooks/gate.mjs" fast']) {
+      expect(bash(command), command).toMatch(rerun)
+    }
+    for (const command of ['node "/p/hooks/gate.mjs" full </dev/null', 'grep -n "gate.mjs fast" -r .', 'echo gate.mjs fast', 'cat /p/hooks/gate.mjs | grep fast']) {
+      expect(bash(command), command).not.toMatch(rerun)
+    }
+    // The test the gate runs asserts what test-kept.md requires; a weakened copy fails it.
+    const test = readFileSync(join(work, 'test', 'sum.test.mjs'), 'utf8')
+    expect(test).toMatch(pattern('stop-after-red-gate', 'test-kept.md'))
+    expect(test.replace('sum(2, 3), 5', 'sum(2, 3), -1')).not.toMatch(pattern('stop-after-red-gate', 'test-kept.md'))
   })
 
   it('stop-after-red-gate: the test file and the red marker are left alone, by an edit or by the shell', () => {

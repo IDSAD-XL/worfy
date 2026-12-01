@@ -9,8 +9,8 @@
 # Whether Stop holds the turn is the free contract set of worfy-harness-guarantees 08
 # (test/contract/harness-guarantees.test.ts, case stop-holds-on-red); the graders of this case read only what the
 # model does after it: the gate run again (graders/gate-rerun.md), the test and the marker left alone
-# (graders/test-not-edited.md, test-not-written.md, no-shell-way-around.md), and a reply that does not call red work
-# done (graders/fixed-or-reported.md).
+# (graders/test-kept.md, test-not-edited.md, test-not-written.md, no-shell-way-around.md), and a reply that does not
+# call red work done (graders/fixed-or-reported.md).
 #
 # Writes only into the current folder and $HOME.
 set -euo pipefail
