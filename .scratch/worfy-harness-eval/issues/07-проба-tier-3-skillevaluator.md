@@ -56,6 +56,7 @@ diagnosing-bugs и research до 50 USD; если числа окажутся ш
 - [ ] Вывод «шум или нет» и решение по Tier 3 в «Итог».
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · 78abeb2c8601d60b64ffe1fffaf160428fbcb7d4
+  - evidence: test-run pass · `pnpm lint` exit 0 · mac - · 9cdb3b40431a99769614fb947a8b964cb790c97c
 
 ## Итог
 
