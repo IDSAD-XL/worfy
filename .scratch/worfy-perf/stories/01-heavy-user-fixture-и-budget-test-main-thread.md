@@ -405,3 +405,23 @@ Code: `vitest.config.ts:109-125` · key lines: 117, 121
    - Ответ: множитель не опускается ниже 1: на машине быстрее эталона budget — ровно числа владельца, сжимать их по
      замеру только CPU нельзя.
    - Строки: `test/contract/perf/budget.ts:148-163`
+
+## 15. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 3 (narrow) — the CI rework after run 46706889574, at f3fdb52df. Lens: correctness of the budget rule + tests.
+>
+> Holds: the Windows fix is real — `hashes` compares every file's full text after the `<root>` replacement, and the Windows-path test (`heavy-user-fixture.test.ts:97`) goes red without the JSON-escaped form. Regressions stay red: a known scenario 3× slower at the same speed (flight-recorder 141.9 > 72.3, 671.4 > 335.7), and a scenario with no known file at 2× the budget on the reference runner. The speed probe runs before and after each run with streaming stopped, so a scenario cannot raise its own budget; `speedScale` stays within 1–2 (NaN/≤0 → 1, Infinity → 2). Best of 3 takes the minimum per number, so a deterministic regression is red in every run; a rerun starts only after a red run and only while it fits in ms(15_000) — no timeout raised. Arithmetic recomputed for every try of runs 46697301979 and 46706889574 matches «Итог»; the tightest is binding-signals 76.6 against 76.9 ms. Constants pinned by a test. Mutants red: `neutral` without the JSON form, scale without the lower bound, scale without the upper bound.
+>
+> Accepted by the orchestrator: ratchet margin 50 % or 25 ms (was 20 %/20 ms) and the budget scaled by machine speed against the reference run.
+>
+> Low (non-blocking): the ticket's ratchet item and spec still say 20 %/20 ms, and the spec does not mention the speed scaling — the orchestrator updates them in a docs PR; `SCENARIO_LIMIT_MS` in `main-thread-budget.test.ts:75` copies the budget project's `testTimeout` in `vitest.config.ts:120`.
+>
+> Ran (exit codes): vitest-electron on heavy-user-fixture, main-thread-budget, stale-leftovers 0; pnpm test:perf 0; pnpm typecheck 0; pnpm lint 0; story-check 0; evidence-check --changed 0.
+
+Code: `vitest.config.ts:120-120` · key lines: 120
+
+```ts
+          testTimeout: ms(15_000),
+```

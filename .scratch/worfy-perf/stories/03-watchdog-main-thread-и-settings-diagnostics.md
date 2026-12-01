@@ -227,3 +227,33 @@ Ticket-а 01 здесь не нужен (Ticket, пункт 7).
 3. В одну секунду hook записал блок 220 ms, а гистограмма видела 900 ms. Что будет в log?
    - Ответ: только блок 220 ms: при сохранённом блоке задержка гистограммы считается им (`shortcut:`).
    - Строки: `src/main/perf/watchdog.ts:281-295`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review round 2 (narrow), depth high. Head 4957c7617; delta from 19691393f.
+>
+> Holds:
+> - All three round-1 Act on findings are fixed and tested.
+> - Against the old `watchdog.ts`, three new tests go red: a delay with no CPU (test:167), a delay over 10 s (test:184) and the size of a new log (test:267).
+> - The boundary tests are green on the old code, which was correct already, and red on mutants: 200/201 ms on the hook and on the histogram path, and the 1 MiB rotation edge.
+> - The reviewer's own mutants of the CPU-share rule and the 10 s cap were all red: 9 mutants on the two tests.
+> - SIGSTOP repeated under Electron's Node: 703 ms delay with 1.1 ms CPU, which is not logged now.
+> - The per-await cost now reads the same in «Итог», the en and ru pages and the story: 0.22–0.25 µs with the hook against 0.015 µs without it. They also say how it was measured.
+> - The delta touches only the round-1 findings and their low suggestions.
+>
+> Consider (low, not blocking; carried to the next ticket that touches the page):
+> - `docs/features/storage-and-diagnostics.md:403` (ru :389) says the rule stops all suspend causes from counting. «Итог» says something weaker: worker CPU during App Nap may still log one false block. Mac sleep does not delay the timer at all, because the monotonic clock stops. Reword the page and drop Mac sleep from the list. Story §7 needs the same fix.
+> - The CPU rule drops a real block that runs outside any callback and spends little CPU, for example a native window event that waits on `execFileSync`. This trade-off is stated in a `shortcut:` comment (watchdog.ts:289-291), on the page and in «Итог».
+>
+> Checks at 4957c7617: the three unit test files EXIT=0 (53/53); pnpm typecheck EXIT=0; pnpm lint EXIT=0; story-check EXIT=0; evidence-check --changed EXIT=0.
+>
+> Review depth: high — stated in the ticket
+> Review tokens: 80225
+
+Code: `docs/features/storage-and-diagnostics.md:403-403` · key lines: 403
+
+```md
+  and 1.2 ms of CPU), so none of them adds to the count. The price: a block outside any callback that waited on a
+```
