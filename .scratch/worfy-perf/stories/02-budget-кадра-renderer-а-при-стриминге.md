@@ -190,3 +190,22 @@ calibration run 46738202788 — `ci-ok` зелёный; test закреплен�
 3. Почему файл известного нарушения кадров лежит не прямо в `test/perf/known/`?
    - Ответ: `readKnown` там питает budget test main thread, у которого нет сценария кадров; подпапку он пропускает.
    - Строки: `test/e2e/frame-budget.ts:13-15`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review depth: medium. Lens: correctness + tests, at 2b9273f63.
+>
+> Holds:
+> - The e2e loads the real heavy-user fixture (Session node, running Subagent nodes, the writer appending) and measures rAF intervals while the fake agent streams; the CI log shows 400 deltas streamed, 450 frames over 9732 ms.
+> - Background throttling is off for every e2e run (`WORFY_KEEP_PAINTING`, quiet mode → `backgroundThrottling: false` and the occluded-window switches); throttled 1 s intervals would break the 200 ms bound and turn the test red, not pass silently.
+> - The 200 ms bound is enforced: `judgeFrames` pushes the failure (`frame-budget.ts:147`) and `expect(verdict.failures).toEqual([])` is hard (`frame-budget.spec.ts:245`); a 300 ms renderer stall is red.
+> - A quiet run under the recorded "200 ms only" decision prints `[frames] WARNING` and does not fail (`frame-budget.ts:121-122`).
+> - onTimeMs = max(16, 1.5 × refresh) agrees in code, ticket result and story.
+> - `scripts/ci-scope.mjs` APP_FILES change is minimal and complete; `readKnown` skips the `frames` subfolder; the main-thread budget test is green.
+> - Mutants red: the 200 ms bound doubled; the quiet-run warning branch disabled.
+>
+> Low (non-blocking): the refresh period is the empty Canvas's median rAF interval, not the display's (`frame-budget.spec.ts:171-172`; `screen.getPrimaryDisplay().displayFrequency` would be exact); the failure text and spec header say "one refresh" where the code uses 1.5 (`frame-budget.ts:149`, `frame-budget.spec.ts:26`); with ~85 frames per 2 s window the nearest-rank p99 is the single longest frame (`frame-budget.ts:68`); ticket item 5 is ticked though no known file exists (no violation) — an Orchestrator note would say it better.
+>
+> Ran (exit codes): frame-budget unit + ci-workflow + ci-scope-e2e 0 (395 passed); pnpm test:perf -t "budget" 0; pnpm typecheck 0; pnpm lint 0; story-check 0; evidence-check --changed 0.

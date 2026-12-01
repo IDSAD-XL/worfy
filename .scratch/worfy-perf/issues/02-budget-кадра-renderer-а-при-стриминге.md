@@ -1,7 +1,7 @@
 # 02 — Budget кадра renderer-а при стриминге: e2e на heavy-user fixture
 
 Type: task
-Status: claimed 2026-12-01T19:35Z
+Status: done 2026-12-01T22:49Z
 PR: #2502
 Branch: worfy-perf/02
 Blocked by: 01
@@ -59,23 +59,31 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения �
 
 - [ ] E2e на собранном приложении открывает Project heavy-user fixture, стримит ответ Session и печатает p95, p99 и
       максимум кадра.
+  - evidence: review pass · PR #2502 · - - · 2b9273f633bb201da1fc100d16d3aa21fd838e22
 - [ ] Budget кадра ≤ 16 ms проверяется; без файла в `test/perf/known/` кадр > 16 ms (или > 200 ms, если так решил
       замер шума) делает test красным.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` exit 0 · mac - · 3773081a9852734ab9e04400fcf52b620874b7e4
+  - evidence: review pass · PR #2502 · - - · 2b9273f633bb201da1fc100d16d3aa21fd838e22
 - [x] Замер шума на runner-е macOS сделан (5 прогонов пустого Canvas); решение и числа — в «Итог».
   - evidence: test-run pass · `pnpm test:e2e` in CI run 46738202788, job macos-e2e: 5 empty-Canvas runs, p99 38.1-40.8 ms, refresh 22.4 ms, 200 ms only, exit 0 · mac dev · 26926b90c95bf41f7173f0c669c9873c81bcdfd4
+  - evidence: review pass · PR #2502 · - - · 2b9273f633bb201da1fc100d16d3aa21fd838e22
 - [x] Числа кадров на сегодняшнем коде — в «Итог»: baseline для Ticket-а 06.
   - evidence: test-run pass · `pnpm test:e2e` in CI run 46738202788, job macos-e2e: frames-streaming p95 34 ms, p99 38.5 ms, max 41.2 ms, exit 0 · mac dev · 26926b90c95bf41f7173f0c669c9873c81bcdfd4
+  - evidence: review pass · PR #2502 · - - · 2b9273f633bb201da1fc100d16d3aa21fd838e22
 - [x] Файл `test/perf/known/06-frames-streaming.ts` хранит измеренные максимум и p99 кадра; test красный, только если
       кадр вырос выше них больше чем на запас шума.
   - evidence: test-run pass · `pnpm test:e2e` in CI run 46738202788, job macos-e2e: no known violation, streaming p99 38.5 ms inside the empty-Canvas noise, max 41.2 ms under 200 ms, exit 0 · mac dev · 26926b90c95bf41f7173f0c669c9873c81bcdfd4
+  - evidence: review pass · PR #2502 · - - · 2b9273f633bb201da1fc100d16d3aa21fd838e22
 - [ ] Spec стоит в таблице e2e по путям store Session и деревьев Subagent-ов.
       Orchestrator 2026-12-01: принято без правки таблицы — цена: при правке store Session или деревьев Subagent-ов
       spec идёт на macOS только на push в `main` (и в PR, который меняет сам spec), пока `test/e2e/timings.json` не
       запишет ему 0 s на Windows; причина — в «Итог».
+  - evidence: review pass · PR #2502 · - - · 2b9273f633bb201da1fc100d16d3aa21fd838e22
 - [ ] Локальная команда из `package.json` проверяет кадр ≤ 16 ms и завершается сама.
+  - evidence: review pass · PR #2502 · - - · 2b9273f633bb201da1fc100d16d3aa21fd838e22
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 3773081a9852734ab9e04400fcf52b620874b7e4
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46745452354/job/143028493952 · ci - · 2b9273f633bb201da1fc100d16d3aa21fd838e22
 
 ## Итог
 
