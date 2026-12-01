@@ -27,6 +27,9 @@
 // of the Project's `integrations` (its settings.json) the Machine's store still has — an id it lost is skipped — is the
 // SDK server of the proxy (src/main/integrations/proxy.ts) under its server name; an unattended Session gets only those
 // «Available to Autopilot». The query handed on carries their labels for the rows of the chip (labelIntegrations).
+//
+// A Session that starts without a person (Autopilot) gets the memory guard (worfy-memory ticket 02, memoryGuardFor): its
+// PreToolUse hook refuses a write to Claude memory while no one is at the Session, read at each tool call.
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -36,6 +39,7 @@ import { productFolder } from '../../../shared/product/paths'
 import { autoCompactWindowFor } from '../../../shared/settings/app-settings'
 import { agentEnv, type Env } from '../../agent/env'
 import { fakeInventoryStarter, fakeQueryFactory, type FakeQueryOptions, type FakePreToolUse } from '../../agent/fake-query'
+import { claudeMemoryFolders, commandHome } from '../../agent/memory-guard'
 import type { ProductWriteList } from '../../agent/product-guard'
 import type { QueryFactory, QueryHandle, QueryRequest } from '../../agent/session'
 import { readUserAutoCompactWindow } from '../../claude-home/user-model'
@@ -59,7 +63,7 @@ import { readMcpAllowlist, readProfileFolder, readSkillsAllowlist, type ProfileF
 import { claudeMcpServer, labelIntegrations, type ClaudeMcpServer } from './mcp'
 import type { HooksListingStarter } from './harness-hooks'
 import { inventoryServerNames, silentInput, type InventoryQueryStarter } from './mcp-inventory'
-import { harnessCheckOptions, inventoryOptions, productGuard, sessionHarnessPlugin, sessionOptions, toolUseHooks, userExtensions, withBrowserServer, withMindMapServer, type ProductWrites } from './options'
+import { harnessCheckOptions, inventoryOptions, productGuard, sessionHarnessPlugin, sessionOptions, toolUseHooks, userExtensions, withBrowserServer, withMindMapServer, type MemoryGuard, type ProductWrites } from './options'
 import { projectLocalMcp } from './project-mcp'
 
 /** The canvas of a Session (ticket 24); a failure leaves the Session without canvas tools rather than without a Session. */
@@ -305,6 +309,15 @@ export function productClosedFolders(env: Readonly<Record<string, string | undef
   return [...new Set([dataRoot(env), dataRoot({}, 'packaged'), dataRoot({}, 'dev'), claudeHome(env), join(homedir(), '.claude'), harnessHome(env)])]
 }
 
+/**
+ * What the memory guard of an unattended Session needs (options.ts, MemoryGuard): every Claude memory folder in the
+ * environment of its Claude Code, the home folder of its commands, and whether a person is at it — the request's own
+ * reader, at each call; without one, no one is.
+ */
+function memoryGuardFor(request: QueryRequest, env: Readonly<Record<string, string | undefined>>): MemoryGuard {
+  return { folders: claudeMemoryFolders(env), home: commandHome(env), attended: request.attended ?? (() => false) }
+}
+
 /** What a Product Session's guard needs for a write outside its folder (options.ts, ProductWrites). */
 function productWritesFor(request: QueryRequest, list: ProductWriteListResolver): ProductWrites {
   let found: ProductWriteList | null
@@ -482,6 +495,8 @@ export function sdkQueryFactory(
       // A Product Session's limits (worfy-product-session ticket 02): the PreToolUse guard and its kind in the environment.
       // A write outside its folder is asked about (worfy-polish ticket 82): the Project's list, the closed folders, the person.
       ...(product ? { kind: 'product' as const, productFolder: folder, productWrites: productWritesFor(request, productWriteList) } : {}),
+      // A Session that starts without a person writes no Claude memory while no one is at it (worfy-memory ticket 02).
+      ...(request.unattended === true ? { memoryGuard: memoryGuardFor(request, { ...environment.env, ...request.environment }) } : {}),
     })
     request.processEnv?.(options.env ?? environment.env)
     const handle = query({ prompt: request.prompt, options }) as QueryHandle

@@ -152,6 +152,52 @@ describe('sdkQueryFactory', () => {
     }
   })
 
+  // worfy-memory ticket 02: the memory guard stands in a Session that starts without a person, and reads whether a
+  // person is at it at each tool call (Q12) — a Session given back to a person in the same process writes memory again.
+  describe('the memory guard of a Session that starts without a person', () => {
+    let home: string
+    beforeEach(() => {
+      home = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-memory-home-')))
+      mocks.agentEnv.mockResolvedValue({ env: { ...LOGIN_ENV, HOME: home, USERPROFILE: home }, from: 'login-shell' })
+    })
+    afterEach(() => removeTestTree(home))
+
+    const memoryFile = (): string => join(home, '.claude', 'projects', '-repo', 'memory', 'feedback_tests.md')
+    const hooksOf = async (req: QueryRequest) => {
+      const { fakePreToolUse } = await import('../../src/main/vendors/claude/query')
+      await sdkQueryFactory()(req)
+      return fakePreToolUse(sdkOptions().hooks as Parameters<typeof fakePreToolUse>[0])
+    }
+    const call = (toolName: string, input: Record<string, unknown>) => ({ toolName, toolUseId: 't', input, cwd: join(home, 'repo') })
+    const MEMORY_REFUSAL = 'Memory is written only in a Session with a person. Put the note into your report.'
+
+    it('refuses a write to Claude memory while no one is at the Session, and lets it through once a person is (Q12)', async () => {
+      let person = false
+      const run = await hooksOf({ ...request(), cwd: join(home, 'repo'), unattended: true, attended: () => person })
+      const signal = new AbortController().signal
+      const write = call('Write', { file_path: memoryFile(), content: 'x' })
+      const bash = call('Bash', { command: `echo note >> ${memoryFile()}` })
+
+      expect(await run?.(write, signal)).toMatchObject({ decision: 'deny', reason: MEMORY_REFUSAL })
+      expect(await run?.(bash, signal)).toMatchObject({ decision: 'deny', reason: MEMORY_REFUSAL })
+      // The run stopped and gave the Session back to a person in the same process: the same hook, read again.
+      person = true
+      expect((await run?.(write, signal))?.decision).not.toBe('deny')
+      expect((await run?.(bash, signal))?.decision).not.toBe('deny')
+    })
+
+    it('refuses without a reader of the person: an unattended Session no one gave back', async () => {
+      const run = await hooksOf({ ...request(), cwd: join(home, 'repo'), unattended: true })
+      expect(await run?.(call('Edit', { file_path: memoryFile(), old_string: 'a', new_string: 'b' }), new AbortController().signal)).toMatchObject({ decision: 'deny' })
+      expect((await run?.(call('Write', { file_path: join(home, 'repo', 'notes.md'), content: 'x' }), new AbortController().signal))?.decision).not.toBe('deny')
+    })
+
+    it('is not set in a Session that starts with a person (story 18)', async () => {
+      await sdkQueryFactory()({ ...request(), cwd: join(home, 'repo'), attended: () => true })
+      expect(sdkOptions()).not.toHaveProperty('hooks')
+    })
+  })
+
   it('adds no hook and no variable to a Session without them', async () => {
     await sdkQueryFactory()(request())
     expect(sdkOptions()).not.toHaveProperty('hooks')

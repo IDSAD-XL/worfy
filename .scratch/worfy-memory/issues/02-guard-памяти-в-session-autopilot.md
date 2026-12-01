@@ -1,7 +1,8 @@
 # 02 — Guard памяти в Session Autopilot: отказ на запись в папку памяти, «есть ли человек» на каждом вызове
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T10:33Z
+Branch: worfy-memory/02
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решение», часть 2; «Решения владельца», Q9 и Q12; «Решено
 советником» («Guard — тот же механизм, что у Product Session»); «Решения по реализации» («Модули» → guard); «Решения
