@@ -4,8 +4,8 @@
 // Subagent's file) and the pass over the other folders (src/main/usage/other-projects.ts), both over TranscriptCache.
 //
 // - A second read after 1 KB appended reads only those bytes (counted through the injected tail, not timed).
-// - What the kept parse gives after a read on equals a read from the start, for many split points of a fixture
-//   transcript: inside a line, inside a multi-byte UTF-8 character, at a line end.
+// - What the kept parse gives after a read on equals a read from the start, at chosen split points of a small fixture
+//   transcript: inside a line, inside a multi-byte UTF-8 character, at a line end and past it (under 2 s alone).
 // - A file replaced (a new inode) or cut shorter is read again from its start.
 // - Two reads at once read a file once.
 // - A cold read of a large file goes in chunks of TAIL_CHUNK_BYTES at most, the event loop turning between them.
@@ -136,7 +136,11 @@ function random(seed: number): () => number {
   }
 }
 
-/** The split points: random ones, and inside a multi-byte character, inside a line, at a line end and past it, the ends. */
+/**
+ * The split points, chosen: the ends; inside a multi-byte character (each byte of the emoji, the second of a Cyrillic
+ * letter); inside a line, at a line end and just past it; inside a compaction summary; between the two lines of a
+ * response with one id. And `count` random ones. Chunk boundaries of the tail are tested by a small `maxBytes` below.
+ */
 function splitPoints(file: Buffer, count: number): number[] {
   const next = random(192)
   const points = new Set<number>([0, file.length])
@@ -144,7 +148,10 @@ function splitPoints(file: Buffer, count: number): number[] {
   const emoji = file.indexOf(Buffer.from('🎉', 'utf8'))
   const cyrillic = file.indexOf(Buffer.from('П', 'utf8'))
   const newline = file.indexOf(0x0a)
-  for (const point of [emoji + 1, emoji + 2, emoji + 3, cyrillic + 1, Math.floor(newline / 2), newline, newline + 1]) points.add(point)
+  const compaction = file.indexOf(Buffer.from('"isCompactSummary"', 'utf8'))
+  const split = file.indexOf(Buffer.from('"msg_0_b"', 'utf8'))
+  const between = file.indexOf(0x0a, split) + 1
+  for (const point of [emoji + 1, emoji + 2, emoji + 3, cyrillic + 1, Math.floor(newline / 2), newline, newline + 1, compaction + 5, between - 1, between]) points.add(point)
   return [...points].sort((a, b) => a - b)
 }
 
@@ -181,11 +188,13 @@ describe('a transcript that only grew', () => {
   })
 
   it('gives what a read from the start gives, at any split point: inside a line or a UTF-8 character', async () => {
-    const main = bytes(sessionLines(60))
-    const agent = bytes(agentLines(30))
+    // Five turns hold every kind of line the fixture has (the fifth a compaction summary); the reads of each split point are of the whole file.
+    const main = bytes(sessionLines(5))
+    const agent = bytes(agentLines(5))
     const files = await home(main, agent)
-    const points = splitPoints(main, 40)
-    expect(points.length).toBeGreaterThan(40)
+    const points = splitPoints(main, 3)
+    expect(points.length).toBeGreaterThanOrEqual(13)
+    expect(main.includes(Buffer.from('"isCompactSummary"', 'utf8'))).toBe(true)
     const fresh = await transcripts(files.claude, new TranscriptCache())
     const freshOthers = await others(files.claude, new TranscriptCache())
     expect(fresh.facts.length).toBeGreaterThan(0)
