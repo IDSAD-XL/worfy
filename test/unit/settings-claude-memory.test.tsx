@@ -2,7 +2,7 @@
 // ClaudeMemoryPanel.tsx; worfy-memory ticket 04, spec Seam 3 and stories 1–5, 8–11 and 22), modelled on the tests of
 // Settings → Assistant → Memory (settings-assistant.test.tsx): the real renderer IPC client over a fake preload of this
 // Machine. The list by repository, the search, the filter by type, the Session that wrote an entry and its click, the
-// whole text, the index against its limits with the warning near and past them, and the folder with Open in Finder.
+// whole text, the index against its limits with the warning near and past them, and the folder with Show in Finder.
 // What main reads is checked in claude-memory.test.ts and claude-memory-ipc.test.ts.
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -240,18 +240,18 @@ describe('Settings → Claude memory: the index against its limits', () => {
 })
 
 describe('Settings → Claude memory: the folder', () => {
-  it('shows where the folder is, and Open in Finder asks main for that repository of the Project', async () => {
+  it('shows where the folder is, and Show in Finder asks main for that repository of the Project', async () => {
     const { sent } = await mount()
     expect(within(repo('api')).getByTestId('claude-memory-folder').textContent).toBe('/home/.claude/projects/-repos-shop-api/memory')
-    fireEvent.click(within(repo('api')).getByRole('button', { name: /^Open in (Finder|Explorer)$/ }))
+    fireEvent.click(within(repo('api')).getByRole('button', { name: /^Show in (Finder|Explorer)$/ }))
     await waitFor(() => expect(sent('claudeMemory.reveal')).toEqual([{ projectId: PROJECT, root: '/repos/shop/api' }]))
   })
 
   it('a folder that does not exist yet cannot be opened; a refusal of main is shown', async () => {
     const { main } = await mount([app(), api({ exists: false, index: null, entries: [] })])
-    expect((within(repo('api')).getByRole('button', { name: /^Open in (Finder|Explorer)$/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(repo('api')).getByRole('button', { name: /^Show in (Finder|Explorer)$/ }) as HTMLButtonElement).disabled).toBe(true)
     main.reveal = { ok: false, error: 'claudeMemory.reveal: Failed to open path' }
-    fireEvent.click(within(repo('app')).getByRole('button', { name: /^Open in (Finder|Explorer)$/ }))
+    fireEvent.click(within(repo('app')).getByRole('button', { name: /^Show in (Finder|Explorer)$/ }))
     expect((await within(repo('app')).findByRole('alert')).textContent).toContain('Failed to open path')
   })
 

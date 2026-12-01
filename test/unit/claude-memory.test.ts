@@ -1,14 +1,17 @@
 // Reading Claude memory (worfy-memory ticket 01): the folder of a repository's memory as Claude Code finds it, its
 // entries and the size of its index. Every case runs on a fixture folder: the real ~/.claude is never read.
-import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { constants } from 'node:fs'
+import { mkdir, mkdtemp, open, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, win32 } from 'node:path'
+import { basename, dirname, join, posix, win32 } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   claudeMemoryDir,
   INDEX_CHAR_LIMIT,
   INDEX_LINE_LIMIT,
   indexSize,
+  insideFolder,
   MEMORY_READ_CAP,
   parseMemoryEntry,
   readClaudeMemory,
@@ -413,10 +416,81 @@ describe('frontmatter values on the next line', () => {
 })
 
 describe('the folder name of a path in another Unicode form', () => {
-  it('encodes the path as written, as Claude Code 2.1.332 does (eU): a decomposed letter is a letter and a dash', () => {
-    const nfc = '/Users/test/café'
+  // Claude Code 2.1.332 keeps every path in NFC before it names a folder (review of PR #2486, round 1).
+  it('names the folder of a decomposed path (NFD) as that of the composed one (NFC): one dash per letter', () => {
+    const nfc = '/Users/test/café'.normalize('NFC')
     const nfd = nfc.normalize('NFD')
+    expect(nfd).not.toBe(nfc)
     expect(projectDirName(nfc)).toBe('-Users-test-caf-')
-    expect(projectDirName(nfd)).toBe('-Users-test-cafe-')
+    expect(projectDirName(nfd)).toBe('-Users-test-caf-')
+  })
+})
+
+describe('reading the memory folder: what is not a regular file, and the order of the setting files', () => {
+  async function memoryOf(root: string, files: Record<string, string>): Promise<string> {
+    const dir = join(home, '.claude', 'projects', projectDirName(root), 'memory')
+    await mkdir(dir, { recursive: true })
+    for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), text)
+    return dir
+  }
+
+  // mkfifo and named pipes of this kind exist on macOS and Linux only.
+  it.skipIf(process.platform === 'win32')('skips a link to a FIFO inside the folder and still answers', async () => {
+    const root = await repo(join(fixture, 'fifo'))
+    const dir = await memoryOf(root, { 'a.md': entry({ name: 'a', type: 'user' }) })
+    const fifo = join(dir, 'pipe')
+    execFileSync('mkfifo', [fifo])
+    await symlink(fifo, join(dir, 'b.md'))
+    try {
+      const read = readClaudeMemory([root], { env: {}, home }).then((repos) => repos)
+      const outcome = await Promise.race([read.then(() => 'answered'), new Promise((done) => setTimeout(() => done('hung'), 2_000))])
+      expect(outcome).toBe('answered')
+      expect((await read)[0]!.entries.map((each) => each.file)).toEqual(['a.md'])
+    } finally {
+      // A reader blocked on the FIFO is released by a writer that opens and closes it; with no reader, ENXIO.
+      try {
+        const writer = await open(fifo, constants.O_WRONLY | constants.O_NONBLOCK)
+        await writer.close()
+      } catch {
+        // No reader is waiting.
+      }
+    }
+  })
+
+  it('takes autoMemoryDirectory from .claude/settings.local.json, then .claude/settings.json, then the user’s settings.json', async () => {
+    const root = await repo(join(fixture, 'order'))
+    await mkdir(join(root, '.claude'))
+    await mkdir(join(home, '.claude'), { recursive: true })
+    const local = join(root, '.claude', 'settings.local.json')
+    const project = join(root, '.claude', 'settings.json')
+    await writeFile(local, JSON.stringify({ autoMemoryDirectory: join(fixture, 'local-mem') }))
+    await writeFile(project, JSON.stringify({ autoMemoryDirectory: join(fixture, 'project-mem') }))
+    await writeFile(join(home, '.claude', 'settings.json'), JSON.stringify({ autoMemoryDirectory: join(fixture, 'user-mem') }))
+    const dirOf = async (): Promise<string> => (await readClaudeMemory([root], { env: {}, home }))[0]!.dir
+    expect(await dirOf()).toBe(join(fixture, 'local-mem'))
+    await rm(local)
+    expect(await dirOf()).toBe(join(fixture, 'project-mem'))
+    await rm(project)
+    expect(await dirOf()).toBe(join(fixture, 'user-mem'))
+  })
+})
+
+describe('a file inside the memory folder, by win32 paths', () => {
+  it.each([
+    ['C:\\mem\\a.md', true],
+    ['C:\\mem\\sub\\a.md', true],
+    ['C:\\mem', false],
+    ['C:\\other\\a.md', false],
+    ['C:\\mem-other\\a.md', false],
+    ['D:\\mem\\a.md', false],
+    ['C:\\', false],
+  ])('%s is inside C:\\mem: %s', (real, inside) => {
+    expect(insideFolder('C:\\mem', real, win32)).toBe(inside)
+  })
+
+  it('and by posix paths', () => {
+    expect(insideFolder('/m', '/m/a.md', posix)).toBe(true)
+    expect(insideFolder('/m', '/m/../x.md', posix)).toBe(false)
+    expect(insideFolder('/m', '/mx/a.md', posix)).toBe(false)
   })
 })

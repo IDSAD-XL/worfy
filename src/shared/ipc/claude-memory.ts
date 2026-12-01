@@ -61,7 +61,7 @@ export type ClaudeMemoryRepoView = z.infer<typeof claudeMemoryRepoSchema>
 export const claudeMemoryRead = invokeChannel('claudeMemory.read', z.object({ projectId: z.string().min(1) }), z.object({ repos: z.array(claudeMemoryRepoSchema) }), 'local')
 
 /**
- * Opens the memory folder of the repository `root` of the Project in Finder (Explorer on Windows). `root` must be one
+ * Shows the memory folder of the repository `root` of the Project in Finder (Explorer on Windows), never opens it. `root` must be one
  * of the Project's repositories; main finds the folder again and refuses one that does not exist yet.
  */
 export const claudeMemoryReveal = invokeChannel('claudeMemory.reveal', z.object({ projectId: z.string().min(1), root: absolutePathSchema }), z.object({ path: z.string() }), 'local')

@@ -28,11 +28,11 @@
 // The list (readClaudeMemory) is what the Claude memory section shows (ticket 04), so it holds against a folder
 // Claude Code changes meanwhile and against what an agent may put there: a file is opened once and its time comes from
 // the open file, so one deleted between two calls is left out rather than rejecting the whole list; a file is read up
-// to MEMORY_READ_CAP and marked truncated past it; a symbolic link is followed only when it leads to a file inside the
-// folder.
+// to MEMORY_READ_CAP and marked truncated past it; only a regular file is read, and a symbolic link only when it leads
+// to one inside the folder.
 import { open, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join, posix, relative, win32 } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { INDEX_CHAR_LIMIT, INDEX_LINE_LIMIT, MEMORY_TYPES, type MemoryType } from '../../shared/claude-memory'
 import { claudeConfigDir } from '../storage/paths'
 import { claudeConfigKey, type KeyDisk } from '../vendors/claude/project-mcp'
@@ -124,16 +124,16 @@ async function settingValue(file: string): Promise<string | undefined> {
 }
 
 /**
- * The first autoMemoryDirectory of the setting files worfy reads, in the runtime's order: the repository's
- * .claude/settings.local.json, then the user's settings.json in the config folder. Managed policy and flag settings
- * (read before them) and the checked-in .claude/settings.json (ignored by the runtime for this key) are not read.
+ * The first autoMemoryDirectory of the setting files worfy reads, in the runtime's order for a trusted workspace (an
+ * SDK Session is one): the repository's .claude/settings.local.json, then its checked-in .claude/settings.json, then
+ * the user's settings.json in the config folder. Managed policy and flag settings, read before them, are not read.
  *
- * The repository's file is written by whoever writes the repository, and the runtime reads it only in a workspace the
- * user trusted. worfy takes nothing else from it: only this one string, used as a folder to read; its `env`, hooks
- * and other keys have no effect here.
+ * The repository's files are written by whoever writes the repository. worfy takes nothing else from them: only this
+ * one string, used as a folder to read and to show in Finder (never opened as a program); their `env`, hooks and
+ * other keys have no effect here.
  */
 export async function autoMemoryDirectorySetting(root: string, configDir: string): Promise<string | undefined> {
-  for (const file of [join(root, '.claude', 'settings.local.json'), join(configDir, 'settings.json')]) {
+  for (const file of [join(root, '.claude', 'settings.local.json'), join(root, '.claude', 'settings.json'), join(configDir, 'settings.json')]) {
     const value = await settingValue(file)
     if (value !== undefined) return value
   }
@@ -298,27 +298,30 @@ interface CappedText {
   mtimeMs: number
 }
 
-/** Whether `real` lies inside the folder `realDir`, both with links resolved. */
-function insideFolder(realDir: string, real: string): boolean {
-  const rel = relative(realDir, real)
-  return rel !== '' && rel !== '..' && !rel.startsWith('../') &&!rel.startsWith('..\\') && !isAbsolute(rel)
+/** Whether `real` lies inside the folder `realDir`, both with links resolved; `path` is the platform's path module. */
+export function insideFolder(realDir: string, real: string, path: typeof posix = process.platform === 'win32' ? win32 : posix): boolean {
+  const rel = path.relative(realDir, real)
+  return rel !== '' && rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !path.isAbsolute(rel)
 }
 
 /**
  * The file `file` of the folder `realDir`, up to MEMORY_READ_CAP bytes, with the time of the open file. Null for a
- * file gone, unreadable, not a regular file, or a link that leads out of the folder. A cut never splits a character:
- * the decoder holds back the bytes of an unfinished one.
+ * file gone, unreadable, not a regular file, or a link that leads out of the folder. A FIFO, a socket or a device is
+ * refused by its stat before it is opened: opening a FIFO waits for a writer and would hold the read, and a thread of
+ * the pool, forever. A cut never splits a character: the decoder holds back the bytes of an unfinished one.
  */
 async function readCapped(realDir: string, file: string): Promise<CappedText | null> {
   let real: string
   try {
     real = await realpath(join(realDir, file))
+    if (!insideFolder(realDir, real) || !(await stat(real)).isFile()) return null
   } catch {
     return null
   }
-  if (!insideFolder(realDir, real)) return null
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
+    // shortcut: a FIFO swapped in for the file between the stat and the open still holds the read, open with
+    // O_NONBLOCK once such a swap is seen in a memory folder.
     handle = await open(real, 'r')
     const info = await handle.stat()
     if (!info.isFile()) return null

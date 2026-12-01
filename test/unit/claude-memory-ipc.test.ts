@@ -36,16 +36,15 @@ async function memoryOf(root: string, files: Record<string, string>): Promise<st
   return dir
 }
 
-function bench(repos: readonly MemoryRepo[], openFailure = '') {
+function bench(repos: readonly MemoryRepo[]) {
   const opened: string[] = []
   const handlers = claudeMemoryHandlers({
     repos: async (projectId) => {
       if (projectId !== 'p-1') throw new Error(`no Project ${projectId}`)
       return repos
     },
-    openFolder: async (path) => {
+    showFolder: async (path) => {
       opened.push(path)
-      return openFailure
     },
     claude: { env: {}, home },
   })
@@ -99,12 +98,5 @@ describe('claudeMemory.reveal', () => {
     await expect(call('claudeMemory.reveal', { projectId: 'p-1', root: elsewhere })).rejects.toThrow(/not a repository of the Project/)
     await expect(call('claudeMemory.reveal', { projectId: 'p-1', root })).rejects.toThrow(/does not exist yet/)
     expect(opened).toEqual([])
-  })
-
-  it('passes on the file manager’s failure', async () => {
-    const root = await repo(join(fixture, 'one'))
-    await memoryOf(root, {})
-    const { call } = bench([{ name: 'one', path: root }], 'Failed to open path')
-    await expect(call('claudeMemory.reveal', { projectId: 'p-1', root })).rejects.toThrow('Failed to open path')
   })
 })

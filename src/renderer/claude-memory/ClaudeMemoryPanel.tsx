@@ -2,7 +2,7 @@
 // Claude Code keeps per git repository on this machine, one group per repository of the Project. Search by a word in
 // the name, the description or the text; a filter by type; each entry with its type, the Session that wrote it and
 // when, opened whole on a click; the index MEMORY.md against 200 lines and 25 000 characters with a warning near and
-// past the limit; the folder's path and Open in Finder.
+// past the limit; the folder's path and Show in Finder.
 //
 // A component of its own, with the Project as its only input: Settings → Claude memory shows it today
 // (src/renderer/settings/ClaudeMemorySection.tsx), and the Context tab of a Project panel can take it as it is (the
@@ -117,12 +117,12 @@ function Repo({ repo, entries, projectId, onSessionOpened }: { repo: ClaudeMemor
           {repo.dir}
         </span>
         <button type="button" className="w-action" disabled={!repo.exists} title={repo.exists ? undefined : 'The folder does not exist yet'} onClick={reveal}>
-          Open in {fileManager()}
+          Show in {fileManager()}
         </button>
       </div>
       {problem === undefined ? null : (
         <p role="alert" className="w-cmem__problem">
-          Not opened: {problem}
+          Not shown: {problem}
         </p>
       )}
       {!repo.exists ? (

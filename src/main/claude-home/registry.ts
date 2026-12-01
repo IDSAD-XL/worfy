@@ -49,20 +49,16 @@ function hash32(text: string): number {
 
 /**
  * The folder under projects/ where Claude Code keeps the transcripts of Sessions started in `cwd`, and the memory of
- * a repository rooted there. The path is encoded as written, with no Unicode normalisation, as Claude Code 2.1.332
- * does (its `eU`): a decomposed letter (NFD, as macOS file names may be) is two characters, a letter and a dash.
+ * a repository rooted there. The path is taken in NFC first: Claude Code 2.1.332 keeps every path it names a folder
+ * by in NFC (the start cwd is realpath, then NFC), so a decomposed letter (NFD, as macOS file names may be) is one
+ * dash, as a composed one.
  */
 export function projectDirName(cwd: string): string {
-  const name = cwd.replace(/[^a-zA-Z0-9]/g, '-')
+  const path = cwd.normalize('NFC')
+  const name = path.replace(/[^a-zA-Z0-9]/g, '-')
   if (name.length <= MAX_DIR_NAME) return name
-  return `${name.slice(0, MAX_DIR_NAME)}-${Math.abs(hash32(cwd)).toString(36)}`
+  return `${name.slice(0, MAX_DIR_NAME)}-${Math.abs(hash32(path)).toString(36)}`
 }
-
-/**
- * A root in each Unicode form a Session's cwd may carry: the root as worfy keeps it, composed (NFC) and decomposed
- * (NFD). Claude Code names a folder by the cwd as written, which need not be the form of the root.
- */
-const rootSpellings = (roots: readonly string[]): string[] => [...new Set(roots.flatMap((root) => [root, root.normalize('NFC'), root.normalize('NFD')]))]
 
 /**
  * How a folder under projects/ relates to the Project with these roots: `root` — named exactly
@@ -76,9 +72,8 @@ const rootSpellings = (roots: readonly string[]): string[] => [...new Set(roots.
 type DirMatch = 'root' | 'subfolder' | 'none'
 
 function dirMatch(dirName: string, roots: readonly string[]): DirMatch {
-  const spelled = rootSpellings(roots)
-  if (spelled.some((path) => projectDirName(path) === dirName)) return 'root'
-  if (spelled.some((path) => dirName.startsWith(`${projectDirName(path)}-`))) return 'subfolder'
+  if (roots.some((path) => projectDirName(path) === dirName)) return 'root'
+  if (roots.some((path) => dirName.startsWith(`${projectDirName(path)}-`))) return 'subfolder'
   return 'none'
 }
 
