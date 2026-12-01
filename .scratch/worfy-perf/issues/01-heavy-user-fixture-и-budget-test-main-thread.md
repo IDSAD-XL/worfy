@@ -1,7 +1,8 @@
 # 01 — Heavy-user fixture и budget test main thread в CI: генератор, сценарии, замер шума CI, известные нарушения
 
 Type: task
-Status: open
+Status: claimed 2026-12-01T16:09Z
+Branch: worfy-perf/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 1; «Решения владельца», Q1 (часть 1) и Q2; «Решено Orchestrator-ом»
 («Как мерить блок main thread», «Шум CI решает замер», «Список известных нарушений»); «Решения по реализации»
@@ -95,3 +96,54 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
       сама, без watch.
 - [ ] Test проверяет, что в репозиторий fixture-Project-а и в папку Claude test-а ничего не записано.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Где лежит.** Генератор и измеритель — `test/contract/perf/heavy-user.ts` и `test/contract/perf/budget.ts`, а не
+  `test/perf/*.ts`, как в «Где в коде»: `tsconfig.test.node.json` (composite, verification path, не в следе Ticket-а)
+  включает только `test/unit` и `test/contract`, typecheck на `test/perf/*.ts` красный (TS6307). Так же лежит
+  `test/contract/scratch-gen.ts`. Файлы известных нарушений — в `test/perf/known/`, как в spec: они грузятся во время
+  прогона (`readKnown`), список tsconfig им не нужен.
+- **Fixture.** `writeHeavyUser(root, { seed, scale })`: transcript Session 142 MiB (основа — `writeBigTranscript`,
+  потом 1700 вызовов `Agent` с результатами и task-notification), 1700 пар `agent-<id>.jsonl` + `.meta.json`
+  (5 идущих), `sessions/<pid>.json`, 30 Project-ов по 4 transcript-а, Workflow folder из `generateScratch`
+  (10 Epic-ов, 500 Ticket-ов), ветки Ticket-ов в работе, `HANDOFF.md` и 40 ADR. Запись полного fixture — около 1,5 s.
+  `startStreaming` дописывает запись в transcript Session и в 5 файлов идущих Subagent-ов каждые 100 ms.
+- **Измеритель.** `perf_hooks.monitorEventLoopDelay` с разрешением 10 ms. Под Node из Electron гистограмма пишет весь
+  интервал тика вместе с разрешением (пустой цикл — 10–11 ms), поэтому из каждого значения вычитается 10 ms. Блок 300 ms
+  измеритель видит как 290–300 ms (test «the meter»). «Test-часы» из «Test-ы» сделаны так: длину блока задаёт сам
+  test своим busy-wait по `performance.now()`. Fake timers не годятся: таймер гистограммы нативный, fake timers им не
+  управляют.
+- **Отдельный project vitest `budget`** (`vitest.config.ts`, `sequence.groupOrder: 1`): идёт после всех остальных
+  project-ов прогона. Замер: рядом с одним другим файлом (`test-timeout-scale.test.ts`) блоки выросли в 1,5–2 раза,
+  2 сценария стали красными (subagents и limits; machine speed 17 ms против 10,8). `ci.yml` не правился.
+- **Где идут сценарии.** На Linux в CI (`CI=true`) и под `pnpm test:perf` на любой машине. Обычный `pnpm test` на Mac и
+  на ПК их пропускает: общая машина с агентами меряет их работу, а не worfy. Test измерителя, вердикта, ratchet-а и
+  проверка файлов `known/` идут везде.
+- **Шум CI решает код.** Test «measures the CI noise» 5 раз гоняет пустой сценарий (600 ms) и печатает строку
+  `[perf] noise: empty p99 a, b, c, d, e ms → …`. Если p99 > 25 ms хотя бы в одном прогоне, этот прогон проверяет
+  только 200 ms, иначе 50 ms и 200 ms. `pnpm test:perf` проверяет 50 ms всегда. Числа CI я не видел.
+  **Orchestrator:** из лога первого CI run-а на head PR (job `linux-tests`, shard с project-ом `budget`) перенести
+  сюда строку `[perf] noise` и строку `[perf] summary`: это решение «CI проверяет 50 ms и 200 ms» или «CI проверяет
+  200 ms, 50 ms — локально» и baseline Linux.
+- **Ratchet и скорость машины.** Файл `known/` хранит максимум, p99 и `speedMs` — время эталонной синхронной работы
+  (`machineSpeedMs`: разбор и печать 20 000 записей transcript-а) на машине замера. Сохранённые числа умножаются на
+  отношение скоростей этой машины и машины замера. Скорость меряется до и после каждого сценария, берётся медленная.
+  Без этого числа Mac-а были бы «ростом» на каждом более медленном runner-е. Красный — рост больше 20 % или 20 ms (что
+  больше). Падение больше чем на тот же запас — сообщение; сценарий в budget-е — сообщение «file … can be deleted».
+  Упавший сценарий печатает `[perf] to record as known: {…}` — готовые числа для файла.
+- **Baseline на сегодняшнем коде** (`main` 998149fe1, Mac, 2026-12-01; p99 / максимум, ms; наибольшее из трёх
+  прогонов при speed 10,2–11,2 ms): subagents 71,7 / 128,9; binding-signals 29,9 / 67,8; registry-sessions 2,7 / 3,5;
+  flight-recorder 33,6 / 150,2; tickets-and-stages 12,5 / 13; auto-archive 2,6 / 4,4; limits 213,1 / 252,7;
+  docs-watch 2,9 / 2,9; all-at-once 214,1 / 228. Пустой сценарий: p99 2–2,4.
+- **Файлы `test/perf/known/`:** `04-subagents.ts` (p99 > 50), `09-limits.ts` (блок > 200, p99 > 50),
+  `10-flight-recorder.ts`, `05-all-at-once.ts` (блок > 200, p99 > 50). Flight Recorder на Mac в budget-е (150 из
+  200 ms), но на машине в 1,4 раза медленнее уже нет; файл держит CI зелёным до Ticket-а 10 и печатает на Mac «can be
+  deleted». Всё сразу отдано Ticket-у 05: он последний из кодовых (Wave 4).
+- **Порядок источников не тот, что в карте нагрузки.** Блоков по 6 s fixture не даёт: limits — 250 ms. В fixture
+  в окне недели около 1700 ответов агентов, а у владельца больше; основная масса transcript-а
+  (`big-transcript.ts`) датирована 2026-10-01 и без `usage`. Самые тяжёлые сценарии на fixture: limits, subagents,
+  flight-recorder.
+- **Проверено:** `pnpm test:perf` exit 0 (21 test, 28 s, при load average около 17); unit test генератора и обычный
+  прогон файла budget-а — exit 0. Mutation: запись файла в Project fixture в сценарии делает test ADR 0005 красным
+  (`repos/project-03/mutant.txt`).

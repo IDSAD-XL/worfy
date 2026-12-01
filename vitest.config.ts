@@ -17,6 +17,8 @@ import { ms } from './test/time-scale'
 // 5.0.3's --exclude does not reach the projects below, which extend this config. Unset elsewhere.
 const ciExclude = (process.env.WORFY_TEST_EXCLUDE ?? '').split(/\s+/).filter(Boolean)
 const exclude = [...configDefaults.exclude, '.claude/worktrees/**', 'out/**', 'test/e2e/**', 'test/acceptance/**', ...ciExclude]
+// The main-thread budget test runs in a project of its own, after the others (see the `budget` project).
+const MAIN_THREAD_BUDGET = 'test/contract/main-thread-budget.test.ts'
 
 // What a killed test run leaves behind — probe files of an older version in src/, and the folders
 // of a run in the system temporary folder — is removed before each run (test/stale-leftovers.ts).
@@ -80,6 +82,7 @@ export default defineConfig({
           name: 'contract',
           environment: 'node',
           include: ['test/contract/**/*.test.ts'],
+          exclude: [...exclude, MAIN_THREAD_BUDGET],
           // Contract tests start real processes (bash, git, node, the Harness scripts). Alone one
           // takes about a second; in a full run on a loaded Mac they reach 4–5 s, past vitest's
           // 5 s default, and fail on time alone. A test that really hangs still fails at 15 s times the multiplier.
@@ -100,6 +103,23 @@ export default defineConfig({
           // removed at its end. On Windows one Git Bash runs for the whole run, so /tmp of every Git
           // Bash a test starts is the system temp folder (test/global-setup-git-bash.ts).
           globalSetup: ['test/global-setup-contract.ts', 'test/global-setup-git-bash.ts'],
+          setupFiles: ['test/setup-contract.ts'],
+        },
+      },
+      {
+        // The main-thread budget test (worfy-perf ticket 01) measures how long main's services hold the
+        // event loop; any other test file running beside it on the same CPUs adds its own blocks.
+        // Run alone in one process it is green; beside test-timeout-scale.test.ts alone its blocks
+        // grew 1.5-2 times and two scenarios went red. So it is a project of its own whose group runs
+        // after every other project of the run has finished (sequence.groupOrder), on a CI shard too.
+        extends: true,
+        test: {
+          name: 'budget',
+          environment: 'node',
+          include: [MAIN_THREAD_BUDGET],
+          testTimeout: ms(15_000),
+          sequence: { groupOrder: 1 },
+          globalSetup: ['test/global-setup-contract.ts'],
           setupFiles: ['test/setup-contract.ts'],
         },
       },
