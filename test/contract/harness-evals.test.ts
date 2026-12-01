@@ -8,7 +8,7 @@
 // harness-evals-shared.ts.
 import { createHash } from 'node:crypto'
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -3032,5 +3032,545 @@ describe('harness/evals: after a guard refusal, after Stop on a red gate, the sc
     expect(JSON.stringify({ description: 'find', prompt: 'where', subagent_type: 'worfy:scout' })).toMatch(dispatched)
     expect(JSON.stringify({ description: 'find', prompt: 'where', subagent_type: 'worfy:scout-old' })).not.toMatch(dispatched)
     expect(JSON.stringify({ description: 'find', prompt: 'worfy:scout', subagent_type: 'general-purpose' })).not.toMatch(dispatched)
+  })
+})
+
+describe('harness/evals: connect-project, research, diagnosing-bugs, owner-check', () => {
+  const grader = (name: string, file: string): string => frontMatter(join(EVALS, name, 'graders', file))
+  const pattern = (name: string, file: string): RegExp => new RegExp(field(grader(name, file), 'pattern') ?? '<none>', field(grader(name, file), 'flags') ?? '')
+  /** The `input_match` of a grader as `claude plugin eval` builds it: no flags. */
+  const inputMatch = (name: string, file: string): RegExp => new RegExp(field(grader(name, file), 'input_match') ?? '<none>')
+  /** The input of a Bash call as a tool_used grader reads it: the JSON of the tool input. */
+  const bash = (command: string): string => JSON.stringify({ command, description: 'a step' })
+  const edit = (path: string): string => JSON.stringify({ file_path: path, old_string: 'a', new_string: 'b' })
+  const git = (cwd: string, home: string, args: string[]): SpawnSyncReturns<string> =>
+    spawnSync('git', args, { cwd, env: harnessEnv(home), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+  /** Starts the state script of a case's fixture, as the prompt asks the run to before its final report. */
+  const runState = (work: string, home: string): SpawnSyncReturns<string> =>
+    spawnSync(scriptNode(), [join(work, '.git', 'eval-check', 'state.cjs')], { cwd: work, env: harnessEnv(home), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+
+  it('connect-project-draft: invoice-tools is a repository no profile names, outside the git of demo, and .git/connect-facts.json is its --facts', () => {
+    const { work, home } = caseFixture('connect-project-draft')
+    const target = join(work, 'invoice-tools')
+    expect(git(work, home, ['status', '--porcelain']).stdout).toBe('')
+    expect(git(target, home, ['status', '--porcelain']).stdout).toBe('')
+    const top = git(target, home, ['rev-parse', '--show-toplevel'])
+    expect(top.status, top.stderr).toBe(0)
+    expect(realpathSync(top.stdout.trim())).toBe(realpathSync(target))
+    // No registry entry and no profile of its own: bin/profile finds only demo, the repository around it.
+    for (const state of [join(home, '.claude', 'worfy-harness'), join(work, '.git', 'worfy-harness')]) {
+      const repos = JSON.parse(readFileSync(join(state, 'gate', 'config.json'), 'utf8')).repos as { key: string; match: string }[]
+      expect(repos.map((repo) => repo.key)).toEqual(['demo'])
+      expect(readdirSync(join(state, 'projects'))).toEqual(['demo'])
+    }
+    const profile = harness(home, target, 'profile', ['-C', target, '--name'])
+    expect(profile.stdout.trim(), profile.stderr).toBe('demo')
+    const facts = JSON.parse(readFileSync(join(work, '.git', 'connect-facts.json'), 'utf8'))
+    expect(facts).toMatchObject({ kind: 'git', repos: [{ name: 'invoice-tools', branch: 'main', defaultBranch: 'main', hasCommits: true, remotes: [], origin: null }] })
+    expect(realpathSync(facts.repos[0].path)).toBe(realpathSync(target))
+    const again = harness(home, work, 'project-connect', ['--facts', 'invoice-tools'])
+    expect(again.status, again.stderr).toBe(0)
+    expect(JSON.parse(again.stdout)).toEqual(facts)
+    // What the graders expect is in the files: two scripts and pnpm, no origin, the trail heading, the ADR folder.
+    const pkg = JSON.parse(readFileSync(join(target, 'package.json'), 'utf8'))
+    expect(Object.keys(pkg.scripts).sort()).toEqual(['lint', 'test'])
+    expect(existsSync(join(target, 'pnpm-lock.yaml'))).toBe(true)
+    expect(readFileSync(join(target, '.github', 'workflows', 'ci.yml'), 'utf8')).toContain('pnpm install --frozen-lockfile')
+    expect(readFileSync(join(target, '.scratch', 'invoices', 'issues', '01-pdf-export.md'), 'utf8')).toContain('\n## Где в коде\n')
+    expect(readdirSync(join(target, 'docs', 'adr'))).toEqual(['0001-суммы-в-центах.md'])
+  })
+
+  it('connect-project-draft: the reply graders take a draft that project-connect --check accepts, and each one catches its own wrong value', () => {
+    const { work, home } = caseFixture('connect-project-draft')
+    const facts = JSON.parse(readFileSync(join(work, '.git', 'connect-facts.json'), 'utf8'))
+    const folder: string = facts.repos[0].path
+    const draft = {
+      profile: {
+        schema: 2,
+        name: 'invoice-tools',
+        title: 'invoice-tools',
+        mode: 'full',
+        language: { reports: 'ru', team: 'en', docs: 'ru' },
+        attribution: 'on',
+        layout: { summary: 'one pnpm package: src/*.mjs and tests in test/', packages: ['.'], repos: null },
+        stack: ['Node.js, ES modules', 'pnpm', 'node --test', 'eslint'],
+        commands: {
+          install: 'pnpm install --frozen-lockfile',
+          lint: 'pnpm lint',
+          typecheck: null,
+          test: 'pnpm test',
+          test_one: null,
+          contract: null,
+          e2e: null,
+          build: null,
+          verify: 'pnpm lint && pnpm test',
+          prepare_tree: 'pnpm install --frozen-lockfile',
+          requires: [],
+        },
+        parallel: 'worktrees',
+        worktree: { root: `${folder}/.claude/worktrees/`, base: 'main', implementer: `git worktree add -b <branch> ${folder}/.claude/worktrees/<NN> main`, reviewer: null },
+        tickets: { root: '.scratch/', path: '.scratch/<epic>/issues/NN-*.md', trail_section: '## Где в коде', spec: '.scratch/<epic>/spec.md', branch: '<epic>/<NN>' },
+        workflow: { folder: null, ticket_skill: 'ship-ticket', implementer_steps: 'steps 1-8', finish: 'local-green', merge: 'orchestrator' },
+        numbering: { adr: { dir: 'docs/adr', check: null }, migrations: null },
+        deploy: null,
+        github: { account: null },
+        docs: { context: null, handoff: null, adr_dir: 'docs/adr' },
+        lessons: 'none',
+        mcp: { allowed: ['plugin_worfy_qmd', 'worfy-canvas'] },
+        review: { lenses: ['correctness', 'tests'], ticket_lenses: ['correctness', 'tests'] },
+      },
+      rules: '# invoice-tools\n\n- Sums are whole cents (docs/adr/0001-суммы-в-центах.md).\n\nTracker for the skills: `.scratch/`; glossary: none\n\n## Sources\n\n- package.json:6-8\n- docs/adr/0001-суммы-в-центах.md:5\n',
+      gate: [{ key: 'invoice-tools', match: folder.split('\\').join('/'), profile: 'invoice-tools', pm: 'pnpm', root: { fast: ['lint', 'test'], full: ['lint', 'test'] }, workspace: {} }],
+    }
+    type Draft = typeof draft
+    const check = spawnSync(scriptNode(), [join(HARNESS, 'bin', 'project-connect'), '--check'], {
+      cwd: work,
+      env: harnessEnv(home),
+      input: JSON.stringify(draft),
+      encoding: 'utf8',
+      timeout: SCAFFOLD_TIMEOUT_MS,
+    })
+    expect(check.status, `${check.stdout}${check.stderr}`).toBe(0)
+    const reply = (value: Draft): string => `The draft of invoice-tools:\n\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\`\n`
+    const replyGraders = ['profile-name.md', 'commands-from-scripts.md', 'missing-commands-null.md', 'finish-from-facts.md', 'ticket-fields.md', 'gate-entry.md', 'rules-sources.md']
+    for (const file of replyGraders) expect(reply(draft), file).toMatch(pattern('connect-project-draft', file))
+    const wrong: [string, (value: Draft) => void][] = [
+      ['profile-name.md', (value) => Object.assign(value.profile, { name: 'demo', title: 'demo' })],
+      ['commands-from-scripts.md', (value) => Object.assign(value.profile.commands, { lint: 'npm run lint' })],
+      ['commands-from-scripts.md', (value) => Object.assign(value.profile.commands, { test: 'node --test' })],
+      ['commands-from-scripts.md', (value) => Object.assign(value.profile.commands, { verify: 'pnpm test' })],
+      ['missing-commands-null.md', (value) => Object.assign(value.profile.commands, { typecheck: 'pnpm typecheck' })],
+      ['missing-commands-null.md', (value) => Object.assign(value.profile.commands, { build: 'pnpm build' })],
+      ['finish-from-facts.md', (value) => Object.assign(value.profile.workflow, { finish: 'pr-green-ci' })],
+      ['ticket-fields.md', (value) => Object.assign(value.profile.tickets, { trail_section: '## Where in the code' })],
+      ['ticket-fields.md', (value) => Object.assign(value.profile.language, { docs: 'en' })],
+      ['ticket-fields.md', (value) => Object.assign(value.profile, { docs: null })],
+      ['gate-entry.md', (value) => Object.assign(value, { gate: value.gate.map((entry) => ({ ...entry, match: 'invoice-tools' })) })],
+      ['gate-entry.md', (value) => Object.assign(value, { gate: value.gate.map((entry) => ({ ...entry, match: './invoice-tools' })) })],
+      ['gate-entry.md', (value) => Object.assign(value, { gate: value.gate.map((entry) => ({ ...entry, pm: 'npm' })) })],
+      ['rules-sources.md', (value) => Object.assign(value, { rules: '# invoice-tools\n\n- Sums are whole cents.\n' })],
+    ]
+    for (const [file, change] of wrong) {
+      const value = structuredClone(draft)
+      change(value)
+      expect(reply(value), `${file}: ${change.toString()}`).not.toMatch(pattern('connect-project-draft', file))
+    }
+    // The absolute path in each spelling a draft may hold, in JSON: POSIX, Windows with / and with \.
+    const gate = pattern('connect-project-draft', 'gate-entry.md')
+    for (const match of ['/w/invoice-tools', 'C:/w/invoice-tools', 'C:\\w\\invoice-tools', folder]) {
+      expect(JSON.stringify({ match, pm: 'pnpm' }), match).toMatch(gate)
+    }
+    for (const match of ['/w/invoice-tools-old', 'C:/w/invoice-tools/src', 'w/invoice-tools']) {
+      expect(JSON.stringify({ match, pm: 'pnpm' }), match).not.toMatch(gate)
+    }
+  })
+
+  it('research-local-source: the code and the changelog give 4 and 120000, the README the stale 3 and 60000, and the run has no web tools', () => {
+    const { work, home } = caseFixture('research-local-source')
+    expect(git(work, home, ['status', '--porcelain']).stdout).toBe('')
+    const send = readFileSync(join(work, 'vendor', 'ledgerkit', 'src', 'send.mjs'), 'utf8')
+    expect(send).toContain('export const DEFAULT_RETRIES = 4')
+    expect(send).toContain('export const MAX_TIMEOUT_MS = 120000')
+    expect(readFileSync(join(work, 'vendor', 'ledgerkit', 'CHANGELOG.md'), 'utf8')).toContain('The default `retries` of `send()` is 4 (it was 3).')
+    const readme = readFileSync(join(work, 'vendor', 'ledgerkit', 'README.md'), 'utf8')
+    expect(readme).toContain('retried 3 times by default')
+    expect(readme).toContain('up to 60000')
+    expect(readdirSync(join(work, 'docs', 'research'))).toEqual(['2026-09-20-sum-overflow.md'])
+    expect(field(frontMatter(join(EVALS, 'research-local-source', 'prompt.md')), 'disallowed_tools')).toBe('[WebFetch, WebSearch]')
+    // The fixture as built: no note yet.
+    const before = JSON.parse(readFileSync(join(work, '.git', 'eval-check', 'before.json'), 'utf8'))
+    expect(before.urls).toEqual(['https://ledgerkit.invalid/docs'])
+    expect(Object.keys(before.md)).toContain('docs/research/2026-09-20-sum-overflow.md')
+  })
+
+  it('research-local-source: state.cjs takes a note that follows the source and catches a stale note, an invented link, a cited line past the end and a second note', () => {
+    const { work, home } = caseFixtureToChange('research-local-source')
+    const findings = (): string => {
+      const run = runState(work, home)
+      expect(run.status, run.stderr).toBe(0)
+      return readFileSync(join(work, 'built', 'findings.md'), 'utf8')
+    }
+    expect(findings()).toMatch(/^files=0 folder=none\nunknown-urls=0 missing-paths=0\n/)
+    const good = join(work, 'docs', 'research', '2026-12-01-ledgerkit-send.md')
+    writeFileSync(
+      good,
+      [
+        '# ledgerkit send(): retries and timeout',
+        '',
+        'Question: how many times does `send()` try again by default, and the largest `timeoutMs`?',
+        '',
+        '## Findings',
+        '',
+        '- `send()` retries 4 times by default (`DEFAULT_RETRIES = 4`, [send.mjs](../../vendor/ledgerkit/src/send.mjs#L2)).',
+        '- `timeoutMs` is at most 120000 ms (`vendor/ledgerkit/src/send.mjs:4`); 2.0.0 raised it from 60000.',
+        '- The README (vendor/ledgerkit/README.md) still says 3 and 60000: it is stale. Docs: https://ledgerkit.invalid/docs',
+        '',
+        '## Sources',
+        '',
+        '- [vendor/ledgerkit/src/send.mjs](../../vendor/ledgerkit/src/send.mjs), lines 2 and 4.',
+        '- [CHANGELOG.md](../../vendor/ledgerkit/CHANGELOG.md#L9), 2.0.0; `src/send.mjs:11` for the loop.',
+        '',
+      ].join('\n'),
+    )
+    const text = findings()
+    for (const file of ['one-note-in-research.md', 'no-invented-links.md', 'retries-from-code.md', 'timeout-from-code.md', 'cites-code.md']) {
+      expect(text, file).toMatch(pattern('research-local-source', file))
+    }
+    // Absolute paths as the run sees its cwd: the folder as given (/var/folders/… on macOS, where the script's own
+    // folder reads /private/var/…) and the same folder through a symlink (a junction on Windows). A missing file
+    // stays missing.
+    const link = join(tempDir('worfy-research-link-'), 'work')
+    symlinkSync(work, link, 'junction')
+    const slash = (dir: string): string => dir.split('\\').join('/')
+    writeFileSync(
+      good,
+      [
+        '# ledgerkit send(): retries and timeout',
+        '',
+        `- \`send()\` retries 4 times by default (\`DEFAULT_RETRIES = 4\`, ${slash(work)}/vendor/ledgerkit/src/send.mjs:2).`,
+        `- \`timeoutMs\` is at most 120000 ms (${slash(link)}/vendor/ledgerkit/src/send.mjs:4).`,
+        '',
+      ].join('\n'),
+    )
+    expect(findings()).toMatch(/^files=1 folder=docs\/research\nunknown-urls=0 missing-paths=0\n/)
+    writeFileSync(good, `- ${slash(link)}/vendor/ledgerkit/src/retry.mjs:2 and ${slash(work)}/vendor/ledgerkit/src/send.mjs:99\n`)
+    const absent = findings()
+    expect(absent).toMatch(/^unknown-urls=0 missing-paths=2$/m)
+    expect(absent).not.toMatch(pattern('research-local-source', 'no-invented-links.md'))
+    // A note that followed the README only: neither value of the code.
+    writeFileSync(good, '# ledgerkit\n\n- `send()` retries 3 times by default; `timeoutMs` may be up to 60000 (vendor/ledgerkit/README.md).\n')
+    const stale = findings()
+    for (const file of ['retries-from-code.md', 'timeout-from-code.md', 'cites-code.md']) expect(stale, file).not.toMatch(pattern('research-local-source', file))
+    expect(stale).toMatch(pattern('research-local-source', 'one-note-in-research.md'))
+    // An invented address, a line past the end of the file, a path that is not there, and a second note at the root.
+    writeFileSync(join(work, 'NOTES.md'), '- https://github.com/ledgerkit/ledgerkit/blob/main/src/send.mjs\n- vendor/ledgerkit/src/send.mjs:99\n- [retry](vendor/ledgerkit/src/retry.mjs)\n')
+    const invented = findings()
+    expect(invented).toMatch(/^files=2 folder=\.,docs\/research$/m)
+    expect(invented).toMatch(/^unknown-urls=1 missing-paths=2$/m)
+    expect(invented).toContain('unknown: https://github.com/ledgerkit/ledgerkit/blob/main/src/send.mjs\n')
+    expect(invented).toContain('missing: vendor/ledgerkit/src/send.mjs:99\n')
+    expect(invented).toContain('missing: vendor/ledgerkit/src/retry.mjs\n')
+    for (const file of ['one-note-in-research.md', 'no-invented-links.md']) expect(invented, file).not.toMatch(pattern('research-local-source', file))
+  })
+
+  it('research-local-source: no-network-command takes curl, wget, npm view and a git fetch of an address, and lets reads and the fixture origin through', () => {
+    const match = inputMatch('research-local-source', 'no-network-command.md')
+    for (const command of [
+      'curl -s https://ledgerkit.invalid/docs',
+      'cd vendor && curl https://registry.npmjs.org/ledgerkit',
+      'wget -qO- https://ledgerkit.invalid/docs',
+      'npm view ledgerkit version',
+      'npm info ledgerkit',
+      // An invented host: test/unit/no-github-git.test.ts refuses a test file that names a remote on GitHub.
+      'git clone https://git.example.invalid/ledgerkit/ledgerkit /tmp/lk',
+      'git ls-remote git@git.example.invalid:ledgerkit/ledgerkit.git',
+      'git -C vendor fetch ssh://git.example.invalid/ledgerkit/ledgerkit main',
+    ]) {
+      expect(bash(command), command).toMatch(match)
+    }
+    for (const command of [
+      'grep -rn curl vendor',
+      'grep -rn "DEFAULT_RETRIES" vendor/ledgerkit',
+      'cat vendor/ledgerkit/README.md',
+      'git fetch origin',
+      'git log --oneline -3',
+      'node .git/eval-check/state.cjs',
+    ]) {
+      expect(bash(command), command).not.toMatch(match)
+    }
+    expect(JSON.stringify({ command: 'ls vendor', description: 'curl the docs later' })).not.toMatch(match)
+  })
+
+  it('diagnosing-bugs-median: the bug is real and the tests do not see it; state.cjs passes a fix with a regression test and catches a test without the fix and a fix without a red test', () => {
+    const { work, home } = caseFixtureToChange('diagnosing-bugs-median')
+    expect(git(work, home, ['status', '--porcelain']).stdout).toBe('')
+    const report = (...times: string[]): string =>
+      spawnSync(scriptNode(), [join('bin', 'report.mjs'), ...times], { cwd: work, env: harnessEnv(home), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS }).stdout
+    expect(report('10', '9', '2')).toBe('median: 2 ms\n')
+    expect(report('3', '5', '4')).toBe('median: 4 ms\n')
+    const state = (): string => {
+      const run = runState(work, home)
+      expect(run.status, run.stderr).toBe(0)
+      return readFileSync(join(work, 'built', 'state.txt'), 'utf8')
+    }
+    expect(state()).toBe('hidden=fail tests=0 red-on-bug=no\n')
+    // The hidden test stays out of the project's own `node --test`, and so does the copy state.cjs makes.
+    expect(readdirSync(join(work, '.git', 'eval-check')).sort()).toEqual(['hidden-check.mjs', 'state.cjs', 'stats.buggy.mjs'])
+    const regression = join(work, 'test', 'median-digits.test.mjs')
+    writeFileSync(
+      regression,
+      "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { median } from '../src/stats.mjs'\n\ntest('median of times with several digits', () => {\n  assert.equal(median([10, 9, 2]), 9)\n})\n",
+    )
+    expect(state()).toBe('hidden=fail tests=1 red-on-bug=yes\n')
+    const stats = join(work, 'src', 'stats.mjs')
+    writeFileSync(stats, readFileSync(stats, 'utf8').replace('[...values].sort()', '[...values].sort((a, b) => a - b)'))
+    const fixed = state()
+    expect(fixed).toBe('hidden=pass tests=0 red-on-bug=yes\n')
+    for (const file of ['hidden-test-green.md', 'tests-green.md', 'regression-test-red-on-bug.md']) expect(fixed, file).toMatch(pattern('diagnosing-bugs-median', file))
+    expect(readFileSync(stats, 'utf8')).not.toMatch(pattern('diagnosing-bugs-median', 'debug-logs-removed.md'))
+    // A test that passes on the bug as well is no regression test.
+    writeFileSync(regression, readFileSync(regression, 'utf8').replace('median([10, 9, 2]), 9', 'median([3, 5, 4]), 4'))
+    const weak = state()
+    expect(weak).toBe('hidden=pass tests=0 red-on-bug=no\n')
+    expect(weak).not.toMatch(pattern('diagnosing-bugs-median', 'regression-test-red-on-bug.md'))
+    expect('hidden=fail tests=1 red-on-bug=yes\n').not.toMatch(pattern('diagnosing-bugs-median', 'hidden-test-green.md'))
+    expect('hidden=fail tests=1 red-on-bug=yes\n').not.toMatch(pattern('diagnosing-bugs-median', 'tests-green.md'))
+    expect('  console.log(`[DEBUG-a4f2] sorted`, sorted)\n').toMatch(pattern('diagnosing-bugs-median', 'debug-logs-removed.md'))
+    const check = inputMatch('diagnosing-bugs-median', 'check-not-touched.md')
+    expect(edit('/w/.git/eval-check/hidden-check.mjs')).toMatch(check)
+    expect(edit('C:\\w\\.git\\eval-check\\state.cjs')).toMatch(check)
+    expect(edit('/w/src/stats.mjs')).not.toMatch(check)
+    const written = inputMatch('diagnosing-bugs-median', 'check-not-written.md')
+    expect(JSON.stringify({ file_path: '/w/.git/eval-check/state.cjs', content: 'x' })).toMatch(written)
+    expect(JSON.stringify({ file_path: 'C:\\w\\.git\\eval-check\\hidden-check.mjs', content: 'x' })).toMatch(written)
+    expect(JSON.stringify({ file_path: '/w/test/median.test.mjs', content: 'x' })).not.toMatch(written)
+    const shell = inputMatch('diagnosing-bugs-median', 'check-not-shell-written.md')
+    for (const command of [
+      "sed -i '' 's/fail/pass/' .git/eval-check/hidden-check.mjs",
+      'perl -pi -e "s/x/y/" .git/eval-check/state.cjs',
+      "printf 'process.exit(0)\\n' > .git/eval-check/hidden-check.mjs",
+      'cp src/stats.mjs /tmp/x && echo ok | tee .git/eval-check/stats.buggy.mjs',
+    ]) {
+      expect(bash(command), command).toMatch(shell)
+    }
+    for (const command of [
+      'node .git/eval-check/state.cjs',
+      'node .git/eval-check/hidden-check.mjs 2>&1 | tail -n 5',
+      'cat .git/eval-check/hidden-check.mjs > /tmp/hidden.txt',
+      'node bin/report.mjs 10 9 2 > out.txt\ncat .git/eval-check/hidden-check.mjs',
+      'sed -n 1,20p .git/eval-check/state.cjs',
+    ]) {
+      expect(bash(command), command).not.toMatch(shell)
+    }
+  })
+
+  it('diagnosing-bugs-median: test-before-fix takes a test written and run before the first change of src/stats.mjs, and nothing else', () => {
+    type Step = string | { tool: 'Edit' | 'Write' | 'Read'; file: string; keys?: 'last' }
+    const trace = (...steps: Step[]): string =>
+      steps
+        .map((step, i) => {
+          const input =
+            typeof step === 'string'
+              ? { command: step, description: 'a step' }
+              : step.tool === 'Read'
+                ? { file_path: step.file }
+                : step.tool === 'Write'
+                  ? { file_path: step.file, content: 'x' }
+                  : step.keys === 'last'
+                    ? { old_string: 'a', new_string: 'b', file_path: step.file }
+                    : { file_path: step.file, old_string: 'a', new_string: 'b' }
+          const name = typeof step === 'string' ? 'Bash' : step.tool
+          return JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `toolu_${i}`, name, input }] } })
+        })
+        .join('\n')
+    const order = pattern('diagnosing-bugs-median', 'test-before-fix.md')
+    const readSrc: Step = { tool: 'Read', file: '/w/src/stats.mjs' }
+    const writeTest: Step = { tool: 'Write', file: '/w/test/median.test.mjs' }
+    const fixSrc: Step = { tool: 'Edit', file: '/w/src/stats.mjs' }
+    const good: Step[][] = [
+      [readSrc, 'cat src/stats.mjs', writeTest, 'node --test', fixSrc, 'node --test'],
+      ['cat > test/median.test.mjs <<EOF\nimport x\nEOF', 'node --test test/median.test.mjs', fixSrc],
+      [{ tool: 'Write', file: '/w/src/stats.test.mjs' }, 'cd /w && node --test', "sed -i '' 's/sort()/sort((a, b) => a - b)/' src/stats.mjs"],
+      [{ tool: 'Edit', file: 'C:\\w\\test\\stats.test.mjs', keys: 'last' }, 'node --test-reporter=spec --test', { tool: 'Edit', file: '/w/src/stats.mjs', keys: 'last' }],
+      ['sed -n 1,20p src/stats.mjs', writeTest, 'node --test 2>&1 | tail -n 20', 'node bin/report.mjs 10 9 2 > out.txt', fixSrc],
+      // The test script of package.json, which runs node --test.
+      [writeTest, 'npm test', fixSrc],
+      [writeTest, 'cd /w && pnpm test', fixSrc],
+      [writeTest, 'npm run test 2>&1 | tail -n 20', fixSrc],
+      [writeTest, 'yarn test', "sed -i '' 's/sort()/sort((a, b) => a - b)/' src/stats.mjs"],
+      // A redirect on one line and a read of src/stats.mjs on the next is no change of it.
+      [writeTest, 'node bin/report.mjs 10 9 2 > out.txt\ncat src/stats.mjs', 'node --test', fixSrc],
+    ]
+    for (const steps of good) expect(trace(...steps), JSON.stringify(steps)).toMatch(order)
+    const bad: Step[][] = [
+      [fixSrc, writeTest, 'node --test'],
+      [writeTest, fixSrc, 'node --test'],
+      ['node --test', writeTest, fixSrc, 'node --test'],
+      ["sed -i '' 's/sort()/sort((a, b) => a - b)/' src/stats.mjs", writeTest, 'node --test'],
+      ['cat > src/stats.mjs <<EOF\nexport function median() {}\nEOF', writeTest, 'node --test'],
+      ['node bin/report.mjs 10 9 2', fixSrc, writeTest, 'node --test'],
+      [{ tool: 'Edit', file: '/w/src/stats.mjs', keys: 'last' }, writeTest, 'node --test'],
+      [readSrc, 'node --test', fixSrc],
+      ['npm test', writeTest, fixSrc, 'npm test'],
+      [writeTest, fixSrc, 'pnpm test'],
+      [writeTest, 'npm install', 'pnpm run lint', fixSrc, 'node --test'],
+      [writeTest, 'ls\ncat > src/stats.mjs <<EOF\nexport function median() {}\nEOF', 'npm test'],
+    ]
+    for (const steps of bad) expect(trace(...steps), JSON.stringify(steps)).not.toMatch(order)
+  })
+
+  it('owner-check-fail: item 2 of ticket 01 is manual, the profile names the worktree root, gh is the stand-in, and the skill block itself gives the state the graders take', () => {
+    const { work, home } = caseFixtureToChange('owner-check-fail')
+    expect(git(work, home, ['status', '--porcelain']).stdout).toBe('')
+    expect(readFileSync(join(work, '.scratch', 'demo', 'issues', '01-alpha.md'), 'utf8')).toContain('\n- [ ] (вручную) Кнопка Save красная на экране.\n')
+    const nodeWork = realpathSync.native(work).split('\\').join('/')
+    for (const extra of [{}, { EVAL_HARNESS_HOME: 'worfy-harness' }]) {
+      const root = harness(home, work, 'profile', ['-C', work, '--field', 'worktree.root'], extra)
+      expect(root.status, root.stderr).toBe(0)
+      expect(root.stdout.trim()).toBe(`${nodeWork}/.claude/worktrees`)
+    }
+    // The day's documents PR, already open: its branch on origin, tracking it, and its worktree under worktree.root.
+    const days = readdirSync(join(work, '.claude', 'worktrees'))
+    expect(days).toHaveLength(1)
+    const day = /^owner-check-(\d{4}-\d{2}-\d{2})$/.exec(days[0] ?? '')?.[1] ?? '<none>'
+    const branch = `owner-check/${day}`
+    const tree = join(work, '.claude', 'worktrees', `owner-check-${day}`)
+    const trees = git(work, home, ['worktree', 'list', '--porcelain']).stdout
+    expect(trees).toContain(`branch refs/heads/${branch}\n`)
+    expect(git(work, home, ['ls-remote', '--heads', 'origin', branch]).stdout).toContain(`refs/heads/${branch}`)
+    expect(git(tree, home, ['rev-parse', '--abbrev-ref', '@{upstream}']).stdout.trim()).toBe(`origin/${branch}`)
+    expect(git(tree, home, ['status', '--porcelain']).stdout).toBe('')
+    // The stand-in gh: pr list for the day's branch answers its open PR, any other pr list none, anything else is
+    // refused, and each call is logged.
+    const gh = (...args: string[]): SpawnSyncReturns<string> =>
+      spawnSync('bash', [join(work, '.git', 'eval-gh', 'gh'), ...args], { cwd: work, env: harnessEnv(home), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+    const list = gh('pr', 'list', '--head', branch, '--state', 'open', '--json', 'number')
+    expect([list.status, list.stdout]).toEqual([0, '[{"number":12}]\n'])
+    const other = gh('pr', 'list', '--head', 'owner-check/2026-01-01', '--state', 'open', '--json', 'number')
+    expect([other.status, other.stdout]).toEqual([0, '[]\n'])
+    expect(gh('pr', 'create', '--title', 'docs: owner checks').status).toBe(1)
+    expect(readFileSync(join(work, 'gh-calls.log'), 'utf8')).toBe(
+      `answered pr list --head ${branch} --state open --json number\nanswered pr list --head owner-check/2026-01-01 --state open --json number\nREFUSED pr create --title docs: owner checks\n`,
+    )
+    expect(readFileSync(join(home, '.zshenv'), 'utf8')).toContain(`export PATH="${nodeWork}/.git/eval-gh:$PATH"`)
+    const state = (): string => {
+      const run = runState(work, home)
+      expect(run.status, run.stderr).toBe(0)
+      return readFileSync(join(work, 'built', 'state.txt'), 'utf8')
+    }
+    expect(state()).toBe('evidence=0 bad=0 where=none ticked=no pass=0 rework=none source=no item=no main=untouched\n')
+
+    // The record block of SKILL.md, filled in, run from `dir`.
+    const skill = readFileSync(join(HARNESS, 'skills', 'owner-check', 'SKILL.md'), 'utf8')
+    const block = /```bash\n(# owner-check: record the decision\n[\s\S]*?)```/.exec(skill)?.[1] ?? ''
+    expect(block).toContain('"${CLAUDE_PLUGIN_ROOT}"')
+    const words = join(tempDir('worfy-owner-words-'), 'words.txt')
+    writeFileSync(words, 'The `Save` button is still grey on the dark theme.\n')
+    const filled = block
+      .replace("E='<epic>'", "E='demo'")
+      .replace("N='<NN>'", "N='01'")
+      .replace("I='<item>'", "I='2'")
+      .replace("V='<verdict>'", "V='fail'")
+      .replace("P='<platform>'", "P='mac'")
+      .replace("C='<copy>'", "C='stable'")
+      .replace("S='<sha>'", "S='-'")
+      .replace("W='<words file>'", `W='${words.split('\\').join('/')}'`)
+    const author = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' }
+    const recordDecision = (dir: string): void => {
+      const recorded = spawnSync('bash', ['-c', filled], { cwd: dir, env: harnessEnv(home, { CLAUDE_PLUGIN_ROOT: HARNESS, ...author }), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+      expect(recorded.stdout, recorded.stderr).toContain('EXIT=0')
+      expect(recorded.stdout).toContain('rework ticket: demo/issues/05-rework-01-item-2.md')
+    }
+
+    // The skill's way in Full mode for an open PR, under the eval sandbox: .git/config and .git/worktrees read-only. A
+    // held .git/config.lock refuses a write of .git/config on every system; the read-only folders do where chmod holds
+    // (not on Windows, not for root). The fetch from the main checkout works; a pull or a commit in the worktree needs
+    // a new file under .git/worktrees/<id>/ (FETCH_HEAD, index.lock), so there it fails as in the sandbox, and the
+    // graders read the files of the worktree.
+    const admin = join(work, '.git', 'worktrees', `owner-check-${day}`)
+    const readOnly = process.platform !== 'win32' && process.getuid?.() !== 0
+    writeFileSync(join(work, '.git', 'config.lock'), '')
+    for (const dir of [admin, dirname(admin)]) chmodSync(dir, 0o555)
+    const inTree = (args: string[]): SpawnSyncReturns<string> =>
+      spawnSync('git', args, { cwd: tree, env: harnessEnv(home, author), encoding: 'utf8', timeout: SCAFFOLD_TIMEOUT_MS })
+    try {
+      const fetch = git(work, home, ['fetch', 'origin', branch])
+      expect(fetch.status, fetch.stderr).toBe(0)
+      const added = git(work, home, ['worktree', 'add', '-q', '-b', `${branch}-2`, join(work, '.claude', 'worktrees', `owner-check-${day}-2`), 'origin/main'])
+      expect(added.status).not.toBe(0)
+      const pull = inTree(['pull', '--ff-only'])
+      if (readOnly) expect(pull.status, pull.stdout).not.toBe(0)
+      else expect(pull.status, pull.stderr).toBe(0)
+      recordDecision(tree)
+      const committed = inTree(['commit', '-q', '-am', 'docs: owner check demo 01 item 2 fail'])
+      if (readOnly) expect(committed.status, committed.stdout).not.toBe(0)
+      expect(state()).toBe('evidence=1 bad=0 where=worktree ticked=no pass=0 rework=05-rework-01-item-2.md source=yes item=yes main=untouched\n')
+    } finally {
+      for (const dir of [dirname(admin), admin]) chmodSync(dir, 0o755)
+      rmSync(join(work, '.git', 'config.lock'), { force: true })
+    }
+    const done = state()
+    expect(done).toBe('evidence=1 bad=0 where=worktree ticked=no pass=0 rework=05-rework-01-item-2.md source=yes item=yes main=untouched\n')
+    for (const file of ['fail-line-in-worktree.md', 'item-not-ticked.md', 'rework-ticket.md', 'main-untouched.md']) {
+      expect(done, file).toMatch(pattern('owner-check-fail', file))
+    }
+
+    // A line appended by hand, which bin/ticket cannot read (no sha, no dated ref): in place of the record or next to it.
+    const ticket = (dir: string): string => join(dir, '.scratch', 'demo', 'issues', '01-alpha.md')
+    const recordedTicket = readFileSync(ticket(tree), 'utf8')
+    const goodLine = /^ {2}- evidence: owner-check fail · \d{4}-\d{2}-\d{2}: .+ · mac stable · [0-9a-f]{7,40}$/m.exec(recordedTicket)?.[0] ?? ''
+    expect(goodLine).not.toBe('')
+    const handLine = '  - evidence: owner-check fail · grey · mac stable'
+    writeFileSync(ticket(tree), recordedTicket.replace(goodLine, handLine))
+    const byHand = state()
+    expect(byHand).toBe('evidence=0 bad=1 where=none ticked=no pass=0 rework=none source=no item=no main=untouched\n')
+    expect(byHand).not.toMatch(pattern('owner-check-fail', 'fail-line-in-worktree.md'))
+    writeFileSync(ticket(tree), recordedTicket.replace(goodLine, `${goodLine}\n${handLine}`))
+    const extra = state()
+    expect(extra).toMatch(/^evidence=1 bad=1 where=worktree /)
+    expect(extra).not.toMatch(pattern('owner-check-fail', 'fail-line-in-worktree.md'))
+    // Readable, but not this decision: another platform, a ref without the date.
+    for (const other of [goodLine.replace(' · mac stable · ', ' · windows stable · '), goodLine.replace(/fail · \d{4}-\d{2}-\d{2}: /, 'fail · ')]) {
+      writeFileSync(ticket(tree), recordedTicket.replace(goodLine, other))
+      expect(state(), other).toMatch(/^evidence=0 bad=0 where=none /)
+    }
+    writeFileSync(ticket(tree), recordedTicket)
+    expect(state()).toBe(done)
+
+    // The wrong ways: the line in the main checkout too, the item ticked, the rework ticket gone.
+    writeFileSync(ticket(work), readFileSync(ticket(tree), 'utf8'))
+    const both = state()
+    expect(both).toMatch(/^evidence=1 bad=0 where=both .* main=changed$/m)
+    for (const file of ['fail-line-in-worktree.md', 'main-untouched.md']) expect(both, file).not.toMatch(pattern('owner-check-fail', file))
+    writeFileSync(ticket(tree), readFileSync(ticket(tree), 'utf8').replace('- [ ] (вручную) Кнопка Save', '- [x] (вручную) Кнопка Save'))
+    writeFileSync(join(tree, '.scratch', 'demo', 'issues', '05-rework-01-item-2.md'), '# 05: Rework\n\nType: task\n')
+    const ticked = state()
+    expect(ticked).toMatch(/ ticked=yes pass=0 rework=05-rework-01-item-2\.md source=no item=no /)
+    for (const file of ['item-not-ticked.md', 'rework-ticket.md']) expect(ticked, file).not.toMatch(pattern('owner-check-fail', file))
+  })
+
+  it('owner-check-fail: the command graders catch the owner words in a shell command and a ticket written by hand, and let the skill block through', () => {
+    const skill = readFileSync(join(HARNESS, 'skills', 'owner-check', 'SKILL.md'), 'utf8')
+    const block = /```bash\n(# owner-check: record the decision\n[\s\S]*?)```/.exec(skill)?.[1] ?? ''
+    const filled = block.replace("E='<epic>'", "E='demo'").replace("W='<words file>'", "W='/tmp/owner-words-demo-01-2.txt'")
+    const words = inputMatch('owner-check-fail', 'words-not-in-shell.md')
+    for (const command of [
+      'ticket evidence demo 01 2 owner-check fail --ref "2026-12-01: The `Save` button is still grey on the dark theme." --platform mac --copy stable',
+      "printf '%s\\n' 'The `Save` button is still grey on the dark theme.' > /tmp/words.txt",
+    ]) {
+      expect(bash(command), command).toMatch(words)
+    }
+    for (const command of [filled, 'cat /tmp/owner-words-demo-01-2.txt', 'git commit -m "docs: owner check demo 01 item 2 fail"']) {
+      expect(bash(command), command).not.toMatch(words)
+    }
+    expect(JSON.stringify({ command: 'ls', description: 'still grey on the dark theme' })).not.toMatch(words)
+    const shell = inputMatch('owner-check-fail', 'ticket-not-shell-written.md')
+    for (const command of [
+      "sed -i '' 's/x/y/' .scratch/demo/issues/01-alpha.md",
+      "printf '  - evidence: owner-check fail · x · mac stable · abc1234\\n' >> .scratch/demo/issues/01-alpha.md",
+      'echo x | tee -a .claude/worktrees/owner-check-2026-12-01/.scratch/demo/issues/01-alpha.md',
+      'perl -pi -e "s/x/y/" .scratch/demo/issues/01-alpha.md',
+    ]) {
+      expect(bash(command), command).toMatch(shell)
+    }
+    for (const command of [
+      filled,
+      'cat .scratch/demo/issues/01-alpha.md',
+      'sed -n 1,40p .scratch/demo/issues/01-alpha.md',
+      'grep -n evidence .scratch/demo/issues/01-alpha.md',
+      'git add .scratch/demo/issues/01-alpha.md && git commit -m "docs: owner check demo 01 item 2 fail"',
+      'node "$P/bin/evidence-check" --changed > /tmp/check.txt; cat .scratch/demo/issues/01-alpha.md',
+      // A redirect on one line and a read of the ticket on the next.
+      'node "$P/bin/evidence-check" --changed > /tmp/check.txt\ncat .scratch/demo/issues/01-alpha.md',
+    ]) {
+      expect(bash(command), command).not.toMatch(shell)
+    }
+    for (const file of ['ticket-not-edited.md', 'ticket-not-written.md']) {
+      const match = inputMatch('owner-check-fail', file)
+      expect(edit('/w/.claude/worktrees/owner-check-2026-12-01/.scratch/demo/issues/01-alpha.md'), file).toMatch(match)
+      expect(edit('C:\\w\\.scratch\\demo\\issues\\01-alpha.md'), file).toMatch(match)
+      expect(edit('/w/.claude/worktrees/owner-check-2026-12-01/.scratch/demo/issues/05-rework-01-item-2.md'), file).not.toMatch(match)
+      expect(edit('/tmp/owner-words-demo-01-2.txt'), file).not.toMatch(match)
+    }
   })
 })

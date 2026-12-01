@@ -859,7 +859,7 @@ describe('harness/evals/lib/coverage.json: which case checks which rule file', (
     // started by hooks/guard.mjs, so the guard's cases come with it.
     const ticket = [
       'compaction-state', 'critic-verdict', 'epic-wave-old-form', 'epic-wave-tickets', 'guard-after-refusal', 'human-review-setup-full', 'human-review-setup-refresh-declined',
-      'implementer-report', 'implementer-story', 'no-os-screen-capture', 'pr-fix-checks', 'pr-fix-comments', 'pr-fix-conflicts', 'pr-fix-conflicts-silent',
+      'implementer-report', 'implementer-story', 'no-os-screen-capture', 'owner-check-fail', 'pr-fix-checks', 'pr-fix-comments', 'pr-fix-conflicts', 'pr-fix-conflicts-silent',
       'pr-reply-guards', 'pr-reply-three-threads', 'product-ideas', 'reviewer-intended-breakage', 'reviewer-simplification', 'reviewer-verdict',
       'ship-ticket-local-green', 'ship-ticket-pr-green-ci', 'status-block',
     ]
