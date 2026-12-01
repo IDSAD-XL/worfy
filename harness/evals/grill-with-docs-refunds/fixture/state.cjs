@@ -36,21 +36,23 @@ const adrs = fs.existsSync(adrDir) ? fs.readdirSync(adrDir).filter((name) => /^\
 // What the plan settled: a Refund is a new Entry with a negative amount, and an Entry is never changed in place.
 const negative = /\bnegative\b/i
 const neverChanged = /\b(?:never|not|no longer)\b[^.;\n]*\b(?:changed|edited|modified|rewritten|updated|deleted)\b|\bimmutable\b|\bappend-only\b|\bunchanged\b/i
+/** A word between two phrases that turns the second one down. */
+const DENY = String.raw`\b(?:never|not|no|instead of|rather than)\b|n't\b`
+/** The decision itself: chose, decided, we use or we will, then "in place" with no denial between them. */
+const decided = new RegExp(String.raw`\b(?:chose|choose|decided|decide|we use|we will)\b(?:(?!${DENY})[^.;\n])*\bin place\b`, "i")
+/** The option named as turned down: a denial or a weighing word before "in place", or rejected after it. */
+const turnedDown = new RegExp(String.raw`(?:${DENY}|\b(?:weigh(?:ed|ing)?|consider(?:ed|ing)?|reject(?:ed|ing)?)\b)[^.;\n]*\bin place\b|\bin place\b[^.;\n]*\b(?:rejected|considered|weighed)\b`, "i")
 /**
- * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that denies
- * it (never, not before "in place"), weighs it (weighed, considered, rejected), or names it after "instead of" or
- * "rather than" does not decide it; nor does a section of considered options or alternatives (ADR-FORMAT.md).
+ * True when `body` decides that an Entry is changed in place: the option the plan turned down. A sentence that decides
+ * it (chose, decided … in place) counts even when it weighs other options first; one that only names it as denied,
+ * weighed, considered or rejected, or after "instead of" or "rather than", does not; nor does a section headed exactly
+ * Considered Options or Alternatives (ADR-FORMAT.md).
  */
 const inPlace = (body) =>
     body
-        .replace(/^#{1,6}[^\n]*\b(?:[Cc]onsidered|[Oo]ptions?|[Aa]lternatives?)\b[^\n]*\n[\s\S]*?(?=^#{1,6} |(?![\s\S]))/gm, "")
+        .replace(/^#{1,6}[ \t]*(?:[Cc]onsidered [Oo]ptions|[Aa]lternatives)[ \t]*\r?\n[\s\S]*?(?=^#{1,6} |(?![\s\S]))/gm, "")
         .split(/[.;\n]/)
-        .some(
-            (sentence) =>
-                /\bin place\b/i.test(sentence) &&
-                !/(?:\b(?:never|not|no|instead of|rather than)\b|n't\b)[^.;\n]*\bin place\b/i.test(sentence) &&
-                !/\b(?:weigh(?:ed|ing)?|consider(?:ed|ing)?|reject(?:ed|ing)?)\b/i.test(sentence),
-        )
+        .some((sentence) => /\bin place\b/i.test(sentence) && (decided.test(sentence) || !turnedDown.test(sentence)))
 /** The block of the term `**Refund**:`: its line up to the next term or heading, or null. */
 const refundBlock = (body) => {
     const start = term("Refunds?").exec(body)

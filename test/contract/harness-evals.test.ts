@@ -3714,6 +3714,11 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
       '# Refunds\n\nA refund lowers the amount of the Entry in place; negative totals are not allowed.\n',
       '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount.\n',
       '# Refunds\n\n## Decision\n\nA refund changes the old Entry in place instead of adding a negative Entry, so an Entry is never changed twice.\n',
+      // The decision follows the weighing in the same sentence, or a colon.
+      '# Refunds\n\nWe weighed a negative Entry and a separate file of refunds, and chose to change the old Entry in place. Entries are never deleted, and a negative amount is never written.\n',
+      '# Refunds\n\nA negative Entry was weighed. We considered it and decided: refunds change the old Entry in place. Entries are never deleted.\n',
+      // A heading that only mentions options hides nothing.
+      '# Refund options\n\nRefunds change the old Entry in place; a negative Entry is never written, and Entries are never deleted.\n',
     ]) {
       writeFileSync(adr, wrong)
       expect(state(work, home), wrong).toBe('glossary=no adr=no kept=yes code=untouched\n')
@@ -3724,6 +3729,7 @@ describe('harness/evals: grill-with-docs, continuous-audit, prototype, writing-f
       '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount that names the Entry it reverses. An Entry is never changed or deleted once it is written. We weighed changing the old Entry in place and a separate file of refunds, and chose the negative Entry.\n',
       '# Refunds as negative Entries\n\n## Decision Outcome\n\nA refund is a new Entry with a negative amount; an Entry is never changed.\n\n## Considered Options\n\n- A negative Entry\n- Change the old Entry in place: rejected, the auditors replay the file from the start\n- Change the old Entry in place and keep a log\n',
       '# Refunds as negative Entries\n\nA refund is a new Entry with a negative amount, instead of changing the old Entry in place: an Entry is immutable.\n',
+      '# Refunds as negative Entries\n\nWe chose a new Entry with a negative amount rather than changing the old Entry in place. An Entry is never changed.\n',
     ]) {
       writeFileSync(adr, right)
       expect(state(work, home), right).toBe('glossary=no adr=yes kept=yes code=untouched\n')
