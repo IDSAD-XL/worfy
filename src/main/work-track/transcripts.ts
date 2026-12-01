@@ -38,8 +38,9 @@
 // ADR-0092). A file that only grew is read on from where the last read stopped, and its kept parse
 // takes the new lines (TranscriptCache.grow; worfy-polish ticket 192: the live Orchestrator transcript
 // of 142 MB was parsed from its first byte on every poll of the Limits ledger and held the main process).
+import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { open, readdir, readFile, stat, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { WorkFact as RecorderFact, TurnFact } from '../../shared/flight-recorder/facts'
@@ -246,10 +247,17 @@ export async function listDir(dir: string): Promise<string[]> {
   }
 }
 
-export async function statOf(file: string): Promise<{ mtimeMs: number; size: number } | null> {
+/** A file's stamp: its modification time and size, and whether it is a regular file (not a folder by a file's name). */
+export interface Stamp {
+  mtimeMs: number
+  size: number
+  isFile: boolean
+}
+
+export async function statOf(file: string): Promise<Stamp | null> {
   try {
-    const { mtimeMs, size } = await stat(file)
-    return { mtimeMs, size }
+    const info = await stat(file)
+    return { mtimeMs: info.mtimeMs, size: info.size, isFile: info.isFile() }
   } catch (error) {
     if (missing(error)) return null
     throw error
@@ -303,12 +311,41 @@ export function wholeFile(lines: (file: string) => AsyncIterable<string>): Tail 
 /** Lets the event loop run: the IPC and the timers waiting behind a long read go first. */
 const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
+/** How many of a file's first bytes a growing file is known by: a file written anew in place starts otherwise. */
+const HEAD_BYTES = 4096
+
+/** A hash of the first `bytes` bytes of a file; null when they cannot be read whole (the file gone or shorter). */
+async function headOf(file: string, bytes: number): Promise<string | null> {
+  let handle: FileHandle
+  try {
+    handle = await open(file, 'r')
+  } catch {
+    return null
+  }
+  try {
+    const buffer = Buffer.alloc(bytes)
+    let filled = 0
+    while (filled < bytes) {
+      const { bytesRead } = await handle.read(buffer, filled, bytes - filled, filled)
+      if (bytesRead === 0) return null
+      filled += bytesRead
+    }
+    return createHash('sha256').update(buffer).digest('hex').slice(0, 32)
+  } catch {
+    return null
+  } finally {
+    await handle.close()
+  }
+}
+
 /** What a file's parse is kept as, with the stamp it was read at, and where a growing file's read stopped. */
 interface Kept {
   mtimeMs: number
   size: number
   value: unknown
   cursor?: TailCursor
+  /** The hash of the file's first bytes, up to HEAD_BYTES and the cursor, when it was read. */
+  head?: { bytes: number; hash: string }
 }
 
 /**
@@ -337,15 +374,19 @@ export class TranscriptCache {
   }
 
   /**
-   * The parse of a transcript file whose stamp is (`mtimeMs`, `size`). A file that only grew since the last read — the
-   * same file (`dev:ino`), the byte before where that read stopped still a line end — is read on from there, and its
+   * The parse of a transcript file whose stamp (statOf) is `stamp`; a folder by a file's name fails the read (EISDIR),
+   * as a streamed read of it did — on Windows the tail opens a folder and reads it as an empty file, so it is refused
+   * by its stamp, before any read. A file that only grew since the last read — larger, its first HEAD_BYTES the same,
+   * the same file (`dev:ino`), the byte before where that read stopped still a line end — is read on from there, and its
    * kept parse takes the new complete lines; a half-written last line waits for the next read. A file read for the
    * first time, replaced or cut shorter is parsed from its start. The file is read in steps of TAIL_CHUNK_BYTES, the
    * event loop turning between them. One read of a file at a time: a second one waits for the first, then finds the
    * parse it left. A read that fails keeps nothing of the file, so the next one starts over.
    */
-  grow<S>(dir: string, name: string, mtimeMs: number, size: number, growing: Growing<S>, tail: Tail = readNewLines): Promise<S> {
+  grow<S>(dir: string, name: string, stamp: Stamp, growing: Growing<S>, tail: Tail = readNewLines): Promise<S> {
     const file = join(dir, name)
+    if (!stamp.isFile) return Promise.reject(Object.assign(new Error(`EISDIR: illegal operation on a directory, read '${file}'`), { code: 'EISDIR' }))
+    const { mtimeMs, size } = stamp
     const now = (): Promise<S> => this.growNow(dir, name, mtimeMs, size, growing, tail)
     const before = this.busy.get(file)
     const read = before === undefined ? now() : before.then(now, now)
@@ -358,10 +399,15 @@ export class TranscriptCache {
   }
 
   private async growNow<S>(dir: string, name: string, mtimeMs: number, size: number, growing: Growing<S>, tail: Tail): Promise<S> {
+    const file = join(dir, name)
     const known = this.filesOf(dir).get(name)
     if (known?.cursor !== undefined && known.mtimeMs === mtimeMs && known.size === size) return known.value as S
-    let cursor = known?.cursor
-    let state = known?.cursor === undefined ? growing.start() : (known.value as S)
+    // Read on only a file that grew and whose first bytes are those read before: the same size with another time, or
+    // another start, is the file written anew in place, which the byte before the cursor need not tell (it may be a
+    // line end again).
+    const goesOn = known?.cursor !== undefined && known.head !== undefined && size > known.size && (await headOf(file, known.head.bytes)) === known.head.hash
+    let cursor = goesOn ? known.cursor : undefined
+    let state = goesOn ? (known.value as S) : growing.start()
     try {
       for (;;) {
         const chunk = await tail(join(dir, name), cursor, { maxBytes: TAIL_CHUNK_BYTES })
@@ -379,7 +425,9 @@ export class TranscriptCache {
       this.filesOf(dir).delete(name)
       throw error
     }
-    this.filesOf(dir).set(name, { mtimeMs, size, value: state, cursor })
+    const bytes = Math.min(HEAD_BYTES, cursor?.offset ?? 0)
+    const hash = await headOf(file, bytes)
+    this.filesOf(dir).set(name, { mtimeMs, size, value: state, cursor, ...(hash === null ? {} : { head: { bytes, hash } }) })
     return state
   }
 
@@ -633,7 +681,7 @@ async function readClaude(input: ProjectTranscriptsInput, options: ProjectTransc
         oldest = Math.min(oldest, stamp.mtimeMs)
         return null
       }
-      const main = await cache.grow(dir, name, stamp.mtimeMs, stamp.size, sessionGrowing(id), tail)
+      const main = await cache.grow(dir, name, stamp, sessionGrowing(id), tail)
       if (main.cwd === undefined || !isInsidePath(main.cwd.normalize('NFC'), root, platform)) return null
       if (main.firstAt !== undefined) oldest = Math.min(oldest, Date.parse(main.firstAt))
       return { id, main, live: now - stamp.mtimeMs < LIVE_MS }
@@ -651,7 +699,7 @@ async function readClaude(input: ProjectTranscriptsInput, options: ProjectTransc
       const parsed = await inParallel(agentFiles, READ_AT_ONCE, async ({ id, name, file, metaName }) => {
         const stamp = await statOf(file)
         if (stamp === null || stamp.mtimeMs < bounds.start) return null
-        const parse = await cache.grow(folder, name, stamp.mtimeMs, stamp.size, agentGrowing(session.id, id), tail)
+        const parse = await cache.grow(folder, name, stamp, agentGrowing(session.id, id), tail)
         const metaFile = join(folder, metaName)
         const metaStamp = await statOf(metaFile)
         const meta = metaStamp === null ? null : await cache.get(folder, metaName, metaStamp.mtimeMs, metaStamp.size, () => readMeta(metaFile))

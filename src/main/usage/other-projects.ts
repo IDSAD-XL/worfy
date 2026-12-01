@@ -139,7 +139,7 @@ export async function readOtherProjectsUsage(input: OtherProjectsInput, options:
     try {
       const stamp = await statOf(file)
       if (stamp === null || stamp.mtimeMs < since) return null
-      return await cache.grow(dir, name, stamp.mtimeMs, stamp.size, responsesGrowing(who, wantCwd), tail)
+      return await cache.grow(dir, name, stamp, responsesGrowing(who, wantCwd), tail)
     } catch {
       // Its message names the folder: the file is passed over, the error goes nowhere.
       unreadable()

@@ -13,7 +13,7 @@
 // The fixture is synthetic, written into a temporary Claude home: the Project `/work/acme/shop`, one Session with
 // prompts and answers in Russian, Chinese and an emoji, Agent calls, a compaction summary, a response split over two
 // lines with one id, and a Subagent with its own file.
-import { appendFile, mkdir, mkdtemp, readFile, realpath, rename, truncate, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rename, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -229,8 +229,9 @@ describe('a transcript that only grew', () => {
     const replaced = counted()
     const afterReplace = await transcripts(files.claude, cache, replaced.tail)
     const othersAfterReplace = await others(files.claude, otherCache, replaced.tail)
-    expect(replaced.calls.filter((call) => call.file === files.main).every((call) => call.reset || call.from === 0)).toBe(true)
-    expect(replaced.calls.some((call) => call.file === files.main && call.reset)).toBe(true)
+    // Parsed from its start by each reader: the whole new file, nothing on from the old cursor.
+    expect(replaced.calls.filter((call) => call.file === files.main).every((call) => call.from === 0)).toBe(true)
+    expect(replaced.parsedOf(files.main)).toBe(2 * replacement.length)
     expect(afterReplace).toEqual(await transcripts(files.claude, new TranscriptCache()))
     expect(othersAfterReplace).toEqual(await others(files.claude, new TranscriptCache()))
     expect(afterReplace.usage.some((record) => record.id === 'msg_0_a')).toBe(false)
@@ -242,7 +243,8 @@ describe('a transcript that only grew', () => {
     const cut = counted()
     const afterCut = await transcripts(files.claude, cache, cut.tail)
     const othersAfterCut = await others(files.claude, otherCache, cut.tail)
-    expect(cut.calls.some((call) => call.file === files.main && call.reset)).toBe(true)
+    expect(cut.calls.filter((call) => call.file === files.main).every((call) => call.from === 0)).toBe(true)
+    expect(cut.parsedOf(files.main)).toBe(2 * kept)
     expect(afterCut).toEqual(await transcripts(files.claude, new TranscriptCache()))
     expect(othersAfterCut).toEqual(await others(files.claude, new TranscriptCache()))
     expect(afterCut.usage.some((record) => record.id === 'msg_110_a')).toBe(false)
@@ -282,5 +284,58 @@ describe('a transcript that only grew', () => {
     expect(chunks.length).toBeGreaterThanOrEqual(Math.ceil(main.length / TAIL_CHUNK_BYTES))
     expect(chunks.every((call) => call.maxBytes === TAIL_CHUNK_BYTES && call.bytes <= TAIL_CHUNK_BYTES + 1)).toBe(true)
     expect(turns).toBeGreaterThanOrEqual(chunks.length)
+  })
+
+  it('is read again from its start when it was written anew in place at the same size', async () => {
+    const main = bytes(sessionLines(20))
+    const files = await home(main, bytes(agentLines(3)))
+    const cache = new TranscriptCache()
+    const otherCache = new TranscriptCache()
+    await transcripts(files.claude, cache)
+    await others(files.claude, otherCache)
+    // One id far past the first bytes changed, the size the same, the time later: the same inode.
+    const rewritten = Buffer.from(main.toString('utf8').replace('msg_15_a', 'msg_15_z'), 'utf8')
+    expect(rewritten.length).toBe(main.length)
+    await writeFile(files.main, rewritten)
+    const later = new Date(WRITTEN.getTime() + 60_000)
+    await utimes(files.main, later, later)
+    const read = await transcripts(files.claude, cache)
+    expect(read).toEqual(await transcripts(files.claude, new TranscriptCache()))
+    expect(read.usage.map((record) => record.id)).toContain('msg_15_z')
+    expect(await others(files.claude, otherCache)).toEqual(await others(files.claude, new TranscriptCache()))
+  })
+
+  it('is read again from its start when it was written anew in place, longer, its old end still a line end', async () => {
+    const main = bytes(sessionLines(20))
+    const files = await home(main, bytes(agentLines(3)))
+    const cache = new TranscriptCache()
+    const otherCache = new TranscriptCache()
+    await transcripts(files.claude, cache)
+    await others(files.claude, otherCache)
+    // Cut to nothing and written again: a first id changed at the same length, then more turns — the byte before the old
+    // cursor is a line end again, so only the first bytes tell.
+    const start = Buffer.from(main.toString('utf8').replace('msg_0_a', 'msg_0_z'), 'utf8')
+    const regrown = Buffer.concat([start, bytes(sessionLines(2, 20))])
+    expect(regrown[main.length - 1]).toBe(0x0a)
+    await put(files.main, regrown)
+    const read = await transcripts(files.claude, cache)
+    expect(read).toEqual(await transcripts(files.claude, new TranscriptCache()))
+    expect(read.usage.map((record) => record.id)).toContain('msg_0_z')
+    expect(read.usage.map((record) => record.id)).not.toContain('msg_0_a')
+    expect(await others(files.claude, otherCache)).toEqual(await others(files.claude, new TranscriptCache()))
+  })
+
+  it('a folder by a transcript name is unreadable, also where the tail reads a folder as an empty file (Windows)', async () => {
+    const files = await home(bytes(sessionLines(3)), bytes(agentLines(1)))
+    // As on Windows: opening a folder works, its size is 0, so the tail gives no line and no error.
+    const windowsTail = async (file: string, cursor: TailCursor | undefined, options?: { maxBytes?: number }) =>
+      (await stat(file)).isDirectory() ? { lines: [], offsets: [], cursor: { offset: 0, fileId: '1:1' }, reset: false, more: false, bytesRead: 0 } : readNewLines(file, cursor, options)
+    await mkdir(join(files.claude, 'projects', '-work-other-place', 'ffff0006-0000-4000-8000-000000000006.jsonl'), { recursive: true })
+    let unreadable = 0
+    await readOtherProjectsUsage({ root: OTHER_ROOT, since: SINCE }, { env: { WORFY_CLAUDE_HOME: files.claude }, platform: 'linux', cache: new TranscriptCache(), tail: windowsTail, onUnreadable: () => void unreadable++ })
+    expect(unreadable).toBe(1)
+    // The Project's own folder: the read fails, as a streamed read of a folder did.
+    await mkdir(join(files.claude, DIR, 'ffff0007-0000-4000-8000-000000000007.jsonl'))
+    await expect(transcripts(files.claude, new TranscriptCache(), windowsTail)).rejects.toMatchObject({ code: 'EISDIR' })
   })
 })
