@@ -29,6 +29,7 @@ import { ignoreStdioErrors } from './diagnostics/closed-stdio'
 import { installProcessGone } from './diagnostics/process-gone'
 import { reportUncaughtToStderr } from './diagnostics/uncaught-stderr'
 import { BindingSignalReader } from './claude-home/binding-signals'
+import { appAgentIndex } from './claude-home/subagents'
 import { installDevDockIcon } from './dock-icon'
 import { installImageProtocol } from './images/protocol'
 import { appImageStore } from './images/stores'
@@ -396,7 +397,8 @@ const ARCHIVE_WORKFLOW_SUBSCRIBER = 'auto-archive'
  */
 function installAutoArchive(): () => void {
   const registry = archiveRegistry({ home: claudeHome() })
-  const reader = new BindingSignalReader()
+  // The signals are read in the worker thread of the transcript index, as bindings.signals reads them (worfy-perf ticket 04).
+  const reader = new BindingSignalReader({ index: appAgentIndex })
   // This Machine's own call (RegistryRoot): it sees what a window of the Project sees.
   const local = (path: string) => ({ path, local: true })
   // A Codex Session has no Claude transcript: its signals come from its thread, among the Codex Sessions

@@ -82,7 +82,8 @@ export function sharedLedger(): Promise<LedgerService> {
     // This Machine's own call (RegistryRoot), as the archiver's Bindings (src/main/index.ts, installAutoArchive).
     const local = (path: string) => ({ path, local: true })
     const registry = new ClaudeHomeRegistry({ home: claudeHome() })
-    const reader = new BindingSignalReader()
+    // The signals are read in the worker thread of the transcript index (worfy-perf ticket 04).
+    const reader = new BindingSignalReader({ index: appTranscriptIndex() })
     const codexBinding = appCodexBindingSignals(appCodexSessions((root) => registry.roots(local(root))))
     return new LedgerService({
       // The Project's transcripts and the other folders through the app's transcript index, in its worker thread

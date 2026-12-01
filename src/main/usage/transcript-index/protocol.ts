@@ -3,12 +3,18 @@
 // The ledger's questions (ledger-view.ts) carry what the main process read and get the finished view back, so the
 // records of the transcripts stay in the worker; Work track's gets the facts with no records.
 // A flush also carries a shared buffer, which the worker sets and wakes once the index is saved (Atomics), so the main
-// process can wait for it while it quits.
+// process can wait for it while it quits. The questions of Subagents and Bindings (worfy-perf ticket 04) carry the
+// version of the answer the main process has, and get no answer back when it is current (agents.ts).
+import { join } from 'node:path'
+import type { AgentSignals } from '../../../shared/binding/resolve'
 import type { LedgerCacheView, LedgerView } from '../../../shared/ipc/ledger'
-import type { ClaudePart, ProjectTranscriptsInput } from '../../work-track/transcripts'
+import { isInsidePath } from '../../claude-home/project-dir'
+import { listDir, statOf, type ClaudePart, type ProjectTranscriptsInput } from '../../work-track/transcripts'
 import { ledgerCacheView, ledgerSessions, ledgerView, type LedgerCacheQuestion, type LedgerQuestion, type LedgerTranscripts } from '../ledger-view'
 import type { OtherProjectsInput } from '../other-projects'
-import type { OtherProjectsAnswer } from './index'
+import { AgentFiles, plainAgentFs, type AgentFs, type SessionSignals, type SubagentTree, type Versioned } from './agents'
+import { TranscriptIndex, type OtherProjectsAnswer } from './index'
+import { SavedIndex } from './store'
 
 export interface IndexQuestions {
   projectTranscripts: { args: [input: ProjectTranscriptsInput, platform: NodeJS.Platform]; answer: ClaudePart }
@@ -18,6 +24,12 @@ export interface IndexQuestions {
   ledgerSessions: { args: [question: LedgerQuestion]; answer: string[] }
   ledgerView: { args: [question: LedgerQuestion]; answer: LedgerView }
   ledgerCache: { args: [question: LedgerCacheQuestion]; answer: LedgerCacheView }
+  /** The Subagent tree's part of the Session whose transcript is at `path`; none when `known` is its version. */
+  subagents: { args: [path: string, known: string | null]; answer: Versioned<SubagentTree> }
+  /** The Binding signals of that Session and its Subagents; none when `known` is their version. */
+  bindingSignals: { args: [path: string, known: string | null]; answer: Versioned<SessionSignals> }
+  /** The Binding signals of one transcript. */
+  bindingFile: { args: [path: string, subagent: boolean]; answer: AgentSignals }
 }
 
 export type IndexMethod = keyof IndexQuestions
@@ -42,9 +54,35 @@ export function ledgerTranscripts(index: IndexAnswers, platform: NodeJS.Platform
   return { claude: (input) => index.projectTranscripts(input, platform), others: (input) => index.otherProjects(input, platform) }
 }
 
-/** Every question answered from the index: the files' by the index, the ledger's by ledger-view.ts over it. */
-export function answersOf(index: IndexAnswers): PortAnswers {
+/**
+ * The names and stamps of the files of Subagents as `index` keeps them by the events of the file system, for a path
+ * under its `projects/`; anything else listed and stated at every question, as no event tells of it.
+ */
+export function indexedAgentFs(index: TranscriptIndex): AgentFs {
+  const projects = join(index.home, 'projects')
+  const inside = (path: string): boolean => isInsidePath(path, projects)
   return {
+    begin: () => index.begin(),
+    list: (dir) => (inside(dir) ? index.files.list(dir) : listDir(dir)),
+    stat: (file) => (inside(file) ? index.files.stat(file) : statOf(file)),
+  }
+}
+
+/** The transcript index inside `index`, if it is one: the files of Subagents are listed and stated through it. */
+function transcriptIndexOf(index: IndexAnswers): TranscriptIndex | null {
+  if (index instanceof TranscriptIndex) return index
+  if (index instanceof SavedIndex) return index.index
+  return null
+}
+
+/** Every question answered from the index: the files' by the index, the ledger's by ledger-view.ts over it, Subagents' and Bindings' by agents.ts. */
+export function answersOf(index: IndexAnswers): PortAnswers {
+  const transcripts = transcriptIndexOf(index)
+  const agents = new AgentFiles({ fs: transcripts === null ? plainAgentFs : indexedAgentFs(transcripts) })
+  return {
+    subagents: (path, known) => agents.subagents(path, known),
+    bindingSignals: (path, known) => agents.bindingSignals(path, known),
+    bindingFile: (path, subagent) => agents.bindingFile(path, subagent),
     projectTranscripts: (input, platform) => index.projectTranscripts(input, platform),
     workTrackTranscripts: async (input, platform) => ({ ...(await index.projectTranscripts(input, platform)), usage: [] }),
     otherProjects: (input, platform) => index.otherProjects(input, platform),
@@ -103,5 +141,11 @@ function ask(answers: PortAnswers, request: Exclude<IndexRequest, { method: 'flu
       return answers.ledgerView(...request.args)
     case 'ledgerCache':
       return answers.ledgerCache(...request.args)
+    case 'subagents':
+      return answers.subagents(...request.args)
+    case 'bindingSignals':
+      return answers.bindingSignals(...request.args)
+    case 'bindingFile':
+      return answers.bindingFile(...request.args)
   }
 }

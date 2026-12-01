@@ -153,9 +153,10 @@ export class TranscriptIndex {
 
   /**
    * Before a question: the watch started when it is not running, and a sweep when none ran within SWEEP_MS, when no
-   * watch runs, or when it has just started (what changed before it was not told).
+   * watch runs, or when it has just started (what changed before it was not told). The questions of Subagents and
+   * Bindings call it too (agents.ts, indexedAgentFs of protocol.ts).
    */
-  private begin(): void {
+  begin(): void {
     const now = this.now()
     if (this.watching() === 'running' && now - this.sweptAt < SWEEP_MS) return
     this.sweptAt = now

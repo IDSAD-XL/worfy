@@ -9,6 +9,7 @@ import { EMPTY_AGENT_SIGNALS, type AgentSignals } from '../../shared/binding/res
 import { bindingsChanged, bindingsGet, bindingsRemove, bindingsSet, bindingsSignals } from '../../shared/ipc/bindings'
 import { BindingSignalReader } from '../claude-home/binding-signals'
 import { ClaudeHomeRegistry, gitWorktrees, type RegistryRoot } from '../claude-home/registry'
+import { appAgentIndex } from '../claude-home/subagents'
 import { clientOf, type Client } from '../clients'
 import { isRemoteCall, projectRootOf } from '../link/caller'
 import { bindingStore, type BindingStore } from '../layout/bindings'
@@ -87,4 +88,5 @@ const appRegistry = (): ClaudeHomeRegistry => (registry ??= new ClaudeHomeRegist
 /** The app's Vendors other than Claude Code: Codex, over the list of Codex Sessions the windows show. */
 const appVendors = (): readonly VendorBindingSignals[] => [appCodexBindingSignals(appCodexSessions((root) => appRegistry().roots({ path: root, local: true })))]
 
-export default bindingsHandlers(bindingStore, appRegistry, undefined, undefined, appVendors) satisfies HandlerModule
+// The signals are read in the worker thread of the transcript index (worfy-perf ticket 04).
+export default bindingsHandlers(bindingStore, appRegistry, new BindingSignalReader({ index: appAgentIndex }), undefined, appVendors) satisfies HandlerModule
