@@ -13,7 +13,7 @@ Kind: pr · Epic: worfy-perf · Ticket: 12 · PR: - · Language: ru
 
 ## 2. Ответ из кэша — только пока файлы те же
 
-Code: `harness/hooks/hook-cache.mjs:244-255` · key lines: 245, 252, 253
+Code: `harness/hooks/hook-cache.mjs:272-283` · key lines: 273, 280, 281
 
 ```js
 export function lookup(kind, key, env = process.env, cwd) {
@@ -41,19 +41,20 @@ export function lookup(kind, key, env = process.env, cwd) {
 - Риски и пробелы test-ов: содержимое `~/.gitconfig` и файлов из `GIT_CONFIG_GLOBAL` не входит в зависимости; единственная
   их настройка, что меняет ответ на практике, — `safe.directory`, а отказ git не сохраняется (шаг 3).
 
-## 3. Что никогда не сохраняется
+## 3. Что никогда не сохраняется: ответ git
 
-Code: `harness/hooks/hook-cache.mjs:217-228` · key lines: 221, 223, 225
+Code: `harness/hooks/hook-cache.mjs:244-256` · key lines: 245, 249, 251
 
 ```js
 export function cachedTree(dir, ask, env = process.env, cwd) {
-    const key = [dir]
-    const kept = lookup("tree", key, env, cwd)
+    const real = realOf(dir)
+    const key = [real ?? dir]
+    const kept = real ? lookup("tree", key, env, cwd) : undefined
     if (kept !== undefined) return kept
-    const before = cacheOn(env) ? gitDeps(dir) : null
+    const before = real && cacheOn(env) ? gitDeps(real) : null
     const answer = ask()
     if (answer && before && (answer.tree !== null || !before.found)) {
-        const after = gitDeps(dir)
+        const after = gitDeps(real)
         if (after && sameDeps(before.deps, after.deps)) store("tree", key, before.deps, answer.tree, env, cwd)
     }
     return answer ? answer.tree : null
@@ -61,42 +62,80 @@ export function cachedTree(dir, ask, env = process.env, cwd) {
 ```
 
 - Что делает: сохраняет ответ git, только если git ответил, файлы до и после запуска одинаковы и это не отказ в папке, где
-  `.git` есть (git отказал — правило `safe.directory` может появиться позже). Так же `cachedProfile` не сохраняет упавший
-  или медленный `bin/profile`.
+  `.git` есть (git отказал — правило `safe.directory` может появиться позже). Папка берётся с раскрытыми symlink-ами:
+  ключ и git-файлы — от настоящей папки, поэтому cwd через link — это папка, куда он указывает, а link, перенаправленный
+  в другое место, — другой ключ (находка med review раунда 2). Так же устроены `cachedProfile` и `cachedProfileAsync`.
 - Почему здесь: Ticket требует, чтобы guard с кэшем решал так же, как без него: ни одного «разрешить» вместо отказа.
-- Без него: ответ, посчитанный по файлу, который сменился во время запуска, остался бы привязан к старому файлу; вернись
-  файл назад — guard взял бы чужой ответ. Мутанты «сохранять при любых deps», «сохранять отказ git», «сохранять упавший
-  profile» и «кэш при `GIT_CEILING_DIRECTORIES`» делают `guard-cache.test.sh` красным.
+- Без него: ответ, посчитанный по файлу, который сменился во время запуска, остался бы привязан к старому файлу; cwd через
+  link в папку без `.git` на логическом пути держал бы ответ старой цели link-а. Мутанты `r2-no-realpath` и
+  `r2-keep-any-status` делают `guard-cache.test.sh` красным.
 - Требование: [Что строить, п. 1](../issues/12-hook-и-harness-сначала-дешёвое.md#что-строить)
-- Риски и пробелы test-ов: отказ git test изображает stand-in-ом с exit 128 на `EVAL_GIT`; на Windows этот случай и счёт
-  git пропущены — node там не запускает shell-скрипт.
+- Риски и пробелы test-ов: отказ git test изображает stand-in-ом с exit 128 на `EVAL_GIT`; на Windows эти случаи, link-и и
+  счёт git пропущены — node там не запускает shell-скрипт.
 
-## 4. «Нет проекта» рядом с `.git` не сохраняется
+## 4. bin/profile говорит, что git не ответил
 
-Code: `harness/hooks/hook-cache.mjs:198-203` · key lines: 202
+Code: `harness/bin/profile:150-162` · key lines: 154, 156, 157
 
 ```js
-// Exit 3 (no project) is kept only where no `.git` is found above `at`: beside one, bin/profile may have answered from
-// the folder's own path because git refused it (harness/bin/profile falls back to it), and a worktree outside the
-// registry's folder then looks like no project, where the guard allows what it refuses with git healthy.
-function keepable(answer, at) {
-    if (answer.status === 3) return gitDeps(at)?.found === false
+// git did not answer although a .git is above the folder (a folder of another owner without safe.directory, a broken
+// git config, no git on PATH): the folder is resolved by its own path, as always, and this line on stderr says so.
+// The hook cache (hooks/hook-cache.mjs, GIT_UNANSWERED) keeps no answer that carries it: with git healthy the same
+// folder may belong to another project.
+if (!common) {
+    for (let dir = abs; ; dir = path.dirname(dir)) {
+        if (fs.existsSync(path.join(dir, ".git"))) {
+            process.stderr.write(`profile: git did not answer for ${abs} although ${dir} has a .git; resolved by the folder's own path\n`)
+            break
+        }
+        if (path.dirname(dir) === dir) break
+    }
+}
+```
+
+- Что делает: когда git не ответил, а выше настоящей папки есть `.git`, `bin/profile` по-прежнему ищет проект по пути самой
+  папки и с тем же exit code, но пишет об этом строку в stderr. Только эта строка и новая; ответ остаётся прежним.
+- Почему здесь: находка high review раундов 1 и 2 — причина в источнике. Пока git отказывает, worktree вне папки реестра
+  выглядит как «нет проекта» (exit 3), а worktree в общей папке workspace — как workspace (exit 0 с Profile без
+  verification paths). Новый exit code вместо строки изменил бы и решения без кэша: guard отказывает при любом коде,
+  кроме 0 и 3, и в папке Windows без `safe.directory` отказывал бы во всём; gate и skill-ы читают exit 3 как «не
+  проект». Поэтому сигнал — в stderr, а решение о сохранении — в кэше (шаг 5).
+- Без него: кэш не отличил бы ответ при отказе git от обычного и сохранял бы его. Мутант `r2-profile-no-git-line` делает
+  `guard-cache.test.sh` красным.
+- Требование: [Что строить, п. 1](../issues/12-hook-и-harness-сначала-дешёвое.md#что-строить)
+- Риски и пробелы test-ов: `bin/profile -C <папка> --field …` в такой папке теперь печатает эту строку и человеку.
+
+## 5. Ответ, данный при отказе git, не сохраняется — с любым exit code
+
+Code: `harness/hooks/hook-cache.mjs:222-230` · key lines: 228, 229
+
+```js
+// An answer is kept only when git answered inside bin/profile — its stderr was read and holds no GIT_UNANSWERED line —
+// and it is exit 3 (no project) or exit 0 with JSON. Any other answer, or one given while git refused a folder with a
+// `.git` (another owner without safe.directory, a broken git config, no git on PATH), is asked again on the next call:
+// kept, it would decide later calls with git healthy, where a worktree outside the registry's folder looked like no
+// project or like the workspace it lies in.
+function keepable(answer) {
+    if (typeof answer.stderr !== "string" || answer.stderr.includes(GIT_UNANSWERED)) return false
+    if (answer.status === 3) return true
     if (answer.status !== 0) return false
 ```
 
-- Что делает: exit 3 `bin/profile` (папка вне зарегистрированного проекта) сохраняется, только если выше папки нет
-  `.git`. Рядом с `.git` этот ответ спрашивается заново на каждом вызове, как до кэша.
-- Почему здесь: находка high review раунда 1. Когда git отказывает, `bin/profile` берёт путь самой папки, и worktree вне
-  папки реестра выглядит как «нет проекта». Сохранённый ответ потом разрешал правку verification path, которую без кэша
-  guard запрещает. Выбрано это, а не новый exit code `bin/profile`: одна проверка в кэше и не меняется контракт exit 3,
-  на который опираются gate и skill-ы.
-- Без него: после одного вызова при сломанном git (Windows без `safe.directory`, сломанный `~/.gitconfig`, git не в
-  PATH hook-а) guard разрешал бы правки verification path в таком worktree, пока не сменятся файлы реестра или git.
+- Что делает: ответ `bin/profile` сохраняется, только если его stderr прочитан и в нём нет строки шага 4. Это закрывает
+  весь класс: exit 3 и exit 0 одинаково. Правило раунда 1 («exit 3 рядом с `.git` не сохранять») убрано: в
+  незарегистрированном репозитории, где git ответил, exit 3 снова сохраняется. `stage-lines.mjs` теперь читает stderr
+  своих процессов и передаёт его кэшу; ответ без прочитанного stderr не сохраняется.
+- Почему здесь: и guard, и `stage-lines.mjs` (асинхронный путь) пишут одну и ту же запись, её и проверяет `keepable`.
+- Без него: один вызов при отказе git — и guard потом разрешал правку verification path в таком worktree, пока не
+  сменятся файлы реестра или git. Test-ы: «a worktree outside the registry's folder…», «…in a workspace's folder…»,
+  «the guard after a stage-lines prompt while git refused…», «a force push from a cwd linked into a worktree…» — все
+  красные на 08e373833. Мутанты `r2-keepable-ignores-stderr`, `r2-async-drops-stderr` и `r2-stage-lines-no-stderr`
+  красные.
 - Требование: [Что строить, п. 1](../issues/12-hook-и-harness-сначала-дешёвое.md#что-строить)
-- Риски и пробелы test-ов: в незарегистрированном репозитории `bin/profile` идёт на каждом вызове, как до кэша. Test
-  изображает отказ git stand-in-ом на `EVAL_GIT`, на Windows он пропущен.
+- Риски и пробелы test-ов: кэш доверяет строке `bin/profile` из того же плагина; ключ включает хэш самого скрипта, так что
+  другой `bin/profile` — другая запись.
 
-## 5. Read, Grep и Glob не запускают calls.mjs
+## 6. Read, Grep и Glob не запускают calls.mjs
 
 Code: `harness/hooks/hooks.json:188-199` · key lines: 190
 
@@ -124,7 +163,7 @@ Code: `harness/hooks/hooks.json:188-199` · key lines: 190
 - Риски и пробелы test-ов: цена, которую принял владелец (Q5): log вызовов не видит повторов Read, Grep и Glob; feature page
   это называет.
 
-## 6. qmd-refresh — не чаще раза в 300 s
+## 7. qmd-refresh — не чаще раза в 300 s
 
 Code: `harness/hooks/stop.mjs:354-366` · key lines: 354, 358, 362
 
@@ -154,7 +193,7 @@ Code: `harness/hooks/stop.mjs:354-366` · key lines: 354, 358, 362
 - Риски и пробелы test-ов: в test-ах с `CLAUDE_GATE_STATE` и без `CLAUDE_QMD_REFRESH_BIN` refresh не запускается вовсе,
   чтобы test с настоящим HOME не трогал настоящий индекс.
 
-## 7. Файл limits — только при изменении и не чаще раза в 5 s
+## 8. Файл limits — только при изменении и не чаще раза в 5 s
 
 Code: `scripts/statusline-bridge.mjs:112-118` · key lines: 114
 
@@ -177,19 +216,26 @@ Code: `scripts/statusline-bridge.mjs:112-118` · key lines: 114
 - Риски и пробелы test-ов: изменение в пределах 5 s ждёт следующего обновления status line, оно может прийти только со
   следующим turn-ом (комментарий `shortcut:` в коде).
 
-## 8. Как проверено
+## 9. Как проверено
 
-- `bash harness/hooks/tests/guard-cache.test.sh` — exit 0, 38 проверок; на базе красный (5 провалов).
+- `bash harness/hooks/tests/guard-cache.test.sh` — exit 0, 47 проверок; на базе красный (5 провалов).
+  Test-ы раунда 2 (worktree в папке workspace, prompt stage-lines при отказе git, force push из cwd через link)
+  красные на 08e373833: 4 провала.
 - `bash harness/hooks/tests/calls.test.sh`, `session-hooks.test.sh`, `rules-hooks.test.sh` — exit 0; первые два красные
   на базе.
-- `bash harness/hooks/tests/hook-cost.test.sh` — exit 0: 107 процессов и 3,3–4,7 s CPU на 100 вызовов против 301 и 8,1 s.
+- `bash harness/hooks/tests/hook-cost.test.sh` — exit 0: 107 процессов и 3,1–4,7 s CPU на 100 вызовов против 301 и 8,1 s
+  (замер раунда 2: 107 процессов, 3,08 s).
 - `node scripts/vitest-electron.mjs test/contract/statusline-bridge.test.ts test/contract/harness-qmd.test.ts
   test/contract/harness-codex-hooks.test.ts` и ещё 23 файла, которые читают hook-и, — exit 0.
-- 14 мутантов self-check и review раунда 1 — все красные.
+- Мутанты, все красные. Self-check: `m1-lookup-no-signature-check`, `m2-keep-failed-answers`, `m3-keep-null-tree-under-git`,
+  `m4-cache-under-GIT_DIR`, `m5-config-vars-not-in-key`, `m6-sameDeps-always`, `m7-sweep-every-call` (calls.mjs),
+  `m8-qmd-ttl-ignored` (stop.mjs), `b1-same-content-rewritten`, `b2-no-5s-limit` (bridge). Раунд 1: `r1-keep-exit3-beside-git`,
+  `r1-sweep-noop`, `r1-sweep-every-write`, `r1-no-cr-trim` (stage-lines). Раунд 2: `r2-keepable-ignores-stderr`,
+  `r2-profile-no-git-line`, `r2-no-realpath`, `r2-async-drops-stderr`, `r2-stage-lines-no-stderr`, `r2-keep-any-status`.
 
-## 9. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
-- Постоянный процесс hook-ов: после правок 3,3–4,7 s CPU на 100 вызовов, выше порога 2 s; остаток — запуск node guard-а и
+- Постоянный процесс hook-ов: после правок 3,1–4,7 s CPU на 100 вызовов, выше порога 2 s; остаток — запуск node guard-а и
   `calls.mjs`. Решение за владельцем (Q5), это записано в «Итог» Ticket-а.
 
 ## Проверить себя
@@ -197,7 +243,7 @@ Code: `scripts/statusline-bridge.mjs:112-118` · key lines: 114
 1. Почему отказ git в папке с `.git` не сохраняется, а «здесь нет репозитория» в папке без `.git` сохраняется?
    - Ответ: отказ может смениться разрешением без смены файлов репозитория (правило `safe.directory`); а папка без `.git`
      станет репозиторием только с новым `.git`, который входит в зависимости.
-   - Строки: `harness/hooks/hook-cache.mjs:223`
+   - Строки: `harness/hooks/hook-cache.mjs:251`
 2. Bridge пропустил запись, потому что прошло 3 s. Что напечатает `--worfy-limits-only` и почему это важно?
    - Ответ: `written`: папка считается обработанной; без этого `.sh` решил бы, что node не сработал, и записал бы файл через
      jq.

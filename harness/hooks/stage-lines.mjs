@@ -74,27 +74,29 @@ function stepMs() {
 }
 
 /**
- * Runs `command args` in `cwd`: {code, out}, code null when it could not start or ran past stepMs() (then it
+ * Runs `command args` in `cwd`: {code, out, err}, code null when it could not start or ran past stepMs() (then it
  * is killed and not waited for: a hung program must not hold the prompt).
  */
 function run(command, args, cwd) {
     return new Promise((resolve) => {
         let child
         try {
-            child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "ignore"], windowsHide: true })
+            child = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
         } catch {
-            resolve({ code: null, out: "", timedOut: false })
+            resolve({ code: null, out: "", err: "", timedOut: false })
             return
         }
         let out = ""
+        let err = ""
         let settled = false
         const done = (code, timedOut = false) => {
             if (settled) return
             settled = true
             clearTimeout(timer)
             child.stdout?.destroy()
+            child.stderr?.destroy()
             child.unref()
-            resolve({ code, out, timedOut })
+            resolve({ code, out, err, timedOut })
         }
         const timer = setTimeout(() => {
             child.kill("SIGKILL")
@@ -103,6 +105,12 @@ function run(command, args, cwd) {
         child.stdout.setEncoding("utf8")
         child.stdout.on("data", (chunk) => {
             out += chunk
+        })
+        // Read for bin/profile's line about git (hook-cache.mjs, GIT_UNANSWERED), and so a chatty program never fills
+        // a pipe nobody reads.
+        child.stderr.setEncoding("utf8")
+        child.stderr.on("data", (chunk) => {
+            err += chunk
         })
         child.on("error", () => done(null))
         child.on("close", (code) => done(code))
@@ -189,7 +197,7 @@ async function main() {
         cwd,
         async () => {
             const r = await node(profileBin, ["-C", cwd, "--json"], cwd)
-            return r.code === null ? { status: null, stdout: "", failed: r } : { status: r.code, stdout: r.out }
+            return r.code === null ? { status: null, stdout: "", failed: r } : { status: r.code, stdout: r.out, stderr: r.err }
         },
         process.env,
         cwd,

@@ -159,6 +159,8 @@ X="$T/x"; git init -q -b main "$X" && mkdir -p "$X/$GW" && printf 'on: push\n' >
 mkdir -p "$HARNESS_HOME/projects/xp"
 same "an unregistered repository: allowed (no profile)" "$(edit "$X/$GW/a.yml" "$X")" allow
 same "the same call again: allowed" "$(edit "$X/$GW/a.yml" "$X")" allow
+p0="$(profiles)"; decide "$(edit "$X/$GW/a.yml" "$X")" >/dev/null
+[ "$(profiles)" -eq "$p0" ] && ok "an unregistered repository where git answered: exit 3 kept, no bin/profile on the next call" || bad "an unregistered repository: bin/profile ran again ($p0 -> $(profiles))"
 printf '{"schema":2,"name":"xp","mode":"full",%s,"worktree":{"root":"%s","base":"origin/main","implementer":"x","reviewer":"x"}}\n' "$TICKETS" "$T/xwt" >"$HARNESS_HOME/projects/xp/profile.json"
 registry ",{\"key\":\"xp\",\"match\":\"$X\",\"profile\":\"xp\",\"pm\":\"npm\",\"root\":{},\"workspace\":{}}"
 same "the registry adds the repository: a miss, refused" "$(edit "$X/$GW/a.yml" "$X")" deny "names no ticket"
@@ -216,10 +218,51 @@ else
     # path, which no registry entry matches: exit 3, "no project". That answer must not be kept: with git healthy again
     # the edit of a workflow file in O is refused, as without the cache.
     O="$T/outside"; git -C "$R" worktree add -q "$O" misc
+    err="$(GC_GIT_REFUSE=1 node "$HARNESS/bin/profile" -C "$O" --json 2>&1 >/dev/null)"; rc=$?
+    [ "$rc" = 3 ] && [[ "$err" == *"profile: git did not answer for "* ]] && ok "bin/profile while git refuses a folder with a .git: the same exit 3, and the line on stderr the cache looks for" \
+        || bad "bin/profile while git refuses: exit $rc, stderr ${err:0:200}"
     rm -rf "$CACHE"
     decide "$(edit "$O/$GW/main.yml" "$O")" GC_GIT_REFUSE=1 >/dev/null
     same "a worktree outside the registry's folder, after a call while git refused it: refused, as without the cache" \
         "$(edit "$O/$GW/main.yml" "$O")" deny
+    # WS — the common folder of a workspace profile wsp (two repositories ws/a and ws/b, no tickets); WO — a worktree of
+    # R inside it, on the branch misc2. With git healthy WO is R's (refused: misc2 names no ticket). While git refuses,
+    # bin/profile resolves WO by its own path, which lies in the workspace: exit 0 with wsp, which checks no paths.
+    # Neither that answer nor any other given while git refused may be kept.
+    WS="$T/ws"; mkdir -p "$WS/a" "$WS/b" "$HARNESS_HOME/projects/wsp"
+    printf '{"schema":2,"name":"wsp","mode":"full"}\n' >"$HARNESS_HOME/projects/wsp/profile.json"
+    registry ",{\"key\":\"wa\",\"match\":\"$WS/a\",\"profile\":\"wsp\",\"pm\":\"npm\",\"root\":{},\"workspace\":{}},{\"key\":\"wb\",\"match\":\"$WS/b\",\"profile\":\"wsp\",\"pm\":\"npm\",\"root\":{},\"workspace\":{}}"
+    git -C "$R" branch misc2 main; WO="$WS/o"; git -C "$R" worktree add -q "$WO" misc2
+    rm -rf "$CACHE"
+    got="$(decide "$(edit "$WO/$GW/main.yml" "$WO")" GC_GIT_REFUSE=1)"
+    [ "$got" = allow ] && ok "while git refuses, a worktree in a workspace's folder takes the workspace profile (allowed: the case the cache must not keep)" \
+        || bad "the workspace case does not happen while git refuses: $got"
+    same "the guard after a call while git refused a worktree in a workspace's folder: refused, as without the cache" \
+        "$(edit "$WO/$GW/main.yml" "$WO")" deny "names no ticket"
+    # The same through stage-lines, which asks bin/profile through the asynchronous path of the cache and writes the
+    # entry the guard reads.
+    rm -rf "$CACHE"
+    printf '{"hook_event_name":"UserPromptSubmit","session_id":"s1","cwd":%s,"prompt":"x"}' "$(q "$WO")" \
+        | env GC_GIT_REFUSE=1 node "$HOOKS/stage-lines.mjs" >/dev/null 2>&1
+    p0="$(profiles)"; got="$(decide "$(edit "$WO/$GW/main.yml" "$WO")")"; p1="$(profiles)"
+    [[ "$got" == deny*"names no ticket"* ]] && ok "the guard after a stage-lines prompt while git refused: refused, as without the cache" \
+        || bad "the guard after a stage-lines prompt while git refused: ${got:0:200}"
+    [ "$p1" -gt "$p0" ] && ok "after a stage-lines prompt while git refused: the guard asks bin/profile again" \
+        || bad "after a stage-lines prompt while git refused: bin/profile did not run (the entry was kept)"
+    # LINK — a symbolic link to a folder of the worktree O: a cwd spelled through it, whose logical path has no .git above. A force push without a lease from there is
+    # refused with git healthy; one call while git refused must not change that.
+    LINK="$T/link"; ln -s "$O/.github" "$LINK"
+    push() { printf '{"tool_name":"Bash","tool_input":{"command":"git push --force origin HEAD:misc"},"cwd":%s,%s}' "$(q "$1")" "$IMPL"; }
+    rm -rf "$CACHE"
+    decide "$(push "$LINK")" GC_GIT_REFUSE=1 >/dev/null
+    same "a force push from a cwd linked into a worktree, after a call while git refused: refused, as without the cache" \
+        "$(push "$LINK")" deny "lease"
+    # The link pointed elsewhere: first into a folder of the unregistered X (no project: kept), then into O. Neither
+    # spelling has a .git on its logical path, so only the resolved folder tells the two apart.
+    mkdir -p "$X/sub"; rm -f "$LINK"; ln -s "$X/sub" "$LINK"
+    same "a force push from a cwd linked into an unregistered repository: allowed (no project)" "$(push "$LINK")" allow
+    rm -f "$LINK"; ln -s "$O/.github" "$LINK"
+    same "the link now points into a worktree of R: a miss, refused, as without the cache" "$(push "$LINK")" deny "lease"
 fi
 
 # --- the clean-up of the cache folder -----------------------------------------------------------------------------------------

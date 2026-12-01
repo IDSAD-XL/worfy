@@ -18,9 +18,13 @@
 // The content, not the modification time: an edit within the same tick of the clock with the same size is still a
 // change. The key is the folder, the program and the environment variables these answers depend on.
 //
+// The folder is taken with its symbolic links resolved, for the key and for the git files.
+//
 // Not cached, so asked every time: an answer that failed or ran out of time; a folder where git found nothing although
-// a `.git` is there (git refused it: a safe.directory rule may be added later), and exit 3 of bin/profile beside a
-// `.git` (bin/profile answers from the folder's own path when git refuses it); a folder whose git the hook cannot read
+// a `.git` is there (git refused it: a safe.directory rule may be added later); any answer of bin/profile given while
+// git did not answer for a folder with a `.git` above it — bin/profile then resolves the folder by its own path and
+// says so on stderr (GIT_UNANSWERED) — and any answer whose stderr the hook did not read; a folder that cannot be
+// resolved; a folder whose git the hook cannot read
 // alone — any of GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_CEILING_DIRECTORIES or GIT_DISCOVERY_ACROSS_FILESYSTEM
 // set, a `.git` file that names no folder; a relative EVAL_HARNESS_HOME (it is resolved with git).
 // CLAUDE_HOOK_CACHE=off turns the cache off (the tests compare the decisions with and without it).
@@ -164,42 +168,65 @@ export function profileDeps(profileBin, at, env = process.env) {
 export const sameDeps = (a, b) => Array.isArray(a) && Array.isArray(b) && JSON.stringify(a) === JSON.stringify(b)
 
 /**
- * The answer of `bin/profile -C <at> --json` ({status, stdout}): the kept one, else `ask()`'s, kept when it is exit 0
- * with JSON, or exit 3 where no `.git` is found above `at` (keepable), and the files did not change while it ran.
- * `ask` returns {status, stdout} or null (no answer).
+ * The folder `at` with its symbolic links resolved (the native spelling, as bin/profile resolves it), or null when it
+ * cannot be resolved: then nothing is kept for it. The key and the git files are taken from this path, so a folder
+ * spelled through a link is the folder it points to, and a link pointed elsewhere is another key.
+ */
+function realOf(at) {
+    try {
+        return fs.realpathSync.native(at)
+    } catch {
+        return null
+    }
+}
+
+/**
+ * The answer of `bin/profile -C <at> --json` ({status, stdout, stderr}): the kept one, else `ask()`'s, kept when
+ * keepable() says so and the files did not change while it ran. `ask` returns {status, stdout, stderr} or null.
  */
 export function cachedProfile(profileBin, at, ask, env = process.env, cwd) {
-    const key = [profileBin, at]
-    const kept = lookup("profile", key, env, cwd)
+    const real = realOf(at)
+    const key = [profileBin, real ?? at]
+    const kept = real ? lookup("profile", key, env, cwd) : undefined
     if (kept !== undefined) return kept
-    const before = cacheOn(env) ? profileDeps(profileBin, at, env) : null
+    const before = real && cacheOn(env) ? profileDeps(profileBin, real, env) : null
     const answer = ask()
-    if (answer && keepable(answer, at) && before) {
-        const after = profileDeps(profileBin, at, env)
-        if (sameDeps(before, after)) store("profile", key, before, { status: answer.status, stdout: answer.stdout }, env, cwd)
-    }
+    keepProfile(answer, key, before, profileBin, real, env, cwd)
     return answer
 }
 
-/** The same for a hook that asks bin/profile asynchronously: `ask` returns a promise of {status, stdout} or null. */
+/** The same for a hook that asks bin/profile asynchronously: `ask` returns a promise of that object or null. */
 export async function cachedProfileAsync(profileBin, at, ask, env = process.env, cwd) {
-    const key = [profileBin, at]
-    const kept = lookup("profile", key, env, cwd)
+    const real = realOf(at)
+    const key = [profileBin, real ?? at]
+    const kept = real ? lookup("profile", key, env, cwd) : undefined
     if (kept !== undefined) return kept
-    const before = cacheOn(env) ? profileDeps(profileBin, at, env) : null
+    const before = real && cacheOn(env) ? profileDeps(profileBin, real, env) : null
     const answer = await ask()
-    if (answer && keepable(answer, at) && before) {
-        const after = profileDeps(profileBin, at, env)
-        if (sameDeps(before, after)) store("profile", key, before, { status: answer.status, stdout: answer.stdout }, env, cwd)
-    }
+    keepProfile(answer, key, before, profileBin, real, env, cwd)
     return answer
 }
 
-// Exit 3 (no project) is kept only where no `.git` is found above `at`: beside one, bin/profile may have answered from
-// the folder's own path because git refused it (harness/bin/profile falls back to it), and a worktree outside the
-// registry's folder then looks like no project, where the guard allows what it refuses with git healthy.
-function keepable(answer, at) {
-    if (answer.status === 3) return gitDeps(at)?.found === false
+function keepProfile(answer, key, before, profileBin, real, env, cwd) {
+    if (!answer || !before || !keepable(answer)) return
+    const after = profileDeps(profileBin, real, env)
+    if (sameDeps(before, after)) store("profile", key, before, { status: answer.status, stdout: answer.stdout, stderr: "" }, env, cwd)
+}
+
+/**
+ * The line bin/profile writes on stderr when git did not answer although a `.git` is above the folder: it then resolves
+ * the folder by its own path, and with git healthy the same folder may belong to another project.
+ */
+export const GIT_UNANSWERED = "profile: git did not answer for "
+
+// An answer is kept only when git answered inside bin/profile — its stderr was read and holds no GIT_UNANSWERED line —
+// and it is exit 3 (no project) or exit 0 with JSON. Any other answer, or one given while git refused a folder with a
+// `.git` (another owner without safe.directory, a broken git config, no git on PATH), is asked again on the next call:
+// kept, it would decide later calls with git healthy, where a worktree outside the registry's folder looked like no
+// project or like the workspace it lies in.
+function keepable(answer) {
+    if (typeof answer.stderr !== "string" || answer.stderr.includes(GIT_UNANSWERED)) return false
+    if (answer.status === 3) return true
     if (answer.status !== 0) return false
     try {
         JSON.parse(answer.stdout)
@@ -215,13 +242,14 @@ function keepable(answer, at) {
  * is found above `dir`: where there is one, git refused it, and it may not refuse the next time.
  */
 export function cachedTree(dir, ask, env = process.env, cwd) {
-    const key = [dir]
-    const kept = lookup("tree", key, env, cwd)
+    const real = realOf(dir)
+    const key = [real ?? dir]
+    const kept = real ? lookup("tree", key, env, cwd) : undefined
     if (kept !== undefined) return kept
-    const before = cacheOn(env) ? gitDeps(dir) : null
+    const before = real && cacheOn(env) ? gitDeps(real) : null
     const answer = ask()
     if (answer && before && (answer.tree !== null || !before.found)) {
-        const after = gitDeps(dir)
+        const after = gitDeps(real)
         if (after && sameDeps(before.deps, after.deps)) store("tree", key, before.deps, answer.tree, env, cwd)
     }
     return answer ? answer.tree : null
