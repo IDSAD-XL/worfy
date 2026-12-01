@@ -14,7 +14,7 @@ Kind: pr · Epic: worfy-harness-eval · Ticket: 07 · PR: - · Language: ru
 
 ## 2. Деньги: потолок агента ниже потолка Ticket-а
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:143-148` · key lines: 144, 145, 147
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:144-149` · key lines: 145, 146, 148
 
 ```md
 Деньги — потолок Ticket-а 50 USD вместе с judge:
@@ -37,7 +37,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 
 ## 3. Успех case-а решает grader, а не judge
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:174-176` · key lines: 174, 175
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:175-177` · key lines: 175, 176
 
 ```md
 - Успех case-а решает детерминированный grader (`checks` или `evals/grader.sh`). Judge ставит свои оценки как обычно,
@@ -56,7 +56,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 
 ## 4. Скрытый test остаётся скрытым
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:293-303` · key lines: 295, 296, 299
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:294-304` · key lines: 296, 297, 300
 
 ```md
 #### Скрытый test агенту не виден
@@ -84,7 +84,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 
 ## 5. Fixture-ы проверены на хосте: красный до правки, зелёный после
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:321-326` · key lines: 321, 325
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:322-327` · key lines: 322, 326
 
 ```md
 25 ожиданий из 25, exit 0. После первого прогона grader research перестал считать ссылку на блог пометкой
@@ -108,7 +108,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 
 ## 6. Чего проба у research не измерит
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:205-208` · key lines: 205, 207
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:206-209` · key lines: 206, 208
 
 ```md
 Предел research: skill велит запустить агента в фоне, а Claude Code в container-е SkillEvaluator идёт с выключенными
@@ -128,7 +128,7 @@ bridge убирает его только для NVIDIA Build. Значит, п�
 
 ## 7. Дефект набора, найденный в run-е, и как его обошли
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:425-438` · key lines: 425, 427, 429, 434
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:426-439` · key lines: 426, 428, 430, 435
 
 ```md
 1. **В container-е не было git.** У Docker SkillEvaluator не собирает свой базовый image (`base_image_mode:
@@ -158,7 +158,7 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 
 ## 8. Вывод: разница arm-ов — шум, judge — нет
 
-Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:536-554` · key lines: 538, 540, 543, 548, 550
+Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:537-555` · key lines: 539, 541, 544, 549, 551
 
 ```md
 #### Вывод: шум или нет
@@ -215,16 +215,16 @@ Code: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md
 1. Почему лимит агента 35 USD, если потолок Ticket-а 50 USD?
    Ответ: лимит SkillEvaluator не считает judge и только запрещает новые trial-ы, поэтому 15 USD оставлены judge и
    перерасходу.
-   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:143-148`
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:144-149`
 2. Почему вердикт judge не решает успех case-а?
    Ответ: judge засчитал успехом 15 из 15 известных провалов; успех решает grader без модели, а judge с ним
    сверяется.
-   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:174-176`
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:175-177`
 3. Почему скрытые test-ы вписаны в `grader.py`, а не лежат рядом отдельными файлами?
    Ответ: SkillEvaluator кладёт grader в `tests/`, а Harbor загружает `tests/` в container только на проверке,
    после работы агента; `evals/` из копии skill-а вырезается, а fixture из `files/` агент видит.
-   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:293-303`
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:294-304`
 4. Почему разница 0,63 против 0,84 у diagnosing-bugs не говорит, что skill вредит?
    Ответ: skill не сработал ни разу, оба arm-а вели себя одинаково, а 0,63 и 0,84 — разные формулы среднего для двух
    arm-ов.
-   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:536-554`
+   Lines: `.scratch/worfy-harness-eval/issues/07-проба-tier-3-skillevaluator.md:537-555`
