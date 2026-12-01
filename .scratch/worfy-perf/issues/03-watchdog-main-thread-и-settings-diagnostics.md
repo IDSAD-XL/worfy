@@ -1,0 +1,90 @@
+# 03 — Watchdog main thread: блоки > 200 ms в локальный log, число по дням в Settings → Diagnostics
+
+Type: task
+Status: open
+Blocked by: —
+Source: [spec.md](../spec.md), «Ticket-ы», строка 3; «Решения владельца», Q1 (часть 1) и Q4; «Решено Orchestrator-ом»
+(«Метка задачи watchdog-а», «Порог watchdog-а»); «Решения по реализации» («Модули» → main и IPC); «Решения по
+test-ам», Seam 3; «Как поймём, что работает»; истории 8, 9, 13; «Волны», Wave 1
+
+Кто: агент.
+
+Глубина ревью: high (main process: обёртка всех обработчиков IPC).
+
+## Что происходит
+
+- О паузе worfy никто не узнаёт, пока её не заметил владелец. Снимки `sample` пришлось снимать руками.
+- `docs/features/storage-and-diagnostics.md` («Diagnostics»): общего log-а нет; память — число в popover chip-а
+  версии; стеки зависшего приложения — script, который запускают руками.
+- Раздела Settings → Diagnostics нет.
+
+## Что строить
+
+1. **Watchdog в main:** каждый блок main thread > 200 ms пишется строкой в локальный log диагностики — время, метка
+   задачи и длина в ms (Q4). Ничего никуда не отправляется.
+2. **Метка задачи** (spec, «Метка задачи watchdog-а»; возражение критика 3): таймеры, обработчики IPC и обработчики
+   событий файлов (watcher callbacks) main получают имя через одну обёртку. Обработчики IPC обёрнуты уже в одном месте
+   (`src/main/ipc/index.ts`), метка — имя канала.
+   - **Механизм — `AsyncLocalStorage` Node** (или равный ему): обёртка запускает задачу в своём store, и метка идёт
+     через `await` — в callback `fs.stat`, в продолжения promise-ов и в таймеры, которые задача ставит сама. Обёртка,
+     которая ставит метку на входе и снимает на выходе, покрыла бы только синхронную часть: блок из «Проблемы» spec-а
+     (начался в callback-е `fs.stat`) попал бы в `unknown`.
+   - Какой callback держал main thread, watchdog узнаёт по началу и концу callback-а (например, `async_hooks`
+     `before`/`after` или promise hooks) и берёт метку из store этого callback-а. Выбор и его причина — в «Итог».
+   - Цена механизма меряется против предела 1 ms к p99 (пункт 4). Если он дороже, «Итог» говорит это прямо и даёт
+     дешёвый вариант с ценой в точности меток; выбирает Orchestrator с владельцем.
+
+   Блок вне помеченной задачи пишется как `unknown`. Ticket не обязан пометить все таймеры: он метит IPC и источники
+   из spec («Проблема»), остальное — `unknown`.
+3. **Log** лежит в папке данных worfy (ADR 0005), по строке на блок. Ротация на 1 MiB, не больше 4 MiB, как строки
+   `[link]`.
+4. **Сам watchdog дешёвый:** одна гистограмма и один таймер, без записи, пока блоков нет. Его собственный вклад в
+   задержку event loop — не больше 1 ms к p99 на пустом цикле.
+5. **Settings → Diagnostics** — новый раздел в группе App: число блоков > 200 ms по дням за последние 14 дней, у
+   каждого дня — три самые частые метки. Кнопка открывает папку log-а в Finder. Названия в UI — по-английски.
+6. **IPC** нового домена `diagnostics`. Домен `memory` уже занят: это RAM процессов worfy.
+
+## Где в коде
+
+- `src/main/perf/watchdog.ts` — watchdog, метки и log (новый).
+- `src/main/index.ts` — запуск watchdog-а.
+- `src/main/ipc/index.ts` — метка обработчика IPC в общей обёртке.
+- `src/main/ipc/diagnostics.ts` — обработчик числа блоков по дням (новый).
+- `src/shared/ipc/diagnostics.ts` — контракт канала (новый).
+- `src/main/storage/paths.ts` — путь log-а в папке данных.
+- `src/renderer/settings/DiagnosticsSection.tsx` — раздел Settings → Diagnostics (новый).
+- `src/renderer/settings/sections.ts` и `src/renderer/settings/icons.tsx` — значок раздела, если нужен новый.
+- `test/unit/main-watchdog.test.ts` — test watchdog-а (новый).
+- `test/unit/diagnostics-section.test.tsx` — component test раздела (новый).
+- `docs/features/storage-and-diagnostics.md` — раздел Diagnostics: строка таблицы и подраздел о блоках main thread.
+
+## Test-ы
+
+- Unit test watchdog-а на test-часах: блок 250 ms с меткой пишет одну строку с меткой и ms; блок 150 ms не пишет
+  ничего; блок вне метки — `unknown`; ротация на 1 MiB и предел 4 MiB.
+- Unit test: обёртка IPC метит блок именем канала.
+- Unit test: помеченная задача делает `await` файловой операции, и блок начинается в callback-е `fs.stat` после
+  `await` — log пишет метку задачи, а не `unknown`.
+- Component test раздела: число по дням и частые метки из ответа IPC; пустой log — «No blocks over 200 ms».
+- Test, что watchdog не пишет вне папки данных worfy.
+
+## Готово, когда
+
+- [ ] Unit test: блок main thread 250 ms пишет в log строку с временем, меткой задачи и ms; блок 150 ms не пишет
+      ничего.
+- [ ] Unit test: блок внутри обработчика IPC получает имя канала; блок вне помеченной задачи — `unknown`.
+- [ ] Unit test: блок, который начинается в callback-е `fs.stat` после `await` внутри помеченной задачи, пишется с
+      меткой этой задачи, а не `unknown`; механизм переноса метки через `await` (`AsyncLocalStorage` или равный) и его
+      цена к p99 — в «Итог».
+- [ ] Log лежит в папке данных worfy, ротируется на 1 MiB и занимает не больше 4 MiB; test на ротацию.
+- [ ] Watchdog ничего не отправляет по сети и не пишет вне папки данных worfy; test на это.
+- [ ] Settings → Diagnostics показывает число блоков > 200 ms по дням за 14 дней и три частые метки дня; component
+      test.
+- [ ] Свой вклад watchdog-а измерен: p99 задержки event loop на пустом цикле с watchdog-ом и без него отличается не
+      больше чем на 1 ms; числа — в «Итог». (Budget test Ticket-а 01 идёт в той же Wave и здесь не нужен.)
+- [ ] (вручную) Сделай: в Stable worfy открой большой Project и поработай с Session-ами час, потом открой Settings →
+      Diagnostics → Должно быть: виден сегодняшний день с числом блоков > 200 ms и метками задач; кнопка открывает
+      папку log-а в Finder.
+  - needs: mac stable
+- [ ] Feature page `docs/features/storage-and-diagnostics.md` описывает блоки main thread, log и раздел.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
