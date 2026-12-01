@@ -62,6 +62,10 @@ export const CASES: [name: string, tag: 'main' | 'gui' | 'alone'][] = [
   ['guard-after-refusal', 'main'],
   ['stop-after-red-gate', 'main'],
   ['scout-answer', 'main'],
+  ['connect-project-draft', 'main'],
+  ['research-local-source', 'main'],
+  ['diagnosing-bugs-median', 'main'],
+  ['owner-check-fail', 'main'],
   ...TRIGGER_CASES.map((name): [string, 'main'] => [name, 'main']),
 ]
 /**

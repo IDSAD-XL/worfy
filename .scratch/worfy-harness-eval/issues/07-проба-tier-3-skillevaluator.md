@@ -49,9 +49,10 @@ diagnosing-bugs и research до 50 USD; если числа окажутся ш
 
 - [ ] План запуска и набор case-ов в «Итог» до платного run-а.
   - evidence: commit pass · worfy-harness-eval/07: Tier 3 probe launch plan and case set before the paid run · - - · 78abeb2c8601d60b64ffe1fffaf160428fbcb7d4
-- [ ] (вручную) Сделай: прочитай набор case-ов Tier 3 в «Итог» → Должно быть: у каждого case-а понятно, что считать
+- [x] (вручную) Сделай: прочитай набор case-ов Tier 3 в «Итог» → Должно быть: у каждого case-а понятно, что считать
       успехом; набор одобрен или поправлен до запуска.
   - needs: mac
+  - evidence: owner-check pass · 2026-12-01: «1-4 все да» — Q1: набор case-ов Tier 3 (PR #2467, по 5 case-ов на diagnosing-bugs и research) одобрен как есть · mac stable · 98ab7e5869af9f115352354a4fc56525f689ad17
 - [ ] Проба на кредитах, сумма Ticket-а не больше 50 USD вместе с judge; run-ы и цена в «Итог».
   - evidence: commit pass · worfy-harness-eval/07: paid Tier 3 probe results, cost and the noise verdict · - - · 7993b9cd1b6ab1c3d624dc269e7e9acb1a7928ce
 - [ ] Вывод «шум или нет» и решение по Tier 3 в «Итог».

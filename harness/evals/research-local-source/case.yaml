@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: research-local-source
+context:
+  scaffold_script: scaffold.sh
