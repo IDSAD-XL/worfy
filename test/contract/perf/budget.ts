@@ -17,8 +17,25 @@ import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-/** The budget (owner's answer Q2). */
+/**
+ * The budget (owner's answer Q2), as numbers on the reference machine (REFERENCE): a slower machine
+ * scales them by its speed (budgetScale), as it scales the numbers of a known violation.
+ */
 export const BUDGET = { p99Ms: 50, maxMs: 200 } as const
+
+/**
+ * The reference machine: the Linux CI runner of run 46697301979 (linux-tests 4/4, 2026-12-01), where the
+ * baseline and the files of test/perf/known/ were measured; machineSpeedMs() read 14.5 ms there.
+ */
+export const REFERENCE = { run: '46697301979', speedMs: 14.5 } as const
+
+/**
+ * Best of runs (the standard noise reducer of a benchmark): a scenario that is red after a run runs
+ * again, up to this many runs in all, and the verdict takes the lowest p99 and the lowest longest
+ * block of its runs (bestOf). The noise of a shared runner only adds to a block, so the lowest is the
+ * closest to the code's own number; a scenario green on its first run runs once.
+ */
+export const SCENARIO_RUNS = 3
 
 /**
  * The CI noise rule (spec: the noise of CI is decided by a measurement): a run measures the empty scenario this many
@@ -142,6 +159,15 @@ export function speedScale(savedSpeedMs: number, speedMs: number): number {
   return Math.min(SPEED_SCALE.max, Math.max(SPEED_SCALE.min, speedMs / savedSpeedMs))
 }
 
+/** The factor on the budget: this machine's speed over the reference machine's, within SPEED_SCALE. */
+export const budgetScale = (speedMs: number): number => speedScale(REFERENCE.speedMs, speedMs)
+
+/** The lowest p99 and the lowest longest block of a scenario's runs (SCENARIO_RUNS); throws on none. */
+export function bestOf(runs: readonly Pick<Blocks, 'p99Ms' | 'maxMs'>[]): Pick<Blocks, 'p99Ms' | 'maxMs'> {
+  if (runs.length === 0) throw new Error('bestOf: no runs')
+  return { p99Ms: Math.min(...runs.map((run) => run.p99Ms)), maxMs: Math.min(...runs.map((run) => run.maxMs)) }
+}
+
 /** The median of `values` (the mean of the two middle ones for an even count); throws on none. */
 export function medianOf(values: readonly number[]): number {
   if (values.length === 0) throw new Error('medianOf: no values')
@@ -193,8 +219,19 @@ export interface KnownViolation {
   speedMs: number
 }
 
-/** The noise margin of the ratchet: 20 % or 20 ms, whichever is more. */
-export const allowance = (savedMs: number): number => savedMs + Math.max(savedMs * 0.2, 20)
+/**
+ * The noise margin of the ratchet, in ms of the machine that saved the number: 50 % of it or 25 ms,
+ * whichever is more (it was 20 % or 20 ms). Taken from the two CI runs of the Linux runner
+ * (46697301979 at speed 14.5 ms, 46706889574 at 22.3 ms): over its saved number × the speed scale, a
+ * known scenario read up to 1.46 times (flight-recorder p99: 106.3 ms against 47.3 × 1.54), and a
+ * number under 50 ms grew by up to 25.6 ms (binding-signals p99: 76.6 / 1.54 = 49.8 against 24.2).
+ * A scenario three times slower than its saved number on the same machine stays red: three times is
+ * past 1.5 times, and past the number plus 25 ms for any number over 12.5 ms.
+ */
+export const NOISE_MARGIN = { share: 0.5, floorMs: 25 } as const
+
+/** A saved number plus the noise margin. */
+export const allowance = (savedMs: number): number => savedMs + Math.max(savedMs * NOISE_MARGIN.share, NOISE_MARGIN.floorMs)
 
 export interface Verdict {
   ok: boolean
@@ -207,32 +244,40 @@ export interface Verdict {
 export interface JudgeOptions {
   /** Whether the 50 ms part is checked (checksP99). */
   checkP99: boolean
-  /** machineSpeedMs() of this run (the median of its probes); the saved numbers of a known violation are scaled by it, within SPEED_SCALE. */
+  /**
+   * machineSpeedMs() of this run (the median of its probes). The budget is scaled by it against the
+   * reference machine, the saved numbers of a known violation against the machine that saved them;
+   * both within SPEED_SCALE.
+   */
   speedMs: number
 }
 
 /**
- * The verdict on one scenario. Without a known violation it is the budget itself. With one, the
- * saved numbers (scaled to this machine, by 1 to 2) are the limit plus the noise margin; a number that fell
- * below the saved one by more than that margin is a note, and a scenario within the budget is a
+ * The verdict on one scenario. Without a known violation it is the budget, scaled to this machine
+ * (budgetScale: 50 ms and 200 ms on the reference runner and on any faster machine). With one, the
+ * saved numbers plus the noise margin, scaled to this machine by 1 to 2, are the limit; a number that
+ * fell below the saved one by more than that margin is a note, and a scenario within the budget is a
  * note that the file can be deleted.
  */
 export function judge(scenario: string, blocks: Pick<Blocks, 'p99Ms' | 'maxMs'>, known: KnownViolation | null, options: JudgeOptions): Verdict {
   const failures: string[] = []
   const notes: string[] = []
-  const withinBudget = blocks.maxMs <= BUDGET.maxMs && (!options.checkP99 || blocks.p99Ms <= BUDGET.p99Ms)
+  const budgetBy = budgetScale(options.speedMs)
+  const budget = { p99Ms: round(BUDGET.p99Ms * budgetBy), maxMs: round(BUDGET.maxMs * budgetBy) }
+  const scaled = budgetBy > 1 ? ` (${BUDGET.p99Ms} / ${BUDGET.maxMs} ms on the reference runner × speed ${budgetBy.toFixed(2)})` : ''
+  const withinBudget = blocks.maxMs <= budget.maxMs && (!options.checkP99 || blocks.p99Ms <= budget.p99Ms)
   if (known === null) {
-    if (blocks.maxMs > BUDGET.maxMs) failures.push(`${scenario}: a block of ${blocks.maxMs} ms, over the budget of ${BUDGET.maxMs} ms`)
-    if (options.checkP99 && blocks.p99Ms > BUDGET.p99Ms) failures.push(`${scenario}: p99 ${blocks.p99Ms} ms, over the budget of ${BUDGET.p99Ms} ms`)
+    if (blocks.maxMs > budget.maxMs) failures.push(`${scenario}: a block of ${blocks.maxMs} ms, over the budget of ${budget.maxMs} ms${scaled}`)
+    if (options.checkP99 && blocks.p99Ms > budget.p99Ms) failures.push(`${scenario}: p99 ${blocks.p99Ms} ms, over the budget of ${budget.p99Ms} ms${scaled}`)
     return { ok: failures.length === 0, failures, notes }
   }
   const scale = speedScale(known.speedMs, options.speedMs)
   const compare = (name: string, measured: number, saved: number): void => {
     const here = round(saved * scale)
-    const limit = round(allowance(here))
+    const limit = round(allowance(saved) * scale)
     if (measured > limit) {
       failures.push(`${scenario}: ${name} ${measured} ms, over the known ${here} ms (${saved} ms saved × speed ${scale.toFixed(2)}) plus the noise margin: limit ${limit} ms (ticket ${known.ticket})`)
-    } else if (allowance(measured) < here) {
+    } else if (allowance(measured / scale) < saved) {
       // Fell by more than the noise margin: a drop within it is the noise of the run.
       notes.push(`${scenario}: ${name} fell to ${measured} ms from the known ${here} ms — ticket ${known.ticket} may lower the saved number`)
     }

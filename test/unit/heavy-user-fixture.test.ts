@@ -21,19 +21,23 @@ afterAll(async () => {
 })
 
 /**
- * Every file of a fixture written under `root`: its path from `root` and the sha1 of its content,
- * with the folder itself — a new temporary one each time, named in the cwd of records and in the
- * folder names of projects/ — written as `<root>`.
+ * `text` with the fixture's folder `root` — a new temporary one each time — written as `<root>`, in
+ * each form a file holds it: as a JSON string in the cwd of records (on Windows its backslashes are
+ * doubled there), as it is, and as the folder name of a Project under projects/.
  */
+function neutral(text: string, root: string): string {
+  const names = [JSON.stringify(root).slice(1, -1), root, projectDirName(root)]
+  return names.reduce((out, name) => out.split(name).join('<root>'), text)
+}
+
+/** Every file of a fixture written under `root`: its path from `root` and the sha1 of its content, both with `<root>` for the folder. */
 function hashes(root: string): Map<string, string> {
-  const names = [root, projectDirName(root)]
-  const neutral = (text: string): string => names.reduce((out, name) => out.split(name).join('<root>'), text)
   const out = new Map<string, string>()
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name)
       if (entry.isDirectory()) walk(path)
-      else out.set(neutral(relative(root, path)), createHash('sha1').update(neutral(readFileSync(path, 'utf8'))).digest('hex'))
+      else out.set(neutral(relative(root, path), root), createHash('sha1').update(neutral(readFileSync(path, 'utf8'), root)).digest('hex'))
     }
   }
   walk(root)
@@ -88,6 +92,18 @@ describe('the heavy-user fixture', () => {
     expect(first.size).toBeGreaterThan(100)
     expect(again).toEqual(first)
     expect(other).not.toEqual(first)
+  })
+
+  it('compares the files of two folders on Windows too, where a record holds the folder with doubled backslashes', () => {
+    // Two temporary folders of a Windows run: the cwd of a record is a JSON string, so «C:\Users» is «C:\\Users» in the file.
+    const record = (root: string): string => JSON.stringify({ cwd: `${root}\\repos\\workflow`, path: `${root}\\home` })
+    const one = 'C:\\Users\\runneradmin\\AppData\\Local\\Temp\\worfy-heavy-user-AbC123'
+    const two = 'C:\\Users\\runneradmin\\AppData\\Local\\Temp\\worfy-heavy-user-XyZ789'
+    expect(record(one)).toContain('C:\\\\Users')
+    expect(neutral(record(one), one)).toBe(neutral(record(two), two))
+    expect(neutral(record(one), one)).not.toContain('worfy-heavy-user-')
+    // The folder as it is, and as a Project's folder name under projects/.
+    expect(neutral(`${one}\\home ${projectDirName(one)}-repos-workflow`, one)).toBe('<root>\\home <root>-repos-workflow')
   })
 
   it('streams records into the Session and its running Subagents until it is stopped', async () => {
