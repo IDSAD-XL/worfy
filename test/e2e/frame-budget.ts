@@ -1,0 +1,196 @@
+// The renderer's frame budget of worfy-perf (ticket 02; spec, owner's answer Q2): while a Session on the
+// Canvas streams its answer, a frame of the renderer takes 16 ms or less. This file holds what the e2e
+// test test/e2e/frame-budget.spec.ts needs besides Playwright: the numbers of a run of frames, the frame
+// that counts as on time on the display, the CI noise decision, the verdict with the ratchet of a known
+// violation, and the fake agent's script that streams. test/unit/frame-budget.test.ts tests all of it.
+//
+// A frame is the interval between two requestAnimationFrame callbacks in worfy's window (spec, how a
+// frame of the renderer is measured). rAF fires once per refresh of the display, so on a 60 Hz display
+// no frame is shorter than 16.7 ms, and a frame drawn on time reads 16.7 ms, not 16. A frame counts as
+// on time while it is shorter than one and a half refreshes, the usual line of a dropped frame: on a
+// 60 Hz display under 25 ms, on a 120 Hz one the 16 ms of the budget (onTimeMs).
+//
+// The ratchet and the noise margin are ticket 01's (test/contract/perf/budget.ts: allowance, speedScale,
+// readKnown). The known violation of the frames lies in test/perf/known/frames/, not in test/perf/known/:
+// readKnown there feeds test/contract/main-thread-budget.test.ts, which has no frame scenario.
+import { join } from 'node:path'
+import { allowance, speedScale, type KnownViolation, type Verdict } from '../contract/perf/budget'
+
+/** The budget (owner's answer Q2): a frame of 16 ms or less; the CI noise rule's coarse part: no frame over 200 ms. */
+export const FRAME_BUDGET = { frameMs: 16, maxMs: 200 } as const
+
+/** A frame is on time while it is shorter than this many refreshes of the display. */
+export const ON_TIME_REFRESHES = 1.5
+
+/**
+ * The CI noise rule for frames (spec, «the noise of CI is decided by a measurement», answer Q-a): the
+ * empty Canvas is measured this many times; when its p99 is past the frame on time in at least one of
+ * them, CI checks only frames over 200 ms, and the 16 ms part is checked by `pnpm test:frames`.
+ */
+export const NOISE_WINDOWS = 5
+
+/** The scenario's name: the name of its known file is `<ticket>-frames-streaming.ts`. */
+export const FRAMES_SCENARIO = 'frames-streaming'
+
+/** The folder of the frames' known violation. */
+export const FRAMES_KNOWN_DIR = join(import.meta.dirname, '..', 'perf', 'known', 'frames')
+
+/**
+ * What the empty Canvas measured on the macOS CI runner, and the decision taken from it: whether CI
+ * checks the 16 ms part. A run does not decide again; it compares its own measure with this one
+ * (frameNoiseDecision).
+ */
+export const RECORDED_FRAME_NOISE: { checksFrame: boolean; run: string; emptyP99Ms: readonly number[]; refreshMs: number } = {
+  // The runner's display refreshed every 22.4 ms (the median frame), and every p99 of the empty Canvas was
+  // past the frame on time of 33.7 ms: on the CI macOS runner only the 200 ms bound is checked; the 16 ms
+  // frame is checked by `pnpm test:frames` on a real display.
+  checksFrame: false,
+  /** The run that measured it: GitHub Actions run, job macos-e2e of PR #2502 (head 26926b90c), 2026-12-01. */
+  run: '46738202788',
+  emptyP99Ms: [40, 39.7, 40.8, 39.1, 38.1],
+  refreshMs: 22.4,
+}
+
+export interface FrameStats {
+  /** How many frames the run drew. */
+  frames: number
+  p95Ms: number
+  p99Ms: number
+  /** The longest frame. */
+  maxMs: number
+  /** The median frame: one refresh of the display when most frames are on time. */
+  medianMs: number
+}
+
+const round = (value: number): number => Math.round(value * 10) / 10
+
+/** The value at percentile `p` of sorted `values`, by nearest rank. */
+const nearestRank = (sorted: readonly number[], p: number): number => sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)]!
+
+/** p95, p99, the longest and the median of `intervals` (ms); throws on none. */
+export function frameStats(intervals: readonly number[]): FrameStats {
+  if (intervals.length === 0) throw new Error('frameStats: no frames — the window drew nothing while it was measured')
+  const sorted = [...intervals].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  const median = sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2
+  return { frames: sorted.length, p95Ms: round(nearestRank(sorted, 95)), p99Ms: round(nearestRank(sorted, 99)), maxMs: round(sorted.at(-1)!), medianMs: round(median) }
+}
+
+/** The longest frame that is still on time on a display that refreshes every `refreshMs`. */
+export function onTimeMs(refreshMs: number): number {
+  return Math.max(FRAME_BUDGET.frameMs, round(refreshMs * ON_TIME_REFRESHES))
+}
+
+/**
+ * `full` under `pnpm test:frames` — the package manager names the script in npm_lifecycle_event, and
+ * Playwright passes the environment on to its workers — or with WORFY_FRAME_BUDGET=full; undefined otherwise.
+ */
+export function frameBudgetMode(env: NodeJS.ProcessEnv): 'full' | undefined {
+  return env.WORFY_FRAME_BUDGET === 'full' || env.npm_lifecycle_event === 'test:frames' ? 'full' : undefined
+}
+
+export interface FrameNoiseDecision {
+  /** Whether this run checks p99 of a frame against the frame on time. */
+  checkFrame: boolean
+  /** Why the run is red: it measured a noisier runner than the recorded decision allows. */
+  failure: string | null
+  /** What the run says without turning red. */
+  warning: string | null
+}
+
+/**
+ * The noise decision of one run, from the p99 of each run of the empty Canvas. `pnpm test:frames`
+ * (mode `full`) checks the 16 ms part. With no recorded decision the run's own empty Canvas decides.
+ * Otherwise the recorded decision holds: a run noisier than a recorded «16 ms is checked» fails, as its
+ * 16 ms verdict cannot be trusted; a run quieter than a recorded «200 ms only» says so.
+ */
+export function frameNoiseDecision(recorded: boolean | null, emptyP99Ms: readonly number[], onTime: number, mode: string | undefined): FrameNoiseDecision {
+  if (mode === 'full') return { checkFrame: true, failure: null, warning: null }
+  const quiet = emptyP99Ms.length >= NOISE_WINDOWS && emptyP99Ms.every((p99) => p99 <= onTime)
+  const measured = `the empty Canvas's p99 ${emptyP99Ms.join(', ')} ms`
+  if (recorded === null) {
+    return {
+      checkFrame: quiet,
+      failure: null,
+      warning: `no recorded decision yet (RECORDED_FRAME_NOISE in test/e2e/frame-budget.ts): ${measured} against the frame on time of ${onTime} ms decides this run — ${quiet ? 'p99 of a frame is checked' : 'only frames over 200 ms are checked'}`,
+    }
+  }
+  if (recorded && !quiet) {
+    return { checkFrame: true, failure: `${measured} is over ${onTime} ms in at least one run: this runner disagrees with the recorded decision (CI checks the 16 ms part); its 16 ms verdict is not to be trusted`, warning: null }
+  }
+  if (!recorded && quiet) {
+    return { checkFrame: false, failure: null, warning: `${measured} is quieter than the recorded decision (CI checks frames over 200 ms only): the 16 ms part stays unchecked here; the decision may be measured again` }
+  }
+  return { checkFrame: recorded, failure: null, warning: null }
+}
+
+export interface FrameJudgeOptions {
+  /** Whether p99 of a frame is checked (frameNoiseDecision). */
+  checkFrame: boolean
+  /** The frame on time on this display (onTimeMs). */
+  onTimeMs: number
+  /** machineSpeedMs() of this run: a known violation's numbers are scaled by it, 1 to 2 times. */
+  speedMs: number
+}
+
+/**
+ * The verdict on the frames of a scenario. Without a known violation: red on a frame over 200 ms, and on
+ * p99 past the frame on time when that is checked. With one, its saved numbers plus the noise margin,
+ * scaled to this machine, are the limit (p99 only when checked); a number that fell by more than the
+ * margin is a note, and a scenario within the budget is a note that the file can be deleted.
+ */
+export function judgeFrames(scenario: string, stats: Pick<FrameStats, 'p99Ms' | 'maxMs'>, known: KnownViolation | null, options: FrameJudgeOptions): Verdict {
+  const failures: string[] = []
+  const notes: string[] = []
+  const withinBudget = stats.maxMs <= FRAME_BUDGET.maxMs && (!options.checkFrame || stats.p99Ms <= options.onTimeMs)
+  if (known === null) {
+    if (stats.maxMs > FRAME_BUDGET.maxMs) failures.push(`${scenario}: a frame of ${stats.maxMs} ms, over the budget of ${FRAME_BUDGET.maxMs} ms`)
+    if (options.checkFrame && stats.p99Ms > options.onTimeMs) {
+      failures.push(`${scenario}: p99 of a frame ${stats.p99Ms} ms, over the frame on time of ${options.onTimeMs} ms (${FRAME_BUDGET.frameMs} ms budget, one display refresh)`)
+    }
+    return { ok: failures.length === 0, failures, notes }
+  }
+  const scale = speedScale(known.speedMs, options.speedMs)
+  const compare = (name: string, measured: number, saved: number): void => {
+    const here = round(saved * scale)
+    const limit = round(allowance(saved) * scale)
+    if (measured > limit) {
+      failures.push(`${scenario}: ${name} ${measured} ms, over the known ${here} ms (${saved} ms saved × speed ${scale.toFixed(2)}) plus the noise margin: limit ${limit} ms (ticket ${known.ticket})`)
+    } else if (allowance(measured / scale) < saved) {
+      notes.push(`${scenario}: ${name} fell to ${measured} ms from the known ${here} ms — ticket ${known.ticket} may lower the saved number`)
+    }
+  }
+  compare('the longest frame', stats.maxMs, known.maxMs)
+  if (options.checkFrame) compare('p99 of a frame', stats.p99Ms, known.p99Ms)
+  if (withinBudget) notes.push(`${scenario}: within the budget — the file of ticket ${known.ticket} in test/perf/known/frames/ can be deleted`)
+  return { ok: failures.length === 0, failures, notes }
+}
+
+/** The line a run of frames prints. */
+export function frameLine(name: string, stats: FrameStats, durationMs: number): string {
+  return `[frames] ${name}: p95 ${stats.p95Ms} ms, p99 ${stats.p99Ms} ms, max ${stats.maxMs} ms, median ${stats.medianMs} ms (${stats.frames} frames over ${Math.round(durationMs)} ms)`
+}
+
+/**
+ * The fake agent's script (src/main/agent/fake-script.ts) of a turn that streams `deltas` text deltas:
+ * each waits for one release of `release`, which the test makes at the pace of a streaming answer. The
+ * turn ends with the whole text, and the script starts over at the next message.
+ */
+export function streamingScript(deltas: number, release: string): string {
+  let uuid = 0
+  const id = (): string => `00000000-0000-4000-8000-${String(++uuid).padStart(12, '0')}`
+  const words = Array.from({ length: deltas }, (_, n) => `word${n} `)
+  const text = words.join('')
+  const lines: unknown[] = [
+    { fake: 'wait_message' },
+    { type: 'system', subtype: 'init', cwd: '{{cwd}}', session_id: '{{session}}', tools: ['Bash'], mcp_servers: [], model: 'claude-haiku-4-5-20251001', permissionMode: 'bypassPermissions', slash_commands: [], apiKeySource: 'none', claude_code_version: '2.1.289', uuid: id() },
+    { type: 'system', subtype: 'status', status: 'requesting', session_id: '{{session}}', uuid: id() },
+  ]
+  for (const word of words) {
+    lines.push({ fake: 'wait_release', name: release })
+    lines.push({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: word } }, parent_tool_use_id: null, session_id: '{{session}}', uuid: id() })
+  }
+  lines.push({ type: 'assistant', message: { id: 'msg_fake_frames', model: 'claude-haiku-4-5-20251001', type: 'message', role: 'assistant', content: [{ type: 'text', text }], stop_reason: null }, parent_tool_use_id: null, session_id: '{{session}}', uuid: id() })
+  lines.push({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.0021, duration_ms: 1200, duration_api_ms: 900, num_turns: 1, usage: { input_tokens: 10, output_tokens: deltas, cache_creation_input_tokens: 0, cache_read_input_tokens: 4000 }, modelUsage: {}, permission_denials: [], terminal_reason: 'completed', stop_reason: 'end_turn', session_id: '{{session}}', uuid: id() })
+  return lines.map((line) => `${JSON.stringify(line)}\n`).join('')
+}
