@@ -1,0 +1,62 @@
+# 02 — Budget кадра renderer-а при стриминге: e2e на heavy-user fixture
+
+Type: task
+Status: open
+Blocked by: 01
+Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решения владельца», Q1 (часть 1) и Q2; «Решено Orchestrator-ом»
+(«Как мерить кадр renderer-а», «Шум CI решает замер», «Список известных нарушений»); «Решения по test-ам», Seam 2;
+истории 3, 10, 11; «Волны», Wave 2
+
+Кто: агент.
+
+Глубина ревью: medium (только test-ы).
+
+## Что происходит
+
+- Каждый `delta` стриминга заменяет весь объект `logs` store-а Session (`src/renderer/session/store.ts:127`) и будит
+  всех подписчиков. `useSubagentTrees` и `buildSubagentNodes` пересчитывают деревья и Node-ы всех Session на каждый
+  кусок (`src/renderer/claude-home/subagents.ts:288`, `src/renderer/canvas/sources/subagents.ts:351`).
+- Ни один test не меряет кадры renderer-а. Рывки Canvas при стриминге видит только пользователь.
+
+## Что строить
+
+1. **E2e test** на собранном приложении (Playwright `_electron`): Project из heavy-user fixture Ticket-а 01 открыт на
+   Canvas, на нём Session-ы с деревьями Subagent-ов. Одна Session стримит ответ через fake agent.
+2. **Мера кадра** — промежуток между двумя callback-ами `requestAnimationFrame` в окне, пока идёт стриминг (spec,
+   «Как мерить кадр renderer-а»). Test печатает p95, p99 и максимум кадра.
+3. **Budget** (Q2): кадр ≤ 16 ms при стриминге.
+4. **Замер шума CI:** пустой Canvas без стриминга на runner-е macOS CI, 5 прогонов. Если он не держит 16 ms, CI
+   проверяет только кадры > 200 ms, а 16 ms проверяет локальная команда. Решение и числа — в «Итог». Это расширение
+   правила Q2 на кадры (spec, «Решено Orchestrator-ом»); владелец подтверждает его при приёмке черновика.
+5. **Известное нарушение.** Сегодня test нарушает budget: Ticket 01 кладёт файл в `test/perf/known/` для main, этот
+   Ticket — свой, `test/perf/known/06-frames-streaming.ts` (чинит Ticket 06). Пока файл есть, test проверяет, что
+   нарушение ещё есть.
+6. **Локальная команда** для полного budget-а кадра — script в `package.json`.
+7. Spec входит в таблицу e2e по путям: он идёт, когда PR меняет store Session, деревья Subagent-ов или их Node-ы.
+
+## Где в коде
+
+- `test/e2e/frame-budget.spec.ts` — e2e (новый).
+- `test/perf/known/06-frames-streaming.ts` — известное нарушение (новый).
+- `scripts/e2e-specs.table.json` — пути, по которым идёт spec.
+- `package.json` — локальная команда кадров.
+- Read only: `test/perf/heavy-user.ts`, `test/perf/budget.ts`, `test/e2e/session-history-tail.spec.ts`,
+  `test/e2e/app-stall.ts`, `src/renderer/session/store.ts`, `src/renderer/canvas/sources/subagents.ts`.
+
+## Test-ы
+
+- E2e кадров на heavy-user fixture со стримингом.
+- Пустой Canvas без стриминга — тот же e2e, сценарий замера шума.
+
+## Готово, когда
+
+- [ ] E2e на собранном приложении открывает Project heavy-user fixture, стримит ответ Session и печатает p95, p99 и
+      максимум кадра.
+- [ ] Budget кадра ≤ 16 ms проверяется; без файла в `test/perf/known/` кадр > 16 ms (или > 200 ms, если так решил
+      замер шума) делает test красным.
+- [ ] Замер шума на runner-е macOS сделан (5 прогонов пустого Canvas); решение и числа — в «Итог».
+- [ ] Числа кадров на сегодняшнем коде — в «Итог»: baseline для Ticket-а 06.
+- [ ] Файл `test/perf/known/06-frames-streaming.ts` есть, и test проверяет, что нарушение ещё есть.
+- [ ] Spec стоит в таблице e2e по путям store Session и деревьев Subagent-ов.
+- [ ] Локальная команда из `package.json` проверяет кадр ≤ 16 ms и завершается сама.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
