@@ -14,14 +14,19 @@ Orchestrator-а на 142 MB и каждый растущий файл Subagent-�
 
 ## 2. Чтение файла с места остановки
 
-Code: `src/main/work-track/transcripts.ts:360-384` · key lines: 362, 367, 371, 375, 379, 382
+Code: `src/main/work-track/transcripts.ts:401-432` · key lines: 404, 408, 413, 417, 421, 425, 430
 
 ```ts
   private async growNow<S>(dir: string, name: string, mtimeMs: number, size: number, growing: Growing<S>, tail: Tail): Promise<S> {
+    const file = join(dir, name)
     const known = this.filesOf(dir).get(name)
     if (known?.cursor !== undefined && known.mtimeMs === mtimeMs && known.size === size) return known.value as S
-    let cursor = known?.cursor
-    let state = known?.cursor === undefined ? growing.start() : (known.value as S)
+    // Read on only a file that grew and whose first bytes are those read before: the same size with another time, or
+    // another start, is the file written anew in place, which the byte before the cursor need not tell (it may be a
+    // line end again).
+    const goesOn = known?.cursor !== undefined && known.head !== undefined && size > known.size && (await headOf(file, known.head.bytes)) === known.head.hash
+    let cursor = goesOn ? known.cursor : undefined
+    let state = goesOn ? (known.value as S) : growing.start()
     try {
       for (;;) {
         const chunk = await tail(join(dir, name), cursor, { maxBytes: TAIL_CHUNK_BYTES })
@@ -39,31 +44,37 @@ Code: `src/main/work-track/transcripts.ts:360-384` · key lines: 362, 367, 371, 
       this.filesOf(dir).delete(name)
       throw error
     }
-    this.filesOf(dir).set(name, { mtimeMs, size, value: state, cursor })
+    const bytes = Math.min(HEAD_BYTES, cursor?.offset ?? 0)
+    const hash = await headOf(file, bytes)
+    this.filesOf(dir).set(name, { mtimeMs, size, value: state, cursor, ...(hash === null ? {} : { head: { bytes, hash } }) })
     return state
   }
 ```
 
-- Что делает: файл с прежним штампом отдаёт сохранённый разбор без чтения. Иначе `readNewLines`
-  (`src/main/claude-home/tail.ts`) читает целые строки после курсора, кусками не больше 256 KB, а сохранённый разбор
-  берёт их. Заменённый (`dev:ino`), укороченный или переписанный файл приходит с `reset` — разбор начинается заново.
-  Между кусками — `setImmediate`. Чтение с ошибкой удаляет запись, и следующее начнёт с 0.
+- Что делает: файл с прежним штампом отдаёт сохранённый разбор без чтения. Чтение продолжается с курсора, только если
+  файл стал больше и hash его первых 4 KB прежний; иначе (тот же размер с новым временем, другое начало) разбор
+  начинается с 0. `readNewLines` (`src/main/claude-home/tail.ts`) читает целые строки после курсора, кусками не больше
+  256 KB, а сохранённый разбор берёт их. Заменённый (`dev:ino`), укороченный или переписанный файл приходит с `reset`
+  — разбор тоже начинается заново. Между кусками — `setImmediate`. Чтение с ошибкой удаляет запись, и следующее начнёт
+  с 0.
 - Почему здесь: Ticket называет `TranscriptCache` в `src/main/work-track/transcripts.ts`. Чтение байтами до последнего
   `\n` уже было в `tail.ts`: им Flight Recorder читает живой Run, и половина многобайтового символа там не
   раскодируется.
 - Без него: каждый опрос разбирает весь живой transcript и все растущие файлы Subagent-ов — то, что вешало окно.
 - Требование: [Что сделать, п. 1, 2, 4](../issues/192-учёт-лимитов-перечитывает-весь-transcript-на-каждом-опросе.md#что-сделать)
 - Риски и пробелы test-ов: последняя строка без `\n` ждёт своего `\n`; прежний разбор брал её, если она уже была целым
-  JSON. Файл, переписанный на месте так, что байт перед курсором снова `\n`, не отличить от дописанного; test на такой
-  случай нет.
+  JSON. Файл, переписанный на месте, ловится по размеру и по hash первых 4 KB (два test-а); переписанный так, что первые
+  4 KB те же, а размер вырос, не отличить от дописанного.
 
 ## 3. Один разбор файла за раз
 
-Code: `src/main/work-track/transcripts.ts:347-358` · key lines: 350, 351, 352
+Code: `src/main/work-track/transcripts.ts:386-399` · key lines: 388, 391, 392, 393
 
 ```ts
-  grow<S>(dir: string, name: string, mtimeMs: number, size: number, growing: Growing<S>, tail: Tail = readNewLines): Promise<S> {
+  grow<S>(dir: string, name: string, stamp: Stamp, growing: Growing<S>, tail: Tail = readNewLines): Promise<S> {
     const file = join(dir, name)
+    if (!stamp.isFile) return Promise.reject(Object.assign(new Error(`EISDIR: illegal operation on a directory, read '${file}'`), { code: 'EISDIR' }))
+    const { mtimeMs, size } = stamp
     const now = (): Promise<S> => this.growNow(dir, name, mtimeMs, size, growing, tail)
     const before = this.busy.get(file)
     const read = before === undefined ? now() : before.then(now, now)
@@ -76,8 +87,10 @@ Code: `src/main/work-track/transcripts.ts:347-358` · key lines: 350, 351, 352
   }
 ```
 
-- Что делает: второй разбор того же файла ждёт первый, а потом находит его результат по штампу или дочитывает только
-  новое.
+- Что делает: папка с именем transcript-а отказывается по штампу (EISDIR) ещё до чтения: на Windows `readNewLines`
+  открывает папку и читает её как пустой файл (размер 0), и проход по другим папкам не считал её нечитаемой (красный
+  `usage-service.test.ts` на Windows). Второй разбор того же файла ждёт первый, а потом находит его результат по
+  штампу или дочитывает только новое.
 - Почему здесь: разбор мутирует сохранённое состояние. Два разбора с одного курсора добавили бы одни строки дважды.
 - Без него: test «is read once by two reads at once» красный: файл разбирается дважды (проверено мутантом).
 - Требование: [Что сделать, п. 3](../issues/192-учёт-лимитов-перечитывает-весь-transcript-на-каждом-опросе.md#что-сделать)
@@ -86,7 +99,7 @@ Code: `src/main/work-track/transcripts.ts:347-358` · key lines: 350, 351, 352
 
 ## 4. Разбор Session, который дополняется
 
-Code: `src/main/work-track/transcripts.ts:430-453` · key lines: 434, 439, 448, 450
+Code: `src/main/work-track/transcripts.ts:478-501` · key lines: 482, 487, 496, 498
 
 ```ts
 function sessionGrowing(session: string): Growing<SessionState> {
@@ -220,10 +233,10 @@ exit 0, `[gate] green (fast)`. Шесть мутантов (замок, курс
 1. Почему разбор не начинается заново, когда файл вырос, а штамп (время, размер) сменился?
    - Ответ: штамп только говорит, что читать надо; с какого места — решает курсор, и `reset` от `readNewLines` бывает
      лишь у заменённого, укороченного или переписанного файла.
-   - Строки: `src/main/work-track/transcripts.ts:360-384`
+   - Строки: `src/main/work-track/transcripts.ts:401-432`
 2. Что сломалось бы без замка на файл, если два чтения пришли одновременно?
    - Ответ: оба начали бы с одного курсора и добавили одни и те же строки в одно состояние — ответы и факты удвоились бы.
-   - Строки: `src/main/work-track/transcripts.ts:347-358`
+   - Строки: `src/main/work-track/transcripts.ts:386-399`
 3. Почему чтение, упавшее на середине, удаляет запись файла, а не оставляет её?
    - Ответ: состояние уже взяло часть строк, а курсор остался старым; следующее чтение взяло бы их ещё раз.
-   - Строки: `src/main/work-track/transcripts.ts:377-381`
+   - Строки: `src/main/work-track/transcripts.ts:423-427`
