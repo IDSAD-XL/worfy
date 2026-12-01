@@ -653,6 +653,26 @@ describe('where gh and git run', () => {
   })
 })
 
+describe('the worktree branches of one Stages update (worfy-perf 07)', () => {
+  it('one update of the Stages with 5 worktree refs runs one epic-status process for all of them', async () => {
+    const world = makeWorld()
+    const branches = ['02', '03', '04', '05', '06'].map((n) => `demo/${n}`)
+    for (const branch of branches) git(world.repo, 'worktree', 'add', '-q', join(world.repo, '.claude', 'worktrees', branch.slice(5)), branch)
+    // One line per run of the stub epic-status: the refs it was asked, `.` for none.
+    const runs = join(dir, 'stub-runs.log')
+    writeFileSync(runs, '')
+    process.env.STUB_RUNS = runs
+    cleanups.push(async () => void delete process.env.STUB_RUNS)
+    const { hub } = hubOver(world, fullProfile(world), stubGh({ pulls: [], deployments: [], deployMarks: [] }).gh)
+
+    const snapshot = await hub.open(world.repo, { id: 1, send: () => undefined })
+
+    expect(snapshot.error).toBeNull()
+    const branchRuns = readFileSync(runs, 'utf8').split('\n').filter((line) => line.includes('demo/'))
+    expect(branchRuns.map((line) => line.split(' ').sort())).toEqual([branches])
+  })
+})
+
 describe('the e2e lock', () => {
   it('free, held for PRs, held with an empty or broken holder.json', async () => {
     const lock = join(dir, 'lock')

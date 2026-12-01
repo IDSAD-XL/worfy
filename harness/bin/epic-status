@@ -6,6 +6,11 @@
 // epic-status --json [--ref <ref>] — the same parse, machine-readable, one object per ticket.
 //   Without --ref the working tree is read; with --ref — the branch's tree. Walking branches and merging
 //   their truth is epic-board's job: here lives the reader of ONE tree and nothing more.
+// epic-status --json --ref <ref> --ref <ref>... — several branches' trees in one run (a reader of every worktree
+//   branch of a project starts one process, not one per branch). The answer is one line
+//   {"refs":[…]}: per ref, in the order of the arguments, the object one --ref prints, or {"ref","error"} for a ref
+//   that does not resolve — the run still exits 0. What fails for every ref alike (Silent mode, a root outside git,
+//   the repository root as the tickets root) fails the run as with one --ref. One --ref prints what it always did.
 //   Every ticket carries branch and repo — the values of its `Branch:` and `Repo:` lines (null without one):
 //   in Silent mode the branch name says nothing about the ticket, so the ticket names its branch.
 //   A ticket over several repositories (TICKETS.md, "Header") also carries repos, prs and releases, between repo and ref:
@@ -531,7 +536,8 @@ function specStatusOf(raw) {
     return { status: B(Array.from(value).slice(0, SPEC_STATUS_MAX).join("")), acceptedAt: date ? date[0] : null }
 }
 
-function jsonDump(tree, ref, extra = "") {
+// The --json object of `tree`, labelled `ref`, with `extra` after "tickets", without the newline.
+function jsonSlice(tree, ref, extra = "") {
     const label = jsonRaw(ref)
     const epics = tree.exists ? tree.epics() : []
     const specs = tree.readFiles(
@@ -545,7 +551,11 @@ function jsonDump(tree, ref, extra = "") {
     }
     const e = epics.map((n) => `{"epic":${jsonRaw(n)},"hasSpec":${tree.hasFile(n, "spec.md")},"hasMap":${tree.hasFile(n, "map.md")}${specJson(n)}}`)
     const t = rows(tree, null).map((r) => ticketJson(r, ref))
-    out(`{"ref":${label},"epics":[${e.join(",")}],"tickets":[${t.join(",")}]${extra}}\n`)
+    return `{"ref":${label},"epics":[${e.join(",")}],"tickets":[${t.join(",")}]${extra}}`
+}
+
+function jsonDump(tree, ref, extra = "") {
+    out(jsonSlice(tree, ref, extra) + "\n")
 }
 
 // --- --manual-open ---------------------------------------------------------------------------
@@ -662,6 +672,7 @@ function main() {
     // --- arguments ---------------------------------------------------------------------
     let JSON_MODE = false
     let JSON_REF = ""
+    const JSON_REFS = []
     let ROOT_ARG = ""
     let MANUAL_OPEN = false
     let WITH_LINES = false
@@ -675,6 +686,7 @@ function main() {
         else if (a === "--ref") {
             if (i + 1 >= argv.length) fail(2, "epic-status: --ref without a value")
             JSON_REF = argv[++i]
+            JSON_REFS.push(JSON_REF)
         } else if (a === "--root") {
             if (i + 1 >= argv.length || argv[i + 1] === "") fail(2, "epic-status: --root without a value")
             ROOT_ARG = argv[++i]
@@ -774,30 +786,43 @@ function main() {
             if (anc !== scratch) rel = path.join(rel, path.relative(anc, scratch))
             rel = rel.split(path.sep).join("/")
             if (rel === "") fail(3, `epic-status: tickets root is the repository root ${scratchGit} — --ref is not supported`)
-            // A silent failure here is indistinguishable from "the branch has no tickets", and these are
-            // different answers: the first is a broken tool, the second a fact about the branch.
-            const ls = spawnSync(GIT, ["-C", scratchGit, "ls-tree", "-r", "-z", JSON_REF, "--", rel], {
-                stdio: ["ignore", "pipe", "ignore"],
-                maxBuffer: 1 << 28,
-            })
-            let entries = []
-            if (ls.error || ls.status !== 0) {
-                if (!git(scratchGit, ["rev-parse", "--verify", "--quiet", `${JSON_REF}^{commit}`]).ok)
-                    fail(3, `epic-status: no such ref: ${JSON_REF}`)
-                // the ref exists, it has no tickets root — a legitimate empty answer
-            } else {
-                const prefix = B(rel) + "/"
-                for (const rec of ls.stdout.toString("latin1").split("\0")) {
-                    // <mode> SP <type> SP <object> TAB <path>; symlinks and submodules are not tickets
-                    const tab = rec.indexOf("\t")
-                    if (tab < 0) continue
-                    const [mode, type, oid] = rec.slice(0, tab).split(" ")
-                    const p = rec.slice(tab + 1)
-                    if (type !== "blob" || mode === "120000" || !p.startsWith(prefix)) continue
-                    entries.push([p.slice(prefix.length), oid])
+            // The tree of `ref`; null when the ref does not resolve. A silent failure here is indistinguishable
+            // from "the branch has no tickets", and these are different answers: the first is a broken tool,
+            // the second a fact about the branch.
+            const treeOf = (ref) => {
+                const ls = spawnSync(GIT, ["-C", scratchGit, "ls-tree", "-r", "-z", ref, "--", rel], {
+                    stdio: ["ignore", "pipe", "ignore"],
+                    maxBuffer: 1 << 28,
+                })
+                const entries = []
+                if (ls.error || ls.status !== 0) {
+                    if (!git(scratchGit, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).ok) return null
+                    // the ref exists, it has no tickets root — a legitimate empty answer
+                } else {
+                    const prefix = B(rel) + "/"
+                    for (const rec of ls.stdout.toString("latin1").split("\0")) {
+                        // <mode> SP <type> SP <object> TAB <path>; symlinks and submodules are not tickets
+                        const tab = rec.indexOf("\t")
+                        if (tab < 0) continue
+                        const [mode, type, oid] = rec.slice(0, tab).split(" ")
+                        const p = rec.slice(tab + 1)
+                        if (type !== "blob" || mode === "120000" || !p.startsWith(prefix)) continue
+                        entries.push([p.slice(prefix.length), oid])
+                    }
                 }
+                return refTree(entries, scratchGit)
             }
-            tree = refTree(entries, scratchGit)
+            if (JSON_REFS.length > 1) {
+                const slices = JSON_REFS.map((ref) => {
+                    const t = treeOf(ref)
+                    if (t !== null) return jsonSlice(t, B(ref))
+                    return `{"ref":${jsonRaw(B(ref))},"error":${jsonRaw(B(`epic-status: no such ref: ${ref}`))}}`
+                })
+                out(`{"refs":[${slices.join(",")}]}\n`)
+                finish(0)
+            }
+            tree = treeOf(JSON_REF)
+            if (tree === null) fail(3, `epic-status: no such ref: ${JSON_REF}`)
         }
         let extra = ""
         if (WITH_LINES) {
