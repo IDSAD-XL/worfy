@@ -42,10 +42,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 2; «Решение»
 - [ ] Unit test-ы функции решения: в Session без человека Write, Edit, MultiEdit, NotebookEdit с путём в папке памяти
       и Bash с путём папки памяти в тексте команды получают отказ с текстом «Memory is written only in a Session with
       a person. Put the note into your report.»
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] Unit test: те же вызовы в Session с человеком разрешены.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] Unit test: путь в чужой папке (не папке памяти) guard памяти не останавливает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-guard.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] Unit test (Q12): Session стартует без человека, её возвращают человеку в том же процессе — запись в память после
       этого проходит.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts test/contract/orchestrator-relaunch.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] Hook стоит в Session-ах, которые стартуют без человека (сейчас Autopilot), и читает «есть ли человек» из живого
       состояния Session на каждом вызове, а не значение, запомненное при запуске.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-query-factory.test.ts test/contract/orchestrator-relaunch.test.ts` exit 0 · mac - · e7f3673bc34217e1d6ffbe01159dbab0a173a20f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
