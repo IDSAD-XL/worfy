@@ -83,15 +83,18 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
 - [ ] Генератор пишет heavy-user fixture во временную папку: transcript ~142 MB, ~1700 файлов Subagent-ов, ~30
       Project-ов, ~500 Ticket-ов, живой стриминг; unit test на размеры и на один seed — те же файлы.
   - evidence: test-run pass · `pnpm test -- test/unit/heavy-user-fixture.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/heavy-user-fixture.test.ts test/contract/main-thread-budget.test.ts test/unit/stale-leftovers.test.ts` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
 - [ ] Каждый сценарий из «Что строить», пункт 3, есть в budget test-е и печатает p99 и максимум блока main thread.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] Budget test: сценарий без файла в `test/perf/known/` краснеет на блоке > 200 ms (и на p99 > 50 ms, если CI его
       проверяет); test измерителя на искусственном блоке 300 ms это показывает.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
 - [ ] Ratchet: для сценария с файлом в `test/perf/known/` test красный, только если максимум или p99 выросли выше
       сохранённых больше чем на 20 % или 20 ms (что больше); упавшее число и число ниже budget-а дают сообщение, а не
       красный. Unit test-ы на все три случая.
   - evidence: test-run pass · `pnpm test -- test/contract/main-thread-budget.test.ts` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
 - [ ] Замер шума CI сделан (5 прогонов пустого сценария на runner-е Linux); решение «CI проверяет 50 ms и 200 ms» или
       «CI проверяет 200 ms, 50 ms — локально» и числа записаны в «Итог».
   - evidence: commit pass · worfy-perf/01: CI noise measure, Linux baseline and the round-1 Code story · - - · dc759d3e5bf5cce822219819681d0b4b31f84905
@@ -105,6 +108,7 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
 
 ## Итог
 
