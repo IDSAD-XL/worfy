@@ -1,7 +1,8 @@
 # 01 — Heavy-user fixture и budget test main thread в CI: генератор, сценарии, замер шума CI, известные нарушения
 
 Type: task
-Status: claimed 2026-12-01T16:09Z
+Status: done 2026-12-01T19:23Z
+PR: #2491
 Branch: worfy-perf/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 1; «Решения владельца», Q1 (часть 1) и Q2; «Решено Orchestrator-ом»
@@ -84,31 +85,40 @@ CI. Тогда правятся `vitest.config.ts` или `.github/workflows/ci.
       Project-ов, ~500 Ticket-ов, живой стриминг; unit test на размеры и на один seed — те же файлы.
   - evidence: test-run pass · `pnpm test -- test/unit/heavy-user-fixture.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/heavy-user-fixture.test.ts test/contract/main-thread-budget.test.ts test/unit/stale-leftovers.test.ts` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
+  - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] Каждый сценарий из «Что строить», пункт 3, есть в budget test-е и печатает p99 и максимум блока main thread.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
+  - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] Budget test: сценарий без файла в `test/perf/known/` краснеет на блоке > 200 ms (и на p99 > 50 ms, если CI его
       проверяет); test измерителя на искусственном блоке 300 ms это показывает.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
+  - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] Ratchet: для сценария с файлом в `test/perf/known/` test красный, только если максимум или p99 выросли выше
       сохранённых больше чем на 20 % или 20 ms (что больше); упавшее число и число ниже budget-а дают сообщение, а не
       красный. Unit test-ы на все три случая.
   - evidence: test-run pass · `pnpm test -- test/contract/main-thread-budget.test.ts` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
+  - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] Замер шума CI сделан (5 прогонов пустого сценария на runner-е Linux); решение «CI проверяет 50 ms и 200 ms» или
       «CI проверяет 200 ms, 50 ms — локально» и числа записаны в «Итог».
   - evidence: commit pass · worfy-perf/01: CI noise measure, Linux baseline and the round-1 Code story · - - · dc759d3e5bf5cce822219819681d0b4b31f84905
+  - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] Числа всех сценариев на сегодняшнем коде — в «Итог»: это baseline Epic-а. Список файлов `test/perf/known/` с
       номерами Ticket-ов — там же.
   - evidence: commit pass · worfy-perf/01: heavy-user fixture and the main-thread budget test · - - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
+  - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] Локальная команда из `package.json` проверяет полный budget (p99 ≤ 50 ms, ни одного блока > 200 ms) и завершается
       сама, без watch.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
+  - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] Test проверяет, что в репозиторий fixture-Project-а и в папку Claude test-а ничего не записано.
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
+  - evidence: review pass · PR #2491 · - - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 0c4fba615c54ce7ccdef653b1fbb5478eec94fc0
   - evidence: gate pass · `gate fast` exit 0 · mac - · 35f2b40b20dc4d87a215e79979413c1e183ae982
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46720592160/job/142922123127 · ci - · f3fdb52df02285a78103f1b79fd3dbbdfb77b7cf
 
 ## Итог
 
