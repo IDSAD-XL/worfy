@@ -1,7 +1,8 @@
 # 06 — Feature page, ADR и термин Claude memory в глоссарии; ADR называет связь с `worfy-harness-guarantees/06`
 
 Type: task
-Status: claimed 2026-12-02T16:46Z
+Status: done 2026-12-02T19:48Z
+PR: #2526
 Branch: worfy-memory/06
 Blocked by: 02, 04
 Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решения владельца», Q14; «Решено советником» («Имя: Claude
@@ -45,15 +46,20 @@ memory, не Memory», граница guard-а с Bash); «Решения по �
 - [ ] ADR записывает: auto memory включена по умолчанию; guard в Autopilot и его граница с Bash (переменные и `cd`);
       раздел Claude memory.
   - evidence: commit pass · worfy-memory/06: ADR-0117, the Claude memory page (en, ru) and the glossary term · - - · b86326b7dde9348cb7ffe4d8f42511b8c7856b2b
+  - evidence: review pass · PR #2526 · - - · 78ac26856edd17d47e3b7265ac386c4c6d62e3ee
 - [ ] ADR называет `worfy-harness-guarantees/06`: исключение памяти в guard-е защищённых папок — только для Session с
       человеком; для Session без человека память закрывает `worfy-memory`.
   - evidence: commit pass · worfy-memory/06: ADR-0117, the Claude memory page (en, ru) and the glossary term · - - · b86326b7dde9348cb7ffe4d8f42511b8c7856b2b
+  - evidence: review pass · PR #2526 · - - · 78ac26856edd17d47e3b7265ac386c4c6d62e3ee
 - [ ] Feature page описывает раздел Claude memory, guard и правила Harness о памяти так, как они влиты Ticket-ами 01–05.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 and 24 test files on documents and Claude memory exit 0 · mac - · b86326b7dde9348cb7ffe4d8f42511b8c7856b2b
+  - evidence: review pass · PR #2526 · - - · 78ac26856edd17d47e3b7265ac386c4c6d62e3ee
 - [ ] `CONTEXT.md` определяет термин Claude memory и отличает его от Memory в version popover и от Settings →
       Assistant → Memory.
   - evidence: commit pass · worfy-memory/06: ADR-0117, the Claude memory page (en, ru) and the glossary term · - - · b86326b7dde9348cb7ffe4d8f42511b8c7856b2b
+  - evidence: review pass · PR #2526 · - - · 78ac26856edd17d47e3b7265ac386c4c6d62e3ee
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46954671545/job/143727831105 · ci - · 78ac26856edd17d47e3b7265ac386c4c6d62e3ee
 
 ## Итог
 
