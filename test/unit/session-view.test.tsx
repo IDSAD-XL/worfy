@@ -339,6 +339,8 @@ describe('the event store', () => {
     vi.setSystemTime(NOW + 5000)
     store.acceptAgentEvent({ sessionId: 'sdk-1', event: delta('b') })
     store.acceptAgentEvent({ sessionId: 'sdk-1', event: delta('c') })
+    // The two wait for the next animation frame (worfy-perf ticket 06).
+    await vi.waitFor(() => expect(store.useSessionLogs.getState().logs['sdk-1']?.events.at(-1)).toMatchObject({ text: 'abc' }))
     const { logs } = store.useSessionLogs.getState()
     expect(logs['pending-1']).toBeUndefined()
     // Joined deltas keep the time of the first.

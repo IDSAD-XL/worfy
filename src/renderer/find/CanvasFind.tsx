@@ -25,7 +25,7 @@ import { useLayout, useLayoutOps } from '../canvas/useLayout'
 import { useDocs, useDocText } from '../docs/useDocs'
 import { focusModeActive } from '../focus/focus-state'
 import { activeProject, useProjects } from '../projects/useProjects'
-import { useSessionLogs } from '../session/store'
+import { useSessionLogsOf } from '../session/store'
 import { label, matches as matchesShortcut } from '../shortcuts/match'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { closeFind, drawnUnderTagFilter, openFind, useCanvasRequests } from './canvas-requests'
@@ -289,7 +289,9 @@ function FindBar({ projectId, root }: FindBarProps) {
 
   const layoutNodes = useLayout(projectId).state?.layout.nodes ?? EMPTY_NODES
   const { model } = useWorkflow(root)
-  const logs = useSessionLogs((state) => state.logs)
+  // The Sessions on the Canvas only: an event of another one starts no search.
+  const sessionIds = useMemo(() => layoutNodes.flatMap(({ data }) => (typeof data.sessionId === 'string' ? [data.sessionId] : [])), [layoutNodes])
+  const logs = useSessionLogsOf(sessionIds)
   const { state: docsState } = useDocs(projectId)
   const handoff = useDocText(projectId, docsState?.handoff?.path, docsState?.handoff?.version).text
   const cardNodes = useMemo(() => layoutNodes.filter((node) => node.kind === 'card' && shownOnCanvas(node)).map((node) => ({ nodeId: node.id, cardId: cardIdOf(node) })), [layoutNodes])
