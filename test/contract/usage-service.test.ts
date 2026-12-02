@@ -789,6 +789,8 @@ describe('the cost of a read', () => {
     const reads = (ledger as unknown as { runReads: RunReads }).runReads
     await ledger.read(PROJECT, { kind: 'run', run: RUN })
     expect(reads.tailed).toBe(1)
+    // A line appended: with no file changed the transcripts are not read again (worfy-perf ticket 10).
+    await appendFile(transcriptFile(S1), transcriptLine(S1, '2026-03-03T09:58:00.000Z', response('msg_new', { input: 1 })))
     vi.mocked(readRunTranscripts).mockRejectedValueOnce(Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }))
     await expect(ledger.read(PROJECT, { kind: 'run', run: RUN })).rejects.toMatchObject({ code: 'EIO' })
     expect(reads.tailed).toBe(0)
@@ -801,6 +803,7 @@ describe('the cost of a read', () => {
     // on from where the last one stopped (worfy-polish ticket 193, review of #2482).
     await ledger.read(PROJECT, { kind: 'period', period: { kind: 'week', start: midnight(23) } })
     expect(reads.tailed).toBe(1)
+    await appendFile(transcriptFile(S1), transcriptLine(S1, '2026-03-03T09:59:00.000Z', response('msg_newer', { input: 1 })))
     await ledger.read(PROJECT, { kind: 'run', run: RUN })
     const kept = vi.mocked(readRunTranscripts).mock.calls.map(([, given]) => given!)
     expect(kept.at(-1)!.readLines).toBe(kept.at(-2)!.readLines)

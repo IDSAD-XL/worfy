@@ -58,6 +58,7 @@ import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { claudeHome } from '../storage/paths'
 import { oneList, ResponseList, responseFields, type Responder } from '../usage/transcript-responses'
 import type { HistoryPart } from '../vendors/history'
+import type { WavePrompt } from './wave-prompts'
 import { canonicalWorktree, type CanonicalOptions } from './worktree-path'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -113,6 +114,8 @@ export interface TranscriptReadOptions extends CanonicalOptions {
   readLines?: ReadLines
   /** The parses kept from the last read (ticket 27); none by default: every file is parsed whole. */
   parses?: TranscriptParses
+  /** The times of the prompt of a Wave that names no Session (wave-prompts.ts); by default every transcript of the folder is read whole for them. */
+  prompts?: (prompt: WavePrompt) => Promise<ReadonlyMap<string, readonly Iso[]>>
   /**
    * The history part of a Vendor's driver, for a Run of a Vendor other than UNNAMED_VENDOR, which fails without it. The
    * caller gives it (vendorDriver(vendor).history): this file loads no driver, as the worker of the transcript index
@@ -441,9 +444,10 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
   parses.begin()
   const dir = join(claudeHome(options.env), 'projects', projectDirName(run.root))
   const tickets = [...new Set(run.waves.flatMap((wave) => wave.tickets))]
+  const inRoot = (cwd: string): boolean => isInsidePath(cwd.normalize('NFC'), run.root.normalize('NFC'), platform as NodeJS.Platform)
   const ofProject = (lines: readonly string[]): boolean => {
     const cwd = transcriptCwd(lines)
-    return cwd !== undefined && isInsidePath(cwd.normalize('NFC'), run.root.normalize('NFC'), platform as NodeJS.Platform)
+    return cwd !== undefined && inRoot(cwd)
   }
   const read = new Map<string, readonly string[] | null>()
   const sessionLines = async (session: string): Promise<readonly string[] | null> => {
@@ -454,17 +458,21 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
     return read.get(session) ?? null
   }
 
-  // The prompts of the folder's transcripts, read once, for the Waves that have no session: only
-  // the times are kept, so the files are not held while the others are read.
-  let prompts: Map<string, Map<string, Iso[]>> | undefined
-  const promptTimes = async (text: string): Promise<Map<string, Iso[]>> => {
-    prompts ??= new Map()
+  const sessionOf = (name: string): string | null => {
+    const session = name.endsWith('.jsonl') ? name.slice(0, -'.jsonl'.length) : ''
+    return FILE_ID.test(session) ? session : null
+  }
+  // The prompts of the folder's transcripts for the Waves that have no session, with no `prompts` in the options: each
+  // file read once, and only the times kept, so the files are not held while the others are read.
+  const prompts = new Map<string, Map<string, Iso[]>>()
+  const promptTimes = async (text: string, startedAt: Iso): Promise<ReadonlyMap<string, readonly Iso[]>> => {
+    if (options.prompts !== undefined) return options.prompts({ dir, sessionOf, text, at: ms(startedAt), slackMs: WAVE_SLACK_MS, ofProject: inRoot })
     const known = prompts.get(text)
     if (known !== undefined) return known
     const found = new Map<string, Iso[]>()
     for (const name of (await listDir(dir)).sort()) {
-      const session = name.endsWith('.jsonl') ? name.slice(0, -'.jsonl'.length) : ''
-      if (!FILE_ID.test(session)) continue
+      const session = sessionOf(name)
+      if (session === null) continue
       const lines = await readLines(join(dir, name))
       if (lines === null || !ofProject(lines)) continue
       const times = wavePromptTimes(lines, text)
@@ -482,7 +490,7 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
       if ((await sessionLines(wave.session)) !== null) session = wave.session
     } else if (wave.text !== undefined && wave.text.trim() !== '') {
       let nearest = WAVE_SLACK_MS + 1
-      for (const [id, times] of await promptTimes(wave.text)) {
+      for (const [id, times] of await promptTimes(wave.text, wave.startedAt)) {
         for (const at of times) {
           const distance = Math.abs(ms(at) - ms(wave.startedAt))
           if (distance < nearest) [nearest, session] = [distance, id]

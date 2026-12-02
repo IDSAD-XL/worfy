@@ -22,36 +22,43 @@
 //   RECOMPUTE_INTERVAL_MS looks whether its Journal or a transcript it read has grown, and recomputes
 //   if so — at most once per interval, however many lines came. gh is read at most once per
 //   GITHUB_READ_INTERVAL_MS (the GithubReader keeps its answer that long), and when that interval has
-//   passed the timeline is recomputed for it too. The transcripts of a live Run are read on from where
-//   the last read stopped (src/main/claude-home/tail.ts), not whole: the lines read so far are kept
-//   while the Run is open, and so is the parse of each file (TranscriptParses of transcripts.ts,
-//   ticket 27), which takes only the lines that came since the last step. A Run that is over is read
-//   and parsed whole, once per computation, and kept nowhere.
+//   passed the timeline is recomputed for it too. A step with nothing new reads no file and sends nothing.
+// - A recompute of an open Run takes the new lines only (worfy-perf ticket 10): its Journal is parsed on from
+//   the last read (journal-tail.ts), a gate log read once is not read again, and the transcripts are
+//   tailed where the transcript index runs — in the app in its worker thread, which also makes the
+//   timeline and the summary (run-timelines.ts) and answers what changed of the timeline. A subscriber
+//   that takes patches gets what changed of the view (diffRunView of src/shared/ipc/runs.ts); one that
+//   does not, the whole view. A worker that stopped is asked once more, and a step that finds it stopped
+//   again leaves the Run to the next step. A Run that is over is read whole, once per computation, and
+//   kept nowhere.
 // - The Auto-approval decisions of the Run (worfy-auto-approve ticket 08) come with its view when it has any;
-//   with one in Shadow the view also counts the Shadow decisions of every Run of the Project so far (Q2): each
-//   Journal of the list the computation reads anyway, through the same reader, kept by its size and mtime.
-import { readFile, stat } from 'node:fs/promises'
+//   with one in Shadow the view also counts the Shadow decisions of every Run of the Project so far (Q2): the
+//   Run's own from its Journal, each other Journal's through the same reader, kept by its size and mtime.
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isShadowDecision } from '../../shared/autopilot/auto-approval-summary'
-import { isRunId, journalFileName } from '../../shared/autopilot/journal'
+import { isRunId, journalFileName, parseJournal } from '../../shared/autopilot/journal'
 import type { CrossMachineGate } from '../../shared/flight-recorder/from-github'
 import { githubFacts, githubNoAnswer, type GithubFacts } from '../../shared/flight-recorder/from-github'
 import { journalFacts, type JournalFacts } from '../../shared/flight-recorder/from-journal'
-import { buildTimeline, type LostFact, type RunFacts, type StageEventFact } from '../../shared/flight-recorder/spans'
-import { summarize } from '../../shared/flight-recorder/summary'
-import type { RunAutoApproval, RunGithub, RunListItem, RunView } from '../../shared/ipc/runs'
+import type { LostFact, RunFacts, StageEventFact, Timeline } from '../../shared/flight-recorder/spans'
+import { applyTimeline, type TimelinePatch } from '../../shared/flight-recorder/patch'
+import { diffRunView, type RunAutoApproval, type RunGithub, type RunListItem, type RunPatch, type RunView } from '../../shared/ipc/runs'
+import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import type { PipelineStage } from '../../shared/workflow/pipeline'
-import { journalDir, listRuns, type RunSummary } from '../autopilot/journal'
+import { journalDir, listRuns } from '../autopilot/journal'
 import { appNow } from '../clock'
 import type { GithubHealth } from '../github/github-health'
 import type { ClientId } from '../clients'
 import type { readNewLines } from '../claude-home/tail'
+import { workerStopped } from '../usage/transcript-index/client'
 import { marksInFile, gitRunner, type GitRunner } from '../workflow/stages'
 import { readGateLogs } from './gate-logs'
 import { GITHUB_READ_INTERVAL_MS, GithubReader, repoPageUrl } from './github'
+import { JournalTail, projectOfLines } from './journal-tail'
 import { readLocalVerdicts, type LocalTicket } from './local-verdicts'
-import { TailLines } from './tail-lines'
-import { readRunTranscripts, streamLines, type TranscriptReadOptions } from './transcripts'
+import { localRunTimelines, type RunTimelinesPort, type TimelineQuestion } from './run-timelines'
+import { readRunTranscripts, type TranscriptReadOptions, type TranscriptRun } from './transcripts'
 import { vendorDriver } from '../vendors/registry'
 import { labelled } from '../perf/watchdog'
 
@@ -82,6 +89,8 @@ export interface RunProfile {
 export interface RunSubscriber {
   id: ClientId
   send(view: RunView): void
+  /** Takes what changed since the last view it got instead of the whole view; none — every change comes as `send`. */
+  patch?(patch: RunPatch): void
 }
 
 export interface FlightRecorderOptions {
@@ -105,7 +114,9 @@ export interface FlightRecorderOptions {
   now?: () => number
   /** Starts the live timer: `tick` every `ms`; answers the stop. setInterval by default. */
   schedule?: (tick: () => Promise<void>, ms: number) => () => void
-  /** The incremental read of a file (src/main/claude-home/tail.ts); replaced in tests to see where a read starts. */
+  /** Where the transcripts are read and the timeline is made (the app's transcript index); in this thread by default. */
+  index?: RunTimelinesPort
+  /** The incremental read of a file in this thread (src/main/claude-home/tail.ts); replaced in tests to see where a read starts. */
   tail?: typeof readNewLines
   /** The history part of a Vendor's driver, for a Run of another Vendor than Claude (transcripts.ts); the driver's by default. */
   history?: TranscriptReadOptions['history']
@@ -134,23 +145,33 @@ interface OpenRun {
   profile: RunProfile | null
   /** Remote `origin` of the Project root as the last compute read it; undefined — not read yet (OriginRead). */
   origin: OriginRead | undefined
-  lines: TailLines
+  journal: JournalTail
+  /** The timings.json files of the gate read so far (readGateLogs). */
+  gateRuns: NonNullable<Parameters<typeof readGateLogs>[0]['known']>
   journalSize: number
   live: boolean
   githubAt: number | null
-  /** The last timeline the subscribers got. */
-  last: RunView | null
+  /** The last timeline: its version there, which facts of the transcripts it was made of, and the Run it was asked for. */
+  timeline: { version: string; gen: string | null; run: TranscriptRun | null } | null
+  /** The last view the subscribers got. */
+  last: (RunView & { rev: number }) | null
   /** A recompute in flight; the next one waits for it, so two never interleave their reads. */
   busy: Promise<unknown> | null
 }
 
-/** One computation's inputs that the next one may reuse. */
-interface ComputeState {
-  profile: RunProfile | null
-  /** Read once per open Run, again only on «Retry», like the Profile: a live Run recomputes every 5 s. */
-  origin: OriginRead | undefined
-  lines: TailLines | null
-  retry: boolean
+/** A view made, and what its timeline changed from the entry's last one; null — it was made anew. */
+interface Computed {
+  view: RunView
+  timeline: OpenRun['timeline'] & object
+  timelinePatch: TimelinePatch | null
+  profile: RunProfile
+  origin: OriginRead
+}
+
+/** A new view of an open Run, and what changed of the one before; null — nothing is told over it. */
+interface Recomputed {
+  view: RunView & { rev: number }
+  patch: RunPatch | null
 }
 
 export class FlightRecorder {
@@ -158,7 +179,12 @@ export class FlightRecorder {
   private readonly now: () => number
   private readonly git: GitRunner
   private readonly github: GithubReader
+  private readonly timelines: RunTimelinesPort
   private readonly open_ = new Map<string, OpenRun>()
+  /** The number of the last view made of an open Run (RunView.rev); from the clock, so it grows over a restart too. */
+  private revs: number
+  /** The Project of each Journal, by file: as its run-started line names it, which stays; before there is one, as of the file's stamp. */
+  private readonly projects = new Map<string, { project: string | null; stamp: { size: number; mtimeMs: number } | null }>()
   /**
    * The Shadow decisions of each Journal read so far, by file (worfy-auto-approve ticket 08).
    * shortcut: an entry per Journal file, never dropped; redo when the Journals of a data folder run into the thousands.
@@ -171,6 +197,8 @@ export class FlightRecorder {
     this.env = options.env ?? process.env
     this.now = options.now ?? appNow
     this.git = options.git ?? gitRunner
+    this.revs = this.now()
+    this.timelines = options.index ?? localRunTimelines({ env: this.env, ...(options.tail === undefined ? {} : { tail: options.tail }) })
     this.github = new GithubReader({ gh: options.gh, now: this.now, ...(options.githubHealth === undefined ? {} : { health: options.githubHealth }) })
   }
 
@@ -183,23 +211,23 @@ export class FlightRecorder {
     const newest = runs[0]?.run
     for (const summary of runs) {
       if (epic !== undefined && !summary.epics.includes(epic)) continue
-      const journal = await this.journal(summary.run, projectId).catch(() => null)
-      if (journal === null) continue
-      const live = this.isLive(projectId, summary.run, journal.facts, newest)
-      const { run, forecast } = journal.facts
+      const facts = await this.journal(summary.run, projectId).catch(() => null)
+      if (facts === null) continue
+      const live = this.isLive(projectId, facts, summary.run === newest)
+      const { run, forecast } = facts
       items.push({
         run: summary.run,
-        epic: journal.facts.epic,
-        ...(journal.facts.epics.length > 1 ? { epics: journal.facts.epics } : {}),
+        epic: facts.epic,
+        ...(facts.epics.length > 1 ? { epics: facts.epics } : {}),
         startedAt: run.startedAt,
         stoppedAt: run.stoppedAt,
         reason: run.reason ?? null,
         live,
-        tickets: journal.facts.tickets,
-        by: (journal.facts.by as RunListItem['by'] | undefined) ?? null,
-        mode: journal.facts.mode ?? null,
+        tickets: facts.tickets,
+        by: (facts.by as RunListItem['by'] | undefined) ?? null,
+        mode: facts.mode ?? null,
         forecast: forecast === undefined ? null : { low: forecast.low, high: forecast.high },
-        actual: journal.facts.actual ?? null,
+        actual: facts.actual ?? null,
       })
     }
     return items
@@ -207,7 +235,7 @@ export class FlightRecorder {
 
   /** The timeline of a Run of the Project, computed now. */
   async view(projectId: string, run: string): Promise<RunView> {
-    return (await this.compute(projectId, run, { profile: null, origin: undefined, lines: null, retry: false })).view
+    return (await this.compute(projectId, run, null, false)).view
   }
 
   /**
@@ -220,19 +248,20 @@ export class FlightRecorder {
     const key = `${projectId}\n${run}`
     let entry = this.open_.get(key)
     if (entry === undefined) {
-      entry = { projectId, run, subscribers: new Map(), profile: null, origin: undefined, lines: new TailLines(this.options.tail), journalSize: -1, live: false, githubAt: null, last: null, busy: null }
+      const journal = new JournalTail(this.journalFile(run), run)
+      entry = { projectId, run, subscribers: new Map(), profile: null, origin: undefined, journal, gateRuns: new Map(), journalSize: -1, live: false, githubAt: null, timeline: null, last: null, busy: null }
       this.open_.set(key, entry)
     }
     // The same client opening the Run again comes with a new subscriber; a failed open gives the old one back.
     const before = entry.subscribers.get(subscriber.id)
     entry.subscribers.set(subscriber.id, subscriber)
     try {
-      const view = await this.recompute(entry, false)
+      const made = await this.recompute(entry, false)
       // The recompute has read what the next step would have: the others get it too, or a change
       // (a run-stopped line, new transcript lines) would never reach them.
-      if (this.open_.get(key) === entry) for (const other of entry.subscribers.values()) if (other !== subscriber) other.send(view)
+      this.tell(key, entry, made, subscriber)
       this.sync()
-      return view
+      return made.view
     } catch (error) {
       // No timeline to follow: the subscriber goes, and the entry with it when no one else holds it.
       if (entry.subscribers.get(subscriber.id) === subscriber) {
@@ -268,11 +297,11 @@ export class FlightRecorder {
   async retry(projectId: string, run: string): Promise<RunView> {
     const key = `${projectId}\n${run}`
     const entry = this.open_.get(key)
-    if (entry === undefined) return (await this.compute(projectId, run, { profile: null, origin: undefined, lines: null, retry: true })).view
-    const view = await this.recompute(entry, true)
-    if (this.open_.get(key) === entry) for (const subscriber of entry.subscribers.values()) subscriber.send(view)
+    if (entry === undefined) return (await this.compute(projectId, run, null, true)).view
+    const made = await this.recompute(entry, true)
+    this.tell(key, entry, made)
     this.sync()
-    return view
+    return made.view
   }
 
   /**
@@ -295,33 +324,59 @@ export class FlightRecorder {
       // A Run whose recompute is in flight (an open, a «Retry») is looked at on the next step.
       if (!entry.live || entry.busy !== null || entry.subscribers.size === 0) continue
       const journal = await this.journalSize(entry.run)
-      const grew = journal !== entry.journalSize
-      const transcripts = await entry.lines.changed()
       const github = entry.githubAt !== null && this.now() - entry.githubAt >= GITHUB_READ_INTERVAL_MS
-      if (!grew && !transcripts && !github) continue
-      let view: RunView
+      if (journal === entry.journalSize && !github && !(await this.transcriptsGrew(entry))) continue
+      let made: Recomputed
       try {
-        view = await this.recompute(entry, false)
+        made = await this.recompute(entry, false)
       } catch (error) {
+        // The worker that reads the transcripts stopped, and stopped again: the next step asks it.
+        if (workerStopped(error)) continue
         // The live timeline ends here: the subscribers get the last one, not live, with the reason; the
         // timer stops looking at this Run (the window may open it again).
         const reason = messageOf(error)
         console.warn(`[flight-recorder] the timeline of Run ${entry.run} could not be recomputed: ${reason}`)
         entry.live = false
         if (entry.last === null) continue
-        view = { ...entry.last, timeline: { ...entry.last.timeline, live: false }, error: `the timeline could not be recomputed: ${reason}` }
-        entry.last = view
+        made = this.next(entry, { ...entry.last, timeline: { ...entry.last.timeline, live: false }, error: `the timeline could not be recomputed: ${reason}` }, null)
       }
-      // Let go while it was recomputed (closed, dropped, disposed): no one is to get it.
-      if (this.open_.get(key) !== entry) continue
-      for (const subscriber of entry.subscribers.values()) subscriber.send(view)
+      this.tell(key, entry, made)
     }
     this.sync()
   }
 
+  /** Whether the transcripts of an open live Run hold something its last timeline was not made of. */
+  private async transcriptsGrew({ run, timeline }: OpenRun): Promise<boolean> {
+    if (timeline === null || timeline.run === null) return false
+    try {
+      return (await this.timelines.runGrew({ file: this.journalFile(run), run: timeline.run }, process.platform)) !== timeline.gen
+    } catch {
+      // The recompute asks again, and tells what is wrong.
+      return true
+    }
+  }
+
+  /** A new view of an open Run: its number, and what changed of the view before when its timeline came as a patch. */
+  private next(entry: OpenRun, made: RunView, timelinePatch: TimelinePatch | null): Recomputed {
+    const before = entry.last
+    const view = { ...made, rev: ++this.revs }
+    entry.last = view
+    return { view, patch: before === null || timelinePatch === null ? null : diffRunView(before, view, timelinePatch) }
+  }
+
+  /** Gives the subscribers of an open Run its new view, or what changed of it; nothing when it was let go meanwhile. */
+  private tell(key: string, entry: OpenRun, { view, patch }: Recomputed, except?: RunSubscriber): void {
+    if (this.open_.get(key) !== entry) return
+    for (const subscriber of entry.subscribers.values()) {
+      if (subscriber === except) continue
+      if (patch !== null && subscriber.patch !== undefined) subscriber.patch(patch)
+      else subscriber.send(view)
+    }
+  }
+
   /** Stops the timer and lets every open Run go. */
   dispose(): void {
-    for (const [key, entry] of this.open_) this.forget(key, entry)
+    this.open_.clear()
     this.sync()
   }
 
@@ -329,13 +384,21 @@ export class FlightRecorder {
    * A Run goes on: its Journal has no run-stopped, it is the Project's newest, and Autopilot works on one of its
    * Epics — a Run over a queue is on its second Epic and later ones too (worfy-autopilot-queue ticket 18).
    */
-  private isLive(projectId: string, run: string, facts: JournalFacts, newest: string | undefined): boolean {
-    return facts.run.stoppedAt === null && newest === run && facts.epics.some((epic) => this.options.running(projectId, epic))
+  private isLive(projectId: string, facts: JournalFacts, newest: boolean): boolean {
+    return facts.run.stoppedAt === null && newest && facts.epics.some((epic) => this.options.running(projectId, epic))
   }
 
   private forget(key: string, entry: OpenRun): void {
-    entry.lines.clear()
     this.open_.delete(key)
+    if (entry.timeline !== null) this.letGo(entry.run)
+  }
+
+  /** What was kept of a Run where its timeline is made goes. */
+  private letGo(run: string): void {
+    this.timelines.runClose(this.journalFile(run)).catch((error: unknown) => {
+      // A worker that stopped keeps nothing.
+      if (!workerStopped(error)) console.warn(`[flight-recorder] Run ${run} could not be let go: ${messageOf(error)}`)
+    })
   }
 
   /** The timer runs while an open Run goes on. */
@@ -355,20 +418,22 @@ export class FlightRecorder {
     }
   }
 
-  private recompute(entry: OpenRun, retry: boolean): Promise<RunView> {
-    const run = async (): Promise<RunView> => {
+  private recompute(entry: OpenRun, retry: boolean): Promise<Recomputed> {
+    const run = async (): Promise<Recomputed> => {
       entry.journalSize = await this.journalSize(entry.run)
       if (retry) {
         entry.profile = null
         entry.origin = undefined
       }
-      const result = await this.compute(entry.projectId, entry.run, { profile: entry.profile, origin: entry.origin, lines: entry.lines, retry })
-      entry.profile = result.profile
-      entry.origin = result.origin
-      entry.live = result.view.timeline.live
-      entry.githubAt = result.view.github.state === 'unused' ? null : result.view.github.at
-      entry.last = result.view
-      return result.view
+      const made = await this.compute(entry.projectId, entry.run, entry, retry)
+      entry.profile = made.profile
+      entry.origin = made.origin
+      entry.live = made.view.timeline.live
+      entry.githubAt = made.view.github.state === 'unused' ? null : made.view.github.at
+      entry.timeline = made.timeline
+      // Let go meanwhile: what this computation left there goes too.
+      if (!this.open_.has(`${entry.projectId}\n${entry.run}`)) this.letGo(entry.run)
+      return this.next(entry, made.view, made.timelinePatch)
     }
     const next = (entry.busy ?? Promise.resolve()).then(run, run)
     const settled = next.catch(() => undefined)
@@ -379,31 +444,75 @@ export class FlightRecorder {
     return next
   }
 
+  private journalFile(run: string): string {
+    return join(journalDir(this.env), journalFileName(run))
+  }
+
   private async journalSize(run: string): Promise<number> {
-    return stat(join(journalDir(this.env), journalFileName(run))).then(
+    return stat(this.journalFile(run)).then(
       (info) => info.size,
       () => -1,
     )
   }
 
-  /** The Journal of a Run of the Project: its facts; throws when there is none. */
-  private async journal(run: string, projectId: string): Promise<{ facts: JournalFacts }> {
+  /** The facts of the Journal of a Run of the Project, read whole, or with `tail` from its new lines; throws when there is none. */
+  private async journal(run: string, projectId: string, tail?: JournalTail): Promise<JournalFacts> {
     const notFound = new Error(`there is no Run ${run} of this Project`)
     if (!isRunId(run)) throw notFound
-    let text: string
+    let facts: JournalFacts | null
+    let project: unknown
     try {
-      text = await readFile(join(journalDir(this.env), journalFileName(run)), 'utf8')
+      if (tail !== undefined) ({ facts, project } = await tail.read())
+      else {
+        const lines = (await readFile(this.journalFile(run), 'utf8')).split('\n').filter((line) => line.trim() !== '')
+        facts = journalFacts({ run, lines })
+        project = projectOfLines(run, lines)
+      }
     } catch (error) {
       if (missing(error)) throw notFound
       throw error
     }
-    const lines = text.split('\n').filter((line) => line.trim() !== '')
-    // The Project of a Run is that of its run-started line, as listRuns reads it.
-    const start = lines.map((line) => parseLine(line)).find((value) => value !== null && value.kind === 'run-started' && value.run === run)
-    if (start?.project !== projectId) throw notFound
-    const facts = journalFacts({ run, lines })
-    if (facts === null) throw notFound
-    return { facts }
+    if (project !== projectId || facts === null) throw notFound
+    return facts
+  }
+
+  /** The ids of the Journals of the data folder, newest first. */
+  private async runIds(): Promise<string[]> {
+    const names = await readdir(journalDir(this.env)).catch((error: unknown): string[] => {
+      if (missing(error)) return []
+      throw error
+    })
+    return names
+      .flatMap((name) => (name.endsWith('.jsonl') && isRunId(name.slice(0, -'.jsonl'.length)) ? [name.slice(0, -'.jsonl'.length)] : []))
+      .sort()
+      .reverse()
+  }
+
+  /** The Project of a Journal, as listRuns reads it; the file is not read again once its run-started line named one. */
+  private async projectOf(run: string): Promise<string | null> {
+    const file = this.journalFile(run)
+    const known = this.projects.get(file)
+    if (known !== undefined && known.stamp === null) return known.project
+    // The stamp before the read: a line appended meanwhile is another one, and the next question reads it.
+    const info = await stat(file).catch(() => null)
+    if (info === null) return null
+    if (known !== undefined && known.stamp?.size === info.size && known.stamp.mtimeMs === info.mtimeMs) return known.project
+    const text = await readFile(file, 'utf8').catch(() => null)
+    if (text === null) return null
+    const { events } = parseJournal(text)
+    const start = events.find((event) => event.kind === 'run-started')
+    const project = (start ?? events[0])?.project ?? null
+    this.projects.set(file, { project, stamp: start === undefined ? { size: info.size, mtimeMs: info.mtimeMs } : null })
+    return project
+  }
+
+  /** Whether the Project has no Run after this one. */
+  private async isNewest(projectId: string, run: string): Promise<boolean> {
+    for (const id of await this.runIds()) {
+      if (id <= run) break
+      if ((await this.projectOf(id)) === projectId) return false
+    }
+    return true
   }
 
   /** Remote `origin` of the Project root (the repository gh reads): its URL, or null when git has none. */
@@ -412,32 +521,32 @@ export class FlightRecorder {
     return origin?.code === 0 ? { url: origin.stdout.trim() } : { url: null }
   }
 
-  private async compute(projectId: string, run: string, state: ComputeState): Promise<{ view: RunView; profile: RunProfile; origin: OriginRead }> {
-    const journal = (await this.journal(run, projectId)).facts
+  /** A question to whoever reads the transcripts; a worker that stopped is asked once more: the question starts another. */
+  private async ask<T>(question: () => Promise<T>): Promise<T> {
+    try {
+      return await question()
+    } catch (error) {
+      if (!workerStopped(error)) throw error
+      return question()
+    }
+  }
+
+  /** The view of a Run, computed now; `entry` — the open Run it is for, with what it has read so far. */
+  private async compute(projectId: string, run: string, entry: OpenRun | null, retry: boolean): Promise<Computed> {
+    const journal = await this.journal(run, projectId, entry?.journal)
     const root = this.options.projectRoot(projectId)
     const now = this.now()
-    const runs = await listRuns(projectId, { env: this.env })
-    const newest = runs[0]?.run
-    const live = this.isLive(projectId, run, journal, newest)
+    const live = this.isLive(projectId, journal, await this.isNewest(projectId, run))
     const end = journal.run.stoppedAt ?? (live ? null : (journal.run.lastSeenAt ?? null))
-    const profile = state.profile ?? (await this.options.profile(root))
+    const profile = entry?.profile ?? (await this.options.profile(root))
     // Remote `origin`, read at most once here and kept by an open Run: the marks file and the repository page ask it.
-    let origin = state.origin
+    let origin = entry?.origin
     const originOf = async (): Promise<OriginRead> => (origin ??= await this.readOrigin(root))
 
-    // The transcripts: tailed while the Run goes on and every Wave names its Session; a Wave found by
-    // its text would make the reader scan every transcript of the folder, and none of them is kept.
-    const tailed = live && state.lines !== null && journal.waves.every((wave) => wave.session !== undefined)
-    if (!tailed) state.lines?.clear()
-    state.lines?.begin()
-    const transcripts = await readRunTranscripts(
-      { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt: end, waves: journal.waves, vendor: journal.vendor },
-      {
-        ...(tailed && state.lines !== null ? { env: this.env, readLines: state.lines.read, parses: state.lines.parses } : { env: this.env, readLines: streamLines }),
-        history: this.options.history ?? ((vendor) => vendorDriver(vendor).history),
-      },
-    )
-    state.lines?.settle()
+    // The transcripts of a Claude Run are read where its timeline is made (below); another Vendor's history here.
+    const asked: TranscriptRun = { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt: end, waves: journal.waves, vendor: journal.vendor }
+    const claude = (journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
+    const transcripts = claude ? null : await readRunTranscripts(asked, { env: this.env, history: this.options.history ?? ((vendor) => vendorDriver(vendor).history) })
 
     // The branches of the Tickets: the gh read and the Tickets without a PR need them. Each Epic of a
     // queue Run has its own Tickets: a Ticket's branch is read from its own Epic.
@@ -456,7 +565,7 @@ export class FlightRecorder {
     if (profile.mode === 'silent' || profile.finish === 'local-green') {
       githubState = { state: 'unused', reason: profile.mode === 'silent' ? 'Silent mode: the Tickets end without a PR' : 'workflow.finish is local-green: the Tickets end without a PR' }
     } else {
-      const read = await this.github.read(root, tickets.map(({ branch }) => branch), { retry: state.retry })
+      const read = await this.github.read(root, tickets.map(({ branch }) => branch), { retry })
       if (read.answer === null) {
         github = githubNoAnswer()
         githubState = { state: 'no-answer', at: read.at, reason: read.error }
@@ -469,7 +578,7 @@ export class FlightRecorder {
     }
 
     // The gate logs of the Run's window.
-    const gate = await readGateLogs({ harnessHome: this.options.harnessHome, since: journal.run.startedAt, until: end, now })
+    const gate = await readGateLogs({ harnessHome: this.options.harnessHome, since: journal.run.startedAt, until: end, now, ...(entry === null ? {} : { known: entry.gateRuns }) })
 
     // The Tickets without a PR that were worked on (a status other than open): marks file and git.
     let local: { ticketEvents: StageEventFact[]; lost: LostFact[] } = { ticketEvents: [], lost: [] }
@@ -492,30 +601,40 @@ export class FlightRecorder {
       pipeline: profile.pipeline,
       waves: journal.waves,
       ticketEvents: [...journal.ticketEvents, ...github.ticketEvents, ...local.ticketEvents],
-      work: [...transcripts.work, ...github.work, ...gate.work],
+      work: [...(transcripts?.work ?? []), ...github.work, ...gate.work],
       retryCauses: journal.retryCauses,
       waits: [...journal.waits, ...github.waits],
-      turns: transcripts.turns,
-      lost: [...transcripts.lost, ...github.lost, ...gate.lost, ...local.lost],
+      turns: transcripts?.turns ?? [],
+      lost: [...(transcripts?.lost ?? []), ...github.lost, ...gate.lost, ...local.lost],
       orchestratorMarks: journal.orchestratorMarks,
     }
-    const timeline = buildTimeline(facts)
+    const question: TimelineQuestion = { file: this.journalFile(run), run: claude ? asked : null, facts, known: entry?.timeline?.version ?? null, keep: entry !== null }
+    const answer = await this.ask(() => this.timelines.runTimeline(question, process.platform))
+    const before = entry?.last ?? null
+    let timeline: Timeline
+    let timelinePatch: TimelinePatch | null = null
+    if ('whole' in answer.timeline) timeline = answer.timeline.whole
+    else {
+      if (before === null) throw new Error('a patch of a timeline that was not made')
+      timelinePatch = answer.timeline.patch
+      timeline = applyTimeline(before.timeline, timelinePatch)
+    }
     const read = await originOf()
     const repoUrl = read.url === null ? null : repoPageUrl(read.url)
-    const view: RunView = { projectId, run, epic: journal.epic, ...(journal.epics.length > 1 ? { epics: journal.epics } : {}), timeline, summary: summarize(timeline), github: githubState, repoUrl, profileReason: profile.reason, skippedLines: journal.skipped, error: null }
-    const autoApproval = await this.autoApproval(runs, journal)
+    const view: RunView = { projectId, run, epic: journal.epic, ...(journal.epics.length > 1 ? { epics: journal.epics } : {}), timeline, summary: answer.summary, github: githubState, repoUrl, profileReason: profile.reason, skippedLines: journal.skipped, error: null }
+    const autoApproval = await this.autoApproval(projectId, run, journal)
     if (autoApproval !== null) view.autoApproval = autoApproval
     if (journal.guard.length > 0) view.guard = journal.guard
-    return { view, profile, origin: read }
+    return { view, timeline: { version: answer.version, gen: answer.gen, run: question.run }, timelinePatch, profile, origin: read }
   }
 
   /** The Run's Auto-approval decisions and, with one in Shadow, the Project's Shadow decisions so far; null without a decision. */
-  private async autoApproval(runs: readonly RunSummary[], journal: JournalFacts): Promise<RunAutoApproval | null> {
+  private async autoApproval(projectId: string, run: string, journal: JournalFacts): Promise<RunAutoApproval | null> {
     const decisions = journal.autoApproval
     if (decisions.length === 0) return null
-    if (!decisions.some(isShadowDecision)) return { decisions, shadowSoFar: null }
-    let shadowSoFar = 0
-    for (const summary of runs) shadowSoFar += await this.shadowDecisions(summary)
+    let shadowSoFar = decisions.filter(isShadowDecision).length
+    if (shadowSoFar === 0) return { decisions, shadowSoFar: null }
+    for (const id of await this.runIds()) if (id !== run && (await this.projectOf(id)) === projectId) shadowSoFar += await this.shadowDecisions(id)
     return { decisions, shadowSoFar }
   }
 
@@ -524,27 +643,18 @@ export class FlightRecorder {
    * shape counts in neither; kept by the file's size and mtime, so a recompute reads again only a Journal that
    * changed. A file gone meanwhile counts none.
    */
-  private async shadowDecisions(summary: RunSummary): Promise<number> {
+  private async shadowDecisions(run: string): Promise<number> {
+    const file = this.journalFile(run)
     // The size before the read: a line appended meanwhile changes it, and the next recompute counts again.
-    const info = await stat(summary.file).catch(() => null)
+    const info = await stat(file).catch(() => null)
     if (info === null) return 0
-    const kept = this.shadowCounts.get(summary.file)
+    const kept = this.shadowCounts.get(file)
     if (kept !== undefined && kept.size === info.size && kept.mtimeMs === info.mtimeMs) return kept.count
-    const text = await readFile(summary.file, 'utf8').catch(() => null)
+    const text = await readFile(file, 'utf8').catch(() => null)
     if (text === null) return 0
-    const facts = journalFacts({ run: summary.run, lines: text.split('\n').filter((line) => line.trim() !== '') })
+    const facts = journalFacts({ run, lines: text.split('\n').filter((line) => line.trim() !== '') })
     const count = facts?.autoApproval.filter(isShadowDecision).length ?? 0
-    this.shadowCounts.set(summary.file, { size: info.size, mtimeMs: info.mtimeMs, count })
+    this.shadowCounts.set(file, { size: info.size, mtimeMs: info.mtimeMs, count })
     return count
-  }
-}
-
-/** A Journal line's `kind`, `run` and `project`; null for a line that is not a JSON object. */
-function parseLine(line: string): { kind?: unknown; run?: unknown; project?: unknown } | null {
-  try {
-    const value: unknown = JSON.parse(line)
-    return typeof value === 'object' && value !== null ? (value as { kind?: unknown; run?: unknown; project?: unknown }) : null
-  } catch {
-    return null
   }
 }

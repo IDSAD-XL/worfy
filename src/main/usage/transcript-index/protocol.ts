@@ -2,6 +2,7 @@
 // question with its id, its answer or its error with the same id. Plain data only: they are cloned across the thread.
 // The ledger's questions (ledger-view.ts) carry what the main process read and get the finished view back, so the
 // records of the transcripts stay in the worker, a Run's too (RunReads, worfy-perf ticket 09); Work track's gets the facts with no records.
+// The Flight Recorder's questions (run-timelines.ts, worfy-perf ticket 10) get the timeline of a Run, or what changed of it.
 // A flush also carries a shared buffer, which the worker sets and wakes once the index is saved (Atomics), so the main
 // process can wait for it while it quits. The questions of Subagents and Bindings (worfy-perf ticket 04) carry the
 // version of the answer the main process has, and get no answer back when it is current (agents.ts).
@@ -9,12 +10,13 @@ import { join } from 'node:path'
 import type { AgentSignals } from '../../../shared/binding/resolve'
 import type { LedgerCacheView, LedgerView } from '../../../shared/ipc/ledger'
 import { isInsidePath, projectDirName } from '../../claude-home/project-dir'
+import { RunTimelines, type RunTimelinesPort } from '../../flight-recorder/run-timelines'
 import { claudeHome } from '../../storage/paths'
 import { listDir, statOf, type ClaudePart, type ProjectTranscriptsInput } from '../../work-track/transcripts'
 import { ledgerCacheView, ledgerSessions, ledgerView, type LedgerCacheQuestion, type LedgerQuestion, type LedgerSession, type LedgerTranscripts, type RunSource } from '../ledger-view'
 import type { OtherProjectsInput } from '../other-projects'
-import { RunReads } from '../run-reads'
-import { AgentFiles, plainAgentFs, type AgentFs, type SessionSignals, type SubagentTree, type Versioned } from './agents'
+import { RunReads, type RunFs } from '../run-reads'
+import { AgentFiles, plainAgentFs, type SessionSignals, type SubagentTree, type Versioned } from './agents'
 import { TranscriptIndex, type OtherProjectsAnswer } from './index'
 import { SavedIndex } from './store'
 
@@ -28,6 +30,10 @@ export interface IndexQuestions {
    * question of its own for each Run, so a first read of many long ones has its deadline (client.ts) for each.
    */
   readRun: { args: [source: RunSource, platform: NodeJS.Platform]; answer: void }
+  /** Whether the transcripts of a live Run hold something new, and its timeline (run-timelines.ts). */
+  runGrew: { args: Parameters<RunTimelinesPort['runGrew']>; answer: Awaited<ReturnType<RunTimelinesPort['runGrew']>> }
+  runTimeline: { args: Parameters<RunTimelinesPort['runTimeline']>; answer: Awaited<ReturnType<RunTimelinesPort['runTimeline']>> }
+  runClose: { args: Parameters<RunTimelinesPort['runClose']>; answer: void }
   ledgerSessions: { args: [question: LedgerQuestion]; answer: LedgerSession[] }
   ledgerView: { args: [question: LedgerQuestion]; answer: LedgerView }
   ledgerCache: { args: [question: LedgerCacheQuestion]; answer: LedgerCacheView }
@@ -72,16 +78,19 @@ function ledgerTranscripts(index: IndexAnswers, runs: RunReads, home: string, pl
 export const runFile = (home: string, root: string, session: string): string => join(home, 'projects', projectDirName(root), `${session}.jsonl`)
 
 /**
- * The names and stamps of the files of Subagents as `index` keeps them by the events of the file system, for a path
- * under its `projects/`; anything else listed and stated at every question, as no event tells of it.
+ * The names and stamps of the files of Subagents and Runs as `index` keeps them by the events of the file system, for a
+ * path under its `projects/`; anything else listed and stated at every question, as no event tells of it.
  */
-export function indexedAgentFs(index: TranscriptIndex): AgentFs {
+export function indexedAgentFs(index: TranscriptIndex): RunFs {
   const projects = join(index.home, 'projects')
   const inside = (path: string): boolean => isInsidePath(path, projects)
   return {
     begin: () => index.begin(),
     list: (dir) => (inside(dir) ? index.files.list(dir) : listDir(dir)),
     stat: (file) => (inside(file) ? index.files.stat(file) : statOf(file)),
+    again: (path) => {
+      if (inside(path)) index.mark(path)
+    },
   }
 }
 
@@ -99,6 +108,7 @@ export function answersOf(index: IndexAnswers): PortAnswers {
   const agents = new AgentFiles({ fs })
   const home = transcripts?.home ?? claudeHome()
   const runs = new RunReads({ env: { WORFY_CLAUDE_HOME: home }, fs })
+  const timelines = new RunTimelines(runs)
   const ledger = (platform: NodeJS.Platform): LedgerTranscripts => ledgerTranscripts(index, runs, home, platform)
   return {
     subagents: (path, known) => agents.subagents(path, known),
@@ -108,6 +118,9 @@ export function answersOf(index: IndexAnswers): PortAnswers {
     workTrackTranscripts: async (input, platform) => ({ ...(await index.projectTranscripts(input, platform)), usage: [] }),
     otherProjects: (input, platform) => index.otherProjects(input, platform),
     readRun: async (source, platform) => void (await runs.read(source, platform)),
+    runGrew: (run, platform) => timelines.runGrew(run, platform),
+    runTimeline: (question, platform) => timelines.runTimeline(question, platform),
+    runClose: (file) => timelines.runClose(file),
     ledgerSessions: (question) => ledgerSessions(question, ledger(question.platform)),
     ledgerView: (question) => {
       runs.over(question.over)
@@ -162,6 +175,12 @@ function ask(answers: PortAnswers, request: Exclude<IndexRequest, { method: 'flu
       return answers.otherProjects(...request.args)
     case 'readRun':
       return answers.readRun(...request.args)
+    case 'runGrew':
+      return answers.runGrew(...request.args)
+    case 'runTimeline':
+      return answers.runTimeline(...request.args)
+    case 'runClose':
+      return answers.runClose(...request.args)
     case 'ledgerSessions':
       return answers.ledgerSessions(...request.args)
     case 'ledgerView':

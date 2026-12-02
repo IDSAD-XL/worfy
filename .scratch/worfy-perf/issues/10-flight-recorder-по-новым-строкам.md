@@ -1,7 +1,8 @@
 # 10 — Flight Recorder живого Run-а пересчитывает по новым строкам, а не всё заново
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T08:54Z
+Branch: worfy-perf/10
 Blocked by: 09
 Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения владельца», Q1 («сюда же»: пересчёт Flight Recorder по
 новым строкам); «Решения по реализации» («Модули» → main); «Решения по test-ам», «Данные не меняются»; истории 7, 17;

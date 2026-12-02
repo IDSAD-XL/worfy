@@ -6,7 +6,7 @@
 // Projects" is on (`project`, `read`): it reads the Runs on the Machine where they ran (decision 01,
 // Q7). Its client is held like a window's (ClientHolders): when access goes off the link destroys the
 // client, and every Run it held open is let go.
-import { runsChanged, runsClose, runsList, runsOpen, runsRetry } from '../../shared/ipc/runs'
+import { runsChanged, runsClose, runsList, runsOpen, runsPatched, runsRetry, type RunPatch } from '../../shared/ipc/runs'
 import { ClientHolders, clientOf } from '../clients'
 import type { FlightRecorder, RunProfile } from '../flight-recorder/service'
 import { defineHandler, emit, type HandlerModule } from './index'
@@ -19,7 +19,7 @@ export function runsHandlers(service: () => Promise<Pick<FlightRecorder, 'list' 
   })
   return [
     defineHandler(runsList, async ({ projectId, epic }) => ({ runs: await (await service()).list(projectId, epic) })),
-    defineHandler(runsOpen, async ({ projectId, run }, { event }) => {
+    defineHandler(runsOpen, async ({ projectId, run, patches }, { event }) => {
       const client = clientOf(event)
       if (client === undefined) throw new Error('runs.open: the call came from no client')
       if (!holders.hold(client)) throw new Error('runs.open: the client is gone')
@@ -28,6 +28,13 @@ export function runsHandlers(service: () => Promise<Pick<FlightRecorder, 'list' 
         send: (view) => {
           if (!client.isDestroyed()) emit(client, runsChanged, view)
         },
+        ...(patches === true
+          ? {
+              patch: (patch: RunPatch) => {
+                if (!client.isDestroyed()) emit(client, runsPatched, patch)
+              },
+            }
+          : {}),
       })
     }),
     defineHandler(runsClose, async ({ projectId, run }, { event }) => {
@@ -68,7 +75,7 @@ async function appProfile(root: string): Promise<RunProfile> {
  */
 export function sharedFlightRecorder(): Promise<FlightRecorder> {
   shared ??= (async () => {
-    const [{ app }, { FlightRecorder }, { sharedAutopilot }, { sharedPrTracker }, { workflowHub }, { projectStore }, { harnessHomes }, { claudeHome }, { branchOfTicket }, { appGithubHealth }] = await Promise.all([
+    const [{ app }, { FlightRecorder }, { sharedAutopilot }, { sharedPrTracker }, { workflowHub }, { projectStore }, { harnessHomes }, { claudeHome }, { branchOfTicket }, { appGithubHealth }, { appTranscriptIndex }] = await Promise.all([
       import('electron'),
       import('../flight-recorder/service'),
       import('./autopilot'),
@@ -79,6 +86,7 @@ export function sharedFlightRecorder(): Promise<FlightRecorder> {
       import('../storage/paths'),
       import('../workflow/stages'),
       import('../github/github-health'),
+      import('../usage/transcript-index/app-index'),
     ])
     const recorder = new FlightRecorder({
       harnessHome: harnessHomes(claudeHome()).harnessHome,
@@ -86,6 +94,7 @@ export function sharedFlightRecorder(): Promise<FlightRecorder> {
       profile: appProfile,
       gh: (root, args) => sharedPrTracker().gh(root, args),
       githubHealth: appGithubHealth('Flight recorder'),
+      index: appTranscriptIndex(),
       running: (projectId, epic) => {
         const state = sharedAutopilot().state(projectId)
         return state.status !== 'stopped' && state.epic === epic
