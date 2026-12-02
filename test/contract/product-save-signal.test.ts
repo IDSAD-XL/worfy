@@ -654,7 +654,7 @@ describe('the checkout after the docs PR', () => {
     write(`${TOPIC}/map.md`, '# map\n')
     const { save, queue } = signal()
     await save.signal(PROJECT)
-    rmSync(join(repo, TOPIC), { recursive: true })
+    rmSync(join(repo, TOPIC, 'map.md'))
     merge({ 'src/new.ts': 'export {}\n' })
     const { text } = queue.snapshot().items[0]!
     const head = git('rev-parse', 'HEAD')
