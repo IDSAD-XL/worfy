@@ -66,20 +66,26 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
 
 - [ ] Contract test: пошаговый пересчёт по новым строкам даёт тот же `RunView`, что полный пересчёт, на одной fixture.
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
+  - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 24440f48a
 - [ ] Contract test: пересчёт без новых строк не читает файлов и ничего не отправляет в renderer.
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
+  - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 24440f48a
 - [ ] Contract test: время prompt-ов для Wave без Session находится без чтения transcript-ов целиком.
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
+  - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 24440f48a
 - [ ] Timeline живого Run-а меняется не чаще раза в 5 s, как раньше.
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
+  - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 24440f48a
 - [ ] Сценарий «Flight Recorder» budget test-а на heavy-user fixture с открытым живым Run-ом: p99 ≤ 50 ms и ни одного
       блока дольше 200 ms; его файл в `test/perf/known/` удалён; числа до и после — в «Итог».
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 9a320f167
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 24440f48a
 - [ ] (вручную) Сделай: в Stable worfy запусти Autopilot на Wave большого Project-а и держи Flight Recorder этого Run-а
       открытым → Должно быть: timeline растёт по ходу Run-а, worfy не замирает, Canvas двигается без рывков.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 9a320f167
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 24440f48a
 
 ## Итог
 
@@ -157,3 +163,5 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
   - Test-ы: 8 красных до правки кода; в property test добавлены удаление файлов, запуск agent-а без имени и типа,
     `stoppedByUser`. Мутанты раунда 1 (21): 20 красные сразу; «папка не смотрится заново» выжил, для него добавлен test с
     первым transcript-ом папки.
+  - Проверки раунда 1 на `24440f48a`: `pnpm lint`, `pnpm typecheck` exit 0; 52 файла test-ов модулей (960 passed, 14
+    skipped) exit 0; gate fast exit 0 (`[gate] green (fast)`); `pnpm test:perf` exit 0; story-check exit 0.
