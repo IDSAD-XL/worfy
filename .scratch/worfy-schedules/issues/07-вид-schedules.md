@@ -44,7 +44,9 @@ grilling-а; разбор critic-а, возражение 2 (Run now — в Tick
 ## Готово, когда
 
 - [ ] View button Schedules стоит в Footer по умолчанию и переносится, как остальные; вид показывает карточки и историю.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view test/unit/view- test/unit/schedule test/unit/link-access` exit 0 · mac - · a33047422c6065e7beb1387b309e33b7da230efd
 - [ ] `schedules-view.test.tsx` и `view-buttons.test.ts` зелёные; снимки обеих тем приложены к PR.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/unit/view-buttons.test.ts` exit 0 · mac - · a33047422c6065e7beb1387b309e33b7da230efd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
