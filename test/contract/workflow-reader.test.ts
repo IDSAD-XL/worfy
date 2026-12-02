@@ -2786,6 +2786,45 @@ describe('workflow reader: the parse of the Ticket files kept by path, mtime and
     expect(back).toEqual(await enrichSnapshot(root, snapshot, scratch, { fs: countingFs([]), cache: null }))
   })
 
+  // worfy-perf ticket 15: what else tells the kept parse is stale.
+  it('parses again a Ticket edited to as many bytes with another mtime: a ticked box', async () => {
+    const { root, scratch, snapshot, file } = bigProject()
+    const edited = file('epic-02', 5)
+    const text = `${readFileSync(edited, 'utf8')}\n## Готово, когда\n\n- [ ] (вручную) Do: look → Expect: it is there\n`
+    writeFileSync(edited, text)
+    utimesSync(edited, AT, AT)
+    const cache = new TicketCache()
+    const reads: string[] = []
+    const fs = countingFs(reads)
+    const first = await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+    const checksIn = (model: typeof first) => model.tickets.find((t) => t.epic === 'epic-02' && t.num === 5)?.manualChecks
+    expect(checksIn(first)).toHaveLength(1)
+
+    writeFileSync(edited, text.replace('- [ ] (', '- [x] ('))
+    utimesSync(edited, AT + 2, AT + 2)
+    expect(statSync(edited).size).toBe(Buffer.byteLength(text))
+    reads.length = 0
+    const second = await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+    expect(reads).toEqual([edited])
+    expect(checksIn(second)).not.toEqual(checksIn(first))
+    expect(second).toEqual(await enrichSnapshot(root, snapshot, scratch, { fs: countingFs([]), cache: null }))
+  })
+
+  it('parses every Ticket again when the Profile names other sections', async () => {
+    const { root, scratch, snapshot, file } = bigProject()
+    const other = file('epic-01', 3)
+    writeFileSync(other, `${readFileSync(other, 'utf8')}\n## Trail\n\n- \`src/other.ts\`\n\n## Done\n\n- [ ] (вручную) Do: look → Expect: it is there\n`)
+    const cache = new TicketCache()
+    const fs = countingFs([])
+    const before = await enrichSnapshot(root, snapshot, scratch, { fs, cache })
+    expect(ticketIn(before, 'epic-01', 3)?.files).not.toContain('src/other.ts')
+    for (const headings of [{ trailSection: '## Trail' }, { trailSection: '## Trail', doneSection: '## Done' }, {}]) {
+      const read = await enrichSnapshot(root, snapshot, scratch, { fs, cache, headings })
+      expect(read, JSON.stringify(headings)).toEqual(await enrichSnapshot(root, snapshot, scratch, { fs: countingFs([]), cache: null, headings }))
+      if ('trailSection' in headings) expect(ticketIn(read, 'epic-01', 3)?.files).toContain('src/other.ts')
+    }
+  })
+
   it('reads every stale worktree branch in one epic-status run; a ref that does not resolve fails that branch alone', async () => {
     const repo = makeRepo(dir)
     const { home, log } = makeClaudeHome(dir)
@@ -2898,10 +2937,14 @@ describe('workflow reader and the links on the way to the Tickets (Windows rules
   const NAMES = ['01-first.md', '02-second.md', '03-third.md']
   const ticketText = (file: string): string => ['# Ticket', '', '## Где в коде', '', '- `' + file + '`', ''].join('\n')
 
-  /** The Tickets of one Epic; `linked` maps a link to its target and may change between reads. */
+  /**
+   * The Tickets of one Epic; `linked` maps a link to its target and may change between reads. Each Ticket has a stamp
+   * and a cache of its own system, so its parse is kept as the app keeps it (worfy-perf ticket 15).
+   */
   function system() {
     const lstat: string[] = []
     const readText: string[] = []
+    const stats: string[] = []
     const linked = new Map<string, string>()
     const texts = new Map([[`${SCRATCH}\\alpha\\spec.md`, '# Alpha epic\n'], ...NAMES.map((name, index): [string, string] => [`${ISSUES}\\${name}`, ticketText(`src/${index}.ts`)])])
     const options = {
@@ -2909,13 +2952,19 @@ describe('workflow reader and the links on the way to the Tickets (Windows rules
       fs: {
         readText: async (path: string): Promise<string | null> => (readText.push(path), texts.get(path) ?? null),
         readdir: async (dir: string): Promise<string[]> => (dir === ISSUES ? NAMES : []),
+        stat: async (path: string) => {
+          stats.push(path)
+          const text = texts.get(path)
+          return text === undefined ? null : { mtimeMs: 1, size: text.length }
+        },
       },
+      cache: new TicketCache(),
       links: {
         isLink: async (path: string): Promise<boolean | null> => (lstat.push(path), linked.has(path)),
         readlink: async (path: string): Promise<string> => linked.get(path)!,
       },
     }
-    return { lstat, readText, linked, options }
+    return { lstat, readText, stats, linked, options }
   }
 
   it('looks at each folder on the way to the Tickets once in a read, however many Tickets lie under it', async () => {
@@ -2964,9 +3013,11 @@ describe('workflow reader and the links on the way to the Tickets (Windows rules
     const fake = system()
     const first = await enrichSnapshot(ROOT, SNAPSHOT, SCRATCH, fake.options)
     expect(first.tickets.map((each) => each.filesListed)).toEqual([true, true, true])
+    expect(fake.stats).toEqual(NAMES.map((name) => `${ISSUES}\\${name}`))
 
     fake.linked.set(`${ISSUES}\\01-first.md`, '\\\\evil\\share\\01-first.md')
     fake.readText.length = 0
+    fake.stats.length = 0
     fake.lstat.length = 0
     const second = await enrichSnapshot(ROOT, SNAPSHOT, SCRATCH, fake.options)
     expect(second.tickets.map((each) => [each.files, each.filesListed])).toEqual([
@@ -2975,6 +3026,9 @@ describe('workflow reader and the links on the way to the Tickets (Windows rules
       [['src/2.ts'], true],
     ])
     expect(fake.readText).not.toContain(`${ISSUES}\\01-first.md`)
+    // Nor is it stated, though its parse was kept: a stat follows the link too. The others come from what was kept.
+    expect(fake.stats).toEqual([`${ISSUES}\\02-second.md`, `${ISSUES}\\03-third.md`])
+    expect(fake.readText.filter((path) => path.startsWith(ISSUES))).toEqual([])
     // The second read looked at the folders again, not at answers kept from the first.
     expect(fake.lstat).toContain(ISSUES)
   })

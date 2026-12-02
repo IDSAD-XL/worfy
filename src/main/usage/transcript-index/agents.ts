@@ -7,7 +7,8 @@
 //   cursor of its read (tail.ts) and what the parses made of its lines so far: the Subagent tree's
 //   (src/shared/transcript/subagents.ts) and the Binding signals' (src/shared/binding/signals.ts). A line is read once
 //   for both.
-// - A file is read on from its cursor only when its stamp (size, mtime) changed. Over the transcript index
+// - A file is read on from its cursor only when its stamp (size, mtime) changed, or when its last read failed: what that
+//   read left out is read at the next question, which would otherwise see the same stamp and answer without it. Over the transcript index
 //   (indexedAgentFs, protocol.ts) the names of a folder and the stamps of its files are those the index keeps by the
 //   events of the file system: a question with nothing changed lists, states and reads nothing. With no index
 //   (localAgentIndex: tests, a reader made without the app's worker) every question lists and states anew.
@@ -102,6 +103,8 @@ export interface AgentFilesOptions {
   fs?: AgentFs
   /** The read of a file on from a cursor; readNewLines by default (a test counts the reads). */
   tail?: Tail
+  /** The text of a meta file; readFile by default (a test fails a read). */
+  readMeta?: (path: string) => Promise<string>
 }
 
 /** What every record has: its version among all records (`gen`), and the questions on it one at a time. */
@@ -112,7 +115,10 @@ interface Kept {
 
 /** A file read line by line from its cursor. */
 interface LinesRecord extends Kept {
+  /** Where the next read starts: just past the last line taken, also after a read that failed on its way. */
   cursor: TailCursor | undefined
+  /** A read since the last look did not reach the end: the next question reads on whatever the stamp. */
+  unread: boolean
   /** The stamp it had when it was last looked at; undefined before the first look. */
   stamp: Stamp | null | undefined
 }
@@ -134,6 +140,8 @@ interface JournalRecord extends LinesRecord {
 }
 
 interface MetaRecord extends Kept {
+  /** The last read failed: the next question reads again whatever the stamp. */
+  unread: boolean
   stamp: Stamp | null | undefined
   meta: unknown
 }
@@ -147,6 +155,8 @@ const sameStamp = (a: Stamp | null | undefined, b: Stamp | null): boolean =>
   a !== undefined && (a === null || b === null ? a === b : a.size === b.size && a.mtimeMs === b.mtimeMs && a.isFile === b.isFile)
 
 const isFile = (record: { stamp: Stamp | null | undefined }): boolean => record.stamp?.isFile === true
+
+const isMissing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((error as { code?: string } | null)?.code ?? '')
 
 /** A function that gives the event loop back once SLICE_MS went by since it last did. */
 function slicer(): () => Promise<void> {
@@ -162,6 +172,7 @@ function slicer(): () => Promise<void> {
 export class AgentFiles {
   private readonly fs: AgentFs
   private readonly tail: Tail
+  private readonly readMeta: (path: string) => Promise<string>
   private readonly threads = new Map<string, ThreadRecord>()
   private readonly agents = new Map<string, AgentRecord>()
   private readonly journals = new Map<string, JournalRecord>()
@@ -177,6 +188,7 @@ export class AgentFiles {
   constructor(options: AgentFilesOptions = {}) {
     this.fs = options.fs ?? plainAgentFs
     this.tail = options.tail ?? readNewLines
+    this.readMeta = options.readMeta ?? ((path) => readFile(path, 'utf8'))
   }
 
   /** Bytes read so far from transcripts and journals (meta files aside): asking again costs what was appended. */
@@ -317,7 +329,7 @@ export class AgentFiles {
   private thread(path: string, slice: () => Promise<void>): Promise<ThreadRecord> {
     let record = this.threads.get(path)
     if (record === undefined) {
-      record = { gen: 0, busy: Promise.resolve(), cursor: undefined, stamp: undefined, calls: new Set(), signals: [], binding: emptySignalState() }
+      record = { gen: 0, busy: Promise.resolve(), cursor: undefined, unread: false, stamp: undefined, calls: new Set(), signals: [], binding: emptySignalState() }
       this.threads.set(path, record)
     }
     return this.lines(path, record, slice, {
@@ -338,7 +350,7 @@ export class AgentFiles {
   private agent(path: string, agentId: string, slice: () => Promise<void>): Promise<AgentRecord> {
     let record = this.agents.get(path)
     if (record === undefined) {
-      record = { gen: 0, busy: Promise.resolve(), cursor: undefined, stamp: undefined, agentId, file: emptySubagentFile(agentId, null, true), binding: emptySignalState() }
+      record = { gen: 0, busy: Promise.resolve(), cursor: undefined, unread: false, stamp: undefined, agentId, file: emptySubagentFile(agentId, null, true), binding: emptySignalState() }
       this.agents.set(path, record)
     }
     return this.lines(path, record, slice, {
@@ -357,7 +369,7 @@ export class AgentFiles {
   private journal(path: string, slice: () => Promise<void>): Promise<JournalRecord> {
     let record = this.journals.get(path)
     if (record === undefined) {
-      record = { gen: 0, busy: Promise.resolve(), cursor: undefined, stamp: undefined, agents: new Map() }
+      record = { gen: 0, busy: Promise.resolve(), cursor: undefined, unread: false, stamp: undefined, agents: new Map() }
       this.journals.set(path, record)
     }
     return this.lines(path, record, slice, {
@@ -368,45 +380,58 @@ export class AgentFiles {
     })
   }
 
-  /** A Subagent's meta file, read again when its stamp changed: null when missing, too big, half written or not JSON. */
+  /**
+   * A Subagent's meta file, read again when its stamp changed or its last read failed: null when missing, too big, half
+   * written or not JSON. A read that failed keeps what was known of it.
+   */
   private meta(path: string): Promise<MetaRecord> {
     let record = this.metas.get(path)
     if (record === undefined) {
-      record = { gen: 0, busy: Promise.resolve(), stamp: undefined, meta: null }
+      record = { gen: 0, busy: Promise.resolve(), stamp: undefined, unread: false, meta: null }
       this.metas.set(path, record)
     }
     const meta = record
     return this.locked(meta, async () => {
       const stamp = await this.fs.stat(path)
-      if (sameStamp(meta.stamp, stamp)) return meta
-      meta.stamp = stamp
-      meta.meta = null
+      const same = sameStamp(meta.stamp, stamp)
+      if (same && !meta.unread) return meta
+      let value: unknown = null
+      let unread = false
       if (stamp !== null && stamp.isFile && stamp.size <= META_MAX_BYTES) {
         try {
-          meta.meta = JSON.parse(await readFile(path, 'utf8')) as unknown
-        } catch {
+          value = JSON.parse(await this.readMeta(path)) as unknown
+        } catch (error) {
           // Missing, half written or not JSON: the Subagent is shown from what else is known.
+          unread = !(error instanceof SyntaxError) && !isMissing(error)
+          if (unread) value = meta.meta
         }
       }
-      meta.gen = ++this.gen
+      meta.stamp = stamp
+      meta.unread = unread
+      meta.meta = value
+      // Failed again with nothing else changed: the answers stay as they are.
+      if (!same || !unread) meta.gen = ++this.gen
       return meta
     })
   }
 
   /**
-   * Reads the file at `path` on from the record's cursor when its stamp changed, chunk by chunk, giving the event
-   * loop back between chunks. A file truncated, replaced or rewritten in place starts over (`reset`); a missing one
-   * is empty.
+   * Reads the file at `path` on from the record's cursor when its stamp changed or its last read failed, chunk by
+   * chunk, giving the event loop back between chunks. A file truncated, replaced or rewritten in place starts over
+   * (`reset`); a missing one is empty. A read that fails fails the question; what was taken before it stays, with the
+   * cursor past it. The stamp is from before the read: a write during it is another stamp, read by the next question.
    */
   private lines<R extends LinesRecord>(path: string, record: R, slice: () => Promise<void>, parse: { reset(record: R): void; take(record: R, lines: string[]): void }): Promise<R> {
     return this.locked(record, async () => {
       const stamp = await this.fs.stat(path)
-      if (sameStamp(record.stamp, stamp)) return record
+      if (sameStamp(record.stamp, stamp) && !record.unread) return record
       record.stamp = stamp
+      record.unread = true
       record.gen = ++this.gen
       if (stamp === null || !stamp.isFile) {
         if (record.cursor !== undefined) parse.reset(record)
         record.cursor = undefined
+        record.unread = false
         return record
       }
       for (;;) {
@@ -418,6 +443,7 @@ export class AgentFiles {
         if (!chunk.more) break
         await slice()
       }
+      record.unread = false
       // What was read changed the answers made of it after the gen above was taken: they are made again.
       record.gen = ++this.gen
       return record

@@ -24,7 +24,7 @@ vi.mock('node:fs/promises', async (original) => {
   return { ...actual, lstat: watched('lstat'), readdir: watched('readdir'), readFile: watched('readFile') }
 })
 
-const { enrichSnapshot } = await import('../../src/main/workflow/reader')
+const { enrichSnapshot, TicketCache } = await import('../../src/main/workflow/reader')
 
 afterEach(() => {
   for (const list of Object.values(asked)) list.length = 0
@@ -66,7 +66,8 @@ const filesUnder = (scratch: string, sep: string): Record<string, string> => ({
 
 /**
  * A file system under the given rules: `fs` is what the reader asks for the Tickets, `links` what
- * the walk reads. `calls` records every call in order.
+ * the walk reads. `calls` records every call in order. The Tickets have stamps and a cache of their own, so each is
+ * stated before it is read, as in the app (worfy-perf ticket 15).
  */
 function fakeSystem(files: Record<string, string>, linked: Record<string, string> = {}, rules: typeof win32 = win32, denied: readonly string[] = []) {
   const calls: string[] = []
@@ -88,7 +89,13 @@ function fakeSystem(files: Record<string, string>, linked: Record<string, string
           if (inside.length === 0) throw Object.assign(new Error('ENOENT: ' + dir), { code: 'ENOENT' })
           return [...new Set(inside.map((file) => file.slice(dir.length + 1).split(rules.sep)[0]!))]
         },
+        stat: async (path: string): Promise<{ mtimeMs: number; size: number } | null> => {
+          calls.push('stat ' + path)
+          const text = texts.get(key(path))
+          return text === undefined ? null : { mtimeMs: 1, size: text.length }
+        },
       },
+      cache: new TicketCache(),
       links: {
         isLink: async (path: string): Promise<boolean | null> => {
           calls.push('lstat ' + path)
@@ -127,7 +134,7 @@ describe('enrichSnapshot and a Project root that is itself a link to a share of 
     const model = await enrichSnapshot(LINKED, SNAPSHOT, LINKED + '\\.scratch', { ...fake.options, fs })
     expect(model.epics.map((epic) => epic.title)).toEqual([null, 'Beta epic'])
     expect(model.tickets.map((each) => each.files)).toEqual([[], [], ['src/c.ts']])
-    expect(fake.calls.filter((call) => /^(readFile|readdir) /.test(call) && call.includes('\\alpha'))).toEqual([])
+    expect(fake.calls.filter((call) => /^(readFile|readdir|stat) /.test(call) && call.includes('\\alpha'))).toEqual([])
   })
 
   it('reads nothing when the real path of the root cannot be told, or the stand-in has none: the root is then a link to a share like any other', async () => {
@@ -136,12 +143,12 @@ describe('enrichSnapshot and a Project root that is itself a link to a share of 
       const fs = realpath === undefined ? fake.options.fs : { ...fake.options.fs, realpath }
       const model = await enrichSnapshot(LINKED, SNAPSHOT, LINKED + '\\.scratch', { ...fake.options, fs })
       expect(model.epics.map((epic) => epic.title)).toEqual([null, null])
-      expect(fake.calls.filter((call) => /^(readFile|readdir) /.test(call))).toEqual([])
+      expect(fake.calls.filter((call) => /^(readFile|readdir|stat) /.test(call))).toEqual([])
     }
   })
 })
 
-const followed = (calls: readonly string[]): string[] => calls.filter((call) => call.startsWith('readFile') || call.startsWith('readdir'))
+const followed = (calls: readonly string[]): string[] => calls.filter((call) => /^(readFile|readdir|stat) /.test(call))
 const titles = (model: Awaited<ReturnType<typeof enrichSnapshot>>): (string | null)[] => model.epics.map((epic) => epic.title)
 const filesOf = (model: Awaited<ReturnType<typeof enrichSnapshot>>): string[][] => model.tickets.map((each) => each.files)
 
@@ -174,7 +181,10 @@ describe('enrichSnapshot and a link that leads to a share (Windows rules)', () =
     expect(model.tickets[0]).toMatchObject({ files: [], filesListed: false })
     expect(filesOf(model).slice(1)).toEqual([['src/b.ts'], ['src/c.ts']])
     expect(titles(model)).toEqual(['Alpha epic', 'Beta epic'])
-    expect(system.calls).not.toContain('readFile C:\\p\\repo\\.scratch\\alpha\\issues\\01-first.md')
+    // Nor stated: a stat through the link would contact the host.
+    expect(followed(system.calls).filter((call) => call.endsWith('01-first.md'))).toEqual([])
+    expect(system.calls).toContain('stat C:\\p\\repo\\.scratch\\alpha\\issues\\02-second.md')
+    expect(system.calls.some((call) => call.includes('evil'))).toBe(false)
   })
 
   it.each([

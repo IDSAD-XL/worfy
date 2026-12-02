@@ -10,8 +10,8 @@
 //   otherProjectsUsage of src/main/usage/other-projects.ts) over the index's files, so an answer is the one a read from
 //   the start would give. A file last written before the period or the window asked is never read.
 // - When a folder is listed and a file stated again: once it is marked changed (`mark`, the events of the file system,
-//   watch.ts), and at a sweep — every name and stamp taken anew, at the first question and then at most every
-//   SWEEP_MS, to catch an event that was lost. With no watch running every question is a sweep.
+//   watch.ts), when the last try failed, and at a sweep — every name and stamp taken anew, at the first question and
+//   then at most every SWEEP_MS, to catch an event that was lost. With no watch running every question is a sweep.
 import { dirname, join, posix, win32 } from 'node:path'
 import type { UsageRecord } from '../../../shared/usage/response.mjs'
 import { readNewLines } from '../../claude-home/tail'
@@ -204,7 +204,14 @@ export class TranscriptIndex {
     // Unmarked before the read: a change during it marks the folder again.
     this.marked.delete(key)
     const sweep = this.sweep
-    const names = await this.listOf(dir)
+    let names: string[]
+    try {
+      names = await this.listOf(dir)
+    } catch (error) {
+      // Its mark is gone: with no names kept, the next question lists it whatever is marked.
+      this.listings.delete(key)
+      throw error
+    }
     this.listings.set(key, { names, sweep })
     return names
   }
@@ -215,7 +222,14 @@ export class TranscriptIndex {
     if (known !== undefined && known.sweep === this.sweep && !this.marked.has(key)) return known.stamp
     this.marked.delete(key)
     const sweep = this.sweep
-    const stamp = await this.statFile(file)
+    let stamp: Stamp | null
+    try {
+      stamp = await this.statFile(file)
+    } catch (error) {
+      // As for a folder: the next question states it.
+      this.stamps.delete(key)
+      throw error
+    }
     this.stamps.set(key, { stamp, sweep })
     return stamp
   }
