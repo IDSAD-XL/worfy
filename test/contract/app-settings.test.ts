@@ -13,7 +13,7 @@ import { createLinkIpc, LinkPeer, LinkSender } from '../../src/main/link/ipc-ada
 import { APP_SETTINGS_FILE, AppSettingsStore } from '../../src/main/settings/store'
 import { appSettingsChanged, appSettingsGet, appSettingsSet } from '../../src/shared/ipc/app-settings'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
+import { AUTOPILOT_BUDGET_DEFAULTS, autopilotBudgetOf, autopilotRunOf, autoCompactWindowChosen, autoUpdateOf, BROWSER_SLEEP_DEFAULTS, installAtWaveBoundaryOf, browserSleepOf, clampScale, clampSidebarWidth, DEFAULT_APP_SETTINGS, epicsOlderAfterOf, liveSummaryOf, prInboxDigestOf, prInboxNotifyOf, productSessionSplitOf, SCHEDULE_THRESHOLD_DEFAULTS, scheduleThresholdsOf, SESSION_ARCHIVE_DEFAULTS, sessionArchiveOf, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, sidebarWidthOf, type AppSettings, viewButtonsOf } from '../../src/shared/settings/app-settings'
 import { DEFAULT_VIEW_BUTTONS } from '../../src/shared/layout/view-buttons'
 import { removeTestTree } from '../remove'
 
@@ -515,6 +515,42 @@ describe('AppSettingsStore', () => {
     expect(autopilotBudgetOf(new AppSettingsStore(outside).get())).toEqual({ enabled: false, reservePercent: 15 })
   })
 
+  it('the Limits thresholds of scheduled runs (worfy-schedules ticket 04): an older file gives the defaults, 80 % and the week off; a choice is kept field by field, one outside the bounds in the file reads as not chosen', () => {
+    const file = freshFile()
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, JSON.stringify({ interfaceScale: 1.2, revision: 4 }))
+    const store = new AppSettingsStore(file)
+    expect(store.get()).not.toHaveProperty('scheduleLimits')
+    expect(scheduleThresholdsOf(store.get())).toEqual({ fiveHour: 80, week: null })
+    expect(SCHEDULE_THRESHOLD_DEFAULTS).toEqual({ fiveHour: 80, week: null })
+
+    expect(store.set({ scheduleLimits: { week: 90 } })).toMatchObject({ scheduleLimits: { week: 90 }, revision: 5 })
+    expect(JSON.parse(readFileSync(file, 'utf8')).scheduleLimits).toStrictEqual({ week: 90 })
+    expect(store.set({ scheduleLimits: { fiveHour: 65 } }).scheduleLimits).toStrictEqual({ fiveHour: 65, week: 90 })
+    expect(store.set({ interfaceScale: 1.3 }).scheduleLimits).toStrictEqual({ fiveHour: 65, week: 90 })
+    // Off again is a choice too, not a field left out.
+    expect(store.set({ scheduleLimits: { week: null } })).toMatchObject({ scheduleLimits: { fiveHour: 65, week: null }, revision: 8 })
+    const reread = new AppSettingsStore(file).get()
+    expect(reread.scheduleLimits).toStrictEqual({ fiveHour: 65, week: null })
+    expect(scheduleThresholdsOf(reread)).toEqual({ fiveHour: 65, week: null })
+    // The same choice again changes nothing.
+    expect(store.set({ scheduleLimits: { fiveHour: 65, week: null } }).revision).toBe(8)
+
+    for (const [written, kept] of [
+      [{ fiveHour: 0, week: 101 }, undefined],
+      [{ fiveHour: '80', week: 70 }, { week: 70 }],
+      [{ fiveHour: 100, week: 1.5 }, { fiveHour: 100 }],
+      ['80', undefined],
+    ] as const) {
+      const outside = freshFile()
+      mkdirSync(join(outside, '..'), { recursive: true })
+      writeFileSync(outside, JSON.stringify({ interfaceScale: 1.1, scheduleLimits: written }))
+      const read = new AppSettingsStore(outside).get()
+      expect(read.interfaceScale, JSON.stringify(written)).toBe(1.1)
+      expect(read.scheduleLimits, JSON.stringify(written)).toStrictEqual(kept)
+    }
+  })
+
   it('the default Run mode and the Start window (worfy-resource-planner ticket 04): an older file gives none chosen; a choice is kept field by field and outlives the budget switch', () => {
     const file = freshFile()
     mkdirSync(join(file, '..'), { recursive: true })
@@ -921,6 +957,15 @@ describe('appSettings channels', () => {
       expect((await call('appSettings.set', { autopilotBudget: outside })).ok, JSON.stringify(outside)).toBe(false)
     }
     expect(await call('appSettings.get')).toMatchObject({ ok: true, value: { autopilotBudget: { enabled: true, reservePercent: 50 } } })
+  })
+
+  it('appSettings.set takes the Limits thresholds of scheduled runs within 1–100, the week off too, and refuses the others (worfy-schedules ticket 04)', async () => {
+    const call = await windowCaller()
+    expect(await call('appSettings.set', { scheduleLimits: { fiveHour: 1, week: 100 } })).toMatchObject({ ok: true, value: { scheduleLimits: { fiveHour: 1, week: 100 } } })
+    for (const outside of [{ fiveHour: 0 }, { fiveHour: 101 }, { fiveHour: 80.5 }, { fiveHour: null }, { week: 0 }, { week: 101 }, { week: 'off' }]) {
+      expect((await call('appSettings.set', { scheduleLimits: outside })).ok, JSON.stringify(outside)).toBe(false)
+    }
+    expect(await call('appSettings.set', { scheduleLimits: { week: null } })).toMatchObject({ ok: true, value: { scheduleLimits: { fiveHour: 1, week: null } } })
   })
 
   it('appSettings.set takes the Run mode and the Start window by whole hours, and refuses a mode it does not know, an hour off 0–23 and edges that meet (worfy-resource-planner ticket 04)', async () => {
