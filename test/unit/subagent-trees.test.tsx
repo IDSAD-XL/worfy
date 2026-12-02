@@ -265,6 +265,39 @@ describe('useSubagentTrees: events of a live Session (worfy-perf ticket 06)', ()
     expect(hook.result.current.get(B)).toBe(before.get(B))
   })
 
+  it('text streaming in one Session reads no event of another', async () => {
+    const { stream } = await start([A, B])
+    const { useSessionLogs } = await import('../../src/renderer/session/store')
+    const { hook } = await watch([A, B])
+    // The events of B, with each read of one of them counted.
+    let reads = 0
+    const counted = new Proxy([...(useSessionLogs.getState().logs[B]?.events ?? [])], {
+      get: (events, key, self) => {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads += 1
+        return Reflect.get(events, key, self) as unknown
+      },
+    })
+    act(() => useSessionLogs.setState(({ logs }) => ({ logs: { ...logs, [B]: { ...logs[B]!, events: counted } } })))
+    expect(hook.result.current.get(B)).toHaveLength(1)
+    expect(reads).toBeGreaterThan(0)
+    reads = 0
+    await stream(A)
+    expect(reads).toBe(0)
+  })
+
+  it('a Subagent started at the cap of the log, as an older one is dropped, shows', async () => {
+    const { call } = await start([])
+    const { KEEP_EVENTS, acceptAgentEvent, useSessionLogs } = await import('../../src/renderer/session/store')
+    call(A, 'call-old')
+    const full: AgentEvent[] = [...(useSessionLogs.getState().logs[A]?.events ?? [])]
+    while (full.length < KEEP_EVENTS) full.push({ type: 'status', status: null, permissionMode: null })
+    act(() => useSessionLogs.setState(({ logs }) => ({ logs: { ...logs, [A]: { ...logs[A]!, events: full } } })))
+    const { hook } = await watch([A])
+    expect(hook.result.current.get(A)?.map((info) => info.toolUseId)).toEqual(['call-old'])
+    act(() => acceptAgentEvent({ sessionId: A, event: { type: 'tool_use', id: 'call-new', name: 'Agent', input: { subagent_type: 'scout' }, parentToolUseId: null } }))
+    expect(hook.result.current.get(A)?.map((info) => info.toolUseId)).toEqual(['call-new'])
+  })
+
   it('an event of a Session outside the list renders nothing', async () => {
     const { call } = await start([B])
     const { renders } = await watch([A])

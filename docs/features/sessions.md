@@ -498,8 +498,8 @@ transcript files are parsed into ([Vendors](vendors.md)). The
 events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. `queue`, `settings`,
 `context` and `cache` events are not transcript rows: the store keeps only the latest of each, and a `cache` event only until
 the next `result`. Streamed `delta` events wait for the next animation frame and are one update of the store per frame, or
-after 100 ms in a window that draws no frame (a hidden one). Any other event of the Session is taken at once, together with the
-deltas before it. A change of one Session's log wakes only the views that read that Session.
+after 100 ms in a window that draws no frame (a hidden one, which may run that timer up to a second late). The delta that opens
+a Session's log is taken at once, and so is any other event of the Session, together with the deltas before it. A change of one Session's log wakes only the views that read that Session.
 
 **Main tests.**
 

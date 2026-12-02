@@ -220,6 +220,41 @@ describe('buildSubagentNodes', () => {
       expect(positions(layoutWith(session, { ...near, w: near.w + 40 }), [])[0]!.x).toBe(near.w + 40)
     })
 
+    it('still takes its room: a tree that changed after it goes around it', () => {
+      const tree = tree7(RUNNING_AT)
+      // Right under the first Session: the place of its tree is on the first one's tree.
+      const near = { ...second, y: session.y + session.h + 16 }
+      const layout = layoutWith(session, near)
+      const positions = (nodes: ReturnType<typeof buildSubagentNodes>) => of(nodes, near.id).map((each) => each.position)
+      buildSubagentNodes('p-room', layout, pair(tree, tree), FOLDED)
+      const changed = tree.map((info) => ({ ...info, status: 'error' as const }))
+      const after = positions(buildSubagentNodes('p-room', layout, pair(tree, changed), FOLDED))
+      expect(after).toEqual(positions(buildSubagentNodes('p-room-fresh', layout, pair(tree, changed), FOLDED)))
+      expect(after).not.toEqual(positions(buildSubagentNodes('p-room-alone', layout, pair([], changed), FOLDED)))
+    })
+
+    it('moves off a Card of the same size that came to its place from the side, or from above', () => {
+      const tree = tree7(RUNNING_AT)
+      const at = (x: number, y: number) => layoutWith(session, node({ id: 'card:moved', kind: 'card', x, y, w: 200, h: 200 }))
+      const place = { x: session.x + session.w + 60, y: session.y }
+      const positions = (projectId: string, layout: Layout) => buildSubagentNodes(projectId, layout, trees(tree), FOLDED).map((each) => each.position)
+      const free = positions('p-card-free', layoutWith(session))
+      const covered = positions('p-card-fresh', at(place.x, place.y))
+      expect(covered).not.toEqual(free)
+      expect(positions('p-card', at(place.x + 3000, place.y))).toEqual(free)
+      expect(positions('p-card', at(place.x, place.y))).toEqual(covered)
+      expect(positions('p-card', at(place.x, place.y - 3000))).toEqual(free)
+      expect(positions('p-card', at(place.x, place.y))).toEqual(covered)
+    })
+
+    it('hangs from the Session’s Node it has now', () => {
+      const tree = tree7(RUNNING_AT)
+      buildSubagentNodes('p-node', layoutWith(session), trees(tree), FOLDED)
+      const other = { ...session, id: 'session:again' }
+      const nodes = buildSubagentNodes('p-node', layoutWith(other), trees(tree), FOLDED)
+      expect(new Set(nodes.map((each) => each.parentId))).toEqual(new Set([other.id]))
+    })
+
     it('shows again when its tree comes back', () => {
       const tree = tree7(RUNNING_AT)
       const layout = layoutWith(session, second)

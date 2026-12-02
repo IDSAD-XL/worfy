@@ -87,6 +87,18 @@ describe('readers of the log of one Session', () => {
     expect(shown(B)).toEqual(['notice: go', 'state'])
   })
 
+  it('hear on when another reader of the Session leaves', async () => {
+    const { store, accept } = await open()
+    const stays = vi.fn()
+    const leaves = vi.fn()
+    store.subscribeSessions([A], stays)
+    const off = store.subscribeSessions([A], leaves)
+    off()
+    accept(A, idle)
+    expect(stays).toHaveBeenCalledTimes(1)
+    expect(leaves).not.toHaveBeenCalled()
+  })
+
   it('do not render for another Session, and keep its log the same object', async () => {
     const { store, accept, logOf } = await open()
     let renders = 0
@@ -167,6 +179,17 @@ describe('the deltas of one animation frame', () => {
     accept(A, delta('c'))
     expect(frames.size).toBe(1)
     vi.advanceTimersByTime(store.HOLD_DELTAS_MS)
+    expect(shown(A)).toEqual(['notice: go', 'delta: abc'])
+  })
+
+  it('wait for the timer of the first of them: a later delta does not start it again', async () => {
+    const { store, accept, shown } = await open()
+    accept(A, delta('a'))
+    vi.advanceTimersByTime(40)
+    accept(A, delta('b'))
+    vi.advanceTimersByTime(40)
+    accept(A, delta('c'))
+    vi.advanceTimersByTime(store.HOLD_DELTAS_MS - 80)
     expect(shown(A)).toEqual(['notice: go', 'delta: abc'])
   })
 
@@ -292,6 +315,16 @@ describe('readers of several Sessions', () => {
     expect(renders).toBe(first)
     act(() => accept(A, { type: 'mcp', servers: [row], at: 5 }))
     expect(view.result.current).toEqual([row])
+  })
+
+  it('are woken by each of their Sessions, not by the first alone', async () => {
+    const { store, accept } = await open()
+    accept('third', prompt('go'))
+    const view = renderHook(() => store.useSessionLogsOf([A, B, 'third']))
+    act(() => accept(B, idle))
+    expect(view.result.current[B]?.events).toHaveLength(2)
+    act(() => accept('third', idle))
+    expect(view.result.current.third?.events).toHaveLength(2)
   })
 
   it('useSessionLogsOf keeps its record while none of its Sessions changed', async () => {
