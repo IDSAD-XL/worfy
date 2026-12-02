@@ -78,7 +78,7 @@ Code: `src/main/product/save-signal.ts:244-255` · key lines: 247, 248, 250, 251
       `{ git merge-base --is-ancestor HEAD ${ref} || not_moved "HEAD has commits that ${shortRef(main).replaceAll(/["$`\\!]/g, '_')} has not"; } &&`,
       `{ { printf '%s\\0' ${list}; git diff -z --name-only --no-renames --relative HEAD -- ${PRODUCT_PATH}; git ls-files -z --others -- ${PRODUCT_PATH}; } |`,
       `  xargs -0 git --literal-pathspecs reset -q ${ref} -- &&`,
-      `  git merge -q --ff-only --no-autostash --no-overwrite-ignore ${ref} || { git reset -q -- ${PRODUCT_PATH}; not_moved "git refused"; }; }`,
+      `  git merge -q --ff-only --no-squash --no-autostash --no-overwrite-ignore ${ref} || { git reset -q -- ${PRODUCT_PATH}; not_moved "git refused"; }; }`,
     ].map((line) => `    ${line}`),
 ```
 
@@ -99,7 +99,7 @@ Main process ничего не пишет в репозиторий и не де
 
 ## 6. Как проверено
 
-`node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` — exit 0, 51 test (до правок красные 17 из 27
+`node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` — exit 0, 52 test (до правок красные 17 из 27
 и 24 из 50); test-ы модуля и `node-sessions` — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0; мутанты красные: 11 и 14.
 Gate fast первого раунда — exit 2: один чужой test, `test/contract/harness-evals-outcome.test.ts:1033`, под нагрузкой; не
 повторялся. После доработки gate не запускался.

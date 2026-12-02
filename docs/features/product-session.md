@@ -229,14 +229,15 @@ whole into Bash. It runs `git fetch origin` and then checks the checkout, and at
 cherry-pick, revert or bisect in progress, no unmerged file, nothing staged, and no commit that `origin/main` has not.
 
 Then a `git reset` sets the index entries, and only them, to main's: of the files under `docs/product` that differ from
-HEAD, and of those the message names for saving. Last comes `git merge --ff-only --no-autostash --no-overwrite-ignore
-origin/main`, on a detached HEAD too. git leaves a file alone when its index entry is main's already, so nothing is removed,
+HEAD, and of those the message names for saving. Last comes `git merge --ff-only --no-squash --no-autostash
+--no-overwrite-ignore origin/main`, on a detached HEAD too. git leaves a file alone when its index entry is main's already, so nothing is removed,
 set aside or put back: a copy equal to main becomes a clean file, and what the Product Session edited, put back to the old
 version, renamed or deleted after the save stays as an uncommitted change.
 
 When git refuses the merge, the script puts the index back, and the checkout and its files stay as they were; the
 Orchestrator changes nothing more and tells the owner the files git named. Such a refusal is an edit outside `docs/product`
-that main changed too, an ignored file where main adds one, and a file that main deleted and the owner edited. One case is
+that main changed too, an ignored file where main adds one, and a file that main deleted and the owner edited. The
+message says to run each script once, and first that of an earlier save message that was refused. One case is
 not kept: a file that an earlier message named, that was saved, and that was deleted or put back to the version of HEAD
 before the checkout moved, when the message whose script runs no longer names it, takes main's version. worfy runs none of
 these commands itself: it writes nothing into the repository ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)).

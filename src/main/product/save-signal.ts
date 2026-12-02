@@ -181,7 +181,7 @@ const PAST_OPTIONS = ['--format=', '--raw', '--no-abbrev', '--no-renames', '--no
 async function pastHashes(git: Git, root: string, main: MainBranch, paths: readonly string[]): Promise<Map<string, Set<string>>> {
   const past = new Map<string, Set<string>>()
   for (const some of chunks(paths)) {
-    const parts = (await git(['-C', root,'--literal-pathspecs', 'log', ...PAST_OPTIONS, main.sha, '--', ...some])).split('\0')
+    const parts = (await git(['-C', root, '--literal-pathspecs', 'log', ...PAST_OPTIONS, main.sha, '--', ...some])).split('\0')
     for (let at = 0; at + 1 < parts.length; at++) {
       const change = RAW_CHANGE.exec(parts[at]!)
       if (change === null) continue
@@ -251,10 +251,10 @@ export function checkoutSteps(main: Pick<MainRef, 'ref'>, branch: string, named:
       `{ git merge-base --is-ancestor HEAD ${ref} || not_moved "HEAD has commits that ${shortRef(main).replaceAll(/["$`\\!]/g, '_')} has not"; } &&`,
       `{ { printf '%s\\0' ${list}; git diff -z --name-only --no-renames --relative HEAD -- ${PRODUCT_PATH}; git ls-files -z --others -- ${PRODUCT_PATH}; } |`,
       `  xargs -0 git --literal-pathspecs reset -q ${ref} -- &&`,
-      `  git merge -q --ff-only --no-autostash --no-overwrite-ignore ${ref} || { git reset -q -- ${PRODUCT_PATH}; not_moved "git refused"; }; }`,
+      `  git merge -q --ff-only --no-squash --no-autostash --no-overwrite-ignore ${ref} || { git reset -q -- ${PRODUCT_PATH}; not_moved "git refused"; }; }`,
     ].map((line) => `    ${line}`),
     '',
-    'It writes no file that was edited under docs/product: later edits stay as uncommitted changes. On "Not moved" the files and the index are as they were: change nothing, force, stash and remove nothing, and tell the owner the reason and the files git named. A file that main deleted and the owner edited is such a refusal.',
+    'Run each script once; if the script of an earlier save message was refused, run that one first. It writes no file that was edited under docs/product: later edits stay as uncommitted changes. On "Not moved" the files and the index are as they were: change nothing, force, stash and remove nothing, and tell the owner the reason and the files git named. A file that main deleted and the owner edited is such a refusal.',
   ]
 }
 

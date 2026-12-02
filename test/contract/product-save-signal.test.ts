@@ -690,6 +690,11 @@ describe('the checkout after the docs PR', () => {
 
   it('on the branch main, here develop without origin/HEAD, the branch moves', async () => {
     const { merge } = withOrigin('develop')
+    // A fetch of a newer git makes origin/HEAD by itself; an older one ignores the setting and makes none.
+    git('config', 'remote.origin.followRemoteHEAD', 'never')
+    const originHead = () => git('for-each-ref', 'refs/remotes/origin/HEAD')
+    if (originHead() !== '') git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD')
+    expect(originHead()).toBe('')
     git('checkout', '-q', 'develop')
     write(`${TOPIC}/map.md`, '# map\n')
     const text = await messageNow({ layout: () => Promise.resolve({ mode: 'full', failed: false, mainBranch: 'origin/develop' }) })
@@ -771,6 +776,18 @@ describe('the checkout after the docs PR', () => {
     expect(refuses(text, 'Not moved: git refused')).not.toMatch(/autostash/i)
     expect(read(`${TOPIC}/map.md`)).toBe('# map, edited\n')
     expect(git('stash', 'list')).toBe('')
+  })
+
+  it('branch.main.mergeOptions=--squash is not followed: the branch itself moves, and nothing is staged', async () => {
+    const { merge } = withOrigin()
+    git('checkout', '-q', 'main')
+    git('config', 'branch.main.mergeOptions', '--squash')
+    write(`${TOPIC}/map.md`, '# map\n')
+    const text = await messageNow()
+    expect(text).toContain('Run each script once; if the script of an earlier save message was refused, run that one first.')
+    merge({ [`${TOPIC}/map.md`]: '# map\n', 'src/new.ts': 'export {}\n' })
+    bringToMain(text)
+    expect(git('status', '--porcelain')).toBe('')
   })
 
   describe('refuses, and changes nothing', () => {
