@@ -49,26 +49,32 @@ announceSchedules(scheduleStore())
 
 ## 4. Один вопрос за раз
 
-Code: `src/renderer/schedules/useSchedules.ts:24-37` · key lines: 25, 31, 35
+Code: `src/renderer/schedules/useSchedules.ts:26-44` · key lines: 28, 32, 41
 
 ```ts
-async function read(): Promise<void> {
-  if (asking) {
-    askAgain = true
-    return
-  }
-  asking = true
+async function ask(): Promise<void> {
   do {
     askAgain = false
     const result = await invoke('schedules.list')
-    if (result.ok) useSchedulesStore.setState({ schedules: result.value.schedules, error: null })
+    if (result.ok) useSchedulesStore.setState({ ...result.value, error: null })
     else useSchedulesStore.setState({ error: reasonOf('schedules.list', result.error) })
   } while (askAgain)
-  asking = false
+  asking = null
+}
+
+/**
+ * Reads the list again; done when a question asked after this call is answered. One question at a time: an answer to an
+ * earlier one never comes after a later one's.
+ */
+export function readSchedules(): Promise<void> {
+  if (asking !== null) askAgain = true
+  else asking = ask()
+  return asking
 }
 ```
 
-- Что делает: пока main отвечает, новые события складываются в один следующий вопрос; ошибка не стирает прочитанное.
+- Что делает: пока main отвечает, новые просьбы складываются в один следующий вопрос; ошибка не стирает прочитанное.
+  Promise готов, когда отвечен вопрос, заданный после вызова: его ждёт кнопка карточки.
 - Почему здесь: из этого же списка View button берёт число для бейджа, поэтому список один на окно.
 - Без него: ответ на ранний вопрос мог бы прийти последним и вернуть старый список.
 - Требование: [Что строить](../issues/07-вид-schedules.md#что-строить)
@@ -76,7 +82,7 @@ async function read(): Promise<void> {
 
 ## 5. Кнопка только там, где ей есть что делать
 
-Code: `src/renderer/schedules/ScheduleCard.tsx:46-54` · key lines: 47, 54
+Code: `src/renderer/schedules/ScheduleCard.tsx:54-62` · key lines: 55, 62
 
 ```tsx
   const { id, name, state, paused } = schedule
@@ -98,7 +104,7 @@ Code: `src/renderer/schedules/ScheduleCard.tsx:46-54` · key lines: 47, 54
 
 ## 6. Delete спрашивает и не притворяется
 
-Code: `src/renderer/schedules/ScheduleCard.tsx:116-122` · key lines: 118, 121
+Code: `src/renderer/schedules/ScheduleCard.tsx:131-138` · key lines: 133, 137
 
 ```tsx
   const close = (): void => {
@@ -106,11 +112,13 @@ Code: `src/renderer/schedules/ScheduleCard.tsx:116-122` · key lines: 118, 121
     if (!pending) onClose()
   }
   const remove = async (): Promise<void> => {
+    onDelete(schedule.id)
     if (await ask('schedules.delete', schedule.id)) onClose()
   }
 ```
 
-- Что делает: Cancel и Esc закрывают диалог, пока запрос не ушёл; отказ main остаётся в диалоге.
+- Что делает: Cancel и Esc закрывают диалог, пока запрос не ушёл; отказ main остаётся в диалоге. `onDelete` запоминает,
+  куда уйдёт focus, когда карточки не станет.
 - Почему здесь: удаление — только кнопкой и с подтверждением, решение владельца Q9.
 - Без него: закрытый посреди удаления диалог выглядел бы как отмена.
 - Требование: [Что строить](../issues/07-вид-schedules.md#что-строить)
@@ -118,7 +126,7 @@ Code: `src/renderer/schedules/ScheduleCard.tsx:116-122` · key lines: 118, 121
 
 ## 7. Какая Session у run-а
 
-Code: `src/renderer/schedules/ScheduleHistory.tsx:63-70` · key lines: 64, 66, 67, 69
+Code: `src/renderer/schedules/ScheduleHistory.tsx:65-72` · key lines: 66, 68, 69, 71
 
 ```tsx
 function sessionOf(run: ScheduledRun, projectId: string, projectKnown: boolean): OpenedSession | 'missing' | null {
@@ -138,7 +146,27 @@ function sessionOf(run: ScheduledRun, projectId: string, projectKnown: boolean):
 - Требование: [Вид Schedules](../spec.md#вид-schedules-q9-q19-q20)
 - Риски и пробелы test-ов: удалённый файл transcript-а замечает только вид Session.
 
-## 8. Что сознательно не меняли
+## 8. Время правила и время Machine
+
+Code: `src/renderer/schedules/words.ts:23-28` · key lines: 26, 27
+
+```ts
+export function dateWords(at: number, { rule, machine }: Zones): string {
+  const words = `${dayWords(at, rule)}, ${timeWords(at, rule)}`
+  const [day, time] = [dayWords(at, machine), timeWords(at, machine)]
+  if (words === `${day}, ${time}`) return words
+  return `${words} (${day === dayWords(at, rule) ? '' : `${day}, `}${time} ${machine})`
+}
+```
+
+- Что делает: пишет дату в часовом поясе правила и, если на Machine в эту минуту другое время, добавляет его: «Mon 30 Nov,
+  07:40 (01:40 America/New_York)», а день — когда он другой. Пояс Machine даёт main в ответе `schedules.list`.
+- Почему здесь: через эту функцию идут дата на карточке, последний run и строки истории.
+- Без него: пользователь в другом поясе не узнал бы, когда run придёт по его часам.
+- Требование: [Правило повтора](../spec.md#правило-повтора-q12-q13)
+- Риски и пробелы test-ов: смена пояса Machine, пока worfy открыт, не проверена.
+
+## 9. Что сознательно не меняли
 
 Run now, New schedule и редактор — Ticket 08; удаление worktree — Ticket 06; тексты окна Linked machine — Ticket 10;
 страница Feature, термины и перевод — Ticket 12. `palette/commands.ts` не изменился: строка `view:schedules` строится из
@@ -146,13 +174,13 @@ registry.
 
 - Требование: [Где в коде](../issues/07-вид-schedules.md#где-в-коде)
 
-## 9. Как проверено
+## 10. Как проверено
 
-`node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/unit/view-buttons.test.ts` — exit 0, до кода
-красные; `test/unit/schedule-store.test.ts` и `test/unit/link-access.test.ts` — exit 0; `pnpm typecheck` и `pnpm lint` —
-exit 0. `gate fast` красный: первый запуск — все test-ы прошли, но fake main в `acceptance-view.test.tsx` не отвечал на
-`schedules.list` (исправлено), второй — 12 test-ов слежения за файлами и сроков под нагрузкой Mac, которых diff не
-касается; они не перезапускались. 27 мутантов, все красные. E2e и снимки обеих тем — CI.
+`node scripts/vitest-electron.mjs` по test-ам вида, store и shell (29 файлов, 845 test-ов) — exit 0; до правок второго
+круга красные были 7 из них. `pnpm typecheck` и `pnpm lint` — exit 0. 27 мутантов первого круга и 19 второго, все красные.
+`gate fast` первого круга красный: сначала fake main в `acceptance-view.test.tsx` не отвечал на `schedules.list`
+(исправлено), потом 12 test-ов слежения за файлами и сроков под нагрузкой Mac, которых diff не касается; во втором круге не
+запускался. E2e и снимки обеих тем — CI.
 
 - Требование: [Test-ы](../issues/07-вид-schedules.md#test-ы)
 
@@ -163,7 +191,7 @@ exit 0. `gate fast` красный: первый запуск — все test-ы
    - Строки: `src/main/ipc/schedules.ts:113-119`
 2. Что увидит окно, если три правки пришли, пока main отвечает?
    - Ответ: один следующий вопрос и его ответ последним
-   - Строки: `src/renderer/schedules/useSchedules.ts:24-37`
+   - Строки: `src/renderer/schedules/useSchedules.ts:26-44`
 3. Почему у Missed нет «Session not found», а у Error без Session есть?
    - Ответ: у Missed run не начинался, Session и не ждали; Error начался и Session должен был иметь
-   - Строки: `src/renderer/schedules/ScheduleHistory.tsx:63-70`
+   - Строки: `src/renderer/schedules/ScheduleHistory.tsx:65-72`

@@ -45,8 +45,10 @@ grilling-а; разбор critic-а, возражение 2 (Run now — в Tick
 
 - [ ] View button Schedules стоит в Footer по умолчанию и переносится, как остальные; вид показывает карточки и историю.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view test/unit/view- test/unit/schedule test/unit/link-access` exit 0 · mac - · a33047422c6065e7beb1387b309e33b7da230efd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view test/unit/view- test/unit/schedule test/unit/link-access` exit 0 · mac - · 6b598a44a3d373ef63ca9270bd0ab6127ee4bed9
 - [ ] `schedules-view.test.tsx` и `view-buttons.test.ts` зелёные; снимки обеих тем приложены к PR.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/unit/view-buttons.test.ts` exit 0 · mac - · a33047422c6065e7beb1387b309e33b7da230efd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/unit/view-buttons.test.ts` exit 0 · mac - · 6b598a44a3d373ef63ca9270bd0ab6127ee4bed9
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -67,20 +69,27 @@ grilling-а; разбор critic-а, возражение 2 (Run now — в Tick
 
 - **Событие `schedules.changed`** несёт `{ projectId }`, `project`, `read`. Store шлёт его после записи файла: неудачная
   запись не шлёт ничего, Schedule, который переехал в другой Project, — по событию на оба. Окно читает список заново, по
-  одному вопросу за раз. О Project-е `localOnly` Linked machine не слышит; id Project-а, которого в списке уже нет, она
+  одному вопросу за раз; так же — на `projects.changed`, потому что Linked machine видит Schedules только своих Project-ов. О Project-е `localOnly` Linked machine не слышит; id Project-а, которого в списке уже нет, она
   услышать может, но списка по нему не получит.
 - **Кнопки без дела нет.** `SchedulesView` получает `onNew`, `onEdit`, `onRemoveWorktree`; без них нет New schedule, Edit и
   «Review and Accept», Remove worktree. Сейчас `AppShell` не передаёт ничего: это Ticket-ы 08 и 06.
 - **Pause** — только у Active; **Resume** — у любого на паузе, кроме Finished, и у Needs Accept на паузе тоже. Карточка не
-  меняется, пока не пришёл новый список. Отказ main виден на карточке до следующего нажатия.
+  меняется, пока не пришёл новый список; до списка, который спросили после ответа main, кнопка неактивна. Второй клик двойного
+  клика не шлёт ничего. Отказ main виден на карточке до следующего нажатия.
 - **Needs Accept** вместо даты: «Does not run until you accept it», на паузе — ещё и причина паузы. Finished: «No dates
   left». Active, чья последняя дата уже наступила: «Its last date has come».
-- **Даты** — в часовом поясе правила, год — только не текущий.
-- **Delete** в диалоге первым держит focus на Cancel; пока main удаляет, Cancel и Esc не закрывают его.
+- **Даты** — в часовом поясе правила, год — только не текущий. Если у Machine в эту минуту другое время, рядом стоит и оно, с
+  именем пояса: «Mon 30 Nov, 07:40 (01:40 America/New_York)»; день — когда он другой. Пояс другой, а время то же (Berlin и
+  Paris) — ничего не добавлено. Пояс Machine — поле `timeZone` ответа `schedules.list`; в окне Linked machine он той Machine.
+  Так на карточке (Next, Last run) и в плановой дате истории; «Catch-up for 07:40» — в поясе правила.
+- **Delete** в диалоге первым держит focus на Cancel; пока main удаляет, Cancel и Esc не закрывают его. Потом
+  focus — на следующей карточке, после последней — на заголовке вида.
 - **Бейдж** не считает Finished, который был на паузе после отказов: дат у него нет.
 - **Open Session:** run идёт и Node известен — живая Session на нём; иначе transcript, а если worfy держит эту Session
   живой — она. «Session not found» — run начался и кончился без Session или Project-а нет в списке. Что файла
   transcript-а больше нет, скажет сам вид Session.
+- **Header из семи кнопок:** правило 1400 px идёт по признаку «четыре и больше» (`data-many`), а не по списку чисел:
+  `ViewZone.tsx` и `shell.css`.
 - **Schedules Project-а, которого нет в списке,** стоят последними под «Project not found».
 - **Окно Linked machine:** кнопок `local`-каналов нет, Pause нет при доступе только на чтение. Остальное — Ticket 10.
 
