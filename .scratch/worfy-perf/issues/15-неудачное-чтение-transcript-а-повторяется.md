@@ -1,7 +1,8 @@
 # 15 — Чтение transcript-а, которое один раз не удалось, повторяется; test-ы кэшей тикетов 04 и 07
 
 Type: task
-Status: claimed 2026-12-02T08:54Z
+Status: done 2026-12-02T09:37Z
+PR: #2513
 Branch: worfy-perf/15
 Blocked by: 04, 07
 Source: ревью после merge тикетов 04 (PR #2501, сигналы Binding-ов и Subagent-ы в worker-е) и 07 (PR #2500, кэш
@@ -56,17 +57,23 @@ Source: ревью после merge тикетов 04 (PR #2501, сигналы 
 - [ ] Contract test: какое бы чтение transcript-а, файла Subagent-а или журнала ни упало один раз, следующий вопрос
       даёт ответ reader-а, у которого ничего не падало, и ни один байт не прочитан дважды.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
+  - evidence: review pass · PR #2513 · - - · 95be43c0fc103b7a2a04138ecc8f7554f2411e4c
 - [ ] Contract test: ошибка чтения meta-файла повторяется следующим вопросом; недописанный и отсутствующий файл значат
       то же, что раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
+  - evidence: review pass · PR #2513 · - - · 95be43c0fc103b7a2a04138ecc8f7554f2411e4c
 - [ ] Contract test: запись между `stat` и концом чтения видна следующему вопросу.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
+  - evidence: review pass · PR #2513 · - - · 95be43c0fc103b7a2a04138ecc8f7554f2411e4c
 - [ ] Contract test: `stat` или список папки индекса, упавший один раз после события, берётся снова следующим вопросом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
+  - evidence: review pass · PR #2513 · - - · 95be43c0fc103b7a2a04138ecc8f7554f2411e4c
 - [ ] Каждый мутант из «Test-ы» красный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts test/contract/workflow-reader.test.ts test/unit/workflow-remote-links.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
   - evidence: gate pass · `gate fast` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
+  - evidence: review pass · PR #2513 · - - · 95be43c0fc103b7a2a04138ecc8f7554f2411e4c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46848600072/job/143360207295 · ci - · 95be43c0fc103b7a2a04138ecc8f7554f2411e4c
 
 ## Итог
 
