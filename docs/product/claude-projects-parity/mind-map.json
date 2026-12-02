@@ -434,6 +434,252 @@
       "reason": "принимаю",
       "advice": true,
       "message": "11cc8538-bdbd-4b4c-a69a-5114bdc746ab"
+    },
+    {
+      "id": "n56a8d372",
+      "kind": "decision",
+      "text": "Из трёх вариантов прототипа владелец выбрал A (панель с вкладками), но и он кажется перегруженным",
+      "from": "nfd821a5d",
+      "status": "accepted",
+      "reason": "Посмотрел прототип, вариант А самый подходящий. Но тем не менее даже он кажется перегруженным",
+      "advice": false,
+      "message": "0daa8588-e05c-45c4-b2d6-e2b70354d95c"
+    },
+    {
+      "id": "nd7686395",
+      "kind": "question",
+      "text": "Вопрос владельца: что значит New Orchestrator Session?",
+      "from": "n01b02869",
+      "message": "074e85f8-4397-4a58-85b2-fa911ef70317"
+    },
+    {
+      "id": "nbfada68d",
+      "kind": "question",
+      "text": "Вопрос владельца: окно разговора будет таким, как в прототипе, или это пример, а выглядеть оно будет как обычная Session worfy?",
+      "from": "n01b02869",
+      "message": "b5b080d0-1592-40ee-98ea-ecdef2304f72"
+    },
+    {
+      "id": "nc57e44c6",
+      "kind": "decision",
+      "text": "Разговор — это обычный вид Session worfy, без новой отрисовки. Добавляются только три вещи: строка под сообщением, куда ушёл follow-up, с «change»; @ в поле ввода; разделитель при смене Session Orchestrator-а",
+      "from": "nbfada68d",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "900f4d5c-11ff-47e5-9ad0-18664c47eb85"
+    },
+    {
+      "id": "nd9b8a1cd",
+      "kind": "decision",
+      "text": "При смене Session Orchestrator-а (кнопка New Orchestrator Session, новая Wave Autopilot, смена Vendor-а) старые сообщения остаются над разделителем, только для чтения. Новая Session стартует как сейчас: с чистым контекстом, состояние работы ей возвращает Harness. Переноса сводки старой Session в новую нет",
+      "from": "nd7686395",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "fe6d0ee5-9dfd-487f-b0b9-202b1fab3510"
+    },
+    {
+      "id": "nf99f1a99",
+      "kind": "decision",
+      "text": "Облегчённый A: только две вкладки, Work и Context (Epic-и и Acceptance — группами в Work, Pinned Card — вкладкой только когда Card закреплена); строка Session — одна строка; открыты только Waiting for you и Working; Artifacts свёрнуты; детали открываются на месте списка, без третьей колонки; Subagent-ы только в деталях; свой toolbar не нужен — остаётся toolbar worfy",
+      "from": "n56a8d372",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "1f842103-07f2-460b-ab0e-657df2a1eef6"
+    },
+    {
+      "id": "n8dd4cd07",
+      "kind": "decision",
+      "text": "Перед черновиком Epic-а панели прототип пересобирается: в тот же файл добавляется вариант A-light рядом с A, подпись «(context full)» исправляется",
+      "from": "n56a8d372",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "3a19db6c-adee-4de4-a3b8-5e625198413b"
+    },
+    {
+      "id": "n523a9dc5",
+      "kind": "question",
+      "text": "Где виден ответ Session, в которую ушёл follow-up? В прототипе A-light ответ в разговор Orchestrator-а не копируется: он виден только в строке и деталях этой Session и в toast. Это решил агент прототипа, а не владелец",
+      "from": "nc57e44c6",
+      "message": "021da5ab-0a87-4e05-9a1a-80a15792c984"
+    },
+    {
+      "id": "n29df64c7",
+      "kind": "decision",
+      "text": "5а устарел. Задачи по расписанию уже идут Epic-ом worfy-schedules: spec-черновик по grill-у владельца Q1–Q20 от 2026-11-28, PR #2365. Вопрос о запуске без щелчка решён там: Accept на карточке Schedule — согласие на все её запуски. В панели Project-а «+» → Scheduled tasks ведёт к Schedules этого Project-а",
+      "from": "n92cc3e7f",
+      "status": "accepted",
+      "reason": "21-22 да",
+      "advice": true,
+      "replaces": "n92cc3e7f",
+      "message": "a3ccf6ed-58b5-4110-82c2-816cb1a945b3"
+    },
+    {
+      "id": "n2fc7ed60",
+      "kind": "decision",
+      "text": "Ответ на follow-up владельца приходит в разговор короткой карточкой под его сообщением: имя Session, первые строки ответа, Open Session. Ответить можно прямо из карточки, и ответ уйдёт этой Session. Остальные события Session (tools, статус) остаются в панели, чтобы разговор не тонул в шуме",
+      "from": "n523a9dc5",
+      "status": "accepted",
+      "reason": "21-22 да",
+      "advice": true,
+      "message": "2cf1aa6f-4a12-444b-b2dd-4c58b25969e2"
+    },
+    {
+      "id": "n518fa1c6",
+      "kind": "decision",
+      "text": "Вкладка Work в A-light не подходит: всё смешано в одну кучу. Артефакты обязательно с превью. Владелец просит продумать, как сделать лучше",
+      "from": "n56a8d372",
+      "status": "accepted",
+      "reason": "Тут все смешано в одну кучу, так не пойдет. Артефакты точно должны быть с превью. Давай продумаем как можно это лучше реализовать",
+      "advice": false,
+      "replaces": "nf99f1a99",
+      "message": "3f4f038e-bdff-4f80-9c62-d2b223200dce"
+    },
+    {
+      "id": "n9909d399",
+      "kind": "decision",
+      "text": "Одна вкладка Work, три раздела в порядке: Needs you (только когда не пусто) → Results (сетка превью, 4 последних, View all → Library) → In work (до 5 строк, Pipeline →). Каждый раздел выглядит по-своему: карточки, превью, строки. Idle, Archived, PR и Acceptance отдельными группами не показываются",
+      "from": "n518fa1c6",
+      "status": "accepted",
+      "reason": "25-29 да",
+      "advice": true,
+      "message": "6e87b83f-3d6a-42d8-bc09-e3e7cc896716"
+    },
+    {
+      "id": "n5b10313e",
+      "kind": "decision",
+      "text": "Строка — это работа, а не исполнитель: название Ticket-а и полоса этапов Working → PR → Landing вместо «memory 02 · implementer». Строки сгруппированы под строкой Epic-а с Wave и прогрессом. Session, роль и Subagent-ы видны только в деталях. В Needs you каждая карточка начинается с глагола: Answer, Allow, Accept, Review",
+      "from": "n518fa1c6",
+      "status": "accepted",
+      "reason": "25-29 да",
+      "advice": true,
+      "message": "9191e1ef-0142-4e09-8316-a0adf27616e1"
+    },
+    {
+      "id": "n8100ea81",
+      "kind": "decision",
+      "text": "Панель отвечает только на три вопроса, каждый своим видом: что нужно от меня (карточки с глаголом), что получилось (превью), что идёт (строки по работе). Всё остальное — ссылки в уже существующие виды Sessions, Pull requests, Acceptance, Pipeline и History (docs/features/app-shell.md:29), без повторения в панели",
+      "from": "n518fa1c6",
+      "status": "accepted",
+      "reason": "25-29 да",
+      "advice": true,
+      "message": "e5bd33f6-d76b-49dc-81bd-b78a646ccaa4"
+    },
+    {
+      "id": "nd13d5798",
+      "kind": "decision",
+      "text": "Превью: скриншоты Evidence берут готовые миниатюры worfy (docs/features/evidence.md:301). Card-ы и HTML-прототипы — снимок картинкой, который обновляется, когда меняются файлы Card-а; живой уменьшенный рендер не нужен. На Linked machine вместо превью заглушка: файлы Evidence по связи не отдаются (evidence.md:309). Работа, которая дала результат, показывает его миниатюру в своей строке",
+      "from": "n518fa1c6",
+      "status": "accepted",
+      "reason": "25-29 да",
+      "advice": true,
+      "message": "0958f53a-e6b0-4050-ad2e-35f515415c00"
+    },
+    {
+      "id": "n28b35aa9",
+      "kind": "decision",
+      "text": "Прототип: новый вариант с тремя разделами (Needs you → Results → In work) и нарисованными превью добавляется в тот же файл. B и C из файла убираются (они остались в git, PR #2361), A и A-light остаются для сравнения",
+      "from": "n518fa1c6",
+      "status": "accepted",
+      "reason": "25-29 да",
+      "advice": true,
+      "message": "7443e61a-2d73-4898-ade8-49edbf3761be"
+    },
+    {
+      "id": "n5e25fa88",
+      "kind": "decision",
+      "text": "При трёх карточках в Needs you раздел In work целиком ниже края. Окно 1440×900: панель показывает 717 px из 1055, In work начинается на 734. Третий вопрос панели («что идёт») не виден без прокрутки; на 1920×1080 он виден частично (897 px из 1055).",
+      "from": "n9909d399",
+      "status": "accepted",
+      "reason": "принимаю",
+      "source": "docs/product/claude-projects-parity/prototype-панель-project-а.html, вариант a3, замер в headless-браузере 2026-12-02",
+      "advice": true,
+      "message": "56fc7148-bcd2-4fa1-ba39-dd366bb194e4"
+    },
+    {
+      "id": "n82bcbd40",
+      "kind": "decision",
+      "text": "Карточка Accept на каждый пункт приёмки забьёт Needs you. На main (ae434b552) в Ticket-ах со статусом done 148 неотмеченных ручных пунктов в 108 Ticket-ах (счёт по тексту Ticket-ов; сколько из них сейчас ждёт в очереди Acceptance, не проверено). В прототипе из трёх строк Acceptance в Needs you стоит одна.",
+      "from": "n8100ea81",
+      "status": "accepted",
+      "reason": "принимаю",
+      "source": "docs/features/acceptance.md:172-182 (группы очереди); git grep по .scratch/*/issues/*.md на origin/main ae434b552, 2026-12-02",
+      "advice": true,
+      "message": "2eaa9436-1195-4cd1-a0ba-82c8b4ab0d78"
+    },
+    {
+      "id": "n3139190c",
+      "kind": "decision",
+      "text": "Убрать строку ссылок «Pull requests · Acceptance · History» под разделами. Pull requests и Acceptance уже стоят в toolbar, Pipeline — в footer и в заголовке раздела In work.",
+      "from": "n8100ea81",
+      "status": "accepted",
+      "reason": "принимаю",
+      "advice": true,
+      "message": "415f3bad-a90b-4807-9248-bb1d23b6124e"
+    },
+    {
+      "id": "n866d7aae",
+      "kind": "decision",
+      "text": "Пятый глагол карточки Needs you — Resume: run Autopilot остановился и сам не продолжится, или ход Session кончился ошибкой. Слово уже есть в worfy: Resume и Discard стоят у run-а, который прервал перезапуск (docs/features/autopilot-faults.md:189-190).",
+      "from": "n5b10313e",
+      "status": "accepted",
+      "reason": "принимаю",
+      "advice": true,
+      "message": "4435e3d9-2ebf-44db-a583-46734cce46cf"
+    },
+    {
+      "id": "nfe8d6cdc",
+      "kind": "decision",
+      "text": "Сохранение темы оставляет её файлы неотслеживаемыми в основном checkout. После merge docs PR #2358 те же пути есть на main, и git не пускает checkout на main: «untracked working tree files would be overwritten». Основной checkout стоит на c66e7215a от 2026-11-28, отстаёт на 180 коммитов. Session, которая стартует в папке Project-а, читает код четырёхдневной давности. Список Ticket-ов в worfy это не задевает: он читается с main (ADR-0107).",
+      "from": null,
+      "status": "accepted",
+      "reason": "принимаю",
+      "source": "git status, git log -g и git worktree list основного checkout 2026-12-02; отказ git checkout у Orchestrator-а 2026-12-01 18:43 UTC; docs/features/product-session.md:170 («new or changed files in the Project's working tree until someone commits them»)",
+      "advice": true,
+      "message": "22904d61-2ce7-4fcc-8437-11f9c6bf32c1"
+    },
+    {
+      "id": "n4ed05bc9",
+      "kind": "decision",
+      "text": "Пока в Needs you больше одной карточки: первая раскрыта, остальные — одна строка (глагол и суть), раскрываются щелчком; Results показывает один ряд, две последние. Needs you пуст или в нём одна карточка — Results снова сетка 2×2. Замер на прототипе, окно 1440×900, три карточки: In work заканчивается на 693 px из 717 видимых, то есть все три раздела видны без прокрутки (сейчас — на 996).",
+      "from": "n5e25fa88",
+      "status": "accepted",
+      "reason": "принимаю",
+      "advice": true,
+      "message": "46d639b7-e54c-44ff-8b1b-a4f547b89306"
+    },
+    {
+      "id": "nf621ae78",
+      "kind": "decision",
+      "text": "Accept — одна карточка на всю группу Ready to check: «Accept · N checks ready», открывает Acceptance. Строка группы Waits for you (Ticket ждёт решения владельца, Blocked reason) — своя карточка с глаголом Answer. Update first, Failed, In work и Older в Needs you не попадают.",
+      "from": "n82bcbd40",
+      "status": "accepted",
+      "reason": "принимаю",
+      "advice": true,
+      "message": "9efc3443-7517-4e42-ae56-276cd664d10e"
+    },
+    {
+      "id": "n0272f1b2",
+      "kind": "decision",
+      "text": "Просьба к Orchestrator-у: (1) после docs PR с этой темой убрать из основного checkout копии файлов docs/product, равные main, и перевести checkout на main; (2) Ticket в worfy-polish, чтобы это происходило само после каждого сохранения Product Session.",
+      "from": "nfe8d6cdc",
+      "status": "accepted",
+      "reason": "принимаю",
+      "advice": true,
+      "message": "60c157ba-0c5b-4080-a845-010267875992"
+    },
+    {
+      "id": "nd4068ab3",
+      "kind": "decision",
+      "text": "Вариант «Three sections» — основа черновика Epic-а Project-панели и разговора, с правками Q30–Q33: свёрнутые карточки и один ряд Results при нескольких карточках, одна карточка Accept, без строки ссылок, пятый глагол Resume. До черновика остаются два вопроса: как follow-up находит свою Session и где граница между Assistant-ом и Orchestrator-ом.",
+      "from": "n28b35aa9",
+      "status": "accepted",
+      "reason": "принимаю",
+      "advice": true,
+      "message": "0e09960d-e187-40f9-abb6-8b89a5c0f5a5"
     }
   ]
 }
