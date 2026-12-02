@@ -2,18 +2,16 @@
 // src/shared/transcript/subagents.ts from two sources:
 //
 // - what main reads under ~/.claude (`claudeHome.subagents`): the Agent calls in the Session's
-//   transcript and its `subagents/` folder. Asked again when the Session's transcript changes
-//   (`claudeHome.changed`), and every POLL_MS while a Subagent runs, by the files or by the live
-//   events: a nested Subagent's progress is written to its parent's file, which is not watched,
-//   and a file event may come late (FSEvents under load) or not at all while the Session is idle
-//   and its Subagent works in the background;
+//   transcript and its `subagents/` folder. Subscribed to while a view of the Session is on screen
+//   (`claudeHome.watchSubagents`, ../push.ts): main sends it when a file of the Session or of its
+//   Subagents changed. Read once more when the last running Subagent ends by the live events;
 // - the events of a live Session of worfy (session/store.ts), for the fake agent and for the
 //   moments before Claude Code has written the files. An event carries no time, so the time worfy
 //   first saw it stands in for its start or end.
 //
 // A Session whose Vendor keeps no `subagents/` folder (a Codex Session, worfy-multi-vendor ticket 34) gets
 // its tree built in main (`tree` of the answer), read from the Vendor's own process: no file event comes
-// for it. It is asked again every TREE_POLL_MS while a Subagent of it runs, and when the Project's
+// for it. Main reads it again every 5 s while a Subagent of it runs, and here it is asked for when the Project's
 // history shows the Session changed (its `modifiedAt`; main asks Codex for that list every
 // CODEX_SESSIONS_POLL_MS). So is a Session main did not find yet: a Codex Session started in worfy is
 // found once the Project's list names it.
@@ -22,20 +20,14 @@
 // so each (Project, Session) is asked for once and kept while anyone reads it.
 import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import type { AgentEvent, AgentEventEnvelope } from '../../shared/agent/events'
 import type { HiddenSubagents } from '../../shared/ipc/claude-home'
 import { buildSubagentTree, flattenSubagents, subagentSignals, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { invoke, subscribe } from '../ipc'
-import { ensureAgentEvents, useSessionLogs } from '../session/store'
+import { pushedChannel } from '../push'
+import { useSessions, type SessionLogs } from '../session/store'
 import { useClaudeHome } from './useClaudeHome'
-
-/** How often the files are asked again while a Subagent of the Session runs. */
-export const POLL_MS = 2000
-/**
- * How often a tree main builds from a Vendor's process is asked again while a Subagent of it runs: each
- * ask starts that process, so less often than the files.
- */
-export const TREE_POLL_MS = 5000
 
 export interface SessionFiles {
   signals: readonly SubagentSignal[]
@@ -52,8 +44,8 @@ interface SubagentsStore {
   bySession: Readonly<Record<string, SessionFiles>>
 }
 
-const EMPTY_FILES: SessionFiles = { signals: [], files: [], found: false }
 const EMPTY_TREE: readonly SubagentInfo[] = []
+const NO_SESSIONS: readonly string[] = []
 const keyOf = (root: string, sessionId: string): string => `${root}\0${sessionId}`
 
 export const useSubagentsStore = create<SubagentsStore>(() => ({ bySession: {} }))
@@ -106,13 +98,8 @@ export function liveSignals(events: readonly AgentEvent[], now = Date.now()): Su
 
 interface Reader {
   users: number
-  running: boolean
-  again: boolean
-  timer: ReturnType<typeof setInterval> | undefined
   /** Whether the Session's tree, live events included, has a running Subagent (noteRunning). */
   live: boolean
-  /** The interval of `timer`. */
-  every: number
   /** The Session's `modifiedAt` in the Project's history when last looked at (noteHistory). */
   modifiedAt: number | undefined
 }
@@ -124,54 +111,27 @@ function setFiles(key: string, files: SessionFiles): void {
   useSubagentsStore.setState(({ bySession }) => ({ bySession: { ...bySession, [key]: files } }))
 }
 
-/** Asks main again; a call while one runs makes one more after it, so none overlap and none is lost. */
-function refresh(root: string, sessionId: string): void {
-  const key = keyOf(root, sessionId)
-  const reader = readers.get(key)
-  if (reader === undefined) return
-  if (reader.running) {
-    reader.again = true
-    return
-  }
-  reader.running = true
-  void (async () => {
-    do {
-      reader.again = false
-      const result = await invoke('claudeHome.subagents', { projectRoot: root, sessionId })
-      if (readers.get(key) !== reader) return
-      if (result.ok) setFiles(key, result.value)
-      else console.error(`claudeHome.subagents ${sessionId} failed:`, result.error)
-    } while (reader.again)
-    reader.running = false
-    schedule(root, sessionId)
-  })()
-}
+const pushed = pushedChannel(
+  { watch: 'claudeHome.watchSubagents', unwatch: 'claudeHome.unwatchSubagents', pushed: 'claudeHome.subagentsPushed', ask: 'claudeHome.subagents' },
+  ({ projectRoot, sessionId }) => keyOf(projectRoot, sessionId),
+  ({ projectRoot, sessionId }, result, changed) => {
+    if (result.ok && changed) setFiles(keyOf(projectRoot, sessionId), result.value)
+  },
+  { polled: ({ projectRoot, sessionId }) => runs(projectRoot, sessionId) },
+)
 
 const anyRunning = (tree: readonly SubagentInfo[]): boolean => tree.some((info) => info.status === 'running' || anyRunning(info.children))
 
-/** The tree of what main answered: the one it built, or the one its signals and files make. */
-const treeOfFiles = (files: SessionFiles): readonly SubagentInfo[] => files.tree ?? buildSubagentTree(files)
-
-/** Polls while the Session's files, or its tree with the live events, say a Subagent runs. */
-function schedule(root: string, sessionId: string): void {
+/** Whether a Subagent of the Session runs, by its files or by the live events. */
+function runs(root: string, sessionId: string): boolean {
   const key = keyOf(root, sessionId)
-  const reader = readers.get(key)
-  if (reader === undefined) return
-  const files = useSubagentsStore.getState().bySession[key] ?? EMPTY_FILES
-  const running = reader.live || anyRunning(treeOfFiles(files))
-  const every = files.tree === undefined ? POLL_MS : TREE_POLL_MS
-  if (reader.timer !== undefined && (!running || reader.every !== every)) {
-    clearInterval(reader.timer)
-    reader.timer = undefined
-  }
-  if (running && reader.timer === undefined) {
-    reader.every = every
-    reader.timer = setInterval(() => refresh(root, sessionId), every)
-  }
+  const files = useSubagentsStore.getState().bySession[key]
+  return readers.get(key)?.live === true || (files !== undefined && anyRunning(files.tree ?? buildSubagentTree(files)))
 }
 
-function onChanged(change: { projectRoot: string; transcripts: string[] }): void {
-  for (const sessionId of change.transcripts) if (readers.has(keyOf(change.projectRoot, sessionId))) refresh(change.projectRoot, sessionId)
+/** Main hears of a changed transcript itself; this is for a Session it does not push (../push.ts). */
+function onChanged({ projectRoot, transcripts }: { projectRoot: string; transcripts: string[] }): void {
+  for (const sessionId of transcripts) pushed.changed({ projectRoot, sessionId })
 }
 
 function acquire(root: string, sessionId: string): void {
@@ -190,8 +150,8 @@ function acquire(root: string, sessionId: string): void {
     reader.users += 1
     return
   }
-  readers.set(key, { users: 1, running: false, again: false, timer: undefined, live: false, every: POLL_MS, modifiedAt: undefined })
-  refresh(root, sessionId)
+  readers.set(key, { users: 1, live: false, modifiedAt: undefined })
+  pushed.open({ projectRoot: root, sessionId })
 }
 
 /**
@@ -207,7 +167,7 @@ function noteHistory(root: string, history: readonly { sessionId: string; modifi
     const seenBefore = reader.modifiedAt !== undefined
     reader.modifiedAt = modifiedAt
     const files = useSubagentsStore.getState().bySession[key]
-    if (files !== undefined && (!files.found || (seenBefore && files.tree !== undefined))) refresh(root, sessionId)
+    if (files !== undefined && (!files.found || (seenBefore && files.tree !== undefined))) pushed.refresh({ projectRoot: root, sessionId })
   }
 }
 
@@ -216,11 +176,8 @@ function noteRunning(root: string, sessionId: string, running: boolean): void {
   const reader = readers.get(keyOf(root, sessionId))
   if (reader === undefined || reader.live === running) return
   reader.live = running
-  // A Subagent that just ended may have written its transcript since the last read, and the file
-  // event may be lost: one more read, which then schedules (and stops the poll if nothing runs).
-  if (!running) refresh(root, sessionId)
-  // While a read is under way, it schedules when it ends.
-  else if (!reader.running) schedule(root, sessionId)
+  // One that just ended writes its files, and the event of one may be lost.
+  if (!running) pushed.refresh({ projectRoot: root, sessionId })
 }
 
 function release(root: string, sessionId: string): void {
@@ -229,7 +186,7 @@ function release(root: string, sessionId: string): void {
   if (reader === undefined) return
   reader.users -= 1
   if (reader.users > 0) return
-  if (reader.timer !== undefined) clearInterval(reader.timer)
+  pushed.close({ projectRoot: root, sessionId })
   readers.delete(key)
   trees.delete(key)
   useSubagentsStore.setState(({ bySession }) => {
@@ -249,16 +206,24 @@ export function treeOf(files: SessionFiles | undefined, events: readonly AgentEv
   return buildSubagentTree({ signals: [...(files?.signals ?? []), ...live], files: files?.files ?? [], processStartedAt: files?.processStartedAt })
 }
 
+interface BuiltTree {
+  files: SessionFiles | undefined
+  events: readonly AgentEvent[] | undefined
+  relevant: readonly AgentEvent[]
+  tree: readonly SubagentInfo[]
+}
+
 /** The last tree of each Session and what it was built from: text streaming in does not rebuild it. */
-const trees = new Map<string, { files: SessionFiles | undefined; relevant: readonly AgentEvent[]; tree: readonly SubagentInfo[] }>()
+const trees = new Map<string, BuiltTree>()
 const sameEvents = (a: readonly AgentEvent[], b: readonly AgentEvent[]): boolean => a.length === b.length && a.every((event, index) => event === b[index])
 
 function cachedTree(key: string, files: SessionFiles | undefined, events: readonly AgentEvent[] | undefined): readonly SubagentInfo[] {
-  const relevant = events ? relevantOf(events) : []
   const last = trees.get(key)
-  if (last && last.files === files && sameEvents(last.relevant, relevant)) return last.tree
-  const tree = treeOf(files, events)
-  trees.set(key, { files, relevant, tree })
+  // Another Session's log changed, not this one's: nothing of it is read again.
+  if (last && last.files === files && last.events === events) return last.tree
+  const relevant = events ? relevantOf(events) : []
+  const tree = last && last.files === files && sameEvents(last.relevant, relevant) ? last.tree : treeOf(files, events)
+  trees.set(key, { files, events, relevant, tree })
   return tree
 }
 
@@ -270,7 +235,6 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
   const { history } = useClaudeHome(root)
   const ids = sessionIds.join('\n')
   useEffect(() => {
-    ensureAgentEvents()
     ensureLiveTimes()
     if (root === undefined || ids === '') return
     const list = ids.split('\n')
@@ -285,17 +249,22 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
     }
   }, [root, ids])
   const bySession = useSubagentsStore((store) => store.bySession)
-  const logs = useSessionLogs((store) => store.logs)
-  const trees = useMemo(() => {
-    const trees = new Map<string, readonly SubagentInfo[]>()
-    if (root === undefined) return trees
-    for (const sessionId of ids === '' ? [] : ids.split('\n')) {
-      const key = keyOf(root, sessionId)
-      const tree = cachedTree(key, bySession[key], logs[sessionId]?.events)
-      if (tree.length > 0) trees.set(sessionId, tree)
-    }
-    return trees
-  }, [root, ids, bySession, logs])
+  // Only these Sessions' logs are read, and the Map stays the same while every tree of it does.
+  const trees = useSessions(
+    root === undefined ? NO_SESSIONS : sessionIds,
+    useShallow((logs: SessionLogs) => {
+      const trees = new Map<string, readonly SubagentInfo[]>()
+      if (root === undefined) return trees
+      // The files as they are now: another reader of the Session may have them before this one renders with them.
+      const files = useSubagentsStore.getState().bySession
+      for (const sessionId of ids === '' ? [] : ids.split('\n')) {
+        const key = keyOf(root, sessionId)
+        const tree = cachedTree(key, files[key], logs[sessionId]?.events)
+        if (tree.length > 0) trees.set(sessionId, tree)
+      }
+      return trees
+    }),
+  )
   // After the effect above, so a Session new to the list has its reader by now.
   useEffect(() => {
     if (root === undefined || ids === '') return

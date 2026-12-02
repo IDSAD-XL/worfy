@@ -12,7 +12,7 @@ import { handlerModules, registerIpc, type IpcMainLike } from '../../src/main/ip
 import { runsHandlers } from '../../src/main/ipc/runs'
 import { accessOffRefusal, createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
 import { accessOf, IPC_CHANNEL_PREFIX, useOf } from '../../src/shared/ipc/channels'
-import { runsChanged, runsClose, runsList, runsOpen, runsRetry, runViewSchema, type RunView } from '../../src/shared/ipc/runs'
+import { diffRunView, runPatchSchema, runsChanged, runsClose, runsList, runsOpen, runsPatched, runsRetry, runViewSchema, type RunView } from '../../src/shared/ipc/runs'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 
 const MACHINE = 'Studio'
@@ -79,7 +79,7 @@ async function linked(level: AccessLevel) {
 
 describe('the runs channels', () => {
   it('are `project` and `read`, and the handler module is found by the IPC index', () => {
-    for (const channel of [runsList, runsOpen, runsClose, runsRetry, runsChanged]) {
+    for (const channel of [runsList, runsOpen, runsClose, runsRetry, runsChanged, runsPatched]) {
       expect(accessOf(channel.name), channel.name).toBe('project')
       expect(useOf(channel.name), channel.name).toBe('read')
     }
@@ -120,6 +120,22 @@ describe('the runs channels', () => {
     expect(on.stub.subscribers.size).toBe(0)
     on.stub.changed()
     expect(on.got.filter(([name]) => name === 'runs.changed')).toEqual([])
+  })
+
+  it('a window that asks for patches gets runs.patched and no runs.changed for them; one that does not has no patch to get (worfy-perf ticket 10)', async () => {
+    const machine = await linked('read')
+    await machine.call('runs.open', { projectId: PROJECT, run: RUN })
+    expect([...machine.stub.subscribers.values()][0]!.patch).toBeUndefined()
+    await machine.call('runs.open', { projectId: PROJECT, run: RUN, patches: true })
+    const [subscriber] = machine.stub.subscribers.values()
+    const patch = diffRunView({ ...VIEW, rev: 1 }, { ...VIEW, rev: 2, skippedLines: 3, timeline: { ...VIEW.timeline, now: 5 } })
+    subscriber!.patch!(patch)
+    expect(machine.got).toEqual([['runs.patched', patch]])
+    expect(runPatchSchema.parse(patch)).toEqual({ projectId: PROJECT, run: RUN, from: 1, rev: 2, timeline: { live: true, now: 5 }, set: { skippedLines: 3 }, gone: [] })
+    machine.peer.setAccess('off')
+    await new Promise((resolve) => setImmediate(resolve))
+    subscriber!.patch!(patch)
+    expect(machine.got).toHaveLength(1)
   })
 
   it('refuses a run id that is not one, before the service is asked', async () => {

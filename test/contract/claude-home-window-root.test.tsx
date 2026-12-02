@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNEL_PREFIX, type WorfyBridge } from '../../src/shared/ipc/channels'
+import { ms } from '../time-scale'
 
 /** The root as the window has it: git's spelling on Windows. */
 const ROOT = 'C:/p'
@@ -45,12 +46,17 @@ async function mainModules(): Promise<MainModules> {
 
 const watchers: ((change: Change) => void)[] = []
 const asked: string[] = []
+/** The live Sessions main reads, and how often it looked for the transcript of a Session. */
+let liveNow: unknown[]
+let looks: number
 let closeAll: () => Promise<void> = async () => undefined
 
 beforeEach(async () => {
   vi.resetModules()
   watchers.length = 0
   asked.length = 0
+  liveNow = []
+  looks = 0
   const { ClaudeHomeSubscriptions, claudeHomeHandlers, registerIpc, appUrlMatcher } = await mainModules()
   const registry = {
     watch: async (_root: unknown, onChange: (change: Change) => void) => {
@@ -58,9 +64,12 @@ beforeEach(async () => {
       return { ready: Promise.resolve(), close: async () => undefined }
     },
     sessions: async () => ({ live: [], history: [] }),
-    live: async () => [],
-    // claudeHome.subagents answers found: false; the test counts the requests, not their answers.
-    transcriptPath: async () => null,
+    live: async () => liveNow,
+    // claudeHome.subagents answers found: false; the test counts how often the files are looked for.
+    transcriptPath: async () => {
+      looks += 1
+      return null
+    },
   }
   const subscriptions = new ClaudeHomeSubscriptions(registry, new Set())
   closeAll = () => subscriptions.closeAll()
@@ -84,6 +93,8 @@ beforeEach(async () => {
   const bridge = {
     invoke: async (channel: string, input: unknown) => {
       asked.push(channel)
+      // Another domain's handlers, not registered here: as a Machine that does not push them.
+      if (channel === 'bindings.watchSignals') return { ok: false, error: `${channel}: not open to Linked machines` }
       // bindings.signals is another domain's handler (src/main/ipc/bindings.ts); what it answers
       // does not decide whether the window asks again, so a stand-in answers it.
       if (channel === 'bindings.signals') return { ok: true, value: { sessionId: S, signals: [], subagents: [] } }
@@ -106,16 +117,18 @@ afterEach(async () => {
 })
 
 describe('claudeHome.changed reaches the window that asked with C:/p', () => {
-  it('a change in the registry makes useClaudeHome read the live Sessions again', async () => {
+  it('a change in the registry brings useClaudeHome the live Sessions as they are now, and the window asks for nothing', async () => {
     const { useClaudeHome } = await import('../../src/renderer/claude-home/useClaudeHome')
-    renderHook(() => useClaudeHome(ROOT))
+    const hook = renderHook(() => useClaudeHome(ROOT))
     await vi.waitFor(() => expect(watchers).toHaveLength(1))
-    await vi.waitFor(() => expect(asked).toEqual(['claudeHome.sessions']))
+    await vi.waitFor(() => expect(asked).toEqual(['claudeHome.sessions', 'claudeHome.watchLive']))
 
+    liveNow = [{ pid: process.pid, sessionId: S, cwd: ROOT, status: 'busy', entrypoint: 'cli' }]
     await act(async () => {
       for (const watcher of watchers) watcher({ sessions: true, transcripts: [] })
     })
-    await vi.waitFor(() => expect(asked).toEqual(['claudeHome.sessions', 'claudeHome.live']))
+    await vi.waitFor(() => expect(hook.result.current.live).toEqual(liveNow), { timeout: ms(5_000) })
+    expect(asked.filter((channel) => channel !== 'claudeHome.sessions')).toEqual(['claudeHome.watchLive'])
   })
 
   const times = (channel: string) => asked.filter((each) => each === channel).length
@@ -139,14 +152,16 @@ describe('claudeHome.changed reaches the window that asked with C:/p', () => {
     await vi.waitFor(() => expect(times('bindings.signals')).toBe(2))
   })
 
-  it('a change of a Session\'s transcript makes its Subagent files read again', async () => {
+  it('a change of a Session\'s transcript has main read its Subagent files again, and the window asks for nothing', async () => {
     const { useSubagentTree } = await import('../../src/renderer/claude-home/subagents')
     // useSubagentTree subscribes through useClaudeHome itself.
     renderHook(() => useSubagentTree(ROOT, S))
     await vi.waitFor(() => expect(watchers).toHaveLength(1))
-    await vi.waitFor(() => expect(times('claudeHome.subagents')).toBe(1))
+    await vi.waitFor(() => expect(looks).toBeGreaterThan(0))
+    const before = looks
 
     await transcriptChanged()
-    await vi.waitFor(() => expect(times('claudeHome.subagents')).toBe(2))
+    await vi.waitFor(() => expect(looks).toBeGreaterThan(before), { timeout: ms(5_000) })
+    expect([times('claudeHome.watchSubagents'), times('claudeHome.subagents')]).toEqual([1, 0])
   })
 })

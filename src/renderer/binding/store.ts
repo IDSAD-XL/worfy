@@ -4,9 +4,9 @@
 //
 // - the stored Bindings of each Project (`bindings.get`, then `bindings.changed`): the manual ones
 //   and those of the agents worfy launched (ticket 23, `source: 'launch'`);
-// - the signals of each Session's transcript and of its Subagents' (`bindings.signals`), asked
-//   again when the Session's transcript changes (`claudeHome.changed`) and every POLL_MS while the
-//   Session is live: a Subagent's file is not watched.
+// - the signals of each Session's transcript and of its Subagents' (`bindings.signals`), subscribed to
+//   while a view shows the Session (`bindings.watchSignals`, ../push.ts): main sends them when a file of the
+//   Session or of its Subagents changed what they say.
 //
 // The Binding itself is resolved here by the pure src/shared/binding/resolve.ts, with the workflow
 // model, so a change of any of the three shows at once.
@@ -17,10 +17,8 @@ import { bindingWorkflowOf, type Binding, type BindingTarget } from '../../share
 import { isLaunchBinding, type BindingAgent, type ManualBinding, type SessionBindingSignals } from '../../shared/ipc/bindings'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { invoke, subscribe } from '../ipc'
+import { pushedChannel, sameData } from '../push'
 import { readOnlyNow } from '../projects/read-only-now'
-
-/** How often the signals of a live Session are asked again. */
-export const POLL_MS = 3000
 
 interface BindingsStore {
   /** By projectId; undefined until main has answered. */
@@ -105,9 +103,30 @@ export async function removeManualBinding(projectId: string, agent: BindingAgent
 
 /** Readers of each `<root>\0<sessionId>`. */
 const readers = new Map<string, number>()
+/** How many hooks name each `<root>\0<sessionId>` as live: only those are polled on a Machine that does not push them. */
+const liveUsers = new Map<string, number>()
+/** How many answers each key had by its subscription: a plain read that one of them overtook is older. */
+const answers = new Map<string, number>()
+const pushed = pushedChannel(
+  { watch: 'bindings.watchSignals', unwatch: 'bindings.unwatchSignals', pushed: 'bindings.signalsPushed', ask: 'bindings.signals' },
+  ({ projectRoot, sessionId }) => signalsKey(projectRoot, sessionId),
+  ({ projectRoot, sessionId }, result, changed) => {
+    if (!result.ok) return
+    const key = signalsKey(projectRoot, sessionId)
+    answers.set(key, (answers.get(key) ?? 0) + 1)
+    if (changed) setSignals(key, result.value)
+  },
+  { polled: ({ projectRoot, sessionId }) => liveUsers.has(signalsKey(projectRoot, sessionId)) },
+)
 const inFlight = new Map<string, Promise<void>>()
 const again = new Set<string>()
 let homeSubscribed = false
+
+/** Keeps the signals of a Session: the same ones stay the objects they are. */
+function setSignals(key: string, value: SessionBindingSignals): void {
+  if (sameData(useBindingsStore.getState().signals[key], value)) return
+  useBindingsStore.setState(({ signals }) => ({ signals: { ...signals, [key]: value } }))
+}
 
 /**
  * Reads the signals of one Session of the Project at `root` again into the store; one read at a
@@ -134,24 +153,28 @@ async function refresh(root: string, sessionId: string): Promise<void> {
   const read = (async () => {
     do {
       again.delete(key)
+      const before = answers.get(key)
       const result = await invoke('bindings.signals', { projectRoot: root, sessionId })
       if (!result.ok) {
         console.error(`bindings.signals ${sessionId} failed:`, result.error)
         break
       }
-      useBindingsStore.setState(({ signals }) => ({ signals: { ...signals, [key]: result.value } }))
+      if (answers.get(key) === before) setSignals(key, result.value)
     } while (again.has(key))
   })().finally(() => inFlight.delete(key))
   inFlight.set(key, read)
   return read
 }
 
+const NONE: readonly string[] = []
+
 function ensureHomeSubscription(): void {
   if (homeSubscribed) return
   homeSubscribed = true
   try {
     subscribe('claudeHome.changed', ({ projectRoot, transcripts }) => {
-      for (const sessionId of transcripts) if (readers.has(signalsKey(projectRoot, sessionId))) void refresh(projectRoot, sessionId)
+      // Main hears of a changed transcript itself; this is for a Session it does not push.
+      for (const sessionId of transcripts) if (readers.has(signalsKey(projectRoot, sessionId))) pushed.changed({ projectRoot, sessionId })
     })
   } catch (error) {
     homeSubscribed = false
@@ -161,11 +184,23 @@ function ensureHomeSubscription(): void {
 
 /**
  * Keeps the signals of these Sessions of the Project at `root` (and of their Subagents) and
- * returns them by Session id. `liveIds` are asked again every POLL_MS.
+ * returns them by Session id. `liveIds`: the live ones of them.
  */
-export function useSessionSignals(root: string | undefined, sessionIds: readonly string[], liveIds: readonly string[] = []): ReadonlyMap<string, SessionBindingSignals> {
+export function useSessionSignals(root: string | undefined, sessionIds: readonly string[], liveIds: readonly string[] = NONE): ReadonlyMap<string, SessionBindingSignals> {
   const ids = sessionIds.join('\n')
   const live = liveIds.join('\n')
+  useEffect(() => {
+    if (root === undefined || live === '') return
+    const keys = live.split('\n').map((sessionId) => signalsKey(root, sessionId))
+    for (const key of keys) liveUsers.set(key, (liveUsers.get(key) ?? 0) + 1)
+    return () => {
+      for (const key of keys) {
+        const count = (liveUsers.get(key) ?? 1) - 1
+        if (count > 0) liveUsers.set(key, count)
+        else liveUsers.delete(key)
+      }
+    }
+  }, [root, live])
   useEffect(() => {
     if (root === undefined || ids === '') return
     ensureHomeSubscription()
@@ -174,25 +209,23 @@ export function useSessionSignals(root: string | undefined, sessionIds: readonly
       const key = signalsKey(root, sessionId)
       const count = readers.get(key) ?? 0
       readers.set(key, count + 1)
-      if (count === 0) void refresh(root, sessionId)
+      if (count === 0) pushed.open({ projectRoot: root, sessionId })
     }
     return () => {
-      for (const sessionId of keys) {
-        const key = signalsKey(root, sessionId)
-        const count = (readers.get(key) ?? 1) - 1
-        if (count <= 0) readers.delete(key)
-        else readers.set(key, count)
-      }
+      // After the next run of this effect took its own list: a Session in both keeps its subscription.
+      queueMicrotask(() => {
+        for (const sessionId of keys) {
+          const key = signalsKey(root, sessionId)
+          const count = (readers.get(key) ?? 1) - 1
+          if (count > 0) readers.set(key, count)
+          else if (readers.delete(key)) {
+            answers.delete(key)
+            pushed.close({ projectRoot: root, sessionId })
+          }
+        }
+      })
     }
   }, [root, ids])
-  useEffect(() => {
-    if (root === undefined || live === '') return
-    const wanted = new Set(ids.split('\n'))
-    const timer = setInterval(() => {
-      for (const sessionId of live.split('\n')) if (wanted.has(sessionId)) void refresh(root, sessionId)
-    }, POLL_MS)
-    return () => clearInterval(timer)
-  }, [root, ids, live])
   const all = useBindingsStore((state) => state.signals)
   return useMemo(() => {
     const map = new Map<string, SessionBindingSignals>()

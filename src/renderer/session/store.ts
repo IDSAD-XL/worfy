@@ -9,7 +9,10 @@
 //   holds the older events and goes first, so a message sent under the temporary id stands after
 //   those turns, not above them (worfy-polish ticket 123);
 // - consecutive `delta` events of one block are joined into one, so a long answer is not
-//   thousands of events;
+//   thousands of events. The deltas of one animation frame are one update of the store (worfy-perf ticket 06):
+//   each waits for the next frame — HOLD_DELTAS_MS at the longest, for a window that draws none. Any other
+//   event of the same Session is taken at once, in one update with the deltas that came before it, so no
+//   reader sees it before them;
 // - the user's own message is not an event of Claude Code: main reports it with a `prompt` event
 //   when it gives the message to Claude Code (at once, or out of the queue after a turn), and the
 //   store keeps it as a `notice` of kind `user`, the way a parsed transcript file has it (ticket
@@ -41,8 +44,11 @@
 // Nothing here is saved: the transcript file is the record of the Session (ADR 0002, ADR 0005).
 // A view of a Session that has a transcript — a resumed one, the Orchestrator after a restart —
 // shows the transcript's events first and these after them (joinPastAndLive, worfy-daily ticket 22).
-import { useEffect, useState } from 'react'
+//
+// A reader takes the logs of the Sessions it names, by id (useSessions), and only a change of one of those wakes it.
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent, AgentEventEnvelope, ContextUsage, QueueSnapshot } from '../../shared/agent/events'
 import type { McpServerRow } from '../../shared/agent/mcp-status'
@@ -54,6 +60,12 @@ import { toolsHiddenRenamed } from './transcript-view'
 
 /** Events kept per Session; older ones are dropped first. */
 export const KEEP_EVENTS = 5000
+
+/**
+ * How long a `delta` waits at the longest for the animation frame that brings it: a hidden window, or one another
+ * covers, draws no frame (and a hidden window may run the timer up to a second late).
+ */
+export const HOLD_DELTAS_MS = 100
 
 /** A `cache` event: what Claude Code's hooks told of the prompt cache (worfy-limits-ledger ticket 11). */
 export type CacheEvent = Extract<AgentEvent, { type: 'cache' }>
@@ -107,8 +119,11 @@ export interface SessionMcp {
   at: number
 }
 
+/** The logs of Sessions, by Session id. */
+export type SessionLogs = Readonly<Record<string, SessionLog>>
+
 interface LogsStore {
-  logs: Readonly<Record<string, SessionLog>>
+  logs: SessionLogs
 }
 
 const EMPTY: readonly AgentEvent[] = []
@@ -129,20 +144,132 @@ function capped(events: readonly AgentEvent[], first: number): Pick<SessionLog, 
   return over > 0 ? { events: events.slice(over), first: first + over } : { events, first }
 }
 
+type DeltaEvent = Extract<AgentEvent, { type: 'delta' }>
+
+/** The block `last` with `event` joined to it, when they are deltas of one block; null when not. */
+function joined(last: AgentEvent | undefined, event: AgentEvent): DeltaEvent | null {
+  if (event.type !== 'delta' || last?.type !== 'delta' || last.kind !== event.kind || last.parentToolUseId !== event.parentToolUseId) return null
+  return { ...last, text: last.text + event.text }
+}
+
 function append(log: SessionLog, event: AgentEvent): Pick<SessionLog, 'events' | 'first'> {
   const { events, first } = log
-  const last = events[events.length - 1]
-  if (event.type === 'delta' && last?.type === 'delta' && last.kind === event.kind && last.parentToolUseId === event.parentToolUseId) {
-    return { events: [...events.slice(0, -1), { ...last, text: last.text + event.text }], first }
-  }
-  return capped([...events, event], first)
+  const block = joined(events[events.length - 1], event)
+  return block === null ? capped([...events, event], first) : { events: [...events.slice(0, -1), block], first }
 }
+
+// ── deltas waiting for the animation frame ──────────────────────────────────
+
+/** The deltas of each Session that wait for the frame, joined by block, oldest first. Only a Session with a log has any. */
+const held = new Map<string, DeltaEvent[]>()
+let frame: number | null = null
+let timer: ReturnType<typeof setTimeout> | null = null
+
+function hold(sessionId: string, event: DeltaEvent): void {
+  const deltas = held.get(sessionId)
+  const block = joined(deltas?.at(-1), event)
+  if (deltas === undefined) held.set(sessionId, [event])
+  else if (block === null) deltas.push(event)
+  else deltas[deltas.length - 1] = block
+  frame ??= requestAnimationFrame(applyHeld)
+  timer ??= setTimeout(applyHeld, HOLD_DELTAS_MS)
+}
+
+/** `log` of the Session with its held deltas at the end; they are held no more. */
+function withHeld(sessionId: string, log: SessionLog): SessionLog {
+  const deltas = held.get(sessionId)
+  if (deltas === undefined) return log
+  held.delete(sessionId)
+  return deltas.reduce<SessionLog>((each, event) => ({ ...each, ...append(each, event) }), log)
+}
+
+/** Gives up the frame and the timer once nothing is held. */
+function rest(): void {
+  if (held.size > 0) return
+  if (frame !== null) cancelAnimationFrame(frame)
+  if (timer !== null) clearTimeout(timer)
+  frame = null
+  timer = null
+}
+
+/** The frame, or the timer when no frame came: the held deltas of every Session, in one update. */
+function applyHeld(): void {
+  useSessionLogs.setState(({ logs }) => {
+    const next: Record<string, SessionLog> = { ...logs }
+    for (const sessionId of [...held.keys()]) {
+      const log = logs[sessionId]
+      if (log !== undefined) next[sessionId] = withHeld(sessionId, log)
+    }
+    return { logs: next }
+  })
+}
+
+// ── readers, by Session ─────────────────────────────────────────────────────
+
+const readers = new Map<string, Set<() => void>>()
+
+useSessionLogs.subscribe(({ logs }, { logs: before }) => {
+  // The deltas of a Session whose log went away go with it.
+  for (const sessionId of held.keys()) if (logs[sessionId] === undefined) held.delete(sessionId)
+  rest()
+  for (const [sessionId, listeners] of readers) if (logs[sessionId] !== before[sessionId]) for (const listener of listeners) listener()
+})
+
+/** Calls `listener` when the log of one of `sessionIds` changes, and for no other Session. Returns the function that ends it. */
+export function subscribeSessions(sessionIds: readonly string[], listener: () => void): () => void {
+  for (const sessionId of sessionIds) {
+    const listeners = readers.get(sessionId)
+    if (listeners === undefined) readers.set(sessionId, new Set([listener]))
+    else listeners.add(listener)
+  }
+  return () => {
+    for (const sessionId of sessionIds) {
+      const listeners = readers.get(sessionId)
+      listeners?.delete(listener)
+      if (listeners?.size === 0) readers.delete(sessionId)
+    }
+  }
+}
+
+/**
+ * What `read` takes from the logs of `sessionIds`, current while the calling component is mounted. `read` reads no
+ * other Session's log, and answers the same value while nothing it reads changed.
+ */
+export function useSessions<T>(sessionIds: readonly string[], read: (logs: SessionLogs) => T): T {
+  useEffect(ensureAgentEvents, [])
+  const ids = sessionIds.join('\n')
+  const subscribeIds = useCallback((listener: () => void) => subscribeSessions(ids.split('\n'), listener), [ids])
+  return useSyncExternalStore(subscribeIds, () => read(useSessionLogs.getState().logs))
+}
+
+/** The logs of those of `sessionIds` that have one, by Session id; the same record while none of them changed. */
+export function useSessionLogsOf(sessionIds: readonly string[]): SessionLogs {
+  return useSessions(
+    sessionIds,
+    useShallow((logs: SessionLogs) => {
+      const own: Record<string, SessionLog> = {}
+      for (const id of sessionIds) if (logs[id] !== undefined) own[id] = logs[id]
+      return own
+    }),
+  )
+}
+
+/** What `read` takes from the log of one Session; it gets undefined for null, or a Session without a log. */
+function useSession<T>(sessionId: string | null, read: (log: SessionLog | undefined) => T): T {
+  return useSessions(sessionId === null ? [] : [sessionId], (logs) => read(sessionId === null ? undefined : logs[sessionId]))
+}
+
+// ── events ──────────────────────────────────────────────────────────────────
 
 /** How many Session logs the store has opened (SessionLog.opened). */
 let openedLogs = 0
 
+/** Changes the log of a Session, its held deltas applied first, in one update. */
 function update(sessionId: string, change: (log: SessionLog) => SessionLog): void {
-  useSessionLogs.setState(({ logs }) => ({ logs: { ...logs, [sessionId]: change(logs[sessionId] ?? { ...EMPTY_LOG, opened: (openedLogs += 1) }) } }))
+  useSessionLogs.setState(({ logs }) => {
+    const log = logs[sessionId]
+    return { logs: { ...logs, [sessionId]: change(log === undefined ? { ...EMPTY_LOG, opened: (openedLogs += 1) } : withHeld(sessionId, log)) } }
+  })
 }
 
 /** Takes one event of one Session, as `agent.event` delivers it. */
@@ -153,11 +280,13 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
     // The Session view's «Hide tools» choice goes with the Session to its new id (worfy-ui ticket 25).
     toolsHiddenRenamed(event.from, sessionId)
     useSessionLogs.setState(({ logs }) => {
-      const before = logs[event.from]
-      if (before === undefined) return { logs }
-      const after = logs[sessionId]
-      const rest = { ...logs }
-      delete rest[event.from]
+      const from = logs[event.from]
+      if (from === undefined) return { logs }
+      const to = logs[sessionId]
+      const before = withHeld(event.from, from)
+      const after = to && withHeld(sessionId, to)
+      const others = { ...logs }
+      delete others[event.from]
       // The log opened first holds the older events: the temporary id's as a rule, the new id's when an
       // earlier Session ran under it (a Session started again with `resume`, worfy-polish ticket 123).
       const afterIsOlder = after !== undefined && (after.opened ?? 0) < (before.opened ?? 0)
@@ -168,7 +297,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
       const modelPick = newer !== older && (newer.modelPick !== null || newer.events.some((each) => each.type === 'init')) ? newer.modelPick : older.modelPick
       return {
         logs: {
-          ...rest,
+          ...others,
           [sessionId]: {
             events: merged.events,
             first: merged.first,
@@ -187,6 +316,11 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
         },
       }
     })
+    return
+  }
+  // The delta that opens a log is taken at once: it sets the log's place among the others (SessionLog.opened).
+  if (event.type === 'delta' && useSessionLogs.getState().logs[sessionId] !== undefined) {
+    hold(sessionId, event)
     return
   }
   update(sessionId, (log) => {
@@ -307,8 +441,7 @@ export function ensureAgentEvents(): void {
 
 /** The kept events of a Session and the position of the first of them; empty for null or a Session nothing arrived from yet. */
 export function useSessionLog(sessionId: string | null): SessionLog {
-  useEffect(ensureAgentEvents, [])
-  return useSessionLogs((store) => (sessionId === null ? EMPTY_LOG : (store.logs[sessionId] ?? EMPTY_LOG)))
+  return useSession(sessionId, (log) => log ?? EMPTY_LOG)
 }
 
 // ── the turns before the live events (worfy-daily ticket 22) ─────────────────
@@ -416,10 +549,9 @@ export function keepsTurnBeforeResume(kept: readonly AgentEvent[]): boolean {
 
 /** A Session's queue, settings and model pick; asks main for the first two when no event has brought them yet. */
 export function useSessionControls(sessionId: string | null): Pick<SessionLog, 'queue' | 'settings' | 'modelPick'> {
-  useEffect(ensureAgentEvents, [])
-  const queue = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.queue ?? null)))
-  const settings = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.settings ?? null)))
-  const modelPick = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.modelPick ?? null)))
+  const queue = useSession(sessionId, (log) => log?.queue ?? null)
+  const settings = useSession(sessionId, (log) => log?.settings ?? null)
+  const modelPick = useSession(sessionId, (log) => log?.modelPick ?? null)
   const missing = sessionId !== null && (queue === null || settings === null)
   useEffect(() => {
     if (missing) void loadControls(sessionId)
@@ -429,8 +561,12 @@ export function useSessionControls(sessionId: string | null): Pick<SessionLog, '
 
 /** How full a Session's context window is, by its last `context` event; null: no data yet, or none. */
 export function useSessionContext(sessionId: string | null): ContextUsage | null {
-  useEffect(ensureAgentEvents, [])
-  return useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.context ?? null)))
+  return useSession(sessionId, (log) => log?.context ?? null)
+}
+
+/** Since when the running turn of a Session has been quiet, by its last `quiet` event; null: it is not, or nothing says so. */
+export function useQuietSince(sessionId: string | null): number | null {
+  return useSession(sessionId, (log) => log?.quietSince ?? null)
 }
 
 /**
@@ -438,8 +574,7 @@ export function useSessionContext(sessionId: string | null): ContextUsage | null
  * ticket 06); the minutes go on by the second while it lasts. null: the turn is not quiet, or nothing says so.
  */
 export function useQuietMinutes(sessionId: string | null): number | null {
-  useEffect(ensureAgentEvents, [])
-  const since = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.quietSince ?? null)))
+  const since = useQuietSince(sessionId)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (since === null) return
@@ -456,10 +591,14 @@ export function useQuietMinutes(sessionId: string | null): number | null {
   return since === null ? null : quietMinutes(since, Math.max(now, since))
 }
 
+/** When the last `result` of a Session that came live arrived; null: none did. */
+export function useResultAt(sessionId: string | null): number | null {
+  return useSession(sessionId, (log) => log?.resultAt ?? null)
+}
+
 /** A Session's MCP servers, by its last `mcp` event; asks main once when none came yet. Null: no data. */
 export function useSessionMcp(sessionId: string | null): readonly McpServerRow[] | null {
-  useEffect(ensureAgentEvents, [])
-  const mcp = useSessionLogs((store) => (sessionId === null ? undefined : store.logs[sessionId]?.mcp))
+  const mcp = useSession(sessionId, (log) => log?.mcp)
   const missing = sessionId !== null && mcp === undefined
   useEffect(() => {
     if (missing) void loadMcp(sessionId)
@@ -472,11 +611,10 @@ export function useSessionMcp(sessionId: string | null): readonly McpServerRow[]
  * asks nothing of main: a Session no view showed has its rows from its own `mcp` events.
  */
 export function useLatestMcp(sessionIds: readonly string[]): readonly McpServerRow[] | null {
-  useEffect(ensureAgentEvents, [])
-  return useSessionLogs((store) => {
+  return useSessions(sessionIds, (logs) => {
     let found: SessionMcp | undefined
     for (const id of sessionIds) {
-      const mcp = store.logs[id]?.mcp
+      const mcp = logs[id]?.mcp
       if (mcp !== undefined && mcp.servers !== null && (found === undefined || mcp.at > found.at)) found = mcp
     }
     return found?.servers ?? null

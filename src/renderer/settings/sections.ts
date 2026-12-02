@@ -9,7 +9,7 @@ export const SETTINGS_GROUPS = ['App', 'Agents', 'Workflow', 'Workspace'] as con
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]
 
 /** The glyphs a section may name in its `icon` export; icons.tsx draws each of them. */
-export const SETTINGS_ICONS = ['sliders', 'heart', 'keyboard', 'monitor', 'spark', 'terminal', 'layers', 'chat', 'autopilot', 'list', 'columns', 'pr', 'canvas', 'globe', 'plug', 'activity'] as const
+export const SETTINGS_ICONS = ['sliders', 'heart', 'keyboard', 'monitor', 'spark', 'terminal', 'layers', 'chat', 'autopilot', 'list', 'columns', 'pr', 'canvas', 'globe', 'plug', 'activity', 'clock'] as const
 export type SettingsIconName = (typeof SETTINGS_ICONS)[number]
 
 /**

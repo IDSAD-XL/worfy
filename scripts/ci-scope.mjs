@@ -20,7 +20,8 @@
 //   PACKAGED_PATHS), macos-e2e when it changes the app (isAppPath, the Harness the app carries too),
 //   macos-tests only when it touches a macOS path (isMacosPath: a macOS-only test file, a path named
 //   for macOS, a path of MACOS_PATHS), and then with the macOS-only test files alone (darwinTestFiles,
-//   the second output `macos-tests-files`; empty means every file). A diff that cannot be read, a
+//   the second output `macos-tests-files`; empty means every file), in one part; every file runs in
+//   three (MACOS_TESTS_SHARDS, output `macos-tests-shards`). A diff that cannot be read, a
 //   BASE of zeros (a new branch) and an empty diff run every job, the whole suite in each: when in
 //   doubt, test. windows-e2e runs whenever macos-e2e does. windows-e2e runs only the spec files the
 //   diff asks for (e2eSpecs: a changed spec file, the spec files scripts/e2e-specs.table.json gives a
@@ -236,6 +237,14 @@ export const SPEC_TABLE = 'scripts/e2e-specs.table.json'
 // limit of 20 Linux and Windows jobs at a time with the 5 of windows and the 5 of lint-typecheck and
 // linux-tests: 18 in one run.
 export const E2E_SHARDS = { 'macos-e2e': 3, 'windows-e2e': 8 }
+// Full runs: the parts of macos-tests when it runs every file — a push to main, a run by hand, a pull
+// request whose list cannot be made. In one job the suite took 41-45 min of the job's 45 and once ran
+// into that limit, which stays (worfy-polish ticket 195). vitest's --shard splits by the hash of the
+// path, not by time: by the file times of a whole run on the owner's Mac (2026-12-02, the
+// harness-scripts files left out) its 2 shards hold 64 and 36 % of the work, its 3 shards 45, 29 and
+// 26 %, so a slow runner leaves two parts too close to the 30 min each may take. A push to main then
+// asks for 7 macOS jobs and the free plan runs 5 at a time: two wait for the first to end.
+export const MACOS_TESTS_SHARDS = 3
 /** The system whose times in test/e2e/timings.json split each e2e job. */
 const E2E_SYSTEM = { 'macos-e2e': 'macos', 'windows-e2e': 'windows' }
 const NARROWED = ['src/', 'harness/']
@@ -693,6 +702,9 @@ const fullShards = (job) => e2eShards(null, [], {}, E2E_SHARDS[job])
 const FULL_E2E = { files: [], macosFiles: [], shards: { 'macos-e2e': fullShards('macos-e2e'), 'windows-e2e': fullShards('windows-e2e') } }
 const reason = (error) => (error instanceof Error ? error.message : String(error))
 
+/** The parts, `i/n`, of macos-tests that runs `files`: one for a list, MACOS_TESTS_SHARDS for every file (none named). */
+const macosTestsShards = (files) => (files.length > 0 ? ['1/1'] : e2eShards(null, [], {}, MACOS_TESTS_SHARDS))
+
 /** The e2e spec files and shards of a pull request that changes the app, read from the working tree. */
 function pullRequestE2e(code, base, darwin) {
   const root = process.cwd()
@@ -779,10 +791,12 @@ function main() {
     return
   }
   const e2e = answer.e2e ?? FULL_E2E
+  const macosFiles = answer.files ?? []
   const lines = [
     `expect=${JSON.stringify(answer.expect)}`,
-    // The test files macos-tests hands to `pnpm test`; empty: every file.
-    `macos-tests-files=${(answer.files ?? []).join(' ')}`,
+    // The test files macos-tests hands to `pnpm test`; empty: every file. And the parts of its matrix.
+    `macos-tests-files=${macosFiles.join(' ')}`,
+    `macos-tests-shards=${JSON.stringify(macosTestsShards(macosFiles))}`,
     // The spec files windows-e2e and macos-e2e run, plain names separated by spaces; empty: every
     // spec file. And the shards of each job's matrix, a JSON list of `i/n`.
     `e2e-files=${e2e.files.join(' ')}`,

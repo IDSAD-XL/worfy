@@ -10,12 +10,12 @@
 //   otherProjectsUsage of src/main/usage/other-projects.ts) over the index's files, so an answer is the one a read from
 //   the start would give. A file last written before the period or the window asked is never read.
 // - When a folder is listed and a file stated again: once it is marked changed (`mark`, the events of the file system,
-//   watch.ts), and at a sweep — every name and stamp taken anew, at the first question and then at most every
-//   SWEEP_MS, to catch an event that was lost. With no watch running every question is a sweep.
-import { dirname, join, posix, win32 } from 'node:path'
+//   watch.ts), when the last try failed, and at a sweep — every name and stamp taken anew, at the first question and
+//   then at most every SWEEP_MS, to catch an event that was lost. With no watch running every question is a sweep.
+import { basename, dirname, join, posix, win32 } from 'node:path'
 import type { UsageRecord } from '../../../shared/usage/response.mjs'
 import { readNewLines } from '../../claude-home/tail'
-import { claudePart, listDir, statOf, TranscriptCache, type ClaudePart, type ProjectTranscriptsInput, type Stamp, type Tail, type TranscriptFiles } from '../../work-track/transcripts'
+import { claudePart, listDir, sessionFiles, statOf, TranscriptCache, type ClaudePart, type ProjectTranscriptsInput, type Stamp, type Tail, type TranscriptFiles } from '../../work-track/transcripts'
 import { otherProjectsUsage, type OtherProjectsInput } from '../other-projects'
 import type { Growing } from './parsers'
 import type { Watch } from './watch'
@@ -123,6 +123,12 @@ export class TranscriptIndex {
     return { usage, unreadable }
   }
 
+  /** The transcripts of these Sessions of a Project, by Session id (sessionFiles of src/main/work-track/transcripts.ts). */
+  async sessionFiles(root: string, sessions: readonly string[], platform: NodeJS.Platform): Promise<Record<string, string>> {
+    this.begin()
+    return sessionFiles(root, sessions, this.files, this.home, platform)
+  }
+
   /** Marks a path changed — a file, or a folder whose names may have changed — and the folder it is in. */
   mark(path: string): void {
     if (this.marked.size >= MARKS_AT_MOST) {
@@ -138,6 +144,19 @@ export class TranscriptIndex {
   invalidate(): void {
     this.marked.clear()
     this.sweep++
+  }
+
+  /**
+   * Lists and states anew, at the next question, the files of the Session whose transcript is at `transcript`: the
+   * transcript, and all in the Session's own folder beside it.
+   */
+  forget(transcript: string): void {
+    const own = indexKey(transcript, this.platform)
+    const folder = indexKey(join(dirname(transcript), basename(transcript, '.jsonl')), this.platform)
+    const inside = folder + (this.platform === 'win32' ? '\\' : '/')
+    for (const kept of [this.stamps, this.listings]) {
+      for (const key of kept.keys()) if (key === own || key === folder || key.startsWith(inside)) kept.delete(key)
+    }
   }
 
   /** How many paths are marked changed and not yet looked at again. */
@@ -198,7 +217,14 @@ export class TranscriptIndex {
     // Unmarked before the read: a change during it marks the folder again.
     this.marked.delete(key)
     const sweep = this.sweep
-    const names = await this.listOf(dir)
+    let names: string[]
+    try {
+      names = await this.listOf(dir)
+    } catch (error) {
+      // Its mark is gone: with no names kept, the next question lists it whatever is marked.
+      this.listings.delete(key)
+      throw error
+    }
     this.listings.set(key, { names, sweep })
     return names
   }
@@ -209,7 +235,14 @@ export class TranscriptIndex {
     if (known !== undefined && known.sweep === this.sweep && !this.marked.has(key)) return known.stamp
     this.marked.delete(key)
     const sweep = this.sweep
-    const stamp = await this.statFile(file)
+    let stamp: Stamp | null
+    try {
+      stamp = await this.statFile(file)
+    } catch (error) {
+      // As for a folder: the next question states it.
+      this.stamps.delete(key)
+      throw error
+    }
     this.stamps.set(key, { stamp, sweep })
     return stamp
   }

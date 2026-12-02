@@ -23,7 +23,7 @@ import { create } from 'zustand'
 import { onThePlane, SUBAGENT_KIND, SUBAGENT_TREE_KIND, subagentNodeId } from '../../../shared/layout/derived'
 import type { Layout, LayoutNode } from '../../../shared/layout/types'
 import type { SubagentInfo } from '../../../shared/transcript/subagents'
-import { finishedIds, foldLabel, folds, hiddenIdsOf, useHiddenSubagents, useSubagentTrees, withoutHidden } from '../../claude-home/subagents'
+import { finishedIds, foldLabel, folds, useHiddenSubagents, useSubagentTrees, withoutHidden } from '../../claude-home/subagents'
 import { useProjects } from '../../projects/useProjects'
 import type { Rect } from '../epic-layout'
 import type { NodeSource, NodeSourceContext } from '../extensions'
@@ -141,7 +141,13 @@ export const anchorNodeId = (sessionId: string): string => subagentNodeId(sessio
  * tree but the anchor then shifts off the Nodes `around` (`clearShift`). The first entry is the
  * anchor.
  */
-export function placeSubagents({ sessionId, sessionWidth, tree, expanded, around = [] }: PlaceInput): PlacedSubagent[] {
+export function placeSubagents({ around = [], ...input }: PlaceInput): PlacedSubagent[] {
+  const placed = unshifted(input)
+  return shifted(placed, shiftOf(placed, around))
+}
+
+/** The places of a tree as if no Node were around it. */
+function unshifted({ sessionId, sessionWidth, tree, expanded }: Omit<PlaceInput, 'around'>): PlacedSubagent[] {
   const anchor = anchorNodeId(sessionId)
   const placed: PlacedSubagent[] = [{ id: anchor, key: 'anchor', parentId: null, x: sessionWidth, y: ANCHOR_Y, w: 1, h: 1, agent: null, fold: null }]
   /** Places `children` to the right of a parent whose right edge is at `right`; returns the lowest y used. */
@@ -166,9 +172,15 @@ export function placeSubagents({ sessionId, sessionWidth, tree, expanded, around
     return y
   }
   column(anchor, SESSION_PARENT, sessionWidth, 0, tree)
-  // The anchor stays on the Session Node's edge: the tree's lines start there.
-  const shifts = (place: PlacedSubagent) => place.id !== anchor
-  const shift = clearShift(placed.filter(shifts), around)
+  return placed
+}
+
+/** Whether a place moves with its tree: the anchor stays on the Session Node's edge, where the tree's lines start. */
+const shifts = (place: PlacedSubagent): boolean => place.key !== 'anchor'
+
+const shiftOf = (placed: readonly PlacedSubagent[], around: readonly Rect[]): Offset => clearShift(placed.filter(shifts), around)
+
+function shifted(placed: PlacedSubagent[], shift: Offset): PlacedSubagent[] {
   if (shift.dx === 0 && shift.dy === 0) return placed
   return placed.map((place) => (shifts(place) ? { ...place, x: place.x + shift.dx, y: place.y + shift.dy } : place))
 }
@@ -266,7 +278,27 @@ const made = new Map<string, { signature: string; node: CanvasFlowNode }>()
 const lastNodes = new Map<string, readonly CanvasFlowNode[]>()
 const EMPTY: readonly CanvasFlowNode[] = []
 
-/** Every Subagent Node of a Project; the same array while nothing changed. */
+/** One Session's part of buildSubagentNodes: what it was made from, and the Nodes. */
+interface LaidOut {
+  session: string
+  width: number
+  tree: readonly SubagentInfo[]
+  expanded: Readonly<Record<string, boolean>>
+  around: readonly Rect[]
+  /** The places before the shift off `around`. */
+  places: PlacedSubagent[]
+  shift: Offset
+  block: Rect | null
+  nodes: readonly CanvasFlowNode[]
+}
+
+/** Per Project, the last part of each Session, by Session id: one whose inputs stayed gives its Nodes as they are (worfy-perf ticket 06). */
+const laidOut = new Map<string, ReadonlyMap<string, LaidOut>>()
+
+const sameRects = (a: readonly Rect[], b: readonly Rect[]): boolean =>
+  a.length === b.length && a.every((rect, index) => rect.x === b[index]!.x && rect.y === b[index]!.y && rect.w === b[index]!.w && rect.h === b[index]!.h)
+
+/** Every Subagent Node of a Project; the same array while nothing changed, and the same Nodes for a Session that did not change. */
 export function buildSubagentNodes(
   projectId: string,
   layout: Layout,
@@ -277,24 +309,36 @@ export function buildSubagentNodes(
   // The Layout's Nodes on the plane; the frames and Tickets are not among them (ADR-0032). The
   // trees placed so far join them, each as one block (ADR-0038).
   const taken: Rect[] = layout.nodes.filter(onThePlane)
+  const previous = laidOut.get(projectId)
+  const parts = new Map<string, LaidOut>()
+  laidOut.set(projectId, parts)
   for (const session of sessionParents(layout)) {
     const sessionId = session.data.sessionId as string
     const tree = trees.get(sessionId)
     if (!tree || tree.length === 0) continue
     const around = taken.map((node) => ({ x: node.x - session.x, y: node.y - session.y, w: node.w, h: node.h }))
-    const places = placeSubagents({ sessionId, sessionWidth: session.w, tree, around, expanded: (parentKey) => expanded[uiKey(projectId, sessionId, parentKey)] === true })
-    const block = treeBlock(places)
-    if (block) taken.push({ x: session.x + block.x, y: session.y + block.y, w: block.w, h: block.h })
-    for (const place of places) {
-      const node = flowNode(projectId, session, sessionId, place)
-      const signature = JSON.stringify([node.parentId, node.position, node.width, node.height, node.data.node.data])
-      const before = made.get(`${projectId}|${node.id}`)
-      if (before && before.signature === signature) nodes.push(before.node)
-      else {
+    const last = previous?.get(sessionId)
+    const known = last && last.session === session.id && last.width === session.w && last.tree === tree && last.expanded === expanded ? last : undefined
+    const places = known?.places ?? unshifted({ sessionId, sessionWidth: session.w, tree, expanded: (parentKey) => expanded[uiKey(projectId, sessionId, parentKey)] === true })
+    const shift = known && sameRects(known.around, around) ? known.shift : shiftOf(places, around)
+    let part: LaidOut
+    if (known && known.shift.dx === shift.dx && known.shift.dy === shift.dy) part = { ...known, around }
+    else {
+      const placed = shifted(places, shift)
+      const built = placed.map((place) => {
+        const node = flowNode(projectId, session, sessionId, place)
+        const signature = JSON.stringify([node.parentId, node.position, node.width, node.height, node.data.node.data])
+        const before = made.get(`${projectId}|${node.id}`)
+        if (before && before.signature === signature) return before.node
         made.set(`${projectId}|${node.id}`, { signature, node })
-        nodes.push(node)
-      }
+        return node
+      })
+      part = { session: session.id, width: session.w, tree, expanded, around, places, shift, block: treeBlock(placed), nodes: built }
     }
+    parts.set(sessionId, part)
+    const { block } = part
+    if (block) taken.push({ x: session.x + block.x, y: session.y + block.y, w: block.w, h: block.h })
+    nodes.push(...part.nodes)
   }
   const before = lastNodes.get(projectId)
   if (before && before.length === nodes.length && before.every((node, index) => node === nodes[index])) return before
@@ -346,6 +390,19 @@ export function subagentPlaneRects(layout: Layout, nodes: readonly CanvasFlowNod
   return [...trees.values()].flat()
 }
 
+/** The last tree without the hidden entries, by the tree: the same object while the tree and the list of hidden entries stay. */
+const visibleTrees = new WeakMap<readonly SubagentInfo[], { hidden: readonly string[]; visible: readonly SubagentInfo[] }>()
+
+/** The tree without the entries the user hid (ADR-0085). */
+export function visibleTree(tree: readonly SubagentInfo[], hidden: readonly string[] | undefined): readonly SubagentInfo[] {
+  if (hidden === undefined || hidden.length === 0) return tree
+  const last = visibleTrees.get(tree)
+  if (last?.hidden === hidden) return last.visible
+  const visible = withoutHidden(tree, new Set(hidden))
+  visibleTrees.set(tree, { hidden, visible })
+  return visible
+}
+
 function useSubagentNodes({ projectId, layout }: NodeSourceContext): readonly CanvasFlowNode[] {
   const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
   const sessionIds = useMemo(() => sessionParents(layout).map((node) => node.data.sessionId as string), [layout])
@@ -355,7 +412,7 @@ function useSubagentNodes({ projectId, layout }: NodeSourceContext): readonly Ca
   const trees = useMemo(() => {
     const shown = new Map<string, readonly SubagentInfo[]>()
     for (const [sessionId, tree] of all) {
-      const visible = withoutHidden(tree, hiddenIdsOf(hidden, sessionId))
+      const visible = visibleTree(tree, hidden[sessionId])
       if (visible.length > 0) shown.set(sessionId, visible)
     }
     return shown

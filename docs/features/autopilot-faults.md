@@ -195,7 +195,7 @@ On a Linked machine, Resume and Discard need full access, as Start Autopilot doe
 
 **Locks.** worfy releases no lock of the cut-off Wave. The lock on a worktree (`worktree-lock` of the Harness) is
 advisory: it never blocks, it only tells a new session that another one marked itself in the tree within the last 60
-minutes. Its registry lives under `~/.claude`, which worfy does not write (ADR-0005). The e2e lock of an implementer cut
+minutes. Its registry lives under `~/.claude`, and worfy does not write it (ADR-0005). The e2e lock of an implementer cut
 off in the middle of an e2e run is taken over by the next run once it is older than 30 minutes. The implementers of the
 continued Wave find their Tickets' worktrees as the cut-off Wave left them.
 

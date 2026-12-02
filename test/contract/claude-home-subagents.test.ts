@@ -242,6 +242,38 @@ describe('claudeHome.subagents', () => {
     expect(after[0]).toMatchObject({ name: 'impl-08', status: 'done', durationMs: 175_000 })
   })
 
+  it('a window at the end of a Subagent transcript is not read again while the file has not grown (worfy-perf ticket 05)', async () => {
+    const home = await copyOfFixture()
+    const call = await ipcOver(registryOver(home))
+    const input = { projectRoot: AGENTS, sessionId: S7, agentId: 'a3000000000000286', back: { bytes: 2 * 1024 * 1024 } }
+    const first = value<TranscriptAnswer & { end?: { size: number; fileId: string | null }; unchanged?: boolean }>(await call('claudeHome.subagentTranscript', input))
+    expect(first.events.length).toBeGreaterThan(0)
+    expect(first.end).toMatchObject({ size: expect.any(Number) as number })
+    expect(first.unchanged).toBeUndefined()
+    const again = value<TranscriptAnswer>(await call('claudeHome.subagentTranscript', { ...input, known: first.end }))
+    expect(again).toMatchObject({ found: true, events: [], unchanged: true, end: first.end })
+
+    const path = join(home, S7_DIR, S7, 'subagents', 'agent-a3000000000000286.jsonl')
+    const last = (await readFile(path, 'utf8')).split('\n').filter((line) => line !== '').at(-1)!
+    await appendFile(path, `${last}\n`)
+    const grown = value<TranscriptAnswer & { end?: object }>(await call('claudeHome.subagentTranscript', { ...input, known: first.end }))
+    expect(grown.events.length).toBeGreaterThan(first.events.length)
+    expect(grown.end).not.toEqual(first.end)
+    expect(grown).not.toHaveProperty('unchanged')
+  })
+
+  it('claudeHome.cancelTranscript cancels the read of its name; one that is over, or of another name, is not canceled', async () => {
+    const call = await ipcOver(registryOver(await copyOfFixture()))
+    const input = { projectRoot: AGENTS, sessionId: S7, agentId: 'a3000000000000286', back: { bytes: 2 * 1024 * 1024 } }
+    const read = call('claudeHome.subagentTranscript', { ...input, read: 'r1' })
+    const other = call('claudeHome.subagentTranscript', { ...input, read: 'r2' })
+    expect(value(await call('claudeHome.cancelTranscript', { read: 'r1' }))).toEqual({ canceled: true })
+    expect(value(await call('claudeHome.cancelTranscript', { read: 'r3' }))).toEqual({ canceled: false })
+    expect(await read).toMatchObject({ ok: false, error: expect.stringContaining('the read was canceled') as string })
+    expect(value<TranscriptAnswer>(await other).found).toBe(true)
+    expect(value(await call('claudeHome.cancelTranscript', { read: 'r2' }))).toEqual({ canceled: false })
+  })
+
   it('reads the Subagents of a Session without writing anything under the Claude home', async () => {
     const home = await copyOfFixture()
     const before = await snapshot(home)

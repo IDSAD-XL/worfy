@@ -142,6 +142,13 @@ Node with Keep or pinned. A Product Session's Node never goes by itself: neither
 Canvas says so under the threshold. One already in the
 Archive stays there until restored.
 
+Every 10 minutes main reads only the Projects where the rule can decide otherwise than the last time: their Layout, the
+archive's settings, the live Sessions of their Nodes, their worktrees or their transcript folders changed, a Binding or
+the workflow changed while the Ticket rule waits for it, or a Node became old enough. Each is read once an hour whatever
+happens. A Project is read every time while the Ticket rule waits for a workflow main does not watch, or for a Session with
+no transcript of Claude Code. With Never main reads only the live Sessions of a Project that has archived Session Nodes, so
+that a resumed one comes back; with none, and with no Project opened since the start, it starts no process and reads no file.
+
 The Trash, the Archive and the history of a Ticket or an Epic are popovers. Opening one moves the focus into it, and
 closing gives it back to its button. Esc, a press outside, leaving the window (a press inside a Browser's page too) and
 a switch of the view close it; a press on a toast does not. Where the window has no room, it flips to the other side
@@ -199,7 +206,7 @@ each Linked machine ([ADR-0066](../adr/0066-read-only-access-for-a-linked-machin
 | `src/main/layout/place.ts` | The place of a new Node |
 | `src/main/layout/viewports.ts` | The camera per Project per Machine, in `viewports.json` |
 | `src/main/layout/trash.ts`, `src/shared/ipc/trash.ts` | Trash folders, kinds that can go, refusals, the purge at app start |
-| `src/main/layout/archive.ts` | The archive rule and its timer |
+| `src/main/layout/archive.ts` | The archive rule, its timer, and which Projects a tick reads |
 | `src/main/ipc/layout.ts`, `src/shared/ipc/layout.ts` | The IPC of the Layout, and the save on quit |
 | `src/renderer/canvas/Canvas.tsx` | The React Flow surface, gestures and zoom keys |
 | `src/renderer/canvas/useLayout.ts` | The store of the Layout in the window, optimistic operations |
@@ -231,6 +238,7 @@ keeps the highest revision. A refused operation puts the Nodes back at main's pl
 - `test/unit/history.test.ts`, `test/e2e/trash-undo.spec.ts`: undo.
 - `test/unit/tidy.test.tsx`, `test/unit/arrange-by-epic.test.ts`: layout commands.
 - `test/contract/trash.test.ts`, `test/contract/layout-archive.test.ts`: the Trash and the archive.
+- `test/contract/archive-ticks.test.ts`: which Projects a tick of the archive reads, and the same decisions as reading all.
 - `test/unit/kit-popover.test.tsx`, `test/e2e/layers-popover.spec.ts`: the popovers of the Trash, the Archive and a history.
 - `test/unit/pinning.test.tsx`, `test/e2e/pin-tags.spec.ts`: pins and tags.
 - `test/contract/viewport-store.test.ts`: the camera.

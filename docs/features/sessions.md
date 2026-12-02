@@ -85,8 +85,8 @@ change `mind-map.json` of a topic folder in the Product Session folder (`docs/pr
 atomically, one write at a time per file. A refused change is an error the agent reads, and the file stays as it was.
 `mind_map_decide` keeps the earlier status and reason of a Decision in its history; `mind_map_remove` takes only a node
 without children that is not a Decision; `mind_map_add` refuses a topic that has no folder yet. The Product Session
-never runs git: its tool `product_save`, the Close of its Node and the user's archive of its Node (the automatic archive never takes it) check `git status` of the Project's `docs/product/<topic>` folders and, when files there changed, send the Project's Orchestrator a
-message with the changed files and the request to save them with a docs PR. The same changes are asked for once. With
+never runs git: its tool `product_save`, the Close of its Node and the user's archive of its Node (the automatic archive never takes it) check `git status` of the Project's `docs/product/<topic>` folders and, when files there differ from the Project's main branch, send the Project's Orchestrator a
+message with those files and the request to save them with a docs PR. The same changes are asked for once. With
 no changes, and in Silent mode, nothing is sent; `product_save` answers "nothing to save" or "Silent mode: nothing to
 save". While Autopilot runs the Orchestrator, nothing is sent and `product_save` says so.
 
@@ -305,6 +305,11 @@ the Session opened last in this Project while its Node is on the Canvas, and oth
 choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
 rest. Subagents are not in it.
 
+The transcript follows new messages while the reader is at its bottom. Once they scroll up, a round arrow button at its
+bottom right, "Jump to latest", goes down to the newest message (at once with Reduce motion) and follows again; it is
+not shown at the bottom. A dot on it says that new rows came below since the reader left the bottom. The transcript of a
+read-only Session and the chat of a Product Session have the same button.
+
 **Context meter.** A ring under the input field. 100% is the autocompact threshold and the figure stops there. With
 autocompact off, or with no threshold known, it shows Claude Code's own percentage, which may pass 100. It changes colour
 at 60% and 85%. Before the first report it says "no data". The tooltip reads
@@ -497,7 +502,9 @@ the queue during a turn. The driver of the Vendor turns its agent's messages int
 transcript files are parsed into ([Vendors](vendors.md)). The
 events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. `queue`, `settings`,
 `context` and `cache` events are not transcript rows: the store keeps only the latest of each, and a `cache` event only until
-the next `result`.
+the next `result`. Streamed `delta` events wait for the next animation frame and are one update of the store per frame, or
+after 100 ms in a window that draws no frame (a hidden one, which may run that timer up to a second late). The delta that opens
+a Session's log is taken at once, and so is any other event of the Session, together with the deltas before it. A change of one Session's log wakes only the views that read that Session.
 
 **Main tests.**
 
@@ -512,6 +519,7 @@ the next `result`.
   a Codex Session from a terminal, its transcript and Resume with the question.
 - `test/unit/agent-queue.test.ts`, `test/unit/agent-options.test.ts`, `test/unit/resume-rule.test.ts`,
   `test/unit/session-process-exit.test.ts`.
+- `test/unit/session-store.test.tsx`: the renderer store, its updates per frame and its readers per Session.
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
@@ -598,11 +606,23 @@ then to 200, then to the summary line, and the answer says that it was truncated
 | Asking for them, whether the Session runs | `src/main/claude-home/subagents.ts` |
 | Hidden entries, `hidden-subagents.json` in the Project's data folder | `src/main/claude-home/hidden-subagents.ts` |
 | The answer for a Linked machine | `src/main/ipc/claude-home.ts` |
+| When it is read again and sent | `src/main/push/scheduler.ts`, `src/main/push/transcripts.ts`, `src/main/usage/transcript-index/changes.ts` |
+| The renderer's subscriptions | `src/renderer/push.ts` |
 | Renderer state, fold, labels | `src/renderer/claude-home/subagents.ts` |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 
-**Data flow.** The renderer asks `claudeHome.subagents` every 2 seconds while a Subagent runs. `SubagentReader` asks the worker
+**Data flow.** A view of the Session on screen subscribes by `claudeHome.watchSubagents` and asks for nothing more: main's push
+scheduler (`src/main/push/scheduler.ts`) reads the answer again when the transcript index tells of a changed file of the Session
+or of its Subagents, at most once a second per Session, and sends `claudeHome.subagentsPushed` only when the answer changed. A
+change shows within 1 second; one that came while the answer was being read or had just been sent shows 1 second after that.
+Because an event of the file system may be lost, the answer is also read afresh 30 seconds after the last such read, 5 minutes
+for a Session at rest (nothing written for 10 minutes, or no transcript found three times; no process of it known). Windows that
+show one Session share the reads. A Linked machine is sent one answer at a time: the next one leaves when the last is out of the
+connection, and it is the latest, so a slow connection skips answers and keeps no queue of them. An answer over the 16 MB a connection
+carries is an error of that Session alone. Before a Linked machine is given an answer read earlier its access is checked again. A
+Linked machine with a worfy that does not push is asked every 5 seconds while a Subagent runs; one that cannot be reached, after 5,
+10, 20 and 40 seconds and then every minute. `SubagentReader` asks the worker
 thread of the transcript index, which keeps a cursor in each file and reads only what was appended since, and only for a file
 the file system's events say changed; it notes when each Subagent file last changed. An answer with nothing changed comes back
 as the one the main process already has, so the main process lists, states and reads no Subagent file. `SubagentReader` adds
@@ -610,5 +630,6 @@ as the one the main process already has, so the main process lists, states and r
 
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
+`test/unit/push-scheduler.test.ts`, `test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`,
 `test/e2e/subagent-tree.spec.ts`.
 

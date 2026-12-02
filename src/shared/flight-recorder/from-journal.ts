@@ -81,7 +81,7 @@ import { COMMAND_MAX, RUN_STARTED_BY } from '../autopilot/journal'
 import { RUN_MODES, type RunMode } from '../autopilot/run-mode'
 import { isVendorId, type VendorId } from '../vendors/vendor'
 import type { AutoApprovalDecisionFact, GuardDenialFact, OrchestratorMarkFact, RetryCauseFact, RunFact, SpanOutcome, StageEventFact, WaitCause, WaitFact, WaveFact } from './facts'
-import { parseJournal, runEpics, walkRun, type JournalEvent } from './journal-walk.mjs'
+import { parseJournal, runEpics, walkRun, type JournalEvent, type ParsedJournal } from './journal-walk.mjs'
 
 type Iso = string
 
@@ -90,6 +90,8 @@ export interface JournalInput {
   run: string
   /** The lines of the file, in file order. */
   lines: readonly string[]
+  /** The lines as parsed already (a live Run's, parsed as they came: journal-tail.ts in main); `lines` is not read then. */
+  parsed?: ParsedJournal
 }
 
 /** A Wave, with the text the Orchestrator got (the transcript reader finds the Wave's prompt by it). */
@@ -276,7 +278,7 @@ interface OpenWait {
 
 /** The facts of one Run's Journal; null when no line of it can be read. */
 export function journalFacts(input: JournalInput): JournalFacts | null {
-  const parsed = parseJournal(input.lines.join('\n'))
+  const parsed = input.parsed ?? parseJournal(input.lines.join('\n'))
   const ours = (event: JournalEvent): boolean => typeof event.run !== 'string' || event.run === input.run
   const events = parsed.events.filter(ours)
   const first = events[0]

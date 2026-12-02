@@ -7,6 +7,7 @@
 import { z } from 'zod'
 import { agentSignalsSchema, bindingTargetSchema } from '../binding/resolve'
 import { absolutePathSchema } from '../paths'
+import { pushClosedSchema, pushFields } from '../push'
 import { eventChannel, invokeChannel } from './channels'
 import { agentIdSchema, sessionIdSchema } from './claude-home'
 
@@ -70,6 +71,11 @@ export const bindingsSignals = invokeChannel(
 )
 export type SessionBindingSignals = z.infer<typeof bindingsSignals.output>
 
+/** Subscribes the calling window to the answers of `bindings.signals` for one Session, as `claudeHome.watchLive` does. */
+export const bindingsWatchSignals = invokeChannel('bindings.watchSignals', bindingsSignals.input, z.object(pushFields(bindingsSignals.output)), 'project', 'read')
+export const bindingsUnwatchSignals = invokeChannel('bindings.unwatchSignals', bindingsSignals.input, pushClosedSchema, 'project', 'read')
+export const bindingsSignalsPushed = eventChannel('bindings.signalsPushed', bindingsSignals.input.extend(pushFields(bindingsSignals.output)), 'project', 'read')
+
 declare module './channels' {
   interface IpcContract {
     'bindings.get': typeof bindingsGet
@@ -77,5 +83,8 @@ declare module './channels' {
     'bindings.remove': typeof bindingsRemove
     'bindings.changed': typeof bindingsChanged
     'bindings.signals': typeof bindingsSignals
+    'bindings.watchSignals': typeof bindingsWatchSignals
+    'bindings.unwatchSignals': typeof bindingsUnwatchSignals
+    'bindings.signalsPushed': typeof bindingsSignalsPushed
   }
 }

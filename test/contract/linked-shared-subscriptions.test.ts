@@ -4,7 +4,8 @@
 // the subscriptions of `claudeHome.sessions`, `workflow.open` and `pipeline.get` by client and root,
 // and those of `docs.open` by client and Project id (worfy-windows ticket 69), so the close of one
 // window ended the subscription of every window of A: the other window got no `claudeHome.changed`,
-// `workflow.changed`, `pipeline.changed` or `docs.changed` any more.
+// `workflow.changed`, `pipeline.changed` or `docs.changed` any more. So are the subscriptions of the push scheduler
+// (src/main/push/scheduler.ts), by client and input.
 //
 // End to end over a real link connection (test/contract/link-bench.ts): the windows call
 // `linked.invoke` on A's main (src/main/ipc/linked.ts), A's RemoteCalls passes the call to B, B's
@@ -94,11 +95,16 @@ vi.mock('../../src/main/link/remote-calls', async (importOriginal) => ({
 }))
 
 const { addClient } = await import('../../src/main/broadcast')
+const { bindingsHandlers } = await import('../../src/main/ipc/bindings')
+const { checksHandlers } = await import('../../src/main/ipc/checks')
 const { claudeHomeHandlers, ClaudeHomeSubscriptions } = await import('../../src/main/ipc/claude-home')
 const { registerIpc } = await import('../../src/main/ipc/index')
 const { pipelineHandlers } = await import('../../src/main/ipc/pipeline')
 const { workflowHandlers } = await import('../../src/main/ipc/workflow')
+const { LinkConnection } = await import('../../src/main/link/connection')
 const { RemoteCalls } = await import('../../src/main/link/remote-calls')
+const { appPush } = await import('../../src/main/push/scheduler')
+const { CHECKS_TOPIC, LIVE_TOPIC, transcriptTopics } = await import('../../src/main/push/transcripts')
 
 /** B's Project. */
 const PROJECT = join(env.scratch, 'project')
@@ -110,6 +116,8 @@ const projects = () => [{ path: PROJECT }]
 
 /** The Claude home watchers B opened, each with its change callback, open until closed. */
 const homeWatchers: { onChange: (change: { sessions: boolean; transcripts: string[] }) => void; open: boolean }[] = []
+/** The live Sessions of B's Project. */
+const live = { sessions: [] as { pid: number; sessionId: string; cwd: string; status: 'idle' | 'busy' }[], error: null as string | null }
 const registry = {
   watch: async (_root: unknown, onChange: (change: { sessions: boolean; transcripts: string[] }) => void) => {
     const watcher = { onChange, open: true }
@@ -122,9 +130,30 @@ const registry = {
     }
   },
   sessions: async () => ({ live: [], history: [] }),
-  live: async () => [],
+  transcriptPath: async () => null,
+  worktrees: async () => [],
+  live: async () => {
+    if (live.error !== null) throw new Error(live.error)
+    return live.sessions
+  },
 } as unknown as ClaudeHomeRegistry
 const claudeHomeSubscriptions = new ClaudeHomeSubscriptions(registry, new Set())
+/** What B's stand-in readers answer, by a number: a Session's branch, a Subagent of it, a PR. */
+const counted = { now: 0 }
+const codexTree = {
+  tree: async (_root: string, sessionId: string) => sessionId !== 's-counted' ? null : [{ id: `t-${counted.now}`, agentId: null, toolUseId: null, parentAgentId: null, name: 't', subagentType: null, model: null, description: null, status: 'done' as const, background: false, startedAt: null, durationMs: null, summary: null, verdict: null, depth: 1, transcript: false, children: [] }],
+}
+const codexSignals = { session: async () => ({ claim: null, cwd: null, gitBranch: `b-${counted.now}`, skill: null, task: null }) }
+const checksModule = checksHandlers(
+  {
+    gate: { read: async () => [] } as never,
+    prs: { read: async () => ({ pulls: [], gh: { available: true, error: null, intervalMs: 60_000 + counted.now } }) } as never,
+    worktrees: async () => [],
+    insideTemp: () => false,
+  },
+  projects,
+  { layout: async () => ({ mode: 'full', repos: [] }) as never, model: async () => null },
+)
 
 interface Subscriber {
   readonly id: number | string
@@ -172,7 +201,9 @@ const asLoader =
     module
 const modules: Record<string, ModuleLoader> = {
   './link.ts': () => import('../../src/main/ipc/link').then((module) => module.default),
-  './claude-home.ts': asLoader(claudeHomeHandlers(registry, claudeHomeSubscriptions, undefined, projects)),
+  './claude-home.ts': asLoader(claudeHomeHandlers(registry, claudeHomeSubscriptions, undefined, projects, undefined, undefined, undefined, codexTree as never)),
+  './bindings.ts': asLoader(bindingsHandlers(() => ({}) as never, () => registry, undefined, projects, () => [codexSignals as never])),
+  './checks.ts': asLoader(checksModule),
   './workflow.ts': asLoader(workflowHandlers({ hub: workflow.hub as never, projects })),
   './pipeline.ts': asLoader(pipelineHandlers({ hub: pipeline.hub as never, projects })),
   './docs.ts': () => import('../../src/main/ipc/docs').then((module) => module.default),
@@ -246,12 +277,15 @@ beforeEach(async () => {
   app.calls = new RemoteCalls(a.service, { warn: () => undefined })
   await a.service.connect(bId)
   homeWatchers.length = 0
+  live.sessions = []
+  live.error = null
   first = new Window(1)
   second = new Window(2)
   screens.windows = [first, second].map((window) => ({ isDestroyed: () => false, webContents: window }))
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   const current = bench
   bench = undefined
   screens.windows = []
@@ -345,6 +379,175 @@ describe('two windows of A on one Project of B', () => {
     expect(await windowCall(second, 'docs.close', { projectId: project.id })).toEqual({ ok: true, value: { closed: true } })
     await settle()
     expect(subscribed()).toBe(0)
+  })
+
+  it('a push: one window closes or goes, the other still gets it; the last to leave ends it on B', async () => {
+    const before = appPush.size
+    const input = { projectRoot: PROJECT }
+    const fire = (sessionId: string) => () => {
+      // This process runs: the check of the live Sessions' processes finds nothing gone.
+      live.sessions = [{ pid: process.pid, sessionId, cwd: PROJECT, status: 'idle' }]
+      appPush.touch(LIVE_TOPIC)
+    }
+    const opened = { ok: true, value: { version: expect.any(Number), result: { ok: true, value: { live: [] } } } }
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toEqual(opened)
+    expect(await windowCall(second, 'claudeHome.watchLive', input)).toEqual(opened)
+    expect(appPush.size).toBe(before + 1)
+    await bothHear('claudeHome.livePushed', fire('one'), 1)
+    expect(first.heard('claudeHome.livePushed').at(-1)).toMatchObject({ projectRoot: PROJECT, result: { ok: true, value: { live: [{ sessionId: 'one' }] } } })
+
+    expect(await windowCall(first, 'claudeHome.unwatchLive', input)).toEqual({ ok: true, value: { closed: true } })
+    await settle()
+    expect(appPush.size).toBe(before + 1)
+    await bothHear('claudeHome.livePushed', fire('two'), 2)
+
+    // The first one again, with what there is now; then both go without a close.
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toMatchObject({ ok: true, value: { result: { value: { live: [{ sessionId: 'two' }] } } } })
+    first.emit('destroyed')
+    await settle()
+    expect(appPush.size).toBe(before + 1)
+    await bothHear('claudeHome.livePushed', fire('three'), 3)
+    second.emit('did-navigate')
+    await until(() => appPush.size === before)
+    expect(appPush.size).toBe(before)
+  })
+
+  it.each([
+    { open: 'claudeHome.watchLive', close: 'claudeHome.unwatchLive', event: 'claudeHome.livePushed', topic: LIVE_TOPIC, input: { projectRoot: PROJECT } },
+    { open: 'claudeHome.watchSubagents', close: 'claudeHome.unwatchSubagents', event: 'claudeHome.subagentsPushed', topic: transcriptTopics('s-counted')[1]!, input: { projectRoot: PROJECT, sessionId: 's-counted' } },
+    { open: 'bindings.watchSignals', close: 'bindings.unwatchSignals', event: 'bindings.signalsPushed', topic: transcriptTopics('s-counted')[1]!, input: { projectRoot: PROJECT, sessionId: 's-counted' } },
+    { open: 'checks.watch', close: 'checks.unwatch', event: 'checks.pushed', topic: CHECKS_TOPIC, input: { root: PROJECT, branches: [] } },
+  ])('$open: one window closes, the other still gets the push; the last close ends it on B', async ({ open, close, event, topic, input }) => {
+    const before = appPush.size
+    const fire = () => {
+      counted.now += 1
+      live.sessions = [{ pid: process.pid, sessionId: `n-${counted.now}`, cwd: PROJECT, status: 'idle' }]
+      appPush.touch(topic)
+    }
+    expect(await windowCall(first, open, input)).toMatchObject({ ok: true, value: { result: { ok: true } } })
+    expect(await windowCall(second, open, input)).toMatchObject({ ok: true, value: { result: { ok: true } } })
+    expect(appPush.size).toBe(before + 1)
+    await bothHear(event, fire, 1)
+    expect(await windowCall(first, close, input)).toEqual({ ok: true, value: { closed: true } })
+    await settle()
+    expect(appPush.size).toBe(before + 1)
+    await bothHear(event, fire, 2)
+    // A window that let go already lets nobody else go.
+    expect(await windowCall(first, close, input)).toEqual({ ok: true, value: { closed: false } })
+    expect(appPush.size).toBe(before + 1)
+    expect(await windowCall(second, close, input)).toEqual({ ok: true, value: { closed: true } })
+    await until(() => appPush.size === before)
+    expect(appPush.size).toBe(before)
+  })
+
+  it.each([
+    { then: 'stays', error: null },
+    { then: 'closes', error: null },
+    { then: 'hears of a failure', error: 'cannot read' },
+  ])('a slow link: the second window opens a key whose update waits, and $then; the first ends on the latest', async ({ then, error }) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const deliver = LinkConnection.prototype.deliver
+    const outs: (() => void)[] = []
+    vi.spyOn(LinkConnection.prototype, 'deliver').mockImplementation(function (this: InstanceType<typeof LinkConnection>, channel, payload, out) {
+      return deliver.call(this, channel, payload, () => outs.push(out))
+    })
+    const input = { projectRoot: PROJECT }
+    const event = 'claudeHome.livePushed'
+    const fire = (sessionId: string): void => {
+      live.sessions = [{ pid: process.pid, sessionId, cwd: PROJECT, status: 'idle' }]
+      appPush.touch(LIVE_TOPIC)
+    }
+    const latest = error === null ? { ok: true, value: { live: [{ sessionId: 'two' }] } } : { ok: false, error }
+    const isLatest = (answer: unknown): boolean => answer !== undefined && JSON.stringify(answer).includes(error ?? '"sessionId":"two"')
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toMatchObject({ ok: true })
+    fire('one')
+    await until(() => outs.length === 1 && first.heard(event).length === 1)
+    expect([outs.length, first.heard(event).length]).toEqual([1, 1])
+    // The next change is read, and waits for the update on its way: the second window is answered with it.
+    live.error = error
+    fire('two')
+    let answer: IpcResult<unknown> | undefined
+    const deadline = Date.now() + ms(5000)
+    while (!isLatest(answer) && Date.now() < deadline) {
+      await new Promise((wait) => setTimeout(wait, 50))
+      answer = await windowCall(second, 'claudeHome.watchLive', input)
+    }
+    expect(answer).toMatchObject({ ok: true, value: { result: latest } })
+    if (then === 'closes') expect(await windowCall(second, 'claudeHome.unwatchLive', input)).toEqual({ ok: true, value: { closed: true } })
+    await settle()
+    expect(first.heard(event)).toHaveLength(1)
+
+    outs.shift()!()
+    await until(() => first.heard(event).length === 2)
+    expect(first.heard(event).slice(1)).toMatchObject([{ result: latest }])
+    // The window that asked has that version already, and drops it.
+    expect(first.heard(event)[1]).toMatchObject({ version: (answer as unknown as { value: { version: number } }).value.version })
+    first.emit('destroyed')
+    second.emit('destroyed')
+    await settle()
+  })
+
+  it('a push goes out by the way that says when it is out, any other event by the one that says when it is too large', async () => {
+    const delivered = vi.spyOn(LinkConnection.prototype, 'deliver')
+    const sent = vi.spyOn(LinkConnection.prototype, 'event')
+    expect(await windowCall(first, 'claudeHome.sessions', { projectRoot: PROJECT })).toMatchObject({ ok: true })
+    expect(await windowCall(first, 'claudeHome.watchLive', { projectRoot: PROJECT })).toMatchObject({ ok: true })
+    live.sessions = [{ pid: process.pid, sessionId: 'one', cwd: PROJECT, status: 'idle' }]
+    appPush.touch(LIVE_TOPIC)
+    homeWatchers.at(-1)!.onChange({ sessions: true, transcripts: [] })
+    await until(() => first.heard('claudeHome.livePushed').length > 0 && first.heard('claudeHome.changed').length > 0)
+    expect(delivered.mock.calls.map(([channel]) => channel)).toEqual(['claudeHome.livePushed'])
+    expect(sent.mock.calls.map(([channel]) => channel)).toContain('claudeHome.changed')
+    expect(sent.mock.calls.map(([channel]) => channel)).not.toContain('claudeHome.livePushed')
+    first.emit('destroyed')
+    await settle()
+    delivered.mockRestore()
+    sent.mockRestore()
+  })
+
+  it('a subscription B refuses is not counted, and nothing is closed on B for it', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const calls = vi.spyOn(RemoteCalls.prototype, 'call')
+    const closes = () => calls.mock.calls.filter(([, channel]) => channel === 'claudeHome.unwatchLive').length
+    const input = { projectRoot: PROJECT }
+    b.service.settings.set({ projectsAccess: false })
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toMatchObject({ ok: false, error: expect.stringContaining('access is off') })
+    b.service.settings.set({ projectsAccess: true, machines: { [a.service.machine.id]: 'read' } })
+    // An older worfy there has no such channel.
+    calls.mockResolvedValueOnce({ ok: false, error: 'claudeHome.watchLive: not open to Linked machines' })
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toMatchObject({ ok: false })
+    first.emit('destroyed')
+    await settle()
+    expect(closes()).toBe(0)
+    expect(warned.mock.calls.filter(([message]) => String(message).startsWith('[linked]'))).toEqual([])
+
+    // One that is counted stays, also when a second open of it is refused; a call with no answer may have subscribed.
+    expect(await windowCall(second, 'claudeHome.watchLive', input)).toMatchObject({ ok: true })
+    calls.mockResolvedValueOnce({ ok: false, error: 'claudeHome.watchLive: not open to Linked machines' })
+    expect(await windowCall(second, 'claudeHome.watchLive', input)).toMatchObject({ ok: false })
+    calls.mockResolvedValueOnce({ ok: false, error: 'claudeHome.watchSubagents: the Linked machine did not answer in time' })
+    expect(await windowCall(second, 'claudeHome.watchSubagents', { ...input, sessionId: 's-1' })).toMatchObject({ ok: false })
+    second.emit('destroyed')
+    await settle()
+    expect(closes()).toBe(1)
+    expect(calls.mock.calls.filter(([, channel]) => channel === 'claudeHome.unwatchSubagents')).toHaveLength(1)
+    calls.mockRestore()
+    warned.mockRestore()
+  })
+
+  it('a push with several fields: each Session is a subscription of its own', async () => {
+    const before = appPush.size
+    const one = { projectRoot: PROJECT, sessionId: 's-one' }
+    const two = { projectRoot: PROJECT, sessionId: 's-two' }
+    expect(await windowCall(first, 'claudeHome.watchSubagents', one)).toMatchObject({ ok: true, value: { result: { ok: true, value: { found: false } } } })
+    expect(await windowCall(second, 'claudeHome.watchSubagents', two)).toMatchObject({ ok: true })
+    expect(appPush.size).toBe(before + 2)
+    expect(await windowCall(first, 'claudeHome.unwatchSubagents', one)).toEqual({ ok: true, value: { closed: true } })
+    await settle()
+    expect(appPush.size).toBe(before + 1)
+    second.emit('destroyed')
+    await until(() => appPush.size === before)
+    expect(appPush.size).toBe(before)
   })
 
   it('workflow: windows that spell the root apart (`P` and `P/`) share one subscription on B; the last close ends it', async () => {

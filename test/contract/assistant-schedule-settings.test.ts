@@ -122,6 +122,21 @@ describe('the scheduler in the running app', () => {
     expect(readdirSync(dirname(file))).toEqual([CHECK_MARKS_FILE])
   })
 
+  it('the reason of the last failure (worfy-polish ticket 189) is kept in the file; a build before it reads the file; a reason it refuses reads as none', () => {
+    const file = join(freshFile(), '..', CHECK_MARKS_FILE)
+    const mark = { startedAt: 1, failures: 2, reason: 'its connector is needs-auth' }
+    fileCheckMarks(file).write({ slack: mark })
+    expect(fileCheckMarks(file).read()).toEqual({ slack: mark })
+    // The schema of the marks before ticket 189.
+    const before = z.partialRecord(checkKindSchema, z.object({ startedAt: z.number().optional(), succeededAt: z.number().optional(), failures: z.number().int().min(1).optional().catch(undefined) }))
+    expect(readJsonFile(file, before)).toEqual({ slack: { startedAt: 1, failures: 2 } })
+    for (const reason of [7, '', 'y'.repeat(301)]) {
+      writeFileSync(file, JSON.stringify({ slack: { startedAt: 1, failures: 2, reason } }))
+      expect(fileCheckMarks(file).read()).toEqual({ slack: { startedAt: 1, failures: 2 } })
+    }
+    expect(readdirSync(dirname(file))).toEqual([CHECK_MARKS_FILE])
+  })
+
   it('startCheckScheduler plans again when the settings change, pauses while the system sleeps and lets go of both on stop', async () => {
     const power = new EventEmitter()
     const settingsListeners = appSettingsStore().listenerCount('changed')

@@ -4,9 +4,10 @@
 // parses, so the main process gets a LedgerView of a few KB, not the records; LedgerService (service.ts) runs it in its
 // own thread when it has no index (tests). No Electron module here: the worker bundles it.
 //
-// A question carries what only the main process reads — the Canvas, limits.json, usage.json, the Runs' Journals with
-// their transcripts, the live Codex responses, the Codex threads' facts, the Bindings — as plain data; the transcripts
-// come from `LedgerTranscripts`.
+// A question carries what only the main process reads — the Canvas, limits.json, usage.json, the Runs' Journals, the live
+// Codex responses, the Codex threads' facts, the Bindings — as plain data; the transcripts come from `LedgerTranscripts`,
+// a Claude Run's among them (worfy-perf ticket 09): the question names the Run (RunSource), and no record of it crosses
+// the thread.
 import { claudeWindowMinutes, type LimitsState } from '../../shared/agent/limits'
 import { countedAt, type UsageLedger } from '../../shared/assistant/budget'
 import type { JournalFacts } from '../../shared/flight-recorder/from-journal'
@@ -19,6 +20,7 @@ import { estimateShare, REASONS, shareOf, type NoShareEstimate, type ShareEstima
 import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import type { Period, WorkFact } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
+import type { RunTranscripts, TranscriptRun } from '../flight-recorder/transcripts'
 import { withCodexPart, type CanvasSession, type ClaudePart, type ProjectTranscripts, type ProjectTranscriptsInput } from '../work-track/transcripts'
 import { withWaveParents, type JournalWave } from '../work-track/wave-parents'
 import type { OtherProjectsInput } from './other-projects'
@@ -29,9 +31,27 @@ export interface LedgerCanvasSession extends CanvasSession {
   orchestrator: boolean
 }
 
+/** Where the transcripts of a Claude Run are read from, and which answer of them a question asks for (run-reads.ts). Plain data. */
+export interface RunSource {
+  /** The Journal's file: what is kept of the Run is kept by it. */
+  file: string
+  /**
+   * When the answer asked for was first asked: a number that grows by every Run named in this process. A live Run is named
+   * anew by every read of the ledger, one that is over once while its Journal stays the same. An answer of a later version
+   * was read later: it serves too.
+   */
+  version: number
+  live: boolean
+  run: TranscriptRun
+}
+
 /** A Run as the ledger reads it: its Journal and the responses of its transcripts within its Waves. Plain data. */
 export interface LedgerRun {
+  /** Where its transcripts are read from; null — `facts` and `usage` hold them already (a Run of another Vendor). */
+  source: RunSource | null
+  /** With a `source`, what its Journal gives: no `work`, `turns` or `lost` of the transcripts yet. */
   facts: RunFacts
+  /** With a `source`, none yet. */
   usage: UsageRecord[]
   /** Its `limits-hit` and `resumed` lines. */
   marks: JournalMark[]
@@ -59,6 +79,8 @@ export interface LedgerQuestion {
   assistant: UsageLedger | null
   /** Scope `run`: that Run alone; else the Runs that overlap the period. */
   runs: readonly LedgerRun[]
+  /** The Journals' files of the Runs that stopped since they were asked for live: what is kept of them is let go. */
+  over: readonly string[]
   /** The live Codex responses worfy saw (live.ts), each once. */
   live: readonly UsageRecord[]
   /** The part of the Project's Codex threads over the scope's period (codexPart); null — none. */
@@ -88,6 +110,18 @@ export interface LedgerTranscripts {
   claude(input: ProjectTranscriptsInput): Promise<ClaudePart>
   /** The responses of the other folders of the Claude home, with how many files could not be read. */
   others(input: OtherProjectsInput): Promise<OtherProjectsAnswer>
+  /** What a Run's transcripts hold (run-reads.ts). */
+  run(source: RunSource): Promise<RunTranscripts>
+  /** The transcripts of these Sessions of the Project, by Session id; one that is not its is left out (sessionFiles of src/main/work-track/transcripts.ts). */
+  sessionFiles(root: string, sessions: readonly string[]): Promise<Record<string, string>>
+  /** The transcript of a Session of a Run, where readRunTranscripts of src/main/flight-recorder/transcripts.ts read it. */
+  runFile(root: string, session: string): string
+}
+
+/** A Session of a scope's responses, with its transcript; null for one that has none in the Claude home (a Codex Session). */
+export interface LedgerSession {
+  session: string
+  transcript: string | null
 }
 
 /** How far back the lines before a cache loss read the Project's transcripts when the window is not known. */
@@ -142,6 +176,20 @@ interface Responses {
   run: LedgerRun | null
 }
 
+/** The Runs of the question with their transcripts. */
+async function runsOf(question: Pick<LedgerQuestion, 'runs'>, transcripts: LedgerTranscripts): Promise<LedgerRun[]> {
+  const runs: LedgerRun[] = []
+  for (const each of question.runs) {
+    if (each.source === null) {
+      runs.push(each)
+      continue
+    }
+    const { work, turns, lost, usage } = await transcripts.run(each.source)
+    runs.push({ ...each, facts: { ...each.facts, work, turns, lost }, usage })
+  }
+  return runs
+}
+
 async function responsesOf(question: LedgerQuestion, transcripts: LedgerTranscripts): Promise<Responses> {
   const { scope, live } = question
   if (scope.kind === 'run') {
@@ -189,16 +237,27 @@ async function calibrate(question: LedgerQuestion | LedgerCacheQuestion, transcr
   return { estimate, unreadable: others.unreadable, windowRead, others: others.usage }
 }
 
-/** The Sessions of the scope's responses: the main process reads their Bindings before it asks for the ledger. */
-export async function ledgerSessions(question: LedgerQuestion, transcripts: LedgerTranscripts): Promise<string[]> {
-  const { responses } = await responsesOf(question, transcripts)
-  return [...new Set(responses.map((record) => record.session))]
+/**
+ * The Sessions of the scope's responses, with their transcripts: the main process asks for the Binding signals of those
+ * before it asks for the ledger, and opens none of them. Only the Run of a scope `run` is read for it.
+ */
+export async function ledgerSessions(question: LedgerQuestion, transcripts: LedgerTranscripts): Promise<LedgerSession[]> {
+  const runs = question.scope.kind === 'run' ? await runsOf(question, transcripts) : []
+  const { responses, run } = await responsesOf({ ...question, runs }, transcripts)
+  const sessions = [...new Set(responses.map((record) => record.session))]
+  if (run === null) {
+    const files = await transcripts.sessionFiles(question.root, sessions)
+    return sessions.map((session) => ({ session, transcript: files[session] ?? null }))
+  }
+  const ofRun = new Set(run.usage.map((record) => record.session))
+  return sessions.map((session) => ({ session, transcript: ofRun.has(session) ? transcripts.runFile(question.root, session) : null }))
 }
 
 /** The ledger of the question's scope (LedgerService.read). */
 export async function ledgerView(question: LedgerQuestion, transcripts: LedgerTranscripts): Promise<LedgerView> {
-  const { projectId, scope, now, canvas, assistant, runs } = question
-  const { bounds, responses, workTrack, run } = await responsesOf(question, transcripts)
+  const { projectId, scope, now, canvas, assistant } = question
+  const runs = await runsOf(question, transcripts)
+  const { bounds, responses, workTrack, run } = await responsesOf({ ...question, runs }, transcripts)
 
   // The period's row «Other Projects on this Machine» has what of the period falls in the window.
   const { estimate, unreadable, others } = await calibrate(question, transcripts)

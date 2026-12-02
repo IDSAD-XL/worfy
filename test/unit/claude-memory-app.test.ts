@@ -2,9 +2,9 @@
 // ticket 04, review of PR #2486 round 1): the repositories come from the Project store and the Project's layout — each
 // repository of a Project of two apart, and the root alone for a Project of one — and reveal shows the folder with
 // shell.showItemInFolder, never shell.openPath, so a memory folder a repository names in its settings (`X.app`) is
-// shown, not launched. The store, the layouts and Electron's shell are stand-ins; the Claude config folder is a
+// shown, not launched; a deleted entry goes to shell.trashItem (ticket 05). The store, the layouts and Electron's shell are stand-ins; the Claude config folder is a
 // fixture through CLAUDE_CONFIG_DIR, so the real ~/.claude is never read.
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,9 +14,10 @@ const parts = vi.hoisted(() => ({
   repos: new Map<string, { name: string; path: string }[]>(),
   openPath: vi.fn<(path: string) => Promise<string>>(async () => ''),
   showItemInFolder: vi.fn<(path: string) => void>(() => undefined),
+  trashItem: vi.fn<(path: string) => Promise<void>>(async () => undefined),
 }))
 
-vi.mock('electron', () => ({ shell: { openPath: parts.openPath, showItemInFolder: parts.showItemInFolder } }))
+vi.mock('electron', () => ({ shell: { openPath: parts.openPath, showItemInFolder: parts.showItemInFolder, trashItem: parts.trashItem } }))
 vi.mock('../../src/main/projects/store', () => ({
   projectStore: () => ({
     get: (id: string) => {
@@ -48,6 +49,7 @@ beforeEach(async () => {
   parts.repos.clear()
   parts.openPath.mockClear()
   parts.showItemInFolder.mockClear()
+  parts.trashItem.mockClear()
 })
 
 afterEach(async () => {
@@ -104,5 +106,18 @@ describe('the claudeMemory handlers of the app', () => {
     expect(await call('claudeMemory.reveal', { projectId: 'p-bundle', root })).toEqual({ path: bundle })
     expect(parts.showItemInFolder.mock.calls).toEqual([[bundle]])
     expect(parts.openPath).not.toHaveBeenCalled()
+  })
+
+  it('move a deleted entry to the Trash of the system, and tell its refusal with the file in place', async () => {
+    const root = await repo(join(fixture, 'trash'), { 'a.md': '---\nname: a\n---\n' })
+    parts.roots.set('p-trash', root)
+    const { repos } = (await call('claudeMemory.read', { projectId: 'p-trash' })) as { repos: { dir: string; entries: { mtimeMs: number; size: number }[] }[] }
+    const { dir, entries } = repos[0]!
+    const request = { projectId: 'p-trash', root, dir, file: 'a.md', expected: { mtimeMs: entries[0]!.mtimeMs, size: entries[0]!.size }, lines: [], index: null }
+    expect(await call('claudeMemory.delete', request)).toEqual({ outcome: 'deleted', removed: 0, mentions: 0 })
+    expect(parts.trashItem.mock.calls).toEqual([[join(dir, 'a.md')]])
+    parts.trashItem.mockRejectedValueOnce(new Error('no Trash on this volume'))
+    await expect(call('claudeMemory.delete', request)).rejects.toThrow(/nothing was deleted: no Trash on this volume/)
+    expect(await readFile(join(dir, 'a.md'), 'utf8')).toBe('---\nname: a\n---\n')
   })
 })

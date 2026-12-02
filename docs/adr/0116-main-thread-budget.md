@@ -140,3 +140,28 @@ worfy), [ADR-0083](0083-ci-ok-on-every-pr-is-the-merge-condition.md) (`ci-ok` н
   часть задачи, а блок из «Проблемы» spec-а начинался в callback-е `fs.stat` после `await`.
 - **Реже опрашивать каждую Session вместо push** — отклонено владельцем (Q1): число опросов растёт с числом Session-ов,
   а ответ без изменений всё равно читал бы файлы.
+
+## Amendments
+
+- **2026-12-02 — Ticket 09 (и Ticket 04): пункты 5 и 7 по состоянию кода.** Пункт 5: файлов `04-subagents.ts` и
+  `09-limits.ts` в `test/perf/known/` больше нет; остались `05-all-at-once.ts` и `10-flight-recorder.ts`. Пункт 7: деревья
+  Subagent-ов и сигналы Binding-ов (Ticket 04, `src/main/usage/transcript-index/agents.ts`) и хвосты transcript-ов живого
+  Run-а для учёта лимитов (Ticket 09, `src/main/usage/run-reads.ts`) читаются в worker-е индекса transcript-ов. Хвосты
+  Flight Recorder-а (`src/main/flight-recorder/service.ts`) по-прежнему читаются в main thread. К вопросам worker-а
+  добавились `readRun`, `subagents`, `bindingSignals` и `bindingFile`. Записи Run-а Claude через поток не идут: вопрос
+  учёта называет Run. Учёт лимитов читается от изменений costUsd не чаще одного раза в 20 s. Остальной текст пунктов 5
+  и 7 не менялся.
+- **2026-12-02 — Ticket 10: пункты 5 и 7 по состоянию кода.** Пункт 5: файла `10-flight-recorder.ts` в `test/perf/known/`
+  больше нет. Пункт 7: хвосты transcript-ов живого Run-а для Flight Recorder-а, его timeline и summary теперь считает
+  worker индекса transcript-ов (`src/main/flight-recorder/run-timelines.ts`); хвост у Flight Recorder-а и учёта лимитов
+  один (`src/main/usage/run-reads.ts`). К вопросам worker-а добавились `runGrew`, `runTimeline` и `runClose`. Journal,
+  gate, git, GitHub и Run на Codex по-прежнему читает main thread. Остальной текст пунктов 5 и 7 не менялся.
+- **2026-12-02 — Ticket 05: пункты 5 и 7 по состоянию кода.** Пункт 5: файла `05-all-at-once.ts` больше нет, папки
+  `test/perf/known/` тоже; все сценарии проверяются самим budget-ом. Пункт 7: обновления деревьев Subagent-ов, сигналов
+  Binding-ов, списка живых Session и бейджей проверок приходят в renderer push-ем из одного scheduler-а
+  (`src/main/push/`), а не опросом renderer-а на каждую Session. Исключения: дерево Session на Codex с идущим
+  Subagent-ом main читает раз в 5 s (`src/main/ipc/claude-home.ts`); ключи старой worfy на Linked machine опрашивает
+  renderer, раз в 5 s (бейджи — раз в 10 s, `src/renderer/push.ts`). Принятые владельцем задержки: HEAD или ветка,
+  изменённые вручную, — до 30 s; потерянное событие файла — до 30 s (простаивающая Session — до 5 min); ответ GitHub —
+  до 90 s при фокусе окна, без отказов `gh` и для PR из последних 100, иначе дольше
+  (`docs/features/gate-and-github.md`). Остальной текст пунктов 5 и 7 не менялся.

@@ -747,8 +747,8 @@ describe('the live timeline', () => {
     holds.push(held)
     const retried = recorder.retry(world.project, world.run)
     await held.reached
-    // The «Retry» has read the transcript; a line comes after it.
-    await appendFile(world.transcript, record(world.root, 30, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'waiting for impl-01' }] } }))
+    // The «Retry» has read the Journal; a line comes after it.
+    await appendFile(world.journal, journalLine({ at: at(30), run: world.run, project: world.project, epic: 'e', kind: 'wave-finished', wave: 1, tickets: ['01'] }))
     const step = timer.fire()
     held.release()
     await Promise.all([retried, step])
@@ -790,15 +790,22 @@ describe('the live timeline', () => {
     recorder.dispose()
   })
 
-  it('a Wave that names no Session is read whole on each step, not tailed', async () => {
+  it('a Wave that names no Session is tailed as any other: its transcript\'s new lines are seen on the next step', async () => {
     const world = await liveWorld({ session: false })
     const timer = manualTimer()
     const tail = vi.fn(readNewLines)
     const recorder = await liveRecorder(world, timer, { tail })
-    const view = await recorder.open(world.project, world.run, collector())
+    const subscriber = collector()
+    const view = await recorder.open(world.project, world.run, subscriber)
     expect(view.timeline.live).toBe(true)
     expect(view.timeline.spans.some((span) => span.kind === 'orchestrator-turn')).toBe(true)
-    expect(tail).not.toHaveBeenCalled()
+    const size = (await stat(world.transcript)).size
+    tail.mockClear()
+    await appendFile(world.transcript, record(world.root, 30, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'waiting for impl-01' }] } }))
+    await timer.fire()
+    expect(subscriber.views).toHaveLength(1)
+    expect(tail.mock.calls.filter(([file]) => file === world.transcript).map(([, cursor]) => cursor?.offset)).not.toContain(0)
+    expect(tail.mock.calls.filter(([file, cursor]) => file === world.transcript && cursor?.offset === size)).not.toEqual([])
     recorder.dispose()
   })
 })

@@ -170,6 +170,23 @@ describe('the initial marks', () => {
     }
   })
 
+  // worfy-schedules ticket 03 (Q17 of the grilling, Q3 of the spec): a Linked machine reads the Schedules and pauses one
+  // with full access; it makes, changes, accepts, resumes, deletes and runs none.
+  it('the Schedules: list and history are `project` and `read`, pause `project` and `write`, every other schedules channel `local`', () => {
+    const schedules = Object.fromEntries(channels.filter((channel) => channel.name.startsWith('schedules.')).map((channel) => [channel.name, [channel.access, channel.use]]))
+    expect(schedules).toEqual({
+      'schedules.list': ['project', 'read'],
+      'schedules.history': ['project', 'read'],
+      'schedules.pause': ['project', 'write'],
+      'schedules.create': ['local', null],
+      'schedules.update': ['local', null],
+      'schedules.accept': ['local', null],
+      'schedules.resume': ['local', null],
+      'schedules.delete': ['local', null],
+      'schedules.runNow': ['local', null],
+    })
+  })
+
   it('projects.browse is `project`: the folders of a Linked machine, only while access is on (worfy-link ticket 11)', () => {
     expect(marked('project')).toContain('projects.browse')
   })
@@ -224,6 +241,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'autopilot.prepare',
     'bindings.get',
     'bindings.signals',
+    'bindings.unwatchSignals',
+    'bindings.watchSignals',
     // The Browser profiles of a Project: a read-only screen shows a frame's profile name (worfy-browser ticket 03).
     'browser.profiles.list',
     // Who drives each Browser (worfy-browser ticket 04): a read-only screen shows «Claude is driving» too.
@@ -241,11 +260,18 @@ describe('the read-or-write mark of `project` channels', () => {
     'changes.targets',
     // Read-only git and gh: the owner counts them as reading (answer 3).
     'checks.get',
+    'checks.unwatch',
+    'checks.watch',
     'checks.repos',
     'claudeHome.close',
     // The Subagent entries hidden with «Hide» (worfy-polish ticket 45): a list of ids, as the tree itself.
     'claudeHome.hiddenSubagents',
+    'claudeHome.cancelTranscript',
     'claudeHome.live',
+    'claudeHome.unwatchLive',
+    'claudeHome.unwatchSubagents',
+    'claudeHome.watchLive',
+    'claudeHome.watchSubagents',
     'claudeHome.search',
     'claudeHome.sessions',
     'claudeHome.subagentTranscript',
@@ -316,6 +342,9 @@ describe('the read-or-write mark of `project` channels', () => {
     'runs.list',
     'runs.open',
     'runs.retry',
+    // The Schedules of the Machine and the runs of one (worfy-schedules ticket 03; Q17): files of worfy are read.
+    'schedules.history',
+    'schedules.list',
     'sessions.resumable',
     // The Vendor picker of "New session" (worfy-multi-vendor ticket 24): the settings and each Vendor's sign-in are read.
     'sessions.vendors',
@@ -460,6 +489,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'projects.reviewer.later',
     'projects.reviewer.remind',
     'projects.settings.set',
+    // Pauses a Schedule (worfy-schedules ticket 03; Q3 of the spec): the one change of it a Linked machine makes.
+    'schedules.pause',
     'sessions.close',
     'sessions.new',
     'sessions.resume',

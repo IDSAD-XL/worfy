@@ -4,7 +4,7 @@ import { invoke, readableReason } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
 import { writeAction } from '../../projects/read-only'
 import { useReadOnly } from '../../projects/useProjects'
-import { useQuietMinutes, useSessionLogs } from '../store'
+import { useQuietMinutes, useQuietSince } from '../store'
 import type { ComposerItemProps } from './index'
 
 // The line of a quiet turn over the input field (worfy-stuck-agents ticket 06): once main reports the running turn
@@ -73,7 +73,7 @@ function Line({ sessionId, minutes }: { sessionId: string; minutes: number }) {
 /** The line of the chat's Session while its turn is quiet; nothing otherwise. */
 export default function QuietTurn({ sessionId }: ComposerItemProps) {
   const minutes = useQuietMinutes(sessionId)
-  const since = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.quietSince ?? null)))
+  const since = useQuietSince(sessionId)
   if (sessionId === null || minutes === null || since === null) return null
   return <Line key={since} sessionId={sessionId} minutes={minutes} />
 }

@@ -32,6 +32,11 @@ effort medium for each agent role. Off removes both fields, and the models the r
 applies from the next Ticket. When the Profile changed outside worfy since the menu read it, nothing is written: a toast
 says so and the item shows the Profile as it is now.
 
+"Edit profile…" ([Projects](projects.md)) has the model and effort of each role as fields. A value saved there while Eco
+mode is on replaces Eco mode's own for that role and leaves Eco mode on. Turning Eco mode on replaces every role's value,
+and turning it off clears them: the item's tooltip and the form say so. Neither writes over what the other wrote after
+its own read of these fields: the menu shows the toast above, and the form refuses Save.
+
 #### Auto-approval
 
 - Auto-approval is Off for a Project until set. The mode is kept per Project in worfy's own settings on this Machine

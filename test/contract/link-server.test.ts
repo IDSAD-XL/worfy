@@ -6,19 +6,27 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createServer as createHttpsServer, request } from 'node:https'
 import { createServer as createNetServer, connect as netConnect, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import tls from 'node:tls'
 import { WebSocket, WebSocketServer } from 'ws'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { defineHandler, type HandlerModule } from '../../src/main/ipc/index'
+import { defineHandler, emit, type HandlerModule } from '../../src/main/ipc/index'
 import { LinkConnectError, openLinkSocket } from '../../src/main/link/client'
 import { LinkConnection } from '../../src/main/link/connection'
 import { generateCertificate } from '../../src/main/link/identity'
-import { localMachineOf } from '../../src/main/link/ipc-adapter'
+import { setLocalProjects } from '../../src/main/link/caller'
+import { LinkPeer, LinkSender, localMachineOf } from '../../src/main/link/ipc-adapter'
 import { CONNECT_PATH, defineLinkMessage, helloMessage, LINK_MAX_PAYLOAD, LINK_PROTOCOL_VERSION, MAX_ACCEPTS, PAIR_PATH, PAIRING_MAX_PAYLOAD } from '../../src/main/link/messages'
 import { startLinkServer } from '../../src/main/link/server'
+import { pushHandlers } from '../../src/main/push/handlers'
+import { PushScheduler } from '../../src/main/push/scheduler'
+import { claudeHomeSubagentsPushed } from '../../src/shared/ipc/claude-home'
+import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
 import { linkPing } from '../../src/shared/ipc/link'
 import { projectsList } from '../../src/shared/ipc/projects'
+import { ms } from '../time-scale'
 import { LinkBench, type BenchMachine } from './link-bench'
 
 let bench: LinkBench | undefined
@@ -302,6 +310,43 @@ describe('IPC over the link', () => {
     ws.emit('close', 1000)
   })
 
+  it(`an event of ${LINK_MAX_PAYLOAD} bytes is sent, one byte more is not: the one who delivers it is told, a broadcast of it is logged once`, () => {
+    const sent: string[] = []
+    const gone: (() => void)[] = []
+    const ws = Object.assign(new EventEmitter(), {
+      OPEN: 1,
+      readyState: 1,
+      send: (text: string, done: () => void) => {
+        sent.push(text)
+        gone.push(done)
+      },
+      ping: () => undefined,
+    })
+    const warnings: string[] = []
+    const connection = new LinkConnection(ws as unknown as WebSocket, randomUUID(), 'in', { pingIntervalMs: 60_000, warn: (message) => warnings.push(message) })
+    const frameBytes = (payload: string): number => Buffer.byteLength(JSON.stringify({ t: 'event', channel: 'claudeHome.subagentsPushed', payload }))
+    const room = LINK_MAX_PAYLOAD - frameBytes('')
+    const exact = 'é'.repeat(Math.floor(room / 2)) + 'a'.repeat(room % 2)
+    let out = 0
+    const deliver = (payload: string) => connection.deliver('claudeHome.subagentsPushed', payload, () => (out += 1))
+    expect(deliver(exact)).toBe(true)
+    expect(sent).toHaveLength(1)
+    // It is out when the socket has written it.
+    expect(out).toBe(0)
+    gone.shift()!()
+    expect(out).toBe(1)
+    expect(deliver(`${exact}a`)).toBe(false)
+    expect([sent.length, out, warnings.length]).toEqual([1, 1, 0])
+    for (let i = 0; i < 3; i++) connection.event('claudeHome.subagentsPushed', `${exact}a`)
+    expect(sent).toHaveLength(1)
+    expect(warnings).toEqual([expect.stringContaining(`claudeHome.subagentsPushed is ${LINK_MAX_PAYLOAD + 1} bytes`)])
+    expect(connection.isOpen).toBe(true)
+    ws.emit('close', 1000)
+    // A closed connection sends nothing and holds nobody up.
+    expect(deliver('late')).toBe(true)
+    expect([sent.length, out]).toEqual([1, 2])
+  })
+
   it(`sends a call of exactly ${LINK_MAX_PAYLOAD} bytes, and refuses one byte more before sending it, the connection staying`, async () => {
     const sent: string[] = []
     const ws = Object.assign(new EventEmitter(), { OPEN: 1, readyState: 1, send: (text: string) => sent.push(text), ping: () => undefined })
@@ -518,6 +563,95 @@ describe('the messages a Machine accepts (ADR-0079)', () => {
     expect(a.service.isConnected(bId)).toBe(true)
     // A Machine that is not connected accepts nothing.
     expect(a.service.accepts(randomUUID(), early)).toBe(false)
+  })
+})
+
+describe('pushes to a Linked machine that reads slowly', () => {
+  it('pass the same checks as any event: the mark, read-only access, a Project local to this Machine, a client that is gone', () => {
+    const local = join(tmpdir(), 'worfy-local-project')
+    setLocalProjects(() => [{ id: 'demo', name: 'Demo', path: local }])
+    try {
+      const got: string[] = []
+      const deliver = (channel: string, _payload: unknown, out: () => void): boolean => {
+        got.push(channel)
+        out()
+        return true
+      }
+      const sender = new LinkSender(randomUUID(), 'project', (channel) => got.push(`pushed ${channel}`), () => ({ id: 'x', name: 'beta', protocol: 1, build: 'x' }), true, deliver)
+      let outs = 0
+      const sent = (channel: string, payload: unknown) => sender.deliver(`${IPC_CHANNEL_PREFIX}${channel}`, payload, () => (outs += 1))
+      expect(sent('claudeHome.subagentsPushed', { projectRoot: '/elsewhere' })).toBe(true)
+      expect(got).toEqual(['claudeHome.subagentsPushed'])
+      for (const [channel, payload] of [['terminal.output', {}], ['link.changed', {}], ['no.such', {}], ['claudeHome.changed', { projectId: 'demo' }]] as const) expect(sent(channel, payload)).toBe(true)
+      sender.destroy()
+      expect(sent('claudeHome.subagentsPushed', {})).toBe(true)
+      // Nothing went, and nobody is held up for it.
+      expect([got.length, outs]).toEqual([1, 6])
+    } finally {
+      setLocalProjects(() => [])
+    }
+  })
+
+  it('wait for the one before to be out of the socket, and then the latest goes: no queue of them', async () => {
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()))
+    const { port } = server.address() as { port: number }
+    const accepted = new Promise<WebSocket>((resolve) => server.once('connection', resolve))
+    const reader = new WebSocket(`ws://127.0.0.1:${port}`)
+    const got: { payload: { version: number; result: { value: { found: boolean; files: { finalText: string }[] } } } }[] = []
+    reader.on('message', (data) => got.push(JSON.parse(String(data)) as (typeof got)[number]))
+    await new Promise((resolve) => reader.once('open', resolve))
+    const ws = await accepted
+    const connection = new LinkConnection(ws, randomUUID(), 'in', { pingIntervalMs: 60_000, warn: () => undefined })
+    const peer = new LinkPeer({
+      machineId: randomUUID(),
+      describe: () => 'mac',
+      push: (channel, payload) => connection.event(channel, payload),
+      deliver: (channel, payload, out) => connection.deliver(channel, payload, out),
+      local: () => ({ id: 'x', name: 'beta', protocol: 1, build: 'x' }),
+      warn: () => undefined,
+    })
+    peer.setAccess('read')
+    // The scheduler's clock runs fifty times as fast.
+    const push = new PushScheduler({ now: () => performance.now() * 50, setTimeout: (run, wait) => setTimeout(run, wait / 50), clearTimeout: (timer) => clearTimeout(timer as NodeJS.Timeout) })
+    try {
+      const size = 6 * 1024 * 1024
+      let value = 0
+      const text = 'x'.repeat(4_000)
+      const { watch } = pushHandlers<{ projectRoot: string; sessionId: string }, unknown>(push, {
+        channel: 'claudeHome.watchSubagents',
+        source: () => ({
+          topics: ['t'],
+          read: async () => ({
+            found: true,
+            signals: [],
+            files: Array.from({ length: Math.ceil(size / 4_000) }, (_, i) => ({ agentId: `a-${i}`, meta: null, transcript: true, firstAt: 1, lastAt: 2, model: 'm', finalText: `${value} ${text}`.slice(0, 4_000), ended: true, signals: [], workflow: null })),
+          }),
+        }),
+        send: (target, input, update) => emit(target, claudeHomeSubagentsPushed, { ...input, ...update } as never),
+      })
+      await watch({ projectRoot: '/p', sessionId: 's' }, { event: { sender: peer.projectClient } })
+      reader.pause()
+      let most = 0
+      for (value = 1; value <= 12; value++) {
+        push.touch('t')
+        await new Promise((resolve) => setTimeout(resolve, 120))
+        most = Math.max(most, ws.bufferedAmount)
+      }
+      value = 99
+      push.touch('t')
+      // One update at most waits in this process, however many there were.
+      expect(most).toBeLessThan(2 * size)
+      reader.resume()
+      await vi.waitFor(() => expect(got.at(-1)?.payload.result.value.files[0]?.finalText.startsWith('99 ')).toBe(true), { timeout: ms(10_000), interval: 20 })
+      expect(got.length).toBeLessThan(8)
+      expect(connection.isOpen).toBe(true)
+    } finally {
+      push.dispose()
+      reader.terminate()
+      ws.terminate()
+      server.close()
+    }
   })
 })
 

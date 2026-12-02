@@ -21,16 +21,17 @@
 // - Times: only the `timestamp` of the records; the time a file changed is never read.
 //
 // The lines come from `readLines` of the options, a streamed read of the whole file by default.
-// The service (src/main/flight-recorder/service.ts, ticket 17) passes a `readLines` that reads a live
-// Run's files on from where the last read stopped (src/main/claude-home/tail.ts) and keeps the lines,
-// and the `parses` of the Run (TranscriptParses, ticket 27): each file's parse is kept from one read
-// to the next and takes only the lines that came since, so a step costs what was appended, not the file.
+// Whoever reads a live Run (src/main/usage/run-reads.ts) passes a `readLines` that reads its files on from where the
+// last read stopped (src/main/claude-home/tail.ts) and keeps the lines, and the `parses` of the Run
+// (TranscriptParses, ticket 27): each file's parse is kept from one read to the next and takes only the
+// lines that came since, so a step costs what was appended, not the file. It also passes `prompts`, which finds
+// the prompt of a Wave that names no Session with no transcript read whole (wave-prompts.ts).
 // The worktree of an agent is handed over by `canonicalWorktree` (worktree-path.ts), the helper reader
 // 16 calls too, so an agent and a gate run of one worktree meet.
 //
 // A Run of another Vendor (`run-started.vendor`, worfy-multi-vendor tickets 37 and 40; a Journal that
 // names none is Claude's, UNNAMED_VENDOR) is read through the history part of that Vendor's driver
-// (src/main/vendors/registry.ts), not from the Claude home: `history.read(wave-started.session, root)` is
+// (src/main/vendors/registry.ts; the caller gives it), not from the Claude home: `history.read(wave-started.session, root)` is
 // the Orchestrator's transcript as worfy's entries, and `history.read(<agent id>, root)` the transcript
 // of each Subagent whose span starts in the Run's Waves, one after the other (each read may start a
 // process of the Vendor). The facts are the same as a Claude Run's (from-transcript.ts, appendEntries).
@@ -54,11 +55,11 @@ import type { TranscriptEntry } from '../../shared/transcript/parse'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
-import { isInsidePath, projectDirName } from '../claude-home/registry'
+import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { claudeHome } from '../storage/paths'
 import { oneList, ResponseList, responseFields, type Responder } from '../usage/transcript-responses'
 import type { HistoryPart } from '../vendors/history'
-import { vendorDriver } from '../vendors/registry'
+import type { WavePrompt } from './wave-prompts'
 import { canonicalWorktree, type CanonicalOptions } from './worktree-path'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -103,7 +104,7 @@ export interface TranscriptRun {
 /**
  * The lines of a file, empty ones left out; null when there is no such file. A source that reads a
  * file on from where it stopped may hand back the same array, grown at its end, while the file only
- * grows (TailLines of service.ts does), and must hand a new array when the file was read again from
+ * grows (TailLines of tail-lines.ts does), and must hand a new array when the file was read again from
  * its start: TranscriptParses takes the lines past those it parsed only from the array it parsed.
  */
 export type ReadLines = (file: string) => Promise<readonly string[] | null>
@@ -114,7 +115,13 @@ export interface TranscriptReadOptions extends CanonicalOptions {
   readLines?: ReadLines
   /** The parses kept from the last read (ticket 27); none by default: every file is parsed whole. */
   parses?: TranscriptParses
-  /** The history part of a Vendor's driver, for a Run of a Vendor other than UNNAMED_VENDOR; vendorDriver(vendor).history by default. */
+  /** The times of the prompt of a Wave that names no Session (wave-prompts.ts); by default every transcript of the folder is read whole for them. */
+  prompts?: (prompt: WavePrompt) => Promise<ReadonlyMap<string, readonly Iso[]>>
+  /**
+   * The history part of a Vendor's driver, for a Run of a Vendor other than UNNAMED_VENDOR, which fails without it. The
+   * caller gives it (vendorDriver(vendor).history): this file loads no driver, as the worker of the transcript index
+   * bundles it (src/main/usage/run-reads.ts).
+   */
   history?: (vendor: VendorId) => HistoryPart
 }
 
@@ -308,7 +315,7 @@ async function listDir(dir: string): Promise<string[]> {
 /**
  * Waits for every promise, then throws the first error, if any: no read of the step is still going
  * when the step is over. A read left going would share its file's cursor with the next recompute's
- * read (TailLines of service.ts), and both would take the same lines.
+ * read (TailLines of tail-lines.ts), and both would take the same lines.
  */
 async function settled<T extends readonly unknown[]>(promises: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
   const results = await Promise.allSettled(promises)
@@ -428,16 +435,20 @@ async function readHistoryTranscripts(run: TranscriptRun, history: HistoryPart, 
 /** The facts of the transcripts of a Run. */
 export async function readRunTranscripts(run: TranscriptRun, options: TranscriptReadOptions = {}): Promise<RunTranscripts> {
   const vendor = run.vendor ?? UNNAMED_VENDOR
-  if (vendor !== UNNAMED_VENDOR) return readHistoryTranscripts(run, (options.history ?? ((id) => vendorDriver(id).history))(vendor), options)
+  if (vendor !== UNNAMED_VENDOR) {
+    if (options.history === undefined) throw new Error(`The transcripts of a Run of ${vendor} are read through its history part, and none was given`)
+    return readHistoryTranscripts(run, options.history(vendor), options)
+  }
   const platform = options.platform ?? process.platform
   const readLines = options.readLines ?? streamLines
   const parses = options.parses ?? new TranscriptParses()
   parses.begin()
   const dir = join(claudeHome(options.env), 'projects', projectDirName(run.root))
   const tickets = [...new Set(run.waves.flatMap((wave) => wave.tickets))]
+  const inRoot = (cwd: string): boolean => isInsidePath(cwd.normalize('NFC'), run.root.normalize('NFC'), platform as NodeJS.Platform)
   const ofProject = (lines: readonly string[]): boolean => {
     const cwd = transcriptCwd(lines)
-    return cwd !== undefined && isInsidePath(cwd.normalize('NFC'), run.root.normalize('NFC'), platform as NodeJS.Platform)
+    return cwd !== undefined && inRoot(cwd)
   }
   const read = new Map<string, readonly string[] | null>()
   const sessionLines = async (session: string): Promise<readonly string[] | null> => {
@@ -448,17 +459,21 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
     return read.get(session) ?? null
   }
 
-  // The prompts of the folder's transcripts, read once, for the Waves that have no session: only
-  // the times are kept, so the files are not held while the others are read.
-  let prompts: Map<string, Map<string, Iso[]>> | undefined
-  const promptTimes = async (text: string): Promise<Map<string, Iso[]>> => {
-    prompts ??= new Map()
+  const sessionOf = (name: string): string | null => {
+    const session = name.endsWith('.jsonl') ? name.slice(0, -'.jsonl'.length) : ''
+    return FILE_ID.test(session) ? session : null
+  }
+  // The prompts of the folder's transcripts for the Waves that have no session, with no `prompts` in the options: each
+  // file read once, and only the times kept, so the files are not held while the others are read.
+  const prompts = new Map<string, Map<string, Iso[]>>()
+  const promptTimes = async (text: string, startedAt: Iso): Promise<ReadonlyMap<string, readonly Iso[]>> => {
+    if (options.prompts !== undefined) return options.prompts({ dir, sessionOf, text, at: ms(startedAt), slackMs: WAVE_SLACK_MS, ofProject: inRoot })
     const known = prompts.get(text)
     if (known !== undefined) return known
     const found = new Map<string, Iso[]>()
     for (const name of (await listDir(dir)).sort()) {
-      const session = name.endsWith('.jsonl') ? name.slice(0, -'.jsonl'.length) : ''
-      if (!FILE_ID.test(session)) continue
+      const session = sessionOf(name)
+      if (session === null) continue
       const lines = await readLines(join(dir, name))
       if (lines === null || !ofProject(lines)) continue
       const times = wavePromptTimes(lines, text)
@@ -476,7 +491,7 @@ export async function readRunTranscripts(run: TranscriptRun, options: Transcript
       if ((await sessionLines(wave.session)) !== null) session = wave.session
     } else if (wave.text !== undefined && wave.text.trim() !== '') {
       let nearest = WAVE_SLACK_MS + 1
-      for (const [id, times] of await promptTimes(wave.text)) {
+      for (const [id, times] of await promptTimes(wave.text, wave.startedAt)) {
         for (const at of times) {
           const distance = Math.abs(ms(at) - ms(wave.startedAt))
           if (distance < nearest) [nearest, session] = [distance, id]

@@ -18,9 +18,10 @@
 // Everything runs in the fixture's folders: HOME, CLAUDE_CONFIG_DIR and WORFY_CLAUDE_HOME are the
 // fixture's, and the last test checks that nothing was written into its Projects or its Claude home
 // (ADR 0005). git, ps, epic-status and gh are stand-ins wherever a service takes one.
-import { lstat, mkdir, mkdtemp, readdir, realpath, writeFile } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
+import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
@@ -31,12 +32,15 @@ import { archiveRegistry, AutoArchiver, sessionBindings } from '../../src/main/l
 import { LayoutStore } from '../../src/main/layout/store'
 import { canvasBindings, LedgerService } from '../../src/main/usage/service'
 import { LiveUsage } from '../../src/main/usage/live'
+import { WorkerIndex, type TranscriptIndexPort } from '../../src/main/usage/transcript-index/client'
+import type { IndexStart } from '../../src/main/usage/transcript-index/start'
 import { fullLayout } from '../../src/main/workflow/folder'
 import { readWorkflow } from '../../src/main/workflow/reader'
 import { StageReader, type StageSources } from '../../src/main/workflow/stages'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { bindingWorkflowOf } from '../../src/shared/binding/resolve'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
+import { bundleIndexWorker } from './index-worker-bundle'
 import { allowance, bestOf, block, BUDGET, budgetMode, budgetScale, checksP99, judge, machineSpeedMs, measureBlocks, medianOf, NOISE_MARGIN, noiseDecision, NOISE_RUNS, readKnown, RECORDED_NOISE, REFERENCE, reportLine, SCENARIO_RUNS, SPEED_SCALE, speedScale, type Blocks, type KnownViolation, type NoiseDecision, type Verdict } from './perf/budget'
 import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './perf/heavy-user'
 import { removeTestTree } from '../remove'
@@ -63,6 +67,8 @@ async function poll(periodMs: number, forMs: number, call: () => Promise<unknown
 }
 
 let base: string
+/** The worker of the transcript index, bundled as the app bundles it. */
+let indexWorker: string
 let user: HeavyUser
 let known: Map<string, KnownViolation>
 let speedMs: number
@@ -71,7 +77,7 @@ let decision: NoiseDecision | undefined
 const checkP99 = (): boolean => (decision ?? noiseDecision(RECORDED_NOISE.checksP99, [], budgetMode(process.env))).checkP99
 /** Each scenario's best blocks, for the summary line at the end. */
 const results = new Map<string, Pick<Blocks, 'p99Ms' | 'maxMs'>>()
-/** The time limit of one scenario test: the testTimeout of the `budget` project in vitest.config.ts. */
+/** The time limit of one scenario test. The same number is the `testTimeout` of the `budget` project in vitest.config.ts: change both together. */
 const SCENARIO_LIMIT_MS = ms(15_000)
 /** Files of the fixture a writer of the test itself changes: the streamed transcripts and the noise of docs watch. */
 let streamed: Set<string>
@@ -103,11 +109,6 @@ async function snapshot(): Promise<Map<string, string>> {
 const noiseRoot = (): string => user.workflow.root
 const NOISE_DIRS = ['node_modules', '.git', 'out']
 
-const transcriptPath = (sessionId: string): string | null => {
-  for (const project of user.projects) if (project.sessions.includes(sessionId)) return join(project.transcripts, `${sessionId}.jsonl`)
-  return null
-}
-
 const projectId = (n: number): string => `p${String(n).padStart(2, '0')}`
 
 // ── the scenarios ───────────────────────────────────────────────────────────────
@@ -138,10 +139,15 @@ async function registrySessions(): Promise<void> {
   }
 }
 
-/** The Flight Recorder of a live Run of the heavy Session, its 5 s recompute ten times as often. */
-async function flightRecorder(): Promise<void> {
-  const runStart = HEAVY_NOW - 2 * 86_400_000
-  const run = makeRunId(new Date(runStart), 'f0f0f0')
+/** Writes the Journal of a live Run of the heavy Session, the Run the Flight Recorder and the ledger read: its id. */
+async function liveRun(): Promise<{ project: string; run: string }> {
+  const { run } = await writeRun(HEAVY_NOW - 2 * 86_400_000, 'f0f0f0', null)
+  return { project: projectId(0), run }
+}
+
+/** Writes the Journal of a Run of the heavy Session from `runStart`, stopped at `stoppedAt` (null — it goes on): its id and file. */
+async function writeRun(runStart: number, suffix: string, stoppedAt: number | null): Promise<{ run: string; file: string }> {
+  const run = makeRunId(new Date(runStart), suffix)
   const project = projectId(0)
   const epic = user.workflow.epics[0]!
   const journal = join(user.dataDir, 'autopilot')
@@ -149,12 +155,42 @@ async function flightRecorder(): Promise<void> {
   const events: Record<string, unknown>[] = [
     { at: new Date(runStart).toISOString(), run, project, epic, kind: 'run-started' },
     { at: new Date(runStart + 1000).toISOString(), run, project, epic, kind: 'wave-started', wave: 1, tickets: ['01', '02', '03'], text: `/worfy:epic-wave tickets 01, 02, 03 of epic ${epic}`, session: user.session.id },
+    ...(stoppedAt === null ? [] : [{ at: new Date(stoppedAt).toISOString(), run, project, epic, kind: 'run-stopped', reason: 'tickets-done' }]),
   ]
-  await writeFile(join(journal, `${run}.jsonl`), events.map((event) => formatJournalLine(event as JournalEvent)).join(''))
+  const file = join(journal, `${run}.jsonl`)
+  await writeFile(file, events.map((event) => formatJournalLine(event as JournalEvent)).join(''))
+  return { run, file }
+}
+
+/** The Journals of `count` Runs that are over, each of `events` lines, as a Project keeps them: their files. */
+async function earlierJournals(count: number, events: number): Promise<string[]> {
+  const files: string[] = []
+  // One after the other: the writing of them is no block of the scenario.
+  for (let n = 0; n < count; n++) {
+    const start = HEAVY_NOW - (n + 10) * 86_400_000
+    const { run, file } = await writeRun(start, 'e1e1e1', start + 3_600_000)
+    const lines = Array.from({ length: events }, (_, at) => formatJournalLine({ at: new Date(start + 2_000 + at * 1000).toISOString(), run, project: projectId(0), epic: user.workflow.epics[0]!, kind: 'background-tasks', tasks: [] } as JournalEvent))
+    await appendFile(file, lines.join(''))
+    files.push(file)
+  }
+  return files
+}
+
+/**
+ * The Flight Recorder of a live Run of the heavy Session, its 5 s recompute ten times as often, its timeline made in the
+ * worker thread of the transcript index, as the app wires it (src/main/ipc/runs.ts): what is measured is the main thread's
+ * part. `earlier` Runs of the Project that are over stand for its history: the service read their Journals at every
+ * recompute before worfy-perf ticket 10. The numbers of both are in that ticket.
+ */
+async function flightRecorder(earlier = 400): Promise<void> {
+  const { project, run } = await liveRun()
+  const over = await earlierJournals(earlier, 400)
+  const index = new WorkerIndex(() => new Worker(indexWorker, { workerData: { home: user.claudeHome, folder: join(user.dataDir, 'usage-index') } satisfies IndexStart, name: 'worfy transcript index' }))
   const profile: RunProfile = { name: 'heavy', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: null, accountReason: null, crossMachineGate: null, reason: null }
   let tick: (() => Promise<void>) | null = null
   const recorder = new FlightRecorder({
     env: { WORFY_DATA_DIR: user.dataDir, WORFY_CLAUDE_HOME: user.claudeHome },
+    index: index.port,
     harnessHome: join(user.home, 'harness'),
     projectRoot: () => user.workflow.root,
     profile: async () => profile,
@@ -167,10 +203,14 @@ async function flightRecorder(): Promise<void> {
     },
   })
   try {
-    await recorder.open(project, run, { id: 'perf', send: () => undefined })
+    await recorder.open(project, run, { id: 'perf', send: () => undefined, patch: () => undefined })
     await poll(500, POLL_FOR_MS, async () => tick?.())
+    // The scenario measures a live Run to its end: its timer still runs.
+    expect(tick).not.toBeNull()
   } finally {
     recorder.dispose()
+    await index.close()
+    for (const file of over) await rm(file, { force: true })
   }
 }
 
@@ -236,9 +276,31 @@ async function autoArchive(): Promise<void> {
   await poll(500, POLL_FOR_MS, () => archiver.runAll())
 }
 
-/** The limits ledger: ledger.read of the week after each turn (costUsd changes) and every 120 s, with the Bindings of the Canvas. */
-async function limits(): Promise<void> {
-  const reader = new BindingSignalReader()
+/**
+ * The limits ledger: ledger.read of the week after each turn (costUsd changes) and every 120 s, with the Bindings of the
+ * Canvas and the live Run of the heavy Session. The ledger, the Run's transcripts and the Binding signals are read through
+ * the transcript index in its worker thread, as the app wires it (src/main/ipc/ledger.ts, app-index.ts), with its state on
+ * disk in the fixture's data folder: what is measured is the main thread's part.
+ *
+ * `earlier` Runs that are over stand for the other Runs of the user's week: the same Session over the same time, so their
+ * records are as many again (on a real Canvas they would be other Sessions'). With the records of the Runs sent to the
+ * worker twice a read, as before the ticket, the scenario is red with two of them and green with none: 105.6/277.6 ms and
+ * 25.2/189.4 ms on a Mac, against 2.3/6.9 ms now.
+ */
+async function limits(earlier = 2): Promise<void> {
+  const { run } = await liveRun()
+  const over = await Promise.all(Array.from({ length: earlier }, (_, n) => writeRun(HEAVY_NOW - 2 * 86_400_000 - (n + 1) * 60_000, `e0e0e${n}`, HEAVY_NOW - 1000)))
+  const index = new WorkerIndex(() => new Worker(indexWorker, { workerData: { home: user.claudeHome, folder: join(user.dataDir, 'usage-index') } satisfies IndexStart, name: 'worfy transcript index' }))
+  try {
+    await limitsThrough(index.port, run)
+  } finally {
+    await index.close()
+    for (const { file } of over) await rm(file, { force: true })
+  }
+}
+
+async function limitsThrough(index: TranscriptIndexPort, run: string): Promise<void> {
+  const reader = new BindingSignalReader({ index })
   const workflow = bindingWorkflowOf((await readWorkflow({ root: user.workflow.root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(user.workflow.root), git: async () => '' }, async () => JSON.stringify(user.workflow.epicStatus))).model)
   const service = new LedgerService({
     env: { WORFY_CLAUDE_HOME: user.claudeHome, WORFY_DATA_DIR: user.dataDir },
@@ -248,17 +310,20 @@ async function limits(): Promise<void> {
     live: new LiveUsage(() => HEAVY_NOW),
     platform: 'linux',
     now: () => HEAVY_NOW,
+    index,
     bindings: canvasBindings({
       stored: () => [],
-      signals: async (_root, sessionId) => {
-        const path = transcriptPath(sessionId)
-        return path === null ? null : reader.session(path)
-      },
+      signals: async (_root, _session, transcript) => (transcript === null ? null : reader.session(transcript)),
       workflow: async () => workflow,
     }),
   })
   const week = { kind: 'period', period: { kind: 'week', start: new Date(HEAVY_NOW - 6 * 86_400_000).toISOString() } } as const
-  await poll(500, POLL_FOR_MS, () => service.read(projectId(0), week))
+  let responses = 0
+  await poll(500, POLL_FOR_MS, async () => (responses = (await service.read(projectId(0), week)).ledger.total.responses))
+  // The scenario measures a ledger of the heavy Session, not an empty one.
+  expect(responses).toBeGreaterThan(0)
+  // And the live Run's transcripts, which the worker read: the responses of its scope are the Run's alone.
+  expect((await service.read(projectId(0), { kind: 'run', run })).ledger.total.responses).toBeGreaterThan(0)
 }
 
 /** Docs watch: the recursive watch of a Project's root while `pnpm install` and a build write into node_modules, .git and out. */
@@ -285,7 +350,7 @@ async function docsWatch(): Promise<void> {
 /** Every source at once, on live streaming. */
 async function allAtOnce(): Promise<void> {
   // Settled, not raced: a source that fails leaves none of the others running into the next test.
-  const settled = await Promise.allSettled([subagents(), bindingSignals(), registrySessions(), flightRecorder(), ticketsAndStages(), autoArchive(), limits(), docsWatch()])
+  const settled = await Promise.allSettled([subagents(), bindingSignals(), registrySessions(), flightRecorder(0), ticketsAndStages(), autoArchive(), limits(0), docsWatch()])
   for (const result of settled) if (result.status === 'rejected') throw result.reason
 }
 
@@ -293,10 +358,10 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['subagents', subagents],
   ['binding-signals', bindingSignals],
   ['registry-sessions', registrySessions],
-  ['flight-recorder', flightRecorder],
+  ['flight-recorder', () => flightRecorder()],
   ['tickets-and-stages', ticketsAndStages],
   ['auto-archive', autoArchive],
-  ['limits', limits],
+  ['limits', () => limits()],
   ['docs-watch', docsWatch],
   ['all-at-once', allAtOnce],
 ]
@@ -327,6 +392,7 @@ afterAll(() => {
 describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixture (Linux in CI and pnpm test:perf only)', () => {
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), 'worfy-budget-')))
+    indexWorker = (await bundleIndexWorker(base)).file
     user = writeHeavyUser(base, { seed: 20261201, scale: SCALE })
     // The test's HOME and Claude home are the fixture's: nothing below reaches the machine's own.
     vi.stubEnv('HOME', user.home)
@@ -446,6 +512,9 @@ describe('the verdict on a scenario', () => {
     expect(BUDGET).toEqual({ p99Ms: 50, maxMs: 200 })
     expect(REFERENCE).toEqual({ run: '46697301979', speedMs: 14.5 })
     expect(REFERENCE.run).toBe(RECORDED_NOISE.run)
+    // CI checks the 50 ms part: turning it off is a decision (the CI noise rule), and its numbers say it stands.
+    expect(RECORDED_NOISE.checksP99).toBe(true)
+    expect(checksP99(RECORDED_NOISE.emptyP99Ms, undefined)).toBe(RECORDED_NOISE.checksP99)
     expect(NOISE_MARGIN).toEqual({ share: 0.5, floorMs: 25 })
     expect(SCENARIO_RUNS).toBe(3)
     expect(SPEED_SCALE).toEqual({ min: 1, max: 2 })

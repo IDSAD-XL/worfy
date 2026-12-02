@@ -17,10 +17,11 @@
 //   Ticket the model finds no gate run for gets the label.
 // A worktree folder none of whose runs has a readable timings.json names no worktree, so its runs
 // cannot be placed and get no mark: the folder may as well be another Project's.
-// Nothing is written: folders are listed and files read.
+// Nothing is written: folders are listed and files read. A live Run keeps the timings.json files it read (`known`): the
+// gate writes one once, as its run ends, so none is read again by the next computation.
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { gateRunFacts, parseTimings } from '../../shared/flight-recorder/from-gate'
+import { gateRunFacts, parseTimings, type GateTimings } from '../../shared/flight-recorder/from-gate'
 import type { LostFact, WorkFact } from '../../shared/flight-recorder/facts'
 import { canonicalWorktree, type CanonicalOptions } from './worktree-path'
 
@@ -37,6 +38,8 @@ export interface GateLogOptions extends CanonicalOptions {
   until?: string | null
   /** The clock, for the 31 days the gate keeps a record and the end of a live Run; Date.now() by default. */
   now?: number
+  /** The timings.json files read so far, by `<tag>/<run>`: filled here, and not read again. */
+  known?: Map<string, GateTimings>
 }
 
 export interface GateLogFacts {
@@ -88,8 +91,13 @@ export async function readGateLogs(options: GateLogOptions): Promise<GateLogFact
     let worktree: string | null = null
     const missing: { start: number; end: number }[] = []
     for (const [index, { name, start }] of runs.entries()) {
-      const text = await readFile(join(root, tag, name, 'timings.json'), 'utf8').catch(() => null)
-      const timings = text === null ? null : parseTimings(text)
+      const key = `${tag}/${name}`
+      let timings = options.known?.get(key) ?? null
+      if (timings === null) {
+        const text = await readFile(join(root, tag, name, 'timings.json'), 'utf8').catch(() => null)
+        timings = text === null ? null : parseTimings(text)
+        if (timings !== null) options.known?.set(key, timings)
+      }
       if (timings === null) {
         const next = runs[index + 1]?.start ?? (Number.isFinite(until) ? until : now)
         if (start >= since && start <= until) missing.push({ start, end: Math.max(start, next) })

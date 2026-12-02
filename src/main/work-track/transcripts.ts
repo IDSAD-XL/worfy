@@ -654,6 +654,12 @@ export async function claudePart(input: ProjectTranscriptsInput, files: Transcri
   }
 }
 
+/** The folders of `projects/` that may hold the Project's transcripts: its root's, and those of the folders inside it. */
+function ownFolders(names: readonly string[], root: string): string[] {
+  const own = projectDirName(root)
+  return names.filter((name) => name === own || name.startsWith(`${own}-`))
+}
+
 /** The Claude Code Sessions of the Project. */
 async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles, home: string, platform: NodeJS.Platform, canvas: ReadonlyMap<string, CanvasSession>): Promise<Read> {
   const bounds = periodBounds(input.period)
@@ -661,8 +667,7 @@ async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles
   // The index on disk saves the records a parse took.
   const keep = { keep: files.saves === true }
   const projects = join(home, 'projects')
-  const own = projectDirName(input.root)
-  const dirs = (await files.list(projects)).filter((name) => name === own || name.startsWith(`${own}-`)).map((name) => join(projects, name))
+  const dirs = ownFolders(await files.list(projects), input.root).map((name) => join(projects, name))
   const root = input.root.normalize('NFC')
 
   // The oldest record of the Project the files still hold: a file last written before the period began before it.
@@ -727,6 +732,31 @@ async function readClaude(input: ProjectTranscriptsInput, files: TranscriptFiles
     })
   }
   return read
+}
+
+/**
+ * The transcript files of these Claude Code Sessions of the Project, by Session id, where claudePart reads them from: a
+ * Session whose file lies in none of the Project's folders, or whose cwd is outside the root, is left out. A file
+ * claudePart has read is not read again (its kept parse tells the cwd).
+ */
+export async function sessionFiles(root: string, sessions: readonly string[], files: TranscriptFiles, home: string, platform: NodeJS.Platform): Promise<Record<string, string>> {
+  const wanted = new Set(sessions)
+  const found: Record<string, string> = {}
+  const projects = join(home, 'projects')
+  for (const dir of ownFolders(await files.list(projects), root).sort().map((name) => join(projects, name))) {
+    for (const name of await files.list(dir)) {
+      const id = SESSION_FILE.exec(name)?.[1]
+      if (id === undefined || !wanted.has(id)) continue
+      const file = join(dir, name)
+      const stamp = await files.stat(file)
+      if (stamp === null) continue
+      const { cwd }: SessionParse = await files.grow(dir, name, stamp, sessionGrowing(id, { keep: files.saves === true }))
+      if (cwd === undefined || !isInsidePath(cwd.normalize('NFC'), root.normalize('NFC'), platform)) continue
+      wanted.delete(id)
+      found[id] = file
+    }
+  }
+  return found
 }
 
 /** The Codex threads of the Project. */

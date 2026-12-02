@@ -91,9 +91,9 @@ export function sharedLedger(): Promise<LedgerService> {
       index: appTranscriptIndex(),
       bindings: canvasBindings({
         stored: (projectId) => bindingStore().get(projectId).bindings,
-        signals: async (root, sessionId) => {
-          const path = await registry.transcriptPath(local(root), sessionId)
-          if (path !== null) return reader.session(path)
+        // The transcript the ledger's own readers found: none is looked up or opened here (worfy-perf ticket 09).
+        signals: async (root, sessionId, transcript) => {
+          if (transcript !== null) return reader.session(transcript)
           const session = await codexBinding.session(root, sessionId)
           return session === null ? null : { session, subagents: [] }
         },

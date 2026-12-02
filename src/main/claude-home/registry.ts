@@ -32,8 +32,9 @@ import { parseTranscriptRecord } from '../../shared/transcript/parse'
 import { powershellScriptCommand, runFile, type RunFile } from '../agent/env'
 import { closeForGood } from '../chokidar-close'
 import { isInsidePath, projectDirName } from './project-dir'
+import { pollFolder } from './registry-poll'
 import { splitLines } from './tail'
-import { labelled } from '../perf/watchdog'
+import { WorktreeLists } from './worktree-lists'
 
 const run = promisify(execFile)
 
@@ -60,6 +61,9 @@ function dirMatch(dirName: string, roots: readonly string[]): DirMatch {
   if (roots.some((path) => dirName.startsWith(`${projectDirName(path)}-`))) return 'subfolder'
   return 'none'
 }
+
+/** Whether a folder under projects/ may hold transcripts of the Project with these roots (dirMatch). */
+export const isProjectFolder = (dirName: string, roots: readonly string[]): boolean => dirMatch(dirName, roots) !== 'none'
 
 /**
  * Is `cwd` the root, a worktree or a folder inside one of them? Both sides in NFC, as the folder
@@ -125,6 +129,12 @@ export async function gitWorktrees(root: string): Promise<string[]> {
     return []
   }
 }
+
+/** listGitWorktrees, asked again only when the worktrees may have changed (worktree-lists.ts): one for every registry of the app. */
+export const keptGitWorktrees = new WorktreeLists(listGitWorktrees).list
+
+/** keptGitWorktrees; empty when git fails. */
+const registryWorktrees = (root: string): Promise<string[]> => keptGitWorktrees(root).catch(() => [])
 
 const collapse = (text: string): string => text.trim().replace(/\s+/g, ' ')
 
@@ -298,18 +308,57 @@ export function processGoneNow(pid: number): boolean {
   }
 }
 
-/** True when processState() says `alive`; a `ps` that could not answer counts as not running here. */
+/** How the state of a process is read: processState(), or a test's. */
+type ReadProcessState = (pid: number, procStart: string | undefined) => Promise<'alive' | 'gone' | 'unknown'>
+
+/**
+ * processState(), with the answer about the process `pid` started at `procStart` kept for PROCESS_START_CACHE_MS: the
+ * start of a process never changes, so `ps` runs once per process in that time, not at every list of the live
+ * Sessions (worfy-perf ticket 11). Whether the pid runs at all is still asked each time (a signal 0, no process
+ * started), and a pid that does not is forgotten. A pid another process took over: its own registry file names
+ * another start, which is asked anew; a file the dead one left behind is `gone` at the next call when any call saw
+ * the pid not running, else at the latest once the answer is PROCESS_START_CACHE_MS old. `unknown` is not kept.
+ */
+export function keptProcessState(read: ReadProcessState = processState, gone: (pid: number) => boolean = processGoneNow, now: () => number = () => performance.now()): ReadProcessState {
+  const known = new Map<number, { procStart: string; at: number; state: ReturnType<ReadProcessState> }>()
+  return async (pid, procStart) => {
+    if (procStart === undefined) return read(pid, procStart) // a signal 0 alone
+    if (gone(pid)) {
+      known.delete(pid)
+      return 'gone'
+    }
+    const kept = known.get(pid)
+    if (kept !== undefined && kept.procStart === procStart && now() - kept.at < PROCESS_START_CACHE_MS) return kept.state
+    for (const [each, { at }] of known) if (now() - at >= PROCESS_START_CACHE_MS) known.delete(each)
+    const asked = { procStart, at: now(), state: read(pid, procStart) }
+    known.set(pid, asked)
+    const forget = (): void => {
+      if (known.get(pid) === asked) known.delete(pid)
+    }
+    asked.state.then((state) => {
+      if (state === 'unknown') forget()
+    }, forget)
+    return asked.state
+  }
+}
+
+/** The app's: one for every registry. On Windows batchedProcessStarts keeps the start times itself. */
+const appProcessState: ReadProcessState = process.platform === 'win32' ? processState : keptProcessState()
+
+/** True when the process is `alive` (processState); a `ps` that could not answer counts as not running here. */
 export async function processAlive(pid: number, procStart: string | undefined): Promise<boolean> {
-  return (await processState(pid, procStart)) === 'alive'
+  return (await appProcessState(pid, procStart)) === 'alive'
 }
 
 export interface RegistryOptions {
   /** The Claude home directory (src/main/storage/paths.ts, claudeHome()). */
   home: string
-  /** Lists the Project's worktrees; defaults to `git worktree list`. */
+  /** Lists the Project's worktrees; defaults to `git worktree list`, asked again when they may have changed (keptGitWorktrees). */
   listWorktrees?: (root: string) => Promise<string[]>
   /** Decides whether a registry entry's process runs; defaults to processAlive(). */
   isAlive?: (pid: number, procStart: string | undefined) => Promise<boolean>
+  /** A clock that only goes forward, in ms; performance.now by default. */
+  now?: () => number
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -511,6 +560,27 @@ interface ReadEntry {
   entry: HistoryRecord
 }
 
+/** A ReadEntry, with the last `stat` that found the file as it is in it. */
+interface KnownEntry extends ReadEntry {
+  /** The registry's clock before that `stat`. */
+  checkedAt: number
+  /** The file had not been written for STAT_QUIET_MS by then. */
+  quiet: boolean
+}
+
+/**
+ * How long a transcript under a watch that reported no change of it is listed without a `stat`. macOS drops file
+ * events when any watch of the process starts or stops (WatchOptions.pollMs): a write whose event was lost is seen by
+ * the first list after this time.
+ */
+export const STAT_KEEP_MS = 30_000
+
+/**
+ * A transcript written less than this before its `stat` is asked about again by the next list: chokidar drops a change
+ * that comes right after another one (CHANGE_QUIET_MS), and such a write has no event.
+ */
+export const STAT_QUIET_MS = 2_000
+
 async function historyEntry(path: string, sessionId: string): Promise<ReadEntry | undefined> {
   let read: Awaited<ReturnType<typeof headAndTail>>
   try {
@@ -545,28 +615,51 @@ async function historyEntry(path: string, sessionId: string): Promise<ReadEntry 
  * asks the file system for each file's size and modification time (`stat`) and reads the head and
  * tail again only when either differs from the last read: a new, appended or rewritten transcript
  * is seen by the very next list, without a watcher (a search of a Linked machine subscribes to no
- * changes). Entries of files and folders that a listing no longer shows are dropped, so the cache
- * holds no more than the transcripts that exist.
+ * changes). In a folder under a watch a file with no change reported since its last `stat` is not
+ * asked about again for STAT_KEEP_MS (worfy-perf ticket 11); a new or a removed file is still seen
+ * by the very next list, which lists the folder. Entries of files and folders that a listing no
+ * longer shows are dropped, so the cache holds no more than the transcripts that exist.
  */
 class HistoryCache {
-  private readonly dirs = new Map<string, Map<string, ReadEntry>>()
+  private readonly dirs = new Map<string, Map<string, KnownEntry>>()
+  /** Paths of the transcripts a watch reported a change of since their last `stat`, those no list read yet among them. */
+  private readonly changed = new Set<string>()
+
+  constructor(private readonly now: () => number) {}
+
+  /**
+   * A watch reported a change of the transcript `name` in `dir`, or that it was removed. A removed one no list read is
+   * forgotten: no listing would drop it.
+   */
+  noteChange(dir: string, name: string, removed: boolean): void {
+    if (removed && this.dirs.get(dir)?.has(name) !== true) this.changed.delete(join(dir, name))
+    else this.changed.add(join(dir, name))
+  }
 
   /** Drops the folders that are not in `present`, the full listing of projects/. */
   keepDirs(present: ReadonlySet<string>): void {
-    for (const dir of this.dirs.keys()) if (!present.has(dir)) this.dirs.delete(dir)
+    for (const [dir, files] of this.dirs) if (!present.has(dir)) for (const name of files.keys()) this.drop(dir, name)
   }
 
   /** Drops the files of `dir` that are not in `names`, its listing. */
   keepFiles(dir: string, names: ReadonlySet<string>): void {
     const files = this.dirs.get(dir)
     if (files === undefined) return
-    for (const name of files.keys()) if (!names.has(name)) files.delete(name)
-    if (files.size === 0) this.dirs.delete(dir)
+    for (const name of files.keys()) if (!names.has(name)) this.drop(dir, name)
   }
 
-  /** The history entry of the transcript `name` in `dir`; undefined when the file is gone. */
-  async entry(dir: string, name: string, sessionId: string): Promise<HistoryRecord | undefined> {
+  /**
+   * The history entry of the transcript `name` in `dir`; undefined when the file is gone.
+   * `watchedSince`: since when the folder's changes are reported (noteChange) without a break, by
+   * the registry's clock; undefined when they are not.
+   */
+  async entry(dir: string, name: string, sessionId: string, watchedSince: number | undefined): Promise<HistoryRecord | undefined> {
     const path = join(dir, name)
+    const last = this.dirs.get(dir)?.get(name)
+    const checkedAt = this.now()
+    if (last !== undefined && watchedSince !== undefined && last.checkedAt >= watchedSince && last.quiet && checkedAt - last.checkedAt < STAT_KEEP_MS && !this.changed.has(path)) return last.entry
+    // Before the `stat`: a change reported from here on is one the next list asks about.
+    this.changed.delete(path)
     let now: { size: number; mtimeMs: number }
     try {
       now = await stat(path)
@@ -574,8 +667,12 @@ class HistoryCache {
       this.drop(dir, name)
       return undefined // removed since the listing
     }
+    const quiet = Date.now() - now.mtimeMs > STAT_QUIET_MS
     const known = this.dirs.get(dir)?.get(name)
-    if (known !== undefined && known.size === now.size && known.mtimeMs === now.mtimeMs) return known.entry
+    if (known !== undefined && known.size === now.size && known.mtimeMs === now.mtimeMs) {
+      if (checkedAt > known.checkedAt) Object.assign(known, { checkedAt, quiet })
+      return known.entry
+    }
     // Kept under the size and time of the read itself: a file that grew meanwhile is read once more.
     const read = await historyEntry(path, sessionId)
     if (read === undefined) {
@@ -587,7 +684,8 @@ class HistoryCache {
       files = new Map()
       this.dirs.set(dir, files)
     }
-    files.set(name, read)
+    // A list that asked later may have kept a newer read meanwhile.
+    if ((files.get(name)?.checkedAt ?? checkedAt) <= checkedAt) files.set(name, { ...read, checkedAt, quiet })
     return read.entry
   }
 
@@ -597,7 +695,10 @@ class HistoryCache {
   }
 
   private drop(dir: string, name: string): void {
-    this.dirs.get(dir)?.delete(name)
+    this.changed.delete(join(dir, name))
+    const files = this.dirs.get(dir)
+    files?.delete(name)
+    if (files?.size === 0) this.dirs.delete(dir)
   }
 }
 
@@ -768,12 +869,17 @@ export class ClaudeHomeRegistry {
   readonly home: string
   private readonly listWorktrees: NonNullable<RegistryOptions['listWorktrees']>
   private readonly isAlive: NonNullable<RegistryOptions['isAlive']>
-  private readonly historyCache = new HistoryCache()
+  private readonly now: () => number
+  private readonly historyCache: HistoryCache
+  /** The watches that report every change now: the roots each covers the folders of, and since when. */
+  private readonly watching = new Set<{ roots: readonly string[]; since: number }>()
 
   constructor(options: RegistryOptions) {
     this.home = resolve(options.home)
-    this.listWorktrees = options.listWorktrees ?? gitWorktrees
+    this.listWorktrees = options.listWorktrees ?? registryWorktrees
     this.isAlive = options.isAlive ?? processAlive
+    this.now = options.now ?? (() => performance.now())
+    this.historyCache = new HistoryCache(this.now)
   }
 
   private get projectsDir(): string {
@@ -813,6 +919,32 @@ export class ClaudeHomeRegistry {
       .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   }
 
+  /**
+   * The folders under projects/ and the time each last changed (a transcript made or removed in it):
+   * what the automatic archive compares (src/main/layout/archive.ts, archiveStamps).
+   */
+  async transcriptFolders(): Promise<{ name: string; mtimeMs: number }[]> {
+    const names = (await listDir(this.projectsDir)).filter((entry) => entry.isDirectory).map((entry) => entry.name)
+    const found = await Promise.all(
+      names.map(async (name) => {
+        try {
+          return { name, mtimeMs: (await stat(join(this.projectsDir, name))).mtimeMs }
+        } catch (error) {
+          if (isMissing(error)) return null // removed since the listing
+          throw error
+        }
+      }),
+    )
+    return found.filter((folder) => folder !== null)
+  }
+
+  /** Since when a watch reports the changes in the transcript folder `dir`; undefined when none does. */
+  private watchedSince(dir: string): number | undefined {
+    const name = relative(this.projectsDir, dir)
+    const since = [...this.watching].filter((watch) => isProjectFolder(name, watch.roots)).map((watch) => watch.since)
+    return since.length === 0 ? undefined : Math.min(...since)
+  }
+
   /** Live Sessions and the history of the Project at `projectRoot`. */
   async sessions(projectRoot: RegistryRoot): Promise<ProjectSessions> {
     const roots = await this.roots(projectRoot)
@@ -822,9 +954,10 @@ export class ClaudeHomeRegistry {
     const files = (
       await Promise.all(
         dirs.map(async ({ path: dir, match: dirMatched }) => {
+          const watchedSince = this.watchedSince(dir)
           const found = (await listDir(dir)).flatMap((entry) => {
             const match = entry.isFile ? TRANSCRIPT.exec(entry.name) : null
-            return match?.[1] ? [{ dir, name: entry.name, sessionId: match[1], match: dirMatched }] : []
+            return match?.[1] ? [{ dir, name: entry.name, sessionId: match[1], match: dirMatched, watchedSince }] : []
           })
           this.historyCache.keepFiles(dir, new Set(found.map((file) => file.name)))
           return found
@@ -832,8 +965,8 @@ export class ClaudeHomeRegistry {
       )
     ).flat()
     const history = (
-      await mapLimit(files, HISTORY_READS, async ({ dir, name, sessionId, match }): Promise<HistorySession | undefined> => {
-        const entry = await this.historyCache.entry(dir, name, sessionId)
+      await mapLimit(files, HISTORY_READS, async ({ dir, name, sessionId, match, watchedSince }): Promise<HistorySession | undefined> => {
+        const entry = await this.historyCache.entry(dir, name, sessionId, watchedSince)
         if (entry === undefined) return undefined
         if (!belongs(entry.cwd, roots, strict, match)) return undefined
         return { ...entry, live: liveIds.has(sessionId) }
@@ -916,7 +1049,11 @@ export class ClaudeHomeRegistry {
       const change = { sessions, transcripts: [...transcripts].sort() }
       sessions = false
       transcripts.clear()
-      onChange(change)
+      try {
+        onChange(change)
+      } catch (error) {
+        console.error('[claude-home] a listener of changes failed', error)
+      }
     }
     const schedule = () => {
       if (closed) return
@@ -967,6 +1104,7 @@ export class ClaudeHomeRegistry {
       const sessionId = TRANSCRIPT.exec(fileName)?.[1]
       const match = dirMatch(dirName, roots)
       if (!sessionId || match === 'none') return
+      this.historyCache.noteChange(join(projectsDir, dirName), fileName, removed)
       const report = (inside: boolean) => {
         if (!inside) return
         transcripts.add(sessionId)
@@ -1012,13 +1150,25 @@ export class ClaudeHomeRegistry {
       relooks.add(timer)
     }
 
+    // A Claude home made after the watch started is not vouched for: what was written in it before chokidar found it may go unreported.
+    const homeThere = await stat(this.home).then(
+      () => true,
+      () => false,
+    )
     const watcher: FSWatcher = watch(this.home, { ignoreInitial: true, depth: 2, ignored, persistent: true })
     watcher
       .on('add', (path) => note(path))
       .on('change', (path) => note(path))
       .on('unlink', (path) => note(path, true))
       .on('addDir', (path) => relist(path))
-    watcher.on('error', (error) => console.error('[claude-home] watch error', error))
+    const covering = { roots, since: 0 }
+    // A watcher that failed may report no more: the lists ask about every transcript again.
+    let failed = false
+    watcher.on('error', (error) => {
+      failed = true
+      this.watching.delete(covering)
+      console.error('[claude-home] watch error', error)
+    })
     // Started after the watcher, so a file is either seen here or reported by the watcher.
     const prefilled: Promise<void> = this.transcriptDirs(roots)
       .then(async (dirs) => {
@@ -1029,34 +1179,24 @@ export class ClaudeHomeRegistry {
         await Promise.all(files.flat().map((path) => startsInProject(path, 'subfolder')))
       })
       .catch((error: unknown) => console.error('[claude-home] reading transcript folders failed', error))
-    const ready = Promise.all([new Promise<void>((done) => watcher.once('ready', () => setTimeout(done, settleMs))), prefilled]).then(() => undefined)
-    // The registry folder listed again every pollMs (WatchOptions.pollMs): a change the watcher
-    // missed is reported all the same. Taken first when watching starts, so a file written after
-    // that is either in the list a client reads after `ready` or reported here.
-    let stamp: string | undefined
-    let polling = true
-    const listed = (now: string): void => {
-      if (stamp !== undefined && now !== stamp) {
-        sessions = true
-        schedule()
-      }
-      stamp = now
-    }
-    const pollDone = () => {
-      polling = false
-    }
-    void registryStamp(sessionsDir).then(listed, () => undefined).finally(pollDone)
-    const poller = setInterval(labelled('timer:registry.poll', () => {
-      if (polling || closed) return
-      polling = true
-      void registryStamp(sessionsDir).then(listed, () => undefined).finally(pollDone)
-    }), pollMs)
-    poller.unref()
+    const ready = Promise.all([new Promise<void>((done) => watcher.once('ready', () => setTimeout(done, settleMs))), prefilled]).then(() => {
+      if (closed || failed || !homeThere) return
+      covering.since = this.now()
+      this.watching.add(covering)
+    })
+    // The registry folder listed again every pollMs (WatchOptions.pollMs), once for all its watches: a
+    // change the watcher missed is reported all the same. The first look is made by now, by this watch or an
+    // earlier one, so a file written after this is either in the list a client reads after `ready` or reported here.
+    const stopPolling = pollFolder(sessionsDir, pollMs, registryStamp, () => {
+      sessions = true
+      schedule()
+    })
     return {
       ready,
       close: async () => {
         closed = true
-        clearInterval(poller)
+        this.watching.delete(covering)
+        stopPolling()
         if (timer) clearTimeout(timer)
         timer = undefined
         for (const relook of relooks) clearTimeout(relook)

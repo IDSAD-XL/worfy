@@ -1,0 +1,453 @@
+// The Limits ledger of a live Run (worfy-perf ticket 09): the Run's transcripts are read and parsed in the worker thread
+// of the transcript index, and no line of them in this one. A real worker of the bundled code
+// (test/contract/index-worker-bundle.ts) over a copy of the ledger fixture's Claude home and a Journal in temporary
+// folders:
+// - this thread opens no transcript for a read of the ledger — not a Run's, not a Session's for its Binding signals —
+//   and no record of a Run goes to the worker;
+// - the same numbers as the path before the ticket (ledger-before-09.ts), in every scope, while the Run's files grow,
+//   are cut shorter, are replaced and the Run ends; and the same Work track;
+// - a worker that dies between two reads or in the middle of one: no line is lost or counted twice;
+// - a Run's file with no change told by the file system is not opened again.
+import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join, sep } from 'node:path'
+import { setImmediate as turn } from 'node:timers/promises'
+import { Worker } from 'node:worker_threads'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
+import { projectDirName } from '../../src/main/claude-home/project-dir'
+import { readNewLines } from '../../src/main/claude-home/tail'
+import type { LedgerQuestion, RunSource } from '../../src/main/usage/ledger-view'
+import { LiveUsage } from '../../src/main/usage/live'
+import { RunReads } from '../../src/main/usage/run-reads'
+import { canvasBindings, LedgerService, type LedgerCanvasSession } from '../../src/main/usage/service'
+import { inThread, WorkerIndex } from '../../src/main/usage/transcript-index/client'
+import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
+import { indexedAgentFs } from '../../src/main/usage/transcript-index/protocol'
+import type { HistoryPart } from '../../src/main/vendors/history'
+import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
+import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
+import { ledgerViewSchema, type LedgerScope } from '../../src/shared/ipc/ledger'
+import type { Period } from '../../src/shared/work-track/facts'
+import { removeTestTree } from '../remove'
+import { bundleIndexWorker, UNWATCHED_INDEX_WORKER } from './index-worker-bundle'
+import { LedgerServiceBefore09 } from './ledger-before-09'
+import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
+
+/** The files this thread opened to read, by every way the readers of transcripts use. */
+const opened = vi.hoisted(() => [] as string[])
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  const open: typeof real.open = (path, ...rest) => (opened.push(String(path)), real.open(path, ...rest))
+  const noted = ((path: never, ...rest: never[]) => (opened.push(String(path)), (real.readFile as (...each: never[]) => unknown)(path, ...rest))) as unknown as typeof real.readFile
+  return { ...real, default: { ...real, open, readFile: noted }, open, readFile: noted }
+})
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>()
+  const createReadStream = ((path: never, ...rest: never[]) => (opened.push(String(path)), (real.createReadStream as (...each: never[]) => unknown)(path, ...rest))) as unknown as typeof real.createReadStream
+  return { ...real, default: { ...real, createReadStream }, createReadStream }
+})
+
+const PROJECT = 'shop-0a1b2c3d'
+const NOW = Date.parse('2026-03-06T12:00:00.000Z')
+const WEEK: Period = { kind: 'week', start: new Date(2026, 2, 2).toISOString() }
+const RUN = makeRunId(new Date('2026-03-03T09:00:00.000Z'), 'aaaaaa')
+const CANVAS: LedgerCanvasSession[] = [{ id: S1, title: 'Orchestrator', hidden: false, orchestrator: true }]
+const SCOPES: LedgerScope[] = [
+  { kind: 'run', run: RUN },
+  { kind: 'period', period: WEEK },
+  { kind: 'ticket', ticket: 'shop/05', period: WEEK },
+  { kind: 'session', session: S1, period: WEEK },
+]
+const STARTED = [
+  { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+  { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+]
+
+let bundles: string
+let worker: string
+beforeAll(async () => {
+  bundles = await realpath(await mkdtemp(join(tmpdir(), 'worfy-ledger-live-worker-')))
+  worker = (await bundleIndexWorker(bundles, UNWATCHED_INDEX_WORKER)).file
+})
+afterAll(() => removeTestTree(bundles))
+
+let base: string
+let claude: string
+let data: string
+let live: boolean
+/** The messages to the worker, as they were posted. */
+let posted: { method: string; args: unknown[] }[]
+let workers: Worker[]
+let index: WorkerIndex
+
+beforeEach(async () => {
+  base = await realpath(await mkdtemp(join(tmpdir(), 'worfy-ledger-live-')))
+  claude = await ledgerHome(base, 'claude')
+  data = join(base, 'data')
+  live = true
+  posted = []
+  workers = []
+  index = new WorkerIndex(() => {
+    const started = new Worker(worker, { workerData: { home: claude } })
+    const post = started.postMessage.bind(started)
+    started.postMessage = (message: { method: string; args: unknown[] }) => {
+      posted.push(message)
+      post(message)
+    }
+    workers.push(started)
+    return started
+  })
+  await journal(STARTED)
+  const week = { utilization: 0.4, resetsAt: Date.parse('2026-03-09T00:00:00.000Z') / 1000, status: 'allowed', receivedAt: NOW, source: 'sdk' }
+  await put(join(data, 'limits.json'), JSON.stringify({ windows: { seven_day: week } }))
+})
+afterEach(async () => {
+  await index.close()
+  await removeTestTree(base)
+})
+
+async function put(path: string, text: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, text)
+}
+async function journal(events: Record<string, unknown>[]): Promise<void> {
+  await put(join(data, 'autopilot', `${RUN}.jsonl`), events.map((event) => formatJournalLine({ run: RUN, project: PROJECT, epic: 'shop', ...event } as JournalEvent)).join(''))
+}
+const projects = (): string => join(claude, 'projects')
+const transcript = (session: string): string => join(projects(), projectDirName(LEDGER_ROOT), `${session}.jsonl`)
+const subagentFile = (session: string, agentId: string): string => join(projects(), projectDirName(LEDGER_ROOT), session, 'subagents', `agent-${agentId}.jsonl`)
+/** A model response as Claude Code writes it. */
+const response = (session: string, id: string, at: string, rest: Record<string, unknown> = {}, content: unknown[] = [{ type: 'text', text: 'SECRET' }]): string =>
+  `${JSON.stringify({ type: 'assistant', sessionId: session, cwd: LEDGER_ROOT, timestamp: at, isSidechain: false, ...rest, message: { type: 'message', role: 'assistant', id, model: 'claude-opus-5-5', content, usage: { input_tokens: 11, output_tokens: 7, cache_read_input_tokens: 300, cache_creation_input_tokens: 20 } } })}\n`
+const agentCall = (id: string) => ({ type: 'tool_use', id, name: 'Agent', input: { name: 'impl-05', subagent_type: 'worfy:implementer', description: 'SECRET', prompt: 'Ticket: .scratch/shop/issues/05-five.md' } })
+const agentDone = (tool: string, agentId: string, at: string): string =>
+  `${JSON.stringify({ type: 'user', sessionId: S1, cwd: LEDGER_ROOT, timestamp: at, isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tool, content: [{ type: 'text', text: 'SECRET' }] }] }, toolUseResult: { status: 'completed', agentId, agentType: 'worfy:implementer' } })}\n`
+
+const common = () => ({
+  env: { WORFY_CLAUDE_HOME: claude, WORFY_DATA_DIR: data },
+  projectRoot: () => LEDGER_ROOT,
+  canvas: () => Promise.resolve(CANVAS),
+  running: () => live,
+  live: new LiveUsage(() => NOW),
+  platform: 'linux' as const,
+  now: () => NOW,
+})
+/** The service as the app makes it: over the index in its worker, the Binding signals asked there too. */
+function service(asked: (session: string, transcript: string | null) => void = () => undefined, codex: HistoryPart | null = null): LedgerService {
+  const reader = new BindingSignalReader({ index: index.port })
+  return new LedgerService({
+    ...common(),
+    index: index.port,
+    bindings: canvasBindings({ stored: () => [], signals: async (_root, session, path) => (asked(session, path), path === null ? null : reader.session(path)), workflow: () => Promise.resolve(undefined) }),
+    codex: () => codex,
+  })
+}
+/** The service before the ticket, in this thread: its Binding signals are read from the Session's file in the Project's own folder. */
+function serviceBefore(): LedgerServiceBefore09 {
+  const reader = new BindingSignalReader()
+  const bindings = canvasBindings({
+    stored: () => [],
+    signals: async (_root, session) => {
+      const path = transcript(session)
+      return (await stat(path).catch(() => null)) === null ? null : reader.session(path)
+    },
+    workflow: () => Promise.resolve(undefined),
+  })
+  return new LedgerServiceBefore09({ ...common(), bindings, transcriptCache: new TranscriptCache(), otherCache: new TranscriptCache() })
+}
+const views = async (ledger: { read(projectId: string, scope: LedgerScope): Promise<unknown> }) => {
+  const out = []
+  for (const scope of SCOPES) out.push(ledgerViewSchema.parse(await ledger.read(PROJECT, scope)))
+  return out
+}
+
+describe('what the main process reads of a live Run', () => {
+  it('opens no transcript for a read of the ledger, before and after a line is appended, and the line counts', async () => {
+    const ledger = service()
+    opened.length = 0
+    const before = await views(ledger)
+    await appendFile(transcript(S1), response(S1, 'msg_new', '2026-03-03T09:58:00.000Z'))
+    const after = await views(ledger)
+    expect(opened.filter((path) => path.startsWith(projects() + sep))).toEqual([])
+    for (const n of SCOPES.keys()) expect(after[n]!.ledger.total.responses, JSON.stringify(SCOPES[n])).toBe(before[n]!.ledger.total.responses + (SCOPES[n]!.kind === 'ticket' ? 0 : 1))
+    // The meter sees what this thread does open: the Journal and limits.json.
+    expect(opened.some((path) => path.startsWith(join(data, 'autopilot')))).toBe(true)
+  })
+
+  it('sends no record of the Run to the worker, and asks for the Binding signals there', async () => {
+    await views(service())
+    const asked = posted.map((message) => message.method)
+    expect(asked).toContain('ledgerView')
+    expect(asked).toContain('bindingSignals')
+    // Each read of the ledger asks for its Run by a question of its own, before the others.
+    const reads = asked.filter((method) => method === 'readRun' || method === 'ledgerSessions' || method === 'ledgerView')
+    expect(reads).toEqual(SCOPES.flatMap(() => ['readRun', 'ledgerSessions', 'ledgerView']))
+    // The fixture's responses are `msg_…`, its Subagent is u1: none of them in a question.
+    expect(JSON.stringify(posted)).not.toMatch(/msg_0|msg_u|"subagent":"u1"/u)
+  })
+
+  it('takes the Binding signals of every Session of the scope, each from the transcript the worker named', async () => {
+    const inFolder = async (session: string): Promise<string | undefined> => (await readdir(projects(), { recursive: true })).map((name) => join(projects(), name)).find((path) => path.endsWith(`${session}.jsonl`))
+    const asked: [string, string | null][] = []
+    const ledger = service((session, path) => asked.push([session, path]))
+    await ledger.read(PROJECT, { kind: 'period', period: WEEK })
+    expect(new Map(asked).get(S1)).toBe(transcript(S1))
+    // S5 has a folder of its own, its worktree's.
+    expect(new Map(asked).get(S5)).toBe(await inFolder(S5))
+    asked.length = 0
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    expect(asked).toEqual([[S1, transcript(S1)]])
+  })
+
+  it('sends the facts of a Run on Codex, which it reads itself, once', async () => {
+    await journal([{ ...STARTED[0]!, vendor: 'codex' }, { ...STARTED[1]!, session: 'thr_run_1' }])
+    // A thread the history cannot read: its Wave is a fact `lost` of the Orchestrator and one of the Ticket.
+    const ledger = service(undefined, { list: () => Promise.resolve([]), read: () => Promise.reject(new Error('no such thread')) })
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    const lost = posted.flatMap(({ method, args }) => (method === 'ledgerSessions' || method === 'ledgerView' ? [[method, (args[0] as LedgerQuestion).runs[0]!.facts.lost.length]] : []))
+    expect(lost).toEqual([
+      ['ledgerSessions', 0],
+      ['ledgerView', 2],
+    ])
+  })
+})
+
+describe('the same numbers as before the ticket', () => {
+  it('in every scope, while the Run grows, its files are cut shorter and replaced, and it ends', async () => {
+    const ledger = service()
+    const before = serviceBefore()
+    const check = async (step: string): Promise<number> => {
+      const now = await views(ledger)
+      // The old path read on from its last read, and the old path reading every file from its start.
+      expect(now, step).toEqual(await views(before))
+      expect(now, `${step}, from the start`).toEqual(await views(serviceBefore()))
+      return now[0]!.ledger.total.responses
+    }
+    const first = await check('at first')
+    expect(first).toBeGreaterThan(3)
+
+    await appendFile(transcript(S1), response(S1, 'msg_g1', '2026-03-03T09:55:00.000Z', {}, [agentCall('toolu_n1')]))
+    expect(await check('the Run answers')).toBe(first + 1)
+    await put(subagentFile(S1, 'n1'), response(S1, 'msg_n1', '2026-03-03T09:56:00.000Z', { isSidechain: true, agentId: 'n1' }))
+    await appendFile(transcript(S1), agentDone('toolu_n1', 'n1', '2026-03-03T09:57:00.000Z'))
+    expect(await check('a Subagent of it answers')).toBe(first + 2)
+    // Half a line counts once its line end is there, and once.
+    const line = response(S1, 'msg_n2', '2026-03-03T09:56:30.000Z', { isSidechain: true, agentId: 'n1' })
+    await appendFile(subagentFile(S1, 'n1'), line.slice(0, 60))
+    expect(await check('half a line')).toBe(first + 2)
+    await appendFile(subagentFile(S1, 'n1'), line.slice(60))
+    expect(await check('the whole line')).toBe(first + 3)
+
+    const whole = await readFile(transcript(S1), 'utf8')
+    const lines = whole.split('\n')
+    await writeFile(transcript(S1), lines.slice(0, Math.ceil(lines.length / 2)).join('\n') + '\n')
+    expect(await check('cut shorter')).toBeLessThan(first + 3)
+    await writeFile(`${transcript(S1)}.tmp`, whole + response(S1, 'msg_r1', '2026-03-03T09:59:00.000Z'))
+    await rename(`${transcript(S1)}.tmp`, transcript(S1))
+    expect(await check('replaced by another file')).toBe(first + 4)
+
+    const finished = [...STARTED, { at: '2026-03-03T10:00:00.000Z', kind: 'wave-finished', wave: 1, tickets: ['05'] }]
+    await journal([...finished, { at: '2026-03-04T14:00:00.000Z', kind: 'wave-started', wave: 2, tickets: ['06'], session: S5 }])
+    await check('another Wave, in another Session')
+    await journal([...finished, { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: { share: 0.1, waves: 1, counted: 1 } }])
+    live = false
+    expect(await check('the Run ended')).toBe(first + 4)
+    expect(await check('the ended Run, read again')).toBe(first + 4)
+
+    const input: ProjectTranscriptsInput = { root: LEDGER_ROOT, period: WEEK, now: new Date(NOW).toISOString(), canvas: [{ id: S5, title: 'Side quest', hidden: false }] }
+    const env = { WORFY_CLAUDE_HOME: claude }
+    const track = await readProjectTranscripts(input, { env, platform: 'linux', claude: (asked, platform) => index.port.workTrackTranscripts(asked, platform) })
+    expect(track.facts.length).toBeGreaterThan(3)
+    expect({ ...track, usage: [] }).toEqual({ ...(await readProjectTranscripts(input, { env, cache: new TranscriptCache(), platform: 'linux', lines: fileLines })), usage: [] })
+  })
+
+  it('for a live Run with a Wave that names no Session', async () => {
+    const text = '/worfy:epic-wave tickets 05 of epic shop'
+    await journal([STARTED[0]!, { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], text }])
+    const prompt = { type: 'user', sessionId: S1, cwd: LEDGER_ROOT, timestamp: '2026-03-03T09:00:01.000Z', isSidechain: false, message: { role: 'user', content: text } }
+    await appendFile(transcript(S1), `${JSON.stringify(prompt)}\n`)
+    const ledger = service()
+    const before = await views(ledger)
+    expect(before).toEqual(await views(serviceBefore()))
+    await appendFile(transcript(S1), response(S1, 'msg_new', '2026-03-03T09:58:00.000Z'))
+    const after = await views(ledger)
+    expect(after).toEqual(await views(serviceBefore()))
+    expect(after[0]!.ledger.total.responses).toBe(before[0]!.ledger.total.responses + 1)
+  })
+})
+
+describe('a worker that dies while a Run goes on', () => {
+  it('between two reads: the next one starts another, which counts every line once', async () => {
+    const ledger = service()
+    await views(ledger)
+    await workers[0]!.terminate()
+    await appendFile(transcript(S1), response(S1, 'msg_new', '2026-03-03T09:58:00.000Z'))
+    expect(await views(ledger)).toEqual(await views(serviceBefore()))
+    expect(workers).toHaveLength(2)
+  })
+
+  it('in the middle of a read: that read fails or answers, and the next one counts every line once', async () => {
+    const ledger = service()
+    await ledger.read(PROJECT, SCOPES[0]!)
+    let failed = 0
+    for (let round = 0; round < 6; round++) {
+      await appendFile(transcript(S1), response(S1, `msg_d${round}`, `2026-03-03T09:5${round}:30.000Z`))
+      const at = posted.length
+      const reading = ledger.read(PROJECT, SCOPES[round % SCOPES.length]!).then(
+        () => false,
+        () => true,
+      )
+      while (posted.length === at) await turn()
+      for (let each = 0; each < round; each++) await turn()
+      await workers.at(-1)!.terminate()
+      if (await reading) failed++
+      expect(await views(ledger), `round ${round}`).toEqual(await views(serviceBefore()))
+    }
+    expect(failed).toBeGreaterThan(0)
+  })
+})
+
+/** The Run as a question names it, of the read of the ledger numbered `version`. */
+const source = (version: number, live = true): RunSource => ({
+  file: 'journal-of-the-run',
+  version,
+  live,
+  run: { epic: 'shop', root: LEDGER_ROOT, startedAt: '2026-03-03T09:00:00.000Z', stoppedAt: live ? null : '2026-03-03T10:00:00.000Z', waves: [{ number: 1, startedAt: '2026-03-03T09:00:00.000Z', finishedAt: null, tickets: ['shop/05'], session: S1 }] },
+})
+/** The index with a watch that tells only what the test says. */
+function toldIndex(): { files: TranscriptIndex; tell: (path: string | null) => void } {
+  let tell: (path: string | null) => void = () => undefined
+  const files = new TranscriptIndex({ home: claude, watch: (_root, changed) => ((tell = changed), { close: () => undefined }) })
+  return { files, tell: (path) => tell(path) }
+}
+
+describe('the reads of a Run where the index runs', () => {
+  it('open a transcript of a live Run again only when the file system told of a change, and read its new lines once', async () => {
+    const { files, tell } = toldIndex()
+    const read: string[] = []
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: claude }, fs: indexedAgentFs(files), tail: (file, cursor, options) => (read.push(file), readNewLines(file, cursor, options)) })
+    const ids = async (version: number) => (await reads.read(source(version), 'linux')).usage.map((record) => record.id)
+    const first = await ids(1)
+    expect(new Set(read)).toEqual(new Set([transcript(S1), subagentFile(S1, 'u1')]))
+    read.length = 0
+    expect(await ids(2)).toEqual(first)
+    expect(read).toEqual([])
+    // Not told yet: nothing is opened, and nothing is lost either.
+    await appendFile(transcript(S1), response(S1, 'msg_new', '2026-03-03T09:58:00.000Z'))
+    expect(await ids(3)).toEqual(first)
+    expect(read).toEqual([])
+    tell(transcript(S1))
+    expect(await ids(4)).toEqual([...first, 'msg_new'])
+    expect(read).toEqual([transcript(S1)])
+    expect(await ids(5)).toEqual([...first, 'msg_new'])
+    expect(read).toEqual([transcript(S1)])
+    // An event that was lost: a sweep takes the stamps anew, and only the changed file is opened.
+    read.length = 0
+    await appendFile(subagentFile(S1, 'u1'), response(S1, 'msg_swept', '2026-03-03T09:59:00.000Z', { isSidechain: true, agentId: 'u1' }))
+    files.invalidate()
+    expect(await ids(6)).toEqual([...first, 'msg_new', 'msg_swept'])
+    expect(read).toEqual([subagentFile(S1, 'u1')])
+    files.close()
+  })
+
+  it('read a transcript over 1 MB to its end, chunk after chunk, at one stamp', async () => {
+    const { files, tell } = toldIndex()
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: claude }, fs: indexedAgentFs(files) })
+    const before = (await reads.read(source(1), 'linux')).usage.length
+    const big = 3
+    for (let n = 0; n < big; n++) await appendFile(transcript(S1), response(S1, `msg_big${n}`, `2026-03-03T09:5${n}:00.000Z`, {}, [{ type: 'text', text: 'x'.repeat(700_000) }]))
+    tell(transcript(S1))
+    expect((await reads.read(source(2), 'linux')).usage).toHaveLength(before + big)
+    files.close()
+  })
+
+  it('keep an answer by its version, one pass for the questions of one read, and let go of a Run that is over', async () => {
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: claude } })
+    const one = reads.read(source(1), 'linux')
+    expect(reads.read(source(1), 'linux')).toBe(one)
+    const two = reads.read(source(2), 'linux')
+    expect(two).not.toBe(one)
+    expect(reads.tailed).toBe(1)
+    reads.over(['journal-of-the-run'])
+    expect(reads.tailed).toBe(0)
+    const ended = reads.read(source(3, false), 'linux')
+    expect(reads.read(source(3, false), 'linux')).toBe(ended)
+    expect((await ended).usage).toEqual((await two).usage)
+    expect(reads.tailed).toBe(0)
+    // Told again that it is over: what was read of it since stays.
+    reads.over(['journal-of-the-run'])
+    expect(reads.read(source(3, false), 'linux')).toBe(ended)
+  })
+
+  it('give a read that began earlier the answer of a later one: two reads at once make one pass each, and an ended Run is not tailed again', async () => {
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: claude } })
+    // Two reads of the ledger, each asking readRun, then its Sessions and its view.
+    const one = reads.read(source(1), 'linux')
+    const two = reads.read(source(2), 'linux')
+    expect(reads.read(source(1), 'linux')).toBe(two)
+    expect(reads.read(source(2), 'linux')).toBe(two)
+    expect(one).not.toBe(two)
+    const ended = reads.read(source(3, false), 'linux')
+    expect(reads.read(source(2), 'linux')).toBe(ended)
+    expect(reads.tailed).toBe(0)
+    // Going on again: a read of its own.
+    expect(reads.read(source(4), 'linux')).not.toBe(ended)
+  })
+
+  it('take one file of a tail by one read at a time: two scopes asked at once count each line once', async () => {
+    let at = 0
+    let most = 0
+    const reads = new RunReads({
+      env: { WORFY_CLAUDE_HOME: claude },
+      tail: async (file, cursor, options) => {
+        if (file !== transcript(S1)) return readNewLines(file, cursor, options)
+        most = Math.max(most, ++at)
+        try {
+          return await readNewLines(file, cursor, options)
+        } finally {
+          at--
+        }
+      },
+    })
+    const alone = (await new RunReads({ env: { WORFY_CLAUDE_HOME: claude } }).read(source(1), 'linux')) as unknown
+    expect(await Promise.all([reads.read(source(1), 'linux'), reads.read(source(2), 'linux')])).toEqual([alone, alone])
+    expect(most).toBe(1)
+    await appendFile(transcript(S1), response(S1, 'msg_new', '2026-03-03T09:58:00.000Z'))
+    const [first, second] = await Promise.all([reads.read(source(3), 'linux'), reads.read(source(4), 'linux')])
+    expect(second).toEqual(first)
+    expect(second).toEqual(await new RunReads({ env: { WORFY_CLAUDE_HOME: claude } }).read(source(1), 'linux'))
+  })
+})
+
+describe('the questions of a Run through the port', () => {
+  /** The question of the Run's ledger as the service posts it, its Run named `of`, and with no limits: no other transcript is read for it. */
+  async function asked(of: RunSource): Promise<LedgerQuestion> {
+    await service().read(PROJECT, { kind: 'run', run: RUN })
+    const question = posted.find((message) => message.method === 'ledgerView')!.args[0] as LedgerQuestion
+    return { ...question, limits: null, bindings: [], over: [], runs: question.runs.map((run) => ({ ...run, source: of })) }
+  }
+  const transcripts = (): string[] => opened.filter((path) => path.startsWith(projects() + sep) && path.endsWith('.jsonl'))
+
+  it('readRun reads it and the ledger takes that answer; a read with no change opens no transcript; over lets the tail go', async () => {
+    const { files } = toldIndex()
+    const port = inThread(files)
+    opened.length = 0
+    await port.readRun(source(1), 'linux')
+    expect(transcripts()).toContain(transcript(S1))
+    const question = await asked(source(1))
+    opened.length = 0
+    const first = await port.ledgerView(question)
+    expect(first.ledger.total.responses).toBeGreaterThan(0)
+    expect(transcripts()).toEqual([])
+    // Another read of the ledger: the cursors are kept, and no event told of a change.
+    await port.readRun(source(2), 'linux')
+    expect(transcripts()).toEqual([])
+    // A read of a period the Run is not in tells that it is over: its next read, if it ever goes on again, starts over.
+    await port.ledgerView({ ...question, scope: { kind: 'period', period: WEEK }, runs: [], over: ['journal-of-the-run'] })
+    opened.length = 0
+    await port.readRun(source(3), 'linux')
+    expect(transcripts()).toContain(transcript(S1))
+    files.close()
+  })
+})

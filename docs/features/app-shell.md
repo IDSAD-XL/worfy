@@ -151,7 +151,8 @@ and waits come in one answer from main, `projectPulse.get`, and one event, `proj
 for every window. It lists the folder of live Sessions in the Claude home every second while a window is subscribed, and
 reads it again when it changed. A process that died without removing its file changes no file, so while a Session is
 live each poll also asks the system whether its process still runs, which starts no other process. The whole folder,
-with the start-time check that tells a reused process number apart, is read again once a minute. A Session of a
+with the start-time check that tells a reused process number apart, is read again once a minute. The start time it
+compares may have been read up to 30 seconds before, so a reused number is told within about 90 seconds. A Session of a
 Project inside the open one is listed and counted once, under its own Project. A Linked machine gets no Project that
 is kept on this Machine only. It takes the pull requests from the PR inbox as last read, so it makes no GitHub call of its own. It
 takes the waits from the Stages it already computes for the windows. A window subscribes once and stays subscribed until
@@ -664,6 +665,7 @@ they stay above the window.
 | App | Shortcuts | The list of the Keyboard shortcuts window |
 | App | Machines | The switches of the link and the access level of each Linked machine: see [Link](link.md) |
 | Agents | Assistant | The Assistant on this Machine: its switch, work hours, checks of sources and notifications, its duties, usage and limits, and the rules it remembers: see [Assistant](assistant.md) |
+| Agents | Claude memory | What Claude Code remembers for each repository of the active Project: see [Claude memory](claude-memory.md) |
 | Agents | Terminal AI | The switches and models of Terminal AI: see [Terminal](terminal.md) |
 | Agents | Vendors | One row per Vendor this build runs, with its account or a sign-in: see [Vendors](vendors.md) |
 | Agents | Sessions | The autocompact window of Sessions |
@@ -671,6 +673,7 @@ they stay above the window.
 | Workflow | Plan | The plan Claude Code is signed in with, and for Pro a preset with an Apply button |
 | Workflow | Pipeline | The Pipeline of the active Project: see [Workflow](workflow.md) |
 | Workflow | Pull requests | The notifications and the morning digest of the PR inbox, both on by default: see [Notifications](notifications.md#the-morning-digest) |
+| Workflow | Schedules | The thresholds of the Limits a scheduled run starts under, of every Schedule that has none of its own |
 | Workspace | Canvas | The automatic archive of finished Sessions |
 | Workspace | Browser | When a Live Browser goes to sleep |
 | Workspace | Integrations | Every Integration of the Machine, its status and the Projects that use it, with Sign in, Sign out, Remove and Clean up: see [Integrations](integrations.md#settings--integrations) |
@@ -699,6 +702,8 @@ setting stays as it was. Most sections word it "Not saved: …".
 | Start window to | 00:00–23:00 by whole hours | 07:00 |
 | Daily budget of the Limits | on, off | off |
 | Reserve for your own work | 0, 5, 10, 15, 20, 25, 30, 40, 50 % of the week | 15 % |
+| 5-hour window threshold | 50–100 % by 5 % | 80 % |
+| Weekly threshold | Off, 50–100 % by 5 % | Off |
 
 - **Interface scale.** The whole window zooms: text, Canvas, Terminal, Cards. While the thumb is dragged, only the value next
   to the slider changes. The scale applies when the thumb is let go or a key makes a step. View ▸ Bigger, Smaller and Actual
@@ -724,8 +729,12 @@ setting stays as it was. Most sections word it "Not saved: …".
   go across midnight. Its two hours are disabled unless the default run mode is Start window, and an hour equal to the other
   edge is not saved. The reserve is disabled while the budget is off, unless the default run mode is Budget-aware.
 - **Plan.** Max and plans worfy does not know get no offer. Nothing is written without the click on Apply.
-- A value set by hand outside the offered list, within the bounds, shows as it is. This holds for the Browser values and the
-  reserve.
+- **Schedules.** A scheduled run may not start while a window is used at its threshold or above it. A window the Vendor
+  refuses holds the run whatever the thresholds, and unknown Limits hold none. The weekly threshold is for the 7-day window
+  of Claude and for the windows of Codex of a day and longer; a schedule can have thresholds of its own in place of both. No
+  run starts by a schedule in this version yet.
+- A value set by hand outside the offered list, within the bounds, shows as it is. This holds for the Browser values, the
+  reserve and the thresholds of Schedules.
 
 The sidebar has three more settings of the same kind and no row in this window: whether the «Older» Epics of a Project are
 folded, whether the sidebar is shown (separately for the normal view and focus mode), and its width (dragged at its right
@@ -750,10 +759,10 @@ settings are applied in worfy on the Machine of the Project.
 - **What is read is forgiving, what is written is strict.** No file gives the defaults. A file that cannot be parsed, or has
   a field of the wrong type, is set aside as `app-settings.json.unreadable-<time>` and the defaults apply. A missing field takes
   its default, an unknown one is dropped, and a scale or an autocompact window out of range is brought into range. An archive
-  threshold this version does not know, or a Browser or Autopilot value outside its bounds, reads as not chosen, and the rest
-  of the file stays.
-- **A choice outlives the defaults.** `sessionArchive`, `browserSleep` and `autopilotBudget` keep only the fields the person
-  chose, so a later change of a default does not touch them. An autocompact window not chosen gives way to `autoCompactWindow`
+  threshold this version does not know, or a Browser, Autopilot or Schedules value outside its bounds, reads as not chosen, and
+  the rest of the file stays.
+- **A choice outlives the defaults.** `sessionArchive`, `browserSleep`, `autopilotBudget` and `scheduleLimits` keep only the
+  fields the person chose, so a later change of a default does not touch them. An autocompact window not chosen gives way to `autoCompactWindow`
   in `~/.claude/settings.json`: then worfy passes nothing. Otherwise worfy passes its own default.
 - **Each window keeps the newest state.** Main owns the settings, and a change that changes nothing writes nothing. Each other
   change raises `revision` and goes to every window as `appSettings.changed`. A renderer keeps the state with the highest

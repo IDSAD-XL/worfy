@@ -27,7 +27,7 @@ import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { useOrchestratorViews } from '../canvas/nodes/orchestrator-view'
 import { invoke } from '../ipc'
 import { useSessionNodeViews } from './node-sessions'
-import { ensureAgentEvents, useSessionLogs } from './store'
+import { useResultAt, useSessionLog } from './store'
 
 /** What the ledger gives a Session's lines; null while it has not answered or could not. */
 export type CacheFacts = LedgerCacheView | null
@@ -207,12 +207,11 @@ function readFacts(projectId: string, session: string, resultAt: number | null):
  * the earlier answer serves until the new one comes.
  */
 export function useCacheFacts(sessionProject: string | null, sessionId: string | null): CacheFacts {
-  useEffect(ensureAgentEvents, [])
   // A Session of another Vendor has no line, so the ledger is never asked for it.
   const { vendor } = useSessionProject(sessionId)
   const projectId = vendor === 'claude' ? sessionProject : null
   const [found, setFound] = useState<{ key: string; facts: CacheFacts } | null>(null)
-  const resultAt = useSessionLogs((store) => (sessionId === null ? null : (store.logs[sessionId]?.resultAt ?? null)))
+  const resultAt = useResultAt(sessionId)
   const key = projectId === null || sessionId === null ? null : `${projectId}\0${sessionId}`
   useEffect(() => {
     if (projectId === null || sessionId === null) return
@@ -229,10 +228,9 @@ export function useCacheFacts(sessionProject: string | null, sessionId: string |
 
 /** What the window knows of the Session's cache: its events (cache-lines' header) and the ledger's `facts`. */
 export function useCacheState(sessionId: string | null, facts: CacheFacts): CacheState {
-  useEffect(ensureAgentEvents, [])
   const { vendor } = useSessionProject(sessionId)
-  const log = useSessionLogs((store) => (sessionId === null ? undefined : store.logs[sessionId]))
-  const events = log?.events ?? []
+  const log = useSessionLog(sessionId)
+  const { events } = log
   let resultAt: number | null = null
   let initModel: string | null = null
   for (let index = events.length - 1; index >= 0 && (resultAt === null || initModel === null); index--) {
@@ -240,17 +238,17 @@ export function useCacheState(sessionId: string | null, facts: CacheFacts): Cach
     if (event?.type === 'result' && resultAt === null) resultAt = event.at ?? null
     if (event?.type === 'init' && initModel === null) initModel = event.model
   }
-  const hook = log?.cache ?? null
+  const hook = log.cache ?? null
   const last = facts?.last ?? null
   const lastAt = Math.max(resultAt ?? -Infinity, last?.at ?? -Infinity, hook?.source === 'resume' && hook.sinceLastResponseMs !== null && hook.at !== undefined ? hook.at - hook.sinceLastResponseMs : -Infinity)
   // A hook since the last response knows the context the next request sends better than the meter's last reading.
-  const context = hook?.contextTokens ?? log?.context?.totalTokens ?? last?.context ?? null
+  const context = hook?.contextTokens ?? log.context?.totalTokens ?? last?.context ?? null
   return {
     context,
-    model: (hook?.source === 'model-switch' ? hook.model : null) ?? initModel ?? last?.model ?? log?.settings?.model ?? null,
+    model: (hook?.source === 'model-switch' ? hook.model : null) ?? initModel ?? last?.model ?? log.settings?.model ?? null,
     lastAt: Number.isFinite(lastAt) ? lastAt : null,
     // The lifetime a hook named outlives the response after it (the store's cacheLifetime); unknown stays unknown.
-    lifetime: hook?.lifetime ?? log?.cacheLifetime ?? last?.lifetime ?? null,
+    lifetime: hook?.lifetime ?? log.cacheLifetime ?? last?.lifetime ?? null,
     claude: vendor === 'claude',
     switched: hook?.source === 'model-switch',
     expiredOnResume: hook?.source === 'resume' && hook.warm === false,
