@@ -434,8 +434,9 @@ Adding a listed Project the Harness knows selects it and says `<name> is already
 - "Edit profile…" in "Project settings…" opens the Project's Profile in a form over the dialog. It has the fields of the
   Review step of "Add project" and those that step does not show: the title, the commands, the ticket path, spec, files
   section, done section and branch, the finish, `parallel`, the review and ticket lenses, the MCP servers, the skills
-  allowed, the GitHub account, the ADR folder, its status label, the feature pages, the glossary and the state file, the
-  three languages, the attribution and the four worktree fields. The name, `mode` and the Workflow folder show as text: the
+  allowed, the model and effort of each Harness agent role (implementer, reviewer, scout and verifier; "default" is no
+  value in the Profile, so the role has the one of its agent file), the GitHub account, the ADR folder, its status label,
+  the feature pages, the glossary and the state file, the three languages, the attribution and the four worktree fields. The name, `mode` and the Workflow folder show as text: the
   mode and the folder are "Changed by moving the workflow files", and the move button sits under them ("Moving between
   the modes" above). The Gate registry entries and `rules.md` are not in the
   form. Every edit goes to the Harness, which checks it by the rules of the draft schema
