@@ -23,7 +23,7 @@ import type { ProjectsState } from '../../src/shared/ipc/projects'
 import type { EvidenceItem } from '../../src/shared/workflow/types'
 import { ms } from '../time-scale'
 import { VIEW_BUTTON_IDS } from '../../src/shared/layout/view-buttons'
-// The registry's six buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
+// The registry's seven buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
 const ALL_IN_HEADER = { header: [...VIEW_BUTTON_IDS], rail: [], footer: [] }
 
 const DEMO = 'demo-0000000d'

@@ -9,7 +9,7 @@ vi.mock('../../src/renderer/flight-recorder/open', () => ({ openRunHistory }))
 
 import { ToolbarView, type ShellView } from '../../src/renderer/shell/Toolbar'
 import { VIEW_BUTTON_IDS } from '../../src/shared/layout/view-buttons'
-// The registry's six buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
+// The registry's seven buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
 const ALL_IN_HEADER = { header: [...VIEW_BUTTON_IDS], rail: [], footer: [] }
 
 const PROJECT = { id: 'auberge-00000001', name: 'auberge', branch: 'main' }
@@ -27,7 +27,7 @@ afterEach(() => {
 describe('the Runs tab', () => {
   it('is the fourth tab, after Canvas, Session and Pipeline', () => {
     const tabs = renderToolbar({ project: PROJECT })
-    expect(tabs.getAllByRole('button').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Canvas', 'Session', 'Pipeline', 'Runs', 'Pull requests', 'Acceptance'])
+    expect(tabs.getAllByRole('button').map((tab) => tab.getAttribute('aria-label'))).toEqual(['Canvas', 'Session', 'Pipeline', 'Runs', 'Pull requests', 'Acceptance', 'Schedules'])
   })
 
   it('opens the Run history of the active Project, and does not switch the view itself', () => {

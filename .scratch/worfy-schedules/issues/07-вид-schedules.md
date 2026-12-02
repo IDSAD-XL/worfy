@@ -1,7 +1,8 @@
 # 07: Вид Schedules — View button, список, карточка, история
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T20:58Z
+Branch: worfy-schedules/07
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реализации» («Вид Schedules»); решения владельца Q9, Q19, Q20
 grilling-а; разбор critic-а, возражение 2 (Run now — в Ticket-е 08); «Волны», Wave 3
