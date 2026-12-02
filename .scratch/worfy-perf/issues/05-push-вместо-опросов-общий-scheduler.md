@@ -109,24 +109,29 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · 35287f0ab
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · e1bea08d7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · 277149f0f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · cabca5fee
 - [ ] Unit test: страховочный тик находит изменение, событие которого пропущено, не чаще раза в 30 s на ключ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · 35287f0ab
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · e1bea08d7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · 277149f0f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · cabca5fee
 - [ ] В renderer нет опроса по таймеру на каждую Session для `claudeHome.subagents`, `bindings.signals`,
       `claudeHome.live` и `checks.get`; unit test-ы подписчиков.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · 35287f0ab
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · e1bea08d7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · 277149f0f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · cabca5fee
 - [ ] Unit test: список агентов Product Session держит одно чтение в полёте на агента и не читает окно, если файл не
       вырос; закрытый список отменяет чтение.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 35287f0ab
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · e1bea08d7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 277149f0f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · cabca5fee
 - [ ] Изменение файла агента видно в renderer не позже чем через 1 s; test на test-часах.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · 35287f0ab
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · e1bea08d7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · 277149f0f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · cabca5fee
 - [ ] Общий сценарий budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms; e2e кадров — кадр
       ≤ 16 ms (пороги CI — по «Итог» Ticket-ов 01 и 02); числа до и после — в «Итог».
 - [ ] (вручную) Сделай: в Stable worfy открой большой Project, запусти Session с тремя Subagent-ами и смотри на Canvas
@@ -187,7 +192,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
 - **Budget после Ticket-а 10** (rebase на 7607fb479, `test/perf/known/05-all-at-once.ts` удалён — пункт 8 «Что строить»; папки
   `test/perf/known/` больше нет). `pnpm test:perf -t all-at-once`, один запуск, Mac, load 3,6–4,9: **3,7 / 18,3**, exit 0. Весь
   `pnpm test:perf`, один запуск, load 4,9–6,3: exit 0, 30 passed; all-at-once **2,6 / 5,7**, остальные сценарии p99 ≤ 2,8, самый
-  длинный блок — tickets-and-stages 19,7. Было на main до Ticket-а 10: 38–45 / 183–185. Разницу дал в основном Ticket 10.
+  длинный блок — tickets-and-stages 19,7. Было на main до Ticket-а 10: 38–45 / 183–185. Разницу, вероятно, дал Ticket 10: сценарий
+  scheduler не зовёт. Rebase без конфликтов; на cabca5fee: gate fast — exit 0, `[gate] green (fast)` (load 9–17), 130 файлов
+  затронутых модулей — exit 0 (3192 passed, 4 skipped; load 10).
   Linux — по CI этого head (файла `known/` нет, сценарий идёт у самого budget-а). Пункт 6 «Готово, когда» на Mac выполнен в части
   budget-а; кадры — см. ниже.
 - **Чей блок оставался до Ticket-а 10:** Flight Recorder. Измерено: временная копия сценария без него — 2,8 / 21,9 и 2,3 / 10,2;
