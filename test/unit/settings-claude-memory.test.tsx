@@ -21,6 +21,7 @@ const entry = (over: Partial<ClaudeMemoryEntryView>): ClaudeMemoryEntryView => (
   modified: null,
   mtimeMs: Date.UTC(2026, 10, 30, 10, 0),
   size: 22,
+  locked: null,
   inIndex: true,
   text: '---\nname: a\n---\nBody\n',
   truncated: false,
@@ -34,6 +35,7 @@ const app = (over: Partial<ClaudeMemoryRepoView> = {}): ClaudeMemoryRepoView => 
   root: '/repos/shop/app',
   dir: '/home/.claude/projects/-repos-shop-app/memory',
   source: 'default',
+  readOnly: null,
   exists: true,
   index: index(3, 120),
   entries: [
@@ -49,6 +51,7 @@ const api = (over: Partial<ClaudeMemoryRepoView> = {}): ClaudeMemoryRepoView => 
   root: '/repos/shop/api',
   dir: '/home/.claude/projects/-repos-shop-api/memory',
   source: 'default',
+  readOnly: null,
   exists: true,
   index: index(1, 30),
   entries: [entry({ file: 'deploy.md', name: 'deploy', description: 'Deploys go through the queue', type: 'project', text: '---\nname: deploy\n---\nNever deploy on Friday.\n' })],

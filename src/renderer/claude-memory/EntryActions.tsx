@@ -1,30 +1,41 @@
 // Editing and deleting one entry of Claude memory (worfy-memory ticket 05; spec stories 6 and 7), shown by
-// ClaudeMemoryPanel.tsx under the entry. Both name the file as it was shown, its modification time and size; main refuses
-// a file that differs as changed and touches nothing (src/main/claude-home/memory-write.ts). The section then offers to
-// read it again, the edited text stays, and only a second button, under the text now on disk, saves over it.
+// ClaudeMemoryPanel.tsx under the entry. Both name the folder and the file as they were shown, with the file's
+// modification time and size; main refuses what differs as changed and touches nothing
+// (src/main/claude-home/memory-write.ts). The section then offers Reload, the edited text stays, and only a second
+// button, under the text now on disk, saves over it. A delete shows first what would go: the file's full path and the
+// lines of MEMORY.md, as main answers them.
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import type { ClaudeMemoryEntryView } from '../../shared/ipc/claude-memory'
+import type { ClaudeMemoryEntryView, ClaudeMemoryRepoView } from '../../shared/ipc/claude-memory'
 import { invoke, readableReason } from '../ipc'
 import { Button } from '../theme/Button'
-import { draftKey, sameStamp, setMemoryDraft, type MemoryDraft, type Stamp } from './drafts'
+import { draftKey, memoryWritten, sameStamp, setMemoryDraft, settleMemoryDraft, type MemoryDraft, type Stamp } from './drafts'
+import { lockOf } from './locks'
 
 interface EntryProps {
   entry: ClaudeMemoryEntryView
   projectId: string
-  /** The repository's checkout. */
-  root: string
+  repo: ClaudeMemoryRepoView
   /** Reads the memory of the Project again. */
   readAgain: () => void
 }
 
 const stampOf = ({ mtimeMs, size }: ClaudeMemoryEntryView): Stamp => ({ mtimeMs, size })
 
+const requestOf = ({ entry, projectId, repo }: EntryProps) => ({ projectId, root: repo.root, dir: repo.dir, file: entry.file, expected: stampOf(entry) })
+
+const lines = (count: number): string => (count === 1 ? '1 line' : `${count} lines`)
+const mentionsLeft = (count: number): string => (count === 1 ? '1 mention left' : `${count} mentions left`)
+
+const trashName = (): string => (navigator.userAgent.includes('Windows') ? 'Recycle Bin' : 'Trash')
+
 /** The text of an entry being edited, with Save and Cancel. */
-export function EntryEditor({ entry, projectId, root, readAgain, draft }: EntryProps & { draft: MemoryDraft }): ReactElement {
+export function EntryEditor(props: EntryProps & { draft: MemoryDraft }): ReactElement {
+  const { entry, projectId, repo, readAgain, draft } = props
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<string>()
-  const key = draftKey(projectId, root, entry.file)
+  const key = draftKey(projectId, repo.root, entry.file)
   const shown = stampOf(entry)
+  const lock = lockOf(repo, entry)
   // The list was read again and shows another file than the edit began from: the text on disk stands next to the draft.
   const moved = !sameStamp(draft.base, shown)
   const refused = sameStamp(draft.refused, shown)
@@ -35,14 +46,16 @@ export function EntryEditor({ entry, projectId, root, readAgain, draft }: EntryP
     if (begun) field.current?.focus()
   }, [begun])
   const save = async (): Promise<void> => {
+    const sent = draft.text
     setSaving(true)
     setProblem(undefined)
-    const result = await invoke('claudeMemory.save', { projectId, root, file: entry.file, expected: shown, text: draft.text })
+    const result = await invoke('claudeMemory.save', { ...requestOf(props), text: sent })
     setSaving(false)
     if (!result.ok) return setProblem(readableReason(result.error))
-    if (result.value.outcome === 'changed') return setMemoryDraft(key, { ...draft, refused: shown })
-    setMemoryDraft(key, null)
-    readAgain()
+    // The section may have been closed and opened again meanwhile, and the draft gone on: only the text sent is settled.
+    if (result.value.outcome === 'changed') return settleMemoryDraft(key, sent, (current) => ({ ...current, refused: shown }))
+    settleMemoryDraft(key, sent, () => null)
+    memoryWritten()
   }
   return (
     <div className="w-cmem__edit" data-testid="claude-memory-edit">
@@ -84,14 +97,14 @@ export function EntryEditor({ entry, projectId, root, readAgain, draft }: EntryP
               readAgain()
             }}
           >
-            Read again
+            Reload
           </Button>
         ) : moved ? (
-          <Button key="over" variant="danger" disabled={saving} onClick={() => void save()}>
+          <Button key="over" variant="danger" disabled={saving} aria-disabled={lock !== undefined} title={lock} onClick={() => void save()}>
             Save over it
           </Button>
         ) : (
-          <Button key="save" variant="primary" disabled={saving || draft.text === entry.text} onClick={() => void save()}>
+          <Button key="save" variant="primary" disabled={saving || draft.text === entry.text} aria-disabled={lock !== undefined} title={lock} onClick={() => void save()}>
             Save
           </Button>
         )}
@@ -109,50 +122,83 @@ export interface DeleteNotice {
   alert: boolean
 }
 
+/** What main said a delete would do, for the file as shown then. */
+interface Asked {
+  request: ReturnType<typeof requestOf>
+  path: string
+  lines: string[]
+  mentions: number
+  index: Stamp | null
+}
+
+const CHANGED = 'Not deleted: the entry or MEMORY.md changed on disk, or is gone.'
+
 /** Edit and Delete of an entry shown whole; Delete asks first. */
-export function EntryActions({ entry, projectId, root, readAgain, onNotice }: EntryProps & { onNotice: (notice: DeleteNotice | null) => void }): ReactElement {
-  const [asked, setAsked] = useState<Stamp | null>(null)
-  const [deleting, setDeleting] = useState(false)
+export function EntryActions(props: EntryProps & { onNotice: (notice: DeleteNotice | null) => void }): ReactElement {
+  const { entry, projectId, repo, readAgain, onNotice } = props
+  const [asked, setAsked] = useState<Asked | null>(null)
+  const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ text: string; again: boolean }>()
   const shown = stampOf(entry)
-  const remove = async (): Promise<void> => {
-    setDeleting(true)
+  const lock = lockOf(repo, entry)
+  const noEdit = lock ?? (entry.truncated ? 'The file is over 256 KB and is shown in part: edit it in an editor' : undefined)
+  const ask = async (): Promise<void> => {
+    setBusy(true)
     setProblem(undefined)
+    setAsked(null)
+    const request = requestOf(props)
+    const result = await invoke('claudeMemory.deletePreview', request)
+    setBusy(false)
+    if (!result.ok) return setProblem({ text: `Not deleted: ${readableReason(result.error)}`, again: false })
+    if (result.value.outcome === 'changed') return setProblem({ text: CHANGED, again: true })
+    const { path, lines: going, mentions, index } = result.value
+    setAsked({ request, path, lines: going, mentions, index })
+  }
+  const remove = async (plan: Asked): Promise<void> => {
+    setBusy(true)
     onNotice(null)
-    const result = await invoke('claudeMemory.delete', { projectId, root, file: entry.file, expected: shown })
-    setDeleting(false)
+    const result = await invoke('claudeMemory.delete', { ...plan.request, lines: plan.lines, index: plan.index })
+    setBusy(false)
     setAsked(null)
     if (!result.ok) return setProblem({ text: `Not deleted: ${readableReason(result.error)}`, again: false })
     const { value } = result
-    if (value.outcome === 'changed') return setProblem({ text: 'Not deleted: the file changed on disk, or is gone.', again: true })
-    if (value.outcome === 'index-changed') return setProblem({ text: 'Not deleted: MEMORY.md changed at that moment. Nothing was touched, try again.', again: false })
-    if (value.outcome === 'kept') onNotice({ text: `${entry.file} is no longer in MEMORY.md, but the file was not deleted: ${value.reason}. Delete it once more.`, alert: true })
-    else if (value.mentions > 0) onNotice({ text: `${entry.file} is deleted. MEMORY.md still links it on ${value.mentions === 1 ? '1 line' : `${value.mentions} lines`} of other entries.`, alert: false })
-    else onNotice({ text: `${entry.file} is deleted, and MEMORY.md does not list it.`, alert: false })
-    readAgain()
+    if (value.outcome === 'changed') return setProblem({ text: CHANGED, again: true })
+    const gone = value.removed === 0 ? 'no line was removed' : `${lines(value.removed)} removed`
+    if (value.outcome === 'kept') onNotice({ text: `${entry.file} was not moved to the ${trashName()}: ${value.reason}. MEMORY.md: ${gone}. Delete it once more.`, alert: true })
+    else onNotice({ text: `${entry.file} is in the ${trashName()}. MEMORY.md: ${gone}, ${mentionsLeft(value.mentions)}.`, alert: false })
+    memoryWritten()
   }
   return (
     <>
       <div className="w-cmem__actions">
         <Button
-          disabled={entry.truncated}
-          title={entry.truncated ? 'The file is over 256 KB and is shown in part: edit it in an editor' : undefined}
-          onClick={() => setMemoryDraft(draftKey(projectId, root, entry.file), { root, file: entry.file, text: entry.text, base: shown, refused: null })}
+          aria-disabled={noEdit !== undefined}
+          title={noEdit}
+          onClick={() => setMemoryDraft(draftKey(projectId, repo.root, entry.file), { root: repo.root, file: entry.file, text: entry.text, base: shown, refused: null })}
         >
           Edit
         </Button>
-        <Button variant="danger" quiet disabled={deleting} onClick={() => setAsked(shown)}>
+        <Button variant="danger" quiet disabled={busy} aria-disabled={lock !== undefined} title={lock} onClick={() => void ask()}>
           Delete
         </Button>
       </div>
-      {sameStamp(asked, shown) ? (
+      {asked !== null && asked.request.dir === repo.dir && sameStamp(asked.request.expected, shown) ? (
         <div className="w-cmem__warning" role="group" aria-label={`Delete ${entry.file}`} data-testid="claude-memory-confirm">
-          Delete {entry.file} and its line of MEMORY.md? The file does not go to the Trash.
+          <p className="w-cmem__ask">
+            Move to the {trashName()}: <span data-testid="claude-memory-confirm-path">{asked.path}</span>
+          </p>
+          <p className="w-cmem__ask">{asked.lines.length === 0 ? 'No line of MEMORY.md is removed.' : `${lines(asked.lines.length)} of MEMORY.md removed:`}</p>
+          {asked.lines.length === 0 ? null : (
+            <pre className="w-cmem__disk" data-testid="claude-memory-confirm-lines">
+              {asked.lines.join('\n')}
+            </pre>
+          )}
+          {asked.mentions === 0 ? null : <p className="w-cmem__ask">{`Other lines of MEMORY.md that mention it, left as they are: ${asked.mentions}.`}</p>}
           <div className="w-cmem__actions">
-            <Button variant="danger" disabled={deleting} onClick={() => void remove()}>
+            <Button variant="danger" disabled={busy} onClick={() => void remove(asked)}>
               Delete the entry
             </Button>
-            <Button disabled={deleting} onClick={() => setAsked(null)}>
+            <Button disabled={busy} onClick={() => setAsked(null)}>
               Keep
             </Button>
           </div>
@@ -170,7 +216,7 @@ export function EntryActions({ entry, projectId, root, readAgain, onNotice }: En
                 readAgain()
               }}
             >
-              Read again
+              Reload
             </Button>
           ) : null}
         </div>

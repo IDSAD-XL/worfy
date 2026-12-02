@@ -15,7 +15,6 @@ import {
   MEMORY_READ_CAP,
   parseMemoryEntry,
   readClaudeMemory,
-  readMemoryFile,
 } from '../../src/main/claude-home/memory'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import type { KeyDisk } from '../../src/main/vendors/claude/project-mcp'
@@ -282,7 +281,7 @@ describe('reading the memory of a Project’s repositories', () => {
   it('answers a repository without a memory folder with no index and no entries', async () => {
     const root = await repo(join(fixture, 'fresh'))
     const [read] = await readClaudeMemory([root], { env: {}, home })
-    expect(read).toEqual({ root, dir: join(home, '.claude', 'projects', projectDirName(root), 'memory'), source: 'default', exists: false, index: null, entries: [] })
+    expect(read).toEqual({ root, dir: join(home, '.claude', 'projects', projectDirName(root), 'memory'), source: 'default', readOnly: null, exists: false, index: null, entries: [] })
   })
 
   it('writes nothing: the Claude home and the repository are the same after the read', async () => {
@@ -303,24 +302,7 @@ describe('reading the memory of a Project’s repositories', () => {
     }
     const before = await snapshot()
     await readClaudeMemory([root, join(fixture, 'no-memory-yet')], { env: {}, home })
-    await readMemoryFile(join(home, '.claude', 'projects', projectDirName(root), 'memory'), 'a.md')
     expect(await snapshot()).toEqual(before)
-  })
-
-  it('reads one entry whole, and refuses a name that leaves the folder', async () => {
-    const root = await repo(join(fixture, 'whole'))
-    const text = entry({ name: 'a', type: 'project' }, 'Line one.\nLine two.\n')
-    const dir = await memoryOf(root, { 'a.md': text })
-    await writeFile(join(fixture, 'secret.md'), 'outside')
-    // A symbolic link needs a privilege on Windows; the other names are refused there all the same.
-    const linked = process.platform !== 'win32'
-    if (linked) await symlink(join(fixture, 'secret.md'), join(dir, 'link.md'))
-    const read = await readMemoryFile(dir, 'a.md')
-    expect(read.text).toBe(text)
-    expect(read.mtimeMs).toBe((await stat(join(dir, 'a.md'))).mtimeMs)
-    for (const bad of ['../secret.md', '../../x.md', 'sub/a.md', '..\\a.md', 'a.txt', ...(linked ? ['link.md'] : [])]) {
-      await expect(readMemoryFile(dir, bad), bad).rejects.toThrow()
-    }
   })
 })
 
@@ -492,5 +474,49 @@ describe('a file inside the memory folder, by win32 paths', () => {
     expect(insideFolder('/m', '/m/a.md', posix)).toBe(true)
     expect(insideFolder('/m', '/m/../x.md', posix)).toBe(false)
     expect(insideFolder('/m', '/mx/a.md', posix)).toBe(false)
+  })
+})
+
+describe('what worfy may write of what the list shows (ticket 05)', () => {
+  it('the default folder and one the user’s own settings name; never one the repository’s settings or the env override name', async () => {
+    const root = await repo(join(fixture, 'guarded'))
+    await mkdir(join(root, '.claude'))
+    await mkdir(join(home, '.claude'), { recursive: true })
+    const write = (file: string, dir: string): Promise<void> => writeFile(file, JSON.stringify({ autoMemoryDirectory: dir }))
+    const user = join(home, '.claude', 'settings.json')
+    const readOnly = async (env: Record<string, string> = {}) => {
+      const [read] = await readClaudeMemory([root], { env, home })
+      return [read!.source, read!.readOnly]
+    }
+    expect(await readOnly()).toEqual(['default', null])
+    expect(await readOnly({ CLAUDE_COWORK_MEMORY_PATH_OVERRIDE: join(fixture, 'over') })).toEqual(['override', 'override'])
+    await write(user, join(fixture, 'user-mem'))
+    expect(await readOnly()).toEqual(['setting', null])
+    for (const name of ['settings.json', 'settings.local.json']) {
+      await write(join(root, '.claude', name), join(fixture, 'repo-mem'))
+      expect(await readOnly(), name).toEqual(['setting', 'repository'])
+      // The same folder as the user's: the repository's setting is the one that counts.
+      await write(join(root, '.claude', name), join(fixture, 'user-mem'))
+      expect(await readOnly(), name).toEqual(['setting', 'repository'])
+      // A value Claude Code rejects leaves the default folder.
+      await write(join(root, '.claude', name), 'relative')
+      expect(await readOnly(), name).toEqual(['default', null])
+      await rm(join(root, '.claude', name))
+    }
+  })
+
+  it('marks a symbolic link and a name worfy does not write', async () => {
+    const root = await repo(join(fixture, 'locked'))
+    const dir = join(home, '.claude', 'projects', projectDirName(root), 'memory')
+    await mkdir(dir, { recursive: true })
+    const windows = process.platform === 'win32'
+    await writeFile(join(dir, 'a.md'), entry({ name: 'a' }))
+    await writeFile(join(dir, '.md'), entry({ name: 'none' }))
+    if (!windows) {
+      await writeFile(join(dir, 'a:b.md'), entry({ name: 'ab' }))
+      await symlink(join(dir, 'a.md'), join(dir, 'link.md'))
+    }
+    const [read] = await readClaudeMemory([root], { env: {}, home })
+    expect(Object.fromEntries(read!.entries.map((each) => [each.file, each.locked]))).toEqual({ 'a.md': null, '.md': 'name', ...(windows ? {} : { 'a:b.md': 'name', 'link.md': 'link' }) })
   })
 })

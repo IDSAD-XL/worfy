@@ -17,6 +17,7 @@ import { invoke, readableReason } from '../ipc'
 import { openSession } from '../session/navigation'
 import { draftKey, setMemoryDraft, useMemoryDrafts, type MemoryDraft } from './drafts'
 import { EntryActions, EntryEditor, type DeleteNotice } from './EntryActions'
+import { READ_ONLY } from './locks'
 import { Button } from '../theme/Button'
 import './claude-memory.css'
 
@@ -104,12 +105,12 @@ function Entry({ entry, repo, projectId, readAgain, onSessionOpened, draft, onNo
         · {writtenAt(entry)}
       </p>
       {draft !== undefined ? (
-        <EntryEditor entry={entry} projectId={projectId} root={repo.root} readAgain={readAgain} draft={draft} />
+        <EntryEditor entry={entry} projectId={projectId} repo={repo} readAgain={readAgain} draft={draft} />
       ) : open ? (
         <div className="w-cmem__text" data-testid="claude-memory-text">
           <pre>{entry.text}</pre>
           {entry.truncated ? <p className="w-cmem__muted">The file is over 256 KB: its first 256 KB are shown.</p> : null}
-          <EntryActions entry={entry} projectId={projectId} root={repo.root} readAgain={readAgain} onNotice={onNotice} />
+          <EntryActions entry={entry} projectId={projectId} repo={repo} readAgain={readAgain} onNotice={onNotice} />
         </div>
       ) : null}
     </li>
@@ -151,6 +152,11 @@ function Repo({ repo, entries, projectId, readAgain, onSessionOpened, drafts }: 
           Show in {fileManager()}
         </button>
       </div>
+      {repo.readOnly === null ? null : (
+        <p className="w-cmem__note" data-testid="claude-memory-read-only">
+          {READ_ONLY[repo.readOnly]}: its entries are not edited or deleted here.
+        </p>
+      )}
       {problem === undefined ? null : (
         <p role="alert" className="w-cmem__problem">
           Not shown: {problem}
@@ -195,6 +201,7 @@ export function ClaudeMemoryPanel({ projectId, onSessionOpened }: ClaudeMemoryPa
   const [query, setQuery] = useState('')
   const [type, setType] = useState<MemoryType | null>(null)
   const drafts = useMemoryDrafts((state) => state.drafts)
+  const writes = useMemoryDrafts((state) => state.writes)
   // The list stays in place while it is read again; an answer that comes after a newer read was asked for is dropped.
   const newest = useRef(0)
   const read = useCallback((): void => {
@@ -208,7 +215,7 @@ export function ClaudeMemoryPanel({ projectId, onSessionOpened }: ClaudeMemoryPa
     return () => {
       newest.current += 1
     }
-  }, [read])
+  }, [read, writes])
   // An entry being edited stays in the list whatever the search and the filter say.
   const shown = useMemo(
     () =>

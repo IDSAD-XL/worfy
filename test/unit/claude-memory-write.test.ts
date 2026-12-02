@@ -1,9 +1,9 @@
-// Saving and deleting an entry of Claude memory (src/main/claude-home/memory-write.ts; worfy-memory ticket 05, spec
-// Seam 2): a save with a stale time or size is refused and the file is byte for byte as it was; a delete removes the
-// file and its own line of MEMORY.md, the line first; only a regular `*.md` file directly in the folder is ever
-// written or deleted. A change between the check and the write is made through a wrapped `open`: the hook runs when the
-// temporary file is closed. Every case runs on a fixture folder: the real ~/.claude is never read or written.
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+// Saving an entry of Claude memory, and what may be written or deleted at all (src/main/claude-home/memory-write.ts;
+// worfy-memory ticket 05, spec Seam 2): a save with a stale time or size is refused and the file is byte for byte as it
+// was; only a regular `*.md` file directly in the folder is ever written or deleted (deleting itself:
+// claude-memory-delete.test.ts). A change in the middle is made through wrapped fs calls: when the temporary file is
+// closed, or right after the entry is read. Every case runs on a fixture folder: the real ~/.claude is never touched.
+import { readdirSync, readFileSync } from 'node:fs'
 import { chmod, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,9 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const race = vi.hoisted(() => ({
   /** Runs once, after the temporary file is written and before the last check. */
   beforeCommit: null as null | (() => Promise<void>),
-  /** Runs right after a rename of the module. */
-  afterRename: null as null | (() => void),
-  unlinkFails: false,
+  /** Runs once, right after the entry is read. */
+  afterRead: null as null | (() => Promise<void>),
+  /** The last steps of the module, in order: a check of a file, the rename, and a turn after a check. */
+  steps: [] as string[],
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -32,24 +33,32 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     }
     return handle
   }) as typeof fs.open
-  return { ...fs, default: { ...fs, open }, open }
+  const readFile = (async (path: unknown, ...rest: unknown[]) => {
+    const read = await (fs.readFile as (...args: unknown[]) => Promise<unknown>)(path, ...rest)
+    const hook = race.afterRead
+    race.afterRead = null
+    await hook?.()
+    return read
+  }) as typeof fs.readFile
+  return { ...fs, default: { ...fs, open, readFile }, open, readFile }
 })
 
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>()
-  const unlinkSync = ((path: string) => {
-    if (race.unlinkFails) throw Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' })
-    fs.unlinkSync(path)
-  }) as typeof fs.unlinkSync
+  const lstatSync = ((...args: unknown[]) => {
+    race.steps.push('check')
+    queueMicrotask(() => race.steps.push('turn'))
+    return (fs.lstatSync as (...args: unknown[]) => unknown)(...args)
+  }) as typeof fs.lstatSync
   const renameSync = ((from: string, to: string) => {
+    race.steps.push('rename')
     fs.renameSync(from, to)
-    race.afterRename?.()
   }) as typeof fs.renameSync
-  return { ...fs, default: { ...fs, unlinkSync, renameSync }, unlinkSync, renameSync }
+  return { ...fs, default: { ...fs, lstatSync, renameSync }, lstatSync, renameSync }
 })
 
 const { MEMORY_READ_CAP, readClaudeMemory } = await import('../../src/main/claude-home/memory')
-const { deleteMemoryFile, saveMemoryFile } = await import('../../src/main/claude-home/memory-write')
+const { deleteMemoryFile, previewDelete, saveMemoryFile } = await import('../../src/main/claude-home/memory-write')
 const { projectDirName } = await import('../../src/main/claude-home/registry')
 
 let fixture: string
@@ -63,8 +72,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   race.beforeCommit = null
-  race.afterRename = null
-  race.unlinkFails = false
+  race.afterRead = null
+  race.steps.length = 0
   await rm(fixture, { recursive: true, force: true })
 })
 
@@ -128,6 +137,20 @@ describe('saving an entry', () => {
     expect(await names()).toEqual(['a.md'])
   })
 
+  it('takes the state of the file before it reads it: a change right after the read is kept', async () => {
+    await put({ 'a.md': A })
+    const old = await stamp('a.md')
+    race.afterRead = () => writeFile(join(dir, 'a.md'), 'Claude Code wrote this meanwhile.\n')
+    expect(await saveMemoryFile(dir, 'a.md', old, 'Mine.\n')).toEqual({ outcome: 'changed' })
+    expect(await text('a.md')).toBe('Claude Code wrote this meanwhile.\n')
+  })
+
+  it('renames in the same synchronous run as the last check: no turn between them', async () => {
+    await put({ 'a.md': A })
+    expect(await saveMemoryFile(dir, 'a.md', await stamp('a.md'), 'Mine.\n')).toEqual({ outcome: 'saved' })
+    expect(race.steps[race.steps.indexOf('rename') - 1]).toBe('check')
+  })
+
   it.each([
     ['in place', false],
     ['as another file', true],
@@ -181,6 +204,31 @@ describe('saving an entry', () => {
     expect(await text('a.md')).toBe('﻿one\r\ntwo\r\nthree\r\n')
   })
 
+  it.each([
+    ['one character of a line', 'one\r\ntwo\nthree\r\n', 'one\ntwO\nthree\n', 'one\r\ntwO\nthree\r\n'],
+    ['the first line', 'one\ntwo\r\nthree', 'One\ntwo\nthree', 'One\ntwo\r\nthree'],
+    ['a line taken out', 'one\r\ntwo\nthree\r\nfour\n', 'one\nthree\nfour\n', 'one\r\nthree\r\nfour\n'],
+    ['a line put in: the end of the line before it', 'one\ntwo\r\nthree\n', 'one\ntwo\nnew\nthree\n', 'one\ntwo\r\nnew\r\nthree\n'],
+    ['lines at the end of a file without a newline', 'one\r\ntwo', 'one\ntwo\nthree\n', 'one\r\ntwo\r\nthree\r\n'],
+    ['a file of CR only', 'one\rtwo\r', 'one\nTwo\n', 'one\rTwo\r'],
+    ['a file of one line', 'one', 'one\ntwo', 'one\ntwo'],
+    ['everything', 'one\r\ntwo\n', 'x\ny\nz', 'x\r\ny\nz'],
+    ['nothing but the text field’s own ends', 'one\r\ntwo\nthree\r', 'one\ntwo\nthree\n', 'one\r\ntwo\nthree\r'],
+  ])('keeps mixed line endings where the text did not change: %s', async (_case, before, sent, after) => {
+    await put({ 'a.md': before })
+    expect(await saveMemoryFile(dir, 'a.md', await stamp('a.md'), sent)).toEqual({ outcome: 'saved' })
+    expect(await text('a.md')).toBe(after)
+  })
+
+  it('refuses a new text over 256 KB, in bytes, with its own reason', async () => {
+    await put({ 'a.md': A })
+    const old = await stamp('a.md')
+    await expect(saveMemoryFile(dir, 'a.md', old, '\u0436'.repeat(MEMORY_READ_CAP / 2 + 1))).rejects.toThrow(/the new text of a\.md is over 256 KB \(257 KB\)/)
+    expect(await text('a.md')).toBe(A)
+    expect(await names()).toEqual(['a.md'])
+    expect(await saveMemoryFile(dir, 'a.md', old, 'x'.repeat(MEMORY_READ_CAP))).toEqual({ outcome: 'saved' })
+  })
+
   it('refuses a file past 256 KB, of which the section shows the beginning only, and one that is not UTF-8', async () => {
     const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a])
     await put({ 'big.md': 'x'.repeat(MEMORY_READ_CAP + 1), 'latin.md': latin })
@@ -201,7 +249,7 @@ describe('saving an entry', () => {
     await put({ 'a.md': A })
     await chmod(join(dir, 'a.md'), 0o444)
     await expect(saveMemoryFile(dir, 'a.md', await stamp('a.md'), 'Mine.\n')).rejects.toThrow(/a\.md cannot be written/)
-    await expect(deleteMemoryFile(dir, 'a.md', await stamp('a.md'))).rejects.toThrow(/a\.md cannot be written/)
+    await expect(previewDelete(dir, 'a.md', await stamp('a.md'))).rejects.toThrow(/a\.md cannot be written/)
     await chmod(join(dir, 'a.md'), 0o644)
     expect(await text('a.md')).toBe(A)
   })
@@ -210,7 +258,11 @@ describe('saving an entry', () => {
 describe('what may be written or deleted: only a regular *.md file directly in the folder', () => {
   const refused = async (file: string, expected = { mtimeMs: 1, size: 1 }): Promise<void> => {
     await expect(saveMemoryFile(dir, file, expected, 'Mine.\n'), `save ${file}`).rejects.toThrow(/not an entry of the memory folder/)
-    await expect(deleteMemoryFile(dir, file, expected), `delete ${file}`).rejects.toThrow(/not an entry of the memory folder/)
+    await expect(previewDelete(dir, file, expected), `preview ${file}`).rejects.toThrow(/not an entry of the memory folder/)
+    await expect(deleteMemoryFile(dir, file, expected, { lines: [], index: null }, trash), `delete ${file}`).rejects.toThrow(/not an entry of the memory folder/)
+  }
+  const trash = async (path: string): Promise<void> => {
+    throw new Error(`the Trash was asked for ${path}`)
   }
 
   it('refuses a path, absolute or with a separator or `..`, and a name that is not *.md', async () => {
@@ -268,177 +320,8 @@ describe('what may be written or deleted: only a regular *.md file directly in t
   it('a name of another letter case is never taken for the file', async () => {
     await put({ 'a.md': A })
     expect(await saveMemoryFile(dir, 'A.md', await stamp('a.md'), 'Mine.\n')).toEqual({ outcome: 'changed' })
-    expect(await deleteMemoryFile(dir, 'A.md', await stamp('a.md'))).toEqual({ outcome: 'changed' })
+    expect(await deleteMemoryFile(dir, 'A.md', await stamp('a.md'), { lines: [], index: null }, trash)).toEqual({ outcome: 'changed' })
     expect(await text('a.md')).toBe(A)
-  })
-})
-
-describe('deleting an entry', () => {
-  const remove = async (file: string) => deleteMemoryFile(dir, file, await stamp(file))
-
-  it('removes the file and its line of MEMORY.md, and no other file or line', async () => {
-    await put({ 'a.md': A, 'ba.md': A, 'MEMORY.md': '# Memory\n\n- [ba](ba.md) — hook of ba\n- [a](a.md) — hook of a\n- [c](c.md) — c\n' })
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 0 })
-    expect(await text('MEMORY.md')).toBe('# Memory\n\n- [ba](ba.md) — hook of ba\n- [c](c.md) — c\n')
-    expect(await names()).toEqual(['MEMORY.md', 'ba.md'])
-  })
-
-  it.each([
-    ['a longer name that ends the same', '- [x](ba.md)\n'],
-    ['a longer name that starts the same', '- [x](a.md.md)\n'],
-    ['a file of a folder', '- [x](sub/a.md)\n'],
-    ['a web address', '- [x](https://example.com/a.md)\n'],
-    ['another file, with the name in the text', '- [a.md](b.md) a.md\n'],
-    ['another letter case', '- [x](A.md)\n'],
-  ])('keeps a line whose link is %s, and does not write the index', async (_case, line) => {
-    await put({ 'a.md': A, 'MEMORY.md': line })
-    const before = await stamp('MEMORY.md')
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 0 })
-    expect(await text('MEMORY.md')).toBe(line)
-    expect(await stamp('MEMORY.md')).toEqual(before)
-    expect(await names()).toEqual(['MEMORY.md'])
-  })
-
-  it.each([
-    ['./', '- [a](./a.md)\n', 'a.md'],
-    ['an anchor', '- [a](a.md#why)\n', 'a.md'],
-    ['angle brackets', '- [a](<a.md>)\n', 'a.md'],
-    ['an escaped Cyrillic name', '- [а](%D0%B0.md)\n', 'а.md'],
-  ])('removes a line whose link is written with %s', async (_case, line, file) => {
-    await put({ [file]: A, 'MEMORY.md': `${line}- [b](b.md)\n` })
-    expect(await remove(file)).toEqual({ outcome: 'deleted', mentions: 0 })
-    expect(await text('MEMORY.md')).toBe('- [b](b.md)\n')
-  })
-
-  it.each([
-    ['CRLF', '- [b](b.md)\r\n- [a](a.md)\r\n- [c](c.md)\r\n', '- [b](b.md)\r\n- [c](c.md)\r\n'],
-    ['CRLF and LF mixed', '\r\n- [b](b.md)\n- [a](a.md)\r\n\n- [c](c.md)', '\r\n- [b](b.md)\n\n- [c](c.md)'],
-    ['no newline at the end, the line last', '- [b](b.md)\n- [a](a.md)', '- [b](b.md)\n'],
-    ['no newline at the end, another line last', '- [a](a.md)\n- [b](b.md)', '- [b](b.md)'],
-    ['duplicate lines', '- [a](a.md)\n- [b](b.md)\n- [a](a.md)\n- [again](a.md) other text\n', '- [b](b.md)\n'],
-    ['one line alone', '- [a](a.md)\n', ''],
-  ])('an index with %s', async (_case, before, after) => {
-    await put({ 'a.md': A, 'b.md': A, 'c.md': A, 'MEMORY.md': before })
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 0 })
-    expect(await text('MEMORY.md')).toBe(after)
-  })
-
-  it('keeps every other byte of the index, a byte that is no UTF-8 too', async () => {
-    const rest = Buffer.concat([Buffer.from('﻿- [b](b.md) '), Buffer.from([0xff, 0xfe]), Buffer.from('\n')])
-    await put({ 'a.md': A, 'MEMORY.md': Buffer.concat([rest, Buffer.from('- [a](a.md)\n')]) })
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 0 })
-    expect(await bytes('MEMORY.md')).toEqual(rest)
-  })
-
-  it('an index past 256 KB keeps its tail', async () => {
-    const tail = `${'- filler\n'.repeat(40_000)}- [b](b.md)\n`
-    await put({ 'a.md': A, 'MEMORY.md': `${tail}- [a](a.md)\n${tail}` })
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 0 })
-    expect((await text('MEMORY.md')) === tail + tail).toBe(true)
-  })
-
-  it('keeps the line of another entry that only mentions the file, and counts it', async () => {
-    await put({ 'a.md': A, 'b.md': A, 'MEMORY.md': '- [b](b.md) — see also [a](a.md)\n- [a](a.md)\n' })
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 1 })
-    expect(await text('MEMORY.md')).toBe('- [b](b.md) — see also [a](a.md)\n')
-  })
-
-  it('keeps a line that is also the only line of another entry of the folder; a link to no entry does not hold it', async () => {
-    await put({ 'a.md': A, 'b.md': A, 'MEMORY.md': '- [a](a.md), [b](b.md)\n- [a](a.md) and [gone](gone.md)\n' })
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 1 })
-    expect(await text('MEMORY.md')).toBe('- [a](a.md), [b](b.md)\n')
-  })
-
-  it('removes a line that mentions another entry which has a line of its own', async () => {
-    await put({ 'a.md': A, 'b.md': A, 'MEMORY.md': '- [a](a.md), see [b](b.md)\n- [b](b.md)\n' })
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 0 })
-    expect(await text('MEMORY.md')).toBe('- [b](b.md)\n')
-  })
-
-  it('a folder without an index: the file is deleted, and no index is made', async () => {
-    await put({ 'a.md': A })
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 0 })
-    expect(await names()).toEqual([])
-  })
-
-  it('refuses a stale time or size as «changed»: neither the file nor the index is touched', async () => {
-    await put({ 'a.md': A, 'MEMORY.md': '- [a](a.md)\n' })
-    const old = await stamp('a.md')
-    const index = await stamp('MEMORY.md')
-    expect(await deleteMemoryFile(dir, 'a.md', { ...old, mtimeMs: old.mtimeMs - 1 })).toEqual({ outcome: 'changed' })
-    expect(await deleteMemoryFile(dir, 'a.md', { ...old, size: old.size - 1 })).toEqual({ outcome: 'changed' })
-    expect(await text('a.md')).toBe(A)
-    expect(await stamp('MEMORY.md')).toEqual(index)
-    expect(await names()).toEqual(['MEMORY.md', 'a.md'])
-  })
-
-  it('the entry changed while the new index was written: neither is touched', async () => {
-    await put({ 'a.md': A, 'MEMORY.md': '- [a](a.md)\n' })
-    race.beforeCommit = () => writeFile(join(dir, 'a.md'), 'Claude Code wrote this meanwhile.\n')
-    expect(await remove('a.md')).toEqual({ outcome: 'changed' })
-    expect(await text('a.md')).toBe('Claude Code wrote this meanwhile.\n')
-    expect(await text('MEMORY.md')).toBe('- [a](a.md)\n')
-    expect(await names()).toEqual(['MEMORY.md', 'a.md'])
-  })
-
-  it('the index changed meanwhile: the index keeps that change, and the file stays', async () => {
-    await put({ 'a.md': A, 'MEMORY.md': '- [a](a.md)\n' })
-    race.beforeCommit = () => writeFile(join(dir, 'MEMORY.md'), '- [a](a.md)\n- [new](new.md)\n')
-    expect(await remove('a.md')).toEqual({ outcome: 'index-changed' })
-    expect(await text('MEMORY.md')).toBe('- [a](a.md)\n- [new](new.md)\n')
-    expect(await text('a.md')).toBe(A)
-    expect(await names()).toEqual(['MEMORY.md', 'a.md'])
-  })
-
-  it('an index that cannot be written stops the delete: the file stays', async () => {
-    await put({ 'a.md': A, 'MEMORY.md': '- [a](a.md)\n' })
-    await chmod(join(dir, 'MEMORY.md'), 0o444)
-    await expect(remove('a.md')).rejects.toThrow(/MEMORY\.md cannot be written/)
-    await chmod(join(dir, 'MEMORY.md'), 0o644)
-    expect(await text('a.md')).toBe(A)
-    expect(await text('MEMORY.md')).toBe('- [a](a.md)\n')
-    expect(await names()).toEqual(['MEMORY.md', 'a.md'])
-  })
-
-  it('a read-only index without the line of the file does not stop the delete', async () => {
-    await put({ 'a.md': A, 'MEMORY.md': '- [b](b.md)\n' })
-    await chmod(join(dir, 'MEMORY.md'), 0o444)
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 0 })
-    await chmod(join(dir, 'MEMORY.md'), 0o644)
-  })
-
-  it.skipIf(process.platform === 'win32')('an index that is a link is never written, and the file stays', async () => {
-    await put({ 'a.md': A })
-    await writeFile(join(fixture, 'index.md'), '- [a](a.md)\n')
-    await symlink(join(fixture, 'index.md'), join(dir, 'MEMORY.md'))
-    await expect(remove('a.md')).rejects.toThrow(/MEMORY\.md is not a regular file/)
-    expect(await text('a.md')).toBe(A)
-    expect(await readFile(join(fixture, 'index.md'), 'utf8')).toBe('- [a](a.md)\n')
-  })
-
-  it('a file that cannot be deleted after its line went is told as kept, with the reason; a second delete finishes it', async () => {
-    await put({ 'a.md': A, 'MEMORY.md': '- [a](a.md)\n- [b](b.md)\n' })
-    race.unlinkFails = true
-    expect(await remove('a.md')).toEqual({ outcome: 'kept', reason: expect.stringContaining('EBUSY') })
-    expect(await text('a.md')).toBe(A)
-    expect(await text('MEMORY.md')).toBe('- [b](b.md)\n')
-    race.unlinkFails = false
-    expect(await remove('a.md')).toEqual({ outcome: 'deleted', mentions: 0 })
-  })
-
-  it('a file changed right after its line went is kept, with the reason', async () => {
-    await put({ 'a.md': A, 'MEMORY.md': '- [a](a.md)\n' })
-    race.afterRename = () => writeFileSync(join(dir, 'a.md'), 'Claude Code wrote this meanwhile.\n')
-    expect(await remove('a.md')).toEqual({ outcome: 'kept', reason: expect.stringContaining('changed') })
-    expect(await text('a.md')).toBe('Claude Code wrote this meanwhile.\n')
-  })
-
-  it('a file that cannot be deleted and had no line: the delete fails, nothing changed', async () => {
-    await put({ 'a.md': A, 'MEMORY.md': '- [b](b.md)\n' })
-    race.unlinkFails = true
-    await expect(remove('a.md')).rejects.toThrow(/EBUSY/)
-    expect(await text('a.md')).toBe(A)
-    expect(await text('MEMORY.md')).toBe('- [b](b.md)\n')
   })
 })
 

@@ -181,3 +181,7 @@
   align-items: center;
   margin: 4px 0;
 }
+.w-cmem__ask {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}

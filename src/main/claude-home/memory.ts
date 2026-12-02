@@ -130,13 +130,18 @@ async function settingValue(file: string): Promise<string | undefined> {
  * the user's settings.json in the config folder. Managed policy and flag settings, read before them, are not read.
  *
  * The repository's files are written by whoever writes the repository. worfy takes nothing else from them: only this
- * one string, used as a folder to read and to show in Finder (never opened as a program); their `env`, hooks and
- * other keys have no effect here.
+ * one string, used as a folder to read and to show in Finder (never opened as a program, and never written: see
+ * memoryDirOfRepo); their `env`, hooks and other keys have no effect here.
  */
-export async function autoMemoryDirectorySetting(root: string, configDir: string): Promise<string | undefined> {
-  for (const file of [join(root, '.claude', 'settings.local.json'), join(root, '.claude', 'settings.json'), join(configDir, 'settings.json')]) {
+async function autoMemoryDirectorySetting(root: string, configDir: string): Promise<{ value: string; from: 'repository' | 'user' } | undefined> {
+  const files = [
+    { file: join(root, '.claude', 'settings.local.json'), from: 'repository' },
+    { file: join(root, '.claude', 'settings.json'), from: 'repository' },
+    { file: join(configDir, 'settings.json'), from: 'user' },
+  ] as const
+  for (const { file, from } of files) {
     const value = await settingValue(file)
-    if (value !== undefined) return value
+    if (value !== undefined) return { value, from }
   }
   return undefined
 }
@@ -263,6 +268,8 @@ export interface ClaudeMemoryEntry extends MemoryEntryFields {
   /** The file's modification time on disk and its size in bytes: a save or a delete names both (memory-write.ts). */
   mtimeMs: number
   size: number
+  /** Why the entry is never written: it is a symbolic link, or its name is none worfy writes. Null: it may be. */
+  locked: 'link' | 'name' | null
   /** Whether a link of MEMORY.md points at the file. */
   inIndex: boolean
   /** The file's text, up to MEMORY_READ_CAP bytes. */
@@ -281,6 +288,7 @@ export interface ClaudeMemoryRepo {
   root: string
   dir: string
   source: MemoryDirSource
+  readOnly: MemoryReadOnly
   /** Whether the folder exists; the runtime creates it only when a Session of the repository builds its prompt. */
   exists: boolean
   /** The index's size; null when MEMORY.md is missing, or a link out of the folder. */
@@ -340,23 +348,44 @@ async function readCapped(realDir: string, file: string): Promise<CappedText | n
   }
 }
 
-/** The memory folder of the repository at `root` on this machine, as the list finds it. */
-export async function memoryDirOfRepo(root: string, options: ReadMemoryOptions = {}): Promise<ClaudeMemoryDir> {
+/** Why worfy never writes the folder: a setting of the repository names it, or the env override does. Null: it may. */
+export type MemoryReadOnly = 'repository' | 'override' | null
+
+/**
+ * The memory folder of the repository at `root` on this machine, as the list finds it, and whether worfy may write it.
+ * It may write the default folder of the repository and one the user's own settings.json names. A folder a repository
+ * names in its settings is whatever its author wrote there — its own docs, another Project's memory, the Claude home.
+ */
+export async function memoryDirOfRepo(root: string, options: ReadMemoryOptions = {}): Promise<ClaudeMemoryDir & { readOnly: MemoryReadOnly }> {
   const env = options.env ?? process.env
   const home = options.home ?? homedir()
-  return claudeMemoryDir({ root, env, home, autoMemoryDirectory: await autoMemoryDirectorySetting(root, claudeConfigDir(env, process.platform, home)) })
+  const setting = await autoMemoryDirectorySetting(root, claudeConfigDir(env, process.platform, home))
+  const found = claudeMemoryDir({ root, env, home, autoMemoryDirectory: setting?.value })
+  const readOnly = found.source === 'override' ? 'override' : found.source === 'setting' && setting?.from !== 'user' ? 'repository' : null
+  return { ...found, readOnly }
+}
+
+/**
+ * Whether worfy writes a file of this name as an entry: a bare `*.md` name without a separator, a drive or stream `:`
+ * or a NUL, and not MEMORY.md in any letter case.
+ */
+export function entryNameAllowed(file: string): boolean {
+  return /^[^/\\:]+\.md$/i.test(file) && !file.includes('\0') && file.toLowerCase() !== MEMORY_INDEX.toLowerCase()
 }
 
 async function readRepo(root: string, options: ReadMemoryOptions): Promise<ClaudeMemoryRepo> {
-  const { path: dir, source } = await memoryDirOfRepo(root, options)
+  const { path: dir, source, readOnly } = await memoryDirOfRepo(root, options)
   let names: string[]
+  let links: Set<string>
   let realDir: string
   try {
     // A link is listed too: readCapped follows it only into the folder.
-    names = (await readdir(dir, { withFileTypes: true })).filter((item) => item.isFile() || item.isSymbolicLink()).map((item) => item.name)
+    const items = await readdir(dir, { withFileTypes: true })
+    links = new Set(items.filter((item) => item.isSymbolicLink()).map((item) => item.name))
+    names = items.filter((item) => item.isFile() || item.isSymbolicLink()).map((item) => item.name)
     realDir = await realpath(dir)
   } catch {
-    return { root, dir, source, exists: false, index: null, entries: [] }
+    return { root, dir, source, readOnly, exists: false, index: null, entries: [] }
   }
   const index = names.includes(MEMORY_INDEX) ? await readCapped(realDir, MEMORY_INDEX) : null
   const targets = indexTargets(index?.text ?? '')
@@ -365,9 +394,10 @@ async function readRepo(root: string, options: ReadMemoryOptions): Promise<Claud
   for (const file of files) {
     const read = await readCapped(realDir, file)
     if (read === null) continue
-    entries.push({ file, ...parseMemoryEntry(read.text), mtimeMs: read.mtimeMs, size: read.size, inIndex: targets.has(file), text: read.text, truncated: read.truncated })
+    const locked = links.has(file) ? 'link' : entryNameAllowed(file) ? null : 'name'
+    entries.push({ file, locked, ...parseMemoryEntry(read.text), mtimeMs: read.mtimeMs, size: read.size, inIndex: targets.has(file), text: read.text, truncated: read.truncated })
   }
-  return { root, dir, source, exists: true, index: index === null ? null : { ...indexSize(index.text), truncated: index.truncated }, entries }
+  return { root, dir, source, readOnly, exists: true, index: index === null ? null : { ...indexSize(index.text), truncated: index.truncated }, entries }
 }
 
 /**
@@ -376,19 +406,4 @@ async function readRepo(root: string, options: ReadMemoryOptions): Promise<Claud
  */
 export async function readClaudeMemory(roots: readonly string[], options: ReadMemoryOptions = {}): Promise<ClaudeMemoryRepo[]> {
   return Promise.all(roots.map((root) => readRepo(root, options)))
-}
-
-/**
- * One entry of the memory folder `dir`, whole, with its modification time. `file` is a bare `*.md` name; a name
- * with a separator or `..`, and a link that leads out of the folder, are refused.
- */
-export async function readMemoryFile(dir: string, file: string): Promise<{ text: string; mtimeMs: number }> {
-  if (file === '' || /[/\\]/.test(file) || file === '.' || file === '..' || !file.toLowerCase().endsWith('.md')) {
-    throw new Error(`not a file of the memory folder: ${file}`)
-  }
-  const path = join(dir, file)
-  const [real, realDir] = await Promise.all([realpath(path), realpath(dir)])
-  if (real !== join(realDir, file)) throw new Error(`not a file of the memory folder: ${file}`)
-  const [text, { mtimeMs }] = await Promise.all([readFile(real, 'utf8'), stat(real)])
-  return { text, mtimeMs }
 }

@@ -24,7 +24,10 @@ export const sameStamp = (a: Stamp | null, b: Stamp): boolean => a !== null && a
 
 export const draftKey = (projectId: string, root: string, file: string): string => JSON.stringify([projectId, root, file])
 
-export const useMemoryDrafts = create<{ drafts: Readonly<Record<string, MemoryDraft>> }>(() => ({ drafts: {} }))
+/** `writes` grows with each save and delete of this window: a panel shown meanwhile reads the memory again. */
+export const useMemoryDrafts = create<{ drafts: Readonly<Record<string, MemoryDraft>>; writes: number }>(() => ({ drafts: {}, writes: 0 }))
+
+export const memoryWritten = (): void => useMemoryDrafts.setState(({ writes }) => ({ writes: writes + 1 }))
 
 /** Sets the draft under `key`; null drops it. */
 export function setMemoryDraft(key: string, draft: MemoryDraft | null): void {
@@ -34,4 +37,10 @@ export function setMemoryDraft(key: string, draft: MemoryDraft | null): void {
     else next[key] = draft
     return { drafts: next }
   })
+}
+
+/** What a save that sent `sent` does to the draft, when the draft still is that text: a newer one is left alone. */
+export function settleMemoryDraft(key: string, sent: string, settled: (draft: MemoryDraft) => MemoryDraft | null): void {
+  const draft = useMemoryDrafts.getState().drafts[key]
+  if (draft?.text === sent) setMemoryDraft(key, settled(draft))
 }
