@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNEL_PREFIX, type WorfyBridge } from '../../src/shared/ipc/channels'
+import { ms } from '../time-scale'
 
 /** The root as the window has it: git's spelling on Windows. */
 const ROOT = 'C:/p'
@@ -126,7 +127,7 @@ describe('claudeHome.changed reaches the window that asked with C:/p', () => {
     await act(async () => {
       for (const watcher of watchers) watcher({ sessions: true, transcripts: [] })
     })
-    await vi.waitFor(() => expect(hook.result.current.live).toEqual(liveNow), { timeout: 5_000 })
+    await vi.waitFor(() => expect(hook.result.current.live).toEqual(liveNow), { timeout: ms(5_000) })
     expect(asked.filter((channel) => channel !== 'claudeHome.sessions')).toEqual(['claudeHome.watchLive'])
   })
 
@@ -160,7 +161,7 @@ describe('claudeHome.changed reaches the window that asked with C:/p', () => {
     const before = looks
 
     await transcriptChanged()
-    await vi.waitFor(() => expect(looks).toBeGreaterThan(before), { timeout: 5_000 })
+    await vi.waitFor(() => expect(looks).toBeGreaterThan(before), { timeout: ms(5_000) })
     expect([times('claudeHome.watchSubagents'), times('claudeHome.subagents')]).toEqual([1, 0])
   })
 })
