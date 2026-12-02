@@ -156,9 +156,12 @@ worfy), [ADR-0083](0083-ci-ok-on-every-pr-is-the-merge-condition.md) (`ci-ok` н
   worker индекса transcript-ов (`src/main/flight-recorder/run-timelines.ts`); хвост у Flight Recorder-а и учёта лимитов
   один (`src/main/usage/run-reads.ts`). К вопросам worker-а добавились `runGrew`, `runTimeline` и `runClose`. Journal,
   gate, git, GitHub и Run на Codex по-прежнему читает main thread. Остальной текст пунктов 5 и 7 не менялся.
-- **2026-12-02 — Ticket 05: пункты 5 и 7 по состоянию кода.** Пункт 5: файла `05-all-at-once.ts` в `test/perf/known/`
-  больше нет, папка пуста; все сценарии проверяются самим budget-ом. Пункт 7: обновления деревьев Subagent-ов, сигналов
-  Binding-ов, списка живых Session и бейджей проверок приходят в renderer push-ем из одного scheduler-а (`src/main/push/`), а не
-  опросом на каждую Session. Принятые владельцем задержки: HEAD или ветка, изменённые вручную, — до 30 s; ответ GitHub —
-  до 90 s; потерянное событие файла — до 30 s (простаивающая Session — до 5 min). Остальной текст пунктов 5 и 7 не
-  менялся.
+- **2026-12-02 — Ticket 05: пункты 5 и 7 по состоянию кода.** Пункт 5: файла `05-all-at-once.ts` больше нет, папки
+  `test/perf/known/` тоже; все сценарии проверяются самим budget-ом. Пункт 7: обновления деревьев Subagent-ов, сигналов
+  Binding-ов, списка живых Session и бейджей проверок приходят в renderer push-ем из одного scheduler-а
+  (`src/main/push/`), а не опросом renderer-а на каждую Session. Исключения: дерево Session на Codex с идущим
+  Subagent-ом main читает раз в 5 s (`src/main/ipc/claude-home.ts`); ключи старой worfy на Linked machine опрашивает
+  renderer, раз в 5 s (бейджи — раз в 10 s, `src/renderer/push.ts`). Принятые владельцем задержки: HEAD или ветка,
+  изменённые вручную, — до 30 s; потерянное событие файла — до 30 s (простаивающая Session — до 5 min); ответ GitHub —
+  до 90 s при фокусе окна, без отказов `gh` и для PR из последних 100, иначе дольше
+  (`docs/features/gate-and-github.md`). Остальной текст пунктов 5 и 7 не менялся.
