@@ -1176,8 +1176,8 @@ export class ClaudeHomeRegistry {
       this.watching.add(covering)
     })
     // The registry folder listed again every pollMs (WatchOptions.pollMs), once for all its watches: a
-    // change the watcher missed is reported all the same. First looked at when watching starts at the
-    // latest, so a file written after that is either in the list a client reads after `ready` or reported here.
+    // change the watcher missed is reported all the same. The first look is made by now, by this watch or an
+    // earlier one, so a file written after this is either in the list a client reads after `ready` or reported here.
     const stopPolling = pollFolder(sessionsDir, pollMs, registryStamp, () => {
       sessions = true
       schedule()

@@ -11,12 +11,14 @@ import type { ManualBinding } from '../../src/shared/ipc/bindings'
 import { isArchived, type LayoutNode, type LayoutOpInput } from '../../src/shared/layout/types'
 import { ARCHIVE_FULL_MS, ARCHIVE_TICK_MS, archiveRegistry, archiveStamps, AutoArchiver, nextDue, sessionBindings, type ArchiveProject, type ArchiveSettings, type AutoArchiveDeps, type StampOf } from '../../src/main/layout/archive'
 import { LayoutStore } from '../../src/main/layout/store'
+import { removeTestTree } from '../remove'
 import { projectDir } from './claude-home-fixture'
 import { random } from './perf/heavy-user'
 
 const HOUR = 3_600_000
 const START = Date.parse('2026-06-01T00:00:00.000Z')
 
+const stores: LayoutStore[] = []
 let base: string
 let home: string
 
@@ -29,7 +31,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
-  rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  // Written now: a save that comes after the removal would make the folder again.
+  for (const store of stores.splice(0)) store.flushAll()
+  removeTestTree(base)
 })
 
 /** The machine the archivers run on: what the test changes between ticks. */
@@ -113,6 +117,7 @@ let machines = 0
 function machineOf(world: World, stamps: boolean, overrides: Partial<AutoArchiveDeps> = {}): Machine {
   const layouts = join(base, `layouts-${(machines += 1)}`)
   const store = new LayoutStore((id) => join(layouts, id), { now: () => world.now })
+  stores.push(store)
   const registry = archiveRegistry({
     home,
     processState: async (pid) => (world.alive.has(pid) ? 'alive' : 'gone'),
@@ -424,7 +429,7 @@ describe('what cannot be told is run', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const fixed = { sessions: 'same', bindings: null, live: new Set<string>() }
     for (const stamps of [() => Promise.reject(new Error('no registry')), async () => (): ReturnType<StampOf> => Promise.reject(new Error('no Project')), async () => async () => ({ ...fixed, sessions: null })]) {
-      rmSync(join(home, 'projects'), { recursive: true })
+      removeTestTree(join(home, 'projects'))
       const world = new World(0)
       const path = join(base, `project-${machines}`)
       mkdirSync(path)
