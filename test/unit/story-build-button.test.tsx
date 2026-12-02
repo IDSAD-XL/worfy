@@ -4,7 +4,8 @@
 // (`stories.running`) and shows that build's bar — not one of another key — and ends with it (`stories.made`), even when
 // the end comes before the bar is drawn; on the Canvas Esc and a switch of the view close the bar and leave the build
 // running; a story nobody follows any more, or a button out of sight, waits in a toast with "Open", and a build that
-// failed with nobody following it gives an error toast with its reason. main is stood in.
+// failed with nobody following it gives an error toast with its reason. On a Linked machine a press whose answer the link
+// lost (worfy-polish 186) shows the build under way there instead of the link's error. main is stood in.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -297,6 +298,187 @@ describe('the toast of a story nobody follows any more', () => {
     await vi.waitFor(() => expect(screen.getByTestId('story-progress-reason').textContent).toContain('gh is not signed in'))
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(toastsOf(MADE_STORY_FAILED_TEST_ID)).toEqual([])
+  })
+})
+
+// A build takes minutes, and a call over the link waits 30 seconds for its answer (src/main/link/connection.ts), so a
+// press in a window on a Linked machine loses its answer while the build goes on there.
+describe('on a Linked machine the link lost the answer of the press (worfy-polish 186)', () => {
+  const TIMED_OUT = 'stories.make: Mini did not answer in time'
+  const UNREACHABLE = 'stories.make: Mini is unreachable'
+  type Result = { ok: true; value: unknown } | { ok: false; error: string }
+  /** What main of the Linked machine answers; `running` is asked on mount too, before the press. */
+  let running: () => Promise<Result>
+  let saved: Result
+  let answerMake: (result: Result) => void
+
+  beforeEach(() => {
+    running = () => Promise.resolve({ ok: true, value: null })
+    saved = { ok: true, value: null }
+    ipc.invoke.mockImplementation((channel: string) => {
+      if (channel === 'stories.make') return new Promise<Result>((resolve) => (answerMake = resolve))
+      if (channel === 'stories.running') return running()
+      if (channel === 'stories.saved') return Promise.resolve(saved)
+      return Promise.resolve({ ok: true, value: { stopped: true } })
+    })
+  })
+
+  const kept = (story: Story): Result => ({ ok: true, value: { savedAt: '2026-11-30T10:00:00.000Z', colleague: false, story } })
+  const under = (storyId: string, shownLines: string[]): (() => Promise<Result>) => () => Promise.resolve({ ok: true, value: { storyId, key: KEY_A, lines: shownLines } })
+
+  /** Presses the button `testId` and answers the storyId of the press. */
+  async function press(target: StoryTarget = PR_A, testId = 'pr-inbox-code-story'): Promise<string> {
+    render(
+      <Window>
+        <PrButton target={target} />
+      </Window>,
+    )
+    const button = await screen.findByTestId(testId)
+    await vi.waitFor(() => expect(calls('stories.running')).toHaveLength(1))
+    fireEvent.click(button)
+    expect(calls('stories.make')).toHaveLength(1)
+    return calls('stories.make')[0]!['storyId'] as string
+  }
+
+  /** main's answer of the press, as the link gives it, and everything the hook asks after it. */
+  const lose = (error: string) =>
+    act(async () => {
+      answerMake({ ok: false, error })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+  const reason = () => screen.getByTestId('story-progress-reason').textContent
+
+  for (const error of [TIMED_OUT, UNREACHABLE]) {
+    it(`"${error}", and the build is under way there: the bar shows it and its lines, and it ends with the story`, async () => {
+      const storyId = await press()
+      running = under(storyId, ['Read src/cart.ts', 'Grep cartTotal'])
+      await lose(error)
+      expect(calls('stories.running')[1]).toEqual({ projectId: 'p1', target: PR_A })
+      expect(screen.queryByTestId('story-progress-reason')).toBeNull()
+      expect(lines('story-progress-lines')).toEqual(['Read src/cart.ts', 'Grep cartTotal'])
+      tell('stories.activity', { storyId, text: 'Read src/money.ts' })
+      expect(lines('story-progress-lines')).toEqual(['Read src/cart.ts', 'Grep cartTotal', 'Read src/money.ts'])
+      // The build is followed, not asked for again.
+      expect(calls('stories.make')).toHaveLength(1)
+      const story = madeStory()
+      tell('stories.made', { storyId, projectId: 'p1', made: made(story) })
+      await vi.waitFor(() => expect(useNavigation.getState().view).toBe('story'))
+      expect(useStoryView.getState().story).toBe(story)
+      expect(screen.queryByTestId('pr-inbox-code-story-progress')).toBeNull()
+    })
+  }
+
+  it('the press had joined a build of another window: the bar follows that build, and its failure is shown', async () => {
+    await press()
+    running = under('s-other', ['Read src/cart.ts'])
+    await lose(TIMED_OUT)
+    tell('stories.activity', { storyId: 's-other', text: 'Grep cartTotal' })
+    expect(lines('story-progress-lines')).toEqual(['Read src/cart.ts', 'Grep cartTotal'])
+    tell('stories.made', { storyId: 's-other', projectId: 'p1', made: { key: KEY_A, reused: false, outcome: { status: 'failed', reason: 'gh is not signed in' } } })
+    await vi.waitFor(() => expect(reason()).toContain('gh is not signed in'))
+  })
+
+  it('Stop pressed before the answer was lost stays pressed, and ends the build', async () => {
+    const storyId = await press()
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    running = under(storyId, [])
+    await lose(TIMED_OUT)
+    expect(screen.getByTestId('story-progress').textContent).toContain('Stopping…')
+    expect(screen.getByRole('button', { name: 'Stop' }).getAttribute('aria-disabled')).toBe('true')
+    expect(calls('stories.stop')).toEqual([{ storyId }])
+    tell('stories.made', { storyId, projectId: 'p1', made: { key: KEY_A, reused: false, outcome: { status: 'stopped' } } })
+    await vi.waitFor(() => expect(screen.getByTestId('story-progress').textContent).toContain('Stopped'))
+  })
+
+  it('no build under way there, and a story kept: the story opens', async () => {
+    await press()
+    const story = madeStory()
+    saved = kept(story)
+    await lose(TIMED_OUT)
+    expect(calls('stories.saved').at(-1)).toEqual({ projectId: 'p1', key: KEY_A })
+    expect(useNavigation.getState().view).toBe('story')
+    expect(useStoryView.getState().story).toBe(story)
+    expect(screen.queryByTestId('pr-inbox-code-story-progress')).toBeNull()
+  })
+
+  it('no build under way there, a story kept, the button out of sight: the toast, not the story over the screen', async () => {
+    render(
+      <Window>
+        <div hidden>
+          <PrButton target={PR_A} />
+        </div>
+      </Window>,
+    )
+    fireEvent.click(await screen.findByTestId('pr-inbox-code-story'))
+    saved = kept(madeStory())
+    await lose(TIMED_OUT)
+    expect(shown()).toHaveLength(1)
+    expect(useNavigation.getState().view).toBe('canvas')
+  })
+
+  it('an Epic: the story kept under the Epic opens', async () => {
+    render(<StoryBuildButton projectId="p1" target={{ kind: 'epic', epic: 'demo-cart' }} title="Build" testId="epic" className="w-action" />)
+    fireEvent.click(await screen.findByTestId('epic'))
+    saved = kept(madeStory())
+    await lose(TIMED_OUT)
+    expect(calls('stories.saved')).toEqual([{ projectId: 'p1', key: 'epic:demo-cart' }])
+    expect(useNavigation.getState().view).toBe('story')
+  })
+
+  it('no build under way there and no story kept: the same error as before', async () => {
+    await press()
+    await lose(TIMED_OUT)
+    expect(reason()).toContain(TIMED_OUT)
+  })
+
+  it('the repository of the PR is not named: no key to look a story up by, the same error', async () => {
+    render(<StoryBuildButton projectId="p1" target={{ kind: 'pr', repo: null, number: 212 }} title="Build" testId="ticket" className="w-action" />)
+    fireEvent.click(await screen.findByTestId('ticket'))
+    saved = kept(madeStory())
+    await lose(TIMED_OUT)
+    expect(calls('stories.saved')).toEqual([])
+    expect(reason()).toContain(TIMED_OUT)
+  })
+
+  it('a rebuild with no build under way there: the kept story is the one it was to replace, so the same error', async () => {
+    saved = kept(madeStory())
+    await press(PR_A, 'pr-inbox-code-story-rebuild')
+    expect(calls('stories.make')[0]).toMatchObject({ rebuild: true })
+    await lose(TIMED_OUT)
+    expect(reason()).toContain(TIMED_OUT)
+    expect(useNavigation.getState().view).toBe('canvas')
+  })
+
+  it('the link is down: stories.running is not answered either, the same error, and no story is looked up', async () => {
+    await press()
+    const before = calls('stories.saved').length
+    running = () => Promise.resolve({ ok: false, error: 'stories.running: Mini is unreachable' })
+    saved = kept(madeStory())
+    await lose(UNREACHABLE)
+    expect(reason()).toContain(UNREACHABLE)
+    expect(calls('stories.saved')).toHaveLength(before)
+  })
+
+  it('any other error of stories.make is shown as before, and nothing is asked', async () => {
+    const storyId = await press()
+    running = under(storyId, ['Read src/cart.ts'])
+    await lose('Linked machines can only view the Projects of Mini: access is read-only')
+    expect(reason()).toContain('access is read-only')
+    expect(calls('stories.running')).toHaveLength(1)
+  })
+
+  it('the build ends while main is asked for it: its end stands, the answer about the build is dropped', async () => {
+    const storyId = await press()
+    let answerRunning: (result: Result) => void = () => undefined
+    running = () => new Promise((resolve) => (answerRunning = resolve))
+    await lose(TIMED_OUT)
+    tell('stories.made', { storyId, projectId: 'p1', made: { key: KEY_A, reused: false, outcome: { status: 'failed', reason: 'gh is not signed in' } } })
+    await act(async () => {
+      answerRunning({ ok: true, value: { storyId, key: KEY_A, lines: ['Read src/cart.ts'] } })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(reason()).toContain('gh is not signed in')
   })
 })
 

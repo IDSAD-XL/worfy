@@ -1,7 +1,8 @@
 # 186 — Code story, запущенная с другой машины через Link, падает по таймауту
 
 Type: bug
-Status: open
+Status: claimed 2026-12-02T21:46Z
+Branch: worfy-polish/186
 Blocked by: None — can start immediately
 Source: владелец 2026-11-30: «если билдить код стори смотря с другого компа, то он видимо падает в таймаут».
 Toast «Failed — stories.make: <machine> did not answer in time».
