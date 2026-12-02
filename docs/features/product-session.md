@@ -174,9 +174,11 @@ archive never takes a Product Session's Node, at any threshold of Settings → C
 
 | Situation | What happens | `product_save` answers |
 |---|---|---|
-| Full mode, files under `docs/product/` changed | The Project's Orchestrator gets a message: the changed files, their topics, and the request to save exactly these files with an ordinary docs PR without touching other changes. A busy Orchestrator gets it after its turn | `Asked the Orchestrator to save …` with the files |
+| Full mode, files under `docs/product/` differ from the main branch | The Project's Orchestrator gets a message: those files, their topics, the request to save exactly these files with an ordinary docs PR without touching other changes, and the commands that bring the checkout to main after the merge. A busy Orchestrator gets it after its turn | `Asked the Orchestrator to save …` with the files |
+| A file equals an earlier version of main, which main changed or removed since | The message names it apart, "Older than main, do not save", so the old copy does not undo the change. The copy stays on the disk | `… Older than main, not asked to be saved: …` with the files |
+| The main branch is unknown (no `origin`) or could not be read | The message names every changed file and says "Could not compare these files with main" with the reason; it has no commands | `Asked the Orchestrator to save …` with the files |
 | The same files with the same contents asked for before | Nothing is sent again | `The Orchestrator was already asked to save these changes; nothing new to save.` |
-| No changes | Nothing is sent | `nothing to save` |
+| No changes, or every changed file equals main | Nothing is sent | `nothing to save` |
 | Silent mode | Nothing is sent: the folder is outside git | `Silent mode: nothing to save` |
 | Autopilot runs the Orchestrator | Nothing is sent | `Autopilot runs the Orchestrator now: nothing was sent. …` |
 
@@ -210,9 +212,25 @@ once, and there is no limit across the app. The end of the turn aborts a request
 The lines reach the windows as events of their own, which the window keeps beside the transcript, not in it; each line
 keeps its number in the turn, so a screen reader hears only the new one.
 
-**Saving without git.** main runs one read, `git status --porcelain=v2` of `docs/product` in the Project root, and
-commits nothing. It remembers a fingerprint of the files it last asked about, path and contents, per Project, so the same
-changes make one message. One signal runs at a time per Project.
+**Saving without git.** The main process only reads: `git status --porcelain=v2` of `docs/product` in the Project root
+gives the changed files, and each is compared with the Project's main branch, the one the list of Tickets is read from
+([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)), not with the checkout's HEAD, which may lag behind. The
+comparison is by git's own hash, so CRLF in the working tree under `core.autocrlf` is no difference. The main branch is
+what the last fetch brought; the signal fetches nothing itself. In a Project merged locally (`local-green`) it is the
+local main branch, and the message carries no commands. The main process commits nothing. It remembers a fingerprint of
+the files it last named, path and contents, per Project, so the same changes make one message. One signal runs at a time
+per Project.
+
+**The checkout after the merge.** git refuses to move a checkout onto main while a file it would write there is untracked
+or modified, even one that equals main already. The message therefore ends with exact commands for the Orchestrator:
+`git fetch origin`; a `git reset` of the index entries, and only of them, of the files under `docs/product` that differ
+from HEAD, to main's; then `git checkout --detach origin/main` on a detached HEAD, or `git merge --ff-only origin/main` on
+the main branch. git leaves a file alone when its index entry is main's already, so nothing is removed, set aside or put
+back: a copy equal to main becomes a clean file, and what the Product Session edited or deleted after the save stays as an
+uncommitted change. One case is not kept: a file that was never in the checkout's HEAD, was saved, and was deleted before
+the checkout reached main comes back with main. When an edit elsewhere is in the way, git refuses and nothing moves. worfy
+runs none of these commands itself: it writes nothing into the repository
+([ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
 
 ### Implementation
 
@@ -225,7 +243,7 @@ changes make one message. One signal runs at a time per Project.
 | `src/main/vendors/claude/options.ts` | The PreToolUse hook with the guard, `WORFY_SESSION_KIND`, the Mind map server |
 | `src/main/vendors/claude/query.ts` | The Product Session folder of the Project, the Mind map server for a Product Session only |
 | `src/main/mcp/canvas-server.ts` | `autopilot_start` refused in a Product Session |
-| `src/main/product/save-signal.ts` | `SaveSignal`: the `git status` read, the message to the Orchestrator, the answers |
+| `src/main/product/save-signal.ts` | `SaveSignal`: the `git status` read, the comparison with the main branch, the message to the Orchestrator with the commands for the checkout, the answers |
 | `src/shared/product/paths.ts` | `productFolder` and the names of a topic folder |
 | `src/renderer/shell/sidebar/SessionsSection.tsx`, `src/renderer/palette/commands.ts` | The two entries "New Product Session" |
 | `src/renderer/session/SessionView.tsx`, `src/renderer/session/ProductSessionPanel.tsx` | The header, the body, the chat's heading and the agents strip |
@@ -250,7 +268,8 @@ changes make one message. One signal runs at a time per Project.
 - `test/unit/product-guard.test.ts`, `test/unit/agent-options.test.ts`: the file and shell rules, the hook and the
   environment.
 - `test/contract/canvas-tools.test.ts`: `autopilot_start` in a Product Session, the Product Session folder by mode.
-- `test/contract/product-save-signal.test.ts`: the save signal and its answers, also on Close and archive.
+- `test/contract/product-save-signal.test.ts`: the save signal and its answers, also on Close and archive; the files
+  named against main, and the message's commands run in a repository with an `origin`.
 - `test/unit/product-transcript.test.tsx`, `test/unit/session-view.test.tsx`: the rows the chat shows and hides, the
   bubbles, the status line, the queued messages, find, the header and the input field against a plain Session.
 - `test/unit/advisor-status.test.tsx`: the status line of each kind of step, short arguments, its time and when it

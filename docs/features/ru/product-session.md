@@ -136,9 +136,11 @@ Orchestrator-а. Они задают процесс: карта темы — `wo
 
 | Случай | Что происходит | Ответ `product_save` |
 |---|---|---|
-| Full mode, файлы под `docs/product/` изменились | Orchestrator Project-а получает сообщение: изменённые файлы, их темы и просьба сохранить ровно эти файлы обычным docs PR, не трогая другие изменения. Занятый Orchestrator получает его после своего хода | `Asked the Orchestrator to save …` со списком файлов |
+| Full mode, файлы под `docs/product/` отличаются от main-ветки | Orchestrator Project-а получает сообщение: эти файлы, их темы, просьба сохранить ровно их обычным docs PR, не трогая другие изменения, и команды, которые после merge переводят checkout на main. Занятый Orchestrator получает его после своего хода | `Asked the Orchestrator to save …` со списком файлов |
 | Те же файлы с тем же содержимым уже просили сохранить | Повторно ничего не уходит | `The Orchestrator was already asked to save these changes; nothing new to save.` |
-| Изменений нет | Ничего не уходит | `nothing to save` |
+| Файл равен прежней версии main, а main с тех пор его изменил или удалил | Сообщение называет его отдельно, «Older than main, do not save», чтобы старая копия не откатила правку. Копия остаётся на диске | `… Older than main, not asked to be saved: …` со списком файлов |
+| Main-ветка неизвестна (нет `origin`) или не прочиталась | Сообщение называет все изменённые файлы и говорит «Could not compare these files with main» с причиной; команд в нём нет | `Asked the Orchestrator to save …` со списком файлов |
+| Изменений нет, или каждый изменённый файл равен main | Ничего не уходит | `nothing to save` |
 | Silent mode | Ничего не уходит: папка вне git | `Silent mode: nothing to save` |
 | Autopilot ведёт Orchestrator | Ничего не уходит | `Autopilot runs the Orchestrator now: nothing was sent. …` |
 
@@ -159,9 +161,25 @@ Harness читает эту переменную: с ней печатаются
 система переписывает перед открытием файла (`x.`, `x:stream`, короткое имя `PRODUC~1`). Папка и её устройство — в
 [ADR-0101](../../adr/0101-product-session-folder-and-mind-map.md).
 
-**Сохранение без git.** main делает одно чтение, `git status --porcelain=v2` для `docs/product` в корне Project-а, и
-ничего не коммитит. Он помнит по Project-у отпечаток файлов, о которых спрашивал в последний раз, — путь и содержимое, —
-поэтому одни и те же изменения дают одно сообщение. Для одного Project-а сигналы идут по одному.
+**Сохранение без git.** Main process только читает: `git status --porcelain=v2` для `docs/product` в корне Project-а даёт
+изменённые файлы, и каждый сравнивается с main-веткой Project-а — той, из которой читается список Ticket-ов
+([ADR-0107](../../adr/0107-workflow-read-from-main-branch.md)), — а не с HEAD checkout-а, который может отставать.
+Сравнение идёт по hash-у самого git, поэтому CRLF в рабочем дереве при `core.autocrlf` отличием не считается. Main-ветка —
+та, что принёс последний fetch; сам сигнал fetch не делает. В Project-е с локальным merge (`local-green`) это локальная
+main-ветка, и команд в сообщении нет. Main process ничего не коммитит. Он помнит по Project-у отпечаток файлов, которые
+назвал в последний раз, — путь и содержимое, — поэтому одни и те же изменения дают одно сообщение. Для одного Project-а
+сигналы идут по одному.
+
+**Checkout после merge.** git отказывается переводить checkout на main, пока файл, который он там записал бы, —
+неотслеживаемый или изменённый, даже если тот уже равен main. Поэтому сообщение кончается точными командами для
+Orchestrator-а: `git fetch origin`; `git reset` записей index-а, и только их, у файлов под `docs/product`, которые
+отличаются от HEAD, — на записи main; затем `git checkout --detach origin/main` при detached HEAD или
+`git merge --ff-only origin/main` на main-ветке. Файл, у которого запись в index-е уже такая, как в main, git не трогает,
+так что ничего не удаляется, не откладывается и не возвращается: копия, равная main, становится чистым файлом, а то, что
+Product Session изменила или удалила после сохранения, остаётся незакоммиченной правкой. Один случай не сохраняется:
+файл, которого никогда не было в HEAD checkout-а, сохранили, а потом удалили до перехода checkout-а на main, — он
+вернётся вместе с main. Когда мешает правка в другом месте, git отказывает, и ничего не двигается. Сам worfy этих команд
+не запускает: в репозиторий он не пишет ([ADR-0005](../../adr/0005-worfy-own-state-inventory.md)).
 
 ### Implementation
 
@@ -174,7 +192,7 @@ Harness читает эту переменную: с ней печатаются
 | `src/main/vendors/claude/options.ts` | Hook PreToolUse с guard-ом, `WORFY_SESSION_KIND`, Mind map server |
 | `src/main/vendors/claude/query.ts` | Папка Product Session Project-а, Mind map server только для Product Session |
 | `src/main/mcp/canvas-server.ts` | Отказ `autopilot_start` в Product Session |
-| `src/main/product/save-signal.ts` | `SaveSignal`: чтение `git status`, сообщение Orchestrator-у, ответы |
+| `src/main/product/save-signal.ts` | `SaveSignal`: чтение `git status`, сравнение с main-веткой, сообщение Orchestrator-у с командами для checkout-а, ответы |
 | `src/shared/product/paths.ts` | `productFolder` и имена в папке темы |
 | `src/renderer/shell/sidebar/SessionsSection.tsx`, `src/renderer/palette/commands.ts` | Два входа «New Product Session» |
 | `src/renderer/session/SessionView.tsx`, `src/renderer/session/ProductSessionPanel.tsx` | Шапка, тело, заголовок чата и полоса агентов |
@@ -194,7 +212,8 @@ Harness читает эту переменную: с ней печатаются
 - `test/contract/node-sessions.test.ts`, `test/contract/sessions-vendor.test.ts`: вид на каждом старте и отказ в Vendor-е.
 - `test/unit/product-guard.test.ts`, `test/unit/agent-options.test.ts`: правила файлов и shell, hook и окружение.
 - `test/contract/canvas-tools.test.ts`: `autopilot_start` в Product Session, папка Product Session по режиму.
-- `test/contract/product-save-signal.test.ts`: сигнал сохранения и его ответы, в том числе при Close и архиве.
+- `test/contract/product-save-signal.test.ts`: сигнал сохранения и его ответы, в том числе при Close и архиве; какие
+  файлы названы относительно main, и команды сообщения, запущенные в репозитории с `origin`.
 - `test/unit/product-transcript.test.tsx`, `test/unit/session-view.test.tsx`: какие строки чат показывает и прячет,
   пузыри, строка статуса, сообщения очереди, поиск, шапка и строка ввода против обычной Session.
 - `test/unit/advisor-status.test.tsx`: строка статуса для каждого вида шага, короткие аргументы, её время и когда оно

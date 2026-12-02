@@ -1,7 +1,8 @@
 # 198 — После сохранения Product Session основной checkout доходит до main без ручной работы
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T20:08Z
+Branch: worfy-polish/198
 Blocked by: None — can start immediately
 Review depth: medium
 Source: решение владельца 2026-12-02, тема `claude-projects-parity`, Q36 «принимаю»
