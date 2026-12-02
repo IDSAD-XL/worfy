@@ -200,9 +200,9 @@ those, then asks for the view. Work track gets the facts with no responses. A qu
 does not answer within 30 seconds fails, the worker is stopped, and the next question starts a new one; a worker that
 never started leaves the index to the main process, with one warning. The index keeps the names of each folder, the stamp of each file and the parse of each
 file. One recursive watch of `<Claude home>/projects` (`fs.watch`: FSEvents on macOS, ReadDirectoryChangesW on Windows,
-inotify on Linux) tells it which files changed; only those are stated and read again. A sweep that states every file
-catches an event that was lost: at the first question, when the watch starts again, and then at most every 15 minutes;
-with no watch running, every question sweeps. A transcript file that only grew is read on from where the last read
+inotify on Linux) tells it which files changed; only those, and one whose last stat or listing failed, are stated and
+read again. A sweep that states every file catches an event that was lost: at the first question, when the watch starts
+again, and then at most every 15 minutes; with no watch running, every question sweeps. A transcript file that only grew is read on from where the last read
 stopped, at a whole line, and the kept parse takes the new lines; a file replaced, cut shorter or written anew in place
 is read again from its start. A file last written before the period or the window asked is never read.
 
