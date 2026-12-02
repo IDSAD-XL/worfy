@@ -194,7 +194,8 @@ worfy ничего не пишет в репозитории Project-ов — н
   - «Нет правок» — `git status` пуст, untracked тоже правка; «нет коммитов» — ни на ветке, ни на HEAD worktree-а.
     Не ясно — worktree остаётся. Оставленный worktree убирает только кнопка Remove worktree в истории, после
     подтверждения пользователя; ветка с коммитами остаётся и тогда.
-  - Такой же fetch main уже делает у показанного Project-а (ADR-0107, пункт 6); новое здесь — worktree-ы и ветки.
+  - Такой же fetch main уже делает, но только у Project-а, который показывает окно (ADR-0107, пункты 3 и 6). Новое здесь —
+    fetch Project-а, которого не показывает ни одно окно, worktree-ы и ветки.
   - Инвентарь: `<WORFY_DATA_DIR>/schedules/schedules.json` — все Schedule-ы Machine с согласием и последней обработанной
     датой; `<WORFY_DATA_DIR>/schedules/runs/<id>.json` — 50 последних run-ов одного Schedule, файл уходит вместе с ним
     по Delete. Писать их будет только main, через `src/main/storage/json-file.ts`. В репозиторий Project-а эти файлы не

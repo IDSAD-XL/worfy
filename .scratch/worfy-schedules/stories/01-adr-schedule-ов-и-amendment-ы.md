@@ -34,7 +34,7 @@ Code: `docs/adr/0114-assistant-app-session.md:190-197` · key lines: 190, 192, 1
 
 ## 3. Что main может делать в репозитории, и где это кончается
 
-Code: `docs/adr/0005-worfy-own-state-inventory.md:189-197` · key lines: 189, 191, 192, 194, 195
+Code: `docs/adr/0005-worfy-own-state-inventory.md:189-198` · key lines: 189, 191, 192, 194, 195
 
 ```md
   [ADR-0118](0118-schedules.md); действует с его принятием владельцем). Исключение: для scheduled run-а main worfy сам
@@ -45,7 +45,8 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:189-197` · key lines: 189, 19
   - «Нет правок» — `git status` пуст, untracked тоже правка; «нет коммитов» — ни на ветке, ни на HEAD worktree-а.
     Не ясно — worktree остаётся. Оставленный worktree убирает только кнопка Remove worktree в истории, после
     подтверждения пользователя; ветка с коммитами остаётся и тогда.
-  - Такой же fetch main уже делает у показанного Project-а (ADR-0107, пункт 6); новое здесь — worktree-ы и ветки.
+  - Такой же fetch main уже делает, но только у Project-а, который показывает окно (ADR-0107, пункты 3 и 6). Новое здесь —
+    fetch Project-а, которого не показывает ни одно окно, worktree-ы и ветки.
 ```
 
 - Что делает: первые пять строк — текст spec-а; под ними — что считать чистым worktree и кнопка Remove worktree.
@@ -57,20 +58,37 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:189-197` · key lines: 189, 19
 
 ## 4. Одной политикой push не остановить — сказано прямо
 
-Code: `docs/adr/0118-schedules.md:95-102` · key lines: 95, 96, 97, 98, 99
+Code: `docs/adr/0118-schedules.md:98-122` · key lines: 98, 102, 103, 111, 117, 120
 
 ```md
 1. **Чем держать Q1 spec-а — вопрос владельцу до Ticket-ов 13 и 06.** Политика судит только дошедший запрос. unattended
    Session Claude Code идёт в `bypassPermissions` (`src/main/vendors/claude/options.ts`), где о простом `git push` Claude
-   Code не спрашивает; unattended Codex идёт в Full access, и запросов нет совсем (ADR-0098, «Codex»). park бывает только
-   при On; в Off и Shadow дошедший запрос получает отказ. Значит, одной политикой push своей ветки не остановить.
-   Варианты: (а) hook worfy, который в run-е отказывает push и `gh pr create` (образец —
-   `src/main/agent/memory-guard.ts`; он есть только у Claude Code, Codex-у нужен свой путь), — рекомендация; (б) описать
-   как известную границу: push в main и force push без lease всё равно держит hook guard там, где подключён Harness; (в)
-   вести run не в `bypassPermissions` и не в Full access — тогда судится каждый запрос, а без On каждый получает отказ.
+   Code по умолчанию не спрашивает (исключения — `ask` от hook-а и правило `permissions.ask` пользователя, которое в
+   bypass не измерено); unattended Codex идёт в Full access, и запросов нет совсем (ADR-0098, «Codex»). park бывает
+   только при On; в Off и Shadow дошедший запрос получает отказ. Значит, одной политикой push своей ветки не остановить.
+   - **(а) Hook worfy отказывает** push и `gh pr create` scheduled run-а. Меняет Q1: отказ вместо park и Attention
+     item-а, которых ждут spec («Решения владельца по вопросам spec-а», Q1; «Путь владельца», 6) и Ticket-ы 06 и 13, — Q1
+     пришлось бы сменить владельцу.
+   - **(б) Известная граница:** описать, не закрывать. Push в main и force push без lease держит hook guard Harness-а
+     там, где Harness подключён.
+   - **(в) Run не в `bypassPermissions` и не в Full access:** судится запрос, о котором спросил Vendor; без On каждый
+     получает отказ. Меняет ADR-0022 и `launchSettings` (`src/main/agent/session-settings.ts`), а правило allow
+     пользователя на push минует политику и тут.
+   - **(г) Hook worfy ждёт человека — рекомендация:** Q1 дословно, на Claude Code. PreToolUse hook на `git push` и
+     `gh pr create` задаёт вопрос на gate Session-а и ждёт ответа в любом положении Auto-approval, с пределом park-а; из
+     этого — park и Attention item (Needs you). Ждать hook умеет и сейчас (`TOOL_USE_HOOK_TIMEOUT_S`,
+     `src/main/vendors/claude/options.ts`; `claudeProductWriteAsker`, `src/main/vendors/claude/session.ts`), но в
+     unattended Session он отвечает `unattended`: это надо поменять. Обе команды уже узнаёт
+     `src/main/agent/product-guard.ts`; он лексический, и скрипт, который зовёт git сам, пройдёт.
+     - Проще — ответ `ask`: после него в `bypassPermissions` вызывается `canUseTool` (измерено: Epic
+       `worfy-harness-guarantees`, Ticket 01, п. 4; ADR-0115), то есть политика. Но тогда park — только при On, и `ask`
+       внутри Subagent-а не измерен.
+     - На Codex — отказ: `ask` он не принимает (ADR-0115). Hook guard Harness-а на Codex работает и знает
+       `WORFY_UNATTENDED` (`harness/hooks/guard.mjs`), но эта переменная стоит и у Autopilot-а, так что run-у нужен свой
+       признак; без Harness на Codex не держит ничто. Отказ вместо park на Codex — тоже смена Q1, для Codex.
 ```
 
-- Что делает: называет, почему park не держит Q1 spec-а, и даёт владельцу три варианта.
+- Что делает: называет, почему park не держит Q1 spec-а, и даёт владельцу четыре варианта с ценой каждого.
 - Почему здесь: ADR-0098, раздел «Чего политика не закрывает», и код режима unattended Session говорят это о Run-е;
   spec о scheduled run-е этого не говорит.
 - Без него: ADR обещал бы «push ждёт владельца» как свойство, которого у кода не будет.
@@ -97,8 +115,8 @@ exit 0 с «nothing ran»: в diff только документы.
    - Ответ: согласие привязано к четырём полям — текст, Project, Vendor, модель; имени среди них нет
    - Строки: `docs/adr/0118-schedules.md:31-34`
 2. Почему `git push` своей ветки может пройти без владельца, хотя правила allow для push нет?
-   - Ответ: политика судит только запросы, а в bypassPermissions и Full access запроса о таком push-е нет
-   - Строки: `docs/adr/0118-schedules.md:95-98`
+   - Ответ: политика судит только запросы, а в bypassPermissions (по умолчанию) и в Full access запроса о таком push-е нет
+   - Строки: `docs/adr/0118-schedules.md:98-102`
 3. Что остаётся в репозитории после run-а, который сделал один commit?
    - Ответ: worktree и ветка; worktree убирает Remove worktree после подтверждения, ветку с коммитами worfy не удаляет
    - Строки: `docs/adr/0005-worfy-own-state-inventory.md:191-196`

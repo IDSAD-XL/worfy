@@ -72,9 +72,10 @@ Amendment «действует с его принятием владельцем
 
 **Что владельцу решить, кроме текстов** (ADR-0118, «Что остаётся открытым», пункт 1). Q1 spec-а «push всегда ждёт
 владельца» одной Approval policy не держится. unattended Session Claude Code идёт в `bypassPermissions`
-(`src/main/vendors/claude/options.ts:932`), и простой `git push` до политики не доходит; unattended Codex идёт в Full
-access и не спрашивает вовсе (ADR-0098, «Codex»). park бывает только при On. Нужно выбрать до Ticket-ов 13 и 06: hook
-worfy (рекомендация), известная граница или другой режим.
+(`src/main/vendors/claude/options.ts:932`), и простой `git push` до политики по умолчанию не доходит; unattended Codex
+идёт в Full access и не спрашивает вовсе (ADR-0098, «Codex»). park политики бывает только при On. Нужно выбрать до
+Ticket-ов 13 и 06: (а) hook отказывает — меняет Q1; (б) известная граница; (в) другой режим — меняет ADR-0022; (г) hook
+ждёт человека — рекомендация, держит Q1 дословно на Claude Code, на Codex — отказ.
 
 Решено по ходу, где spec молчит или спорит с собой:
 
@@ -82,15 +83,19 @@ worfy (рекомендация), известная граница или др�
 - Remove worktree — в исключении ADR-0005: в тексте spec-а его там не было, а в решении о run-е он есть; ветка с
   коммитами остаётся.
 - Off и Shadow: park-а нет, запрос получает отказ, как у Run-а (ADR-0098, пункт 1).
-- Уведомления: текст spec-а («Scheduled run») называет три исхода, таблица сбоев — ещё Interrupted и остановки, после
-  которых Schedule ждёт человека. В ADR — таблица.
+- Правило git пункта 4 ADR-0098 действует в worktree run-а, и только на Claude Code: на Codex git не одобряется никогда.
+- Исключение ADR-0005 покрывает и fetch Project-а, которого не показывает ни одно окно: ADR-0107 его не делает.
+- Уведомления: три исхода называют spec («Scheduled run», «Готово, когда») и Ticket-ы 01 и 06, таблица сбоев — ещё
+  Interrupted и остановки, после которых Schedule ждёт человека. В ADR — таблица.
 - Отпечаток не ловит процесс, который перепишет файл вместе с ним: записано в ADR.
 
 Открытое для Ticket-а 06: `--no-track` и hooks репозитория у `git worktree add`; пункт Schedule-а без Project-а (ядро уже
 держит пункты всей Machine, `assistant/items.json`); исход при cap 2 ADR-0108.
 
 Где сверено: `src/main/agent/auto-approve/policy.ts` (порядок, push), `roots.ts`, `run-approval.ts`,
-`src/main/workflow/fetch.ts` и ADR-0107, пункт 6 (fetch уже есть), `src/main/changes/git.ts` (`EXACT_FORMS`),
+`src/main/workflow/fetch.ts` и ADR-0107, пункты 3 и 6 (fetch уже есть у показанного Project-а),
+`src/main/vendors/claude/options.ts:466-494` и `session.ts:292-307` (hook ждёт человека, unattended — нет),
+`src/main/agent/product-guard.ts:22-27`, `harness/hooks/guard.mjs:2119`, `src/main/changes/git.ts` (`EXACT_FORMS`),
 `src/main/autopilot/chat-confirm.ts` (`UNATTENDED_MESSAGE`), `src/main/vendors/claude/query.ts:499` (hook памяти в любой
 unattended Session), `harness/lib/protected-areas.cjs` (`openPlaces`: TMPDIR открыт).
 

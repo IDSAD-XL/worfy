@@ -34,7 +34,9 @@ policy ([ADR-0098](0098-approval-policy.md), пункт 3) — только ко
    Accept. Имя, правило и порог Limits меняет щелчок пользователя, но согласия они не снимают.
    - Отпечаток ловит правку без Accept. Процесс с правами пользователя, который перепишет файл вместе с отпечатком, он
      не ловит: от таких процессов worfy себя не защищает (ADR-0098, «Чего политика не закрывает»). Агенту запись в папку
-     данных запрещают hard deny и hook guard (ADR-0115).
+     данных запрещают hard deny — в запросе, который дошёл до политики, — и hook guard Harness-а: он лексический, скрипт
+     его обходит ([ADR-0115](0115-harness-guarantees-in-hook-and-land.md), «Обход скриптом»), и стоит он только там, где
+     Harness подключён.
    - Согласие — на текст, а не на то, что по нему прочитает агент: `CLAUDE.md`, skills и файлы Project-а в нём не стоят.
 
 4. **Правило повтора — пресеты и подмножество RRULE с IANA-поясом; даты считает worfy, а не модель** (Q13), не чаще раза в
@@ -63,11 +65,12 @@ policy ([ADR-0098](0098-approval-policy.md), пункт 3) — только ко
    - **Push и `gh pr create` ждут владельца** (Q1 spec-а): правила allow для push нет. Политики для этого мало — раздел
      «Что остаётся открытым», пункт 1.
 
-9. **Уведомление — только на ошибку или «нужен человек»** (Q16): Error, Timed out, Needs you. Таблица сбоев spec-а
-   относит сюда ещё Interrupted и то, после чего Schedule без человека не пойдёт: согласие потеряно, нет Project-а или
-   модели, пауза после трёх ошибок; в тексте spec-а («Scheduled run») их нет. ADR берёт таблицу: по ней написано
-   «Готово, когда» Ticket-а 06. Done, Missed и пропуск из-за Limits или идущего run-а не уведомляют никогда. Текста
-   prompt-а нет ни в уведомлении, ни в log-е.
+9. **Уведомление — только на ошибку или «нужен человек»** (Q16). Spec и Ticket-ы тут расходятся. Три исхода — Error,
+   Timed out, Needs you — называют spec, «Scheduled run» и «Готово, когда», и Ticket-ы 01 и 06, «Что строить». Таблица
+   spec-а «Сбои и что видит пользователь» добавляет Interrupted и то, после чего Schedule без человека не пойдёт:
+   согласие потеряно, нет Project-а или модели, пауза после трёх ошибок. ADR берёт таблицу: она держится слов Q16, и на
+   неё ссылается «Готово, когда» Ticket-а 06; подтверждает владелец. Done, Missed и пропуск из-за Limits или идущего
+   run-а не уведомляют никогда. Текста prompt-а нет ни в уведомлении, ни в log-е.
 
 10. **Linked machine видит Schedule-ы только для чтения и при Full access ставит на паузу** (Q17, Q3 spec-а). Resume,
     правка, Run now и Delete — только на своей Machine: каналы `local`.
@@ -94,12 +97,29 @@ policy ([ADR-0098](0098-approval-policy.md), пункт 3) — только ко
 
 1. **Чем держать Q1 spec-а — вопрос владельцу до Ticket-ов 13 и 06.** Политика судит только дошедший запрос. unattended
    Session Claude Code идёт в `bypassPermissions` (`src/main/vendors/claude/options.ts`), где о простом `git push` Claude
-   Code не спрашивает; unattended Codex идёт в Full access, и запросов нет совсем (ADR-0098, «Codex»). park бывает только
-   при On; в Off и Shadow дошедший запрос получает отказ. Значит, одной политикой push своей ветки не остановить.
-   Варианты: (а) hook worfy, который в run-е отказывает push и `gh pr create` (образец —
-   `src/main/agent/memory-guard.ts`; он есть только у Claude Code, Codex-у нужен свой путь), — рекомендация; (б) описать
-   как известную границу: push в main и force push без lease всё равно держит hook guard там, где подключён Harness; (в)
-   вести run не в `bypassPermissions` и не в Full access — тогда судится каждый запрос, а без On каждый получает отказ.
+   Code по умолчанию не спрашивает (исключения — `ask` от hook-а и правило `permissions.ask` пользователя, которое в
+   bypass не измерено); unattended Codex идёт в Full access, и запросов нет совсем (ADR-0098, «Codex»). park бывает
+   только при On; в Off и Shadow дошедший запрос получает отказ. Значит, одной политикой push своей ветки не остановить.
+   - **(а) Hook worfy отказывает** push и `gh pr create` scheduled run-а. Меняет Q1: отказ вместо park и Attention
+     item-а, которых ждут spec («Решения владельца по вопросам spec-а», Q1; «Путь владельца», 6) и Ticket-ы 06 и 13, — Q1
+     пришлось бы сменить владельцу.
+   - **(б) Известная граница:** описать, не закрывать. Push в main и force push без lease держит hook guard Harness-а
+     там, где Harness подключён.
+   - **(в) Run не в `bypassPermissions` и не в Full access:** судится запрос, о котором спросил Vendor; без On каждый
+     получает отказ. Меняет ADR-0022 и `launchSettings` (`src/main/agent/session-settings.ts`), а правило allow
+     пользователя на push минует политику и тут.
+   - **(г) Hook worfy ждёт человека — рекомендация:** Q1 дословно, на Claude Code. PreToolUse hook на `git push` и
+     `gh pr create` задаёт вопрос на gate Session-а и ждёт ответа в любом положении Auto-approval, с пределом park-а; из
+     этого — park и Attention item (Needs you). Ждать hook умеет и сейчас (`TOOL_USE_HOOK_TIMEOUT_S`,
+     `src/main/vendors/claude/options.ts`; `claudeProductWriteAsker`, `src/main/vendors/claude/session.ts`), но в
+     unattended Session он отвечает `unattended`: это надо поменять. Обе команды уже узнаёт
+     `src/main/agent/product-guard.ts`; он лексический, и скрипт, который зовёт git сам, пройдёт.
+     - Проще — ответ `ask`: после него в `bypassPermissions` вызывается `canUseTool` (измерено: Epic
+       `worfy-harness-guarantees`, Ticket 01, п. 4; ADR-0115), то есть политика. Но тогда park — только при On, и `ask`
+       внутри Subagent-а не измерен.
+     - На Codex — отказ: `ask` он не принимает (ADR-0115). Hook guard Harness-а на Codex работает и знает
+       `WORFY_UNATTENDED` (`harness/hooks/guard.mjs`), но эта переменная стоит и у Autopilot-а, так что run-у нужен свой
+       признак; без Harness на Codex не держит ничто. Отказ вместо park на Codex — тоже смена Q1, для Codex.
 2. **`git worktree add`** (Ticket 06): без upstream (`--no-track`), чтобы простой `git push` не вёл в основную ветку;
    hook `post-checkout` и filter-ы репозитория — запускать ли их из main.
 3. **Attention item Schedule-а, Project которого удалён** (Ticket 06): ядро внимания уже держит пункты всей Machine
