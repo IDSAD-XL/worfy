@@ -130,8 +130,10 @@ describe('the scheduler in the running app', () => {
     // The schema of the marks before ticket 189.
     const before = z.partialRecord(checkKindSchema, z.object({ startedAt: z.number().optional(), succeededAt: z.number().optional(), failures: z.number().int().min(1).optional().catch(undefined) }))
     expect(readJsonFile(file, before)).toEqual({ slack: { startedAt: 1, failures: 2 } })
-    writeFileSync(file, JSON.stringify({ slack: { startedAt: 1, failures: 2, reason: 7 } }))
-    expect(fileCheckMarks(file).read()).toEqual({ slack: { startedAt: 1, failures: 2 } })
+    for (const reason of [7, '', 'y'.repeat(301)]) {
+      writeFileSync(file, JSON.stringify({ slack: { startedAt: 1, failures: 2, reason } }))
+      expect(fileCheckMarks(file).read()).toEqual({ slack: { startedAt: 1, failures: 2 } })
+    }
     expect(readdirSync(dirname(file))).toEqual([CHECK_MARKS_FILE])
   })
 

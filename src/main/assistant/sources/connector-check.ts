@@ -21,7 +21,7 @@
 import type { AttentionEvent } from '../../../shared/assistant/attention'
 import type { SourceCheckKind } from '../../../shared/assistant/schedule/settings'
 import { SOURCE_ITEMS_MAX, sourceAnswerJsonSchema, sourceItemsOf, type SourceItem } from '../../../shared/assistant/source-items'
-import { readToolsOf, type Connector, type ConnectorCallEnd, type ConnectorCallSpec } from '../../vendors/claude/connector-check'
+import { readToolsOf, statusText, type Connector, type ConnectorCallEnd, type ConnectorCallSpec } from '../../vendors/claude/connector-check'
 import type { AssistantUsageLedger } from '../budget/ledger'
 import type { AttentionCore } from '../core/attention-core'
 import { CheckFailure, type CheckRun, type CheckRunResult } from '../schedule/scheduler'
@@ -98,7 +98,7 @@ export function sourceCheckRun(recipe: ConnectorRecipe, deps: SourceCheckDeps): 
     const connectors = listed.filter((each) => recipe.isConnector(each.name))
     const connector = connectors.find((each) => each.status === 'connected') ?? connectors[0]
     if (connector === undefined) return fail('the user has no claude.ai connector for it')
-    if (connector.status !== 'connected') return fail(`its connector is ${connector.status}: it waits in claude.ai`)
+    if (connector.status !== 'connected') return fail(`its connector is ${statusText(connector.status)}: it waits in claude.ai`)
     const readTools = readToolsOf(connector, recipe.readTools)
     if (readTools.length === 0) return fail('its connector has no read tool the recipe names')
     const projects = deps.projects()

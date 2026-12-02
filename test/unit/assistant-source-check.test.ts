@@ -343,8 +343,15 @@ describe('the call is limited before the model is called', () => {
     expect(fake.prompts).toHaveLength(1)
   })
 
-  it('refuses a tool of another server in the context without naming it', async () => {
-    const usage = { ...CONTEXT, mcpTools: [...CONTEXT.mcpTools, { name: 'mcp__claude_ai_Acme__read', serverName: 'claude_ai_Acme', tokens: 10 }] }
+  it('refuses when a second server has the connector’s own name', async () => {
+    const fake = fakeClaude('answer-good.jsonl', { status: [...SLACK_STATUS, ...SLACK_STATUS.map((each) => ({ ...each }))] })
+    await expect(setup(fake).run()).rejects.toMatchObject({ reason: 'the call was refused before the model: Claude Code started another server (connected) next to claude.ai Slack' })
+    expect(fake.prompts).toEqual([])
+  })
+
+  // The second one's key begins with the connector's own.
+  it.each(['claude_ai_Acme', 'claude_ai_Slack_2'])('refuses a tool of another server (%s) in the context without naming it', async (key) => {
+    const usage = { ...CONTEXT, mcpTools: [...CONTEXT.mcpTools, { name: `mcp__${key}__x`, serverName: key, tokens: 10 }] }
     const fake = fakeClaude('answer-good.jsonl', { usage })
     const { journal, run } = setup(fake)
     await expect(run()).rejects.toMatchObject({ reason: 'the call was refused before the model: the context holds a tool, which is not a read tool of claude.ai Slack' })
@@ -356,6 +363,8 @@ describe('the call is limited before the model is called', () => {
     const status = SLACK_STATUS.map((each) => ({ ...each, status: 'claude.ai Acme is broken' }))
     const { run } = setup(fakeClaude('answer-good.jsonl', { status }))
     await expect(run()).rejects.toMatchObject({ reason: 'the call was refused before the model: claude.ai Slack is unknown' })
+    const listed = setup(fakeClaude('answer-good.jsonl'), { listConnectors: () => Promise.resolve(connectorsOf(status)) })
+    await expect(listed.run()).rejects.toMatchObject({ reason: 'its connector is unknown: it waits in claude.ai' })
   })
 
   it('refuses when the connector itself did not connect', async () => {

@@ -141,5 +141,16 @@ console.
 - Вне раздела «Где в коде» правлены два файла на пути причины до экрана: `src/shared/assistant/settings-view.ts`,
   `src/main/assistant/settings/panel.ts`.
 
+Известные пределы:
+
+- Connector, который пользователь скрыл своим `deniedMcpServers` в user settings, в список не попадает; если
+  `managedSettings` отброшен, проверка откажет (безопасно).
+- Серверов из `~/.claude.json` в `others` нет: выключаются по имени только connector-ы claude.ai.
+
+Раунд 1 review: второй connector той же проверки и второй сервер со своим именем закрыты test-ами (оба mutant-а review —
+`!connectors.includes(each)` и `server.name !== own.name` — красные); статус из списка connector-ов идёт в причину через
+`statusText` (mutant без него красный); test-ы на `claude_ai_Slack_2`, «claude.ai SLACK», причину в 301 знак и причину без
+неудач.
+
 Не проверено: вживую, на настоящих connector-ах, — ручной пункт. То, что denylist из `--settings` действует вместе с
 managed settings администратора, известно из документации типов, а не из прогона.

@@ -772,6 +772,11 @@ describe('the reason of the last failure (worfy-polish ticket 189)', () => {
     warn.mockRestore()
   })
 
+  it('without failures is not told', () => {
+    marks = memoryCheckMarks({ slack: { startedAt: 1, reason: 'its connector is needs-auth' } })
+    expect(scheduler().failureReason('slack')).toBeNull()
+  })
+
   it('goes with the failures when the check is given another interval', () => {
     vi.setSystemTime(utc(2026, 11, 25, 8, 0))
     slackEvery(60)

@@ -135,8 +135,8 @@ describe('connectorCheckOptions', () => {
   // worfy-polish ticket 189: a denylist holds where an admin's managed settings drop worfy's policy tier.
   it('turns the user’s other connectors off by name, never its own, and no name Claude Code does not take', () => {
     expect(options().settings).toEqual({ deniedMcpServers: [{ serverName: 'claude.ai Atlassian' }, { serverName: 'claude.ai Acme Metrics (2)' }] })
-    const odd = connectorCheckOptions({ env: ENV, runtime: DEV, cwd: '/x', spec: { connector: slack(), others: ['claude.ai Slack', '', ' claude.ai Padded', 'claude.ai Acme'], readTools: READ, outputSchema: SCHEMA } })
-    expect(odd.settings).toEqual({ deniedMcpServers: [{ serverName: 'claude.ai Acme' }] })
+    const odd = connectorCheckOptions({ env: ENV, runtime: DEV, cwd: '/x', spec: { connector: slack(), others: ['claude.ai Slack', '', ' claude.ai Padded', 'claude.ai SLACK', 'claude.ai Acme'], readTools: READ, outputSchema: SCHEMA } })
+    expect(odd.settings).toEqual({ deniedMcpServers: [{ serverName: 'claude.ai SLACK' }, { serverName: 'claude.ai Acme' }] })
   })
 
   it('offers only the connector’s read tools: no tool of Claude Code but the structured answer, the rest of the connector out of the context', () => {

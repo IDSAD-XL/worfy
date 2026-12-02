@@ -267,7 +267,7 @@ export type ConnectorCallEnd =
 
 /** The statuses the SDK gives a server (McpServerStatus); any other text of Claude Code's is told as `unknown`. */
 const SERVER_STATUSES: readonly unknown[] = ['connected', 'failed', 'needs-auth', 'pending', 'disabled']
-const statusText = (status: unknown): string => (SERVER_STATUSES.includes(status) ? String(status) : 'unknown')
+export const statusText = (status: unknown): string => (SERVER_STATUSES.includes(status) ? String(status) : 'unknown')
 
 /**
  * Why the call `spec` may not go on: another server than its connector, a connector not connected, a tool in the

@@ -39,7 +39,8 @@ const RESULT = {
 interface Fake {
   start: ConnectorQueryStarter
   prompts: string[]
-  /** The names Claude Code listed, and the tools its context held. */
+  /** The names worfy denied, the names Claude Code listed, and the tools its context held. */
+  denied: string[]
   listed: string[]
   context: string[]
 }
@@ -50,7 +51,7 @@ const deniedBy = (settings: Options['settings'] | Options['managedSettings']): s
 
 /** Claude Code of a user with `servers`; `adminTier`: an admin's managed settings exist, so worfy's are dropped. */
 function fakeClaude(servers: readonly Server[], adminTier: boolean): Fake {
-  const fake: Fake = { prompts: [], listed: [], context: [], start: () => Promise.reject(new Error('unset')) }
+  const fake: Fake = { prompts: [], denied: [], listed: [], context: [], start: () => Promise.reject(new Error('unset')) }
   fake.start = (spec, prompt) => {
     const options = connectorCheckOptions({ env: {}, runtime: { packaged: false, resourcesPath: '/nowhere', platform: 'darwin', arch: 'arm64' }, cwd: '/nowhere', spec })
     const managed = adminTier ? undefined : options.managedSettings
@@ -58,6 +59,7 @@ function fakeClaude(servers: readonly Server[], adminTier: boolean): Fake {
     const allowed = managed?.allowManagedMcpServersOnly === true ? managed.allowedMcpServers?.map((entry) => entry.serverUrl) : undefined
     const started = servers.filter((server) => !denied.includes(server.name) && (allowed?.includes(server.config.url) ?? true))
     const tools = started.flatMap((server) => (server.tools ?? []).map((tool) => mcpToolName(server.name, tool.name))).filter((tool) => options.disallowedTools?.includes(tool) !== true)
+    fake.denied = denied
     fake.listed = started.map((server) => server.name)
     fake.context = tools
     const sent = (async () => {
@@ -116,5 +118,18 @@ describe.each(CHECKS)('the $kind check of a user with several claude.ai connecto
     expect(fake.prompts).toEqual([])
     expect(log).toHaveLength(1)
     expect(log[0]).not.toContain('Acme')
+  })
+})
+
+describe('two connectors of one source', () => {
+  it('the check reads the first, and the second is off like every other connector', async () => {
+    const second: Server = { name: 'claude.ai Jira', status: 'connected', scope: 'claudeai', source: 'claudeai', config: { type: 'claudeai-proxy', url: 'https://mcp.jira.example/mcp', id: 'mcpsrv_01jiramadeup' }, tools: [{ name: 'getJiraIssue' }] }
+    expect(JIRA_RECIPE.isConnector(second.name)).toBe(true)
+    const servers = [...SERVERS, second]
+    const fake = fakeClaude(servers, true)
+    await run(JIRA_RECIPE, 'jira', fake, [], servers)
+    expect(fake.denied).toEqual(['claude.ai Slack', 'claude.ai Acme Metrics', 'claude.ai Acme Flags', 'claude.ai Jira'])
+    expect(fake.listed).toEqual(['claude.ai Atlassian'])
+    expect(fake.prompts).toHaveLength(1)
   })
 })
