@@ -125,10 +125,13 @@ describe('a transcript read that failed once', () => {
         throw emfile()
       },
     })
-    await expect(files.bindingFile(transcript, false)).rejects.toMatchObject({ code: 'EMFILE' })
+    await expect(ask(files, 'bindingSignals')).rejects.toMatchObject({ code: 'EMFILE' })
     await rm(transcript)
-    expect((await files.bindingFile(transcript, false)).claim).toBeNull()
-    expect((await files.bindingFile(transcript, false)).claim).toBeNull()
+    await rm(agentFile)
+    const gone = await ask(files, 'bindingSignals')
+    expect(gone.answer).toMatchObject({ session: { claim: null }, subagents: [] })
+    // Nothing is read again, and the answer stays current.
+    expect(await ask(files, 'bindingSignals', gone.version)).toEqual({ version: gone.version, answer: null })
     expect(reads).toEqual([transcript])
   })
 
