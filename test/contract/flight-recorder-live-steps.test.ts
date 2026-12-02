@@ -31,6 +31,7 @@ import { listDir, statOf } from '../../src/main/work-track/transcripts'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { journalFacts } from '../../src/shared/flight-recorder/from-journal'
 import { wavePromptTimes } from '../../src/shared/flight-recorder/from-transcript'
+import type { RunFacts } from '../../src/shared/flight-recorder/spans'
 import { applyRunPatch, runPatchSchema, runViewSchema, type RunPatch, type RunView } from '../../src/shared/ipc/runs'
 import type { TranscriptEntry } from '../../src/shared/transcript/parse'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
@@ -220,6 +221,20 @@ describe('the view the steps of a live Run make', () => {
     expect(window.view!.skippedLines).toBe(1)
     expect(window.patches.at(-1)!.set).toEqual({ skippedLines: 1 })
     expect(plain(window.view)).toEqual(plain(await whole()))
+    live.dispose()
+  })
+
+  it('is the one a whole read makes when a file of the Run is emptied', async () => {
+    await liveRun()
+    const live = recorder()
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    for (const file of [subagentFile(SESSION, 'a1'), transcript(SESSION)]) {
+      await writeFile(file, '')
+      await live.tick()
+      expect(plain(window.view)).toEqual(plain(await whole()))
+    }
+    expect(window.patches).toHaveLength(2)
     live.dispose()
   })
 
@@ -565,6 +580,22 @@ describe('a Wave that names no Session', () => {
     return foundAny
   }
 
+  it('takes the Session of a prompt that comes nearer the Wave\'s start, with no other file of the Run changed', async () => {
+    await liveRun({ session: undefined })
+    await writeFile(transcript(SESSION), prompt(SESSION, 21) + launch(SESSION, 22, 'a1'))
+    const live = recorder()
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    expect(window.view.timeline.spans.some((span) => span.kind === 'agent' && span.name === 'impl-01')).toBe(true)
+    await writeFile(transcript(OTHER), prompt(OTHER, 2) + says(OTHER, 3, 'nearer'))
+    await live.tick()
+    expect(window.patches).toHaveLength(1)
+    expect(plain(window.view)).toEqual(plain(await whole()))
+    // The Run is the other Session's now: the agent of the first one is not in it.
+    expect(window.view.timeline.spans.some((span) => span.kind === 'agent' && span.name === 'impl-01')).toBe(false)
+    live.dispose()
+  })
+
   it('gives the facts a read of every transcript whole gives', async () => {
     await liveRun({ session: undefined })
     await writeFile(transcript(OTHER), prompt(OTHER, 30) + says(OTHER, 31, 'nearer? no'))
@@ -670,6 +701,19 @@ describe('what is kept of a live Run', () => {
     expect(reads.tailed).toBe(1)
     await timelines.runClose(journalFile)
     expect(reads.tailed).toBe(0)
+  })
+
+  it('a timeline by its version: a question that names another one gets the whole timeline', async () => {
+    await liveRun()
+    const timelines = new RunTimelines(new RunReads({ env: { WORFY_CLAUDE_HOME: home } }))
+    const facts: RunFacts = { run: { id: run, startedAt: at(0), stoppedAt: null, live: true }, now: at(100), pipeline: DEFAULT_PIPELINE, waves: asked().waves, ticketEvents: [], work: [], retryCauses: [], waits: [], turns: [], lost: [], orchestratorMarks: [] }
+    const question = (known: string | null) => timelines.runTimeline({ file: journalFile, run: asked(), facts, known, keep: true }, process.platform)
+    const first = await question(null)
+    expect(first.timeline).toHaveProperty('whole')
+    const second = await question(first.version)
+    expect(second.timeline).toEqual({ patch: { live: true, now: Date.parse(at(100)) } })
+    // Of a version that is not the last one: an answer that got lost, another thread's.
+    for (const known of [first.version, null, 'another']) expect((await question(known)).timeline).toHaveProperty('whole')
   })
 
   it('nothing once no window holds the Run, it is over, or it was let go while a step computed it', async () => {

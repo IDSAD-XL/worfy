@@ -89,13 +89,12 @@ function onChanged(view: RunView): void {
 function onPatched(patch: RunPatch): void {
   const { projectId, run, view } = useRunHistory.getState()
   if (patch.projectId !== projectId || patch.run !== run) return
-  const rev = view?.rev ?? -1
-  if (patch.rev <= rev) return
-  if (view !== undefined && rev === patch.from) {
+  if (view !== undefined && view.rev === patch.from) {
     onChanged(applyRunPatch(view, patch))
     return
   }
-  // A change of a view that is not here: of one still on its way (the answer to the open), or one that was lost.
+  // A change of a view that is not here: of one still on its way (the answer to the open), one that was lost, or an
+  // older one than the view on screen, for which reopen() does nothing.
   missed = Math.max(missed, patch.rev)
   if (view !== undefined) void reopen()
 }
