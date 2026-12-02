@@ -1,8 +1,9 @@
-// The `claudeMemory` channels (src/main/ipc/claude-memory.ts; worfy-memory ticket 04) over a fixture Claude home: the
-// memory of each repository of a Project, by name and apart, and its folder opened in Finder only for a repository of
-// the Project and a folder that exists. The handlers are called as main calls them, with the channel's schemas on
+// The `claudeMemory` channels (src/main/ipc/claude-memory.ts; worfy-memory tickets 04 and 05) over a fixture Claude
+// home: the memory of each repository of a Project, by name and apart, its folder opened in Finder only for a
+// repository of the Project and a folder that exists, and an entry saved and deleted only in the memory folder of a
+// repository of the Project (the checks of the write itself are claude-memory-write.test.ts). The handlers are called as main calls them, with the channel's schemas on
 // both sides. The real ~/.claude is never read.
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -53,7 +54,7 @@ function bench(repos: readonly MemoryRepo[]) {
     const output = await handler.handle(handler.channel.input.parse(input), { event: {} as never })
     return handler.channel.output.parse(output)
   }
-  return { call, opened }
+  return { call, opened, handlers }
 }
 
 describe('claudeMemory.read', () => {
@@ -98,5 +99,66 @@ describe('claudeMemory.reveal', () => {
     await expect(call('claudeMemory.reveal', { projectId: 'p-1', root: elsewhere })).rejects.toThrow(/not a repository of the Project/)
     await expect(call('claudeMemory.reveal', { projectId: 'p-1', root })).rejects.toThrow(/does not exist yet/)
     expect(opened).toEqual([])
+  })
+})
+
+describe('claudeMemory.save and claudeMemory.delete', () => {
+  const A = '---\nname: a\n---\nBody.\n'
+
+  async function shop() {
+    const app = await repo(join(fixture, 'multi', 'app'))
+    const api = await repo(join(fixture, 'multi', 'api'))
+    const appDir = await memoryOf(app, { 'a.md': A, 'MEMORY.md': '- [a](a.md)\n' })
+    const apiDir = await memoryOf(api, { 'a.md': A, 'MEMORY.md': '- [a](a.md)\n' })
+    const { call } = bench([
+      { name: 'app', path: app },
+      { name: 'api', path: api },
+    ])
+    const { repos } = (await call('claudeMemory.read', { projectId: 'p-1' })) as { repos: { entries: { mtimeMs: number; size: number }[] }[] }
+    const [{ mtimeMs, size }] = repos[0]!.entries as [{ mtimeMs: number; size: number }]
+    return { app, api, appDir, apiDir, call, request: { projectId: 'p-1', root: app, file: 'a.md', expected: { mtimeMs, size } } }
+  }
+
+  it('save the entry as the list has shown it, in the folder of that repository alone; a second save of the old stamp is refused', async () => {
+    const { appDir, apiDir, call, request } = await shop()
+    expect(await call('claudeMemory.save', { ...request, text: 'Mine.\n' })).toEqual({ outcome: 'saved' })
+    expect(await readFile(join(appDir, 'a.md'), 'utf8')).toBe('Mine.\n')
+    expect(await readFile(join(apiDir, 'a.md'), 'utf8')).toBe(A)
+    expect(await call('claudeMemory.save', { ...request, text: 'Again.\n' })).toEqual({ outcome: 'changed' })
+    expect(await readFile(join(appDir, 'a.md'), 'utf8')).toBe('Mine.\n')
+  })
+
+  it('delete the entry and its line, in the folder of that repository alone', async () => {
+    const { appDir, apiDir, call, request } = await shop()
+    expect(await call('claudeMemory.delete', request)).toEqual({ outcome: 'deleted', mentions: 0 })
+    expect(await readdir(appDir)).toEqual(['MEMORY.md'])
+    expect(await readFile(join(appDir, 'MEMORY.md'), 'utf8')).toBe('')
+    expect((await readdir(apiDir)).sort()).toEqual(['MEMORY.md', 'a.md'])
+    expect(await readFile(join(apiDir, 'MEMORY.md'), 'utf8')).toBe('- [a](a.md)\n')
+  })
+
+  it('refuse a repository that is not of the Project, a Project the store does not know and a path as the file', async () => {
+    const { apiDir, call, request } = await shop()
+    const other = await repo(join(fixture, 'elsewhere'))
+    const otherDir = await memoryOf(other, { 'a.md': A })
+    for (const name of ['claudeMemory.save', 'claudeMemory.delete']) {
+      await expect(call(name, { ...request, root: other, text: 'Mine.\n' })).rejects.toThrow(/not a repository of the Project/)
+      await expect(call(name, { ...request, projectId: 'p-other', text: 'Mine.\n' })).rejects.toThrow(/no Project/)
+      for (const file of [join(apiDir, 'a.md'), `../../${projectDirName(request.root)}/memory/a.md`, 'MEMORY.md']) {
+        await expect(call(name, { ...request, file, text: 'Mine.\n' })).rejects.toThrow(/not an entry of the memory folder/)
+      }
+    }
+    expect(await readFile(join(otherDir, 'a.md'), 'utf8')).toBe(A)
+    expect(await readFile(join(apiDir, 'a.md'), 'utf8')).toBe(A)
+  })
+
+  it('are for this machine’s windows alone: a Linked machine never reaches them', () => {
+    const { handlers } = bench([])
+    expect(handlers.map(({ channel }) => [channel.name, channel.access])).toEqual([
+      ['claudeMemory.read', 'local'],
+      ['claudeMemory.reveal', 'local'],
+      ['claudeMemory.save', 'local'],
+      ['claudeMemory.delete', 'local'],
+    ])
   })
 })

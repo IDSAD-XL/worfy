@@ -1,20 +1,23 @@
-// The Claude memory of a Project (worfy-memory ticket 04; spec stories 1–5, 8–11 and 22): the auto memory files
+// The Claude memory of a Project (worfy-memory tickets 04 and 05; spec stories 1–11 and 22): the auto memory files
 // Claude Code keeps per git repository on this machine, one group per repository of the Project. Search by a word in
 // the name, the description or the text; a filter by type; each entry with its type, the Session that wrote it and
-// when, opened whole on a click; the index MEMORY.md against 200 lines and 25 000 characters with a warning near and
+// when, opened whole on a click, edited and deleted there (EntryActions.tsx); the index MEMORY.md against 200 lines and 25 000 characters with a warning near and
 // past the limit; the folder's path and Show in Finder.
 //
 // A component of its own, with the Project as its only input: Settings → Claude memory shows it today
 // (src/renderer/settings/ClaudeMemorySection.tsx), and the Context tab of a Project panel can take it as it is (the
 // owner's decision Q10). Named Claude memory, never Memory: Memory in worfy is the RAM figure of the version popover
-// and the rules of Settings → Assistant → Memory. Reading only; editing and deleting are ticket 05.
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+// and the rules of Settings → Assistant → Memory.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { entryMatches, INDEX_CHAR_LIMIT, INDEX_LINE_LIMIT, indexWarning, MEMORY_TYPES, type MemoryType } from '../../shared/claude-memory'
 import { sessionIdSchema } from '../../shared/ipc/claude-home'
 import type { ClaudeMemoryEntryView, ClaudeMemoryRepoView } from '../../shared/ipc/claude-memory'
 import { sessionNodeId } from '../claude-home/session-nodes'
 import { invoke, readableReason } from '../ipc'
 import { openSession } from '../session/navigation'
+import { draftKey, setMemoryDraft, useMemoryDrafts, type MemoryDraft } from './drafts'
+import { EntryActions, EntryEditor, type DeleteNotice } from './EntryActions'
+import { Button } from '../theme/Button'
 import './claude-memory.css'
 
 export interface ClaudeMemoryPanelProps {
@@ -61,7 +64,14 @@ function IndexLine({ repo }: { repo: ClaudeMemoryRepoView }): ReactElement {
   )
 }
 
-function Entry({ entry, projectId, onSessionOpened }: { entry: ClaudeMemoryEntryView; projectId: string; onSessionOpened?: (() => void) | undefined }): ReactElement {
+interface RepoProps {
+  repo: ClaudeMemoryRepoView
+  projectId: string
+  readAgain: () => void
+  onSessionOpened?: (() => void) | undefined
+}
+
+function Entry({ entry, repo, projectId, readAgain, onSessionOpened, draft, onNotice }: RepoProps & { entry: ClaudeMemoryEntryView; draft: MemoryDraft | undefined; onNotice: (notice: DeleteNotice | null) => void }): ReactElement {
   const [open, setOpen] = useState(false)
   const session = entry.originSessionId !== null && sessionIdSchema.safeParse(entry.originSessionId).success ? entry.originSessionId : null
   const openWriter = (id: string): void => {
@@ -70,7 +80,7 @@ function Entry({ entry, projectId, onSessionOpened }: { entry: ClaudeMemoryEntry
   }
   return (
     <li className="w-cmem__entry" data-testid="claude-memory-entry" data-file={entry.file}>
-      <button type="button" className="w-cmem__entry-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="w-cmem__entry-head" aria-expanded={open || draft !== undefined} onClick={() => setOpen(!open)}>
         <span className="w-cmem__entry-name">{entry.name ?? entry.file}</span>
         {entry.type === null ? null : (
           <span className="w-cmem__chip" data-testid="claude-memory-type">
@@ -93,18 +103,39 @@ function Entry({ entry, projectId, onSessionOpened }: { entry: ClaudeMemoryEntry
         )}{' '}
         · {writtenAt(entry)}
       </p>
-      {open ? (
+      {draft !== undefined ? (
+        <EntryEditor entry={entry} projectId={projectId} root={repo.root} readAgain={readAgain} draft={draft} />
+      ) : open ? (
         <div className="w-cmem__text" data-testid="claude-memory-text">
           <pre>{entry.text}</pre>
           {entry.truncated ? <p className="w-cmem__muted">The file is over 256 KB: its first 256 KB are shown.</p> : null}
+          <EntryActions entry={entry} projectId={projectId} root={repo.root} readAgain={readAgain} onNotice={onNotice} />
         </div>
       ) : null}
     </li>
   )
 }
 
-function Repo({ repo, entries, projectId, onSessionOpened }: { repo: ClaudeMemoryRepoView; entries: readonly ClaudeMemoryEntryView[]; projectId: string; onSessionOpened?: (() => void) | undefined }): ReactElement {
+/** An unsaved edit whose file is no longer in the folder: the text stays to be copied. */
+function GoneDraft({ draft, projectId }: { draft: MemoryDraft; projectId: string }): ReactElement {
+  return (
+    <div className="w-cmem__edit" data-testid="claude-memory-gone" data-file={draft.file}>
+      <p className="w-cmem__problem" role="alert">
+        {draft.file} is no longer in the folder. Your unsaved text:
+      </p>
+      <textarea className="w-cmem__field" aria-label={`Unsaved text of ${draft.file}`} rows={8} readOnly value={draft.text} />
+      <div className="w-cmem__actions">
+        <Button onClick={() => setMemoryDraft(draftKey(projectId, draft.root, draft.file), null)}>Discard</Button>
+      </div>
+    </div>
+  )
+}
+
+function Repo({ repo, entries, projectId, readAgain, onSessionOpened, drafts }: RepoProps & { entries: readonly ClaudeMemoryEntryView[]; drafts: Readonly<Record<string, MemoryDraft>> }): ReactElement {
   const [problem, setProblem] = useState<string>()
+  const [notice, setNotice] = useState<DeleteNotice | null>(null)
+  const draftOf = (file: string): MemoryDraft | undefined => drafts[draftKey(projectId, repo.root, file)]
+  const lost = Object.values(drafts).filter((draft) => draftOf(draft.file) === draft && repo.entries.every((entry) => entry.file !== draft.file))
   const reveal = (): void => {
     setProblem(undefined)
     void invoke('claudeMemory.reveal', { projectId, root: repo.root }).then((result) => (result.ok ? undefined : setProblem(readableReason(result.error))))
@@ -125,6 +156,14 @@ function Repo({ repo, entries, projectId, onSessionOpened }: { repo: ClaudeMemor
           Not shown: {problem}
         </p>
       )}
+      {notice === null ? null : (
+        <p className={notice.alert ? 'w-cmem__problem' : 'w-cmem__note'} role={notice.alert ? 'alert' : 'status'} data-testid="claude-memory-notice">
+          {notice.text}
+        </p>
+      )}
+      {lost.map((draft) => (
+        <GoneDraft key={draft.file} draft={draft} projectId={projectId} />
+      ))}
       {!repo.exists ? (
         <p className="w-cmem__note">No Claude memory here yet: Claude Code creates the folder when a Session of this repository starts.</p>
       ) : (
@@ -137,7 +176,7 @@ function Repo({ repo, entries, projectId, onSessionOpened }: { repo: ClaudeMemor
           ) : (
             <ul className="w-cmem__entries">
               {entries.map((entry) => (
-                <Entry key={entry.file} entry={entry} projectId={projectId} onSessionOpened={onSessionOpened} />
+                <Entry key={entry.file} entry={entry} repo={repo} projectId={projectId} readAgain={readAgain} onSessionOpened={onSessionOpened} draft={draftOf(entry.file)} onNotice={setNotice} />
               ))}
             </ul>
           )}
@@ -155,20 +194,31 @@ export function ClaudeMemoryPanel({ projectId, onSessionOpened }: ClaudeMemoryPa
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [query, setQuery] = useState('')
   const [type, setType] = useState<MemoryType | null>(null)
-  // Reload reads again; an answer that comes after a newer read was asked for is dropped.
-  const [reads, setReads] = useState(0)
-  useEffect(() => {
-    let current = true
+  const drafts = useMemoryDrafts((state) => state.drafts)
+  // The list stays in place while it is read again; an answer that comes after a newer read was asked for is dropped.
+  const newest = useRef(0)
+  const read = useCallback((): void => {
+    const mine = (newest.current += 1)
     void invoke('claudeMemory.read', { projectId }).then((result) => {
-      if (current) setLoad(result.ok ? { state: 'read', repos: result.value.repos } : { state: 'failed', reason: readableReason(result.error) })
+      if (mine === newest.current) setLoad(result.ok ? { state: 'read', repos: result.value.repos } : { state: 'failed', reason: readableReason(result.error) })
     })
+  }, [projectId])
+  useEffect(() => {
+    read()
     return () => {
-      current = false
+      newest.current += 1
     }
-  }, [projectId, reads])
+  }, [read])
+  // An entry being edited stays in the list whatever the search and the filter say.
   const shown = useMemo(
-    () => (load.state === 'read' ? load.repos.map((repo) => ({ repo, entries: repo.entries.filter((entry) => (type === null || entry.type === type) && entryMatches(entry, query)) })) : []),
-    [load, query, type],
+    () =>
+      load.state === 'read'
+        ? load.repos.map((repo) => ({
+            repo,
+            entries: repo.entries.filter((entry) => drafts[draftKey(projectId, repo.root, entry.file)] !== undefined || ((type === null || entry.type === type) && entryMatches(entry, query))),
+          }))
+        : [],
+    [load, query, type, drafts, projectId],
   )
   return (
     <div className="w-cmem" data-testid="claude-memory">
@@ -185,14 +235,7 @@ export function ClaudeMemoryPanel({ projectId, onSessionOpened }: ClaudeMemoryPa
             </button>
           ))}
         </span>
-        <button
-          type="button"
-          className="w-action"
-          onClick={() => {
-            setLoad({ state: 'loading' })
-            setReads(reads + 1)
-          }}
-        >
+        <button type="button" className="w-action" onClick={read}>
           Reload
         </button>
       </div>
@@ -203,7 +246,7 @@ export function ClaudeMemoryPanel({ projectId, onSessionOpened }: ClaudeMemoryPa
         </p>
       ) : null}
       {shown.map(({ repo, entries }) => (
-        <Repo key={repo.root} repo={repo} entries={entries} projectId={projectId} onSessionOpened={onSessionOpened} />
+        <Repo key={repo.root} repo={repo} entries={entries} projectId={projectId} readAgain={read} onSessionOpened={onSessionOpened} drafts={drafts} />
       ))}
     </div>
   )

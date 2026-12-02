@@ -20,6 +20,7 @@ const entry = (over: Partial<ClaudeMemoryEntryView>): ClaudeMemoryEntryView => (
   originSessionId: null,
   modified: null,
   mtimeMs: Date.UTC(2026, 10, 30, 10, 0),
+  size: 22,
   inIndex: true,
   text: '---\nname: a\n---\nBody\n',
   truncated: false,

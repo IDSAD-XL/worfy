@@ -1,11 +1,12 @@
-// The `claudeMemory` domain (worfy-memory ticket 04): the Claude memory of the repositories of a Project — the auto
+// The `claudeMemory` domain (worfy-memory tickets 04 and 05): the Claude memory of the repositories of a Project — the auto
 // memory files Claude Code keeps per git repository and machine — for the Claude memory section. Handled in
-// src/main/ipc/claude-memory.ts over the reader of src/main/claude-home/memory.ts. Not the `memory` domain
+// src/main/ipc/claude-memory.ts over the reader of src/main/claude-home/memory.ts and the writer memory-write.ts next
+// to it. Not the `memory` domain
 // (src/shared/ipc/memory.ts), which is the RAM of worfy's own processes.
 //
-// Both channels are `local`, as `projects.removal.reveal` is: the section shows the memory of the machine worfy runs
-// on, and a Linked machine never reaches them. The renderer sends only a Project id and a repository root; main finds the folder
-// itself, so no path from the window is ever opened.
+// Every channel is `local`, as `projects.removal.reveal` is: the section shows and changes the memory of the machine
+// worfy runs on, and a Linked machine never reaches them. The renderer sends only a Project id, a repository root and
+// a file's bare name; main finds the folder itself, so no path from the window is ever opened, written or deleted.
 import { z } from 'zod'
 import { MEMORY_TYPES } from '../claude-memory'
 import { absolutePathSchema } from '../paths'
@@ -21,8 +22,9 @@ export const claudeMemoryEntrySchema = z.object({
   originSessionId: z.string().nullable(),
   /** The time Claude Code stamped on its last write, as written. */
   modified: z.string().nullable(),
-  /** The file's modification time, milliseconds since the epoch. */
+  /** The file's modification time, milliseconds since the epoch, and its size in bytes: what a save or a delete names. */
   mtimeMs: z.number(),
+  size: z.number().int(),
   /** Whether a link of MEMORY.md points at the file. */
   inIndex: z.boolean(),
   /** The text, up to 256 KB. */
@@ -66,9 +68,47 @@ export const claudeMemoryRead = invokeChannel('claudeMemory.read', z.object({ pr
  */
 export const claudeMemoryReveal = invokeChannel('claudeMemory.reveal', z.object({ projectId: z.string().min(1), root: absolutePathSchema }), z.object({ path: z.string() }), 'local')
 
+/** The entry a save or a delete is about, and the file as the section has shown it. */
+const entryRequest = {
+  projectId: z.string().min(1),
+  root: absolutePathSchema,
+  /** The bare file name of an entry: a path, a link, a folder and MEMORY.md are refused. */
+  file: z.string().min(1),
+  expected: z.object({ mtimeMs: z.number(), size: z.number().int() }),
+}
+
+/** `changed` — the file is not what `expected` says, or gone, and was not touched: read it again. */
+const changed = z.object({ outcome: z.literal('changed') })
+
+/** Saves an entry's whole text. Only on the user's Save in the section. */
+export const claudeMemorySave = invokeChannel(
+  'claudeMemory.save',
+  z.object({ ...entryRequest, text: z.string() }),
+  z.discriminatedUnion('outcome', [z.object({ outcome: z.literal('saved') }), changed]),
+  'local',
+)
+
+/** Deletes an entry and its line of MEMORY.md. Only on the user's confirmed Delete in the section. */
+export const claudeMemoryDelete = invokeChannel(
+  'claudeMemory.delete',
+  z.object(entryRequest),
+  z.discriminatedUnion('outcome', [
+    /** `mentions` — the lines of MEMORY.md left that still link the file. */
+    z.object({ outcome: z.literal('deleted'), mentions: z.number().int() }),
+    changed,
+    /** MEMORY.md changed at that moment; nothing was touched. */
+    z.object({ outcome: z.literal('index-changed') }),
+    /** The line left MEMORY.md, but the file could not be deleted. */
+    z.object({ outcome: z.literal('kept'), reason: z.string() }),
+  ]),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
     'claudeMemory.read': typeof claudeMemoryRead
     'claudeMemory.reveal': typeof claudeMemoryReveal
+    'claudeMemory.save': typeof claudeMemorySave
+    'claudeMemory.delete': typeof claudeMemoryDelete
   }
 }

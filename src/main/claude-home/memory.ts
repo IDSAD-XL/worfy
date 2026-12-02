@@ -1,6 +1,7 @@
 // Claude memory (worfy-memory ticket 01): the auto memory files Claude Code keeps per git repository and machine —
 // one folder per repository, an index MEMORY.md and one Markdown file per entry. This module finds the folder the
-// way the runtime does, reads the entries and measures the index. It only reads; saving and deleting are ticket 05.
+// way the runtime does, reads the entries and measures the index. It only reads; saving and deleting are memory-write.ts
+// (ticket 05).
 //
 // The rules mirror Claude Code 2.1.332, the native binary of @anthropic-ai/claude-agent-sdk 0.3.332 (the runtime the
 // pinned SDK ships; the method names below are the binary's own, the rest of it is minified):
@@ -241,8 +242,8 @@ export function indexSize(text: string): MemoryIndexSize {
   return { lines, chars: trimmed.length, overLines: lines > INDEX_LINE_LIMIT, overChars: trimmed.length > INDEX_CHAR_LIMIT }
 }
 
-/** The files the Markdown links of an index point at, `./` and an `#anchor` dropped. */
-function indexTargets(index: string): Set<string> {
+/** The files the Markdown links of an index, or of one line of it, point at, in their order; `./` and an `#anchor` dropped. */
+export function indexTargets(index: string): Set<string> {
   const targets = new Set<string>()
   for (const match of index.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)) {
     let target = match[1]!.replace(/#.*$/, '').replace(/^\.\//, '')
@@ -259,8 +260,9 @@ function indexTargets(index: string): Set<string> {
 export interface ClaudeMemoryEntry extends MemoryEntryFields {
   /** The file name inside the memory folder. */
   file: string
-  /** The file's modification time on disk, for the save check of ticket 05. */
+  /** The file's modification time on disk and its size in bytes: a save or a delete names both (memory-write.ts). */
   mtimeMs: number
+  size: number
   /** Whether a link of MEMORY.md points at the file. */
   inIndex: boolean
   /** The file's text, up to MEMORY_READ_CAP bytes. */
@@ -296,6 +298,7 @@ interface CappedText {
   text: string
   truncated: boolean
   mtimeMs: number
+  size: number
 }
 
 /** Whether `real` lies inside the folder `realDir`, both with links resolved; `path` is the platform's path module. */
@@ -329,7 +332,7 @@ async function readCapped(realDir: string, file: string): Promise<CappedText | n
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
     const truncated = info.size > MEMORY_READ_CAP
     const text = new TextDecoder('utf-8').decode(buffer.subarray(0, bytesRead), { stream: truncated })
-    return { text, truncated, mtimeMs: info.mtimeMs }
+    return { text, truncated, mtimeMs: info.mtimeMs, size: info.size }
   } catch {
     return null
   } finally {
@@ -337,9 +340,15 @@ async function readCapped(realDir: string, file: string): Promise<CappedText | n
   }
 }
 
-async function readRepo(root: string, env: Env, home: string): Promise<ClaudeMemoryRepo> {
-  const configDir = claudeConfigDir(env, process.platform, home)
-  const { path: dir, source } = claudeMemoryDir({ root, env, home, autoMemoryDirectory: await autoMemoryDirectorySetting(root, configDir) })
+/** The memory folder of the repository at `root` on this machine, as the list finds it. */
+export async function memoryDirOfRepo(root: string, options: ReadMemoryOptions = {}): Promise<ClaudeMemoryDir> {
+  const env = options.env ?? process.env
+  const home = options.home ?? homedir()
+  return claudeMemoryDir({ root, env, home, autoMemoryDirectory: await autoMemoryDirectorySetting(root, claudeConfigDir(env, process.platform, home)) })
+}
+
+async function readRepo(root: string, options: ReadMemoryOptions): Promise<ClaudeMemoryRepo> {
+  const { path: dir, source } = await memoryDirOfRepo(root, options)
   let names: string[]
   let realDir: string
   try {
@@ -356,7 +365,7 @@ async function readRepo(root: string, env: Env, home: string): Promise<ClaudeMem
   for (const file of files) {
     const read = await readCapped(realDir, file)
     if (read === null) continue
-    entries.push({ file, ...parseMemoryEntry(read.text), mtimeMs: read.mtimeMs, inIndex: targets.has(file), text: read.text, truncated: read.truncated })
+    entries.push({ file, ...parseMemoryEntry(read.text), mtimeMs: read.mtimeMs, size: read.size, inIndex: targets.has(file), text: read.text, truncated: read.truncated })
   }
   return { root, dir, source, exists: true, index: index === null ? null : { ...indexSize(index.text), truncated: index.truncated }, entries }
 }
@@ -366,9 +375,7 @@ async function readRepo(root: string, env: Env, home: string): Promise<ClaudeMem
  * this machine's folders only and writes nothing.
  */
 export async function readClaudeMemory(roots: readonly string[], options: ReadMemoryOptions = {}): Promise<ClaudeMemoryRepo[]> {
-  const env = options.env ?? process.env
-  const home = options.home ?? homedir()
-  return Promise.all(roots.map((root) => readRepo(root, env, home)))
+  return Promise.all(roots.map((root) => readRepo(root, options)))
 }
 
 /**

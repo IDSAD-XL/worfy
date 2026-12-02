@@ -1,5 +1,5 @@
-/* The Claude memory of a Project (ClaudeMemoryPanel.tsx, worfy-memory ticket 04). Tokens of the worfy theme only, so
-   both themes follow; the buttons and chips look like those of Settings → Assistant. */
+/* The Claude memory of a Project (ClaudeMemoryPanel.tsx, EntryActions.tsx; worfy-memory tickets 04 and 05). Tokens of
+   the worfy theme only, so both themes follow; the buttons and chips look like those of Settings → Assistant. */
 .w-cmem {
   display: flex;
   flex-direction: column;
@@ -145,7 +145,8 @@
   text-decoration: underline;
   cursor: pointer;
 }
-.w-cmem__text pre {
+.w-cmem__text pre,
+.w-cmem__disk {
   max-height: 320px;
   margin: 4px 0;
   padding: 6px 8px;
@@ -157,4 +158,26 @@
   line-height: 15px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.w-cmem__field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 4px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-11);
+  line-height: 15px;
+  resize: vertical;
+}
+.w-cmem__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 0;
 }
