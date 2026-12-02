@@ -13,7 +13,7 @@ Kind: pr · Epic: worfy-memory · Ticket: 06 · PR: - · Language: ru
 
 ## 2. Граница guard-а с Bash названа, а не закрыта
 
-Code: `docs/adr/0117-claude-memory.md:37-44` · key lines: 37, 38, 43
+Code: `docs/adr/0117-claude-memory.md:38-45` · key lines: 38, 39, 44
 
 ```md
 3. **Граница guard-а с Bash — известная и принятая.** Guard читает текст команды. Путь, который собирает shell, он не
@@ -36,16 +36,16 @@ Code: `docs/adr/0117-claude-memory.md:37-44` · key lines: 37, 38, 43
 
 ## 3. Исключение в guard-е Harness-а — по решению и по коду
 
-Code: `docs/adr/0117-claude-memory.md:81-87` · key lines: 82, 83, 84
+Code: `docs/adr/0117-claude-memory.md:84-90` · key lines: 85, 86, 87
 
 ```md
-**Связь с `worfy-harness-guarantees/06`** (Ticket 06 Epic-а `worfy-harness-guarantees`, guard защищённых областей в любом
-режиме; Q14). Guard Harness-а защищает `~/.claude`, а память Claude Code в нём — исключение. По решению владельца это
-исключение — для Session с человеком: в Session без человека память закрывает Epic `worfy-memory`, hook-ом из пункта 2. В
-коде guard-а Harness-а исключение безусловное (`openPlaces` в `harness/lib/protected-areas.cjs`): guard не различает
-Session по человеку в этом месте, различает их hook worfy. Поэтому снять hook worfy — значит открыть память в Session без
-человека, хотя guard Harness-а при этом не изменится. [ADR-0115](0115-harness-guarantees-in-hook-and-land.md) говорит то
-же в разделе «Что описано, а не закрыто».
+**Связь с `worfy-harness-guarantees/06`** (Ticket 06 Epic-а `worfy-harness-guarantees`, guard защищённых областей в
+любом режиме; Q14). Guard Harness-а защищает `~/.claude`, а память Claude Code в нём — исключение. По решению владельца
+это исключение — для Session с человеком: в Session без человека память закрывает Epic `worfy-memory`, hook-ом из
+пункта 2. В коде guard-а Harness-а исключение безусловное (`openPlaces` в `harness/lib/protected-areas.cjs`): guard не
+различает Session по человеку в этом месте, различает их hook worfy. Поэтому снять hook worfy — значит открыть память в
+Session без человека, хотя guard Harness-а при этом не изменится.
+[ADR-0115](0115-harness-guarantees-in-hook-and-land.md) говорит то же в разделе «Что описано, а не закрыто».
 ```
 
 - Что делает: записывает решение Q14 и то, чем оно держится в коде.
@@ -60,16 +60,16 @@ Session по человеку в этом месте, различает их ho
 Code: `docs/adr/0005-worfy-own-state-inventory.md:175-187` · key lines: 177, 182, 185, 186
 
 ```md
-- 2026-12-02 — Epic `worfy-memory`, Ticket 05 ([ADR-0117](0117-claude-memory.md)): исключение — файлы Claude memory. Это не
-  состояние worfy, а файлы auto memory Claude Code (по умолчанию `~/.claude/projects/<имя>/memory/`); worfy пишет их
+- 2026-12-02 — Epic `worfy-memory`, Ticket 05 ([ADR-0117](0117-claude-memory.md)): исключение — файлы Claude memory. Это
+  не состояние worfy, а файлы auto memory Claude Code (по умолчанию `~/.claude/projects/<имя>/memory/`); worfy пишет их
   только по действию пользователя в Settings → Claude memory: Save, Save over it и подтверждённое Delete. Сам, без
   действия пользователя, worfy их не пишет, и ни одного своего файла в этих папках не хранит.
   - Save заменяет файл записи через временный файл `.worfy-<uuid>.tmp` в той же папке и rename; временный файл остаётся,
-    только если worfy убили посреди записи. Delete убирает свою строку записи из `MEMORY.md` тем же способом и переносит
-    файл записи в Trash; unlink записи нет.
-  - worfy пишет папку по умолчанию и ту, что назвал `autoMemoryDirectory` в `settings.json` самого пользователя. Папка из
-    `.claude/settings.json` или `.claude/settings.local.json` репозитория и папка из `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE`
-    — только для чтения.
+    только если worfy убили посреди записи или сам файл не удалось убрать. Delete убирает свою строку записи из
+    `MEMORY.md` тем же способом и переносит файл записи в Trash; unlink записи нет.
+  - worfy пишет папку по умолчанию и ту, что назвал `autoMemoryDirectory` в `settings.json` самого пользователя. Папка
+    из `.claude/settings.json` или `.claude/settings.local.json` репозитория и папка из
+    `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE` — только для чтения.
   - Правило «worfy ничего не пишет в репозитории Project-ов» остаётся: папка памяти по умолчанию лежит вне их. Если
     пользователь в своём `settings.json` сам назвал папку внутри репозитория, его Save и Delete пишут туда.
   - Linked machine не участвует: каналы раздела — `local`, память Project-а другой Machine не читается и не пишется.
@@ -84,7 +84,7 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:175-187` · key lines: 177, 18
 
 ## 5. Страница: удаление — сначала индекс, потом Trash
 
-Code: `docs/features/claude-memory.md:63-72` · key lines: 63, 67, 69
+Code: `docs/features/claude-memory.md:64-75` · key lines: 64, 68, 70
 
 ```md
 **Delete** asks first and shows exactly what would go: the full path of the file, the lines of `MEMORY.md` that would be
@@ -93,10 +93,12 @@ removed, and the number of other lines that mention the entry and stay. "Delete 
 
 - The lines leave the index first, then the file moves to the Trash (the Recycle Bin on Windows), from where it can be
   put back. worfy never unlinks an entry.
-- When the index cannot be written, nothing is deleted. When the Trash refuses the file after the index was written, the
-  message says that the file was kept and why and shows the lines that went, to be put back by hand; a second Delete
-  finishes it. When the Trash refuses and no line had to go, nothing was deleted.
-- When the file, the index or the lines are no longer what the question showed: "Not deleted: the entry or MEMORY.md
+- When the index cannot be written, nothing is deleted. When, after the index was written, the Trash refuses the file or
+  the file has changed ("note.md changed at that moment"), the message says that the file was kept and why and shows the
+  lines that went, to be put back by hand; a second Delete finishes it. When the Trash refuses and no line had to go,
+  nothing was deleted.
+- When the file, the index or the lines are no longer what the question showed, before anything is written: "Not
+  deleted: the entry or MEMORY.md changed on disk, or is gone.", with Reload.
 ```
 
 - Что делает: описывает исходы удаления, как их отвечает `deleteMemoryFile` ветки Ticket-а 05.
@@ -122,10 +124,11 @@ test-ов о документах и Claude memory — exit 0. gate fast — exi
 
 1. Что случится, если убрать hook памяти worfy, решив, что `~/.claude` и так закрывает guard Harness-а?
    - Ответ: Session без человека снова сможет писать память: исключение в guard-е Harness-а безусловное.
-   - Строки: `docs/adr/0117-claude-memory.md:84-86`
+   - Строки: `docs/adr/0117-claude-memory.md:87-89`
 2. Почему запись `echo x > "$D/memory/a.md"` из Autopilot проходит?
-   - Ответ: guard читает текст команды, а путь собирает shell; это принятая граница, запись запрещают правила Harness.
-   - Строки: `docs/adr/0117-claude-memory.md:37-38`
+   - Ответ: guard читает текст команды, а путь собирает shell; это принятая граница. Правила Harness запрещают
+     такую запись, но только главной Session: Subagent их не получает.
+   - Строки: `docs/adr/0117-claude-memory.md:38-39`, `docs/adr/0117-claude-memory.md:48-50`
 3. Может ли worfy написать файл памяти внутри репозитория Project-а?
    - Ответ: только по действию пользователя и только в папку, которую назвал его собственный `settings.json`; папка из
      настроек репозитория — только для чтения.

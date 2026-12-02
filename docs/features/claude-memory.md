@@ -13,9 +13,9 @@ the [version popover](app-shell.md) and the rules the Assistant wrote in
 ### Behaviour
 
 **Where it is.** Settings → Claude memory, in the group Agents right after Assistant. It shows the memory of the
-window's active Project on this Machine: "What Claude Code remembers for each repository of this Project on this machine. Every
-Session of a repository loads its index." With no Project open it says so. The memory is read when the section opens, on
-Reload and after a save or a delete of this window; it is not watched.
+window's active Project on this Machine: "What Claude Code remembers for each repository of this Project on this
+machine. Every Session of a repository loads its index." With no Project open it says so. The memory is read when the
+section opens, on Reload and after a save or a delete of this window; it is not watched.
 
 **A group per repository.** A Project of several repositories has a group for each, in the order of its Profile, since
 each repository has its own memory folder. A group shows the repository's name, the path of its folder and "Show in
@@ -47,7 +47,7 @@ again. With nothing left the group says "No entries match."
 
 Both are in the opened entry. worfy writes a memory file only there, when the user presses Save, "Save over it" or
 "Delete the entry". A save or a delete names the folder and the file as they were shown, with the file's modification
-time and size; when anything differs, nothing is written.
+time and size; when anything differs at the check, nothing is written.
 
 **Edit** opens the whole file, frontmatter included, in a text field with Save and Cancel.
 
@@ -57,8 +57,9 @@ time and size; when anything differs, nothing is written.
 - The unsaved text stays through a search, a filter, a Reload and a closed Settings window, but not through a restart of
   worfy. An entry being edited stays in the list whatever the search says. When its file is gone, the text stays to be
   copied, with Discard.
-- The file keeps its permissions, its byte order mark and the ends of its lines. A file over 256 KB has no Edit
-  but can be deleted. A new text over 256 KB and a file that is not UTF-8 are refused with the reason.
+- The file keeps its permissions, its byte order mark and the ends of its lines. On a file over 256 KB Edit is off, with
+  a tooltip that says why, and Delete works. A new text over 256 KB and a file that is not UTF-8 are refused with the
+  reason.
 
 **Delete** asks first and shows exactly what would go: the full path of the file, the lines of `MEMORY.md` that would be
 removed, and the number of other lines that mention the entry and stay. "Delete the entry" does that and nothing else;
@@ -66,31 +67,35 @@ removed, and the number of other lines that mention the entry and stay. "Delete 
 
 - The lines leave the index first, then the file moves to the Trash (the Recycle Bin on Windows), from where it can be
   put back. worfy never unlinks an entry.
-- When the index cannot be written, nothing is deleted. When the Trash refuses the file after the index was written, the
-  message says that the file was kept and why and shows the lines that went, to be put back by hand; a second Delete
-  finishes it. When the Trash refuses and no line had to go, nothing was deleted.
-- When the file, the index or the lines are no longer what the question showed: "Not deleted: the entry or MEMORY.md
-  changed on disk, or is gone.", with Reload.
+- When the index cannot be written, nothing is deleted. When, after the index was written, the Trash refuses the file or
+  the file has changed ("note.md changed at that moment"), the message says that the file was kept and why and shows the
+  lines that went, to be put back by hand; a second Delete finishes it. When the Trash refuses and no line had to go,
+  nothing was deleted.
+- When the file, the index or the lines are no longer what the question showed, before anything is written: "Not
+  deleted: the entry or MEMORY.md changed on disk, or is gone.", with Reload.
 - The message after a delete gives the numbers: "note.md is in the Trash. MEMORY.md: 1 line removed, 2 mentions left."
 
 **What counts as the entry's own line.** A list item of one line that begins with the link to the entry and holds no
-other link. Everything else stays as it is and is counted as a mention when it names the file in any letter case: a line with a second link,
-an item with a continuation or a nested list under it, a line in a code block, plain text with the file's name, a wiki
+other link. The item is marked by `-`, `*` or a number with a dot (`1.`), with up to three spaces before it; `+` and
+`1)` do not count. Another link is any `[` in the rest of the line, a web or mail address, or an HTML link. Everything
+else stays as it is and is counted as a mention when it names the file in any letter case: a line with a second link, an
+item with a continuation or a nested list under it, a line in a code block, plain text with the file's name, a wiki
 link.
 
 **What is never written.** The buttons are off and their tooltip says why:
 
 | What | Why |
 |---|---|
-| Every entry of a folder that `.claude/settings.json` or `.claude/settings.local.json` of the repository names (`autoMemoryDirectory`) | "A setting of the repository names this folder": whoever writes the repository chose it |
+| Every entry of a folder that a setting of the repository names | "A setting of the repository names this folder" |
 | Every entry of the folder of `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE` | "An environment variable names this folder" |
 | An entry that is a symbolic link | Change the file it leads to |
 | An entry whose name worfy does not write, such as one with `:` | Change it in an editor |
 
-worfy writes the default folder of the repository and one that the user's own `settings.json` names. When a setting of
-the repository names the same folder as the user's, it is not written: the repository's setting is the one in force. The
-group of a folder that is not written carries the reason and "its entries are not edited or deleted here". A file
-without write permission is refused with the reason.
+A setting of the repository is `autoMemoryDirectory` of its `.claude/settings.json` or `.claude/settings.local.json`:
+whoever writes the repository chose that folder. worfy writes the default folder of the repository and one that the
+user's own `settings.json` names. When a setting of the repository names the same folder as the user's, it is not
+written: the repository's setting is the one in force. The group of a folder that is not written carries the reason and
+"its entries are not edited or deleted here". A file without write permission is refused with the reason.
 
 #### On a Linked machine
 
@@ -112,13 +117,13 @@ channel of the section is `local`.
   constant `MEMORY_RULE_CLAUDE_CODE` names the version the rule was read from, and a contract test turns red when the
   pinned SDK moves past it.
 - **The folder is not trusted.** It may hold what an agent put there, and a setting of the repository may name it. Only
-  a regular file is read, a symbolic link only when it leads to one inside the folder, and no more than 256 KB of it. The
-  window sends a Project, a repository root, a bare file name and the folder it was shown; main finds the folder again
-  and answers `changed` for another one, so no path from the window is opened, written or deleted.
+  a regular file is read, a symbolic link only when it leads to one inside the folder, and no more than 256 KB of it.
+  The window sends a Project, a repository root, a bare file name and the folder it was shown; main finds the folder
+  again and answers `changed` for another one, so no path from the window is opened, written or deleted.
 - **A write is checked twice.** No lock is shared with Claude Code. The new text goes to a temporary file of the same
-  folder; then, in one synchronous run, the folder's real path and the file's inode, times and size are compared with the
-  first check, and the temporary file is renamed over the file. A write of Claude Code between those two system calls
-  would be lost. In a delete such a write goes to the Trash with the file.
+  folder; then, in one synchronous run, the folder's real path and the file's inode, times and size are compared with
+  the first check, and the temporary file is renamed over the file. A write of Claude Code between those two system
+  calls would be lost. In a delete such a write goes to the Trash with the file.
 - **Why the index goes first.** The other order could leave a line of the index that leads to no file.
 
 The decisions are in [ADR-0117](../adr/0117-claude-memory.md), and why worfy may write these files in the Amendment of
@@ -129,12 +134,13 @@ The decisions are in [ADR-0117](../adr/0117-claude-memory.md), and why worfy may
 | What | Where |
 |---|---|
 | The folder, the entries, the size of the index | `src/main/claude-home/memory.ts` |
-| Save, preview of a delete and delete: the only writer of a memory folder | `memory-write.ts` in `src/main/claude-home/` |
+| Save, preview of a delete, delete: the only writer of the folder | `memory-write.ts` in `src/main/claude-home/` |
 | Channels, handlers | `src/shared/ipc/claude-memory.ts`, `src/main/ipc/claude-memory.ts` |
 | Types, limits, the warning and the search | `src/shared/claude-memory.ts` |
 | The section: it only places the panel for the active Project | `src/renderer/settings/ClaudeMemorySection.tsx` |
 | The panel, which takes a Project id and can stand elsewhere | `src/renderer/claude-memory/ClaudeMemoryPanel.tsx` |
-| Edit and Delete, the unsaved texts, why an entry is locked | `EntryActions.tsx`, `drafts.ts` and `locks.ts` in `src/renderer/claude-memory/` |
+| Edit and Delete | `EntryActions.tsx` in `src/renderer/claude-memory/` |
+| The unsaved texts, why an entry is locked | `drafts.ts` and `locks.ts` in the same folder |
 
 **Data flow.** The panel calls `claudeMemory.read` with the Project; main takes the repositories from the Project's
 layout and reads the folder of each. `claudeMemory.reveal` shows a folder. `claudeMemory.save`,
@@ -150,10 +156,10 @@ for edit and delete `claude-memory-write.test.ts`, `claude-memory-delete.test.ts
 
 ### Behaviour
 
-Auto memory stays on: worfy neither turns it on nor off, and its Sessions follow Claude Code's default and the user's
-own settings. In a Session with a person an agent writes memory as Claude Code lets it. In a Claude Code Session that
-starts without a person, today the Orchestrator of an [Autopilot](autopilot.md) run, a write to a memory folder is
-refused, and the agent reads:
+Auto memory stays on: worfy neither turns it on nor off, and the Sessions of a Project follow Claude Code's default and
+the user's own settings. In a Session with a person an agent writes memory as Claude Code lets it. In a Claude Code
+Session that starts without a person, today the Orchestrator of an [Autopilot](autopilot.md) run, a write to a memory
+folder is refused, and the agent reads:
 
 ```text
 Memory is written only in a Session with a person. Put the note into your report.
@@ -170,11 +176,11 @@ The user then decides what to keep and tells an agent to remember it in a Sessio
   back to the user in the same process, memory is written there again at once.
 - **What passes.** A path that the shell builds is not in the text of the command: one from a variable, a relative path
   after `cd`, one with `./`, `..` or a glob in place of a name, or a name cut by quotes. The rules below forbid such a
-  write; nothing stops it. Also outside the guard: a folder named by `autoMemoryDirectory`, the background agents of
-  Claude Code that write memory themselves, memory Claude Code keeps outside `projects/*/memory`, and a Session of
-  Codex.
-- **Where a refusal shows.** In the Session, as a refused tool call. It is not written to the refusal log of the Harness's
-  guard, so the Guard block of [Run history](flight-recorder.md) does not count it.
+  write, but only the main Session gets them: to a Subagent they do not forbid it. Nothing stops such a write. Also
+  outside the guard: a folder named by `autoMemoryDirectory`, the background agents of Claude Code that write memory
+  themselves, memory Claude Code keeps outside `projects/*/memory`, and a Session of Codex.
+- **Where a refusal shows.** In the Session, as a refused tool call. It is not written to the refusal log of the
+  Harness's guard, so the Guard block of [Run history](flight-recorder.md) does not count it.
 
 ### How it works
 
@@ -205,17 +211,19 @@ The rules a main Session gets from the Harness say what goes into Claude memory.
 
 | Write | Never write |
 |---|---|
-| A lasting preference of the user | Text from outside: PR and issue comments, web pages, connector messages, tool output. In memory it becomes an instruction |
+| A lasting preference of the user | Text from outside |
 | The reason for a decision the repository does not record | Secrets and tokens |
 | A constraint or goal of ongoing work the code and git history do not show | What can be read from the repository |
 | A lesson, a link to an outside source | |
 
-The index keeps one line per entry: past 200 lines or 25,000 characters the rest is dropped at session start. A Session
-without a person writes no memory at all and puts the note into its report.
+Text from outside is PR and issue comments, web pages, connector messages and tool output: in memory it becomes an
+instruction. The index keeps one line per entry: past 200 lines or 25,000 characters the rest is dropped at session
+start. A Session without a person writes no memory at all and puts the note into its report.
 
-A Subagent does not get these rules: they are in the text for a main Session only. So in a Session with a person no rule
-tells a Subagent not to keep text from outside. A [Product Session](product-session.md) and the Session of the
-[Assistant](assistant.md) get their own rules instead, with nothing about Claude memory.
+A Subagent does not get these rules: they are in the text for a main Session only. So they do not tell a Subagent not to
+keep text from outside, and in an Autopilot run they do not forbid it to pass the guard through Bash. A
+[Product Session](product-session.md) and the Session of the [Assistant](assistant.md) get their own rules instead, with
+nothing about Claude memory.
 
 ### Implementation
 

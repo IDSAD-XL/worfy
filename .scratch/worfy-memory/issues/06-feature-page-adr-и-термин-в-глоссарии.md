@@ -58,7 +58,7 @@ memory, не Memory», граница guard-а с Bash); «Решения по �
 ## Итог
 
 Только документы. PR вливается после PR #2524 (Ticket 05): всё, что сказано о правке и удалении, сверено с веткой
-`origin/worfy-memory/05` на `9f4fcd644`, а не с `main`.
+`origin/worfy-memory/05` на `8cf3eed22`, а не с `main`.
 
 - **ADR-0117** — `docs/adr/0117-claude-memory.md`: auto memory по умолчанию, hook в Session без человека и его граница с
   Bash, правила Harness, раздел и его запись, имя, связь с `worfy-harness-guarantees/06`. Чего spec не называл (какие
@@ -74,7 +74,7 @@ memory, не Memory», граница guard-а с Bash); «Решения по �
 - **Модули Ticket-а 05** названы на странице именем файла и папкой, а не путём: `scripts/check-feature-docs.mjs` требует,
   чтобы путь существовал, а до merge #2524 его нет.
 
-Где сверено (`main` — `b52aafec1`, ветка — `9f4fcd644`):
+Где сверено (`main` — `b52aafec1`, ветка — `8cf3eed22`):
 
 - auto memory не включается и не выключается: `grep` по `src/main` — `autoMemory` и `DISABLE_AUTO_MEMORY` только в
   `src/main/claude-home/memory.ts`; preset и `settingSources` — `src/main/vendors/claude/options.ts:930-931`;

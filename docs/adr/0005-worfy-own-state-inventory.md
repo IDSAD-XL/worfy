@@ -172,16 +172,16 @@ worfy ничего не пишет в репозитории Project-ов — н
     `src/main/storage/paths.ts`, пишет `src/main/perf/watchdog.ts`): строка `<ISO-время> <ms> <метка задачи>` на блок.
     Ротация на 1 MiB в `main-thread.log.1`…`.3`, всего не больше 4 MiB. Читает его Settings → Diagnostics (число блоков
     по дням за 14 дней); по сети ничего не отправляется, в репозитории Project-ов и в `~/.claude` watchdog не пишет.
-- 2026-12-02 — Epic `worfy-memory`, Ticket 05 ([ADR-0117](0117-claude-memory.md)): исключение — файлы Claude memory. Это не
-  состояние worfy, а файлы auto memory Claude Code (по умолчанию `~/.claude/projects/<имя>/memory/`); worfy пишет их
+- 2026-12-02 — Epic `worfy-memory`, Ticket 05 ([ADR-0117](0117-claude-memory.md)): исключение — файлы Claude memory. Это
+  не состояние worfy, а файлы auto memory Claude Code (по умолчанию `~/.claude/projects/<имя>/memory/`); worfy пишет их
   только по действию пользователя в Settings → Claude memory: Save, Save over it и подтверждённое Delete. Сам, без
   действия пользователя, worfy их не пишет, и ни одного своего файла в этих папках не хранит.
   - Save заменяет файл записи через временный файл `.worfy-<uuid>.tmp` в той же папке и rename; временный файл остаётся,
-    только если worfy убили посреди записи. Delete убирает свою строку записи из `MEMORY.md` тем же способом и переносит
-    файл записи в Trash; unlink записи нет.
-  - worfy пишет папку по умолчанию и ту, что назвал `autoMemoryDirectory` в `settings.json` самого пользователя. Папка из
-    `.claude/settings.json` или `.claude/settings.local.json` репозитория и папка из `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE`
-    — только для чтения.
+    только если worfy убили посреди записи или сам файл не удалось убрать. Delete убирает свою строку записи из
+    `MEMORY.md` тем же способом и переносит файл записи в Trash; unlink записи нет.
+  - worfy пишет папку по умолчанию и ту, что назвал `autoMemoryDirectory` в `settings.json` самого пользователя. Папка
+    из `.claude/settings.json` или `.claude/settings.local.json` репозитория и папка из
+    `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE` — только для чтения.
   - Правило «worfy ничего не пишет в репозитории Project-ов» остаётся: папка памяти по умолчанию лежит вне их. Если
     пользователь в своём `settings.json` сам назвал папку внутри репозитория, его Save и Delete пишут туда.
   - Linked machine не участвует: каналы раздела — `local`, память Project-а другой Machine не читается и не пишется.
