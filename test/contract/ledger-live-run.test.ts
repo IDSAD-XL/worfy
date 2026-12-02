@@ -8,7 +8,7 @@
 //   are cut shorter, are replaced and the Run ends; and the same Work track;
 // - a worker that dies between two reads or in the middle of one: no line is lost or counted twice;
 // - a Run's file with no change told by the file system is not opened again.
-import { appendFile, mkdir, mkdtemp, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { setImmediate as turn } from 'node:timers/promises'
@@ -17,13 +17,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { projectDirName } from '../../src/main/claude-home/project-dir'
 import { readNewLines } from '../../src/main/claude-home/tail'
-import type { RunSource } from '../../src/main/usage/ledger-view'
+import type { LedgerQuestion, RunSource } from '../../src/main/usage/ledger-view'
 import { LiveUsage } from '../../src/main/usage/live'
 import { RunReads } from '../../src/main/usage/run-reads'
 import { canvasBindings, LedgerService, type LedgerCanvasSession } from '../../src/main/usage/service'
 import { WorkerIndex } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
 import { indexedAgentFs } from '../../src/main/usage/transcript-index/protocol'
+import type { HistoryPart } from '../../src/main/vendors/history'
 import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { ledgerViewSchema, type LedgerScope } from '../../src/shared/ipc/ledger'
@@ -133,12 +134,13 @@ const common = () => ({
   now: () => NOW,
 })
 /** The service as the app makes it: over the index in its worker, the Binding signals asked there too. */
-function service(): LedgerService {
+function service(asked: (session: string, transcript: string | null) => void = () => undefined, codex: HistoryPart | null = null): LedgerService {
   const reader = new BindingSignalReader({ index: index.port })
   return new LedgerService({
     ...common(),
     index: index.port,
-    bindings: canvasBindings({ stored: () => [], signals: async (_root, _session, path) => (path === null ? null : reader.session(path)), workflow: () => Promise.resolve(undefined) }),
+    bindings: canvasBindings({ stored: () => [], signals: async (_root, session, path) => (asked(session, path), path === null ? null : reader.session(path)), workflow: () => Promise.resolve(undefined) }),
+    codex: () => codex,
   })
 }
 /** The service before the ticket, in this thread: its Binding signals are read from the Session's file in the Project's own folder. */
@@ -180,6 +182,31 @@ describe('what the main process reads of a live Run', () => {
     expect(asked).toContain('bindingSignals')
     // The fixture's responses are `msg_…`, its Subagent is u1: none of them in a question.
     expect(JSON.stringify(posted)).not.toMatch(/msg_0|msg_u|"subagent":"u1"/u)
+  })
+
+  it('takes the Binding signals of every Session of the scope, each from the transcript the worker named', async () => {
+    const inFolder = async (session: string): Promise<string | undefined> => (await readdir(projects(), { recursive: true })).map((name) => join(projects(), name)).find((path) => path.endsWith(`${session}.jsonl`))
+    const asked: [string, string | null][] = []
+    const ledger = service((session, path) => asked.push([session, path]))
+    await ledger.read(PROJECT, { kind: 'period', period: WEEK })
+    expect(new Map(asked).get(S1)).toBe(transcript(S1))
+    // S5 has a folder of its own, its worktree's.
+    expect(new Map(asked).get(S5)).toBe(await inFolder(S5))
+    asked.length = 0
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    expect(asked).toEqual([[S1, transcript(S1)]])
+  })
+
+  it('sends the facts of a Run on Codex, which it reads itself, once', async () => {
+    await journal([{ ...STARTED[0]!, vendor: 'codex' }, { ...STARTED[1]!, session: 'thr_run_1' }])
+    // A thread the history cannot read: its Wave is a fact `lost` of the Orchestrator and one of the Ticket.
+    const ledger = service(undefined, { list: () => Promise.resolve([]), read: () => Promise.reject(new Error('no such thread')) })
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    const lost = posted.flatMap(({ method, args }) => (method === 'ledgerSessions' || method === 'ledgerView' ? [[method, (args[0] as LedgerQuestion).runs[0]!.facts.lost.length]] : []))
+    expect(lost).toEqual([
+      ['ledgerSessions', 0],
+      ['ledgerView', 2],
+    ])
   })
 })
 
