@@ -236,14 +236,18 @@ const decoded = (line: string): string =>
     }
   })
 
-/** Whether a line names the file, by its whole name or as a wiki link; a longer name and a file of another folder do not count. */
-function mentionsOf(file: string): (line: string) => boolean {
+/**
+ * Whether a line names the file: by its whole name in any letter case, bare or with the path of the folder, or as a
+ * wiki link; a longer name and a file of another folder do not count. It only counts: no line goes by it.
+ */
+function mentionsOf(dir: string, file: string): (line: string) => boolean {
   const quoted = (text: string): string => text.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const name = new RegExp(`(?<![\\p{L}\\p{N}_\\-./\\\\])(?:\\./)?${quoted(file)}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'u')
+  const name = new RegExp(`(?<![\\p{L}\\p{N}_\\-./\\\\])(?:\\./|${quoted(dir)}[/\\\\])?${quoted(file)}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'iu')
   const wiki = new RegExp(`\\[\\[\\s*${quoted(file.slice(0, -'.md'.length))}(?:\\.md)?\\s*(?:[|#]|\\]\\])`, 'iu')
   return (line) => {
     const text = decoded(line).normalize('NFC')
-    return name.test(text) || wiki.test(text)
+    // As written too: the backslash of a Windows path is no Markdown escape.
+    return [text, text.replace(/\\([!-/:-@[-`{-~])/g, '$1')].some((each) => name.test(each) || wiki.test(each))
   }
 }
 
@@ -264,10 +268,10 @@ function linesOf(bytes: Buffer): Buffer[] {
  * that begins with the link to the file and holds no other link of any form, outside a code fence. Everything else
  * stays byte for byte; of that, the lines that mention the entry are counted.
  */
-function withoutEntry(bytes: Buffer, file: string): { bytes: Buffer; lines: string[]; mentions: number } {
+function withoutEntry(bytes: Buffer, dir: string, file: string): { bytes: Buffer; lines: string[]; mentions: number } {
   const raw = linesOf(bytes)
   const lines = raw.map((line) => line.toString('utf8').replace(/\r?\n$/, ''))
-  const mentions = mentionsOf(file)
+  const mentions = mentionsOf(dir, file)
   const own = new Set<number>()
   let fence: string | null = null
   for (const [index, line] of lines.entries()) {
@@ -313,7 +317,7 @@ async function planOf(dir: string, file: string, expected: MemoryStamp): Promise
     if (gone(error)) return null
     throw error
   }
-  const next = withoutEntry(bytes, file)
+  const next = withoutEntry(bytes, dir, file)
   if (next.lines.length > 0) await assertWritable(path, MEMORY_INDEX)
   return {
     entry,

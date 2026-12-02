@@ -247,6 +247,19 @@ describe('Settings → Claude memory: editing an entry', () => {
     await waitFor(() => expect((screen.getAllByRole('textbox', { name: 'Text of reports.md' }) as HTMLTextAreaElement[]).map((each) => each.value)).toEqual(['Text of api.\n']))
   })
 
+  it('a draft whose file is in its repository only is not lost in another one: nothing there tells or discards it', async () => {
+    const api: ClaudeMemoryRepoView = { ...app(OTHER), name: 'api', root: '/repos/shop/api', dir: '/home/.claude/projects/-repos-shop-api/memory' }
+    await mountRepos(app(entry({})), api)
+    fireEvent.click(button(/^reports/))
+    fireEvent.click(button('Edit'))
+    fireEvent.change(field(), { target: { value: 'Mine.\n' } })
+    const inApi = within(screen.getAllByTestId('claude-memory-repo').find((repo) => repo.dataset.repo === 'api')!)
+    expect(inApi.queryByTestId('claude-memory-gone')).toBeNull()
+    expect(inApi.queryByText(/reports\.md is no longer in the folder/)).toBeNull()
+    expect(inApi.queryByRole('button', { name: 'Discard' })).toBeNull()
+    expect(field().value).toBe('Mine.\n')
+  })
+
   it('a draft belongs to its Project: another Project with the same repository does not show it', async () => {
     const { unmount, show } = await edit('Mine.\n')
     unmount()
@@ -449,19 +462,31 @@ describe('Settings → Claude memory: deleting an entry', () => {
     await waitFor(() => expect(screen.queryByTestId('claude-memory-confirm')).toBeNull())
   })
 
-  it('tells a refusal with its reason, and a file kept after its line went', async () => {
-    const { main, sent } = await ask()
+  it('tells a refusal with its reason, and a file kept after its lines went, with the lines to put back', async () => {
+    const { main, sent } = await ask(ready(['- [reports](reports.md) — hook', '- [again](reports.md)']))
     main.remove = { ok: false, error: 'claudeMemory.delete: reports.md could not be moved to the Trash, nothing was deleted: no Trash' }
     fireEvent.click(button('Delete the entry'))
     expect((await screen.findByRole('alert')).textContent).toContain('could not be moved to the Trash, nothing was deleted: no Trash')
     expect(sent('claudeMemory.read')).toHaveLength(1)
-    main.remove = { ok: true, value: { outcome: 'kept', removed: 1, reason: 'no Trash' } }
+    expect(screen.queryByTestId('claude-memory-notice-lines')).toBeNull()
+    main.remove = { ok: true, value: { outcome: 'kept', removed: 2, reason: 'no Trash' } }
     fireEvent.click(button('Delete'))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete the entry' }))
     const notice = await screen.findByTestId('claude-memory-notice')
     expect(notice.getAttribute('role')).toBe('alert')
-    expect(notice.textContent).toBe('reports.md was not moved to the Trash: no Trash. MEMORY.md: 1 line removed. Delete it once more.')
+    expect(notice.textContent).toBe('reports.md was not moved to the Trash: no Trash. MEMORY.md: 2 lines removed, shown below. Delete it once more, or put them back.')
     await waitFor(() => expect(sent('claudeMemory.read')).toHaveLength(2))
+    expect(screen.getByTestId('claude-memory-notice-lines').textContent).toBe('- [reports](reports.md) — hook\n- [again](reports.md)')
+    main.remove = { ok: false, error: 'claudeMemory.delete: reports.md could not be moved to the Trash, nothing was deleted: still no Trash' }
+    fireEvent.click(button('Delete'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete the entry' }))
+    await screen.findByText(/still no Trash/)
+    expect(screen.getByTestId('claude-memory-notice-lines').textContent).toContain('- [again](reports.md)')
+    main.remove = { ok: true, value: { outcome: 'deleted', removed: 0, mentions: 0 } }
+    fireEvent.click(button('Delete'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete the entry' }))
+    await waitFor(() => expect(screen.getByTestId('claude-memory-notice').textContent).toContain('is in the Trash'))
+    expect(screen.queryByTestId('claude-memory-notice-lines')).toBeNull()
   })
 })
 

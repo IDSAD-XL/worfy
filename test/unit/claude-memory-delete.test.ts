@@ -151,6 +151,19 @@ describe('deleting an entry', () => {
     expect(trashed).toEqual([])
   })
 
+  it('a memory folder that is a link: the Trash gets the path the check was made on, in the folder it leads to', async () => {
+    await put({ 'a.md': A, 'MEMORY.md': '- [a](a.md)\n' })
+    const link = join(fixture, 'link')
+    await symlink(dir, link, 'junction')
+    const expected = await stamp('a.md')
+    const answer = await previewDelete(link, 'a.md', expected)
+    if (answer.outcome !== 'ready') throw new Error(answer.outcome)
+    expect(answer.path).toBe(join(dir, 'a.md'))
+    expect(await deleteMemoryFile(link, 'a.md', expected, answer, trash)).toEqual({ outcome: 'deleted', removed: 1, mentions: 0 })
+    expect(trashed).toEqual([join(dir, 'a.md')])
+    expect(await names()).toEqual(['MEMORY.md'])
+  })
+
   it('a folder without an index: the file goes, and no index is made', async () => {
     await put({ 'a.md': A })
     expect((await preview()).answer).toMatchObject({ lines: [], mentions: 0, index: null })
@@ -211,6 +224,7 @@ describe('the entry’s own line of MEMORY.md', () => {
     ['a table row', '| [a](a.md) |'],
     ['a code block by four spaces', '    - [a](a.md)'],
     ['code', '- `[a](a.md)`'],
+    ['another letter case', '- [x](A.md)'],
     ['a lone CR in the text of the link', '- [a\r](a.md)'],
     ['a lone CR in the line', '- [a](a.md)\rplain'],
   ])('stays, and is counted as a mention: %s', async (_case, line) => {
@@ -228,13 +242,19 @@ describe('the entry’s own line of MEMORY.md', () => {
     ['a longer name that starts the same', '- [x](a.md.md)'],
     ['a file of a folder', '- [x](sub/a.md)'],
     ['a web address', '- [x](https://example.com/a.md)'],
-    ['another letter case', '- [x](A.md)'],
     ['a longer wiki name', '- [[ab]]'],
   ])('stays, and is no mention: %s', async (_case, line) => {
     await put({ 'a.md': A, 'MEMORY.md': `${line}\n` })
     const before = await stamp('MEMORY.md')
     expect(await remove()).toEqual({ outcome: 'deleted', removed: 0, mentions: 0 })
     expect(await stamp('MEMORY.md')).toEqual(before)
+  })
+
+  it('stays, and is counted as a mention: the absolute path of the file, and its name with escaped underscores', async () => {
+    const index = `- [x](${dir}/my_rule.md)\n- see my\\_rule.md\n`
+    await put({ 'my_rule.md': A, 'MEMORY.md': `${index}- [x](${dir}-other/my_rule.md)\n` })
+    expect(await remove('my_rule.md')).toEqual({ outcome: 'deleted', removed: 0, mentions: 2 })
+    expect((await text('MEMORY.md')).startsWith(index)).toBe(true)
   })
 
   it('stays inside a code fence, and goes after the fence is closed', async () => {

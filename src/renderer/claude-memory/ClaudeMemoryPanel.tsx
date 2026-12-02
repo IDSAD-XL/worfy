@@ -72,7 +72,7 @@ interface RepoProps {
   onSessionOpened?: (() => void) | undefined
 }
 
-function Entry({ entry, repo, projectId, readAgain, onSessionOpened, draft, onNotice }: RepoProps & { entry: ClaudeMemoryEntryView; draft: MemoryDraft | undefined; onNotice: (notice: DeleteNotice | null) => void }): ReactElement {
+function Entry({ entry, repo, projectId, readAgain, onSessionOpened, draft, onNotice }: RepoProps & { entry: ClaudeMemoryEntryView; draft: MemoryDraft | undefined; onNotice: (notice: DeleteNotice) => void }): ReactElement {
   const [open, setOpen] = useState(false)
   const session = entry.originSessionId !== null && sessionIdSchema.safeParse(entry.originSessionId).success ? entry.originSessionId : null
   const openWriter = (id: string): void => {
@@ -166,6 +166,11 @@ function Repo({ repo, entries, projectId, readAgain, onSessionOpened, drafts }: 
         <p className={notice.alert ? 'w-cmem__problem' : 'w-cmem__note'} role={notice.alert ? 'alert' : 'status'} data-testid="claude-memory-notice">
           {notice.text}
         </p>
+      )}
+      {notice?.lines === undefined ? null : (
+        <pre className="w-cmem__disk" data-testid="claude-memory-notice-lines">
+          {notice.lines.join('\n')}
+        </pre>
       )}
       {lost.map((draft) => (
         <GoneDraft key={draft.file} draft={draft} projectId={projectId} />

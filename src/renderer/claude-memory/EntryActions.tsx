@@ -120,6 +120,8 @@ export function EntryEditor(props: EntryProps & { draft: MemoryDraft }): ReactEl
 export interface DeleteNotice {
   text: string
   alert: boolean
+  /** The lines that left MEMORY.md while the file stayed, to be put back by hand. */
+  lines?: string[]
 }
 
 /** What main said a delete would do, for the file as shown then. */
@@ -134,7 +136,7 @@ interface Asked {
 const CHANGED = 'Not deleted: the entry or MEMORY.md changed on disk, or is gone.'
 
 /** Edit and Delete of an entry shown whole; Delete asks first. */
-export function EntryActions(props: EntryProps & { onNotice: (notice: DeleteNotice | null) => void }): ReactElement {
+export function EntryActions(props: EntryProps & { onNotice: (notice: DeleteNotice) => void }): ReactElement {
   const { entry, projectId, repo, readAgain, onNotice } = props
   const [asked, setAsked] = useState<Asked | null>(null)
   const [busy, setBusy] = useState(false)
@@ -155,8 +157,8 @@ export function EntryActions(props: EntryProps & { onNotice: (notice: DeleteNoti
     setAsked({ request, path, lines: going, mentions, index })
   }
   const remove = async (plan: Asked): Promise<void> => {
+    // The last notice stays until a delete comes to something: it may hold lines to put back.
     setBusy(true)
-    onNotice(null)
     const result = await invoke('claudeMemory.delete', { ...plan.request, lines: plan.lines, index: plan.index })
     setBusy(false)
     setAsked(null)
@@ -164,7 +166,9 @@ export function EntryActions(props: EntryProps & { onNotice: (notice: DeleteNoti
     const { value } = result
     if (value.outcome === 'changed') return setProblem({ text: CHANGED, again: true })
     const gone = value.removed === 0 ? 'no line was removed' : `${lines(value.removed)} removed`
-    if (value.outcome === 'kept') onNotice({ text: `${entry.file} was not moved to the ${trashName()}: ${value.reason}. MEMORY.md: ${gone}. Delete it once more.`, alert: true })
+    // The lines main removed are the confirmed ones: it refuses a delete of any other.
+    if (value.outcome === 'kept')
+      onNotice({ text: `${entry.file} was not moved to the ${trashName()}: ${value.reason}. MEMORY.md: ${gone}, shown below. Delete it once more, or put ${value.removed === 1 ? 'it' : 'them'} back.`, alert: true, lines: plan.lines })
     else onNotice({ text: `${entry.file} is in the ${trashName()}. MEMORY.md: ${gone}, ${mentionsLeft(value.mentions)}.`, alert: false })
     memoryWritten()
   }
