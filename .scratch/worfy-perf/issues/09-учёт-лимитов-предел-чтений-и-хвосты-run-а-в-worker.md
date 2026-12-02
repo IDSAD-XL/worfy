@@ -67,8 +67,16 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
   test-ы.
 - `test/perf/known/` — файл сценария учёта лимитов.
 - `docs/features/limits-ledger.md` — как часто обновляется учёт.
-- Read only: `src/main/flight-recorder/service.ts` (`TailLines`), `src/main/flight-recorder/transcripts.ts`,
-  `src/renderer/session/SessionView.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`,
+- Добавлено в этом PR: `src/main/usage/run-reads.ts` (новый), `src/main/usage/ledger-view.ts`,
+  `src/main/usage/transcript-index/index.ts`, `src/main/usage/transcript-index/store.ts`,
+  `src/main/flight-recorder/tail-lines.ts` (новый, `TailLines` вынесен), `src/main/flight-recorder/service.ts`,
+  `src/main/flight-recorder/transcripts.ts`, `src/main/work-track/transcripts.ts`;
+  `test/contract/ledger-live-run.test.ts`, `test/contract/ledger-before-09.ts`, `test/contract/index-worker-bundle.ts`,
+  `test/contract/unwatched-index-worker.ts` (новые), `test/contract/main-thread-budget.test.ts`,
+  `test/contract/transcript-index.test.ts`, `test/contract/transcript-index-worker.test.ts`,
+  `test/contract/flight-recorder-transcripts.test.ts`, `test/unit/orchestrator-node.test.tsx`;
+  `docs/features/transcripts-and-usage.md`, `docs/features/flight-recorder.md`.
+- Read only: `src/renderer/session/SessionView.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`,
   `src/renderer/work-track/store.ts`, `test/contract/perf/heavy-user.ts`.
 
 ## Test-ы
@@ -86,13 +94,63 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
 - [ ] Unit test: изменения costUsd дают не больше одного чтения учёта в 20 s — вызов во время чтения или в пределах
       20 s не начинает новое чтение сразу после конца прошлого; таймер 120 s и явное открытие учёта работают как
       раньше.
+  - evidence: test-run pass · `pnpm test test/unit/limits-share.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 98020b34b
 - [ ] Contract test: хвосты transcript-ов живого Run-а разбираются в worker; main получает готовые записи и не
       разбирает строк transcript-ов Run-а.
+  - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
 - [ ] Contract test: чтение учёта берёт сигналы Binding-ов у worker-а Ticket-а 04 и не открывает transcript-ы Session
       ради них.
+  - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
 - [ ] Записи Run-а уходят в worker один раз на чтение; если после #2482 копия и так одна — «Итог» это говорит с
       file:line.
+  - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
 - [ ] Contract test: на одной fixture новый путь даёт те же числа учёта и Work track, что старый.
+  - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
 - [ ] Сценарий «учёт лимитов» budget test-а на heavy-user fixture с живым Run-ом: p99 ≤ 50 ms и ни одного блока
       дольше 200 ms; его файл в `test/perf/known/` удалён; числа до и после — в «Итог».
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 98020b34b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Предел 20 s.** `refreshLimits` (`src/renderer/canvas/badges/limits-share.ts:251`) не начинает чтение раньше
+  `LIMITS_CHANGE_MS` после конца прошлого. Вызов во время чтения или раньше 20 s ставит одно чтение на конец 20 s.
+  Первый подписчик и таймер 120 s читают через `readSnapshot` без предела; их чтение снимает отложенное. Неудачное
+  чтение тоже держит предел. Детали chip-а, Run history и Work track читают напрямую, как раньше. При монтировании с
+  уже известным costUsd теперь одно чтение, а не два подряд.
+- **Хвосты Run-а в worker.** `RunReads` (`src/main/usage/run-reads.ts:40`) держит курсоры, строки и разбор файлов живого
+  Run-а и открывает файл, только когда изменился его stamp (`tailOf`, `:102`). Каждый Run читается своим вопросом
+  `readRun` (`src/main/usage/service.ts:314`), поэтому первое чтение многих долгих Run-ов не упирается в deadline одного
+  вопроса. Worker, который умер, уносит курсоры вместе со строками: следующее чтение начинает с начала файлов, строки не
+  теряются и не удваиваются (test-ы «between two reads», «in the middle of a read»).
+- **Отступление от текста пунктов 2 и 4.** После #2482 записи Run-а копировались в worker дважды за чтение:
+  `origin/main:src/main/usage/service.ts:310` клал `runs[].usage` в вопрос, а `:320` и `:321` слали его дважды
+  (`ledgerSessions`, `ledgerView`). Пункт не снят. Теперь записи Claude Run-а не копируются ни разу: вопрос называет Run
+  (`source`, `service.ts:433`), а считает учёт там же, где записи лежат. Main получает готовый view, а не записи:
+  отдавать записи в main значило бы один structured clone сюда и один обратно на каждое чтение. Факты Run-а на Codex
+  (их main читает через history) уходят один раз (`withoutFacts`, `service.ts:189`).
+- **Сигналы Binding-ов.** Они уже шли из worker-а Ticket-а 04, но путь transcript-а искал `registry.transcriptPath`:
+  он открывал начало transcript-а каждой Session в main. Теперь путь называет `ledgerSessions` (`sessionFiles` в worker-е),
+  и `src/main/ipc/ledger.ts:95` ничего не ищет. Session, чей `cwd` вне корня Project-а или неизвестен, без сигналов —
+  учёт такие Session и раньше не считал.
+- **Те же числа.** `test/contract/ledger-live-run.test.ts` сравнивает новый путь с копией старого
+  (`ledger-before-09.ts`) в четырёх scope: Run растёт, полстроки, файл обрезан, файл заменён, вторая Wave, Run кончился;
+  Work track — с чтением с начала файлов.
+- **Budget, сценарий `limits`** (`pnpm test:perf`, heavy-user fixture scale 1, живой Run, Mac): до — p99 229,1 / max
+  231,7 ms (без индекса, в main thread); после — 1,5 / 1,8 ms, 4,4 / 9,6 ms при load average 23. Сохранённые числа CI —
+  204,3 / 311,9 ms. `test/perf/known/09-limits.ts` удалён. Сценарий теперь идёт через `WorkerIndex` со своим worker-ом.
+- **Из review Ticket-а 01:** test держит `RECORDED_NOISE.checksP99`; у `SCENARIO_LIMIT_MS` комментарий называет второе
+  место (`vitest.config.ts`); `budget.ts` и `vitest.config.ts` не менялись.
+- **CPU worker-а** (измерено, та же fixture, 34 950 ответов, test разовый и в PR не входит): первое чтение — 2560 ms,
+  CPU процесса 3849 ms, из них main thread 22 ms. Каждое следующее — 443–519 ms, CPU процесса 599–826 ms, main thread
+  4–6 ms; event loop worker-а занят на 97–99 % всё время чтения. Доказуемая причина: каждое чтение считает весь учёт по
+  всем ответам заново (`ledgerView` 279–322 ms, `readRun` 88–116 ms, `ledgerSessions` 60–74 ms) — работа растёт с числом
+  ответов, а не с тем, что дописано. С пределом 20 s это 0,5–0,8 s CPU на 20 s, то есть 2,5–4 % ядра на один Project.
+  Связь с ~100 % CPU в sample Stable не проверялась. Исправлений здесь нет.
+- **Что осталось.** Journal живого Run-а main по-прежнему читает целиком на каждое чтение. Файл
+  `test/perf/known/05-all-at-once.ts` (Ticket 05) можно снизить: all-at-once 49,4 / 291,2 ms. ADR-0116 (`## Amendments`) не
+  менялся: его пишет Orchestrator при merge.
+- **Проверки.** Сначала красные: `limits-share.test.tsx` — 5 failed, `ledger-live-run.test.ts` против старого кода — 2
+  failed. После: `pnpm lint` exit 0, `pnpm typecheck` exit 0, unit и contract test-ы модулей (78 файлов, 1541 passed)
+  exit 0, `pnpm test:perf` exit 0 (30 passed), gate fast exit 0 (`[gate] green (fast)`). Восемь мутантов: шесть красных
+  сразу, два после двух новых test-ов.
