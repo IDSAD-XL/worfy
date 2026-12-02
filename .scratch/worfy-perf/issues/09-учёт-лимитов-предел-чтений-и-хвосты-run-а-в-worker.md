@@ -96,20 +96,26 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
       20 s не начинает новое чтение сразу после конца прошлого; таймер 120 s и явное открытие учёта работают как
       раньше.
   - evidence: test-run pass · `pnpm test test/unit/limits-share.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 98020b34b
+  - evidence: test-run pass · `pnpm test test/unit/limits-share.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 2fcd805d2
 - [ ] Contract test: хвосты transcript-ов живого Run-а разбираются в worker; main получает готовые записи и не
       разбирает строк transcript-ов Run-а.
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
+  - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 2fcd805d2
 - [ ] Contract test: чтение учёта берёт сигналы Binding-ов у worker-а Ticket-а 04 и не открывает transcript-ы Session
       ради них.
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
+  - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 2fcd805d2
 - [ ] Записи Run-а уходят в worker один раз на чтение; если после #2482 копия и так одна — «Итог» это говорит с
       file:line.
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
+  - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 2fcd805d2
 - [ ] Contract test: на одной fixture новый путь даёт те же числа учёта и Work track, что старый.
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
+  - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 2fcd805d2
 - [ ] Сценарий «учёт лимитов» budget test-а на heavy-user fixture с живым Run-ом: p99 ≤ 50 ms и ни одного блока
       дольше 200 ms; его файл в `test/perf/known/` удалён; числа до и после — в «Итог».
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 98020b34b
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 2fcd805d2
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -169,4 +175,5 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
   failed. После: `pnpm lint` exit 0, `pnpm typecheck` exit 0, unit и contract test-ы модулей (78 файлов, 1541 passed)
   exit 0, `pnpm test:perf` exit 0 (30 passed), gate fast exit 0 (`[gate] green (fast)`). Восемь мутантов раунда 1: шесть
   красных сразу, два после двух новых test-ов. Раунд 2: 18 мутантов, все красные (среди них старый сервис в сценарии
-  `limits`); новые test-ы до правки — 5 красных.
+  `limits`); новые test-ы до правки — 5 красных. На `2fcd805d2`: gate fast exit 0 (`[gate] green (fast)`; первый запуск на
+  `1f04e7564` — exit 2, home-path в новом test-е, исправлено), `pnpm lint`, `pnpm typecheck`, `pnpm test:perf`, story-check — exit 0.
