@@ -399,7 +399,7 @@ The CI of the main branch is one read-only GitHub GraphQL query per repository, 
 Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-work-hours.test.ts`,
 `test/unit/assistant-source-check.test.ts`, `test/unit/connector-check-options.test.ts`,
 `test/unit/assistant-slack-recipe.test.ts`, `test/unit/assistant-jira-recipe.test.ts`,
-`test/unit/assistant-main-ci-check.test.ts`.
+`test/unit/assistant-main-ci-check.test.ts`, `test/contract/assistant-connector-isolation.test.ts`.
 
 ## Wakes, the daily limit and usage
 
