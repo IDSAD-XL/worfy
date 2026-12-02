@@ -1,7 +1,8 @@
 # 10 — Flight Recorder живого Run-а пересчитывает по новым строкам, а не всё заново
 
 Type: task
-Status: claimed 2026-12-02T08:54Z
+Status: done 2026-12-02T11:17Z
+PR: #2516
 Branch: worfy-perf/10
 Blocked by: 09
 Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения владельца», Q1 («сюда же»: пересчёт Flight Recorder по
@@ -69,25 +70,31 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
 - [ ] Contract test: пошаговый пересчёт по новым строкам даёт тот же `RunView`, что полный пересчёт, на одной fixture.
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 24440f48a
+  - evidence: review pass · PR #2516 · - - · 18597a4825f152fa7e4d56d49e1acdd1d82e20c1
 - [ ] Contract test: пересчёт без новых строк не читает файлов и ничего не отправляет в renderer.
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 24440f48a
+  - evidence: review pass · PR #2516 · - - · 18597a4825f152fa7e4d56d49e1acdd1d82e20c1
 - [ ] Contract test: время prompt-ов для Wave без Session находится без чтения transcript-ов целиком.
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 24440f48a
+  - evidence: review pass · PR #2516 · - - · 18597a4825f152fa7e4d56d49e1acdd1d82e20c1
 - [ ] Timeline живого Run-а меняется не чаще раза в 5 s, как раньше.
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
   - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 24440f48a
+  - evidence: review pass · PR #2516 · - - · 18597a4825f152fa7e4d56d49e1acdd1d82e20c1
 - [ ] Сценарий «Flight Recorder» budget test-а на heavy-user fixture с открытым живым Run-ом: p99 ≤ 50 ms и ни одного
       блока дольше 200 ms; его файл в `test/perf/known/` удалён; числа до и после — в «Итог».
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 9a320f167
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 24440f48a
+  - evidence: review pass · PR #2516 · - - · 18597a4825f152fa7e4d56d49e1acdd1d82e20c1
 - [ ] (вручную) Сделай: в Stable worfy запусти Autopilot на Wave большого Project-а и держи Flight Recorder этого Run-а
       открытым → Должно быть: timeline растёт по ходу Run-а, worfy не замирает, Canvas двигается без рывков.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 9a320f167
   - evidence: gate pass · `gate fast` exit 0 · mac - · 24440f48a
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46866508179/job/143419585069 · ci - · 18597a4825f152fa7e4d56d49e1acdd1d82e20c1
 
 ## Итог
 
