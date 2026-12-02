@@ -46,3 +46,40 @@ grilling-а; разбор critic-а, возражение 2 (Run now — в Tick
 - [ ] View button Schedules стоит в Footer по умолчанию и переносится, как остальные; вид показывает карточки и историю.
 - [ ] `schedules-view.test.tsx` и `view-buttons.test.ts` зелёные; снимки обеих тем приложены к PR.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+`src/renderer/schedules/` — вид: `SchedulesView.tsx` (список по Project-ам), `ScheduleCard.tsx` (карточка, Delete),
+`ScheduleHistory.tsx` (история), `useSchedules.ts` (список окна и число для бейджа), `words.ts` (тексты),
+`schedules.css`. Запись `schedules` в `src/renderer/shell/views.tsx`; строка Command palette `view:schedules` строится из
+этого registry, поэтому `palette/commands.ts` не изменился.
+
+Вне «Где в коде»: по решению оркестратора — `src/shared/ipc/schedules.ts` и `src/main/schedules/store.ts` (событие);
+по необходимости — `src/main/ipc/schedules.ts` (рассылка события окнам), `src/renderer/shell/AppShell.tsx` (место вида),
+`src/renderer/shell/Toolbar.tsx` (тип `ShellView`), test-ы с перечнем View buttons, `docs/features/app-shell.md`.
+
+Снимки обеих тем снимает CI: test Schedules в `test/e2e/view-buttons.spec.ts` кладёт их в
+`test-results/e2e/snapshots/07-schedules-list`, `07-schedules-history`, `07-schedules-delete`. Здесь e2e не запускался.
+
+Решено по ходу, где spec молчит:
+
+- **Событие `schedules.changed`** несёт `{ projectId }`, `project`, `read`. Store шлёт его после записи файла: неудачная
+  запись не шлёт ничего, Schedule, который переехал в другой Project, — по событию на оба. Окно читает список заново, по
+  одному вопросу за раз. О Project-е `localOnly` Linked machine не слышит; id Project-а, которого в списке уже нет, она
+  услышать может, но списка по нему не получит.
+- **Кнопки без дела нет.** `SchedulesView` получает `onNew`, `onEdit`, `onRemoveWorktree`; без них нет New schedule, Edit и
+  «Review and Accept», Remove worktree. Сейчас `AppShell` не передаёт ничего: это Ticket-ы 08 и 06.
+- **Pause** — только у Active; **Resume** — у любого на паузе, кроме Finished, и у Needs Accept на паузе тоже. Карточка не
+  меняется, пока не пришёл новый список. Отказ main виден на карточке до следующего нажатия.
+- **Needs Accept** вместо даты: «Does not run until you accept it», на паузе — ещё и причина паузы. Finished: «No dates
+  left». Active, чья последняя дата уже наступила: «Its last date has come».
+- **Даты** — в часовом поясе правила, год — только не текущий.
+- **Delete** в диалоге первым держит focus на Cancel; пока main удаляет, Cancel и Esc не закрывают его.
+- **Бейдж** не считает Finished, который был на паузе после отказов: дат у него нет.
+- **Open Session:** run идёт и Node известен — живая Session на нём; иначе transcript, а если worfy держит эту Session
+  живой — она. «Session not found» — run начался и кончился без Session или Project-а нет в списке. Что файла
+  transcript-а больше нет, скажет сам вид Session.
+- **Schedules Project-а, которого нет в списке,** стоят последними под «Project not found».
+- **Окно Linked machine:** кнопок `local`-каналов нет, Pause нет при доступе только на чтение. Остальное — Ticket 10.
+
+Страница Feature `schedules.md`, термины и перевод — Ticket 12.
