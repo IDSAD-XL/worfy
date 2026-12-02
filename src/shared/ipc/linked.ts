@@ -23,6 +23,13 @@ import { eventChannel, invokeChannel } from './channels'
  */
 export const linkedResultSchema = z.union([z.object({ ok: z.literal(true), value: z.unknown() }), z.object({ ok: z.literal(false), error: z.string() })])
 
+/** What a call to a Linked machine answers while no connection to it is open, or when it closes during the call. */
+export const unreachable = (channel: string, machineName: string): string => `${channel}: ${machineName} is unreachable`
+/** What it answers when the Linked machine's answer does not come in time. */
+export const noAnswer = (channel: string, machineName: string): string => `${channel}: ${machineName} did not answer in time`
+/** Either of the two: the link lost the answer, and what the call asked for may go on there. Not a handler's own failure. */
+export const LINK_LOST_ANSWER = /^[\w.]+: .+ (did not answer in time|is unreachable)$/
+
 const channelName = z.string().min(1).max(200)
 
 /**

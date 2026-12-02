@@ -8,8 +8,10 @@
 // lost (worfy-polish 186) shows the build under way there instead of the link's error. main is stood in.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { handlerFailure } from '../../src/shared/ipc/channels'
+import { noAnswer, unreachable } from '../../src/shared/ipc/linked'
 import type { StoryMade, StoryTarget } from '../../src/shared/ipc/stories'
 import { parseStory } from '../../src/shared/stories/parse'
 import type { Story } from '../../src/shared/stories/schema'
@@ -22,6 +24,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock('../../src/renderer/ipc', () => ipc)
 
 const { StoryBuildButton } = await import('../../src/renderer/stories/StoryBuildButton')
+const { useStoryBuild } = await import('../../src/renderer/stories/story-build')
 const { useStoryToasts, MADE_STORY_TOAST_TEST_ID, MADE_STORY_FAILED_TEST_ID } = await import('../../src/renderer/stories/use-story-toasts')
 const { setView, useNavigation } = await import('../../src/renderer/session/navigation')
 const { toasts } = await import('../../src/renderer/toast/toasts')
@@ -304,8 +307,9 @@ describe('the toast of a story nobody follows any more', () => {
 // A build takes minutes, and a call over the link waits 30 seconds for its answer (src/main/link/connection.ts), so a
 // press in a window on a Linked machine loses its answer while the build goes on there.
 describe('on a Linked machine the link lost the answer of the press (worfy-polish 186)', () => {
-  const TIMED_OUT = 'stories.make: Mini did not answer in time'
-  const UNREACHABLE = 'stories.make: Mini is unreachable'
+  // A name with a space, as macOS names a machine.
+  const TIMED_OUT = noAnswer('stories.make', 'Mac mini')
+  const UNREACHABLE = unreachable('stories.make', 'Mac mini')
   type Result = { ok: true; value: unknown } | { ok: false; error: string }
   /** What main of the Linked machine answers; `running` is asked on mount too, before the press. */
   let running: () => Promise<Result>
@@ -453,19 +457,53 @@ describe('on a Linked machine the link lost the answer of the press (worfy-polis
   it('the link is down: stories.running is not answered either, the same error, and no story is looked up', async () => {
     await press()
     const before = calls('stories.saved').length
-    running = () => Promise.resolve({ ok: false, error: 'stories.running: Mini is unreachable' })
+    running = () => Promise.resolve({ ok: false, error: unreachable('stories.running', 'Mac mini') })
     saved = kept(madeStory())
     await lose(UNREACHABLE)
     expect(reason()).toContain(UNREACHABLE)
     expect(calls('stories.saved')).toHaveLength(before)
   })
 
-  it('any other error of stories.make is shown as before, and nothing is asked', async () => {
-    const storyId = await press()
-    running = under(storyId, ['Read src/cart.ts'])
-    await lose('Linked machines can only view the Projects of Mini: access is read-only')
-    expect(reason()).toContain('access is read-only')
+  for (const { error, told } of [
+    { error: 'Linked machines can only view the Projects of Mac mini: access is read-only', told: 'access is read-only' },
+    // The handler's own failure (handlerFailure, src/shared/ipc/channels.ts): the Machine did answer.
+    { error: handlerFailure('stories.make', 'Claude Code did not answer in time'), told: 'Claude Code did not answer in time' },
+    { error: `${TIMED_OUT} and was stopped`, told: 'and was stopped' },
+  ]) {
+    it(`any other error of stories.make is shown as before, and nothing is asked: ${error}`, async () => {
+      const storyId = await press()
+      running = under(storyId, ['Read src/cart.ts'])
+      await lose(error)
+      expect(reason()).toContain(told)
+      expect(calls('stories.running')).toHaveLength(1)
+    })
+  }
+
+  for (const whose of ['its own', 'of another window']) {
+    it(`a build taken up (${whose}) is not stopped when the button goes away`, async () => {
+      const storyId = await press()
+      running = under(whose === 'its own' ? storyId : 's-other', ['Read src/cart.ts'])
+      await lose(TIMED_OUT)
+      expect(lines('story-progress-lines')).toEqual(['Read src/cart.ts'])
+      cleanup()
+      expect(calls('stories.stop')).toEqual([])
+    })
+  }
+
+  it('a new press while main is asked for the build: the answer about the first one does not take its place', async () => {
+    let answerRunning: (result: Result) => void = () => undefined
+    running = () => new Promise((resolve) => (answerRunning = resolve))
+    const { result } = renderHook(() => useStoryBuild('p1'))
+    act(() => void result.current.make(PR_A))
+    await lose(TIMED_OUT)
     expect(calls('stories.running')).toHaveLength(1)
+    act(() => void result.current.make(PR_B))
+    const [first, second] = calls('stories.make').map((call) => call['storyId'] as string)
+    await act(async () => {
+      answerRunning({ ok: true, value: { storyId: first, key: KEY_A, lines: ['Read src/cart.ts'] } })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(result.current.run).toEqual({ kind: 'running', storyId: second, lines: [], stopping: false })
   })
 
   it('the build ends while main is asked for it: its end stands, the answer about the build is dropped', async () => {

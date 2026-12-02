@@ -11,6 +11,7 @@ import { ClientRegistry, type Client } from '../../src/main/clients'
 import { defineHandler, emit, type HandlerModule } from '../../src/main/ipc/index'
 import { projectsAccessMessage, RemoteCalls, type RemoteEvent } from '../../src/main/link/remote-calls'
 import { definitionOf, eventChannel, invokeChannel } from '../../src/shared/ipc/channels'
+import { LINK_LOST_ANSWER } from '../../src/shared/ipc/linked'
 import { projectsSettingsChanged, projectsSettingsGet } from '../../src/shared/ipc/projects'
 import { storiesActivity, storiesMadeEvent } from '../../src/shared/ipc/stories'
 import { parseStory } from '../../src/shared/stories/parse'
@@ -162,7 +163,7 @@ describe('calls on a Linked machine', () => {
     expect(reached).toEqual([])
   })
 
-  // The two texts are also what a press of "Code story" goes on from (LINK_LOST_ANSWER, src/renderer/stories/story-build.ts).
+  // What a press of "Code story" goes on from (LINK_LOST_ANSWER, src/shared/ipc/linked.ts; src/renderer/stories/story-build.ts).
   it("names the Machine when the connection drops during a call or the answer is late, instead of the connection's own words", async () => {
     const { a, b, calls, bId } = await linkedPair()
     b.service.settings.set({ projectsAccess: true })
@@ -173,6 +174,8 @@ describe('calls on a Linked machine', () => {
     expect(await calls.call(bId, 'remote.echo', { text: 'x' })).toEqual({ ok: false, error: 'remote.echo: beta is unreachable' })
     connection.call = () => Promise.resolve({ ok: false, error: 'remote.echo: the Linked machine did not answer in time' })
     expect(await calls.call(bId, 'remote.echo', { text: 'x' })).toEqual({ ok: false, error: 'remote.echo: beta did not answer in time' })
+    expect('remote.echo: beta is unreachable').toMatch(LINK_LOST_ANSWER)
+    expect('remote.echo: beta did not answer in time').toMatch(LINK_LOST_ANSWER)
     // A refusal of the handler there is passed on as it is.
     connection.call = () => Promise.resolve({ ok: false, error: 'remote.echo failed: no such file' })
     expect(await calls.call(bId, 'remote.echo', { text: 'x' })).toEqual({ ok: false, error: 'remote.echo failed: no such file' })

@@ -59,7 +59,8 @@ Toast «Failed — stories.make: <machine> did not answer in time».
 **Что сделано** (`src/renderer/stories/story-build.ts`). На ответ `stories.make: … did not answer in time` или
 `… is unreachable` окно спрашивает `stories.running`. Идёт сборка — окно показывает её строки и заканчивает по
 `stories.made` (и тогда, когда нажатие присоединилось к сборке другого окна: держится её `storyId`). Сборки нет — окно
-открывает сохранённую story; нет и её — прежняя ошибка. Таймаут Link не менялся, `src/main/link/` не менялся.
+открывает сохранённую story; нет и её — прежняя ошибка. Таймаут Link не менялся. Два текста и
+шаблон, по которому окно узнаёт потерю ответа, — в `src/shared/ipc/linked.ts`; `remote-calls.ts` берёт тексты оттуда.
 
 **События `stories.*` с Linked machine доходят до окна — проверено по коду, вопроса владельцу нет.** Путь:
 `buttonBuildEvents` (`src/main/ipc/stories.ts:424-425`) шлёт `stories.activity` и `stories.made` каждому client-у, в том
@@ -84,9 +85,12 @@ Project-а, локального для Machine (Demo project), наружу н�
 Проверки (commit f28079bef):
 - красный test сначала: `node scripts/vitest-electron.mjs test/unit/story-build-button.test.tsx` — exit 1, 8 failed; окно
   показывало «stories.make: Mini did not answer in time». После этого в одном из них (Stop) уточнена проверка вида кнопки.
-- тот же файл после правки — exit 0; 56 файлов unit и contract test-ов stories и link — exit 0, 1016 passed, 1 skipped.
+- тот же файл после правки — exit 0; 56 файлов unit и contract test-ов stories и link — exit 0, 1016 passed, 1 skipped;
+  после раунда review (test-ы и общие тексты) — exit 0, 1021 passed, 1 skipped.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0. gate fast не запускался (бриф): весь набор — CI.
 - 12 мутантов (каждый из двух текстов не считается потерей; любая ошибка считается; нет проверки, что сборка ещё держится;
   идущая не берётся; rebuild открывает сохранённую; `reused`; Stop забыт; `storyId` не берётся; ключ без репозитория;
-  неответ `stories.running` идёт к сохранённой; сохранённая не ищется) — каждый красный.
+  неответ `stories.running` идёт к сохранённой; сохранённая не ищется) — каждый красный. После review ещё 6: взятая
+  сборка останавливается при уходе кнопки; имя Machine без пробелов; шаблон без `^`, без `$`, без канала; ответ о прежнем
+  нажатии вытесняет новое — красные.
 - Не проверено: две настоящие Machine; `ci-ok` на head PR ждёт Orchestrator.

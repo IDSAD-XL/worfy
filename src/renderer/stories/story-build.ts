@@ -15,6 +15,7 @@
 // start() cannot: main finds the builds by the button only, by what they are of.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { failureReason, type IpcResult } from '../../shared/ipc/channels'
+import { LINK_LOST_ANSWER } from '../../shared/ipc/linked'
 import { RUNNING_LINES_KEPT, type StoryInput, type StoryMade, type StoryOutcome, type StoryTarget } from '../../shared/ipc/stories'
 import type { Story } from '../../shared/stories/schema'
 import { hasPreloadBridge, invoke, subscribe } from '../ipc'
@@ -33,9 +34,6 @@ export type StoryRun =
 
 /** The line the bar shows before the agent's first one. */
 export const STARTING_LINE = 'Starting…'
-
-/** How a call to a Linked machine fails when the link lost its answer (src/main/link/remote-calls.ts): what it asked for may go on there. */
-const LINK_LOST_ANSWER = /^stories\.make: .+ (did not answer in time|is unreachable)$/
 
 /** How main answered a build: the outcome, and for a story made by the button its key and whether it was kept before. */
 type Answer = { channel: 'stories.build' | 'stories.make'; result: IpcResult<StoryOutcome>; key?: string; reused?: boolean }

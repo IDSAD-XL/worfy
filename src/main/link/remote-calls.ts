@@ -35,7 +35,7 @@ import { EventEmitter } from 'node:events'
 import { z } from 'zod'
 import { accessOf, definitionOf, type IpcResult } from '../../shared/ipc/channels'
 import { accessLevelSchema, type AccessLevel } from '../../shared/ipc/link'
-import type { LinkedMachineInfo } from '../../shared/ipc/linked'
+import { noAnswer, unreachable, type LinkedMachineInfo } from '../../shared/ipc/linked'
 import type { LinkConnection } from './connection'
 import { defineLinkMessage } from './messages'
 import { appLinkService, type LinkService } from './service'
@@ -60,9 +60,6 @@ const ACCESS_OFF = /^Linked machines cannot work with the Projects of .+: access
 const CONNECTION_LOST = /^(call \d+: the connection to the Linked machine closed|.+: the Linked machine is not connected)$/
 /** How LinkConnection.call fails when the answer does not come in time. */
 const NO_ANSWER = /^.+: the Linked machine did not answer in time$/
-
-/** "<Machine> is unreachable": what a call answers while no connection is open. */
-export const unreachable = (channel: string, machineName: string): string => `${channel}: ${machineName} is unreachable`
 
 export interface RemoteEvent {
   machine: string
@@ -175,7 +172,7 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
       // The connection's own words name no Machine and a call number (connection.ts); a window
       // shows these, so they say which Machine is gone, the way a call with no connection does.
       if (CONNECTION_LOST.test(result.error)) return { ok: false, error: unreachable(channel, record.name) }
-      if (NO_ANSWER.test(result.error)) return { ok: false, error: `${channel}: ${record.name} did not answer in time` }
+      if (NO_ANSWER.test(result.error)) return { ok: false, error: noAnswer(channel, record.name) }
       return result
     }
     this.setSharing(machine, 'yes')

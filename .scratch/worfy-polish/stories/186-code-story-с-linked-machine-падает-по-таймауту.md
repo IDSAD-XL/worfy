@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 186 · PR: - · Language: ru
 
 ## 2. Какой ответ значит «ответ потерян»
 
-Code: `src/renderer/stories/story-build.ts:198-207` · key lines: 202, 204
+Code: `src/renderer/stories/story-build.ts:196-205` · key lines: 200, 202
 
 ```ts
   const make = useCallback(
@@ -31,12 +31,12 @@ Code: `src/renderer/stories/story-build.ts:198-207` · key lines: 202, 204
 - Почему здесь: Ticket называет этот файл и `make`; таймаут Link правилом проекта не поднимается.
 - Без него: через 30 секунд окно показывает ошибку идущей сборки.
 - Требование: [Что строить](../issues/186-code-story-с-linked-machine-падает-по-таймауту.md#что-строить)
-- Риски и пробелы test-ов: окно узнаёт потерю по тексту. Тексты держит `test/contract/remote-calls.test.ts`, но связь с
-  шаблоном окна — только комментарием: импорт модуля renderer-а в contract test ломает typecheck test-ов.
+- Риски и пробелы test-ов: окно узнаёт потерю по тексту. Тексты и шаблон — в одном месте, `src/shared/ipc/linked.ts`; их
+  берут `RemoteCalls`, окно и оба test-а. Копии шаблона в `ipc.ts` и `useProjects.ts` остались.
 
 ## 3. Что окно показывает вместо ошибки
 
-Code: `src/renderer/stories/story-build.ts:177-194` · key lines: 181, 182, 184, 188, 191
+Code: `src/renderer/stories/story-build.ts:175-192` · key lines: 179, 180, 182, 186, 189
 
 ```ts
   const afterLostAnswer = useCallback(
@@ -70,7 +70,7 @@ Code: `src/renderer/stories/story-build.ts:177-194` · key lines: 181, 182, 184,
 
 ## 4. Как окно берёт сборку
 
-Code: `src/renderer/stories/story-build.ts:165-171` · key lines: 167, 168
+Code: `src/renderer/stories/story-build.ts:163-169` · key lines: 165, 166
 
 ```ts
   const takeUp = useCallback(
@@ -91,7 +91,7 @@ Code: `src/renderer/stories/story-build.ts:165-171` · key lines: 167, 168
 
 ## 5. Что сознательно не меняли
 
-Таймаут Link и `src/main/link/` не тронуты. `stories.build` не тронут: его не вызывает ни одна кнопка, и main не находит
+Таймаут Link не тронут; в `src/main/link/remote-calls.ts` только откуда берутся тексты. `stories.build` не тронут: его не вызывает ни одна кнопка, и main не находит
 такие сборки. События `stories.*` через Link доходят — правка не нужна, добавлен contract test.
 
 - Требование: [Что строить](../issues/186-code-story-с-linked-machine-падает-по-таймауту.md#что-строить)
@@ -99,7 +99,7 @@ Code: `src/renderer/stories/story-build.ts:165-171` · key lines: 167, 168
 ## 6. Как проверено
 
 `node scripts/vitest-electron.mjs test/unit/story-build-button.test.tsx` — до правки exit 1 (8 failed), после exit 0; 56
-файлов unit и contract test-ов stories и link — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0; 12 мутантов красные.
+файлов unit и contract test-ов stories и link — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0; 18 мутантов красные.
 
 - Требование: [Готово, когда](../issues/186-code-story-с-linked-machine-падает-по-таймауту.md#готово-когда)
 
@@ -108,9 +108,9 @@ Code: `src/renderer/stories/story-build.ts:165-171` · key lines: 167, 168
 1. Почему после Rebuild story окно не открывает сохранённую story, когда сборки на той машине нет?
 
    - Ответ: Сохранённая story может быть той самой, которую заменяли: её показ выдал бы несостоявшуюся сборку за готовую.
-   - Строки: `src/renderer/stories/story-build.ts:188`
+   - Строки: `src/renderer/stories/story-build.ts:186`
 
 2. Что случится, если `stories.made` придёт раньше ответа на `stories.running`?
 
    - Ответ: Итог уже показан, hook сборку больше не держит, и ответ отбрасывается.
-   - Строки: `src/renderer/stories/story-build.ts:181`
+   - Строки: `src/renderer/stories/story-build.ts:179`
