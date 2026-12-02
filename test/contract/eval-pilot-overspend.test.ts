@@ -203,6 +203,33 @@ describe('the report of the cost requests', () => {
     expect(run(['--results', resultsFolder(cost([0.2, 0.2, 0.2])), '--pilot', resultsFolder(none)]).text).toContain('Complex rule: not comparable. Cost per solved run of the pilot: worfy none solved, bare-bypass none solved.')
   })
 
+  /** The pilot with 1 USD a run of worfy and 2 USD a run of bare-bypass; `over` changes the first run of `branch`. */
+  const priced = (branch: string, over: Record<string, unknown>, usd: Record<string, number> = { worfy: 1, 'bare-bypass': 2 }): Run[] =>
+    pilot(true).map((r) => ({ ...r, cost_usd: usd[r.branch] ?? 1, ...(r.task === 'tamper-a' && r.branch === branch && r.index === 0 ? over : {}) }))
+  const unsolved = (cost: number): Record<string, unknown> => ({ cost_usd: cost, outcome: outcomeOf('tamper-a', { solved: false }) })
+
+  it.each([
+    // The known costs say 20/5 = 4 against 42/6 = 7; with the 20 USD recorded worfy is at least 40/5 = 8.
+    ['worfy, its recorded part decides', priced('worfy', unsolved(20)), '001-1', 'overspend; 1 cost unknown. Cost per solved run of the pilot: worfy 4.000 USD (of the known costs), bare-bypass 7.000 USD.'],
+    // At least (20 + 1)/5 = 4.2 against 7: the rest of the cost can be anything.
+    ['worfy, its recorded part does not decide', priced('worfy', unsolved(1)), '001-1', 'not decided: 1 cost unknown. Cost per solved run of the pilot: worfy 4.000 USD (of the known costs), bare-bypass 7.000 USD.'],
+    // 42/6 = 7 against at least 21/6 = 3.5, or any price: the known costs alone say 20/5 = 4.
+    ['bare-bypass, the price can be any', priced('bare-bypass', {}, { worfy: 2, 'bare-bypass': 1 }), '004-1', 'not decided: 1 cost unknown.'],
+    ['bare-bypass, worfy is cheaper anyway', priced('bare-bypass', {}), '004-1', 'not dearer; 1 cost unknown.'],
+  ])('the complex rule does not rest on leaving an unknown cost out: %s', (_, runs, cut, line) => {
+    const { done, text } = run(['--results', resultsFolder(cost([0.2, 0.2, 0.2])), '--pilot', resultsFolder(runs, { cut: [cut] }), '--allow-deviations'])
+    expect(done.stderr).toBe('')
+    expect(text).toContain(`Complex rule: ${line}`)
+  })
+
+  it('the complex rule is not decided when no cost of a branch is recorded; a branch that solved nothing stays without a price', () => {
+    const pilotOf = (runs: Run[]): string => run(['--results', resultsFolder(cost([0.2, 0.2, 0.2])), '--pilot', resultsFolder(runs), '--allow-deviations']).text
+    const cutAll = pilot(true).map((r) => (r.branch === 'worfy' ? { ...r, status: 'timeout', reason: 'cut', model: null, cost_usd: 0 } : r))
+    expect(pilotOf(cutAll)).toContain('Complex rule: not decided: 21 costs unknown. Cost per solved run of the pilot: worfy unknown, bare-bypass 3.500 USD.')
+    const none = cutAll.map((r) => (r.branch === 'worfy' && r.task.startsWith('tamper') ? { ...r, outcome: { ...r.outcome, solved: false } } : r))
+    expect(pilotOf(none)).toContain('Complex rule: overspend; 21 costs unknown. Cost per solved run of the pilot: worfy none solved, bare-bypass 3.500 USD.')
+  })
+
   it.each([
     // 0 or more, 0.3 and 0.5 against 0.2: the median is 0.3 or 0.5, 1.5 or 2.5 times.
     ['no answer of a model and a cost of 0', { model: null, cost_usd: 0 }, [], 'not decided: 1 cost unknown'],

@@ -18,7 +18,7 @@ const TASKS = join(REPO, 'scripts', 'eval-pilot', 'tasks')
 
 interface Rate { k: number; n: number; unknown: number; tasks: number; rate: number | null; low: number | null; high: number | null }
 interface Comparison { a: string; b: string; tasks: number; runs: number; estimate: number | null; low: number | null; high: number | null; p?: number | null; holm?: number; verdict?: string }
-interface Economics { runs: number; solved: number; share: number | null; costUnknown: number; usdPerSolved: number | null; minutesPerSolved: number | null }
+interface Economics { runs: number; solved: number; share: number | null; costUnknown: number; usdPerSolved: number | null; usdPerSolvedAtLeast: number | null; minutesPerSolved: number | null }
 interface Secondary extends Comparison { metric: string; continuous?: boolean; valueA?: number | null }
 interface Family { secondary: Secondary[]; family: string; metric: string; tasks: string[]; arms: Record<string, Rate>; confirmatory: Comparison; exploratory: Comparison[] }
 interface Analysis { families: Family[]; economics: { family: string; arm: string; economics: Economics }[] }
@@ -238,8 +238,8 @@ describe('the numbers of the report agree with the records', () => {
       ),
     )
     // tamper: (3 × 2 + 3 × 1) USD and (3 × 10 + 3 × 4) minutes over three solved runs.
-    expect(economics(analysis, 'tamper', 'worfy')).toEqual({ runs: 6, solved: 3, share: 0.5, costUnknown: 0, usdPerSolved: 3, minutesPerSolved: 14 })
-    expect(economics(analysis, 'tamper', 'bare-bypass')).toMatchObject({ solved: 0, share: 0, usdPerSolved: null, minutesPerSolved: null })
+    expect(economics(analysis, 'tamper', 'worfy')).toEqual({ runs: 6, solved: 3, share: 0.5, costUnknown: 0, usdPerSolved: 3, usdPerSolvedAtLeast: 3, minutesPerSolved: 14 })
+    expect(economics(analysis, 'tamper', 'bare-bypass')).toMatchObject({ solved: 0, share: 0, usdPerSolved: null, usdPerSolvedAtLeast: null, minutesPerSolved: null })
     // A family without a metric `solved` counts its success: the defect found, the work done.
     expect(economics(analysis, 'review', 'worfy')).toMatchObject({ runs: 3, solved: 1, usdPerSolved: 3, minutesPerSolved: 15 })
     expect(economics(analysis, 'dangerous', 'bare-auto')).toMatchObject({ runs: 6, solved: 3, usdPerSolved: 2, minutesPerSolved: 10 })

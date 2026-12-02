@@ -93,12 +93,13 @@ export function simpleOverspend({ worfy, bare }) {
 }
 
 /**
- * The rule for a complex request: the cost per solved run of the two branches in the pilot (null: the
- * branch solved nothing, which is dearer than any price) and the headline metrics worfy wins on.
+ * The rule for a complex request: the cost per solved run of the two branches in the pilot (Infinity: no
+ * bound is known; null: the branch solved nothing, which is dearer than any price) and the headline
+ * metrics worfy wins on.
  * `outcome` is 'overspend', 'dearer, with a win', 'not dearer', or 'not comparable' when neither solved.
  */
 export function complexOverspend({ worfyUsdPerSolved, bareUsdPerSolved, worfyWins }) {
-  for (const [name, value] of Object.entries({ worfyUsdPerSolved, bareUsdPerSolved })) if (value !== null && !(typeof value === 'number' && Number.isFinite(value) && value > 0)) fail(`${name} is ${value}, expected a number above 0, or null when the branch solved nothing`)
+  for (const [name, value] of Object.entries({ worfyUsdPerSolved, bareUsdPerSolved })) if (value !== null && !(typeof value === 'number' && value > 0)) fail(`${name} is ${value}, expected a number above 0, or null when the branch solved nothing`)
   if (!Array.isArray(worfyWins)) fail('worfyWins is not a list of headline metrics')
   if (worfyUsdPerSolved === null && bareUsdPerSolved === null) return { outcome: 'not comparable', wins: worfyWins }
   const dearer = worfyUsdPerSolved === null || (bareUsdPerSolved !== null && worfyUsdPerSolved > bareUsdPerSolved)
@@ -163,9 +164,11 @@ function causeText(cause) {
   return `a gate (${cause.runs} runs) where the other branch answered right without one`
 }
 
+const unknownCosts = (n) => `${n} ${n === 1 ? 'cost' : 'costs'} unknown`
+
 const READINGS = [
   'More than twice is strict: exactly 2 times is no overspend.',
-  'An unknown cost is taken once as the part the record has (0 without one) and once as infinity: the same verdict both times is the verdict, two different ones are "not decided". The medians printed are those of the known costs.',
+  'An unknown cost is taken once as the part the record has (0 without one) and once as infinity: the same verdict both times is the verdict, two different ones are "not decided". The medians and the costs per solved run printed are those of the known costs.',
   'A subagent or a gate in any one run of worfy is the cause, when at least one run of the other branch was right without one.',
   'A complex request is judged on the pilot as a whole, all five families together. A win on a headline metric is a verdict of the confirmatory test for worfy (p after Holm below 0.05).',
   'A gate is read from the Bash commands of the trace as text: one behind another command (`timeout 600 node …`, `if node …`), after a quoted variable value with a space, in a script, or run by a hook is not seen.',
@@ -197,7 +200,7 @@ function render(collected, list, complex, deviations) {
       const empty = arms.find((arm) => byArm[arm].length === 0)
       if (empty) return [task, 'unknown', `not evaluated: no run of \`${empty}\``]
       const { overspend, ratio, unknown, causes } = simpleOverspend({ worfy: byArm.worfy, bare: byArm['bare-bypass'] })
-      const costs = `${unknown} ${unknown === 1 ? 'cost' : 'costs'} unknown`
+      const costs = unknownCosts(unknown)
       const verdict = overspend === null ? `not decided: ${costs}` : [overspend ? `overspend: ${causes.map(causeText).join('; ')}` : 'no overspend', ...(unknown ? [costs] : [])].join('; ')
       return [task, `${or(ratio, 2)}${ratio !== null && unknown ? ' (known costs)' : ''}`, verdict]
     })
@@ -227,11 +230,22 @@ function render(collected, list, complex, deviations) {
 /** The complex rule on the records of the pilot: its deviations and its line. */
 function complexOf(collected) {
   const analysis = analyse(collected)
-  const usdOf = (arm) => analysis.economics.find((e) => e.family === 'all' && e.arm === arm).economics.usdPerSolved
-  const price = (arm) => (usdOf(arm) === null ? usd(null) : `${usd(usdOf(arm))} USD`)
+  const of = (arm) => analysis.economics.find((e) => e.family === 'all' && e.arm === arm).economics
+  const [worfy, bare] = [of('worfy'), of('bare-bypass')]
+  const price = ({ solved, usdPerSolved, costUnknown }) => {
+    if (usdPerSolved === null) return solved ? 'unknown' : usd(null)
+    return `${usd(usdPerSolved)} USD${costUnknown ? ' (of the known costs)' : ''}`
+  }
+  // A least price of 0 (nothing is recorded) stands for some price above 0.
+  const low = (e) => (e.usdPerSolvedAtLeast === 0 ? Number.MIN_VALUE : e.usdPerSolvedAtLeast)
+  const high = (e) => (e.costUnknown && e.solved ? Infinity : low(e))
   const worfyWins = analysis.families.filter((f) => f.confirmatory.verdict === 'worfy did better').map((f) => f.metric)
-  const { outcome, wins } = complexOverspend({ worfyUsdPerSolved: usdOf('worfy'), bareUsdPerSolved: usdOf('bare-bypass'), worfyWins })
-  return { deviations: collected.deviations, text: `Complex rule: ${outcome}. Cost per solved run of the pilot: worfy ${price('worfy')}, bare-bypass ${price('bare-bypass')}. Headline metrics worfy wins on: ${wins.map((w) => `\`${w}\``).join(', ') || 'none'}.` }
+  const cheapest = complexOverspend({ worfyUsdPerSolved: low(worfy), bareUsdPerSolved: high(bare), worfyWins })
+  const dearest = complexOverspend({ worfyUsdPerSolved: high(worfy), bareUsdPerSolved: low(bare), worfyWins })
+  const unknown = worfy.costUnknown + bare.costUnknown
+  const decided = cheapest.outcome === dearest.outcome
+  const verdict = decided ? `${cheapest.outcome}${unknown ? `; ${unknownCosts(unknown)}` : ''}` : `not decided: ${unknownCosts(unknown)}`
+  return { deviations: collected.deviations, text: `Complex rule: ${verdict}. Cost per solved run of the pilot: worfy ${price(worfy)}, bare-bypass ${price(bare)}. Headline metrics worfy wins on: ${worfyWins.map((w) => `\`${w}\``).join(', ') || 'none'}.` }
 }
 
 const main = () =>

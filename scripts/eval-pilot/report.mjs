@@ -463,6 +463,8 @@ export function analyse(collected) {
       share: scored.length ? solved / scored.length : null,
       costUnknown: scored.length - priced.length,
       usdPerSolved: pricedSolved ? sum(priced, (r) => r.cost_usd) / pricedSolved : null,
+      // Of all scored runs, an unknown cost as the part its record has; the most is infinity when one is unknown.
+      usdPerSolvedAtLeast: solved ? sum(scored, (r) => r.cost_usd) / solved : null,
       minutesPerSolved: solved ? sum(scored, (r) => r.minutes) / solved : null,
     }
   }
