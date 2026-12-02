@@ -3,7 +3,8 @@
 // `git worktree list` was started at every read of a Project's Sessions, live Sessions or one transcript. What it
 // prints follows from a few small files, so they are read instead (worktreesStamp): the list is asked again when they
 // changed, and at least every WORKTREES_KEEP_MS for what they do not tell (a config, a link swapped in the path of a
-// worktree, git installed meanwhile). A list that failed is not kept. Nothing here writes.
+// worktree, git installed meanwhile). A list that failed is not kept, nor an empty one of a repository with linked
+// worktrees (git not found, or a failure read as "not a repository"). Nothing here writes.
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 
@@ -60,11 +61,17 @@ export async function worktreesStamp(root: string): Promise<string | null> {
     const linked = join(common, 'worktrees')
     const names = ((await there(readdir(linked))) ?? []).sort()
     const paths = await Promise.all(names.map((name) => there(readFile(join(linked, name, 'gitdir'), 'utf8'))))
-    return JSON.stringify([common, names, paths])
+    return (paths.some((path) => path !== null) ? LINKED : '') + JSON.stringify([common, names, paths])
   } catch {
     return null
   }
 }
+
+/** Starts the stamp of a repository with linked worktrees. */
+const LINKED = 'linked '
+
+/** Whether `stamp` (worktreesStamp) names a linked worktree: git then lists at least one path besides any root of the repository. */
+export const namesWorktrees = (stamp: string): boolean => stamp.startsWith(LINKED)
 
 interface Kept {
   stamp: string
@@ -94,11 +101,16 @@ export class WorktreeLists {
       this.kept.delete(root)
       return list
     }
+    // A root nobody asks about any more is dropped here.
+    for (const [each, { at: askedAt }] of this.kept) if (at - askedAt >= WORKTREES_KEEP_MS) this.kept.delete(each)
     const kept = { stamp, at, list }
     this.kept.set(root, kept)
-    list.catch(() => {
+    const forget = (): void => {
       if (this.kept.get(root) === kept) this.kept.delete(root)
-    })
+    }
+    list.then((paths) => {
+      if (paths.length === 0 && namesWorktrees(stamp)) forget()
+    }, forget)
     return list
   }
 }

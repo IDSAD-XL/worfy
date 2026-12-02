@@ -405,6 +405,8 @@ function installAutoArchive(): () => void {
   // the windows list (ticket 41). That list was made by the claudeHome handlers at registerIpc, with
   // their roots; these roots are used only when it was not.
   const codexBinding = appCodexBindingSignals(appCodexSessions((root) => registry.roots(local(root))))
+  /** Projects whose last read of Bindings asked another Vendor: no stamp tells that its files changed, so every tick runs them. */
+  const vendorAsked = new Set<string>()
   const archiver = new AutoArchiver({
     store: layoutStore(),
     projects: () => projectStore().list(),
@@ -412,13 +414,18 @@ function installAutoArchive(): () => void {
     history: async (project) => (await registry.sessions(local(project.path))).history,
     running: () => new Set(sharedRegistry().list().filter((session) => session.state !== 'closed').flatMap((session) => (session.sdkSessionId === null ? [session.sessionId] : [session.sessionId, session.sdkSessionId]))),
     workflow: async (project) => bindingWorkflowOf(await workflowHub.open(project.path, { id: ARCHIVE_WORKFLOW_SUBSCRIBER, send: () => undefined })),
-    bindings: (project, sessionIds, workflow) =>
-      sessionBindings(project, sessionIds, workflow, {
+    bindings: (project, sessionIds, workflow) => {
+      vendorAsked.delete(project.id)
+      return sessionBindings(project, sessionIds, workflow, {
         stored: (projectId) => bindingStore().get(projectId).bindings,
         transcriptPath: (root, sessionId) => registry.transcriptPath(local(root), sessionId),
         signals: (path) => reader.file(path, false),
-        vendorSignals: (root, sessionId) => codexBinding.session(root, sessionId),
-      }),
+        vendorSignals: (root, sessionId) => {
+          vendorAsked.add(project.id)
+          return codexBinding.session(root, sessionId)
+        },
+      })
+    },
     settings: () => archiveSettings(sessionArchiveOf(appSettingsStore().get())),
     batchId: randomUUID,
     worktreeFailures: () => registry.worktreeFailures(),
@@ -426,6 +433,7 @@ function installAutoArchive(): () => void {
       registry,
       stored: (projectId) => bindingStore().get(projectId).bindings,
       heldWorkflow: async (project) => {
+        if (vendorAsked.has(project.id)) return null
         const model = await workflowHub.model(project.path)
         return model === null ? null : bindingWorkflowOf(model)
       },

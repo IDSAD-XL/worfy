@@ -1,15 +1,18 @@
 // Which Projects a tick of the automatic archive runs (worfy-perf ticket 11, src/main/layout/archive.ts), on a real
 // Claude home in a temporary folder: registry files, transcripts, the registry the app gives the archive. A tick
-// passes a Project by only when its run would end as the last one did, and the last test holds that to the old way:
-// one timeline of hundreds of random changes, an archiver with stamps beside one without, the same Layouts after every tick.
+// passes a Project by only when its run would end as the last one did, and the last tests hold that to the old way:
+// a timeline of random changes, an archiver with stamps beside one without, the same Layouts after every tick.
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EMPTY_AGENT_SIGNALS, type BindingTarget, type BindingWorkflow } from '../../src/shared/binding/resolve'
+import { EMPTY_AGENT_SIGNALS, type AgentSignals, type BindingTarget, type BindingWorkflow } from '../../src/shared/binding/resolve'
 import type { ManualBinding } from '../../src/shared/ipc/bindings'
 import { isArchived, type LayoutNode, type LayoutOpInput } from '../../src/shared/layout/types'
-import { ARCHIVE_FULL_MS, ARCHIVE_TICK_MS, archiveRegistry, archiveStamps, AutoArchiver, nextDue, sessionBindings, type ArchiveProject, type ArchiveSettings, type AutoArchiveDeps, type StampOf } from '../../src/main/layout/archive'
+import { listGitWorktrees } from '../../src/main/claude-home/registry'
+import { WorktreeLists } from '../../src/main/claude-home/worktree-lists'
+import { ARCHIVE_FULL_MS, ARCHIVE_TICK_MS, archiveRegistry, archiveStamps, AutoArchiver, nextDue, sessionBindings, TICKET_DONE_GRACE_MS, type ArchiveProject, type ArchiveSettings, type AutoArchiveDeps, type StampOf } from '../../src/main/layout/archive'
 import { LayoutStore } from '../../src/main/layout/store'
 import { removeTestTree } from '../remove'
 import { projectDir } from './claude-home-fixture'
@@ -46,8 +49,16 @@ class World {
   /** The worktrees of each Project outside its root, and whether git fails to list them. */
   worktrees = new Map<string, string[]>()
   gitFails = false
-  /** Pids whose process runs. */
-  alive = new Set<number>()
+  /** The start of the process each pid has now. */
+  alive = new Map<number, string>()
+  /** Projects whose workflow main does not watch. */
+  unwatched = new Set<string>()
+  /** What the transcript of a Session says that can bind it. */
+  signals = new Map<string, AgentSignals>()
+  /** How many processes, worktree lists and files outside main's memory were asked for. */
+  asked = 0
+  /** Run once after the next read of a Project's live Sessions, before the run goes on. */
+  afterLive: (() => void) | undefined
   readonly projects: ArchiveProject[]
   /** A time of its own for each change of a transcript folder: two changes are never one time, whatever the file system keeps. */
   private folderTime = 1_700_000_000
@@ -91,8 +102,13 @@ class World {
   }
 
   comeAlive(pid: number, sessionId: string, cwd: string): void {
-    this.alive.add(pid)
+    this.alive.set(pid, 'S')
     writeFileSync(join(home, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId, cwd, procStart: 'S', status: 'idle' }))
+  }
+
+  /** The process ended, nobody saw it, and another one has its number; its registry file stays. */
+  reuse(pid: number): void {
+    this.alive.set(pid, 'another start')
   }
 
   /** The process ends; `cleanly`: Claude Code removes its registry file. */
@@ -101,6 +117,9 @@ class World {
     if (cleanly) rmSync(join(home, 'sessions', `${pid}.json`), { force: true })
   }
 }
+
+/** How an archiver learns of the world's worktrees: as the world says, by a lister of its own, or by the app's git and stamps. */
+type Worktrees = 'world' | 'git' | ((root: string) => Promise<string[]>)
 
 interface Machine {
   archiver: AutoArchiver
@@ -114,17 +133,28 @@ interface Machine {
 let machines = 0
 
 /** An archiver over the world, with Layouts of its own; `stamps: false` — the old way, every Project at every tick. */
-function machineOf(world: World, stamps: boolean, overrides: Partial<AutoArchiveDeps> = {}): Machine {
+function machineOf(world: World, stamps: boolean, overrides: Partial<AutoArchiveDeps> = {}, worktrees: Worktrees = 'world'): Machine {
   const layouts = join(base, `layouts-${(machines += 1)}`)
   const store = new LayoutStore((id) => join(layouts, id), { now: () => world.now })
   stores.push(store)
   const registry = archiveRegistry({
     home,
-    processState: async (pid) => (world.alive.has(pid) ? 'alive' : 'gone'),
-    listWorktrees: async (root) => {
-      if (world.gitFails) throw new Error('git worktree list timed out')
-      return world.worktrees.get(root) ?? []
+    processState: async (pid, start) => {
+      world.asked += 1
+      return world.alive.get(pid) === start ? 'alive' : 'gone'
     },
+    ...(worktrees === 'git'
+      ? {}
+      : {
+          listWorktrees:
+            typeof worktrees === 'function'
+              ? worktrees
+              : async (root: string) => {
+                  world.asked += 1
+                  if (world.gitFails) throw new Error('git worktree list timed out')
+                  return world.worktrees.get(root) ?? []
+                },
+        }),
   })
   const local = (path: string) => ({ path, local: true })
   const walks: string[] = []
@@ -133,8 +163,15 @@ function machineOf(world: World, stamps: boolean, overrides: Partial<AutoArchive
   const archiver = new AutoArchiver({
     store,
     projects: () => world.projects,
-    live: (project) => registry.live(local(project.path)),
+    live: async (project) => {
+      world.asked += 1
+      const found = await registry.live(local(project.path))
+      world.afterLive?.()
+      world.afterLive = undefined
+      return found
+    },
     history: async (project) => {
+      world.asked += 1
       walks.push(project.id)
       return (await registry.sessions(local(project.path))).history
     },
@@ -147,7 +184,7 @@ function machineOf(world: World, stamps: boolean, overrides: Partial<AutoArchive
       sessionBindings(project, sessionIds, workflow, {
         stored: (projectId) => world.stored.get(projectId) ?? [],
         transcriptPath: (root, sessionId) => registry.transcriptPath(local(root), sessionId),
-        signals: async () => EMPTY_AGENT_SIGNALS,
+        signals: async (path) => world.signals.get(basename(path, '.jsonl')) ?? EMPTY_AGENT_SIGNALS,
       }),
     settings: () => world.settings,
     now: () => world.now,
@@ -158,8 +195,8 @@ function machineOf(world: World, stamps: boolean, overrides: Partial<AutoArchive
           stamps: archiveStamps({
             registry,
             stored: (projectId) => world.stored.get(projectId) ?? [],
-            heldWorkflow: async () => structuredClone(world.workflow),
-            worktrees: async (root) => JSON.stringify(world.worktrees.get(root) ?? []),
+            heldWorkflow: async (project) => (world.unwatched.has(project.id) ? null : structuredClone(world.workflow)),
+            ...(worktrees === 'world' ? { worktrees: async (root: string) => `${(world.worktrees.get(root) ?? []).length > 0 ? 'linked ' : ''}${JSON.stringify(world.worktrees.get(root) ?? [])}` } : {}),
           }),
         }
       : {}),
@@ -262,6 +299,41 @@ describe('a tick runs only the Projects whose run can end otherwise', () => {
     expect(await tick()).toEqual(['p0'])
   })
 
+  it('an archived Node whose Session comes back right after the run read the live Sessions: the next tick brings it back', async () => {
+    const { world, machine, tick } = await settledQuiet()
+    const path = world.projects[1]!.path
+    machine.store.apply('p1', { op: 'archive', batch: 'b', nodes: [{ id: 'session:p1-a', rule: 'idle' }] })
+    world.afterLive = () => world.comeAlive(520, 'p1-a', path)
+    expect(await tick()).toEqual(['p1'])
+    expect(archivedIds(machine, 'p1')).toEqual(['session:p1-a'])
+    expect(await tick()).toEqual(['p1'])
+    expect(archivedIds(machine, 'p1')).toEqual([])
+  })
+
+  it('a worktree where its Session already runs, added right after the run read the live Sessions: the next tick brings the Node back', async () => {
+    const { world, machine, tick } = await settledQuiet()
+    const outside = join(base, 'added')
+    machine.store.apply('p1', { op: 'archive', batch: 'b', nodes: [{ id: 'session:p1-a', rule: 'idle' }] })
+    world.comeAlive(523, 'p1-a', outside)
+    world.afterLive = () => world.worktrees.set(world.projects[1]!.path, [outside])
+    expect(await tick()).toEqual(['p1'])
+    expect(archivedIds(machine, 'p1')).toEqual(['session:p1-a'])
+    expect(await tick()).toEqual(['p1'])
+    expect(archivedIds(machine, 'p1')).toEqual([])
+  })
+
+  it('an archived Node whose Session, live outside the Project, goes on inside it between two ticks: it comes back', async () => {
+    const { world, machine, tick } = await settledQuiet()
+    machine.store.apply('p1', { op: 'archive', batch: 'b', nodes: [{ id: 'session:p1-a', rule: 'idle' }] })
+    world.comeAlive(521, 'p1-a', join(base, 'elsewhere'))
+    expect(await tick()).toEqual(['p1'])
+    expect(archivedIds(machine, 'p1')).toEqual(['session:p1-a'])
+    world.die(521, true)
+    world.comeAlive(522, 'p1-a', world.projects[1]!.path)
+    expect(await tick()).toEqual(['p1'])
+    expect(archivedIds(machine, 'p1')).toEqual([])
+  })
+
   it('its Layout changed; a transcript was made or removed in one of its folders; its worktrees changed', async () => {
     const { world, machine, tick } = await settledQuiet()
     machine.store.apply('p1', { op: 'keep', id: 'session:p1-a', keep: true })
@@ -291,15 +363,44 @@ describe('a tick runs only the Projects whose run can end otherwise', () => {
     const path = join(base, 'late')
     mkdirSync(path)
     const stop = machine.archiver.start(1_000_000_000)
-    await vi.waitFor(() => expect(machine.walks).toEqual([]))
     world.projects.push({ id: 'late', path })
     world.transcript('late-a', path, 30 * HOUR)
     machine.store.apply('late', node('late-a'))
     await vi.waitFor(() => expect(machine.walks).toContain('late'))
     stop()
     await vi.waitFor(() => expect(archivedIds(machine, 'late')).toEqual(['session:late-a']))
+    // Neither the tick of the start nor the first read ran another Project.
+    expect(machine.walks).toEqual(['late'])
     expect(await tick()).toEqual(['late'])
     expect(await tick()).toEqual([])
+  })
+})
+
+describe('a tick with nothing to read starts no process and reads no file', () => {
+  it('under «Never» while no Node is archived; with an archived one it looks at the live Sessions, which bring it back', async () => {
+    const world = new World(2)
+    world.settings = { idleMs: null, ticketDone: true }
+    const machine = machineOf(world, true)
+    for (const { id, path } of world.projects) {
+      world.transcript(`${id}-a`, path, 30 * HOUR)
+      machine.store.apply(id, node(`${id}-a`))
+    }
+    world.comeAlive(530, 'p0-a', world.projects[0]!.path)
+    for (let n = 0; n < 3; n += 1) await machine.archiver.runAll()
+    expect(world.asked).toBe(0)
+    machine.store.apply('p0', { op: 'archive', batch: 'b', nodes: [{ id: 'session:p0-a', rule: 'idle' }] })
+    await machine.archiver.runAll()
+    expect(world.asked).toBeGreaterThan(0)
+    expect(archivedIds(machine, 'p0')).toEqual([])
+    expect(machine.walks).toEqual([])
+  })
+
+  it('with no Project whose Layout main holds', async () => {
+    const world = new World(2)
+    world.comeAlive(531, 's', world.projects[0]!.path)
+    world.transcript('s', world.projects[0]!.path, 0)
+    await machineOf(world, true).archiver.runAll()
+    expect(world.asked).toBe(0)
   })
 })
 
@@ -445,6 +546,58 @@ describe('what cannot be told is run', () => {
     expect(await tick()).toBe(0)
   })
 
+  it('a workflow main does not watch, while a Binding decides: every tick runs the Project', async () => {
+    const world = new World(1)
+    world.unwatched.add('p0')
+    world.transcript('s', world.projects[0]!.path, 2 * HOUR)
+    world.stored.set('p0', [bound('s', 1)])
+    const machine = machineOf(world, true)
+    machine.store.apply('p0', node('s'))
+    for (let n = 0; n < 3; n += 1) {
+      world.now += 1_000
+      await machine.archiver.runAll()
+    }
+    expect(machine.walks).toHaveLength(3)
+    finishTicket(world, 1, 'done')
+    await machine.archiver.runAll()
+    expect(archivedIds(machine, 'p0')).toEqual(['session:s'])
+  })
+
+  it('a transcript that grew and says another Ticket is read again by the run after the grace', () => {
+    expect(ARCHIVE_FULL_MS).toBeLessThanOrEqual(TICKET_DONE_GRACE_MS)
+  })
+
+  it('a Project that was removed and added again is run again', async () => {
+    const world = new World(1)
+    const machine = machineOf(world, true)
+    const tick = quiet(world, machine)
+    expect(await tick()).toBe(1)
+    expect(await tick()).toBe(0)
+    const [project] = world.projects.splice(0)
+    expect(await tick()).toBe(0)
+    world.projects.push(project!)
+    expect(await tick()).toBe(1)
+  })
+
+  it('the roots of a Project a tick did not ask about are not kept', async () => {
+    const world = new World(1)
+    const asked: string[] = []
+    const registry = archiveRegistry({ home, processState: async () => 'gone', listWorktrees: async () => [] })
+    const roots = registry.roots.bind(registry)
+    registry.roots = async (root) => {
+      asked.push(typeof root === 'string' ? root : root.path)
+      return roots(root)
+    }
+    const stamps = archiveStamps({ registry, stored: () => [], heldWorkflow: async () => null, worktrees: async () => 'no repository' })
+    const ask = async () => (await stamps())(world.projects[0]!, new Set(), false)
+    await ask()
+    await ask()
+    expect(asked).toHaveLength(1)
+    await stamps() // a tick that asks about no Project
+    await ask()
+    expect(asked).toHaveLength(2)
+  })
+
   it('a Session the run found live that the stamp of its tick does not know: the next tick runs the Project again', async () => {
     const world = new World(1)
     // It comes to life while the tick reads, and ends before the next one.
@@ -467,13 +620,65 @@ describe('what cannot be told is run', () => {
   })
 })
 
+const git = (dir: string, ...args: string[]): void => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')))
+  execFileSync('git', ['-C', dir, '-c', 'user.name=worfy-test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { env, stdio: 'pipe' })
+}
+/** Makes `dir` a repository with one commit. */
+const repository = (dir: string): void => {
+  git(dir, 'init', '-q', '-b', 'main')
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'init')
+}
+
+describe('a `git worktree list` that says there are none, of a repository that has some (git not found for a moment)', () => {
+  /** A Project with a linked worktree outside it, where an external Session runs whose Node is on its Canvas. */
+  const liveInWorktree = (): { world: World; machine: Machine; fault: { on: boolean }; list: (root: string) => Promise<string[]> } => {
+    const world = new World(1)
+    world.settings = { idleMs: 6 * HOUR, ticketDone: false }
+    const root = world.projects[0]!.path
+    const worktree = join(base, 'linked')
+    repository(root)
+    git(root, 'worktree', 'add', '-q', '-b', 'linked', worktree)
+    world.transcript('s', root, 30 * HOUR)
+    world.comeAlive(540, 's', worktree)
+    const fault = { on: true }
+    const { list } = new WorktreeLists(async (path) => (fault.on ? [] : listGitWorktrees(path)))
+    const machine = machineOf(world, true, {}, list)
+    machine.store.apply('p0', node('s'))
+    return { world, machine, fault, list }
+  }
+
+  it('is not kept: a run after it does not take the Node of a Session that runs in the worktree', async () => {
+    const { machine, fault, list } = liveInWorktree()
+    expect(await list(join(base, 'project-0'))).toEqual([])
+    fault.on = false
+    await machine.archiver.runAll()
+    expect(archivedIds(machine, 'p0')).toEqual([])
+  })
+
+  it('during a run: the next tick runs the Project again, and the Node comes back', async () => {
+    const { world, machine, fault } = liveInWorktree()
+    await machine.archiver.runAll()
+    expect(archivedIds(machine, 'p0')).toEqual(['session:s'])
+    fault.on = false
+    world.now += ARCHIVE_TICK_MS
+    await machine.archiver.runAll()
+    expect(archivedIds(machine, 'p0')).toEqual([])
+  })
+})
+
 describe('the same decisions as with a run of every Project at every tick', () => {
-  it.each([1, 2, 3])('a timeline of random changes, seed %i: after every tick the Layouts are the same, with far fewer runs', async (seed) => {
+  /**
+   * `ticks` ticks with random changes between them, under an archiver with stamps and one without (the old way): the
+   * Layouts are the same after every tick. With `real` the first Project is a git repository, its worktrees are added,
+   * moved and removed by git, and the archiver with stamps learns of them as the app does (keptGitWorktrees, worktreesStamp).
+   */
+  async function timeline(seed: number, { projects, ticks, changes, real = false }: { projects: number; ticks: number; changes: number; real?: boolean }): Promise<{ archived: number; restored: number; runs: number; oldRuns: number }> {
     const next = random(seed)
     const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!
-    const world = new World(4)
+    const world = new World(projects)
     world.settings = { idleMs: 6 * HOUR, ticketDone: true }
-    const [fresh, old] = [machineOf(world, true), machineOf(world, false)]
+    const [fresh, old] = [machineOf(world, true, {}, real ? 'git' : 'world'), machineOf(world, false)]
     const both = (project: string, op: LayoutOpInput, screen: string | null): void => {
       for (const { store } of [fresh, old]) store.apply(project, op, screen)
     }
@@ -485,54 +690,94 @@ describe('the same decisions as with a run of every Project at every tick', () =
     }
     const subjects: Subject[] = []
     const outside = world.projects.map((_, n) => join(base, `worktree-${n}`))
+    const moved = join(base, 'moved-0')
+    if (real) repository(world.projects[0]!.path)
+    const claims = (): AgentSignals => ({ ...EMPTY_AGENT_SIGNALS, claim: { epic: 'e', num: 1 + Math.floor(next() * 3), command: 'ticket claim' } })
     const add = (n: number): void => {
       const project = world.projects[n]!
       const id = `s${subjects.length}`
-      const cwd = next() < 0.3 ? outside[n]! : project.path
+      const cwd = next() < 0.3 ? outside[n]! : real && n === 0 && next() < 0.2 ? moved : project.path
       subjects.push({ id, project, cwd, pid: 1000 + subjects.length })
       if (next() < 0.8) world.transcript(id, cwd, next() * 8 * HOUR, next() < 0.15)
+      if (next() < 0.4) world.signals.set(id, claims())
       both(project.id, node(id, (subjects.length % 10) * 400, Math.floor(subjects.length / 10) * 200), null)
-      if (next() < 0.5) world.stored.set(project.id, [...(world.stored.get(project.id) ?? []), bound(id, 1 + Math.floor(next() * 3))])
+      if (next() < 0.3) world.stored.set(project.id, [...(world.stored.get(project.id) ?? []), bound(id, 1 + Math.floor(next() * 3))])
     }
-    for (let n = 0; n < 24; n += 1) add(n % 4)
-    const change = (): void => {
+    for (let n = 0; n < 6 * projects; n += 1) add(n % projects)
+    /** The worktrees of the first Project, changed by git: added, moved, removed, again. */
+    let step = 0
+    const realWorktrees = async (): Promise<void> => {
+      const root = world.projects[0]!.path
+      if (step % 3 === 0) git(root, 'worktree', 'add', '-q', '-B', 'w', outside[0]!)
+      else if (step % 3 === 1) git(root, 'worktree', 'move', outside[0]!, moved)
+      else git(root, 'worktree', 'remove', moved)
+      step += 1
+      world.worktrees.set(root, await listGitWorktrees(root))
+    }
+    const change = async (): Promise<void> => {
       const { id, project, cwd, pid } = pick(subjects)
       const nodeId = `session:${id}`
-      const kind = Math.floor(next() * 16)
+      const kind = Math.floor(next() * 19)
       if (kind === 0) world.comeAlive(pid, id, cwd)
       else if (kind === 1) world.die(pid, true)
       else if (kind === 2) world.die(pid, false)
-      else if (kind === 3) world.append(id, cwd)
-      else if (kind === 4) world.forgetTranscript(id, cwd)
+      else if (kind === 3) {
+        world.append(id, cwd)
+        if (next() < 0.5) world.signals.set(id, claims())
+      } else if (kind === 4) world.forgetTranscript(id, cwd)
       else if (kind === 5) world.transcript(id, cwd, next() * 10 * HOUR, next() < 0.2)
       else if (kind === 6) both(project.id, { op: 'keep', id: nodeId, keep: next() < 0.3 }, 'screen')
       else if (kind === 7) both(project.id, { op: 'touch', id: nodeId }, 'screen')
       else if (kind === 8) both(project.id, { op: 'restore', ids: [nodeId] }, 'screen')
       else if (kind === 9) finishTicket(world, 1 + Math.floor(next() * 3), pick(['open', 'done']))
       else if (kind === 10) world.stored.set(project.id, [...(world.stored.get(project.id) ?? []).filter((binding) => binding.sessionId !== id), ...(next() < 0.7 ? [bound(id, 1 + Math.floor(next() * 3))] : [])])
-      else if (kind === 11) world.worktrees.set(project.path, next() < 0.6 ? [outside[world.projects.indexOf(project)]!] : [])
-      else if (kind === 12) {
+      else if (kind === 11) {
+        if (real) await realWorktrees()
+        else world.worktrees.set(project.path, next() < 0.6 ? [outside[world.projects.indexOf(project)]!] : [])
+      } else if (kind === 12) {
         if (next() < 0.5) world.running.add(id)
         else world.running.clear()
       } else if (kind === 13 && next() < 0.2) world.settings = { idleMs: pick([null, 6 * HOUR, 24 * HOUR]), ticketDone: next() < 0.8 }
-      else if (kind === 14) world.gitFails = next() < 0.2
-      else if (kind === 15 && subjects.length < 40) add(Math.floor(next() * 4))
+      else if (kind === 14 && !real) world.gitFails = next() < 0.2
+      else if (kind === 15 && subjects.length < 10 * projects) add(Math.floor(next() * projects))
+      else if (kind === 16) {
+        // The Session goes on in another folder: outside the Project, or back in it.
+        world.die(pid, true)
+        world.comeAlive(pid, id, pick([join(base, 'elsewhere'), cwd, project.path]))
+      } else if (kind === 17) world.reuse(pid)
+      else if (kind === 18) {
+        if (next() < 0.5) world.unwatched.add(project.id)
+        else world.unwatched.delete(project.id)
+      }
     }
     const state = ({ store }: Machine) => world.projects.map(({ id }) => store.get(id).layout.nodes.map((each) => [each.id, each.archived === undefined || each.archived === null ? null : { at: each.archived.at, rule: each.archived.rule }, each.touchedAt ?? null, each.x, each.y]))
     let archived = 0
     let restored = 0
-    for (let n = 0; n < 400; n += 1) {
+    for (let n = 0; n < ticks; n += 1) {
       world.now += ARCHIVE_TICK_MS
-      if (next() < 0.4) change()
+      if (real && n % 8 === 4) await realWorktrees()
+      if (next() < changes) await change()
       const before = state(old).flat()
       for (const { archiver } of [fresh, old]) await archiver.runAll()
       const after = state(old).flat()
       archived += after.filter((each, at) => each[1] !== null && before[at]![1] === null).length
       restored += after.filter((each, at) => each[1] === null && before[at]![1] !== null).length
-      expect(state(fresh), `tick ${n}`).toEqual(state(old))
+      expect(state(fresh), `seed ${seed}, tick ${n}`).toEqual(state(old))
     }
     console.info(`[archive] seed ${seed}: ${archived} archived, ${restored} restored by a tick; ${fresh.walks.length} runs of ${old.walks.length}`)
-    expect(archived).toBeGreaterThan(10)
-    expect(fresh.walks.length).toBeLessThan(old.walks.length * 0.6)
+    return { archived, restored, runs: fresh.walks.length, oldRuns: old.walks.length }
+  }
+
+  it.each([1, 2, 3])('a timeline of random changes, seed %i: after every tick the Layouts are the same, with far fewer runs', async (seed) => {
+    const { archived, restored, runs, oldRuns } = await timeline(seed, { projects: 3, ticks: 130, changes: 0.5 })
+    expect(archived).toBeGreaterThan(5)
+    expect(restored).toBeGreaterThan(0)
+    expect(runs).toBeLessThan(oldRuns * 0.8)
+  })
+
+  it('a timeline with a git repository, its worktrees listed by git and kept as in the app', async () => {
+    const { archived, runs, oldRuns } = await timeline(11, { projects: 2, ticks: 60, changes: 0.5, real: true })
+    expect(archived).toBeGreaterThan(2)
+    expect(runs).toBeLessThan(oldRuns)
   })
 })

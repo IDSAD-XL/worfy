@@ -55,7 +55,7 @@ import { stillInBatch } from '../../shared/layout/derived'
 import { isArchived, type LayoutNode, type LayoutOp, type LayoutState } from '../../shared/layout/types'
 import type { SessionArchive, SessionArchiveAfter } from '../../shared/settings/app-settings'
 import { ClaudeHomeRegistry, isProjectFolder, keptGitWorktrees, processState, type RegistryOptions } from '../claude-home/registry'
-import { worktreesStamp } from '../claude-home/worktree-lists'
+import { namesWorktrees, worktreesStamp } from '../claude-home/worktree-lists'
 import { appNow } from '../clock'
 import { samePath } from '../harness/status-line'
 import { labelled } from '../perf/watchdog'
@@ -64,7 +64,10 @@ import type { LayoutStore } from './store'
 /** How often the archive runs after the run at start (ADR-0076, point 3). */
 export const ARCHIVE_TICK_MS = 10 * 60_000
 
-/** At most how long a tick passes a Project by: what its stamps do not tell is seen after this time. */
+/**
+ * At most how long a tick passes a Project by: what its stamps do not tell is seen after this time. Not longer than
+ * TICKET_DONE_GRACE_MS: a transcript that grew may say another Ticket, and the run after the grace reads it.
+ */
 export const ARCHIVE_FULL_MS = 60 * 60_000
 
 /** How long after its last record a Session of a done Ticket stays (ADR-0076, point 1). */
@@ -317,23 +320,27 @@ export interface ArchiveStampSources {
  * git runs only when the worktrees changed.
  */
 export function archiveStamps({ registry, stored, heldWorkflow, worktrees = worktreesStamp }: ArchiveStampSources): () => Promise<StampOf> {
-  const known = new Map<string, { stamp: string; roots: string[] }>()
-  /** The Project's root and worktrees, listed again when `stamp` changed; null when git failed. */
-  const rootsOf = async (path: string, stamp: string): Promise<string[] | null> => {
-    const last = known.get(path)
-    if (last?.stamp === stamp) return last.roots
+  type Roots = ReadonlyMap<string, { stamp: string; roots: string[] }>
+  /** What the tick before asked about; a Project it did not ask about is dropped. */
+  let known: Roots = new Map()
+  /** The Project's root and worktrees, listed again when `stamp` changed; null when git failed, or listed none of a repository that has some. */
+  const rootsOf = async (last: Roots, path: string, stamp: string): Promise<string[] | null> => {
+    const kept = last.get(path)
+    if (kept?.stamp === stamp) return kept.roots
     const failures = registry.worktreeFailures()
     const roots = await registry.roots({ path, local: true })
-    if (registry.worktreeFailures() !== failures) return null
-    known.set(path, { stamp, roots })
-    return roots
+    return registry.worktreeFailures() !== failures || (roots.length === 1 && namesWorktrees(stamp)) ? null : roots
   }
   return async () => {
+    const last = known
+    const now = new Map<string, { stamp: string; roots: string[] }>()
+    known = now
     const [live, folders] = await Promise.all([registry.liveAll(), registry.transcriptFolders()])
     folders.sort((a, b) => (a.name < b.name ? -1 : 1))
     return async (project, sessionIds, bindings) => {
       const worktreeStamp = await worktrees(project.path)
-      const roots = worktreeStamp === null ? null : await rootsOf(project.path, worktreeStamp)
+      const roots = worktreeStamp === null ? null : await rootsOf(last, project.path, worktreeStamp)
+      if (worktreeStamp !== null && roots !== null) now.set(project.path, { stamp: worktreeStamp, roots })
       const own = live.filter(({ sessionId }) => sessionIds.has(sessionId))
       const workflow = bindings ? await heldWorkflow(project) : null
       return {
@@ -437,11 +444,18 @@ export class AutoArchiver {
    */
   async runAll(): Promise<void> {
     // A Project whose Layout main first reads while the stamps are taken is run by that read (start).
-    const projects = this.deps.projects().filter((project) => this.deps.store.peek(project.id) !== undefined)
-    const stampOf = this.deps.stamps === undefined ? null : await this.deps.stamps().catch(this.untold)
+    const all = this.deps.projects()
+    const projects = all.filter((project) => this.deps.store.peek(project.id) !== undefined)
+    const ids = new Set(all.map(({ id }) => id))
+    for (const id of this.walked.keys()) if (!ids.has(id)) this.walked.delete(id)
+    // Taken by the first Project whose rule is on. Under «Never» a run reads the live Sessions of a Project with archived
+    // Nodes and nothing else, so it is run as it is (ADR-0076, point 7).
+    let stamps: Promise<StampOf | null> | undefined
+    const taken = this.deps.stamps
+    const stampsOnce = taken === undefined ? null : (): Promise<StampOf | null> => (stamps ??= taken().catch(this.untold))
     for (const project of projects) {
       try {
-        await this.tick(project, stampOf)
+        await this.tick(project, stampsOnce)
       } catch (error) {
         console.error(`[archive] the archive of ${project.id} failed`, error)
       }
@@ -449,8 +463,9 @@ export class AutoArchiver {
   }
 
   /** One Project of a tick: run, unless its last run still holds. */
-  private async tick(project: ArchiveProject, stampOf: StampOf | null): Promise<void> {
+  private async tick(project: ArchiveProject, stamps: (() => Promise<StampOf | null>) | null): Promise<void> {
     const nodesNow = (): readonly LayoutNode[] => this.deps.store.peek(project.id)?.layout.nodes ?? []
+    const stampOf = stamps !== null && this.deps.settings(project.id).idleMs !== null ? await stamps() : null
     if (stampOf === null) {
       this.walked.delete(project.id)
       await this.run(project)

@@ -145,7 +145,9 @@ Archive stays there until restored.
 Every 10 minutes main reads only the Projects where the rule can decide otherwise than the last time: their Layout, the
 archive's settings, the live Sessions of their Nodes, their worktrees or their transcript folders changed, a Binding or
 the workflow changed while the Ticket rule waits for it, or a Node became old enough. Each is read once an hour whatever
-happens.
+happens. A Project is read every time while the Ticket rule waits for a workflow main does not watch, or for a Session with
+no transcript of Claude Code. With Never main reads only the live Sessions of a Project that has archived Session Nodes, so
+that a resumed one comes back; with none, and with no Project opened since the start, it starts no process and reads no file.
 
 The Trash, the Archive and the history of a Ticket or an Epic are popovers. Opening one moves the focus into it, and
 closing gives it back to its button. Esc, a press outside, leaving the window (a press inside a Browser's page too) and

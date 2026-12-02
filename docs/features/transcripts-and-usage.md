@@ -129,13 +129,14 @@ of one.
   polled every 250 ms, by one timer for all windows and Projects. A new folder gets one more listing after 1 second, because a file
   written before the watch starts is otherwise missed.
 - **A list starts few processes.** The worktrees of a Project are asked of git again when the files of its repository that name them
-  changed, and after 30 seconds at most. On macOS and Linux the start of a live Session's process is read with `ps` once in 30
+  changed, and after 30 seconds at most. A list that failed, or came back empty for a repository with linked worktrees, is asked
+  again each time. On macOS and Linux the start of a live Session's process is read with `ps` once in 30
   seconds; that the process still runs is asked at every list, with no process started. A reused process id whose new owner has no
   registry file of its own is noticed at the next list when a list saw the id free, and within 30 seconds otherwise.
 - **A list asks about few files.** The folders are listed every time, so a new and a removed transcript are in the next list. In a
   watched folder a transcript is asked for its size and time when the watch reported a change of it, when it was written in the 2
   seconds before the last ask, and after 30 seconds at most: that is how long a change whose file event was lost can stay out of the
-  list. Without a watch every transcript is asked each time.
+  list. Without a watch, and under one that started before the Claude home existed, every transcript is asked each time.
 
 ### Implementation
 

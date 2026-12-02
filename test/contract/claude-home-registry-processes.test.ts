@@ -252,6 +252,65 @@ describe('the worktrees of a Project, listed again only when they changed', () =
     expect(await lists.list(repo)).toEqual(['/w/2'])
   })
 
+  it('an empty list of a repository with linked worktrees is not kept; once they are gone it is', async () => {
+    const repo = await repository('repo')
+    const [one] = [join(base, 'one')]
+    await git(repo, 'worktree', 'add', '-q', '-b', 'one', one)
+    let fault = true
+    let asked = 0
+    const lists = new WorktreeLists(async (root) => {
+      asked += 1
+      return fault ? [] : listGitWorktrees(root)
+    })
+    expect(await lists.list(repo)).toEqual([])
+    fault = false
+    expect(await lists.list(repo)).toEqual(await listGitWorktrees(repo))
+    expect(await lists.list(repo)).toHaveLength(1)
+    expect(asked).toBe(2)
+    await git(repo, 'worktree', 'remove', one)
+    expect(await lists.list(repo)).toEqual([])
+    expect(await lists.list(repo)).toEqual([])
+    expect(asked).toBe(3)
+  })
+
+  it('a worktree added while git lists is in the next list', async () => {
+    const repo = await repository('repo')
+    let meanwhile: (() => Promise<unknown>) | undefined = () => git(repo, 'worktree', 'add', '-q', '-b', 'one', join(base, 'one'))
+    const lists = new WorktreeLists(async (root) => {
+      const found = await listGitWorktrees(root)
+      await meanwhile?.()
+      meanwhile = undefined
+      return found
+    })
+    expect(await lists.list(repo)).toEqual([])
+    expect(await lists.list(repo)).toHaveLength(1)
+  })
+
+  it('a submodule, whose `.git` names a folder by a path relative to it, sees a new worktree', async () => {
+    const [repo, inner] = [await repository('repo'), await repository('inner')]
+    await git(repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', inner, 'sub')
+    const sub = join(repo, 'sub')
+    expect(await readFile(join(sub, '.git'), 'utf8')).toMatch(/^gitdir: \.\.\//)
+    const { list, asked } = counted()
+    const before = await list(sub)
+    await git(sub, 'worktree', 'add', '-q', '-b', 'one', join(base, 'one'))
+    expect(await list(sub)).toEqual(await listGitWorktrees(sub))
+    expect(await list(sub)).toHaveLength(before.length + 1)
+    expect(asked()).toBe(2)
+  })
+
+  it('a root nobody asks about any more is dropped once its list is too old', async () => {
+    let clock = 0
+    const lists = new WorktreeLists(
+      async () => [],
+      () => clock,
+    )
+    await lists.list(base)
+    clock += WORKTREES_KEEP_MS
+    await lists.list(home)
+    expect([...(lists as unknown as { kept: Map<string, unknown> }).kept.keys()]).toEqual([home])
+  })
+
   it('what cannot be read is never kept: git is asked each time', async () => {
     const folder = join(base, 'broken')
     await mkdir(folder)

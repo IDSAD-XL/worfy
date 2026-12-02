@@ -622,14 +622,18 @@ async function historyEntry(path: string, sessionId: string): Promise<ReadEntry 
  */
 class HistoryCache {
   private readonly dirs = new Map<string, Map<string, KnownEntry>>()
-  /** Paths of the known transcripts a watch reported a change of since their last `stat`. */
+  /** Paths of the transcripts a watch reported a change of since their last `stat`, those no list read yet among them. */
   private readonly changed = new Set<string>()
 
   constructor(private readonly now: () => number) {}
 
-  /** A watch reported a change of the transcript `name` in `dir`. */
-  noteChange(dir: string, name: string): void {
-    if (this.dirs.get(dir)?.has(name) === true) this.changed.add(join(dir, name))
+  /**
+   * A watch reported a change of the transcript `name` in `dir`, or that it was removed. A removed one no list read is
+   * forgotten: no listing would drop it.
+   */
+  noteChange(dir: string, name: string, removed: boolean): void {
+    if (removed && this.dirs.get(dir)?.has(name) !== true) this.changed.delete(join(dir, name))
+    else this.changed.add(join(dir, name))
   }
 
   /** Drops the folders that are not in `present`, the full listing of projects/. */
@@ -1100,7 +1104,7 @@ export class ClaudeHomeRegistry {
       const sessionId = TRANSCRIPT.exec(fileName)?.[1]
       const match = dirMatch(dirName, roots)
       if (!sessionId || match === 'none') return
-      this.historyCache.noteChange(join(projectsDir, dirName), fileName)
+      this.historyCache.noteChange(join(projectsDir, dirName), fileName, removed)
       const report = (inside: boolean) => {
         if (!inside) return
         transcripts.add(sessionId)
@@ -1146,6 +1150,11 @@ export class ClaudeHomeRegistry {
       relooks.add(timer)
     }
 
+    // A Claude home made after the watch started is not vouched for: what was written in it before chokidar found it may go unreported.
+    const homeThere = await stat(this.home).then(
+      () => true,
+      () => false,
+    )
     const watcher: FSWatcher = watch(this.home, { ignoreInitial: true, depth: 2, ignored, persistent: true })
     watcher
       .on('add', (path) => note(path))
@@ -1171,7 +1180,7 @@ export class ClaudeHomeRegistry {
       })
       .catch((error: unknown) => console.error('[claude-home] reading transcript folders failed', error))
     const ready = Promise.all([new Promise<void>((done) => watcher.once('ready', () => setTimeout(done, settleMs))), prefilled]).then(() => {
-      if (closed || failed) return
+      if (closed || failed || !homeThere) return
       covering.since = this.now()
       this.watching.add(covering)
     })

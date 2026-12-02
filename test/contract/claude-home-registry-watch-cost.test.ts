@@ -135,6 +135,30 @@ describe('one poll of the registry folder for all its subscriptions', () => {
     }
   })
 
+  it('a first look that failed is made again at the next turn, and is no change', async () => {
+    let looks = 0
+    let heard = 0
+    let stamp = 'before'
+    const stop = pollFolder(
+      '/polled-later',
+      10,
+      async () => {
+        looks += 1
+        if (looks === 1) throw new Error('not listed now')
+        return stamp
+      },
+      () => (heard += 1),
+    )
+    try {
+      await vi.waitFor(() => expect(looks).toBeGreaterThan(2), { timeout: ms(3000), interval: 10 })
+      expect(heard).toBe(0)
+      stamp = 'after'
+      await vi.waitFor(() => expect(heard).toBe(1), { timeout: ms(3000), interval: 10 })
+    } finally {
+      stop()
+    }
+  })
+
   it('the last one to leave stops the timer; one that comes later starts another', async () => {
     const home = await newHome()
     const first = await subscribe(home, () => undefined, 50)
@@ -182,9 +206,13 @@ describe('the transcripts a list asks about', () => {
     let clock = 1_000
     let worktrees: string[] = []
     const registry = new ClaudeHomeRegistry({ home, listWorktrees: async () => worktrees, isAlive: () => Promise.resolve(true), now: () => clock })
-    const startWatch = async (): Promise<ClaudeHomeWatch> => {
+    const start = async (): Promise<ClaudeHomeWatch> => {
       const started = await registry.watch({ path: DEMO, local: true }, () => undefined)
       open.push(started)
+      return started
+    }
+    const startWatch = async (): Promise<ClaudeHomeWatch> => {
+      const started = await start()
       await started.ready
       return started
     }
@@ -197,7 +225,7 @@ describe('the transcripts a list asks about', () => {
       return { titles, asked: seen.asked.filter((path) => path.startsWith(dir) && path.endsWith('.jsonl')).map((path) => path.slice(dir.length + 1)).sort() }
     }
     expect(await list()).toEqual({ titles: { a: 'A', b: 'B' }, asked: ['a.jsonl', 'b.jsonl'] })
-    return { home, file, list, watch, startWatch, watcher, pass: (time: number) => (clock += time), setWorktrees: (paths: string[]) => (worktrees = paths) }
+    return { registry, home, file, list, watch, start, startWatch, watcher, pass: (time: number) => (clock += time), setWorktrees: (paths: string[]) => (worktrees = paths) }
   }
 
   /** The transcript gets a new title and the modification time of an hour ago. */
@@ -255,11 +283,72 @@ describe('the transcripts a list asks about', () => {
   it('a transcript written a moment before its stat is asked about by the next list too: chokidar drops a change right after another', async () => {
     const { file, list, watcher } = await listedHome()
     expect(STAT_QUIET_MS).toBe(2_000)
-    await appendFile(file('a'), line('A2'))
+    // Later than now by far, so the write is a moment ago however long the list takes.
+    const just = new Date(Date.now() + 3_600_000)
+    const write = async (title: string): Promise<void> => {
+      await appendFile(file('a'), line(title))
+      await utimes(file('a'), just, just)
+    }
+    await write('A2')
     watcher.emit('change', file('a'))
     expect((await list()).titles.a).toBe('A2')
-    await appendFile(file('a'), line('A3')) // dropped by chokidar
+    await write('A3') // dropped by chokidar
     expect(await list()).toEqual({ titles: { a: 'A3', b: 'B' }, asked: ['a.jsonl'] })
+  })
+
+  it('a change reported while the first list of a transcript reads it is asked about by the next list', async () => {
+    const { file, list, watcher } = await listedHome()
+    await writeFile(file('c'), `${first(DEMO)}${line('C')}`)
+    await utimes(file('c'), old, old)
+    seen.afterStat = {
+      path: file('c'),
+      run: async () => {
+        watcher.emit('change', file('c'))
+      },
+    }
+    expect((await list()).asked).toEqual(['c.jsonl'])
+    expect((await list()).asked).toEqual(['c.jsonl'])
+    expect((await list()).asked).toEqual([])
+  })
+
+  it('a transcript made and removed between two lists leaves nothing behind', async () => {
+    const { file, list, watcher, registry } = await listedHome()
+    watcher.emit('add', file('x'))
+    watcher.emit('unlink', file('x'))
+    watcher.emit('change', file('a'))
+    const { changed } = (registry as unknown as { historyCache: { changed: Set<string> } }).historyCache
+    expect([...changed]).toEqual([file('a')])
+    await list()
+    expect(changed.size).toBe(0)
+  })
+
+  it('a watch that closed or failed before it was ready vouches for nothing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    for (const end of [(watch: ClaudeHomeWatch) => watch.close(), async () => void seen.watchers.at(-1)!.emit('error', new Error('too many watches'))]) {
+      const { list, start } = await listedHome({ watched: false })
+      const watch = await start()
+      await end(watch)
+      await watch.ready
+      await list()
+      expect((await list()).asked).toEqual(['a.jsonl', 'b.jsonl'])
+    }
+  })
+
+  it('a Claude home made after the watch started is asked about every time', async () => {
+    const home = join(await newHome(), 'later')
+    const registry = new ClaudeHomeRegistry({ home, listWorktrees: noWorktrees, isAlive: () => Promise.resolve(true), now: () => 1_000 })
+    const watch = await registry.watch({ path: DEMO, local: true }, () => undefined)
+    open.push(watch)
+    const dir = join(home, 'projects', projectDir(DEMO))
+    await mkdir(dir, { recursive: true })
+    const path = join(dir, 'a.jsonl')
+    await writeFile(path, `${first(DEMO)}${line('A')}`)
+    await utimes(path, old, old)
+    await watch.ready
+    const title = async (): Promise<string | undefined> => (await registry.sessions({ path: DEMO, local: true })).history[0]?.title
+    expect(await title()).toBe('A')
+    await retitle(path, 'A2') // reported to no one
+    expect(await title()).toBe('A2')
   })
 
   it('a change reported while a list reads the transcript is asked about by the next list', async () => {

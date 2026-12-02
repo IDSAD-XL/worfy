@@ -165,6 +165,37 @@ describe('the automatic archive in src/main/index.ts', () => {
     expect((await (await seen.deps[0]!.stamps!())(project, new Set(['a']), true)).sessions).not.toBe(before.sessions)
   })
 
+  it('its stamp of the Bindings follows the stored ones and the watched workflow; a Session looked for in another Vendor makes it untold', async () => {
+    const { bindingStore } = await import('../../src/main/layout/bindings')
+    const { workflowHub } = await import('../../src/main/ipc/workflow')
+    const project = { id: 'bound', path: join(resources, 'bound') }
+    mkdirSync(project.path)
+    const deps = seen.deps[0]!
+    const target = { kind: 'ticket', epic: 'e', num: 1 } as const
+    const model = { error: null, epics: [], tickets: [{ epic: 'e', num: 1, state: 'open' }] }
+    const models = vi.spyOn(workflowHub, 'model').mockImplementation(async () => structuredClone(model) as never)
+    const stored = vi.spyOn(bindingStore(), 'get').mockReturnValue({ bindings: [] } as never)
+    try {
+      const stamp = async () => (await (await deps.stamps!())(project, new Set(['a']), true)).bindings
+      const before = await stamp()
+      expect(before).toEqual(expect.any(String))
+      expect(await stamp()).toBe(before)
+      stored.mockReturnValue({ bindings: [{ sessionId: 'a', agentId: null, target }] } as never)
+      const bound = await stamp()
+      expect(bound).not.toBe(before)
+      model.tickets[0]!.state = 'done'
+      expect(await stamp()).not.toBe(bound)
+      // `a` is bound by hand; `b` has no transcript, so its signals are another Vendor's.
+      await deps.bindings(project, ['a', 'b'], undefined)
+      expect(await stamp()).toBeNull()
+      await deps.bindings(project, ['a'], undefined)
+      expect(await stamp()).toEqual(expect.any(String))
+    } finally {
+      models.mockRestore()
+      stored.mockRestore()
+    }
+  })
+
   it('stops on will-quit, and «Archive finished sessions now» then finds no archiver', async () => {
     const { runningArchiver } = await import('../../src/main/layout/archive')
     expect(seen.stops).toBe(0)

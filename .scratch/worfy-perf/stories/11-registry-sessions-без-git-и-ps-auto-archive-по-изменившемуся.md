@@ -12,7 +12,7 @@ Layout которого держит main, даже когда там ничег
 
 ## 2. Список worktree-ов держится, пока не изменились файлы, из которых он следует
 
-Code: `src/main/claude-home/worktree-lists.ts:56-67` · key lines: 58, 60, 61, 62
+Code: `src/main/claude-home/worktree-lists.ts:57-68` · key lines: 59, 61, 62, 63, 64
 
 ```ts
 export async function worktreesStamp(root: string): Promise<string | null> {
@@ -22,7 +22,7 @@ export async function worktreesStamp(root: string): Promise<string | null> {
     const linked = join(common, 'worktrees')
     const names = ((await there(readdir(linked))) ?? []).sort()
     const paths = await Promise.all(names.map((name) => there(readFile(join(linked, name, 'gitdir'), 'utf8'))))
-    return JSON.stringify([common, names, paths])
+    return (paths.some((path) => path !== null) ? LINKED : '') + JSON.stringify([common, names, paths])
   } catch {
     return null
   }
@@ -30,7 +30,8 @@ export async function worktreesStamp(root: string): Promise<string | null> {
 ```
 
 - Что делает: читает общую папку git, имена в `worktrees/` и содержимое `gitdir` каждого. Пока ответ тот же и списку
-  меньше 30 s, `git worktree list` не запускается; null (не прочиталось) значит «спросить git».
+  меньше 30 s, `git worktree list` не запускается; null (не прочиталось) значит «спросить git». Начало `linked ` говорит, что
+  связанные worktree-ы есть: пустой список git тогда не держится.
 - Почему здесь: тикет требует один запуск на Project, пока не изменилась папка `.git/worktrees`. Содержимое `gitdir`
   добавлено к этому: по комментарию в коде, `git worktree move` меняет только этот файл, а не папку.
 - Без него: git запускался бы на каждый вызов, а с одним временем папки перемещённый worktree был бы не виден до 30 s.
@@ -74,7 +75,7 @@ Code: `src/main/claude-home/registry.ts:325-341` · key lines: 326, 328, 331, 33
 
 ## 4. Stat пропускается только для тихого transcript-а под watch-ем
 
-Code: `src/main/claude-home/registry.ts:652-665` · key lines: 656, 658, 661
+Code: `src/main/claude-home/registry.ts:656-669` · key lines: 660, 662, 665
 
 ```ts
   async entry(dir: string, name: string, sessionId: string, watchedSince: number | undefined): Promise<HistoryRecord | undefined> {
@@ -132,7 +133,7 @@ Code: `src/main/claude-home/registry-poll.ts:25-37` · key lines: 27, 30, 31
 
 ## 6. Когда Node подойдёт под правило по одному времени
 
-Code: `src/main/layout/archive.ts:241-248` · key lines: 243, 245, 246, 247
+Code: `src/main/layout/archive.ts:244-251` · key lines: 246, 248, 249, 250
 
 ```ts
   return finishedSessions(nodes, live, history).reduce((earliest, { node, sessionId, lastAt }) => {
@@ -156,7 +157,7 @@ Code: `src/main/layout/archive.ts:241-248` · key lines: 243, 245, 246, 247
 
 ## 7. Когда тик пропускает Project
 
-Code: `src/main/layout/archive.ts:482-487` · key lines: 483, 484, 485, 486
+Code: `src/main/layout/archive.ts:497-502` · key lines: 498, 499, 500, 501
 
 ```ts
   private holds(last: Walked, now: Pick<Walked, 'at' | 'held' | 'stamp'>, revision: number | undefined): boolean {
@@ -179,15 +180,15 @@ Code: `src/main/layout/archive.ts:482-487` · key lines: 483, 484, 485, 486
 ## 8. Что сознательно не меняли
 
 `pulse.ts`, `processState` и проверки registry auto-archive (решение о снятии Node-а не опирается на кэш `ps`), файлы
-budget test-а. Архиватор без `stamps` проходит всё, как раньше: так работает сценарий «auto-archive» budget test-а.
+budget test-а. При «Never» stamps не берутся, и проход такой же, как раньше. Архиватор без `stamps` проходит всё: так работает сценарий «auto-archive» budget test-а.
 Файлов этих двух сценариев в `test/perf/known/` не было.
 
 ## 9. Как проверено
 
 Сначала красные: с `registry.ts` из main — 10 `git worktree list` на 10 вызовов, 4 таймера на 4 подписки; с `archive.ts`
 из main — 18 test-ов `archive-ticks.test.ts`. После правки `claude-home-registry-processes`,
-`claude-home-registry-watch-cost`, `archive-ticks` — exit 0 (46 test-ов). Отдельно сравнение с настоящими старыми файлами:
-40 timeline по 400 тиков, Layout-ы равны, exit 0 (не в repo). 33 mutant-а — все красные. `pnpm test:perf -t
+`claude-home-registry-watch-cost`, `archive-ticks` — exit 0. Отдельно сравнение с настоящими старыми файлами:
+40 timeline по 400 тиков, Layout-ы равны, exit 0 (не в repo). 33 mutant-а раунда 1 — все красные; из 27 раунда 2 один зелёный показал лишнее условие, оно убрано. `pnpm test:perf -t
 "registry-sessions|auto-archive"` — exit 0; `pnpm test:perf` целиком на занятой машине — exit 1 в других сценариях. Gate
 fast — exit 0.
 
@@ -195,7 +196,7 @@ fast — exit 0.
 
 1. В Project-е ничего не изменилось, но Session Node-у за это время исполнился порог простоя. Почему тик его пройдёт?
    - Ответ: прошлый проход запомнил срок `due`; когда часы его достигли, `holds` отвечает false.
-   - Строки: `src/main/layout/archive.ts:482-487`
+   - Строки: `src/main/layout/archive.ts:497-502`
 2. Claude Code упал, не удалив свой файл registry, и его pid занял другой процесс, а смерть никто не увидел. Сколько
    Session может казаться живой и почему не дольше?
    - Ответ: до 30 s: после этого ответ `ps` не берётся из кэша и спрашивается снова.
@@ -203,4 +204,4 @@ fast — exit 0.
 3. Worktree переместили через `git worktree move`. Почему новый путь виден в следующем ответе, хотя папка `worktrees/`
    не изменилась?
    - Ответ: stamp содержит текст файла `gitdir` каждого worktree, а он изменился.
-   - Строки: `src/main/claude-home/worktree-lists.ts:56-67`
+   - Строки: `src/main/claude-home/worktree-lists.ts:57-68`

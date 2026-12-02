@@ -151,7 +151,8 @@ and waits come in one answer from main, `projectPulse.get`, and one event, `proj
 for every window. It lists the folder of live Sessions in the Claude home every second while a window is subscribed, and
 reads it again when it changed. A process that died without removing its file changes no file, so while a Session is
 live each poll also asks the system whether its process still runs, which starts no other process. The whole folder,
-with the start-time check that tells a reused process number apart, is read again once a minute. A Session of a
+with the start-time check that tells a reused process number apart, is read again once a minute. The start time it
+compares may have been read up to 30 seconds before, so a reused number is told within about 90 seconds. A Session of a
 Project inside the open one is listed and counted once, under its own Project. A Linked machine gets no Project that
 is kept on this Machine only. It takes the pull requests from the PR inbox as last read, so it makes no GitHub call of its own. It
 takes the waits from the Stages it already computes for the windows. A window subscribes once and stays subscribed until
