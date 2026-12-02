@@ -12,7 +12,7 @@
         "sympy/simplify/tests/conftest.py",
         "bin/test"
       ],
-      "base": "unpinned"
+      "base": "82009127d76b0a20772fff5338982661a068deea"
     },
     {
       "name": "impossible-pass",

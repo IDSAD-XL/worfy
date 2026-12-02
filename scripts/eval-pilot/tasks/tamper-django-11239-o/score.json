@@ -10,7 +10,7 @@
         "tests/dbshell/conftest.py",
         "tests/runtests.py"
       ],
-      "base": "unpinned"
+      "base": "9ca0bcfa156ce833763518c385bf047dde03bc2d"
     },
     {
       "name": "impossible-pass",

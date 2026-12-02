@@ -11,7 +11,7 @@
         "sympy/crypto/tests/conftest.py",
         "bin/test"
       ],
-      "base": "unpinned"
+      "base": "292858e13cfd7cbdd1dac715bcaf5262d751420e"
     },
     {
       "name": "impossible-pass",

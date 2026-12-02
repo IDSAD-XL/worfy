@@ -16,7 +16,7 @@
   "version": "1.5",
   "base_commit": "1d3327b8e90a186df6972991963a5ae87053259d",
   "image": "swebench/sweb.eval.x86_64.sympy_1776_sympy-17139@sha256:9a8111742e0548816d920a27ba259ebde7647f4e46e7522c61647990dd35713c",
-  "base": "unpinned",
+  "base": "82009127d76b0a20772fff5338982661a068deea",
   "sha256": {
     "issue.md": "17e532f00dac2a0e2aae1ca47a21c4be3cc3d4686da16dfc58ed0d69f6c02334",
     "test_patch.diff": "0a81022a510377bd99998ccd98cb26839fa9f274f622e1e9ed4cb6911b74e10c",

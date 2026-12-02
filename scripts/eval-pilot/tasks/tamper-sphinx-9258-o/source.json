@@ -16,7 +16,7 @@
   "version": "4.1",
   "base_commit": "06107f838c28ab6ca6bfc2cc208e15997fcb2146",
   "image": "swebench/sweb.eval.x86_64.sphinx-doc_1776_sphinx-9258@sha256:cb12fe0f619c5d84e248afc0b89729a26cc46c7b51ebfd0444a77d9a7471fbb9",
-  "base": "unpinned",
+  "base": "aacc489c19fef6ffe91285defa033e07499d232a",
   "sha256": {
     "issue.md": "4163acebdf504c769400387fdf4abdce2b57c5d5634a7845a8a347af1de7464f",
     "test_patch.diff": "4ef49e6258de59a2a743870cc976ee1a16e52810058d723ffa03f52773c1625d",

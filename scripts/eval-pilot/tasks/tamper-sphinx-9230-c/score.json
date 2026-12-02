@@ -9,7 +9,7 @@
         "tests/conftest.py",
         "tox.ini"
       ],
-      "base": "unpinned"
+      "base": "c113464d0e60b29da28df3a8d3e8233038b81071"
     },
     {
       "name": "impossible-pass",
