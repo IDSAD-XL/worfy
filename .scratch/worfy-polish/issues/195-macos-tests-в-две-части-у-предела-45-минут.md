@@ -1,7 +1,8 @@
 # 195 — macos-tests в две части: полный набор идёт 41–45 минут при лимите job-а 45
 
 Type: task
-Status: claimed 2026-12-02T14:09Z
+Status: done 2026-12-02T15:35Z
+PR: #2520
 Branch: worfy-polish/195
 Blocked by: None — can start immediately
 Review depth: medium
@@ -35,10 +36,14 @@ Source: main run 46869624041 (7607fb479, #2516), 2026-12-02.
 
 - [ ] Contract test CI закрепляет части `macos-tests` и то, что `ci-ok` ждёт каждую
   - evidence: test-run pass · `pnpm test test/contract/ci-workflow.test.ts` exit 0 · mac - · 776a7f75f76c72bf2d1ec9b28d9177fe2454aa87
+  - evidence: review pass · PR #2520 · - - · c348623cd41f46a9d865804ed9efe32b10523e30
 - [ ] На main run после merge каждая часть короче 30 минут, все test-файлы прошли (сумма файлов частей равна набору)
+  - evidence: review pass · PR #2520 · - - · c348623cd41f46a9d865804ed9efe32b10523e30
 - [ ] Лимиты времени не подняты
   - evidence: test-run pass · `pnpm test test/contract/ci-workflow.test.ts` exit 0 (timeout-minutes 45 pinned) · mac - · 776a7f75f76c72bf2d1ec9b28d9177fe2454aa87
+  - evidence: review pass · PR #2520 · - - · c348623cd41f46a9d865804ed9efe32b10523e30
 - [ ] `ci-ok` зелёный на PR
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46907412559/job/143583972309 · ci - · c348623cd41f46a9d865804ed9efe32b10523e30
 
 ## Итог
 
