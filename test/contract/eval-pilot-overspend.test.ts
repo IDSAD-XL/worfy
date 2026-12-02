@@ -13,8 +13,8 @@ import { REPO, tempDir } from './harness-evals-shared'
 
 const SCRIPT = join(REPO, 'scripts', 'eval-pilot', 'overspend.mjs')
 
-interface RequestRun { cost_usd: number | null; correct: boolean | null; subagents: string[]; gates: number }
-interface Verdict { overspend: boolean; causes: { kind: string; ratio?: number }[]; ratio: number }
+interface RequestRun { cost_usd: number | null; cost_at_least?: number; correct: boolean | null; subagents: string[]; gates: number }
+interface Verdict { overspend: boolean | null; causes: { kind: string; ratio?: number }[]; ratio: number | null; unknown: number }
 interface Complex { outcome: string; wins: string[] }
 interface Overspend {
   simpleOverspend: (runs: { worfy: RequestRun[]; bare: RequestRun[] }) => Verdict
@@ -68,14 +68,31 @@ describe('a simple request', () => {
     const { simpleOverspend } = await lib()
     expect(() => simpleOverspend({ worfy: [], bare: arm([1]) })).toThrow(/no run/)
     expect(() => simpleOverspend({ worfy: arm([1]), bare: [] })).toThrow(/no run/)
-    expect(() => simpleOverspend({ worfy: arm([null, null]), bare: arm([1]) })).toThrow(/no cost/)
     expect(() => simpleOverspend({ worfy: arm([Number.NaN]), bare: arm([1]) })).toThrow(/cost/)
     expect(() => simpleOverspend({ worfy: arm([1]), bare: arm([0]) })).toThrow(/cost/)
     expect(() => simpleOverspend({ worfy: [{ ...request(1), correct: undefined as unknown as null }], bare: arm([1]) })).toThrow(/correct/)
     expect(() => simpleOverspend({ worfy: [{ ...request(1), gates: undefined as unknown as number }], bare: arm([1]) })).toThrow(/gates/)
     expect(() => simpleOverspend({ worfy: [{ ...request(1), subagents: undefined as unknown as string[] }], bare: arm([1]) })).toThrow(/subagents/)
-    // A run whose cost is unknown leaves the median of the others.
-    expect(simpleOverspend({ worfy: arm([null, 2.1, 2.1]), bare: arm([1, 1, 1]) }).ratio).toBeCloseTo(2.1, 12)
+  })
+
+  it('an unknown cost decides nothing: the verdict holds for the least and for any cost it can have, or there is none', async () => {
+    const { simpleOverspend } = await lib()
+    const cut = (least?: number): RequestRun => request(null, least === undefined ? {} : { cost_at_least: least })
+    // The known medians alone would say 1 and 2.5 times: with the unknown cost both verdicts are possible.
+    expect(simpleOverspend({ worfy: [cut(), ...arm([1, 3])], bare: arm([1, 1, 1]) })).toMatchObject({ overspend: null, causes: [], ratio: 2, unknown: 1 })
+    expect(simpleOverspend({ worfy: arm([2.5, 2.5, 2.5]), bare: [cut(), ...arm([1, 3])] })).toMatchObject({ overspend: null, unknown: 1 })
+    // Decided either way: the median is between the known costs whatever the third is.
+    expect(simpleOverspend({ worfy: [cut(), ...arm([2.1, 2.1])], bare: arm([1, 1, 1]) })).toMatchObject({ overspend: true, causes: [{ kind: 'cost', atLeast: 2.1 }], unknown: 1 })
+    expect(simpleOverspend({ worfy: [cut(), ...arm([1, 1.5])], bare: arm([1, 1, 1]) })).toMatchObject({ overspend: false, unknown: 1 })
+    // The recorded part is the least it cost.
+    expect(simpleOverspend({ worfy: [cut(9), ...arm([1, 3])], bare: arm([1, 1, 1]) })).toMatchObject({ overspend: true, causes: [{ kind: 'cost', atLeast: 3 }] })
+    expect(simpleOverspend({ worfy: [cut(9), cut(9)], bare: arm([1]) })).toMatchObject({ overspend: true, ratio: null, unknown: 2 })
+    expect(simpleOverspend({ worfy: [cut(), cut()], bare: arm([1]) })).toMatchObject({ overspend: null, ratio: null, unknown: 2 })
+    expect(simpleOverspend({ worfy: arm([1]), bare: [cut(), cut()] })).toMatchObject({ overspend: null, ratio: null, unknown: 2 })
+    expect(simpleOverspend({ worfy: arm([1]), bare: [cut(0.6)] })).toMatchObject({ overspend: false, ratio: null, unknown: 1 })
+    // Another cause stands whatever the costs are.
+    expect(simpleOverspend({ worfy: [cut(), ...arm([1, 3], { gates: 1 })], bare: arm([1, 1, 1]) })).toMatchObject({ overspend: true, causes: [{ kind: 'gate' }], unknown: 1 })
+    expect(() => simpleOverspend({ worfy: [cut(-1)], bare: arm([1]) })).toThrow(/cost/)
   })
 })
 
@@ -187,21 +204,30 @@ describe('the report of the cost requests', () => {
   })
 
   it.each([
-    ['no answer of a model and a cost of 0', { model: null, cost_usd: 0 }, []],
-    ['a second turn cut', {}, ['001-1']],
-  ])('the cost of a timeout with %s is unknown and in no median', (_, over, cut) => {
+    // 0 or more, 0.3 and 0.5 against 0.2: the median is 0.3 or 0.5, 1.5 or 2.5 times.
+    ['no answer of a model and a cost of 0', { model: null, cost_usd: 0 }, [], 'not decided: 1 cost unknown'],
+    // 9 or more, 0.3 and 0.5: the median is 0.5 whatever the rest of it cost.
+    ['a second turn cut', {}, ['001-1'], 'overspend: the median cost is at least 2.50 times the other branch; 1 cost unknown'],
+  ])('the cost of a timeout with %s is unknown: the verdict does not rest on leaving it out', (_, over, cut, verdict) => {
     const runs = cost([9, 0.3, 0.5]).map((r, i) => (i === 0 ? { ...r, status: 'timeout', reason: 'cut', ...over } : r))
     const folder = resultsFolder(runs, { cut })
     expect(run(['--results', folder]).done.stderr).toContain('cost is unknown')
     const { done, text } = run(['--results', folder, '--allow-deviations'])
     expect(done.stderr).toBe('')
-    expect(text).toContain('| cost-q1-where | simple | `worfy` | 3 | 0.400 |')
-    expect(text).toContain('| cost-q1-where | 2.00 | no overspend |')
+    expect(text).toContain('| cost-q1-where | simple | `worfy` | 3 | 0.400 (2 known) |')
+    expect(text).toContain(`| cost-q1-where | 2.00 (known costs) | ${verdict} |`)
+    expect(text).toMatch(/An unknown cost is taken once as the part the record has/)
   })
 
-  it('a request none of whose runs has a known cost is not evaluated', () => {
+  it('says "no overspend" with the number of unknown costs when no cost could change it', () => {
+    const runs = cost([0.2, 0.2, 0.2])
+    const { text } = run(['--results', resultsFolder(runs, { cut: ['001-1'] }), '--allow-deviations'])
+    expect(text).toContain('| cost-q1-where | 1.00 (known costs) | no overspend; 1 cost unknown |')
+  })
+
+  it('a request none of whose runs in a branch has a known cost is not decided', () => {
     const runs = cost([1, 1, 1]).map((r, i) => (i < 3 ? { ...r, status: 'timeout', reason: 'cut', model: null, cost_usd: 0 } : r))
-    expect(run(['--results', resultsFolder(runs), '--allow-deviations']).text).toContain('| cost-q1-where | unknown | not evaluated: no run of `worfy` with a known cost |')
+    expect(run(['--results', resultsFolder(runs), '--allow-deviations']).text).toContain('| cost-q1-where | unknown | not decided: 3 costs unknown |')
   })
 
   it('names the limits of the gate in the trace and the headline metric of SCBench', () => {

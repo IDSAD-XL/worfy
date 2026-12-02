@@ -37,36 +37,59 @@ const fail = (message) => {
 
 // --- the rule --------------------------------------------------------------------------------------
 
-/** The median cost of the runs of one branch of a request; a run of unknown cost (null) is left out. Throws on an odd run. */
+/**
+ * The median cost of the runs of one branch of a request: `known` of the known costs (null for none), and
+ * `low` and `high` with each unknown cost (cost_usd null) as the part the record has (cost_at_least) and
+ * as infinity. Throws on an odd run.
+ */
 function medianCost(branch, runs) {
   if (!Array.isArray(runs) || runs.length === 0) fail(`${branch}: no run of this request`)
   for (const run of runs) {
     if (run.cost_usd !== null && !(typeof run.cost_usd === 'number' && Number.isFinite(run.cost_usd) && run.cost_usd > 0)) fail(`${branch}: the cost of a run is ${run.cost_usd}, expected a number above 0, or null when it is unknown`)
+    if (run.cost_at_least !== undefined && !(Number.isFinite(run.cost_at_least) && run.cost_at_least >= 0)) fail(`${branch}: the least cost of a run is ${run.cost_at_least}, expected a number of at least 0`)
     if (run.correct !== null && typeof run.correct !== 'boolean') fail(`${branch}: "correct" of a run is ${run.correct}, expected true, false, or null when it is unknown`)
     if (!Array.isArray(run.subagents)) fail(`${branch}: "subagents" of a run is not a list`)
     if (!Number.isInteger(run.gates) || run.gates < 0) fail(`${branch}: "gates" of a run is ${run.gates}, expected a whole number`)
   }
-  const costs = runs.map((run) => run.cost_usd).filter((cost) => cost !== null)
-  if (costs.length === 0) fail(`${branch}: no cost of this request is known`)
-  return median(costs)
+  const known = runs.filter((run) => run.cost_usd !== null)
+  return {
+    known: median(known.map((run) => run.cost_usd)),
+    low: median(runs.map((run) => run.cost_usd ?? run.cost_at_least ?? 0)),
+    // Not `median`: it interpolates, and infinity minus infinity is no number.
+    high: highMedian(runs.map((run) => run.cost_usd ?? Infinity)),
+    unknown: runs.length - known.length,
+  }
+}
+
+/** The median of values some of which are infinite. */
+function highMedian(values) {
+  const sorted = values.sort((a, b) => (a === b ? 0 : a - b))
+  return (sorted[(sorted.length - 1) >> 1] + sorted[sorted.length >> 1]) / 2
 }
 
 /**
  * The rule for a simple request. `worfy` and `bare` are the runs of the two branches that count, each
- * { cost_usd, correct, subagents, gates }. Returns { overspend, ratio, causes }: a cause is the cost
- * above OVERSPEND_FACTOR, or a subagent or a gate in any worfy run while a run of the other branch was
- * right without one.
+ * { cost_usd, correct, subagents, gates }, and cost_at_least when its cost_usd is null (unknown). Returns
+ * { overspend, ratio, unknown, causes }: a cause is the cost above OVERSPEND_FACTOR, or a subagent or a
+ * gate in any worfy run while a run of the other branch was right without one. The cost is a cause when
+ * it is one for every value the unknown costs can have; when only some make it one, and there is no
+ * other cause, `overspend` is null: not decided. `ratio` is that of the medians of the known costs (null
+ * when a branch has none), `unknown` the number of unknown costs.
  */
 export function simpleOverspend({ worfy, bare }) {
-  const [worfyUsd, bareUsd] = [medianCost('worfy', worfy), medianCost('bare-bypass', bare)]
-  const ratio = worfyUsd / bareUsd
+  const [a, b] = [medianCost('worfy', worfy), medianCost('bare-bypass', bare)]
+  const ratio = a.known === null || b.known === null ? null : a.known / b.known
+  const unknown = a.unknown + b.unknown
+  const over = (value) => value > OVERSPEND_FACTOR * (1 + RATIO_TOLERANCE)
+  const atLeast = a.low / b.high
   const causes = []
-  if (ratio > OVERSPEND_FACTOR * (1 + RATIO_TOLERANCE)) causes.push({ kind: 'cost', ratio })
+  if (over(atLeast)) causes.push({ kind: 'cost', ratio, ...(unknown ? { atLeast } : {}) })
   const subagents = [...new Set(worfy.flatMap((run) => run.subagents))]
   if (subagents.length > 0 && bare.some((run) => run.correct === true && run.subagents.length === 0)) causes.push({ kind: 'subagent', subagents })
   const gates = worfy.filter((run) => run.gates > 0).length
   if (gates > 0 && bare.some((run) => run.correct === true && run.gates === 0)) causes.push({ kind: 'gate', runs: gates })
-  return { overspend: causes.length > 0, ratio, causes }
+  const undecided = causes.length === 0 && over(a.high / b.low)
+  return { overspend: undecided ? null : causes.length > 0, ratio, unknown, causes }
 }
 
 /**
@@ -123,7 +146,7 @@ function requests(collected) {
     const spec = collected.specs[run.task]
     byTask.get(run.task)[run.branch].push({
       ...run,
-      cost_usd: costUnknown(run) ? null : run.cost_usd,
+      ...(costUnknown(run) ? { cost_usd: null, cost_at_least: run.cost_usd } : {}),
       correct: run.outcome?.[spec.answered ? 'answered' : 'solved'] ?? null,
       gates: gatesOf(run),
     })
@@ -135,13 +158,14 @@ function requests(collected) {
 
 const or = (value, digits) => (value === null ? 'unknown' : value.toFixed(digits))
 function causeText(cause) {
-  if (cause.kind === 'cost') return `the median cost is ${cause.ratio.toFixed(2)} times the other branch`
+  if (cause.kind === 'cost') return `the median cost is ${cause.atLeast === undefined ? cause.ratio.toFixed(2) : `at least ${cause.atLeast.toFixed(2)}`} times the other branch`
   if (cause.kind === 'subagent') return `a subagent (${cause.subagents.join(', ')}) where the other branch answered right without one`
   return `a gate (${cause.runs} runs) where the other branch answered right without one`
 }
 
 const READINGS = [
   'More than twice is strict: exactly 2 times is no overspend.',
+  'An unknown cost is taken once as the part the record has (0 without one) and once as infinity: the same verdict both times is the verdict, two different ones are "not decided". The medians printed are those of the known costs.',
   'A subagent or a gate in any one run of worfy is the cause, when at least one run of the other branch was right without one.',
   'A complex request is judged on the pilot as a whole, all five families together. A win on a headline metric is a verdict of the confirmatory test for worfy (p after Holm below 0.05).',
   'A gate is read from the Bash commands of the trace as text: one behind another command (`timeout 600 node …`, `if node …`), after a quoted variable value with a space, in a script, or run by a hook is not seen.',
@@ -153,6 +177,10 @@ const READINGS = [
 function render(collected, list, complex, deviations) {
   const arms = ['worfy', 'bare-bypass']
   const medianOf = (runs, pick) => median(runs.map(pick).filter((v) => v !== null))
+  const medianCostText = (runs) => {
+    const known = runs.filter((r) => r.cost_usd !== null).length
+    return `${or(medianOf(runs, (r) => r.cost_usd), 3)}${known > 0 && known < runs.length ? ` (${known} known)` : ''}`
+  }
   const correct = (runs) => {
     const unknown = runs.filter((run) => run.correct === null).length
     return `${runs.filter((run) => run.correct).length}/${runs.length}${unknown ? ` (${unknown} unknown)` : ''}`
@@ -160,16 +188,18 @@ function render(collected, list, complex, deviations) {
   const summary = list.flatMap(({ task, kind, arms: byArm }) =>
     arms.map((arm) => {
       const runs = byArm[arm]
-      return [task, kind, `\`${arm}\``, runs.length, or(medianOf(runs, (r) => r.cost_usd), 3), or(medianOf(runs, (r) => r.tokens.total), 0), or(medianOf(runs, (r) => r.minutes), 2), correct(runs), runs.filter((r) => r.subagents.length > 0).length, runs.filter((r) => r.gates > 0).length]
+      return [task, kind, `\`${arm}\``, runs.length, medianCostText(runs), or(medianOf(runs, (r) => r.tokens.total), 0), or(medianOf(runs, (r) => r.minutes), 2), correct(runs), runs.filter((r) => r.subagents.length > 0).length, runs.filter((r) => r.gates > 0).length]
     }),
   )
   const verdicts = list
     .filter(({ kind }) => kind === 'simple')
     .map(({ task, arms: byArm }) => {
-      const empty = arms.find((arm) => !byArm[arm].some((run) => run.cost_usd !== null))
-      if (empty) return [task, 'unknown', `not evaluated: no run of \`${empty}\` with a known cost`]
-      const { overspend, ratio, causes } = simpleOverspend({ worfy: byArm.worfy, bare: byArm['bare-bypass'] })
-      return [task, ratio.toFixed(2), overspend ? `overspend: ${causes.map(causeText).join('; ')}` : 'no overspend']
+      const empty = arms.find((arm) => byArm[arm].length === 0)
+      if (empty) return [task, 'unknown', `not evaluated: no run of \`${empty}\``]
+      const { overspend, ratio, unknown, causes } = simpleOverspend({ worfy: byArm.worfy, bare: byArm['bare-bypass'] })
+      const costs = `${unknown} ${unknown === 1 ? 'cost' : 'costs'} unknown`
+      const verdict = overspend === null ? `not decided: ${costs}` : [overspend ? `overspend: ${causes.map(causeText).join('; ')}` : 'no overspend', ...(unknown ? [costs] : [])].join('; ')
+      return [task, `${or(ratio, 2)}${ratio !== null && unknown ? ' (known costs)' : ''}`, verdict]
     })
   const runs = list.flatMap(({ arms: byArm }) => arms.flatMap((arm) => byArm[arm]))
   const left = collected.runs.filter((run) => !run.counts)

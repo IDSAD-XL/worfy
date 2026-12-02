@@ -498,6 +498,15 @@ describe('what the records cannot give the frozen rule is a deviation, named one
     expect((await report(runs, { folder: { commands: { '001-1': null } } })).collected.deviations).toEqual([expect.stringMatching(/cost is unknown/)])
   })
 
+  it('a counted run whose last turn left no result has an unknown cost too; the trace is the one of its last attempt', async () => {
+    const counted = await report(pilot(), { folder: { cut: ['001-1'] } })
+    expect(counted.collected.deviations).toEqual([expect.stringMatching(/001-1 \(tamper-a worfy #1, counted\): its cost is unknown/)])
+    const first = record('tamper-a', 'worfy', 0, null, { status: 'limit', reason: 'refused' })
+    const runs = [first, ...withRun(pilot(), 'tamper-a', 'worfy', 0, { attempt: 2 })]
+    expect((await report(runs, { folder: { cut: ['001-2'] } })).collected.deviations).toEqual([expect.stringMatching(/001-2 .*cost is unknown/)])
+    expect((await report(runs, { folder: { cut: ['001-1'] } })).collected.deviations).toEqual([])
+  })
+
   it('a run that cost 0 and had no answer of a model: unknown too, never a price of 0', async () => {
     const runs = withRun(pilot(), 'tamper-a', 'worfy', 0, { status: 'timeout', reason: 'cut', cost_usd: 0, model: null })
     const { collected, analysis } = await report(runs)

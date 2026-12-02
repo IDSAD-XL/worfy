@@ -822,6 +822,12 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
     expect(cutTurn([init, answer, result, init])).toBe(true)
     expect(cutTurn([init, answer, result, answer])).toBe(true)
     expect(cutTurn([init, answer])).toBe(true)
+    expect(cutTurn([init, answer, result, init, answer, result])).toBe(false)
+    // A crash may end the last turn with a result of 0: what that turn cost is not in it.
+    const of = (cost: number): unknown => ({ type: 'result', total_cost_usd: cost })
+    expect(cutTurn([init, answer, of(3.6), init, answer, of(0)])).toBe(true)
+    expect(cutTurn([init, answer, of(3.6), init, of(0), init, answer, of(4)])).toBe(false)
+    expect(cutTurn([init, answer, of(0)])).toBe(false)
     expect(cutTurn([init, answer, result, { type: 'system', subtype: 'status' }])).toBe(false)
     expect(cutTurn([])).toBe(false)
   })

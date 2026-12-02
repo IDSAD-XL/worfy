@@ -444,9 +444,13 @@ export function runCostUsd(events) {
   return [...totals.values()].reduce((sum, { done, last }) => sum + done + last, 0)
 }
 
-/** Whether the trace of a run ends in a turn without a result event: what that turn cost is nowhere in it. */
+/**
+ * Whether the trace of a run ends in a turn without a result event, or with one of 0 after one that had a
+ * cost (a crash): what that turn cost is nowhere in it.
+ */
 export function cutTurn(events) {
   const lastResult = events.findLastIndex((e) => e.type === 'result')
+  if (events[lastResult]?.total_cost_usd === 0 && runCostUsd(events) > 0) return true
   return events.slice(lastResult + 1).some((e) => e.type === 'assistant' || (e.type === 'system' && e.subtype === 'init'))
 }
 

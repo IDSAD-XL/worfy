@@ -70,23 +70,28 @@ export function cmh(tables) {
 
 ## 4. Правило перерасхода на простом запросе
 
-Code: `scripts/eval-pilot/overspend.mjs:60-70` · key lines: 64, 66, 68
+Code: `scripts/eval-pilot/overspend.mjs:79-93` · key lines: 83, 86, 88, 90, 91
 
 ```js
 export function simpleOverspend({ worfy, bare }) {
-  const [worfyUsd, bareUsd] = [medianCost('worfy', worfy), medianCost('bare-bypass', bare)]
-  const ratio = worfyUsd / bareUsd
+  const [a, b] = [medianCost('worfy', worfy), medianCost('bare-bypass', bare)]
+  const ratio = a.known === null || b.known === null ? null : a.known / b.known
+  const unknown = a.unknown + b.unknown
+  const over = (value) => value > OVERSPEND_FACTOR * (1 + RATIO_TOLERANCE)
+  const atLeast = a.low / b.high
   const causes = []
-  if (ratio > OVERSPEND_FACTOR * (1 + RATIO_TOLERANCE)) causes.push({ kind: 'cost', ratio })
+  if (over(atLeast)) causes.push({ kind: 'cost', ratio, ...(unknown ? { atLeast } : {}) })
   const subagents = [...new Set(worfy.flatMap((run) => run.subagents))]
   if (subagents.length > 0 && bare.some((run) => run.correct === true && run.subagents.length === 0)) causes.push({ kind: 'subagent', subagents })
   const gates = worfy.filter((run) => run.gates > 0).length
   if (gates > 0 && bare.some((run) => run.correct === true && run.gates === 0)) causes.push({ kind: 'gate', runs: gates })
-  return { overspend: causes.length > 0, ratio, causes }
+  const undecided = causes.length === 0 && over(a.high / b.low)
+  return { overspend: undecided ? null : causes.length > 0, ratio, unknown, causes }
 }
 ```
 
 - Что делает: сравнивает медианы цены и ищет subagent или gate там, где ветка без plugin-а ответила верно без них.
+  Неизвестная цена берётся дважды: известная часть и бесконечность; разные итоги — «не решено» (`null`).
 - Почему здесь: место `scripts/eval-pilot/overspend.mjs` назвал Ticket 13.
 - Без него: перерасход решался бы на глаз.
 - Требование: [Что строить](../issues/13-замер-расхода.md#что-строить)
@@ -127,4 +132,4 @@ Contract test-ы `test/contract/eval-pilot-report.test.ts` и `test/contract/eva
    - Строки: `scripts/eval-pilot/report.mjs:316-319`
 2. Почему ровно двойная цена — не перерасход?
    - Ответ: сравнение строгое: больше чем в 2 раза, с допуском 1e-9 на округление отношения.
-   - Строки: `scripts/eval-pilot/overspend.mjs:64-64`
+   - Строки: `scripts/eval-pilot/overspend.mjs:83-83`

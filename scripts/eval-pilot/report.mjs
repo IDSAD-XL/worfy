@@ -134,12 +134,12 @@ function readJson(file) {
 }
 
 /**
- * Whether a run that ended in a timeout or an error was cut in a turn whose cost its record does not
- * have (cutTurn), by its trace; also when there is no trace to tell.
+ * Whether a run was cut in a turn whose cost its record does not have (cutTurn), by the trace of that
+ * attempt; also when there is no trace to tell. A counted run too: the runner takes the result of its
+ * first turn for the end of the run.
  */
 function isCut(dir, run) {
-  if (run?.status !== 'timeout' && run?.status !== 'error') return false
-  const trace = join(dir, 'runs', `${run.id}-${run.attempt}`, 'out', 'trace.jsonl')
+  const trace = join(dir, 'runs', `${run?.id}-${run?.attempt}`, 'out', 'trace.jsonl')
   return !existsSync(trace) || cutTurn(readTrace(trace))
 }
 
