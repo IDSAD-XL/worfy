@@ -43,12 +43,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
 - `docs/features/flight-recorder.md` — раздел «The live timeline».
 - Read only: `test/contract/perf/heavy-user.ts`.
 - Вне первоначального списка, добавлено этим же PR (почему — в «Итог»):
-  - новые: `src/main/flight-recorder/{journal-tail,run-timelines,wave-prompts}.ts`, `src/shared/flight-recorder/patch.ts`;
-  - `src/main/flight-recorder/{tail-lines,gate-logs}.ts`, `src/main/usage/run-reads.ts` — один хвост на Flight Recorder и учёт;
-  - `src/main/usage/transcript-index/protocol.ts` и `client.ts` (три имени вопросов в `METHODS` и слово в комментарии);
+  - новые: `src/main/flight-recorder/journal-tail.ts`, `src/main/flight-recorder/run-timelines.ts`,
+    `src/main/flight-recorder/wave-prompts.ts`, `src/shared/flight-recorder/patch.ts`;
+  - `src/main/flight-recorder/tail-lines.ts`, `src/main/flight-recorder/gate-logs.ts`, `src/main/usage/run-reads.ts` — один хвост на Flight Recorder и учёт;
+  - `src/main/usage/transcript-index/protocol.ts` и `src/main/usage/transcript-index/client.ts` (три имени вопросов в `METHODS` и слово в комментарии);
   - `src/shared/ipc/runs.ts`, `src/shared/flight-recorder/from-journal.ts`;
   - test-ы: `test/contract/flight-recorder-live-steps.test.ts` и `test/unit/flight-recorder-patch.test.ts` (новые),
-    `test/contract/{flight-recorder-gate-logs,runs-ipc,ledger-live-run,usage-service,main-thread-budget}.test.ts`,
+    `test/contract/flight-recorder-gate-logs.test.ts`, `test/contract/runs-ipc.test.ts`,
+    `test/contract/ledger-live-run.test.ts`, `test/contract/usage-service.test.ts`, `test/contract/main-thread-budget.test.ts`,
     `test/unit/flight-recorder-view.test.tsx`;
   - `docs/features/limits-ledger.md` — абзац о хвостах живого Run-а;
   - `src/renderer/flight-recorder/RunHistoryView.tsx` — слово в комментарии; `docs/adr/0116-main-thread-budget.md` — одна
