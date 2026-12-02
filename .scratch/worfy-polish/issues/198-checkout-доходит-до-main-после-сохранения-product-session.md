@@ -38,11 +38,11 @@ Source: решение владельца 2026-12-02, тема `claude-projects-
 ## Готово, когда
 
 - [ ] Test на временном репозитории: тема сохранена, PR влит, checkout переходит на main.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 · mac - · dc88d95a30fa9b06f6ad3f149fdc63706486475e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 · mac - · 0fa1b6904b92b8b8956a044f6ec191cb0a7726bf
 - [ ] Test: файл, который Product Session изменила после сохранения, остаётся с её правкой.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 · mac - · dc88d95a30fa9b06f6ad3f149fdc63706486475e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 · mac - · 0fa1b6904b92b8b8956a044f6ec191cb0a7726bf
 - [ ] Просьба о сохранении называет только файлы, которые отличаются от main; test с 33 файлами, из которых 5 отличаются.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 · mac - · dc88d95a30fa9b06f6ad3f149fdc63706486475e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 · mac - · 0fa1b6904b92b8b8956a044f6ec191cb0a7726bf
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -56,24 +56,34 @@ Source: решение владельца 2026-12-02, тема `claude-projects-
 разрешает его только для Project-ов, которые показывает окно; main — та, что принёс последний fetch. Rename теперь —
 удалённый и новый файл (`--no-renames`): раньше старый путь в просьбу не попадал.
 
-**Checkout после merge.** Сообщение кончается командами для Orchestrator-а: `git fetch origin`; `git reset` записей
-index-а файлов `docs/product`, которые отличаются от HEAD, на записи main; `git checkout --detach origin/main` (на ветке
-main — `git merge --ff-only`). Файл, у которого запись в index-е уже такая, как в main, git при переходе не трогает.
-Поэтому ничего не удаляется, не откладывается и не возвращается: равная копия становится чистой, правка и удаление после
-сохранения остаются незакоммиченными. Мешает правка в другом месте — git отказывает, файлы целы.
+**Checkout после merge.** Сообщение кончается одним скриптом для Orchestrator-а. После `git fetch origin` — проверки до
+любой записи: HEAD detached или на main-ветке; нет rebase, merge, cherry-pick, revert, bisect; нет unmerged файла; ничего
+не staged нигде; HEAD — предок `origin/main`. Не прошла — «Not moved: <причина>», ничего не изменено. Затем `git reset`
+записей index-а на записи main у файлов `docs/product`, которые отличаются от HEAD, и у названных в сообщении; затем
+`git merge --ff-only --no-autostash --no-overwrite-ignore`. Файл, у которого запись в index-е уже такая, как в main, git не
+трогает: равная копия становится чистой; правка, возврат к старой версии, rename и удаление после сохранения остаются
+незакоммиченными. Git отказал (правка в другом месте, игнорируемый файл, файл удалён в main и изменён владельцем) — index
+возвращается, файлы целы, владельцу называют файлы.
 
 **Почему так.** Предписанное «равные убрать, отличающиеся отложить и вернуть» требует удаления и временной копии, и сбой
 между шагами теряет правку; через index файлы вообще не пишутся. Сам worfy этого не делает: ADR-0005. Скрипт Harness-а
 дал бы то же самое за два git-вызова, но требует выпуска плагина и файлов вне следа; test запускает команды прямо из текста
-сообщения. Amendment к ADR не нужен: main process только читает. `local-green` — сравнение с локальной main-веткой, без
-команд.
+сообщения. Amendment к ADR не нужен: main process только читает. `local-green` — сравнение с локальной main-веткой, на
+какой бы ветке ни стояла папка, без команд. Пути `git status` (от корня репозитория) переводятся в пути от корня
+Project-а в одном месте, `changedFiles`: так темы, отпечаток и команды верны и для Project-а в подпапке.
 
-**Ограничения.** Файл, которого никогда не было в HEAD checkout-а, сохранили и удалили до перехода на main, вернётся
-вместе с main: `git status` такого удаления не видит. Намеренный возврат к прежней версии main назван как «older» — его
-решает владелец. Project в подпапке репозитория: отпечаток файлов читает их не от корня репозитория, как и раньше.
+**Ограничения.** Файл, который назвало прежнее сообщение, сохранённый, а потом удалённый или возвращённый к версии HEAD до
+перехода checkout-а, получит версию main, если сообщение, чей скрипт запущен, его уже не называет. Намеренный возврат к
+прежней версии main назван как «older» — его решает владелец.
+
+**Доработка после review, раунд 1.** Прежние команды (`git checkout --detach` без проверок) с кодом 0 теряли или
+откатывали правки владельца: rebase, commit на detached HEAD, staged правки, игнорируемые файлы, возврат к старой версии.
+24 test-а красные до правки, после неё 51 из 51 зелёный, в bash и (разово) в zsh. Удаление, названное в первом раунде
+ограничением, теперь остаётся.
 
 **Проверено.** Test-ы до правки: 17 красных из 27. Команды в test-ах идут в bash (Git Bash на Windows), на Windows не
-запускались. 11 мутантов красные. `pnpm lint`, `pnpm typecheck` — exit 0. Gate fast — exit 2 дважды: первый раз
+запускались. Мутанты красные: 11 в первом раунде, 14 в доработке. `pnpm lint`, `pnpm typecheck` — exit 0. Gate fast первого
+раунда (в доработке не запускался) — exit 2 дважды: первый раз
 `no-rmsync.test.ts` на новом test-е (исправлено), второй раз при load average 29 упал один чужой test —
 `test/contract/harness-evals-outcome.test.ts:1033` («says how long the failed script ran…», Ticket 196), зелёный в первом
 run-е. По правилу он не повторялся, поэтому у пункта 4 строки evidence нет.
