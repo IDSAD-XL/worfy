@@ -337,6 +337,11 @@ answers and its marks are reading, open with read-only access. Building a story,
 or an answer of "Check yourself" and Stop are writing: with read-only access the link refuses them. The build buttons
 are then inactive with the reason, and so is the switch **Code stories for PRs**, which still shows the value.
 
+A build takes longer than the 30 seconds a call over the link waits for its answer. When the answer is lost — "did not
+answer in time" or "is unreachable" — the window asks the Machine for the build under way and shows it in the bar to its
+end. With no build under way there, the kept story opens; with none kept, after **Rebuild story**, for a PR named without
+its `owner/name`, or when the Machine does not answer this question either, the bar shows the error of the link.
+
 ### How it works
 
 - **The invisible agent is a `oneShot` of the Project's Vendor**, not a Session
@@ -394,7 +399,8 @@ kept in `stories.json`.
   `stories.json`, the builds under way by key (two keys at once, a second press joins, Stop ends only its own).
 - `test/unit/story-build-button.test.tsx`: a button that goes away does not stop its build, one that comes back shows
   the bar of its own build only (also on the Canvas, unpressed), an end right after main named the build, the Canvas
-  bar closes without Stop, the toasts of a story or a failure nobody follows.
+  bar closes without Stop, the toasts of a story or a failure nobody follows, a press whose answer the link lost.
+- `test/contract/remote-calls.test.ts`: the lines and the end of a build on a Linked machine arrive over the link.
 - `test/contract/story-ask.test.ts`, `test/unit/story-ask.test.ts`, `test/unit/line-question.test.tsx`: a question
   about lines.
 - `test/unit/story-view.test.tsx`, `test/unit/story-entries.test.tsx`, `test/unit/story-toast.test.ts`,

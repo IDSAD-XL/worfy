@@ -9,8 +9,13 @@
 // reload of the window — follows the build under way (`follow`, `stories.running`) and ends with it (`stories.made`).
 // The rule of #1890 stays for a build by `start` (`stories.build`): main keeps no key of it to come back to, so it is
 // stopped when the component that holds it goes away, on reset() while it runs, and when start() or make() replaces it.
+//
+// In a window on a Linked machine a build outlasts the call that asked for it: the link waits 30 seconds for an answer.
+// make() then asks that Machine for the build (`stories.running`) and follows it, as follow() does (worfy-polish 186).
+// start() cannot: main finds the builds by the button only, by what they are of.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { failureReason, type IpcResult } from '../../shared/ipc/channels'
+import { LINK_LOST_ANSWER } from '../../shared/ipc/linked'
 import { RUNNING_LINES_KEPT, type StoryInput, type StoryMade, type StoryOutcome, type StoryTarget } from '../../shared/ipc/stories'
 import type { Story } from '../../shared/stories/schema'
 import { hasPreloadBridge, invoke, subscribe } from '../ipc'
@@ -141,15 +146,49 @@ export function useStoryBuild(projectId: string): StoryBuild {
     })
   }, [settle])
 
+  /** `ask` answers null when the build has no answer to end with: the hook follows it, or let go of it. */
   const begin = useCallback(
-    async (ask: (storyId: string) => Promise<Answer>, stopOnLeave: boolean): Promise<void> => {
+    async (ask: (storyId: string) => Promise<Answer | null>, stopOnLeave: boolean): Promise<void> => {
       abandon()
       const storyId = crypto.randomUUID()
       hold(storyId, stopOnLeave)
       setRun({ kind: 'running', storyId, lines: [], stopping: false })
-      settle(storyId, await ask(storyId))
+      const answer = await ask(storyId)
+      if (answer !== null) settle(storyId, answer)
     },
     [abandon, hold, settle],
+  )
+
+  /** Takes up the build by the button main named: its bar, with a Stop pressed before kept pressed. */
+  const takeUp = useCallback(
+    ({ storyId, lines }: { storyId: string; lines: string[] }): void => {
+      hold(storyId, false)
+      setRun((now) => ({ kind: 'running', storyId, lines: lines.slice(-SHOWN_LINES), stopping: now.kind === 'running' && now.stopping }))
+    },
+    [hold],
+  )
+
+  /**
+   * What press `storyId` of `target` shows when the link lost main's answer: the build under way there, else the story
+   * kept there, else `lost`, the link's error. After `rebuild` the kept story may be the one to be replaced: not shown.
+   */
+  const afterLostAnswer = useCallback(
+    async (storyId: string, target: StoryTarget, rebuild: boolean, lost: Answer): Promise<Answer | null> => {
+      const running = await invoke('stories.running', { projectId, target })
+      // The build ended (`stories.made`) while main answered, or this hook let go of it.
+      if (current.current?.storyId !== storyId) return null
+      if (!running.ok) return lost
+      if (running.value !== null) {
+        takeUp(running.value)
+        return null
+      }
+      const key = keptKeyOf(target)
+      if (rebuild || key === null) return lost
+      const saved = await invoke('stories.saved', { projectId, key })
+      if (!saved.ok || saved.value === null) return lost
+      return madeAnswer({ key, reused: false, outcome: { status: 'story', story: saved.value.story } })
+    },
+    [projectId, takeUp],
   )
 
   const start = useCallback((input: StoryInput) => begin(async (storyId) => ({ channel: 'stories.build', result: await invoke('stories.build', { storyId, projectId, input }) }), true), [begin, projectId])
@@ -158,10 +197,11 @@ export function useStoryBuild(projectId: string): StoryBuild {
     (target: StoryTarget, options: { rebuild?: boolean } = {}) =>
       begin(async (storyId) => {
         const result = await invoke('stories.make', { storyId, projectId, target, ...(options.rebuild === true ? { rebuild: true } : {}) })
-        if (!result.ok) return { channel: 'stories.make', result }
-        return madeAnswer(result.value)
+        if (result.ok) return madeAnswer(result.value)
+        const lost: Answer = { channel: 'stories.make', result }
+        return LINK_LOST_ANSWER.test(result.error) ? afterLostAnswer(storyId, target, options.rebuild === true, lost) : lost
       }, false),
-    [begin, projectId],
+    [afterLostAnswer, begin, projectId],
   )
 
   const follow = useCallback(
@@ -170,11 +210,9 @@ export function useStoryBuild(projectId: string): StoryBuild {
       const result = await invoke('stories.running', { projectId, target })
       // A press, or another follow, took a build while main answered: that one stays.
       if (!result.ok || result.value === null || current.current !== null || !live.current) return
-      const { storyId, lines } = result.value
-      hold(storyId, false)
-      setRun({ kind: 'running', storyId, lines: lines.slice(-SHOWN_LINES), stopping: false })
+      takeUp(result.value)
     },
-    [hold, projectId],
+    [projectId, takeUp],
   )
 
   const stop = useCallback((): void => {
@@ -189,6 +227,15 @@ export function useStoryBuild(projectId: string): StoryBuild {
   }, [abandon])
 
   return { run, start, make, follow, stop, reset }
+}
+
+/**
+ * The key main keeps the story of `target` under, as far as the window knows it (storyKeyOf, src/main/stories/by-button.ts).
+ * shortcut: null for a PR not named by owner/name (a Ticket's `PR: #N`), redo when the window knows the Project's repositories.
+ */
+function keptKeyOf(target: StoryTarget): string | null {
+  if (target.kind === 'epic') return `epic:${target.epic}`
+  return target.repo?.includes('/') === true ? `${target.repo}#${String(target.number)}` : null
 }
 
 /** How stories.make answered, as the hook settles it. */
