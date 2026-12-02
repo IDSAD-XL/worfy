@@ -118,3 +118,15 @@ Code: `test/contract/ci-workflow.test.ts:784-792` · key lines: 788, 789
    - Ответ: shard, куда попал такой файл, прогнал бы shell test-ы без доли, и они шли бы второй раз рядом с другими
      test-ами.
    - Строки: `.github/workflows/ci.yml:383-399`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head c348623cd. One reviewer, lens correctness of the CI change. No high or med finding. Every test file and every Harness shell test runs in exactly one part; a pull request with a list stays one part; the timeout is unchanged.
+>
+> Noted (low): windows-tests.yml:273 names macos-tests as the job with part 1/1 (a comment); "no more runners than before" holds for a pull request with a list, not for one whose list cannot be drawn up (3 instead of 1); the Amendment of ADR-0083 does not repeat the owner's limit for the macOS queue (median wait over 10 minutes for pull requests: the shards are merged); continue-on-error of ci.yml jobs is not pinned by a test (so before).
+> Not verified: the parts 1/3 to 3/3 on a GitHub runner and their time, GitHub behaviour with an empty matrix: the main run after the merge shows it (ticket item 2). ci-ok of this head was pending at the review.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 125164
