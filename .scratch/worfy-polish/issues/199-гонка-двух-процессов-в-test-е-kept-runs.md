@@ -33,9 +33,14 @@ Source: gate fast PR #2534, 2026-12-02 (Mac, load average около 29); test �
 ## Готово, когда
 
 - [ ] Причина названа в «Итоге» и воспроизведена детерминированно: красный test до правки, зелёный после
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
 - [ ] Порядок `broken` и `beside` задан условием, а не временем; ни один timeout не поднят, повторов нет
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
+  - evidence: commit pass · worfy-polish/199: the kept runs test orders its two scripts by files · - - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
 - [ ] `beside` и `broken` кончаются и тогда, когда отказ не записан: после упавшего test-а процессов не остаётся
+  - evidence: commit pass · worfy-polish/199: the kept runs test orders its two scripts by files · - - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
 
 ## Итог
 
