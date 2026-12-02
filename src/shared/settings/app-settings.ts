@@ -56,6 +56,10 @@
 //   `autopilotBudget`, it holds only what the person chose in Settings → Autopilot; autopilotRunOf()
 //   fills the rest: the window 23:00–07:00, and while no mode is chosen, Budget-aware with the budget
 //   on and Fastest with it off, so a Run goes as it did before the modes;
+// - `scheduleLimits` — the thresholds of the Limits a scheduled run starts under (worfy-schedules ticket 04), percent of
+//   a window: `fiveHour`, and `week`, null while it is off. Like `autopilotBudget`, it holds only what the person chose
+//   in Settings → Schedules; scheduleThresholdsOf() fills the rest: 80 %, and the week off. Main reads it before every
+//   run (src/main/schedules/limits.ts);
 // - `guideLanguage` — the language the worfy Guide is read in, EN or RU (worfy-guide ticket 03,
 //   ADR-0090): set by the switch in the Guide's header; absent while the person has not chosen, and
 //   the Guide follows the system language (src/renderer/guide/language.ts). The rest of the window
@@ -85,6 +89,7 @@ import { assistantChoiceSchema, assistantStateSchema } from '../assistant/settin
 import { DEFAULT_START_WINDOW, RUN_MODES, type RunMode, type StartWindow } from '../autopilot/run-mode'
 import { defaultViewButtons, viewButtonsPatchSchema, viewButtonsSchema, type ViewButtons } from '../layout/view-buttons'
 import { PROJECT_ID_HASH_LENGTH, PROJECT_ID_HASH_SUFFIX } from '../projects/project-id'
+import { scheduleLimitsSchema } from '../schedules/schedule'
 
 /** The languages of the worfy Guide (ADR-0090): English, the main one, and Russian. */
 export const GUIDE_LANGUAGES = ['en', 'ru'] as const
@@ -269,6 +274,17 @@ export interface AutopilotRunSettings {
   window: StartWindow
 }
 
+/** The thresholds of a Schedule's own (src/shared/schedules/schedule.ts): those of Settings have the same two. */
+const thresholdsSchema = scheduleLimitsSchema.options[1]
+/** The thresholds a scheduled run starts under, percent of a window; `week` is null while it is off. */
+export type ScheduleThresholds = z.output<typeof thresholdsSchema>
+
+/** What the person chose in Settings → Schedules: each field only once chosen; `week` null is chosen too: off. */
+export const scheduleThresholdsChoiceSchema = thresholdsSchema.partial()
+
+/** The thresholds of a Machine whose person chose nothing (owner's decision Q18 of the worfy-schedules spec). */
+export const SCHEDULE_THRESHOLD_DEFAULTS: Readonly<ScheduleThresholds> = Object.freeze({ fiveHour: 80, week: null })
+
 /** The positions of the Auto-approval switch (Q1 of the worfy-auto-approve spec): Off, Shadow, On. */
 export const AUTO_APPROVAL_MODES = ['off', 'shadow', 'on'] as const
 export const autoApprovalModeSchema = z.enum(AUTO_APPROVAL_MODES)
@@ -362,6 +378,8 @@ export const appSettingsSchema = z.object({
   autopilotBudget: autopilotBudgetChoiceSchema.optional(),
   /** The default Run mode and the Start window the person chose; absent while none is (see autopilotRunOf). */
   autopilotRun: autopilotRunChoiceSchema.refine(startWindowValid, START_WINDOW_SAME_HOURS).optional(),
+  /** The Limits thresholds of scheduled runs the person chose; absent while none is (see scheduleThresholdsOf). */
+  scheduleLimits: scheduleThresholdsChoiceSchema.optional(),
   /** The language the person chose in the Guide; absent while none is (the system's language then). */
   guideLanguage: guideLanguageSchema.optional(),
   /** The Auto-approval mode by Project id; absent while every Project is Off (see autoApprovalOf). */
@@ -423,6 +441,8 @@ export const appSettingsPatchSchema = z.object({
    * at the same hour — both given so, or one against the other in force — is refused by the store.
    */
   autopilotRun: autopilotRunChoiceSchema.optional(),
+  /** Each field given is chosen, as in `sessionArchive`; a share outside 1–100 is refused. */
+  scheduleLimits: scheduleThresholdsChoiceSchema.optional(),
   /** The language of the Guide; once chosen it stays chosen. */
   guideLanguage: guideLanguageSchema.optional(),
   /** Each check field given is chosen, as in `sessionArchive`; work hours given replace the old ones whole. */
@@ -566,6 +586,12 @@ export function autopilotBudgetOf(settings: Pick<AppSettings, 'autopilotBudget'>
 export function autopilotRunOf(settings: Pick<AppSettings, 'autopilotRun' | 'autopilotBudget'>): AutopilotRunSettings {
   const mode = settings.autopilotRun?.mode ?? (autopilotBudgetOf(settings).enabled ? 'budget-aware' : 'fastest')
   return { mode, window: startWindowOf(settings.autopilotRun) }
+}
+
+/** The Limits thresholds of scheduled runs in force: each the person chose, else its default. */
+export function scheduleThresholdsOf(settings: Pick<AppSettings, 'scheduleLimits'>): ScheduleThresholds {
+  const { fiveHour = SCHEDULE_THRESHOLD_DEFAULTS.fiveHour, week = SCHEDULE_THRESHOLD_DEFAULTS.week } = settings.scheduleLimits ?? {}
+  return { fiveHour, week }
 }
 
 type WindowSettings = Pick<AppSettings, 'autoCompactWindow' | 'autoCompactWindowChosen'>
