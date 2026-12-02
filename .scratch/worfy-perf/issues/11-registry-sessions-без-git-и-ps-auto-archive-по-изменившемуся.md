@@ -1,7 +1,8 @@
 # 11 — registry.sessions без git и ps на каждую запись; auto-archive проходит только изменившееся
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T06:45Z
+Branch: worfy-perf/11
 Blocked by: 04
 Source: [spec.md](../spec.md), «Ticket-ы», строка 11; «Решения владельца», Q1 («сюда же»: `registry.sessions` без
 `git` и `ps` на каждую запись, auto-archive по изменившемуся); «Решения по реализации» («Модули» → main); «Решения по
@@ -41,13 +42,20 @@ test-ам», «Данные не меняются»; истории 1, 2, 17; «
 ## Где в коде
 
 - `src/main/claude-home/registry.ts` — `sessions`, `git worktree list`, `ps`, опрос папки registry.
+- `src/main/claude-home/worktree-lists.ts` — список worktree-ов Project-а, который держится до изменения (добавлен этим PR).
+- `src/main/claude-home/registry-poll.ts` — один опрос папки registry на все подписки (добавлен этим PR).
 - `src/main/layout/archive.ts` — auto-archive.
+- `src/main/index.ts` — `installAutoArchive`: stamps тика (добавлен этим PR).
 - `test/contract/claude-home-registry.test.ts`, `test/contract/claude-home-registry-missed-event.test.ts` — test-ы
   registry.
+- `test/contract/claude-home-registry-processes.test.ts`, `test/contract/claude-home-registry-watch-cost.test.ts` — git, `ps`,
+  опрос и stat registry (добавлены этим PR).
 - `test/contract/layout-archive.test.ts`, `test/contract/main-archive-wiring.test.ts` — test-ы auto-archive.
+- `test/contract/archive-ticks.test.ts` — какие Project-ы проходит тик (добавлен этим PR).
 - `test/perf/known/` — удалить файлы сценариев registry и auto-archive.
 - `docs/features/canvas.md` — раздел «Archive», если меняется описание тика.
 - `docs/features/app-shell.md` — описание чтения живых Session, если оно меняется.
+- `docs/features/transcripts-and-usage.md` — «Claude home», «How it works» (добавлен этим PR).
 - Read only: `src/main/claude-home/binding-signals.ts`, `src/main/usage/transcript-index/client.ts`,
   `test/contract/perf/heavy-user.ts`.
 

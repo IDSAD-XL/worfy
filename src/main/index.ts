@@ -47,7 +47,7 @@ import { appNoteLink } from './link/notes'
 import { appLinkService, onAppLinkStart, startAppLink, stopLinkOnQuit } from './link/service'
 import { installAppMenu } from './menu'
 import { workflowHub } from './ipc/workflow'
-import { archiveRegistry, archiveSettings, archiveTickMs, AutoArchiver, sessionBindings, startAppArchiver } from './layout/archive'
+import { archiveRegistry, archiveSettings, archiveStamps, archiveTickMs, AutoArchiver, sessionBindings, startAppArchiver } from './layout/archive'
 import { bindingStore } from './layout/bindings'
 import { layoutStore } from './layout/store'
 import { appWaitsSources, electronNotifyDeps, followAppLinkPauses, installGateQueueNotifications, installNotifications, installPrInboxNotifications } from './notify'
@@ -422,6 +422,14 @@ function installAutoArchive(): () => void {
     settings: () => archiveSettings(sessionArchiveOf(appSettingsStore().get())),
     batchId: randomUUID,
     worktreeFailures: () => registry.worktreeFailures(),
+    stamps: archiveStamps({
+      registry,
+      stored: (projectId) => bindingStore().get(projectId).bindings,
+      heldWorkflow: async (project) => {
+        const model = await workflowHub.model(project.path)
+        return model === null ? null : bindingWorkflowOf(model)
+      },
+    }),
   })
   const onLive: LiveSessionsListener = (projectRoot, live) => archiver.noteLive(projectRoot, live)
   liveSessionListeners.add(onLive)

@@ -21,6 +21,11 @@
 //   itself read it. A Project nobody opened since the start keeps its layout.json unread, as before
 //   the archive; its first run comes the moment main reads it (LayoutStore.onFirstRead), so a
 //   Project opened at start is archived at start.
+// - A tick runs only a Project whose run can end otherwise than its last one (worfy-perf ticket 11): its
+//   Layout or settings changed; a Session of its Nodes came to life or ended; its worktrees or transcript
+//   folders changed (archiveStamps); the Bindings or the workflow changed while a Binding decides; or one
+//   of its Nodes became due by age alone (nextDue) — and any Project at least every ARCHIVE_FULL_MS. A
+//   transcript that grew only makes its Node due later, so a run at the old time finds that out.
 // - The threshold comes from archiveSettings(), over the Setting of Settings → Canvas of this
 //   Machine (`sessionArchive`, worfy-canvas ticket 08, point 7), read at every run; 24 h by default
 //   (point 10, worfy-canvas ticket 10).
@@ -49,7 +54,8 @@ import type { ArchiveBatchEvent, ArchiveCandidate } from '../../shared/ipc/layou
 import { stillInBatch } from '../../shared/layout/derived'
 import { isArchived, type LayoutNode, type LayoutOp, type LayoutState } from '../../shared/layout/types'
 import type { SessionArchive, SessionArchiveAfter } from '../../shared/settings/app-settings'
-import { ClaudeHomeRegistry, listGitWorktrees, processState, type RegistryOptions } from '../claude-home/registry'
+import { ClaudeHomeRegistry, isProjectFolder, keptGitWorktrees, processState, type RegistryOptions } from '../claude-home/registry'
+import { worktreesStamp } from '../claude-home/worktree-lists'
 import { appNow } from '../clock'
 import { samePath } from '../harness/status-line'
 import { labelled } from '../perf/watchdog'
@@ -57,6 +63,9 @@ import type { LayoutStore } from './store'
 
 /** How often the archive runs after the run at start (ADR-0076, point 3). */
 export const ARCHIVE_TICK_MS = 10 * 60_000
+
+/** At most how long a tick passes a Project by: what its stamps do not tell is seen after this time. */
+export const ARCHIVE_FULL_MS = 60 * 60_000
 
 /** How long after its last record a Session of a done Ticket stays (ADR-0076, point 1). */
 export const TICKET_DONE_GRACE_MS = 60 * 60_000
@@ -220,6 +229,25 @@ export function bindingsNeeded(nodes: readonly LayoutNode[], live: readonly Live
     .map(({ sessionId }) => sessionId)
 }
 
+/**
+ * When the rule can next take a Node, or start a clock, by the passing of time alone: the earliest time one of the
+ * Nodes that stay crosses a threshold of archiveCandidates(). Infinity when none does, and under «Never». A Node the
+ * ticket-done rule could take now, with no Binding in `bindings` (the Bindings the run read), is due at once; one
+ * with a Binding waits for a change of it or of the workflow until the idle threshold.
+ */
+export function nextDue(nodes: readonly LayoutNode[], live: readonly LiveSessionLike[], history: readonly HistoryLike[], bindings: ReadonlyMap<string, unknown>, settings: ArchiveSettings): number {
+  const threshold = settings.idleMs
+  if (threshold === null) return Number.POSITIVE_INFINITY
+  return finishedSessions(nodes, live, history).reduce((earliest, { node, sessionId, lastAt }) => {
+    const since = lastAt ?? node.touchedAt ?? undefined
+    if (since === undefined) return Number.NEGATIVE_INFINITY // its clock is yet to be started
+    const untouched = node.touchedAt == null ? Number.NEGATIVE_INFINITY : node.touchedAt + threshold
+    const byIdle = Math.max(since + threshold + 1, untouched)
+    const byTicket = settings.ticketDone && !bindings.has(sessionId) ? Math.max(since + TICKET_DONE_GRACE_MS + 1, untouched) : byIdle
+    return Math.min(earliest, byIdle, byTicket)
+  }, Number.POSITIVE_INFINITY)
+}
+
 /** The archive's registry, with the count of failed worktree lists. */
 export type ArchiveRegistry = ClaudeHomeRegistry & {
   /** How many times listing a Project's git worktrees failed (an error or git's timeout) so far. */
@@ -235,7 +263,7 @@ export type ArchiveRegistry = ClaudeHomeRegistry & {
  */
 export function archiveRegistry(options: { home: string; processState?: typeof processState; listWorktrees?: RegistryOptions['listWorktrees'] }): ArchiveRegistry {
   const state = options.processState ?? processState
-  const list = options.listWorktrees ?? listGitWorktrees
+  const list = options.listWorktrees ?? keptGitWorktrees
   let failures = 0
   const registry = new ClaudeHomeRegistry({
     home: options.home,
@@ -256,6 +284,65 @@ export function archiveRegistry(options: { home: string; processState?: typeof p
 export interface ArchiveProject {
   id: string
   path: string
+}
+
+/** What a run of a Project reads outside its Layout, the settings and the clock, as it is now. */
+export interface ArchiveStamp {
+  /** Equal while the live Sessions of its Nodes, its worktrees and its transcript folders are as they were; null: cannot be told. */
+  sessions: string | null
+  /** Equal while the stored Bindings and the workflow are as they were; null: cannot be told, or not asked. */
+  bindings: string | null
+  /** The Sessions of its Nodes that are live. */
+  live: ReadonlySet<string>
+}
+
+/** The stamps of one tick: that of a Project whose Session Nodes name `sessionIds`; `bindings` only when they can decide. */
+export type StampOf = (project: ArchiveProject, sessionIds: ReadonlySet<string>, bindings: boolean) => Promise<ArchiveStamp>
+
+/** What archiveStamps() reads. */
+export interface ArchiveStampSources {
+  registry: Pick<ArchiveRegistry, 'liveAll' | 'transcriptFolders' | 'roots' | 'worktreeFailures'>
+  /** The Project's stored Bindings, held in memory (src/main/layout/bindings.ts). */
+  stored(projectId: string): readonly ManualBinding[]
+  /** The workflow of the Project as main holds it now; null when main does not watch it. Starts and reads nothing. */
+  heldWorkflow(project: ArchiveProject): Promise<BindingWorkflow | undefined | null>
+  /** worktreesStamp(); a test's. */
+  worktrees?: (root: string) => Promise<string | null>
+}
+
+/**
+ * The stamps a tick compares. Once per tick: the folder of live Sessions, with the state of their processes, and the
+ * times of the transcript folders. Per Project: the few files its worktrees follow from (worktreesStamp), what main
+ * holds in memory of its Bindings and workflow, and its Sessions among the live ones; no transcript is asked about.
+ * git runs only when the worktrees changed.
+ */
+export function archiveStamps({ registry, stored, heldWorkflow, worktrees = worktreesStamp }: ArchiveStampSources): () => Promise<StampOf> {
+  const known = new Map<string, { stamp: string; roots: string[] }>()
+  /** The Project's root and worktrees, listed again when `stamp` changed; null when git failed. */
+  const rootsOf = async (path: string, stamp: string): Promise<string[] | null> => {
+    const last = known.get(path)
+    if (last?.stamp === stamp) return last.roots
+    const failures = registry.worktreeFailures()
+    const roots = await registry.roots({ path, local: true })
+    if (registry.worktreeFailures() !== failures) return null
+    known.set(path, { stamp, roots })
+    return roots
+  }
+  return async () => {
+    const [live, folders] = await Promise.all([registry.liveAll(), registry.transcriptFolders()])
+    folders.sort((a, b) => (a.name < b.name ? -1 : 1))
+    return async (project, sessionIds, bindings) => {
+      const worktreeStamp = await worktrees(project.path)
+      const roots = worktreeStamp === null ? null : await rootsOf(project.path, worktreeStamp)
+      const own = live.filter(({ sessionId }) => sessionIds.has(sessionId))
+      const workflow = bindings ? await heldWorkflow(project) : null
+      return {
+        sessions: roots === null ? null : JSON.stringify([worktreeStamp, own.map(({ sessionId, cwd }) => [sessionId, cwd]), folders.filter(({ name }) => isProjectFolder(name, roots))]),
+        bindings: workflow === null ? null : JSON.stringify([stored(project.id), workflow]),
+        live: new Set(own.map(({ sessionId }) => sessionId)),
+      }
+    }
+  }
 }
 
 /** What the archive reads and writes; the app passes the real ones (src/main/index.ts), tests their own. */
@@ -283,6 +370,8 @@ export interface AutoArchiveDeps {
    * which it grows does not count a Session without a transcript time from its touchedAt.
    */
   worktreeFailures(): number
+  /** The stamps of one tick (archiveStamps); without them a tick runs every Project. */
+  stamps?: () => Promise<StampOf>
 }
 
 /** The Project's archived Session Nodes. */
@@ -299,12 +388,42 @@ interface RuleReads {
   worktreesListed: boolean
 }
 
+/** What a run of a Project found and left: the run of the next tick would end the same while it holds. */
+interface Walked {
+  /** When the run began. */
+  at: number
+  stamp: Pick<ArchiveStamp, 'sessions' | 'bindings'>
+  /** What the run read in memory, as a string: the Project's path, the settings, the Sessions worfy runs. */
+  held: string
+  /** The revision of the Layout the run left. */
+  revision: number
+  /** nextDue() on that Layout. */
+  due: number
+  /** A Binding the run read may decide once it or the workflow changes. */
+  bindings: boolean
+}
+
+/** What a run did. */
+interface Run {
+  archived: number
+  /** The rest of Walked; null when the run passed the Project by or could not read what it needs. */
+  left: Pick<Walked, 'revision' | 'due' | 'bindings'> | null
+}
+
+/** The Sessions the Project's Session Nodes name, archived ones included. */
+function namedSessions(nodes: readonly LayoutNode[]): Set<string> {
+  const ids = nodes.filter((node) => node.kind === SESSION_NODE_KIND).map(sessionOf)
+  return new Set(ids.filter((id) => id !== null))
+}
+
 /** Runs the archive of every Project of this Machine and brings resumed Sessions back. */
 export class AutoArchiver {
   /** The latest live Sessions main saw, by Project id: its own reads and the registry watchers'. */
   private readonly latestLive = new Map<string, readonly LiveSessionLike[]>()
   /** How many times each Project's live Sessions were seen: tells a read that a watcher reported while it went on. */
   private readonly seen = new Map<string, number>()
+  /** The last run of a tick of each Project, by Project id. */
+  private readonly walked = new Map<string, Walked>()
 
   private readonly now: () => number
 
@@ -312,15 +431,59 @@ export class AutoArchiver {
     this.now = deps.now ?? appNow
   }
 
-  /** Runs every Project of this Machine, one after another; a Project that fails is logged and the rest go on. */
+  /**
+   * A tick: runs every Project of this Machine whose run can end otherwise than its last one, one
+   * after another; a Project that fails is logged and the rest go on.
+   */
   async runAll(): Promise<void> {
-    for (const project of this.deps.projects()) {
+    // A Project whose Layout main first reads while the stamps are taken is run by that read (start).
+    const projects = this.deps.projects().filter((project) => this.deps.store.peek(project.id) !== undefined)
+    const stampOf = this.deps.stamps === undefined ? null : await this.deps.stamps().catch(this.untold)
+    for (const project of projects) {
       try {
-        await this.run(project)
+        await this.tick(project, stampOf)
       } catch (error) {
         console.error(`[archive] the archive of ${project.id} failed`, error)
       }
     }
+  }
+
+  /** One Project of a tick: run, unless its last run still holds. */
+  private async tick(project: ArchiveProject, stampOf: StampOf | null): Promise<void> {
+    const nodesNow = (): readonly LayoutNode[] => this.deps.store.peek(project.id)?.layout.nodes ?? []
+    if (stampOf === null) {
+      this.walked.delete(project.id)
+      await this.run(project)
+      return
+    }
+    // All of it before the run: what changes while the run reads is another stamp at the next tick.
+    const at = this.now()
+    const named = namedSessions(nodesNow())
+    const running = [...this.deps.running()].filter((id) => named.has(id)).sort()
+    const held = JSON.stringify([project.path, this.deps.settings(project.id), running])
+    const last = this.walked.get(project.id)
+    const stamp = (await stampOf(project, named, last?.bindings === true).catch(this.untold)) ?? { sessions: null, bindings: null, live: new Set() }
+    if (last !== undefined && this.holds(last, { at, held, stamp }, this.deps.store.peek(project.id)?.revision)) return
+    this.walked.delete(project.id)
+    const { left } = await this.walk(project)
+    // A Session the run took for live that the stamp does not know may end before the next tick and leave no trace there.
+    const now = namedSessions(nodesNow())
+    const known = this.liveOf(project.id).every(({ sessionId }) => !now.has(sessionId) || stamp.live.has(sessionId) || running.includes(sessionId))
+    if (left !== null && known) this.walked.set(project.id, { at, held, stamp: { sessions: stamp.sessions, bindings: stamp.bindings }, ...left })
+  }
+
+  /** Stamps that could not be taken: what they tell of is run. */
+  private readonly untold = (error: unknown): null => {
+    console.error('[archive] what changed since the last tick cannot be told', error)
+    return null
+  }
+
+  /** Whether a run now would end as `last` did: nothing it read changed, and no Node became due by age. */
+  private holds(last: Walked, now: Pick<Walked, 'at' | 'held' | 'stamp'>, revision: number | undefined): boolean {
+    if (now.at < last.at || now.at - last.at >= ARCHIVE_FULL_MS || this.now() >= last.due) return false
+    if (revision !== last.revision || now.held !== last.held) return false
+    if (now.stamp.sessions === null || now.stamp.sessions !== last.stamp.sessions) return false
+    return !last.bindings || (now.stamp.bindings !== null && now.stamp.bindings === last.stamp.bindings)
   }
 
   /**
@@ -333,17 +496,21 @@ export class AutoArchiver {
    * (sessionsWithoutClock), each with a `touch` without a screen. Returns how many Nodes it archived.
    */
   async run(project: ArchiveProject): Promise<number> {
+    return (await this.walk(project)).archived
+  }
+
+  private async walk(project: ArchiveProject): Promise<Run> {
     // A Layout nobody opened since the start stays unread, as before the archive: no layout.json
     // read, registry, git or ps for it. Reading every Layout at start would also run the fixes of
     // a first read (overlaps, src/main/layout/upgrade.ts) before any window asked for it.
     const held = this.deps.store.peek(project.id)
-    if (held === undefined) return 0
+    if (held === undefined) return { archived: 0, left: null }
     const settings = this.deps.settings(project.id)
     if (settings.idleMs === null) {
       // «Never» turns the archive off (ADR-0076, point 7): no registry, git or ps. Only Nodes
       // archived before still come back when their Session is resumed.
       if (archivedSessionNodes(held.layout.nodes).length > 0) await this.readLive(project)
-      return 0
+      return { archived: 0, left: this.left(project.id, [], new Map(), settings) }
     }
     const reads = await this.read(project, settings)
     // From here to the write nothing waits but the question to the Browsers' pages, after which the
@@ -366,7 +533,13 @@ export class AutoArchiver {
     // is read; redo as one operation if a Layout with hundreds of such Nodes makes that run slow.
     const clockless = reads.worktreesListed ? sessionsWithoutClock(this.deps.store.get(project.id).layout.nodes, this.liveOf(project.id), reads.history) : []
     for (const id of clockless) this.deps.store.apply(project.id, { op: 'touch', id }, null)
-    return found.length
+    return { archived: found.length, left: reads.worktreesListed ? this.left(project.id, reads.history, reads.bindings, settings) : null }
+  }
+
+  /** What a run leaves for the ticks after it, on the Layout as it is now. */
+  private left(projectId: string, history: readonly HistoryLike[], bindings: ReadonlyMap<string, unknown>, settings: ArchiveSettings): Run['left'] {
+    const { layout, revision } = this.deps.store.get(projectId)
+    return { revision, due: nextDue(layout.nodes, this.liveOf(projectId), history, bindings, settings), bindings: bindings.size > 0 }
   }
 
   /**

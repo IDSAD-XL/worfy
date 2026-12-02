@@ -4,7 +4,7 @@
 // once with WORFY_ARCHIVE_TICK_MS, the archiver «Archive finished sessions now» asks, and its stop on
 // `will-quit`. The archiver's own start is replaced: no run touches a Layout here
 // (test/contract/layout-archive.test.ts runs it).
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -150,6 +150,19 @@ describe('the automatic archive in src/main/index.ts', () => {
     expect(deps.settings('any')).toEqual({ idleMs: 6 * 3_600_000, ticketDone: false })
     appSettingsStore().set({ sessionArchive: { after: 'never' } })
     expect(deps.settings('any')).toEqual({ idleMs: null, ticketDone: false })
+  })
+
+  it('gives a tick its stamps: the transcript folders of the Project, and no workflow while main does not watch it', async () => {
+    const project = { id: 'stamped', path: join(resources, 'stamped') }
+    mkdirSync(project.path)
+    const stampOf = await seen.deps[0]!.stamps!()
+    const before = await stampOf(project, new Set(['a']), true)
+    expect(before).toEqual({ sessions: expect.any(String), bindings: null, live: new Set() })
+    expect((await (await seen.deps[0]!.stamps!())(project, new Set(['a']), true)).sessions).toBe(before.sessions)
+    const { claudeHome } = await import('../../src/main/storage/paths')
+    const { projectDirName } = await import('../../src/main/claude-home/registry')
+    mkdirSync(join(claudeHome(), 'projects', projectDirName(project.path)), { recursive: true })
+    expect((await (await seen.deps[0]!.stamps!())(project, new Set(['a']), true)).sessions).not.toBe(before.sessions)
   })
 
   it('stops on will-quit, and «Archive finished sessions now» then finds no archiver', async () => {

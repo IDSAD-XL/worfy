@@ -126,14 +126,23 @@ of one.
   most 16 files are read at once, and the result is cached in memory by size and modification time. A working directory is looked
   for in up to 32 MB or 1000 lines.
 - **Watching is debounced.** The folders are watched two levels deep, changes are reported after 150 ms, and the registry is also
-  polled every 250 ms. A new folder gets one more listing after 1 second, because a file written before the watch starts is
-  otherwise missed.
+  polled every 250 ms, by one timer for all windows and Projects. A new folder gets one more listing after 1 second, because a file
+  written before the watch starts is otherwise missed.
+- **A list starts few processes.** The worktrees of a Project are asked of git again when the files of its repository that name them
+  changed, and after 30 seconds at most. On macOS and Linux the start of a live Session's process is read with `ps` once in 30
+  seconds; that the process still runs is asked at every list, with no process started. A reused process id whose new owner has no
+  registry file of its own is noticed at the next list when a list saw the id free, and within 30 seconds otherwise.
+- **A list asks about few files.** The folders are listed every time, so a new and a removed transcript are in the next list. In a
+  watched folder a transcript is asked for its size and time when the watch reported a change of it, when it was written in the 2
+  seconds before the last ask, and after 30 seconds at most: that is how long a change whose file event was lost can stay out of the
+  list. Without a watch every transcript is asked each time.
 
 ### Implementation
 
 | What | Where |
 | ---- | ----- |
 | Live and past Sessions, watching, process checks | `src/main/claude-home/registry.ts` |
+| The kept lists of worktrees; the one poll of the registry folder | `src/main/claude-home/worktree-lists.ts`, `src/main/claude-home/registry-poll.ts` |
 | The user's model and effort | `src/main/claude-home/user-model.ts` |
 | The folder's path, `WORFY_CLAUDE_HOME` in tests | `src/main/storage/paths.ts` |
 | Handlers and subscriptions, one watcher per client and Project | `src/main/ipc/claude-home.ts` |
@@ -146,6 +155,7 @@ of one.
 also passes the live Sessions to `liveSessionListeners`, which is how `src/main/notify.ts` sees a Session go idle.
 
 **Main tests.** `test/contract/claude-home-registry.test.ts`, `test/contract/claude-home-registry-missed-event.test.ts`,
+`test/contract/claude-home-registry-processes.test.ts`, `test/contract/claude-home-registry-watch-cost.test.ts`,
 `test/contract/claude-home-isolation.test.ts`, `test/contract/claude-home-process-starts.test.ts`,
 `test/contract/claude-home-link-root.test.ts`, `test/contract/claude-home-search.test.ts`.
 
