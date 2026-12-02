@@ -6,7 +6,8 @@ Kind: pr · Epic: worfy-perf · Ticket: 09 · PR: - · Language: ru
 
 Renderer читал учёт лимитов после каждого turn-а, и вызов во время чтения начинал следующее сразу за ним. На каждом
 чтении main process разбирал transcript-ы живого Run-а, дважды слал его записи в worker и открывал transcript каждой
-Session ради сигналов Binding-ов. Budget test дал p99 229,1 ms и блок 231,7 ms при пределе 50 и 200 ms.
+Session ради сигналов Binding-ов. На heavy-user fixture с тремя Run-ами недели старый сервис с тем же worker-ом даёт p99 105,6 ms и
+блок 277,6 ms при пределе 50 и 200 ms; с одним живым Run-ом — 25,2 и 189,4 ms, то есть в пределе.
 
 - Требование: [Что происходит](../issues/09-учёт-лимитов-предел-чтений-и-хвосты-run-а-в-worker.md#что-происходит)
 
@@ -31,9 +32,9 @@ export async function refreshLimits(projectId: string): Promise<void> {
 - Требование: [Что строить, пункт 1](../issues/09-учёт-лимитов-предел-чтений-и-хвосты-run-а-в-worker.md#что-строить)
 - Риски и пробелы test-ов: время берётся из `performance.now()`; test-ы идут на test-часах. Учёт после turn-а виден до 20 s позже.
 
-## 3. Файл живого Run-а открывается, только когда изменился stamp
+## 3. Transcript живого Run-а открывается, только когда изменился stamp
 
-Code: `src/main/usage/run-reads.ts:102-117` · key lines: 108, 111, 113, 114
+Code: `src/main/usage/run-reads.ts:103-118` · key lines: 109, 112, 114, 115
 
 ```ts
   private tailOf(): typeof readNewLines {
@@ -58,14 +59,14 @@ Code: `src/main/usage/run-reads.ts:102-117` · key lines: 108, 111, 113, 114
   отвечает пустым куском и файл не открывает. Иначе читает от курсора.
 - Почему здесь: Ticket: worker держит курсоры файлов Run-а и дочитывает новые строки по событию файла. Файл `run-reads.ts` новый, он
   добавлен в «Где в коде» этим PR.
-- Без него: каждое чтение открывало бы все файлы живого Run-а, хотя ни один не менялся.
+- Без него: каждое чтение открывало бы все transcript-ы живого Run-а, хотя ни один не менялся.
 - Требование: [Что строить, пункт 2](../issues/09-учёт-лимитов-предел-чтений-и-хвосты-run-а-в-worker.md#что-строить)
-- Риски и пробелы test-ов: потерянное событие ловит только sweep индекса (до 15 минут). Файл, переписанный на месте с теми же size и mtime, не
+- Риски и пробелы test-ов: `.meta.json` Subagent-ов читаются при каждом чтении, мимо этой функции. Потерянное событие ловит только sweep индекса (до 15 минут). Файл, переписанный на месте с теми же size и mtime, не
   перечитывается. Настоящий recursive watch в этих test-ах не участвует: он подменён или выключен.
 
 ## 4. Курсоры, строки и разбор живут и уходят вместе
 
-Code: `src/main/usage/run-reads.ts:73-99` · key lines: 76, 80, 91, 96
+Code: `src/main/usage/run-reads.ts:74-100` · key lines: 77, 81, 92, 97
 
 ```ts
   private compute(source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
@@ -106,7 +107,7 @@ Code: `src/main/usage/run-reads.ts:73-99` · key lines: 76, 80, 91, 96
 
 ## 5. Вопрос называет Run, записи через поток не идут
 
-Code: `src/main/usage/ledger-view.ts:176-187` · key lines: 179, 183, 184
+Code: `src/main/usage/ledger-view.ts:180-191` · key lines: 183, 187, 188
 
 ```ts
 async function runsOf(question: Pick<LedgerQuestion, 'runs'>, transcripts: LedgerTranscripts): Promise<LedgerRun[]> {
@@ -128,12 +129,13 @@ async function runsOf(question: Pick<LedgerQuestion, 'runs'>, transcripts: Ledge
 - Почему здесь: Ticket, пункт 3 — одна копия записей на чтение; после #2482 их было две. Отступление записано в «Итог»: копий ноль.
 - Без него: записи всех Run-ов копировались бы в worker дважды за чтение (`ledgerSessions` и `ledgerView`).
 - Требование: [Что строить, пункт 3](../issues/09-учёт-лимитов-предел-чтений-и-хвосты-run-а-в-worker.md#что-строить)
-- Риски и пробелы test-ов: ответ держится по версии; у живого Run-а она новая на каждое чтение учёта. Ответы закончившихся Run-ов лежат в
+- Риски и пробелы test-ов: ответ держится по версии — растущему числу; у живого Run-а она новая на каждое чтение учёта, и более поздний ответ
+  служит более раннему вопросу. Идущий проход с более поздним чтением не делится. Ответы закончившихся Run-ов лежат в
   worker-е, пока он жив.
 
 ## 6. Transcript-ы для сигналов Binding-ов называет worker
 
-Code: `src/main/usage/ledger-view.ts:240-250` · key lines: 241, 245, 249
+Code: `src/main/usage/ledger-view.ts:244-254` · key lines: 245, 249, 253
 
 ```ts
 export async function ledgerSessions(question: LedgerQuestion, transcripts: LedgerTranscripts): Promise<LedgerSession[]> {
@@ -158,25 +160,27 @@ export async function ledgerSessions(question: LedgerQuestion, transcripts: Ledg
 
 ## 7. Budget test меряет путь приложения
 
-Code: `test/contract/main-thread-budget.test.ts:252-260` · key lines: 253, 254, 258
+Code: `test/contract/main-thread-budget.test.ts:264-274` · key lines: 265, 267, 271
 
 ```ts
-async function limits(): Promise<void> {
-  await liveRun()
+async function limits(earlier = 2): Promise<void> {
+  const { run } = await liveRun()
+  const over = await Promise.all(Array.from({ length: earlier }, (_, n) => writeRun(HEAVY_NOW - 2 * 86_400_000 - (n + 1) * 60_000, `e0e0e${n}`, HEAVY_NOW - 1000)))
   const index = new WorkerIndex(() => new Worker(indexWorker, { workerData: { home: user.claudeHome, folder: join(user.dataDir, 'usage-index') } satisfies IndexStart, name: 'worfy transcript index' }))
   try {
-    await limitsThrough(index.port)
+    await limitsThrough(index.port, run)
   } finally {
     await index.close()
+    for (const { file } of over) await rm(file, { force: true })
   }
 }
 ```
 
-- Что делает: сценарий пишет живой Run и читает учёт через настоящий worker индекса, собранный в test-е.
+- Что делает: сценарий пишет живой Run и два законченных и читает учёт через настоящий worker индекса, собранный в test-е.
 - Почему здесь: бриф Orchestrator-а: сценарий мерил путь без индекса, в main thread. Ticket, пункт 6 требует живой Run.
-- Без него: budget test показывал бы 229 ms пути, по которому приложение не ходит.
+- Без него: test мерил бы путь, по которому приложение не ходит (229 ms), а с одним живым Run-ом старый код был бы зелёным.
 - Требование: [Что строить, пункт 6](../issues/09-учёт-лимитов-предел-чтений-и-хвосты-run-а-в-worker.md#что-строить)
-- Риски и пробелы test-ов: меряется main thread; CPU worker-а измерен отдельно, числа в «Итог», test-ом они не держатся.
+- Риски и пробелы test-ов: законченные Run-ы перекрывают живой по времени — на настоящем Canvas это были бы другие Session. Меряется main thread; CPU worker-а измерен отдельно, числа в «Итог», test-ом они не держатся.
 
 ## 8. Что сознательно не меняли
 
@@ -187,18 +191,18 @@ async function limits(): Promise<void> {
 ## 9. Как проверено
 
 `test/contract/ledger-live-run.test.ts` сравнивает новый путь с копией старого, пока Run растёт, файл обрезан и заменён,
-Run кончился, worker умер. Восемь мутантов красные; два сначала выжили, для них добавлены test-ы. `pnpm test:perf` exit 0:
-limits 1,5 / 1,8 ms, под нагрузкой 4,4 / 9,6 ms. `pnpm lint`, `pnpm typecheck`, unit и contract test-ы модулей, gate fast —
+Run кончился, worker умер. 26 мутантов двух раундов красные; два сначала выжили, для них добавлены test-ы. Старый сервис в сценарии limits красный. `pnpm test:perf` exit 0:
+limits 1,6 / 2,6 ms. `pnpm lint`, `pnpm typecheck`, unit и contract test-ы модулей, gate fast —
 exit 0. Приложение и e2e локально не запускались.
 
 ## Проверить себя
 
 1. Worker умер посреди чтения живого Run-а. Почему следующее чтение не теряет и не удваивает строк?
    - Ответ: курсоры, строки и разбор лежат вместе в worker-е и умирают вместе; новый worker читает файлы с начала.
-   - Строки: `src/main/usage/run-reads.ts:73-99`
+   - Строки: `src/main/usage/run-reads.ts:74-100`
 2. Turn кончился через 5 s после конца чтения, потом ещё два turn-а. Сколько чтений и когда?
    - Ответ: одно, через 20 s после конца прошлого: первый вызов ставит таймер, остальные видят, что он уже стоит.
    - Строки: `src/renderer/canvas/badges/limits-share.ts:251-257`
 3. Почему записи живого Run-а не проходят через main ни разу?
    - Ответ: вопрос несёт только `source`, а `runsOf` берёт записи там, где считается учёт, — в worker-е.
-   - Строки: `src/main/usage/ledger-view.ts:176-187`
+   - Строки: `src/main/usage/ledger-view.ts:180-191`
