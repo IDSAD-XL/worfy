@@ -46,6 +46,9 @@ const AT_REST_MS = 10 * 60_000
 /** The safety tick of a Session at rest: a Canvas shows many of them, and each tick looks at every file of one. */
 export const REST_SAFETY_MS = 5 * 60_000
 
+/** A Session whose transcript so many searches did not find is at rest too: the event of the file it begins tells of it. */
+const EMPTY_SEARCHES = 3
+
 /** The transcript of one Session, for the source of its pushes. */
 export interface PushedTranscript {
   /**
@@ -61,6 +64,8 @@ export function pushedTranscript(find: (root: RegistryRoot) => Promise<string | 
   let known: string | null = null
   /** When it was last written, by its last look; null — there is none. */
   let writtenAt: number | null = null
+  /** The searches at a safety tick that found none, in a row. */
+  let empty = 0
   return {
     async path(root, fresh) {
       if (known !== null) writtenAt = await fileTime(known)
@@ -68,10 +73,12 @@ export function pushedTranscript(find: (root: RegistryRoot) => Promise<string | 
         known = await find(root)
         writtenAt = known === null ? null : await fileTime(known)
       }
+      if (writtenAt !== null) empty = 0
+      else if (fresh) empty += 1
       if (fresh && known !== null) refreshTranscript(known)
       return known
     },
-    safetyMs: () => (writtenAt !== null && Date.now() - writtenAt > AT_REST_MS ? REST_SAFETY_MS : SAFETY_MS),
+    safetyMs: () => ((writtenAt === null ? empty >= EMPTY_SEARCHES : Date.now() - writtenAt > AT_REST_MS) ? REST_SAFETY_MS : SAFETY_MS),
   }
 }
 

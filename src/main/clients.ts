@@ -20,6 +20,11 @@ export interface Client {
   send(channel: string, ...args: unknown[]): void
   isDestroyed(): boolean
   once(event: 'destroyed', listener: () => void): unknown
+  /**
+   * Of a client over a connection: sends as `send` does. False when it is too large for the connection, and nothing was
+   * sent; else `out` is called once it is out of this process, or never will be.
+   */
+  deliver?(channel: string, payload: unknown, out: () => void): boolean
 }
 
 /**

@@ -98,6 +98,7 @@ export function bindingsHandlers(
           path = await transcript.path(at, fresh)
           return signalsOf(at, sessionId, path)
         },
+        allowed: () => rootOf(projectRoot, caller),
         // The history of a Session of another Vendor is read from its process: never for nothing.
         pace: ({ found }) => ({ safetyMs: found && path === null ? Infinity : transcript.safetyMs() }),
       }

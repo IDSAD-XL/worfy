@@ -466,11 +466,14 @@ describe('the agents strip of a Product Session', () => {
       fireEvent.click(screen.getByTestId('product-agents-toggle'))
       const line = () => agentLines()[0]
       await vi.waitFor(() => expect(asked.filter((each) => each.channel === 'claudeHome.subagentTranscript')).toHaveLength(1))
+      // Its answer is in: a tick that found the read under way would skip this agent.
+      await settle()
       expect(line()).toBe('Critic — working')
       transcripts = { 'critic-1': criticWrote(review(2)) }
       await act(async () => {
         vi.advanceTimersByTime(5000)
       })
+      expect(readsOf('critic-1')).toHaveLength(2)
       await vi.waitFor(() => expect(line()).toBe('Critic — working · 2 objections'))
       // Closed, the list reads nothing more.
       fireEvent.click(screen.getByTestId('product-agents-close'))

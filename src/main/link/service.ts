@@ -849,7 +849,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     const peer = new LinkPeer({
       machineId: record.id,
       describe: () => `${record.id} (${this.store.get(record.id)?.name ?? record.name})`,
-      push: (channel, payload) => connection.send({ t: 'event', channel, payload }),
+      push: (channel, payload) => connection.event(channel, payload),
+      deliver: (channel, payload, out) => connection.deliver(channel, payload, out),
       local: () => this.localMachine(),
       ...(this.options.addClient === undefined ? {} : { addClient: this.options.addClient }),
       warn: this.warn,

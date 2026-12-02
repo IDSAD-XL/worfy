@@ -59,7 +59,7 @@ function subscriber(id: number | string = 1) {
   return { client, sent, send: (update: PushUpdate<unknown>): void => void sent.push({ at: Date.now(), update }) }
 }
 
-const values = (sub: ReturnType<typeof subscriber>): unknown[] => sub.sent.map(({ update }) => (update.result.ok ? update.result.value : `error: ${update.result.error}`))
+const values = (sub: Pick<ReturnType<typeof subscriber>, 'sent'>): unknown[] => sub.sent.map(({ update }) => (update.result.ok ? update.result.value : `error: ${update.result.error}`))
 const gapsOf = (sub: ReturnType<typeof subscriber>): number[] => sub.sent.slice(1).map((each, i) => each.at - sub.sent[i]!.at)
 
 describe('merging', () => {
@@ -478,11 +478,201 @@ describe('clients', () => {
     expect(closed).toHaveBeenCalledOnce()
   })
 
-  it('keeps nothing for a client already destroyed', async () => {
-    const source = sourceOf(0)
+  it('keeps nothing for a client already destroyed, and tells the source there is none', async () => {
+    const closed = vi.fn()
+    const source = sourceOf(0, { closed })
     const a = subscriber()
     a.client.destroy()
     expect((await push.open(a.client, 'k', source, a.send)).result).toEqual({ ok: true, value: 0 })
     expect(push.size).toBe(0)
+    expect(closed).toHaveBeenCalledOnce()
+  })
+
+  it('asks a source that is guarded whether a late client may have the ready answer; a refusal is the answer of every client of the key', async () => {
+    let refused: string | null = null
+    const allowed = vi.fn(async () => {
+      if (refused !== null) throw new Error(refused)
+    })
+    const source = sourceOf(0, { allowed })
+    const a = subscriber('link:mac/1')
+    const b = subscriber('link:mac/2')
+    const c = subscriber('link:mac/3')
+    await push.open(a.client, 'k', source, a.send)
+    // Its own read checks: the first client asks for nothing more.
+    expect(allowed).not.toHaveBeenCalled()
+    expect((await push.open(b.client, 'k', source, b.send)).result).toEqual({ ok: true, value: 0 })
+    expect(allowed).toHaveBeenCalledOnce()
+    refused = 'outside the Projects'
+    const reads = source.reads.length
+    const late = await push.open(c.client, 'k', source, c.send)
+    expect(late.result).toEqual({ ok: false, error: 'outside the Projects' })
+    expect(source.reads).toHaveLength(reads)
+    expect([values(a), values(b), values(c)]).toEqual([['error: outside the Projects'], ['error: outside the Projects'], []])
+    // Allowed again: the same answer as before the refusal is sent, as it follows one.
+    refused = null
+    await vi.advanceTimersByTimeAsync(RETRY_MS)
+    expect([values(a).at(-1), values(c)]).toEqual([0, [0]])
+  })
+})
+
+/** A client over a connection: an update is out of the process when the test says so. */
+function connected(id: string) {
+  const sub = subscriber(id)
+  const outs: (() => void)[] = []
+  const client = Object.assign(sub.client, { deliver: () => true })
+  /** Whether an update of `value` fits the connection. */
+  let fits: (value: unknown) => boolean = () => true
+  const send = (update: PushUpdate<unknown>, out: () => void): boolean => {
+    if (update.result.ok && !fits(update.result.value)) return false
+    sub.send(update)
+    outs.push(out)
+    return true
+  }
+  return { ...sub, client, send, outs, out: () => outs.shift()?.(), limit: (to: (value: unknown) => boolean) => void (fits = to) }
+}
+
+describe('a client over a connection', () => {
+  const change = async (source: TestSource<number>, value: number): Promise<void> => {
+    source.value = value
+    push.touch(source.topics[0]!)
+    await vi.advanceTimersByTimeAsync(2_000)
+  }
+
+  it('gets no update while the last one has not gone out, and then the latest one only; a window is sent each as it comes', async () => {
+    const source = sourceOf(0)
+    const slow = connected('link:mac/1')
+    const window = subscriber()
+    await push.open(slow.client, 'k', source, slow.send)
+    await push.open(window.client, 'k', source, window.send)
+    for (let i = 1; i <= 6; i++) await change(source, i)
+    expect(values(slow)).toEqual([1])
+    expect(values(window)).toEqual([1, 2, 3, 4, 5, 6])
+    slow.out()
+    expect(values(slow)).toEqual([1, 6])
+    // Nothing new when that one went out too.
+    slow.out()
+    expect(slow.outs).toEqual([])
+    await change(source, 7)
+    expect(values(slow)).toEqual([1, 6, 7])
+  })
+
+  it('has one update under way, whatever the key; the keys that waited go in turn, each with its latest', async () => {
+    const one = sourceOf(0)
+    const two = sourceOf(0, { topics: ['two'] })
+    const three = sourceOf(0, { topics: ['three'] })
+    const slow = connected('link:mac/1')
+    await push.open(slow.client, 'one', one, slow.send)
+    await push.open(slow.client, 'two', two, slow.send)
+    await push.open(slow.client, 'three', three, slow.send)
+    await change(one, 1)
+    await change(two, 2)
+    await change(three, 3)
+    expect(values(slow)).toEqual([1])
+    slow.out()
+    slow.out()
+    slow.out()
+    expect(values(slow)).toEqual([1, 2, 3])
+    expect(slow.outs).toEqual([])
+  })
+
+  it('a key all of whose clients wait is not read meanwhile, and is once they do not', async () => {
+    const source = sourceOf(0)
+    const slow = connected('link:mac/1')
+    await push.open(slow.client, 'k', source, slow.send)
+    await change(source, 1)
+    await change(source, 2)
+    const reads = source.reads.length
+    for (let i = 3; i <= 10; i++) await change(source, i)
+    await vi.advanceTimersByTimeAsync(SAFETY_MS)
+    expect(source.reads).toHaveLength(reads)
+    slow.out()
+    await vi.advanceTimersByTimeAsync(GAP_MS)
+    slow.out()
+    expect(values(slow).at(-1)).toBe(10)
+  })
+
+  it('another connection of the key is not held up by it; one that is gone or let go leaves nothing waiting', async () => {
+    const source = sourceOf(0)
+    const slow = connected('link:mac/1')
+    const fast = connected('link:pc/1')
+    await push.open(slow.client, 'k', source, slow.send)
+    await push.open(fast.client, 'k', source, fast.send)
+    await change(source, 1)
+    fast.out()
+    await change(source, 2)
+    expect([values(slow), values(fast)]).toEqual([[1], [1, 2]])
+    push.close('link:mac/1', 'k')
+    slow.out()
+    expect(values(slow)).toEqual([1])
+    fast.client.destroy()
+    fast.out()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(values(fast)).toEqual([1, 2])
+    expect(push.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('let go of while an update of it waited, and opened again: the next change is sent', async () => {
+    const source = sourceOf(0)
+    const slow = connected('link:mac/1')
+    await push.open(slow.client, 'k', source, slow.send)
+    await change(source, 1)
+    await change(source, 2)
+    push.close('link:mac/1', 'k')
+    expect((await push.open(slow.client, 'k', source, slow.send)).result).toEqual({ ok: true, value: 2 })
+    slow.out()
+    expect(values(slow)).toEqual([1])
+    await change(source, 3)
+    expect(values(slow)).toEqual([1, 3])
+  })
+
+  it('opened again while an update of it waits, it is answered with the latest and sent nothing twice', async () => {
+    const source = sourceOf(0)
+    const slow = connected('link:mac/1')
+    await push.open(slow.client, 'k', source, slow.send)
+    await change(source, 1)
+    await change(source, 2)
+    expect((await push.open(slow.client, 'k', source, slow.send)).result).toEqual({ ok: true, value: 2 })
+    slow.out()
+    expect(values(slow)).toEqual([1])
+  })
+
+  it('an update too large for it is the failure of that key, said and logged once; the other keys and the next that fits go on', async () => {
+    const big = sourceOf(0)
+    const other = sourceOf(0, { topics: ['other'] })
+    const linked = connected('link:mac/1')
+    const window = subscriber()
+    linked.limit((value) => (value as number) < 100)
+    await push.open(linked.client, 'big', big, linked.send)
+    await push.open(window.client, 'big', big, window.send)
+    await push.open(linked.client, 'other', other, linked.send)
+    await change(big, 100)
+    linked.out()
+    for (const value of [101, 102]) await change(big, value)
+    expect(values(linked)).toEqual([expect.stringContaining('too large')])
+    expect(values(window)).toEqual([100, 101, 102])
+    expect(console.error).toHaveBeenCalledOnce()
+    await change(other, 1)
+    linked.out()
+    await change(big, 5)
+    linked.out()
+    expect(values(linked).slice(1)).toEqual([1, 5])
+    await change(big, 103)
+    expect(values(linked).at(-1)).toContain('too large')
+    expect(console.error).toHaveBeenCalledTimes(2)
+  })
+
+  it('a send that throws does not hold up the next one', async () => {
+    const source = sourceOf(0)
+    const linked = connected('link:mac/1')
+    let throws = true
+    await push.open(linked.client, 'k', source, (update, out) => {
+      if (throws) throw new Error('gone')
+      return linked.send(update, out)
+    })
+    await change(source, 1)
+    throws = false
+    await change(source, 2)
+    expect(values(linked)).toEqual([2])
   })
 })

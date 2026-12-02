@@ -95,13 +95,15 @@ vi.mock('../../src/main/link/remote-calls', async (importOriginal) => ({
 }))
 
 const { addClient } = await import('../../src/main/broadcast')
+const { bindingsHandlers } = await import('../../src/main/ipc/bindings')
+const { checksHandlers } = await import('../../src/main/ipc/checks')
 const { claudeHomeHandlers, ClaudeHomeSubscriptions } = await import('../../src/main/ipc/claude-home')
 const { registerIpc } = await import('../../src/main/ipc/index')
 const { pipelineHandlers } = await import('../../src/main/ipc/pipeline')
 const { workflowHandlers } = await import('../../src/main/ipc/workflow')
 const { RemoteCalls } = await import('../../src/main/link/remote-calls')
 const { appPush } = await import('../../src/main/push/scheduler')
-const { LIVE_TOPIC } = await import('../../src/main/push/transcripts')
+const { CHECKS_TOPIC, LIVE_TOPIC, transcriptTopics } = await import('../../src/main/push/transcripts')
 
 /** B's Project. */
 const PROJECT = join(env.scratch, 'project')
@@ -132,6 +134,22 @@ const registry = {
   live: async () => live.sessions,
 } as unknown as ClaudeHomeRegistry
 const claudeHomeSubscriptions = new ClaudeHomeSubscriptions(registry, new Set())
+/** What B's stand-in readers answer, by a number: a Session's branch, a Subagent of it, a PR. */
+const counted = { now: 0 }
+const codexTree = {
+  tree: async (_root: string, sessionId: string) => sessionId !== 's-counted' ? null : [{ id: `t-${counted.now}`, agentId: null, toolUseId: null, parentAgentId: null, name: 't', subagentType: null, model: null, description: null, status: 'done' as const, background: false, startedAt: null, durationMs: null, summary: null, verdict: null, depth: 1, transcript: false, children: [] }],
+}
+const codexSignals = { session: async () => ({ claim: null, cwd: null, gitBranch: `b-${counted.now}`, skill: null, task: null }) }
+const checksModule = checksHandlers(
+  {
+    gate: { read: async () => [] } as never,
+    prs: { read: async () => ({ pulls: [], gh: { available: true, error: null, intervalMs: 60_000 + counted.now } }) } as never,
+    worktrees: async () => [],
+    insideTemp: () => false,
+  },
+  projects,
+  { layout: async () => ({ mode: 'full', repos: [] }) as never, model: async () => null },
+)
 
 interface Subscriber {
   readonly id: number | string
@@ -179,7 +197,9 @@ const asLoader =
     module
 const modules: Record<string, ModuleLoader> = {
   './link.ts': () => import('../../src/main/ipc/link').then((module) => module.default),
-  './claude-home.ts': asLoader(claudeHomeHandlers(registry, claudeHomeSubscriptions, undefined, projects)),
+  './claude-home.ts': asLoader(claudeHomeHandlers(registry, claudeHomeSubscriptions, undefined, projects, undefined, undefined, undefined, codexTree as never)),
+  './bindings.ts': asLoader(bindingsHandlers(() => ({}) as never, () => registry, undefined, projects, () => [codexSignals as never])),
+  './checks.ts': asLoader(checksModule),
   './workflow.ts': asLoader(workflowHandlers({ hub: workflow.hub as never, projects })),
   './pipeline.ts': asLoader(pipelineHandlers({ hub: pipeline.hub as never, projects })),
   './docs.ts': () => import('../../src/main/ipc/docs').then((module) => module.default),
@@ -384,6 +404,64 @@ describe('two windows of A on one Project of B', () => {
     second.emit('did-navigate')
     await until(() => appPush.size === before)
     expect(appPush.size).toBe(before)
+  })
+
+  it.each([
+    { open: 'claudeHome.watchLive', close: 'claudeHome.unwatchLive', event: 'claudeHome.livePushed', topic: LIVE_TOPIC, input: { projectRoot: PROJECT } },
+    { open: 'claudeHome.watchSubagents', close: 'claudeHome.unwatchSubagents', event: 'claudeHome.subagentsPushed', topic: transcriptTopics('s-counted')[1]!, input: { projectRoot: PROJECT, sessionId: 's-counted' } },
+    { open: 'bindings.watchSignals', close: 'bindings.unwatchSignals', event: 'bindings.signalsPushed', topic: transcriptTopics('s-counted')[1]!, input: { projectRoot: PROJECT, sessionId: 's-counted' } },
+    { open: 'checks.watch', close: 'checks.unwatch', event: 'checks.pushed', topic: CHECKS_TOPIC, input: { root: PROJECT, branches: [] } },
+  ])('$open: one window closes, the other still gets the push; the last close ends it on B', async ({ open, close, event, topic, input }) => {
+    const before = appPush.size
+    const fire = () => {
+      counted.now += 1
+      live.sessions = [{ pid: process.pid, sessionId: `n-${counted.now}`, cwd: PROJECT, status: 'idle' }]
+      appPush.touch(topic)
+    }
+    expect(await windowCall(first, open, input)).toMatchObject({ ok: true, value: { result: { ok: true } } })
+    expect(await windowCall(second, open, input)).toMatchObject({ ok: true, value: { result: { ok: true } } })
+    expect(appPush.size).toBe(before + 1)
+    await bothHear(event, fire, 1)
+    expect(await windowCall(first, close, input)).toEqual({ ok: true, value: { closed: true } })
+    await settle()
+    expect(appPush.size).toBe(before + 1)
+    await bothHear(event, fire, 2)
+    // A window that let go already lets nobody else go.
+    expect(await windowCall(first, close, input)).toEqual({ ok: true, value: { closed: false } })
+    expect(appPush.size).toBe(before + 1)
+    expect(await windowCall(second, close, input)).toEqual({ ok: true, value: { closed: true } })
+    await until(() => appPush.size === before)
+    expect(appPush.size).toBe(before)
+  })
+
+  it('a subscription B refuses is not counted, and nothing is closed on B for it', async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const calls = vi.spyOn(RemoteCalls.prototype, 'call')
+    const closes = () => calls.mock.calls.filter(([, channel]) => channel === 'claudeHome.unwatchLive').length
+    const input = { projectRoot: PROJECT }
+    b.service.settings.set({ projectsAccess: false })
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toMatchObject({ ok: false, error: expect.stringContaining('access is off') })
+    b.service.settings.set({ projectsAccess: true, machines: { [a.service.machine.id]: 'read' } })
+    // An older worfy there has no such channel.
+    calls.mockResolvedValueOnce({ ok: false, error: 'claudeHome.watchLive: not open to Linked machines' })
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toMatchObject({ ok: false })
+    first.emit('destroyed')
+    await settle()
+    expect(closes()).toBe(0)
+    expect(warned.mock.calls.filter(([message]) => String(message).startsWith('[linked]'))).toEqual([])
+
+    // One that is counted stays, also when a second open of it is refused; a call with no answer may have subscribed.
+    expect(await windowCall(second, 'claudeHome.watchLive', input)).toMatchObject({ ok: true })
+    calls.mockResolvedValueOnce({ ok: false, error: 'claudeHome.watchLive: not open to Linked machines' })
+    expect(await windowCall(second, 'claudeHome.watchLive', input)).toMatchObject({ ok: false })
+    calls.mockResolvedValueOnce({ ok: false, error: 'claudeHome.watchSubagents: the Linked machine did not answer in time' })
+    expect(await windowCall(second, 'claudeHome.watchSubagents', { ...input, sessionId: 's-1' })).toMatchObject({ ok: false })
+    second.emit('destroyed')
+    await settle()
+    expect(closes()).toBe(1)
+    expect(calls.mock.calls.filter(([, channel]) => channel === 'claudeHome.unwatchSubagents')).toHaveLength(1)
+    calls.mockRestore()
+    warned.mockRestore()
   })
 
   it('a push with several fields: each Session is a subscription of its own', async () => {

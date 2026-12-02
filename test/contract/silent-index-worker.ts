@@ -1,0 +1,8 @@
+// The worker thread of the transcript index whose watch runs and tells of nothing (src/main/usage/transcript-index/worker.ts
+// has the real one): what a test of a lost event needs.
+import { parentPort, workerData } from 'node:worker_threads'
+import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
+import { serve } from '../../src/main/usage/transcript-index/protocol'
+
+if (parentPort === null) throw new Error('The transcript index runs in a worker thread')
+serve(parentPort, new TranscriptIndex({ home: (workerData as { home: string }).home, watch: () => ({ close: () => undefined }) }))

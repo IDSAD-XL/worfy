@@ -115,8 +115,7 @@ const pushed = pushedChannel(
   { watch: 'claudeHome.watchSubagents', unwatch: 'claudeHome.unwatchSubagents', pushed: 'claudeHome.subagentsPushed', ask: 'claudeHome.subagents' },
   ({ projectRoot, sessionId }) => keyOf(projectRoot, sessionId),
   ({ projectRoot, sessionId }, result, changed) => {
-    if (!result.ok) console.error(`claudeHome.subagents ${sessionId} failed:`, result.error)
-    else if (changed) setFiles(keyOf(projectRoot, sessionId), result.value)
+    if (result.ok && changed) setFiles(keyOf(projectRoot, sessionId), result.value)
   },
   { polled: ({ projectRoot, sessionId }) => runs(projectRoot, sessionId) },
 )

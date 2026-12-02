@@ -103,22 +103,20 @@ export async function removeManualBinding(projectId: string, agent: BindingAgent
 
 /** Readers of each `<root>\0<sessionId>`. */
 const readers = new Map<string, number>()
-/** The live Sessions of each root: only their signals are polled on a Machine that does not push them. */
-const liveOf = new Map<string, ReadonlySet<string>>()
+/** How many hooks name each `<root>\0<sessionId>` as live: only those are polled on a Machine that does not push them. */
+const liveUsers = new Map<string, number>()
 /** How many answers each key had by its subscription: a plain read that one of them overtook is older. */
 const answers = new Map<string, number>()
 const pushed = pushedChannel(
   { watch: 'bindings.watchSignals', unwatch: 'bindings.unwatchSignals', pushed: 'bindings.signalsPushed', ask: 'bindings.signals' },
   ({ projectRoot, sessionId }) => signalsKey(projectRoot, sessionId),
   ({ projectRoot, sessionId }, result, changed) => {
+    if (!result.ok) return
     const key = signalsKey(projectRoot, sessionId)
-    if (!result.ok) console.error(`bindings.signals ${sessionId} failed:`, result.error)
-    else {
-      answers.set(key, (answers.get(key) ?? 0) + 1)
-      if (changed) setSignals(key, result.value)
-    }
+    answers.set(key, (answers.get(key) ?? 0) + 1)
+    if (changed) setSignals(key, result.value)
   },
-  { polled: ({ projectRoot, sessionId }) => liveOf.get(projectRoot)?.has(sessionId) ?? false },
+  { polled: ({ projectRoot, sessionId }) => liveUsers.has(signalsKey(projectRoot, sessionId)) },
 )
 const inFlight = new Map<string, Promise<void>>()
 const again = new Set<string>()
@@ -192,7 +190,16 @@ export function useSessionSignals(root: string | undefined, sessionIds: readonly
   const ids = sessionIds.join('\n')
   const live = liveIds.join('\n')
   useEffect(() => {
-    if (root !== undefined) liveOf.set(root, new Set(live === '' ? [] : live.split('\n')))
+    if (root === undefined || live === '') return
+    const keys = live.split('\n').map((sessionId) => signalsKey(root, sessionId))
+    for (const key of keys) liveUsers.set(key, (liveUsers.get(key) ?? 0) + 1)
+    return () => {
+      for (const key of keys) {
+        const count = (liveUsers.get(key) ?? 1) - 1
+        if (count > 0) liveUsers.set(key, count)
+        else liveUsers.delete(key)
+      }
+    }
   }, [root, live])
   useEffect(() => {
     if (root === undefined || ids === '') return

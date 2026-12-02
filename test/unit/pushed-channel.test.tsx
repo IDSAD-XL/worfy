@@ -234,10 +234,81 @@ describe('a key main does not push', () => {
     await vi.advanceTimersByTimeAsync(push.UNPUSHED_MS)
     expect(got).toHaveLength(2)
     answers[LINKS.watch] = () => ({ ok: true, value: update(1, live(1)) })
-    await vi.advanceTimersByTimeAsync(push.UNPUSHED_MS)
+    await vi.advanceTimersByTimeAsync(push.UNPUSHED_MS * 2)
     expect(got.at(-1)).toBe('/repo 1')
     expect(vi.getTimerCount()).toBe(0)
     expect(times(LINKS.ask)).toBe(0)
+  })
+
+  it('a key main pushes is not asked for by the timer of another one, nor one of an older Machine as a failure', async () => {
+    answers[LINKS.watch] = ({ projectRoot }) => (projectRoot === ROOT ? { ok: true, value: update(1, live(1)) } : NOT_OPEN)
+    answers[LINKS.ask] = () => ({ ok: true, value: live(2) })
+    const links = channel({ askFirst: false })
+    links.open({ projectRoot: ROOT })
+    links.open({ projectRoot: '/old' })
+    await settle()
+    expect(got).toEqual(['/repo 1'])
+    await vi.advanceTimersByTimeAsync(push.UNPUSHED_MS * 3)
+    expect([times(LINKS.watch), times(LINKS.ask), times(LINKS.ask, '/old')]).toEqual([1, 0, 3])
+    expect(got).toEqual(['/repo 1', '/old 2', '=/old 2', '=/old 2'])
+  })
+
+  it('a plain answer that comes once the key is closed, or opened anew, is nothing to it', async () => {
+    answers[LINKS.watch] = () => NOT_OPEN
+    const waiting: ((answer: Answer) => void)[] = []
+    answers[LINKS.ask] = () => new Promise((resolve) => waiting.push(resolve))
+    const links = channel()
+    links.open({ projectRoot: ROOT })
+    await settle()
+    links.close({ projectRoot: ROOT })
+    links.open({ projectRoot: ROOT })
+    await settle()
+    expect(waiting).toHaveLength(2)
+    waiting[0]!({ ok: true, value: live(1) })
+    await settle()
+    expect(got).toEqual([])
+    links.close({ projectRoot: ROOT })
+    waiting[1]!({ ok: true, value: live(2) })
+    await settle()
+    expect(got).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keys that fail are asked for more and more rarely, each on its own, and the reason is logged once for all of them', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let works = false
+    const unreachable = { ok: false as const, error: 'claudeHome.watchLive: Mini is not connected' }
+    answers[LINKS.watch] = ({ projectRoot }) => (works || projectRoot === '/fine' ? { ok: true, value: update(1, live(1)) } : unreachable)
+    const links = channel()
+    const roots = Array.from({ length: 20 }, (_, i) => `/p${i}`)
+    for (const projectRoot of [...roots, '/fine']) links.open({ projectRoot })
+    await settle()
+    const at: number[] = []
+    for (let tick = 1; tick <= 40; tick++) {
+      const before = times(LINKS.watch, '/p7')
+      await vi.advanceTimersByTimeAsync(push.UNPUSHED_MS)
+      if (times(LINKS.watch, '/p7') > before) at.push(tick)
+    }
+    // After 5 s, 10 s, 20 s, 40 s, and then every minute.
+    expect(at).toEqual([1, 3, 7, 15, 27, 39])
+    expect(times(LINKS.watch, '/fine')).toBe(1)
+    expect(logged).toHaveBeenCalledOnce()
+    // Its user heard of a change: asked at once.
+    const before = times(LINKS.watch, '/p7')
+    links.changed({ projectRoot: '/p7' })
+    await settle()
+    expect(times(LINKS.watch, '/p7')).toBe(before + 1)
+    works = true
+    await vi.advanceTimersByTimeAsync(push.UNPUSHED_MS * 24)
+    expect(vi.getTimerCount()).toBe(0)
+    // The next failure is said again, and starts from 5 s again.
+    works = false
+    links.open({ projectRoot: '/late' })
+    await settle()
+    expect(logged).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(push.UNPUSHED_MS)
+    expect(times(LINKS.watch, '/late')).toBe(2)
+    logged.mockRestore()
   })
 
   it('a window that cannot hear events asks by the plain call', async () => {

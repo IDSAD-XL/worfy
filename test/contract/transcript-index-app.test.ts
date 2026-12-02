@@ -10,7 +10,7 @@ import { onTranscriptChange, refreshTranscript, type TranscriptChange } from '..
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 import { copyClaudeHome, projectDir } from './claude-home-fixture'
-import { bundleIndexWorker } from './index-worker-bundle'
+import { bundleIndexWorker, SILENT_INDEX_WORKER } from './index-worker-bundle'
 
 const bundle = vi.hoisted(() => ({ file: '', workers: [] as { terminate(): Promise<number> }[] }))
 vi.mock('../../src/main/usage/transcript-index/worker?modulePath', () => ({
@@ -86,6 +86,29 @@ describe("the app's transcript index", () => {
     expect(bundle.workers).toHaveLength(2)
     await tellsOfSession()
   }, ms(60_000))
+
+  it('a change whose event was lost is in the answer after a refresh, and not before it', async () => {
+    // The worker of a build whose watch runs and tells of nothing.
+    const quiet = join(base, 'quiet')
+    await mkdir(quiet)
+    const own = bundle.file
+    ;({ file: bundle.file } = await bundleIndexWorker(quiet, SILENT_INDEX_WORKER))
+    vi.resetModules()
+    try {
+      const { appTranscriptIndex } = await import('../../src/main/usage/transcript-index/app-index')
+      const changes = await import('../../src/main/usage/transcript-index/changes')
+      const index = appTranscriptIndex()
+      const answer = async () => (await index.subagents(transcript, null)).answer?.files.find(({ agentId }) => agentId === IMPL)?.finalText
+      const before = await answer()
+      await appendFile(implementer, line('Nobody told of this.'))
+      expect(await answer()).toBe(before)
+      changes.refreshTranscript(transcript)
+      expect(await answer()).toBe('Nobody told of this.')
+    } finally {
+      bundle.file = own
+      vi.resetModules()
+    }
+  })
 
   it('a refresh has no answer and does not hold the questions after it', async () => {
     const { appTranscriptIndex } = await import('../../src/main/usage/transcript-index/app-index')

@@ -34,6 +34,8 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
   /** Pongs so far: checkNow waits for one more, apart from the heartbeat's own `alive`. */
   private pongs = 0
   private closed = false
+  /** The channels of the events that did not fit, each told of once. */
+  private readonly tooLarge = new Set<string>()
   private readonly warn: (message: string) => void
 
   constructor(
@@ -95,6 +97,40 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
   send(frame: Frame): void {
     if (!this.isOpen) return
     this.ws.send(JSON.stringify(frame))
+  }
+
+  /**
+   * Sends an IPC event. One over LINK_MAX_PAYLOAD bytes is not sent: the receiver would close the connection (code 1009),
+   * and every call on it.
+   */
+  event(channel: string, payload: unknown): void {
+    const bytes = this.sendEvent(channel, payload)
+    if (bytes <= LINK_MAX_PAYLOAD || this.tooLarge.has(channel)) return
+    this.tooLarge.add(channel)
+    this.warn(`[link] the event ${channel} is ${bytes} bytes, more than the ${LINK_MAX_PAYLOAD} a link connection carries; Machine ${this.machineId} does not get it`)
+  }
+
+  /**
+   * Sends an IPC event: false when it is over LINK_MAX_PAYLOAD bytes, and it was not sent; else `out` is called once the
+   * socket has written it, with all that was sent before it, or the connection is closed.
+   */
+  deliver(channel: string, payload: unknown, out: () => void): boolean {
+    return this.sendEvent(channel, payload, out) <= LINK_MAX_PAYLOAD
+  }
+
+  /** The size of the event, in bytes. */
+  private sendEvent(channel: string, payload: unknown, out?: () => void): number {
+    if (!this.isOpen) {
+      out?.()
+      return 0
+    }
+    const text = JSON.stringify({ t: 'event', channel, payload } satisfies Frame)
+    // The receiver counts the UTF-8 bytes of a text message, not its UTF-16 length.
+    const bytes = Buffer.byteLength(text)
+    if (bytes > LINK_MAX_PAYLOAD) return bytes
+    if (out === undefined) this.ws.send(text)
+    else this.ws.send(text, () => out())
+    return bytes
   }
 
   /**

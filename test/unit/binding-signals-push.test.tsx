@@ -13,6 +13,7 @@ const moved = (sessionId: string): SessionBindingSignals => signalsOf(`${session
 
 let asked: { channel: string; sessionId: string }[]
 let pushes: boolean
+let fails: boolean
 let version: number
 let plain: SessionBindingSignals | undefined
 let pushed: ((payload: unknown) => void) | undefined
@@ -20,14 +21,16 @@ let changed: ((payload: unknown) => void) | undefined
 
 beforeEach(() => {
   vi.resetModules()
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
   asked = []
   pushes = true
+  fails = false
   version = 0
   plain = undefined
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, { sessionId }: { sessionId: string }) => {
       asked.push({ channel, sessionId })
+      if (fails) return Promise.resolve({ ok: false, error: `${channel}: Mini is not connected` })
       if (channel === 'bindings.watchSignals') return Promise.resolve(pushes ? { ok: true, value: { version: (version += 1), result: { ok: true, value: signalsOf(sessionId) } } } : { ok: false, error: `${channel}: not open to Linked machines` })
       if (channel === 'bindings.signals') return Promise.resolve({ ok: true, value: plain ?? signalsOf(sessionId) })
       return Promise.resolve({ ok: true, value: { closed: true } })
@@ -107,6 +110,18 @@ describe('useSessionSignals', () => {
     expect(hook.result.current.get(A)).toEqual(signalsOf(A))
   })
 
+  it('a Machine that cannot be reached is named in one line for all the Sessions', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    fails = true
+    const store = await import('../../src/renderer/binding/store')
+    renderHook(() => store.useSessionSignals(ROOT, [A, B], [A, B]))
+    await act(async () => void vi.advanceTimersByTime(0))
+    await act(async () => Promise.resolve())
+    expect([times('bindings.watchSignals', A), times('bindings.watchSignals', B)]).toEqual([1, 1])
+    expect(logged).toHaveBeenCalledOnce()
+    logged.mockRestore()
+  })
+
   it('a Machine that does not push is asked on one timer for the live Sessions, and for any of them when its transcript changes', async () => {
     pushes = false
     const { hook } = await mount([A, B], [A])
@@ -119,5 +134,34 @@ describe('useSessionSignals', () => {
     await vi.waitFor(() => expect(times('bindings.signals', B)).toBe(2))
     await act(async () => hook.unmount())
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a view that names no live Session does not stop the timer of one that does, while it is there or once it is gone', async () => {
+    pushes = false
+    const { hook, store } = await mount([A], [A])
+    const { UNPUSHED_MS } = await import('../../src/renderer/push')
+    const ticks = async (count: number): Promise<number> => {
+      const before = times('bindings.signals', A)
+      for (let i = 0; i < count; i++) {
+        await act(async () => void vi.advanceTimersByTime(UNPUSHED_MS))
+        await act(async () => Promise.resolve())
+      }
+      return times('bindings.signals', A) - before
+    }
+    expect(await ticks(2)).toBe(2)
+    // The Session rail (BindingRail.tsx): the same Session, no list of the live ones.
+    const rail = renderHook(() => store.useSessionSignals(ROOT, [A]))
+    expect(await ticks(2)).toBe(2)
+    await act(async () => rail.unmount())
+    expect(await ticks(2)).toBe(2)
+    // Two that name it: the last one ends it, and a Session that ended in the list of one is asked for by the other's.
+    const other = renderHook(({ live }: { live: string[] }) => store.useSessionSignals(ROOT, [A], live), { initialProps: { live: [A] } })
+    other.rerender({ live: [] })
+    expect(await ticks(2)).toBe(2)
+    other.rerender({ live: [A] })
+    await act(async () => hook.unmount())
+    expect(await ticks(2)).toBe(2)
+    other.rerender({ live: [] })
+    expect(await ticks(2)).toBe(0)
   })
 })

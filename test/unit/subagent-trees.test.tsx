@@ -33,7 +33,8 @@ let version: number
 
 beforeEach(() => {
   vi.resetModules()
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  // A chain of timeouts polls too: the tests that count the timers see it.
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
   asked = []
   changed = undefined
   filesOf = (sessionId) => ({ signals: running(sessionId), files: [], found: true })

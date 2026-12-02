@@ -44,6 +44,8 @@ let snapshotsByProject: Record<string, ChecksSnapshot>
 /** What was asked of main: a subscription, or the plain `checks.get`. */
 let checksCalls: unknown[]
 let closes: unknown[]
+/** When set, what the plain `checks.get` answers, once it resolves. */
+let getAnswer: Promise<ChecksSnapshot> | undefined
 /** Whether main pushes the checks: false is an older Linked machine. */
 let pushes: boolean
 let version: number
@@ -61,6 +63,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   checksCalls = []
   closes = []
+  getAnswer = undefined
   pushes = true
   version = 0
   pushed = undefined
@@ -82,6 +85,7 @@ beforeEach(() => {
         checksCalls.push(input)
         const { root, project } = input as { root: string; project?: string }
         const answer = { ok: true, value: (project === undefined ? undefined : snapshotsByProject[project]) ?? snapshotsByRoot[root] ?? snapshot }
+        if (channel === 'checks.get' && getAnswer !== undefined) return getAnswer.then((value) => ({ ok: true, value }))
         return Promise.resolve(channel === 'checks.get' ? answer : { ok: true, value: { version: (version += 1), result: answer } })
       }
       if (channel === 'checks.unwatch') closes.push(input)
@@ -592,6 +596,24 @@ describe('when the renderer asks', () => {
     expect(screen.getByTestId('checks-pr').textContent).toBe('PR #32')
   })
 
+  it('a plain answer that comes once the window is subscribed is older than the badges it shows', async () => {
+    focused = false
+    let release: ((value: ChecksSnapshot) => void) | undefined
+    getAnswer = new Promise((resolve) => (release = resolve))
+    const { default: ChecksBadges } = await load()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    await settle()
+    expect(checksCalls).toHaveLength(1)
+    await focus(true)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #31')
+    push(checksCalls.at(-1), prOf(32))
+    await act(async () => {
+      release!(prOf(30))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByTestId('checks-pr').textContent).toBe('PR #32')
+  })
+
   it('a window that never had the focus asks once, and subscribes to nothing', async () => {
     focused = false
     const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
@@ -623,9 +645,12 @@ describe('when the renderer asks', () => {
   })
 
   it('closes the subscription, and leaves no timer, when the last badge of the Project is gone', async () => {
+    // A chain of timeouts polls too. Testing Library's own waits would hang on such a clock: the answers are waited for here.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
     const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
     const view = render(<ChecksBadges subject={ticketSubject(7)} />)
-    await screen.findByTestId('checks-gate')
+    for (let i = 0; i < 20 && screen.queryByTestId('checks-gate') === null; i++) await settle()
+    expect(screen.queryByTestId('checks-gate')).not.toBeNull()
     await settle()
     view.unmount()
     await settle()

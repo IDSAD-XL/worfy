@@ -105,15 +105,15 @@ const inputOf = (key: string, { project, folder }: Poller): ChecksInput => ({ ro
 const pushed = pushedChannel(
   { watch: 'checks.watch', unwatch: 'checks.unwatch', pushed: 'checks.pushed', ask: 'checks.get' },
   ({ root, branches, project }) => JSON.stringify([root, branches, project]),
-  ({ root, project }, result, changed) => show(keyOf(project ?? root, root), root, project, result, changed),
+  ({ root, project }, result, changed) => {
+    if (result.ok && changed) show(keyOf(project ?? root, root), result.value)
+  },
   // Each ask starts git on that Machine, so as seldom as before they were pushed: every 10 s.
   { pollEvery: 2 },
 )
 
-function show(key: string, folder: string, project: string | undefined, result: { ok: true; value: ChecksSnapshot } | { ok: false; error: string }, changed: boolean): void {
-  if (!pollers.has(key)) return
-  if (!result.ok) console.error(`checks.get ${folder} of ${project} failed:`, result.error)
-  else if (changed) useChecksStore.setState(({ byRoot }) => ({ byRoot: { ...byRoot, [key]: result.value } }))
+function show(key: string, value: ChecksSnapshot): void {
+  if (pollers.has(key)) useChecksStore.setState(({ byRoot }) => ({ byRoot: { ...byRoot, [key]: value } }))
 }
 
 /** Asks once for a poller that is not subscribed: the window has no focus. */
@@ -130,7 +130,10 @@ async function fetchChecks(key: string): Promise<void> {
   try {
     const result = await invoke('checks.get', inputOf(key, poller))
     // Subscribed meanwhile: its answer is newer.
-    if (pollers.get(key) === poller && poller.open === null) show(key, folder, project, result, true)
+    if (pollers.get(key) === poller && poller.open === null) {
+      if (result.ok) show(key, result.value)
+      else console.error(`checks.get ${folder} of ${project} failed:`, result.error)
+    }
   } finally {
     poller.inFlight = false
   }

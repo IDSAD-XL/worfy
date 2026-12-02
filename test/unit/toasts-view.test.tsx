@@ -444,8 +444,9 @@ describe('IPC subscription failures', () => {
       const { UNPUSHED_MS } = await import('../../src/renderer/push')
       store.resetToasts()
       const errors = () => store.toasts.getState().toasts.filter((toast) => toast.kind === 'error')
+      // As long as a key that fails waits for its next try at most.
       const poll = () => act(async () => {
-        await vi.advanceTimersByTimeAsync(UNPUSHED_MS)
+        await vi.advanceTimersByTimeAsync(UNPUSHED_MS * 12)
       })
       renderHook(() => useClaudeHome('/repo'))
       await act(async () => {

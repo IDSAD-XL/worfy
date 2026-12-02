@@ -415,6 +415,7 @@ export function claudeHomeHandlers(
           if (open) processes.note(key, answer.live)
           return answer
         },
+        allowed: () => rootOf(projectRoot, caller),
         closed: () => {
           open = false
           processes.forget(key)
@@ -433,6 +434,7 @@ export function claudeHomeHandlers(
           const root = await rootOf(projectRoot, caller)
           return subagentsOf(root, sessionId, await transcript.path(root, fresh), isRemoteCall(caller))
         },
+        allowed: () => rootOf(projectRoot, caller),
         pace: ({ tree, processStartedAt }) => {
           // A tree read from a Vendor's process: no file tells of it, and each read starts the process. So it is read again
           // only while a Subagent of it runs, and when a window asks.

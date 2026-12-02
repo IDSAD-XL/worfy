@@ -260,7 +260,6 @@ const livePushes = pushedChannel(
 /** A `claudeHome.live` of `root`: pushed by main, or asked for of a Machine that does not push. */
 function takeLive(root: string, result: { ok: true; value: { live: LiveSession[] } } | { ok: false; error: string }, asked: number | null): void {
   if (!result.ok) {
-    console.error(`claudeHome.live ${root} failed:`, result.error)
     liveFailed(root, result.error)
     return
   }

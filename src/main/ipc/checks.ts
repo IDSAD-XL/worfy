@@ -147,12 +147,17 @@ export function checksHandlers(
   scope: ChecksScope = appChecksScope,
   push: PushScheduler = appPush,
 ): HandlerModule {
-  const checks = async ({ root, branches, project }: ChecksInput, event: { readonly sender?: unknown }): Promise<ChecksSnapshot> => {
+  const asked = async ({ root, project }: ChecksInput, event: { readonly sender?: unknown }) => {
     const resolved = insideProjects(event, resolve(root), projects, 'the Project root')
     // The Project that asks, when the caller names it: a Linked machine only one inside the Projects.
     const asker = project === undefined ? undefined : insideProjects(event, resolve(project), projects, 'the Project')
     const target = asker === undefined ? await targetOf(resolved, projects(), scope) : await targetIn(resolved, asker, projects(), scope)
     if (target === null) throw new Error(`${root} is neither the root of a Project nor one of its repositories`)
+    return { resolved, target }
+  }
+  const checks = async (input: ChecksInput, event: { readonly sender?: unknown }): Promise<ChecksSnapshot> => {
+    const { branches } = input
+    const { resolved, target } = await asked(input, event)
     const named = namedBranches(await scope.model(target.project), target.repo, target.layout)
     const foreign = branches.find((branch) => parseTicketBranch(branch) === null && !named.has(branch))
     if (foreign !== undefined) throw new Error(`${foreign} is not the branch of a Ticket of this Project`)
@@ -166,6 +171,7 @@ export function checksHandlers(
         service.watch?.()
         return checks(input, caller)
       },
+      allowed: () => asked(input, caller),
     }),
     send: (target, input, update) => emit(target, checksPushed, { ...input, ...update }),
   })

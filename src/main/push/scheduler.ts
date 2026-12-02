@@ -13,6 +13,10 @@
 //   after each failure in a row and at most SAFETY_MS, whatever touches it meanwhile. A read with no answer for
 //   READ_LIMIT_MS has failed.
 // - At most READS_AT_ONCE reads of one channel run at once, but for a client's own first read.
+// - A client over a connection (a Linked machine: one whose `deliver` says when what it was sent is out of this process)
+//   is sent one update at a time. The keys that changed meanwhile wait, and each goes out as it is then: what a slow
+//   connection carries is the latest answer, never a queue of them. A key all of whose clients wait is not read meanwhile.
+//   An update too large for the connection is a failure of its key for that client.
 //
 // One timer serves every key; it never keeps the process running.
 import { isDeepStrictEqual } from 'node:util'
@@ -62,9 +66,19 @@ export interface PushSource<T> {
   /** Reads the answer; `fresh` — nothing kept on the word of events is trusted. */
   read(fresh: boolean): Promise<T>
   pace?(value: T): PushPace
+  /** Rejects when its clients may not have the answer (any more): asked before one is given an answer that was read already. */
+  allowed?(): Promise<unknown>
   /** The key ended: its last client left. */
   closed?(): void
 }
+
+/**
+ * Sends an update to a client. To one over a connection: false when it is too large for it, and then nothing was sent;
+ * else `out` is called once the update is out of this process, or never will be.
+ */
+export type PushSend<T> = (update: PushUpdate<T>, out: () => void) => boolean | void
+
+const TOO_LARGE = 'the answer is too large to send over the link'
 
 /** The clock and the timer of a scheduler; a test passes its own. */
 export interface PushClock {
@@ -88,9 +102,21 @@ export interface TouchOptions {
 
 interface Subscriber {
   readonly client: NavigatingClient
-  readonly send: (update: PushUpdate<unknown>) => void
+  readonly send: PushSend<unknown>
   /** Whether its own call is answered: until then the answer goes there. */
   answered: boolean
+  /** The version it has, by the answer of its call or by what it was sent last. */
+  version: number
+  /** Its last update was too large for its connection. */
+  tooLarge: boolean
+}
+
+/** What a client over a connection is sent. */
+interface Outbox {
+  /** An update is on its way out. */
+  busy: boolean
+  /** The keys that changed meanwhile, the first to change first. */
+  readonly waiting: Set<string>
 }
 
 interface Entry {
@@ -121,6 +147,8 @@ export class PushScheduler {
   /** The clients whose new documents are watched: once per client object. */
   private readonly watched = new WeakSet<object>()
   private readonly holders = new ClientHolders((id) => this.drop(id))
+  /** By client object: a client that comes back under the id of an old one has its own. */
+  private readonly outboxes = new WeakMap<object, Outbox>()
   /** How many scheduled reads of each channel run. */
   private readonly running = new Map<string, number>()
   /** The last version given; it starts at the clock, so a Machine that started again gives higher ones than before. */
@@ -140,9 +168,13 @@ export class PushScheduler {
    * close right after finds it, and it stays when the read failed: the answer is sent once there is one. An answer the
    * key already has is given at once, and read again soon, in case something changed untold.
    */
-  async open<T>(client: NavigatingClient, key: string, source: PushSource<T>, send: (update: PushUpdate<T>) => void): Promise<PushUpdate<T>> {
+  async open<T>(client: NavigatingClient, key: string, source: PushSource<T>, send: PushSend<T>): Promise<PushUpdate<T>> {
     // A client destroyed meanwhile: an answer nobody waits for, and nothing kept.
-    if (!this.holders.hold(client)) return { version: ++this.versions, result: await this.resultOf(source, false) }
+    if (!this.holders.hold(client)) {
+      const result = await this.resultOf(source, false)
+      source.closed?.()
+      return { version: ++this.versions, result }
+    }
     if (!this.watched.has(client)) {
       this.watched.add(client)
       // View ▸ Reload keeps the webContents: the old page's subscriptions go with its document.
@@ -154,19 +186,37 @@ export class PushScheduler {
       this.entries.set(key, entry)
     }
     // One that asks again (a second window behind one client of a Linked machine) keeps being sent to meanwhile.
-    const subscriber: Subscriber = entry.subscribers.get(client.id) ?? { client, send: send as Subscriber['send'], answered: false }
+    const subscriber: Subscriber = entry.subscribers.get(client.id) ?? { client, send: send as Subscriber['send'], answered: false, version: 0, tooLarge: false }
     entry.subscribers.set(client.id, subscriber)
     if (entry.update === null || !entry.update.result.ok) await (entry.reading ?? this.read(entry, false))
-    else this.want(entry, {})
+    else {
+      const refused = source.allowed === undefined ? null : await this.refusalOf(source.allowed)
+      if (refused === null) this.want(entry, {})
+      else this.take(entry, { ok: false, error: refused })
+    }
+    const update = entry.update as PushUpdate<T>
     subscriber.answered = true
+    subscriber.version = update.version
     this.arm()
-    return entry.update as PushUpdate<T>
+    return update
+  }
+
+  private async refusalOf(allowed: () => Promise<unknown>): Promise<string | null> {
+    try {
+      await allowed()
+      return null
+    } catch (error) {
+      return reasonOf(error)
+    }
   }
 
   /** Ends the subscription of a client to a key; false when it had none. */
   close(id: ClientId, key: string): boolean {
     const entry = this.entries.get(key)
-    if (entry === undefined || !entry.subscribers.delete(id)) return false
+    const subscriber = entry?.subscribers.get(id)
+    if (entry === undefined || subscriber === undefined) return false
+    entry.subscribers.delete(id)
+    this.outboxes.get(subscriber.client)?.waiting.delete(key)
     if (entry.subscribers.size === 0) {
       this.entries.delete(key)
       entry.source.closed?.()
@@ -206,9 +256,9 @@ export class PushScheduler {
     return freshAt + Math.max(safetyMs, SAFETY_MS)
   }
 
-  /** When the key is read next; Infinity — while it is read, or never. */
+  /** When the key is read next; Infinity — while it is read or none of its clients can be sent to, or never. */
   private nextOf(entry: Entry): number {
-    if (entry.reading !== null) return Infinity
+    if (entry.reading !== null || [...entry.subscribers.values()].every(({ client }) => this.outboxes.get(client)?.waiting.has(entry.key) === true)) return Infinity
     return Math.max(Math.min(entry.dueAt, this.freshDueOf(entry)), entry.sentAt + GAP_MS, entry.notBefore)
   }
 
@@ -289,20 +339,67 @@ export class PushScheduler {
       entry.failures += 1
     }
     if (entry.update !== null && isDeepStrictEqual(entry.update.result, result)) return
-    const update = (entry.update = { version: ++this.versions, result })
-    for (const [id, subscriber] of [...entry.subscribers]) {
-      if (!subscriber.answered) continue
-      if (subscriber.client.isDestroyed()) {
-        this.close(id, entry.key)
-        continue
-      }
-      entry.sentAt = now
-      try {
-        subscriber.send(update)
-      } catch (error) {
-        console.error(`[push] ${entry.source.channel} could not be sent`, error)
-      }
+    entry.update = { version: ++this.versions, result }
+    for (const subscriber of [...entry.subscribers.values()]) if (subscriber.answered) this.send(entry, entry.update, subscriber)
+  }
+
+  /** Sends the key's answer to a client, or has it wait for the one before it to be out. */
+  private send(entry: Entry, update: PushUpdate<unknown>, subscriber: Subscriber): void {
+    const { client } = subscriber
+    if (client.isDestroyed()) {
+      this.close(client.id, entry.key)
+      return
     }
+    const outbox = this.outboxOf(client)
+    if (outbox?.busy === true) {
+      outbox.waiting.add(entry.key)
+      return
+    }
+    entry.sentAt = this.clock.now()
+    subscriber.version = update.version
+    let gone = false
+    const out = (): void => {
+      if (gone || outbox === null) return
+      gone = true
+      outbox.busy = false
+      this.sendNext(client, outbox)
+    }
+    if (outbox !== null) outbox.busy = true
+    try {
+      const fits = subscriber.send(update, out) !== false
+      if (!fits) {
+        // Said once, not at every change.
+        if (!subscriber.tooLarge) console.error(`[push] ${entry.source.channel} for ${String(client.id)} failed: ${TOO_LARGE}`)
+        if (subscriber.tooLarge || subscriber.send({ version: update.version, result: { ok: false, error: TOO_LARGE } }, out) === false) out()
+      }
+      subscriber.tooLarge = !fits
+    } catch (error) {
+      console.error(`[push] ${entry.source.channel} could not be sent`, error)
+      out()
+    }
+  }
+
+  /** What a client over a connection was sent is out: sends it the first key that waits. */
+  private sendNext(client: NavigatingClient, outbox: Outbox): void {
+    for (const key of outbox.waiting) {
+      if (outbox.busy) break
+      outbox.waiting.delete(key)
+      const entry = this.entries.get(key)
+      const subscriber = entry?.subscribers.get(client.id)
+      if (entry === undefined || entry.update === null || subscriber?.client !== client || entry.update.version <= subscriber.version) continue
+      this.send(entry, entry.update, subscriber)
+    }
+    this.arm()
+  }
+
+  private outboxOf(client: NavigatingClient): Outbox | null {
+    if (client.deliver === undefined) return null
+    let outbox = this.outboxes.get(client)
+    if (outbox === undefined) {
+      outbox = { busy: false, waiting: new Set() }
+      this.outboxes.set(client, outbox)
+    }
+    return outbox
   }
 }
 

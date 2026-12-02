@@ -8,12 +8,15 @@
 // - A key main does not push — an older Linked machine has no such channel, the machine cannot be reached, the call
 //   failed — is asked for by the channel's plain call, as before the push: at once, when its user says something changed
 //   (changed), and, where it was polled then (polled), every UNPUSHED_MS or so (pollEvery) by one timer for every such key of the window. One
-//   whose call failed is subscribed to again by that timer.
+//   whose call failed is subscribed to again by that timer, at 5, 10, 20 and 40 s and then every minute.
+// - Why a call failed is logged once for all the keys it failed for, until they all work again.
 import type { EventName, EventPayload, InvokeInput, InvokeName, InvokeOutput } from '../shared/ipc/channels'
 import { invoke, subscribe } from './ipc'
 
 /** How often the keys main does not push are asked for, all of them together. */
 export const UNPUSHED_MS = 5_000
+/** A key whose calls fail is asked for at every so many ticks of that timer, at most. */
+const FAILED_TICKS = 12
 
 export type PushedResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
@@ -56,6 +59,8 @@ interface Key<I, T> {
   again: boolean
   /** The ticks of the timer since it was last asked for. */
   ticks: number
+  /** Its calls that failed, in a row. */
+  failures: number
 }
 
 /** The same JSON data: an answer of main is plain data. */
@@ -114,8 +119,21 @@ export function pushedChannel<N extends PushNames>(
   type T = InvokeOutput<N['ask']>
   const keys = new Map<string, Key<I, T>>()
   let unsubscribe: (() => void) | undefined
+  /** The keys with no answer, and the reasons told of since there are any. */
+  const failing = new Set<Key<I, T>>()
+  const told = new Set<string>()
 
+  const works = (key: Key<I, T>): void => {
+    failing.delete(key)
+    if (failing.size === 0) told.clear()
+  }
   const take = (key: Key<I, T>, result: PushedResult<T>, asked: number | null): void => {
+    if (result.ok) works(key)
+    else {
+      failing.add(key)
+      if (!told.has(result.error)) console.error(`${names.ask} failed:`, result.error)
+      told.add(result.error)
+    }
     const changed = result.ok && !(key.value !== undefined && sameData(key.value, result.value))
     if (changed) key.value = result.value
     onResult(key.input, result, changed, asked)
@@ -129,7 +147,8 @@ export function pushedChannel<N extends PushNames>(
     for (const key of keys.values()) {
       if (key.pushed) continue
       key.ticks += 1
-      if (key.ticks >= pollEvery && (key.known || polled(key.input))) void read(key)
+      const every = Math.max(pollEvery, key.failures === 0 ? 1 : Math.min(2 ** (key.failures - 1), FAILED_TICKS))
+      if (key.ticks >= every && (key.known || polled(key.input))) void read(key)
     }
   }
   const retime = (): void => tickWhile([...keys.values()].some((key) => !key.pushed && !key.running), tick)
@@ -153,6 +172,7 @@ export function pushedChannel<N extends PushNames>(
           const update = result.ok ? updateOf(result.value) : null
           if (update !== null) {
             key.pushed = true
+            key.failures = 0
             takeUpdate(key, update)
             continue
           }
@@ -160,12 +180,16 @@ export function pushedChannel<N extends PushNames>(
           // No such channel there, or one that answers something else: an older machine.
           const older = result.ok || /not open to Linked machines$|No handler registered/.test(result.error)
           key.known = !older
-          if (!result.ok && !older) take(key, result, asked)
+          if (!result.ok && !older) {
+            key.failures += 1
+            take(key, result, asked)
+          }
           if (!older || !askFirst) continue
         }
         asked = stamp()
         const result = await invoke(names.ask, key.input as never)
         if (!open()) return
+        key.failures = result.ok ? 0 : key.failures + 1
         take(key, result as PushedResult<T>, asked)
       } while (key.again)
     } finally {
@@ -182,6 +206,7 @@ export function pushedChannel<N extends PushNames>(
         const key = update === null ? undefined : keys.get(keyOf(payload as unknown as I))
         if (key === undefined || update === null) return
         key.pushed = true
+        key.failures = 0
         takeUpdate(key, update)
       })
     } catch (error) {
@@ -198,7 +223,7 @@ export function pushedChannel<N extends PushNames>(
         return
       }
       listen()
-      const key: Key<I, T> = { input, users: 1, version: 0, value: undefined, pushed: false, known: unsubscribe !== undefined, running: false, again: false, ticks: 0 }
+      const key: Key<I, T> = { input, users: 1, version: 0, value: undefined, pushed: false, known: unsubscribe !== undefined, running: false, again: false, ticks: 0, failures: 0 }
       keys.set(name, key)
       void read(key)
     },
@@ -209,6 +234,7 @@ export function pushedChannel<N extends PushNames>(
       key.users -= 1
       if (key.users > 0) return
       keys.delete(name)
+      works(key)
       if (key.known) void invoke(names.unwatch, key.input as never)
       if (keys.size === 0) {
         unsubscribe?.()

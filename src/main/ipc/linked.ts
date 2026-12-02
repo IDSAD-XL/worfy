@@ -23,6 +23,7 @@ import { handlerFailure, IPC_CHANNEL_PREFIX, type InvokeInput, type InvokeName, 
 import { linkedChanged, linkedEvent, linkedInvoke, linkedOpen, linkedState, type LinkedState } from '../../shared/ipc/linked'
 import { onNewDocument, type Client, type NavigatingClient } from '../clients'
 import { appWindows } from '../sign-in-windows'
+import { notOpenRefusal } from '../link/ipc-adapter'
 import { appRemoteCalls, type RemoteCalls } from '../link/remote-calls'
 import { appLinkProblem, onAppLinkStart } from '../link/service'
 import { debugAccess } from '../settings/store'
@@ -208,8 +209,11 @@ function unsubscribe(screen: Screen): void {
  */
 interface Counted {
   answer?: IpcResult<unknown>
-  after?: () => void
+  after?: (result: IpcResult<unknown>) => void
 }
+
+/** Whether a Linked machine refused a call before any handler of it ran (src/main/link/ipc-adapter.ts). */
+const refused = (channel: string, result: IpcResult<unknown>): boolean => !result.ok && (result.error === notOpenRefusal(channel) || result.error.endsWith(': access is off'))
 
 /**
  * Counts the window in or out of the subscription that `channel` opens or closes. A close is
@@ -229,13 +233,22 @@ function countWindow(screen: Screen | undefined, machine: string, channel: strin
     // leave the count, and the subscription would outlive every window.
     if (screen.isDestroyed?.() === true) return { answer: { ok: false, error: `${channel}: the window is gone` } }
     // Counted before the call goes: a close of another window meanwhile keeps the subscription.
+    const counted = known?.windows.has(screen.id) === true
     if (known === undefined) subscriptions.set(named.id, { machine, rule, closes: new Map([[named.root, named.close]]), windows: new Set([screen.id]) })
     else {
       known.closes.set(named.root, named.close)
       known.windows.add(screen.id)
     }
     watch(screen)
-    return {}
+    if (counted) return {}
+    // Refused, it subscribed nobody: the window is not counted, and nothing is closed there for it.
+    return {
+      after: (result) => {
+        const subscription = subscriptions.get(named.id)
+        if (!refused(channel, result) || subscription?.windows.delete(screen.id) !== true) return
+        if (subscription.windows.size === 0) subscriptions.delete(named.id)
+      },
+    }
   }
   if (known === undefined) return {}
   if (!known.windows.delete(screen.id)) return { answer: { ok: true, value: { closed: false } } }
@@ -286,7 +299,7 @@ export default [
     const counted = countWindow(event.sender as unknown as Screen | undefined, machine, channel, input)
     if (counted.answer !== undefined) return counted.answer
     const result = await calls.call(machine, channel, input)
-    counted.after?.()
+    counted.after?.(result)
     return result
   }),
 

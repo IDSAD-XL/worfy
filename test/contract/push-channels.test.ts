@@ -19,11 +19,12 @@ import { claudeHomeHandlers, ClaudeHomeSubscriptions, LiveProcesses, PROCESS_CHE
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { GAP_MS, PushScheduler, RETRY_MS, SAFETY_MS } from '../../src/main/push/scheduler'
 import { CHECKS_OF_TRANSCRIPTS_MS, CHECKS_TOPIC, followTranscripts, LIVE_TOPIC, REST_SAFETY_MS, touchSession } from '../../src/main/push/transcripts'
-import { onRefreshTranscript, onTranscriptChange, refreshTranscript, SessionChanges, sessionOfPath, tellTranscriptChange, type TranscriptChange } from '../../src/main/usage/transcript-index/changes'
+import { NOTE_BATCH_MS, onRefreshTranscript, onTranscriptChange, refreshTranscript, SessionChanges, sessionOfPath, tellTranscriptChange, type TranscriptChange } from '../../src/main/usage/transcript-index/changes'
 import { inThread } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
 import { refresh } from '../../src/main/usage/transcript-index/protocol'
 import { EMPTY_AGENT_SIGNALS } from '../../src/shared/binding/resolve'
+import { LINK_MAX_PAYLOAD } from '../../src/main/link/messages'
 import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
@@ -293,6 +294,31 @@ describe('the Subagents and Binding signals of a Session', () => {
     expect(answerOf(window.heard('claudeHome.subagentsPushed').at(-1) as never)).toBe('After the stop.')
   })
 
+  it('looks for the transcript of a Session that has none less often after a few searches, and at once when its first event comes', async () => {
+    const home = await copyClaudeHome(join(base, 'claude'))
+    const { claudeHome, bindings } = app(home)
+    const window = new Client(1)
+    const early = { projectRoot: WORKFLOW, sessionId: '99999999-0000-4000-8000-000000000001' }
+    const search = vi.spyOn(ClaudeHomeRegistry.prototype, 'transcriptPath')
+    for (const [handlers, channel] of [[claudeHome, 'claudeHome.watchSubagents'], [bindings, 'bindings.watchSignals']] as const) {
+      search.mockClear()
+      await call(handlers, channel, window, early)
+      await clock.advance(3 * SAFETY_MS)
+      expect(search).toHaveBeenCalledTimes(4)
+      await clock.advance(REST_SAFETY_MS - 1)
+      expect(search).toHaveBeenCalledTimes(4)
+      await clock.advance(1)
+      expect(search).toHaveBeenCalledTimes(5)
+      await call(handlers, channel.replace('watch', 'unwatch'), window, early)
+    }
+    await call(claudeHome, 'claudeHome.watchSubagents', window, early)
+    await clock.advance(4 * SAFETY_MS)
+    writeFileSync(join(home, S12_DIR, `${early.sessionId}.jsonl`), '')
+    touchSession(push, early.sessionId)
+    await clock.advance(1_000)
+    expect(window.heard('claudeHome.subagentsPushed').at(-1)?.result).toMatchObject({ ok: true, value: { found: true } })
+  })
+
   it('reads the tree and the signals of a Session of another Vendor for no safety tick', async () => {
     const registry = { transcriptPath: async () => null, worktrees: async () => [] } as unknown as ClaudeHomeRegistry
     let status: 'running' | 'done' = 'done'
@@ -319,7 +345,144 @@ describe('the Subagents and Binding signals of a Session', () => {
   })
 })
 
+describe('a Linked machine', () => {
+  /** The four subscriptions over a Project shared with Linked machines and one that is local to this Machine. */
+  function shared() {
+    const project = join(base, 'project')
+    const local = join(base, 'local')
+    const outside = join(base, 'outside')
+    for (const folder of [project, local, outside]) mkdirSync(folder)
+    let list: { path: string; localOnly?: boolean }[] = [{ path: project }, { path: local, localOnly: true }]
+    const projects = () => list
+    const registry = { worktrees: async () => [], transcriptPath: async () => null, live: async () => [] } as unknown as ClaudeHomeRegistry
+    const checks = checksHandlers(
+      { gate: { read: async () => [] } as unknown as GateReader, prs: { read: async () => ({ pulls: [], gh: { available: true, error: null, intervalMs: 60_000 } }) } as never, worktrees: async () => [], insideTemp: () => false },
+      projects,
+      { layout: async () => ({ mode: 'full', repos: [] }) as never, model: async () => null },
+      push,
+    )
+    const modules = [
+      ...claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), undefined, projects, undefined, undefined, undefined, undefined, push),
+      ...bindingsHandlers(() => ({}) as never, () => registry, undefined, projects, () => [], push),
+      ...checks,
+    ]
+    return { project, local, outside, registry, modules, share: (path: string | null) => void (list = path === null ? [] : [{ path }]) }
+  }
+  const CHANNELS = [
+    { watch: 'claudeHome.watchLive', pushed: 'claudeHome.livePushed', topic: LIVE_TOPIC, input: (root: string) => ({ projectRoot: root }) },
+    { watch: 'claudeHome.watchSubagents', pushed: 'claudeHome.subagentsPushed', topic: 'session:s-1', input: (root: string) => ({ projectRoot: root, sessionId: 's-1' }) },
+    { watch: 'bindings.watchSignals', pushed: 'bindings.signalsPushed', topic: 'session:s-1', input: (root: string) => ({ projectRoot: root, sessionId: 's-1' }) },
+    { watch: 'checks.watch', pushed: 'checks.pushed', topic: CHECKS_TOPIC, input: (root: string) => ({ root, branches: [] }) },
+  ]
+  const REFUSED = { ok: false, error: expect.stringContaining('outside the Projects of this Machine') as string }
+
+  it.each(CHANNELS)('$watch is refused a folder outside the Projects shared with it, which a window of this Machine is not', async ({ watch, pushed, topic, input }) => {
+    const { project, local, outside, modules } = shared()
+    const linked = new Client('link:mac/1')
+    const window = new Client(1)
+    expect((await call<Opened>(modules, watch, linked, input(project))).result).toMatchObject({ ok: true })
+    for (const folder of [local, outside]) expect((await call<Opened>(modules, watch, linked, input(folder))).result).toEqual(REFUSED)
+    // The answer a window has is not the Linked machine's: the second one asks under a key of its own.
+    expect((await call<Opened>(modules, watch, window, input(local))).result).toMatchObject({ ok: true })
+    expect((await call<Opened>(modules, watch, linked, input(local))).result).toEqual(REFUSED)
+    push.touch(topic)
+    await clock.advance(5_000)
+    expect(linked.heard(pushed)).toEqual([])
+  })
+
+  it.each(CHANNELS)('$watch: a Project taken off the list is refused to the next client and to the one subscribed', async ({ watch, pushed, topic, input }) => {
+    const { project, modules, share } = shared()
+    const first = new Client('link:mac/1')
+    const late = new Client('link:pc/2')
+    expect((await call<Opened>(modules, watch, first, input(project))).result).toMatchObject({ ok: true })
+    share(null)
+    expect((await call<Opened>(modules, watch, late, input(project))).result).toEqual(REFUSED)
+    expect(first.heard(pushed).map((each) => each.result)).toEqual([REFUSED])
+    // Shared again, and taken off again: an update is read under the check, whoever is subscribed.
+    share(project)
+    await clock.advance(SAFETY_MS)
+    expect(late.heard(pushed).at(-1)?.result).toMatchObject({ ok: true })
+    share(null)
+    push.touch(topic)
+    await clock.advance(1_500)
+    expect(late.heard(pushed).at(-1)?.result).toEqual(REFUSED)
+  })
+
+  it.each(CHANNELS)('$watch: once access is off, nothing is sent and nothing is kept', async ({ watch, pushed, topic, input }) => {
+    const { project, modules, share } = shared()
+    const linked = new Client('link:mac/1')
+    await call(modules, watch, linked, input(project))
+    // What LinkPeer.setAccess('off') does with its client (src/main/link/ipc-adapter.ts).
+    linked.destroy()
+    share(null)
+    push.touch(topic)
+    await clock.advance(5_000)
+    expect(linked.heard(pushed)).toEqual([])
+    expect(push.size).toBe(0)
+    expect((await call<Opened>(modules, watch, new Client('link:mac/2'), input(project))).result).toEqual(REFUSED)
+  })
+
+  it('is pushed a tree that fits its connection, cut as the plain answer is; a window is pushed the whole', async () => {
+    const { project, registry, modules } = shared()
+    // As long as a text may be, so many that they do not fit.
+    const text = `\n${'x'.repeat(3_990)}`
+    let answers = 1
+    vi.spyOn(SubagentReader.prototype, 'session').mockImplementation(async () => ({ signals: [], files: Array.from({ length: 5_000 }, (_, i) => ({ agentId: `a-${i}`, meta: null, transcript: true, firstAt: 1, lastAt: 2, model: 'claude', finalText: `${answers}${text}`, ended: true, signals: [], workflow: null })) }))
+    vi.spyOn(registry, 'transcriptPath').mockResolvedValue(join(project, 's-1.jsonl'))
+    const linked = new Client('link:mac/1')
+    const window = new Client(1)
+    const input = { projectRoot: project, sessionId: 's-1' }
+    for (const client of [linked, window]) await call(modules, 'claudeHome.watchSubagents', client, input)
+    answers = 2
+    touchSession(push, 's-1')
+    await clock.advance(1_000)
+    const sizes = [linked, window].map((client) => Buffer.byteLength(JSON.stringify(client.heard('claudeHome.subagentsPushed').at(-1))))
+    expect(sizes[0]).toBeLessThan(LINK_MAX_PAYLOAD)
+    expect(linked.heard('claudeHome.subagentsPushed').at(-1)?.result).toMatchObject({ value: { truncated: true } })
+    expect(sizes[1]).toBeGreaterThan(LINK_MAX_PAYLOAD)
+  })
+})
+
 describe('the live Sessions', () => {
+  it('a subscription closed while its first read runs leaves no timer, and one closed after it none either', async () => {
+    const running = vi.spyOn(global, 'setInterval')
+    const stopped = vi.spyOn(global, 'clearInterval')
+    let answer: ((live: unknown[]) => void) | undefined
+    const registry = { live: () => new Promise((done) => (answer = done)) } as unknown as ClaudeHomeRegistry
+    const handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), undefined, () => [], undefined, undefined, undefined, undefined, push)
+    const window = new Client(1)
+    const timers = () => running.mock.calls.filter(([, wait]) => wait === PROCESS_CHECK_MS).length
+    const opening = call(handlers, 'claudeHome.watchLive', window, { projectRoot: WORKFLOW })
+    await call(handlers, 'claudeHome.unwatchLive', window, { projectRoot: WORKFLOW })
+    await until(() => answer !== undefined, 'the read of the live Sessions')
+    answer!([])
+    await opening
+    expect(timers()).toBe(0)
+    // Open, it has the timer; closed, it has none.
+    answer = undefined
+    const second = call(handlers, 'claudeHome.watchLive', window, { projectRoot: WORKFLOW })
+    await until(() => answer !== undefined, 'the read of the live Sessions')
+    answer!([])
+    await second
+    expect(timers()).toBe(1)
+    const own = running.mock.results.at(-1)?.value as NodeJS.Timeout
+    expect(stopped).not.toHaveBeenCalledWith(own)
+    await call(handlers, 'claudeHome.unwatchLive', window, { projectRoot: WORKFLOW })
+    expect(stopped).toHaveBeenCalledWith(own)
+  })
+
+  it('a client gone before its subscription leaves no timer', async () => {
+    const running = vi.spyOn(global, 'setInterval')
+    const stopped = vi.spyOn(global, 'clearInterval')
+    const registry = { live: async () => [] } as unknown as ClaudeHomeRegistry
+    const handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), undefined, () => [], undefined, undefined, undefined, undefined, push)
+    const gone = new Client(1)
+    gone.destroy()
+    for (let i = 0; i < 5; i++) await call(handlers, 'claudeHome.watchLive', gone, { projectRoot: WORKFLOW })
+    const timers = running.mock.results.filter((_, i) => running.mock.calls[i]![1] === PROCESS_CHECK_MS).map((each) => each.value as NodeJS.Timeout)
+    for (const timer of timers) expect(stopped).toHaveBeenCalledWith(timer)
+  })
+
   const write = (home: string, pid: number, sessionId: string): void =>
     writeFileSync(join(home, 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId, cwd: WORKFLOW, status: 'idle', startedAt: 1 }))
 
@@ -432,6 +595,28 @@ describe('the checks of a repository', () => {
 })
 
 describe('what the index tells of a change', () => {
+  it('tells of any Session when a path came beside one, and of those that come after only', async () => {
+    const told: TranscriptChange[] = []
+    let changed: (path: string | null) => void = () => undefined
+    const watch = new SessionChanges(base, (change) => told.push(change)).over((_root, onChange) => {
+      changed = onChange
+      return { close: () => undefined }
+    })
+    watch(join(base, 'projects'), () => undefined, () => undefined)
+    const path = (session: string): string => join(base, 'projects', '-work-shop', `${session}.jsonl`)
+    changed(path('s-1'))
+    changed(null)
+    await until(() => told.length === 1, 'a note of any')
+    expect(told[0]!.sessions).toBeNull()
+    changed(path('s-2'))
+    await until(() => told.length === 2, 'a note')
+    expect(told[1]!.sessions).toEqual(['s-2'])
+    // A path of no Session is told of to nobody.
+    changed(join(base, 'projects', '-work-shop'))
+    await new Promise((done) => setTimeout(done, NOTE_BATCH_MS * 3))
+    expect(told).toHaveLength(2)
+  })
+
   it('names the Session of a path: its transcript, or anything in its folder, with either separator', () => {
     const projects = join(base, 'projects')
     expect(sessionOfPath(projects, join(projects, '-work-shop', `${S12}.jsonl`))).toBe(S12)
