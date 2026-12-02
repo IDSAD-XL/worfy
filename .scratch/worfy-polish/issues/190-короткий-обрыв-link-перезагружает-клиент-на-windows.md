@@ -50,15 +50,19 @@ Source: сообщение владельца 2026-12-01: «раз в пару �
 - [ ] Вывод шага 1 (что перезагружает клиент при переподключении) — в «Итог».
 - [ ] Сначала красный test: обрыв и переподключение за < 1 s — клиент сбрасывает состояние; после правки — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
 - [ ] Test: обрыв дольше порога — поведение как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
 - [ ] Строка разрыва в логе называет причину; test на это.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
 - [ ] (вручную) Сделай: на ПК подключись к Mac через Link и дай Mac нагрузку (или выключи Wi-Fi на 2–3 s) →
       Должно быть: окно на ПК не перезагружается, в логе Mac у разрыва есть причина.
   - needs: windows stable
 - [ ] Все unit- и contract-test-ы модуля link зелёные — exit code в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 72 unit and contract files of the link module exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 53 unit and contract files of the link module exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -74,8 +78,9 @@ epoch показанной Machine вызывает `navigation.reload()`. Epoch
 4 MiB их кадров хранятся (`src/main/link/event-stream.ts`): то, что было в пути, с соединением пропадает. По следующему
 соединению сторона с окнами просит продолжить после последнего полученного события (`link.continue`; отвечает сам сервис, это не
 канал IPC). Ответ «да» — клиент переезжает на новое соединение, пропущенное приходит один раз и по порядку, epoch прежняя.
-«Нет» (поздно, хранится не всё, другой процесс, сменился уровень доступа) — новая epoch и reload, как раньше. То же, когда
-вызовы забирает второе, уже открытое соединение, и когда другая сторона обрыва ещё не заметила. Unlink и остановка
+«Нет» (поздно, хранится не всё, другой процесс, сменился уровень доступа) — новая epoch и reload, как раньше. Так же спрашивают,
+когда вызовы забирает второе, уже открытое соединение, и когда другая сторона обрыва ещё не заметила. Обрыв, оставивший без ответа
+хотя бы одну запись, не спрашивает: новая epoch и reload, как до правки; вызовы в нём сразу отвечают `is unreachable`. Unlink и остановка
 уничтожают ждущих клиентов сразу; доступ проверяется прежним кодом.
 
 **Причина в логе.** `… is disconnected: <причина>`: `no answer to a ping for 15.0 s`, `closed by the other side[ without a close
@@ -88,17 +93,29 @@ frame], code <n>`, `socket error <код>, code <n>`, `closed by this Machine, c
   момента, когда заметила обрыв.
 - Протокол версии 3 остался. Новое — необязательное поле `stream` в `hello`, необязательные `s` и `n` в событии; старая сборка
   их отбрасывает. Вопрос `link.continue` идёт только тому, кто назвал `stream`. Старая сборка на любой стороне — всё как раньше.
-- Пока связи нет, вызов ждёт до 10 s, а не отвечает `is unreachable` сразу. Чтение (`read`), оставшееся без ответа, спрашивается ещё
-  раз. Запись без ответа не повторяется, её ответ `is unreachable`: она могла выполниться. Раньше такую ошибку стирал reload.
+- Пока связи нет, вызов ждёт до 10 s, а не отвечает `is unreachable` сразу; ждущие записи выполняются в своём порядке. Вызов окна,
+  которое за это время закрылось или загрузило другую страницу, не выполняется. Чтение (`read`) без ответа спрашивается ещё раз,
+  один раз. Запись без ответа не повторяется (могла выполниться) и ведёт к новой epoch; запись, ответ на которую опоздал дольше
+  своего времени, считается такой же.
 - Строка «… is unreachable» над Canvas на время обрыва по-прежнему видна: `online` говорит правду. Окно не перезагружается.
 - Пропущенное больше 4 MiB (например, открытый Browser) — reload, как раньше.
 - Вне списка «Где в коде» изменены `src/main/link/messages.ts` (поля), `src/main/link/remote-calls.ts` (тот код клиента, который
-  надо было найти), новый `src/main/link/event-stream.ts` и комментарий в `src/shared/ipc/linked.ts`. `src/main/link/client.ts` и renderer не менялись.
+  надо было найти), новый `src/main/link/event-stream.ts`, `src/main/ipc/linked.ts` (ушло ли окно, сделавшее вызов) и комментарий в `src/shared/ipc/linked.ts`. `src/main/link/client.ts` и renderer не менялись.
 - Test «when it closes the other takes over with a new epoch» (`test/contract/remote-calls.test.ts`) теперь ждёт прежних клиента и epoch.
 
 **Чего это не лечит.** Почему соединение рвётся под нагрузкой, скажет новая строка лога. Гипотеза с опоздавшим pong не проверена.
 Если Mac не отвечает так долго, что обрыв на клиенте длится больше 10 s, окно перезагрузится, как раньше.
 
-**Проверено.** Test-ы модуля link и всё, что его импортирует: 44 файла (907 test-ов, 1 skipped) и 28 файлов (861) — exit 0. `pnpm
-typecheck`, `pnpm lint` — exit 0. Мутанты: 17, все красные; двое сначала выжили (отбор событий нового клиента, клиенты забытой
-Machine) — добавлены test-ы. Gate fast не запускался (по брифу), e2e и Windows — в CI.
+**Доработка после review, раунд 1.**
+- Срок обрыва кончает только timer, часы Machine в нём не участвуют; ждущий вызов будят кадр, закрытие или timer, цикла без event
+  loop нет. Между выбором соединения и вызовом ничего не ждёт. Паузы heartbeat в логе тоже меряет `performance.now()`.
+- Правило записи без ответа (выше) и окно, которого уже нет. Amendment в ADR-0053 от 2026-12-03.
+- Номер последнего события берётся на новой epoch из самого соединения, а не из ответа «нет»: старые broadcast-ы не приходят дважды
+  и там, где вопроса не было; протокол для этого не менялся.
+- Старое соединение, которое на этой стороне ещё открыто, закрывается с handshake, а не рвётся: иначе терялся бы код «Change address…»
+  для журнала.
+
+**Проверено.** Test-ы модуля link и всё, что его импортирует: 53 файла (1198 test-ов, 1 skipped) — exit 0; в
+`test/contract/link-short-drop.test.ts` 49 test-ов. `pnpm typecheck`, `pnpm lint` — exit 0. Мутанты раунда 1: 28, красные 27, среди них все названные в review; один равносилен исходному коду (запись,
+потерянная вместе с соединением, вычитается уже после того, как обрыв оценён). Четыре сначала выжили, test-ы усилены. Мутанты
+раунда 0: 17, красные. Gate fast не запускался (по брифу), e2e и Windows — в CI.

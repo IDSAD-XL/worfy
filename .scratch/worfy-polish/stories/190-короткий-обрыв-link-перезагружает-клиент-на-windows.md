@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 190 · PR: - · Language: ru
 
 ## 2. Клиент переживает соединение
 
-Code: `src/main/link/service.ts:903-912` · key lines: 905, 909
+Code: `src/main/link/service.ts:910-919` · key lines: 912, 916
 
 ```ts
   private leave(connection: LinkConnection, side: LinkSide): void {
@@ -36,7 +36,7 @@ Code: `src/main/link/service.ts:903-912` · key lines: 905, 909
 
 ## 3. Хранимые события
 
-Code: `src/main/link/event-stream.ts:78-90` · key lines: 84, 87
+Code: `src/main/link/event-stream.ts:79-91` · key lines: 85, 88
 
 ```ts
   private mark(): EventMark {
@@ -63,7 +63,7 @@ Code: `src/main/link/event-stream.ts:78-90` · key lines: 84, 87
 
 ## 4. Ответ на просьбу продолжить
 
-Code: `src/main/link/service.ts:919-939` · key lines: 923, 925, 936, 938
+Code: `src/main/link/service.ts:926-947` · key lines: 930, 932, 944, 946
 
 ```ts
   private answerContinue(connection: LinkConnection, id: number, input: unknown): void {
@@ -82,7 +82,8 @@ Code: `src/main/link/service.ts:919-939` · key lines: 923, 925, 936, 938
     clearTimeout(this.away.get(found.side))
     this.away.delete(found.side)
     if (found.connection !== undefined) this.sides.delete(found.connection)
-    found.connection?.terminate()
+    // Closed, not cut: the close frame of the other side, with its code for the journal, may still be on its way.
+    found.connection?.close(1000, 'replaced by a newer connection')
     own.peer.close()
     this.sides.set(connection, found.side)
     found.side.stream.moveTo(connection, asked.data.received)
@@ -90,7 +91,7 @@ Code: `src/main/link/service.ts:919-939` · key lines: 923, 925, 936, 938
 ```
 
 - Что делает: находит клиентов той же Machine по имени потока, проверяет, что пропущенное хранится целиком, отвечает, уничтожает
-  клиентов, сделанных для нового соединения, и переводит на него старых. Соединение, которое здесь ещё считается открытым, рвётся.
+  клиентов, сделанных для нового соединения, и переводит на него старых. Соединение, которое здесь ещё считается открытым, закрывается.
 - Почему здесь: Ticket называет `service.ts`; ответ даёт сам сервис, потому что нужны соединение и порядок «ответ, затем
   события».
 - Без него: сторона с окнами не узнает, остались ли подписки.
@@ -99,7 +100,7 @@ Code: `src/main/link/service.ts:919-939` · key lines: 923, 925, 936, 938
 
 ## 5. Сторона с окнами
 
-Code: `src/main/link/remote-calls.ts:236-253` · key lines: 242, 247, 248
+Code: `src/main/link/remote-calls.ts:261-279` · key lines: 267, 273, 275
 
 ```ts
   private current(id: string): LinkConnection | undefined {
@@ -113,9 +114,10 @@ Code: `src/main/link/remote-calls.ts:236-253` · key lines: 242, 247, 248
     if (next !== undefined) {
       next.once('close', () => this.follow(id))
       const { lost } = tracked
-      if (lost !== null && Date.now() < lost.until) tracked.asking = { answered: this.ask(id, tracked, next, lost), held: [] }
-      else this.startAfresh(tracked)
-      lost?.end()
+      if (lost !== null && !lost.expired) {
+        tracked.asking = { held: [] }
+        void this.ask(id, tracked, next, lost)
+      } else this.startAfresh(tracked, next)
     }
     this.emit('changed')
     return next
@@ -126,9 +128,44 @@ Code: `src/main/link/remote-calls.ts:236-253` · key lines: 242, 247, 248
 - Почему здесь: это код клиента, который реагирует на переподключение; Ticket просил найти его на шаге 1.
 - Без него: epoch меняется при каждом соединении.
 - Требование: [Что строить](../issues/190-короткий-обрыв-link-перезагружает-клиент-на-windows.md#что-строить)
-- Риски и пробелы test-ов: вызовы в обрыве ждут до 10 s; запись без ответа не повторяется. На двух настоящих Machine не проверено.
+- Риски и пробелы test-ов: вызовы в обрыве ждут до 10 s. На двух настоящих Machine не проверено.
 
-## 6. Причина разрыва
+## 6. Обрыв с записью без ответа
+
+Code: `src/main/link/remote-calls.ts:282-302` · key lines: 290, 296, 301
+
+```ts
+  private lose(tracked: Tracked, before: LinkConnection): void {
+    tracked.asking = null
+    if (tracked.lost !== null) {
+      // Closed while it was asked: the next one is asked the same, in what is left of the time.
+      if (tracked.lost.expired) this.settle(tracked)
+      return
+    }
+    const stream = this.service.streamOf(before)
+    if (stream === undefined || (this.unanswered.get(before) ?? 0) > 0) return
+    const lost: Lost = {
+      stream,
+      received: tracked.received,
+      expired: false,
+      timer: setTimeout(() => {
+        lost.expired = true
+        this.wake(tracked)
+      }, this.continueWithinMs),
+    }
+    lost.timer.unref()
+    tracked.lost = lost
+  }
+```
+
+- Что делает: запоминает обрыв и ждёт продолжения, только если все записи получили ответ; иначе `lost` пуст, вызовы сразу отвечают
+  `is unreachable`, а следующее соединение начинает новую epoch. Срок кончает только timer.
+- Почему здесь: решение review — половина команды в Terminal без второй половины хуже, чем reload; часы Machine могут уйти назад.
+- Без него: Enter, нажатый в обрыве, запустил бы обрезанную команду.
+- Требование: [Что строить](../issues/190-короткий-обрыв-link-перезагружает-клиент-на-windows.md#что-строить)
+- Риски и пробелы test-ов: обрыв под набор текста в Terminal по-прежнему перезагружает окно.
+
+## 7. Причина разрыва
 
 Code: `src/main/link/connection.ts:254-265` · key lines: 264
 
@@ -153,25 +190,26 @@ Code: `src/main/link/connection.ts:254-265` · key lines: 264
 - Требование: [Что строить](../issues/190-короткий-обрыв-link-перезагружает-клиент-на-windows.md#что-строить)
 - Риски и пробелы test-ов: от ошибки сокета берётся код без текста — в тексте бывает адрес.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 Heartbeat и версия протокола 3 прежние. Старая сборка на любой стороне отбрасывает новые поля и ведёт себя как раньше. Renderer
 не тронут: при прежней epoch он не перезагружает окно. Строка «is unreachable» на время обрыва осталась.
 
-## 8. Как проверено
+## 9. Как проверено
 
-`node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` — exit 0, 30 test-ов (до правки 19 из 28 красные); 72
-файла unit и contract модуля link — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0; 17 мутантов красные. Gate fast не
-запускался (по брифу); e2e и Windows — в CI.
+`node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` — exit 0, 49 test-ов (до первой правки 19 из 28 красные);
+все unit- и contract-test-ы модуля link — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0. Мутанты: 17 в раунде 0, 28 в раунде 1,
+все красные, кроме одного равносильного. Gate fast не запускался (по брифу); e2e и Windows — в CI.
 
 ## Проверить себя
 
 1. Почему мало не менять epoch, если соединение вернулось быстро?
    - Ответ: подписки окна держит клиент соединения на той Machine; без ожидания он уничтожен, и окно больше не получает событий.
-   - Строки: `src/main/link/service.ts:903-912`
+   - Строки: `src/main/link/service.ts:910-919`
 2. Почему ответ на `link.continue` уходит раньше, чем поток переводится на новое соединение?
    - Ответ: по ответу другая сторона узнаёт, какому потоку принадлежат события; до него она их только копит.
-   - Строки: `src/main/link/service.ts:919-939`
+   - Строки: `src/main/link/service.ts:926-947`
 3. Чего ждёт вызов, сделанный во время обрыва?
-   - Ответ: следующего соединения или конца порога, а на новом соединении — ответа, продолжает ли та сторона.
-   - Строки: `src/main/link/remote-calls.ts:311-320`
+   - Ответ: следующего соединения или конца срока, а на новом соединении — ответа, продолжает ли та сторона. Если обрыв оставил
+     запись без ответа — ничего: ответ `is unreachable` приходит сразу.
+   - Строки: `src/main/link/remote-calls.ts:350-356`
