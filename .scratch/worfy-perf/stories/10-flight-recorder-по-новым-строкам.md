@@ -370,3 +370,12 @@ async function reopen(): Promise<void> {
 3. Worker перезапустился между шагами. Почему окно не получит патч от чужого timeline?
    - Ответ: `known` назван по прошлому потоку, в новом такой версии нет, и ответ — целый timeline; view уходит целиком.
    - Строки: `src/main/flight-recorder/run-timelines.ts:68-85`
+
+## 14. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 18597a482. After 9fa157cd8 (round 2, VERIFIED by three reviewers, verdict above) only the ticket file changed: the trail entries written with braces are spelled out as plain paths, as the land rule for trails asks. Checked by the orchestrator: one file in the diff, evidence-check and story-check exit 0. No verification path is changed or added by this PR.
+>
+> Review depth: high — the ticket's line
+> Review tokens: not measured
