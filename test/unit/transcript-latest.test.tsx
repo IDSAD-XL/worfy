@@ -166,12 +166,16 @@ describe('the «Jump to latest» button', () => {
   })
 
   it('lands when the log is hidden on the way, and no frame runs after the log is gone', () => {
-    const { unmount } = open(answers(0, 20))
+    const { show, unmount } = open(answers(0, 20))
     scrollTo(500)
     fireEvent.click(button()!)
     hidden = true
     frames(LANDED)
     hidden = false
+    // Shown again: what came meanwhile is followed.
+    show(answers(0, 22))
+    expect(top).toBe(bottom())
+    expect(button()).toBeNull()
     scrollTo(500)
     fireEvent.click(button()!)
     expect(vi.getTimerCount()).toBe(1)
@@ -250,15 +254,16 @@ describe('find and the button', () => {
   })
 
   it('a step of find on the way down stops it: the match stays in sight', () => {
+    row = 60
     const { show } = open(answers(0, 400))
     scrollTo(1000)
     fireEvent.click(button()!)
     frames(32)
     show(answers(0, 400), { find })
-    const found = top
-    expect(found).toBeLessThan(1000)
+    // Where find puts a match not drawn before, a third of the way down, not its middle.
+    expect(top).toBe(3 * 60 - 100)
     frames(LANDED)
-    expect(top).toBe(found)
+    expect(top).toBe(3 * 60 - 100)
     expect(button()).not.toBeNull()
   })
 

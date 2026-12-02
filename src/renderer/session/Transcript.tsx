@@ -1061,7 +1061,6 @@ export function Transcript(props: TranscriptProps) {
     const row = drawnRows(element).find((one) => one.dataset['item'] === key)
     if (row === undefined) {
       // The row is not drawn: it is drawn a third of the way down the log first, and this runs again.
-      stopJump()
       position.current = { bottom: false, key, offset: element.clientHeight / 3 }
       setAtBottom(false)
       place()
