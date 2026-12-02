@@ -67,14 +67,14 @@ removed, and the number of other lines that mention the entry and stay. "Delete 
 - The lines leave the index first, then the file moves to the Trash (the Recycle Bin on Windows), from where it can be
   put back. worfy never unlinks an entry.
 - When the index cannot be written, nothing is deleted. When the Trash refuses the file after the index was written, the
-  message says that the file was kept and why, and a second Delete finishes it. When the Trash refuses and no line had
-  to go, nothing was deleted.
+  message says that the file was kept and why and shows the lines that went, to be put back by hand; a second Delete
+  finishes it. When the Trash refuses and no line had to go, nothing was deleted.
 - When the file, the index or the lines are no longer what the question showed: "Not deleted: the entry or MEMORY.md
   changed on disk, or is gone.", with Reload.
 - The message after a delete gives the numbers: "note.md is in the Trash. MEMORY.md: 1 line removed, 2 mentions left."
 
 **What counts as the entry's own line.** A list item of one line that begins with the link to the entry and holds no
-other link. Everything else stays as it is and is counted as a mention when it names the file: a line with a second link,
+other link. Everything else stays as it is and is counted as a mention when it names the file in any letter case: a line with a second link,
 an item with a continuation or a nested list under it, a line in a code block, plain text with the file's name, a wiki
 link.
 
