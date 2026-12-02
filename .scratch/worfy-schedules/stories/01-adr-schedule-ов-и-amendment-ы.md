@@ -58,7 +58,7 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:189-198` · key lines: 189, 19
 
 ## 4. Одной политикой push не остановить — сказано прямо
 
-Code: `docs/adr/0118-schedules.md:98-122` · key lines: 98, 102, 103, 111, 117, 120
+Code: `docs/adr/0118-schedules.md:98-123` · key lines: 98, 102, 103, 111, 118, 121
 
 ```md
 1. **Чем держать Q1 spec-а — вопрос владельцу до Ticket-ов 13 и 06.** Политика судит только дошедший запрос. unattended
@@ -70,7 +70,7 @@ Code: `docs/adr/0118-schedules.md:98-122` · key lines: 98, 102, 103, 111, 117, 
      item-а, которых ждут spec («Решения владельца по вопросам spec-а», Q1; «Путь владельца», 6) и Ticket-ы 06 и 13, — Q1
      пришлось бы сменить владельцу.
    - **(б) Известная граница:** описать, не закрывать. Push в main и force push без lease держит hook guard Harness-а
-     там, где Harness подключён.
+     там, где Harness подключён. Цена: push своей ветки идёт без владельца, Q1 не держится.
    - **(в) Run не в `bypassPermissions` и не в Full access:** судится запрос, о котором спросил Vendor; без On каждый
      получает отказ. Меняет ADR-0022 и `launchSettings` (`src/main/agent/session-settings.ts`), а правило allow
      пользователя на push минует политику и тут.
@@ -79,10 +79,11 @@ Code: `docs/adr/0118-schedules.md:98-122` · key lines: 98, 102, 103, 111, 117, 
      этого — park и Attention item (Needs you). Ждать hook умеет и сейчас (`TOOL_USE_HOOK_TIMEOUT_S`,
      `src/main/vendors/claude/options.ts`; `claudeProductWriteAsker`, `src/main/vendors/claude/session.ts`), но в
      unattended Session он отвечает `unattended`: это надо поменять. Обе команды уже узнаёт
-     `src/main/agent/product-guard.ts`; он лексический, и скрипт, который зовёт git сам, пройдёт.
+     `src/main/agent/product-guard.ts`; он лексический, и скрипт, который зовёт git сам, пройдёт. Ответ hook-а `allow`
+     минует `canUseTool` и политику, поэтому hook сначала зовёт `judge`: hard deny — отказ без вопроса.
      - Проще — ответ `ask`: после него в `bypassPermissions` вызывается `canUseTool` (измерено: Epic
        `worfy-harness-guarantees`, Ticket 01, п. 4; ADR-0115), то есть политика. Но тогда park — только при On, и `ask`
-       внутри Subagent-а не измерен.
+       измерен на Write, не на Bash, и внутри Subagent-а не измерен.
      - На Codex — отказ: `ask` он не принимает (ADR-0115). Hook guard Harness-а на Codex работает и знает
        `WORFY_UNATTENDED` (`harness/hooks/guard.mjs`), но эта переменная стоит и у Autopilot-а, так что run-у нужен свой
        признак; без Harness на Codex не держит ничто. Отказ вместо park на Codex — тоже смена Q1, для Codex.
