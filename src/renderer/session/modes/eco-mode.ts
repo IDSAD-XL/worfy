@@ -19,7 +19,8 @@ import { showToast } from '../../toast/toasts'
 // No `order` here: every .tsx of composer/ is an item of the bar (src/renderer/shell/registry.ts).
 
 /** The tooltip of the working item: what eco does, and from when. */
-export const ECO_MODE_TITLE = "Eco mode: fewer agents per Ticket, Sonnet with effort medium for every agent role. Writes the Project's Profile; applies to the next Ticket."
+export const ECO_MODE_TITLE =
+  "Eco mode: fewer agents per Ticket, Sonnet with effort medium for every agent role. Writes the Project's Profile; applies to the next Ticket. Turning it on replaces the models and effort of the roles set in Edit profile, turning it off clears them."
 /** The toast of a conflict: the Profile changed since the item read it; nothing was written. */
 export const ECO_MODE_CHANGED = 'The Profile changed outside worfy: Eco mode shows what it says now. Nothing was written.'
 
