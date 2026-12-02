@@ -654,10 +654,14 @@ does not work (HTTP 401), gh without any token, or an organization's SAML enforc
 keyboard focus, opens a card with one line — the reason of the Project's [GitHub access](#github-access) row — and
 **Open Health check**, which opens Settings → Health. The failure goes to Health check too.
 
-**How fresh.** The renderer asks when the first badge of a Project appears, when the set of Ticket branches in work changes, when the
-window gets focus, and every 10 seconds while the window has focus. It stops when the last badge of the Project is gone. Each answer
+**How fresh.** The renderer subscribes while the window has focus and the Project has a badge, with the Ticket branches in work; main
+sends the checks at once, and then only when they changed. Main reads them again when a file of the Gate's state changes (within 1
+second), when a transcript changes (at most once per 10 seconds: an agent may have committed or run the Gate), when the window gets
+focus or the branches change, and every 30 seconds in any case, which also finds a worktree or a branch changed by
+hand. A window without focus asks nothing, but for one answer when its first badge appears or the branches change. A Linked machine
+with a worfy that does not push is asked every 10 seconds while the window has focus. Each read
 reads the Gate's files and `git worktree list` again, while main lists the PRs with gh at most once per 60 seconds per folder asked,
-whatever the rate of asking. After a failure the interval doubles, up to 32 minutes, and the first success brings it back to 60 seconds.
+whatever the rate of reading. After a failure the interval doubles, up to 32 minutes, and the first success brings it back to 60 seconds.
 
 **Old and many PRs.** One read lists the 100 latest PRs in any state. A branch of a Ticket that is in work or was claimed in a branch, and a
 worktree's branch that names a Ticket, are looked up on their own when not in that list: at most 10 such lookups per read, and at most
@@ -744,14 +748,16 @@ Paths are compared with either separator and without regard to letter case, and 
 | The chips | `src/renderer/canvas/badges/ChecksBadges.tsx`, `src/renderer/canvas/badges/checks-badges.css` |
 | Review threads, and the room on the card | `src/renderer/canvas/badges/ReviewThreads.tsx`, `src/renderer/canvas/badges/review-threads.css`, `src/renderer/canvas/ticket-card.ts` |
 | `Waits: N answers` on the Pipeline board | `src/renderer/pipeline/board.ts`, `src/renderer/pipeline/PipelineBoard.tsx` |
-| The renderer's copy, polling, branches in work | `src/renderer/canvas/badges/use-checks.ts` |
+| The renderer's copy, the subscription, branches in work | `src/renderer/canvas/badges/use-checks.ts`, `src/renderer/push.ts` |
+| When the checks are read again and sent | `src/main/push/scheduler.ts`, `src/main/push/transcripts.ts`, `src/main/gate/state-watch.ts` |
 | Open PR | `src/renderer/canvas/actions/OpenPr.tsx` |
 | The Windows temporary folder | `src/main/projects/temp-folder.ts`, `src/shared/temp-folder.ts` |
 
 Choosing an account when a Project is connected is in `src/main/github/accounts.ts` ([Projects](projects.md)). Deployments for the Stage
 "Deploy" are in `src/main/github/deployments.ts` ([Workflow](workflow.md)).
 
-**Data flow.** `useChecks` calls `checks.get` with the folder, the Project and the Ticket branches in work. The handler checks them and calls
+**Data flow.** `useChecks` calls `checks.watch` with the folder, the Project and the Ticket branches in work (`checks.get` without focus, and to an
+older Linked machine). The handler checks them and calls
 `readChecks`: `git worktree list`, then `GateReader.read` for each worktree and `PrTracker.read` for the branches, plus the Ticket branches of
 the worktrees. The answer is parsed against its schema, so the extra fields of a tracked PR that the Stage needs do not reach the renderer.
 `ChecksBadges` picks the Ticket's worktree and PR from the snapshot and draws the chips. The slot system picks up this file by itself, through
@@ -760,7 +766,7 @@ the worktrees. The answer is parsed against its schema, so the extra fields of a
 **Main tests.**
 
 - `test/e2e/checks-badges.spec.ts`: the whole Feature in the app over a gh stub, with nothing written, and gh missing.
-- `test/unit/checks-badges.test.tsx`: what each subject shows, polling, several repositories, the same folder asked by two Projects.
+- `test/unit/checks-badges.test.tsx`: what each subject shows, the subscription and the focus, several repositories, the same folder asked by two Projects.
 - `test/unit/review-threads-badge.test.tsx`: which threads count, several repositories, the click, the room on the card.
 - `test/unit/pipeline-board.test.tsx`: `Waits: N answers` on Human review only.
 - `test/unit/gate-state.test.ts`, `test/unit/gate-key-spelling.test.ts`, `test/contract/gate-key-agreement.test.ts`: reading the Gate,

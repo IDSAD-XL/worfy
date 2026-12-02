@@ -146,6 +146,44 @@ describe('readNewLines', () => {
 })
 
 // The window read from the end of a transcript (worfy-ui ticket 21).
+describe('readLinesBefore: a file that has not grown, a canceled read (worfy-perf ticket 05)', () => {
+  it('reads nothing of a file that still ends where it is known to; any other end reads it', async () => {
+    await writeFile(file, '{"n":1}\n{"n":2}\n')
+    const first = await readLinesBefore(file, { windowBytes: 4096 })
+    expect(first).toMatchObject({ unchanged: false, end: { size: 16 } })
+    const again = await readLinesBefore(file, { windowBytes: 4096, known: first.end! })
+    expect(again).toMatchObject({ lines: [], bytesRead: 0, unchanged: true, end: first.end, reset: false })
+
+    await appendFile(file, '{"n":3}')
+    // A half-written line is not shown, and is no reason to read the window at each look either.
+    const half = await readLinesBefore(file, { windowBytes: 4096, known: first.end! })
+    expect(half).toMatchObject({ lines: ['{"n":1}', '{"n":2}'], unchanged: false, end: { size: 23 } })
+    expect(await readLinesBefore(file, { windowBytes: 4096, known: half.end! })).toMatchObject({ unchanged: true, bytesRead: 0 })
+
+    await appendFile(file, '\n')
+    expect((await readLinesBefore(file, { windowBytes: 4096, known: half.end! })).lines).toEqual(['{"n":1}', '{"n":2}', '{"n":3}'])
+    await truncate(file, 8)
+    expect((await readLinesBefore(file, { windowBytes: 4096, known: half.end! })).lines).toEqual(['{"n":1}'])
+    expect((await readLinesBefore(file, { windowBytes: 4096, known: { size: 8, fileId: 'another file' } })).lines).toEqual(['{"n":1}'])
+  })
+
+  it('a missing file has no end and is never unchanged', async () => {
+    expect(await readLinesBefore(join(dir, 'absent.jsonl'), { windowBytes: 4096, known: { size: 0, fileId: null } })).toMatchObject({ lines: [], end: null, unchanged: false })
+  })
+
+  it('a canceled read fails, and the file is closed', async () => {
+    await writeFile(file, '{"n":1}\n')
+    const canceled = new AbortController()
+    canceled.abort(new Error('the read was canceled'))
+    await expect(readLinesBefore(file, { windowBytes: 4096, signal: canceled.signal })).rejects.toThrow('the read was canceled')
+    const later = new AbortController()
+    const read = readLinesBefore(file, { windowBytes: 4096, signal: later.signal })
+    later.abort(new Error('canceled on the way'))
+    await expect(read).rejects.toThrow('canceled on the way')
+    expect((await readLinesBefore(file, { windowBytes: 4096 })).lines).toEqual(['{"n":1}'])
+  })
+})
+
 describe('readLinesBefore', () => {
   /** Lines `{"n":N}` padded to `width` bytes with their line end. */
   const padded = (count: number, width = 100, eol = '\n') =>

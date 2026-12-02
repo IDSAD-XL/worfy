@@ -44,7 +44,6 @@ interface SubagentsStore {
   bySession: Readonly<Record<string, SessionFiles>>
 }
 
-const EMPTY_FILES: SessionFiles = { signals: [], files: [], found: false }
 const EMPTY_TREE: readonly SubagentInfo[] = []
 const NO_SESSIONS: readonly string[] = []
 const keyOf = (root: string, sessionId: string): string => `${root}\0${sessionId}`
