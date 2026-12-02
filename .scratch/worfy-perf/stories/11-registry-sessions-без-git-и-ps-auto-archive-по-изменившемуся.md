@@ -205,3 +205,30 @@ fast — exit 0.
    не изменилась?
    - Ответ: stamp содержит текст файла `gitdir` каждого worktree, а он изменился.
    - Строки: `src/main/claude-home/worktree-lists.ts:57-68`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 (narrow) of review depth high, PR head 189db155c (code head 7a7c47580, after it only the ticket file), delta from be076fe5c. Round 1 had three reviewers: correctness VERIFIED (2 low); module boundaries REJECTED on one med ("Never" ticks started `ps` and git); tests REJECTED on three med (rules that keep a live Node on the Canvas were untested).
+>
+> Module boundaries, round 2 — VERIFIED:
+> - "Never" without an archived Node: 0 processes, 0 file operations per tick (it was 10 `ps` and 100 readFile on the same fixture). Ordinary Project: from tick 3 no Project is walked; the rule for another Vendor's signals does not bring the old cost back.
+> - Entries of removed Projects are dropped. The three docs pages match the code. merge-tree is clean with origin/main and with #2508.
+>
+> Correctness, round 2 — VERIFIED:
+> - An empty worktree list is no longer kept: after PATH emptied, `.git/HEAD` renamed or `.git` moved away, the live Node stays once the fault is over (24 cases on real git).
+> - Old against new code: 4 new seeds of 250 ticks with real git, Layouts equal after every tick, 562 walks against 2275. 9 mutants of the delta red.
+>
+> Tests, round 2 — VERIFIED:
+> - The round 1 survivors are red in named tests. 50 mutants run, 42 red; none of the 8 survivors takes a live Node off.
+> - 30 new seeds of 400 ticks with 4 Projects against the old code: equal Layouts. The git timeline has no clock race, by reading.
+>
+> Low, not blocking:
+> - index.ts:409-436: the Vendor mark lives in the app's wiring; a "Archive finished sessions now" at the same time may delay one Project by one tick (10 min), never a wrong archive.
+> - archive-ticks.test.ts:771: the shorter timeline never goes from "Never" back to a threshold.
+>
+> Not checked by the reviewers: Windows and Linux at run time (CI decides), `pnpm test:perf`, e2e, the manual item.
+>
+> Review depth: high — the ticket's line
+> Review tokens: 607920 for round 2 as the agents reported; round 1 not measured
