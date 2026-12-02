@@ -50,13 +50,19 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
 - `src/main/push/handlers.ts`, `src/main/push/transcripts.ts` — каналы подписки поверх scheduler-а; события файлов Session
   (новые).
 - `src/shared/push.ts` — поля обновления (новый).
-- `src/main/usage/transcript-index/{changes,app-index,index,protocol,start,worker}.ts` — worker сообщает main, у каких
-  Session изменились файлы, и смотрит названный файл заново (`changes.ts` — новый).
+- `src/main/usage/transcript-index/changes.ts` — какие Session изменились (новый).
+- `src/main/usage/transcript-index/app-index.ts` — worker сообщает main, у каких Session изменились файлы.
+- `src/main/usage/transcript-index/index.ts` — названный файл читается заново.
+- `src/main/usage/transcript-index/protocol.ts` — сообщения об этом.
+- `src/main/usage/transcript-index/start.ts` — запуск worker-а.
+- `src/main/usage/transcript-index/worker.ts` — worker.
 - `src/main/gate/state-watch.ts` — watch папки состояния gate (новый).
 - `src/main/ipc/linked.ts` — подписки окна на другой Machine: общая на Machine, повтор после reconnect, отписка; отказанная
   подписка не считается.
-- `src/main/clients.ts`, `src/main/link/{connection,ipc-adapter,service}.ts` — событие на другую Machine: когда оно ушло из
-  процесса (`deliver`) и предел 16 MB для событий.
+- `src/main/clients.ts` — событие на другую Machine: когда оно ушло из процесса (`deliver`).
+- `src/main/link/connection.ts` — отправка события и предел 16 MB.
+- `src/main/link/ipc-adapter.ts` — `deliver` клиента другой Machine.
+- `src/main/link/service.ts` — `deliver` для LinkPeer.
 - `src/main/claude-home/tail.ts` — окно 2 MB не читается, если файл кончается там же; отмена чтения.
 - `src/renderer/push.ts` — подписка в renderer (новый).
 - `src/renderer/session/agent-tails.ts` — окна 2 MB: одно чтение на агента, отмена (новый).
@@ -80,8 +86,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
   `test/contract/linked-shared-subscriptions.test.ts`, `test/e2e/toast-placement.spec.ts` — test-ы опросов стали test-ами
   подписок.
 - `test/perf/known/` — удалить файлы общего сценария, если они остались.
-- `docs/features/{sessions,gate-and-github,transcripts-and-usage,workflow,vendors}.md` — где страницы называют интервалы
-  опросов.
+- `docs/features/sessions.md` — где страница называет интервалы опросов.
+- `docs/features/gate-and-github.md` — то же.
+- `docs/features/transcripts-and-usage.md` — то же.
+- `docs/features/workflow.md` — то же.
+- `docs/features/vendors.md` — то же.
 - Read only: `src/main/usage/transcript-index/client.ts`, `src/main/claude-home/subagents.ts`,
   `src/main/claude-home/binding-signals.ts`, `test/contract/perf/heavy-user.ts`.
 
@@ -182,9 +191,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
   затронутых test-ов до gate нашёл ещё одно: ожидание `push-channels.test.ts` зависело от нагрузки (30 ms реального времени) —
   теперь оно ждёт сами чтения.
 - **Проверки round 1 ревью на e1bea08d7** (main 6f693a9a1): gate fast — exit 0, `[gate] green (fast)`: lint, typecheck, test
-  (load 11–21); 129 файлов test-ов затронутых модулей — exit 0 (3135 passed, 4 skipped; load 15). 48 mutant-ов — все красные, в том
-  числе все, выжившие на ревью. #2516 (Ticket 10) на тот час не влит: rebase на него, удаление `test/perf/known/05-all-at-once.ts`
+  (load 11–21); 129 файлов test-ов затронутых модулей — exit 0 (3135 passed, 4 skipped; load 15). 48 своих mutant-ов правил round 1 —
+  все красные, среди них выжившие на ревью из списка MUST FIX. **Выжили и test-ов не получили (low):** ревью test-ов на d425717b6
+  перезапустило 25 mutant-ов, 9 выжили: порядок в `run` и предел в `arm` (`scheduler.ts`), уничтоженный клиент (там же),
+  `key.pushed = false` (`renderer/push.ts`), `REGISTRY_LAG_MS = 0`, темп для живого процесса, отметка Session без имени
+  (`useClaudeHome.ts`), `visibilitychange` (`use-checks.ts`), `state-watch.ts:26`. #2516 (Ticket 10) на тот час не влит: rebase на него, удаление `test/perf/known/05-all-at-once.ts`
   и новые числа all-at-once не сделаны; сценарий budget в этом round не запускался (он scheduler не зовёт).
+- **Round 2 ревью, исправлено.** Все окна одной Machine — один клиент. Второе окно, открывшее ключ (или попросившее перечитать его),
+  пока обновление ключа ждёт медленного соединения, снимало это обновление с отправки, и первое окно оставалось на старом ответе.
+  Теперь ждущее обновление уходит всегда; окно, у которого эта версия уже есть, отбрасывает повтор по версии. Test-ы:
+  `push-scheduler.test.ts` (ответ и ошибка; прежний test закреплял ошибку) и `linked-shared-subscriptions.test.ts` (две стороны Link,
+  второе окно остаётся, закрывается, получает ошибку) — 5 красных до правки. Mutant «открытие снимает ждущее» красный в обоих.
 - **После rebase на 6f693a9a1** (#2513 трогает `transcript-index/index.ts`; конфликт — комментарий и строка import-а), 35287f0ab:
   117 файлов test-ов затронутых модулей — exit 0 (3332 passed, 9 skipped), `pnpm typecheck` — exit 0, `pnpm lint` — exit 0; gate
   fast после rebase не повторялся.

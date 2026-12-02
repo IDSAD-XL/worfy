@@ -629,15 +629,32 @@ describe('a client over a connection', () => {
     expect(values(slow)).toEqual([1, 3])
   })
 
-  it('opened again while an update of it waits, it is answered with the latest and sent nothing twice', async () => {
+  it('opened again while an update of it waits (a second window of that machine), it is answered with the latest, and the first window is sent it too', async () => {
     const source = sourceOf(0)
     const slow = connected('link:mac/1')
     await push.open(slow.client, 'k', source, slow.send)
     await change(source, 1)
     await change(source, 2)
-    expect((await push.open(slow.client, 'k', source, slow.send)).result).toEqual({ ok: true, value: 2 })
+    const again = await push.open(slow.client, 'k', source, slow.send)
+    expect(again.result).toEqual({ ok: true, value: 2 })
     slow.out()
-    expect(values(slow)).toEqual([1])
+    expect(values(slow)).toEqual([1, 2])
+    // The window that asked has it: it drops the repeat by its version.
+    expect(slow.sent.at(-1)!.update.version).toBe(again.version)
+    slow.out()
+    expect(slow.outs).toEqual([])
+  })
+
+  it('opened again while a failure of it waits, the first window is sent the failure too', async () => {
+    const source = sourceOf(0)
+    const slow = connected('link:mac/1')
+    await push.open(slow.client, 'k', source, slow.send)
+    await change(source, 1)
+    source.read = () => Promise.reject(new Error('cannot read'))
+    await change(source, 2)
+    expect((await push.open(slow.client, 'k', source, slow.send)).result).toEqual({ ok: false, error: 'cannot read' })
+    slow.out()
+    expect(values(slow)).toEqual([1, 'error: cannot read'])
   })
 
   it('an update too large for it is the failure of that key, said and logged once; the other keys and the next that fits go on', async () => {

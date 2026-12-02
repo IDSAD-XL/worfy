@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-perf · Ticket: 05 · PR: - · Language: ru
 
 ## 2. Scheduler: события ключа сливаются в одно чтение
 
-Code: `src/main/push/scheduler.ts:249-263` · key lines: 250, 251, 256, 262
+Code: `src/main/push/scheduler.ts:246-260` · key lines: 247, 248, 253, 259
 
 ```ts
   private want(entry: Entry, { lagMs = 0, gapMs = GAP_MS }: TouchOptions): void {
@@ -44,7 +44,7 @@ Code: `src/main/push/scheduler.ts:249-263` · key lines: 250, 251, 256, 262
 
 ## 3. Равный ответ не отправляется
 
-Code: `src/main/push/scheduler.ts:341-359` · key lines: 341, 342, 343, 354, 355
+Code: `src/main/push/scheduler.ts:338-355` · key lines: 338, 339, 340, 351, 352
 
 ```ts
     if (entry.update !== null && isDeepStrictEqual(entry.update.result, result)) return
@@ -65,7 +65,6 @@ Code: `src/main/push/scheduler.ts:341-359` · key lines: 341, 342, 343, 354, 355
       return
     }
     entry.sentAt = this.clock.now()
-    subscriber.version = update.version
 ```
 
 - Что делает: ответ сравнивается с прошлым; новый получает версию и уходит каждому подписчику. Тот, чей первый ответ ещё в
@@ -205,11 +204,11 @@ Test-ы затронутых модулей, gate fast, `pnpm typecheck`, `pnpm 
 1. Почему срок чтения ключа не сдвигается каждым новым событием, а равный ответ всё же тратит чтение?
    - Ответ: срок — минимум из назначенных, иначе при непрерывной записи чтение не наступило бы никогда. Узнать, что ответ тот
      же, можно только прочитав его; не отправляется он уже после сравнения.
-   - Строки: `src/main/push/scheduler.ts:252`, `src/main/push/scheduler.ts:341`
+   - Строки: `src/main/push/scheduler.ts:249`, `src/main/push/scheduler.ts:338`
 2. Что увидит окно, если worker transcript index-а упал, а файл изменился после этого?
    - Ответ: остановка worker-а сообщается как «могло измениться всё», ключи перечитываются, и вопрос запускает новый worker.
      Если и это событие пропало, изменение найдёт страховочный тик.
-   - Строки: `src/main/push/transcripts.ts:34`, `src/main/push/scheduler.ts:256`
+   - Строки: `src/main/push/transcripts.ts:34`, `src/main/push/scheduler.ts:253`
 3. Почему ответ на подписку не заменяет событие, пришедшее раньше него?
    - Ответ: у ответа версия меньше показанной, и он отбрасывается.
    - Строки: `src/renderer/push.ts:142`

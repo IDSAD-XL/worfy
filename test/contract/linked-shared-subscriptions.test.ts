@@ -117,7 +117,7 @@ const projects = () => [{ path: PROJECT }]
 /** The Claude home watchers B opened, each with its change callback, open until closed. */
 const homeWatchers: { onChange: (change: { sessions: boolean; transcripts: string[] }) => void; open: boolean }[] = []
 /** The live Sessions of B's Project. */
-const live = { sessions: [] as { pid: number; sessionId: string; cwd: string; status: 'idle' | 'busy' }[] }
+const live = { sessions: [] as { pid: number; sessionId: string; cwd: string; status: 'idle' | 'busy' }[], error: null as string | null }
 const registry = {
   watch: async (_root: unknown, onChange: (change: { sessions: boolean; transcripts: string[] }) => void) => {
     const watcher = { onChange, open: true }
@@ -132,7 +132,10 @@ const registry = {
   sessions: async () => ({ live: [], history: [] }),
   transcriptPath: async () => null,
   worktrees: async () => [],
-  live: async () => live.sessions,
+  live: async () => {
+    if (live.error !== null) throw new Error(live.error)
+    return live.sessions
+  },
 } as unknown as ClaudeHomeRegistry
 const claudeHomeSubscriptions = new ClaudeHomeSubscriptions(registry, new Set())
 /** What B's stand-in readers answer, by a number: a Session's branch, a Subagent of it, a PR. */
@@ -275,12 +278,14 @@ beforeEach(async () => {
   await a.service.connect(bId)
   homeWatchers.length = 0
   live.sessions = []
+  live.error = null
   first = new Window(1)
   second = new Window(2)
   screens.windows = [first, second].map((window) => ({ isDestroyed: () => false, webContents: window }))
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   const current = bench
   bench = undefined
   screens.windows = []
@@ -433,6 +438,53 @@ describe('two windows of A on one Project of B', () => {
     expect(await windowCall(second, close, input)).toEqual({ ok: true, value: { closed: true } })
     await until(() => appPush.size === before)
     expect(appPush.size).toBe(before)
+  })
+
+  it.each([
+    { then: 'stays', error: null },
+    { then: 'closes', error: null },
+    { then: 'hears of a failure', error: 'cannot read' },
+  ])('a slow link: the second window opens a key whose update waits, and $then; the first ends on the latest', async ({ then, error }) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const deliver = LinkConnection.prototype.deliver
+    const outs: (() => void)[] = []
+    vi.spyOn(LinkConnection.prototype, 'deliver').mockImplementation(function (this: InstanceType<typeof LinkConnection>, channel, payload, out) {
+      return deliver.call(this, channel, payload, () => outs.push(out))
+    })
+    const input = { projectRoot: PROJECT }
+    const event = 'claudeHome.livePushed'
+    const fire = (sessionId: string): void => {
+      live.sessions = [{ pid: process.pid, sessionId, cwd: PROJECT, status: 'idle' }]
+      appPush.touch(LIVE_TOPIC)
+    }
+    const latest = error === null ? { ok: true, value: { live: [{ sessionId: 'two' }] } } : { ok: false, error }
+    const isLatest = (answer: unknown): boolean => answer !== undefined && JSON.stringify(answer).includes(error ?? '"sessionId":"two"')
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toMatchObject({ ok: true })
+    fire('one')
+    await until(() => outs.length === 1 && first.heard(event).length === 1)
+    expect([outs.length, first.heard(event).length]).toEqual([1, 1])
+    // The next change is read, and waits for the update on its way: the second window is answered with it.
+    live.error = error
+    fire('two')
+    let answer: IpcResult<unknown> | undefined
+    const deadline = Date.now() + ms(5000)
+    while (!isLatest(answer) && Date.now() < deadline) {
+      await new Promise((wait) => setTimeout(wait, 50))
+      answer = await windowCall(second, 'claudeHome.watchLive', input)
+    }
+    expect(answer).toMatchObject({ ok: true, value: { result: latest } })
+    if (then === 'closes') expect(await windowCall(second, 'claudeHome.unwatchLive', input)).toEqual({ ok: true, value: { closed: true } })
+    await settle()
+    expect(first.heard(event)).toHaveLength(1)
+
+    outs.shift()!()
+    await until(() => first.heard(event).length === 2)
+    expect(first.heard(event).slice(1)).toMatchObject([{ result: latest }])
+    // The window that asked has that version already, and drops it.
+    expect(first.heard(event)[1]).toMatchObject({ version: (answer as unknown as { value: { version: number } }).value.version })
+    first.emit('destroyed')
+    second.emit('destroyed')
+    await settle()
   })
 
   it('a push goes out by the way that says when it is out, any other event by the one that says when it is too large', async () => {

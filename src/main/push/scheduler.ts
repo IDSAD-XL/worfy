@@ -105,8 +105,6 @@ interface Subscriber {
   readonly send: PushSend<unknown>
   /** Whether its own call is answered: until then the answer goes there. */
   answered: boolean
-  /** The version it has, by the answer of its call or by what it was sent last. */
-  version: number
   /** Its last update was too large for its connection. */
   tooLarge: boolean
 }
@@ -186,7 +184,7 @@ export class PushScheduler {
       this.entries.set(key, entry)
     }
     // One that asks again (a second window behind one client of a Linked machine) keeps being sent to meanwhile.
-    const subscriber: Subscriber = entry.subscribers.get(client.id) ?? { client, send: send as Subscriber['send'], answered: false, version: 0, tooLarge: false }
+    const subscriber: Subscriber = entry.subscribers.get(client.id) ?? { client, send: send as Subscriber['send'], answered: false, tooLarge: false }
     entry.subscribers.set(client.id, subscriber)
     if (entry.update === null || !entry.update.result.ok) await (entry.reading ?? this.read(entry, false))
     else {
@@ -196,7 +194,6 @@ export class PushScheduler {
     }
     const update = entry.update as PushUpdate<T>
     subscriber.answered = true
-    subscriber.version = update.version
     this.arm()
     return update
   }
@@ -356,7 +353,6 @@ export class PushScheduler {
       return
     }
     entry.sentAt = this.clock.now()
-    subscriber.version = update.version
     let gone = false
     const out = (): void => {
       if (gone || outbox === null) return
@@ -379,14 +375,17 @@ export class PushScheduler {
     }
   }
 
-  /** What a client over a connection was sent is out: sends it the first key that waits. */
+  /**
+   * What a client over a connection was sent is out: sends it the first key that waits, also when a call of it was answered
+   * with that meanwhile. All windows of a Machine are one client, and only the one that called has the answer.
+   */
   private sendNext(client: NavigatingClient, outbox: Outbox): void {
     for (const key of outbox.waiting) {
       if (outbox.busy) break
       outbox.waiting.delete(key)
       const entry = this.entries.get(key)
       const subscriber = entry?.subscribers.get(client.id)
-      if (entry === undefined || entry.update === null || subscriber?.client !== client || entry.update.version <= subscriber.version) continue
+      if (entry === undefined || entry.update === null || subscriber?.client !== client) continue
       this.send(entry, entry.update, subscriber)
     }
     this.arm()
