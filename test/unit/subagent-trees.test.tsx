@@ -206,6 +206,74 @@ describe('hidden Subagent entries', () => {
   })
 })
 
+describe('useSubagentTrees: events of a live Session (worfy-perf ticket 06)', () => {
+  /** Live Sessions in the store, each with one running Subagent. */
+  async function start(sessionIds: string[]) {
+    const { acceptAgentEvent, subscribeSessions, useSessionLogs } = await import('../../src/renderer/session/store')
+    const call = (sessionId: string, id: string) =>
+      act(() => acceptAgentEvent({ sessionId, event: { type: 'tool_use', id, name: 'Agent', input: { subagent_type: 'scout' }, parentToolUseId: null } }))
+    for (const sessionId of sessionIds) call(sessionId, `call-${sessionId.slice(0, 4)}`)
+    /** Streams a delta and waits for the frame that brings it. */
+    const stream = async (sessionId: string) => {
+      const arrived = vi.fn()
+      const off = subscribeSessions([sessionId], arrived)
+      await act(async () => {
+        acceptAgentEvent({ sessionId, event: { type: 'delta', kind: 'text', text: 'more ', parentToolUseId: null } })
+        await vi.waitFor(() => expect(arrived).toHaveBeenCalled())
+      })
+      off()
+      expect(useSessionLogs.getState().logs[sessionId]?.events.at(-1)?.type).toBe('delta')
+    }
+    return { call, stream }
+  }
+
+  /** The trees of `ids`, with how often the hook rendered; the files of every one of them are in. */
+  async function watch(ids: string[]) {
+    const store = await import('../../src/renderer/claude-home/subagents')
+    let renders = 0
+    const hook = renderHook(() => {
+      renders += 1
+      return store.useSubagentTrees(ROOT, ids)
+    })
+    await vi.waitFor(() => expect(Object.keys(store.useSubagentsStore.getState().bySession)).toHaveLength(ids.length))
+    await act(async () => Promise.resolve())
+    return { hook, renders: () => renders }
+  }
+
+  beforeEach(() => {
+    filesOf = () => ({ signals: [], files: [], found: false })
+  })
+
+  it('text streaming in one Session keeps every tree, and renders nothing', async () => {
+    const { stream } = await start([A, B])
+    const { hook, renders } = await watch([A, B])
+    const before = hook.result.current
+    const drawn = renders()
+    expect([...before.keys()]).toEqual([A, B])
+    await stream(A)
+    await stream(A)
+    expect(renders()).toBe(drawn)
+    expect(hook.result.current).toBe(before)
+  })
+
+  it('a Subagent started in one Session rebuilds the tree of that one; the tree of the other is the same object', async () => {
+    const { call } = await start([A, B])
+    const { hook } = await watch([A, B])
+    const before = hook.result.current
+    call(A, 'call-more')
+    expect(hook.result.current.get(A)).toHaveLength(2)
+    expect(hook.result.current.get(B)).toBe(before.get(B))
+  })
+
+  it('an event of a Session outside the list renders nothing', async () => {
+    const { call } = await start([B])
+    const { renders } = await watch([A])
+    const drawn = renders()
+    call(B, 'call-more')
+    expect(renders()).toBe(drawn)
+  })
+})
+
 // A Session whose tree main builds from its Vendor's process (a Codex Session, worfy-multi-vendor ticket 34):
 // no file event comes for it, so it is asked again while a Subagent of it runs, less often than files,
 // and when the Project's history shows the Session changed.

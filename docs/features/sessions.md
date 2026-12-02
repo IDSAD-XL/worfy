@@ -497,7 +497,9 @@ the queue during a turn. The driver of the Vendor turns its agent's messages int
 transcript files are parsed into ([Vendors](vendors.md)). The
 events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. `queue`, `settings`,
 `context` and `cache` events are not transcript rows: the store keeps only the latest of each, and a `cache` event only until
-the next `result`.
+the next `result`. Streamed `delta` events wait for the next animation frame and are one update of the store per frame, or
+after 100 ms in a window that draws no frame (a hidden one). Any other event of the Session is taken at once, together with the
+deltas before it. A change of one Session's log wakes only the views that read that Session.
 
 **Main tests.**
 
@@ -512,6 +514,7 @@ the next `result`.
   a Codex Session from a terminal, its transcript and Resume with the question.
 - `test/unit/agent-queue.test.ts`, `test/unit/agent-options.test.ts`, `test/unit/resume-rule.test.ts`,
   `test/unit/session-process-exit.test.ts`.
+- `test/unit/session-store.test.tsx`: the renderer store, its updates per frame and its readers per Session.
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.

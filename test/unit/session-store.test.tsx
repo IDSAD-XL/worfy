@@ -1,0 +1,308 @@
+// The renderer's store of Session events (src/renderer/session/store.ts; worfy-perf ticket 06): a change of one
+// Session's log wakes only that Session's readers, and the streamed `delta` events of one animation frame are one
+// update of the store, with every other event taken at once and after the deltas that came before it.
+import { act, cleanup, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AgentEvent } from '../../src/shared/agent/events'
+
+const A = 'session-a'
+const B = 'session-b'
+
+const delta = (text: string, kind: 'text' | 'thinking' = 'text', parentToolUseId: string | null = null): AgentEvent => ({ type: 'delta', kind, text, parentToolUseId, at: 1 })
+const prompt = (text: string): AgentEvent => ({ type: 'prompt', text, at: 1 })
+const whole = (text: string): AgentEvent => ({ type: 'text', text, messageId: 'm1', parentToolUseId: null, synthetic: false, at: 1 })
+const idle: AgentEvent = { type: 'state', state: 'idle', error: null, at: 1 }
+const failed: AgentEvent = { type: 'state', state: 'error', error: 'stopped', at: 1 }
+// The store reads only the type of these three.
+const question = { type: 'question_request', requestId: 'q-1', at: 1 } as AgentEvent
+const permission = { type: 'permission_request', requestId: 'p-1', at: 1 } as AgentEvent
+const result = { type: 'result', isError: false, at: 1 } as AgentEvent
+
+/** The animation frames asked for and not cancelled; `frame()` runs them, as the window does before it paints. */
+let frames: Map<number, FrameRequestCallback>
+const frame = (): void => {
+  const due = [...frames.values()]
+  frames.clear()
+  for (const callback of due) callback(0)
+}
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  frames = new Map()
+  let asked = 0
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    asked += 1
+    frames.set(asked, callback)
+    return asked
+  })
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => void frames.delete(id))
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+/** The store with a log of Session A and of Session B open, a counter of its updates, and the events of a Session in short. */
+async function open() {
+  const store = await import('../../src/renderer/session/store')
+  for (const sessionId of [A, B]) store.acceptAgentEvent({ sessionId, event: prompt('go') })
+  let updates = 0
+  store.useSessionLogs.subscribe(() => {
+    updates += 1
+  })
+  const logOf = (sessionId: string) => store.useSessionLogs.getState().logs[sessionId]
+  return {
+    store,
+    accept: (sessionId: string, ...events: AgentEvent[]) => {
+      for (const event of events) store.acceptAgentEvent({ sessionId, event })
+    },
+    updates: () => updates,
+    logOf,
+    shown: (sessionId: string) => (logOf(sessionId)?.events ?? []).map((event) => ('text' in event ? `${event.type}: ${event.text}` : event.type)),
+  }
+}
+
+describe('readers of the log of one Session', () => {
+  it('are not woken by an event of another Session', async () => {
+    const { store, accept, shown } = await open()
+    const wokenA = vi.fn()
+    const wokenB = vi.fn()
+    const off = store.subscribeSessions([A], wokenA)
+    store.subscribeSessions([B], wokenB)
+    accept(A, whole('answer'), idle)
+    expect(wokenA).toHaveBeenCalledTimes(2)
+    expect(wokenB).not.toHaveBeenCalled()
+    accept(A, delta('a'))
+    frame()
+    expect(wokenA).toHaveBeenCalledTimes(3)
+    expect(wokenB).not.toHaveBeenCalled()
+    off()
+    accept(A, idle)
+    accept(B, idle)
+    expect(wokenA).toHaveBeenCalledTimes(3)
+    expect(wokenB).toHaveBeenCalledTimes(1)
+    expect(shown(B)).toEqual(['notice: go', 'state'])
+  })
+
+  it('do not render for another Session, and keep its log the same object', async () => {
+    const { store, accept, logOf } = await open()
+    let renders = 0
+    const view = renderHook(() => {
+      renders += 1
+      return store.useSessionLog(B)
+    })
+    const before = view.result.current
+    const first = renders
+    act(() => {
+      accept(A, whole('answer'), delta('a'))
+      frame()
+    })
+    expect(renders).toBe(first)
+    expect(view.result.current).toBe(before)
+    expect(logOf(B)).toBe(before)
+    act(() => accept(B, idle))
+    expect(view.result.current.events).toHaveLength(2)
+  })
+
+  it('follow the Session they are given next', async () => {
+    const { store, accept } = await open()
+    const view = renderHook(({ id }: { id: string | null }) => store.useSessionLog(id), { initialProps: { id: A as string | null } })
+    view.rerender({ id: B })
+    act(() => accept(B, idle))
+    expect(view.result.current.events.map((event) => event.type)).toEqual(['notice', 'state'])
+    view.rerender({ id: null })
+    expect(view.result.current.events).toEqual([])
+  })
+})
+
+describe('the deltas of one animation frame', () => {
+  it('are one update of the store, joined into one event', async () => {
+    const { accept, updates, shown } = await open()
+    for (let index = 0; index < 50; index += 1) accept(A, delta(`${index} `))
+    expect(updates()).toBe(0)
+    expect(frames.size).toBe(1)
+    frame()
+    expect(updates()).toBe(1)
+    expect(shown(A)).toEqual(['notice: go', `delta: ${Array.from({ length: 50 }, (_, index) => `${index} `).join('')}`])
+    // The next frame's deltas join the same block.
+    accept(A, delta('end'))
+    frame()
+    expect(shown(A)).toHaveLength(2)
+    expect(shown(A)[1]).toMatch(/49 end$/)
+    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('keep blocks of another kind or of another Subagent apart, in their order', async () => {
+    const { accept, shown } = await open()
+    accept(A, delta('t1', 'thinking'), delta('t2', 'thinking'), delta('a'), delta('b', 'text', 'toolu_1'), delta('c', 'text', 'toolu_1'), delta('d'))
+    frame()
+    expect(shown(A)).toEqual(['notice: go', 'delta: t1t2', 'delta: a', 'delta: bc', 'delta: d'])
+  })
+
+  it('of two Sessions are one update, each in its own log', async () => {
+    const { accept, updates, shown } = await open()
+    accept(A, delta('a1'))
+    accept(B, delta('b1'))
+    accept(A, delta('a2'))
+    frame()
+    expect(updates()).toBe(1)
+    expect(shown(A)).toEqual(['notice: go', 'delta: a1a2'])
+    expect(shown(B)).toEqual(['notice: go', 'delta: b1'])
+  })
+
+  it('arrive when no frame comes: a hidden or covered window gets none', async () => {
+    const { store, accept, updates, shown } = await open()
+    accept(A, delta('a'), delta('b'))
+    vi.advanceTimersByTime(store.HOLD_DELTAS_MS - 1)
+    expect(updates()).toBe(0)
+    vi.advanceTimersByTime(1)
+    expect(updates()).toBe(1)
+    expect(shown(A)).toEqual(['notice: go', 'delta: ab'])
+    // The frame that never came is given up, and the next deltas ask for their own.
+    expect(frames.size).toBe(0)
+    accept(A, delta('c'))
+    expect(frames.size).toBe(1)
+    vi.advanceTimersByTime(store.HOLD_DELTAS_MS)
+    expect(shown(A)).toEqual(['notice: go', 'delta: abc'])
+  })
+
+  it('keep the cap of the log as if each had come alone', async () => {
+    const { store, accept, logOf } = await open()
+    for (let index = 1; index < store.KEEP_EVENTS; index += 1) accept(A, idle)
+    expect(logOf(A)?.events).toHaveLength(store.KEEP_EVENTS)
+    accept(A, delta('a'), delta('b'), delta('t', 'thinking'))
+    frame()
+    expect(logOf(A)?.events).toHaveLength(store.KEEP_EVENTS)
+    expect(logOf(A)?.first).toBe(2)
+    expect(logOf(A)?.events.slice(-2)).toEqual([delta('ab'), delta('t', 'thinking')])
+  })
+
+  it('the delta that opens a log is taken at once', async () => {
+    const { store, accept, shown } = await open()
+    accept('new', delta('a'), delta('b'))
+    expect(shown('new')).toEqual(['delta: a'])
+    frame()
+    expect(shown('new')).toEqual(['delta: ab'])
+    expect(store.useSessionLogs.getState().logs.new?.opened).toBeGreaterThan(0)
+  })
+})
+
+describe('an event that is not a delta', () => {
+  it.each([
+    ['the end of the turn', result],
+    ['an error', failed],
+    ['a question', question],
+    ['a permission request', permission],
+    ['the whole text', whole('ab')],
+  ])('%s is taken at once, in one update with the deltas before it', async (_name, event) => {
+    const { store, accept, shown } = await open()
+    const seen: string[][] = []
+    store.subscribeSessions([A], () => seen.push(shown(A)))
+    accept(A, delta('a'), delta('b'))
+    accept(B, delta('other'))
+    accept(A, event)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.slice(0, 2)).toEqual(['notice: go', 'delta: ab'])
+    expect(seen[0]?.[2]?.startsWith(event.type)).toBe(true)
+    // The deltas of the other Session wait for the frame, and none of A comes twice.
+    expect(shown(B)).toEqual(['notice: go'])
+    frame()
+    expect(shown(B)).toEqual(['notice: go', 'delta: other'])
+    expect(seen).toHaveLength(1)
+    // A delta after the event starts a block of its own.
+    accept(A, delta('c'))
+    frame()
+    expect(shown(A).at(-1)).toBe('delta: c')
+  })
+
+  it('outside the transcript takes the deltas before it along, too', async () => {
+    const { accept, shown, logOf } = await open()
+    accept(A, delta('a'), { type: 'quiet', quietSince: 5 })
+    expect(shown(A)).toEqual(['notice: go', 'delta: a'])
+    expect(logOf(A)?.quietSince).toBe(5)
+    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('a Session that goes away with deltas held', () => {
+  it('`renamed` takes the deltas of both ids along, in one update', async () => {
+    const { store, accept, shown, updates, logOf } = await open()
+    accept('pending-1', prompt('hello'))
+    accept('sdk-1', prompt('later'))
+    const before = updates()
+    accept('pending-1', delta('a'))
+    accept('sdk-1', delta('b'))
+    store.acceptAgentEvent({ sessionId: 'sdk-1', event: { type: 'renamed', from: 'pending-1' } })
+    expect(updates()).toBe(before + 1)
+    expect(logOf('pending-1')).toBeUndefined()
+    expect(shown('sdk-1')).toEqual(['notice: hello', 'delta: a', 'notice: later', 'delta: b'])
+    expect(frames.size).toBe(0)
+    frame()
+    expect(logOf('pending-1')).toBeUndefined()
+  })
+
+  it('`renamed` wakes the readers of both ids', async () => {
+    const { store, accept } = await open()
+    accept('pending-1', prompt('hello'))
+    const from = vi.fn()
+    const to = vi.fn()
+    store.subscribeSessions(['pending-1'], from)
+    store.subscribeSessions(['sdk-1'], to)
+    store.acceptAgentEvent({ sessionId: 'sdk-1', event: { type: 'renamed', from: 'pending-1' } })
+    expect([from.mock.calls.length, to.mock.calls.length]).toEqual([1, 1])
+  })
+
+  it('a reset of the store drops them, with no frame or timer left', async () => {
+    const { store, accept } = await open()
+    accept(A, delta('a'))
+    store.useSessionLogs.setState({ logs: {} })
+    expect(frames.size).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+    frame()
+    expect(store.useSessionLogs.getState().logs).toEqual({})
+  })
+
+  it('a Session removed drops its own only', async () => {
+    const { store, accept, shown } = await open()
+    accept(A, delta('a'))
+    accept(B, delta('b'))
+    store.useSessionLogs.setState(({ logs }) => ({ logs: Object.fromEntries(Object.entries(logs).filter(([id]) => id !== A)) }))
+    frame()
+    expect(store.useSessionLogs.getState().logs[A]).toBeUndefined()
+    expect(shown(B)).toEqual(['notice: go', 'delta: b'])
+  })
+})
+
+describe('readers of several Sessions', () => {
+  it('the MCP servers of the newest are read from their own Sessions only', async () => {
+    const { store, accept } = await open()
+    const row = { name: 'example', status: 'connected' } as never
+    let renders = 0
+    const view = renderHook(() => {
+      renders += 1
+      return store.useLatestMcp([A, 'absent'])
+    })
+    const first = renders
+    act(() => accept(B, { type: 'mcp', servers: [row], at: 9 }))
+    expect(renders).toBe(first)
+    act(() => accept(A, { type: 'mcp', servers: [row], at: 5 }))
+    expect(view.result.current).toEqual([row])
+  })
+
+  it('useSessionLogsOf keeps its record while none of its Sessions changed', async () => {
+    const { store, accept, logOf } = await open()
+    const view = renderHook(() => store.useSessionLogsOf([A, 'absent']))
+    const before = view.result.current
+    expect(Object.keys(before)).toEqual([A])
+    act(() => accept(B, idle))
+    expect(view.result.current).toBe(before)
+    act(() => accept(A, idle))
+    expect(view.result.current[A]).toBe(logOf(A))
+    expect(view.result.current[A]?.events).toHaveLength(2)
+  })
+})

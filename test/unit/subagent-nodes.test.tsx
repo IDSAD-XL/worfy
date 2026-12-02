@@ -19,6 +19,7 @@ import subagentSource, {
   subagentPlaneRects,
   subagentRectsBySession,
   type SubagentNodeData,
+  visibleTree,
 } from '../../src/renderer/canvas/sources/subagents'
 import { formatElapsed, INTERRUPTED_TOOLTIP, statusLabel, withoutHidden } from '../../src/renderer/claude-home/subagents'
 import { useNavigation } from '../../src/renderer/session/navigation'
@@ -172,6 +173,71 @@ describe('buildSubagentNodes', () => {
     const agent = nodes.find((each) => variant(each) === 'agent')!
     // Not saved: the Canvas puts the Node back where the source has it (Canvas.tsx).
     expect(subagentSource.moved({ projectId: 'p-drag-none', layout: layoutWith(session) }, { ...agent, position: { x: agent.position.x + 200, y: agent.position.y + 200 } })).toBe(false)
+  })
+
+  describe('a Session that did not change (worfy-perf ticket 06)', () => {
+    const second = node({ id: 'session:second', kind: 'session', x: 100, y: 5000, data: { sessionId: 'second' } })
+    const of = (nodes: ReturnType<typeof buildSubagentNodes>, parentId: string) => nodes.filter((each) => each.parentId === parentId)
+    const pair = (first: readonly SubagentInfo[], other: readonly SubagentInfo[]) => new Map([[S7, first], ['second', other]])
+    const FOLDED = {}
+
+    it('keeps its Nodes, without building them again', () => {
+      const tree = tree7(RUNNING_AT)
+      const other = tree7(RUNNING_AT)
+      const before = buildSubagentNodes('p-keep', layoutWith(session, second), pair(tree, other), FOLDED)
+      const stringify = vi.spyOn(JSON, 'stringify')
+      try {
+        expect(buildSubagentNodes('p-keep', layoutWith(session, second), pair(tree, other), FOLDED)).toBe(before)
+        expect(stringify).not.toHaveBeenCalled()
+        // The first Session's tree changed, and takes more room: its own Nodes only.
+        const changed = tree.map((info) => ({ ...info, status: 'error' as const }))
+        const after = buildSubagentNodes('p-keep', layoutWith(session, second), pair(changed, other), FOLDED)
+        const built = stringify.mock.calls.length
+        expect(of(after, session.id)).not.toEqual(of(before, session.id))
+        expect(of(after, second.id)).toHaveLength(of(before, second.id).length)
+        of(after, second.id).forEach((each, index) => expect(each).toBe(of(before, second.id)[index]))
+        expect(built).toBe(of(after, session.id).length)
+      } finally {
+        stringify.mockRestore()
+      }
+    })
+
+    it('is placed again when the tree before it grows into its place, a Node comes into it, its row opens or its Session Node grows', () => {
+      const tree = tree7(RUNNING_AT)
+      const near = { ...second, y: session.y + 250 }
+      const positions = (layout: Layout, first: readonly SubagentInfo[], expanded: Record<string, boolean> = FOLDED) =>
+        of(buildSubagentNodes('p-again', layout, pair(first, tree), expanded), near.id).map((each) => each.position)
+      const more = (suffix: string) => tree.map((info) => ({ ...info, id: `${info.id}-${suffix}`, children: [] }))
+      const free = positions(layoutWith(session, near), [])
+      expect(positions(layoutWith(session, near), tree)).toEqual(free)
+      expect(positions(layoutWith(session, near), [...tree, ...more('2'), ...more('3')])).not.toEqual(free)
+      expect(positions(layoutWith(session, near), [])).toEqual(free)
+      const card = node({ id: 'card:1', kind: 'card', x: near.x + near.w + 60, y: near.y, w: 200, h: 200 })
+      expect(positions(layoutWith(session, near, card), [])).not.toEqual(free)
+      expect(positions(layoutWith(session, near), [])).toEqual(free)
+      expect(positions(layoutWith(session, near), [], { 'p-again|second|session': true })).not.toEqual(free)
+      expect(positions(layoutWith(session, near), [])).toEqual(free)
+      expect(positions(layoutWith(session, { ...near, w: near.w + 40 }), [])[0]!.x).toBe(near.w + 40)
+    })
+
+    it('shows again when its tree comes back', () => {
+      const tree = tree7(RUNNING_AT)
+      const layout = layoutWith(session, second)
+      const before = buildSubagentNodes('p-back', layout, pair(tree, tree), FOLDED)
+      expect(of(buildSubagentNodes('p-back', layout, pair(tree, []), FOLDED), second.id)).toEqual([])
+      expect(of(buildSubagentNodes('p-back', layout, pair(tree, tree), FOLDED), second.id)).toEqual(of(before, second.id))
+    })
+
+    it('keeps its tree without the hidden entries the same object, until the tree or the list of hidden entries changes', () => {
+      const tree = tree7(RUNNING_AT)
+      const hidden = ['toolu_01S7AGENT3XXXXXXXXXXXXXX']
+      const shown = visibleTree(tree, hidden)
+      expect(shown.map((info) => info.id)).toEqual(['toolu_01S7AGENT1XXXXXXXXXXXXXX'])
+      expect(visibleTree(tree, hidden)).toBe(shown)
+      expect(visibleTree(tree, undefined)).toBe(tree)
+      expect(visibleTree(tree, ['toolu_01S7AGENT1XXXXXXXXXXXXXX'])).not.toEqual(shown)
+      expect(visibleTree(tree7(RUNNING_AT), hidden)).toEqual(shown)
+    })
   })
 })
 

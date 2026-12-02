@@ -22,11 +22,12 @@
 // so each (Project, Session) is asked for once and kept while anyone reads it.
 import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import type { AgentEvent, AgentEventEnvelope } from '../../shared/agent/events'
 import type { HiddenSubagents } from '../../shared/ipc/claude-home'
 import { buildSubagentTree, flattenSubagents, subagentSignals, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { invoke, subscribe } from '../ipc'
-import { ensureAgentEvents, useSessionLogs } from '../session/store'
+import { useSessions, type SessionLogs } from '../session/store'
 import { useClaudeHome } from './useClaudeHome'
 
 /** How often the files are asked again while a Subagent of the Session runs. */
@@ -54,6 +55,7 @@ interface SubagentsStore {
 
 const EMPTY_FILES: SessionFiles = { signals: [], files: [], found: false }
 const EMPTY_TREE: readonly SubagentInfo[] = []
+const NO_SESSIONS: readonly string[] = []
 const keyOf = (root: string, sessionId: string): string => `${root}\0${sessionId}`
 
 export const useSubagentsStore = create<SubagentsStore>(() => ({ bySession: {} }))
@@ -249,16 +251,24 @@ export function treeOf(files: SessionFiles | undefined, events: readonly AgentEv
   return buildSubagentTree({ signals: [...(files?.signals ?? []), ...live], files: files?.files ?? [], processStartedAt: files?.processStartedAt })
 }
 
+interface BuiltTree {
+  files: SessionFiles | undefined
+  events: readonly AgentEvent[] | undefined
+  relevant: readonly AgentEvent[]
+  tree: readonly SubagentInfo[]
+}
+
 /** The last tree of each Session and what it was built from: text streaming in does not rebuild it. */
-const trees = new Map<string, { files: SessionFiles | undefined; relevant: readonly AgentEvent[]; tree: readonly SubagentInfo[] }>()
+const trees = new Map<string, BuiltTree>()
 const sameEvents = (a: readonly AgentEvent[], b: readonly AgentEvent[]): boolean => a.length === b.length && a.every((event, index) => event === b[index])
 
 function cachedTree(key: string, files: SessionFiles | undefined, events: readonly AgentEvent[] | undefined): readonly SubagentInfo[] {
-  const relevant = events ? relevantOf(events) : []
   const last = trees.get(key)
-  if (last && last.files === files && sameEvents(last.relevant, relevant)) return last.tree
-  const tree = treeOf(files, events)
-  trees.set(key, { files, relevant, tree })
+  // Another Session's log changed, not this one's: nothing of it is read again.
+  if (last && last.files === files && last.events === events) return last.tree
+  const relevant = events ? relevantOf(events) : []
+  const tree = last && last.files === files && sameEvents(last.relevant, relevant) ? last.tree : treeOf(files, events)
+  trees.set(key, { files, events, relevant, tree })
   return tree
 }
 
@@ -270,7 +280,6 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
   const { history } = useClaudeHome(root)
   const ids = sessionIds.join('\n')
   useEffect(() => {
-    ensureAgentEvents()
     ensureLiveTimes()
     if (root === undefined || ids === '') return
     const list = ids.split('\n')
@@ -285,17 +294,22 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
     }
   }, [root, ids])
   const bySession = useSubagentsStore((store) => store.bySession)
-  const logs = useSessionLogs((store) => store.logs)
-  const trees = useMemo(() => {
-    const trees = new Map<string, readonly SubagentInfo[]>()
-    if (root === undefined) return trees
-    for (const sessionId of ids === '' ? [] : ids.split('\n')) {
-      const key = keyOf(root, sessionId)
-      const tree = cachedTree(key, bySession[key], logs[sessionId]?.events)
-      if (tree.length > 0) trees.set(sessionId, tree)
-    }
-    return trees
-  }, [root, ids, bySession, logs])
+  // Only these Sessions' logs are read, and the Map stays the same while every tree of it does.
+  const trees = useSessions(
+    root === undefined ? NO_SESSIONS : sessionIds,
+    useShallow((logs: SessionLogs) => {
+      const trees = new Map<string, readonly SubagentInfo[]>()
+      if (root === undefined) return trees
+      // The files as they are now: another reader of the Session may have them before this one renders with them.
+      const files = useSubagentsStore.getState().bySession
+      for (const sessionId of ids === '' ? [] : ids.split('\n')) {
+        const key = keyOf(root, sessionId)
+        const tree = cachedTree(key, files[key], logs[sessionId]?.events)
+        if (tree.length > 0) trees.set(sessionId, tree)
+      }
+      return trees
+    }),
+  )
   // After the effect above, so a Session new to the list has its reader by now.
   useEffect(() => {
     if (root === undefined || ids === '') return
