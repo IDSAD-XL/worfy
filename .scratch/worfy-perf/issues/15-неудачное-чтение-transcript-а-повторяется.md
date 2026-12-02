@@ -55,11 +55,17 @@ Source: ревью после merge тикетов 04 (PR #2501, сигналы 
 
 - [ ] Contract test: какое бы чтение transcript-а, файла Subagent-а или журнала ни упало один раз, следующий вопрос
       даёт ответ reader-а, у которого ничего не падало, и ни один байт не прочитан дважды.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
 - [ ] Contract test: ошибка чтения meta-файла повторяется следующим вопросом; недописанный и отсутствующий файл значат
       то же, что раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
 - [ ] Contract test: запись между `stat` и концом чтения видна следующему вопросу.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
 - [ ] Contract test: `stat` или список папки индекса, упавший один раз после события, берётся снова следующим вопросом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
 - [ ] Каждый мутант из «Test-ы» красный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-failed-reads.test.ts test/contract/workflow-reader.test.ts test/unit/workflow-remote-links.test.ts` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
+  - evidence: gate pass · `gate fast` exit 0 · mac - · d5b9f946acd58389e3e5cc4670633bd575e2e2bf
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
