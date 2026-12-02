@@ -155,3 +155,30 @@ Code: `src/main/workflow/reader.ts:568-574` · key lines: 569, 570
 3. Meta-файл не читается два вопроса подряд, больше ничего не изменилось. Что получит спрашивающий во второй раз?
    - Ответ: версию, которая у него уже есть, без ответа: при повторной ошибке с тем же stamp-ом `gen` не растёт.
    - Строки: `src/main/usage/transcript-index/agents.ts:396-413`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Review depth medium (one reviewer, correctness and the tests of the fix), PR head 95be43c0f.
+>
+> - The defect (agents.ts: the stamp of a file stored before it is read) was found by two post-merge reviewers of #2501 and is fixed: after a failed read every later question answers like a reader that never failed.
+> - Property test of the reviewer: 120 seeds, 1680 comparisons with a fresh reader, 7476 injected failures (stat, listing, meta, chunk reads before and after a chunk; append, truncate, replace, remove, questions in parallel, a new reader instead of a restarted worker): no difference, exit 0.
+> - 14 mutants, 13 red; the survivor is on a line this PR does not change (agents.ts:448).
+> - No busy loop: one attempt per question. A repeated error does not change the answer's version.
+> - `pnpm typecheck`, `pnpm lint`, the named test files, story-check and evidence-check exit 0; merge-tree with origin/main exit 0.
+>
+> Low, not blocking:
+> - agents.ts:427: a Subagent file that can never be read (EACCES) answers every question about its Session with an error, as before #2501; in main it erred once and then gave an incomplete answer. The user sees the previous state and a console error, not wrong data.
+> - docs/features/limits-ledger.md:203 does not name the failed read of a Subagent file.
+>
+> Not checked: a real worker thread at a failure, Windows, e2e, the full suite (CI decides).
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 153529
+
+Code: `docs/features/limits-ledger.md:203-203` · key lines: 203
+
+```md
+inotify on Linux) tells it which files changed; only those, and one whose last stat or listing failed, are stated and
+```
