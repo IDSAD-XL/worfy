@@ -1,7 +1,8 @@
 # 01: ADR Schedule-ов, Amendment-ы ADR-0114 и ADR-0098, исключение ADR-0005
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T19:49Z
+Branch: worfy-schedules/01
 Blocked by: None — can start immediately
 Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реализации» («Согласие», «Scheduled run», «Предложение
 Amendment ADR-0114», «ADR»); «Модель данных» («Где лежит»); решения владельца Q3, Q15 grilling-а и Q1, Q4 spec-а; разбор

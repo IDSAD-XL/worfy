@@ -185,3 +185,18 @@ worfy ничего не пишет в репозитории Project-ов — н
   - Правило «worfy ничего не пишет в репозитории Project-ов» остаётся: папка памяти по умолчанию лежит вне их. Если
     пользователь в своём `settings.json` сам назвал папку внутри репозитория, его Save и Delete пишут туда.
   - Linked machine не участвует: каналы раздела — `local`, память Project-а другой Machine не читается и не пишется.
+- 2026-12-02 — **исключение для scheduled run-а и два файла** (`worfy-schedules`, Ticket 01;
+  [ADR-0118](0118-schedules.md); действует с его принятием владельцем). Исключение: для scheduled run-а main worfy сам
+  делает `git fetch` основной ветки, `git worktree add` на ветке `schedule/<slug>/<YYYY-MM-DD-HHmm>` в
+  `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>` и после run-а удаляет такой worktree вместе с веткой,
+  только если в нём нет правок и коммитов сверх базы. Другие ветки и worktree-ы worfy не трогает; ветку с коммитами не
+  удаляет никогда; запрет `worktree add` у экрана Changes (`src/main/changes/git.ts`) остаётся.
+  - «Нет правок» — `git status` пуст, untracked тоже правка; «нет коммитов» — ни на ветке, ни на HEAD worktree-а.
+    Не ясно — worktree остаётся. Оставленный worktree убирает только кнопка Remove worktree в истории, после
+    подтверждения пользователя; ветка с коммитами остаётся и тогда.
+  - Такой же fetch main уже делает у показанного Project-а (ADR-0107, пункт 6); новое здесь — worktree-ы и ветки.
+  - Инвентарь: `<WORFY_DATA_DIR>/schedules/schedules.json` — все Schedule-ы Machine с согласием и последней обработанной
+    датой; `<WORFY_DATA_DIR>/schedules/runs/<id>.json` — 50 последних run-ов одного Schedule, файл уходит вместе с ним
+    по Delete. Писать их будет только main, через `src/main/storage/json-file.ts`. В репозиторий Project-а эти файлы не
+    попадают, на другие Machine не синхронизируются; Linked machine читает их по каналам `read`, а с Full access ставит
+    Schedule на паузу (ADR-0066).

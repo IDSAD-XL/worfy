@@ -1,0 +1,131 @@
+# 0118 — Schedule: Session с принятым prompt-ом по расписанию на этой Machine; планировщик в main, согласие с отпечатком, worktree на каждый run
+Дата: 2026-12-02. Статус: предложен. Вступает в силу, когда владелец примет этот ADR и Amendment-ы ADR-0114, ADR-0098 и
+ADR-0005 от 2026-12-02 на PR Ticket-а 01 Epic-а `worfy-schedules`; до этого действуют прежние тексты.
+
+Spec — [`.scratch/worfy-schedules/spec.md`](../../.scratch/worfy-schedules/spec.md), принят владельцем 2026-11-28;
+критика — [`docs/product/critic/worfy-schedules-2026-11-28.md`](../product/critic/worfy-schedules-2026-11-28.md)
+(Reorder), все три возражения приняты (Q7 spec-а); исследование —
+[`docs/research/2026-11-28-scheduled-tasks.md`](../research/2026-11-28-scheduled-tasks.md). Ниже «Q3» — вопрос
+grilling-а, «Q3 spec-а» — вопрос spec-а: это две разные нумерации. Кода Schedule-ов, кроме правила повтора
+(`src/shared/schedules/recurrence.ts`, Ticket 02), на эту дату нет: ADR записывает решения, по которым его пишут.
+
+**Контекст.** Повторяющуюся работу — аудит, обзор PR, ночной прогон test-ов — пользователь запускает руками.
+Единственный планировщик worfy (`src/main/assistant/schedule/scheduler.ts`) знает интервалы от 5 минут до суток и только
+проверки источников Assistant-а. Start window ([ADR-0093](0093-run-mode-at-wave-boundary-and-epic-forecast.md)) ведёт
+Wave-ы Epic-а, а не произвольную Session. Граница 3 [ADR-0114](0114-assistant-app-session.md) требует щелчка
+пользователя перед каждой Session с текстом Assistant-а, так что повтор без щелчка запрещён правилом. Корни Approval
+policy ([ADR-0098](0098-approval-policy.md), пункт 3) — только корни Run-а Autopilot.
+[ADR-0005](0005-worfy-own-state-inventory.md) не даёт main делать worktree-ы в репозитории Project-а.
+
+**Решение.**
+
+1. **Schedule — правило «какую Session и когда запускать»** (Q1, Q2, Q4, Q5, Q8): Project, Vendor (Claude Code или
+   Codex) и точный id модели, точный текст prompt-а, повтор или один раз. Один запуск — scheduled run. Schedule только
+   стартует Session: ни команд worfy, ни Card-ов, ни Autopilot. Работает лишь на своей Machine, пока worfy открыт и
+   Machine не спит; облачных запусков нет, будить Machine worfy не умеет. Assistant для этого не нужен (Q7).
+
+2. **Schedule-ы лежат в папке данных Machine** (`<WORFY_DATA_DIR>/schedules/`, Amendment ADR-0005), не в репозитории и не
+   в Profile: 50 последних run-ов каждого (Q20), не больше 20 активных на Machine (Q12). Assistant сам Schedule не
+   создаёт, не меняет и не удаляет; удаляет кнопка Delete (Q9). Вид Schedules — седьмая View button (Q19).
+
+3. **Accept — согласие с отпечатком** (Q3, Q4 spec-а; Amendment ADR-0114). Отпечаток — SHA-256 текста, id Project-а,
+   Vendor-а и точного id модели. main сверяет его перед каждым run-ом, а текст берёт из Schedule в момент старта, не из
+   карточки и не из renderer-а. Не совпало, или псевдоним модели ведёт к другому id, — run-а нет, Schedule — Needs
+   Accept. Имя, правило и порог Limits меняет щелчок пользователя, но согласия они не снимают.
+   - Отпечаток ловит правку без Accept. Процесс с правами пользователя, который перепишет файл вместе с отпечатком, он
+     не ловит: от таких процессов worfy себя не защищает (ADR-0098, «Чего политика не закрывает»). Агенту запись в папку
+     данных запрещают hard deny и hook guard (ADR-0115).
+   - Согласие — на текст, а не на то, что по нему прочитает агент: `CLAUDE.md`, skills и файлы Project-а в нём не стоят.
+
+4. **Правило повтора — пресеты и подмножество RRULE с IANA-поясом; даты считает worfy, а не модель** (Q13), не чаще раза в
+   час (Q12). Владелец 2026-12-02 (Ticket 02, «Итог», Q6): начало, которого правило не держит, — не run; Hourly идёт по
+   стенному времени, с промежутком в два часа в ночь перевода назад; `COUNT` или `UNTIL`, не оба; правилу без дат
+   отказывают редактор и хранилище при Accept — «This rule has no dates».
+
+5. **Планировщик — в main, без планировщиков ОС** (Q4, Q10, Q12). Один таймер на ближайшую дату, без jitter. После сна
+   или закрытого worfy: самая поздняя пропущенная дата не старше 6 часов — один catch-up run, остальные — строка «Missed
+   (N)»; старше — «Missed» и Attention item. Run-ы одного Schedule не пересекаются; run идёт не дольше 2 часов; предела
+   на run-ы разных Schedule-ов нет (Q6 spec-а). Три Error или Timed out подряд ставят Schedule на паузу (решено spec-ом
+   без владельца).
+
+6. **Порог Limits** (Q14, Q18; Q2 spec-а): глобальный в Settings (5-часовое окно 80 %, недельный выключен) и
+   необязательный свой у Schedule. Проверяется только перед стартом; доля на пороге или выше — run пропущен со строкой
+   истории.
+
+7. **Каждый run — в своём git worktree на ветке `schedule/<slug>/<YYYY-MM-DD-HHmm>`** (Q15; Amendment ADR-0005), PR —
+   только если его просит prompt. Чистый worktree main удаляет вместе с веткой, остальные оставляет; ветку с коммитами не
+   удаляет никогда. Без git-репозитория Schedule не принимается.
+
+8. **Session run-а — unattended Session на Canvas Project-а** (Q6, Q8) через seam Vendor-ов
+   ([ADR-0094](0094-vendor-seam.md)), с Auto-approval Project-а (Off, Shadow, On) и своими корнями (Amendment ADR-0098).
+   Исходы: Done, Needs you, Error, Timed out, Interrupted, Skipped, Missed. После Needs you Session остаётся на Canvas, и
+   продолжает её человек — это уже не scheduled run.
+   - **Push и `gh pr create` ждут владельца** (Q1 spec-а): правила allow для push нет. Политики для этого мало — раздел
+     «Что остаётся открытым», пункт 1.
+
+9. **Уведомление — только на ошибку или «нужен человек»** (Q16): Error, Timed out, Needs you. Таблица сбоев spec-а
+   относит сюда ещё Interrupted и то, после чего Schedule без человека не пойдёт: согласие потеряно, нет Project-а или
+   модели, пауза после трёх ошибок; в тексте spec-а («Scheduled run») их нет. ADR берёт таблицу: по ней написано
+   «Готово, когда» Ticket-а 06. Done, Missed и пропуск из-за Limits или идущего run-а не уведомляют никогда. Текста
+   prompt-а нет ни в уведомлении, ни в log-е.
+
+10. **Linked machine видит Schedule-ы только для чтения и при Full access ставит на паузу** (Q17, Q3 spec-а). Resume,
+    правка, Run now и Delete — только на своей Machine: каналы `local`.
+
+11. **Windows** (Q11, Q5 spec-а): две настройки, обе выключены, — работать в фоне, пока есть активный Schedule (со
+    значком в tray), и стартовать при входе.
+
+**Что это решение меняет и чего не меняет в прежних.**
+
+- Меняют Amendment-ы 2026-12-02: ADR-0114 (граница 3), ADR-0098 (пункт 3), ADR-0005 (исключение и инвентарь).
+- **ADR-0100 не меняется:** Epic-и в очередь ставит человек; Schedule Autopilot не запускает (Q5).
+- **ADR-0091 не меняется:** пути старта Run-а прежние, а `autopilot_start` из unattended Session main отклоняет и сейчас
+  (`UNATTENDED_MESSAGE`, `src/main/autopilot/chat-confirm.ts`).
+- **ADR-0066 не меняется:** `schedules.list` и `schedules.history` — обычные каналы `read`, `schedules.pause` — `write`.
+  Read only видит и текст prompt-а — то же доверие, что транскрипт (пункт 7).
+- **ADR-0108 не меняется:** Session, оборванная перезапуском worfy, продолжается по его правилу часа и cap 2 (пункт 4).
+  2 часа считаются от первого старта.
+- Не меняются и ADR-0022, [ADR-0024](0024-autopilot-wave-end-and-keep-awake.md) и
+  [ADR-0097](0097-far-limits-wait-releases-keep-awake.md) (у run-а свой keep-awake, только на его время),
+  [ADR-0110](0110-changes-reads-git-writes-nothing.md) (экран Changes ничего не пишет) и
+  [ADR-0117](0117-claude-memory.md): hook его пункта 2 стоит в любой unattended Session Claude Code, значит и в этой.
+
+**Что остаётся открытым.**
+
+1. **Чем держать Q1 spec-а — вопрос владельцу до Ticket-ов 13 и 06.** Политика судит только дошедший запрос. unattended
+   Session Claude Code идёт в `bypassPermissions` (`src/main/vendors/claude/options.ts`), где о простом `git push` Claude
+   Code не спрашивает; unattended Codex идёт в Full access, и запросов нет совсем (ADR-0098, «Codex»). park бывает только
+   при On; в Off и Shadow дошедший запрос получает отказ. Значит, одной политикой push своей ветки не остановить.
+   Варианты: (а) hook worfy, который в run-е отказывает push и `gh pr create` (образец —
+   `src/main/agent/memory-guard.ts`; он есть только у Claude Code, Codex-у нужен свой путь), — рекомендация; (б) описать
+   как известную границу: push в main и force push без lease всё равно держит hook guard там, где подключён Harness; (в)
+   вести run не в `bypassPermissions` и не в Full access — тогда судится каждый запрос, а без On каждый получает отказ.
+2. **`git worktree add`** (Ticket 06): без upstream (`--no-track`), чтобы простой `git push` не вёл в основную ветку;
+   hook `post-checkout` и filter-ы репозитория — запускать ли их из main.
+3. **Attention item Schedule-а, Project которого удалён** (Ticket 06): ядро внимания уже держит пункты всей Machine
+   (`<WORFY_DATA_DIR>/assistant/items.json`, ADR-0005); годятся ли они, решает Ticket.
+4. **Исход run-а, который не продолжился из-за cap 2, а не из-за часа** (Ticket 06): spec называет только час. Предложение
+   — тот же Interrupted.
+
+**Последствия.**
+
+- main впервые сам делает и удаляет ветки и worktree-ы в репозитории Project-а. Где `.claude/worktrees/` не в `.gitignore`,
+  папка run-а видна как untracked в рабочей копии.
+- Worktree-ы с правками копятся (Hourly — до 24 в день): их убирает человек кнопкой Remove worktree.
+- Run тратит Limits подписки: против — порог до старта и пределы Q12. В долю Assistant-а он не входит.
+- Catch-up может пойти в обед: карточка и история его помечают.
+
+## Considered Options
+
+- **Планировщик в main worfy. Выбран** (Q4): один код на обе ОС, Session на Canvas, Limits и согласие рядом.
+- **launchd и Task Scheduler.** Не выбраны: две платформенные реализации с установкой и удалением, launchd Mac не будит
+  (`pmset` требует root), а запуск worfy из ОС спорит с единственным экземпляром.
+- **Облачные routines Claude Code.** Не выбраны (Q4): идут при закрытом ноутбуке, но это свежий clone вместо worktree и
+  Canvas, только Claude, вход claude.ai.
+- **cron как правило повтора.** Не выбран (Q13): нет конца (`COUNT`, `UNTIL`), пояс — отдельная договорённость, читается
+  плохо. **Готовый пакет RRULE** — тоже: полей мало, а правила DST и проверка частоты — свои.
+- **Щелчок перед каждым run-ом** (граница 3 без поправки). Отклонён (Q3): повтор без щелчка и есть функция.
+- **Run в рабочей копии Project-а.** Отклонён (Q15): run трогал бы ветку пользователя.
+- **Правило allow для push своей ветки `schedule/*`** — отложено (Q1 spec-а): может быть позже, своим Ticket-ом.
+- **Исключение ADR-0005 одной строкой инвентаря** — отклонено (возражение 1 critic-а): worktree-ы и ветки — не состояние
+  worfy, а запись в репозиторий, и её принимает владелец.
