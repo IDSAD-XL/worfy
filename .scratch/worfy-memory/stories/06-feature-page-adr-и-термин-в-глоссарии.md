@@ -133,3 +133,15 @@ test-ов о документах и Claude memory — exit 0. gate fast — exi
    - Ответ: только по действию пользователя и только в папку, которую назвал его собственный `settings.json`; папка из
      настроек репозитория — только для чтения.
    - Строки: `docs/adr/0005-worfy-own-state-inventory.md:182-186`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 78ac26856, documents only: c9242cc68 rebased on main after #2524; range-diff: the four commits are unchanged. Lens documentation, round 1 on d7a7bea29 (about 130 statements against the code of tickets 02 to 05 and the spec): VERIFIED with eight lows; round 2 on c9242cc68: all eight fixed, VERIFIED.
+>
+> Recorded by the ADR and accepted by the owner on 2026-12-02: a refusal of the memory guard is seen in the Session and is not in the Harness refusal log; the memory exception of the Harness guard is unconditional, a Session without a person that worfy starts is covered by worfy's own hook.
+> Not verified: Claude Code itself (its background memory agents, managed policy), the real Trash, Windows.
+>
+> Review depth: medium
+> Review tokens: not measured
