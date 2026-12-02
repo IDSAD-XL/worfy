@@ -177,3 +177,21 @@ contract test-ы модулей-подписчиков (67 файлов) — exi
 3. В Session A появился Subagent, и её дерево стало выше. Когда Node-ы Session B будут собраны заново?
    - Ответ: только если из-за этого сменился сдвиг дерева B; изменившихся прямоугольников вокруг для этого мало.
    - Строки: `src/renderer/canvas/sources/subagents.ts:319-325`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 (narrow) of review depth high, PR head bfc9822e5. Round 1 had three reviewers on bd5492d77: correctness VERIFIED; tests VERIFIED with five med test gaps; module boundaries REJECTED on one med — the source of the frame numbers of done item 5, named wrongly in the orchestrator's brief.
+>
+> - `src/` did not change after bd5492d77 (`git diff --quiet bd5492d77 cab18e3e4 -- src` exit 0); bfc9822e5 changes only the ticket text.
+> - The test gaps are closed: the reviewer made its 11 mutants again at cab18e3e4, each red on its intended assertion (store.ts, claude-home/subagents.ts, canvas/sources/subagents.ts, CanvasFind.tsx).
+> - Numbers: run 46832661572 (workflow_dispatch, the same tree as bd5492d77): streaming p95 33.4, p99 35.4, max 39.3 ms; empty Canvas p99 35.2–39.3 ms. The 200 ms bound holds. Streaming cannot be told from the empty Canvas on this runner, so it shows no gain and does not check 16 ms; the 16 ms part stays unverified until `pnpm test:frames` on a real display or the manual item. «Итог» says so.
+> - Round 1 facts of the reviewers: a randomised comparison of the store with main's (400 seeds) and of the Subagent layout (150 seeds) found no difference; jsdom work per frame with 30 Sessions, 5 streaming: 1.5–1.9 ms against 5.8–6.2 ms.
+>
+> Low, not blocking: the remaining mutant survivors in the Subagent layout; `useSessionLogs` is still exported; caches of a closed Project are not dropped.
+>
+> The implementer's gate fast was red once on a timeout in test/contract/getting-started-state.test.ts (not in the diff); it was not rerun; ci-ok was green on the previous head.
+>
+> Review depth: high — the ticket's line
+> Review tokens: 419573 for round 1 as the agents reported; round 2 not measured

@@ -1,7 +1,8 @@
 # 06 — Renderer: store на каждую Session, delta стриминга по кадрам анимации, раскладка Subagent-ов только изменившейся Session
 
 Type: task
-Status: claimed 2026-12-02T06:44Z
+Status: done 2026-12-02T08:22Z
+PR: #2507
 Branch: worfy-perf/06
 Blocked by: 02
 Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решения владельца», Q1 (часть 4) и Q2 (кадр ≤ 16 ms); «Решения по
@@ -68,22 +69,28 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решения �
 
 - [ ] Unit test: событие одной Session не будит подписчиков другой Session.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx` exit 0 · mac - · 1a2ed4e5e917b590cf538f4b2e92ec37e95b2470
+  - evidence: review pass · PR #2507 · - - · bfc9822e5949088856ee234d45f6a2816fbdb818
 - [ ] Unit test: все `delta` одного кадра анимации применяются одним обновлением; событие конца turn-а, вопрос и
       разрешение идут сразу и после delta, пришедших раньше них.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx` exit 0 · mac - · 1a2ed4e5e917b590cf538f4b2e92ec37e95b2470
+  - evidence: review pass · PR #2507 · - - · bfc9822e5949088856ee234d45f6a2816fbdb818
 - [ ] Unit test: delta Session A оставляет деревья и Node-ы Subagent-ов Session B теми же объектами, без пересчёта.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · 1a2ed4e5e917b590cf538f4b2e92ec37e95b2470
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · be815ce51d296591f8d4924964b036e0a611f749
+  - evidence: review pass · PR #2507 · - - · bfc9822e5949088856ee234d45f6a2816fbdb818
 - [ ] Transcript, вопросы, разрешения, Context meter, Quiet turn и Find показывают то же, что раньше; их test-ы зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 67 test files of the readers, exit 0 · mac - · 1a2ed4e5e917b590cf538f4b2e92ec37e95b2470
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas-find-transcripts.test.tsx` exit 0 · mac - · be815ce51d296591f8d4924964b036e0a611f749
+  - evidence: review pass · PR #2507 · - - · bfc9822e5949088856ee234d45f6a2816fbdb818
 - [ ] E2e кадров Ticket-а 02 на heavy-user fixture: кадр ≤ 16 ms при стриминге (в CI — порог из «Итог» Ticket-а 02);
       файл `test/perf/known/06-frames-streaming.ts` удалён; числа до и после — в «Итог».
+  - evidence: review pass · PR #2507 · - - · bfc9822e5949088856ee234d45f6a2816fbdb818
 - [ ] (вручную) Сделай: в Stable worfy открой большой Project с несколькими Session-ами и деревьями Subagent-ов, запусти
       длинный ответ в одной Session и двигай Canvas, пока она стримит → Должно быть: Canvas двигается без рывков, текст
       ответа идёт плавно, деревья других Session не мигают.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46838486396/job/143318455013 · ci - · bfc9822e5949088856ee234d45f6a2816fbdb818
 
 ## Итог
 
