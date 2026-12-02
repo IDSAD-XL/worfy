@@ -47,20 +47,36 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
 ## Где в коде
 
 - `src/main/push/scheduler.ts` — общий scheduler (новый).
-- `src/main/broadcast.ts` — отправка в окна.
+- `src/main/push/handlers.ts`, `src/main/push/transcripts.ts` — каналы подписки поверх scheduler-а; события файлов Session
+  (новые).
+- `src/shared/push.ts` — поля обновления (новый).
+- `src/main/usage/transcript-index/{changes,app-index,index,protocol,start,worker}.ts` — worker сообщает main, у каких
+  Session изменились файлы, и смотрит названный файл заново (`changes.ts` — новый).
+- `src/main/gate/state-watch.ts` — watch папки состояния gate (новый).
+- `src/main/ipc/linked.ts` — подписки окна на другой Machine: общая на Machine, повтор после reconnect, отписка.
+- `src/main/claude-home/tail.ts` — окно 2 MB не читается, если файл кончается там же; отмена чтения.
+- `src/renderer/push.ts` — подписка в renderer (новый).
+- `src/renderer/session/agent-tails.ts` — окна 2 MB: одно чтение на агента, отмена (новый).
 - `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/ipc/checks.ts` — каналы подписки.
 - `src/shared/ipc/claude-home.ts`, `src/shared/ipc/bindings.ts`, `src/shared/ipc/checks.ts` — контракты каналов.
-- `src/preload/index.ts` — подписка на новые события, если общий путь событий её не даёт.
 - `src/renderer/claude-home/subagents.ts`, `src/renderer/claude-home/useClaudeHome.ts` — опросы Subagent-ов и живых
   Session.
 - `src/renderer/binding/store.ts` — опрос сигналов Binding-ов.
 - `src/renderer/canvas/badges/use-checks.ts` — опрос бейджей проверок.
 - `src/renderer/session/ProductAgentsList.tsx`, `src/renderer/session/ProductRailPanels.tsx` — окна 2 MB.
 - `test/unit/push-scheduler.test.ts` — test scheduler-а (новый).
-- `test/unit/subagents.test.ts`, `test/unit/binding.test.ts`, `test/unit/checks-badges.test.tsx` — test-ы
-  подписчиков.
+- `test/unit/pushed-channel.test.tsx`, `test/unit/binding-signals-push.test.tsx`, `test/unit/agent-tails.test.tsx`,
+  `test/contract/push-channels.test.ts`, `test/contract/transcript-index-app.test.ts` — новые test-ы подписчиков, каналов и
+  событий worker-а.
+- `test/unit/subagent-trees.test.tsx`, `test/unit/claude-home-titles.test.tsx`, `test/unit/checks-badges.test.tsx`,
+  `test/unit/toasts-view.test.tsx`, `test/unit/session-back.test.tsx`, `test/unit/product-session-panel.test.tsx`,
+  `test/unit/tail.test.ts`, `test/unit/link-access.test.ts`, `test/contract/claude-home-registry.test.ts`,
+  `test/contract/claude-home-subagents.test.ts`, `test/contract/claude-home-window-root.test.tsx`,
+  `test/contract/linked-shared-subscriptions.test.ts`, `test/e2e/toast-placement.spec.ts` — test-ы опросов стали test-ами
+  подписок.
 - `test/perf/known/` — удалить файлы общего сценария, если они остались.
-- `docs/features/sessions.md`, `docs/features/gate-and-github.md` — где страницы называют интервалы опросов.
+- `docs/features/{sessions,gate-and-github,transcripts-and-usage,workflow,vendors}.md` — где страницы называют интервалы
+  опросов.
 - Read only: `src/main/usage/transcript-index/client.ts`, `src/main/claude-home/subagents.ts`,
   `src/main/claude-home/binding-signals.ts`, `test/contract/perf/heavy-user.ts`.
 
@@ -76,12 +92,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
 ## Готово, когда
 
 - [ ] Unit test scheduler-а: 10 событий одного ключа за 1 s — одна отправка; ответ без изменений — ни одной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
 - [ ] Unit test: страховочный тик находит изменение, событие которого пропущено, не чаще раза в 30 s на ключ.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
 - [ ] В renderer нет опроса по таймеру на каждую Session для `claudeHome.subagents`, `bindings.signals`,
       `claudeHome.live` и `checks.get`; unit test-ы подписчиков.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
 - [ ] Unit test: список агентов Product Session держит одно чтение в полёте на агента и не читает окно, если файл не
       вырос; закрытый список отменяет чтение.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
 - [ ] Изменение файла агента видно в renderer не позже чем через 1 s; test на test-часах.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
 - [ ] Общий сценарий budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms; e2e кадров — кадр
       ≤ 16 ms (пороги CI — по «Итог» Ticket-ов 01 и 02); числа до и после — в «Итог».
 - [ ] (вручную) Сделай: в Stable worfy открой большой Project, запусти Session с тремя Subagent-ами и смотри на Canvas
@@ -89,3 +110,47 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
       обновляются, worfy не замирает.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+- **Scheduler** (`src/main/push/scheduler.ts`). Ключ — канал с аргументами (Project, Session; у checks — папка, ветки,
+  Project), локальный и с другой Machine отдельно. Чтение одно на ключ для всех подписчиков. Одиночное изменение уходит в
+  окно в пределах 1 s от самого изменения (учтены задержка события и длительность прошлого чтения); изменение, которое пришло
+  во время чтения или сразу после отправки, — через 1 s после неё плюс чтение. Равный ответ не отправляется
+  (`isDeepStrictEqual`). Страховочный тик — раз в 30 s на ключ; читает мимо того, что reader держит по слову событий.
+  Session в покое (transcript не писали 10 минут, процесс не известен) — раз в 5 минут: на Canvas таких сотни. Ответы
+  Codex тика не имеют; дерево с идущим Subagent-ом перечитывается раз в 5 s, как раньше, но теперь один раз на все окна.
+  Ошибка — тоже ответ: отправляется один раз, повтор через 5 s с удвоением до 30 s; чтение без ответа 120 s — ошибка.
+  Не больше 4 чтений канала сразу. Таймер один на все ключи.
+- **Подписчики.** Закрытое, уничтоженное или перезагруженное окно снимает только свои подписки. Опоздавший подписчик получает
+  готовый ответ сразу. Ответы с версиями: старший побеждает, каким бы путём ни пришёл. Окна другой Machine делят одну
+  подписку; после reconnect она открывается снова.
+- **События.** Worker transcript index-а называет main Session, чьи файлы (и файлы её Subagent-ов) изменились; остановка
+  worker-а — «могло измениться всё». Registry — её watch. Процесс, умерший без изменения файла, main ищет раз в 2 s
+  (`processGoneNow`, один таймер; раньше это делал опрос `claudeHome.live`).
+- **checks.** Подписка — только пока у окна фокус. Читается: папка состояния gate изменилась (1 s); transcript изменился (не
+  чаще раза в 10 s — прежний темп); фокус или ветки; раз в 30 s. `gh` — по-прежнему не чаще раза в 60 s на папку, предел в
+  `PrTracker` не тронут. **Реже, чем раньше:** worktree или ветка, изменённые руками без строки в transcript-е, видны до 30 s
+  (было до 10 s); новый ответ GitHub — до 90 s (было до 70 s).
+- **Renderer** (`src/renderer/push.ts`). Один таймер на окно остаётся только для ключей, которые main не шлёт: старая worfy на
+  другой Machine или неудавшийся вызов (раз в 5 s, checks — раз в 10 s; только там, где опрос был и раньше). Тот же ответ не
+  меняет объектов store: деревья Subagent-ов — те же объекты (test-ы Ticket-а 06 зелёные).
+- **Список агентов Product Session.** Таймер 5 s один на открытый список. Одно чтение на агента; main отвечает
+  `unchanged`, не читая окна, если файл кончается там же; закрытый список отменяет чтение (`claudeHome.cancelTranscript`).
+- **Сначала красные:** `push-scheduler.test.ts` до кода — exit 1 (модуля нет); test-ы опросов после кода — 18 красных, из них
+  один нашёл настоящий дефект (старый ответ `claudeHome.live` возвращал закрытую Session у Machine без push), исправлен.
+- **Budget, all-at-once** (`pnpm test:perf -t all-at-once`, Mac, p99 / max, ms; предел 50 / 200). До, 4774b9ae3: 32,7 / 210,5
+  (load 10). До, main 54dd87fbc (после Ticket-а 11): 38,2 / 182,7; 44,7 / 184,5; 42,9 / 183,7 (load 9). После: 36,7 / 160;
+  38,1 / 175,9; 35,2 / 177,8; 36,7 / 165 (load 8–9); exit 0. Сценарий зовёт reader-ы напрямую, scheduler в нём не участвует,
+  поэтому разница с main, вероятно, шум.
+- **Чей блок остался:** Flight Recorder (Ticket 10). Измерено: временная копия сценария без него — 2,8 / 21,9 и 2,3 / 10,2;
+  он один — 35,8 / 160,1; остальные сценарии ≤ 4,5 / 6,4. На Linux он один записан как 47,3 / 223,8
+  (`test/perf/known/10-flight-recorder.ts`), то есть all-at-once там, вероятно, тоже выше 200. Поэтому
+  `test/perf/known/05-all-at-once.ts` **не удалён** и числа в нём прежние (Linux после Ticket-ов 04–11 не измерен: лог CI не
+  прочитан, предел вызовов gh); в комментарии сказано, что он уходит с Ticket-ом 10.
+- **Кадры:** `pnpm test:frames` не запускался (нужен экран); e2e кадров в CI проверяет только предел 200 ms.
+- **Не проверено:** e2e не запускались (`toast-placement.spec.ts` изменён: подписка вместо опроса); Windows и Linux — CI.
+- **Проверки на 4180770f9:** gate fast — сначала exit 2 (`test-timeout-scale.test.ts`: ожидания нового test-а без `ms()`), после правки
+  exit 0 (`[gate] green (fast)`: lint, typecheck, test; load 27–33). 11 mutant-ов новых правил — все красные. Полный запуск
+  затронутых test-ов до gate нашёл ещё одно: ожидание `push-channels.test.ts` зависело от нагрузки (30 ms реального времени) —
+  теперь оно ждёт сами чтения.
