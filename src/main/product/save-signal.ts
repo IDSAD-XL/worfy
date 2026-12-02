@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto'
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PRODUCT_FULL_DIR, isProductTopicName, CRITIC_DIR } from '../../shared/product/paths'
-import { resolveSource, type MainRef, type SourceLayout } from '../workflow/main-ref'
+import { mainBranchName, resolveSource, type MainRef, type SourceLayout } from '../workflow/main-ref'
 
 /** Where the Project's workflow lives, and which branch is its main one; a ProjectLayout (src/main/workflow/folder.ts) is one. */
 interface SaveLayout {
@@ -55,6 +55,9 @@ export interface ChangedFile {
   change: 'new' | 'modified' | 'deleted'
 }
 
+/** The main branch of the Project: its full ref, its commit, and the branch of origin it is, null for a local one. */
+export type MainBranch = Pick<MainRef, 'ref' | 'sha' | 'fetchBranch'>
+
 /** The changed files against the main branch. */
 export interface Compared {
   /** The files to save: those that differ from main. */
@@ -62,8 +65,8 @@ export interface Compared {
   /** The files equal to an earlier version of main, which main changed or removed since. */
   older: ChangedFile[]
   /** The main branch they were compared with; null when the files are those git status gave. */
-  main: MainRef | null
-  /** Why they could not be compared; null when they were, or need not be. */
+  main: MainBranch | null
+  /** Why they could not be compared; null when they were. */
   reason: string | null
 }
 
@@ -88,9 +91,12 @@ export const statusArgs = (root: string): string[] => ['-C', root, 'status', '--
 /** How many fields come before the path of each entry type of porcelain v2. */
 const FIELDS_BEFORE_PATH: Readonly<Record<string, number>> = { '1': 8, u: 10, '?': 1 }
 
-/** The files of `git status --porcelain=v2 -z --no-renames` output. */
-export function changedFiles(output: string): ChangedFile[] {
-  const files: ChangedFile[] = []
+/**
+ * The files of `git status --porcelain=v2 -z --no-renames` output, each once. git names them from the top level of the
+ * repository; `prefix` is the Project root there (`packages/app/`, '' at the top), and is cut off.
+ */
+export function changedFiles(output: string, prefix: string): ChangedFile[] {
+  const files = new Map<string, ChangedFile['change']>()
   for (const entry of output.split('\0')) {
     const type = entry.slice(0, 1)
     const before = FIELDS_BEFORE_PATH[type]
@@ -99,9 +105,12 @@ export function changedFiles(output: string): ChangedFile[] {
     for (let field = 0; field < before; field++) rest = rest.slice(rest.indexOf(' ') + 1)
     const xy = type === '?' ? '??' : entry.slice(2, 4)
     const change: ChangedFile['change'] = type === '?' || xy.includes('A') ? 'new' : xy.includes('D') ? 'deleted' : 'modified'
-    if (rest !== '') files.push({ path: rest, change })
+    if (rest === '') continue
+    const path = rest.startsWith(prefix) ? rest.slice(prefix.length) : rest
+    // Two entries of one path: deleted in the index and untracked on the disk, so there with whatever it holds now.
+    files.set(path, files.has(path) ? 'modified' : change)
   }
-  return files.sort((a, b) => a.path.localeCompare(b.path))
+  return [...files].map(([path, change]) => ({ path, change })).sort((a, b) => a.path.localeCompare(b.path))
 }
 
 /** The topics the files belong to: `docs/product/<topic>/…`, not the critic's folder. */
@@ -126,10 +135,12 @@ function* chunks(paths: readonly string[]): Generator<string[]> {
   for (let at = 0; at < paths.length; at += PATHS_PER_CALL) yield paths.slice(at, at + PATHS_PER_CALL)
 }
 
-/** The hash of each file main has below the product folder, by path from the top level. */
-async function mainHashes(git: Git, main: MainRef): Promise<Map<string, string>> {
+// Every command runs in the Project root, and its paths are relative to it.
+
+/** The hash of each file main has below the product folder, by path. */
+async function mainHashes(git: Git, root: string, main: MainBranch): Promise<Map<string, string>> {
   const hashes = new Map<string, string>()
-  const listed = await git(['-C', main.top, 'ls-tree', '-r', '-z', '--full-tree', main.sha, '--', main.ticketsRel])
+  const listed = await git(['-C', root, 'ls-tree', '-r', '-z', main.sha, '--', PRODUCT_PATH])
   for (const entry of listed.split('\0')) {
     const tab = entry.indexOf('\t')
     if (tab !== -1) hashes.set(entry.slice(tab + 1), entry.slice(0, tab).split(' ')[2]!)
@@ -141,11 +152,11 @@ async function mainHashes(git: Git, main: MainRef): Promise<Map<string, string>>
  * The hash `git add` would store for each file of the working tree; null for a file that is not there, '' for what
  * is no plain file (a link, a folder that is a repository of its own): it equals no version of main.
  */
-async function workHashes(git: Git, top: string, paths: readonly string[]): Promise<Map<string, string | null>> {
+async function workHashes(git: Git, root: string, paths: readonly string[]): Promise<Map<string, string | null>> {
   const hashes = new Map<string, string | null>()
   const plain: string[] = []
   for (const path of paths) {
-    const found = await lstat(join(top, path)).catch((error: NodeJS.ErrnoException) => {
+    const found = await lstat(join(root, path)).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null
       throw error
     })
@@ -153,7 +164,7 @@ async function workHashes(git: Git, top: string, paths: readonly string[]): Prom
     else hashes.set(path, found === null ? null : '')
   }
   for (const some of chunks(plain)) {
-    const lines = (await git(['-C', top, 'hash-object', '--', ...some])).trim().split(/\r?\n/)
+    const lines = (await git(['-C', root, 'hash-object', '--', ...some])).trim().split(/\r?\n/)
     if (lines.length !== some.length) throw new Error(`git hash-object answered for ${lines.length} of ${some.length} files`)
     some.forEach((path, at) => hashes.set(path, lines[at]!))
   }
@@ -164,13 +175,13 @@ async function workHashes(git: Git, top: string, paths: readonly string[]): Prom
 const RAW_CHANGE = /:\d{6} \d{6} ([0-9a-f]+) ([0-9a-f]+) [A-Z]\d*$/
 
 /** The first-parent history of main, as raw changes; no setting of the machine (log.follow, log.showSignature) changes its form. */
-const PAST_OPTIONS = ['--format=', '--raw', '--no-abbrev', '--no-renames', '--no-follow', '--no-color', '--no-show-signature', '-z', '--first-parent', '--diff-merges=first-parent']
+const PAST_OPTIONS = ['--format=', '--raw', '--no-abbrev', '--no-renames', '--no-follow', '--no-color', '--no-show-signature', '--relative', '-z', '--first-parent', '--diff-merges=first-parent']
 
 /** Every hash each of the files ever had on main, by path. */
-async function pastHashes(git: Git, main: MainRef, paths: readonly string[]): Promise<Map<string, Set<string>>> {
+async function pastHashes(git: Git, root: string, main: MainBranch, paths: readonly string[]): Promise<Map<string, Set<string>>> {
   const past = new Map<string, Set<string>>()
   for (const some of chunks(paths)) {
-    const parts = (await git(['-C', main.top, '--literal-pathspecs', 'log', ...PAST_OPTIONS, main.sha, '--', ...some])).split('\0')
+    const parts = (await git(['-C', root,'--literal-pathspecs', 'log', ...PAST_OPTIONS, main.sha, '--', ...some])).split('\0')
     for (let at = 0; at + 1 < parts.length; at++) {
       const change = RAW_CHANGE.exec(parts[at]!)
       if (change === null) continue
@@ -182,11 +193,11 @@ async function pastHashes(git: Git, main: MainRef, paths: readonly string[]): Pr
 }
 
 /** The files changed against HEAD as they are against main; rejects when git does. */
-async function againstMain(git: Git, main: MainRef, changed: readonly ChangedFile[]): Promise<Pick<Compared, 'files' | 'older'>> {
+async function againstMain(git: Git, root: string, main: MainBranch, changed: readonly ChangedFile[]): Promise<Pick<Compared, 'files' | 'older'>> {
   const paths = changed.map((file) => file.path)
-  const [inMain, here] = await Promise.all([mainHashes(git, main), workHashes(git, main.top, paths)])
+  const [inMain, here] = await Promise.all([mainHashes(git, root, main), workHashes(git, root, paths)])
   const different = paths.filter((path) => (inMain.get(path) ?? null) !== here.get(path))
-  const past = await pastHashes(git, main, different.filter((path) => Boolean(here.get(path))))
+  const past = await pastHashes(git, root, main, different.filter((path) => Boolean(here.get(path))))
   const files: ChangedFile[] = []
   const older: ChangedFile[] = []
   for (const path of different) {
@@ -201,37 +212,49 @@ async function againstMain(git: Git, main: MainRef, changed: readonly ChangedFil
 // ── the message ──────────────────────────────────────────────────────────────
 
 /** `origin/main` of `refs/remotes/origin/main`. */
-const shortRef = (main: MainRef): string => main.ref.replace(/^refs\/(?:remotes|heads)\//, '')
+const shortRef = (main: Pick<MainRef, 'ref'>): string => main.ref.replace(/^refs\/(?:remotes|heads)\//, '')
 
 /** `text` as one word of a POSIX shell. */
 const shellWord = (text: string): string => (/^[\w./@+-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`)
 
+/** What of a git folder says that an operation is in progress. */
+const OPERATIONS = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG']
+
 /**
  * The commands that bring the Project's folder to main once the PR is merged, whatever was saved or edited there
- * since. git refuses to move onto main while a file it would write is untracked or modified, even one that equals
- * main already; a file whose index entry is main's already it leaves alone. So the second command gives every file
- * under docs/product that differs from HEAD the index entry main has for it, which writes no file, and the move
- * after it keeps all of them as they are: equal to main — clean, edited since — modified, deleted since — deleted.
- * No copy is removed, set aside or put back. The name at the end of that command is no file of any commit: with an
- * empty list and no name it would reset the whole checkout to main.
+ * since: one script, pasted whole. `named` are the paths the message names for saving.
+ *
+ * git refuses to move onto main while a file it would write is untracked or modified, even one that equals main
+ * already; a file whose index entry is main's already it leaves alone. So the `reset` gives every file under
+ * docs/product that differs from HEAD, and every named one, the index entry main has for it, which writes no file, and
+ * the merge keeps all of them as they are: equal to main — clean, edited since — modified, deleted since — deleted.
+ * The named ones are in the list because one put back to the version of HEAD, or deleted before HEAD had it, differs
+ * from HEAD no more.
+ *
+ * The checks before it refuse a checkout where that could lose something: nothing is staged before the `reset`, so
+ * when the merge refuses, `git reset` of the folder puts the index back as it was. The first name is no file of any
+ * commit: the list is never empty, which would reset the whole checkout.
  */
-export function checkoutSteps(main: MainRef): string[] {
+export function checkoutSteps(main: Pick<MainRef, 'ref'>, branch: string, named: readonly string[]): string[] {
   const ref = shellWord(shortRef(main))
+  const list = [`${PRODUCT_PATH}/.worfy-no-such-file`, ...named].map(shellWord).join(' ')
   return [
-    "After the merge, bring the checkout in the Project's folder to main, so that Sessions there read what was saved. In Bash, in that folder:",
+    "After the merge, bring the checkout in the Project's folder to main. One script, pasted whole into Bash in that folder:",
     '',
-    '    git fetch origin',
-    `    { git diff -z --name-only --no-renames --relative HEAD -- ${PRODUCT_PATH}; git ls-files -z --others -- ${PRODUCT_PATH}; } | xargs -0 git --literal-pathspecs reset -q ${ref} -- ${PRODUCT_PATH}/.worfy-no-such-file`,
+    ...[
+      'not_moved() { echo "Not moved: $1"; return 1; }',
+      '{ git fetch -q origin || not_moved "git fetch failed"; } &&',
+      `{ ! git symbolic-ref -q HEAD >/dev/null || git symbolic-ref -q HEAD | grep -qxF ${shellWord(`refs/heads/${branch}`)} || not_moved "HEAD is on another branch"; } &&`,
+      `( for name in ${OPERATIONS.join(' ')}; do [ ! -e "$(git rev-parse --git-path $name)" ] || { not_moved "$name is there, an operation is in progress"; exit 1; }; done ) &&`,
+      '{ [ -z "$(git diff-files --name-only --diff-filter=U)" ] || not_moved "a file is unmerged"; } &&',
+      '{ git diff-index --cached --quiet HEAD -- || not_moved "there are staged changes"; } &&',
+      `{ git merge-base --is-ancestor HEAD ${ref} || not_moved "HEAD has commits that ${shortRef(main).replaceAll(/["$`\\!]/g, '_')} has not"; } &&`,
+      `{ { printf '%s\\0' ${list}; git diff -z --name-only --no-renames --relative HEAD -- ${PRODUCT_PATH}; git ls-files -z --others -- ${PRODUCT_PATH}; } |`,
+      `  xargs -0 git --literal-pathspecs reset -q ${ref} -- &&`,
+      `  git merge -q --ff-only --no-autostash --no-overwrite-ignore ${ref} || { git reset -q -- ${PRODUCT_PATH}; not_moved "git refused"; }; }`,
+    ].map((line) => `    ${line}`),
     '',
-    'Then, on a detached HEAD:',
-    '',
-    `    git checkout --detach ${ref}`,
-    '',
-    `Or, on the branch ${main.fetchBranch ?? shortRef(main)}:`,
-    '',
-    `    git merge --ff-only ${ref}`,
-    '',
-    "On any other branch leave the checkout there. These commands change no file that was edited under docs/product: the second one sets index entries only, and later edits stay as uncommitted changes. If git refuses, the files it names hold someone's edits: force, stash, remove and overwrite nothing, and tell the owner which files they are.",
+    'It writes no file that was edited under docs/product: later edits stay as uncommitted changes. On "Not moved" the files and the index are as they were: change nothing, force, stash and remove nothing, and tell the owner the reason and the files git named. A file that main deleted and the owner edited is such a refusal.',
   ]
 }
 
@@ -256,7 +279,7 @@ export function saveMessage(compared: Compared, topics: readonly string[]): stri
       : 'Save exactly these files with an ordinary docs PR: a branch from the main branch, a commit, a PR, green CI, merge. Do not touch the other changes of the working tree. Where main has an edit that a file here lacks, do not undo it: leave that file out and tell the owner.',
   )
   // A local main (local-green) gets no commands: its merge is made in a folder of this machine.
-  if (main !== null && main.fetchBranch !== null) lines.push('', ...checkoutSteps(main))
+  if (main !== null && main.fetchBranch !== null) lines.push('', ...checkoutSteps(main, main.fetchBranch, files.map((file) => file.path)))
   return lines.join('\n')
 }
 
@@ -309,7 +332,9 @@ export class SaveSignal {
       const layout = await this.deps.layout(root)
       if (layout.failed) return { kind: 'unknown', reason: 'the Project\'s profile did not answer, so it is not known whether it is in Full or Silent mode' }
       if (layout.mode === 'silent') return { kind: 'silent' }
-      const compared = await this.compare(root, layout, changedFiles(await this.deps.git(statusArgs(root))))
+      const status = await this.deps.git(statusArgs(root))
+      const prefix = status === '' ? '' : (await this.deps.git(['-C', root, 'rev-parse', '--show-prefix'])).trim()
+      const compared = await this.compare(root, layout, changedFiles(status, prefix))
       const { files, older } = compared
       if (files.length === 0 && older.length === 0) {
         this.sent.delete(projectId)
@@ -333,17 +358,31 @@ export class SaveSignal {
     if (changed.length === 0) return { ...asGiven, reason: null }
     const { git } = this.deps
     try {
-      // The folder whose place in the repository is asked for is the product folder, not the Tickets.
-      const place: SourceLayout = { mode: 'full', ticketsRoot: join(root, ...PRODUCT_FULL_DIR), finish: layout.finish ?? null, mainBranch: layout.mainBranch ?? null }
-      const source = await resolveSource(root, place, { git: (cwd, args) => git(['-C', cwd, ...args]), details: false })
-      if (source.kind === 'ref') return { ...(await againstMain(git, source, changed)), main: source, reason: null }
-      // local-green on main or on a Ticket's branch: main is worked on in this very folder, and git status is the answer.
-      if (source.reason === null && layout.finish === 'local-green') return { ...asGiven, reason: null }
-      return { ...asGiven, reason: source.reason === null ? `${PRODUCT_PATH} is outside the repository of the Project` : 'the main branch does not resolve' }
+      const main = layout.finish === 'local-green' ? await this.localMain(root, layout) : await this.originMain(root, layout)
+      if (main === null) return { ...asGiven, reason: 'the main branch does not resolve' }
+      return { ...(await againstMain(git, root, main, changed)), main, reason: null }
     } catch (error) {
       const [line] = (error instanceof Error ? error.message : String(error)).split(/\r?\n/)
       return { ...asGiven, reason: line!.replace(/\.$/, '') }
     }
+  }
+
+  /** The main branch by the rule of ADR-0107; null when it does not resolve. */
+  private async originMain(root: string, layout: SaveLayout): Promise<MainBranch | null> {
+    // The folder whose place in the repository is asked for is the product folder, not the Tickets.
+    const place: SourceLayout = { mode: 'full', ticketsRoot: join(root, ...PRODUCT_FULL_DIR), mainBranch: layout.mainBranch ?? null }
+    const source = await resolveSource(root, place, { git: (cwd, args) => this.deps.git(['-C', cwd, ...args]), details: false })
+    return source.kind === 'ref' ? source : null
+  }
+
+  /**
+   * The local main branch of a Project merged locally; null when there is none. Not by resolveSource: on main or on a
+   * Ticket's branch that answers with the folder itself, and here the folder is what main is compared with.
+   */
+  private async localMain(root: string, layout: SaveLayout): Promise<MainBranch | null> {
+    const ref = `refs/heads/${mainBranchName(layout.mainBranch)}`
+    const sha = await this.deps.git(['-C', root, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).then((out) => out.trim(), () => '')
+    return sha === '' ? null : { ref, sha, fetchBranch: null }
   }
 
   /** The changed files with a hash of what each holds now: a new edit of a file already changed is a new change. */

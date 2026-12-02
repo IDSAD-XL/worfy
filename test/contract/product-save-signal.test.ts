@@ -4,7 +4,7 @@
 // no changes, the same changes again, and Silent mode put none; git is asked only reads. The files are compared
 // with main (worfy-polish ticket 198): those equal to it are not named, those older than it are named apart, and
 // the commands at the end of the message bring the checkout to main with every later edit in place.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -333,32 +333,49 @@ function namedFiles(text: string): { changed: string[]; older: string[] } {
   return { changed: named(before!), older: named(after) }
 }
 
-/** The commands of the message, its indented lines, in order. */
-const commandsOf = (text: string): string[] => text.split('\n').filter((line) => line.startsWith('    ')).map((line) => line.trim())
+/** The commands of the message, its indented lines: one script, pasted whole. */
+const scriptOf = (text: string): string => text.split('\n').filter((line) => line.startsWith('    ')).map((line) => line.slice(4)).join('\n')
 
-/** Runs one command of the message in the checkout, in the shell the Orchestrator's agent has. */
-const runCommand = (command: string): string =>
-  execFileSync(gitBash(), ['-c', command], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } })
+/** Runs the message's script in the Project's folder, in the shell the Orchestrator's agent has. */
+function runScript(text: string, folder = repo): { ok: boolean; out: string } {
+  const script = scriptOf(text)
+  expect(script).not.toBe('')
+  const run = spawnSync(gitBash(), ['-c', script], { cwd: folder, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } })
+  return { ok: run.status === 0, out: `${run.stdout}${run.stderr}` }
+}
 
-/** Runs the commands as the Orchestrator would: `checkout` on a detached HEAD, `merge` on the branch main. */
-function bringToMain(text: string, on: 'checkout' | 'merge' = 'checkout'): void {
-  const commands = commandsOf(text)
-  expect(commands).toHaveLength(4)
-  for (const command of commands) if (!/^git (checkout|merge) /.test(command) || command.startsWith(`git ${on} `)) runCommand(command)
+/** Runs the script; the checkout is on main after it. */
+function bringToMain(text: string, folder = repo): void {
+  expect(runScript(text, folder)).toMatchObject({ ok: true })
+  expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'origin/main'))
+}
+
+/** All a refusal must leave as it was: where HEAD is, the index, and what git says of the working tree. */
+const stateOf = () => ({ head: git('rev-parse', 'HEAD'), on: git('rev-parse', '--symbolic-full-name', 'HEAD'), index: git('ls-files', '-s'), status: git('status', '--porcelain', '-uall') })
+
+/** Runs the script, which refuses with `reason` and changes nothing. */
+function refuses(text: string, reason: string | RegExp): string {
+  const before = stateOf()
+  const { ok, out } = runScript(text)
+  expect(out).toMatch(reason)
+  expect(ok).toBe(false)
+  expect(stateOf()).toEqual(before)
+  return out
 }
 
 /** Gives the first Project an `origin` on the disk and a second clone, where the docs PRs are made; detaches HEAD. */
-function withOrigin() {
+function withOrigin(branch = 'main') {
   const origin = join(scratch, 'origin.git')
   const clone = join(scratch, 'orchestrator')
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin])
+  execFileSync('git', ['init', '-q', '--bare', '-b', branch, origin])
+  if (branch !== 'main') git('branch', '-q', '-m', 'main', branch)
   git('remote', 'add', 'origin', origin)
-  git('push', '-q', 'origin', 'main')
+  git('push', '-q', 'origin', branch)
   git('fetch', '-q', 'origin')
-  git('checkout', '-q', '--detach', 'origin/main')
+  git('checkout', '-q', '--detach', `origin/${branch}`)
   gitIn(scratch, 'clone', '-q', origin, clone)
-  /** A PR merged into main: each file with its new text, or null for one it removes. */
-  const merge = (files: Readonly<Record<string, string | null>>): void => {
+  /** A commit on the branch the second clone is on: each file with its new text, or null for one it removes. */
+  const commit = (files: Readonly<Record<string, string | null>>): void => {
     for (const [path, text] of Object.entries(files)) {
       if (text === null) {
         gitIn(clone, 'rm', '-q', '--', path)
@@ -369,7 +386,20 @@ function withOrigin() {
     }
     gitIn(clone, 'add', '-A')
     gitIn(clone, 'commit', '-q', '-m', 'docs')
-    gitIn(clone, 'push', '-q', 'origin', 'main')
+  }
+  /** A PR merged into main as one commit. */
+  const merge = (files: Readonly<Record<string, string | null>>): void => {
+    commit(files)
+    gitIn(clone, 'push', '-q', 'origin', branch)
+  }
+  /** A PR merged into main with a merge commit: each element is one commit of the PR. */
+  const mergeCommit = (...commits: Readonly<Record<string, string | null>>[]): void => {
+    gitIn(clone, 'checkout', '-q', '-b', 'pr')
+    for (const files of commits) commit(files)
+    gitIn(clone, 'checkout', '-q', branch)
+    gitIn(clone, 'merge', '-q', '--no-ff', '-m', 'merge', 'pr')
+    gitIn(clone, 'branch', '-q', '-D', 'pr')
+    gitIn(clone, 'push', '-q', 'origin', branch)
   }
   /** What the app's own fetch of the main branch brings (ADR-0107); the signal itself never fetches. */
   const fetch = (): void => void git('fetch', '-q', 'origin')
@@ -377,7 +407,14 @@ function withOrigin() {
     merge(files)
     fetch()
   }
-  return { merge, merged, fetch }
+  return { merge, merged, mergeCommit, fetch }
+}
+
+/** The text of the message a save signal of the Project sends now. */
+async function messageNow(overrides: Partial<SaveSignalDeps> = {}): Promise<string> {
+  const { save, queue } = signal(overrides)
+  expect(await save.signal(PROJECT)).toMatchObject({ kind: 'sent' })
+  return queue.snapshot().items[0]!.text
 }
 
 describe('the save signal against main', () => {
@@ -494,7 +531,7 @@ describe('the save signal against main', () => {
     expect(namedFiles(first).changed).toEqual(['docs/product/roadmap/map.md (modified)'])
     expect(reasonLine.exec(first)?.[1]).toBe('the main branch does not resolve')
     expect(first).toContain('Save exactly these files')
-    expect(commandsOf(first)).toEqual([])
+    expect(scriptOf(first)).toBe('')
 
     withOrigin()
     const failing = signal({ git: (args) => (args.includes('ls-tree') ? Promise.reject(new Error('fatal: bad object\nmore')) : runGit(args)) })
@@ -502,25 +539,65 @@ describe('the save signal against main', () => {
     const second = failing.queue.snapshot().items[0]!.text
     expect(namedFiles(second).changed).toEqual(['docs/product/roadmap/map.md (modified)'])
     expect(reasonLine.exec(second)![1]).toBe('fatal: bad object')
-    expect(commandsOf(second)).toEqual([])
+    expect(scriptOf(second)).toBe('')
   })
 
-  it('a Project merged locally (local-green) is compared with its local main and gets no commands', async () => {
+  it('a Project merged locally (local-green) is compared with its local main, whatever branch the folder is on, and gets no commands', async () => {
     const layout = () => Promise.resolve({ mode: 'full', failed: false, finish: 'local-green' } as const)
     write('docs/product/roadmap/map.md', '# changed\n')
-    const onMain = signal({ layout })
-    await onMain.save.signal(PROJECT)
-    expect(onMain.queue.snapshot().items[0]!.text).not.toContain('Could not compare')
-    // Detached: the local main has the file already, HEAD does not.
+    const onMain = await messageNow({ layout })
+    expect(namedFiles(onMain).changed).toEqual(['docs/product/roadmap/map.md (modified)'])
+    expect(onMain).not.toContain('Could not compare')
+    // The local main has the file already; HEAD, on a Ticket's branch or detached, does not.
     git('commit', '-q', '-a', '-m', 'saved')
-    git('checkout', '-q', '--detach', 'HEAD~1')
+    git('checkout', '-q', '-b', 'demo/01', 'HEAD~1')
     write('docs/product/roadmap/map.md', '# changed\n')
     write(`${TOPIC}/map.md`, '# new\n')
-    const detached = signal({ layout })
-    await detached.save.signal(PROJECT)
-    const { text } = detached.queue.snapshot().items[0]!
-    expect(namedFiles(text).changed).toEqual([`${TOPIC}/map.md (new)`])
-    expect(commandsOf(text)).toEqual([])
+    for (const where of ['a Ticket branch', 'detached'] as const) {
+      if (where === 'detached') git('checkout', '-q', '--detach')
+      const text = await messageNow({ layout })
+      expect(namedFiles(text).changed).toEqual([`${TOPIC}/map.md (new)`])
+      expect(text).not.toContain('Could not compare')
+      expect(scriptOf(text)).toBe('')
+    }
+    expect(await messageNow({ layout: () => Promise.resolve({ mode: 'full', failed: false, finish: 'local-green', mainBranch: 'trunk' }) })).toContain('Could not compare these files with main: the main branch does not resolve.')
+  })
+
+  it('main with merge commits: what the merges brought are its versions, the commits inside a PR are not', async () => {
+    const { mergeCommit, fetch } = withOrigin()
+    mergeCommit({ [`${TOPIC}/map.md`]: '# v1\n' })
+    mergeCommit({ [`${TOPIC}/map.md`]: '# between\n' }, { [`${TOPIC}/map.md`]: '# v2\n' })
+    fetch()
+    write(`${TOPIC}/map.md`, '# between\n')
+    expect(namedFiles(await messageNow())).toEqual({ changed: [`${TOPIC}/map.md (modified)`], older: [] })
+    write(`${TOPIC}/map.md`, '# v1\n')
+    expect(namedFiles(await messageNow())).toEqual({ changed: [], older: [`${TOPIC}/map.md`] })
+  })
+
+  it('a file deleted in the index that is on the disk is named once', async () => {
+    git('rm', '-q', '--cached', 'docs/product/roadmap/map.md')
+    expect(namedFiles(await messageNow()).changed).toEqual(['docs/product/roadmap/map.md (modified)'])
+  })
+
+  it('a Project in a subfolder of its repository: paths, topics and edits are those of the Project folder, and so are the commands', async () => {
+    const { merge, merged } = withOrigin()
+    const app = join(repo, 'packages', 'app')
+    merged({ 'packages/app/docs/product/pricing/map.md': '# 1\n', 'packages/app/docs/product/pricing/old.md': '# 1\n' })
+    merged({ 'packages/app/docs/product/pricing/old.md': '# 2\n' })
+    git('checkout', '-q', '--detach', 'origin/main')
+    write('packages/app/docs/product/pricing/map.md', '# edited\n')
+    write('packages/app/docs/product/pricing/old.md', '# 1\n')
+    const { save, queue } = signal({ projectRoot: () => app })
+    expect(await save.signal(PROJECT)).toMatchObject({ kind: 'sent', topics: ['pricing'] })
+    const first = queue.snapshot().items[0]!.text
+    expect(namedFiles(first)).toEqual({ changed: ['docs/product/pricing/map.md (modified)'], older: ['docs/product/pricing/old.md'] })
+    // A new edit of the same file is a new change.
+    write('packages/app/docs/product/pricing/map.md', '# edited again\n')
+    expect(await save.signal(PROJECT)).toMatchObject({ kind: 'sent' })
+    merge({ 'packages/app/docs/product/pricing/map.md': '# edited\n', 'packages/app/docs/product/pricing/old.md': '# 3\n' })
+    bringToMain(first, app)
+    expect(git('status', '--porcelain')).toBe(' M packages/app/docs/product/pricing/map.md\n M packages/app/docs/product/pricing/old.md\n')
+    expect(read('packages/app/docs/product/pricing/map.md')).toBe('# edited again\n')
   })
 
   it('the signal never fetches: main is what the last fetch brought', async () => {
@@ -611,17 +688,16 @@ describe('the checkout after the docs PR', () => {
     expect(read(`${TOPIC}/prototype.html`)).toBe('<p>mine</p>\n')
   })
 
-  it('on the branch main the checkout fast-forwards', async () => {
-    const { merge } = withOrigin()
-    git('checkout', '-q', 'main')
+  it('on the branch main, here develop without origin/HEAD, the branch moves', async () => {
+    const { merge } = withOrigin('develop')
+    git('checkout', '-q', 'develop')
     write(`${TOPIC}/map.md`, '# map\n')
-    const { save, queue } = signal()
-    await save.signal(PROJECT)
+    const text = await messageNow({ layout: () => Promise.resolve({ mode: 'full', failed: false, mainBranch: 'origin/develop' }) })
     merge({ [`${TOPIC}/map.md`]: '# map\n' })
     write(`${TOPIC}/map.md`, '# map, edited\n')
-    bringToMain(queue.snapshot().items[0]!.text, 'merge')
-    expect(git('symbolic-ref', 'HEAD').trim()).toBe('refs/heads/main')
-    expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'origin/main'))
+    expect(runScript(text)).toMatchObject({ ok: true })
+    expect(git('symbolic-ref', 'HEAD').trim()).toBe('refs/heads/develop')
+    expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'origin/develop'))
     expect(git('status', '--porcelain')).toBe(` M ${TOPIC}/map.md\n`)
   })
 
@@ -630,40 +706,182 @@ describe('the checkout after the docs PR', () => {
     write(`${TOPIC}/map.md`, '# map\n')
     write(`${TOPIC}/same.md`, '# same\n')
     write('README.md', '# demo, edited here\n')
-    const { save, queue } = signal()
-    await save.signal(PROJECT)
-    const head = git('rev-parse', 'HEAD')
+    const text = await messageNow()
     merge({ [`${TOPIC}/map.md`]: '# map\n', [`${TOPIC}/same.md`]: '# same\n', 'README.md': '# demo, changed in main\n' })
     write(`${TOPIC}/map.md`, '# map, edited\n')
-    const { text } = queue.snapshot().items[0]!
-    expect(() => bringToMain(text)).toThrow(/README\.md/)
-    expect(git('rev-parse', 'HEAD')).toBe(head)
+    expect(refuses(text, 'Not moved: git refused')).toContain('README.md')
     expect(read('README.md')).toBe('# demo, edited here\n')
     expect(read(`${TOPIC}/map.md`)).toBe('# map, edited\n')
     // Main moves on before the second try: the index entries of the first are not in its way.
     merge({ [`${TOPIC}/map.md`]: '# map 2\n', [`${TOPIC}/same.md`]: '# same 2\n' })
     write('README.md', '# demo\n')
     bringToMain(text)
-    expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'origin/main'))
     expect(git('status', '--porcelain')).toBe(` M ${TOPIC}/map.md\n M ${TOPIC}/same.md\n`)
     expect(read(`${TOPIC}/map.md`)).toBe('# map, edited\n')
   })
 
-  it('with nothing changed under docs/product any more, an empty list of paths resets nothing', async () => {
-    const { merge } = withOrigin()
-    write(`${TOPIC}/map.md`, '# map\n')
-    const { save, queue } = signal()
-    await save.signal(PROJECT)
-    rmSync(join(repo, TOPIC, 'map.md'))
+  it('with nothing to name and nothing changed under docs/product any more, the checkout still moves', async () => {
+    const { merge, merged } = withOrigin()
+    merged({ [`${TOPIC}/draft.md`]: '# draft\n' })
+    merged({ [`${TOPIC}/draft.md`]: null })
+    write(`${TOPIC}/draft.md`, '# draft\n')
+    const text = await messageNow()
+    expect(namedFiles(text)).toEqual({ changed: [], older: [`${TOPIC}/draft.md`] })
+    rmSync(join(repo, TOPIC, 'draft.md'))
     merge({ 'src/new.ts': 'export {}\n' })
-    const { text } = queue.snapshot().items[0]!
-    const head = git('rev-parse', 'HEAD')
-    for (const command of commandsOf(text).slice(0, 2)) runCommand(command)
-    // What GNU xargs runs on the empty list; the xargs of macOS runs nothing.
-    runCommand(commandsOf(text)[1]!.split('| xargs -0 ')[1]!)
-    expect(git('rev-parse', 'HEAD')).toBe(head)
-    expect(git('status', '--porcelain')).toBe('')
     bringToMain(text)
     expect(git('status', '--porcelain')).toBe('')
+  })
+
+  it('an edit reverted to the old version after the save stays, as does a saved file renamed or deleted since', async () => {
+    const { merge } = withOrigin()
+    write('docs/product/roadmap/map.md', '# v2\n')
+    write(`${TOPIC}/map.md`, '# map\n')
+    write(`${TOPIC}/late.md`, '# late\n')
+    const text = await messageNow()
+    merge({ 'docs/product/roadmap/map.md': '# v2\n', [`${TOPIC}/map.md`]: '# map\n', [`${TOPIC}/late.md`]: '# late\n' })
+    write('docs/product/roadmap/map.md', '# roadmap\n')
+    renameSync(join(repo, TOPIC, 'map.md'), join(repo, TOPIC, 'renamed.md'))
+    rmSync(join(repo, TOPIC, 'late.md'))
+    bringToMain(text)
+    expect(read('docs/product/roadmap/map.md')).toBe('# roadmap\n')
+    expect(git('status', '--porcelain', '-uall').trimEnd().split('\n')).toEqual([` D ${TOPIC}/late.md`, ` D ${TOPIC}/map.md`, ' M docs/product/roadmap/map.md', `?? ${TOPIC}/renamed.md`])
+  })
+
+  it('a name that reads as a pattern takes only itself: its clean neighbour moves with main', async () => {
+    const { merge, merged } = withOrigin()
+    merged({ [`${TOPIC}/a.md`]: '# a\n' })
+    git('checkout', '-q', '--detach', 'origin/main')
+    write(`${TOPIC}/[a].md`, '# [a]\n')
+    const text = await messageNow()
+    merge({ [`${TOPIC}/[a].md`]: '# [a]\n', [`${TOPIC}/a.md`]: '# a 2\n' })
+    bringToMain(text)
+    expect(git('status', '--porcelain')).toBe('')
+    expect(read(`${TOPIC}/a.md`)).toBe('# a 2\n')
+  })
+
+  it('merge.autoStash is not followed: a saved file edited later is never stashed', async () => {
+    const { merge } = withOrigin()
+    git('config', 'merge.autoStash', 'true')
+    write(`${TOPIC}/map.md`, '# map\n')
+    write('README.md', '# demo, edited here\n')
+    const text = await messageNow()
+    merge({ [`${TOPIC}/map.md`]: '# map\n', 'README.md': '# demo, changed in main\n' })
+    write(`${TOPIC}/map.md`, '# map, edited\n')
+    expect(refuses(text, 'Not moved: git refused')).not.toMatch(/autostash/i)
+    expect(read(`${TOPIC}/map.md`)).toBe('# map, edited\n')
+    expect(git('stash', 'list')).toBe('')
+  })
+
+  describe('refuses, and changes nothing', () => {
+    /** A topic saved and merged, and an edit of it since: the state each refusal starts from. */
+    async function saved() {
+      const origin = withOrigin()
+      write(`${TOPIC}/map.md`, '# map\n')
+      const text = await messageNow()
+      origin.merge({ [`${TOPIC}/map.md`]: '# map\n' })
+      write(`${TOPIC}/map.md`, '# map, edited\n')
+      return { ...origin, text }
+    }
+
+    it('on another branch', async () => {
+      const { text } = await saved()
+      git('checkout', '-q', '-b', 'demo/01')
+      refuses(text, 'Not moved: HEAD is on another branch')
+    })
+
+    it('with a commit of the owner on a detached HEAD', async () => {
+      const { text } = await saved()
+      write('README.md', '# demo, edited here\n')
+      git('commit', '-q', '-m', 'of the owner', 'README.md')
+      refuses(text, 'Not moved: HEAD has commits that origin/main has not')
+    })
+
+    it.each(['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'BISECT_LOG'])('with %s: an operation is in progress', async (name) => {
+      const { text } = await saved()
+      if (name.startsWith('rebase')) mkdirSync(join(repo, '.git', name))
+      else writeFileSync(join(repo, '.git', name), name === 'BISECT_LOG' ? '' : git('rev-parse', 'HEAD'))
+      refuses(text, `Not moved: ${name} is there`)
+    })
+
+    /** Two commits that change README.md in two ways, the checkout detached at the first. */
+    function twoEdits(): string {
+      const base = git('rev-parse', 'HEAD').trim()
+      write('README.md', '# one\n')
+      git('commit', '-q', '-m', 'one', 'README.md')
+      const one = git('rev-parse', 'HEAD').trim()
+      git('checkout', '-q', '--detach', base)
+      write('README.md', '# two\n')
+      git('commit', '-q', '-m', 'two', 'README.md')
+      return one
+    }
+
+    it('in the middle of a rebase with a conflict', async () => {
+      const { text } = await saved()
+      expect(() => git('-c', 'advice.mergeConflict=false', 'rebase', '-q', twoEdits())).toThrow()
+      refuses(text, 'Not moved: rebase-merge is there')
+    })
+
+    it('in the middle of a merge with a conflict', async () => {
+      const { text } = await saved()
+      expect(() => git('merge', '-q', twoEdits())).toThrow()
+      refuses(text, 'Not moved: MERGE_HEAD is there')
+    })
+
+    it('with an unmerged file and no operation that says so', async () => {
+      const { text } = await saved()
+      const entry = git('rev-parse', 'HEAD:README.md').trim()
+      execFileSync('git', ['-C', repo, 'update-index', '--index-info'], { input: `0 ${'0'.repeat(40)}\tREADME.md\n100644 ${entry} 1\tREADME.md\n100644 ${entry} 2\tREADME.md\n100644 ${entry} 3\tREADME.md\n` })
+      refuses(text, 'Not moved: a file is unmerged')
+    })
+
+    it.each([
+      ['MM', 'docs/product/roadmap/map.md'],
+      ['AM', `${TOPIC}/staged.md`],
+      ['MM', 'README.md'],
+    ])('with staged changes: %s %s', async (letters, path) => {
+      const { text } = await saved()
+      write(path, '# staged\n')
+      git('add', '--', path)
+      write(path, '# edited after it was staged\n')
+      expect(git('status', '--porcelain')).toContain(`${letters} ${path}`)
+      refuses(text, 'Not moved: there are staged changes')
+    })
+
+    it('with a file added by its intent only', async () => {
+      const { text } = await saved()
+      git('add', '-N', '--', `${TOPIC}/map.md`)
+      refuses(text, 'Not moved: there are staged changes')
+    })
+
+    it('when main adds a file that is ignored here, or a file where an ignored folder is', async () => {
+      const { text, merge } = await saved()
+      writeFileSync(join(repo, '.git', 'info', 'exclude'), 'secret.txt\ncache\n')
+      write('secret.txt', 'mine\n')
+      merge({ 'secret.txt': 'of main\n' })
+      expect(refuses(text, 'Not moved: git refused')).toContain('secret.txt')
+      expect(read('secret.txt')).toBe('mine\n')
+      rmSync(join(repo, 'secret.txt'))
+      write('cache/mine.txt', 'mine\n')
+      merge({ cache: 'of main\n' })
+      expect(refuses(text, 'Not moved: git refused')).toContain('cache')
+      expect(read('cache/mine.txt')).toBe('mine\n')
+    })
+
+    it('when main deleted a file the owner edited; the next message names it once', async () => {
+      const { merge } = withOrigin()
+      write(`${TOPIC}/map.md`, '# map\n')
+      write('docs/product/roadmap/map.md', '# roadmap, edited\n')
+      const text = await messageNow()
+      merge({ [`${TOPIC}/map.md`]: '# map\n', 'docs/product/roadmap/map.md': null })
+      expect(refuses(text, 'Not moved: git refused')).toContain('docs/product/roadmap/map.md')
+      expect(namedFiles(await messageNow()).changed).toEqual(['docs/product/roadmap/map.md (new)'])
+    })
+
+    it('when origin cannot be fetched', async () => {
+      const { text } = await saved()
+      git('remote', 'set-url', 'origin', join(scratch, 'nowhere.git'))
+      refuses(text, 'Not moved: git fetch failed')
+    })
   })
 })
