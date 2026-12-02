@@ -13,7 +13,8 @@
 // a file edited by hand — reads as not chosen, and the rest of the file stays. `autopilotBudget`
 // (worfy-throughput ticket 41) is kept the same way, and so is `autopilotRun` (the default Run mode and
 // the Start window, worfy-resource-planner ticket 04); a window whose edges meet in the file reads as
-// not chosen, and a change that would make them meet is refused. `autoUpdate` ("Update automatically",
+// not chosen, and a change that would make them meet is refused. `scheduleLimits` (the Limits thresholds of scheduled
+// runs, worfy-schedules ticket 04) is kept as `autopilotBudget` is; a `week` of null is a choice: off. `autoUpdate` ("Update automatically",
 // worfy-update ticket 03) is on in a file written before it existed, as `memoryIndicator` is.
 // `epicsOlderAfter` (worfy-polish ticket 98) is absent until the person picks a threshold in Settings → General; one
 // this version does not know reads as not chosen.
@@ -76,6 +77,7 @@ import {
   autopilotBudgetChoiceSchema,
   autopilotRunChoiceSchema,
   guideLanguageSchema,
+  scheduleThresholdsChoiceSchema,
   productSessionSplitSchema,
   START_WINDOW_SAME_HOURS,
   startWindowValid,
@@ -188,6 +190,13 @@ const appSettingsFileSchema = z.object({
     .transform(({ mode, windowFrom, windowTo }) => (startWindowValid({ windowFrom, windowTo }) ? { mode, windowFrom, windowTo } : { mode }))
     .optional()
     .catch(undefined),
+  scheduleLimits: z
+    .object({
+      fiveHour: scheduleThresholdsChoiceSchema.shape.fiveHour.catch(undefined),
+      week: scheduleThresholdsChoiceSchema.shape.week.catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
   guideLanguage: guideLanguageSchema.optional().catch(undefined),
   // Each entry on its own: one that is not a Project id with Shadow or On is dropped, so it reads as Off.
   autoApproval: z
@@ -267,6 +276,16 @@ function budgetChoice(current: BudgetChoice, patch?: BudgetChoice): Pick<AppSett
   const reservePercent = patch?.reservePercent ?? current?.reservePercent
   if (enabled === undefined && reservePercent === undefined) return {}
   return { autopilotBudget: { ...(enabled === undefined ? {} : { enabled }), ...(reservePercent === undefined ? {} : { reservePercent }) } }
+}
+
+type ThresholdsChoice = AppSettings['scheduleLimits']
+
+/** The thresholds of scheduled runs after `patch`, with only the chosen ones, or nothing while none is; null is the week chosen off. */
+function thresholdsChoice(current: ThresholdsChoice, patch?: ThresholdsChoice): Pick<AppSettings, 'scheduleLimits'> {
+  const fiveHour = patch?.fiveHour ?? current?.fiveHour
+  const week = patch?.week === undefined ? current?.week : patch.week
+  if (fiveHour === undefined && week === undefined) return {}
+  return { scheduleLimits: { ...(fiveHour === undefined ? {} : { fiveHour }), ...(week === undefined ? {} : { week }) } }
 }
 
 type RunChoice = AppSettings['autopilotRun']
@@ -354,6 +373,7 @@ function copy(settings: AppSettings): AppSettings {
     ...sleepChoice(settings.browserSleep),
     ...budgetChoice(settings.autopilotBudget),
     ...runChoice(settings.autopilotRun),
+    ...thresholdsChoice(settings.scheduleLimits),
     ...(settings.guideLanguage === undefined ? {} : { guideLanguage: settings.guideLanguage }),
     ...productSessionChoice(settings.productSession),
     ...prInboxChoice(settings),
@@ -390,6 +410,7 @@ function merge(current: AppSettings, patch: AppSettingsPatch, now: number): AppS
     ...sleepChoice(current.browserSleep, patch.browserSleep),
     ...budgetChoice(current.autopilotBudget, patch.autopilotBudget),
     ...runChoice(current.autopilotRun, patch.autopilotRun),
+    ...thresholdsChoice(current.scheduleLimits, patch.scheduleLimits),
     ...guideLanguageAfter(current.guideLanguage, patch.guideLanguage),
     ...productSessionChoice(current.productSession, patch.productSession),
     ...prInboxChoice(current, patch),
@@ -443,6 +464,8 @@ function same(a: AppSettings, b: AppSettings): boolean {
     a.autopilotRun?.mode === b.autopilotRun?.mode &&
     a.autopilotRun?.windowFrom === b.autopilotRun?.windowFrom &&
     a.autopilotRun?.windowTo === b.autopilotRun?.windowTo &&
+    a.scheduleLimits?.fiveHour === b.scheduleLimits?.fiveHour &&
+    a.scheduleLimits?.week === b.scheduleLimits?.week &&
     a.guideLanguage === b.guideLanguage &&
     a.productSession?.split === b.productSession?.split &&
     a.productSession?.liveSummary === b.productSession?.liveSummary &&

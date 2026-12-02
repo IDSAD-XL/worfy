@@ -1,7 +1,8 @@
 # 04: Порог Limits для scheduled run-ов — глобальный и свой у Schedule
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T21:03Z
+Branch: worfy-schedules/04
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решения по реализации» («Limits»); решения владельца Q14, Q18 (в)
 grilling-а и Q2, Q6 spec-а; «Волны», Wave 3
