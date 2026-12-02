@@ -863,7 +863,7 @@ export function Transcript(props: TranscriptProps) {
       return
     }
     setOverflows(true)
-    const top =element.getBoundingClientRect().top
+    const top = element.getBoundingClientRect().top
     const { items: rows, index: rowIndex } = latest.current
     const rowOf = (sibling: Element | null): number | undefined => (sibling?.hasAttribute('data-item') === true ? rowIndex.get(sibling.getAttribute('data-item') ?? '') : undefined)
     // The top of the visible part in a space of rows not drawn (a scroll past the drawn ones): the
