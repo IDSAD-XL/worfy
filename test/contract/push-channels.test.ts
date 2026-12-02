@@ -62,8 +62,16 @@ class Clock {
   }
 }
 
-/** Lets the file reads under way end: real time, as files are real. */
-const settled = (): Promise<void> => new Promise((done) => setTimeout(done, 30))
+/** The reads of the scheduler under way. */
+const reads = new Set<Promise<void>>()
+/** Lets the file reads under way end, and what they set going: real time, as files are real. */
+async function settled(): Promise<void> {
+  for (let quiet = 0; quiet < 3; quiet += 1) {
+    if (reads.size > 0) quiet = 0
+    await Promise.all(reads)
+    await new Promise((done) => setTimeout(done, 1))
+  }
+}
 
 async function until(done: () => boolean, what: string): Promise<void> {
   const deadline = Date.now() + ms(5_000)
@@ -117,6 +125,14 @@ beforeEach(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-push-')))
   clock = new Clock()
   push = new PushScheduler(clock)
+  const own = push as unknown as { read: (...args: unknown[]) => Promise<void> }
+  const read = own.read.bind(push)
+  own.read = (...args) => {
+    const under = read(...args)
+    reads.add(under)
+    void under.then(() => reads.delete(under))
+    return under
+  }
   closers = [() => push.dispose(), () => onRefreshTranscript(() => undefined)]
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })

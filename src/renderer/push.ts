@@ -36,6 +36,8 @@ interface PushOptions<I> {
   stamp?: () => number
   /** Whether a key main does not push is asked for on the timer; always, by default. */
   polled?: (input: I) => boolean
+  /** Whether an older machine is asked by the plain call when the key is opened; it is, by default. */
+  askFirst?: boolean
   /** At which tick of the timer a key main does not push is asked for: each, by default. */
   pollEvery?: number
 }
@@ -106,7 +108,7 @@ export function pushedChannel<N extends PushNames>(
   names: N,
   keyOf: (input: InvokeInput<N['ask']>) => string,
   onResult: OnResult<InvokeInput<N['ask']>, InvokeOutput<N['ask']>>,
-  { stamp = () => 0, polled = () => true, pollEvery = 1 }: PushOptions<InvokeInput<N['ask']>> = {},
+  { stamp = () => 0, polled = () => true, askFirst = true, pollEvery = 1 }: PushOptions<InvokeInput<N['ask']>> = {},
 ): PushedChannel<InvokeInput<N['ask']>> {
   type I = InvokeInput<N['ask']>
   type T = InvokeOutput<N['ask']>
@@ -156,11 +158,10 @@ export function pushedChannel<N extends PushNames>(
           }
           key.pushed = false
           // No such channel there, or one that answers something else: an older machine.
-          if (result.ok || /not open to Linked machines$|No handler registered/.test(result.error)) key.known = false
-          else {
-            take(key, result, asked)
-            continue
-          }
+          const older = result.ok || /not open to Linked machines$|No handler registered/.test(result.error)
+          key.known = !older
+          if (!result.ok && !older) take(key, result, asked)
+          if (!older || !askFirst) continue
         }
         asked = stamp()
         const result = await invoke(names.ask, key.input as never)

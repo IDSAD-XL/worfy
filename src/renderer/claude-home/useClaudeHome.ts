@@ -249,7 +249,12 @@ const livePushes = pushedChannel(
   ({ projectRoot }, result, _changed, asked) => {
     if (users.has(projectRoot)) takeLive(projectRoot, result, asked)
   },
-  { stamp: () => (lastRequest += 1), polled: ({ projectRoot }) => (useClaudeHomeStore.getState().byRoot[projectRoot]?.live ?? []).length > 0 },
+  {
+    stamp: () => (lastRequest += 1),
+    // The first list comes with the history (refreshAll).
+    askFirst: false,
+    polled: ({ projectRoot }) => (useClaudeHomeStore.getState().byRoot[projectRoot]?.live ?? []).length > 0,
+  },
 )
 
 /** A `claudeHome.live` of `root`: pushed by main, or asked for of a Machine that does not push. */

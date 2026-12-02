@@ -359,11 +359,12 @@ describe('useClaudeHome: the subscription to the live Sessions (worfy-perf ticke
     asked.length = 0
     const older = await mount()
     await settle()
-    expect([times('claudeHome.watchLive'), times('claudeHome.live')]).toEqual([1, 1])
+    // Its first list came with the history.
+    expect([times('claudeHome.watchLive'), times('claudeHome.live')]).toEqual([1, 0])
     await older.registryChanged()
-    expect(times('claudeHome.live')).toBe(2)
+    expect(times('claudeHome.live')).toBe(1)
     await older.poll()
-    expect(times('claudeHome.live')).toBe(3)
+    expect(times('claudeHome.live')).toBe(2)
     liveNow = []
     await older.poll()
     await vi.waitFor(() => expect(older.hook.result.current.live).toEqual([]))

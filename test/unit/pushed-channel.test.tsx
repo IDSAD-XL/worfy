@@ -193,6 +193,25 @@ describe('a key main does not push', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('without askFirst an older Machine is asked only for a change, and on the timer', async () => {
+    answers[LINKS.watch] = () => NOT_OPEN
+    answers[LINKS.ask] = () => ({ ok: true, value: live(1) })
+    const links = channel({ askFirst: false })
+    links.open({ projectRoot: ROOT })
+    await settle()
+    expect([times(LINKS.watch), times(LINKS.ask)]).toEqual([1, 0])
+    links.changed({ projectRoot: ROOT })
+    await settle()
+    expect(times(LINKS.ask)).toBe(1)
+    await vi.advanceTimersByTimeAsync(push.UNPUSHED_MS)
+    expect([times(LINKS.watch), times(LINKS.ask)]).toEqual([1, 2])
+    // A change told of while it is asked to push is not lost.
+    links.open({ projectRoot: '/b' })
+    links.changed({ projectRoot: '/b' })
+    await settle()
+    expect(times(LINKS.ask, '/b')).toBe(1)
+  })
+
   it('polled and pollEvery say which keys the timer asks for, and how often', async () => {
     answers[LINKS.watch] = () => NOT_OPEN
     answers[LINKS.ask] = () => ({ ok: true, value: live(1) })
