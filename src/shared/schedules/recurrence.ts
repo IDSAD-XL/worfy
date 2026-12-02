@@ -22,8 +22,12 @@ const MINUTE_MS = 60_000
 const FREQUENCY_CHECK_DATES = 500
 /** How far past `after` and the start a date is looked for: what ends the search of a rule that never comes. */
 const HORIZON_DAYS = 100 * 366
+/** From here on the search, and the weeks the offsets are read by, would leave what a Date holds (8.64e15). */
+const AFTER_END = 8.64e15 - (HORIZON_DAYS + 14) * DAY_MS
 /** The longest RRULE text that is read. */
 const RRULE_MAX = 500
+/** The largest INTERVAL and COUNT: what the nine digits read from a text hold. */
+const WHOLE_MAX = 999_999_999
 
 export const FREQUENCIES = ['HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY'] as const
 export type Frequency = (typeof FREQUENCIES)[number]
@@ -66,7 +70,7 @@ const isUntil = (text: string): boolean => /^\d{4}-\d\d-\d\d(T\d\d:\d\d:\d\dZ?)?
 const isZone = (name: string): boolean => /^[A-Za-z][\w+\-/]{0,99}$/.test(name) && knownTimeZone(name)
 
 const wholeIn = (min: number, max: number, error: string): z.ZodNumber => z.int({ error }).min(min, { error }).max(max, { error })
-const wholeFromOne = (error: string): z.ZodNumber => wholeIn(1, Number.MAX_SAFE_INTEGER, error)
+const wholeFromOne = (error: string): z.ZodNumber => wholeIn(1, WHOLE_MAX, error)
 const once = (values: readonly unknown[]): boolean => new Set(values).size === values.length
 const namedTwice = (part: string): string => `${part} names a value twice`
 const DAY_FORM = /^(-?[1-5])?(MO|TU|WE|TH|FR|SA|SU)$/
@@ -209,8 +213,8 @@ function wallTimesOn(rule: FullRule, day: number): number[] {
  */
 export function nextOccurrences(rule: RecurrenceRule, after: number, n: number): number[] {
   const found: number[] = []
-  // NaN and Infinity have no dates after them.
-  if (n <= 0 || !(after < Number.MAX_SAFE_INTEGER)) return found
+  // NaN has no dates after it either.
+  if (n <= 0 || !(after < AFTER_END)) return found
   const full = fullRule(rule)
   const firstDay = Math.floor(full.startWall / DAY_MS)
   const afterDay = Math.floor(after / DAY_MS)
@@ -349,7 +353,7 @@ export function parseRrule(text: string, anchor: Pick<RecurrenceRule, 'start' | 
   if (text.length > RRULE_MAX) return { ok: false, error: 'The rule is too long' }
   const body = text.trim().toUpperCase().replace(/^RRULE:/, '')
   if (body === '') return { ok: false, error: 'Enter a rule, for example FREQ=WEEKLY;BYDAY=MO' }
-  const fields: Partial<Record<keyof RecurrenceRule, unknown>> = { ...anchor }
+  const fields: Partial<Record<keyof RecurrenceRule, unknown>> = { start: anchor.start, timeZone: anchor.timeZone }
   const seen = new Set<string>()
   for (const part of body.split(';')) {
     const match = /^([A-Z][A-Z-]*)=(\S*)$/.exec(part)
@@ -488,11 +492,27 @@ function daysWords({ freq, days, monthDays }: FullRule): string {
   return ` on ${monthDays.map(monthDayWords).join(', ')}${named === undefined ? '' : ` if it is ${named.join(' or ')}`}`
 }
 
+const commonFactor = (a: number, b: number): number => (b === 0 ? a : commonFactor(b, a % b))
+
+/**
+ * The hours of BYHOUR that come: an hourly rule with an interval leaves some out. Its hours of the week repeat with
+ * the common factor of the interval and the 168 hours of a week. Of a rule that never comes, the hours as written.
+ */
+function hoursHeld({ freq, interval, hours, days, startWall }: FullRule): readonly number[] | undefined {
+  if (freq !== 'HOURLY' || hours === undefined) return hours
+  const firstHour = Math.floor(startWall / HOUR_MS)
+  const firstDay = Math.floor(startWall / DAY_MS)
+  const step = commonFactor(interval, 7 * 24)
+  const week = [0, 1, 2, 3, 4, 5, 6].map((ahead) => firstDay + ahead).filter((day) => days?.some((named) => named.day === dayOfWeek(day)) ?? true)
+  const held = hours.filter((hour) => week.some((day) => (day * 24 + hour - firstHour) % step === 0))
+  return held.length > 0 ? held : hours
+}
+
 /** The rule in words: "Weekdays at 07:40 (Europe/Berlin)". */
 export function describeRule(rule: RecurrenceRule): string {
   const full = fullRule(rule)
   const zone = `(${rule.timeZone})`
-  const times = full.hours?.map((hour) => `${two(hour)}:${two(full.minute)}`).join(', ') ?? `:${two(full.minute)}`
+  const times = hoursHeld(full)?.map((hour) => `${two(hour)}:${two(full.minute)}`).join(', ') ?? `:${two(full.minute)}`
   if (presetOfRule(rule).preset === 'once') return `Once on ${dateWords(rule.start)} at ${times} ${zone}`
   const [every, unit] = PERIODS[rule.freq]
   const weekdays = rule.freq === 'WEEKLY' && rule.interval === 1 && full.days?.map(({ day }) => day).join() === WEEKDAYS.join()

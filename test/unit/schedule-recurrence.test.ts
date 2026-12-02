@@ -106,6 +106,9 @@ describe('refusals', () => {
     // The check reads the first 500 dates (about 21 days of an hourly rule), so the change of October is out of sight in May.
     expect(refusal('FREQ=HOURLY;BYMINUTE=45', '2026-05-01T00:45', 'Australia/Lord_Howe')).toBe('')
     expect(refusal('FREQ=DAILY;BYHOUR=2,4;BYMINUTE=15', '2026-09-25T00:15', 'Australia/Lord_Howe')).toBe('')
+    // The change is 459 dates after the first start, and 531 after the second.
+    expect(refusal('FREQ=HOURLY', '2026-09-15T00:15', 'Australia/Lord_Howe')).toBe(TOO_OFTEN)
+    expect(refusal('FREQ=HOURLY', '2026-09-12T00:15', 'Australia/Lord_Howe')).toBe('')
   })
 
   it('exactly one hour apart is allowed, across the clock changes too', () => {
@@ -197,6 +200,19 @@ describe('the next dates', () => {
     expect(dates(daily, 0)).toEqual([])
   })
 
+  it('`after` at the end of what a Date holds, or no moment at all, has no dates after it', () => {
+    const lastDate = 8.64e15
+    const horizon = 100 * 366 * 86_400_000
+    const friday13 = rule('FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13', '2026-11-30T07:40')
+    for (const after of [lastDate - horizon - 86_400_000, lastDate - horizon, lastDate - horizon / 2, lastDate - 1, lastDate, 1e300, Infinity, Number.NaN]) {
+      for (const of of [rule('FREQ=HOURLY', '2026-11-30T07:40'), friday13]) expect(nextOccurrences(of, after, 2000), String(after)).toEqual([])
+    }
+    // Just before that the search goes to its end: about 172 Fridays the 13th in a hundred years.
+    expect(nextOccurrences(friday13, lastDate - horizon - 15 * 86_400_000, 2000).length).toBeGreaterThan(160)
+    expect(nextOccurrences(friday13, -Infinity, 1)).toEqual([Date.parse('2027-08-13T05:40Z')])
+    expect(nextOccurrences(friday13, -lastDate, 1)).toEqual([Date.parse('2027-08-13T05:40Z')])
+  })
+
   it('Monthly on the 31st leaves out the months without one', () => {
     const monthly = ruleIn(ruleOfPreset({ preset: 'monthly', day: 31, date: '2026-01-01', time: '09:00', timeZone: BERLIN }))
     expect(dates(monthly, 7)).toEqual(['2026-01-31T08:00Z', '2026-03-31T07:00Z', '2026-05-31T07:00Z', '2026-07-31T07:00Z', '2026-08-31T07:00Z', '2026-10-31T08:00Z', '2026-12-31T08:00Z'])
@@ -206,6 +222,9 @@ describe('the next dates', () => {
     expect(dates(rule('FREQ=MONTHLY;BYMONTHDAY=-1', '2026-01-31T12:00', 'UTC'), 3)).toEqual(['2026-01-31T12:00Z', '2026-02-28T12:00Z', '2026-03-31T12:00Z'])
     expect(dates(rule('FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=29', '2026-02-01T12:00', 'UTC'), 2)).toEqual(['2028-02-29T12:00Z', '2032-02-29T12:00Z'])
     expect(dates(rule('FREQ=MONTHLY;BYDAY=1MO,-1FR', '2026-11-01T12:00', 'UTC'), 4)).toEqual(['2026-11-02T12:00Z', '2026-11-27T12:00Z', '2026-12-07T12:00Z', '2026-12-25T12:00Z'])
+    // The last Friday is the last day of July, and the last day but one counts from the end of each month.
+    expect(dates(rule('FREQ=MONTHLY;BYDAY=-1FR', '2026-07-01T12:00', 'UTC'), 2)).toEqual(['2026-07-31T12:00Z', '2026-08-28T12:00Z'])
+    expect(dates(rule('FREQ=MONTHLY;BYMONTHDAY=-2', '2026-01-01T12:00', 'UTC'), 2)).toEqual(['2026-01-30T12:00Z', '2026-02-27T12:00Z'])
     expect(dates(rule('FREQ=MONTHLY;BYDAY=5SU', '2026-11-01T12:00', 'UTC'), 2)).toEqual(['2026-11-29T12:00Z', '2027-01-31T12:00Z'])
     expect(dates(rule('FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13', '2026-01-01T12:00', 'UTC'), 3)).toEqual(['2026-02-13T12:00Z', '2026-03-13T12:00Z', '2026-11-13T12:00Z'])
   })
@@ -342,6 +361,21 @@ describe('the RRULE text', () => {
     expect(formatRrule(rule('UNTIL=20261231T225900Z;FREQ=HOURLY;BYHOUR=09,10;INTERVAL=3', start))).toBe('FREQ=HOURLY;INTERVAL=3;BYHOUR=9,10;UNTIL=20261231T225900Z')
   })
 
+  it('takes only the start and the zone of the anchor, also when it is a whole rule', () => {
+    const whole = rule('FREQ=DAILY;BYHOUR=9;BYMINUTE=0;COUNT=2', '2026-11-30T07:40')
+    expect(parseRrule('FREQ=WEEKLY', whole)).toEqual({ ok: true, rule: { freq: 'WEEKLY', interval: 1, start: '2026-11-30T07:40', timeZone: BERLIN } })
+  })
+
+  it('reads every INTERVAL and COUNT the fields take, up to one limit', () => {
+    const fields = { freq: 'DAILY', start: '2026-11-30T07:40', timeZone: BERLIN }
+    const most = ruleIn(parseRule({ ...fields, interval: 999_999_999, count: 999_999_999 }))
+    expect(rule(formatRrule(most), most.start)).toEqual(most)
+    expect(parseRule({ ...fields, interval: 1_000_000_000 })).toEqual({ ok: false, error: 'INTERVAL takes a whole number from 1' })
+    expect(parseRule({ ...fields, count: 1_000_000_000 })).toEqual({ ok: false, error: 'COUNT takes a whole number from 1' })
+    expect(refusal('FREQ=DAILY;INTERVAL=1000000000')).toBe('INTERVAL takes a whole number from 1')
+    expect(refusal('FREQ=DAILY;COUNT=1000000000')).toBe('COUNT takes a whole number from 1')
+  })
+
   it('every rule comes back from its text', () => {
     const start = '2026-11-30T07:40'
     for (const text of ['FREQ=HOURLY', 'FREQ=DAILY;INTERVAL=2;BYDAY=MO;BYMONTHDAY=1,-1;BYHOUR=0,23;BYMINUTE=0;COUNT=3', 'FREQ=MONTHLY;BYDAY=-1SU', 'FREQ=DAILY;UNTIL=20261231', 'FREQ=DAILY;UNTIL=20261231T235959', 'FREQ=WEEKLY;UNTIL=20261231T000000Z']) {
@@ -353,6 +387,19 @@ describe('the RRULE text', () => {
 })
 
 describe('the phrase of a custom rule', () => {
+  it('names only the hours an hourly rule with an interval holds', () => {
+    const phrase = (text: string): string => describeRule(rule(text, '2026-11-30T08:40'))
+    expect(phrase('FREQ=HOURLY;INTERVAL=2;BYHOUR=9,10')).toBe('Every 2 hours at 10:40 (Europe/Berlin)')
+    // 5 hours and 24 have no common factor: every hour of the day comes.
+    expect(phrase('FREQ=HOURLY;INTERVAL=5;BYHOUR=9,10')).toBe('Every 5 hours at 09:40, 10:40 (Europe/Berlin)')
+    expect(phrase('FREQ=HOURLY;INTERVAL=36;BYHOUR=8,9,20')).toBe('Every 36 hours at 08:40, 20:40 (Europe/Berlin)')
+    // 84 hours are half a week: Monday 08:40, Thursday 20:40, and Monday again.
+    expect(phrase('FREQ=HOURLY;INTERVAL=84;BYHOUR=8,20;BYDAY=MO')).toBe('Every 84 hours on Mon at 08:40 (Europe/Berlin)')
+    expect(phrase('FREQ=HOURLY;INTERVAL=84;BYHOUR=8,20;BYDAY=MO,TH')).toBe('Every 84 hours on Mon, Thu at 08:40, 20:40 (Europe/Berlin)')
+    // A rule that never comes says what was written.
+    expect(phrase('FREQ=HOURLY;INTERVAL=2;BYHOUR=9,11')).toBe('Every 2 hours at 09:40, 11:40 (Europe/Berlin)')
+  })
+
   it('says the interval, the days, the times and the end', () => {
     const phrase = (text: string): string => describeRule(rule(text, '2026-11-30T07:40'))
     expect(phrase('FREQ=DAILY;BYHOUR=19,7')).toBe('Daily at 07:40, 19:40 (Europe/Berlin)')
@@ -360,6 +407,7 @@ describe('the phrase of a custom rule', () => {
     expect(phrase('FREQ=HOURLY;INTERVAL=4;BYDAY=SA,SU;COUNT=10')).toBe('Every 4 hours on Sat, Sun at :40, 10 times (Europe/Berlin)')
     expect(phrase('FREQ=HOURLY;BYHOUR=17,9')).toBe('Hourly at 09:40, 17:40 (Europe/Berlin)')
     expect(phrase('FREQ=WEEKLY;INTERVAL=2')).toBe('Every 2 weeks on Mon at 07:40 (Europe/Berlin)')
+    expect(phrase('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR')).toBe('Every 2 weeks on Mon, Tue, Wed, Thu, Fri at 07:40 (Europe/Berlin)')
     expect(phrase('FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=7,12')).toBe('Weekdays at 07:40, 12:40 (Europe/Berlin)')
     expect(phrase('FREQ=MONTHLY;BYDAY=1MO,-1FR,-2SU,TU')).toBe('Monthly on the first Mon, every Tue, the last Fri, the second to last Sun at 07:40 (Europe/Berlin)')
     expect(phrase('FREQ=MONTHLY;BYMONTHDAY=1,-1,-2')).toBe('Monthly on day 1, the last day, day 2 from the end at 07:40 (Europe/Berlin)')
