@@ -1,7 +1,8 @@
 # 199 — Гонка двух процессов в test-е keptRuns «says how long the failed script ran»
 
 Type: task
-Status: claimed 2026-12-02T21:42Z
+Status: done 2026-12-02T22:10Z
+PR: #2539
 Blocked by: None — can start immediately
 Review depth: low
 Source: gate fast PR #2534, 2026-12-02 (Mac, load average около 29); test добавлен в `worfy-polish` 196 (#2519).
@@ -34,13 +35,17 @@ Source: gate fast PR #2534, 2026-12-02 (Mac, load average около 29); test �
 
 - [ ] Причина названа в «Итоге» и воспроизведена детерминированно: красный test до правки, зелёный после
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
+  - evidence: review pass · PR #2539 · - - · c96cc1cb273d04ff9b41d64b1b9ff1ca894fcf68
 - [ ] Порядок `broken` и `beside` задан условием, а не временем; ни один timeout не поднят, повторов нет
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
   - evidence: commit pass · worfy-polish/199: the kept runs test orders its two scripts by files · - - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
+  - evidence: review pass · PR #2539 · - - · c96cc1cb273d04ff9b41d64b1b9ff1ca894fcf68
 - [ ] `beside` и `broken` кончаются и тогда, когда отказ не записан: после упавшего test-а процессов не остаётся
   - evidence: commit pass · worfy-polish/199: the kept runs test orders its two scripts by files · - - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
+  - evidence: review pass · PR #2539 · - - · c96cc1cb273d04ff9b41d64b1b9ff1ca894fcf68
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 7ac440ef240ce3d2edf89ebdd63a5123d0f7abc7
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46978767032/job/143825172864 · ci - · c96cc1cb273d04ff9b41d64b1b9ff1ca894fcf68
 
 ## Итог
 

@@ -74,3 +74,14 @@ exit 0. Ещё три мутанта красные.
 2. Что кончит оба скрипта, если отказ не записан?
    - Ответ: `hold` лежит во временной папке, её удаляет `afterEach`; без `hold` выходят оба цикла.
    - Строки: `test/contract/harness-evals-outcome.test.ts:1041-1043`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head c96cc1cb2. Read by the orchestrator (one test file, about 15 lines). The cause: the test let `broken` fail before `beside` had started, and keptRuns then rightly wrote «beside no other script» (the log of the red gate: ran 41 ms; `beside` sleeps 50 ms or more). Now `broken` waits for the file `started` of `beside`, and `beside` runs while the file `hold` is there, which the new optional callback `recorded` removes as soon as the failure is recorded. Both loops also end when `hold` is gone, so no process outlives the test. No timeout raised, no retry. `recorded` defaults to nothing: no other caller changes.
+>
+> Not verified: Windows and bash 5 by hand (the CI jobs run the file); a machine with one lane (the neighbour test «fails only when every lane has ended» needs two as well).
+>
+> Review depth: low — the ticket's line
+> Review tokens: not measured
