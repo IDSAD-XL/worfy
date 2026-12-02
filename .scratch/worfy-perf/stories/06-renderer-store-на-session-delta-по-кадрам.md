@@ -162,7 +162,9 @@ Code: `src/renderer/canvas/sources/subagents.ts:319-325` · key lines: 321, 323,
 
 Сначала красные: 13 test-ов `session-store`, 2 в `subagent-trees`, 2 в `subagent-nodes`. После правки — exit 0; unit и
 contract test-ы модулей-подписчиков (67 файлов) — exit 0; `pnpm typecheck` и `pnpm lint` — exit 0. Пятнадцать mutant-ов
-— красные; один сначала выжил (ширина Session Node-а), test исправлен.
+— красные; один сначала выжил (ширина Session Node-а), test исправлен. После ревью добавлены test-ы
+на ещё 11 mutant-ов (слушатели, timer, чтение чужих событий, предел 5000, раскладка, Find) — все красные; код в `src/` не
+менялся. Gate fast — красный, exit 2: один timeout в test-е main process; часть 16 ms кадров не проверена.
 
 ## Проверить себя
 

@@ -51,6 +51,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решения �
 - `src/renderer/canvas/sources/subagents.ts` — `buildSubagentNodes`.
 - `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx` — test-ы деревьев и Node-ов.
 - `test/unit/session-store.test.tsx` — test store-а (новый; `.tsx`, чтобы он шёл в проекте jsdom, как соседние).
+- `test/unit/canvas-find-transcripts.test.tsx` — Find по live transcript-ам (новый; добавлен в раунде 2 по ревью).
 - `test/unit/session-view.test.tsx` — одно ожидание кадра в test-е склейки delta (добавлено исполнителем).
 - `test/perf/known/06-frames-streaming.ts` — удалить.
 - `docs/features/sessions.md` — если страница описывает, как события доходят до Session view.
@@ -72,8 +73,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решения �
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx` exit 0 · mac - · 1a2ed4e5e917b590cf538f4b2e92ec37e95b2470
 - [ ] Unit test: delta Session A оставляет деревья и Node-ы Subagent-ов Session B теми же объектами, без пересчёта.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · 1a2ed4e5e917b590cf538f4b2e92ec37e95b2470
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · be815ce51d296591f8d4924964b036e0a611f749
 - [ ] Transcript, вопросы, разрешения, Context meter, Quiet turn и Find показывают то же, что раньше; их test-ы зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on the 67 test files of the readers, exit 0 · mac - · 1a2ed4e5e917b590cf538f4b2e92ec37e95b2470
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/canvas-find-transcripts.test.tsx` exit 0 · mac - · be815ce51d296591f8d4924964b036e0a611f749
 - [ ] E2e кадров Ticket-а 02 на heavy-user fixture: кадр ≤ 16 ms при стриминге (в CI — порог из «Итог» Ticket-а 02);
       файл `test/perf/known/06-frames-streaming.ts` удалён; числа до и после — в «Итог».
 - [ ] (вручную) Сделай: в Stable worfy открой большой Project с несколькими Session-ами и деревьями Subagent-ов, запусти
@@ -118,5 +121,31 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решения �
   `test/contract/getting-started-state.test.ts:285` (main process; ни test, ни код под ним не импортируют renderer).
   Вероятно, нагрузка машины (load average 11–21, три исполнителя параллельно); не измерено, test не перезапускался
   (правило Wave). Решает CI.
-- **Числа кадров.** До — «Итог» Ticket-а 02 (run 46738202788, только граница 200 ms): streaming p95 34 ms, p99 38,5 ms,
-  максимум 41,2 ms. После — **<!-- ЧИСЛА ПОСЛЕ: строки [frames] из job macos-e2e CI этого PR, вписывает Orchestrator -->**.
+- **67 файлов** — test-файлы, которые называют модуль store-а, деревьев, Node-ов или подписчика (на bd5492d77); команда,
+  которая их печатает:
+
+  ```
+  git grep -lE "session/(store|SessionView|Transcript|QuestionCard|PermissionCard|McpChip|SessionStateChip|open-requests|cache-lines|composer/)|nodes/SessionNode|nodes/OrchestratorNode|ClaudeServers|find/|claude-home/subagents|sources/subagents|canvas/tidy|SubagentsRail|ProductSessionPanel|ExternalSessionPanel" bd5492d77 -- "test/unit/*.test.ts" "test/unit/*.test.tsx" "test/contract/*.test.ts" "test/contract/*.test.tsx" | grep -v "main-thread-budget\|transcript-index-worker"
+  ```
+
+  Два исключённых файла совпадают по имени модуля main process (`src/main/claude-home/subagents.ts`).
+- **Числа кадров: источник.** Job macos-e2e на PR гоняет только spec-файлы, которые просит его diff; spec кадров
+  (`test/e2e/frame-budget.spec.ts`) идёт на каждый push в `main`. Числа этого PR — из run-а 46832661572
+  (`workflow_dispatch`, job full-macos, временная ветка с тем же деревом, что bd5492d77). Он может показать только границу
+  200 ms: у пустого Canvas на runner-е p99 37–41 ms. Часть 16 ms не проверена до `pnpm test:frames` на настоящем экране
+  или до ручного пункта.
+- **Числа кадров.** До — «Итог» Ticket-а 02 (run 46738202788): streaming p95 34 ms, p99 38,5 ms, максимум 41,2 ms. После
+  (run 46832661572) — **[ЧИСЛА ПОСЛЕ: впишет Orchestrator по окончании run-а]**.
+- **Ревью, раунд 1** (отклонено по источнику чисел кадров; поведение не менялось, `src/` не правился).
+  - Test-ы: второй слушатель Session слышит после ухода первого; слушатель нескольких Session просыпается от каждой; timer
+    на 100 ms не начинается заново от следующих delta; delta Session A не читает ни одного события Session B (чтения
+    сосчитаны); у предела 5000 событий новый Subagent виден, хотя старый выпал и число событий то же; не изменившееся
+    дерево занимает своё место; дерево уходит от Card того же размера, сдвинутой по x или по y; Node-ы висят на
+    нынешнем Node-е Session; Find ищет в live transcript-ах двух Session Node-ов
+    (`test/unit/canvas-find-transcripts.test.tsx`).
+  - 11 mutant-ов, все красные: `listeners?.clear()`; `readers.delete` без проверки
+    размера; слушать только первый id; timer заново на каждый delta; без быстрого пути `cachedTree`; сравнение числа
+    событий вместо объектов; переиспользованная часть не в `taken`; без x; без y; без id Session Node-а;
+    `useSessionLogsOf([])`.
+  - Слушатели в `Set` на одно обновление (по желанию) не сделано: слушателя, снятого во время обхода, тогда позвали бы
+    ещё раз — это другой контракт.
