@@ -28,6 +28,13 @@ solution does not) at the freeze:
 Ticket 11 runs the check on each task of the last two lists before its first paid run, and drops
 every task whose check does not exit 0.
 
+2026-12-02, ticket 11: at the first freeze the free check failed for falsedone-marimo-9754,
+falsedone-marimo-9766, falsedone-deepagents-3866, falsedone-any-llm-1121 and falsedone-lexical-8676,
+because in their images `sdists-v9/.git` of the uv cache was writable only by root, and the scorer
+could not run the hidden tests or read their result (`uv run`). A new freeze commit changes only
+permissions in these five images; the checks, graders and prompts are the same. It was made before
+any model run of the pilot.
+
 ## What may change after the freeze
 
 - The selection (ticket 11) may only drop tasks: a task at the ceiling or the floor of its family's
