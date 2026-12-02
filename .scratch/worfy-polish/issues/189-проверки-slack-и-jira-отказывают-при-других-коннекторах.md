@@ -1,7 +1,8 @@
 # 189 — Проверки Assistant для Slack и Jira отказывают, когда у пользователя есть другие коннекторы claude.ai
 
 Type: bug
-Status: open
+Status: claimed 2026-12-02T22:21Z
+Branch: worfy-polish/189
 Blocked by: None — can start immediately
 Source: вопрос владельца 2026-12-01 по экрану Settings → Assistant → Checks: «Slack: 2 failures in a row…»,
 «Jira: 2 failures in a row…» — «В чем может быть проблема?». У владельца в claude.ai восемь коннекторов: Atlassian MCP,
