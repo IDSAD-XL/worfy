@@ -217,12 +217,14 @@ A last line with no line end is being written: it waits for its line end. When i
 the line is a whole JSON object, it is taken as final; should the file then go on, it is read again from its start.
 
 A live run's transcripts are read on the same way, as Run history reads them, in the worker: the cursors of its files,
-their lines and their parses are kept together, and a file is opened again only when its stamp changed. They are kept
-while the run goes on, even through reads of a period it is not in, and let go when the run stops or when its read
+their lines and their parses are kept together. A transcript read to its end (`.jsonl`) is opened again only when its
+stamp changed; the small `.meta.json` of each Subagent is read every time. They are kept while the run goes on, even
+through reads of a period it is not in, and let go when the run stops, when its journal is deleted or when its read
 fails. A worker that dies takes them with it, and the next read starts over from the files' start, so no line is lost or
-counted twice. A run that is over is read once and kept while its journal stays the same. A live run with a Wave that
-names no Session is read whole each time. A read of a scope asked again while it is still being counted, and so
-`ledger.cache` for one Session, waits for that read and gets its answer.
+counted twice. A run that is over is read whole once, and that answer is kept while its journal stays the same and the
+worker lives. Reads of several scopes at once read a live run at most once each. A live run with a Wave that names no
+Session is read whole each time. A read of a scope asked again while it is still being counted, and so `ledger.cache`
+for one Session, waits for that read and gets its answer.
 
 Run history reads the ledger when a run opens and again when it stops on screen, Work track when the period loads. The
 chips on the Canvas and the Session views read one snapshot per Project: at the first of them, every 2 minutes while the
@@ -243,7 +245,8 @@ limit.
 | `test/contract/work-track-transcripts.test.ts`, `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/usage-other-projects.test.ts` | The counts and marks reach the ledger; no text and no other Project's name does. |
 | `test/contract/codex-usage.test.ts` | Codex's live counts and its per-thread history. |
 | `test/contract/usage-service.test.ts` | The scopes, the sources, the calibration, the Limits wait of a run, the channel of the lines; two reads of one scope at once share one pass, a live run's transcripts are read on from the last read. |
-| `test/contract/ledger-live-run.test.ts` | A live run over a real worker: the main process opens no transcript and sends no record; the same numbers and the same Work track as before, while the run's files grow, are cut shorter, are replaced and the run ends; a worker that dies between reads or in the middle of one loses and doubles no line; a file with no change is not opened. |
+| `test/contract/ledger-live-run.test.ts` | A live run over a real worker: the main process opens no transcript and sends no record; the same numbers and the same Work track as before, while the run's files grow, are cut shorter, are replaced and the run ends; a worker that dies between reads or in the middle of one loses and doubles no line; a transcript with no change is not opened; two scopes read at once count each line once. |
+| `test/contract/ledger-app-signals.test.ts` | The app's ledger reads the Binding signals of the transcript the worker named, and looks none up. |
 | `test/contract/main-thread-budget.test.ts` | The ledger of the heavy user with a live run, through the worker, within the main-thread budget ([ADR-0116](../adr/0116-main-thread-budget.md)). |
 | `test/unit/limits-share.test.tsx` | The chips' words, and how often a turn's end reads the snapshot. |
 | `test/contract/transcript-grow.test.ts` | A transcript that only grew: 1 KB appended reads 1 KB, the parse read on equals a parse from the start at any split point (inside a line or a UTF-8 character), a file replaced or cut shorter is read from its start, two reads at once read a file once, a cold read goes in steps with the event loop turning between them; a read in small chunks and one that fails after its first chunk give what a read from the start gives; a last line with no line end waits, and is final after a minute. |

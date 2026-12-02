@@ -35,8 +35,12 @@ export interface LedgerCanvasSession extends CanvasSession {
 export interface RunSource {
   /** The Journal's file: what is kept of the Run is kept by it. */
   file: string
-  /** The answer asked for: of a Run that is over, its Journal as it is now; of a live one, the read of the ledger that asks. */
-  version: string
+  /**
+   * When the answer asked for was first asked: a number that grows by every Run named in this process. A live Run is named
+   * anew by every read of the ledger, one that is over once while its Journal stays the same. An answer of a later version
+   * was read later: it serves too.
+   */
+  version: number
   live: boolean
   run: TranscriptRun
 }

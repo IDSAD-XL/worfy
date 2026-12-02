@@ -300,6 +300,9 @@ describe('how often costUsd changes read the ledger', () => {
     expect(started()).toEqual([0])
     await pass(1)
     expect(started()).toEqual([0, 30_000 + LIMITS_CHANGE_MS])
+    // Those changes have had their read: no other follows but the timer's, at 60 s.
+    await pass(LIMITS_CHANGE_MS * 3)
+    expect(started()).toEqual([0, 50_000, 60_000])
   })
 
   it('a read that failed holds the next change back too', async () => {

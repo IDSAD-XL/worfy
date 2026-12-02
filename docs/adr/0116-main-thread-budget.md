@@ -140,3 +140,14 @@ worfy), [ADR-0083](0083-ci-ok-on-every-pr-is-the-merge-condition.md) (`ci-ok` н
   часть задачи, а блок из «Проблемы» spec-а начинался в callback-е `fs.stat` после `await`.
 - **Реже опрашивать каждую Session вместо push** — отклонено владельцем (Q1): число опросов растёт с числом Session-ов,
   а ответ без изменений всё равно читал бы файлы.
+
+## Amendments
+
+- **2026-12-02 — Ticket 09 (и Ticket 04): пункты 5 и 7 по состоянию кода.** Пункт 5: файлов `04-subagents.ts` и
+  `09-limits.ts` в `test/perf/known/` больше нет; остались `05-all-at-once.ts` и `10-flight-recorder.ts`. Пункт 7: деревья
+  Subagent-ов и сигналы Binding-ов (Ticket 04, `src/main/usage/transcript-index/agents.ts`) и хвосты transcript-ов живого
+  Run-а для учёта лимитов (Ticket 09, `src/main/usage/run-reads.ts`) читаются в worker-е индекса transcript-ов. Хвосты
+  Flight Recorder-а (`src/main/flight-recorder/service.ts`) по-прежнему читаются в main thread. К вопросам worker-а
+  добавились `readRun`, `subagents`, `bindingSignals` и `bindingFile`. Записи Run-а Claude через поток не идут: вопрос
+  учёта называет Run. Учёт лимитов читается от изменений costUsd не чаще одного раза в 20 s. Остальной текст пунктов 5
+  и 7 не менялся.

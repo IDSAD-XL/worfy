@@ -4,13 +4,14 @@
 //
 // - A live Run whose Waves all name their Session is tailed, as the Flight Recorder tails it (TailLines of
 //   src/main/flight-recorder/tail-lines.ts): each read goes on from where the last one stopped. Over the transcript index
-//   a file is opened again only when its stamp changed, which the index knows by the events of the file system. What the
-//   tail keeps — the cursors, the lines and their parses, together — is let go when the Run stops and when a read of it
+//   a `.jsonl` file read to its end is opened again only when its stamp changed, which the index knows by the events of
+//   the file system; the `.meta.json` files of the Subagents are read at every read. What the tail keeps — the cursors, the lines and their parses, together — is let go when the Run stops and when a read of it
 //   fails, and goes with the thread when the worker dies: the next read starts over, so no line is lost or taken twice.
 // - Any other Run is read whole: one that is over, or a live one with a Wave found by its text, which would have every
 //   transcript of the folder kept.
-// - The answer is kept by its version (RunSource): a Run that is over is read once while its Journal stays the same, a
-//   live one once per read of the ledger, whatever number of questions that read asks.
+// - The answer is kept by its version (RunSource) and serves every question of that version or an earlier one: a Run that
+//   is over is read once while its Journal stays the same and the worker lives, a live one at most once per read of the
+//   ledger, whatever number of questions that read asks and whatever other reads go on beside it.
 //
 // Nothing here writes anywhere (ADR 0005), and no Electron module is loaded.
 import { readNewLines, type TailCursor } from '../claude-home/tail'
@@ -41,27 +42,27 @@ export class RunReads {
   /** The tails of the live Runs, by Journal file. */
   private readonly tails = new Map<string, Tail>()
   /** The last answer of each Run, by Journal file. */
-  private readonly answers = new Map<string, { version: string; answer: Promise<RunTranscripts> }>()
+  private readonly answers = new Map<string, { version: number; live: boolean; answer: Promise<RunTranscripts> }>()
 
   constructor(private readonly options: RunReadsOptions) {}
 
-  /** What the transcripts of the Run hold; the answer kept while its version holds, one that failed is not. */
+  /** What the transcripts of the Run hold, as of `source.version` or later; an answer that failed is not kept. */
   read(source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
     const known = this.answers.get(source.file)
-    if (known?.version === source.version) return known.answer
+    if (known !== undefined && known.version >= source.version) return known.answer
     const answer = this.compute(source, platform)
-    this.answers.set(source.file, { version: source.version, answer })
+    this.answers.set(source.file, { version: source.version, live: source.live, answer })
     answer.catch(() => {
       if (this.answers.get(source.file)?.answer === answer) this.answers.delete(source.file)
     })
     return answer
   }
 
-  /** Lets go what is kept of these Runs, by Journal file: they stopped since they were tailed. */
+  /** Lets go what was kept of these Runs while they went on, by Journal file: they are over now, or their Journal is gone. */
   over(files: readonly string[]): void {
     for (const file of files) {
       this.tails.delete(file)
-      this.answers.delete(file)
+      if (this.answers.get(file)?.live === true) this.answers.delete(file)
     }
   }
 

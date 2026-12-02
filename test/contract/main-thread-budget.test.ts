@@ -18,7 +18,7 @@
 // Everything runs in the fixture's folders: HOME, CLAUDE_CONFIG_DIR and WORFY_CLAUDE_HOME are the
 // fixture's, and the last test checks that nothing was written into its Projects or its Claude home
 // (ADR 0005). git, ps, epic-status and gh are stand-ins wherever a service takes one.
-import { lstat, mkdir, mkdtemp, readdir, realpath, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { Worker } from 'node:worker_threads'
@@ -141,8 +141,13 @@ async function registrySessions(): Promise<void> {
 
 /** Writes the Journal of a live Run of the heavy Session, the Run the Flight Recorder and the ledger read: its id. */
 async function liveRun(): Promise<{ project: string; run: string }> {
-  const runStart = HEAVY_NOW - 2 * 86_400_000
-  const run = makeRunId(new Date(runStart), 'f0f0f0')
+  const { run } = await writeRun(HEAVY_NOW - 2 * 86_400_000, 'f0f0f0', null)
+  return { project: projectId(0), run }
+}
+
+/** Writes the Journal of a Run of the heavy Session from `runStart`, stopped at `stoppedAt` (null — it goes on): its id and file. */
+async function writeRun(runStart: number, suffix: string, stoppedAt: number | null): Promise<{ run: string; file: string }> {
+  const run = makeRunId(new Date(runStart), suffix)
   const project = projectId(0)
   const epic = user.workflow.epics[0]!
   const journal = join(user.dataDir, 'autopilot')
@@ -150,9 +155,11 @@ async function liveRun(): Promise<{ project: string; run: string }> {
   const events: Record<string, unknown>[] = [
     { at: new Date(runStart).toISOString(), run, project, epic, kind: 'run-started' },
     { at: new Date(runStart + 1000).toISOString(), run, project, epic, kind: 'wave-started', wave: 1, tickets: ['01', '02', '03'], text: `/worfy:epic-wave tickets 01, 02, 03 of epic ${epic}`, session: user.session.id },
+    ...(stoppedAt === null ? [] : [{ at: new Date(stoppedAt).toISOString(), run, project, epic, kind: 'run-stopped', reason: 'tickets-done' }]),
   ]
-  await writeFile(join(journal, `${run}.jsonl`), events.map((event) => formatJournalLine(event as JournalEvent)).join(''))
-  return { project, run }
+  const file = join(journal, `${run}.jsonl`)
+  await writeFile(file, events.map((event) => formatJournalLine(event as JournalEvent)).join(''))
+  return { run, file }
 }
 
 /** The Flight Recorder of a live Run of the heavy Session, its 5 s recompute ten times as often. */
@@ -248,18 +255,25 @@ async function autoArchive(): Promise<void> {
  * Canvas and the live Run of the heavy Session. The ledger, the Run's transcripts and the Binding signals are read through
  * the transcript index in its worker thread, as the app wires it (src/main/ipc/ledger.ts, app-index.ts), with its state on
  * disk in the fixture's data folder: what is measured is the main thread's part.
+ *
+ * `earlier` Runs that are over stand for the other Runs of the user's week: the same Session over the same time, so their
+ * records are as many again (on a real Canvas they would be other Sessions'). With the records of the Runs sent to the
+ * worker twice a read, as before the ticket, the scenario is red with two of them and green with none: 105.6/277.6 ms and
+ * 25.2/189.4 ms on a Mac, against 2.3/6.9 ms now.
  */
-async function limits(): Promise<void> {
-  await liveRun()
+async function limits(earlier = 2): Promise<void> {
+  const { run } = await liveRun()
+  const over = await Promise.all(Array.from({ length: earlier }, (_, n) => writeRun(HEAVY_NOW - 2 * 86_400_000 - (n + 1) * 60_000, `e0e0e${n}`, HEAVY_NOW - 1000)))
   const index = new WorkerIndex(() => new Worker(indexWorker, { workerData: { home: user.claudeHome, folder: join(user.dataDir, 'usage-index') } satisfies IndexStart, name: 'worfy transcript index' }))
   try {
-    await limitsThrough(index.port)
+    await limitsThrough(index.port, run)
   } finally {
     await index.close()
+    for (const { file } of over) await rm(file, { force: true })
   }
 }
 
-async function limitsThrough(index: TranscriptIndexPort): Promise<void> {
+async function limitsThrough(index: TranscriptIndexPort, run: string): Promise<void> {
   const reader = new BindingSignalReader({ index })
   const workflow = bindingWorkflowOf((await readWorkflow({ root: user.workflow.root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(user.workflow.root), git: async () => '' }, async () => JSON.stringify(user.workflow.epicStatus))).model)
   const service = new LedgerService({
@@ -282,6 +296,8 @@ async function limitsThrough(index: TranscriptIndexPort): Promise<void> {
   await poll(500, POLL_FOR_MS, async () => (responses = (await service.read(projectId(0), week)).ledger.total.responses))
   // The scenario measures a ledger of the heavy Session, not an empty one.
   expect(responses).toBeGreaterThan(0)
+  // And the live Run's transcripts, which the worker read: the responses of its scope are the Run's alone.
+  expect((await service.read(projectId(0), { kind: 'run', run })).ledger.total.responses).toBeGreaterThan(0)
 }
 
 /** Docs watch: the recursive watch of a Project's root while `pnpm install` and a build write into node_modules, .git and out. */
@@ -308,7 +324,7 @@ async function docsWatch(): Promise<void> {
 /** Every source at once, on live streaming. */
 async function allAtOnce(): Promise<void> {
   // Settled, not raced: a source that fails leaves none of the others running into the next test.
-  const settled = await Promise.allSettled([subagents(), bindingSignals(), registrySessions(), flightRecorder(), ticketsAndStages(), autoArchive(), limits(), docsWatch()])
+  const settled = await Promise.allSettled([subagents(), bindingSignals(), registrySessions(), flightRecorder(), ticketsAndStages(), autoArchive(), limits(0), docsWatch()])
   for (const result of settled) if (result.status === 'rejected') throw result.reason
 }
 
@@ -319,7 +335,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['flight-recorder', flightRecorder],
   ['tickets-and-stages', ticketsAndStages],
   ['auto-archive', autoArchive],
-  ['limits', limits],
+  ['limits', () => limits()],
   ['docs-watch', docsWatch],
   ['all-at-once', allAtOnce],
 ]

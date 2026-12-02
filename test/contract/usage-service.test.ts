@@ -813,4 +813,47 @@ describe('the cost of a read', () => {
     expect(reads.tailed).toBe(0)
     expect(vi.mocked(readRunTranscripts).mock.calls.at(-1)![1]!.readLines).toBeUndefined()
   })
+
+  it('a Run that stops is read whole once, in the first read after it and in none later', async () => {
+    const started = [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+    ]
+    await journal(RUN, started)
+    const ledger = service(undefined, { running: () => true })
+    await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    await journal(RUN, [...started, { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL }])
+    vi.mocked(readRunTranscripts).mockClear()
+    const first = await ledger.read(PROJECT, { kind: 'run', run: RUN })
+    expect(vi.mocked(readRunTranscripts).mock.calls).toHaveLength(1)
+    expect((await ledger.read(PROJECT, { kind: 'run', run: RUN })).ledger).toEqual(first.ledger)
+    await ledger.read(PROJECT, { kind: 'period', period: WEEK })
+    expect(vi.mocked(readRunTranscripts).mock.calls).toHaveLength(1)
+  })
+
+  it('a read of a Run that is over and that failed is not kept: the next one reads it', async () => {
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+      { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL },
+    ])
+    const ledger = service()
+    vi.mocked(readRunTranscripts).mockRejectedValueOnce(Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }))
+    await expect(ledger.read(PROJECT, { kind: 'run', run: RUN })).rejects.toMatchObject({ code: 'EIO' })
+    expect((await ledger.read(PROJECT, { kind: 'run', run: RUN })).ledger.total.responses).toBeGreaterThan(0)
+  })
+
+  it('a live Run whose Journal was deleted keeps no tail', async () => {
+    await journal(RUN, [
+      { at: '2026-03-03T09:00:00.000Z', kind: 'run-started' },
+      { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], session: S1 },
+    ])
+    const ledger = service(undefined, { running: () => true })
+    const reads = (ledger as unknown as { runReads: RunReads }).runReads
+    await ledger.read(PROJECT, { kind: 'period', period: WEEK })
+    expect(reads.tailed).toBe(1)
+    await rm(join(data, 'autopilot', `${RUN}.jsonl`))
+    await ledger.read(PROJECT, { kind: 'period', period: WEEK })
+    expect(reads.tailed).toBe(0)
+  })
 })

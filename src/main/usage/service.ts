@@ -39,7 +39,6 @@
 // only the main process has, sends it as a question, and gets the view back, not the records. A Claude Run's transcripts
 // are read there too (worfy-perf ticket 09): the question names the Run, and main parses no line of them and sends no
 // record. The Binding signals come from the worker as well, by the transcript the worker names for each Session.
-import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { limitsStateSchema, type LimitsState } from '../../shared/agent/limits'
@@ -214,14 +213,17 @@ function marksOf(lines: readonly string[]): JournalMark[] {
   return marks
 }
 
+/** How many Runs were named to whoever reads their transcripts (RunSource.version): one count, as the app's worker serves every service. */
+let named = 0
+
 export class LedgerService {
   private readonly env: Env
   private readonly now: () => number
   private readonly live: LiveUsage
   /** The Runs that are over, by Journal file. */
   private readonly runs = new Map<string, KeptRun>()
-  /** The live Claude Runs asked for, by Journal file: told to whoever keeps their transcripts once they are over. */
-  private readonly asked = new Set<string>()
+  /** The Project of each live Claude Run asked for, by Journal file: told to whoever keeps its transcripts once it is over or its Journal gone. */
+  private readonly asked = new Map<string, string>()
   /** The transcripts of the Runs, read in this thread when there is no index. */
   private readonly runReads: RunReads
   /** The reads going on, by what they read: a read of the same while one goes on gets its answer. */
@@ -278,7 +280,7 @@ export class LedgerService {
       const summary = summaries.find((item) => item.run === scope.run)
       const kept = summary === undefined ? null : await this.journalOf(projectId, summary, summaries[0]?.run, now)
       if (kept === null) throw new Error(`The Project has no Run ${scope.run}`)
-      runs.push(await this.runOf(root, kept, now))
+      runs.push(await this.runOf(projectId, root, kept, now))
     } else {
       const bounds = periodBounds(scope.period)
       for (const summary of summaries) {
@@ -286,7 +288,7 @@ export class LedgerService {
         // A Run is dropped by its Journal's dates before its transcripts are read.
         const kept = await this.journalOf(projectId, summary, summaries[0]?.run, now)
         if (kept === null || kept.journal.start >= bounds.end || kept.journal.end < bounds.start) continue
-        runs.push(await this.runOf(root, kept, now))
+        runs.push(await this.runOf(projectId, root, kept, now))
       }
       const history = this.options.codex?.() ?? null
       if (history !== null) codex = await codexPart({ root, period: scope.period, now: iso(now), canvas: plainCanvas(canvas) }, history, this.options.transcriptCache)
@@ -315,7 +317,8 @@ export class LedgerService {
     const { bindings } = this.options
     // The Sessions are asked with no Run but the scope's own, and with no facts of a Run of another Vendor: those go once.
     if (bindings !== undefined) question.bindings = await bindings({ id: projectId, root }, await ledger.ledgerSessions({ ...question, runs: scope.kind === 'run' ? runs.map(withoutFacts) : [] }))
-    question.over = [...this.asked].filter((file) => this.runs.has(file))
+    const there = new Set(summaries.map((summary) => summary.file))
+    question.over = [...this.asked].flatMap(([file, project]) => (this.runs.has(file) || (project === projectId && !there.has(file)) ? [file] : []))
     const view = await ledger.ledgerView(question)
     for (const file of question.over) this.asked.delete(file)
     return view
@@ -404,16 +407,16 @@ export class LedgerService {
    * A Run as the ledger reads it, made once for a Run that is over. A Claude Run's transcripts are named, not read here
    * (RunSource); a Run of another Vendor is read through its history part: without one its transcripts give nothing.
    */
-  private async runOf(root: string, kept: KeptRun, now: number): Promise<LedgerRun> {
+  private async runOf(projectId: string, root: string, kept: KeptRun, now: number): Promise<LedgerRun> {
     if (kept.run !== null) return kept.run
-    const { file, size, mtimeMs } = kept
+    const { file } = kept
     const { journal, stoppedAt, live } = kept.journal
     const run = { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt, waves: journal.waves, vendor: journal.vendor }
     const claude = (journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
     const codex = this.options.codex?.() ?? null
     let read: RunTranscripts = { work: [], turns: [], lost: [], usage: [] }
     if (claude) {
-      if (live) this.asked.add(file)
+      if (live) this.asked.set(file, projectId)
     } else if (codex !== null) read = await readRunTranscripts(run, { env: this.env, history: () => codex, ...(this.options.platform ? { platform: this.options.platform } : {}) })
     const facts: RunFacts = {
       run: { ...journal.run, live },
@@ -430,7 +433,7 @@ export class LedgerService {
     }
     kept.run = {
       // A live Run is read anew by every read of the ledger; one that is over, when its Journal changes.
-      source: claude ? { file, version: live ? randomUUID() : `${size}:${mtimeMs}`, live, run } : null,
+      source: claude ? { file, version: ++named, live, run } : null,
       facts,
       usage: read.usage,
       marks: kept.journal.marks,

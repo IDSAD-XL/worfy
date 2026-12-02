@@ -75,7 +75,8 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
   `test/contract/unwatched-index-worker.ts` (новые), `test/contract/main-thread-budget.test.ts`,
   `test/contract/transcript-index.test.ts`, `test/contract/transcript-index-worker.test.ts`,
   `test/contract/flight-recorder-transcripts.test.ts`, `test/unit/orchestrator-node.test.tsx`;
-  `docs/features/transcripts-and-usage.md`, `docs/features/flight-recorder.md`.
+  `test/contract/ledger-app-signals.test.ts`, `test/contract/flight-recorder-default-history.test.ts` (новые);
+  `docs/features/transcripts-and-usage.md`, `docs/features/flight-recorder.md`, `docs/adr/0116-*.md` (`## Amendments`).
 - Read only: `src/renderer/session/SessionView.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`,
   `src/renderer/work-track/store.ts`, `test/contract/perf/heavy-user.ts`.
 
@@ -118,17 +119,18 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
   Первый подписчик и таймер 120 s читают через `readSnapshot` без предела; их чтение снимает отложенное. Неудачное
   чтение тоже держит предел. Детали chip-а, Run history и Work track читают напрямую, как раньше. При монтировании с
   уже известным costUsd теперь одно чтение, а не два подряд.
-- **Хвосты Run-а в worker.** `RunReads` (`src/main/usage/run-reads.ts:40`) держит курсоры, строки и разбор файлов живого
-  Run-а и открывает файл, только когда изменился его stamp (`tailOf`, `:102`). Каждый Run читается своим вопросом
-  `readRun` (`src/main/usage/service.ts:314`), поэтому первое чтение многих долгих Run-ов не упирается в deadline одного
+- **Хвосты Run-а в worker.** `RunReads` (`src/main/usage/run-reads.ts:41`) держит курсоры, строки и разбор файлов живого
+  Run-а. Transcript (`.jsonl`), дочитанный до конца, открывается снова, только когда изменился его stamp (`tailOf`,
+  `:103`); `.meta.json` каждого Subagent-а читается при каждом чтении (`tail-lines.ts:38`). Каждый Run читается своим
+  вопросом `readRun` (`src/main/usage/service.ts:316`), поэтому первое чтение многих долгих Run-ов не упирается в deadline одного
   вопроса. Worker, который умер, уносит курсоры вместе со строками: следующее чтение начинает с начала файлов, строки не
   теряются и не удваиваются (test-ы «between two reads», «in the middle of a read»).
 - **Отступление от текста пунктов 2 и 4.** После #2482 записи Run-а копировались в worker дважды за чтение:
   `origin/main:src/main/usage/service.ts:310` клал `runs[].usage` в вопрос, а `:320` и `:321` слали его дважды
   (`ledgerSessions`, `ledgerView`). Пункт не снят. Теперь записи Claude Run-а не копируются ни разу: вопрос называет Run
-  (`source`, `service.ts:433`), а считает учёт там же, где записи лежат. Main получает готовый view, а не записи:
+  (`source`, `service.ts:436`), а считает учёт там же, где записи лежат. Main получает готовый view, а не записи:
   отдавать записи в main значило бы один structured clone сюда и один обратно на каждое чтение. Факты Run-а на Codex
-  (их main читает через history) уходят один раз (`withoutFacts`, `service.ts:189`).
+  (их main читает через history) уходят один раз (`withoutFacts`, `service.ts:188`).
 - **Сигналы Binding-ов.** Они уже шли из worker-а Ticket-а 04, но путь transcript-а искал `registry.transcriptPath`:
   он открывал начало transcript-а каждой Session в main. Теперь путь называет `ledgerSessions` (`sessionFiles` в worker-е),
   и `src/main/ipc/ledger.ts:95` ничего не ищет. Session, чей `cwd` вне корня Project-а или неизвестен, без сигналов —
@@ -136,9 +138,16 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
 - **Те же числа.** `test/contract/ledger-live-run.test.ts` сравнивает новый путь с копией старого
   (`ledger-before-09.ts`) в четырёх scope: Run растёт, полстроки, файл обрезан, файл заменён, вторая Wave, Run кончился;
   Work track — с чтением с начала файлов.
-- **Budget, сценарий `limits`** (`pnpm test:perf`, heavy-user fixture scale 1, живой Run, Mac): до — p99 229,1 / max
-  231,7 ms (без индекса, в main thread); после — 1,5 / 1,8 ms, 4,4 / 9,6 ms при load average 23. Сохранённые числа CI —
-  204,3 / 311,9 ms. `test/perf/known/09-limits.ts` удалён. Сценарий теперь идёт через `WorkerIndex` со своим worker-ом.
+- **Budget, сценарий `limits`** (`pnpm test:perf`, heavy-user fixture scale 1, живой Run, Mac). Старых чисел два, и они
+  про разное. (а) 229,1 / 231,7 ms (p99 / max; CI — 204,3 / 311,9) — старый сценарий: без индекса, всё в main thread, своего
+  живого Run-а не заводил; приложение после #2482 так не работало. (б) Старый сервис с тем же `WorkerIndex` и живым Run-ом — путь
+  приложения до этого Ticket-а: 25,2 / 189,4 и 21,8 / 171,9 ms при load average 11 (у reviewer-а 21,8 / 169,2 при 8). Это
+  в budget-е, то есть сценарий с одним живым Run-ом отличить старый путь от нового на этом Mac не может. Поэтому сценарий
+  добавляет два законченных Run-а той же Session за то же время (они стоят за другие Run-ы недели): старый сервис с
+  индексом тогда красный (105,6 / 277,6, повторно 116,5 / 233,7 ms — лучшее из трёх прогонов), новый зелёный: 1,6 / 2,6
+  ms. С одним таким Run-ом старый — 25,4 / 286,5. Перекрытие Run-ов по времени искусственное. В all-at-once нагрузка
+  прежняя, без них. `test/perf/known/09-limits.ts` удалён. Сценарий читает и scope живого Run-а: без `liveRun()` он
+  красный.
 - **Из review Ticket-а 01:** test держит `RECORDED_NOISE.checksP99`; у `SCENARIO_LIMIT_MS` комментарий называет второе
   место (`vitest.config.ts`); `budget.ts` и `vitest.config.ts` не менялись.
 - **CPU worker-а** (измерено, та же fixture, 34 950 ответов, test разовый и в PR не входит): первое чтение — 2560 ms,
@@ -147,10 +156,17 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
   всем ответам заново (`ledgerView` 279–322 ms, `readRun` 88–116 ms, `ledgerSessions` 60–74 ms) — работа растёт с числом
   ответов, а не с тем, что дописано. С пределом 20 s это 0,5–0,8 s CPU на 20 s, то есть 2,5–4 % ядра на один Project.
   Связь с ~100 % CPU в sample Stable не проверялась. Исправлений здесь нет.
+- **Ревью PR #2508, раунд 1.** Законченный Run читался целиком дважды в чтении после остановки (`over` выбрасывал
+  ответ `readRun`): теперь `over` выбрасывает только ответ живого Run-а. Версия Run-а стала растущим числом, и более
+  поздний ответ служит более раннему вопросу: два scope живого Run-а сразу дают по одному проходу на чтение, а не по
+  проходу на вопрос. Идущий проход с более поздним чтением не делится: он начался раньше и мог не увидеть строк, которые
+  дописали между ними. Хвост живого Run-а с удалённым Journal-ом отпускается. Не сделано: закрытие Project-а сервис не
+  видит, и ответы законченных Run-ов лежат в worker-е, пока он жив (раньше они так же лежали в main).
 - **Что осталось.** Journal живого Run-а main по-прежнему читает целиком на каждое чтение. Файл
-  `test/perf/known/05-all-at-once.ts` (Ticket 05) можно снизить: all-at-once 49,4 / 291,2 ms. ADR-0116 (`## Amendments`) не
-  менялся: его пишет Orchestrator при merge.
+  `test/perf/known/05-all-at-once.ts` (Ticket 05) можно снизить: all-at-once 36,6 / 177,3 ms. ADR-0116 дополнен
+  (`## Amendments`, раунд 2).
 - **Проверки.** Сначала красные: `limits-share.test.tsx` — 5 failed, `ledger-live-run.test.ts` против старого кода — 2
   failed. После: `pnpm lint` exit 0, `pnpm typecheck` exit 0, unit и contract test-ы модулей (78 файлов, 1541 passed)
-  exit 0, `pnpm test:perf` exit 0 (30 passed), gate fast exit 0 (`[gate] green (fast)`). Восемь мутантов: шесть красных
-  сразу, два после двух новых test-ов.
+  exit 0, `pnpm test:perf` exit 0 (30 passed), gate fast exit 0 (`[gate] green (fast)`). Восемь мутантов раунда 1: шесть
+  красных сразу, два после двух новых test-ов. Раунд 2: 18 мутантов, все красные (среди них старый сервис в сценарии
+  `limits`); новые test-ы до правки — 5 красных.
