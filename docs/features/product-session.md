@@ -217,20 +217,29 @@ gives the changed files, and each is compared with the Project's main branch, th
 ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)), not with the checkout's HEAD, which may lag behind. The
 comparison is by git's own hash, so CRLF in the working tree under `core.autocrlf` is no difference. The main branch is
 what the last fetch brought; the signal fetches nothing itself. In a Project merged locally (`local-green`) it is the
-local main branch, and the message carries no commands. The main process commits nothing. It remembers a fingerprint of
+local main branch, whatever branch the folder is on, and the message carries no commands. Paths are named from the Project
+root, also when it is a subfolder of its repository. The main process commits nothing. It remembers a fingerprint of
 the files it last named, path and contents, per Project, so the same changes make one message. One signal runs at a time
 per Project.
 
 **The checkout after the merge.** git refuses to move a checkout onto main while a file it would write there is untracked
-or modified, even one that equals main already. The message therefore ends with exact commands for the Orchestrator:
-`git fetch origin`; a `git reset` of the index entries, and only of them, of the files under `docs/product` that differ
-from HEAD, to main's; then `git checkout --detach origin/main` on a detached HEAD, or `git merge --ff-only origin/main` on
-the main branch. git leaves a file alone when its index entry is main's already, so nothing is removed, set aside or put
-back: a copy equal to main becomes a clean file, and what the Product Session edited or deleted after the save stays as an
-uncommitted change. One case is not kept: a file that was never in the checkout's HEAD, was saved, and was deleted before
-the checkout reached main comes back with main. When an edit elsewhere is in the way, git refuses and nothing moves. worfy
-runs none of these commands itself: it writes nothing into the repository
-([ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
+or modified, even one that equals main already. The message therefore ends with one script for the Orchestrator, pasted
+whole into Bash. It runs `git fetch origin` and then checks the checkout, and at the first check that fails it stops with
+"Not moved" and the reason, before it changes anything: HEAD must be detached or on the main branch, no rebase, merge,
+cherry-pick, revert or bisect in progress, no unmerged file, nothing staged, and no commit that `origin/main` has not.
+
+Then a `git reset` sets the index entries, and only them, to main's: of the files under `docs/product` that differ from
+HEAD, and of those the message names for saving. Last comes `git merge --ff-only --no-autostash --no-overwrite-ignore
+origin/main`, on a detached HEAD too. git leaves a file alone when its index entry is main's already, so nothing is removed,
+set aside or put back: a copy equal to main becomes a clean file, and what the Product Session edited, put back to the old
+version, renamed or deleted after the save stays as an uncommitted change.
+
+When git refuses the merge, the script puts the index back, and the checkout and its files stay as they were; the
+Orchestrator changes nothing more and tells the owner the files git named. Such a refusal is an edit outside `docs/product`
+that main changed too, an ignored file where main adds one, and a file that main deleted and the owner edited. One case is
+not kept: a file that an earlier message named, that was saved, and that was deleted or put back to the version of HEAD
+before the checkout moved, when the message whose script runs no longer names it, takes main's version. worfy runs none of
+these commands itself: it writes nothing into the repository ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
 
 ### Implementation
 
