@@ -134,6 +134,17 @@ describe('useAgentTails', () => {
     expect(reads[3]).not.toHaveProperty('known')
   })
 
+  it('an answer with no end (the file is gone for a moment) is followed by a read of the whole transcript', async () => {
+    const { results, tick } = await mount([['a', 'running']])
+    await reads[0]!.answer(whole(10, 'one'))
+    await tick()
+    await reads[1]!.answer({ ...whole(0), found: false, end: undefined })
+    await tick()
+    expect(reads[2]).not.toHaveProperty('known')
+    await reads[2]!.answer(whole(10, 'one'))
+    expect(results).toEqual(['a one', 'a ', 'a one'])
+  })
+
   it('a failed read is handed on, logged once per opening, and read again', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const { results, tick } = await mount([['a', 'running']])

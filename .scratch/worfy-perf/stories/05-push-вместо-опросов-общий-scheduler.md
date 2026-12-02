@@ -138,7 +138,7 @@ Code: `src/renderer/push.ts:130-153` · key lines: 137, 142, 148, 150, 151
 
 ## 6. Бейджи: подписка только с фокусом
 
-Code: `src/renderer/canvas/badges/use-checks.ts:146-162` · key lines: 150, 155, 156, 160
+Code: `src/renderer/canvas/badges/use-checks.ts:161-182` · key lines: 165, 170, 171, 175
 
 ```ts
 function sync(key: string): boolean {
@@ -153,14 +153,20 @@ function sync(key: string): boolean {
     if (input !== null) pushed.open(input)
     if (before !== null) pushed.close(before)
   }
-  const first = !poller.asked
-  poller.asked = true
-  if (input === null && first) void fetchChecks(key)
-  return input === null ? first : changed
+  const wanted = signatureOf(inputOf(key, poller))
+  // The focus may go before the subscription answers: then this asks, also for what failed before.
+  const asks = input === null && poller.shown !== wanted && poller.tried !== wanted
+  if (input !== null) poller.tried = null
+  if (asks) {
+    poller.tried = wanted
+    void fetchChecks(key)
+  }
+  return input === null ? asks : changed
 }
 ```
 
-- Что делает: с фокусом окно подписано с нынешними ветками, без фокуса — нет; без фокуса ответ берётся один раз.
+- Что делает: с фокусом окно подписано с нынешними ветками, без фокуса — нет; без фокуса ответ берётся один раз, если для этих
+  веток ещё ничего не показано (фокус мог уйти раньше ответа на подписку).
 - Почему здесь: Ticket: «только пока у окна фокус, `gh` не чаще, чем сейчас». Предел `gh` в `PrTracker` не тронут.
 - Без него: окно без фокуса заставляло бы main запускать git и gh.
 - Требование: [Что строить, пункт 5](../issues/05-push-вместо-опросов-общий-scheduler.md#что-строить)

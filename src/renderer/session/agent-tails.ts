@@ -62,6 +62,8 @@ export function useAgentTails(root: string | undefined, session: string | null, 
         }
         if (answer.value.unchanged === true) return
         if (answer.value.end !== undefined) ends.current.set(file, answer.value.end)
+        // No file for a moment: the list is empty now, so the same file is read whole when it is back.
+        else ends.current.delete(file)
         result(agentId, { ok: true, events: answer.value.events })
       })
     }
