@@ -1,7 +1,8 @@
 # 11 — registry.sessions без git и ps на каждую запись; auto-archive проходит только изменившееся
 
 Type: task
-Status: claimed 2026-12-02T06:45Z
+Status: done 2026-12-02T09:05Z
+PR: #2509
 Branch: worfy-perf/11
 Blocked by: 04
 Source: [spec.md](../spec.md), «Ticket-ы», строка 11; «Решения владельца», Q1 («сюда же»: `registry.sessions` без
@@ -74,25 +75,31 @@ test-ам», «Данные не меняются»; истории 1, 2, 17; «
       worktree и умерший процесс видны в следующем ответе.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-home-registry-processes.test.ts` exit 0 · mac - · 5350025bf
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-home-registry-processes.test.ts` exit 0 · mac - · 7a7c47580
+  - evidence: review pass · PR #2509 · - - · 189db155cb45b1f23cff7982fd61e9ca8db4dd81
 - [ ] Contract test: папка registry опрашивается одним таймером на папку при нескольких подписках.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-home-registry-watch-cost.test.ts` exit 0 · mac - · 5350025bf
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/claude-home-registry-watch-cost.test.ts` exit 0 · mac - · 7a7c47580
+  - evidence: review pass · PR #2509 · - - · 189db155cb45b1f23cff7982fd61e9ca8db4dd81
 - [ ] Contract test: тик auto-archive без изменений не открывает ни одного Project-а; Project с изменённой Session
       проходится.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/archive-ticks.test.ts` exit 0 · mac - · 5350025bf
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/archive-ticks.test.ts` exit 0 · mac - · 7a7c47580
+  - evidence: review pass · PR #2509 · - - · 189db155cb45b1f23cff7982fd61e9ca8db4dd81
 - [ ] Contract test: на одной fixture auto-archive снимает с Canvas те же Node-ы, что раньше, а `registry.sessions`
       отдаёт тот же список.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/archive-ticks.test.ts test/contract/claude-home-registry-processes.test.ts` exit 0 · mac - · 5350025bf
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/archive-ticks.test.ts test/contract/claude-home-registry-processes.test.ts` exit 0 · mac - · 7a7c47580
+  - evidence: review pass · PR #2509 · - - · 189db155cb45b1f23cff7982fd61e9ca8db4dd81
 - [ ] Сценарии «`registry.sessions`» и «auto-archive» budget test-а на heavy-user fixture: p99 ≤ 50 ms и ни одного
       блока дольше 200 ms; их файлы в `test/perf/known/` удалены; числа до и после — в «Итог».
   - evidence: test-run pass · `pnpm test:perf -t "registry-sessions|auto-archive"` exit 0 · mac - · 5350025bf
   - evidence: test-run pass · `pnpm test:perf -t "registry-sessions|auto-archive"` exit 0 · mac - · 7a7c47580
+  - evidence: review pass · PR #2509 · - - · 189db155cb45b1f23cff7982fd61e9ca8db4dd81
 - [ ] (вручную) Сделай: в Stable worfy переключай Project-ы по кругу, пока в двух из них идут Session-ы → Должно быть:
       Project открывается без паузы, живые Session-ы видны, законченные Session Node-ы уходят в Archive, как раньше.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46841162255/job/143342274151 · ci - · 189db155cb45b1f23cff7982fd61e9ca8db4dd81
 
 ## Итог
 
