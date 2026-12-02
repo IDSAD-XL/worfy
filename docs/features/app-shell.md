@@ -665,6 +665,7 @@ they stay above the window.
 | App | Shortcuts | The list of the Keyboard shortcuts window |
 | App | Machines | The switches of the link and the access level of each Linked machine: see [Link](link.md) |
 | Agents | Assistant | The Assistant on this Machine: its switch, work hours, checks of sources and notifications, its duties, usage and limits, and the rules it remembers: see [Assistant](assistant.md) |
+| Agents | Claude memory | What Claude Code remembers for each repository of the active Project: see [Claude memory](claude-memory.md) |
 | Agents | Terminal AI | The switches and models of Terminal AI: see [Terminal](terminal.md) |
 | Agents | Vendors | One row per Vendor this build runs, with its account or a sign-in: see [Vendors](vendors.md) |
 | Agents | Sessions | The autocompact window of Sessions |
