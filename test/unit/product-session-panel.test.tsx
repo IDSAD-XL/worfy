@@ -57,6 +57,9 @@ let share: () => AdviceShare | { error: string }
 let transcripts: Record<string, unknown[]>
 /** When set, a read of a transcript answers once this resolves, with the events it held when it was asked. */
 let transcriptGate: ((agentId: string) => Promise<void>) | undefined
+/** Where the transcripts end, for a main that says so: a read that names it gets no events. */
+let transcriptEnd: { size: number; fileId: string } | undefined
+const readsOf = (agentId: string) => asked.flatMap(({ channel, input }) => (channel === 'claudeHome.subagentTranscript' && (input as { agentId: string }).agentId === agentId ? [input as object] : []))
 /** The handlers the panel subscribed through the bridge, by channel. */
 const listeners = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
 const emit = (channel: string, payload: unknown) => {
@@ -83,6 +86,7 @@ beforeEach(() => {
   subagents.hidden = {}
   transcripts = {}
   transcriptGate = undefined
+  transcriptEnd = undefined
   settings = defaultAppSettings()
   linkedAsked.length = 0
   const bridge = {
@@ -104,9 +108,11 @@ beforeEach(() => {
         return Promise.resolve({ ok: true, value: { projects: [{ id: 'alpha', name: 'demo', path: '/demo', branch: 'main' }], activeId: 'alpha', revision: 1 } })
       }
       if (channel === 'claudeHome.subagentTranscript') {
-        const { agentId } = input as { agentId: string }
-        const events = transcripts[agentId]
-        const answer = events === undefined ? { ok: false, error: 'no such transcript' } : { ok: true, value: { found: true, events, cursor: { offset: 1, fileId: null }, reset: false, more: false, earlier: 0 } }
+        const { agentId, known } = input as { agentId: string; known?: { size: number } }
+        const unchanged = known !== undefined && known.size === transcriptEnd?.size
+        const events = unchanged ? [] : transcripts[agentId]
+        const end = transcriptEnd === undefined ? {} : { end: transcriptEnd, ...(unchanged ? { unchanged } : {}) }
+        const answer = events === undefined ? { ok: false, error: 'no such transcript' } : { ok: true, value: { found: true, events, cursor: { offset: 1, fileId: null }, reset: false, more: false, earlier: 0, ...end } }
         return transcriptGate === undefined ? Promise.resolve(answer) : transcriptGate(agentId).then(() => answer)
       }
       if (channel === 'docs.open') return Promise.resolve({ ok: true, value: { projectId: 'alpha', handoff: null, adrs: [] } })
@@ -905,7 +911,7 @@ describe('the Critic, Idea generator and Drafts buttons of the strip', () => {
     await vi.waitFor(() => expect(screen.getByTestId('product-critic-no-review').textContent).toBe('No review written yet'))
   })
 
-  it('a read of a running agent’s transcript that answers late does not put older events back', async () => {
+  it('a running agent’s transcript has one read under way, however late it answers; the next one brings what came since', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       subagents.tree = [agent('ideas-1', 'worfy:product-ideas')]
@@ -918,20 +924,76 @@ describe('the Critic, Idea generator and Drafts buttons of the strip', () => {
       await mount()
       fireEvent.click(screen.getByTestId('product-rail-ideas'))
       await vi.waitFor(() => expect(release).toBeDefined())
-      // The second read, five seconds later, answers at once with the newer answer.
       transcriptGate = undefined
       transcripts = { 'ideas-1': [text('m1', 'The first ideas'), text('m2', 'The newer ideas')] }
       await act(async () => {
-        vi.advanceTimersByTime(5000)
+        vi.advanceTimersByTime(15_000)
       })
-      await vi.waitFor(() => expect(screen.getByTestId('product-ideas-answer').textContent).toContain('The newer ideas'))
-      // Then the first read answers, with what the transcript held when it was asked.
+      await settle()
+      expect(readsOf('ideas-1')).toHaveLength(1)
+      // The first read answers, with what the transcript held when it was asked.
       await act(async () => {
         release!()
         await Promise.resolve()
       })
+      await vi.waitFor(() => expect(screen.getByTestId('product-ideas-answer').textContent).toContain('The first ideas'))
+      await act(async () => {
+        vi.advanceTimersByTime(5000)
+      })
+      await vi.waitFor(() => expect(screen.getByTestId('product-ideas-answer').textContent).toContain('The newer ideas'))
+      expect(readsOf('ideas-1')).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a transcript that has not grown keeps what is shown: the next read names where the last one ended, and main answers it unchanged', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      subagents.tree = [agent('ideas-1', 'worfy:product-ideas')]
+      transcripts = { 'ideas-1': [text('m1', 'The first ideas')] }
+      transcriptEnd = { size: 100, fileId: 'f1' }
+      await mount()
+      fireEvent.click(screen.getByTestId('product-rail-ideas'))
+      await vi.waitFor(() => expect(screen.getByTestId('product-ideas-answer').textContent).toContain('The first ideas'))
+      expect(readsOf('ideas-1')[0]).not.toHaveProperty('known')
+      await act(async () => {
+        vi.advanceTimersByTime(5000)
+      })
+      await vi.waitFor(() => expect(readsOf('ideas-1')).toHaveLength(2))
+      expect(readsOf('ideas-1')[1]).toMatchObject({ known: { size: 100, fileId: 'f1' } })
       await settle()
-      expect(screen.getByTestId('product-ideas-answer').textContent).toContain('The newer ideas')
+      expect(screen.getByTestId('product-ideas-answer').textContent).toContain('The first ideas')
+
+      transcripts = { 'ideas-1': [text('m1', 'The first ideas'), text('m2', 'The newer ideas')] }
+      transcriptEnd = { size: 200, fileId: 'f1' }
+      await act(async () => {
+        vi.advanceTimersByTime(5000)
+      })
+      await vi.waitFor(() => expect(screen.getByTestId('product-ideas-answer').textContent).toContain('The newer ideas'))
+      expect(readsOf('ideas-1')[2]).toMatchObject({ known: { size: 100, fileId: 'f1' } })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a panel closed while its transcript is read cancels the read, and reads no more', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      subagents.tree = [agent('ideas-1', 'worfy:product-ideas')]
+      transcripts = { 'ideas-1': [text('m1', 'The first ideas')] }
+      transcriptGate = () => new Promise<void>(() => undefined)
+      await mount()
+      fireEvent.click(screen.getByTestId('product-rail-ideas'))
+      await vi.waitFor(() => expect(readsOf('ideas-1')).toHaveLength(1))
+      const { read } = readsOf('ideas-1')[0] as { read?: string }
+      expect(read).toEqual(expect.any(String))
+      cleanup()
+      await vi.waitFor(() => expect(asked.filter(({ channel }) => channel === 'claudeHome.cancelTranscript').map(({ input }) => input)).toEqual([{ read }]))
+      await act(async () => {
+        vi.advanceTimersByTime(20_000)
+      })
+      expect(readsOf('ideas-1')).toHaveLength(1)
     } finally {
       vi.useRealTimers()
     }

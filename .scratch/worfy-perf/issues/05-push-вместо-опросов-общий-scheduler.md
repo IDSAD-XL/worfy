@@ -1,7 +1,8 @@
 # 05 — Push вместо опросов на каждую Session: общий scheduler, слияние ≤ 1/s, без изменений — ничего; окна списка агентов Product Session
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T08:46Z
+Branch: worfy-perf/05
 Blocked by: 04, 06
 Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения владельца», Q1 (часть 3 и «сюда же»: окна 2 MB списка
 агентов Product Session); «Решения по реализации» («Модули» → scheduler и renderer); «Решения по test-ам», Seam 3;

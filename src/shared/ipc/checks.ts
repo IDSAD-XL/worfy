@@ -5,8 +5,9 @@
 // src/main/github/prs.ts and src/main/ipc/checks.ts.
 import { z } from 'zod'
 import { absolutePathSchema, isWindowsAbsolutePath } from '../paths'
+import { pushClosedSchema, pushFields } from '../push'
 import { parseTicketBranch, parseWorktreeFolder } from '../workflow/ticket-ref'
-import { invokeChannel } from './channels'
+import { eventChannel, invokeChannel } from './channels'
 
 /** An absolute path, POSIX or Windows (`C:\…`, `C:/…`, `\\server\share\…`); the main process resolves it again before use. */
 const absolutePath = absolutePathSchema
@@ -130,8 +131,7 @@ export type ChecksSnapshot = z.infer<typeof checksSnapshotSchema>
  * Ticket of that repository (a Ticket over several repositories, ADR-0104, is a Ticket of each one
  * its `Repo:` lines name, so its branch is asked in every one of them); main refuses any other and
  * adds the branches of the worktrees itself.
- * `gh` runs at most once per interval whatever the call rate, so the renderer may ask often (it
- * asks only while its window is focused).
+ * `gh` runs at most once per interval whatever the call rate.
  *
  * `project` is the root of the Project whose Canvas asks. With it, `root` must be that Project's
  * root or one of its repositories, and its Tickets name the branches — also when `root` is added to
@@ -145,6 +145,14 @@ export const checksGet = invokeChannel(
   'project',
   'read',
 )
+
+/**
+ * Subscribes the calling window to the answers of `checks.get`, as `claudeHome.watchLive` does (src/shared/ipc/claude-home.ts).
+ * A window subscribes only while it has the focus: the safety tick of a subscription is what asks `gh` again.
+ */
+export const checksWatch = invokeChannel('checks.watch', checksGet.input, z.object(pushFields(checksSnapshotSchema)), 'project', 'read')
+export const checksUnwatch = invokeChannel('checks.unwatch', checksGet.input, pushClosedSchema, 'project', 'read')
+export const checksPushed = eventChannel('checks.pushed', checksGet.input.extend(pushFields(checksSnapshotSchema)), 'project', 'read')
 
 /** One repository of a Project: `name` is what a Ticket's `Repo:` line says, `path` its root. */
 export const projectRepoSchema = z.object({ name: z.string().min(1), path: z.string().min(1) })
@@ -167,6 +175,9 @@ export const checksRepos = invokeChannel('checks.repos', z.object({ root: absolu
 declare module './channels' {
   interface IpcContract {
     'checks.get': typeof checksGet
+    'checks.watch': typeof checksWatch
+    'checks.unwatch': typeof checksUnwatch
+    'checks.pushed': typeof checksPushed
     'checks.repos': typeof checksRepos
   }
 }

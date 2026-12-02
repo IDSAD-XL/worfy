@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { SubagentInfo } from '../../shared/transcript/subagents'
-import { TREE_POLL_MS } from '../claude-home/subagents'
-import { invoke } from '../ipc'
 import { useNow } from '../limits/useLimits'
 import { Markdown } from '../markdown/Markdown'
+import { useAgentTails } from './agent-tails'
 import {
   criticWriteOf,
   fileNameOf,
@@ -33,46 +32,19 @@ import {
 //
 // A Write or an Edit counts only once its tool_result says it ended well: a refused or failed call changed no file.
 
-/** The end of an agent's transcript read for its review or answer: both come at its end. */
-const TAIL_BYTES = 2 * 1024 * 1024
-
 /**
  * The events of an agent's own transcript, read when the panel opens and when the agent's state changes, and
- * every TREE_POLL_MS while it runs. Undefined until the first answer; `error` when the read fails. None while
+ * again while it runs (agent-tails.ts). Undefined until the first answer; `error` when the read fails. None while
  * the agent's transcript cannot be named yet (no agent id, Project root or Session id): it has written nothing
  * this panel could show.
  */
 function useAgentEvents(root: string | undefined, session: string | null, agent: SubagentInfo | undefined): { events: readonly AgentEvent[] | undefined; error: string | undefined } {
   const agentId = agent?.agentId ?? null
-  const status = agent?.status
   const [state, setState] = useState<{ agentId: string; events?: readonly AgentEvent[]; error?: string } | null>(null)
-  useEffect(() => {
-    if (root === undefined || session === null || agentId === null) return
-    let live = true
-    let failed = false
-    // Only the answer to the last read is kept: an earlier read that answers late must not put older events back.
-    let asked = 0
-    const read = () => {
-      const question = ++asked
-      void invoke('claudeHome.subagentTranscript', { projectRoot: root, sessionId: session, agentId, back: { bytes: TAIL_BYTES } }).then((result) => {
-        if (!live || question !== asked) return
-        if (result.ok) {
-          setState({ agentId, events: result.value.events })
-          return
-        }
-        // Once per opening: a running agent is read again and again.
-        if (!failed) console.error(`claudeHome.subagentTranscript ${session}/${agentId} failed:`, result.error)
-        failed = true
-        setState((was) => (was?.agentId === agentId && was.events !== undefined ? was : { agentId, error: result.error }))
-      })
-    }
-    read()
-    const timer = status === 'running' ? setInterval(read, TREE_POLL_MS) : undefined
-    return () => {
-      live = false
-      if (timer !== undefined) clearInterval(timer)
-    }
-  }, [root, session, agentId, status])
+  useAgentTails(root, session, agent === undefined || agentId === null ? [] : [[agentId, agent.status]], (from, result) => {
+    if (result.ok) setState({ agentId: from, events: result.events })
+    else setState((was) => (was?.agentId === from && was.events !== undefined ? was : { agentId: from, error: result.error }))
+  })
   if (root === undefined || session === null || agentId === null) return { events: agent === undefined ? undefined : [], error: undefined }
   return state !== null && state.agentId === agentId ? { events: state.events, error: state.error } : { events: undefined, error: undefined }
 }

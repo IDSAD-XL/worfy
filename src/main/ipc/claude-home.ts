@@ -9,37 +9,50 @@
 // `claudeHome.search` searches those threads too (ticket 28). `claudeHome.subagents` answers the Subagent
 // tree of such a thread, read from Codex (ticket 34, src/main/vendors/codex/subagents.ts).
 //
+// The answers of `claudeHome.live` and `claudeHome.subagents` are also pushed to the clients that subscribe to them
+// (worfy-perf ticket 05, src/main/push/scheduler.ts).
+//
 // The live Sessions a watcher sees also go to liveSessionListeners (ticket 21: a notification when
 // a Session from the registry finishes its turn, src/main/notify.ts): once when the watcher starts,
 // and again after each change of the registry.
 import { resolve } from 'node:path'
 import { imageRef } from '../agent/attachments'
 import { HiddenSubagents } from '../claude-home/hidden-subagents'
-import { ClaudeHomeRegistry, rootPath, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
+import { ClaudeHomeRegistry, processGoneNow, rootPath, type ClaudeHomeChange, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
 import { SEARCH_LIMITS, TranscriptSearch, type VendorThreads } from '../claude-home/search'
 import { appAgentIndex, SubagentReader, subagentTranscriptPath } from '../claude-home/subagents'
-import { readLinesBefore, readNewLines, type TailCursor } from '../claude-home/tail'
+import { readLinesBefore, readNewLines, type FileEnd, type TailCursor } from '../claude-home/tail'
 import { FIND_LIMITS, findInTranscript } from '../claude-home/transcript-find'
 import { ClientHolders, clientOf, type Client, type ClientId } from '../clients'
 import { isRemoteCall, projectRootOf } from '../link/caller'
 import { LINK_MAX_PAYLOAD } from '../link/messages'
 import { projectStore } from '../projects/store'
+import { pushHandlers } from '../push/handlers'
+import { appPush, type PushScheduler } from '../push/scheduler'
+import { followTranscripts, LIVE_TOPIC, touchSession, pushedTranscript, transcriptTopics } from '../push/transcripts'
 import { claudeHome } from '../storage/paths'
 import { appCodexSessions, codexTranscriptAnswer, NO_CODEX_SESSIONS, type CodexSessions } from '../vendors/codex/sessions-on-canvas'
 import { appCodexSubagents, NO_CODEX_SUBAGENTS, type CodexSubagents } from '../vendors/codex/subagents'
 import {
+  claudeHomeCancelTranscript,
   claudeHomeChanged,
   claudeHomeClose,
   claudeHomeHiddenSubagents,
   claudeHomeHideSubagents,
   claudeHomeLive,
+  claudeHomeLivePushed,
   claudeHomeSearch,
   claudeHomeSessions,
   claudeHomeShowSubagents,
   claudeHomeSubagents,
+  claudeHomeSubagentsPushed,
   claudeHomeSubagentTranscript,
   claudeHomeTranscript,
   claudeHomeTranscriptFind,
+  claudeHomeUnwatchLive,
+  claudeHomeUnwatchSubagents,
+  claudeHomeWatchLive,
+  claudeHomeWatchSubagents,
   type LiveSession,
 } from '../../shared/ipc/claude-home'
 import type { AgentEvent } from '../../shared/agent/events'
@@ -57,6 +70,15 @@ export type LiveSessionsListener = (projectRoot: string, live: readonly LiveSess
 /** The app's listeners of live Sessions (src/main/notify.ts adds one). */
 export const liveSessionListeners = new Set<LiveSessionsListener>()
 
+/** How long a change of the registry takes to be told: its watcher's poll and debounce (src/main/claude-home/registry.ts). */
+const REGISTRY_LAG_MS = 400
+
+/** What a watcher of the registry saw changed, for the subscriptions of `push`. */
+export function touchChange(push: PushScheduler, change: ClaudeHomeChange): void {
+  if (change.sessions) push.touch(LIVE_TOPIC, { lagMs: REGISTRY_LAG_MS })
+  for (const sessionId of change.transcripts) touchSession(push, sessionId, REGISTRY_LAG_MS)
+}
+
 /** Keeps one watcher per (client, Project) and forwards its changes to that client. */
 export class ClaudeHomeSubscriptions {
   private readonly watches = new Map<string, Promise<ClaudeHomeWatch | undefined>>()
@@ -66,6 +88,7 @@ export class ClaudeHomeSubscriptions {
   constructor(
     private readonly registry: ClaudeHomeRegistry,
     private readonly listeners: ReadonlySet<LiveSessionsListener> = liveSessionListeners,
+    private readonly push: PushScheduler = appPush,
   ) {}
 
   /**
@@ -107,6 +130,7 @@ export class ClaudeHomeSubscriptions {
       const started: Promise<ClaudeHomeWatch | undefined> = this.registry
         .watch(projectRoot, (change) => {
           if (change.sessions) this.reportLive(projectRoot)
+          touchChange(this.push, change)
           if (subscriber.isDestroyed()) return
           try {
             emit(subscriber, claudeHomeChanged, { projectRoot: asSent, ...change })
@@ -160,6 +184,11 @@ export class ClaudeHomeSubscriptions {
     await Promise.all(this.holders.ids().map((id) => this.unsubscribeAll(id)))
   }
 }
+
+/** How often a tree read from a Vendor's process is read again while a Subagent of it runs (ticket 34). */
+const TREE_AGAIN_MS = 5_000
+
+const anyRunning = (tree: readonly SubagentInfo[]): boolean => tree.some((info) => info.status === 'running' || anyRunning(info.children))
 
 /** What `claudeHome.subagents` answers for a Session it found. */
 export interface SubagentsAnswer {
@@ -233,10 +262,62 @@ export function fitSubagentsAnswer(answer: SubagentsAnswer, maxBytes: number): S
   return cut
 }
 
+/** How often the processes of the live Sessions shown are looked for: one that was killed changes no file. */
+export const PROCESS_CHECK_MS = 2_000
+
+/**
+ * The live Sessions each subscription of `push` last answered: a Session that started, ended or was resumed has its
+ * Subagents read again (they are cut off with its process, ADR-0085), and so has one whose process is gone. One timer
+ * looks for the processes, while something is subscribed.
+ */
+export class LiveProcesses {
+  private readonly shown = new Map<object, readonly LiveSession[]>()
+  private timer: NodeJS.Timeout | null = null
+
+  constructor(
+    private readonly push: PushScheduler,
+    private readonly gone: (pid: number) => boolean = processGoneNow,
+  ) {}
+
+  /** Subscription `key` answers `live`. */
+  note(key: object, live: readonly LiveSession[]): void {
+    const idOf = ({ sessionId, pid, startedAt }: LiveSession): string => JSON.stringify([sessionId, pid, startedAt])
+    const known = this.shown.get(key)
+    this.shown.set(key, live)
+    this.timer ??= setInterval(() => this.check(), PROCESS_CHECK_MS).unref()
+    if (known === undefined) return
+    const before = new Map(known.map((session) => [idOf(session), session.sessionId]))
+    const after = new Map(live.map((session) => [idOf(session), session.sessionId]))
+    for (const [id, sessionId] of before) if (!after.has(id)) touchSession(this.push, sessionId)
+    for (const [id, sessionId] of after) if (!before.has(id)) touchSession(this.push, sessionId)
+  }
+
+  /** Subscription `key` ended. */
+  forget(key: object): void {
+    this.shown.delete(key)
+    if (this.shown.size > 0 || this.timer === null) return
+    clearInterval(this.timer)
+    this.timer = null
+  }
+
+  private check(): void {
+    for (const [key, live] of this.shown) {
+      const ended = live.filter(({ pid }) => this.gone(pid))
+      if (ended.length === 0) continue
+      this.shown.set(key, live.filter((session) => !ended.includes(session)))
+      for (const { sessionId } of ended) touchSession(this.push, sessionId)
+      this.push.touch(LIVE_TOPIC)
+    }
+  }
+}
+
 interface TranscriptRead {
   cursor?: TailCursor | undefined
   maxBytes?: number | undefined
   back?: { bytes: number; before?: TailCursor | undefined } | undefined
+  /** Of a read of the end: where the file ended at the caller's last one. */
+  known?: FileEnd | undefined
+  signal?: AbortSignal | undefined
 }
 
 /**
@@ -259,8 +340,13 @@ async function readTranscript(path: string, read: TranscriptRead, events: (entri
     return { events: all, offsets }
   }
   if (read.back !== undefined) {
-    const chunk = await readLinesBefore(path, { windowBytes: read.back.bytes, ...(read.back.before ? { before: read.back.before } : {}) })
-    return { found: true, ...parse(chunk.lines, chunk.offsets), cursor: chunk.cursor, reset: chunk.reset, more: false, earlier: chunk.start }
+    const chunk = await readLinesBefore(path, {
+      windowBytes: read.back.bytes,
+      ...(read.back.before ? { before: read.back.before } : read.known ? { known: read.known } : {}),
+      ...(read.signal ? { signal: read.signal } : {}),
+    })
+    const end = read.back.before === undefined && chunk.end !== null ? { end: chunk.end } : {}
+    return { found: true, ...parse(chunk.lines, chunk.offsets), cursor: chunk.cursor, reset: chunk.reset, more: false, earlier: chunk.start, ...end, ...(chunk.unchanged ? { unchanged: true } : {}) }
   }
   const chunk = await readNewLines(path, read.cursor, read.maxBytes === undefined ? {} : { maxBytes: read.maxBytes })
   return { found: true, ...parse(chunk.lines, chunk.offsets), cursor: chunk.cursor, reset: chunk.reset, more: chunk.more }
@@ -280,6 +366,7 @@ export function claudeHomeHandlers(
   hidden = new HiddenSubagents((projectId) => projectStore().dataDir(projectStore().get(projectId).id)),
   codex: CodexSessions = NO_CODEX_SESSIONS,
   codexSubagents: CodexSubagents = NO_CODEX_SUBAGENTS,
+  push: PushScheduler = appPush,
 ): HandlerModule {
   const notFound = { found: false, events: [], cursor: { offset: 0, fileId: null }, reset: false, more: false }
   // The search reads the Codex threads the last list of the Project's Codex Sessions named, never asking for a list itself.
@@ -299,6 +386,64 @@ export function claudeHomeHandlers(
     const checked = await projectRootOf(event, root, projects, (at) => registry.worktrees(at), 'the Project root')
     return { path: root, gitAt: checked }
   }
+  const liveOf = async (projectRoot: string, event: { readonly sender?: unknown }): Promise<{ live: LiveSession[] }> => ({ live: await registry.live(await rootOf(projectRoot, event)) })
+  const subagentsOf = async (root: RegistryRoot, sessionId: string, path: string | null, remote: boolean): Promise<SubagentsAnswer> => {
+    let answer: SubagentsAnswer
+    if (path !== null) answer = { found: true, ...(await subagents.session(path)) }
+    else {
+      // A Codex thread of the Project: only one the last list of its Codex Sessions named.
+      const tree = await codexSubagents.tree(rootPath(root), sessionId)
+      if (tree === null) return { found: false, signals: [], files: [] }
+      answer = { found: true, signals: [], files: [], tree }
+    }
+    // A window's own main has no limit; a link connection has (LINK_MAX_PAYLOAD).
+    return remote ? fitSubagentsAnswer(answer, SUBAGENTS_LINK_BYTES) : answer
+  }
+  /** The reads under way that may be canceled, by client and name. */
+  const reads = new Map<string, AbortController>()
+  const readName = (event: { readonly sender?: unknown }, read: string): string => `${String(clientOf(event)?.id)}\0${read}`
+  const processes = new LiveProcesses(push)
+  const livePush = pushHandlers<{ projectRoot: string }, { live: LiveSession[] }>(push, {
+    channel: claudeHomeWatchLive.name,
+    source: ({ projectRoot }, caller) => {
+      const key = {}
+      let open = true
+      return {
+        topics: [LIVE_TOPIC],
+        read: async () => {
+          const answer = await liveOf(projectRoot, caller)
+          if (open) processes.note(key, answer.live)
+          return answer
+        },
+        closed: () => {
+          open = false
+          processes.forget(key)
+        },
+      }
+    },
+    send: (target, input, update) => emit(target, claudeHomeLivePushed, { ...input, ...update }),
+  })
+  const subagentsPush = pushHandlers<{ projectRoot: string; sessionId: string }, SubagentsAnswer>(push, {
+    channel: claudeHomeWatchSubagents.name,
+    source: ({ projectRoot, sessionId }, caller) => {
+      const transcript = pushedTranscript((root) => registry.transcriptPath(root, sessionId))
+      return {
+        topics: transcriptTopics(sessionId),
+        read: async (fresh) => {
+          const root = await rootOf(projectRoot, caller)
+          return subagentsOf(root, sessionId, await transcript.path(root, fresh), isRemoteCall(caller))
+        },
+        pace: ({ tree, processStartedAt }) => {
+          // A tree read from a Vendor's process: no file tells of it, and each read starts the process. So it is read again
+          // only while a Subagent of it runs, and when a window asks.
+          if (tree !== undefined) return { safetyMs: Infinity, ...(anyRunning(tree) ? { againMs: TREE_AGAIN_MS } : {}) }
+          // The process of the Session runs: a Subagent in the background writes while the Session's own transcript rests.
+          return processStartedAt === undefined ? { safetyMs: transcript.safetyMs() } : {}
+        },
+      }
+    },
+    send: (target, input, update) => emit(target, claudeHomeSubagentsPushed, { ...input, ...update }),
+  })
   return [
     defineHandler(claudeHomeSessions, async ({ projectRoot }, { event }) => {
       const root = await rootOf(projectRoot, event)
@@ -314,7 +459,9 @@ export function claudeHomeHandlers(
       const history = [...claude.history, ...codexAnswer.sessions].sort((a, b) => b.modifiedAt - a.modifiedAt || a.sessionId.localeCompare(b.sessionId))
       return { ...claude, history, ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}) }
     }),
-    defineHandler(claudeHomeLive, async ({ projectRoot }, { event }) => ({ live: await registry.live(await rootOf(projectRoot, event)) })),
+    defineHandler(claudeHomeLive, ({ projectRoot }, { event }) => liveOf(projectRoot, event)),
+    defineHandler(claudeHomeWatchLive, livePush.watch),
+    defineHandler(claudeHomeUnwatchLive, livePush.unwatch),
     defineHandler(claudeHomeClose, async ({ projectRoot }, { event }) => {
       const client = clientOf(event)
       return { closed: client ? await subscriptions.unsubscribe(client.id, projectRoot) : false }
@@ -329,26 +476,30 @@ export function claudeHomeHandlers(
     }),
     defineHandler(claudeHomeSubagents, async ({ projectRoot, sessionId }, { event }) => {
       const root = await rootOf(projectRoot, event)
-      const path = await registry.transcriptPath(root, sessionId)
-      let answer: SubagentsAnswer
-      if (path !== null) answer = { found: true, ...(await subagents.session(path)) }
-      else {
-        // A Codex thread of the Project: only one the last list of its Codex Sessions named.
-        const tree = await codexSubagents.tree(rootPath(root), sessionId)
-        if (tree === null) return { found: false, signals: [], files: [] }
-        answer = { found: true, signals: [], files: [], tree }
-      }
-      // A window's own main has no limit; a link connection has (LINK_MAX_PAYLOAD).
-      return isRemoteCall(event) ? fitSubagentsAnswer(answer, SUBAGENTS_LINK_BYTES) : answer
+      return subagentsOf(root, sessionId, await registry.transcriptPath(root, sessionId), isRemoteCall(event))
     }),
+    defineHandler(claudeHomeWatchSubagents, subagentsPush.watch),
+    defineHandler(claudeHomeUnwatchSubagents, subagentsPush.unwatch),
     defineHandler(claudeHomeHiddenSubagents, ({ projectId }) => hidden.list(projectId)),
     defineHandler(claudeHomeHideSubagents, ({ projectId, sessionId, ids }) => hidden.hide(projectId, sessionId, ids)),
     defineHandler(claudeHomeShowSubagents, ({ projectId, sessionId }) => hidden.show(projectId, sessionId)),
-    defineHandler(claudeHomeSubagentTranscript, async ({ projectRoot, sessionId, agentId, cursor, maxBytes, back }, { event }) => {
-      const session = await registry.transcriptPath(await rootOf(projectRoot, event), sessionId)
-      const path = session === null ? null : await subagentTranscriptPath(session, agentId)
-      if (path === null) return notFound
-      return readTranscript(path, { cursor, maxBytes, back }, (entries) => entries.map(timedEvent))
+    defineHandler(claudeHomeSubagentTranscript, async ({ projectRoot, sessionId, agentId, cursor, maxBytes, back, known, read }, { event }) => {
+      const name = read === undefined ? undefined : readName(event, read)
+      const canceled = new AbortController()
+      if (name !== undefined) reads.set(name, canceled)
+      try {
+        const session = await registry.transcriptPath(await rootOf(projectRoot, event), sessionId)
+        const path = session === null ? null : await subagentTranscriptPath(session, agentId)
+        if (path === null) return notFound
+        return await readTranscript(path, { cursor, maxBytes, back, known, signal: canceled.signal }, (entries) => entries.map(timedEvent))
+      } finally {
+        if (name !== undefined && reads.get(name) === canceled) reads.delete(name)
+      }
+    }),
+    defineHandler(claudeHomeCancelTranscript, ({ read }, { event }) => {
+      const canceled = reads.get(readName(event, read))
+      canceled?.abort(new Error('the read was canceled'))
+      return { canceled: canceled !== undefined }
     }),
     defineHandler(claudeHomeSearch, async ({ projectRoot, query }, { event }) => finder.search(await rootOf(projectRoot, event), query)),
     defineHandler(claudeHomeTranscriptFind, async ({ projectRoot, sessionId, agentId, query, before, from }, { event }) => {
@@ -362,6 +513,7 @@ export function claudeHomeHandlers(
 }
 
 const appRegistry = new ClaudeHomeRegistry({ home: claudeHome() })
+followTranscripts(appPush)
 const appCodex = appCodexSessions((root) => appRegistry.roots({ path: root, local: true }))
 
 // The Subagent files are read in the worker thread of the transcript index (worfy-perf ticket 04).

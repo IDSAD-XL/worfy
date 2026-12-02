@@ -26,6 +26,10 @@ let changed: ((payload: unknown) => void) | undefined
 const asked: string[] = []
 /** While set, `claudeHome.sessions` answers wait here until the test resolves them. */
 let held: { resolve: () => void }[] | undefined
+/** Whether main pushes the live Sessions: false is an older Linked machine, asked by `claudeHome.live`. */
+let pushes: boolean
+let version: number
+let pushed: ((payload: unknown) => void) | undefined
 /** The same for `claudeHome.live`. */
 let heldLive: { resolve: () => void }[] | undefined
 
@@ -40,6 +44,9 @@ beforeEach(() => {
   changed = undefined
   held = undefined
   heldLive = undefined
+  pushes = true
+  version = 0
+  pushed = undefined
   const bridge = {
     invoke: (channel: string) => {
       asked.push(channel)
@@ -50,6 +57,7 @@ beforeEach(() => {
         const queue = held
         return new Promise((resolve) => queue.push({ resolve: () => resolve({ ok: true, value }) }))
       }
+      if (channel === 'claudeHome.watchLive') return Promise.resolve(pushes ? { ok: true, value: liveUpdate() } : { ok: false, error: `${channel}: not open to Linked machines` })
       if (channel === 'claudeHome.live') {
         const value = { live: liveNow }
         if (heldLive === undefined) return Promise.resolve({ ok: true, value })
@@ -60,6 +68,7 @@ beforeEach(() => {
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
       if (channel === 'claudeHome.changed') changed = handler
+      if (channel === 'claudeHome.livePushed') pushed = handler
       return 1
     },
     off: () => undefined,
@@ -72,15 +81,23 @@ afterEach(() => {
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
+const liveUpdate = () => ({ version: (version += 1), result: { ok: true, value: { live: liveNow } } })
 const historyReads = () => asked.filter((channel) => channel === 'claudeHome.sessions').length
 
 async function mount() {
-  const { useClaudeHome, refreshClaudeHome, LIVE_POLL_MS } = await import('../../src/renderer/claude-home/useClaudeHome')
+  const { useClaudeHome, refreshClaudeHome, TITLE_READ_MS } = await import('../../src/renderer/claude-home/useClaudeHome')
+  const { UNPUSHED_MS } = await import('../../src/renderer/push')
   const hook = renderHook(() => useClaudeHome(ROOT))
   await vi.waitFor(() => expect(hook.result.current.live).toEqual(liveNow))
-  const poll = async () => act(async () => await vi.advanceTimersByTimeAsync(LIVE_POLL_MS))
+  /** The reading of titles that waits and, on a Machine that does not push, the next ask of the live Sessions. */
+  const poll = async () => act(async () => await vi.advanceTimersByTimeAsync(pushes ? TITLE_READ_MS : UNPUSHED_MS))
   const transcriptChanged = async () => act(async () => changed?.({ projectRoot: ROOT, sessions: false, transcripts: [S] }))
-  const registryChanged = async () => act(async () => changed?.({ projectRoot: ROOT, sessions: true, transcripts: [] }))
+  /** Main tells of the registry's change, and sends the live Sessions as they are now. */
+  const registryChanged = async () =>
+    act(async () => {
+      changed?.({ projectRoot: ROOT, sessions: true, transcripts: [] })
+      if (pushes) pushed?.({ projectRoot: ROOT, ...liveUpdate() })
+    })
   const refresh = async () => act(async () => refreshClaudeHome(ROOT))
   return { hook, poll, transcriptChanged, registryChanged, refresh }
 }
@@ -89,14 +106,14 @@ async function mount() {
 const settle = async () => act(async () => await Promise.resolve())
 
 describe('useClaudeHome: titles of live Sessions', () => {
-  it('reads the history again after the transcript of an untitled live Session changes, once per poll', async () => {
+  it('reads the history again after the transcript of an untitled live Session changes, once for the changes of TITLE_READ_MS', async () => {
     const { hook, poll, transcriptChanged } = await mount()
-    // The first read already had the live Session: polls do not read the history for it again.
+    // The first read already had the live Session: time does not read the history for it again.
     await poll()
     await poll()
     expect(historyReads()).toBe(1)
 
-    // The first prompt creates the transcript; two changes before the next poll give one read.
+    // The first prompt creates the transcript; two changes together give one read.
     history = titled('First prompt')
     await transcriptChanged()
     await transcriptChanged()
@@ -130,7 +147,7 @@ describe('useClaudeHome: which transcript changes read the history', () => {
   const T = 'dddddddd-0000-4000-8000-000000000004'
   const transcriptOf = async (sessionId: string) => act(async () => changed?.({ projectRoot: ROOT, sessions: false, transcripts: [sessionId] }))
 
-  it('a transcript change is answered by one poll, not by every poll after it', async () => {
+  it('a transcript change is answered by one read, not by one after another', async () => {
     const { poll, transcriptChanged } = await mount()
     history = titled(undefined)
     await transcriptChanged()
@@ -141,8 +158,8 @@ describe('useClaudeHome: which transcript changes read the history', () => {
     expect(historyReads()).toBe(2)
   })
 
-  it('does not read the history for a changed transcript of a Session that is not live at the poll', async () => {
-    // T is in the history without a title and is not live; S keeps the poll going.
+  it('does not read the history for a changed transcript of a Session that is not live by then', async () => {
+    // T is in the history without a title and is not live; S is.
     history = [...titled(undefined), { sessionId: T, size: 10, modifiedAt: 1, live: false }]
     const { poll } = await mount()
     await transcriptOf(T)
@@ -167,15 +184,16 @@ describe('useClaudeHome: which transcript changes read the history', () => {
   it('does not keep a transcript change that came while the registry named the Session', async () => {
     liveNow = [{ ...live[0]!, name: 'named in the registry' }]
     history = titled(undefined)
-    const { hook, poll, transcriptChanged } = await mount()
+    const { hook, poll, transcriptChanged, registryChanged } = await mount()
     await transcriptChanged()
-    // The registry drops the name before the next poll; the change came while it was named.
+    // The registry drops the name soon after; the change came while it was named.
     liveNow = live
-    await poll()
+    await registryChanged()
     await vi.waitFor(() => expect(hook.result.current.live).toEqual(live))
+    await poll()
     await settle()
     expect(historyReads()).toBe(1)
-    // A change after that is kept and read on the next poll.
+    // A change after that is kept and read.
     await transcriptChanged()
     await poll()
     await vi.waitFor(() => expect(historyReads()).toBe(2))
@@ -206,10 +224,13 @@ describe('useClaudeHome: one history read per new Session', () => {
 
   it('does not read the history again for a Session the last history read already had', async () => {
     liveNow = []
-    const { hook, poll, refresh } = await mount()
+    const { hook, poll, refresh, registryChanged } = await mount()
     // The Session shows up through a full read (here the history popover's refresh) first.
     liveNow = live
     await refresh()
+    await vi.waitFor(() => expect(historyReads()).toBe(2))
+    await settle()
+    await registryChanged()
     await vi.waitFor(() => expect(hook.result.current.live).toEqual(live))
     expect(historyReads()).toBe(2)
     await poll()
@@ -219,7 +240,7 @@ describe('useClaudeHome: one history read per new Session', () => {
 
   it('still gets the title when the first prompt lands before the answer that lists the Session as live', async () => {
     liveNow = []
-    const { hook, poll, transcriptChanged, refresh } = await mount()
+    const { hook, poll, transcriptChanged, refresh, registryChanged } = await mount()
     const answers: { resolve: () => void }[] = []
     held = answers
     liveNow = live
@@ -234,10 +255,11 @@ describe('useClaudeHome: one history read per new Session', () => {
     await act(async () => {
       for (const answer of answers) answer.resolve()
     })
+    expect(historyReads()).toBe(0)
+    await registryChanged()
     await vi.waitFor(() => expect(hook.result.current.live).toEqual(live))
-    expect(hook.result.current.history).toEqual([])
-    await poll()
     await vi.waitFor(() => expect(hook.result.current.history).toEqual(titled('First prompt')))
+    await poll()
     expect(historyReads()).toBe(1)
   })
 })
@@ -274,7 +296,20 @@ describe('useClaudeHome: answers out of order', () => {
     expect(hook.result.current.live).toEqual([])
   })
 
-  it('does not let an older claudeHome.live answer bring back a Session a newer full read dropped', async () => {
+  it('a list of live Sessions read with the history does not replace the one main pushed', async () => {
+    const { hook, refresh } = await mount()
+    // Main sends every change of it; what the history read had may be older or newer, and the push says which.
+    liveNow = []
+    await refresh()
+    await vi.waitFor(() => expect(historyReads()).toBe(2))
+    await settle()
+    expect(hook.result.current.live).toEqual(live)
+    await act(async () => pushed?.({ projectRoot: ROOT, ...liveUpdate() }))
+    expect(hook.result.current.live).toEqual([])
+  })
+
+  it('a Machine that does not push: an older claudeHome.live answer does not bring back a Session a newer full read dropped', async () => {
+    pushes = false
     const { hook, refresh, registryChanged } = await mount()
     const answers: { resolve: () => void }[] = []
     heldLive = answers
@@ -288,6 +323,56 @@ describe('useClaudeHome: answers out of order', () => {
     await settle()
     await settle()
     expect(hook.result.current.live).toEqual([])
+  })
+})
+
+describe('useClaudeHome: the subscription to the live Sessions (worfy-perf ticket 05)', () => {
+  const times = (channel: string) => asked.filter((each) => each === channel).length
+
+  it('is one for every user of the Project, runs no timer, and is closed with the last of them', async () => {
+    const { hook } = await mount()
+    const { useClaudeHome } = await import('../../src/renderer/claude-home/useClaudeHome')
+    const second = renderHook(() => useClaudeHome(ROOT))
+    await settle()
+    expect(times('claudeHome.watchLive')).toBe(1)
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => await vi.advanceTimersByTimeAsync(60_000))
+    expect([times('claudeHome.watchLive'), times('claudeHome.live'), times('claudeHome.sessions')]).toEqual([1, 0, 1])
+
+    hook.unmount()
+    expect(times('claudeHome.unwatchLive')).toBe(0)
+    second.unmount()
+    expect(times('claudeHome.unwatchLive')).toBe(1)
+    // What main had on its way is not kept.
+    await act(async () => pushed?.({ projectRoot: ROOT, ...liveUpdate() }))
+    expect(historyReads()).toBe(1)
+  })
+
+  it('a change of the registry asks for nothing while main pushes; a Machine that does not push is asked, and every UNPUSHED_MS while it has live Sessions', async () => {
+    const { registryChanged, poll, hook } = await mount()
+    await registryChanged()
+    expect(times('claudeHome.live')).toBe(0)
+    hook.unmount()
+
+    vi.resetModules()
+    pushes = false
+    asked.length = 0
+    const older = await mount()
+    await settle()
+    expect([times('claudeHome.watchLive'), times('claudeHome.live')]).toEqual([1, 1])
+    await older.registryChanged()
+    expect(times('claudeHome.live')).toBe(2)
+    await older.poll()
+    expect(times('claudeHome.live')).toBe(3)
+    liveNow = []
+    await older.poll()
+    await vi.waitFor(() => expect(older.hook.result.current.live).toEqual([]))
+    const reads = times('claudeHome.live')
+    await older.poll()
+    await poll()
+    expect(times('claudeHome.live')).toBe(reads)
+    older.hook.unmount()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

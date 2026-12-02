@@ -4,7 +4,8 @@
 // the subscriptions of `claudeHome.sessions`, `workflow.open` and `pipeline.get` by client and root,
 // and those of `docs.open` by client and Project id (worfy-windows ticket 69), so the close of one
 // window ended the subscription of every window of A: the other window got no `claudeHome.changed`,
-// `workflow.changed`, `pipeline.changed` or `docs.changed` any more.
+// `workflow.changed`, `pipeline.changed` or `docs.changed` any more. So are the subscriptions of the push scheduler
+// (src/main/push/scheduler.ts), by client and input.
 //
 // End to end over a real link connection (test/contract/link-bench.ts): the windows call
 // `linked.invoke` on A's main (src/main/ipc/linked.ts), A's RemoteCalls passes the call to B, B's
@@ -99,6 +100,8 @@ const { registerIpc } = await import('../../src/main/ipc/index')
 const { pipelineHandlers } = await import('../../src/main/ipc/pipeline')
 const { workflowHandlers } = await import('../../src/main/ipc/workflow')
 const { RemoteCalls } = await import('../../src/main/link/remote-calls')
+const { appPush } = await import('../../src/main/push/scheduler')
+const { LIVE_TOPIC } = await import('../../src/main/push/transcripts')
 
 /** B's Project. */
 const PROJECT = join(env.scratch, 'project')
@@ -110,6 +113,8 @@ const projects = () => [{ path: PROJECT }]
 
 /** The Claude home watchers B opened, each with its change callback, open until closed. */
 const homeWatchers: { onChange: (change: { sessions: boolean; transcripts: string[] }) => void; open: boolean }[] = []
+/** The live Sessions of B's Project. */
+const live = { sessions: [] as { pid: number; sessionId: string; cwd: string; status: 'idle' | 'busy' }[] }
 const registry = {
   watch: async (_root: unknown, onChange: (change: { sessions: boolean; transcripts: string[] }) => void) => {
     const watcher = { onChange, open: true }
@@ -122,7 +127,9 @@ const registry = {
     }
   },
   sessions: async () => ({ live: [], history: [] }),
-  live: async () => [],
+  transcriptPath: async () => null,
+  worktrees: async () => [],
+  live: async () => live.sessions,
 } as unknown as ClaudeHomeRegistry
 const claudeHomeSubscriptions = new ClaudeHomeSubscriptions(registry, new Set())
 
@@ -246,6 +253,7 @@ beforeEach(async () => {
   app.calls = new RemoteCalls(a.service, { warn: () => undefined })
   await a.service.connect(bId)
   homeWatchers.length = 0
+  live.sessions = []
   first = new Window(1)
   second = new Window(2)
   screens.windows = [first, second].map((window) => ({ isDestroyed: () => false, webContents: window }))
@@ -345,6 +353,52 @@ describe('two windows of A on one Project of B', () => {
     expect(await windowCall(second, 'docs.close', { projectId: project.id })).toEqual({ ok: true, value: { closed: true } })
     await settle()
     expect(subscribed()).toBe(0)
+  })
+
+  it('a push: one window closes or goes, the other still gets it; the last to leave ends it on B', async () => {
+    const before = appPush.size
+    const input = { projectRoot: PROJECT }
+    const fire = (sessionId: string) => () => {
+      // This process runs: the check of the live Sessions' processes finds nothing gone.
+      live.sessions = [{ pid: process.pid, sessionId, cwd: PROJECT, status: 'idle' }]
+      appPush.touch(LIVE_TOPIC)
+    }
+    const opened = { ok: true, value: { version: expect.any(Number), result: { ok: true, value: { live: [] } } } }
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toEqual(opened)
+    expect(await windowCall(second, 'claudeHome.watchLive', input)).toEqual(opened)
+    expect(appPush.size).toBe(before + 1)
+    await bothHear('claudeHome.livePushed', fire('one'), 1)
+    expect(first.heard('claudeHome.livePushed').at(-1)).toMatchObject({ projectRoot: PROJECT, result: { ok: true, value: { live: [{ sessionId: 'one' }] } } })
+
+    expect(await windowCall(first, 'claudeHome.unwatchLive', input)).toEqual({ ok: true, value: { closed: true } })
+    await settle()
+    expect(appPush.size).toBe(before + 1)
+    await bothHear('claudeHome.livePushed', fire('two'), 2)
+
+    // The first one again, with what there is now; then both go without a close.
+    expect(await windowCall(first, 'claudeHome.watchLive', input)).toMatchObject({ ok: true, value: { result: { value: { live: [{ sessionId: 'two' }] } } } })
+    first.emit('destroyed')
+    await settle()
+    expect(appPush.size).toBe(before + 1)
+    await bothHear('claudeHome.livePushed', fire('three'), 3)
+    second.emit('did-navigate')
+    await until(() => appPush.size === before)
+    expect(appPush.size).toBe(before)
+  })
+
+  it('a push with several fields: each Session is a subscription of its own', async () => {
+    const before = appPush.size
+    const one = { projectRoot: PROJECT, sessionId: 's-one' }
+    const two = { projectRoot: PROJECT, sessionId: 's-two' }
+    expect(await windowCall(first, 'claudeHome.watchSubagents', one)).toMatchObject({ ok: true, value: { result: { ok: true, value: { found: false } } } })
+    expect(await windowCall(second, 'claudeHome.watchSubagents', two)).toMatchObject({ ok: true })
+    expect(appPush.size).toBe(before + 2)
+    expect(await windowCall(first, 'claudeHome.unwatchSubagents', one)).toEqual({ ok: true, value: { closed: true } })
+    await settle()
+    expect(appPush.size).toBe(before + 1)
+    second.emit('destroyed')
+    await until(() => appPush.size === before)
+    expect(appPush.size).toBe(before)
   })
 
   it('workflow: windows that spell the root apart (`P` and `P/`) share one subscription on B; the last close ends it', async () => {

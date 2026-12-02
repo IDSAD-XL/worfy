@@ -127,8 +127,10 @@ async function resize(app: ElectronApplication, window: Page, size: { width: num
 
 async function failLiveSessions(app: ElectronApplication): Promise<void> {
   await app.evaluate(({ ipcMain }, error) => {
-    ipcMain.removeHandler('worfy:claudeHome.live')
-    ipcMain.handle('worfy:claudeHome.live', () => ({ ok: false, error: `claudeHome.live: ${error}` }))
+    for (const channel of ['worfy:claudeHome.watchLive', 'worfy:claudeHome.live']) {
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, () => ({ ok: false, error: `claudeHome.live: ${error}` }))
+    }
   }, LIVE_FAILURE)
 }
 
@@ -194,12 +196,14 @@ test('an error toast that stays covers no control: focus mode on a Ticket, the C
   })
   try {
     const { app, window } = launched
+    // A window that subscribed before this is sent the live Sessions: it starts again.
     await failLiveSessions(app)
+    await window.reload()
     const card = window.locator(`.react-flow__node [data-testid="ticket-node"][data-epic="${EPIC}"][data-ticket="7"]`)
     await canvasReady(launched, { size: SIZES[0] })
     await expect(window.getByTestId('sidebar-sessions-live')).toHaveText('1 live')
 
-    // The poll of the live Sessions fails: one error toast, and it stays.
+    // The subscription to the live Sessions fails: one error toast, and it stays.
     const toast = window.getByTestId('toasts').getByRole('alert').locator('.w-toast')
     await expect(toast).toHaveText(`Live Sessions not read: claudeHome.live: ${LIVE_FAILURE}`, { timeout: ms(10_000) })
     await expect(toast).toHaveAttribute('data-kind', 'error')

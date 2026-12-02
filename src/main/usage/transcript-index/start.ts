@@ -1,5 +1,6 @@
 // What the worker thread of the transcript index is started with, and the index it makes of it (worker.ts); the app's
 // main process makes the same one in its own thread when the worker cannot start (app-index.ts).
+import { SessionChanges, type TranscriptChange } from './changes'
 import { TranscriptIndex } from './index'
 import type { IndexAnswers } from './protocol'
 import { SavedIndex } from './store'
@@ -13,8 +14,12 @@ export interface IndexStart {
   folder: string | null
 }
 
-/** The index of `start`: it hears of the changes in the Claude home by its recursive watch, and keeps itself on disk. */
-export function startIndex(start: IndexStart): IndexAnswers {
-  if (start.folder === null) return new TranscriptIndex({ home: start.home, watch: watchRecursive })
-  return new SavedIndex({ home: start.home, folder: start.folder, watch: watchRecursive })
+/**
+ * The index of `start`: it hears of the changes in the Claude home by its recursive watch, tells `told` the Sessions
+ * they are of, and keeps itself on disk.
+ */
+export function startIndex(start: IndexStart, told: (change: TranscriptChange) => void): IndexAnswers {
+  const watch = new SessionChanges(start.home, told).over(watchRecursive)
+  if (start.folder === null) return new TranscriptIndex({ home: start.home, watch })
+  return new SavedIndex({ home: start.home, folder: start.folder, watch })
 }

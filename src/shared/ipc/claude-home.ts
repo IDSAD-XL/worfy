@@ -6,6 +6,7 @@
 import { z } from 'zod'
 import { agentEvent } from '../agent/events'
 import { absolutePathSchema } from '../paths'
+import { pushClosedSchema, pushFields } from '../push'
 import { findNeedle, MIN_TRANSCRIPT_FIND } from '../transcript/find'
 import { subagentFileSchema, subagentSignalSchema, type SubagentInfo } from '../transcript/subagents'
 import { eventChannel, invokeChannel } from './channels'
@@ -117,6 +118,15 @@ export const claudeHomeSessions = invokeChannel(
  */
 export const claudeHomeLive = invokeChannel('claudeHome.live', z.object({ projectRoot: absolutePath }), z.object({ live: z.array(liveSessionSchema) }), 'project', 'read')
 
+/**
+ * Subscribes the calling window to the answers of `claudeHome.live` (src/main/push/scheduler.ts): answers the one there
+ * is now; each change comes as `claudeHome.livePushed`, until `claudeHome.unwatchLive` with the same input or the window
+ * is gone. The input names the subscription: a window has one of each.
+ */
+export const claudeHomeWatchLive = invokeChannel('claudeHome.watchLive', claudeHomeLive.input, z.object(pushFields(claudeHomeLive.output)), 'project', 'read')
+export const claudeHomeUnwatchLive = invokeChannel('claudeHome.unwatchLive', claudeHomeLive.input, pushClosedSchema, 'project', 'read')
+export const claudeHomeLivePushed = eventChannel('claudeHome.livePushed', claudeHomeLive.input.extend(pushFields(claudeHomeLive.output)), 'project', 'read')
+
 /** Stops `claudeHome.changed` for this Project in the calling window. `closed` is false if it was not subscribed. */
 export const claudeHomeClose = invokeChannel('claudeHome.close', z.object({ projectRoot: absolutePath }), z.object({ closed: z.boolean() }), 'project', 'read')
 
@@ -170,6 +180,12 @@ export const claudeHomeTranscript = invokeChannel(
   'project',
   'read',
 )
+
+/** Where a file ends, and which file it is (`fileId`, as in a cursor). */
+export const transcriptEndSchema = z.object({ size: z.number().int().nonnegative(), fileId: z.string().nullable() })
+export type TranscriptEnd = z.infer<typeof transcriptEndSchema>
+
+const readNameSchema = z.string().min(1).max(64)
 
 const shortText = z.string().max(500).nullable()
 
@@ -278,11 +294,25 @@ export const claudeHomeShowSubagents = invokeChannel(
  */
 export const claudeHomeSubagentTranscript = invokeChannel(
   'claudeHome.subagentTranscript',
-  claudeHomeTranscript.input.extend({ agentId: agentIdSchema }),
-  claudeHomeTranscript.output,
+  claudeHomeTranscript.input.extend({
+    agentId: agentIdSchema,
+    /** Where the file ended at the caller's last read of its end (`back`): one that still ends there is not read. An older machine reads it. */
+    known: transcriptEndSchema.optional(),
+    /** Names the read for `claudeHome.cancelTranscript`: a string of the caller's own. */
+    read: readNameSchema.optional(),
+  }),
+  claudeHomeTranscript.output.extend({
+    /** Of a read of the end (`back` without `before`): where the file ends. */
+    end: transcriptEndSchema.optional(),
+    /** The file still ends where `known` says: no events. */
+    unchanged: z.boolean().optional(),
+  }),
   'project',
   'read',
 )
+
+/** Stops the read of the calling window named `read`, if it is under way: it fails, and reads and parses no more of the file. */
+export const claudeHomeCancelTranscript = invokeChannel('claudeHome.cancelTranscript', z.object({ read: readNameSchema }), z.object({ canceled: z.boolean() }), 'project', 'read')
 
 /** Bounds of `claudeHome.search`: query length, snippet length, Sessions per answer. */
 export const TRANSCRIPT_SEARCH = { minQuery: 3, maxQuery: 200, snippet: 120, hits: 20 } as const
@@ -375,14 +405,26 @@ export const claudeHomeChanged = eventChannel(
   'read',
 )
 
+/** Subscribes the calling window to the answers of `claudeHome.subagents` for one Session, as `claudeHome.watchLive` does. */
+export const claudeHomeWatchSubagents = invokeChannel('claudeHome.watchSubagents', claudeHomeSubagents.input, z.object(pushFields(claudeHomeSubagents.output)), 'project', 'read')
+export const claudeHomeUnwatchSubagents = invokeChannel('claudeHome.unwatchSubagents', claudeHomeSubagents.input, pushClosedSchema, 'project', 'read')
+export const claudeHomeSubagentsPushed = eventChannel('claudeHome.subagentsPushed', claudeHomeSubagents.input.extend(pushFields(claudeHomeSubagents.output)), 'project', 'read')
+
 declare module './channels' {
   interface IpcContract {
     'claudeHome.sessions': typeof claudeHomeSessions
     'claudeHome.live': typeof claudeHomeLive
+    'claudeHome.watchLive': typeof claudeHomeWatchLive
+    'claudeHome.unwatchLive': typeof claudeHomeUnwatchLive
+    'claudeHome.livePushed': typeof claudeHomeLivePushed
     'claudeHome.close': typeof claudeHomeClose
     'claudeHome.transcript': typeof claudeHomeTranscript
     'claudeHome.subagents': typeof claudeHomeSubagents
+    'claudeHome.watchSubagents': typeof claudeHomeWatchSubagents
+    'claudeHome.unwatchSubagents': typeof claudeHomeUnwatchSubagents
+    'claudeHome.subagentsPushed': typeof claudeHomeSubagentsPushed
     'claudeHome.subagentTranscript': typeof claudeHomeSubagentTranscript
+    'claudeHome.cancelTranscript': typeof claudeHomeCancelTranscript
     'claudeHome.hiddenSubagents': typeof claudeHomeHiddenSubagents
     'claudeHome.hideSubagents': typeof claudeHomeHideSubagents
     'claudeHome.showSubagents': typeof claudeHomeShowSubagents

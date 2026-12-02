@@ -162,6 +162,16 @@ export interface WindowChunk {
   reset: boolean
   /** Bytes this call read from the file. */
   bytesRead: number
+  /** Where the file ends; null for a file that is missing. */
+  end: FileEnd | null
+  /** True when the file still ends at `known`: nothing of it was read. */
+  unchanged: boolean
+}
+
+/** Where a file ends, and which file it is. */
+export interface FileEnd {
+  size: number
+  fileId: string | null
 }
 
 export interface WindowOptions {
@@ -169,6 +179,10 @@ export interface WindowOptions {
   windowBytes: number
   /** The window ends here (a line start an earlier window began at); at the end of the file without it. */
   before?: TailCursor
+  /** A file that still ends here is not read. */
+  known?: FileEnd
+  /** Aborted: the read fails, and reads no more. */
+  signal?: AbortSignal
 }
 
 /**
@@ -181,16 +195,20 @@ export interface WindowOptions {
  */
 export async function readLinesBefore(file: string, options: WindowOptions): Promise<WindowChunk> {
   const windowBytes = Math.max(1, options.windowBytes)
-  const { before } = options
+  const { before, known, signal } = options
+  signal?.throwIfAborted()
   let handle: FileHandle
   try {
     handle = await open(file, 'r')
   } catch (error) {
-    if (isMissing(error)) return { lines: [], offsets: [], start: 0, cursor: { offset: 0, fileId: null }, reset: before !== undefined && before.offset > 0, bytesRead: 0 }
+    if (isMissing(error)) return { lines: [], offsets: [], start: 0, cursor: { offset: 0, fileId: null }, reset: before !== undefined && before.offset > 0, bytesRead: 0, end: null, unchanged: false }
     throw error
   }
   try {
     const { fileId, size } = await fileFacts(handle)
+    signal?.throwIfAborted()
+    const fileEnd: FileEnd = { size, fileId }
+    if (known !== undefined && known.size === size && known.fileId === fileId) return { lines: [], offsets: [], start: 0, cursor: { offset: 0, fileId }, reset: false, bytesRead: 0, end: fileEnd, unchanged: true }
     const end = before?.offset ?? size
     let bytesRead = 0
     if (before !== undefined && end > 0) {
@@ -202,7 +220,7 @@ export async function readLinesBefore(file: string, options: WindowOptions): Pro
         bytesRead += last.length
         rewritten = last[0] !== NEWLINE
       }
-      if (replaced || truncated || rewritten) return { lines: [], offsets: [], start: 0, cursor: { offset: 0, fileId }, reset: true, bytesRead }
+      if (replaced || truncated || rewritten) return { lines: [], offsets: [], start: 0, cursor: { offset: 0, fileId }, reset: true, bytesRead, end: fileEnd, unchanged: false }
     }
 
     let length = Math.min(windowBytes, end)
@@ -211,6 +229,7 @@ export async function readLinesBefore(file: string, options: WindowOptions): Pro
       // One byte before the window too: a line end there means the window begins with a whole line.
       const from = low > 0 ? low - 1 : 0
       const bytes = await readAt(handle, from, end - from)
+      signal?.throwIfAborted()
       bytesRead += bytes.length
       const stop = bytes.lastIndexOf(NEWLINE) + 1
       const first = low > 0 ? bytes.indexOf(NEWLINE) + 1 : 0
@@ -220,9 +239,9 @@ export async function readLinesBefore(file: string, options: WindowOptions): Pro
           length = Math.min(end, length * 2)
           continue
         }
-        return { lines: [], offsets: [], start: 0, cursor: { offset: 0, fileId }, reset: false, bytesRead }
+        return { lines: [], offsets: [], start: 0, cursor: { offset: 0, fileId }, reset: false, bytesRead, end: fileEnd, unchanged: false }
       }
-      return { ...splitLinesAt(bytes.subarray(first, stop), from + first), start: from + first, cursor: { offset: from + stop, fileId }, reset: false, bytesRead }
+      return { ...splitLinesAt(bytes.subarray(first, stop), from + first), start: from + first, cursor: { offset: from + stop, fileId }, reset: false, bytesRead, end: fileEnd, unchanged: false }
     }
   } finally {
     await handle.close()

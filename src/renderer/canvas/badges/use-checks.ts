@@ -1,8 +1,9 @@
 // The renderer's copy of each Project's checks (`checks.get`, src/shared/ipc/checks.ts), shared by
 // every checks badge (ChecksBadges.tsx): the first badge of a Project starts asking, the last one
-// to leave stops. The renderer asks on start, when the Ticket branches in work change, when the
-// window gets focus, and every POLL_MS while the window has focus; main runs `gh` at most once a
-// minute whatever the rate (src/main/github/prs.ts) and reads the gate's files every time.
+// to leave stops. The renderer asks on start and when the Ticket branches in work change, and while the
+// window has the focus it is subscribed (`checks.watch`, ../../push.ts): main sends what changed by the
+// events of the Gate and of the transcripts, and reads the rest on the safety tick; it runs `gh` at most
+// once a minute whatever the rate (src/main/github/prs.ts).
 //
 // A Project over several repositories (ADR-0045, `checks.repos`) is asked one repository at a
 // time: a Ticket's badges come from the snapshot of the repository its `Repo:` line names, and a
@@ -23,13 +24,18 @@ import {
   type ProjectRepos,
   type ProjectRepoView,
 } from '../../../shared/ipc/checks'
+import type { InvokeInput } from '../../../shared/ipc/channels'
 import { parseTicketBranch } from '../../../shared/workflow/ticket-ref'
 import type { Ticket } from '../../../shared/workflow/types'
 import { invoke } from '../../ipc'
+import { pushedChannel } from '../../push'
 import { useWorkflow } from '../../workflow/useWorkflow'
 
-/** How often the checks are asked again while the window has focus. */
-export const POLL_MS = 10_000
+/**
+ * How often the window is looked at for the focus it lost with no event of its own (into a frame inside it, and from there
+ * out of the window): one timer for all the checks, which asks main for nothing.
+ */
+export const FOCUS_CHECK_MS = 10_000
 
 interface ChecksStore {
   /** By Project and folder asked (`keyOf`): the Project root, or one of its repositories. */
@@ -78,18 +84,39 @@ interface Poller {
   /** The folder asked: the Project root or one of its repositories. */
   folder: string
   users: number
-  timer: ReturnType<typeof setInterval>
+  /** What it is subscribed with while the window has the focus. */
+  open: ChecksInput | null
+  /** Whether it was asked once since it was acquired or its branches changed. */
+  asked: boolean
   inFlight: boolean
   /** Asked again while a read was in flight: read once more when it ends. */
   again: boolean
-  onFocus: () => void
 }
+
+type ChecksInput = InvokeInput<'checks.get'>
 
 /** By `keyOf`. */
 const pollers = new Map<string, Poller>()
 /** Ticket branches in work, by `keyOf`, as the badges last computed them. */
 const branchesByKey = new Map<string, readonly string[]>()
 
+const inputOf = (key: string, { project, folder }: Poller): ChecksInput => ({ root: folder, branches: [...(branchesByKey.get(key) ?? [])], project })
+
+const pushed = pushedChannel(
+  { watch: 'checks.watch', unwatch: 'checks.unwatch', pushed: 'checks.pushed', ask: 'checks.get' },
+  ({ root, branches, project }) => JSON.stringify([root, branches, project]),
+  ({ root, project }, result, changed) => show(keyOf(project ?? root, root), root, project, result, changed),
+  // Each ask starts git on that Machine, so as seldom as before they were pushed: every 10 s.
+  { pollEvery: 2 },
+)
+
+function show(key: string, folder: string, project: string | undefined, result: { ok: true; value: ChecksSnapshot } | { ok: false; error: string }, changed: boolean): void {
+  if (!pollers.has(key)) return
+  if (!result.ok) console.error(`checks.get ${folder} of ${project} failed:`, result.error)
+  else if (changed) useChecksStore.setState(({ byRoot }) => ({ byRoot: { ...byRoot, [key]: result.value } }))
+}
+
+/** Asks once for a poller that is not subscribed: the window has no focus. */
 async function fetchChecks(key: string): Promise<void> {
   const poller = pollers.get(key)
   if (!poller) return
@@ -101,17 +128,66 @@ async function fetchChecks(key: string): Promise<void> {
   poller.again = false
   const { project, folder } = poller
   try {
-    const result = await invoke('checks.get', { root: folder, branches: [...(branchesByKey.get(key) ?? [])], project })
-    if (!pollers.has(key)) return
-    if (result.ok) useChecksStore.setState(({ byRoot }) => ({ byRoot: { ...byRoot, [key]: result.value } }))
-    else console.error(`checks.get ${folder} of ${project} failed:`, result.error)
+    const result = await invoke('checks.get', inputOf(key, poller))
+    // Subscribed meanwhile: its answer is newer.
+    if (pollers.get(key) === poller && poller.open === null) show(key, folder, project, result, true)
   } finally {
     poller.inFlight = false
   }
-  if (poller.again && pollers.get(key) === poller) await fetchChecks(key)
+  if (poller.again && pollers.get(key) === poller && poller.open === null) await fetchChecks(key)
 }
 
 const focused = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus()
+
+/** Subscribes while the window has the focus, with the branches as they are now; without it, asks once for what is new. True when this read the checks. */
+function sync(key: string): boolean {
+  const poller = pollers.get(key)
+  if (!poller) return false
+  const before = poller.open
+  const input = focused() ? inputOf(key, poller) : null
+  const changed = JSON.stringify(before) !== JSON.stringify(input)
+  if (changed) {
+    poller.open = input
+    // The new subscription first: nothing is lost between the two.
+    if (input !== null) pushed.open(input)
+    if (before !== null) pushed.close(before)
+  }
+  const first = !poller.asked
+  poller.asked = true
+  if (input === null && first) void fetchChecks(key)
+  return input === null ? first : changed
+}
+
+function syncAll(): void {
+  for (const key of pollers.keys()) sync(key)
+}
+
+/** The window got the focus: its checks are read now, whatever it was subscribed to. */
+function onFocus(): void {
+  for (const [key, poller] of pollers) {
+    if (sync(key)) continue
+    if (poller.open === null) void fetchChecks(key)
+    else pushed.refresh(poller.open)
+  }
+}
+
+let focusTimer: ReturnType<typeof setInterval> | undefined
+
+/** Follows the focus of the window while there is a poller. */
+function followFocus(): void {
+  if (pollers.size > 0 && focusTimer === undefined) {
+    focusTimer = setInterval(syncAll, FOCUS_CHECK_MS)
+    window.addEventListener('focus', onFocus)
+    window.addEventListener('blur', syncAll)
+    document.addEventListener('visibilitychange', syncAll)
+  } else if (pollers.size === 0 && focusTimer !== undefined) {
+    clearInterval(focusTimer)
+    focusTimer = undefined
+    window.removeEventListener('focus', onFocus)
+    window.removeEventListener('blur', syncAll)
+    document.removeEventListener('visibilitychange', syncAll)
+  }
+}
 
 function acquire(project: string, folder: string): void {
   const key = keyOf(project, folder)
@@ -120,14 +196,10 @@ function acquire(project: string, folder: string): void {
     existing.users += 1
     return
   }
-  const onFocus = () => void fetchChecks(key)
-  const timer = setInterval(() => {
-    if (focused()) void fetchChecks(key)
-  }, POLL_MS)
-  pollers.set(key, { project, folder, users: 1, timer, inFlight: false, again: false, onFocus })
-  window.addEventListener('focus', onFocus)
+  pollers.set(key, { project, folder, users: 1, open: null, asked: false, inFlight: false, again: false })
+  followFocus()
   // Let the first render of the other badges record their branches before the first ask.
-  queueMicrotask(() => void fetchChecks(key))
+  queueMicrotask(() => sync(key))
 }
 
 function release(key: string): void {
@@ -135,9 +207,9 @@ function release(key: string): void {
   if (!poller) return
   poller.users -= 1
   if (poller.users > 0) return
-  clearInterval(poller.timer)
-  window.removeEventListener('focus', poller.onFocus)
+  if (poller.open !== null) pushed.close(poller.open)
   pollers.delete(key)
+  followFocus()
   branchesByKey.delete(key)
   useChecksStore.setState(({ byRoot }) => {
     const rest = { ...byRoot }
@@ -211,8 +283,10 @@ export function useChecksOf(root: string, repos: readonly (ProjectRepoView | und
       const before = branchesByKey.get(key)
       if (before !== undefined && before.join('\n') === branches.join('\n')) continue
       branchesByKey.set(key, branches)
-      // New Tickets in work: ask now rather than at the next focused tick.
-      void fetchChecks(key)
+      // New Tickets in work: asked for now.
+      const poller = pollers.get(key)
+      if (poller !== undefined) poller.asked = false
+      sync(key)
     }
   }, [asked, root, model])
   useEffect(() => {
