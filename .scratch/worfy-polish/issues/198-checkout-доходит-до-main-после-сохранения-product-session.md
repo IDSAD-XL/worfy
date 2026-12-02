@@ -31,8 +31,8 @@ Source: решение владельца 2026-12-02, тема `claude-projects-
 ## Где в коде
 
 - `src/main/product/save-signal.ts`
-- test-ы сигнала сохранения (имена — по коду; `git grep save-signal -- test`)
-- `docs/features/` — страница Product Session, если поведение меняется
+- `test/contract/product-save-signal.test.ts`
+- `docs/features/product-session.md`
 
 ## Готово, когда
 
