@@ -128,16 +128,23 @@ describe('saving an entry', () => {
     expect(await names()).toEqual(['a.md'])
   })
 
-  it('notices a file rewritten meanwhile under the same modification time and size', async () => {
+  it.each([
+    ['in place', false],
+    ['as another file', true],
+  ])('notices a file rewritten meanwhile %s, under the same modification time and size', async (_case, another) => {
     await put({ 'a.md': A })
     // A whole second, so that utimes gives back exactly this time.
     const time = new Date('2026-11-30T10:00:00.000Z')
     await utimes(join(dir, 'a.md'), time, time)
     const old = await stamp('a.md')
+    const { ctimeMs } = await stat(join(dir, 'a.md'))
     race.beforeCommit = async () => {
-      await rm(join(dir, 'a.md'))
-      await writeFile(join(dir, 'a.md'), A.replace('Body', 'Text'))
-      await utimes(join(dir, 'a.md'), time, time)
+      // Until the change time differs: a file system may keep it in steps of some milliseconds.
+      do {
+        if (another) await rm(join(dir, 'a.md'))
+        await writeFile(join(dir, 'a.md'), A.replace('Body', 'Text'))
+        await utimes(join(dir, 'a.md'), time, time)
+      } while ((await stat(join(dir, 'a.md'))).ctimeMs === ctimeMs)
     }
     expect(await saveMemoryFile(dir, 'a.md', old, 'Mine.\n')).toEqual({ outcome: 'changed' })
     expect(await stamp('a.md')).toEqual(old)
