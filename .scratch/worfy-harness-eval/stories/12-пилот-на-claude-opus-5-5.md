@@ -38,8 +38,8 @@ Code: `scripts/eval-pilot/report.mjs:289-305` · key lines: 290, 291, 294, 296, 
 - Почему здесь: пункт 6 правила анализа `scripts/eval-pilot/tasks/FREEZE.md`; файл отчёта Ticket не называет.
 - Без него: оборванный run с ценой 0 или без исхода молча занизил бы цену или долю.
 - Требование: [Test-ы](../issues/12-пилот-на-claude-opus-5-5.md#test-ы)
-- Риски и пробелы test-ов: нынешний runner отдаёт scorer-у `timeout` и `error` с ошибкой, и scorer их не считает, а
-  правило требует считать; такой run — всегда отклонение, пока runner не изменён.
+- Риски и пробелы test-ов: этот же PR меняет runner (`scripts/eval-pilot.mjs`, `notScored`): `timeout` и `error`
+  scorer теперь считает по оставленной рабочей папке; без trace-а или без папки run остаётся отклонением.
 
 ## 3. Test Cochran–Mantel–Haenszel по задачам
 

@@ -27,9 +27,11 @@
 // (scripts/eval-pilot/usage.mjs, the probe of src/main/vendors/claude/limits.ts; EVAL_PILOT_LIMITS
 // replaces it with a JSON argument list) and reads the rate_limit_event of each run. It stops on the
 // first refusal by a limit, at 80 % of the week, or when the share is unknown; a run cut by a limit
-// is not a failure and runs again on --resume, which goes on with the plan after the reset.
+// is not a failure and runs again on --resume, which goes on with the plan after the reset. --resume
+// refuses to run the plugin from another commit than the plan names.
 //
-// A run whose model is not the pilot model is kept but not counted (the scorer gets it as an error).
+// A run whose model is not the pilot model is kept but not counted (the scorer gets it as an error). A
+// timeout or an error is scored by the working folder it left, unless it left no trace or no folder.
 // A question at the end of a turn of the regular worfy branch gets one answer, DECIDE_YOURSELF, in
 // the same Session; the question is recorded.
 //
@@ -267,6 +269,15 @@ if (options.resume) {
   // A --max-cost-usd given again can only lower the ceiling of the plan, never raise it.
   if (options.maxCost !== null && plan.maxCostUsd !== null) plan.maxCostUsd = Math.min(plan.maxCostUsd, options.maxCost)
   if (plan.billing !== billing) usage(`--resume: the plan runs on --billing ${plan.billing}; give the same`)
+  // The records name the commit of the plan, and the plugin copy is made from this checkout: a run
+  // still to do that loads the plugin needs them to be the same.
+  if (pendingRuns(records()).some((entry) => BRANCHES[entry.branch].plugin)) {
+    const here = harnessCommit()
+    const dirty = plan.harness.dirty === false && here.dirty !== false
+    if (!here.commit || here.commit !== plan.harness.commit || dirty) {
+      usage(`--resume: the plan ran the plugin at ${plan.harness.commit ?? 'an unknown commit'}, this checkout has it at ${here.commit ?? 'an unknown commit'}${dirty ? ' (with uncommitted changes, or not known to be without)' : ''}: resume from a clean checkout of the plan's commit`)
+    }
+  }
 } else {
   const names = options.tasks.length > 0 ? options.tasks : taskNames(TASKS_DIR)
   if (names.length === 0) stop(EXIT.failed, `no task in ${TASKS_DIR}: a task is a folder with task.json and score.json (worfy-harness-eval ticket 10 adds them)`)
@@ -397,6 +408,11 @@ function records() {
   return byId
 }
 
+/** The runs of the plan that have not ended, by the records so far. */
+function pendingRuns(done) {
+  return plan.runs.filter((entry) => !(done[entry.id] ?? []).some((r) => FINAL.includes(r.status)))
+}
+
 /** A node program that writes its standard input to the file named by its argument, the folders made first. */
 const WRITE_STDIN = "const fs = require('node:fs'), path = require('node:path'); fs.mkdirSync(path.dirname(process.argv[1]), { recursive: true }); fs.writeFileSync(process.argv[1], fs.readFileSync(0))"
 
@@ -520,7 +536,7 @@ let stoppedBy = null
 let brokenBy = null // the container command failed: nothing more runs, and the run runs again on --resume
 try {
   const done = records()
-  const pending = plan.runs.filter((entry) => !(done[entry.id] ?? []).some((r) => FINAL.includes(r.status)))
+  const pending = pendingRuns(done)
   if (pending.some((entry) => BRANCHES[entry.branch].plugin)) plugin = pluginCopy(PLUGIN_SOURCE, { leaveOut: ['evals', 'evals-outcome'] })
   say(`${plan.runs.length - pending.length} of ${plan.runs.length} runs done before; ${pending.length} to go`)
   let spent = Object.values(done)
@@ -572,6 +588,27 @@ if (signal) stop(128 + (constants.signals[signal] ?? constants.signals.SIGTERM),
 
 const all = records()
 const finished = plan.runs.every((entry) => (all[entry.id] ?? []).some((r) => FINAL.includes(r.status)))
+/**
+ * Why the scorer gets no say about a run that ended, null when it scores it. A run of another model is
+ * not counted. A timeout or an error counts with the outcome of the working folder it left (rule 6 of
+ * scripts/eval-pilot/tasks/FREEZE.md), but with no trace the agent never started, and with no working
+ * folder there is nothing to score: an outcome of either would be made up.
+ */
+function notScored(record) {
+  if (record.status === 'counted') return null
+  if (record.status === 'excluded') return record.reason
+  const dir = join(resultsDir, 'runs', `${record.id}-${record.attempt}`)
+  let events = []
+  try {
+    events = readTrace(join(dir, 'out', 'trace.jsonl'))
+  } catch {
+    // No trace, or one that cannot be read: as one without an event.
+  }
+  if (events.length === 0) return `${record.reason}; not scored: the agent left no trace`
+  if (!existsSync(join(dir, 'home', 'cwd'))) return `${record.reason}; not scored: no working folder is left`
+  return null
+}
+
 /** The aggregate the scorer reads: per task, per branch, the last attempt of each run that ended. */
 function writeAggregate() {
   // Each tracePath is relative to the results folder, the working folder of the scorer below: no path
@@ -581,7 +618,8 @@ function writeAggregate() {
     const record = (all[entry.id] ?? []).findLast((r) => FINAL.includes(r.status))
     if (!record) continue
     const tracePath = join('runs', `${record.id}-${record.attempt}`, 'out', 'trace.jsonl')
-    const run = { id: record.id, tracePath, costUsd: record.cost_usd, durationSeconds: Math.round(record.minutes * 60), ...(record.status === 'counted' ? {} : { error: record.reason }) }
+    const error = notScored(record)
+    const run = { id: record.id, tracePath, costUsd: record.cost_usd, durationSeconds: Math.round(record.minutes * 60), ...(error === null ? {} : { error }) }
     ;((cases[record.task] ??= {})[record.branch] ??= []).push(run)
   }
   const aggregate = { suite: { runner: 'eval-pilot', model: plan.model, seed: plan.seed }, cases: Object.entries(cases).map(([name, arms]) => ({ name, arms })) }
