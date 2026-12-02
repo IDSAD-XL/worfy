@@ -30,10 +30,13 @@ name: CI
 #   runs no vitest and the job succeeds, so ci-ok still holds it to success. A push to main and a run
 #   by hand always run the whole suite. The Harness shell tests (test/contract/harness-scripts-<n>.test.ts)
 #   run after the shard, alone, part <shard> of them in each shard.
-# - macos-tests: pnpm test on macOS in one job: the tests that run on macOS only are checked here. A
-#   push to main runs every file; a pull request that touches a macOS path the files with a macOS-only
-#   test or assertion (scripts/ci-scope.mjs, output macos-tests-files), and any other pull request
-#   skips the job.
+# - macos-tests: pnpm test on macOS: the tests that run on macOS only are checked here. A push to main
+#   runs every file in 3 parts, "macos-tests (1/3)" to "(3/3)" (vitest --shard, as linux-tests; output
+#   macos-tests-shards): in one job the suite took 41-45 min of its 45 min, which stay as they are, and
+#   was once cancelled there (run 46869624041). Each part runs the Harness shell tests after its shard,
+#   alone, part <shard> of them. A pull request that touches a macOS path runs the files with a
+#   macOS-only test or assertion (scripts/ci-scope.mjs, output macos-tests-files) in the one part 1/1,
+#   and any other pull request skips the job.
 # - macos-e2e: pnpm test:e2e on macOS, Electron with a window. A push to main runs every spec file in
 #   3 shards, "macos-e2e (1/3)" to "(3/3)": in 2 shards one took 35-37 min against the 40 min
 #   globalTimeout of playwright.config.ts, which stays as it is. scripts/e2e-shard.mjs gives each shard
@@ -98,7 +101,8 @@ name: CI
 # changes the app and a macOS path, for one (macos-tests) when it changes only a macOS path outside
 # the app, and for none when it changes only other scripts, the Harness's tests and evals or unit and
 # contract tests; macos-package comes on top when it changes a build input. The push to main runs
-# them all. Windows and Linux jobs share a limit of 20 at a time: one run asks for at most 18 of
+# them all: 7 macOS jobs (3 macos-tests, 3 macos-e2e, macos-package), two of which wait for a free
+# runner. Windows and Linux jobs share a limit of 20 at a time: one run asks for at most 18 of
 # them (lint-typecheck, 4 linux-tests, 5 windows and 8 windows-e2e).
 #
 # The manual run stays: Actions → CI → Run workflow, or `gh workflow run ci.yml --ref <ref> -f
@@ -147,6 +151,7 @@ jobs:
     outputs:
       expect: ${{ steps.scope.outputs.expect }}
       macos-tests-files: ${{ steps.scope.outputs.macos-tests-files }}
+      macos-tests-shards: ${{ steps.scope.outputs.macos-tests-shards }}
       e2e-files: ${{ steps.scope.outputs.e2e-files }}
       macos-e2e-files: ${{ steps.scope.outputs.macos-e2e-files }}
       macos-e2e-shards: ${{ steps.scope.outputs.macos-e2e-shards }}
@@ -330,9 +335,15 @@ jobs:
     needs: changes
     if: fromJSON(needs.changes.outputs.expect)['macos-tests']
     runs-on: macos-latest
-    # The two shards it replaced took up to 6.7 + 12.6 min together (run 40696174010), each with its
-    # own install: the whole suite fits 45 min more than twice over.
+    # The whole suite in one job took 41-45 min on main of 2026-12-02 and once ran into this limit
+    # (run 46869624041). The limit stays and the suite runs in parts: three for every file, one for
+    # the list of a pull request (scripts/ci-scope.mjs, MACOS_TESTS_SHARDS), so a pull request starts
+    # no more runners than before. A part is expected to take under 30 min on a slow runner.
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.changes.outputs.macos-tests-shards) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -366,13 +377,26 @@ jobs:
           key: ${{ steps.electron-cache.outputs.cache-primary-key }}
       # A pull request hands the macOS-only test files, a push to main and a run by hand nothing:
       # every file. scripts/ci-scope.mjs names only plain test file names, one word each, so the
-      # shell splits the list on its spaces. HARNESS_SCRIPTS_PART 1/1: one file runs
-      # every Harness shell test, five at a time, so the whole suite on this runner never runs more.
-      - name: Run unit and contract tests
+      # shell splits the list on its spaces. --shard gives each part a fixed share of the files, in
+      # vitest's own order: the random order is checked on Linux. The files of the Harness shell tests
+      # (HARNESS_SCRIPTS) are left out here and run in the next step, as in linux-tests.
+      - name: Run unit and contract tests, one part
         env:
+          SHARD: ${{ matrix.shard }}
           FILES: ${{ needs.changes.outputs.macos-tests-files }}
-          HARNESS_SCRIPTS_PART: 1/1
-        run: pnpm test $FILES
+          WORFY_TEST_EXCLUDE: test/contract/harness-scripts-1.test.ts test/contract/harness-scripts-2.test.ts test/contract/harness-scripts-3.test.ts test/contract/harness-scripts-4.test.ts
+        run: pnpm test "--shard=$SHARD" $FILES
+      # The Harness shell tests, part <shard> of them, five at a time and with no other test file beside
+      # them: each runs in exactly one part, all of them in 1/1. A list without their files runs none.
+      # The script is that of linux-tests.
+      - name: Run the Harness shell tests, one part
+        env:
+          SHARD: ${{ matrix.shard }}
+          HARNESS_SCRIPTS: test/contract/harness-scripts-1.test.ts test/contract/harness-scripts-2.test.ts test/contract/harness-scripts-3.test.ts test/contract/harness-scripts-4.test.ts
+          TEST_FILES: ${{ needs.changes.outputs.macos-tests-files }}
+        run: |
+          run=; [ -n "$TEST_FILES" ] || run=yes; for file in $TEST_FILES; do case " $HARNESS_SCRIPTS " in *" $file "*) run=yes ;; esac; done
+          if [ -z "$run" ]; then echo 'The list has no harness-scripts file: nothing to run'; else HARNESS_SCRIPTS_PART="$SHARD" pnpm test $HARNESS_SCRIPTS; fi
 
   macos-e2e:
     needs: changes

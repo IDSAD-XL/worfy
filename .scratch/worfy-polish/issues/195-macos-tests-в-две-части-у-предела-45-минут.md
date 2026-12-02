@@ -1,7 +1,8 @@
 # 195 — macos-tests в две части: полный набор идёт 41–45 минут при лимите job-а 45
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T14:09Z
+Branch: worfy-polish/195
 Blocked by: None — can start immediately
 Review depth: medium
 Source: main run 46869624041 (7607fb479, #2516), 2026-12-02.
