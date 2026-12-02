@@ -292,7 +292,10 @@ page lists the lines. The Harness writes nothing into the journal, and the gate 
 ([ADR-0092](../adr/0092-run-history.md)).
 
 **Which transcript is a Wave's.** `wave-started.session` names it. A journal without that field has the Wave's text, and
-the Session whose prompt with that text lies nearest the Wave's start is taken. A journal with neither, or a file that
+the Session whose prompt with that text lies nearest the Wave's start is taken. The prompt is searched for near the
+Wave's start only: the records of a transcript come in the order of their times, so the place is found by halving the
+file, and the records from an hour before the start to an hour after it are read, not the whole transcript. A prompt
+whose record lies more than an hour out of that order may not be found. A journal with neither, or a file that
 is gone, gives the label `transcript deleted`. A transcript belongs to the Project when the folder its records name
 lies in the Project's root, not by the name of its folder.
 
@@ -330,10 +333,25 @@ caused it.
 in parallel. What happened after the run ended, such as a merge by hand the next day, is not part of the run.
 
 **The live timeline.** While a window holds a live run open, main looks every 5 seconds whether the journal or a
-transcript it read has grown, and computes again only then. Transcripts are read on from where the last read stopped,
-and each file's parse takes only the new lines. The threads of a run on Codex are not: see "A run on Codex" under How it
-works. GitHub keeps its answer for a minute, as the PR badges do. A run that
-is over is read whole, once per computation, and kept nowhere.
+transcript of the run has grown, and computes again only then, and once a minute for GitHub, which keeps its answer that
+long, as the PR badges do. With nothing new no file is read and nothing is sent to the window.
+
+- The transcripts are tailed in the worker thread of the transcript index
+  ([Limits ledger](limits-ledger.md)), by one tail that the Limits ledger shares: each file is read on from where the
+  last read stopped, and its parse takes only the new lines. A file is opened again only when the file system told of a
+  change; an event that was lost is caught within a minute. A run with a Wave that names no Session is tailed too. The
+  journal is parsed on from its last line, the record of a gate run is read once, and the journals of other runs are not
+  read again.
+- The same worker makes the timeline and the summary, from the facts of all sources, and answers what changed of the
+  timeline: the spans that are new or changed (a span still going stretches to now, so it is one). The whole timeline is
+  computed again from the facts kept; only the reading is limited to the new lines. The window gets what
+  changed (`runs.patched`) and the number of the view it changes; a window that has another view opens the run again.
+  The window of an older worfy gets the whole view (`runs.changed`), and so does every window after the worker was started again.
+- A worker that stopped is asked once more; when that fails too, the next step, 5 seconds later, asks again. When the
+  worker cannot start at all, the index runs in the main process, and the timeline is made there.
+- The threads of a run on Codex are read whole in the main process: see "A run on Codex" above.
+- A run that is over is read whole, once per computation, and kept nowhere. What was kept of a live run goes when it
+  stops and when no window holds it open.
 
 ### Implementation
 
@@ -350,14 +368,19 @@ is over is read whole, once per computation, and kept nowhere.
 | `src/shared/flight-recorder/from-gate.ts` | The facts of a gate log and of the `gate:` commits. |
 | `src/shared/flight-recorder/journal-walk.mjs`, `src/shared/flight-recorder/pr-facts.mjs` | The journal and PR parse shared with `scripts/critical-path.mjs`, plain modules with declarations. |
 | `src/main/flight-recorder/service.ts` | The service: the runs of a Project, one run's timeline from all readers, the live recompute and Retry. |
-| `src/main/flight-recorder/tail-lines.ts` | The lines of a live run's transcripts, read on from the last read; the Limits ledger's worker tails with it too. |
+| `src/main/flight-recorder/journal-tail.ts` | The journal of an open run, parsed on from its last line. |
+| `src/main/flight-recorder/run-timelines.ts` | The timeline and the summary of a run, made where its transcripts are read (the transcript index's worker), and what changed of a live run's. |
+| `src/main/usage/run-reads.ts` | The transcripts of a run as the worker reads them: a live run's one tail, for the timeline and for the Limits ledger. |
+| `src/main/flight-recorder/tail-lines.ts` | The lines of a live run's transcripts, read on from the last read. |
+| `src/main/flight-recorder/wave-prompts.ts` | When the prompt of a Wave that names no Session was sent: the search near the Wave's start. |
 | `src/main/flight-recorder/transcripts.ts` | Finds and reads the Orchestrator's and the Subagents' transcripts of a run; for a run on Codex, its threads through the history part of the Codex driver. |
 | `src/main/vendors/codex/history.ts` | A Codex thread as transcript entries, with the Subagents' starts and ends as `subagent` events. |
 | `src/main/flight-recorder/github.ts` | Asks `gh`, at most once a minute, and the repository's page from remote `origin`. |
 | `src/main/flight-recorder/gate-logs.ts` | Reads the gate logs under the Harness home. |
 | `src/main/flight-recorder/local-verdicts.ts` | The marks file and git, for Tickets without a PR. |
 | `src/main/flight-recorder/worktree-path.ts` | The one form of a worktree path that every reader hands over. |
-| `src/main/ipc/runs.ts`, `src/shared/ipc/runs.ts` | The `runs` IPC channels and the shape of a run's view. |
+| `src/shared/flight-recorder/patch.ts` | What changed between two timelines, and the second made of the first. Pure. |
+| `src/main/ipc/runs.ts`, `src/shared/ipc/runs.ts` | The `runs` IPC channels, the shape of a run's view and of a change of it. |
 | `src/renderer/flight-recorder/RunsView.tsx` | The Runs view: the switch `Run history \| Work track`; Run history stays mounted, hidden, under Work track. |
 | `src/renderer/flight-recorder/RunHistoryView.tsx` | The screen: header, notices, summary, timeline, panel; Esc. |
 | `src/renderer/flight-recorder/Timeline.tsx` | The controls, the axis and mini-map, the zoom, the rows and bars. |
@@ -386,8 +409,8 @@ is over is read whole, once per computation, and kept nowhere.
    as they are; with one in Shadow the service also reads every journal of the Project for `Shadow: N decisions so far`.
    Once the timeline is there, the window asks `ledger.read` for the run's ledger, and again when the run stops on
    screen.
-3. While the run is live and the window holds it, the service computes again on growth of its files and sends
-   `runs.changed`. `runs.close` lets the run go when the window shows another run or leaves the view.
+3. While the run is live and the window holds it, the service computes again on growth of its files and sends what
+   changed, `runs.patched`. `runs.close` lets the run go when the window shows another run or leaves the view.
 4. `runs.retry` asks GitHub at once and answers the new timeline.
 5. The stop toast comes from `autopilot.changed`: a stopped state carries the run id and its counts.
 
@@ -410,7 +433,7 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/flight-recorder-summary.test.ts`, `test/unit/flight-recorder-summary-waits.test.ts` | Self time and the summary; the background-tasks wait without work. |
 | `test/unit/flight-recorder-journal.test.ts`, `test/unit/flight-recorder-transcript.test.ts`, `test/unit/flight-recorder-github.test.ts`, `test/unit/flight-recorder-gate.test.ts` | The facts of each source. |
 | `test/unit/flight-recorder-sources.test.ts` | The parse shared with `scripts/critical-path.mjs`. |
-| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | The screen over the night run: header, summary, `#N`, blocks, the panel. |
+| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | The screen over the night run: header, summary, `#N`, blocks, the panel; the changes of a live run. |
 | `test/unit/flight-recorder-reason-words.test.tsx` | The `until` of a wait's reason in local time, in a fixed time zone and on the day the clocks change. |
 | `test/unit/flight-recorder-filter.test.ts`, `test/unit/flight-recorder-label-layout.test.ts` | The filter and Problems only; the place of labels. |
 | `test/unit/flight-recorder-stop-toast.test.ts` | The stop toast: one per run, the latest per Project. |
@@ -418,6 +441,9 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/toolbar-runs.test.tsx` | The **Runs** View button: its place after Canvas, Session and Pipeline in a layout of the six in the toolbar, the Project it passes, pressed on the screen, inactive without a Project, its tooltip. |
 | `test/unit/work-track-view.test.tsx` | The switch `Run history \| Work track`, remembered per Project. |
 | `test/contract/flight-recorder-service.test.ts` | The service over all readers, the live recompute, Retry, the Auto-approval decisions of a run and the Project's Shadow decisions so far. |
+| `test/contract/flight-recorder-live-steps.test.ts` | The steps of a live run: after 100 appended lines and after random changes of its files, in the main process and through a real worker, the view is the one a whole read makes; a step with nothing new opens no file and sends nothing; the prompt of a Wave that names no Session, found with no transcript read whole; a worker that dies; a lost event; who keeps a run's tail; the journal parsed as it grows. |
+| `test/unit/flight-recorder-patch.test.ts` | What changed between two lists, timelines and views gives the second of the first. |
+| `test/contract/main-thread-budget.test.ts` | The Flight Recorder of the heavy user's live run within the main-thread budget ([ADR-0116](../adr/0116-main-thread-budget.md)). |
 | `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/flight-recorder-github.test.ts`, `test/contract/flight-recorder-gate-logs.test.ts` | The readers in main. The transcripts test also reads a run on Codex from the fake app-server (`test/fixtures/codex-scripts/flight-recorder-run.jsonl`). |
 | `test/unit/auto-approve-summary.test.ts` | The Auto-approval decisions of a journal, their counters, the view's schema that keeps them, and the chat line at the end of a run. |
 | `test/unit/guard-deny.test.ts` | The guard's log over `test/fixtures/guard-log/refusals.jsonl` and over the real hook, the `guard-deny` line and its facts, the reader, a log file per Session. `test/unit/autopilot-run.test.ts` covers the run that writes them. |

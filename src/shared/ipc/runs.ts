@@ -3,12 +3,16 @@
 // (src/main/flight-recorder/service.ts) each time it is opened; nothing is stored (decision 01, Q4).
 // Handled in src/main/ipc/runs.ts. Every channel is `project` and `read`: a window on a Linked machine
 // reads the Runs on the Machine where they ran (decision 01, Q7); «Retry» only reads gh again.
+// A live Run's changes come as `runs.patched` (what changed since the view the window has, worfy-perf ticket 10) to a
+// window that asks for it; `runs.changed`, the whole view, is for a window of a worfy older than it, and for a change
+// that is told over no earlier view.
 import { z } from 'zod'
 import { AUTO_APPROVAL_LINE_MODES, AUTO_APPROVAL_OUTCOMES } from '../agent/auto-approval'
 import { epicNameSchema } from '../binding/resolve'
 import { isRunId, RUN_STARTED_BY } from '../autopilot/journal'
 import { RUN_MODES } from '../autopilot/run-mode'
 import { AGENT_SUBKINDS, FACT_SOURCES, LOST_SOURCE_LABELS, ORCHESTRATOR_MARK_KINDS, SPAN_KINDS, SPAN_OUTCOMES, WAIT_CAUSES, WORK_KINDS } from '../flight-recorder/facts'
+import { applyTimeline, diffTimeline, sameJson, type TimelinePatch } from '../flight-recorder/patch'
 import { WORK_NOTE } from '../flight-recorder/summary'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -98,13 +102,28 @@ export const spanSchema = z.object({
   waitCause: z.enum(WAIT_CAUSES).nullable(),
 })
 
+const blockSchema = z.object({ ticket: z.string(), at: time, until: time, reason: z.string(), waits: z.string().nullable(), cleared: z.boolean(), source })
+const orchestratorMarkSchema = z.object({ kind: z.enum(ORCHESTRATOR_MARK_KINDS), at: time, text: z.string() })
+
 export const timelineSchema = z.object({
   runId: z.string(),
   live: z.boolean(),
   now: time,
   spans: z.array(spanSchema).readonly(),
-  blocks: z.array(z.object({ ticket: z.string(), at: time, until: time, reason: z.string(), waits: z.string().nullable(), cleared: z.boolean(), source })).readonly(),
-  orchestratorMarks: z.array(z.object({ kind: z.enum(ORCHESTRATOR_MARK_KINDS), at: time, text: z.string() })).readonly(),
+  blocks: z.array(blockSchema).readonly(),
+  orchestratorMarks: z.array(orchestratorMarkSchema).readonly(),
+})
+
+/** A list as pieces of the list before it (ListPatch of src/shared/flight-recorder/patch.ts). */
+const listPatch = <T extends z.ZodType>(item: T) => z.array(z.union([z.object({ copy: z.tuple([count, count]).readonly() }), z.object({ put: z.array(item).readonly() })])).readonly()
+
+/** What changed of a timeline (TimelinePatch of src/shared/flight-recorder/patch.ts). */
+export const timelinePatchSchema = z.object({
+  live: z.boolean(),
+  now: time,
+  spans: listPatch(spanSchema).optional(),
+  blocks: listPatch(blockSchema).optional(),
+  orchestratorMarks: listPatch(orchestratorMarkSchema).optional(),
 })
 
 const workSubkind = z.enum([...AGENT_SUBKINDS, ...WORK_KINDS.filter((kind) => kind !== 'agent')] as [string, ...string[]])
@@ -201,8 +220,50 @@ export const runViewSchema = z.object({
    * line, and from a Machine whose build is older than worfy-harness-guarantees ticket 10.
    */
   guard: z.array(runGuardDenialSchema).optional(),
+  /**
+   * Which of the views main made of open Runs this is, a number that grows: a `runs.patched` names the one it changes.
+   * Absent from a view no patch follows, and from a Machine whose build is older than worfy-perf ticket 10.
+   */
+  rev: count.optional(),
 })
 export type RunView = z.infer<typeof runViewSchema>
+
+/** The fields of a view a patch may take away: those that may be absent. */
+const GONE = ['epics', 'autoApproval', 'guard'] as const
+const runChangesSchema = runViewSchema.omit({ projectId: true, run: true, timeline: true, rev: true }).partial()
+
+/**
+ * What changed of the view of an open Run from the view `from` to the view `rev`: of the timeline the spans, blocks and
+ * marks that are new or changed (an open span of a live Run stretches to `now`, so it is one), of the rest the fields
+ * that changed, whole.
+ */
+export const runPatchSchema = z.object({
+  projectId,
+  run: runIdSchema,
+  from: count,
+  rev: count,
+  timeline: timelinePatchSchema,
+  set: runChangesSchema,
+  gone: z.array(z.enum(GONE)).readonly(),
+})
+export type RunPatch = z.infer<typeof runPatchSchema>
+
+/** The patch that makes `after` of `before`, views of one Run; `timeline` is the patch of the timeline when it is known. */
+export function diffRunView(before: RunView & { rev: number }, after: RunView & { rev: number }, timeline: TimelinePatch = diffTimeline(before.timeline, after.timeline)): RunPatch {
+  const set: RunPatch['set'] = {}
+  for (const key of Object.keys(runChangesSchema.shape) as (keyof typeof set)[]) {
+    if (after[key] !== undefined && !sameJson(before[key], after[key])) Object.assign(set, { [key]: after[key] })
+  }
+  return { projectId: after.projectId, run: after.run, from: before.rev, rev: after.rev, timeline, set, gone: GONE.filter((key) => before[key] !== undefined && after[key] === undefined) }
+}
+
+/** The view a patch makes of the view it names (`from`); throws for another view. */
+export function applyRunPatch(view: RunView, patch: RunPatch): RunView {
+  if (view.rev !== patch.from || view.projectId !== patch.projectId || view.run !== patch.run) throw new Error('a patch of a view that is not this one')
+  const after = { ...view, ...patch.set, timeline: applyTimeline(view.timeline, patch.timeline), rev: patch.rev } as RunView
+  for (const key of patch.gone) delete after[key]
+  return after
+}
 
 const runRef = z.object({ projectId, run: runIdSchema })
 
@@ -210,20 +271,24 @@ const runRef = z.object({ projectId, run: runIdSchema })
 export const runsList = invokeChannel('runs.list', z.object({ projectId, epic: epicNameSchema.optional() }), z.object({ runs: z.array(runListItemSchema) }), 'project', 'read')
 
 /**
- * The timeline of one Run of the Project, and from now on `runs.changed` to the calling window while
+ * The timeline of one Run of the Project, and from now on its changes to the calling window while
  * the Run goes on — recomputed on a new line of its Journal or transcripts, at most once per 5 s; gh at
- * most once a minute — until `runs.close` (or until the window is gone).
+ * most once a minute — until `runs.close` (or until the window is gone). With `patches` they come as `runs.patched`;
+ * without it (a window older than worfy-perf ticket 10) each is the whole view, `runs.changed`.
  */
-export const runsOpen = invokeChannel('runs.open', runRef, runViewSchema, 'project', 'read')
+export const runsOpen = invokeChannel('runs.open', runRef.extend({ patches: z.boolean().optional() }), runViewSchema, 'project', 'read')
 
-/** Stops `runs.changed` of this Run in the calling window. `closed` is false if it was not open. */
+/** Stops the changes of this Run in the calling window. `closed` is false if it was not open. */
 export const runsClose = invokeChannel('runs.close', runRef, z.object({ closed: z.boolean() }), 'project', 'read')
 
-/** «Retry»: reads gh for the Run at once, outside the minute's step, and answers the new timeline (also sent as `runs.changed`). */
+/** «Retry»: reads gh for the Run at once, outside the minute's step, and answers the new timeline (also sent to the windows that hold the Run). */
 export const runsRetry = invokeChannel('runs.retry', runRef, runViewSchema, 'project', 'read')
 
 /** The whole timeline of an open Run again, after it was recomputed. */
 export const runsChanged = eventChannel('runs.changed', runViewSchema, 'project', 'read')
+
+/** What changed of an open Run's view, after it was recomputed; only to a window that asked for patches. */
+export const runsPatched = eventChannel('runs.patched', runPatchSchema, 'project', 'read')
 
 declare module './channels' {
   interface IpcContract {
@@ -232,5 +297,6 @@ declare module './channels' {
     'runs.close': typeof runsClose
     'runs.retry': typeof runsRetry
     'runs.changed': typeof runsChanged
+    'runs.patched': typeof runsPatched
   }
 }

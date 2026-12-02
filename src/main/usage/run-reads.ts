@@ -1,50 +1,188 @@
-// The transcripts of the Runs of Autopilot for the Limits ledger (worfy-perf ticket 09), read where the ledger is
-// computed: in the app in the worker thread of the transcript index (src/main/usage/transcript-index/protocol.ts), so the
-// main process parses no line of them and their records stay here; in tests with no index, in the thread that asks.
+// The transcripts of the Runs of Autopilot for the Limits ledger (worfy-perf ticket 09) and for the timeline of an open
+// Run (ticket 10, src/main/flight-recorder/run-timelines.ts), read where the ledger is computed: in the app in the worker
+// thread of the transcript index (src/main/usage/transcript-index/protocol.ts), so the main process parses no line of
+// them and their records stay here; in tests with no index, in the thread that asks.
 //
-// - A live Run whose Waves all name their Session is tailed, as the Flight Recorder tails it (TailLines of
-//   src/main/flight-recorder/tail-lines.ts): each read goes on from where the last one stopped. Over the transcript index
-//   a `.jsonl` file read to its end is opened again only when its stamp changed, which the index knows by the events of
-//   the file system; the `.meta.json` files of the Subagents are read at every read. What the tail keeps — the cursors, the lines and their parses, together — is let go when the Run stops and when a read of it
-//   fails, and goes with the thread when the worker dies: the next read starts over, so no line is lost or taken twice.
-// - Any other Run is read whole: one that is over, or a live one with a Wave found by its text, which would have every
-//   transcript of the folder kept.
-// - The answer is kept by its version (RunSource) and serves every question of that version or an earlier one: a Run that
-//   is over is read once while its Journal stays the same and the worker lives, a live one at most once per read of the
-//   ledger, whatever number of questions that read asks and whatever other reads go on beside it.
+// - A live Run is tailed (TailLines of src/main/flight-recorder/tail-lines.ts), by one tail for both: each read goes on
+//   from where the last one stopped. A file read to its end is opened again only when its stamp changed, a Subagent's
+//   `.meta.json` too; over the transcript index the stamps are those it keeps by the events of the file system. An event
+//   that was lost is caught within LOOK_AGAIN_MS: the files of the Run are stated anew. What the tail keeps — the
+//   cursors, the lines and their parses, together — is let go when the Run stops and when a read of it fails, and goes
+//   with the thread when the worker dies: the next read starts over, so no line is lost or taken twice.
+// - A live Run with a Wave that names no Session is tailed too: the times of its prompt are searched near the Wave's
+//   start (src/main/flight-recorder/wave-prompts.ts), and no transcript but the Run's own is kept. One whose files did
+//   not change is not computed again (`facts`): its answer has a version, which grows with the lines read.
+// - A Run that is over is read whole, each transcript from its start.
+// - The ledger's answer is kept by its version (RunSource) and serves every question of that version or an earlier one: a
+//   Run that is over is read once while its Journal stays the same and the worker lives, a live one at most once per read
+//   of the ledger, whatever number of questions that read asks and whatever other reads go on beside it.
 //
 // Nothing here writes anywhere (ADR 0005), and no Electron module is loaded.
 import { readNewLines, type TailCursor } from '../claude-home/tail'
 import { TailLines } from '../flight-recorder/tail-lines'
-import { readRunTranscripts, type RunTranscripts } from '../flight-recorder/transcripts'
+import { readRunTranscripts, streamLines, type ReadLines, type RunTranscripts, type TranscriptRun } from '../flight-recorder/transcripts'
+import { WavePrompts, type WavePrompt } from '../flight-recorder/wave-prompts'
 import type { Stamp } from '../work-track/transcripts'
 import type { RunSource } from './ledger-view'
-import type { AgentFs } from './transcript-index/agents'
+import { plainAgentFs, type AgentFs } from './transcript-index/agents'
+
+/** How long a live Run's files are trusted to be as the index keeps them, with no event telling otherwise. */
+export const LOOK_AGAIN_MS = 60_000
+
+/** The files of the Runs as the readers here see them. */
+export interface RunFs extends AgentFs {
+  /** Has the next question about this path ask the file system again. */
+  again?(path: string): void
+}
 
 export interface RunReadsOptions {
   /** WORFY_CLAUDE_HOME: where the transcripts are. */
   env: Readonly<Record<string, string | undefined>>
-  /** The stamps of files as the transcript index keeps them; none — every read of a live Run opens its files. */
-  fs?: AgentFs
+  /** The stamps of files as the transcript index keeps them; by default the file system is asked each time. */
+  fs?: RunFs
   /** The read of a file on from a cursor; readNewLines by default (a test counts the reads). */
   tail?: typeof readNewLines
+  /** The clock, in ms; Date.now by default. */
+  now?: () => number
+}
+
+/** What the transcripts of a live Run hold, and which answer it is: another `gen` — something of them changed. */
+export interface LiveFacts {
+  gen: string
+  transcripts: RunTranscripts
 }
 
 /** A live Run's tail, and the read of it going on: one at a time, for two would take the same lines from one cursor. */
 interface Tail {
-  lines: TailLines
+  files: RunFiles
+  kept: (LiveFacts & { key: string; version: string }) | null
+  /** The ledger reads the Run: the tail stays when the Flight Recorder lets it go. */
+  ledger: boolean
   busy: Promise<unknown>
 }
 
-const sameStamp = (a: Stamp, b: Stamp | null): boolean => b !== null && a.size === b.size && a.mtimeMs === b.mtimeMs && a.isFile === b.isFile
+const sameStamp = (a: Stamp | null, b: Stamp | null): boolean => (a === null || b === null ? a === b : a.size === b.size && a.mtimeMs === b.mtimeMs && a.isFile === b.isFile)
+
+/** Which Run a question reads: the same key — the same facts, while its files are the same. */
+const keyOf = ({ epic, root, startedAt, stoppedAt, waves, vendor }: TranscriptRun, platform: NodeJS.Platform): string =>
+  JSON.stringify([platform, epic, root, startedAt, stoppedAt, vendor ?? null, waves.map((wave) => [wave.number, wave.startedAt, wave.finishedAt, wave.tickets, wave.session ?? null, wave.text ?? null])])
+
+/** The files of a live Run: their lines read on, and whether one of them changed since they were read. */
+class RunFiles {
+  readonly lines: TailLines
+  private readonly metas = new Map<string, { stamp: Stamp | null; lines: readonly string[] | null }>()
+  private metaChanges = 0
+  private readonly prompts: WavePrompts
+  /** The files the last read looked at, as it found them. */
+  private readonly seen = new Map<string, Stamp | null>()
+  /** The prompts the last read searched, and the folders and files it looked at for them. */
+  private asked: WavePrompt[] = []
+  private readonly searched = new Set<string>()
+  private lookedAt: number
+
+  constructor(
+    private readonly fs: RunFs,
+    tail: typeof readNewLines,
+    private readonly now: () => number,
+  ) {
+    this.lines = new TailLines(this.tailOf(tail))
+    this.prompts = new WavePrompts(
+      {
+        list: (dir) => (this.searched.add(dir), fs.list(dir)),
+        stat: (file) => (this.searched.add(file), fs.stat(file)),
+      },
+      tail,
+    )
+    this.lookedAt = now()
+  }
+
+  /** Another one — a read since gave something new. */
+  get version(): string {
+    return `${this.lines.version}:${this.metaChanges}:${this.prompts.version}`
+  }
+
+  /** Before a question: the index told that it comes, and a lost event made up for. */
+  begin(): void {
+    this.fs.begin?.()
+    const now = this.now()
+    if (now - this.lookedAt < LOOK_AGAIN_MS) return
+    this.lookedAt = now
+    for (const path of [...this.seen.keys(), ...this.searched]) this.fs.again?.(path)
+  }
+
+  /** Whether no file the last read looked at changed since, and the prompts are where they were. */
+  async unchanged(): Promise<boolean> {
+    const same = await Promise.all([...this.seen].map(async ([file, stamp]) => sameStamp(stamp, await this.fs.stat(file))))
+    if (same.includes(false)) return false
+    const version = this.prompts.version
+    for (const prompt of this.asked) await this.prompts.times(prompt)
+    return this.prompts.version === version
+  }
+
+  async read(run: TranscriptRun, env: RunReadsOptions['env'], platform: NodeJS.Platform): Promise<RunTranscripts> {
+    this.seen.clear()
+    this.searched.clear()
+    this.asked = []
+    this.lines.begin()
+    const prompts = (prompt: WavePrompt) => {
+      this.asked.push(prompt)
+      return this.prompts.times(prompt)
+    }
+    const transcripts = await readRunTranscripts(run, { env, platform, readLines: this.readLines, parses: this.lines.parses, prompts })
+    this.lines.settle()
+    for (const file of this.metas.keys()) if (!this.seen.has(file)) this.metas.delete(file)
+    return transcripts
+  }
+
+  private readonly readLines: ReadLines = async (file) => {
+    if (file.endsWith('.jsonl')) return this.lines.read(file)
+    const stamp = await this.stamp(file)
+    const known = this.metas.get(file)
+    if (known !== undefined && sameStamp(known.stamp, stamp)) return known.lines
+    const lines = stamp === null ? null : await streamLines(file)
+    if ((known?.lines ?? []).join('\n') !== (lines ?? []).join('\n')) this.metaChanges += 1
+    this.metas.set(file, { stamp, lines })
+    return lines
+  }
+
+  /** A file's stamp as a read finds it, before it reads: what is appended during it is another stamp, and read by the next one. */
+  private async stamp(file: string): Promise<Stamp | null> {
+    const stamp = await this.fs.stat(file)
+    this.seen.set(file, stamp)
+    return stamp
+  }
+
+  /** The incremental read of the tail: a file read to its end is not opened again while it keeps its stamp. */
+  private tailOf(tail: typeof readNewLines): typeof readNewLines {
+    const ends = new Map<string, { cursor: TailCursor; stamp: Stamp }>()
+    return async (file, cursor, options) => {
+      const stamp = await this.stamp(file)
+      const end = ends.get(file)
+      // The very cursor that read gave: a tail that starts over has none, and reads.
+      if (end !== undefined && end.cursor === cursor && sameStamp(end.stamp, stamp)) return { lines: [], offsets: [], cursor, reset: false, more: false, bytesRead: 0 }
+      const chunk = await tail(file, cursor, options)
+      if (chunk.more || stamp === null) ends.delete(file)
+      else ends.set(file, { cursor: chunk.cursor, stamp })
+      return chunk
+    }
+  }
+}
+
+/** A part of every `gen` of this thread: another thread's (a worker started again) are others. */
+const thread = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
 export class RunReads {
   /** The tails of the live Runs, by Journal file. */
   private readonly tails = new Map<string, Tail>()
-  /** The last answer of each Run, by Journal file. */
+  /** The ledger's last answer of each Run, by Journal file. */
   private readonly answers = new Map<string, { version: number; live: boolean; answer: Promise<RunTranscripts> }>()
+  private readonly fs: RunFs
+  private readonly thread = thread()
+  private gens = 0
 
-  constructor(private readonly options: RunReadsOptions) {}
+  constructor(private readonly options: RunReadsOptions) {
+    this.fs = options.fs ?? plainAgentFs
+  }
 
   /** What the transcripts of the Run hold, as of `source.version` or later; an answer that failed is not kept. */
   read(source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
@@ -56,6 +194,23 @@ export class RunReads {
       if (this.answers.get(source.file)?.answer === answer) this.answers.delete(source.file)
     })
     return answer
+  }
+
+  /** What the transcripts of a live Run hold now; with no file of them changed, the facts of the last read and their `gen`. */
+  facts(file: string, run: TranscriptRun, platform: NodeJS.Platform): Promise<LiveFacts> {
+    return this.ofTail(file, this.tailAt(file), run, platform)
+  }
+
+  /** What the transcripts of a Run hold, read whole; the prompts of its Waves searched near their starts. Nothing is kept. */
+  whole(run: TranscriptRun, platform: NodeJS.Platform): Promise<RunTranscripts> {
+    this.fs.begin?.()
+    const prompts = new WavePrompts(this.fs, this.options.tail)
+    return readRunTranscripts(run, { env: this.options.env, platform, readLines: streamLines, prompts: (prompt) => prompts.times(prompt) })
+  }
+
+  /** The Flight Recorder lets the tail of a Run go: no window holds it open, or it is over. The ledger's stays. */
+  letGo(file: string): void {
+    if (this.tails.get(file)?.ledger === false) this.tails.delete(file)
   }
 
   /** Lets go what was kept of these Runs while they went on, by Journal file: they are over now, or their Journal is gone. */
@@ -71,25 +226,42 @@ export class RunReads {
     return this.tails.size
   }
 
-  private compute(source: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
-    const options = { env: this.options.env, platform }
-    const { file, live, run } = source
-    if (!live || run.waves.some((wave) => wave.session === undefined)) {
+  private async compute({ file, live, run }: RunSource, platform: NodeJS.Platform): Promise<RunTranscripts> {
+    if (!live) {
       this.tails.delete(file)
-      return readRunTranscripts(run, options)
+      return readRunTranscripts(run, { env: this.options.env, platform })
     }
-    const tail = this.tails.get(file) ?? { lines: new TailLines(this.tailOf()), busy: Promise.resolve() }
+    const tail = this.tailAt(file)
+    tail.ledger = true
+    return (await this.ofTail(file, tail, run, platform)).transcripts
+  }
+
+  private tailAt(file: string): Tail {
+    const known = this.tails.get(file)
+    if (known !== undefined) return known
+    const tail: Tail = { files: new RunFiles(this.fs, this.options.tail ?? readNewLines, this.options.now ?? Date.now), kept: null, ledger: false, busy: Promise.resolve() }
     this.tails.set(file, tail)
-    const read = async (): Promise<RunTranscripts> => {
-      this.options.fs?.begin?.()
-      tail.lines.begin()
+    return tail
+  }
+
+  private ofTail(file: string, tail: Tail, run: TranscriptRun, platform: NodeJS.Platform): Promise<LiveFacts> {
+    const key = keyOf(run, platform)
+    const read = async (): Promise<LiveFacts> => {
       try {
-        const transcripts = await readRunTranscripts(run, { ...options, readLines: tail.lines.read, parses: tail.lines.parses })
-        tail.lines.settle()
-        return transcripts
+        tail.files.begin()
+        const { kept } = tail
+        if (kept !== null && kept.key === key && (await tail.files.unchanged())) return kept
+        const transcripts = await tail.files.read(run, this.options.env, platform)
+        const { version } = tail.files
+        // Read again, and nothing came of it: half a line, a file of the folder that is not the Run's.
+        if (kept !== null && kept.key === key && kept.version === version) return kept
+        const facts = { key, version, gen: `${this.thread}:${++this.gens}`, transcripts }
+        tail.kept = facts
+        return facts
       } catch (error) {
         // What the tail kept no longer matches a cursor: let go, the next read starts over.
-        tail.lines.clear()
+        tail.files.lines.clear()
+        tail.kept = null
         if (this.tails.get(file) === tail) this.tails.delete(file)
         throw error
       }
@@ -97,23 +269,5 @@ export class RunReads {
     const answer = tail.busy.then(read, read)
     tail.busy = answer.catch(() => undefined)
     return answer
-  }
-
-  /** The incremental read of a tail: a file read to its end is not opened again while it keeps its stamp. */
-  private tailOf(): typeof readNewLines {
-    const { fs, tail = readNewLines } = this.options
-    if (fs === undefined) return tail
-    const ends = new Map<string, { cursor: TailCursor; stamp: Stamp }>()
-    return async (file, cursor, options) => {
-      // The stamp before the read: what is appended during it is another stamp, and read by the next one.
-      const stamp = await fs.stat(file)
-      const end = ends.get(file)
-      // The very cursor that read gave: a tail that starts over has none, and reads.
-      if (end !== undefined && end.cursor === cursor && sameStamp(end.stamp, stamp)) return { lines: [], offsets: [], cursor, reset: false, more: false, bytesRead: 0 }
-      const chunk = await tail(file, cursor, options)
-      if (chunk.more || stamp === null) ends.delete(file)
-      else ends.set(file, { cursor: chunk.cursor, stamp })
-      return chunk
-    }
   }
 }

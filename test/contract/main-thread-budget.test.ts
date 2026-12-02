@@ -18,7 +18,7 @@
 // Everything runs in the fixture's folders: HOME, CLAUDE_CONFIG_DIR and WORFY_CLAUDE_HOME are the
 // fixture's, and the last test checks that nothing was written into its Projects or its Claude home
 // (ADR 0005). git, ps, epic-status and gh are stand-ins wherever a service takes one.
-import { lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { appendFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { Worker } from 'node:worker_threads'
@@ -162,13 +162,35 @@ async function writeRun(runStart: number, suffix: string, stoppedAt: number | nu
   return { run, file }
 }
 
-/** The Flight Recorder of a live Run of the heavy Session, its 5 s recompute ten times as often. */
-async function flightRecorder(): Promise<void> {
+/** The Journals of `count` Runs that are over, each of `events` lines, as a Project keeps them: their files. */
+async function earlierJournals(count: number, events: number): Promise<string[]> {
+  const files: string[] = []
+  // One after the other: the writing of them is no block of the scenario.
+  for (let n = 0; n < count; n++) {
+    const start = HEAVY_NOW - (n + 10) * 86_400_000
+    const { run, file } = await writeRun(start, 'e1e1e1', start + 3_600_000)
+    const lines = Array.from({ length: events }, (_, at) => formatJournalLine({ at: new Date(start + 2_000 + at * 1000).toISOString(), run, project: projectId(0), epic: user.workflow.epics[0]!, kind: 'background-tasks', tasks: [] } as JournalEvent))
+    await appendFile(file, lines.join(''))
+    files.push(file)
+  }
+  return files
+}
+
+/**
+ * The Flight Recorder of a live Run of the heavy Session, its 5 s recompute ten times as often, its timeline made in the
+ * worker thread of the transcript index, as the app wires it (src/main/ipc/runs.ts): what is measured is the main thread's
+ * part. `earlier` Runs of the Project that are over stand for its history: the service read their Journals at every
+ * recompute before worfy-perf ticket 10. The numbers of both are in that ticket.
+ */
+async function flightRecorder(earlier = 400): Promise<void> {
   const { project, run } = await liveRun()
+  const over = await earlierJournals(earlier, 400)
+  const index = new WorkerIndex(() => new Worker(indexWorker, { workerData: { home: user.claudeHome, folder: join(user.dataDir, 'usage-index') } satisfies IndexStart, name: 'worfy transcript index' }))
   const profile: RunProfile = { name: 'heavy', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: null, accountReason: null, crossMachineGate: null, reason: null }
   let tick: (() => Promise<void>) | null = null
   const recorder = new FlightRecorder({
     env: { WORFY_DATA_DIR: user.dataDir, WORFY_CLAUDE_HOME: user.claudeHome },
+    index: index.port,
     harnessHome: join(user.home, 'harness'),
     projectRoot: () => user.workflow.root,
     profile: async () => profile,
@@ -181,10 +203,14 @@ async function flightRecorder(): Promise<void> {
     },
   })
   try {
-    await recorder.open(project, run, { id: 'perf', send: () => undefined })
+    await recorder.open(project, run, { id: 'perf', send: () => undefined, patch: () => undefined })
     await poll(500, POLL_FOR_MS, async () => tick?.())
+    // The scenario measures a live Run to its end: its timer still runs.
+    expect(tick).not.toBeNull()
   } finally {
     recorder.dispose()
+    await index.close()
+    for (const file of over) await rm(file, { force: true })
   }
 }
 
@@ -324,7 +350,7 @@ async function docsWatch(): Promise<void> {
 /** Every source at once, on live streaming. */
 async function allAtOnce(): Promise<void> {
   // Settled, not raced: a source that fails leaves none of the others running into the next test.
-  const settled = await Promise.allSettled([subagents(), bindingSignals(), registrySessions(), flightRecorder(), ticketsAndStages(), autoArchive(), limits(0), docsWatch()])
+  const settled = await Promise.allSettled([subagents(), bindingSignals(), registrySessions(), flightRecorder(0), ticketsAndStages(), autoArchive(), limits(0), docsWatch()])
   for (const result of settled) if (result.status === 'rejected') throw result.reason
 }
 
@@ -332,7 +358,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['subagents', subagents],
   ['binding-signals', bindingSignals],
   ['registry-sessions', registrySessions],
-  ['flight-recorder', flightRecorder],
+  ['flight-recorder', () => flightRecorder()],
   ['tickets-and-stages', ticketsAndStages],
   ['auto-archive', autoArchive],
   ['limits', () => limits()],

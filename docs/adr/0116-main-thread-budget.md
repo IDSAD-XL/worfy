@@ -151,3 +151,8 @@ worfy), [ADR-0083](0083-ci-ok-on-every-pr-is-the-merge-condition.md) (`ci-ok` н
   добавились `readRun`, `subagents`, `bindingSignals` и `bindingFile`. Записи Run-а Claude через поток не идут: вопрос
   учёта называет Run. Учёт лимитов читается от изменений costUsd не чаще одного раза в 20 s. Остальной текст пунктов 5
   и 7 не менялся.
+- **2026-12-02 — Ticket 10: пункты 5 и 7 по состоянию кода.** Пункт 5: файла `10-flight-recorder.ts` в `test/perf/known/`
+  больше нет. Пункт 7: хвосты transcript-ов живого Run-а для Flight Recorder-а, его timeline и summary теперь считает
+  worker индекса transcript-ов (`src/main/flight-recorder/run-timelines.ts`); хвост у Flight Recorder-а и учёта лимитов
+  один (`src/main/usage/run-reads.ts`). К вопросам worker-а добавились `runGrew`, `runTimeline` и `runClose`. Journal,
+  gate, git, GitHub и Run на Codex по-прежнему читает main thread. Остальной текст пунктов 5 и 7 не менялся.

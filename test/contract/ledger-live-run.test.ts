@@ -262,7 +262,7 @@ describe('the same numbers as before the ticket', () => {
     expect({ ...track, usage: [] }).toEqual({ ...(await readProjectTranscripts(input, { env, cache: new TranscriptCache(), platform: 'linux', lines: fileLines })), usage: [] })
   })
 
-  it('for a live Run with a Wave that names no Session: read whole each time', async () => {
+  it('for a live Run with a Wave that names no Session', async () => {
     const text = '/worfy:epic-wave tickets 05 of epic shop'
     await journal([STARTED[0]!, { at: '2026-03-03T09:00:00.000Z', kind: 'wave-started', wave: 1, tickets: ['05'], text }])
     const prompt = { type: 'user', sessionId: S1, cwd: LEDGER_ROOT, timestamp: '2026-03-03T09:00:01.000Z', isSidechain: false, message: { role: 'user', content: text } }

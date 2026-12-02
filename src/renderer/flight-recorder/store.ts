@@ -1,13 +1,14 @@
 // The state of the Run history screen (worfy-flight-recorder ticket 18): which Project and Run it shows,
 // the Runs to choose from, the timeline main computed for the Run (src/shared/ipc/runs.ts), and what the
-// user did on it — the span selected, the rows open, the stretch of time on screen. Main keeps sending
-// `runs.changed` for the open Run while it goes on (decision 07); the screen lets the Run go
+// user did on it — the span selected, the rows open, the stretch of time on screen. Main keeps sending what
+// changed of the open Run while it goes on (`runs.patched`, or the whole view as `runs.changed`; decision 07,
+// worfy-perf ticket 10): a change of a view this screen does not have opens the Run again. The screen lets it go
 // (`runs.close`) when it shows another one or the window leaves the view. The ledger of the Run on screen
 // (`ledger.read`, Epic worfy-limits-ledger ticket 08) is read once its timeline is there, and again when the Run
 // stops on screen: its Journal's `actual` comes with the stop.
 import { create } from 'zustand'
 import type { LedgerView } from '../../shared/ipc/ledger'
-import type { RunListItem, RunView } from '../../shared/ipc/runs'
+import { applyRunPatch, type RunListItem, type RunPatch, type RunView } from '../../shared/ipc/runs'
 import type { Span } from '../../shared/flight-recorder/spans'
 import { invoke, subscribe } from '../ipc'
 
@@ -66,9 +67,16 @@ let shown = 0
 /** Bumped by every ledger read and by every change of the Run on screen: an older answer is not taken. */
 let limitsAsked = 0
 
+/** The newest change of the Run on screen that could not be applied: main has a view this new. Not yet asked for. */
+let missed = -1
+/** An open sent to have the whole view of the Run on screen again: one at a time. */
+let reopening = false
+
 function onChanged(view: RunView): void {
   const state = useRunHistory.getState()
   if (view.projectId !== state.projectId || view.run !== state.run) return
+  // An older one: main's answer to an open overtook it, or came late.
+  if (view.rev !== undefined && state.view?.rev !== undefined && view.rev < state.view.rev) return
   const stopped = state.view?.run === view.run && state.view.timeline.live && !view.timeline.live
   useRunHistory.setState({ view })
   // The Run stopped on screen: the list read while it went on still calls it live, and its ledger had no `actual`.
@@ -76,6 +84,33 @@ function onChanged(view: RunView): void {
     void relist()
     void readLimits(view.projectId, view.run)
   }
+}
+
+function onPatched(patch: RunPatch): void {
+  const { projectId, run, view } = useRunHistory.getState()
+  if (patch.projectId !== projectId || patch.run !== run) return
+  if (view !== undefined && view.rev === patch.from) {
+    onChanged(applyRunPatch(view, patch))
+    return
+  }
+  // A change of a view that is not here: of one still on its way (the answer to the open), one that was lost, or an
+  // older one than the view on screen, for which reopen() does nothing.
+  missed = Math.max(missed, patch.rev)
+  if (view !== undefined) void reopen()
+}
+
+/** Has main send the whole view of the Run on screen again, once, when what is on screen is older than main's. */
+async function reopen(): Promise<void> {
+  const mine = held
+  if (reopening || mine === null || missed <= (useRunHistory.getState().view?.rev ?? -1)) return
+  reopening = true
+  missed = -1
+  const result = await invoke('runs.open', { ...mine, patches: true })
+  reopening = false
+  // Let go meanwhile: its close went to main after this open. An open that failed is tried again at the next change.
+  if (held === mine && result.ok) onChanged(result.value)
+  // A change that came meanwhile, newer than the answer.
+  void reopen()
 }
 
 /**
@@ -106,9 +141,10 @@ function ensureSubscribed(): void {
   subscribed = true
   try {
     subscribe('runs.changed', onChanged)
+    subscribe('runs.patched', onPatched)
   } catch (error) {
     subscribed = false
-    console.error('runs.changed: cannot subscribe', error)
+    console.error('runs.changed, runs.patched: cannot subscribe', error)
   }
 }
 
@@ -131,7 +167,8 @@ async function openRun(projectId: string, run: string): Promise<void> {
   ensureSubscribed()
   const mine = { projectId, run }
   held = mine
-  const result = await invoke('runs.open', { projectId, run })
+  missed = -1
+  const result = await invoke('runs.open', { projectId, run, patches: true })
   // Another Run was chosen, or the window left the view, while main computed this one: its close went
   // to main after this open, and main holds nothing for it. No second close: the same Run may be open
   // again since, and main keeps one subscription per window and Run, which that close would end.
@@ -141,9 +178,14 @@ async function openRun(projectId: string, run: string): Promise<void> {
     useRunHistory.setState({ error: result.error })
     return
   }
-  useRunHistory.setState({ view: result.value, error: null, expanded: defaultExpanded(result.value), window: null, selected: null })
+  // A whole view main sent since may have come first.
+  const sent = useRunHistory.getState().view
+  const view = sent?.run === run && (sent.rev ?? -1) > (result.value.rev ?? -1) ? sent : result.value
+  useRunHistory.setState({ view, error: null, expanded: defaultExpanded(view), window: null, selected: null })
   // Not awaited: the open answers once the timeline is there; the ledger, computed from the transcripts, comes after.
   void readLimits(projectId, run)
+  // A change came before this answer, and it is newer.
+  void reopen()
 }
 
 /**
@@ -312,6 +354,8 @@ export function expandableIds(spans: readonly Span[]): string[] {
 /** Back to nothing shown, for the tests. */
 export function resetRunHistory(): void {
   held = null
+  missed = -1
+  reopening = false
   shown += 1
   limitsAsked += 1
   // A test gives each case a bridge of its own: the next open subscribes to it.

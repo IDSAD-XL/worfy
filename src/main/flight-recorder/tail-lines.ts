@@ -1,7 +1,6 @@
-// The lines of a live Run's transcript files, read on from where the last read of each file stopped. The Flight Recorder
-// (service.ts) tails with it in the main process, the Limits ledger (src/main/usage/run-reads.ts) in the worker thread of
-// the transcript index: no Electron module here, and no Vendor's driver.
-import { stat } from 'node:fs/promises'
+// The lines of a live Run's transcript files, read on from where the last read of each file stopped: one tail of a Run for
+// the Flight Recorder and the Limits ledger (src/main/usage/run-reads.ts), in the app in the worker thread of the
+// transcript index: no Electron module here, and no Vendor's driver.
 import { readNewLines, type TailCursor } from '../claude-home/tail'
 import { streamLines, TranscriptCompactor, TranscriptParses, type ReadLines } from './transcripts'
 
@@ -16,8 +15,6 @@ interface TailedFile {
    */
   lines: string[]
   compactor: TranscriptCompactor
-  /** The size of the file the last time it was looked at: a read, or `changed`. */
-  size: number
 }
 
 /**
@@ -30,9 +27,15 @@ interface TailedFile {
 export class TailLines {
   private readonly files = new Map<string, TailedFile>()
   private used = new Set<string>()
+  private changes = 0
   readonly parses = new TranscriptParses()
 
   constructor(private readonly tail: typeof readNewLines = readNewLines) {}
+
+  /** Grows with the lines read: when a file gave new ones, was read again from its start, came or went. */
+  get version(): number {
+    return this.changes
+  }
 
   readonly read: ReadLines = async (file) => {
     if (!file.endsWith('.jsonl')) return streamLines(file)
@@ -48,9 +51,9 @@ export class TailLines {
     for (;;) {
       const chunk = await this.tail(file, cursor)
       if (chunk.cursor.fileId === null) {
-        // Not there: a Subagent's file before its first line, a transcript deleted. Kept with size -1,
-        // so `changed` sees the file when it comes.
-        this.files.set(file, { cursor: undefined, lines: [], compactor: new TranscriptCompactor(), size: -1 })
+        // Not there: a Subagent's file before its first line, a transcript deleted.
+        if (known?.cursor !== undefined) this.changes += 1
+        this.files.set(file, { cursor: undefined, lines: [], compactor: new TranscriptCompactor() })
         return null
       }
       if (chunk.reset) {
@@ -66,14 +69,11 @@ export class TailLines {
       cursor = chunk.cursor
       if (!chunk.more) break
     }
-    // A half-written last line lies past the cursor: the size `changed` saw last stays, so a line
-    // that is never finished does not count as new on every step.
-    const offset = cursor?.offset ?? 0
-    const size = known === undefined || reset ? offset : Math.max(known.size, offset)
+    if (known?.cursor === undefined || reset || added.length > 0) this.changes += 1
     // The same array, grown, while the file only grows; a new one after a reset (ReadLines).
     const lines = known === undefined || reset ? added : known.lines
     if (lines !== added) for (const line of added) lines.push(line)
-    this.files.set(file, { cursor, lines, compactor, size })
+    this.files.set(file, { cursor, lines, compactor })
     return lines
   }
 
@@ -84,22 +84,6 @@ export class TailLines {
 
   settle(): void {
     for (const file of this.files.keys()) if (!this.used.has(file)) this.files.delete(file)
-  }
-
-  /** Whether a file read so far has another size than it had: new lines, or a file replaced or gone. */
-  async changed(): Promise<boolean> {
-    let changed = false
-    for (const [file, entry] of this.files) {
-      const size = await stat(file).then(
-        (info) => info.size,
-        () => -1,
-      )
-      if (size !== entry.size) {
-        entry.size = size
-        changed = true
-      }
-    }
-    return changed
   }
 
   clear(): void {

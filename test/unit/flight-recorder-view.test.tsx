@@ -2,7 +2,7 @@
 // night Run (Epic, duration, stop reason, the Tickets by outcome, retries, who started it), the three cards of
 // the summary and the span a click selects, the `#N` of a retry on its bar and in its row, the block mark «!»
 // with `Waits:`, a cut-off span, the label of a lost source, the thin bars of a collapsed row's children, the
-// labels that cross no bar of their row, and the live timeline that follows `runs.changed`.
+// labels that cross no bar of their row, and the live timeline that follows `runs.patched` and `runs.changed`.
 //
 // The night Run is test/fixtures/flight-recorder/night-run-view.json: what the service answers for the
 // night-Run fixture (test/contract/flight-recorder-night-view.test.ts keeps it so). The other Runs are built
@@ -15,7 +15,7 @@ import { buildTimeline, type RunFacts } from '../../src/shared/flight-recorder/s
 import { summarize, WITHOUT_WORK_NOTE } from '../../src/shared/flight-recorder/summary'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { LedgerView } from '../../src/shared/ipc/ledger'
-import { runViewSchema, type RunListItem, type RunView } from '../../src/shared/ipc/runs'
+import { diffRunView, runViewSchema, type RunListItem, type RunView } from '../../src/shared/ipc/runs'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
 import { LABEL_GAP } from '../../src/renderer/flight-recorder/label-layout'
 import { openRunHistory } from '../../src/renderer/flight-recorder/open'
@@ -81,6 +81,7 @@ type LedgerAnswers = LedgerAnswer | LedgerAnswer[]
  */
 function fakeMain(projectId: string, items: RunListItem[], views: Record<string, RunView>, ledgers: Record<string, LedgerAnswers> = {}) {
   const calls: string[] = []
+  const inputs: unknown[] = []
   const ledgerReads: string[] = []
   const handlers = new Map<string, Set<(payload: unknown) => void>>()
   const ids = new Map<number, () => void>()
@@ -97,6 +98,7 @@ function fakeMain(projectId: string, items: RunListItem[], views: Record<string,
       }
       const { run } = (input ?? {}) as { run?: string }
       calls.push(`${channel}${run === undefined ? '' : ` ${run}`}`)
+      inputs.push(input)
       if (channel === 'runs.list') return Promise.resolve({ ok: true, value: { runs: items } })
       if (channel === 'runs.open') return Promise.resolve(run !== undefined && views[run] !== undefined ? { ok: true, value: views[run] } : { ok: false, error: `no Run ${run}` })
       if (channel === 'runs.close') return Promise.resolve({ ok: true, value: { closed: true } })
@@ -115,6 +117,7 @@ function fakeMain(projectId: string, items: RunListItem[], views: Record<string,
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
   return {
     calls,
+    inputs,
     ledgerReads,
     projectId,
     send: (channel: string, payload: unknown) => {
@@ -346,6 +349,84 @@ describe('a block, another Run and a live timeline', () => {
   })
 })
 
+// ── worfy-perf ticket 10: main sends what changed of a live Run ──────────────
+
+describe('the changes of a live Run', () => {
+  const live = (now: string, rev: number, over: Partial<RunFacts> = {}): RunView & { rev: number } => ({ ...viewOf(smallFacts({ run: { id: SMALL_RUN, startedAt: T('10:00'), stoppedAt: null, live: true }, now: T(now), ...over })), rev })
+  const item = smallItem({ live: true, stoppedAt: null, reason: null })
+  const opens = (calls: readonly string[]): number => calls.filter((call) => call.startsWith('runs.open')).length
+  const onScreen = (): RunView | undefined => useRunHistory.getState().view
+
+  it('are asked for, and follow on screen: what did not change stays the same object', async () => {
+    const first = live('11:00', 7)
+    const main = await show('p-1', [item], { [SMALL_RUN]: first })
+    expect(main.inputs.at(-1)).toEqual({ projectId: 'p-1', run: SMALL_RUN, patches: true })
+    const second = live('11:30', 9)
+    act(() => main.send('runs.patched', diffRunView(first, second)))
+    expect(onScreen()).toEqual(second)
+    expect(Number(screen.getByTestId('run-history-now').dataset.at)).toBe(Date.parse(T('11:30')))
+    // A span that is over is the same object: the screen has nothing to draw anew for it.
+    const ended = first.timeline.spans.findIndex((span) => span.kind === 'agent')
+    expect(onScreen()!.timeline.spans.find((span) => span.id === first.timeline.spans[ended]!.id)).toBe(first.timeline.spans[ended])
+    // A change of another Run, and one that is here already, change nothing.
+    act(() => main.send('runs.patched', { ...diffRunView(second, live('11:40', 10)), run: '2026-10-22T10-00-00-000Z-cccccc' }))
+    act(() => main.send('runs.patched', diffRunView(first, second)))
+    expect(onScreen()).toEqual(second)
+    expect(opens(main.calls)).toBe(1)
+  })
+
+  it('one over a view that is not here has the Run opened again, once, and the screen shows the answer', async () => {
+    const views = { [SMALL_RUN]: live('11:00', 7) }
+    const main = await show('p-1', [item], views)
+    views[SMALL_RUN] = live('11:20', 12)
+    // The change from 7 to 9 was lost.
+    act(() => main.send('runs.patched', diffRunView(live('11:05', 9), live('11:10', 10))))
+    act(() => main.send('runs.patched', diffRunView(live('11:10', 10), live('11:15', 11))))
+    await settle()
+    expect(opens(main.calls)).toBe(2)
+    expect(main.inputs.at(-1)).toEqual({ projectId: 'p-1', run: SMALL_RUN, patches: true })
+    expect(onScreen()).toEqual(views[SMALL_RUN])
+    act(() => main.send('runs.patched', diffRunView(views[SMALL_RUN]!, live('11:30', 13))))
+    expect(onScreen()).toEqual(live('11:30', 13))
+    await settle()
+    expect(opens(main.calls)).toBe(2)
+  })
+
+  it('one that comes before the answer to the open: the Run is opened again for it; an older answer does not take its place', async () => {
+    const { items } = threeRuns()
+    const answers = [live('11:00', 7), live('11:20', 12)].map((view) => ({ ...view, run: RUN_Z }))
+    const views: Record<string, RunView> = {}
+    Object.defineProperty(views, RUN_Z, { get: () => answers.shift() })
+    const main = slowMain(items, views)
+    render(<RunHistoryView />)
+    act(() => void openRunHistory('p-1', RUN_Z))
+    await main.answer(false, true)
+    // The open waits for its answer; main already tells of a change over it.
+    act(() => main.patched({ ...diffRunView(live('11:00', 7), live('11:10', 8)), run: RUN_Z }))
+    await main.answer()
+    expect(main.calls.filter((call) => call === `runs.open ${RUN_Z}`)).toHaveLength(2)
+    expect(onScreen()?.rev).toBe(12)
+    // A whole view older than the one on screen.
+    act(() => main.send({ ...live('11:00', 7), run: RUN_Z }))
+    expect(onScreen()?.rev).toBe(12)
+    // The Run is let go by one close.
+    act(() => setView('canvas'))
+    await main.answer()
+    expect([...main.held]).toEqual([])
+  })
+
+  it('a patch that ends the Run reads the list and the ledger again, as a whole view does', async () => {
+    const first = live('11:00', 7)
+    const main = await show('p-1', [item], { [SMALL_RUN]: first })
+    const lists = main.calls.filter((call) => call === 'runs.list').length
+    act(() => main.send('runs.patched', diffRunView(first, { ...viewOf(smallFacts()), rev: 8 })))
+    await settle()
+    expect(onScreen()?.timeline.live).toBe(false)
+    expect(main.calls.filter((call) => call === 'runs.list')).toHaveLength(lists + 1)
+    expect(main.ledgerReads).toHaveLength(2)
+  })
+})
+
 // ── worfy-autopilot-queue ticket 18: a Run over a queue of Epics, the wait for the Orchestrator ──
 
 describe('a Run over a queue of Epics and a Run that waited for its Orchestrator', () => {
@@ -508,7 +589,7 @@ function slowMain(items: RunListItem[] | (() => RunListItem[]), views: Record<st
   const held = new Set<string>()
   const calls: string[] = []
   const waiting: (() => void)[] = []
-  const handlers = new Set<(payload: unknown) => void>()
+  const handlers = new Map<string, Set<(payload: unknown) => void>>()
   const bridge: WorfyBridge = {
     invoke: (channel, input) => {
       // The ledger of a Run is not what these tests hold main to: it answers at once, with none.
@@ -523,8 +604,8 @@ function slowMain(items: RunListItem[] | (() => RunListItem[]), views: Record<st
       const answer = channel === 'runs.list' ? { ok: true, value: { runs: typeof items === 'function' ? items() : items } } : { ok: true, value: views[run ?? ''] }
       return new Promise((resolve) => waiting.push(() => resolve(answer as never)))
     },
-    on: (_channel, handler) => {
-      handlers.add(handler)
+    on: (channel, handler) => {
+      handlers.set(channel, (handlers.get(channel) ?? new Set()).add(handler))
       return handlers.size
     },
     off: () => undefined,
@@ -545,10 +626,10 @@ function slowMain(items: RunListItem[] | (() => RunListItem[]), views: Record<st
       if (once) return
     }
   }
-  const send = (payload: unknown) => {
-    for (const handler of handlers) handler(payload)
+  const sendOn = (channel: string) => (payload: unknown) => {
+    for (const handler of handlers.get(channel) ?? []) handler(payload)
   }
-  return { held, calls, answer, send }
+  return { held, calls, answer, send: sendOn('runs.changed'), patched: sendOn('runs.patched') }
 }
 
 describe('the screen and main hold the same Run, whatever order main answers in', () => {

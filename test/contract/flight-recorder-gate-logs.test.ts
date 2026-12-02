@@ -8,7 +8,7 @@
 // Nothing is written to the Harness home or the repository.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,6 +22,7 @@ import { gitRunner, type GitRunner } from '../../src/main/workflow/stages'
 import { GREEN_CACHE_NOTE } from '../../src/shared/flight-recorder/from-gate'
 import { buildTimeline, LOST_SOURCE_LABELS, type RunFacts, type Span, type StageEventFact, type WorkFact } from '../../src/shared/flight-recorder/spans'
 import { DEFAULT_PIPELINE, type PipelineStage } from '../../src/shared/workflow/pipeline'
+import { removeTestTree } from '../remove'
 
 const GATE_LOG = join(__dirname, '..', '..', 'harness', 'hooks', 'gate-log.mjs')
 const NIGHT_HARNESS = join(__dirname, '..', 'fixtures', 'flight-recorder', 'night-run', 'harness')
@@ -126,6 +127,31 @@ function treeState(root: string): Map<string, string> {
 }
 
 describe('gate runs as facts of a Run', () => {
+  it('are read once while the Run is open: a record read is not read again, one that came since is, one whose folder is gone is not kept (worfy-perf ticket 10)', async () => {
+    const worktree = join(dir, 'wt', '05')
+    mkdirSync(worktree, { recursive: true })
+    const first = writeRun({ tag: 'aaaa1111', end: '10:40', worktree, head: SHA('a') })
+    // A run that has not ended: its folder is there, its record is not.
+    const going = writeRun({ tag: 'aaaa1111', end: '11:40', worktree, head: SHA('b') })
+    const record = readFileSync(join(going, 'timings.json'))
+    rmSync(join(going, 'timings.json'))
+    const known: NonNullable<Parameters<typeof readGateLogs>[0]['known']> = new Map()
+    const options = { harnessHome, since: T('10:00'), until: T('14:00'), now: RUN_END }
+    const read = await readGateLogs({ ...options, known })
+    expect(read).toEqual(await readGateLogs(options))
+    expect(read.work.filter((fact) => fact.kind === 'gate').map((fact) => fact.sha)).toEqual([SHA('a')])
+    expect(read.lost).toHaveLength(1)
+
+    writeFileSync(join(first, 'timings.json'), 'no record any more')
+    writeFileSync(join(going, 'timings.json'), record)
+    const next = await readGateLogs({ ...options, known })
+    expect(next.work.filter((fact) => fact.kind === 'gate').map((fact) => fact.sha)).toEqual([SHA('a'), SHA('b')])
+    expect(next.lost).toEqual([])
+
+    removeTestTree(first)
+    expect((await readGateLogs({ ...options, known })).work.filter((fact) => fact.kind === 'gate').map((fact) => fact.sha)).toEqual([SHA('b')])
+  })
+
   it('gives two runs of one worktree with different heads each to its own Ticket, by head', async () => {
     const worktree = join(dir, 'wt', '05')
     mkdirSync(worktree, { recursive: true })
