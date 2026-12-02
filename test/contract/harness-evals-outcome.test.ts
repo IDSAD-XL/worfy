@@ -785,7 +785,59 @@ function keptRun(parent: string, scaffold: string, agent: string, answer: string
 function keptRunFailure(which: string, code: number | null, signal: string | null, stdout: string, stderr: string, error?: Error): Error {
   const tail = (text: string): string => (text.length > 2000 ? `…${text.slice(-2000)}` : text).trim()
   const spawnError = error ? `, spawn error ${error.message}` : ''
-  return new Error(`kept run: ${stderr.trim()} [${which}: exit code ${code ?? 'none'}, signal ${signal ?? 'none'}${spawnError}, stdout ${JSON.stringify(tail(stdout))}]`)
+  return new Error(`kept run: ${stderr.trim()} [${which}: exit code ${code ?? 'none'}${exitCodeMeaning(code)}, signal ${signal ?? 'none'}${spawnError}, stdout ${JSON.stringify(tail(stdout))}]`)
+}
+
+/**
+ * What an exit code of Windows says beyond its number. The MSYS runtime of Git Bash gives a Windows
+ * parent the signal that ended a process in the second byte (pinfo::exit in winsup/cygwin/pinfo.cc),
+ * so 2304 is SIGKILL, and it was sent with kill() of an MSYS process: the runtime has no other source
+ * of it (msys2-runtime 3.6.5), and a TerminateProcess leaves the code its caller names instead (1 from
+ * Node and taskkill, 137 from `kill -f -9`).
+ */
+function exitCodeMeaning(code: number | null, platform = process.platform): string {
+  if (platform !== 'win32' || code === null) return ''
+  if (code >= 0xc0000000) return ` (NT status 0x${code.toString(16)})`
+  const signal = code >> 8
+  return signal > 0 && signal < 65 && (code & 0xff) === 0 ? ` (0x${code.toString(16)}: ended by signal ${signal} sent through the MSYS runtime)` : ''
+}
+
+/**
+ * Read by every bash of keptRuns before its script (BASH_ENV): writes each command with its time and
+ * pid to KEPT_RUN_LOG, and for a bash of Git Bash its pid there and in Windows. The commands go to a
+ * descriptor of their own, so the script's stdout and stderr stay as they are. Needs bash 5
+ * (EPOCHREALTIME); the 3.2 of macOS would write the commands to stderr, so there it does nothing.
+ * `set -x`, not a DEBUG trap: with a trap `bash -c` starts its last command instead of becoming it.
+ */
+const BASH_ENV_SCRIPT = `if [ "\${BASH_VERSINFO[0]}" -ge 5 ] && exec {kept_run_log}>>"$KEPT_RUN_LOG"; then
+  if [ -r "/proc/$$/winpid" ]; then read -r kept_run_winpid <"/proc/$$/winpid"; printf '# bash pid %s, Windows pid %s\\n' "$$" "$kept_run_winpid" >&"$kept_run_log"; fi
+  BASH_XTRACEFD=$kept_run_log PS4='+ $EPOCHREALTIME $BASHPID '
+  set -x
+fi
+`
+/** The last commands a kept run wrote to its log. */
+function lastCommands(log: string): string {
+  const lines = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : []
+  const last = [...lines.filter((line) => line.startsWith('# bash ')), ...lines.filter((line) => !line.startsWith('# bash ')).slice(-8)]
+  return last.length === 0 ? 'last commands: none recorded' : ['last commands (time, pid, command):', ...last.map((line) => (line.length > 300 ? `${line.slice(0, 300)}…` : line))].join('\n')
+}
+/**
+ * The processes of a /proc of Git Bash, one line each: pid, parent, group, Windows pid, command. Only
+ * a process of the MSYS runtime can send another a signal, so the sender, when it still runs, is one
+ * of them (`kill`, or a bash with a kill in it). bash alone reads it, no process per file.
+ */
+function msysProcesses(proc = '/proc'): string {
+  const script = `for d in "$1"/[0-9]*; do
+  set -- "$1"
+  for f in ppid pgid winpid; do v=; read -r v <"$d/$f"; set -- "$@" "\${v:-?}"; done
+  c=; while IFS= read -r -d '' a; do c="$c $a"; done <"$d/cmdline"
+  printf '%s %s %s %s%s\\n' "\${d##*/}" "$2" "$3" "$4" "\${c//$'\\n'/ }"
+done 2>/dev/null`
+  // A deaf process can hold its cmdline back: what was read by then is still shown.
+  const list = spawnSync('bash', ['-c', script, 'processes', proc], { encoding: 'utf8', env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot }, timeout: ms(3_000) })
+  const lines = (list.stdout ?? '').split('\n').filter(Boolean)
+  if (list.error) lines.push(`(not complete: ${list.error.message})`)
+  return lines.map((line) => (line.length > 200 ? `${line.slice(0, 200)}…` : line)).join('\n')
 }
 
 /**
@@ -793,18 +845,50 @@ function keptRunFailure(which: string, code: number | null, signal: string | nul
  * HOME and TMP, so they do not meet. The scaffold takes about 4 s of git and bash per run on Windows
  * (on the PC, quiet: 157 s of the 175 s of the setup of the tests-intact check, 38 runs one after
  * another), so one after another they outgrew the setup timeout under the load of a gate full.
+ *
+ * Three times a scaffold here ended on a Windows runner with code 2304 and no output (worfy-polish
+ * 196, exitCodeMeaning): who sent the signal is not known. So a failure says when the script ended,
+ * what ran beside it and its last commands; on Windows also the processes of the MSYS runtime at that
+ * moment. It comes after every lane has ended, with the failure of each: one bash hit, or several.
  */
 async function keptRuns(parent: string, scaffold: string, agents: Record<string, string>, answer: string): Promise<Record<string, { root: string; trace: string }>> {
   const bash = (which: string, script: string, run: KeptRun): Promise<void> =>
     new Promise((done, fail) => {
-      const child = spawn('bash', ['-c', script], { cwd: run.work, env: run.env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const log = `${run.root}.log`
+      const env = { ...run.env, BASH_ENV: bashEnv, KEPT_RUN_LOG: log.split(sep).join('/') }
+      const started = Date.now()
+      const child = spawn('bash', ['-c', script], { cwd: run.work, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      running.add(which)
       let stdout = ''
       let stderr = ''
+      let seen = ''
+      // On `exit`, not on `close`: that waits for every process that holds the output.
+      child.on('exit', (code) => {
+        running.delete(which)
+        if (code === 0) return
+        const ended = new Date()
+        const beside = running.size === 0 ? 'no other script' : `${running.size} other ${running.size === 1 ? 'script' : 'scripts'} of keptRuns (${[...running].join(', ')})`
+        seen = [
+          '',
+          `ran ${ended.getTime() - started} ms, ended at ${ended.toISOString()}, beside ${beside}`,
+          `run folder: ${run.root}`,
+          lastCommands(log),
+          ...(process.platform === 'win32' ? ['MSYS processes (pid, parent, group, Windows pid, command):', msysProcesses()] : []),
+        ].join('\n')
+      })
       child.stdout.setEncoding('utf8').on('data', (data: string) => (stdout += data))
       child.stderr.setEncoding('utf8').on('data', (data: string) => (stderr += data))
       child.on('error', fail)
-      child.on('close', (code, signal) => (code === 0 ? done() : fail(keptRunFailure(which, code, signal, stdout, stderr))))
+      child.on('close', (code, signal) => {
+        if (code === 0) return done()
+        const failure = keptRunFailure(which, code, signal, stdout, stderr)
+        failure.message += seen
+        fail(failure)
+      })
     })
+  const bashEnv = join(parent, 'bash-env.sh').split(sep).join('/')
+  writeFileSync(bashEnv, BASH_ENV_SCRIPT)
+  const running = new Set<string>()
   const names = Object.keys(agents)
   const runs: Record<string, { root: string; trace: string }> = {}
   let next = 0
@@ -822,7 +906,10 @@ async function keptRuns(parent: string, scaffold: string, agents: Record<string,
       runs[name] = sealKeptRun(run, agents[name]!, answer)
     }
   }
-  await Promise.all(Array.from({ length: Math.min(availableParallelism(), names.length) }, lane))
+  const lanes = await Promise.allSettled(Array.from({ length: Math.min(availableParallelism(), names.length) }, lane))
+  const failures = lanes.flatMap((ended) => (ended.status === 'rejected' ? [ended.reason as Error] : []))
+  if (failures.length > 1) throw new Error(failures.map((failure) => failure.message).join('\n\n'))
+  if (failures.length === 1) throw failures[0]
   return runs
 }
 
@@ -930,6 +1017,85 @@ describe('keptRuns, the kept runs of several stub agents side by side', () => {
     await expect(keptRuns(parent, 'true', { fine: 'true', quiet: 'echo only on stdout; exit 5' }, 'Done.')).rejects.toThrow(
       'kept run:  [the agent quiet: exit code 5, signal none, stdout "only on stdout"]',
     )
+  })
+
+  // worfy-polish 196: a script that ended with code 2304 and no output, three times on Windows runners.
+  const failureOf = async (run: Promise<unknown>): Promise<string> =>
+    run.then(
+      () => {
+        throw new Error('the kept runs did not fail')
+      },
+      (error: Error) => error.message,
+    )
+  /** BASH_XTRACEFD to a file kept per run takes bash 5 (macOS has 3.2). */
+  const tracesBash = (): boolean => Number(spawnSync('bash', ['-c', 'echo "${BASH_VERSINFO[0]}"'], { encoding: 'utf8' }).stdout) >= 5
+
+  it('says how long the failed script ran, when it ended, which scripts ran beside it, the run folder and its last commands', async () => {
+    const parent = tempDir('outcome-kept-runs-')
+    const pid = JSON.stringify(join(parent, 'pid').split(sep).join('/'))
+    // `beside` outlives `broken`: it ends only once the process of `broken` is gone and reaped.
+    const beside = `until [ -s ${pid} ]; do sleep 0.05; done; while kill -0 "$(cat ${pid})" 2>/dev/null; do sleep 0.05; done`
+    const message = await failureOf(keptRuns(parent, 'true', { broken: `echo "$$" >${pid}.new; mv ${pid}.new ${pid}; (exit 7); exit 3`, beside }, 'Done.'))
+    expect(message).toMatch(/^kept run: {2}\[the agent broken: exit code 3, signal none, stdout ""\]\n/)
+    expect(message).toMatch(/\nran \d+ ms, ended at \d{4}-\d\d-\d\dT[\d:.]+Z, beside 1 other script of keptRuns \(the agent beside\)\n/)
+    const folder = /\nrun folder: (.+)\n/.exec(message)?.[1] ?? ''
+    expect(dirname(folder)).toBe(realpathSync(parent))
+    if (tracesBash()) expect(message).toMatch(/\nlast commands \(time, pid, command\):\n[^]*\+ \d+[.,]\d+ \d+ exit 7\n\+ \d+[.,]\d+ \d+ exit 3(\n|$)/)
+    else expect(message).toMatch(/\nlast commands: none recorded/)
+    if (process.platform === 'win32') expect(message).toMatch(/\nMSYS processes \(pid, parent, group, Windows pid, command\):\n[^]*bash/)
+    else expect(message).not.toContain('MSYS processes')
+  })
+
+  it('records the commands of the bash scripts a script starts, and adds nothing to its output', async () => {
+    const parent = tempDir('outcome-kept-runs-')
+    const nested = join(parent, 'nested.sh')
+    writeFileSync(nested, 'set -euo pipefail\necho from the nested script >&2\ntest -e missing\n')
+    const message = await failureOf(keptRuns(parent, `bash ${JSON.stringify(nested.split(sep).join('/'))}`, { one: 'true' }, 'Done.'))
+    expect(message).toMatch(/^kept run: from the nested script \[the scaffold of one: exit code 1, signal none, stdout ""\]\n/)
+    if (tracesBash()) expect(message).toMatch(/\n\+ \d+[.,]\d+ \d+ test -e missing(\n|$)/)
+  })
+
+  it('names the signal of a bash ended by kill -9: on Windows that is exit code 2304 and an empty output', async () => {
+    const message = await failureOf(keptRuns(tempDir('outcome-kept-runs-'), 'true', { killed: 'kill -9 $$; sleep 5' }, 'Done.'))
+    expect(message).toMatch(
+      process.platform === 'win32'
+        ? /^kept run: {2}\[the agent killed: exit code 2304 \(0x900: ended by signal 9 sent through the MSYS runtime\), signal none, stdout ""\]/
+        : /^kept run: {2}\[the agent killed: exit code none, signal SIGKILL, stdout ""\]/,
+    )
+  })
+
+  it('reads the exit codes of Windows: a signal of the MSYS runtime, an NT status, and plain codes as they are', () => {
+    expect(exitCodeMeaning(2304, 'win32')).toBe(' (0x900: ended by signal 9 sent through the MSYS runtime)')
+    expect(exitCodeMeaning(3840, 'win32')).toBe(' (0xf00: ended by signal 15 sent through the MSYS runtime)')
+    expect(exitCodeMeaning(0xc0000142, 'win32')).toBe(' (NT status 0xc0000142)')
+    for (const code of [null, 0, 1, 9, 137, 255, 2305, 0x8000]) expect(exitCodeMeaning(code, 'win32'), `${code}`).toBe('')
+    expect(exitCodeMeaning(2304, 'linux')).toBe('')
+  })
+
+  it('fails only when every lane has ended, and names each script that failed', async () => {
+    const parent = tempDir('outcome-kept-runs-')
+    const [a, b] = ['a', 'b'].map((name) => JSON.stringify(join(parent, name).split(sep).join('/')))
+    const meet = (mine: string, other: string, code: number): string => `: >${mine}; until [ -e ${other} ]; do sleep 0.05; done; exit ${code}`
+    const message = await failureOf(keptRuns(parent, 'true', { first: meet(a!, b!, 3), second: meet(b!, a!, 4) }, 'Done.'))
+    expect(message).toContain('[the agent first: exit code 3,')
+    expect(message).toContain('[the agent second: exit code 4,')
+  })
+
+  it('lists the processes of a /proc folder: pid, parent, group, Windows pid and the command line', () => {
+    const proc = tempDir('outcome-proc-')
+    const addProcess = (pid: string, files: Record<string, string>): void => {
+      mkdirSync(join(proc, pid))
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(proc, pid, name), text)
+    }
+    addProcess('12', { cmdline: '/usr/bin/kill\0-f\0-9\0' + '34\0', ppid: '11\n', pgid: '10\n', winpid: '5012\n' })
+    addProcess('34', { cmdline: `bash\0-c\0${'x'.repeat(500)}\0`, ppid: '1\n', pgid: '34\n', winpid: '5034\n' })
+    addProcess('56', {})
+    mkdirSync(join(proc, 'self'))
+    const lines = msysProcesses(proc.split(sep).join('/')).split('\n')
+    expect(lines[0]).toBe('12 11 10 5012 /usr/bin/kill -f -9 34')
+    expect(lines[1]).toMatch(/^34 1 34 5034 bash -c x{100,190}…$/)
+    expect(lines[2]).toBe('56 ? ? ?')
+    expect(lines).toHaveLength(3)
   })
 })
 
