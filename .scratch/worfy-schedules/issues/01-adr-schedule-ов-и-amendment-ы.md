@@ -52,7 +52,48 @@ critic-а, возражение 1; «Волны», Wave 1
 ## Готово, когда
 
 - [ ] Новый ADR записывает решения Epic-а с номерами Q grilling-а и spec-а.
+  - evidence: commit pass · worfy-schedules/01: ADR-0118 and the Amendments of ADR-0114, ADR-0098 and ADR-0005 · - - · beb017ec0badd7fb85f44ad3949707b4047e7be4
 - [ ] Amendment-ы ADR-0114 (граница 3), ADR-0098 (пункт 3) и ADR-0005 (worktree-ы и ветки `schedule/*`) и строка
       инвентаря ADR-0005 — в `main`.
 - [ ] (вручную) Владелец принял тексты трёх Amendment-ов и новый ADR на PR этого Ticket-а.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Только документы. Всё предложено владельцу: статус ADR-0118 — «предложен» (форма прежних ADR-0104 и ADR-0105), каждый
+Amendment «действует с его принятием владельцем». Принял — в строке статуса ADR-0118 меняется одно место.
+
+- **ADR-0118** — `docs/adr/0118-schedules.md`: решения с номерами Q grilling-а и spec-а, решения владельца 2026-12-02 по
+  Ticket-у 02, что не меняется (ADR-0100, 0091, 0066, 0108 и ещё пять), открытое, варианты.
+- **Amendment-ы 2026-12-02**, последними: ADR-0114 (граница 3 — текст spec-а и Q4 spec-а), ADR-0098 (пункт 3, корни),
+  ADR-0005 (исключение — текст spec-а; инвентарь — два файла).
+- **`CONTEXT.md`, Schedule:** «любая правка ждёт нового Accept» стало «правка любого из них»: имя, правило и порог согласия
+  не снимают. Страницы Feature не правились: кода Schedule-ов нет, и ни одна их фраза не стала неверной.
+
+**Что владельцу решить, кроме текстов** (ADR-0118, «Что остаётся открытым», пункт 1). Q1 spec-а «push всегда ждёт
+владельца» одной Approval policy не держится. unattended Session Claude Code идёт в `bypassPermissions`
+(`src/main/vendors/claude/options.ts:932`), и простой `git push` до политики не доходит; unattended Codex идёт в Full
+access и не спрашивает вовсе (ADR-0098, «Codex»). park бывает только при On. Нужно выбрать до Ticket-ов 13 и 06: hook
+worfy (рекомендация), известная граница или другой режим.
+
+Решено по ходу, где spec молчит или спорит с собой:
+
+- «Чистый» worktree: `git status` пуст (untracked — правка), коммитов нет ни на ветке, ни на HEAD; не ясно — остаётся.
+- Remove worktree — в исключении ADR-0005: в тексте spec-а его там не было, а в решении о run-е он есть; ветка с
+  коммитами остаётся.
+- Off и Shadow: park-а нет, запрос получает отказ, как у Run-а (ADR-0098, пункт 1).
+- Уведомления: текст spec-а («Scheduled run») называет три исхода, таблица сбоев — ещё Interrupted и остановки, после
+  которых Schedule ждёт человека. В ADR — таблица.
+- Отпечаток не ловит процесс, который перепишет файл вместе с ним: записано в ADR.
+
+Открытое для Ticket-а 06: `--no-track` и hooks репозитория у `git worktree add`; пункт Schedule-а без Project-а (ядро уже
+держит пункты всей Machine, `assistant/items.json`); исход при cap 2 ADR-0108.
+
+Где сверено: `src/main/agent/auto-approve/policy.ts` (порядок, push), `roots.ts`, `run-approval.ts`,
+`src/main/workflow/fetch.ts` и ADR-0107, пункт 6 (fetch уже есть), `src/main/changes/git.ts` (`EXACT_FORMS`),
+`src/main/autopilot/chat-confirm.ts` (`UNATTENDED_MESSAGE`), `src/main/vendors/claude/query.ts:499` (hook памяти в любой
+unattended Session), `harness/lib/protected-areas.cjs` (`openPlaces`: TMPDIR открыт).
+
+Проверки: `pnpm lint` (в нём `check-feature-docs` и `evidence-check`) — exit 0; `pnpm typecheck` — exit 0; семь файлов
+test-ов о документах и правиле повтора — exit 0; `story-check` — exit 0; gate fast — exit 0 с «nothing ran» (в diff только
+документы, это не зелёный). Полный `pnpm test` не гонялся: его гонит CI.
