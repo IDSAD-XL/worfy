@@ -5,6 +5,8 @@
 // mode the rail's and the footer's buttons are inert. Ticket 05 moves a button with its menu and keys, ticket 06 with a
 // drag: native drag events with a stub of DataTransfer, as test/unit/queue-list.test.tsx sends them.
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { openRunHistory, readyCount, prCounts, tickets } = vi.hoisted(() => ({
@@ -47,7 +49,7 @@ vi.mock('../../src/renderer/settings/useAppSettings', async (importOriginal) => 
   }
 })
 
-import type { ViewButtons } from '../../src/shared/layout/view-buttons'
+import { VIEW_BUTTON_IDS, type ViewButtons } from '../../src/shared/layout/view-buttons'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
 import { setFocusActive } from '../../src/renderer/focus/focus-state'
 import { acceptAppSettings } from '../../src/renderer/settings/useAppSettings'
@@ -127,10 +129,17 @@ describe('a layout the person made', () => {
     expect(within(screen.getByRole('contentinfo', { name: 'Footer' })).queryByRole('group', { name: 'Views' })).toBeNull()
   })
 
-  it('tells the header how many buttons it holds: from four on, the labels give way at 1400 px (shell.css)', () => {
-    useLayout({ header: ['canvas', 'session', 'pipeline', 'history'], rail: ['pull-requests'], footer: ['acceptance'] })
+  // Every count there can be: a button added later never falls out of the rule.
+  it.each(VIEW_BUTTON_IDS.map((_, n) => n + 1))('marks the header that holds four buttons or more, whose labels give way at 1400 px (shell.css): %i', (count) => {
+    useLayout({ header: VIEW_BUTTON_IDS.slice(0, count), rail: [], footer: VIEW_BUTTON_IDS.slice(count) })
     render(<AppShell project={PROJECT} />)
-    expect(header().dataset.count).toBe('4')
+    expect(header().dataset.many).toBe(count >= 4 ? 'true' : undefined)
+  })
+
+  it('the rule of the stylesheet goes by that mark, not by a list of counts', () => {
+    const css = readFileSync(join(__dirname, '../../src/renderer/shell/shell.css'), 'utf8')
+    expect(css).toContain(".w-view-zone--header[data-many='true'] .w-segmented__label")
+    expect(css).not.toContain('data-count')
   })
 })
 

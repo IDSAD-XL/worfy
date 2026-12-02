@@ -17,13 +17,15 @@ import { dateWords, kindWords, outcomeWords, prWords } from './words'
 export interface ScheduleHistoryProps {
   /** A new object after each reading of the list: the history is then asked for again. */
   schedule: ScheduleView
+  /** The time zone of the Machine it runs on. */
+  timeZone: string
   /** Whether the Project of the Schedule is in the list of Projects. */
   projectKnown: boolean
   /** Removes the worktree a run left; without it there is no button. */
   onRemoveWorktree?: ((run: ScheduledRun) => void) | undefined
 }
 
-export function ScheduleHistory({ schedule, projectKnown, onRemoveWorktree }: ScheduleHistoryProps) {
+export function ScheduleHistory({ schedule, timeZone, projectKnown, onRemoveWorktree }: ScheduleHistoryProps) {
   const [runs, setRuns] = useState<readonly ScheduledRun[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -48,7 +50,7 @@ export function ScheduleHistory({ schedule, projectKnown, onRemoveWorktree }: Sc
       {runs !== null && runs.length > 0 ? (
         <ul className="w-sch-runs" aria-label={`History of ${schedule.name}`}>
           {runs.map((run) => (
-            <RunLine key={run.id} run={run} schedule={schedule} projectKnown={projectKnown} onRemoveWorktree={onRemoveWorktree} />
+            <RunLine key={run.id} run={run} schedule={schedule} timeZone={timeZone} projectKnown={projectKnown} onRemoveWorktree={onRemoveWorktree} />
           ))}
         </ul>
       ) : null}
@@ -85,17 +87,17 @@ interface RunLineProps extends ScheduleHistoryProps {
   run: ScheduledRun
 }
 
-function RunLine({ run, schedule, projectKnown, onRemoveWorktree }: RunLineProps) {
-  const { timeZone } = schedule.rule
+function RunLine({ run, schedule, timeZone, projectKnown, onRemoveWorktree }: RunLineProps) {
+  const rule = schedule.rule.timeZone
   const session = sessionOf(run, schedule.projectId, projectKnown)
   const { pr } = run
   const kept = run.worktree !== null && run.outcome !== null
   return (
     <li className="w-sch-run">
       <p className="w-sch-run__head">
-        <span data-testid="run-planned">{dateWords(run.plannedAt, timeZone)}</span>
+        <span data-testid="run-planned">{dateWords(run.plannedAt, { rule, machine: timeZone })}</span>
         <span className="w-sch-muted" data-testid="run-kind">
-          {kindWords(run, timeZone)}
+          {kindWords(run, rule)}
         </span>
         {run.startedAt !== null && run.endedAt !== null ? (
           <span className="w-sch-muted" data-testid="run-duration">

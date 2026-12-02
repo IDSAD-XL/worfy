@@ -28,8 +28,8 @@ export type ScheduleView = z.output<typeof scheduleViewSchema>
 const byId = z.object({ id: scheduleIdSchema })
 const done = z.object({})
 
-/** Every Schedule of the Machine; a Linked machine gets those of the Projects it sees. */
-export const schedulesList = invokeChannel('schedules.list', z.void(), z.object({ schedules: z.array(scheduleViewSchema) }), 'project', 'read')
+/** Every Schedule of the Machine, and its time zone; a Linked machine gets the Schedules of the Projects it sees. */
+export const schedulesList = invokeChannel('schedules.list', z.void(), z.object({ schedules: z.array(scheduleViewSchema), timeZone: z.string().min(1) }), 'project', 'read')
 
 /** The last 50 runs of a Schedule, newest first. */
 export const schedulesHistory = invokeChannel('schedules.history', byId, z.object({ runs: z.array(scheduledRunSchema) }), 'project', 'read')

@@ -76,6 +76,8 @@ let calls: { channel: string; input: unknown; machine?: string }[]
 let emit: (channel: string, payload: unknown) => void
 let list: ScheduleView[]
 let history: Record<string, ScheduledRun[]>
+/** The time zone of the window's Machine. */
+let machineZone: string
 
 function preload(answers: Record<string, Answer> = {}, activeId: string | null = SHOP): void {
   const handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
@@ -88,7 +90,7 @@ function preload(answers: Record<string, Answer> = {}, activeId: string | null =
     const own = answers[channel]
     if (own !== undefined) return own(input)
     // Copies, as they come over IPC: an answer never is the object of the answer before.
-    if (channel === 'schedules.list') return { ok: true, value: { schedules: structuredClone(list) } }
+    if (channel === 'schedules.list') return { ok: true, value: { schedules: structuredClone(list), timeZone: machineZone } }
     if (channel === 'schedules.history') return { ok: true, value: { runs: structuredClone(history[(input as { id: string }).id] ?? []) } }
     if (channel === 'projects.list') return { ok: true, value: projects(activeId) }
     if (channel === 'link.state') return { ok: true, value: { revision: 1, linked: [] } }
@@ -128,6 +130,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW })
   list = []
   history = {}
+  machineZone = 'Europe/Berlin'
 })
 
 afterEach(() => {
@@ -179,15 +182,15 @@ describe('the list', () => {
     list = [schedule(1)]
     const answers: ((result: IpcResult<unknown>) => void)[] = []
     let asked = 0
-    await view({}, { 'schedules.list': () => (asked++ === 0 ? { ok: true, value: { schedules: list } } : new Promise((resolve) => answers.push(resolve))) })
+    await view({}, { 'schedules.list': () => (asked++ === 0 ? { ok: true, value: { schedules: list, timeZone: machineZone } } : new Promise((resolve) => answers.push(resolve))) })
     act(() => emit('schedules.changed', { projectId: SHOP }))
     act(() => emit('schedules.changed', { projectId: SHOP }))
     act(() => emit('schedules.changed', { projectId: SHOP }))
     // One question at a time; what changed meanwhile is asked for once.
     expect(asked).toBe(2)
-    await act(async () => answers[0]!({ ok: true, value: { schedules: [] } }))
+    await act(async () => answers[0]!({ ok: true, value: { schedules: [], timeZone: machineZone } }))
     expect(asked).toBe(3)
-    await act(async () => answers[1]!({ ok: true, value: { schedules: [schedule(2)] } }))
+    await act(async () => answers[1]!({ ok: true, value: { schedules: [schedule(2)], timeZone: machineZone } }))
     expect(screen.getAllByRole('article').map((each) => each.getAttribute('aria-label'))).toEqual(['schedule 2'])
     expect(asked).toBe(3)
   })
@@ -195,7 +198,7 @@ describe('the list', () => {
   it('an error is said, the Schedules read before stay, and the next answer clears it', async () => {
     list = [schedule(1)]
     let broken = false
-    await view({}, { 'schedules.list': () => (broken ? { ok: false, error: 'schedules.list failed: no disk' } : { ok: true, value: { schedules: list } }) })
+    await view({}, { 'schedules.list': () => (broken ? { ok: false, error: 'schedules.list failed: no disk' } : { ok: true, value: { schedules: list, timeZone: machineZone } }) })
     broken = true
     await act(async () => emit('schedules.changed', { projectId: SHOP }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('no disk'))
@@ -203,6 +206,20 @@ describe('the list', () => {
     broken = false
     await act(async () => emit('schedules.changed', { projectId: SHOP }))
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('a first question without an answer is an error, not an empty list', async () => {
+    await view({}, { 'schedules.list': () => ({ ok: false, error: 'schedules.list failed: no disk' }) })
+    expect(screen.getByRole('alert').textContent).toBe('no disk')
+    expect(screen.queryByText('No Schedules yet')).toBeNull()
+  })
+
+  it('is read again when the list of Projects changes: the Schedules of a Project removed from a Linked machine go', async () => {
+    list = [schedule(1), schedule(2, { projectId: DOCS })]
+    await view()
+    list = [schedule(2, { projectId: DOCS })]
+    await act(async () => emit('projects.changed', { ...projects(DOCS), revision: 2 }))
+    await waitFor(() => expect(screen.getAllByRole('article').map((each) => each.getAttribute('aria-label'))).toEqual(['schedule 2']))
   })
 })
 
@@ -222,6 +239,31 @@ describe('a card', () => {
     await view()
     expect(text('schedule 1', 'next')).toBe('Next: Fri 1 Jan 2027, 00:30')
     expect(text('schedule 2', 'next')).toBe('Next: Thu 31 Dec, 23:30')
+  })
+
+  it('a Machine in another time zone adds its own time: on the card and in the history', async () => {
+    machineZone = 'America/New_York'
+    list = [
+      schedule(1, { lastRun: run(1) }),
+      // Another day there, and another year.
+      schedule(2, { next: at('2026-12-31T23:30:00Z') }),
+      schedule(3, { next: at('2026-11-30T02:30:00Z') }),
+    ]
+    history[uuid(1)] = [run(1), run(2, { plannedAt: at('2026-11-27T02:40:00Z') })]
+    await view()
+    expect(text('schedule 1', 'next')).toBe('Next: Mon 30 Nov, 07:40 (01:40 America/New_York)')
+    expect(text('schedule 1', 'last')).toBe('Last run: Done · Fri 27 Nov, 07:40 (01:40 America/New_York)')
+    expect(text('schedule 2', 'next')).toBe('Next: Fri 1 Jan 2027, 00:30 (Thu 31 Dec, 18:30 America/New_York)')
+    expect(text('schedule 3', 'next')).toBe('Next: Mon 30 Nov, 03:30 (Sun 29 Nov, 21:30 America/New_York)')
+    press('schedule 1', 'History')
+    await waitFor(() => expect(within(card('schedule 1')).getAllByTestId('run-planned').map((each) => each.textContent)).toEqual(['Fri 27 Nov, 07:40 (01:40 America/New_York)', 'Fri 27 Nov, 03:40 (Thu 26 Nov, 21:40 America/New_York)']))
+  })
+
+  it('another zone with the same time adds nothing', async () => {
+    machineZone = 'Europe/Paris'
+    list = [schedule(1)]
+    await view()
+    expect(text('schedule 1', 'next')).toBe('Next: Mon 30 Nov, 07:40')
   })
 
   it.each<[string, Partial<ScheduleView>, string]>([
@@ -297,6 +339,40 @@ describe('a card', () => {
     await act(async () => answer({ ok: true, value: {} }))
   })
 
+  it('after the click it waits for a list read after the change: a list asked for before shows the old state, and the button stays inactive', async () => {
+    list = [schedule(1)]
+    const answers: ((result: IpcResult<unknown>) => void)[] = []
+    let asked = 0
+    const listed = (over: Partial<ScheduleView>): IpcResult<unknown> => ({ ok: true, value: { schedules: [schedule(1, over)], timeZone: machineZone } })
+    await view({}, { 'schedules.list': () => (asked++ === 0 ? listed({}) : new Promise((resolve) => answers.push(resolve))) })
+    const inactive = (name: string): string | null => within(card('schedule 1')).getByRole('button', { name }).getAttribute('aria-disabled')
+    // A question is under way when the person clicks.
+    act(() => emit('schedules.changed', { projectId: SHOP }))
+    await act(async () => press('schedule 1', 'Pause'))
+    expect(inactive('Pause')).toBe('true')
+    await act(async () => answers[0]!(listed({})))
+    expect(inactive('Pause')).toBe('true')
+    press('schedule 1', 'Pause')
+    await act(async () => answers[1]!(listed({ state: 'Paused', paused: { kind: 'user' }, next: null })))
+    await waitFor(() => expect(inactive('Resume')).toBe('false'))
+    expect(sent('schedules.pause')).toHaveLength(1)
+    expect(sent('schedules.resume')).toEqual([])
+  })
+
+  it('the second click of a double click sends nothing, though the button is Resume by then', async () => {
+    list = [schedule(1)]
+    await view({}, { 'schedules.pause': () => {
+      list = [schedule(1, { state: 'Paused', paused: { kind: 'user' }, next: null })]
+      return { ok: true, value: {} }
+    } })
+    fireEvent.click(within(card('schedule 1')).getByRole('button', { name: 'Pause' }), { detail: 1 })
+    await waitFor(() => expect(within(card('schedule 1')).getByRole('button', { name: 'Resume' }).getAttribute('aria-disabled')).toBe('false'))
+    fireEvent.click(within(card('schedule 1')).getByRole('button', { name: 'Resume' }), { detail: 2 })
+    expect(sent('schedules.resume')).toEqual([])
+    fireEvent.click(within(card('schedule 1')).getByRole('button', { name: 'Resume' }), { detail: 1 })
+    await waitFor(() => expect(sent('schedules.resume')).toEqual([{ id: uuid(1) }]))
+  })
+
   it('Edit, Review and Accept in its place while it Needs Accept, and New schedule call what the view is given', async () => {
     const onEdit = vi.fn()
     const onNew = vi.fn()
@@ -351,6 +427,34 @@ describe('Delete', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('keeps to its Schedule when one before it goes', async () => {
+    list = [schedule(1), schedule(2), schedule(3)]
+    await view()
+    press('schedule 2', 'Delete')
+    list = [schedule(2), schedule(3)]
+    await act(async () => emit('schedules.changed', { projectId: SHOP }))
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'schedule 1', hidden: true })).toBeNull())
+    expect(dialog().textContent).toContain('Delete schedule "schedule 2"?')
+    inDialog('Delete')
+    await waitFor(() => expect(sent('schedules.delete')).toEqual([{ id: uuid(2) }]))
+  })
+
+  it('then the focus goes to the next card, and after the last one to the heading', async () => {
+    list = [schedule(1), schedule(2)]
+    await view({}, { 'schedules.delete': (input) => {
+      list = list.filter(({ id }) => id !== (input as { id: string }).id)
+      return { ok: true, value: {} }
+    } })
+    for (const [name, focused] of [['schedule 1', () => card('schedule 2')], ['schedule 2', () => screen.getByRole('heading', { level: 1 })]] as const) {
+      press(name, 'Delete')
+      inDialog('Delete')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await act(async () => emit('schedules.changed', { projectId: SHOP }))
+      await waitFor(() => expect(screen.queryByRole('article', { name })).toBeNull())
+      expect(document.activeElement).toBe(focused())
+    }
+  })
+
   it('a refusal stays in the dialog', async () => {
     list = [schedule(1)]
     await view({}, { 'schedules.delete': () => ({ ok: false, error: 'schedules.delete failed: no disk' }) })
@@ -393,6 +497,19 @@ describe('the history', () => {
     history[uuid(1)] = [run(1)]
     await act(async () => emit('schedules.changed', { projectId: SHOP }))
     await waitFor(() => expect(rows()).toHaveLength(1))
+  })
+
+  it('an answer to an earlier question never stays over a later one', async () => {
+    const answers: ((result: IpcResult<unknown>) => void)[] = []
+    list = [schedule(1)]
+    await view({}, { 'schedules.history': () => new Promise((resolve) => answers.push(resolve)) })
+    press('schedule 1', 'History')
+    await waitFor(() => expect(answers).toHaveLength(1))
+    await act(async () => emit('schedules.changed', { projectId: SHOP }))
+    await waitFor(() => expect(answers).toHaveLength(2))
+    await act(async () => answers[1]!({ ok: true, value: { runs: [run(2)] } }))
+    await act(async () => answers[0]!({ ok: true, value: { runs: [] } }))
+    expect(rows()).toHaveLength(1)
   })
 
   it('a history that cannot be read says why', async () => {
@@ -453,6 +570,21 @@ describe('the history', () => {
     // One that has not told its id yet is known by its Node alone.
     fireEvent.click(within(rows()[1]!).getByRole('button', { name: 'Open Session' }))
     expect(useNavigation.getState().opened[SHOP]).toEqual({ nodeId: 'node-2', projectId: SHOP })
+  })
+
+  it('Open Session opens the Session live on its own Node after the run, when worfy still runs it in that Project', async () => {
+    await opened([run(1), run(2)])
+    const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
+    const live = (n: number, projectId: string): never => ({ projectId, nodeId: `own-${n}`, vendor: 'claude', sessionId: `live-${n}`, sdkSessionId: `session-${n}`, state: 'running', error: null, cwd: '/projects/shop', model: null, version: 1 }) as never
+    act(() => {
+      acceptSessionNodeView(live(1, SHOP))
+      acceptSessionNodeView(live(2, DOCS))
+    })
+    const { useNavigation } = await import('../../src/renderer/session/navigation')
+    fireEvent.click(within(rows()[0]!).getByRole('button', { name: 'Open Session' }))
+    expect(useNavigation.getState().opened[SHOP]).toEqual({ nodeId: 'own-1', projectId: SHOP })
+    fireEvent.click(within(rows()[1]!).getByRole('button', { name: 'Open Session' }))
+    expect(useNavigation.getState().opened[SHOP]).toEqual({ nodeId: 'session:session-2', projectId: SHOP, external: { sessionId: 'session-2' } })
   })
 
   it('a missing Session is said so: a run that has none, and one whose Project is gone; a date without a run says nothing', async () => {

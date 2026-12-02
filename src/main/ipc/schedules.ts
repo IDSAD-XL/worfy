@@ -62,7 +62,7 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
   })
 
   return [
-    defineHandler(schedulesList, (_input, { event }) => ({ schedules: seenBy(event).map(viewOf) })),
+    defineHandler(schedulesList, (_input, { event }) => ({ schedules: seenBy(event).map(viewOf), timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone })),
 
     defineHandler(schedulesHistory, ({ id }, { event }) => {
       refuseUnseen(event, id)

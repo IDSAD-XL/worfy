@@ -13,12 +13,15 @@ import { Button } from '../theme/Button'
 import { Chip, type Status } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
 import { ScheduleHistory } from './ScheduleHistory'
-import { reasonOf } from './useSchedules'
+import { readSchedules, reasonOf } from './useSchedules'
 import { lastRunWords, nextWords } from './words'
 
 const CHIP: Record<ScheduleState, Status> = { Active: 'ready', Paused: 'stopped', 'Needs Accept': 'blocked', Finished: 'done' }
 
-/** A question to main by a button: one at a time, and its refusal until the next one. */
+/**
+ * A question to main by a button: one at a time, and its refusal until the next one. Done once a list asked for after the
+ * change is there: till then the card still shows the state before it.
+ */
 function useAsk() {
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
@@ -26,8 +29,9 @@ function useAsk() {
     setPending(true)
     setRefused(null)
     const result = await invoke(channel, { id })
+    if (result.ok) await readSchedules()
+    else setRefused(reasonOf(channel, result.error))
     setPending(false)
-    setRefused(result.ok ? null : reasonOf(channel, result.error))
     return result.ok
   }
   return { pending, refused, ask }
@@ -35,14 +39,18 @@ function useAsk() {
 
 export interface ScheduleCardProps {
   schedule: ScheduleView
+  /** The time zone of the Machine it runs on. */
+  timeZone: string
   /** The name of its Project; undefined when the Project is not in the list. */
   projectName: string | undefined
   /** Opens the editor; without it there is neither Edit nor Review and Accept. */
   onEdit?: ((schedule: ScheduleView) => void) | undefined
   onRemoveWorktree?: ((schedule: ScheduleView, run: ScheduledRun) => void) | undefined
+  /** The person deletes it: called before main is asked. */
+  onDelete: (id: string) => void
 }
 
-export function ScheduleCard({ schedule, projectName, onEdit, onRemoveWorktree }: ScheduleCardProps) {
+export function ScheduleCard({ schedule, timeZone, projectName, onEdit, onRemoveWorktree, onDelete }: ScheduleCardProps) {
   const { id, name, state, paused } = schedule
   const here = windowMachine() === null
   const readOnly = useReadOnly()
@@ -53,7 +61,7 @@ export function ScheduleCard({ schedule, projectName, onEdit, onRemoveWorktree }
   // One element that is Pause or Resume: the focus stays on it when the state changes.
   const toggle = state === 'Active' ? (readOnly === null ? 'Pause' : null) : here && paused !== null && state !== 'Finished' ? 'Resume' : null
   return (
-    <article className="w-sch-card" aria-label={name}>
+    <article className="w-sch-card" aria-label={name} data-schedule={id} tabIndex={-1}>
       <div className="w-sch-card__head">
         <h3 className="w-sch-card__name">{name}</h3>
         <Chip variant={CHIP[state]} label={state} data-testid="schedule-state" />
@@ -69,10 +77,10 @@ export function ScheduleCard({ schedule, projectName, onEdit, onRemoveWorktree }
         {describeRule(schedule.rule)}
       </p>
       <p className="w-sch-card__line" data-testid="schedule-next">
-        {nextWords(schedule)}
+        {nextWords(schedule, timeZone)}
       </p>
       <p className="w-sch-muted" data-testid="schedule-last">
-        {lastRunWords(schedule)}
+        {lastRunWords(schedule, timeZone)}
       </p>
       {refused !== null ? (
         <p className="w-sch-error" role="alert">
@@ -81,7 +89,13 @@ export function ScheduleCard({ schedule, projectName, onEdit, onRemoveWorktree }
       ) : null}
       <div className="w-sch-card__buttons">
         {toggle !== null ? (
-          <Button aria-disabled={pending} onClick={() => void ask(toggle === 'Pause' ? 'schedules.pause' : 'schedules.resume', id)}>
+          <Button
+            aria-disabled={pending}
+            onClick={({ detail }) => {
+              // The second click of a double click may find the button renamed: it is meant for neither.
+              if (detail < 2) void ask(toggle === 'Pause' ? 'schedules.pause' : 'schedules.resume', id)
+            }}
+          >
             {toggle}
           </Button>
         ) : null}
@@ -99,18 +113,19 @@ export function ScheduleCard({ schedule, projectName, onEdit, onRemoveWorktree }
         <div id={historyId}>
           <ScheduleHistory
             schedule={schedule}
+            timeZone={timeZone}
             projectKnown={projectName !== undefined}
             onRemoveWorktree={here && onRemoveWorktree !== undefined ? (run) => onRemoveWorktree(schedule, run) : undefined}
           />
         </div>
       ) : null}
-      {deleting ? <DeleteDialog schedule={schedule} onClose={() => setDeleting(false)} /> : null}
+      {deleting ? <DeleteDialog schedule={schedule} onDelete={onDelete} onClose={() => setDeleting(false)} /> : null}
     </article>
   )
 }
 
 /** Asks before a Schedule goes; mounted while it is open, so a refusal shown before does not come back. */
-function DeleteDialog({ schedule, onClose }: { schedule: ScheduleView; onClose: () => void }) {
+function DeleteDialog({ schedule, onDelete, onClose }: { schedule: ScheduleView; onDelete: ScheduleCardProps['onDelete']; onClose: () => void }) {
   const titleId = useId()
   const { pending, refused, ask } = useAsk()
   const close = (): void => {
@@ -118,6 +133,7 @@ function DeleteDialog({ schedule, onClose }: { schedule: ScheduleView; onClose: 
     if (!pending) onClose()
   }
   const remove = async (): Promise<void> => {
+    onDelete(schedule.id)
     if (await ask('schedules.delete', schedule.id)) onClose()
   }
   return (

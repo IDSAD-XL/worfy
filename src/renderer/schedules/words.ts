@@ -10,11 +10,27 @@ function partsOf(at: number, timeZone: string): (type: Intl.DateTimeFormatPartTy
   return (type) => parts.find((part) => part.type === type)?.value ?? ''
 }
 
-/** A moment in the time zone of its rule: `Mon 30 Nov, 07:40`, with the year when it is not the current one. */
-export function dateWords(at: number, timeZone: string): string {
+/** The time zone of a rule, and the one of the Machine its Schedule runs on. */
+export interface Zones {
+  rule: string
+  machine: string
+}
+
+/**
+ * A moment in the time zone of its rule: `Mon 30 Nov, 07:40`, with the year when it is not the current one. A Machine
+ * where it is another time adds its own: `Mon 30 Nov, 07:40 (01:40 America/New_York)`, with the day when it is another one.
+ */
+export function dateWords(at: number, { rule, machine }: Zones): string {
+  const words = `${dayWords(at, rule)}, ${timeWords(at, rule)}`
+  const [day, time] = [dayWords(at, machine), timeWords(at, machine)]
+  if (words === `${day}, ${time}`) return words
+  return `${words} (${day === dayWords(at, rule) ? '' : `${day}, `}${time} ${machine})`
+}
+
+function dayWords(at: number, timeZone: string): string {
   const part = partsOf(at, timeZone)
   const year = part('year') === partsOf(Date.now(), timeZone)('year') ? '' : ` ${part('year')}`
-  return `${part('weekday')} ${part('day')} ${part('month')}${year}, ${timeWords(at, timeZone)}`
+  return `${part('weekday')} ${part('day')} ${part('month')}${year}`
 }
 
 function timeWords(at: number, timeZone: string): string {
@@ -23,7 +39,7 @@ function timeWords(at: number, timeZone: string): string {
 }
 
 /** The next date of a Schedule, or why it has none. */
-export function nextWords({ state, paused, next, rule }: ScheduleView): string {
+export function nextWords({ state, paused, next, rule }: ScheduleView, machine: string): string {
   // "Project not found" is a sentence of its own; the other reasons go on from "Paused".
   const pause = paused === null ? '' : `Paused${paused.kind === 'project' ? ':' : ''} ${pauseReasonText(paused)}`
   switch (state) {
@@ -34,12 +50,12 @@ export function nextWords({ state, paused, next, rule }: ScheduleView): string {
     case 'Finished':
       return 'No dates left'
     case 'Active':
-      return next === null ? 'Its last date has come' : `Next: ${dateWords(next, rule.timeZone)}`
+      return next === null ? 'Its last date has come' : `Next: ${dateWords(next, { rule: rule.timeZone, machine })}`
   }
 }
 
-export function lastRunWords({ lastRun, rule }: ScheduleView): string {
-  return `Last run: ${lastRun === null ? 'none on record' : `${outcomeWords(lastRun.outcome)} · ${dateWords(lastRun.plannedAt, rule.timeZone)}`}`
+export function lastRunWords({ lastRun, rule }: ScheduleView, machine: string): string {
+  return `Last run: ${lastRun === null ? 'none on record' : `${outcomeWords(lastRun.outcome)} · ${dateWords(lastRun.plannedAt, { rule: rule.timeZone, machine })}`}`
 }
 
 /** The outcome of a run with its reason; a run without one goes on. */

@@ -1,6 +1,7 @@
 // The Schedules view (worfy-schedules ticket 07): every Schedule of the window's Machine by Project, the open one first,
 // each with its history (ScheduleCard.tsx). What other tickets own comes as a callback and has no button without it: the
 // editor of Edit, Review and Accept and New schedule (ticket 08), the removal of a worktree a run left (ticket 06).
+import { useEffect, useRef } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import type { ProjectsState } from '../../shared/ipc/projects'
 import type { ScheduledRun } from '../../shared/schedules/schedule'
@@ -37,14 +38,26 @@ function byProject(schedules: readonly ScheduleView[], { projects, activeId }: P
 }
 
 export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesViewProps) {
-  const { schedules, error } = useSchedules()
+  const { schedules, timeZone, error } = useSchedules()
   const projects = useProjects()
-  const read = schedules !== null && projects !== undefined
+  const read = schedules !== null && timeZone !== null && projects !== undefined
+  const view = useRef<HTMLDivElement>(null)
+  // The card the person deletes, and what stands after it: the focus goes there when the card takes it away.
+  const deleted = useRef<{ id: string; next: HTMLElement | null | undefined } | null>(null)
+  useEffect(() => {
+    if (deleted.current === null || schedules?.some(({ id }) => id === deleted.current?.id) !== false) return
+    if (document.activeElement === document.body) deleted.current.next?.focus()
+    deleted.current = null
+  }, [schedules])
+  const onDelete = (id: string): void => {
+    const stops = [...(view.current?.querySelectorAll<HTMLElement>('.w-sch-card') ?? [])]
+    deleted.current = { id, next: stops[stops.findIndex((card) => card.dataset.schedule === id) + 1] ?? view.current?.querySelector('h1') }
+  }
   return (
-    <div className="w-sch">
+    <div className="w-sch" ref={view}>
       <header className="w-sch__head">
         <div>
-          <h1 className="w-sch__heading">Schedules</h1>
+          <h1 className="w-sch__heading" tabIndex={-1}>Schedules</h1>
           <p className="w-sch-muted">Schedules run only on this machine while worfy is open and the machine is awake.</p>
         </div>
         {onNew !== undefined && windowMachine() === null ? (
@@ -65,7 +78,7 @@ export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesView
             <section key={group.key} className="w-sch__project">
               <h2 className="w-sch__project-name">{group.name ?? 'Project not found'}</h2>
               {group.schedules.map((schedule) => (
-                <ScheduleCard key={schedule.id} schedule={schedule} projectName={group.name} onEdit={onEdit} onRemoveWorktree={onRemoveWorktree} />
+                <ScheduleCard key={schedule.id} schedule={schedule} timeZone={timeZone} projectName={group.name} onEdit={onEdit} onRemoveWorktree={onRemoveWorktree} onDelete={onDelete} />
               ))}
             </section>
           ))

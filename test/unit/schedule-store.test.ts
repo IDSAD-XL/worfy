@@ -11,7 +11,7 @@ import { announceSchedules, schedulesHandlers } from '../../src/main/ipc/schedul
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { setLocalProjects } from '../../src/main/link/caller'
 import { createLinkIpc, LinkPeer, notOpenRefusal, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
-import { consentHolds, ScheduleStore } from '../../src/main/schedules/store'
+import { consentHolds, scheduleStore, ScheduleStore } from '../../src/main/schedules/store'
 import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 import { pauseReasonText, SCHEDULE_STATES, scheduledRunSchema, type PauseReason, type ScheduledRun, type ScheduleFields } from '../../src/shared/schedules/schedule'
@@ -620,7 +620,7 @@ describe('the channels', () => {
     await call('schedules.resume', { id })
     expect(stateOf(id)).toBe('Active')
     await call('schedules.delete', { id })
-    expect(await call('schedules.list', undefined)).toEqual({ schedules: [] })
+    expect(await call('schedules.list', undefined)).toMatchObject({ schedules: [] })
   })
 
   it('a history that cannot be opened leaves its Schedule without a last run; the list still answers', async () => {
@@ -714,8 +714,23 @@ describe('the channels', () => {
   })
 
   // worfy-schedules ticket 07: the view reads the list again on `schedules.changed`.
+  it('the list names the time zone of the Machine', async () => {
+    const options = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'America/New_York' } as Intl.ResolvedDateTimeFormatOptions)
+    try {
+      expect(await linked('read', 'schedules.list', undefined)).toMatchObject({ ok: true, value: { timeZone: 'America/New_York' } })
+    } finally {
+      options.mockRestore()
+    }
+  })
+
   describe('a change is announced', () => {
     const DEMO = 'demo-0000000d'
+
+    it('of the store of the app, as soon as the channels are loaded', () => {
+      windowSent.length = 0
+      scheduleStore().emit('changed', DEMO)
+      expect(windowSent).toEqual([['worfy:schedules.changed', { projectId: DEMO }]])
+    })
 
     it('by the store, with the Project, after each write: the list it is read again for has the change', () => {
       const heard: [string, number][] = []
