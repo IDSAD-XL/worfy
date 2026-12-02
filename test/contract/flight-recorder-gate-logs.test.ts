@@ -22,6 +22,7 @@ import { gitRunner, type GitRunner } from '../../src/main/workflow/stages'
 import { GREEN_CACHE_NOTE } from '../../src/shared/flight-recorder/from-gate'
 import { buildTimeline, LOST_SOURCE_LABELS, type RunFacts, type Span, type StageEventFact, type WorkFact } from '../../src/shared/flight-recorder/spans'
 import { DEFAULT_PIPELINE, type PipelineStage } from '../../src/shared/workflow/pipeline'
+import { removeTestTree } from '../remove'
 
 const GATE_LOG = join(__dirname, '..', '..', 'harness', 'hooks', 'gate-log.mjs')
 const NIGHT_HARNESS = join(__dirname, '..', 'fixtures', 'flight-recorder', 'night-run', 'harness')
@@ -147,7 +148,7 @@ describe('gate runs as facts of a Run', () => {
     expect(next.work.filter((fact) => fact.kind === 'gate').map((fact) => fact.sha)).toEqual([SHA('a'), SHA('b')])
     expect(next.lost).toEqual([])
 
-    rmSync(first, { recursive: true })
+    removeTestTree(first)
     expect((await readGateLogs({ ...options, known })).work.filter((fact) => fact.kind === 'gate').map((fact) => fact.sha)).toEqual([SHA('b')])
   })
 
