@@ -21,10 +21,11 @@
 // - Times: only the `timestamp` of the records; the time a file changed is never read.
 //
 // The lines come from `readLines` of the options, a streamed read of the whole file by default.
-// The service (src/main/flight-recorder/service.ts, ticket 17) passes a `readLines` that reads a live
-// Run's files on from where the last read stopped (src/main/claude-home/tail.ts) and keeps the lines,
-// and the `parses` of the Run (TranscriptParses, ticket 27): each file's parse is kept from one read
-// to the next and takes only the lines that came since, so a step costs what was appended, not the file.
+// Whoever reads a live Run (src/main/usage/run-reads.ts) passes a `readLines` that reads its files on from where the
+// last read stopped (src/main/claude-home/tail.ts) and keeps the lines, and the `parses` of the Run
+// (TranscriptParses, ticket 27): each file's parse is kept from one read to the next and takes only the
+// lines that came since, so a step costs what was appended, not the file. It also passes `prompts`, which finds
+// the prompt of a Wave that names no Session with no transcript read whole (wave-prompts.ts).
 // The worktree of an agent is handed over by `canonicalWorktree` (worktree-path.ts), the helper reader
 // 16 calls too, so an agent and a gate run of one worktree meet.
 //

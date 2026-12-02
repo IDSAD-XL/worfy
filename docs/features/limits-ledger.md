@@ -216,14 +216,15 @@ are removed at a start once older than 3 days. Nothing is written in the Claude 
 A last line with no line end is being written: it waits for its line end. When its file has not changed for a minute and
 the line is a whole JSON object, it is taken as final; should the file then go on, it is read again from its start.
 
-A live run's transcripts are read on the same way, as Run history reads them, in the worker: the cursors of its files,
-their lines and their parses are kept together. A transcript read to its end (`.jsonl`) is opened again only when its
-stamp changed; the small `.meta.json` of each Subagent is read every time. They are kept while the run goes on, even
+A live run's transcripts are read on the same way, in the worker, by one tail that Run history's timeline shares
+([Flight Recorder](flight-recorder.md)): the cursors of its files, their lines and their parses are kept together. A
+transcript read to its end (`.jsonl`) and the small `.meta.json` of each Subagent are opened again only when their stamp
+changed; with no file of the run changed its transcripts are not read again. They are kept while the run goes on, even
 through reads of a period it is not in, and let go when the run stops, when its journal is deleted or when its read
 fails. A worker that dies takes them with it, and the next read starts over from the files' start, so no line is lost or
 counted twice. A run that is over is read whole once, and that answer is kept while its journal stays the same and the
 worker lives. Reads of several scopes at once read a live run at most once each. A live run with a Wave that names no
-Session is read whole each time. A read of a scope asked again while it is still being counted, and so `ledger.cache`
+Session is tailed too. A read of a scope asked again while it is still being counted, and so `ledger.cache`
 for one Session, waits for that read and gets its answer.
 
 Run history reads the ledger when a run opens and again when it stops on screen, Work track when the period loads. The

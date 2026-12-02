@@ -236,7 +236,7 @@ describe('the view the steps of a live Run make', () => {
       const second = older(2)
       first.view = await live.open(PROJECT, run, first)
       let secondOpen = false
-      let agents = ['a1']
+      const agents = ['a1']
       let waves = 1
       let seconds = 10
       /** The second half of a line a file ends with. */
@@ -430,10 +430,10 @@ describe('a step with nothing new', () => {
   })
 
   it('reads the Journals of other Runs no more than once, and its own from the last line on', async () => {
-    const other = (day: number, project: string): string => makeRunId(new Date(T0 + day * 86_400_000), 'dddddd')
+    const other = (day: number): string => makeRunId(new Date(T0 + day * 86_400_000), 'dddddd')
     await liveRun()
     // An earlier Run of the Project, a later one of another Project, and a later file with no readable line yet.
-    const [earlier, later, empty] = [other(-1, PROJECT), other(1, 'p-2'), other(2, PROJECT)]
+    const [earlier, later, empty] = [other(-1), other(1), other(2)]
     const file = (id: string): string => join(data, 'autopilot', `${id}.jsonl`)
     await writeFile(file(earlier), entry('run-started', -86_400, {}, earlier))
     await writeFile(file(later), entry('run-started', 86_400, {}, later, 'p-2'))
