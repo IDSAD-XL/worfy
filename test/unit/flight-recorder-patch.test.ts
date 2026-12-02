@@ -102,6 +102,14 @@ describe('a view', () => {
     expect(applyRunPatch(before, runPatchSchema.parse(json(patch)))).toEqual(after)
   })
 
+  it('takes what gh answers now', () => {
+    const before = viewOf(timelineOf(2), 4)
+    const after: RunView = { ...before, rev: 5, github: { state: 'no-answer', at: 7, reason: 'offline' } }
+    const patch = diffRunView(before, { ...after, rev: 5 })
+    expect(patch.set).toEqual({ github: { state: 'no-answer', at: 7, reason: 'offline' } })
+    expect(applyRunPatch(before, runPatchSchema.parse(json(patch)))).toEqual(after)
+  })
+
   it('refuses a patch of another view, or of another Run', () => {
     const patch = diffRunView(viewOf(timelineOf(2), 4), viewOf(timelineOf(3), 5))
     expect(() => applyRunPatch(viewOf(timelineOf(2), 3), patch)).toThrow('not this one')

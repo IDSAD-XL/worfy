@@ -12,7 +12,7 @@ heavy-user fixture с 400 прошлыми Run-ами старый сервис 
 
 ## 2. Шаг без нового ничего не считает
 
-Code: `src/main/flight-recorder/service.ts:322-346` · key lines: 326, 328, 331, 334, 343
+Code: `src/main/flight-recorder/service.ts:322-347` · key lines: 326, 328, 331, 334, 345
 
 ```ts
   private async step(): Promise<void> {
@@ -33,6 +33,7 @@ Code: `src/main/flight-recorder/service.ts:322-346` · key lines: 326, 328, 331,
         const reason = messageOf(error)
         console.warn(`[flight-recorder] the timeline of Run ${entry.run} could not be recomputed: ${reason}`)
         entry.live = false
+        this.letGo(entry.run)
         if (entry.last === null) continue
         made = this.next(entry, { ...entry.last, timeline: { ...entry.last.timeline, live: false }, error: `the timeline could not be recomputed: ${reason}` }, null)
       }
@@ -46,9 +47,46 @@ Code: `src/main/flight-recorder/service.ts:322-346` · key lines: 326, 328, 331,
 - Почему здесь: Ticket называет `service.ts`: пересчёт живого Run-а. Интервал 5 s не менялся.
 - Без него: каждые 5 s считался бы timeline и весь view уходил бы в renderer.
 - Требование: [Что строить, пункт 1](../issues/10-flight-recorder-по-новым-строкам.md#что-строить); [Что строить, пункт 3](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
-- Риски и пробелы test-ов: выросший gate log — не повод для шага, как и раньше. Размер journal-а смотрится одним `stat` на шаг. Если worker остановился и при повторном вопросе, шаг ждёт следующего (5 s).
+- Риски и пробелы test-ов: выросший gate log — не повод для шага, как и раньше. Размер journal-а смотрится одним `stat` на шаг. Если worker остановился и при повторном вопросе, шаг ждёт следующего (5 s); что пропущено, держит следующий раздел.
 
-## 3. Факты transcript-ов имеют номер, который меняется только с содержимым
+## 3. Размер journal-а запоминается с view, который из него сделан
+
+Code: `src/main/flight-recorder/service.ts:423-446` · key lines: 427, 434, 437, 439
+
+```ts
+  private recompute(entry: OpenRun, retry: boolean): Promise<Recomputed> {
+    const run = async (): Promise<Recomputed> => {
+      // Before the read: a line appended meanwhile is another size, and the next step takes it. Kept only with the view made
+      // of it: after a compute that failed the next step computes again, whatever else says there is nothing new.
+      const journalSize = await this.journalSize(entry.run)
+      if (retry) {
+        entry.profile = null
+        entry.origin = undefined
+      }
+      let made: Computed
+      try {
+        made = await this.compute(entry.projectId, entry.run, entry, retry)
+      } finally {
+        // Let go meanwhile: what this computation left there goes too.
+        if (!this.open_.has(`${entry.projectId}\n${entry.run}`)) this.letGo(entry.run)
+      }
+      entry.journalSize = journalSize
+      entry.profile = made.profile
+      entry.origin = made.origin
+      entry.live = made.view.timeline.live
+      entry.githubAt = made.view.github.state === 'unused' ? null : made.view.github.at
+      entry.timeline = made.timeline
+      return this.next(entry, made.view, made.timelinePatch)
+    }
+```
+
+- Что делает: читает размер до пересчёта, а запоминает после удачного. Если окно закрыли, пока шёл пересчёт, хвост в worker-е отпускается и при ошибке.
+- Почему здесь: Находка ревью, раунд 1; `service.ts` назван в Ticket-е. Порядок «размер до чтения» был и раньше.
+- Без него: Run на Codex, у которого worker дважды остановился в одном шаге, навсегда терял последнюю строку journal-а, например `run-stopped`.
+- Требование: [Что строить, пункт 1](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
+- Риски и пробелы test-ов: пока worker не запускается, такой Run пересчитывается каждые 5 s, с чтением его истории.
+
+## 4. Факты transcript-ов имеют номер, который меняется только с содержимым
 
 Code: `src/main/usage/run-reads.ts:247-272` · key lines: 253, 257, 258, 263
 
@@ -87,7 +125,7 @@ Code: `src/main/usage/run-reads.ts:247-272` · key lines: 253, 257, 258, 263
 - Требование: [Что строить, пункт 1](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
 - Риски и пробелы test-ов: потерянное событие файла ловится за 60 s (`LOOK_AGAIN_MS`). Файл, переписанный на месте с теми же size и mtime, не перечитывается.
 
-## 4. Что проверяется перед чтением
+## 5. Что проверяется перед чтением
 
 Code: `src/main/usage/run-reads.ts:113-120` · key lines: 115, 116, 118, 119
 
@@ -104,16 +142,15 @@ Code: `src/main/usage/run-reads.ts:113-120` · key lines: 115, 116, 118, 119
 
 - Что делает: сверяет stamp-ы всех файлов, на которые смотрело прошлое чтение, и повторяет поиск prompt-ов Wave без Session. Под индексом stamp-ы лежат в памяти worker-а.
 - Почему здесь: Ticket: «без изменений — ничего»; координатор: «nothing new» — ни одного чтения файла.
-- Без него: новый transcript, в котором prompt ближе к началу Wave, не сменил бы Session этого Wave.
+- Без него: новый transcript, в котором prompt ближе к началу Wave, не сменил бы Session этого Wave, а удалённый остался бы в timeline: имя, которое исчезло, `WavePrompts.times` считает изменением.
 - Требование: [Что строить, пункт 1](../issues/10-flight-recorder-по-новым-строкам.md#что-строить); [Что строить, пункт 2](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
 - Риски и пробелы test-ов: цена растёт с числом файлов Run-а, а не со строками: на heavy-user fixture шаг без нового — 8 ms CPU worker-а.
 
-## 5. Prompt Wave без Session ищется делением файла
+## 6. Prompt Wave без Session ищется делением файла
 
-Code: `src/main/flight-recorder/wave-prompts.ts:154-176` · key lines: 157, 160, 162, 166, 171
+Code: `src/main/flight-recorder/wave-prompts.ts:169-190` · key lines: 171, 174, 176, 180, 185
 
 ```ts
-  /** The search of one file: on from where it stopped; anew the first time, and when the file is not the one it was. */
   private async search(file: string, prompt: WavePrompt, known: Found | undefined, stamp: Stamp): Promise<Found | null> {
     const { at, slackMs, text } = prompt
     let found = known === undefined || known.cursor === null ? await this.begin(file, prompt, stamp) : { ...known, stamp }
@@ -144,7 +181,7 @@ Code: `src/main/flight-recorder/wave-prompts.ts:154-176` · key lines: 157, 160,
 - Требование: [Что строить, пункт 2](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
 - Риски и пробелы test-ов: запись, которая лежит вне порядка времени больше чем на час (`DISORDER_MS`), может быть пропущена. Порядок сверен с полным чтением на 20 случайных transcript-ах.
 
-## 6. Journal разбирается с последней строки
+## 7. Journal разбирается с последней строки
 
 Code: `src/main/flight-recorder/journal-tail.ts:70-80` · key lines: 73, 74, 77, 78
 
@@ -168,7 +205,7 @@ Code: `src/main/flight-recorder/journal-tail.ts:70-80` · key lines: 73, 74, 77,
 - Требование: [Что строить, пункт 1](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
 - Риски и пробелы test-ов: последняя строка без `\n` берётся на лету и не запоминается, как её видит полное чтение. Список Run-ов (`list`) по-прежнему читает journal-ы целиком.
 
-## 7. Timeline считает worker
+## 8. Timeline считает worker
 
 Code: `src/main/flight-recorder/run-timelines.ts:68-85` · key lines: 71, 74, 77, 82
 
@@ -199,7 +236,7 @@ Code: `src/main/flight-recorder/run-timelines.ts:68-85` · key lines: 71, 74, 77
 - Требование: [Что строить, пункт 1](../issues/10-flight-recorder-по-новым-строкам.md#что-строить); [Что строить, пункт 6](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
 - Риски и пробелы test-ов: `buildTimeline` и `summarize` считаются по всем сохранённым фактам: новые строки ограничивают чтение и разбор, но не построение. Run на Codex читается целиком в main, как раньше.
 
-## 8. Разница двух списков
+## 9. Разница двух списков
 
 Code: `src/shared/flight-recorder/patch.ts:35-62` · key lines: 41, 43, 45, 52, 60
 
@@ -240,7 +277,7 @@ export function diffList<T>(before: readonly T[], after: readonly T[], keyOf: (i
 - Требование: [Что строить, пункт 3](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
 - Риски и пробелы test-ов: открытый span тянется до now, поэтому каждый такой span есть в каждом патче. Если ключ повторяется, элемент просто вставляется целиком.
 
-## 9. Патч меняет view, номер которого называет
+## 10. Патч меняет view, номер которого называет
 
 Code: `src/shared/ipc/runs.ts:252-266` · key lines: 255, 257, 262, 264
 
@@ -268,7 +305,7 @@ export function applyRunPatch(view: RunView, patch: RunPatch): RunView {
 - Требование: [Что строить, пункт 3](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
 - Риски и пробелы test-ов: `rev` начинается от часов main process: перевод часов назад между перезапусками main возможен, но окно тогда откроет Run заново.
 
-## 10. Окно с другим view открывает Run заново
+## 11. Окно с другим view открывает Run заново
 
 Code: `src/renderer/flight-recorder/store.ts:89-114` · key lines: 92, 98, 99, 105, 111
 
@@ -307,18 +344,19 @@ async function reopen(): Promise<void> {
 - Требование: [Что строить, пункт 3](../issues/10-flight-recorder-по-новым-строкам.md#что-строить)
 - Риски и пробелы test-ов: неудавшееся повторное открытие пробуется при следующем изменении. `DetailPanel.tsx:122` ставит ответ «Retry» без сверки номера; следующий патч это исправит.
 
-## 11. Что сознательно не меняли
+## 12. Что сознательно не меняли
 
 Интервал 5 s, `spans.ts`, `from-transcript.ts`, чтение законченного Run-а учётом лимитов, чтение Run-а на Codex, перечень
 поводов для пересчёта (gate log сам по себе не повод). `heavy-user.ts` и `budget.ts` не тронуты; в budget test-е изменён
 только сценарий `flight-recorder`, без чисел и пределов.
 
-## 12. Как проверено
+## 13. Как проверено
 
 `test/contract/flight-recorder-live-steps.test.ts`: после 100 строк и после каждого из 30 случайных изменений (19 seed-ов, из
 них 5 через настоящий worker) view окна равен view сервиса, созданного заново. На старом сервисе красные 31 из 36 test-ов файла,
-какими они были тогда. 20 мутантов: 16 красные сразу, на трёх выживших написаны test-ы, строка четвёртого убрана.
-Сценарий `flight-recorder`: старый сервис 58 / 147,4 ms — красный; новый с индексом 2,7 / 2,9 ms; новый без worker-а 52,1 /
+какими они были тогда. Мутанты: 20 в первом раунде (16 красные сразу, на трёх выживших написаны test-ы, строка четвёртого
+убрана) и 21 после ревью (один выжил, test добавлен).
+Сценарий `flight-recorder`: старый сервис 58 / 147,4 ms, в повторе 65,5 / 140,5 ms — красный; новый с индексом 2,1 / 2,8 ms; новый без worker-а 52,1 /
 185,7 ms. `pnpm lint`, `pnpm typecheck`, test-ы модулей — exit 0; gate fast — exit 0. Приложение и e2e не запускались.
 
 ## Проверить себя

@@ -50,7 +50,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
   - test-ы: `test/contract/flight-recorder-live-steps.test.ts` и `test/unit/flight-recorder-patch.test.ts` (новые),
     `test/contract/{flight-recorder-gate-logs,runs-ipc,ledger-live-run,usage-service,main-thread-budget}.test.ts`,
     `test/unit/flight-recorder-view.test.tsx`;
-  - `docs/features/limits-ledger.md` — абзац о хвостах живого Run-а.
+  - `docs/features/limits-ledger.md` — абзац о хвостах живого Run-а;
+  - `src/renderer/flight-recorder/RunHistoryView.tsx` — слово в комментарии; `docs/adr/0116-main-thread-budget.md` — одна
+    датированная запись в `## Amendments` (названа в brief-е раунда 1).
 
 ## Test-ы
 
@@ -115,7 +117,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
   было 47,3 / 223,8. По решению координатора сценарий теперь даёт сервису `index: new WorkerIndex(...)`, как `limits` и как
   приложение; чтобы это не спрятало нарушение, он пишет 400 journal-ов законченных Run-ов того же Project-а по 400 строк
   (в all-at-once — 0). Открытый Run остаётся живым до конца замера (`expect(tick).not.toBeNull()`).
-  - старый сервис, тот же сценарий: 58 / 147,4 ms (лучшее из трёх; 70,2 / 158,8; 68,4 / 155; load 13) — **красный**;
+  - старый сервис, тот же сценарий: 58 / 147,4 ms (лучшее из трёх; 70,2 / 158,8; 68,4 / 155; load 13) — **красный**.
+    Как собран: файлы `src/main/flight-recorder/` из `origin/main` скопированы на время замера в `src/main/fr-old/`, import
+    `FlightRecorder` в budget test-е направлен туда, сценарий тот же, `index` передан (старый сервис его не знает и считает
+    в main thread). Повтор в раунде 1 из `6f693a9a1`: 65,5 / 140,5 ms (65,5 / 149,6; 66,5 / 140,5; 70,6 / 143,9; load 4),
+    exit 1, «p99 65.5 ms, over the budget of 50 ms»; новый сервис сразу после — 2,1 / 2,8 ms, exit 0;
   - новый с индексом: 2,7 / 2,9 ms (load 14) — зелёный;
   - новый в main thread, без индекса (запасной путь): 52,1 / 185,7 ms (лучшее из трёх, load 12) — в budget не входит.
     Приложение идёт этим путём, только если worker упал, ни разу не ответив.
@@ -140,3 +146,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
   Там же `pnpm test:perf` exit 0 (30 passed, load 10–12): flight-recorder 2,3 / 2,5 ms, all-at-once 2,6 / 9,3 ms. Файл
   `test/perf/known/05-all-at-once.ts` можно удалить, это дело Ticket-а 05.
 - **Не сделано здесь:** ручной пункт (needs: mac stable); `ci-ok` не ждали.
+- **Ревью PR #2516, раунд 1.**
+  - Размер journal-а запоминался до пересчёта: после двух остановок worker-а в одном шаге Run на Codex терял последнюю
+    строку journal-а навсегда. Теперь он запоминается с view, который из него сделан. Тот же дефект был у неудачного
+    открытия вторым окном (тот же код). Другие ранние выходы шага смотрены: `live = false` кончает timeline намеренно, а
+    возраст ответа GitHub и раньше запоминался после пересчёта.
+  - Удалённый transcript Wave без Session не менял версию поиска, и шаг отдавал старые факты. Теперь исчезнувшее имя с
+    найденным prompt-ом — изменение. Числовой `timestamp` временем записи больше не считается.
+  - Хвост в worker-е отпускается и после неудачного пересчёта, и когда timeline кончился ошибкой.
+  - Test-ы: 8 красных до правки кода; в property test добавлены удаление файлов, запуск agent-а без имени и типа,
+    `stoppedByUser`. Мутанты раунда 1 (21): 20 красные сразу; «папка не смотрится заново» выжил, для него добавлен test с
+    первым transcript-ом папки.

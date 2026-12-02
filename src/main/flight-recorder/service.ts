@@ -337,6 +337,7 @@ export class FlightRecorder {
         const reason = messageOf(error)
         console.warn(`[flight-recorder] the timeline of Run ${entry.run} could not be recomputed: ${reason}`)
         entry.live = false
+        this.letGo(entry.run)
         if (entry.last === null) continue
         made = this.next(entry, { ...entry.last, timeline: { ...entry.last.timeline, live: false }, error: `the timeline could not be recomputed: ${reason}` }, null)
       }
@@ -390,7 +391,8 @@ export class FlightRecorder {
 
   private forget(key: string, entry: OpenRun): void {
     this.open_.delete(key)
-    if (entry.timeline !== null) this.letGo(entry.run)
+    // Also when no timeline was made: a computation that failed may have left a tail there.
+    this.letGo(entry.run)
   }
 
   /** What was kept of a Run where its timeline is made goes. */
@@ -420,19 +422,26 @@ export class FlightRecorder {
 
   private recompute(entry: OpenRun, retry: boolean): Promise<Recomputed> {
     const run = async (): Promise<Recomputed> => {
-      entry.journalSize = await this.journalSize(entry.run)
+      // Before the read: a line appended meanwhile is another size, and the next step takes it. Kept only with the view made
+      // of it: after a compute that failed the next step computes again, whatever else says there is nothing new.
+      const journalSize = await this.journalSize(entry.run)
       if (retry) {
         entry.profile = null
         entry.origin = undefined
       }
-      const made = await this.compute(entry.projectId, entry.run, entry, retry)
+      let made: Computed
+      try {
+        made = await this.compute(entry.projectId, entry.run, entry, retry)
+      } finally {
+        // Let go meanwhile: what this computation left there goes too.
+        if (!this.open_.has(`${entry.projectId}\n${entry.run}`)) this.letGo(entry.run)
+      }
+      entry.journalSize = journalSize
       entry.profile = made.profile
       entry.origin = made.origin
       entry.live = made.view.timeline.live
       entry.githubAt = made.view.github.state === 'unused' ? null : made.view.github.at
       entry.timeline = made.timeline
-      // Let go meanwhile: what this computation left there goes too.
-      if (!this.open_.has(`${entry.projectId}\n${entry.run}`)) this.letGo(entry.run)
       return this.next(entry, made.view, made.timelinePatch)
     }
     const next = (entry.busy ?? Promise.resolve()).then(run, run)

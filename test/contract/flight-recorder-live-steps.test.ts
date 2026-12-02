@@ -2,14 +2,14 @@
 // they make is the one a whole read makes. Over the Journal, the transcripts and the gate logs of a Run written here, with
 // the transcripts read in this thread and in a real worker of the transcript index (test/contract/index-worker-bundle.ts):
 // - after 100 appended lines, and after random changes of every file of the Run — lines appended, half written, finished,
-//   files cut shorter, replaced, coming late; Waves with and without a Session; a second window; the Run closed and opened
+//   files cut shorter, replaced, deleted, coming late; Waves with and without a Session; a second window; the Run closed and opened
 //   again; the Run's end — the view a window has by its patches, and the one sent whole, is `view()` of a service made anew;
 // - a step with nothing new opens no file, lists and states none where the index runs, and sends nothing;
 // - the prompt of a Wave that names no Session is found with no transcript of the folder read whole, at the times a whole
 //   read finds;
 // - a worker that dies; an event of the file system that was lost; the Journals of other Runs; who keeps a Run's tail.
 // No real Claude Code or Codex runs, git and gh are stand-ins.
-import { appendFile, mkdir, mkdtemp, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
@@ -20,7 +20,7 @@ import { JournalTail } from '../../src/main/flight-recorder/journal-tail'
 import { RunTimelines } from '../../src/main/flight-recorder/run-timelines'
 import { FlightRecorder, type FlightRecorderOptions, type RunProfile, type RunSubscriber } from '../../src/main/flight-recorder/service'
 import { readRunTranscripts, streamLines, WAVE_SLACK_MS, type TranscriptRun } from '../../src/main/flight-recorder/transcripts'
-import { DISORDER_MS, PROBE_BYTES, WavePrompts } from '../../src/main/flight-recorder/wave-prompts'
+import { DISORDER_MS, PROBE_BYTES, WavePrompts, type WavePrompt } from '../../src/main/flight-recorder/wave-prompts'
 import { LOOK_AGAIN_MS, RunReads } from '../../src/main/usage/run-reads'
 import { plainAgentFs } from '../../src/main/usage/transcript-index/agents'
 import { WorkerIndex } from '../../src/main/usage/transcript-index/client'
@@ -66,6 +66,7 @@ vi.mock('node:fs', async (importOriginal) => {
 const PROJECT = 'live-0a1b2c3d'
 const SESSION = 'aaaaaaaa-0000-4000-8000-000000000001'
 const OTHER = 'bbbbbbbb-0000-4000-8000-000000000002'
+const SECOND = 'cccccccc-0000-4000-8000-000000000003'
 const TEXT = '/worfy:epic-wave tickets 01 of epic e'
 const T0 = Date.parse('2026-11-01T10:00:00.000Z')
 const at = (seconds: number): string => new Date(T0 + seconds * 1000).toISOString()
@@ -121,6 +122,12 @@ const says = (session: string, seconds: number, text: string, cwd = root): strin
 const prompt = (session: string, seconds: number, text = TEXT, cwd = root): string => line(session, seconds, { type: 'user', message: { role: 'user', content: text } }, cwd)
 const launch = (session: string, seconds: number, agent: string): string =>
   line(session, seconds, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `c-${agent}`, name: 'Agent', input: { name: 'impl-01', subagent_type: 'worfy:implementer', run_in_background: true } }] } }) +
+  launched(session, seconds, agent)
+/** An agent started with no name and no type: what it is called comes with its meta file. */
+const launchUnnamed = (session: string, seconds: number, agent: string): string =>
+  line(session, seconds, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `c-${agent}`, name: 'Agent', input: { run_in_background: true } }] } }) +
+  launched(session, seconds, agent)
+const launched = (session: string, seconds: number, agent: string): string =>
   line(session, seconds, { type: 'user', toolUseResult: { status: 'async_launched', agentId: agent }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `c-${agent}`, content: 'Async agent launched' }] } })
 const agentSays = (session: string, seconds: number, agent: string, text: string): string =>
   `${JSON.stringify({ timestamp: at(seconds), cwd: join(root, '.claude', 'worktrees', '01'), sessionId: session, isSidechain: true, agentId: agent, type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } })}\n`
@@ -280,13 +287,18 @@ describe('the view the steps of a live Run make', () => {
         'an agent starts': async () => {
           const agent = `n${seconds}`
           agents.push(agent)
-          await append(transcript(SESSION), launch(SESSION, seconds, agent))
+          await append(transcript(SESSION), (random() < 0.5 ? launch : launchUnnamed)(SESSION, seconds, agent))
         },
         'an agent works': async () => {
           const agent = pick(agents)
           await append(subagentFile(SESSION, agent), agentSays(SESSION, seconds, agent, `work ${seconds}`))
         },
-        'an agent gets its meta file': () => writeFile(join(folder, SESSION, 'subagents', `agent-${pick(agents)}.meta.json`), JSON.stringify({ agentType: 'worfy:reviewer', name: `review-${seconds}`, description: `n ${seconds}` })),
+        'an agent gets its meta file': () => writeFile(join(folder, SESSION, 'subagents', `agent-${pick(agents)}.meta.json`), JSON.stringify({ agentType: 'worfy:reviewer', name: `review-${seconds}`, description: `n ${seconds}`, ...(random() < 0.5 ? { stoppedByUser: true } : {}) })),
+        'a file deleted': async () => {
+          const file = pick([transcript(SESSION), transcript(OTHER), subagentFile(SESSION, pick(agents)), join(folder, SESSION, 'subagents', `agent-${pick(agents)}.meta.json`)])
+          halves.delete(file)
+          await rm(file, { force: true })
+        },
         'half a line': () => half(transcript(SESSION), says(SESSION, seconds, `half ${seconds}`)),
         'half a line of an agent': () => half(subagentFile(SESSION, 'a1'), agentSays(SESSION, seconds, 'a1', `half ${seconds}`)),
         'half a line of the Journal': async () => half(journalFile, entry('background-tasks', seconds, { tasks: [] })),
@@ -308,12 +320,14 @@ describe('the view the steps of a live Run make', () => {
         },
         'a file cut shorter': async () => {
           const file = pick([transcript(SESSION), subagentFile(SESSION, 'a1')])
+          if (!(await exists(file))) return
           const lines = (await readFile(file, 'utf8')).split('\n').filter((each) => each.endsWith('}'))
           halves.delete(file)
           await writeFile(file, lines.slice(0, Math.max(1, Math.floor(lines.length / 2))).map((each) => `${each}\n`).join(''))
         },
         'a file replaced': async () => {
           const file = pick([transcript(SESSION), subagentFile(SESSION, 'a1')])
+          if (!(await exists(file))) return
           const kept = (await readFile(file, 'utf8')).split('\n').filter((each) => each.endsWith('}') && random() > 0.2)
           halves.delete(file)
           const text = kept.map((each) => `${each}\n`).join('') + (file === transcript(SESSION) ? says(SESSION, seconds, `new ${'x'.repeat(seconds)}`) : agentSays(SESSION, seconds, 'a1', `new ${'x'.repeat(seconds)}`))
@@ -376,6 +390,139 @@ describe('the view the steps of a live Run make', () => {
     expect(window.patches).toHaveLength(1)
     live.dispose()
   })
+
+  it('takes the last line of a Run on Codex although the worker stopped, and stopped again, in the step that read it', async () => {
+    await writeFile(journalFile, entry('run-started', 0, { vendor: 'codex' }) + wave(1, 1, { session: 'thr_1' }))
+    const over = { history: (): HistoryPart => ({ list: () => Promise.resolve([]), read: () => Promise.resolve([]) }) }
+    const starts = { fail: false }
+    const index = new WorkerIndex(() => {
+      if (starts.fail) throw new Error('no thread')
+      return new Worker(workerFile, { workerData: { home } })
+    })
+    indexes.push(index)
+    const live = recorder({ ...over, index: index.port })
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    await index.close()
+    starts.fail = true
+    await appendFile(journalFile, entry('run-stopped', 20, { reason: 'tickets-done' }))
+    await live.tick()
+    await live.tick()
+    expect([window.patches.length, window.wholes, window.view.timeline.live]).toEqual([0, 0, true])
+    starts.fail = false
+    await live.tick()
+    expect([window.wholes, window.view.timeline.live, window.view.error]).toEqual([1, false, null])
+    expect(plain(window.view)).toEqual(plain(await recorder(over).view(PROJECT, run)))
+    live.dispose()
+  })
+
+  it('takes the last line of the Journal although a second window\'s open read it and failed', async () => {
+    await writeFile(journalFile, entry('run-started', 0, { vendor: 'codex' }) + wave(1, 1, { session: 'thr_1' }))
+    const over = { history: (): HistoryPart => ({ list: () => Promise.resolve([]), read: () => Promise.resolve([]) }) }
+    const timelines = new RunTimelines(new RunReads({ env: { WORFY_CLAUDE_HOME: home } }))
+    const asks = { fail: false }
+    const index = { runGrew: timelines.runGrew.bind(timelines), runClose: timelines.runClose.bind(timelines), runTimeline: (...each: Parameters<RunTimelines['runTimeline']>) => (asks.fail ? Promise.reject(new Error('no timeline')) : timelines.runTimeline(...each)) }
+    const live = recorder({ ...over, index })
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    await appendFile(journalFile, entry('run-stopped', 20, { reason: 'tickets-done' }))
+    asks.fail = true
+    await expect(live.open(PROJECT, run, patched(2))).rejects.toThrow('no timeline')
+    asks.fail = false
+    await live.tick()
+    expect([window.patches.length, window.view.timeline.live]).toEqual([1, false])
+    live.dispose()
+  })
+
+  it.each([
+    ['in this thread', () => ({})],
+    ['in the worker of the transcript index', () => ({ index: worker().port })],
+  ] as const)('shows the transcript of a Wave with no Session as deleted once it is: %s', async (_where, over) => {
+    await liveRun({ session: undefined })
+    const live = recorder(over())
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    expect(JSON.stringify(window.view.timeline)).not.toMatch(/transcript[- ]deleted/u)
+    await rm(transcript(SESSION))
+    await live.tick()
+    expect(window.patches).toHaveLength(1)
+    expect(plain(window.view)).toEqual(plain(await whole()))
+    expect(JSON.stringify(window.view.timeline)).toMatch(/transcript[- ]deleted/u)
+    // Deleted is known: the next step says nothing.
+    await live.tick()
+    expect(window.patches).toHaveLength(1)
+    live.dispose()
+  })
+
+  it('takes a meta file that comes alone, for an agent started with no name, and one that says the owner stopped it', async () => {
+    await liveRun()
+    await appendFile(transcript(SESSION), launchUnnamed(SESSION, 4, 'a2'))
+    await writeFile(subagentFile(SESSION, 'a2'), agentSays(SESSION, 5, 'a2', 'started'))
+    const live = recorder()
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    const meta = join(folder, SESSION, 'subagents', 'agent-a2.meta.json')
+    for (const [n, value] of [{ agentType: 'worfy:reviewer', name: 'review-01' }, { agentType: 'worfy:reviewer', name: 'review-01', stoppedByUser: true }].entries()) {
+      await writeFile(meta, JSON.stringify(value))
+      await live.tick()
+      expect(window.patches).toHaveLength(n + 1)
+      expect(plain(window.view)).toEqual(plain(await whole()))
+      expect(window.view.timeline.spans.some((span) => span.kind === 'agent' && span.name === 'review-01')).toBe(true)
+    }
+    live.dispose()
+  })
+
+  it('has the line the ledger read first', async () => {
+    await liveRun()
+    const reads = new RunReads({ env: { WORFY_CLAUDE_HOME: home } })
+    const live = recorder({ index: new RunTimelines(reads) })
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    const asked = { epic: 'e', root, startedAt: at(0), stoppedAt: null, waves: journalFacts({ run, lines: (await readFile(journalFile, 'utf8')).split('\n').filter((each) => each !== '') })!.waves }
+    for (let n = 0; n < 3; n++) {
+      await appendFile(transcript(SESSION), launch(SESSION, 60 + n, `late${n}`))
+      await reads.read({ file: journalFile, version: n + 1, live: true, run: asked }, process.platform)
+      await live.tick()
+      expect(window.patches).toHaveLength(n + 1)
+      expect(plain(window.view)).toEqual(plain(await whole()))
+    }
+    live.dispose()
+  })
+
+  it('ends with the reason when the transcripts cannot be read, not only when the worker stopped', async () => {
+    await liveRun()
+    const timelines = new RunTimelines(new RunReads({ env: { WORFY_CLAUDE_HOME: home } }))
+    const asks = { fail: false, closed: 0 }
+    const refuse = (): Promise<never> => Promise.reject(new Error('no read'))
+    const index = {
+      runGrew: (...each: Parameters<RunTimelines['runGrew']>) => (asks.fail ? refuse() : timelines.runGrew(...each)),
+      runTimeline: (...each: Parameters<RunTimelines['runTimeline']>) => (asks.fail ? refuse() : timelines.runTimeline(...each)),
+      runClose: (file: string) => (asks.closed++, timelines.runClose(file)),
+    }
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const live = recorder({ index })
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    asks.fail = true
+    await live.tick()
+    expect([window.wholes, window.view.timeline.live]).toEqual([1, false])
+    expect(window.view.error).toContain('no read')
+    // What was kept of it is let go, with the window still there.
+    expect(asks.closed).toBe(1)
+    // An open that failed leaves nothing there either, nor one let go before it failed.
+    live.close(PROJECT, run, 1)
+    asks.closed = 0
+    await expect(live.open(PROJECT, run, patched(3))).rejects.toThrow('no read')
+    expect(asks.closed).toBe(1)
+    const opening = live.open(PROJECT, run, patched(4))
+    const failed = expect(opening).rejects.toThrow('no read')
+    live.drop(4)
+    asks.closed = 0
+    await failed
+    expect(asks.closed).toBe(1)
+    warned.mockRestore()
+    live.dispose()
+  })
 })
 
 describe('a step with nothing new', () => {
@@ -433,6 +580,55 @@ describe('a step with nothing new', () => {
     }
     expect([asked, opened.files, window.patches]).toEqual([[], [], []])
     await appendFile(transcript(SESSION), says(SESSION, 60, 'told by no event'))
+    clock += 5_000
+    await live.tick()
+    expect(window.patches).toHaveLength(0)
+    clock += LOOK_AGAIN_MS
+    await live.tick()
+    expect(window.patches).toHaveLength(1)
+    expect(plain(window.view)).toEqual(plain(await whole()))
+    files.close()
+    live.dispose()
+  })
+
+  it('catches a lost event of a transcript that now holds the nearer prompt of a Wave with no Session within a minute', async () => {
+    await liveRun({ session: undefined })
+    await writeFile(transcript(SESSION), prompt(SESSION, 21) + launch(SESSION, 22, 'a1'))
+    await writeFile(transcript(OTHER), says(OTHER, 0, 'no prompt yet'))
+    let clock = 0
+    const files = new TranscriptIndex({ home, now: () => clock, list: listDir, stat: statOf, watch: () => ({ close: () => undefined }) })
+    const live = recorder({ index: new RunTimelines(new RunReads({ env: { WORFY_CLAUDE_HOME: home }, fs: indexedAgentFs(files), now: () => clock })) })
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    await appendFile(transcript(OTHER), prompt(OTHER, 11) + says(OTHER, 12, 'nearer'))
+    clock += 5_000
+    await live.tick()
+    expect(window.patches).toHaveLength(0)
+    clock += LOOK_AGAIN_MS
+    await live.tick()
+    expect(window.patches).toHaveLength(1)
+    expect(plain(window.view)).toEqual(plain(await whole()))
+    // A transcript of the folder that came with no event.
+    await writeFile(transcript(SECOND), prompt(SECOND, 1) + says(SECOND, 3, 'the nearest'))
+    clock += 5_000
+    await live.tick()
+    expect(window.patches).toHaveLength(1)
+    clock += LOOK_AGAIN_MS
+    await live.tick()
+    expect(window.patches).toHaveLength(2)
+    expect(plain(window.view)).toEqual(plain(await whole()))
+    files.close()
+    live.dispose()
+  })
+
+  it('catches a lost event of the first transcript of the folder within a minute', async () => {
+    await writeFile(journalFile, entry('run-started', 0) + wave(1, 1, { session: undefined }))
+    let clock = 0
+    const files = new TranscriptIndex({ home, now: () => clock, list: listDir, stat: statOf, watch: () => ({ close: () => undefined }) })
+    const live = recorder({ index: new RunTimelines(new RunReads({ env: { WORFY_CLAUDE_HOME: home }, fs: indexedAgentFs(files), now: () => clock })) })
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    await writeFile(transcript(SESSION), prompt(SESSION, 1) + launch(SESSION, 2, 'a1'))
     clock += 5_000
     await live.tick()
     expect(window.patches).toHaveLength(0)
@@ -580,6 +776,46 @@ describe('a Wave that names no Session', () => {
     return foundAny
   }
 
+  const asking = (over: Partial<WavePrompt> = {}): WavePrompt => ({ dir: folder, sessionOf: (name) => (name.endsWith('.jsonl') ? name.slice(0, -6) : null), text: TEXT, at: T0 + 1_000, slackMs: WAVE_SLACK_MS, ofProject: (cwd) => cwd === root, ...over })
+
+  it('searches a transcript whose first lines name no folder once they do', async () => {
+    const prompts = new WavePrompts(plainAgentFs)
+    await writeFile(transcript(SESSION), `${JSON.stringify({ type: 'summary', summary: 'no folder here' })}\n`)
+    expect([...(await prompts.times(asking()))]).toEqual([])
+    await appendFile(transcript(SESSION), prompt(SESSION, 2))
+    expect([...(await prompts.times(asking()))]).toEqual([[SESSION, [at(2)]]])
+    expect(prompts.version).toBe(1)
+    await appendFile(transcript(SESSION), prompt(SESSION, 3))
+    expect([...(await prompts.times(asking()))]).toEqual([[SESSION, [at(2), at(3)]]])
+  })
+
+  it('keeps what it found of two Waves of one text apart', async () => {
+    const prompts = new WavePrompts(plainAgentFs)
+    await writeFile(transcript(SESSION), prompt(SESSION, 2))
+    await writeFile(transcript(OTHER), prompt(OTHER, 502))
+    for (let n = 0; n < 2; n++) {
+      expect([...(await prompts.times(asking()))]).toEqual([[SESSION, [at(2)]]])
+      expect([...(await prompts.times(asking({ at: T0 + 501_000 })))]).toEqual([[OTHER, [at(502)]]])
+    }
+    expect(prompts.version).toBe(2)
+    // One of them gone changes its Wave's answer only.
+    await rm(transcript(OTHER))
+    expect([...(await prompts.times(asking({ at: T0 + 501_000 })))]).toEqual([])
+    expect(prompts.version).toBe(3)
+    expect([...(await prompts.times(asking()))]).toEqual([[SESSION, [at(2)]]])
+    expect(prompts.version).toBe(3)
+  })
+
+  it('takes no number for the time of a record', async () => {
+    const start = 2 * 86_400
+    const numbered = (n: number): string => `${JSON.stringify({ timestamp: 9_000, cwd: root, sessionId: SESSION, note: `n ${n} ${'x'.repeat(2_000)}` })}\n`
+    // Before and after the prompt every other record is one whose "timestamp" is a number: Date.parse reads a year of it.
+    const around = (from: number): string => Array.from({ length: 400 }, (_, n) => says(SESSION, from + n * 60, `line ${n} ${'x'.repeat(400)}`) + numbered(n)).join('')
+    await writeFile(transcript(SESSION), around(start - 90_000) + prompt(SESSION, start) + around(start + 30_000))
+    const found = await new WavePrompts(plainAgentFs).times(asking({ at: T0 + start * 1000 }))
+    expect([...found]).toEqual([[SESSION, [at(start)]]])
+  })
+
   it('takes the Session of a prompt that comes nearer the Wave\'s start, with no other file of the Run changed', async () => {
     await liveRun({ session: undefined })
     await writeFile(transcript(SESSION), prompt(SESSION, 21) + launch(SESSION, 22, 'a1'))
@@ -703,17 +939,52 @@ describe('what is kept of a live Run', () => {
     expect(reads.tailed).toBe(0)
   })
 
+  it('a line appended while a file is read: the next read takes it', async () => {
+    await liveRun()
+    let more: string | null = null
+    const reads = new RunReads({
+      env: { WORFY_CLAUDE_HOME: home },
+      tail: async (file, cursor, options) => {
+        const chunk = await readNewLines(file, cursor, options)
+        if (more !== null && file === transcript(SESSION)) {
+          const text = more
+          more = null
+          await appendFile(file, text)
+        }
+        return chunk
+      },
+    })
+    const whole = () => readRunTranscripts(asked(), { env: { WORFY_CLAUDE_HOME: home } })
+    for (const when of ['the first read', 'a later read']) {
+      if (when === 'a later read') await appendFile(transcript(SESSION), says(SESSION, 50, 'told'))
+      more = launch(SESSION, when === 'the first read' ? 40 : 60, when === 'the first read' ? 'm1' : 'm2')
+      const before = await reads.facts(journalFile, asked(), process.platform)
+      expect(more, when).toBeNull()
+      const after = await reads.facts(journalFile, asked(), process.platform)
+      expect(after.gen, when).not.toBe(before.gen)
+      expect(after.transcripts, when).toEqual(await whole())
+    }
+  })
+
   it('a timeline by its version: a question that names another one gets the whole timeline', async () => {
     await liveRun()
     const timelines = new RunTimelines(new RunReads({ env: { WORFY_CLAUDE_HOME: home } }))
     const facts: RunFacts = { run: { id: run, startedAt: at(0), stoppedAt: null, live: true }, now: at(100), pipeline: DEFAULT_PIPELINE, waves: asked().waves, ticketEvents: [], work: [], retryCauses: [], waits: [], turns: [], lost: [], orchestratorMarks: [] }
-    const question = (known: string | null) => timelines.runTimeline({ file: journalFile, run: asked(), facts, known, keep: true }, process.platform)
+    const question = (known: string | null, live = true) => timelines.runTimeline({ file: journalFile, run: asked(), facts: { ...facts, run: { ...facts.run, live } }, known, keep: true }, process.platform)
     const first = await question(null)
     expect(first.timeline).toHaveProperty('whole')
     const second = await question(first.version)
     expect(second.timeline).toEqual({ patch: { live: true, now: Date.parse(at(100)) } })
     // Of a version that is not the last one: an answer that got lost, another thread's.
     for (const known of [first.version, null, 'another']) expect((await question(known)).timeline).toHaveProperty('whole')
+    // Closed, and over: the timeline a version names is kept no more.
+    const closed = await question(null)
+    await timelines.runClose(journalFile)
+    expect((await question(closed.version)).timeline).toHaveProperty('whole')
+    const last = await question(null)
+    const over = await question(last.version, false)
+    expect(over.timeline).toHaveProperty('patch')
+    for (const known of [last.version, over.version]) expect((await question(known)).timeline).toHaveProperty('whole')
   })
 
   it('nothing once no window holds the Run, it is over, or it was let go while a step computed it', async () => {

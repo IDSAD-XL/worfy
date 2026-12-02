@@ -69,7 +69,7 @@ const retries = (spans: readonly Span[]): number => spans.filter((span) => span.
 
 /**
  * How the Run stopped, from the timeline itself (its Run span): a Run that stops while on screen says so
- * with the next `runs.changed`, not with the list read while it went on.
+ * with its next change (`runs.patched`), not with the list read while it went on.
  */
 function stopWords(view: RunView, run: Span | undefined): string {
   if (view.timeline.live) return 'running'

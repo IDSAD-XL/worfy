@@ -60,7 +60,9 @@ const sameStamp = (a: Stamp, b: Stamp): boolean => a.size === b.size && a.mtimeM
 function timeOf(line: string): number | null {
   if (!line.includes('"timestamp"')) return null
   try {
-    const at = Date.parse((JSON.parse(line) as { timestamp?: string } | null)?.timestamp ?? '')
+    const value = (JSON.parse(line) as { timestamp?: unknown } | null)?.timestamp
+    // Only a string is a record's time (wavePromptTimes): Date.parse makes a year of a number.
+    const at = typeof value === 'string' ? Date.parse(value) : NaN
     return Number.isNaN(at) ? null : at
   } catch {
     return null
@@ -112,7 +114,8 @@ async function startNear(file: string, from: number): Promise<TailCursor | null>
 
 /** The searches of one Run, kept from one read to the next. */
 export class WavePrompts {
-  private readonly found = new Map<string, Found>()
+  /** What was found, by prompt (its text and its Wave's start) and by file. */
+  private readonly found = new Map<string, Map<string, Found>>()
   private changes = 0
 
   constructor(
@@ -128,24 +131,35 @@ export class WavePrompts {
   /** The times of the prompt in each transcript of the Project that has any, by Session, in the order of the names. */
   async times(prompt: WavePrompt): Promise<Map<string, Iso[]>> {
     const times = new Map<string, Iso[]>()
+    const key = `${prompt.at}\n${prompt.text}`
+    const found = this.found.get(key) ?? new Map<string, Found>()
+    this.found.set(key, found)
     const names = await this.fs.list(prompt.dir)
+    const here = new Set<string>()
     for (const name of [...names].sort()) {
       const session = prompt.sessionOf(name)
       if (session === null) continue
-      const of = await this.timesIn(join(prompt.dir, name), prompt)
+      const file = join(prompt.dir, name)
+      here.add(file)
+      const of = await this.timesIn(file, prompt, found)
       if (of.length > 0) times.set(session, of)
+    }
+    // A transcript that is gone takes its times with it.
+    for (const [file, known] of found) {
+      if (here.has(file)) continue
+      found.delete(file)
+      if (known.times.length > 0) this.changes += 1
     }
     return times
   }
 
-  private async timesIn(file: string, prompt: WavePrompt): Promise<Iso[]> {
-    const key = `${prompt.at}\n${prompt.text}\n${file}`
+  private async timesIn(file: string, prompt: WavePrompt, found: Map<string, Found>): Promise<Iso[]> {
     const stamp = await this.fs.stat(file)
-    const known = this.found.get(key)
+    const known = found.get(file)
     if (known !== undefined && stamp !== null && sameStamp(known.stamp, stamp)) return known.times
     const next = stamp === null || !stamp.isFile ? null : await this.search(file, prompt, known, stamp)
-    if (next === null) this.found.delete(key)
-    else this.found.set(key, next)
+    if (next === null) found.delete(file)
+    else found.set(file, next)
     const times = next?.times ?? []
     if ((known?.times ?? []).join() !== times.join()) this.changes += 1
     return times
