@@ -85,8 +85,8 @@ change `mind-map.json` of a topic folder in the Product Session folder (`docs/pr
 atomically, one write at a time per file. A refused change is an error the agent reads, and the file stays as it was.
 `mind_map_decide` keeps the earlier status and reason of a Decision in its history; `mind_map_remove` takes only a node
 without children that is not a Decision; `mind_map_add` refuses a topic that has no folder yet. The Product Session
-never runs git: its tool `product_save`, the Close of its Node and the user's archive of its Node (the automatic archive never takes it) check `git status` of the Project's `docs/product/<topic>` folders and, when files there changed, send the Project's Orchestrator a
-message with the changed files and the request to save them with a docs PR. The same changes are asked for once. With
+never runs git: its tool `product_save`, the Close of its Node and the user's archive of its Node (the automatic archive never takes it) check `git status` of the Project's `docs/product/<topic>` folders and, when files there differ from the Project's main branch, send the Project's Orchestrator a
+message with those files and the request to save them with a docs PR. The same changes are asked for once. With
 no changes, and in Silent mode, nothing is sent; `product_save` answers "nothing to save" or "Silent mode: nothing to
 save". While Autopilot runs the Orchestrator, nothing is sent and `product_save` says so.
 
@@ -304,6 +304,11 @@ or the next open of the Session. Nothing of it is stored. The view shows
 the Session opened last in this Project while its Node is on the Canvas, and otherwise the Orchestrator. The memory of that
 choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
 rest. Subagents are not in it.
+
+The transcript follows new messages while the reader is at its bottom. Once they scroll up, a round arrow button at its
+bottom right, "Jump to latest", goes down to the newest message (at once with Reduce motion) and follows again; it is
+not shown at the bottom. A dot on it says that new rows came below since the reader left the bottom. The transcript of a
+read-only Session and the chat of a Product Session have the same button.
 
 **Context meter.** A ring under the input field. 100% is the autocompact threshold and the figure stops there. With
 autocompact off, or with no threshold known, it shows Claude Code's own percentage, which may pass 100. It changes colour

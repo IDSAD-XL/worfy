@@ -2,6 +2,7 @@
 // http://127.0.0.1/worfy-oauth/<id> with its own request hook, the system browser's sign-in comes back to a loopback
 // listener on a random port (RFC 8252). Each takes only the redirect of its own Integration and its own `state`; the
 // window lets no worfy redirect reach 127.0.0.1; the listener closes after its answer and after 10 minutes.
+import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isSignInRedirect, listenLoopback, redirectOutcome, SIGN_IN_TIMEOUT_MS, windowOpener, type WindowElectron } from '../../src/main/integrations/auth/oauth'
 
@@ -51,11 +52,27 @@ describe('redirectOutcome', () => {
   })
 })
 
-/** A stand-in of Electron with one window: the test plays its page's requests through the partition's hook. */
+/** The events Electron's BrowserWindow listens to itself (lib/browser/api/browser-window.ts of Electron 44). */
+const VISIBILITY_EVENTS = ['show', 'hide', 'minimize', 'maximize', 'restore'] as const
+
+/**
+ * A stand-in of Electron with one window: the test plays its page's requests through the partition's hook. As in
+ * Electron, the window's own listener of VISIBILITY_EVENTS calls a method of the window and throws once it is
+ * destroyed; destroy() ends with a late `hide`, as macOS may send it.
+ */
 function fakeElectron() {
   let hook: ((details: { url: string }, callback: (response: { cancel?: boolean }) => void) => void) | null = null
-  const closedListeners: (() => void)[] = []
-  const state = { destroyed: false, loaded: [] as string[], partitions: [] as string[] }
+  const window = new EventEmitter()
+  const state = { destroyed: false, destroyCalls: 0, loaded: [] as string[], partitions: [] as string[] }
+  const visibilityChanged = (): void => {
+    if (state.destroyed) throw new TypeError('Object has been destroyed')
+  }
+  for (const event of VISIBILITY_EVENTS) window.on(event, visibilityChanged)
+  // As the person does it: Electron destroys the window, then tells `closed`.
+  const close = (): void => {
+    state.destroyed = true
+    window.emit('closed')
+  }
   const electron: WindowElectron = {
     session: {
       fromPartition: (partition) => {
@@ -68,14 +85,19 @@ function fakeElectron() {
       async loadURL(url: string): Promise<void> {
         state.loaded.push(url)
       }
-      on(_event: 'closed', listener: () => void): void {
-        closedListeners.push(listener)
+      on(event: 'closed', listener: () => void): void {
+        window.on(event, listener)
+      }
+      removeAllListeners(event: string): void {
+        window.removeAllListeners(event)
       }
       isDestroyed(): boolean {
         return state.destroyed
       }
       destroy(): void {
-        state.destroyed = true
+        state.destroyCalls += 1
+        close()
+        window.emit('hide')
       }
     },
   }
@@ -86,7 +108,7 @@ function fakeElectron() {
     hook({ url }, (response) => (cancelled = response.cancel === true))
     return cancelled
   }
-  return { electron, state, request, close: () => closedListeners.forEach((listener) => listener()), hooked: () => hook !== null }
+  return { electron, state, window, request, close, hooked: () => hook !== null }
 }
 
 const open = (fake: ReturnType<typeof fakeElectron>, timeoutMs = SIGN_IN_TIMEOUT_MS) =>
@@ -118,6 +140,35 @@ describe('the sign-in window', () => {
     fake.close()
     await expect(wait.outcome).rejects.toThrow(/closed before the sign-in finished/u)
     expect(fake.hooked()).toBe(false)
+    // Electron destroyed it: close() leaves it as it is, with Electron's listeners.
+    wait.close()
+    expect(fake.state.destroyCalls).toBe(0)
+    for (const event of VISIBILITY_EVENTS) expect(fake.window.listenerCount(event)).toBe(1)
+  })
+
+  it.each(VISIBILITY_EVENTS)('closed by worfy is destroyed once, and a late `%s` of the destroyed window throws nothing', (event) => {
+    const fake = fakeElectron()
+    const wait = open(fake)
+    // While the sign-in goes on, Electron keeps its listener.
+    expect(fake.window.listenerCount(event)).toBe(1)
+    wait.close()
+    expect(fake.state.destroyCalls).toBe(1)
+    expect(() => fake.window.emit(event)).not.toThrow()
+    // A second close finds no window.
+    wait.close()
+    expect(fake.state.destroyCalls).toBe(1)
+  })
+
+  it('cancelled before any redirect ends the wait with an error and leaves neither the window, nor the hook, nor the timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const fake = fakeElectron()
+    const wait = open(fake)
+    expect(vi.getTimerCount()).toBe(1)
+    wait.close()
+    await expect(wait.outcome).rejects.toThrow(/^The sign-in was ended\.$/u)
+    expect(fake.state.destroyed).toBe(true)
+    expect(fake.hooked()).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('ends after 10 minutes', async () => {

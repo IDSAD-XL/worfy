@@ -738,6 +738,14 @@ function firstVisibleRow(log: HTMLElement): { row: HTMLElement; offset: number }
   return null
 }
 
+/** How long «Jump to latest» goes down, ms, and how many screens of the log it goes through at most. */
+const JUMP_MS = 250
+const JUMP_SCREENS = 2
+const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** How far the reader is above the bottom of the log, px. */
+const aboveBottom = (log: HTMLElement): number => log.scrollHeight - log.scrollTop - log.clientHeight
+
 export function Transcript(props: TranscriptProps) {
   const { events, firstIndex = 0, earlier, hideTools, find, logRef, sessionId = null, working = false, queued = null, narration = null, jump = null, onJump } = props
   const inProduct = useContext(ProductSessionContext)
@@ -777,6 +785,12 @@ export function Transcript(props: TranscriptProps) {
   const log = useRef<HTMLDivElement>(null)
   // Follows new rows while the reader is at the bottom; leaves the scroll alone once they scrolled up.
   const atBottom = useRef(true)
+  // «Jump to latest» (worfy-polish ticket 191): while the reader is away from the bottom, the order of the
+  // last row when they left it (a later row is new); whether there is anything below to go to; and, while
+  // the button takes the log down, its frame and how far above the bottom the log is at it.
+  const [leftAt, setLeftAt] = useState<number | null>(null)
+  const [overflows, setOverflows] = useState(true)
+  const jumping = useRef<{ frame: number; above: number } | null>(null)
   // The row the reader looked at when they asked for earlier events, and the scroll height then.
   const anchor = useRef<{ row: Element | null; offset: number; height: number; firstIndex: number } | null>(null)
   // Whether the earlier events were being read at the last layout.
@@ -823,16 +837,32 @@ export function Transcript(props: TranscriptProps) {
     return { sizes, gap }
   }, [measure])
 
+  /** Notes whether the reader is at the bottom: rows are followed there, and the «Jump to latest» button is not shown. */
+  const setAtBottom = useCallback((bottom: boolean) => {
+    atBottom.current = bottom
+    const last = latest.current.items.at(-1)
+    const order = last === undefined ? -1 : rowOrder(last.key)
+    setLeftAt((was) => (bottom ? null : (was ?? order)))
+  }, [])
+
+  /** Ends «Jump to latest» where it is: the log goes somewhere else. */
+  const stopJump = useCallback(() => {
+    if (jumping.current !== null) cancelAnimationFrame(jumping.current.frame)
+    jumping.current = null
+  }, [])
+  useEffect(() => stopJump, [stopJump])
+
   /** Reads where the reader is from the log (Position, atBottom). */
   const track = useCallback(() => {
     const element = log.current
     // A hidden log (the Canvas is on screen) has no height: where the reader was stays.
     if (element === null || element.clientHeight === 0) return
-    atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24
+    setAtBottom(aboveBottom(element) < 24)
     if (atBottom.current) {
       position.current = BOTTOM
       return
     }
+    setOverflows(true)
     const top = element.getBoundingClientRect().top
     const { items: rows, index: rowIndex } = latest.current
     const rowOf = (sibling: Element | null): number | undefined => (sibling?.hasAttribute('data-item') === true ? rowIndex.get(sibling.getAttribute('data-item') ?? '') : undefined)
@@ -860,7 +890,7 @@ export function Transcript(props: TranscriptProps) {
     }
     const visible = firstVisibleRow(element)
     if (visible !== null) position.current = { bottom: false, key: visible.row.dataset['item'] ?? '', offset: visible.offset }
-  }, [sizing])
+  }, [sizing, setAtBottom])
 
   /**
    * Keeps the reader where they were: at the bottom, or their row at its offset when rows above it
@@ -870,12 +900,19 @@ export function Transcript(props: TranscriptProps) {
   const keep = useCallback(() => {
     const element = log.current
     if (element === null) return
+    if (jumping.current !== null) {
+      // On the way down the bottom is what stays in place: rows come and are drawn in place of their space.
+      element.scrollTop = element.scrollHeight - element.clientHeight - jumping.current.above
+      return
+    }
     if (atBottom.current) {
       element.scrollTop = element.scrollHeight
       return
     }
     const at = position.current
-    if (at.bottom || element.clientHeight === 0) return
+    if (element.clientHeight === 0) return
+    setOverflows(element.scrollHeight > element.clientHeight)
+    if (at.bottom) return
     const { items: rows, index: rowIndex } = latest.current
     // The position keeps the gone key: the row may come back (the cap dropped it while «Load earlier» read).
     const stand = rowIndex.has(at.key) ? undefined : rows[rowFor(rows, at.key)]
@@ -962,14 +999,16 @@ export function Transcript(props: TranscriptProps) {
     const target = current === null ? null : `${current.part}#${current.occurrence}#${find.seq}`
     if (target !== null && current !== null && target !== scrolledTo.current && index.has(current.row) && !drawnRows(element).some((row) => row.dataset['item'] === current.row)) {
       // The match is in a row not drawn: it is drawn a third of the way down the log first, and this runs again.
+      stopJump()
       position.current = { bottom: false, key: current.row, offset: element.clientHeight / 3 }
-      atBottom.current = false
+      setAtBottom(false)
       place()
       return
     }
     const painted = paintMatches(element, find)
     if (target !== null && target !== scrolledTo.current) {
       scrolledTo.current = target
+      stopJump()
       scrollToMatch(element, painted)
       track()
     }
@@ -984,7 +1023,7 @@ export function Transcript(props: TranscriptProps) {
       observer.disconnect()
       cancelAnimationFrame(frame)
     }
-  }, [find, items, index, drawn, place, track])
+  }, [find, items, index, drawn, place, track, stopJump, setAtBottom])
   useEffect(() => clearMatches, [])
 
   // «Show in the chat» of a Mind map node (ticket 09): the row of the call its message came in is drawn,
@@ -1023,7 +1062,7 @@ export function Transcript(props: TranscriptProps) {
     if (row === undefined) {
       // The row is not drawn: it is drawn a third of the way down the log first, and this runs again.
       position.current = { bottom: false, key, offset: element.clientHeight / 3 }
-      atBottom.current = false
+      setAtBottom(false)
       place()
       return
     }
@@ -1031,9 +1070,10 @@ export function Transcript(props: TranscriptProps) {
     for (const was of Array.from(element.querySelectorAll<HTMLElement>(':scope > [data-shown]'))) was.removeAttribute('data-shown')
     row.setAttribute('data-shown', '')
     if (!scroll) return
+    stopJump()
     element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - element.clientHeight / 3
     track()
-  }, [chips, shownMessage, product, index, drawn, place, track])
+  }, [chips, shownMessage, product, index, drawn, place, track, stopJump, setAtBottom])
 
   // A jump of the quote comments (worfy-polish ticket 102): the row is drawn, brought a third of the way down
   // the log, and handed to onJump, which scrolls to the part it wants and flashes it; once per request.
@@ -1052,15 +1092,17 @@ export function Transcript(props: TranscriptProps) {
     }
     const row = drawnRows(element).find((one) => one.dataset['item'] === key)
     if (row === undefined) {
+      stopJump()
       position.current = { bottom: false, key, offset: element.clientHeight / 3 }
-      atBottom.current = false
+      setAtBottom(false)
       place()
       return
     }
     jumped.current = jump.seq
+    stopJump()
     onJump?.(row, jump)
     track()
-  }, [jump, onJump, items, drawn, place, track])
+  }, [jump, onJump, items, drawn, place, track, stopJump, setAtBottom])
 
   // Last: the rows to draw for where the reader is now, after the scroll above moved.
   useLayoutEffect(() => { place() })
@@ -1072,6 +1114,29 @@ export function Transcript(props: TranscriptProps) {
       anchor.current = { row: visible?.row ?? null, offset: visible?.offset ?? 0, height: element.scrollHeight, firstIndex }
     }
     earlier?.load()
+  }
+
+  // Down to the newest row, where rows are followed again. From far up the log starts a few screens above the bottom.
+  const jumpToLatest = () => {
+    const element = log.current
+    if (element === null) return
+    stopJump()
+    const from = Math.min(aboveBottom(element), JUMP_SCREENS * element.clientHeight)
+    const started = performance.now()
+    const step = () => {
+      const left = reducedMotion() ? 0 : 1 - (performance.now() - started) / JUMP_MS
+      if (left > 0) {
+        jumping.current = { frame: requestAnimationFrame(step), above: from * left ** 3 }
+        keep()
+        return
+      }
+      stopJump()
+      position.current = BOTTOM
+      setAtBottom(true)
+      keep()
+      place()
+    }
+    step()
   }
 
   // Rows that arrive while the log is hidden (the Canvas is on screen) cannot be followed: a hidden
@@ -1140,31 +1205,46 @@ export function Transcript(props: TranscriptProps) {
   // What waits in the queue stands after everything, the running turn included, until main delivers it (ticket 28).
   if (inProduct && queued !== null) rows.push(<QueuedRows key="queued" queue={queued} sessionId={sessionId} />)
 
+  const last = items.at(-1)
+  const news = leftAt !== null && last !== undefined && rowOrder(last.key) > leftAt
+
   return (
-    <div
-      ref={(element) => {
-        log.current = element
-        if (logRef !== undefined) logRef.current = element
-      }}
-      className="w-tr"
-      role="log"
-      aria-label="Transcript"
-      data-testid="transcript"
-      onScroll={() => {
-        track()
-        place()
-      }}
-    >
-      {earlier !== undefined && items.length > 0 ? (
-        <div className="w-tr__earlier" data-transcript-earlier="">
-          <button type="button" className="w-tr__earlier-button" data-testid="transcript-load-earlier" disabled={earlier.loading} aria-busy={earlier.loading} onClick={loadEarlier}>
-            {earlier.loading ? 'Loading earlier…' : 'Load earlier'}
+    <>
+      <div
+        ref={(element) => {
+          log.current = element
+          if (logRef !== undefined) logRef.current = element
+        }}
+        className="w-tr"
+        role="log"
+        aria-label="Transcript"
+        data-testid="transcript"
+        onScroll={() => {
+          track()
+          place()
+        }}
+      >
+        {earlier !== undefined && items.length > 0 ? (
+          <div className="w-tr__earlier" data-transcript-earlier="">
+            <button type="button" className="w-tr__earlier-button" data-testid="transcript-load-earlier" disabled={earlier.loading} aria-busy={earlier.loading} onClick={loadEarlier}>
+              {earlier.loading ? 'Loading earlier…' : 'Load earlier'}
+            </button>
+          </div>
+        ) : null}
+        <NowContext.Provider value={now}>
+          <Lines.Provider value={lines}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</Lines.Provider>
+        </NowContext.Provider>
+      </div>
+      {leftAt !== null && overflows ? (
+        <div className="w-tr-latest">
+          <button type="button" className="w-tr-latest__button" aria-label={news ? 'Jump to latest, new messages' : 'Jump to latest'} title="Jump to latest" data-testid="transcript-latest" onClick={jumpToLatest}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8 3v10M3.5 8.5L8 13l4.5-4.5" />
+            </svg>
+            {news ? <span className="w-tr-latest__new" data-testid="transcript-latest-new" aria-hidden="true" /> : null}
           </button>
         </div>
       ) : null}
-      <NowContext.Provider value={now}>
-        <Lines.Provider value={lines}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</Lines.Provider>
-      </NowContext.Provider>
-    </div>
+    </>
   )
 }
