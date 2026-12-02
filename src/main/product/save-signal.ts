@@ -250,7 +250,7 @@ export function checkoutSteps(main: Pick<MainRef, 'ref'>, branch: string, named:
       '{ git diff-index --cached --quiet HEAD -- || not_moved "there are staged changes"; } &&',
       `{ git merge-base --is-ancestor HEAD ${ref} || not_moved "HEAD has commits that ${shortRef(main).replaceAll(/["$`\\!]/g, '_')} has not"; } &&`,
       `{ { printf '%s\\0' ${list}; git diff -z --name-only --no-renames --relative HEAD -- ${PRODUCT_PATH}; git ls-files -z --others -- ${PRODUCT_PATH}; } |`,
-      `  xargs -0 git --literal-pathspecs reset -q ${ref} -- &&`,
+      `  git --literal-pathspecs reset -q --pathspec-from-file=- --pathspec-file-nul ${ref} -- &&`,
       `  git merge -q --ff-only --no-squash --no-autostash --no-overwrite-ignore ${ref} || { git reset -q -- ${PRODUCT_PATH}; not_moved "git refused"; }; }`,
     ].map((line) => `    ${line}`),
     '',
