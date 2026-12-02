@@ -4,7 +4,6 @@
 // file from its start. The app's own wiring (`?modulePath`) is checked by `pnpm build`.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, realpath, stat, utimes } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
@@ -21,17 +20,10 @@ import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
 import { BindingSignalReaderBefore04, SubagentReaderBefore04 } from './agents-before-04'
 import { copyClaudeHome } from './claude-home-fixture'
+import { bundleIndexWorker } from './index-worker-bundle'
 import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
 import { writeHeavyUser } from './perf/heavy-user'
 
-/** What this test uses of esbuild's API. */
-interface Esbuild {
-  build(options: { entryPoints: string[]; bundle: true; platform: 'node'; format: 'cjs'; outfile: string; metafile: true; logLevel: 'silent' }): Promise<{ metafile: { inputs: Record<string, unknown> } }>
-}
-/** esbuild, as vite (a dev dependency) has it: the bundler electron-vite's own builds run on. */
-const esbuild = createRequire(createRequire(import.meta.url).resolve('vite/package.json'))('esbuild') as Esbuild
-
-const WORKER = join(__dirname, '..', '..', 'src', 'main', 'usage', 'transcript-index', 'worker.ts')
 const midnight = (month: number, day: number): string => new Date(2026, month - 1, day).toISOString()
 const INPUT: ProjectTranscriptsInput = { root: LEDGER_ROOT, period: { kind: 'week', start: midnight(3, 2) }, now: '2026-03-06T12:00:00.000Z', canvas: [{ id: S5, title: 'Side quest', hidden: false }] }
 
@@ -46,6 +38,7 @@ const QUESTION: LedgerQuestion = {
   limits: limitsStateSchema.parse({ windows: { seven_day: { utilization: 0.4, resetsAt: Date.parse('2026-03-09T00:00:00.000Z') / 1000, status: 'allowed', receivedAt: Date.parse(INPUT.now), source: 'sdk' } } }),
   assistant: null,
   runs: [],
+  over: [],
   live: [],
   codex: null,
   exclude: [],
@@ -59,9 +52,7 @@ let inputs: string[]
 let claude: string
 beforeAll(async () => {
   base = await realpath(await mkdtemp(join(tmpdir(), 'worfy-index-worker-')))
-  bundle = join(base, 'worker.cjs')
-  const built = await esbuild.build({ entryPoints: [WORKER], bundle: true, platform: 'node', format: 'cjs', outfile: bundle, metafile: true, logLevel: 'silent' })
-  inputs = Object.keys(built.metafile.inputs)
+  ;({ file: bundle, inputs } = await bundleIndexWorker(base))
   claude = await ledgerHome(base, 'claude')
 })
 afterAll(() => {

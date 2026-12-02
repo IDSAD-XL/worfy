@@ -1,6 +1,7 @@
 // The share of the week a Ticket or a Session took (Epic worfy-limits-ledger, ticket 10), from one snapshot of the
 // Limits ledger per Project: `ledger.read` (src/shared/ipc/ledger.ts) over the last LIMITS_DAYS days, asked again
-// every LIMITS_POLL_MS while the window has focus and something on screen shows it. Its rows by Ticket and by Session
+// every LIMITS_POLL_MS while the window has focus and something on screen shows it, and after the turns of the Sessions
+// (refreshLimits), no sooner than LIMITS_CHANGE_MS after the read before. Its rows by Ticket and by Session
 // give the chip of a Ticket card and of a Session Node (LimitsShare.tsx), the Cost field of the Session view's header
 // and the share on the Orchestrator Node; the card's height reads the same snapshot (`limitsLinesOf`), so only a card
 // the snapshot names gets the chip's line (ticket-card.ts, LIMITS_LINE). The tooltip's rounds, roles, models and cache
@@ -25,6 +26,8 @@ import { apiDollars, approxShare, tokensShort } from '../../session/format'
 export const LIMITS_DAYS = 28
 /** How often the snapshot is asked again while the window has focus. */
 export const LIMITS_POLL_MS = 120_000
+/** Changes of costUsd read the snapshot no sooner than this after the last read ended (refreshLimits; worfy-perf ticket 09). */
+export const LIMITS_CHANGE_MS = 20_000
 
 export type LedgerRow = LedgerView['ledger']['tickets'][number]
 
@@ -178,7 +181,14 @@ interface Poller {
   users: number
   timer: ReturnType<typeof setInterval>
   inFlight: boolean
+  /** The timer's read asked while one goes on: it runs right after it. */
   again: boolean
+  /** A change of costUsd asked for a read that may not begin yet. */
+  wanted: boolean
+  /** When the last read ended, by performance.now(); null before the first one. */
+  endedAt: number | null
+  /** The read set for the end of LIMITS_CHANGE_MS. */
+  later: ReturnType<typeof setTimeout> | null
 }
 
 const pollers = new Map<string, Poller>()
@@ -193,8 +203,8 @@ function viewOf(result: { ok: true; value: unknown } | { ok: false; error: strin
   return parsed.success ? parsed.data : null
 }
 
-/** Reads the Project's snapshot now; a read asked while one is in flight runs once more after it. */
-export async function refreshLimits(projectId: string): Promise<void> {
+/** Reads the Project's snapshot now, with no limit: the first subscriber and the timer. A read asked while one is in flight runs once more after it. */
+async function readSnapshot(projectId: string): Promise<void> {
   const poller = pollers.get(projectId)
   if (poller === undefined) return
   if (poller.inFlight) {
@@ -203,13 +213,47 @@ export async function refreshLimits(projectId: string): Promise<void> {
   }
   poller.inFlight = true
   poller.again = false
+  // This read begins after the changes asked for so far: it is theirs too.
+  poller.wanted = false
+  dropLater(poller)
   try {
     const view = viewOf(await invoke('ledger.read', { projectId, scope: { kind: 'period', period: limitsPeriod(Date.now()) } }), projectId)
     if (view !== null && pollers.has(projectId)) useLimitsStore.setState(({ byProject }) => ({ byProject: { ...byProject, [projectId]: view } }))
   } finally {
     poller.inFlight = false
+    poller.endedAt = performance.now()
+    if (poller.wanted && !poller.again) setLater(projectId, poller)
   }
-  if (poller.again && pollers.get(projectId) === poller) await refreshLimits(projectId)
+  if (poller.again && pollers.get(projectId) === poller) await readSnapshot(projectId)
+}
+
+function dropLater(poller: Poller): void {
+  if (poller.later !== null) clearTimeout(poller.later)
+  poller.later = null
+}
+
+/** One read at LIMITS_CHANGE_MS after the last one ended, whatever asked for it. */
+function setLater(projectId: string, poller: Poller): void {
+  if (poller.later !== null || poller.endedAt === null || pollers.get(projectId) !== poller) return
+  poller.later = setTimeout(
+    () => {
+      poller.later = null
+      void readSnapshot(projectId)
+    },
+    Math.max(0, poller.endedAt + LIMITS_CHANGE_MS - performance.now()),
+  )
+}
+
+/**
+ * Asks for the Project's snapshot after a change of costUsd (a turn of a Session): read at once when the last read ended
+ * LIMITS_CHANGE_MS ago or more. A change during a read, or sooner after one, sets one read for the end of that time.
+ */
+export async function refreshLimits(projectId: string): Promise<void> {
+  const poller = pollers.get(projectId)
+  if (poller === undefined) return
+  if (poller.inFlight) poller.wanted = true
+  else if (poller.endedAt !== null && performance.now() - poller.endedAt < LIMITS_CHANGE_MS) setLater(projectId, poller)
+  else await readSnapshot(projectId)
 }
 
 const focused = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus()
@@ -218,11 +262,15 @@ function acquire(projectId: string): () => void {
   let poller = pollers.get(projectId)
   if (poller === undefined) {
     const timer = setInterval(() => {
-      if (focused()) void refreshLimits(projectId)
+      if (focused()) void readSnapshot(projectId)
     }, LIMITS_POLL_MS)
-    poller = { users: 0, timer, inFlight: false, again: false }
+    poller = { users: 0, timer, inFlight: false, again: false, wanted: false, endedAt: null, later: null }
     pollers.set(projectId, poller)
-    queueMicrotask(() => void refreshLimits(projectId))
+    // The change of costUsd the first subscriber mounts with may have begun the first read already.
+    queueMicrotask(() => {
+      const begun = pollers.get(projectId)
+      if (begun !== undefined && !begun.inFlight && begun.endedAt === null) void readSnapshot(projectId)
+    })
   }
   poller.users += 1
   const mine = poller
@@ -230,6 +278,7 @@ function acquire(projectId: string): () => void {
     mine.users -= 1
     if (mine.users > 0 || pollers.get(projectId) !== mine) return
     clearInterval(mine.timer)
+    dropLater(mine)
     pollers.delete(projectId)
   }
 }
@@ -277,7 +326,10 @@ export function useLimitsDetails(projectId: string, scope: LedgerScope, want: bo
 
 /** Forgets every snapshot and stops every read: for tests. */
 export function resetLimits(): void {
-  for (const poller of pollers.values()) clearInterval(poller.timer)
+  for (const poller of pollers.values()) {
+    clearInterval(poller.timer)
+    dropLater(poller)
+  }
   pollers.clear()
   detailsAsked.clear()
   useLimitsStore.setState({ byProject: {}, details: {} })

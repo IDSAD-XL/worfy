@@ -235,7 +235,8 @@ full ([Flight Recorder](flight-recorder.md), "Where the Limits went"). On the Ca
 - **Codex work** has tokens and the cache-read share only: its responses weigh nothing in Claude's window, so it never
   shows a share of the week or dollars.
 
-The figures are read again every two minutes while the window has focus, and on the Orchestrator at the end of each turn.
+The figures are read again every two minutes while the window has focus, and on the Orchestrator at the end of a turn, no
+sooner than 20 seconds after the read before.
 The Session view's header shows the same share in its field **Week** ([Sessions](sessions.md)).
 
 ### How it works

@@ -7,6 +7,7 @@ import { appendFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, utimes, wr
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { projectDirName } from '../../src/main/claude-home/project-dir'
 import { readNewLines } from '../../src/main/claude-home/tail'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
 import { LedgerService, type LedgerCanvasSession } from '../../src/main/usage/service'
@@ -18,7 +19,7 @@ import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/share
 import type { LedgerScope } from '../../src/shared/ipc/ledger'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
-import { LEDGER_FIXTURE, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
+import { LEDGER_FIXTURE, LEDGER_ROOT, S1, S4, S5 } from './limits-ledger-fixture'
 
 const WORK_FIXTURE = join(__dirname, '..', 'fixtures', 'work-track', 'claude-home')
 const ROOT = '/work/acme/shop'
@@ -156,6 +157,22 @@ describe('the Limits ledger through the transcript index', () => {
   })
 
   // worfy-polish ticket 193 (review of #2482): the service asks the index for the view and parses no transcript itself.
+  it('names the transcripts of the Project\'s Sessions, none of another folder, and reads no file it has read', async () => {
+    const claude = await datedHome(LEDGER_FIXTURE, 'session-files')
+    const read: string[] = []
+    const index = new TranscriptIndex({ home: claude, tail: (file, cursor, options) => (read.push(file), readNewLines(file, cursor, options)) })
+    await throughIndex(index, claude, { root: LEDGER_ROOT, period: { kind: 'week', start: midnight(3, 2) }, now: NOW, canvas: [] })
+    read.length = 0
+    const projects = join(claude, 'projects')
+    // S5 has a folder of its own, its worktree's; S4 is of another root, whose folder name starts like the Project's.
+    expect(await index.sessionFiles(LEDGER_ROOT, [S5, S1, 'thr_codex_1'], 'linux')).toEqual({
+      [S1]: join(projects, projectDirName(LEDGER_ROOT), `${S1}.jsonl`),
+      [S5]: (await readdir(projects, { recursive: true })).map((name) => join(projects, name)).find((path) => path.endsWith(`${S5}.jsonl`)),
+    })
+    expect(read).toEqual([])
+    expect(await index.sessionFiles(LEDGER_ROOT, [S4], 'linux')).toEqual({})
+  })
+
   it('asks the index for the ledger, a view of a few KB, and reads no transcript in its own caches', async () => {
     const claude = await datedHome(LEDGER_FIXTURE, 'ledger-asks')
     const data = join(base, 'ledger-asks-data')

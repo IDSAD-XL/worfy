@@ -15,7 +15,7 @@
 import { dirname, join, posix, win32 } from 'node:path'
 import type { UsageRecord } from '../../../shared/usage/response.mjs'
 import { readNewLines } from '../../claude-home/tail'
-import { claudePart, listDir, statOf, TranscriptCache, type ClaudePart, type ProjectTranscriptsInput, type Stamp, type Tail, type TranscriptFiles } from '../../work-track/transcripts'
+import { claudePart, listDir, sessionFiles, statOf, TranscriptCache, type ClaudePart, type ProjectTranscriptsInput, type Stamp, type Tail, type TranscriptFiles } from '../../work-track/transcripts'
 import { otherProjectsUsage, type OtherProjectsInput } from '../other-projects'
 import type { Growing } from './parsers'
 import type { Watch } from './watch'
@@ -121,6 +121,12 @@ export class TranscriptIndex {
     let unreadable = 0
     const usage = await otherProjectsUsage(input, this.files, this.home, platform, () => void unreadable++)
     return { usage, unreadable }
+  }
+
+  /** The transcripts of these Sessions of a Project, by Session id (sessionFiles of src/main/work-track/transcripts.ts). */
+  async sessionFiles(root: string, sessions: readonly string[], platform: NodeJS.Platform): Promise<Record<string, string>> {
+    this.begin()
+    return sessionFiles(root, sessions, this.files, this.home, platform)
   }
 
   /** Marks a path changed — a file, or a folder whose names may have changed — and the folder it is in. */

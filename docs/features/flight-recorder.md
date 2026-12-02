@@ -350,6 +350,7 @@ is over is read whole, once per computation, and kept nowhere.
 | `src/shared/flight-recorder/from-gate.ts` | The facts of a gate log and of the `gate:` commits. |
 | `src/shared/flight-recorder/journal-walk.mjs`, `src/shared/flight-recorder/pr-facts.mjs` | The journal and PR parse shared with `scripts/critical-path.mjs`, plain modules with declarations. |
 | `src/main/flight-recorder/service.ts` | The service: the runs of a Project, one run's timeline from all readers, the live recompute and Retry. |
+| `src/main/flight-recorder/tail-lines.ts` | The lines of a live run's transcripts, read on from the last read; the Limits ledger's worker tails with it too. |
 | `src/main/flight-recorder/transcripts.ts` | Finds and reads the Orchestrator's and the Subagents' transcripts of a run; for a run on Codex, its threads through the history part of the Codex driver. |
 | `src/main/vendors/codex/history.ts` | A Codex thread as transcript entries, with the Subagents' starts and ends as `subagent` events. |
 | `src/main/flight-recorder/github.ts` | Asks `gh`, at most once a minute, and the repository's page from remote `origin`. |
