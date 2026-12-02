@@ -1,7 +1,8 @@
 # 196 — harness-evals-outcome: bash-скрипт подготовки на Windows кончается кодом 2304 без вывода
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T14:22Z
+Branch: worfy-polish/196
 Blocked by: None — can start immediately
 Review depth: medium
 Source: CI run 46871430050, job `windows (3/3)`, head 7585dcf31 (#2515), 2026-12-02; решение 2026-11-20 («упадёт
