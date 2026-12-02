@@ -21,9 +21,10 @@ const REPO = join(__dirname, '..', '..')
 const WORKFLOW = join(REPO, '.github', 'workflows', 'ci.yml')
 const SCOPE = join(REPO, 'scripts', 'ci-scope.mjs')
 const OK = join(REPO, 'scripts', 'ci-ok.mjs')
-const { workflowParts, E2E_SHARDS, MACOS_PATHS, MACOS_TESTS_CHECKED_OTHERWISE, MACOS_NAME, PACKAGED_PATHS, globRegExp, isAppPath, isMacosPath, isPackagedPath } = (await import(pathToFileURL(SCOPE).href)) as {
+const { workflowParts, E2E_SHARDS, MACOS_TESTS_SHARDS, MACOS_PATHS, MACOS_TESTS_CHECKED_OTHERWISE, MACOS_NAME, PACKAGED_PATHS, globRegExp, isAppPath, isMacosPath, isPackagedPath } = (await import(pathToFileURL(SCOPE).href)) as {
   workflowParts: (text: string) => { parts: Map<string, string[]>; anchored: boolean }
   E2E_SHARDS: Record<'macos-e2e' | 'windows-e2e', number>
+  MACOS_TESTS_SHARDS: number
   MACOS_PATHS: Array<{ paths: string[]; why: string }>
   PACKAGED_PATHS: Array<{ paths: string[]; why: string }>
   isPackagedPath: (path: string) => boolean
@@ -206,12 +207,9 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     // lint-typecheck checks out two commits: the privacy check in pnpm lint diffs against HEAD^1 on GitHub Actions.
     expect(under(under(job('lint-typecheck'), '      - uses: actions/checkout@v7'), '        with:')).toEqual(['          fetch-depth: 2', '          persist-credentials: false'])
     expect(runs('linux-tests')).toContain('pnpm test "--shard=$SHARD" --sequence.shuffle.files')
-    // The test files ci-scope.mjs names, none (every file) but on a pull request.
-    expect(runs('macos-tests')).toEqual(['pnpm install --frozen-lockfile', ...ELECTRON_RUNS, 'pnpm test $FILES'])
-    expect(job('macos-tests')).toContain('          FILES: ${{ needs.changes.outputs.macos-tests-files }}')
-    // On macOS one harness-scripts file runs every shell test, five at a time, as the one file did
-    // before the split: the whole suite in one job would otherwise run the four files side by side.
-    expect(job('macos-tests')).toContain('          HARNESS_SCRIPTS_PART: 1/1')
+    // The test files ci-scope.mjs names, none (every file) but on a pull request; then the Harness
+    // shell tests, one part. Both steps are pinned below (the describe of the macos-tests parts).
+    expect(runs('macos-tests')).toEqual(['pnpm install --frozen-lockfile', ...ELECTRON_RUNS, 'pnpm test "--shard=$SHARD" $FILES', '|'])
     // The shard's spec files come from scripts/e2e-shard.mjs (split by measured time), not --shard.
     expect(runs('macos-e2e')).toEqual([
       'pnpm install --frozen-lockfile',
@@ -370,9 +368,9 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     // The Harness shell tests (354-617 s on Windows as one file) run beside them in two jobs of their
     // own, each with half of them; nothing else is in the matrix.
     expect(shards('windows', 'harness-scripts ')).toHaveLength(2)
-    // The shards of macos-e2e and windows-e2e come from scripts/ci-scope.mjs: see the describe of the
-    // e2e spec files of a pull request below.
-    for (const name of ['linux-tests', 'macos-e2e', 'windows-e2e']) {
+    // The shards of macos-tests, macos-e2e and windows-e2e come from scripts/ci-scope.mjs: see the
+    // describes of the macos-tests parts and of the e2e spec files of a pull request below.
+    for (const name of ['linux-tests', 'macos-tests', 'macos-e2e', 'windows-e2e']) {
       expect(job(name), name).toContain('          SHARD: ${{ matrix.shard }}')
     }
   })
@@ -384,10 +382,19 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     expect(matrix('windows')).toEqual([...shards('windows'), ...shards('windows', 'harness-scripts ')])
   })
 
-  it('asks the free plan for 2 macOS jobs on an ordinary pull request: macos-tests is one job, macos-e2e one smoke shard', () => {
-    // The free plan runs 5 macOS jobs at a time; macos-package runs only when ci-scope.mjs says so.
-    expect(job('macos-tests').join('\n')).not.toMatch(/strategy:|matrix|shard/i)
+  it('runs the whole macOS suite in three parts of one job, each to its end, under the same 45 min', () => {
+    // worfy-polish ticket 195 (2026-12-02): in one job the suite took 41-45 min of the 45 and was once
+    // cancelled at the limit. The limit stays; the parts come from scripts/ci-scope.mjs, so a pull
+    // request that hands a list still asks for one macOS job (the outputs are checked below).
+    expect(MACOS_TESTS_SHARDS).toBe(3)
+    const strategy = under(job('macos-tests'), '    strategy:')
+    expect(value(strategy, 'fail-fast')).toBe('false')
+    expect(under(strategy, '      matrix:')).toEqual(['        shard: ${{ fromJSON(needs.changes.outputs.macos-tests-shards) }}'])
+    expect(value(under(job('changes'), '    outputs:'), 'macos-tests-shards')).toBe('${{ steps.scope.outputs.macos-tests-shards }}')
     expect(value(job('macos-tests'), 'timeout-minutes')).toBe('45')
+    // ci-ok waits for every part: it needs the job, and GitHub gives a matrix job one result, red when
+    // any part failed or was cancelled.
+    expect(items(under(job('ci-ok'), '    needs:'))).toContain('macos-tests')
   })
 
   it('runs a full macos-e2e in three shards of one Playwright worker each: two workers on the runner were measured flaky', () => {
@@ -738,6 +745,68 @@ describe('ci.yml and windows-tests.yml: a pull request runs the test files its d
   })
 })
 
+// The whole suite on macOS (a push to main, a run by hand) in parts 1/n … n/n, n = MACOS_TESTS_SHARDS:
+// vitest shard i/n of every file but the harness-scripts files, then those files alone with part i/n of
+// the shell tests. A pull request that hands a list runs it in the one part 1/1. windowsJobs() models
+// these two kinds of step, so its values `<i>/<n>` and `harness-scripts <i>/<n>` stand for them here.
+describe('ci.yml: the parts of macos-tests', () => {
+  const SUITE = 'Run unit and contract tests, one part'
+  const SHELL = 'Run the Harness shell tests, one part'
+  const EXCLUDE = 'WORFY_TEST_EXCLUDE: '
+  const excluded = (): string[] =>
+    stepOf(job('macos-tests'), SUITE)
+      .filter((line) => line.startsWith(EXCLUDE))
+      .flatMap((line) => line.slice(EXCLUDE.length).split(' '))
+  const steps = (count: number): string[] => Array.from({ length: count }, (_, at) => [`${at + 1}/${count}`, `harness-scripts ${at + 1}/${count}`]).flat()
+
+  it('each part runs its vitest shard without the harness-scripts files, then its part of the shell tests', () => {
+    const lines = job('macos-tests')
+    expect(stepOf(lines, SUITE)).toEqual([
+      `name: ${SUITE}`,
+      'env:',
+      'SHARD: ${{ matrix.shard }}',
+      'FILES: ${{ needs.changes.outputs.macos-tests-files }}',
+      `WORFY_TEST_EXCLUDE: ${HARNESS_SCRIPTS_FILES.join(' ')}`,
+      'run: pnpm test "--shard=$SHARD" $FILES',
+    ])
+    // The script is that of linux-tests word for word; its cases above run it.
+    expect(stepOf(lines, SHELL)).toEqual([
+      `name: ${SHELL}`,
+      'env:',
+      'SHARD: ${{ matrix.shard }}',
+      `HARNESS_SCRIPTS: ${HARNESS_SCRIPTS_FILES.join(' ')}`,
+      'TEST_FILES: ${{ needs.changes.outputs.macos-tests-files }}',
+      'run: |',
+      ...stepOf(job('linux-tests'), SHELL).slice(-2),
+    ])
+  })
+
+  it('runs each test file in exactly one part of the whole suite, and each Harness shell test in exactly one', async () => {
+    const parts = await windowsJobs(steps(MACOS_TESTS_SHARDS), excluded())
+    const per = jobsPerTest(parts)
+    expect(per.size).toBeGreaterThan(400)
+    expect(inJobs(per, (n) => n === 0), 'in no part').toEqual([])
+    expect(inJobs(per, (n) => n > 1), 'in two parts or more').toEqual([])
+    // Every part has work of both kinds.
+    for (const part of parts) expect(part.name.startsWith('harness-scripts') ? part.shellTests.length : part.files.length, part.name).toBeGreaterThan(0)
+  })
+
+  it('can fail: a missing part leaves its files out, and without the exclude a shell test runs twice', async () => {
+    expect(inJobs(jobsPerTest(await windowsJobs(steps(MACOS_TESTS_SHARDS).slice(0, -2), excluded())), (n) => n === 0).length).toBeGreaterThan(0)
+    expect(inJobs(jobsPerTest(await windowsJobs(steps(MACOS_TESTS_SHARDS), [])), (n) => n > 1).length).toBeGreaterThan(0)
+  })
+
+  it('a pull request runs its list whole in the one part 1/1, and no other file', async () => {
+    const darwin = spawnSync(scriptNode(), [SCOPE, '--darwin-tests'], { cwd: REPO, encoding: 'utf8' })
+    expect(darwin.status, darwin.stderr).toBe(0)
+    const list = darwin.stdout.split(/\r?\n/).filter((line) => line !== '')
+    expect(list.length).toBeGreaterThan(10)
+    const per = jobsPerTest(await windowsJobs(steps(1), excluded(), list))
+    expect(inJobs(per, (n) => n === 1).sort()).toEqual([...list].sort())
+    expect(inJobs(per, (n) => n > 1)).toEqual([])
+  })
+})
+
 describe('test/harness-shell-tests.ts: the part of the Harness shell tests one Windows job runs', () => {
   it('reads <index>/<count>, no part when unset or empty, and refuses anything else', () => {
     expect(parsePart(undefined)).toBeUndefined()
@@ -924,6 +993,7 @@ describe('scripts/ci-scope.mjs', () => {
     const text = readFileSync(output, 'utf8')
     const written = /^expect=(.*)$/m.exec(text)?.[1]
     const files = /^macos-tests-files=(.*)$/m.exec(text)?.[1]
+    const parts = /^macos-tests-shards=(.*)$/m.exec(text)?.[1]
     return {
       testsBase: /^tests-base=(.*)$/m.exec(text)?.[1],
       status: result.status,
@@ -931,6 +1001,7 @@ describe('scripts/ci-scope.mjs', () => {
       stderr: result.stderr,
       expect: written === undefined ? undefined : (JSON.parse(written) as Record<string, boolean>),
       files: files === undefined ? undefined : files.split(' ').filter((name) => name !== ''),
+      parts: parts === undefined ? undefined : (JSON.parse(parts) as string[]),
     }
   }
 
@@ -1024,8 +1095,23 @@ describe('scripts/ci-scope.mjs', () => {
     expect(result.status, result.stderr).toBe(0)
     expect(result.expect).toEqual(ALL)
     expect(result.stdout).toContain('code changed: src/main/index.ts\n')
-    // No list: macos-tests runs every test file.
+    // No list: macos-tests runs every test file, in its three parts.
     expect(result.files).toEqual([])
+    expect(result.parts).toEqual(['1/3', '2/3', '3/3'])
+  })
+
+  it('a pull request that hands macos-tests a list asks for one part of it; without a list the whole suite runs in three', () => {
+    commitOnBase(['src/main/menu.ts'])
+    const listed = scope({ EVENT: 'pull_request', BASE: base })
+    expect(listed.files).toEqual(DARWIN_FILES)
+    expect(listed.parts).toEqual(['1/1'])
+    // The same change pushed to main, a run by hand and a diff that cannot be read run every file.
+    const wholeRuns: Array<Record<string, string>> = [{ EVENT: 'push', BASE: base }, { EVENT: 'workflow_dispatch', JOB: 'full-macos' }, { EVENT: 'pull_request', BASE: '0'.repeat(40) }]
+    for (const env of wholeRuns) {
+      const whole = scope(env)
+      expect(whole.files, env.EVENT).toEqual([])
+      expect(whole.parts, env.EVENT).toEqual(['1/3', '2/3', '3/3'])
+    }
   })
 
   it('--documents tells a change of documents only by isDocument, for the docs_only rule of bin/land', () => {
@@ -1864,6 +1950,7 @@ describe('scripts/ci-scope.mjs', () => {
     expect(pr.expect).toEqual(NO_PACKAGE)
     expect(pr.files).toEqual([])
     expect(pr.stdout).toContain('the macOS-only test files could not be listed, so macos-tests runs every file')
+    expect(pr.parts).toEqual(['1/3', '2/3', '3/3'])
   })
 
   it.each([
@@ -2052,7 +2139,7 @@ describe('ci.yml: the e2e jobs run the spec files and shards that scripts/ci-sco
     // An output a job reads but changes does not export is always empty: an empty macos-e2e-files ran
     // every spec file in the one smoke shard (review of worfy-dev-speed ticket 01).
     const read = [...new Set([...code().join('\n').matchAll(/needs\.changes\.outputs\.([A-Za-z0-9_-]+)/g)].map((match) => match[1] ?? ''))].sort()
-    expect(read).toEqual(expect.arrayContaining(['e2e-files', 'expect', 'macos-e2e-files', 'macos-e2e-shards', 'macos-tests-files', 'tests-base', 'windows-e2e-shards']))
+    expect(read).toEqual(expect.arrayContaining(['e2e-files', 'expect', 'macos-e2e-files', 'macos-e2e-shards', 'macos-tests-files', 'macos-tests-shards', 'tests-base', 'windows-e2e-shards']))
     const scratch = mkdtempSync(join(tmpdir(), 'worfy-ci-scope-outputs-'))
     try {
       const output = join(scratch, 'output')
