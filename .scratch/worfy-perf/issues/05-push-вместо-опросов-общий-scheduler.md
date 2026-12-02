@@ -53,7 +53,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
 - `src/main/usage/transcript-index/{changes,app-index,index,protocol,start,worker}.ts` — worker сообщает main, у каких
   Session изменились файлы, и смотрит названный файл заново (`changes.ts` — новый).
 - `src/main/gate/state-watch.ts` — watch папки состояния gate (новый).
-- `src/main/ipc/linked.ts` — подписки окна на другой Machine: общая на Machine, повтор после reconnect, отписка.
+- `src/main/ipc/linked.ts` — подписки окна на другой Machine: общая на Machine, повтор после reconnect, отписка; отказанная
+  подписка не считается.
+- `src/main/clients.ts`, `src/main/link/{connection,ipc-adapter,service}.ts` — событие на другую Machine: когда оно ушло из
+  процесса (`deliver`) и предел 16 MB для событий.
 - `src/main/claude-home/tail.ts` — окно 2 MB не читается, если файл кончается там же; отмена чтения.
 - `src/renderer/push.ts` — подписка в renderer (новый).
 - `src/renderer/session/agent-tails.ts` — окна 2 MB: одно чтение на агента, отмена (новый).
@@ -67,7 +70,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
 - `test/unit/push-scheduler.test.ts` — test scheduler-а (новый).
 - `test/unit/pushed-channel.test.tsx`, `test/unit/binding-signals-push.test.tsx`, `test/unit/agent-tails.test.tsx`,
   `test/contract/push-channels.test.ts`, `test/contract/transcript-index-app.test.ts` — новые test-ы подписчиков, каналов и
-  событий worker-а.
+  событий worker-а; `test/contract/push-wiring.test.ts` — как main собирает scheduler (новый);
+  `test/contract/silent-index-worker.ts`, `test/contract/index-worker-bundle.ts` — worker, чей watch молчит;
+  `test/contract/link-server.test.ts` — медленное соединение и предел события.
 - `test/unit/subagent-trees.test.tsx`, `test/unit/claude-home-titles.test.tsx`, `test/unit/checks-badges.test.tsx`,
   `test/unit/toasts-view.test.tsx`, `test/unit/session-back.test.tsx`, `test/unit/product-session-panel.test.tsx`,
   `test/unit/tail.test.ts`, `test/unit/link-access.test.ts`, `test/contract/claude-home-registry.test.ts`,
@@ -137,6 +142,23 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
   меняет объектов store: деревья Subagent-ов — те же объекты (test-ы Ticket-а 06 зелёные).
 - **Список агентов Product Session.** Таймер 5 s один на открытый список. Одно чтение на агента; main отвечает
   `unchanged`, не читая окна, если файл кончается там же; закрытый список отменяет чтение (`claudeHome.cancelTranscript`).
+- **Принятые отступления от пунктов 5 и 7** (решение orchestrator-а, round 1): HEAD или ветка, изменённые руками, видны до 30 s
+  (watch на HEAD не делается: он нужен на каждый worktree каждой папки, а агенты меняют ветку командой, чья строка попадает в
+  transcript); новый ответ GitHub — до 90 s (предел `gh` 60 s не тронут, к нему тик 30 s); потерянное событие файла — до 30 s,
+  у Session в покое — до 5 минут (тик на каждую Session чаще читал бы сотни Session Canvas-а зря).
+- **Round 1 ревью, исправлено.** (1) Push на другую Machine: одно обновление в пути на клиента; следующий ключ уходит, когда socket
+  записал прошлое, и уходит последний ответ; ключ, у которого ждут все клиенты, не читается. Измерено test-ом
+  `link-server.test.ts` (получатель не читает, 12 обновлений по 6 MB): без этого в процессе ждут 78 MB, с ним меньше 12 MB.
+  Событие больше 16 MB не закрывает соединение: для push-а это ошибка одного ключа с одной строкой в логе. (2) Живые Session
+  считаются по вызовам hook-а. (3) Доступ: test отказа на каждый `watch…`, проверка до выдачи готового ответа, отказ после
+  снятия Project-а с общего доступа и после выключения доступа. (4) Test-ы сборки (`push-wiring.test.ts`) и потерянного события
+  через настоящий worker. (5), (6) Test-ы бейджей и закрытия во время первого чтения. Мелкие: `closed` для уничтоженного
+  клиента; Session без transcript-а после трёх пустых поисков — тик 5 минут; неудавшиеся ключи renderer-а — через 5, 10, 20, 40 s и
+  дальше раз в минуту, одна строка в логе; отказанная подписка не считается в `linked.ts`.
+- **Красный `product-session-panel.test.tsx:459` на Windows** (CI head 956b550eb). Измерено на Mac: тик test-а (5750 ms test-часов)
+  застаёт первое чтение ещё без ответа (ответ — 5800) и пропускает агента, test проходил только следующим тиком (10750) внутри
+  `vi.waitFor` за 3,4 s настоящего времени. На Windows таймеры реже, и за 3 s часы test-а, вероятно, не доходят до второго тика.
+  Test теперь ждёт ответа первого чтения; чтений после одного тика ровно два. Код не менялся.
 - **Сначала красные:** `push-scheduler.test.ts` до кода — exit 1 (модуля нет); test-ы опросов после кода — 18 красных, из них
   один нашёл настоящий дефект (старый ответ `claudeHome.live` возвращал закрытую Session у Machine без push), исправлен.
 - **Budget, all-at-once** (`pnpm test:perf -t all-at-once`, Mac, p99 / max, ms; предел 50 / 200). До, 4774b9ae3: 32,7 / 210,5

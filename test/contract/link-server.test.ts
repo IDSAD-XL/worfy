@@ -6,6 +6,8 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createServer as createHttpsServer, request } from 'node:https'
 import { createServer as createNetServer, connect as netConnect, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import tls from 'node:tls'
 import { WebSocket, WebSocketServer } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,12 +16,14 @@ import { defineHandler, emit, type HandlerModule } from '../../src/main/ipc/inde
 import { LinkConnectError, openLinkSocket } from '../../src/main/link/client'
 import { LinkConnection } from '../../src/main/link/connection'
 import { generateCertificate } from '../../src/main/link/identity'
-import { LinkPeer, localMachineOf } from '../../src/main/link/ipc-adapter'
+import { setLocalProjects } from '../../src/main/link/caller'
+import { LinkPeer, LinkSender, localMachineOf } from '../../src/main/link/ipc-adapter'
 import { CONNECT_PATH, defineLinkMessage, helloMessage, LINK_MAX_PAYLOAD, LINK_PROTOCOL_VERSION, MAX_ACCEPTS, PAIR_PATH, PAIRING_MAX_PAYLOAD } from '../../src/main/link/messages'
 import { startLinkServer } from '../../src/main/link/server'
 import { pushHandlers } from '../../src/main/push/handlers'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import { claudeHomeSubagentsPushed } from '../../src/shared/ipc/claude-home'
+import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
 import { linkPing } from '../../src/shared/ipc/link'
 import { projectsList } from '../../src/shared/ipc/projects'
 import { ms } from '../time-scale'
@@ -563,6 +567,31 @@ describe('the messages a Machine accepts (ADR-0079)', () => {
 })
 
 describe('pushes to a Linked machine that reads slowly', () => {
+  it('pass the same checks as any event: the mark, read-only access, a Project local to this Machine, a client that is gone', () => {
+    const local = join(tmpdir(), 'worfy-local-project')
+    setLocalProjects(() => [{ id: 'demo', name: 'Demo', path: local }])
+    try {
+      const got: string[] = []
+      const deliver = (channel: string, _payload: unknown, out: () => void): boolean => {
+        got.push(channel)
+        out()
+        return true
+      }
+      const sender = new LinkSender(randomUUID(), 'project', (channel) => got.push(`pushed ${channel}`), () => ({ id: 'x', name: 'beta', protocol: 1, build: 'x' }), true, deliver)
+      let outs = 0
+      const sent = (channel: string, payload: unknown) => sender.deliver(`${IPC_CHANNEL_PREFIX}${channel}`, payload, () => (outs += 1))
+      expect(sent('claudeHome.subagentsPushed', { projectRoot: '/elsewhere' })).toBe(true)
+      expect(got).toEqual(['claudeHome.subagentsPushed'])
+      for (const [channel, payload] of [['terminal.output', {}], ['link.changed', {}], ['no.such', {}], ['claudeHome.changed', { projectId: 'demo' }]] as const) expect(sent(channel, payload)).toBe(true)
+      sender.destroy()
+      expect(sent('claudeHome.subagentsPushed', {})).toBe(true)
+      // Nothing went, and nobody is held up for it.
+      expect([got.length, outs]).toEqual([1, 6])
+    } finally {
+      setLocalProjects(() => [])
+    }
+  })
+
   it('wait for the one before to be out of the socket, and then the latest goes: no queue of them', async () => {
     const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
     await new Promise<void>((resolve) => server.once('listening', () => resolve()))

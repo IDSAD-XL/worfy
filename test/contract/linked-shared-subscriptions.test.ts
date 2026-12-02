@@ -101,6 +101,7 @@ const { claudeHomeHandlers, ClaudeHomeSubscriptions } = await import('../../src/
 const { registerIpc } = await import('../../src/main/ipc/index')
 const { pipelineHandlers } = await import('../../src/main/ipc/pipeline')
 const { workflowHandlers } = await import('../../src/main/ipc/workflow')
+const { LinkConnection } = await import('../../src/main/link/connection')
 const { RemoteCalls } = await import('../../src/main/link/remote-calls')
 const { appPush } = await import('../../src/main/push/scheduler')
 const { CHECKS_TOPIC, LIVE_TOPIC, transcriptTopics } = await import('../../src/main/push/transcripts')
@@ -432,6 +433,24 @@ describe('two windows of A on one Project of B', () => {
     expect(await windowCall(second, close, input)).toEqual({ ok: true, value: { closed: true } })
     await until(() => appPush.size === before)
     expect(appPush.size).toBe(before)
+  })
+
+  it('a push goes out by the way that says when it is out, any other event by the one that says when it is too large', async () => {
+    const delivered = vi.spyOn(LinkConnection.prototype, 'deliver')
+    const sent = vi.spyOn(LinkConnection.prototype, 'event')
+    expect(await windowCall(first, 'claudeHome.sessions', { projectRoot: PROJECT })).toMatchObject({ ok: true })
+    expect(await windowCall(first, 'claudeHome.watchLive', { projectRoot: PROJECT })).toMatchObject({ ok: true })
+    live.sessions = [{ pid: process.pid, sessionId: 'one', cwd: PROJECT, status: 'idle' }]
+    appPush.touch(LIVE_TOPIC)
+    homeWatchers.at(-1)!.onChange({ sessions: true, transcripts: [] })
+    await until(() => first.heard('claudeHome.livePushed').length > 0 && first.heard('claudeHome.changed').length > 0)
+    expect(delivered.mock.calls.map(([channel]) => channel)).toEqual(['claudeHome.livePushed'])
+    expect(sent.mock.calls.map(([channel]) => channel)).toContain('claudeHome.changed')
+    expect(sent.mock.calls.map(([channel]) => channel)).not.toContain('claudeHome.livePushed')
+    first.emit('destroyed')
+    await settle()
+    delivered.mockRestore()
+    sent.mockRestore()
   })
 
   it('a subscription B refuses is not counted, and nothing is closed on B for it', async () => {

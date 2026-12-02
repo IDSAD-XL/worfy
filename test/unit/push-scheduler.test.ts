@@ -620,9 +620,12 @@ describe('a client over a connection', () => {
     await change(source, 2)
     push.close('link:mac/1', 'k')
     expect((await push.open(slow.client, 'k', source, slow.send)).result).toEqual({ ok: true, value: 2 })
-    slow.out()
-    expect(values(slow)).toEqual([1])
+    // It waits for nothing now: a change is read, and sent once the way is free.
+    const reads = source.reads.length
     await change(source, 3)
+    expect(source.reads.length).toBeGreaterThan(reads)
+    expect(values(slow)).toEqual([1])
+    slow.out()
     expect(values(slow)).toEqual([1, 3])
   })
 

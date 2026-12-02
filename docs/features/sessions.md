@@ -612,8 +612,12 @@ scheduler (`src/main/push/scheduler.ts`) reads the answer again when the transcr
 or of its Subagents, at most once a second per Session, and sends `claudeHome.subagentsPushed` only when the answer changed. A
 change shows within 1 second; one that came while the answer was being read or had just been sent shows 1 second after that.
 Because an event of the file system may be lost, the answer is also read afresh 30 seconds after the last such read, 5 minutes
-for a Session at rest (nothing written for 10 minutes, no process of it known). Windows that show one Session share the reads. A
-Linked machine with a worfy that does not push is asked every 5 seconds while a Subagent runs. `SubagentReader` asks the worker
+for a Session at rest (nothing written for 10 minutes, or no transcript found three times; no process of it known). Windows that
+show one Session share the reads. A Linked machine is sent one answer at a time: the next one leaves when the last is out of the
+connection, and it is the latest, so a slow connection skips answers and keeps no queue of them. An answer over the 16 MB a connection
+carries is an error of that Session alone. Before a Linked machine is given an answer read earlier its access is checked again. A
+Linked machine with a worfy that does not push is asked every 5 seconds while a Subagent runs; one that cannot be reached, after 5,
+10, 20 and 40 seconds and then every minute. `SubagentReader` asks the worker
 thread of the transcript index, which keeps a cursor in each file and reads only what was appended since, and only for a file
 the file system's events say changed; it notes when each Subagent file last changed. An answer with nothing changed comes back
 as the one the main process already has, so the main process lists, states and reads no Subagent file. `SubagentReader` adds

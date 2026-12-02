@@ -661,7 +661,8 @@ focus or the branches change, and every 30 seconds in any case, which also finds
 hand. A window without focus asks nothing, but for one answer when its first badge appears or the branches change. A Linked machine
 with a worfy that does not push is asked every 10 seconds while the window has focus. Each read
 reads the Gate's files and `git worktree list` again, while main lists the PRs with gh at most once per 60 seconds per folder asked,
-whatever the rate of reading. After a failure the interval doubles, up to 32 minutes, and the first success brings it back to 60 seconds.
+whatever the rate of reading: a change on GitHub shows within 90 seconds. After a failure the interval doubles, up to 32 minutes, and
+the first success brings it back to 60 seconds.
 
 **Old and many PRs.** One read lists the 100 latest PRs in any state. A branch of a Ticket that is in work or was claimed in a branch, and a
 worktree's branch that names a Ticket, are looked up on their own when not in that list: at most 10 such lookups per read, and at most
