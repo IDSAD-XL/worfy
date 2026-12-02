@@ -1,7 +1,7 @@
 # 188 — PR без кода не требует Code story
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T23:32Z
 Blocked by: None — can start immediately
 Source: решение владельца 2026-12-01 (Q3 раунда вопросов, «1-4 все да»): PR, который меняет только `.scratch/` и
 `evals-history/`, освобождён от Code story, и `land` не должен её требовать. Повод — worfy-harness-eval 05 (PR #2463):
