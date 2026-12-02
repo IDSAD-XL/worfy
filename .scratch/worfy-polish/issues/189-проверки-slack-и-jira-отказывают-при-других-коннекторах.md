@@ -55,14 +55,19 @@ Claude in Chrome, ClickHouse, Datadog, Figma, GitHub, LaunchDarkly, Slack. Ра�
 ## Готово, когда
 
 - [ ] Вывод шага 1 (какой статус у запрещённых серверов и откуда это известно) — в «Итог».
+  - evidence: commit pass · worfy-polish/189: the result of the ticket and the page of the Assistant · - - · f14978672b150efc3fd43c64512deca29a103cb3
 - [ ] Сначала красный test: несколько коннекторов claude.ai — проверка Slack отказывает до модели; после правки доходит
       до вызова.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-connector-isolation.test.ts` exit 0 · mac - · f14978672b150efc3fd43c64512deca29a103cb3
 - [ ] Test: в контексте проверки только инструменты чтения своего коннектора — как раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-connector-isolation.test.ts test/unit/assistant-source-check.test.ts` exit 0 · mac - · f14978672b150efc3fd43c64512deca29a103cb3
 - [ ] Причина последней неудачи видна в Settings → Assistant → Checks; test на это.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/settings-assistant.test.tsx test/unit/assistant-check-scheduler.test.ts` exit 0 · mac - · f14978672b150efc3fd43c64512deca29a103cb3
 - [ ] (вручную) Сделай: на Stable после обновления открой Settings → Assistant → Checks и подожди проверку Slack и
       Jira → Должно быть: у обеих есть успешная проверка, нет «failures in a row».
   - needs: mac stable
 - [ ] Все unit- и contract-test-ы модуля assistant зелёные — exit code в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 40 files of the module, 663 tests, exit 0 · mac - · f14978672b150efc3fd43c64512deca29a103cb3
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
