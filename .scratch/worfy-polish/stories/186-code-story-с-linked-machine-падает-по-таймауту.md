@@ -114,3 +114,19 @@ Code: `src/renderer/stories/story-build.ts:163-169` · key lines: 165, 166
 
    - Ответ: Итог уже показан, hook сборку больше не держит, и ответ отбрасывается.
    - Строки: `src/renderer/stories/story-build.ts:179`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head fa358d9bf = the reviewed head f0276cdea with main merged into it (no conflict; the patch-id of the diff against main is the same). Main was red on Windows until worfy-polish 200 (#2544), and the red windows 2/3 of the former heads is that defect; no test was rerun. The verdict of the reviewed head:
+>
+> Head f0276cdea. Round 1 (6fb80446c): the code right by both lenses, REJECTED for a test gap: no test that a build taken over on mount is not stopped by unmount. Round 2 (narrow, the delta only): both VERIFIED; 9 mutants red, 61 tests of the three files green.
+>
+> Changed in the rework: the taken build (its own and another Session's) is tested; the late answer of `stories.running` does not push out a new press; the two Link texts live in src/shared/ipc/linked.ts, used by main, the window and the tests; a machine name with a space.
+>
+> Noted (low, no ticket): older copies of those texts in src/renderer/ipc.ts and useProjects.ts; `keptKeyOf` repeats `storyKeyOf` of main without a test that they agree. The PR text of round 1 («src/main/link/ are unchanged») is out of date: remote-calls.ts takes the texts from shared.
+> Not verified: two real machines.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 342325 of round 2 as reported (cumulative)
