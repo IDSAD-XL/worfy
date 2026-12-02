@@ -1,7 +1,8 @@
 # 09 — Учёт лимитов: не больше одного чтения в 20 s от изменений costUsd, хвосты живого Run-а считаются в worker
 
 Type: task
-Status: claimed 2026-12-02T06:48Z
+Status: done 2026-12-02T08:35Z
+PR: #2508
 Branch: worfy-perf/09
 Blocked by: 04 — плюс вне Epic-а worfy-polish 193 (PR #2482 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); «Ticket-ы», строка 9; «Решения владельца», Q1 («сюда же»:
@@ -97,26 +98,33 @@ Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); �
       раньше.
   - evidence: test-run pass · `pnpm test test/unit/limits-share.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 98020b34b
   - evidence: test-run pass · `pnpm test test/unit/limits-share.test.tsx test/unit/orchestrator-node.test.tsx` exit 0 · mac - · 2fcd805d2
+  - evidence: review pass · PR #2508 · - - · 949fd682989adb6574e3363f99dc090bd9eeb42a
 - [ ] Contract test: хвосты transcript-ов живого Run-а разбираются в worker; main получает готовые записи и не
       разбирает строк transcript-ов Run-а.
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 2fcd805d2
+  - evidence: review pass · PR #2508 · - - · 949fd682989adb6574e3363f99dc090bd9eeb42a
 - [ ] Contract test: чтение учёта берёт сигналы Binding-ов у worker-а Ticket-а 04 и не открывает transcript-ы Session
       ради них.
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 2fcd805d2
+  - evidence: review pass · PR #2508 · - - · 949fd682989adb6574e3363f99dc090bd9eeb42a
 - [ ] Записи Run-а уходят в worker один раз на чтение; если после #2482 копия и так одна — «Итог» это говорит с
       file:line.
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 2fcd805d2
+  - evidence: review pass · PR #2508 · - - · 949fd682989adb6574e3363f99dc090bd9eeb42a
 - [ ] Contract test: на одной fixture новый путь даёт те же числа учёта и Work track, что старый.
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 98020b34b
   - evidence: test-run pass · `pnpm test test/contract/ledger-live-run.test.ts` exit 0 · mac - · 2fcd805d2
+  - evidence: review pass · PR #2508 · - - · 949fd682989adb6574e3363f99dc090bd9eeb42a
 - [ ] Сценарий «учёт лимитов» budget test-а на heavy-user fixture с живым Run-ом: p99 ≤ 50 ms и ни одного блока
       дольше 200 ms; его файл в `test/perf/known/` удалён; числа до и после — в «Итог».
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 98020b34b
   - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 2fcd805d2
+  - evidence: review pass · PR #2508 · - - · 949fd682989adb6574e3363f99dc090bd9eeb42a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46839708029/job/143325348331 · ci - · 949fd682989adb6574e3363f99dc090bd9eeb42a
 
 ## Итог
 

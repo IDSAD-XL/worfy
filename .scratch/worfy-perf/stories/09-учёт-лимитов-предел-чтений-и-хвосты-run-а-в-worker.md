@@ -206,3 +206,30 @@ exit 0. Приложение и e2e локально не запускались
 3. Почему записи живого Run-а не проходят через main ни разу?
    - Ответ: вопрос несёт только `source`, а `runsOf` берёт записи там, где считается учёт, — в worker-е.
    - Строки: `src/main/usage/ledger-view.ts:180-191`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 (narrow) of review depth high, PR head 949fd6829, delta from e4337001f. Round 1 had three reviewers: correctness VERIFIED (2 low); tests VERIFIED with seven med test gaps; module boundaries REJECTED on two med.
+>
+> Module boundaries, round 2 — VERIFIED:
+> - A stopped Run is read once, not on every ledger read: five ledger reads in a row after the stop made 1,0,0,0,0 whole passes; heavy fixture, first read after the stop: `readRun` 631 ms, `ledgerView` 306 ms (was 1044).
+> - The two sentences of docs/features/limits-ledger.md are true now. ADR-0116 only gained lines; they match the code.
+> - Races made by hand (a drop between reads, two reads that both see the stop, a stale live read held past it): at most one extra read, the numbers equal a fresh service.
+> - A question takes a live answer of the same or a higher version: never older than needed.
+>
+> Tests, round 2 — VERIFIED:
+> - 13 mutants of round 1 made again one at a time, each red in a named test. Scenario `limits` is red on the old service (best of three 101.7/222.7 ms, exit 1) and 2/10 ms on the new code.
+> - No assertion lost. Nine named files exit 0; `pnpm test:perf` exit 0; typecheck, story-check and evidence-check exit 0.
+>
+> Accepted deviation from items 2 and 4: main gets the finished view from the worker.
+>
+> Low, not blocking:
+> - run-reads.ts:52: an ended question accepts a live answer of a higher version; no service path makes it last.
+> - Surviving mutants: service.ts:321 (`project === projectId`), service.ts:436 (`++named` of an ended Run), run-reads.ts:65 (`over` keeps live answers).
+>
+> Not checked by the reviewers: the numbers of `limits` on the CI runners (CI decides), e2e, the full suite. One reviewer started in another ticket's worktree by mistake and ran an install there; no file of it changed.
+>
+> Review depth: high — the ticket's line
+> Review tokens: 466127 for round 2 as the agents reported; round 1 not measured
