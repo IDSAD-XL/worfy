@@ -1,7 +1,8 @@
 # 186 — Code story, запущенная с другой машины через Link, падает по таймауту
 
 Type: bug
-Status: claimed 2026-12-02T21:46Z
+Status: done 2026-12-02T23:53Z
+PR: #2540
 Branch: worfy-polish/186
 Blocked by: None — can start immediately
 Source: владелец 2026-11-30: «если билдить код стори смотря с другого компа, то он видимо падает в таймаут».
@@ -44,15 +45,20 @@ Toast «Failed — stories.make: <machine> did not answer in time».
 - [ ] Сначала красный test: `make` получает «<machine> did not answer in time», `stories.running` отдаёт идущую
   сборку — сейчас окно показывает ошибку. Test красный до правки — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-build-button.test.tsx` exit 0 (before the fix exit 1, 8 failed) · mac - · f28079bef1a07132bd207f77f56b8635f5a0936b
+  - evidence: review pass · PR #2540 · - - · fa358d9bf38ca523a7cabd3d2c5632913c4ff9e2
 - [ ] После правки окно показывает идущую сборку и потом её итог по `stories.made`: test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-build-button.test.tsx test/contract/remote-calls.test.ts` exit 0 · mac - · f28079bef1a07132bd207f77f56b8635f5a0936b
+  - evidence: review pass · PR #2540 · - - · fa358d9bf38ca523a7cabd3d2c5632913c4ff9e2
 - [ ] `stories.running` отвечает `null` — окно показывает сохранённую story или прежнюю ошибку: test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-build-button.test.tsx` exit 0 · mac - · f28079bef1a07132bd207f77f56b8635f5a0936b
+  - evidence: review pass · PR #2540 · - - · fa358d9bf38ca523a7cabd3d2c5632913c4ff9e2
 - [ ] Обычная ошибка `stories.make` (не таймаут) показывается, как раньше: test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-build-button.test.tsx` exit 0 · mac - · f28079bef1a07132bd207f77f56b8635f5a0936b
+  - evidence: review pass · PR #2540 · - - · fa358d9bf38ca523a7cabd3d2c5632913c4ff9e2
 - [ ] `pnpm lint`, `pnpm typecheck`, все unit и contract test-ы модулей `stories` и `link` — exit 0; `ci-ok` зелёный
   на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the 56 unit and contract test files of stories and link, exit 0 each · mac - · f28079bef1a07132bd207f77f56b8635f5a0936b
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46994942458/job/143883183218 · ci - · fa358d9bf38ca523a7cabd3d2c5632913c4ff9e2
 
 ## Итог
 

@@ -64,3 +64,14 @@ Code: `test/contract/product-save-signal.test.ts:640-650` · key lines: 646
 1. Почему script возвращал index правильно, хотя `xargs` отказал?
    - Ответ: отказ любой команды цепочки ведёт к `git reset -q -- docs/product`.
    - Строки: `src/main/product/save-signal.ts:254`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head cdbe5b582. One reviewer (correctness and tests). The old and the new form give the same index and `git status` byte for byte on a set of names (spaces, quotes, newline, CR, Cyrillic, `[a]`, `*`, a leading `:`, `-`, `!`, `#`), in a subfolder too; an unknown option or a busy index goes to the refusal branch. 53 tests green, 2 of 2 mutants red. Fixes main red on Windows since #2534 (red windows 2/3 of #2537 and #2540).
+>
+> Not verified: Windows by hand (the CI jobs cover it); a git older than 2.25.
+>
+> Review depth: low — the ticket's line
+> Review tokens: 71061

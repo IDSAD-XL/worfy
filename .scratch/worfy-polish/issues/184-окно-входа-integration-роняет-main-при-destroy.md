@@ -1,7 +1,8 @@
 # 184 — Окно входа Integration: `destroy()` показанного окна может уронить main на macOS
 
 Type: bug
-Status: claimed 2026-12-02T22:14Z
+Status: done 2026-12-02T23:53Z
+PR: #2543
 Branch: worfy-polish/184
 Blocked by: None — can start immediately
 Source: review PR #2405 (worfy-dev-speed 09, round 1, 2026-11-29) и [worfy-polish 112](112-quiet-windows-позднее-окно-зависает-на-macos.md),
@@ -44,13 +45,17 @@ Source: review PR #2405 (worfy-dev-speed 09, round 1, 2026-11-29) и [worfy-poli
   детерминированно, contract test проверяет, что `close()` не зовёт `destroy()` у видимого окна до `hide`. Test
   красный до правки — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-oauth-redirect.test.ts test/contract/integrations-oauth.test.ts` exit 0; exit 1 without the fix · mac - · e25816f044368e08c1a4b9e07ee9ae7d36145dae
+  - evidence: review pass · PR #2543 · - - · 286936a707276688dc95773e8d6341ebc82f34aa
 - [ ] `close()` окна входа больше не уничтожает показанное окно напрямую. Test зелёный; e2e зелёный на CI в каждом
   shard-е macOS, где он идёт.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-oauth-redirect.test.ts test/contract/integrations-oauth.test.ts` exit 0; the e2e is not run here · mac - · e25816f044368e08c1a4b9e07ee9ae7d36145dae
+  - evidence: review pass · PR #2543 · - - · 286936a707276688dc95773e8d6341ebc82f34aa
 - [ ] Отмена входа и конец входа по-прежнему закрывают окно и ничего не оставляют: test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/integrations-oauth-redirect.test.ts test/contract/integrations-oauth.test.ts` exit 0 · mac - · e25816f044368e08c1a4b9e07ee9ae7d36145dae
+  - evidence: review pass · PR #2543 · - - · 286936a707276688dc95773e8d6341ebc82f34aa
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · e25816f044368e08c1a4b9e07ee9ae7d36145dae
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46984054349/job/143839662873 · ci - · 286936a707276688dc95773e8d6341ebc82f34aa
 
 ## Итог
 

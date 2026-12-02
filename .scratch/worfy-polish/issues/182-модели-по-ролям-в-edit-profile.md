@@ -1,7 +1,8 @@
 # 182 — Модели по ролям в Edit profile: модель и effort для implementer, reviewer, scout и verifier
 
 Type: task
-Status: claimed 2026-12-02T22:50Z
+Status: done 2026-12-02T23:53Z
+PR: #2547
 Branch: worfy-polish/182
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 (тема claude-projects-parity, Q5, пункт 5д: «все да») —
@@ -37,14 +38,18 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 - [ ] В Edit profile есть модель и effort для implementer, reviewer, scout и verifier; сохранённое значение попадает в
   `agents.<role>.model` и `agents.<role>.effort` Profile-а. Test на это, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx test/contract/profile-edit.test.ts` exit 0 (51 passed; red before the change: 6 failed) · mac - · 523928102353be1e4a721a6014bd62ed5e7df3ee
+  - evidence: review pass · PR #2547 · - - · ff060bbeaa4ff273ae2edb15cb9d7715eabb1b48
 - [ ] Правку проверяет Harness по схеме Profile; отказ виден под полем, как у других полей формы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/edit-profile.test.tsx test/contract/profile-edit.test.ts` exit 0 (51 passed; red before the change: 6 failed) · mac - · 523928102353be1e4a721a6014bd62ed5e7df3ee
+  - evidence: review pass · PR #2547 · - - · ff060bbeaa4ff273ae2edb15cb9d7715eabb1b48
 - [ ] Feature page называет новые поля Edit profile.
   - evidence: commit pass · worfy-polish/182: model and effort of each agent role in Edit profile · - - · 523928102353be1e4a721a6014bd62ed5e7df3ee
+  - evidence: review pass · PR #2547 · - - · ff060bbeaa4ff273ae2edb15cb9d7715eabb1b48
 - [ ] (вручную) Владелец смотрит форму «Edit profile…» в Stable copy: поля моделей по ролям выглядят и стоят, как
   остальные поля формы.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46990184665/job/143868847549 · ci - · ff060bbeaa4ff273ae2edb15cb9d7715eabb1b48
 
 ## Итог
 
