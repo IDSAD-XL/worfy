@@ -125,3 +125,17 @@ function thresholdsChoice(current: ThresholdsChoice, patch?: ThresholdsChoice): 
 3. Почему `week` в store не берётся через `??`, как `fiveHour`?
    - Ответ: `null` — выбор «выключено»; `??` вернул бы прежнее значение.
    - Строки: `src/main/settings/store.ts:284-289`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head addff8f60. Correctness and tests + boundaries both VERIFIED, no high or med.
+>
+> Choices where the spec is silent, kept for the owner's confirmation: a Vendor's `allowed_warning` does not hold a run (it differs from the `automatic` kind of limits-gate and follows Q18: the weekly warning would hold runs while the weekly threshold is off); a Vendor's refusal of any window holds it; a weekly share of one model is not under the threshold; a Codex window is chosen by its length (a day and longer is weekly); 50-100 % in steps of 5.
+>
+> Noted (low, no ticket): a five_hour window with `allowed_warning` and no share answers ok; no test with a Codex window of exactly a day (the code is right); on a refusal the answer says 100 % though a lower share is known; the settings schema takes its thresholds by position in a union. For ticket 05: Codex windows live in memory, so a catch-up right after a start has no data yet.
+> Not verified: the section on a screen (no local e2e); nobody calls mayStart yet (tickets 05 and 06).
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 317566

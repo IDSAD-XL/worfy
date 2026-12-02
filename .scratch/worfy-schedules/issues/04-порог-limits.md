@@ -1,7 +1,8 @@
 # 04: Порог Limits для scheduled run-ов — глобальный и свой у Schedule
 
 Type: task
-Status: claimed 2026-12-02T21:03Z
+Status: done 2026-12-02T21:48Z
+PR: #2536
 Branch: worfy-schedules/04
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решения по реализации» («Limits»); решения владельца Q14, Q18 (в)
@@ -43,11 +44,14 @@ grilling-а и Q2, Q6 spec-а; «Волны», Wave 3
 
 - [ ] `mayStart` отвечает по глобальному порогу или по порогу Schedule для окон Claude и Codex.
   - evidence: test-run pass · `pnpm test test/unit/schedule-limits.test.ts` exit 0 · mac - · 1c2d67c3459e089b40d3b451851f409f6cfd61a1
+  - evidence: review pass · PR #2536 · - - · addff8f60277f4cc9846198a2aea47c87d557899
 - [ ] Settings → Schedules показывает оба порога: 80 % и выключенный недельный.
   - evidence: test-run pass · `pnpm test test/unit/settings-schedules.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 1c2d67c3459e089b40d3b451851f409f6cfd61a1
+  - evidence: review pass · PR #2536 · - - · addff8f60277f4cc9846198a2aea47c87d557899
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 1c2d67c3459e089b40d3b451851f409f6cfd61a1
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 1c2d67c3459e089b40d3b451851f409f6cfd61a1
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46973220347/job/143803023085 · ci - · addff8f60277f4cc9846198a2aea47c87d557899
 
 ## Итог
 
