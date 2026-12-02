@@ -628,11 +628,12 @@ describe('the checkout after the docs PR', () => {
   it('an edit outside docs/product that main changed too: git refuses and nothing is lost; the commands work once it is gone', async () => {
     const { merge } = withOrigin()
     write(`${TOPIC}/map.md`, '# map\n')
+    write(`${TOPIC}/same.md`, '# same\n')
     write('README.md', '# demo, edited here\n')
     const { save, queue } = signal()
     await save.signal(PROJECT)
     const head = git('rev-parse', 'HEAD')
-    merge({ [`${TOPIC}/map.md`]: '# map\n', 'README.md': '# demo, changed in main\n' })
+    merge({ [`${TOPIC}/map.md`]: '# map\n', [`${TOPIC}/same.md`]: '# same\n', 'README.md': '# demo, changed in main\n' })
     write(`${TOPIC}/map.md`, '# map, edited\n')
     const { text } = queue.snapshot().items[0]!
     expect(() => bringToMain(text)).toThrow(/README\.md/)
@@ -640,11 +641,11 @@ describe('the checkout after the docs PR', () => {
     expect(read('README.md')).toBe('# demo, edited here\n')
     expect(read(`${TOPIC}/map.md`)).toBe('# map, edited\n')
     // Main moves on before the second try: the index entries of the first are not in its way.
-    merge({ [`${TOPIC}/map.md`]: '# map 2\n' })
+    merge({ [`${TOPIC}/map.md`]: '# map 2\n', [`${TOPIC}/same.md`]: '# same 2\n' })
     write('README.md', '# demo\n')
     bringToMain(text)
     expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'origin/main'))
-    expect(git('status', '--porcelain')).toBe(` M ${TOPIC}/map.md\n`)
+    expect(git('status', '--porcelain')).toBe(` M ${TOPIC}/map.md\n M ${TOPIC}/same.md\n`)
     expect(read(`${TOPIC}/map.md`)).toBe('# map, edited\n')
   })
 
