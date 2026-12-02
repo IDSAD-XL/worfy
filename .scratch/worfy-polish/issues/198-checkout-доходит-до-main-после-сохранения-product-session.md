@@ -1,7 +1,8 @@
 # 198 — После сохранения Product Session основной checkout доходит до main без ручной работы
 
 Type: task
-Status: claimed 2026-12-02T20:08Z
+Status: done 2026-12-02T21:48Z
+PR: #2534
 Branch: worfy-polish/198
 Blocked by: None — can start immediately
 Review depth: medium
@@ -39,11 +40,15 @@ Source: решение владельца 2026-12-02, тема `claude-projects-
 
 - [ ] Test на временном репозитории: тема сохранена, PR влит, checkout переходит на main.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 · mac - · 0fa1b6904b92b8b8956a044f6ec191cb0a7726bf
+  - evidence: review pass · PR #2534 · - - · c13022316054d4127786add7a7b70d66f1fa60e9
 - [ ] Test: файл, который Product Session изменила после сохранения, остаётся с её правкой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 · mac - · 0fa1b6904b92b8b8956a044f6ec191cb0a7726bf
+  - evidence: review pass · PR #2534 · - - · c13022316054d4127786add7a7b70d66f1fa60e9
 - [ ] Просьба о сохранении называет только файлы, которые отличаются от main; test с 33 файлами, из которых 5 отличаются.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts` exit 0 · mac - · 0fa1b6904b92b8b8956a044f6ec191cb0a7726bf
+  - evidence: review pass · PR #2534 · - - · c13022316054d4127786add7a7b70d66f1fa60e9
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46975095240/job/143807495686 · ci - · c13022316054d4127786add7a7b70d66f1fa60e9
 
 ## Итог
 

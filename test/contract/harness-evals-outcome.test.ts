@@ -850,8 +850,9 @@ done 2>/dev/null`
  * 196, exitCodeMeaning): who sent the signal is not known. So a failure says when the script ended,
  * what ran beside it and its last commands; on Windows also the processes of the MSYS runtime at that
  * moment. It comes after every lane has ended, with the failure of each: one bash hit, or several.
+ * `recorded` is called with the name of a failed script as soon as that is recorded.
  */
-async function keptRuns(parent: string, scaffold: string, agents: Record<string, string>, answer: string): Promise<Record<string, { root: string; trace: string }>> {
+async function keptRuns(parent: string, scaffold: string, agents: Record<string, string>, answer: string, recorded: (which: string) => void = () => {}): Promise<Record<string, { root: string; trace: string }>> {
   const bash = (which: string, script: string, run: KeptRun): Promise<void> =>
     new Promise((done, fail) => {
       const log = `${run.root}.log`
@@ -875,6 +876,7 @@ async function keptRuns(parent: string, scaffold: string, agents: Record<string,
           lastCommands(log),
           ...(process.platform === 'win32' ? ['MSYS processes (pid, parent, group, Windows pid, command):', msysProcesses()] : []),
         ].join('\n')
+        recorded(which)
       })
       child.stdout.setEncoding('utf8').on('data', (data: string) => (stdout += data))
       child.stderr.setEncoding('utf8').on('data', (data: string) => (stderr += data))
@@ -1032,10 +1034,14 @@ describe('keptRuns, the kept runs of several stub agents side by side', () => {
 
   it('says how long the failed script ran, when it ended, which scripts ran beside it, the run folder and its last commands', async () => {
     const parent = tempDir('outcome-kept-runs-')
-    const pid = JSON.stringify(join(parent, 'pid').split(sep).join('/'))
-    // `beside` outlives `broken`: it ends only once the process of `broken` is gone and reaped.
-    const beside = `until [ -s ${pid} ]; do sleep 0.05; done; while kill -0 "$(cat ${pid})" 2>/dev/null; do sleep 0.05; done`
-    const message = await failureOf(keptRuns(parent, 'true', { broken: `echo "$$" >${pid}.new; mv ${pid}.new ${pid}; (exit 7); exit 3`, beside }, 'Done.'))
+    const holdFile = join(tempDir('outcome-kept-hold-'), 'hold')
+    writeFileSync(holdFile, '')
+    const [hold, started] = [holdFile, join(parent, 'started')].map((path) => JSON.stringify(path.split(sep).join('/')))
+    // `broken` fails only once `beside` has started, and `beside` ends only once that failure is
+    // recorded (worfy-polish 199). Both also end without `hold`, which goes with its folder after the test.
+    const broken = `until [ -e ${started} ] || [ ! -e ${hold} ]; do sleep 0.05; done; (exit 7); exit 3`
+    const beside = `: >${started}; while [ -e ${hold} ]; do sleep 0.05; done`
+    const message = await failureOf(keptRuns(parent, 'true', { broken, beside }, 'Done.', () => removeTestTree(holdFile)))
     expect(message).toMatch(/^kept run: {2}\[the agent broken: exit code 3, signal none, stdout ""\]\n/)
     expect(message).toMatch(/\nran \d+ ms, ended at \d{4}-\d\d-\d\dT[\d:.]+Z, beside 1 other script of keptRuns \(the agent beside\)\n/)
     const folder = /\nrun folder: (.+)\n/.exec(message)?.[1] ?? ''

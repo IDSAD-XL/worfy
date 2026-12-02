@@ -117,3 +117,22 @@ Gate fast первого раунда — exit 2: один чужой test, `tes
    - Ответ: файл, возвращённый после сохранения к версии HEAD, от HEAD не отличается; без него merge положил бы поверх
      версию main.
    - Строки: `src/main/product/save-signal.ts:231-232`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head c13022316. Round 1 (72c37b4b9): REJECTED by both lenses: the commands of the message, tried on real temporary repositories, lost or reverted the owner's edits (a reverted edit, commits on a detached HEAD, a rebase or merge in progress, ignored files, staged content, another branch, merge.autoStash). Round 2 (ea7635182): the commands were reshaped (read-only checks first, then index entries, then `merge --ff-only`, the index put back on a refusal); correctness VERIFIED after the same experiments under bash and zsh; tests REJECTED for one surviving mutant (mainBranch). Round 3 (c13022316, narrow): VERIFIED; both named mutants are red.
+>
+> Noted (low, no ticket): a file named only by an earlier save message whose script was refused and never run gets main's version when it was deleted or reverted before the move (the content is in main); the message asks to run that script first. An index.lock that appears between two steps leaves main's entries staged; files stay whole.
+> Gate fast of round 1 was red on one test the diff does not touch (test/contract/harness-evals-outcome.test.ts:1033, a race of two processes under load; a ticket follows).
+> Not verified: Windows Git Bash by hand (the CI jobs ran it), LFS, submodules.
+>
+> Review depth: medium — the ticket has no line, the default for a change that writes into the owner's checkout
+> Review tokens: 309801
+
+Code: `test/contract/harness-evals-outcome.test.ts:1033-1033` · key lines: 1033
+
+```ts
+  it('says how long the failed script ran, when it ended, which scripts ran beside it, the run folder and its last commands', async () => {
+```

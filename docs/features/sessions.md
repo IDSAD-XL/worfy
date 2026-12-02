@@ -305,6 +305,11 @@ the Session opened last in this Project while its Node is on the Canvas, and oth
 choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
 rest. Subagents are not in it.
 
+The transcript follows new messages while the reader is at its bottom. Once they scroll up, a round arrow button at its
+bottom right, "Jump to latest", goes down to the newest message (at once with Reduce motion) and follows again; it is
+not shown at the bottom. A dot on it says that new rows came below since the reader left the bottom. The transcript of a
+read-only Session and the chat of a Product Session have the same button.
+
 **Context meter.** A ring under the input field. 100% is the autocompact threshold and the figure stops there. With
 autocompact off, or with no threshold known, it shows Claude Code's own percentage, which may pass 100. It changes colour
 at 60% and 85%. Before the first report it says "no data". The tooltip reads
