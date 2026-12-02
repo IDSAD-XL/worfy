@@ -118,3 +118,17 @@ Timeout-ы, параллельность, повторы и набор test-ов
 2. Почему наблюдение стоит на `exit`, а не на `close`?
    - Ответ: `close` ждёт каждый процесс, который держит вывод; отправитель сигнала за это время может кончиться.
    - Строки: `test/contract/harness-evals-outcome.test.ts:865-868`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head c19019c89 (code bca0cc1b5), test-only change. One reviewer, lens tests and correctness of a test-only change. No high or med finding.
+> The cause of exit code 2304 is not established; the change makes the next failure name its run time, the processes beside it, the run folder and the last commands. The reviewer confirmed the reading 2304 = SIGKILL from the sources of msys2-runtime 3.6.5, not on Windows.
+> The 19 tests of the suite, the parallelism and all timeouts are as before; no retry, skip or quarantine.
+>
+> Noted (low): harness-evals-outcome.test.ts:909 the error comes only after every lane has ended; :820 and :875 an exception of the diagnosis would hide the original error (no real condition found on Windows); :870 the process list blocks the event loop up to its limit; :1037 and :1078 a neighbour without a limit waits for a file; :801 core-flag signals are not read; :859 one log for scaffold and agent; :828 the list limit is not pinned by a test; the Job Object line of the ticket is a little wider than the evidence.
+> Not verified: Windows and the real exit code 2304, the Git Bash /proc, ci-ok at the time of the review.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 108497
