@@ -18,7 +18,7 @@
 //
 // Answers can arrive out of order (a slow history read, then a quick live one). Each request takes
 // a number; an answer older than the one already shown for its part (live list or history) is
-// dropped. worfy never writes under ~/.claude.
+// dropped. This module only reads what main answers.
 //
 // The history also lists the Project's Codex threads (`vendor: 'codex'`, worfy-multi-vendor ticket 27).
 // Codex keeps no file of its live Sessions, so while main says Codex answered (`codex` of the answer)
