@@ -6,7 +6,7 @@
 // Machine only (`localOnly`, as in `projects.list`). Any other Schedule does not exist for it. The link's own filter
 // reads the Project a call names, and these calls name a Schedule, so the filter is here.
 import { schedulesAccept, schedulesCreate, schedulesDelete, schedulesHistory, schedulesList, schedulesPause, schedulesResume, schedulesRunNow, schedulesUpdate, type ScheduleView } from '../../shared/ipc/schedules'
-import { pausedFrom, type Schedule } from '../../shared/schedules/schedule'
+import { pausedFrom, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
 import { isRemoteCall } from '../link/caller'
 import { LinkSender } from '../link/ipc-adapter'
 import { appLinkService } from '../link/service'
@@ -42,12 +42,22 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
     if (projectId !== undefined && !deps.projects().some(({ id }) => id === projectId)) throw new Error('Project not found')
   }
 
+  /** The newest line of the history; a history that cannot be opened does not keep the list from the window. */
+  const lastRunOf = ({ id }: Schedule): ScheduledRun | null => {
+    try {
+      return store().history(id)[0] ?? null
+    } catch (error) {
+      console.error(`[schedules] the history of ${id} could not be read`, error)
+      return null
+    }
+  }
+
   const viewOf = (schedule: Schedule): ScheduleView => ({
     ...schedule,
     state: store().stateOf(schedule),
     acceptedAt: schedule.consent?.acceptedAt ?? null,
     next: store().nextOf(schedule),
-    lastRun: store().history(schedule.id)[0] ?? null,
+    lastRun: lastRunOf(schedule),
   })
 
   return [

@@ -80,6 +80,8 @@ function byHand(edit: (saved: Saved) => void): void {
 }
 
 const stateOf = (id: string): string => store.stateOf(store.get(id))
+/** Whether consent holds while the model is the accepted one. */
+const holds = (id: string, of = store): boolean => of.consentHolds(id, of.get(id).model)
 
 function run(over: Partial<ScheduledRun> = {}): ScheduledRun {
   return {
@@ -104,7 +106,7 @@ describe('consent', () => {
     const fingerprint = createHash('sha256').update(JSON.stringify([fields().prompt, 'worfy-0000000a', 'claude', 'claude-opus-5-5'])).digest('hex')
     expect(saved().schedules[0]?.consent).toEqual({ fingerprint, acceptedAt: NOW, from: { kind: 'chat', proposalId: 'proposal-7' } })
     expect(newStore().list()).toEqual([made])
-    expect(store.consentHolds(made.id)).toBe(true)
+    expect(holds(made.id)).toBe(true)
     expect(stateOf(made.id)).toBe('Active')
   })
 
@@ -116,7 +118,7 @@ describe('consent', () => {
   ])('a new %s without Accept is Needs Accept until it is accepted, saved here or written into the file by hand', (_field, change) => {
     const { id } = store.create(fields(), FORM)
     store.update(id, change)
-    expect(store.consentHolds(id)).toBe(false)
+    expect(holds(id)).toBe(false)
     expect(stateOf(id)).toBe('Needs Accept')
     clock += HOUR
     store.accept(id, fields(change), FORM)
@@ -124,8 +126,39 @@ describe('consent', () => {
     expect(store.get(id).consent?.acceptedAt).toBe(NOW + HOUR)
 
     byHand(({ schedules }) => Object.assign(schedules[0]!, fields(), { name: 'daily-audit' }))
-    expect(store.consentHolds(id)).toBe(false)
+    expect(holds(id)).toBe(false)
     expect(stateOf(id)).toBe('Needs Accept')
+  })
+
+  it.each([
+    ['text', { prompt: 'Audit the modules.' }],
+    ['Project', { projectId: 'atalaya-0000000b' }],
+    ['Vendor', { vendor: 'codex' as const }],
+    ['model', { model: 'claude-sonnet-5' }],
+  ])('Save of another %s and Save of the old one back still waits for a new Accept', (_field, change) => {
+    const { id, consent } = store.create(fields(), FORM)
+    // The four fields sent as they are change nothing.
+    store.update(id, fields({ name: 'renamed' }))
+    expect(store.get(id)).toMatchObject({ name: 'renamed', consent })
+    store.update(id, change)
+    store.update(id, fields())
+    expect(store.get(id).consent).toBeNull()
+    expect(stateOf(id)).toBe('Needs Accept')
+  })
+
+  it('one space at the end of the text is another text', () => {
+    const { id } = store.create(fields(), FORM)
+    byHand(({ schedules }) => Object.assign(schedules[0]!, { prompt: `${fields().prompt} ` }))
+    expect(holds(id)).toBe(false)
+  })
+
+  it('a rule is checked whole, when it is saved and when it is read', () => {
+    const both = { ...DAILY, count: 3, until: '2026-12-31' }
+    expect(() => store.create(fields({ rule: both }), FORM)).toThrow('by COUNT or by UNTIL')
+    const { id } = store.create(fields(), FORM)
+    expect(() => store.update(id, { rule: both })).toThrow('by COUNT or by UNTIL')
+    byHand(({ schedules }) => Object.assign(schedules[0]!, { rule: both }))
+    expect(store.list()).toEqual([])
   })
 
   it('text that moves from one field into the next is another fingerprint', () => {
@@ -142,7 +175,7 @@ describe('consent', () => {
   ])('a record with %s is Needs Accept, not unreadable', (_what, edit) => {
     const { id } = store.create(fields(), FORM)
     byHand(({ schedules }) => edit(schedules[0]!))
-    expect(store.consentHolds(id)).toBe(false)
+    expect(holds(id)).toBe(false)
     expect(stateOf(id)).toBe('Needs Accept')
   })
 
@@ -158,6 +191,12 @@ describe('consent', () => {
     const made = store.create(fields({ modelAlias: 'opus' }), FORM)
     expect(consentHolds(made, 'claude-opus-5-5')).toBe(true)
     expect(consentHolds(made, 'claude-opus-6')).toBe(false)
+    expect(store.consentHolds(made.id, 'claude-opus-5-5')).toBe(true)
+    expect(store.consentHolds(made.id, 'claude-opus-6')).toBe(false)
+    // An alias that leads nowhere is not the accepted model.
+    expect(store.consentHolds(made.id, null)).toBe(false)
+    expect(store.consentHolds(made.id, undefined as unknown as null)).toBe(false)
+    expect(consentHolds(made, undefined as unknown as null)).toBe(false)
     store.dropConsent(made.id)
     expect(stateOf(made.id)).toBe('Needs Accept')
   })
@@ -180,7 +219,7 @@ describe('consent', () => {
 
   it('a rule whose dates are all past is accepted: Finished', () => {
     const { id } = store.create(fields({ rule: OVER }), FORM)
-    expect(store.consentHolds(id)).toBe(true)
+    expect(holds(id)).toBe(true)
     expect(stateOf(id)).toBe('Finished')
   })
 
@@ -188,7 +227,7 @@ describe('consent', () => {
     const prompt = '  keep\r\nthis \ud800 \n'
     const { id } = store.create(fields({ prompt }), FORM)
     expect(newStore().get(id).prompt).toBe(prompt)
-    expect(newStore().consentHolds(id)).toBe(true)
+    expect(holds(id, newStore())).toBe(true)
   })
 })
 
@@ -261,6 +300,9 @@ describe('states', () => {
   it('the dates before an Accept, a Resume or a new rule are not left to catch up', () => {
     const { id } = store.create(fields(), FORM)
     expect(store.get(id).handledUntil).toBe(NOW)
+    clock = NOW + DAY
+    store.resume(id)
+    expect(store.get(id).handledUntil).toBe(NOW)
     store.pause(id, BY_YOU)
     clock = NOW + 2 * DAY
     store.resume(id)
@@ -283,6 +325,8 @@ describe('20 active', () => {
   it('refuses the 21st by a new Accept, by Accept, by Resume and by a rule that gets dates again; a paused one makes room', () => {
     const lost = store.create(fields({ name: 'lost' }), FORM).id
     store.dropConsent(lost)
+    const edited = store.create(fields({ name: 'edited' }), FORM).id
+    store.update(edited, { prompt: 'Another text.' })
     const held = store.create(fields({ name: 'held' }), FORM).id
     store.pause(held, BY_YOU)
     const over = store.create(fields({ name: 'over', rule: OVER }), FORM).id
@@ -291,6 +335,7 @@ describe('20 active', () => {
     const before = readFileSync(file(), 'utf8')
     expect(() => store.create(fields({ name: 'the 21st' }), FORM)).toThrow(LIMIT)
     expect(() => store.accept(lost, fields({ name: 'lost' }), FORM)).toThrow(LIMIT)
+    expect(() => store.accept(edited, fields({ name: 'edited', prompt: 'Another text.' }), FORM)).toThrow(LIMIT)
     expect(() => store.resume(held)).toThrow(LIMIT)
     expect(() => store.update(over, { rule: DAILY })).toThrow(LIMIT)
     expect(readFileSync(file(), 'utf8')).toBe(before)
@@ -391,6 +436,42 @@ describe('history', () => {
     expect(scheduledRunSchema.safeParse(run({ pr: 'https://github.com/o/r/pull/1' })).success).toBe(true)
   })
 
+  it('a history longer than 50 lines, by hand, reads as its last 50', () => {
+    const { id } = store.create(fields(), FORM)
+    store.putRun(id, run())
+    const runs = Array.from({ length: 60 }, (_, index) => run({ plannedAt: NOW + index }))
+    writeFileSync(runsFile(id), JSON.stringify({ runs }))
+    expect(store.history(id)).toEqual(runs.slice(10).reverse())
+  })
+
+  it('a line that does not read is not shown and stays in the file as it is; the others are whole', () => {
+    const { id } = store.create(fields(), FORM)
+    const first = run()
+    const newer = { ...run(), outcome: { kind: 'postponed', until: 5 } }
+    const second = { ...run(), colour: 'red' }
+    store.putRun(id, first)
+    writeFileSync(runsFile(id), JSON.stringify({ version: 2, runs: [first, newer, second, 'no line'] }))
+    expect(store.history(id).map((each) => each.id)).toEqual([second.id, first.id])
+    const third = run()
+    store.putRun(id, third)
+    store.putRun(id, { ...first, endedAt: null })
+    expect(JSON.parse(readFileSync(runsFile(id), 'utf8'))).toEqual({ version: 2, runs: [{ ...first, endedAt: null }, newer, second, 'no line', third] })
+    expect(readdirSync(join(dir, 'runs'))).toEqual([`${id}.json`])
+    // It still counts in the 50.
+    for (let n = 0; n < 48; n++) store.putRun(id, run())
+    expect(store.history(id)).toHaveLength(49)
+    expect(store.history(id).at(-1)?.id).toBe(third.id)
+  })
+
+  it('Delete takes every record with the id, so a second one hidden in the file does not come up', () => {
+    const { id } = store.create(fields(), FORM)
+    const other = store.create(fields({ name: 'other' }), FORM)
+    byHand(({ schedules }) => void schedules.push({ ...schedules[0]!, name: 'again' }, { id, vendor: 'newer' }))
+    store.remove(id)
+    expect(store.list().map((each) => each.id)).toEqual([other.id])
+    expect(saved().schedules).toHaveLength(1)
+  })
+
   it('Delete takes the history along, and a line that comes after it makes no file', () => {
     const { id } = store.create(fields(), FORM)
     const other = store.create(fields({ name: 'other' }), FORM)
@@ -425,13 +506,17 @@ describe('files that do not read', () => {
   })
 
   it('a schedules.json that is no JSON is renamed, and the store goes on', () => {
-    const first = store.create(fields(), FORM)
-    writeFileSync(file(), readFileSync(file(), 'utf8').slice(0, -20))
+    const first = store.create(fields({ prompt: 'swordfish' }), FORM)
+    // A quote lost right after the text: the parse error of V8 names what stands around it.
+    writeFileSync(file(), readFileSync(file(), 'utf8').replace('"swordfish"', '"swordfish'))
     const broken = readFileSync(file(), 'utf8')
     expect(store.list()).toEqual([])
     const aside = readdirSync(dir).filter((name) => name.startsWith('schedules.json.unreadable-'))
     expect(aside).toHaveLength(1)
     expect(readFileSync(join(dir, aside[0]!), 'utf8')).toBe(broken)
+    const log = vi.mocked(console.warn).mock.calls.flat().join(' ')
+    expect(log).toContain('not valid JSON')
+    expect(log).not.toContain('swordfish')
     expect(store.create(fields(), FORM).id).not.toBe(first.id)
     expect(store.list()).toHaveLength(1)
   })
@@ -518,6 +603,13 @@ describe('the channels', () => {
     expect(await call('schedules.list', undefined)).toEqual({ schedules: [] })
   })
 
+  it('a history that cannot be opened leaves its Schedule without a last run; the list still answers', async () => {
+    const [closed, open] = ['closed', 'open'].map((name) => store.create(fields({ name }), FORM).id) as [string, string]
+    store.putRun(open, run())
+    mkdirSync(runsFile(closed))
+    expect((await call('schedules.list', undefined)) as Listed).toMatchObject({ schedules: [{ id: closed, lastRun: null }, { id: open, lastRun: { kind: 'scheduled' } }] })
+  })
+
   it('a Project this Machine does not have is refused, and so is a run until worfy starts them', async () => {
     await expect(call('schedules.create', { fields: fields({ projectId: 'gone-0000000c' }), from: FORM })).rejects.toThrow('Project not found')
     const { id } = store.create(fields(), FORM)
@@ -534,7 +626,7 @@ describe('the channels', () => {
       const calls = [() => call('schedules.accept', { id, fields: fields(), from: FORM }), () => linked('all', 'schedules.pause', { id })]
       await Promise.all((order === 0 ? calls : calls.toReversed()).map((each) => each()))
       expect(store.get(id).paused).toEqual({ kind: 'linked', machine: 'Studio' })
-      expect(store.consentHolds(id)).toBe(true)
+      expect(holds(id)).toBe(true)
       expect(stateOf(id)).toBe('Paused')
       store.resume(id)
     }
@@ -545,6 +637,8 @@ describe('the channels', () => {
     second.pause(id, BY_YOU)
     store.accept(id, fields(), FORM)
     expect(second.get(id)).toMatchObject({ paused: BY_YOU, consent: { acceptedAt: NOW } })
+    expect(holds(id, second)).toBe(true)
+    expect(holds(id)).toBe(true)
   })
 
   it('a Linked machine reads the list and the history, and pauses only with full access', async () => {

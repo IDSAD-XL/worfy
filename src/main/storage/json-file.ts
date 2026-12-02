@@ -58,13 +58,24 @@ export function readJsonFile<S extends z.ZodType>(file: string, schema: S, optio
     throw error
   }
 
-  let problem: string
+  // The parse error itself is not logged: it quotes the text around the place, and the file may hold a prompt.
+  let problem = 'not valid JSON'
+  let value: unknown
+  let json = false
   try {
-    const parsed = schema.safeParse(JSON.parse(text))
-    if (parsed.success) return parsed.data
-    problem = z.prettifyError(parsed.error)
-  } catch (error) {
-    problem = error instanceof Error ? error.message : String(error)
+    value = JSON.parse(text)
+    json = true
+  } catch {
+    // Set aside below.
+  }
+  if (json) {
+    try {
+      const parsed = schema.safeParse(value)
+      if (parsed.success) return parsed.data
+      problem = z.prettifyError(parsed.error)
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error)
+    }
   }
 
   const movedTo = setAside(file, (options.now ?? (() => new Date()))())

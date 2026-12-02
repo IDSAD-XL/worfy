@@ -12,7 +12,7 @@
 //
 // A file that does not read is set aside (json-file.ts). A single record that does not read — a newer build's after
 // Roll back (ADR-0089), or one edited by hand — is left out and stays in the file as it is, and the other Schedules go
-// on; so do the keys this build does not know. The log never names the text of a prompt.
+// on; so does a line of a history, and so do the keys this build does not know. The log never names the text of a prompt.
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -41,7 +41,7 @@ export const ACTIVE_LIMIT_REFUSAL = `${ACTIVE_SCHEDULES_MAX} active schedules is
 export const NO_DATES_REFUSAL = 'This rule has no dates'
 
 const schedulesFileSchema = z.looseObject({ schedules: z.array(z.unknown()) })
-const runsFileSchema = z.object({ runs: z.array(scheduledRunSchema) })
+const runsFileSchema = z.looseObject({ runs: z.array(z.unknown()) })
 /** A record about to be written: its rule was checked when it came in. */
 const recordSchema = scheduleSchema.extend({ rule: checkedRuleSchema })
 
@@ -58,9 +58,12 @@ export function fingerprintOf({ prompt, projectId, vendor, model }: Consented): 
   return createHash('sha256').update(JSON.stringify([prompt, projectId, vendor, model])).digest('hex')
 }
 
-/** Whether consent was given to what `schedule` holds. `model` — the exact model its alias leads to now, before a run. */
-export function consentHolds(schedule: Schedule, model = schedule.model): boolean {
-  return schedule.consent?.fingerprint === fingerprintOf({ ...schedule, model })
+/**
+ * Whether consent was given to what `schedule` holds. `model` — the exact model a run would get: the one its alias leads
+ * to now, or the one of the record; null — the alias leads nowhere, and no consent holds.
+ */
+export function consentHolds(schedule: Schedule, model: string | null): boolean {
+  return model !== null && schedule.consent?.fingerprint === fingerprintOf({ ...schedule, model })
 }
 
 /** The slug of a name: lower-case Latin letters, digits and dashes; `schedule` when the name has none of them. */
@@ -84,6 +87,7 @@ const refuseNoDates = (rule: Schedule['rule']): void => {
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+const hasId = (raw: unknown, id: string): boolean => isObject(raw) && raw.id === id
 
 export class ScheduleStore {
   /**
@@ -147,7 +151,7 @@ export class ScheduleStore {
 
   /** The state, counted at each call. Finished counts from the last date dealt with: a date that comes now is still to run. */
   stateOf(schedule: Schedule): ScheduleState {
-    if (!consentHolds(schedule)) return 'Needs Accept'
+    if (!consentHolds(schedule, schedule.model)) return 'Needs Accept'
     if (nextOccurrences(schedule.rule, schedule.handledUntil, 1).length === 0) return 'Finished'
     return schedule.paused === null ? 'Active' : 'Paused'
   }
@@ -159,7 +163,7 @@ export class ScheduleStore {
   }
 
   /** Whether consent holds for what the file holds now (see consentHolds above). */
-  consentHolds(id: string, model?: string): boolean {
+  consentHolds(id: string, model: string | null): boolean {
     return consentHolds(this.get(id), model)
   }
 
@@ -176,15 +180,20 @@ export class ScheduleStore {
     return made
   }
 
-  /** Save: changes fields without an Accept. Another text, Project, Vendor or model leaves the Schedule Needs Accept. */
+  /**
+   * Save: changes fields without an Accept. Another text, Project, Vendor or model ends the consent: any change of the
+   * four waits for a new Accept, one back to what was accepted too (Amendment of ADR-0114).
+   */
   update(id: string, change: Partial<ScheduleFields>): Schedule {
     const parsed = scheduleFieldsSchema.partial().parse(change)
     // A field sent as undefined is a field not sent.
     const fields = Object.fromEntries(Object.entries(parsed).filter(([, value]) => value !== undefined)) as typeof parsed
     return this.change(id, (schedule) => {
-      if (fields.rule === undefined || JSON.stringify(fields.rule) === JSON.stringify(schedule.rule)) return { ...schedule, ...fields }
-      refuseNoDates(fields.rule)
-      return { ...schedule, ...fields, handledUntil: this.now() }
+      const saved = { ...schedule, ...fields }
+      if (fingerprintOf(saved) !== fingerprintOf(schedule)) saved.consent = null
+      if (JSON.stringify(saved.rule) === JSON.stringify(schedule.rule)) return saved
+      refuseNoDates(saved.rule)
+      return { ...saved, handledUntil: this.now() }
     })
   }
 
@@ -219,34 +228,38 @@ export class ScheduleStore {
     return this.change(id, (schedule) => ({ ...schedule, handledUntil: Math.max(schedule.handledUntil, until) }))
   }
 
-  /** Deletes the Schedule and its history; worktrees and branches stay. */
+  /** Deletes the Schedule, with every record that has its id, and its history; worktrees and branches stay. */
   remove(id: string): void {
     this.get(id)
     const { file, entries } = this.read()
     this.write(
       file,
-      entries.filter(({ schedule }) => schedule?.id !== id),
+      entries.filter(({ raw }) => !hasId(raw, id)),
     )
     removeFile(this.runsFile(id))
   }
 
   /** The runs of a Schedule, newest first. */
   history(id: string): ScheduledRun[] {
-    return this.runs(this.get(id).id).reverse()
+    const { runs } = this.runs(this.get(id).id)
+    return runs.flatMap((raw) => scheduledRunSchema.safeParse(raw).data ?? []).reverse()
   }
 
   /** Writes a line of history: a new one at the end, one with an id the history has in its place. */
   putRun(id: string, run: ScheduledRun): void {
     const { id: schedule } = this.get(id)
-    const runs = this.runs(schedule)
-    const at = runs.findIndex((each) => each.id === run.id)
-    if (at === -1) runs.push(run)
-    else runs[at] = run
-    writeJsonFile(this.runsFile(schedule), runsFileSchema, { runs: runs.slice(-SCHEDULE_HISTORY_MAX) })
+    const line = scheduledRunSchema.parse(run)
+    const file = this.runs(schedule)
+    const at = file.runs.findIndex((raw) => hasId(raw, line.id))
+    if (at === -1) file.runs.push(line)
+    else file.runs[at] = line
+    writeJsonFile(this.runsFile(schedule), runsFileSchema, { ...file, runs: file.runs.slice(-SCHEDULE_HISTORY_MAX) })
   }
 
-  private runs(id: string): ScheduledRun[] {
-    return readJsonFile(this.runsFile(id), runsFileSchema)?.runs.slice(-SCHEDULE_HISTORY_MAX) ?? []
+  /** The lines of the history as they lie in the file: one that does not read is not shown and stays as it is. */
+  private runs(id: string): z.output<typeof runsFileSchema> {
+    const file = readJsonFile(this.runsFile(id), runsFileSchema) ?? { runs: [] }
+    return { ...file, runs: file.runs.slice(-SCHEDULE_HISTORY_MAX) }
   }
 
   private change(id: string, next: (schedule: Schedule) => Schedule): Schedule {
