@@ -54,7 +54,12 @@ Code: `test/contract/product-save-signal.test.ts:640-650` · key lines: 646
 Проверки script-а до `reset`, слияние и возврат index не менялись; имя несуществующего файла в начале списка осталось: пустой
 список сбросил бы весь index.
 
-## 5. Проверить себя
+## 5. Как проверено
+
+- `node scripts/vitest-electron.mjs test/contract/product-save-signal.test.ts test/contract/product-watch.test.ts` — exit 0, 64 passed (mac).
+- Windows: job-ы CI этого PR.
+
+## Проверить себя
 
 1. Почему script возвращал index правильно, хотя `xargs` отказал?
    - Ответ: отказ любой команды цепочки ведёт к `git reset -q -- docs/product`.
