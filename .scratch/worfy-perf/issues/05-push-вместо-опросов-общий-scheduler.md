@@ -1,7 +1,8 @@
 # 05 — Push вместо опросов на каждую Session: общий scheduler, слияние ≤ 1/s, без изменений — ничего; окна списка агентов Product Session
 
 Type: task
-Status: claimed 2026-12-02T08:46Z
+Status: done 2026-12-02T14:52Z
+PR: #2515
 Branch: worfy-perf/05
 Blocked by: 04, 06
 Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения владельца», Q1 (часть 3 и «сюда же»: окна 2 MB списка
@@ -111,12 +112,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · 277149f0f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · cabca5fee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · 33c5db111
+  - evidence: review pass · PR #2515 · - - · f4d6738e9474db5f8fff4d9b0352d782bc2d4a2a
 - [ ] Unit test: страховочный тик находит изменение, событие которого пропущено, не чаще раза в 30 s на ключ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · 35287f0ab
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · e1bea08d7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · 277149f0f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · cabca5fee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · 33c5db111
+  - evidence: review pass · PR #2515 · - - · f4d6738e9474db5f8fff4d9b0352d782bc2d4a2a
 - [ ] В renderer нет опроса по таймеру на каждую Session для `claudeHome.subagents`, `bindings.signals`,
       `claudeHome.live` и `checks.get`; unit test-ы подписчиков.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · 35287f0ab
@@ -124,6 +127,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · 277149f0f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · cabca5fee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · 33c5db111
+  - evidence: review pass · PR #2515 · - - · f4d6738e9474db5f8fff4d9b0352d782bc2d4a2a
 - [ ] Unit test: список агентов Product Session держит одно чтение в полёте на агента и не читает окно, если файл не
       вырос; закрытый список отменяет чтение.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 35287f0ab
@@ -131,19 +135,23 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 277149f0f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · cabca5fee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 33c5db111
+  - evidence: review pass · PR #2515 · - - · f4d6738e9474db5f8fff4d9b0352d782bc2d4a2a
 - [ ] Изменение файла агента видно в renderer не позже чем через 1 s; test на test-часах.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · 35287f0ab
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · e1bea08d7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · 277149f0f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · cabca5fee
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · 33c5db111
+  - evidence: review pass · PR #2515 · - - · f4d6738e9474db5f8fff4d9b0352d782bc2d4a2a
 - [ ] Общий сценарий budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms; e2e кадров — кадр
       ≤ 16 ms (пороги CI — по «Итог» Ticket-ов 01 и 02); числа до и после — в «Итог».
+  - evidence: review pass · PR #2515 · - - · f4d6738e9474db5f8fff4d9b0352d782bc2d4a2a
 - [ ] (вручную) Сделай: в Stable worfy открой большой Project, запусти Session с тремя Subagent-ами и смотри на Canvas
       и на бейджи проверок → Должно быть: Subagent-ы и их статусы появляются и меняются как раньше, бейджи проверок
       обновляются, worfy не замирает.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46903823652/job/143551436939 · ci - · f4d6738e9474db5f8fff4d9b0352d782bc2d4a2a
 
 ## Итог
 

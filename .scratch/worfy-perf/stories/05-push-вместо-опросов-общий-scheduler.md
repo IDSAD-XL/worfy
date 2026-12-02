@@ -218,3 +218,19 @@ Test-ы затронутых модулей, gate fast, `pnpm typecheck`, `pnpm 
 3. Почему ответ на подписку не заменяет событие, пришедшее раньше него?
    - Ответ: у ответа версия меньше показанной, и он отбрасывается.
    - Строки: `src/renderer/push.ts:142`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head f4d6738e9 (code 33c5db111). Three lenses, depth high.
+> - Tests and module boundaries: VERIFIED in rounds 2 and 3 (c9be090fc). The rebase on 7607fb479 changed only the context of a comment (range-diff); then the known file of the budget scenario was deleted.
+> - Correctness: the whole diff, first run on 7585dcf31 — REJECTED: one med (a window that lost the focus before the first answer of checks.watch showed no badges until the focus came back). Fixed on f4d6738e9, VERIFIED in a narrow round by the same reviewer; the tests of the fix are red on the old code.
+>
+> Consider (low, not fixed): a second checks.get per unseen set of branches when the focus changes several times while the first is in flight (use-checks.ts:155); a live Session may show only by the 30 s tick when transcripts change more often than every 150 ms (claude-home.ts:78).
+> Accepted delays, confirmed by the owner 2026-12-02: HEAD or branch changed by hand 30 s, GitHub answer 90 s, lost file event 30 s, idle Session 5 min.
+> Not verified: real focus in Electron, a second live machine, an older worfy; the manual item of the ticket.
+> Gate fast of the implementer on 33c5db111 was red by two time limits under load 41 (heavy-user-fixture.test.ts, getting-started-state.test.ts); the merge waits for ci-ok of this head. The CI run 46871430050 of the old head 7585dcf31 was red once on harness-evals-outcome.test.ts (exit code 2304, worfy-polish 196), one rerun by the owner's word, green.
+>
+> Review depth: high — the ticket's line
+> Review tokens: not measured
