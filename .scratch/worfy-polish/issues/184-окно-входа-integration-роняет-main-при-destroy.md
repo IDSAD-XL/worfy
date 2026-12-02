@@ -1,7 +1,8 @@
 # 184 — Окно входа Integration: `destroy()` показанного окна может уронить main на macOS
 
 Type: bug
-Status: open
+Status: claimed 2026-12-02T22:14Z
+Branch: worfy-polish/184
 Blocked by: None — can start immediately
 Source: review PR #2405 (worfy-dev-speed 09, round 1, 2026-11-29) и [worfy-polish 112](112-quiet-windows-позднее-окно-зависает-на-macos.md),
 раздел «Что известно».
