@@ -337,10 +337,10 @@ function namedFiles(text: string): { changed: string[]; older: string[] } {
 const scriptOf = (text: string): string => text.split('\n').filter((line) => line.startsWith('    ')).map((line) => line.slice(4)).join('\n')
 
 /** Runs the message's script in the Project's folder, in the shell the Orchestrator's agent has. */
-function runScript(text: string, folder = repo): { ok: boolean; out: string } {
+function runScript(text: string, folder = repo, env: Record<string, string> = {}): { ok: boolean; out: string } {
   const script = scriptOf(text)
   expect(script).not.toBe('')
-  const run = spawnSync(gitBash(), ['-c', script], { cwd: folder, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' } })
+  const run = spawnSync(gitBash(), ['-c', script], { cwd: folder, encoding: 'utf8', env: { ...process.env, ...env, GIT_CONFIG_NOSYSTEM: '1' } })
   return { ok: run.status === 0, out: `${run.stdout}${run.stderr}` }
 }
 
@@ -633,6 +633,17 @@ describe('the checkout after the docs PR', () => {
     await save.signal(PROJECT)
     merge({ [`${TOPIC}/map.md`]: '# map 2\n' })
     bringToMain(queue.snapshot().items[1]!.text)
+    expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'origin/main'))
+    expect(git('status', '--porcelain')).toBe('')
+  })
+
+  // xargs of Git Bash counts the environment against its 32000 bytes and ran no git at all (worfy-polish 200).
+  it('a large environment of the shell does not stop the commands', async () => {
+    const { merge } = withOrigin()
+    write(`${TOPIC}/map.md`, '# map\n')
+    const text = await messageNow()
+    merge({ [`${TOPIC}/map.md`]: '# map\n' })
+    expect(runScript(text, repo, { WORFY_TEST_FILLER_A: 'x'.repeat(16_000), WORFY_TEST_FILLER_B: 'x'.repeat(16_000) })).toMatchObject({ ok: true })
     expect(git('rev-parse', 'HEAD')).toBe(git('rev-parse', 'origin/main'))
     expect(git('status', '--porcelain')).toBe('')
   })
