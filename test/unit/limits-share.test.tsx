@@ -4,13 +4,13 @@
 // work, which weighs nothing in Claude's window.
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
-import type { ReactNode } from 'react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { useEffect, type ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { LedgerScope, LedgerView } from '../../src/shared/ipc/ledger'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import LimitsShare, { order } from '../../src/renderer/canvas/badges/LimitsShare'
-import { chipText, detailLines, limitsLinesOf, limitsPeriod, limitsWords, resetLimits, LIMITS_DAYS } from '../../src/renderer/canvas/badges/limits-share'
+import { chipText, detailLines, limitsLinesOf, limitsPeriod, limitsWords, refreshLimits, resetLimits, useLimitsDetails, useLimitsLedger, LIMITS_CHANGE_MS, LIMITS_DAYS, LIMITS_POLL_MS } from '../../src/renderer/canvas/badges/limits-share'
 import { ledgerRow, ledgerView, NO_ESTIMATE, WITH_ESTIMATE } from './ledger-view'
 
 const PROJECT = 'alpha-0000000a'
@@ -22,11 +22,14 @@ function ticket(num: number, epic = 'demo'): Ticket {
 let snapshot: LedgerView
 let details: Map<string, LedgerView>
 let asked: { scope: LedgerScope }[]
+/** Set: an answer to a period waits for this. */
+let held: Promise<void> | null
 
 beforeEach(() => {
   resetLimits()
   asked = []
   details = new Map()
+  held = null
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: { projectId: string; scope: LedgerScope }) => {
       // The Epic source's own reads (sources/epics.ts): this Project and its Tickets.
@@ -34,7 +37,7 @@ beforeEach(() => {
       if (channel === 'workflow.open') return Promise.resolve({ ok: true, value: { root: '/repo', epics: [], tickets: [ticket(1), ticket(2)], error: null, branchErrors: [] } satisfies WorkflowModel })
       if (channel !== 'ledger.read') return Promise.resolve({ ok: false, error: `no ${channel}` })
       asked.push({ scope: input.scope })
-      if (input.scope.kind === 'period') return Promise.resolve({ ok: true, value: snapshot })
+      if (input.scope.kind === 'period') return (held ?? Promise.resolve()).then(() => ({ ok: true, value: snapshot }))
       const key = input.scope.kind === 'ticket' ? input.scope.ticket : input.scope.kind === 'session' ? input.scope.session : ''
       const view = details.get(key)
       return Promise.resolve(view === undefined ? { ok: false, error: 'none' } : { ok: true, value: view })
@@ -217,5 +220,145 @@ describe('LimitsShare on a Ticket card and a Session Node', () => {
     const { container } = render(<LimitsShare subject={{ kind: 'epic', projectId: PROJECT, root: '/repo', epic: { epic: 'demo', hasSpec: true, hasMap: false, title: 'Demo' }, tickets: [ticket(1)] }} />)
     await shown()
     expect(container.textContent).toBe('')
+  })
+})
+
+// worfy-perf ticket 09: every turn of every Session changes costUsd, and each change asked for the ledger.
+describe('how often costUsd changes read the ledger', () => {
+  /** When each read of the snapshot began, ms from the test's start. */
+  const started = (): number[] => times
+  let times: number[]
+  let zero: number
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    snapshot = ledgerView(PROJECT, {})
+    times = []
+    zero = Date.now()
+    const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
+    const invoke = bridge.invoke.bind(bridge) as (channel: string, input: { scope?: LedgerScope }) => unknown
+    ;(bridge as { invoke: unknown }).invoke = (channel: string, input: { scope?: LedgerScope }) => {
+      if (channel === 'ledger.read' && input.scope?.kind === 'period') times.push(Date.now() - zero)
+      return invoke(channel, input)
+    }
+  })
+  afterEach(() => {
+    cleanup()
+    resetLimits()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  const pass = (ms: number): Promise<void> => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+  /** The first subscriber of the Project, with its first read answered; the clock stands 60 s later, past the limit. */
+  async function subscribed(): Promise<{ unmount(): void }> {
+    const { unmount } = renderHook(() => useLimitsLedger(PROJECT))
+    await pass(60_000)
+    expect(started()).toEqual([0])
+    times.length = 0
+    zero = Date.now()
+    return { unmount }
+  }
+
+  it('ten changes within 20 s give one read at once and one at the end of the 20 s', async () => {
+    await subscribed()
+    for (let n = 0; n < 10; n++) {
+      void refreshLimits(PROJECT)
+      await pass(1_900)
+    }
+    expect(started()).toEqual([0])
+    await pass(999)
+    expect(started()).toEqual([0])
+    await pass(1)
+    expect(started()).toEqual([0, LIMITS_CHANGE_MS])
+    // No other read until the 120 s timer, 60 s after the first change.
+    await pass(39_000)
+    expect(started()).toEqual([0, LIMITS_CHANGE_MS])
+  })
+
+  it('a first subscriber that mounts with a costUsd reads once', async () => {
+    renderHook(() => {
+      useLimitsLedger(PROJECT)
+      useEffect(() => void refreshLimits(PROJECT), [])
+    })
+    await pass(LIMITS_CHANGE_MS + 1_000)
+    expect(started()).toEqual([0])
+  })
+
+  it('a change during a read starts no read at its end: one read, 20 s after it', async () => {
+    await subscribed()
+    let answer = (): void => undefined
+    held = new Promise((resolve) => (answer = resolve))
+    void refreshLimits(PROJECT)
+    await pass(30_000)
+    void refreshLimits(PROJECT)
+    void refreshLimits(PROJECT)
+    answer()
+    held = null
+    await pass(LIMITS_CHANGE_MS - 1)
+    expect(started()).toEqual([0])
+    await pass(1)
+    expect(started()).toEqual([0, 30_000 + LIMITS_CHANGE_MS])
+  })
+
+  it('a read that failed holds the next change back too', async () => {
+    await subscribed()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    held = Promise.reject(new Error('the window lost main'))
+    held.catch(() => undefined)
+    await refreshLimits(PROJECT).catch(() => undefined)
+    held = null
+    void refreshLimits(PROJECT)
+    await pass(LIMITS_CHANGE_MS - 1)
+    expect(started()).toEqual([0])
+    await pass(1)
+    expect(started()).toEqual([0, LIMITS_CHANGE_MS])
+    warn.mockRestore()
+  })
+
+  it('the 120 s timer and opening the ledger read with no limit, and a timer\'s read takes the one set for later', async () => {
+    await subscribed()
+    // The timer fires LIMITS_POLL_MS after the first subscriber: 60 s from here. A change 1 s before it reads at once.
+    await pass(LIMITS_POLL_MS - 60_000 - 1_000)
+    void refreshLimits(PROJECT)
+    await pass(500)
+    void refreshLimits(PROJECT)
+    expect(started()).toEqual([59_000])
+    await pass(500)
+    expect(started()).toEqual([59_000, 60_000])
+    // The read set for 79 s is the one the timer made.
+    await pass(LIMITS_CHANGE_MS + 5_000)
+    expect(started()).toEqual([59_000, 60_000])
+    // Within 20 s of a change's read: the details of a chip under the pointer are read at once.
+    void refreshLimits(PROJECT)
+    await pass(0)
+    renderHook(() => useLimitsDetails(PROJECT, { kind: 'session', session: 's-1', period: limitsPeriod(Date.now()) }, true))
+    await pass(0)
+    expect(asked.at(-1)?.scope.kind).toBe('session')
+  })
+
+  it('a timer\'s read asked while one goes on runs right after it, as before', async () => {
+    await subscribed()
+    let answer = (): void => undefined
+    held = new Promise((resolve) => (answer = resolve))
+    await pass(50_000)
+    void refreshLimits(PROJECT)
+    await pass(15_000)
+    expect(started()).toEqual([50_000])
+    answer()
+    held = null
+    await pass(0)
+    expect(started()).toEqual([50_000, 65_000])
+  })
+
+  it('with no one left to show it, the read set for later does not run', async () => {
+    const { unmount } = await subscribed()
+    void refreshLimits(PROJECT)
+    await pass(1_000)
+    void refreshLimits(PROJECT)
+    unmount()
+    await pass(60_000)
+    expect(started()).toEqual([0])
   })
 })

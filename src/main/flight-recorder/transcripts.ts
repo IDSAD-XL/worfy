@@ -30,7 +30,7 @@
 //
 // A Run of another Vendor (`run-started.vendor`, worfy-multi-vendor tickets 37 and 40; a Journal that
 // names none is Claude's, UNNAMED_VENDOR) is read through the history part of that Vendor's driver
-// (src/main/vendors/registry.ts), not from the Claude home: `history.read(wave-started.session, root)` is
+// (src/main/vendors/registry.ts; the caller gives it), not from the Claude home: `history.read(wave-started.session, root)` is
 // the Orchestrator's transcript as worfy's entries, and `history.read(<agent id>, root)` the transcript
 // of each Subagent whose span starts in the Run's Waves, one after the other (each read may start a
 // process of the Vendor). The facts are the same as a Claude Run's (from-transcript.ts, appendEntries).
@@ -54,11 +54,10 @@ import type { TranscriptEntry } from '../../shared/transcript/parse'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
-import { isInsidePath, projectDirName } from '../claude-home/registry'
+import { isInsidePath, projectDirName } from '../claude-home/project-dir'
 import { claudeHome } from '../storage/paths'
 import { oneList, ResponseList, responseFields, type Responder } from '../usage/transcript-responses'
 import type { HistoryPart } from '../vendors/history'
-import { vendorDriver } from '../vendors/registry'
 import { canonicalWorktree, type CanonicalOptions } from './worktree-path'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -103,7 +102,7 @@ export interface TranscriptRun {
 /**
  * The lines of a file, empty ones left out; null when there is no such file. A source that reads a
  * file on from where it stopped may hand back the same array, grown at its end, while the file only
- * grows (TailLines of service.ts does), and must hand a new array when the file was read again from
+ * grows (TailLines of tail-lines.ts does), and must hand a new array when the file was read again from
  * its start: TranscriptParses takes the lines past those it parsed only from the array it parsed.
  */
 export type ReadLines = (file: string) => Promise<readonly string[] | null>
@@ -114,7 +113,11 @@ export interface TranscriptReadOptions extends CanonicalOptions {
   readLines?: ReadLines
   /** The parses kept from the last read (ticket 27); none by default: every file is parsed whole. */
   parses?: TranscriptParses
-  /** The history part of a Vendor's driver, for a Run of a Vendor other than UNNAMED_VENDOR; vendorDriver(vendor).history by default. */
+  /**
+   * The history part of a Vendor's driver, for a Run of a Vendor other than UNNAMED_VENDOR, which fails without it. The
+   * caller gives it (vendorDriver(vendor).history): this file loads no driver, as the worker of the transcript index
+   * bundles it (src/main/usage/run-reads.ts).
+   */
   history?: (vendor: VendorId) => HistoryPart
 }
 
@@ -308,7 +311,7 @@ async function listDir(dir: string): Promise<string[]> {
 /**
  * Waits for every promise, then throws the first error, if any: no read of the step is still going
  * when the step is over. A read left going would share its file's cursor with the next recompute's
- * read (TailLines of service.ts), and both would take the same lines.
+ * read (TailLines of tail-lines.ts), and both would take the same lines.
  */
 async function settled<T extends readonly unknown[]>(promises: { [K in keyof T]: Promise<T[K]> }): Promise<T> {
   const results = await Promise.allSettled(promises)
@@ -428,7 +431,10 @@ async function readHistoryTranscripts(run: TranscriptRun, history: HistoryPart, 
 /** The facts of the transcripts of a Run. */
 export async function readRunTranscripts(run: TranscriptRun, options: TranscriptReadOptions = {}): Promise<RunTranscripts> {
   const vendor = run.vendor ?? UNNAMED_VENDOR
-  if (vendor !== UNNAMED_VENDOR) return readHistoryTranscripts(run, (options.history ?? ((id) => vendorDriver(id).history))(vendor), options)
+  if (vendor !== UNNAMED_VENDOR) {
+    if (options.history === undefined) throw new Error(`The transcripts of a Run of ${vendor} are read through its history part, and none was given`)
+    return readHistoryTranscripts(run, options.history(vendor), options)
+  }
   const platform = options.platform ?? process.platform
   const readLines = options.readLines ?? streamLines
   const parses = options.parses ?? new TranscriptParses()

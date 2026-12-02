@@ -45,12 +45,14 @@ import { journalDir, listRuns, type RunSummary } from '../autopilot/journal'
 import { appNow } from '../clock'
 import type { GithubHealth } from '../github/github-health'
 import type { ClientId } from '../clients'
-import { readNewLines, type TailCursor } from '../claude-home/tail'
+import type { readNewLines } from '../claude-home/tail'
 import { marksInFile, gitRunner, type GitRunner } from '../workflow/stages'
 import { readGateLogs } from './gate-logs'
 import { GITHUB_READ_INTERVAL_MS, GithubReader, repoPageUrl } from './github'
 import { readLocalVerdicts, type LocalTicket } from './local-verdicts'
-import { readRunTranscripts, streamLines, TranscriptCompactor, TranscriptParses, type ReadLines, type TranscriptReadOptions } from './transcripts'
+import { TailLines } from './tail-lines'
+import { readRunTranscripts, streamLines, type TranscriptReadOptions } from './transcripts'
+import { vendorDriver } from '../vendors/registry'
 import { labelled } from '../perf/watchdog'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -117,109 +119,6 @@ const missing = (error: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((err
 function ticketParts(ticket: string): { epic: string; num: number } | null {
   const match = /^(.+)\/(\d+)$/u.exec(ticket)
   return match === null ? null : { epic: match[1]!, num: Number(match[2]) }
-}
-
-/** What TailLines keeps of one file. */
-interface TailedFile {
-  /** Where the next read starts; undefined for a file that is not there (yet): read from its start. */
-  cursor: TailCursor | undefined
-  /**
-   * The lines read so far, each compacted once (TranscriptCompactor): only what the facts read. Grown
-   * in place while the file only grows, a new array after a reset: the parse of the file
-   * (TranscriptParses) takes the lines past those it has from the array it parsed (ReadLines).
-   */
-  lines: string[]
-  compactor: TranscriptCompactor
-  /** The size of the file the last time it was looked at: a read, or `changed`. */
-  size: number
-}
-
-/**
- * The lines of transcript files, read on from where the last read of each file stopped. A `.jsonl`
- * file is tailed (tail.ts: complete lines only, a replaced or truncated file read again from its
- * start), and each new line is parsed once and kept compacted (TranscriptCompactor of
- * transcripts.ts); any other file (a Subagent's `.meta.json`, one JSON value) is small and read whole.
- * `parses` keeps the parse of each file for readRunTranscripts, and is let go with the lines.
- */
-export class TailLines {
-  private readonly files = new Map<string, TailedFile>()
-  private used = new Set<string>()
-  readonly parses = new TranscriptParses()
-
-  constructor(private readonly tail: typeof readNewLines = readNewLines) {}
-
-  readonly read: ReadLines = async (file) => {
-    if (!file.endsWith('.jsonl')) return streamLines(file)
-    this.used.add(file)
-    const known = this.files.get(file)
-    let cursor = known?.cursor
-    let compactor = known?.compactor ?? new TranscriptCompactor()
-    let reset = false
-    // The new lines go into the kept array only once the whole read is through: a read that fails
-    // on a later chunk leaves the array and the cursor as they were, and the next read takes the
-    // same lines once. (The compactor may have seen them already; seeing an agent call twice is the same.)
-    const added: string[] = []
-    for (;;) {
-      const chunk = await this.tail(file, cursor)
-      if (chunk.cursor.fileId === null) {
-        // Not there: a Subagent's file before its first line, a transcript deleted. Kept with size -1,
-        // so `changed` sees the file when it comes.
-        this.files.set(file, { cursor: undefined, lines: [], compactor: new TranscriptCompactor(), size: -1 })
-        return null
-      }
-      if (chunk.reset) {
-        // Another file, or this one rewritten: what was read of it no longer stands.
-        added.length = 0
-        compactor = new TranscriptCompactor()
-        reset = true
-      }
-      for (const line of chunk.lines) {
-        const compact = compactor.line(line)
-        if (compact !== null) added.push(compact)
-      }
-      cursor = chunk.cursor
-      if (!chunk.more) break
-    }
-    // A half-written last line lies past the cursor: the size `changed` saw last stays, so a line
-    // that is never finished does not count as new on every step.
-    const offset = cursor?.offset ?? 0
-    const size = known === undefined || reset ? offset : Math.max(known.size, offset)
-    // The same array, grown, while the file only grows; a new one after a reset (ReadLines).
-    const lines = known === undefined || reset ? added : known.lines
-    if (lines !== added) for (const line of added) lines.push(line)
-    this.files.set(file, { cursor, lines, compactor, size })
-    return lines
-  }
-
-  /** Starts a computation: the files it does not read again are let go at `settle`. */
-  begin(): void {
-    this.used = new Set()
-  }
-
-  settle(): void {
-    for (const file of this.files.keys()) if (!this.used.has(file)) this.files.delete(file)
-  }
-
-  /** Whether a file read so far has another size than it had: new lines, or a file replaced or gone. */
-  async changed(): Promise<boolean> {
-    let changed = false
-    for (const [file, entry] of this.files) {
-      const size = await stat(file).then(
-        (info) => info.size,
-        () => -1,
-      )
-      if (size !== entry.size) {
-        entry.size = size
-        changed = true
-      }
-    }
-    return changed
-  }
-
-  clear(): void {
-    this.files.clear()
-    this.parses.clear()
-  }
 }
 
 /** Remote `origin` of a Project root: `url` — what git answered, null — git has none (not a repository, no such remote). */
@@ -535,7 +434,7 @@ export class FlightRecorder {
       { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt: end, waves: journal.waves, vendor: journal.vendor },
       {
         ...(tailed && state.lines !== null ? { env: this.env, readLines: state.lines.read, parses: state.lines.parses } : { env: this.env, readLines: streamLines }),
-        ...(this.options.history === undefined ? {} : { history: this.options.history }),
+        history: this.options.history ?? ((vendor) => vendorDriver(vendor).history),
       },
     )
     state.lines?.settle()

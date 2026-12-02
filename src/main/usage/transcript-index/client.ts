@@ -18,7 +18,7 @@ export const workerStopped = (error: unknown): boolean => typeof error === 'obje
 /** What the Limits ledger, Work track and the readers of Subagents and Bindings ask the transcript index. */
 export type TranscriptIndexPort = PortAnswers
 
-const METHODS: readonly IndexMethod[] = ['projectTranscripts', 'workTrackTranscripts', 'otherProjects', 'ledgerSessions', 'ledgerView', 'ledgerCache', 'subagents', 'bindingSignals', 'bindingFile']
+const METHODS: readonly IndexMethod[] = ['projectTranscripts', 'workTrackTranscripts', 'otherProjects', 'readRun', 'ledgerSessions', 'ledgerView', 'ledgerCache', 'subagents', 'bindingSignals', 'bindingFile']
 
 /** A port whose every question goes through `go`. */
 function portOf(go: <M extends IndexMethod>(method: M, args: IndexQuestions[M]['args']) => Promise<IndexQuestions[M]['answer']>): TranscriptIndexPort {

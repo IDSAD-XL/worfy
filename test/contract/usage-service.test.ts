@@ -35,6 +35,7 @@ import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { readRunTranscripts } from '../../src/main/flight-recorder/transcripts'
 import { LiveUsage } from '../../src/main/usage/live'
+import type { RunReads } from '../../src/main/usage/run-reads'
 import { canvasBindings, LedgerService, type LedgerCanvasSession, type LedgerServiceOptions } from '../../src/main/usage/service'
 import { assistantSessionDir } from '../../src/main/vendors/claude/assistant-session'
 import { connectorCheckDir } from '../../src/main/vendors/claude/connector-check'
@@ -752,6 +753,7 @@ describe('the cost of a read', () => {
     await appendFile(transcriptFile(S1), transcriptLine(S1, '2026-03-03T09:58:00.000Z', response('msg_new', { input: 1 })))
     const after = await ledger.read(PROJECT, { kind: 'run', run: RUN })
     expect(after.ledger.total.responses).toBe(before.ledger.total.responses + 1)
+    // One pass over the Run per read of the ledger, whatever number of questions the read asks (run-reads.ts).
     const options = vi.mocked(readRunTranscripts).mock.calls.map(([, given]) => given!)
     expect(options).toHaveLength(2)
     expect(options[1]!.readLines).toBe(options[0]!.readLines)
@@ -784,21 +786,21 @@ describe('the cost of a read', () => {
     ]
     await journal(RUN, started)
     const ledger = service(undefined, { running: () => true })
-    const tails = (ledger as unknown as { tails: Map<string, unknown> }).tails
+    const reads = (ledger as unknown as { runReads: RunReads }).runReads
     await ledger.read(PROJECT, { kind: 'run', run: RUN })
-    expect(tails.size).toBe(1)
+    expect(reads.tailed).toBe(1)
     vi.mocked(readRunTranscripts).mockRejectedValueOnce(Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' }))
     await expect(ledger.read(PROJECT, { kind: 'run', run: RUN })).rejects.toMatchObject({ code: 'EIO' })
-    expect(tails.size).toBe(0)
+    expect(reads.tailed).toBe(0)
     await ledger.read(PROJECT, { kind: 'run', run: RUN })
     const options = vi.mocked(readRunTranscripts).mock.calls.map(([, given]) => given!)
     // The read after the failure starts over with a tail of its own.
     expect(options.at(-1)!.readLines).not.toBe(options[0]!.readLines)
-    expect(tails.size).toBe(1)
+    expect(reads.tailed).toBe(1)
     // A period the Run is not in: no read reaches it, and what was kept of it stays for the Run's next read, which reads
     // on from where the last one stopped (worfy-polish ticket 193, review of #2482).
     await ledger.read(PROJECT, { kind: 'period', period: { kind: 'week', start: midnight(23) } })
-    expect(tails.size).toBe(1)
+    expect(reads.tailed).toBe(1)
     await ledger.read(PROJECT, { kind: 'run', run: RUN })
     const kept = vi.mocked(readRunTranscripts).mock.calls.map(([, given]) => given!)
     expect(kept.at(-1)!.readLines).toBe(kept.at(-2)!.readLines)
@@ -806,9 +808,9 @@ describe('the cost of a read', () => {
     // is then read whole once and kept.
     await journal(RUN, [...started, { at: '2026-03-03T10:00:00.000Z', kind: 'run-stopped', reason: 'tickets-done', actual: ACTUAL }])
     await ledger.read(PROJECT, { kind: 'period', period: { kind: 'week', start: midnight(23) } })
-    expect(tails.size).toBe(0)
+    expect(reads.tailed).toBe(0)
     await ledger.read(PROJECT, { kind: 'run', run: RUN })
-    expect(tails.size).toBe(0)
+    expect(reads.tailed).toBe(0)
     expect(vi.mocked(readRunTranscripts).mock.calls.at(-1)![1]!.readLines).toBeUndefined()
   })
 })

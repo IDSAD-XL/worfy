@@ -1,7 +1,8 @@
 # 09 — Учёт лимитов: не больше одного чтения в 20 s от изменений costUsd, хвосты живого Run-а считаются в worker
 
 Type: task
-Status: open
+Status: claimed 2026-12-02T06:48Z
+Branch: worfy-perf/09
 Blocked by: 04 — плюс вне Epic-а worfy-polish 193 (PR #2482 — epic-status его не проверяет: Orchestrator сверяет перед claim)
 Source: [spec.md](../spec.md), «Проблема» (учёт лимитов); «Ticket-ы», строка 9; «Решения владельца», Q1 («сюда же»:
 чтения учёта лимитов и хвосты transcript-ов живого Run-а); «Решения по реализации» («Модули» → worker и main);

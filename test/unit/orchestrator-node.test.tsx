@@ -4,7 +4,7 @@
 // a fake whose answer the test releases by hand.
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { LedgerView } from '../../src/shared/ipc/ledger'
@@ -96,6 +96,8 @@ describe('OrchestratorNode', () => {
   })
 
   it('shows the share of the week this Session took in place of its price, the dollars in the tooltip «API-equivalent» (worfy-limits-ledger ticket 10)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    onTestFinished(() => void vi.useRealTimers())
     // The live id is temporary: the share is of the Session the Node saved.
     ledger = ledgerView('alpha-0000000a', { sessions: [ledgerRow('saved-1', 3_000_000, 1, 0.95)] })
     await mount('orch', { sessionId: 'saved-1' })
@@ -110,10 +112,12 @@ describe('OrchestratorNode', () => {
     expect(cost.title).toContain('≈15% of the week: an estimate from tokens at this window’s rate (week at 30%)')
     expect(cost.title).toContain('$0.0125 API-equivalent')
     expect(cost.title).not.toContain('Cost of this Session')
-    // A turn ends — the cost moves — and the snapshot is read again.
+    // A turn ends — the cost moves — and the snapshot is read again, 20 s after the read before (worfy-perf ticket 09).
     const before = ledgerAsked
     await act(async () => changed?.(view(2, { costUsd: 0.02 })))
-    expect(ledgerAsked).toBeGreaterThan(before)
+    expect(ledgerAsked).toBe(before)
+    await act(async () => void (await vi.advanceTimersByTimeAsync(20_000)))
+    expect(ledgerAsked).toBe(before + 1)
   })
 
   it('on hover, the tooltip adds the Session’s rounds, roles, models and cache losses, as the chip of a Session Node does', async () => {

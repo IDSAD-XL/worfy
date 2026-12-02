@@ -143,6 +143,11 @@ export class SavedIndex implements IndexAnswers {
     return this.index.otherProjects(...args)
   }
 
+  async sessionFiles(...args: Parameters<TranscriptIndex['sessionFiles']>): ReturnType<TranscriptIndex['sessionFiles']> {
+    await this.load()
+    return this.index.sessionFiles(...args)
+  }
+
   /** Saves now the files whose parses changed: each written whole, then renamed over its old state. */
   flush(): void {
     if (this.timer !== null) clearTimeout(this.timer)

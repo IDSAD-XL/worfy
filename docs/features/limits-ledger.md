@@ -160,7 +160,8 @@ the forecast does not use it.
 | `src/main/usage/transcript-responses.ts` | What the readers keep of a response: id, model and counts, the compaction and Limits refusal marks, no text. |
 | `src/main/usage/other-projects.ts` | The responses of the other folders of the Claude home: numbers only, no names. |
 | `src/main/usage/live.ts` | The Codex responses worfy saw live, in memory for 8 days. |
-| `src/main/usage/service.ts` | `LedgerService`: the sources only the main process reads (the Canvas, the runs, `limits.json`, `usage.json`, the Bindings), sent as a question. |
+| `src/main/usage/service.ts` | `LedgerService`: the sources only the main process reads (the Canvas, the runs' journals, `limits.json`, `usage.json`, the Bindings), sent as a question. |
+| `src/main/usage/run-reads.ts` | The transcripts of the runs, read where the ledger is counted: a live run's tailed, a run that is over read whole once. |
 | `src/main/usage/ledger-view.ts` | The scopes (a period, a run, a Ticket, a Session), the calibration and the data of the lines before a cache loss, counted from a question and the transcripts: in the transcript index's worker in the app. |
 | `src/shared/ipc/ledger.ts`, `src/main/ipc/ledger.ts` | The channels `ledger.read` and `ledger.cache`, and the shape of their answers. |
 | `src/renderer/flight-recorder/LimitsBlock.tsx` | Where the Limits went in Run history. |
@@ -189,10 +190,13 @@ modules on the pages they belong to.
 A read costs what the transcripts grew by since the last one, not their size. The Project's transcripts and the other
 folders of the Claude home are read by the transcript index (`src/main/usage/transcript-index/`), which runs in a worker
 thread of its own. The ledger is counted there too (`src/main/usage/ledger-view.ts`): the main process sends what only it
-reads — the Canvas, `limits.json`, `usage.json`, the runs with their transcripts, the live Codex responses, the Codex
-threads' facts and the Bindings — and gets the finished view back, a few KB; it parses no line of a transcript for the
-ledger and counts none of its responses. With Bindings on the Canvas it first asks which Sessions the scope's responses
-are of, reads their Bindings, then asks for the view. Work track gets the facts with no responses. A question the worker
+reads — the Canvas, `limits.json`, `usage.json`, the runs' journals, the live Codex responses, the Codex threads' facts
+and the Bindings — and gets the finished view back, a few KB; it parses no line of a transcript for the ledger, counts
+none of its responses and sends none: a Claude run is named in the question, and its transcripts are read in the worker
+(`src/main/usage/run-reads.ts`), each run by a question of its own before the view. A run on Codex is read through
+Codex's history in the main process, its facts sent once. With Bindings on the Canvas the main process first asks which
+Sessions the scope's responses are of and where their transcripts are, asks the same worker for the Binding signals of
+those, then asks for the view. Work track gets the facts with no responses. A question the worker
 does not answer within 30 seconds fails, the worker is stopped, and the next question starts a new one; a worker that
 never started leaves the index to the main process, with one warning. The index keeps the names of each folder, the stamp of each file and the parse of each
 file. One recursive watch of `<Claude home>/projects` (`fs.watch`: FSEvents on macOS, ReadDirectoryChangesW on Windows,
@@ -212,12 +216,20 @@ are removed at a start once older than 3 days. Nothing is written in the Claude 
 A last line with no line end is being written: it waits for its line end. When its file has not changed for a minute and
 the line is a whole JSON object, it is taken as final; should the file then go on, it is read again from its start.
 
-A live run's transcripts are read on the same way, as Run history reads them, in the main process; what is kept of
-them is kept while the run goes on, even through reads of a period it is not in, and let go when the run stops or when
-its read fails. A read of a scope asked again
-while it is still being counted, and so `ledger.cache` for one Session, waits for that read and gets its answer.
+A live run's transcripts are read on the same way, as Run history reads them, in the worker: the cursors of its files,
+their lines and their parses are kept together, and a file is opened again only when its stamp changed. They are kept
+while the run goes on, even through reads of a period it is not in, and let go when the run stops or when its read
+fails. A worker that dies takes them with it, and the next read starts over from the files' start, so no line is lost or
+counted twice. A run that is over is read once and kept while its journal stays the same. A live run with a Wave that
+names no Session is read whole each time. A read of a scope asked again while it is still being counted, and so
+`ledger.cache` for one Session, waits for that read and gets its answer.
 
-Run history reads the ledger when a run opens and again when it stops on screen, Work track when the period loads.
+Run history reads the ledger when a run opens and again when it stops on screen, Work track when the period loads. The
+chips on the Canvas and the Session views read one snapshot per Project: at the first of them, every 2 minutes while the
+window has focus, and after the turns of the Orchestrator, as its cost moves. Those last reads are no sooner than 20
+seconds after the read before ended: a turn that ends during a read or sooner after one sets a single read for the end
+of the 20 seconds. The details of a chip under the pointer, the 2-minute read and the other screens read with no such
+limit.
 
 #### Tests
 
@@ -231,6 +243,9 @@ Run history reads the ledger when a run opens and again when it stops on screen,
 | `test/contract/work-track-transcripts.test.ts`, `test/contract/flight-recorder-transcripts.test.ts`, `test/contract/usage-other-projects.test.ts` | The counts and marks reach the ledger; no text and no other Project's name does. |
 | `test/contract/codex-usage.test.ts` | Codex's live counts and its per-thread history. |
 | `test/contract/usage-service.test.ts` | The scopes, the sources, the calibration, the Limits wait of a run, the channel of the lines; two reads of one scope at once share one pass, a live run's transcripts are read on from the last read. |
+| `test/contract/ledger-live-run.test.ts` | A live run over a real worker: the main process opens no transcript and sends no record; the same numbers and the same Work track as before, while the run's files grow, are cut shorter, are replaced and the run ends; a worker that dies between reads or in the middle of one loses and doubles no line; a file with no change is not opened. |
+| `test/contract/main-thread-budget.test.ts` | The ledger of the heavy user with a live run, through the worker, within the main-thread budget ([ADR-0116](../adr/0116-main-thread-budget.md)). |
+| `test/unit/limits-share.test.tsx` | The chips' words, and how often a turn's end reads the snapshot. |
 | `test/contract/transcript-grow.test.ts` | A transcript that only grew: 1 KB appended reads 1 KB, the parse read on equals a parse from the start at any split point (inside a line or a UTF-8 character), a file replaced or cut shorter is read from its start, two reads at once read a file once, a cold read goes in steps with the event loop turning between them; a read in small chunks and one that fails after its first chunk give what a read from the start gives; a last line with no line end waits, and is final after a minute. |
 | `test/contract/transcript-index.test.ts` | The transcript index answers as the readers from the start on the Work track and ledger fixtures, and the ledger's views through it are those without it; an appended line marks only its file and the next read reads only its new bytes; a lost event is caught by the sweep. |
 | `test/contract/transcript-index-store.test.ts` | The index on disk: a start reads 0 bytes of unchanged files; a file grown, written anew, replaced or cut shorter is read on or from its start; a broken or older saved file is set aside and built again. |

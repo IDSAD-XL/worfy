@@ -10,10 +10,10 @@
 //   src/main/work-track/service.ts);
 // - the Bindings of the Sessions and their Subagents on the Canvas (canvasBindings): a response neither a Run nor Work
 //   track places on a Ticket — a `/ship-ticket` or a Wave run by hand — goes to its agent's Binding;
-// - the Runs of the Project (src/main/autopilot/journal.ts): each Journal with the Run's transcripts
-//   (readRunTranscripts of src/main/flight-recorder/transcripts.ts) gives the facts a response is placed by, its
-//   `limits-hit` and `resumed` lines for the cache losses, and `run-stopped.actual`. A Run that is over is kept in
-//   memory by its Journal's size and modification time;
+// - the Runs of the Project (src/main/autopilot/journal.ts): each Journal with the Run's transcripts (RunReads of
+//   run-reads.ts, where the ledger is computed) gives the facts a response is placed by, its `limits-hit` and `resumed`
+//   lines for the cache losses, and `run-stopped.actual`. A Run that is over is kept in memory by its Journal's size and
+//   modification time;
 // - the responses of the other folders of the Claude home (readOtherProjectsUsage of other-projects.ts), but those of
 //   `exclude`: the Assistant's Sessions, which usage.json counts (they run with no transcript, and stay out if one
 //   ever comes);
@@ -36,9 +36,10 @@
 // answer. In the app the Project's transcripts and the other folders are read by the transcript index in its worker
 // thread (src/main/usage/transcript-index/): it hears of changed files by events, reads only their new bytes, and keeps
 // its parses on disk across starts. The ledger itself is computed there too (ledger-view.ts): this service reads what
-// only the main process has, sends it as a question, and gets the view back, not the records. A live Run's transcripts
-// are tailed here as the Flight Recorder tails them (TailLines of src/main/flight-recorder/service.ts), and what the
-// tail kept stays while the Run goes on and is let go when the Run stops or when its read fails.
+// only the main process has, sends it as a question, and gets the view back, not the records. A Claude Run's transcripts
+// are read there too (worfy-perf ticket 09): the question names the Run, and main parses no line of them and sends no
+// record. The Binding signals come from the worker as well, by the transcript the worker names for each Session.
+import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { limitsStateSchema, type LimitsState } from '../../shared/agent/limits'
@@ -51,7 +52,7 @@ import { agentKey, type ManualBinding, type SessionBindingSignals } from '../../
 import type { LedgerCacheView, LedgerScope, LedgerView } from '../../shared/ipc/ledger'
 import type { JournalMark } from '../../shared/usage/cache-loss'
 import type { SessionBinding } from '../../shared/usage/ledger'
-import { mergeById, type UsageRecord } from '../../shared/usage/response.mjs'
+import { mergeById } from '../../shared/usage/response.mjs'
 import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import { DEFAULT_PIPELINE } from '../../shared/workflow/pipeline'
 import type { WorkFact } from '../../shared/work-track/facts'
@@ -59,16 +60,17 @@ import { periodBounds } from '../../shared/work-track/lanes'
 import { LIMITS_FILE } from '../agent/limits'
 import { USAGE_FILE } from '../assistant/budget/ledger'
 import { listRuns, type RunSummary } from '../autopilot/journal'
-import { TailLines } from '../flight-recorder/service'
-import { readRunTranscripts, type RunTranscripts, type TranscriptReadOptions, type TranscriptRun } from '../flight-recorder/transcripts'
+import { readRunTranscripts, type RunTranscripts } from '../flight-recorder/transcripts'
 import { claudeHome, dataRoot } from '../storage/paths'
 import type { HistoryPart } from '../vendors/history'
 import { journalRunFacts, type JournalWave } from '../work-track/service'
-import { appTranscriptCache, claudePart, codexPart, filesOn, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
-import { ledgerCacheView, ledgerSessions, ledgerView, type LedgerCanvasSession, type LedgerQuestion, type LedgerRun, type LedgerTranscripts } from './ledger-view'
+import { appTranscriptCache, claudePart, codexPart, filesOn, sessionFiles, type CanvasSession, type ClaudePart, type TranscriptCache } from '../work-track/transcripts'
+import { ledgerCacheView, ledgerSessions, ledgerView, type LedgerCanvasSession, type LedgerQuestion, type LedgerRun, type LedgerSession, type LedgerTranscripts } from './ledger-view'
 import { appLiveUsage, type LiveUsage } from './live'
 import { otherProjectsCache, readOtherProjectsUsage } from './other-projects'
+import { RunReads } from './run-reads'
 import type { TranscriptIndexPort } from './transcript-index/client'
+import { runFile } from './transcript-index/protocol'
 
 export type { LedgerCanvasSession }
 
@@ -89,7 +91,7 @@ export interface LedgerServiceOptions {
    * The Bindings on the Canvas of these Sessions of the Project and of their Subagents (canvasBindings); none by
    * default. A response neither a Run nor Work track places on a Ticket goes to its Binding's.
    */
-  bindings?: (project: { id: string; root: string }, sessions: readonly string[]) => Promise<readonly SessionBinding[]>
+  bindings?: (project: { id: string; root: string }, sessions: readonly LedgerSession[]) => Promise<readonly SessionBinding[]>
   /** The history part of the Codex driver: the facts of Codex threads and Runs; null or absent — none are read. */
   codex?: () => HistoryPart | null
   /** The live Codex responses; the app's by default. */
@@ -113,8 +115,11 @@ export interface LedgerServiceOptions {
 export interface BindingSources {
   /** The Project's stored Bindings (src/main/layout/bindings.ts): manual and launch. */
   stored(projectId: string): readonly ManualBinding[]
-  /** The Binding signals of a Session's transcript and its Subagents' (BindingSignalReader.session); null without one. */
-  signals(root: string, sessionId: string): Promise<Pick<SessionBindingSignals, 'session' | 'subagents'> | null>
+  /**
+   * The Binding signals of a Session's transcript and its Subagents' (BindingSignalReader.session); null without one.
+   * `transcript` is the Session's, as the ledger's readers found it; null for a Session they read none of (Codex).
+   */
+  signals(root: string, sessionId: string, transcript: string | null): Promise<Pick<SessionBindingSignals, 'session' | 'subagents'> | null>
   /** The workflow model a Binding is checked against; undefined while it is unknown. */
   workflow(root: string): Promise<BindingWorkflow | undefined>
 }
@@ -125,10 +130,11 @@ export interface BindingSources {
  * `/ship-ticket` call, a claim, a branch or worktree, a Subagent's Ticket path in its task.
  */
 export function canvasBindings(sources: BindingSources): NonNullable<LedgerServiceOptions['bindings']> {
-  return async (project, sessions) => {
+  return async (project, asked) => {
+    const sessions = asked.map(({ session }) => session)
     const signals = new Map<string, SessionBindingSignals>()
-    for (const session of sessions) {
-      const found = await sources.signals(project.root, session)
+    for (const { session, transcript } of asked) {
+      const found = await sources.signals(project.root, session, transcript)
       if (found !== null) signals.set(session, { found: true, ...found })
     }
     const manual = sources.stored(project.id)
@@ -161,21 +167,15 @@ interface JournalRead {
   live: boolean
 }
 
-/** What a Run's Journal and transcripts give the ledger. */
-interface RunRead extends JournalRead {
-  facts: RunFacts
-  /** The responses of the Run's Claude Code transcripts within its Waves. */
-  usage: UsageRecord[]
-}
-
-/** A Journal read, by its file's size and modification time, with its transcripts once a read needed them. */
+/** A Journal read, by its file's size and modification time. */
 interface KeptRun {
   /** The Journal's file. */
   file: string
   size: number
   mtimeMs: number
   journal: JournalRead
-  read: RunRead | null
+  /** The Run as the ledger reads it, once a read needed it: of one that is over. */
+  run: LedgerRun | null
 }
 
 /** The Journal lines a cache loss reads: a wait for the Limits. */
@@ -185,18 +185,8 @@ const iso = (ms: number): string => new Date(ms).toISOString()
 const plainCanvas = (canvas: readonly CanvasSession[]): CanvasSession[] => canvas.map(({ id, title, hidden }) => ({ id, title, hidden }))
 /** The Canvas Sessions as plain data for a ledger question. */
 const ledgerCanvas = (canvas: readonly LedgerCanvasSession[]): LedgerCanvasSession[] => canvas.map(({ id, title, hidden, orchestrator }) => ({ id, title, hidden, orchestrator }))
-/** A Run's read as plain data for a ledger question. */
-const ledgerRun = (run: RunRead): LedgerRun => ({
-  facts: run.facts,
-  usage: run.usage,
-  marks: run.marks,
-  sessions: [...run.sessions],
-  track: run.track,
-  start: run.start,
-  end: run.end,
-  vendor: run.journal.vendor ?? null,
-  actual: run.journal.actual ?? null,
-})
+/** A Run with no facts of its transcripts, for a question that reads none. */
+const withoutFacts = (run: LedgerRun): LedgerRun => ({ ...run, facts: { ...run.facts, work: [], turns: [], lost: [] } })
 
 /** A JSON file of worfy's data folder as `schema` reads it; null when it is not there or does not parse. */
 async function readData<T>(file: string, parse: (value: unknown) => { success: true; data: T } | { success: false }): Promise<T | null> {
@@ -230,8 +220,10 @@ export class LedgerService {
   private readonly live: LiveUsage
   /** The Runs that are over, by Journal file. */
   private readonly runs = new Map<string, KeptRun>()
-  /** The live Runs whose transcripts are tailed, by Journal file: their lines and parses, and the read of them going on. */
-  private readonly tails = new Map<string, { lines: TailLines; busy: Promise<unknown> }>()
+  /** The live Claude Runs asked for, by Journal file: told to whoever keeps their transcripts once they are over. */
+  private readonly asked = new Set<string>()
+  /** The transcripts of the Runs, read in this thread when there is no index. */
+  private readonly runReads: RunReads
   /** The reads going on, by what they read: a read of the same while one goes on gets its answer. */
   private readonly pending = new Map<string, Promise<unknown>>()
 
@@ -239,6 +231,7 @@ export class LedgerService {
     this.env = options.env ?? process.env
     this.now = options.now ?? Date.now
     this.live = options.live ?? appLiveUsage
+    this.runReads = new RunReads({ env: this.env })
   }
 
   /** The ledger of the Project for the scope, computed now; while the same one is being computed, its answer. */
@@ -279,7 +272,7 @@ export class LedgerService {
     const live = mergeById(this.live.of(root, platform)).records
 
     // The Runs of the scope, with their transcripts: the Run itself, or those that overlap the period.
-    const runs: RunRead[] = []
+    const runs: LedgerRun[] = []
     let codex: ClaudePart | null = null
     if (scope.kind === 'run') {
       const summary = summaries.find((item) => item.run === scope.run)
@@ -307,18 +300,25 @@ export class LedgerService {
       canvas: ledgerCanvas(canvas),
       limits,
       assistant,
-      runs: runs.map(ledgerRun),
+      runs,
+      over: [],
       live,
       codex,
       exclude: this.options.exclude ?? [],
       bindings: [],
     }
     // The Bindings of the Sessions of the scope's responses, which the transcripts name; then the ledger, in the
-    // transcript index's worker when there is one: what comes back is the view, not the records.
+    // transcript index's worker when there is one: what comes back is the view, not the records. Each Run is read by a
+    // question of its own first: a first read of many long ones would not fit in the deadline of one.
     const ledger = this.ledger()
+    for (const run of runs) if (run.source !== null) await ledger.readRun(run.source, platform)
     const { bindings } = this.options
-    if (bindings !== undefined) question.bindings = await bindings({ id: projectId, root }, await ledger.ledgerSessions(question))
-    return ledger.ledgerView(question)
+    // The Sessions are asked with no Run but the scope's own, and with no facts of a Run of another Vendor: those go once.
+    if (bindings !== undefined) question.bindings = await bindings({ id: projectId, root }, await ledger.ledgerSessions({ ...question, runs: scope.kind === 'run' ? runs.map(withoutFacts) : [] }))
+    question.over = [...this.asked].filter((file) => this.runs.has(file))
+    const view = await ledger.ledgerView(question)
+    for (const file of question.over) this.asked.delete(file)
+    return view
   }
 
   /**
@@ -341,7 +341,7 @@ export class LedgerService {
    * Where the ledger is computed: the transcript index's worker (`index`), or this thread over the readers of the
    * transcript caches — the same code (ledger-view.ts) either way.
    */
-  private ledger(): Pick<TranscriptIndexPort, 'ledgerSessions' | 'ledgerView' | 'ledgerCache'> {
+  private ledger(): Pick<TranscriptIndexPort, 'readRun' | 'ledgerSessions' | 'ledgerView' | 'ledgerCache'> {
     if (this.options.index !== undefined) return this.options.index
     const platform = this.options.platform ?? process.platform
     const transcripts: LedgerTranscripts = {
@@ -351,10 +351,17 @@ export class LedgerService {
         const usage = await readOtherProjectsUsage(input, { env: this.env, platform, cache: this.options.otherCache ?? otherProjectsCache(input.root), onUnreadable: () => void unreadable++ })
         return { usage, unreadable }
       },
+      run: (source) => this.runReads.read(source, platform),
+      sessionFiles: (root, sessions) => sessionFiles(root, sessions, filesOn(this.options.transcriptCache ?? appTranscriptCache), claudeHome(this.env), platform),
+      runFile: (root, session) => runFile(claudeHome(this.env), root, session),
     }
     return {
+      readRun: async (source) => void (await this.runReads.read(source, platform)),
       ledgerSessions: (question) => ledgerSessions(question, transcripts),
-      ledgerView: (question) => ledgerView(question, transcripts),
+      ledgerView: (question) => {
+        this.runReads.over(question.over)
+        return ledgerView(question, transcripts)
+      },
       ledgerCache: (question) => ledgerCacheView(question, transcripts),
     }
   }
@@ -386,77 +393,54 @@ export class LedgerService {
         stoppedAt,
         live,
       },
-      read: null,
+      run: null,
     }
     if (live) this.runs.delete(summary.file)
-    else {
-      this.runs.set(summary.file, entry)
-      // The Run is over: what its transcripts' tail kept goes; its read is kept whole with the Run.
-      this.tails.delete(summary.file)
-    }
+    else this.runs.set(summary.file, entry)
     return entry
   }
 
-  /** A Run with its transcripts, read once for a Run that is over. */
-  private async runOf(root: string, kept: KeptRun, now: number): Promise<RunRead> {
-    if (kept.read !== null) return kept.read
+  /**
+   * A Run as the ledger reads it, made once for a Run that is over. A Claude Run's transcripts are named, not read here
+   * (RunSource); a Run of another Vendor is read through its history part: without one its transcripts give nothing.
+   */
+  private async runOf(root: string, kept: KeptRun, now: number): Promise<LedgerRun> {
+    if (kept.run !== null) return kept.run
+    const { file, size, mtimeMs } = kept
     const { journal, stoppedAt, live } = kept.journal
-    // A Run of another Vendor is read through its history part: without one its transcripts give nothing here.
-    const codex = this.options.codex?.() ?? null
+    const run = { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt, waves: journal.waves, vendor: journal.vendor }
     const claude = (journal.vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR
-    // A live Claude Run whose Waves all name their Session is tailed, as the Flight Recorder tails it; a Wave found by its
-    // text would have every transcript of the folder read and kept.
-    const tailed = live && claude && journal.waves.every((wave) => wave.session !== undefined)
-    if (!tailed) this.tails.delete(kept.file)
-    const transcripts =
-      claude || codex !== null
-        ? await this.runTranscripts(
-            kept.file,
-            tailed,
-            { epic: journal.epic, root, startedAt: journal.run.startedAt, stoppedAt, waves: journal.waves, vendor: journal.vendor },
-            { env: this.env, ...(codex === null ? {} : { history: () => codex }), ...(this.options.platform ? { platform: this.options.platform } : {}) },
-          )
-        : { work: [], turns: [], lost: [], usage: [] }
+    const codex = this.options.codex?.() ?? null
+    let read: RunTranscripts = { work: [], turns: [], lost: [], usage: [] }
+    if (claude) {
+      if (live) this.asked.add(file)
+    } else if (codex !== null) read = await readRunTranscripts(run, { env: this.env, history: () => codex, ...(this.options.platform ? { platform: this.options.platform } : {}) })
     const facts: RunFacts = {
       run: { ...journal.run, live },
       now: iso(now),
       pipeline: DEFAULT_PIPELINE,
       waves: journal.waves,
       ticketEvents: journal.ticketEvents,
-      work: transcripts.work,
+      work: read.work,
       retryCauses: journal.retryCauses,
       waits: journal.waits,
-      turns: transcripts.turns,
-      lost: transcripts.lost,
+      turns: read.turns,
+      lost: read.lost,
       orchestratorMarks: journal.orchestratorMarks,
     }
-    kept.read = { ...kept.journal, facts, usage: transcripts.usage }
-    return kept.read
-  }
-
-  /**
-   * The transcripts of a Run. Tailed: read on from where the last read of the Run's Journal `file` stopped, each file's
-   * parse kept (TailLines), one read of the Run at a time; a read that fails lets go what was kept. Otherwise read whole.
-   */
-  private runTranscripts(file: string, tailed: boolean, run: TranscriptRun, options: TranscriptReadOptions): Promise<RunTranscripts> {
-    if (!tailed) return readRunTranscripts(run, options)
-    const kept = this.tails.get(file) ?? { lines: new TailLines(), busy: Promise.resolve() }
-    this.tails.set(file, kept)
-    const read = async (): Promise<RunTranscripts> => {
-      kept.lines.begin()
-      try {
-        const transcripts = await readRunTranscripts(run, { ...options, readLines: kept.lines.read, parses: kept.lines.parses })
-        kept.lines.settle()
-        return transcripts
-      } catch (error) {
-        // What the tail kept no longer matches a cursor: let go, the next read starts over.
-        kept.lines.clear()
-        if (this.tails.get(file) === kept) this.tails.delete(file)
-        throw error
-      }
+    kept.run = {
+      // A live Run is read anew by every read of the ledger; one that is over, when its Journal changes.
+      source: claude ? { file, version: live ? randomUUID() : `${size}:${mtimeMs}`, live, run } : null,
+      facts,
+      usage: read.usage,
+      marks: kept.journal.marks,
+      sessions: [...kept.journal.sessions],
+      track: kept.journal.track,
+      start: kept.journal.start,
+      end: kept.journal.end,
+      vendor: journal.vendor ?? null,
+      actual: journal.actual ?? null,
     }
-    const answer = kept.busy.then(read, read)
-    kept.busy = answer.catch(() => undefined)
-    return answer
+    return kept.run
   }
 }
