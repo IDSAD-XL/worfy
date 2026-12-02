@@ -63,15 +63,21 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
 ## Готово, когда
 
 - [ ] Contract test: пошаговый пересчёт по новым строкам даёт тот же `RunView`, что полный пересчёт, на одной fixture.
+  - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
 - [ ] Contract test: пересчёт без новых строк не читает файлов и ничего не отправляет в renderer.
+  - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
 - [ ] Contract test: время prompt-ов для Wave без Session находится без чтения transcript-ов целиком.
+  - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
 - [ ] Timeline живого Run-а меняется не чаще раза в 5 s, как раньше.
+  - evidence: test-run pass · `pnpm test test/contract/flight-recorder-live-steps.test.ts test/contract/flight-recorder-service.test.ts test/unit/flight-recorder-patch.test.ts` exit 0 · mac - · 9a320f167
 - [ ] Сценарий «Flight Recorder» budget test-а на heavy-user fixture с открытым живым Run-ом: p99 ≤ 50 ms и ни одного
       блока дольше 200 ms; его файл в `test/perf/known/` удалён; числа до и после — в «Итог».
+  - evidence: test-run pass · `pnpm test:perf` exit 0 · mac - · 9a320f167
 - [ ] (вручную) Сделай: в Stable worfy запусти Autopilot на Wave большого Project-а и держи Flight Recorder этого Run-а
       открытым → Должно быть: timeline растёт по ходу Run-а, worfy не замирает, Canvas двигается без рывков.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 9a320f167
 
 ## Итог
 
@@ -128,5 +134,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 10; «Решения 
 - **Проверки** (коды выхода): `pnpm lint` exit 0, `pnpm typecheck` exit 0, unit и contract test-ы модулей (50 файлов,
   913 passed, 14 skipped) exit 0. Самопроверка: 20 мутантов; 16 красные сразу, четыре выжили: на три написаны test-ы
   (теперь красные), строка четвёртого убрана как лишняя. Первый gate fast — exit 2: `test/unit/no-rmsync.test.ts` (в новом
-  test-е был `rmSync` с `recursive`), исправлено; повтор — в Evidence.
-- **Не сделано здесь:** ручной пункт (needs: mac stable); полный `pnpm test` — за CI (общие правила волны).
+  test-е был `rmSync` с `recursive`), исправлено. Второй — exit 2: `test/unit/heavy-user-fixture.test.ts` не уложился в
+  15 s при load 34 (файл и fixture здесь не менялись, в первом запуске он прошёл; вероятная причина — нагрузка). После
+  rebase на `6f693a9a1` (#2513) третий запуск, на `9a320f167`, — exit 0, `[gate] green (fast)`, полный `pnpm test` внутри.
+  Там же `pnpm test:perf` exit 0 (30 passed, load 10–12): flight-recorder 2,3 / 2,5 ms, all-at-once 2,6 / 9,3 ms. Файл
+  `test/perf/known/05-all-at-once.ts` можно удалить, это дело Ticket-а 05.
+- **Не сделано здесь:** ручной пункт (needs: mac stable); `ci-ok` не ждали.
