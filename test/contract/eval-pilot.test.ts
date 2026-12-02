@@ -748,6 +748,8 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
     onlyModel: (models: string[], model: string) => boolean
     median: (values: number[]) => number | null
     autopilotTasks: (tasks: { name: string; family: string | null; test: string | null }[], medianCostUsd: number | null, seed: number) => string[]
+    runCostUsd: (events: unknown[]) => number
+    cutTurn: (events: unknown[]) => boolean
     subagentCosts: (events: unknown[]) => { subagent: string; cost_usd: number; tokens: number }[]
   }
   const lib = async (): Promise<Lib> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as Lib
@@ -795,6 +797,33 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
     expect(new Set(Array.from({ length: 8 }, (_, seed) => autopilotTasks(tasks, 40, seed).join(' '))).size).toBeGreaterThan(1)
     // Tasks without a family are one family.
     expect(autopilotTasks([{ name: 'x', family: null, test: 't' }, { name: 'y', family: null, test: 't' }], 20, 3)).toHaveLength(1)
+  })
+
+  it('the cost of a run is the running total of its Session, also after --resume; a lower total is a counter that started again', async () => {
+    const { runCostUsd } = await lib()
+    const results = (...costs: (number | undefined)[]): unknown[] => costs.map((cost) => ({ type: 'result', session_id: 's', ...(cost === undefined ? {} : { total_cost_usd: cost }) }))
+    expect(runCostUsd(results(3.596605, 3.596605))).toBe(3.596605)
+    expect(runCostUsd(results(0.5303, 0.6836))).toBe(0.6836)
+    expect(runCostUsd(results(0.5, 0.2, 0.3))).toBeCloseTo(0.8, 12)
+    expect(runCostUsd(results(0.5, 0.2, 0.1))).toBeCloseTo(0.8, 12)
+    // A crash at the start of a turn may carry a 0, and a result may carry no cost: neither is a new counter.
+    expect(runCostUsd(results(3.6, 0, 4))).toBe(4)
+    expect(runCostUsd(results(3.6, undefined, 4))).toBe(4)
+    expect(runCostUsd(results())).toBe(0)
+    // Another Session has a counter of its own.
+    expect(runCostUsd([...results(1, 2), { type: 'result', session_id: 't', total_cost_usd: 3 }, ...results(4)])).toBe(7)
+  })
+
+  it('a turn is cut when the trace goes on after its last result event', async () => {
+    const { cutTurn } = await lib()
+    const [init, answer, result] = [{ type: 'system', subtype: 'init' }, { type: 'assistant', message: {} }, { type: 'result' }]
+    expect(cutTurn([init, answer, result])).toBe(false)
+    expect(cutTurn([init, answer, result, init, answer])).toBe(true)
+    expect(cutTurn([init, answer, result, init])).toBe(true)
+    expect(cutTurn([init, answer, result, answer])).toBe(true)
+    expect(cutTurn([init, answer])).toBe(true)
+    expect(cutTurn([init, answer, result, { type: 'system', subtype: 'status' }])).toBe(false)
+    expect(cutTurn([])).toBe(false)
   })
 
   it('counts the cost of each subagent call from the responses under it, each response once, at API list prices', async () => {

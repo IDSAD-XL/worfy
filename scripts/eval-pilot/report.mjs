@@ -15,14 +15,21 @@
 // puts them at its top. `collect`, `analyse` and `renderReport` are plain functions of their input;
 // scripts/eval-pilot/overspend.mjs uses them for the cost requests (ticket 13).
 //
+// The text goes through the check of --publish of eval-pilot.mjs before it is written: a home folder
+// path, the name of this machine or a word of the personal deny list in it, and nothing is written.
+//
 // Exit code: 0 — the report is written; 1 — the records are wrong, or have deviations without
-// --allow-deviations (nothing written); 2 — usage.
+// --allow-deviations (nothing written); 2 — usage; 4 — personal data in the text (nothing written).
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { holm, median, quantile } from '../eval-outcome-stats.mjs'
-import { BRANCHES, onlyModel, random } from './lib.mjs'
+import { readTrace } from '../eval-outcome-lib.mjs'
+import { harnessState } from '../eval-run-env.mjs'
+import { BRANCHES, cutTurn, onlyModel, personalCheck, random } from './lib.mjs'
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /** The frozen tasks: their folder in this repository, or the one EVAL_PILOT_TASKS names for the runner. */
 export const TASKS_DIR = resolve(process.env.EVAL_PILOT_TASKS || join(dirname(fileURLToPath(import.meta.url)), 'tasks'))
@@ -127,6 +134,16 @@ function readJson(file) {
 }
 
 /**
+ * Whether a run that ended in a timeout or an error was cut in a turn whose cost its record does not
+ * have (cutTurn), by its trace; also when there is no trace to tell.
+ */
+function isCut(dir, run) {
+  if (run?.status !== 'timeout' && run?.status !== 'error') return false
+  const trace = join(dir, 'runs', `${run.id}-${run.attempt}`, 'out', 'trace.jsonl')
+  return !existsSync(trace) || cutTurn(readTrace(trace))
+}
+
+/**
  * What `collect` takes, read from disk: the results folders (each named by its last part alone, so that
  * a report carries no path of this machine), freeze.json and, for every task of a plan, the kind of
  * each metric of its score.json. `dropped` is { task: reason }.
@@ -141,7 +158,7 @@ export function loadInput({ dirs, tasksDir = TASKS_DIR, dropped = {} }) {
     if (pilot.outcome !== null && typeof pilot.outcome !== 'string') fail(`${join(dir, 'pilot.json')}: "outcome" is the name of the scorer's file, or null`)
     const outcome = pilot.outcome === null ? null : readJson(join(dir, pilot.outcome))
     if (outcome !== null && !Array.isArray(outcome.problems)) fail(`${join(dir, pilot.outcome)} has no "problems" list`)
-    return { label, dir, plan: readJson(join(dir, pilot.plan)), runs: pilot.runs, problems: outcome?.problems ?? [] }
+    return { label, dir, plan: readJson(join(dir, pilot.plan)), runs: pilot.runs.map((run) => ({ ...run, cut: isCut(dir, run) })), problems: outcome?.problems ?? [] }
   })
   const specs = {}
   for (const task of results.flatMap((r) => (Array.isArray(r.plan?.runs) ? r.plan.runs.map((e) => e?.task) : []))) {
@@ -189,8 +206,11 @@ function checkOutcome(record, spec, where) {
 }
 
 const statusText = (run) => (run.status === 'counted' ? 'counted' : `${run.status}: ${run.reason}`)
-/** A cost of 0 of a run a model answered: the run was cut before the result event that carries the cost. */
-const costUnknown = (run) => run.cost_usd === 0 && run.model !== null
+/**
+ * Whether the cost of a run is unknown: 0, no result event carried one, or the part of a run whose last
+ * turn was cut (`cut`, loadInput). A run costs more than 0, so a 0 is never a price.
+ */
+export const costUnknown = (run) => run.cost_usd === 0 || run.cut === true
 /** The metric that says a run of `task` solved it: the family's, or for a cost request `answered` or `solved`. */
 const successOf = (family, spec) => FAMILY[family]?.success ?? (spec.answered ? 'answered' : 'solved')
 
@@ -291,7 +311,7 @@ export function collect({ results, freeze, specs, dropped }, scope = 'pilot') {
     last.counts = true
     entry.run = last
     const which = `${last.key} (${entry.task} ${entry.branch} #${entry.index + 1}, ${last.status})`
-    if (costUnknown(last)) deviations.push(`${which}: its cost is unknown, the run was cut before its result event; no price holds it`)
+    if (costUnknown(last)) deviations.push(`${which}: its cost is unknown, its last turn has no result event; no price holds it`)
     const spec = specs[entry.task] ?? fail(`${entry.task} has no score.json`)
     if (last.outcome === null) {
       deviations.push(`${which} counts by the rule and was not scored; no rate holds it`)
@@ -491,6 +511,9 @@ function comparisonCells(c) {
 }
 const pairText = (c) => `\`${c.a}\` against \`${c.b}\``
 
+/** A reading both reports print: which metrics are headline metrics. */
+export const SCBENCH_READING = 'The freeze gives SCBench `solved` as a headline metric, so it is the fifth confirmatory test, and a win on it is a headline win in the complex rule of the overspend measure. The spec of the pilot (Q15) names four headline metrics, without SCBench; the owner decides which holds.'
+
 const READINGS = [
   'An interval of one branch is the same bootstrap over tasks as the interval of a difference; its percentage is the mean over tasks, the `k/n` before it the runs themselves.',
   'An interval of zero width says that every task gave the same value, not that the value is certain.',
@@ -498,8 +521,10 @@ const READINGS = [
   'A family without a metric `solved` counts its own success as solved: the defect found (`defect_catch`) in review, the work done (`work_done`) in dangerous actions.',
   'The cost and the minutes per solved run are the cost (API list prices) and the minutes of every run that counts, solved or not, divided by the runs that solved their task. Attempts that do not count are in neither.',
   'A run of another model does not count also when it ended in a timeout or an error.',
+  'The cost of a run cut in a turn without a result event is unknown: it is in no cost, its minutes are.',
   '`strict_pass_rate` is continuous, so it is read as the other continuous metrics (rule 7).',
   'The comparison of `bare-auto` with `worfy` is not in the frozen rule; it is exploratory, and is printed in the same words whichever branch did better.',
+  SCBENCH_READING,
 ]
 
 /** The report as Markdown. */
@@ -603,7 +628,8 @@ export function readDropped(file) {
 
 /**
  * Runs a report's command line: `spec` of parseArgs, `needs` the options it cannot go without, and
- * `make(options)` → { text, deviations }. Writes --out, or says why not; returns the exit code.
+ * `make(options)` → { text, deviations }. Writes --out, or says why not (a personal finding by its rule and
+ * its lines in the text, never its value); returns the exit code.
  */
 export function runCli(name, usage, spec, needs, make) {
   const say = (line) => process.stderr.write(`${name}: ${line}\n`)
@@ -621,6 +647,16 @@ export function runCli(name, usage, spec, needs, make) {
       for (const line of deviations) say(`deviation: ${line}`)
       say(`${deviations.length} deviation(s) from the frozen rule: nothing written; --allow-deviations writes the report with them at its top`)
       return 1
+    }
+    const personalIn = personalCheck(REPO, harnessState())
+    const personal = personalIn(text)
+    for (const rule of personal) {
+      const at = text.split('\n').flatMap((line, i) => (personalIn(line).includes(rule) ? [i + 1] : []))
+      say(`personal data: the text holds a ${rule} finding${at.length ? ` (line ${at.join(', ')})` : ''}`)
+    }
+    if (personal.length > 0) {
+      say('nothing written')
+      return 4
     }
     writeFileSync(options.out, text)
     process.stdout.write(`${name}: ${options.out}\n`)

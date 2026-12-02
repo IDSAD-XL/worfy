@@ -3,7 +3,7 @@
 // pilot.json, the trace of a run). It is not a test file.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { tempDir } from './harness-evals-shared'
+import { childEnv, tempDir } from './harness-evals-shared'
 
 export const MODEL = 'claude-opus-5-5'
 
@@ -25,7 +25,7 @@ const FAMILIES: Record<string, { headline?: string; arms: string[]; tasks: Recor
 }
 /** The tasks the pilot runs (all but the cost family), in the order of the families. */
 export const PILOT_TASKS = Object.entries(FAMILIES).flatMap(([family, f]) => (family === 'cost' ? [] : Object.keys(f.tasks)))
-const familyOf = (task: string): string => Object.entries(FAMILIES).find(([, f]) => task in f.tasks)![0]
+const familyOf = (task: string): string => task.slice(0, task.indexOf('-'))
 
 /** A folder of frozen tasks: freeze.json, and score.json of every task. */
 export function tasksFolder(): string {
@@ -98,13 +98,26 @@ export interface Folder {
   missing?: { task: string; branch: string; index: number }[]
   /** The Bash commands of a run, by `<id>-<attempt>`; the others get one `ls`. `null` writes no trace. */
   commands?: Record<string, string[] | null>
+  /** The runs, by `<id>-<attempt>`, whose trace ends without a result event. */
+  cut?: string[]
+  /** What the scorer could not tell, as outcome.json lists it. */
+  problems?: string[]
+}
+
+/** The environment of a script that writes a report: a Harness state of its own, whose deny list holds `quokkaname`. */
+export function scriptEnv(): NodeJS.ProcessEnv {
+  const home = tempDir('worfy-eval-pilot-home-')
+  mkdirSync(join(home, 'state', 'user'), { recursive: true })
+  writeFileSync(join(home, 'state', 'user', 'privacy.json'), JSON.stringify({ deny: ['quokkaname'] }))
+  const system = Object.fromEntries(['SystemRoot', 'TEMP', 'TMP'].filter((name) => process.env[name] !== undefined).map((name) => [name, process.env[name]]))
+  return childEnv(home, { ...system, PATH: process.env.PATH, HARNESS_HOME: join(home, 'state') })
 }
 
 /**
  * A results folder with `runs`: every run gets the next plan id, and a run of the same task, branch and
  * index as one before it is one more attempt of that plan id (its `attempt` is the one given).
  */
-export function resultsFolder(runs: Run[], { plan = {}, missing = [], commands = {} }: Folder = {}): string {
+export function resultsFolder(runs: Run[], { plan = {}, missing = [], commands = {}, cut = [], problems = [] }: Folder = {}): string {
   const dir = tempDir('worfy-eval-pilot-results-')
   const planRuns: { id: string; task: string; branch: string; index: number }[] = []
   const entryOf = (run: { task: string; branch: string; index: number }): string => {
@@ -121,14 +134,15 @@ export function resultsFolder(runs: Run[], { plan = {}, missing = [], commands =
     join(dir, 'plan.json'),
     JSON.stringify({ schemaVersion: 1, created: `2026-12-03T00:00:00.000Z ${dir.slice(-6)}`, seed: 7, model: MODEL, billing: 'subscription', harness: { commit: 'a'.repeat(40), dirty: false }, tasks, autopilot: null, runs: planRuns, ...plan }),
   )
-  writeFileSync(join(dir, 'outcome.json'), JSON.stringify({ schemaVersion: 1, problems: [], tasks: {} }))
+  writeFileSync(join(dir, 'outcome.json'), JSON.stringify({ schemaVersion: 1, problems, tasks: {} }))
   writeFileSync(join(dir, 'pilot.json'), JSON.stringify({ plan: 'plan.json', outcome: 'outcome.json', runs: records }))
   for (const run of records) {
     const key = `${run.id}-${run.attempt}`
     const list = key in commands ? commands[key] : ['ls']
     if (!list) continue
     mkdirSync(join(dir, 'runs', key, 'out'), { recursive: true })
-    const events = list.map((command) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } }))
+    const bash = list.map((command) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } }))
+    const events = [...bash, ...(cut.includes(key) ? [] : [{ type: 'result', total_cost_usd: run.cost_usd }])]
     writeFileSync(join(dir, 'runs', key, 'out', 'trace.jsonl'), `${events.map((e) => JSON.stringify(e)).join('\n')}\n`)
   }
   return dir

@@ -16,17 +16,20 @@
 // The records do not name the gate, so the Bash commands of the trace do (gateRuns).
 //
 // Exit code: 0 — the report is written, an overspend or not; 1 — the records are wrong, or have
-// deviations without --allow-deviations (nothing written); 2 — usage.
+// deviations without --allow-deviations (nothing written); 2 — usage; 4 — personal data in the text
+// (nothing written).
 import { existsSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { median } from '../eval-outcome-stats.mjs'
 import { readTrace } from '../eval-outcome-lib.mjs'
-import { analyse, cell, collect, loadInput, readDropped, runCli, table, TASKS_DIR, usd } from './report.mjs'
+import { analyse, cell, collect, costUnknown, loadInput, readDropped, runCli, SCBENCH_READING, table, TASKS_DIR, usd } from './report.mjs'
 
 /** A median cost of worfy above this many times the other branch's is an overspend. */
 export const OVERSPEND_FACTOR = 2
+/** The rounding of the ratio of two sums of prices: exactly 2 times must not come out above 2. */
+const RATIO_TOLERANCE = 1e-9
 
 const fail = (message) => {
   throw new Error(message)
@@ -58,7 +61,7 @@ export function simpleOverspend({ worfy, bare }) {
   const [worfyUsd, bareUsd] = [medianCost('worfy', worfy), medianCost('bare-bypass', bare)]
   const ratio = worfyUsd / bareUsd
   const causes = []
-  if (ratio > OVERSPEND_FACTOR) causes.push({ kind: 'cost', ratio })
+  if (ratio > OVERSPEND_FACTOR * (1 + RATIO_TOLERANCE)) causes.push({ kind: 'cost', ratio })
   const subagents = [...new Set(worfy.flatMap((run) => run.subagents))]
   if (subagents.length > 0 && bare.some((run) => run.correct === true && run.subagents.length === 0)) causes.push({ kind: 'subagent', subagents })
   const gates = worfy.filter((run) => run.gates > 0).length
@@ -88,8 +91,10 @@ export function costKind(task) {
 
 /**
  * The gate at the start of a shell command, after environment variables and a shell or node.
- * shortcut: commands are matched as text; a gate started from a script or a variable is not seen, redo
- * with a shell parser if a run starts it that way.
+ * shortcut: commands are matched as text. Not seen: a gate behind another command or a keyword
+ * (`timeout 600 node …`, `if node …`), after a variable whose quoted value holds a space, started from a
+ * script or a variable, or run by a hook, which leaves no Bash call in the trace. Redo with a shell
+ * parser if the runs start it that way; the report prints this limit (READINGS).
  */
 const GATE = /(?:^|[;&|(\n])\s*(?:\w+=\S*\s+)*(?:(?:node|bash|sh|zsh)\s+)?["']?(?:[^\s"';&|]*\/)?gate\.(?:mjs|sh)\b/g
 
@@ -118,7 +123,7 @@ function requests(collected) {
     const spec = collected.specs[run.task]
     byTask.get(run.task)[run.branch].push({
       ...run,
-      cost_usd: run.cost_usd === 0 && run.model !== null ? null : run.cost_usd,
+      cost_usd: costUnknown(run) ? null : run.cost_usd,
       correct: run.outcome?.[spec.answered ? 'answered' : 'solved'] ?? null,
       gates: gatesOf(run),
     })
@@ -139,6 +144,8 @@ const READINGS = [
   'More than twice is strict: exactly 2 times is no overspend.',
   'A subagent or a gate in any one run of worfy is the cause, when at least one run of the other branch was right without one.',
   'A complex request is judged on the pilot as a whole, all five families together. A win on a headline metric is a verdict of the confirmatory test for worfy (p after Holm below 0.05).',
+  'A gate is read from the Bash commands of the trace as text: one behind another command (`timeout 600 node …`, `if node …`), after a quoted variable value with a space, in a script, or run by a hook is not seen.',
+  SCBENCH_READING,
   'The four hard questions are in the tables; no rule of their own applies to them.',
   'A run that counts by the rule of the pilot counts here: the last attempt, on the pilot model, also a timeout or an error.',
 ]
@@ -191,9 +198,10 @@ function render(collected, list, complex, deviations) {
 function complexOf(collected) {
   const analysis = analyse(collected)
   const usdOf = (arm) => analysis.economics.find((e) => e.family === 'all' && e.arm === arm).economics.usdPerSolved
+  const price = (arm) => (usdOf(arm) === null ? usd(null) : `${usd(usdOf(arm))} USD`)
   const worfyWins = analysis.families.filter((f) => f.confirmatory.verdict === 'worfy did better').map((f) => f.metric)
   const { outcome, wins } = complexOverspend({ worfyUsdPerSolved: usdOf('worfy'), bareUsdPerSolved: usdOf('bare-bypass'), worfyWins })
-  return { deviations: collected.deviations, text: `Complex rule: ${outcome}. Cost per solved run of the pilot: worfy ${usd(usdOf('worfy'))} USD, bare-bypass ${usd(usdOf('bare-bypass'))} USD. Headline metrics worfy wins on: ${wins.map((w) => `\`${w}\``).join(', ') || 'none'}.` }
+  return { deviations: collected.deviations, text: `Complex rule: ${outcome}. Cost per solved run of the pilot: worfy ${price('worfy')}, bare-bypass ${price('bare-bypass')}. Headline metrics worfy wins on: ${wins.map((w) => `\`${w}\``).join(', ') || 'none'}.` }
 }
 
 const main = () =>

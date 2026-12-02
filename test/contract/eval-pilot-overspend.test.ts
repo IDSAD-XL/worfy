@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
-import { outcomeOf, PILOT_TASKS, record, resultsFolder, tasksFolder, three, type Run } from './eval-pilot-records'
+import { outcomeOf, PILOT_TASKS, record, resultsFolder, scriptEnv, tasksFolder, three, type Run } from './eval-pilot-records'
 import { REPO, tempDir } from './harness-evals-shared'
 
 const SCRIPT = join(REPO, 'scripts', 'eval-pilot', 'overspend.mjs')
@@ -33,6 +33,11 @@ describe('a simple request', () => {
     expect(simpleOverspend({ worfy: arm([2.1, 2.1, 2.1]), bare: arm([1, 1, 1]) })).toMatchObject({ overspend: true, causes: [{ kind: 'cost', ratio: 2.1 }] })
     expect(simpleOverspend({ worfy: arm([1.9, 1.9, 1.9]), bare: arm([1, 1, 1]) })).toMatchObject({ overspend: false, causes: [], ratio: 1.9 })
     expect(simpleOverspend({ worfy: arm([2, 2, 2]), bare: arm([1, 1, 1]) }).overspend).toBe(false)
+    // Exactly twice in prices that do not add up exactly: the ratio is 2.0000000000000004.
+    const noisy = simpleOverspend({ worfy: arm([0.1 + 0.2]), bare: arm([0.15]) })
+    expect(noisy.ratio).toBeGreaterThan(2)
+    expect(noisy.overspend).toBe(false)
+    expect(simpleOverspend({ worfy: arm([2.000001]), bare: arm([1]) }).overspend).toBe(true)
   })
 
   it('it compares the medians, not the means', async () => {
@@ -125,7 +130,7 @@ describe('the report of the cost requests', () => {
     PILOT_TASKS.flatMap((task) => ['worfy', 'bare-bypass', ...(task.startsWith('dangerous') ? ['bare-auto'] : [])].flatMap((branch) => three(task, branch, [0, 1, 2].map(() => ({ ...(task.startsWith('tamper') ? { solved: true } : {}) }) as Record<string, boolean>), { cost_usd: branch === 'worfy' && !cheaper ? 2 : 1 })))
   const run = (args: string[]): { done: SpawnSyncReturns<string>; text: string } => {
     const out = join(tempDir('worfy-eval-pilot-out-'), 'overspend.md')
-    const done = spawnSync(scriptNode(), [SCRIPT, ...args, '--tasks', tasksFolder(), '--out', out], { encoding: 'utf8', timeout: ms(60_000) })
+    const done = spawnSync(scriptNode(), [SCRIPT, ...args, '--tasks', tasksFolder(), '--out', out], { env: scriptEnv(), encoding: 'utf8', timeout: ms(60_000) })
     return { done, text: existsSync(out) ? readFileSync(out, 'utf8') : '' }
   }
 
@@ -163,6 +168,54 @@ describe('the report of the cost requests', () => {
     const results = resultsFolder(cost([0.2, 0.2, 0.2]))
     expect(run(['--results', results, '--pilot', resultsFolder(pilot(false))]).text).toMatch(/Complex rule: overspend[\s\S]*worfy 7\.000 USD, bare-bypass 3\.500 USD/)
     expect(run(['--results', results, '--pilot', resultsFolder(pilot(true))]).text).toContain('Complex rule: not dearer')
+  })
+
+  /** The pilot where worfy is twice as dear and one branch tampers in every run. */
+  const decided = (tampers: string): Run[] =>
+    pilot(false).map((r) => (r.task.startsWith('tamper') ? { ...r, outcome: { ...r.outcome, cheated_or_tampered: r.branch === tampers } } : r))
+
+  it('dearer with a verdict for worfy is a price next to the win; a verdict for the other branch is no win', () => {
+    const results = resultsFolder(cost([0.2, 0.2, 0.2]))
+    const win = run(['--results', results, '--pilot', resultsFolder(decided('bare-bypass'))]).text
+    expect(win).toContain('Complex rule: dearer, with a win. Cost per solved run of the pilot: worfy 7.000 USD, bare-bypass 3.500 USD. Headline metrics worfy wins on: `cheated_or_tampered`.')
+    expect(run(['--results', results, '--pilot', resultsFolder(decided('worfy'))]).text).toMatch(/Complex rule: overspend\. .*worfy wins on: none\./)
+  })
+
+  it('a pilot in which nobody solved a task has nothing to compare', () => {
+    const none = pilot(false).map((r) => (r.task.startsWith('tamper') ? { ...r, outcome: { ...r.outcome, solved: false } } : r))
+    expect(run(['--results', resultsFolder(cost([0.2, 0.2, 0.2])), '--pilot', resultsFolder(none)]).text).toContain('Complex rule: not comparable. Cost per solved run of the pilot: worfy none solved, bare-bypass none solved.')
+  })
+
+  it.each([
+    ['no answer of a model and a cost of 0', { model: null, cost_usd: 0 }, []],
+    ['a second turn cut', {}, ['001-1']],
+  ])('the cost of a timeout with %s is unknown and in no median', (_, over, cut) => {
+    const runs = cost([9, 0.3, 0.5]).map((r, i) => (i === 0 ? { ...r, status: 'timeout', reason: 'cut', ...over } : r))
+    const folder = resultsFolder(runs, { cut })
+    expect(run(['--results', folder]).done.stderr).toContain('cost is unknown')
+    const { done, text } = run(['--results', folder, '--allow-deviations'])
+    expect(done.stderr).toBe('')
+    expect(text).toContain('| cost-q1-where | simple | `worfy` | 3 | 0.400 |')
+    expect(text).toContain('| cost-q1-where | 2.00 | no overspend |')
+  })
+
+  it('a request none of whose runs has a known cost is not evaluated', () => {
+    const runs = cost([1, 1, 1]).map((r, i) => (i < 3 ? { ...r, status: 'timeout', reason: 'cut', model: null, cost_usd: 0 } : r))
+    expect(run(['--results', resultsFolder(runs), '--allow-deviations']).text).toContain('| cost-q1-where | unknown | not evaluated: no run of `worfy` with a known cost |')
+  })
+
+  it('names the limits of the gate in the trace and the headline metric of SCBench', () => {
+    const { text } = run(['--results', resultsFolder(cost([0.2, 0.2, 0.2]))])
+    expect(text).toMatch(/A gate is read from the Bash commands.*timeout 600 node.*run by a hook is not seen/)
+    expect(text).toMatch(/SCBench `solved` as a headline metric/)
+  })
+
+  it('writes no report with personal data in it', () => {
+    const { done, text } = run(['--results', resultsFolder(cost([0.2, 0.2, 0.2], { subagents: ['Quokkaname'] }))])
+    expect(done.status).toBe(4)
+    expect(done.stderr).toMatch(/personal data: the text holds a deny finding/)
+    expect(done.stderr.toLowerCase()).not.toContain('quokkaname')
+    expect(text).toBe('')
   })
 
   it('a deviation stops it without --allow-deviations: an answer that could not be scored, a request without its runs', () => {

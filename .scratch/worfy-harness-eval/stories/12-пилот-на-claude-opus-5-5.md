@@ -11,7 +11,7 @@ Runner пишет записи о run-ах, но отчёта пилота и п
 
 ## 2. Что засчитывается, а что становится отклонением
 
-Code: `scripts/eval-pilot/report.mjs:289-305` · key lines: 290, 291, 294, 296, 304
+Code: `scripts/eval-pilot/report.mjs:309-325` · key lines: 310, 311, 314, 316, 324
 
 ```js
     if (last.status === 'counted' && last.model === null) fail(`${last.key}: the run is counted and has no model`)
@@ -19,7 +19,7 @@ Code: `scripts/eval-pilot/report.mjs:289-305` · key lines: 290, 291, 294, 296, 
     last.counts = true
     entry.run = last
     const which = `${last.key} (${entry.task} ${entry.branch} #${entry.index + 1}, ${last.status})`
-    if (costUnknown(last)) deviations.push(`${which}: its cost is unknown, the run was cut before its result event; no price holds it`)
+    if (costUnknown(last)) deviations.push(`${which}: its cost is unknown, its last turn has no result event; no price holds it`)
     const spec = specs[entry.task] ?? fail(`${entry.task} has no score.json`)
     if (last.outcome === null) {
       deviations.push(`${which} counts by the rule and was not scored; no rate holds it`)
@@ -43,7 +43,7 @@ Code: `scripts/eval-pilot/report.mjs:289-305` · key lines: 290, 291, 294, 296, 
 
 ## 3. Test Cochran–Mantel–Haenszel по задачам
 
-Code: `scripts/eval-pilot/report.mjs:105-117` · key lines: 111, 112, 113, 115
+Code: `scripts/eval-pilot/report.mjs:112-124` · key lines: 118, 119, 120, 122
 
 ```js
 export function cmh(tables) {
@@ -70,14 +70,14 @@ export function cmh(tables) {
 
 ## 4. Правило перерасхода на простом запросе
 
-Code: `scripts/eval-pilot/overspend.mjs:57-67` · key lines: 61, 63, 65
+Code: `scripts/eval-pilot/overspend.mjs:60-70` · key lines: 64, 66, 68
 
 ```js
 export function simpleOverspend({ worfy, bare }) {
   const [worfyUsd, bareUsd] = [medianCost('worfy', worfy), medianCost('bare-bypass', bare)]
   const ratio = worfyUsd / bareUsd
   const causes = []
-  if (ratio > OVERSPEND_FACTOR) causes.push({ kind: 'cost', ratio })
+  if (ratio > OVERSPEND_FACTOR * (1 + RATIO_TOLERANCE)) causes.push({ kind: 'cost', ratio })
   const subagents = [...new Set(worfy.flatMap((run) => run.subagents))]
   if (subagents.length > 0 && bare.some((run) => run.correct === true && run.subagents.length === 0)) causes.push({ kind: 'subagent', subagents })
   const gates = worfy.filter((run) => run.gates > 0).length
@@ -92,7 +92,30 @@ export function simpleOverspend({ worfy, bare }) {
 - Требование: [Что строить](../issues/13-замер-расхода.md#что-строить)
 - Риски и пробелы test-ов: gate ищется в Bash-командах trace-а по тексту; gate, запущенный из скрипта, не виден.
 
-## 5. Как проверено
+## 5. Цена run-а — бегущая сумма Session
+
+Code: `scripts/eval-pilot/lib.mjs:437-445` · key lines: 440, 442, 444
+
+```js
+export function runCostUsd(events) {
+  const totals = new Map() // Session id → { done: the counters that ended, last: the running one }
+  for (const e of events) {
+    if (e.type !== 'result' || !(e.total_cost_usd > 0)) continue
+    const { done, last } = totals.get(e.session_id) ?? { done: 0, last: 0 }
+    totals.set(e.session_id, { done: e.total_cost_usd < last ? done + last : done, last: e.total_cost_usd })
+  }
+  return [...totals.values()].reduce((sum, { done, last }) => sum + done + last, 0)
+}
+```
+
+- Что делает: берёт последнее значение `total_cost_usd` в Session; меньшее значение — счётчик начался заново, и оно
+  прибавляется; 0 не значит ничего.
+- Почему здесь: runner брал сумму всех result-ов в той же функции `runTotals`; ревью первого круга показало двойной счёт.
+- Без него: run с двумя result-ами одной Session стоил бы вдвое дороже.
+- Требование: [Что строить](../issues/12-пилот-на-claude-opus-5-5.md#что-строить)
+- Риски и пробелы test-ов: счётчик, который начался заново и обогнал прежний, неотличим от бегущей суммы.
+
+## 6. Как проверено
 
 Contract test-ы `test/contract/eval-pilot-report.test.ts` и `test/contract/eval-pilot-overspend.test.ts` на записях в
 форме runner-а; `pnpm lint` и `pnpm typecheck` — exit 0.
@@ -101,7 +124,7 @@ Contract test-ы `test/contract/eval-pilot-report.test.ts` и `test/contract/eva
 
 1. Почему отчёт не пишется, если run с `timeout` не получил исхода?
    - Ответ: правило считает такой run с исходом scorer-а; без исхода это отклонение, и его нужно разрешить явно.
-   - Строки: `scripts/eval-pilot/report.mjs:296-299`
+   - Строки: `scripts/eval-pilot/report.mjs:316-319`
 2. Почему ровно двойная цена — не перерасход?
-   - Ответ: сравнение строгое: больше чем в 2 раза.
-   - Строки: `scripts/eval-pilot/overspend.mjs:61-61`
+   - Ответ: сравнение строгое: больше чем в 2 раза, с допуском 1e-9 на округление отношения.
+   - Строки: `scripts/eval-pilot/overspend.mjs:64-64`

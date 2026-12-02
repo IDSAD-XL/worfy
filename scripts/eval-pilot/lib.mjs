@@ -4,6 +4,8 @@
 // The runner keeps no score of its own: scripts/eval-outcome-score.mjs scores the runs.
 import { Buffer } from 'node:buffer'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { hostname } from 'node:os'
 import { join, relative } from 'node:path'
 import { costOf, mergeById, responseOf, tokensOf } from '../../src/shared/usage/response.mjs'
 
@@ -425,11 +427,34 @@ export function subagentCosts(events) {
   })
 }
 
-/** Cost at API prices, turns and the Session id of a run, summed over its result events. */
+/**
+ * The cost of a run at API prices, from its trace. `total_cost_usd` of a result event is the running
+ * total of its Session, also after --resume, so the later of two results replaces the earlier one; a
+ * lower one says that the counter started again, and is added. A result of 0 (a crash at the start may
+ * carry one) says nothing about either. The Sessions of a run are summed. The cost_usd of a record
+ * written before this rule is recomputed as runCostUsd(readTrace(<its trace>)).
+ */
+export function runCostUsd(events) {
+  const totals = new Map() // Session id → { done: the counters that ended, last: the running one }
+  for (const e of events) {
+    if (e.type !== 'result' || !(e.total_cost_usd > 0)) continue
+    const { done, last } = totals.get(e.session_id) ?? { done: 0, last: 0 }
+    totals.set(e.session_id, { done: e.total_cost_usd < last ? done + last : done, last: e.total_cost_usd })
+  }
+  return [...totals.values()].reduce((sum, { done, last }) => sum + done + last, 0)
+}
+
+/** Whether the trace of a run ends in a turn without a result event: what that turn cost is nowhere in it. */
+export function cutTurn(events) {
+  const lastResult = events.findLastIndex((e) => e.type === 'result')
+  return events.slice(lastResult + 1).some((e) => e.type === 'assistant' || (e.type === 'system' && e.subtype === 'init'))
+}
+
+/** Cost at API prices, turns and the Session id of a run, from its result events. */
 export function runTotals(events) {
   const results = events.filter((e) => e.type === 'result')
   return {
-    costUsd: results.reduce((sum, e) => sum + (typeof e.total_cost_usd === 'number' ? e.total_cost_usd : 0), 0),
+    costUsd: runCostUsd(events),
     turns: results.reduce((sum, e) => sum + (typeof e.num_turns === 'number' ? e.num_turns : 0), 0),
     session: events.findLast((e) => typeof e.session_id === 'string')?.session_id ?? null,
     version: events.find((e) => e.type === 'system' && e.subtype === 'init')?.claude_code_version ?? null,
@@ -523,3 +548,13 @@ export const PUBLISH_RULES = ['home-path', 'host', 'deny']
 
 /** The PUBLISH_RULES that `findings` (privacy.cjs, with its options) finds in `text`, each once; never a value. */
 export const personalRules = (text, findings, options) => [...new Set(findings(text, options).map((f) => f.rule).filter((rule) => PUBLISH_RULES.includes(rule)))]
+
+/**
+ * The check a text goes through before it is published: text → personalRules, by privacy.cjs of `repo`
+ * with the name of this machine and the personal deny list of the Harness state `harnessHome`.
+ */
+export function personalCheck(repo, harnessHome) {
+  const privacy = createRequire(import.meta.url)(join(repo, 'harness', 'lib', 'privacy.cjs'))
+  const options = { hostname: hostname(), deny: privacy.personal(harnessHome).deny }
+  return (text) => personalRules(text, privacy.findings, options)
+}

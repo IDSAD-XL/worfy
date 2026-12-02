@@ -62,8 +62,7 @@
 // signal number — stopped by a signal (the run in hand is removed and runs again on --resume).
 import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { constants, hostname } from 'node:os'
+import { constants } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
@@ -90,7 +89,7 @@ import {
   makePlan,
   masked,
   onlyModel,
-  personalRules,
+  personalCheck,
   publishedContent,
   publishedFiles,
   runCalls,
@@ -656,10 +655,9 @@ if (options.publish && finished) {
   // Every file as it would be published (publishedFiles, publishedContent) goes through the privacy
   // rules of the Harness first — a home folder path, a machine name, a word of the personal deny list
   // the hooks use — and one find publishes nothing.
-  const privacy = createRequire(import.meta.url)(join(REPO, 'harness', 'lib', 'privacy.cjs'))
-  const personalOptions = { hostname: hostname(), deny: privacy.personal(harnessState()).deny }
+  const personalIn = personalCheck(REPO, harnessState())
   const files = publishedFiles(resultsDir)
-  const personal = files.flatMap((rel) => personalRules(publishedContent(resultsDir, rel, REPO).toString('utf8'), privacy.findings, personalOptions).map((rule) => ({ rel, rule })))
+  const personal = files.flatMap((rel) => personalIn(publishedContent(resultsDir, rel, REPO).toString('utf8')).map((rule) => ({ rel, rule })))
   for (const { rel, rule } of personal) process.stderr.write(`eval:pilot: personal data: ${join(resultsDir, rel)} holds a ${rule} finding\n`)
   if (personal.length > 0) stop(EXIT.secret, `${personal.length} personal finding(s) in ${resultsDir}: nothing is published`)
   for (const rel of files) {
