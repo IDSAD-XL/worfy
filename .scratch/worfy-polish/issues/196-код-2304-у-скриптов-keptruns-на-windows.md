@@ -1,7 +1,8 @@
 # 196 — harness-evals-outcome: bash-скрипт подготовки на Windows кончается кодом 2304 без вывода
 
 Type: task
-Status: claimed 2026-12-02T14:22Z
+Status: done 2026-12-02T15:00Z
+PR: #2519
 Branch: worfy-polish/196
 Blocked by: None — can start immediately
 Review depth: medium
@@ -35,10 +36,14 @@ Suite «the tests-intact check» в `test/contract/harness-evals-outcome.test.ts
 
 - [ ] Причина названа в «Итоге» с доказательством, или добавлен вывод, который её назовёт, и это сказано прямо
   - evidence: test-run pass · `pnpm test test/contract/harness-evals-outcome.test.ts` exit 0 · mac - · bca0cc1b5ea244f227c1eb0604b5724c6ad96e6b
+  - evidence: review pass · PR #2519 · - - · c19019c89fc1596052674946fceca55cbce4325e
 - [ ] Исправление закреплено test-ом, который красный без него (если причина найдена)
+  - evidence: review pass · PR #2519 · - - · c19019c89fc1596052674946fceca55cbce4325e
 - [ ] Ни один timeout не поднят, повторов нет, все 19 test-ов suite идут на Windows
   - evidence: gate pass · `gate fast` exit 0 · mac - · bca0cc1b5ea244f227c1eb0604b5724c6ad96e6b
+  - evidence: review pass · PR #2519 · - - · c19019c89fc1596052674946fceca55cbce4325e
 - [ ] `ci-ok` зелёный на PR
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46905194048/job/143553560473 · ci - · c19019c89fc1596052674946fceca55cbce4325e
 
 ## Итог
 
