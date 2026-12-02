@@ -92,17 +92,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
 ## Готово, когда
 
 - [ ] Unit test scheduler-а: 10 событий одного ключа за 1 s — одна отправка; ответ без изменений — ни одной.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts` exit 0 · mac - · 35287f0ab
 - [ ] Unit test: страховочный тик находит изменение, событие которого пропущено, не чаще раза в 30 s на ключ.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/push-scheduler.test.ts test/contract/push-channels.test.ts` exit 0 · mac - · 35287f0ab
 - [ ] В renderer нет опроса по таймеру на каждую Session для `claudeHome.subagents`, `bindings.signals`,
       `claudeHome.live` и `checks.get`; unit test-ы подписчиков.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-trees.test.tsx test/unit/binding-signals-push.test.tsx test/unit/claude-home-titles.test.tsx test/unit/checks-badges.test.tsx test/unit/pushed-channel.test.tsx` exit 0 · mac - · 35287f0ab
 - [ ] Unit test: список агентов Product Session держит одно чтение в полёте на агента и не читает окно, если файл не
       вырос; закрытый список отменяет чтение.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/agent-tails.test.tsx test/unit/product-session-panel.test.tsx test/unit/tail.test.ts test/contract/claude-home-subagents.test.ts` exit 0 · mac - · 35287f0ab
 - [ ] Изменение файла агента видно в renderer не позже чем через 1 s; test на test-часах.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · 4180770f97883afe667468da85cb25a2bc490416
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-channels.test.ts test/contract/claude-home-window-root.test.tsx` exit 0 · mac - · 35287f0ab
 - [ ] Общий сценарий budget test-а на heavy-user fixture: p99 ≤ 50 ms, ни одного блока > 200 ms; e2e кадров — кадр
       ≤ 16 ms (пороги CI — по «Итог» Ticket-ов 01 и 02); числа до и после — в «Итог».
 - [ ] (вручную) Сделай: в Stable worfy открой большой Project, запусти Session с тремя Subagent-ами и смотри на Canvas
@@ -154,3 +154,6 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения �
   exit 0 (`[gate] green (fast)`: lint, typecheck, test; load 27–33). 11 mutant-ов новых правил — все красные. Полный запуск
   затронутых test-ов до gate нашёл ещё одно: ожидание `push-channels.test.ts` зависело от нагрузки (30 ms реального времени) —
   теперь оно ждёт сами чтения.
+- **После rebase на 6f693a9a1** (#2513 трогает `transcript-index/index.ts`; конфликт — комментарий и строка import-а), 35287f0ab:
+  117 файлов test-ов затронутых модулей — exit 0 (3332 passed, 9 skipped), `pnpm typecheck` — exit 0, `pnpm lint` — exit 0; gate
+  fast после rebase не повторялся.
