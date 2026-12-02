@@ -13,10 +13,11 @@ import { ClientHolders, ClientRegistry, type Client } from '../../src/main/clien
 import { defineHandler, emit, type HandlerModule } from '../../src/main/ipc/index'
 import { LinkConnection } from '../../src/main/link/connection'
 import { KEPT_EVENTS_BYTES } from '../../src/main/link/event-stream'
-import { helloMessage, type Frame } from '../../src/main/link/messages'
+import { frameSchema, helloMessage, type Frame } from '../../src/main/link/messages'
 import { RemoteCalls, type RemoteEvent } from '../../src/main/link/remote-calls'
 import { stopLink, wireAppLink, type AppLink } from '../../src/main/link/service'
-import { eventChannel, invokeChannel } from '../../src/shared/ipc/channels'
+import { eventChannel, invokeChannel, IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
+import { terminalInput } from '../../src/shared/ipc/terminal'
 import { ms } from '../time-scale'
 import { LinkBench, type BenchMachine, type BenchOptions } from './link-bench'
 
@@ -42,6 +43,8 @@ let holders: ClientHolders
 let clients: ClientRegistry
 /** Every run of a slow handler of B; `answer` ends it. */
 let slow: { channel: string; answer: () => void }[]
+/** What was typed into B's Terminal. */
+let typed: string[]
 
 const testModule: HandlerModule = [
   defineHandler(dropWatch, (_input, { event }) => {
@@ -49,6 +52,7 @@ const testModule: HandlerModule = [
     if (holders.hold(client)) watching.set(String(client.id), client)
     return { client: String(client.id) }
   }),
+  defineHandler(terminalInput, ({ data }) => void typed.push(data)),
   ...[dropSlowRead, dropSlowWrite].map((channel) =>
     defineHandler(channel, () => {
       const run = slow.length + 1
@@ -62,6 +66,7 @@ const links: AppLink[] = []
 
 afterEach(async () => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   for (const link of links.splice(0)) await stopLink(link)
   expect(bench?.leakedSecrets() ?? []).toEqual([])
   await bench?.close()
@@ -77,10 +82,11 @@ interface Pair {
 }
 
 /** A and B linked; B shares its Projects with A in full; A follows B's events. Not connected yet. */
-async function pairOf(options: Pick<BenchOptions, 'continueWithinMs' | 'pingIntervalMs'> = {}): Promise<Pair> {
+async function pairOf({ callsWithinMs, ...options }: Pick<BenchOptions, 'continueWithinMs' | 'pingIntervalMs'> & { callsWithinMs?: number } = {}): Promise<Pair> {
   watching = new Map()
   holders = new ClientHolders((id) => watching.delete(String(id)))
   slow = []
+  typed = []
   // Only B shares its Projects: A's side of a connection makes no client.
   clients = new ClientRegistry(() => [])
   bench = new LinkBench({
@@ -93,7 +99,8 @@ async function pairOf(options: Pick<BenchOptions, 'continueWithinMs' | 'pingInte
   await bench.link(a, b)
   const aId = a.service.machine.id
   b.service.settings.set({ projectsAccess: true, machines: { [aId]: 'all' } })
-  const calls = new RemoteCalls(a.service, options.continueWithinMs === undefined ? {} : { continueWithinMs: options.continueWithinMs })
+  const within = callsWithinMs ?? options.continueWithinMs
+  const calls = new RemoteCalls(a.service, within === undefined ? {} : { continueWithinMs: within })
   new RemoteCalls(b.service)
   const heard: RemoteEvent[] = []
   calls.on('event', (event) => heard.push(event))
@@ -131,8 +138,20 @@ const ticks = ({ heard }: Pair): number[] => heard.map((event) => (event.payload
 /** Cuts A's end of the connection the calls use, and waits until B knows. */
 async function cut(pair: Pair): Promise<void> {
   pair.a.service.connectionTo(pair.bId)?.terminate()
-  await until(() => !pair.b.service.isConnected(pair.aId) && !pair.a.service.isConnected(pair.bId))
+  await gone(pair)
 }
+const gone = (pair: Pair): Promise<void> => until(() => !pair.b.service.isConnected(pair.aId) && !pair.a.service.isConnected(pair.bId))
+
+/** A gives up the connection the calls use, and no packet of that reaches B. */
+function giveUp(pair: Pair): void {
+  ;(pair.a.service.connectionTo(pair.bId) as unknown as { finish(code: number): void }).finish(1006)
+}
+
+const type = ({ calls, bId }: Pair, data: string, options: { gone?: () => boolean } = {}) =>
+  calls.call(bId, terminalInput.name, { projectId: 'p', nodeId: 't', data }, options)
+
+/** Whether `answer` comes without waiting for anything: a frame, a timer, a connection. */
+const atOnce = (answer: Promise<unknown>): Promise<boolean> => Promise.race([answer.then(() => true), new Promise<boolean>((resolve) => setImmediate(() => resolve(false)))])
 
 describe('a drop shorter than continueWithinMs', () => {
   it('over the link as the app runs it, with both sides dialling again: the epoch stays, B keeps the client, and the events of the gap come once, in order', async () => {
@@ -218,13 +237,12 @@ describe('a drop shorter than continueWithinMs', () => {
     expect([...watching.keys()]).toEqual([client])
   })
 
-  it('B that has not noticed the drop yet hands its client over and cuts the old connection', async () => {
+  it('B that has not noticed the drop yet hands its client over and closes the old connection', async () => {
     const pair = await pairOf()
     const client = await connected(pair)
     const { epoch } = infoOf(pair)
     const ofB = pair.b.service.connectionTo(pair.aId)
-    // A gives its connection up, and no packet of that reaches B.
-    ;(pair.a.service.connectionTo(pair.bId) as unknown as { finish(code: number): void }).finish(1006)
+    giveUp(pair)
     expect(ofB?.isOpen).toBe(true)
     tick(1)
     await pair.a.service.connect(pair.bId)
@@ -238,6 +256,66 @@ describe('a drop shorter than continueWithinMs', () => {
     await cut(pair)
     await pair.a.service.connect(pair.bId)
     expect(await watch(pair)).toBe(client)
+  })
+})
+
+describe('the client that went on', () => {
+  it.each(['cut', 'given up'])('outlives the time a drop may take, with its subscriptions; the connection was %s', async (how) => {
+    const withinMs = ms(1_500)
+    const pair = await pairOf({ continueWithinMs: withinMs })
+    const client = await connected(pair)
+    const { epoch } = infoOf(pair)
+    const ofB = pair.b.service.connectionTo(pair.aId)!
+    const close = vi.spyOn(ofB, 'close')
+    const terminate = vi.spyOn(ofB, 'terminate')
+    if (how === 'cut') await cut(pair)
+    else giveUp(pair)
+    await pair.a.service.connect(pair.bId)
+    expect(await watch(pair)).toBe(client)
+    // Closed with a handshake: a close frame of A that is on its way, with its code, still counts.
+    if (how === 'given up') expect(close).toHaveBeenCalledWith(1000, expect.any(String))
+    expect(terminate).not.toHaveBeenCalled()
+    await until(() => !ofB.isOpen)
+    await pause(withinMs + 200)
+    tick(1)
+    await until(() => pair.heard.length === 1)
+    expect([...watching.keys()]).toEqual([client])
+    expect(infoOf(pair).epoch).toBe(epoch)
+  })
+
+  it('has the whole time again in a second drop', async () => {
+    const withinMs = ms(1_500)
+    const pair = await pairOf({ continueWithinMs: withinMs })
+    const client = await connected(pair)
+    await cut(pair)
+    const first = performance.now()
+    await pair.a.service.connect(pair.bId)
+    expect(await watch(pair)).toBe(client)
+    await pause(withinMs / 2)
+    await cut(pair)
+    // Past the time of the first drop, within that of the second.
+    await pause(first + withinMs + 50 - performance.now())
+    await pair.a.service.connect(pair.bId)
+    expect(await watch(pair)).toBe(client)
+  })
+
+  it('gets what is pushed to it before, in and after the drop, in order, and the sender hears each is out once', async () => {
+    const pair = await pairOf()
+    const id = await connected(pair)
+    const client = watching.get(id)
+    if (client?.deliver === undefined) throw new Error('B has no client that delivers')
+    const outs: number[] = []
+    const push = (n: number): boolean => client.deliver!(`${IPC_CHANNEL_PREFIX}${dropTicked.name}`, { n }, () => outs.push(n))
+    expect(push(1)).toBe(true)
+    await until(() => pair.heard.length === 1)
+    await cut(pair)
+    expect(push(2)).toBe(true)
+    await pair.a.service.connect(pair.bId)
+    await until(() => pair.heard.length === 2)
+    expect(push(3)).toBe(true)
+    await until(() => pair.heard.length === 3 && outs.length === 3)
+    expect(ticks(pair)).toEqual([1, 2, 3])
+    expect(outs).toEqual([1, 2, 3])
   })
 })
 
@@ -276,31 +354,183 @@ describe('calls around a short drop', () => {
     expect(await answer).toBe(client)
   })
 
-  it('a read the drop left without an answer is asked again; a write is not, it answers "unreachable"', async () => {
+  it('a read the drop left without an answer is asked again, and the epoch stays', async () => {
+    const pair = await pairOf()
+    await connected(pair)
+    const { epoch } = infoOf(pair)
+    const read = pair.calls.call(pair.bId, 'drop.slowRead', undefined)
+    await until(() => slow.length === 1)
+    await cut(pair)
+    await pair.a.service.connect(pair.bId)
+    await until(() => slow.length === 2)
+    for (const run of slow) run.answer()
+    expect(await read).toEqual({ ok: true, value: { run: 2 } })
+    expect(infoOf(pair).epoch).toBe(epoch)
+  })
+
+  it('it is asked again once, not after every drop', async () => {
+    const pair = await pairOf()
+    await connected(pair)
+    const read = pair.calls.call(pair.bId, 'drop.slowRead', undefined)
+    await until(() => slow.length === 1)
+    await cut(pair)
+    await pair.a.service.connect(pair.bId)
+    await until(() => slow.length === 2)
+    await cut(pair)
+    expect(await atOnce(read)).toBe(true)
+    expect(await read).toEqual({ ok: false, error: 'drop.slowRead: beta is unreachable' })
+    await pair.a.service.connect(pair.bId)
+    expect(slow).toHaveLength(2)
+  })
+
+  it('it is asked again also when B went on before the old connection closed: "Change address…"', async () => {
+    const pair = await pairOf()
+    const client = await connected(pair)
+    const { epoch } = infoOf(pair)
+    const before = pair.a.service.connectionTo(pair.bId)
+    const read = pair.calls.call(pair.bId, 'drop.slowRead', undefined)
+    await until(() => slow.length === 1)
+    // The old connection closes only after B went on over the new one.
+    const opened = new Promise<void>((resolve) => pair.calls.on('changed', () => void (pair.a.service.connectionTo(pair.bId) !== before && resolve())))
+    const close = vi.spyOn(before!, 'close').mockImplementation(() => {
+      // As a close whose handshake is on its way: not open any more, and the calls have no answer yet.
+      Object.defineProperty(before, 'isOpen', { value: false })
+    })
+    await pair.a.service.setAddress(pair.bId, { host: '127.0.0.1', port: bench.portOf(pair.b) })
+    expect(close).toHaveBeenCalled()
+    await opened
+    expect(await watch(pair)).toBe(client)
+    before!.terminate()
+    await until(() => slow.length === 2)
+    for (const run of slow) run.answer()
+    expect(await read).toEqual({ ok: true, value: { run: 2 } })
+    expect(infoOf(pair).epoch).toBe(epoch)
+  })
+
+  it('a call made while the Machine stays away waits, answers "unreachable" once the time is over, and the next one answers so at once', async () => {
+    const away = await pairOf()
+    await connected(away)
+    await cut(away)
+    expect(await atOnce(watch(away).catch(() => undefined))).toBe(false)
+    await bench.close()
+
+    const pair = await pairOf({ continueWithinMs: 50 })
+    await connected(pair)
+    await cut(pair)
+    expect(await pair.calls.call(pair.bId, 'drop.watch', undefined)).toEqual({ ok: false, error: 'drop.watch: beta is unreachable' })
+    const next = pair.calls.call(pair.bId, 'drop.watch', undefined)
+    expect(await atOnce(next)).toBe(true)
+    expect(await next).toEqual({ ok: false, error: 'drop.watch: beta is unreachable' })
+  })
+
+  it('the time runs out although the clock of the Machine was set back in the drop, and main stays free', async () => {
+    const pair = await pairOf({ callsWithinMs: 100 })
+    await connected(pair)
+    const { epoch } = infoOf(pair)
+    await cut(pair)
+    const real = Date.now.bind(Date)
+    vi.spyOn(Date, 'now').mockImplementation(() => real() - 3_600_000)
+    expect(await pair.calls.call(pair.bId, 'drop.watch', undefined)).toEqual({ ok: false, error: 'drop.watch: beta is unreachable' })
+    await pair.a.service.connect(pair.bId)
+    await until(() => infoOf(pair).epoch !== epoch)
+  })
+
+  it('a waiting call ends when the Machine is unlinked', async () => {
+    const pair = await pairOf()
+    await connected(pair)
+    await cut(pair)
+    const answer = pair.calls.call(pair.bId, 'drop.watch', undefined)
+    expect(await atOnce(answer)).toBe(false)
+    pair.a.service.revoke(pair.bId)
+    expect(await atOnce(answer)).toBe(true)
+    expect(await answer).toEqual({ ok: false, error: 'drop.watch: beta is unreachable' })
+  })
+})
+
+describe('writes around a short drop', () => {
+  it('first made while the Machine is away: they wait and run in their order, and the epoch stays', async () => {
+    const pair = await pairOf()
+    await connected(pair)
+    const { epoch } = infoOf(pair)
+    await cut(pair)
+    const answers = [type(pair, 'l'), type(pair, 's'), type(pair, '\r')]
+    expect(await atOnce(Promise.race(answers))).toBe(false)
+    await pair.a.service.connect(pair.bId)
+    expect(await Promise.all(answers)).toMatchObject([{ ok: true }, { ok: true }, { ok: true }])
+    expect(typed).toEqual(['l', 's', '\r'])
+    expect(infoOf(pair).epoch).toBe(epoch)
+  })
+
+  it('one of a window that has gone meanwhile does not run', async () => {
+    const pair = await pairOf()
+    await connected(pair)
+    await cut(pair)
+    let closed = false
+    const answers = [type(pair, 'a', { gone: () => closed }), type(pair, 'b')]
+    closed = true
+    await pair.a.service.connect(pair.bId)
+    expect(await Promise.all(answers)).toMatchObject([{ ok: false, error: 'terminal.input: the window is gone' }, { ok: true }])
+    expect(typed).toEqual(['b'])
+  })
+
+  it('a Terminal: a key the drop left without an answer starts a new epoch, and what is typed in the drop does not run', async () => {
+    const pair = await pairOf()
+    await connected(pair)
+    const { epoch } = infoOf(pair)
+    expect(await type(pair, 'rm -rf build')).toMatchObject({ ok: true })
+    const lost = type(pair, '/cache')
+    await cut(pair)
+    const unreachable = { ok: false, error: 'terminal.input: beta is unreachable' }
+    expect(await lost).toEqual(unreachable)
+    const enter = type(pair, '\r')
+    expect(await atOnce(enter)).toBe(true)
+    expect(await enter).toEqual(unreachable)
+    await pair.a.service.connect(pair.bId)
+    await until(() => infoOf(pair).epoch !== epoch)
+    expect(await watch(pair)).not.toBe(undefined)
+    expect(typed[0]).toBe('rm -rf build')
+    expect(typed).not.toContain('\r')
+  })
+
+  it('a read left without an answer in such a drop answers "unreachable" too', async () => {
     const pair = await pairOf()
     await connected(pair)
     const read = pair.calls.call(pair.bId, 'drop.slowRead', undefined)
     const write = pair.calls.call(pair.bId, 'drop.slowWrite', undefined)
     await until(() => slow.length === 2)
     await cut(pair)
-    expect(await write).toEqual({ ok: false, error: 'drop.slowWrite: beta is unreachable' })
-    await pair.a.service.connect(pair.bId)
-    await until(() => slow.length === 3)
-    for (const run of slow) run.answer()
-    expect(await read).toEqual({ ok: true, value: { run: 3 } })
-    expect(slow.map((run) => run.channel)).toEqual(['drop.slowRead', 'drop.slowWrite', 'drop.slowRead'])
+    expect(await Promise.all([read, write])).toEqual([
+      { ok: false, error: 'drop.slowRead: beta is unreachable' },
+      { ok: false, error: 'drop.slowWrite: beta is unreachable' },
+    ])
   })
 
-  it('a call made while the Machine stays away answers "unreachable" once the time is over', async () => {
-    const pair = await pairOf({ continueWithinMs: 1_000 })
+  it('a write that was answered late, after its time, counts as one without an answer', async () => {
+    const pair = await pairOf()
     await connected(pair)
+    const { epoch } = infoOf(pair)
+    const connection = pair.a.service.connectionTo(pair.bId)!
+    const call = connection.call.bind(connection)
+    vi.spyOn(connection, 'call').mockImplementation((channel, input) => call(channel, input, 20))
+    expect(await pair.calls.call(pair.bId, 'drop.slowWrite', undefined)).toEqual({ ok: false, error: 'drop.slowWrite: beta did not answer in time' })
     await cut(pair)
-    const started = performance.now()
-    expect(await pair.calls.call(pair.bId, 'drop.watch', undefined)).toEqual({ ok: false, error: 'drop.watch: beta is unreachable' })
-    expect(performance.now() - started).toBeGreaterThan(200)
-    const later = performance.now()
-    expect(await pair.calls.call(pair.bId, 'drop.watch', undefined)).toEqual({ ok: false, error: 'drop.watch: beta is unreachable' })
-    expect(performance.now() - later).toBeLessThan(500)
+    await pair.a.service.connect(pair.bId)
+    await until(() => infoOf(pair).epoch !== epoch)
+  })
+
+  it('a write that was answered leaves nothing behind: a drop after it keeps the epoch', async () => {
+    const pair = await pairOf()
+    const client = await connected(pair)
+    const { epoch } = infoOf(pair)
+    expect(await type(pair, 'x')).toMatchObject({ ok: true })
+    const write = pair.calls.call(pair.bId, 'drop.slowWrite', undefined)
+    await until(() => slow.length === 1)
+    slow[0]?.answer()
+    expect(await write).toMatchObject({ ok: true })
+    await cut(pair)
+    await pair.a.service.connect(pair.bId)
+    expect(await watch(pair)).toBe(client)
+    expect(infoOf(pair).epoch).toBe(epoch)
   })
 })
 
@@ -311,7 +541,8 @@ describe('what starts a new epoch, as before', () => {
     const { epoch } = infoOf(pair)
     await cut(pair)
     await until(() => watching.size === 0)
-    await pause(50)
+    // A's own time is over as well.
+    expect(await pair.calls.call(pair.bId, 'drop.watch', undefined)).toMatchObject({ ok: false })
     await pair.a.service.connect(pair.bId)
     await until(() => infoOf(pair).epoch !== epoch)
     expect(infoOf(pair).online).toBe(true)
@@ -319,14 +550,39 @@ describe('what starts a new epoch, as before', () => {
   })
 
   it('a drop too long for A alone: A does not ask B to go on', async () => {
-    const pair = await pairOf({ continueWithinMs: 5_000 })
-    ;(pair.calls as unknown as { continueWithinMs: number }).continueWithinMs = 50
-    await connected(pair)
+    const pair = await pairOf({ callsWithinMs: 50 })
+    const client = await connected(pair)
     const { epoch } = infoOf(pair)
     await cut(pair)
-    await pause(100)
+    // Answers once the time is over.
+    expect(await pair.calls.call(pair.bId, 'drop.watch', undefined)).toMatchObject({ ok: false })
+    expect([...watching.keys()]).toEqual([client])
     await pair.a.service.connect(pair.bId)
     await until(() => infoOf(pair).epoch !== epoch)
+  })
+
+  it.each(['asked and answered no', 'not asked'])('what came over a connection while another carried the calls does not come again later; B was %s', async (how) => {
+    const pair = await pairOf()
+    await connected(pair)
+    await pair.b.service.connect(pair.aId)
+    expect(clients.list()).toHaveLength(2)
+    const { epoch } = infoOf(pair)
+    for (const n of [1, 2]) clients.broadcast((client) => emit(client, dropTicked, { n }))
+    await until(() => pair.heard.length === 2)
+    const first = pair.a.service.connectionTo(pair.bId)
+    if (how === 'not asked') void pair.calls.call(pair.bId, 'drop.slowWrite', undefined)
+    // More than B keeps, to the client of the first connection alone, and none of it reaches A.
+    else for (let n = 0; n < 5; n += 1) tick(90 + n, 'x'.repeat(KEPT_EVENTS_BYTES / 4))
+    first?.terminate()
+    await until(() => infoOf(pair).epoch !== epoch)
+    const fresh = infoOf(pair).epoch
+    await watch(pair)
+    await cut(pair)
+    await pair.a.service.connect(pair.bId)
+    clients.broadcast((client) => emit(client, dropTicked, { n: 3 }))
+    await until(() => ticks(pair).includes(3))
+    expect(ticks(pair)).toEqual([1, 2, 3])
+    expect(infoOf(pair).epoch).toBe(fresh)
   })
 
   it('B that started again in between', async () => {
@@ -380,7 +636,7 @@ describe('what starts a new epoch, as before', () => {
     expect([...watching.keys()]).not.toContain(client)
   })
 
-  it('another Machine cannot go on with the client of A', async () => {
+  it.each(['away', 'connected'])('another Machine that knows the stream cannot go on with the client of A, which is %s', async (where) => {
     const pair = await pairOf()
     const client = await connected(pair)
     const c = await bench.machine('gamma')
@@ -389,12 +645,30 @@ describe('what starts a new epoch, as before', () => {
     const ofA = pair.a.service.connectionTo(pair.bId)
     const stream = ofA === undefined ? undefined : pair.a.service.streamOf(ofA)
     if (stream === undefined) throw new Error('B named no stream')
-    await cut(pair)
+    if (where === 'away') await cut(pair)
     await c.service.connect(pair.bId)
     const connection = c.service.connectionTo(pair.bId)
     if (connection === undefined) throw new Error('gamma is not connected')
     expect(await c.service.continueOver(connection, stream, 0)).toBe(false)
     expect([...watching.keys()]).toEqual([client])
+    if (where === 'connected') {
+      tick(1)
+      await until(() => pair.heard.length === 1)
+      expect(pair.a.service.connectionTo(pair.bId)).toBe(ofA)
+    }
+  })
+
+  it('an input of link.continue that is none: no, and nothing happens to the client', async () => {
+    const pair = await pairOf()
+    const client = await connected(pair)
+    const connection = pair.a.service.connectionTo(pair.bId)!
+    const stream = pair.a.service.streamOf(connection)
+    for (const input of [undefined, null, 'x', {}, { stream }, { received: 0 }, { stream: '', received: 0 }, { stream: 7, received: 0 }, { stream: 'x'.repeat(101), received: 0 }, { stream, received: -1 }, { stream, received: 0.5 }, { stream, received: '0' }, { stream, received: 999 }, { stream, received: 0 }, { stream: 'none', received: 0 }]) {
+      expect([input, await connection.call('link.continue', input)]).toEqual([input, { ok: true, value: false }])
+    }
+    expect([...watching.keys()]).toEqual([client])
+    tick(1)
+    await until(() => pair.heard.length === 1)
   })
 })
 
@@ -432,24 +706,15 @@ describe('a Machine that is let go of', () => {
 })
 
 describe('an older build on the other side', () => {
-  /** Makes `machine` say `hello` as a build before this ticket does: without `stream`. */
+  /** `machine` says `hello` as a build before this ticket does: without `stream`. */
   function older(machine: BenchMachine): void {
-    const service = machine.service as unknown as { sendHello(connection: LinkConnection): void }
-    const send = service.sendHello.bind(machine.service)
-    service.sendHello = (connection) => {
-      const own = connection.send.bind(connection)
-      connection.send = (frame: Frame) => {
-        if (frame.t !== 'msg' || frame.name !== helloMessage.name) return own(frame)
-        const payload = { ...(frame.payload as Record<string, unknown>) }
-        delete payload.stream
-        own({ ...frame, payload })
-      }
-      try {
-        send(connection)
-      } finally {
-        connection.send = own
-      }
-    }
+    const send = LinkConnection.prototype.send
+    vi.spyOn(LinkConnection.prototype, 'send').mockImplementation(function (this: LinkConnection, frame: Frame) {
+      const payload = frame.t === 'msg' && frame.name === helloMessage.name ? { ...(frame.payload as Record<string, unknown>) } : undefined
+      if (frame.t !== 'msg' || payload?.id !== machine.service.machine.id) return send.call(this, frame)
+      delete payload.stream
+      send.call(this, { ...frame, payload })
+    })
   }
 
   it('B is older: a new epoch at once, and a call made in the gap does not wait', async () => {
@@ -458,9 +723,9 @@ describe('an older build on the other side', () => {
     await connected(pair)
     const { epoch } = infoOf(pair)
     await cut(pair)
-    const started = performance.now()
-    expect(await pair.calls.call(pair.bId, 'drop.watch', undefined)).toEqual({ ok: false, error: 'drop.watch: beta is unreachable' })
-    expect(performance.now() - started).toBeLessThan(5_000)
+    const answer = pair.calls.call(pair.bId, 'drop.watch', undefined)
+    expect(await atOnce(answer)).toBe(true)
+    expect(await answer).toEqual({ ok: false, error: 'drop.watch: beta is unreachable' })
     await pair.a.service.connect(pair.bId)
     await until(() => infoOf(pair).epoch !== epoch)
   })
@@ -480,8 +745,17 @@ describe('an older build on the other side', () => {
     const oldHello = z.object({ id: z.uuid(), name: z.string(), protocol: z.number(), build: z.string(), port: z.number().nullable(), accepts: z.array(z.string()).optional() })
     const hello = { id: randomUUID(), name: 'beta', protocol: 3, build: '0.4.0+x', port: 4000 }
     expect(oldHello.parse({ ...hello, stream: 'stream' })).toEqual(hello)
-    // And a `hello` whose stream this build cannot read still counts.
-    expect(helloMessage.schema.parse({ ...hello, stream: 7 })).toEqual({ ...hello, platform: undefined, stream: undefined })
+  })
+
+  it('a stream in `hello` this build cannot read is dropped and the rest counts; an event with a bad stream or number is no frame', () => {
+    const hello = { id: randomUUID(), name: 'beta', protocol: 3, build: '0.4.0+x', port: 4000 }
+    expect(helloMessage.schema.parse({ ...hello, stream: 'x'.repeat(100) }).stream).toHaveLength(100)
+    for (const stream of ['', 'x'.repeat(101), 7, null, {}]) expect(helloMessage.schema.parse({ ...hello, stream })).toEqual({ ...hello, platform: undefined, stream: undefined })
+    const event = { t: 'event', channel: 'drop.ticked', payload: { n: 1 } }
+    expect(frameSchema.safeParse({ ...event, s: 'x'.repeat(100), n: 1 }).success).toBe(true)
+    for (const bad of [{ s: '' }, { s: 'x'.repeat(101) }, { s: 7 }, { s: null }, { n: 0 }, { n: -1 }, { n: 1.5 }, { n: '1' }, { n: null }]) {
+      expect([bad, frameSchema.safeParse({ ...event, s: 'x', n: 1, ...bad }).success]).toEqual([bad, false])
+    }
   })
 })
 

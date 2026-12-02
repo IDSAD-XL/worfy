@@ -24,8 +24,11 @@
 // the loss, this side first asks the Linked machine to go on over it with the client of the old one
 // (event-stream.ts). Until it answers, calls wait and events of the new connection are held. It
 // does: the epoch stays, the windows notice nothing, and the events of the gap come first. It does
-// not: a new epoch, as above. In the gap a call waits for the next connection, and a read the drop
-// left without an answer is asked again; a write is not — it may have run. A Linked machine of a
+// not: a new epoch, as above. In the gap a call waits for the next connection, in the order of the
+// calls; a read the drop left without an answer is asked again, once. A drop that left a write
+// without an answer is none of this: whether it ran is not known, and what the window does next may
+// hang on it (the keys of a Terminal go one call each). Such a drop starts a new epoch, and the calls
+// made in it answer "unreachable" at once, as they did before this ticket. A Linked machine of a
 // build before it names no stream, and nothing of this happens.
 //
 // Sharing. Whether a Linked machine lets this one work with its Projects is its switch "Linked
@@ -92,10 +95,9 @@ interface Lost {
   stream: string
   /** The number of the last event that came. */
   received: number
-  until: number
-  /** Resolves when a connection carries the calls again, or at `until`. */
-  over: Promise<void>
-  end: () => void
+  /** Set by `timer` alone, continueWithinMs after the loss: the wall clock may be set back in a drop. */
+  expired: boolean
+  timer: NodeJS.Timeout
 }
 
 interface Tracked {
@@ -105,7 +107,9 @@ interface Tracked {
   /** Set from the loss of the connection until the Linked machine said whether it goes on. */
   lost: Lost | null
   /** Asked over `connection` whether the Linked machine goes on: the events held meanwhile. */
-  asking: { answered: Promise<void>; held: Received[] } | null
+  asking: { held: Received[] } | null
+  /** The calls that wait for a connection, or for that answer, in their order. */
+  waiting: (() => void)[]
   sharing: LinkedMachineInfo['sharing']
   /** The level the Linked machine last said; null until it said one. */
   level: AccessLevel | null
@@ -121,6 +125,8 @@ export interface RemoteCallsEvents {
 
 export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
   private readonly tracked = new Map<string, Tracked>()
+  /** How many writes went over a connection and have no answer, a late one included. */
+  private readonly unanswered = new WeakMap<LinkConnection, number>()
   /** One counter for every Machine, so an epoch never comes back. */
   private epochs = 0
 
@@ -149,8 +155,11 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
       if (service.isLinked(id)) this.emit('changed')
     })
     service.on('unlinked', ({ id }) => {
-      this.tracked.get(id)?.lost?.end()
-      if (this.tracked.delete(id)) this.emit('changed')
+      const tracked = this.tracked.get(id)
+      if (tracked === undefined) return
+      this.tracked.delete(id)
+      this.settle(tracked)
+      this.emit('changed')
     })
     service.on('settings', () => {
       for (const machine of service.linkedMachines()) if (machine.connected) this.tellAccess(machine.id)
@@ -191,21 +200,37 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
 
   /**
    * Calls `channel` on Linked machine `machine` over its current connection; resolves with its
-   * IpcResult and never rejects. Only `project` and `desktop` channels go.
+   * IpcResult and never rejects. Only `project` and `desktop` channels go. `gone`: whether the window
+   * that called has gone meanwhile; a call that waited for a connection does not run then.
    */
-  async call(machine: string, channel: string, input: unknown): Promise<IpcResult<unknown>> {
+  call(machine: string, channel: string, input: unknown, options: { gone?: () => boolean } = {}): Promise<IpcResult<unknown>> {
+    return this.attempt(machine, channel, input, options.gone, true)
+  }
+
+  private async attempt(machine: string, channel: string, input: unknown, gone: (() => boolean) | undefined, first: boolean): Promise<IpcResult<unknown>> {
     const definition = definitionOf(channel)
     if (definition?.kind !== 'invoke' || !callsOnProjectMachine(channel)) {
       return { ok: false, error: `${channel}: a channel of this Machine; it is not called on a Linked machine` }
     }
     const record = this.service.linkedMachines().find((candidate) => candidate.id === machine)
     if (record === undefined) return { ok: false, error: `${channel}: Machine ${machine} is not linked` }
-    const connection = await this.ready(machine)
+    let connection = this.ready(machine)
+    while (connection === 'wait') {
+      // Woken by a frame, a close or the timer, never in the same turn.
+      await new Promise<void>((resolve) => this.track(machine).waiting.push(resolve))
+      connection = this.ready(machine)
+    }
+    // From here to the call nothing waits: the connection cannot close in between.
     if (connection === undefined) return { ok: false, error: unreachable(channel, record.name) }
+    if (gone?.() === true) return { ok: false, error: `${channel}: the window is gone` }
+    const { epoch } = this.track(machine)
+    const write = definition.use !== 'read'
+    if (write) this.countWrite(connection, 1)
     const result = await connection.call(channel, input)
+    if (write && (result.ok || !(CONNECTION_LOST.test(result.error) || NO_ANSWER.test(result.error)))) this.countWrite(connection, -1)
     if (!result.ok) {
-      // Asked again over the next connection, when the Machine may go on there.
-      if (definition.use === 'read' && CONNECTION_LOST.test(result.error) && this.mayContinue(machine)) return this.call(machine, channel, input)
+      // Asked again over the next connection, when the Machine goes on there or may yet.
+      if (first && !write && CONNECTION_LOST.test(result.error) && this.goesOn(machine, connection, epoch)) return this.attempt(machine, channel, input, gone, false)
       if (ACCESS_OFF.test(result.error)) this.setSharing(machine, 'no')
       // The connection's own words name no Machine and a call number (connection.ts); a window
       // shows these, so they say which Machine is gone, the way a call with no connection does.
@@ -226,7 +251,7 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
   private track(id: string): Tracked {
     let tracked = this.tracked.get(id)
     if (tracked === undefined) {
-      tracked = { connection: undefined, received: 0, lost: null, asking: null, sharing: 'unknown', level: null, epoch: 0 }
+      tracked = { connection: undefined, received: 0, lost: null, asking: null, waiting: [], sharing: 'unknown', level: null, epoch: 0 }
       this.tracked.set(id, tracked)
     }
     return tracked
@@ -244,9 +269,10 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
     if (next !== undefined) {
       next.once('close', () => this.follow(id))
       const { lost } = tracked
-      if (lost !== null && Date.now() < lost.until) tracked.asking = { answered: this.ask(id, tracked, next, lost), held: [] }
-      else this.startAfresh(tracked)
-      lost?.end()
+      if (lost !== null && !lost.expired) {
+        tracked.asking = { held: [] }
+        void this.ask(id, tracked, next, lost)
+      } else this.startAfresh(tracked, next)
     }
     this.emit('changed')
     return next
@@ -254,28 +280,37 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
 
   /** The connection `before`, which the calls went over, closed. */
   private lose(tracked: Tracked, before: LinkConnection): void {
-    const { lost } = tracked
     tracked.asking = null
-    if (lost !== null) {
-      // Closed while it was asked: the next one is asked the same.
-      tracked.lost = Date.now() < lost.until ? this.lostUntil(lost.stream, lost.received, lost.until) : null
+    if (tracked.lost !== null) {
+      // Closed while it was asked: the next one is asked the same, in what is left of the time.
+      if (tracked.lost.expired) this.settle(tracked)
       return
     }
     const stream = this.service.streamOf(before)
-    tracked.lost = stream === undefined ? null : this.lostUntil(stream, tracked.received, Date.now() + this.continueWithinMs)
+    if (stream === undefined || (this.unanswered.get(before) ?? 0) > 0) return
+    const lost: Lost = {
+      stream,
+      received: tracked.received,
+      expired: false,
+      timer: setTimeout(() => {
+        lost.expired = true
+        this.wake(tracked)
+      }, this.continueWithinMs),
+    }
+    lost.timer.unref()
+    tracked.lost = lost
   }
 
-  private lostUntil(stream: string, received: number, until: number): Lost {
-    let end = (): void => undefined
-    const over = new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, until - Date.now())
-      timer.unref()
-      end = () => {
-        clearTimeout(timer)
-        resolve()
-      }
-    })
-    return { stream, received, until, over, end }
+  /** The drop is over, one way or the other: the calls that wait look again. */
+  private settle(tracked: Tracked): void {
+    clearTimeout(tracked.lost?.timer)
+    tracked.lost = null
+    tracked.asking = null
+    this.wake(tracked)
+  }
+
+  private wake(tracked: Tracked): void {
+    for (const go of tracked.waiting.splice(0)) go()
   }
 
   /** Asks over `connection` whether the Linked machine goes on there, and passes on what came meanwhile. */
@@ -284,39 +319,40 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
     // Closed meanwhile (lose), or no longer linked.
     if (tracked.connection !== connection || this.tracked.get(id) !== tracked || tracked.asking === null) return
     const { held } = tracked.asking
-    tracked.asking = null
-    tracked.lost = null
-    if (!goesOn) this.startAfresh(tracked)
+    if (goesOn) this.settle(tracked)
+    else this.startAfresh(tracked, connection)
     // The client the Linked machine had made for this connection heard the same broadcasts: its events are left out.
     const stream = this.service.streamOf(connection)
     for (const received of held) if (received.stream === undefined || received.stream === stream) this.receive(id, received)
     this.emit('changed')
   }
 
-  private startAfresh(tracked: Tracked): void {
-    tracked.lost = null
-    tracked.received = 0
+  /** `connection` carries the calls with nothing from before; events that came over it while another one did count as received. */
+  private startAfresh(tracked: Tracked, connection: LinkConnection): void {
+    tracked.received = this.service.receivedOver(connection)
     tracked.epoch = ++this.epochs
+    this.settle(tracked)
   }
 
-  /** Whether the connection to `id` broke off so lately that the Machine may go on over the next one. */
-  private mayContinue(id: string): boolean {
+  private countWrite(connection: LinkConnection, by: 1 | -1): void {
+    this.unanswered.set(connection, (this.unanswered.get(connection) ?? 0) + by)
+  }
+
+  /** Whether the Machine goes on after `connection`, over which a call was made in `epoch`, or may yet. */
+  private goesOn(id: string, connection: LinkConnection, epoch: number): boolean {
     // Notices a close that has not been told yet.
-    this.current(id)
-    const { lost } = this.track(id)
-    return lost !== null && Date.now() < lost.until
+    const now = this.current(id)
+    const { lost, epoch: epochNow } = this.track(id)
+    return (lost !== null && !lost.expired) || (now !== undefined && now !== connection && epochNow === epoch)
   }
 
-  /** The connection a call to `id` goes over, once it is settled what it carries; undefined when there is none in time. */
-  private async ready(id: string): Promise<LinkConnection | undefined> {
-    for (;;) {
-      const connection = this.current(id)
-      const { asking, lost } = this.track(id)
-      if (connection !== undefined && asking === null) return connection
-      if (connection !== undefined && asking !== null) await asking.answered
-      else if (lost !== null && Date.now() < lost.until) await lost.over
-      else return undefined
-    }
+  /** The connection a call to `id` goes over now; 'wait' while the next one is due; undefined when there is none. */
+  private ready(id: string): LinkConnection | 'wait' | undefined {
+    const connection = this.current(id)
+    const { asking, lost } = this.track(id)
+    if (asking !== null) return 'wait'
+    if (connection === undefined && lost !== null && !lost.expired) return 'wait'
+    return connection
   }
 
   private receive(machineId: string, { channel, payload, n }: Received): void {

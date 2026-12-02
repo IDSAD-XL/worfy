@@ -388,10 +388,13 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   connection, also one that was open all along, the side with the windows asks to go on after the last event it got
   (`link.continue`). It gets the events it missed, in order, and the epoch stays. The answer is no, and the epoch
   changes, when the 10 seconds are over, when the missed events are no longer all kept, when the other worfy started
-  again, or when the access level changed. Meanwhile a call waits for the next connection, and a read that the drop left
-  without an answer is asked again. A write left without an answer is not: it may have run, and it answers
-  `<name> is unreachable`. Both sides need a build that names its stream of events in `hello`; with an older build on
-  either side every drop changes the epoch.
+  again, or when the access level changed. Meanwhile calls wait for the next connection and run in the order they were
+  made; a call of a window that has closed or loaded another page does not run. A read that the drop left without an
+  answer is asked again, once. Both sides need a build that names its stream of events in `hello`; with an older build
+  on either side every drop changes the epoch.
+- **A drop that left a write without an answer changes the epoch.** The write may have run or not, and what the window
+  does next may hang on it: the keys of a Terminal go one call each. The write is not repeated. It answers
+  `<name> is unreachable`, and so does every call made in that drop, without waiting.
 - **Service messages are not IPC channels.** `hello`, `revoked`, `sleeping`, `awake`, `projects-access`, `note`,
   `ticket-note`, `autopilot-runs-ask` and `autopilot-runs` are the link's own, each parsed with a schema on arrival.
   Each `hello` lists what that build accepts, and a message added later, such as `ticket-note`, goes only to a Machine

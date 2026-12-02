@@ -8,6 +8,7 @@
 // the connection broke off is lost with it. The Linked machine asks over its next connection to go on
 // after the last event it got (CONTINUE_CALL), and gets the rest. When it cannot — too late, too
 // many events, another process, another access level — it is told so, and its windows load again.
+// It does not ask when the drop left one of its writes without an answer (remote-calls.ts).
 //
 // Compatibility. `hello` names the stream of its connection; a build before this ticket names none,
 // is asked for none, and its clients go with their connection. It drops the two fields an event

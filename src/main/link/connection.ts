@@ -37,7 +37,7 @@ export interface EventMark {
   keep: (text: string, bytes: number) => void
 }
 
-const missedPong = (since: number): string => `no answer to a ping for ${((Date.now() - since) / 1000).toFixed(1)} s`
+const missedPong = (since: number): string => `no answer to a ping for ${((performance.now() - since) / 1000).toFixed(1)} s`
 
 /** How the other side ended it: 1006 is ws's own code for a connection without a close frame. */
 const closedThere = (code: number): string => `closed by the other side${code === 1006 ? ' without a close frame' : ''}, code ${code}`
@@ -113,7 +113,7 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
         return
       }
       this.alive = false
-      this.pingedAt = Date.now()
+      this.pingedAt = performance.now()
       ws.ping()
     }, options.pingIntervalMs ?? PING_INTERVAL_MS)
     this.heartbeat.unref()
@@ -230,7 +230,7 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
   checkNow(timeoutMs: number): void {
     if (this.closed) return
     const before = this.pongs
-    const at = Date.now()
+    const at = performance.now()
     try {
       this.ws.ping()
     } catch {

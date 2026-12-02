@@ -270,6 +270,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   private readonly announcedBy = new WeakMap<LinkConnection, Announced>()
   /** The name of the other side's stream over each connection, from its last `hello`; absent for a build before worfy-polish ticket 190. */
   private readonly theirStream = new WeakMap<LinkConnection, string>()
+  /** The number of the last event that came over each connection. */
+  private readonly lastEvent = new WeakMap<LinkConnection, number>()
   /** The clients of every connection and their events; they follow the access switch. */
   private readonly sides = new Map<LinkConnection, LinkSide>()
   /** The ones whose connection broke off, until the Machine goes on over another one or continueWithinMs is over. */
@@ -689,6 +691,11 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     return this.theirStream.get(connection)
   }
 
+  /** The number of the last event that came over `connection`; 0 when none did, or the other side numbers none. */
+  receivedOver(connection: LinkConnection): number {
+    return this.lastEvent.get(connection) ?? 0
+  }
+
   /**
    * Asks the other side of `connection` to go on over it with `stream`, after its event `received`
    * (event-stream.ts). True when it does: what was subscribed over the old connection stays.
@@ -914,7 +921,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   /**
    * Answers CONTINUE_CALL over `connection`: the clients that Machine had over an earlier connection
    * go on over this one, with the events after `received`; the ones made for this connection go.
-   * An earlier connection this side still holds open is dead at the other end, and is cut.
+   * An earlier connection this side still holds open is given up at the other end, and is closed.
    */
   private answerContinue(connection: LinkConnection, id: number, input: unknown): void {
     const asked = continueInputSchema.safeParse(input)
@@ -932,7 +939,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     clearTimeout(this.away.get(found.side))
     this.away.delete(found.side)
     if (found.connection !== undefined) this.sides.delete(found.connection)
-    found.connection?.terminate()
+    // Closed, not cut: the close frame of the other side, with its code for the journal, may still be on its way.
+    found.connection?.close(1000, 'replaced by a newer connection')
     own.peer.close()
     this.sides.set(connection, found.side)
     found.side.stream.moveTo(connection, asked.data.received)
@@ -1044,6 +1052,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
         return
       }
       case 'event':
+        if (frame.n !== undefined) this.lastEvent.set(connection, frame.n)
         this.emit('ipc-event', { machineId: connection.machineId, channel: frame.channel, payload: frame.payload, connection, ...(frame.s === undefined || frame.n === undefined ? {} : { stream: frame.s, n: frame.n }) })
         return
       case 'result':
