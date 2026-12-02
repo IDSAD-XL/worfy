@@ -187,8 +187,8 @@ Code: `src/main/claude-home/tail.ts:208-211` · key lines: 209, 211
 ## 8. Что сознательно не меняли
 
 `SubagentReader`, `BindingSignalReader`, registry, предел `gh` и каналы, которые спрашивают один раз, не тронуты: старая worfy
-на другой Machine зовёт их по-прежнему. `test/perf/known/05-all-at-once.ts` не удалён: оставшийся блок — Flight Recorder
-(Ticket 10), измерено копией сценария без него.
+на другой Machine зовёт их по-прежнему. `test/perf/known/05-all-at-once.ts` удалён после Ticket-а 10: оставшийся блок был у Flight
+Recorder-а, измерено копией сценария без него.
 
 - Требование: [Что строить, пункт 8](../issues/05-push-вместо-опросов-общий-scheduler.md#что-строить)
 
