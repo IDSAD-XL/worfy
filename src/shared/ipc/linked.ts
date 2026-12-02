@@ -48,7 +48,7 @@ export const linkedMachineSchema = z.object({
   readOnly: z.boolean(),
   /**
    * Changes whenever what a window sees of the Machine starts afresh: another connection carries
-   * the calls (what the old one subscribed to is gone), or sharing came back on. A window showing
+   * the calls and what the old one subscribed to is gone, or sharing came back on. A window showing
    * this Machine loads again then.
    */
   epoch: z.number().int().nonnegative(),

@@ -20,6 +20,14 @@
 // reached again, the `epoch` of the Machine changes: what was subscribed through the old one is
 // gone, and a window that shows the Machine loads again.
 //
+// A short drop (worfy-polish ticket 190). When the next connection comes within continueWithinMs of
+// the loss, this side first asks the Linked machine to go on over it with the client of the old one
+// (event-stream.ts). Until it answers, calls wait and events of the new connection are held. It
+// does: the epoch stays, the windows notice nothing, and the events of the gap come first. It does
+// not: a new epoch, as above. In the gap a call waits for the next connection, and a read the drop
+// left without an answer is asked again; a write is not — it may have run. A Linked machine of a
+// build before it names no stream, and nothing of this happens.
+//
 // Sharing. Whether a Linked machine lets this one work with its Projects is its switch "Linked
 // machines can work with my Projects" and the level it set for this Machine (worfy-link ticket 18):
 // off, read-only or all, which only it knows. It says so in the service message `projects-access`
@@ -37,6 +45,7 @@ import { accessOf, definitionOf, type IpcResult } from '../../shared/ipc/channel
 import { accessLevelSchema, type AccessLevel } from '../../shared/ipc/link'
 import type { LinkedMachineInfo } from '../../shared/ipc/linked'
 import type { LinkConnection } from './connection'
+import { CONTINUE_WITHIN_MS } from './event-stream'
 import { defineLinkMessage } from './messages'
 import { appLinkService, type LinkService } from './service'
 
@@ -70,8 +79,33 @@ export interface RemoteEvent {
   payload: unknown
 }
 
+/** An event as it came, before its schema. */
+interface Received {
+  channel: string
+  payload: unknown
+  stream?: string
+  n?: number
+}
+
+/** The connection of the calls broke off, and the Linked machine may go on over the next one. */
+interface Lost {
+  stream: string
+  /** The number of the last event that came. */
+  received: number
+  until: number
+  /** Resolves when a connection carries the calls again, or at `until`. */
+  over: Promise<void>
+  end: () => void
+}
+
 interface Tracked {
   connection: LinkConnection | undefined
+  /** The number of the last event that came over the stream of `connection`. */
+  received: number
+  /** Set from the loss of the connection until the Linked machine said whether it goes on. */
+  lost: Lost | null
+  /** Asked over `connection` whether the Linked machine goes on: the events held meanwhile. */
+  asking: { answered: Promise<void>; held: Received[] } | null
   sharing: LinkedMachineInfo['sharing']
   /** The level the Linked machine last said; null until it said one. */
   level: AccessLevel | null
@@ -91,13 +125,18 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
   private epochs = 0
 
   private readonly warn: (message: string) => void
+  private readonly continueWithinMs: number
 
   constructor(
     private readonly service: LinkService,
-    /** Warnings for the worfy log, never with a payload; console.warn by default. */
-    options: { warn?: (message: string) => void } = {},
+    /**
+     * `warn`: warnings for the worfy log, never with a payload; console.warn by default.
+     * `continueWithinMs`: how long a drop may last for the windows to go on.
+     */
+    options: { warn?: (message: string) => void; continueWithinMs?: number } = {},
   ) {
     super()
+    this.continueWithinMs = options.continueWithinMs ?? CONTINUE_WITHIN_MS
     this.warn = options.warn ?? ((message) => console.warn(message))
     service.registerMessage(projectsAccessMessage, ({ on, level }, { machineId }) => this.setLevel(machineId, level ?? (on ? 'all' : 'off')))
     service.on('connected', ({ id }) => {
@@ -110,23 +149,17 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
       if (service.isLinked(id)) this.emit('changed')
     })
     service.on('unlinked', ({ id }) => {
+      this.tracked.get(id)?.lost?.end()
       if (this.tracked.delete(id)) this.emit('changed')
     })
     service.on('settings', () => {
       for (const machine of service.linkedMachines()) if (machine.connected) this.tellAccess(machine.id)
     })
-    service.on('ipc-event', ({ machineId, channel, payload, connection }) => {
+    service.on('ipc-event', ({ machineId, connection, ...received }) => {
       if (connection !== this.current(machineId)) return
-      // This side's own declaration decides: a name it does not know, or a channel of its own, stays
-      // out; the payload must fit the channel's schema, as emit() holds main's own events to it.
-      const definition = definitionOf(channel)
-      if (definition?.kind !== 'event' || definition.access !== 'project') return
-      const parsed = definition.payload.safeParse(payload)
-      if (!parsed.success) {
-        this.warn(`[link] Machine ${machineId} sent event ${JSON.stringify(channel)} outside its schema; dropped`)
-        return
-      }
-      this.emit('event', { machine: machineId, channel, payload: parsed.data })
+      const { asking } = this.track(machineId)
+      if (asking === null) this.receive(machineId, received)
+      else asking.held.push(received)
     })
     // Connections opened before this object was made heard nothing of this Machine's switch.
     for (const machine of service.linkedMachines()) {
@@ -167,10 +200,12 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
     }
     const record = this.service.linkedMachines().find((candidate) => candidate.id === machine)
     if (record === undefined) return { ok: false, error: `${channel}: Machine ${machine} is not linked` }
-    const connection = this.current(machine)
+    const connection = await this.ready(machine)
     if (connection === undefined) return { ok: false, error: unreachable(channel, record.name) }
     const result = await connection.call(channel, input)
     if (!result.ok) {
+      // Asked again over the next connection, when the Machine may go on there.
+      if (definition.use === 'read' && CONNECTION_LOST.test(result.error) && this.mayContinue(machine)) return this.call(machine, channel, input)
       if (ACCESS_OFF.test(result.error)) this.setSharing(machine, 'no')
       // The connection's own words name no Machine and a call number (connection.ts); a window
       // shows these, so they say which Machine is gone, the way a call with no connection does.
@@ -191,7 +226,7 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
   private track(id: string): Tracked {
     let tracked = this.tracked.get(id)
     if (tracked === undefined) {
-      tracked = { connection: undefined, sharing: 'unknown', level: null, epoch: 0 }
+      tracked = { connection: undefined, received: 0, lost: null, asking: null, sharing: 'unknown', level: null, epoch: 0 }
       this.tracked.set(id, tracked)
     }
     return tracked
@@ -201,15 +236,101 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
   private current(id: string): LinkConnection | undefined {
     const tracked = this.track(id)
     if (tracked.connection?.isOpen === true) return tracked.connection
+    const before = tracked.connection
     const next = this.service.connectionTo(id)
-    if (next === tracked.connection) return next
+    if (next === before) return next
+    if (before !== undefined) this.lose(tracked, before)
     tracked.connection = next
     if (next !== undefined) {
-      tracked.epoch = ++this.epochs
       next.once('close', () => this.follow(id))
+      const { lost } = tracked
+      if (lost !== null && Date.now() < lost.until) tracked.asking = { answered: this.ask(id, tracked, next, lost), held: [] }
+      else this.startAfresh(tracked)
+      lost?.end()
     }
     this.emit('changed')
     return next
+  }
+
+  /** The connection `before`, which the calls went over, closed. */
+  private lose(tracked: Tracked, before: LinkConnection): void {
+    const { lost } = tracked
+    tracked.asking = null
+    if (lost !== null) {
+      // Closed while it was asked: the next one is asked the same.
+      tracked.lost = Date.now() < lost.until ? this.lostUntil(lost.stream, lost.received, lost.until) : null
+      return
+    }
+    const stream = this.service.streamOf(before)
+    tracked.lost = stream === undefined ? null : this.lostUntil(stream, tracked.received, Date.now() + this.continueWithinMs)
+  }
+
+  private lostUntil(stream: string, received: number, until: number): Lost {
+    let end = (): void => undefined
+    const over = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, until - Date.now())
+      timer.unref()
+      end = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+    return { stream, received, until, over, end }
+  }
+
+  /** Asks over `connection` whether the Linked machine goes on there, and passes on what came meanwhile. */
+  private async ask(id: string, tracked: Tracked, connection: LinkConnection, lost: Lost): Promise<void> {
+    const goesOn = await this.service.continueOver(connection, lost.stream, lost.received)
+    // Closed meanwhile (lose), or no longer linked.
+    if (tracked.connection !== connection || this.tracked.get(id) !== tracked || tracked.asking === null) return
+    const { held } = tracked.asking
+    tracked.asking = null
+    tracked.lost = null
+    if (!goesOn) this.startAfresh(tracked)
+    // The client the Linked machine had made for this connection heard the same broadcasts: its events are left out.
+    const stream = this.service.streamOf(connection)
+    for (const received of held) if (received.stream === undefined || received.stream === stream) this.receive(id, received)
+    this.emit('changed')
+  }
+
+  private startAfresh(tracked: Tracked): void {
+    tracked.lost = null
+    tracked.received = 0
+    tracked.epoch = ++this.epochs
+  }
+
+  /** Whether the connection to `id` broke off so lately that the Machine may go on over the next one. */
+  private mayContinue(id: string): boolean {
+    // Notices a close that has not been told yet.
+    this.current(id)
+    const { lost } = this.track(id)
+    return lost !== null && Date.now() < lost.until
+  }
+
+  /** The connection a call to `id` goes over, once it is settled what it carries; undefined when there is none in time. */
+  private async ready(id: string): Promise<LinkConnection | undefined> {
+    for (;;) {
+      const connection = this.current(id)
+      const { asking, lost } = this.track(id)
+      if (connection !== undefined && asking === null) return connection
+      if (connection !== undefined && asking !== null) await asking.answered
+      else if (lost !== null && Date.now() < lost.until) await lost.over
+      else return undefined
+    }
+  }
+
+  private receive(machineId: string, { channel, payload, n }: Received): void {
+    if (n !== undefined) this.track(machineId).received = n
+    // This side's own declaration decides: a name it does not know, or a channel of its own, stays
+    // out; the payload must fit the channel's schema, as emit() holds main's own events to it.
+    const definition = definitionOf(channel)
+    if (definition?.kind !== 'event' || definition.access !== 'project') return
+    const parsed = definition.payload.safeParse(payload)
+    if (!parsed.success) {
+      this.warn(`[link] Machine ${machineId} sent event ${JSON.stringify(channel)} outside its schema; dropped`)
+      return
+    }
+    this.emit('event', { machine: machineId, channel, payload: parsed.data })
   }
 
   /** A connection to `id` opened or closed. */

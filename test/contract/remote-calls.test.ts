@@ -199,7 +199,7 @@ describe('definitionOf', () => {
 })
 
 describe('events of a Linked machine', () => {
-  it('arrive once with two connections open, over the one the calls use; when it closes the other takes over with a new epoch', async () => {
+  it('arrive once with two connections open, over the one the calls use; when it closes the other takes over with the same client and epoch', async () => {
     const { a, b, calls, aId, bId } = await linkedPair()
     b.service.settings.set({ projectsAccess: true })
     await a.service.connect(bId)
@@ -221,12 +221,15 @@ describe('events of a Linked machine', () => {
     const first = await calls.call(bId, 'remote.echo', { text: 'x' })
     const epoch = calls.machines()[0]!.epoch
 
-    a.service.connectionTo(bId)?.close()
-    await until(calls, () => calls.machines()[0]!.epoch !== epoch)
-    expect(calls.machines()[0]!.online).toBe(true)
-    await tick(2)
+    const current = a.service.connectionTo(bId)
+    current?.close()
+    await until(calls, () => a.service.connectionTo(bId) !== current && calls.machines()[0]!.online)
     const second = await calls.call(bId, 'remote.echo', { text: 'x' })
-    expect(first.ok && second.ok && (first.value as { by: string }).by !== (second.value as { by: string }).by).toBe(true)
+    // B's client of the first connection goes on over the second one (worfy-polish ticket 190).
+    expect(first.ok && second.ok && (first.value as { by: string }).by === (second.value as { by: string }).by).toBe(true)
+    expect(calls.machines()[0]!.epoch).toBe(epoch)
+    expect(clientsOfB.list()).toHaveLength(1)
+    await tick(2)
   })
 
   it('drops an event outside its schema with a warning that names the channel and not the content, and passes on the parsed one', async () => {
