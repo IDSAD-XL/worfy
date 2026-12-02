@@ -134,6 +134,9 @@ function preload(state: AcceptanceState, answers: Answers = {}): void {
         return { ok: true, value: { path: '/projects/demo/.scratch/shop/issues/03-ticket-3.md', relative: '.scratch/shop/issues/03-ticket-3.md', text: '' } }
       case 'update.state':
         return { ok: true, value: { enabled: false, checking: false, available: null, running: null, build: { phase: 'idle' } } }
+      // The badge of the Schedules View button reads the list (worfy-schedules ticket 07).
+      case 'schedules.list':
+        return { ok: true, value: { schedules: [] } }
       case 'actions.ownerCheck':
         return { ok: true, value: { sessionId: 's-1', text: '/worfy:owner-check', delivery: 'sent' } }
       // A window on a Linked machine: `linked.invoke` is answered by the bridge itself, with the Machine it calls.
