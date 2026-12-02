@@ -1,6 +1,6 @@
 // The checks badges on Tickets and Sessions (src/renderer/canvas/badges/ChecksBadges.tsx and use-checks.ts, ticket 17):
 // what each subject shows from one `checks.get` snapshot, which Ticket branches the renderer asks
-// about, and that it asks again only while the window has focus.
+// about, and that it is subscribed to main’s checks only while the window has focus.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -41,7 +41,21 @@ let modelsByRoot: Record<string, WorkflowModel>
 let reposByRoot: Record<string, ProjectRepos>
 /** What checks.get answers by the Project that asks, before `snapshotsByRoot`. */
 let snapshotsByProject: Record<string, ChecksSnapshot>
+/** What was asked of main: a subscription, or the plain `checks.get`. */
 let checksCalls: unknown[]
+let closes: unknown[]
+/** When set, what the plain `checks.get` answers, once it resolves. */
+let getAnswer: Promise<ChecksSnapshot> | undefined
+/** The inputs of the plain `checks.get`, and whether it fails. */
+let gets: unknown[]
+let getFails: boolean
+/** When set, a subscription is answered once it resolves, with what there was when it was asked for. */
+let watchHeld: Promise<void> | undefined
+let workflowChanged: ((payload: unknown) => void) | undefined
+/** Whether main pushes the checks: false is an older Linked machine. */
+let pushes: boolean
+let version: number
+let pushed: ((payload: unknown) => void) | undefined
 let focused: boolean
 
 beforeEach(() => {
@@ -54,6 +68,15 @@ beforeEach(() => {
   vi.resetModules()
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   checksCalls = []
+  closes = []
+  getAnswer = undefined
+  gets = []
+  getFails = false
+  watchHeld = undefined
+  workflowChanged = undefined
+  pushes = true
+  version = 0
+  pushed = undefined
   focused = true
   vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
   snapshot = {
@@ -67,26 +90,40 @@ beforeEach(() => {
   }
   const bridge = {
     invoke: (channel: string, input: unknown) => {
-      if (channel === 'checks.get') {
+      if (channel === 'checks.watch' && !pushes) return Promise.resolve({ ok: false, error: `${channel}: not open to Linked machines` })
+      if (channel === 'checks.get' || channel === 'checks.watch') {
         checksCalls.push(input)
         const { root, project } = input as { root: string; project?: string }
-        return Promise.resolve({ ok: true, value: (project === undefined ? undefined : snapshotsByProject[project]) ?? snapshotsByRoot[root] ?? snapshot })
+        const answer = { ok: true, value: (project === undefined ? undefined : snapshotsByProject[project]) ?? snapshotsByRoot[root] ?? snapshot }
+        if (channel === 'checks.get') {
+          gets.push(input)
+          if (getFails) return Promise.resolve({ ok: false, error: 'cannot read' })
+          return getAnswer === undefined ? Promise.resolve(answer) : getAnswer.then((value) => ({ ok: true, value }))
+        }
+        const update = { ok: true, value: { version: (version += 1), result: answer } }
+        return watchHeld === undefined ? Promise.resolve(update) : watchHeld.then(() => update)
       }
+      if (channel === 'checks.unwatch') closes.push(input)
       const asked = (input as { root?: string } | undefined)?.root ?? ''
       if (channel === 'checks.repos') return Promise.resolve({ ok: true, value: reposByRoot[asked] ?? repos })
       if (channel === 'workflow.open') return Promise.resolve({ ok: true, value: modelsByRoot[asked] ?? model })
+      const live = [{ pid: 1, sessionId: S7, cwd: `${WT07}/src`, status: 'busy' }]
       if (channel === 'claudeHome.sessions')
         return Promise.resolve({
           ok: true,
           value: {
-            live: [{ pid: 1, sessionId: S7, cwd: `${WT07}/src`, status: 'busy' }],
+            live,
             history: [{ sessionId: SROOT, cwd: ROOT, size: 1, modifiedAt: 1, live: false }],
           },
         })
-      if (channel === 'claudeHome.live') return Promise.resolve({ ok: true, value: { live: [] } })
+      if (channel === 'claudeHome.watchLive') return Promise.resolve({ ok: true, value: { version: 1, result: { ok: true, value: { live } } } })
       return Promise.resolve({ ok: true, value: { closed: true } })
     },
-    on: () => 1,
+    on: (channel: string, handler: (payload: unknown) => void) => {
+      if (channel === 'checks.pushed') pushed = handler
+      if (channel === 'workflow.changed') workflowChanged = handler
+      return 1
+    },
     off: () => undefined,
   } as unknown as WorfyBridge
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
@@ -100,7 +137,8 @@ afterEach(() => {
 
 async function load() {
   const [badges, hook] = await Promise.all([import('../../src/renderer/canvas/badges/ChecksBadges'), import('../../src/renderer/canvas/badges/use-checks')])
-  return { default: badges.default, POLL_MS: hook.POLL_MS }
+  const { UNPUSHED_MS } = await import('../../src/renderer/push')
+  return { default: badges.default, FOCUS_CHECK_MS: hook.FOCUS_CHECK_MS, UNPUSHED_MS }
 }
 
 const ticketSubject = (num: number) => ({ kind: 'ticket' as const, projectId: 'p', root: ROOT, ticket: tickets.find((each) => each.num === num)! })
@@ -399,7 +437,8 @@ describe('ChecksBadges when a repository of a Project is also a Project of its o
   })
 
   it('two Canvases ask about the same folder each with its own Project, and keep their own branches and badges', async () => {
-    const { default: ChecksBadges, POLL_MS } = await load()
+    pushes = false
+    const { default: ChecksBadges, UNPUSHED_MS } = await load()
     render(
       <>
         <div data-testid="m5">
@@ -412,7 +451,7 @@ describe('ChecksBadges when a repository of a Project is also a Project of its o
     )
     await vi.waitFor(() => expect(screen.getByTestId('m5').querySelector('[data-testid="checks-pr"]')?.textContent).toBe('PR #11'))
     await vi.waitFor(() => expect(screen.getByTestId('b1').querySelector('[data-testid="checks-pr"]')?.textContent).toBe('PR #41'))
-    await act(async () => await vi.advanceTimersByTimeAsync(POLL_MS * 2))
+    await act(async () => await vi.advanceTimersByTimeAsync(UNPUSHED_MS * 4))
     const asked = checksCalls as { root: string; branches: string[]; project?: string }[]
     expect(asked.every((each) => each.root === B)).toBe(true)
     expect(new Set(asked.map((each) => each.project))).toEqual(new Set([M, B]))
@@ -494,36 +533,294 @@ describe('a worktree inside %TEMP%', () => {
 })
 
 describe('when the renderer asks', () => {
-  it('asks every POLL_MS only while the window has focus, and at once when it gets focus', async () => {
-    const { default: ChecksBadges, POLL_MS } = await load()
+  const settle = async () => act(async () => await vi.advanceTimersByTimeAsync(0))
+  /** The window gets the focus, or loses it, with its own event. */
+  const focus = async (on: boolean) => {
+    focused = on
+    await act(async () => {
+      window.dispatchEvent(new Event(on ? 'focus' : 'blur'))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+  }
+  const prOf = (number: number): ChecksSnapshot => ({ ...snapshot, pulls: [{ ...snapshot.pulls[0]!, number }] })
+  const push = (input: unknown, value: ChecksSnapshot) => act(() => pushed?.({ ...(input as object), version: (version += 1), result: { ok: true, value } }))
+
+  it('is subscribed only while the window has the focus, asks for nothing meanwhile, and again when it gets it back', async () => {
+    const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
     render(<ChecksBadges subject={ticketSubject(7)} />)
     await screen.findByTestId('checks-gate')
-    await act(async () => await vi.advanceTimersByTimeAsync(0))
+    await settle()
     const start = checksCalls.length
+    await act(async () => await vi.advanceTimersByTimeAsync(FOCUS_CHECK_MS * 3))
+    expect(checksCalls).toHaveLength(start)
+    expect(closes).toHaveLength(start - 1)
 
-    focused = false
-    await act(async () => await vi.advanceTimersByTimeAsync(POLL_MS * 3))
-    expect(checksCalls.length).toBe(start)
+    await focus(false)
+    expect(closes).toHaveLength(start)
+    expect(closes.at(-1)).toEqual(checksCalls.at(-1))
+    await act(async () => await vi.advanceTimersByTimeAsync(FOCUS_CHECK_MS * 3))
+    expect(checksCalls).toHaveLength(start)
 
-    focused = true
+    await focus(true)
+    expect(checksCalls).toHaveLength(start + 1)
+    expect(closes).toHaveLength(start)
+  })
+
+  it('a focus event has the checks read, in a window that is subscribed already and in one that still reports no focus', async () => {
+    const { default: ChecksBadges } = await load()
+    render(<ChecksBadges subject={ticketSubject(7)} />)
+    await screen.findByTestId('checks-gate')
+    await settle()
+    const start = checksCalls.length
+    await focus(true)
+    expect(checksCalls).toHaveLength(start + 1)
+    expect(closes).toHaveLength(start - 1)
+    await focus(false)
     await act(async () => {
       window.dispatchEvent(new Event('focus'))
       await vi.advanceTimersByTimeAsync(0)
     })
-    expect(checksCalls.length).toBe(start + 1)
-
-    await act(async () => await vi.advanceTimersByTimeAsync(POLL_MS))
-    expect(checksCalls.length).toBe(start + 2)
+    expect(checksCalls).toHaveLength(start + 2)
+    expect(version).toBe(start + 1)
   })
 
-  it('stops asking when the last badge of the Project is gone', async () => {
-    const { default: ChecksBadges, POLL_MS } = await load()
-    const view = render(<ChecksBadges subject={ticketSubject(7)} />)
+  it('the focus lost and got back with no event of the window is seen by FOCUS_CHECK_MS', async () => {
+    const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
+    render(<ChecksBadges subject={ticketSubject(7)} />)
     await screen.findByTestId('checks-gate')
+    await settle()
+    const start = checksCalls.length
+    focused = false
+    await act(async () => await vi.advanceTimersByTimeAsync(FOCUS_CHECK_MS))
+    expect(closes).toHaveLength(start)
+    focused = true
+    await act(async () => await vi.advanceTimersByTimeAsync(FOCUS_CHECK_MS))
+    expect(checksCalls).toHaveLength(start + 1)
+  })
+
+  it('shows what main pushes; a window with no focus keeps what it shows', async () => {
+    const { default: ChecksBadges } = await load()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #31')
+    await settle()
+    const input = checksCalls.at(-1)
+    push(input, prOf(32))
+    expect(screen.getByTestId('checks-pr').textContent).toBe('PR #32')
+    await focus(false)
+    // One that main had on its way.
+    push(input, prOf(33))
+    expect(screen.getByTestId('checks-pr').textContent).toBe('PR #32')
+  })
+
+  it('a plain answer that comes once the window is subscribed is older than the badges it shows', async () => {
+    focused = false
+    let release: ((value: ChecksSnapshot) => void) | undefined
+    getAnswer = new Promise((resolve) => (release = resolve))
+    const { default: ChecksBadges } = await load()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    await settle()
+    expect(checksCalls).toHaveLength(1)
+    await focus(true)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #31')
+    push(checksCalls.at(-1), prOf(32))
+    await act(async () => {
+      release!(prOf(30))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByTestId('checks-pr').textContent).toBe('PR #32')
+  })
+
+  const held = (): (() => Promise<void>) => {
+    let release: () => void = () => undefined
+    watchHeld = new Promise((resolve) => (release = resolve))
+    return () =>
+      act(async () => {
+        watchHeld = undefined
+        release()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+  }
+  const prShown = (): string | null => screen.queryByTestId('checks-pr')?.textContent ?? null
+  const ticksPass = (ticks: number, FOCUS_CHECK_MS: number) => act(async () => await vi.advanceTimersByTimeAsync(FOCUS_CHECK_MS * ticks))
+
+  it('the focus lost before the first answer of the subscription: the checks are asked for once, and shown', async () => {
+    const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
+    const answered = held()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    await vi.waitFor(() => expect(checksCalls.at(-1)).toEqual({ root: ROOT, branches: ['demo/07', 'demo/08'], project: ROOT }))
+    await settle()
+    expect([prShown(), gets]).toEqual([null, []])
+    await focus(false)
+    expect([prShown(), gets.length]).toEqual(['PR #31', 1])
+    await answered()
+    await ticksPass(30, FOCUS_CHECK_MS)
+    expect(prShown()).toBe('PR #31')
+    expect(gets).toEqual([{ root: ROOT, branches: ['demo/07', 'demo/08'], project: ROOT }])
+    expect(closes).toHaveLength(version)
+  })
+
+  it('the focus lost before the answer for changed branches: they are asked for once, and shown', async () => {
+    const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #31')
+    await settle()
+    const answered = held()
+    const branches = ['demo/07', 'demo/08', 'demo/09']
+    act(() => workflowChanged?.({ root: ROOT, epics: [], tickets: [ticket(9, 'work')], removedEpics: [], removedTickets: [], error: null, branchErrors: [] }))
+    await vi.waitFor(() => expect(checksCalls.at(-1)).toMatchObject({ branches }))
+    snapshot = prOf(32)
+    await focus(false)
+    await answered()
+    await ticksPass(30, FOCUS_CHECK_MS)
+    expect(prShown()).toBe('PR #32')
+    expect(gets).toEqual([{ root: ROOT, branches, project: ROOT }])
+  })
+
+  it('checks that are shown already are asked for no more when the focus is lost, before or after the next answer', async () => {
+    const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #31')
+    await settle()
+    await focus(false)
+    const answered = held()
+    await focus(true)
+    await focus(false)
+    await answered()
+    await ticksPass(30, FOCUS_CHECK_MS)
+    expect(gets).toEqual([])
+    expect(prShown()).toBe('PR #31')
+  })
+
+  it('a plain answer that failed is not asked for again until the window had the focus and lost it', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    focused = false
+    getFails = true
+    const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    await vi.waitFor(() => expect(gets.at(-1)).toMatchObject({ branches: ['demo/07', 'demo/08'] }))
+    await settle()
+    const asked = gets.length
+    await ticksPass(30, FOCUS_CHECK_MS)
+    expect(gets).toHaveLength(asked)
+    expect(logged).toHaveBeenCalled()
+    getFails = false
+    held()
+    await focus(true)
+    await focus(false)
+    await ticksPass(30, FOCUS_CHECK_MS)
+    expect(gets).toHaveLength(asked + 1)
+    expect(prShown()).toBe('PR #31')
+    // It is shown now: the next time nothing is asked for.
+    await focus(true)
+    await focus(false)
+    expect(gets).toHaveLength(asked + 1)
+  })
+
+  it('branches that changed and changed back while the answer for them was on its way are asked for again', async () => {
+    focused = false
+    const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
+    const branchesOf = (state: Ticket['state']) => act(() => workflowChanged?.({ root: ROOT, epics: [], tickets: [ticket(9, state)], removedEpics: [], removedTickets: [], error: null, branchErrors: [] }))
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #31')
+    await settle()
+    let release: ((value: ChecksSnapshot) => void) | undefined
+    getAnswer = new Promise((resolve) => (release = resolve))
+    branchesOf('work')
+    await vi.waitFor(() => expect(gets.at(-1)).toMatchObject({ branches: ['demo/07', 'demo/08', 'demo/09'] }))
+    getAnswer = undefined
+    branchesOf('open')
+    await act(async () => {
+      release!(prOf(30))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await ticksPass(30, FOCUS_CHECK_MS)
+    expect(gets.at(-1)).toMatchObject({ branches: ['demo/07', 'demo/08'] })
+    expect(prShown()).toBe('PR #31')
+  })
+
+  it('a plain answer that comes when the window has the focus, and no answer of its subscription, is shown', async () => {
+    focused = false
+    let release: ((value: ChecksSnapshot) => void) | undefined
+    getAnswer = new Promise((resolve) => (release = resolve))
+    const { default: ChecksBadges } = await load()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    await vi.waitFor(() => expect(gets).toHaveLength(1))
+    await settle()
+    const answered = held()
+    await focus(true)
+    await act(async () => {
+      release!(prOf(30))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(prShown()).toBe('PR #30')
+    await answered()
+    expect(prShown()).toBe('PR #31')
+  })
+
+  it('a plain answer that comes once the focus is lost again is older than what the subscription showed meanwhile', async () => {
+    focused = false
+    let release: ((value: ChecksSnapshot) => void) | undefined
+    getAnswer = new Promise((resolve) => (release = resolve))
+    const { default: ChecksBadges } = await load()
+    render(<ChecksBadges subject={ticketSubject(8)} />)
+    await settle()
+    expect(gets).toHaveLength(1)
+    await focus(true)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #31')
+    push(checksCalls.at(-1), prOf(32))
+    await focus(false)
+    await act(async () => {
+      release!(prOf(30))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(prShown()).toBe('PR #32')
+  })
+
+  it('a window that never had the focus asks once, and subscribes to nothing', async () => {
+    focused = false
+    const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
+    render(<ChecksBadges subject={ticketSubject(7)} />)
+    await screen.findByTestId('checks-gate')
+    await act(async () => await vi.advanceTimersByTimeAsync(FOCUS_CHECK_MS * 3))
+    // Once for the branches known at first, once for those of the workflow model.
+    expect(checksCalls.length).toBeLessThanOrEqual(2)
+    expect(closes).toEqual([])
+    expect(version).toBe(0)
+  })
+
+  it('a Machine that does not push is asked every 10 s, as before, and only while the window has the focus', async () => {
+    pushes = false
+    const { default: ChecksBadges, UNPUSHED_MS } = await load()
+    render(<ChecksBadges subject={ticketSubject(7)} />)
+    await screen.findByTestId('checks-gate')
+    await settle()
+    const start = checksCalls.length
+    await act(async () => await vi.advanceTimersByTimeAsync(UNPUSHED_MS))
+    expect(checksCalls).toHaveLength(start)
+    await act(async () => await vi.advanceTimersByTimeAsync(UNPUSHED_MS))
+    expect(checksCalls).toHaveLength(start + 1)
+    await focus(false)
+    await act(async () => await vi.advanceTimersByTimeAsync(UNPUSHED_MS * 6))
+    expect(checksCalls).toHaveLength(start + 1)
+    await focus(true)
+    expect(checksCalls).toHaveLength(start + 2)
+  })
+
+  it('closes the subscription, and leaves no timer, when the last badge of the Project is gone', async () => {
+    // A chain of timeouts polls too. Testing Library's own waits would hang on such a clock: the answers are waited for here.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    const { default: ChecksBadges, FOCUS_CHECK_MS } = await load()
+    const view = render(<ChecksBadges subject={ticketSubject(7)} />)
+    for (let i = 0; i < 20 && screen.queryByTestId('checks-gate') === null; i++) await settle()
+    expect(screen.queryByTestId('checks-gate')).not.toBeNull()
+    await settle()
     view.unmount()
+    await settle()
     const after = checksCalls.length
-    await act(async () => await vi.advanceTimersByTimeAsync(POLL_MS * 2))
-    expect(checksCalls.length).toBe(after)
+    expect(closes).toHaveLength(after)
+    expect(vi.getTimerCount()).toBe(0)
+    await act(async () => await vi.advanceTimersByTimeAsync(FOCUS_CHECK_MS * 2))
+    expect(checksCalls).toHaveLength(after)
   })
 })
 

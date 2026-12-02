@@ -23,6 +23,7 @@ import { handlerFailure, IPC_CHANNEL_PREFIX, type InvokeInput, type InvokeName, 
 import { linkedChanged, linkedEvent, linkedInvoke, linkedOpen, linkedState, type LinkedState } from '../../shared/ipc/linked'
 import { onNewDocument, type Client, type NavigatingClient } from '../clients'
 import { appWindows } from '../sign-in-windows'
+import { notOpenRefusal } from '../link/ipc-adapter'
 import { appRemoteCalls, type RemoteCalls } from '../link/remote-calls'
 import { appLinkProblem, onAppLinkStart } from '../link/service'
 import { debugAccess } from '../settings/store'
@@ -110,8 +111,10 @@ function release(screen: Screen): void {
  * by the folder it names (workflow and pipeline: their hubs key by client and path.resolve of the
  * real path, src/main/workflow/watch.ts, stages.ts), so `P` and `P/`, or `C:/p` and `C:\p`, are one
  * subscription there.
+ * `whole`: the whole input names the subscription, the string of it in JSON (the subscriptions of the
+ * push scheduler, src/main/push/handlers.ts): its close takes the same input.
  */
-type Spelling = 'as-sent' | 'resolved'
+type Spelling = 'as-sent' | 'resolved' | 'whole'
 
 /** A subscribing call: the call that ends it, the input field naming the root in both, and how roots compare. */
 type SubscribingRules = {
@@ -131,6 +134,10 @@ const SUBSCRIBING = {
   'workflow.open': { close: 'workflow.close', key: 'root', spelling: 'resolved' },
   'pipeline.get': { close: 'pipeline.close', key: 'root', spelling: 'resolved' },
   'docs.open': { close: 'docs.close', key: 'projectId', spelling: 'as-sent' },
+  'claudeHome.watchLive': { close: 'claudeHome.unwatchLive', key: 'projectRoot', spelling: 'whole' },
+  'claudeHome.watchSubagents': { close: 'claudeHome.unwatchSubagents', key: 'projectRoot', spelling: 'whole' },
+  'bindings.watchSignals': { close: 'bindings.unwatchSignals', key: 'projectRoot', spelling: 'whole' },
+  'checks.watch': { close: 'checks.unwatch', key: 'root', spelling: 'whole' },
 } as const satisfies SubscribingRules
 
 interface Rule {
@@ -157,8 +164,8 @@ function resolvedKey(root: string): string {
 interface Subscription {
   machine: string
   rule: Rule
-  /** Every spelling of the root the windows sent; the Linked machine remembers each (OpenedRoots). */
-  spellings: Set<string>
+  /** The input of a close for every spelling of the root the windows sent; the Linked machine remembers each (OpenedRoots). */
+  closes: Map<string, unknown>
   /** The ids of the windows subscribed. */
   windows: Set<number | string>
 }
@@ -167,20 +174,20 @@ interface Subscription {
 const subscriptions = new Map<string, Subscription>()
 
 /** The subscription a call names when it opens or closes one, by its rule and the root it sent. */
-function subscriptionOf(machine: string, rule: Rule, input: unknown): { id: string; root: string } | undefined {
+function subscriptionOf(machine: string, rule: Rule, input: unknown): { id: string; root: string; close: unknown } | undefined {
   if (typeof input !== 'object' || input === null) return undefined
   const root = (input as Record<string, unknown>)[rule.key]
   if (typeof root !== 'string') return undefined
-  const key = rule.spelling === 'resolved' ? resolvedKey(root) : root
-  return { id: `${machine}\0${rule.close}\0${key}`, root }
+  const key = rule.spelling === 'resolved' ? resolvedKey(root) : rule.spelling === 'whole' ? JSON.stringify(input) : root
+  return { id: `${machine}\0${rule.close}\0${key}`, root, close: rule.spelling === 'whole' ? input : { [rule.key]: root } }
 }
 
 /** Ends a subscription on its Linked machine under each spelling but `sent`, which the window's own close carries. */
 function closeOnMachine(subscription: Subscription, sent?: string): void {
-  for (const root of subscription.spellings) {
+  for (const [root, input] of subscription.closes) {
     if (root === sent) continue
     void follow()
-      ?.call(subscription.machine, subscription.rule.close, { [subscription.rule.key]: root })
+      ?.call(subscription.machine, subscription.rule.close, input)
       .then((result) => {
         if (!result.ok) console.warn(`[linked] Machine ${subscription.machine} did not end a subscription (${subscription.rule.close}): ${result.error}`)
       })
@@ -202,8 +209,11 @@ function unsubscribe(screen: Screen): void {
  */
 interface Counted {
   answer?: IpcResult<unknown>
-  after?: () => void
+  after?: (result: IpcResult<unknown>) => void
 }
+
+/** Whether a Linked machine refused a call before any handler of it ran (src/main/link/ipc-adapter.ts). */
+const refused = (channel: string, result: IpcResult<unknown>): boolean => !result.ok && (result.error === notOpenRefusal(channel) || result.error.endsWith(': access is off'))
 
 /**
  * Counts the window in or out of the subscription that `channel` opens or closes. A close is
@@ -223,13 +233,22 @@ function countWindow(screen: Screen | undefined, machine: string, channel: strin
     // leave the count, and the subscription would outlive every window.
     if (screen.isDestroyed?.() === true) return { answer: { ok: false, error: `${channel}: the window is gone` } }
     // Counted before the call goes: a close of another window meanwhile keeps the subscription.
-    if (known === undefined) subscriptions.set(named.id, { machine, rule, spellings: new Set([named.root]), windows: new Set([screen.id]) })
+    const counted = known?.windows.has(screen.id) === true
+    if (known === undefined) subscriptions.set(named.id, { machine, rule, closes: new Map([[named.root, named.close]]), windows: new Set([screen.id]) })
     else {
-      known.spellings.add(named.root)
+      known.closes.set(named.root, named.close)
       known.windows.add(screen.id)
     }
     watch(screen)
-    return {}
+    if (counted) return {}
+    // Refused, it subscribed nobody: the window is not counted, and nothing is closed there for it.
+    return {
+      after: (result) => {
+        const subscription = subscriptions.get(named.id)
+        if (!refused(channel, result) || subscription?.windows.delete(screen.id) !== true) return
+        if (subscription.windows.size === 0) subscriptions.delete(named.id)
+      },
+    }
   }
   if (known === undefined) return {}
   if (!known.windows.delete(screen.id)) return { answer: { ok: true, value: { closed: false } } }
@@ -280,7 +299,7 @@ export default [
     const counted = countWindow(event.sender as unknown as Screen | undefined, machine, channel, input)
     if (counted.answer !== undefined) return counted.answer
     const result = await calls.call(machine, channel, input)
-    counted.after?.()
+    counted.after?.(result)
     return result
   }),
 

@@ -103,8 +103,10 @@ removed does not come back during this run of the app. A Session worfy runs gets
 inside them. A folder's name alone proves nothing. A Session whose working directory cannot be read counts only for a local caller,
 and only in the folder with the exact name.
 
-**Following changes.** The list updates as files change. While a Session is live, worfy asks again every 2 seconds, because a
-process can die without removing its file.
+**Following changes.** The list updates as files change, within a second: main sends the live Sessions when they changed. While a
+Session is live, main also looks every 2 seconds whether its process runs, because a process can die without removing its file.
+Every 30 seconds the list is read afresh, for a change whose event was lost. A Linked machine with a worfy that does not push is
+asked every 5 seconds while it has a live Session.
 
 #### On a Linked machine
 

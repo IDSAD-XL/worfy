@@ -416,29 +416,37 @@ describe('IPC subscription failures', () => {
     }
   })
 
-  it('claudeHome.live: a failure is one error toast; a poll that fails the same way neither announces it again nor brings back a closed one; a success takes it down', async () => {
+  it('claudeHome.live: a failure is one error toast; a subscription that fails the same way neither announces it again nor brings back a closed one; a success takes it down', async () => {
     vi.resetModules()
     vi.useFakeTimers()
     let live: { ok: true; value: { live: unknown[] } } | { ok: false; error: string } = { ok: false, error: 'claudeHome.live: Mini is unreachable' }
     const session = { sessionId: 's1', pid: 1, cwd: '/repo', startedAt: 1, kind: 'interactive' }
+    let version = 0
+    let pushed: ((payload: unknown) => void) | undefined
     ;(globalThis as { worfy?: unknown }).worfy = {
       invoke: (channel: string) => {
         if (channel === 'claudeHome.sessions') return Promise.resolve({ ok: true, value: { live: [session], history: [{ sessionId: 's1', title: 'one' }] } })
-        if (channel === 'claudeHome.live') return Promise.resolve(live)
+        // A Machine that cannot be reached: the subscription itself fails, and is tried again.
+        if (channel === 'claudeHome.watchLive') return Promise.resolve(live.ok ? { ok: true, value: { version: (version += 1), result: live } } : live)
         return new Promise(() => undefined)
       },
-      on: () => 1,
+      on: (channel: string, handler: (payload: unknown) => void) => {
+        if (channel === 'claudeHome.livePushed') pushed = handler
+        return 1
+      },
       off: () => undefined,
     }
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
       const { renderHook } = await import('@testing-library/react')
       const store = await import('../../src/renderer/toast/toasts')
-      const { useClaudeHome, LIVE_POLL_MS } = await import('../../src/renderer/claude-home/useClaudeHome')
+      const { useClaudeHome } = await import('../../src/renderer/claude-home/useClaudeHome')
+      const { UNPUSHED_MS } = await import('../../src/renderer/push')
       store.resetToasts()
       const errors = () => store.toasts.getState().toasts.filter((toast) => toast.kind === 'error')
+      // As long as a key that fails waits for its next try at most.
       const poll = () => act(async () => {
-        await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
+        await vi.advanceTimersByTimeAsync(UNPUSHED_MS * 12)
       })
       renderHook(() => useClaudeHome('/repo'))
       await act(async () => {
@@ -455,12 +463,14 @@ describe('IPC subscription failures', () => {
       // An answer in between, then the failure again: shown again.
       live = { ok: true, value: { live: [session] } }
       await poll()
+      // It is pushed now, the failure too.
+      const push = () => act(() => pushed?.({ projectRoot: '/repo', version: (version += 1), result: live }))
       live = { ok: false, error: 'claudeHome.live: Mini is unreachable' }
-      await poll()
+      push()
       expect(errors()).toHaveLength(1)
       // A success takes it down.
       live = { ok: true, value: { live: [session] } }
-      await poll()
+      push()
       expect(errors()).toEqual([])
       store.resetToasts()
     } finally {
@@ -478,6 +488,7 @@ describe('IPC subscription failures', () => {
       invoke: (channel: string, input: { projectRoot: string }) => {
         const root = input.projectRoot
         if (channel === 'claudeHome.sessions') return Promise.resolve({ ok: true, value: { live: [session(root)], history: [{ sessionId: `s${root}`, title: 'one' }] } })
+        if (channel === 'claudeHome.watchLive') return Promise.resolve({ ok: false, error: 'claudeHome.watchLive: not open to Linked machines' })
         if (channel === 'claudeHome.live') return Promise.resolve(live[root])
         return new Promise(() => undefined)
       },
@@ -488,11 +499,12 @@ describe('IPC subscription failures', () => {
     try {
       const { renderHook } = await import('@testing-library/react')
       const store = await import('../../src/renderer/toast/toasts')
-      const { useClaudeHome, LIVE_POLL_MS } = await import('../../src/renderer/claude-home/useClaudeHome')
+      const { useClaudeHome } = await import('../../src/renderer/claude-home/useClaudeHome')
+      const { UNPUSHED_MS } = await import('../../src/renderer/push')
       store.resetToasts()
       const texts = () => store.toasts.getState().toasts.filter((toast) => toast.kind === 'error').map((toast) => toast.text)
       const poll = () => act(async () => {
-        await vi.advanceTimersByTimeAsync(LIVE_POLL_MS)
+        await vi.advanceTimersByTimeAsync(UNPUSHED_MS)
       })
       renderHook(() => useClaudeHome('/a'))
       await act(async () => {

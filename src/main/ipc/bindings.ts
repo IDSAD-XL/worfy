@@ -6,14 +6,27 @@
 // `bindings.changed`, until it is destroyed.
 import { resolve } from 'node:path'
 import { EMPTY_AGENT_SIGNALS, type AgentSignals } from '../../shared/binding/resolve'
-import { bindingsChanged, bindingsGet, bindingsRemove, bindingsSet, bindingsSignals } from '../../shared/ipc/bindings'
+import {
+  bindingsChanged,
+  bindingsGet,
+  bindingsRemove,
+  bindingsSet,
+  bindingsSignals,
+  bindingsSignalsPushed,
+  bindingsUnwatchSignals,
+  bindingsWatchSignals,
+  type SessionBindingSignals,
+} from '../../shared/ipc/bindings'
 import { BindingSignalReader } from '../claude-home/binding-signals'
-import { ClaudeHomeRegistry, gitWorktrees, type RegistryRoot } from '../claude-home/registry'
+import { ClaudeHomeRegistry, gitWorktrees, rootPath, type RegistryRoot } from '../claude-home/registry'
 import { appAgentIndex } from '../claude-home/subagents'
 import { clientOf, type Client } from '../clients'
 import { isRemoteCall, projectRootOf } from '../link/caller'
 import { bindingStore, type BindingStore } from '../layout/bindings'
 import { projectStore } from '../projects/store'
+import { pushHandlers, type PushCaller } from '../push/handlers'
+import { appPush, type PushScheduler } from '../push/scheduler'
+import { pushedTranscript, transcriptTopics } from '../push/transcripts'
 import { claudeHome } from '../storage/paths'
 import { appCodexBindingSignals } from '../vendors/codex/binding'
 import { appCodexSessions } from '../vendors/codex/sessions-on-canvas'
@@ -42,6 +55,7 @@ export function bindingsHandlers(
   reader = new BindingSignalReader(),
   projects: () => readonly { readonly path: string }[] = () => projectStore().list(),
   vendors: () => readonly VendorBindingSignals[] = () => [],
+  push: PushScheduler = appPush,
 ): HandlerModule {
   const subscribed = new WeakSet<Client>()
   const subscribe = (client: Client | undefined): void => {
@@ -55,6 +69,42 @@ export function bindingsHandlers(
       subscribed.delete(client)
     })
   }
+  // A Claude home folder name stands for several paths: a Linked machine names a Project root
+  // or one of its worktrees, not any folder inside (src/main/link/caller.ts, projectRootOf).
+  // git runs at the real path the check answered, and the root is judged strictly; a window's
+  // root is `local` (RegistryRoot), as in src/main/ipc/claude-home.ts.
+  const rootOf = async (projectRoot: string, event: { readonly sender?: unknown }): Promise<RegistryRoot> => {
+    const root = resolve(projectRoot)
+    return isRemoteCall(event) ? { path: root, gitAt: await projectRootOf(event, root, projects, gitWorktrees, 'the Project root') } : { path: root, local: true }
+  }
+  const signalsOf = async (at: RegistryRoot, sessionId: string, path: string | null): Promise<SessionBindingSignals> => {
+    if (path !== null) return { found: true, ...(await reader.session(path)) }
+    // No Claude transcript: a Session of another Vendor, from its history (its Subagents are not read).
+    for (const vendor of vendors()) {
+      const session = await vendor.session(rootPath(at), sessionId)
+      if (session !== null) return { found: true, session, subagents: [] }
+    }
+    return { found: false, session: EMPTY_AGENT_SIGNALS, subagents: [] }
+  }
+  const signals = pushHandlers<{ projectRoot: string; sessionId: string }, SessionBindingSignals>(push, {
+    channel: bindingsWatchSignals.name,
+    source: ({ projectRoot, sessionId }, caller: PushCaller) => {
+      const transcript = pushedTranscript((at) => transcripts().transcriptPath(at, sessionId))
+      let path: string | null = null
+      return {
+        topics: transcriptTopics(sessionId),
+        read: async (fresh) => {
+          const at = await rootOf(projectRoot, caller)
+          path = await transcript.path(at, fresh)
+          return signalsOf(at, sessionId, path)
+        },
+        allowed: () => rootOf(projectRoot, caller),
+        // The history of a Session of another Vendor is read from its process: never for nothing.
+        pace: ({ found }) => ({ safetyMs: found && path === null ? Infinity : transcript.safetyMs() }),
+      }
+    },
+    send: (target, input, update) => emit(target, bindingsSignalsPushed, { ...input, ...update }),
+  })
   return [
     defineHandler(bindingsGet, ({ projectId }, { event }) => {
       subscribe(clientOf(event))
@@ -63,21 +113,11 @@ export function bindingsHandlers(
     defineHandler(bindingsSet, ({ projectId, sessionId, agentId, target }) => store().set(projectId, { sessionId, agentId }, target)),
     defineHandler(bindingsRemove, ({ projectId, sessionId, agentId }) => store().remove(projectId, { sessionId, agentId })),
     defineHandler(bindingsSignals, async ({ projectRoot, sessionId }, { event }) => {
-      const root = resolve(projectRoot)
-      // A Claude home folder name stands for several paths: a Linked machine names a Project root
-      // or one of its worktrees, not any folder inside (src/main/link/caller.ts, projectRootOf).
-      // git runs at the real path the check answered, and the root is judged strictly; a window's
-      // root is `local` (RegistryRoot), as in src/main/ipc/claude-home.ts.
-      const at: RegistryRoot = isRemoteCall(event) ? { path: root, gitAt: await projectRootOf(event, root, projects, gitWorktrees, 'the Project root') } : { path: root, local: true }
-      const path = await transcripts().transcriptPath(at, sessionId)
-      if (path !== null) return { found: true, ...(await reader.session(path)) }
-      // No Claude transcript: a Session of another Vendor, from its history (its Subagents are not read).
-      for (const vendor of vendors()) {
-        const session = await vendor.session(root, sessionId)
-        if (session !== null) return { found: true, session, subagents: [] }
-      }
-      return { found: false, session: EMPTY_AGENT_SIGNALS, subagents: [] }
+      const at = await rootOf(projectRoot, event)
+      return signalsOf(at, sessionId, await transcripts().transcriptPath(at, sessionId))
     }),
+    defineHandler(bindingsWatchSignals, signals.watch),
+    defineHandler(bindingsUnwatchSignals, signals.unwatch),
   ]
 }
 

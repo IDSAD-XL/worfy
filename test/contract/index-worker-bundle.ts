@@ -15,6 +15,9 @@ export const INDEX_WORKER = join(__dirname, '..', '..', 'src', 'main', 'usage', 
 /** The same index with no watch of the file system: every question takes the names and stamps anew, so a test waits for no event. */
 export const UNWATCHED_INDEX_WORKER = join(__dirname, 'unwatched-index-worker.ts')
 
+/** The same index with a watch that runs and tells of nothing: every event is lost. */
+export const SILENT_INDEX_WORKER = join(__dirname, 'silent-index-worker.ts')
+
 /** Bundles the worker `entry` into `folder`: the file, and the files it was made of. */
 export async function bundleIndexWorker(folder: string, entry: string = INDEX_WORKER): Promise<{ file: string; inputs: string[] }> {
   const file = join(folder, 'worker.cjs')

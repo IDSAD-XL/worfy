@@ -110,7 +110,8 @@ preview and a status:
 
 The children Codex starts by itself (a review, a compaction, the memory consolidation, the guardian) are not shown, and
 neither is anything under them. A Codex Subagent has no transcript worfy reads, so its Node opens none. While one of
-them runs, the window asks for the tree again every 5 seconds, and each ask starts a short-lived Codex process.
+them runs, worfy asks for the tree again every 5 seconds, and each ask starts a short-lived Codex process; two windows on
+one Session share the asks.
 
 **Binding of a Codex Session.** A Codex Session binds to a Ticket by the same rules as a Claude Code Session
 ([Workflow, Binding](workflow.md#binding)). Its signals come from the commands of its Codex thread: the last

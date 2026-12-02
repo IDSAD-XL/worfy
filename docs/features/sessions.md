@@ -601,11 +601,23 @@ then to 200, then to the summary line, and the answer says that it was truncated
 | Asking for them, whether the Session runs | `src/main/claude-home/subagents.ts` |
 | Hidden entries, `hidden-subagents.json` in the Project's data folder | `src/main/claude-home/hidden-subagents.ts` |
 | The answer for a Linked machine | `src/main/ipc/claude-home.ts` |
+| When it is read again and sent | `src/main/push/scheduler.ts`, `src/main/push/transcripts.ts`, `src/main/usage/transcript-index/changes.ts` |
+| The renderer's subscriptions | `src/renderer/push.ts` |
 | Renderer state, fold, labels | `src/renderer/claude-home/subagents.ts` |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 
-**Data flow.** The renderer asks `claudeHome.subagents` every 2 seconds while a Subagent runs. `SubagentReader` asks the worker
+**Data flow.** A view of the Session on screen subscribes by `claudeHome.watchSubagents` and asks for nothing more: main's push
+scheduler (`src/main/push/scheduler.ts`) reads the answer again when the transcript index tells of a changed file of the Session
+or of its Subagents, at most once a second per Session, and sends `claudeHome.subagentsPushed` only when the answer changed. A
+change shows within 1 second; one that came while the answer was being read or had just been sent shows 1 second after that.
+Because an event of the file system may be lost, the answer is also read afresh 30 seconds after the last such read, 5 minutes
+for a Session at rest (nothing written for 10 minutes, or no transcript found three times; no process of it known). Windows that
+show one Session share the reads. A Linked machine is sent one answer at a time: the next one leaves when the last is out of the
+connection, and it is the latest, so a slow connection skips answers and keeps no queue of them. An answer over the 16 MB a connection
+carries is an error of that Session alone. Before a Linked machine is given an answer read earlier its access is checked again. A
+Linked machine with a worfy that does not push is asked every 5 seconds while a Subagent runs; one that cannot be reached, after 5,
+10, 20 and 40 seconds and then every minute. `SubagentReader` asks the worker
 thread of the transcript index, which keeps a cursor in each file and reads only what was appended since, and only for a file
 the file system's events say changed; it notes when each Subagent file last changed. An answer with nothing changed comes back
 as the one the main process already has, so the main process lists, states and reads no Subagent file. `SubagentReader` adds
@@ -613,5 +625,6 @@ as the one the main process already has, so the main process lists, states and r
 
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
+`test/unit/push-scheduler.test.ts`, `test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`,
 `test/e2e/subagent-tree.spec.ts`.
 

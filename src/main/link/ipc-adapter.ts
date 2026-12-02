@@ -94,6 +94,8 @@ export class LinkSender extends EventEmitter implements Client {
     local: () => LocalMachine,
     /** A `project` sender of a Machine with read-only access: it passes on `read` events only. */
     readonly readOnly = false,
+    /** LinkPeerOptions.deliver. */
+    private readonly deliverEvent?: NonNullable<LinkPeerOptions['deliver']>,
   ) {
     super()
     this.id = `link:${machineId}/${nextClientNumber++}`
@@ -101,15 +103,29 @@ export class LinkSender extends EventEmitter implements Client {
   }
 
   send(channel: string, ...args: unknown[]): void {
-    if (this.destroyed) return
+    const name = this.passes(channel, args[0])
+    if (name !== null) this.push(name, args[0])
+  }
+
+  /** As `send`; what becomes of it: Client.deliver (src/main/clients.ts). */
+  deliver(channel: string, payload: unknown, out: () => void): boolean {
+    const name = this.passes(channel, payload)
+    if (name !== null && this.deliverEvent !== undefined) return this.deliverEvent(name, payload, out)
+    if (name !== null) this.push(name, payload)
+    out()
+    return true
+  }
+
+  /** The name an event goes out under; null — it stays on this Machine. */
+  private passes(channel: string, payload: unknown): string | null {
+    if (this.destroyed) return null
     const name = channel.startsWith(IPC_CHANNEL_PREFIX) ? channel.slice(IPC_CHANNEL_PREFIX.length) : channel
     // Unknown names are closed: only a channel declared with this sender's mark goes out.
-    if (accessOf(name) !== this.hears) return
+    if (accessOf(name) !== this.hears) return null
     // Read-only: an event not marked `read` (Terminal output) stays here, as does an unknown mark.
-    if (this.readOnly && useOf(name) !== 'read') return
+    if (this.readOnly && useOf(name) !== 'read') return null
     // An event of a Project local to this Machine (the Demo project) stays here (caller.ts).
-    if (localProjectIn(name, args[0]) !== null) return
-    this.push(name, args[0])
+    return localProjectIn(name, payload) === null ? name : null
   }
 
   isDestroyed(): boolean {
@@ -131,6 +147,8 @@ export interface LinkPeerOptions {
   describe: () => string
   /** Sends an IPC event frame over the connection. */
   push: (channel: string, payload: unknown) => void
+  /** Sends one whose sender hears what becomes of it (LinkConnection.deliver); `push`, taken as out at once, without it. */
+  deliver?: (channel: string, payload: unknown, out: () => void) => boolean
   local: () => LocalMachine
   /** Adds the `project` client to main's clients (src/main/broadcast.ts); none in tests that do not need broadcasts. */
   addClient?: (client: Client) => void
@@ -172,8 +190,8 @@ export class LinkPeer {
       if (this.project.readOnly === readOnly) return
       this.dropProject()
     }
-    const { machineId, push, local } = this.options
-    const client = new LinkSender(machineId, 'project', push, local, readOnly)
+    const { machineId, push, local, deliver } = this.options
+    const client = new LinkSender(machineId, 'project', push, local, readOnly, deliver)
     this.project = client
     try {
       this.options.addClient?.(client)

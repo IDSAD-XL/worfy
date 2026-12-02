@@ -589,8 +589,10 @@ binds and removes as here.
 - **A Subagent has no cwd or branch of its own.** Its file carries its Session's, so they are dropped from its signals, and its
   task decides unless it claims or calls `/epic-wave` or `/ship-ticket`.
 - **Reading is incremental.** main folds the new lines of each transcript into a state, so asking again costs only what was
-  appended. The renderer asks again when a transcript changes and every 3 s for a live Session, because a Subagent's file is not
-  watched.
+  appended. They are read again when the transcript index tells of a changed file of the Session or of its Subagents, at most once
+  a second per Session, and sent to the renderer only when they changed; the same safety read as for a Subagent tree
+  ([Sessions](sessions.md)) finds a change whose event was lost. A Linked machine with a worfy that does not push is asked when a
+  transcript changes and every 5 s for a live Session.
 - **A Codex Session is read from its thread.** It has no transcript file. Its commands come from its Codex thread through
   the history of the Codex driver, by the same parse as a Claude Code Bash command, and the branch is the one checked out
   now in the folder of its last command. Codex is asked again only when the Project's list of Codex Sessions, asked every
@@ -620,7 +622,7 @@ The claim, the Ticket path and the worktree folder are read with `\` as well as 
 | The rail block | `src/renderer/session/rail/BindingRail.tsx` |
 | The readers elsewhere | `src/renderer/canvas/family.ts`, `src/main/layout/archive.ts`, `src/renderer/canvas/arrange-by-epic-command.ts`, `src/renderer/canvas/arrangement-record.ts` |
 
-**Data flow.** `useSessionSignals` calls `bindings.signals` for each Session on the plane, and `BindingSignalReader` answers with
+**Data flow.** `useSessionSignals` subscribes by `bindings.watchSignals` for each Session on the plane, and `BindingSignalReader` answers with
 the signals of the Session and of each Subagent that has a transcript. It reads no file itself: the worker thread of the
 transcript index reads the files, from the same reads as the Subagent tree, and an answer with nothing changed comes back as
 the one the main process already has. The automatic Archive and the Limits ledger ask it the same way. `useManualBindings` calls `bindings.get`, then follows

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { SubagentInfo } from '../../shared/transcript/subagents'
-import { INTERRUPTED_TOOLTIP, TREE_POLL_MS } from '../claude-home/subagents'
-import { invoke } from '../ipc'
+import { INTERRUPTED_TOOLTIP } from '../claude-home/subagents'
 import { useNow } from '../limits/useLimits'
+import { useAgentTails, type TailAgent } from './agent-tails'
 import { criticReviewOf, isCritic, objectionCount, productAgentName, productAgentState, productAgentTime } from './product-agents'
 
 // The list the agents strip of a Product Session opens (ProductSessionPanel.tsx; worfy-product-session
@@ -11,52 +11,22 @@ import { criticReviewOf, isCritic, objectionCount, productAgentName, productAgen
 // of its own with the time and the critic's objections — «working · 1 min · 3 objections», «done · 4 min ago»
 // (ticket 22). The words are in product-agents.ts.
 
-/** The end of a critic's transcript read for its review: the Write of the review comes just before its answer. */
-const REVIEW_WINDOW_BYTES = 2 * 1024 * 1024
-
-/** How often the transcript of a running critic is read again while the list is open: the Subagent tree's pace. */
-const RUNNING_READ_MS = TREE_POLL_MS
-
 /**
  * The number of objections of each critic in `agents`, by agent id, once its transcript holds the Write of
- * its review. Read when the list opens and when a critic's state changes, and every RUNNING_READ_MS while a
- * critic runs: it writes its review before it answers. The agent id is enough — the live events of the
+ * its review. Read when the list opens and when a critic's state changes, and again while a critic runs
+ * (agent-tails.ts): it writes its review before it answers. The agent id is enough — the live events of the
  * Session name it before the Subagent tree has read the critic's files. A read that fails, or a transcript
  * not written yet, leaves that critic without a number.
  */
 function useObjectionCounts(root: string | undefined, session: string | null, agents: readonly SubagentInfo[]): ReadonlyMap<string, number> {
   const [counts, setCounts] = useState<ReadonlyMap<string, number>>(new Map())
-  const critics = agents.filter((info) => isCritic(info) && info.agentId !== null)
-  // The critics and their states, as one value: a new tree with the same critics in the same states reads nothing.
-  const key = JSON.stringify(critics.map((info) => [info.agentId, info.status]))
-  useEffect(() => {
-    const entries = JSON.parse(key) as [string, SubagentInfo['status']][]
-    if (root === undefined || session === null || entries.length === 0) return
-    let live = true
-    const failed = new Set<string>()
-    const read = (agentId: string) =>
-      void invoke('claudeHome.subagentTranscript', { projectRoot: root, sessionId: session, agentId, back: { bytes: REVIEW_WINDOW_BYTES } }).then((result) => {
-        if (!live) return
-        if (!result.ok) {
-          // Once per opening: a running critic is read again and again.
-          if (!failed.has(agentId)) console.error(`claudeHome.subagentTranscript ${session}/${agentId} failed:`, result.error)
-          failed.add(agentId)
-          return
-        }
-        const text = criticReviewOf(result.value.events)
-        if (text === undefined) return
-        const count = objectionCount(text)
-        if (count === undefined) return
-        setCounts((was) => (was.get(agentId) === count ? was : new Map(was).set(agentId, count)))
-      })
-    for (const [agentId] of entries) read(agentId)
-    const running = entries.filter(([, status]) => status === 'running').map(([agentId]) => agentId)
-    const timer = running.length > 0 ? setInterval(() => running.forEach(read), RUNNING_READ_MS) : undefined
-    return () => {
-      live = false
-      if (timer !== undefined) clearInterval(timer)
-    }
-  }, [root, session, key])
+  const critics = agents.flatMap((info): TailAgent[] => (isCritic(info) && info.agentId !== null ? [[info.agentId, info.status]] : []))
+  useAgentTails(root, session, critics, (agentId, result) => {
+    const text = result.ok ? criticReviewOf(result.events) : undefined
+    const count = text === undefined ? undefined : objectionCount(text)
+    if (count === undefined) return
+    setCounts((was) => (was.get(agentId) === count ? was : new Map(was).set(agentId, count)))
+  })
   return counts
 }
 

@@ -5,12 +5,11 @@
 // Sessions (`claudeHome.sessions`, which also subscribes this window to `claudeHome.changed`), the
 // last one to leave closes the subscription (`claudeHome.close`).
 //
-// The live list is asked again (`claudeHome.live`) when the registry changes and every
-// LIVE_POLL_MS while a Session is live: a process that dies without removing its registry file
-// changes no file, and only asking again shows that it is gone.
+// The live list is subscribed to while a view uses the Project (`claudeHome.watchLive`, ../push.ts): main sends it when
+// the registry of Sessions changes, and when the process of one is gone, which changes no file.
 //
 // The history (titles) is read once for a Session that appears in a live list and that no history
-// read has covered yet, and then on the next poll after its transcript changed while it still has
+// read has covered yet, and then within TITLE_READ_MS after its transcript changed while it still has
 // no title. The second read exists because Claude Code writes the registry file before the first
 // prompt creates the transcript: the read made when the Session appears finds no transcript, so the
 // title can only come from a later one. A Session that a `claudeHome.sessions` answer already
@@ -36,10 +35,11 @@ import type { AgentEvent } from '../../shared/agent/events'
 import { CODEX_LOADING_RETRY_MS, CODEX_SESSIONS_POLL_MS, TRANSCRIPT_WINDOW_BYTES, type HistorySession, type LiveSession } from '../../shared/ipc/claude-home'
 import type { InvokeOutput } from '../../shared/ipc/channels'
 import { invoke, readableReason, showSubscribeError, subscribe } from '../ipc'
+import { pushedChannel } from '../push'
 import { dismissToast, showToast, toasts } from '../toast/toasts'
 
-/** How often the live list is asked again while a Session is live. */
-export const LIVE_POLL_MS = 2000
+/** How long after a change of an untitled Session's transcript its title is read. */
+export const TITLE_READ_MS = 2000
 /**
  * Events kept per transcript while the reader has not asked for older ones; older ones are
  * dropped first. Events brought by «Load earlier» stay: the reader asked for them (ticket 21).
@@ -109,14 +109,15 @@ function setEntry(root: string, change: Partial<ClaudeHomeEntry>): void {
 // ── live Sessions and history ───────────────────────────────────────────────
 
 const users = new Map<string, number>()
-const polls = new Map<string, ReturnType<typeof setInterval>>()
+/** The reading of titles that waits, by root. */
+const titleReads = new Map<string, ReturnType<typeof setTimeout>>()
 /** The polls of the whole list of each root whose Codex answered. */
 const codexPolls = new Map<string, ReturnType<typeof setInterval>>()
 /** The one ask of each root whose Codex was still loading at the last answer. */
 const codexRetries = new Map<string, ReturnType<typeof setTimeout>>()
 /**
  * Live Sessions whose history was read since they appeared, by root: listed live by a
- * `claudeHome.sessions` answer, or given their one read by `refreshLive`.
+ * `claudeHome.sessions` answer, or given their one read by `takeLive`.
  */
 const reread = new Map<string, Set<string>>()
 /** Number of the latest `claudeHome.sessions` or `claudeHome.live` request, for every root. */
@@ -135,20 +136,6 @@ interface TranscriptReader {
 /** Readers of each transcript, by transcriptKey. */
 const readers = new Map<string, TranscriptReader>()
 let subscribed = false
-
-function schedulePoll(root: string): void {
-  const live = useClaudeHomeStore.getState().byRoot[root]?.live ?? []
-  const timer = polls.get(root)
-  if (live.length > 0 && timer === undefined && users.has(root)) {
-    polls.set(
-      root,
-      setInterval(() => void refreshLive(root), LIVE_POLL_MS),
-    )
-  } else if (live.length === 0 && timer !== undefined) {
-    clearInterval(timer)
-    polls.delete(root)
-  }
-}
 
 /** Asks for the whole list of `root` every CODEX_SESSIONS_POLL_MS while its Codex answers and the root is used. */
 function scheduleCodexPoll(root: string, codex: boolean): void {
@@ -202,7 +189,6 @@ async function refreshAll(root: string): Promise<void> {
     applied.set(root, { ...shown, history: request })
     setEntry(root, { error: result.error })
   }
-  schedulePoll(root)
 }
 
 /** A live Session that has neither a name in the registry nor a title in the history. */
@@ -215,7 +201,7 @@ function wantsTitle(root: string, sessionId: string): boolean {
 /**
  * A Session that may still need a title: no name in the registry, no title in the history. Unlike
  * `wantsTitle` it does not ask for the Session to be in the live list yet, so a transcript change
- * that arrives before the answer listing the Session as live is kept until the next poll.
+ * that arrives before the answer listing the Session as live is kept until that answer.
  */
 function mayWantTitle(root: string, sessionId: string): boolean {
   const entry = useClaudeHomeStore.getState().byRoot[root]
@@ -230,7 +216,7 @@ const liveErrors = new Map<string, string>()
 
 /**
  * A failed `claudeHome.live` of `root`: an `error` toast, unless the same reason for the root is
- * already shown — a poll that fails again neither announces it again nor brings back a closed toast.
+ * already shown — a read that fails again neither announces it again nor brings back a closed toast.
  */
 function liveFailed(root: string, error: string): void {
   const text = `Live Sessions not read: ${readableReason(error)}`
@@ -257,39 +243,71 @@ function liveAnswered(root: string): void {
   if (shown === answered && left !== answered) showToast({ kind: 'error', key: LIVE_ERROR, text: left })
 }
 
-async function refreshLive(root: string): Promise<void> {
-  const request = (lastRequest += 1)
-  const result = await invoke('claudeHome.live', { projectRoot: root })
-  if (!users.has(root)) return
+const livePushes = pushedChannel(
+  { watch: 'claudeHome.watchLive', unwatch: 'claudeHome.unwatchLive', pushed: 'claudeHome.livePushed', ask: 'claudeHome.live' },
+  ({ projectRoot }) => projectRoot,
+  ({ projectRoot }, result, _changed, asked) => {
+    if (users.has(projectRoot)) takeLive(projectRoot, result, asked)
+  },
+  {
+    stamp: () => (lastRequest += 1),
+    // The first list comes with the history (refreshAll).
+    askFirst: false,
+    polled: ({ projectRoot }) => (useClaudeHomeStore.getState().byRoot[projectRoot]?.live ?? []).length > 0,
+  },
+)
+
+/** A `claudeHome.live` of `root`: pushed by main, or asked for of a Machine that does not push. */
+function takeLive(root: string, result: { ok: true; value: { live: LiveSession[] } } | { ok: false; error: string }, asked: number | null): void {
   if (!result.ok) {
-    console.error(`claudeHome.live ${root} failed:`, result.error)
     liveFailed(root, result.error)
     return
   }
   liveAnswered(root)
   const shown = applied.get(root) ?? NONE_APPLIED
-  if (request < shown.live) return // a newer live list is on screen
-  applied.set(root, { ...shown, live: request })
+  if (asked !== null && shown.live !== Infinity && asked < shown.live) return // a newer live list is on screen
+  // Once main pushes the live list, a list asked for with the history does not replace it: main sends every change of it.
+  applied.set(root, { ...shown, live: asked ?? Infinity })
   const entry = useClaudeHomeStore.getState().byRoot[root] ?? EMPTY
   const known = new Set(entry.history.map((session) => session.sessionId))
-  const asked = readFor(root)
+  const read = readFor(root)
   setEntry(root, { live: result.value.live, error: undefined })
   // A Session that started since the history was read: read it once, for its title.
-  const fresh = result.value.live.filter((session) => !known.has(session.sessionId) && !asked.has(session.sessionId))
-  for (const session of fresh) asked.add(session.sessionId)
+  const fresh = result.value.live.filter((session) => !known.has(session.sessionId) && !read.has(session.sessionId))
+  for (const session of fresh) read.add(session.sessionId)
   // A Session whose transcript changed while it had no title: its first prompt may be there now.
   const changed = [...(untitled.get(root) ?? [])].filter((sessionId) => wantsTitle(root, sessionId))
   untitled.delete(root)
   if (fresh.length > 0 || changed.length > 0) void refreshAll(root)
-  else schedulePoll(root)
+}
+
+/** Reads the titles of the Sessions whose transcripts changed while they had none, TITLE_READ_MS after the first of them. */
+function scheduleTitles(root: string): void {
+  if (titleReads.has(root)) return
+  titleReads.set(
+    root,
+    setTimeout(() => {
+      titleReads.delete(root)
+      const marked = untitled.get(root)
+      if (marked === undefined) return
+      const changed = [...marked].filter((sessionId) => wantsTitle(root, sessionId))
+      // One not listed as live yet waits for the live list that names it (takeLive).
+      for (const sessionId of marked) if (changed.includes(sessionId) || !mayWantTitle(root, sessionId)) marked.delete(sessionId)
+      if (changed.length > 0) void refreshAll(root)
+    }, TITLE_READ_MS),
+  )
 }
 
 function onChanged(change: { projectRoot: string; sessions: boolean; transcripts: string[] }): void {
   const root = change.projectRoot
   if (!users.has(root)) return
-  if (change.sessions) void refreshLive(root)
+  // Main hears of the registry itself; this is for a Machine that does not push.
+  if (change.sessions) livePushes.changed({ projectRoot: root })
   for (const sessionId of change.transcripts) {
-    if (mayWantTitle(root, sessionId)) untitled.set(root, (untitled.get(root) ?? new Set()).add(sessionId))
+    if (mayWantTitle(root, sessionId)) {
+      untitled.set(root, (untitled.get(root) ?? new Set()).add(sessionId))
+      scheduleTitles(root)
+    }
     readers.get(transcriptKey(root, sessionId))?.follow()
   }
 }
@@ -309,7 +327,9 @@ function acquire(root: string): void {
   ensureSubscribed()
   const count = users.get(root) ?? 0
   users.set(root, count + 1)
-  if (count === 0) void refreshAll(root)
+  if (count > 0) return
+  void refreshAll(root)
+  livePushes.open({ projectRoot: root })
 }
 
 function release(root: string): void {
@@ -324,9 +344,9 @@ function release(root: string): void {
   untitled.delete(root)
   // Nobody shows this root any more: its failure is not news; the toast goes with the last one.
   liveAnswered(root)
-  const timer = polls.get(root)
-  if (timer !== undefined) clearInterval(timer)
-  polls.delete(root)
+  livePushes.close({ projectRoot: root })
+  clearTimeout(titleReads.get(root))
+  titleReads.delete(root)
   scheduleCodexPoll(root, false)
   scheduleCodexRetry(root, false)
   useClaudeHomeStore.setState(({ byRoot }) => {

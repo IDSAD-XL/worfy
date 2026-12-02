@@ -7,8 +7,9 @@ import { Worker } from 'node:worker_threads'
 import { app } from 'electron'
 import { claudeHome, dataRoot } from '../../storage/paths'
 import workerPath from './worker?modulePath'
+import { onRefreshTranscript, tellTranscriptChange, type ChangeNote } from './changes'
 import { inThread, WorkerIndex, withFallback, type TranscriptIndexPort } from './client'
-import type { IndexAnswers } from './protocol'
+import { refresh, type IndexAnswers, type IndexRequest } from './protocol'
 import { startIndex, type IndexStart } from './start'
 
 /** How long the app's quit waits for the index to be saved. */
@@ -21,13 +22,30 @@ export function appTranscriptIndex(): TranscriptIndexPort {
   if (shared !== undefined) return shared
   // Its state on disk in worfy's data folder (ADR-0005, the Amendment of 2026-12-01), never in the Claude home.
   const start: IndexStart = { home: claudeHome(), folder: join(dataRoot(), 'usage-index') }
-  const worker = new WorkerIndex(() => new Worker(workerPath, { workerData: start, name: 'worfy transcript index' }))
+  /** The worker that runs, for what is said to it beside the questions. */
+  let running: Worker | null = null
+  const worker = new WorkerIndex(() => {
+    const thread = new Worker(workerPath, { workerData: start, name: 'worfy transcript index' })
+    thread.on('message', (message: Partial<ChangeNote>) => {
+      if (message.changed !== undefined) tellTranscriptChange(message.changed)
+    })
+    thread.on('exit', () => {
+      if (running === thread) running = null
+      // Its watch is gone with it: the next question starts another, and this has whoever listens ask one.
+      tellTranscriptChange({ sessions: null, at: Date.now() })
+    })
+    return (running = thread)
+  })
   /** The index in this thread, once the worker could not start. */
   let local: IndexAnswers | null = null
   app.on('will-quit', () => {
     worker.flushSync(FLUSH_ON_QUIT_MS)
     local?.flush?.()
   })
-  shared = withFallback(worker.port, () => inThread((local = startIndex(start))))
+  onRefreshTranscript((path) => {
+    running?.postMessage({ id: -1, method: 'refresh', path } satisfies IndexRequest)
+    if (local !== null) refresh(local, path)
+  })
+  shared = withFallback(worker.port, () => inThread((local = startIndex(start, tellTranscriptChange))))
   return shared
 }

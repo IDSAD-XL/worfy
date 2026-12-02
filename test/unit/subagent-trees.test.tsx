@@ -1,7 +1,7 @@
 // The renderer's store of Subagent trees (ticket 15, src/renderer/claude-home/subagents.ts): when
 // the list of Sessions on the Canvas changes, a Session that stays in the list keeps its tree and
-// its reader, and is not asked again; a Session that leaves the list is released. The files are
-// asked again every POLL_MS while a Subagent runs, by the files or by a live Session's events.
+// its reader, and is not asked again; a Session that leaves the list is released. Main pushes the files; a
+// Machine that does not is asked on one timer while a Subagent runs, by the files or by a live Session's events.
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -24,18 +24,34 @@ let filesOf: (sessionId: string) => { signals: SubagentSignal[]; files: Subagent
 /** The Project's history main answers; with `codex`, the window asks for it every CODEX_SESSIONS_POLL_MS. */
 let history: { sessionId: string; modifiedAt: number }[]
 let codexList: boolean
+/** Whether main pushes the files: false is an older Linked machine. */
+let pushes: boolean
+/** While set, the answer of a subscription waits for it. */
+let hold: Promise<void> | undefined
+let pushed: ((payload: unknown) => void) | undefined
+let version: number
 
 beforeEach(() => {
   vi.resetModules()
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  // A chain of timeouts polls too: the tests that count the timers see it.
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
   asked = []
   changed = undefined
   filesOf = (sessionId) => ({ signals: running(sessionId), files: [], found: true })
   history = []
   codexList = false
+  pushes = true
+  hold = undefined
+  pushed = undefined
+  version = 0
   const bridge = {
     invoke: (channel: string, input: unknown) => {
       asked.push({ channel, input })
+      if (channel === 'claudeHome.watchSubagents') {
+        if (!pushes) return Promise.resolve({ ok: false, error: `${channel}: not open to Linked machines` })
+        const update = { version: (version += 1), result: { ok: true, value: filesOf((input as { sessionId: string }).sessionId) } }
+        return (hold ?? Promise.resolve()).then(() => ({ ok: true, value: update }))
+      }
       if (channel === 'claudeHome.subagents') {
         const { sessionId } = input as { sessionId: string }
         return Promise.resolve({ ok: true, value: filesOf(sessionId) })
@@ -44,11 +60,12 @@ beforeEach(() => {
         const entries = history.map((entry) => ({ ...entry, size: 0, live: false }))
         return Promise.resolve({ ok: true, value: { live: [], history: entries, ...(codexList ? { codex: true } : {}) } })
       }
-      if (channel === 'claudeHome.live') return Promise.resolve({ ok: true, value: { live: [] } })
+      if (channel === 'claudeHome.watchLive') return Promise.resolve({ ok: true, value: { version: 1, result: { ok: true, value: { live: [] } } } })
       return Promise.resolve({ ok: true, value: {} })
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
       if (channel === 'claudeHome.changed') changed = handler
+      if (channel === 'claudeHome.subagentsPushed') pushed = handler
       return 1
     },
     off: () => undefined,
@@ -61,7 +78,12 @@ afterEach(() => {
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
-const readsOf = (sessionId: string) => asked.filter(({ channel, input }) => channel === 'claudeHome.subagents' && (input as { sessionId: string }).sessionId === sessionId).length
+const asksOf = (channel: string, sessionId: string) => asked.filter((each) => each.channel === channel && (each.input as { sessionId: string }).sessionId === sessionId).length
+/** How often the Session's files were asked for: by the subscription, or by the plain call of a Machine that does not push. */
+const readsOf = (sessionId: string) => asksOf(pushes ? 'claudeHome.watchSubagents' : 'claudeHome.subagents', sessionId)
+const closesOf = (sessionId: string) => asksOf('claudeHome.unwatchSubagents', sessionId)
+/** Main sends the files of a Session. */
+const push = (sessionId: string, value: ReturnType<typeof filesOf>) => act(() => pushed?.({ projectRoot: ROOT, sessionId, version: (version += 1), result: { ok: true, value } }))
 
 async function mount(ids: string[]) {
   const store = await import('../../src/renderer/claude-home/subagents')
@@ -82,66 +104,153 @@ describe('useSubagentTrees: the list of Sessions changes', () => {
     expect(hook.result.current.get(A)).toHaveLength(1)
     expect(readsOf(A)).toBe(1)
     expect(readsOf(B)).toBe(1)
+    expect(closesOf(A)).toBe(0)
 
-    // A is still watched: a change of its transcript reads it again.
-    await act(async () => changed?.({ projectRoot: ROOT, sessions: false, transcripts: [A] }))
-    await vi.waitFor(() => expect(readsOf(A)).toBe(2))
+    // A is still subscribed to: what main sends of it is shown.
+    push(A, { signals: [], files: [], found: true })
+    expect(hook.result.current.has(A)).toBe(false)
+    expect(hook.result.current.get(B)).toHaveLength(1)
   })
 
-  it('releases a Session that leaves the list, and every Session on unmount', async () => {
+  it('closes the subscription of a Session that leaves the list, and every one on unmount', async () => {
     const { hook, store } = await mount([A, B])
     await vi.waitFor(() => expect(hook.result.current.size).toBe(2))
 
     await act(async () => hook.rerender({ list: [B] }))
     expect(Object.keys(store.useSubagentsStore.getState().bySession)).toEqual([`${ROOT}\0${B}`])
-    await act(async () => changed?.({ projectRoot: ROOT, sessions: false, transcripts: [A] }))
-    expect(readsOf(A)).toBe(1)
+    expect([closesOf(A), closesOf(B)]).toEqual([1, 0])
+    // One that main had on its way.
+    push(A, { signals: running(A), files: [], found: true })
+    expect(Object.keys(store.useSubagentsStore.getState().bySession)).toEqual([`${ROOT}\0${B}`])
 
     await act(async () => hook.unmount())
     expect(store.useSubagentsStore.getState().bySession).toEqual({})
-    await act(async () => changed?.({ projectRoot: ROOT, sessions: false, transcripts: [B] }))
-    expect(readsOf(B)).toBe(1)
+    expect([closesOf(A), closesOf(B)]).toEqual([1, 1])
+    expect([readsOf(A), readsOf(B)]).toEqual([1, 1])
+  })
+
+  it('two views of one Session share one subscription; the last of them closes it', async () => {
+    const { hook, store } = await mount([A])
+    const other = renderHook(() => store.useSubagentTree(ROOT, A))
+    await vi.waitFor(() => expect(other.result.current).toHaveLength(1))
+    expect(readsOf(A)).toBe(1)
+    await act(async () => hook.unmount())
+    expect(closesOf(A)).toBe(0)
+    push(A, { signals: [...running(A), ...running(B)], files: [], found: true })
+    expect(other.result.current).toHaveLength(2)
+    await act(async () => other.unmount())
+    expect(closesOf(A)).toBe(1)
   })
 })
 
-describe('useSubagentTrees: asking the files again while a Subagent runs', () => {
-  /** A live Session of worfy whose Orchestrator called a Subagent, and maybe got its result. */
-  async function live(sessionId: string, result: boolean) {
-    const { useSessionLogs } = await import('../../src/renderer/session/store')
-    const events: AgentEvent[] = [{ type: 'tool_use', id: 'toolu_live', name: 'Agent', input: { subagent_type: 'implementer' }, parentToolUseId: null }]
-    if (result) events.push({ type: 'tool_result', toolUseId: 'toolu_live', content: 'done', isError: false, parentToolUseId: null })
-    act(() => useSessionLogs.setState(({ logs }) => ({ logs: { ...logs, [sessionId]: { events, first: 0, echo: null, queue: null, settings: null, modelPick: null, context: null } } })))
-  }
+/** A live Session of worfy whose Orchestrator called a Subagent, and maybe got its result. */
+async function live(sessionId: string, result: boolean) {
+  const { useSessionLogs } = await import('../../src/renderer/session/store')
+  const events: AgentEvent[] = [{ type: 'tool_use', id: 'toolu_live', name: 'Agent', input: { subagent_type: 'implementer' }, parentToolUseId: null }]
+  if (result) events.push({ type: 'tool_result', toolUseId: 'toolu_live', content: 'done', isError: false, parentToolUseId: null })
+  act(() => useSessionLogs.setState(({ logs }) => ({ logs: { ...logs, [sessionId]: { events, first: 0, echo: null, queue: null, settings: null, modelPick: null, context: null } } })))
+}
 
-  it('asks again every POLL_MS while only the live events show a running Subagent, once more when it ends, then stops', async () => {
+describe('useSubagentTrees: main pushes the files (worfy-perf ticket 05)', () => {
+  it('runs no timer, though a Subagent of each Session runs, and asks for nothing by itself', async () => {
+    await live(A, false)
+    const { hook } = await mount([A, B])
+    await vi.waitFor(() => expect(hook.result.current.size).toBe(2))
+    expect(vi.getTimerCount()).toBe(0)
+    // The event the other watcher sends about the same write is not a reason to ask either.
+    await act(async () => changed?.({ projectRoot: ROOT, sessions: false, transcripts: [A, B] }))
+    expect([readsOf(A), readsOf(B)]).toEqual([1, 1])
+  })
+
+  it('the same files sent again keep the trees the same objects; changed ones rebuild the tree of their Session only', async () => {
+    const { hook, store } = await mount([A, B])
+    await vi.waitFor(() => expect(hook.result.current.size).toBe(2))
+    const before = hook.result.current
+    const files = store.useSubagentsStore.getState().bySession
+    push(A, { signals: running(A), files: [], found: true })
+    expect(store.useSubagentsStore.getState().bySession).toBe(files)
+    expect(hook.result.current).toBe(before)
+
+    push(A, { signals: [...running(A), ...running(B)], files: [], found: true })
+    expect(hook.result.current.get(A)).toHaveLength(2)
+    expect(hook.result.current.get(B)).toBe(before.get(B))
+  })
+
+  it('an update older than the one shown is dropped, whichever came first', async () => {
+    let answer: (() => void) | undefined
+    hold = new Promise((resolve) => (answer = resolve))
+    const { hook } = await mount([A])
+    await vi.waitFor(() => expect(readsOf(A)).toBe(1))
+    // Sent while the answer of the subscription is on its way, with the newer files.
+    push(A, { signals: [...running(A), ...running(B)], files: [], found: true })
+    expect(hook.result.current.get(A)).toHaveLength(2)
+    await act(async () => answer!())
+    await act(async () => Promise.resolve())
+    expect(hook.result.current.get(A)).toHaveLength(2)
+  })
+
+  it('asks once more when the last running Subagent ends by the live events: the event of its files may be lost', async () => {
+    filesOf = () => ({ signals: [], files: [], found: false })
+    await live(A, false)
+    const { hook } = await mount([A])
+    await vi.waitFor(() => expect(hook.result.current.get(A)?.[0]?.status).toBe('running'))
+    await vi.waitFor(() => expect(readsOf(A)).toBe(1))
+    await live(A, true)
+    await vi.waitFor(() => expect(hook.result.current.get(A)?.[0]?.status).toBe('done'))
+    await vi.waitFor(() => expect(readsOf(A)).toBe(2))
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('useSubagentTrees: a Machine that does not push the files (an older worfy)', () => {
+  let poll: () => Promise<void>
+  beforeEach(async () => {
+    pushes = false
+    const { UNPUSHED_MS } = await import('../../src/renderer/push')
+    poll = () => act(async () => void vi.advanceTimersByTime(UNPUSHED_MS))
+  })
+
+  it('a change of its transcript reads the Session again, until it leaves the list', async () => {
+    const { hook } = await mount([A, B])
+    await vi.waitFor(() => expect(hook.result.current.size).toBe(2))
+    await act(async () => changed?.({ projectRoot: ROOT, sessions: false, transcripts: [A] }))
+    await vi.waitFor(() => expect(readsOf(A)).toBe(2))
+    expect(readsOf(B)).toBe(1)
+    await act(async () => hook.rerender({ list: [B] }))
+    await act(async () => changed?.({ projectRoot: ROOT, sessions: false, transcripts: [A] }))
+    expect(readsOf(A)).toBe(2)
+  })
+
+  it('asks on one timer while only the live events show a running Subagent, once more when it ends, then stops', async () => {
     // Claude Code has not written the Session's files yet, and no change of them comes: a late
     // file event (FSEvents under load) must not leave the Subagent unopenable.
     filesOf = () => ({ signals: [], files: [], found: false })
     await live(A, false)
-    const { hook, store } = await mount([A])
+    const { hook } = await mount([A])
     await vi.waitFor(() => expect(readsOf(A)).toBe(1))
     expect(hook.result.current.get(A)?.[0]?.status).toBe('running')
 
-    await act(async () => vi.advanceTimersByTime(store.POLL_MS))
+    await poll()
     await vi.waitFor(() => expect(readsOf(A)).toBe(2))
-    await act(async () => vi.advanceTimersByTime(store.POLL_MS))
+    await poll()
     await vi.waitFor(() => expect(readsOf(A)).toBe(3))
+    expect(vi.getTimerCount()).toBe(1)
 
     // The Subagent ends before the next tick: its transcript may have appeared since the last read,
     // and its file event may be lost, so the files are read once more when it ends.
     await live(A, true)
     await vi.waitFor(() => expect(hook.result.current.get(A)?.[0]?.status).toBe('done'))
     await vi.waitFor(() => expect(readsOf(A)).toBe(4))
-    await act(async () => vi.advanceTimersByTime(store.POLL_MS * 3))
+    for (let i = 0; i < 3; i += 1) await poll()
     expect(readsOf(A)).toBe(4)
   })
 
   it('stops asking when the hook unmounts while a Subagent runs', async () => {
     filesOf = () => ({ signals: [], files: [], found: false })
     await live(A, false)
-    const { hook, store } = await mount([A])
+    const { hook } = await mount([A])
     await vi.waitFor(() => expect(readsOf(A)).toBe(1))
-    await act(async () => vi.advanceTimersByTime(store.POLL_MS))
+    await poll()
     await vi.waitFor(() => expect(readsOf(A)).toBe(2))
 
     await act(async () => hook.unmount())
@@ -151,33 +260,34 @@ describe('useSubagentTrees: asking the files again while a Subagent runs', () =>
   it('asks again only for the Session whose live events show a running Subagent', async () => {
     filesOf = () => ({ signals: [], files: [], found: false })
     await live(A, false)
-    const { store } = await mount([A, B])
+    await mount([A, B])
     await vi.waitFor(() => expect(readsOf(A)).toBe(1))
     await vi.waitFor(() => expect(readsOf(B)).toBe(1))
     for (const reads of [2, 3, 4]) {
-      await act(async () => vi.advanceTimersByTime(store.POLL_MS))
+      await poll()
       await vi.waitFor(() => expect(readsOf(A)).toBe(reads))
     }
     expect(readsOf(B)).toBe(1)
+    expect(vi.getTimerCount()).toBe(1)
   })
 
   it('does not ask again for a Session whose Subagents have only ended or were interrupted (ADR-0085)', async () => {
     // The Subagent's call is at 1000; the Session's running process started at 5000, after it.
     filesOf = (sessionId) => ({ signals: running(sessionId), files: [], found: true, processStartedAt: 5000 })
-    const { hook, store } = await mount([A])
+    const { hook } = await mount([A])
     await vi.waitFor(() => expect(hook.result.current.get(A)?.[0]?.status).toBe('interrupted'))
+    for (let i = 0; i < 3; i += 1) await poll()
     expect(readsOf(A)).toBe(1)
-    await act(async () => vi.advanceTimersByTime(store.POLL_MS * 3))
-    expect(readsOf(A)).toBe(1)
-    expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('does not ask again while no Subagent runs', async () => {
-    filesOf = () => ({ signals: [], files: [], found: false })
-    const { store } = await mount([A])
-    await vi.waitFor(() => expect(readsOf(A)).toBe(1))
-    await act(async () => vi.advanceTimersByTime(store.POLL_MS * 3))
-    expect(readsOf(A)).toBe(1)
+  it('asks the Machine to push once, not at every read', async () => {
+    const { hook } = await mount([A])
+    await vi.waitFor(() => expect(hook.result.current.get(A)).toHaveLength(1))
+    await poll()
+    await vi.waitFor(() => expect(readsOf(A)).toBe(2))
+    expect(asked.filter(({ channel }) => channel === 'claudeHome.watchSubagents')).toHaveLength(1)
+    await act(async () => hook.unmount())
+    expect(closesOf(A)).toBe(0)
   })
 })
 
@@ -331,24 +441,18 @@ describe('useSubagentTrees: a tree main builds (a Codex Session)', () => {
     children: [],
   })
 
-  it('shows the tree as main built it, and asks again every TREE_POLL_MS while a Subagent of it runs', async () => {
-    let status: SubagentInfo['status'] = 'running'
-    filesOf = () => ({ signals: [], files: [], found: true, tree: [entry(status)] })
-    const { hook, store } = await mount([A])
+  it('shows the tree as main built it, and as main sends it while a Subagent of it runs; asks for it only once more, when it ended', async () => {
+    filesOf = () => ({ signals: [], files: [], found: true, tree: [entry('running')] })
+    const { hook } = await mount([A])
     await vi.waitFor(() => expect(hook.result.current.get(A)).toEqual([entry('running')]))
     expect(readsOf(A)).toBe(1)
-    // Not at the pace of the files.
-    await act(async () => vi.advanceTimersByTime(store.POLL_MS))
-    expect(readsOf(A)).toBe(1)
-    await act(async () => vi.advanceTimersByTime(store.TREE_POLL_MS - store.POLL_MS))
-    await vi.waitFor(() => expect(readsOf(A)).toBe(2))
+    expect(vi.getTimerCount()).toBe(0)
 
-    status = 'done'
-    await act(async () => vi.advanceTimersByTime(store.TREE_POLL_MS))
-    await vi.waitFor(() => expect(hook.result.current.get(A)?.[0]?.status).toBe('done'))
-    const reads = readsOf(A)
-    await act(async () => vi.advanceTimersByTime(store.TREE_POLL_MS * 3))
-    expect(readsOf(A)).toBe(reads)
+    filesOf = () => ({ signals: [], files: [], found: true, tree: [entry('done')] })
+    push(A, { signals: [], files: [], found: true, tree: [entry('done')] })
+    expect(hook.result.current.get(A)?.[0]?.status).toBe('done')
+    await vi.waitFor(() => expect(readsOf(A)).toBe(2))
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('asks again when the history shows the Session changed, and so for a Session main did not find yet', async () => {

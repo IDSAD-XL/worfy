@@ -4,7 +4,7 @@
 // records of the transcripts stay in the worker, a Run's too (RunReads, worfy-perf ticket 09); Work track's gets the facts with no records.
 // The Flight Recorder's questions (run-timelines.ts, worfy-perf ticket 10) get the timeline of a Run, or what changed of it.
 // A flush also carries a shared buffer, which the worker sets and wakes once the index is saved (Atomics), so the main
-// process can wait for it while it quits. The questions of Subagents and Bindings (worfy-perf ticket 04) carry the
+// process can wait for it while it quits. A refresh has no answer (changes.ts). The questions of Subagents and Bindings (worfy-perf ticket 04) carry the
 // version of the answer the main process has, and get no answer back when it is current (agents.ts).
 import { join } from 'node:path'
 import type { AgentSignals } from '../../../shared/binding/resolve'
@@ -47,7 +47,7 @@ export interface IndexQuestions {
 
 export type IndexMethod = keyof IndexQuestions
 
-export type IndexRequest = { [M in IndexMethod]: { id: number; method: M; args: IndexQuestions[M]['args'] } }[IndexMethod] | { id: number; method: 'flush'; done: SharedArrayBuffer }
+export type IndexRequest = { [M in IndexMethod]: { id: number; method: M; args: IndexQuestions[M]['args'] } }[IndexMethod] | { id: number; method: 'flush'; done: SharedArrayBuffer } | { id: number; method: 'refresh'; path: string }
 
 export type IndexReply = { id: number; ok: true; answer: unknown } | { id: number; ok: false; error: { message: string; code?: string } }
 
@@ -99,6 +99,11 @@ function transcriptIndexOf(index: IndexAnswers): TranscriptIndex | null {
   if (index instanceof TranscriptIndex) return index
   if (index instanceof SavedIndex) return index.index
   return null
+}
+
+/** Has `index` list and state anew, at its next question, the files of the Session whose transcript is at `path`. */
+export function refresh(index: IndexAnswers, path: string): void {
+  transcriptIndexOf(index)?.forget(path)
 }
 
 /** Every question answered from the index: the files' by the index, the ledger's by ledger-view.ts over it, Subagents' and Bindings' by agents.ts. */
@@ -156,6 +161,7 @@ export function serve(port: { on(event: 'message', listener: (request: IndexRequ
       }
       return
     }
+    if (request.method === 'refresh') return refresh(index, request.path)
     const answer = ask(answers, request)
     answer.then(
       (value) => port.postMessage({ id: request.id, ok: true, answer: value }),
@@ -165,7 +171,7 @@ export function serve(port: { on(event: 'message', listener: (request: IndexRequ
 }
 
 /** The answer of `answers` to a question. */
-function ask(answers: PortAnswers, request: Exclude<IndexRequest, { method: 'flush' }>): Promise<unknown> {
+function ask(answers: PortAnswers, request: Exclude<IndexRequest, { method: 'flush' | 'refresh' }>): Promise<unknown> {
   switch (request.method) {
     case 'projectTranscripts':
       return answers.projectTranscripts(...request.args)

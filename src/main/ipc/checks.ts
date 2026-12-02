@@ -7,21 +7,27 @@
 // branches the workflow model names for that repository's Tickets (`Branch:`, Silent mode).
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { checksGet, checksRepos, reposOfTicket, type ChecksSnapshot, type ProjectRepos } from '../../shared/ipc/checks'
+import { checksGet, checksPushed, checksRepos, checksUnwatch, checksWatch, reposOfTicket, type ChecksSnapshot, type ProjectRepos } from '../../shared/ipc/checks'
+import type { InvokeInput } from '../../shared/ipc/channels'
 import { parseTicketBranch } from '../../shared/workflow/ticket-ref'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { agentEnv } from '../agent/env'
+import { gateStateWatch } from '../gate/state-watch'
 import { GateReader, listWorktrees, type Worktree } from '../gate/state'
 import { appGithubHealth, isSignInFailure, NO_GITHUB_HEALTH, type GithubHealth } from '../github/github-health'
 import { accountAuth, ghRunner, PrTracker } from '../github/prs'
+import { harnessHomes, locateHarness } from '../harness/locate'
 import { harnessScriptEnv, type HarnessScriptEnv, type HarnessScriptEnvSource } from '../harness/script-env'
 import { insideProjects } from '../link/caller'
 import { projectStore } from '../projects/store'
 import { insideUserTemp } from '../projects/temp-folder'
+import { pushHandlers } from '../push/handlers'
+import { appPush, type PushScheduler } from '../push/scheduler'
+import { CHECKS_TOPIC } from '../push/transcripts'
 import { claudeHome } from '../storage/paths'
 import { projectLayouts, type ProjectLayout, type ProjectRepo } from '../workflow/folder'
 import { readGithubAccount } from '../workflow/profile'
-import { defineHandler, type HandlerModule } from './index'
+import { defineHandler, emit, type HandlerModule } from './index'
 import { workflowHub } from './workflow'
 
 export interface ChecksService {
@@ -36,7 +42,11 @@ export interface ChecksService {
    * access row out of `ok`, the next read that answers takes it back. Nothing by default.
    */
   health?: GithubHealth
+  /** Before each read of a subscription: the watch of the Gate's state is started when it does not run. Nothing by default. */
+  watch?: () => void
 }
+
+type ChecksInput = InvokeInput<'checks.get'>
 
 /**
  * Gate state of each worktree and the PRs of the Ticket branches: requested ones plus those of
@@ -135,19 +145,40 @@ export function checksHandlers(
   service: ChecksService,
   projects: () => readonly { readonly path: string }[] = () => projectStore().list(),
   scope: ChecksScope = appChecksScope,
+  push: PushScheduler = appPush,
 ): HandlerModule {
-  return [
-    defineHandler(checksGet, async ({ root, branches, project }, { event }) => {
-      const resolved = insideProjects(event, resolve(root), projects, 'the Project root')
-      // The Project that asks, when the caller names it: a Linked machine only one inside the Projects.
-      const asker = project === undefined ? undefined : insideProjects(event, resolve(project), projects, 'the Project')
-      const target = asker === undefined ? await targetOf(resolved, projects(), scope) : await targetIn(resolved, asker, projects(), scope)
-      if (target === null) throw new Error(`${root} is neither the root of a Project nor one of its repositories`)
-      const named = namedBranches(await scope.model(target.project), target.repo, target.layout)
-      const foreign = branches.find((branch) => parseTicketBranch(branch) === null && !named.has(branch))
-      if (foreign !== undefined) throw new Error(`${foreign} is not the branch of a Ticket of this Project`)
-      return readChecks(service, resolved, branches, (branch) => named.has(branch), target.project)
+  const asked = async ({ root, project }: ChecksInput, event: { readonly sender?: unknown }) => {
+    const resolved = insideProjects(event, resolve(root), projects, 'the Project root')
+    // The Project that asks, when the caller names it: a Linked machine only one inside the Projects.
+    const asker = project === undefined ? undefined : insideProjects(event, resolve(project), projects, 'the Project')
+    const target = asker === undefined ? await targetOf(resolved, projects(), scope) : await targetIn(resolved, asker, projects(), scope)
+    if (target === null) throw new Error(`${root} is neither the root of a Project nor one of its repositories`)
+    return { resolved, target }
+  }
+  const checks = async (input: ChecksInput, event: { readonly sender?: unknown }): Promise<ChecksSnapshot> => {
+    const { branches } = input
+    const { resolved, target } = await asked(input, event)
+    const named = namedBranches(await scope.model(target.project), target.repo, target.layout)
+    const foreign = branches.find((branch) => parseTicketBranch(branch) === null && !named.has(branch))
+    if (foreign !== undefined) throw new Error(`${foreign} is not the branch of a Ticket of this Project`)
+    return readChecks(service, resolved, branches, (branch) => named.has(branch), target.project)
+  }
+  const watched = pushHandlers<ChecksInput, ChecksSnapshot>(push, {
+    channel: checksWatch.name,
+    source: (input, caller) => ({
+      topics: [CHECKS_TOPIC],
+      read: () => {
+        service.watch?.()
+        return checks(input, caller)
+      },
+      allowed: () => asked(input, caller),
     }),
+    send: (target, input, update) => emit(target, checksPushed, { ...input, ...update }),
+  })
+  return [
+    defineHandler(checksGet, (input, { event }) => checks(input, event)),
+    defineHandler(checksWatch, watched.watch),
+    defineHandler(checksUnwatch, watched.unwatch),
     defineHandler(checksRepos, async ({ root }, { event }): Promise<ProjectRepos> => {
       const resolved = insideProjects(event, resolve(root), projects, 'the Project root')
       const project = projects().find((each) => sameFolder(each.path, resolved))
@@ -236,4 +267,9 @@ export function sharedPrTracker(): PrTracker {
   return sharedPrs
 }
 
-export default checksHandlers({ gate: new GateReader({ home: claudeHome() }), prs: sharedPrTracker(), health: appGithubHealth('PR badges') })
+const gateWatch = gateStateWatch(
+  () => locateHarness(harnessHomes(claudeHome())).gateDir,
+  () => appPush.touch(CHECKS_TOPIC),
+)
+
+export default checksHandlers({ gate: new GateReader({ home: claudeHome() }), prs: sharedPrTracker(), health: appGithubHealth('PR badges'), watch: gateWatch.ensure })

@@ -224,6 +224,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'autopilot.prepare',
     'bindings.get',
     'bindings.signals',
+    'bindings.unwatchSignals',
+    'bindings.watchSignals',
     // The Browser profiles of a Project: a read-only screen shows a frame's profile name (worfy-browser ticket 03).
     'browser.profiles.list',
     // Who drives each Browser (worfy-browser ticket 04): a read-only screen shows «Claude is driving» too.
@@ -241,11 +243,18 @@ describe('the read-or-write mark of `project` channels', () => {
     'changes.targets',
     // Read-only git and gh: the owner counts them as reading (answer 3).
     'checks.get',
+    'checks.unwatch',
+    'checks.watch',
     'checks.repos',
     'claudeHome.close',
     // The Subagent entries hidden with «Hide» (worfy-polish ticket 45): a list of ids, as the tree itself.
     'claudeHome.hiddenSubagents',
+    'claudeHome.cancelTranscript',
     'claudeHome.live',
+    'claudeHome.unwatchLive',
+    'claudeHome.unwatchSubagents',
+    'claudeHome.watchLive',
+    'claudeHome.watchSubagents',
     'claudeHome.search',
     'claudeHome.sessions',
     'claudeHome.subagentTranscript',
