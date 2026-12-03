@@ -80,10 +80,10 @@ Code: `src/main/ipc/agent.ts:327-334` · key lines: 332
 
 ## 5. Поле ввода показывает вопрос отдельно от разговора
 
-Code: `src/renderer/session/side-questions.ts:52-68` · key lines: 62
+Code: `src/renderer/session/side-questions.ts:86-102` · key lines: 100
 
 ```ts
-export function askAside(key: string, sessionId: string, question: string, files: number): string | null {
+export async function askAside(key: string, of: SideQuestionOf, question: string, files: number): Promise<string | null> {
   if (question === '') return SIDE_QUESTION_EMPTY
   if (files > 0) return SIDE_QUESTION_ATTACHMENTS
   const id = crypto.randomUUID()
@@ -93,18 +93,19 @@ export function askAside(key: string, sessionId: string, question: string, files
     showSubscribeError('agent.sideAnswer', error)
     return 'The answer could not be shown in this window'
   }
-  useSideQuestions.setState(({ asked }) => ({ asked: { ...asked, [key]: [...(asked[key] ?? []), { id, question, reply: null }] } }))
-  void invoke('agent.sideQuestion', { sessionId, id, question }).then((result) => {
-    if (!result.ok) settle(id, { answer: null, error: readableReason(failureReason('agent.sideQuestion', result.error)) })
-    else if (result.value.refused !== null) settle(id, { answer: null, error: result.value.refused })
-  })
-  return null
+  useSideQuestions.setState(({ asked }) => ({ asked: { ...asked, [key]: [...(asked[key] ?? []), { ...of, id, question, reply: null }] } }))
+  // Shown before main answers: its answer to the question may come first.
+  const result = await invoke('agent.sideQuestion', { sessionId: of.sessionId, id, question })
+  const refused = result.ok ? result.value.refused : readableReason(failureReason('agent.sideQuestion', result.error))
+  if (refused !== null) dismissSideQuestion(key, id)
+  return refused
 }
 ```
 
-- Что делает: отказывает пустому вопросу и вопросу с файлами, иначе ставит «Answering…» и спрашивает.
+- Что делает: отказывает пустому вопросу и вопросу с файлами, иначе ставит «Answering…» и ждёт main; на отказ убирает вопрос и
+  возвращает причину, и поле получает текст назад. Вопрос помнит свой разговор: другой разговор на том же Node его не показывает.
 - Почему здесь: вопросы живут в памяти окна, вне журнала событий Session, поэтому в transcript не попадают.
-- Без него: ответ негде показать.
+- Без него: ответ негде показать, а на отказ main человек терял бы набранный вопрос.
 - Требование: [Готово, когда](../issues/181-btw-в-session-worfy.md#готово-когда)
 - Риски и пробелы test-ов: вид в двух темах не снят; перезагрузка окна убирает вопросы.
 
@@ -134,6 +135,7 @@ Code: `test/contract/side-question-sdk.test.ts:72-77` · key lines: 75
 ## 8. Как проверено
 
 - 158 файлов unit и contract тронутых модулей — exit 0, 3434 passed, 11 skipped; `pnpm typecheck` и `pnpm lint` — exit 0.
+- Доработка после review (раунд 1): 237 файлов — exit 0, 5239 passed, 13 skipped; 12 test-ов красные до неё; 27 мутантов красные.
 - Три новых файла test-ов до кода — exit 1, test поля после кода; 14 мутантов красные. Настоящий Claude Code не запускался.
 
 ## Проверить себя

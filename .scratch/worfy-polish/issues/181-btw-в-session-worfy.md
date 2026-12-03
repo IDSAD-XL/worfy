@@ -47,6 +47,7 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 - [ ] Если поддержка нужна: `/btw <вопрос>` из поля ввода Session worfy получает ответ, и вопрос с ответом не попадают
   в основной контекст Session. Test на это, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx test/contract/agent-side-question.test.ts test/contract/side-question-sdk.test.ts test/unit/side-question.test.ts test/unit/session-view.test.tsx test/unit/link-access.test.ts` exit 0 (red before the code: exit 1) · mac - · 3a9e3221006aab7abf1005d95f2460a0a49410d3
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx test/unit/session-node-drop.test.tsx test/contract/agent-side-question.test.ts test/contract/side-question-sdk.test.ts` exit 0 (red before the rework: exit 1, 12 failed) · mac - · f7e7cbb612a9949ac7d7375e6530cbc11b0a03d6
 - [ ] (вручную) Сделай: в Stable worfy в Session с разговором набери в поле ввода `/btw` и короткий вопрос → Должно
   быть: ответ виден в Session, а следующее обычное сообщение агент продолжает так, будто вопроса в сторону не было.
   - needs: mac stable
@@ -72,7 +73,7 @@ request для него есть.** Всё прочитано в установ�
   помнит вопроса — это ручной пункт владельца. Ответ виден над полем ввода Session view.
 
 **Сделано.** `/btw <вопрос>` в поле ввода Session view идёт каналом `agent.sideQuestion`, ответ приходит событием
-`agent.sideAnswer` и стоит над полем (`SideQuestions.tsx`) до ×. Это не сообщение, не событие Session, не строка transcript-а;
+`agent.sideAnswer` и стоит над полем (`SideQuestions.tsx`) до ×; на отказ main текст возвращается в поле. Это не сообщение, не событие Session, не строка transcript-а;
 текст не пишется в log. Ответы по случаям:
 - ход идёт — отвечает, ход продолжается, в очередь ничего не встаёт;
 - Product Session — отвечает; Orchestrator под Autopilot — отвечает, Run об этом не узнаёт (человек не вмешался);
@@ -84,7 +85,7 @@ request для него есть.** Всё прочитано в установ�
   SDK не менялись. Следующая версия SDK без метода уронит `side-question-sdk.test.ts`.
 - Ответ идёт событием, а не результатом вызова: вызов через Link ждёт 30 с (`src/main/link/connection.ts`). Если связь с Linked
   machine оборвалась до ответа, вопрос остаётся «Answering…» до ×.
-- Вопрос и ответ живут в памяти окна, по Node; перезагрузка окна их убирает. История вопросов в сторону в Claude Code не
+- Вопрос и ответ живут в памяти окна, по Node и разговору; перезагрузка окна, удаление и архив Node их убирают. История вопросов в сторону в Claude Code не
   передаётся: каждый вопрос отдельный.
 - `/btw` из поля Session Node на Canvas отказан словами: показать ответ там негде.
 - `/btw` добавлен в меню «/», когда query умеет отвечать; сам Claude Code его в Session SDK не перечисляет.
@@ -98,6 +99,17 @@ request для него есть.** Всё прочитано в установ�
 - 14 мутантов — все красные: `agent.send` пропускает `/btw`; вопрос виден как ввод человека; уходит сообщением; пустой не
   отказан; драйвер без метода не отказан; агент не запущен — не тот отказ; текст Claude Code вместо ответа; прогресс стал
   событием; ошибка не поймана; поле шлёт сообщение; файлы уходят; ответ чужому вопросу; `/btwhat`; строка меню всегда.
+
+**Review раунд 1 (оба взгляда REJECTED на 95ed1ecb3) — доработано:**
+- `askAside` ждёт ответ `agent.sideQuestion`: отказ или ошибка вызова убирает вопрос, текст и черновик возвращаются в поле.
+- Вопрос хранит id Session и id разговора, `renamed` переносит оба. Другой разговор на том же Node не показывает ни вопроса, ни
+  позднего ответа; тот же разговор после Resume — показывает.
+- Поле Session Node отказывает `/btw` до `ensure()`: Session не запускается, текст остаётся. Удалённый Node и Node в архиве теряют
+  вопросы. Нет `role="alert"` внутри `aria-live`; имя кнопки × содержит вопрос. Своя команда или skill `btw` — фраза на странице фичи.
+- Test-ы сначала: 12 красных до кода. Мутанты review a–h и мутанты новых строк — 27, все красные (b2, 2f, 2g выжили в первом запуске:
+  b2 — сам мутант был неверен, `compose` отказывает тексту с «/»; для 2f и 2g test-ы усилены). Прежние 14 — снова красные.
+- 237 файлов unit и contract — exit 0, 5239 passed, 13 skipped (первый запуск — exit 1: мой новый test оставлял отложенную запись
+  комментария следующему, исправлено в test-е); `pnpm typecheck`, `pnpm lint` — exit 0.
 
 Не проверено: настоящий Claude Code (ручной пункт); вид в обеих темах; Windows; e2e не писался; `ci-ok` ждёт Orchestrator.
 Gate fast не запускался (слово брифа).
