@@ -158,3 +158,20 @@ gate): пункт 2 ticket-а их не называет. Trail ticket-а не �
 3. Что было бы с блоком lock-а `epic-wave`, если комментарии не забивать?
    - Ответ: апостроф в комментарии спрятал бы цикл, и foreground-ожидание lock-а прошло бы.
    - Строки: `harness/hooks/guard.mjs:713`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2575 (worfy-polish/204: a wait does not hold the turn of the main Session), head c878bcfb05ffbb937395f8370e4994787d615394. Two lenses, four rounds (the 4th narrow).
+>
+> Round 1 (cc1a2bb5d) rejected by both: section 8 let through what main refused (nested quotes hid commands), section 9 refused ordinary work with backquoted words, silent waits longer than Autopilot's 60 min, skills that still repeat a poll. Round 2 (dbd7d6fb4): correctness VERIFIED (40 own commands of an implementer and 46 of the main Session against main's guard: none laxer, no false refusal); tests REJECTED on `land --watch` waiting for the main lock silently. Round 3 (610b5c7f8): tests REJECTED on the deploy loop ending at `[]`. Round 4 (c878bcfb0): VERIFIED. guard.mjs is unchanged since dbd7d6fb4.
+>
+> Section 8 is at least as strict as main on 579 implementer commands (4 stricter). Correctness did not repeat rounds 3 and 4: they changed only skill texts, docs and the test.
+>
+> Low, not blocking: `gh run watch --help` and a `nohup … &` land are refused; `case … in a|done)`, a quoted land path in a variable and `ssh h 'gh run watch 5 | tail'` pass; a `claude -p` inside another Session inherits its entrypoint (shortcut in the code); the deploy command's output of a real project is not described by the profile but by the contract in profiles/README.md.
+>
+> Not verified here: the real claude -p, Codex, Windows by hand, a live Autopilot run.
+>
+> Review depth: medium — the ticket
+> Review tokens: 445k subagent tokens as reported (cumulative)

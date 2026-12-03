@@ -1,7 +1,8 @@
 # 204 — Ожидание CI не держит ход: долгая foreground-команда в главной Session отказывается
 
 Type: bug
-Status: claimed 2026-12-03T08:41Z
+Status: done 2026-12-03T13:18Z
+PR: #2575
 Branch: worfy-polish/204
 Blocked by: 177
 Source: владелец 2026-12-03: «подобные команды очень часто подвешивают сессию оркестратора» (screenshot: Bash «Wait up to
@@ -50,23 +51,28 @@ nine minutes for the CI run» идёт, комментарий владельц�
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · da17f7a2b94e5d8df3f5611924bf1829380c47e1
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 0fa71dc0f710eb41c0e96b4e6bb550d43947ae9b
+  - evidence: review pass · PR #2575 · - - · c878bcfb05ffbb937395f8370e4994787d615394
 - [ ] В skill-ах нет ожидания в foreground дольше двух минут: test на тексты.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · da17f7a2b94e5d8df3f5611924bf1829380c47e1
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 0fa71dc0f710eb41c0e96b4e6bb550d43947ae9b
+  - evidence: review pass · PR #2575 · - - · c878bcfb05ffbb937395f8370e4994787d615394
 - [ ] Ответ пункта 3 — в «Итог», с проверкой.
+  - evidence: review pass · PR #2575 · - - · c878bcfb05ffbb937395f8370e4994787d615394
 - [ ] Время hook-а на вызов не выросло заметно (число в «Итог»).
   - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
   - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
   - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · da17f7a2b94e5d8df3f5611924bf1829380c47e1
   - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 0fa71dc0f710eb41c0e96b4e6bb550d43947ae9b
+  - evidence: review pass · PR #2575 · - - · c878bcfb05ffbb937395f8370e4994787d615394
 - [ ] `pnpm lint`, `pnpm typecheck`, shell test-ы `harness/hooks/tests/` и `harness/bin/tests/` затронутых модулей — exit 0;
   `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · da17f7a2b94e5d8df3f5611924bf1829380c47e1
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 0fa71dc0f710eb41c0e96b4e6bb550d43947ae9b
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47091514478/job/144210625676 · ci - · c878bcfb05ffbb937395f8370e4994787d615394
 
 ## Итог
 
