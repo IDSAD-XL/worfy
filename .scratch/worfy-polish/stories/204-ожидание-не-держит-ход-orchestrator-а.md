@@ -11,7 +11,7 @@ Skill-ы велели ждать CI и lock foreground-командой с `time
 
 ## 2. Что считается ожиданием
 
-Code: `harness/hooks/guard.mjs:768-776` · key lines: 772, 774, 775
+Code: `harness/hooks/guard.mjs:771-779` · key lines: 773, 777, 778
 
 ```js
 function foregroundWait(w, inLoop) {
@@ -19,14 +19,14 @@ function foregroundWait(w, inLoop) {
     const watched = ghWatch(w)
     if (watched) return watched
     if (prog === "watch" && /(^|[\s;&|(/])gh\s/.test(w.slice(1).join(" "))) return "watch gh"
-    const script = /^(node|nodejs)$/.test(prog) ? programName(w.slice(1).find((a) => !a.startsWith("-")) ?? "") : prog
+    const script = /^(node|nodejs|sh|bash|zsh|dash|ksh)$/.test(prog) ? programName(w.slice(1).find((a) => !a.startsWith("-")) ?? "") : prog
     if (script === "land" && w.some(WATCH_FLAG)) return "land --watch"
     return inLoop && prog === "sleep" && Number(payload.tool_input.timeout) > FOREGROUND_MS ? "a loop with sleep" : null
 }
 ```
 
 - Что делает: судит одну простую команду. Ожидание — `gh run watch`, `gh pr checks --watch`, `watch … gh …`, `land … --watch` (и
-  через `node`), а `sleep` — только внутри цикла и только когда `timeout` вызова больше 120000.
+  через `node`, `bash`), а `sleep` — только внутри цикла и только когда `timeout` вызова больше 120000.
 - Почему здесь: ticket называет `harness/hooks/guard.mjs`; рядом раздел 8, который отказывает implementer-у в опросе CI.
 - Без него: foreground-ожидание главной Session проходит, как раньше.
 - Требование: [Что строить, пункт 2](../issues/204-ожидание-не-держит-ход-orchestrator-а.md#что-строить)
@@ -35,7 +35,7 @@ function foregroundWait(w, inLoop) {
 
 ## 3. Кому и когда guard отказывает
 
-Code: `harness/hooks/guard.mjs:781-784` · key lines: 781, 782, 783
+Code: `harness/hooks/guard.mjs:784-787` · key lines: 784, 785, 786
 
 ```js
     payload.tool_input.run_in_background !== true &&
@@ -55,25 +55,28 @@ Code: `harness/hooks/guard.mjs:781-784` · key lines: 781, 782, 783
 
 ## 4. Общий обход команд разделов 8 и 9
 
-Code: `harness/hooks/guard.mjs:708-728` · key lines: 709, 719
+Code: `harness/hooks/guard.mjs:706-729` · key lines: 713, 717, 723
 
 ```js
-function firstOf(src, judge, depth = 0, inLoopBefore = false) {
-    const flat = noComments(flattenHeredocs(src).flat)
-    const spans = []
-    const open = []
-    for (const k of keywordsOf(maskQuotes(flat))) {
-        if (/^(while|until|for|repeat)$/.test(k.word)) open.push(k.start)
-        else if (k.word === "done" && open.length) spans.push([open.pop(), k.at])
+function firstOf(src, judge, wide, depth = 0, inLoopBefore = false) {
+    const flat = flattenHeredocs(src).flat
+    const aside = []
+    const cmds = lex(flat, aside)
+    let masked = ""
+    for (const [from, to] of aside) {
+        masked += flat.slice(masked.length, from)
+        masked += (flat.startsWith("\\\n", from) ? " " : "_").repeat(to - from)
     }
-    for (const at of open) spans.push([at, flat.length])
-    for (const words of lex(flat)) {
+    masked += flat.slice(masked.length)
+    const spans = loopsOf(masked)
+    if (wide) spans.push(...loopsOf(maskQuotes(flat)))
+    for (const words of cmds) {
         const inLoop = inLoopBefore || spans.some(([a, b]) => words.at >= a && words.at < b)
         const found = judge(pastRunners(words), inLoop)
         if (found) return found
         if (depth < 3)
-            for (const s of carried(words)) {
-                const inner = firstOf(s.text, judge, depth + 1, inLoop)
+            for (const s of wide ? carried(words) : [...words.substs.map((text) => ({ text })), givenScript(words) ?? []].flat()) {
+                const inner = firstOf(s.text, judge, wide, depth + 1, inLoop)
                 if (inner) return inner
             }
     }
@@ -81,12 +84,13 @@ function firstOf(src, judge, depth = 0, inLoopBefore = false) {
 }
 ```
 
-- Что делает: идёт по простым командам строки, по подстановкам и по script-ам `-c`, и спрашивает `judge` раздела. Комментарии
-  вырезаны до поиска циклов.
+- Что делает: идёт по простым командам, как их видит lexer, и спрашивает `judge` раздела. Циклы ищутся в том же тексте, где
+  комментарии, строки в кавычках, экранированные символы и подстановки забиты знаками той же длины по правилам самого lexer-а.
 - Почему здесь: раньше это было тело `ciPoll` раздела 8; разделу 9 нужен тот же поиск циклов.
 - Без него: апостроф в комментарии (блок lock-а в `epic-wave`) открывал строку в кавычках и прятал `until`.
 - Требование: [Что строить, пункт 2](../issues/204-ожидание-не-держит-ход-orchestrator-а.md#что-строить)
-- Риски и пробелы test-ов: раздел 8 теперь тоже видит цикл после такого комментария; test-ы раздела 8 зелёные.
+- Риски и пробелы test-ов: раздел 8 (`wide`) читает всё, что читал main, и ещё новые циклы: строже main на 4 командах из 578, мягче — ни
+  на одной. Раздел 9 читает подстановку только там, где её выполнит shell; script в слове для `ssh` или `docker` он не видит.
 
 ## 5. Что велит skill
 
@@ -108,17 +112,21 @@ refuses it there. The command reached its limit, or the session died while it wa
 
 ## 6. Test на тексты skill-ов
 
-Code: `harness/hooks/tests/guard-pipe.test.sh:593-596` · key lines: 593, 596
+Code: `harness/hooks/tests/guard-pipe.test.sh:667-673` · key lines: 667, 670, 671
 
 ```js
             if (!/watch|sleep/.test(part) || !isWait(part)) return
             waits++
             const before = parts[k - 1].trim().split("\n").slice(-12).join("\n")
             if (!before.includes("`run_in_background: true`")) foreground.push(`${file}: a block waits in the foreground: ${part.trim().split("\n")[0]}`)
+            if (Number(before.match(/`timeout: (\d+)`/)?.[1] ?? 1800000) < 3600000) return
+            if (/gh run watch[^;\n]*\|/.test(part)) silent.push(`${file}: a pipe holds back the lines of gh run watch`)
+            for (const [line] of part.matchAll(/^.*\n.*\bsleep \d{2}(?!\d).*$/gm)) if (!line.includes("echo ")) silent.push(`${file}: a loop prints nothing: ${line.trim()}`)
 ```
 
 - Что делает: блок skill-а, который guard счёл бы foreground-ожиданием при `timeout` 600000, обязан стоять после слов
-  `run_in_background: true`.
+  `run_in_background: true`. Блок с пределом в час и больше обязан печатать, пока ждёт: Autopilot останавливает run на фоновой
+  команде, которая молчит час.
 - Почему здесь: ticket называет `guard-pipe.test.sh` и просит test на тексты; судит тот же guard, отдельного списка команд нет.
 - Без него: новый блок с ожиданием вернул бы foreground незаметно.
 - Требование: [Готово, когда](../issues/204-ожидание-не-держит-ход-orchestrator-а.md#готово-когда)
@@ -127,24 +135,24 @@ Code: `harness/hooks/tests/guard-pipe.test.sh:593-596` · key lines: 593, 596
 ## 7. Что сознательно не меняли
 
 Subagent-ов, Codex и Monitor. Короткий `sleep` вне цикла и циклы без `sleep`. Долгие команды, которые ничего не ждут (`pnpm build`,
-gate): пункт 2 ticket-а их не называет. Trail ticket-а не дописан, четыре файла вне его названы в «Итог».
+gate): пункт 2 ticket-а их не называет. Trail ticket-а не дописан, файлы вне его названы в «Итог».
 
 ## 8. Как проверено
 
-- `bash harness/hooks/tests/guard-pipe.test.sh` — до правки exit 1, 40 failed; после — exit 0, 401 passed.
+- `bash harness/hooks/tests/guard-pipe.test.sh` — до правки exit 1, 40 failed; после — exit 0, 401 passed; с правками review — exit 0, 469 passed.
 - Все 25 файлов `harness/hooks/tests/*.test.sh` и 26 файлов `harness/bin/tests/` — exit 0.
 - `pnpm lint`, `pnpm typecheck`, `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0.
-- 16 мутантов — все красные, список в «Итог».
+- 16 мутантов первого раунда и 35 мутантов правок review — все красные, список в «Итог».
 
 ## Проверить себя
 
 1. Почему цикл с `sleep` отказан не всегда, а `gh run watch` всегда?
    - Ответ: цикл при `timeout` до 120000 держит ход не дольше двух минут; `gh run watch` — всегда ожидание CI.
-   - Строки: `harness/hooks/guard.mjs:775`
+   - Строки: `harness/hooks/guard.mjs:778`
 2. Почему `claude -p` пропускается, хотя новый Claude Code там ждёт фоновую команду?
    - Ответ: до версии 2.1.292 фоновую команду там останавливали через 5 секунд после результата, и ожидание терялось; сообщение
      человека там не ждёт.
-   - Строки: `harness/hooks/guard.mjs:782`
-3. Что было бы с блоком lock-а `epic-wave`, если комментарии не вырезать?
+   - Строки: `harness/hooks/guard.mjs:785`
+3. Что было бы с блоком lock-а `epic-wave`, если комментарии не забивать?
    - Ответ: апостроф в комментарии спрятал бы цикл, и foreground-ожидание lock-а прошло бы.
-   - Строки: `harness/hooks/guard.mjs:709`
+   - Строки: `harness/hooks/guard.mjs:713`

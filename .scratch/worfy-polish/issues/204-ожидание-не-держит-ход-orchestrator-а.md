@@ -47,14 +47,18 @@ nine minutes for the CI run» идёт, комментарий владельц�
 - [ ] Сначала красные test-ы guard-а: четыре формы ожидания главной Session в foreground отказаны, с `run_in_background: true`
   проходят; обычные команды, циклы без `sleep`, Subagent-ы и Codex проходят как раньше.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
 - [ ] В skill-ах нет ожидания в foreground дольше двух минут: test на тексты.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
 - [ ] Ответ пункта 3 — в «Итог», с проверкой.
 - [ ] Время hook-а на вызов не выросло заметно (число в «Итог»).
   - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
+  - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
 - [ ] `pnpm lint`, `pnpm typecheck`, shell test-ы `harness/hooks/tests/` и `harness/bin/tests/` затронутых модулей — exit 0;
   `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
+  - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
 
 ## Итог
 
@@ -84,7 +88,10 @@ command with run_in_background: true and end the turn». Skill-ы запуска
 - `harness/skills/epic-wave/step-4-land-run-and-set.md`, `harness/skills/overnight-fix-loop/SKILL.md` — в них были foreground-ожидания
   (пункт «В skill-ах нет ожидания»);
 - `harness/hooks/tests/guard-merge.test.sh` — один случай запускал `land --watch` в foreground; `--watch` убран, смысл случая прежний;
-- `docs/features/skills-agents-and-hooks.md` — страница с таблицей отказов guard-а.
+- `docs/features/skills-agents-and-hooks.md` — страница с таблицей отказов guard-а;
+- `harness/skills/ship-ticket/step-10-production.md`, `harness/skills/epic-wave/step-4-order-deploy-and-documents.md`,
+  `harness/skills/epic-wave/step-4-checks-before-merge.md`, `harness/skills/epic-wave/step-4-land.md` — review, раунд 1: первые два разрешены
+  словом Orchestrator-а, в двух других — по одной строке (строгий test на тексты).
 
 Выбор там, где ticket молчит:
 - общее правило — в `orchestrator-rules`, в разделе «Long output»: новый раздел потребовал бы строки в `harness/hooks/rules/orchestrator.md`;
@@ -92,7 +99,35 @@ command with run_in_background: true and end the turn». Skill-ы запуска
 - `repeat` (zsh) считается циклом, как в разделе 8; `watch … gh` отказан с любой командой `gh`;
 - foreground-вызов без `timeout` (предел 120000) с циклом и `sleep` проходит;
 - ожидание batch CI: `timeout: 3600000` вместо шести вызовов по 10 минут;
-- в разделе 8 поиск циклов вынесен в общий `firstOf`; комментарии теперь вырезаются и там: апостроф в комментарии прятал цикл.
+- в разделе 8 поиск циклов вынесен в общий `firstOf`; циклы ищутся и после апострофа в комментарии.
+
+**Review, раунд 1** (REJECTED, коммит 14477a466):
+- Раздел 8 стал мягче main: вырезание комментариев не знало вложенных кавычек, `$'…'`, обратных кавычек и `\ ` перед `#`. Теперь команды берёт
+  `lex` из исходного текста, а для поиска циклов забивается по длине то, что сам lexer счёл комментарием, строкой, экранированным
+  символом или подстановкой. Раздел 8 сверх этого держит и циклы, и script-ы main. Сверка с guard-ом main (30edb2f5f): 578 команд (все
+  случаи test-а, sample, corpus) от имени implementer-а — main отказал 67, мягче main 0, строже 4 (цикл после апострофа в комментарии, в
+  `"$(…)"` и в `$'…'`).
+- Раздел 9 читает подстановку только вне одинарных кавычек и неэкранированную; слово данных с `|` не читается. Настоящая
+  подстановка в двойных кавычках судится.
+- Молчащее ожидание длиннее часа останавливало run Autopilot (`background-stalled`): `gh run watch` без `| tail` и раз в минуту; цикл e2e
+  lock-а и заблокированного экрана печатают строку; lock main, `gate-queue` и `wave-gate check` — `timeout: 3500000` с повтором;
+  `land --watch` — `LAND_WATCH_S=3000` с повтором (до конца он ничего не печатает).
+- Deploy: вместо «Repeat it until…» — один фоновый вызов с циклом (строка раз в минуту, не больше 50 минут). Выбор: «готово» — в выводе
+  `deploy.ci_run_check` есть `completed` и нет `in_progress` и `queued`; вывод команды profile не описывает.
+- Test на тексты: слова о фоне — в том же абзаце или пункте списка; ловит и `gh run watch` без `--watch`, и «Repeat it until».
+- `bash /…/land … --watch` отказан; тексты говорят, что guard знает перечисленные формы и молчит в любой версии `claude -p`.
+- Короткий цикл со `sleep` при `timeout` больше 120000 отказан по-прежнему (слово Orchestrator-а).
+- Красное до правки: `guard-pipe.test.sh` exit 1, 33 failed; после — exit 0, 469 passed. 35 мутантов (26 на guard, 9 на тексты), все
+  красные, контроль зелёный: `#` внутри слова; вырезание без кавычек; кавычки (обе, одинарные, двойные), `\`, `$'…'` и `$( )`, обратные кавычки,
+  комментарии не забиты; забито пробелами; перенос строки забит знаком; раздел 8 без циклов main, без новых циклов, со script-ами раздела 9;
+  раздел 9 со script-ами раздела 2; подстановка из одинарных кавычек, экранированные `` ` `` и `$(`; потеряны `$( )` в кавычках и без,
+  обратные кавычки (три места), `-c` и `eval`; слово с `|`; `land` через shell; тексты: «Repeat it until», deploy в foreground, `tail`, цикл
+  без строки, два lock-а на 2 часа, deploy без печати, CI check и docs flush без слов о фоне. Мутант «в step 9 слова про `land` убраны» жив:
+  в том же абзаце остаётся «in the background».
+- Время hook-а (медиана 100, main/ветка): `git status` 29,4/29,2 мс, строка с `watch` 30,0/30,1, 4 KB со `sleep` 45,9/46,9.
+- Те же файлы test-ов, что ниже, прогнаны заново на 14477a466: 51 shell-файл, 18 файлов vitest (1130 passed, 4 skipped), `pnpm lint`,
+  `pnpm typecheck`, eval `--dry-run`, `check-feature-docs`, `story-check`, `evidence-check` — exit 0. Один промежуточный run до
+  коммита был красным (`skill-blocks`, `wave-gate`, `plugin-neutral`: строка в lock-циклах и путь `scripts/` в случае test-а) — исправлено.
 
 Проверки (на 3f80cd4c6):
 - красный test до правки: `bash harness/hooks/tests/guard-pipe.test.sh` — exit 1, 363 passed, 40 failed; после — exit 0, 401 passed;
