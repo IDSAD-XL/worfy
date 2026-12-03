@@ -41,15 +41,19 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   Assistant-а ничего не стартуют в этом Project-е. Test на каждый из трёх механизмов, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-closed-list-app.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-closed-list-app.test.ts` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
 - [ ] Идущий turn на паузе доходит до конца, его не обрывают. Test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
 - [ ] Снятие паузы возвращает всё как было: все три механизма снова стартуют работу. Test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
 - [ ] Feature pages трёх механизмов называют паузу Project-а.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
 - [ ] (вручную) Сделай: в Stable worfy в Project-е с идущим turn-ом нажми паузу Project-а, дождись конца turn-а,
   перезапусти worfy, потом сними паузу → Должно быть: turn дошёл до конца; на паузе ничего нового не стартовало, в том
   числе после перезапуска; после снятия паузы всё работает, как раньше. Кнопка паузы видна и понятна.
@@ -76,12 +80,20 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   работал, worfy сообщения не шлёт. Запись остаётся в `live-sessions.json` с `paused: true`, второй перезапуск на паузе её
   не теряет. Wave после Update ждёт так же: она записана в `waveHeld` состояния Update, час считается по первому старту.
 - **«Человек работал» — по Project-у**, а не по id Session: закрытый и заново открытый Orchestrator остаётся тронутым.
-  Занят он Run-ом — тоже тронут. Отданная тогда же Wave не вернётся и при следующем старте.
+  Занят он Run-ом — тоже тронут. Отданная тогда же Wave помечена `settled` в `waveHeld`: тот же `restart.json` её при
+  следующем старте не вернёт, в счёт двух продолжений за час она не идёт.
+- **Где состояние неясно, worfy сам ничего не шлёт и оставляет то, что есть** (правило круга 3): очередь удержана, запись
+  на месте, у Session Node чип с Continue.
 - **Очередь Orchestrator-а, в котором работали,** не теряется: ждёт в `live-sessions.json` и при снятии возвращается
-  удержанной, с notice. Пока Orchestrator-ом владеет Run или он не открывается, она ждёт; следующая попытка — после Run
-  или при любой перемене списка Project-ов. У Session Node очередь отдаёт её Continue.
+  удержанной, с notice. Она ждёт, пока Run этого Project-а идёт, стартует, ждёт или прерван перезапуском, и пока журналы
+  Run-ов не прочитаны (`Autopilot.claim`): иначе Run ждал бы занятый Orchestrator без конца. Ждёт и очередь Orchestrator-а,
+  которого при снятии продолжить не вышло. Следующая попытка — конец Run-а, конец turn-а Orchestrator-а или перемена
+  списка Project-ов. У Session Node очередь отдаёт её Continue.
+- **Turn человека на паузе и эта очередь — две записи.** Правило часа действует на turn, не на очередь. При старте, если
+  turn продолжается, очереди сходятся в одну, удержанную, и сообщение одно.
 - **Свой процесс — не «другая программа».** Активный Orchestrator worfy открывает и на паузе, с той же Session; при снятии
-  процесс, который worfy держит сам, прежним не считается (`ownProcess`).
+  прежним не считается только процесс самой открытой Session: `entrypoint` `sdk-ts` и pid из `Session.pids()`. Тот же id
+  в Terminal worfy или pid, которого Session не знает, — отказ: ничего не послано, очередь ждёт.
 - **Auto-continue.** Сработавшее ожидание держится, снятие шлёт продолжение один раз при тех же условиях. Обратный отсчёт
   говорит `held while the Project is paused`.
 - **Assistant.** Отказ `paused` для worfy и Assistant-а — и для Wake the Orchestrator, и для Continue the Session.
@@ -126,6 +138,15 @@ ADR-0005 не правилась: ADR меняет не Ticket.
 - мутанты, 35: свой процесс (3), `worked`/Run/`keepsRestart`/id Session/`release` в `app-orchestrators.ts`, отправка в
   тронутую Session, возврат очереди (9), `waveHeld` (6), причина на чипе, `release` при `PAUSED_REASON` и `hold`,
   `ipc/autopilot.ts` (2), `assistant/actions/app.ts` (2), `ContinueCountdown`, `startedAt`, `cut.paused` (2) — все красные.
+
+После review, круг 3 (commit 260904026):
+- новые test-ы на коде до правок: 6 файлов — exit 1, 30 failed; 14 из них — test-ы `app-orchestrators-pause`, которым на
+  том коде не хватало `Session.pids`, их дефекты подтверждают мутанты; с правками — exit 0;
+- затронутые модули: 57 contract-файлов — exit 0 (1189 passed, 2 skipped); 126 unit-файлов — exit 0 (3179 passed, 1 skipped);
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0, `node scripts/check-feature-docs.mjs` — exit 0;
+- мутанты, 38 (Run 19, свой процесс 4, Wave 5, две записи 4, сорвавшееся продолжение 1, low 5): все красные. Один —
+  «Run не спрошен в `untouched`» — сначала был зелёным: для записи его повторяла проверка перед стартом, а удержанная
+  Wave ушла бы в Session Run-а. Добавлены проверка Wave и test.
 
 Не проверено: вид кнопки в приложении в обеих темах и e2e (локально не запускались), ручной пункт, `pnpm test` целиком
 (его гонит CI).
