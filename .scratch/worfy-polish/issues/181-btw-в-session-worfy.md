@@ -1,7 +1,8 @@
 # 181 — `/btw` в Session worfy: короткий вопрос в сторону из поля ввода
 
 Type: task
-Status: open
+Status: claimed 2026-12-03T01:54Z
+Branch: worfy-polish/181
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 (тема claude-projects-parity, Q5, пункт 5д: «все да») —
 [просьба Product Session](../../../docs/product/claude-projects-parity/для-orchestrator-а-polish.md), раздел 2;
@@ -42,9 +43,61 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   worfy. Ответ записан в «Итог» этого Ticket-а: версия, место в типах SDK, как проверено и где виден ответ. Если `/btw`
   уже работает — Ticket закрывается этим ответом. Если в SDK нет control request-а для `/btw` — implementer
   останавливается и сообщает Orchestrator-у; обходной путь не строится.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/side-question-sdk.test.ts` exit 0 · mac - · 3a9e3221006aab7abf1005d95f2460a0a49410d3
 - [ ] Если поддержка нужна: `/btw <вопрос>` из поля ввода Session worfy получает ответ, и вопрос с ответом не попадают
   в основной контекст Session. Test на это, красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx test/contract/agent-side-question.test.ts test/contract/side-question-sdk.test.ts test/unit/side-question.test.ts test/unit/session-view.test.tsx test/unit/link-access.test.ts` exit 0 (red before the code: exit 1) · mac - · 3a9e3221006aab7abf1005d95f2460a0a49410d3
 - [ ] (вручную) Сделай: в Stable worfy в Session с разговором набери в поле ввода `/btw` и короткий вопрос → Должно
   быть: ответ виден в Session, а следующее обычное сообщение агент продолжает так, будто вопроса в сторону не было.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+**Ответ шага 1 (SDK 0.3.332, Claude Code 2.1.332 — их закрепляет `package.json`). Набранный текстом `/btw` не работает, control
+request для него есть.** Всё прочитано в установленной версии; настоящий Claude Code не запускался (sign-in нет).
+
+- Текстом: в бинарнике Claude Code `btw` объявлен как `type:"local-jsx"` — команда экрана терминала. В Session SDK остаются
+  команды `prompt` и `local` с `supportsNonInteractive` (функция `E6n`), `btw` отсеян. По коду ветка
+  `cmd_unavailable_headless` не спрашивает модель и кладёт в разговор строку `/btw …` и отказ «isn't available in this
+  environment»: вопрос остаётся в основном контексте, ответа нет.
+- Control request: `side_question`. В типах он назван только в комментарии `SDKControlRequestProgressMessage`
+  (`sdk.d.ts:5645`); в `SDKControlRequestInner` (`sdk.d.ts:5642`) и в `interface Query` (`sdk.d.ts:3221`) его нет. В коде
+  он есть: `sdk.mjs`, класс `Query`, метод `askSideQuestion(question, options)` шлёт `{subtype:"side_question", question}` и
+  возвращает `{response, synthetic}` или `null`. worfy зовёт его у того же объекта query.
+- Как отвечает Claude Code (по бинарнику): fork разговора в один ход, `maxTurns:1`, `skipTranscript:true`, инструменты
+  запрещены; во время хода берёт живые сообщения и ход не прерывает.
+- Доказано test-ом на настоящем SDK с подставным процессом (`test/contract/side-question-sdk.test.ts`): наружу уходит control
+  request, сообщений `user` нет, отказ и закрытие query дают ошибку. **Не доказано:** что настоящий Claude Code отвечает и не
+  помнит вопроса — это ручной пункт владельца. Ответ виден над полем ввода Session view.
+
+**Сделано.** `/btw <вопрос>` в поле ввода Session view идёт каналом `agent.sideQuestion`, ответ приходит событием
+`agent.sideAnswer` и стоит над полем (`SideQuestions.tsx`) до ×. Это не сообщение, не событие Session, не строка transcript-а;
+текст не пишется в log. Ответы по случаям:
+- ход идёт — отвечает, ход продолжается, в очередь ничего не встаёт;
+- Product Session — отвечает; Orchestrator под Autopilot — отвечает, Run об этом не узнаёт (человек не вмешался);
+- Codex и Claude Code без метода — отказ «takes no side questions»; агент не запущен — отказ «is not running»;
+- Linked machine с Read only — поле выключено, канал `write`; пустой вопрос и вопрос с файлами — отказ, поле их сохраняет.
+
+Выбор там, где ticket молчит:
+- Метод SDK не объявлен в типах. Он ищется на query; нет его — отказ словами и нет строки в меню. `QueryHandle` и manifest
+  SDK не менялись. Следующая версия SDK без метода уронит `side-question-sdk.test.ts`.
+- Ответ идёт событием, а не результатом вызова: вызов через Link ждёт 30 с (`src/main/link/connection.ts`). Если связь с Linked
+  machine оборвалась до ответа, вопрос остаётся «Answering…» до ×.
+- Вопрос и ответ живут в памяти окна, по Node; перезагрузка окна их убирает. История вопросов в сторону в Claude Code не
+  передаётся: каждый вопрос отдельный.
+- `/btw` из поля Session Node на Canvas отказан словами: показать ответ там негде.
+- `/btw` добавлен в меню «/», когда query умеет отвечать; сам Claude Code его в Session SDK не перечисляет.
+- Прогресс `control_request_progress` не показывается: иначе он стал бы событием `unknown`.
+- Расход вопроса в сторону в transcript не попадает, значит и в счёт токенов по transcript-ам тоже.
+- Кроме «Где в коде» тронуты драйвер Claude, `src/main/agent/session.ts`, IPC и Session view: без них ответ некому получить и показать.
+
+Проверки (Mac):
+- красный test сначала: `agent-side-question`, `side-question-sdk`, `side-question` — exit 1 (модулей нет); test поля Session view написан после кода, красный мутантами (поле шлёт сообщение, файлы уходят, ответ чужому вопросу).
+- 158 файлов unit и contract тронутых модулей — exit 0, 3434 passed, 11 skipped; `pnpm typecheck` и `pnpm lint` — exit 0.
+- 14 мутантов — все красные: `agent.send` пропускает `/btw`; вопрос виден как ввод человека; уходит сообщением; пустой не
+  отказан; драйвер без метода не отказан; агент не запущен — не тот отказ; текст Claude Code вместо ответа; прогресс стал
+  событием; ошибка не поймана; поле шлёт сообщение; файлы уходят; ответ чужому вопросу; `/btwhat`; строка меню всегда.
+
+Не проверено: настоящий Claude Code (ручной пункт); вид в обеих темах; Windows; e2e не писался; `ci-ok` ждёт Orchestrator.
+Gate fast не запускался (слово брифа).
