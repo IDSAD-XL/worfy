@@ -83,8 +83,10 @@ are accepted, the list has this one command, and attaching to a shell that alrea
 ### How it works
 
 - **main owns the shell, a view only draws it.** This is why the shell survives a remount, and why several screens can
-  show one shell ([ADR-0053](../adr/0053-several-screens-on-one-project.md)). The renderer names a Project and a Node,
-  never a folder or a program: main starts a shell only for a Node of kind `terminal` in the Layout of that Project.
+  show one shell ([ADR-0053](../adr/0053-several-screens-on-one-project.md)). For a Terminal the renderer names a Project
+  and a Node, never a folder or a program: main starts its shell only for a Node of kind `terminal` in the Layout of that
+  Project. The one exception is Run on a command block (Snippet terminals, below): there the window gives the text to run,
+  and still no folder and no shell.
 - **Output has a running length.** Each chunk carries `end`, the length of all output so far. The answer to an open
   carries the `end` of its replay, so a view drops what it already has.
 - **The environment** is the same as for Sessions, on macOS that of the login shell
@@ -175,9 +177,12 @@ take the size.
 **Snippet terminals.** Run on a command block of a chat ([Sessions](sessions.md)) starts the same shell in the same registry,
 but the shell runs the text of the block and exits. The text goes in the environment variable `WORFY_RUN_COMMAND`, so
 nothing quotes it on its way: a POSIX shell evaluates it as a login shell (zsh also as an interactive one, for `.zshrc`),
-PowerShell with `Invoke-Expression`. Ctrl+C ends the whole run, not only its current line. There is no shell integration
-and no Terminal AI in it. Main takes the Session, the block and the text from the window and finds the folder by itself;
-a Session it does not know is refused. The `terminal.snippet.*` channels serve windows of this Machine only: they are
+PowerShell with `Invoke-Expression`. Ctrl+C ends the whole run, not only its current line. csh and tcsh are refused with
+the reason. There is no shell integration and no Terminal AI in it. Main takes the Session, the block and the text from the
+window and finds the folder by itself, from where Resume takes it; a Session it does not know, and one whose folder it does
+not know, are refused. What the command left in the background (`pnpm dev &`) ends with the run: on macOS its process group
+gets SIGHUP and, when it is still there, SIGKILL a second later; on Windows the console closes. A program that made a
+session of its own, a daemon, stays. Run again waits for it, and so do Close and the end of worfy. The `terminal.snippet.*` channels serve windows of this Machine only: they are
 `local`, so a Linked machine cannot call them, and a Card and an agent have no way to them. Main is the one subscriber of
 each shell, so the terminal outlives every view; the kept output has the limit of a Terminal. A removed Project ends its
 Snippet terminals, and quitting worfy ends all.

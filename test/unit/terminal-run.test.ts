@@ -1,6 +1,6 @@
 // A shell that runs one text and exits (worfy-polish ticket 208; runArgs, `run`, `attach` and stop() of
 // src/main/terminal/pty.ts): what the pty is started with on each system, and that stop() keeps the output.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runArgs, RUN_COMMAND_VAR, TerminalRegistry, type SpawnPty } from '../../src/main/terminal/pty'
 import type { ShellIntegration } from '../../src/main/terminal/shell-integration'
 import { fakePty, SINK, WIN_ENV, WINDOWS_POWERSHELL } from './terminal-fake-pty'
@@ -9,7 +9,7 @@ const HEREDOC = "cat <<'EOF'\n$HOME \"x\" \\\nEOF\necho 'a' \\"
 const GIT_BASH = 'C:\\Program Files\\Git\\bin\\bash.exe'
 const CLIENT = {}
 
-function registryOf(platform: NodeJS.Platform, integration?: ShellIntegration) {
+function registryOf(platform: NodeJS.Platform, integration?: ShellIntegration, shell = '/bin/zsh') {
   const spawned: { file: string; args: string[]; env: Record<string, string | undefined>; cwd: string }[] = []
   const ptys: ReturnType<typeof fakePty>[] = []
   const spawn = ((file, args, options) => {
@@ -20,10 +20,11 @@ function registryOf(platform: NodeJS.Platform, integration?: ShellIntegration) {
     return fake.pty
   }) as SpawnPty
   const registry = new TerminalRegistry({
-    env: () => Promise.resolve<Record<string, string>>(platform === 'win32' ? { ...WIN_ENV } : { SHELL: '/bin/zsh', PATH: '/bin' }),
+    env: () => Promise.resolve<Record<string, string>>(platform === 'win32' ? { ...WIN_ENV } : { SHELL: shell, PATH: '/bin' }),
     spawn,
     platform,
     endDescendants: () => undefined,
+    killGraceMs: 100,
     exists: (path) => path === GIT_BASH || path === 'C:\\Program Files\\Git\\usr\\bin\\kill.exe',
     ...(integration === undefined ? {} : { integration }),
   })
@@ -36,9 +37,22 @@ describe('what a run starts', () => {
   it('a login shell, zsh an interactive one; the text goes through the environment, and the arguments hold none of it', () => {
     const env = { [RUN_COMMAND_VAR]: HEREDOC }
     for (const platform of ['darwin', 'linux'] as const) {
-      expect(runArgs({ file: '/bin/zsh' }, HEREDOC, platform)).toEqual({ args: ['-l', '-i', '+m', '-c', SCRIPT], env })
+      expect(runArgs({ file: '/bin/zsh' }, HEREDOC, platform)).toEqual({ args: ['-l', '-i', '+m', '-c', `set +m; ${SCRIPT}`], env })
       for (const file of ['/bin/bash', '/bin/sh', '/opt/homebrew/bin/fish']) expect(runArgs({ file }, HEREDOC, platform), file).toEqual({ args: ['-l', '-c', SCRIPT], env })
     }
+  })
+
+  it('zsh takes job control off itself, whatever .zshrc did: what it starts stays in its own process group', () => {
+    expect(runArgs({ file: '/bin/zsh' }, 'ls', 'darwin').args.at(-1)).toBe(`set +m; ${SCRIPT}`)
+  })
+
+  it.each(['/bin/csh', '/bin/tcsh'])('%s: a clear refusal, and no shell starts', async (file) => {
+    const { registry, spawned } = registryOf('darwin', undefined, file)
+    await expect(registry.open('k', { ...OPEN, run: 'ls' }, CLIENT, SINK)).rejects.toThrow(`Run does not work in ${file.slice(5)}`)
+    expect(spawned).toEqual([])
+    // A Terminal Node has it as before.
+    await registry.open('node', OPEN, CLIENT, SINK)
+    expect(spawned[0]).toMatchObject({ file, args: ['-l'] })
   })
 
   it('a text that begins with a dash is not taken for an option', () => {
@@ -82,6 +96,63 @@ describe('what a run starts', () => {
     expect([prepared, spawned[0]!.env['ZDOTDIR']]).toEqual([0, undefined])
     await registry.open('node', OPEN, CLIENT, SINK)
     expect(prepared).toBe(1)
+  })
+})
+
+describe('what a run left', () => {
+  /** A group that is there for `looks` looks, and the signals it got. */
+  function group(looks: number) {
+    const sent: [number, unknown][] = []
+    vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      if (signal !== 0) sent.push([pid, signal])
+      else if (looks-- <= 0) throw new Error('kill ESRCH')
+      return true
+    })
+    return sent
+  }
+  afterEach(() => void vi.restoreAllMocks())
+
+  it('is hung up in the process group of that shell, and killed when it is there after the grace', async () => {
+    const sent = group(Number.POSITIVE_INFINITY)
+    const { registry, ptys } = registryOf('linux')
+    await registry.open('k', { ...OPEN, run: 'x &' }, CLIENT, SINK)
+    ptys[0]!.exit(0)
+    expect(sent).toEqual([[-0x7ffffff0, 'SIGHUP']])
+    // worfy does not quit over it.
+    expect(registry.size).toBe(1)
+    await registry.closeAll()
+    expect([sent, registry.size]).toEqual([
+      [
+        [-0x7ffffff0, 'SIGHUP'],
+        [-0x7ffffff0, 'SIGKILL'],
+      ],
+      0,
+    ])
+  })
+
+  it('a group that went is not signalled again, since its number may be another one by then', async () => {
+    const sent = group(2)
+    const { registry, ptys } = registryOf('linux')
+    await registry.open('k', { ...OPEN, run: 'x &' }, CLIENT, SINK)
+    ptys[0]!.exit(0)
+    await registry.close('k')
+    expect(sent).toEqual([[-0x7ffffff0, 'SIGHUP']])
+  })
+
+  it('nothing left: no signal; of a Terminal Node, and on Windows, none ever', async () => {
+    const none = group(0)
+    const run = registryOf('linux')
+    await run.registry.open('k', { ...OPEN, run: 'x' }, CLIENT, SINK)
+    run.ptys[0]!.exit(0)
+    expect([none, run.registry.size]).toEqual([[], 0])
+    const any = group(Number.POSITIVE_INFINITY)
+    const node = registryOf('linux')
+    await node.registry.open('k', OPEN, CLIENT, SINK)
+    node.ptys[0]!.exit(0)
+    const windows = registryOf('win32')
+    await windows.registry.open('k', { ...OPEN, run: 'x' }, CLIENT, SINK)
+    windows.ptys[0]!.exit(0)
+    expect([any, node.registry.size]).toEqual([[], 0])
   })
 })
 

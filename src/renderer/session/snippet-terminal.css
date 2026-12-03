@@ -40,6 +40,20 @@
   color: var(--blocked-text);
 }
 
+/* As wide as its button, also without it. */
+.slot {
+  flex: none;
+  text-align: center;
+}
+
+.slot--again {
+  min-width: 68px;
+}
+
+.slot--stop {
+  min-width: 40px;
+}
+
 button {
   flex: none;
   padding: 2px 6px;

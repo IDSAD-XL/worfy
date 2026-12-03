@@ -1,7 +1,10 @@
 // Run at a code block of a chat over its IPC channels (worfy-polish ticket 208; src/main/terminal/snippets.ts and
 // snippetHandlers of src/main/ipc/terminal.ts): what a run starts and where, its states, the limit of a Session, who is
 // refused; and the text as a real shell runs it.
+import { existsSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SYSTEM_PATH } from '../../src/main/agent/env'
@@ -9,10 +12,11 @@ import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc
 import { closeRemovedNode, closeRemovedProjects, sessionFolder, snippetHandlers, terminalKey, type SessionFolders } from '../../src/main/ipc/terminal'
 import { LinkIpcAdapter, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
 import { REPLAY_LIMIT, RUN_COMMAND_VAR, spawnShellPty, TerminalRegistry, type SpawnPty } from '../../src/main/terminal/pty'
-import { SnippetTerminals } from '../../src/main/terminal/snippets'
+import { RUN_AGAIN_MS, SnippetTerminals } from '../../src/main/terminal/snippets'
 import { IPC_CHANNEL_PREFIX, LINKED_MACHINE_ACCESS, type IpcResult } from '../../src/shared/ipc/channels'
 import type { SnippetTerminal } from '../../src/shared/ipc/terminal'
 import { SNIPPET_TERMINALS_LIMIT } from '../../src/shared/terminal/snippet'
+import { APP_URL, INDEX_HTML } from '../app-url'
 import { ms } from '../time-scale'
 import { fakePty } from '../unit/terminal-fake-pty'
 import { home, needsWindowsPowerShellOffRunner, root, useTerminalScratch, WINDOWS, windowsEnv } from './terminal-harness'
@@ -20,11 +24,21 @@ import { home, needsWindowsPowerShellOffRunner, root, useTerminalScratch, WINDOW
 vi.mock('electron', () => ({ app: { on: vi.fn() }, BrowserWindow: { getAllWindows: () => [] } }))
 useTerminalScratch()
 
-const INDEX_HTML = '/app/out/renderer/index.html'
-const APP = 'file:///app/out/renderer/index.html'
+// The zsh of a Mac; a Linux machine may have it there too. The runs of a real shell go over those that are there.
+const ZSH = '/bin/zsh'
+const WITH_ZSH = !WINDOWS && existsSync(ZSH)
 const REF = { projectId: 'p1', sessionId: 's1', snippetId: 'm1#1@0' }
 const SIZE = { cols: 80, rows: 24 }
 const FOLDER = '/work/trees/208'
+
+/** The signals sent, and none of them to a process: a look whether a group is there (signal 0) finds none. */
+function killed() {
+  return vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+    if (signal === 0) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+    return true
+  })
+}
+const signals = (kill: ReturnType<typeof killed>) => kill.mock.calls.filter(([, signal]) => signal !== 0)
 
 type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 
@@ -48,10 +62,13 @@ function fakes() {
 async function bench(registry: TerminalRegistry, folder: (projectId: string, sessionId: string) => Promise<string> = () => Promise.resolve(FOLDER)) {
   const output: { run: number; data: string; end: number; snippetId: string }[] = []
   const changes: { sessionId: string; terminals: SnippetTerminal[] }[] = []
+  // The clock of the pause after an end (RUN_AGAIN_MS): past it at each look, until a test sets `still`.
+  const clock = { now: 0, still: false }
   const snippets = new SnippetTerminals({
     registry: () => registry,
     folder,
     shell: () => undefined,
+    now: () => (clock.still ? clock.now : (clock.now += RUN_AGAIN_MS)),
     output: (payload) => void output.push(payload),
     changed: (_projectId, sessionId, terminals) => void changes.push({ sessionId, terminals }),
   })
@@ -60,7 +77,7 @@ async function bench(registry: TerminalRegistry, folder: (projectId: string, ses
   const modules = { './terminal.ts': () => Promise.resolve(snippetHandlers(() => snippets)) }
   await registerIpc(ipc, { modules, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })
   const callFrom = (url: string, channel: string, input: unknown) => handlers.get(`${IPC_CHANNEL_PREFIX}terminal.snippet.${channel}`)!({ senderFrame: { url }, sender: { id: 1 } } as unknown as IpcMainInvokeEvent, input) as Promise<IpcResult<unknown>>
-  const call = (channel: string, input: unknown) => callFrom(APP, channel, input)
+  const call = (channel: string, input: unknown) => callFrom(APP_URL, channel, input)
   const ok = async (channel: string, input: unknown): Promise<unknown> => {
     const result = await call(channel, input)
     if (!result.ok) throw new Error(result.error)
@@ -68,7 +85,7 @@ async function bench(registry: TerminalRegistry, folder: (projectId: string, ses
   }
   const run = (command: string, ref: object = REF) => call('run', { ...ref, command, ...SIZE })
   const list = () => ok('list', { projectId: REF.projectId, sessionId: REF.sessionId }) as Promise<SnippetTerminal[]>
-  return { snippets, modules, output, changes, call, callFrom, ok, run, list }
+  return { snippets, clock, modules, output, changes, call, callFrom, ok, run, list }
 }
 
 beforeEach(() => {
@@ -109,6 +126,26 @@ describe('a run', () => {
       [2, 'second', 6],
     ])
     expect(await b.ok('attach', { ...REF, ...SIZE })).toMatchObject({ run: 2, replay: 'second', end: 6 })
+  })
+
+  it('a second click right after the end runs nothing: Run and Run again are taken again after a pause', async () => {
+    const { registry, spawned, ptys } = fakes()
+    const b = await bench(registry)
+    Object.assign(b.clock, { still: true, now: 0 })
+    await b.run('git push')
+    // Long after its start.
+    b.clock.now = 60_000
+    ptys[0]!.exit(0)
+    expect(await b.run('git push')).toEqual({ ok: true, value: undefined })
+    b.clock.now = 60_000 + RUN_AGAIN_MS - 1
+    await b.run('git push')
+    expect(spawned).toHaveLength(1)
+    // Another block is no second click of it.
+    await b.run('ls', { ...REF, snippetId: 'other' })
+    expect(spawned).toHaveLength(2)
+    b.clock.now = 60_000 + RUN_AGAIN_MS
+    await b.run('git push')
+    expect(spawned).toHaveLength(3)
   })
 
   it('a program that ends before the answer to Run is told as ended', async () => {
@@ -163,15 +200,15 @@ describe('a run', () => {
 describe('Stop and Close', () => {
   it('Stop is Ctrl+C; pressed again it ends the shell, and the output stays', async () => {
     const { registry, ptys } = fakes()
-    const kill = vi.spyOn(process, 'kill').mockReturnValue(true)
+    const kill = killed()
     const b = await bench(registry)
     await b.run('make')
     ptys[0]!.print('half')
     await b.ok('stop', REF)
-    expect([ptys[0]!.written, kill.mock.calls]).toEqual([['\x03'], []])
+    expect([ptys[0]!.written, signals(kill)]).toEqual([['\x03'], []])
     const stopped = b.ok('stop', REF)
     await vi.waitFor(() =>
-      expect(kill.mock.calls).toEqual([
+      expect(signals(kill)).toEqual([
         [-0x7ffffff0, 'SIGHUP'],
         [0x7ffffff0, 'SIGHUP'],
       ]),
@@ -191,7 +228,7 @@ describe('Stop and Close', () => {
 
   it('Close ends the shell and forgets the output; a late view starts nothing', async () => {
     const { registry, spawned, ptys } = fakes()
-    vi.spyOn(process, 'kill').mockReturnValue(true)
+    killed()
     const b = await bench(registry)
     await b.run('make')
     const closed = b.ok('close', REF)
@@ -206,7 +243,7 @@ describe('Stop and Close', () => {
 
   it('Run before the closed shell is gone: the new one starts after it, and hears nothing of it', async () => {
     const { registry, spawned, ptys } = fakes()
-    vi.spyOn(process, 'kill').mockReturnValue(true)
+    killed()
     const b = await bench(registry)
     await b.run('make')
     const closed = b.ok('close', REF)
@@ -326,12 +363,12 @@ const folders = (over: Partial<SessionFolders>): SessionFolders => ({
 })
 
 describe('the folder of a Session', () => {
-  it('where it runs, else the folder it recorded, else the root of the Project', async () => {
+  it('where it runs, else the folder it recorded; one that records none is refused, never run in the main checkout', async () => {
     const recorded = vi.fn(() => Promise.resolve({ cwd: '/repo/tree' }))
     expect(await sessionFolder(folders({ running: () => '/repo/live', recorded }), 'p1', 's1')).toBe('/repo/live')
     expect(recorded).not.toHaveBeenCalled()
     expect(await sessionFolder(folders({ recorded }), 'p1', 's1')).toBe('/repo/tree')
-    expect(await sessionFolder(folders({ recorded: () => Promise.resolve({}) }), 'p1', 's1')).toBe('/repo')
+    await expect(sessionFolder(folders({ recorded: () => Promise.resolve({}) }), 'p1', 's1')).rejects.toThrow('The folder of the Session is not known')
   })
 
   it('a Project that is not in the list and a folder that is gone are refused', async () => {
@@ -343,7 +380,7 @@ describe('the folder of a Session', () => {
 describe('what ends the terminals', () => {
   it('a Project that leaves the list takes its own; a Terminal Node of the same names does not', async () => {
     const { registry, ptys } = fakes()
-    const kill = vi.spyOn(process, 'kill').mockReturnValue(true)
+    const kill = killed()
     const b = await bench(registry)
     await b.run('make')
     await closeRemovedNode(registry, { projectId: 'p1', op: { op: 'remove', id: 's1' } } as Parameters<typeof closeRemovedNode>[1])
@@ -360,7 +397,7 @@ describe('what ends the terminals', () => {
 
   it('worfy quitting ends them with the Terminal Nodes: they are in the same registry', async () => {
     const { registry, ptys } = fakes()
-    vi.spyOn(process, 'kill').mockReturnValue(true)
+    killed()
     const b = await bench(registry)
     await b.run('make')
     expect(registry.size).toBe(1)
@@ -372,19 +409,98 @@ describe('what ends the terminals', () => {
 })
 
 describe('a real shell', () => {
-  const real = (shell = '/bin/sh') =>
-    new TerminalRegistry({
+  const started: TerminalRegistry[] = []
+  // Whatever became of the test: nothing of it is left running.
+  afterEach(async () => void (await Promise.all(started.splice(0).map((each) => each.closeAll()))))
+  const real = (shell = '/bin/sh') => {
+    const registry = new TerminalRegistry({
       env: () => Promise.resolve(WINDOWS ? windowsEnv(home) : { SHELL: shell, PATH: SYSTEM_PATH, HOME: home }),
       // PowerShell without the profile of the user; before the script, which takes what comes after it for its own.
       ...(WINDOWS ? { spawn: ((file, args, options) => spawnShellPty(file, ['-NoProfile', ...(args as string[])], options)) as SpawnPty } : {}),
     })
+    started.push(registry)
+    return registry
+  }
+  const printed = (b: Awaited<ReturnType<typeof bench>>) => b.output.map((each) => each.data).join('')
+  /** The pid the command printed as `<name>=<pid>`. */
+  const pidOf = async (b: Awaited<ReturnType<typeof bench>>, name: string): Promise<number> => {
+    await vi.waitFor(() => expect(printed(b)).toMatch(new RegExp(`${name}=\\d+\\r?\\n`)), { timeout: ms(4_000), interval: 20 })
+    return Number(new RegExp(`${name}=(\\d+)`).exec(printed(b))![1])
+  }
+  const alive = (pid: number): boolean => {
+    try {
+      return process.kill(pid, 0)
+    } catch {
+      return false
+    }
+  }
+  const gone = (pid: number, timeout = ms(4_000)) => vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout, interval: 10 })
   const ended = async (b: Awaited<ReturnType<typeof bench>>) => {
-    await vi.waitFor(async () => expect((await b.list())[0]?.exit).not.toBeNull(), { timeout: ms(20_000), interval: 20 })
+    await vi.waitFor(async () => expect((await b.list())[0]?.exit).not.toBeNull(), { timeout: ms(4_000), interval: 20 })
     return { exit: (await b.list())[0]!.exit, text: b.output.map((each) => each.data).join('').replaceAll('\r\n', '\n') }
   }
 
-  // zsh is on every Mac; the Linux runner may have none.
-  it.skipIf(WINDOWS).each(['/bin/sh', ...(process.platform === 'darwin' ? ['/bin/zsh'] : [])])('%s runs several lines, a here-document, quotes and a backslash as they are shown, in the folder, and exits with the code', async (shell) => {
+  const SHELLS = ['/bin/bash', ...(WITH_ZSH ? [ZSH] : [])]
+  // `sleep` goes with the first signal; the other takes the kill.
+  const LEFT = `sleep 30 & echo one=$!; sh -c 'trap "" HUP INT TERM; echo two=$$; sleep 30' & sleep 0.5`
+
+  it.skipIf(WINDOWS).each(SHELLS)('%s: what the command left in the background ends with it', async (shell) => {
+    const registry = real(shell)
+    const b = await bench(registry, () => Promise.resolve(root))
+    await b.run(LEFT)
+    const pids = [await pidOf(b, 'one'), await pidOf(b, 'two')]
+    expect((await ended(b)).exit).toEqual({ exitCode: 0, signal: null })
+    for (const pid of pids) await gone(pid)
+  })
+
+  it.skipIf(!WITH_ZSH)('zsh whose .zshrc turns job control on leaves nothing either', async () => {
+    await writeFile(join(home, '.zshrc'), 'setopt monitor\n')
+    const registry = real(ZSH)
+    const b = await bench(registry, () => Promise.resolve(root))
+    await b.run(LEFT)
+    const pids = [await pidOf(b, 'one'), await pidOf(b, 'two')]
+    await ended(b)
+    for (const pid of pids) await gone(pid)
+  })
+
+  it.skipIf(WINDOWS).each(SHELLS.flatMap((shell) => (['Close', 'the end of worfy', 'Stop', 'Stop twice'] as const).map((how) => [shell, how] as const)))('%s: %s ends what runs in the background too, and has ended it by then', async (shell, how) => {
+    const registry = real(shell)
+    // Of another run, and of a Terminal Node: not touched.
+    const other = real('/bin/sh')
+    const o = await bench(other, () => Promise.resolve(root))
+    await o.run('sleep 30 & echo one=$!; wait')
+    const others = await pidOf(o, 'one')
+    const b = await bench(registry, () => Promise.resolve(root))
+    // Said by the program itself: a Ctrl+C while the shell still starts one reaches no program (bash waits for it then).
+    await b.run(`${LEFT}; ${how === 'Stop twice' ? 'trap "" INT; ' : ''}sh -c 'echo rea""dy; exec sleep 30'; sleep 30`)
+    const pids = [await pidOf(b, 'one'), await pidOf(b, 'two')]
+    await vi.waitFor(() => expect(printed(b)).toContain('ready'), { timeout: ms(4_000), interval: 20 })
+    if (how === 'Close') await b.ok('close', REF)
+    else if (how === 'the end of worfy') await registry.closeAll()
+    else {
+      await b.ok('stop', REF)
+      if (how === 'Stop twice') await b.ok('stop', REF)
+      await ended(b)
+      // The shell has exited: what it left has its second to go.
+      for (const pid of pids) await gone(pid)
+    }
+    // Ended by now; its parent of last resort, init, may not have taken note yet.
+    for (const pid of pids) await gone(pid, ms(200))
+    expect(alive(others)).toBe(true)
+  })
+
+  it.skipIf(WINDOWS)('Run again starts when what the last run left is gone: its port is free', async () => {
+    const registry = real('/bin/bash')
+    const b = await bench(registry, () => Promise.resolve(root))
+    const command = `sh -c 'trap "" HUP; echo one=$$; sleep 30' & sleep 0.5`
+    await b.run(command)
+    const first = await pidOf(b, 'one')
+    await ended(b)
+    await b.run(command)
+    expect(alive(first)).toBe(false)
+  })
+
+  it.skipIf(WINDOWS).each(['/bin/sh', ...SHELLS])('%s runs several lines, a here-document, quotes and a backslash as they are shown, in the folder, and exits with the code', async (shell) => {
     const registry = real(shell)
     const b = await bench(registry, () => Promise.resolve(root))
     await b.run("cat <<'EOF'\n$HOME \"q\" 'q' \\\n!x # y\nEOF\necho one \\\n  two\necho \"at=$(pwd)\"\n(exit 7)")
@@ -392,30 +508,27 @@ describe('a real shell', () => {
     expect(text).toContain('$HOME "q" \'q\' \\\n!x # y\none two\n')
     expect(text).toContain(`at=${root}\n`)
     expect(exit).toEqual({ exitCode: 7, signal: null })
-    await registry.closeAll()
   })
 
   it.skipIf(WINDOWS)('a question of a program is answered in the terminal, never by the lines after it', async () => {
     const registry = real()
     const b = await bench(registry, () => Promise.resolve(root))
     await b.run('printf "name? "; read name\necho "hello $name"')
-    await vi.waitFor(() => expect(b.output.map((each) => each.data).join('')).toContain('name? '), { timeout: ms(20_000) })
+    await vi.waitFor(() => expect(b.output.map((each) => each.data).join('')).toContain('name? '), { timeout: ms(4_000) })
     await b.ok('input', { ...REF, data: 'worfy\r' })
     expect((await ended(b)).text).toContain('hello worfy\n')
-    await registry.closeAll()
   })
 
-  it.skipIf(WINDOWS).each(['/bin/sh', ...(process.platform === 'darwin' ? ['/bin/zsh'] : [])])('%s: Stop interrupts the command, and the lines after it do not run', async (shell) => {
+  it.skipIf(WINDOWS).each(['/bin/sh', ...SHELLS])('%s: Stop interrupts the command, and the lines after it do not run', async (shell) => {
     const registry = real(shell)
     const b = await bench(registry, () => Promise.resolve(root))
     // The program ends well on Ctrl+C, as a development server does.
     await b.run(`sh -c 'trap "exit 0" INT; echo rea""dy; while :; do sleep 0.1; done'\necho af""ter`)
-    await vi.waitFor(() => expect(b.output.map((each) => each.data).join('')).toContain('ready'), { timeout: ms(20_000) })
+    await vi.waitFor(() => expect(b.output.map((each) => each.data).join('')).toContain('ready'), { timeout: ms(4_000) })
     await b.ok('stop', REF)
     const { exit, text } = await ended(b)
     expect(exit).toEqual({ exitCode: 130, signal: null })
     expect(text).not.toContain('after')
-    await registry.closeAll()
   })
 
   // Windows PowerShell 5.1 outside the GitHub runner: the gate full on the owner's PC.
@@ -426,6 +539,5 @@ describe('a real shell', () => {
     await b.run("Write-Output ('a' + '\"b\"')\ncmd /c exit 5")
     const { exit, text } = await ended(b)
     expect([exit?.exitCode, text.includes('a"b"')]).toEqual([5, true])
-    await registry.closeAll()
   })
 })

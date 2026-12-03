@@ -55,7 +55,7 @@
 // open() may carry `run` instead (worfy-polish ticket 208: Run at a code block of a chat): the shell is given that text
 // as the command to run (runArgs) and exits with its exit code. Nothing is typed, so it is one command whatever it holds
 // — several lines, a here-document, quotes — and a program in it reads its answers from the screen alone. Such a shell
-// has no integration and no Terminal AI. stop() ends a shell and keeps its output and exit, as if it had exited itself;
+// has no integration and no Terminal AI. What the command left in the background ends with the shell (endGroup). stop() ends a shell and keeps its output and exit, as if it had exited itself;
 // open() with `attach` never starts a shell.
 //
 // With `assist` as well, each such zsh is also given the socket of Terminal AI and a token of its
@@ -209,14 +209,22 @@ const RUN_POSIX = `trap 'exit 130' INT; eval "$${RUN_COMMAND_VAR}"; exit`
 /** The same for PowerShell, where Ctrl+C ends the script by itself: the code is the last program's, or 1 when the last command failed. */
 const RUN_POWERSHELL = `Invoke-Expression $env:${RUN_COMMAND_VAR}; $ok = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $ok) { exit 1 }`
 
+/** Shells of another language: no `trap` and no `eval` of several lines, and `-l` only alone. */
+const RUN_REFUSED: ReadonlySet<string> = new Set(['csh', 'tcsh'])
+
 /**
  * How the shell of a Terminal runs `command` and exits with its exit code: a login shell, as the Terminal's is. zsh reads
- * .zshrc only when it is interactive; without job control (`+m`) there, so that Ctrl+C reaches it with the program. A
- * first line that begins with `-`, an option of `eval`, gets a line break before it.
+ * .zshrc only when it is interactive; without job control (`+m`) there, so that Ctrl+C reaches it with the program and
+ * what it starts stays in its process group (endGroup). A first line that begins with `-`, an option of `eval`, gets a
+ * line break before it. Throws for a shell that cannot run it.
  */
 export function runArgs(choice: Pick<ShellChoice, 'file' | 'gitBash'>, command: string, platform: NodeJS.Platform = process.platform): { args: string[]; env: Env } {
   const env = { [RUN_COMMAND_VAR]: command.startsWith('-') ? `\n${command}` : command }
-  if (platform !== 'win32') return { args: [...(isZsh(choice.file) ? ['-l', '-i', '+m'] : ['-l']), '-c', RUN_POSIX], env }
+  if (platform !== 'win32') {
+    const name = posix.basename(choice.file)
+    if (RUN_REFUSED.has(name)) throw new Error(`Run does not work in ${name}: it needs sh, bash, zsh or fish`)
+    return isZsh(choice.file) ? { args: ['-l', '-i', '+m', '-c', `set +m; ${RUN_POSIX}`], env } : { args: ['-l', '-c', RUN_POSIX], env }
+  }
   return { args: choice.gitBash === true ? ['--login', '-c', RUN_POSIX] : ['-NoLogo', '-Command', RUN_POWERSHELL], env }
 }
 
@@ -399,11 +407,26 @@ function signalProcess(pid: number, signal: NodeJS.Signals): void {
   }
 }
 
+/** Whether a process of the group is there that worfy may signal. */
+function groupThere(pgid: number): boolean {
+  try {
+    process.kill(-pgid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** How often a group that was hung up is looked at until it is gone. */
+const GROUP_LOOK_MS = 50
+
 export class TerminalRegistry {
   private readonly terminals = new Map<string, Terminal>()
   /** Shells being started: a second open of the same key waits for the first instead of starting another. */
   private readonly starting = new Map<string, Promise<Terminal>>()
   private readonly ended = new Map<string, Ended>()
+  /** What runs left behind, by key, until it is gone (endGroup). */
+  private readonly leftovers = new Map<string, Promise<void>>()
   private readonly audiences = new Map<string, Audience>()
   /** Orders the typing, clicks and sizes of all subscribers. */
   private clock = 0
@@ -430,9 +453,9 @@ export class TerminalRegistry {
     this.closeBoundMs = options.closeBoundMs ?? WINDOWS_CLOSE_BOUND_MS
   }
 
-  /** Running terminals, including those still exiting (not those kept as exited). */
+  /** Running terminals, including those still exiting (not those kept as exited), and what runs left that is still ending. */
   get size(): number {
-    return this.terminals.size + this.starting.size
+    return this.terminals.size + this.starting.size + this.leftovers.size
   }
 
   has(key: string): boolean {
@@ -622,6 +645,8 @@ export class TerminalRegistry {
         console.warn(`[terminal] the shell integration of ${key} could not be prepared`, error)
       }
     }
+    // What the last run of this key left holds its ports until it is gone.
+    if (run !== null) await this.leftovers.get(key)
     const { cols, rows } = clampSize(request.cols, request.rows)
     let pty: PtyProcess
     try {
@@ -685,6 +710,8 @@ export class TerminalRegistry {
           // Ended by close: nothing to keep. Exited on its own, or by stop(): kept for the next open.
           if (!terminal.closing || terminal.kept) this.ended.set(key, { pid: terminal.pty.pid, shell: terminal.shell, buffer: terminal.buffer, exit })
         }
+        // Windows has no groups: closing the console ends what the command left on it (release).
+        if (run !== null && this.platform !== 'win32') this.endGroup(key, pty.pid)
         exitedResolve()
         this.broadcast(key, 'reporting the exit', (each) => each.exit(exit.exitCode, exit.signal))
         // A shell of Windows that exited on its own: kill() takes the pty apart, and the thread
@@ -944,6 +971,32 @@ export class TerminalRegistry {
     await Promise.all(closing)
   }
 
+  /**
+   * Ends what is left in the process group of a run's shell that has exited — `pnpm dev &`: SIGHUP, and SIGKILL after the
+   * grace. The shell led the group (node-pty calls setsid) and has no job control, so whatever it started is in it, save
+   * for a program that took a session of its own (a daemon). The kernel gives the number of a group to no other process
+   * while one of the group is there, and it is looked at until it is gone: nothing else is ever signalled.
+   */
+  private endGroup(key: string, pgid: number): void {
+    if (!groupThere(pgid)) return
+    signalProcess(-pgid, 'SIGHUP')
+    const until = Date.now() + this.killGraceMs
+    const look = () => new Promise((resolve) => setTimeout(resolve, GROUP_LOOK_MS))
+    const gone = (async () => {
+      while (groupThere(pgid)) {
+        if (Date.now() >= until) {
+          signalProcess(-pgid, 'SIGKILL')
+          // A killed process is gone in a moment; one that is not cannot be ended, and nobody waits for it.
+          return look()
+        }
+        await look()
+      }
+    })().then(() => undefined).finally(() => {
+      if (this.leftovers.get(key) === gone) this.leftovers.delete(key)
+    })
+    this.leftovers.set(key, gone)
+  }
+
   /** Ends the shell of `key` as close() does, but keeps its output and exit. Not running is not an error. */
   async stop(key: string): Promise<void> {
     const terminal = this.terminals.get(key)
@@ -970,6 +1023,7 @@ export class TerminalRegistry {
     const terminal = this.terminals.get(key) ?? (await this.starting.get(key)?.catch(() => undefined))
     if (terminal === undefined) {
       if (!this.has(key)) this.audiences.delete(key)
+      await this.leftovers.get(key)
       return
     }
     if (!terminal.closing) {
@@ -1008,6 +1062,7 @@ export class TerminalRegistry {
     // the bound); bounded by the helper's own limit (DESCENDANTS_TIMEOUT_MS), which comes on top of
     // the bound of the close.
     await terminal.launcherEnd
+    await this.leftovers.get(key)
     // Its subscribers heard the exit; a shell started meanwhile keeps the ones it has.
     if (!this.has(key) && !this.ended.has(key)) this.audiences.delete(key)
   }
@@ -1092,7 +1147,7 @@ export class TerminalRegistry {
 
   /** Closes every terminal whose key passes `test`, running or kept as exited. */
   async closeWhere(test: (key: string) => boolean): Promise<void> {
-    const keys = new Set([...this.keys(), ...this.ended.keys()])
+    const keys = new Set([...this.keys(), ...this.ended.keys(), ...this.leftovers.keys()])
     await Promise.all([...keys].filter(test).map((key) => this.close(key)))
   }
 

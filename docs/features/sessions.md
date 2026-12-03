@@ -236,7 +236,8 @@ line has no Run. A block with a control, bidi or invisible character, or over 80
 
 The line over the terminal has the command, `running` or the exit code, Stop (Ctrl+C; pressed again, it ends the shell) or
 Run again, Collapse and Close. Collapse hides the output and stops nothing. The terminal takes keys, a `sudo` password for
-example, and its output reaches neither the transcript nor the model. It stays until Close or the end of worfy, also when
+example, and its output reaches neither the transcript nor the model. What the command left in the background ends with it.
+For half a second after the end Run and Run again do nothing, so a double click does not run the command twice. It stays until Close or the end of worfy, also when
 the chat is left and opened again. A Session has at most five, the ended ones included; the sixth is refused until one is
 closed ([Terminal](terminal.md)).
 

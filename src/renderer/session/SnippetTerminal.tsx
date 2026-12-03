@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
@@ -10,7 +10,7 @@ import { watchUserInput } from '../canvas/nodes/terminal-user-input'
 import { hasPreloadBridge, invoke, subscribe, windowMachine } from '../ipc'
 import { ICON } from '../markdown/copy-action'
 import { SnippetRunContext, type SnippetRun } from '../markdown/snippet-run'
-import { runSnippet, setCollapsed, snippetKey, takePressed, useFollowSnippets, useSnippetTerminal, useSnippetTerminals, type SnippetRefs } from './snippet-terminals'
+import { isPressed, runSnippet, setCollapsed, snippetKey, takePressed, useFollowSnippets, useSnippetTerminal, useSnippetTerminals, type SnippetRefs } from './snippet-terminals'
 import css from './snippet-terminal.css?inline'
 import './snippet-host.css'
 
@@ -39,15 +39,23 @@ export function SnippetRuns({ projectId, sessionId, children }: { projectId: str
   return <SnippetRunContext.Provider value={run}>{children}</SnippetRunContext.Provider>
 }
 
+/** A held key presses a button once. */
+const onHeldKey = (event: KeyboardEvent): void => {
+  if (event.repeat) event.preventDefault()
+}
+/** The second click of a double click: whatever the first one did, it is not meant as another run. */
+const isSecondClick = (event: MouseEvent): boolean => event.detail > 1
+
 type SnippetProps = SnippetRefs & { command: string }
 
 const RunButton = memo(function RunButton({ command, ...ref }: SnippetProps) {
   const onClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (isSecondClick(event)) return
     const block = event.currentTarget.closest('.w-md__code')
-    void runSnippet(ref, command, block?.clientWidth ?? 0)
+    void runSnippet(ref, command, block?.clientWidth ?? 0, event.currentTarget)
   }
   return (
-    <button type="button" className="w-icon-action" data-testid="code-run" aria-label="Run in a terminal" title="Run in a terminal" onClick={onClick}>
+    <button type="button" className="w-icon-action" data-testid="code-run" aria-label="Run in a terminal" title="Run in a terminal" onKeyDown={onHeldKey} onClick={onClick}>
       <svg {...ICON}>
         <path d="M5 3.5v9l7.5-4.5z" />
       </svg>
@@ -95,6 +103,10 @@ function Box({ shown, ...ref }: SnippetRefs & { shown: Shown }) {
     void invoke(channel, ref).then((result) => {
       if (!result.ok) console.error(`${channel} failed:`, result.error)
     })
+  const onAgain = (event: MouseEvent<HTMLButtonElement>) => {
+    const root = event.currentTarget.getRootNode()
+    if (!isSecondClick(event)) void runSnippet(ref, shown.command, head.current?.clientWidth ?? 0, root instanceof ShadowRoot ? root.host : event.currentTarget)
+  }
   const running = shown.exit === null
   const exit = shown.exit === null ? null : exitLabel(shown.exit)
   return (
@@ -106,15 +118,21 @@ function Box({ shown, ...ref }: SnippetRefs & { shown: Shown }) {
         <span className="status" role="status" data-state={running ? 'running' : shown.exit?.exitCode === 0 && shown.exit.signal === null ? 'ok' : 'failed'}>
           {exit ?? 'running'}
         </span>
-        {running ? (
-          <button type="button" title="Stop (Ctrl+C); press again to end the shell" onClick={() => call('terminal.snippet.stop')}>
-            Stop
-          </button>
-        ) : (
-          <button type="button" onClick={() => void runSnippet(ref, shown.command, head.current?.clientWidth ?? 0)}>
-            Run again
-          </button>
-        )}
+        {/* Each has a place of its own, kept while it is away: a press meant for one never lands on the other. */}
+        <span className="slot slot--again">
+          {running ? null : (
+            <button type="button" onKeyDown={onHeldKey} onClick={onAgain}>
+              Run again
+            </button>
+          )}
+        </span>
+        <span className="slot slot--stop">
+          {running ? (
+            <button type="button" title="Stop (Ctrl+C); press again to end the shell" onKeyDown={onHeldKey} onClick={() => call('terminal.snippet.stop')}>
+              Stop
+            </button>
+          ) : null}
+        </span>
         <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(ref, !collapsed)}>
           {collapsed ? 'Expand' : 'Collapse'}
         </button>
@@ -147,6 +165,9 @@ function View({ projectId, sessionId, snippetId, run }: SnippetRefs & { run: num
       if (size !== undefined && size.cols > 0 && size.rows > 0 && (size.cols !== terminal.cols || size.rows !== terminal.rows)) terminal.resize(size.cols, size.rows)
     }
     refit()
+    // Under the edge of the chat nobody would see what was just run. No further than that: the chat follows its newest row itself.
+    const root = element.getRootNode()
+    if (isPressed(ref) && root instanceof ShadowRoot) root.host.scrollIntoView?.({ block: 'nearest' })
 
     let active = true
     // Until the kept output is parsed the live one waits in `queued`, the user's keys in `pending`, and what xterm.js
@@ -205,8 +226,11 @@ function View({ projectId, sessionId, snippetId, run }: SnippetRefs & { run: num
         },
         () => active,
       )
-      // Only the terminal of the block whose Run was just pressed, never one drawn again: the reader may type elsewhere.
-      if (takePressed(ref)) terminal.focus()
+      // Only the terminal of the block whose Run was just pressed, never one drawn again, and only when nothing else took
+      // the focus meanwhile: what the person types elsewhere is not for the program.
+      const from = takePressed(ref)
+      const focused = document.activeElement
+      if (from !== null && (focused === null || focused === document.body || focused === from)) terminal.focus()
     })
     return () => {
       active = false

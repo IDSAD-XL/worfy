@@ -53,10 +53,11 @@ vi.mock('../../src/renderer/ipc', () => ({
   invoke: (channel: string, input: Record<string, unknown>) => {
     main.calls.push({ channel, input })
     const answer = main.answers[channel]
+    const failed = (error: unknown) => ({ ok: false, error: `${channel} failed: ${(error as Error).message}` })
     try {
-      return Promise.resolve({ ok: true, value: answer?.(input) })
+      return Promise.resolve(answer?.(input)).then((value) => ({ ok: true, value }), failed)
     } catch (error) {
-      return Promise.resolve({ ok: false, error: `${channel} failed: ${(error as Error).message}` })
+      return Promise.resolve(failed(error))
     }
   },
   invokeOn: () => Promise.resolve({ ok: false, error: 'not served here' }),
@@ -141,6 +142,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   delete document.documentElement.dataset['platform']
+  delete (Element.prototype as Partial<Element>).scrollIntoView
 })
 
 const pressRun = (at = 0) => act(async () => void fireEvent.click(runs()[at]!))
@@ -319,6 +321,111 @@ describe('the line over the terminal', () => {
   })
 })
 
+describe('no press by accident', () => {
+  const running = async (code = 'git push') => {
+    render(chat([says(fence(code))]))
+    await pressRun()
+  }
+  /** What a held or pressed-twice key does: Chromium clicks the focused button unless the keydown was prevented. */
+  const key = (button: HTMLElement, repeat: boolean) =>
+    act(async () => {
+      if (fireEvent.keyDown(button, { key: 'Enter', repeat })) fireEvent.click(button)
+    })
+
+  it('Stop is never where Run again comes: a double click on Stop, or Enter twice, does not start the command again', async () => {
+    await running()
+    const stop = box().getByRole('button', { name: 'Stop' })
+    const place = stop.parentElement
+    await act(async () => void fireEvent.click(stop))
+    kept = [{ ...kept[0]!, exit: { exitCode: 130, signal: null } }]
+    await changed(kept)
+    const again = box().getByRole('button', { name: 'Run again' })
+    expect([again === stop, again.parentElement === place, stop.isConnected]).toEqual([false, false, false])
+    await act(async () => void fireEvent.click(stop))
+    await key(stop, false)
+    expect(sent('terminal.snippet.run')).toHaveLength(1)
+    // Both places stay, so nothing moves under the pointer.
+    expect([...hosts()[0]!.shadowRoot!.querySelectorAll('.slot')].map((slot) => slot.className)).toEqual(['slot slot--again', 'slot slot--stop'])
+    expect(place!.className).toBe('slot slot--stop')
+  })
+
+  it('a held Enter presses Run, Run again and Stop once', async () => {
+    render(chat([says(fence('git push'))]))
+    await key(runs()[0]!, false)
+    await key(runs()[0]!, true)
+    const stop = box().getByRole('button', { name: 'Stop' })
+    await key(stop, false)
+    await key(stop, true)
+    expect(sent('terminal.snippet.stop')).toHaveLength(1)
+    kept = [{ ...kept[0]!, exit: { exitCode: 0, signal: null } }]
+    await changed(kept)
+    await key(runs()[0]!, true)
+    const again = box().getByRole('button', { name: 'Run again' })
+    await key(again, true)
+    expect(sent('terminal.snippet.run')).toHaveLength(1)
+    await key(again, false)
+    expect(sent('terminal.snippet.run')).toHaveLength(2)
+  })
+
+  it('the second click of a double click on Run, of a command that ends at once, asks for nothing', async () => {
+    main.answers['terminal.snippet.run'] = ({ snippetId, command }) => {
+      kept = [{ snippetId: snippetId as string, command: command as string, run: kept.length + 1, exit: { exitCode: 0, signal: null } }]
+      for (const handler of main.handlers.get('terminal.snippet.changed') ?? []) handler({ projectId: 'p1', sessionId: 's1', terminals: kept })
+    }
+    render(chat([says(fence('true'))]))
+    await act(async () => void fireEvent.click(runs()[0]!, { detail: 1 }))
+    await act(async () => void fireEvent.click(runs()[0]!, { detail: 2 }))
+    expect(sent('terminal.snippet.run')).toHaveLength(1)
+    await act(async () => void fireEvent.click(runs()[0]!, { detail: 1 }))
+    expect(sent('terminal.snippet.run')).toHaveLength(2)
+  })
+})
+
+describe('the focus and the scroll after a press', () => {
+  const composer = () => {
+    const field = document.createElement('textarea')
+    document.body.append(field)
+    return field
+  }
+  afterEach(() => document.querySelectorAll('body > textarea').forEach((each) => each.remove()))
+
+  it('a person who went on typing elsewhere keeps the focus: no key of theirs reaches the program', async () => {
+    const field = composer()
+    let answer: (value: unknown) => void = () => undefined
+    main.answers['terminal.snippet.attach'] = () => new Promise((resolve) => (answer = resolve))
+    render(chat([says(fence('make'))]))
+    runs()[0]!.focus()
+    await pressRun()
+    field.focus()
+    await act(async () => answer({ run: 1, replay: '', end: 0, sizes: [] }))
+    expect([xterms[0]!.focused, document.activeElement === field]).toEqual([0, true])
+  })
+
+  it.each(['the Run button', 'nothing'])('%s has it: the terminal takes it', async (what) => {
+    render(chat([says(fence('make'))]))
+    if (what === 'the Run button') runs()[0]!.focus()
+    await pressRun()
+    await waitFor(() => expect(xterms[0]!.focused).toBe(1))
+  })
+
+  it('is brought into view once, for the press; a terminal drawn again, or of another window, moves nothing', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = function (this: Element, how) {
+      scrolled(this, how)
+    }
+    const { unmount } = render(chat([says(fence('make'))]))
+    await pressRun()
+    expect(scrolled.mock.calls).toEqual([[hosts()[0], { block: 'nearest' }]])
+    unmount()
+    render(chat([says(fence('make'))]))
+    await waitFor(() => expect(hosts()).toHaveLength(1))
+    await press('Collapse')
+    await press('Expand')
+    await waitFor(() => expect(xterms).toHaveLength(3))
+    expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the output', () => {
   it('kept output, then what came meanwhile, each once; keys go to main, answers of xterm.js marked', async () => {
     replay = 'kept '
@@ -337,6 +444,37 @@ describe('the output', () => {
     expect(sent('terminal.snippet.input')).toEqual([{ projectId: 'p1', sessionId: 's1', snippetId, data: 'pw\r' }])
     await out('\x1b[6n', 16)
     await waitFor(() => expect(sent('terminal.snippet.input').at(-1)).toMatchObject({ reply: true }))
+  })
+
+  it('keys pressed before the kept output came reach the program after it, and an answer to an old request does not', async () => {
+    let answer: (value: unknown) => void = () => undefined
+    main.answers['terminal.snippet.attach'] = () => new Promise((resolve) => (answer = resolve))
+    render(chat([says(fence('make'))]))
+    await pressRun()
+    await act(async () => xterms[0]!.input('y\r'))
+    expect(sent('terminal.snippet.input')).toEqual([])
+    await act(async () => answer({ run: 1, replay: 'sure? \x1b[6n', end: 10, sizes: [] }))
+    await waitFor(() => expect(sent('terminal.snippet.input')).toHaveLength(1))
+    expect(sent('terminal.snippet.input')[0]).toMatchObject({ data: 'y\r' })
+    expect(sent('terminal.snippet.input')[0]).not.toHaveProperty('reply')
+  })
+
+  it('a view that changes its size tells main', async () => {
+    let resized: () => void = () => undefined
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) {
+        resized = callback
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    render(chat([says(fence('make'))]))
+    await pressRun()
+    await waitFor(() => expect(xterms[0]!.focused).toBe(1))
+    fitted.size = { cols: 61, rows: 12 }
+    await act(async () => resized())
+    await waitFor(() => expect(sent('terminal.snippet.resize')).toEqual([{ projectId: 'p1', sessionId: 's1', snippetId: kept[0]!.snippetId, cols: 61, rows: 12 }]))
   })
 
   it('leaving the chat ends nothing; back in it the output is drawn again and takes no focus', async () => {

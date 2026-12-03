@@ -22,6 +22,8 @@ export interface SnippetDeps {
   output(payload: SnippetRef & { run: number; data: string; end: number }): void
   /** The Snippet terminals of a Session changed. */
   changed(projectId: string, sessionId: string, terminals: SnippetTerminal[]): void
+  /** Milliseconds of a clock that only goes on; performance.now() by default. */
+  now?: () => number
 }
 
 interface Kept {
@@ -32,9 +34,16 @@ interface Kept {
   /** The shell was started: the windows hear of it. */
   started: boolean
   exit: ShellExit | null
+  endedAt: number
   /** Stop was pressed once (Ctrl+C); the next press ends the shell. */
   stopping: boolean
 }
+
+/**
+ * How long after the end of a run its block is not run again: the second click of a double click, or of Stop, is a
+ * press the person did not mean for a command that has ended meanwhile.
+ */
+export const RUN_AGAIN_MS = 500
 
 export interface SnippetSize {
   cols: number
@@ -49,7 +58,11 @@ export class SnippetTerminals {
   private readonly closing = new Map<string, Promise<void>>()
   private runs = 0
 
-  constructor(private readonly deps: SnippetDeps) {}
+  private readonly now: () => number
+
+  constructor(private readonly deps: SnippetDeps) {
+    this.now = deps.now ?? (() => performance.now())
+  }
 
   private of(projectId: string, sessionId: string): Kept[] {
     return [...this.kept.values()].filter(({ ref }) => ref.projectId === projectId && ref.sessionId === sessionId)
@@ -74,21 +87,22 @@ export class SnippetTerminals {
       exit: (exitCode, signal) => {
         if (!current()) return
         entry.exit = { exitCode, signal }
+        entry.endedAt = this.now()
         if (entry.started) this.changed(entry.ref)
       },
       started: () => undefined,
     }
   }
 
-  /** Runs `command` for a block: a new shell each time, none while the block's shell still runs. */
+  /** Runs `command` for a block: a new shell each time, none while the block's shell still runs or has just ended. */
   async run(ref: SnippetRef, command: string, size: SnippetSize): Promise<void> {
     const key = keyOf(ref)
     const before = this.kept.get(key)
-    if (before !== undefined && before.exit === null) return
+    if (before !== undefined && (before.exit === null || this.now() - before.endedAt < RUN_AGAIN_MS)) return
     if (before === undefined && this.of(ref.projectId, ref.sessionId).length >= SNIPPET_TERMINALS_LIMIT) {
       throw new Error(`${SNIPPET_TERMINALS_LIMIT} terminals are open in this Session: close one of them first`)
     }
-    const entry: Kept = { ref, command, run: ++this.runs, started: false, exit: null, stopping: false }
+    const entry: Kept = { ref, command, run: ++this.runs, started: false, exit: null, endedAt: 0, stopping: false }
     this.kept.set(key, entry)
     try {
       const cwd = await this.deps.folder(ref.projectId, ref.sessionId)

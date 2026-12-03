@@ -19,8 +19,9 @@
 // clicks.
 //
 // `terminal.open` may name a command (worfy-harness ticket 19): main types it into the shell it
-// starts, once the shell has started. Only the commands of TERMINAL_COMMANDS are accepted, so the
-// renderer still never names a program of its own; opening a shell that already runs types nothing.
+// starts, once the shell has started. Only the commands of TERMINAL_COMMANDS are accepted, so over
+// `terminal.open` the renderer still never names a program of its own; opening a shell that already
+// runs types nothing. The one channel that takes a command from the renderer is `terminal.snippet.run`.
 //
 // The Snippet terminals (worfy-polish ticket 208): Run at a code block of a chat. A shell of its own per block, run by
 // main (src/main/terminal/snippets.ts) over channels of their own. All of them are `local`: a Linked machine never runs

@@ -59,25 +59,30 @@ export function setCollapsed(ref: SnippetRefs, collapsed: boolean): void {
   useSnippetTerminals.setState((state) => ({ collapsed: { ...state.collapsed, [snippetKey(ref)]: collapsed } }))
 }
 
-let pressed: string | null = null
+/** The block whose Run was the last one pressed, and what was pressed: the button, or the host of the shadow tree it is in. */
+let pressed: { key: string; from: Element } | null = null
 
-/** Whether Run of this block was the last one pressed; true once. */
-export function takePressed(ref: SnippetRefs): boolean {
-  if (pressed !== snippetKey(ref)) return false
+/** Whether Run of this block was the last one pressed and its terminal has not been shown yet. */
+export const isPressed = (ref: SnippetRefs): boolean => pressed?.key === snippetKey(ref)
+
+/** What was pressed when Run of this block was the last one; once. */
+export function takePressed(ref: SnippetRefs): Element | null {
+  if (!isPressed(ref) || pressed === null) return null
+  const { from } = pressed
   pressed = null
-  return true
+  return from
 }
 
 /** The columns a terminal of `width` px is about to have; its view gives the shell the exact size when it is drawn. */
 const columnsOf = (width: number): number => Math.max(20, Math.floor((width - 24) / 7.25) || 0)
 const ROWS = 14
 
-/** A press of Run or Run again, over a block `width` px wide (0: not known). Of a block that runs: its screen is shown. */
-export async function runSnippet(ref: SnippetRefs, command: string, width: number): Promise<void> {
+/** A press of Run or Run again at `from`, over a block `width` px wide (0: not known). Of a block that runs: its screen is shown. */
+export async function runSnippet(ref: SnippetRefs, command: string, width: number, from: Element): Promise<void> {
   setCollapsed(ref, false)
   const shown = useSnippetTerminals.getState().sessions[sessionKey(ref.projectId, ref.sessionId)]?.find((each) => each.snippetId === ref.snippetId)
   if (shown !== undefined && shown.exit === null) return
-  pressed = snippetKey(ref)
+  pressed = { key: snippetKey(ref), from }
   const result = await invoke('terminal.snippet.run', { ...ref, command, cols: width > 0 ? columnsOf(width) : 80, rows: ROWS })
   if (result.ok) return
   pressed = null

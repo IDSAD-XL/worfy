@@ -1,8 +1,9 @@
-// Handlers of the `terminal` domain (src/shared/ipc/terminal.ts): the shells of Terminal Nodes.
+// Handlers of the `terminal` domain (src/shared/ipc/terminal.ts): the shells of Terminal Nodes, and those of
+// Run at a code block (below).
 //
-// A shell is started only for a Node of kind `terminal` that is in its Project's Layout, and
+// `terminal.open` starts a shell only for a Node of kind `terminal` that is in its Project's Layout, and
 // always in the Project's root: the renderer names the Node, never a folder or a program (a command
-// to type comes only from the fixed list of src/shared/ipc/terminal.ts, TERMINAL_COMMANDS). A shell
+// to type comes only from the fixed list of src/shared/ipc/terminal.ts, TERMINAL_COMMANDS). Its shell
 // ends when its Node is closed (terminal.close), when its Node leaves the Layout by any route,
 // when its Project leaves the list, when the last client that opened it is destroyed, and when the
 // app quits; the quit waits until every shell has exited.
@@ -167,14 +168,15 @@ export interface SessionFolders {
   isDirectory(path: string): Promise<boolean>
 }
 
-/** The folder of a Session: where it runs (a worktree), else the folder it recorded, else the Project's root. */
+/** The folder of a Session: where it runs (a worktree or the Project's root), else the folder it recorded. Never a guess. */
 export async function sessionFolder(folders: SessionFolders, projectId: string, sessionId: string): Promise<string> {
   const root = folders.projectRoot(projectId)
   let cwd = folders.running(projectId, sessionId)
   if (cwd === undefined) {
     const recorded = await folders.recorded(projectId, root, sessionId)
     if (recorded === undefined) throw new Error('This is no Session of the Project')
-    cwd = recorded.cwd ?? root
+    if (recorded.cwd === undefined) throw new Error('The folder of the Session is not known')
+    cwd = recorded.cwd
   }
   if (!(await folders.isDirectory(cwd))) throw new Error(`The folder of the Session is gone: ${cwd}`)
   return cwd
@@ -304,28 +306,29 @@ export function terminalShellLink(): ShellLink {
 
 /** The app's Sessions, loaded at the first Run: nothing of the agents starts with a Terminal. */
 async function appFolders(): Promise<SessionFolders> {
-  const [{ sharedNodeSessions }, { sharedRegistry: agentRegistry }, { ClaudeHomeRegistry }, { claudeHome }] = await Promise.all([
-    import('../agent/app-node-sessions'),
-    import('../agent/app-registry'),
-    import('../claude-home/registry'),
-    import('../storage/paths'),
-  ])
+  const [{ knownSessions, sharedNodeSessions }, { sharedOrchestrators }] = await Promise.all([import('../agent/app-node-sessions'), import('../agent/app-orchestrators')])
   return {
     projectRoot: (projectId) => projectStore().get(projectId).path,
-    running: (projectId, sessionId) =>
-      // The Node's view follows the folder the agent reports; the Orchestrator has no such view.
-      sharedNodeSessions()
+    running: (projectId, sessionId) => {
+      // The Node's view follows the folder the agent reports. That of a closed one may be the root, not its folder.
+      const view = sharedNodeSessions()
         .list(projectId)
-        .find((view) => view.state !== 'closed' && (view.sessionId === sessionId || view.sdkSessionId === sessionId))?.cwd ?? agentRegistry().find(sessionId)?.cwd,
+        .find((each) => each.state !== 'closed' && (each.sessionId === sessionId || each.sdkSessionId === sessionId))
+      if (view !== undefined) return view.cwd
+      const orchestrator = sharedOrchestrators().liveSession(projectId)
+      return orchestrator !== null && (orchestrator.id === sessionId || orchestrator.sdkId === sessionId) ? orchestrator.cwd : undefined
+    },
     recorded: async (projectId, root, sessionId) => {
-      const { live, history } = await new ClaudeHomeRegistry({ home: claudeHome() }).sessions({ path: root, local: true })
-      const known = [...live, ...history].find((each) => each.sessionId === sessionId)
-      if (known !== undefined) return known
-      // A Codex thread is in no Claude home: its Node names it.
+      // As Resume learns it (src/main/agent/app-node-sessions.ts): the Node of a Session says whose it is, not its folder.
       const node = layoutStore()
         .get(projectId)
         .layout.nodes.find((each) => each.data.sessionId === sessionId)
-      return node === undefined ? undefined : typeof node.data.cwd === 'string' ? { cwd: node.data.cwd } : {}
+      for (const vendor of node?.data.vendor === 'codex' ? (['codex'] as const) : (['claude', 'codex'] as const)) {
+        const { live, history } = await knownSessions(vendor, { path: root, local: true })
+        const known = [...live, ...history].find((each) => each.sessionId === sessionId)
+        if (known !== undefined) return known
+      }
+      return undefined
     },
     isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
   }
