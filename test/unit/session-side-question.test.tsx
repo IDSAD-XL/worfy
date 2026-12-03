@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Attachment } from '../../src/shared/agent/attachments'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
+import type { Layout, LayoutNode } from '../../src/shared/layout/types'
 
 const READ_ONLY = 'Read only: the other Machine gave no write access'
 let readOnly: string | null = null
@@ -14,15 +15,17 @@ vi.mock('../../src/renderer/projects/useProjects', async (original) => ({
   useReadOnly: () => readOnly,
 }))
 
-const view: OrchestratorView = { projectId: 'alpha', nodeId: 'orch', sessionId: 'live-1', state: 'idle', error: null, model: 'claude-opus-5-5', costUsd: 0, statusBlock: null, version: 1 }
+const VIEW: OrchestratorView = { projectId: 'alpha', nodeId: 'orch', sessionId: 'live-1', state: 'idle', error: null, model: 'claude-opus-5-5', costUsd: 0, statusBlock: null, version: 1 }
 const FILE: Attachment = { kind: 'file', name: 'notes.txt', path: '/p/notes.txt', size: 3, copied: false }
 
+let view: OrchestratorView
 const asked: { channel: string; input: unknown }[] = []
 const handlers = new Map<string, (payload: unknown) => void>()
 let sideQuestion: () => unknown
 
 beforeEach(() => {
   vi.resetModules()
+  view = VIEW
   readOnly = null
   asked.length = 0
   handlers.clear()
@@ -42,16 +45,38 @@ beforeEach(() => {
       return Promise.resolve(channel in answers ? { ok: true, value: answers[channel] } : { ok: false, error: `no ${channel}` })
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
-      handlers.set(channel, handler)
+      // More than one module hears agent.event.
+      const before = handlers.get(channel)
+      handlers.set(channel, (payload) => (before?.(payload), handler(payload)))
       return handlers.size
     },
     off: () => undefined,
   } as unknown as WorfyBridge
 })
 
-afterEach(() => {
+afterEach(async () => {
   delete (globalThis as { worfy?: WorfyBridge }).worfy
+  // Drafts and comments are written a moment late: written now, so none reaches the next test.
+  ;(await import('../../src/renderer/session/drafts')).flushDrafts()
+  ;(await import('../../src/renderer/session/quote-store')).flushQuotes()
+  localStorage.clear()
 })
+
+const node = (id: string, archived = false): LayoutNode => ({
+  id,
+  kind: 'session',
+  x: 0,
+  y: 0,
+  w: 100,
+  h: 50,
+  hidden: false,
+  locked: false,
+  pinned: false,
+  tags: [],
+  data: {},
+  ...(archived ? { archived: { at: 1, rule: 'idle' as const, batch: 'b1' } } : {}),
+})
+const layout = (...nodes: LayoutNode[]): Layout => ({ nodes, viewport: { x: 0, y: 0, zoom: 1 } })
 
 async function mount() {
   const { SessionPanel } = await import('../../src/renderer/session/SessionView')
@@ -68,6 +93,13 @@ const type = async (field: HTMLElement, value: string) => {
 }
 const sides = () => asked.filter((each) => each.channel === 'agent.sideQuestion').map((each) => each.input as { sessionId: string; id: string; question: string })
 const sent = () => asked.filter((each) => each.channel === 'agent.send')
+/** main's view of the Orchestrator changes: another Session of its, or none. */
+const become = (next: Partial<OrchestratorView>) => {
+  view = { ...view, ...next, version: view.version + 1 }
+  return act(async () => handlers.get('orchestrator.changed')?.(view))
+}
+const shown = () => screen.queryAllByTestId('side-question').map((each) => [within(each).getByTestId('side-question-text').textContent, within(each).getByTestId('side-question-reply').textContent])
+const DISMISS = /^Dismiss side question: /
 const answer = (id: string, reply: { answer: string | null; error: string | null }) => act(() => handlers.get('agent.sideAnswer')?.({ sessionId: 'live-1', id, ...reply }))
 
 describe('/btw in the input field of the Session view', () => {
@@ -85,25 +117,91 @@ describe('/btw in the input field of the Session view', () => {
     expect(within(screen.getByTestId('side-question-reply')).getByText('parser').tagName).toBe('STRONG')
     expect(screen.queryByTestId('transcript-prompt')).toBeNull()
     expect(screen.queryByTestId('transcript-text')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss side question' }))
+    fireEvent.click(screen.getByRole('button', { name: DISMISS }))
     expect(screen.queryByTestId('side-question')).toBeNull()
   })
 
-  it('shows main’s refusal, and a failed answer, in words', async () => {
+  it('a refusal of main brings the text back into the field, its draft too, and leaves no question over it', async () => {
     const field = await mount()
     sideQuestion = () => ({ ok: true, value: { refused: 'The agent of this Session takes no side questions (/btw)' } })
     await type(field, '/btw one')
-    expect(screen.getByRole('alert').textContent).toBe('The agent of this Session takes no side questions (/btw)')
-    sideQuestion = () => ({ ok: true, value: { refused: null } })
+    expect(screen.getByTestId('input-error').textContent).toBe('The agent of this Session takes no side questions (/btw)')
+    expect(field.value).toBe('/btw one')
+    expect(shown()).toEqual([])
+    const { draftKey, readDraft } = await import('../../src/renderer/session/drafts')
+    expect(readDraft(draftKey('chat', 'alpha', 'orch'))).toBe('/btw one')
+  })
+
+  it('a call main failed, or never got, brings the text back with the reason', async () => {
+    const field = await mount()
+    sideQuestion = () => ({ ok: false, error: 'agent.sideQuestion: Mini is unreachable' })
+    await type(field, '/btw one')
+    expect(screen.getByTestId('input-error').textContent).toBe('Mini is unreachable')
+    expect(field.value).toBe('/btw one')
+    expect(shown()).toEqual([])
+  })
+
+  it('a refusal takes its own question away, not the one before it', async () => {
+    const field = await mount()
+    await type(field, '/btw one')
+    sideQuestion = () => ({ ok: true, value: { refused: 'no' } })
     await type(field, '/btw two')
-    answer(sides()[1]!.id, { answer: null, error: 'Query closed before response received' })
-    expect(screen.getAllByRole('alert').map((each) => each.textContent)).toEqual(['The agent of this Session takes no side questions (/btw)', 'Query closed before response received'])
+    expect(shown()).toEqual([['one', 'Answering…']])
+  })
+
+  it('an answer that comes before main took the call is shown', async () => {
+    const field = await mount()
+    sideQuestion = () => {
+      handlers.get('agent.sideAnswer')?.({ sessionId: 'live-1', id: sides()[0]!.id, answer: 'soon', error: null })
+      return { ok: true, value: { refused: null } }
+    }
+    await type(field, '/btw one')
+    expect(shown()).toEqual([['one', 'soon']])
+  })
+
+  it('shows why there is no answer in words, read out with the answers, not as an alert of its own', async () => {
+    const field = await mount()
+    await type(field, '/btw two')
+    answer(sides()[0]!.id, { answer: null, error: 'Query closed before response received' })
+    expect(shown()).toEqual([['two', 'Query closed before response received']])
+    expect(screen.getByTestId('side-question-reply').getAttribute('aria-live')).toBe('polite')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('each of two questions waiting gets its own answer, in whatever order they come', async () => {
+    const field = await mount()
+    await type(field, '/btw one')
+    await type(field, '/btw two')
+    answer(sides()[1]!.id, { answer: 'second', error: null })
+    expect(shown()).toEqual([
+      ['one', 'Answering…'],
+      ['two', 'second'],
+    ])
+    answer(sides()[0]!.id, { answer: 'first', error: null })
+    expect(shown()).toEqual([
+      ['one', 'first'],
+      ['two', 'second'],
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss side question: one' }))
+    expect(shown()).toEqual([['two', 'second']])
+  })
+
+  it('a round of comments on quotes stays for the next message', async () => {
+    const field = await mount()
+    const { addDraft, quoteKey, readQuotes } = await import('../../src/renderer/session/quote-store')
+    const key = quoteKey('alpha', 'orch', 'live-1')
+    act(() => void addDraft(key, { id: 'c1', anchor: 'msg_1#0', start: 4, end: 12, quote: 'the step', text: 'keep it', images: [], messageAt: 1_000, at: 2_000 }))
+    await type(field, '/btw one')
+    expect(sides().map((each) => each.question)).toEqual(['one'])
+    expect(sent()).toEqual([])
+    expect(readQuotes(key).drafts.map((each) => each.id)).toEqual(['c1'])
+    expect(readQuotes(key).pending).toEqual([])
   })
 
   it('an answer that comes after Dismiss is dropped', async () => {
     const field = await mount()
     await type(field, '/btw one')
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss side question' }))
+    fireEvent.click(screen.getByRole('button', { name: DISMISS }))
     answer(sides()[0]!.id, { answer: 'late', error: null })
     expect(screen.queryByTestId('side-question')).toBeNull()
   })
@@ -143,5 +241,89 @@ describe('/btw in the input field of the Session view', () => {
     await type(field, 'see /btw later')
     expect(sent().map((each) => each.input)).toEqual([{ sessionId: 'live-1', text: 'see /btw later' }])
     expect(sides()).toEqual([])
+  })
+})
+
+describe('a side question belongs to the conversation it was asked in', () => {
+  it('another conversation on the same Node shows neither the question nor its late answer; the first one, shown again, does', async () => {
+    const field = await mount()
+    await type(field, '/btw one')
+    await become({ sessionId: 'live-2' })
+    expect(shown()).toEqual([])
+    answer(sides()[0]!.id, { answer: 'late', error: null })
+    expect(shown()).toEqual([])
+    await type(field, '/btw two')
+    expect(shown()).toEqual([['two', 'Answering…']])
+    await become({ sessionId: 'live-1' })
+    expect(shown()).toEqual([['one', 'late']])
+  })
+
+  it('a resumed Session keeps its questions as its temporary id becomes the one of its conversation', async () => {
+    const field = await mount()
+    await become({ sessionId: 'pending-1' })
+    await type(field, '/btw one')
+    expect(shown()).toEqual([['one', 'Answering…']])
+    act(() => handlers.get('agent.event')?.({ sessionId: 'sdk-1', event: { type: 'renamed', from: 'pending-1' } }))
+    await become({ sessionId: 'sdk-1' })
+    expect(shown()).toEqual([['one', 'Answering…']])
+    answer(sides()[0]!.id, { answer: 'here', error: null })
+    expect(shown()).toEqual([['one', 'here']])
+    // Another Session's rename is none of this question's.
+    act(() => handlers.get('agent.event')?.({ sessionId: 'sdk-2', event: { type: 'renamed', from: 'pending-2' } }))
+    await become({ sessionId: 'sdk-2' })
+    expect(shown()).toEqual([])
+  })
+
+  it('a conversation resumed under another temporary id shows its questions', async () => {
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    const orch = { ...node('orch'), kind: 'orchestrator', data: { sessionId: 'live-1' } } as LayoutNode
+    act(() => acceptLayoutState({ projectId: 'alpha', layout: layout(orch), revision: 1 }))
+    const field = await mount()
+    await type(field, '/btw one')
+    await become({ sessionId: 'pending-9' })
+    expect(shown()).toEqual([['one', 'Answering…']])
+    // Asked before the first init, and resumed once more without one.
+    await type(field, '/btw two')
+    await become({ sessionId: 'pending-10' })
+    expect(shown().map(([question]) => question)).toEqual(['one', 'two'])
+  })
+
+  it('a question asked while the conversation has no id of its own stays as the Session gets one', async () => {
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    const field = await mount()
+    await become({ sessionId: 'pending-1' })
+    await type(field, '/btw one')
+    act(() => handlers.get('agent.event')?.({ sessionId: 'sdk-1', event: { type: 'renamed', from: 'pending-1' } }))
+    const orch = { ...node('orch'), kind: 'orchestrator', data: { sessionId: 'sdk-1' } } as LayoutNode
+    act(() => acceptLayoutState({ projectId: 'alpha', layout: layout(orch), revision: 1 }))
+    // Resumed again: another temporary id, the same conversation.
+    await become({ sessionId: 'pending-2' })
+    expect(shown()).toEqual([['one', 'Answering…']])
+  })
+
+  it('two Nodes of one Project keep their questions apart, even in one conversation', async () => {
+    const { askAside, sideQuestionKey, useSideQuestions } = await import('../../src/renderer/session/side-questions')
+    const of = { sessionId: 'live-1', conversation: 'live-1' }
+    expect(await askAside(sideQuestionKey('alpha', 'one'), of, 'first', 0)).toBeNull()
+    expect(await askAside(sideQuestionKey('alpha', 'two'), of, 'second', 0)).toBeNull()
+    expect(sideQuestionKey('alpha', 'one')).not.toBe(sideQuestionKey('beta', 'one'))
+    const { SideQuestions } = await import('../../src/renderer/session/SideQuestions')
+    render(<SideQuestions id={sideQuestionKey('alpha', 'two')} projectId="alpha" {...of} />)
+    expect(shown()).toEqual([['second', 'Answering…']])
+    expect(Object.keys(useSideQuestions.getState().asked)).toHaveLength(2)
+  })
+})
+
+describe('the side questions of a Node that is gone', () => {
+  it('a Node deleted or archived takes its questions along (canvas/useLayout.ts); any other keeps them', async () => {
+    const { askAside, sideQuestionKey, useSideQuestions } = await import('../../src/renderer/session/side-questions')
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    for (const [project, id] of [['p1', 'gone'], ['p1', 'archived'], ['p1', 'kept'], ['p1', 'unseen'], ['p2', 'gone']] as const)
+      await askAside(sideQuestionKey(project, id), { sessionId: 's', conversation: 's' }, 'q', 0)
+    const keys = () => Object.keys(useSideQuestions.getState().asked)
+    acceptLayoutState({ projectId: 'p1', layout: layout(node('gone'), node('archived'), node('kept')), revision: 1 })
+    expect(keys()).toHaveLength(5)
+    acceptLayoutState({ projectId: 'p1', layout: layout(node('archived', true), node('kept')), revision: 2 })
+    expect(keys()).toEqual(['p1/kept', 'p1/unseen', 'p2/gone'])
   })
 })

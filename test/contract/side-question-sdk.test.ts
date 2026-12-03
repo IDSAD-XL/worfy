@@ -81,6 +81,8 @@ describe('askSideQuestion() of the pinned SDK', () => {
     expect(await askSideQuestion(made.sdk, 'q')).toEqual({ answer: null, error: '(API error: overloaded)' })
     const none = sdkQuery({ subtype: 'success', response: { response: null, synthetic: false } })
     expect(await askSideQuestion(none.sdk, 'q')).toEqual({ answer: null, error: 'Claude Code gave no answer' })
+    const empty = sdkQuery({ subtype: 'success', response: { response: '', synthetic: false } })
+    expect(await askSideQuestion(empty.sdk, 'q')).toEqual({ answer: null, error: 'Claude Code gave no answer' })
     const refused = sdkQuery({ subtype: 'error', error: 'Side question cancelled' })
     expect(await askSideQuestion(refused.sdk, 'q')).toEqual({ answer: null, error: 'Side question cancelled' })
   })

@@ -122,6 +122,33 @@ describe('agent.sideQuestion', () => {
     expect(messages(h.calls)).toEqual(['count'])
   })
 
+  it('answers while a permission request is open, which stays open and waits for its answer', async () => {
+    const h = await harness({ script: 'permission' })
+    const session = await h.start()
+    await h.ok('agent.configure', { sessionId: session.id, change: { permissionMode: 'default' } })
+    await h.ok('agent.send', { sessionId: session.id, text: 'build it' })
+    await vi.waitFor(() => expect(session.state).toBe('needs_permission'))
+    expect(await h.question(session.id, 'What is it for?')).toEqual({ refused: null })
+    await vi.waitFor(() => expect(h.sideAnswers.map((each) => each.answer)).toEqual(['It is the parser.']))
+    expect(session.state).toBe('needs_permission')
+    const of = (type: string) => h.received.flatMap((each) => (each.event.type === type ? [each.event] : []))
+    expect(of('permission_resolved')).toEqual([])
+    const [request] = of('permission_request') as { requestId: string }[]
+    expect(await h.ok('agent.permission', { sessionId: session.id, requestId: request?.requestId, decision: 'allow' })).toEqual({ answered: true })
+  })
+
+  it('a Session closed while a question waits tells its windows why there is no answer', async () => {
+    let fail: (error: Error) => void = () => undefined
+    const h = await harness({ ask: () => new Promise((_resolve, reject) => (fail = reject)) })
+    const session = await h.start()
+    expect(await h.question(session.id, 'q')).toEqual({ refused: null })
+    await vi.waitFor(() => expect(h.asked).toEqual(['q']))
+    session.close()
+    expect(session.state).toBe('closed')
+    fail(new Error('Query closed before response received'))
+    await vi.waitFor(() => expect(h.sideAnswers).toEqual([{ sessionId: session.id, id: 'q1', answer: null, error: 'Query closed before response received' }]))
+  })
+
   it('answers in a Product Session, and in the Orchestrator under Autopilot without telling the run of a person', async () => {
     const h = await harness()
     const product = await h.start({ unattended: false, kind: 'product' })
@@ -183,11 +210,15 @@ describe('agent.sideQuestion', () => {
 })
 
 describe('agent.send of a /btw message', () => {
-  it('is refused in words and reaches no agent: the answer would have nowhere to be shown', async () => {
+  const image = { kind: 'image', name: 'shot.png', mediaType: 'image/png', size: 3, data: 'AAAA' }
+  it.each([
+    ['alone', []],
+    ['with an attachment', [image]],
+  ])('%s is refused in words and reaches no agent: the answer would have nowhere to be shown', async (_name, attachments) => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const h = await harness()
     const session = await h.start()
-    const result = await h.call('agent.send', { sessionId: session.id, text: '/btw what broke?' })
+    const result = await h.call('agent.send', { sessionId: session.id, text: '/btw what broke?', attachments })
     expect(!result.ok && result.error).toContain(SIDE_QUESTION_ELSEWHERE)
     expect(h.inputs).toEqual([])
     expect(h.asked).toEqual([])

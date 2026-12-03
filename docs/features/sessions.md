@@ -130,11 +130,14 @@ message that starts with a skill's name calls that skill. A Codex Session's menu
 
 **Side question.** `/btw <question>` in the Session view's input field asks Claude Code about the conversation without
 adding to it. The question, "Answering…" and then the answer stand over the field, outside the transcript, until × takes
-them off; a reload of the window drops them. Neither becomes a message, a row or a line worfy writes to the transcript file, and
+them off; a reload of the window drops them, and so does deleting or archiving the Node. They belong to the conversation they
+were asked in: "New Orchestrator Session", or another Session on the same Node, shows none of them, nor an answer that comes later. Neither becomes a message, a row or a line worfy writes to the transcript file, and
 comments on quotes wait for the next message. It works between turns and during one, which goes on, in a Product Session, and in the
 Orchestrator under Autopilot, whose run is not told of it. "/" lists `/btw` when the running Claude Code takes side
-questions. The refusals, all in words: no question after `/btw`, or files with it (the field keeps both); a Session whose
-agent does not run; a Codex Session; and `/btw` in the field of a Session Node on the Canvas, which shows no answer.
+questions. A command or skill of your own named `btw` cannot be called from worfy: `/btw` is always the side question. The refusals,
+all in words, and the field keeps its text and files: no question after `/btw`, or files with it; a Session whose agent does
+not run; a Codex Session; a closed Session; a Linked machine that cannot be reached; a question over 100,000 characters; and
+`/btw` in the field of a Session Node on the Canvas, which shows no answer and starts no Session for it.
 
 **Draft.** Text typed and not sent stays in the field as its draft. It is still there after another view, another
 Session picked and back, another Project, or a restart of worfy. Line breaks are kept; the caret position is not.

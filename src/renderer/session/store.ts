@@ -56,6 +56,7 @@ import type { SessionSettings } from '../../shared/agent/settings'
 import type { CacheLifetime } from '../../shared/usage/cache-loss'
 import { invoke, subscribe } from '../ipc'
 import { quietMinutes } from './format'
+import { sideQuestionsRenamed } from './side-questions'
 import { toolsHiddenRenamed } from './transcript-view'
 
 /** Events kept per Session; older ones are dropped first. */
@@ -279,6 +280,8 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
   if (event.type === 'renamed') {
     // The Session view's «Hide tools» choice goes with the Session to its new id (worfy-ui ticket 25).
     toolsHiddenRenamed(event.from, sessionId)
+    // So do the side questions asked of it (worfy-polish ticket 181).
+    sideQuestionsRenamed(event.from, sessionId)
     useSessionLogs.setState(({ logs }) => {
       const from = logs[event.from]
       if (from === undefined) return { logs }

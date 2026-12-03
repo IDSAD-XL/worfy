@@ -297,7 +297,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
     if (sessionId === null) return 'The Session is not running'
     // A side question (`/btw`, worfy-polish ticket 181) is no message: the comments of the round wait for the next one.
     const aside = sideQuestionIn(outgoing.text)
-    if (aside !== null) return askAside(sideQuestionKey(projectId, nodeId), sessionId, aside, outgoing.attachments.length)
+    if (aside !== null) return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length)
     // Without comments the message goes at once, with no wait for main (a command too).
     const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
     if ('error' in composed) return composed.error
@@ -367,7 +367,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
           The Session waits for an answer this window cannot show. Interrupt refuses the request.
         </p>
       ) : null}
-      <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
+      <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} sessionId={sessionId} conversation={claudeSessionId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
     </section>
   )
 
