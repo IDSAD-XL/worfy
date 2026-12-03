@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 185 · PR: - · Language: ru
 
 ## 2. Какой commit внёс запись в trail
 
-Code: `harness/lib/ticket-trail.cjs:242-257` · key lines: 247, 249, 251
+Code: `harness/lib/ticket-trail.cjs:245-260` · key lines: 250, 252, 254
 
 ```js
     for (const c of commits) {
@@ -28,7 +28,7 @@ Code: `harness/lib/ticket-trail.cjs:242-257` · key lines: 247, 249, 251
             const shallow = call("rev-parse", "--is-shallow-repository")
             if (shallow.error || shallow.status !== 0 || shallow.stdout.trim() !== "false") return unread(`the history of ${file} ends at ${c.sha.slice(0, 8)}: the clone is shallow`)
         }
-        for (const e of here) added[e] = { sha: c.sha, at: c.at }
+        for (const e of here) added[e] = c.sha
         left = left.filter((e) => !here.includes(e))
     }
 ```
@@ -36,51 +36,14 @@ Code: `harness/lib/ticket-trail.cjs:242-257` · key lines: 247, 249, 251
 - Что делает: идёт по версиям файла Ticket-а от новой к старой и для каждой записи находит commit, после которого она есть в trail, а
   до него её нет. Запись, которой нет на вершине, и граница shallow clone — «прочитать нельзя», а не ответ.
 - Почему здесь: ticket называет `harness/lib/ticket-trail.cjs` среди файлов; там же `trailPaths`, которым читается каждая версия.
-- Без него: `land` не знает, в какой день запись пришла, и не может сравнить её с тогдашним списком путей.
+- Без него: `land` не знает, какой PR внёс запись, и не может спросить его отметку.
 - Требование: [Что строить, пункты 1 и 4](../issues/185-старые-записи-trail-без-отметки-владельца.md#что-строить)
 - Риски и пробелы test-ов: переименованный файл Ticket-а вносит все записи заново. Настройка `log.showSignature` отключена, но test на
   подписанный commit не написан.
 
-## 3. Был ли путь путём проверок в тот день
+## 3. Был ли PR записи с отметкой владельца
 
-Code: `harness/bin/land:1203-1223` · key lines: 1207, 1211
-
-```js
-function globsAt(profile, ms) {
-    const dir = field(profile, "_resolved", "dir")
-    if (typeof dir !== "string" || !dir) return null
-    if (!profileCommits) {
-        const r = run([GIT, []], ["-c", "log.showSignature=false", "-c", "log.follow=false", "log", "--format=%H %cI", "--", "profile.json"], dir)
-        if (r.code !== 0) log(`the history of the profile in ${dir} could not be read (exit ${r.code}): ${firstLine(r.err)}`)
-        profileCommits = (r.code === 0 ? r.out.split("\n") : []).map((l) => l.trim().split(" ")).filter((c) => c.length === 2).map(([sha, at]) => ({ sha, ms: Date.parse(at) }))
-    }
-    const c = profileCommits.find((x) => x.ms <= ms)
-    if (!c) return null
-    if (!globsOfCommit.has(c.sha)) {
-        let globs = null
-        try {
-            const r = run([GIT, []], ["show", `${c.sha}:./profile.json`], dir)
-            const paths = r.code === 0 ? field(JSON.parse(r.out), "verification", "paths") : null
-            if (Array.isArray(paths)) globs = paths.map(normalizeGlob).filter((g) => g !== null)
-        } catch {}
-        globsOfCommit.set(c.sha, globs)
-    }
-    return globsOfCommit.get(c.sha)
-}
-```
-
-- Что делает: берёт `verification.paths` из версии `profile.json` в git Harness home на день записи. Нет git, папки или такого старого
-  commit-а — `null`, то есть «неизвестно».
-- Почему здесь: ticket называет `verificationOf` и `verified` в `harness/bin/land`; истории списка в репозитории нет, а `profile-set`
-  делает commit каждой записи в Harness home.
-- Без него: обычный Ticket, чья запись была путём проверок с первого дня, ждал бы ответа GitHub или отметки владельца.
-- Требование: [Что строить, пункт 1](../issues/185-старые-записи-trail-без-отметки-владельца.md#что-строить)
-- Риски и пробелы test-ов: defaults Harness истории не имеют и сюда не входят. Правка `profile.json` руками считается с commit-а, в
-  котором она лежит.
-
-## 4. Был ли PR записи с отметкой владельца
-
-Code: `harness/bin/land:1228-1235` · key lines: 1231, 1232
+Code: `harness/bin/land:1202-1209` · key lines: 1205, 1206
 
 ```js
 function broughtByMarked(st, sha) {
@@ -98,77 +61,144 @@ function broughtByMarked(st, sha) {
 - Почему здесь: ticket называет `OWNER_MARK` в `harness/bin/land`; отметка стоит на head PR-а, а не на commit-е base branch.
 - Без него: запись, которую владелец разрешил щелчком, снова ждала бы щелчка на каждом PR-е Ticket-а.
 - Требование: [Что строить, пункт 1](../issues/185-старые-записи-trail-без-отметки-владельца.md#что-строить)
-- Риски и пробелы test-ов: отметка засчитывается PR-у целиком. Ответ GitHub проверен только на stub-е.
+- Риски и пробелы test-ов: отметка засчитывается PR-у целиком. Ответ GitHub проверен только на stub-е. PR, слитый руками с
+  `--rebase`, читается по commit-ам: предел назван в `shortcut:` у `trailAdded`.
 
-## 5. Какие пути спрашиваются и что их подтверждает
+## 4. Какие пути спрашиваются и что их подтверждает
 
-Code: `harness/bin/land:1244-1262` · key lines: 1248, 1254, 1257
+Code: `harness/bin/land:1217-1244` · key lines: 1219, 1228, 1238
 
 ```js
 function predating(st, { profile, list, ref, root, touched, trail, outside }) {
-    const repos = field(profile, "_resolved", "repos")
-    if (!trail || !trail.ticket || !trail.trail || !ticketsRoot(st) || (Array.isArray(repos) && repos.length > 1)) return null
-    const on = (p, globs) => isVerificationPath(p, globs, { root }) || isVerificationParent(p, globs, { root })
-    const asked = touched.filter((p) => !outside.includes(p) && on(p, list))
+    if (!trail || !trail.ticket || !trail.trail || !ticketsRoot(st)) return null
+    const asked = touched.filter((p) => !outside.includes(p) && (isVerificationPath(p, list, { root }) || isVerificationParent(p, list, { root })))
     if (!asked.length) return null
     const { epic, nn, path: file } = trail.ticket
+    const answer = (paths, reason) => ({ file, ticket: `${epic} ${nn}`, paths, reason })
     const entriesOf = (p) => trail.trail.filter((e) => namedByTrail(p, [e], { root }))
     const { added, reason } = trailAdded({ repo: st.repo, ref, file, heading: field(profile, "tickets", "trail_section"), entries: asked.flatMap(entriesOf), git: GIT })
-    if (reason) throw unread(`the trail entries of ${epic} ${nn} cannot be dated: ${reason}`)
-    const counts = (p, { sha, at }) => on(p, globsAt(profile, Date.parse(at)) || []) || broughtByMarked(st, sha)
-    const paths = asked.filter((p) => {
-        const came = entriesOf(p).map((e) => added[e])
-        if (came.some((c) => counts(p, c))) return false
-        log(`${p} of ${file}: in the trail since ${came.map((c) => `${short(c.sha)} (${c.at})`).join(", ")}, not known to be a verification path then, and no owner's mark on its PR`)
-        return true
-    })
-    return paths.length ? { file, ticket: `${epic} ${nn}`, paths } : null
+    if (reason) return answer(asked, `the trail entries of ${epic} ${nn} cannot be dated: ${reason}`)
+    // each commit is asked of once here, whatever the answer: true, false or why there is none
+    const marks = new Map()
+    const marked = (sha) => {
+        if (!marks.has(sha))
+            try {
+                marks.set(sha, broughtByMarked(st, sha))
+            } catch (e) {
+                if (!(e instanceof Wait)) throw e
+                marks.set(sha, e.message)
+            }
+        return marks.get(sha)
+    }
+    const paths = asked.filter((p) => !entriesOf(p).some((e) => marked(added[e]) === true))
+    if (!paths.length) return null
+    const shas = (p) => [...new Set(entriesOf(p).map((e) => added[e]))]
+    const unknown = paths.flatMap(shas).map((sha) => marks.get(sha)).find((m) => typeof m === "string") || null
+    if (!unknown) for (const p of paths) log(`${p} of ${file}: in the trail since ${shas(p).map(short).join(", ")}, with no owner's mark on its PR`)
+    return answer(paths, unknown)
 }
 ```
 
-- Что делает: из путей проверок PR-а берёт те, что есть в нынешнем списке и названы trail-ом. Путь подтверждён, если хотя бы одна его
-  запись пришла, когда он был в списке, или пришла с PR-ом с отметкой.
+- Что делает: из путей проверок PR-а берёт те, что есть в списке и названы trail-ом. Путь подтверждён, если хотя бы одна его запись
+  пришла с PR-ом с отметкой. Каждый commit спрашивается один раз за чтение, любой ответ запоминается в `marks`; нет ответа — причина.
 - Почему здесь: ticket называет `verificationOf` и `verified` в `harness/bin/land`.
-- Без него: список дня и отметка PR-а ни на что не влияют.
+- Без него: отметка PR-а записи ни на что не влияет.
 - Требование: [Что строить, пункты 1 и 3](../issues/185-старые-записи-trail-без-отметки-владельца.md#что-строить)
-- Риски и пробелы test-ов: Ticket-ы вне репозитория и Project из нескольких репозиториев не спрашиваются, их ответ прежний.
+- Риски и пробелы test-ов: Ticket-ы вне репозитория не спрашиваются, их ответ прежний.
 
-## 6. Где PR ждёт
+## 5. Где PR ждёт
 
-Code: `harness/bin/land:1310-1312` · key lines: 1310
+Code: `harness/bin/land:1292-1295` · key lines: 1292, 1293
 
 ```js
             const old = owner ? null : predates()
+            if (old && old.reason) throw unread(old.reason)
             if (old) throw new Wait(`verification path ${old.paths.join(", ")}: trail entry of ${name} predates its verification path — the owner's mark`)
             notes.push(`${touched.join(", ")} (trail of ${name})`)
 ```
 
-- Что делает: с отметкой на head история не читается. Без неё PR ждёт с причиной из ticket-а.
+- Что делает: с отметкой на head история не читается. Без неё PR ждёт с причиной из ticket-а, а при нечитаемой истории — с причиной ошибки.
 - Почему здесь: ticket называет `verified`; это же условие читают `land --check` и проход `land`.
 - Без него: PR сливается, как до правки.
 - Требование: [Готово, когда](../issues/185-старые-записи-trail-без-отметки-владельца.md#готово-когда)
-- Риски и пробелы test-ов: `land --verification` даёт поле `predates`, но строки о нём в виде PR нет: `src/main/github/owner-mark.ts` вне
-  trail-а.
+- Риски и пробелы test-ов: причина ожидания одна для «отметки нет» и «PR-а нет»; commit записи назван в журнале `land`.
 
-## 7. Что сознательно не меняли
+## 6. Что значит «PR добавляет запись»
 
-Guard правки путей проверок, приложение worfy, ADR-0115, тексты `epic-wave`. Путь 2 ticket-а (отметка на каждом PR-е с путём проверок)
+Code: `harness/bin/land:1165-1172` · key lines: 1167, 1170
+
+```js
+    for (const file of paths) {
+        if (!file.startsWith(`${tickets}/`) || !/\.md$/i.test(file)) continue
+        const now = at(head, file).filter(covers)
+        if (!now.length) continue
+        const [before, main] = [at(base, file), at(tip, file)]
+        const added = now.filter((g) => !before.includes(g) || !main.includes(g))
+        if (added.length) out.push({ file, ticket: ticketOfFile(field(profile, "tickets", "path"), file), paths: added })
+    }
+```
+
+- Что делает: запись добавлена, если её нет в trail-е fork point-а или в trail-е вершины base branch.
+- Почему здесь: ticket называет `trailExtensions`.
+- Без него: PR, который перенёс строку, возвращал на main запись, которую main убрал, и отметки не ждал.
+- Требование: [Что строить, пункт 1](../issues/185-старые-записи-trail-без-отметки-владельца.md#что-строить)
+- Риски и пробелы test-ов: PR, который правит файл Ticket-а и ещё не знает об убранной записи, ждёт отметки и без переноса строки;
+  rebase снимает ожидание.
+
+## 7. Что видит кнопка владельца
+
+Code: `harness/bin/land:2366-2369` · key lines: 2367
+
+```js
+        const owner = statuses(st, head)[OWNER_MARK]
+        const old = owner && owner.state === "success" ? null : predates()
+        const noTicket = touched.length && trail && !trail.ticket ? { reason: trail.reason, paths: touched } : null
+        return say(0, { head, state: v.state, owner: owner ? owner.state : null, needsOwner: added.length > 0 || noTicket !== null || old !== null, added, noTicket, predates: old, unknown: null })
+```
+
+- Что делает: с отметкой на head история не читается и здесь; нечитаемая история даёт `needsOwner` с причиной, а не код 2.
+- Почему здесь: пункт 3 «Что строить» называет `land --verification`.
+- Без него: сбой `gh` убирал бы кнопку, которой этот PR и пропускается.
+- Требование: [Что строить, пункт 3](../issues/185-старые-записи-trail-без-отметки-владельца.md#что-строить)
+- Риски и пробелы test-ов: вид PR, открытый после щелчка, полосы для такого PR-а уже не показывает.
+
+## 8. Строка в виде PR
+
+Code: `src/main/github/owner-mark.ts:76-79` · key lines: 77
+
+```ts
+const predatesLine = ({ file, ticket, paths, reason }: NonNullable<VerificationAnswer['predates']>): string =>
+  reason == null
+    ? `changes ${paths.join(', ')} by an entry of the trail of ${ticket ?? file} older than its verification path`
+    : `changes ${paths.join(', ')} by the trail of ${ticket ?? file}, whose entry is not dated: ${reason}`
+```
+
+- Что делает: строка вида PR из поля `predates`.
+- Почему здесь: `lookOf` — единственное место, которое читает ответ `land --verification`.
+- Без него: кнопка есть, а что она разрешает, не сказано.
+- Требование: [Что строить, пункт 3](../issues/185-старые-записи-trail-без-отметки-владельца.md#что-строить)
+- Риски и пробелы test-ов: нет.
+
+## 9. Что сознательно не меняли
+
+Guard правки путей проверок, тексты `epic-wave`. Запись не подтверждается по списку путей того дня (решение оркестратора). Путь 2 ticket-а (отметка на каждом PR-е с путём проверок)
 не взят: он остановил бы PR-ы, которые сегодня сливаются по своему trail-у.
 
-## 8. Как проверено
+## 10. Как проверено
 
-- `bash harness/bin/tests/land-verification.test.sh` — exit 0, 111 passed; до правки — exit 1, 16 failed.
+- `bash harness/bin/tests/land-verification.test.sh` — exit 0, 119 passed; до правки — exit 1, 16 failed.
 - `node scripts/vitest-electron.mjs test/unit/ticket-trail.test.ts` — exit 0.
-- Остальные shell test-ы `land` — exit 0. 18 мутантов, 17 красных; зелёный назван в «Итог» ticket-а.
+- Остальные shell test-ы `land` — exit 0. Мутанты — в «Итог» ticket-а.
 
 ## Проверить себя
 
 1. Запись пришла в trail 10 ноября, а путь попал в список 20 ноября. Что пропустит PR, который меняет этот путь?
    - Ответ: отметка `owner` на head этого PR-а или отметка на PR-е, который внёс запись.
-   - Строки: `harness/bin/land:1254`
+   - Строки: `harness/bin/land:1238`
 2. Почему shallow clone не даёт ответа «запись внесена в первом commit-е»?
    - Ответ: на границе shallow clone каждый файл выглядит новым, и настоящий commit записи может быть раньше.
-   - Строки: `harness/lib/ticket-trail.cjs:251`
-3. Почему у обычного Ticket-а нет вызова GitHub?
-   - Ответ: список того дня читается из git Harness home, и путь в нём уже есть.
-   - Строки: `harness/bin/land:1211`
+   - Строки: `harness/lib/ticket-trail.cjs:254`
+3. Что происходит, если `gh` не ответил, а владелец открыл вид PR?
+   - Ответ: `land` ждёт, но `land --verification` отвечает `needsOwner` с причиной, и кнопка есть: отметка на head пропускает PR без
+     истории.
+   - Строки: `harness/bin/land:2367`
