@@ -89,15 +89,17 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 
 ### Behaviour
 
-Claude home is Claude Code's own folder, `~/.claude`. worfy reads it and writes nothing there from this Feature. It gives worfy
-three things for a Project: the live Sessions, the past Sessions and their transcripts.
+Claude home is Claude Code's own folder, `~/.claude`. worfy reads it and writes nothing there from this Feature; the one
+transcript worfy makes is the copy of "Fork from here" ([Sessions](sessions.md)). It gives worfy three
+things for a Project: the live Sessions, the past Sessions and their transcripts.
 
 **A live Session** is an entry in Claude Code's registry of Sessions whose process runs and whose start time matches, so a reused
 process id does not count. Its status is idle, busy or unknown. A Session started outside worfy gets a read-only Node when it starts, placed
 next to its Ticket or Epic when its Binding is already known. The Node stays, finished, after the process is gone. A Node the user
 removed does not come back during this run of the app. A Session worfy runs gets no such Node.
 
-**A past Session** is a transcript file that Claude Code wrote.
+**A past Session** is a transcript file that Claude Code wrote, or the copy of one that "Fork from here" made; after the
+copy only Claude Code writes it.
 
 **Which Sessions belong to a Project.** A Session belongs when its working directory is the Project's root, one of its worktrees or
 inside them. A folder's name alone proves nothing. A Session whose working directory cannot be read counts only for a local caller,
@@ -121,7 +123,9 @@ of one.
 ### How it works
 
 - **Read-only by decision.** These are Claude Code's files, and worfy's own state lives in its data folder
-  ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md), [ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
+  ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md), [ADR-0005](../adr/0005-worfy-own-state-inventory.md)). The
+  exception is the Amendment of ADR-0005 of 2026-12-03: when the person presses "Fork from here", worfy makes one new
+  transcript next to the source, under a name that is not taken. It writes no transcript that exists.
 - **Where things are.** A live Session is `sessions/<pid>.json`, a past one is `projects/<folder>/<id>.jsonl`. The folder name comes
   from the working directory: non-alphanumeric characters become `-`, and a name over 200 characters is cut with a hash added.
 - **A file is read at both ends.** A history row needs the head and the tail: 64 KB each, the head growing to 1 MB when needed. At

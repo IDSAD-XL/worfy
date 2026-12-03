@@ -3,13 +3,19 @@
 // checks of ticket 08 answer, its `projects-access` message says whether it shares its Projects,
 // and with two connections open its broadcasts arrive once, over the connection the calls use.
 // Two Machines on the link bench (test/contract/link-bench.ts), 127.0.0.1 only.
-import { afterEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { ClientRegistry, type Client } from '../../src/main/clients'
 import { defineHandler, emit, type HandlerModule } from '../../src/main/ipc/index'
 import { projectsAccessMessage, RemoteCalls, type RemoteEvent } from '../../src/main/link/remote-calls'
 import { definitionOf, eventChannel, invokeChannel } from '../../src/shared/ipc/channels'
+import { LINK_LOST_ANSWER } from '../../src/shared/ipc/linked'
 import { projectsSettingsChanged, projectsSettingsGet } from '../../src/shared/ipc/projects'
+import { storiesActivity, storiesMadeEvent } from '../../src/shared/ipc/stories'
+import { parseStory } from '../../src/shared/stories/parse'
+import { storySchema } from '../../src/shared/stories/schema'
 import { LinkBench, type BenchMachine } from './link-bench'
 
 // Test-only channels of B, as a domain file declares them.
@@ -157,6 +163,7 @@ describe('calls on a Linked machine', () => {
     expect(reached).toEqual([])
   })
 
+  // What a press of "Code story" goes on from (LINK_LOST_ANSWER, src/shared/ipc/linked.ts; src/renderer/stories/story-build.ts).
   it("names the Machine when the connection drops during a call or the answer is late, instead of the connection's own words", async () => {
     const { a, b, calls, bId } = await linkedPair()
     b.service.settings.set({ projectsAccess: true })
@@ -167,6 +174,8 @@ describe('calls on a Linked machine', () => {
     expect(await calls.call(bId, 'remote.echo', { text: 'x' })).toEqual({ ok: false, error: 'remote.echo: beta is unreachable' })
     connection.call = () => Promise.resolve({ ok: false, error: 'remote.echo: the Linked machine did not answer in time' })
     expect(await calls.call(bId, 'remote.echo', { text: 'x' })).toEqual({ ok: false, error: 'remote.echo: beta did not answer in time' })
+    expect('remote.echo: beta is unreachable').toMatch(LINK_LOST_ANSWER)
+    expect('remote.echo: beta did not answer in time').toMatch(LINK_LOST_ANSWER)
     // A refusal of the handler there is passed on as it is.
     connection.call = () => Promise.resolve({ ok: false, error: 'remote.echo failed: no such file' })
     expect(await calls.call(bId, 'remote.echo', { text: 'x' })).toEqual({ ok: false, error: 'remote.echo failed: no such file' })
@@ -199,7 +208,7 @@ describe('definitionOf', () => {
 })
 
 describe('events of a Linked machine', () => {
-  it('arrive once with two connections open, over the one the calls use; when it closes the other takes over with a new epoch', async () => {
+  it('arrive once with two connections open, over the one the calls use; when it closes the other takes over with the same client and epoch', async () => {
     const { a, b, calls, aId, bId } = await linkedPair()
     b.service.settings.set({ projectsAccess: true })
     await a.service.connect(bId)
@@ -221,12 +230,45 @@ describe('events of a Linked machine', () => {
     const first = await calls.call(bId, 'remote.echo', { text: 'x' })
     const epoch = calls.machines()[0]!.epoch
 
-    a.service.connectionTo(bId)?.close()
-    await until(calls, () => calls.machines()[0]!.epoch !== epoch)
-    expect(calls.machines()[0]!.online).toBe(true)
-    await tick(2)
+    const current = a.service.connectionTo(bId)
+    current?.close()
+    await until(calls, () => a.service.connectionTo(bId) !== current && calls.machines()[0]!.online)
     const second = await calls.call(bId, 'remote.echo', { text: 'x' })
-    expect(first.ok && second.ok && (first.value as { by: string }).by !== (second.value as { by: string }).by).toBe(true)
+    // B's client of the first connection goes on over the second one (worfy-polish ticket 190).
+    expect(first.ok && second.ok && (first.value as { by: string }).by === (second.value as { by: string }).by).toBe(true)
+    expect(calls.machines()[0]!.epoch).toBe(epoch)
+    expect(clientsOfB.list()).toHaveLength(1)
+    await tick(2)
+  })
+
+  // What a window that lost the answer of its press follows the build by (worfy-polish 186): sent by main as
+  // buttonBuildEvents does (src/main/ipc/stories.ts), to every client; a read-only Machine hears them too.
+  it('the lines and the end of a Code story build there arrive, whatever the level', async () => {
+    const { a, b, calls, aId, bId } = await linkedPair()
+    b.service.settings.set({ projectsAccess: true })
+    await a.service.connect(bId)
+    await until(calls, () => calls.machines()[0]?.sharing === 'yes')
+    const parsed = parseStory(readFileSync(join(import.meta.dirname, '..', '..', 'harness', 'bin', 'tests', 'fixtures', 'code-story', 'pr-en.md'), 'utf8'), { committed: true })
+    if (!parsed.ok || parsed.story.kind !== 'pr') throw new Error('pr-en is a PR story')
+    // As main makes it by the button: with the head it was made from.
+    const story = storySchema.parse({ ...parsed.story, header: { ...parsed.story.header, commit: 'c'.repeat(40) } })
+    const activity = { storyId: 'press', text: 'Grep cartTotal' }
+    const end = { storyId: 'press', projectId: 'p1', made: { key: 'shop/demo-cart#212', reused: false, outcome: { status: 'story' as const, story } } }
+    const heard: RemoteEvent[] = []
+    calls.on('event', (event) => heard.push(event))
+    const expectBoth = async (): Promise<void> => {
+      clientsOfB.broadcast((client) => emit(client, storiesActivity, activity))
+      clientsOfB.broadcast((client) => emit(client, storiesMadeEvent, end))
+      await vi.waitFor(() => expect(heard).toHaveLength(2))
+      expect(heard.splice(0)).toEqual([
+        { machine: bId, channel: 'stories.activity', payload: activity },
+        { machine: bId, channel: 'stories.made', payload: end },
+      ])
+    }
+    await expectBoth()
+    b.service.settings.set({ projectsAccess: true, machines: { [aId]: 'read' } })
+    await until(calls, () => calls.machines()[0]?.readOnly === true)
+    await expectBoth()
   })
 
   it('drops an event outside its schema with a warning that names the channel and not the content, and passes on the parsed one', async () => {

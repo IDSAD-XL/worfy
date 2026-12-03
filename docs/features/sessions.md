@@ -57,6 +57,18 @@ Session Node that does not go on shows the chip **Interrupted by restart**, with
 message and queue. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
 An Orchestrator that does not go on is only logged.
 
+In a Project that is [paused](projects.md#the-pause-of-a-project) no Session goes on by itself. Its previous Claude Code process is neither
+waited for nor killed, and a Session Node shows the chip with the reason `the Project is paused`. Continue works: it is the
+user's own click. When the pause is lifted, each Session that waited is judged once more by the rules above, except that
+the hour is counted up to the start, not up to the lift. A Session the user has worked in meanwhile gets no message; an Orchestrator
+among them gets the queue it had before the restart back, held — only once no Autopilot run goes on, waits or was cut off
+by the restart there. While a cut-off run waits for Resume or Discard, the Orchestrator's turn and queue stay held, and
+the app log says so. After Discard they go on as above. After Resume the run takes the Orchestrator: the turn is not
+continued, which the log says too, and the queue comes back, held, when the run ends. The queue of an Orchestrator
+that could not go on at the lift comes back the same way. What waits stays in `live-sessions.json`, so it also waits through a second restart during the pause. The Orchestrator's next Wave
+after an Update at a Wave boundary waits for the lift, and for Discard, the same way, kept in the Update state; a run that
+goes on takes its place. A start that was already under way when the pause was pressed goes on.
+
 **Vendor.** Each Session runs on one Vendor's agent: Claude Code or Codex. A live Node keeps its Vendor next to its Session
 id, and a Node saved before Vendors existed is Claude Code's. "New session" uses the Vendor it is given, else the Project's
 default Vendor (`defaultVendor` in the Project's `settings.json`), else Claude Code. Start and Resume use the Node's
@@ -85,8 +97,8 @@ change `mind-map.json` of a topic folder in the Product Session folder (`docs/pr
 atomically, one write at a time per file. A refused change is an error the agent reads, and the file stays as it was.
 `mind_map_decide` keeps the earlier status and reason of a Decision in its history; `mind_map_remove` takes only a node
 without children that is not a Decision; `mind_map_add` refuses a topic that has no folder yet. The Product Session
-never runs git: its tool `product_save`, the Close of its Node and the user's archive of its Node (the automatic archive never takes it) check `git status` of the Project's `docs/product/<topic>` folders and, when files there changed, send the Project's Orchestrator a
-message with the changed files and the request to save them with a docs PR. The same changes are asked for once. With
+never runs git: its tool `product_save`, the Close of its Node and the user's archive of its Node (the automatic archive never takes it) check `git status` of the Project's `docs/product/<topic>` folders and, when files there differ from the Project's main branch, send the Project's Orchestrator a
+message with those files and the request to save them with a docs PR. The same changes are asked for once. With
 no changes, and in Silent mode, nothing is sent; `product_save` answers "nothing to save" or "Silent mode: nothing to
 save". While Autopilot runs the Orchestrator, nothing is sent and `product_save` says so.
 
@@ -127,6 +139,19 @@ the slash commands and skills that the Session's Vendor reports. The menu opens 
 leaves such a word, and stays closed while text in the field is selected. The whole word filters the menu, and a picked
 command replaces only that word: the text around it stays. Escape closes the menu until the caret leaves the word. A
 message that starts with a skill's name calls that skill. A Codex Session's menu is on [Vendors](vendors.md).
+
+**Side question.** `/btw <question>` in the Session view's input field asks Claude Code about the conversation without
+adding to it. The question, "Answering…" and then the answer stand over the field, outside the transcript, until × takes
+them off; a reload of the window drops them, and so does deleting or archiving the Node. They belong to the conversation they
+were asked in: "New Orchestrator Session", or another Session on the same Node, shows none of them, nor an answer that comes later. Neither becomes a message, a row or a line worfy writes to the transcript file, and
+comments on quotes wait for the next message. It works between turns and during one, which goes on, in a Product Session, and in the
+Orchestrator under Autopilot, whose run is not told of it. "/" lists `/btw` when the running Claude Code takes side
+questions. A command or skill of your own named `btw` cannot be called from worfy: `/btw` is always the side question. The refusals are in
+words. The field keeps its text and files for no question after `/btw`, for files with it, and for `/btw` in the field of a
+Session Node on the Canvas, which shows no answer and starts no Session for it. It gets its text back for a Session whose agent
+does not run, a Codex Session, a closed Session, a Linked machine that cannot be reached and a question over 100,000 characters;
+when the next message is in the field by then, that one stays there, and the question stays over the field with the reason. So
+does a question to a Linked machine that did not answer in time: it may have arrived, and a late answer still takes its place.
 
 **Draft.** Text typed and not sent stays in the field as its draft. It is still there after another view, another
 Session picked and back, another Project, or a restart of worfy. Line breaks are kept; the caret position is not.
@@ -171,6 +196,17 @@ folder its transcript records, or in the Project root when none is recorded. The
 
 A read-only Node turns live in place, keeping its id and position, and grows to the minimum live size. An archived Node
 comes back to the Canvas first. A locked Node is refused. Without a Node, a new Node appears.
+
+**Fork from here.** A message of the person or of the agent in the transcript of a Claude Code Session of worfy shows "Fork
+from here" under the pointer or the keyboard focus. It makes a new Session Node, in the same folder, whose Session
+remembers the conversation up to that message, the message included, and shows it. The source Session keeps its Node,
+transcript, draft and queue, and may be running, closed or archived. The new Session starts with the model, effort and permission mode
+of the source and without the MCP servers turned off for it; the answers "Always allow" covers are not copied. The
+Orchestrator's fork is a plain Session; an Orchestrator under Autopilot runs in Autopilot's permission mode, and its fork starts
+with the picks saved for its Node instead. A transcript is copied outside the main process, so a long one does not hold
+the window; a refused fork leaves no Node and no file. A tool call, a Subagent's message, a Codex Session, a Product Session, a Session
+started in a terminal or Claude desktop and a read-only Linked machine have no such item. The latest message of a running Session gets it once
+Claude Code has written it to the transcript file; a prompt, once the agent has answered it.
 
 **Sidebar and history.** The sidebar's Sessions section lists the live Sessions of the active Project, with "New session"
 and the history. Under "All Projects" of the sidebar's Project switcher, the live Sessions of every other Project of the
@@ -304,6 +340,11 @@ or the next open of the Session. Nothing of it is stored. The view shows
 the Session opened last in this Project while its Node is on the Canvas, and otherwise the Orchestrator. The memory of that
 choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
 rest. Subagents are not in it.
+
+The transcript follows new messages while the reader is at its bottom. Once they scroll up, a round arrow button at its
+bottom right, "Jump to latest", goes down to the newest message (at once with Reduce motion) and follows again; it is
+not shown at the bottom. A dot on it says that new rows came below since the reader left the bottom. The transcript of a
+read-only Session and the chat of a Product Session have the same button.
 
 **Context meter.** A ring under the input field. 100% is the autocompact threshold and the figure stops there. With
 autocompact off, or with no threshold known, it shows Claude Code's own percentage, which may pass 100. It changes colour
@@ -464,12 +505,14 @@ for a process also asks the system.
 | A quiet turn: the rule, the signs main reads, the chip and the line with Interrupt and Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
 | The registry of live Sessions, the test agent | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
 | Query options, MCP and skills lists, autocompact | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts` |
+| A side question (`/btw`) | `src/shared/agent/side-question.ts`, `src/main/vendors/claude/side-question.ts`, `src/renderer/session/side-questions.ts`, `src/renderer/session/SideQuestions.tsx` |
 | Codex slash menu: skills, `/compact`, `/review` | `src/main/vendors/codex/commands.ts`, `src/main/vendors/codex/session.ts` |
 | The "Context compacted" line; the Epic of a Wave (`WORFY_EPIC`), Codex `compact_prompt` | `src/shared/vendors/claude/events.ts`, `src/main/vendors/codex/items.ts`, `src/main/agent/orchestrator.ts`, `src/main/vendors/codex/session.ts` |
 | Codex Sessions of the Project in the history and on the Canvas | `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/session-nodes.ts` |
 | Process environment | `src/main/agent/env.ts` |
 | Queue, permissions, saved settings | `src/main/agent/queue.ts`, `src/main/agent/permissions.ts`, `src/main/agent/session-settings.ts` |
 | Rules of Resume and closing | `src/main/agent/resume.ts` |
+| Fork from here: the copy of the transcript in a worker thread, the new Node, the item | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
 | Live Session Nodes, Orchestrator | `src/main/agent/node-sessions.ts`, `src/main/agent/orchestrator.ts` |
 | Continuation after a restart: the record, the rules, the message, the chip | `src/main/agent/live-sessions.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Mind map tools and the save signal of a Product Session | `src/shared/product/tools.ts`, `src/main/mcp/mind-map-server.ts`, `src/main/product/save-signal.ts` |
@@ -501,6 +544,10 @@ the next `result`. Streamed `delta` events wait for the next animation frame and
 after 100 ms in a window that draws no frame (a hidden one, which may run that timer up to a second late). The delta that opens
 a Session's log is taken at once, and so is any other event of the Session, together with the deltas before it. A change of one Session's log wakes only the views that read that Session.
 
+A side question goes by `agent.sideQuestion`, beside the messages: it takes no turn among them and is not told to the input
+observers. The Claude driver sends the SDK's control request `side_question` (`askSideQuestion()` of the query, which the SDK
+ships without a type), and its answer reaches the windows on `agent.sideAnswer`. It is no `AgentEvent`.
+
 **Main tests.**
 
 - `test/contract/agent-session.test.ts`, `test/contract/agent-controls.test.ts`, `test/contract/agent-attachments.test.ts`: a
@@ -514,10 +561,15 @@ a Session's log is taken at once, and so is any other event of the Session, toge
   a Codex Session from a terminal, its transcript and Resume with the question.
 - `test/unit/agent-queue.test.ts`, `test/unit/agent-options.test.ts`, `test/unit/resume-rule.test.ts`,
   `test/unit/session-process-exit.test.ts`.
+- `test/contract/session-fork.test.ts`, `test/unit/session-fork.test.tsx`: Fork from here; `test/contract/session-fork-worker.test.ts`:
+  its worker thread, one that dies or hangs, and the copy made from app.asar; `test/contract/session-fork-app.test.ts`: what the
+  app's Node Sessions fork with; `test/contract/main-thread-budget.test.ts` (`session-fork`): a transcript of 120 000 records.
 - `test/unit/session-store.test.tsx`: the renderer store, its updates per frame and its readers per Session.
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
+- `test/contract/agent-side-question.test.ts`, `test/contract/side-question-sdk.test.ts`, `test/unit/side-question.test.ts`,
+  `test/unit/session-side-question.test.tsx`: side questions; the second over the real SDK and a stand-in process.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,

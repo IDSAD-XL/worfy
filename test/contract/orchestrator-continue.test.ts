@@ -179,6 +179,9 @@ function harness(options: HarnessOptions) {
   /** The Session runs unattended as far as the module asks (a run took it), without a relaunch. */
   let forceUnattended = false
   const settingsListeners = new Set<() => void>()
+  /** The paused Projects (worfy-polish ticket 183), and who hears of a change of them. */
+  const paused = new Set<string>()
+  const pauseListeners = new Set<() => void>()
   const moduleTimers = timers()
   const continuer = new OrchestratorContinue({
     observe: (sink) => registry.observe(sink),
@@ -204,6 +207,11 @@ function harness(options: HarnessOptions) {
             return () => void settingsListeners.delete(listener)
           },
         }),
+    paused: (projectId) => paused.has(projectId),
+    observePause: (listener) => {
+      pauseListeners.add(listener)
+      return () => void pauseListeners.delete(listener)
+    },
     limits: () => tracker.snapshot(),
     now: () => clock,
     schedule: moduleTimers.schedule,
@@ -265,7 +273,13 @@ function harness(options: HarnessOptions) {
   const setUnattended = (value: boolean): void => {
     forceUnattended = value
   }
-  return { registry, tracker, orchestrators, continuer, open, write, session, sessionId, messages, notices, results, timers: moduleTimers, setOn, setOnSilently, touchSettings, setUnattended, releases, windowEvents, dataRoot }
+  /** The person pauses the Project, or lifts the pause. */
+  const setPaused = (value: boolean, projectId = PROJECT): void => {
+    if (value) paused.add(projectId)
+    else paused.delete(projectId)
+    for (const listener of pauseListeners) listener()
+  }
+  return { registry, tracker, orchestrators, continuer, setPaused, open, write, session, sessionId, messages, notices, results, timers: moduleTimers, setOn, setOnSilently, touchSettings, setUnattended, releases, windowEvents, dataRoot }
 }
 
 /** The local clock time of `at`, as the lines in the transcript show it. */
@@ -781,6 +795,170 @@ describe("Retry now, Cancel and the wait's changes for the countdown (worfy-retr
   })
 })
 
+// ── the pause of the Project (worfy-polish ticket 183) ───────────────────────
+
+describe('a paused Project (worfy-polish ticket 183)', () => {
+  it('the pause pressed during the wait: the timer sends nothing and the wait stays; the lift sends one continuation, the same attempt', async () => {
+    const h = harness({ script: 'orchestrator-continue-overloaded' })
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.timers.live().length === 1, 'the wait for the continuation')
+    const timer = h.timers.live()[0]!
+    await tick()
+
+    // Set before the pause: the check is made when the timer fires, not when it was set.
+    h.setPaused(true)
+    expect(h.continuer.wait(PROJECT)).not.toBeNull()
+    clock = timer.at
+    timer.fire()
+    await tick(100)
+    expect(h.messages()).toEqual([PERSON])
+    expect(h.results()).toEqual([true])
+    expect(h.continuer.wait(PROJECT)).toMatchObject({ kind: 'retry', attempt: 1 })
+    expect(h.notices().at(-1)).toBe('worfy: the Project is paused; the continuation goes when it is resumed')
+    const lines = h.notices().length
+
+    // The pause told again holds it still, with no second line.
+    h.setPaused(true)
+    await tick(50)
+    expect(h.messages()).toEqual([PERSON])
+    expect(h.notices()).toHaveLength(lines)
+
+    h.setPaused(false)
+    await until(() => h.results().length >= 2, 'the turn of the continuation')
+    await tick()
+    expect(h.messages()).toEqual([PERSON, retryText({ attempt: 1, of: MAX_RETRIES, error: 'overloaded', actions: [] })])
+    expect(h.notices().at(-1)).toBe(`worfy: sent "continue" (retry 1 of ${MAX_RETRIES})`)
+    // Once: a second lift finds nothing.
+    h.setPaused(true)
+    h.setPaused(false)
+    await tick(100)
+    expect(h.messages()).toHaveLength(2)
+  })
+
+  it('the pause lifted before the time: nothing goes early, the timer sends the continuation as before', async () => {
+    const h = harness({ script: 'orchestrator-continue-overloaded' })
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.timers.live().length === 1, 'the wait for the continuation')
+    const timer = h.timers.live()[0]!
+    h.setPaused(true)
+    h.setPaused(false)
+    await tick(100)
+    expect(h.messages()).toEqual([PERSON])
+    clock = timer.at
+    timer.fire()
+    await until(() => h.results().length >= 2, 'the turn of the continuation')
+    expect(h.messages()).toHaveLength(2)
+  })
+
+  it('a turn under way when the pause is pressed runs to its end; its 529 then waits, and nothing goes until the lift', async () => {
+    const h = harness({ script: 'orchestrator-continue-overloaded' })
+    await h.open()
+    h.write(PERSON)
+    h.setPaused(true)
+    await until(() => h.timers.live().length === 1, 'the end of the turn and its wait')
+    expect(h.results()).toEqual([true])
+    const timer = h.timers.live()[0]!
+    clock = timer.at
+    timer.fire()
+    await tick(100)
+    expect(h.messages()).toEqual([PERSON])
+    h.setPaused(false)
+    await until(() => h.results().length >= 2, 'the turn of the continuation')
+    expect(h.messages()).toHaveLength(2)
+  })
+
+  it('a refusal by the Limits: the reset passes on the pause with nothing sent; the lift continues once', async () => {
+    const h = harness({ script: 'orchestrator-continue-limits' })
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.timers.live().length === 1, 'the wait for the Limits')
+    const timer = h.timers.live()[0]!
+    h.setPaused(true)
+    clock = timer.at
+    timer.fire()
+    await tick(100)
+    expect(h.messages()).toEqual([PERSON])
+    expect(h.continuer.wait(PROJECT)).toMatchObject({ kind: 'limits' })
+    h.setPaused(false)
+    await until(() => h.results().length >= 2, 'the turn of the continuation')
+    await tick()
+    expect(h.messages()).toEqual([PERSON, continueText(START_MS, timer.at)])
+    expect(h.continuer.wait(PROJECT)).toBeNull()
+  })
+
+  it('Retry now on the pause sends the held continuation: a person asked; the lift sends nothing more', async () => {
+    const h = harness({ script: 'orchestrator-continue-overloaded' })
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.timers.live().length === 1, 'the wait for the continuation')
+    const timer = h.timers.live()[0]!
+    h.setPaused(true)
+    clock = timer.at
+    timer.fire()
+    await tick(50)
+    expect(h.continuer.retryNow(PROJECT)).toBe(true)
+    await until(() => h.results().length >= 2, 'the turn of the continuation')
+    h.setPaused(false)
+    await tick(100)
+    expect(h.messages()).toHaveLength(2)
+  })
+
+  it('Cancel ends a held wait; a later wait is not sent by the lift before its own time', async () => {
+    const h = harness({ script: 'orchestrator-continue-overloaded' })
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.timers.live().length === 1, 'the wait for the continuation')
+    h.setPaused(true)
+    const first = h.timers.live()[0]!
+    clock = first.at
+    first.fire()
+    await tick(50)
+    expect(h.continuer.cancel(PROJECT)).toBe(true)
+    // A person works on the paused Project: the script's next turn goes through, the one after fails — a new wait.
+    h.write('Go on.')
+    await until(() => h.results().length === 2, 'the turn that goes through')
+    h.write(PERSON)
+    await until(() => h.continuer.wait(PROJECT) !== null, 'the next wait')
+    await tick()
+    h.setPaused(false)
+    await tick(100)
+    expect(h.messages()).toEqual([PERSON, 'Go on.', PERSON])
+    expect(h.continuer.wait(PROJECT)).not.toBeNull()
+  })
+
+  it('the lift goes by the guards of the timer: a Session a run took meanwhile gets nothing', async () => {
+    const h = harness({ script: 'orchestrator-continue-overloaded' })
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.timers.live().length === 1, 'the wait for the continuation')
+    h.setPaused(true)
+    const timer = h.timers.live()[0]!
+    clock = timer.at
+    timer.fire()
+    await tick(50)
+    h.setUnattended(true)
+    h.setPaused(false)
+    await tick(100)
+    expect(h.messages()).toEqual([PERSON])
+    expect(h.continuer.wait(PROJECT)).toBeNull()
+  })
+
+  it('a paused Project holds only its own Orchestrator', async () => {
+    const h = harness({ script: 'orchestrator-continue-overloaded' })
+    await h.open()
+    h.setPaused(true, PROJECT_B)
+    h.write(PERSON)
+    await until(() => h.timers.live().length === 1, 'the wait for the continuation')
+    const timer = h.timers.live()[0]!
+    clock = timer.at
+    timer.fire()
+    await until(() => h.results().length >= 2, 'the turn of the continuation')
+    expect(h.messages()).toHaveLength(2)
+  })
+})
+
 // ── the app's wiring ─────────────────────────────────────────────────────────
 
 describe("the app's wiring (app-orchestrators.ts): the switch of app-settings.json, the Orchestrators' views, the quit", () => {
@@ -847,6 +1025,22 @@ describe("the app's wiring (app-orchestrators.ts): the switch of app-settings.js
     await until(() => a.results() >= 2, 'the turn of the continuation')
     expect(a.messages()).toHaveLength(2)
     expect(a.messages()[1]!.startsWith(RETRY_START)).toBe(true)
+    a.quit()
+  })
+
+  it('the Project paused (pause.json of its data folder): the wall-clock time passes with nothing sent; resumed, the continuation goes', async () => {
+    const a = await app()
+    const { projectStore } = await import('../../src/main/projects/store')
+    a.store.setAutoContinue(PROJECT, true)
+    a.session().send(PERSON)
+    await until(() => a.notices().length === 1, 'the line of the wait')
+    projectStore().setPaused(PROJECT, true)
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    await tick(100)
+    expect(a.messages()).toEqual([PERSON])
+    projectStore().setPaused(PROJECT, false)
+    await until(() => a.results() >= 2, 'the turn of the continuation')
+    expect(a.messages()).toHaveLength(2)
     a.quit()
   })
 

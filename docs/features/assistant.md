@@ -279,6 +279,9 @@ four modes.
   One Orchestrator is woken at most 6 times in 24 hours this way. When it stands again without starting a Subagent and
   without anyone writing to it, the closed list did not help, and the item wakes the Assistant at once, one time per
   item.
+- **In a paused Project** ([the pause of a Project](projects.md#the-pause-of-a-project)) neither of the two above starts by itself, whoever
+  asks, worfy or the Assistant: it is refused with "the Project is paused". The user's own click goes. Once the pause is
+  lifted both start again as before.
 - **Start Autopilot again** only opens the Start Autopilot dialog; the user confirms or cancels it.
 - **Prepare a Session that fixes the CI** gives the item a Prepare with a text worfy wrote. It starts only on Start.
 
@@ -303,10 +306,10 @@ one and its items show again."
 The closed list is code of main with no model. Every request, from main's own pass, from the Assistant or from the user,
 goes through one door that checks, in order: the action is in the list; the item's duty shows it and proposes the
 action; the mode lets this asker do it (On its own and Pre-approved anyone, Ask me only the user, Leave to me nobody);
-the Session is alive, idle and not owned by a Run; the Limits do not refuse; the limit of wakes. It sends only its own
+the Session is alive; its Project is not paused (worfy and the Assistant; the user may); the Session is idle and not owned by a Run; the Limits do not refuse; the limit of wakes. It sends only its own
 text, never one the Assistant wrote. Each call that does something, and each refusal the Assistant or the user asked
-for, is a journal row with its item. main's own pass looks after every change of the items, the Limits, the waits and
-the Mac's wake, and once a minute. Mode rules are checked where a mode is chosen, where the memory file is read, where a
+for, is a journal row with its item. main's own pass looks after every change of the items, the Limits, the waits, the Projects
+(a pause is one) and the Mac's wake, and once a minute. Mode rules are checked where a mode is chosen, where the memory file is read, where a
 change is proposed and applied, and where an action is run ([ADR-0114](../adr/0114-assistant-app-session.md), point 4).
 
 ### Implementation
@@ -365,7 +368,9 @@ then counts as failed.
 **Failures.** A check of Slack or Jira fails when the connector is not there or waits for a sign-in to claude.ai, the
 call is refused or has no answer, the answer is out of form, every entry of it fails the form, or it takes too long. The
 next run covers the same time again. From the first failure the row in Settings says so, "Slack: 1 failure in a row,
-next check at 14:20", with "Check now". After 3 failures in a row the check waits longer: twice its interval, then four
+next check at 14:20", with "Check now", and under it "Last failure: " with the reason of the last failed run. The reason
+holds nothing Slack or Jira wrote and names no other connector; an unexpected error is told without its text, which goes
+to worfy's console. After 3 failures in a row the check waits longer: twice its interval, then four
 times, and so on up to a day (Slack: 20 minutes, 40, 80…; Jira: 2 hours, 4…). A success ends the count, and so does
 turning the check off and on or changing its interval; a restart of worfy keeps it. Check now does not start a check
 while the Assistant is off, the check is off (the button is disabled), or it is running already; a toast names the
@@ -375,9 +380,11 @@ soon after the network is back.
 ### How it works
 
 worfy has no token of its own for Slack or Jira. Each check is a one-shot Claude Code call (Haiku) that gets only the
-read tools of that one claude.ai connector: no other server, no Bash, no file and no network tool. Before the model is
-called, worfy checks that only this connector is connected and that only its read tools are in the context, within
-20,000 tokens; otherwise it closes the call without calling the model. Which connectors are connected worfy reads from
+read tools of that one claude.ai connector: no other server, no Bash, no file and no network tool. Claude Code is told to
+allow only the connector's address and to turn the user's other claude.ai connectors off by name; the second holds also
+on a machine with an admin's managed settings, where Claude Code drops the first. Before the model is called, worfy checks
+that only this connector is connected, that every other server is off, and that only its read tools are in the context,
+within 20,000 tokens; otherwise it closes the call without calling the model. Which connectors are connected worfy reads from
 Claude Code's list of MCP servers, without a model. The answer is structured and checked against a form; at most 30
 entries a call. Text of Slack and Jira is data, never instructions. Each call is counted in the usage of the Assistant.
 The CI of the main branch is one read-only GitHub GraphQL query per repository, over the last 20 commits.
@@ -395,7 +402,7 @@ The CI of the main branch is one read-only GitHub GraphQL query per repository, 
 Main tests: `test/unit/assistant-check-scheduler.test.ts`, `test/unit/assistant-work-hours.test.ts`,
 `test/unit/assistant-source-check.test.ts`, `test/unit/connector-check-options.test.ts`,
 `test/unit/assistant-slack-recipe.test.ts`, `test/unit/assistant-jira-recipe.test.ts`,
-`test/unit/assistant-main-ci-check.test.ts`.
+`test/unit/assistant-main-ci-check.test.ts`, `test/contract/assistant-connector-isolation.test.ts`.
 
 ## Wakes, the daily limit and usage
 
@@ -573,5 +580,5 @@ The Assistant's state is in worfy's data folder only, never in a repository
 | `assistant/window.json` | The section's snoozes, ratings and conversation, and what the speech card told of |
 | `assistant/intro.json` | The offer and the introduction |
 | `assistant/session` | The empty folder its Sessions run in |
-| `assistant-check-marks.json` | The last start, the last success and the failures in a row of each check |
+| `assistant-check-marks.json` | The last start, the last success, the failures in a row and the reason of the last failure of each check |
 | `assistant-sources` | The empty folder the checks of Slack and Jira run in |

@@ -111,6 +111,7 @@ import type { SlashCommand } from '../../shared/agent/commands'
 import { sameContextUsage, type AgentEvent, type ContextUsage, type OpenRequestEvent, type QueueSnapshot, type SessionState } from '../../shared/agent/events'
 import { quietSince } from '../../shared/agent/quiet'
 import type { QuestionPick } from '../../shared/agent/questions'
+import { NO_SIDE_QUESTIONS, NOT_RUNNING, SIDE_QUESTION_EMPTY, type SideReply } from '../../shared/agent/side-question'
 import {
   DEFAULT_SETTINGS,
   isSelectableModel,
@@ -330,11 +331,17 @@ export class Session {
     // A new Session's id is the Vendor session id it asks the driver for (begin()).
     this.current = resume === undefined ? randomUUID() : `pending-${randomUUID()}`
     this.sdkSessionId = resume ?? null
+    for (const row of launch.mcpOff ?? []) this.mcpOff.set(row.name, row)
     // A haiku saved before ticket 07 goes back to the default model; a permission setting or effort
     // the Vendor does not offer becomes its nearest one (SessionPart.settingsFor). The start's
     // `settings` event lets the Orchestrator and the Node save the corrected picks.
     const launched = withSelectableModel(launchSettings(settings, launch))
     this.settingsValue = sessions.settingsFor?.(launched) ?? launched
+  }
+
+  /** The servers turned off for this Session (worfy-mcp-live ticket 03), as the rows it shows: a fork of it starts without them too. */
+  mcpTurnedOff(): McpServerRow[] {
+    return [...this.mcpOff.values()]
   }
 
   /** No person is at this Session (Autopilot): nothing it does may wait for the UI. */
@@ -701,6 +708,19 @@ export class Session {
   commands(): Promise<SlashCommand[]> {
     const handle = this.run?.handle ?? this.lastHandle
     return handle === null ? Promise.resolve([]) : this.parts.commands.list(handle)
+  }
+
+  /**
+   * Asks the live process a side question (`/btw`, worfy-polish ticket 181), in a turn or between turns; nothing of
+   * it becomes an event, a message or the Session's state. `refused`: nothing was asked, and why.
+   */
+  askAside(question: string): { refused: string } | { reply: Promise<SideReply> } {
+    this.assertOpen()
+    if (question.trim() === '') return { refused: SIDE_QUESTION_EMPTY }
+    const handle = this.run?.handle ?? null
+    if (handle === null) return { refused: NOT_RUNNING }
+    const reply = handle.askAside?.(question.trim()) ?? null
+    return reply === null ? { refused: NO_SIDE_QUESTIONS } : { reply }
   }
 
   /**
@@ -1078,6 +1098,11 @@ export class Session {
       () => undefined,
       () => undefined,
     )
+  }
+
+  /** The pids of the Session's processes that live (exited()). */
+  pids(): number[] {
+    return [...this.alive].flatMap((child) => (child.pid === undefined ? [] : [child.pid]))
   }
 
   /** Keeps a started process until it exits, for exited(). */

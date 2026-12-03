@@ -13,7 +13,8 @@ result section in the Workflow folder. With `F attribution` `off` there is no at
 **The Code story of the PR comes first.** With `F code_stories.pr` `on` the PR of a ticket carries its Code story,
 committed on the branch before `gh pr create` (in Silent mode it stays in the Workflow folder): `land` does not merge
 the PR without it or with a red `story-check`. An implementer writes it at its step 6 (`implementer-finish.md`); a
-session that opens the PR itself writes it now.
+session that opens the PR itself writes it now. A PR that only adds or changes plain files in the folders of
+`F code_stories.exempt_paths` needs no story.
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/story-pr.md` before `gh pr create` when `F code_stories.pr` prints `on` and the story is not on the branch yet: where it lies, what it says, how `story-check` checks it.
 
 ```bash

@@ -23,7 +23,7 @@ import type { ProjectsState } from '../../src/shared/ipc/projects'
 import type { EvidenceItem } from '../../src/shared/workflow/types'
 import { ms } from '../time-scale'
 import { VIEW_BUTTON_IDS } from '../../src/shared/layout/view-buttons'
-// The registry's six buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
+// The registry's seven buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
 const ALL_IN_HEADER = { header: [...VIEW_BUTTON_IDS], rail: [], footer: [] }
 
 const DEMO = 'demo-0000000d'
@@ -134,6 +134,9 @@ function preload(state: AcceptanceState, answers: Answers = {}): void {
         return { ok: true, value: { path: '/projects/demo/.scratch/shop/issues/03-ticket-3.md', relative: '.scratch/shop/issues/03-ticket-3.md', text: '' } }
       case 'update.state':
         return { ok: true, value: { enabled: false, checking: false, available: null, running: null, build: { phase: 'idle' } } }
+      // The badge of the Schedules View button reads the list (worfy-schedules ticket 07).
+      case 'schedules.list':
+        return { ok: true, value: { schedules: [] } }
       case 'actions.ownerCheck':
         return { ok: true, value: { sessionId: 's-1', text: '/worfy:owner-check', delivery: 'sent' } }
       // A window on a Linked machine: `linked.invoke` is answered by the bridge itself, with the Machine it calls.

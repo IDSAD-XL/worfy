@@ -170,6 +170,24 @@ describe('the initial marks', () => {
     }
   })
 
+  // worfy-schedules ticket 03 (Q17 of the grilling, Q3 of the spec): a Linked machine reads the Schedules and pauses one
+  // with full access; it makes, changes, accepts, resumes, deletes and runs none.
+  it('the Schedules: list, history and the event of a change are `project` and `read`, pause `project` and `write`, every other schedules channel `local`', () => {
+    const schedules = Object.fromEntries(channels.filter((channel) => channel.name.startsWith('schedules.')).map((channel) => [channel.name, [channel.access, channel.use]]))
+    expect(schedules).toEqual({
+      'schedules.list': ['project', 'read'],
+      'schedules.changed': ['project', 'read'],
+      'schedules.history': ['project', 'read'],
+      'schedules.pause': ['project', 'write'],
+      'schedules.create': ['local', null],
+      'schedules.update': ['local', null],
+      'schedules.accept': ['local', null],
+      'schedules.resume': ['local', null],
+      'schedules.delete': ['local', null],
+      'schedules.runNow': ['local', null],
+    })
+  })
+
   it('projects.browse is `project`: the folders of a Linked machine, only while access is on (worfy-link ticket 11)', () => {
     expect(marked('project')).toContain('projects.browse')
   })
@@ -325,6 +343,9 @@ describe('the read-or-write mark of `project` channels', () => {
     'runs.list',
     'runs.open',
     'runs.retry',
+    // The Schedules of the Machine and the runs of one (worfy-schedules ticket 03; Q17): files of worfy are read.
+    'schedules.history',
+    'schedules.list',
     'sessions.resumable',
     // The Vendor picker of "New session" (worfy-multi-vendor ticket 24): the settings and each Vendor's sign-in are read.
     'sessions.vendors',
@@ -379,6 +400,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // Restart of the hint line of a quiet turn (worfy-stuck-agents ticket 06): ends the agent's process and starts another.
     'agent.restart',
     'agent.send',
+    // A side question (worfy-polish ticket 181): a model call in the Session's agent, so only full access asks.
+    'agent.sideQuestion',
     'agent.start',
     // The Orchestrator modes (worfy-retry ticket 13): only full access changes them, on the Machine of the Project.
     'autoApproval.set',
@@ -461,6 +484,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // Write and remove a search in pr-searches.json of the Project's data folder (worfy-pr-review ticket 04).
     'prSearch.forget',
     'prSearch.save',
+    // Pauses a Project or lifts its pause (worfy-polish ticket 183).
+    'projects.pause',
     'projects.remove',
     // The team reviewer (worfy-human-review ticket 09): Build starts a Session, Delete erases the private
     // folder, Later writes the Project's settings, and so does a due reminder to update it (ticket 10).
@@ -469,9 +494,12 @@ describe('the read-or-write mark of `project` channels', () => {
     'projects.reviewer.later',
     'projects.reviewer.remind',
     'projects.settings.set',
+    // Pauses a Schedule (worfy-schedules ticket 03; Q3 of the spec): the one change of it a Linked machine makes.
+    'schedules.pause',
     'sessions.close',
     'sessions.new',
     'sessions.resume',
+    'sessions.fork',
     'sessions.start',
     // Starts and stops the invisible request of a Code story on the Project's Vendor (worfy-code-stories ticket 04), as the draft of a profile.
     // A question about lines of a story (ticket 12): the same invisible request, and its answer is written to stories.json.

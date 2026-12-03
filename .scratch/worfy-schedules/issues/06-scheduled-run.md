@@ -29,12 +29,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реал
   - исходы: Done, Needs you (park, ошибка входа, Limits кончились), Error; Session остаётся на Canvas;
   - Attention item-ы источника `schedule` ядра внимания: needs-you, missed, needs-accept, paused-after-failures,
     project-not-found; проверить, держит ли ядро пункт без Project-а, иначе — только уведомление и состояние;
-  - уведомления через `src/main/notify.ts` — только Error, Timed out, Needs you; имя Schedule и Project, без текста
-    prompt-а;
+  - уведомления через `src/main/notify.ts` — по таблице сбоев spec-а (ADR-0118, пункт 9, подтвердил владелец
+    2026-12-03): Error, Timed out, Needs you, Interrupted и то, после чего Schedule без человека не пойдёт; имя Schedule
+    и Project, без текста prompt-а;
   - после run-а: чистый worktree без коммитов сверх базы — удалить с веткой; иначе «worktree kept»; ветку с коммитами не
     удалять никогда;
   - перезапуск worfy посреди run-а — по ADR-0108; иначе Interrupted;
-  - `git push` и `gh pr create` — park и Attention item (Q1 spec-а); правила allow для push нет.
+  - `git push` и `gh pr create` — park и Attention item (Q1 spec-а); правила allow для push нет. Как держится — вариант (г)
+    ADR-0118, «Как держится Q1 spec-а», выбран владельцем 2026-12-03: на Claude Code PreToolUse hook worfy у scheduled
+    run-а сначала зовёт `judge` (Ticket 13), потом задаёт вопрос на gate Session-а и ждёт ответа с пределом park-а в
+    любом положении Auto-approval; нет ответа в предел — отказ и исход Needs you. На Codex — отказ: у run-а свой признак,
+    не `WORFY_UNATTENDED` (он стоит и у Autopilot-а). Граница, которую не закрываем: hook читает команду лексически,
+    скрипт, который зовёт git сам, пройдёт; на Codex без Harness push не держит ничто
 - Log — id Schedule и run-а, исход; текст prompt-а — никогда.
 
 ## Где в коде
@@ -47,6 +53,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реал
 ## Test-ы
 
 - Unit `schedule-run-outcome`: события Session → Done, Needs you, Error; park → Attention item и уведомление;
+  push без ответа Vendor-а → вопрос hook-а в Off, Shadow и On, ответ, предел и hard deny; Codex → отказ;
   уведомлений нет на Done и Skipped.
 - Contract `schedule-worktree`: настоящий git во временном repo — ветка, база, чистый worktree удалён, с коммитом
   оставлен; идёт и на Windows runner-е.

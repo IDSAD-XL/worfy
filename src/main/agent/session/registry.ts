@@ -110,7 +110,7 @@ export class SessionRegistry {
    * a Vendor the registry runs no Sessions of throws, and nothing starts.
    */
   start(cwd: string, resume: string | undefined, sink: EventSink, settings?: SessionSettings, launch?: SessionLaunch, after?: Promise<void>, vendor: VendorId = 'claude'): Session {
-    if (resume !== undefined && this.live().some((live) => live.id === resume || live.sdkId === resume)) {
+    if (resume !== undefined && this.find(resume) !== undefined) {
       throw new Error(`Session ${resume} is already live`)
     }
     const starter = this.starters.sessionsOf(vendor)
@@ -145,6 +145,11 @@ export class SessionRegistry {
     if (this.departing) session.hold()
     session.start(after)
     return session
+  }
+
+  /** The live Session under `id`, or the one that runs the Vendor session `id`. */
+  find(id: string): Session | undefined {
+    return this.live().find((live) => live.id === id || live.sdkId === id)
   }
 
   get(sessionId: string): Session {

@@ -1219,6 +1219,55 @@
   outline-offset: 1px;
 }
 
+/*
+ * «Jump to latest» (worfy-polish ticket 191): over the last rows at the bottom right of the transcript,
+ * right above what stands under it. A box of no height of the column, so it takes no room from the rows.
+ */
+.w-tr-latest {
+  position: relative;
+  flex: none;
+  height: 0;
+}
+
+.w-tr-latest__button {
+  position: absolute;
+  right: 24px;
+  bottom: var(--space-2);
+  z-index: 2;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-node);
+  color: var(--text-secondary);
+}
+
+.w-tr-latest__button:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.w-tr-latest__button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.w-tr-latest__new {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .w-tr__row {
   display: flex;
   gap: var(--space-3);
@@ -1297,6 +1346,44 @@
 .w-tr__row--user .w-tr__prompt {
   max-width: 80%;
   border-right: 3px solid var(--accent);
+}
+
+/* «Fork from here» on a message (worfy-polish ticket 180): shown over the row while the pointer or the focus is in it,
+   so the row keeps its height. */
+.w-tr__row--fork {
+  position: relative;
+}
+
+.w-tr__fork {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-11);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.w-tr__row--user > .w-tr__fork {
+  right: auto;
+  left: 0;
+}
+
+.w-tr__row--fork:hover > .w-tr__fork,
+.w-tr__row--fork:focus-within > .w-tr__fork {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.w-tr__fork:hover {
+  color: var(--text);
 }
 
 .w-tr__synthetic .w-md {

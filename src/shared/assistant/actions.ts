@@ -52,6 +52,7 @@ export type ActionActor = (typeof ACTION_ACTORS)[number]
  * - `not-proposed` — the duty of the item does not propose the action for it;
  * - `mode` — the mode of the action does not let this actor do it (`hand-over`; `ask` for anyone but the user);
  * - `no-target` — the Session the action is for is not running, or the item is not about the Session it acts on;
+ * - `paused` — the Project is paused (worfy-polish ticket 183): main and the Assistant start nothing in it, the user may;
  * - `run-owns` — an Autopilot run owns the Session;
  * - `busy` — the Session is in a turn, or a background task of it is alive, or Auto-continue waits to continue it, or
  *   it queued the message (worfy quits, a turn is held back) and the message was taken back;
@@ -60,7 +61,7 @@ export type ActionActor = (typeof ACTION_ACTORS)[number]
  *   the user may wake it again;
  * - `failed` — the Session did not take the message.
  */
-export const ACTION_REFUSALS = ['not-in-list', 'no-item', 'not-proposed', 'mode', 'no-target', 'run-owns', 'busy', 'limits', 'cap', 'failed'] as const
+export const ACTION_REFUSALS = ['not-in-list', 'no-item', 'not-proposed', 'mode', 'no-target', 'paused', 'run-owns', 'busy', 'limits', 'cap', 'failed'] as const
 export type ActionRefusal = (typeof ACTION_REFUSALS)[number]
 
 /**

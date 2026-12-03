@@ -43,6 +43,8 @@ export const settingsCheckSchema = z.object({
   kind: checkKindSchema,
   /** Runs that failed in a row (ticket 22); 0 when the last one succeeded or none ran. */
   failures: z.number().int().nonnegative(),
+  /** Why the last of those failures came (worfy-polish ticket 189); null without failures, or when it is not known. */
+  reason: z.string().nullable(),
   /** When it goes next, in ms; null while it is off, or the Assistant is. */
   nextAt: z.number().nullable(),
   running: z.boolean(),

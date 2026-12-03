@@ -55,7 +55,8 @@ critic-а, возражение 1; «Волны», Wave 1
   - evidence: commit pass · worfy-schedules/01: ADR-0118 and the Amendments of ADR-0114, ADR-0098 and ADR-0005 · - - · beb017ec0badd7fb85f44ad3949707b4047e7be4
 - [ ] Amendment-ы ADR-0114 (граница 3), ADR-0098 (пункт 3) и ADR-0005 (worktree-ы и ветки `schedule/*`) и строка
       инвентаря ADR-0005 — в `main`.
-- [ ] (вручную) Владелец принял тексты трёх Amendment-ов и новый ADR на PR этого Ticket-а.
+- [x] (вручную) Владелец принял тексты трёх Amendment-ов и новый ADR на PR этого Ticket-а.
+  - evidence: owner-check pass · 2026-12-03: Q1 (принять ADR-0118 и три Amendment-а с таблицей уведомлений) и Q2 (вариант г) — «1-7 да» · mac stable · 0b03cf854c107880ff057d1520beebed6ea0cf35
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -70,7 +71,11 @@ Amendment «действует с его принятием владельцем
 - **`CONTEXT.md`, Schedule:** «любая правка ждёт нового Accept» стало «правка любого из них»: имя, правило и порог согласия
   не снимают. Страницы Feature не правились: кода Schedule-ов нет, и ни одна их фраза не стала неверной.
 
-**Что владельцу решить, кроме текстов** (ADR-0118, «Что остаётся открытым», пункт 1). Q1 spec-а «push всегда ждёт
+**Владелец 2026-12-03 принял ADR-0118 и три Amendment-а и выбрал вариант (г); таблицу уведомлений подтвердил.** Тексты
+после принятия: статус ADR-0118, «принято владельцем 2026-12-03» у трёх Amendment-ов, раздел «Как держится Q1 spec-а»
+вместо открытого пункта 1, строка инвентаря `pause.json` (worfy-polish 183) и правки Ticket-ов 05, 06 и 13.
+
+**Что было вопросом владельцу, кроме текстов** (ADR-0118, «Что остаётся открытым», пункт 1). Q1 spec-а «push всегда ждёт
 владельца» одной Approval policy не держится. unattended Session Claude Code идёт в `bypassPermissions`
 (`src/main/vendors/claude/options.ts:932`), и простой `git push` до политики по умолчанию не доходит; unattended Codex
 идёт в Full access и не спрашивает вовсе (ADR-0098, «Codex»). park политики бывает только при On. Нужно выбрать до

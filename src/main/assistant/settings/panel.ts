@@ -19,7 +19,7 @@ export interface SettingsPanelDeps {
   duties: Pick<Duties, 'look' | 'rules' | 'pauseAfter'>
   /** The Projects of this Machine, for the names of the rules of a Project. */
   projects(): readonly { id: string; name: string }[]
-  checks: Pick<CheckScheduler, 'failures' | 'nextRun' | 'running'>
+  checks: Pick<CheckScheduler, 'failures' | 'failureReason' | 'nextRun' | 'running'>
   usage(): UsageSummary
   /** The Assistant's estimated share of each Limits window in force. */
   shares(): readonly LimitsShareEstimate[]
@@ -98,7 +98,7 @@ export function assistantSettingsView(deps: SettingsPanelDeps): AssistantSetting
     })),
     pauseAfter: deps.duties.pauseAfter(),
     rules: deps.duties.rules().map((rule) => ({ id: rule.id, text: rule.text, duty: rule.duty, createdAt: rule.createdAt })),
-    checks: CHECK_KINDS.map((kind) => ({ kind, failures: deps.checks.failures(kind), nextAt: deps.checks.nextRun(kind), running: deps.checks.running(kind) })),
+    checks: CHECK_KINDS.map((kind) => ({ kind, failures: deps.checks.failures(kind), reason: deps.checks.failureReason(kind), nextAt: deps.checks.nextRun(kind), running: deps.checks.running(kind) })),
     wakesToday: deps.wakesToday(),
     usage: {
       day: period(usage.day),

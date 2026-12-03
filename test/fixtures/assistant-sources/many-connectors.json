@@ -1,0 +1,44 @@
+[
+  {
+    "name": "claude.ai Slack",
+    "status": "connected",
+    "scope": "claudeai",
+    "source": "claudeai",
+    "config": { "type": "claudeai-proxy", "url": "https://mcp.slack.example/mcp", "id": "mcpsrv_01slackmadeup" },
+    "tools": [
+      { "name": "slack_search_public_and_private", "annotations": { "readOnly": true } },
+      { "name": "slack_read_thread", "annotations": { "readOnly": true } },
+      { "name": "slack_read_user_profile" },
+      { "name": "slack_send_message", "annotations": { "readOnly": false } }
+    ]
+  },
+  {
+    "name": "claude.ai Atlassian",
+    "status": "connected",
+    "scope": "claudeai",
+    "source": "claudeai",
+    "config": { "type": "claudeai-proxy", "url": "https://mcp.atlassian.example/v1/mcp", "id": "mcpsrv_01atlassianmadeup" },
+    "tools": [
+      { "name": "atlassianUserInfo" },
+      { "name": "getAccessibleAtlassianResources", "annotations": { "readOnly": true } },
+      { "name": "searchJiraIssuesUsingJql", "annotations": { "readOnly": true } },
+      { "name": "getJiraIssue", "annotations": { "readOnly": true } },
+      { "name": "createJiraIssue", "annotations": { "readOnly": false } }
+    ]
+  },
+  {
+    "name": "claude.ai Acme Metrics",
+    "status": "connected",
+    "scope": "claudeai",
+    "source": "claudeai",
+    "config": { "type": "claudeai-proxy", "url": "https://mcp.metrics.example/mcp", "id": "mcpsrv_01metricsmadeup" },
+    "tools": [{ "name": "query_metrics", "annotations": { "readOnly": true } }]
+  },
+  {
+    "name": "claude.ai Acme Flags",
+    "status": "needs-auth",
+    "scope": "claudeai",
+    "source": "claudeai",
+    "config": { "type": "claudeai-proxy", "url": "https://mcp.flags.example/mcp", "id": "mcpsrv_01flagsmadeup" }
+  }
+]

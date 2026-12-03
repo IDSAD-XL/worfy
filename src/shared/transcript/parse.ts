@@ -45,6 +45,8 @@ export const transcriptEntrySchema = z.object({
   sidechain: z.boolean(),
   /** The Subagent that wrote the record (`agentId`), when there is one. */
   agentId: z.string().optional(),
+  /** Claude Code's summary of a compacted conversation (`isCompactSummary`): no one's message to fork from (forkPoint). */
+  compactSummary: z.literal(true).optional(),
   event: agentEvent,
 })
 
@@ -69,6 +71,7 @@ function metaOf(record: Json): Meta {
     timestamp: str(record.timestamp),
     sidechain: record.isSidechain === true,
     agentId: str(record.agentId),
+    compactSummary: record.isCompactSummary === true ? (true as const) : undefined,
   })
 }
 
@@ -372,6 +375,32 @@ export function parseTranscriptLines(lines: readonly string[], options: ParseOpt
  */
 export function mainThreadEvents(entries: readonly TranscriptEntry[]): AgentEvent[] {
   return entries.flatMap((entry) => (entry.sidechain ? [] : [timedEvent(entry)]))
+}
+
+/**
+ * mainThreadEvents of a Claude Code transcript as the windows show it: a message the Session can be forked after
+ * («Fork from here», worfy-polish ticket 180) carries the `uuid` of its record, `recordUuid`. `entries`: those of
+ * whole records, as a record with a tool call among its blocks is no such message.
+ */
+export function forkableEvents(entries: readonly TranscriptEntry[]): AgentEvent[] {
+  const calls = new Set(entries.flatMap((entry) => (entry.event.type === 'tool_use' ? [entry.uuid] : [])))
+  return entries.flatMap((entry) => {
+    if (entry.sidechain) return []
+    const event = timedEvent(entry)
+    const forkable = entry.uuid !== undefined && forkPoint(entry) && !calls.has(entry.uuid)
+    return [forkable && (event.type === 'text' || event.type === 'notice') ? { ...event, recordUuid: entry.uuid } : event]
+  })
+}
+
+/**
+ * Whether the record of `entry` is a message of the person or of the agent, where a conversation may end: not what
+ * Claude Code wrote itself (a reminder, its own answer, the summary of a compaction, the mark of an interrupted
+ * turn), nor a tool call or its result.
+ */
+function forkPoint({ event, compactSummary }: TranscriptEntry): boolean {
+  if (compactSummary) return false
+  if (event.type === 'text') return !event.synthetic
+  return event.type === 'notice' && event.kind === 'user' && !INTERRUPT_NOTICE.test(event.text)
 }
 
 /**

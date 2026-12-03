@@ -418,16 +418,16 @@
   -webkit-app-region: drag;
 }
 /* In a window narrower than 1400 px the header's View buttons show their icons alone once there are four
-   or more of them (worfy-layout ticket 04, `data-count` of ViewZone.tsx), so the buttons, the toolbar
+   or more of them (worfy-layout ticket 04, `data-many` of ViewZone.tsx), so the buttons, the toolbar
    items and the search field stay whole next to a long Project name; one to three keep their labels
    down to 1100 px. Each button keeps its name as aria-label and its tooltip. Each icon button is 6 px of
    padding on each side, so six take no more room than four did at 10 px, and the Project name keeps
    its width at 1280 px next to two Vendors' Limits (test/e2e/limits-vendors.spec.ts). */
 @media (max-width: 1400px) {
-  .w-view-zone--header:is([data-count='4'], [data-count='5'], [data-count='6']) .w-segmented__label {
+  .w-view-zone--header[data-many='true'] .w-segmented__label {
     display: none;
   }
-  .w-view-zone--header:is([data-count='4'], [data-count='5'], [data-count='6']) .w-segmented__item {
+  .w-view-zone--header[data-many='true'] .w-segmented__item {
     padding: 0 6px;
   }
 }
@@ -509,6 +509,18 @@ html[data-platform='linux'] .w-sidebar__titlebar {
 }
 .w-toolbar__icon-button:hover:where(:not(:disabled, [aria-disabled='true'])) {
   background: var(--surface-raised);
+}
+/* The pause of the Project that is on (toolbar/ProjectPause.tsx): the icon with its word, as wide as they are. */
+.w-toolbar__icon-button--paused {
+  width: auto;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  background: var(--done-bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--done-text);
+  font-size: var(--text-12);
+  font-weight: 500;
+  white-space: nowrap;
 }
 /* The icon buttons of the Harness and Codex lines (harness/HarnessStatus.tsx): smaller than a toolbar's,
    as high as the line of text beside them. */

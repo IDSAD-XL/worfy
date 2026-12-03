@@ -1,6 +1,6 @@
 ---
 name: connect-project
-description: Connect a project to the Harness — read the repository (or the folder above several repositories), propose its profile, rules.md and gate registry entries, and with the user's confirmation write them through bin/project-connect. Use on "/worfy:connect-project <folder> <full|silent>", when worfy's "Add project" dialog asks for a draft (`--draft-only`), or when the user says "connect this project", "register the project in the Harness".
+description: Use on "connect this project", "register the project in the Harness", "/worfy:connect-project" or a draft for worfy's "Add project". Proposes the profile and writes it on confirmation.
 ---
 
 # Connect a project

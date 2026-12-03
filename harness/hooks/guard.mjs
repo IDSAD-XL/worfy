@@ -33,7 +33,8 @@
 // makes (`ln -s`) counts wherever it is, and so does a folder above a verification path a command may
 // write or remove whole (`rm -r .github`; a folder source that `cp -R`, `mv` or `rsync` lands by its literal
 // name as or over one: `cp -RT tmpl .github`, `mv tmpl/workflows .github/`; a file moved into a folder is that one
-// file; glob sources and cp sources ending in "/" are not expanded, land catches them). Refused: a path
+// file; a cp source ending in "/" and a glob source are counted as landing on the destination, a glob only where one of
+// its names may be on the way to a verification path: shellTargets). Refused: a path
 // outside the trail, a branch that names no ticket, a ticket with no trail at the base branch (a ticket only
 // on its branch), and any verification path in a tree on a detached HEAD with no rebase in progress (a
 // review tree: mutate a copy outside the repository; during a rebase the branch being rebased decides). The main Session is not refused; a folder no profile covers, a project of several
@@ -102,6 +103,7 @@ const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
 const require = createRequire(import.meta.url)
 const { verificationPaths, isVerificationParent, normalizePath, touchesVerificationPath } = require("../lib/verification-paths.cjs")
 const { trailPaths, namedByTrail, readTrail } = require("../lib/ticket-trail.cjs")
+const { ticketsPlace, baseBranch } = require("../lib/tickets-place.cjs")
 // The protected areas of section 5: the same list as the hard-deny areas of worfy's approval policy.
 const { protectedAreas, withRealPaths, openPlaces, areaOf, gitFileOf, OS_SETTINGS, OS_SETTINGS_SOME, DEFAULTS_READS } = require("../lib/protected-areas.cjs")
 
@@ -1588,23 +1590,26 @@ function operands(args, valued = []) {
 // operands of the common commands that write files (tee, cp, mv, install, ln, rsync, rm, rmdir, unlink, touch, truncate,
 // dd of=, sed -i, perl -i); a folder copy (cp -r, -R, -a), mv and rsync write a whole folder where a folder source lands
 // by its literal name (in a destination that ends in "/" or is a folder now, under the source's own name; -T and rsync
-// "src/" onto the destination itself), and rm and the source of mv remove one. A path is read the way its shell reads
-// it (`~`, `$HOME`, `$PWD`, variables the command sets, `cd` or `pushd` before it; Git Bash paths on Windows); a word
-// the guard cannot expand ($(…), an unknown variable) is skipped.
+// "src/" onto the destination itself), and rm and the source of mv remove one. Section 4 counts two sources of a folder
+// copy or move as a write of the destination itself as well: a cp source that ends in "/" (`cp -R tmpl/ .github`: BSD cp
+// on macOS copies the folder's contents), and a glob (a word with `*`, `?` or `[`, which the guard does not expand:
+// `cp -r tmpl/* .github/`) whose names may be one the destination is above — `*` may be `workflows`, `*.md` may not
+// (globLands). A path is read the way its shell reads it (`~`, `$HOME`, `$PWD`, variables the command sets, `cd` or
+// `pushd` before it; Git Bash paths on Windows); a word the guard cannot expand ($(…), an unknown variable) is skipped.
 // shortcut: lexical, as every rule here: a script that writes a file itself (`node -e "…writeFileSync…"`), git
-// checkout or git apply are not read; nor is a glob source (`cp -r tmpl/* .github/`, `mv tmpl/* .github/`) expanded,
-// or a cp source ending in "/" (`cp -R tmpl/ .github`, which on macOS copies the folder's contents) taken as landing
-// on the destination itself; bin/land checks the PR's diff at merge. Redo: count a glob source, or a cp source ending
-// in "/", as landing on the destination itself.
+// checkout or git apply are not read, nor a brace source without a glob (`cp -r tmpl/{a,b} .github/`) or a glob of what rm
+// or mv removes (`rm -rf .github/*`), and the root of the repository counts as no folder above a verification path (`cp -R
+// tmpl/ .`, `mv tmpl/* ./`); bin/land checks the PR's diff at merge. Redo: expand the words of a command the way its shell does.
 function shellTargets(src, { areas = false } = {}) {
     const out = []
     const { flat } = flattenHeredocs(src)
     let dir = cwdOf()
-    // folder — the command may write or remove a whole folder there, so a folder above a verification path counts too
-    const add = (word, folder = false, symlink = false) => {
+    // folder — the command may write or remove a whole folder there, so a folder above a verification path counts too;
+    // glob — only what this glob may stand for is written below it (`*/*`: anything, at any depth)
+    const add = (word, folder = false, symlink = false, glob = null) => {
         const p = expandPath(word.replace(/^\$(?:PWD\b|\{PWD\})/, () => dir.replace(/\\/g, "/")))
         if (!p || /[$`]/.test(p) || /^\/dev\//.test(p)) return
-        out.push({ abs: path.resolve(dir, p), from: [dir, p], folder, symlink })
+        out.push({ abs: path.resolve(dir, p), from: [dir, p], folder, symlink, glob })
     }
     // what a word names now, at the time of the call: a folder or a file (false when it does not exist or cannot be told)
     const statOf = (word) => {
@@ -1685,6 +1690,11 @@ function shellTargets(src, { areas = false } = {}) {
                 const lands = intoFolder && !contents && name ? `${base}/${name}` : dest
                 // a source that is a file writes one file; a folder, or one that does not exist yet, may write a whole folder
                 add(lands, recursive && !isFile(s), symlink)
+                // what lands on the destination itself, or in it under a name the guard does not know; section 5 goes by
+                // the source's own name alone, so a copy into the home folder (`cp -r x/* ~/`) is no write of its areas
+                if (areas || !recursive || lands === dest) continue
+                if (prog === "cp" && /[\\/]$/.test(s)) add(dest, true, false, "*/*")
+                else if (/[*?[]/.test(name)) add(dest, true, false, name)
             }
             if (prog === "mv") sources.forEach((s) => add(s, true))
         } else if (prog === "rm" || prog === "rmdir" || prog === "unlink") operands(args).forEach((f) => add(f, true))
@@ -1910,44 +1920,26 @@ function rebasedBranch(dir) {
     return null
 }
 
-// Where the tickets of the project are read: {folder} — a tickets folder outside the repository (Silent mode: under the
-// Workflow folder; a tickets root outside the repository), else {folder: null} and git at the base branch. The same
-// place bin/land (profileTicketsRoot, ticketsFolder) and bin/ticket root take.
-function ticketsPlace(profile, top) {
-    const field = profile?.tickets?.root
-    let r = typeof field === "string" && field.trim() ? field.trim() : ".scratch"
-    if (r === "~" || r.startsWith("~/")) r = path.join(os.homedir(), r.slice(1))
-    const resolved = profile?._resolved || {}
-    if (resolved.mode === "silent") return { folder: path.resolve(typeof resolved.workflow_folder === "string" ? resolved.workflow_folder : top, r) }
-    if (path.isAbsolute(r) && normalizePath(r, { root: top }) === null) return { folder: path.resolve(r) }
-    return { folder: null }
-}
-
-// The base branch the trail is read at: {name, ref} by worktree.base (origin/main → refs/remotes/origin/main), else the
-// branch origin/HEAD points to; null when neither tells (git symbolic-ref failed or ran out of the budget).
-function baseOf(profile, top) {
-    let base = profile?.worktree?.base
-    if (typeof base !== "string" || !base.trim()) {
-        const h = spawnSync(GIT, ["-C", top, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { encoding: "utf8", timeout: section4Left(), windowsHide: true })
-        base = h.status === 0 ? h.stdout.trim() : ""
-    }
-    base = base.trim()
-    if (!base) return null
-    return { name: base, ref: base.includes("/") ? `refs/remotes/${base}` : base }
-}
-
-// The ticket and trail of the tree `top` on `branch`, read once per tree (lib/ticket-trail.cjs readTrail).
+// The ticket and trail of the tree `top` on `branch`, read once per tree (lib/ticket-trail.cjs readTrail) where bin/land
+// reads them (lib/tickets-place.cjs): the tickets folder outside the repository, else git at the base branch.
 const trailOfTree = new Map()
 function trailOf(profile, tree) {
     if (trailOfTree.has(tree.top)) return trailOfTree.get(tree.top)
     const { folder } = ticketsPlace(profile, tree.top)
-    const base = folder ? null : baseOf(profile, tree.top)
+    const base = folder
+        ? null
+        : baseBranch(profile, () => {
+              const h = spawnSync(GIT, ["-C", tree.top, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], { encoding: "utf8", timeout: section4Left(), windowsHide: true })
+              return h.status === 0 ? h.stdout.trim() : ""
+          })
     let t
-    // no base branch to read the trail at: the guard cannot tell, and land (which refuses such a profile) decides
-    if (!folder && !base) t = { ticket: null, trail: null, reason: "the base branch cannot be told", unread: true }
+    // no base branch to read the trail at (a worktree.base without "/", no origin/HEAD, git out of the budget): the guard
+    // cannot tell, and land (which refuses such a profile) decides
+    if (base && !base.remote) t = { ticket: null, trail: null, reason: "the base branch cannot be told", unread: true }
     else {
-        t = readTrail({ repo: tree.top, ref: base?.ref, branch: tree.branch, tickets: profile?.tickets || {}, git: GIT, folder, timeout: section4Left() })
-        t.where = folder ? "the tickets folder" : base.name
+        const ref = base ? `refs/remotes/${base.remote}/${base.branch}` : undefined
+        t = readTrail({ repo: tree.top, ref, branch: tree.branch, tickets: profile?.tickets || {}, git: GIT, folder, timeout: section4Left() })
+        t.where = folder ? "the tickets folder" : base.base
     }
     trailOfTree.set(tree.top, t)
     return t
@@ -2027,6 +2019,23 @@ function checksPaths(profile) {
     return typeof template === "string" && template.includes("<epic>") && template.includes("<NN>") && !(Array.isArray(repos) && repos.length > 1)
 }
 
+// Whether a name the glob `name` stands for, landing in the folder `file`, may be a name on the way to a verification
+// path below that folder: `tmpl/*` in .github may be .github/workflows, `*.md` may not. Both are compared by what stands
+// before their first wildcard and after their last; what is between them counts as anything. A `**` there reaches the
+// source's own name too, so that target of shellTargets answers it.
+function globLands(file, name, list, opts) {
+    const depth = (normalizePath(file, opts) ?? "").split("/").length
+    const ends = (s) => [s.split(/[*?[{]/)[0].toLowerCase(), s.split(/[*?\]}]/).pop().toLowerCase()]
+    const [head, tail] = ends(name)
+    return list.some((glob) => {
+        if (!isVerificationParent(file, [glob], opts)) return false
+        const parts = glob.split("/")
+        if (parts.slice(0, depth + 1).includes("**")) return false
+        const [h, t] = ends(parts[depth])
+        return (h.startsWith(head) || head.startsWith(h)) && (t.endsWith(tail) || tail.endsWith(t))
+    })
+}
+
 function verificationSection() {
     if (bash) marksAndFields()
     if (!subagent) return
@@ -2050,7 +2059,10 @@ function verificationSection() {
         // an absolute root: a relative one would resolve from the working directory (a realpath on macOS)
         const opts = { root: tree.top }
         // the rule of bin/land: a verification path, or any symbolic link; and the folder above one a command may write or remove whole
-        if (!(touchesVerificationPath(t.real, list, { ...opts, symlink: t.symlink === true }) || (t.folder && isVerificationParent(t.real, list, opts)))) continue
+        const hit = t.glob
+            ? globLands(t.real, t.glob, list, opts)
+            : touchesVerificationPath(t.real, list, { ...opts, symlink: t.symlink === true }) || (t.folder && isVerificationParent(t.real, list, opts))
+        if (!hit) continue
         const rel = normalizePath(t.real, opts) + (t.symlink ? " (a symbolic link, which may point anywhere)" : "")
         // a detached HEAD is a review tree (worktree.reviewer): no ticket, and a reviewer adds nothing to a trail
         if (tree.branch === "HEAD")
@@ -2072,7 +2084,7 @@ function verificationSection() {
             )
         const name = `${trail.ticket.epic} ${trail.ticket.nn}`
         if (!trail.trail) deny(`${rel} is a verification path, and the trail of ${name} cannot be read at ${trail.where} (${trail.reason}). ${PATH_STEP}.`, "verification-path")
-        if (!namedByTrail(t.real, trail.trail, opts)) deny(`${rel} is a verification path, and the trail of ${name} does not name it. ${PATH_STEP}.`, "verification-path")
+        if (!namedByTrail(t.glob ? `${t.real}/${t.glob}` : t.real, trail.trail, opts)) deny(`${rel} is a verification path, and the trail of ${name} does not name it. ${PATH_STEP}.`, "verification-path")
     }
 }
 

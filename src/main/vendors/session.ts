@@ -5,6 +5,7 @@
 import type { Attachment } from '../../shared/agent/attachments'
 import type { SlashCommand } from '../../shared/agent/commands'
 import type { AgentEvent } from '../../shared/agent/events'
+import type { SideReply } from '../../shared/agent/side-question'
 import type { Question } from '../../shared/agent/questions'
 import type { ModelOption, SessionSettings } from '../../shared/agent/settings'
 import type { SessionKind } from '../../shared/ipc/sessions'
@@ -197,6 +198,11 @@ export interface SessionHandle {
   models(): Promise<ModelOption[]>
   /** The slash menu's rows: those the running agent lists, else what it last said of them. */
   commands(): Promise<SlashCommand[]>
+  /**
+   * Asks a side question (`/btw`, worfy-polish ticket 181): answered from the conversation, also while a turn runs,
+   * and kept out of it. Never rejects. null: the running agent takes none. Absent: a Vendor without side questions.
+   */
+  askAside?(question: string): Promise<SideReply> | null
   /**
    * What the agent does, as worfy's events. `account` comes once the agent answered its start check:
    * until then the Session is `starting`. `init` comes at the start of every turn and `result` at its

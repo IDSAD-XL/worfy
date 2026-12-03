@@ -1,6 +1,6 @@
 ---
 name: qmd
-description: Search the decisions and lessons of registered projects through the qmd MCP server — ADRs, state files, tickets, project memory, lesson bases; which collections belong to whom is stated by the profiles (`~/.claude/worfy-harness/projects/*/profile.json`, field qmd). Use when you need to find out "why was it decided this way" or "have we already stepped on this" (Phase 0, before planning a ticket), when `grep` found nothing, and as the first search on Haiku. Contains the rules for sub-queries over Russian text.
+description: Use for "why was it decided this way" or "have we already stepped on this", when `grep` found nothing, and as the first search on Haiku. Searches ADRs, lessons, tickets and memory through the qmd MCP server.
 ---
 
 # qmd: searching decisions and lessons

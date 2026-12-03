@@ -395,6 +395,7 @@ describe('palette commands', () => {
       'view:pipeline',
       // The Acceptance view is over every Project (worfy-acceptance ticket 06).
       'view:acceptance',
+      'view:schedules',
       'first-run',
       'health-check',
       'getting-started',

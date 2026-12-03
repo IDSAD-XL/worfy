@@ -174,7 +174,8 @@ export function toolResultText(content: unknown): string {
 // session_state_changed comes only with an env flag worfy does not set; its `idle` arrives while
 // background tasks still run, so worfy does not use it (ADR-0029). hook_started, hook_progress and
 // thinking_tokens are not shown either, but are signs of life of the turn (`alive`, worfy-stuck-agents ticket 03).
-const QUIET_SYSTEM = new Set(['session_state_changed'])
+// control_request_progress tells how a side question goes (`/btw`, worfy-polish ticket 181), which is no part of the turn.
+const QUIET_SYSTEM = new Set(['session_state_changed', 'control_request_progress'])
 
 /** The run a hook message names, as the `hook` of an `alive` event. */
 const sdkHookRun = z.object({ hook_id: str })

@@ -1,5 +1,5 @@
 // The model of the View button layout (worfy-layout ticket 02; Seam 1 of the spec's test decisions): which
-// of the six View buttons sits in which zone, and in what order. The repair rule is the one a file
+// of the seven View buttons sits in which zone, and in what order. The repair rule is the one a file
 // written by another build of worfy meets on read.
 import { describe, expect, it } from 'vitest'
 import {
@@ -16,7 +16,7 @@ import { accessOf } from '../../src/shared/ipc/channels'
 import { routeOf } from '../../src/renderer/ipc'
 import { DEFAULT_APP_SETTINGS, viewButtonsOf } from '../../src/shared/settings/app-settings'
 
-const DEFAULT = { header: ['canvas', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history'] }
+const DEFAULT = { header: ['canvas', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] }
 
 /** Every id once, in zone order: the invariant each layout keeps (Q6 — a View button cannot be hidden). */
 function ids(layout: ViewButtons): string[] {
@@ -24,8 +24,8 @@ function ids(layout: ViewButtons): string[] {
 }
 
 describe('the View button model', () => {
-  it('has six ids, three zones and the default of Q1 and Q12', () => {
-    expect([...VIEW_BUTTON_IDS].toSorted()).toEqual(['acceptance', 'canvas', 'history', 'pipeline', 'pull-requests', 'session'])
+  it('has seven ids, three zones and the default of Q1 and Q12', () => {
+    expect([...VIEW_BUTTON_IDS].toSorted()).toEqual(['acceptance', 'canvas', 'history', 'pipeline', 'pull-requests', 'schedules', 'session'])
     expect(VIEW_ZONES).toEqual(['header', 'rail', 'footer'])
     expect(DEFAULT_VIEW_BUTTONS).toEqual(DEFAULT)
     expect(isDefault(DEFAULT_VIEW_BUTTONS)).toBe(true)
@@ -34,7 +34,7 @@ describe('the View button model', () => {
 
 describe('repairViewButtons', () => {
   it('keeps a whole layout as it is, in a copy', () => {
-    const raw = { header: ['history', 'canvas'], rail: [], footer: ['session', 'pipeline', 'acceptance', 'pull-requests'] }
+    const raw = { header: ['history', 'canvas'], rail: [], footer: ['session', 'pipeline', 'acceptance', 'pull-requests', 'schedules'] }
     const repaired = repairViewButtons(raw)
     expect(repaired).toEqual(raw)
     expect(repaired.header).not.toBe(raw.header)
@@ -48,7 +48,7 @@ describe('repairViewButtons', () => {
     expect(repairViewButtons({ header: ['canvas', 'session', 'canvas'], rail: ['history', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'session'] })).toEqual({
       header: ['canvas', 'session'],
       rail: ['history', 'pull-requests', 'acceptance'],
-      footer: ['pipeline'],
+      footer: ['pipeline', 'schedules'],
     })
   })
 
@@ -56,9 +56,18 @@ describe('repairViewButtons', () => {
     expect(repairViewButtons({ header: ['session'], rail: ['history'], footer: ['acceptance'] })).toEqual({
       header: ['session', 'canvas'],
       rail: ['history', 'pull-requests'],
-      footer: ['acceptance', 'pipeline'],
+      footer: ['acceptance', 'pipeline', 'schedules'],
     })
     expect(repairViewButtons({ header: [], rail: [], footer: [] })).toEqual(DEFAULT)
+  })
+
+  it('a layout written before the Schedules view (worfy-schedules ticket 07) keeps its order and gets Schedules in the footer, after what stands there', () => {
+    expect(repairViewButtons({ header: ['canvas', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history'] })).toEqual(DEFAULT)
+    const moved = { header: ['history', 'canvas'], rail: ['session', 'pipeline'], footer: ['acceptance', 'pull-requests'] }
+    expect(repairViewButtons(moved)).toEqual({ ...moved, footer: ['acceptance', 'pull-requests', 'schedules'] })
+    // Moved by the person, it stays where they put it.
+    const placed = { ...moved, header: ['schedules', 'history', 'canvas'] }
+    expect(repairViewButtons(placed)).toEqual(placed)
   })
 
   it.each([
@@ -78,7 +87,7 @@ describe('repairViewButtons', () => {
 })
 
 describe('moveWithin', () => {
-  const layout: ViewButtons = { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline'] }
+  const layout: ViewButtons = { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'schedules'] }
 
   it('moves a button to a new place in its zone and leaves the layout it was given as it was', () => {
     expect(moveWithin(layout, 'header', 0, 2)).toEqual({ ...layout, header: ['session', 'history', 'canvas'] })
@@ -99,16 +108,16 @@ describe('moveWithin', () => {
 describe('moveToZone', () => {
   it('without an index, puts the button at the end of the zone', () => {
     const moved = moveToZone(DEFAULT_VIEW_BUTTONS, 'canvas', 'footer')
-    expect(moved).toEqual({ header: ['session'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'canvas'] })
+    expect(moved).toEqual({ header: ['session'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules', 'canvas'] })
     expect(ids(moved)).toEqual([...VIEW_BUTTON_IDS].toSorted())
     expect(DEFAULT_VIEW_BUTTONS.header).toEqual(['canvas', 'session'])
   })
 
   it('with an index, puts it at that place; an index past either end is that end', () => {
-    expect(moveToZone(DEFAULT_VIEW_BUTTONS, 'history', 'header', 0)).toEqual({ ...DEFAULT, header: ['history', 'canvas', 'session'], footer: ['pipeline'] })
-    expect(moveToZone(DEFAULT_VIEW_BUTTONS, 'history', 'rail', 1)).toEqual({ ...DEFAULT, rail: ['pull-requests', 'history', 'acceptance'], footer: ['pipeline'] })
-    expect(moveToZone(DEFAULT_VIEW_BUTTONS, 'history', 'rail', 99)).toEqual({ ...DEFAULT, rail: ['pull-requests', 'acceptance', 'history'], footer: ['pipeline'] })
-    expect(moveToZone(DEFAULT_VIEW_BUTTONS, 'history', 'rail', -1)).toEqual({ ...DEFAULT, rail: ['history', 'pull-requests', 'acceptance'], footer: ['pipeline'] })
+    expect(moveToZone(DEFAULT_VIEW_BUTTONS, 'history', 'header', 0)).toEqual({ ...DEFAULT, header: ['history', 'canvas', 'session'], footer: ['pipeline', 'schedules'] })
+    expect(moveToZone(DEFAULT_VIEW_BUTTONS, 'history', 'rail', 1)).toEqual({ ...DEFAULT, rail: ['pull-requests', 'history', 'acceptance'], footer: ['pipeline', 'schedules'] })
+    expect(moveToZone(DEFAULT_VIEW_BUTTONS, 'history', 'rail', 99)).toEqual({ ...DEFAULT, rail: ['pull-requests', 'acceptance', 'history'], footer: ['pipeline', 'schedules'] })
+    expect(moveToZone(DEFAULT_VIEW_BUTTONS, 'history', 'rail', -1)).toEqual({ ...DEFAULT, rail: ['history', 'pull-requests', 'acceptance'], footer: ['pipeline', 'schedules'] })
   })
 
   it('into its own zone, the index is a place among the others', () => {
@@ -118,13 +127,13 @@ describe('moveToZone', () => {
 
   it('may empty a zone', () => {
     const moved = moveToZone(moveToZone(DEFAULT_VIEW_BUTTONS, 'pipeline', 'header'), 'history', 'header')
-    expect(moved).toEqual({ header: ['canvas', 'session', 'pipeline', 'history'], rail: ['pull-requests', 'acceptance'], footer: [] })
+    expect(moved).toEqual({ header: ['canvas', 'session', 'pipeline', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['schedules'] })
   })
 })
 
 describe('isDefault', () => {
   it('is true only for the default zones in the default order', () => {
-    expect(isDefault({ header: ['canvas', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history'] })).toBe(true)
+    expect(isDefault({ header: ['canvas', 'session'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] })).toBe(true)
     expect(isDefault(moveWithin(DEFAULT_VIEW_BUTTONS, 'header', 0, 1))).toBe(false)
     expect(isDefault(moveToZone(DEFAULT_VIEW_BUTTONS, 'canvas', 'footer'))).toBe(false)
     expect(isDefault(moveToZone(moveToZone(DEFAULT_VIEW_BUTTONS, 'canvas', 'footer'), 'canvas', 'header', 0))).toBe(true)
@@ -135,7 +144,7 @@ describe('viewButtonsOf', () => {
   it('is the default layout while the settings hold none, and the stored one once they do', () => {
     expect(DEFAULT_APP_SETTINGS).not.toHaveProperty('viewButtons')
     expect(viewButtonsOf(DEFAULT_APP_SETTINGS)).toEqual(DEFAULT)
-    const stored: ViewButtons = { header: ['session'], rail: ['canvas', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history'] }
+    const stored: ViewButtons = { header: ['session'], rail: ['canvas', 'pull-requests', 'acceptance'], footer: ['pipeline', 'history', 'schedules'] }
     expect(viewButtonsOf({ viewButtons: stored })).toEqual(stored)
   })
 

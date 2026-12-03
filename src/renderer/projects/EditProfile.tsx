@@ -26,6 +26,7 @@
 // backdrop closes it.
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import '../canvas/actions/actions.css'
+import { AGENT_EFFORTS, AGENT_MODELS, AGENT_ROLES } from '../../shared/agent/plan-preset'
 import { failureReason } from '../../shared/ipc/channels'
 import {
   PROFILE_CHANGED,
@@ -89,6 +90,8 @@ type Load = { kind: 'loading' } | { kind: 'failed'; reason: string } | { kind: '
 export const CHECK_DELAY_MS = 350
 /** Under `mode` and the Workflow folder: why the form does not edit them. */
 const FIXED_NOTE = 'Changed by moving the workflow files'
+/** Under the agent roles: Eco mode, the other writer of the same fields (src/main/ipc/eco-mode.ts). */
+const AGENTS_NOTE = 'Eco mode writes these fields too: turning it on sets sonnet and medium for every role, turning it off clears them all.'
 /** Under the verification paths: what they are, and that the form never writes them. */
 export const VERIFICATION_NOTE = "The files that judge work: the Harness's defaults, then the profile's verification.paths. Only the owner changes them, in profile.json."
 
@@ -410,6 +413,16 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
               {thisMachine ? <McpProfileStatus path={project.path} names={values['mcp.allowed']} /> : null}
             </div>
             {listField('skills.allowed', 'Skills allowed', 'Empty and never set: all of them')}
+          </>,
+        )}
+        {section(
+          'Agent roles',
+          <>
+            {AGENT_ROLES.flatMap((role) => {
+              const label = `${role.charAt(0).toUpperCase()}${role.slice(1)}`
+              return [choice(`agents.${role}.model`, `${label} model`, AGENT_MODELS, 'default'), choice(`agents.${role}.effort`, `${label} effort`, AGENT_EFFORTS, 'default')]
+            })}
+            <span style={{ ...fieldStyles.hint, gridColumn: '1 / -1' }}>{AGENTS_NOTE}</span>
           </>,
         )}
         {section(

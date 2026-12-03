@@ -33,7 +33,8 @@
 //     (`git show <head>:<path>` into a temporary file), never from the checkout's working tree; with tickets_root null
 //     (Silent mode, a tickets root outside the repository) from the folder `ticket root` prints. No story, two
 //     stories or a red story-check — the PR waits red, the reason naming the path or the first problem; the profile
-//     or story-check unable to answer — it waits. A PR without a ticket is not checked;
+//     or story-check unable to answer — it waits. A PR without a ticket is not checked, and a PR with no story that
+//     only adds or changes plain files in the folders of the profile's code_stories.exempt_paths needs none (storyExempt);
 //   - its verification paths are in the trail of its ticket. The paths the PR changes from its fork point (as for
 //     docs_only) that touch a verification path — one of the defaults of lib/verification-paths.cjs and the profile's
 //     verification.paths (bin/profile --json), never a list of the state file; a submodule at a folder above one
@@ -295,6 +296,9 @@ const { codeLines: codeFence } = require("../lib/code-fence.cjs")
 // way the guard hook reads it.
 const { verificationPaths, isVerificationPath, isVerificationParent, touchesVerificationPath } = require("../lib/verification-paths.cjs")
 const { ticketOfBranch, ticketPattern, trailPaths, namedByTrail, readTrail } = require("../lib/ticket-trail.cjs")
+// Where the tickets are and the base branch, by the profile (the state-file block of skill epic-wave makes the same choice
+// of the tickets root).
+const { ticketsPlace, baseBranch } = require("../lib/tickets-place.cjs")
 
 const SHA = /^[0-9a-f]{40}$/
 const MERGEABLE_RETRIES = 6
@@ -1000,7 +1004,36 @@ function storiesOn(st) {
 // the folder `ticket root` prints. Either way story-check runs with --repo <checkout> --head <head>: line numbers are
 // those of the head. A PR without a ticket is not checked. A story the repository's tickets hold, found green at a head,
 // is not checked again at that head (the second call of ready(), under the main-branch lock): the commit cannot change.
+// The same set holds a head that needs none (storyExempt).
 const storyGreenAt = new Set()
+// The folders of the profile's code_stories.exempt_paths: "<folder>/" from the root of the repository, compared as
+// written. Absent, or anything but a list of such folders — none, and a story is required.
+function exemptFolders(st) {
+    const v = field(profileOf(st), "code_stories", "exempt_paths")
+    if (v === undefined || v === null) return []
+    if (Array.isArray(v) && v.every((x) => typeof x === "string" && /[^/]\/$/.test(x))) return v
+    log(`code_stories.exempt_paths is ${JSON.stringify(v)}, not a list of folders ("<folder>/"): no path is exempt`)
+    return []
+}
+// Whether the PR needs no story: it adds or changes plain files in the exempt folders and does nothing else from its fork
+// point. A moved file is one deleted and one added (--no-renames). A deleted file, a symbolic link or a submodule before
+// or after the change, a path with "\" or a "." or ".." segment, no change at all, a profile or a diff that cannot be read —
+// the story is required.
+function storyExempt(st, pr, head) {
+    try {
+        const folders = exemptFolders(st)
+        const base = git(["merge-base", head, `refs/remotes/${st.remote || "origin"}/${st.branch}`], st.repo)
+        const entries = changedEntries(st, base, head)
+        const inside = (p) => !/\\|(^|\/)\.{1,2}(\/|$)/.test(p) && folders.some((f) => p.startsWith(f))
+        if (!entries.length || !entries.every((e) => e.plain && inside(e.path))) return false
+        log(`#${pr.number}: no Code story needed: the PR changes only ${listed(folders)}`)
+        return true
+    } catch (e) {
+        if (!(e instanceof Wait)) throw e
+        log(`#${pr.number}: exempt from the Code story? ${e.message} — the story is required`)
+        return false
+    }
+}
 // The tickets folder outside the repository (tickets_root null): the one `ticket root` prints.
 function ticketsFolder(st) {
     const r = run(program(process.env.LAND_TICKET, [process.execPath, [path.join(__dirname, "ticket")]]), ["root"], st.repo)
@@ -1032,6 +1065,10 @@ function storyGreen(st, pr, head) {
                 names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && own(e.name)).map((e) => e.name)
             } catch {}
             found = names.map((n) => path.join(dir, n))
+        }
+        if (!found.length && storyExempt(st, pr, head)) {
+            storyGreenAt.add(`${pr.number} ${head}`)
+            return
         }
         if (!found.length)
             throw new Wait(
@@ -1088,17 +1125,19 @@ const field = (o, ...keys) => keys.reduce((v, k) => (v && typeof v === "object" 
 function changedPaths(st, base, head) {
     return git(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z", base, head], st.repo).split("\0").filter(Boolean)
 }
-// The same paths with whether the change is a symbolic link (mode 120000 before or after it) or a submodule (160000):
-// `git diff --raw -z` gives
-// ":<old mode> <new mode> <old blob> <new blob> <status>" and the path, each ended by a NUL.
+// The same paths with whether the change is a symbolic link (mode 120000 before or after it) or a submodule (160000), and
+// whether it is plain: a regular file added or changed, not deleted (storyExempt). `git diff --raw -z` gives
+// ":<old mode> <new mode> <old blob> <new blob> <status>" and the path, each ended by a NUL. --ignore-submodules=none: a
+// submodule with ignore = all in .gitmodules would be left out otherwise.
 function changedEntries(st, base, head) {
-    const parts = git(["-c", "core.quotePath=false", "diff", "--raw", "--no-renames", "-z", base, head], st.repo).split("\0")
+    const parts = git(["-c", "core.quotePath=false", "diff", "--raw", "--no-renames", "--ignore-submodules=none", "-z", base, head], st.repo).split("\0")
     const out = []
     for (let i = 0; i + 1 < parts.length; i += 2) {
         const modes = /^:(\d{6}) (\d{6}) /.exec(parts[i])
         if (!modes || !parts[i + 1]) continue
         const was = (mode) => modes[1] === mode || modes[2] === mode
-        out.push({ path: parts[i + 1], symlink: was("120000"), gitlink: was("160000") })
+        const plain = /^(100644|100755|000000)$/.test(modes[1]) && /^100(644|755)$/.test(modes[2])
+        out.push({ path: parts[i + 1], symlink: was("120000"), gitlink: was("160000"), plain })
     }
     return out
 }
@@ -2139,17 +2178,6 @@ function ciCheckAgrees(file, st) {
 // The output line of a state file's CI check the profile does not name (ciCheckAgrees), or null.
 let ciCheckNote = null
 
-// The tickets root of a profile inside the repository, relative to it, or null: Silent mode, a root outside the repository
-// or none (the state-file block of skill epic-wave makes the same choice).
-function profileTicketsRoot(profile, repo) {
-    if (field(profile, "_resolved", "mode") === "silent") return null
-    const root = field(profile, "tickets", "root")
-    if (typeof root !== "string" || root.trim() === "") return ".scratch"
-    const abs = root.startsWith("~/") ? path.join(os.homedir(), root.slice(2)) : root
-    const rel = (path.isAbsolute(abs) ? path.relative(repo, abs) : abs).split(path.sep).join("/").replace(/\/+$/, "")
-    return rel === "" || rel === "." || rel.startsWith("..") || path.isAbsolute(rel) ? null : rel
-}
-
 // The setup of the modes that answer for one PR with no state file (land --check, land --verification): the profile of
 // <dir>, the checkout, the base branch fetched (with fetch false only read where the last fetch left it), the PR as gh
 // shows it. Returns {st, profile, checks, view} or {code, line, noProfile?}: the exit code and the line (`unverified: …`,
@@ -2170,15 +2198,13 @@ function oneSetup(dir, n, ci, fetch = true) {
     const check = field(profile, "workflow", "ci_check")
     if (ci && (typeof check !== "string" || check.trim() === "")) return { code: 2, line: "unverified: the profile names no workflow.ci_check, the CI check a merge waits for" }
     // the base branch: worktree.base (origin/main), else the branch origin/HEAD points to
-    let base = field(profile, "worktree", "base")
-    if (typeof base !== "string" || base.trim() === "") {
+    const { base, remote, branch } = baseBranch(profile, () => {
         const h = run([GIT, []], ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], repo)
-        base = h.code === 0 ? h.out.trim() : ""
-    }
-    const cut = base.indexOf("/")
-    if (cut < 1 || cut === base.length - 1) return { code: 2, line: `unverified: the base branch cannot be told: worktree.base is ${JSON.stringify(base || null)}` }
+        return h.code === 0 ? h.out.trim() : ""
+    })
+    if (!remote) return { code: 2, line: `unverified: the base branch cannot be told: worktree.base is ${JSON.stringify(base || null)}` }
     const checks = (field(profile, "_resolved", "pipeline") || []).filter((s) => s && s.kind === "check" && typeof s.name === "string").map((s) => s.name)
-    const st = { repo, remote: base.slice(0, cut), branch: base.slice(cut + 1), ci: "pr", ci_check: check, ci_workflow: null, docs_only: null, red_elsewhere: null, tickets_root: profileTicketsRoot(profile, repo) }
+    const st = { repo, remote, branch, ci: "pr", ci_check: check, ci_workflow: null, docs_only: null, red_elsewhere: null, tickets_root: ticketsPlace(profile, repo).inside }
     if (fetch) {
         const fetched = run([GIT, []], ["fetch", "-q", st.remote, `+refs/heads/${st.branch}:refs/remotes/${st.remote}/${st.branch}`], repo)
         if (fetched.code !== 0) return { code: 2, line: `unverified: git fetch ${st.remote} ${st.branch} (exit ${fetched.code}): ${firstLine(fetched.err)}` }

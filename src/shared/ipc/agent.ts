@@ -25,6 +25,9 @@
 // worfy-flight-recorder ticket 22: an Autopilot command typed in a chat starts Autopilot instead of
 // reaching the agent, and `agent.send` answers what became of it.
 //
+// worfy-polish ticket 181: `agent.sideQuestion` asks a side question (`/btw`), and `agent.sideAnswer` brings its answer:
+// not the call itself, since a call over the link waits 30 s at most (src/main/link/connection.ts).
+//
 // worfy-mcp-live ticket 02: `agent.mcp` reads the MCP servers of the Session, the `mcp` event brings
 // their changes, and `agent.mcpAction` does what a server's row offers (Reconnect).
 //
@@ -39,6 +42,7 @@ import { agentEventEnvelope, openRequestEvent, permissionOptionIdSchema, queueSn
 import { mcpServerActionSchema, mcpServerRowSchema } from '../agent/mcp-status'
 import { questionPickSchema } from '../agent/questions'
 import { modelOptionSchema, sessionSettingsSchema, settingsChangeSchema } from '../agent/settings'
+import { MAX_SIDE_QUESTION } from '../agent/side-question'
 import { capabilitiesSchema } from '../vendors/capabilities'
 import { absolutePathSchema } from '../paths'
 import { eventChannel, invokeChannel } from './channels'
@@ -79,6 +83,26 @@ export const agentSend = invokeChannel(
   z.object({ autopilot: chatCommandAnswerSchema }).optional(),
   'project',
   'write',
+)
+
+/**
+ * Asks a side question of the Session: answered from its conversation and kept out of it. `id` is the caller's, and
+ * comes back with the answer. `refused`: nothing was asked, and why; null: the answer comes as agent.sideAnswer.
+ */
+export const agentSideQuestion = invokeChannel(
+  'agent.sideQuestion',
+  z.object({ sessionId, id: z.string().min(1).max(100), question: z.string().max(MAX_SIDE_QUESTION) }),
+  z.object({ refused: z.string().nullable() }),
+  'project',
+  'write',
+)
+
+/** What came of a side question: the answer, or why there is none. Every window gets it; only the one that asked knows its `id`. */
+export const agentSideAnswer = eventChannel(
+  'agent.sideAnswer',
+  z.object({ sessionId, id: z.string(), answer: z.string().nullable(), error: z.string().nullable() }),
+  'project',
+  'read',
 )
 
 /** What main makes of each thing attached, in the order given: an attachment, or why it was refused. */
@@ -226,6 +250,8 @@ declare module './channels' {
   interface IpcContract {
     'agent.start': typeof agentStart
     'agent.send': typeof agentSend
+    'agent.sideQuestion': typeof agentSideQuestion
+    'agent.sideAnswer': typeof agentSideAnswer
     'agent.attach': typeof agentAttach
     'agent.attachPick': typeof agentAttachPick
     'agent.commands': typeof agentCommands

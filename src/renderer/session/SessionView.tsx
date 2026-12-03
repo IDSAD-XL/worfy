@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
+import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
@@ -16,7 +17,7 @@ import { codexDefaultEffort, headerEffort, headerModel, useCodexModels } from '.
 import { promptHistory } from './history'
 import { ExternalSessionPanel } from './ExternalSessionPanel'
 import { dropRefusal, useChatDrop } from './chat-drop'
-import { draftKey } from './drafts'
+import { draftKey, readDraft } from './drafts'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { useOpenedSession } from './navigation'
 import { useWaitingRequests } from './open-requests'
@@ -25,7 +26,10 @@ import { chatQueue } from './product-session'
 import { useQuoteComments } from './QuoteComments'
 import { SentQuotesContext } from './sent-quotes'
 import { quoteKey } from './quote-store'
+import { transcriptRecords, useFork, withRecords } from './fork'
 import { SessionPicker } from './SessionPicker'
+import { askAside, sideQuestionKey } from './side-questions'
+import { SideQuestions } from './SideQuestions'
 import { SessionStateChip } from './SessionStateChip'
 import { useSessionNodeView } from './node-sessions'
 import { railBlocks, type RailBlock, type RailBlockProps } from './rail/index'
@@ -195,7 +199,9 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
   const transcriptId = (orchestrator !== undefined ? (savedNode ? readOrchestratorData(savedNode.data).sessionId : null) : nodeSession?.sdkSessionId) ?? undefined
   // The transcript opens on its last window; «Load earlier» puts older windows in front (ticket 21).
   const past = useSessionTranscript(root, transcriptId)
-  const events = useMemo(() => joinPastAndLive(past.events, live), [past.events, live])
+  // The file names the record of each message, for «Fork from here» (fork.ts): its live events get it from there.
+  const records = useMemo(() => transcriptRecords(past.events), [past.events])
+  const events = useMemo(() => withRecords(joinPastAndLive(past.events, live), records), [past.events, live, records])
   // A window of only the turns since Resume adds no row (the live events show them): read on. The
   // control reads as loading until the last window, so the transcript keeps its row in place.
   const [readingPast, setReadingPast] = useState(false)
@@ -271,6 +277,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
   // Comments on quotes of the agent's messages (worfy-polish ticket 102): kept per SDK session, as its
   // messages are; none on a read-only screen, which has no input field to send them.
   const readOnly = useReadOnly()
+  const fork = useFork(projectId, transcriptId)
   // The user's prompts shown: a sent round's comments wait for theirs (QuoteComments.tsx).
   const prompts = useMemo(() => events.flatMap((event) => (event.type === 'notice' && event.kind === 'user' ? [{ text: event.text, at: event.at ?? null }] : [])), [events])
   const quotes = useQuoteComments({
@@ -288,6 +295,12 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
   // quotes, and go back to the tray when the message leaves the queue unsent.
   const send = async (outgoing: OutgoingMessage): Promise<string | null> => {
     if (sessionId === null) return 'The Session is not running'
+    // A side question (`/btw`, worfy-polish ticket 181) is no message: the comments of the round wait for the next one.
+    const aside = sideQuestionIn(outgoing.text)
+    if (aside !== null) {
+      const fieldEmpty = () => readDraft(draftKey('chat', projectId, nodeId)) === ''
+      return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length, fieldEmpty)
+    }
     // Without comments the message goes at once, with no wait for main (a command too).
     const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
     if ('error' in composed) return composed.error
@@ -347,6 +360,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
         narration={product ? (log.narration ?? null) : null}
         jump={quotes.jump}
         onJump={quotes.onJump}
+        onFork={readOnly === null && !product && (vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR ? fork : undefined}
       />
       </SentQuotesContext.Provider>
       {quotes.overlay}
@@ -356,7 +370,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
           The Session waits for an answer this window cannot show. Interrupt refuses the request.
         </p>
       ) : null}
-      <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} busy={busy} history={history} recipient={heading} product={product} above={quotes.tray} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
+      <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} sessionId={sessionId} conversation={claudeSessionId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
     </section>
   )
 

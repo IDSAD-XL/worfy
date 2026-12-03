@@ -63,6 +63,7 @@ import type {
 } from '../../agent/session/types'
 import type { SlashCommand } from '../../../shared/agent/commands'
 import type { McpServerRow } from '../../../shared/agent/mcp-status'
+import type { SideReply } from '../../../shared/agent/side-question'
 import type { AgentEvent, PermissionOption } from '../../../shared/agent/events'
 import { ASK_USER_QUESTION, parseQuestions } from '../../../shared/agent/questions'
 import { isSelectableModel, PERMISSION_MODES, type EffortChoice, type ModelOption, type PermissionModeChoice, type SessionSettings } from '../../../shared/agent/settings'
@@ -75,6 +76,7 @@ import type { McpAddresses } from './mcp-addresses'
 import { McpInventory, notAllowedRows, notStartedRows } from './mcp-inventory'
 import { claudeSettings } from './options'
 import { inventoryStarterFromEnv, queryFactoryFromEnv } from './query'
+import { askSideQuestion } from './side-question'
 
 /** What the model reads when the user pressed "Deny". */
 export const DENIED_MESSAGE = 'The user denied this tool call in worfy.'
@@ -505,6 +507,10 @@ class ClaudeSession implements SessionHandle, ClaudeLiveSession, ClaudeMcpLive {
 
   commands(): Promise<SlashCommand[]> {
     return this.catalog.list(this.queryValue)
+  }
+
+  askAside(question: string): Promise<SideReply> | null {
+    return this.queryValue === null ? null : askSideQuestion(this.queryValue, question)
   }
 
   /**

@@ -21,7 +21,10 @@ test-ам» (`schedule-approval-roots.test.ts`); решение владельц
   Рабочая копия Project-а и `.scratch` — не корни; папка данных worfy вне `schedule-tmp/<run>` — по-прежнему hard deny.
 - Открытие контекста политики для scheduled run-а (по образцу `openRunApproval`): окружение git, реальные пути корней
   на старте.
-- `git push` и `gh pr create` — park, как раньше (Q1 spec-а); правила allow для push нет.
+- `git push` и `gh pr create` — park, как раньше (Q1 spec-а); правила allow для push нет. Владелец 2026-12-03 выбрал
+  вариант (г) ADR-0118 («Как держится Q1 spec-а»): push, о котором Vendor не спросил, держит hook worfy (Ticket 06).
+  Здесь — функция, которую hook зовёт первой: `judge` на корнях run-а; hard deny — отказ без вопроса, остальное — вопрос
+  человеку в любом положении Auto-approval.
 - Режим Auto-approval Project-а (Off, Shadow, On) действует как у Run-а.
 - Функция, которую берёт run (Ticket 06); сам run не строится.
 
