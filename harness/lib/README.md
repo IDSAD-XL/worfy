@@ -14,7 +14,8 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   ignored on Windows and macOS); `bin/profile` prints the whole list; the guard hook and `bin/land` are to read it here, never from a copy.
 - `ticket-trail.cjs` — the trail of a ticket: the ticket of a branch by `tickets.branch`, its file by `tickets.path` and
   the paths in backticks of its section `tickets.trail_section`, read at a ref of the base branch (`git show`), never from
-  the working tree; `bin/land` checks a PR's verification paths with it, and the guard hook is to read the trail the same way.
+  the working tree; `bin/land` checks a PR's verification paths with it, and the guard hook is to read the trail the same way. It also
+  names the commit of the base branch that put an entry into a trail, by which `bin/land` finds the PR of the entry.
 - `tickets-place.cjs` — by the profile, where the tickets are (`tickets.root` inside the repository, or the folder outside
   git: Silent mode, a root outside it) and the base branch (`worktree.base`, else origin/HEAD) the trail is read at:
   `bin/land` and the guard hook take both from here.

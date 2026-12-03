@@ -367,8 +367,8 @@ in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-an
   and the Edit profile form shows it read only ([Projects](projects.md)). The trail of the Ticket on the tip of the base
   branch decides, never the branch itself: a PR cannot give itself the right. The guard refuses a Subagent's edit
   outside the trail with the next step ("write the need into your report; the Orchestrator adds the path to the
-  trail"); `land` holds a PR with such a path, and a PR that adds a verification path to a trail waits for the owner's
-  click ([Gate](gate-and-github.md)). The same check refuses a Subagent's `ticket mark` and any agent Session's
+  trail"); `land` holds a PR with such a path, and a PR that adds a verification path to a trail, or changes
+  one by a trail entry that came without the owner's mark, waits for the owner's click ([Gate](gate-and-github.md)). The same check refuses a Subagent's `ticket mark` and any agent Session's
   `profile-set` of the fields the merge condition depends on.
 - **Protected areas.** The guard refuses a write or a removal in the areas of the hard deny of the approval policy
   ([Auto-approval](auto-approval.md)): `~/.claude`, `~/.codex`, the secrets and shell rc files of the home folder,

@@ -23,8 +23,8 @@
 //                                          that runs out counts as git not answering)
 //   trailAdded({repo, ref, file, heading, entries, git})
 //                                          which commit of ref put each entry into the trail of the ticket file (bin/land:
-//                                          an entry older than its verification path): {added, reason, unread?} — added
-//                                          {<entry>: {sha, at}}, at the committer date; unread — the history cannot be read
+//                                          an entry older than its verification path): {added, reason} — added
+//                                          {<entry>: <sha>}; reason — null, or why the history cannot be read
 //
 // A trail entry is a span in single backticks, on a list item line of the section (as the worfy app reads the trail: a
 // plain paragraph, such as a "Read only: …" line written without a list marker, and a continuation line of an item allow
@@ -200,30 +200,33 @@ function readTrail({ repo, ref, branch, tickets, git = "git", folder = null, tim
 // One line of `git log --raw`: the blobs of the file before and after the commit (zeros: the file was not there).
 const RAW = /^:\d{6} \d{6} ([0-9a-f]{40,64}) ([0-9a-f]{40,64}) [A-Z]\d*\t/
 const NO_BLOB = /^0+$/
+// shortcut: the commits of a PR merged by hand with --rebase are read one by one, so a PR that takes an entry out and puts
+// it back counts as its source though land saw no new entry in it; redo by comparing the trail at the base and at the head
+// of that PR once something other than land's squash merges PRs.
 
 /**
  * The commit that put each of `entries` into the trail of the ticket file `file` (a path of the repository) for the last
  * time: the newest commit of the first-parent history of `ref` whose trail holds the entry while the trail before it does
  * not. So a line moved or reformatted keeps its commit, an entry taken out and put back has the later one, and a renamed
  * file puts in every entry anew — as bin/land reads a PR that adds entries (the trail at the fork point of the same path).
- * A squash, a rebase and a merge commit are read alike: the diff with the first parent. Asked in one `git log` and one
+ * A squash and a merge commit are read alike: the diff with the first parent. Asked in one `git log` and one
  * `git cat-file` per version of the file until every entry is found.
  */
 function trailAdded({ repo, ref, file, heading, entries, git = "git" }) {
     const call = (...args) => spawnSync(git, args, { cwd: repo, encoding: "utf8", windowsHide: true, maxBuffer: 64 << 20 })
-    const unread = (reason) => ({ added: {}, reason, unread: true })
+    const unread = (reason) => ({ added: {}, reason })
     const said = (r) => ((r.error && r.error.message) || r.stderr || `exit ${r.status}`).trim().split("\n")[0]
     // the settings of the user's git that would change the listing are switched off
     const own = ["-c", "log.showSignature=false", "-c", "log.follow=false", "-c", "log.showRoot=true"]
-    const log = call("--literal-pathspecs", ...own, "log", "--first-parent", "--diff-merges=first-parent", "--raw", "--no-abbrev", "--format=commit %H %cI %P", ref, "--", file)
+    const log = call("--literal-pathspecs", ...own, "log", "--first-parent", "--diff-merges=first-parent", "--raw", "--no-abbrev", "--format=commit %H %P", ref, "--", file)
     if (log.error || log.status !== 0) return unread(`git log of ${file} on ${ref} could not be read: ${said(log)}`)
     const commits = []
     for (const line of log.stdout.split("\n").map((l) => l.replace(/\r$/, ""))) {
         if (line === "") continue
-        const head = /^commit ([0-9a-f]{40,64}) (\S+) ?(.*)$/.exec(line)
+        const head = /^commit ([0-9a-f]{40,64}) ?(.*)$/.exec(line)
         const raw = RAW.exec(line)
         const last = commits[commits.length - 1]
-        if (head) commits.push({ sha: head[1], at: head[2], root: head[3] === "", change: null })
+        if (head) commits.push({ sha: head[1], root: head[2] === "", change: null })
         else if (raw && last && !last.change) last.change = { before: raw[1], after: raw[2] }
         else return unread(`git log of ${file} on ${ref} printed ${JSON.stringify(line)}`)
     }
@@ -252,7 +255,7 @@ function trailAdded({ repo, ref, file, heading, entries, git = "git" }) {
             const shallow = call("rev-parse", "--is-shallow-repository")
             if (shallow.error || shallow.status !== 0 || shallow.stdout.trim() !== "false") return unread(`the history of ${file} ends at ${c.sha.slice(0, 8)}: the clone is shallow`)
         }
-        for (const e of here) added[e] = { sha: c.sha, at: c.at }
+        for (const e of here) added[e] = c.sha
         left = left.filter((e) => !here.includes(e))
     }
     return left.length ? unread(`no commit of ${ref} adds ${left[0]} to the trail of ${file}`) : { added, reason: null }

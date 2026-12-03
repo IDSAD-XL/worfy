@@ -57,12 +57,10 @@
 //     `gh api …/statuses` with that context (hooks/guard.mjs, rule status-marks). Which added trail entries count is fail-closed: a plain
 //     path counts when it is a verification path or a folder above one; a folder, a glob or a brace always counts. With tickets_root
 //     null the trail is read from the folder `ticket root` prints. An entry of the trail allows a verification path only when
-//     the path was on the profile's verification.paths on the day the entry came to the base branch (the git history of
-//     profile.json in the Harness home), or the PR that brought the entry had the owner's mark: otherwise the PR waits with
+//     the PR that brought the entry to the base branch had the owner's mark: otherwise the PR waits with
 //     `verification path <paths>: trail entry of <epic> <NN> predates its verification path — the owner's mark` until
-//     `owner` is success on its own head (predating). Tickets outside the repository and a project of several
-//     repositories are not asked. A project with no profile has the defaults and no
-//     tickets: a PR that changes one waits for the owner. The profile or git unable to answer — the PR waits;
+//     `owner` is success on its own head (predating). Tickets outside the repository are not asked. A project with no
+//     profile has the defaults and no tickets: a PR that changes one waits for the owner. The profile or git unable to answer — the PR waits;
 //   - the main branch is not red (a PR with main_fix true, the fix of a red main branch or the revert of its culprit,
 //     skips this): the push runs of ci_workflow on the branch check the merged PRs together, so the latest one with a
 //     verdict must not be red. A run still queued or in progress gives no verdict; so does a cancelled one, and so does
@@ -299,7 +297,7 @@ const privacy = require("../lib/privacy.cjs")
 const { codeLines: codeFence } = require("../lib/code-fence.cjs")
 // The verification paths (the one list: defaults and the profile's verification.paths) and the trail of a ticket, read the
 // way the guard hook reads it.
-const { verificationPaths, normalizeGlob, isVerificationPath, isVerificationParent, touchesVerificationPath } = require("../lib/verification-paths.cjs")
+const { verificationPaths, isVerificationPath, isVerificationParent, touchesVerificationPath } = require("../lib/verification-paths.cjs")
 const { ticketOfBranch, ticketPattern, trailPaths, namedByTrail, readTrail, trailAdded } = require("../lib/ticket-trail.cjs")
 // Where the tickets are and the base branch, by the profile (the state-file block of skill epic-wave makes the same choice
 // of the tickets root).
@@ -1147,12 +1145,13 @@ function changedEntries(st, base, head) {
     return out
 }
 // The trail entries a PR adds that need the owner's mark: for each ticket file it changes inside the tickets root, the
-// trail entries at head that its fork point does not have, fail-closed (the owner's decision of 2026-11-29): a plain
+// trail entries at head that its fork point or the tip of the base branch does not have (an entry the base branch took out
+// meanwhile comes back with the PR), fail-closed (the owner's decision of 2026-11-29): a plain
 // path (no `*`, `?`, `[` or `{`; trailPaths reads a folder `src/` as `src/**`) counts when it is a verification path
 // (isVerificationPath, the guard's own test) or a folder above one (isVerificationParent: `.claude`, `.github`), where a
 // later link or submodule the trail then names would change one; every other entry — a folder, any glob or brace —
 // counts, whatever paths it could reach, so no glob is compared with another.
-function trailExtensions(st, profile, list, paths, base, head, root) {
+function trailExtensions(st, profile, list, paths, { base, tip, head, root }) {
     const tickets = ticketsRoot(st)
     const heading = field(profile, "tickets", "trail_section")
     if (!tickets || typeof heading !== "string") return []
@@ -1165,8 +1164,10 @@ function trailExtensions(st, profile, list, paths, base, head, root) {
     const out = []
     for (const file of paths) {
         if (!file.startsWith(`${tickets}/`) || !/\.md$/i.test(file)) continue
-        const before = at(base, file)
-        const added = at(head, file).filter((g) => !before.includes(g) && covers(g))
+        const now = at(head, file).filter(covers)
+        if (!now.length) continue
+        const [before, main] = [at(base, file), at(tip, file)]
+        const added = now.filter((g) => !before.includes(g) || !main.includes(g))
         if (added.length) out.push({ file, ticket: ticketOfFile(field(profile, "tickets", "path"), file), paths: added })
     }
     return out
@@ -1194,36 +1195,9 @@ function ticketOfFile(template, file) {
 // verification path (predating); never a path outside the trail of the PR's own ticket — that one goes into the trail.
 const OWNER_MARK = "owner"
 const ownerMarked = (marks) => !!(marks && marks[OWNER_MARK] && marks[OWNER_MARK].state === "success")
-// The globs of the profile's verification.paths at a time (milliseconds), as the git of the Harness home has profile.json
-// (bin/profile-set commits every write): the newest commit not later than it. null — not known: no folder of the profile,
-// no git there, no commit that old. The defaults of the Harness have no such history and are not in it.
-// shortcut: an edit of profile.json by hand counts from the commit that holds it, redo if the Harness commits such edits.
-let profileCommits = null
-const globsOfCommit = new Map()
-function globsAt(profile, ms) {
-    const dir = field(profile, "_resolved", "dir")
-    if (typeof dir !== "string" || !dir) return null
-    if (!profileCommits) {
-        const r = run([GIT, []], ["-c", "log.showSignature=false", "-c", "log.follow=false", "log", "--format=%H %cI", "--", "profile.json"], dir)
-        if (r.code !== 0) log(`the history of the profile in ${dir} could not be read (exit ${r.code}): ${firstLine(r.err)}`)
-        profileCommits = (r.code === 0 ? r.out.split("\n") : []).map((l) => l.trim().split(" ")).filter((c) => c.length === 2).map(([sha, at]) => ({ sha, ms: Date.parse(at) }))
-    }
-    const c = profileCommits.find((x) => x.ms <= ms)
-    if (!c) return null
-    if (!globsOfCommit.has(c.sha)) {
-        let globs = null
-        try {
-            const r = run([GIT, []], ["show", `${c.sha}:./profile.json`], dir)
-            const paths = r.code === 0 ? field(JSON.parse(r.out), "verification", "paths") : null
-            if (Array.isArray(paths)) globs = paths.map(normalizeGlob).filter((g) => g !== null)
-        } catch {}
-        globsOfCommit.set(c.sha, globs)
-    }
-    return globsOfCommit.get(c.sha)
-}
 // Whether the PR that brought the commit sha to the base branch had the owner's mark on its head: every PR merged into
-// that branch that GitHub names for the commit, and at least one. Throws unread when gh cannot answer. A yes is kept for
-// the run: a merged head does not change.
+// that branch that GitHub names for the commit, and at least one. Throws unread when gh cannot answer. Only a yes is kept for
+// the run: GitHub may name the PR of a fresh merge a moment later.
 const markedCommits = new Set()
 function broughtByMarked(st, sha) {
     if (markedCommits.has(sha)) return true
@@ -1233,32 +1207,40 @@ function broughtByMarked(st, sha) {
     if (yes) markedCommits.add(sha)
     return yes
 }
-// The verification paths of the PR whose trail entries predate them, `{file, ticket, paths}`, or null: the owner decides
-// (2026-11-29). An entry counts when the path was on the profile's list on the day the entry came to the base branch (the
-// rule of that day let it in; asked of git alone), or when the PR that brought it had the owner's mark — which land asks of
-// every entry that is a verification path, a folder or a glob when it comes. One such entry is enough for the path. The
-// day is that of the commit that put the entry into the ticket's file (trailAdded). Not asked: a path outside the trail, a
-// path that is one only as a symbolic link (the rule of the link has no list and no day), tickets outside the repository
-// (no history) and a project of several repositories (its entries name the repository). Throws unread when the history of
-// the entries cannot be read.
+// The verification paths of the PR whose trail entries predate them, `{file, ticket, paths, reason}`, or null: the owner
+// decides (2026-11-29). An entry counts when the PR that brought it to the base branch had the owner's mark, which land asks
+// of every entry that is a verification path, a folder or a glob when it comes; so an entry with no mark came when its path
+// was none, or before land asked. One such entry is enough for the path. The PR is the one of the commit that put the entry
+// into the ticket's file (trailAdded). reason — null, or why it is not known (git or gh gave no answer): the paths then are
+// those not known to be allowed. Not asked: a path outside the trail, a path that is one only as a symbolic link (the rule
+// of the link has no list to be older than) and tickets outside the repository (no history).
 function predating(st, { profile, list, ref, root, touched, trail, outside }) {
-    const repos = field(profile, "_resolved", "repos")
-    if (!trail || !trail.ticket || !trail.trail || !ticketsRoot(st) || (Array.isArray(repos) && repos.length > 1)) return null
-    const on = (p, globs) => isVerificationPath(p, globs, { root }) || isVerificationParent(p, globs, { root })
-    const asked = touched.filter((p) => !outside.includes(p) && on(p, list))
+    if (!trail || !trail.ticket || !trail.trail || !ticketsRoot(st)) return null
+    const asked = touched.filter((p) => !outside.includes(p) && (isVerificationPath(p, list, { root }) || isVerificationParent(p, list, { root })))
     if (!asked.length) return null
     const { epic, nn, path: file } = trail.ticket
+    const answer = (paths, reason) => ({ file, ticket: `${epic} ${nn}`, paths, reason })
     const entriesOf = (p) => trail.trail.filter((e) => namedByTrail(p, [e], { root }))
     const { added, reason } = trailAdded({ repo: st.repo, ref, file, heading: field(profile, "tickets", "trail_section"), entries: asked.flatMap(entriesOf), git: GIT })
-    if (reason) throw unread(`the trail entries of ${epic} ${nn} cannot be dated: ${reason}`)
-    const counts = (p, { sha, at }) => on(p, globsAt(profile, Date.parse(at)) || []) || broughtByMarked(st, sha)
-    const paths = asked.filter((p) => {
-        const came = entriesOf(p).map((e) => added[e])
-        if (came.some((c) => counts(p, c))) return false
-        log(`${p} of ${file}: in the trail since ${came.map((c) => `${short(c.sha)} (${c.at})`).join(", ")}, not known to be a verification path then, and no owner's mark on its PR`)
-        return true
-    })
-    return paths.length ? { file, ticket: `${epic} ${nn}`, paths } : null
+    if (reason) return answer(asked, `the trail entries of ${epic} ${nn} cannot be dated: ${reason}`)
+    // each commit is asked of once here, whatever the answer: true, false or why there is none
+    const marks = new Map()
+    const marked = (sha) => {
+        if (!marks.has(sha))
+            try {
+                marks.set(sha, broughtByMarked(st, sha))
+            } catch (e) {
+                if (!(e instanceof Wait)) throw e
+                marks.set(sha, e.message)
+            }
+        return marks.get(sha)
+    }
+    const paths = asked.filter((p) => !entriesOf(p).some((e) => marked(added[e]) === true))
+    if (!paths.length) return null
+    const shas = (p) => [...new Set(entriesOf(p).map((e) => added[e]))]
+    const unknown = paths.flatMap(shas).map((sha) => marks.get(sha)).find((m) => typeof m === "string") || null
+    if (!unknown) for (const p of paths) log(`${p} of ${file}: in the trail since ${shas(p).map(short).join(", ")}, with no owner's mark on its PR`)
+    return answer(paths, unknown)
 }
 // The verification paths of a PR as they are, without a verdict (verified, `land --verification`): the paths it changes
 // that touch a verification path (touched), the ticket of its branch and that ticket's trail at the tip of the base
@@ -1286,7 +1268,7 @@ function verificationOf(st, pr, head, view) {
         if (trail.ticket && trail.trail) outside = touched.filter((p) => !namedByTrail(p, trail.trail, { root }))
     }
     const predates = () => predating(st, { profile, list, ref, root, touched, trail, outside })
-    return { touched, trail, outside, predates, added: trailExtensions(st, profile, list, paths, base, head, root) }
+    return { touched, trail, outside, predates, added: trailExtensions(st, profile, list, paths, { base, tip: ref, head, root }) }
 }
 // The PR's verification paths against the trail of its ticket. The list is the defaults and the profile's
 // verification.paths, never the state file's; the ticket is the one of the PR's branch (tickets.branch), its trail read at
@@ -1308,6 +1290,7 @@ function verified(st, pr, head, view, marks) {
             if (!t.trail) throw new Wait(`verification paths outside the trail of ${name} (${t.reason}): ${touched.join(", ")}`)
             if (outside.length) throw new Wait(`verification paths outside the trail of ${name}: ${outside.join(", ")}`)
             const old = owner ? null : predates()
+            if (old && old.reason) throw unread(old.reason)
             if (old) throw new Wait(`verification path ${old.paths.join(", ")}: trail entry of ${name} predates its verification path — the owner's mark`)
             notes.push(`${touched.join(", ")} (trail of ${name})`)
         }
@@ -2348,11 +2331,13 @@ async function checkOne(argv) {
 // Allow verification change by it. One JSON line, exit 0:
 //   {"pr": N, "head": "<sha>", "state": "OPEN"|…, "owner": "<state of the owner status on the head>"|null,
 //    "needsOwner": bool, "added": [{"file", "ticket": "<epic> <NN>"|null, "paths": [...]}],
-//    "noTicket": {"reason", "paths": [...]}|null, "predates": {"file", "ticket": "<epic> <NN>", "paths": [...]}|null,
-//    "unknown": "<why>"|null}
+//    "noTicket": {"reason", "paths": [...]}|null, "predates": {"file", "ticket": "<epic> <NN>", "paths": [...],
+//    "reason": "<why>"|null}|null, "unknown": "<why>"|null}
 // needsOwner — the PR adds a verification path to a trail, has no ticket and changes one, or changes one by a trail entry
-// that predates it (predates): it merges only with the owner's mark on its head. unknown — the head is not in the checkout, which is never fetched here: what the mark is about
-// is not known yet, and needsOwner is false. A closed PR is answered with needsOwner false; so is a folder with no profile
+// that predates it (predates): it merges only with the owner's mark on its head. predates.reason — it is not known whether
+// the entry predates it (a history git cannot read, gh with no answer): the mark lets the PR through all the same. With the
+// mark on the head predates is not asked and null. unknown — the head is not in the checkout, which is never fetched here:
+// what the mark is about is not known yet, and needsOwner is false. A closed PR is answered with needsOwner false; so is a folder with no profile
 // (bin/profile exit 3), which has no land to wait for a mark. Exit 2 with {"pr": N, "error": "<why>"} — land cannot say (a
 // profile it cannot read, gh or git gave no answer).
 async function verificationOne(argv) {
@@ -2378,9 +2363,9 @@ async function verificationOne(argv) {
         if (v.state !== "OPEN") return say(0, { head, state: v.state, ...none })
         if (!haveCommit(st, head, n)) return say(0, { head, state: v.state, ...none, unknown: `the head ${short(head)} is not in this checkout yet` })
         const { touched, trail, predates, added } = verificationOf(st, { number: n }, head, v)
-        const old = predates()
-        const noTicket = touched.length && trail && !trail.ticket ? { reason: trail.reason, paths: touched } : null
         const owner = statuses(st, head)[OWNER_MARK]
+        const old = owner && owner.state === "success" ? null : predates()
+        const noTicket = touched.length && trail && !trail.ticket ? { reason: trail.reason, paths: touched } : null
         return say(0, { head, state: v.state, owner: owner ? owner.state : null, needsOwner: added.length > 0 || noTicket !== null || old !== null, added, noTicket, predates: old, unknown: null })
     } catch (e) {
         if (!(e instanceof Wait)) throw e

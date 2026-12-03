@@ -19,7 +19,7 @@ type TicketTrail = {
   trailPaths: (text: string, heading: string) => string[] | null
   namedByTrail: (file: string, trail: readonly string[] | null, options?: { platform?: string; root?: string }) => boolean
   readTrail: (input: { repo: string; ref: string; branch: string; tickets: Tickets; git?: string; folder?: string | null }) => Read
-  trailAdded: (input: { repo: string; ref: string; file: string; heading: string; entries: string[]; git?: string }) => { added: Record<string, { sha: string; at: string }>; reason: string | null; unread?: boolean }
+  trailAdded: (input: { repo: string; ref: string; file: string; heading: string; entries: string[]; git?: string }) => { added: Record<string, string>; reason: string | null }
 }
 
 const tt = createRequire(import.meta.url)('../../harness/lib/ticket-trail.cjs') as TicketTrail
@@ -241,30 +241,29 @@ describe('trailAdded', () => {
   writeFileSync(join(dir, 'base.txt'), 'base')
   put(text('- `docs/a.md`'))
 
-  it('names the commit that put each entry in, and the day of it', () => {
+  it('names the commit that put each entry in', () => {
     const first = git('rev-parse', 'HEAD')
     const second = put(text('- `docs/a.md`', `- \`${CI}\``))
     put(text('- `docs/a.md`', `- \`${CI}\``, '- `docs/b.md`'))
     const r = added([CI, 'docs/a.md', CI])
     expect(r.reason).toBeNull()
-    expect(r.added[CI]?.sha).toBe(second)
-    expect(Date.parse(r.added[CI]?.at ?? '')).toBe(Date.parse('2026-11-02T12:00:00Z'))
+    expect(r.added[CI]).toBe(second)
     // the file came with this entry in the first commit of the repository, which has no parent
-    expect(r.added['docs/a.md']?.sha).toBe(first)
+    expect(r.added['docs/a.md']).toBe(first)
     // an edit outside the trail, a moved line and another spelling of the same path keep the commit
     put(text(`1. text \`./${CI}:12-20\` and \`docs/c.md\``, '- `docs/a.md`').replace('# 04: land', '# 04: land it'))
-    expect(added([CI]).added[CI]?.sha).toBe(second)
+    expect(added([CI]).added[CI]).toBe(second)
   })
 
   it('takes the last commit of an entry taken out and put back, and of a read-only item made editable', () => {
     put(text('- `docs/a.md`'))
     put(text('- `docs/a.md`', `- Read only: \`${CI}\``))
     const again = put(text('- `docs/a.md`', `- \`${CI}\``))
-    expect(added([CI]).added[CI]?.sha).toBe(again)
+    expect(added([CI]).added[CI]).toBe(again)
     // a file removed and written again puts every entry in anew
     put(null)
     const back = put(text('- `docs/a.md`', `- \`${CI}\``))
-    expect(added([CI, 'docs/a.md']).added).toMatchObject({ [CI]: { sha: back }, 'docs/a.md': { sha: back } })
+    expect(added([CI, 'docs/a.md']).added).toMatchObject({ [CI]: back, 'docs/a.md': back })
   })
 
   it('reads a renamed ticket file as one that puts every entry in, whatever git is told about renames', () => {
@@ -276,7 +275,7 @@ describe('trailAdded', () => {
     day += 1
     git('commit', '-q', '-m', 'rename')
     const renamed = git('rev-parse', 'HEAD')
-    expect(added([CI], '.scratch/e/issues/04-land-it.md').added[CI]?.sha).toBe(renamed)
+    expect(added([CI], '.scratch/e/issues/04-land-it.md').added[CI]).toBe(renamed)
     git('mv', '.scratch/e/issues/04-land-it.md', FILE)
     day += 1
     git('commit', '-q', '-m', 'rename back')
@@ -290,23 +289,27 @@ describe('trailAdded', () => {
     git('merge', '-q', '--no-ff', '-m', 'merge', 'topic')
     const merge = git('rev-parse', 'HEAD')
     expect(merge).not.toBe(onBranch)
-    expect(added(['docs/merged.md']).added['docs/merged.md']?.sha).toBe(merge)
+    expect(added(['docs/merged.md']).added['docs/merged.md']).toBe(merge)
     // the branch read for its own sake has the commit of the branch
-    expect(added(['docs/merged.md'], FILE, 'topic').added['docs/merged.md']?.sha).toBe(onBranch)
+    expect(added(['docs/merged.md'], FILE, 'topic').added['docs/merged.md']).toBe(onBranch)
   })
 
   it('is unread when the history cannot be read, never an answer', () => {
-    expect(added([CI], FILE, 'no-such-ref')).toMatchObject({ added: {}, unread: true })
-    expect(added([CI], '.scratch/e/issues/05-none.md')).toMatchObject({ added: {}, unread: true })
-    expect(added(['docs/not-there.md'])).toMatchObject({ added: {}, unread: true, reason: expect.stringContaining('does not name docs/not-there.md') as string })
-    expect(tt.trailAdded({ repo: join(dir, 'no-such-folder'), ref: 'main', file: FILE, heading: HEADING, entries: [CI] })).toMatchObject({ added: {}, unread: true })
+    expect(added([CI], FILE, 'no-such-ref')).toMatchObject({ added: {}, reason: expect.stringContaining('could not be read') as string })
+    expect(added([CI], '.scratch/e/issues/05-none.md')).toMatchObject({ added: {}, reason: expect.stringContaining('no commit of main adds') as string })
+    expect(added(['docs/not-there.md'])).toMatchObject({ added: {}, reason: expect.stringContaining('does not name docs/not-there.md') as string })
+    expect(tt.trailAdded({ repo: join(dir, 'no-such-folder'), ref: 'main', file: FILE, heading: HEADING, entries: [CI] })).toMatchObject({ added: {}, reason: expect.stringContaining('could not be read') as string })
+    // a version of the file with no trail section names nothing: the entry came with the section
+    put(text('- `docs/a.md`').replace(HEADING, '## Notes'), '.scratch/e/issues/06-late.md')
+    const late = put(text('- `docs/a.md`'), '.scratch/e/issues/06-late.md')
+    expect(added(['docs/a.md'], '.scratch/e/issues/06-late.md').added['docs/a.md']).toBe(late)
     // a shallow clone ends at a commit that shows every file as new
     const tip = put(text('- `docs/a.md`', `- \`${CI}\``, '- `docs/tip.md`'))
     const before = git('rev-parse', 'HEAD~1')
     writeFileSync(join(dir, '.git/shallow'), `${before}\n`)
-    expect(added([CI])).toMatchObject({ added: {}, unread: true, reason: `the history of ${FILE} ends at ${before.slice(0, 8)}: the clone is shallow` })
+    expect(added([CI])).toMatchObject({ added: {}, reason: `the history of ${FILE} ends at ${before.slice(0, 8)}: the clone is shallow` })
     // what came after the cut is read all the same
-    expect(added(['docs/tip.md']).added['docs/tip.md']?.sha).toBe(tip)
+    expect(added(['docs/tip.md']).added['docs/tip.md']).toBe(tip)
     rmSync(join(dir, '.git/shallow'))
     // a version of the file git has not got
     const blob = git('rev-parse', `${before}:${FILE}`)
@@ -314,6 +317,6 @@ describe('trailAdded', () => {
     // git keeps its objects read-only, and Windows removes no read-only file
     chmodSync(object, 0o666)
     rmSync(object)
-    expect(added([CI])).toMatchObject({ added: {}, unread: true, reason: `a version of ${FILE} at ${tip.slice(0, 8)} could not be read` })
+    expect(added([CI])).toMatchObject({ added: {}, reason: `a version of ${FILE} at ${tip.slice(0, 8)} could not be read` })
   })
 })

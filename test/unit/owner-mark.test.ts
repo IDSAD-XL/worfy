@@ -79,6 +79,22 @@ describe('the look of the owner\'s mark', () => {
     expect(lookOf({ ...extends07, owner: 'pending' }).allowed).toBe(false)
   })
 
+  it('a PR that changes a verification path by an older trail entry needs the mark: file or Ticket, paths, and why it is not dated', async () => {
+    const predates = { file: '.scratch/worfy-x/issues/07-ci.md', ticket: 'worfy-x 07', paths: ['scripts/ci/run.sh', 'CLAUDE.md'], reason: null }
+    const w = world({ answer: { ...extends07, added: [], predates } })
+    expect(await w.mark.look(ROOT, REPO, 7)).toEqual({ needed: true, head: HEAD, lines: ['changes scripts/ci/run.sh, CLAUDE.md by an entry of the trail of worfy-x 07 older than its verification path'], allowed: false, error: null })
+    expect((await w.mark.allow(ROOT, REPO, 7, HEAD)).outcome).toBe('allowed')
+    expect(posts(w)).toHaveLength(1)
+    expect(lookOf({ ...extends07, predates: { ...predates, ticket: null, reason: 'the PR of aaaaaaaa: gh exit 1: HTTP 502' } }).lines).toEqual([
+      'adds .github/workflows/ci.yml to the trail of worfy-x 07',
+      'changes scripts/ci/run.sh, CLAUDE.md by the trail of .scratch/worfy-x/issues/07-ci.md, whose entry is not dated: the PR of aaaaaaaa: gh exit 1: HTTP 502',
+    ])
+    // the mark is on the head: land asks no history and needs nothing
+    const marked = world({ answer: { ...extends07, added: [], predates: null, needsOwner: false, owner: 'success' } })
+    expect((await marked.mark.allow(ROOT, REPO, 7, HEAD)).outcome).toBe('refused')
+    expect(posts(marked)).toEqual([])
+  })
+
   it('a head that is not in the checkout is not known yet: nothing offered, and a click writes nothing', async () => {
     const w = world({ answer: { ...extends07, needsOwner: false, added: [], unknown: 'the head aaaaaaaa is not in this checkout yet' } })
     expect(await w.mark.look(ROOT, REPO, 7)).toEqual({ needed: false, head: HEAD, lines: [], allowed: false, error: null, unknown: 'the head aaaaaaaa is not in this checkout yet' })
