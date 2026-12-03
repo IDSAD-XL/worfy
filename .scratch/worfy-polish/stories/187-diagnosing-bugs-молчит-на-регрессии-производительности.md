@@ -78,3 +78,17 @@ score 0.67, ниже порога 0.8. Ещё две серии фразы 1: в
 2. Что случится, если поправить ещё одно слово этого файла и не тронуть test?
    - Ответ: sha256 разойдётся с закреплённым, и test списка правок станет красным.
    - Строки: `test/contract/harness-third-party-skills.test.ts:82-84`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 8237a6092. Round 1 (9454e55e8): REJECTED for one med in the text of the ticket (the run counts of main for phrase 1 mixed in a series of another branch) and two low. Round 2 (8237a6092, narrow): VERIFIED; the counts agree with worfy-polish 178 (main 6 of 9, all series with the old text 9 of 18, this branch 5 of 9), the Code story names the paid repeat.
+>
+> What it does: a new `description` of the copied skill `diagnosing-bugs` that names complaints about slow work; the edit is listed in THIRD_PARTY.md with its hash.
+>
+> Noted: item 2 of the ticket is not met by the letter: the first series of `trigger-diagnosing-bugs-1` was 1 of 3 (0.67, threshold 0.8); two more series are 2 of 3 on both sides, no difference from main seen. Phrase 1 goes to worfy-polish 203 (PR #2563).
+> Not verified by the reviewer: the paid runs themselves and the mutants (by the records).
+>
+> Review depth: low — the ticket's line
+> Review tokens: 84k subagent tokens as reported (cumulative)
