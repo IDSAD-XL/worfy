@@ -49,7 +49,8 @@ ALLOWED=(
     # Generic examples in the text agents read: a phrase the rules forbid, the form of the wave
     # command, a line epic-status prints.
     'hooks/rules/common.md|ticket 04 from'
-    'skills/epic-wave/SKILL.md|tickets 05, 06'
+    'skills/epic-wave/step-1-preflight.md|tickets 05, 06'
+    'skills/epic-wave/step-3-verification-gate.md|tickets 05, 06'
     'skills/continuous-audit/SKILL.md|ticket 01 — …'
     # Tickets of the tests' own fixtures and the output and commands the tests expect for them.
     'bin/tests/epic-status.test.sh|ticket 01 — '

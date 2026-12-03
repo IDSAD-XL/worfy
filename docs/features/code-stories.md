@@ -197,7 +197,7 @@ the path, is never overwritten: the documents PR waits red.
 | The switch in Project settings | `src/renderer/shell/ProjectSettings.tsx`, `src/main/ipc/code-stories-setting.ts`, `src/shared/ipc/code-stories-setting.ts` |
 | The guard, the review step, `--epic-story`, `prs[].files` | `harness/bin/land` |
 | The verifier's item | `harness/agents/reviewer.md` |
-| The Epic story's agent and the Silent review step | `harness/skills/epic-wave/SKILL.md` |
+| The Epic story's agent and the Silent review step | `harness/skills/epic-wave/step-4-code-story.md` |
 | The eval of the implementer's story | `harness/evals/implementer-story/` |
 
 **Data flow.** The implementer writes the story, runs `story-check` and commits it in its PR; step 8 links it from the

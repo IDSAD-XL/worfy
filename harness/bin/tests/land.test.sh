@@ -640,6 +640,10 @@ done
 
 # --- the state-file block of skill epic-wave ("Merge with land") writes a file land takes -------------------------
 SKILL="${SKILL_FILE:-$HERE/../../skills/epic-wave/SKILL.md}"
+# The skill as an agent reads it in full: SKILL.md with its step files in place (skill-text.sh).
+. "$HERE/skill-text.sh"
+skill_text "$SKILL" "$T/skill.md" || bad "cannot assemble $SKILL"
+SKILL="$T/skill.md"
 awk '/^\*\*Merge with land\*\*/{s=1} s && /<<.NODE.$/{n=1; next} n && /^NODE$/{exit} n' "$SKILL" >"$T/skill-state.js"
 new_world skill 1
 node "$T/skill-state.js" "$(tn "$S")" "$(tn "$W/repo")" main pr ci-ok ci.yml "node \"$(tn "$STUBS/docs-check.mjs")\"" ".scratch/" full "$DOCS_ONLY" "--red-elsewhere=pc-main-red|$NEEDS" "1:e:01:$(head_of 1):windows:main-fix" >"$W/out" 2>&1

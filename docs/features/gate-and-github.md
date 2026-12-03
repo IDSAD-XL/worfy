@@ -375,7 +375,7 @@ not the PR.
 |---|---|
 | The run itself | `harness/hooks/gate.mjs` |
 | One Gate full for a set of PRs, the screen check | `harness/bin/wave-gate` |
-| Gate before merge, the e2e lock | `harness/skills/epic-wave/SKILL.md` |
+| Gate before merge, the e2e lock | `harness/skills/epic-wave/step-4-checks-before-merge.md`, `harness/skills/epic-wave/step-4-land-run-and-set.md` |
 | Local finish | `harness/skills/ship-ticket/step-11-close.md` |
 | The pass over the queue | `harness/skills/gate-queue/SKILL.md` |
 | The queue as worfy reads it: role, rule of waiting, intervals | `src/main/github/gate-queue.ts` |
@@ -567,7 +567,7 @@ How a red Gate full on `main` on the Windows PC is checked with `rerun`, `export
 | The e2e lock and the screen check of a rerun | `harness/lib/e2e-lock.cjs` |
 | worfy's reporters | `test/failure-records.ts`, `test/failures-reporter.ts` (in `vitest.config.ts`), `test/e2e/failures-reporter.ts` (in `playwright.config.ts`) |
 | Quarantine entries from the candidates | `scripts/quarantine-suggest.mjs`, with the rules of `test/quarantine.ts` |
-| The order of the commands after a red Gate full on `main` | `harness/skills/epic-wave/SKILL.md` |
+| The order of the commands after a red Gate full on `main` | `harness/skills/epic-wave/step-4-checks-before-merge.md` |
 
 **Files.** All of them are outside every repository. In the Gate's state folder: the run file
 `failures/<tag>--<run>.json`, where `<tag>/<run>` is the name of the run's log folder and the run id, the rerun file

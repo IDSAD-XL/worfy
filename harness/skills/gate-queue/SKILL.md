@@ -33,7 +33,7 @@ esac
 - Exit code 4 or `null` — the project has one machine and no queue: say "queue skipped: the profile
   has no `cross_machine_gate`" and stop.
 - `request` — the other machine processes the queue: say so and stop. This machine's own PRs with
-  the label wait for it (skill `/worfy:epic-wave`, section 1, the `request` paragraph).
+  the label wait for it (skill `/worfy:epic-wave`, section 1, the `request` paragraph in `step-1-preflight.md`).
 - `serve` — go on.
 - Any other exit code — the registry or the profile is broken: stop and pass the stderr message of
   `bin/profile` to the user.
@@ -138,7 +138,7 @@ if [ -n "$P" ] && [ -d "$P" ] && case "$(git -C "$P" rev-parse --git-dir 2>/dev/
 else echo "REFUSED: '$P' is not the worktree of PR <N>: nothing pushed"; fi
 ```
 
-2. `F cross_machine_gate.check` in that worktree (`<PR worktree>` — `<scratchpad>/pr-<N>`), the way skill `/worfy:epic-wave`, section 4, runs a gate full of one PR — the
+2. `F cross_machine_gate.check` in that worktree (`<PR worktree>` — `<scratchpad>/pr-<N>`), the way skill `/worfy:epic-wave`, section 4, `step-4-land-run-and-set.md`, runs a gate full of one PR — the
    screen check, the e2e lock — with that command in place of the block's last line. Its verdict line
    and exit code go into the report.
 3. The commands of the PR's section `F cross_machine_gate.checks_section`, each run in that worktree
@@ -163,7 +163,7 @@ gh pr view <N> --json body --jq .body | awk -v h="## $(F cross_machine_gate.chec
   }'
 ```
 
-4. CI on the new head — the CI wait block of skill `/worfy:epic-wave`, section 4 (with `F workflow.ci` `batch`: `mergeable`).
+4. CI on the new head — the CI wait block of skill `/worfy:epic-wave`, section 4, `step-4-local-merge-and-queue.md` (with `F workflow.ci` `batch`: `mergeable`).
 5. The report, before any merge, in `<scratchpad>/pr-<N>-report.md`. Its first line is
    `<checks_section> report: green` or `<checks_section> report: red`; its second line is
    `head: <new head>` (the last line of step 1), the head the checks ran on; then the verdict line of
@@ -179,7 +179,7 @@ gh pr comment <N> --body-file <scratchpad>/pr-<N>-report.md; echo "comment EXIT=
    code 0 (`<comment exit>`) and `check` gave exit code 0 (`<check exit>`, step 2).
    `--match-head-commit <new head>` (the last line of step 1) refuses the merge if the branch moved
    after the checks. Red or a rebase conflict — the report with the reason, the label stays, no
-   merge. The merge goes under the main-branch lock of skill `/worfy:epic-wave`, section 4, at the
+   merge. The merge goes under the main-branch lock of skill `/worfy:epic-wave`, section 4, `step-4-local-merge-and-queue.md`, at the
    same path (`--git-common-dir`): this pass may run in a session other than the wave's, so both
    skills take the repository's shared path. A lock younger than 90 minutes is someone's merge: the
    block waits for it. The `trap` releases the lock on any exit, an error and a stopped call too. Run

@@ -134,7 +134,7 @@ the merge or whether a gate verdict exists. A line is an honest record with a vi
 | The grammar and the state rules, Harness copy | `harness/lib/evidence.cjs` |
 | `ticket evidence`, the warning of `ticket done` | `harness/bin/ticket`; the description for people: `harness/bin/TICKETS.md`, "Evidence" |
 | The lines of the close, `prs[].evidence` | `harness/bin/land` |
-| Who writes which line | `harness/skills/ship-ticket/implementer-finish.md`, `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/ship-ticket/step-9-merge.md`, `harness/skills/epic-wave/SKILL.md`, `harness/agents/reviewer.md`, `harness/skills/owner-check/SKILL.md` |
+| Who writes which line | `harness/skills/ship-ticket/implementer-finish.md`, `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/ship-ticket/step-9-merge.md`, `harness/skills/epic-wave/step-4-land.md`, `harness/skills/epic-wave/step-4-land-run-and-set.md` (Silent mode), `harness/agents/reviewer.md`, `harness/skills/owner-check/SKILL.md` |
 | The grammar and the state rules, worfy copy; the model | `src/shared/workflow/evidence.ts`, `src/shared/workflow/types.ts` |
 | Reading the items with the Ticket | `src/main/workflow/reader.ts` |
 | The chip and the matrix | `src/renderer/canvas/badges/Evidence.tsx`, `src/renderer/canvas/nodes/EvidenceMatrix.tsx` |
@@ -264,7 +264,7 @@ The check is a Node script without dependencies and runs on Windows. Paths are c
 | In `pnpm lint` | `package.json`, script `lint` |
 | In CI, with two commits checked out | `.github/workflows/ci.yml`, job `lint-typecheck` |
 | Before the push of `land` | `harness/bin/land` |
-| Before a push by hand | `harness/skills/ship-ticket/step-11-close.md`, `harness/skills/epic-wave/SKILL.md` |
+| Before a push by hand | `harness/skills/ship-ticket/step-11-close.md`, `harness/skills/epic-wave/step-4-order-deploy-and-documents.md` |
 
 **Main tests.**
 
