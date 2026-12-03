@@ -1597,8 +1597,9 @@ function operands(args, valued = []) {
 // (globLands). A path is read the way its shell reads it (`~`, `$HOME`, `$PWD`, variables the command sets, `cd` or
 // `pushd` before it; Git Bash paths on Windows); a word the guard cannot expand ($(…), an unknown variable) is skipped.
 // shortcut: lexical, as every rule here: a script that writes a file itself (`node -e "…writeFileSync…"`), git
-// checkout or git apply are not read, nor a brace source (`cp -r tmpl/{a,b} .github/`) or a glob of what rm or mv removes
-// (`rm -rf .github/*`); bin/land checks the PR's diff at merge. Redo: expand the words of a command the way its shell does.
+// checkout or git apply are not read, nor a brace source without a glob (`cp -r tmpl/{a,b} .github/`) or a glob of what rm
+// or mv removes (`rm -rf .github/*`), and the root of the repository counts as no folder above a verification path (`cp -R
+// tmpl/ .`, `mv tmpl/* ./`); bin/land checks the PR's diff at merge. Redo: expand the words of a command the way its shell does.
 function shellTargets(src, { areas = false } = {}) {
     const out = []
     const { flat } = flattenHeredocs(src)

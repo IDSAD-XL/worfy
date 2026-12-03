@@ -95,7 +95,7 @@ cat >"$HARNESS_HOME/gate/config.json" <<EOF
  {"key":"pp","match":"$P","profile":"pp","pm":"npm","root":{},"workspace":{}}
 ]}
 EOF
-printf '{"schema":2,"name":"vp","mode":"full",%s,"worktree":{"root":"%s","base":"origin/main","implementer":"x","reviewer":"x"},"verification":{"paths":["tools/check-*.mjs"]}}\n' \
+printf '{"schema":2,"name":"vp","mode":"full",%s,"worktree":{"root":"%s","base":"origin/main","implementer":"x","reviewer":"x"},"verification":{"paths":["tools/check-*.mjs","hk/hooks/{guard,gate-*}.mjs"]}}\n' \
     "$TICKETS" "$R/.claude/worktrees" >"$HARNESS_HOME/projects/vp/profile.json"
 printf '{"schema":2,"name":"sp","mode":"silent","attribution":"on","workflow":{"folder":"%s"},%s,"worktree":{"root":"%s","base":"origin/main","implementer":"x","reviewer":"x"}}\n' \
     "$WF" "$TICKETS" "$T/silent-wt" >"$HARNESS_HOME/projects/sp/profile.json"
@@ -250,6 +250,9 @@ mv tmpl/*FLOWS .github/|.github
 mv src/*.mjs tools/|tools
 mv src/*-run.mjs tools/|tools
 cp -r src/check-r* tools/|tools
+mv src/*.mjs hk/hooks/|hk/hooks
+mv src/gu* hk/hooks/|hk/hooks
+mv src/*-run.mjs hk/hooks/|hk/hooks
 cp -r notes.md src/* tools/|tools
 EOF
 while IFS= read -r cmd; do
@@ -264,6 +267,8 @@ cp -r tmpl/* .
 cp tmpl/* .github/
 cp src/*.mjs tools/
 cp -r src/a.* tools/
+mv src/*.md hk/hooks/
+mv src/*.md .
 rsync -a *.md .github/
 cp -r tmpl/* ~/
 mv *.md ~/
@@ -286,6 +291,7 @@ while IFS= read -r cmd; do
 done <<'EOF'
 cp -R tmpl/ docs/
 cp -R docs/ .
+cp -R tmpl/ .
 cp docs/ .github
 mv docs/ .github/
 cp -R tmpl/ ~/
@@ -293,11 +299,11 @@ EOF
 # a destination that is the root of the repository or outside it does not end the check of the targets after it
 expect "Bash: a glob source into the root of the repository, then a redirect into a verification path -> deny" deny "$(bash_ 'cp -r tmpl/* . && echo x > '"$GW"'/main.yml' "$W" "$IMPL")" "$OUTSIDE"
 expect "Bash: a cp source ending in / into a folder outside, then a redirect into a verification path -> deny" deny "$(bash_ "cp -R tmpl/ $T/side/ && echo x > $GW/main.yml" "$W" "$IMPL")" "$OUTSIDE"
-# The trail of ep/09 names two whole folders and what is right in .claude: what lands inside them passes, as before.
+# The trail of ep/09 names two whole folders and what is right in .claude and hk: what lands inside them passes, as before.
 W9="$R/.claude/worktrees/09"
 git -C "$R" worktree add -q -b ep/09 "$W9" main && mkdir -p "$W9/tools/x" "$W9/src/x"
 TIP="$(git -C "$R" rev-parse refs/remotes/origin/main)"
-mkdir -p "$W9/.scratch/ep/issues" && printf '# 09\n\n## Where in code\n\n- `tools/**`\n- `.claude/*`\n- `'"$GW"'/**`\n' >"$W9/.scratch/ep/issues/09-z.md"
+mkdir -p "$W9/.scratch/ep/issues" && printf '# 09\n\n## Where in code\n\n- `tools/**`\n- `.claude/*`\n- `hk/*`\n- `'"$GW"'/**`\n' >"$W9/.scratch/ep/issues/09-z.md"
 git -C "$W9" add -A && git -C "$W9" commit -q -m "its ticket" && git -C "$R" update-ref refs/remotes/origin/main ep/09
 while IFS= read -r cmd; do
     expect "Bash: $cmd (the trail names the whole folder) -> allow" allow "$(bash_ "$cmd" "$W9" "$IMPL")"
@@ -310,6 +316,7 @@ cp -R src/ .github/workflows/
 cp -R src/ .claude/
 EOF
 expect "Bash: a glob source into .github/ (the trail names one of the folders below it) -> deny" deny "$(bash_ 'cp -r src/* .github/' "$W9" "$IMPL")" "the trail of ep 09 does not name it"
+expect "Bash: cp -R src/ hk/ (the trail names what is right in hk, the copy writes deeper) -> deny" deny "$(bash_ 'cp -R src/ hk/' "$W9" "$IMPL")" "the trail of ep 09 does not name it"
 git -C "$R" update-ref refs/remotes/origin/main "$TIP"
 expect "Bash: the main Session's glob source -> allow" allow "$(bash_ 'cp -r tmpl/* .github/' "$W")"
 expect "Bash: a plain cp of one file into .github/ (not a verification path) -> allow" allow "$(bash_ 'cp notes.md .github/' "$W" "$IMPL")"
@@ -441,9 +448,15 @@ place null
 expect "no worktree.base and no origin/HEAD -> allow" allow "$(edit "$L/${GW}/main.yml" "$L" "$IMPL")"
 git -C "$L" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 expect "no worktree.base, origin/HEAD tells the branch: the ordinary refusal" deny "$(edit "$L/${GW}/main.yml" "$L" "$IMPL")" "$OUTSIDE. $STEP"
+# a remote that is not origin: the trail is the one on its branch, which names main.yml
+git -C "$L" worktree add -q -b up "$T/up" main && printf '%s' "${TICKET_07/named.yml/main.yml}" >"$T/up/.scratch/ep/issues/07-x.md"
+git -C "$T/up" commit -q -am "the trail names main.yml" && git -C "$L" update-ref refs/remotes/upstream/main up
+place '"upstream/main"'
+expect "worktree.base upstream/main: the trail on that remote's branch -> allow" allow "$(edit "$L/${GW}/main.yml" "$L" "$IMPL")"
 place '"origin/main"' "$(node -p 'require("fs").realpathSync.native(process.argv[1]).replace(/\\/g, "/")' "$L")/.scratch" # the long name on Windows, as the guard sees the tree
 expect "an absolute tickets root inside the repository: the trail on the base branch, the ordinary refusal" deny "$(edit "$L/${GW}/main.yml" "$L" "$IMPL")" "$OUTSIDE. $STEP"
 expect "an absolute tickets root inside the repository: a subagent edits a ticket's trail in the work tree -> allow" allow "$(write "$L/.scratch/ep/issues/07-x.md" "$L" "$IMPL" "${TICKET_07/named.yml/ci.yml}")"
+expect "the same from a folder below the root of the work tree -> allow" allow "$(write "$L/.scratch/ep/issues/07-x.md" "$L/.github" "$IMPL" "${TICKET_07/named.yml/ci.yml}")"
 mkdir -p "$T/lp-tickets/ep/issues" && printf '%s' "$TICKET_07" >"$T/lp-tickets/ep/issues/07-x.md"
 place "\"origin/main\"" "$T/lp-tickets" "$T/lp-tickets/<epic>/issues/NN-*.md"
 expect "a tickets root outside the repository: the trail of the ticket there" allow "$(edit "$L/${GW}/named.yml" "$L" "$IMPL")"

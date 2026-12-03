@@ -400,8 +400,9 @@ above a verification path (`cp -RT tmpl .github`, `mv tmpl/workflows .github/`);
 file. A `cp` source ending in `/` (`cp -R tmpl/ .github`: on macOS `cp` copies the folder's contents) also counts as a
 write of the destination itself. So does a glob source (`cp -r tmpl/* .github/`), which the guard does not expand,
 unless no name it may stand for is on the way to a verification path (`mv *.md .github/` passes). `cp` without a
-recursive flag copies files only, and a glob changes nothing there. A source in braces is not expanded: `land` catches it
-at merge. Two kinds of Project are not checked yet: a Project of several repositories, whose trail entries start with the
+recursive flag copies files only, and a glob changes nothing there. The root of the repository does not count as such a
+destination (`cp -R tmpl/ .` and `mv tmpl/* ./` pass), and a source in braces without a glob is not expanded: `land`
+catches both at merge. Two kinds of Project are not checked yet: a Project of several repositories, whose trail entries start with the
 repository's name, and a Profile without a `tickets.branch` template, where no branch names a Ticket. `land` still checks
 their PRs. A read that fails or runs out of the guard's 8 s budget (`bin/profile`, git, the trail) lets the call through,
 and so do a failure inside the check and a `worktree.base` that is not `<remote>/<branch>`, with the Tickets in the

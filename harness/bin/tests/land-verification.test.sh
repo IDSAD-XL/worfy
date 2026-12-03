@@ -278,6 +278,27 @@ echo '{"review":"pending"}' >"$GHD/status-$(head_of 1).json"
 [ "$rc" = 1 ] && grep -qx "#1 waits: review is pending on $(head_of 1 | cut -c1-8)" "$W/out" \
     && ok "check: a PR with code and documents, review pending -> exit 1, it waits for review" || bad "check mixed: exit $rc: $(cat "$W/out" "$W/err")"
 
+# the tickets root of the profile: a PR with documents in it is ready with review pending, one outside it is code
+# docs_case <world> <path> <profile.json>: PR 1 changes <path> alone, review pending
+docs_case() {
+    new_world "$1" 1
+    git -C "$W/seed" checkout -q --detach main && mkdir -p "$(dirname "$W/seed/$2")" && printf '# 09: a note\n' >"$W/seed/$2" \
+        && git -C "$W/seed" add -A && git -C "$W/seed" commit -q -m "docs only" && git -C "$W/seed" push -q -f origin "HEAD:refs/pull/1/head" && git -C "$W/seed" checkout -q main
+    green_ci
+    echo '{"review":"pending"}' >"$GHD/status-$(head_of 1).json"
+    printf '%s\n' "$3" >"$GHD/profile.json"
+    "$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+}
+docs_case root_in work/tickets/e/issues/09-note.md '{"tickets":{"root":"work/tickets"}}'
+[ "$rc" = 0 ] && grep -q '^#1 ready — documents only' "$W/out" \
+    && ok "check: tickets.root work/tickets, a PR with documents there -> exit 0, documents only" || bad "check root in: exit $rc: $(cat "$W/out" "$W/err")"
+docs_case root_out .scratch/e/issues/09-note.md '{"tickets":{"root":"work/tickets"}}'
+[ "$rc" = 1 ] && grep -qx "#1 waits: review is pending on $(head_of 1 | cut -c1-8)" "$W/out" \
+    && ok "check: tickets.root work/tickets, a PR in .scratch -> exit 1, code, it waits for review" || bad "check root out: exit $rc: $(cat "$W/out" "$W/err")"
+docs_case root_silent .scratch/e/issues/09-note.md "{\"_resolved\":{\"mode\":\"silent\",\"workflow_folder\":\"$TN/wf\"}}"
+[ "$rc" = 1 ] && grep -qx "#1 waits: review is pending on $(head_of 1 | cut -c1-8)" "$W/out" \
+    && ok "check: Silent mode, a PR in .scratch -> exit 1, no documents in the repository, it waits for review" || bad "check silent: exit $rc: $(cat "$W/out" "$W/err")"
+
 # --- land --verification <N>: what the owner's mark of one PR is about, for the view of the PR in worfy -----------------
 # It fetches nothing (red on the land of review round 1, which fetched the base branch and the PR's head): the checkout
 # is read as the last fetch left it, so a head that is not in it is not known yet.
@@ -489,6 +510,7 @@ const cases = [
     ["relative", full("work/tickets/"), inside("work/tickets")],
     ["absolute inside", full(path.join(repo, "work", "t")), inside("work/t")],
     ["absolute outside", full(path.join(wf, "t")), folder(path.join(wf, "t"))],
+    ["the bare ~ in Full mode is a name", full("~"), inside("~")],
     ["a folder of the home", full("~/t"), folder(path.join(os.homedir(), "t"))],
     ["the repository itself", full("."), folder(repo)],
     ["above the repository", full("../t"), folder(path.resolve(repo, "../t"))],
