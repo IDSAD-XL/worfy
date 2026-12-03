@@ -464,7 +464,7 @@ echo 1 >"$GHD/profile-rc"
 [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q '^#1 waits: the profile could not be read: bin/profile exit 1' "$W/out" \
     && ok "profile: bin/profile exit 1 -> the PR waits, not read as no profile" || bad "profile broken: exit $rc: $(cat "$W/out")"
 
-# --- a trail entry older than its verification path (worfy-polish 185) -------------------------------------------------
+# --- a trail entry older than its verification path -------------------------------------------------------------------
 # The entry `scripts/ci/run.sh` came into the trail of e 01 while only tools/check-* was in verification.paths of the
 # Profile; scripts/ci/** came later. Such an entry allows nothing without the owner's mark (red on the land before it: it
 # merged the PR). The Profile's list at a time is read from the git of the Harness home, $W/home here.
