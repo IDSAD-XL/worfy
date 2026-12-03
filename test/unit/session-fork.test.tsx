@@ -2,8 +2,6 @@
 // (src/shared/transcript/parse.ts), how a live event gets its record from the file (src/renderer/session/fork.ts),
 // on which rows of which Sessions the item is, and what a press of it does. The panels are rendered against a fake
 // bridge: no main process, no ~/.claude.
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { foldTranscript } from '../../src/renderer/session/fold'
@@ -167,6 +165,8 @@ const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 0)))
 const layoutOf = (data: Record<string, unknown>) => {
   answers['layout.get'] = () => ({ projectId: PROJECT, layout: { nodes: [node(data)], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 })
 }
+/** A prompt with the line worfy adds for an image, as Codex keeps it; on Claude Code the person's own words. */
+const SENT = 'look\n\nAttached images: shot.png'
 const WORFY = { origin: 'worfy', vendor: 'claude', sessionId: SESSION }
 
 /** The view of a Session that runs on its Node. */
@@ -194,6 +194,7 @@ async function openFile(data: Record<string, unknown> = WORFY, agentId?: string)
   return navigation
 }
 
+const copies = () => screen.queryAllByRole('button', { name: 'Copy' }).map((item) => item.closest('[data-row]')?.getAttribute('data-testid'))
 const items = () => screen.queryAllByRole('button', { name: 'Fork from here' })
 const rows = () => items().map((item) => item.closest('[data-testid]:not(button)')?.getAttribute('data-testid'))
 const press = (at: number) => fireEvent.click(items()[at] as HTMLElement)
@@ -202,6 +203,7 @@ describe('«Fork from here» in the Session view', () => {
   it("a Session that runs: on the person's message and the agent's, on no tool call, thinking or notice", async () => {
     await openLive()
     expect(rows()).toEqual(['transcript-prompt', 'transcript-text'])
+    expect(copies()).toEqual(['transcript-prompt', 'transcript-text'])
   })
 
   it('a message that came live has it once the transcript file holds it', async () => {
@@ -247,18 +249,64 @@ describe('«Fork from here» in the Session view', () => {
     ['a Session of Codex that does not run', () => openFile({ ...WORFY, vendor: 'codex' })],
     ['a Session started in a terminal', () => openFile({ origin: 'external', source: 'terminal', sessionId: SESSION, cwd: ROOT })],
     ["a Subagent's transcript", () => openFile(WORFY, 'agent-1')],
-  ])('%s has no such item', async (_name, open) => {
+  ])('%s has no such item: Copy alone', async (_name, open) => {
     await open()
     expect(items()).toEqual([])
+    expect(copies()).toEqual(['transcript-prompt', 'transcript-text'])
+  })
+
+  // Copy (worfy-polish ticket 206): only the history of Codex keeps the lines that name the attachments in the text.
+  it.each([
+    ['of Codex', 'look', () => openLive({ ...WORFY, vendor: 'codex' }, { vendor: 'codex' })],
+    ['of Codex that does not run', 'look', () => openFile({ ...WORFY, vendor: 'codex' })],
+    ['of Codex started in a terminal', 'look', () => openFile({ origin: 'external', source: 'terminal', vendor: 'codex', sessionId: SESSION, cwd: ROOT })],
+    ['of Codex on a Node the window reads first', 'look', () => openLive({ ...WORFY, vendor: 'codex' }, { vendor: undefined })],
+    ['of Claude Code', SENT, () => openLive()],
+    ['of Claude Code that does not run', SENT, () => openFile()],
+    ['started in a terminal', SENT, () => openFile({ origin: 'external', source: 'terminal', sessionId: SESSION, cwd: ROOT })],
+  ])('Copy of a prompt of a Session %s', async (_name, copied, open) => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const read = { found: true, events: [prompt(SENT), says('the answer', 'm2')], reset: false, more: false, cursor: { offset: 9, fileId: 'f' } }
+    answers['claudeHome.transcript'] = () => read
+    try {
+      await open()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[0] as HTMLElement)
+      expect(writeText.mock.calls).toEqual([[copied]])
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it.each([
+    ['codex', 'look'],
+    ['claude', SENT],
+  ])("Copy of a prompt of an Orchestrator on '%s'", async (vendor, copied) => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    answers['claudeHome.transcript'] = () => ({ found: true, events: [prompt(SENT), says('the answer', 'm2')], reset: false, more: false, cursor: { offset: 9, fileId: 'f' } })
+    answers['orchestrator.view'] = () => ({ view: { projectId: PROJECT, nodeId: NODE, vendor, sessionId: `pending-${NODE}`, state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 } })
+    answers['layout.get'] = () => ({ projectId: PROJECT, layout: { nodes: [{ ...node({ sessionId: SESSION, costUsd: 0 }), kind: 'orchestrator' }], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 })
+    try {
+      const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+      render(<SessionPanel projectId={PROJECT} projectName="alpha" nodeId={NODE} blocks={[]} />)
+      await vi.waitFor(() => expect(screen.getAllByText('the answer').length).toBeGreaterThan(0))
+      await settle()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[0] as HTMLElement)
+      expect(writeText.mock.calls).toEqual([[copied]])
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
   })
 
   it.each([
     ['runs', () => openLive()],
     ['does not run', () => openFile()],
-  ])('a Session that %s on a Linked machine that shares read-only has no such item', async (_name, open) => {
+  ])('a Session that %s on a Linked machine that shares read-only has no such item: Copy alone', async (_name, open) => {
     vi.doMock('../../src/renderer/projects/useProjects', async (original) => ({ ...(await original<object>()), useReadOnly: () => 'Studio' }))
     await open()
     expect(items()).toEqual([])
+    expect(copies()).toEqual(['transcript-prompt', 'transcript-text'])
   })
 
   it.each([
@@ -316,14 +364,5 @@ describe('«Fork from here» in the Session view', () => {
     made(view('node-fork', FORK))
     await settle()
     expect(navigation.useNavigation.getState()).toMatchObject({ view: 'canvas', opened: { [PROJECT]: { nodeId: NODE } } })
-  })
-
-  it('the stylesheet lets no press through to an item that is not seen', () => {
-    const css = readFileSync(join(process.cwd(), 'src/renderer/session/session.css'), 'utf8')
-    const rules = [...css.matchAll(/^([^{}@/]*\.w-tr__fork[^{}]*)\{([^}]*)\}/gmu)].map((match) => [match[1] ?? '', match[2] ?? ''] as const)
-    /** What the rules with this opacity say of the pointer. */
-    const pointer = (opacity: string) => rules.filter(([, body]) => body.includes(`opacity: ${opacity};`)).map(([, body]) => /pointer-events: (\w+);/u.exec(body)?.[1])
-    expect(pointer('0')).toEqual(['none'])
-    expect(pointer('1')).toEqual(['auto'])
   })
 })

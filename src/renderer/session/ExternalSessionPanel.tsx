@@ -255,6 +255,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
               find={find.transcript}
               logRef={logRef}
               onFork={forks ? fork : undefined}
+              attachmentLines={(ownData?.vendor ?? vendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
             />
           )}
           <div className="w-composer" style={styles.composer}>

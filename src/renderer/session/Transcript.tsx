@@ -1,4 +1,4 @@
-import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
@@ -11,7 +11,7 @@ import { showToast } from '../toast/toasts'
 import { advisorStatus } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
 import { Narration } from './Narration'
-import { DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, toolSegments, type SubagentRun, type ToolCall, type TranscriptItem } from './fold'
+import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, toolSegments, type SubagentRun, type ToolCall, type TranscriptItem } from './fold'
 import { formatDuration } from './format'
 import { MessageAttachments } from './MessageAttachments'
 import { answeredQuestion, ProductSessionContext, productChatItems, shownInProductChat, type ChatQueue } from './product-session'
@@ -90,9 +90,14 @@ export interface TranscriptProps {
   onJump?: ((row: HTMLElement, jump: TranscriptJump) => void) | undefined
   /**
    * «Fork from here» on a message (worfy-polish ticket 180, fork.ts): gets the message's transcript record. None — a
-   * Session that cannot be forked, a Subagent, a read-only screen — draws no such item; a Product Session's chat never does.
+   * Session that cannot be forked, a Subagent, a read-only screen — draws no such icon (Copy stays); a Product Session's chat never does.
    */
   onFork?: ((recordUuid: string) => void) | undefined
+  /**
+   * The prompts of this Session's history keep the lines worfy added for their attachments in the text, as Codex's do
+   * (codexTranscript): Copy drops them. Claude Code's are cut when the file is read (src/shared/transcript/parse.ts).
+   */
+  attachmentLines?: boolean | undefined
 }
 
 /** What `jump` brings into view: the text row of `anchor` (fold.ts), or the last user's row whose text is `prompt`. */
@@ -172,6 +177,53 @@ function Chevron({ open }: { open: boolean }) {
   )
 }
 
+const ICON = { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const
+
+// The icons under a message (worfy-polish ticket 206). Their clicks are handled once, by the list (Transcript, onAction),
+// and their hover by session.css alone: a long transcript gets no function and no listener per message. Constants, so a
+// render of the list skips them.
+const COPY_ACTION = (
+  <button type="button" className="w-tr__action" data-message-action="copy" data-testid="transcript-copy" aria-label="Copy" title="Copy">
+    <svg {...ICON} className="w-tr__action-idle">
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+      <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />
+    </svg>
+    <svg {...ICON} className="w-tr__action-done" strokeWidth={2}>
+      <path d="M3.5 8.5l3 3 6-7" />
+    </svg>
+  </button>
+)
+const FORK_ACTION = (
+  <button
+    type="button"
+    className="w-tr__action"
+    data-message-action="fork"
+    data-testid="transcript-fork"
+    aria-label="Fork from here"
+    title="Fork from here: a new Session that continues the conversation from this message"
+  >
+    <svg {...ICON}>
+      <circle cx="4.5" cy="3.5" r="1.5" />
+      <circle cx="11.5" cy="3.5" r="1.5" />
+      <circle cx="8" cy="12.5" r="1.5" />
+      <path d="M4.5 5v1A2 2 0 0 0 6.5 8h3a2 2 0 0 0 2-2V5M8 8v3" />
+    </svg>
+  </button>
+)
+
+/** How long Copy shows its check, ms. */
+const COPIED_MS = 1500
+
+/** The icons under the message `item`: their room is there even when none of them is. */
+function MessageActions({ item, lines, fork }: { item: TranscriptItem; lines: boolean; fork: boolean }) {
+  return (
+    <div className="w-tr__actions">
+      {copyText(item, lines) !== '' ? COPY_ACTION : null}
+      {fork ? FORK_ACTION : null}
+    </div>
+  )
+}
+
 /**
  * A row with the label column on the left (who wrote it), as in the F mockups. `at` is shown under
  * the label when `time` is `shown`, only in the label's tooltip when it is `tooltip`. The user's
@@ -182,7 +234,6 @@ function Row({
   labelKind,
   at = null,
   time = 'shown',
-  fork = null,
   children,
   testId,
 }: {
@@ -190,20 +241,17 @@ function Row({
   labelKind?: 'user' | 'assistant'
   at?: number | null
   time?: 'shown' | 'tooltip'
-  /** The item «Fork from here» of a message's row. */
-  fork?: ReactNode
   children: ReactNode
   testId: string
 }) {
   const rowKey = useContext(RowKey)
   const when = useRowTime(at)
   return (
-    <div className={`w-tr__row${labelKind === 'user' ? ' w-tr__row--user' : ''}${fork !== null ? ' w-tr__row--fork' : ''}`} data-testid={testId} data-row={rowKey}>
+    <div className={`w-tr__row${labelKind === 'user' ? ' w-tr__row--user' : ''}`} data-testid={testId} data-row={rowKey}>
       <div className={`w-tr__who w-mono${labelKind ? ` w-tr__who--${labelKind}` : ''}`} title={when !== null && time === 'tooltip' ? when.full : undefined}>
         {label !== undefined ? <span className="w-tr__label">{label}</span> : null}
         {when !== null && time === 'shown' ? <RowTime at={at as number} when={when} /> : null}
       </div>
-      {fork}
       <div className="w-tr__body">{children}</div>
     </div>
   )
@@ -212,9 +260,10 @@ function Row({
 /**
  * A message of a Product Session's chat (ticket 19, Q5): a bubble, the owner's at the right edge and the
  * advisor's at the left, under a meta line with the role, the time and the message's number in the chat
- * (ticket 22), as the owner's prototype draws them.
+ * (ticket 22), as the owner's prototype draws them. Copy is under it (ticket 206).
  */
-function Message({ who, at, number, testId, children }: { who: 'you' | 'advisor'; at: number | null; number: number | undefined; testId: string; children: ReactNode }) {
+function Message({ who, item, number, testId, children }: { who: 'you' | 'advisor'; item: TranscriptItem; number: number | undefined; testId: string; children: ReactNode }) {
+  const { at } = item
   const rowKey = useContext(RowKey)
   const when = useRowTime(at)
   return (
@@ -242,6 +291,7 @@ function Message({ who, at, number, testId, children }: { who: 'you' | 'advisor'
       <div className="w-pmsg__bubble" data-testid="product-message-bubble">
         {children}
       </div>
+      <MessageActions item={item} lines={false} fork={false} />
     </div>
   )
 }
@@ -486,7 +536,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
   const quoted = item.kind === 'prompt' ? parseQuoted(item.text) : null
   if (product && item.kind === 'prompt') {
     return (
-      <Message who="you" at={item.at} number={number} testId="transcript-prompt">
+      <Message who="you" item={item} number={number} testId="transcript-prompt">
         {quoted !== null ? (
           <QuotedPrompt text={item.text} parsed={quoted} attachments={item.attachments} assistant="advisor" find={find('prompt')} />
         ) : item.text !== '' || item.attachments.length === 0 ? (
@@ -511,25 +561,18 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
   }
   if (product && item.kind === 'text') {
     return (
-      <Message who="advisor" at={item.at} number={number} testId="transcript-text">
+      <Message who="advisor" item={item} number={number} testId="transcript-text">
         <div data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
           <Markdown text={item.text} projectId={props.projectId} breaks />
         </div>
       </Message>
     )
   }
-  const { onFork } = props
-  const record = item.kind === 'prompt' || item.kind === 'text' ? item.recordUuid : undefined
-  const fork =
-    onFork === undefined || record === undefined ? null : (
-      <button type="button" className="w-tr__fork" data-testid="transcript-fork" title="A new Session that continues the conversation from this message" onClick={() => onFork(record)}>
-        Fork from here
-      </button>
-    )
+  const fork = props.onFork !== undefined && (item.kind === 'prompt' || item.kind === 'text') && item.recordUuid !== undefined
   switch (item.kind) {
     case 'prompt':
       return (
-        <Row label="you" labelKind="user" at={item.at} testId="transcript-prompt" fork={fork}>
+        <Row label="you" labelKind="user" at={item.at} testId="transcript-prompt">
           {quoted !== null ? (
             <QuotedPrompt text={item.text} parsed={quoted} attachments={item.attachments} assistant={assistant} find={find('prompt')} />
           ) : (
@@ -542,15 +585,17 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
               <MessageAttachments attachments={item.attachments} />
             </>
           )}
+          <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
         </Row>
       )
     case 'text':
       return (
         // The F mockups show no time on the answer: it stays in the label's tooltip.
-        <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text" fork={fork}>
+        <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
             <Markdown text={item.text} projectId={props.projectId} breaks />
           </div>
+          <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
         </Row>
       )
     case 'thinking':
@@ -1124,6 +1169,41 @@ export function Transcript(props: TranscriptProps) {
   // Last: the rows to draw for where the reader is now, after the scroll above moved.
   useLayoutEffect(() => { place() })
 
+  // Copy shows its check, and the screen reader says «Copied», through the document itself: React would draw every row
+  // of the list again for it, twice a copy.
+  const announced = useRef<HTMLDivElement>(null)
+  const copied = useRef<{ button: Element; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const endCopied = useCallback(() => {
+    if (copied.current === null) return
+    clearTimeout(copied.current.timer)
+    copied.current.button.removeAttribute('data-copied')
+    copied.current = null
+    if (announced.current !== null) announced.current.textContent = ''
+  }, [])
+  useEffect(() => endCopied, [endCopied])
+
+  /** A click on an icon under a message (MessageActions): the one handler of the whole list. */
+  const onAction = (event: ReactMouseEvent) => {
+    const button = event.target instanceof Element ? event.target.closest('[data-message-action]') : null
+    const at = index.get(button?.closest('[data-item]')?.getAttribute('data-item') ?? '')
+    const item = at === undefined ? undefined : items[at]
+    if (button === null || item === undefined) return
+    if (button.getAttribute('data-message-action') === 'fork') {
+      if ((item.kind === 'prompt' || item.kind === 'text') && item.recordUuid !== undefined) props.onFork?.(item.recordUuid)
+      return
+    }
+    void globalThis.navigator?.clipboard
+      ?.writeText(copyText(item, props.attachmentLines === true))
+      .then(() => {
+        if (announced.current === null) return
+        endCopied()
+        button.setAttribute('data-copied', '')
+        announced.current.textContent = 'Copied'
+        copied.current = { button, timer: setTimeout(endCopied, COPIED_MS) }
+      })
+      .catch((error: unknown) => console.error('[transcript] copy failed', error))
+  }
+
   const loadEarlier = () => {
     const element = log.current
     if (element) {
@@ -1227,6 +1307,7 @@ export function Transcript(props: TranscriptProps) {
 
   return (
     <>
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- one listener for the icons of every message inside, which are buttons: a key on them comes up as a click. */}
       <div
         ref={(element) => {
           log.current = element
@@ -1236,6 +1317,7 @@ export function Transcript(props: TranscriptProps) {
         role="log"
         aria-label="Transcript"
         data-testid="transcript"
+        onClick={onAction}
         onScroll={() => {
           track()
           place()
@@ -1252,6 +1334,7 @@ export function Transcript(props: TranscriptProps) {
           <Lines.Provider value={lines}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</Lines.Provider>
         </NowContext.Provider>
       </div>
+      <div ref={announced} className="w-qsr" aria-live="polite" data-testid="transcript-copied" />
       {leftAt !== null && overflows ? (
         <div className="w-tr-latest">
           <button type="button" className="w-tr-latest__button" aria-label={news ? 'Jump to latest, new messages' : 'Jump to latest'} title="Jump to latest" data-testid="transcript-latest" onClick={jumpToLatest}>
