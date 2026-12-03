@@ -397,11 +397,16 @@ A work tree on a detached HEAD with no rebase in progress is a review tree: a Su
 and the refusal tells it to mutate a copy outside the repository. During a rebase the branch being rebased decides, as on
 that branch. A folder copy or move counts as a write of the whole folder only where a folder lands as or over a folder
 above a verification path (`cp -RT tmpl .github`, `mv tmpl/workflows .github/`); a file moved into `.github/` is that one
-file. A glob source (`cp -r tmpl/* .github/`) and a `cp` source ending in `/` are not expanded: `land` catches them at
-merge. Two kinds of Project are not checked yet: a Project of several repositories, whose
-trail entries start with the repository's name, and a Profile without a `tickets.branch` template, where no branch names a
-Ticket. `land` still checks their PRs. A read that fails or runs out of the guard's 8 s budget (`bin/profile`, git, the
-trail) lets the call through, and so does a failure inside the check: `land` checks the PR at merge.
+file. A `cp` source ending in `/` (`cp -R tmpl/ .github`: on macOS `cp` copies the folder's contents) also counts as a
+write of the destination itself. So does a glob source (`cp -r tmpl/* .github/`), which the guard does not expand,
+unless no name it may stand for is on the way to a verification path (`mv *.md .github/` passes). `cp` without a
+recursive flag copies files only, and a glob changes nothing there. The root of the repository does not count as such a
+destination (`cp -R tmpl/ .` and `mv tmpl/* ./` pass), and a source in braces without a glob is not expanded: `land`
+catches both at merge. Two kinds of Project are not checked yet: a Project of several repositories, whose trail entries start with the
+repository's name, and a Profile without a `tickets.branch` template, where no branch names a Ticket. `land` still checks
+their PRs. A read that fails or runs out of the guard's 8 s budget (`bin/profile`, git, the trail) lets the call through,
+and so do a failure inside the check and a `worktree.base` that is not `<remote>/<branch>`, with the Tickets in the
+repository: `land` checks the PR at merge.
 
 **Protected areas.** On every call of every Session, in any permission mode (`bypassPermissions` and Codex's Full
 access included, where worfy's approval policy sees no request), the guard stops a write or a removal in:
