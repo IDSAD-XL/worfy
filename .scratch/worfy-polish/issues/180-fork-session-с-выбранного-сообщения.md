@@ -46,12 +46,14 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 - [ ] «Fork from here» на сообщении открывает новую Session Node, которая продолжает разговор с этого сообщения;
   исходная Session и её transcript не меняются. Test на это, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork.test.ts test/unit/session-fork.test.tsx` exit 0, 57 passed · mac - · f59edf528138f74b18a4ad01edd1c904b57f50d5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork.test.ts test/contract/session-fork-worker.test.ts test/contract/session-fork-app.test.ts test/unit/session-fork.test.tsx` exit 0 (before the round 2 fixes exit 1) · mac - · b3f6cf7a324d78e9d60cff3186840b3527a8739f
 - [ ] (вручную) Сделай: в Stable worfy открой Session с разговором, на сообщении в середине выбери «Fork from here» →
   Должно быть: появилась новая Session Node, она помнит разговор до этого сообщения и не помнит, что было после;
   исходная Session не изменилась.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the unit and contract test files of the touched modules (422 files, 11643 passed, 79 skipped), exit 0 each · mac - · f59edf528138f74b18a4ad01edd1c904b57f50d5
+  - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the unit and contract test files of the touched modules (426 files, 11830 passed, 79 skipped), exit 0 each; `pnpm test:perf` exit 0 · mac - · b3f6cf7a324d78e9d60cff3186840b3527a8739f
 
 ## Итог
 
@@ -68,7 +70,7 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 **Выбрана функция, а не опции запроса.** С опциями новый transcript появился бы только после первого сообщения: до него
 view пустой, а после перезапуска worfy место fork-а потеряно; без запуска Claude Code это не проверить. Функция
 копирует сразу, и новая Session Node — обычный Resume копии. Читает и пишет она через `sessionStore` worfy
-(`src/main/vendors/claude/fork.ts`): сама SDK ищет в `CLAUDE_CONFIG_DIR` процесса, а не в Claude home worfy. Исходный файл
+(`src/main/vendors/claude/fork-copy.ts`): сама SDK ищет в `CLAUDE_CONFIG_DIR` процесса, а не в Claude home worfy. Исходный файл
 никто не пишет; новый создаётся рядом, с правами 0600, только если имени ещё нет.
 
 ADR-0005: Amendment 2026-12-03, назван Orchestrator-ом; владелец увидит в утреннем отчёте.
@@ -90,11 +92,16 @@ ADR-0005: Amendment 2026-12-03, назван Orchestrator-ом; владелец
 - После сжатия: сообщение до границы даёт копию до границы, после — копия держит границу и итог сжатия.
 - id живого сообщения берётся из файла: текст — по id сообщения и тексту, prompt — по тексту и следующему событию. Пока агент
   не ответил на prompt, пункта на нём нет. Сообщение раньше прочитанного окна получает пункт после «Load earlier».
-- Кнопка видна под указателем или при фокусе в строке; второе нажатие, пока fork делается, ничего не делает. Отказ — toast.
+- Два одинаковых блока текста в одном сообщении пункта не получают: какой из них какой, по файлу не узнать.
+- Кнопка видна (и нажимается) под указателем или при фокусе в строке; второе нажатие, пока fork делается, ничего не делает. Отказ — toast.
   Ушёл в другую Session — назад не возвращает. Имя копии — по умолчанию SDK («… (fork)»).
-- Страница `docs/features/sessions.md` дополнена; перевод — по общему правилу, не здесь.
+- Fork делает worker thread — свой на каждый fork (`fork-worker.ts`, как у transcript index: `?modulePath`); main (`fork.ts`)
+  получает id или текст отказа. Worker умер, не стартовал или не ответил за 60 секунд — отказ «The copy of the transcript
+  stopped before it was whole», его файл main убирает; копию в main worfy не делает никогда. Отказ убирает и picks из
+  `session-settings.json`.
+- Страницы `docs/features/sessions.md` и `docs/features/transcripts-and-usage.md` дополнены; перевод — по общему правилу.
 
-Проверки (commit f59edf528):
+Проверки первого круга (commit f59edf528):
 - `test/contract/session-fork.test.ts` написан до правки: exit 1, 33 failed из 33. `test/unit/session-fork.test.tsx` написан
   после кода окна; что он ловит, показывают мутанты.
 - оба файла после правки — exit 0, 57 passed; unit и contract test-ы затронутых модулей — 422 файла, 11643 passed, exit 0.
@@ -104,6 +111,20 @@ ADR-0005: Amendment 2026-12-03, назван Orchestrator-ом; владелец
 - 43 мутанта (права и picks, выключенные MCP, папка, вид Node, место копии, каждое правило «какие сообщения», сопоставление
   живых событий, каждое условие пункта в окне) — красные; один («prompt из любого промежутка») сначала был зелёным, test
   добавлен.
-- Не проверено: настоящий Claude Code на копии (пункт 3, вручную); вид кнопки глазами; очень большой transcript — чтение и
-  запись идут частями, но сама функция SDK обрабатывает записи одним куском и может задержать main; соединение в
-  `app-node-sessions.ts` без своего test-а; `ci-ok` ждёт Orchestrator.
+
+Проверки второго круга (после review, commit b3f6cf7a3):
+- test-ы до правок кода: `session-fork.test.ts` и `session-fork-worker.test.ts` не собирались (нет `fork-copy.ts`),
+  `session-fork-app.test.ts` 1 failed, `session-fork.test.tsx` 3 failed (одинаковые блоки, CSS и test потока deltas, который
+  потом переписан на `foldTranscript`: код `fold.ts` не менялся). После — exit 0.
+- `pnpm test:perf`, сценарий `session-fork` (120 000 записей, около 150 МБ): копия в main — 212,6 мс (лучший из трёх), красный;
+  в worker-е — p99 2,4 мс, самый длинный блок 5,3 мс.
+- Worker и SDK внутри `app.asar` — test: настоящий архив, настоящая функция SDK, Node из Electron. Файл из `electron-vite build`
+  проверен тем же test-ом локально (в CI сборки нет, он пропускается). Сама упакованная worfy не запускалась.
+- Разговор с отмоткой (ветка `parentUuid`): копия продолжает ветку выбранного сообщения — test.
+- unit и contract test-ы затронутых модулей — 426 файлов, 11830 passed, 79 skipped, exit 0; `pnpm typecheck`, `pnpm lint` — exit 0.
+- 34 мутанта (все названные в review) — красные; два («последний» и «первый из одинаковых блоков файла») сначала были
+  зелёными, test дополнен.
+- Не проверено: настоящий Claude Code на копии (пункт 3, вручную); вид кнопки глазами; worker в упакованной worfy; на Windows —
+  удаление недописанного файла сразу после остановки worker-а посреди записи. Пустой файл остаётся, если worker
+  остановлен между созданием файла и сообщением о нём; picks и копия — если после копии не удалась запись самой Node. Весь
+  набор и `ci-ok` — CI, ждёт Orchestrator.

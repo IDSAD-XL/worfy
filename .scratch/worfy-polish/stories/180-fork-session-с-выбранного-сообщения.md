@@ -36,10 +36,10 @@ export function forkableEvents(entries: readonly TranscriptEntry[]): AgentEvent[
 
 ## 3. Как копируется разговор
 
-Code: `src/main/vendors/claude/fork.ts:71-89` · key lines: 75, 76, 79, 81, 83, 84
+Code: `src/main/vendors/claude/fork-copy.ts:77-96` · key lines: 81, 82, 85, 87, 89, 91
 
 ```ts
-export async function forkTranscript(path: string, sessionId: string, messageUuid: string): Promise<string> {
+export async function copyTranscript(path: string, sessionId: string, messageUuid: string, writing: (forkId: string) => void): Promise<string> {
   const entries = await readEntries(path)
   // The rule of the transcript the person sees: the windows offer «Fork from here» on these messages alone.
   const record = entries.find((entry) => entry.uuid === messageUuid)
@@ -51,8 +51,9 @@ export async function forkTranscript(path: string, sessionId: string, messageUui
     sessionStore: {
       load: (key) => Promise.resolve(key.sessionId === sessionId ? entries : null),
       append: async (key, copied) => {
-        if (!UUID.test(key.sessionId) || key.sessionId === sessionId) throw new Error(`the Agent SDK would write the fork as ${key.sessionId}`)
-        await writeEntries(join(dirname(path), `${key.sessionId}.jsonl`), copied)
+        const file = forkFile(path, sessionId, key.sessionId)
+        if (file === null) throw new Error(`the Agent SDK would write the fork as ${key.sessionId}`)
+        await writeEntries(file, copied, () => writing(key.sessionId))
       },
     },
   })
@@ -61,16 +62,17 @@ export async function forkTranscript(path: string, sessionId: string, messageUui
 ```
 
 - Что делает: функция SDK режет разговор по сообщение включительно и даёт записям новые id; worfy читает исходный файл и
-  пишет один новый рядом. Claude Code не запускается.
+  пишет один новый рядом. Claude Code не запускается. Всё это идёт в worker thread (`fork-worker.ts`); main
+  (`fork.ts`) получает id или текст отказа, а файл умершего worker-а убирает.
 - Почему здесь: SDK импортирует только `src/main/vendors/claude/`. Функция, а не опции запроса, — выбор из «Итога».
 - Без него: новый transcript появился бы только с первым сообщением, и до него view пустой.
 - Требование: [Готово, когда](../issues/180-fork-session-с-выбранного-сообщения.md#готово-когда)
-- Риски и пробелы test-ов: `sessionStore` в типах SDK помечен `@alpha`. SDK обрабатывает записи одним куском: очень большой
-  transcript может задержать main, это не измерено. Настоящий Claude Code на копии не запускался.
+- Риски и пробелы test-ов: `sessionStore` в типах SDK помечен `@alpha`. Одним куском 120 000 записей держали main
+  212 мс, в worker-е — 5 мс. Файл, созданный за миг до остановки worker-а, main не знает: он останется пустым. Настоящий Claude Code на копии не запускался.
 
 ## 4. Новая Session Node и её права
 
-Code: `src/main/agent/node-sessions.ts:430-453` · key lines: 433, 438, 441, 444, 448, 449, 451
+Code: `src/main/agent/node-sessions.ts:431-462` · key lines: 434, 439, 442, 445, 449, 450, 460
 
 ```ts
   async fork(projectId: string, sessionId: string, messageId: string): Promise<SessionNodeView> {
@@ -92,30 +94,47 @@ Code: `src/main/agent/node-sessions.ts:430-453` · key lines: 433, 438, 441, 444
       // The picks are kept before there is a Node: one without its own would start in the default permission mode.
       const nodeId = randomUUID()
       this.deps.settings.write(projectId, nodeId, settings)
-      const copied = await copy(sessionId, root, messageId)
+      const copied = await copy(sessionId, root, messageId).catch((refusal: unknown) => {
+        // No Node comes of it: its picks go too.
+        try {
+          this.deps.settings.remove(projectId, nodeId)
+        } catch (error) {
+          console.warn(`worfy: the picks of a refused fork stay in session-settings.json (Node ${nodeId}):`, error)
+        }
+        throw refusal
+      })
       this.addNode(projectId, { origin: 'worfy', vendor, sessionId: copied }, nodeId)
       return this.launch(projectId, nodeId, verdict.cwd, copied, vendor, undefined, { settings, mcpOff })
     })
   }
 ```
 
-- Что делает: отказывает словами до того, как что-то создано; берёт папку и права источника; пишет picks, копию, Node; новая
+- Что делает: отказывает словами, и ничего созданного не остаётся; берёт папку и права источника; пишет picks, копию, Node; новая
   Node делает Resume копии. Источник только читается.
 - Почему здесь: рядом с Resume, чьё правило папки (`resumeVerdict`) используется без проверки «уже работает»: копия — другой
   transcript.
 - Без него: новая Node стартовала бы в режиме по умолчанию — с большими правами, чем у источника.
 - Требование: [Что строить](../issues/180-fork-session-с-выбранного-сообщения.md#что-строить)
-- Риски и пробелы test-ов: если после записи picks копия не удалась, строка picks без Node остаётся в файле. Соединение в
-  `app-node-sessions.ts` своего test-а не имеет.
+- Риски и пробелы test-ов: при отказе копии picks убираются; не убрались — строка в логе, человеку — сам отказ. Не удалась
+  сама Node после копии — копия и picks остаются.
 
 ## 5. Как живое сообщение узнаёт свою запись
 
-Code: `src/renderer/session/fork.ts:46-69` · key lines: 55, 58, 60, 62
+Code: `src/renderer/session/fork.ts:51-83` · key lines: 60, 69, 72, 74, 76
 
 ```ts
 export function withRecords(events: readonly AgentEvent[], { texts, prompts }: TranscriptRecords): readonly AgentEvent[] {
   if (texts.size === 0 && prompts.size === 0) return events
   const named = [...events]
+  /** The blocks that stand in `events` more than once. */
+  const seen = new Set<string>()
+  const twice = new Set<string>()
+  for (const event of events) {
+    if (event.type !== 'text') continue
+    const key = textKey(event)
+    if (seen.has(key)) twice.add(key)
+    seen.add(key)
+  }
   // From the end: the prompts before the event last met, the nearest one last.
   let before: { text: string; uuid: string }[] = []
   let changed = false
@@ -125,7 +144,7 @@ export function withRecords(events: readonly AgentEvent[], { texts, prompts }: T
     if (id !== null) before = [...(prompts.get(id) ?? [])]
     if (event.type !== 'text' && !(event.type === 'notice' && event.kind === 'user')) continue
     let uuid = event.recordUuid
-    if (event.type === 'text') uuid ??= texts.get(textKey(event))
+    if (event.type === 'text') uuid ??= twice.has(textKey(event)) ? undefined : (texts.get(textKey(event)) ?? undefined)
     else {
       const found = before.map((each) => each.text).lastIndexOf(typed(event) ?? '')
       if (found >= 0) uuid ??= before[found]?.uuid
@@ -143,7 +162,8 @@ export function withRecords(events: readonly AgentEvent[], { texts, prompts }: T
 - Почему здесь: id записи есть только в файле, а работающая Session показывается живыми событиями.
 - Без него: у работающей Session пункта не было бы ни на одном новом сообщении.
 - Требование: [Что строить](../issues/180-fork-session-с-выбранного-сообщения.md#что-строить)
-- Риски и пробелы test-ов: prompt без ответа пункта не получает; два одинаковых prompt-а различаются порядком.
+- Риски и пробелы test-ов: prompt без ответа пункта не получает; два одинаковых prompt-а различаются порядком; два
+  одинаковых блока одного сообщения пункта не получают.
 
 ## 6. Что сознательно не меняли
 
@@ -155,8 +175,9 @@ fork-аются. «Always allow», черновик и очередь не ко�
 ## 7. Как проверено
 
 `node scripts/vitest-electron.mjs test/contract/session-fork.test.ts` — до правки exit 1 (33 failed); с
-`test/unit/session-fork.test.tsx` после правки exit 0 (57 passed); 422 файла затронутых модулей, `pnpm typecheck`,
-`pnpm lint` — exit 0; 43 мутанта красные.
+`test/unit/session-fork.test.tsx` и test-ами worker-а после правки exit 0; 426 файлов затронутых модулей, `pnpm typecheck`,
+`pnpm lint` — exit 0; `pnpm test:perf`: `session-fork` p99 2,4 мс (копия в main — 212,6 мс, красный); мутанты красные: 43 в
+первом круге, 34 во втором.
 
 - Требование: [Готово, когда](../issues/180-fork-session-с-выбранного-сообщения.md#готово-когда)
 
@@ -165,14 +186,14 @@ fork-аются. «Always allow», черновик и очередь не ко�
 1. Почему fork разрешён, пока источник работает, хотя Resume в этом случае отказывает?
 
    - Ответ: Resume писал бы тот же transcript вторым процессом. Fork читает его и пишет новый файл под другим id.
-   - Строки: `src/main/agent/node-sessions.ts:441`
+   - Строки: `src/main/agent/node-sessions.ts:442`
 
 2. Почему picks пишутся до копии и до Node?
 
    - Ответ: Node без своих picks стартует в режиме по умолчанию; если записать их не удалось, fork отказывает, ничего не создав.
-   - Строки: `src/main/agent/node-sessions.ts:448`
+   - Строки: `src/main/agent/node-sessions.ts:449`
 
 3. Что получит prompt, который агент ещё не начал отвечать, если такие же слова уже есть в файле?
 
    - Ответ: Ничего: запись ищется только среди prompt-ов перед тем же следующим событием, а его в файле ещё нет.
-   - Строки: `src/renderer/session/fork.ts:55`
+   - Строки: `src/renderer/session/fork.ts:69`
