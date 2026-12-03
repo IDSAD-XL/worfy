@@ -1,6 +1,6 @@
 ---
 name: gate-queue
-description: Process the cross-machine gate queue — every open PR that carries the label of the profile's cross_machine_gate and waits for this machine — "/worfy:gate-queue", "process the gate queue", worfy's action "Process gate queue". Runs only on the machine whose profile has cross_machine_gate.role serve; skill epic-wave starts its section 1 with it, and worfy Autopilot sends it when it has no wave to run. Rebases each waiting PR, runs the gate full and the commands of the PR's checks section, reports in the PR, then merges it or leaves a red report.
+description: Use on "/worfy:gate-queue", "process the gate queue", worfy's "Process gate queue" and from epic-wave, where cross_machine_gate.role is serve. Runs the gate on each open PR waiting for this machine, then merges it or reports red.
 ---
 
 # Process the cross-machine gate queue

@@ -124,6 +124,41 @@ describe('a manual-only skill is manual-only in Codex too', () => {
   })
 })
 
+// worfy-polish 178: Claude Code and Codex put the name and the description of every skill into the
+// model's context, and the list has a limit: 8 000 characters when the model's window is not known.
+// Past it descriptions are cut first, and Codex then drops skills. The skills of other plugins share
+// the limit, so worfy's stay well under it. `<…>` in a description reads as an XML tag; the copied
+// skills (THIRD_PARTY.md) keep the text of upstream.
+describe('the descriptions of the skills fit the skill list of the hosts', () => {
+  const SKILLS = join(HARNESS, 'skills')
+  const skills = readdirSync(SKILLS, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && existsSync(join(SKILLS, entry.name, 'SKILL.md')))
+    .map((entry) => entry.name)
+  const section = /^## Copied skills\r?\n([\s\S]*?)^## /m.exec(readFileSync(join(SKILLS, 'THIRD_PARTY.md'), 'utf8'))?.[1] ?? ''
+  const named = new Set([...section.matchAll(/`([a-z-]+)`/g)].map((match) => match[1] ?? ''))
+  const own = skills.filter((name) => !named.has(name))
+  // The value without its quotes; a value folded over indented lines counts whole.
+  const description = (name: string): string => {
+    const front = /^---\r?\n([\s\S]*?)\r?\n---\r?(?:\n|$)/.exec(readFileSync(join(SKILLS, name, 'SKILL.md'), 'utf8'))?.[1] ?? ''
+    const value = (/^description:[ \t]*(.*(?:\r?\n[ \t]+.*)*)/m.exec(front)?.[1] ?? '').trim()
+    return /^(["'])([\s\S]*)\1$/.exec(value)?.[2] ?? value
+  }
+
+  it('reads the skills: 20 copied, a description in each', () => {
+    expect(skills.length - own.length).toBe(20)
+    expect(own.length).toBeGreaterThan(10)
+    expect(skills.filter((name) => description(name) === '')).toEqual([])
+  })
+
+  it('has at most 6 000 characters of description in all skills together', () => {
+    expect(skills.reduce((sum, name) => sum + description(name).length, 0)).toBeLessThanOrEqual(6000)
+  })
+
+  it('has no angle bracket in the description of a skill of its own', () => {
+    expect(own.filter((name) => /[<>]/.test(description(name)))).toEqual([])
+  })
+})
+
 // worfy-product-session ticket 10, the Epic spec's risk 1: the rule set of a Session is chosen by
 // WORFY_SESSION_KIND, which worfy puts into the `env` of a Product Session (sessionOptions). That works only
 // if the process of a SessionStart hook gets the environment the Agent SDK gave Claude Code. The real

@@ -1,6 +1,6 @@
 ---
 name: orchestrator-rules
-description: The orchestrator rules a main session needs at one moment, not every turn — Quota (before a phase, and at the fifth file it edits itself), Long output (before a test suite, build, linter or `land` run, and before reading agent output), Ticket status (before `claim`, `block` or `done`), State file (at a phase boundary and at session end) and State file vs ADR. Use when the orchestrator rules name one of these sections.
+description: Use when the orchestrator rules name Quota (before a phase, at the fifth file edited), Long output (before tests, a build, `land`), Ticket status (before `claim`, `block`, `done`), State file (phase or session end) or State file vs ADR. Holds those rules.
 ---
 
 # Orchestrator rules for their moment

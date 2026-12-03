@@ -1,6 +1,6 @@
 ---
 name: ship-ticket
-description: Carry one ticket of any registered project from claim to the finish its profile declares — worktree or main checkout, reserved ADR/migration numbers, failing test first, bare verification runs, review agents, then PR + green CI + merge + production check, or locally green checks. Project commands, paths, deploy and numbering come from `${CLAUDE_PLUGIN_ROOT}/bin/profile`. Use when starting or resuming work on a ticket from the project's ticket folder (`tickets.path`, e.g. .scratch/<epic>/issues/), when running a wave of them, or when reviewing a PR another session or person wrote ("review #237 — low").
+description: 'Use when shipping, starting or resuming a ticket, running a wave of them, or reviewing a PR another session or person wrote ("review #237 — low"). Carries one ticket from claim to the finish its profile declares.'
 ---
 
 # Carry a ticket from claim to finish
