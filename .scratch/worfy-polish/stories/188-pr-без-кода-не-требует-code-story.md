@@ -128,3 +128,15 @@ Story, которая в PR есть, проверяется как раньше
 2. Что будет, если Profile не прочитан?
    - Ответ: ошибка чтения ловится, в log пишется причина, и story требуется.
    - Строки: `harness/bin/land:1028-1031`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 9f633b4c9. Round 1 (61621f0b6): correctness VERIFIED with lows; tests REJECTED for one med: no test held the base the diff is taken from (the mutant `base = head~1` in storyExempt was green). Round 2 (9f633b4c9, narrow, the delta only: land-story.test.sh, one phrase of docs/features/projects.md in both languages, ticket and Code story; harness/bin/land unchanged): VERIFIED; 5 of 5 mutants that survived round 1 are red, land-story 63 passed.
+>
+> Noted (low, no ticket): the phrase "only in the folders" of the page is shorter than the rule (a deletion and a symlink there still need a story); the Russian page links to a translation without the exemption yet; `changedPaths`/`prDiff` of land read the diff without --ignore-submodules=none (before this PR).
+> Not verified: Windows by hand (the CI jobs cover it); land against GitHub with the field set in the worfy Profile (the Profile value is set after the merge and the Stable update).
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 268k subagent tokens of the tests reviewer as reported (cumulative)

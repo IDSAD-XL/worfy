@@ -1,7 +1,8 @@
 # 188 — PR без кода не требует Code story
 
 Type: task
-Status: claimed 2026-12-02T23:32Z
+Status: done 2026-12-03T01:40Z
+PR: #2550
 Blocked by: None — can start immediately
 Source: решение владельца 2026-12-01 (Q3 раунда вопросов, «1-4 все да»): PR, который меняет только `.scratch/` и
 `evals-history/`, освобождён от Code story, и `land` не должен её требовать. Повод — worfy-harness-eval 05 (PR #2463):
@@ -47,14 +48,19 @@ ticket worfy-harness-eval 05», и story пришлось дописывать �
 - [ ] Сначала красный test: PR только с `.scratch/` и `evals-history/` без story — `land` ждёт; после правки — нет.
   - evidence: test-run pass · `bash harness/bin/tests/land-story.test.sh` exit 0 (59 passed; red before the change: 4 failed) · mac - · 31de989935400ebab4602ea7a243a5ed42111a01
   - evidence: test-run pass · `bash harness/bin/tests/land-story.test.sh` exit 0 (63 passed) · mac - · 3ac9cff6eb9d25c5f50adad43a4d5c81de33fef4
+  - evidence: review pass · PR #2550 · - - · 9f633b4c9aa61d8df0a3e0a82e09fe863c914595
 - [ ] Test: PR с теми же путями плюс один файл кода без story — `land` ждёт, как раньше.
   - evidence: test-run pass · `bash harness/bin/tests/land-story.test.sh` exit 0 (59 passed) · mac - · 31de989935400ebab4602ea7a243a5ed42111a01
   - evidence: test-run pass · `bash harness/bin/tests/land-story.test.sh` exit 0 (63 passed) · mac - · 3ac9cff6eb9d25c5f50adad43a4d5c81de33fef4
+  - evidence: review pass · PR #2550 · - - · 9f633b4c9aa61d8df0a3e0a82e09fe863c914595
 - [ ] Правило в `TICKETS.md` и skill-ах — одна фраза, без расхождения с кодом.
   - evidence: test-run pass · `bash harness/bin/tests/agents-text.test.sh` exit 0 · mac - · 31de989935400ebab4602ea7a243a5ed42111a01
+  - evidence: review pass · PR #2550 · - - · 9f633b4c9aa61d8df0a3e0a82e09fe863c914595
 - [ ] Все unit- и contract-test-ы `harness/` зелёные — exit code в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-scripts-1.test.ts test/contract/harness-scripts-2.test.ts test/contract/harness-scripts-3.test.ts test/contract/harness-scripts-4.test.ts` exit 0, HARNESS_SCRIPTS_PART 1/2 and 2/2 · mac - · bd8cada5a0ed3ae60afc20539174e1e9728c8d2c
+  - evidence: review pass · PR #2550 · - - · 9f633b4c9aa61d8df0a3e0a82e09fe863c914595
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47004513205/job/143935480025 · ci - · 9f633b4c9aa61d8df0a3e0a82e09fe863c914595
 
 ## Итог
 
