@@ -258,7 +258,8 @@ got it: one that main took out meanwhile comes back with the PR. Which added tra
 could reach; a plain path counts when it is a verification path or a folder above one (`.github/workflows/ci.yml` and
 `.claude` count, `notes/x.md` does not). A folder above one counts because a later PR whose trail names it could make
 it a link or a submodule. An entry is older than its verification path when the PR that brought it to the main branch
-had no owner's mark: `land` asks that mark of every entry that is a verification path when it comes. The PR then waits with
+had no owner's mark: `land` asks that mark of every entry that is a verification path when it comes, but not in its own
+documents PR, and an entry merged without `land` has none either. The PR then waits with
 `verification path <paths>: trail entry of <epic> <NN> predates its verification path — the owner's mark`. The PR of an
 entry is the one GitHub names for the last commit of the main branch that put the entry into the Ticket file: a moved or
 reformatted line keeps its commit, a renamed file puts every entry in anew. A commit with no merged PR counts as no mark.
