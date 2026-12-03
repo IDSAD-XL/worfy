@@ -1,7 +1,8 @@
 # 185 — Старая запись trail даёт право менять путь проверок без отметки владельца
 
 Type: bug
-Status: claimed 2026-12-03T06:01Z
+Status: done 2026-12-03T08:34Z
+PR: #2568
 Branch: worfy-polish/185
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-29 (вопрос Q5 после [worfy-harness-guarantees 10](../../worfy-harness-guarantees/issues/10-отказы-guard-в-journal-и-run-history-кнопка-владельца.md)):
@@ -52,22 +53,28 @@ Risk: high
   до правки — в «Итог».
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (111 passed; red with the land of the base: 16 failed) · mac - · c6ac1af3f68c166ee890bc18d4708567a73647bf
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (119 passed; red with the land of the base: 16 failed) · mac - · 57c3999c7ef1885de00dec75d196ef26e7b715b0
+  - evidence: review pass · PR #2568 · - - · 721f15546040ca5e0a118df166c90c7e12161646
 - [ ] После правки такой PR ждёт с причиной из пункта 1 «Что строить», а с отметкой `owner` на head проходит: test.
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (old entry: waits, owner pending, owner success) · mac - · c6ac1af3f68c166ee890bc18d4708567a73647bf
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (old entry: waits, owner pending, owner success) · mac - · 57c3999c7ef1885de00dec75d196ef26e7b715b0
+  - evidence: review pass · PR #2568 · - - · 721f15546040ca5e0a118df166c90c7e12161646
 - [ ] Запись, добавленная с отметкой владельца, и путь, который не является путём проверок, PR не задерживают: test.
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (its PR had the mark; the list of its day; no verification path) · mac - · c6ac1af3f68c166ee890bc18d4708567a73647bf
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (its PR had the mark; no verification path) · mac - · 57c3999c7ef1885de00dec75d196ef26e7b715b0
+  - evidence: review pass · PR #2568 · - - · 721f15546040ca5e0a118df166c90c7e12161646
 - [ ] Ошибка чтения истории записи — PR ждёт: test.
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0, `node scripts/vitest-electron.mjs test/unit/ticket-trail.test.ts` exit 0 · mac - · c6ac1af3f68c166ee890bc18d4708567a73647bf
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (shallow, missing version, gh 502), `node scripts/vitest-electron.mjs test/unit/ticket-trail.test.ts` exit 0 · mac - · 57c3999c7ef1885de00dec75d196ef26e7b715b0
+  - evidence: review pass · PR #2568 · - - · 721f15546040ca5e0a118df166c90c7e12161646
 - [ ] `land --verification` показывает такую запись: test.
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (old entry: land --verification) · mac - · c6ac1af3f68c166ee890bc18d4708567a73647bf
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (land --verification), `node scripts/vitest-electron.mjs test/unit/owner-mark.test.ts test/unit/pr-inbox-verification.test.tsx` exit 0 · mac - · 57c3999c7ef1885de00dec75d196ef26e7b715b0
+  - evidence: review pass · PR #2568 · - - · 721f15546040ca5e0a118df166c90c7e12161646
 - [ ] Все unit и contract test-ы `harness/bin/tests/` модуля `land` и `ticket-trail` — exit 0; `ci-ok` зелёный на
   head PR.
   - evidence: test-run pass · `bash harness/bin/tests/land.test.sh`, `land-stage`, `land-story`, `land-epic-story`, `land-docs-hold`, `land-docs-queue`, `land-verification` exit 0; `node scripts/vitest-electron.mjs test/unit/ticket-trail.test.ts` exit 0 · mac - · c6ac1af3f68c166ee890bc18d4708567a73647bf
   - evidence: test-run pass · `bash harness/bin/tests/land.test.sh`, `land-stage`, `land-story`, `land-epic-story`, `land-docs-hold`, `land-docs-queue`, `land-verification` exit 0; `node scripts/vitest-electron.mjs test/unit/ticket-trail.test.ts` exit 0 · mac - · 57c3999c7ef1885de00dec75d196ef26e7b715b0
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47064440607/job/144116916318 · ci - · 721f15546040ca5e0a118df166c90c7e12161646
 
 ## Итог
 
