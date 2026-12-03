@@ -37,6 +37,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  // The region outlives the blocks: without it each test starts as a page with no block yet.
+  for (const region of screen.queryAllByTestId('code-copied')) region.remove()
   vi.useRealTimers()
   vi.restoreAllMocks()
   forgetQuotesInMemory()
@@ -275,16 +277,16 @@ describe('find and the comments on quotes', () => {
       </>
     )
   }
-  /** Selects `quote` in the code of the block and comments on it. */
-  async function commentOn(quote: string): Promise<void> {
-    const code = document.querySelector('pre code')!.firstChild as Text
+  /** Selects `quote` in the code of the block, or in the element named, and comments on it. */
+  async function commentOn(quote: string, where = 'pre code'): Promise<void> {
+    const words = document.querySelector(where)!.firstChild as Text
     const range = document.createRange()
-    range.setStart(code, code.data.indexOf(quote))
-    range.setEnd(code, code.data.indexOf(quote) + quote.length)
+    range.setStart(words, words.data.indexOf(quote))
+    range.setEnd(words, words.data.indexOf(quote) + quote.length)
     document.getSelection()!.removeAllRanges()
     document.getSelection()!.addRange(range)
-    fireEvent.mouseDown(code.parentElement!, { button: 0 })
-    fireEvent.mouseUp(code.parentElement!)
+    fireEvent.mouseDown(words.parentElement!, { button: 0 })
+    fireEvent.mouseUp(words.parentElement!)
     fireEvent.click(await screen.findByTestId('quote-button'))
     const popover = await screen.findByTestId('quote-popover')
     fireEvent.change(within(popover).getByTestId('quote-popover-text'), { target: { value: 'Why?' } })
@@ -297,7 +299,11 @@ describe('find and the comments on quotes', () => {
     const text = `First.\n\n${fence(RUN)}\n\nLast.`
     render(<View text={text} />)
     await commentOn('--run one')
-    expect(readQuotes('p1/n1/s1').drafts).toMatchObject([{ quote: '--run one', start: markdownText(text).indexOf('--run one'), text: 'Why?' }])
+    await commentOn('Last', '.w-md > p:last-child')
+    expect(readQuotes('p1/n1/s1').drafts).toMatchObject([
+      { quote: '--run one', start: markdownText(text).indexOf('--run one'), text: 'Why?' },
+      { quote: 'Last', start: markdownText(text).indexOf('Last'), text: 'Why?' },
+    ])
   })
 
   it('Copy over a commented line copies and opens no comment; a click on the line beside it still does', async () => {
