@@ -125,7 +125,7 @@ function baseBranch(profile, originHead) {
 
 ## 7. Как проверено
 
-- `bash harness/hooks/tests/guard-verification.test.sh` — exit 0, 199 passed; с guard-ом base branch — exit 1, 24 failed.
+- `bash harness/hooks/tests/guard-verification.test.sh` — exit 0, 201 passed; с guard-ом base branch — exit 1, 25 failed.
 - `bash harness/bin/tests/land-verification.test.sh` — exit 0, 86 passed; новые случаи зелёные и со старым `land`.
 - 31 мутант, 30 красных; зелёный назван в «Итог» ticket-а.
 

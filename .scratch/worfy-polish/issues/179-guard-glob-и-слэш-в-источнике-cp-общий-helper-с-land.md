@@ -60,10 +60,10 @@ Source: решение владельца 2026-11-28 (Q4 «ок») по долг
   и `cp -r tmpl/ .github` из Subagent-а без trail-а получают отказ; `mv *.md docs/` и `mv notes.md tools/` проходят.
   Test на каждый случай, красный до правки.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (190 passed; red with the guard of the base: 20 failed) · mac - · 80718966e73e23bf57d22504eb7556bac9a506c4
-  - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (199 passed; red with the guard of the base: 24 failed) · mac - · 61286944f65b0b6ca766fccf242e7784d21eac80
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (201 passed; red with the guard of the base: 25 failed) · mac - · af9edbb0b043c8dc45e4d66641b60ce696c0a4fe
 - [ ] Test на остановленный `git rebase --apply`: путь из trail-а разрешён, путь вне trail-а — отказ «does not name it».
   - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (190 passed; the mutant without rebase-apply/head-name: 2 failed) · mac - · 80718966e73e23bf57d22504eb7556bac9a506c4
-  - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (199 passed) · mac - · 61286944f65b0b6ca766fccf242e7784d21eac80
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (201 passed) · mac - · af9edbb0b043c8dc45e4d66641b60ce696c0a4fe
 - [ ] Guard и `land` берут папку Ticket-ов и base branch из одного helper-а в `harness/lib/`; копий в `guard.mjs` и
   `harness/bin/land` нет; `land.test.sh`, `land-verification.test.sh`, `guard-verification.test.sh` зелёные.
   - evidence: test-run pass · `bash harness/bin/tests/land.test.sh` exit 0, `bash harness/bin/tests/land-verification.test.sh` exit 0, `bash harness/hooks/tests/guard-verification.test.sh` exit 0 · mac - · 80718966e73e23bf57d22504eb7556bac9a506c4
@@ -129,7 +129,7 @@ Guard считает записью в саму папку-цель источн
 - Раунд 2 (review: страница неверна про корень репозитория; три непроверенных правила): код не менялся, только комментарий
   `shortcut:`. Страница называет корень репозитория и скобки без glob-а. Test-ы: путь проверки глубже и со скобками, `land --check`
   с `tickets.root` `work/tickets` и в Silent mode, `upstream/main`, голый `~`, `cp -R src/ hk/`, ticket из подпапки.
-  `guard-verification` — exit 0, 199 passed (с guard-ом base branch 24 failed); `land-verification` — exit 0, 86 passed (столько же со
+  `guard-verification` — exit 0, 201 passed (с guard-ом base branch 25 failed); `land-verification` — exit 0, 86 passed (столько же со
   старым `land`); `guard-areas`, `guard-merge`, `land`, `plugin-neutral` — exit 0; 6 файлов vitest (798 passed), `pnpm lint` — exit 0.
   8 мутантов красные: `depth = 1`; без `{`; без `}`; `tickets_root: ".scratch"`; remote всегда `origin`; `"*"` вместо `"*/*"`;
   `ticketsPlace` от `cwdOf()`; голый `~` как домашняя папка.
