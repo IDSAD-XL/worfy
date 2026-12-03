@@ -1,7 +1,8 @@
 # 190 — Короткий обрыв Link перезагружает клиент на Windows
 
 Type: bug
-Status: claimed 2026-12-02T22:14Z
+Status: done 2026-12-03T01:03Z
+PR: #2546
 Branch: worfy-polish/190
 Blocked by: None — can start immediately
 Source: сообщение владельца 2026-12-01: «раз в пару минут перезагружается клиент на винде, с которого я законнекчен к
@@ -48,18 +49,22 @@ Source: сообщение владельца 2026-12-01: «раз в пару �
 ## Готово, когда
 
 - [ ] Вывод шага 1 (что перезагружает клиент при переподключении) — в «Итог».
+  - evidence: review pass · PR #2546 · - - · 3843531ed8b3b65eb387ac31779368518f4c03cb
 - [ ] Сначала красный test: обрыв и переподключение за < 1 s — клиент сбрасывает состояние; после правки — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · beb7123c6e5b8c6ff918d14e577d2115f3eb276a
+  - evidence: review pass · PR #2546 · - - · 3843531ed8b3b65eb387ac31779368518f4c03cb
 - [ ] Test: обрыв дольше порога — поведение как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · beb7123c6e5b8c6ff918d14e577d2115f3eb276a
+  - evidence: review pass · PR #2546 · - - · 3843531ed8b3b65eb387ac31779368518f4c03cb
 - [ ] Строка разрыва в логе называет причину; test на это.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · beb7123c6e5b8c6ff918d14e577d2115f3eb276a
+  - evidence: review pass · PR #2546 · - - · 3843531ed8b3b65eb387ac31779368518f4c03cb
 - [ ] (вручную) Сделай: на ПК подключись к Mac через Link и дай Mac нагрузку (или выключи Wi-Fi на 2–3 s) →
       Должно быть: окно на ПК не перезагружается, в логе Mac у разрыва есть причина.
   - needs: windows stable
@@ -67,7 +72,9 @@ Source: сообщение владельца 2026-12-01: «раз в пару �
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 72 unit and contract files of the link module exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 53 unit and contract files of the link module exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 53 unit and contract files of the link module exit 0 · mac - · beb7123c6e5b8c6ff918d14e577d2115f3eb276a
+  - evidence: review pass · PR #2546 · - - · 3843531ed8b3b65eb387ac31779368518f4c03cb
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46999968366/job/143897266893 · ci - · 3843531ed8b3b65eb387ac31779368518f4c03cb
 
 ## Итог
 

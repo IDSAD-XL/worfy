@@ -1,7 +1,8 @@
 # 174 — e2e «a service worker of another site…»: клик пользователя по странице не забирает Browser на macOS runner-е
 
 Type: bug
-Status: claimed 2026-12-03T00:36Z
+Status: done 2026-12-03T01:03Z
+PR: #2554
 Branch: worfy-polish/174
 Blocked by: None — can start immediately
 Source: красный `ci-ok` PR #2341 2026-11-28 (job `macos-e2e (3/3)`, PR не трогает Browser) + worfy-polish 66 (список
@@ -63,11 +64,15 @@ flaky test-ов CI: этот test — macOS FLAKY 5 раз 2026-11-01…11-05, �
 - [ ] Причина установлена и записана в «Итог» (какая гипотеза или какая другая), с доказательством (trace, лог,
       повтор под нагрузкой).
   - evidence: commit pass · worfy-polish 174: the cause and the result in the ticket · - - · 3ecbd657934c9521e9f2ebaabea3a8523f0b21b6
+  - evidence: review pass · PR #2554 · - - · 8ae9cd32bbc46ea566e70a1e30002bc0509330f0
 - [ ] Исправлена причина, предел ожидания test-а не поднят; если правка в приложении — test, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/browser-layer.test.tsx` exit 0 (red before the change: 3 failed) · mac - · 07e93cc8439520f692e8ef1126d68839937e1488
+  - evidence: review pass · PR #2554 · - - · 8ae9cd32bbc46ea566e70a1e30002bc0509330f0
 - [ ] Запись карантина `browser-mcp-service-worker-origins` и пометка `quarantined(...)` убраны не позже 2026-12-12;
       test проходит в `macos-e2e` без FLAKY на head PR.
+  - evidence: review pass · PR #2554 · - - · 8ae9cd32bbc46ea566e70a1e30002bc0509330f0
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47005907919/job/143918647675 · ci - · 8ae9cd32bbc46ea566e70a1e30002bc0509330f0
 
 ## Итог
 
