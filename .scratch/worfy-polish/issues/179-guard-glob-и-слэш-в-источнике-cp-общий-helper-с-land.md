@@ -1,7 +1,8 @@
 # 179 — guard: glob и `/` в конце источника `cp`/`mv`; общий helper папки Ticket-ов и base branch для guard и `land`
 
 Type: task
-Status: open
+Status: claimed 2026-12-03T01:54Z
+Branch: worfy-polish/179
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 (Q4 «ок») по долгу review round 3 PR #2386 (worfy-harness-guarantees 03, guard:
 путь проверки — только по trail-у) и по замечанию review round 1 того же PR о дубле разрешения папки Ticket-ов.

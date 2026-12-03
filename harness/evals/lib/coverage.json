@@ -165,6 +165,7 @@
     "lib/protected-areas.cjs": ["hooks/guard.mjs"],
     "lib/qmd-common.cjs": ["bin/qmd-refresh"],
     "lib/ticket-trail.cjs": ["bin/land", "hooks/guard.mjs"],
+    "lib/tickets-place.cjs": ["bin/land", "hooks/guard.mjs"],
     "lib/verdict.cjs": ["reviewer-verdict", "bin/land", "bin/verdict"],
     "lib/verification-paths.cjs": ["bin/land", "bin/profile", "hooks/guard.mjs", "lib/profile-rules.cjs", "lib/ticket-trail.cjs"],
     "lib/workflow-traces.cjs": ["bin/review-draft-lint", "bin/silent-check"]
