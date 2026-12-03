@@ -1,6 +1,6 @@
 ---
 name: overnight-fix-loop
-description: An autonomous overnight run over the modules of any registered project — adversarial tests, fixing until green, mutation testing, review, merging each module into the night branch, one PR into the main branch in the morning. Takes the module layout, commands, GitHub account and deploy from the profile (`${CLAUDE_PLUGIN_ROOT}/bin/profile`). Manual invocation only, for the night — `/worfy:overnight-fix-loop <modules>` or `claude -p`; asks the user no questions.
+description: Use by hand only, for the night ("/worfy:overnight-fix-loop" or `claude -p`). Tests, fixes and reviews modules unattended, one PR in the morning.
 disable-model-invocation: true
 ---
 

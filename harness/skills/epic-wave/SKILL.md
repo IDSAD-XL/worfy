@@ -1,7 +1,7 @@
 ---
 name: epic-wave
 # shortcut: accepts the old Russian token, remove after the next release
-description: Run a wave of an epic's tickets — "tickets NN, NN of epic X" (the worfy Autopilot command, `/worfy:epic-wave tickets 05, 06 of epic X`); the older forms "Ticket-ы NN, NN эпика X" (Autopilot before the plugin), "волна N эпика X", "run wave N of epic X" and the request "прогони волну N эпика X"; resuming a wave after a session break. Works in any registered project; commands, paths, deploy and merge order come from the project profile (`${CLAUDE_PLUGIN_ROOT}/bin/profile`).
+description: Use on "tickets NN, NN of epic X", "Ticket-ы NN, NN эпика X", "волна N эпика X", "run wave N of epic X", "прогони волну N эпика X", or to resume a wave after a session break. Runs that wave of tickets.
 ---
 
 # Run a wave of an epic
