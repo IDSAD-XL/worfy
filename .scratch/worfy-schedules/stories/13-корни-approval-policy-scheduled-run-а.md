@@ -176,3 +176,17 @@ Code: `src/main/schedules/approval.ts:130-137` · key lines: 135, 136
 3. Что станет с правом писать в worktree, который агент удалил через git и создал папкой заново?
    - Ответ: его нет: git такой worktree не называет, и корня в запросе нет.
    - Строки: `src/main/schedules/approval.ts:114-115`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 84aa213ed. Round 1 (648ae453e, three lenses): REJECTED. The refactor of run-approval.ts was confirmed line by line (an Autopilot Run is judged as before). Two med in the new code: a removed or moved worktree stayed a root, and a run opened again recorded the target of a symlink put in place of its worktree or its folder. Five med in the tests (surviving mutants). Round 2 (84aa213ed, narrow, the lenses correctness and tests; the symlink finding of the third lens was checked by the first): both VERIFIED; the probes are refused, the ordinary starts (linked parents, a linked worktree, a subfolder, a submodule, separate git dir) are not, 12 of 12 mutants red.
+>
+> What it does: the roots of a scheduled run are its worktree while git lists it, `schedule-tmp/<run>` and the Session's scratchpad; a push is parked; `judgePush` refuses a hard deny and asks a person about anything else, and refuses after the run is closed.
+>
+> Noted (low, no ticket): `lstat` of a worktree path with a trailing `/` goes through a link (ticket 06 builds the path without one). Ticket 06: the hook does not ask `judgePush` for a Session a person leads.
+> Not verified: Windows by hand (the CI jobs cover it).
+>
+> Review depth: high — the ticket's line
+> Review tokens: 486k subagent tokens as reported (cumulative)

@@ -1,7 +1,8 @@
 # 13: Корни Approval policy для scheduled run-а
 
 Type: task
-Status: claimed 2026-12-03T06:23Z
+Status: done 2026-12-03T07:07Z
+PR: #2566
 Branch: worfy-schedules/13
 Blocked by: 01, 03
 Source: [spec.md](../spec.md), «Ticket-ы», 13; «Решения по реализации» («Scheduled run» — «Права»); «Решения по
@@ -48,12 +49,15 @@ test-ам» (`schedule-approval-roots.test.ts`); решение владельц
       policy не менялись.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/auto-approve-*.test.ts test/unit/autopilot-*.test.ts test/unit/autopilot-*.test.tsx test/unit/schedule-*.test.ts test/contract/auto-approve-*.test.ts test/contract/autopilot-*.test.ts test/contract/autopilot.test.ts test/contract/guard-policy-parity.test.ts` exit 0 · mac - · a637fa9294bf89ee5286a3cdb7e6715f88a58e7b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/auto-approve-*.test.ts test/unit/autopilot-*.test.ts test/unit/autopilot-*.test.tsx test/unit/schedule-*.test.ts test/contract/auto-approve-*.test.ts test/contract/autopilot-*.test.ts test/contract/autopilot.test.ts test/contract/guard-policy-parity.test.ts` exit 0, 60 files · mac - · 1b608299113b1615394b2cf6f92e8d67b445fc15
+  - evidence: review pass · PR #2566 · - - · 84aa213edda1db134f69db0ab49144c1ac1c9c5b
 - [ ] `schedule-approval-roots.test.ts` зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-approval-roots.test.ts` exit 0 · mac - · a637fa9294bf89ee5286a3cdb7e6715f88a58e7b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-approval-roots.test.ts` exit 0, 27 tests · mac - · 1b608299113b1615394b2cf6f92e8d67b445fc15
+  - evidence: review pass · PR #2566 · - - · 84aa213edda1db134f69db0ab49144c1ac1c9c5b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · a637fa9294bf89ee5286a3cdb7e6715f88a58e7b
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 1b608299113b1615394b2cf6f92e8d67b445fc15
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47053240552/job/144076599488 · ci - · 84aa213edda1db134f69db0ab49144c1ac1c9c5b
 
 ## Итог
 
