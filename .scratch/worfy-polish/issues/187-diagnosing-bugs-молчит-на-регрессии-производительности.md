@@ -1,7 +1,8 @@
 # 187 — diagnosing-bugs молчит на просьбе найти регрессию производительности
 
 Type: bug
-Status: open
+Status: claimed 2026-12-03T06:01Z
+Branch: worfy-polish/187
 Blocked by: None — can start immediately
 Source: матрица срабатывания skill-ов, worfy-harness-eval 14 (PR #2458), платный прогон 2026-11-30 на head
 `99a6227af`, CLI 2.1.332, агент `claude-sonnet-5-5`: case `trigger-diagnosing-bugs-2` — 0 из 3 run-ов вызвали

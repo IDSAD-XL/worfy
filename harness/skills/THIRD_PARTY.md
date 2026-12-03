@@ -38,7 +38,8 @@ these folders alone: upstream links the files of a skill relatively, not through
 ## Reference edits
 
 Every file is the 1.3.1 file byte for byte, except the references, the ticket header, the two
-pointers to the profile, the Agent review section of `code-review` and the manual-item rule of `to-tickets` below. Nothing else in the text changed: words such as issue, label,
+pointers to the profile, the Agent review section of `code-review`, the manual-item rule of `to-tickets` and the
+`description` of `diagnosing-bugs` below. Nothing else in the text changed: words such as issue, label,
 `resolved` and `GLOSSARY.md` stay upstream's, and `bin/TICKETS.md`, section "Wayfinding operations", reads them in worfy's terms.
 
 - A call of the Skill tool names the skill `worfy:<name>` instead of `<name>`.
@@ -65,11 +66,15 @@ pointers to the profile, the Agent review section of `code-review` and the manua
 - `code-review` has a section of worfy's own, "When worfy runs you for Agent review", before "Why
   two axes": run over a pull request for worfy's Agent review, it writes its findings as a review
   draft through `bin/pr-review-draft`, suggests the verdict only, and posts nothing to GitHub.
+- `diagnosing-bugs` has another `description`, short and trigger first: it names the complaints about slow
+  work ("got slower", "takes longer since", "find out why"), because with the 1.3.1 text the model did not
+  call the skill on a request to find a performance regression. The text below the frontmatter is upstream's.
 
 | File | Line | Edit |
 | --- | --- | --- |
 | `skills/code-review/SKILL.md` | 13 | tracker sentence |
 | `skills/code-review/SKILL.md` | 82-138 | the section "When worfy runs you for Agent review" |
+| `skills/diagnosing-bugs/SKILL.md` | 3 | the `description` |
 | `skills/domain-modeling/SKILL.md` | 12 | the glossary and the ADR folder of the profile |
 | `skills/grill-me/SKILL.md` | 7 | Skill tool: `"worfy:grilling"` |
 | `skills/grill-with-docs/SKILL.md` | 7 | Skill tool: `"worfy:grilling"`, `"worfy:domain-modeling"` |
