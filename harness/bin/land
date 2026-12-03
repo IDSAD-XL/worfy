@@ -33,7 +33,8 @@
 //     (`git show <head>:<path>` into a temporary file), never from the checkout's working tree; with tickets_root null
 //     (Silent mode, a tickets root outside the repository) from the folder `ticket root` prints. No story, two
 //     stories or a red story-check — the PR waits red, the reason naming the path or the first problem; the profile
-//     or story-check unable to answer — it waits. A PR without a ticket is not checked;
+//     or story-check unable to answer — it waits. A PR without a ticket is not checked, and a PR with no story that
+//     only adds or changes plain files in the folders of the profile's code_stories.exempt_paths needs none (storyExempt);
 //   - its verification paths are in the trail of its ticket. The paths the PR changes from its fork point (as for
 //     docs_only) that touch a verification path — one of the defaults of lib/verification-paths.cjs and the profile's
 //     verification.paths (bin/profile --json), never a list of the state file; a submodule at a folder above one
@@ -1000,7 +1001,36 @@ function storiesOn(st) {
 // the folder `ticket root` prints. Either way story-check runs with --repo <checkout> --head <head>: line numbers are
 // those of the head. A PR without a ticket is not checked. A story the repository's tickets hold, found green at a head,
 // is not checked again at that head (the second call of ready(), under the main-branch lock): the commit cannot change.
+// The same set holds a head that needs none (storyExempt).
 const storyGreenAt = new Set()
+// The folders of the profile's code_stories.exempt_paths: "<folder>/" from the root of the repository, compared as
+// written. Absent, or anything but a list of such folders — none, and a story is required.
+function exemptFolders(st) {
+    const v = field(profileOf(st), "code_stories", "exempt_paths")
+    if (v === undefined || v === null) return []
+    if (Array.isArray(v) && v.every((x) => typeof x === "string" && /[^/]\/$/.test(x))) return v
+    log(`code_stories.exempt_paths is ${JSON.stringify(v)}, not a list of folders ("<folder>/"): no path is exempt`)
+    return []
+}
+// Whether the PR needs no story: it adds or changes plain files in the exempt folders and does nothing else from its fork
+// point. A moved file is one deleted and one added (--no-renames). A deleted file, a symbolic link or a submodule before
+// or after the change, a path with "\" or a "." or ".." segment, no change at all, a profile or a diff that cannot be read —
+// the story is required.
+function storyExempt(st, pr, head) {
+    try {
+        const folders = exemptFolders(st)
+        const base = git(["merge-base", head, `refs/remotes/${st.remote || "origin"}/${st.branch}`], st.repo)
+        const entries = changedEntries(st, base, head)
+        const inside = (p) => !/\\|(^|\/)\.{1,2}(\/|$)/.test(p) && folders.some((f) => p.startsWith(f))
+        if (!entries.length || !entries.every((e) => e.plain && inside(e.path))) return false
+        log(`#${pr.number}: no Code story needed: the PR changes only ${listed(folders)}`)
+        return true
+    } catch (e) {
+        if (!(e instanceof Wait)) throw e
+        log(`#${pr.number}: exempt from the Code story? ${e.message} — the story is required`)
+        return false
+    }
+}
 // The tickets folder outside the repository (tickets_root null): the one `ticket root` prints.
 function ticketsFolder(st) {
     const r = run(program(process.env.LAND_TICKET, [process.execPath, [path.join(__dirname, "ticket")]]), ["root"], st.repo)
@@ -1032,6 +1062,10 @@ function storyGreen(st, pr, head) {
                 names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && own(e.name)).map((e) => e.name)
             } catch {}
             found = names.map((n) => path.join(dir, n))
+        }
+        if (!found.length && storyExempt(st, pr, head)) {
+            storyGreenAt.add(`${pr.number} ${head}`)
+            return
         }
         if (!found.length)
             throw new Wait(
@@ -1088,17 +1122,19 @@ const field = (o, ...keys) => keys.reduce((v, k) => (v && typeof v === "object" 
 function changedPaths(st, base, head) {
     return git(["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z", base, head], st.repo).split("\0").filter(Boolean)
 }
-// The same paths with whether the change is a symbolic link (mode 120000 before or after it) or a submodule (160000):
-// `git diff --raw -z` gives
-// ":<old mode> <new mode> <old blob> <new blob> <status>" and the path, each ended by a NUL.
+// The same paths with whether the change is a symbolic link (mode 120000 before or after it) or a submodule (160000), and
+// whether it is plain: a regular file added or changed, not deleted (storyExempt). `git diff --raw -z` gives
+// ":<old mode> <new mode> <old blob> <new blob> <status>" and the path, each ended by a NUL. --ignore-submodules=none: a
+// submodule with ignore = all in .gitmodules would be left out otherwise.
 function changedEntries(st, base, head) {
-    const parts = git(["-c", "core.quotePath=false", "diff", "--raw", "--no-renames", "-z", base, head], st.repo).split("\0")
+    const parts = git(["-c", "core.quotePath=false", "diff", "--raw", "--no-renames", "--ignore-submodules=none", "-z", base, head], st.repo).split("\0")
     const out = []
     for (let i = 0; i + 1 < parts.length; i += 2) {
         const modes = /^:(\d{6}) (\d{6}) /.exec(parts[i])
         if (!modes || !parts[i + 1]) continue
         const was = (mode) => modes[1] === mode || modes[2] === mode
-        out.push({ path: parts[i + 1], symlink: was("120000"), gitlink: was("160000") })
+        const plain = /^(100644|100755|000000)$/.test(modes[1]) && /^100(644|755)$/.test(modes[2])
+        out.push({ path: parts[i + 1], symlink: was("120000"), gitlink: was("160000"), plain })
     }
     return out
 }

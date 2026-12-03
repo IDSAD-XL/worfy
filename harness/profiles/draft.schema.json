@@ -181,7 +181,12 @@
           "description": "Code stories of the project (profiles/README.md, code_stories.pr). Absent or null — every field at its default.",
           "additionalProperties": false,
           "properties": {
-            "pr": { "enum": ["on", "off", null], "description": "Whether the implementer writes a story of each ticket's PR and the merge waits for it: on (absent or null resolve to it) or off." }
+            "pr": { "enum": ["on", "off", null], "description": "Whether the implementer writes a story of each ticket's PR and the merge waits for it: on (absent or null resolve to it) or off." },
+            "exempt_paths": {
+              "type": ["array", "null"],
+              "description": "Folders from the root of the repository, \"<folder>/\" compared as written: the merge of a PR that only adds or changes plain files in them needs no story. Absent or null — none.",
+              "items": { "type": "string", "pattern": "[^/]/$" }
+            }
           }
         },
         "skills": {

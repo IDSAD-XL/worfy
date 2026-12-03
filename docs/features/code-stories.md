@@ -121,6 +121,7 @@ story.
 
 **The merge guard.** With the switch on, `land` does not merge a PR of its state file that names an Epic and a Ticket
 unless its head holds exactly one story of that Ticket and `story-check --repo <repo> --head <head>` is green on it.
+The exceptions are in the table.
 
 | What `land` finds | What happens |
 |---|---|
@@ -130,6 +131,7 @@ unless its head holds exactly one story of that Ticket and `story-check --repo <
 | The Profile cannot be read (`bin/profile` exit 1), or `story-check` cannot check | The PR waits, never merged |
 | The checkout has no Profile (`bin/profile` exit 3) | No story is asked for |
 | A PR without a Ticket; a documents PR | Not checked |
+| No story, and the PR only adds or changes plain files in the folders of the Profile field `code_stories.exempt_paths` (`["<folder>/"]`, none by default) | Merged; the log says `no Code story needed: the PR changes only <folders>`. A deleted or moved file, a symbolic link, a submodule, a path with `..`, an empty diff or one that cannot be read: the story is required |
 
 The story is read from the head of the PR, never from the working tree of the checkout; in Silent mode, from the
 folder `ticket root` prints. In Full mode a story green at a head is not checked again for that head.
@@ -191,6 +193,7 @@ the path, is never overwritten: the documents PR waits red.
 | The implementer's step | `harness/skills/ship-ticket/story-pr.md`; named by `harness/agents/implementer.md`, `harness/skills/ship-ticket/implementer-finish.md`, `harness/skills/ship-ticket/implementer-silent-mode.md` |
 | The section `## Code story` of the PR's description | `harness/skills/ship-ticket/step-8-pr-and-ci.md` |
 | The field `code_stories.pr` | `harness/bin/profile`, `harness/profiles/draft.schema.json` |
+| The field `code_stories.exempt_paths` | `harness/bin/land`, `harness/profiles/draft.schema.json` |
 | The switch in Project settings | `src/renderer/shell/ProjectSettings.tsx`, `src/main/ipc/code-stories-setting.ts`, `src/shared/ipc/code-stories-setting.ts` |
 | The guard, the review step, `--epic-story`, `prs[].files` | `harness/bin/land` |
 | The verifier's item | `harness/agents/reviewer.md` |
