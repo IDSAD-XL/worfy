@@ -253,6 +253,7 @@ cp -r src/check-r* tools/|tools
 mv src/*.mjs hk/hooks/|hk/hooks
 mv src/gu* hk/hooks/|hk/hooks
 mv src/*-run.mjs hk/hooks/|hk/hooks
+mv docs/*.{md,txt} tools/|tools
 cp -r notes.md src/* tools/|tools
 EOF
 while IFS= read -r cmd; do
@@ -269,6 +270,7 @@ cp src/*.mjs tools/
 cp -r src/a.* tools/
 mv src/*.md hk/hooks/
 mv src/*.md .
+mv tmpl/* ./
 rsync -a *.md .github/
 cp -r tmpl/* ~/
 mv *.md ~/
