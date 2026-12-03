@@ -1,6 +1,6 @@
 # Матрица срабатывания skill-ов (Ticket 14)
 
-Status: прогон 2026-11-30 записан: 65 из 66 case-ов прошли, перехватов нет, молчит diagnosing-bugs (фраза 2) — worfy-polish 187.
+Status: прогон 2026-11-30 записан: 65 из 66 case-ов прошли, перехватов нет, молчит diagnosing-bugs (фраза 2) — worfy-polish 187. Строка diagnosing-bugs — повтор 2026-12-03 (PR #2562).
 
 ## Что это
 
@@ -75,7 +75,7 @@ trigger-case-ов, 66 вызовов (`--dry-run --changed origin/main`). Так
 | codebase-design | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.22 | domain-modeling |
 | connect-project | 1.00 · 3/3 · 0.28 | 1.00 · 3/3 · 0.19 | 1.00 · 3/3 · 0.18 | writing-for-agents |
 | continuous-audit | 1.00 · 3/3 · 0.24 | 1.00 · 3/3 · 0.21 | 1.00 · 3/3 · 0.20 | diagnosing-bugs |
-| diagnosing-bugs | 0.83 · 2/3 · 0.20 | **0.50 · 0/3 · 0.22** | 1.00 · 3/3 · 0.20 | tdd |
+| diagnosing-bugs | **0.67 · 1/3 · 0.18** | 1.00 · 3/3 · 0.22 | 1.00 · 3/3 · 0.21 | tdd |
 | domain-modeling | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.17 | 1.00 · 3/3 · 0.19 | codebase-design |
 | epic-wave | 1.00 · 3/3 · 0.70 | 1.00 · 3/3 · 0.70 | 1.00 · 3/3 · 0.21 | ship-ticket |
 | gate-queue | 1.00 · 3/3 · 0.22 | 1.00 · 3/3 · 0.22 | 1.00 · 3/3 · 0.23 | pr-fix |
@@ -106,6 +106,8 @@ trigger-case-ов, 66 вызовов (`--dry-run --changed origin/main`). Так
   slower after the last commit. Find out why.»): 0 из 3, score 0.50, case не прошёл. По правилу провала — Ticket
   [worfy-polish 187](../worfy-polish/issues/187-diagnosing-bugs-молчит-на-регрессии-производительности.md) на новый
   `description`.
+  Повтор 2026-12-03 с новым `description`: фраза 2 — 3 из 3. Фраза 1 — 1 из 3 (0.67, ниже порога), ещё две серии — по 2 из 3;
+  на main того же дня — 2 из 3 дважды. Фраза 1 — в worfy-polish 203.
 - **Промахи без провала** — по одному run-у из трёх без вызова skill-а, score 0.83, case прошёл:
   `trigger-diagnosing-bugs-1`, `trigger-qmd-2`, `trigger-tdd-2`, `trigger-writing-for-agents-1`. Это не провал ни по
   правилу Ticket-а 14 (skill «молчит» — case ниже порога), ни по правилу spec («Провал»: case, упавший в двух полных

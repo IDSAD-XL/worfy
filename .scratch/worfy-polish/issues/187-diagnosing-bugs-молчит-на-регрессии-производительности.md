@@ -58,7 +58,7 @@ Source: матрица срабатывания skill-ов, worfy-harness-eval 1
 
 ## Итог
 
-Код сделан 2026-12-03, агент. Платный повтор, вывод по нему и строка матрицы (пункты 2–4) — за Orchestrator-ом.
+Код сделан 2026-12-03, агент; платный повтор и матрица — Orchestrator.
 
 Новый `description` `diagnosing-bugs` (171 знак, было 156):
 
@@ -90,3 +90,24 @@ that really differ from 1.3.1». После правки — `harness-third-part
 
 **Dry run.** `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, выбраны 5 case-ов: `diagnosing-bugs-median`,
 `trigger-continuous-audit-not`, `trigger-diagnosing-bugs-1`, `trigger-diagnosing-bugs-2`, `trigger-diagnosing-bugs-not`.
+
+### Платный повтор (2026-12-03, Orchestrator, кредиты)
+
+`pnpm eval:harness -- --changed origin/main --billing credits --max-cost-usd 10` на `5cc35b9ed`, Claude Code 2.1.332, после
+`--dry-run`: exit 1 (один case ниже порога), 1,07 USD.
+
+| case | run-ов с вызовом | score |
+| --- | --- | --- |
+| diagnosing-bugs-median | — | 1.00 |
+| trigger-diagnosing-bugs-2 («стало медленнее») | 3 из 3 (было 0 из 3) | 1.00 |
+| trigger-diagnosing-bugs-not | 3 из 3 | 1.00 |
+| trigger-continuous-audit-not | 3 из 3 | 1.00 |
+| trigger-diagnosing-bugs-1 | 1 из 3 | **0.67** |
+
+`trigger-diagnosing-bugs-1` измерен ещё двумя сериями по 3 run-а на каждой стороне (0,76 USD): main `dab484189` — 2 из 3 и 2
+из 3, эта ветка — 2 из 3 и 2 из 3. Вместе: ветка 5 из 9; main сегодня 4 из 6, а с двумя сериями на main раньше (2 и 1 из 3) — 7
+из 12. Разницы не видно, фраза 1 колеблется у порога и до этой правки.
+
+- Фраза 2, ради которой Ticket заведён, чинится; перехватов нет.
+- Пункт 2 по букве не выполнен: первая серия фразы 1 — 0.67, ниже порога. Это не ухудшение от правки; фраза 1 идёт в
+  worfy-polish 203 (описания скопированных skill-ов), строка матрицы её называет.
