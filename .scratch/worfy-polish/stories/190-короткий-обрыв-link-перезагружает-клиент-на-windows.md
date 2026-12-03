@@ -100,7 +100,7 @@ Code: `src/main/link/service.ts:926-947` · key lines: 930, 932, 944, 946
 
 ## 5. Сторона с окнами
 
-Code: `src/main/link/remote-calls.ts:261-279` · key lines: 267, 273, 275
+Code: `src/main/link/remote-calls.ts:274-292` · key lines: 280, 286, 288
 
 ```ts
   private current(id: string): LinkConnection | undefined {
@@ -132,7 +132,7 @@ Code: `src/main/link/remote-calls.ts:261-279` · key lines: 267, 273, 275
 
 ## 6. Обрыв с записью без ответа
 
-Code: `src/main/link/remote-calls.ts:282-302` · key lines: 290, 296, 301
+Code: `src/main/link/remote-calls.ts:295-315` · key lines: 303, 309, 314
 
 ```ts
   private lose(tracked: Tracked, before: LinkConnection): void {
@@ -161,6 +161,7 @@ Code: `src/main/link/remote-calls.ts:282-302` · key lines: 290, 296, 301
 - Что делает: запоминает обрыв и ждёт продолжения, только если все записи получили ответ; иначе `lost` пуст, вызовы сразу отвечают
   `is unreachable`, а следующее соединение начинает новую epoch. Срок кончает только timer.
 - Почему здесь: решение review — половина команды в Terminal без второй половины хуже, чем reload; часы Machine могут уйти назад.
+- Что не считается: `RENEWED_WRITES` — две записи, которые окно само повторяет раз в 20 s; иначе reload давал бы почти каждый обрыв.
 - Без него: Enter, нажатый в обрыве, запустил бы обрезанную команду.
 - Требование: [Что строить](../issues/190-короткий-обрыв-link-перезагружает-клиент-на-windows.md#что-строить)
 - Риски и пробелы test-ов: обрыв под набор текста в Terminal по-прежнему перезагружает окно.
@@ -197,9 +198,9 @@ Heartbeat и версия протокола 3 прежние. Старая сб
 
 ## 9. Как проверено
 
-`node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` — exit 0, 49 test-ов (до первой правки 19 из 28 красные);
+`node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` — exit 0, 58 test-ов (до первой правки 19 из 28 красные);
 все unit- и contract-test-ы модуля link — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0. Мутанты: 17 в раунде 0, 28 в раунде 1,
-все красные, кроме одного равносильного. Gate fast не запускался (по брифу); e2e и Windows — в CI.
+12 в раунде 2, все красные, кроме одного равносильного. Gate fast не запускался (по брифу); e2e и Windows — в CI.
 
 ## Проверить себя
 
@@ -212,4 +213,4 @@ Heartbeat и версия протокола 3 прежние. Старая сб
 3. Чего ждёт вызов, сделанный во время обрыва?
    - Ответ: следующего соединения или конца срока, а на новом соединении — ответа, продолжает ли та сторона. Если обрыв оставил
      запись без ответа — ничего: ответ `is unreachable` приходит сразу.
-   - Строки: `src/main/link/remote-calls.ts:350-356`
+   - Строки: `src/main/link/remote-calls.ts:363-369`

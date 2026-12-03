@@ -51,18 +51,22 @@ Source: сообщение владельца 2026-12-01: «раз в пару �
 - [ ] Сначала красный test: обрыв и переподключение за < 1 s — клиент сбрасывает состояние; после правки — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · beb7123c6e5b8c6ff918d14e577d2115f3eb276a
 - [ ] Test: обрыв дольше порога — поведение как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · beb7123c6e5b8c6ff918d14e577d2115f3eb276a
 - [ ] Строка разрыва в логе называет причину; test на это.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-short-drop.test.ts` exit 0 · mac - · beb7123c6e5b8c6ff918d14e577d2115f3eb276a
 - [ ] (вручную) Сделай: на ПК подключись к Mac через Link и дай Mac нагрузку (или выключи Wi-Fi на 2–3 s) →
       Должно быть: окно на ПК не перезагружается, в логе Mac у разрыва есть причина.
   - needs: windows stable
 - [ ] Все unit- и contract-test-ы модуля link зелёные — exit code в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 72 unit and contract files of the link module exit 0 · mac - · c5e6b487097645f1a07a162d5d2386cc421c24f7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 53 unit and contract files of the link module exit 0 · mac - · 8ed0911e29cbe39422001c7527b4651094abcccd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 53 unit and contract files of the link module exit 0 · mac - · beb7123c6e5b8c6ff918d14e577d2115f3eb276a
 - [ ] `pnpm lint` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -115,7 +119,26 @@ frame], code <n>`, `socket error <код>, code <n>`, `closed by this Machine, c
 - Старое соединение, которое на этой стороне ещё открыто, закрывается с handshake, а не рвётся: иначе терялся бы код «Change address…»
   для журнала.
 
-**Проверено.** Test-ы модуля link и всё, что его импортирует: 53 файла (1198 test-ов, 1 skipped) — exit 0; в
-`test/contract/link-short-drop.test.ts` 49 test-ов. `pnpm typecheck`, `pnpm lint` — exit 0. Мутанты раунда 1: 28, красные 27, среди них все названные в review; один равносилен исходному коду (запись,
-потерянная вместе с соединением, вычитается уже после того, как обрыв оценён). Четыре сначала выжили, test-ы усилены. Мутанты
-раунда 0: 17, красные. Gate fast не запускался (по брифу), e2e и Windows — в CI.
+**Доработка после review, раунд 2.** Простаивающий Canvas каждые 20 s шлёт запись `browser.screen`, и она была в пути почти в каждом
+обрыве по пропущенному pong. Записи из короткого списка `RENEWED_WRITES` (`src/main/link/remote-calls.ts`) потерянными не считаются:
+ответ `is unreachable`, Link их не повторяет, epoch остаётся. Записи, которые окно шлёт само, без действия человека:
+- `browser.screen` — в списке. Canvas Linked machine шлёт её каждые 20 s (`BrowserLayer.tsx`), отчёт без повтора живёт 60 s.
+- `browser.frames.watch` — в списке. То же для кадров Browser (`browser/frames.ts`).
+- Подписки и их продление (`claudeHome.watchLive`, `checks.watch`, `docs.open`, …), опросы Codex, лимитов, checks, PR, черновиков,
+  Subagent-ов, `assistant.waiting` из main — это чтения, они и раньше не считались.
+- `terminal.input` с ответом xterm.js программе (`reply`) — нет: потерянный ответ никто не повторит, программа в Terminal его ждёт.
+- `terminal.resize`, `terminal.open` — нет: один раз при смене размера и при показе Node, окно не повторяет.
+- `browser.lives.list`, `browser.picture` — нет: по смыслу чтения, но помечены записью; окно спрашивает один раз, и без ответа кадр
+  останется пустым до следующего события.
+- `layout.apply` от `SessionNodes`, `sources/epics.ts`, `arrangement-record.ts`, `touch` при открытии Session — нет: остаётся в Layout.
+- `orchestrator.open`, `projects.hold` — нет: один раз при показе Project-а, от них зависит, что там открыто.
+- `stories.markRead`, `prInbox.markSeen` — нет: один раз при показе, остаётся на диске.
+- `cardApi.dataSet` — нет: когда её шлёт Card, решает её скрипт; данные остаются.
+
+Закрывающие вызовы (`RULE_OF_CLOSE`, `projects.hold` с `null`) выполняются и после закрытия окна: больше их никто не пошлёт.
+
+**Проверено.** Test-ы модуля link и всё, что его импортирует: 53 файла (1208 test-ов, 1 skipped) — exit 0; в
+`test/contract/link-short-drop.test.ts` 58 test-ов. `pnpm typecheck`, `pnpm lint` — exit 0. Мутанты: раунд 2 — 12, все красные; раунд 1 — 28, красные 27, среди них все названные в review; один
+равносилен исходному коду (запись, потерянная вместе с соединением, вычитается уже после того, как обрыв оценён); раунд 0 — 17,
+красные. Один новый test раунда 2 сначала был нестабилен: проверял ответ раньше, чем сокет сказал `close`; теперь все обрывы
+в test-ах ждут `close`. Gate fast не запускался (по брифу), e2e и Windows — в CI.
