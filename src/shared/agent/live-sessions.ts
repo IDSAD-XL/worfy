@@ -47,6 +47,11 @@ export const liveSessionSchema = z.object({
   lastEventAt: z.number().int().nonnegative(),
   /** When worfy continued the Session by itself within the last hour, in milliseconds since the epoch. */
   continuedAt: z.array(z.number().int().nonnegative()),
+  /**
+   * A start found the Session cut off within the hour and held it, as its Project was paused (worfy-polish ticket 183):
+   * the next start does not count the time of the pause as its age. Absent otherwise.
+   */
+  paused: z.literal(true).optional(),
 })
 export type LiveSession = z.output<typeof liveSessionSchema>
 

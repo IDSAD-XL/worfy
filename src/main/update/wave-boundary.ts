@@ -23,6 +23,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { waveBoundaryText } from '../../shared/agent/continue-plan'
+import type { HeldWave } from '../agent/continuity'
 import type { RestartAnswer, UpdateState } from '../../shared/ipc/update'
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { inWork } from '../../shared/workflow/waves'
@@ -274,6 +275,28 @@ export function noteWaveContinued(stateFile: string, projectId: string, at: numb
     (state) => ({ ...state, waveContinued: [...state.waveContinued.filter((entry) => entry.at > at - WAVE_CONTINUED_WINDOW_MS), { projectId, at }] }),
     stateFile,
   )
+}
+
+/** The continuations that wait for the lift of their Project's pause (worfy-polish ticket 183). */
+export function heldWaves(stateFile: string): readonly HeldWave[] {
+  return readUpdateState(stateFile).waveHeld
+}
+
+/** Keeps a continuation that waits for the lift of its Project's pause, over a restart too; one per Project. */
+export function holdWave(stateFile: string, wave: HeldWave): void {
+  changeUpdateState((state) => ({ ...state, waveHeld: [...state.waveHeld.filter((each) => each.projectId !== wave.projectId), wave] }), stateFile)
+}
+
+/** The Project's continuation that waits will not go: it stays marked, so that its restart does not bring it back (worfy-polish ticket 183). */
+export function settleWave(stateFile: string, projectId: string): void {
+  if (!heldWaves(stateFile).some((each) => each.projectId === projectId && each.settled !== true)) return
+  changeUpdateState((state) => ({ ...state, waveHeld: state.waveHeld.map((each) => (each.projectId === projectId ? { ...each, settled: true as const } : each)) }), stateFile)
+}
+
+/** The Project's continuation went. */
+export function releaseWave(stateFile: string, projectId: string): void {
+  if (!heldWaves(stateFile).some((each) => each.projectId === projectId)) return
+  changeUpdateState((state) => ({ ...state, waveHeld: state.waveHeld.filter((each) => each.projectId !== projectId) }), stateFile)
 }
 
 /** Runs a program in `cwd` and answers its stdout; rejects when it fails or runs past `timeout`. */

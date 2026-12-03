@@ -1,0 +1,92 @@
+// The closed list as the app wires it (startClosedList of src/main/assistant/actions/app.ts) and the pause of a Project
+// (worfy-polish ticket 183): the pause is the real Project store's, over a data folder of the test, and its lift has
+// main's own pass look again at once. The attention core, the duties, the Sessions and the Limits stand in; what the
+// closed list refuses and sends is test/unit/assistant-closed-list.test.ts.
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WAKE_ORCHESTRATOR_TEXT } from '../../src/shared/assistant/actions'
+import type { ShownItem } from '../../src/shared/assistant/duties'
+import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+}))
+
+const PROJECT = 'demo-00000183'
+const ORCH = 'orch-1'
+
+const stand = vi.hoisted(() => ({
+  shown: [] as unknown[],
+  sent: [] as string[],
+  looks: 0,
+}))
+vi.mock('../../src/main/assistant/core/app', () => ({ appAttentionCore: () => ({ items: () => [], subscribe: () => () => undefined }) }))
+vi.mock('../../src/main/assistant/duties/app', () => ({
+  appDuties: () => ({
+    look: () => {
+      stand.looks += 1
+      return { shown: stand.shown }
+    },
+  }),
+}))
+vi.mock('../../src/main/agent/limits', async (original) => ({
+  ...(await original<object>()),
+  appLimits: () => ({ snapshot: () => ({ windows: [], retryAt: null, updatedAt: null }), subscribe: () => () => undefined }),
+}))
+vi.mock('../../src/main/agent/app-orchestrators', () => ({ sharedOrchestratorContinue: () => ({ sessionOf: () => ORCH, wait: () => null }) }))
+vi.mock('../../src/main/agent/app-registry', () => ({
+  sharedRegistry: () => ({
+    observe: () => () => undefined,
+    get: () => ({ state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }),
+  }),
+}))
+
+const ITEM = {
+  item: { id: 'item-1', projectId: PROJECT, kind: 'session-waits', text: 'The Orchestrator is idle', subject: { kind: 'session', id: ORCH } },
+  duty: 'work-stalled',
+  proposals: [{ action: 'wake-orchestrator', mode: 'self', text: WAKE_ORCHESTRATOR_TEXT }],
+} as unknown as ShownItem
+
+let scratch: string
+let stop: (() => void) | null = null
+
+beforeEach(() => {
+  scratch = mkdtempSync(join(tmpdir(), 'worfy-closed-list-app-'))
+  const data = join(scratch, 'data')
+  mkdirSync(join(scratch, 'repo'))
+  mkdirSync(join(data, PROJECT), { recursive: true })
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'repo', path: join(scratch, 'repo') }], activeId: PROJECT }))
+  vi.stubEnv('WORFY_DATA_DIR', data)
+  stand.shown = [ITEM]
+  stand.sent = []
+  stand.looks = 0
+})
+
+afterEach(() => {
+  stop?.()
+  stop = null
+  vi.unstubAllEnvs()
+  removeTestTree(scratch)
+})
+
+describe('the closed list of the app and the pause of a Project', () => {
+  it('a paused Project gets no wake from main; the lift of the pause looks again at once, and the Orchestrator is woken', async () => {
+    const { appClosedList, startClosedList } = await import('../../src/main/assistant/actions/app')
+    const { projectStore } = await import('../../src/main/projects/store')
+    projectStore().setPaused(PROJECT, true)
+    stop = startClosedList({ power: { on: () => undefined } as never })
+    const request = { action: 'wake-orchestrator', itemId: 'item-1', by: 'main' } as const
+    expect(appClosedList()?.check(request)).toBe('paused')
+    expect(appClosedList()?.check({ ...request, by: 'user' })).toBeNull()
+
+    const before = stand.looks
+    projectStore().setPaused(PROJECT, false)
+    // Sooner than the pass of each minute (AUTO_LOOK_MS).
+    await vi.waitFor(() => expect(stand.looks).toBeGreaterThan(before), { timeout: ms(5000), interval: 20 })
+    expect(stand.sent).toEqual([WAKE_ORCHESTRATOR_TEXT])
+  })
+})

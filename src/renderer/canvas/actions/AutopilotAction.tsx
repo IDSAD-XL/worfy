@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { create } from 'zustand'
 import type { LimitsState } from '../../../shared/agent/limits'
 import { vendorLimitsOf, type VendorLimits } from '../../../shared/autopilot/budget-window'
@@ -9,6 +9,7 @@ import { MAX_QUEUE_EPICS } from '../../../shared/autopilot/epic-queue'
 import {
   autopilotEstimateAnswerSchema,
   autopilotStatusLine,
+  CUT_OFF_PAUSED,
   HARNESS_BEHIND_LABEL,
   harnessBehindTitle,
   queueAction,
@@ -710,6 +711,8 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
   // A Run of this Epic a restart cut off, waiting for Resume or Discard (worfy-continuity ticket 06): one toast per Run.
   const cutOffAt = mine && state?.status === 'stopped' ? (state.cutOff?.at ?? null) : null
   const cutOff = cutOffAt !== null
+  // The pause of its Project holds it (worfy-polish ticket 183): the lift of the pause continues it.
+  const heldByPause = cutOff && state?.message === CUT_OFF_PAUSED
   // The marks of Unknown side effects of this Epic's Tickets still in work (worfy-continuity ticket 07): a toast for each, once.
   const marks = useSideEffectsMarks(projectId)
   const inWork = tickets.filter((ticket) => ticket.state === 'work').map((ticket) => ticket.num)
@@ -717,11 +720,15 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
   useEffect(() => {
     toastNewMarks(projectId, JSON.parse(toastKey) as SideEffectsMark[])
   }, [projectId, toastKey])
+  // One toast per cut-off Run: the lift of the pause changes the words, and the Run goes on at once.
+  const told = useRef<number | null>(null)
   useEffect(() => {
-    if (cutOffAt === null) return
+    if (cutOffAt === null || told.current === cutOffAt) return
+    told.current = cutOffAt
     const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(cutOffAt)
-    cutOffToast(projectId, 'info', `The restart of worfy at ${time} cut off the Autopilot Run of ${epic.epic}: Resume or Discard it by its status line`)
-  }, [projectId, epic.epic, cutOffAt])
+    const next = heldByPause ? 'it goes on when the Project is resumed; Resume or Discard by its status line decide sooner' : 'Resume or Discard it by its status line'
+    cutOffToast(projectId, 'info', `The restart of worfy at ${time} cut off the Autopilot Run of ${epic.epic}: ${next}`)
+  }, [projectId, epic.epic, cutOffAt, heldByPause])
   if (hidden && !pastRuns && storyPath === null) return null
 
   const button =

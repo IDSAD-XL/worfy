@@ -279,6 +279,9 @@ four modes.
   One Orchestrator is woken at most 6 times in 24 hours this way. When it stands again without starting a Subagent and
   without anyone writing to it, the closed list did not help, and the item wakes the Assistant at once, one time per
   item.
+- **In a paused Project** ([the pause of a Project](projects.md#the-pause-of-a-project)) neither of the two above starts by itself, whoever
+  asks, worfy or the Assistant: it is refused with "the Project is paused". The user's own click goes. Once the pause is
+  lifted both start again as before.
 - **Start Autopilot again** only opens the Start Autopilot dialog; the user confirms or cancels it.
 - **Prepare a Session that fixes the CI** gives the item a Prepare with a text worfy wrote. It starts only on Start.
 
@@ -303,10 +306,10 @@ one and its items show again."
 The closed list is code of main with no model. Every request, from main's own pass, from the Assistant or from the user,
 goes through one door that checks, in order: the action is in the list; the item's duty shows it and proposes the
 action; the mode lets this asker do it (On its own and Pre-approved anyone, Ask me only the user, Leave to me nobody);
-the Session is alive, idle and not owned by a Run; the Limits do not refuse; the limit of wakes. It sends only its own
+the Session is alive; its Project is not paused (worfy and the Assistant; the user may); the Session is idle and not owned by a Run; the Limits do not refuse; the limit of wakes. It sends only its own
 text, never one the Assistant wrote. Each call that does something, and each refusal the Assistant or the user asked
-for, is a journal row with its item. main's own pass looks after every change of the items, the Limits, the waits and
-the Mac's wake, and once a minute. Mode rules are checked where a mode is chosen, where the memory file is read, where a
+for, is a journal row with its item. main's own pass looks after every change of the items, the Limits, the waits, the Projects
+(a pause is one) and the Mac's wake, and once a minute. Mode rules are checked where a mode is chosen, where the memory file is read, where a
 change is proposed and applied, and where an action is run ([ADR-0114](../adr/0114-assistant-app-session.md), point 4).
 
 ### Implementation

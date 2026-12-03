@@ -5,7 +5,7 @@ import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
 import { invoke, readableReason, subscribe } from '../../ipc'
 import { readOnlyNow } from '../../projects/read-only-now'
 import { writeAction } from '../../projects/read-only'
-import { useReadOnly } from '../../projects/useProjects'
+import { useProjects, useReadOnly } from '../../projects/useProjects'
 import { showToast } from '../../toast/toasts'
 import { coldAt, continueLine, useCacheFacts, useCacheState } from '../cache-lines'
 import type { ComposerItemProps } from './index'
@@ -17,6 +17,7 @@ import type { ComposerItemProps } from './index'
 //   API error 529 (overloaded) · retry 2 of 5 in 4:12           Retry now  Cancel
 //   Limits: 7-day window · resumes 14:20 (in 2:13:05)                      Cancel
 //   Limits: no reset time reported · next try in 27:40                     Cancel
+//   Limits: 7-day window · held while the Project is paused                Cancel
 //
 // The wait is main's (`autoContinue.wait`, src/main/ipc/auto-continue.ts): the Project's Autopilot run
 // when one waits, else the Auto-continue of manual turns. A change of a manual wait comes as
@@ -104,6 +105,7 @@ function Countdown({ projectId, sessionId }: { projectId: string; sessionId: str
   const [wait, readAgain] = useContinueWait(projectId)
   const now = useNow(wait !== null)
   const readOnly = useReadOnly()
+  const paused = useProjects()?.projects.find((project) => project.id === projectId)?.paused === true
   const [acting, setActing] = useState(false)
   const price = useContinuePrice(projectId, sessionId, wait)
   if (wait === null) return null
@@ -122,7 +124,7 @@ function Countdown({ projectId, sessionId }: { projectId: string; sessionId: str
   return (
     <div className="w-continue" role="status" data-testid="continue-countdown" data-kind={wait.kind} data-source={wait.source}>
       <span className="w-continue__text w-mono" data-testid="continue-countdown-text">
-        {countdownLine(wait, now)}
+        {countdownLine(wait, now, paused)}
       </span>
       {price !== null ? (
         <span className="w-continue__price w-mono" data-testid="continue-countdown-cache">

@@ -612,7 +612,13 @@ export function faultRun(options: FaultRunOptions = {}) {
   mkdirSync(transcripts, { recursive: true })
 
   const states: AutopilotState[] = []
+  /** The Project is paused (worfy-polish ticket 183). */
+  let paused = false
+  const setPaused = (value: boolean): void => {
+    paused = value
+  }
   const deps: AutopilotDeps = {
+    paused: () => paused,
     projectRoot: () => repo,
     selfRefusal: () => Promise.resolve(null),
     // Each read is kept in workflowReads until it settles.
@@ -782,6 +788,7 @@ export function faultRun(options: FaultRunOptions = {}) {
       return autopilot
     },
     restartApp,
+    setPaused,
     registry,
     orchestrators,
     launcher,

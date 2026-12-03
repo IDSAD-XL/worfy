@@ -107,6 +107,8 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
   let limits: LimitsState = { windows: {} }
   /** Auto-continue of the Orchestrator waits to continue it (OrchestratorContinue.wait). */
   let continuing = false
+  /** The Project is paused (worfy-polish ticket 183). */
+  let paused = false
   const timers: { at: number; fire: () => void; cancelled: boolean }[] = []
   const schedule = (when: number, fire: () => void): (() => void) => {
     const timer = { at: when, fire, cancelled: false }
@@ -126,6 +128,7 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
       session: (id) => sessions.get(id) ?? null,
       limits: () => limits,
       continuing: () => continuing,
+      paused: (projectId) => projectId === PROJECT && paused,
       waits,
       journal,
       escalate: (id) => void escalated.push(id),
@@ -137,6 +140,7 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
     session: (id) => sessions.get(id) ?? null,
     limits: () => limits,
     continuing: () => continuing,
+    paused: (projectId) => projectId === PROJECT && paused,
     waits,
     journal,
     escalate: (id) => void escalated.push(id),
@@ -180,6 +184,7 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
     emit,
     setLimits: (next: LimitsState) => (limits = next),
     setContinuing: (value: boolean) => (continuing = value),
+    setPaused: (value: boolean) => (paused = value),
     /** Fires the timers that are due by the clock, as the wall-clock timer does after a sleep of the Mac too. */
     runTimers: () => {
       for (const timer of timers.filter((each) => !each.cancelled && each.at <= at)) {
@@ -393,6 +398,63 @@ describe('wake an idle Orchestrator (the night of 2026-11-13)', () => {
     }
     expect(w.session(ORCH).sent).toHaveLength(WAKES_PER_DAY)
     expect(w.escalated).toHaveLength(1)
+  })
+})
+
+describe('a paused Project (worfy-polish ticket 183)', () => {
+  it('main wakes no Orchestrator of it, writes no line and escalates nothing; once resumed it wakes it as before', () => {
+    const w = world()
+    w.mode('wake-orchestrator', 'self')
+    const loop = auto(w)
+    w.open(ORCH)
+    w.endTurn(ORCH)
+    w.add(16 * MIN)
+    w.core.tick()
+    w.setPaused(true)
+    loop.look()
+    w.add(60 * MIN)
+    loop.look()
+    expect(w.session(ORCH).sent).toEqual([])
+    expect(w.journal.lines()).toEqual([])
+    expect(w.escalated).toEqual([])
+    w.setPaused(false)
+    loop.look()
+    expect(w.session(ORCH).sent).toEqual([WAKE_ORCHESTRATOR_TEXT])
+  })
+
+  it("the Assistant's own wake is refused with the reason; the user's click on a paused Project goes", () => {
+    const w = world()
+    w.mode('wake-orchestrator', 'self')
+    w.open(ORCH)
+    w.endTurn(ORCH)
+    w.add(16 * MIN)
+    w.core.tick()
+    w.setPaused(true)
+    const itemId = w.itemOf(ORCH)!.id
+    expect(w.list.act({ action: 'wake-orchestrator', itemId, by: 'assistant' })).toMatchObject({ ok: false, reason: 'paused' })
+    expect(w.journal.lines()).toEqual([expect.objectContaining({ outcome: 'refused', reason: 'paused', projectId: PROJECT })])
+    expect(w.session(ORCH).sent).toEqual([])
+    expect(w.list.act({ action: 'wake-orchestrator', itemId, by: 'user' }).ok).toBe(true)
+    expect(w.session(ORCH).sent).toEqual([WAKE_ORCHESTRATOR_TEXT])
+  })
+
+  it('a Session on the Canvas whose Limits reset during the pause is continued only once the Project is resumed', () => {
+    const w = world()
+    w.mode('continue-session', 'self')
+    const loop = auto(w)
+    w.open(CANVAS)
+    w.set(REFUSED_AT)
+    w.refuse(CANVAS)
+    w.setPaused(true)
+    w.set(RESET_MS + RESUME_MARGIN_MS + MIN)
+    w.setLimits({ windows: {} })
+    w.runTimers()
+    loop.look()
+    expect(w.session(CANVAS).sent).toEqual([])
+    w.setPaused(false)
+    loop.look()
+    expect(w.session(CANVAS).sent).toHaveLength(1)
+    expect(w.session(CANVAS).sent[0]).toContain(CONTINUE_SESSION_TEXT)
   })
 })
 

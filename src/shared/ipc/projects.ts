@@ -15,6 +15,8 @@ export const projectViewSchema = z.object({
   path: z.string().min(1),
   /** The checked-out branch (`HEAD` when detached); null when git cannot read the repository. */
   branch: z.string().nullable(),
+  /** The Project is paused (src/main/projects/pause.ts): worfy starts nothing new in it by itself. Absent while it is not. */
+  paused: z.boolean().optional(),
 })
 export type ProjectView = z.output<typeof projectViewSchema>
 
@@ -96,6 +98,12 @@ export const projectsAdd = invokeChannel(
 )
 
 export const projectsSelect = invokeChannel('projects.select', projectId, projectsStateSchema, 'local')
+
+/**
+ * Pauses the Project or lifts its pause (worfy-polish ticket 183, src/main/projects/pause.ts): on the Machine called,
+ * for every window and every Linked machine. A Linked machine does it only where its access allows changes.
+ */
+export const projectsPause = invokeChannel('projects.pause', z.object({ id: z.string().min(1), paused: z.boolean() }), projectsStateSchema, 'project', 'write')
 
 /** Removes the Project from the list; its data folder stays. */
 export const projectsRemove = invokeChannel('projects.remove', projectId, projectsStateSchema, 'project', 'write')
@@ -526,6 +534,7 @@ declare module './channels' {
     'projects.browse': typeof projectsBrowse
     'projects.add': typeof projectsAdd
     'projects.select': typeof projectsSelect
+    'projects.pause': typeof projectsPause
     'projects.remove': typeof projectsRemove
     'projects.removal.preview': typeof projectsRemovalPreview
     'projects.removeProject': typeof projectsRemoveProject

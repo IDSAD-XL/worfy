@@ -384,6 +384,11 @@ export class NodeSessions {
     return keptSession(node)
   }
 
+  /** Whether the Node still keeps what interrupted() gave it: its Session has not started since. */
+  keepsRestart(nodeId: string): boolean {
+    return this.marks.has(nodeId) && !this.runs.has(nodeId)
+  }
+
   /** Gives the Session that just started on the Node what continuity.ts kept for it after the restart, once. */
   private deliverMark(nodeId: string): void {
     const mark = this.marks.get(nodeId)

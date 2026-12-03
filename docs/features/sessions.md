@@ -57,6 +57,18 @@ Session Node that does not go on shows the chip **Interrupted by restart**, with
 message and queue. A Node that worfy had not saved yet when it stopped resumes the cut-off session, never a new one.
 An Orchestrator that does not go on is only logged.
 
+In a Project that is [paused](projects.md#the-pause-of-a-project) no Session goes on by itself. Its previous Claude Code process is neither
+waited for nor killed, and a Session Node shows the chip with the reason `the Project is paused`. Continue works: it is the
+user's own click. When the pause is lifted, each Session that waited is judged once more by the rules above, except that
+the hour is counted up to the start, not up to the lift. A Session the user has worked in meanwhile gets no message; an Orchestrator
+among them gets the queue it had before the restart back, held — only once no Autopilot run goes on, waits or was cut off
+by the restart there. While a cut-off run waits for Resume or Discard, the Orchestrator's turn and queue stay held, and
+the app log says so. After Discard they go on as above. After Resume the run takes the Orchestrator: the turn is not
+continued, which the log says too, and the queue comes back, held, when the run ends. The queue of an Orchestrator
+that could not go on at the lift comes back the same way. What waits stays in `live-sessions.json`, so it also waits through a second restart during the pause. The Orchestrator's next Wave
+after an Update at a Wave boundary waits for the lift, and for Discard, the same way, kept in the Update state; a run that
+goes on takes its place. A start that was already under way when the pause was pressed goes on.
+
 **Vendor.** Each Session runs on one Vendor's agent: Claude Code or Codex. A live Node keeps its Vendor next to its Session
 id, and a Node saved before Vendors existed is Claude Code's. "New session" uses the Vendor it is given, else the Project's
 default Vendor (`defaultVendor` in the Project's `settings.json`), else Claude Code. Start and Resume use the Node's

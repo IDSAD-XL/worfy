@@ -74,6 +74,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     session: (sessionId) => liveSession<ActionTarget>(sessionId, (session) => session),
     limits: () => limits.snapshot(),
     continuing: (projectId) => continuer.wait(projectId) !== null,
+    paused: (projectId) => projects.paused(projectId),
     waits,
     journal: actionJournalFile(actionJournalPath(dataRoot()), appNow),
     ...(options.escalate === undefined ? {} : { escalate: options.escalate }),
@@ -83,7 +84,14 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     shown,
     observe,
     now: appNow,
-    changes: [(listener) => core.subscribe(listener), (listener) => limits.subscribe(listener), (listener) => waits.observeWaits(listener), onResume(options.power)],
+    changes: [
+      (listener) => core.subscribe(listener),
+      (listener) => limits.subscribe(listener),
+      (listener) => waits.observeWaits(listener),
+      // The lift of a Project's pause: what was refused while it lasted is looked at again at once.
+      (listener) => projects.onChange(() => listener()),
+      onResume(options.power),
+    ],
   })
   running = { list, waits }
   return () => {

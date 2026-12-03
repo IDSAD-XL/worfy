@@ -100,6 +100,9 @@ its own read of these fields: the menu shows the toast above, and the form refus
   or the app quit cancel the wait, and nothing is sent. While an Autopilot run owns the Orchestrator, only the run
   retries. Outside a run worfy does not keep the Mac awake for the wait: a Mac that sleeps through the time continues
   when it wakes. With Auto-continue off a turn outside a run stops on an API error or the Limits as before.
+- In a [paused Project](projects.md#the-pause-of-a-project) a wait outside a run still counts down, but when its time comes nothing is
+  sent: the transcript shows `worfy: the Project is paused; the continuation goes when it is resumed`. When the pause is
+  lifted the continuation goes at once, under the same conditions as at its time. What ends a wait ends a held one too.
 
 #### The countdown
 
@@ -107,7 +110,8 @@ its own read of these fields: the menu shows the toast above, and the form refus
   over its input field counts down by the second: `API error 529 (overloaded) · retry 2 of 5 in 4:12` with **Retry now**
   and **Cancel**, `Limits: 7-day window · resumes 14:20 (in 2:13:05)` or `Limits: no reset time reported · next try in
   27:40` with **Cancel** only. The window is named by the label the Vendor's window has (`5-hour`, `7-day`, Codex's
-  own); the time is local, with its date on another day. A regular Session has no such line.
+  own); the time is local, with its date on another day. A regular Session has no such line. A wait held by the pause of
+  the Project ends in `held while the Project is paused` instead of the time, with the same buttons; Retry now works.
 - Retry now sends the continuation of the same retry at once, and its timer sends nothing after it. Cancel ends the wait
   and nothing is sent, also when its time passes: a manual turn stays as it ended, with the line `worfy: the wait was
   cancelled; nothing was sent`; a run stops as it would have without Auto-continue

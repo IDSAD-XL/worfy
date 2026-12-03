@@ -1086,6 +1086,11 @@ export class Session {
     )
   }
 
+  /** The pids of the Session's processes that live (exited()). */
+  pids(): number[] {
+    return [...this.alive].flatMap((child) => (child.pid === undefined ? [] : [child.pid]))
+  }
+
   /** Keeps a started process until it exits, for exited(). */
   private watch(child: AgentProcess): void {
     if (child.pid === undefined || hasExited(child)) return

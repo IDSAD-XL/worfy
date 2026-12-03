@@ -265,6 +265,9 @@ export const autopilotStartNow = invokeChannel('autopilot.startNow', z.object({ 
  */
 export const autopilotForceStop = invokeChannel('autopilot.forceStop', z.object({ projectId }), autopilotStateSchema, 'project', 'write')
 
+/** What a cut-off Run held by the pause of its Project says in its state, `message` (worfy-polish ticket 183). */
+export const CUT_OFF_PAUSED = 'The Project is paused: the Run goes on when the Project is resumed'
+
 /**
  * Resume (worfy-continuity ticket 06): the Run a restart cut off (AutopilotState.cutOff) goes on in its own journal,
  * under its id — `run-continued`, then its wait or its next Wave, as a continuation at the start does. Answers the state;

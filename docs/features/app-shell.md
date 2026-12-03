@@ -6,7 +6,7 @@ What surrounds the Canvas in every window, on every Project. Nine Features: the 
 
 A window is the sidebar on the left, the main area on the right with the toolbar over it, and the footer across the whole
 width at the bottom. The toolbar holds the title of the Project, the View buttons of its zone, the Limits (see
-[Transcripts and usage](transcripts-and-usage.md)) and the "Search or run…" field of the Command palette. Seven View buttons
+[Transcripts and usage](transcripts-and-usage.md)), the button that pauses the Project (see [Projects](projects.md)) and the "Search or run…" field of the Command palette. Seven View buttons
 pick what the main area shows, and each stands in one of three zones: the toolbar, the sidebar's rail or the footer (see
 [View buttons](#view-buttons)). Every view stays mounted while another one is shown, so switching back finds it as it was.
 
@@ -107,7 +107,8 @@ about a new red row: only the dot.
 
 **The Projects section** shows each Project of the window's Machine as a card of two lines: the name and the branch, then
 its live state, "N busy · N PR need you · N waits", or "quiet". A long branch stays on one line, takes at most half of it
-and is cut with an ellipsis, so the name keeps the rest; its tooltip holds the whole branch. The switcher's menu gives a
+and is cut with an ellipsis, so the name keeps the rest; its tooltip holds the whole branch. A [paused
+Project](projects.md#the-pause-of-a-project) carries a chip with the pause mark alone after its name, its word in the tooltip. The switcher's menu gives a
 branch at most half of an item the same way. Busy is in the colour of work, the other two in the
 colour of a block. A part that is zero or unknown is left out. "PR need you" counts the pull requests that need your
 review, answer or fix; it is unknown while the Project's PR inbox is off. "Waits" counts the Tickets in work that are
