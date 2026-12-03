@@ -49,9 +49,10 @@ protection requires an up-to-date branch (`gh api repos/<owner>/<repo>/branches/
 then as on a conflict. PRs of a `wave-gate` set are not rebased (below): `wave-gate merge` checks that
 each merge gives the tree it checked.
 
-Wait for CI with one long command, not frequent polling: an agent has a limited number of turns,
-and polling `gh pr checks` twice cut a merge off in the middle of CI. The Bash call has timeout
-600000; if it did not finish waiting, repeat the same command:
+Wait for CI with one command in the background, not frequent polling: the Bash call has
+`run_in_background: true` and `timeout: 7200000`, the turn ends, and the end of the command arrives as
+a notification. In the foreground it would hold the turn, and the person's message with it: the guard
+refuses it there. The command reached its limit, or the session died while it waited — start it again:
 
 ```bash
 sha=$(gh pr view <N> --json headRefOid --jq .headRefOid)
@@ -75,8 +76,11 @@ gh pr view <N> --json mergeable --jq .mergeable   # batch: MERGEABLE — merge; 
 
 **Lock on the main branch.** When several waves or workflows of one project run in parallel, every
 merge and every documents commit to the main branch goes one at a time, under a shared lock. Take
-it in one Bash call with timeout 600000 (if not taken, repeat), and release it on exit and on error
-too:
+it, merge or commit, and release it (on exit and on error too) in one background Bash call,
+`run_in_background: true` with `timeout: 7200000`: the turn ends, and the end arrives as a notification.
+The call reached its limit, or the session died — look whether the merge or the commit is there
+(`gh pr view <N> --json state`), and run the block again when it is not; a lock left behind is stuck
+after 90 min, and the block takes it over:
 
 ```bash
 L="$(git -C <repo> rev-parse --path-format=absolute --git-common-dir)/main.lock"   # the repository's shared path (see below)

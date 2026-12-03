@@ -305,7 +305,9 @@ documents fail, such as an Epic story that differs from the one on the main bran
 its state file rebuilds it once the state file is put right, and `land --docs-drop <N> -C <repo>` takes it out of the
 queue, leaving its Ticket to be closed by hand. `land --watch` flushes by itself once the oldest entry is an hour old, and
 the Orchestrator flushes at the end of each Wave and before it computes the next one, so `Blocked by` reads `done`; a
-single Ticket merged outside a Wave gets `land --docs-flush -C <repo> --watch` right after its `land`. `land --docs now` keeps the old way for one run, for a main fix or an urgent
+single Ticket merged outside a Wave gets `land --docs-flush -C <repo> --watch` right after its `land`. A `land --watch`
+runs as a background command: in the foreground of the main Session the guard refuses it, since it would hold the turn
+([Hooks](skills-agents-and-hooks.md#hooks)). `land --docs now` keeps the old way for one run, for a main fix or an urgent
 Ticket; a checkout the gate registry has no key for keeps it too, and Silent mode has no documents PR at all. Between
 the merge and the flush the main branch still says `claimed`: `epic-status` reads the queue and shows such a Ticket as
 `merged (done pending #N)`, `donePending` in `--json`, and names no wait for it on the line of a ticket it blocks. The

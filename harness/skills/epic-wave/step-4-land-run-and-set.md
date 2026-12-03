@@ -6,7 +6,8 @@ In Silent mode `land` opens no documents PR (`ticket done` is the orchestrator's
 folder), and the Evidence lines are the orchestrator's too: after the verdict and the CI, before
 `ticket done`, `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN> <item> review pass --ref "PR #<N>" --sha <head>`
 and `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN> <item> ci-check pass --ref "<run URL>" --platform ci --sha <head>`
-write them into the ticket files in the Workflow folder. Then, with `run_in_background: true`:
+write them into the ticket files in the Workflow folder. Then, with `run_in_background: true` and
+`timeout: 7200000` (the turn ends; after a session break — the same command again):
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/bin/land" <state file> --watch; echo "EXIT=$?"
@@ -83,8 +84,9 @@ hundreds of ms later (measured on macOS). So every 0.05 s, while the heartbeat i
 the trap ends any child of it that `ps` shows not yet ended, until three passes in a row find none
 (at most 2 s); a fork slower than that still leaves a `sleep` for its 5 min. A child that is
 already ended does not count: the stopped heartbeat cannot reap it, it stays a zombie, and on
-Linux `pkill -P` matches a zombie, so a loop on its exit code ran all 2 s every time. One Bash call with timeout 600000 (if it ended
-while waiting for the lock, run it again):
+Linux `pkill -P` matches a zombie, so a loop on its exit code ran all 2 s every time. One Bash call with `run_in_background: true` and
+`timeout: 7200000`; the turn ends, and its end arrives as a notification (it reached its limit or the
+session died — run it again):
 
 ```bash
 F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@" 2>/dev/null; }
@@ -124,7 +126,7 @@ echo "EXIT=$?"
 ```
 
 The check runs up to 2+⌈log₂ N⌉ gate full runs of about 12 min each, more than one Bash call
-holds: run it with `run_in_background: true` and read its output when it ends. After a session
+holds: run it with `run_in_background: true` and `timeout: 7200000`, and read its output when it ends. After a session
 break, run the same block again: it goes on from the state file without repeating a finished gate
 run; when the main branch has moved meanwhile, it checks the set again.
 

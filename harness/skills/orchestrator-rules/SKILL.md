@@ -31,6 +31,16 @@ when it needs interpretation — a large failure set to triage, a bisect, a flak
 Read `land` and agent output as a summary: one line per PR and the verdict. The log stays in its
 file, opened by path, never whole into context.
 
+**A wait goes into the background.** A command that waits — for CI (`gh run watch`, `gh pr checks
+--watch`), for a lock, `land --watch` — is a Bash call with `run_in_background: true`: end the turn, and
+the end of the command arrives as a notification. In the foreground it holds the turn, and the person's
+message waits with it; the guard refuses it there. A background command gets 30 minutes; `timeout:
+7200000` gives it 2 hours, the most. It reached its limit, or the session died while it waited (its
+background commands die with it) — start the same command again; a block that also merges or commits,
+only when the merge or the commit is not there yet. Codex has no such call, and a headless `claude -p`
+before Claude Code 2.1.292 stops a background command when its turn ends: there the command waits in
+the turn.
+
 ## Ticket status
 
 **Ticket status moves through `${CLAUDE_PLUGIN_ROOT}/bin/ticket`** when the project keeps tickets

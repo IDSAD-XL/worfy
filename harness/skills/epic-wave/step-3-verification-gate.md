@@ -18,7 +18,7 @@ agent: the old tree removed, the branch kept by the same block, the Agent parame
 **First the CI of the head.** With `pr-green-ci` and `agent-review` after `ci` the orchestrator waits for CI on the PR head with the CI wait block of section 4 before `review pending` and the verifier: the
 implementer does not wait for CI. The wait is one background command per PR — the CI wait block of
 section 4, started with `run_in_background: true` — so its end arrives as a notification and the
-orchestrator does not poll in between. Not `land --watch`: `land` takes only a `VERIFIED` PR at its
+orchestrator does not poll in between. A session that died meanwhile lost the wait: start it again. Not `land --watch`: `land` takes only a `VERIFIED` PR at its
 verified head, and this wait comes before the verifier. Red CI goes to a rework round (below) or to the project's quarantine rule, without a verifier:
 a failure of the infrastructure (a download, a GitHub error, no failing test) gets the one rerun
 the project's rules allow; a flaky test goes by the quarantine rule the project names for it; any other red

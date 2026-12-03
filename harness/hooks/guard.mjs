@@ -12,13 +12,14 @@
 // REST API, GraphQL), a push into the main branch or its removal, a force push without a lease and the commit
 // statuses the merge condition reads (review, check/*, deploy, owner) are refused. Section 7 refuses EnterWorktree to a
 // subagent that is in its worktree already or at the repository root, with the next step; section 8 refuses an
-// implementer subagent the commands that wait for CI (gh run watch, a loop over gh pr checks). Every section reads a
-// command past the shell's keywords that open it (if/then, do, { }, !, time, a function body: pastKeywords in the lexer).
+// implementer subagent the commands that wait for CI (gh run watch, a loop over gh pr checks); section 9 refuses the main
+// Session of Claude Code a wait in the foreground (gh run watch, land --watch, a long loop with sleep). Every section reads
+// a command past the shell's keywords that open it (if/then, do, { }, !, time, a function body: pastKeywords in the lexer).
 //
 // The matcher of hooks.json is Bash, Monitor, apply_patch (Codex), the file tools of Claude Code (Edit, Write,
 // MultiEdit, NotebookEdit) and EnterWorktree. A file tool meets sections 4 and 5 only, EnterWorktree section 7 only; a
-// shell command (Bash, and the command Monitor runs) meets every other section, except that section 2 judges Bash only:
-// a Monitor command is a watch, not a check run.
+// shell command (Bash, and the command Monitor runs) meets every other section, except that sections 2 and 9 judge Bash
+// only: a Monitor command is a watch, not a check run, and it holds no turn.
 //
 // Section 4, a verification path (lib/verification-paths.cjs: its defaults and the profile's
 // verification.paths). The file a call writes: tool_input.file_path of Edit, Write and MultiEdit,
@@ -58,7 +59,7 @@
 // the area (claude-home, codex-home, ssh, gnupg, gh-config, git-config, npmrc, shell-rc, library, appdata,
 // worfy-data, harness-home), git-files, os-settings, run-download; section 6: merge-flag, merge-outside-land,
 // merge-api, merge-by-people, push-main, push-force, push-all, status-marks; section 7: enter-worktree; section 8:
-// ci-poll-implementer.
+// ci-poll-implementer; section 9: foreground-wait.
 //
 // The decision is returned in the permissionDecision field. We always exit with zero: an error in
 // the hook itself must neither break the session nor silently let a call through unnoticed.
@@ -682,8 +683,30 @@ function pipeLoss(src, depth, pipefailBefore, nested = false, expanded = false) 
 // section runs before the refusal of section 2, so a polling loop with a pipe is refused under its own id. Known limit:
 // a loop over `gh api …/check-runs`, `gh api …/actions/runs` or `gh pr status` passes (POLLS names only the four above).
 const POLLS = /^(pr (checks|view)|run (view|list))$/
-function ciPoll(src, depth, inLoopBefore) {
-    const flat = flattenHeredocs(src).flat
+// The text with its comments cut: an apostrophe in a comment opens no string.
+function noComments(s) {
+    let out = ""
+    for (let i = 0; i < s.length; ) {
+        const c = s[i]
+        let j = i + 1
+        if (c === "\\") j = i + 2
+        else if (c === "'" || c === '"') {
+            while (j < s.length && s[j] !== c) j += c === '"' && s[j] === "\\" ? 2 : 1
+            j++
+        } else if (c === "#" && /^$|[\s;&|()]/.test(s[i - 1] ?? "")) {
+            while (j < s.length && s[j] !== "\n") j++
+            i = j
+            continue
+        }
+        out += s.slice(i, j)
+        i = j
+    }
+    return out
+}
+// The first non-null answer of judge(the words of a command past its wrappers, whether it runs in a loop) over the simple
+// commands of `src` and of the scripts they carry.
+function firstOf(src, judge, depth = 0, inLoopBefore = false) {
+    const flat = noComments(flattenHeredocs(src).flat)
     const spans = []
     const open = []
     for (const k of keywordsOf(maskQuotes(flat))) {
@@ -693,31 +716,83 @@ function ciPoll(src, depth, inLoopBefore) {
     for (const at of open) spans.push([at, flat.length])
     for (const words of lex(flat)) {
         const inLoop = inLoopBefore || spans.some(([a, b]) => words.at >= a && words.at < b)
-        const w = pastRunners(words)
-        const gh = programName(w[0] ?? "") === "gh"
-        const sub = gh ? ghWords(w).slice(0, 2).join(" ") : ""
-        if (gh && (sub === "run watch" || (sub === "pr checks" && w.some((a) => /^--watch(=|$)/.test(a))))) return `gh ${sub}`
-        if (programName(w[0] ?? "") === "watch" && /\bgh\b.*\b(pr\s+(checks|view)|run\s+(view|watch|list))\b/.test(w.slice(1).join(" ")))
-            return "watch gh"
-        if (gh && inLoop && POLLS.test(sub)) return `a loop over gh ${sub}`
+        const found = judge(pastRunners(words), inLoop)
+        if (found) return found
         if (depth < 3)
             for (const s of carried(words)) {
-                const found = ciPoll(s.text, depth + 1, inLoop)
-                if (found) return found
+                const inner = firstOf(s.text, judge, depth + 1, inLoop)
+                if (inner) return inner
             }
     }
     return null
 }
+// `gh run watch` and `gh pr checks --watch`: the wait they are, or null.
+const WATCH_FLAG = (a) => /^--watch(=|$)/.test(a)
+function ghWatch(w) {
+    if (programName(w[0] ?? "") !== "gh") return null
+    const sub = ghWords(w).slice(0, 2).join(" ")
+    return sub === "run watch" ? "gh run watch" : sub === "pr checks" && w.some(WATCH_FLAG) ? "gh pr checks --watch" : null
+}
+function ciPoll(w, inLoop) {
+    const prog = programName(w[0] ?? "")
+    const watched = ghWatch(w)
+    if (watched) return watched
+    if (prog === "watch" && /\bgh\b.*\b(pr\s+(checks|view)|run\s+(view|watch|list))\b/.test(w.slice(1).join(" "))) return "watch gh"
+    const sub = prog === "gh" ? ghWords(w).slice(0, 2).join(" ") : ""
+    return inLoop && POLLS.test(sub) ? `a loop over gh ${sub}` : null
+}
 if (bash && subagent && ["worfy:implementer", "worfy-implementer"].includes(agentName)) {
     let poll = null
     try {
-        poll = ciPoll(cmd, 0, false)
+        poll = firstOf(cmd, ciPoll)
     } catch {}
     if (poll)
         deny(
             `This command waits for CI (${poll}). The orchestrator waits for CI (skill epic-wave). Finish at the open PR and report: ` +
                 "the orchestrator resumes you by message if CI goes red. One look stays allowed: a single `gh pr view --json mergeStateStatus`.",
             "ci-poll-implementer"
+        )
+}
+// --- 9. A wait does not hold the turn of the main Session --------------------------------------------------------------
+// While a foreground command waits, the turn goes on and a message of the person waits with it. The main Session of Claude
+// Code (no agent_id; a Session started with --agent too) is refused, in a Bash call without run_in_background: true,
+// `gh run watch`, `gh pr checks --watch`, `watch … gh …`, `land … --watch`, and a loop (as in section 8) that runs `sleep`
+// when the call's timeout is over 120000. A subagent, Codex (no background call there) and Monitor are not refused.
+// Nor is a headless run, `claude -p` (CLAUDE_CODE_ENTRYPOINT sdk-cli): no person's message waits there, and Claude Code
+// before 2.1.292 stopped a background command 5 s after the final result of such a run; nor a Claude Code whose background
+// commands are off (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS). Runs before section 2, as section 8 does. A failure inside lets
+// the call through.
+// shortcut: `claude -p` started inside another Session inherits that Session's entrypoint and is refused, redo it when one
+// loses a wait by it (Claude Code 2.1.292 and later waits for the background command).
+const FOREGROUND_MS = 120000
+function foregroundWait(w, inLoop) {
+    const prog = programName(w[0] ?? "")
+    const watched = ghWatch(w)
+    if (watched) return watched
+    if (prog === "watch" && /(^|[\s;&|(/])gh\s/.test(w.slice(1).join(" "))) return "watch gh"
+    const script = /^(node|nodejs)$/.test(prog) ? programName(w.slice(1).find((a) => !a.startsWith("-")) ?? "") : prog
+    if (script === "land" && w.some(WATCH_FLAG)) return "land --watch"
+    return inLoop && prog === "sleep" && Number(payload.tool_input.timeout) > FOREGROUND_MS ? "a loop with sleep" : null
+}
+if (
+    tool === "Bash" &&
+    !subagent &&
+    !codex &&
+    payload.tool_input.run_in_background !== true &&
+    process.env.CLAUDE_CODE_ENTRYPOINT !== "sdk-cli" &&
+    !/^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS ?? "") &&
+    /watch|sleep/.test(cmd)
+) {
+    let wait = null
+    try {
+        wait = firstOf(cmd, foregroundWait)
+    } catch {}
+    if (wait)
+        deny(
+            `This command waits in the foreground (${wait}) and holds the turn: a message of the person waits as long as the command does. ` +
+                "Instead, run the same command with run_in_background: true and end the turn; its end arrives as a notification. A background " +
+                "command gets 30 minutes: for a longer wait pass timeout: 7200000 (2 hours, the most).",
+            "foreground-wait"
         )
 }
 

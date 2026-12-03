@@ -43,7 +43,10 @@ The orchestrator merges through `bin/land`, a single ticket too — a state file
 `/worfy:epic-wave`, section 4, "Merge with land" in `step-4-land.md`). `land` puts the ticket's `ticket done` into the docs
 queue of the machine, and outside a wave no Wave end flushes it: right after `land`, run
 `"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch` in the background, so the ticket is
-done on the main branch (an urgent ticket may take `land <state> --docs now` instead). CI on the PR may run only the tests its diff
+done on the main branch (an urgent ticket may take `land <state> --docs now` instead). It and a
+`land <state> --watch` are a Bash call with `run_in_background: true` and `timeout: 7200000`: the turn
+ends, and the end arrives as a notification. The session died meanwhile — start the same command again:
+`land` goes on from its state file and its queue. CI on the PR may run only the tests its diff
 touches, as the project's `rules.md` says; the push to the main branch runs the whole suite. While
 the latest push run on the main branch is red, no PR with code is merged: the fix goes forward for at
 most one hour, then the culprit PR is reverted — skill `/worfy:epic-wave`, section 4,

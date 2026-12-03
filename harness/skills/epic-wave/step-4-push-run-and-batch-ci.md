@@ -65,8 +65,9 @@ NODE
   dispatched): fix the cause and run the block again.
 
 The orchestrator waits for the result before the report (section 5), so the next wave never starts
-on a main branch whose CI run is unknown. One long command with Bash timeout 600000; if it did not
-finish waiting, repeat it — at most six calls (an hour), then the CI run counts as not verified:
+on a main branch whose CI run is unknown. One command in the background — `run_in_background: true`
+with `timeout: 3600000` — and the turn ends: its end arrives as a notification. The session died while
+it waited — start it again. An hour (the limit stopped it), and the CI run counts as not verified:
 
 ```bash
 id=<run id from CI_RUN=>
@@ -91,7 +92,7 @@ and wait for the newer run with the same block and the same rules. No newer run 
 (cancelled by hand) is not verified.
 
 Any other result of a `completed` run (`failure`, `timed_out`, `startup_failure`) is red; a run
-still not `completed` after six calls, a cancelled run with no newer one, and `CI_RUN=not-verified`
+still not `completed` after that hour, a cancelled run with no newer one, and `CI_RUN=not-verified`
 are not verified. A not verified CI run stops the Autopilot run after the wave the same way as a red
 one, with the reason instead of failing jobs. Neither is reverted — the fix goes forward:
 

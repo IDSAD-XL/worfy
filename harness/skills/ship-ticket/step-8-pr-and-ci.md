@@ -120,9 +120,10 @@ waiting for CI. A wave's documents commit changes ticket files — after it the 
 usually `DIRTY`. What else the change must fix so that CI does not turn red after the merge —
 `rules.md`.
 
-Wait for CI with one long command, not frequent polling: an agent has a limited number of turns,
-and a merge was cut off twice in the middle of CI. The Bash call has timeout 600000; if it did not
-finish waiting, repeat the same command:
+Wait for CI with one command in the background, not frequent polling: the Bash call has
+`run_in_background: true` and `timeout: 7200000`, the turn ends, and the end of the command arrives as
+a notification. In the foreground it would hold the turn, and the person's message with it: the guard
+refuses it there. The command reached its limit, or the session died while it waited — start it again:
 
 ```bash
 sha=$(gh pr view <N> --json headRefOid --jq .headRefOid)
