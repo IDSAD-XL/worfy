@@ -127,3 +127,22 @@ async function clickPage(window: Page, frame: Locator): Promise<void> {
 2. Почему окно не отбирает Browser при каждом нажатии на `<webview>`?
    - Ответ: пока Session кликает этот Browser, её клик тоже может попасть в окно, и Session отобрала бы Browser у себя.
    - Строки: `src/renderer/browser/control.ts:114`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 8ae9cd32b. Round 1: correctness VERIFIED, tests VERIFIED; 8 of 10 mutants red, the two that survive are lows.
+>
+> Noted (low, no ticket): `session` in src/renderer/browser/control.ts is a flag while main counts (`synthetic`), so two overlapping clicks of one Session could take the Browser from it, if a press of CDP ever reaches the window (not measured); no test re-renders the page between start and end of a Session's click; no test presses the right button; a press taken through the window does not lift `walled` (as a press on the frame before).
+> Outside the diff: test/e2e/browser-sleep.spec.ts:145 clicks the page without waiting; a click that the window gets does not mark the Browser as used.
+> Not verified by the reviewers: the trace of run 46105332190 (the implementer's reading); a real Chromium. CI run 47005907919 on this head: macos-e2e (1/1) and windows-e2e (4/8) passed browser-mcp.spec.ts:414 at the first attempt, no FLAKY in any e2e job (read by the orchestrator).
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 256k subagent tokens as reported
+
+Code: `test/e2e/browser-sleep.spec.ts:145-145` · key lines: 145
+
+```ts
+  await window.mouse.click(body.x + body.width / 2, body.y + body.height - 20)
+```

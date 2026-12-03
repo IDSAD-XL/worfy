@@ -106,3 +106,22 @@ Code: `test/contract/schedules-linked.test.ts:116-118` · key lines: 117, 118
 2. Что держит паузу при Read only, если кнопку обойти?
    - Ответ: отказ адаптера до разбора входа; handler не запускается, файл прежний
    - Строки: `test/contract/schedules-linked.test.ts:116-118`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 7831b5427. Round 1 (c3abb2e11): correctness VERIFIED with lows; tests REJECTED for two med: no test had more than one Linked machine (a mutant that takes the first one of the list was green), and no test held the focus on the Pause/Resume button of the own machine. Round 2 (7831b5427, narrow, the delta only: tests, the wording of the e2e header, ticket and Code story; src unchanged): VERIFIED; 4 of 4 mutants of the delta are red.
+>
+> Noted (low, no ticket): `sharing: 'yes'` is set by any successful answer while the level may still be unknown, so Pause may show for a moment at Read only; the other machine refuses the call (written down in the ticket and the story).
+> Outside the diff: src/main/link/service.ts:764 (`sendMessage` takes the first open connection, also a half-dead one, so an access change may reach the window only after a reconnect) — by reading, not reproduced; goes to the owner's list.
+> Not verified: schedules-linked.spec.ts by hand (CI runs it); the snapshots of both themes are not compared.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 434k subagent tokens as reported (cumulative)
+
+Code: `src/main/link/service.ts:764-764` · key lines: 764
+
+```ts
+  private openConnection(machineId: string): LinkConnection | undefined {
+```

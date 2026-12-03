@@ -1,7 +1,8 @@
 # 07: Вид Schedules — View button, список, карточка, история
 
 Type: task
-Status: claimed 2026-12-02T20:58Z
+Status: done 2026-12-03T01:03Z
+PR: #2537
 Branch: worfy-schedules/07
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реализации» («Вид Schedules»); решения владельца Q9, Q19, Q20
@@ -46,10 +47,13 @@ grilling-а; разбор critic-а, возражение 2 (Run now — в Tick
 - [ ] View button Schedules стоит в Footer по умолчанию и переносится, как остальные; вид показывает карточки и историю.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view test/unit/view- test/unit/schedule test/unit/link-access` exit 0 · mac - · a33047422c6065e7beb1387b309e33b7da230efd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view test/unit/view- test/unit/schedule test/unit/link-access` exit 0 · mac - · 6b598a44a3d373ef63ca9270bd0ab6127ee4bed9
+  - evidence: review pass · PR #2537 · - - · f641ae6f76737b2e504c24ce5e1a05583f89b27f
 - [ ] `schedules-view.test.tsx` и `view-buttons.test.ts` зелёные; снимки обеих тем приложены к PR.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/unit/view-buttons.test.ts` exit 0 · mac - · a33047422c6065e7beb1387b309e33b7da230efd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/unit/view-buttons.test.ts` exit 0 · mac - · 6b598a44a3d373ef63ca9270bd0ab6127ee4bed9
+  - evidence: review pass · PR #2537 · - - · f641ae6f76737b2e504c24ce5e1a05583f89b27f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/46994938815/job/143889078356 · ci - · f641ae6f76737b2e504c24ce5e1a05583f89b27f
 
 ## Итог
 

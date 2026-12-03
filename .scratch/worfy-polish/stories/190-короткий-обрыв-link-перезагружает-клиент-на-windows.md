@@ -214,3 +214,17 @@ Heartbeat и версия протокола 3 прежние. Старая сб
    - Ответ: следующего соединения или конца срока, а на новом соединении — ответа, продолжает ли та сторона. Если обрыв оставил
      запись без ответа — ничего: ответ `is unreachable` приходит сразу.
    - Строки: `src/main/link/remote-calls.ts:363-369`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 3843531ed. Round 1 (78289d95f): REJECTED by both lenses (a clock moved back during a drop stopped main; a lost write no longer led to a reload, so a cut command could run in a Terminal; six surviving mutants). Round 2 (e9d98f38a): tests VERIFIED; correctness REJECTED for one med (the write `browser.screen` every 20 s made nearly every drop a drop with a lost write). Round 3 (3843531ed, both lenses narrow): VERIFIED; 4 of 4 mutants red, 204 tests green.
+>
+> The rule now: the client of a dropped connection, its subscriptions and up to 4 MiB of missed events are kept 10 s for the same authenticated Machine; a drop that lost a write starts a new epoch as before and runs nothing that waited, except for two writes an idle Canvas renews by itself. ADR-0053 got a dated Amendment (the accepted text is untouched).
+>
+> Noted (low, no ticket): a Run closed in a drop whose window then closes stays open on the other Machine while the client lives, as before.
+> Not verified: Windows, sleep and wake, two real machines (the manual item is the owner's); a drop the two sides notice more than 10 s apart still reloads.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 503800 of three rounds as reported (cumulative)

@@ -1,7 +1,8 @@
 # 10: Linked machine — Schedules только для чтения и Pause при Full access
 
 Type: task
-Status: claimed 2026-12-03T00:06Z
+Status: done 2026-12-03T01:03Z
+PR: #2551
 Branch: worfy-schedules/10
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решения по реализации» («Linked machine»); решения владельца Q4, Q17
@@ -40,8 +41,11 @@ grilling-а и Q3 spec-а; «Волны», Wave 4
 - [ ] Linked machine видит Schedules без правки; при Full access ставит паузу, при Read only только смотрит.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/unit/schedule-store.test.ts test/contract/schedules-linked.test.ts` exit 0 · mac - · 1bc7d7f11c50f89d5d251ad80a564d231b9c3f09
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/contract/schedules-linked.test.ts` exit 0 · mac - · f529e261830338d98560a1d50904f5a416ad159b
+  - evidence: review pass · PR #2551 · - - · 7831b542716724ee43dc2921274c09bba9f8c9b6
 - [ ] `schedules-linked.spec.ts` зелёный.
+  - evidence: review pass · PR #2551 · - - · 7831b542716724ee43dc2921274c09bba9f8c9b6
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47003595088/job/143913431893 · ci - · 7831b542716724ee43dc2921274c09bba9f8c9b6
 
 ## Итог
 
