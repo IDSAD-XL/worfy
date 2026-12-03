@@ -114,15 +114,20 @@ Windows (Git Bash); verdict Windows — CI job `check/windows`.
 - [ ] `epic-wave/SKILL.md` — индекс с заголовками разделов и строками `Read …`; он и каждый файл шага ≤ 40 000 байт;
       размеры до и после — в «Итог».
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 (737 passed; red on the old SKILL.md: 2 failed) · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 (751 passed; the timing pins red before the rewording: 12 failed) · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
 - [ ] `skill_text` нового `SKILL.md` байт в байт равен старому `SKILL.md` (`cmp` exit 0 в «Итог»).
   - evidence: test-run pass · `skill_text` of the new SKILL.md against `git show origin/main:harness/skills/epic-wave/SKILL.md`: `cmp` exit 0 (181071 bytes both) · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
+  - evidence: test-run pass · `skill_text` of the new SKILL.md against `git show origin/main:harness/skills/epic-wave/SKILL.md`: `cmp` exit 0 (181071 bytes both) · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
 - [ ] Все test-ы из «Test-ы» — exit 0; новая проверка размера красная до правки; ни одна проверка не удалена.
   - evidence: test-run pass · `bash <test>` of the 15 shell tests of the ticket one at a time, exit 0 each; `node scripts/vitest-electron.mjs` of its 7 contract files and harness-evals-story exit 0 (1236 passed) · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
+  - evidence: test-run pass · review round 1: `bash <test>` of epic-wave-ship-ticket, plugin-neutral, agents-text, review-depth, start-context, skill-blocks exit 0; `node scripts/vitest-electron.mjs` of harness-evals, harness-evals-run, harness-plugin exit 0 (768 passed) · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
 - [ ] `coverage.json` знает каждый файл шага; `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, план в
       описании PR; описание PR называет worfy-harness-eval 05 полным run-ом; платного run-а без «да» владельца нет.
   - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --dry-run` exit 0; `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
+  - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --dry-run` exit 0; `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
 - [ ] `harness-check` по `epic-wave` — без `CX-SHELL-READ`, exit code и вывод в «Итог».
   - evidence: test-run pass · `skillevaluator harness-check harness/skills/epic-wave -v` (1.2.0) exit 0, no CX-SHELL-READ; the old SKILL.md gives it · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
+  - evidence: test-run pass · `skillevaluator harness-check harness/skills/epic-wave -v` (1.2.0) exit 0, no CX-SHELL-READ · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -182,3 +187,39 @@ Codex 0.166.0 — loads, `CX-SHELL-READ` нет (0 строк). Тот же за
   skill-а; запрещённый текст в файле шага; изменён блок gate full; файла нет в `coverage.json`; нет строки брифа в `step-2`; номер
   ticket-а в другом файле.
 - Не запускались: gate fast и `pnpm test` целиком (слово брифа) — пункт 6 за CI; Windows — CI job `check/windows`.
+
+**Ревью, раунд 1** (test-ы — VERIFIED, поведение — REJECTED на c221574ba: часть строк `Read` давала текст позже, чем он нужен). Правлены
+только слова строк `Read` (12 из 13); `skill_text` их снимает, `cmp` с `origin/main` — exit 0, 181 071 байт. `SKILL.md` — 16 569 байт,
+файлы шагов не тронуты. Вопрос к каждой строке: какой более ранний момент, режим или остановка Wave требует абзаца этого файла.
+
+| Файл | Когда нужен раньше своего шага или вне его |
+|---|---|
+| `step-1-preflight.md` | нигде раньше: раздел 1 идёт первым, resume кончается им же; строка не изменена |
+| `step-2-dispatch.md` | «Model and effort» — до scout-а раздела 1; вопросы и остановки для владельца, ручные пункты — и в resume, до первого агента |
+| `step-3-verification-gate.md` | «Gate depth» (аргумент, поле, цена) — до dispatch; `eco` — маленький ticket без implementer-а; resume — счёт раундов |
+| `step-3-findings-and-rework.md` | `EARLY:`, красный CI до verifier-а, красный Check, передача маленького ticket-а (раздел 2), красный отчёт другой машины (раздел 1, `request`), resume |
+| `step-4-local-merge-and-queue.md` | блок ожидания CI — в разделе 3 до verifier-а; max review, люди (`awaiting-merge`) и замок для commit-а документов — в Wave без merge |
+| `step-4-checks-before-merge.md` | как только PR `VERIFIED` (без `agent-review` — зелёный CI), кто бы ни мержил; ответ Check после Wave; resume |
+| `step-4-land.md` | flush очереди документов в разделах 1 и 5 с кодом не 0 или с задержанной записью; `batch`, `local-green`, `merge_gate` — не нужен |
+| `step-4-code-story.md` | раньше не нужен (до первого run-а `land`); Silent — шаг дописывает orchestrator после run-а |
+| `step-4-land-run-and-set.md` | `request` — gate full базы в разделе 1; Silent — Evidence lines до `ticket done`, кто бы ни мержил; resume — `land` на старом файле |
+| `step-4-push-run-and-batch-ci.md` | красный push run после последнего merge (час на починку, rerun, revert); `batch` — после последнего merge кода |
+| `step-4-order-deploy-and-documents.md` | конфликт и `mergeStateStatus` — до первого rework и ожидания CI; документы, Silent commit, cleanup — в Wave без merge (`awaiting-merge`, все отклонены) |
+| `step-5-report.md` | любая остановка Wave (`wave-finished 'stopped: …'`), Update worfy |
+| `step-resume.md` | новая сессия Wave — раньше любого другого файла (`wave-brief` — первая команда) |
+
+- Ничего не вырезано в отдельный файл: «Gate depth» и «Model and effort» нужны почти каждой Wave, а файл целиком она всё равно
+  прочтёт. Цена — раздел 3 (16 KB) читается до dispatch.
+- Test-ы: слова момента всех 13 строк и порядок строк закреплены в `epic-wave-ship-ticket.test.sh`. До правки — exit 1, 739 passed,
+  12 failed; после — exit 0, 751 passed. Порядок был верным, его сторожит мутант.
+- Мутанты: 22 из 22 красные. В том числе оба из ревью: момент заменён на `later.` (по одному на каждую из 13 строк) и
+  `step-4-land` переставлен с `step-4-land-run-and-set`. Ещё: перестановка шагов 1 и 2, выпавшие «before the dispatch», scout,
+  «merges nothing», «stops for any other reason», `awaiting-merge`, `EARLY:`, `coverage.json` без gate у `epic-wave-tickets`.
+- `coverage.json`: `step-3-verification-gate.md` теперь и у `epic-wave-tickets`, `epic-wave-old-form`: он читается до dispatch.
+- Мелочи: комментарий `harness/bin/ticket` называет файл шага (из-за него в план `--changed` вошли case-ы, что идут через `bin/ticket`);
+  `evidence.md` — второй файл (Silent mode); `skills-agents-and-hooks.md` говорит и об `epic-wave`. Не тронуты комментарии
+  `harness/bin/land:188` и `:2390` (подразделы «The epic story», «Merge with land» без файла шага): `land` — verification path вне trail-а.
+- Снова, exit 0: `epic-wave-ship-ticket` (751), `plugin-neutral`, `agents-text` (660), `review-depth` (105), `start-context`,
+  `skill-blocks` (87), `skill-positional-tokens` (45), `ticket-evidence` (87), `ticket-header` (111), `ticket-mark` (57),
+  `tickets-root` (26); vitest трёх contract-файлов — 768 passed, 4 skipped; `check-feature-docs`, `pnpm lint`, `pnpm typecheck`, dry-run
+  eval-а, `harness-check` (без `CX-SHELL-READ`).

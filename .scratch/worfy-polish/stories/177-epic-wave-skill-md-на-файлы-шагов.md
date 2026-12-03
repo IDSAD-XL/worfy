@@ -20,15 +20,17 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-1-preflight.md` at this step a
 
 ## 2. Dispatch
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-2-dispatch.md` at this step and follow it: the step is all there.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-2-dispatch.md` once the preflight answers `GO`, before any agent this skill starts (the scout of section 1 too; in a resumed wave an early reviewer, a verifier or a rework round), and follow it at this step: the step is all there, with "Model and effort" of every agent, the questions and stops for the owner, and the manual items that do not block a close.
 ```
 
-- Что делает: оставляет в `SKILL.md` заголовок раздела и путь к файлу, где лежит его текст слово в слово.
+- Что делает: оставляет в `SKILL.md` заголовок раздела, путь к файлу, где лежит его текст слово в слово, и самый ранний момент,
+  когда этот текст нужен. Раздел 2 нужен раньше своего шага: «Model and effort» касается и scout-а раздела 1.
 - Почему здесь: ticket называет `SKILL.md` индексом по образцу `ship-ticket`; заголовки остаются, потому что на них ссылаются другие
   файлы, test-ы и grader-ы.
 - Без него: агент читает все 181 071 байт сразу, а Codex через shell — только начало и конец.
 - Требование: [Что строить](../issues/177-epic-wave-skill-md-на-файлы-шагов.md#что-строить)
-- Риски и пробелы test-ов: откроет ли модель файл шага вовремя, проверит только платный eval; здесь его не было.
+- Риски и пробелы test-ов: слова о моменте и порядок строк закреплены в `epic-wave-ship-ticket.test.sh`; откроет ли модель файл
+  вовремя, проверит только платный eval; здесь его не было.
 
 ## 3. Предел размера сторожит test
 
@@ -77,6 +79,7 @@ EW_REF="$T/epic-wave/SKILL.md"
 
 - `cmp` собранного текста со старым `SKILL.md` — exit 0; новая проверка на старом `SKILL.md` — exit 1, 2 failed.
 - 24 shell test-а по одному — exit 0; 18 файлов vitest — exit 0; `pnpm typecheck` и `pnpm lint` — exit 0; 13 мутантов красные.
+- После ревью: 12 строк `Read` переписаны, 14 новых проверок момента и порядка (12 красные до правки), ещё 22 мутанта красные.
 - `harness-check` SkillEvaluator 1.2.0 — exit 0, без `CX-SHELL-READ`. Платный eval не запускался.
 
 ## Проверить себя
