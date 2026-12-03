@@ -28,8 +28,9 @@
 // calls; a read the drop left without an answer is asked again, once. A drop that left a write
 // without an answer is none of this: whether it ran is not known, and what the window does next may
 // hang on it (the keys of a Terminal go one call each). Such a drop starts a new epoch, and the calls
-// made in it answer "unreachable" at once, as they did before this ticket. A Linked machine of a
-// build before it names no stream, and nothing of this happens.
+// made in it answer "unreachable" at once, as they did before this ticket. The writes of
+// RENEWED_WRITES do not count: an idle Canvas always may have one on its way. A Linked machine of a
+// build before this ticket names no stream, and nothing of this happens.
 //
 // Sharing. Whether a Linked machine lets this one work with its Projects is its switch "Linked
 // machines can work with my Projects" and the level it set for this Machine (worfy-link ticket 18):
@@ -44,7 +45,7 @@
 // Machine ids alone (src/shared/ipc/linked.ts).
 import { EventEmitter } from 'node:events'
 import { z } from 'zod'
-import { accessOf, definitionOf, type IpcResult } from '../../shared/ipc/channels'
+import { accessOf, definitionOf, type IpcContract, type IpcResult } from '../../shared/ipc/channels'
 import { accessLevelSchema, type AccessLevel } from '../../shared/ipc/link'
 import type { LinkedMachineInfo } from '../../shared/ipc/linked'
 import type { LinkConnection } from './connection'
@@ -64,6 +65,17 @@ export function callsOnProjectMachine(channel: string): boolean {
   const access = accessOf(channel)
   return access === 'project' || access === 'desktop'
 }
+
+/**
+ * The writes a drop may lose without a new epoch. Each is said again by the window itself, whatever became of the one
+ * before, replaces what that one said, and changes nothing that stays:
+ * - `browser.screen` — what the window shows: every BROWSER_SCREEN_RENEW_MS (useReportScreen, src/renderer/canvas/overlays/BrowserLayer.tsx);
+ *   the Linked machine forgets one after LINKED_SCREEN_MS (src/main/browser/sleep.ts).
+ * - `browser.frames.watch` — which frames it watches: as often (useBrowserFrames, src/renderer/browser/frames.ts); the
+ *   Linked machine ends one after FRAMES_WATCH_MS (src/main/browser/screencast.ts).
+ */
+export const RENEWED_WRITES = ['browser.screen', 'browser.frames.watch'] as const satisfies readonly (keyof IpcContract)[]
+const renewed: ReadonlySet<string> = new Set(RENEWED_WRITES)
 
 /** The refusal of ticket 08 while access is off (ipc-adapter.ts, accessOffRefusal). */
 const ACCESS_OFF = /^Linked machines cannot work with the Projects of .+: access is off$/
@@ -225,9 +237,10 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
     if (gone?.() === true) return { ok: false, error: `${channel}: the window is gone` }
     const { epoch } = this.track(machine)
     const write = definition.use !== 'read'
-    if (write) this.countWrite(connection, 1)
+    const counts = write && !renewed.has(channel)
+    if (counts) this.countWrite(connection, 1)
     const result = await connection.call(channel, input)
-    if (write && (result.ok || !(CONNECTION_LOST.test(result.error) || NO_ANSWER.test(result.error)))) this.countWrite(connection, -1)
+    if (counts && (result.ok || !(CONNECTION_LOST.test(result.error) || NO_ANSWER.test(result.error)))) this.countWrite(connection, -1)
     if (!result.ok) {
       // Asked again over the next connection, when the Machine goes on there or may yet.
       if (first && !write && CONNECTION_LOST.test(result.error) && this.goesOn(machine, connection, epoch)) return this.attempt(machine, channel, input, gone, false)

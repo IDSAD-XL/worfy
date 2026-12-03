@@ -83,6 +83,21 @@ describe('linked.invoke', () => {
     expect(gones().slice(0, 3)).toEqual([true, true, false])
   })
 
+  it('a call that lets go names no page: it runs although its window has gone meanwhile', async () => {
+    const window = new Contents(63)
+    await call('linked.invoke', { machine: M, channel: 'docs.open', input: { projectId: 'gone-63' } }, window)
+    await call('linked.invoke', { machine: M, channel: 'docs.close', input: { projectId: 'gone-63' } }, window)
+    await call('linked.open', { machine: M, projectId: 'p' }, window)
+    await call('linked.open', { machine: M, projectId: null }, window)
+    window.emit('destroyed')
+    expect(remote.calls.map((entry, at) => [entry.channel, remote.gone[at]?.()])).toEqual([
+      ['docs.open', true],
+      ['docs.close', undefined],
+      ['projects.hold', true],
+      ['projects.hold', undefined],
+    ])
+  })
+
   it('answers {ok:false} inside the value while the link has not started', async () => {
     remote.started = false
     const result = await call('linked.invoke', { machine: M, channel: 'layout.get', input: {} })

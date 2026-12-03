@@ -312,7 +312,8 @@ export default [
     const screen = event.sender as unknown as Screen | undefined
     const counted = countWindow(screen, machine, channel, input)
     if (counted.answer !== undefined) return counted.answer
-    const result = await calls.call(machine, channel, input, { gone: pageOf(screen) })
+    // A close runs although its window has gone: countWindow counted the window out, so nobody else sends it.
+    const result = await calls.call(machine, channel, input, RULE_OF_CLOSE.has(channel) ? {} : { gone: pageOf(screen) })
     counted.after?.(result)
     return result
   }),
@@ -328,7 +329,8 @@ export default [
     watch(screen)
     if (projectId !== null) holding.set(screen.id, machine)
     else holding.delete(screen.id)
-    const result = await calls.call(machine, 'projects.hold', { screen: String(screen.id), projectId }, { gone: pageOf(screen) })
+    // Letting go runs although the window has gone: `holding` does not know it any more, so release() does not.
+    const result = await calls.call(machine, 'projects.hold', { screen: String(screen.id), projectId }, projectId === null ? {} : { gone: pageOf(screen) })
     if (!result.ok) throw new Error(result.error)
     return { projectId }
   }),

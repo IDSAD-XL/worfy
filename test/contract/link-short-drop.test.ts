@@ -14,9 +14,10 @@ import { defineHandler, emit, type HandlerModule } from '../../src/main/ipc/inde
 import { LinkConnection } from '../../src/main/link/connection'
 import { KEPT_EVENTS_BYTES } from '../../src/main/link/event-stream'
 import { frameSchema, helloMessage, type Frame } from '../../src/main/link/messages'
-import { RemoteCalls, type RemoteEvent } from '../../src/main/link/remote-calls'
+import { RemoteCalls, RENEWED_WRITES, type RemoteEvent } from '../../src/main/link/remote-calls'
 import { stopLink, wireAppLink, type AppLink } from '../../src/main/link/service'
-import { eventChannel, invokeChannel, IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
+import { browserFramesWatch, browserScreen } from '../../src/shared/ipc/browser'
+import { definitionOf, eventChannel, invokeChannel, IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
 import { terminalInput } from '../../src/shared/ipc/terminal'
 import { ms } from '../time-scale'
 import { LinkBench, type BenchMachine, type BenchOptions } from './link-bench'
@@ -52,7 +53,15 @@ const testModule: HandlerModule = [
     if (holders.hold(client)) watching.set(String(client.id), client)
     return { client: String(client.id) }
   }),
-  defineHandler(terminalInput, ({ data }) => void typed.push(data)),
+  defineHandler(terminalInput, ({ data }) => {
+    if (data === 'refused') throw new Error('no such Terminal')
+    typed.push(data)
+    // What the drop leaves without an answer.
+    if (data === 'held') return new Promise<never>(() => undefined)
+  }),
+  ...[browserScreen, browserFramesWatch].map((channel) =>
+    defineHandler(channel, () => new Promise<Record<string, never>>((resolve) => slow.push({ channel: channel.name, answer: () => resolve({}) }))),
+  ),
   ...[dropSlowRead, dropSlowWrite].map((channel) =>
     defineHandler(channel, () => {
       const run = slow.length + 1
@@ -137,9 +146,13 @@ const ticks = ({ heard }: Pair): number[] => heard.map((event) => (event.payload
 
 /** Cuts A's end of the connection the calls use, and waits until B knows. */
 async function cut(pair: Pair): Promise<void> {
+  const closed = closing(pair)
   pair.a.service.connectionTo(pair.bId)?.terminate()
+  await closed
   await gone(pair)
 }
+/** The connection the calls use has told its close: a socket that is closing is not open any more, and its calls have no answer yet. */
+const closing = ({ a, bId }: Pair): Promise<void> => new Promise((resolve) => void (a.service.connectionTo(bId)?.once('close', () => resolve()) ?? resolve()))
 const gone = (pair: Pair): Promise<void> => until(() => !pair.b.service.isConnected(pair.aId) && !pair.a.service.isConnected(pair.bId))
 
 /** A gives up the connection the calls use, and no packet of that reaches B. */
@@ -435,6 +448,22 @@ describe('calls around a short drop', () => {
     await until(() => infoOf(pair).epoch !== epoch)
   })
 
+  it('a waiting call ends at once when the time ran out while B was asked and the link drops again', async () => {
+    const callsWithinMs = ms(1_000)
+    const pair = await pairOf({ callsWithinMs })
+    await connected(pair)
+    await cut(pair)
+    vi.spyOn(pair.a.service, 'continueOver').mockReturnValue(new Promise(() => undefined))
+    await pair.a.service.connect(pair.bId)
+    const answer = pair.calls.call(pair.bId, 'drop.watch', undefined)
+    // Later than the timer of the drop, which is older and shorter.
+    await pause(callsWithinMs + 50)
+    expect(await atOnce(answer)).toBe(false)
+    await cut(pair)
+    expect(await atOnce(answer)).toBe(true)
+    expect(await answer).toEqual({ ok: false, error: 'drop.watch: beta is unreachable' })
+  })
+
   it('a waiting call ends when the Machine is unlinked', async () => {
     const pair = await pairOf()
     await connected(pair)
@@ -518,11 +547,21 @@ describe('writes around a short drop', () => {
     await until(() => infoOf(pair).epoch !== epoch)
   })
 
-  it('a write that was answered leaves nothing behind: a drop after it keeps the epoch', async () => {
+  it.each(['{ok:true}', '{ok:false}'])('a write that was answered %s leaves nothing behind: a drop after it keeps the epoch', async (answer) => {
     const pair = await pairOf()
     const client = await connected(pair)
     const { epoch } = infoOf(pair)
-    expect(await type(pair, 'x')).toMatchObject({ ok: true })
+    expect(await type(pair, answer === '{ok:true}' ? 'x' : 'refused')).toMatchObject({ ok: answer === '{ok:true}' })
+    await cut(pair)
+    await pair.a.service.connect(pair.bId)
+    expect(await watch(pair)).toBe(client)
+    expect(infoOf(pair).epoch).toBe(epoch)
+  })
+
+  it('one answered late, within its time, leaves nothing behind either', async () => {
+    const pair = await pairOf()
+    const client = await connected(pair)
+    const { epoch } = infoOf(pair)
     const write = pair.calls.call(pair.bId, 'drop.slowWrite', undefined)
     await until(() => slow.length === 1)
     slow[0]?.answer()
@@ -531,6 +570,75 @@ describe('writes around a short drop', () => {
     await pair.a.service.connect(pair.bId)
     expect(await watch(pair)).toBe(client)
     expect(infoOf(pair).epoch).toBe(epoch)
+  })
+})
+
+describe('the writes an idle Canvas repeats', () => {
+  /** Nobody answers a ping from here on: the first side whose ping is due cuts the connection. */
+  async function missAPong(pair: Pair): Promise<void> {
+    const closed = closing(pair)
+    const silent = vi.spyOn(WebSocket.prototype, 'pong').mockImplementation(() => undefined)
+    await closed
+    await gone(pair)
+    silent.mockRestore()
+  }
+
+  const screen = { projectId: 'p', visible: [], zoom: 1, screen: 's' }
+  const frames = { projectId: 'p', nodeId: 'n', screen: 's', watch: true }
+
+  it.each([
+    ['browser.screen', screen],
+    ['browser.frames.watch', frames],
+  ])('a missed pong with %s on its way: the write answers "unreachable", is not repeated, and the epoch stays', async (channel, input) => {
+    const pair = await pairOf({ pingIntervalMs: ms(1_000) })
+    const client = await connected(pair)
+    const { epoch } = infoOf(pair)
+    const lost = pair.calls.call(pair.bId, channel, input)
+    await until(() => slow.length === 1)
+    await missAPong(pair)
+    expect(await lost).toEqual({ ok: false, error: `${channel}: beta is unreachable` })
+    await pair.a.service.connect(pair.bId)
+    expect(await watch(pair)).toBe(client)
+    expect(infoOf(pair).epoch).toBe(epoch)
+    expect(slow).toHaveLength(1)
+    // The window says it again.
+    const again = pair.calls.call(pair.bId, channel, input)
+    await until(() => slow.length === 2)
+    slow[1]?.answer()
+    expect(await again).toEqual({ ok: true, value: {} })
+  })
+
+  it('a missed pong with them and a key of a Terminal on their way: a new epoch', async () => {
+    const pair = await pairOf({ pingIntervalMs: ms(1_000) })
+    const client = await connected(pair)
+    const { epoch } = infoOf(pair)
+    const lost = [pair.calls.call(pair.bId, 'browser.screen', screen), type(pair, 'held')]
+    await until(() => slow.length === 1 && typed.length === 1)
+    await missAPong(pair)
+    expect(await Promise.all(lost)).toMatchObject([{ ok: false }, { ok: false }])
+    await pair.a.service.connect(pair.bId)
+    await until(() => infoOf(pair).epoch !== epoch)
+    expect(await watch(pair)).not.toBe(client)
+  })
+
+  it('a key of a Terminal lost beside one of them that was answered: a new epoch all the same', async () => {
+    const pair = await pairOf()
+    const client = await connected(pair)
+    const { epoch } = infoOf(pair)
+    const key = type(pair, 'held')
+    const told = pair.calls.call(pair.bId, 'browser.screen', screen)
+    await until(() => slow.length === 1 && typed.length === 1)
+    slow[0]?.answer()
+    expect(await told).toEqual({ ok: true, value: {} })
+    await cut(pair)
+    expect(await key).toMatchObject({ ok: false })
+    await pair.a.service.connect(pair.bId)
+    await until(() => infoOf(pair).epoch !== epoch)
+    expect(await watch(pair)).not.toBe(client)
+  })
+
+  it.each(RENEWED_WRITES)('%s is a write', (channel) => {
+    expect(definitionOf(channel)).toMatchObject({ kind: 'invoke', access: 'project', use: 'write' })
   })
 })
 
