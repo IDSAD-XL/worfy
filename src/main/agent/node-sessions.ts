@@ -35,11 +35,15 @@
 // After a restart of worfy (worfy-continuity ticket 05, continuity.ts) a Session cut off in a turn is started
 // again through start() and given one continuation message; one worfy does not continue by itself keeps a
 // closed view with `restart` — the chip «Interrupted by restart» and Continue — and its next start delivers it.
+import { randomUUID } from 'node:crypto'
 import type { AgentEvent } from '../../shared/agent/events'
 import { DEFAULT_SETTINGS, sameSettings, type SessionSettings } from '../../shared/agent/settings'
+import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { LiveSession } from '../../shared/ipc/claude-home'
+import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { signInHint, UNNAMED_VENDOR, VENDOR_IDS, vendorIdSchema, type VendorId } from '../../shared/vendors/vendor'
 import {
+  FORK_REFUSALS,
   isProductSessionNode,
   LIVE_SESSION_HEIGHT,
   LIVE_SESSION_WIDTH,
@@ -58,6 +62,7 @@ import type { LayoutChange } from '../layout/store'
 import type { RegistryRoot } from '../claude-home/registry'
 import { placeDownFrom, placeNewNode } from '../layout/place'
 import type { AccountPart } from '../vendors/account'
+import type { HistoryPart } from '../vendors/history'
 import { deliverRestart, type RestartMark } from './continuity'
 import { closeRefusal, resumeVerdict } from './resume'
 import type { EventSink, Session, SessionRegistry } from './session'
@@ -90,6 +95,7 @@ export interface NodeSessionsDeps {
   settings: {
     read(projectId: string, nodeId: string): SessionSettings | undefined
     write(projectId: string, nodeId: string, settings: SessionSettings): void
+    remove(projectId: string, nodeId: string): void
   }
   /**
    * What the Claude home knows of the Project's Sessions: live processes and each transcript's cwd.
@@ -111,6 +117,22 @@ export interface NodeSessionsDeps {
    * Product Session starts, given each of its events, closed with it. `emit` sends the lines to show. Absent: none.
    */
   narrator?(emit: (lines: readonly string[], first: number) => void): NarratorFeed
+  /** What «Fork from here» asks (fork(), worfy-polish ticket 180). Absent: every fork is refused. */
+  fork?: ForkDeps
+}
+
+export interface ForkDeps {
+  /** What copies a transcript of the Vendor up to a message (HistoryPart.fork); undefined for a Vendor that cannot. */
+  copier(vendor: VendorId): HistoryPart['fork']
+  /** The live Session that runs the Vendor session, whoever started it (a Node, the Orchestrator). */
+  live(sessionId: string): Pick<Session, 'settings' | 'unattended' | 'mcpTurnedOff'> | undefined
+}
+
+/** What a fork takes over from the Session it was forked from. */
+interface ForkedFrom {
+  settings: SessionSettings
+  /** The MCP servers turned off for that Session. */
+  mcpOff: readonly McpServerRow[]
 }
 
 /** What a Session's narrator is given: its events, and the end of the Session. */
@@ -395,6 +417,51 @@ export class NodeSessions {
   }
 
   /**
+   * «Fork from here» (worfy-polish ticket 180): a new Session Node that continues the Session `sessionId` from its
+   * message `messageId`. The Vendor's driver copies the transcript up to there, and the new Node resumes the copy as
+   * Resume would, in the cwd of the source, on its Vendor. Neither the source's Node nor its process nor its transcript
+   * is touched, so it may run, or be archived.
+   *
+   * The fork may do no more than its source: it starts with the model, effort and permission mode the source runs
+   * with, or the saved ones of its Node, without the MCP servers turned off for it; what "Always allow" covers is not
+   * copied. So only a Session of worfy is forked — a Session Node's or the Orchestrator's (a plain, attended Session
+   * then) — as for one started elsewhere worfy knows no permission mode. Everything that may refuse comes before the
+   * Node is made.
+   */
+  async fork(projectId: string, sessionId: string, messageId: string): Promise<SessionNodeView> {
+    const root = this.deps.projectPath(projectId)
+    return this.once([`fork:${projectId}:${sessionId}:${messageId}`], async () => {
+      const node = this.deps.layout.get(projectId).layout.nodes.find((each) => (isWorfyNode(each) ? keptSession(each) === sessionId : each.kind === ORCHESTRATOR_KIND && readOrchestratorData(each.data).sessionId === sessionId))
+      if (node === undefined) throw new Error(FORK_REFUSALS.notWorfy)
+      if (isProductSessionNode(node)) throw new Error(FORK_REFUSALS.product)
+      const { vendor } = launchOf(node)
+      const copy = this.deps.fork?.copier(vendor)
+      if (copy === undefined) throw new Error(FORK_REFUSALS.vendor)
+      // `local` for any caller, as resumeOn says. The source may run: its process goes on writing its own transcript.
+      const recorded = (await this.deps.claude({ path: root, local: true })).history.find((each) => each.sessionId === sessionId)
+      const verdict = await resumeVerdict({ sessionId, projectRoot: root, live: [], running: [], recorded, isDirectory: this.deps.isDirectory })
+      if (!verdict.resumable) throw new Error(verdict.label)
+      const live = this.deps.fork?.live(sessionId)
+      const settings = (live?.unattended === false ? live.settings : this.deps.settings.read(projectId, node.id)) ?? DEFAULT_SETTINGS
+      const mcpOff = live?.mcpTurnedOff() ?? []
+      // The picks are kept before there is a Node: one without its own would start in the default permission mode.
+      const nodeId = randomUUID()
+      this.deps.settings.write(projectId, nodeId, settings)
+      const copied = await copy(sessionId, root, messageId).catch((refusal: unknown) => {
+        // No Node comes of it: its picks go too.
+        try {
+          this.deps.settings.remove(projectId, nodeId)
+        } catch (error) {
+          console.warn(`worfy: the picks of a refused fork stay in session-settings.json (Node ${nodeId}):`, error)
+        }
+        throw refusal
+      })
+      this.addNode(projectId, { origin: 'worfy', vendor, sessionId: copied }, nodeId)
+      return this.launch(projectId, nodeId, verdict.cwd, copied, vendor, undefined, { settings, mcpOff })
+    })
+  }
+
+  /**
    * The verdict of Resume for each Session: one read of the Claude home for all of them. `local`
    * for a caller of this Machine; a Linked machine's call (the default) learns nothing of a Session
    * whose cwd is unknown (RegistryRoot).
@@ -537,13 +604,15 @@ export class NodeSessions {
       })
       return node.id
     }
-    const { layout } = this.deps.layout.get(projectId)
-    const { x, y } = placeNewNode(layout.nodes, { w: LIVE_SESSION_WIDTH, h: LIVE_SESSION_HEIGHT })
-    const before = new Set(layout.nodes.map((each) => each.id))
-    const after = this.deps.layout.apply(projectId, { op: 'create', node: { kind: SESSION_NODE_KIND, x, y, w: LIVE_SESSION_WIDTH, h: LIVE_SESSION_HEIGHT, data } })
-    const created = after.layout.nodes.find((each) => !before.has(each.id))
-    if (!created) throw new Error(`the Session Node of ${sessionId} was not created`)
-    return created.id
+    const id = randomUUID()
+    this.addNode(projectId, data, id)
+    return id
+  }
+
+  /** A new live Session Node `id` where every Node main makes goes. */
+  private addNode(projectId: string, data: WorfySessionNodeData, id: string): void {
+    const size = { w: LIVE_SESSION_WIDTH, h: LIVE_SESSION_HEIGHT }
+    this.deps.layout.apply(projectId, { op: 'create', node: { id, kind: SESSION_NODE_KIND, ...placeNewNode(this.deps.layout.get(projectId).layout.nodes, size), ...size, data } })
   }
 
   /** Brings an archived Node back onto the Canvas; the Node as main has it after the `restore`. */
@@ -552,15 +621,15 @@ export class NodeSessions {
     return layout.nodes.find((each) => each.id === id)
   }
 
-  private launch(projectId: string, nodeId: string, cwd: string, resume: string | undefined, vendor: VendorId, kind?: SessionKind): SessionNodeView {
-    const run: Run = { projectId, nodeId, session: null, sdkSessionId: resume ?? null, settings: this.savedSettings(projectId, nodeId), narrator: null, sessionId: null }
+  private launch(projectId: string, nodeId: string, cwd: string, resume: string | undefined, vendor: VendorId, kind?: SessionKind, fork?: ForkedFrom): SessionNodeView {
+    const run: Run = { projectId, nodeId, session: null, sdkSessionId: resume ?? null, settings: fork?.settings ?? this.savedSettings(projectId, nodeId), narrator: null, sessionId: null }
     if (kind === 'product') run.narrator = this.narrator(run)
     this.runs.set(nodeId, run)
     // The registry reports `starting` before start() returns: the view must exist by then.
     const ofKind = kind === undefined ? {} : { kind }
     this.setView({ projectId, nodeId, vendor, ...ofKind, sessionId: `starting-${nodeId}`, sdkSessionId: resume ?? null, state: 'starting', error: null, cwd, model: null })
     // A plain Session keeps the registry's default launch (attended); one of a kind is attended too.
-    const launch: SessionLaunch | undefined = kind === undefined ? undefined : { ...ATTENDED, kind }
+    const launch: SessionLaunch | undefined = kind !== undefined ? { ...ATTENDED, kind } : fork !== undefined ? { ...ATTENDED, mcpOff: fork.mcpOff } : undefined
     try {
       run.session = this.deps.registry.start(cwd, resume, (sessionId, event) => this.onEvent(run, sessionId, event), run.settings, launch, undefined, vendor)
     } catch (error) {

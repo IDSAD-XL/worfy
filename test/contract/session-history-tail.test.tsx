@@ -18,7 +18,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { IPC_CHANNEL_PREFIX, type WorfyBridge } from '../../src/shared/ipc/channels'
-import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
+import { forkableEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { ms } from '../time-scale'
 
 const ROOT = '/Users/test/projects/big'
@@ -144,7 +144,7 @@ const texts = (events: readonly AgentEvent[]): string[] =>
   events.flatMap((event) => (event.type === 'text' || (event.type === 'notice' && event.kind === 'user') ? [event.text] : []))
 const transcriptCalls = () => asked.filter((call) => call.channel === 'claudeHome.transcript')
 /** Every event of the file, parsed whole: what the window must show once all of it is loaded. */
-const wholeFile = (): AgentEvent[] => mainThreadEvents(parseTranscriptLines(readFileSync(file, 'utf8').split(/\r?\n/).filter((line) => line !== '')))
+const wholeFile = (): AgentEvent[] => forkableEvents(parseTranscriptLines(readFileSync(file, 'utf8').split(/\r?\n/).filter((line) => line !== '')))
 
 interface Shown {
   events: readonly AgentEvent[]

@@ -88,6 +88,11 @@ export interface TranscriptProps {
    */
   jump?: TranscriptJump | null | undefined
   onJump?: ((row: HTMLElement, jump: TranscriptJump) => void) | undefined
+  /**
+   * «Fork from here» on a message (worfy-polish ticket 180, fork.ts): gets the message's transcript record. None — a
+   * Session that cannot be forked, a Subagent, a read-only screen — draws no such item; a Product Session's chat never does.
+   */
+  onFork?: ((recordUuid: string) => void) | undefined
 }
 
 /** What `jump` brings into view: the text row of `anchor` (fold.ts), or the last user's row whose text is `prompt`. */
@@ -177,6 +182,7 @@ function Row({
   labelKind,
   at = null,
   time = 'shown',
+  fork = null,
   children,
   testId,
 }: {
@@ -184,17 +190,20 @@ function Row({
   labelKind?: 'user' | 'assistant'
   at?: number | null
   time?: 'shown' | 'tooltip'
+  /** The item «Fork from here» of a message's row. */
+  fork?: ReactNode
   children: ReactNode
   testId: string
 }) {
   const rowKey = useContext(RowKey)
   const when = useRowTime(at)
   return (
-    <div className={`w-tr__row${labelKind === 'user' ? ' w-tr__row--user' : ''}`} data-testid={testId} data-row={rowKey}>
+    <div className={`w-tr__row${labelKind === 'user' ? ' w-tr__row--user' : ''}${fork !== null ? ' w-tr__row--fork' : ''}`} data-testid={testId} data-row={rowKey}>
       <div className={`w-tr__who w-mono${labelKind ? ` w-tr__who--${labelKind}` : ''}`} title={when !== null && time === 'tooltip' ? when.full : undefined}>
         {label !== undefined ? <span className="w-tr__label">{label}</span> : null}
         {when !== null && time === 'shown' ? <RowTime at={at as number} when={when} /> : null}
       </div>
+      {fork}
       <div className="w-tr__body">{children}</div>
     </div>
   )
@@ -509,10 +518,18 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
       </Message>
     )
   }
+  const { onFork } = props
+  const record = item.kind === 'prompt' || item.kind === 'text' ? item.recordUuid : undefined
+  const fork =
+    onFork === undefined || record === undefined ? null : (
+      <button type="button" className="w-tr__fork" data-testid="transcript-fork" title="A new Session that continues the conversation from this message" onClick={() => onFork(record)}>
+        Fork from here
+      </button>
+    )
   switch (item.kind) {
     case 'prompt':
       return (
-        <Row label="you" labelKind="user" at={item.at} testId="transcript-prompt">
+        <Row label="you" labelKind="user" at={item.at} testId="transcript-prompt" fork={fork}>
           {quoted !== null ? (
             <QuotedPrompt text={item.text} parsed={quoted} attachments={item.attachments} assistant={assistant} find={find('prompt')} />
           ) : (
@@ -530,7 +547,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
     case 'text':
       return (
         // The F mockups show no time on the answer: it stays in the label's tooltip.
-        <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
+        <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text" fork={fork}>
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
             <Markdown text={item.text} projectId={props.projectId} breaks />
           </div>

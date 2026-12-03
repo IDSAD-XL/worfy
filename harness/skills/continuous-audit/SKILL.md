@@ -1,6 +1,6 @@
 ---
 name: continuous-audit
-description: Run on the words "audit", "scan the codebase", "file tickets for the findings" (or the same words in the user's language) and in scheduled runs. Works in any registered project; takes the lenses, paths and `qmd` collections from the profile (`${CLAUDE_PLUGIN_ROOT}/bin/profile`).
+description: Use on "audit", "scan the codebase", "file tickets for the findings" (in any language) and in scheduled runs. Audits by the profile's lenses.
 ---
 
 # Codebase audit: from reading to tickets

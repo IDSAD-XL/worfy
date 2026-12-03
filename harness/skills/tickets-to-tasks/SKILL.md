@@ -1,6 +1,6 @@
 ---
 name: tickets-to-tasks
-description: Import the markdown tickets produced by /worfy:to-tickets or /worfy:wayfinder into native Claude Code Tasks, preserving their blocking edges so the task list enforces ordering. Use after /worfy:to-tickets has published tickets, or when the user says "import tickets" (or the same words in the user's language), or asks why the task list is empty for an epic.
+description: Use after /worfy:to-tickets or /worfy:wayfinder, on "import tickets" (in any language), or when the user asks why the task list is empty for an epic. Imports tickets into Claude Code Tasks with their blocking edges.
 ---
 
 # Tickets -> native Tasks

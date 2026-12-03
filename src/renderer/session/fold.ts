@@ -40,13 +40,14 @@ export interface ToolCall {
  */
 export type TranscriptItem = { at: number | null } & (
   /** The user's message: the text as typed, and what went with it (worfy-ui ticket 28). */
-  | { kind: 'prompt'; key: string; text: string; attachments: MessageAttachment[] }
+  | { kind: 'prompt'; key: string; text: string; attachments: MessageAttachment[]; recordUuid?: string }
   /**
    * `streaming`: still being written (deltas), replaced by the whole block when it arrives. `anchor`: the
    * whole block's message id and the hash of its text (quote-comments.ts, quoteAnchor), which a comment
-   * on a quote of it keeps (worfy-polish ticket 102); none while it streams.
+   * on a quote of it keeps (worfy-polish ticket 102); none while it streams. `recordUuid`: the transcript record of a
+   * message «Fork from here» may fork after (worfy-polish ticket 180).
    */
-  | { kind: 'text'; key: string; text: string; synthetic: boolean; streaming: boolean; anchor?: string }
+  | { kind: 'text'; key: string; text: string; synthetic: boolean; streaming: boolean; anchor?: string; recordUuid?: string }
   | { kind: 'thinking'; key: string; text: string; streaming: boolean }
   /** Consecutive tool calls, drawn as one group. */
   | { kind: 'tools'; key: string; calls: ToolCall[] }
@@ -89,6 +90,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
   let group: Extract<TranscriptItem, { kind: 'tools' }> | null = null
   // A whole text block's anchor: its message id and its text, whatever came before it (quoteAnchor).
   const anchorOf = (messageId: string, text: string): { anchor?: string } => (messageId === '' ? {} : { anchor: quoteAnchor(messageId, text) })
+  const recordOf = (event: EventOf<'text'> | EventOf<'notice'>): { recordUuid?: string } => (event.recordUuid === undefined ? {} : { recordUuid: event.recordUuid })
   // The rows of hooks shown while they run (a Stop hook of Codex), by event and name: the run's end takes
   // the row's place, or drops it when it said nothing (worfy-multi-vendor ticket 47).
   const runningHooks = new Map<string, number>()
@@ -125,7 +127,7 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
       case 'notice':
         if (event.kind === 'user') {
           // The interruption is shown once, by the turn's result.
-          if (!INTERRUPT_NOTICE.test(event.text)) push({ kind: 'prompt', key, at, text: event.text, attachments: event.attachments ?? [] })
+          if (!INTERRUPT_NOTICE.test(event.text)) push({ kind: 'prompt', key, at, text: event.text, attachments: event.attachments ?? [], ...recordOf(event) })
         } else {
           push({
             kind: 'notice',
@@ -159,10 +161,10 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
         if (current?.kind === 'text') {
           // The whole block replaces the streamed one, and so does its time: a transcript file
           // has only the block, and the row reads the same after a restart.
-          replace(slot as number, { ...current, at: at ?? current.at, text: event.text, streaming: false, ...anchorOf(event.messageId, event.text) })
+          replace(slot as number, { ...current, at: at ?? current.at, text: event.text, streaming: false, ...anchorOf(event.messageId, event.text), ...recordOf(event) })
           streamingText = null
         } else {
-          push({ kind: 'text', key, at, text: event.text, synthetic: event.synthetic, streaming: false, ...anchorOf(event.messageId, event.text) })
+          push({ kind: 'text', key, at, text: event.text, synthetic: event.synthetic, streaming: false, ...anchorOf(event.messageId, event.text), ...recordOf(event) })
         }
         return
       }

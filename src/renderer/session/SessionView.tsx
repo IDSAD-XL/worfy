@@ -26,6 +26,7 @@ import { chatQueue } from './product-session'
 import { useQuoteComments } from './QuoteComments'
 import { SentQuotesContext } from './sent-quotes'
 import { quoteKey } from './quote-store'
+import { transcriptRecords, useFork, withRecords } from './fork'
 import { SessionPicker } from './SessionPicker'
 import { askAside, sideQuestionKey } from './side-questions'
 import { SideQuestions } from './SideQuestions'
@@ -198,7 +199,9 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
   const transcriptId = (orchestrator !== undefined ? (savedNode ? readOrchestratorData(savedNode.data).sessionId : null) : nodeSession?.sdkSessionId) ?? undefined
   // The transcript opens on its last window; «Load earlier» puts older windows in front (ticket 21).
   const past = useSessionTranscript(root, transcriptId)
-  const events = useMemo(() => joinPastAndLive(past.events, live), [past.events, live])
+  // The file names the record of each message, for «Fork from here» (fork.ts): its live events get it from there.
+  const records = useMemo(() => transcriptRecords(past.events), [past.events])
+  const events = useMemo(() => withRecords(joinPastAndLive(past.events, live), records), [past.events, live, records])
   // A window of only the turns since Resume adds no row (the live events show them): read on. The
   // control reads as loading until the last window, so the transcript keeps its row in place.
   const [readingPast, setReadingPast] = useState(false)
@@ -274,6 +277,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
   // Comments on quotes of the agent's messages (worfy-polish ticket 102): kept per SDK session, as its
   // messages are; none on a read-only screen, which has no input field to send them.
   const readOnly = useReadOnly()
+  const fork = useFork(projectId, transcriptId)
   // The user's prompts shown: a sent round's comments wait for theirs (QuoteComments.tsx).
   const prompts = useMemo(() => events.flatMap((event) => (event.type === 'notice' && event.kind === 'user' ? [{ text: event.text, at: event.at ?? null }] : [])), [events])
   const quotes = useQuoteComments({
@@ -353,6 +357,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
         narration={product ? (log.narration ?? null) : null}
         jump={quotes.jump}
         onJump={quotes.onJump}
+        onFork={readOnly === null && !product && (vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR ? fork : undefined}
       />
       </SentQuotesContext.Provider>
       {quotes.overlay}

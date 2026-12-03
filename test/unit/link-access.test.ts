@@ -497,6 +497,7 @@ describe('the read-or-write mark of `project` channels', () => {
     'sessions.close',
     'sessions.new',
     'sessions.resume',
+    'sessions.fork',
     'sessions.start',
     // Starts and stops the invisible request of a Code story on the Project's Vendor (worfy-code-stories ticket 04), as the draft of a profile.
     // A question about lines of a story (ticket 12): the same invisible request, and its answer is written to stories.json.

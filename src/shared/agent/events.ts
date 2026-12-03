@@ -75,6 +75,12 @@ export const permissionOptionIdSchema = z.string().min(1)
  */
 const at = z.number().optional()
 
+/**
+ * The `uuid` of the transcript record a message came from (src/shared/transcript/parse.ts, forkableEvents): what
+ * «Fork from here» names the message by (worfy-polish ticket 180). Only an event read from a file has it.
+ */
+const recordUuid = z.string()
+
 /** A member of `agentEvent`: its own fields, and when it happened. */
 const timed = <Shape extends z.ZodRawShape>(shape: Shape) => z.object({ ...shape, at })
 
@@ -253,7 +259,7 @@ export const agentEvent = z.discriminatedUnion('type', [
     tokenSource: nullableString,
   }),
   /** A whole text block of an assistant message. `synthetic`: written by Claude Code, not the model. */
-  timed({ type: z.literal('text'), text: z.string(), messageId: z.string(), parentToolUseId: nullableString, synthetic: z.boolean() }),
+  timed({ type: z.literal('text'), text: z.string(), messageId: z.string(), parentToolUseId: nullableString, synthetic: z.boolean(), recordUuid: recordUuid.optional() }),
   timed({ type: z.literal('thinking'), text: z.string(), messageId: z.string(), parentToolUseId: nullableString }),
   /** A piece of text or thinking while the block is still being written (partial messages). */
   timed({ type: z.literal('delta'), kind: z.enum(['text', 'thinking']), text: z.string(), parentToolUseId: nullableString }),
@@ -278,6 +284,7 @@ export const agentEvent = z.discriminatedUnion('type', [
     kind: z.enum(['synthetic', 'user', 'local_command', 'notification']),
     text: z.string(),
     attachments: z.array(messageAttachmentSchema).optional(),
+    recordUuid: recordUuid.optional(),
     /**
      * A link under a notice of worfy's own: `open-health-check` opens Settings → Health (a Codex Session
      * that starts without GH_TOKEN, worfy-auth-check ticket 08); `open-health` does the same under a notice

@@ -289,7 +289,8 @@ export interface SessionOptionsInput {
   /**
    * The id of a new SDK session (worfy-daily ticket 24): Claude Code starts the conversation under
    * it and writes it to its entry in ~/.claude/sessions before system/init. Ignored with `resume`:
-   * the SDK takes it there only together with forkSession, which worfy never asks for.
+   * the SDK takes it there only together with the option forkSession, which worfy never asks for:
+   * «Fork from here» (fork.ts) copies the transcript first, and the Session resumes the copy.
    */
   sessionId?: string | undefined
   /** Receives Claude Code's stderr, to explain a crash. */
