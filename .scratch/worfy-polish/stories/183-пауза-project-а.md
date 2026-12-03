@@ -38,7 +38,7 @@ export function readPaused(dataDir: string): boolean {
 
 ## 3. Продолжение после перезапуска спрашивает дважды
 
-Code: `src/main/agent/continuity.ts:555-575` · key lines: 555, 558, 571, 572
+Code: `src/main/agent/continuity.ts:636-641` · key lines: 636, 638, 639
 
 ```ts
     let held = reason === null && this.paused(project.id)
@@ -47,21 +47,6 @@ Code: `src/main/agent/continuity.ts:555-575` · key lines: 555, 558, 571, 572
       held = reason === null && this.paused(project.id)
     }
     if (held) reason = PAUSED_REASON
-
-    const said = cause === 'update' ? `worfy: restarted at ${at} (update)` : `worfy: restarted at ${at}`
-    const after = [text === null ? `${said}; the queue is back` : `${said}, sent "continue"`]
-    if (reason !== null) {
-      this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${reason}`)
-      if (record.kind === 'session-node') {
-        const delivery: RestartDelivery = { text, queue, before: [`worfy: not continued: ${reason}`], after }
-        this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason, sessionId, delivery })
-      }
-      if (held) {
-        this.held.push({ projectId: project.id, nodeId: record.nodeId, kind: record.kind, sessionId, again: () => this.one(project, record, startedAt, updatedAt, true) })
-        this.deps.hold?.(project.id, record)
-      }
-      return done('interrupted', reason)
-    }
 ```
 
 - Что делает: на паузе не ждёт и не останавливает прежний процесс; после ожидания спрашивает ещё раз, прямо перед
@@ -75,7 +60,7 @@ Code: `src/main/agent/continuity.ts:555-575` · key lines: 555, 558, 571, 572
 
 ## 4. Снятие паузы решает заново
 
-Code: `src/main/agent/continuity.ts:387-407` · key lines: 388, 392, 398, 403
+Code: `src/main/agent/continuity.ts:432-462` · key lines: 437, 445, 453, 457
 
 ```ts
   async resume(projectId: string): Promise<ContinuityOutcome[]> {
@@ -83,18 +68,28 @@ Code: `src/main/agent/continuity.ts:387-407` · key lines: 388, 392, 398, 403
     const taken = this.held.filter((each) => each.projectId === projectId)
     this.held = this.held.filter((each) => each.projectId !== projectId)
     // Asked of all before the first goes on: a message of worfy's own is work of the Orchestrator too.
-    const judged = taken.map((each) => ({ each, untouched: this.untouched(each) }))
+    const judged = taken.map((each) => ({ each, untouched: each.queueOnly !== true && this.untouched(each) }))
     const outcomes: ContinuityOutcome[] = []
     for (const { each, untouched } of judged) {
       const { nodeId, kind } = each
       let outcome: ContinuityOutcome = { projectId, nodeId, kind, outcome: 'skipped', reason: 'it has worked since, started by hand' }
+      let waits = false
       try {
         if (untouched) outcome = await each.again()
+        else if (each.queueBack !== null && !(await this.giveBack(projectId, each.queueBack))) {
+          waits = true
+          outcome = { ...outcome, reason: RUN_OWNS_REASON }
+        }
       } catch (error) {
-        this.log(`worfy: the Session of ${nodeId} (${projectId}) was not continued after the pause: ${messageOf(error)}`)
-        outcome = { ...outcome, reason: messageOf(error) }
+        const reason = messageOf(error)
+        this.log(`worfy: the Session of ${nodeId} (${projectId}) was not continued after the pause: ${reason}`)
+        outcome = { ...outcome, reason }
+        if (untouched) each.failed?.(reason)
+        // The queue did not go back: it waits for the next occasion, not lost.
+        else waits = each.queueBack !== null
       }
-      if (outcome.reason !== PAUSED_REASON) this.deps.release?.(projectId, nodeId)
+      if (waits) this.held.push({ ...each, queueOnly: true })
+      else if (outcome.reason !== PAUSED_REASON) this.released(each)
       outcomes.push(outcome)
     }
     return outcomes
@@ -102,14 +97,41 @@ Code: `src/main/agent/continuity.ts:387-407` · key lines: 388, 392, 398, 403
 ```
 
 - Что делает: для каждой удержанной Session спрашивает, работал ли в ней человек, и продолжает остальные по тем же
-  правилам, что при старте. Если паузу нажали снова, не начатое остаётся удержанным.
+  правилам, что при старте. Orchestrator, в котором работали, получает не сообщение, а свою очередь, удержанной; пока им
+  владеет Run или он не открылся, очередь ждёт. Сорвавшееся продолжение пишет на чип настоящую причину. Если паузу нажали
+  снова, не начатое остаётся удержанным.
 - Почему здесь: рядом с решением при старте, чтобы правило было одно. Ticket требует, чтобы снятие вернуло всё как было.
-- Без него: после снятия Session так и стояла бы, или человек получил бы второе сообщение в Session, которую уже продолжил сам.
+- Без него: после снятия Session так и стояла бы, человек получил бы второе сообщение в Session, которую уже продолжил
+  сам, или потерял бы очередь, поставленную до перезапуска.
 - Требование: [Что строить](../issues/183-пауза-project-а.md#что-строить)
-- Риски и пробелы test-ов: Orchestrator, в котором человек работал, теряет очередь своей записи, как и раньше любой не
-  продолженный.
+- Риски и пробелы test-ов: Orchestrator, продолжение которого сорвалось при снятии, теряет свою запись, как при обычном
+  старте.
 
-## 5. Auto-continue держит сработавшее ожидание
+## 5. Очередь до перезапуска ждёт в файле, пока человек работает
+
+Code: `src/main/agent/live-sessions.ts:311-319` · key lines: 314, 316
+
+```ts
+  private workedAgain(held: Map<string, LiveSession> | undefined, owner: Owner): LiveSession | undefined {
+    const record = held?.get(owner.nodeId)
+    if (held === undefined || record === undefined) return undefined
+    held.delete(owner.nodeId)
+    if (owner.kind !== 'orchestrator' || record.queue.items.length === 0) return undefined
+    const waiting: LiveSession = { ...record, state: 'idle', queue: { items: record.queue.items, held: true } }
+    held.set(owner.nodeId, waiting)
+    return waiting
+  }
+```
+
+- Что делает: когда на Node удержанной записи снова работают, запись теряет сообщение о перезапуске, а очередь
+  Orchestrator-а остаётся в файле, удержанной.
+- Почему здесь: Ticket называет этот файл; файл пишет только этот модуль.
+- Без него: первое же сообщение человека на паузе стирало бы очередь, и второй перезапуск терял бы её насовсем.
+- Требование: [Что строить](../issues/183-пауза-project-а.md#что-строить)
+- Риски и пробелы test-ов: у Session Node остаётся нечему: всё отдал её Continue. Записи, которым правила отказали при
+  старте, второй перезапуск по-прежнему теряет — названо в «Итоге».
+
+## 6. Auto-continue держит сработавшее ожидание
 
 Code: `src/main/agent/orchestrator-continue.ts:437-454` · key lines: 437, 438, 449, 451
 
@@ -141,7 +163,7 @@ Code: `src/main/agent/orchestrator-continue.ts:437-454` · key lines: 437, 438, 
 - Требование: [Что строить](../issues/183-пауза-project-а.md#что-строить)
 - Риски и пробелы test-ов: строка о паузе живёт только в идущем приложении, как все строки worfy в transcript-е.
 
-## 6. Assistant не будит на паузе, человек — может
+## 7. Assistant не будит на паузе, человек — может
 
 Code: `src/main/assistant/actions/closed-list.ts:198-202` · key lines: 200
 
@@ -160,17 +182,18 @@ Code: `src/main/assistant/actions/closed-list.ts:198-202` · key lines: 200
 - Риски и пробелы test-ов: запись в журнале та же, что у прочих отказов; частота повторных отказов Assistant-а не
   проверялась отдельно.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
 Идущий Run Autopilot-а пауза не трогает: у него свой Stop. Прерванный перезапуском Run ждёт снятия. Запуска Schedules в коде
 ещё нет, их собственная пауза по spec остаётся. Опись файлов данных в ADR-0005 и русские feature pages не правились.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - Красный test сначала: три файла трёх механизмов — exit 1, 18 failed.
-- 28 contract-файлов затронутых модулей — exit 0 (665 passed, 1 skipped); 29 unit-файлов — exit 0 (759 passed).
+- После review: новые test-ы на коде до правок — 8 файлов, 20 failed; с правками — exit 0.
+- Contract- и unit-файлы затронутых модулей — exit 0 (56 и 106 файлов: 1138 и 2863 passed).
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
-- 11 мутантов своего кода: все красные; один сначала был зелёным, под него добавлен test.
+- Мутанты своего кода: 11 в первый раз и 35 после review, все красные.
 - Не проверено: вид кнопки в приложении и e2e, ручной пункт.
 
 ## Проверить себя
@@ -180,7 +203,7 @@ Code: `src/main/assistant/actions/closed-list.ts:198-202` · key lines: 200
    - Строки: `src/main/projects/pause.ts:27-38`
 2. Зачем продолжение после перезапуска спрашивает паузу второй раз?
    - Ответ: между первой проверкой и стартом worfy ждёт прежний процесс, и паузу могут нажать за это время.
-   - Строки: `src/main/agent/continuity.ts:555-559`
+   - Строки: `src/main/agent/continuity.ts:636-641`
 3. Почему `untouched` спрашивают у всех удержанных до первого продолжения?
    - Ответ: сообщение самого worfy тоже считается работой Orchestrator-а, и следующее удержанное в нём было бы пропущено.
-   - Строки: `src/main/agent/continuity.ts:391-392`
+   - Строки: `src/main/agent/continuity.ts:436-437`

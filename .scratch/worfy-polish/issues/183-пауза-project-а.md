@@ -40,12 +40,16 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 - [ ] На паузе Project-а продолжение Session после перезапуска worfy, Auto-continue и Wake the Orchestrator у
   Assistant-а ничего не стартуют в этом Project-е. Test на каждый из трёх механизмов, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-closed-list-app.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
 - [ ] Идущий turn на паузе доходит до конца, его не обрывают. Test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
 - [ ] Снятие паузы возвращает всё как было: все три механизма снова стартуют работу. Test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
 - [ ] Feature pages трёх механизмов называют паузу Project-а.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
 - [ ] (вручную) Сделай: в Stable worfy в Project-е с идущим turn-ом нажми паузу Project-а, дождись конца turn-а,
   перезапусти worfy, потом сними паузу → Должно быть: turn дошёл до конца; на паузе ничего нового не стартовало, в том
   числе после перезапуска; после снятия паузы всё работает, как раньше. Кнопка паузы видна и понятна.
@@ -69,8 +73,15 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 - **Старт, уже начатый к нажатию**, идёт до конца, как идущий turn. Turn и очередь живой Session пауза не трогает.
 - **Продолжение после перезапуска.** На паузе — чип «Interrupted by restart» с причиной `the Project is paused` и
   Continue. Снятие решает заново по тем же правилам; час считается до старта worfy, а не до снятия. Где человек уже
-  работал, worfy ничего не шлёт. Запись остаётся в `live-sessions.json` с `paused: true`, второй перезапуск на паузе её
-  не теряет (у Wave после Update час считается заново от времени Update).
+  работал, worfy сообщения не шлёт. Запись остаётся в `live-sessions.json` с `paused: true`, второй перезапуск на паузе её
+  не теряет. Wave после Update ждёт так же: она записана в `waveHeld` состояния Update, час считается по первому старту.
+- **«Человек работал» — по Project-у**, а не по id Session: закрытый и заново открытый Orchestrator остаётся тронутым.
+  Занят он Run-ом — тоже тронут. Отданная тогда же Wave не вернётся и при следующем старте.
+- **Очередь Orchestrator-а, в котором работали,** не теряется: ждёт в `live-sessions.json` и при снятии возвращается
+  удержанной, с notice. Пока Orchestrator-ом владеет Run или он не открывается, она ждёт; следующая попытка — после Run
+  или при любой перемене списка Project-ов. У Session Node очередь отдаёт её Continue.
+- **Свой процесс — не «другая программа».** Активный Orchestrator worfy открывает и на паузе, с той же Session; при снятии
+  процесс, который worfy держит сам, прежним не считается (`ownProcess`).
 - **Auto-continue.** Сработавшее ожидание держится, снятие шлёт продолжение один раз при тех же условиях. Обратный отсчёт
   говорит `held while the Project is paused`.
 - **Assistant.** Отказ `paused` для worfy и Assistant-а — и для Wake the Orchestrator, и для Continue the Session.
@@ -83,8 +94,10 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 - **Окна и Linked machine.** Состояние идёт с `projects.changed` во все окна. `projects.pause` — канал `project`/`write`:
   с полным доступом Linked machine ставит и снимает паузу, только для чтения — видит её, кнопка неактивна. Старая версия
   на той стороне отвечает отказом — toast.
-- Orchestrator, пропущенный при снятии (человек в нём работал), теряет очередь своей записи, как и раньше терял
-  Orchestrator, которого не продолжили.
+- **Чип в карточке Project-а** — только знак, слово в tooltip и доступном имени: со словом имя Project-а рядом с длинной
+  веткой сжималось до нуля.
+- **Не закрыто, low.** Запись, которой правила отказали при старте, и запись, до которой старт ещё не дошёл, второй
+  перезапуск на паузе теряет, как терял и раньше. Пометить их `paused` нельзя: они вышли бы из правила часа.
 
 **Вне списка «Где в коде»** (без этого паузу не нажать и не прочитать): `pause.ts`, `projects/store.ts`, IPC Projects,
 `app-orchestrators.ts`, `node-sessions.ts`, `autopilot/run.ts` и `ipc/autopilot.ts`, `assistant/actions/app.ts`,
@@ -93,7 +106,7 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 что изменилось. Auto-continue описан в `orchestrator-modes.md`. Переводы — по общему правилу, не здесь. Опись файлов данных в
 ADR-0005 не правилась: ADR меняет не Ticket.
 
-Проверки (commit e8ba2c337):
+Проверки, круг 1 (commit e8ba2c337):
 - красный test сначала: `node scripts/vitest-electron.mjs test/unit/assistant-closed-list.test.ts
   test/contract/orchestrator-continue.test.ts test/contract/continuity.test.ts` — exit 1, 18 failed; в каждом из трёх
   механизмов старт проходил на паузе;
@@ -104,6 +117,15 @@ ADR-0005 не правилась: ADR меняет не Ticket.
   снятии, проверка в `ready`, проверка в `pauseChanged`, `by !== 'user'` в `closed-list.ts`, удержанные записи в
   `live-sessions.ts`, проверки в `run.ts` (старт и снятие) — все красные. Одиннадцатый, «файл нельзя посмотреть» в `pause.ts`,
   сначала был зелёным: добавлен test, теперь красный.
+
+После review, круг 2 (commit dda7c12d6):
+- новые test-ы на коде до правок: 8 файлов — exit 1, 20 failed (по каждому из шести дефектов есть красный); с правками —
+  exit 0;
+- затронутые модули: 56 contract-файлов — exit 0 (1138 passed, 2 skipped); 106 unit-файлов — exit 0 (2863 passed, 1 skipped);
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0, `node scripts/check-feature-docs.mjs` — exit 0;
+- мутанты, 35: свой процесс (3), `worked`/Run/`keepsRestart`/id Session/`release` в `app-orchestrators.ts`, отправка в
+  тронутую Session, возврат очереди (9), `waveHeld` (6), причина на чипе, `release` при `PAUSED_REASON` и `hold`,
+  `ipc/autopilot.ts` (2), `assistant/actions/app.ts` (2), `ContinueCountdown`, `startedAt`, `cut.paused` (2) — все красные.
 
 Не проверено: вид кнопки в приложении в обеих темах и e2e (локально не запускались), ручной пункт, `pnpm test` целиком
 (его гонит CI).
