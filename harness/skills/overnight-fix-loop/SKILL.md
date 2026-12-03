@@ -331,7 +331,7 @@ triage in the morning: fixing at night what is green module by module but red to
 
 With `F workflow.ci` `batch` the PR gets no checks, and `gh pr checks` is not run. The night gets one CI run, on
 the night branch: the CI file and the `wave-gate ci` block of skill `/worfy:epic-wave`, section 4, "Batch CI on the
-main branch", with `overnight/<date>` in place of `<main branch>`; then its wait block. The report gets the run's
+main branch" in `step-4-push-run-and-batch-ci.md`, with `overnight/<date>` in place of `<main branch>`; then its wait block. The report gets the run's
 URL and its result instead of the checks; a red run is triaged in the morning the same way.
 
 ## 3. Morning report

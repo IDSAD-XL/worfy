@@ -13,6 +13,8 @@ ST="${SHIP_TICKET_FILE:-$HARNESS/skills/ship-ticket/SKILL.md}"
 # lines (skill-text.sh). Steps moved out of SKILL.md are checked where the skill puts them.
 . "$HARNESS/bin/tests/skill-text.sh"
 STT="$(mktemp -d)"; trap 'rm -rf "$STT"' EXIT
+EW_SRC="$EW" # the SKILL.md itself, for the checks of its step files (section 0)
+[ -f "$EW" ] && { skill_text "$EW" "$STT/epic-wave.md" || { echo "FAIL cannot assemble $EW"; exit 1; }; EW="$STT/epic-wave.md"; }
 [ -f "$ST" ] && { skill_text "$ST" "$STT/ship-ticket.md" || { echo "FAIL cannot assemble $ST"; exit 1; }; ST="$STT/ship-ticket.md"; }
 pass=0 fail=0
 ok()  { pass=$((pass + 1)); echo "ok   $1"; }
@@ -27,6 +29,35 @@ for f in "$EW" "$ST"; do
     [ -f "$f" ] || { echo "FAIL missing $f"; exit 1; }
 done
 name_of() { if [ "$1" = "$EW" ]; then echo epic-wave; else echo ship-ticket; fi; }
+
+# 0. epic-wave is an index of its sections, with the bodies in step files next to it: a file over 40 000 bytes
+# is cut in the middle when a model reads it through a shell that keeps 10K tokens of output (SkillEvaluator,
+# CX-SHELL-READ). Every `Read` line has the form skill_text puts a file in place of, and leads to a file; the
+# headings other files name stay in SKILL.md itself.
+EW_LIMIT=40000
+for f in "$EW_SRC" "$(dirname "$EW_SRC")"/step-*.md; do
+    [ -f "$f" ] || continue
+    size="$(wc -c <"$f" | tr -d ' ')"
+    check "epic-wave: $(basename "$f") is at most $EW_LIMIT bytes ($size)" test "$size" -le "$EW_LIMIT"
+done
+ew_reads="$(grep -E '^ *Read ' "$EW_SRC")"
+check "epic-wave: SKILL.md names its step files on Read lines" test -n "$ew_reads"
+while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    n="$(sed -nE 's/^ *Read `\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/epic-wave\/([A-Za-z0-9._-]+)` .*/\1/p' <<<"$line")"
+    check "epic-wave: a Read line leads to a step file that is there, and says when (${n:-$line})" \
+        test -n "$n" -a -f "$(dirname "$EW_SRC")/$n"
+done <<<"$ew_reads"
+for f in "$(dirname "$EW_SRC")"/*.md; do
+    n="$(basename "$f")"; [ "$n" = SKILL.md ] && continue
+    check "epic-wave: exactly one Read line names $n, a file of a section (step-*.md)" \
+        bash -c '[[ "$3" == step-* ]] && [ "$(grep -cF "/skills/epic-wave/$3\` " <<<"$2")" -eq 1 ]' _ - "$ew_reads" "$n"
+    check "epic-wave: $n starts with its title line and a blank line" \
+        bash -c '[[ "$(sed -n 1p "$1")" == "# epic-wave, "* ]] && [ -z "$(sed -n 2p "$1")" ]' _ "$f"
+done
+for h in '## 0. Profile' '## 1. Preflight' '## 2. Dispatch' '## 3. Verification gate' '## 4. Merge by policy' '## 5. Report' '## How to resume a wave'; do
+    check "epic-wave: the heading '$h' is in SKILL.md itself, once" test "$(grep -cxF -- "$h" "$EW_SRC")" -eq 1
+done
 
 # The one place a skill may name ~/.claude/bin: the rule that maps schema-1 profile values
 # onto the plugin. The same sentence, on one line, in both skills.
@@ -1239,7 +1270,7 @@ check "epic-wave: no immediate revert of a red set" lacks "$EW" 'Open a revert o
 check "ship-ticket: the touched tests on the PR, the whole suite on the push" \
     has_flat "$ST" 'CI on the PR may run only the tests its diff touches, as the project'"'"'s `rules.md` says; the push to the main branch runs the whole suite.'
 check "ship-ticket: points at the red main rule" \
-    has_flat "$ST" 'no PR with code is merged: the fix goes forward for at most one hour, then the culprit PR is reverted — skill `/worfy:epic-wave`, section 4, "A red push run on the main branch".'
+    has_flat "$ST" 'no PR with code is merged: the fix goes forward for at most one hour, then the culprit PR is reverted — skill `/worfy:epic-wave`, section 4, "A red push run on the main branch" in `step-4-push-run-and-batch-ci.md`.'
 
 # With `workflow.ci: "batch"` a PR has no CI run and the agent reads `mergeable` instead. GitHub
 # answers `UNKNOWN` right after a push or a neighbour's merge: every batch paragraph that names

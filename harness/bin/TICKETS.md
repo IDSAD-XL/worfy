@@ -67,7 +67,7 @@ starts with the word `owner` (or that word of another language, lib/input-words.
 acceptance, which merges nothing. A ticket without a `Who:` line has code. The status does not decide it: an open
 ticket has no `PR:` line, so that line cannot tell a ticket with code still to do from an acceptance. The **last PR
 of the epic with code** is the PR of the one ticket with code that is not done yet, all others done; `land
-<state file> --epic-story` names it before its merge (skill `epic-wave`, "The epic story"), and once it is merged
+<state file> --epic-story` names it before its merge (skill `epic-wave`, `step-4-code-story.md`, "The epic story"), and once it is merged
 the story of the epic is put together (**Code story**).
 
 **Ticket of several repositories**

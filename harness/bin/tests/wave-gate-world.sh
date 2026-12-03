@@ -8,6 +8,10 @@ WG="$BIN/wave-gate"
 SKILL="${SKILL_FILE:-$HARNESS/skills/epic-wave/SKILL.md}"
 T="$(mktemp -d)"; T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
+# The skill as an agent reads it in full: SKILL.md with its step files in place (skill-text.sh).
+. "$HERE/skill-text.sh"
+skill_text "$SKILL" "$T/skill.md" || { echo "FAIL cannot assemble $SKILL"; exit 1; }
+SKILL="$T/skill.md"
 # A path under $T as node reads it, for the state file: C:/… in Git Bash on Windows (pwd -W), where node reads
 # /tmp/… as C:\tmp\…; unchanged elsewhere.
 TN="$(cd "$T" && { pwd -W 2>/dev/null || pwd -P; })"

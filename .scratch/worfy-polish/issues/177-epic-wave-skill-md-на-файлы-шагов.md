@@ -1,7 +1,8 @@
 # 177 — `epic-wave/SKILL.md` (163 KB) — на файлы шагов, как `ship-ticket`, без изменения поведения
 
 Type: task
-Status: open
+Status: claimed 2026-12-03T06:01Z
+Branch: worfy-polish/177
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 по worfy-harness-eval 06 (одноразовая статика SkillEvaluator по 35 skill-ам Harness,
 PR #2350, «Итог», «Вопросы владельцу», вопрос 2: «да, делить `epic-wave/SKILL.md` на файлы шагов, как `ship-ticket`»).

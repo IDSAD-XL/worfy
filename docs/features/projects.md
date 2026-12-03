@@ -449,10 +449,10 @@ holds worfy up. Removing the Project from the list does not end its pause.
   (but for a PR only in the folders of `code_stories.exempt_paths`, [Code stories](code-stories.md)) or with a red check
   of it; off, neither happens. Either way, after the merge `land`'s documents PR appends to a
   ticket's story the step "What review found and what remains": the saved review verdict quoted as it is and the lines
-  of the merged head it names, with no model call (`harness/skills/epic-wave/SKILL.md`, "The review step of the Code
+  of the merged head it names, with no model call (`harness/skills/epic-wave/step-4-code-story.md`, "The review step of the Code
   story"). When the state file of `land` holds the Epic's last PR with code (`land --epic-story`; an owner's acceptance
   ticket does not count), an agent of the Orchestrator puts together the Epic's story, and the documents PR of that
-  merge carries it as `<epic>/story.md` (in Silent mode it goes into the Workflow folder; `harness/skills/epic-wave/SKILL.md`,
+  merge carries it as `<epic>/story.md` (in Silent mode it goes into the Workflow folder; `harness/skills/epic-wave/step-4-code-story.md`,
   "The epic story").
 - "Edit profile…" in "Project settings…" opens the Project's Profile in a form over the dialog. It has the fields of the
   Review step of "Add project" and those that step does not show: the title, the commands, the ticket path, spec, files

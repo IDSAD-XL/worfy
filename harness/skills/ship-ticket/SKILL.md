@@ -59,7 +59,7 @@ Two fields set the shape of the whole loop — read them right away:
 With `pr-green-ci` a third field says where GitHub CI runs: `F workflow.ci` — `pr` (also when the
 field is absent): CI on the PR head, waited for in step 8; `batch`: CI does not
 run on a PR and is not a merge condition, it runs once on the main branch after the wave is merged
-(skill `/worfy:epic-wave`, section 4, "Batch CI on the main branch").
+(skill `/worfy:epic-wave`, section 4, "Batch CI on the main branch" in `step-4-push-run-and-batch-ci.md`).
 
 **The Pipeline** — `F _resolved.pipeline`: the Stages the ticket goes through, in
 order; without `workflow.pipeline` in the profile — the default `queued`, `implementing`, `ci`,
