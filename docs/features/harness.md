@@ -392,9 +392,12 @@ in Codex's Full access too ([ADR-0115](../adr/0115-harness-guarantees-in-hook-an
 **A wait does not hold the turn.** The orchestrator's wait for CI, for a lock or for `land --watch` is a background
 command: the turn ends, the person can write, and the end of the command arrives as a notification that starts the next
 turn. The skills say so at each wait, with the limit of the command (`timeout: 7200000`, 2 hours) and what to do when the
-Session died meanwhile: start the same command again. On Claude Code the guard refuses the main Session the same wait in
-the foreground; on Codex, which has no background call, and in a headless `claude -p` before Claude Code 2.1.292, which
-stopped a background command when its turn ended, it waits in the turn.
+Session died meanwhile: start the same command again. Each long wait prints a line at least once an hour or ends before
+it: an Autopilot run stops on a background command that is silent for an hour. On Claude Code the guard refuses the main
+Session the forms of a foreground wait that it knows, listed on [Hooks](skills-agents-and-hooks.md#hooks); another form
+passes it. It refuses nothing in a headless `claude -p`, in any version: before Claude Code 2.1.292 such a run stopped a
+background command when its turn ended, so there, and on Codex, which has no background call, a command waits in the
+turn.
 
 The full rules of each guard section, their rule ids and what each one lets through are on
 [Hooks](skills-agents-and-hooks.md#hooks). Each refusal is a line of the refusal log, which an Autopilot run copies

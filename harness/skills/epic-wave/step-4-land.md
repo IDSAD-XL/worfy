@@ -82,7 +82,7 @@ of `land`. For each PR, in the order of the state file, `land`:
   the same lock. The entries leave the queue only once it is merged; a documents PR closed without a
   merge puts them back, and the next flush opens a new one. `--watch` flushes by itself once the oldest
   entry is 60 min old; **the orchestrator flushes at the end of the wave** (section 5) **and before it
-  computes the next wave** (section 1): `"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch`.
+  computes the next wave** (section 1), in the background: `"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch`.
   `land <state file> --watch --docs now` keeps the old way for one run — its documents PR opens and
   merges in that run: a main fix, or a ticket another one waits for right now. An entry whose own
   documents fail (its `ticket` call, its Code story, its extra files, an `evidence-check` finding in one of

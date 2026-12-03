@@ -126,8 +126,8 @@ the old way or one after another — every Check of the Pipeline has its mark on
     waits. After the dispatch, find its run the same way (2), created after the dispatch time. Not
     listed yet — look again a minute later, up to six times, and never dispatch again because the
     run is not listed; still none — the check is not verified, the PR waits, and the report says so.
-    Wait for the run as for the batch CI run (below: `gh run watch "$id" --exit-status`), then read
-    the job:
+    Wait for the run as for the batch CI run: its block of `step-4-push-run-and-batch-ci.md`
+    (`gh run watch`) in the background. At its notification read the job:
     `gh run view "$id" --json jobs --jq '.jobs[] | select(.name == "<job>") | {conclusion, startedAt, completedAt, failed: [.steps[] | select(.conclusion == "failure") | .name]}'`.
   - The job `success` — mark `success --sha "$sha"`.
   - The job `failure` with the test step among `failed` — mark `failure`: a rework round with the

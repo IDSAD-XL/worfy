@@ -71,7 +71,7 @@ it waited — start it again. An hour (the limit stopped it), and the CI run cou
 
 ```bash
 id=<run id from CI_RUN=>
-set -o pipefail; gh run watch "$id" --exit-status --compact --interval 30 | tail -n 5; echo "EXIT=$?"
+gh run watch "$id" --exit-status --compact --interval 60; echo "EXIT=$?"   # no tail: the wait prints every minute
 gh run view "$id" --json status,conclusion,url,jobs --jq '{status, conclusion, url, failed: [.jobs[] | select(.conclusion == "failure") | .name]}'
 ```
 
@@ -154,7 +154,7 @@ echo "EXIT=$?"
   have) — nothing is recorded as dispatched and nothing is retried: the run is not verified, and the
   report names the reason. The block runs again only once the cause is fixed.
 
-Wait for it with the batch CI block (`gh run watch`) and read the named job as above. The job
+Wait for it in the background with the batch CI block (`gh run watch`) and read the named job as above. The job
 `success` — the report says so with the URL. The test step failed — red, handled like a red batch CI
 run (the list above: a new ticket or a `blocked` line, the Autopilot run stops after the wave, the fix
 goes forward, no revert). The run hit its limit (`timed_out`, or `cancelled` after about its

@@ -429,11 +429,30 @@ export default ({ R, W, L }) => [
     ["main Session: the same loop meets the pipe rule", P, bash("until gh pr checks 5 --json state --jq '.[].state' | grep -qv PENDING; do sleep 30; done")],
     ["implementer: Monitor over gh pr checks", "ci-poll-implementer", { tool_name: "Monitor", tool_input: { command: "while true; do gh pr checks 5; sleep 30; done" }, ...IMPL }],
     ["implementer: one gh run list", "allow", bash("gh run list --limit 1 > runs.txt", IMPL)],
+    // a `#` that opens no comment hides nothing after it, and a quote in a comment opens no string: main refuses each of
+    // these but the last four (an apostrophe before a loop)
+    ["implementer: a # in quotes inside a quoted substitution", "ci-poll-implementer", bash('git commit -m "$(echo "fix #12")"; gh run watch 12', IMPL)],
+    ["implementer: the same inside a loop", "ci-poll-implementer", bash('while true; do x="$(echo "a # b")"; gh pr checks 5; sleep 1; done', IMPL)],
+    ["implementer: a # in $'…' after an escaped quote", "ci-poll-implementer", bash("echo $'it\\'s # x'; gh run watch 12", IMPL)],
+    ["implementer: a # in backquotes", "ci-poll-implementer", bash("x=`echo a #b`; gh run watch 5", IMPL)],
+    ["implementer: a # after an escaped space", "ci-poll-implementer", bash("echo a\\ #b; gh run watch 5", IMPL)],
+    ["implementer: a # in a quoted substitution before a loop", "ci-poll-implementer", bash('n="$(git log --grep "fix #12")"; while true; do gh pr checks 5; sleep 5; done', IMPL)],
+    ["implementer: a # in double quotes", "ci-poll-implementer", bash('git commit -m "fix #12"; gh run watch 12', IMPL)],
+    ["implementer: a # in single quotes", "ci-poll-implementer", bash("git commit -m 'fix #12'; gh run watch 12", IMPL)],
+    ["implementer: a # in double quotes before a loop", "ci-poll-implementer", bash('echo "a # b"; until gh pr checks 5 > c.txt; do sleep 9; done', IMPL)],
+    ["implementer: an escaped quote before a #", "ci-poll-implementer", bash("echo it\\'s a#b; gh run watch 12", IMPL)],
+    ["implementer: a loop in a comment, as main reads it", "ci-poll-implementer", bash("echo a # ; while true; do\ngh pr checks 5", IMPL)],
+    ["implementer: a script in a word with a |, as main reads it", "ci-poll-implementer", bash("ssh h 'cat a | gh run watch 5'", IMPL)],
+    ["implementer: backquotes in single quotes, as main reads them", "ci-poll-implementer", bash("git commit -m 'docs: `gh run watch` waits'", IMPL)],
+    ["implementer: an apostrophe in a comment before a loop", "ci-poll-implementer", bash("echo a # it's\nuntil gh pr checks 5 > c.txt; do sleep 9; done", IMPL)],
+    ["implementer: the same after a ;", "ci-poll-implementer", bash("echo a;# it's\nuntil gh pr checks 5 > c.txt; do sleep 9; done", IMPL)],
+    ["implementer: an apostrophe in a quoted substitution before a loop", "ci-poll-implementer", bash('x="$(echo "it\'s")"; until gh pr checks 5 > c.txt; do sleep 9; done', IMPL)],
+    ["implementer: an escaped quote in $'…' before a loop", "ci-poll-implementer", bash("echo $'it\\'s'; until gh pr checks 5 > c.txt; do sleep 9; done", IMPL)],
     ["main Session: Monitor over gh pr checks", "allow", { tool_name: "Monitor", tool_input: { command: "while true; do gh pr checks 5 > c.txt; sleep 30; done" } }],
     // --- section 9: a wait in the foreground holds the turn of the main Session
     ["wait: the refusal names the fix", W9, call("gh run watch 12 --exit-status", LONG), "run the same command with run_in_background: true and end the turn"],
     ["wait: the refusal says what is waited for", W9, call("gh pr checks 5 --watch", LONG), "gh pr checks --watch"],
-    ["wait: the CI wait block of the skills", W9, call('sha=$(gh pr view 5 --json headRefOid --jq .headRefOid)\nid=1\nif [ -z "$id" ]; then echo "NO RUN"; else\n  set -o pipefail; gh run watch "$id" --exit-status --compact --interval 30 | tail -n 5; echo "EXIT=$?"; fi', LONG)],
+    ["wait: the CI wait block of the skills", W9, call('sha=$(gh pr view 5 --json headRefOid --jq .headRefOid)\nid=1\nif [ -z "$id" ]; then echo "NO RUN"; else\n  gh run watch "$id" --exit-status --compact --interval 60; echo "EXIT=$?"; fi', LONG)],
     ["wait: gh run watch with a pipe and no pipefail, under its own id", W9, bash("gh run watch 12 | tail -n 5")],
     ["wait: gh -R before run watch", W9, bash("gh -R o/r run watch 12")],
     ["wait: gh pr checks --watch --fail-fast", W9, bash('gh pr checks 5 --watch --fail-fast; echo "EXIT=$?"')],
@@ -457,6 +476,57 @@ export default ({ R, W, L }) => [
     ["wait: an apostrophe in a comment opens no string", W9, call("L=x   # the repository's path\nuntil mkdir $L; do\n  sleep 30\ndone", LONG)],
     ["wait: a loop in a comment", "allow", call("echo a # while true; do\nsleep 60 # done", LONG)],
     ["wait: a # inside a word opens no comment", W9, call("echo a#b; until test -e f; do sleep 5; done", LONG)],
+    ["wait: an apostrophe in a comment after a ;", W9, call("a;# it's\nuntil test -e f; do sleep 5; done", LONG)],
+    ["wait: an escaped quote before a #", W9, call("echo \\' # it's\nuntil test -e f; do sleep 5; done", LONG)],
+    ["wait: an escaped space before a #", W9, call("echo a\\ #b; until test -e f; do sleep 5; done", LONG)],
+    ["wait: a # in double quotes", W9, bash('git commit -m "fix #12"; gh run watch 12')],
+    ["wait: a # in single quotes", W9, bash("git commit -m 'fix #12'; gh run watch 12")],
+    ["wait: a # in double quotes before a loop", W9, call('echo "a # b"; until test -e f; do sleep 5; done', LONG)],
+    ["wait: a # in single quotes before a loop", W9, call("echo 'a # b'; until test -e f; do sleep 5; done", LONG)],
+    ["wait: a # in a quoted substitution", W9, bash('git commit -m "$(echo "fix #12")"; gh run watch 12')],
+    ["wait: a # in a quoted substitution before a loop", W9, call('n="$(git log --grep "fix #12")"; until test -e f; do sleep 5; done', LONG)],
+    ["wait: an apostrophe in a quoted substitution before a loop", W9, call('x="$(echo "it\'s")"; until test -e f; do sleep 5; done', LONG)],
+    ["wait: an apostrophe in an unquoted substitution before a loop", W9, call('x=$(echo "it\'s"); until test -e f; do sleep 5; done', LONG)],
+    ["wait: an apostrophe in backquotes before a loop", W9, call("x=`echo it\\'s #b`; until test -e f; do sleep 5; done", LONG)],
+    ["wait: an escaped quote in $'…' before a loop", W9, call("echo $'it\\'s # x'; until test -e f; do sleep 5; done", LONG)],
+    ["wait: a loop keyword after an escaped ;", "allow", call("echo \\; while; sleep 60", LONG)],
+    ["wait: a loop on the line after an escaped newline", W9, call("true && \\\nuntil test -e f; do sleep 5; done", LONG)],
+    ["wait: a loop in a comment after a ;", "allow", call("echo a # ; while true; do\nsleep 60", LONG)],
+    ["wait: a loop keyword in single quotes", "allow", call("echo '; while true; do'; sleep 60", LONG)],
+    ["wait: a loop keyword in double quotes", "allow", call('echo "; while true; do"; sleep 60', LONG)],
+    ["wait: zsh's repeat in backquotes", "allow", call("x=`true; repeat 2 echo a`; sleep 60", LONG)],
+    ["wait: zsh's repeat in a substitution", "allow", call("x=$(true; repeat 2 echo a); sleep 60", LONG)],
+    ["wait: a loop keyword after a quoted word", "allow", call("echo a; ''while true; sleep 60", LONG)],
+    ["wait: a loop keyword in a quoted word of $'…'", "allow", call("echo $'\\'; while true; do'; sleep 60", LONG)],
+    // a substitution runs outside single quotes, unescaped; everything else in a quoted word is text
+    ["wait: a true substitution", W9, bash("x=$(gh run watch 12)")],
+    ["wait: a true substitution in double quotes", W9, bash('echo "end: $(gh run watch 12 --exit-status)"')],
+    ["wait: true backquotes", W9, bash("x=`gh run watch 12`")],
+    ["wait: true backquotes in double quotes", W9, bash('echo "end: `gh run watch 12`"')],
+    ["wait: true backquotes in double quotes with a quoted word in them", W9, bash('echo "`gh run watch "$id"`"')],
+    ["wait: a true substitution in a redirection's target", W9, bash('echo a > "$(gh run watch 12)"')],
+    ["wait: a true substitution inside a substitution", W9, bash('echo "$(echo "$(gh run watch 12)")"')],
+    ["wait: a loop in a true substitution in double quotes", W9, call('x="$(while true; do sleep 5; done)"', LONG)],
+    ["wait: eval's words", W9, bash("eval 'gh run watch 12'")],
+    ["wait: a substitution in a shell's -c script", W9, bash("bash -c 'x=$(gh run watch 12)'")],
+    ["wait: a substitution in double quotes after an escaped backquote", W9, bash('echo "\\`a\\` $(gh run watch 12)"')],
+    ["wait: backquotes in a single-quoted commit message", "allow", bash("git commit -m 'docs: `gh run watch` goes to the background'")],
+    ["wait: escaped backquotes in a double-quoted commit message", "allow", bash('git commit -m "docs: \\`gh run watch 1\\` goes to the background"')],
+    ["wait: an escaped $( in double quotes", "allow", bash('git commit -m "docs: \\$(gh run watch 1) holds the turn"')],
+    ["wait: a $( in single quotes", "allow", bash("git commit -m 'docs: $(gh run watch 1) holds the turn'")],
+    ["wait: backquotes in $'…'", "allow", bash("git commit -m $'docs:\\n`gh run watch 1`'")],
+    ["wait: backquotes in a comment's body", "allow", bash("gh pr comment 5 --body 'use `gh pr checks 5 --watch` here'")],
+    ["wait: backquotes in a PR's body", "allow", bash("gh pr create --title t --body 'The wait `gh run watch` goes to the background.'")],
+    ["wait: backquotes in a ticket's waits", "allow", bash("/opt/harness/bin/ticket block e 01 --waits 'waits `gh run watch`'")],
+    ["wait: backquotes in a pattern", "allow", bash("grep -n '`gh run watch`' notes.md")],
+    ["wait: backquotes in echo's text", "allow", bash("echo '`land s --watch`'")],
+    ["wait: a | in a word of data", "allow", bash("node tools/x.mjs 'a | gh run watch'")],
+    ["wait: a loop in backquotes in a commit message", "allow", call("git commit -m '`while true; do sleep 5; done`'", LONG)],
+    ["wait: a # comment that names the wait", "allow", call("ls # then gh run watch 12; while true; do sleep 5; done", LONG)],
+    ["wait: bash bin/land --watch", W9, bash("bash /o/bin/land s.json --watch")],
+    ["wait: bash -x bin/land --watch", W9, bash("bash -x /o/bin/land s.json --watch")],
+    ["wait: bash bin/land without --watch", "allow", call("bash /o/bin/land s.json; echo watched", LONG)],
+    ["wait: node with an option before land --watch", W9, bash("node --x land --watch")],
     ["wait: timeout 120001", W9, call("until test -e f; do sleep 5; done", { timeout: 120001 })],
     ["wait: the --agent main thread", W9, call("until test -e f; do sleep 5; done", LONG, AGENT_MAIN)],
     ["wait: an Autopilot Session waits in the background too", W9, bash("gh run watch 12"), null, { WORFY_UNATTENDED: "1", CLAUDE_CODE_ENTRYPOINT: "sdk-ts" }],
@@ -575,18 +645,22 @@ broken === 0 ? ok(`every one of ${lines.length + corpusLines.length} commands ke
 // The texts of the skills: the main Session runs no wait in the foreground for longer than two minutes. Every block of a
 // SKILL.md or a step file that section 9 refuses as a foreground call with a 10-minute timeout stands by the words
 // `run_in_background: true` (since the block before it, the last 12 lines at most), and every inline command with such a
-// wait by those or "in the background" (in its paragraph or before it in the file). An implementer's files are a subagent's: it waits for no CI, and its e2e lock wait ends
-// after 2 minutes by itself (implementer-e2e.md).
+// wait by those or "in the background" in its own paragraph or list item. A block whose limit is an hour or more prints
+// while it waits: its loops echo, and no `tail` holds back what `gh run watch` prints (an Autopilot run stops on a
+// background command silent for an hour). An
+// implementer's files are a subagent's: it waits for no CI, and its e2e lock wait ends after 2 minutes by itself
+// (implementer-e2e.md).
 const FOR_THE_PERSON = new Set(["pr-fix/SKILL.md: gh pr checks <N> --repo <owner>/<repo> --watch"]) // a command the person is told
 const mdFiles = fs.readdirSync(skills, { recursive: true }).map((f) => f.replace(/\\/g, "/")).filter((f) => f.endsWith(".md") && !/(^|\/)implementer-/.test(f)).sort()
 // a placeholder (`<N>`, `<state file>`) is no redirection
 const isWait = (command) => decide({ tool_name: "Bash", tool_input: { command: command.replace(/<[A-Za-z][^<>\n]*>/g, "X"), timeout: 600000 } }).rule === "foreground-wait"
 let waits = 0
 const foreground = []
+const silent = []
 for (const file of mdFiles) {
     const text = fs.readFileSync(path.join(skills, file), "utf8").replace(/\r\n/g, "\n")
     if (/timeout\s+`?600000/.test(text)) foreground.push(`${file}: a Bash call with timeout 600000`)
-    if (/repeat\s+the\s+same\s+command/.test(text)) foreground.push(`${file}: "repeat the same command"`)
+    for (const [phrase] of text.matchAll(/repeat\s+(the\s+same\s+command|(it|the\s+block|this\s+block)\s+until)/gi)) foreground.push(`${file}: "${phrase.replace(/\s+/g, " ")}"`)
     const parts = text.split(/^[ \t]*```[^\n]*$/m)
     parts.forEach((part, k) => {
         if (k % 2) {
@@ -594,20 +668,23 @@ for (const file of mdFiles) {
             waits++
             const before = parts[k - 1].trim().split("\n").slice(-12).join("\n")
             if (!before.includes("`run_in_background: true`")) foreground.push(`${file}: a block waits in the foreground: ${part.trim().split("\n")[0]}`)
+            if (Number(before.match(/`timeout: (\d+)`/)?.[1] ?? 1800000) < 3600000) return
+            if (/gh run watch[^;\n]*\|/.test(part)) silent.push(`${file}: a pipe holds back the lines of gh run watch`)
+            for (const [line] of part.matchAll(/^.*\n.*\bsleep \d{2}(?!\d).*$/gm)) if (!line.includes("echo ")) silent.push(`${file}: a loop prints nothing: ${line.trim()}`)
         } else
-            for (const paragraph of part.split(/\n\s*\n/))
+            for (const paragraph of part.split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)/))
                 for (const [, code] of paragraph.matchAll(/`([^`]*)`/g)) {
                     const command = code.replace(/\s+/g, " ")
-                    if (!/ --watch/.test(command) || FOR_THE_PERSON.has(`${file}: ${command}`)) continue
-                    if (!/^"?\$\{CLAUDE_PLUGIN_ROOT\}|^gh /.test(command) || !isWait(command)) continue
+                    if (!/watch/.test(command) || FOR_THE_PERSON.has(`${file}: ${command}`)) continue
+                    if (!/^(\w+=\S* )?"?\$\{CLAUDE_PLUGIN_ROOT\}|^gh /.test(command) || !isWait(command)) continue
                     waits++
-                    const told = text.slice(0, text.indexOf(paragraph) + paragraph.length).replace(/\s+/g, " ")
-                    if (!/run_in_background: true|in the background/.test(told)) foreground.push(`${file}: a command waits in the foreground: ${command}`)
+                    if (!/run_in_background: true|in the background/.test(paragraph.replace(/\s+/g, " "))) foreground.push(`${file}: a command waits in the foreground: ${command}`)
                 }
     })
 }
 waits >= 10 ? ok(`the skills hold ${waits} waits`) : bad(`the skills hold ${waits} waits, under 10: the search lost them`)
 foreground.length === 0 ? ok("no skill waits in the foreground for longer than two minutes") : foreground.forEach((f) => bad(`skills/${f}`))
+silent.length === 0 ? ok("every long wait of the skills prints while it waits") : silent.forEach((f) => bad(`skills/${f}`))
 console.log(`node-passed ${pass} node-failed ${fail}`)
 EOF
 

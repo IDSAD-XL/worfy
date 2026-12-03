@@ -59,8 +59,11 @@ sha=$(gh pr view <N> --json headRefOid --jq .headRefOid)
 id=$(gh run list --branch <branch> --limit 10 --json databaseId,headSha \
        --jq "[.[] | select(.headSha==\"$sha\")][0].databaseId")
 if [ -z "$id" ]; then echo "NO RUN"; else
-  set -o pipefail; gh run watch "$id" --exit-status --compact --interval 30 | tail -n 5; echo "EXIT=$?"; fi
+  gh run watch "$id" --exit-status --compact --interval 60; echo "EXIT=$?"; fi
 ```
+
+No `tail` after that wait: what it prints every minute shows an Autopilot run that it is alive (a
+background command silent for an hour stops the run). Of its output read the last lines only.
 
 `NO RUN` is not red CI: the run has not been created yet, or the PR is `DIRTY` and GitHub will not
 create one. Look at `mergeStateStatus`; on `DIRTY` a rebase is needed (the paragraph on conflicts
@@ -77,7 +80,8 @@ gh pr view <N> --json mergeable --jq .mergeable   # batch: MERGEABLE — merge; 
 **Lock on the main branch.** When several waves or workflows of one project run in parallel, every
 merge and every documents commit to the main branch goes one at a time, under a shared lock. Take
 it, merge or commit, and release it (on exit and on error too) in one background Bash call,
-`run_in_background: true` with `timeout: 7200000`: the turn ends, and the end arrives as a notification.
+`run_in_background: true` with `timeout: 3500000` (under an hour: a background command silent for an hour stops an Autopilot run):
+the turn ends, and the end arrives as a notification.
 The call reached its limit, or the session died — look whether the merge or the commit is there
 (`gh pr view <N> --json state`), and run the block again when it is not; a lock left behind is stuck
 after 90 min, and the block takes it over:

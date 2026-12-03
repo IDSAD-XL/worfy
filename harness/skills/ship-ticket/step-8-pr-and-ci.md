@@ -130,8 +130,11 @@ sha=$(gh pr view <N> --json headRefOid --jq .headRefOid)
 id=$(gh run list --branch <branch> --limit 10 --json databaseId,headSha \
        --jq "[.[] | select(.headSha==\"$sha\")][0].databaseId")
 if [ -z "$id" ]; then echo "NO RUN"; else
-  set -o pipefail; gh run watch "$id" --exit-status --compact --interval 30 | tail -n 5; echo "EXIT=$?"; fi
+  gh run watch "$id" --exit-status --compact --interval 60; echo "EXIT=$?"; fi
 ```
+
+No `tail` after that wait: what it prints every minute shows an Autopilot run that it is alive (a
+background command silent for an hour stops the run). Of its output read the last lines only.
 
 `NO RUN` is not red CI: the run has not been created yet, or the PR is `DIRTY` (see above), or the
 PR changes only paths the project's CI skips (`paths-ignore` in the workflow, usually documents).

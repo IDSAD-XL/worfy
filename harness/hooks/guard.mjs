@@ -470,6 +470,19 @@ function isCheck(words) {
     while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
     return w.length > 0 && !textOnly(w) && VERIFY.test(w.join(" "))
 }
+// The script of a shell's -c (`word`: its index in words; `pipefail`: the shell's own -o pipefail) or of eval, or null.
+function givenScript(words) {
+    const w = pastRunners(words)
+    const prog = programName(w[0] ?? "")
+    if (prog === "eval") return { text: w.slice(1).join(" ") }
+    if (!/^(sh|bash|zsh|dash|ksh|mksh|ash)$/.test(prog)) return null
+    const c = w.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c$/.test(a))
+    const at = w[c + 1] === "--" ? c + 2 : c + 1
+    if (c === -1 || w[at] === undefined) return null
+    const opts = w.slice(1, c)
+    const pipefail = opts.some((a, k) => a === "pipefail" && /^-[A-Za-z]*o$/.test(opts[k - 1] ?? ""))
+    return { text: w[at], shell: true, pipefail, word: words.length - w.length + at }
+}
 // The scripts a command carries: its `$( … )` and backquote substitutions, a shell's -c script, eval's words, and any
 // word with a `|` and a space of a command that is no text utility — a quoted script given to ssh, docker, wsl, pwsh, cmd,
 // nix-shell, flock or script is not told apart from data, so it is judged as a script. `shell` marks a new shell,
@@ -495,24 +508,13 @@ function carried(words) {
                 i = j === -1 ? word.length : j
             }
         }
-    const w = pastRunners(words)
-    const prog = programName(w[0] ?? "")
-    let script = -1
-    if (/^(sh|bash|zsh|dash|ksh|mksh|ash)$/.test(prog)) {
-        const c = w.findIndex((a, k) => k > 0 && /^-[A-Za-z]*c$/.test(a))
-        const at = w[c + 1] === "--" ? c + 2 : c + 1
-        if (c !== -1 && w[at] !== undefined) {
-            const opts = w.slice(1, c)
-            const pipefail = opts.some((a, k) => a === "pipefail" && /^-[A-Za-z]*o$/.test(opts[k - 1] ?? ""))
-            out.push({ text: w[at], shell: true, pipefail })
-            script = words.length - w.length + at
-        }
-    } else if (prog === "eval") out.push({ text: w.slice(1).join(" ") })
+    const given = givenScript(words)
+    if (given) out.push(given)
     // eval's words run in the shell of the call and are pushed above: no word of eval is a script for a new shell
-    if (prog !== "eval" && !textOnly(words))
+    if ((!given || given.shell) && !textOnly(words))
         words.forEach((word, k) => {
             const bare = word.replace(/\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`/g, "")
-            if (k !== script && bare.includes("|") && /\s/.test(bare)) out.push({ text: word, shell: true, pipefail: false })
+            if (k !== given?.word && bare.includes("|") && /\s/.test(bare)) out.push({ text: word, shell: true, pipefail: false })
         })
     return out
 }
@@ -676,51 +678,50 @@ function pipeLoss(src, depth, pipefailBefore, nested = false, expanded = false) 
 // spends hours of its own on it. A subagent worfy:implementer (Claude Code, by agent_id) or worfy-implementer (Codex) is
 // refused `gh run watch`, `gh pr checks --watch`, `watch … gh …`, and a `while`, `until`, `for` or zsh `repeat` loop whose
 // condition or body runs `gh pr checks`, `gh pr view`, `gh run view` or `gh run list` (gh's `-R`/`--repo` and other
-// flags before the subcommand are skipped; a substitution, a shell's -c script and eval's words are read too). One look —
-// a single `gh pr view --json mergeStateStatus` — goes on; the main Session and the other agents are not refused. A loop
-// is found by its keywords in command position outside quotes (after `!`, `do`, `then`, `{` too), up to its `done` (a
-// loop with no `done`, zsh's `repeat N { … }`, runs to the end of the line). The same holds for Monitor's command. The
-// section runs before the refusal of section 2, so a polling loop with a pipe is refused under its own id. Known limit:
+// flags before the subcommand are skipped; what section 2 takes for a script is read too, a substitution in single quotes
+// and a word with a `|` included). One look — a single `gh pr view --json mergeStateStatus` — goes on; the main Session and
+// the other agents are not refused. A loop is found by its keywords in command position outside quotes (after `!`, `do`,
+// `then`, `{` too), up to its `done` (a loop with no `done`, zsh's `repeat N { … }`, runs to the end of the line). The same
+// holds for Monitor's command. The section runs before the refusal of section 2, so a polling loop with a pipe is refused under its own id. Known limit:
 // a loop over `gh api …/check-runs`, `gh api …/actions/runs` or `gh pr status` passes (POLLS names only the four above).
 const POLLS = /^(pr (checks|view)|run (view|list))$/
-// The text with its comments cut: an apostrophe in a comment opens no string.
-function noComments(s) {
-    let out = ""
-    for (let i = 0; i < s.length; ) {
-        const c = s[i]
-        let j = i + 1
-        if (c === "\\") j = i + 2
-        else if (c === "'" || c === '"') {
-            while (j < s.length && s[j] !== c) j += c === '"' && s[j] === "\\" ? 2 : 1
-            j++
-        } else if (c === "#" && /^$|[\s;&|()]/.test(s[i - 1] ?? "")) {
-            while (j < s.length && s[j] !== "\n") j++
-            i = j
-            continue
-        }
-        out += s.slice(i, j)
-        i = j
-    }
-    return out
-}
-// The first non-null answer of judge(the words of a command past its wrappers, whether it runs in a loop) over the simple
-// commands of `src` and of the scripts they carry.
-function firstOf(src, judge, depth = 0, inLoopBefore = false) {
-    const flat = noComments(flattenHeredocs(src).flat)
+// Where the loops of a masked text run, as [from, to] offsets.
+function loopsOf(masked) {
     const spans = []
     const open = []
-    for (const k of keywordsOf(maskQuotes(flat))) {
+    for (const k of keywordsOf(masked)) {
         if (/^(while|until|for|repeat)$/.test(k.word)) open.push(k.start)
         else if (k.word === "done" && open.length) spans.push([open.pop(), k.at])
     }
-    for (const at of open) spans.push([at, flat.length])
-    for (const words of lex(flat)) {
+    for (const at of open) spans.push([at, masked.length])
+    return spans
+}
+// The first non-null answer of judge(the words of a command past its wrappers, whether it runs in a loop) over the simple
+// commands of `src` and of the scripts they carry. The commands are the lexer's, of the text as it stands; the loops are
+// searched in the same text with everything that is no shell code blanked to the same length by the lexer's own rules: a
+// comment, a quoted string, an escaped character and a substitution (read as a script of its own).
+// `wide`: every reading errs to a refusal — the loops of the text with its comments in too, and the scripts of section 2
+// (carried: a substitution in single quotes and a word with a `|` are scripts). Otherwise a script is what the shell of
+// the line runs: a substitution outside single quotes and unescaped, a shell's -c script, eval's words.
+function firstOf(src, judge, wide, depth = 0, inLoopBefore = false) {
+    const flat = flattenHeredocs(src).flat
+    const aside = []
+    const cmds = lex(flat, aside)
+    let masked = ""
+    for (const [from, to] of aside) {
+        masked += flat.slice(masked.length, from)
+        masked += (flat.startsWith("\\\n", from) ? " " : "_").repeat(to - from)
+    }
+    masked += flat.slice(masked.length)
+    const spans = loopsOf(masked)
+    if (wide) spans.push(...loopsOf(maskQuotes(flat)))
+    for (const words of cmds) {
         const inLoop = inLoopBefore || spans.some(([a, b]) => words.at >= a && words.at < b)
         const found = judge(pastRunners(words), inLoop)
         if (found) return found
         if (depth < 3)
-            for (const s of carried(words)) {
-                const inner = firstOf(s.text, judge, depth + 1, inLoop)
+            for (const s of wide ? carried(words) : [...words.substs.map((text) => ({ text })), givenScript(words) ?? []].flat()) {
+                const inner = firstOf(s.text, judge, wide, depth + 1, inLoop)
                 if (inner) return inner
             }
     }
@@ -744,7 +745,7 @@ function ciPoll(w, inLoop) {
 if (bash && subagent && ["worfy:implementer", "worfy-implementer"].includes(agentName)) {
     let poll = null
     try {
-        poll = firstOf(cmd, ciPoll)
+        poll = firstOf(cmd, ciPoll, true)
     } catch {}
     if (poll)
         deny(
@@ -757,7 +758,9 @@ if (bash && subagent && ["worfy:implementer", "worfy-implementer"].includes(agen
 // While a foreground command waits, the turn goes on and a message of the person waits with it. The main Session of Claude
 // Code (no agent_id; a Session started with --agent too) is refused, in a Bash call without run_in_background: true,
 // `gh run watch`, `gh pr checks --watch`, `watch … gh …`, `land … --watch`, and a loop (as in section 8) that runs `sleep`
-// when the call's timeout is over 120000. A subagent, Codex (no background call there) and Monitor are not refused.
+// when the call's timeout is over 120000. Text in quotes is data here: of a quoted word only a substitution the shell runs
+// is read, and a shell's -c script and eval's words. A subagent, Codex (no background call there) and Monitor are not
+// refused.
 // Nor is a headless run, `claude -p` (CLAUDE_CODE_ENTRYPOINT sdk-cli): no person's message waits there, and Claude Code
 // before 2.1.292 stopped a background command 5 s after the final result of such a run; nor a Claude Code whose background
 // commands are off (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS). Runs before section 2, as section 8 does. A failure inside lets
@@ -770,7 +773,7 @@ function foregroundWait(w, inLoop) {
     const watched = ghWatch(w)
     if (watched) return watched
     if (prog === "watch" && /(^|[\s;&|(/])gh\s/.test(w.slice(1).join(" "))) return "watch gh"
-    const script = /^(node|nodejs)$/.test(prog) ? programName(w.slice(1).find((a) => !a.startsWith("-")) ?? "") : prog
+    const script = /^(node|nodejs|sh|bash|zsh|dash|ksh)$/.test(prog) ? programName(w.slice(1).find((a) => !a.startsWith("-")) ?? "") : prog
     if (script === "land" && w.some(WATCH_FLAG)) return "land --watch"
     return inLoop && prog === "sleep" && Number(payload.tool_input.timeout) > FOREGROUND_MS ? "a loop with sleep" : null
 }
@@ -785,7 +788,7 @@ if (
 ) {
     let wait = null
     try {
-        wait = firstOf(cmd, foregroundWait)
+        wait = firstOf(cmd, foregroundWait, false)
     } catch {}
     if (wait)
         deny(
@@ -1049,12 +1052,16 @@ function pastKeywords(words) {
 // newlines and parentheses, `$( … )` and backticks kept as raw text inside a word, redirections left out of the
 // words, the reserved words that open a command dropped (pastKeywords). Each command also carries `redirects`, the targets of its redirections, `writes`, those of them that write
 // a file (`>`, `>>`, `&>`, `<>`; not `<`, `<<<`, nor a descriptor copy such as `2>&1`), `at`, the offset in `src`
-// where it starts, and `end`, the offset of the operator or the end of `src` that closes it.
-function lex(src) {
+// where it starts, and `end`, the offset of the operator or the end of `src` that closes it. `substs` holds the text of
+// each substitution the shell runs in it: `$( … )` and backquotes outside single quotes and unescaped. `aside`, when
+// given, gets the [from, to] offsets of what is no shell code, in order: comments, quoted strings, escaped characters and
+// substitutions.
+function lex(src, aside = []) {
     const cmds = []
     let words = []
     let redirects = []
     let writes = []
+    let substs = []
     let at = null
     let cur = null
     let dropNext = false
@@ -1073,10 +1080,11 @@ function lex(src) {
         pushWord()
         dropNext = false
         words = pastKeywords(words)
-        if (words.length || redirects.length) cmds.push(Object.assign(words, { redirects, writes, at: at ?? src.length, end: i }))
+        if (words.length || redirects.length) cmds.push(Object.assign(words, { redirects, writes, substs, at: at ?? src.length, end: i }))
         words = []
         redirects = []
         writes = []
+        substs = []
         at = null
     }
     const add = (t) => {
@@ -1106,6 +1114,7 @@ function lex(src) {
     let i = 0
     while (i < src.length) {
         const c = src[i]
+        const from = i
         if (c === "\\") {
             if (src[i + 1] !== "\n") add(src[i + 1] ?? "")
             i += 2
@@ -1128,6 +1137,7 @@ function lex(src) {
         } else if (c === '"') {
             let j = i + 1
             let t = ""
+            let tick = null
             while (j < src.length && src[j] !== '"') {
                 if (src[j] === "\\" && '"\\$`\n'.includes(src[j + 1] ?? "")) {
                     if (src[j + 1] !== "\n") t += src[j + 1]
@@ -1135,17 +1145,28 @@ function lex(src) {
                 } else if (src[j] === "$" && src[j + 1] === "(") {
                     const k = skipSubst(j + 2)
                     t += src.slice(j, k)
+                    substs.push(src.slice(j + 2, k - 1))
                     j = k
-                } else t += src[j++]
+                } else {
+                    if (src[j] === "`") {
+                        if (tick !== null) substs.push(src.slice(tick, j))
+                        tick = tick === null ? j + 1 : null
+                    }
+                    t += src[j++]
+                }
             }
+            // a quote inside backquotes ends the string here: what stands before it is the script
+            if (tick !== null) substs.push(src.slice(tick, j))
             add(t)
             i = j + 1
         } else if (c === "$" && src[i + 1] === "(") {
             const k = skipSubst(i + 2)
+            substs.push(src.slice(i + 2, k - 1))
             add(src.slice(i, k))
             i = k
         } else if (c === "`") {
             const j = closeAt(src.indexOf("`", i + 1))
+            substs.push(src.slice(i + 1, j - 1))
             add(src.slice(i, j))
             i = j
         } else if (c === "#" && cur === null) {
@@ -1157,7 +1178,6 @@ function lex(src) {
             if (cur !== null && /^\d+$/.test(cur)) cur = null // the fd of 2>
             pushWord()
             at ??= i
-            const from = i
             while (i < src.length && "<>&".includes(src[i])) i++
             // `>|` writes even under noclobber: the bar is part of the operator, not a pipe
             if (src[i] === "|" && src[i - 1] === ">") i++
@@ -1169,7 +1189,9 @@ function lex(src) {
         } else {
             add(c)
             i++
+            continue
         }
+        if ("\\'\"$`#".includes(c)) aside.push([from, Math.min(i, src.length)])
     }
     endCmd()
     return cmds

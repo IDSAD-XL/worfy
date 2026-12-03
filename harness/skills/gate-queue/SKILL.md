@@ -183,8 +183,8 @@ gh pr comment <N> --body-file <scratchpad>/pr-<N>-report.md; echo "comment EXIT=
    same path (`--git-common-dir`): this pass may run in a session other than the wave's, so both
    skills take the repository's shared path. A lock younger than 90 minutes is someone's merge: the
    block waits for it. The `trap` releases the lock on any exit, an error and a stopped call too. Run
-   the block in one Bash call with `run_in_background: true` and `timeout: 7200000`: the turn ends, and
-   its end arrives as a notification. The call reached its limit, or the session died — repeat this block
+   the block in one Bash call with `run_in_background: true` and `timeout: 3500000` (under an hour: a
+   background command silent for an hour stops an Autopilot run): the turn ends, and its end arrives as a notification. The call reached its limit, or the session died — repeat this block
    only (the report is already posted), while `gh pr view <N> --json state` says `OPEN`. A failed merge leaves the label and the PR waits again
    (step 2) — once: after a second failed merge on the same head it is `needs owner` (step 2); its row
    in the table says `green, merge failed` with `merge EXIT`. Then
