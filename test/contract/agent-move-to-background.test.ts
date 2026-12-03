@@ -2,7 +2,7 @@
 // backgroundTasks() has the contract of the SDK's (0.3.332): a command in the foreground goes on as a background task
 // of the Session, its call answers at once, the turn goes on, and the queued message goes when the turn ends. What is
 // refused, says why. The request on the wire of the real SDK: move-to-background-sdk.test.ts.
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -11,6 +11,7 @@ import { fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/ag
 import { CANNOT_MOVE, NOTHING_TO_MOVE, SessionRegistry, type QueryFactory } from '../../src/main/agent/session'
 import { agentHandlers } from '../../src/main/ipc/agent'
 import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
+import { claudeSessions } from '../../src/main/vendors/claude/session'
 import type { SessionHandle, SessionPart } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
@@ -39,7 +40,7 @@ afterEach(async () => {
   await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-async function harness(options: { script?: string; wrap?: (factory: QueryFactory) => QueryFactory; vendor?: SessionPart } = {}) {
+async function harness(options: { script?: string; wrap?: (factory: QueryFactory) => QueryFactory; vendor?: SessionPart; asks?: boolean } = {}) {
   const calls: FakeCall[] = []
   const releases = new FakeReleases()
   const fake = fakeQueryFactory({ scriptsDir: SCRIPTS, script: options.script ?? 'foreground-command', record: (call) => calls.push(call), releases })
@@ -64,7 +65,7 @@ async function harness(options: { script?: string; wrap?: (factory: QueryFactory
     return result.value as T
   }
   const start = async () => {
-    const session = registry.start(cwd, undefined, () => undefined)
+    const session = registry.start(cwd, undefined, () => undefined, options.asks === true ? { model: null, effort: null, permissionMode: 'default' } : undefined)
     if (options.vendor === undefined) await vi.waitFor(() => expect(session.state).toBe('idle'))
     return session
   }
@@ -77,25 +78,22 @@ async function harness(options: { script?: string; wrap?: (factory: QueryFactory
     expect(session.queued().items).toHaveLength(1)
     return session
   }
-  const move = (sessionId: string, toolUseId: string | null) => ok<{ refused: string | null }>('agent.moveToBackground', { sessionId, toolUseId })
+  const move = (sessionId: string, toolUseId: string) => ok<{ refused: string | null }>('agent.moveToBackground', { sessionId, toolUseId })
   const moves = () => calls.flatMap((each) => (each.kind === 'backgroundTasks' ? [each.toolUseId] : []))
   const messages = () => calls.flatMap((each) => (each.kind === 'message' ? [each.text] : []))
   return { registry, releases, events, inputs, call, start, running, move, moves, messages }
 }
 
 describe('agent.moveToBackground', () => {
-  it.each([
-    ['of one call: the SDK gets the id of its row', 'toolu_fg'],
-    ['of all: the SDK gets no id', null],
-  ])('%s; the command goes on as a background task, the queued message goes when the turn ends, the end of the task comes as any does', async (_name, toolUseId) => {
+  it('the SDK gets the id of the call; the command goes on as a background task, the queued message goes when the turn ends, the end of the task comes as any does', async () => {
     const interrupt = vi.fn(() => Promise.resolve())
     const h = await harness({ wrap: (factory) => async (request) => Object.assign(await factory(request), { interrupt }) })
     const session = await h.running()
     expect(session.backgroundTasks()).toEqual([])
     expect(h.messages()).toEqual(['run it'])
 
-    expect(await h.move(session.id, toolUseId)).toEqual({ refused: null })
-    expect(h.moves()).toEqual([toolUseId])
+    expect(await h.move(session.id, 'toolu_fg')).toEqual({ refused: null })
+    expect(h.moves()).toEqual(['toolu_fg'])
     await vi.waitFor(() => expect(h.messages()).toEqual(['run it', 'and look here']))
     expect(session.queued().items).toEqual([])
     expect(interrupt).not.toHaveBeenCalled()
@@ -127,10 +125,10 @@ describe('agent.moveToBackground', () => {
   it('a Session with no turn running is refused, and the agent is not asked', async () => {
     const h = await harness()
     const session = await h.start()
-    expect(await h.move(session.id, null)).toEqual({ refused: NOTHING_TO_MOVE })
+    expect(await h.move(session.id, 'toolu_fg')).toEqual({ refused: NOTHING_TO_MOVE })
     expect(h.moves()).toEqual([])
     session.close()
-    expect((await h.call('agent.moveToBackground', { sessionId: session.id, toolUseId: null })).ok).toBe(false)
+    expect((await h.call('agent.moveToBackground', { sessionId: session.id, toolUseId: 'toolu_fg' })).ok).toBe(false)
   })
 
   it('background tasks turned off (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS): the reason in one line, the command stays in the foreground', async () => {
@@ -147,17 +145,17 @@ describe('agent.moveToBackground', () => {
     const wrap = (factory: QueryFactory): QueryFactory => async (request) => Object.assign(await factory(request), { backgroundTasks: () => Promise.reject(new Error(said.shift())) })
     const h = await harness({ wrap })
     const session = await h.running()
-    const { refused } = await h.move(session.id, null)
+    const { refused } = await h.move(session.id, 'toolu_fg')
     expect(refused).toMatch(/^The agent refused: no x+…$/u)
     expect(refused!.length).toBeLessThanOrEqual(240)
-    expect(await h.move(session.id, null)).toEqual({ refused: 'The agent refused: turned off' })
+    expect(await h.move(session.id, 'toolu_fg')).toEqual({ refused: 'The agent refused: turned off' })
   })
 
   it('a Claude Code whose query has no such method is refused', async () => {
     const wrap = (factory: QueryFactory): QueryFactory => async (request) => Object.assign(await factory(request), { backgroundTasks: undefined })
     const h = await harness({ wrap })
     const session = await h.running()
-    expect(await h.move(session.id, null)).toEqual({ refused: CANNOT_MOVE })
+    expect(await h.move(session.id, 'toolu_fg')).toEqual({ refused: CANNOT_MOVE })
   })
 
   it('a Session of an agent that cannot (Codex) is refused', async () => {
@@ -175,25 +173,91 @@ describe('agent.moveToBackground', () => {
     const h = await harness({ vendor: { start: () => Promise.resolve(handle), resume: () => Promise.resolve(handle) } })
     const session = await h.start()
     session.send('go')
-    await vi.waitFor(async () => expect(await h.move(session.id, null)).toEqual({ refused: CANNOT_MOVE }))
+    await vi.waitFor(async () => expect(await h.move(session.id, 'toolu_fg')).toEqual({ refused: CANNOT_MOVE }))
   })
 
-  it('takes an id or null, and no other input', async () => {
+  it('takes the id of one call, and no other input', async () => {
     const h = await harness()
     const session = await h.running()
-    for (const toolUseId of ['', 7, undefined]) expect((await h.call('agent.moveToBackground', { sessionId: session.id, toolUseId })).ok).toBe(false)
+    for (const toolUseId of ['', 7, null, undefined]) expect((await h.call('agent.moveToBackground', { sessionId: session.id, toolUseId })).ok).toBe(false)
     expect(h.moves()).toEqual([])
   })
 })
 
-describe('backgroundTasks() of the fake agent', () => {
-  it('without an id and with nothing in the foreground answers true, as the SDK says it does', async () => {
-    const h = await harness({ script: 'interrupt' })
+describe('of calls that run one after another', () => {
+  it('a call behind the one that runs has not begun: refused, and moved once it runs', async () => {
+    const h = await harness({ script: 'foreground-sequence' })
+    const session = await h.running()
+    expect(await h.move(session.id, 'toolu_b')).toEqual({ refused: NOTHING_TO_MOVE })
+    expect(await h.move(session.id, 'toolu_a')).toEqual({ refused: null })
+    const started = (id: string) => h.events.some((event) => event.type === 'subagent' && event.phase === 'started' && event.toolUseId === id)
+    await vi.waitFor(() => expect(started('toolu_b')).toBe(true))
+    expect(session.state).toBe('busy')
+    expect(session.queued().items).toHaveLength(1)
+    expect(await h.move(session.id, 'toolu_b')).toEqual({ refused: null })
+    await vi.waitFor(() => expect(session.backgroundTasks().map((task) => task.taskId)).toEqual(['task_a', 'task_b']))
+    await vi.waitFor(() => expect(h.messages()).toEqual(['run it', 'and look here']))
+  })
+})
+
+describe('while a permission request of another call is open', () => {
+  it('a running Subagent is moved, and the request stays open', async () => {
+    const h = await harness({ script: 'foreground-permission', asks: true })
+    const session = await h.running()
+    await vi.waitFor(() => expect(session.state).toBe('needs_permission'))
+    const open = session.openRequests().map((request) => request.requestId)
+    expect(open).toHaveLength(1)
+    expect(await h.move(session.id, 'toolu_agent')).toEqual({ refused: null })
+    expect(h.moves()).toEqual(['toolu_agent'])
+    expect(session.state).toBe('needs_permission')
+    expect(session.openRequests().map((request) => request.requestId)).toEqual(open)
+    expect(h.events.filter((event) => event.type === 'permission_resolved')).toEqual([])
+  })
+})
+
+describe('a process that ended', () => {
+  it('runs nothing: not the same as an agent that cannot', async () => {
+    let handle: SessionHandle | undefined
+    const fake = fakeQueryFactory({ scriptsDir: SCRIPTS, script: 'foreground-command', record: () => undefined, releases: new FakeReleases() })
+    const claude = claudeSessions(async (request) => Object.assign(await fake(request), { backgroundTasks: undefined }))
+    const h = await harness({ vendor: { start: async (options) => (handle = await claude.start(options)), resume: claude.resume } })
     const session = await h.start()
-    session.send('count')
-    await vi.waitFor(() => expect(session.state).toBe('busy'))
-    expect(await h.move(session.id, null)).toEqual({ refused: null })
-    expect(await h.move(session.id, 'toolu_fg')).toEqual({ refused: NOTHING_TO_MOVE })
-    expect(h.moves()).toEqual([null, 'toolu_fg'])
+    await vi.waitFor(() => expect(handle).toBeDefined())
+    expect(handle!.moveToBackground!('toolu_fg')).toBeNull()
+    handle!.close()
+    expect(await handle!.moveToBackground!('toolu_fg')).toBe(false)
+    session.close()
+  })
+})
+
+describe('backgroundTasks() of the fake agent', () => {
+  it('moves foreground tasks alone, as the SDK says of it: true without an id whatever it moved, false for an id that matches none', async () => {
+    const fake = fakeQueryFactory({ scriptsDir: SCRIPTS, script: 'interrupt', record: () => undefined, releases: new FakeReleases() })
+    const query = await fake({ cwd, settings: { model: null, effort: null, permissionMode: 'default' }, prompt: { [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => undefined) }) } } as never)
+    expect(await query.backgroundTasks!()).toBe(true)
+    expect(await query.backgroundTasks!('toolu_fg')).toBe(false)
+    query.close()
+  })
+
+  it('a task that began in the background, ended or had its result is in the foreground no more', async () => {
+    const started = (call: string, isBackgrounded: boolean) => ({ type: 'system', subtype: 'task_started', task_id: `task_${call}`, tool_use_id: call, description: 'x', is_backgrounded: isBackgrounded, task_type: 'local_bash' })
+    const played = [
+      started('back', true),
+      started('moved', false),
+      { type: 'system', subtype: 'task_updated', task_id: 'task_moved', patch: { is_backgrounded: true } },
+      started('ended', false),
+      { type: 'system', subtype: 'task_notification', task_id: 'task_ended', tool_use_id: 'ended', status: 'completed' },
+      started('answered', false),
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'answered', content: 'ok' }] }, parent_tool_use_id: null },
+      started('running', false),
+    ]
+    await writeFile(join(cwd, 'tasks.jsonl'), played.map((message) => JSON.stringify(message)).join('\n'))
+    const fake = fakeQueryFactory({ scriptsDir: cwd, script: 'tasks', record: () => undefined, releases: new FakeReleases() })
+    const query = await fake({ cwd, settings: { model: null, effort: null, permissionMode: 'default' }, prompt: { [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => undefined) }) } } as never)
+    const messages = query[Symbol.asyncIterator]()
+    for (const message of played) expect(((await messages.next()).value as { type: string }).type).toBe(message.type)
+    const moved = await Promise.all(['back', 'moved', 'ended', 'answered', 'running'].map((id) => query.backgroundTasks!(id)))
+    expect(moved).toEqual([false, false, false, false, true])
+    query.close()
   })
 })

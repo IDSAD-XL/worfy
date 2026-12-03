@@ -559,11 +559,11 @@ export class Session {
   }
 
   /**
-   * «Move to background» (worfy-polish ticket 205): the running foreground call `toolUseId`, or all of them (null),
+   * «Move to background» (worfy-polish ticket 205): the running foreground call `toolUseId`
    * goes on as a background task. Nothing is interrupted and the queue is left alone: its first message goes when the
    * turn ends, as always. Answers why nothing was moved; null: it was.
    */
-  async moveToBackground(toolUseId: string | null): Promise<string | null> {
+  async moveToBackground(toolUseId: string): Promise<string | null> {
     this.assertOpen()
     const handle = this.run?.handle
     if (!inTurn(this.stateValue) || !handle) return NOTHING_TO_MOVE

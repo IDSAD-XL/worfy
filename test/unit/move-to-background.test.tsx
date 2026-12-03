@@ -2,7 +2,7 @@
 // MoveToBackground.tsx): on the row of a foreground command or Subagent that has run 5 s, in the line «Waiting to send»
 // and at the first message of the queue; what it asks main and what it says when main refuses; and where it is not.
 // What main does on `agent.moveToBackground` is checked in test/contract/agent-move-to-background.test.ts.
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -26,7 +26,7 @@ const NOW = new Date(2026, 11, 3, 12, 0, 0).getTime()
 const S = 1000
 
 const call = (id: string, name = 'Bash', rest: Record<string, unknown> = {}): AgentEvent => ({ type: 'tool_use', id, name, input: { command: `run ${id}` }, parentToolUseId: null, ...rest })
-const answer = (toolUseId: string): AgentEvent => ({ type: 'tool_result', toolUseId, content: 'ok', isError: false, parentToolUseId: null })
+const answer = (toolUseId: string, at?: number): AgentEvent => ({ type: 'tool_result', toolUseId, content: 'ok', isError: false, parentToolUseId: null, ...(at === undefined ? {} : { at }) })
 const asks = (toolUseId: string, requestId = `r-${toolUseId}`): AgentEvent => ({
   type: 'permission_request',
   requestId,
@@ -45,14 +45,52 @@ const user = (text: string): AgentEvent => ({ type: 'notice', kind: 'user', text
 const state = (value: 'busy' | 'idle' | 'error' | 'closed' | 'starting' | 'needs_permission'): AgentEvent => ({ type: 'state', state: value, error: null })
 const init: AgentEvent = { type: 'init', sdkSessionId: SDK, model: 'claude-opus-5-5', permissionMode: 'bypassPermissions', apiKeySource: 'none', cwd: ROOT, claudeCodeVersion: null, slashCommands: [] }
 const result: AgentEvent = { type: 'result', subtype: 'success', isError: false, text: 'done', error: null, costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 }, interrupted: false, terminalReason: null } as unknown as AgentEvent
-const task = (toolUseId: string, phase: 'started' | 'finished'): AgentEvent => ({ type: 'subagent', phase, taskId: `task-${toolUseId}`, toolUseId, description: `run ${toolUseId}`, subagentType: null, status: phase === 'finished' ? 'completed' : null, summary: null })
+const task = (toolUseId: string, phase: 'started' | 'finished', at?: number): AgentEvent => ({ ...(at === undefined ? {} : { at }), type: 'subagent', phase, taskId: `task-${toolUseId}`, toolUseId, description: `run ${toolUseId}`, subagentType: null, status: phase === 'finished' ? 'completed' : null, summary: null })
 
 const ids = (events: readonly AgentEvent[], liveFrom = 0) => foregroundCalls(events, liveFrom).map((each) => each.id)
 
 describe('foregroundCalls', () => {
-  it('a Bash call and a Subagent call of the main thread with no result yet, newest first', () => {
-    expect(ids([init, call('a'), call('b', 'Agent'), call('c', 'Task'), call('d', 'Read'), call('e', 'Bash', { parentToolUseId: 'b' })])).toEqual(['c', 'b', 'a'])
-    expect(ids([init, call('a'), call('b'), answer('a')])).toEqual(['b'])
+  it('a Bash call or a Subagent call of the main thread with no result yet, and no call that is neither', () => {
+    expect(ids([init, call('a')])).toEqual(['a'])
+    expect(ids([init, call('a', 'Agent')])).toEqual(['a'])
+    expect(ids([init, call('a', 'Task')])).toEqual(['a'])
+    expect(ids([init, call('a', 'Read')])).toEqual([])
+    expect(ids([init, call('a', 'Bash', { parentToolUseId: 'b' })])).toEqual([])
+    expect(ids([init, call('a'), answer('a')])).toEqual([])
+  })
+
+  it('a call that starts in the background is no foreground call', () => {
+    expect(ids([init, call('a', 'Bash', { input: { command: 'x', run_in_background: true } })])).toEqual([])
+    expect(ids([init, call('a', 'Agent', { input: { run_in_background: false } })])).toEqual(['a'])
+    expect(ids([init, call('a', 'Agent', { input: null })])).toEqual(['a'])
+    expect(ids([init, call('r', 'Read'), call('b', 'Agent'), { ...task('b', 'started'), isBackgrounded: true } as AgentEvent])).toEqual([])
+  })
+
+  it('a call behind one with no result has not begun, and its time counts from that result', () => {
+    const two = [init, call('a', 'Bash', { at: 1 }), call('b', 'Bash', { at: 2 })]
+    expect(foregroundCalls(two, 0)).toEqual([{ id: 'a', at: 1 }])
+    expect(foregroundCalls([...two, answer('a', 500)], 0)).toEqual([{ id: 'b', at: 500 }])
+    expect(ids([init, call('r', 'Read'), call('b')])).toEqual([])
+    // A result of a call after it says nothing of it.
+    expect(foregroundCalls([...two, answer('b', 700)], 0)).toEqual([{ id: 'a', at: 1 }])
+    expect(foregroundCalls([init, call('a', 'Bash', { at: 1 }), answer('a', 500), call('b', 'Bash', { at: 600 })], 0)).toEqual([{ id: 'b', at: 600 }])
+  })
+
+  it('a call behind an open permission request has not begun, whatever the call that waits is', () => {
+    expect(ids([init, call('a'), asks('a'), call('b')])).toEqual([])
+    expect(ids([init, call('a', 'Edit'), asks('a'), call('b')])).toEqual([])
+    const denied = [init, call('a', 'Edit', { at: 1 }), asks('a'), call('b', 'Bash', { at: 2 }), allowed('a', 300), answer('a', 400)]
+    expect(foregroundCalls(denied, 0)).toEqual([{ id: 'b', at: 400 }])
+  })
+
+  it('Subagents that run beside each other all run, each since its task began', () => {
+    const two = [init, call('a', 'Agent', { at: 1 }), call('b', 'Agent', { at: 1 }), task('a', 'started', 10), task('b', 'started', 11)]
+    expect(foregroundCalls(two, 0)).toEqual([
+      { id: 'a', at: 1 },
+      { id: 'b', at: 11 },
+    ])
+    expect(foregroundCalls([...two, answer('a', 900)], 0)).toEqual([{ id: 'b', at: 11 }])
+    expect(ids([...two, call('c')])).toEqual(['a', 'b'])
   })
 
   it('a call that waits for a permission answer does not run; one that got it runs since then', () => {
@@ -159,6 +197,8 @@ async function open(rest: Record<string, unknown> = {}) {
 
 const onRows = () => screen.queryAllByTestId('tool-to-background')
 const onWaiting = () => screen.queryAllByTestId('waiting-to-background')
+/** The props React drew an element with last. */
+const propsOf = (element: Element) => (element as unknown as Record<string, Record<string, unknown>>)[Object.keys(element).find((key) => key.startsWith('__reactProps'))!]!
 const moves = () => asked.filter((each) => each.channel === 'agent.moveToBackground').map((each) => each.input)
 async function toasts() {
   const { toasts: store } = await import('../../src/renderer/toast/toasts')
@@ -169,7 +209,7 @@ const queue = (...texts: string[]): AgentEvent => ({ type: 'queue', items: texts
 describe('on the row of a running call', () => {
   it('shows after 5 s of work, on a Bash call and a Subagent alone; a press asks main with the id of its row', async () => {
     await open()
-    emit(init, call('a'), call('b', 'Agent'), call('c', 'Read'))
+    emit(init, call('a'), call('b', 'Agent'), call('c', 'Read'), task('b', 'started'))
     await pass(5 * S - 1)
     expect(onRows()).toEqual([])
     await pass(1)
@@ -194,8 +234,7 @@ describe('on the row of a running call', () => {
     const button = onRows()[0]!
     fireEvent.click(button)
     expect(document.querySelector('.w-tr__tool-line')!.getAttribute('aria-expanded')).toBe('false')
-    const props = (element: Element) => (element as unknown as Record<string, Record<string, unknown>>)[Object.keys(element).find((key) => key.startsWith('__reactProps'))!]!
-    for (const element of [button, button.parentElement!, button.closest('[data-testid="tool-call"]')!]) expect(props(element)['onClick']).toBeUndefined()
+    for (const element of [button, button.parentElement!, button.closest('[data-testid="tool-call"]')!]) expect(propsOf(element)['onClick']).toBeUndefined()
   })
 
   it('other events of the turn do not start the 5 s again, and a Machine whose clock runs ahead delays it no longer than that', async () => {
@@ -275,6 +314,22 @@ describe('a refusal is a short message', () => {
     await pass(5 * S)
     await act(async () => void fireEvent.click(onRows()[0]!))
     expect(await toasts()).toEqual([['error', 'Move to background did not go through: Session live-205 is closed']])
+    await act(async () => void fireEvent.click(onRows()[0]!))
+    expect(moves()).toHaveLength(2)
+  })
+
+  it('a press main does not answer holds the next ones for 10 s and no longer', async () => {
+    answers['agent.moveToBackground'] = () => new Promise(() => undefined)
+    await open()
+    emit(init, call('a'))
+    await pass(5 * S)
+    fireEvent.click(onRows()[0]!)
+    await pass(10 * S - 1)
+    fireEvent.click(onRows()[0]!)
+    expect(moves()).toHaveLength(1)
+    await pass(1)
+    fireEvent.click(onRows()[0]!)
+    expect(moves()).toHaveLength(2)
   })
 
   it('a second press before main answered asks nothing', async () => {
@@ -293,24 +348,80 @@ describe('a refusal is a short message', () => {
 })
 
 describe('where a message waits', () => {
-  it('«Waiting to send»: while a foreground command holds the turn, and a press moves every one of them', async () => {
-    const { markPending } = await import('../../src/renderer/session/quote-store')
-    const { quoteKey } = await import('../../src/renderer/session/quote-store')
+  const waitingRound = async () => {
+    const { markPending, quoteKey } = await import('../../src/renderer/session/quote-store')
     const comment: QuoteComment = { id: 'c1', anchor: 'm1#0', start: 0, end: 4, quote: 'Sell', text: 'Why?', images: [], messageAt: null, at: 1 }
     await open()
     act(() => markPending(quoteKey(PROJECT, NODE, LIVE), { id: 'r1', message: 'the round', at: NOW, comments: [comment] }))
-    const line = screen.getByTestId('quote-waiting')
+    return screen.getByTestId('quote-waiting')
+  }
+  const rowIds = () => onRows().map((button) => button.getAttribute('data-tool-use-id'))
+
+  it('«Waiting to send»: a press moves the command that runs; the next one of the turn is offered when it runs', async () => {
+    const line = await waitingRound()
     expect(line.textContent).toBe('Waiting to send · 1 commentBack to drafts')
     emit(init, call('a'), call('b'))
     await pass(5 * S)
     expect(line.textContent).toBe('Waiting to send · 1 commentMove to backgroundBack to drafts')
+    expect(rowIds()).toEqual(['a'])
     await act(async () => void fireEvent.click(within(line).getByTestId('waiting-to-background')))
-    expect(moves()).toEqual([{ sessionId: LIVE, toolUseId: null }])
-    // Both are on their way to the background: nothing more is offered.
+    expect(moves()).toEqual([{ sessionId: LIVE, toolUseId: 'a' }])
     expect(onWaiting()).toEqual([])
-    expect(onRows()).toEqual([])
-    // The message still waits: it goes by the queue, at the end of the turn.
+    // The message still waits: it goes by the queue, at the end of the turn. b runs now, and it holds the turn.
+    emit(answer('a'))
+    await pass(5 * S - 1)
+    expect(onWaiting()).toEqual([])
+    await pass(1)
+    expect(onWaiting()).toHaveLength(1)
+    expect(rowIds()).toEqual(['b'])
+    await act(async () => void fireEvent.click(onWaiting()[0]!))
+    expect(moves()).toEqual([
+      { sessionId: LIVE, toolUseId: 'a' },
+      { sessionId: LIVE, toolUseId: 'b' },
+    ])
+    expect(await toasts()).toEqual([])
     expect(screen.getByTestId('quote-waiting')).toBe(line)
+  })
+
+  it('«Waiting to send»: each call that runs is asked of by itself, in their order, and only one that main says was moved is not offered again', async () => {
+    const line = await waitingRound()
+    let give: (value: unknown) => void = () => undefined
+    answers['agent.moveToBackground'] = (input) => ((input as { toolUseId: string }).toolUseId === 'a' ? new Promise((resolve) => (give = resolve)) : { refused: null })
+    emit(init, call('a', 'Agent'), call('b', 'Agent'), task('a', 'started'), task('b', 'started'))
+    await pass(5 * S - 1000)
+    // One that began later and has no icon yet runs as well: it would hold the turn.
+    emit(call('c', 'Agent'), task('c', 'started'))
+    await pass(1000)
+    expect(rowIds()).toEqual(['a', 'b'])
+    await act(async () => void fireEvent.click(within(line).getByTestId('waiting-to-background')))
+    expect(moves()).toEqual([{ sessionId: LIVE, toolUseId: 'a' }])
+    await act(async () => give({ refused: 'Nothing to move' }))
+    expect(moves().map((input) => (input as { toolUseId: string }).toolUseId)).toEqual(['a', 'b', 'c'])
+    expect(rowIds()).toEqual(['a'])
+    expect(within(line).queryAllByTestId('waiting-to-background')).toHaveLength(1)
+    expect(await toasts()).toEqual([])
+  })
+
+  it('«Waiting to send»: a toast says why when none was moved, and the calls are offered again', async () => {
+    const line = await waitingRound()
+    answers['agent.moveToBackground'] = () => ({ refused: 'Nothing to move' })
+    emit(init, call('a', 'Agent'), call('b', 'Agent'), task('a', 'started'), task('b', 'started'))
+    await pass(5 * S)
+    await act(async () => void fireEvent.click(within(line).getByTestId('waiting-to-background')))
+    expect(moves()).toHaveLength(2)
+    expect(await toasts()).toEqual([['error', 'Nothing to move']])
+    expect(rowIds()).toEqual(['a', 'b'])
+    expect(onWaiting()).toHaveLength(1)
+  })
+
+  it('«Waiting to send»: none while the queue is held, whose message would not go', async () => {
+    const line = await waitingRound()
+    emit(init, call('a'), { type: 'queue', items: [{ id: 'q0', text: 'the round' }], paused: true })
+    await pass(5 * S)
+    expect(onRows()).toHaveLength(1)
+    expect(line.textContent).toBe('Waiting to send · 1 commentBack to drafts')
+    emit(queue('the round'))
+    expect(onWaiting()).toHaveLength(1)
   })
 
   it('the queue of a plain Session: at its first message, and at none while the queue is held', async () => {
@@ -323,8 +434,8 @@ describe('where a message waits', () => {
     const items = screen.getAllByTestId('queue-item')
     expect(items.map((item) => within(item).queryAllByTestId('waiting-to-background').length)).toEqual([1, 0])
     await act(async () => void fireEvent.click(onWaiting()[0]!))
-    expect(moves()).toEqual([{ sessionId: LIVE, toolUseId: null }])
-    emit(call('b', 'Bash', { at: NOW - 60 * S }))
+    expect(moves()).toEqual([{ sessionId: LIVE, toolUseId: 'a' }])
+    emit(answer('a'), call('b', 'Bash', { at: NOW - 60 * S }))
     await pass(0)
     expect(onWaiting()).toHaveLength(1)
     emit({ type: 'queue', items: [{ id: 'q0', text: 'first' }], paused: true })
@@ -351,6 +462,80 @@ describe('where a message waits', () => {
     }
     rerender(rows('queued', false))
     expect(onWaiting()).toEqual([])
+  })
+})
+
+describe('of the turn that runs', () => {
+  const file = (...events: AgentEvent[]) => {
+    answers['claudeHome.transcript'] = () => ({ found: true, events, reset: false, more: false, cursor: { offset: 1, fileId: 'f' } })
+  }
+
+  it('a call a turn of the transcript file left without a result is not offered, and holds nothing back', async () => {
+    file(user('first'), call('cut off', 'Bash', { at: NOW - 60 * S }), user('second'), call('a', 'Bash', { at: NOW - 50 * S }))
+    await open()
+    await pass(0)
+    emit({ type: 'delta', kind: 'text', text: 'x', parentToolUseId: null })
+    await pass(0)
+    expect(onRows().map((button) => button.getAttribute('data-tool-use-id'))).toEqual(['a'])
+  })
+
+  it('a message that came into the live turn does not end it', async () => {
+    await open()
+    emit(call('a'), user('where are you?'), state('busy'))
+    await pass(5 * S)
+    expect(onRows().map((button) => button.getAttribute('data-tool-use-id'))).toEqual(['a'])
+  })
+})
+
+describe('useMoveToBackground', () => {
+  type Props = { sessionId: string; events: readonly AgentEvent[] }
+  async function hook(events: readonly AgentEvent[]) {
+    const { useMoveToBackground } = await import('../../src/renderer/session/move-to-background')
+    const view = renderHook(({ sessionId, events: given }: Props) => useMoveToBackground({ sessionId, busy: true, events: given, liveFrom: 0, refusal: null }), { initialProps: { sessionId: LIVE, events } })
+    // The capabilities come, then the call is ripe.
+    await pass(0)
+    await pass(0)
+    return view
+  }
+  const running = call('a', 'Bash', { at: NOW - 60 * S })
+
+  it('gives the same value while the same calls run, whatever other events come: what reads it is not drawn anew', async () => {
+    const events = [init, running]
+    const view = await hook(events)
+    const before = view.result.current
+    expect([...before!.ids]).toEqual(['a'])
+    view.rerender({ sessionId: LIVE, events: [...events, { type: 'delta', kind: 'text', text: 'x', parentToolUseId: null }] })
+    await pass(0)
+    expect(view.result.current).toBe(before)
+  })
+
+  it('a press that main does not answer for one Session does not hold one of another', async () => {
+    answers['agent.moveToBackground'] = () => new Promise(() => undefined)
+    const view = await hook([init, running])
+    act(() => view.result.current!.move('a'))
+    act(() => view.result.current!.move('a'))
+    expect(moves()).toHaveLength(1)
+    view.rerender({ sessionId: 'live-other', events: [init, running] })
+    await pass(0)
+    await pass(0)
+    act(() => view.result.current!.move('a'))
+    expect(moves()).toEqual([
+      { sessionId: LIVE, toolUseId: 'a' },
+      { sessionId: 'live-other', toolUseId: 'a' },
+    ])
+  })
+
+  it('the answer of an older press does not end the wait of the press after it', async () => {
+    const gives: ((value: unknown) => void)[] = []
+    answers['agent.moveToBackground'] = () => new Promise((resolve) => gives.push(resolve))
+    const view = await hook([init, running])
+    act(() => view.result.current!.move('a'))
+    await pass(10 * S)
+    act(() => view.result.current!.move('a'))
+    expect(moves()).toHaveLength(2)
+    await act(async () => gives[0]!({ refused: 'no' }))
+    act(() => view.result.current!.move('a'))
+    expect(moves()).toHaveLength(2)
   })
 })
 

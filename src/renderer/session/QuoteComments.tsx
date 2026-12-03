@@ -14,6 +14,7 @@ import { onQueuedMessageRemoved } from './queue-removals'
 import { addDraft, editDraft, imageDataOf, keepImageData, markPending, onQuoteStoreError, readQuotes, removeDrafts, settlePending, useQuotes } from './quote-store'
 import { typedText } from '../../shared/agent/attachments'
 import type { SentQuotes } from './sent-quotes'
+import { useSessionControls } from './store'
 import type { TranscriptJump } from './Transcript'
 import './quote-comments.css'
 
@@ -158,6 +159,8 @@ export interface QuoteCommentsLayer {
 export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, refusal, prompts }: QuoteCommentsOptions): QuoteCommentsLayer {
   const quotes = useQuotes(storeKey)
   const { sent, rounds } = quotes
+  // A held queue sends no round: nothing is gained by moving the command that holds the turn.
+  const { queue } = useSessionControls(sessionId)
   // Every comment of the round: the ones on code too (worfy-changes-view ticket 04), which the tray
   // lists and Send sends; the transcript lights, selects and edits the ones on messages alone.
   const all = quotes.drafts
@@ -717,7 +720,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
               Waiting to send · <b>{plural(round.comments.length, 'comment')}</b>
             </span>
             <span className="w-qtray__spacer" />
-            <MoveAllToBackground className="w-qtray__link" text />
+            {queue?.paused === true ? null : <MoveAllToBackground className="w-qtray__link" text />}
             <button type="button" className="w-qtray__link" data-testid="quote-waiting-back" onClick={() => settlePending(storeKey, round.id, 'back')}>
               Back to drafts
             </button>

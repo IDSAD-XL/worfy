@@ -131,12 +131,12 @@ export const agentCommands = invokeChannel('agent.commands', z.object({ sessionI
 export const agentInterrupt = invokeChannel('agent.interrupt', z.object({ sessionId }), z.object({ interrupted: z.boolean() }), 'project', 'write')
 
 /**
- * «Move to background» (worfy-polish ticket 205): the foreground command or Subagent the tool call `toolUseId` runs, or
- * all of them (null), goes on as a background task and the turn goes on. `refused`: nothing was moved, and why.
+ * «Move to background» (worfy-polish ticket 205): the foreground command or Subagent the tool call `toolUseId` runs
+ * goes on as a background task and the turn goes on. `refused`: nothing was moved, and why.
  */
 export const agentMoveToBackground = invokeChannel(
   'agent.moveToBackground',
-  z.object({ sessionId, toolUseId: z.string().min(1).nullable() }),
+  z.object({ sessionId, toolUseId: z.string().min(1) }),
   z.object({ refused: z.string().nullable() }),
   'project',
   'write',

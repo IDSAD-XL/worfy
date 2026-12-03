@@ -27,6 +27,7 @@ import type {
   SDKTaskNotificationMessage,
   SDKTaskProgressMessage,
   SDKTaskStartedMessage,
+  SDKTaskUpdatedMessage,
   SDKUserMessage,
   SessionStartHookInput,
 } from '@anthropic-ai/claude-agent-sdk'
@@ -128,6 +129,11 @@ const EXCEPTIONS: readonly Exception[] = [
     kind: 'system/task_started',
     path: 'spawn_depth' satisfies keyof SDKTaskStartedMessage,
     reason: 'set on Subagent tasks; no capture ran a Subagent',
+  },
+  {
+    kind: 'system/task_updated',
+    path: `patch.${'is_backgrounded' satisfies keyof SDKTaskUpdatedMessage['patch']}`,
+    reason: 'a task moved from the foreground (worfy-polish 205); the captured update is of a task that ended, and no capture moved one',
   },
   {
     kind: 'system/task_notification',

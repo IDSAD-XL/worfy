@@ -171,10 +171,12 @@ back with its Session (see "After a restart" above): its texts and files, but no
 **Move to background.** A foreground command (Bash) or Subagent holds the turn, and with it every message that waits. Once it
 has run for 5 seconds, "Move to background" stands on its row in the Session view, in the line "Waiting to send" and at the
 first message of the queue, in the "N queued" list and in a Product Session's chat. The row's icon moves that call, the other
-places move every one. The command is not cut off: its call answers at once, the turn goes on, the row says "running" until
-the end comes as that of any background task, and the waiting message goes by the queue, when the turn ends. A call that waits
-for a permission answer, and a held queue, have no such action. A refusal of the agent
-(`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, nothing left to move) is a toast. Only a Session that worfy runs on Claude Code has
+places move every call that runs, one by one; what the agent did not move is offered again. The command is not cut off: its
+call answers at once, the turn goes on, the row says "running" until the end comes as that of any background task, and the
+waiting message goes by the queue, when the turn ends. A call that has not begun has no such action: one that waits for a
+permission answer, or stands behind an earlier call with no result (its 5 seconds begin after that). Nor has a held queue, at
+"Waiting to send" too. A refusal of the agent (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, nothing left to move) is a toast, when
+none was moved. Only a Session that worfy runs on Claude Code has
 it: no Codex Session, and no Session of a terminal or of another app. It needs the same access from a Linked machine as
 Interrupt: on a read-only screen it shows inactive and says why.
 
