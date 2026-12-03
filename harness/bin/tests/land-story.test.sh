@@ -107,8 +107,8 @@ pr_is() {
 }
 case_plain() { blob_at 100644 evals-history/run.json; blob_at 100755 evals-history/new.sh; }
 case_code() { blob_at 100644 src/new.ts; }
-case_into() { sg rm -q --cached src/a.ts; sg update-index --add --cacheinfo "100644,$(sg rev-parse main:src/a.ts),.scratch/e/a.ts"; }
-case_outof() { sg rm -q --cached .scratch/e/old.md; sg update-index --add --cacheinfo "100644,$(sg rev-parse main:.scratch/e/old.md),src/old.md"; }
+case_into() { sg rm -q --cached src/a.ts; sg update-index --add --cacheinfo "100644,$(sg hash-object src/a.ts),.scratch/e/a.ts"; }
+case_outof() { sg rm -q --cached .scratch/e/old.md; sg update-index --add --cacheinfo "100644,$(sg hash-object .scratch/e/old.md),src/old.md"; }
 case_deleted() { sg rm -q --cached .scratch/e/old.md; }
 case_link() { blob_at 120000 .scratch/e/way-out; }
 case_unlink() { blob_at 100644 .scratch/e/link; }
@@ -117,17 +117,21 @@ case_prefixfile() { blob_at 100644 evals-history.mjs; }
 case_submodule() { blob_at 160000 evals-history/lib; }
 case_hidden() { blob_at 160000 vendor/lib; }
 case_space() { blob_at 100644 ' .scratch/x.mjs'; }
-case_backslash() { blob_at 100644 '.scratch/e\..\..\src\x.ts'; }
 case_story() { sg update-index --add --cacheinfo "100644,$(sg hash-object -w "$FIX/bad-fragment.md"),.scratch/e/stories/017-x.md"; }
 n=0
-for c in plain code into outof deleted link unlink prefix prefixfile submodule hidden space backslash; do n=$((n + 1)); pr_is "$n" "$c"; done
-# 14: a path with ".." (a tree no index takes; only src/a.ts in it), 15: no change at all, 16: a head with no fork point,
-# 17: a story, and a red one
+for c in plain code into outof deleted link unlink prefix prefixfile submodule hidden space; do n=$((n + 1)); pr_is "$n" "$c"; done
+# odd_pr <N> <entry> <object> <name> <path>: PR N adds <path>, an entry of .scratch/ with a name no index takes (on Windows, a backslash)
+odd_pr() {
+    local t
+    t="$({ sg ls-tree "$(sg write-tree --prefix=.scratch/)"; printf '%s %s\t%s\n' "$2" "$3" "$4"; } | sg mktree)"
+    t="$({ sg ls-tree main | grep -v '\.scratch$'; printf '040000 tree %s\t.scratch\n' "$t"; } | sg mktree)"
+    sg push -q -f origin "$(sg commit-tree "$t" -p main -m "pr $1"):refs/pull/$1/head"
+    sg -c core.quotePath=false diff -z --name-only main "$t" | tr '\0' '\n' | grep -qxF "$5" || bad "story exempt: PR $1 does not add $5"
+}
+# 13 and 14: names with a backslash and with "..", 15: no change at all, 16: a head with no fork point, 17: a story, and a red one
 sg read-tree main
-up="$({ sg ls-tree main:.scratch; printf '040000 tree %s\t..\n' "$(sg write-tree --prefix=src/)"; } | sg mktree)"
-up="$({ sg ls-tree main | grep -v '\.scratch$'; printf '040000 tree %s\t.scratch\n' "$up"; } | sg mktree)"
-sg diff --name-only main "$up" | grep -qx '.scratch/../a.ts' || bad "story exempt: the tree with .. was not made"
-sg push -q -f origin "$(sg commit-tree "$up" -p main -m "pr 14"):refs/pull/14/head"
+odd_pr 13 "100644 blob" "$blob" 'e\..\..\src\x.ts' '.scratch/e\..\..\src\x.ts'
+odd_pr 14 "040000 tree" "$(sg write-tree --prefix=src/)" .. .scratch/../a.ts
 sg push -q -f origin "$(sg commit-tree "main^{tree}" -p main -m "pr 15"):refs/pull/15/head"
 sg read-tree --empty && blob_at 100644 .scratch/e/extra.md
 sg push -q -f origin "$(sg commit-tree "$(sg write-tree)" -m "pr 16"):refs/pull/16/head"
