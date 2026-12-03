@@ -46,5 +46,39 @@ test-ам» (`schedule-approval-roots.test.ts`); решение владельц
 
 - [ ] Корни scheduled run-а — его worktree, `schedule-tmp/<run>` и scratchpad; push — park; прежние test-ы Approval
       policy не менялись.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/auto-approve-*.test.ts test/unit/autopilot-*.test.ts test/unit/autopilot-*.test.tsx test/unit/schedule-*.test.ts test/contract/auto-approve-*.test.ts test/contract/autopilot-*.test.ts test/contract/autopilot.test.ts test/contract/guard-policy-parity.test.ts` exit 0 · mac - · a637fa9294bf89ee5286a3cdb7e6715f88a58e7b
 - [ ] `schedule-approval-roots.test.ts` зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-approval-roots.test.ts` exit 0 · mac - · a637fa9294bf89ee5286a3cdb7e6715f88a58e7b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · a637fa9294bf89ee5286a3cdb7e6715f88a58e7b
+
+## Итог
+
+`src/main/schedules/approval.ts` — `openScheduleApproval({ root, worktree, run, mode, … })`: корни — worktree run-а,
+`<WORFY_DATA_DIR>/schedule-tmp/<run>` (создаётся на старте, `close()` удаляет) и scratchpad. `launch` — то, с чем
+Ticket 06 запускает Session (`SessionLaunch.approval`): режим, окружение (`TMPDIR` и окружение git), `judge`.
+`judgePush` — то, что hook зовёт первым: `refuse` у hard deny, иначе `ask`. Никто этого пока не зовёт.
+
+Суд запроса вынут из `openRunApproval` в `policyJudge` (`run-approval.ts`) без изменений; корни даёт тот, кто его
+открыл. `roots.ts` — только комментарии: `scratch: null` он умел и раньше. Правила политики и прежние test-ы не
+правились. `judge` с hard deny и `park` о push — прежние.
+
+Решено по ходу, где Ticket молчит:
+
+- **Рабочая копия Project-а и `.scratch` — hard deny** (`other-worktree`), а не просто «не allow»: для run-а это чужой
+  checkout. У Run-а Autopilot-а там стоит сам Orchestrator, и запись вне `.scratch` — park.
+- **Worktree run-а берётся по пути из `git worktree list`** (сверка по реальному пути); рабочая копия Project-а и папка
+  не из списка — ошибка старта, папка временных файлов тогда не создаётся. Run без политики идёт как при Off.
+- **`<run>` — id run-а из истории (UUID), его даёт Ticket 06:** так Session, продолженная после перезапуска (ADR-0108),
+  получает ту же папку. Не UUID — ошибка.
+- **`TMPDIR` процесса сам по себе не корень** (у Run-а Autopilot-а — корень, даже чужого run-а): Session scheduled run-а
+  другой run не забирает.
+- **В Off Session стартует без `TMPDIR` и окружения git,** как у Run-а.
+- **`judgePush`: вопрос — и на то, что политика разрешила бы, не прочитала, или на чём упала;** отказ только у hard deny,
+  дословно по ADR-0118. Force push внутри непрочитанной команды человек увидит как вопрос.
+- **После `close()`** режим — Off, `judge` — отказ `no-run`, ждать человека нельзя.
+- **Реальный путь scratchpad-а записывается при первом запросе,** который его назвал: на старте его ещё нет.
+
+Осталось Ticket-у 06: остатки `schedule-tmp` после падения worfy никто не убирает; подсказки политики (`HINTS`) называют
+`.scratch` и Ticket, которых у scheduled run-а нет (`policy.ts` вне «Где в коде»).
+Страница `docs/features/auto-approval.md` не менялась: поведение worfy прежнее, документация — Ticket 12.
