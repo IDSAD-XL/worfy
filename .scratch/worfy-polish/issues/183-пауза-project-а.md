@@ -39,11 +39,71 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 
 - [ ] На паузе Project-а продолжение Session после перезапуска worfy, Auto-continue и Wake the Orchestrator у
   Assistant-а ничего не стартуют в этом Project-е. Test на каждый из трёх механизмов, красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
 - [ ] Идущий turn на паузе доходит до конца, его не обрывают. Test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
 - [ ] Снятие паузы возвращает всё как было: все три механизма снова стартуют работу. Test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
 - [ ] Feature pages трёх механизмов называют паузу Project-а.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
 - [ ] (вручную) Сделай: в Stable worfy в Project-е с идущим turn-ом нажми паузу Project-а, дождись конца turn-а,
   перезапусти worfy, потом сними паузу → Должно быть: turn дошёл до конца; на паузе ничего нового не стартовало, в том
   числе после перезапуска; после снятия паузы всё работает, как раньше. Кнопка паузы видна и понятна.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+**Что сделано.** Кнопка в toolbar (`src/renderer/shell/toolbar/ProjectPause.tsx`): значок паузы, на паузе — слово «Paused»
+и снятие той же кнопкой. В списке Projects у строки Project-а чип «Paused». Три механизма спрашивают паузу в момент
+старта: `continuity.ts` (и по Wave-границе Update), `orchestrator-continue.ts`, `closed-list.ts`. Четвёртый, которого тикет
+не назвал, — Run, прерванный перезапуском (`src/main/autopilot/run.ts`): без него «ничего нового не стартует» неверно.
+
+**Решения:**
+- **Где хранится.** Файл `pause.json` в папке данных Project-а. Project на паузе, пока файл есть, что бы в нём ни было:
+  оборванный, пустой или от более новой версии файл паузу не снимает, в сторону не откладывается и worfy не держит. Любой
+  ответ, кроме «файла нет», — пауза и строка в log. Кэша нет, каждый вопрос идёт к диску. Удаление Project-а из списка
+  паузу не снимает: папка данных остаётся.
+- **Когда проверяется.** В момент старта, не когда поставлен таймер. Продолжение после перезапуска спрашивает дважды: до
+  ожидания прежнего процесса (на паузе его не ждут и не останавливают) и сразу перед стартом.
+- **Старт, уже начатый к нажатию**, идёт до конца, как идущий turn. Turn и очередь живой Session пауза не трогает.
+- **Продолжение после перезапуска.** На паузе — чип «Interrupted by restart» с причиной `the Project is paused` и
+  Continue. Снятие решает заново по тем же правилам; час считается до старта worfy, а не до снятия. Где человек уже
+  работал, worfy ничего не шлёт. Запись остаётся в `live-sessions.json` с `paused: true`, второй перезапуск на паузе её
+  не теряет (у Wave после Update час считается заново от времени Update).
+- **Auto-continue.** Сработавшее ожидание держится, снятие шлёт продолжение один раз при тех же условиях. Обратный отсчёт
+  говорит `held while the Project is paused`.
+- **Assistant.** Отказ `paused` для worfy и Assistant-а — и для Wake the Orchestrator, и для Continue the Session.
+- **Рукой — можно:** сообщение, Continue, Retry now, Wake по нажатию, Start Autopilot.
+- **Autopilot.** Идущий Run пауза не трогает: у него свой Stop, и его следующие Wave идут. Прерванный перезапуском Run
+  ждёт снятия (Resume и Discard работают); второй перезапуск больше чем через час — ждёт Resume по своему правилу.
+- **Schedules.** Запуска по расписанию в коде ещё нет. По spec у Schedule своя пауза (Q17). Пауза Project-а сегодня их не
+  останавливает и spec не противоречит; надо ли Schedule-у её спрашивать — решение Ticket-а, который сделает запуск.
+- **Update.** После перезапуска Stable Update пауза действует как после любого: файл читается с диска.
+- **Окна и Linked machine.** Состояние идёт с `projects.changed` во все окна. `projects.pause` — канал `project`/`write`:
+  с полным доступом Linked machine ставит и снимает паузу, только для чтения — видит её, кнопка неактивна. Старая версия
+  на той стороне отвечает отказом — toast.
+- Orchestrator, пропущенный при снятии (человек в нём работал), теряет очередь своей записи, как и раньше терял
+  Orchestrator, которого не продолжили.
+
+**Вне списка «Где в коде»** (без этого паузу не нажать и не прочитать): `pause.ts`, `projects/store.ts`, IPC Projects,
+`app-orchestrators.ts`, `node-sessions.ts`, `autopilot/run.ts` и `ipc/autopilot.ts`, `assistant/actions/app.ts`,
+`assistant/window/view.ts`, renderer (кнопка, чип, отсчёт, CSS). Из feature pages, кроме названных, — `projects.md`
+(раздел о паузе), `orchestrator-modes.md`, `autopilot-faults.md`, `app-shell.md`, `storage-and-diagnostics.md`: они описывают то,
+что изменилось. Auto-continue описан в `orchestrator-modes.md`. Переводы — по общему правилу, не здесь. Опись файлов данных в
+ADR-0005 не правилась: ADR меняет не Ticket.
+
+Проверки (commit e8ba2c337):
+- красный test сначала: `node scripts/vitest-electron.mjs test/unit/assistant-closed-list.test.ts
+  test/contract/orchestrator-continue.test.ts test/contract/continuity.test.ts` — exit 1, 18 failed; в каждом из трёх
+  механизмов старт проходил на паузе;
+- затронутые модули: 28 contract-файлов — exit 0 (665 passed, 1 skipped); 29 unit-файлов — exit 0 (759 passed); десять
+  файлов с test-ами паузы ещё раз на этом commit-е — exit 0 (259 passed);
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0;
+- мутанты своего кода, 10: вторая проверка паузы в `continuity.ts`, первая проверка, `record.paused` в правиле часа, `untouched` при
+  снятии, проверка в `ready`, проверка в `pauseChanged`, `by !== 'user'` в `closed-list.ts`, удержанные записи в
+  `live-sessions.ts`, проверки в `run.ts` (старт и снятие) — все красные. Одиннадцатый, «файл нельзя посмотреть» в `pause.ts`,
+  сначала был зелёным: добавлен test, теперь красный.
+
+Не проверено: вид кнопки в приложении в обеих темах и e2e (локально не запускались), ручной пункт, `pnpm test` целиком
+(его гонит CI).
