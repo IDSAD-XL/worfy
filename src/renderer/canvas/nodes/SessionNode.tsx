@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from 'react'
 import type { AgentEvent } from '../../../shared/agent/events'
+import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../../shared/agent/side-question'
 import { chatCommandToast } from '../../../shared/autopilot/chat-command'
 import { TRANSCRIPT_WINDOW_BYTES } from '../../../shared/ipc/claude-home'
 import type { ProjectView } from '../../../shared/ipc/projects'
@@ -602,6 +603,8 @@ function LiveSessionNode({
     const text = draft.trim()
     const attached = chipsNow.current
     if (readOnly !== null || sendingNow.current !== null || (text === '' && attached.length === 0)) return
+    // A side question (worfy-polish ticket 181) is refused before anything is started for it; main refuses it too.
+    if (sideQuestionIn(text) !== null) return setProblem(SIDE_QUESTION_ELSEWHERE)
     // The message leaves the field at once, as in the Session view's field: what is typed, dropped
     // or removed while it is on its way (Resume can take a while) belongs to the next message.
     sendingNow.current = attached

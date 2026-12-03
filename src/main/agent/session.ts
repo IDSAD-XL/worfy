@@ -111,6 +111,7 @@ import type { SlashCommand } from '../../shared/agent/commands'
 import { sameContextUsage, type AgentEvent, type ContextUsage, type OpenRequestEvent, type QueueSnapshot, type SessionState } from '../../shared/agent/events'
 import { quietSince } from '../../shared/agent/quiet'
 import type { QuestionPick } from '../../shared/agent/questions'
+import { NO_SIDE_QUESTIONS, NOT_RUNNING, SIDE_QUESTION_EMPTY, type SideReply } from '../../shared/agent/side-question'
 import {
   DEFAULT_SETTINGS,
   isSelectableModel,
@@ -707,6 +708,19 @@ export class Session {
   commands(): Promise<SlashCommand[]> {
     const handle = this.run?.handle ?? this.lastHandle
     return handle === null ? Promise.resolve([]) : this.parts.commands.list(handle)
+  }
+
+  /**
+   * Asks the live process a side question (`/btw`, worfy-polish ticket 181), in a turn or between turns; nothing of
+   * it becomes an event, a message or the Session's state. `refused`: nothing was asked, and why.
+   */
+  askAside(question: string): { refused: string } | { reply: Promise<SideReply> } {
+    this.assertOpen()
+    if (question.trim() === '') return { refused: SIDE_QUESTION_EMPTY }
+    const handle = this.run?.handle ?? null
+    if (handle === null) return { refused: NOT_RUNNING }
+    const reply = handle.askAside?.(question.trim()) ?? null
+    return reply === null ? { refused: NO_SIDE_QUESTIONS } : { reply }
   }
 
   /**
