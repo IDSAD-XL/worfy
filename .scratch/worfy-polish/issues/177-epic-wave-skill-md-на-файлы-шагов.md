@@ -113,9 +113,72 @@ Windows (Git Bash); verdict Windows — CI job `check/windows`.
 
 - [ ] `epic-wave/SKILL.md` — индекс с заголовками разделов и строками `Read …`; он и каждый файл шага ≤ 40 000 байт;
       размеры до и после — в «Итог».
+  - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 (737 passed; red on the old SKILL.md: 2 failed) · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
 - [ ] `skill_text` нового `SKILL.md` байт в байт равен старому `SKILL.md` (`cmp` exit 0 в «Итог»).
+  - evidence: test-run pass · `skill_text` of the new SKILL.md against `git show origin/main:harness/skills/epic-wave/SKILL.md`: `cmp` exit 0 (181071 bytes both) · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
 - [ ] Все test-ы из «Test-ы» — exit 0; новая проверка размера красная до правки; ни одна проверка не удалена.
+  - evidence: test-run pass · `bash <test>` of the 15 shell tests of the ticket one at a time, exit 0 each; `node scripts/vitest-electron.mjs` of its 7 contract files and harness-evals-story exit 0 (1236 passed) · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
 - [ ] `coverage.json` знает каждый файл шага; `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, план в
       описании PR; описание PR называет worfy-harness-eval 05 полным run-ом; платного run-а без «да» владельца нет.
+  - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --dry-run` exit 0; `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
 - [ ] `harness-check` по `epic-wave` — без `CX-SHELL-READ`, exit code и вывод в «Итог».
+  - evidence: test-run pass · `skillevaluator harness-check harness/skills/epic-wave -v` (1.2.0) exit 0, no CX-SHELL-READ; the old SKILL.md gives it · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+`epic-wave/SKILL.md` — индекс: frontmatter, вступление, раздел 0, заголовки всех разделов и 13 строк `Read …`. Тела разделов 1–5
+и «How to resume a wave» — в 13 файлах `step-*.md` рядом, слово в слово.
+
+**Размеры, байты.** До: `SKILL.md` — 181 071 (в ticket-е 162 984 на `0bfb5e57d`, с тех пор skill вырос). После: `SKILL.md` — 14 724;
+`step-1-preflight.md` — 19 104; `step-2-dispatch.md` — 19 547; `step-3-verification-gate.md` — 15 748;
+`step-3-findings-and-rework.md` — 14 157; `step-4-local-merge-and-queue.md` — 7 262; `step-4-checks-before-merge.md` — 18 242;
+`step-4-land.md` — 15 601; `step-4-code-story.md` — 9 373; `step-4-land-run-and-set.md` — 13 803;
+`step-4-push-run-and-batch-ci.md` — 13 273; `step-4-order-deploy-and-documents.md` — 12 085; `step-5-report.md` — 8 840;
+`step-resume.md` — 7 952.
+
+**Без изменения поведения.** `skill_text harness/skills/epic-wave/SKILL.md new.md` — exit 0; `cmp` с `git show
+origin/main:harness/skills/epic-wave/SKILL.md` — exit 0, оба 181 071 байт (origin/main `dab484189`).
+
+**`harness-check`.** SkillEvaluator 1.2.0 (`uv pip install skillevaluator==1.2.0`, Python 3.12, venv в `node_modules/` worktree-а),
+`env -i PATH=/usr/bin:/bin skillevaluator harness-check harness/skills/epic-wave -v` — exit 0, «6 of 6 load», Claude Code 2.1.316 и
+Codex 0.166.0 — loads, `CX-SHELL-READ` нет (0 строк). Тот же запуск на старом `SKILL.md` — exit 0, `CX-SHELL-READ` есть.
+Новая заметка только у Hermes: `HM-LINKED-LAYOUT` (файлы вне `references/`) — раскладка та же, что у `ship-ticket`.
+
+Выбор там, где ticket молчит:
+- Раздел 0 остался в `SKILL.md`: он нужен в начале каждой Wave. Вступления разделов 3 и 4 тоже: они говорят, когда раздел идёт.
+- Раздел 3 — на два файла (gate; находки, verdict и rework), раздел 4 — на семь, разрез только перед заголовком жирным или целым
+  абзацем. Каждая строка `Read …` раздела 4 называет подразделы файла их заголовками, чтобы ссылка вида «section 4, "Merge with
+  land"» находила файл. «How to resume a wave» — `step-resume.md`: номера у раздела нет, имя — под маску `step-*.md`.
+- Строка `Plugin root:` в файлах шагов называет `/skills/epic-wave/`. `start-context.test.sh` (в списке ticket-а его нет) требовал в
+  ней `/skills/ship-ticket/` для любого skill-а; теперь — имя своего skill-а, проверка строже.
+- Новая проверка шире просьбы: заголовки стоят в самом `SKILL.md`, каждый файл папки назван ровно одной строкой `Read`, файл шага
+  начинается строкой заголовка и пустой строкой.
+- `plugin-neutral.test.sh`: текст «tickets 05, 06» стоял в двух местах одного файла, теперь в двух файлах — исключений два.
+- Проверки «этого текста нет» в shell test-ах читают собранный текст: на одном индексе они стали бы зелёными сами собой.
+  `skill-positional-tokens.test.sh` читает только `SKILL.md`, как и у `ship-ticket`: Claude Code подставляет аргументы только в него.
+- `coverage.json`: шаги 1, 2 и 5 — у `epic-wave-tickets` и `epic-wave-old-form` (grader-ы читают dispatch и ответ Wave);
+  `step-3-verification-gate.md` — у `reviewer-verdict`: этот case проверяет ответ verifier-а, которого файл запускает; сам run файла не читает,
+  но без этой связи правка раздела 3 перестала бы выбирать case. Остальные девять — в `uncovered` с причиной. Какие файлы run читает
+  на деле, проверит только платный run.
+- Ссылки, которые называют подраздел, блок или строку, названы файлом шага: `ship-ticket` (`SKILL.md`, `step-9`, `step-11`),
+  `gate-queue`, `overnight-fix-loop`, `TICKETS.md`, комментарий `wave-gate`, `prompt.md` и `02-dispatched.md` двух case-ов, английские
+  страницы `gate-and-github`, `projects`, `code-stories`, `evidence`. Ссылки на раздел целиком не тронуты: заголовок на месте.
+  Из-за этих правок план `--changed` шире трёх case-ов ticket-а. Не тронуты `lib/verdict.cjs` (называет skill, а не подраздел;
+  правка комментария добавила бы в план `pr-fix-*` и другие case-ы), комментарии `src/` и русские страницы (перевод может отставать).
+
+Проверки:
+- `epic-wave-ship-ticket.test.sh` на старом `SKILL.md` — exit 1, 2 failed (размер; нет строк `Read`); после — exit 0, 737 passed.
+- По одному, exit 0: `plugin-neutral` (38), `skill-blocks` (87), `skill-blocks-gate` (101), `wave-gate` (80), `wave-gate-heartbeat`
+  (25), `wave-gate-lock` (27), `wave-gate-merge` (60), `wave-gate-screen` (25), `wave-gate-lock-killed` (5), `wave-brief` (45),
+  `agents-text` (660), `decision-log` (152), `land` (131), `max-review` (80), `review-depth` (105), `silent-mode` (101),
+  `rules-hooks` (386), `start-context` (167), `skill-positional-tokens` (45), `gate-queue` (53), `verdict` (63), `tickets-root` (26),
+  `skills-allowed` (15).
+- `node scripts/vitest-electron.mjs`: семь файлов ticket-а и `harness-evals-story` — exit 0, 1236 passed, 9 skipped; десять файлов о
+  страницах, trail-е и skill-ах — exit 0, 341 passed. `pnpm typecheck`, `pnpm lint` — exit 0.
+- `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0; платного run-а не было.
+- 13 мутантов, 13 красные: `Read` на несуществующий файл; файл шага больше 40 000 байт; заголовок ушёл из `SKILL.md`; нет строки
+  заголовка файла; лишний файл без `Read`; `Read` в другой форме; предложение правила выпало из файла шага; `Plugin root:` чужого
+  skill-а; запрещённый текст в файле шага; изменён блок gate full; файла нет в `coverage.json`; нет строки брифа в `step-2`; номер
+  ticket-а в другом файле.
+- Не запускались: gate fast и `pnpm test` целиком (слово брифа) — пункт 6 за CI; Windows — CI job `check/windows`.
