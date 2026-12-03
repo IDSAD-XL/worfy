@@ -120,8 +120,10 @@ says what branches, commits and PR texts may not carry.
 ### How it works
 
 - **Only the start is loaded.** `ship-ticket` keeps steps 7–11 and the parts only some Tickets need in files next to it,
-  each read at its step, so an agent that never gets there never pays for it. Claude Code spells out the plugin root
-  only in `SKILL.md`, so those files name a placeholder that the agent reads as the plugin folder.
+  and `epic-wave` keeps the bodies of sections 1–5 and of "How to resume a wave" the same way. A `Read` line in
+  `SKILL.md` says when a file is read, which can be earlier than its own section, so an agent that never gets there
+  never pays for it. Claude Code spells out the plugin root only in `SKILL.md`, so those files name a placeholder that
+  the agent reads as the plugin folder.
 - **Questions do not stop an unattended run**, because under [Autopilot](autopilot.md) a Wave runs without a person.
 - **Merging belongs to the Orchestrator**, and an implementer stops at its finish.
 
@@ -134,7 +136,8 @@ says what branches, commits and PR texts may not carry.
   `harness/skills/LICENSE.mattpocock-skills` is the upstream licence. `test/contract/harness-third-party-skills.test.ts`
   pins the sha256 of every copied file, unedited or edited, and which of them are by hand only.
 - `harness/skills/ship-ticket/` also holds `step-*.md`, `silent-mode.md`, `review-of-another-pr.md` and
-  `pipeline-stages.md`, and the `implementer-*.md` files that the agent definition names.
+  `pipeline-stages.md`, and the `implementer-*.md` files that the agent definition names. `harness/skills/epic-wave/`
+  also holds its `step-*.md` files.
 - `src/shared/projects/action-templates.ts` holds the commands worfy's actions send: `/worfy:ship-ticket`,
   `/worfy:epic-wave` and `/worfy:gate-queue`.
 

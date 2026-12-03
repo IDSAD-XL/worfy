@@ -144,7 +144,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-1-preflight.md` at this step a
 
 ## 2. Dispatch
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-2-dispatch.md` at this step and follow it: the step is all there.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-2-dispatch.md` once the preflight answers `GO`, before any agent this skill starts (the scout of section 1 too; in a resumed wave an early reviewer, a verifier or a rework round), and follow it at this step: the step is all there, with "Model and effort" of every agent, the questions and stops for the owner, and the manual items that do not block a close.
 
 ## 3. Verification gate
 
@@ -154,33 +154,33 @@ ticket's branch, the checks of the PR below wait for step 8, and the review mark
 branch's head. A ticket of several repositories gets one verdict on the heads of all its branches
 (section 0, "A ticket of several repositories").
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-3-verification-gate.md` when an implementer reports, before the review mark and the verifier: the early review, the CI of the head, the review mark, the depth of the gate, what the verifier checks (a UI ticket's screenshots too) and where a verdict is recorded.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-3-verification-gate.md` before the dispatch, for "Gate depth" (the `depth` argument, `F review.depth.wave`, the price to say), and follow it when an implementer reports or a small ticket in `eco` is ready, before the review mark and the verifier: the early review, the CI of the head, the review mark, the depth of the gate, what the verifier checks (a UI ticket's screenshots too) and where a verdict is recorded (the rounds of a resumed wave are counted there).
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-3-findings-and-rework.md` when the verifier answers, before its verdict is recorded, and before any rework round (a red check's too): the four groups of findings, the recorded verdict and its two report lines, the rework round and its brief, the second gate round and the narrow round, with a human and without.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-3-findings-and-rework.md` when the verifier answers, before its verdict is recorded, and before any agent is sent back to a ticket (an `EARLY:` verdict, a red CI before the verifier, a red check, a small ticket handed over in section 2, a red report of the other machine in section 1, a rework round of a resumed wave): the four groups of findings, the recorded verdict and its two report lines, the rework round and its brief, the second gate round and the narrow round, with a human and without.
 
 ## 4. Merge by policy
 
 Items 1–3 — only with `pr-green-ci`; with `local-green` — the local merge below instead of them, then
 item 4.
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-local-merge-and-queue.md` at this step, before any merge: the max review of a risky ticket, the local merge (`local-green`), status and merge as two commands, merges in turn across machines, the CI wait block (section 3 uses it), the lock on the main branch, PRs with the cross-machine label, people in the Pipeline.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-local-merge-and-queue.md` before the first wait for CI (section 3 waits before the verifier), before any merge, and once a ticket is `VERIFIED` in a wave that merges nothing: the max review of a risky ticket, the local merge (`local-green`), status and merge as two commands, merges in turn across machines, the CI wait block, the lock on the main branch (a documents commit takes it too), PRs with the cross-machine label, people in the Pipeline.
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-checks-before-merge.md` before the first merge with a `check` Stage in the Pipeline, and before the first merge of a PR (`pr-green-ci`): "Checks before merge" (who sets the marks, another platform's check, a check a CI runner may answer, the block that names the `ready` PRs) and "Gate before merge" (`F workflow.merge_gate`).
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-checks-before-merge.md` once the first PR is `VERIFIED` (no `agent-review` in the Pipeline: once its CI is green), whoever merges it (`land`, the orchestrator, the other machine, or people with `awaiting-merge`), and, with a `check` Stage, before any answer of a Check is read: "Checks before merge" (who sets the marks, another platform's check, a check a CI runner may answer, the block that names the `ready` PRs) and "Gate before merge" (`F workflow.merge_gate`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-land.md` before the first merge of a PR with `F workflow.ci` `pr` and no `F workflow.merge_gate`: "Merge with land" (what `land` does, the docs queue, the state file and its block) and "The Evidence lines of the close".
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-land.md` before the first merge of a PR with `F workflow.ci` `pr` and no `F workflow.merge_gate`, and before that when a docs flush (sections 1 and 5) ends with another code than 0 or holds an entry: "Merge with land" (what `land` does, the docs queue, the state file and its block) and "The Evidence lines of the close".
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-code-story.md` once the state file of `land` is written, before its first run: "The review step of the Code story" and "The epic story".
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-code-story.md` once the state file of `land` is written, before its first run, in Silent mode too (there the orchestrator appends the step after the run, before `ticket done`): "The review step of the Code story" and "The epic story".
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-land-run-and-set.md` to run `land` (the Evidence lines of Silent mode, the command, its output and exit codes), and with `merge_gate` `"each"` or `"wave"` or any gate full of one PR (section 1 runs one too): the set of the wave's PRs, a locked screen, the gate full block of one PR, the state file of the set, `wave-gate check` and `wave-gate merge`.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-land-run-and-set.md` before each first run of `land` in a session (a resumed wave's run on an old state file too), in Silent mode before `ticket done`, whoever merged (its Evidence lines), and with `merge_gate` `"each"` or `"wave"` or any gate full of one PR (section 1 runs one with `request`, before the dispatch): `land`'s command, output and exit codes, the set of the wave's PRs, a locked screen, the gate full block of one PR, the state file of the set, `wave-gate check` and `wave-gate merge`.
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-push-run-and-batch-ci.md` before the first merge of a PR with code: "A red push run on the main branch" (`F workflow.ci` `pr`), which holds the merges; with `batch`, "Batch CI on the main branch" after the wave's last code merge and "A run that goes with the batch CI run".
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-push-run-and-batch-ci.md` before the first merge of a PR with code, and as soon as a push run on the main branch is red, after the last merge too: "A red push run on the main branch" (`F workflow.ci` `pr`), which holds the merges; with `batch`, "Batch CI on the main branch" after the wave's last code merge and "A run that goes with the batch CI run".
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-order-deploy-and-documents.md` before the first merge and follow it to the end of the step: items 1–4 (the order of merges, serial merges, the production check, the documents PR or commit with the ticket statuses and the state file), "Deploy before close", a conflict with the base and the cleanup after the merge.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-4-order-deploy-and-documents.md` before the first rework round or wait for CI (a conflict with the base, `mergeStateStatus`), before the first merge, and in a wave that merges nothing (`awaiting-merge`, every ticket rejected or stopped) before section 5, and follow it to the end of the step: items 1–4 (the order of merges, serial merges, the production check, the documents PR or commit with the ticket statuses and the state file), "Deploy before close", a conflict with the base and the cleanup after the merge.
 
 ## 5. Report
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-5-report.md` at this step and follow it: the step is all there.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-5-report.md` at this step, and before the wave stops for any other reason (the owner stops it, an error it cannot get past, an Update of worfy), and follow it: the step is all there, with the end marker of the log (`wave-finished`, `stopped: …`), the saved brief and the status block.
 
 ## How to resume a wave
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-resume.md` when a new session starts for a wave or a wave is resumed after a session break, and follow it: the procedure is all there.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/epic-wave/step-resume.md` first of all, before any other step file, when a new session starts for a wave or a wave is resumed after a session break, and follow it: the procedure is all there.
