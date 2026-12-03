@@ -1,7 +1,8 @@
 # 177 — `epic-wave/SKILL.md` (163 KB) — на файлы шагов, как `ship-ticket`, без изменения поведения
 
 Type: task
-Status: claimed 2026-12-03T06:01Z
+Status: done 2026-12-03T07:17Z
+PR: #2564
 Branch: worfy-polish/177
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 по worfy-harness-eval 06 (одноразовая статика SkillEvaluator по 35 skill-ам Harness,
@@ -115,20 +116,26 @@ Windows (Git Bash); verdict Windows — CI job `check/windows`.
       размеры до и после — в «Итог».
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 (737 passed; red on the old SKILL.md: 2 failed) · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 (751 passed; the timing pins red before the rewording: 12 failed) · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
+  - evidence: review pass · PR #2564 · - - · a0e23ca1bf7dc5ba46762b0c8c6ca8820a3607ea
 - [ ] `skill_text` нового `SKILL.md` байт в байт равен старому `SKILL.md` (`cmp` exit 0 в «Итог»).
   - evidence: test-run pass · `skill_text` of the new SKILL.md against `git show origin/main:harness/skills/epic-wave/SKILL.md`: `cmp` exit 0 (181071 bytes both) · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
   - evidence: test-run pass · `skill_text` of the new SKILL.md against `git show origin/main:harness/skills/epic-wave/SKILL.md`: `cmp` exit 0 (181071 bytes both) · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
+  - evidence: review pass · PR #2564 · - - · a0e23ca1bf7dc5ba46762b0c8c6ca8820a3607ea
 - [ ] Все test-ы из «Test-ы» — exit 0; новая проверка размера красная до правки; ни одна проверка не удалена.
   - evidence: test-run pass · `bash <test>` of the 15 shell tests of the ticket one at a time, exit 0 each; `node scripts/vitest-electron.mjs` of its 7 contract files and harness-evals-story exit 0 (1236 passed) · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
   - evidence: test-run pass · review round 1: `bash <test>` of epic-wave-ship-ticket, plugin-neutral, agents-text, review-depth, start-context, skill-blocks exit 0; `node scripts/vitest-electron.mjs` of harness-evals, harness-evals-run, harness-plugin exit 0 (768 passed) · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
+  - evidence: review pass · PR #2564 · - - · a0e23ca1bf7dc5ba46762b0c8c6ca8820a3607ea
 - [ ] `coverage.json` знает каждый файл шага; `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, план в
       описании PR; описание PR называет worfy-harness-eval 05 полным run-ом; платного run-а без «да» владельца нет.
   - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --dry-run` exit 0; `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
   - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --dry-run` exit 0; `node scripts/vitest-electron.mjs test/contract/harness-evals-run.test.ts` exit 0 · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
+  - evidence: review pass · PR #2564 · - - · a0e23ca1bf7dc5ba46762b0c8c6ca8820a3607ea
 - [ ] `harness-check` по `epic-wave` — без `CX-SHELL-READ`, exit code и вывод в «Итог».
   - evidence: test-run pass · `skillevaluator harness-check harness/skills/epic-wave -v` (1.2.0) exit 0, no CX-SHELL-READ; the old SKILL.md gives it · mac - · 2a7ba98a5d3fc4fe81c3dbfd33930fdf458be3cc
   - evidence: test-run pass · `skillevaluator harness-check harness/skills/epic-wave -v` (1.2.0) exit 0, no CX-SHELL-READ · mac - · 48710b8ccb91eebc4bed6e8b63b790155b6bc96f
+  - evidence: review pass · PR #2564 · - - · a0e23ca1bf7dc5ba46762b0c8c6ca8820a3607ea
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47052351408/job/144078737025 · ci - · a0e23ca1bf7dc5ba46762b0c8c6ca8820a3607ea
 
 ## Итог
 
