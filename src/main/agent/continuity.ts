@@ -612,7 +612,7 @@ export class Continuity {
         // One a start before this one held was within the hour then, as a record is: the pause is not its age.
         const outcome = await this.oneWave(wave, each, startedAt, heldBefore.some((before) => before.projectId === projectId && before.at === each.at))
         if (outcome.outcome === 'continued') wave.release?.(projectId)
-        else if (outcome.reason !== PAUSED_REASON) wave.settle?.(projectId)
+        else if (outcome.reason !== PAUSED_REASON && outcome.reason !== RUN_UNKNOWN_REASON) wave.settle?.(projectId)
         outcomes.push(outcome)
       } catch (error) {
         this.log(`worfy: the Orchestrator of ${projectId} was not continued after the restart at a Wave boundary: ${messageOf(error)}`)
@@ -631,12 +631,15 @@ export class Continuity {
     let reason: string | null = null
     if (startedAt - restart.at >= CONTINUE_WITHIN_MS && !heldBefore) reason = 'worfy restarted more than an hour before it started again'
     else if (continued.length >= CONTINUE_CAP) reason = `worfy continued it ${CONTINUE_CAP} times within the hour already`
-    const brief = reason === null && !this.paused(projectId) ? await wave.brief(projectId, epic) : null
+    // One the pause held, and a Run with a claim on its Orchestrator by now; one not known yet is waited for.
+    const claim = heldBefore ? this.claim(projectId) : 'none'
+    if (reason === null && claim === 'owns') reason = 'an Autopilot run owns the Orchestrator'
+    const brief = reason === null && claim !== 'unknown' && !this.paused(projectId) ? await wave.brief(projectId, epic) : null
     // Read right before it starts: the brief takes a moment, and the pause may have been pressed meanwhile.
-    if (reason === null && this.paused(projectId)) {
+    if (reason === null && (claim === 'unknown' || this.paused(projectId))) {
       this.held.push({ projectId, nodeId: '', kind: 'orchestrator', sessionId: null, queue: null, again: () => this.oneWave(wave, restart, startedAt, heldBefore) })
       wave.hold?.(restart)
-      reason = PAUSED_REASON
+      reason = this.paused(projectId) ? PAUSED_REASON : RUN_UNKNOWN_REASON
     }
     if (reason !== null) {
       this.log(`worfy: the Orchestrator of ${projectId} was not continued with ${epic} after the restart at a Wave boundary: ${reason}`)

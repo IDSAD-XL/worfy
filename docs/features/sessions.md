@@ -61,7 +61,8 @@ In a Project that is [paused](projects.md#the-pause-of-a-project) no Session goe
 waited for nor killed, and a Session Node shows the chip with the reason `the Project is paused`. Continue works: it is the
 user's own click. When the pause is lifted, each Session that waited is judged once more by the rules above, except that
 the hour is counted up to the start, not up to the lift. A Session the user has worked in meanwhile gets no message; an Orchestrator
-among them gets the queue it had before the restart back, held — after the Autopilot run, when one owns it. What waits
+among them gets the queue it had before the restart back, held — only once no Autopilot run goes on, waits or was cut off
+by the restart there. The queue of an Orchestrator that could not go on at the lift comes back the same way. What waits
 stays in `live-sessions.json`, so it also waits through a second restart during the pause. The Orchestrator's next Wave
 after an Update at a Wave boundary waits for the lift the same way, kept in the Update state. A start that was already under way when the pause was pressed goes on.
 

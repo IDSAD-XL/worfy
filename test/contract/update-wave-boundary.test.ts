@@ -246,10 +246,11 @@ function startAfter(dir: string, stateFile: string, startedAt: number, live: str
   const session = orchestratorSession()
   const briefs: string[] = []
   /** The pause of the Project (worfy-polish ticket 183): on now; pressed while the wave-brief is read; the Orchestrator worked in since. */
-  const pause = { on: false, duringBrief: false, worked: false }
+  const pause = { on: false, duringBrief: false, worked: false, claim: 'none' as 'none' | 'owns' | 'unknown' }
   const deps: ContinuityDeps = {
     paused: () => pause.on,
     untouched: () => !pause.worked,
+    run: () => pause.claim,
     projects: () => [{ id: PROJECT, root: join(scratch, 'repo'), dataDir: join(scratch, 'data', PROJECT) }],
     readFile: () => Promise.resolve(live),
     liveFile: (project) => join(project.dataDir, 'live-sessions.json'),
@@ -418,6 +419,39 @@ describe('the continuation after the restart at a Wave boundary', () => {
     const later = startAfter(dir, stateFile, now + 13 * MINUTE)
     expect((await later.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['skipped'])
     expect(later.session.sent).toEqual([])
+  })
+
+  it('an Autopilot Run with a claim on the Orchestrator at the lift, or at a start after it: no Wave is sent into it; one not known yet is waited for', async () => {
+    const dir = join(scratch, 'update')
+    const stateFile = join(dir, 'state.json')
+    const now = Date.now()
+    waveRecord(dir, now - MINUTE)
+    const start = startAfter(dir, stateFile, now)
+    start.pause.on = true
+    await start.continuity.run()
+    const held = heldWaves(stateFile)[0]!
+
+    // The next start, the pause lifted.
+    const next = startAfter(dir, stateFile, now + 5 * MINUTE)
+    next.pause.claim = 'unknown'
+    expect((await next.continuity.run()).map((outcome) => outcome.reason)).toEqual(['whether an Autopilot run owns the Orchestrator is not known yet'])
+    expect(await next.continuity.resume(PROJECT)).toEqual([])
+    expect(heldWaves(stateFile)).toEqual([held])
+    next.pause.claim = 'none'
+    expect((await next.continuity.resume(PROJECT)).map((outcome) => outcome.outcome)).toEqual(['continued'])
+    expect(next.session.sent).toHaveLength(1)
+
+    changeUpdateState((state) => ({ ...state, waveContinued: [], waveHeld: [held] }), stateFile)
+    const taken = startAfter(dir, stateFile, now + 6 * MINUTE)
+    taken.pause.claim = 'owns'
+    expect((await taken.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['interrupted'])
+    expect(heldWaves(stateFile)).toEqual([{ ...held, settled: true }])
+
+    changeUpdateState((state) => ({ ...state, waveHeld: [] }), stateFile)
+    start.pause.on = false
+    start.pause.claim = 'owns'
+    expect((await start.continuity.resume(PROJECT)).map((outcome) => outcome.outcome)).toEqual(['skipped'])
+    expect([...start.session.sent, ...taken.session.sent]).toEqual([])
   })
 
   it('Waves held that cannot be read leave those of this restart to go', async () => {
