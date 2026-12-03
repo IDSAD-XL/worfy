@@ -148,6 +148,7 @@ has not exited by then.
 |---|---|
 | The IPC contract of the `terminal` domain | `src/shared/ipc/terminal.ts` |
 | Handlers, and what ends a shell (Layout, Projects, quit) | `src/main/ipc/terminal.ts` |
+| Snippet terminals: run, stop, close, the limit of five | `src/main/terminal/snippets.ts`, `src/renderer/session/SnippetTerminal.tsx` |
 | The registry of shells: start, subscribers, size, close | `src/main/terminal/pty.ts` |
 | The environment, shared with Sessions | `src/main/agent/env.ts` |
 | node-pty on Windows, and the helper that ends processes | `src/main/terminal/windows-pty.ts` |
@@ -171,6 +172,16 @@ a zsh with the integration, then posts it to the headless screen. Typing and pas
 click on `terminal.takeSize`. An answer of xterm.js to a program goes on `terminal.input` marked `reply`, which does not
 take the size.
 
+**Snippet terminals.** Run on a command block of a chat ([Sessions](sessions.md)) starts the same shell in the same registry,
+but the shell runs the text of the block and exits. The text goes in the environment variable `WORFY_RUN_COMMAND`, so
+nothing quotes it on its way: a POSIX shell evaluates it as a login shell (zsh also as an interactive one, for `.zshrc`),
+PowerShell with `Invoke-Expression`. Ctrl+C ends the whole run, not only its current line. There is no shell integration
+and no Terminal AI in it. Main takes the Session, the block and the text from the window and finds the folder by itself;
+a Session it does not know is refused. The `terminal.snippet.*` channels serve windows of this Machine only: they are
+`local`, so a Linked machine cannot call them, and a Card and an agent have no way to them. Main is the one subscriber of
+each shell, so the terminal outlives every view; the kept output has the limit of a Terminal. A removed Project ends its
+Snippet terminals, and quitting worfy ends all.
+
 The "Sign in with gh" dialog of the account step uses the same registry class with `gh` itself as the process, without a
 shell and without the integration. That registry is in `src/main/github/accounts.ts`, the dialog in
 `src/renderer/projects/GithubAccount.tsx`, and its handlers and the registry's instance in `src/main/ipc/projects.ts`.
@@ -183,6 +194,8 @@ shell and without the integration. That registry is in `src/main/github/accounts
 - `test/contract/terminal-cursor.test.ts`, `test/unit/terminal-replies.test.tsx`: answers to programs, colour queries, floods.
 - `test/unit/terminal-osc.test.ts`, `test/unit/terminal-replay.test.ts`: the parser and the replay.
 - `test/contract/link-access.test.ts`, `test/e2e/linked-read-only.spec.ts`: access of a Linked machine.
+- `test/unit/snippet-command.test.ts`, `test/unit/terminal-run.test.ts`, `test/contract/terminal-snippet.test.ts`,
+  `test/unit/snippet-terminal.test.tsx`: Snippet terminals.
 - Windows: `test/contract/terminal-windows.test.ts`, `test/contract/terminal-git-bash-close.test.ts`,
   `test/unit/terminal-shell.test.ts`, `test/unit/terminal-console.test.ts`, `test/unit/console-request.test.ts`,
   `test/unit/terminal-git-bash-close.test.ts`.

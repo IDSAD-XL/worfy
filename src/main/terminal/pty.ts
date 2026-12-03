@@ -52,6 +52,12 @@
 // Terminal (shellState) and its changes go to onShellEvent's listeners. Another shell, or zsh in a
 // registry without `integration`, runs as before.
 //
+// open() may carry `run` instead (worfy-polish ticket 208: Run at a code block of a chat): the shell is given that text
+// as the command to run (runArgs) and exits with its exit code. Nothing is typed, so it is one command whatever it holds
+// — several lines, a here-document, quotes — and a program in it reads its answers from the screen alone. Such a shell
+// has no integration and no Terminal AI. stop() ends a shell and keeps its output and exit, as if it had exited itself;
+// open() with `attach` never starts a shell.
+//
 // With `assist` as well, each such zsh is also given the socket of Terminal AI and a token of its
 // own (worfy-terminal-ai ticket 03); the token is given back when the shell has exited. A shell
 // that is not zsh gets neither.
@@ -190,6 +196,30 @@ export function terminalShell(env: Readonly<Env>, setting?: TerminalShellSetting
   return { file, args: ['-NoLogo'], name: win32.basename(file), note }
 }
 
+/** The environment variable the shell of a run reads its command from. */
+export const RUN_COMMAND_VAR = 'WORFY_RUN_COMMAND'
+
+/**
+ * What the shell runs. The command is read from the variable, so no shell and no console quotes it on its way; `eval` is
+ * not the last word, so the shell stays the parent of the last program too and a close ends it (a `sudo` run in the
+ * shell's place would take no signal of worfy's). Ctrl+C ends the whole run, also when the program it interrupts ends
+ * well: the lines after it never run. `exit` gives the code of the last command.
+ */
+const RUN_POSIX = `trap 'exit 130' INT; eval "$${RUN_COMMAND_VAR}"; exit`
+/** The same for PowerShell, where Ctrl+C ends the script by itself: the code is the last program's, or 1 when the last command failed. */
+const RUN_POWERSHELL = `Invoke-Expression $env:${RUN_COMMAND_VAR}; $ok = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $ok) { exit 1 }`
+
+/**
+ * How the shell of a Terminal runs `command` and exits with its exit code: a login shell, as the Terminal's is. zsh reads
+ * .zshrc only when it is interactive; without job control (`+m`) there, so that Ctrl+C reaches it with the program. A
+ * first line that begins with `-`, an option of `eval`, gets a line break before it.
+ */
+export function runArgs(choice: Pick<ShellChoice, 'file' | 'gitBash'>, command: string, platform: NodeJS.Platform = process.platform): { args: string[]; env: Env } {
+  const env = { [RUN_COMMAND_VAR]: command.startsWith('-') ? `\n${command}` : command }
+  if (platform !== 'win32') return { args: [...(isZsh(choice.file) ? ['-l', '-i', '+m'] : ['-l']), '-c', RUN_POSIX], env }
+  return { args: choice.gitBash === true ? ['--login', '-c', RUN_POSIX] : ['-NoLogo', '-Command', RUN_POWERSHELL], env }
+}
+
 /** One shell of the choice in the settings of a Project (the channel terminal.shells). */
 export interface ShellOption {
   id: TerminalShellSetting
@@ -255,6 +285,10 @@ export interface OpenRequest {
   restart?: boolean | undefined
   /** Typed into the shell with Enter once it has started; only when this call starts the shell. */
   command?: string | undefined
+  /** The shell this call starts runs this text and exits (runArgs), instead of waiting for what the user types. */
+  run?: string | undefined
+  /** Only attach: throws when there is neither a running shell nor a kept exit. */
+  attach?: true | undefined
   /**
    * Which shell to start on Windows (the Project's settings). Asked only there, and only when this
    * call starts the shell; when it throws, PowerShell starts.
@@ -301,6 +335,8 @@ interface Terminal {
   colours: ColourAnswers
   exited: Promise<void>
   closing: boolean
+  /** Ended by stop(): its output and exit are kept all the same. */
+  kept: boolean
   /** A moment by which the shell was running (StartedShell). */
   startedBy: number
   /** Git Bash on Windows: kill.exe for its SIGHUP before a close (ShellChoice.hangup). */
@@ -467,6 +503,11 @@ export class TerminalRegistry {
     if (ended !== undefined && request.restart !== true) {
       return { pid: ended.pid, shell: ended.shell, replay: ended.buffer.text(), end: ended.buffer.end, sizes: ended.buffer.sizes(), started: false, exited: ended.exit }
     }
+    if (request.attach === true) {
+      audience.subscribers.delete(client)
+      if (audience.subscribers.size === 0) this.audiences.delete(key)
+      throw new Error(`terminal ${key} is not running`)
+    }
     this.ended.delete(key)
 
     audience.owner = client
@@ -562,12 +603,14 @@ export class TerminalRegistry {
     const choice = terminalShell(env, setting, { platform: this.platform, exists: this.options.exists })
     if (choice.note !== null) console.warn(`[terminal] ${key}: ${choice.note}`)
     if (choice.gitBash === true) env = gitBashEnv(env)
+    const run = request.run === undefined ? null : runArgs(choice, request.run, this.platform)
+    if (run !== null) env = { ...env, ...run.env }
     const { file } = choice
     let tracker: ShellTracker | null = null
     // The shell's token for the socket of Terminal AI; given back when the shell is gone.
     let admission: AssistAdmission | null = null
     const { integration, assist } = this.options
-    if (integration !== undefined && isZsh(file)) {
+    if (integration !== undefined && run === null && isZsh(file)) {
       try {
         const nonce = newNonce()
         const dir = await integration.prepare()
@@ -582,7 +625,7 @@ export class TerminalRegistry {
     const { cols, rows } = clampSize(request.cols, request.rows)
     let pty: PtyProcess
     try {
-      pty = this.spawnPty(file, choice.args, { name: 'xterm-256color', cols, rows, cwd: request.cwd, env })
+      pty = this.spawnPty(file, run?.args ?? choice.args, { name: 'xterm-256color', cols, rows, cwd: request.cwd, env })
     } catch (error) {
       if (admission !== null) assist?.revoke(admission.token)
       throw error
@@ -627,6 +670,7 @@ export class TerminalRegistry {
       colours: new ColourAnswers(),
       exited: new Promise((resolve) => (exitedResolve = resolve)),
       closing: false,
+      kept: false,
       startedBy,
       hangup: choice.hangup,
       finish: (exit) => {
@@ -638,8 +682,8 @@ export class TerminalRegistry {
         if (admission !== null) assist?.revoke(admission.token)
         if (this.terminals.get(key) === terminal) {
           this.terminals.delete(key)
-          // Ended by close: nothing to keep. Exited on its own: kept for the next open.
-          if (!terminal.closing) this.ended.set(key, { pid: terminal.pty.pid, shell: terminal.shell, buffer: terminal.buffer, exit })
+          // Ended by close: nothing to keep. Exited on its own, or by stop(): kept for the next open.
+          if (!terminal.closing || terminal.kept) this.ended.set(key, { pid: terminal.pty.pid, shell: terminal.shell, buffer: terminal.buffer, exit })
         }
         exitedResolve()
         this.broadcast(key, 'reporting the exit', (each) => each.exit(exit.exitCode, exit.signal))
@@ -900,9 +944,24 @@ export class TerminalRegistry {
     await Promise.all(closing)
   }
 
+  /** Ends the shell of `key` as close() does, but keeps its output and exit. Not running is not an error. */
+  async stop(key: string): Promise<void> {
+    const terminal = this.terminals.get(key)
+    if (terminal === undefined || terminal.closing) return
+    terminal.kept = true
+    await this.end(key)
+  }
+
   /** Ends the shell of `key`, or forgets its exit; resolves once it has exited. Not running is not an error. */
   async close(key: string): Promise<void> {
     this.ended.delete(key)
+    // A stop under way: from here on it keeps nothing.
+    const running = this.terminals.get(key)
+    if (running !== undefined) running.kept = false
+    await this.end(key)
+  }
+
+  private async end(key: string): Promise<void> {
     // A shell of Windows still waiting for its pid is taken apart now, and one whose start has not
     // reached that wait yet is taken apart when it does; its open fails (pidKnown).
     const closeStarting = this.awaitingPid.get(key)

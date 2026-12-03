@@ -1,6 +1,9 @@
-import { useEffect, type MouseEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, type MouseEvent, type ReactNode } from 'react'
+import { snippetCommand } from '../../shared/terminal/snippet'
+import { currentPlatform } from '../platform'
 import { copyAction, ICON } from './copy-action'
 import { textOf } from './github'
+import { SnippetMessageContext, SnippetRunContext, type Snippet } from './snippet-run'
 
 // A code block of the one markdown renderer (Markdown.tsx) with its Copy button (worfy-polish ticket 207): in every chat,
 // and in the documents that go through the same renderer. The buttons stand beside the <pre>, over its top right corner,
@@ -9,6 +12,9 @@ import { textOf } from './github'
 //
 // Nothing of it is text of the page: find (session/transcript-find.ts) and the comments on quotes (session/QuoteComments.tsx)
 // count the characters of the message. «Copied» is said from the body, in one live region for all blocks.
+//
+// In a Session's chat a block that is a command also has Run, and under it the terminal Run opened (worfy-polish ticket
+// 208): the chat gives both (snippet-run.ts).
 
 const region: { current: HTMLElement | null } = { current: null }
 
@@ -53,15 +59,52 @@ const COPY_CODE = (
   </button>
 )
 
+/** The syntax node of a block: what react-markdown gives, its place in the message among it. */
+type BlockNode = NonNullable<Parameters<typeof textOf>[0]> & { position?: { start: { offset?: number | undefined } } | undefined }
+
+/** The word after the fence, from the class of the block's `code`; null without one. */
+function languageOf(node: BlockNode | undefined): string | null {
+  const code = node?.children?.[0] as { properties?: { className?: unknown } } | undefined
+  const classes = code?.properties?.className
+  const named = Array.isArray(classes) ? classes.find((each) => typeof each === 'string' && each.startsWith('language-')) : undefined
+  return typeof named === 'string' ? named.slice('language-'.length) : null
+}
+
+/** What Run of this block runs; null for a block without one. */
+function useSnippet(node: BlockNode | undefined, text: string, off: boolean): Snippet | null {
+  const message = useContext(SnippetMessageContext)
+  const language = languageOf(node)
+  const offset = node?.position?.start.offset
+  return useMemo(() => {
+    if (off || message === null || offset === undefined) return null
+    const command = snippetCommand(language, text, currentPlatform() === 'windows')
+    return command === null ? null : { id: `${message}@${offset}`, command }
+  }, [off, message, offset, language, text])
+}
+
 /** The `pre` of a markdown code block; an empty one has nothing to copy. */
-export function CodeBlock({ node, children }: { node?: Parameters<typeof textOf>[0]; children?: ReactNode }) {
+export function CodeBlock({ node, children }: { node?: BlockNode; children?: ReactNode }) {
   useEffect(() => {
     connectRegion()
   }, [])
-  return (
-    <div className="w-md__code">
+  const text = textOf(node)
+  const run = useContext(SnippetRunContext)
+  const snippet = useSnippet(node, text, run === null)
+  const block = (
+    <div className={snippet === null ? 'w-md__code' : 'w-md__code w-md__code--run'}>
       <pre>{children}</pre>
-      {textOf(node) === '' ? null : <div className="w-md__code-actions">{COPY_CODE}</div>}
+      {text === '' ? null : (
+        <div className="w-md__code-actions">
+          {run === null || snippet === null ? null : run.button(snippet)}
+          {COPY_CODE}
+        </div>
+      )}
     </div>
+  )
+  return (
+    <>
+      {block}
+      {run === null || snippet === null ? null : run.terminal(snippet)}
+    </>
   )
 }

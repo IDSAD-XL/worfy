@@ -223,6 +223,23 @@ shows as the icons under a message do, with the same check and "Copied", and mov
 It copies the text as written — blank lines, indentation, Windows line breaks — without the last line break. An empty
 block, a `suggestion` block of a pull request's comment and the code of a Code story have none.
 
+**Run on a command block.** Beside Copy, a code block that is a command has Run ("Run in a terminal"): a block marked
+`bash`, `sh`, `zsh`, `shell`, `console` or `shellsession`, on Windows also `powershell`, `pwsh` or `cmd`, and a block of
+at most five lines with no mark that begins with a known command (`git`, `pnpm`, `sudo` and others). A click starts it at
+once in a Snippet terminal under the block. It is in the chats of a Session, the Orchestrator and a Product Session of
+this Machine and in the panel of a Session started outside worfy, once the message is complete; not in a Subagent's
+transcript, an answer to `/btw`, a question card, a document, a comment of a pull request or a window on a Linked machine.
+
+What runs is the text as shown, whole, in the folder of the Session (its worktree, or the root of the Project). Of a
+`console` or `shellsession` block it is the lines after `$ `, without it; such a block whose command goes on in the next
+line has no Run. A block with a control, bidi or invisible character, or over 8000 characters, has none either.
+
+The line over the terminal has the command, `running` or the exit code, Stop (Ctrl+C; pressed again, it ends the shell) or
+Run again, Collapse and Close. Collapse hides the output and stops nothing. The terminal takes keys, a `sudo` password for
+example, and its output reaches neither the transcript nor the model. It stays until Close or the end of worfy, also when
+the chat is left and opened again. A Session has at most five, the ended ones included; the sixth is refused until one is
+closed ([Terminal](terminal.md)).
+
 **Fork from here.** The icon is under a message of the person or of the agent in the transcript of a Claude Code Session
 of worfy. It makes a new Session Node, in the same folder, whose Session remembers the conversation up to that message,
 the message included, and shows it. The source Session keeps its Node, transcript, draft and queue, and may be running,
@@ -542,6 +559,7 @@ for a process also asks the system.
 | Move to background: the calls that can be moved, the buttons, the call to the agent | `src/renderer/session/move-to-background.ts`, `src/renderer/session/MoveToBackground.tsx`, `src/main/agent/session.ts` (`moveToBackground`), `src/main/vendors/claude/session.ts` |
 | Icons under a message: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
 | Copy on a code block; the icons, the check and "Copied" | `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/markdown/copy-action.ts`, `src/renderer/markdown/markdown.css` (`.w-md__code`, `.w-icon-action`) |
+| Run on a command block, the Snippet terminal under it | `src/shared/terminal/snippet.ts` (which block, what runs), `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/session/SnippetTerminal.tsx`, `src/renderer/session/snippet-terminals.ts`, `src/main/terminal/snippets.ts` |
 | Live Session Nodes, Orchestrator | `src/main/agent/node-sessions.ts`, `src/main/agent/orchestrator.ts` |
 | Continuation after a restart: the record, the rules, the message, the chip | `src/main/agent/live-sessions.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Mind map tools and the save signal of a Product Session | `src/shared/product/tools.ts`, `src/main/mcp/mind-map-server.ts`, `src/main/product/save-signal.ts` |
