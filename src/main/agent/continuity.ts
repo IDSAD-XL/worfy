@@ -31,9 +31,10 @@
 // 7. A paused Project (src/main/projects/pause.ts, worfy-polish ticket 183): what would go on is held instead, at the
 //    moment it would start — the previous process of the Session is neither waited for nor stopped. The lift decides on
 //    it once more (resume): the same rules, but its age stays the one at the start, so the pause makes nothing too old.
-//    What a person has worked in meanwhile is left alone. A start under way when the pause is pressed (the Session is
-//    being opened) goes to its end, as a running turn does. The record stays in live-sessions.json (LiveSessions.hold),
-//    so a second restart during the pause holds it again.
+//    What a person has worked in meanwhile gets no message; the queue an Orchestrator had before the restart goes back
+//    to it, held — once no Autopilot Run owns it. A start under way when the pause is pressed (the Session is being
+//    opened) goes to its end, as a running turn does. The record stays in live-sessions.json (LiveSessions.hold), and a
+//    held Wave in the Update state (WaveContinuation.hold), so a second restart during the pause holds both again.
 //
 // A Session Node that is not continued gets the chip «Interrupted by restart» and Continue (NodeSessions.interrupted):
 // Continue is Resume, then the same message and queue. An Orchestrator that is not continued is only logged: the
@@ -185,6 +186,25 @@ export function parentState(platform: NodeJS.Platform, listing: string, pid: num
 }
 
 /**
+ * Whether process `pid` of a listing is this worfy itself (`self`) or one it started, directly or through others: the
+ * process of a Session it holds now, not one left from before the restart.
+ */
+export function ownProcess(platform: NodeJS.Platform, listing: string, pid: number, self: number): boolean {
+  const processes = listed(platform, listing)
+  const seen = new Set<number>()
+  for (let at: number | null = pid; at !== null && at > 1 && !seen.has(at); ) {
+    if (at === self) return true
+    seen.add(at)
+    const here = processes.find((each) => each.pid === at)
+    const parent = processes.find((each) => each.pid === here?.ppid)
+    // Windows gives a pid out again: one started after its "child" is no parent of it (parentState).
+    const reused = platform === 'win32' && parent !== undefined && here !== undefined && parent.created !== null && here.created !== null && parent.created > here.created
+    at = reused ? null : (here?.ppid ?? null)
+  }
+  return false
+}
+
+/**
  * `update` when an Update's restart record (`update/restart.json`, its `at`) was written before the start and not
  * long before the Session's last event: the quit's grace lets a turn run on after the press of Restart now. Null
  * otherwise: a quit, a crash and a shutdown are not told apart.
@@ -312,6 +332,8 @@ export interface ContinuityDeps {
   /** A record waits for the lift of its Project's pause (LiveSessions.hold), or no longer does (LiveSessions.release). */
   hold?(projectId: string, record: LiveSession): void
   release?(projectId: string, nodeId: string): void
+  /** Whether an Autopilot Run owns the Project's Orchestrator now: a queue the pause held waits until it does not. */
+  runOwns?(projectId: string): boolean
 }
 
 /** Why a Session of a paused Project was not continued: the chip's reason. */
@@ -326,7 +348,16 @@ interface Held {
   sessionId: string | null
   /** Decides once more, as at the start: every rule, then the continuation, or held again. */
   again(): Promise<ContinuityOutcome>
+  /** What an Orchestrator a person worked in meanwhile gets: its queue of before the restart, held; null without one. */
+  queueBack: RestartDelivery | null
+  /** Found worked in at a lift, while the queue could not go back yet: from then on only the queue waits. */
+  queueOnly?: true
+  /** Its continuation failed: the chip of the Session Node says why from now on. */
+  failed?(reason: string): void
 }
+
+/** Why the queue of before the restart waits on after the lift of the pause. */
+export const RUN_OWNS_REASON = 'an Autopilot run owns the Orchestrator; its queue of before the restart waits'
 
 /**
  * What the continuation after a restart at a Wave boundary needs (worfy-dev-speed ticket 07; the app's parts are
@@ -341,6 +372,20 @@ export interface WaveContinuation {
   note(projectId: string, at: number): void
   /** What `wave-brief <epic>` prints in the Project's root; null when it could not be read. */
   brief(projectId: string, epic: string): Promise<string | null>
+  /** The continuations the pause of their Project holds, also those a run of the app before this one held. */
+  held?(): readonly HeldWave[]
+  /** The pause of its Project holds the continuation (one per Project), or no longer does. */
+  hold?(wave: HeldWave): void
+  release?(projectId: string): void
+}
+
+/** A continuation after a restart at a Wave boundary that waits for the lift of its Project's pause. */
+export interface HeldWave {
+  projectId: string
+  epic: string
+  version: string
+  /** When the restart was asked, in ms. */
+  at: number
 }
 
 /** What became of one record. */
@@ -389,21 +434,46 @@ export class Continuity {
     const taken = this.held.filter((each) => each.projectId === projectId)
     this.held = this.held.filter((each) => each.projectId !== projectId)
     // Asked of all before the first goes on: a message of worfy's own is work of the Orchestrator too.
-    const judged = taken.map((each) => ({ each, untouched: this.untouched(each) }))
+    const judged = taken.map((each) => ({ each, untouched: each.queueOnly !== true && this.untouched(each) }))
     const outcomes: ContinuityOutcome[] = []
     for (const { each, untouched } of judged) {
       const { nodeId, kind } = each
       let outcome: ContinuityOutcome = { projectId, nodeId, kind, outcome: 'skipped', reason: 'it has worked since, started by hand' }
+      let waits = false
       try {
         if (untouched) outcome = await each.again()
+        else if (each.queueBack !== null && !(await this.giveBack(projectId, each.queueBack))) {
+          waits = true
+          outcome = { ...outcome, reason: RUN_OWNS_REASON }
+        }
       } catch (error) {
-        this.log(`worfy: the Session of ${nodeId} (${projectId}) was not continued after the pause: ${messageOf(error)}`)
-        outcome = { ...outcome, reason: messageOf(error) }
+        const reason = messageOf(error)
+        this.log(`worfy: the Session of ${nodeId} (${projectId}) was not continued after the pause: ${reason}`)
+        outcome = { ...outcome, reason }
+        if (untouched) each.failed?.(reason)
+        // The queue did not go back: it waits for the next occasion, not lost.
+        else waits = each.queueBack !== null
       }
-      if (outcome.reason !== PAUSED_REASON) this.deps.release?.(projectId, nodeId)
+      if (waits) this.held.push({ ...each, queueOnly: true })
+      else if (outcome.reason !== PAUSED_REASON) this.released(each)
       outcomes.push(outcome)
     }
     return outcomes
+  }
+
+  /** Gives the Orchestrator a person worked in its queue of before the restart, held; false while an Autopilot Run owns it. */
+  private async giveBack(projectId: string, queue: RestartDelivery): Promise<boolean> {
+    if (this.deps.runOwns?.(projectId) === true) return false
+    const session = await this.deps.orchestrator(projectId)
+    // The Run may have taken the Orchestrator meanwhile: a held queue would stop its Waves.
+    if (this.deps.runOwns?.(projectId) === true) return false
+    deliverRestart(session, queue)
+    return true
+  }
+
+  private released(held: Held): void {
+    if (held.nodeId === '') this.deps.wave?.release?.(held.projectId)
+    else this.deps.release?.(held.projectId, held.nodeId)
   }
 
   private paused(projectId: string): boolean {
@@ -463,15 +533,24 @@ export class Continuity {
       this.log(`worfy: the restart at a Wave boundary could not be read (${messageOf(error)}); no Orchestrator is continued by it`)
       return []
     }
-    if (restart === null) return []
+    const told: HeldWave[] = (restart?.projects ?? []).map(({ projectId, epic }) => ({ projectId, epic, version: restart?.version ?? '', at: restart?.at ?? 0 }))
+    // A Wave held before this restart counts as long as its Project is in the list; a newer one takes its place.
+    const listed = new Set(this.deps.projects().map((project) => project.id))
+    const heldBefore = (wave.held?.() ?? []).filter((each) => listed.has(each.projectId))
+    const waves = [...told, ...heldBefore.filter((each) => !told.some(({ projectId }) => projectId === each.projectId))]
     const outcomes: ContinuityOutcome[] = []
-    for (const { projectId, epic } of restart.projects) {
+    for (const each of waves) {
+      const { projectId } = each
       try {
         if (leftToRecord.has(projectId)) {
+          wave.release?.(projectId)
           outcomes.push(waveOutcome(projectId, 'skipped', 'it was cut off in a turn, and its record of live Sessions decided already'))
           continue
         }
-        outcomes.push(await this.oneWave(wave, restart, projectId, epic, startedAt))
+        // One a start before this one held was within the hour then, as a record is: the pause is not its age.
+        const outcome = await this.oneWave(wave, each, startedAt, heldBefore.some((before) => before.projectId === projectId && before.at === each.at))
+        if (outcome.reason !== PAUSED_REASON) wave.release?.(projectId)
+        outcomes.push(outcome)
       } catch (error) {
         this.log(`worfy: the Orchestrator of ${projectId} was not continued after the restart at a Wave boundary: ${messageOf(error)}`)
         outcomes.push(waveOutcome(projectId, 'skipped', messageOf(error)))
@@ -481,17 +560,19 @@ export class Continuity {
   }
 
   /** The Wave of one Project told to finish it (continueWave), held while the Project is paused. */
-  private async oneWave(wave: WaveContinuation, restart: { version: string; at: number }, projectId: string, epic: string, startedAt: number): Promise<ContinuityOutcome> {
+  private async oneWave(wave: WaveContinuation, restart: HeldWave, startedAt: number, heldBefore: boolean): Promise<ContinuityOutcome> {
+    const { projectId, epic } = restart
     const at = this.deps.clock(startedAt, startedAt)
     const continued = wave.continued(projectId, startedAt)
     if (continued.some((each) => each >= restart.at)) return waveOutcome(projectId, 'skipped', 'it was continued after this restart already')
     let reason: string | null = null
-    if (startedAt - restart.at >= CONTINUE_WITHIN_MS) reason = 'worfy restarted more than an hour before it started again'
+    if (startedAt - restart.at >= CONTINUE_WITHIN_MS && !heldBefore) reason = 'worfy restarted more than an hour before it started again'
     else if (continued.length >= CONTINUE_CAP) reason = `worfy continued it ${CONTINUE_CAP} times within the hour already`
     const brief = reason === null && !this.paused(projectId) ? await wave.brief(projectId, epic) : null
     // Read right before it starts: the brief takes a moment, and the pause may have been pressed meanwhile.
     if (reason === null && this.paused(projectId)) {
-      this.held.push({ projectId, nodeId: '', kind: 'orchestrator', sessionId: null, again: () => this.oneWave(wave, restart, projectId, epic, startedAt) })
+      this.held.push({ projectId, nodeId: '', kind: 'orchestrator', sessionId: null, queueBack: null, again: () => this.oneWave(wave, restart, startedAt, heldBefore) })
+      wave.hold?.(restart)
       reason = PAUSED_REASON
     }
     if (reason !== null) {
@@ -558,17 +639,24 @@ export class Continuity {
       held = reason === null && this.paused(project.id)
     }
     if (held) reason = PAUSED_REASON
+    // A queue the pause held, and a Run that owns its Orchestrator at this start already.
+    const ownedByRun = reason === null && !lifted && record.paused === true && record.kind === 'orchestrator' && this.deps.runOwns?.(project.id) === true
+    if (ownedByRun) reason = RUN_OWNS_REASON
 
     const said = cause === 'update' ? `worfy: restarted at ${at} (update)` : `worfy: restarted at ${at}`
     const after = [text === null ? `${said}; the queue is back` : `${said}, sent "continue"`]
     if (reason !== null) {
       this.log(`worfy: the Session of ${record.nodeId} (${project.id}) was not continued: ${reason}`)
-      if (record.kind === 'session-node') {
-        const delivery: RestartDelivery = { text, queue, before: [`worfy: not continued: ${reason}`], after }
-        this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason, sessionId, delivery })
+      const chip = (why: string): void => {
+        if (record.kind !== 'session-node') return
+        const delivery: RestartDelivery = { text, queue, before: [`worfy: not continued: ${why}`], after }
+        this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason: why, sessionId, delivery })
       }
-      if (held) {
-        this.held.push({ projectId: project.id, nodeId: record.nodeId, kind: record.kind, sessionId, again: () => this.one(project, record, startedAt, updatedAt, true) })
+      chip(reason)
+      if (held || ownedByRun) {
+        const queueBack: RestartDelivery | null =
+          record.kind === 'orchestrator' && queue.items.length + queue.lostImages > 0 ? { text: null, queue: { ...queue, paused: true }, before: [], after: [`${said}; the queue is back, held`] } : null
+        this.held.push({ projectId: project.id, nodeId: record.nodeId, kind: record.kind, sessionId, queueBack, again: () => this.one(project, record, startedAt, updatedAt, true), failed: chip })
         this.deps.hold?.(project.id, record)
       }
       return done('interrupted', reason)
@@ -584,6 +672,8 @@ export class Continuity {
       return done('continued', null)
     }
     deliverRestart(await this.deps.orchestrator(project.id), { text, queue, before: [], after })
+    // At once, before the record is written with the same queue twice.
+    if (lifted) this.deps.release?.(project.id, record.nodeId)
     return done('continued', null)
   }
 

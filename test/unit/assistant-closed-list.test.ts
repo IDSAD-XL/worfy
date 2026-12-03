@@ -140,7 +140,7 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
     session: (id) => sessions.get(id) ?? null,
     limits: () => limits,
     continuing: () => continuing,
-      paused: (projectId) => projectId === PROJECT && paused,
+    paused: (projectId) => projectId === PROJECT && paused,
     waits,
     journal,
     escalate: (id) => void escalated.push(id),

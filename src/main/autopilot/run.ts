@@ -256,7 +256,7 @@ import {
   type CycleState,
 } from '../../shared/autopilot/cycle'
 import { continuationLine, MAX_CONTINUATIONS, setAsideText, type ProjectMode } from '../../shared/autopilot/continuation'
-import type { AutopilotQueueEdit, AutopilotState, HarnessBehind, QueueEpicStatus } from '../../shared/ipc/autopilot'
+import { CUT_OFF_PAUSED, type AutopilotQueueEdit, type AutopilotState, type HarnessBehind, type QueueEpicStatus } from '../../shared/ipc/autopilot'
 import type { HarnessKind } from '../../shared/projects/action-templates'
 import type { PullRequest } from '../../shared/ipc/checks'
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
@@ -905,9 +905,6 @@ interface CutOffRun {
   /** The pause of its Project held it (worfy-polish ticket 183): the lift of the pause continues it. */
   paused?: boolean
 }
-
-/** What a cut-off Run held by the pause of its Project says in its state. */
-export const CUT_OFF_PAUSED = 'The Project is paused: the Run goes on when the Project is resumed'
 
 /** Why a start is refused while a Run a restart cut off waits for Resume or Discard (worfy-continuity ticket 06). */
 export const cutOffWaits = (epic: string): string => `A Run of Epic ${epic} cut off by the restart of worfy waits: Resume or Discard it first`

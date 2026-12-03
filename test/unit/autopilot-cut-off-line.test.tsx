@@ -4,7 +4,7 @@
 // it starts Autopilot. What main does with both is checked in test/contract/autopilot-faults-restart.test.ts.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { autopilotStatusLine, type AutopilotState } from '../../src/shared/ipc/autopilot'
+import { autopilotStatusLine, CUT_OFF_PAUSED, type AutopilotState } from '../../src/shared/ipc/autopilot'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { defaultAppSettings } from '../../src/shared/settings/app-settings'
@@ -122,6 +122,20 @@ describe('the Autopilot line of a Run a restart cut off', () => {
     const autopilot = screen.getByTestId('action-autopilot')
     expect(autopilot.getAttribute('aria-disabled')).toBe('true')
     expect(autopilot.getAttribute('title')).toBe('A Run of demo cut off by the restart of worfy waits: Resume or Discard it first')
+  })
+
+  it('a Run the pause of its Project holds (worfy-polish ticket 183): the toast says it goes on by itself when the Project is resumed', async () => {
+    answers['autopilot.state'] = { ok: true, value: { ...cutOff(), message: CUT_OFF_PAUSED } }
+    const { default: AutopilotAction } = await import('../../src/renderer/canvas/actions/AutopilotAction')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    render(<AutopilotAction subject={{ kind: 'epic', projectId: PROJECT, root: ROOT, epic: EPIC, tickets: TICKETS }} />)
+    await vi.waitFor(() => expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([expect.stringMatching(/: it goes on when the Project is resumed; Resume or Discard by its status line decide sooner$/u)]))
+  })
+
+  it('a Run that waits for a person: the toast names Resume and Discard alone', async () => {
+    await line()
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([expect.stringMatching(/: Resume or Discard it by its status line$/u)])
   })
 
   it('Resume asks main to continue the Run; Discard to end it', async () => {

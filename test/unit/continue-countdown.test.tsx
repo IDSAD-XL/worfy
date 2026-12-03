@@ -80,6 +80,12 @@ function preload(waits: ContinueWaitView[]): FakeMain {
 
 const view = (sessionId: string): OrchestratorView => ({ projectId: PROJECT, nodeId: 'orch-node', sessionId, state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 })
 
+/** The wait shown in a paused Project's chat, once its time has come (worfy-polish ticket 183). */
+async function acceptPaused(paused: boolean): Promise<void> {
+  const { acceptProjectsState } = await import('../../src/renderer/projects/useProjects')
+  act(() => acceptProjectsState({ projects: [{ id: PROJECT, name: 'demo', path: '/work/demo', branch: 'main', ...(paused ? { paused: true } : {}) }], activeId: PROJECT, revision: paused ? 2 : 3 }))
+}
+
 const settle = () =>
   act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -151,6 +157,15 @@ describe("the countdown in the Orchestrator's chat (worfy-retry ticket 07)", () 
       vi.advanceTimersByTime(60_000)
     })
     expect(screen.getByTestId('continue-countdown-text').textContent).toBe('API error 529 (overloaded) · retry 2 of 5 in 3:11')
+  })
+
+  it('its time has come while the Project is paused: the line says it is held, and counts down again once the Project is resumed', async () => {
+    main = preload([{ ...RETRY, at: NOW - 1000 } as ContinueWaitView])
+    await acceptPaused(true)
+    await mount()
+    expect(screen.getByTestId('continue-countdown-text').textContent).toBe('API error 529 (overloaded) · retry 2 of 5 · held while the Project is paused')
+    await acceptPaused(false)
+    expect(screen.getByTestId('continue-countdown-text').textContent).toBe('API error 529 (overloaded) · retry 2 of 5 in 0:00')
   })
 
   it('the other errors by their words', async () => {

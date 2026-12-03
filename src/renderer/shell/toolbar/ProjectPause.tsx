@@ -14,7 +14,7 @@ import { showToast } from '../../toast/toasts'
 export const order = 50
 
 const PAUSE_TITLE =
-  'Pause the Project: worfy starts nothing new in it by itself — no continuation after a restart, no Auto-continue, no action of the Assistant. Running turns and an Autopilot run go on, and what you start by hand starts.'
+  'Pause the Project: worfy starts nothing new in it by itself — no continuation after a restart, no Auto-continue, and the Assistant does not Wake the Orchestrator or Continue the Session. Running turns and an Autopilot run go on, and what you start by hand starts.'
 const RESUME_TITLE = 'The Project is paused: worfy starts nothing new in it by itself. Resume it: what waited goes on.'
 
 export default function ProjectPause() {

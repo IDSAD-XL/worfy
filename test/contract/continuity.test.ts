@@ -480,13 +480,16 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
   /** The pause of the test's Project, and what the Orchestrator of it was given. */
   function pause(paused = true) {
     const given: string[] = []
-    const session = { send: (text: string) => given.push(text), notice: (text: string) => given.push(`notice: ${text}`), adoptQueue: (queue: { items: readonly { text: string }[] }) => given.push(`queue: ${queue.items.map((item) => item.text).join(', ')}`) }
-    const state = { paused, untouched: true, given, opened: 0 }
+    const session = { send: (text: string) => given.push(text), notice: (text: string) => given.push(`notice: ${text}`), adoptQueue: (queue: { items: readonly { text: string }[]; paused: boolean }) => given.push(`${queue.paused ? 'held queue' : 'queue'}: ${queue.items.map((item) => item.text).join(', ')}`) }
+    const state = { paused, untouched: true, given, opened: 0, run: false, released: [] as string[], kept: [] as LiveSession[] }
     return {
       state,
       deps: {
         paused: () => state.paused,
         untouched: () => state.untouched,
+        runOwns: () => state.run,
+        hold: (_projectId: string, record: LiveSession) => void state.kept.push(record),
+        release: (_projectId: string, nodeId: string) => void state.released.push(nodeId),
         orchestrator: () => {
           state.opened += 1
           return Promise.resolve(session)
@@ -558,7 +561,7 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     await vi.waitFor(() => expect(prompts(h)).toEqual(['the docs']), UNTIL)
   })
 
-  it('the Orchestrator is not opened to go on; resumed, it gets the one message and its queue — unless a person has worked in it meanwhile', async () => {
+  it('the Orchestrator is not opened to go on; resumed, it gets the one message and its queue — its queue alone, held, when a person has worked in it meanwhile', async () => {
     const record: LiveSession = { ...RECORD, nodeId: 'orch', kind: 'orchestrator', queue: { items: [{ text: 'next', files: [], images: [] }], held: false } }
     writeRecords([record])
     writeTranscript([said('go on', 3)])
@@ -578,7 +581,81 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     worked.state.paused = false
     worked.state.untouched = false
     expect(await again.resume(PROJECT)).toMatchObject([{ outcome: 'skipped' }])
-    expect(worked.state.given).toEqual([])
+    expect(worked.state.given).toEqual(['held queue: next', expect.stringMatching(/^notice: worfy: restarted at .*; the queue is back, held$/u)])
+    expect(worked.state.released).toEqual(['orch'])
+    expect(again.heldProjects()).toEqual([])
+  })
+
+  it('the queue of an Orchestrator a person worked in waits while a Run owns it, and while the Orchestrator does not open; nothing of it is lost', async () => {
+    writeRecords([{ ...RECORD, nodeId: 'orch', kind: 'orchestrator', queue: { items: [{ text: 'next', files: [], images: [] }], held: false } }])
+    writeTranscript([said('go on', 3)])
+    const h = app('interrupt')
+    const { state, deps } = pause()
+    let opens = false
+    const made = continuity(h, { ...deps, orchestrator: () => (opens ? deps.orchestrator() : Promise.reject(new Error('no Orchestrator yet'))) })
+    await made.run()
+    state.paused = false
+    state.untouched = false
+    state.run = true
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: 'an Autopilot run owns the Orchestrator; its queue of before the restart waits' }])
+    state.run = false
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: 'no Orchestrator yet' }])
+    expect(state.given).toEqual([])
+    expect(state.released).toEqual([])
+    expect(made.heldProjects()).toEqual([PROJECT])
+    // Judged already: the message of the restart does not come back with the queue.
+    state.untouched = true
+    opens = true
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: 'it has worked since, started by hand' }])
+    expect(state.given).toEqual(['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
+    expect(state.released).toEqual(['orch'])
+  })
+
+  it('a Run that takes the Orchestrator while it opens gets no queue either', async () => {
+    writeRecords([{ ...RECORD, nodeId: 'orch', kind: 'orchestrator', queue: { items: [{ text: 'next', files: [], images: [] }], held: false } }])
+    writeTranscript([said('go on', 3)])
+    const { state, deps } = pause()
+    const made = continuity(app('interrupt'), {
+      ...deps,
+      orchestrator: () => {
+        state.run = true
+        return deps.orchestrator()
+      },
+    })
+    await made.run()
+    state.paused = false
+    state.untouched = false
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped' }])
+    expect(state.given).toEqual([])
+    expect(made.heldProjects()).toEqual([PROJECT])
+  })
+
+  it('a queue the pause held, and a Run that owns the Orchestrator at the start after the lift: it waits for the end of the Run', async () => {
+    writeRecords([{ ...RECORD, nodeId: 'orch', kind: 'orchestrator', state: 'idle', queue: { items: [{ text: 'next', files: [], images: [] }], held: true }, paused: true }])
+    const { state, deps } = pause(false)
+    state.run = true
+    const made = continuity(app('interrupt'), deps)
+    expect(await made.run()).toMatchObject([{ outcome: 'interrupted', reason: 'an Autopilot run owns the Orchestrator; its queue of before the restart waits' }])
+    expect(state.given).toEqual([])
+    expect(state.kept).toMatchObject([{ nodeId: 'orch' }])
+    state.run = false
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'continued' }])
+    expect(state.given).toEqual(['held queue: next', expect.stringMatching(/; the queue is back$/u)])
+    expect(state.released).toContain('orch')
+  })
+
+  it('the continuation fails at the lift (its worktree is gone): the chip says that, not "the Project is paused"', async () => {
+    savedNode()
+    writeRecords([RECORD])
+    writeTranscript([said('go on', 3)])
+    const h = app('interrupt', [{ sessionId: SDK, cwd: join(repo, 'gone') }])
+    const { state, deps } = pause()
+    const made = continuity(h, { ...deps, node: () => Promise.reject(new Error('its folder is gone')) })
+    await made.run()
+    expect(viewOf(h)).toMatchObject({ restart: { reason: PAUSED } })
+    state.paused = false
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: 'its folder is gone' }])
+    expect(viewOf(h)).toMatchObject({ restart: { reason: 'its folder is gone' } })
   })
 
   it('the pause is read when the Session would start: pressed while the previous process is waited for, it holds the Session', async () => {
@@ -604,11 +681,14 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
     const { state, deps } = pause()
     let now = Date.now()
-    const made = continuity(h, { ...deps, now: () => now })
+    const noted: number[] = []
+    const made = continuity(h, { ...deps, now: () => now, noteContinued: (_nodeId, at) => noted.push(at ?? 0) })
     await made.run()
     now += 120 * MINUTE
     state.paused = false
     expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'continued' }])
+    // Counted against the cap when it went on, not when worfy started.
+    expect(noted).toEqual([now])
 
     writeRecords([{ ...RECORD, lastEventAt: Date.now() - 61 * MINUTE }])
     const old = app('interrupt', [{ sessionId: SDK, cwd: repo }])
@@ -661,8 +741,41 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     ])
     expect(h.requests).toEqual([{ resume: SDK }])
     expect(made.heldProjects()).toEqual([PROJECT])
+    expect(state.released).toEqual([NODE])
+    expect(state.kept.map((record) => record.nodeId)).toEqual([NODE, 'node-two', 'node-two'])
     state.paused = false
     expect(await made.resume(PROJECT)).toMatchObject([{ nodeId: 'node-two', outcome: 'continued' }])
+    expect(state.released).toEqual([NODE, 'node-two'])
+  })
+
+  it('two starts on the pause over one file: what the first left held, the second holds and the lift continues, once', async () => {
+    savedNode()
+    const old: LiveSession = { ...RECORD, queue: { items: [{ text: 'the docs', files: [], images: [] }], held: false } }
+    writeRecords([old])
+    writeTranscript([said('go on', 3)])
+    const onFile = async (h: App): Promise<LiveSession[]> => {
+      await h.live.settled()
+      return (JSON.parse(readFileSync(join(dataDir, LIVE_SESSIONS_FILE), 'utf8')) as { sessions: LiveSession[] }).sessions
+    }
+    const starts = (h: App, state: ReturnType<typeof pause>, now: () => number) =>
+      continuity(h, { ...state.deps, now, hold: (projectId, record) => h.live.hold(projectId, record), release: (projectId, nodeId) => h.live.release(projectId, nodeId) })
+    const later = (): number => Date.now() + 120 * MINUTE
+
+    const first = app('turn', [{ sessionId: SDK, cwd: repo }])
+    await starts(first, pause(), Date.now).run()
+    expect(await onFile(first)).toEqual([{ ...old, paused: true }])
+    await closeApps()
+
+    const second = app('turn', [{ sessionId: SDK, cwd: repo }])
+    const paused = pause()
+    const made = starts(second, paused, later)
+    expect(await made.run()).toMatchObject([{ outcome: 'interrupted', reason: PAUSED }])
+    expect(await onFile(second)).toEqual([{ ...old, paused: true }])
+    paused.state.paused = false
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'continued' }])
+    await vi.waitFor(() => expect(prompts(second)[0]).toMatch(/^worfy restarted at/u), UNTIL)
+    expect(second.requests).toEqual([{ resume: SDK }])
+    for (const kept of await onFile(second)) expect(kept).not.toHaveProperty('paused')
   })
 
   it('a second restart during the pause: the held record is kept, its age at the first start counts; the lift gives it up once the Session goes on', async () => {

@@ -357,7 +357,8 @@ Adding a listed Project the Harness knows selects it and says `<name> is already
 #### The pause of a Project
 
 One button in the toolbar pauses the Project the window shows, and the same button resumes it. Paused, it says "Paused",
-and the Project's row in the Projects section carries the chip "Paused". Every window shows the same state at once.
+and the Project's row in the Projects section carries a chip with the pause mark; its tooltip and its name for a screen
+reader say "Paused". Every window shows the same state at once.
 
 In a paused Project worfy starts nothing new by itself:
 
@@ -584,6 +585,7 @@ it is refused.
   `src/main/projects/holds.ts`: `ProjectHolds`. `src/main/ipc/linked.ts`: `linked.open` turns a window's choice into a hold.
 - `src/main/ipc/projects.ts`, `src/shared/ipc/projects.ts`: the channels and their access. `projects.select` is `local`,
   `projects.pickFolder` is `desktop`, and `projects.list`, `projects.remove`, `projects.add` and `projects.hold` are `project`.
+  So is `projects.pause`, a `write` one: a Linked machine with full access pauses and resumes, one with read-only access does not.
   `projects.removal.preview`, `projects.removeProject` and `projects.removal.reveal` ("Remove project…") are `local`: a
   Linked machine never removes a Project from this Machine's Harness.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;

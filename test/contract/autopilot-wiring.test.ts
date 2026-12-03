@@ -20,6 +20,7 @@ vi.mock('electron', () => ({
 
 const stand = vi.hoisted(() => ({
   harness: 'plugin' as HarnessKind,
+  projects: { list: [] as { id: string }[], paused: new Set<string>(), listeners: new Set<() => void>() },
   orchestrators: {
     newUnattendedSession: vi.fn((projectId: string) => Promise.resolve({ projectId, sessionId: 'new-session' })),
     setUnattended: vi.fn<(projectId: string, unattended: boolean, approval?: unknown, options?: { waitForWork?: boolean }) => Promise<null>>(() => Promise.resolve(null)),
@@ -59,7 +60,15 @@ vi.mock('../../src/main/agent/app-registry', async (original) => ({
 }))
 vi.mock('../../src/main/projects/store', async (original) => ({
   ...(await original<object>()),
-  projectStore: () => ({ get: (id: string) => ({ id, name: 'Demo', path: '/nowhere/demo' }), list: () => [] }),
+  projectStore: () => ({
+    get: (id: string) => ({ id, name: 'Demo', path: '/nowhere/demo' }),
+    list: () => stand.projects.list,
+    paused: (id: string) => stand.projects.paused.has(id),
+    onChange: (listener: () => void) => {
+      stand.projects.listeners.add(listener)
+      return () => stand.projects.listeners.delete(listener)
+    },
+  }),
 }))
 vi.mock('../../src/main/workflow/reader', async (original) => ({
   ...(await original<object>()),
@@ -72,7 +81,7 @@ vi.mock('../../src/main/harness/locate', async (original) => ({
   currentHarness: () => ({ kind: stand.harness, binDir: '/nowhere', gateDir: '/nowhere', harnessHome: '/nowhere', checked: ['/nowhere', '/nowhere'] }),
 }))
 
-const { sharedAutopilot, sharedChatStarts } = await import('../../src/main/ipc/autopilot')
+const { continueCutOffRuns, sharedAutopilot, sharedChatStarts } = await import('../../src/main/ipc/autopilot')
 
 /** What the app's Autopilot was built with. */
 const deps = (): AutopilotDeps => (sharedAutopilot() as unknown as { deps: AutopilotDeps }).deps
@@ -106,6 +115,30 @@ describe('the deps of the app\'s Autopilot (worfy-throughput ticket 52)', () => 
     expect(deps().harness()).toBe('plugin')
     stand.harness = 'legacy'
     expect(deps().harness()).toBe('legacy')
+  })
+})
+
+describe('the pause of a Project (worfy-polish ticket 183)', () => {
+  it("the Autopilot's pause is the Project store's, read on each call", () => {
+    expect(deps().paused?.('demo-00000183')).toBe(false)
+    stand.projects.paused.add('demo-00000183')
+    expect(deps().paused?.('demo-00000183')).toBe(true)
+    expect(deps().paused?.('demo-00000050')).toBe(false)
+    stand.projects.paused.clear()
+  })
+
+  it('each change of the Projects, a lift among them, asks of each whether its held Run goes on', async () => {
+    stand.projects.list = [{ id: 'demo-00000183' }, { id: 'demo-00000050' }]
+    const continued = vi.spyOn(sharedAutopilot(), 'continueCutOff').mockResolvedValue({} as never)
+    const lifted = vi.spyOn(sharedAutopilot(), 'pauseLifted').mockResolvedValue({} as never)
+    await continueCutOffRuns()
+    expect(continued.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
+    expect(lifted).not.toHaveBeenCalled()
+    for (const listener of stand.projects.listeners) listener()
+    expect(lifted.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
+    stand.projects.list = []
+    continued.mockRestore()
+    lifted.mockRestore()
   })
 })
 

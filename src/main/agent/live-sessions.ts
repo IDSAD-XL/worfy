@@ -19,7 +19,9 @@
 // Until a Session of this run of the app has a record in a Project, the file of that Project is not written: it
 // keeps what the run before left there for the start to read. A record continuity.ts holds for the pause of its Project
 // (hold, worfy-polish ticket 183) is written with the rest, marked, until the pause is lifted or its Node has a turn or
-// a queue again: a second restart during the pause loses nothing. When the app quits, `stop` comes before the registry
+// a queue again: a second restart during the pause loses nothing. Of an Orchestrator that works again its queue stays,
+// held, until the lift gives it back: in the record of the Orchestrator's own turn, or apart when a Run owns it (its
+// record is the Run's) or it is idle. When the app quits, `stop` comes before the registry
 // closes the Sessions, so the closing does not empty the file: it keeps the Sessions cut off by the quit.
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -272,30 +274,48 @@ export class LiveSessions {
       if (owner.projectId !== projectId) continue
       const track = this.tracks.get(sessionId)
       if (track === undefined || (!inTurn(track.state) && track.queue.items.length === 0)) continue
-      // Its Node works again, started by hand: what the pause held of it is over.
-      held?.delete(owner.nodeId)
+      const waiting = this.workedAgain(held, owner)
       const session = this.deps.session(sessionId)
       const run = owner.kind === 'orchestrator' && session?.unattended === true ? (this.runs.get(projectId) ?? null) : null
       records.push({
         nodeId: owner.nodeId,
         kind: owner.kind,
         vendor: owner.vendor,
-        vendorSessionId: session?.sdkId ?? null,
+        vendorSessionId: session?.sdkId ?? (run === null ? (waiting?.vendorSessionId ?? null) : null),
         state: track.state,
         queue: {
-          items: track.queue.items.map((item) => {
-            const lines = attachmentLines(item.text)
-            return { text: lines.typed, files: lines.files, images: lines.images }
-          }),
-          held: track.queue.paused,
+          items: [
+            ...(run === null ? (waiting?.queue.items ?? []) : []),
+            ...track.queue.items.map((item) => {
+              const lines = attachmentLines(item.text)
+              return { text: lines.typed, files: lines.files, images: lines.images }
+            }),
+          ],
+          held: track.queue.paused || (run === null && waiting !== undefined),
         },
         runId: run,
         lastEventAt: track.lastEventAt,
         continuedAt: this.continuedOf(owner.nodeId),
+        ...(run === null && waiting !== undefined ? { paused: true as const } : {}),
       })
     }
-    if (held !== undefined) records.push(...held.values())
+    const own = new Set(records.filter((record) => record.runId === null).map((record) => record.nodeId))
+    for (const record of held?.values() ?? []) if (!own.has(record.nodeId)) records.push(record)
     return records.sort((a, b) => (a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0))
+  }
+
+  /**
+   * The Node of a held record works again, started by hand: of an Orchestrator only its queue waits on, held — the message
+   * of the restart is not its to get any more — and is answered; of a Session Node nothing, its Continue gave it all.
+   */
+  private workedAgain(held: Map<string, LiveSession> | undefined, owner: Owner): LiveSession | undefined {
+    const record = held?.get(owner.nodeId)
+    if (held === undefined || record === undefined) return undefined
+    held.delete(owner.nodeId)
+    if (owner.kind !== 'orchestrator' || record.queue.items.length === 0) return undefined
+    const waiting: LiveSession = { ...record, state: 'idle', queue: { items: record.queue.items, held: true } }
+    held.set(owner.nodeId, waiting)
+    return waiting
   }
 
   private schedule(projectId: string): void {

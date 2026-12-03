@@ -11,6 +11,7 @@ import { LiveSessions, TOUCH_MS, type LiveSessionsFs } from '../../src/main/agen
 import type { EventSink, InputListener, Session } from '../../src/main/agent/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
+import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { removeTestTree } from '../remove'
 
@@ -144,6 +145,8 @@ const nodeView = (sessionId: string, nodeId = 'node-1'): SessionNodeView => ({
   version: 1,
 })
 
+const orchestratorView = (sessionId: string): OrchestratorView => ({ projectId: 'p1', nodeId: 'orch', sessionId, state: 'idle', error: null, vendor: 'claude', model: null, costUsd: 0, statusBlock: null, version: 1 })
+
 const fileOf = (projectId = 'p1'): string => join(dir, projectId, LIVE_SESSIONS_FILE)
 const recordsOf = (projectId = 'p1'): LiveSession[] => parseLiveSessions(readFileSync(fileOf(projectId), 'utf8'), (line) => expect.fail(line))
 
@@ -179,6 +182,63 @@ describe('a record held for the pause of its Project (worfy-polish ticket 183)',
     expect(recordsOf()).toMatchObject([{ nodeId: 'node-1', vendorSessionId: 'sdk-1', state: 'busy' }])
     expect(recordsOf()[0]).not.toHaveProperty('paused')
     registry.state('s1', 'idle')
+    await live.settled()
+    expect(recordsOf()).toEqual([])
+  })
+
+  it("an Orchestrator's turn, started by hand, takes the place of the message alone: the queue of before the restart waits on, held, until it is released", async () => {
+    const { registry, live } = watcher()
+    const held: LiveSession = { ...record, nodeId: 'orch', kind: 'orchestrator' }
+    live.hold('p1', held)
+    registry.sessions.set('o1', { sdkId: null, unattended: false })
+    live.orchestrator(orchestratorView('o1'))
+    registry.state('o1', 'busy')
+    registry.queue('o1', ['after this'])
+    await live.settled()
+    expect(recordsOf()).toMatchObject([
+      {
+        nodeId: 'orch',
+        vendorSessionId: held.vendorSessionId,
+        state: 'busy',
+        queue: { items: [{ text: 'next', files: ['/tmp/notes.md'] }, { text: 'after this' }], held: true },
+        runId: null,
+        paused: true,
+      },
+    ])
+    registry.queue('o1', [])
+    registry.state('o1', 'idle')
+    await live.settled()
+    expect(recordsOf()).toEqual([{ ...held, state: 'idle', queue: { items: held.queue.items, held: true }, paused: true }])
+    live.release('p1', 'orch')
+    await live.settled()
+    expect(recordsOf()).toEqual([])
+  })
+
+  it('while a Run owns the Orchestrator its record is the Run\'s, and the queue of before the restart waits apart', async () => {
+    const { registry, live } = watcher()
+    const held: LiveSession = { ...record, nodeId: 'orch', kind: 'orchestrator' }
+    live.hold('p1', held)
+    registry.sessions.set('o1', { sdkId: 'sdk-run', unattended: true })
+    live.orchestrator(orchestratorView('o1'))
+    live.autopilot({ projectId: 'p1', status: 'running', run: RUN })
+    registry.state('o1', 'busy')
+    await live.settled()
+    expect(recordsOf()).toHaveLength(2)
+    const run = recordsOf().find((each) => each.runId === RUN)
+    expect(run).toMatchObject({ nodeId: 'orch', vendorSessionId: 'sdk-run', queue: { items: [], held: false } })
+    expect(run).not.toHaveProperty('paused')
+    expect(recordsOf().find((each) => each.runId === null)).toEqual({ ...held, state: 'idle', queue: { items: held.queue.items, held: true }, paused: true })
+  })
+
+  it('an Orchestrator that had no queue leaves nothing behind once it works again', async () => {
+    const { registry, live } = watcher()
+    live.hold('p1', { ...record, nodeId: 'orch', kind: 'orchestrator', queue: { items: [], held: false } })
+    registry.sessions.set('o1', { sdkId: 'sdk-o', unattended: false })
+    live.orchestrator(orchestratorView('o1'))
+    registry.state('o1', 'busy')
+    await live.settled()
+    expect(recordsOf()[0]).not.toHaveProperty('paused')
+    registry.state('o1', 'idle')
     await live.settled()
     expect(recordsOf()).toEqual([])
   })

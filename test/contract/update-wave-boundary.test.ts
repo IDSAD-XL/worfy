@@ -18,7 +18,7 @@ import type { UpdateGitHub } from '../../src/main/update/github'
 import type { IdleSignal } from '../../src/main/update/idle'
 import { helperScript, restartFile, restartRecordSchema, Restarts, type SpawnDetached } from '../../src/main/update/restart'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
-import { noteWaveContinued, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
+import { heldWaves, holdWave, noteWaveContinued, releaseWave, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
 import { removeTestTree } from '../remove'
 import { findScriptNode } from '../script-node'
 import { assertTemporaryStableCopy } from '../update-stub'
@@ -270,6 +270,9 @@ function startAfter(dir: string, stateFile: string, startedAt: number, live: str
       restart: () => Promise.resolve(waveRestart(dir, BUILT_SHA)),
       continued: (projectId, now) => waveContinuedOf(stateFile, projectId, now),
       note: (projectId, at) => noteWaveContinued(stateFile, projectId, at),
+      held: () => heldWaves(stateFile),
+      hold: (held) => holdWave(stateFile, held),
+      release: (projectId) => releaseWave(stateFile, projectId),
       brief: (_projectId, epic) => {
         briefs.push(epic)
         pause.on ||= pause.duringBrief
@@ -344,6 +347,49 @@ describe('the continuation after the restart at a Wave boundary', () => {
     start.pause.worked = true
     expect((await start.continuity.resume(PROJECT)).map((outcome) => outcome.outcome)).toEqual(['skipped'])
     expect(start.session.sent).toEqual([])
+  })
+
+  it('the Wave the pause holds is kept over restarts and past the hour: lifted at the second start, it goes once and is held no more', async () => {
+    const dir = join(scratch, 'update')
+    const stateFile = join(dir, 'state.json')
+    const now = Date.now()
+    waveRecord(dir, now - MINUTE)
+    const first = startAfter(dir, stateFile, now)
+    first.pause.on = true
+    await first.continuity.run()
+    expect(heldWaves(stateFile)).toEqual([{ projectId: PROJECT, epic: 'demo-epic', version: VERSION, at: now - MINUTE }])
+
+    // Two hours later, with the record of that restart still there; a third start with another restart's in its place.
+    const second = startAfter(dir, stateFile, now + 120 * MINUTE)
+    second.pause.on = true
+    expect((await second.continuity.run()).map((outcome) => outcome.reason)).toEqual(['the Project is paused'])
+    writeFileSync(restartFile(dir), JSON.stringify({ action: 'restart', version: VERSION, sha: BUILT_SHA, from: { sha: BUILT_SHA, version: VERSION }, harness: true, cause: 'user', at: new Date(now + 121 * MINUTE).toISOString() }))
+    const third = startAfter(dir, stateFile, now + 180 * MINUTE)
+    third.pause.on = true
+    expect((await third.continuity.run()).map((outcome) => outcome.reason)).toEqual(['the Project is paused'])
+    third.pause.on = false
+    expect((await third.continuity.resume(PROJECT)).map((outcome) => outcome.outcome)).toEqual(['continued'])
+    expect(third.session.sent.map((text) => text.split('\n')[0])).toEqual([`worfy updated to ${VERSION}; continue demo-epic.`])
+    expect(heldWaves(stateFile)).toEqual([])
+    const fourth = startAfter(dir, stateFile, now + 181 * MINUTE)
+    expect((await fourth.continuity.run()).filter((outcome) => outcome.outcome === 'continued')).toEqual([])
+    expect(fourth.session.sent).toEqual([])
+  })
+
+  it('a newer restart takes the place of a Wave held before it, and one that worked since is given up', async () => {
+    const dir = join(scratch, 'update')
+    const stateFile = join(dir, 'state.json')
+    const now = Date.now()
+    holdWave(stateFile, { projectId: PROJECT, epic: 'old-epic', version: '0.5.9', at: now - 300 * MINUTE })
+    waveRecord(dir, now - MINUTE)
+    const start = startAfter(dir, stateFile, now)
+    start.pause.on = true
+    await start.continuity.run()
+    expect(heldWaves(stateFile)).toEqual([{ projectId: PROJECT, epic: 'demo-epic', version: VERSION, at: now - MINUTE }])
+    start.pause.on = false
+    start.pause.worked = true
+    expect((await start.continuity.resume(PROJECT)).map((outcome) => outcome.outcome)).toEqual(['skipped'])
+    expect(heldWaves(stateFile)).toEqual([])
   })
 
   it('a third restart at a Wave boundary within the hour is not continued', async () => {

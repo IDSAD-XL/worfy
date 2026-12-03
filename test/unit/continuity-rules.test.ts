@@ -10,6 +10,7 @@ import {
   continuityRule,
   cutOffTurn,
   interruptedSubagents,
+  ownProcess,
   parentState,
   queueEntries,
   restartCause,
@@ -116,6 +117,29 @@ describe('interruptedSubagents and their Tickets', () => {
     const lines = [JSON.stringify({ type: 'assistant', isSidechain: true, timestamp: at(11), message: { id: 'm-claim', role: 'assistant', content: [{ type: 'tool_use', id: 't-claim', name: 'Bash', input: { command: 'node ~/.claude/worfy-harness/plugin/bin/ticket claim worfy-continuity 05' } }] } })]
     const found = interruptedSubagents([{ agentId: 'a-1', lines }], null)
     expect(restartSubagents(found)).toEqual([{ agentId: 'a-1', ticket: { epic: 'worfy-continuity', num: 5 } }])
+  })
+})
+
+describe('ownProcess: the process of a Session this worfy holds now (worfy-polish ticket 183)', () => {
+  const listing = '    1     0\n 4242     1\n  500  4242\n  600   500\n  700   600\n  800     1\n  900   901\n  901   900\n'
+
+  it('worfy itself, its child and the children of that; not a process of another program or one whose parent is gone', () => {
+    for (const pid of [4242, 500, 600, 700]) expect(ownProcess('darwin', listing, pid, 4242), String(pid)).toBe(true)
+    for (const pid of [1, 800, 900, 999]) expect(ownProcess('darwin', listing, pid, 4242), String(pid)).toBe(false)
+  })
+
+  it("Windows: by the parents of Win32_Process; a pid given out again after its child's start is no parent", () => {
+    const date = (atMs: number): string => `/Date(${atMs})/`
+    const windows = JSON.stringify([
+      { ProcessId: 4242, ParentProcessId: 10, CreationDate: date(1_000) },
+      { ProcessId: 500, ParentProcessId: 4242, CreationDate: date(5_000) },
+      { ProcessId: 600, ParentProcessId: 500, CreationDate: date(6_000) },
+      { ProcessId: 700, ParentProcessId: 4242, CreationDate: date(500) },
+    ])
+    expect(ownProcess('win32', windows, 500, 4242)).toBe(true)
+    expect(ownProcess('win32', windows, 600, 4242)).toBe(true)
+    expect(ownProcess('win32', windows, 700, 4242)).toBe(false)
+    expect(ownProcess('win32', windows, 999, 4242)).toBe(false)
   })
 })
 

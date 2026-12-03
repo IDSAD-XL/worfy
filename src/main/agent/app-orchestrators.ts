@@ -45,13 +45,13 @@ import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
 import { harnessScriptEnv } from '../harness/script-env'
 import { restartFile, restartRecordSchema } from '../update/restart'
 import { updateDir, updateStateFile } from '../update/state'
-import { noteWaveContinued, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
+import { heldWaves, holdWave, noteWaveContinued, releaseWave, waveBriefOf, waveContinuedOf, waveRestart } from '../update/wave-boundary'
 import { harnessScriptCommand } from '../workflow/profile'
 import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
-import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RunProgram } from './continuity'
+import { claudeTranscript, Continuity, ownProcess, parentState, processListing, type ContinuityOutcome, type RunProgram } from './continuity'
 import { appLimits } from './limits'
 import { refreshAppUsage } from './limits-usage'
 import { Orchestrators } from './orchestrator'
@@ -274,18 +274,39 @@ const EXIT_POLL_MS = 250
 export async function continueAfterRestart(): Promise<void> {
   const claude = new ClaudeHomeRegistry({ home: claudeHome() })
   const projects = projectStore()
-  /** The Sessions that got a message or began a turn since this start: an Orchestrator among them was worked in. */
+  /** The Project whose Orchestrator Session `sessionId` is now; undefined for any other Session. */
+  const projectOf = (sessionId: string): string | undefined => projects.list().find(({ id }) => sharedOrchestrators().liveSession(id)?.id === sessionId)?.id
+  /** The Projects whose Orchestrator got a message or began a turn since this start, whichever its Session was then. */
   const worked = new Set<string>()
+  const releaseHeldWave = (projectId: string): void => {
+    try {
+      releaseWave(updateStateFile(), projectId)
+    } catch (error) {
+      console.warn(`[continuity] the Wave held for the pause of ${projectId} could not be given up`, error)
+    }
+  }
   const unobserve = sharedRegistry().observe((sessionId, event) => {
-    if (event.type === 'renamed' && worked.delete(event.from)) worked.add(sessionId)
-    if (event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')) worked.add(sessionId)
+    const working = event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')
+    const idle = event.type === 'state' && event.state === 'idle'
+    if (!working && !idle) return
+    const projectId = projectOf(sessionId)
+    if (projectId === undefined) return
+    if (working) {
+      if (worked.has(projectId)) return
+      worked.add(projectId)
+      // The Wave of a restart is not its to get any more, at a later start either.
+      releaseHeldWave(projectId)
+    }
+    // Back with a person, after a Run: a queue that waited for that goes back too.
+    else if (continuity.heldProjects().includes(projectId)) queueMicrotask(() => lift(projectId))
   })
+  const runOwns = (projectId: string): boolean => sharedOrchestrators().liveSession(projectId)?.unattended === true
   const continuity = new Continuity({
+    runOwns,
     paused: (projectId) => projects.paused(projectId),
     untouched: (projectId, nodeId, sessionId) => {
       if (nodeId !== null) return sharedNodeSessions().keepsRestart(nodeId)
-      const live = sharedOrchestrators().liveSession(projectId)
-      if (live !== null && (worked.has(live.id) || live.unattended)) return false
+      if (worked.has(projectId) || runOwns(projectId)) return false
       if (sessionId === null) return true
       // "New Orchestrator Session" during the pause: the Session cut off is no longer the Orchestrator's.
       const node = layoutStore().get(projectId).layout.nodes.find((each) => each.kind === ORCHESTRATOR_KIND)
@@ -309,13 +330,20 @@ export async function continueAfterRestart(): Promise<void> {
     previous: async (project, record) => {
       // Codex: worfy's own app-server per Session, no record of it under the Claude home (spec, risk 10).
       if (record.vendor !== 'claude' || record.vendorSessionId === null) return null
-      const found = (await claude.live({ path: project.root, local: true })).find((live) => live.sessionId === record.vendorSessionId)
-      if (found === undefined) return null
-      const state = parentState(process.platform, await processListing(process.platform, run), found.pid, process.pid)
-      if (state === 'gone') return null
-      // Another program's Claude Code (a terminal, Claude desktop) is never the Session worfy left behind.
-      const ours = found.entrypoint === undefined || found.entrypoint === 'sdk-ts'
-      return { pid: found.pid, orphan: ours && state === 'orphan' }
+      const running = (await claude.live({ path: project.root, local: true })).filter((live) => live.sessionId === record.vendorSessionId)
+      if (running.length === 0) return null
+      const listing = await processListing(process.platform, run)
+      // The Orchestrator may be open already, resumed on this very session: main opens the active Project's at the start.
+      const open = record.kind === 'orchestrator' && sharedOrchestrators().liveSession(project.id) !== null
+      for (const found of running) {
+        if (open && ownProcess(process.platform, listing, found.pid, process.pid)) continue
+        const state = parentState(process.platform, listing, found.pid, process.pid)
+        if (state === 'gone') continue
+        // Another program's Claude Code (a terminal, Claude desktop) is never the Session worfy left behind.
+        const ours = found.entrypoint === undefined || found.entrypoint === 'sdk-ts'
+        return { pid: found.pid, orphan: ours && state === 'orphan' }
+      }
+      return null
     },
     exited: async (previous, withinMs) => {
       const until = Date.now() + withinMs
@@ -344,6 +372,9 @@ export async function continueAfterRestart(): Promise<void> {
       restart: async () => waveRestart(updateDir(), (await import('../ipc/update')).appRunning().commit),
       continued: (projectId, now) => waveContinuedOf(updateStateFile(), projectId, now),
       note: (projectId, at) => noteWaveContinued(updateStateFile(), projectId, at),
+      held: () => heldWaves(updateStateFile()),
+      hold: (held) => (worked.has(held.projectId) ? releaseHeldWave(held.projectId) : holdWave(updateStateFile(), held)),
+      release: releaseHeldWave,
       brief: async (projectId, epic) => {
         const harness = locateHarness(harnessHomes(claudeHome()))
         const env = scriptEnv(harness, await harnessScriptEnv())
@@ -356,16 +387,18 @@ export async function continueAfterRestart(): Promise<void> {
   }
   /** The run and the resumes under way: each may still hold something. */
   let working = 1
+  /** What is held in the Project goes on, when its pause is lifted (Continuity.resume asks). */
+  const lift = (projectId: string): void => {
+    if (projects.find(projectId) === undefined || !continuity.heldProjects().includes(projectId)) return
+    working += 1
+    void continuity
+      .resume(projectId)
+      .then(report)
+      .catch((error: unknown) => console.error(`[continuity] the Sessions of ${projectId} held for its pause were not continued`, error))
+      .finally(settle)
+  }
   const unsubscribe = projects.onChange(() => {
-    for (const projectId of continuity.heldProjects()) {
-      if (projects.find(projectId) === undefined) continue
-      working += 1
-      void continuity
-        .resume(projectId)
-        .then(report)
-        .catch((error: unknown) => console.error(`[continuity] the Sessions of ${projectId} held for its pause were not continued`, error))
-        .finally(settle)
-    }
+    for (const projectId of continuity.heldProjects()) lift(projectId)
   })
   /** Nothing is held any more: the registry and the list of Projects are followed no longer. */
   const settle = (): void => {

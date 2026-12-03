@@ -147,6 +147,14 @@ export const updateStateSchema = z.object({
     .array(z.object({ projectId: z.string().min(1), at: z.number().int().nonnegative() }))
     .default([])
     .catch([]),
+  /**
+   * The continuations after a restart at a Wave boundary that wait for the lift of their Project's pause (worfy-polish
+   * ticket 183), one per Project: the Epic, and the version and the time (ms) of the restart that caused them.
+   */
+  waveHeld: z
+    .array(z.object({ projectId: z.string().min(1), epic: z.string().min(1), version: z.string().min(1), at: z.number().int().nonnegative() }))
+    .default([])
+    .catch([]),
 })
 export type UpdateState = z.output<typeof updateStateSchema>
 
