@@ -157,6 +157,10 @@ async function startAfterRestart(paused: boolean, options: { queue?: LiveSession
 
 const HELD = 'interrupted: the Project is paused'
 const SKIPPED = 'skipped: it has worked since, started by hand'
+const TOOK = 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued'
+const QUEUE_WAITS = 'an Autopilot run owns the Orchestrator; its queue of before the restart waits'
+const QUEUE_BACK = 'skipped: its queue of before the restart is back, held'
+const CUT_OFF = 'interrupted: an Autopilot run a restart cut off waits for Resume or Discard'
 
 describe('the continuation after a restart in a paused Project (worfy-polish ticket 183)', () => {
   it('not paused, the Orchestrator goes on at once, as before', async () => {
@@ -247,31 +251,75 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     await h.idle()
     expect(h.orchestrator()!.unattended).toBe(true)
     h.setPaused(false)
-    await h.reported('skipped: an Autopilot run owns the Orchestrator; its queue of before the restart waits')
+    await h.reported(`skipped: ${TOOK}; ${QUEUE_WAITS}`)
     expect(h.prompts).toEqual([])
     expect(h.orchestrator()!.queued()).toEqual({ items: [], paused: false })
     expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true }, paused: true }])
 
     await h.orchestrators.setUnattended(PROJECT, false)
-    await h.reported(SKIPPED)
+    await h.reported(QUEUE_BACK)
     expect(h.orchestrator()!.unattended).toBe(false)
     expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
     expect(h.prompts).toEqual([])
   })
 
-  it('a Run waits, starts or was cut off, its Session not taken yet: the same; the stop of the Run brings the queue back', async () => {
+  it('a Run waits or starts, its Session not taken yet: the same; the stop of the Run brings the queue back', async () => {
     const h = await startAfterRestart(true, { queue: NEXT })
     const session = await h.open()
     const claim = vi.spyOn(h.autopilot, 'claim').mockReturnValue('owns')
     h.setPaused(false)
-    await h.reported('skipped: an Autopilot run owns the Orchestrator; its queue of before the restart waits')
+    await h.reported(`skipped: ${TOOK}; ${QUEUE_WAITS}`)
     expect(session.queued().items).toEqual([])
     claim.mockReturnValue('none')
     ;(h.autopilot as unknown as { deps: { onChange(state: unknown): void } }).deps.onChange({ ...h.autopilot.state(PROJECT), status: 'stopped' })
-    await h.reported(SKIPPED)
+    await h.reported(QUEUE_BACK)
     expect(session.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
     expect(h.prompts).toEqual([])
   })
+
+  const TURNS: [string, LiveSession['queue']][] = [
+    ['a turn', { items: [], held: false }],
+    ['a turn with a queue', NEXT],
+  ]
+  for (const [name, queue] of TURNS) {
+    it(`${name}, and a Run cut off that waits for a person: it stays in the file at the lift; Discard, and it goes on`, async () => {
+      const h = await startAfterRestart(true, { queue })
+      const session = await h.open()
+      const claim = vi.spyOn(h.autopilot, 'claim').mockReturnValue('cut-off')
+      h.setPaused(false)
+      await h.reported(CUT_OFF)
+      expect(h.prompts).toEqual([])
+      expect(session.queued().items).toEqual([])
+      expect(await h.kept()).toEqual([{ ...h.record, paused: true }])
+      claim.mockReturnValue('none')
+      // As discardCutOff tells it.
+      ;(h.autopilot as unknown as { deps: { onChange(state: unknown): void } }).deps.onChange({ ...h.autopilot.state(PROJECT), status: 'stopped' })
+      await h.reported('continued')
+      await vi.waitFor(() => expect(h.prompts).toEqual([CONTINUE, ...queue.items.map(({ text }) => text)]), UNTIL)
+      await h.idle()
+      expect(await h.kept()).toEqual([])
+    })
+
+    it(`${name}, and a Run cut off that a person resumes: the Run takes its place, and that is reported`, async () => {
+      const h = await startAfterRestart(true, { queue })
+      const session = await h.open()
+      const claim = vi.spyOn(h.autopilot, 'claim').mockReturnValue('cut-off')
+      h.setPaused(false)
+      await h.reported(CUT_OFF)
+      vi.spyOn(h.autopilot, 'resumeCutOff').mockImplementation(() => {
+        claim.mockReturnValue('owns')
+        return Promise.resolve(h.autopilot.state(PROJECT))
+      })
+      const { autopilotHandlers } = await import('../../src/main/ipc/autopilot')
+      const { autopilotResume } = await import('../../src/shared/ipc/autopilot')
+      const resume = autopilotHandlers(() => h.autopilot).find((handler) => handler.channel === autopilotResume)!
+      await resume.handle({ projectId: PROJECT } as never, { event: {} as never })
+      await h.reported(`skipped: ${TOOK}${queue.items.length === 0 ? '' : `; ${QUEUE_WAITS}`}`)
+      expect(h.prompts).toEqual([])
+      expect(session.queued().items).toEqual([])
+      expect(await h.kept()).toMatchObject(queue.items.length === 0 ? [] : [{ state: 'idle', queue: { ...NEXT, held: true }, paused: true }])
+    })
+  }
 
   for (const other of ["worfy's Terminal", "a process that is not the open Session's own"]) {
     it(`the Session cut off also runs in ${other}: the lift sends nothing, its queue waits`, async () => {

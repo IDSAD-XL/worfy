@@ -2062,20 +2062,25 @@ export class Autopilot {
   async continueCutOff(projectId: string): Promise<AutopilotState> {
     if (this.looked.has(projectId)) return this.state(projectId)
     this.looked.add(projectId)
-    const cut = await this.cutOffToContinue(projectId)
-    const going = cut === null || this.running(projectId) ? null : this.continueRun(projectId, cut)
-    // From here on claim() knows: a Run that goes on has begun to start.
-    this.known.add(projectId)
-    return going ?? this.state(projectId)
+    try {
+      const cut = await this.cutOffToContinue(projectId)
+      return cut === null || this.running(projectId) ? this.state(projectId) : await this.continueRun(projectId, cut)
+    } finally {
+      // From here on claim() knows: the Run goes on, or stays cut off.
+      this.known.add(projectId)
+    }
   }
 
   /**
-   * Whether a Run has a claim on the Project's Orchestrator (worfy-polish ticket 183): one goes on, starts or waits, or a
-   * restart cut it off; `unknown` until continueCutOff has read the journals.
+   * Whether a Run has a claim on the Project's Orchestrator (worfy-polish ticket 183): one goes on, starts or waits
+   * (`owns`); a restart cut it off and a person decides (`cut-off`, also while a Resume may still be refused);
+   * `unknown` until continueCutOff has read the journals and the Run it continues, if any, has gone on or not.
    */
-  claim(projectId: string): 'none' | 'owns' | 'unknown' {
-    if (this.running(projectId) || this.cutOffs.has(projectId)) return 'owns'
-    return this.known.has(projectId) ? 'none' : 'unknown'
+  claim(projectId: string): 'none' | 'owns' | 'cut-off' | 'unknown' {
+    if (this.cutOffs.has(projectId)) return 'cut-off'
+    if (this.runs.get(projectId)?.running === true) return 'owns'
+    if (!this.known.has(projectId)) return 'unknown'
+    return this.running(projectId) ? 'owns' : 'none'
   }
 
   /** The Run continueCutOff continues; null for none, with what is left to a person in the state. */

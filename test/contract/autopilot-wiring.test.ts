@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WAIT_MESSAGE } from '../../src/main/autopilot/chat-start'
 import type { AutopilotDeps } from '../../src/main/autopilot/run'
+import { autopilotResume } from '../../src/shared/ipc/autopilot'
 import type { HarnessKind } from '../../src/shared/projects/action-templates'
 
 vi.mock('electron', () => ({
@@ -82,7 +83,7 @@ vi.mock('../../src/main/harness/locate', async (original) => ({
   currentHarness: () => ({ kind: stand.harness, binDir: '/nowhere', gateDir: '/nowhere', harnessHome: '/nowhere', checked: ['/nowhere', '/nowhere'] }),
 }))
 
-const { continueCutOffRuns, sharedAutopilot, sharedChatStarts } = await import('../../src/main/ipc/autopilot')
+const { autopilotHandlers, continueCutOffRuns, sharedAutopilot, sharedChatStarts } = await import('../../src/main/ipc/autopilot')
 
 /** What the app's Autopilot was built with. */
 const deps = (): AutopilotDeps => (sharedAutopilot() as unknown as { deps: AutopilotDeps }).deps
@@ -136,6 +137,22 @@ describe('the pause of a Project (worfy-polish ticket 183)', () => {
     expect(stand.heldMayGo.mock.calls).toEqual([['demo-00000183']])
   })
 
+  it('Resume of a Run cut off, gone on or refused: what the pause held beside it is asked of after it', async () => {
+    const order: string[] = []
+    stand.heldMayGo.mockImplementation((projectId) => void order.push(`asked ${projectId}`))
+    const state = { projectId: 'demo-00000183', status: 'running' }
+    const resumeCutOff = vi.fn(() => Promise.resolve(state as never))
+    const resume = autopilotHandlers(() => ({ resumeCutOff, state: () => state }) as never).find((handler) => handler.channel === autopilotResume)!
+    const press = () => resume.handle({ projectId: 'demo-00000183' } as never, { event: {} as never })
+    resumeCutOff.mockImplementationOnce(() => (order.push('resumed'), Promise.resolve(state as never)))
+    expect(await press()).toEqual(state)
+    expect(order).toEqual(['resumed', 'asked demo-00000183'])
+    resumeCutOff.mockRejectedValueOnce(new Error('A Run goes on already'))
+    await expect(press()).rejects.toThrow('A Run goes on already')
+    expect(order).toEqual(['resumed', 'asked demo-00000183', 'asked demo-00000183'])
+    stand.heldMayGo.mockReset()
+  })
+
   it('each change of the Projects, a lift among them, asks of each whether its held Run goes on', async () => {
     stand.projects.list = [{ id: 'demo-00000183' }, { id: 'demo-00000050' }]
     const continued = vi.spyOn(sharedAutopilot(), 'continueCutOff').mockResolvedValue({} as never)
@@ -147,6 +164,13 @@ describe('the pause of a Project (worfy-polish ticket 183)', () => {
     expect(stand.heldMayGo.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
     for (const listener of stand.projects.listeners) listener()
     expect(lifted.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
+    // A Run that went on there took the Orchestrator of what the pause held beside it; one that could not go is asked of as well.
+    await vi.waitFor(() => expect(stand.heldMayGo.mock.calls.slice(2)).toEqual([['demo-00000183'], ['demo-00000050']]))
+    stand.heldMayGo.mockClear()
+    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined).mockImplementationOnce(() => undefined)
+    lifted.mockRejectedValue(new Error('the lift failed'))
+    for (const listener of stand.projects.listeners) listener()
+    await vi.waitFor(() => expect(stand.heldMayGo.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']]))
     stand.projects.list = []
     continued.mockRestore()
     lifted.mockRestore()

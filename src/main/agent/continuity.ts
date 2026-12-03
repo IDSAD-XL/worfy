@@ -314,13 +314,13 @@ export interface ContinuityDeps {
   hold?(projectId: string, record: LiveSession): void
   release?(projectId: string, nodeId: string): void
   /**
-   * Whether an Autopilot Run has a claim on the Project's Orchestrator — it goes on, starts, waits, or a restart cut it
-   * off — or that is not known yet (the journals are not read). Without it, none has.
+   * Whether an Autopilot Run has a claim on the Project's Orchestrator: it goes on, starts or waits (`owns`), a restart
+   * cut it off and it waits for Resume or Discard (`cut-off`), or that is not known yet. Without it, none has.
    */
   run?(projectId: string): RunClaim
 }
 
-export type RunClaim = 'none' | 'owns' | 'unknown'
+export type RunClaim = 'none' | 'owns' | 'cut-off' | 'unknown'
 
 /** Why a Session of a paused Project was not continued: the chip's reason. */
 export const PAUSED_REASON = 'the Project is paused'
@@ -351,7 +351,17 @@ interface WaitingQueue {
 export const RUN_OWNS_REASON = 'an Autopilot run owns the Orchestrator; its queue of before the restart waits'
 /** Why nothing goes on yet: whether a restart cut off a Run of the Project is not read yet. */
 export const RUN_UNKNOWN_REASON = 'whether an Autopilot run owns the Orchestrator is not known yet'
+/** Why nothing goes on yet: the Run is a person's to decide on, and a Resume takes the Orchestrator. */
+export const RUN_CUT_OFF_REASON = 'an Autopilot run a restart cut off waits for Resume or Discard'
+/** Why what was held does not go on at all. */
+export const RUN_TOOK_REASON = 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued'
 const WORKED_REASON = 'it has worked since, started by hand'
+const QUEUE_BACK_REASON = 'its queue of before the restart is back, held'
+
+/** The reasons of what is still held. */
+const HELD_REASONS: ReadonlySet<string | null> = new Set([PAUSED_REASON, RUN_UNKNOWN_REASON, RUN_CUT_OFF_REASON])
+/** Why nothing of the Orchestrator goes on yet, by the claim of a Run; null for the claims that decide. */
+const claimHolds = (claim: RunClaim): string | null => (claim === 'unknown' ? RUN_UNKNOWN_REASON : claim === 'cut-off' ? RUN_CUT_OFF_REASON : null)
 
 /** A record of which only the queue waits (an Orchestrator's, held). */
 const queueOnly = (record: LiveSession): boolean => record.kind === 'orchestrator' && record.paused === true && !inTurn(record) && record.queue.held
@@ -444,20 +454,30 @@ export class Continuity {
   /**
    * The Project's pause was lifted, or a Run left its Orchestrator: what run() held in it goes on as it would have at the
    * start, one after another — unless a person has worked in it meanwhile. Nothing while the Project is paused, and what
-   * had not started when it was paused again stays held. The queue of an Orchestrator that does not go on waits, and is
-   * given back held as soon as no Run has a claim on it.
+   * had not started when it was paused again stays held. While a Run a restart cut off waits for Resume or Discard, the
+   * Orchestrator's stays held whole: Discard lets it go on, a Run that goes on takes its place. The queue of an
+   * Orchestrator that does not go on waits, and is given back held as soon as no Run has a claim on it.
    */
   async resume(projectId: string): Promise<ContinuityOutcome[]> {
     if (this.paused(projectId)) return []
-    const unknown = this.claim(projectId) === 'unknown'
-    const taken = this.held.filter((each) => each.projectId === projectId && !(unknown && each.kind === 'orchestrator'))
+    const claim = this.claim(projectId)
+    const waits = claimHolds(claim)
+    const mine = this.held.filter((each) => each.projectId === projectId)
+    const left = mine.filter((each) => waits !== null && each.kind === 'orchestrator')
+    const taken = mine.filter((each) => !left.includes(each))
     this.held = this.held.filter((each) => !taken.includes(each))
     // Asked of all before the first goes on: a message of worfy's own is work of the Orchestrator too.
-    const judged = taken.map((each) => ({ each, again: this.untouched(each) ? each.again : null }))
+    const judged = taken.map((each) => {
+      const owned = claim === 'owns' && each.kind === 'orchestrator'
+      const why = each.again === null ? QUEUE_BACK_REASON : owned ? RUN_TOOK_REASON : WORKED_REASON
+      return { each, again: !owned && this.untouched(each) ? each.again : null, why }
+    })
     const outcomes: ContinuityOutcome[] = []
-    for (const { each, again } of judged) {
+    // One that is not known yet is told of when it is.
+    if (waits === RUN_CUT_OFF_REASON) for (const { nodeId, kind } of left) outcomes.push({ projectId, nodeId, kind, outcome: 'interrupted', reason: waits })
+    for (const { each, again, why } of judged) {
       const { nodeId, kind } = each
-      let outcome: ContinuityOutcome = { projectId, nodeId, kind, outcome: 'skipped', reason: WORKED_REASON }
+      let outcome: ContinuityOutcome = { projectId, nodeId, kind, outcome: 'skipped', reason: why }
       try {
         if (again !== null) outcome = await again()
       } catch (error) {
@@ -467,11 +487,15 @@ export class Continuity {
         each.failed?.(reason)
       }
       if (outcome.outcome === 'continued') this.released(each, true)
-      else if (outcome.reason !== PAUSED_REASON) {
+      else if (!HELD_REASONS.has(outcome.reason)) {
         // Where a person worked the queue goes back at once; what worfy could not continue waits for the next occasion.
         if (each.queue === null) this.released(each, false)
         else if (again !== null) this.keepQueue(each.queue)
-        else outcome = { ...outcome, reason: (await this.giveBack(each.queue)) ?? outcome.reason }
+        else {
+          const reason = await this.giveBack(each.queue)
+          if (why === RUN_TOOK_REASON && reason !== null) outcome = { ...outcome, reason: `${why}; ${reason}` }
+          else outcome = { ...outcome, reason: reason ?? why }
+        }
       }
       outcomes.push(outcome)
     }
@@ -486,7 +510,7 @@ export class Continuity {
     const { project, record } = queue
     const claimed = (): string | null => {
       const claim = this.claim(project.id)
-      return claim === 'none' ? null : claim === 'owns' ? RUN_OWNS_REASON : RUN_UNKNOWN_REASON
+      return claim === 'owns' ? RUN_OWNS_REASON : claimHolds(claim)
     }
     let reason = claimed()
     try {
@@ -531,7 +555,6 @@ export class Continuity {
   }
 
   private untouched(held: Held): boolean {
-    if (held.kind === 'orchestrator' && this.claim(held.projectId) !== 'none') return false
     try {
       return this.deps.untouched?.(held.projectId, held.kind === 'orchestrator' ? null : held.nodeId, held.sessionId) ?? true
     } catch (error) {
@@ -612,7 +635,7 @@ export class Continuity {
         // One a start before this one held was within the hour then, as a record is: the pause is not its age.
         const outcome = await this.oneWave(wave, each, startedAt, heldBefore.some((before) => before.projectId === projectId && before.at === each.at))
         if (outcome.outcome === 'continued') wave.release?.(projectId)
-        else if (outcome.reason !== PAUSED_REASON && outcome.reason !== RUN_UNKNOWN_REASON) wave.settle?.(projectId)
+        else if (!HELD_REASONS.has(outcome.reason)) wave.settle?.(projectId)
         outcomes.push(outcome)
       } catch (error) {
         this.log(`worfy: the Orchestrator of ${projectId} was not continued after the restart at a Wave boundary: ${messageOf(error)}`)
@@ -631,15 +654,16 @@ export class Continuity {
     let reason: string | null = null
     if (startedAt - restart.at >= CONTINUE_WITHIN_MS && !heldBefore) reason = 'worfy restarted more than an hour before it started again'
     else if (continued.length >= CONTINUE_CAP) reason = `worfy continued it ${CONTINUE_CAP} times within the hour already`
-    // One the pause held, and a Run with a claim on its Orchestrator by now; one not known yet is waited for.
+    // One the pause held, and a Run with a claim on its Orchestrator by now; one not known yet, or not decided on, is waited for.
     const claim = heldBefore ? this.claim(projectId) : 'none'
     if (reason === null && claim === 'owns') reason = 'an Autopilot run owns the Orchestrator'
-    const brief = reason === null && claim !== 'unknown' && !this.paused(projectId) ? await wave.brief(projectId, epic) : null
+    const waits = claimHolds(claim)
+    const brief = reason === null && waits === null && !this.paused(projectId) ? await wave.brief(projectId, epic) : null
     // Read right before it starts: the brief takes a moment, and the pause may have been pressed meanwhile.
-    if (reason === null && (claim === 'unknown' || this.paused(projectId))) {
+    if (reason === null && (waits !== null || this.paused(projectId))) {
       this.held.push({ projectId, nodeId: '', kind: 'orchestrator', sessionId: null, queue: null, again: () => this.oneWave(wave, restart, startedAt, heldBefore) })
       wave.hold?.(restart)
-      reason = this.paused(projectId) ? PAUSED_REASON : RUN_UNKNOWN_REASON
+      reason = this.paused(projectId) ? PAUSED_REASON : waits
     }
     if (reason !== null) {
       this.log(`worfy: the Orchestrator of ${projectId} was not continued with ${epic} after the restart at a Wave boundary: ${reason}`)
@@ -672,6 +696,12 @@ export class Continuity {
       from.kind !== 'orchestrator' || entriesOf(from) === 0
         ? null
         : { project, record: from, delivery: { text: null, queue: { ...queueEntries(from.queue), paused: true }, before: [], after: [`${said}; the queue is back, held`] } }
+    /** At a start a record that does not go on is gone, as ever; a queue that waited through the pause waits on (at a lift: resume()). */
+    const keepWaiting = (): void => {
+      const from = waiting ?? (record.paused === true ? record : null)
+      const back = from === null ? null : waitingOf(from)
+      if (back !== null) this.keepQueue(back)
+    }
     if (queueOnly(record)) {
       const back = waitingOf(record)
       if (back === null) return done('skipped', 'it waits for nothing')
@@ -724,12 +754,13 @@ export class Continuity {
       held = reason === null && this.paused(project.id)
     }
     if (held) reason = PAUSED_REASON
-    // What the pause held, and a Run with a claim on its Orchestrator by now; one not known yet is waited for.
+    // What the pause held, and a Run with a claim on its Orchestrator by now; one not known yet, or not decided on, is waited for.
     const claim = reason === null && record.kind === 'orchestrator' && (lifted || record.paused === true) ? this.claim(project.id) : 'none'
-    if (claim === 'owns') reason = RUN_OWNS_REASON
-    if (claim === 'unknown' && !lifted) {
+    if (claim === 'owns') reason = RUN_TOOK_REASON
+    const waits = claimHolds(claim)
+    if (waits !== null) {
       held = true
-      reason = RUN_UNKNOWN_REASON
+      reason = waits
     }
 
     const after = [text === null ? `${said}; the queue is back` : `${said}, sent "continue"`]
@@ -752,12 +783,7 @@ export class Continuity {
           failed: chip,
         })
         this.deps.hold?.(project.id, record)
-      } else if (!lifted) {
-        // At a start a refused record is gone, as ever; a queue that waited through the pause waits on (at a lift: resume()).
-        const waits = waiting ?? (record.paused === true ? record : null)
-        const back = waits === null ? null : waitingOf(waits)
-        if (back !== null) this.keepQueue(back)
-      }
+      } else if (!lifted) keepWaiting()
       return done('interrupted', reason)
     }
 
@@ -770,7 +796,14 @@ export class Continuity {
       if (!lifted) deliverRestart(session, { text, queue, before: [], after })
       return done('continued', null)
     }
-    deliverRestart(await this.deps.orchestrator(project.id), { text, queue, before: [], after })
+    let session: ContinuedSession
+    try {
+      session = await this.deps.orchestrator(project.id)
+    } catch (error) {
+      if (!lifted) keepWaiting()
+      throw error
+    }
+    deliverRestart(session, { text, queue, before: [], after })
     // At once, before the record is written with the same queue twice.
     if (lifted) this.deps.release?.(project.id, record.nodeId)
     return done('continued', null)

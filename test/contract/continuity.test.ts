@@ -481,7 +481,7 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
   function pause(paused = true) {
     const given: string[] = []
     const session = { send: (text: string) => given.push(text), notice: (text: string) => given.push(`notice: ${text}`), adoptQueue: (queue: { items: readonly { text: string }[]; paused: boolean }) => given.push(`${queue.paused ? 'held queue' : 'queue'}: ${queue.items.map((item) => item.text).join(', ')}`) }
-    const state = { paused, untouched: true, given, opened: 0, run: 'none' as 'none' | 'owns' | 'unknown', released: [] as string[], kept: [] as LiveSession[] }
+    const state = { paused, untouched: true, given, opened: 0, run: 'none' as 'none' | 'owns' | 'cut-off' | 'unknown', released: [] as string[], kept: [] as LiveSession[] }
     return {
       state,
       deps: {
@@ -597,7 +597,7 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     state.paused = false
     state.untouched = false
     state.run = 'owns'
-    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: 'an Autopilot run owns the Orchestrator; its queue of before the restart waits' }])
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued; an Autopilot run owns the Orchestrator; its queue of before the restart waits' }])
     // A restart now: the message of before the first one is not in the file any more.
     expect(state.kept.at(-1)).toMatchObject({ nodeId: 'orch', state: 'idle', queue: { items: [{ text: 'next' }], held: true } })
     state.run = 'none'
@@ -608,7 +608,7 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     // Judged already: the message of the restart does not come back with the queue.
     state.untouched = true
     opens = true
-    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: 'it has worked since, started by hand' }])
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: 'its queue of before the restart is back, held' }])
     expect(state.given).toEqual(['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
     expect(state.released).toEqual(['orch'])
   })
@@ -726,9 +726,139 @@ describe('a paused Project (worfy-polish ticket 183)', () => {
     expect(fresh.state.given).toEqual([expect.stringMatching(/^worfy restarted at/u), 'held queue: next, mine', expect.stringMatching(/sent "continue"$/u)])
   })
 
+  const CUT_OFF = 'an Autopilot run a restart cut off waits for Resume or Discard'
+  const TOOK = 'an Autopilot run took the Orchestrator over; what the restart cut off is not continued'
+  const RESTARTED = expect.stringMatching(/^worfy restarted at/u)
+
+  for (const [name, queue] of [
+    ['a turn', []],
+    ['a turn with a queue', [item('next')]],
+  ] as const) {
+    const record: LiveSession = { ...ORCH, queue: { items: [...queue], held: false } }
+
+    /** The turn held by the pause, the pause lifted while a Run cut off earlier waits for a person. */
+    const lifted = async () => {
+      writeRecords([record])
+      writeTranscript([said('go on', 3)])
+      const { state, deps } = pause()
+      const made = continuity(app('interrupt'), deps)
+      await made.run()
+      state.paused = false
+      state.run = 'cut-off'
+      expect(await made.resume(PROJECT)).toEqual([{ projectId: PROJECT, nodeId: 'orch', kind: 'orchestrator', outcome: 'interrupted', reason: CUT_OFF }])
+      expect(state.opened).toBe(0)
+      expect(state.released).toEqual([])
+      expect(state.kept.at(-1)).toEqual(record)
+      expect(made.heldProjects()).toEqual([PROJECT])
+      return { state, made }
+    }
+
+    it(`${name}, and a Run cut off that waits for a person: held at the lift with that reason; Discard, and it goes on`, async () => {
+      const { state, made } = await lifted()
+      state.run = 'none'
+      expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'continued', reason: null }])
+      expect(state.given).toEqual([RESTARTED, ...queue.map(({ text }) => `queue: ${text}`), expect.stringMatching(/sent "continue"$/u)])
+      expect(new Set(state.released)).toEqual(new Set(['orch']))
+      expect(made.heldProjects()).toEqual([])
+    })
+
+    it(`${name}, and a Run cut off that a person resumes: the Run takes the Orchestrator, the turn is reported, a queue comes back held after the Run`, async () => {
+      const { state, made } = await lifted()
+      state.run = 'owns'
+      const queueWaits = '; an Autopilot run owns the Orchestrator; its queue of before the restart waits'
+      expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: `${TOOK}${queue.length === 0 ? '' : queueWaits}` }])
+      expect(state.opened).toBe(0)
+      expect(state.released).toEqual(queue.length === 0 ? ['orch'] : [])
+      // The Run has worked in it by its end.
+      state.run = 'none'
+      state.untouched = false
+      expect(await made.resume(PROJECT)).toMatchObject(queue.length === 0 ? [] : [{ outcome: 'skipped', reason: 'its queue of before the restart is back, held' }])
+      expect(state.given).toEqual(queue.length === 0 ? [] : ['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
+      expect(state.released).toEqual(['orch'])
+      expect(made.heldProjects()).toEqual([])
+    })
+
+    it(`${name}, and a Run cut off: a person works in the Orchestrator before the Discard, and it gets no message`, async () => {
+      const { state, made } = await lifted()
+      state.untouched = false
+      expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'interrupted', reason: CUT_OFF }])
+      state.run = 'none'
+      expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'skipped', reason: 'it has worked since, started by hand' }])
+      expect(state.given).toEqual(queue.length === 0 ? [] : ['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
+      expect(state.released).toEqual(['orch'])
+      expect(made.heldProjects()).toEqual([])
+    })
+
+    it(`${name}, and a Run still cut off at the start after the lift: held with that reason, its age that of before; Discard, and it goes on`, async () => {
+      writeRecords([{ ...record, lastEventAt: Date.now() - 300 * MINUTE, paused: true }])
+      writeTranscript([said('go on', 3)])
+      const { state, deps } = pause(false)
+      state.run = 'cut-off'
+      const made = continuity(app('interrupt'), deps)
+      expect(await made.run()).toMatchObject([{ outcome: 'interrupted', reason: CUT_OFF }])
+      expect(state.kept).toMatchObject([{ state: 'busy', queue: record.queue, paused: true }])
+      state.run = 'none'
+      expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'continued' }])
+      expect(state.given[0]).toEqual(RESTARTED)
+    })
+  }
+
+  it('a queue that waits, and a Run cut off that waits for a person: it waits on, and is back after the Discard', async () => {
+    writeRecords([WAITING])
+    const { state, deps } = pause(false)
+    state.run = 'cut-off'
+    const made = continuity(app('interrupt'), deps)
+    expect(await made.run()).toMatchObject([{ outcome: 'interrupted', reason: CUT_OFF }])
+    expect(await made.resume(PROJECT)).toMatchObject([{ outcome: 'interrupted', reason: CUT_OFF }])
+    expect(state.opened).toBe(0)
+    state.run = 'none'
+    await made.resume(PROJECT)
+    expect(state.given).toEqual(['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
+  })
+
+  it('a Run cut off does not hold a Session Node', async () => {
+    savedNode()
+    writeRecords([RECORD])
+    writeTranscript([said('go on', 3)])
+    const h = app('interrupt', [{ sessionId: SDK, cwd: repo }])
+    const { state, deps } = pause()
+    const made = continuity(h, deps)
+    await made.run()
+    state.paused = false
+    state.run = 'cut-off'
+    expect(await made.resume(PROJECT)).toMatchObject([{ kind: 'session-node', outcome: 'continued' }])
+  })
+
+  it('a Run that comes to own the Orchestrator at a start after the lift: the turn is reported as left to it, its queue waits', async () => {
+    writeRecords([{ ...ORCH, queue: { items: [item('next')], held: false }, paused: true }])
+    writeTranscript([said('go on', 3)])
+    const { state, deps } = pause(false)
+    state.run = 'owns'
+    const made = continuity(app('interrupt'), deps)
+    expect(await made.run()).toMatchObject([{ outcome: 'interrupted', reason: TOOK }])
+    expect(state.kept.at(-1)).toMatchObject({ state: 'idle', queue: { items: [{ text: 'next' }], held: true } })
+  })
+
+  it('the Orchestrator does not open at the start: the queue that waited beside its turn waits on', async () => {
+    for (const records of [[WAITING, { ...ORCH, queue: { items: [item('mine')], held: false } }], [{ ...ORCH, queue: { items: [item('next')], held: false }, paused: true as const }]]) {
+      writeRecords(records)
+      writeTranscript([said('go on', 3)])
+      const { state, deps } = pause(false)
+      let opens = false
+      const made = continuity(app('interrupt'), { ...deps, orchestrator: () => (opens ? deps.orchestrator() : Promise.reject(new Error('it does not open'))) })
+      expect(await made.run()).toMatchObject([{ outcome: 'skipped', reason: 'it does not open' }])
+      expect(state.kept.at(-1)).toMatchObject({ nodeId: 'orch', state: 'idle', queue: { items: [{ text: 'next' }], held: true } })
+      opens = true
+      await made.resume(PROJECT)
+      expect(state.given).toEqual(['held queue: next', expect.stringMatching(/; the queue is back, held$/u)])
+      expect(made.heldProjects()).toEqual([])
+    }
+  })
+
   it('a continuation of the Orchestrator that fails or is refused at the lift leaves its queue waiting; the next occasion gives it back, held, and no message', async () => {
-    for (const refusal of ['throws', 'runs elsewhere'] as const) {
-      writeRecords([{ ...ORCH, queue: { items: [item('next')], held: false } }])
+    // Held by this start, or by one before it.
+    for (const [refusal, before] of [['throws', {}], ['throws', { paused: true as const }], ['runs elsewhere', {}]] as const) {
+      writeRecords([{ ...ORCH, queue: { items: [item('next')], held: false }, ...before }])
       writeTranscript([said('go on', 3)])
       const { state, deps } = pause()
       let fails = true

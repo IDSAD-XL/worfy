@@ -133,9 +133,14 @@ export function autopilotHandlers(
       return current.startNow?.(projectId) ?? current.state(projectId)
     }),
     // Resume and Discard of a Run a restart cut off (worfy-continuity ticket 06).
-    defineHandler(autopilotResume, ({ projectId }) => {
+    defineHandler(autopilotResume, async ({ projectId }) => {
       const current = autopilot()
-      return current.resumeCutOff?.(projectId) ?? current.state(projectId)
+      try {
+        return (await current.resumeCutOff?.(projectId)) ?? current.state(projectId)
+      } finally {
+        // What the pause held beside that Run is told it was taken over (worfy-polish ticket 183).
+        heldMayGo(projectId)
+      }
     }),
     defineHandler(autopilotDiscard, ({ projectId }) => {
       const current = autopilot()
@@ -321,7 +326,10 @@ export async function continueCutOffRuns(): Promise<void> {
   const autopilot = sharedAutopilot()
   projectStore().onChange(() => {
     for (const { id } of projectStore().list()) {
-      autopilot.pauseLifted(id).catch((error: unknown) => console.error(`[autopilot] ${id}: could not continue the Run its pause held`, error))
+      autopilot
+        .pauseLifted(id)
+        .catch((error: unknown) => console.error(`[autopilot] ${id}: could not continue the Run its pause held`, error))
+        .finally(() => heldMayGo(id))
     }
   })
   for (const project of projectStore().list()) {

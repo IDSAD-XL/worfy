@@ -219,7 +219,9 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     expect(await h.start()).toEqual({ refusal: `A Run of Epic ${EPIC} cut off by the restart of worfy waits: Resume or Discard it first` })
     expect(h.journals()).toHaveLength(1)
 
+    expect(autopilot.claim(PROJECT)).toBe('cut-off')
     const resumed = await autopilot.resumeCutOff(PROJECT)
+    expect(autopilot.claim(PROJECT)).toBe('owns')
     expect(resumed).toMatchObject({ status: 'running', run: runOf(h) })
     expect(resumed.cutOff).toBeUndefined()
     await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the resumed Run')
@@ -243,13 +245,14 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     // Its claim on the Orchestrator (a queue the pause held waits for its end): not known before the journals are read.
     expect(autopilot.claim(PROJECT)).toBe('unknown')
     expect(await autopilot.continueCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' }, message: 'The Project is paused: the Run goes on when the Project is resumed' })
-    expect(autopilot.claim(PROJECT)).toBe('owns')
+    expect(autopilot.claim(PROJECT)).toBe('cut-off')
     expect(await autopilot.pauseLifted(PROJECT)).toMatchObject({ cutOff: { after: 'quit' } })
     expect(waveCommands(h)).toEqual([WAVE_1])
 
     h.setPaused(false)
     const lifted = autopilot.pauseLifted(PROJECT)
-    expect(autopilot.claim(PROJECT)).toBe('owns')
+    // Its checks may still refuse it.
+    expect(autopilot.claim(PROJECT)).toBe('cut-off')
     expect(await lifted).toMatchObject({ status: 'running', epic: EPIC })
     expect(autopilot.claim(PROJECT)).toBe('owns')
     await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
@@ -257,6 +260,28 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     expect(waveCommands(h)).toHaveLength(2)
     await autopilot.forceStop(PROJECT)
     expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'quit', continued: 'quit', waves: 2 }))).toEqual([])
+  })
+
+  it('the claim of a Run the start continues: not known until it goes on or is refused; a failed read of it leaves none', async () => {
+    const { h, grace } = quitRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    await inWave1(h)
+    await grace.leave('quit')
+    const refused = h.restartApp()
+    const during: string[] = []
+    vi.spyOn(refused as unknown as { ownChecks(): Promise<never> }, 'ownChecks').mockImplementationOnce(() => {
+      during.push(refused.claim(PROJECT))
+      return Promise.reject(new Error('the Epic cannot be read'))
+    })
+    expect(await refused.continueCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' }, message: 'the Epic cannot be read' })
+    expect(during).toEqual(['unknown'])
+    expect(refused.claim(PROJECT)).toBe('cut-off')
+    await refused.discardCutOff(PROJECT)
+    expect(refused.claim(PROJECT)).toBe('none')
+
+    const unread = h.restartApp()
+    vi.spyOn(unread as unknown as { cutOffToContinue(): Promise<never> }, 'cutOffToContinue').mockRejectedValueOnce(new Error('the state cannot be told'))
+    await expect(unread.continueCutOff(PROJECT)).rejects.toThrow('the state cannot be told')
+    expect(unread.claim(PROJECT)).toBe('none')
   })
 
   it('a Run that waits for Resume by its own rule is not continued by the lift of a pause', async () => {
