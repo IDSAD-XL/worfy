@@ -78,7 +78,7 @@ Code: `harness/bin/land:1136-1137` · key lines: 1136
 
 ## 5. Каждый путь в обход — отдельный PR в одном test-е
 
-Code: `harness/bin/tests/land-story.test.sh:148-162` · key lines: 148, 149
+Code: `harness/bin/tests/land-story.test.sh:159-178` · key lines: 159, 174, 177
 
 ```bash
 exempt_waits 2 "one file of code beside them"
@@ -96,9 +96,15 @@ exempt_waits 13 "a path with backslashes"
 exempt_waits 14 "a path with .."
 exempt_waits 15 "no change at all"
 exempt_waits 16 "no fork point: the changed paths cannot be read"
+exempt_waits 18 "code in the first commit, a note in the second"
+exempt_waits 20 "a submodule replaced by a file"
+exempt_waits 21 "a folder in other letter case"
+grep -qx "#22 waits: the owner's mark: verification paths added to the trail of e 022" "$W/out" \
+    && ok "story exempt: a verification path added to a trail still waits for the owner's mark" || bad "story exempt, a trail: $(grep '^#22 ' "$W/out")"
 ```
 
-- Что делает: в одном запуске `land` 17 PR-ов; влит только первый, остальные ждут story с её причиной.
+- Что делает: в одном запуске `land` 22 PR-а; влиты первый и 19-й (ветка ниже конца main), остальные ждут:
+  почти все — story, 22-й — отметку владельца за путь проверки в trail.
 - Почему здесь: ticket называет contract-test-ы `land`.
 - Без него: исключение, которое пропускает код, осталось бы незамеченным.
 - Требование: [Готово, когда](../issues/188-pr-без-кода-не-требует-code-story.md#готово-когда)
@@ -111,7 +117,7 @@ Story, которая в PR есть, проверяется как раньше
 
 ## 7. Как проверено
 
-- `bash harness/bin/tests/land-story.test.sh` — до правки exit 1, 4 failed; после — exit 0, 59 passed.
+- `bash harness/bin/tests/land-story.test.sh` — до правки exit 1, 4 failed; после — exit 0, 63 passed.
 - `node scripts/vitest-electron.mjs` с `harness-scripts-1..4` (две части) и `harness-*.test.ts` — exit 0.
 
 ## Проверить себя
