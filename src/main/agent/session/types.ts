@@ -68,6 +68,12 @@ export type CanUseToolHandler = (toolName: string, input: Record<string, unknown
 /** The part of the SDK's Query a Session uses; fake-query.ts implements it too. */
 export interface QueryHandle extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>
+  /**
+   * Ctrl+B of Claude Code's terminal (worfy-polish ticket 205): moves the foreground task the tool call `toolUseId`
+   * started to the background, or all of them without an id. False: an id that matches none; rejects when background
+   * tasks are turned off. Optional, as a query that lacks it moves nothing.
+   */
+  backgroundTasks?(toolUseId?: string): Promise<boolean>
   close(): void
   accountInfo(): Promise<AccountInfoLike>
   /** undefined: Claude Code's default model. */

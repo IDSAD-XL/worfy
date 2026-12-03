@@ -901,6 +901,10 @@
   font-style: normal;
 }
 
+.w-pmsg__unqueue svg {
+  vertical-align: -2px;
+}
+
 .w-pmsg__unqueue {
   padding: 0 2px;
   border: 0;
@@ -1410,6 +1414,37 @@
   min-height: 20px;
 }
 
+.w-tr__tool-head {
+  display: flex;
+  align-items: center;
+}
+
+/* «Move to background» of a running call (worfy-polish ticket 205): lower than the line, so a row keeps its height. */
+.w-tr__move {
+  flex: none;
+  width: 24px;
+  height: 20px;
+  margin-right: var(--space-1);
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--text-secondary);
+}
+
+.w-tr__move:hover:where(:not([aria-disabled='true'])) {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.w-tr__move:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .w-tr__tool-line,
 .w-tr__fold-line {
   width: 100%;
@@ -1424,6 +1459,10 @@
   font: inherit;
   font-size: var(--text-12);
   text-align: left;
+}
+
+.w-tr__tool-line {
+  min-width: 0;
 }
 
 .w-tr__fold-line {

@@ -394,6 +394,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'agent.mcpAction',
     // Allow all of the servers not allowed in the Project (worfy-mcp-live ticket 09): writes the Profile, restarts the Session.
     'agent.mcpAllowAll',
+    // As Interrupt (worfy-polish ticket 205): it changes what the Session's agent does.
+    'agent.moveToBackground',
     'agent.permission',
     'agent.queueRemove',
     'agent.queueSend',

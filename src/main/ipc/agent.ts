@@ -56,6 +56,7 @@ import {
   agentMcp,
   agentMcpAction,
   agentMcpAllowAll,
+  agentMoveToBackground,
   agentModels,
   agentPermission,
   agentQueueRemove,
@@ -353,6 +354,11 @@ export function agentHandlers(
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, 'interrupted the turn')
       return { interrupted: await session.interrupt() }
+    }),
+    defineHandler(agentMoveToBackground, async ({ sessionId, toolUseId }) => {
+      const session = registry().get(sessionId)
+      registry().noteInput(sessionId, 'moved a command to the background')
+      return { refused: await session.moveToBackground(toolUseId) }
     }),
     // Restart of the hint line of a quiet turn (worfy-stuck-agents ticket 06); the Session refuses what it must.
     defineHandler(agentRestart, ({ sessionId }) => {
