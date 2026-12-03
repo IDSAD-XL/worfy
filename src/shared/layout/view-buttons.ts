@@ -1,16 +1,16 @@
-// The View button layout (worfy-layout ticket 02): which of the six View buttons sits in which zone
+// The View button layout (worfy-layout ticket 02): which of the seven View buttons sits in which zone
 // of the window — the header, the sidebar's rail or the footer — and in what order. It is not the
 // Layout of CONTEXT.md (the Nodes of a Canvas, the other files of this folder): it lives in the app
 // settings of this Machine (`viewButtons`, src/shared/settings/app-settings.ts). No React here: the
 // store of main repairs what it reads and what a window sends with these functions, and the renderer
 // moves buttons with them.
 //
-// Each of the six ids is always in exactly one zone: a View button can be moved, never hidden (Q6 of
+// Each of the seven ids is always in exactly one zone: a View button can be moved, never hidden (Q6 of
 // the spec). A zone may be empty.
 import { z } from 'zod'
 
 /** The views that have a View button; `history` is Runs. The other two views (`story`, `changes`) have none. */
-export const VIEW_BUTTON_IDS = ['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'acceptance'] as const
+export const VIEW_BUTTON_IDS = ['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'acceptance', 'schedules'] as const
 export const viewButtonIdSchema = z.enum(VIEW_BUTTON_IDS)
 export type ViewButtonId = z.output<typeof viewButtonIdSchema>
 
@@ -25,7 +25,7 @@ export type ViewButtons = Record<ViewZone, ViewButtonId[]>
 export const DEFAULT_VIEW_BUTTONS: Readonly<Record<ViewZone, readonly ViewButtonId[]>> = Object.freeze({
   header: Object.freeze(['canvas', 'session'] as const),
   rail: Object.freeze(['pull-requests', 'acceptance'] as const),
-  footer: Object.freeze(['pipeline', 'history'] as const),
+  footer: Object.freeze(['pipeline', 'history', 'schedules'] as const),
 })
 
 /** A layout as the functions below take it: one they made, the default, or one of the settings. */
@@ -44,7 +44,7 @@ export const viewButtonsPatchSchema = z.object({
   footer: z.array(viewButtonIdSchema),
 })
 
-/** A layout as the settings hold it: each of the six ids in exactly one zone. */
+/** A layout as the settings hold it: each of the seven ids in exactly one zone. */
 export const viewButtonsSchema = viewButtonsPatchSchema.refine(complete, 'each View button sits in exactly one zone')
 
 function copyOf(layout: AnyViewButtons): ViewButtons {

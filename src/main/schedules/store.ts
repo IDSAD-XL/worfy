@@ -14,6 +14,7 @@
 // Roll back (ADR-0089), or one edited by hand — is left out and stays in the file as it is, and the other Schedules go
 // on; so does a line of a history, and so do the keys this build does not know. The log never names the text of a prompt.
 import { createHash, randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { nextOccurrences } from '../../shared/schedules/recurrence'
@@ -89,7 +90,8 @@ const refuseNoDates = (rule: Schedule['rule']): void => {
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const hasId = (raw: unknown, id: string): boolean => isObject(raw) && raw.id === id
 
-export class ScheduleStore {
+/** Emits `changed` with the id of a Project, after each write that changed its Schedules or their history. */
+export class ScheduleStore extends EventEmitter<{ changed: [projectId: string] }> {
   /**
    * The records as they were last parsed, by their JSON: reading a rule checks its first 500 dates, which is too much to
    * do for every Schedule on every call.
@@ -100,7 +102,9 @@ export class ScheduleStore {
   constructor(
     private readonly dir: string,
     private readonly options: { now?: () => number } = {},
-  ) {}
+  ) {
+    super()
+  }
 
   private now(): number {
     return (this.options.now ?? appNow)()
@@ -176,7 +180,7 @@ export class ScheduleStore {
     const schedule = { ...accepted, id: randomUUID(), handledUntil: now, paused: null, consent: { fingerprint: fingerprintOf(accepted), acceptedAt: now, from } }
     const made = recordSchema.parse({ ...schedule, slug: freeSlug(accepted.name, this.namesakes(entries, schedule)) })
     this.refuseOverLimit(entries, undefined, made)
-    this.write(file, [...entries, { raw: {}, schedule: made }])
+    this.write(file, [...entries, { raw: {}, schedule: made }], made.projectId)
     return made
   }
 
@@ -230,11 +234,12 @@ export class ScheduleStore {
 
   /** Deletes the Schedule, with every record that has its id, and its history; worktrees and branches stay. */
   remove(id: string): void {
-    this.get(id)
+    const { projectId } = this.get(id)
     const { file, entries } = this.read()
     this.write(
       file,
       entries.filter(({ raw }) => !hasId(raw, id)),
+      projectId,
     )
     removeFile(this.runsFile(id))
   }
@@ -247,13 +252,14 @@ export class ScheduleStore {
 
   /** Writes a line of history: a new one at the end, one with an id the history has in its place. */
   putRun(id: string, run: ScheduledRun): void {
-    const { id: schedule } = this.get(id)
+    const { id: schedule, projectId } = this.get(id)
     const line = scheduledRunSchema.parse(run)
     const file = this.runs(schedule)
     const at = file.runs.findIndex((raw) => hasId(raw, line.id))
     if (at === -1) file.runs.push(line)
     else file.runs[at] = line
     writeJsonFile(this.runsFile(schedule), runsFileSchema, { ...file, runs: file.runs.slice(-SCHEDULE_HISTORY_MAX) })
+    this.emit('changed', projectId)
   }
 
   /** The lines of the history as they lie in the file: one that does not read is not shown and stays as it is. */
@@ -274,6 +280,8 @@ export class ScheduleStore {
     this.write(
       file,
       entries.map((entry) => (entry.schedule === before ? { raw: entry.raw, schedule: after } : entry)),
+      before.projectId,
+      after.projectId,
     )
     return after
   }
@@ -292,10 +300,11 @@ export class ScheduleStore {
     if (active.length >= ACTIVE_SCHEDULES_MAX) throw new Error(ACTIVE_LIMIT_REFUSAL)
   }
 
-  /** A record that does not read goes back as it was; one that does, over the keys it had. */
-  private write(file: z.output<typeof schedulesFileSchema>, entries: readonly Entry[]): void {
+  /** Writes the file and says whose Schedules changed. A record that does not read goes back as it was; one that does, over the keys it had. */
+  private write(file: z.output<typeof schedulesFileSchema>, entries: readonly Entry[], ...projectIds: string[]): void {
     const schedules = entries.map(({ raw, schedule }) => (schedule === null ? raw : { ...(isObject(raw) ? raw : {}), ...schedule }))
     writeJsonFile(this.file, schedulesFileSchema, { ...file, schedules })
+    for (const projectId of new Set(projectIds)) this.emit('changed', projectId)
   }
 }
 

@@ -6,7 +6,7 @@
 // deleted and run only on its own Machine.
 import { z } from 'zod'
 import { acceptedFromSchema, checkedRuleSchema, pauseReasonSchema, SCHEDULE_STATES, scheduledRunSchema, scheduleFieldsSchema, scheduleIdSchema } from '../schedules/schedule'
-import { invokeChannel } from './channels'
+import { eventChannel, invokeChannel } from './channels'
 
 /** A Schedule as the interface shows it: a card, and the fields of the editor. */
 export const scheduleViewSchema = scheduleFieldsSchema.extend({
@@ -28,14 +28,20 @@ export type ScheduleView = z.output<typeof scheduleViewSchema>
 const byId = z.object({ id: scheduleIdSchema })
 const done = z.object({})
 
-/** Every Schedule of the Machine; a Linked machine gets those of the Projects it sees. */
-export const schedulesList = invokeChannel('schedules.list', z.void(), z.object({ schedules: z.array(scheduleViewSchema) }), 'project', 'read')
+/** Every Schedule of the Machine, and its time zone; a Linked machine gets the Schedules of the Projects it sees. */
+export const schedulesList = invokeChannel('schedules.list', z.void(), z.object({ schedules: z.array(scheduleViewSchema), timeZone: z.string().min(1) }), 'project', 'read')
 
 /** The last 50 runs of a Schedule, newest first. */
 export const schedulesHistory = invokeChannel('schedules.history', byId, z.object({ runs: z.array(scheduledRunSchema) }), 'project', 'read')
 
 /** Pauses a Schedule: by you, or from the Linked machine that calls. */
 export const schedulesPause = invokeChannel('schedules.pause', byId, done, 'project', 'write')
+
+/**
+ * Sent to every window after a change of a Schedule or of its history, with its Project: a Linked machine does not hear of
+ * a Project kept on this Machine only, and reads the list again as `schedules.list` gives it.
+ */
+export const schedulesChanged = eventChannel('schedules.changed', z.object({ projectId: z.string().min(1) }), 'project', 'read')
 
 /** Accept of a new Schedule: the fields as the person saw them. */
 export const schedulesCreate = invokeChannel('schedules.create', z.object({ fields: scheduleFieldsSchema, from: acceptedFromSchema }), byId, 'local')
@@ -59,6 +65,7 @@ declare module './channels' {
     'schedules.list': typeof schedulesList
     'schedules.history': typeof schedulesHistory
     'schedules.pause': typeof schedulesPause
+    'schedules.changed': typeof schedulesChanged
     'schedules.create': typeof schedulesCreate
     'schedules.update': typeof schedulesUpdate
     'schedules.accept': typeof schedulesAccept

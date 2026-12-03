@@ -8,7 +8,7 @@ import type { ViewButtons } from '../../src/shared/layout/view-buttons'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
 
-const MOVED: ViewButtons = { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline'] }
+const MOVED: ViewButtons = { header: ['canvas', 'session', 'history'], rail: ['pull-requests', 'acceptance'], footer: ['pipeline', 'schedules'] }
 
 const settings = (revision: number, viewButtons?: ViewButtons): AppSettings => ({
   interfaceScale: 1,

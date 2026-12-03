@@ -172,10 +172,11 @@ describe('the initial marks', () => {
 
   // worfy-schedules ticket 03 (Q17 of the grilling, Q3 of the spec): a Linked machine reads the Schedules and pauses one
   // with full access; it makes, changes, accepts, resumes, deletes and runs none.
-  it('the Schedules: list and history are `project` and `read`, pause `project` and `write`, every other schedules channel `local`', () => {
+  it('the Schedules: list, history and the event of a change are `project` and `read`, pause `project` and `write`, every other schedules channel `local`', () => {
     const schedules = Object.fromEntries(channels.filter((channel) => channel.name.startsWith('schedules.')).map((channel) => [channel.name, [channel.access, channel.use]]))
     expect(schedules).toEqual({
       'schedules.list': ['project', 'read'],
+      'schedules.changed': ['project', 'read'],
       'schedules.history': ['project', 'read'],
       'schedules.pause': ['project', 'write'],
       'schedules.create': ['local', null],

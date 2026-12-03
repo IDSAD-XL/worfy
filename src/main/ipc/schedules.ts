@@ -5,14 +5,15 @@
 // src/main/link/ipc-adapter.ts) sees the Schedules of the Projects it sees: those of the list that are not kept on this
 // Machine only (`localOnly`, as in `projects.list`). Any other Schedule does not exist for it. The link's own filter
 // reads the Project a call names, and these calls name a Schedule, so the filter is here.
-import { schedulesAccept, schedulesCreate, schedulesDelete, schedulesHistory, schedulesList, schedulesPause, schedulesResume, schedulesRunNow, schedulesUpdate, type ScheduleView } from '../../shared/ipc/schedules'
+import { schedulesAccept, schedulesChanged, schedulesCreate, schedulesDelete, schedulesHistory, schedulesList, schedulesPause, schedulesResume, schedulesRunNow, schedulesUpdate, type ScheduleView } from '../../shared/ipc/schedules'
 import { pausedFrom, type Schedule, type ScheduledRun } from '../../shared/schedules/schedule'
+import { toEveryWindow } from '../broadcast'
 import { isRemoteCall } from '../link/caller'
 import { LinkSender } from '../link/ipc-adapter'
 import { appLinkService } from '../link/service'
 import { projectStore } from '../projects/store'
 import { scheduleStore, type ScheduleStore } from '../schedules/store'
-import { defineHandler, type HandlerModule } from './index'
+import { defineHandler, emit, type HandlerModule } from './index'
 
 export interface SchedulesDeps {
   store: () => ScheduleStore
@@ -61,7 +62,7 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
   })
 
   return [
-    defineHandler(schedulesList, (_input, { event }) => ({ schedules: seenBy(event).map(viewOf) })),
+    defineHandler(schedulesList, (_input, { event }) => ({ schedules: seenBy(event).map(viewOf), timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone })),
 
     defineHandler(schedulesHistory, ({ id }, { event }) => {
       refuseUnseen(event, id)
@@ -108,6 +109,14 @@ export function schedulesHandlers(deps: SchedulesDeps): HandlerModule {
     }),
   ] satisfies HandlerModule
 }
+
+/** Tells every window of a change in `store`; what to show they read again (`schedules.list`). */
+export function announceSchedules(store: ScheduleStore): void {
+  store.on('changed', (projectId) => toEveryWindow((client) => emit(client, schedulesChanged, { projectId })))
+}
+
+// Creating the store reads nothing; its files are read on each call.
+announceSchedules(scheduleStore())
 
 /** The handlers over the app's store; loading this module reads nothing. */
 export default schedulesHandlers({
