@@ -2,8 +2,6 @@
 // (src/shared/transcript/parse.ts), how a live event gets its record from the file (src/renderer/session/fork.ts),
 // on which rows of which Sessions the item is, and what a press of it does. The panels are rendered against a fake
 // bridge: no main process, no ~/.claude.
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { foldTranscript } from '../../src/renderer/session/fold'
@@ -194,6 +192,7 @@ async function openFile(data: Record<string, unknown> = WORFY, agentId?: string)
   return navigation
 }
 
+const copies = () => screen.queryAllByRole('button', { name: 'Copy' }).map((item) => item.closest('[data-row]')?.getAttribute('data-testid'))
 const items = () => screen.queryAllByRole('button', { name: 'Fork from here' })
 const rows = () => items().map((item) => item.closest('[data-testid]:not(button)')?.getAttribute('data-testid'))
 const press = (at: number) => fireEvent.click(items()[at] as HTMLElement)
@@ -202,6 +201,7 @@ describe('«Fork from here» in the Session view', () => {
   it("a Session that runs: on the person's message and the agent's, on no tool call, thinking or notice", async () => {
     await openLive()
     expect(rows()).toEqual(['transcript-prompt', 'transcript-text'])
+    expect(copies()).toEqual(['transcript-prompt', 'transcript-text'])
   })
 
   it('a message that came live has it once the transcript file holds it', async () => {
@@ -247,18 +247,20 @@ describe('«Fork from here» in the Session view', () => {
     ['a Session of Codex that does not run', () => openFile({ ...WORFY, vendor: 'codex' })],
     ['a Session started in a terminal', () => openFile({ origin: 'external', source: 'terminal', sessionId: SESSION, cwd: ROOT })],
     ["a Subagent's transcript", () => openFile(WORFY, 'agent-1')],
-  ])('%s has no such item', async (_name, open) => {
+  ])('%s has no such item: Copy alone', async (_name, open) => {
     await open()
     expect(items()).toEqual([])
+    expect(copies()).toEqual(['transcript-prompt', 'transcript-text'])
   })
 
   it.each([
     ['runs', () => openLive()],
     ['does not run', () => openFile()],
-  ])('a Session that %s on a Linked machine that shares read-only has no such item', async (_name, open) => {
+  ])('a Session that %s on a Linked machine that shares read-only has no such item: Copy alone', async (_name, open) => {
     vi.doMock('../../src/renderer/projects/useProjects', async (original) => ({ ...(await original<object>()), useReadOnly: () => 'Studio' }))
     await open()
     expect(items()).toEqual([])
+    expect(copies()).toEqual(['transcript-prompt', 'transcript-text'])
   })
 
   it.each([
@@ -316,14 +318,5 @@ describe('«Fork from here» in the Session view', () => {
     made(view('node-fork', FORK))
     await settle()
     expect(navigation.useNavigation.getState()).toMatchObject({ view: 'canvas', opened: { [PROJECT]: { nodeId: NODE } } })
-  })
-
-  it('the stylesheet lets no press through to an item that is not seen', () => {
-    const css = readFileSync(join(process.cwd(), 'src/renderer/session/session.css'), 'utf8')
-    const rules = [...css.matchAll(/^([^{}@/]*\.w-tr__fork[^{}]*)\{([^}]*)\}/gmu)].map((match) => [match[1] ?? '', match[2] ?? ''] as const)
-    /** What the rules with this opacity say of the pointer. */
-    const pointer = (opacity: string) => rules.filter(([, body]) => body.includes(`opacity: ${opacity};`)).map(([, body]) => /pointer-events: (\w+);/u.exec(body)?.[1])
-    expect(pointer('0')).toEqual(['none'])
-    expect(pointer('1')).toEqual(['auto'])
   })
 })

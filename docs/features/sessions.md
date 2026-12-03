@@ -197,15 +197,21 @@ folder its transcript records, or in the Project root when none is recorded. The
 A read-only Node turns live in place, keeping its id and position, and grows to the minimum live size. An archived Node
 comes back to the Canvas first. A locked Node is refused. Without a Node, a new Node appears.
 
-**Fork from here.** A message of the person or of the agent in the transcript of a Claude Code Session of worfy shows "Fork
-from here" under the pointer or the keyboard focus. It makes a new Session Node, in the same folder, whose Session
-remembers the conversation up to that message, the message included, and shows it. The source Session keeps its Node,
+**Icons under a message.** A message of the person or of the agent in the transcript has a row of icons under it: Copy and,
+where the Session can be forked, Fork from here. The row shows under the pointer or the keyboard focus, always on a screen
+without hover, and its room is always there, so nothing moves. Copy puts the message into the clipboard as its Markdown
+source; a prompt, without the lines that name its attachments, and one with no words of its own has no Copy. The icon is a
+check for 1.5 seconds and a screen reader hears "Copied". An answer still streaming is copied as it stands. Where Fork from
+here is not offered (below), Copy stands alone; a queued message has no icons.
+
+**Fork from here.** The icon is under a message of the person or of the agent in the transcript of a Claude Code Session
+of worfy. It makes a new Session Node, in the same folder, whose Session remembers the conversation up to that message, the message included, and shows it. The source Session keeps its Node,
 transcript, draft and queue, and may be running, closed or archived. The new Session starts with the model, effort and permission mode
 of the source and without the MCP servers turned off for it; the answers "Always allow" covers are not copied. The
 Orchestrator's fork is a plain Session; an Orchestrator under Autopilot runs in Autopilot's permission mode, and its fork starts
 with the picks saved for its Node instead. A transcript is copied outside the main process, so a long one does not hold
 the window; a refused fork leaves no Node and no file. A tool call, a Subagent's message, a Codex Session, a Product Session, a Session
-started in a terminal or Claude desktop and a read-only Linked machine have no such item. The latest message of a running Session gets it once
+started in a terminal or Claude desktop and a read-only Linked machine have no such icon. The latest message of a running Session gets it once
 Claude Code has written it to the transcript file; a prompt, once the agent has answered it.
 
 **Sidebar and history.** The sidebar's Sessions section lists the live Sessions of the active Project, with "New session"
@@ -513,6 +519,7 @@ for a process also asks the system.
 | Queue, permissions, saved settings | `src/main/agent/queue.ts`, `src/main/agent/permissions.ts`, `src/main/agent/session-settings.ts` |
 | Rules of Resume and closing | `src/main/agent/resume.ts` |
 | Fork from here: the copy of the transcript in a worker thread, the new Node, the item | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
+| Icons under a message: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
 | Live Session Nodes, Orchestrator | `src/main/agent/node-sessions.ts`, `src/main/agent/orchestrator.ts` |
 | Continuation after a restart: the record, the rules, the message, the chip | `src/main/agent/live-sessions.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Mind map tools and the save signal of a Product Session | `src/shared/product/tools.ts`, `src/main/mcp/mind-map-server.ts`, `src/main/product/save-signal.ts` |
@@ -564,6 +571,7 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
 - `test/contract/session-fork.test.ts`, `test/unit/session-fork.test.tsx`: Fork from here; `test/contract/session-fork-worker.test.ts`:
   its worker thread, one that dies or hangs, and the copy made from app.asar; `test/contract/session-fork-app.test.ts`: what the
   app's Node Sessions fork with; `test/contract/main-thread-budget.test.ts` (`session-fork`): a transcript of 120 000 records.
+- `test/unit/transcript-actions.test.tsx`: the icons under a message.
 - `test/unit/session-store.test.tsx`: the renderer store, its updates per frame and its readers per Session.
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,

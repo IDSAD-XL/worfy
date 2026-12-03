@@ -6,7 +6,7 @@
 // Only the main thread of the Session is folded: text, thinking and tool calls of a subagent
 // (parentToolUseId set) belong to the subagent tree (ticket 15). Bookkeeping events (init,
 // status, commands, account, rate limits, unknown SDK messages) draw nothing.
-import type { MessageAttachment } from '../../shared/agent/attachments'
+import { typedText, type MessageAttachment } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { INTERRUPT_NOTICE } from './history'
@@ -70,6 +70,12 @@ export type TranscriptItem = { at: number | null } & (
   /** An event drawn by a row of src/renderer/session/rows/ (rows/index.ts). */
   | { kind: 'extension'; key: string; event: AgentEvent }
 )
+
+/** What Copy under a message copies: an answer's Markdown, a prompt without the lines that name its attachments; '' for any other row. */
+export function copyText(item: TranscriptItem): string {
+  if (item.kind === 'prompt') return typedText(item.text)
+  return item.kind === 'text' ? item.text : ''
+}
 
 /** The position in the Session of the event that opened a row (its key, foldTranscript): rows in order have growing positions. */
 export const rowOrder = (key: string): number => Number(key.slice(1))
@@ -297,8 +303,8 @@ export const DRAW_ALL_UP_TO = 150
 export const OVERSCAN = 1000
 /** Rows drawn at most, whatever their heights. */
 export const MAX_DRAWN = 250
-/** The height a row not measured yet is taken to have, while no row is measured. */
-export const ROW_ESTIMATE = 60
+/** The height a row not measured yet is taken to have, while no row is measured: 60, and the 12 a message's icons add (session.css, .w-tr__actions). */
+export const ROW_ESTIMATE = 72
 /** Rows drawn before the log is measured: the newest, where it opens. */
 export const FIRST_DRAWN = 40
 

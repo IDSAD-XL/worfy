@@ -1,7 +1,8 @@
 # 206 — Иконки Copy и Fork под сообщением, как в Claude Code
 
 Type: feature
-Status: open
+Status: claimed 2026-12-03T08:42Z
+Branch: worfy-polish/206
 Blocked by: None — can start immediately
 Source: владелец 2026-12-03 (screenshot строки действий Claude Code под сообщением), переделка worfy-polish 180.
 
