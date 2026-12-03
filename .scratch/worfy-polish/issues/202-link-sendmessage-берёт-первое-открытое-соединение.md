@@ -22,7 +22,7 @@ Source: решение владельца 2026-12-03 (Q10, «да»); найде
 ## Где в коде
 
 - `src/main/link/service.ts`, `src/main/link/connection.ts`, `src/main/link/remote-calls.ts`
-- test-ы модуля `src/main/link/`
+- `test/contract/link-connections.test.ts`, `test/contract/link-server.test.ts`, `test/contract/linked-ipc.test.ts`, `test/contract/link-by-name.test.ts`
 - `.scratch/worfy-polish/issues/202-link-sendmessage-берёт-первое-открытое-соединение.md`
 - `.scratch/worfy-polish/stories/202-link-sendmessage-берёт-первое-открытое-соединение.md`
 

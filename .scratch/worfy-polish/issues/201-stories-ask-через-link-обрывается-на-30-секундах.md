@@ -23,10 +23,11 @@ Source: решение владельца 2026-12-03 (Q10, «да»); найде
 
 ## Где в коде
 
-- `src/renderer/stories/LineQuestion.tsx`, `src/main/ipc/stories.ts`, `src/shared/ipc/stories.ts`, `src/main/stories/`
+- `src/renderer/stories/LineQuestion.tsx`, `src/main/ipc/stories.ts`, `src/shared/ipc/stories.ts`, `src/main/stories/ask.ts`, `src/main/stories/one-shot.ts`
 - `src/renderer/stories/story-build.ts` — образец worfy-polish 186
 - `src/shared/ipc/linked.ts` — `LINK_NO_ANSWER`
-- test-ы этих модулей, `docs/features/` — страница Code stories
+- `test/unit/story-ask.test.ts`, `test/unit/story-view.test.tsx`, `test/contract/stories-handler.test.ts`, `test/contract/linked-ipc.test.ts`
+- `docs/features/code-stories.md`
 - `.scratch/worfy-polish/issues/201-stories-ask-через-link-обрывается-на-30-секундах.md`
 - `.scratch/worfy-polish/stories/201-stories-ask-через-link-обрывается-на-30-секундах.md`
 
