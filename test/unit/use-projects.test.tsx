@@ -386,10 +386,13 @@ describe('the Projects of Linked machines', () => {
     await act(async () => fire('linked.changed', linkedState([{ id: M, sharing: 'yes', epoch: 4 }], 2)))
     // Gone: no reload while it cannot answer.
     await act(async () => fire('linked.changed', linkedState([{ id: M, sharing: 'yes', epoch: 4, online: false }], 3)))
-    // Sharing off: no reload either.
-    await act(async () => fire('linked.changed', linkedState([{ id: M, sharing: 'no', epoch: 5 }], 4)))
+    // Back with the same epoch, after a short drop (worfy-polish ticket 190): the window goes on.
+    await act(async () => fire('linked.changed', linkedState([{ id: M, sharing: 'yes', epoch: 4 }], 4)))
     expect(reload).not.toHaveBeenCalled()
-    await act(async () => fire('linked.changed', linkedState([{ id: M, sharing: 'yes', epoch: 6 }], 5)))
+    // Sharing off: no reload either.
+    await act(async () => fire('linked.changed', linkedState([{ id: M, sharing: 'no', epoch: 5 }], 5)))
+    expect(reload).not.toHaveBeenCalled()
+    await act(async () => fire('linked.changed', linkedState([{ id: M, sharing: 'yes', epoch: 6 }], 6)))
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
   })
 
