@@ -45,6 +45,7 @@ Source: матрица срабатывания skill-ов, worfy-harness-eval 1
 ## Готово, когда
 
 - [ ] Новый `description` в `harness/skills/diagnosing-bugs/SKILL.md` и пункт в `harness/skills/THIRD_PARTY.md`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-third-party-skills.test.ts test/contract/harness-plugin.test.ts` exit 0 · mac - · a9ead4e6bf3ac59a51af1d7ba3f1cc1b96f4cb20
 - [ ] Платный повтор `pnpm eval:harness -- --changed origin/main --billing credits` (сначала с `--dry-run`): case
   `trigger-diagnosing-bugs-2` вызывает `worfy:diagnosing-bugs` и проходит порог 0.8 (3 из 3 или score не ниже 0.8);
   `trigger-diagnosing-bugs-1` и `trigger-diagnosing-bugs-not` не ниже порога; строки `eval:harness …` — в описании PR.
@@ -53,3 +54,39 @@ Source: матрица срабатывания skill-ов, worfy-harness-eval 1
 - [ ] Строка `diagnosing-bugs` в `.scratch/worfy-harness-eval/trigger-matrix.md` обновлена числами повтора.
 - [ ] `pnpm lint`, `pnpm typecheck`, contract test-ы `test/contract/harness-evals*.test.ts` — exit 0; `ci-ok` зелёный
   на head PR.
+  - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, `node scripts/vitest-electron.mjs` on the five test/contract/harness-evals*.test.ts exit 0; ci-ok is not in this line · mac - · a9ead4e6bf3ac59a51af1d7ba3f1cc1b96f4cb20
+
+## Итог
+
+Код сделан 2026-12-03, агент. Платный повтор, вывод по нему и строка матрицы (пункты 2–4) — за Orchestrator-ом.
+
+Новый `description` `diagnosing-bugs` (171 знак, было 156):
+
+> Use on "diagnose", "debug this" or something broken/throwing/failing/slow ("got slower", "takes longer since", "find out why"). Diagnosis loop for slowdowns and hard bugs.
+
+- Сумма description всех 35 skill-ов — 5 995 знаков при пределе 6 000 (`test/contract/harness-plugin.test.ts`); до правки — 5 980.
+  Запас — 5 знаков. Предел и description других skill-ов не тронуты.
+- `harness/skills/THIRD_PARTY.md`, «Reference edits»: пункт, строка таблицы и `description` в первом абзаце раздела.
+- Тело skill-а и case-ы не менялись.
+
+**Выбор, где Ticket молчит.**
+- «find out why» стоит в скобках после «slow», а не отдельным триггером рядом с «diagnose»: так формы жалобы относятся к сломанному
+  или медленному, и skill не забирает фразы `qmd` и `research` («why was it decided …»). Слов `tdd` («test-first», «integration
+  tests») и `continuous-audit` («audit», «scan the codebase») в тексте нет.
+- «performance regressions» заменено на «slowdowns»: полное слово не влезает в предел. «hard» осталось только у «bugs», чтобы
+  жалоба на медленную работу не казалась слишком простой для skill-а. «the user says … or reports» убрано ради длины.
+- `test/contract/harness-third-party-skills.test.ts` нет в «Где в коде», но карта `EDITED` обязана меняться вместе с
+  `THIRD_PARTY.md` (комментарий над ней): без строки test красный.
+- `docs/features/skills-agents-and-hooks.md`: фраза о новой правке в абзаце о правках скопированных skill-ов; русский перевод не
+  тронут (`rules.md`).
+
+**Проверено.** Сначала красный: с новым hash-ем в `EDITED` до правки skill-а — exit 1, «lists in THIRD_PARTY.md only files of the copy
+that really differ from 1.3.1». После правки — `harness-third-party-skills`, `harness-plugin`, пять `harness-evals*`, `harness-migrate`,
+`harness-migrate-boundaries`, `harness-drift`, `harness-human-review-setup` (`test/contract`) — exit 0; `plugin-neutral.test.sh`,
+`start-context.test.sh`, `pnpm lint`, `pnpm typecheck` — exit 0. Gate fast не запускался (бриф): полный набор — CI.
+
+Мутанты (6, все красные): upstream-текст вернули; «takes longer since» убрали; строку таблицы `THIRD_PARTY.md` убрали; description
+удлинили на 2 знака (красный по sha256: сумма 5 997 ещё в пределе); «: » без кавычек; правка тела skill-а.
+
+**Dry run.** `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, выбраны 5 case-ов: `diagnosing-bugs-median`,
+`trigger-continuous-audit-not`, `trigger-diagnosing-bugs-1`, `trigger-diagnosing-bugs-2`, `trigger-diagnosing-bugs-not`.
