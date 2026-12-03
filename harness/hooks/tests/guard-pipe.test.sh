@@ -668,6 +668,8 @@ for (const file of ["ship-ticket/step-10-production.md", "epic-wave/step-4-order
     for (const [what, outputs, want] of [
         ["completed at once", ["completed success"], 0],
         ["no output yet", ["", "completed success"], 1],
+        ["no run yet", ["[]", "completed success"], 1],
+        ["no run yet, then one in a list", ["[]", '[{"conclusion":"","status":"queued"}]', '[{"conclusion":"success","status":"completed"}]'], 2],
         ...["queued", "in_progress", "pending", "waiting", "requested"].map((s) => [`one run ${s}`, [`completed success\n${s}`, "completed success\ncompleted failure"], 1]),
         ["never completed", ["pending"], 50],
     ]) {

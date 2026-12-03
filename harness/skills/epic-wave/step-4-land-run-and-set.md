@@ -10,7 +10,8 @@ write them into the ticket files in the Workflow folder. Then, with `run_in_back
 `timeout: 3500000` (the turn ends). At its notification with a PR that still waits for CI, at the limit,
 or after a session break — the same command again: `land` goes on from the state file. Never a second
 one beside it: two runs of `land` on one state file are not kept apart, so the next starts only once the
-first has ended (at the limit Claude Code has stopped it, and `land` let go of the main-branch lock):
+first has ended (at the limit Claude Code has stopped it; `land` lets go of the main-branch lock on a signal it can catch, and
+after a SIGKILL the lock counts as stuck 90 min later):
 
 ```bash
 LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" <state file> --watch; echo "EXIT=$?"
