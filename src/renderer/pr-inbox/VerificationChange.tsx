@@ -1,6 +1,6 @@
 // The owner's mark in the view of a PR (worfy-harness-guarantees ticket 10; the spec of that Epic, Q3 (a)): a PR that
-// adds a verification path to the trail of a Ticket, or that has no Ticket and changes one, merges through `land` only
-// with the commit status `owner` success on its head. The strip under the facts says what the mark allows and offers
+// adds a verification path to the trail of a Ticket, that has no Ticket and changes one, or that changes one by a trail
+// entry older than it (worfy-polish ticket 185), merges through `land` only with the commit status `owner` success on its head. The strip under the facts says what the mark allows and offers
 // Allow verification change; the click is the only way the status is written (`prInbox.allowVerification`,
 // src/main/github/owner-mark.ts). Opening the view reads only (`prInbox.verification`): the look runs `land
 // --verification` of the Harness, never a write.
@@ -8,7 +8,8 @@
 //   Verification paths: adds .github/workflows/ci.yml to the trail of worfy-x 07
 //   [Allow verification change]
 //
-// Nothing shows for a PR that needs no mark (a click that finds it needs none any more hides the strip too) or on a Linked
+// Nothing shows for a PR that needs no mark (a click that finds it needs none any more hides the strip too; so does opening the
+// view of a PR marked for its older trail entry alone) or on a Linked
 // machine (the channels are local). A look that failed, or a PR whose head is not in the Project's checkout yet (the look
 // fetches nothing), says so in a muted line, with no button. A head that moved since the look is refused by main, and the
 // strip shows the new head with main's reason beside the button.

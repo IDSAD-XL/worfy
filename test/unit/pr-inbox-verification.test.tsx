@@ -42,6 +42,14 @@ describe('Allow verification change in the view of a PR', () => {
     expect(calls.map((call) => call.channel)).toEqual(['prInbox.verification'])
   })
 
+  it('a PR that changes a verification path by an older trail entry: the line and the button, beside the line of an added one', async () => {
+    const older = 'changes scripts/ci/run.sh by an entry of the trail of worfy-x 07 older than its verification path'
+    fakeMain({ ...NEEDED, lines: [...NEEDED.lines, older] })
+    strip()
+    await waitFor(() => expect(screen.getAllByTestId('pr-inbox-verification-line').map((line) => line.textContent)).toEqual([...NEEDED.lines, older].map((line) => `Verification paths: ${line}`)))
+    expect(screen.getByTestId('pr-inbox-allow-verification')).toBeTruthy()
+  })
+
   it('the click sends allowVerification once, with the head the view showed; then the mark is shown and the button goes', async () => {
     const calls = fakeMain(NEEDED)
     strip()
