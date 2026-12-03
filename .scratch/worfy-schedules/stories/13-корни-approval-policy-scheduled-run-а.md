@@ -118,7 +118,6 @@ Code: `src/main/schedules/approval.ts:114-128` · key lines: 115, 126
         return closed ? deny('no-run') : decision
       },
       parks: () => !closed,
-    },
 ```
 
 - Что делает: worktree — корень запроса, только если он есть в списке этого запроса. После `close()`, и если он пришёл
