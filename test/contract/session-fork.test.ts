@@ -135,6 +135,12 @@ describe("the Claude driver's fork of a transcript, over the SDK's forkSession",
     if (process.platform !== 'win32') expect(statSync(file(forked)).mode & 0o777).toBe(0o600)
   })
 
+  it('copies a conversation longer than one write', async () => {
+    const long = ['a', 'b', 'c'].map((letter) => letter.repeat(300_000))
+    writeSource(long.map((value, at) => (at % 2 === 0 ? user(at + 1, value) : assistant(at + 1, 'm', [text(value)]))))
+    expect(said(await fork(id(3)))).toEqual(long)
+  })
+
   it("ends with the person's message when it is that one", async () => {
     writeSource(talk())
     expect(said(await fork(id(3)))).toEqual(['first question', 'first answer', 'second question'])

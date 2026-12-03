@@ -70,6 +70,8 @@ describe('the record of a live event', () => {
   it('is none while the file has no answer to a prompt, even when the same words stand in it', () => {
     const live = [prompt('go'), says('three', 'm3'), prompt('go')]
     expect(records(withRecords(live, transcriptRecords(file)))).toEqual([undefined, undefined, undefined])
+    // Nor when the next event of the conversation is one the file does not have yet.
+    expect(records(withRecords([prompt('go'), says('three', 'm3'), says('one', 'm1')], transcriptRecords(file)))).toEqual([undefined, undefined, 'a1'])
   })
 
   it('two prompts the same words before one answer are told apart by their order', () => {
@@ -105,6 +107,8 @@ const view = (nodeId: string, sessionId: string, rest: Record<string, unknown> =
 
 let answers: Record<string, (input: unknown) => unknown>
 const asked: { channel: string; input: unknown }[] = []
+/** Gives the window an event of a live Session. */
+let hear: (payload: unknown) => void
 const forks = () => asked.filter((call) => call.channel === 'sessions.fork').map((call) => call.input)
 
 beforeEach(() => {
@@ -129,7 +133,10 @@ beforeEach(() => {
       if (answer === undefined) return { ok: false, error: `no ${channel}` }
       return { ok: true, value: await answer(input) }
     },
-    on: () => 1,
+    on: (channel: string, listener: (payload: unknown) => void) => {
+      if (channel === 'agent.event') hear = listener
+      return 1
+    },
     off: () => undefined,
   } as unknown as WorfyBridge
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
@@ -179,6 +186,20 @@ describe('«Fork from here» in the Session view', () => {
   it("a Session that runs: on the person's message and the agent's, on no tool call, thinking or notice", async () => {
     await openLive()
     expect(rows()).toEqual(['transcript-prompt', 'transcript-text'])
+  })
+
+  it('a message that came live has it once the transcript file holds it', async () => {
+    await openLive()
+    const emit = (event: unknown) => act(() => hear({ sessionId: `pending-${NODE}`, event }))
+    emit({ type: 'prompt', text: 'the question' })
+    emit(says('the answer', 'm2'))
+    emit({ type: 'prompt', text: 'not answered yet' })
+    emit(says('not in the file yet', 'm3'))
+    expect(screen.getAllByTestId('transcript-text')).toHaveLength(2)
+    expect(rows()).toEqual(['transcript-prompt', 'transcript-text'])
+    press(0)
+    press(1)
+    expect(forks()).toEqual([{ projectId: PROJECT, sessionId: SESSION, messageId: 'u1' }])
   })
 
   it('a worfy Session that does not run offers it too', async () => {

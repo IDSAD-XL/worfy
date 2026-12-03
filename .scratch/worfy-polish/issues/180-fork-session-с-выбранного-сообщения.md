@@ -1,7 +1,8 @@
 # 180 — Fork Session с выбранного сообщения: «Fork from here» в transcript-е
 
 Type: task
-Status: open
+Status: claimed 2026-12-03T00:07Z
+Branch: worfy-polish/180
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 (тема claude-projects-parity, Q5, пункт 5д: «все да») —
 [просьба Product Session](../../../docs/product/claude-projects-parity/для-orchestrator-а-polish.md), раздел 1;
