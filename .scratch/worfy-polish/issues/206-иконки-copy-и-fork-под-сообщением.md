@@ -1,7 +1,8 @@
 # 206 — Иконки Copy и Fork под сообщением, как в Claude Code
 
 Type: feature
-Status: claimed 2026-12-03T08:42Z
+Status: done 2026-12-03T10:25Z
+PR: #2574
 Branch: worfy-polish/206
 Blocked by: None — can start immediately
 Source: владелец 2026-12-03 (screenshot строки действий Claude Code под сообщением), переделка worfy-polish 180.
@@ -42,13 +43,17 @@ Source: владелец 2026-12-03 (screenshot строки действий Cl
 - [ ] Copy и Fork иконками под сообщением; Fork ведёт туда же, что раньше; Copy — исходный текст: test-ы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-actions.test.tsx test/unit/session-fork.test.tsx` exit 0 (red before the change: 22 failed) · mac - · 5f32eca58136c30e8222a8cc8769a72d5e02da61
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-actions.test.tsx test/unit/session-fork.test.tsx` exit 0 (round 1, red before the change: 8 failed) · mac - · de972ed51958915ef7ef32addaec82389d599634
+  - evidence: review pass · PR #2574 · - - · 601e53342ee119128dc09bc59808c2535844c2a3
 - [ ] Нет listener-ов и state на наведение, один обработчик клика: test; высота строки с наведением и без одинакова (правила CSS).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-actions.test.tsx` exit 0 · mac - · 5f32eca58136c30e8222a8cc8769a72d5e02da61
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-actions.test.tsx` exit 0 (round 1) · mac - · de972ed51958915ef7ef32addaec82389d599634
+  - evidence: review pass · PR #2574 · - - · 601e53342ee119128dc09bc59808c2535844c2a3
 - [ ] Внешняя Session, Subagent, Codex, Product Session: нужный набор иконок — test-ы. Клавиатура: иконки достижимы Tab-ом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-actions.test.tsx test/unit/session-fork.test.tsx` exit 0 · mac - · 5f32eca58136c30e8222a8cc8769a72d5e02da61
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-actions.test.tsx test/unit/session-fork.test.tsx` exit 0 (round 1) · mac - · de972ed51958915ef7ef32addaec82389d599634
+  - evidence: review pass · PR #2574 · - - · 601e53342ee119128dc09bc59808c2535844c2a3
 - [ ] Feature page; `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47072777810/job/144142397621 · ci - · 601e53342ee119128dc09bc59808c2535844c2a3
 - [ ] (вручную) Сделай: в Stable worfy открой чат Orchestrator-а и проведи мышью по сообщениям → Должно быть: под сообщением появляются две
   иконки, текст не дёргается, Copy копирует, Fork открывает новую Session.
   - needs: mac stable

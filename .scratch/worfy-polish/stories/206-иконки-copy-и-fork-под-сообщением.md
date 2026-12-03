@@ -126,3 +126,22 @@ export function copyText(item: TranscriptItem, attachmentLines: boolean): string
 2. Почему при наведении текст не сдвигается?
    - Ответ: высота строки иконок задана всегда, а правило наведения меняет только opacity.
    - Строки: `src/renderer/session/session.css:1365`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> PR #2574 (worfy-polish/206: Copy and Fork icons under a message in a reserved row), head 601e53342ee119128dc09bc59808c2535844c2a3. Two lenses, two rounds.
+>
+> Round 1 (b7ba07ad0) rejected by both lenses: Copy dropped the person's own last paragraph that begins with "Attached images: " (the service lines were cut a second time); the stylesheet tests let `visibility: hidden` / `pointer-events: none` on the row of icons and a broken icon-to-check swap through.
+>
+> Round 2 (601e53342):
+> - correctness: VERIFIED. Claude Code copies the prompt as shown; lines are cut only for a history that keeps them in the text (Codex). The icon and the clipboard use one function. Fork conditions unchanged; the one onClick does not swallow other clicks; no layout change on hover or focus.
+> - tests: VERIFIED. All six surviving mutants of round 1 are red now; eight new mutants of the new code are red.
+>
+> Low, not blocking: a Codex prompt without attachments whose own last paragraph has the exact form of a service line is copied without it (`shortcut:` in fold.ts); a repeated Copy within 1.5 s may not be announced again; `lines={false}` is fixed in the Product Session row (Claude Code only today).
+>
+> Not verified here: the real window (pixels, both themes, 50 ms) — the manual item, the owner's.
+>
+> Review depth: medium — the ticket
+> Review tokens: 395k subagent tokens as reported (cumulative)
