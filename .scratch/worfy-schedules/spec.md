@@ -496,7 +496,7 @@ Approval policy выделены из 06 в новый Ticket 13 (возраже
    подтверждением, история; без Run now (он в Ticket-е 08). Агент. Blocked by: 03.
    Готово, когда: `schedules-view.test.tsx` и `view-buttons.test.ts` зелёные, снимки обеих тем приложены.
 8. **08 — Редактор и Run now.** New schedule и Edit: поля, пресеты, Custom RRULE, пояс, три даты от main, порог,
-   Accept/Save, проверка git; кнопка Run now на карточке. Агент. Blocked by: 02, 05, 07.
+   Accept/Save, проверка git; кнопка Run now на карточке. Агент. Blocked by: 02, 05, 07, 15.
    Готово, когда: `schedule-editor.test.tsx` и `schedules.spec.ts` зелёные с выключенным Assistant-ом, Run now стартует run.
 9. **09 — Assistant.** Tools `schedules_list`, `schedule_propose`, `schedule_change_propose`; карточки в чате; Delete
    только кнопкой. Агент. Blocked by: 05, 08.
@@ -533,10 +533,10 @@ Approval policy выделены из 06 в новый Ticket 13 (возраже
 | 3 | 04, 13, 07 | 03 / 01, 03 / 03 | порог (`src/main/schedules/limits.ts`, Settings), корни (`auto-approve/roots.ts`), вид (`src/renderer/schedules/`, `views.tsx`, `view-buttons.ts`): общих файлов нет |
 | 4 | 06, 10 | 03, 13 / 07 | run (`run.ts`) и окно Linked machine (`ScheduleCard.tsx`, `link-access`) |
 | 5 | 05, 15 | 04, 06 / 06 | планировщику нужны порог и run (`scheduler.ts`, `index.ts`) |
-| 6 | 08, 11 | 02, 05, 07 / 05 | e2e редактора и Run now ждут планировщик и run; Windows правит `index.ts` после 05 |
+| 6 | 08, 11 | 02, 05, 07, 15 / 05 | e2e редактора и Run now ждут планировщик и run; Windows правит `index.ts` после 05 |
 | 7 | 09 | 05, 08 | карточки чата повторяют поля редактора |
 | 8 | 12 | 05–11, 13, 15 | документация по сделанному |
-| 9 | 14 | 01–13 | приёмка |
+| 9 | 14 | 01–13, 15 | приёмка |
 
 Wave, которую берут в работу, вычисляется заново в момент запуска (CONTEXT.md, термин Wave); таблица — прогноз по
 Blocked by и спискам файлов. 11 ждёт 05 не по смыслу, а потому что оба правят `src/main/index.ts`. Wave-ов на одну больше,

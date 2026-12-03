@@ -22,11 +22,11 @@ change»): guard — путь проверок, без такой записи �
 - Guard Harness-а при `WORFY_SCHEDULED_RUN` на Codex отказывает `git push` и `gh pr create` с причиной «A scheduled run does
   not push: it waits for a person». Узнаёт команды тем же разбором, что и нынешние правила push. На Claude Code этого
   отказа нет: там ждёт hook worfy.
-- Фраза на feature page: на Codex push из scheduled run-а — отказ, без Harness его не держит ничто.
+- Фраза на feature page guard-а: на Codex push из scheduled run-а — отказ, без Harness его не держит ничто.
 
 ## Где в коде
 
-- `docs/features/` — страница Schedules
+- `docs/features/skills-agents-and-hooks.md` и `docs/features/ru/skills-agents-and-hooks.md`
 - `.scratch/worfy-schedules/issues/15-codex-отказ-push-в-guard.md`
 - `.scratch/worfy-schedules/stories/15-codex-отказ-push-в-guard.md`
 
