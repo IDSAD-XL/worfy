@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
+import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
@@ -26,6 +27,8 @@ import { useQuoteComments } from './QuoteComments'
 import { SentQuotesContext } from './sent-quotes'
 import { quoteKey } from './quote-store'
 import { SessionPicker } from './SessionPicker'
+import { askAside, sideQuestionKey } from './side-questions'
+import { SideQuestions } from './SideQuestions'
 import { SessionStateChip } from './SessionStateChip'
 import { useSessionNodeView } from './node-sessions'
 import { railBlocks, type RailBlock, type RailBlockProps } from './rail/index'
@@ -288,6 +291,9 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
   // quotes, and go back to the tray when the message leaves the queue unsent.
   const send = async (outgoing: OutgoingMessage): Promise<string | null> => {
     if (sessionId === null) return 'The Session is not running'
+    // A side question (`/btw`, worfy-polish ticket 181) is no message: the comments of the round wait for the next one.
+    const aside = sideQuestionIn(outgoing.text)
+    if (aside !== null) return askAside(sideQuestionKey(projectId, nodeId), sessionId, aside, outgoing.attachments.length)
     // Without comments the message goes at once, with no wait for main (a command too).
     const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
     if ('error' in composed) return composed.error
@@ -356,7 +362,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
           The Session waits for an answer this window cannot show. Interrupt refuses the request.
         </p>
       ) : null}
-      <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} busy={busy} history={history} recipient={heading} product={product} above={quotes.tray} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
+      <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
     </section>
   )
 

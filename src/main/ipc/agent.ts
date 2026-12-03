@@ -18,6 +18,11 @@
 // (`epics A, B`, `accepted`; worfy-autopilot-queue ticket 15) starts the same way: `accepted` is read
 // here from a fresh workflow model (acceptedEpics), and a queue typed wrong is refused in words. Only
 // agent.send is read so: the Waves Autopilot sends go to the Session directly (session.send).
+//
+// A side question (worfy-polish ticket 181) is asked by agent.sideQuestion, beside the messages: it takes no turn among
+// them and is not told to the input observers, since the agent's conversation does not see it (a running run would
+// journal it as a person stepping in). Its text and its answer go into no log. A `/btw` message that comes by agent.send
+// (the field of a Session Node) is refused: Claude Code does not run it there, and it would be a message of the person.
 import { readFile, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { basename, join } from 'node:path'
@@ -58,11 +63,14 @@ import {
   agentRequests,
   agentRestart,
   agentSend,
+  agentSideAnswer,
+  agentSideQuestion,
   agentStart,
   type ChatCommandAnswer,
 } from '../../shared/ipc/agent'
 import { MAX_ATTACHMENTS, tooManyAttachments, type Attachment, type AttachResult } from '../../shared/agent/attachments'
 import type { SettingsChange } from '../../shared/agent/settings'
+import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../shared/agent/side-question'
 import { chatStartedText, parseChatCommand, type ChatCommand } from '../../shared/autopilot/chat-command'
 import { MAX_QUEUE_EPICS } from '../../shared/autopilot/epic-queue'
 import { acceptedEpics } from '../../shared/workflow/accepted-epics'
@@ -274,6 +282,7 @@ export function agentHandlers(
     }),
     defineHandler(agentSend, ({ sessionId, text, attachments: attached }) => {
       const session = registry().get(sessionId)
+      if (sideQuestionIn(text) !== null) throw new Error(SIDE_QUESTION_ELSEWHERE)
       // A message with attachments is no command: the files would have nowhere to go.
       const command = attached.length === 0 ? parseChatCommand(text) : null
       if (command !== null) {
@@ -314,6 +323,14 @@ export function agentHandlers(
         })
       lastSend.set(session, sent)
       return sent.then(() => undefined)
+    }),
+    defineHandler(agentSideQuestion, ({ sessionId, id, question }) => {
+      const session = registry().get(sessionId)
+      const asked = session.askAside(question)
+      if ('refused' in asked) return { refused: asked.refused }
+      // Under the Session's id of then: it may have changed meanwhile, as for its events.
+      void asked.reply.then((reply) => clients((target) => emit(target, agentSideAnswer, { sessionId: session.id, id, ...reply })))
+      return { refused: null }
     }),
     defineHandler(agentAttach, ({ sessionId, sources, keep }, { event }) => {
       // A file named by its path is read on this Machine: from a Linked machine, only inside its Projects.

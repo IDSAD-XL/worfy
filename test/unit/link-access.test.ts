@@ -400,6 +400,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // Restart of the hint line of a quiet turn (worfy-stuck-agents ticket 06): ends the agent's process and starts another.
     'agent.restart',
     'agent.send',
+    // A side question (worfy-polish ticket 181): a model call in the Session's agent, so only full access asks.
+    'agent.sideQuestion',
     'agent.start',
     // The Orchestrator modes (worfy-retry ticket 13): only full access changes them, on the Machine of the Project.
     'autoApproval.set',

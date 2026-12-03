@@ -128,6 +128,14 @@ leaves such a word, and stays closed while text in the field is selected. The wh
 command replaces only that word: the text around it stays. Escape closes the menu until the caret leaves the word. A
 message that starts with a skill's name calls that skill. A Codex Session's menu is on [Vendors](vendors.md).
 
+**Side question.** `/btw <question>` in the Session view's input field asks Claude Code about the conversation without
+adding to it. The question, "Answering…" and then the answer stand over the field, outside the transcript, until × takes
+them off; a reload of the window drops them. Neither becomes a message, a row or a line worfy writes to the transcript file, and
+comments on quotes wait for the next message. It works between turns and during one, which goes on, in a Product Session, and in the
+Orchestrator under Autopilot, whose run is not told of it. "/" lists `/btw` when the running Claude Code takes side
+questions. The refusals, all in words: no question after `/btw`, or files with it (the field keeps both); a Session whose
+agent does not run; a Codex Session; and `/btw` in the field of a Session Node on the Canvas, which shows no answer.
+
 **Draft.** Text typed and not sent stays in the field as its draft. It is still there after another view, another
 Session picked and back, another Project, or a restart of worfy. Line breaks are kept; the caret position is not.
 Every Session has one draft in the Session view, whatever its Vendor, the Orchestrator and a Product Session too. The
@@ -469,6 +477,7 @@ for a process also asks the system.
 | A quiet turn: the rule, the signs main reads, the chip and the line with Interrupt and Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
 | The registry of live Sessions, the test agent | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
 | Query options, MCP and skills lists, autocompact | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts` |
+| A side question (`/btw`) | `src/shared/agent/side-question.ts`, `src/main/vendors/claude/side-question.ts`, `src/renderer/session/side-questions.ts`, `src/renderer/session/SideQuestions.tsx` |
 | Codex slash menu: skills, `/compact`, `/review` | `src/main/vendors/codex/commands.ts`, `src/main/vendors/codex/session.ts` |
 | The "Context compacted" line; the Epic of a Wave (`WORFY_EPIC`), Codex `compact_prompt` | `src/shared/vendors/claude/events.ts`, `src/main/vendors/codex/items.ts`, `src/main/agent/orchestrator.ts`, `src/main/vendors/codex/session.ts` |
 | Codex Sessions of the Project in the history and on the Canvas | `src/main/vendors/codex/sessions-on-canvas.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/session-nodes.ts` |
@@ -506,6 +515,10 @@ the next `result`. Streamed `delta` events wait for the next animation frame and
 after 100 ms in a window that draws no frame (a hidden one, which may run that timer up to a second late). The delta that opens
 a Session's log is taken at once, and so is any other event of the Session, together with the deltas before it. A change of one Session's log wakes only the views that read that Session.
 
+A side question goes by `agent.sideQuestion`, beside the messages: it takes no turn among them and is not told to the input
+observers. The Claude driver sends the SDK's control request `side_question` (`askSideQuestion()` of the query, which the SDK
+ships without a type), and its answer reaches the windows on `agent.sideAnswer`. It is no `AgentEvent`.
+
 **Main tests.**
 
 - `test/contract/agent-session.test.ts`, `test/contract/agent-controls.test.ts`, `test/contract/agent-attachments.test.ts`: a
@@ -523,6 +536,8 @@ a Session's log is taken at once, and so is any other event of the Session, toge
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
+- `test/contract/agent-side-question.test.ts`, `test/contract/side-question-sdk.test.ts`, `test/unit/side-question.test.ts`,
+  `test/unit/session-side-question.test.tsx`: side questions; the second over the real SDK and a stand-in process.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes.
 - `test/unit/claude-cache-hooks.test.ts`, `test/unit/message-input-cache-line.test.tsx`, `test/unit/pickers-captions.test.tsx`,
