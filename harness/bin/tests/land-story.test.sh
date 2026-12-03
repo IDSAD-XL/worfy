@@ -83,20 +83,21 @@ echo 3 >"$GHD/profile-rc"
 
 # --- code_stories.exempt_paths: a PR that changes only plain files in these folders needs no story -----------------------
 # One world, one run of land: each PR is one case, its head made from main by a function, so a PR that waits beside one
-# that merges costs no world of its own. Everything but PR 1 waits for a story (fail-closed).
-new_world sx 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17
+# that merges costs no world of its own. PRs 1 and 19 merge, the others wait (fail-closed).
+new_world sx 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22
 sg() { git -C "$W/seed" "$@"; }
 # blob_at <mode> <path>: the index gets a file (a link, a submodule) at <path> without the working tree, so a link and an
 # odd name are made on Windows as well
 blob="$(printf 'text\n' | sg hash-object -w --stdin)"
 blob_at() { sg update-index --add --cacheinfo "$1,$([ "$1" = 160000 ] && sg rev-parse main || printf %s "$blob"),$2"; }
-# what main has before the PRs: files to move and delete, a link, a submodule git hides from diffs (ignore = all)
+# what main has before the PRs: files to move and delete, a link, a submodule and one git hides from diffs (ignore = all)
 sg reset -q --hard main
 mkdir -p "$W/seed/.scratch/e" "$W/seed/evals-history" "$W/seed/src"
 echo notes >"$W/seed/.scratch/e/notes.md"; echo "old ticket" >"$W/seed/.scratch/e/old.md"; echo "{}" >"$W/seed/evals-history/run.json"; echo "export const a = 1" >"$W/seed/src/a.ts"
 printf '[submodule "lib"]\n\tpath = vendor/lib\n\turl = ./lib\n\tignore = all\n' >"$W/seed/.gitmodules"
 sg add .scratch evals-history src .gitmodules
 blob_at 120000 .scratch/e/link
+blob_at 160000 .scratch/e/sub
 blob_at 160000 vendor/lib
 sg commit -q -m "before the PRs" && sg push -q origin main
 git -C "$W/repo" pull -q --ff-only
@@ -117,6 +118,9 @@ case_prefixfile() { blob_at 100644 evals-history.mjs; }
 case_submodule() { blob_at 160000 evals-history/lib; }
 case_hidden() { blob_at 160000 vendor/lib; }
 case_space() { blob_at 100644 ' .scratch/x.mjs'; }
+case_unsub() { blob_at 100644 .scratch/e/sub; }
+case_case() { blob_at 100644 .SCRATCH/x.mjs; }
+case_trail() { sg update-index --add --cacheinfo "100644,$(printf '# 022: a ticket\n\n## Where in the code\n\n- `tools/check-x`\n' | sg hash-object -w --stdin),.scratch/e/issues/022-x.md"; }
 case_story() { sg update-index --add --cacheinfo "100644,$(sg hash-object -w "$FIX/bad-fragment.md"),.scratch/e/stories/017-x.md"; }
 n=0
 for c in plain code into outof deleted link unlink prefix prefixfile submodule hidden space; do n=$((n + 1)); pr_is "$n" "$c"; done
@@ -136,14 +140,21 @@ sg push -q -f origin "$(sg commit-tree "main^{tree}" -p main -m "pr 15"):refs/pu
 sg read-tree --empty && blob_at 100644 .scratch/e/extra.md
 sg push -q -f origin "$(sg commit-tree "$(sg write-tree)" -m "pr 16"):refs/pull/16/head"
 pr_is 17 story
+# 18: two commits, the code in the first and the note in the second; 19: the branch starts below the tip of main
+sg read-tree main && blob_at 100644 src/new.ts && first="$(sg commit-tree "$(sg write-tree)" -p main -m "pr 18, the code")"
+blob_at 100644 .scratch/e/extra.md && sg push -q -f origin "$(sg commit-tree "$(sg write-tree)" -p "$first" -m "pr 18"):refs/pull/18/head"
+sg read-tree main~1 && blob_at 100644 .scratch/e/late.md
+sg push -q -f origin "$(sg commit-tree "$(sg write-tree)" -p main~1 -m "pr 19"):refs/pull/19/head"
+pr_is 20 unsub; pr_is 21 case; pr_is 22 trail
 sg reset -q --hard main
-state 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17
+state 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22
 echo on >"$GHD/code-stories"
 echo '{"code_stories":{"exempt_paths":[".scratch/","evals-history/"]}}' >"$GHD/profile.json"
 "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 [ "$rc" = 2 ] && [ "$(merged_of 1)" = 1 ] && [ "$(grep -c '#1: no Code story needed: the PR changes only .scratch/ and evals-history/$' "$W/state.log")" = 1 ] \
     && ok "story exempt: files added and changed in the folders only -> merged without a story, one line of the log says why" || bad "story exempt: exit $rc: $(cat "$W/out") log $(grep -i 'story' "$W/state.log" | head -n 5)"
-[ "$(grep '^pr merge' "$GHD/log" | cut -d' ' -f3 | tr '\n' ' ')" = "1 900 " ] && [ "$(grep -c 'no Code story needed' "$W/state.log")" = 1 ] && ok "story exempt: no other PR merged (900 is the documents PR)" || bad "story exempt: merged $(grep '^pr merge' "$GHD/log" | cut -d' ' -f3 | tr '\n' ' ') log $(grep 'no Code story needed' "$W/state.log")"
+[ "$(grep '^pr merge' "$GHD/log" | cut -d' ' -f3 | tr '\n' ' ')" = "1 19 900 " ] && [ "$(grep -o '#[0-9]*: no Code story needed' "$W/state.log" | cut -d: -f1 | tr '\n' ' ')" = "#1 #19 #22 " ] \
+    && ok "story exempt: a branch that starts below the tip of main merges too, no other PR does (900 is the documents PR)" || bad "story exempt: merged $(grep '^pr merge' "$GHD/log" | cut -d' ' -f3 | tr '\n' ' ') log $(grep 'no Code story needed' "$W/state.log")"
 exempt_waits() { grep -q "^#$1 waits: no Code story of ticket e 0$1: " "$W/out" && ok "story exempt: $2 -> waits for the story" || bad "story exempt, $2: $(grep "^#$1 " "$W/out")"; }
 exempt_waits 2 "one file of code beside them"
 exempt_waits 3 "a file moved from the code into a folder"
@@ -160,6 +171,11 @@ exempt_waits 13 "a path with backslashes"
 exempt_waits 14 "a path with .."
 exempt_waits 15 "no change at all"
 exempt_waits 16 "no fork point: the changed paths cannot be read"
+exempt_waits 18 "code in the first commit, a note in the second"
+exempt_waits 20 "a submodule replaced by a file"
+exempt_waits 21 "a folder in other letter case"
+grep -qx "#22 waits: the owner's mark: verification paths added to the trail of e 022" "$W/out" \
+    && ok "story exempt: a verification path added to a trail still waits for the owner's mark" || bad "story exempt, a trail: $(grep '^#22 ' "$W/out")"
 grep -q '^#17 waits: story-check is red on .scratch/e/stories/017-x.md' "$W/out" \
     && ok "story exempt: a story the PR does have is still checked: red -> waits" || bad "story exempt, a red story: $(grep '^#17 ' "$W/out")"
 # the list itself: absent, or not a list of folders ("<folder>/") -> no exemption
