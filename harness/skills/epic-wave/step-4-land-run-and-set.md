@@ -6,13 +6,21 @@ In Silent mode `land` opens no documents PR (`ticket done` is the orchestrator's
 folder), and the Evidence lines are the orchestrator's too: after the verdict and the CI, before
 `ticket done`, `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN> <item> review pass --ref "PR #<N>" --sha <head>`
 and `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" evidence <epic> <NN> <item> ci-check pass --ref "<run URL>" --platform ci --sha <head>`
-write them into the ticket files in the Workflow folder. Then, with `run_in_background: true`:
+write them into the ticket files in the Workflow folder. Then, with `run_in_background: true` and
+`timeout: 3500000` (the turn ends). At its notification with a PR that still waits for CI, at the limit,
+or after a session break — the same command again: `land` goes on from the state file. Never a second
+one beside it: two runs of `land` on one state file are not kept apart, so the next starts only once the
+first has ended (at the limit Claude Code has stopped it; `land` lets go of the main-branch lock on a signal it can catch, and
+after a SIGKILL the lock counts as stuck 90 min later):
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/bin/land" <state file> --watch; echo "EXIT=$?"
+LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" <state file> --watch; echo "EXIT=$?"
 ```
 
-`--watch` repeats the pass every 5 min while a PR waits for CI, for at most 110 min. The output is one
+`--watch` repeats the pass every 5 min while a PR waits for CI, for at most `LAND_WATCH_S` seconds (50 min
+here). A wait for the main-branch lock comes on top, up to 90 min behind the lock of a dead session, and
+`land` prints only at its end: so the call's own limit is under an hour, since a background command
+silent for an hour stops an Autopilot run. The output is one
 line per PR — `#N merged <sha>` or `#N waits: <reason>`, then `docs queued: …` for each PR whose
 documents are queued (or `docs of #N wait: <reason>`), the documents PR of a flush or of `--docs now`
 the same way as a PR; a merged PR that
@@ -83,16 +91,18 @@ hundreds of ms later (measured on macOS). So every 0.05 s, while the heartbeat i
 the trap ends any child of it that `ps` shows not yet ended, until three passes in a row find none
 (at most 2 s); a fork slower than that still leaves a `sleep` for its 5 min. A child that is
 already ended does not count: the stopped heartbeat cannot reap it, it stays a zombie, and on
-Linux `pkill -P` matches a zombie, so a loop on its exit code ran all 2 s every time. One Bash call with timeout 600000 (if it ended
-while waiting for the lock, run it again):
+Linux `pkill -P` matches a zombie, so a loop on its exit code ran all 2 s every time. One Bash call with `run_in_background: true` and
+`timeout: 7200000`; the turn ends, and its end arrives as a notification (it reached its limit or the
+session died — run it again):
 
 ```bash
 F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@" 2>/dev/null; }
 L=$(F workflow.e2e_lock); [ "$L" = null ] && L=                # no lock in the profile — none taken
-ioreg -n Root -d1 2>/dev/null | grep -q '"IOConsoleLocked" = Yes' && { echo "screen locked: waiting"; while ioreg -n Root -d1 | grep -q '"IOConsoleLocked" = Yes'; do sleep 30; done; }
+while ioreg -n Root -d1 2>/dev/null | grep -q '"IOConsoleLocked" = Yes'; do echo "screen locked: waiting"; sleep 30; done
 if [ -n "$L" ]; then
   until mkdir "$L" 2>/dev/null; do
     if [ -n "$(find "$L" -maxdepth 0 -mmin +30 2>/dev/null)" ]; then rm -f "$L/holder.json"; rmdir "$L"; fi   # older than 30 min — abandoned
+    echo "e2e lock is held: waiting"   # a line each turn: a silent hour stops an Autopilot run
     sleep 20
   done
   printf '{"prs":[%s],"what":"gate-full","pid":%s,"since":"%s"}\n' <N> "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$L/holder.json"
@@ -124,7 +134,8 @@ echo "EXIT=$?"
 ```
 
 The check runs up to 2+⌈log₂ N⌉ gate full runs of about 12 min each, more than one Bash call
-holds: run it with `run_in_background: true` and read its output when it ends. After a session
+holds: run it with `run_in_background: true` and `timeout: 3500000` (under an hour: a background command
+silent for an hour stops an Autopilot run, and the wait for a locked screen prints one line), and read its output when it ends. After that limit or a session
 break, run the same block again: it goes on from the state file without repeating a finished gate
 run; when the main branch has moved meanwhile, it checks the set again.
 

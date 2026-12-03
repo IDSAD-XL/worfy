@@ -65,12 +65,13 @@ NODE
   dispatched): fix the cause and run the block again.
 
 The orchestrator waits for the result before the report (section 5), so the next wave never starts
-on a main branch whose CI run is unknown. One long command with Bash timeout 600000; if it did not
-finish waiting, repeat it — at most six calls (an hour), then the CI run counts as not verified:
+on a main branch whose CI run is unknown. One command in the background — `run_in_background: true`
+with `timeout: 3600000` — and the turn ends: its end arrives as a notification. The session died while
+it waited — start it again. An hour (the limit stopped it), and the CI run counts as not verified:
 
 ```bash
 id=<run id from CI_RUN=>
-set -o pipefail; gh run watch "$id" --exit-status --compact --interval 30 | tail -n 5; echo "EXIT=$?"
+gh run watch "$id" --exit-status --compact --interval 60; echo "EXIT=$?"   # no tail: the wait prints every minute
 gh run view "$id" --json status,conclusion,url,jobs --jq '{status, conclusion, url, failed: [.jobs[] | select(.conclusion == "failure") | .name]}'
 ```
 
@@ -91,7 +92,7 @@ and wait for the newer run with the same block and the same rules. No newer run 
 (cancelled by hand) is not verified.
 
 Any other result of a `completed` run (`failure`, `timed_out`, `startup_failure`) is red; a run
-still not `completed` after six calls, a cancelled run with no newer one, and `CI_RUN=not-verified`
+still not `completed` after that hour, a cancelled run with no newer one, and `CI_RUN=not-verified`
 are not verified. A not verified CI run stops the Autopilot run after the wave the same way as a red
 one, with the reason instead of failing jobs. Neither is reverted — the fix goes forward:
 
@@ -153,7 +154,7 @@ echo "EXIT=$?"
   have) — nothing is recorded as dispatched and nothing is retried: the run is not verified, and the
   report names the reason. The block runs again only once the cause is fixed.
 
-Wait for it with the batch CI block (`gh run watch`) and read the named job as above. The job
+Wait for it in the background with the batch CI block (`gh run watch`) and read the named job as above. The job
 `success` — the report says so with the URL. The test step failed — red, handled like a red batch CI
 run (the list above: a new ticket or a `blocked` line, the Autopilot run stops after the wave, the fix
 goes forward, no revert). The run hit its limit (`timed_out`, or `cancelled` after about its

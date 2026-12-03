@@ -417,7 +417,7 @@ expect "gh pr view 1 --json mergeable -> allow" allow "$(bash_ 'gh pr view 1 --j
 
 # --- land merges: its own gh calls are not commands of the Session -------------------------------------------------
 fresh
-expect "running land on a state file -> allow (its gh pr merge runs inside land, from node)" allow "$(bash_ "\"$HARNESS/bin/land\" $T/state.json --watch")"
+expect "running land on a state file -> allow (its gh pr merge runs inside land, from node)" allow "$(bash_ "\"$HARNESS/bin/land\" $T/state.json")"
 expect "node bin/land --check 1 -> allow" allow "$(bash_ "node \"$HARNESS/bin/land\" --check 1 -C $R")"
 [ -z "$(asked)" ] && ok "running land itself: the guard asks no land --check" || bad "land was asked: $(asked)"
 grep -q 'spawnSync(gh(), \[\.\.\.args\]\|ghBin\|LAND_GH' "$HARNESS/bin/land" && grep -q '"pr", "merge"' "$HARNESS/bin/land" \
