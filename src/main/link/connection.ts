@@ -23,7 +23,29 @@ const megabytes = (bytes: number): string => `${Math.floor((bytes / (1024 * 1024
 
 export interface LinkConnectionEvents {
   frame: [Frame]
-  close: [code: number]
+  /** `why` says in words for the journal how it ended: no address, no name of a Machine. */
+  close: [code: number, why: string]
+}
+
+/** The place of an event in its stream (event-stream.ts). */
+export interface EventMark {
+  /** The stream. */
+  s: string
+  /** The number of the event in it. */
+  n: number
+  /** Takes the frame of an event that fits a connection, whether or not this one still sends it. */
+  keep: (text: string, bytes: number) => void
+}
+
+const missedPong = (since: number): string => `no answer to a ping for ${((performance.now() - since) / 1000).toFixed(1)} s`
+
+/** How the other side ended it: 1006 is ws's own code for a connection without a close frame. */
+const closedThere = (code: number): string => `closed by the other side${code === 1006 ? ' without a close frame' : ''}, code ${code}`
+
+/** The code of a socket error (ECONNRESET, WS_ERR_UNSUPPORTED_MESSAGE_LENGTH); its message may name an address. */
+function socketError(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]*$/.test(code) ? `socket error ${code}` : 'socket error'
 }
 
 export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
@@ -34,6 +56,10 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
   /** Pongs so far: checkNow waits for one more, apart from the heartbeat's own `alive`. */
   private pongs = 0
   private closed = false
+  /** When the heartbeat's last ping went out. */
+  private pingedAt = 0
+  /** Why this side ended the connection, or the error its socket met; the first one counts. */
+  private why: string | undefined
   /** The channels of the events that did not fit, each told of once. */
   private readonly tooLarge = new Set<string>()
   private readonly warn: (message: string) => void
@@ -76,15 +102,18 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
       this.pongs += 1
     })
     ws.on('close', (code) => this.finish(code))
-    ws.on('error', () => {
-      // 'close' follows; the error itself may quote nothing secret, but there is nothing to add.
+    ws.on('error', (error) => {
+      // 'close' follows.
+      this.why ??= socketError(error)
     })
     this.heartbeat = setInterval(() => {
       if (!this.alive) {
+        this.why ??= missedPong(this.pingedAt)
         ws.terminate()
         return
       }
       this.alive = false
+      this.pingedAt = performance.now()
       ws.ping()
     }, options.pingIntervalMs ?? PING_INTERVAL_MS)
     this.heartbeat.unref()
@@ -103,8 +132,8 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
    * Sends an IPC event. One over LINK_MAX_PAYLOAD bytes is not sent: the receiver would close the connection (code 1009),
    * and every call on it.
    */
-  event(channel: string, payload: unknown): void {
-    const bytes = this.sendEvent(channel, payload)
+  event(channel: string, payload: unknown, mark?: EventMark): void {
+    const bytes = this.sendEvent(channel, payload, undefined, mark)
     if (bytes <= LINK_MAX_PAYLOAD || this.tooLarge.has(channel)) return
     this.tooLarge.add(channel)
     this.warn(`[link] the event ${channel} is ${bytes} bytes, more than the ${LINK_MAX_PAYLOAD} a link connection carries; Machine ${this.machineId} does not get it`)
@@ -114,20 +143,30 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
    * Sends an IPC event: false when it is over LINK_MAX_PAYLOAD bytes, and it was not sent; else `out` is called once the
    * socket has written it, with all that was sent before it, or the connection is closed.
    */
-  deliver(channel: string, payload: unknown, out: () => void): boolean {
-    return this.sendEvent(channel, payload, out) <= LINK_MAX_PAYLOAD
+  deliver(channel: string, payload: unknown, out: () => void, mark?: EventMark): boolean {
+    return this.sendEvent(channel, payload, out, mark) <= LINK_MAX_PAYLOAD
   }
 
-  /** The size of the event, in bytes. */
-  private sendEvent(channel: string, payload: unknown, out?: () => void): number {
+  /** Sends the frame of an event kept from an earlier connection (event-stream.ts). */
+  sendText(text: string): void {
+    if (this.isOpen) this.ws.send(text)
+  }
+
+  /** The size of the event, in bytes; 0 when nobody takes it any more. */
+  private sendEvent(channel: string, payload: unknown, out?: () => void, mark?: EventMark): number {
+    if (!this.isOpen && mark === undefined) {
+      out?.()
+      return 0
+    }
+    const text = JSON.stringify({ t: 'event', channel, payload, ...(mark === undefined ? {} : { s: mark.s, n: mark.n }) } satisfies Frame)
+    // The receiver counts the UTF-8 bytes of a text message, not its UTF-16 length.
+    const bytes = Buffer.byteLength(text)
+    if (bytes > LINK_MAX_PAYLOAD) return bytes
+    mark?.keep(text, bytes)
     if (!this.isOpen) {
       out?.()
       return 0
     }
-    const text = JSON.stringify({ t: 'event', channel, payload } satisfies Frame)
-    // The receiver counts the UTF-8 bytes of a text message, not its UTF-16 length.
-    const bytes = Buffer.byteLength(text)
-    if (bytes > LINK_MAX_PAYLOAD) return bytes
     if (out === undefined) this.ws.send(text)
     else this.ws.send(text, () => out())
     return bytes
@@ -177,6 +216,7 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
 
   close(code = 1000, reason = ''): void {
     if (this.closed) return
+    this.why ??= `closed by this Machine, code ${code}`
     this.ws.close(code, reason)
     // A peer that never answers the close handshake is cut off after a second.
     setTimeout(() => this.ws.terminate(), 1000).unref()
@@ -190,19 +230,24 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
   checkNow(timeoutMs: number): void {
     if (this.closed) return
     const before = this.pongs
+    const at = performance.now()
     try {
       this.ws.ping()
     } catch {
+      this.why ??= 'a ping could not be sent'
       this.ws.terminate()
       return
     }
     setTimeout(() => {
-      if (!this.closed && this.pongs === before) this.ws.terminate()
+      if (this.closed || this.pongs !== before) return
+      this.why ??= missedPong(at)
+      this.ws.terminate()
     }, timeoutMs).unref()
   }
 
   /** Cuts the connection at once (service stop). */
   terminate(): void {
+    this.why ??= 'cut by this Machine'
     this.ws.terminate()
   }
 
@@ -215,6 +260,7 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
       waiting.resolve({ ok: false, error: `call ${id}: the connection to the Linked machine closed` })
     }
     this.pending.clear()
-    this.emit('close', code)
+    const { why } = this
+    this.emit('close', code, why === undefined ? closedThere(code) : why.startsWith('socket error') ? `${why}, code ${code}` : why)
   }
 }
