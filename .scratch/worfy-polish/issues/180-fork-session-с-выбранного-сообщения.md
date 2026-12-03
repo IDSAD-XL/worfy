@@ -42,10 +42,69 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   продолжение с конкретного сообщения, а не только с конца разговора. Ответ записан в «Итог» этого Ticket-а: версия,
   имя опции и место в типах SDK, как проверено. Если SDK такого не умеет — implementer останавливается и сообщает
   Orchestrator-у; обходной путь не строится.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork.test.ts` exit 0: the real forkSession of @anthropic-ai/claude-agent-sdk 0.3.332 (before the fix exit 1, 33 failed) · mac - · f59edf528138f74b18a4ad01edd1c904b57f50d5
 - [ ] «Fork from here» на сообщении открывает новую Session Node, которая продолжает разговор с этого сообщения;
   исходная Session и её transcript не меняются. Test на это, красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork.test.ts test/unit/session-fork.test.tsx` exit 0, 57 passed · mac - · f59edf528138f74b18a4ad01edd1c904b57f50d5
 - [ ] (вручную) Сделай: в Stable worfy открой Session с разговором, на сообщении в середине выбери «Fork from here» →
   Должно быть: появилась новая Session Node, она помнит разговор до этого сообщения и не помнит, что было после;
   исходная Session не изменилась.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the unit and contract test files of the touched modules (422 files, 11643 passed, 79 skipped), exit 0 each · mac - · f59edf528138f74b18a4ad01edd1c904b57f50d5
+
+## Итог
+
+**Проверка SDK (пункт 1): умеет.** `package.json:32` закрепляет `@anthropic-ai/claude-agent-sdk` **0.3.332** (не 0.3.322,
+как написано в пункте); в `node_modules` та же версия. Типы, `sdk.d.ts`:
+- функция `forkSession(sessionId, options)` (строка 909), `upToMessageId` (927): копия transcript-а до сообщения с этим
+  `uuid` **включительно**; ответ — `sessionId`, который берёт обычный `resume`;
+- опции запроса `resume` + `forkSession` (1854) + `resumeSessionAt` (2285): «up to and including the message».
+
+Проверено чтением типов и кода установленной версии, а функция — ещё и test-ом на настоящей функции SDK (Claude Code при
+этом не запускается). worfy передаёт `uuid` записи transcript-а — единственный id сообщения, который в файле есть у обеих
+сторон разговора.
+
+**Выбрана функция, а не опции запроса.** С опциями новый transcript появился бы только после первого сообщения: до него
+view пустой, а после перезапуска worfy место fork-а потеряно; без запуска Claude Code это не проверить. Функция
+копирует сразу, и новая Session Node — обычный Resume копии. Читает и пишет она через `sessionStore` worfy
+(`src/main/vendors/claude/fork.ts`): сама SDK ищет в `CLAUDE_CONFIG_DIR` процесса, а не в Claude home worfy. Исходный файл
+никто не пишет; новый создаётся рядом, с правами 0600, только если имени ещё нет.
+
+**Нужно решение Orchestrator-а:** теперь main сам создаёт файл в `<Claude home>/projects/<папка>/`. ADR-0005 (учёт того, что
+worfy хранит и пишет) это пока не называет — нужен Amendment; implementer ADR не правит.
+
+**Решения, где Ticket молчит:**
+- Пункт есть на сообщении человека и на тексте агента. Нет: tool call и его результат, thinking, сообщение Subagent-а, текст
+  Claude Code (напоминание, свой ответ, итог сжатия, отметка прерывания), запись, где текст вместе с tool call. На сообщении
+  человека разговор кончается этим сообщением, без ответа; сама новая Session ничего не отправляет.
+- Права — не больше, чем у источника: у живой Session берутся её model, effort и permission mode, у остановленной —
+  сохранённые на её Node; не прочитались или не записались — отказ, а не режим по умолчанию. MCP servers, выключенные для
+  живого источника, выключены и тут. «Always allow» не копируется. У Session под Autopilot берутся picks Node, а не её
+  `bypassPermissions`; новая Session — обычная, с человеком.
+- Папка — та же, что у источника (worktree тоже); её нет — «Folder no longer exists». Своего worktree fork не создаёт.
+- Источник может работать, быть закончен или в архиве (и остаётся там). Его Node, процесс, очередь и черновик не
+  трогаются и не копируются.
+- Codex — нет пункта и отказ словами. Product Session — тоже: её Mind map принадлежит одному разговору. Session из terminal
+  или Claude desktop — нет пункта и отказ: worfy не знает её permission mode. Fork Orchestrator-а — обычная Session.
+- Linked machine только для чтения — нет пункта; с полным доступом — как New session (канал `write`).
+- После сжатия: сообщение до границы даёт копию до границы, после — копия держит границу и итог сжатия.
+- id живого сообщения берётся из файла: текст — по id сообщения и тексту, prompt — по тексту и следующему событию. Пока агент
+  не ответил на prompt, пункта на нём нет. Сообщение раньше прочитанного окна получает пункт после «Load earlier».
+- Кнопка видна под указателем или при фокусе в строке; второе нажатие, пока fork делается, ничего не делает. Отказ — toast.
+  Ушёл в другую Session — назад не возвращает. Имя копии — по умолчанию SDK («… (fork)»).
+- Страница `docs/features/sessions.md` дополнена; перевод — по общему правилу, не здесь.
+
+Проверки (commit f59edf528):
+- `test/contract/session-fork.test.ts` написан до правки: exit 1, 33 failed из 33. `test/unit/session-fork.test.tsx` написан
+  после кода окна; что он ловит, показывают мутанты.
+- оба файла после правки — exit 0, 57 passed; unit и contract test-ы затронутых модулей — 422 файла, 11643 passed, exit 0.
+  Правка изменила ожидания `claude-home-registry.test.ts` и `session-history-tail.test.tsx`: у события появилось поле
+  `recordUuid`.
+- `pnpm typecheck`, `pnpm lint` — exit 0. gate fast не запускался (бриф): весь набор — CI.
+- 43 мутанта (права и picks, выключенные MCP, папка, вид Node, место копии, каждое правило «какие сообщения», сопоставление
+  живых событий, каждое условие пункта в окне) — красные; один («prompt из любого промежутка») сначала был зелёным, test
+  добавлен.
+- Не проверено: настоящий Claude Code на копии (пункт 3, вручную); вид кнопки глазами; очень большой transcript — чтение и
+  запись идут частями, но сама функция SDK обрабатывает записи одним куском и может задержать main; соединение в
+  `app-node-sessions.ts` без своего test-а; `ci-ok` ждёт Orchestrator.
