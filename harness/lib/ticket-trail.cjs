@@ -214,7 +214,8 @@ function trailAdded({ repo, ref, file, heading, entries, git = "git" }) {
     const unread = (reason) => ({ added: {}, reason, unread: true })
     const said = (r) => ((r.error && r.error.message) || r.stderr || `exit ${r.status}`).trim().split("\n")[0]
     // the settings of the user's git that would change the listing are switched off
-    const log = call("--literal-pathspecs", "-c", "log.showSignature=false", "-c", "log.follow=false", "-c", "log.showRoot=true", "log", "--first-parent", "--diff-merges=first-parent", "--raw", "--no-abbrev", "--no-renames", "--no-color", "--format=commit %H %cI %P", ref, "--", file)
+    const own = ["-c", "log.showSignature=false", "-c", "log.follow=false", "-c", "log.showRoot=true"]
+    const log = call("--literal-pathspecs", ...own, "log", "--first-parent", "--diff-merges=first-parent", "--raw", "--no-abbrev", "--format=commit %H %cI %P", ref, "--", file)
     if (log.error || log.status !== 0) return unread(`git log of ${file} on ${ref} could not be read: ${said(log)}`)
     const commits = []
     for (const line of log.stdout.split("\n").map((l) => l.replace(/\r$/, ""))) {
@@ -226,7 +227,7 @@ function trailAdded({ repo, ref, file, heading, entries, git = "git" }) {
         else if (raw && last && !last.change) last.change = { before: raw[1], after: raw[2] }
         else return unread(`git log of ${file} on ${ref} printed ${JSON.stringify(line)}`)
     }
-    if (!commits.length || commits.some((c) => !c.change)) return unread(`git log of ${file} on ${ref} names no change of the file`)
+    if (commits.some((c) => !c.change)) return unread(`git log of ${file} on ${ref} names a commit with no change of the file`)
     const blobs = new Map()
     const trailOf = (blob) => {
         if (NO_BLOB.test(blob)) return []

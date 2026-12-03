@@ -210,9 +210,9 @@
 //
 // land --verification <N> [-C <dir>] — the same setup as --check without the CI check and without any git fetch, then
 // only the verification paths of the PR: one JSON line of what the owner's mark is about (the trails it extends, a PR with
-// no ticket, a trail entry that predates its verification path) and the state of the `owner` status on its head. It reads the checkout as it is — the base branch as the
-// last fetch left it (worfy fetches it for a Project open in a window) — and writes nothing: a head that is not
-// in the checkout is answered as not known yet. Exit 0 answered, 2 land cannot say.
+// no ticket, a trail entry that predates its verification path) and the state of the `owner` status on its head. It reads
+// the checkout as it is — the base branch as the last fetch left it (worfy fetches it for a Project open in a window) — and
+// writes nothing: a head that is not in the checkout is answered as not known yet. Exit 0 answered, 2 land cannot say.
 //
 // The state file is the input and the record; every finished step is written to it at once, so a run
 // broken off (the session ended, a kill) goes on from there when it is run again on the same file: a PR
@@ -1204,7 +1204,7 @@ function globsAt(profile, ms) {
     const dir = field(profile, "_resolved", "dir")
     if (typeof dir !== "string" || !dir) return null
     if (!profileCommits) {
-        const r = run([GIT, []], ["-c", "log.showSignature=false", "-c", "log.follow=false", "log", "--no-color", "--format=%H %cI", "--", "profile.json"], dir)
+        const r = run([GIT, []], ["-c", "log.showSignature=false", "-c", "log.follow=false", "log", "--format=%H %cI", "--", "profile.json"], dir)
         if (r.code !== 0) log(`the history of the profile in ${dir} could not be read (exit ${r.code}): ${firstLine(r.err)}`)
         profileCommits = (r.code === 0 ? r.out.split("\n") : []).map((l) => l.trim().split(" ")).filter((c) => c.length === 2).map(([sha, at]) => ({ sha, ms: Date.parse(at) }))
     }
@@ -1237,9 +1237,10 @@ function broughtByMarked(st, sha) {
 // (2026-11-29). An entry counts when the path was on the profile's list on the day the entry came to the base branch (the
 // rule of that day let it in; asked of git alone), or when the PR that brought it had the owner's mark — which land asks of
 // every entry that is a verification path, a folder or a glob when it comes. One such entry is enough for the path. The
-// day is that of the commit that put the entry into the ticket's file (trailAdded). Not asked: a path outside the trail, a path that is one only as a
-// symbolic link (the rule of the link has no list and no day), tickets outside the repository (no history) and a project
-// of several repositories (its entries name the repository). Throws unread when the history of the entries cannot be read.
+// day is that of the commit that put the entry into the ticket's file (trailAdded). Not asked: a path outside the trail, a
+// path that is one only as a symbolic link (the rule of the link has no list and no day), tickets outside the repository
+// (no history) and a project of several repositories (its entries name the repository). Throws unread when the history of
+// the entries cannot be read.
 function predating(st, { profile, list, ref, root, touched, trail, outside }) {
     const repos = field(profile, "_resolved", "repos")
     if (!trail || !trail.ticket || !trail.trail || !ticketsRoot(st) || (Array.isArray(repos) && repos.length > 1)) return null
