@@ -1,6 +1,6 @@
 ---
 name: orchestrator-rules
-description: Use when the orchestrator rules name Quota (before a phase, at the fifth file edited), Long output (before tests, a build, `land`), Ticket status (before `claim`, `block`, `done`), State file (phase or session end) or State file vs ADR. Holds those rules.
+description: Use in a main session to mark a ticket claimed, blocked or done, before a phase, at the fifth file you edit, before tests, lint, a build, `land` or agent output, at session end, to update the state file or choose it vs an ADR. Holds the orchestrator rules for each.
 ---
 
 # Orchestrator rules for their moment

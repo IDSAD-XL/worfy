@@ -1,6 +1,6 @@
 ---
 name: qmd
-description: Use for "why was it decided this way" or "have we already stepped on this", when `grep` found nothing, and first on Haiku. Searches decisions, lessons, tickets and memory through the qmd MCP server.
+description: Use for "why was it decided this way" or "have we already stepped on this", when `grep` found nothing, and as the first search on Haiku. Searches ADRs, lessons, tickets and memory through the qmd MCP server.
 ---
 
 # qmd: searching decisions and lessons

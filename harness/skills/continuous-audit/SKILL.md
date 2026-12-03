@@ -1,6 +1,6 @@
 ---
 name: continuous-audit
-description: Use on "audit", "scan the codebase", "file tickets for the findings" (in any language) and in scheduled runs. Audits a registered project by its profile's lenses.
+description: Use on "audit", "scan the codebase", "file tickets for the findings" (in any language) and in scheduled runs. Audits by the profile's lenses.
 ---
 
 # Codebase audit: from reading to tickets

@@ -1,6 +1,6 @@
 ---
 name: gate-queue
-description: Use on "/worfy:gate-queue", "process the gate queue", worfy's "Process gate queue" and from epic-wave, where cross_machine_gate.role is serve. Runs the gate on each open PR waiting for this machine, then merges it or reports red.
+description: Use on "/worfy:gate-queue", "process the gate queue", worfy's "Process gate queue" and from epic-wave. Only where cross_machine_gate.role is serve. Runs the gate on each open PR waiting for this machine, then merges it or reports red.
 ---
 
 # Process the cross-machine gate queue

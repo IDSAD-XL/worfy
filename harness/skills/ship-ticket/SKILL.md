@@ -1,6 +1,6 @@
 ---
 name: ship-ticket
-description: 'Use when shipping, starting or resuming a ticket, running a wave of them, or reviewing a PR another session or person wrote ("review #237 — low"). Carries one ticket from claim to the finish its profile declares.'
+description: 'Use to ship a project ticket, start or resume work on it, run a wave of them, or when reviewing a PR another session or person wrote ("review #237 — low"). Carries the work from claim to the finish its profile declares.'
 ---
 
 # Carry a ticket from claim to finish

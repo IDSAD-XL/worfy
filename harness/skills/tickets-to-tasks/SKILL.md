@@ -1,6 +1,6 @@
 ---
 name: tickets-to-tasks
-description: Use after /worfy:to-tickets, on "import tickets" (in any language), or when the user asks why the task list is empty for an epic. Imports the tickets into Claude Code Tasks with their blocking edges.
+description: Use after /worfy:to-tickets or /worfy:wayfinder, on "import tickets" (in any language), or when the user asks why the task list is empty for an epic. Imports tickets into Claude Code Tasks with their blocking edges.
 ---
 
 # Tickets -> native Tasks

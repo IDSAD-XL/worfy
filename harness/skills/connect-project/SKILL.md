@@ -1,6 +1,6 @@
 ---
 name: connect-project
-description: Use on "connect this project", "register the project in the Harness", "/worfy:connect-project" or a draft for worfy's "Add project". Proposes the project's profile and writes it on confirmation.
+description: Use on "connect this project", "register the project in the Harness", "/worfy:connect-project" or a draft for worfy's "Add project". Proposes the profile and writes it on confirmation.
 ---
 
 # Connect a project

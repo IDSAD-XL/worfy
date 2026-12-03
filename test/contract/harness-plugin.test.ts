@@ -130,6 +130,7 @@ describe('a manual-only skill is manual-only in Codex too', () => {
 // the limit, so worfy's stay well under it. `<…>` in a description reads as an XML tag; the copied
 // skills (THIRD_PARTY.md) keep the text of upstream.
 describe('the descriptions of the skills fit the skill list of the hosts', () => {
+  const LIMIT = 6000
   const SKILLS = join(HARNESS, 'skills')
   const skills = readdirSync(SKILLS, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(SKILLS, entry.name, 'SKILL.md')))
@@ -137,25 +138,94 @@ describe('the descriptions of the skills fit the skill list of the hosts', () =>
   const section = /^## Copied skills\r?\n([\s\S]*?)^## /m.exec(readFileSync(join(SKILLS, 'THIRD_PARTY.md'), 'utf8'))?.[1] ?? ''
   const named = new Set([...section.matchAll(/`([a-z-]+)`/g)].map((match) => match[1] ?? ''))
   const own = skills.filter((name) => !named.has(name))
-  // The value without its quotes; a value folded over indented lines counts whole.
-  const description = (name: string): string => {
-    const front = /^---\r?\n([\s\S]*?)\r?\n---\r?(?:\n|$)/.exec(readFileSync(join(SKILLS, name, 'SKILL.md'), 'utf8'))?.[1] ?? ''
-    const value = (/^description:[ \t]*(.*(?:\r?\n[ \t]+.*)*)/m.exec(front)?.[1] ?? '').trim()
-    return /^(["'])([\s\S]*)\1$/.exec(value)?.[2] ?? value
+  const frontMatter = (name: string): string =>
+    /^---\r?\n([\s\S]*?)\r?\n---\r?(?:\n|$)/.exec(readFileSync(join(SKILLS, name, 'SKILL.md'), 'utf8'))?.[1] ?? ''
+
+  // A value on one line is the only form read: YAML folds a longer one, ends an unquoted one at ` #`
+  // and refuses `: ` in it, so the hosts would see another text than the one counted here.
+  const readDescription = (front: string): { value: string; problem: string | null } => {
+    const lines = front.split(/\r?\n/)
+    const at = lines.findIndex((line) => /^description:/.test(line))
+    if (at < 0) return { value: '', problem: 'no description' }
+    const raw = (lines[at] ?? '').slice('description:'.length).trim()
+    const after = lines[at + 1]
+    const quoted = /^"((?:[^"\\]|\\.)*)"$/.exec(raw) ?? /^'((?:[^']|'')*)'$/.exec(raw)
+    const value = quoted?.[1] ?? raw
+    if (value === '') return { value, problem: 'the description is empty' }
+    if (/^[>|]/.test(raw)) return { value, problem: 'a block scalar: write the description on one line' }
+    if (after !== undefined && !/^[A-Za-z][\w-]*:/.test(after)) return { value, problem: 'the line after the description is not the next field: write the description on one line' }
+    if (quoted) return { value, problem: null }
+    if (/^["']/.test(raw)) return { value, problem: 'the quote does not close at the end of the line' }
+    if (/\s#/.test(raw)) return { value, problem: 'YAML ends an unquoted value at " #": quote the description' }
+    if (/:(?:\s|$)/.test(raw)) return { value, problem: 'YAML takes ": " in an unquoted value for a field: quote the description' }
+    return { value, problem: null }
+  }
+  const description = (name: string): string => readDescription(frontMatter(name)).value
+  // A description with a problem is red on its own; its text is not read further.
+  const readable = own.filter((name) => readDescription(frontMatter(name)).problem === null)
+
+  const overLimit = (lengths: [name: string, length: number][]): string => {
+    const total = lengths.reduce((sum, [, length]) => sum + length, 0)
+    const longest = [...lengths].sort((a, b) => b[1] - a[1]).map(([name, length]) => `${length} ${name}${named.has(name) ? ' (copied)' : ''}`)
+    return `${total} characters of description, at most ${LIMIT}: shorten another description of worfy's own skills (a copied one stays as it is). The limit is the 8 000 characters of the hosts' skill list minus room for the skills of other plugins. Longest first:\n${longest.join('\n')}\n`
   }
 
-  it('reads the skills: 20 copied, a description in each', () => {
+  it.each([
+    ['plain', 'description: Use on "Draft". Does it.\nargument-hint: x', 'Use on "Draft". Does it.'],
+    ['the last field, CRLF', 'name: x\r\ndescription: Use on owner/repo#1 and a:b.\r', 'Use on owner/repo#1 and a:b.'],
+    ['single quotes keep " #" and ": "', "description: 'Use on \"review #237\": it''s read.'", 'Use on "review #237": it\'\'s read.'],
+    ['double quotes with escapes', 'description: "Use on \\"since X\\": a # b."', 'Use on \\"since X\\": a # b.'],
+  ])('reads a one-line description: %s', (_what, front, value) => {
+    expect(readDescription(front)).toEqual({ value, problem: null })
+  })
+
+  it.each([
+    ['no field', 'name: x', /^no description$/],
+    ['an empty value', 'description:\nname: x', /is empty/],
+    ['an empty quoted value', "description: ''", /is empty/],
+    ['folded', 'description: >-\n  Use on X.', /block scalar/],
+    ['literal', 'description: |\n  Use on X.', /block scalar/],
+    ['a continuation line', 'description: Use on X.\n  More of <owner>.', /one line/],
+    ['an empty line, then the rest', 'description: Use on X.\n\n  More of <owner>.', /one line/],
+    ['a comment line after it', 'description: Use on X.\n# more\nname: x', /one line/],
+    ['a quoted value over two lines', "description: 'Use on X.\n  More.'", /one line/],
+    [' # in an unquoted value', 'description: Use on ("review #237 — low"). Does it.', /" #"/],
+    ['a tab before #', 'description: Use on X\t#237.', /" #"/],
+    [': in an unquoted value', 'description: Use on: "Draft"', /": "/],
+    [': at the end of an unquoted value', 'description: Use on X:', /": "/],
+    ['text after the closing quote', "description: 'Use on X.' and Y", /does not close/],
+    ['an apostrophe that ends the quote', "description: 'Use on worfy's Draft.'", /does not close/],
+    ['no closing quote', 'description: "Use on X.', /does not close/],
+    ['a closing quote that is escaped', 'description: "Use on X.\\"', /does not close/],
+  ])('refuses a description the hosts read otherwise: %s', (_what, front, problem) => {
+    expect(readDescription(front).problem).toMatch(problem)
+  })
+
+  it('names every length, longest first, and what to do when the limit is passed', () => {
+    const message = overLimit([['pr-fix', 100], ['retro', 2000], ['qmd', 5000]])
+    expect(message).toContain("7100 characters of description, at most 6000: shorten another description of worfy's own skills")
+    expect(message).toContain('8 000 characters')
+    expect(message).toContain('\n5000 qmd\n2000 retro (copied)\n100 pr-fix\n')
+  })
+
+  it('has 20 copied skills and a one-line description in each skill', () => {
     expect(skills.length - own.length).toBe(20)
     expect(own.length).toBeGreaterThan(10)
-    expect(skills.filter((name) => description(name) === '')).toEqual([])
+    const problems = skills.flatMap((name) => readDescription(frontMatter(name)).problem?.replace(/^/, `${name}: `) ?? [])
+    expect(problems).toEqual([])
   })
 
   it('has at most 6 000 characters of description in all skills together', () => {
-    expect(skills.reduce((sum, name) => sum + description(name).length, 0)).toBeLessThanOrEqual(6000)
+    const lengths = skills.map((name): [string, number] => [name, description(name).length])
+    expect(lengths.reduce((sum, [, length]) => sum + length, 0), overLimit(lengths)).toBeLessThanOrEqual(LIMIT)
   })
 
   it('has no angle bracket in the description of a skill of its own', () => {
-    expect(own.filter((name) => /[<>]/.test(description(name)))).toEqual([])
+    expect(readable.filter((name) => /[<>]/.test(description(name)))).toEqual([])
+  })
+
+  it('begins the description of a skill of its own with the trigger: "Use …"', () => {
+    expect(readable.filter((name) => !/^Use /.test(description(name)))).toEqual([])
   })
 })
 

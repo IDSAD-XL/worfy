@@ -1,7 +1,7 @@
 ---
 name: epic-wave
 # shortcut: accepts the old Russian token, remove after the next release
-description: Use on "tickets NN, NN of epic X", "Ticket-ы NN, NN эпика X", "волна N эпика X", "run wave N of epic X", "прогони волну N эпика X", or to resume a wave after a session break. Runs a wave of an epic's tickets.
+description: Use on "tickets NN, NN of epic X", "Ticket-ы NN, NN эпика X", "волна N эпика X", "run wave N of epic X", "прогони волну N эпика X", or to resume a wave after a session break. Runs that wave of tickets.
 ---
 
 # Run a wave of an epic

@@ -1,6 +1,6 @@
 ---
 name: human-review-setup
-description: Use on "/worfy:human-review-setup", "build a reviewer in our team's style", worfy's "Build" or "Update" (`--refresh`). Builds a private skill that reviews pull requests in the team's voice.
+description: Use on "/worfy:human-review-setup", "build a reviewer in our team's style", worfy's "Build" or "Update" (`--refresh`). Builds a private reviewer in the team's voice.
 disable-model-invocation: true
 ---
 
