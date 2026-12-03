@@ -3,15 +3,14 @@
 // every record a new uuid, ends the copy at the message, takes care of compactions and leaves a Subagent's records out.
 //
 // The SDK reads and writes through a store of worfy's own instead of by itself: it would look in CLAUDE_CONFIG_DIR of
-// this process rather than in worfy's Claude home (src/main/storage/paths.ts). The store reads the source line by line
+// this process rather than in worfy's Claude home (src/main/storage/paths.ts). The store reads the source in parts
 // and writes one file, the new Session's, next to it: a name that is not taken, readable by the user alone. Nothing
 // writes the source (two processes must not write one transcript), so it may be a Session that runs now.
-import { createReadStream } from 'node:fs'
 import { open, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { createInterface } from 'node:readline'
 import { FORK_REFUSALS } from '../../../shared/ipc/sessions'
 import { forkableEvents, parseTranscriptRecord } from '../../../shared/transcript/parse'
+import { readNewLines, type TailChunk } from '../../claude-home/tail'
 
 /** A record of a transcript as the SDK hands it over: worfy reads nothing of it but the message to fork from. */
 type Entry = { type: string; uuid?: string }
@@ -20,18 +19,29 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 /** How much of the new transcript one write takes, in characters: main stays free between two. */
 const WRITE_CHARS = 256 * 1024
 
-/** The records of the transcript at `path`; a line that is no record — the one Claude Code is writing now — is left out. */
+/** The records of the transcript at `path`: neither the line Claude Code is writing now (tail.ts) nor one that is no record. */
 async function readEntries(path: string): Promise<Entry[]> {
   const entries: Entry[] = []
-  for await (const line of createInterface({ input: createReadStream(path, 'utf8'), crlfDelay: Infinity })) {
-    try {
-      const record: unknown = JSON.parse(line)
-      if (typeof record === 'object' && record !== null && 'type' in record && typeof record.type === 'string') entries.push(record as Entry)
-    } catch {
-      continue
+  let chunk: TailChunk | undefined
+  do {
+    chunk = await readNewLines(path, chunk?.cursor)
+    // The file was replaced while it was read: its lines start over.
+    if (chunk.reset) entries.length = 0
+    for (const line of chunk.lines) {
+      const record = recordOf(line)
+      if (record !== null) entries.push(record)
     }
-  }
+  } while (chunk.more)
   return entries
+}
+
+function recordOf(line: string): Entry | null {
+  try {
+    const record: unknown = JSON.parse(line)
+    return typeof record === 'object' && record !== null && 'type' in record && typeof record.type === 'string' ? (record as Entry) : null
+  } catch {
+    return null
+  }
 }
 
 /** Writes a new transcript; one that cannot be written to its end is removed again. */
