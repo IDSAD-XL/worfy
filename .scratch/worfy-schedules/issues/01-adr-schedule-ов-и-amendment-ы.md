@@ -1,7 +1,8 @@
 # 01: ADR Schedule-ов, Amendment-ы ADR-0114 и ADR-0098, исключение ADR-0005
 
 Type: task
-Status: claimed 2026-12-02T19:49Z
+Status: done 2026-12-03T06:23Z
+PR: #2531
 Branch: worfy-schedules/01
 Blocked by: None — can start immediately
 Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реализации» («Согласие», «Scheduled run», «Предложение
@@ -53,11 +54,14 @@ critic-а, возражение 1; «Волны», Wave 1
 
 - [ ] Новый ADR записывает решения Epic-а с номерами Q grilling-а и spec-а.
   - evidence: commit pass · worfy-schedules/01: ADR-0118 and the Amendments of ADR-0114, ADR-0098 and ADR-0005 · - - · beb017ec0badd7fb85f44ad3949707b4047e7be4
+  - evidence: review pass · PR #2531 · - - · 5d3bedc5ea6655f59bf04c5da2c6ddd83b09dc08
 - [ ] Amendment-ы ADR-0114 (граница 3), ADR-0098 (пункт 3) и ADR-0005 (worktree-ы и ветки `schedule/*`) и строка
       инвентаря ADR-0005 — в `main`.
+  - evidence: review pass · PR #2531 · - - · 5d3bedc5ea6655f59bf04c5da2c6ddd83b09dc08
 - [x] (вручную) Владелец принял тексты трёх Amendment-ов и новый ADR на PR этого Ticket-а.
   - evidence: owner-check pass · 2026-12-03: Q1 (принять ADR-0118 и три Amendment-а с таблицей уведомлений) и Q2 (вариант г) — «1-7 да» · mac stable · 0b03cf854c107880ff057d1520beebed6ea0cf35
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47048796721/job/144057245611 · ci - · 5d3bedc5ea6655f59bf04c5da2c6ddd83b09dc08
 
 ## Итог
 
