@@ -38,7 +38,7 @@ export function askSideQuestion(query: object, question: string): Promise<SideRe
 
 ## 3. Session отказывает словами или отдаёт ответ
 
-Code: `src/main/agent/session.ts:711-718` · key lines: 716
+Code: `src/main/agent/session.ts:717-724` · key lines: 722
 
 ```ts
   askAside(question: string): { refused: string } | { reply: Promise<SideReply> } {
