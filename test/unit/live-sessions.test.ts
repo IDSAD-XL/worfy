@@ -147,6 +147,43 @@ const nodeView = (sessionId: string, nodeId = 'node-1'): SessionNodeView => ({
 const fileOf = (projectId = 'p1'): string => join(dir, projectId, LIVE_SESSIONS_FILE)
 const recordsOf = (projectId = 'p1'): LiveSession[] => parseLiveSessions(readFileSync(fileOf(projectId), 'utf8'), (line) => expect.fail(line))
 
+describe('a record held for the pause of its Project (worfy-polish ticket 183)', () => {
+  it('is written, marked, next to the live ones, and read back so; a write of another Session keeps it; released, it goes', async () => {
+    const { registry, live } = watcher()
+    live.hold('p1', record)
+    await live.settled()
+    expect(recordsOf()).toEqual([{ ...record, paused: true }])
+    registry.sessions.set('s2', { sdkId: 'sdk-2', unattended: false })
+    live.node(nodeView('s2', 'node-2'))
+    registry.state('s2', 'busy')
+    await live.settled()
+    expect(recordsOf().map((each) => [each.nodeId, each.paused])).toEqual([
+      ['node-1', true],
+      ['node-2', undefined],
+    ])
+    live.release('p1', 'node-1')
+    await live.settled()
+    expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-2'])
+  })
+
+  it('a Session idle on its Node leaves it; a turn of it, started by hand, takes its place for good', async () => {
+    const { registry, live } = watcher()
+    live.hold('p1', record)
+    registry.sessions.set('s1', { sdkId: 'sdk-1', unattended: false })
+    live.node(nodeView('s1'))
+    registry.state('s1', 'idle')
+    await live.settled()
+    expect(recordsOf()).toEqual([{ ...record, paused: true }])
+    registry.state('s1', 'busy')
+    await live.settled()
+    expect(recordsOf()).toMatchObject([{ nodeId: 'node-1', vendorSessionId: 'sdk-1', state: 'busy' }])
+    expect(recordsOf()[0]).not.toHaveProperty('paused')
+    registry.state('s1', 'idle')
+    await live.settled()
+    expect(recordsOf()).toEqual([])
+  })
+})
+
 describe('LiveSessions', () => {
   it('a Session Node in a turn with a queue gets a record; idle with an empty queue, it goes', async () => {
     const { registry, live } = watcher()

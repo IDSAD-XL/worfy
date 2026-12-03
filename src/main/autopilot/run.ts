@@ -507,6 +507,8 @@ export interface AutopilotDeps {
    * 06): a Run a restart cut off goes on there. Without it no cut-off Run is continued (continueCutOff does nothing).
    */
   reopenJournal?(run: string): Promise<RunJournalLike>
+  /** Whether the Project is paused now (ProjectStore.paused, worfy-polish ticket 183): a Run a restart cut off is not continued by itself then. */
+  paused?(projectId: string): boolean
   /**
    * The Tickets of a cut-off Wave whose implementer has an external call without a result (held-tickets.ts, over
    * unknownSideEffects of worfy-continuity ticket 16), read before the Run goes on: they are not continued and wait
@@ -900,7 +902,12 @@ interface CutOffRun {
   events: readonly JournalEvent[]
   /** Why its continuation did not go (a refusal of the checks, a journal that cannot be opened), in words; null otherwise. */
   message: string | null
+  /** The pause of its Project held it (worfy-polish ticket 183): the lift of the pause continues it. */
+  paused?: boolean
 }
+
+/** What a cut-off Run held by the pause of its Project says in its state. */
+export const CUT_OFF_PAUSED = 'The Project is paused: the Run goes on when the Project is resumed'
 
 /** Why a start is refused while a Run a restart cut off waits for Resume or Discard (worfy-continuity ticket 06). */
 export const cutOffWaits = (epic: string): string => `A Run of Epic ${epic} cut off by the restart of worfy waits: Resume or Discard it first`
@@ -2079,6 +2086,23 @@ export class Autopilot {
       this.publish(projectId)
       return this.state(projectId)
     }
+    if (this.deps.paused?.(projectId) === true) {
+      cut.paused = true
+      return this.leaveCutOff(projectId, cut, CUT_OFF_PAUSED)
+    }
+    return this.continueRun(projectId, cut)
+  }
+
+  /**
+   * The pause of the Project may have been lifted (worfy-polish ticket 183): the Run it held at the start of the app goes
+   * on by itself, as it would have there. Resume and Discard act on it during the pause as on any cut-off Run; a Run
+   * that goes on already is not touched by a pause. Answers the state.
+   */
+  async pauseLifted(projectId: string): Promise<AutopilotState> {
+    const cut = this.cutOffs.get(projectId)
+    if (cut?.paused !== true || this.quitting || this.deps.paused?.(projectId) === true) return this.state(projectId)
+    cut.paused = false
+    cut.message = null
     return this.continueRun(projectId, cut)
   }
 
@@ -2086,6 +2110,8 @@ export class Autopilot {
   async resumeCutOff(projectId: string): Promise<AutopilotState> {
     const cut = this.cutOffs.get(projectId)
     if (cut === undefined) return this.state(projectId)
+    // A person decided on it: the lift of a pause starts nothing more.
+    cut.paused = false
     return this.continueRun(projectId, cut)
   }
 

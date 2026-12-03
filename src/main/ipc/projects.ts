@@ -21,6 +21,7 @@ import {
   projectsConnectWrite,
   projectsHold,
   projectsList,
+  projectsPause,
   projectsPickFolder,
   projectsRemovalPreview,
   projectsRemovalReveal,
@@ -476,6 +477,11 @@ export default [
   defineHandler(projectsSelect, ({ id }) => {
     store.select(id)
     return store.state()
+  }),
+
+  defineHandler(projectsPause, async ({ id, paused }, { event }) => {
+    store.setPaused(id, paused)
+    return visibleTo(event, await store.states())
   }),
 
   // The Layout is written a moment after its last change, to a path the list of Projects gives:

@@ -13,6 +13,7 @@ import { harnessScriptEnv, type HarnessScriptEnvSource } from '../harness/script
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { claudeHome, dataRoot } from '../storage/paths'
 import { readResolvedProfile } from '../workflow/profile'
+import { clearPause, readPaused, writePause } from './pause'
 import { realpathOrSelf } from './real-path'
 import { ensureProjectSettings } from './settings'
 import { PROJECT_ID_HASH_LENGTH, PROJECT_ID_HASH_SUFFIX } from '../../shared/projects/project-id'
@@ -152,8 +153,13 @@ export class ProjectStore {
     const previousActiveId = this.data().activeId
     writeJsonFile(this.file, projectsFileSchema, next)
     this.loaded = next
+    this.changed(previousActiveId)
+  }
+
+  /** A new revision, told to every listener. */
+  private changed(previousActiveId: string | null): void {
     this.revision += 1
-    const change = { activeId: next.activeId, previousActiveId, revision: this.revision }
+    const change = { activeId: this.data().activeId, previousActiveId, revision: this.revision }
     for (const listener of this.listeners) {
       try {
         listener(change)
@@ -164,7 +170,7 @@ export class ProjectStore {
   }
 
   /**
-   * Called after every change of the list or of the active Project. This is the event other parts
+   * Called after every change of the list, of the active Project or of a Project's pause. This is the event other parts
    * of main subscribe to for "the active Project switched" (compare activeId with previousActiveId).
    * Returns the function that unsubscribes.
    */
@@ -191,6 +197,19 @@ export class ProjectStore {
     const project = this.find(id)
     if (!project) throw new Error(`No Project with id ${id}`)
     return project
+  }
+
+  /** Whether the Project is paused now (pause.ts): asked of the disk each time, by whoever is about to start work in it. Never throws. */
+  paused(id: string): boolean {
+    return readPaused(this.dataDir(id))
+  }
+
+  /** Pauses the Project, or lifts its pause; told as a change also when it was so already. An unknown id is an error. */
+  setPaused(id: string, paused: boolean): void {
+    this.get(id)
+    if (paused) writePause(this.dataDir(id))
+    else clearPause(this.dataDir(id))
+    this.changed(this.data().activeId)
   }
 
   /** The checked-out branch, `HEAD` when detached, null when git cannot read the repository. */
@@ -221,7 +240,10 @@ export class ProjectStore {
     // Read synchronously before the git calls, so the revision matches the list it goes with.
     const { projects, activeId } = this.data()
     const revision = this.revision
-    const views: ProjectView[] = await Promise.all(projects.map(async ({ id, name, path }) => ({ id, name, path, branch: await this.branch(path) })))
+    const paused = new Set(projects.filter(({ id }) => this.paused(id)).map(({ id }) => id))
+    const views: ProjectView[] = await Promise.all(
+      projects.map(async ({ id, name, path }) => ({ id, name, path, branch: await this.branch(path), ...(paused.has(id) ? { paused: true } : {}) })),
+    )
     const all = { projects: views, activeId, revision }
     const local = new Set(projects.filter((project) => project.localOnly === true).map((project) => project.id))
     if (local.size === 0) return { all, linked: all }

@@ -154,6 +154,7 @@ const REFUSALS: Record<ActionRefusal, string> = {
   'not-proposed': 'its duty does not propose it',
   mode: 'the mode of its duty does not allow it',
   'no-target': 'the Session is not running',
+  paused: 'the Project is paused',
   'run-owns': 'an Autopilot run owns the Session',
   busy: 'the Session is busy',
   limits: 'the Limits still refuse',

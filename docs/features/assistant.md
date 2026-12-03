@@ -279,6 +279,9 @@ four modes.
   One Orchestrator is woken at most 6 times in 24 hours this way. When it stands again without starting a Subagent and
   without anyone writing to it, the closed list did not help, and the item wakes the Assistant at once, one time per
   item.
+- **In a paused Project** ([the pause of a Project](projects.md#the-pause-of-a-project)) neither of the two above starts by itself, whoever
+  asks, worfy or the Assistant: it is refused with "the Project is paused". The user's own click goes. Once the pause is
+  lifted both start again as before.
 - **Start Autopilot again** only opens the Start Autopilot dialog; the user confirms or cancels it.
 - **Prepare a Session that fixes the CI** gives the item a Prepare with a text worfy wrote. It starts only on Start.
 

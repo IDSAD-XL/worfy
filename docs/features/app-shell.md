@@ -6,7 +6,7 @@ What surrounds the Canvas in every window, on every Project. Nine Features: the 
 
 A window is the sidebar on the left, the main area on the right with the toolbar over it, and the footer across the whole
 width at the bottom. The toolbar holds the title of the Project, the View buttons of its zone, the Limits (see
-[Transcripts and usage](transcripts-and-usage.md)) and the "Search or run…" field of the Command palette. Seven View buttons
+[Transcripts and usage](transcripts-and-usage.md)), the button that pauses the Project (see [Projects](projects.md)) and the "Search or run…" field of the Command palette. Seven View buttons
 pick what the main area shows, and each stands in one of three zones: the toolbar, the sidebar's rail or the footer (see
 [View buttons](#view-buttons)). Every view stays mounted while another one is shown, so switching back finds it as it was.
 

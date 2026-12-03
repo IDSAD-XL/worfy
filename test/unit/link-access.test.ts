@@ -482,6 +482,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // Write and remove a search in pr-searches.json of the Project's data folder (worfy-pr-review ticket 04).
     'prSearch.forget',
     'prSearch.save',
+    // Pauses a Project or lifts its pause (worfy-polish ticket 183).
+    'projects.pause',
     'projects.remove',
     // The team reviewer (worfy-human-review ticket 09): Build starts a Session, Delete erases the private
     // folder, Later writes the Project's settings, and so does a due reminder to update it (ticket 10).

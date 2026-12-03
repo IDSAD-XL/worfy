@@ -230,6 +230,47 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'quit', continued: 'quit', waves: 2 }))).toEqual([])
   })
 
+  it('a paused Project (worfy-polish ticket 183): the start does not continue the Run, it waits with the reason; resumed, it goes on by itself, once', async () => {
+    const { h, grace } = quitRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    await inWave1(h)
+    // Paused while the Run goes on: the pause does not touch it.
+    h.setPaused(true)
+    expect(h.autopilot.state(PROJECT)).toMatchObject({ status: 'running' })
+    await grace.leave('quit')
+
+    const autopilot = h.restartApp()
+    h.setMarks('none')
+    expect(await autopilot.continueCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' }, message: 'The Project is paused: the Run goes on when the Project is resumed' })
+    expect(await autopilot.pauseLifted(PROJECT)).toMatchObject({ cutOff: { after: 'quit' } })
+    expect(waveCommands(h)).toEqual([WAVE_1])
+
+    h.setPaused(false)
+    expect(await autopilot.pauseLifted(PROJECT)).toMatchObject({ status: 'running', epic: EPIC })
+    await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
+    await autopilot.pauseLifted(PROJECT)
+    expect(waveCommands(h)).toHaveLength(2)
+    await autopilot.forceStop(PROJECT)
+    expect(checkRecovery(h.recovery({ stop: 'user-force-stop', suspended: 'quit', continued: 'quit', waves: 2 }))).toEqual([])
+  })
+
+  it('a Run that waits for Resume by its own rule is not continued by the lift of a pause; a Run the pause held and a person discarded is not either', async () => {
+    const { h, grace } = quitRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    await inWave1(h)
+    await grace.leave('quit')
+    h.setPaused(true)
+    const held = h.restartApp()
+    await held.continueCutOff(PROJECT)
+    await continuedTwice(h)
+    const capped = h.restartApp()
+    expect(await capped.continueCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' }, message: null })
+    h.setPaused(false)
+    expect(await capped.pauseLifted(PROJECT)).toMatchObject({ status: 'stopped', cutOff: { after: 'quit' } })
+    await capped.discardCutOff(PROJECT)
+    expect((await capped.pauseLifted(PROJECT)).cutOff).toBeUndefined()
+    expect(waveCommands(h)).toEqual([WAVE_1])
+    expect(checkRecovery(h.recovery({ stop: 'discarded', waves: 1 }))).toEqual([])
+  })
+
   it('the third start within the hour and Discard: run-stopped with discarded and the Tickets in work, and the next Run takes them along', async () => {
     const { h, grace } = quitRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
     await inWave1(h)

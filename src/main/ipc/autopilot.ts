@@ -240,6 +240,7 @@ export function sharedAutopilot(): Autopilot {
     // A Run a restart cut off goes on in its own journal (worfy-continuity ticket 06), its cut-off Wave's external
     // calls read first from the transcripts of the Claude home.
     reopenJournal: (run) => reopenRun(run),
+    paused: (projectId) => projectStore().paused(projectId),
     heldTickets: (cut) => heldTickets({ transcriptPath: (root, sessionId) => new ClaudeHomeRegistry({ home: claudeHome() }).transcriptPath({ path: root, local: true }, sessionId) }, cut),
     harness: () => currentHarness().kind,
     keepAwake: () => new KeepAwake(),
@@ -312,10 +313,16 @@ export function sharedAutopilot(): Autopilot {
 /**
  * At the start of the app (src/main/index.ts, once the first window is made): the last Run of each Project of this
  * Machine, when a restart cut it off, goes on or waits for Resume or Discard (Autopilot.continueCutOff, worfy-continuity
- * ticket 06). One Project after another; a failure is logged and the next one goes.
+ * ticket 06). One Project after another; a failure is logged and the next one goes. A Run the pause of its Project held
+ * goes on when the pause is lifted (worfy-polish ticket 183).
  */
 export async function continueCutOffRuns(): Promise<void> {
   const autopilot = sharedAutopilot()
+  projectStore().onChange(() => {
+    for (const { id } of projectStore().list()) {
+      autopilot.pauseLifted(id).catch((error: unknown) => console.error(`[autopilot] ${id}: could not continue the Run its pause held`, error))
+    }
+  })
   for (const project of projectStore().list()) {
     try {
       await autopilot.continueCutOff(project.id)

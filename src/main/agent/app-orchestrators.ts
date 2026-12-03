@@ -27,7 +27,7 @@ import { app, type BrowserWindow } from 'electron'
 import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
 import { agentEvent } from '../../shared/ipc/agent'
-import { orchestratorChanged, type OrchestratorView } from '../../shared/ipc/orchestrator'
+import { ORCHESTRATOR_KIND, orchestratorChanged, readOrchestratorData, type OrchestratorView } from '../../shared/ipc/orchestrator'
 import { parseTranscriptLines } from '../../shared/transcript/parse'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { toEveryWindow } from '../broadcast'
@@ -51,7 +51,7 @@ import { wallTimer } from '../autopilot/limits-wait'
 import { vendorDriver } from '../vendors/registry'
 import { sharedNodeSessions } from './app-node-sessions'
 import { sharedRegistry, tellLiveSessions } from './app-registry'
-import { claudeTranscript, Continuity, parentState, processListing, type RunProgram } from './continuity'
+import { claudeTranscript, Continuity, parentState, processListing, type ContinuityOutcome, type RunProgram } from './continuity'
 import { appLimits } from './limits'
 import { refreshAppUsage } from './limits-usage'
 import { Orchestrators } from './orchestrator'
@@ -177,6 +177,8 @@ export function sharedOrchestratorContinue(): OrchestratorContinue {
         store.on('changed', listener)
         return () => void store.off('changed', listener)
       },
+      paused: (projectId) => projectStore().paused(projectId),
+      observePause: (listener) => projectStore().onChange(() => listener()),
       limits: () => appLimits().snapshot(),
       // Codex: the windows read anew before a continuation after the Limits, as a run does (ipc/autopilot.ts).
       windows: (vendor) => appLimits().windowsOf(vendor),
@@ -272,7 +274,25 @@ const EXIT_POLL_MS = 250
 export async function continueAfterRestart(): Promise<void> {
   const claude = new ClaudeHomeRegistry({ home: claudeHome() })
   const projects = projectStore()
-  const outcomes = await new Continuity({
+  /** The Sessions that got a message or began a turn since this start: an Orchestrator among them was worked in. */
+  const worked = new Set<string>()
+  const unobserve = sharedRegistry().observe((sessionId, event) => {
+    if (event.type === 'renamed' && worked.delete(event.from)) worked.add(sessionId)
+    if (event.type === 'prompt' || (event.type === 'state' && event.state === 'busy')) worked.add(sessionId)
+  })
+  const continuity = new Continuity({
+    paused: (projectId) => projects.paused(projectId),
+    untouched: (projectId, nodeId, sessionId) => {
+      if (nodeId !== null) return sharedNodeSessions().keepsRestart(nodeId)
+      const live = sharedOrchestrators().liveSession(projectId)
+      if (live !== null && (worked.has(live.id) || live.unattended)) return false
+      if (sessionId === null) return true
+      // "New Orchestrator Session" during the pause: the Session cut off is no longer the Orchestrator's.
+      const node = layoutStore().get(projectId).layout.nodes.find((each) => each.kind === ORCHESTRATOR_KIND)
+      return node !== undefined && readOrchestratorData(node.data).sessionId === sessionId
+    },
+    hold: (projectId, record) => tellLiveSessions((watcher) => watcher.hold(projectId, record)),
+    release: (projectId, nodeId) => tellLiveSessions((watcher) => watcher.release(projectId, nodeId)),
     projects: () => projects.list().map((project) => ({ id: project.id, root: project.path, dataDir: projects.dataDir(project.id) })),
     readFile: textOf,
     liveFile: (project) => join(project.dataDir, LIVE_SESSIONS_FILE),
@@ -330,8 +350,35 @@ export async function continueAfterRestart(): Promise<void> {
         return waveBriefOf(harness.binDir, projects.get(projectId).path, epic, env, (script, args) => harnessScriptCommand(script, args, env))
       },
     },
-  }).run()
-  for (const outcome of outcomes) console.warn(`[continuity] ${outcome.projectId} ${outcome.nodeId} (${outcome.kind}): ${outcome.outcome}${outcome.reason === null ? '' : `: ${outcome.reason}`}`)
+  })
+  const report = (outcomes: readonly ContinuityOutcome[]): void => {
+    for (const outcome of outcomes) console.warn(`[continuity] ${outcome.projectId} ${outcome.nodeId} (${outcome.kind}): ${outcome.outcome}${outcome.reason === null ? '' : `: ${outcome.reason}`}`)
+  }
+  /** The run and the resumes under way: each may still hold something. */
+  let working = 1
+  const unsubscribe = projects.onChange(() => {
+    for (const projectId of continuity.heldProjects()) {
+      if (projects.find(projectId) === undefined) continue
+      working += 1
+      void continuity
+        .resume(projectId)
+        .then(report)
+        .catch((error: unknown) => console.error(`[continuity] the Sessions of ${projectId} held for its pause were not continued`, error))
+        .finally(settle)
+    }
+  })
+  /** Nothing is held any more: the registry and the list of Projects are followed no longer. */
+  const settle = (): void => {
+    working -= 1
+    if (working > 0 || continuity.heldProjects().length > 0) return
+    unobserve()
+    unsubscribe()
+  }
+  try {
+    report(await continuity.run())
+  } finally {
+    settle()
+  }
 }
 
 let started = false
