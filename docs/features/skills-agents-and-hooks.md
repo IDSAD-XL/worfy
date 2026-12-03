@@ -38,8 +38,9 @@ Profile) as its tracker, with the operations of `harness/bin/TICKETS.md`, and po
 `/worfy:connect-project`. `to-tickets` writes worfy's Ticket header (`Type`, `Status: open`, `Blocked by`) and puts
 the acceptance criteria under the Profile's done heading (`tickets.done_section`), where Evidence attaches;
 `domain-modeling` keeps the glossary in the Profile's `docs.context` file, not a `GLOSSARY.md` at the root; neither
-`to-tickets` nor `to-spec` applies a triage label. The copy is frozen: nothing syncs it with upstream, and a newer version
-comes in only as a PR of its own.
+`to-tickets` nor `to-spec` applies a triage label; the `description` of `diagnosing-bugs` names complaints about slow
+work ("got slower", "takes longer since", "find out why"). The copy is frozen: nothing syncs it with upstream, and a newer
+version comes in only as a PR of its own.
 
 | Skill | When | What it does |
 |---|---|---|
