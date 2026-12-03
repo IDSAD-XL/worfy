@@ -373,6 +373,22 @@ describe('a card', () => {
     await waitFor(() => expect(sent('schedules.resume')).toEqual([{ id: uuid(1) }]))
   })
 
+  it('pressed by the keyboard, it keeps the focus when it becomes Resume', async () => {
+    list = [schedule(1)]
+    await view({}, { 'schedules.pause': () => {
+      list = [schedule(1, { state: 'Paused', paused: { kind: 'user' }, next: null })]
+      return { ok: true, value: {} }
+    } })
+    const button = within(card('schedule 1')).getByRole('button', { name: 'Pause' })
+    button.focus()
+    // A key press is a click without a count.
+    fireEvent.click(button, { detail: 0 })
+    await waitFor(() => expect(within(card('schedule 1')).getByRole('button', { name: 'Resume' }).getAttribute('aria-disabled')).toBe('false'))
+    await act(async () => undefined)
+    expect(within(card('schedule 1')).getByRole('button', { name: 'Resume' })).toBe(button)
+    expect(document.activeElement).toBe(button)
+  })
+
   it('Edit, Review and Accept in its place while it Needs Accept, and New schedule call what the view is given', async () => {
     const onEdit = vi.fn()
     const onNew = vi.fn()
@@ -633,18 +649,120 @@ describe('a window on a Linked machine', () => {
     history[uuid(1)] = [run(1, { worktree: '/projects/shop/.claude/worktrees/a' })]
     await view({ onEdit: vi.fn(), onNew: vi.fn(), onRemoveWorktree: vi.fn() })
     expect(calls.find((call) => call.channel === 'schedules.list')?.machine).toBe(LINKED)
-    expect([1, 2, 3].map((n) => buttons(`schedule ${n}`))).toEqual([['Pause', 'History'], ['History'], ['History']])
+    await waitFor(() => expect([1, 2, 3].map((n) => buttons(`schedule ${n}`))).toEqual([['Pause', 'History'], ['History'], ['History']]))
     expect(screen.queryByRole('button', { name: 'New schedule' })).toBeNull()
     press('schedule 1', 'History')
     await waitFor(() => expect(within(card('schedule 1')).getByTestId('run-worktree').textContent).toBe('worktree kept'))
     expect(within(card('schedule 1')).queryByRole('button', { name: 'Remove worktree' })).toBeNull()
   })
 
-  it('has no Pause with read-only access', async () => {
+  it.each([
+    ['names that Machine', [{ id: LINKED, name: 'Studio' }], 'Schedules run only on Studio while worfy is open there and that machine is awake.'],
+    ['has no name for it', [], 'Schedules run only on the Linked machine while worfy is open there and that machine is awake.'],
+  ])('says where the Schedules run: %s', async (_what, linked, line) => {
+    window.history.replaceState(null, '', `/?machine=${LINKED}`)
+    await view({}, { 'link.state': () => ({ ok: true, value: { revision: 1, linked } }) })
+    await waitFor(() => expect(screen.getByText(line)).toBeTruthy())
+    expect(screen.queryByText(/on this machine/)).toBeNull()
+  })
+
+  /** What this Machine's main knows of the window's Machine; null — it is not linked. */
+  const linkedState = (over: Record<string, unknown> | null, revision = 1): { revision: number; machines: unknown[] } => ({
+    revision,
+    machines: over === null ? [] : [{ id: LINKED, online: true, sharing: 'yes', readOnly: false, epoch: 1, ...over }],
+  })
+
+  // worfy-schedules ticket 10: Pause is there with full access, and not while the access is not known.
+  it.each([
+    ['gives read-only access', { readOnly: true }],
+    ['has not said its access yet', { sharing: 'unknown' }],
+    ['stopped sharing its Projects', { sharing: 'no' }],
+    ['is not among the Linked machines', null],
+  ])('has no Pause when the Machine %s', async (_what, over) => {
     window.history.replaceState(null, '', `/?machine=${LINKED}`)
     list = [schedule(1)]
-    await view({}, { 'linked.state': () => ({ ok: true, value: { revision: 1, machines: [{ id: LINKED, online: true, sharing: 'yes', readOnly: true, epoch: 1 }] } }) })
+    await view({}, { 'linked.state': () => ({ ok: true, value: linkedState(over) }) })
+    await act(async () => undefined)
+    expect(buttons('schedule 1')).toEqual(['History'])
+  })
+
+  it.each([
+    ['another one with full access does not give this one Pause', false, true, ['History']],
+    ['another one with read-only access does not take Pause from this one', true, false, ['Pause', 'History']],
+  ])("the access is the one of the window's Machine: %s", async (_what, otherReadOnly, readOnly, expected) => {
+    window.history.replaceState(null, '', `/?machine=${LINKED}`)
+    list = [schedule(1)]
+    const state = linkedState({ readOnly })
+    const other = { id: '44444444-4444-4444-8444-444444444444', online: true, sharing: 'yes', readOnly: otherReadOnly, epoch: 2 }
+    await view({}, { 'linked.state': () => ({ ok: true, value: { ...state, machines: [other, ...state.machines] } }) })
+    await act(async () => undefined)
+    expect(buttons('schedule 1')).toEqual(expected)
+  })
+
+  it('has no Pause until main has said that the access is full, and follows its level', async () => {
+    window.history.replaceState(null, '', `/?machine=${LINKED}`)
+    list = [schedule(1)]
+    let answer!: (result: IpcResult<unknown>) => void
+    await view({}, { 'linked.state': () => new Promise((resolve) => (answer = resolve)) })
+    expect(buttons('schedule 1')).toEqual(['History'])
+    await act(async () => answer({ ok: true, value: linkedState({}) }))
+    expect(buttons('schedule 1')).toEqual(['Pause', 'History'])
+    act(() => emit('linked.changed', linkedState({ readOnly: true }, 2)))
+    expect(buttons('schedule 1')).toEqual(['History'])
+    act(() => emit('linked.changed', linkedState({}, 3)))
+    expect(buttons('schedule 1')).toEqual(['Pause', 'History'])
+    expect(sent('schedules.pause')).toEqual([])
+  })
+
+  it('Pause asks that Machine with the id alone; the card then says where the pause came from, has no Resume, and keeps the focus', async () => {
+    window.history.replaceState(null, '', `/?machine=${LINKED}`)
+    list = [schedule(1)]
+    await view({}, { 'schedules.pause': () => {
+      list = [schedule(1, { state: 'Paused', paused: { kind: 'linked', machine: 'Studio' }, next: null })]
+      return { ok: true, value: {} }
+    } })
+    await waitFor(() => expect(buttons('schedule 1')).toEqual(['Pause', 'History']))
+    within(card('schedule 1')).getByRole('button', { name: 'Pause' }).focus()
+    press('schedule 1', 'Pause')
+    await waitFor(() => expect(text('schedule 1', 'next')).toBe('Paused from Studio'))
+    expect(buttons('schedule 1')).toEqual(['History'])
+    expect(calls.filter(({ channel }) => channel === 'schedules.pause')).toEqual([{ channel: 'schedules.pause', input: { id: uuid(1) }, machine: LINKED }])
+    // The button that had it is gone.
+    await waitFor(() => expect(document.activeElement).toBe(card('schedule 1')))
+  })
+
+  it('a refusal of that Machine is said on the card, and the focus stays on Pause', async () => {
+    window.history.replaceState(null, '', `/?machine=${LINKED}`)
+    const refusal = 'Linked machines can only view the Projects of mac: access is read-only'
+    list = [schedule(1)]
+    await view({}, { 'schedules.pause': () => ({ ok: false, error: refusal }) })
+    await waitFor(() => expect(buttons('schedule 1')).toEqual(['Pause', 'History']))
+    const button = within(card('schedule 1')).getByRole('button', { name: 'Pause' })
+    button.focus()
+    press('schedule 1', 'Pause')
+    await waitFor(() => expect(within(card('schedule 1')).getByRole('alert').textContent).toBe(refusal))
+    await act(async () => undefined)
+    expect(text('schedule 1', 'state')).toBe('Active')
+    expect(button.getAttribute('aria-disabled')).toBe('false')
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('a pause does not take the focus from where the person moved it meanwhile', async () => {
+    window.history.replaceState(null, '', `/?machine=${LINKED}`)
+    list = [schedule(1)]
+    let answer!: (result: IpcResult<unknown>) => void
+    await view({}, { 'schedules.pause': () => new Promise((resolve) => (answer = resolve)) })
+    await waitFor(() => expect(buttons('schedule 1')).toEqual(['Pause', 'History']))
+    within(card('schedule 1')).getByRole('button', { name: 'Pause' }).focus()
+    press('schedule 1', 'Pause')
+    await waitFor(() => expect(sent('schedules.pause')).toHaveLength(1))
+    const history = within(card('schedule 1')).getByRole('button', { name: 'History' })
+    history.focus()
+    list = [schedule(1, { state: 'Paused', paused: { kind: 'linked', machine: 'Studio' }, next: null })]
+    await act(async () => answer({ ok: true, value: {} }))
     await waitFor(() => expect(buttons('schedule 1')).toEqual(['History']))
+    await act(async () => undefined)
+    expect(document.activeElement).toBe(history)
   })
 })
 

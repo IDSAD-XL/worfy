@@ -1,11 +1,13 @@
 // The Schedules view (worfy-schedules ticket 07): every Schedule of the window's Machine by Project, the open one first,
 // each with its history (ScheduleCard.tsx). What other tickets own comes as a callback and has no button without it: the
-// editor of Edit, Review and Accept and New schedule (ticket 08), the removal of a worktree a run left (ticket 06).
+// editor of Edit, Review and Accept and New schedule (ticket 08), the removal of a worktree a run left (ticket 06). A window
+// on a Linked machine shows that Machine's Schedules and changes none but by Pause (ticket 10, ScheduleCard.tsx).
 import { useEffect, useRef } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import type { ProjectsState } from '../../shared/ipc/projects'
 import type { ScheduledRun } from '../../shared/schedules/schedule'
 import { windowMachine } from '../ipc'
+import { useMachineName } from '../machines/useMachines'
 import { useProjects } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { ScheduleCard } from './ScheduleCard'
@@ -40,6 +42,8 @@ function byProject(schedules: readonly ScheduleView[], { projects, activeId }: P
 export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesViewProps) {
   const { schedules, timeZone, error } = useSchedules()
   const projects = useProjects()
+  const machine = windowMachine()
+  const machineName = useMachineName(machine)
   const read = schedules !== null && timeZone !== null && projects !== undefined
   const view = useRef<HTMLDivElement>(null)
   // The card the person deletes, and what stands after it: the focus goes there when the card takes it away.
@@ -58,9 +62,13 @@ export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesView
       <header className="w-sch__head">
         <div>
           <h1 className="w-sch__heading" tabIndex={-1}>Schedules</h1>
-          <p className="w-sch-muted">Schedules run only on this machine while worfy is open and the machine is awake.</p>
+          <p className="w-sch-muted">
+            {machine === null
+              ? 'Schedules run only on this machine while worfy is open and the machine is awake.'
+              : `Schedules run only on ${machineName ?? 'the Linked machine'} while worfy is open there and that machine is awake.`}
+          </p>
         </div>
-        {onNew !== undefined && windowMachine() === null ? (
+        {onNew !== undefined && machine === null ? (
           <Button variant="primary" onClick={onNew}>
             New schedule
           </Button>
