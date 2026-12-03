@@ -93,6 +93,11 @@ export interface TranscriptProps {
    * Session that cannot be forked, a Subagent, a read-only screen — draws no such icon (Copy stays); a Product Session's chat never does.
    */
   onFork?: ((recordUuid: string) => void) | undefined
+  /**
+   * The prompts of this Session's history keep the lines worfy added for their attachments in the text, as Codex's do
+   * (codexTranscript): Copy drops them. Claude Code's are cut when the file is read (src/shared/transcript/parse.ts).
+   */
+  attachmentLines?: boolean | undefined
 }
 
 /** What `jump` brings into view: the text row of `anchor` (fold.ts), or the last user's row whose text is `prompt`. */
@@ -210,10 +215,10 @@ const FORK_ACTION = (
 const COPIED_MS = 1500
 
 /** The icons under the message `item`: their room is there even when none of them is. */
-function MessageActions({ item, fork }: { item: TranscriptItem; fork: boolean }) {
+function MessageActions({ item, lines, fork }: { item: TranscriptItem; lines: boolean; fork: boolean }) {
   return (
     <div className="w-tr__actions">
-      {copyText(item) !== '' ? COPY_ACTION : null}
+      {copyText(item, lines) !== '' ? COPY_ACTION : null}
       {fork ? FORK_ACTION : null}
     </div>
   )
@@ -286,7 +291,7 @@ function Message({ who, item, number, testId, children }: { who: 'you' | 'adviso
       <div className="w-pmsg__bubble" data-testid="product-message-bubble">
         {children}
       </div>
-      <MessageActions item={item} fork={false} />
+      <MessageActions item={item} lines={false} fork={false} />
     </div>
   )
 }
@@ -580,7 +585,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
               <MessageAttachments attachments={item.attachments} />
             </>
           )}
-          <MessageActions item={item} fork={fork} />
+          <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
         </Row>
       )
     case 'text':
@@ -590,7 +595,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
             <Markdown text={item.text} projectId={props.projectId} breaks />
           </div>
-          <MessageActions item={item} fork={fork} />
+          <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
         </Row>
       )
     case 'thinking':
@@ -1188,7 +1193,7 @@ export function Transcript(props: TranscriptProps) {
       return
     }
     void globalThis.navigator?.clipboard
-      ?.writeText(copyText(item))
+      ?.writeText(copyText(item, props.attachmentLines === true))
       .then(() => {
         if (announced.current === null) return
         endCopied()

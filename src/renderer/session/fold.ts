@@ -71,9 +71,15 @@ export type TranscriptItem = { at: number | null } & (
   | { kind: 'extension'; key: string; event: AgentEvent }
 )
 
-/** What Copy under a message copies: an answer's Markdown, a prompt without the lines that name its attachments; '' for any other row. */
-export function copyText(item: TranscriptItem): string {
-  if (item.kind === 'prompt') return typedText(item.text)
+/**
+ * What Copy under a message copies: an answer's Markdown, a prompt as it is shown; '' for any other row. With
+ * `attachmentLines` (TranscriptProps) a prompt read from the history has lines worfy added in its text, and goes
+ * without them; one that shows attachments is live, and its text is the person's alone.
+ * shortcut: such a history does not tell how many images a prompt had, so a last paragraph «Attached images: …» the
+ * person typed goes too, redo when codexTranscript (src/main/vendors/codex/history.ts) gives the attachments apart.
+ */
+export function copyText(item: TranscriptItem, attachmentLines: boolean): string {
+  if (item.kind === 'prompt') return attachmentLines && item.attachments.length === 0 ? typedText(item.text) : item.text
   return item.kind === 'text' ? item.text : ''
 }
 

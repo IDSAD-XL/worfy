@@ -165,6 +165,8 @@ const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 0)))
 const layoutOf = (data: Record<string, unknown>) => {
   answers['layout.get'] = () => ({ projectId: PROJECT, layout: { nodes: [node(data)], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 })
 }
+/** A prompt with the line worfy adds for an image, as Codex keeps it; on Claude Code the person's own words. */
+const SENT = 'look\n\nAttached images: shot.png'
 const WORFY = { origin: 'worfy', vendor: 'claude', sessionId: SESSION }
 
 /** The view of a Session that runs on its Node. */
@@ -251,6 +253,50 @@ describe('«Fork from here» in the Session view', () => {
     await open()
     expect(items()).toEqual([])
     expect(copies()).toEqual(['transcript-prompt', 'transcript-text'])
+  })
+
+  // Copy (worfy-polish ticket 206): only the history of Codex keeps the lines that name the attachments in the text.
+  it.each([
+    ['of Codex', 'look', () => openLive({ ...WORFY, vendor: 'codex' }, { vendor: 'codex' })],
+    ['of Codex that does not run', 'look', () => openFile({ ...WORFY, vendor: 'codex' })],
+    ['of Codex started in a terminal', 'look', () => openFile({ origin: 'external', source: 'terminal', vendor: 'codex', sessionId: SESSION, cwd: ROOT })],
+    ['of Codex on a Node the window reads first', 'look', () => openLive({ ...WORFY, vendor: 'codex' }, { vendor: undefined })],
+    ['of Claude Code', SENT, () => openLive()],
+    ['of Claude Code that does not run', SENT, () => openFile()],
+    ['started in a terminal', SENT, () => openFile({ origin: 'external', source: 'terminal', sessionId: SESSION, cwd: ROOT })],
+  ])('Copy of a prompt of a Session %s', async (_name, copied, open) => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    const read = { found: true, events: [prompt(SENT), says('the answer', 'm2')], reset: false, more: false, cursor: { offset: 9, fileId: 'f' } }
+    answers['claudeHome.transcript'] = () => read
+    try {
+      await open()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[0] as HTMLElement)
+      expect(writeText.mock.calls).toEqual([[copied]])
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it.each([
+    ['codex', 'look'],
+    ['claude', SENT],
+  ])("Copy of a prompt of an Orchestrator on '%s'", async (vendor, copied) => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    answers['claudeHome.transcript'] = () => ({ found: true, events: [prompt(SENT), says('the answer', 'm2')], reset: false, more: false, cursor: { offset: 9, fileId: 'f' } })
+    answers['orchestrator.view'] = () => ({ view: { projectId: PROJECT, nodeId: NODE, vendor, sessionId: `pending-${NODE}`, state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 } })
+    answers['layout.get'] = () => ({ projectId: PROJECT, layout: { nodes: [{ ...node({ sessionId: SESSION, costUsd: 0 }), kind: 'orchestrator' }], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 })
+    try {
+      const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+      render(<SessionPanel projectId={PROJECT} projectName="alpha" nodeId={NODE} blocks={[]} />)
+      await vi.waitFor(() => expect(screen.getAllByText('the answer').length).toBeGreaterThan(0))
+      await settle()
+      fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[0] as HTMLElement)
+      expect(writeText.mock.calls).toEqual([[copied]])
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
   })
 
   it.each([

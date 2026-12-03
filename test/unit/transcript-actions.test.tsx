@@ -4,11 +4,13 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ROW_ESTIMATE } from '../../src/renderer/session/fold'
 import { agentText } from '../../src/renderer/session/quote-comments'
 import { ProductSessionContext } from '../../src/renderer/session/product-session'
 import { Transcript } from '../../src/renderer/session/Transcript'
+import { messageText, type Attachment, type MessageAttachment } from '../../src/shared/agent/attachments'
 import type { AgentEvent } from '../../src/shared/agent/events'
 
 const prompt = (text: string, recordUuid?: string): AgentEvent => ({ type: 'notice', kind: 'user', text, ...(recordUuid === undefined ? {} : { recordUuid }) })
@@ -23,6 +25,10 @@ const TALK: AgentEvent[] = [
   { type: 'notice', kind: 'notification', text: 'Compacting' },
   says(ANSWER, 'a1'),
 ]
+
+const FILE: Attachment = { kind: 'file', path: '/repo/a.txt', name: 'a.txt', size: 1, copied: false }
+const IMAGE: Attachment = { kind: 'image', name: 'shot.png', mediaType: 'image/png', size: 1, data: '' }
+const OWN_LINES = ['Attached images: shot.png', 'Attached files: /repo/a.txt']
 
 let written: string[]
 let write: (text: string) => Promise<void>
@@ -102,7 +108,7 @@ describe('the icons under a message', () => {
     expect(copies()).toEqual([])
     expect(forks()).toHaveLength(1)
     cleanup()
-    render(<Transcript events={[{ type: 'notice', kind: 'user', text: 'Attached files: /repo/a.txt' }]} />)
+    render(<Transcript events={[prompt(messageText('', [FILE, IMAGE]))]} attachmentLines />)
     expect(copies()).toEqual([])
     expect(document.querySelectorAll('.w-tr__actions')).toHaveLength(1)
   })
@@ -118,14 +124,48 @@ describe('the icons under a message', () => {
 })
 
 describe('Copy', () => {
-  it("puts the message's Markdown into the clipboard, the words of a prompt without the lines that name its attachments", async () => {
+  it("puts the message's Markdown into the clipboard", async () => {
     const onFork = vi.fn()
-    render(<Transcript events={[...TALK, prompt('look\n\nAttached files: /repo/a.txt, /repo/b.txt\n\nAttached images: shot.png')]} onFork={onFork} />)
+    render(<Transcript events={TALK} onFork={onFork} />)
     await act(async () => void fireEvent.click(copies()[1]!.querySelector('svg')!))
     await pressCopy(0)
-    await pressCopy(2)
-    expect(written).toEqual([ANSWER, 'fix *the* test', 'look'])
+    expect(written).toEqual([ANSWER, 'fix *the* test'])
     expect(onFork).not.toHaveBeenCalled()
+  })
+
+  it.each(OWN_LINES)("keeps the person's own last paragraph %j: main and the reader of the file have cut worfy's lines already", async (own) => {
+    const shot: MessageAttachment = { kind: 'image', name: 'shot.png', mediaType: 'image/png', ref: null }
+    const notes: MessageAttachment = { kind: 'file', name: 'a.txt', ext: 'txt' }
+    const said = [own, `look\n\n${own}`]
+    render(<Transcript events={[...said.map((text) => prompt(text)), ...said.map((text): AgentEvent => ({ type: 'notice', kind: 'user', text, attachments: [shot, notes] }))]} />)
+    for (const at of [0, 1, 2, 3]) await pressCopy(at)
+    expect(written).toEqual([...said, ...said])
+  })
+
+  it("drops worfy's lines of a history that keeps them in the text (Codex)", async () => {
+    render(<Transcript events={[[FILE], [IMAGE], [FILE, IMAGE]].map((sent) => prompt(messageText('look\n\nhere', sent)))} attachmentLines />)
+    for (const at of [0, 1, 2]) await pressCopy(at)
+    expect(written).toEqual(['look\n\nhere', 'look\n\nhere', 'look\n\nhere'])
+  })
+
+  it.each(OWN_LINES)('a live prompt of such a Session that shows its attachments keeps the own last paragraph %j', async (own) => {
+    render(<Transcript events={[{ type: 'notice', kind: 'user', text: own, attachments: [{ kind: 'file', name: 'a.txt', ext: 'txt' }] }]} attachmentLines />)
+    await pressCopy(0)
+    expect(written).toEqual([own])
+  })
+
+  it('draws no row of the list again', async () => {
+    const drawn = vi.fn()
+    render(
+      <Profiler id="transcript" onRender={drawn}>
+        <Transcript events={TALK} />
+      </Profiler>,
+    )
+    drawn.mockClear()
+    await pressCopy(1)
+    act(() => vi.advanceTimersByTime(1500))
+    expect(written).toEqual([ANSWER])
+    expect(drawn).not.toHaveBeenCalled()
   })
 
   it('of a message with comments on quotes keeps the quotes and the comments', async () => {
@@ -255,6 +295,23 @@ describe('a long list', () => {
     fireEvent.click(screen.getByText('fix *the* test'))
     expect([written, onFork.mock.calls]).toEqual([[], []])
   })
+
+  it('a click in it goes on to the window, a press of an icon too', async () => {
+    const heard = vi.fn()
+    document.addEventListener('click', heard)
+    try {
+      render(<Transcript events={TALK} onFork={() => undefined} />)
+      // false where a handler called preventDefault.
+      const went: boolean[] = []
+      await act(async () => {
+        for (const element of [screen.getByText('fix *the* test'), copies()[0]!, forks()[0]!]) went.push(fireEvent.click(element))
+      })
+      expect(went).toEqual([true, true, true])
+      expect(heard).toHaveBeenCalledTimes(3)
+    } finally {
+      document.removeEventListener('click', heard)
+    }
+  })
 })
 
 describe('the stylesheet', () => {
@@ -268,10 +325,35 @@ describe('the stylesheet', () => {
   const rule = (selector: string, media?: string) => rules.find((each) => each.selector === selector && each.media === media)?.body
 
   it('keeps the room of the icons at all times, and takes the gap under the message for it', () => {
-    expect(rule('.w-tr__actions')).toMatchObject({ height: '20px', 'margin-bottom': 'calc(-1 * var(--space-2))', opacity: '0' })
-    expect(rule('.w-tr__action')).toMatchObject({ width: '24px', height: '20px' })
+    expect(rule('.w-tr__actions')).toEqual({ display: 'flex', height: '20px', 'margin-bottom': 'calc(-1 * var(--space-2))', 'margin-inline': '-5px', opacity: '0', 'user-select': 'none' })
+    expect(rule('.w-tr__action')).toMatchObject({ width: '24px', height: '20px', 'box-sizing': 'border-box', padding: '0' })
     // What they add to a message is in the height of a row not measured yet: 20 px less the 8 px of the gap.
     expect(ROW_ESTIMATE).toBe(60 + 20 - 8)
+  })
+
+  it('leaves them in the Tab order and under the pointer: no rule of theirs takes them away', () => {
+    const own = rules.filter(({ selector }) => /\.w-tr__actions?(?![\w-])/u.test(selector) && !/\.w-tr__action-/u.test(selector))
+    expect(own.map(({ media, selector }) => [media, selector])).toEqual([
+      [undefined, '.w-tr__actions'],
+      [undefined, '.w-tr__item:hover .w-tr__actions, .w-tr__item:focus-within .w-tr__actions'],
+      ['@media (hover: none)', '.w-tr__actions'],
+      [undefined, '.w-tr__action'],
+      [undefined, '.w-tr__action:hover'],
+      [undefined, '.w-tr__action:focus-visible'],
+    ])
+    for (const { selector, body } of own) {
+      expect(Object.keys(body).filter((property) => /^(?:visibility|pointer-events|content-visibility|clip|clip-path|position|transform)$/u.test(property)), selector).toEqual([])
+      expect(body['display'], selector).not.toBe('none')
+    }
+  })
+
+  it('swaps the icon of Copy for the check, and back', () => {
+    expect(rule('.w-tr__action-done, .w-tr__action[data-copied] > .w-tr__action-idle')).toEqual({ display: 'none' })
+    expect(rule('.w-tr__action[data-copied] > .w-tr__action-done')).toEqual({ display: 'inline' })
+    expect(rules.filter(({ selector }) => /\.w-tr__action-/u.test(selector))).toHaveLength(2)
+    render(<Transcript events={TALK} onFork={() => undefined} />)
+    for (const button of copies()) expect([...button.children].map((icon) => icon.getAttribute('class'))).toEqual(['w-tr__action-idle', 'w-tr__action-done'])
+    for (const button of forks()) expect([...button.children].map((icon) => icon.getAttribute('class'))).toEqual([null])
   })
 
   it('shows them by opacity alone, under the pointer and with the keyboard focus in the message', () => {

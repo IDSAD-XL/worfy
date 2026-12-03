@@ -361,6 +361,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
         jump={quotes.jump}
         onJump={quotes.onJump}
         onFork={readOnly === null && !product && (vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR ? fork : undefined}
+        attachmentLines={(view?.vendor ?? savedVendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
       />
       </SentQuotesContext.Provider>
       {quotes.overlay}
