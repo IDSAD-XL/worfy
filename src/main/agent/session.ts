@@ -330,11 +330,17 @@ export class Session {
     // A new Session's id is the Vendor session id it asks the driver for (begin()).
     this.current = resume === undefined ? randomUUID() : `pending-${randomUUID()}`
     this.sdkSessionId = resume ?? null
+    for (const row of launch.mcpOff ?? []) this.mcpOff.set(row.name, row)
     // A haiku saved before ticket 07 goes back to the default model; a permission setting or effort
     // the Vendor does not offer becomes its nearest one (SessionPart.settingsFor). The start's
     // `settings` event lets the Orchestrator and the Node save the corrected picks.
     const launched = withSelectableModel(launchSettings(settings, launch))
     this.settingsValue = sessions.settingsFor?.(launched) ?? launched
+  }
+
+  /** The servers turned off for this Session (worfy-mcp-live ticket 03), as the rows it shows: a fork of it starts without them too. */
+  mcpTurnedOff(): McpServerRow[] {
+    return [...this.mcpOff.values()]
   }
 
   /** No person is at this Session (Autopilot): nothing it does may wait for the UI. */

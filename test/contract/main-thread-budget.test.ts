@@ -18,6 +18,7 @@
 // Everything runs in the fixture's folders: HOME, CLAUDE_CONFIG_DIR and WORFY_CLAUDE_HOME are the
 // fixture's, and the last test checks that nothing was written into its Projects or its Claude home
 // (ADR 0005). git, ps, epic-status and gh are stand-ins wherever a service takes one.
+import { appendFileSync, mkdirSync } from 'node:fs'
 import { appendFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
@@ -32,6 +33,7 @@ import { archiveRegistry, AutoArchiver, sessionBindings } from '../../src/main/l
 import { LayoutStore } from '../../src/main/layout/store'
 import { canvasBindings, LedgerService } from '../../src/main/usage/service'
 import { LiveUsage } from '../../src/main/usage/live'
+import { forkTranscript } from '../../src/main/vendors/claude/fork'
 import { WorkerIndex, type TranscriptIndexPort } from '../../src/main/usage/transcript-index/client'
 import type { IndexStart } from '../../src/main/usage/transcript-index/start'
 import { fullLayout } from '../../src/main/workflow/folder'
@@ -40,6 +42,7 @@ import { StageReader, type StageSources } from '../../src/main/workflow/stages'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { bindingWorkflowOf } from '../../src/shared/binding/resolve'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
+import { bundleForkWorker } from './fork-worker-bundle'
 import { bundleIndexWorker } from './index-worker-bundle'
 import { allowance, bestOf, block, BUDGET, budgetMode, budgetScale, checksP99, judge, machineSpeedMs, measureBlocks, medianOf, NOISE_MARGIN, noiseDecision, NOISE_RUNS, readKnown, RECORDED_NOISE, REFERENCE, reportLine, SCENARIO_RUNS, SPEED_SCALE, speedScale, type Blocks, type KnownViolation, type NoiseDecision, type Verdict } from './perf/budget'
 import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './perf/heavy-user'
@@ -65,6 +68,14 @@ async function poll(periodMs: number, forMs: number, call: () => Promise<unknown
     if (left > 0) await delay(left)
   }
 }
+
+/** The worker of a fork, bundled as the app bundles it (src/main/vendors/claude/fork.ts). */
+const forkWorker = vi.hoisted(() => ({ file: '' }))
+vi.mock('../../src/main/vendors/claude/fork-worker?modulePath', () => ({
+  get default() {
+    return forkWorker.file
+  },
+}))
 
 let base: string
 /** The worker of the transcript index, bundled as the app bundles it. */
@@ -347,6 +358,33 @@ async function docsWatch(): Promise<void> {
   }
 }
 
+/** How many records the transcript has that is forked: a Session that went on for weeks, about 150 MB. */
+const FORK_RECORDS = 120_000
+/** How far into the transcript the fork goes: to its last message, so the whole of it is copied. */
+const forkUuid = (n: number): string => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const FORK_SOURCE = 'f0000000-0000-4000-8000-0000000000f1'
+/** The transcript «Fork from here» copies, out of the fixture's Claude home, as a fork writes next to it. */
+const forkSource = (): string => join(base, 'fork', `${FORK_SOURCE}.jsonl`)
+
+/** Writes that transcript: prompts and answers of 900 characters in turn. */
+function writeForkSource(): void {
+  mkdirSync(join(base, 'fork'))
+  const words = 'a word or two of it '.repeat(45)
+  for (let from = 1; from <= FORK_RECORDS; from += 1000) {
+    let lines = ''
+    for (let n = from; n < from + 1000 && n <= FORK_RECORDS; n++) {
+      const talk = n % 2 === 1 ? { type: 'user', message: { role: 'user', content: `${n} ${words}` } } : { type: 'assistant', message: { id: `msg-${n}`, model: 'claude-opus-5', role: 'assistant', content: [{ type: 'text', text: `${n} ${words}` }] } }
+      lines += `${JSON.stringify({ ...talk, uuid: forkUuid(n), parentUuid: n === 1 ? null : forkUuid(n - 1), sessionId: FORK_SOURCE, timestamp: '2026-12-01T10:00:00.000Z', isSidechain: false })}\n`
+    }
+    appendFileSync(forkSource(), lines)
+  }
+}
+
+/** «Fork from here» on the last message of a long conversation (worfy-polish ticket 180). */
+async function sessionFork(): Promise<void> {
+  await forkTranscript(forkSource(), FORK_SOURCE, forkUuid(FORK_RECORDS))
+}
+
 /** Every source at once, on live streaming. */
 async function allAtOnce(): Promise<void> {
   // Settled, not raced: a source that fails leaves none of the others running into the next test.
@@ -363,6 +401,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['auto-archive', autoArchive],
   ['limits', () => limits()],
   ['docs-watch', docsWatch],
+  ['session-fork', sessionFork],
   ['all-at-once', allAtOnce],
 ]
 
@@ -393,6 +432,9 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), 'worfy-budget-')))
     indexWorker = (await bundleIndexWorker(base)).file
+    forkWorker.file = join(base, 'fork-worker.mjs')
+    await bundleForkWorker(forkWorker.file)
+    writeForkSource()
     user = writeHeavyUser(base, { seed: 20261201, scale: SCALE })
     // The test's HOME and Claude home are the fixture's: nothing below reaches the machine's own.
     vi.stubEnv('HOME', user.home)
