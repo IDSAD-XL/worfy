@@ -10,13 +10,13 @@ Kind: pr · Epic: worfy-polish · Ticket: 206 · PR: - · Language: ru
 
 ## 2. Иконки без функций на строку
 
-Code: `src/renderer/session/Transcript.tsx:213-220` · key lines: 216
+Code: `src/renderer/session/Transcript.tsx:218-225` · key lines: 221
 
 ```tsx
-function MessageActions({ item, fork }: { item: TranscriptItem; fork: boolean }) {
+function MessageActions({ item, lines, fork }: { item: TranscriptItem; lines: boolean; fork: boolean }) {
   return (
     <div className="w-tr__actions">
-      {copyText(item) !== '' ? COPY_ACTION : null}
+      {copyText(item, lines) !== '' ? COPY_ACTION : null}
       {fork ? FORK_ACTION : null}
     </div>
   )
@@ -31,7 +31,7 @@ function MessageActions({ item, fork }: { item: TranscriptItem; fork: boolean })
 
 ## 3. Один обработчик клика
 
-Code: `src/renderer/session/Transcript.tsx:1181-1200` · key lines: 1182
+Code: `src/renderer/session/Transcript.tsx:1186-1205` · key lines: 1187
 
 ```tsx
   const onAction = (event: ReactMouseEvent) => {
@@ -44,7 +44,7 @@ Code: `src/renderer/session/Transcript.tsx:1181-1200` · key lines: 1182
       return
     }
     void globalThis.navigator?.clipboard
-      ?.writeText(copyText(item))
+      ?.writeText(copyText(item, props.attachmentLines === true))
       .then(() => {
         if (announced.current === null) return
         endCopied()
@@ -92,20 +92,20 @@ Code: `src/renderer/session/session.css:1356-1370` · key lines: 1359
 
 ## 5. Что копируется
 
-Code: `src/renderer/session/fold.ts:75-78` · key lines: 76
+Code: `src/renderer/session/fold.ts:81-84` · key lines: 82
 
 ```ts
-export function copyText(item: TranscriptItem): string {
-  if (item.kind === 'prompt') return typedText(item.text)
+export function copyText(item: TranscriptItem, attachmentLines: boolean): string {
+  if (item.kind === 'prompt') return attachmentLines && item.attachments.length === 0 ? typedText(item.text) : item.text
   return item.kind === 'text' ? item.text : ''
 }
 ```
 
-- Что делает: у ответа — его Markdown, у prompt — текст без строк `Attached files:` и `Attached images:` в конце.
+- Что делает: у ответа — его Markdown, у prompt — текст, как он показан. Строки worfy о вложениях убираются только там, где история хранит их в тексте (Codex, `attachmentLines`), и только у prompt-а без показанных вложений.
 - Почему здесь: Ticket называет `fold.ts`; разбор строк — общий `typedText`.
-- Без него: с prompt-ом Codex или старой Session копировались бы служебные строки.
+- Без него: с prompt-ом из истории Codex копировались бы служебные строки.
 - Требование: [Что строить](../issues/206-иконки-copy-и-fork-под-сообщением.md#что-строить)
-- Риски и пробелы test-ов: строку того же вида, набранную человеком в конце prompt-а, отличить нельзя; она тоже уйдёт.
+- Риски и пробелы test-ов: у Claude Code слова человека копируются целиком — эти строки убраны раньше, при чтении файла. В событии истории Codex нет вложений, поэтому набранный человеком последний абзац того же вида там уйдёт (`shortcut:` в коде).
 
 ## 6. Что сознательно не меняли
 
@@ -114,15 +114,15 @@ export function copyText(item: TranscriptItem): string {
 
 ## 7. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/transcript-actions.test.tsx` до правки — exit 1, 22 failed из 23; после — exit 0.
-- 92 файла unit- и contract-test-ов модуля session (renderer) — exit 0, 2330 passed.
-- `pnpm typecheck`, `pnpm lint` — exit 0; 20 мутантов красные.
+- `node scripts/vitest-electron.mjs test/unit/transcript-actions.test.tsx` до правки — exit 1, 22 failed из 23; после — exit 0. Круг 1: 8 failed из 68 до правки, 69 passed после.
+- 92 файла unit- и contract-test-ов модуля session (renderer) — exit 0, 2348 passed.
+- `pnpm typecheck`, `pnpm lint` — exit 0; 20 мутантов первого круга и 25 мутантов круга 1 красные.
 
 ## Проверить себя
 
 1. Почему галочка Copy ставится атрибутом, а не state React?
    - Ответ: state списка заставил бы React заново рисовать все строки, дважды на каждое копирование; атрибут меняет одну кнопку.
-   - Строки: `src/renderer/session/Transcript.tsx:1195`
+   - Строки: `src/renderer/session/Transcript.tsx:1200`
 2. Почему при наведении текст не сдвигается?
    - Ответ: высота строки иконок задана всегда, а правило наведения меняет только opacity.
    - Строки: `src/renderer/session/session.css:1365`
