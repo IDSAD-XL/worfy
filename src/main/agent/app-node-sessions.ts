@@ -76,6 +76,7 @@ export function sharedNodeSessions(): NodeSessions {
       },
       productEnded: (projectId) => void appSaveSignal().signal(projectId),
       narrator: (emit) => appNarrator(emit),
+      fork: { copier: (vendor) => vendorDriver(vendor).history.fork, live: (sessionId) => sharedRegistry().find(sessionId) },
     })
   }
   return shared

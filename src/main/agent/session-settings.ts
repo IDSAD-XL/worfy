@@ -22,6 +22,7 @@
 import { join } from 'node:path'
 import { z } from 'zod'
 import { EFFORT_LEVELS, readSettings, sessionSettingsSchema, type SessionSettings, type SettingsChange } from '../../shared/agent/settings'
+import type { McpServerRow } from '../../shared/agent/mcp-status'
 import type { SessionKind } from '../../shared/ipc/sessions'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import type { LaunchApproval } from './auto-approve/run-approval'
@@ -55,6 +56,11 @@ export interface SessionLaunch {
    * each start of an unattended Session (Orchestrators.waveEpic). Absent: neither.
    */
   epic?: string
+  /**
+   * The MCP servers the Session starts without, as the rows it shows (Session.mcpTurnedOff): a fork of a Session
+   * gets no server a person turned off for that Session (worfy-polish ticket 180). Absent: none is turned off.
+   */
+  mcpOff?: readonly McpServerRow[]
 }
 
 /** A Session the user started, or one they can answer: the default. */

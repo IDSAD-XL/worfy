@@ -3,7 +3,9 @@
 // Sessions (ClaudeHomeRegistry.sessions) and a transcript's lines (tail.ts), parsed by the
 // transcript reader (src/shared/transcript/parse.ts).
 import { parseTranscriptLines } from '../../../shared/transcript/parse'
+import { FORK_REFUSALS } from '../../../shared/ipc/sessions'
 import type { HistoryPart, HistorySession } from '../history'
+import { forkTranscript } from './fork'
 
 /** The ClaudeHomeRegistry of the Claude home, loaded at the call: it stays out of the Session registry's imports. */
 async function registry() {
@@ -42,5 +44,11 @@ export const claudeHistory: HistoryPart = {
     }
     // Images named by the hash of their copy, as the Session view reads them (src/main/ipc/claude-home.ts).
     return parseTranscriptLines(lines, { imageRef })
+  },
+  async fork(id, cwd, messageUuid) {
+    // `local`, as Resume reads the Session (src/main/agent/node-sessions.ts): the caller may write in the Project.
+    const path = await (await registry()).transcriptPath({ path: cwd, local: true }, id)
+    if (path === null) throw new Error(FORK_REFUSALS.transcript)
+    return forkTranscript(path, id, messageUuid)
   },
 }

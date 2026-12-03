@@ -1348,6 +1348,42 @@
   border-right: 3px solid var(--accent);
 }
 
+/* «Fork from here» on a message (worfy-polish ticket 180): shown over the row while the pointer or the focus is in it,
+   so the row keeps its height. */
+.w-tr__row--fork {
+  position: relative;
+}
+
+.w-tr__fork {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-11);
+  opacity: 0;
+  user-select: none;
+}
+
+.w-tr__row--user > .w-tr__fork {
+  right: auto;
+  left: 0;
+}
+
+.w-tr__row--fork:hover > .w-tr__fork,
+.w-tr__row--fork:focus-within > .w-tr__fork {
+  opacity: 1;
+}
+
+.w-tr__fork:hover {
+  color: var(--text);
+}
+
 .w-tr__synthetic .w-md {
   color: var(--text-secondary);
 }

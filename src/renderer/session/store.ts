@@ -450,7 +450,7 @@ export function useSessionLog(sessionId: string | null): SessionLog {
  * What only one event carries: the ids Claude Code gave to a message, a tool call and a task. Both
  * the transcript file and the live Session carry them, so they tell where one starts in the other.
  */
-function identity(event: AgentEvent): string | null {
+export function identity(event: AgentEvent): string | null {
   switch (event.type) {
     case 'text':
     case 'thinking':
@@ -473,7 +473,7 @@ function identity(event: AgentEvent): string | null {
  * a transcript of an older worfy may still carry in the text (typedText), so the two compare equal. Claude Code's own `[Request interrupted by user]` is a prompt here too: it
  * closes a turn in the file.
  */
-function typed(event: AgentEvent): string | null {
+export function typed(event: AgentEvent): string | null {
   if (event.type === 'notice' && event.kind === 'user') return typedText(event.text).trim().replace(/^\//, '')
   if (event.type === 'command') return `${event.name.replace(/^\//, '')} ${event.args}`.trim()
   return null
