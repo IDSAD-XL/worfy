@@ -137,3 +137,17 @@ function baseBranch(profile, originHead) {
 2. Почему `cp -r x/* ~/` не считается записью в защищённые области?
    - Ответ: раздел 5 зовёт `shellTargets` с `areas`, и новая цель там не добавляется.
    - Строки: `harness/hooks/guard.mjs:1695`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 040c39076. Round 1 (e65f6a3b0): both lenses REJECTED for med only: a sentence of the feature page was false for the repository root, and three mutants (depth of the target, braces in verification paths, the tickets folder `land` passes on) survived; the code itself had no high or med. Round 2 (040c39076, narrow): both VERIFIED; the six surviving mutants of round 1 are all red; in the hook only a comment changed.
+>
+> What it does: the guard counts a glob source of cp/mv and a cp source ending in `/` as a write of the target itself, so the six commands of the ticket are refused above a verification path; plain file globs pass. The Tickets folder and the base branch come from one helper, harness/lib/tickets-place.cjs, for the guard and for `land`; the answers of `land` stay as they were.
+>
+> Noted (low, no ticket): the new helper is not in `verification.paths` of the Profile (the owner's list); the removed side of mv/rm globs stays in the shortcut comment.
+> Not verified: Windows and Git Bash by hand (the CI jobs cover it); the hook's time by measurement.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 311k subagent tokens of round 2 as reported (cumulative)

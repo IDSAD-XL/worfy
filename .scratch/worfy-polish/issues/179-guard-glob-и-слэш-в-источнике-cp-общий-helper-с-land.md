@@ -1,7 +1,8 @@
 # 179 — guard: glob и `/` в конце источника `cp`/`mv`; общий helper папки Ticket-ов и base branch для guard и `land`
 
 Type: task
-Status: claimed 2026-12-03T01:54Z
+Status: done 2026-12-03T03:44Z
+PR: #2559
 Branch: worfy-polish/179
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 (Q4 «ок») по долгу review round 3 PR #2386 (worfy-harness-guarantees 03, guard:
@@ -61,14 +62,18 @@ Source: решение владельца 2026-11-28 (Q4 «ок») по долг
   Test на каждый случай, красный до правки.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (190 passed; red with the guard of the base: 20 failed) · mac - · 80718966e73e23bf57d22504eb7556bac9a506c4
   - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (201 passed; red with the guard of the base: 25 failed) · mac - · af9edbb0b043c8dc45e4d66641b60ce696c0a4fe
+  - evidence: review pass · PR #2559 · - - · 040c3907670ef5477e92a3c467c851f1805a19ba
 - [ ] Test на остановленный `git rebase --apply`: путь из trail-а разрешён, путь вне trail-а — отказ «does not name it».
   - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (190 passed; the mutant without rebase-apply/head-name: 2 failed) · mac - · 80718966e73e23bf57d22504eb7556bac9a506c4
   - evidence: test-run pass · `bash harness/hooks/tests/guard-verification.test.sh` exit 0 (201 passed) · mac - · af9edbb0b043c8dc45e4d66641b60ce696c0a4fe
+  - evidence: review pass · PR #2559 · - - · 040c3907670ef5477e92a3c467c851f1805a19ba
 - [ ] Guard и `land` берут папку Ticket-ов и base branch из одного helper-а в `harness/lib/`; копий в `guard.mjs` и
   `harness/bin/land` нет; `land.test.sh`, `land-verification.test.sh`, `guard-verification.test.sh` зелёные.
   - evidence: test-run pass · `bash harness/bin/tests/land.test.sh` exit 0, `bash harness/bin/tests/land-verification.test.sh` exit 0, `bash harness/hooks/tests/guard-verification.test.sh` exit 0 · mac - · 80718966e73e23bf57d22504eb7556bac9a506c4
   - evidence: test-run pass · `bash harness/bin/tests/land-verification.test.sh` exit 0 (86 passed), `bash harness/bin/tests/land.test.sh` exit 0, `bash harness/hooks/tests/guard-verification.test.sh` exit 0 · mac - · 61286944f65b0b6ca766fccf242e7784d21eac80
+  - evidence: review pass · PR #2559 · - - · 040c3907670ef5477e92a3c467c851f1805a19ba
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, Windows job-ы guard и `land` прошли.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47026110666/job/143986298432 · ci - · 040c3907670ef5477e92a3c467c851f1805a19ba
 
 ## Итог
 
