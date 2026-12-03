@@ -149,13 +149,13 @@ describe('the descriptions of the skills fit the skill list of the hosts', () =>
     if (at < 0) return { value: '', problem: 'no description' }
     const raw = (lines[at] ?? '').slice('description:'.length).trim()
     const after = lines[at + 1]
-    const quoted = /^"((?:[^"\\]|\\.)*)"$/.exec(raw) ?? /^'((?:[^']|'')*)'$/.exec(raw)
+    const quoted = /^"((?:[^"\\]|\\(?:["\\/ abefnrtv0NLP_]|x[\dA-Fa-f]{2}|u[\dA-Fa-f]{4}|U[\dA-Fa-f]{8}))*)"$/.exec(raw) ?? /^'((?:[^']|'')*)'$/.exec(raw)
     const value = quoted?.[1] ?? raw
     if (value === '') return { value, problem: 'the description is empty' }
     if (/^[>|]/.test(raw)) return { value, problem: 'a block scalar: write the description on one line' }
     if (after !== undefined && !/^[A-Za-z][\w-]*:/.test(after)) return { value, problem: 'the line after the description is not the next field: write the description on one line' }
     if (quoted) return { value, problem: null }
-    if (/^["']/.test(raw)) return { value, problem: 'the quote does not close at the end of the line' }
+    if (/^["']/.test(raw)) return { value, problem: 'the quote does not close at the end of the line, or a backslash is no YAML escape' }
     if (/\s#/.test(raw)) return { value, problem: 'YAML ends an unquoted value at " #": quote the description' }
     if (/:(?:\s|$)/.test(raw)) return { value, problem: 'YAML takes ": " in an unquoted value for a field: quote the description' }
     return { value, problem: null }
@@ -196,6 +196,7 @@ describe('the descriptions of the skills fit the skill list of the hosts', () =>
     ['text after the closing quote', "description: 'Use on X.' and Y", /does not close/],
     ['an apostrophe that ends the quote', "description: 'Use on worfy's Draft.'", /does not close/],
     ['no closing quote', 'description: "Use on X.', /does not close/],
+    ['a backslash that is no YAML escape', 'description: "Use on \\d."', /no YAML escape/],
     ['a closing quote that is escaped', 'description: "Use on X.\\"', /does not close/],
   ])('refuses a description the hosts read otherwise: %s', (_what, front, problem) => {
     expect(readDescription(front).problem).toMatch(problem)
