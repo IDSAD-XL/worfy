@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Attachment } from '../../src/shared/agent/attachments'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { noAnswer } from '../../src/shared/ipc/linked'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { Layout, LayoutNode } from '../../src/shared/layout/types'
 
@@ -141,6 +142,43 @@ describe('/btw in the input field of the Session view', () => {
     expect(shown()).toEqual([])
   })
 
+  it.each([
+    ['refuses', { ok: true, value: { refused: 'no side questions here' } }, 'no side questions here'],
+    ['fails', { ok: false, error: 'agent.sideQuestion: Mini is unreachable' }, 'Mini is unreachable'],
+  ])('a call main %s once the next message is typed leaves that text alone: the question stays over the field with the reason', async (_name, result, reason) => {
+    const field = await mount()
+    let settle: (result: unknown) => void = () => undefined
+    sideQuestion = () => new Promise((resolve) => (settle = resolve))
+    await type(field, '/btw one')
+    fireEvent.change(field, { target: { value: 'the next message' } })
+    await act(async () => settle(result))
+    expect(field.value).toBe('the next message')
+    expect(shown()).toEqual([['one', reason]])
+    expect(screen.queryByTestId('input-error')).toBeNull()
+  })
+
+  it('a refusal that comes late to an empty field gives the text back, with no question over it', async () => {
+    const field = await mount()
+    let settle: (result: unknown) => void = () => undefined
+    sideQuestion = () => new Promise((resolve) => (settle = resolve))
+    await type(field, '/btw one')
+    expect(shown()).toEqual([['one', 'Answering…']])
+    await act(async () => settle({ ok: true, value: { refused: 'no' } }))
+    expect(field.value).toBe('/btw one')
+    expect(shown()).toEqual([])
+    expect(screen.getByTestId('input-error').textContent).toBe('no')
+  })
+
+  it('a call the link timed out on keeps the question, which may have arrived: a late answer still finds it', async () => {
+    const field = await mount()
+    sideQuestion = () => ({ ok: false, error: noAnswer('agent.sideQuestion', 'Mini') })
+    await type(field, '/btw one')
+    expect(shown()).toEqual([['one', 'Mini did not answer in time']])
+    expect(field.value).toBe('')
+    answer(sides()[0]!.id, { answer: 'late', error: null })
+    expect(shown()).toEqual([['one', 'late']])
+  })
+
   it('a refusal takes its own question away, not the one before it', async () => {
     const field = await mount()
     await type(field, '/btw one')
@@ -274,6 +312,17 @@ describe('a side question belongs to the conversation it was asked in', () => {
     expect(shown()).toEqual([])
   })
 
+  it('a Session that goes on under another conversation (a new id that was not a temporary one) shows none of them', async () => {
+    const field = await mount()
+    await type(field, '/btw one')
+    act(() => handlers.get('agent.event')?.({ sessionId: 'sdk-2', event: { type: 'renamed', from: 'live-1' } }))
+    await become({ sessionId: 'sdk-2' })
+    answer(sides()[0]!.id, { answer: 'late', error: null })
+    expect(shown()).toEqual([])
+    await become({ sessionId: 'live-1' })
+    expect(shown()).toEqual([['one', 'late']])
+  })
+
   it('a conversation resumed under another temporary id shows its questions', async () => {
     const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
     const orch = { ...node('orch'), kind: 'orchestrator', data: { sessionId: 'live-1' } } as LayoutNode
@@ -304,8 +353,8 @@ describe('a side question belongs to the conversation it was asked in', () => {
   it('two Nodes of one Project keep their questions apart, even in one conversation', async () => {
     const { askAside, sideQuestionKey, useSideQuestions } = await import('../../src/renderer/session/side-questions')
     const of = { sessionId: 'live-1', conversation: 'live-1' }
-    expect(await askAside(sideQuestionKey('alpha', 'one'), of, 'first', 0)).toBeNull()
-    expect(await askAside(sideQuestionKey('alpha', 'two'), of, 'second', 0)).toBeNull()
+    expect(await askAside(sideQuestionKey('alpha', 'one'), of, 'first', 0, () => true)).toBeNull()
+    expect(await askAside(sideQuestionKey('alpha', 'two'), of, 'second', 0, () => true)).toBeNull()
     expect(sideQuestionKey('alpha', 'one')).not.toBe(sideQuestionKey('beta', 'one'))
     const { SideQuestions } = await import('../../src/renderer/session/SideQuestions')
     render(<SideQuestions id={sideQuestionKey('alpha', 'two')} projectId="alpha" {...of} />)
@@ -319,7 +368,7 @@ describe('the side questions of a Node that is gone', () => {
     const { askAside, sideQuestionKey, useSideQuestions } = await import('../../src/renderer/session/side-questions')
     const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
     for (const [project, id] of [['p1', 'gone'], ['p1', 'archived'], ['p1', 'kept'], ['p1', 'unseen'], ['p2', 'gone']] as const)
-      await askAside(sideQuestionKey(project, id), { sessionId: 's', conversation: 's' }, 'q', 0)
+      await askAside(sideQuestionKey(project, id), { sessionId: 's', conversation: 's' }, 'q', 0, () => true)
     const keys = () => Object.keys(useSideQuestions.getState().asked)
     acceptLayoutState({ projectId: 'p1', layout: layout(node('gone'), node('archived'), node('kept')), revision: 1 })
     expect(keys()).toHaveLength(5)

@@ -134,10 +134,12 @@ them off; a reload of the window drops them, and so does deleting or archiving t
 were asked in: "New Orchestrator Session", or another Session on the same Node, shows none of them, nor an answer that comes later. Neither becomes a message, a row or a line worfy writes to the transcript file, and
 comments on quotes wait for the next message. It works between turns and during one, which goes on, in a Product Session, and in the
 Orchestrator under Autopilot, whose run is not told of it. "/" lists `/btw` when the running Claude Code takes side
-questions. A command or skill of your own named `btw` cannot be called from worfy: `/btw` is always the side question. The refusals,
-all in words, and the field keeps its text and files: no question after `/btw`, or files with it; a Session whose agent does
-not run; a Codex Session; a closed Session; a Linked machine that cannot be reached; a question over 100,000 characters; and
-`/btw` in the field of a Session Node on the Canvas, which shows no answer and starts no Session for it.
+questions. A command or skill of your own named `btw` cannot be called from worfy: `/btw` is always the side question. The refusals are in
+words. The field keeps its text and files for no question after `/btw`, for files with it, and for `/btw` in the field of a
+Session Node on the Canvas, which shows no answer and starts no Session for it. It gets its text back for a Session whose agent
+does not run, a Codex Session, a closed Session, a Linked machine that cannot be reached and a question over 100,000 characters;
+when the next message is in the field by then, that one stays there, and the question stays over the field with the reason. So
+does a question to a Linked machine that did not answer in time: it may have arrived, and a late answer still takes its place.
 
 **Draft.** Text typed and not sent stays in the field as its draft. It is still there after another view, another
 Session picked and back, another Project, or a restart of worfy. Line breaks are kept; the caret position is not.

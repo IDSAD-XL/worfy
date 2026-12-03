@@ -27,6 +27,8 @@ export const linkedResultSchema = z.union([z.object({ ok: z.literal(true), value
 export const unreachable = (channel: string, machineName: string): string => `${channel}: ${machineName} is unreachable`
 /** What it answers when the Linked machine's answer does not come in time. */
 export const noAnswer = (channel: string, machineName: string): string => `${channel}: ${machineName} did not answer in time`
+/** The second of the two, as a call answers it. */
+export const LINK_NO_ANSWER = /^[\w.]+: .+ did not answer in time$/
 /** Either of the two: the link lost the answer, and what the call asked for may go on there. Not a handler's own failure. */
 export const LINK_LOST_ANSWER = /^[\w.]+: .+ (did not answer in time|is unreachable)$/
 

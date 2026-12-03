@@ -17,7 +17,7 @@ import { codexDefaultEffort, headerEffort, headerModel, useCodexModels } from '.
 import { promptHistory } from './history'
 import { ExternalSessionPanel } from './ExternalSessionPanel'
 import { dropRefusal, useChatDrop } from './chat-drop'
-import { draftKey } from './drafts'
+import { draftKey, readDraft } from './drafts'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
 import { useOpenedSession } from './navigation'
 import { useWaitingRequests } from './open-requests'
@@ -297,7 +297,10 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
     if (sessionId === null) return 'The Session is not running'
     // A side question (`/btw`, worfy-polish ticket 181) is no message: the comments of the round wait for the next one.
     const aside = sideQuestionIn(outgoing.text)
-    if (aside !== null) return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length)
+    if (aside !== null) {
+      const fieldEmpty = () => readDraft(draftKey('chat', projectId, nodeId)) === ''
+      return askAside(sideQuestionKey(projectId, nodeId), { sessionId, conversation: claudeSessionId ?? sessionId }, aside, outgoing.attachments.length, fieldEmpty)
+    }
     // Without comments the message goes at once, with no wait for main (a command too).
     const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
     if ('error' in composed) return composed.error

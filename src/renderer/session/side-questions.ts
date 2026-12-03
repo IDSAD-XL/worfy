@@ -14,6 +14,7 @@ import { create } from 'zustand'
 import { SIDE_QUESTION_ATTACHMENTS, SIDE_QUESTION_EMPTY } from '../../shared/agent/side-question'
 import type { EventPayload } from '../../shared/ipc/channels'
 import { failureReason } from '../../shared/ipc/channels'
+import { LINK_NO_ANSWER } from '../../shared/ipc/linked'
 import { isArchived, type Layout } from '../../shared/layout/types'
 import { invoke, readableReason, showSubscribeError, subscribe } from '../ipc'
 
@@ -48,8 +49,12 @@ function change(next: (questions: readonly SideQuestion[], key: string) => reado
 const settle = (id: string, reply: NonNullable<SideQuestion['reply']>): void =>
   change((questions) => (questions.some((each) => each.id === id) ? questions.map((each) => (each.id === id ? { ...each, reply } : each)) : questions))
 
-/** The Session `from` goes on under the id `to`, the one of its conversation. */
+/**
+ * The Session `from` goes on under the id `to`: the id of its conversation when `from` was the temporary one of a
+ * resumed Session, else another conversation, which takes none of its questions along.
+ */
 export function sideQuestionsRenamed(from: string, to: string): void {
+  if (!from.startsWith('pending-')) return
   change((questions) => questions.map((each) => (each.sessionId === from || each.conversation === from ? { ...each, sessionId: to, conversation: to } : each)))
 }
 
@@ -81,9 +86,11 @@ function ensureSideAnswers(): void {
 
 /**
  * Asks `question` aside and shows it under `key`. Answers once main took it or did not: why it was not asked (it is
- * shown no more, and the field gets its text back) or null. The answer comes to the question shown.
+ * shown no more, and the field gets its text back) or null. The answer comes to the question shown. A field that has
+ * the next message in it by then (`fieldEmpty`) takes no text back (MessageInput.tsx): the question stays, with the
+ * reason. So does one the link timed out on: it may have arrived, and its answer may still come.
  */
-export async function askAside(key: string, of: SideQuestionOf, question: string, files: number): Promise<string | null> {
+export async function askAside(key: string, of: SideQuestionOf, question: string, files: number, fieldEmpty: () => boolean): Promise<string | null> {
   if (question === '') return SIDE_QUESTION_EMPTY
   if (files > 0) return SIDE_QUESTION_ATTACHMENTS
   const id = crypto.randomUUID()
@@ -97,7 +104,12 @@ export async function askAside(key: string, of: SideQuestionOf, question: string
   // Shown before main answers: its answer to the question may come first.
   const result = await invoke('agent.sideQuestion', { sessionId: of.sessionId, id, question })
   const refused = result.ok ? result.value.refused : readableReason(failureReason('agent.sideQuestion', result.error))
-  if (refused !== null) dismissSideQuestion(key, id)
+  if (refused === null) return null
+  if (!fieldEmpty() || (!result.ok && LINK_NO_ANSWER.test(result.error))) {
+    settle(id, { answer: null, error: refused })
+    return null
+  }
+  dismissSideQuestion(key, id)
   return refused
 }
 
