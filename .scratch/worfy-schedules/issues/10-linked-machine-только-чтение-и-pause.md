@@ -39,6 +39,7 @@ grilling-а и Q3 spec-а; «Волны», Wave 4
 
 - [ ] Linked machine видит Schedules без правки; при Full access ставит паузу, при Read only только смотрит.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/unit/schedule-store.test.ts test/contract/schedules-linked.test.ts` exit 0 · mac - · 1bc7d7f11c50f89d5d251ad80a564d231b9c3f09
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/contract/schedules-linked.test.ts` exit 0 · mac - · f529e261830338d98560a1d50904f5a416ad159b
 - [ ] `schedules-linked.spec.ts` зелёный.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
