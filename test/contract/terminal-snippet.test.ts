@@ -1,8 +1,7 @@
 // Run at a code block of a chat over its IPC channels (worfy-polish ticket 208; src/main/terminal/snippets.ts and
 // snippetHandlers of src/main/ipc/terminal.ts): what a run starts and where, its states, the limit of a Session, who is
 // refused; and the text as a real shell runs it.
-import { existsSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -412,9 +411,20 @@ describe('a real shell', () => {
   const started: TerminalRegistry[] = []
   // Whatever became of the test: nothing of it is left running.
   afterEach(async () => void (await Promise.all(started.splice(0).map((each) => each.closeAll()))))
-  const real = (shell = '/bin/sh') => {
+  /**
+   * The start-up files of a zsh, in a folder of its own. Without any of them an interactive zsh asks a new user to set it
+   * up (zsh-newuser-install); and the zshrc of Ubuntu runs compinit, which asks about insecure folders, unless .zshenv says no.
+   */
+  const zshFiles = (zshrc: string): string => {
+    const dir = mkdtempSync(join(home, 'zsh-'))
+    writeFileSync(join(dir, '.zshenv'), 'skip_global_compinit=1\n')
+    writeFileSync(join(dir, '.zshrc'), zshrc)
+    return dir
+  }
+  const real = (shell = '/bin/sh', zshrc = '') => {
+    const zsh: Record<string, string> = shell === ZSH ? { ZDOTDIR: zshFiles(zshrc) } : {}
     const registry = new TerminalRegistry({
-      env: () => Promise.resolve(WINDOWS ? windowsEnv(home) : { SHELL: shell, PATH: SYSTEM_PATH, HOME: home }),
+      env: () => Promise.resolve(WINDOWS ? windowsEnv(home) : { SHELL: shell, PATH: SYSTEM_PATH, HOME: home, ...zsh }),
       // PowerShell without the profile of the user; before the script, which takes what comes after it for its own.
       ...(WINDOWS ? { spawn: ((file, args, options) => spawnShellPty(file, ['-NoProfile', ...(args as string[])], options)) as SpawnPty } : {}),
     })
@@ -454,12 +464,12 @@ describe('a real shell', () => {
   })
 
   it.skipIf(!WITH_ZSH)('zsh whose .zshrc turns job control on leaves nothing either', async () => {
-    await writeFile(join(home, '.zshrc'), 'setopt monitor\n')
-    const registry = real(ZSH)
+    const registry = real(ZSH, 'setopt monitor; typeset -g zshrc_read=1\n')
     const b = await bench(registry, () => Promise.resolve(root))
-    await b.run(LEFT)
+    await b.run(`echo "read=$zshrc_read$skip_global_compinit"; ${LEFT}`)
     const pids = [await pidOf(b, 'one'), await pidOf(b, 'two')]
-    await ended(b)
+    // Both files of ZDOTDIR are read, so the run of a user with a ZDOTDIR reads theirs.
+    expect((await ended(b)).text).toContain('read=11\n')
     for (const pid of pids) await gone(pid)
   })
 
