@@ -676,7 +676,7 @@ describe('the heartbeat', () => {
     await a.service.connect(b.service.machine.id)
     const gone = new Promise((resolve) => a.service.once('disconnected', resolve))
     await b.service.stop()
-    expect(await gone).toEqual({ id: b.service.machine.id, name: 'beta' })
+    expect(await gone).toEqual({ id: b.service.machine.id, name: 'beta', reason: expect.any(String) })
     expect(a.service.isConnected(b.service.machine.id)).toBe(false)
   })
 })
@@ -862,7 +862,7 @@ describe('a peer at a Tailscale address', () => {
     expect(b.service.isConnected(aId)).toBe(true)
     const gone = new Promise((resolve) => a.service.once('disconnected', resolve))
     b.service.settings.set({ tailscale: false })
-    expect(await gone).toEqual({ id: b.service.machine.id, name: 'beta' })
+    expect(await gone).toEqual({ id: b.service.machine.id, name: 'beta', reason: expect.any(String) })
     await expect.poll(() => b.service.isConnected(aId)).toBe(false)
   })
 
@@ -991,7 +991,7 @@ describe('dialing a Tailscale address from this Machine', () => {
     const gone = new Promise((resolve) => b.service.once('disconnected', resolve))
     a.service.settings.set({ tailscale: false })
     expect(a.service.isConnected(bId)).toBe(false)
-    expect(await gone).toEqual({ id: a.service.machine.id, name: 'alpha' })
+    expect(await gone).toEqual({ id: a.service.machine.id, name: 'alpha', reason: expect.any(String) })
   })
 
   it('switching the setting off cuts this Machine\'s own pairing attempt to a Tailscale address at once', async () => {
