@@ -516,6 +516,17 @@ describe('projects.pause (worfy-polish ticket 183)', () => {
     expect(existsSync(pauseFile(project.id))).toBe(false)
   })
 
+  it('a pause.json that cannot be looked at counts as a pause, with a log line and no error; only its absence does not', async () => {
+    const { readPaused } = await import('../../src/main/projects/pause')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    onTestFinished(() => warn.mockRestore())
+    expect(readPaused(join(dataDir, 'never-made'))).toBe(false)
+    expect(warn).not.toHaveBeenCalled()
+    // A path no system looks at: the same answer on macOS, Linux and Windows, unlike a folder without permissions.
+    expect(readPaused(join(dataDir, 'not\0a-path'))).toBe(true)
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
   it('a Linked machine pauses and resumes while its access is on, and is refused while it is off; the pause is seen here', async () => {
     const { project } = await addOk(makeRepo('auberge'))
     const off = await linkedCaller(false)
