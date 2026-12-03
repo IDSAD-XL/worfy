@@ -10,49 +10,12 @@ Kind: pr · Epic: worfy-polish · Ticket: 178 · PR: - · Language: ru
 
 - Требование: [Что происходит](../issues/178-короткие-description-skill-ов-триггер-первым.md#что-происходит)
 
-## 2. Предел и скобки держит test
-
-Code: `test/contract/harness-plugin.test.ts:137-159` · key lines: 137, 139, 142, 144, 148, 154, 158
-
-```ts
-  const section = /^## Copied skills\r?\n([\s\S]*?)^## /m.exec(readFileSync(join(SKILLS, 'THIRD_PARTY.md'), 'utf8'))?.[1] ?? ''
-  const named = new Set([...section.matchAll(/`([a-z-]+)`/g)].map((match) => match[1] ?? ''))
-  const own = skills.filter((name) => !named.has(name))
-  // The value without its quotes; a value folded over indented lines counts whole.
-  const description = (name: string): string => {
-    const front = /^---\r?\n([\s\S]*?)\r?\n---\r?(?:\n|$)/.exec(readFileSync(join(SKILLS, name, 'SKILL.md'), 'utf8'))?.[1] ?? ''
-    const value = (/^description:[ \t]*(.*(?:\r?\n[ \t]+.*)*)/m.exec(front)?.[1] ?? '').trim()
-    return /^(["'])([\s\S]*)\1$/.exec(value)?.[2] ?? value
-  }
-
-  it('reads the skills: 20 copied, a description in each', () => {
-    expect(skills.length - own.length).toBe(20)
-    expect(own.length).toBeGreaterThan(10)
-    expect(skills.filter((name) => description(name) === '')).toEqual([])
-  })
-
-  it('has at most 6 000 characters of description in all skills together', () => {
-    expect(skills.reduce((sum, name) => sum + description(name).length, 0)).toBeLessThanOrEqual(6000)
-  })
-
-  it('has no angle bracket in the description of a skill of its own', () => {
-    expect(own.filter((name) => /[<>]/.test(description(name)))).toEqual([])
-  })
-```
-
-- Что делает: берёт description каждого `SKILL.md` из frontmatter, складывает длины и ищет `<` и `>` у своих skill-ов. Какие
-  skill-ы скопированы, читает из раздела `THIRD_PARTY.md`.
-- Почему здесь: Ticket называет этот файл; библиотеки YAML в зависимостях нет, как и у соседнего test-а 176.
-- Без него: следующий длинный description снова вывел бы список за предел, и заметил бы это только ручной `harness-check`.
-- Требование: [Что строить](../issues/178-короткие-description-skill-ов-триггер-первым.md#что-строить)
-- Риски и пробелы test-ов: сумма уже 5 993, запас 7 знаков. Что description начинается с триггера, test не проверяет.
-
-## 3. Description: сначала триггер
+## 2. Description: сначала триггер
 
 Code: `harness/skills/ship-ticket/SKILL.md:3-3` · key lines: 3
 
 ```md
-description: 'Use when shipping, starting or resuming a ticket, running a wave of them, or reviewing a PR another session or person wrote ("review #237 — low"). Carries one ticket from claim to the finish its profile declares.'
+description: 'Use to ship a project ticket, start or resume work on it, run a wave of them, or when reviewing a PR another session or person wrote ("review #237 — low"). Carries the work from claim to the finish its profile declares.'
 ```
 
 - Что делает: первым называет, когда skill нужен, потом одной фразой — что он делает. Так же написаны остальные 14 своих.
@@ -60,26 +23,94 @@ description: 'Use when shipping, starting or resuming a ticket, running a wave o
   комментарий: прежний description в списке обрывался на «("review».
 - Без него: список длиннее предела, а фраза «review #237 — low» до модели не доходит.
 - Требование: [Что строить](../issues/178-короткие-description-skill-ов-триггер-первым.md#что-строить)
-- Риски и пробелы test-ов: срабатывание по новым description не измерено, платного run-а eval не было. Что значение не обрывается на
-  « #», test не проверяет.
+- Риски и пробелы test-ов: слова description выбирают срабатывание, а меряет его только платный eval; матрица шла по текстам до
+  раунда 2.
 
-## 4. Что сознательно не меняли
+## 3. Как test читает description
+
+Code: `test/contract/harness-plugin.test.ts:146-162` · key lines: 152, 155, 156, 158, 159, 160
+
+```ts
+  const readDescription = (front: string): { value: string; problem: string | null } => {
+    const lines = front.split(/\r?\n/)
+    const at = lines.findIndex((line) => /^description:/.test(line))
+    if (at < 0) return { value: '', problem: 'no description' }
+    const raw = (lines[at] ?? '').slice('description:'.length).trim()
+    const after = lines[at + 1]
+    const quoted = /^"((?:[^"\\]|\\.)*)"$/.exec(raw) ?? /^'((?:[^']|'')*)'$/.exec(raw)
+    const value = quoted?.[1] ?? raw
+    if (value === '') return { value, problem: 'the description is empty' }
+    if (/^[>|]/.test(raw)) return { value, problem: 'a block scalar: write the description on one line' }
+    if (after !== undefined && !/^[A-Za-z][\w-]*:/.test(after)) return { value, problem: 'the line after the description is not the next field: write the description on one line' }
+    if (quoted) return { value, problem: null }
+    if (/^["']/.test(raw)) return { value, problem: 'the quote does not close at the end of the line' }
+    if (/\s#/.test(raw)) return { value, problem: 'YAML ends an unquoted value at " #": quote the description' }
+    if (/:(?:\s|$)/.test(raw)) return { value, problem: 'YAML takes ": " in an unquoted value for a field: quote the description' }
+    return { value, problem: null }
+  }
+```
+
+- Что делает: читает одну строку `description:` и отвергает формы, в которых хост увидел бы другой текст: блок, продолжение,
+  незакрытую кавычку, « #» и «: » без кавычек.
+- Почему здесь: Ticket называет этот файл; библиотеки YAML в зависимостях нет, как и у соседнего test-а 176.
+- Без него: пустая строка внутри значения прятала хвост от счёта, а снятые кавычки молча обрезали бы description.
+- Требование: [Что строить](../issues/178-короткие-description-skill-ов-триггер-первым.md#что-строить)
+- Риски и пробелы test-ов: это не разбор YAML. Удвоенный апостроф и escape считаются двумя знаками, сумма чуть больше настоящей.
+
+## 4. Что держит предел
+
+Code: `test/contract/harness-plugin.test.ts:211-229` · key lines: 212, 215, 220, 224, 228
+
+```ts
+  it('has 20 copied skills and a one-line description in each skill', () => {
+    expect(skills.length - own.length).toBe(20)
+    expect(own.length).toBeGreaterThan(10)
+    const problems = skills.flatMap((name) => readDescription(frontMatter(name)).problem?.replace(/^/, `${name}: `) ?? [])
+    expect(problems).toEqual([])
+  })
+
+  it('has at most 6 000 characters of description in all skills together', () => {
+    const lengths = skills.map((name): [string, number] => [name, description(name).length])
+    expect(lengths.reduce((sum, [, length]) => sum + length, 0), overLimit(lengths)).toBeLessThanOrEqual(LIMIT)
+  })
+
+  it('has no angle bracket in the description of a skill of its own', () => {
+    expect(readable.filter((name) => /[<>]/.test(description(name)))).toEqual([])
+  })
+
+  it('begins the description of a skill of its own with the trigger: "Use …"', () => {
+    expect(readable.filter((name) => !/^Use /.test(description(name)))).toEqual([])
+  })
+```
+
+- Что делает: складывает длины всех 35 skill-ов; у своих не даёт `<` и `>` и требует начала `Use `. При превышении сообщение
+  печатает длины и говорит, что сократить.
+- Почему здесь: Ticket называет этот файл и обе проверки; начало `Use ` и сообщение добавлены по review.
+- Без него: следующий длинный description снова вывел бы список за предел, и заметил бы это только ручной `harness-check`.
+- Требование: [Что строить](../issues/178-короткие-description-skill-ов-триггер-первым.md#что-строить)
+- Риски и пробелы test-ов: сумма 5 978, запас 22 знака. `Use ` не доказывает, что дальше стоит настоящий триггер.
+
+## 5. Что сознательно не меняли
 
 Тело всех `SKILL.md`, `argument-hint` у `owner-check` (в нём остались `<…>`) и 20 скопированных skill-ов: сокращать ли их, решает
 владелец.
 
-## 5. Как проверено
+## 6. Как проверено
 
-`node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` — до правки exit 1 (2 failed), после exit 0; 14 файлов test-ов
-и 15 shell test-ов, которые читают `SKILL.md`, — exit 0; `harness-check` по 35 skill-ам — без `CC-LIST-BUDGET` и `CX-LIST-BUDGET`, на
-`origin/main` обе причины у всех 35; `pnpm eval:harness -- --changed origin/main --dry-run`, `pnpm typecheck`, `pnpm lint` — exit 0;
-8 мутантов красные.
+`node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` — до правки exit 1 (2 failed), теперь exit 0, 41 passed;
+остальные test-ы и 15 shell test-ов, которые читают `SKILL.md`, — exit 0; `harness-check` по 35 skill-ам — без `CC-LIST-BUDGET` и
+`CX-LIST-BUDGET`, на `origin/main` обе причины у всех 35; `pnpm eval:harness -- --changed origin/main --dry-run`, `pnpm typecheck`,
+`pnpm lint` — exit 0; 8 мутантов первого раунда и 17 второго красные. Матрица срабатывания, прогнанная Orchestrator-ом по текстам до
+раунда 2: 61 из 66.
 
 ## Проверить себя
 
 1. Почему предел — сумма 6 000 по всем skill-ам, а не длина одного description?
    - Ответ: предел у хостов общий на весь список, 8 000 знаков; запас нужен skill-ам других plugin-ов той же сессии.
-   - Строки: `test/contract/harness-plugin.test.ts:153-155`
-2. Что случится, если скопированный skill пропадёт из `THIRD_PARTY.md`?
+   - Строки: `test/contract/harness-plugin.test.ts:218-221`
+2. Что случится, если у `ship-ticket` снять одинарные кавычки?
+   - Ответ: YAML обрежет значение на « #»; test увидит « #» в значении без кавычек и назовёт `ship-ticket`.
+   - Строки: `test/contract/harness-plugin.test.ts:159-159`, `test/contract/harness-plugin.test.ts:214-215`
+3. Что случится, если скопированный skill пропадёт из `THIRD_PARTY.md`?
    - Ответ: test посчитает его своим и упадёт на числе 20, а не пропустит молча.
-   - Строки: `test/contract/harness-plugin.test.ts:137-139`, `test/contract/harness-plugin.test.ts:147-149`
+   - Строки: `test/contract/harness-plugin.test.ts:138-140`, `test/contract/harness-plugin.test.ts:212-212`

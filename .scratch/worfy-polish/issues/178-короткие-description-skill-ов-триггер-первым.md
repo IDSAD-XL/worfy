@@ -100,37 +100,42 @@ PR #2350, «Итог», «Вопросы владельцу», вопрос 3: �
 
 - [ ] Сумма description 35 skill-ов ≤ 6 000 знаков; до и после, по skill-ам, и команда счёта — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 0 · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 0 · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
 - [ ] Description каждого своего skill-а начинается с триггера и без `<…>`; фразы case-ов `epic-wave-old-form` и
       `product-ideas` и четыре формы `epic-wave` на месте.
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0, `node scripts/vitest-electron.mjs test/contract/harness-evals.test.ts` exit 0 · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-evals.test.ts` exit 0, `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
 - [ ] Contract test суммы и угловых скобок есть, красный до правки, зелёный после.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 1 before the edit, exit 0 after · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 0 · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
 - [ ] `harness-check` по 35 skill-ам — без `CC-LIST-BUDGET` и `CX-LIST-BUDGET`; exit code и вывод — в «Итог».
   - evidence: test-run pass · `skillevaluator harness-check <skill> -v --json <file>` on 35 skills, exit 0, no LIST-BUDGET of Claude Code and Codex · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
+  - evidence: test-run pass · `skillevaluator harness-check <skill> -v --json <file>` on 35 skills, exit 0, no LIST-BUDGET of Claude Code and Codex · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
 - [ ] `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, план в описании PR; описание PR называет
       worfy-harness-eval 05 полным run-ом; платного run-а без «да» владельца нет.
   - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
+  - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
 - [ ] Вопрос о 20 скопированных skill-ах — в «Итог».
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
 
 Сделано 2026-12-03, агент. В 15 своих skill-ах изменена только строка `description:`; 20 скопированных не тронуты. Сумма по 35
-skill-ам — 5 993 знака, было 9 684. Запас до предела test-а — 7 знаков: новый или более длинный description потребует сократить
+skill-ам — 5 978 знаков, было 9 684. Запас до предела test-а — 22 знака: новый или более длинный description потребует сократить
 другой.
 
 | Skill | Было | Стало | Skill | Было | Стало |
 |---|---|---|---|---|---|
-| `connect-project` | 438 | 194 | `overnight-fix-loop` | 463 | 145 |
-| `continuous-audit` | 279 | 162 | `owner-check` | 429 | 205 |
-| `epic-wave` | 475 | 208 | `pr-fix` | 446 | 208 |
-| `gate-queue` | 548 | 229 | `pr-reply` | 268 | 165 |
-| `human-review-setup` | 628 | 189 | `product-ideas` | 333 | 186 |
-| `max-review` | 460 | 222 | `qmd` | 514 | 198 |
-| `orchestrator-rules` | 421 | 255 | `ship-ticket` | 608 | 212 |
-| | | | `tickets-to-tasks` | 358 | 199 |
+| `connect-project` | 438 | 184 | `overnight-fix-loop` | 463 | 145 |
+| `continuous-audit` | 279 | 141 | `owner-check` | 429 | 205 |
+| `epic-wave` | 475 | 201 | `pr-fix` | 446 | 208 |
+| `gate-queue` | 548 | 234 | `pr-reply` | 268 | 165 |
+| `human-review-setup` | 628 | 165 | `product-ideas` | 333 | 186 |
+| `max-review` | 460 | 222 | `qmd` | 514 | 207 |
+| `orchestrator-rules` | 421 | 265 | `ship-ticket` | 608 | 219 |
+| | | | `tickets-to-tasks` | 358 | 215 |
 
-Свои вместе — 6 668 → 2 977. Скопированные — 3 016, без изменений: `code-review` 419, `codebase-design` 265, `to-tickets` 247,
+Свои вместе — 6 668 → 2 962. Скопированные — 3 016, без изменений: `code-review` 419, `codebase-design` 265, `to-tickets` 247,
 `research` 238, `wayfinder` 197, `prototype` 179, `diagnosing-bugs` 156, `grilling` 152, `domain-modeling` 151, `tdd` 149,
 `to-spec` 149, `improve-codebase-architecture` 125, `grill-with-docs` 106, `writing-for-agents` 103, `to-questionnaire` 88,
 `handoff` 86, `teach` 61, `grill-me` 51, `wait-what` 50, `retro` 44.
@@ -149,8 +154,9 @@ node -e 'const fs=require("fs");let s=0;for(const d of fs.readdirSync("harness/s
   <owner>/<repo>#<N> [<sha>]`), `pr-reply` (`<owner>/<repo>#<N>`). Сами команды остались, аргументы описаны в теле `SKILL.md`;
 - `human-review-setup`: месячное напоминание worfy (оно шлёт тот же `--refresh`); `gate-queue`: «worfy Autopilot шлёт, когда нет Wave»
   (он шлёт саму команду); `max-review` и `gate-queue`: номер раздела `epic-wave`;
-- `orchestrator-rules`: линтер и «перед чтением вывода агента» в Long output; `qmd`: «Phase 0, перед планом Ticket-а»;
-  `ship-ticket`: `tickets.path` с примером пути; `tickets-to-tasks`: `/worfy:wayfinder` как второй источник Ticket-ов.
+- `orchestrator-rules`: «when the orchestrator rules name one of these sections» и имена разделов Quota, Long output, Ticket status
+  (правила называют skill по имени, а моменты стоят словами человека); `qmd`: «Phase 0, перед планом Ticket-а»; `ship-ticket`:
+  `tickets.path` с примером пути.
 
 **Находка по дороге.** В прежнем description `ship-ticket` «` #`» в «review #237 — low» по YAML начинает комментарий: список skill-ов
 Claude Code обрывался на «wrote ("review». Фраза сохранена, значение взято в одинарные кавычки.
@@ -158,7 +164,7 @@ Claude Code обрывался на «wrote ("review». Фраза сохран�
 **`harness-check`.** SkillEvaluator 1.2.0 (как в worfy-harness-eval 06), venv Python 3.12 в `node_modules/.w178/venv`, без extra `llm`
 (`anthropic`, `openai`, `litellm` не установлены), окружение запуска — один `PATH`. Модель не вызывалась. По 35 skill-ам
 `harness-check <skill> -v --json …`, без `--context-tokens`: exit 0 у всех, `CC-LIST-BUDGET` и `CX-LIST-BUDGET` — ни у одного
-(«35 skills … 5,991 desc chars»). Claude Code — `loads` у всех 35, Codex — у 34, `epic-wave` — degraded из-за `CX-SHELL-READ`. Те же 35 на копии
+(«35 skills … 5,976 desc chars»). Claude Code — `loads` у всех 35, Codex — у 34, `epic-wave` — degraded из-за `CX-SHELL-READ`. Те же 35 на копии
 `origin/main`: exit 0 у всех, обе причины у всех 35. Осталось не про этот Ticket: `CX-SHELL-READ` у `epic-wave`, `CX-CLAUDE-ONLY` у
 `handoff`, `owner-check`, `teach`; `CP-LIST-BUDGET` у Copilot (число skill-ов больше 32). `HOME` отдельным не делался: guard worktree
 отказал команде, которая его задаёт; `harness-check` пишет только файл `--json`. Папка `node_modules/.w178` остаётся в дереве.
@@ -174,11 +180,29 @@ Claude Code этих 13 description нет. Там же: предел списк
 `THIRD_PARTY.md` и новые sha256 в `harness-third-party-skills.test.ts`. Без ответа копия не меняется.
 
 **Выборы там, где Ticket молчит.** Окончания пунктов «в любом языке» вместо «or the same words in the user's language». Кавычки
-внутри description остались двойными: ими записаны фразы человека. Test считает свёрнутое на несколько строк значение целиком.
+внутри description остались двойными: ими записаны фразы человека. Test принимает description только на одной строке (раунд 2).
 
 **Где Ticket устарел.** worfy-harness-eval 05 (первый полный run 28 case-ов) и 14 (матрица срабатывания) закрыты до этой правки:
-обе мерили прежние description. Dry run выбирает 62 case-а, а не 16: матрица добавила `trigger-*`. Платного run-а не было,
-срабатывание по новым description не измерено.
+обе мерили прежние description. Dry run выбирает 62 case-а, а не 16: матрица добавила `trigger-*`. Полного платного run-а этой правки
+не было; матрицу по ней прогнал Orchestrator — ниже.
+
+**Матрица срабатывания (run Orchestrator-а, head `9e9a7f936`, тексты до раунда 2).** 66 case-ов, 198 run-ов, 14.66 USD по ценам API:
+61 прошёл. Ниже 0.8: `trigger-diagnosing-bugs-1` 0.50 и `-2` 0.50 (оба 0 из 3), `trigger-domain-modeling-1` 0.67,
+`trigger-orchestrator-rules-1` 0.67, `trigger-writing-for-agents-1` 0.50. Из этих skill-ов description менялся только у
+`orchestrator-rules`; остальные три — скопированные, их текст прежний. Baseline на main и повтор после раунда 2:
+заполняет Orchestrator.
+
+**Доработка после review, раунд 2.**
+- Test: description — одна строка с закрытой кавычкой, у своих и скопированных. `>`/`|`, строка-продолжение, пустая строка после
+  значения, « #» и «: » без кавычек красные, каждая со своим сообщением. Разбор — helper `readDescription`, 21 строка-литерал.
+- Превышение суммы печатает длины по skill-ам от самой длинной и что делать. Description своего skill-а начинается с `Use `.
+- `orchestrator-rules` называет моменты словами человека («mark a ticket claimed, blocked or done», tests, lint, build, вывод агента,
+  конец сессии): промах был на «Mark ticket 03 of epic demo as blocked by ticket 01.». `ship-ticket` — «start or resume work on it» и
+  «Carries the work», чтобы не забирать отметку статуса; «a project ticket».
+- `tickets-to-tasks`: вернулся `/worfy:wayfinder`; `qmd`: «ADRs», «as the first search on Haiku»; `gate-queue`: условие роли отдельной
+  фразой. Место — за счёт хвостов `connect-project`, `continuous-audit`, `epic-wave`, `human-review-setup`; фразы в кавычках целы.
+- Новые тексты матрица ещё не мерила. «Use in a main session» в `orchestrator-rules` — выбор: правила этого skill-а для главной
+  сессии, а «before tests» без этого звал бы его в каждом Subagent-е.
 
 **Проверки.**
 - Красный test сначала: `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` — exit 1, 2 failed (9684 > 6000; семь
@@ -193,3 +217,7 @@ Claude Code этих 13 description нет. Там же: предел списк
 - 8 мутантов, все красные: длинный description; `<N>` в своём; свёрнутое значение с `<x>` на второй строке; выросший скопированный;
   `THIRD_PARTY.md` без `research`; пустой description; `epic-wave` без «волна N эпика X»; `ship-ticket` без review чужого PR. Первые
   варианты двух (скопированный +6 знаков — в пределе; `retro`, которое раздел называет дважды) были слабы и заменены.
+- Раунд 2: `harness-plugin.test.ts` — exit 0, 41 passed; 10 файлов test-ов, которые читают `SKILL.md`, — exit 0, 1 108 passed,
+  4 skipped; те же 15 shell test-ов, `harness-check` (0 из 35 с LIST-BUDGET), dry run, `pnpm typecheck`, `pnpm lint` — exit 0.
+  17 мутантов красные: 7 — изменённый текст `SKILL.md` в памяти test-а (без кавычек у `ship-ticket`; пустая строка и `<owner>`; `>-`;
+  «Use on: »; +100 знаков; не с `Use`; скопированный на двух строках), 10 — правила helper-а.
