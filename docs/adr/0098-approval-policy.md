@@ -125,3 +125,13 @@ Attended Session-ы не меняются. Новое правило allow — �
   правила, зависящие от корней Run-а (`chmod-outside`, `send-outside`, другие Session-ы и worktree-ы), и force push с
   lease (guard пропускает lease в ветку PR). Память Claude Code (`~/.claude/projects/*/memory/`), его планы, папки
   Card-ов и `TMPDIR` Session-а guard оставляет открытыми. guard лексический: скрипт, который пишет файл сам, проходит.
+- 2026-12-02 — **пункт 3: корни scheduled run-а** (`worfy-schedules`, Ticket 01; [ADR-0118](0118-schedules.md);
+  принято владельцем 2026-12-03, код — Ticket 13). У scheduled run-а корни — его worktree, его папка для временных
+  файлов `<WORFY_DATA_DIR>/schedule-tmp/<run>` (Session получает её как `TMPDIR`) и scratchpad Session-а. Рабочая копия
+  Project-а и её `.scratch` — не корни: запись туда — не allow. «Папка Run-а» пункта 5 для него — эта папка; остальная
+  папка данных worfy — hard deny, как раньше. Правило git пункта 4 действует в его worktree на
+  Claude Code; на Codex git не одобряется никогда (Amendment 2026-11-06). Push по-прежнему никогда не allow, самое
+  большее park, и hard deny пункта 5 о push остаётся (Q1 spec-а). Режим — Auto-approval Project-а: park политики бывает
+  только при On, в Off и Shadow запрос получает отказ, как у Run-а. Раздел «Чего политика не закрывает» в силе: в
+  `bypassPermissions` и в Full access Codex-а push, о котором Vendor не спросил, политика не видит; чем держать его в
+  scheduled run-е — ADR-0118, «Как держится Q1 spec-а». Корни Run-а Autopilot не меняются.

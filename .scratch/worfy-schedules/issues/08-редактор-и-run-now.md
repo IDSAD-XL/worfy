@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 02, 05, 07
+Blocked by: 02, 05, 07, 15
 Source: [spec.md](../spec.md), «Ticket-ы», 08; «Решения по реализации» («Вид Schedules» — редактор, «Согласие»);
 «Решения по test-ам» (`schedule-editor.test.tsx`, `schedules.spec.ts`); решения владельца Q3, Q7, Q13, Q18 grilling-а и Q4
 spec-а; разбор critic-а, возражение 2; «Волны», Wave 6
