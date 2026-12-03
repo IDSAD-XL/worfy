@@ -48,6 +48,7 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   в основной контекст Session. Test на это, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx test/contract/agent-side-question.test.ts test/contract/side-question-sdk.test.ts test/unit/side-question.test.ts test/unit/session-view.test.tsx test/unit/link-access.test.ts` exit 0 (red before the code: exit 1) · mac - · 3a9e3221006aab7abf1005d95f2460a0a49410d3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx test/unit/session-node-drop.test.tsx test/contract/agent-side-question.test.ts test/contract/side-question-sdk.test.ts` exit 0 (red before the rework: exit 1, 12 failed) · mac - · f7e7cbb612a9949ac7d7375e6530cbc11b0a03d6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx` exit 0 (red before round 3: exit 1, 4 failed) · mac - · ef4372fd76bd961f807bf2bd503ca7b553ef50c9
 - [ ] (вручную) Сделай: в Stable worfy в Session с разговором набери в поле ввода `/btw` и короткий вопрос → Должно
   быть: ответ виден в Session, а следующее обычное сообщение агент продолжает так, будто вопроса в сторону не было.
   - needs: mac stable
@@ -110,6 +111,15 @@ request для него есть.** Всё прочитано в установ�
   b2 — сам мутант был неверен, `compose` отказывает тексту с «/»; для 2f и 2g test-ы усилены). Прежние 14 — снова красные.
 - 237 файлов unit и contract — exit 0, 5239 passed, 13 skipped (первый запуск — exit 1: мой новый test оставлял отложенную запись
   комментария следующему, исправлено в test-е); `pnpm typecheck`, `pnpm lint` — exit 0.
+
+**Review раунд 2 (correctness REJECTED на 563023939) — раунд 3, узкий:**
+- Отказ, пришедший когда в поле уже следующее сообщение: оно не тронуто, вопрос остаётся над полем с причиной. В пустое поле текст
+  возвращается, вопроса над полем нет. Правило обычных сообщений не менялось.
+- Вызов через Link не ответил вовремя: вопрос остаётся с причиной, поздний ответ её заменяет. «is unreachable» — обычный отказ.
+- `renamed` переносит вопросы только с временного id `pending-…`. С другого id это другой разговор (например, после `/clear`),
+  поэтому не переносится и id Session: иначе вопрос был бы виден в новом разговоре.
+- 4 test-а красные на 563023939; test пустого поля был зелёным и проверен мутантом r3b. 8 новых мутантов красные, прежние 27 — снова
+  красные. 245 файлов unit и contract — exit 0, 5484 passed, 22 skipped; `pnpm typecheck`, `pnpm lint` — exit 0.
 
 Не проверено: настоящий Claude Code (ручной пункт); вид в обеих темах; Windows; e2e не писался; `ci-ok` ждёт Orchestrator.
 Gate fast не запускался (слово брифа).

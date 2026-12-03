@@ -80,10 +80,10 @@ Code: `src/main/ipc/agent.ts:327-334` · key lines: 332
 
 ## 5. Поле ввода показывает вопрос отдельно от разговора
 
-Code: `src/renderer/session/side-questions.ts:86-102` · key lines: 100
+Code: `src/renderer/session/side-questions.ts:93-114` · key lines: 108
 
 ```ts
-export async function askAside(key: string, of: SideQuestionOf, question: string, files: number): Promise<string | null> {
+export async function askAside(key: string, of: SideQuestionOf, question: string, files: number, fieldEmpty: () => boolean): Promise<string | null> {
   if (question === '') return SIDE_QUESTION_EMPTY
   if (files > 0) return SIDE_QUESTION_ATTACHMENTS
   const id = crypto.randomUUID()
@@ -97,13 +97,19 @@ export async function askAside(key: string, of: SideQuestionOf, question: string
   // Shown before main answers: its answer to the question may come first.
   const result = await invoke('agent.sideQuestion', { sessionId: of.sessionId, id, question })
   const refused = result.ok ? result.value.refused : readableReason(failureReason('agent.sideQuestion', result.error))
-  if (refused !== null) dismissSideQuestion(key, id)
+  if (refused === null) return null
+  if (!fieldEmpty() || (!result.ok && LINK_NO_ANSWER.test(result.error))) {
+    settle(id, { answer: null, error: refused })
+    return null
+  }
+  dismissSideQuestion(key, id)
   return refused
 }
 ```
 
 - Что делает: отказывает пустому вопросу и вопросу с файлами, иначе ставит «Answering…» и ждёт main; на отказ убирает вопрос и
-  возвращает причину, и поле получает текст назад. Вопрос помнит свой разговор: другой разговор на том же Node его не показывает.
+  возвращает причину, и поле получает текст назад. Если в поле уже следующее сообщение или вызов через Link не ответил вовремя,
+  вопрос остаётся над полем с причиной. Вопрос помнит свой разговор: другой разговор на том же Node его не показывает.
 - Почему здесь: вопросы живут в памяти окна, вне журнала событий Session, поэтому в transcript не попадают.
 - Без него: ответ негде показать, а на отказ main человек терял бы набранный вопрос.
 - Требование: [Готово, когда](../issues/181-btw-в-session-worfy.md#готово-когда)
@@ -136,6 +142,7 @@ Code: `test/contract/side-question-sdk.test.ts:72-77` · key lines: 75
 
 - 158 файлов unit и contract тронутых модулей — exit 0, 3434 passed, 11 skipped; `pnpm typecheck` и `pnpm lint` — exit 0.
 - Доработка после review (раунд 1): 237 файлов — exit 0, 5239 passed, 13 skipped; 12 test-ов красные до неё; 27 мутантов красные.
+- Раунд 3: 245 файлов — exit 0, 5484 passed, 22 skipped; 4 test-а красные до правки; 8 новых мутантов красные.
 - Три новых файла test-ов до кода — exit 1, test поля после кода; 14 мутантов красные. Настоящий Claude Code не запускался.
 
 ## Проверить себя
