@@ -204,6 +204,13 @@ Markdown source; a prompt, as it was typed, without the lines worfy adds for its
 own has no Copy. The icon is a check for 1.5 seconds and a screen reader hears "Copied". An answer still streaming is
 copied as it stands. Where Fork from here is not offered (below), Copy stands alone; a queued message has no icons.
 
+**Copy on a code block.** A code block has a Copy icon of its own ("Copy code") in its top right corner: in the chats of a
+Session, the Orchestrator, a Product Session and the Assistant, in an answer to `/btw` or about lines of a Code story, in
+the preview of a question card, and wherever else worfy draws Markdown (an ADR, a Ticket, a comment of a pull request). It
+shows as the icons under a message do, with the same check and "Copied", and moves nothing; a long line scrolls under it.
+It copies the text as written — blank lines, indentation, Windows line breaks — without the last line break. An empty
+block, a `suggestion` block of a pull request's comment and the code of a Code story have none.
+
 **Fork from here.** The icon is under a message of the person or of the agent in the transcript of a Claude Code Session
 of worfy. It makes a new Session Node, in the same folder, whose Session remembers the conversation up to that message,
 the message included, and shows it. The source Session keeps its Node, transcript, draft and queue, and may be running,
@@ -521,6 +528,7 @@ for a process also asks the system.
 | Rules of Resume and closing | `src/main/agent/resume.ts` |
 | Fork from here: the copy of the transcript in a worker thread, the new Node, the item | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
 | Icons under a message: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
+| Copy on a code block; the icons, the check and "Copied" | `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/markdown/copy-action.ts`, `src/renderer/markdown/markdown.css` (`.w-md__code`, `.w-icon-action`) |
 | Live Session Nodes, Orchestrator | `src/main/agent/node-sessions.ts`, `src/main/agent/orchestrator.ts` |
 | Continuation after a restart: the record, the rules, the message, the chip | `src/main/agent/live-sessions.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Mind map tools and the save signal of a Product Session | `src/shared/product/tools.ts`, `src/main/mcp/mind-map-server.ts`, `src/main/product/save-signal.ts` |

@@ -540,6 +540,8 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
     }
     const onLeave = () => setHover(null)
     const onClick = (event: MouseEvent) => {
+      // A button over the text — Copy of a code block — is pressed for its own sake.
+      if (event.target instanceof Element && event.target.closest('button') !== null) return
       const chosen = globalThis.getSelection?.()
       if (chosen !== null && chosen !== undefined && !chosen.isCollapsed) return
       const hit = hitAt(event.clientX, event.clientY)

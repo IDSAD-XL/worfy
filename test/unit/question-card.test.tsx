@@ -222,6 +222,29 @@ describe('the question card', () => {
     expect(within(card).getByTestId('question-preview').querySelector('h2')?.textContent).toBe('17')
   })
 
+  it('keeps the preview while the focus is on Copy of a code block in it, and Enter there submits nothing', async () => {
+    const written: string[] = []
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text: string) => (written.push(text), Promise.resolve()) } })
+    try {
+      const code = { ...LAYOUT, options: [{ ...LAYOUT.options[0]!, preview: 'Run:\n\n```sh\npnpm test\n```' }, LAYOUT.options[1]!] }
+      const card = await renderCard([request([code])])
+      const preview = within(card).getByTestId('question-preview')
+      const copy = within(preview).getByRole('button', { name: 'Copy code' })
+      // The focus of a press, and of Tab: from the option shown to the button in its preview.
+      act(() => copy.focus())
+      expect(document.activeElement).toBe(copy)
+      await click(copy)
+      expect(written).toEqual(['pnpm test'])
+      await key(copy, 'Enter')
+      expect(answered()).toEqual([])
+      // Out of the preview: it shows what is picked, here nothing.
+      act(() => copy.blur())
+      expect(preview.dataset.empty).toBe('true')
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
   it('never takes the focus from the field the user types in', async () => {
     const field = document.createElement('textarea')
     document.body.append(field)

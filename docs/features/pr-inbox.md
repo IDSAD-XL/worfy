@@ -148,7 +148,7 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
 - **Conversation**: the last comments of the PR's conversation tab, when it has any.
 
 A comment reads as it does on GitHub: its body is GitHub-flavoured markdown — bold, italic, strikethrough, inline code,
-lists (nested and numbered), quotes, code blocks (without syntax colours), tables, task lists (read-only), headings
+lists (nested and numbered), quotes, code blocks (with Copy, no syntax colours), tables, task lists (read-only), headings
 sized for a comment, and horizontal rules; a single newline is a line break, as in a GitHub comment. A ```` ```suggestion ````
 block shows under the label "Suggested change", its lines as added lines; an empty one says "Delete the lines". `@login`
 and `@org/team` are links to the person or the team on GitHub, `#123` a link to that issue or PR of the PR's repository

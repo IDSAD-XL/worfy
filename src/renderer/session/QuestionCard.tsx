@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { pickAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
 import { invoke } from '../ipc'
@@ -144,6 +144,7 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
   const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const firstOption = useRef<HTMLButtonElement>(null)
+  const previewBox = useRef<HTMLDivElement>(null)
   const open = resolution === null && sessionId !== null
   const question = questions[step] ?? questions[0]!
   const pick = picks[step] ?? EMPTY
@@ -217,7 +218,10 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
     onMouseEnter: () => setPointed(label),
     onMouseLeave: () => setPointed(null),
     onFocus: () => setPointed(label),
-    onBlur: () => setPointed(null),
+    onBlur: (event: FocusEvent) => {
+      // The focus that goes into the preview — Copy of a code block there — does not take the preview away.
+      if (previewBox.current?.contains(event.relatedTarget) !== true) setPointed(null)
+    },
   })
   return (
     <div className="w-tr__row" data-testid="question-card" data-request-id={request.requestId} data-resolution="open">
@@ -314,7 +318,7 @@ export function QuestionCard({ request, sessionId, projectId }: QuestionCardProp
               </label>
             </div>
             {previews ? (
-              <div className="w-question__preview w-mono" data-testid="question-preview" data-empty={preview === null}>
+              <div className="w-question__preview w-mono" data-testid="question-preview" data-empty={preview === null} ref={previewBox} onBlur={(event) => (event.currentTarget.contains(event.relatedTarget) ? undefined : setPointed(null))}>
                 {preview !== null ? <Markdown text={preview} projectId={projectId} /> : <span className="w-question__preview-hint">Point at an option to see its preview</span>}
               </div>
             ) : null}
