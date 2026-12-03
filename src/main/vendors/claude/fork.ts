@@ -1,89 +1,68 @@
-// «Fork from here» of the Claude driver (worfy-polish ticket 180): a copy of a Claude Code transcript up to one of its
-// messages, made by the Agent SDK's forkSession, which runs in this process and starts no Claude Code. The SDK gives
-// every record a new uuid, ends the copy at the message, takes care of compactions and leaves a Subagent's records out.
+// Main's side of «Fork from here» (worfy-polish ticket 180): each fork runs in a worker thread of its own, started from
+// the file electron-vite builds of fork-worker.ts (`?modulePath`: a bundle of its own next to the main process's,
+// packaged with it); main gets the new Session's id or the words of a refusal, and parses nothing of a transcript
+// (ADR-0116, point 7). Imported at the first fork (history.ts), so a test that loads the driver needs no such file.
 //
-// The SDK reads and writes through a store of worfy's own instead of by itself: it would look in CLAUDE_CONFIG_DIR of
-// this process rather than in worfy's Claude home (src/main/storage/paths.ts). The store reads the source in parts
-// and writes one file, the new Session's, next to it: a name that is not taken, readable by the user alone. Nothing
-// writes the source (two processes must not write one transcript), so it may be a Session that runs now.
-import { open, rm } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+// A worker that cannot start, dies or does not answer in time is a refusal, never a copy made in main; the file it was
+// writing is removed. A copy that was not told of yet — the thread stopped right between making the file and saying
+// so — or one of an app that was killed meanwhile stays.
+import { rm } from 'node:fs/promises'
+import { Worker } from 'node:worker_threads'
 import { FORK_REFUSALS } from '../../../shared/ipc/sessions'
-import { forkableEvents, parseTranscriptRecord } from '../../../shared/transcript/parse'
-import { readNewLines, type TailChunk } from '../../claude-home/tail'
+import { forkFile } from './fork-copy'
+import workerPath from './fork-worker?modulePath'
+import type { ForkReply, ForkStart } from './fork-worker'
 
-/** A record of a transcript as the SDK hands it over: worfy reads nothing of it but the message to fork from. */
-type Entry = { type: string; uuid?: string }
+/** How long a fork may take before its worker is stopped: a bound of the app, not of a test. */
+const FORK_DEADLINE_MS = 60_000
 
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
-/** How much of the new transcript one write takes, in characters: main stays free between two. */
-const WRITE_CHARS = 256 * 1024
-
-/** The records of the transcript at `path`: neither the line Claude Code is writing now (tail.ts) nor one that is no record. */
-async function readEntries(path: string): Promise<Entry[]> {
-  const entries: Entry[] = []
-  let chunk: TailChunk | undefined
-  do {
-    chunk = await readNewLines(path, chunk?.cursor)
-    // The file was replaced while it was read: its lines start over.
-    if (chunk.reset) entries.length = 0
-    for (const line of chunk.lines) {
-      const record = recordOf(line)
-      if (record !== null) entries.push(record)
-    }
-  } while (chunk.more)
-  return entries
-}
-
-function recordOf(line: string): Entry | null {
-  try {
-    const record: unknown = JSON.parse(line)
-    return typeof record === 'object' && record !== null && 'type' in record && typeof record.type === 'string' ? (record as Entry) : null
-  } catch {
-    return null
-  }
-}
-
-/** Writes a new transcript; one that cannot be written to its end is removed again. */
-async function writeEntries(path: string, entries: readonly Entry[]): Promise<void> {
-  const file = await open(path, 'wx', 0o600)
-  try {
-    let text = ''
-    for (const entry of entries) {
-      text += `${JSON.stringify(entry)}\n`
-      if (text.length < WRITE_CHARS) continue
-      await file.appendFile(text)
-      text = ''
-    }
-    await file.appendFile(text)
-    await file.close()
-  } catch (error) {
-    await file.close().catch(() => undefined)
-    await rm(path, { force: true })
-    throw error
-  }
-}
+const startWorker = (start: ForkStart): Worker => new Worker(workerPath, { workerData: start, name: 'worfy fork' })
 
 /**
- * Copies the transcript at `path`, of the Session `sessionId`, up to the message of record `messageUuid`, that message
- * included; answers the id of the new Session. Refused when the record is no message the reader offers the fork on.
+ * Copies the transcript at `path`, of the Session `sessionId`, up to the message of record `messageUuid` (fork-copy.ts);
+ * answers the id of the new Session.
  */
-export async function forkTranscript(path: string, sessionId: string, messageUuid: string): Promise<string> {
-  const entries = await readEntries(path)
-  // The rule of the transcript the person sees: the windows offer «Fork from here» on these messages alone.
-  const record = entries.find((entry) => entry.uuid === messageUuid)
-  const offered = forkableEvents(parseTranscriptRecord(record)).some((event) => 'recordUuid' in event && event.recordUuid === messageUuid)
-  if (!offered) throw new Error(FORK_REFUSALS.message)
-  const { forkSession } = await import('@anthropic-ai/claude-agent-sdk')
-  const fork = await forkSession(sessionId, {
-    upToMessageId: messageUuid,
-    sessionStore: {
-      load: (key) => Promise.resolve(key.sessionId === sessionId ? entries : null),
-      append: async (key, copied) => {
-        if (!UUID.test(key.sessionId) || key.sessionId === sessionId) throw new Error(`the Agent SDK would write the fork as ${key.sessionId}`)
-        await writeEntries(join(dirname(path), `${key.sessionId}.jsonl`), copied)
-      },
-    },
+export function forkTranscript(
+  path: string,
+  sessionId: string,
+  messageUuid: string,
+  { start = startWorker, deadlineMs = FORK_DEADLINE_MS }: { start?: (start: ForkStart) => Worker; deadlineMs?: number } = {},
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let worker: Worker
+    try {
+      worker = start({ path, sessionId, messageUuid })
+    } catch (cause) {
+      return reject(new Error(FORK_REFUSALS.stopped, { cause }))
+    }
+    /** The file the worker writes now. */
+    let half: string | null = null
+    let over = false
+    const end = (): boolean => {
+      clearTimeout(timer)
+      if (over) return false
+      return (over = true)
+    }
+    /** The worker is gone or stopped without an answer. */
+    const stopped = async (cause: unknown): Promise<void> => {
+      if (!end()) return
+      console.warn('worfy: the worker of a fork stopped:', cause)
+      // The thread is over before its file goes: it writes no more of it.
+      await worker.terminate().catch(() => undefined)
+      if (half !== null) await rm(half, { force: true }).catch(() => undefined)
+      reject(new Error(FORK_REFUSALS.stopped, { cause }))
+    }
+    const timer = setTimeout(() => void stopped(new Error(`no answer within ${deadlineMs} ms`)), deadlineMs)
+    timer.unref()
+    // The worker never keeps the app running: it quits when the app does.
+    worker.unref()
+    worker.on('message', (reply: ForkReply) => {
+      if ('writing' in reply) half = forkFile(path, sessionId, reply.writing)
+      else if (!end()) return
+      else if ('forked' in reply) resolve(reply.forked)
+      else reject(new Error(reply.refused))
+    })
+    worker.on('error', (error) => void stopped(error))
+    worker.on('exit', (code) => void stopped(new Error(`exit code ${code}`)))
   })
-  return fork.sessionId
 }

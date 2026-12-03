@@ -95,6 +95,7 @@ export interface NodeSessionsDeps {
   settings: {
     read(projectId: string, nodeId: string): SessionSettings | undefined
     write(projectId: string, nodeId: string, settings: SessionSettings): void
+    remove(projectId: string, nodeId: string): void
   }
   /**
    * What the Claude home knows of the Project's Sessions: live processes and each transcript's cwd.
@@ -446,7 +447,15 @@ export class NodeSessions {
       // The picks are kept before there is a Node: one without its own would start in the default permission mode.
       const nodeId = randomUUID()
       this.deps.settings.write(projectId, nodeId, settings)
-      const copied = await copy(sessionId, root, messageId)
+      const copied = await copy(sessionId, root, messageId).catch((refusal: unknown) => {
+        // No Node comes of it: its picks go too.
+        try {
+          this.deps.settings.remove(projectId, nodeId)
+        } catch (error) {
+          console.warn(`worfy: the picks of a refused fork stay in session-settings.json (Node ${nodeId}):`, error)
+        }
+        throw refusal
+      })
       this.addNode(projectId, { origin: 'worfy', vendor, sessionId: copied }, nodeId)
       return this.launch(projectId, nodeId, verdict.cwd, copied, vendor, undefined, { settings, mcpOff })
     })

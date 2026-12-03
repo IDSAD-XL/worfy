@@ -1367,6 +1367,7 @@
   font: inherit;
   font-size: var(--text-11);
   opacity: 0;
+  pointer-events: none;
   user-select: none;
 }
 
@@ -1378,6 +1379,7 @@
 .w-tr__row--fork:hover > .w-tr__fork,
 .w-tr__row--fork:focus-within > .w-tr__fork {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .w-tr__fork:hover {

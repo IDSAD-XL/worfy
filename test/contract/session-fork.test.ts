@@ -1,14 +1,14 @@
 // «Fork from here» (worfy-polish ticket 180) in main: the Claude driver's fork of a transcript over the real Agent
-// SDK's forkSession (a function that runs in this process: no Claude Code is started), and NodeSessions.fork over the
-// real Layout store and Session registry on the fake agent. Every path is in a temporary folder with a Claude home of
-// its own.
+// SDK's forkSession (a function that runs in the fork's worker thread: no Claude Code is started), and NodeSessions.fork
+// over the real Layout store and Session registry on the fake agent. Every path is in a temporary folder with a Claude
+// home of its own. The worker itself: test/contract/session-fork-worker.test.ts.
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { NodeSessions, type NodeSessionsDeps } from '../../src/main/agent/node-sessions'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
@@ -16,6 +16,7 @@ import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { sessionsHandlers } from '../../src/main/ipc/sessions'
 import { LayoutStore } from '../../src/main/layout/store'
+import { copyTranscript } from '../../src/main/vendors/claude/fork-copy'
 import { claudeHistory } from '../../src/main/vendors/claude/history'
 import type { McpServerRow } from '../../src/shared/agent/mcp-status'
 import { DEFAULT_SETTINGS } from '../../src/shared/agent/settings'
@@ -24,6 +25,29 @@ import type { LayoutNode } from '../../src/shared/layout/types'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
+import { bundleForkWorker } from './fork-worker-bundle'
+
+/** What the copy in this thread meets: a write that fails after some, and another forkSession. Nothing of the worker's. */
+const faults = vi.hoisted(() => ({ worker: '', writes: Infinity, forkSession: null as null | ((...args: never[]) => unknown) }))
+vi.mock('../../src/main/vendors/claude/fork-worker?modulePath', () => ({
+  get default() {
+    return faults.worker
+  },
+}))
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>()
+  const open = async (...args: Parameters<typeof fs.open>) => {
+    const handle = await fs.open(...args)
+    const append = handle.appendFile.bind(handle)
+    handle.appendFile = (...data) => ((faults.writes -= 1) < 0 ? Promise.reject(new Error('no space left')) : append(...data))
+    return handle
+  }
+  return { ...fs, open, default: { ...fs, open } }
+})
+vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => {
+  const sdk = await original<typeof import('@anthropic-ai/claude-agent-sdk')>()
+  return { ...sdk, forkSession: (...args: Parameters<typeof sdk.forkSession>) => (faults.forkSession ?? sdk.forkSession)(...(args as unknown as never[])) }
+})
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined },
@@ -43,7 +67,17 @@ let home: string
 let repo: string
 let registries: SessionRegistry[] = []
 
+let built: string
+beforeAll(async () => {
+  built = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-session-fork-worker-')))
+  faults.worker = join(built, 'fork-worker.mjs')
+  await bundleForkWorker(faults.worker)
+}, ms(30_000))
+afterAll(() => removeTestTree(built))
+
 beforeEach(() => {
+  faults.writes = Infinity
+  faults.forkSession = null
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-session-fork-')))
   home = join(scratch, 'claude-home')
   repo = join(scratch, 'repo')
@@ -202,6 +236,65 @@ describe("the Claude driver's fork of a transcript, over the SDK's forkSession",
     await expect(fork(id(6))).rejects.toThrow(FORK_REFUSALS.transcript)
     expect(files()).toEqual([])
   })
+
+  it('a rewound conversation: the copy continues the branch of the message', async () => {
+    writeSource([user(1, 'first question'), assistant(2, 'm1', [text('first answer')]), user(3, 'left behind'), assistant(4, 'm2', [text('its answer')]), user(5, 'asked instead', { parentUuid: id(2) }), assistant(6, 'm3', [text('new answer')]), user(7, 'later')])
+    /** What was said from the last record of the copy back along its parents: what Claude Code resumes. */
+    const branch = (sessionId: string): string[] => {
+      const talked = linesOf(sessionId)
+        .map((line) => JSON.parse(line) as { uuid: string; parentUuid?: string | null; message?: unknown })
+        .filter((each) => each.message !== undefined)
+      const chain: string[] = []
+      for (let at = talked.at(-1); at !== undefined; ) {
+        chain.unshift(...mainThreadEvents(parseTranscriptLines([JSON.stringify(at)])).flatMap((event) => ('text' in event ? [event.text ?? ''] : [])))
+        const { parentUuid } = at as { parentUuid?: string | null }
+        at = talked.find((each) => each.uuid === parentUuid)
+      }
+      return chain
+    }
+    expect(branch(await fork(id(6)))).toEqual(['first question', 'first answer', 'asked instead', 'new answer'])
+    expect(branch(await fork(id(4)))).toEqual(['first question', 'first answer', 'left behind', 'its answer'])
+  })
+})
+
+describe('the copy itself, in this thread', () => {
+  const copy = (n: number): Promise<string> => copyTranscript(file(SOURCE), SOURCE, id(n), () => undefined)
+  /** Every file of the Claude home, with what it holds. */
+  const contents = (): Record<string, string> => Object.fromEntries(readdirSync(join(home, 'projects'), { recursive: true, withFileTypes: true }).filter((each) => each.isFile()).map((each) => [join(each.parentPath, each.name), readFileSync(join(each.parentPath, each.name), 'utf8')]))
+
+  it.each([[0], [1]])('a copy whose write fails after %i writes is removed again', async (writes) => {
+    writeSource(['a', 'b', 'c'].map((letter, at) => (at % 2 === 0 ? user(at + 1, letter.repeat(500_000)) : assistant(at + 1, 'm', [text(letter.repeat(500_000))]))))
+    const before = contents()
+    faults.writes = writes
+    await expect(copy(3)).rejects.toThrow('no space left')
+    expect(contents()).toEqual(before)
+  })
+
+  it.each([
+    ["the source's id", SOURCE, 'the Agent SDK would write the fork as'],
+    ['an id that leaves the folder', '../x', 'the Agent SDK would write the fork as'],
+    ['an id whose file is there', 'f0000000-0000-4000-8000-0000000000f9', 'EEXIST'],
+  ])('%s from the SDK is refused, and every file stays byte for byte', async (_name, sessionId, words) => {
+    writeSource(talk())
+    writeFileSync(file('f0000000-0000-4000-8000-0000000000f9'), 'another Session\n')
+    const before = contents()
+    faults.forkSession = async (_source: string, options: { sessionStore: { append(key: { sessionId: string }, entries: Json[]): Promise<void> } }) => {
+      await options.sessionStore.append({ sessionId }, [{ type: 'user', uuid: id(1) }])
+      return { sessionId }
+    }
+    await expect(copy(6)).rejects.toThrow(words)
+    expect(contents()).toEqual(before)
+  })
+
+  it('names the file it writes once it is made, never one that was there', async () => {
+    writeSource(talk())
+    const named: string[] = []
+    const forked = await copyTranscript(file(SOURCE), SOURCE, id(6), (sessionId) => {
+      expect(files()).toContain(`${sessionId}.jsonl`)
+      named.push(sessionId)
+    })
+    expect(named).toEqual([forked])
+  })
 })
 
 /** One run of the app on the fake agent. */
@@ -241,8 +334,18 @@ function saveNode(data: Json = { origin: 'worfy', vendor: 'claude', sessionId: S
   writeFileSync(join(scratch, 'data', PROJECT, 'layout.json'), JSON.stringify({ nodes: [{ id: NODE, kind: 'session', x: 700, y: 80, w: 340, h: 220, data, ...rest }] }))
 }
 
-/** The fork left nothing: no Node, no process, no file. */
-function nothingMade(h: ReturnType<typeof harness>): void {
+/** The picks worfy keeps, by Node. */
+const savedPicks = (): string[] => {
+  try {
+    return Object.keys((JSON.parse(readFileSync(join(scratch, 'data', PROJECT, 'session-settings.json'), 'utf8')) as { nodes: Json }).nodes)
+  } catch {
+    return []
+  }
+}
+
+/** The fork left nothing: no Node, no process, no file, and no picks but those of the Nodes `picked`. */
+function nothingMade(h: ReturnType<typeof harness>, picked: readonly string[] = []): void {
+  expect(savedPicks()).toEqual(picked)
   expect(h.nodes().map((each) => each.id)).toEqual([NODE])
   expect(h.requests).toEqual([])
   expect(files()).toEqual([`${SOURCE}.jsonl`])
@@ -268,6 +371,20 @@ describe('NodeSessions.fork', () => {
     expect(h.nodes().find((each) => each.id === NODE)).toEqual(source)
     expect(h.sessions.list(PROJECT).map((each) => each.nodeId)).toEqual([made.nodeId])
     expect(digest()).toBe(before)
+  })
+
+  it("the copy lies next to its source, in the worktree's folder of the Claude home", async () => {
+    const worktree = join(repo, '.claude', 'worktrees', '07')
+    const own = join(home, 'projects', projectDirName(worktree))
+    mkdirSync(own, { recursive: true })
+    mkdirSync(worktree, { recursive: true })
+    const source = talk().map((each) => `${JSON.stringify({ ...each, cwd: worktree })}\n`).join('')
+    writeFileSync(join(own, `${SOURCE}.jsonl`), source)
+    saveNode()
+    const made = await harness({ cwd: worktree }).sessions.fork(PROJECT, SOURCE, id(6))
+    expect(readdirSync(own).sort()).toEqual([`${SOURCE}.jsonl`, `${made.sdkSessionId}.jsonl`].sort())
+    expect(files()).toEqual([])
+    expect(readFileSync(join(own, `${SOURCE}.jsonl`), 'utf8')).toBe(source)
   })
 
   it('forks a Session worfy runs now, in a turn with a queue: its process, its turn and its queue go on', async () => {
@@ -313,13 +430,14 @@ describe('NodeSessions.fork', () => {
     expect(h.settings.read(PROJECT, made.nodeId)?.permissionMode).toBe('default')
   })
 
-  it('an unattended source (Autopilot) gives the picks of its Node, not the bypass it runs in', async () => {
+  it('an unattended source (Autopilot) gives the picks of its Node, not the bypass it runs in, and keeps its MCP servers off', async () => {
+    const row: McpServerRow = { name: 'notes', status: 'disabled', source: 'user', sourceWord: null, tools: null, error: null, actions: ['turn-on'] }
     writeSource(talk())
     saveNode()
-    const h = harness({ deps: { fork: { copier: () => claudeHistory.fork, live: () => ({ unattended: true, settings: DEFAULT_SETTINGS, mcpTurnedOff: () => [] }) } } })
+    const h = harness({ deps: { fork: { copier: () => claudeHistory.fork, live: () => ({ unattended: true, settings: DEFAULT_SETTINGS, mcpTurnedOff: () => [row] }) } } })
     h.settings.write(PROJECT, NODE, { ...DEFAULT_SETTINGS, permissionMode: 'default' })
     await h.sessions.fork(PROJECT, SOURCE, id(6))
-    expect(h.requests.at(-1)).toMatchObject({ unattended: false, settings: { permissionMode: 'default' } })
+    expect(h.requests.at(-1)).toMatchObject({ unattended: false, settings: { permissionMode: 'default' }, mcpOff: ['notes'] })
   })
 
   it('a source with no picks runs with the defaults, and so does the fork', async () => {
@@ -342,6 +460,7 @@ describe('NodeSessions.fork', () => {
         settings: {
           read: broken === 'read' ? fail : (project, node) => store.read(project, node),
           write: broken === 'write' ? fail : (project, node, picks) => store.write(project, node, picks),
+          remove: (project, node) => store.remove(project, node),
         },
       },
     })
@@ -390,6 +509,16 @@ describe('NodeSessions.fork', () => {
     expect(h.requests).toHaveLength(1)
   })
 
+  it('forks from two messages at once are two, each up to its own', async () => {
+    writeSource(talk())
+    saveNode()
+    const h = harness()
+    const [first, second] = await Promise.all([h.sessions.fork(PROJECT, SOURCE, id(6)), h.sessions.fork(PROJECT, SOURCE, id(2))])
+    expect(second.nodeId).not.toBe(first.nodeId)
+    expect(said(first.sdkSessionId ?? '')).toEqual(UP_TO_6)
+    expect(said(second.sdkSessionId ?? '')).toEqual(['first question', 'first answer'])
+  })
+
   it.each([
     ['of Codex', { origin: 'worfy', vendor: 'codex', sessionId: SOURCE }, 'vendor'],
     ['that is a Product Session', { origin: 'worfy', vendor: 'claude', kind: 'product', sessionId: SOURCE }, 'product'],
@@ -410,12 +539,32 @@ describe('NodeSessions.fork', () => {
     nothingMade(h)
   })
 
-  it('a message that cannot be forked from makes no Node', async () => {
+  it('a message that cannot be forked from makes no Node, and the picks of the others stay', async () => {
     writeSource(talk())
     saveNode()
     const h = harness()
+    const picks = { model: 'sonnet', effort: 'low', permissionMode: 'plan' }
+    h.settings.write(PROJECT, NODE, picks)
     await expect(h.sessions.fork(PROJECT, SOURCE, id(5))).rejects.toThrow(FORK_REFUSALS.message)
+    nothingMade(h, [NODE])
+    expect(h.settings.read(PROJECT, NODE)).toEqual(picks)
+  })
+
+  it('a copy that could not be written makes no Node and leaves no file and no picks', async () => {
+    writeSource(talk())
+    saveNode()
+    faults.writes = 0
+    const h = harness({ deps: { fork: { copier: () => (sessionId, _cwd, messageId) => copyTranscript(file(SOURCE), sessionId, messageId, () => undefined), live: () => undefined } } })
+    await expect(h.sessions.fork(PROJECT, SOURCE, id(6))).rejects.toThrow('no space left')
     nothingMade(h)
+  })
+
+  it("a refusal is the copy's, even when its picks could not be dropped", async () => {
+    writeSource(talk())
+    saveNode()
+    const store = new SessionSettingsStore((projectId) => join(scratch, 'data', projectId))
+    const settings = { read: store.read.bind(store), write: store.write.bind(store), remove: () => { throw new Error('disk') } }
+    await expect(harness({ deps: { settings } }).sessions.fork(PROJECT, SOURCE, id(5))).rejects.toThrow(FORK_REFUSALS.message)
   })
 
   it('the channel sessions.fork hands the Project, the Session and the message on', async () => {

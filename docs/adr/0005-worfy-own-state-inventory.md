@@ -187,10 +187,13 @@ worfy ничего не пишет в репозитории Project-ов — н
   - Linked machine не участвует: каналы раздела — `local`, память Project-а другой Machine не читается и не пишется.
 - 2026-12-03 — `worfy-polish` Ticket 180: исключение — новый transcript от «Fork from here». По нажатию человека main
   создаёт один файл `<Claude home>/projects/<папка transcript-а источника>/<новый uuid>.jsonl` функцией `forkSession`
-  Agent SDK через `sessionStore` worfy (`src/main/vendors/claude/fork.ts`). Сам, без действия человека, worfy
+  Agent SDK через `sessionStore` worfy (`src/main/vendors/claude/fork-copy.ts`). Сам, без действия человека, worfy
   transcript-ов не пишет.
   - Только новое имя (флаг `wx`, права 0600): ни один существующий файл не пишется, исходный transcript только читается.
   - Это не состояние worfy, а файл в формате Claude Code: дальше, после Resume, его пишет Claude Code, worfy — нет.
-  - Запись, которая не удалась, убирает свой недописанный файл; он остаётся, только если worfy убили посреди записи или
-    сам файл не удалось убрать.
+  - Читает и пишет worker thread одного fork-а (`src/main/vendors/claude/fork-worker.ts`, ADR-0116 п. 7), main получает id
+    новой Session или текст отказа.
+  - Запись, которая не удалась, убирает свой недописанный файл; если worker умер или не ответил за 60 секунд, его файл
+    убирает main. Файл остаётся, только если worfy закрыли или убили посреди записи, если worker остановили между
+    созданием файла и сообщением о нём (тогда файл пустой) или если сам файл не удалось убрать.
   - Linked machine с доступом Full вызывает это на той Machine, где Project; с доступом Read only — нет.

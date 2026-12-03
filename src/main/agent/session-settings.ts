@@ -135,4 +135,12 @@ export class SessionSettingsStore {
     const nodes = readJsonFile(file, readSchema)?.nodes ?? {}
     writeJsonFile(file, writeSchema, { nodes: { ...nodes, [nodeId]: settings } })
   }
+
+  /** Drops the picks of one Node and keeps the other Nodes'. */
+  remove(projectId: string, nodeId: string): void {
+    const file = this.file(projectId)
+    const nodes = readJsonFile(file, readSchema)?.nodes
+    if (nodes === undefined || !(nodeId in nodes)) return
+    writeJsonFile(file, writeSchema, { nodes: Object.fromEntries(Object.entries(nodes).filter(([id]) => id !== nodeId)) })
+  }
 }

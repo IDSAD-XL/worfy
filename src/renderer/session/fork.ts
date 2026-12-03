@@ -14,8 +14,8 @@ import { identity, typed } from './store'
 
 /** The records of a transcript file, for the live events that stand for them. */
 export interface TranscriptRecords {
-  /** The record of each text block, by its message id and text. */
-  texts: ReadonlyMap<string, string>
+  /** The record of each text block, by its message id and text; null where a message says the same in two blocks. */
+  texts: ReadonlyMap<string, string | null>
   /** The prompts right before the first event of each identity, in their order. */
   prompts: ReadonlyMap<string, readonly { text: string; uuid: string }[]>
 }
@@ -24,7 +24,7 @@ const textKey = (event: Extract<AgentEvent, { type: 'text' }>): string => `${eve
 
 /** The records of `past`, the events of a Session's transcript file. */
 export function transcriptRecords(past: readonly AgentEvent[]): TranscriptRecords {
-  const texts = new Map<string, string>()
+  const texts = new Map<string, string | null>()
   const prompts = new Map<string, readonly { text: string; uuid: string }[]>()
   let open: { text: string; uuid: string }[] = []
   for (const event of past) {
@@ -33,19 +33,33 @@ export function transcriptRecords(past: readonly AgentEvent[]): TranscriptRecord
     if (id === null) continue
     if (!prompts.has(id)) prompts.set(id, open)
     open = []
-    if (event.type === 'text' && event.recordUuid !== undefined) texts.set(textKey(event), event.recordUuid)
+    if (event.type !== 'text' || event.recordUuid === undefined) continue
+    const key = textKey(event)
+    const known = texts.get(key)
+    texts.set(key, known === undefined || known === event.recordUuid ? event.recordUuid : null)
   }
   return { texts, prompts }
 }
 
 /**
  * `events` with the records of the file on those that came live. A text is the block of the same message with the same
- * text. A prompt carries nothing of the file, so it is the prompt of the same text right before the same next event:
- * the same words typed twice are told apart, and a prompt the agent has not answered yet gets no record.
+ * text; a message that says the same in two blocks, in the file or live, gets none on them: which is which cannot be
+ * told, and the other one's record would end the fork elsewhere. A prompt carries nothing of the file, so it is the
+ * prompt of the same text right before the same next event: the same words typed twice are told apart, and a prompt the
+ * agent has not answered yet gets no record.
  */
 export function withRecords(events: readonly AgentEvent[], { texts, prompts }: TranscriptRecords): readonly AgentEvent[] {
   if (texts.size === 0 && prompts.size === 0) return events
   const named = [...events]
+  /** The blocks that stand in `events` more than once. */
+  const seen = new Set<string>()
+  const twice = new Set<string>()
+  for (const event of events) {
+    if (event.type !== 'text') continue
+    const key = textKey(event)
+    if (seen.has(key)) twice.add(key)
+    seen.add(key)
+  }
   // From the end: the prompts before the event last met, the nearest one last.
   let before: { text: string; uuid: string }[] = []
   let changed = false
@@ -55,7 +69,7 @@ export function withRecords(events: readonly AgentEvent[], { texts, prompts }: T
     if (id !== null) before = [...(prompts.get(id) ?? [])]
     if (event.type !== 'text' && !(event.type === 'notice' && event.kind === 'user')) continue
     let uuid = event.recordUuid
-    if (event.type === 'text') uuid ??= texts.get(textKey(event))
+    if (event.type === 'text') uuid ??= twice.has(textKey(event)) ? undefined : (texts.get(textKey(event)) ?? undefined)
     else {
       const found = before.map((each) => each.text).lastIndexOf(typed(event) ?? '')
       if (found >= 0) uuid ??= before[found]?.uuid

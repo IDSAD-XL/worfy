@@ -5,7 +5,6 @@
 import { parseTranscriptLines } from '../../../shared/transcript/parse'
 import { FORK_REFUSALS } from '../../../shared/ipc/sessions'
 import type { HistoryPart, HistorySession } from '../history'
-import { forkTranscript } from './fork'
 
 /** The ClaudeHomeRegistry of the Claude home, loaded at the call: it stays out of the Session registry's imports. */
 async function registry() {
@@ -49,6 +48,7 @@ export const claudeHistory: HistoryPart = {
     // `local`, as Resume reads the Session (src/main/agent/node-sessions.ts): the caller may write in the Project.
     const path = await (await registry()).transcriptPath({ path: cwd, local: true }, id)
     if (path === null) throw new Error(FORK_REFUSALS.transcript)
+    const { forkTranscript } = await import('./fork')
     return forkTranscript(path, id, messageUuid)
   },
 }

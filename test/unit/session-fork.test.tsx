@@ -2,8 +2,11 @@
 // (src/shared/transcript/parse.ts), how a live event gets its record from the file (src/renderer/session/fork.ts),
 // on which rows of which Sessions the item is, and what a press of it does. The panels are rendered against a fake
 // bridge: no main process, no ~/.claude.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { foldTranscript } from '../../src/renderer/session/fold'
 import { transcriptRecords, withRecords } from '../../src/renderer/session/fork'
 import { agentEvent, type AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -79,6 +82,19 @@ describe('the record of a live event', () => {
     expect(records(withRecords([prompt('go'), prompt('wait'), prompt('go'), says('one', 'm1')], transcriptRecords(two)))).toEqual(['p1', 'p2', 'p3', 'a1'])
     // A prompt that came live and the file does not have takes the record of no other.
     expect(records(withRecords([prompt('go'), prompt('other'), says('one', 'm1')], transcriptRecords(two)))).toEqual(['p3', undefined, 'a1'])
+  })
+
+  it('is none where two blocks of one message say the same: which of them it is cannot be told', () => {
+    const twice = [prompt('go', 'p1'), says('same', 'm1', 'a1'), says('same', 'm1', 'a2'), says('other', 'm1', 'a3')]
+    const live = [prompt('go'), says('same', 'm1'), says('same', 'm1'), says('other', 'm1')]
+    expect(records(withRecords(live, transcriptRecords(twice)))).toEqual(['p1', undefined, undefined, 'a3'])
+    expect(records(withRecords(live, transcriptRecords([...twice, says('same', 'm1', 'a4')])))).toEqual(['p1', undefined, undefined, 'a3'])
+    // Live, or read of the file, only one of them so far: which it is cannot be told either.
+    expect(records(withRecords(live.slice(0, 2), transcriptRecords(twice)))).toEqual(['p1', undefined])
+    expect(records(withRecords(live, transcriptRecords(twice.slice(0, 2))))).toEqual(['p1', undefined, undefined, undefined])
+    expect(records(withRecords([says('same', 'm1', 'a1'), says('same', 'm1')], transcriptRecords(twice.slice(0, 2))))).toEqual(['a1', undefined])
+    // The same block read twice is one, and the same words in another message are another.
+    expect(records(withRecords([says('same', 'm1')], transcriptRecords([...twice.slice(0, 2), says('same', 'm1', 'a1'), says('same', 'm2', 'a5')])))).toEqual(['a1'])
   })
 
   it('leaves the events alone when the file names none of them', () => {
@@ -202,6 +218,23 @@ describe('«Fork from here» in the Session view', () => {
     expect(forks()).toEqual([{ projectId: PROJECT, sessionId: SESSION, messageId: 'u1' }])
   })
 
+  it('a message that was streamed has it once its whole block came', () => {
+    const delta: AgentEvent = { type: 'delta', kind: 'text', text: 'the ans', parentToolUseId: null }
+    expect(foldTranscript([delta])).toMatchObject([{ kind: 'text', streaming: true }])
+    expect(foldTranscript([delta])[0]).not.toHaveProperty('recordUuid')
+    expect(foldTranscript([delta, says('the answer', 'm2', 'a1')])).toMatchObject([{ kind: 'text', text: 'the answer', streaming: false, recordUuid: 'a1' }])
+  })
+
+  it("the Orchestrator's Session offers it, and a press forks the Session its Node keeps", async () => {
+    answers['orchestrator.view'] = () => ({ view: { projectId: PROJECT, nodeId: NODE, sessionId: `pending-${NODE}`, state: 'idle', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 } })
+    answers['layout.get'] = () => ({ projectId: PROJECT, layout: { nodes: [{ ...node({ sessionId: SESSION, costUsd: 0 }), kind: 'orchestrator' }], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 })
+    const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+    render(<SessionPanel projectId={PROJECT} projectName="alpha" nodeId={NODE} blocks={[]} />)
+    await vi.waitFor(() => expect(rows()).toEqual(['transcript-prompt', 'transcript-text']))
+    press(1)
+    expect(forks()).toEqual([{ projectId: PROJECT, sessionId: SESSION, messageId: 'a1' }])
+  })
+
   it('a worfy Session that does not run offers it too', async () => {
     await openFile()
     expect(rows()).toEqual(['transcript-prompt', 'transcript-text'])
@@ -272,5 +305,25 @@ describe('«Fork from here» in the Session view', () => {
     made(view('node-fork', FORK))
     await settle()
     expect(navigation.useNavigation.getState().opened[PROJECT]?.nodeId).toBe('node-other')
+  })
+
+  it('a user who went to the Canvas meanwhile stays there', async () => {
+    let made: (value: unknown) => void = () => undefined
+    answers['sessions.fork'] = () => new Promise((done) => (made = done))
+    const navigation = await openFile()
+    press(0)
+    act(() => navigation.setView('canvas'))
+    made(view('node-fork', FORK))
+    await settle()
+    expect(navigation.useNavigation.getState()).toMatchObject({ view: 'canvas', opened: { [PROJECT]: { nodeId: NODE } } })
+  })
+
+  it('the stylesheet lets no press through to an item that is not seen', () => {
+    const css = readFileSync(join(process.cwd(), 'src/renderer/session/session.css'), 'utf8')
+    const rules = [...css.matchAll(/^([^{}@/]*\.w-tr__fork[^{}]*)\{([^}]*)\}/gmu)].map((match) => [match[1] ?? '', match[2] ?? ''] as const)
+    /** What the rules with this opacity say of the pointer. */
+    const pointer = (opacity: string) => rules.filter(([, body]) => body.includes(`opacity: ${opacity};`)).map(([, body]) => /pointer-events: (\w+);/u.exec(body)?.[1])
+    expect(pointer('0')).toEqual(['none'])
+    expect(pointer('1')).toEqual(['auto'])
   })
 })

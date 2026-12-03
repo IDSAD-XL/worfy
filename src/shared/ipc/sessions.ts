@@ -177,6 +177,7 @@ export const FORK_REFUSALS = {
   vendor: 'Only a Session of Claude Code can be forked',
   product: 'A Product Session cannot be forked',
   notWorfy: 'Only a Session of worfy can be forked',
+  stopped: 'The copy of the transcript stopped before it was whole',
 } as const
 
 /**
