@@ -1604,7 +1604,7 @@ function shellTargets(src, { areas = false } = {}) {
     const { flat } = flattenHeredocs(src)
     let dir = cwdOf()
     // folder — the command may write or remove a whole folder there, so a folder above a verification path counts too;
-    // glob — only where a name this glob stands for may be below it
+    // glob — only what this glob may stand for is written below it (`*/*`: anything, at any depth)
     const add = (word, folder = false, symlink = false, glob = null) => {
         const p = expandPath(word.replace(/^\$(?:PWD\b|\{PWD\})/, () => dir.replace(/\\/g, "/")))
         if (!p || /[$`]/.test(p) || /^\/dev\//.test(p)) return
@@ -1692,7 +1692,7 @@ function shellTargets(src, { areas = false } = {}) {
                 // what lands on the destination itself, or in it under a name the guard does not know; section 5 goes by
                 // the source's own name alone, so a copy into the home folder (`cp -r x/* ~/`) is no write of its areas
                 if (areas || !recursive || lands === dest) continue
-                if (prog === "cp" && /[\\/]$/.test(s)) add(dest, true)
+                if (prog === "cp" && /[\\/]$/.test(s)) add(dest, true, false, "*/*")
                 else if (/[*?[]/.test(name)) add(dest, true, false, name)
             }
             if (prog === "mv") sources.forEach((s) => add(s, true))
@@ -2020,7 +2020,8 @@ function checksPaths(profile) {
 
 // Whether a name the glob `name` stands for, landing in the folder `file`, may be a name on the way to a verification
 // path below that folder: `tmpl/*` in .github may be .github/workflows, `*.md` may not. Both are compared by what stands
-// before their first wildcard and after their last; what is between them counts as anything.
+// before their first wildcard and after their last; what is between them counts as anything. A `**` there reaches the
+// source's own name too, so that target of shellTargets answers it.
 function globLands(file, name, list, opts) {
     const depth = normalizePath(file, opts).split("/").length
     const ends = (s) => [s.split(/[*?[{]/)[0].toLowerCase(), s.split(/[*?\]}]/).pop().toLowerCase()]
@@ -2028,8 +2029,7 @@ function globLands(file, name, list, opts) {
     return list.some((glob) => {
         if (!isVerificationParent(file, [glob], opts)) return false
         const parts = glob.split("/")
-        // a "**" reaches any name
-        if (parts.slice(0, depth + 1).includes("**")) return true
+        if (parts.slice(0, depth + 1).includes("**")) return false
         const [h, t] = ends(parts[depth])
         return (h.startsWith(head) || head.startsWith(h)) && (t.endsWith(tail) || tail.endsWith(t))
     })
@@ -2058,8 +2058,10 @@ function verificationSection() {
         // an absolute root: a relative one would resolve from the working directory (a realpath on macOS)
         const opts = { root: tree.top }
         // the rule of bin/land: a verification path, or any symbolic link; and the folder above one a command may write or remove whole
-        const above = () => t.folder && isVerificationParent(t.real, list, opts) && (!t.glob || globLands(t.real, t.glob, list, opts))
-        if (!(touchesVerificationPath(t.real, list, { ...opts, symlink: t.symlink === true }) || above())) continue
+        const hit = t.glob
+            ? globLands(t.real, t.glob, list, opts)
+            : touchesVerificationPath(t.real, list, { ...opts, symlink: t.symlink === true }) || (t.folder && isVerificationParent(t.real, list, opts))
+        if (!hit) continue
         const rel = normalizePath(t.real, opts) + (t.symlink ? " (a symbolic link, which may point anywhere)" : "")
         // a detached HEAD is a review tree (worktree.reviewer): no ticket, and a reviewer adds nothing to a trail
         if (tree.branch === "HEAD")
@@ -2081,7 +2083,7 @@ function verificationSection() {
             )
         const name = `${trail.ticket.epic} ${trail.ticket.nn}`
         if (!trail.trail) deny(`${rel} is a verification path, and the trail of ${name} cannot be read at ${trail.where} (${trail.reason}). ${PATH_STEP}.`, "verification-path")
-        if (!namedByTrail(t.real, trail.trail, opts)) deny(`${rel} is a verification path, and the trail of ${name} does not name it. ${PATH_STEP}.`, "verification-path")
+        if (!namedByTrail(t.glob ? `${t.real}/${t.glob}` : t.real, trail.trail, opts)) deny(`${rel} is a verification path, and the trail of ${name} does not name it. ${PATH_STEP}.`, "verification-path")
     }
 }
 

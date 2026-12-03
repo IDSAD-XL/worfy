@@ -241,12 +241,15 @@ done <<'EOF'
 cp -r tmpl/* .github/|.github
 cp -r tmpl/* .github|.github
 mv tmpl/* .github/|.github
-cp -a tmpl/[a-z]* .github/|.github
+cp -a tmpl/[vw]orkflows .github/|.github
 cp -r -t .github tmpl/*|.github
 mv tmpl/work?lows .github/|.github
-mv tmpl/Work* .github/|.github
+mv tmpl/WORK* .github/|.github
 rsync -a tmpl/* .github/|.github
+mv tmpl/*FLOWS .github/|.github
 mv src/*.mjs tools/|tools
+mv src/*-run.mjs tools/|tools
+cp -r src/check-r* tools/|tools
 cp -r notes.md src/* tools/|tools
 EOF
 while IFS= read -r cmd; do
@@ -287,6 +290,24 @@ cp docs/ .github
 mv docs/ .github/
 cp -R tmpl/ ~/
 EOF
+# The trail of ep/09 names two whole folders and what is right in .claude: what lands inside them passes, as before.
+W9="$R/.claude/worktrees/09"
+git -C "$R" worktree add -q -b ep/09 "$W9" main && mkdir -p "$W9/tools/x" "$W9/src/x"
+TIP="$(git -C "$R" rev-parse refs/remotes/origin/main)"
+mkdir -p "$W9/.scratch/ep/issues" && printf '# 09\n\n## Where in code\n\n- `tools/**`\n- `.claude/*`\n- `'"$GW"'/**`\n' >"$W9/.scratch/ep/issues/09-z.md"
+git -C "$W9" add -A && git -C "$W9" commit -q -m "ticket 09" && git -C "$R" update-ref refs/remotes/origin/main ep/09
+while IFS= read -r cmd; do
+    expect "Bash: $cmd (the trail names the whole folder) -> allow" allow "$(bash_ "$cmd" "$W9" "$IMPL")"
+done <<'EOF'
+mv src/*.mjs tools/
+cp -r src/* tools/
+cp -R src/ tools/
+cp -r src/* .github/workflows/
+cp -R src/ .github/workflows/
+cp -R src/ .claude/
+EOF
+expect "Bash: a glob source into .github/ (the trail names one of the folders below it) -> deny" deny "$(bash_ 'cp -r src/* .github/' "$W9" "$IMPL")" "the trail of ep 09 does not name it"
+git -C "$R" update-ref refs/remotes/origin/main "$TIP"
 expect "Bash: the main Session's glob source -> allow" allow "$(bash_ 'cp -r tmpl/* .github/' "$W")"
 expect "Bash: a plain cp of one file into .github/ (not a verification path) -> allow" allow "$(bash_ 'cp notes.md .github/' "$W" "$IMPL")"
 expect "Bash: >| -> deny" deny "$(bash_ 'echo x >| '"$GW"'/main.yml' "$W" "$IMPL")" "$OUTSIDE"
