@@ -491,6 +491,7 @@ export default ({ R, W, L }) => [
     ["wait: an escaped quote in $'…' before a loop", W9, call("echo $'it\\'s # x'; until test -e f; do sleep 5; done", LONG)],
     ["wait: a loop keyword after an escaped ;", "allow", call("echo \\; while; sleep 60", LONG)],
     ["wait: a loop on the line after an escaped newline", W9, call("true && \\\nuntil test -e f; do sleep 5; done", LONG)],
+    ["wait: a sleep in a substitution before a loop that runs none", "allow", call("x=$(sleep 5); until test -e f; do echo a; done", LONG)],
     ["wait: a loop in a comment after a ;", "allow", call("echo a # ; while true; do\nsleep 60", LONG)],
     ["wait: a loop keyword in single quotes", "allow", call("echo '; while true; do'; sleep 60", LONG)],
     ["wait: a loop keyword in double quotes", "allow", call('echo "; while true; do"; sleep 60', LONG)],
@@ -645,9 +646,10 @@ broken === 0 ? ok(`every one of ${lines.length + corpusLines.length} commands ke
 // The texts of the skills: the main Session runs no wait in the foreground for longer than two minutes. Every block of a
 // SKILL.md or a step file that section 9 refuses as a foreground call with a 10-minute timeout stands by the words
 // `run_in_background: true` (since the block before it, the last 12 lines at most), and every inline command with such a
-// wait by those or "in the background" in its own paragraph or list item. A block whose limit is an hour or more prints
-// while it waits: its loops echo, and no `tail` holds back what `gh run watch` prints (an Autopilot run stops on a
-// background command silent for an hour). An
+// wait by those or "in the background" in its own sentence. A block whose limit (the last `timeout: <ms>` since the block
+// before it; 30 minutes without one) is an hour or more prints while it waits: its loops echo, and no `tail` holds back
+// what `gh run watch` prints (an Autopilot run stops on a background command silent for an hour). `land --watch` prints
+// only at its end: a block or an inline command of it names a limit under an hour (inline — in its paragraph). An
 // implementer's files are a subagent's: it waits for no CI, and its e2e lock wait ends after 2 minutes by itself
 // (implementer-e2e.md).
 const FOR_THE_PERSON = new Set(["pr-fix/SKILL.md: gh pr checks <N> --repo <owner>/<repo> --watch"]) // a command the person is told
@@ -657,6 +659,24 @@ const isWait = (command) => decide({ tool_name: "Bash", tool_input: { command: c
 let waits = 0
 const foreground = []
 const silent = []
+const HOUR = 3600000
+// The last `timeout: <ms>` a text names, or undefined.
+const limitOf = (text) => [...text.matchAll(/`timeout: (\d+)`/g)].map((m) => Number(m[1])).pop()
+// The wait of the deploy blocks: the outputs of ci_run_check in turn, how many times it looked again.
+for (const file of ["ship-ticket/step-10-production.md", "epic-wave/step-4-order-deploy-and-documents.md"]) {
+    const loop = fs.readFileSync(path.join(skills, file), "utf8").split(/\r?\n/).find((l) => l.startsWith("n=0; until ")) ?? ""
+    for (const [what, outputs, want] of [
+        ["completed at once", ["completed success"], 0],
+        ["no output yet", ["", "completed success"], 1],
+        ...["queued", "in_progress", "pending", "waiting", "requested"].map((s) => [`one run ${s}`, [`completed success\n${s}`, "completed success\ncompleted failure"], 1]),
+        ["never completed", ["pending"], 50],
+    ]) {
+        const answers = outputs.map((o, k) => `(${k === outputs.length - 1 ? "*" : k}) printf '%s' '${o}' ;;`).join(" ")
+        const script = `sleep() { :; }; check() { case "$n" in ${answers} esac; }\n${loop.replace("<F deploy.ci_run_check>", "check")}\necho "looked=$n"`
+        const r = spawnSync("bash", ["-c", script], { encoding: "utf8", timeout: 60000 })
+        loop && r.status === 0 && r.stdout.endsWith(`looked=${want}\n`) ? ok(`${file}: ${what} -> ${want} more looks`) : bad(`${file}: ${what}: want ${want}, got exit ${r.status} ${r.stdout.slice(-60)} ${r.stderr.slice(0, 120)}`)
+    }
+}
 for (const file of mdFiles) {
     const text = fs.readFileSync(path.join(skills, file), "utf8").replace(/\r\n/g, "\n")
     if (/timeout\s+`?600000/.test(text)) foreground.push(`${file}: a Bash call with timeout 600000`)
@@ -668,17 +688,24 @@ for (const file of mdFiles) {
             waits++
             const before = parts[k - 1].trim().split("\n").slice(-12).join("\n")
             if (!before.includes("`run_in_background: true`")) foreground.push(`${file}: a block waits in the foreground: ${part.trim().split("\n")[0]}`)
-            if (Number(before.match(/`timeout: (\d+)`/)?.[1] ?? 1800000) < 3600000) return
+            const limit = limitOf(parts[k - 1])
+            if (/\bland"?\s[^\n]*--watch/.test(part) && !(limit < HOUR)) silent.push(`${file}: land --watch with no limit under an hour`)
+            if ((limit ?? 1800000) < HOUR) return
             if (/gh run watch[^;\n]*\|/.test(part)) silent.push(`${file}: a pipe holds back the lines of gh run watch`)
             for (const [line] of part.matchAll(/^.*\n.*\bsleep \d{2}(?!\d).*$/gm)) if (!line.includes("echo ")) silent.push(`${file}: a loop prints nothing: ${line.trim()}`)
         } else
             for (const paragraph of part.split(/\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)/))
-                for (const [, code] of paragraph.matchAll(/`([^`]*)`/g)) {
+                for (const { 1: code, index } of paragraph.matchAll(/`([^`]*)`/g)) {
                     const command = code.replace(/\s+/g, " ")
                     if (!/watch/.test(command) || FOR_THE_PERSON.has(`${file}: ${command}`)) continue
-                    if (!/^(\w+=\S* )?"?\$\{CLAUDE_PLUGIN_ROOT\}|^gh /.test(command) || !isWait(command)) continue
+                    if (!/^(\w+=\S* )?("?\$\{CLAUDE_PLUGIN_ROOT\}|land <)|^gh /.test(command) || !isWait(command)) continue
                     waits++
-                    if (!/run_in_background: true|in the background/.test(paragraph.replace(/\s+/g, " "))) foreground.push(`${file}: a command waits in the foreground: ${command}`)
+                    // a sentence ends at a full stop before a new line of thought: a capital, a code span or bold text
+                    const end = /\.\s+(?=[A-Z`*])/g
+                    const from = Math.max(0, ...[...paragraph.slice(0, index).matchAll(end)].map((m) => m.index + 1), paragraph.slice(0, index).match(/\.\s+$/) ? index : 0)
+                    const sentence = paragraph.slice(from, index + code.length + 2) + paragraph.slice(index + code.length + 2).split(end)[0]
+                    if (/\bland"?\s.*--watch/.test(command) && !(limitOf(paragraph) < HOUR)) silent.push(`${file}: no limit under an hour: ${command}`)
+                    if (!/run_in_background: true|in the background/.test(sentence.replace(/\s+/g, " "))) foreground.push(`${file}: a command waits in the foreground: ${command}`)
                 }
     })
 }

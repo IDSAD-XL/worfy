@@ -56,11 +56,11 @@ gh pr view <N> --json state,commits,comments --jq "{state, pushed: .commits[-1].
 **The docs queue before the wave is computed** (Merge with land, section 4, tickets in the repository).
 `land` queues the `ticket done` of each PR it merges and opens no documents PR in that run, so the main
 branch still says `claimed` for a merged ticket until the queue is flushed. Flush it before the
-preflight, so that the `Blocked by` of the next wave reads `done`, with `run_in_background: true`, and
-wait for its notification:
+preflight, so that the `Blocked by` of the next wave reads `done`, with `run_in_background: true` and
+`timeout: 3500000`, and wait for its notification (the limit stopped it — the same command again):
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch; echo "EXIT=$?"
+LAND_WATCH_S=3000 "${CLAUDE_PLUGIN_ROOT}/bin/land" --docs-flush -C <repo> --watch; echo "EXIT=$?"
 ```
 
 `EXIT=0` — `docs queue: empty`, or `#<N> merged <sha>` and `docs queue: flushed …`: fast-forward the
