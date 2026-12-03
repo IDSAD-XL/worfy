@@ -5,18 +5,20 @@
 //   Session's TMPDIR) and the Session's scratchpad. The Project's working copy and its .scratch are none; the rest of
 //   worfy's data folder is a hard deny. The real paths of the worktree and the folder are recorded when the run opens
 //   its policy, that of the scratchpad the first time a request names it. The worktree is the one git lists, by the path
-//   git gives it; the Project's own checkout, and a folder git does not list, is refused.
+//   git gives it, as long as git lists it, on whatever branch; the Project's own checkout, and a folder git does not
+//   list, is refused. Each of the two is a folder itself when the run opens its policy, no link: a run opened again
+//   after a restart records the paths anew. A link above them (/tmp, /var on macOS) is taken as given.
 // - The mode is the Project's Auto-approval, as at an Autopilot run: the drivers read it at each request, and in Off the
 //   Session starts without TMPDIR and the git environment. One that cannot be read is Off.
 // - `git push` and `gh pr create` have no allow rule: at most park. A push the Vendor does not ask about never gets
 //   here; the hook of ticket 06 holds it, and asks judgePush first.
-import { mkdir, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, mkdir, realpath } from 'node:fs/promises'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import type { AutoApprovalMode } from '../../shared/settings/app-settings'
 import { scheduledRunSchema } from '../../shared/schedules/schedule'
 import { approvalMode } from '../agent/auto-approve/mode'
 import { HINTS, type ApprovalRequest, type Decision } from '../agent/auto-approve/policy'
-import { gitEnvironment, policyJudge, readCheckouts, readGitFacts, readsEnv, samePath, type ApprovalAt, type JudgeSource, type LaunchApproval } from '../agent/auto-approve/run-approval'
+import { gitEnvironment, policyJudge, readCheckouts, readGitFacts, readsEnv, samePath, sharesGitDir, type ApprovalAt, type JudgeSource, type LaunchApproval } from '../agent/auto-approve/run-approval'
 import { removeTreeAsync } from '../storage/remove'
 
 /** The folder all scheduled runs keep their folders for temporary files in. */
@@ -47,7 +49,7 @@ export interface ScheduleApproval {
   /**
    * Asked by the hook on `git push` and `gh pr create` (ADR-0118, how Q1 of the spec holds) before the owner is: a
    * hard deny is refused, anything else is the owner's to decide, in every mode — also what the policy would allow,
-   * could not read, or failed on. Never rejects.
+   * could not read, or failed on. After close() every push is refused: there is no run to push for. Never rejects.
    */
   judgePush(request: ApprovalRequest, at: ApprovalAt): Promise<PushAnswer>
   /** Ends the policy — Off from now on, nothing approved or parked — and removes the run's folder. */
@@ -56,29 +58,61 @@ export interface ScheduleApproval {
 
 const deny = (rule: string): Decision => ({ outcome: 'deny', rule, hint: HINTS.notJudged, targets: [] })
 
-/** The run's worktree as git lists it; throws when it is the Project's own checkout, or none of the Project's worktrees. */
-async function listedWorktree(options: ScheduleApprovalOptions): Promise<string> {
+const realOf = (path: string): Promise<string | null> => realpath(path).catch(() => null)
+
+/** Whether a folder itself is at `path`: no link to one, and no Windows junction. */
+const isFolder = async (path: string): Promise<boolean> => (await lstat(path).catch(() => null))?.isDirectory() === true
+
+/** Whether `path` is `folder` or lies below it; both real paths. */
+function isWithin(path: string, folder: string): boolean {
+  const way = relative(folder, path)
+  return way === '' || (way !== '..' && !way.startsWith(`..${sep}`) && !isAbsolute(way))
+}
+
+/**
+ * The run's worktree as git lists it. Throws when it is the Project's own checkout or holds the Project, when it is none
+ * of the Project's worktrees, and when something else stands in its place: a link, a folder whose `.git` does not lead
+ * to the Project's common git folder `commonDir`.
+ */
+async function listedWorktree(options: ScheduleApprovalOptions, commonDir: string | null): Promise<string> {
   const platform = options.platform ?? process.platform
-  const realOf = (path: string): Promise<string | null> => realpath(path).catch(() => null)
-  const [checkouts, root, wanted] = await Promise.all([readCheckouts(options.root, readsEnv(options)), realOf(options.root), realOf(options.worktree)])
-  if (checkouts === null || root === null) throw new Error(`could not read the worktrees of ${options.root}`)
-  // The first is the main checkout; a Project may be a linked worktree itself.
-  for (const { path } of checkouts.slice(1)) {
-    const real = await realOf(path)
-    if (real !== null && wanted !== null && samePath(real, wanted, platform) && !samePath(real, root, platform)) return path
+  const [checkouts, root, wanted, real] = await Promise.all([readCheckouts(options.root, readsEnv(options)), realOf(options.root), isFolder(options.worktree), realOf(options.worktree)])
+  if (checkouts === null || root === null || commonDir === null) throw new Error(`could not read the worktrees of ${options.root}`)
+  if (wanted && real !== null && !isWithin(root, real)) {
+    // The main checkout is none: its .git names no worktree of the common folder.
+    for (const { path } of checkouts) {
+      const listed = await realOf(path)
+      if (listed !== null && samePath(listed, real, platform) && (await isFolder(path)) && (await sharesGitDir(path, commonDir, platform))) return path
+    }
   }
   throw new Error(`${options.worktree} is not a worktree of ${options.root} besides the Project's own`)
 }
 
+/** Makes the run's folder for temporary files; throws when it, or schedule-tmp, is a link or no folder. */
+async function makeRunTemp(dataDir: string, run: string): Promise<string> {
+  const temps = scheduleTempsDir(dataDir)
+  // An id is a UUID, so never a path.
+  const runTemp = join(temps, scheduledRunSchema.shape.id.parse(run))
+  await mkdir(dataDir, { recursive: true })
+  for (const folder of [temps, runTemp]) {
+    // One by one, so nothing is made through a link. A run opened again after a restart has its folder already.
+    await mkdir(folder).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    })
+    if (!(await isFolder(folder))) throw new Error(`${folder} is not a folder`)
+  }
+  if ((await realpath(runTemp)) !== join(scheduleTempsDir(await realpath(dataDir)), run)) throw new Error(`${runTemp} is not where it is named`)
+  return runTemp
+}
+
 /** Starts the policy's side of one scheduled run; throws when it cannot (the run then goes without a policy). */
 export async function openScheduleApproval(options: ScheduleApprovalOptions): Promise<ScheduleApproval> {
-  // An id is a UUID, so never a path.
-  const runTemp = join(scheduleTempsDir(options.dataDir), scheduledRunSchema.shape.id.parse(options.run))
-  const worktree = await listedWorktree(options)
   const facts = await readGitFacts(options.root, readsEnv(options))
-  await mkdir(runTemp, { recursive: true })
+  const worktree = await listedWorktree(options, facts.commonDir)
+  const runTemp = await makeRunTemp(options.dataDir, options.run)
   const environment: Readonly<Record<string, string>> = { TMPDIR: runTemp, ...gitEnvironment(facts.hooksActive) }
-  const judge = policyJudge(options, [worktree, runTemp], () => ({ worktrees: [worktree], scratch: null, runTemp }))
+  // A worktree git lists no more (removed, moved) is no root: both paths are git's own spelling.
+  const judge = policyJudge(options, [worktree, runTemp], (checkouts) => ({ worktrees: checkouts.some(({ path }) => path === worktree) ? [worktree] : [], scratch: null, runTemp }))
   let closed = false
   const mode = (): AutoApprovalMode => (closed ? 'off' : approvalMode(options, 'schedules'))
   return {
@@ -86,7 +120,11 @@ export async function openScheduleApproval(options: ScheduleApprovalOptions): Pr
     launch: {
       mode,
       environment: () => (mode() === 'off' ? {} : environment),
-      judge: async (request, at) => (closed ? deny('no-run') : judge(request, at)),
+      judge: async (request, at) => {
+        const decision = await judge(request, at)
+        // Closed before the request, or while it was judged.
+        return closed ? deny('no-run') : decision
+      },
       parks: () => !closed,
     },
     judgePush: async (request, at) => {
@@ -94,6 +132,7 @@ export async function openScheduleApproval(options: ScheduleApprovalOptions): Pr
         console.warn('[schedules] the approval policy failed on a push, the owner is asked', error)
         return deny('policy-failed')
       })
+      if (closed) return { answer: 'refuse', decision: deny('no-run') }
       return { answer: decision.outcome === 'hard-deny' ? 'refuse' : 'ask', decision }
     },
     close: () => {

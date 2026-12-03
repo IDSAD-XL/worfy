@@ -331,7 +331,7 @@ export async function readGitFacts(folder: string, env: NodeJS.ProcessEnv): Prom
  * worktree that fails it reads another repository's config and hooks. (A `.git` file that names a folder out of
  * `<checkout>/.git/worktrees/` the policy refuses itself: ownRepository.)
  */
-async function sharesGitDir(path: string, common: string, platform: NodeJS.Platform): Promise<boolean> {
+export async function sharesGitDir(path: string, common: string, platform: NodeJS.Platform): Promise<boolean> {
   const named = /^gitdir: (.+)$/.exec((await firstLine(join(path, '.git'))) ?? '')?.[1]
   if (named === undefined) return false
   const gitDir = resolve(path, named)
@@ -484,7 +484,8 @@ export const readsEnv = (source: JudgeSource): NodeJS.ProcessEnv => source.gitEn
 
 /**
  * Judges the requests of one run by the approval policy, each with the roots `rootsAt` gives it. The real paths of
- * `start` are recorded now; those of any other root the first time a request has it.
+ * `start` are recorded now; a worktree, the run's folder and the scratchpad not among them, the first time a request has
+ * it. A `.scratch` is recorded only here, so one that is not in `start` is no root.
  */
 export function policyJudge(source: JudgeSource, start: readonly string[], rootsAt: (checkouts: readonly Checkout[], at: ApprovalAt) => RequestRoots): (request: ApprovalRequest, at: ApprovalAt) => Promise<Decision> {
   const platform = source.platform ?? process.platform

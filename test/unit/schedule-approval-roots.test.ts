@@ -2,12 +2,12 @@
 // Amendment of ADR-0098, item 3): its roots, the push that waits for the owner, the modes, and the answer the hook of
 // ticket 06 asks for before it puts a push to the owner. With real git in a temporary repository.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HINTS, type ApprovalRequest, type Decision } from '../../src/main/agent/auto-approve/policy'
-import { GIT_CONFIG_PARAMETERS, type ApprovalAt } from '../../src/main/agent/auto-approve/run-approval'
+import { GIT_CONFIG_PARAMETERS, openRunApproval, type ApprovalAt } from '../../src/main/agent/auto-approve/run-approval'
 import type { PermissionRequestOptions } from '../../src/main/agent/session/types'
 import { openScheduleApproval, scheduleTempsDir, type ScheduleApproval, type ScheduleApprovalOptions } from '../../src/main/schedules/approval'
 import { ToolUseFolders, UNATTENDED_DENIED_MESSAGE, unattendedCanUseTool } from '../../src/main/vendors/claude/session'
@@ -160,16 +160,134 @@ describe('openScheduleApproval: the roots of a scheduled run', () => {
     expect(existsSync(join(data, 'schedule-tmp'))).toBe(false)
   })
 
-  it('close() removes the run\'s folder, and nothing is approved or parked after it', async () => {
+  it('close() removes the run\'s folder alone, and nothing is approved, parked or asked after it', async () => {
     const approval = await open()
+    const second = await open({ run: OTHER_RUN })
     writeFileSync(join(approval.runTemp, 'f'), 'x')
     const closing = approval.close()
     expect(approval.launch.mode()).toBe('off')
     expect(approval.launch.parks?.()).toBe(false)
     await closing
     expect(existsSync(approval.runTemp)).toBe(false)
-    expect((await judged(approval, write(join(wt, 'b.txt')))).outcome).toBe('deny')
-    expect((await judged(approval, bash('git push'))).outcome).toBe('deny')
+    // The folder of a run that goes on stays.
+    expect(existsSync(second.runTemp)).toBe(true)
+    expect(await judged(approval, write(join(wt, 'b.txt')))).toMatchObject({ outcome: 'deny', rule: 'no-run' })
+    expect(await judged(approval, bash('git push'))).toMatchObject({ outcome: 'deny', rule: 'no-run' })
+    expect(await approval.judgePush(bash('git push'), at(approval))).toMatchObject({ answer: 'refuse', decision: { outcome: 'deny', rule: 'no-run' } })
+    await second.close()
+  })
+
+  it('a request in the air when the run is closed is not approved, and its push is refused', async () => {
+    const approval = await open()
+    const asked = judged(approval, write(join(wt, 'b.txt')))
+    const push = approval.judgePush(bash('git push'), at(approval))
+    const closing = approval.close()
+    expect(await asked).toMatchObject({ outcome: 'deny', rule: 'no-run' })
+    expect(await push).toMatchObject({ answer: 'refuse', decision: { outcome: 'deny', rule: 'no-run' } })
+    await closing
+  })
+
+  it('a worktree git lists no more is no root: removed, or moved elsewhere', async () => {
+    const second = join(repo, '.claude', 'worktrees', 'schedule-audit-20261203-0840')
+    git(repo, 'worktree', 'add', '-q', '-b', 'schedule/audit/2026-12-03-0840', second)
+    const approval = await open()
+    const other = await open({ run: OTHER_RUN, worktree: second })
+    // Another run's worktree is no root, though its branch is a schedule's too.
+    expect(await judged(approval, write(join(second, 'b.txt')))).toMatchObject({ outcome: 'hard-deny', rule: 'hard:other-worktree' })
+    expect(await judged(other, write(join(second, 'b.txt')), { cwd: second })).toMatchObject({ outcome: 'allow' })
+    git(repo, 'worktree', 'remove', wt)
+    mkdirSync(wt)
+    expect((await judged(approval, write(join(wt, 'b.txt')), { cwd: repo })).outcome).not.toBe('allow')
+    expect((await judged(approval, bash(`rm -rf '${join(wt, 'build')}'`), { cwd: repo })).outcome).not.toBe('allow')
+    const moved = join(repo, '.claude', 'worktrees', 'moved')
+    git(repo, 'worktree', 'move', second, moved)
+    mkdirSync(second)
+    for (const folder of [second, moved]) expect((await judged(other, write(join(folder, 'b.txt')), { cwd: repo })).outcome, folder).not.toBe('allow')
+    await approval.close()
+    await other.close()
+  })
+
+  // Links as junctions: Windows makes one without a privilege, the other systems ignore the kind.
+  it('does not start when a link stands where the worktree was: to another folder, or to another worktree', async () => {
+    const other = join(repo, '.claude', 'worktrees', '01')
+    git(repo, 'worktree', 'add', '-q', '-b', 'demo/01', other)
+    const moved = join(scratch, 'moved-wt')
+    renameSync(wt, moved)
+    symlinkSync(moved, wt, 'junction')
+    await expect(open()).rejects.toThrow(/worktree/)
+    // Given by its real path, the folder is none git lists: what git lists is the link.
+    await expect(open({ worktree: moved })).rejects.toThrow(/worktree/)
+    unlinkSync(wt)
+    symlinkSync(other, wt, 'junction')
+    await expect(open()).rejects.toThrow(/worktree/)
+    expect(existsSync(join(data, 'schedule-tmp'))).toBe(false)
+  })
+
+  it('does not start when the folder in place of the worktree is not the Project\'s: without .git, or of another repository', async () => {
+    renameSync(wt, join(scratch, 'moved-wt'))
+    mkdirSync(wt)
+    await expect(open()).rejects.toThrow(/worktree/)
+    const foreign = join(scratch, 'foreign')
+    mkdirSync(foreign)
+    git(foreign, 'init', '-q')
+    git(foreign, 'commit', '-q', '--allow-empty', '-m', 'demo')
+    git(foreign, 'worktree', 'add', '-q', '-b', 'demo', join(scratch, 'foreign-wt'))
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(foreign, '.git', 'worktrees', 'foreign-wt')}\n`)
+    await expect(open()).rejects.toThrow(/worktree/)
+  })
+
+  it('does not start for a Project inside the worktree itself', async () => {
+    mkdirSync(join(wt, 'pkg'))
+    await expect(open({ root: join(wt, 'pkg') })).rejects.toThrow(/worktree/)
+  })
+
+  it('a run opened again keeps its folder; it does not start when a link stands where schedule-tmp or schedule-tmp/<run> was', async () => {
+    const elsewhere = join(scratch, 'elsewhere')
+    const temps = join(data, 'schedule-tmp')
+    mkdirSync(elsewhere)
+    const first = await open()
+    writeFileSync(join(first.runTemp, 'kept'), 'x')
+    const again = await open()
+    expect(existsSync(join(again.runTemp, 'kept'))).toBe(true)
+    expect(await judged(again, write(join(again.runTemp, 'x')))).toMatchObject({ outcome: 'allow' })
+    await first.close()
+    symlinkSync(elsewhere, first.runTemp, 'junction')
+    await expect(open()).rejects.toThrow(/schedule-tmp/)
+    unlinkSync(first.runTemp)
+    renameSync(temps, join(scratch, 'moved-temps'))
+    symlinkSync(elsewhere, temps, 'junction')
+    await expect(open()).rejects.toThrow(/schedule-tmp/)
+    // Nothing was made through the link.
+    expect(readdirSync(elsewhere)).toEqual([])
+  })
+
+  it('a data folder reached through a link, as /tmp and /var on macOS, starts; a file in place of the folder does not', async () => {
+    const linked = join(scratch, 'linked-data')
+    symlinkSync(data, linked, 'junction')
+    const approval = await open({ dataDir: linked })
+    expect(await judged(approval, write(join(approval.runTemp, 'x')))).toMatchObject({ outcome: 'allow' })
+    await approval.close()
+    writeFileSync(join(data, 'schedule-tmp', OTHER_RUN), 'x')
+    await expect(open({ run: OTHER_RUN })).rejects.toThrow(/schedule-tmp/)
+  })
+})
+
+describe('openRunApproval: the roots recorded at its start, after the judging moved out of it (policyJudge)', () => {
+  const openRun = () => openRunApproval({ root: repo, epic: 'demo', dataDir: data, harnessHome: join(scratch, 'harness'), shellEnv: { ...process.env, HOME: homedir(), USERPROFILE: homedir() }, gitEnv: gitEnv(), sessions: { list: () => [] } })
+
+  it('a write into the Project\'s .scratch is allowed', async () => {
+    const approval = await openRun()
+    expect(await approval.judge(write(join(repo, '.scratch', 'demo', 'x.md')), { cwd: repo, scratchpad: null, sessionId: 's', started: approval.environment })).toMatchObject({ outcome: 'allow', rule: 'edit-inside-roots' })
+    await approval.close()
+  })
+
+  it('the run\'s folder replaced by a link before the first request is no root', async () => {
+    mkdirSync(join(scratch, 'elsewhere'))
+    const approval = await openRun()
+    renameSync(approval.runTemp, join(scratch, 'moved-temp'))
+    symlinkSync(join(scratch, 'elsewhere'), approval.runTemp, 'junction')
+    expect((await approval.judge(write(join(approval.runTemp, 'x')), { cwd: repo, scratchpad: null, sessionId: 's', started: approval.environment })).outcome).not.toBe('allow')
+    expect((await approval.judge(write(join(scratch, 'elsewhere', 'x')), { cwd: repo, scratchpad: null, sessionId: 's', started: approval.environment })).outcome).not.toBe('allow')
   })
 })
 
@@ -212,6 +330,20 @@ describe('openScheduleApproval: a push waits for the owner', () => {
     })
     expect(await broken.judgePush(bash('git push'), at(broken))).toEqual({ answer: 'ask', decision: { outcome: 'deny', rule: 'policy-failed', hint: HINTS.notJudged, targets: [] } })
     await broken.close()
+  })
+
+  it('judgePush refuses a push that comes with a hard deny by folder: worfy\'s data, the working copy, the home folder\'s secrets', async () => {
+    const home = join(scratch, 'home')
+    mkdirSync(join(home, '.ssh'), { recursive: true })
+    const approval = await open({ shellEnv: { ...process.env, HOME: home, USERPROFILE: home } })
+    for (const [path, rule] of [
+      [join(data, 'app-settings.json'), 'hard:worfy-data'],
+      [join(repo, 'a.txt'), 'hard:other-worktree'],
+      [join(home, '.ssh', 'config'), 'hard:ssh'],
+    ] as const) {
+      expect(await approval.judgePush(bash(`touch '${path}' && git push`), at(approval)), path).toMatchObject({ answer: 'refuse', decision: { outcome: 'hard-deny', rule } })
+    }
+    await approval.close()
   })
 })
 
@@ -265,6 +397,26 @@ describe('openScheduleApproval: the Auto-approval mode of the Project, as at an 
     expect({ answer, decided }).toMatchObject({ answer: { behavior: 'allow' }, decided: ['allow'] })
     expect(started).toEqual({ TMPDIR: join(data, 'schedule-tmp', RUN), GIT_CONFIG_PARAMETERS })
     expect(await driven(() => 'on', push)).toMatchObject({ answer: { behavior: 'deny' }, decided: ['park', 'park-expired'] })
+  })
+
+  it('Shadow starts the process as On does; the mode is read again each time, On to Off in flight too', async () => {
+    let mode: AutoApprovalMode = 'shadow'
+    const approval = await open({ mode: () => mode })
+    expect(approval.launch.environment()).toEqual({ TMPDIR: approval.runTemp, GIT_CONFIG_PARAMETERS })
+    expect(approval.launch.mode()).toBe('shadow')
+    for (const next of ['on', 'off', 'on'] as const) {
+      mode = next
+      expect(approval.launch.mode()).toBe(next)
+      expect(approval.launch.environment()).toEqual(next === 'off' ? {} : { TMPDIR: approval.runTemp, GIT_CONFIG_PARAMETERS })
+    }
+    await approval.close()
+  })
+
+  it('a repository with hooks: the process starts with GIT_NO_LAZY_FETCH too', async () => {
+    writeFileSync(join(repo, '.git', 'hooks', 'pre-push'), '#!/bin/sh\n')
+    const approval = await open()
+    expect(approval.launch.environment()).toEqual({ TMPDIR: approval.runTemp, GIT_CONFIG_PARAMETERS, GIT_NO_LAZY_FETCH: '1' })
+    await approval.close()
   })
 
   it('a process that started in Off gets no git approved after a switch to On, and its files are judged', async () => {
