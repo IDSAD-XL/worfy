@@ -57,7 +57,7 @@ import { createElement, useEffect, useMemo, useRef, useState, type CSSProperties
 import { UNDER_FOCUS_ATTRIBUTE } from '../../focus/cover'
 import { useFocusState } from '../../focus/focus-state'
 import { useStore, useStoreApi, ViewportPortal, type ReactFlowState } from '@xyflow/react'
-import { announceBrowserPage, keepWindowFocus } from '../../browser/control'
+import { announceBrowserPage, keepWindowFocus, takeOverOnPress } from '../../browser/control'
 import { reportBrowserScreen, useFollowBrowserLives, useLiveBrowserIds } from '../../browser/lives'
 import { BROWSER_SCREEN_RENEW_MS } from '../../../shared/ipc/browser'
 import { useBrowserProfiles } from '../../browser/profiles'
@@ -215,6 +215,19 @@ function BrowserPage({
   useEffect(() => {
     try {
       return keepWindowFocus(projectId, page.id)
+    } catch (error) {
+      // Without the preload bridge (a unit test of the Canvas) there is nothing to subscribe to.
+      console.error('browser.pressing: cannot subscribe', error)
+      return undefined
+    }
+  }, [page.id, projectId])
+
+  // A press on the page that Chromium gives to this window, not to the page, takes the Browser over.
+  useEffect(() => {
+    const element = view.current
+    if (element === null) return undefined
+    try {
+      return takeOverOnPress(element, projectId, page.id)
     } catch (error) {
       // Without the preload bridge (a unit test of the Canvas) there is nothing to subscribe to.
       console.error('browser.pressing: cannot subscribe', error)

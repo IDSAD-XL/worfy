@@ -1,7 +1,9 @@
 # 174 — e2e «a service worker of another site…»: клик пользователя по странице не забирает Browser на macOS runner-е
 
 Type: bug
-Status: open
+Status: done 2026-12-03T01:03Z
+PR: #2554
+Branch: worfy-polish/174
 Blocked by: None — can start immediately
 Source: красный `ci-ok` PR #2341 2026-11-28 (job `macos-e2e (3/3)`, PR не трогает Browser) + worfy-polish 66 (список
 flaky test-ов CI: этот test — macOS FLAKY 5 раз 2026-11-01…11-05, не разбирался).
@@ -61,7 +63,63 @@ flaky test-ов CI: этот test — macOS FLAKY 5 раз 2026-11-01…11-05, �
 
 - [ ] Причина установлена и записана в «Итог» (какая гипотеза или какая другая), с доказательством (trace, лог,
       повтор под нагрузкой).
+  - evidence: commit pass · worfy-polish 174: the cause and the result in the ticket · - - · 3ecbd657934c9521e9f2ebaabea3a8523f0b21b6
+  - evidence: review pass · PR #2554 · - - · 8ae9cd32bbc46ea566e70a1e30002bc0509330f0
 - [ ] Исправлена причина, предел ожидания test-а не поднят; если правка в приложении — test, красный до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/browser-layer.test.tsx` exit 0 (red before the change: 3 failed) · mac - · 07e93cc8439520f692e8ef1126d68839937e1488
+  - evidence: review pass · PR #2554 · - - · 8ae9cd32bbc46ea566e70a1e30002bc0509330f0
 - [ ] Запись карантина `browser-mcp-service-worker-origins` и пометка `quarantined(...)` убраны не позже 2026-12-12;
       test проходит в `macos-e2e` без FLAKY на head PR.
+  - evidence: review pass · PR #2554 · - - · 8ae9cd32bbc46ea566e70a1e30002bc0509330f0
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47005907919/job/143918647675 · ci - · 8ae9cd32bbc46ea566e70a1e30002bc0509330f0
+
+## Итог
+
+**Причина — третья, рядом с гипотезой (а): клик пришёл не в страницу, а в окно worfy.** Событие `pointerdown` получил
+документ окна, main нажатия на странице не увидел, а окно такой клик никуда не передавало. Доказательство — trace из артефакта `e2e-results-2-1` run-а 46105332190, обе попытки одинаковы:
+
+- сразу после клика у React Flow стоит `data-pointer-pressed` (снимок после `mouseClick`), потом он снят. Этот
+  атрибут ставит только `pointerdown` на Canvas в самом окне (`src/renderer/canvas/nodes/frames-step-aside.ts`); клик,
+  принятый страницей, до окна не доходит;
+- клик сделан через 90 ms (первая попытка) и 98 ms (retry) после события о новой странице `<webview>`; `pagePainted()` занял
+  1.5 ms в первой попытке, в retry — не больше 7 ms: два `requestAnimationFrame` гостя не показывают, что окно уже передаёт ему клики;
+- до клика рамка уже `data-control="claude"`, бейдж «Claude is driving» на месте, тело рамки и `<webview>` не двигались. Что цель
+  события — `<webview>`, trace прямо не пишет: в этой точке над ним ничего нет (тело рамки мышь не принимает, Node клик не
+  выбрал), а замер `elementFromPoint` есть в worfy-windows 111.
+
+Гипотеза (б) неверна: `browser_open` отвечает после `drive()` (`src/main/mcp/browser-server.ts`), который ставит режим
+`claude` синхронно, и trace показывает этот режим до клика. На Windows та же потеря замерена в worfy-windows 111: бейдж
+видно, `elementFromPoint` даёт `webview`, страница `mousedown` не получила. Почему именно Chromium отдал клик окну
+(вероятно, по последнему собранному кадру, где страницы ещё нет), trace не показывает: это не замерено.
+
+**Правка — в приложении:** клик человека по странице терялся. `takeOverOnPress` (`src/renderer/browser/control.ts`) слушает
+`pointerdown` на `<webview>` и зовёт тот же `browser.control.take`, что и рамка; подключает его `BrowserPage`
+(`src/renderer/canvas/overlays/BrowserLayer.tsx`). Пока Session кликает этот Browser (`browser.pressing`), нажатие не
+считается нажатием пользователя. Предел ожидания test-а не поднят, повторных кликов нет.
+
+**Test-ы.** `test/e2e/browser-mcp.spec.ts`: оба клика пользователя по странице идут через `clickPage` — бейдж
+`browser-claude-drives`, `pagePainted`, место рамки и клик. Карантин и `quarantined(...)` убраны. Третий клик файла — по
+адресу в заголовке, он идёт в рамку, а не в страницу.
+
+Выбор там, где ticket молчит:
+- `control.ts` и `BrowserLayer.tsx` не названы в «Где в коде»: `<webview>` рисует `BrowserLayer.tsx`, а тело рамки
+  `BrowserNode.tsx` мышь не принимает. Бриф велит чинить потерянный клик в приложении.
+- Окно шлёт `browser.control.take` при любом нажатии на `<webview>`, не сверяя свой `control`: решает main, и отставание
+  окна не теряет клик.
+- Нажатие во время клика самой Session не отбирает Browser: её клик через CDP тоже может попасть в окно (не замерено).
+- Одно ожидание бейджа причины не лечит (замер worfy-windows 111); `pagePainted` оставлен, чтобы e2e чаще проверял путь
+  через саму страницу, его комментарий исправлен.
+- `docs/features/browser.md` не менялся: «a press … on the page or the frame takes the Browser over» там уже сказано.
+
+Проверки (Mac):
+- красный test сначала: `node scripts/vitest-electron.mjs test/unit/browser-layer.test.tsx` — exit 1, 3 failed; после
+  правки — exit 0, 15 passed.
+- 39 файлов unit и contract (все `browser-*`, Canvas, Focus mode, `quarantine.test.ts`) — exit 0, 613 passed.
+- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0. gate fast и e2e локально не запускались (слово брифа).
+- 10 мутантов — все красные: нет слушателя, слушатель не снят, клик Session как клик пользователя, `start`/`end`
+  наоборот, клик Session не кончается, другой Browser, другой Project, подписка не снята, слой не подключает, движение
+  мыши.
+
+Не проверено: e2e с правкой на macOS runner-е (`macos-e2e` без FLAKY, `ci-ok` — ждёт Orchestrator) и на Windows. Test на
+настоящем Chromium, где клик заведомо попадает в окно, не сделан: это зависит от его времени.

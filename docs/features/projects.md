@@ -446,7 +446,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   Profile as it is now. Any other refusal shows under the switch. A read-only Linked machine sees the value with the
   switch turned off. On, the implementer writes the story before the PR and checks it with `harness/bin/story-check`
   (`harness/skills/ship-ticket/story-pr.md`), and `harness/bin/land` does not merge a ticket's PR without its story
-  or with a red check of it; off, neither happens. Either way, after the merge `land`'s documents PR appends to a
+  (but for a PR only in the folders of `code_stories.exempt_paths`, [Code stories](code-stories.md)) or with a red check
+  of it; off, neither happens. Either way, after the merge `land`'s documents PR appends to a
   ticket's story the step "What review found and what remains": the saved review verdict quoted as it is and the lines
   of the merged head it names, with no model call (`harness/skills/epic-wave/SKILL.md`, "The review step of the Code
   story"). When the state file of `land` holds the Epic's last PR with code (`land --epic-story`; an owner's acceptance

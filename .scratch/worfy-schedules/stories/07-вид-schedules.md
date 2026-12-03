@@ -195,3 +195,19 @@ registry.
 3. Почему у Missed нет «Session not found», а у Error без Session есть?
    - Ответ: у Missed run не начинался, Session и не ждали; Error начался и Session должен был иметь
    - Строки: `src/renderer/schedules/ScheduleHistory.tsx:65-72`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head f641ae6f7 = the reviewed head 2a696c879 with main merged into it (no conflict; the patch-id of the diff against main is the same). Main was red on Windows until worfy-polish 200 (#2544), and the red windows 2/3 of the former heads is that defect; no test was rerun. The verdict of the reviewed head:
+>
+> Head 2a696c879. Round 1 (a24c8d5a4): both lenses REJECTED: no local time on the card when the zones differ (spec), seven View buttons in the Header kept their labels, the list of a Linked machine did not follow its list of Projects, and no test held the Delete dialog to its own Schedule when the list changes. Round 2 (2a696c879, narrow): both VERIFIED; the named mutants and four new ones are red.
+>
+> Choices where the spec is silent: the second time is not shown when the zones differ and the hour is the same; Resume is there for a Schedule paused in Needs Accept; the badge leaves out Finished; New schedule, Edit, Review and Accept, Run now and Remove worktree are not shown until tickets 06 and 08.
+>
+> Noted (low, no ticket): a Linked machine of a build between tickets 03 and 07 sends no timeZone and its view stays in «Reading the Schedules…» (no build of that kind was released); acceptance-view.test.tsx answers schedules.list without timeZone.
+> Not verified: the snapshots of both themes and the widths in a real window (CI runs the e2e; the owner's acceptance has them); gate fast on this Mac is red on file-watcher tests tonight, fseventsd is overloaded.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: not measured

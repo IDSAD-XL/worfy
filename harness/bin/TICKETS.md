@@ -245,6 +245,8 @@ Where it lives:
 - the story of an epic — `<tickets root>/<epic>/story.md`;
 - in Silent mode both lie in the Workflow folder, and the branch gets nothing — as with Evidence lines.
 
+A PR that only adds or changes plain files in the folders of the profile's `code_stories.exempt_paths` needs no story.
+
 ````text
 # Code story — demo-cart 04: Cart total in cents
 
