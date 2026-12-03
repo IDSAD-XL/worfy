@@ -1,7 +1,8 @@
 # 187 — diagnosing-bugs молчит на просьбе найти регрессию производительности
 
 Type: bug
-Status: claimed 2026-12-03T06:01Z
+Status: done 2026-12-03T06:37Z
+PR: #2562
 Branch: worfy-polish/187
 Blocked by: None — can start immediately
 Source: матрица срабатывания skill-ов, worfy-harness-eval 14 (PR #2458), платный прогон 2026-11-30 на head
@@ -46,15 +47,20 @@ Source: матрица срабатывания skill-ов, worfy-harness-eval 1
 
 - [ ] Новый `description` в `harness/skills/diagnosing-bugs/SKILL.md` и пункт в `harness/skills/THIRD_PARTY.md`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-third-party-skills.test.ts test/contract/harness-plugin.test.ts` exit 0 · mac - · a9ead4e6bf3ac59a51af1d7ba3f1cc1b96f4cb20
+  - evidence: review pass · PR #2562 · - - · 8237a6092a434af503b24afa0fb867584925ba3b
 - [ ] Платный повтор `pnpm eval:harness -- --changed origin/main --billing credits` (сначала с `--dry-run`): case
   `trigger-diagnosing-bugs-2` вызывает `worfy:diagnosing-bugs` и проходит порог 0.8 (3 из 3 или score не ниже 0.8);
   `trigger-diagnosing-bugs-1` и `trigger-diagnosing-bugs-not` не ниже порога; строки `eval:harness …` — в описании PR.
+  - evidence: review pass · PR #2562 · - - · 8237a6092a434af503b24afa0fb867584925ba3b
 - [ ] Если `trigger-diagnosing-bugs-2` снова ниже порога — это второй провал подряд: вопрос владельцу в «Итог», а не
   третья правка.
+  - evidence: review pass · PR #2562 · - - · 8237a6092a434af503b24afa0fb867584925ba3b
 - [ ] Строка `diagnosing-bugs` в `.scratch/worfy-harness-eval/trigger-matrix.md` обновлена числами повтора.
+  - evidence: review pass · PR #2562 · - - · 8237a6092a434af503b24afa0fb867584925ba3b
 - [ ] `pnpm lint`, `pnpm typecheck`, contract test-ы `test/contract/harness-evals*.test.ts` — exit 0; `ci-ok` зелёный
   на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, `node scripts/vitest-electron.mjs` on the five test/contract/harness-evals*.test.ts exit 0; ci-ok is not in this line · mac - · a9ead4e6bf3ac59a51af1d7ba3f1cc1b96f4cb20
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47049322820/job/144063668179 · ci - · 8237a6092a434af503b24afa0fb867584925ba3b
 
 ## Итог
 
