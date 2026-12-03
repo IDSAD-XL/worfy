@@ -12,7 +12,7 @@ Guard проверял папку-источник `cp -r`, `mv` и `rsync` по
 
 ## 2. Ещё одна цель у glob-а и у источника с `/`
 
-Code: `harness/hooks/guard.mjs:1687-1697` · key lines: 1694, 1695, 1696
+Code: `harness/hooks/guard.mjs:1688-1698` · key lines: 1695, 1696, 1697
 
 ```js
                 const contents = prog === "rsync" && /[\\/]$/.test(s)
@@ -33,11 +33,12 @@ Code: `harness/hooks/guard.mjs:1687-1697` · key lines: 1694, 1695, 1696
 - Почему здесь: ticket называет `shellTargets`. Прежняя цель осталась, потому что GNU `cp -R x/.claude/ .` пишет `.claude`.
 - Без него: шесть команд ticket-а проходят.
 - Требование: [Что строить, пункт 1](../issues/179-guard-glob-и-слэш-в-источнике-cp-общий-helper-с-land.md#что-строить)
-- Риски и пробелы test-ов: источник в скобках и glob того, что удаляют `rm` и `mv`, не раскрываются; их ловит `land` при merge.
+- Риски и пробелы test-ов: источник в скобках без glob-а и glob того, что удаляют `rm` и `mv`, не раскрываются, а корень репозитория (`cp -R tmpl/ .`) не
+  считается такой папкой; их ловит `land` при merge.
 
 ## 3. Какой glob отказывают
 
-Code: `harness/hooks/guard.mjs:2025-2036` · key lines: 2030, 2032, 2034
+Code: `harness/hooks/guard.mjs:2026-2037` · key lines: 2031, 2033, 2035
 
 ```js
 function globLands(file, name, list, opts) {
@@ -63,7 +64,7 @@ function globLands(file, name, list, opts) {
 
 ## 4. Где решается и что пропускает trail
 
-Code: `harness/hooks/guard.mjs:2061-2064` · key lines: 2062
+Code: `harness/hooks/guard.mjs:2062-2065` · key lines: 2063
 
 ```js
         const hit = t.glob
@@ -115,7 +116,8 @@ function baseBranch(profile, originHead) {
 - Почему здесь: ticket просит общий helper в `harness/lib/`.
 - Без него: при `worktree.base` без `/` guard читал trail на локальной ветке, а `land` отказывал.
 - Требование: [Что строить, пункт 3](../issues/179-guard-glob-и-слэш-в-источнике-cp-общий-helper-с-land.md#что-строить)
-- Риски и пробелы test-ов: у guard-а сменился разбор редких `tickets.root` (`.`, `../x`, `~`) — он теперь как у `land`.
+- Риски и пробелы test-ов: у guard-а сменился разбор редких `tickets.root` (`.`, `../x`, `~`) — он теперь как у `land`: `.` и `../x` — папка
+  вне git, `~` в Full mode — имя внутри репозитория.
 
 ## 6. Что сознательно не меняли
 
@@ -123,15 +125,15 @@ function baseBranch(profile, originHead) {
 
 ## 7. Как проверено
 
-- `bash harness/hooks/tests/guard-verification.test.sh` — exit 0, 190 passed; с guard-ом base branch — exit 1, 20 failed.
-- `bash harness/bin/tests/land-verification.test.sh` — exit 0, 83 passed; новые случаи зелёные и со старым `land`.
-- 23 мутанта, 22 красные; зелёный назван в «Итог» ticket-а.
+- `bash harness/hooks/tests/guard-verification.test.sh` — exit 0, 199 passed; с guard-ом base branch — exit 1, 24 failed.
+- `bash harness/bin/tests/land-verification.test.sh` — exit 0, 86 passed; новые случаи зелёные и со старым `land`.
+- 31 мутант, 30 красных; зелёный назван в «Итог» ticket-а.
 
 ## Проверить себя
 
 1. Почему `mv *.md .github/` разрешён, а `mv tmpl/* .github/` — нет?
    - Ответ: у `*.md` конец `.md`, а у `workflows` и `actions` он другой; у `*` начало и конец пустые и подходят к любому имени.
-   - Строки: `harness/hooks/guard.mjs:2034`
+   - Строки: `harness/hooks/guard.mjs:2035`
 2. Почему `cp -r x/* ~/` не считается записью в защищённые области?
    - Ответ: раздел 5 зовёт `shellTargets` с `areas`, и новая цель там не добавляется.
-   - Строки: `harness/hooks/guard.mjs:1694`
+   - Строки: `harness/hooks/guard.mjs:1695`
