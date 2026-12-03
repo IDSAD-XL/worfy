@@ -185,3 +185,12 @@ worfy ничего не пишет в репозитории Project-ов — н
   - Правило «worfy ничего не пишет в репозитории Project-ов» остаётся: папка памяти по умолчанию лежит вне их. Если
     пользователь в своём `settings.json` сам назвал папку внутри репозитория, его Save и Delete пишут туда.
   - Linked machine не участвует: каналы раздела — `local`, память Project-а другой Machine не читается и не пишется.
+- 2026-12-03 — `worfy-polish` Ticket 180: исключение — новый transcript от «Fork from here». По нажатию человека main
+  создаёт один файл `<Claude home>/projects/<папка transcript-а источника>/<новый uuid>.jsonl` функцией `forkSession`
+  Agent SDK через `sessionStore` worfy (`src/main/vendors/claude/fork.ts`). Сам, без действия человека, worfy
+  transcript-ов не пишет.
+  - Только новое имя (флаг `wx`, права 0600): ни один существующий файл не пишется, исходный transcript только читается.
+  - Это не состояние worfy, а файл в формате Claude Code: дальше, после Resume, его пишет Claude Code, worfy — нет.
+  - Запись, которая не удалась, убирает свой недописанный файл; он остаётся, только если worfy убили посреди записи или
+    сам файл не удалось убрать.
+  - Linked machine с доступом Full вызывает это на той Machine, где Project; с доступом Read only — нет.

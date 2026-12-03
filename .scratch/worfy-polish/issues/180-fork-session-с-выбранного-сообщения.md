@@ -71,8 +71,7 @@ view пустой, а после перезапуска worfy место fork-а
 (`src/main/vendors/claude/fork.ts`): сама SDK ищет в `CLAUDE_CONFIG_DIR` процесса, а не в Claude home worfy. Исходный файл
 никто не пишет; новый создаётся рядом, с правами 0600, только если имени ещё нет.
 
-**Нужно решение Orchestrator-а:** теперь main сам создаёт файл в `<Claude home>/projects/<папка>/`. ADR-0005 (учёт того, что
-worfy хранит и пишет) это пока не называет — нужен Amendment; implementer ADR не правит.
+ADR-0005: Amendment 2026-12-03, назван Orchestrator-ом; владелец увидит в утреннем отчёте.
 
 **Решения, где Ticket молчит:**
 - Пункт есть на сообщении человека и на тексте агента. Нет: tool call и его результат, thinking, сообщение Subagent-а, текст

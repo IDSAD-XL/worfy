@@ -148,7 +148,7 @@ export function withRecords(events: readonly AgentEvent[], { texts, prompts }: T
 ## 6. Что сознательно не меняли
 
 Опции запроса (`options.ts`) прежние, поправлен только комментарий. Codex, Product Session и Session не из worfy не
-fork-аются. «Always allow», черновик и очередь не копируются. ADR-0005 не тронут: Amendment нужен от Orchestrator-а.
+fork-аются. «Always allow», черновик и очередь не копируются. Новый файл transcript-а назван в ADR-0005 (Amendment 2026-12-03).
 
 - Требование: [Что строить](../issues/180-fork-session-с-выбранного-сообщения.md#что-строить)
 
