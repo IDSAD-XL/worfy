@@ -2,13 +2,13 @@
 // and under them its history. A button asks main and changes nothing by itself: the card follows the list. Delete asks
 // the person first (owner's decision Q9). In a window on a Linked machine the Schedules are that Machine's, and only
 // Pause goes there: the other calls are `local` (src/shared/ipc/schedules.ts), so they have no button here.
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import { describeRule } from '../../shared/schedules/recurrence'
 import type { ScheduledRun, ScheduleState } from '../../shared/schedules/schedule'
 import { vendorLabel } from '../../shared/vendors/vendor'
 import { invoke, windowMachine } from '../ipc'
-import { useReadOnly } from '../projects/useProjects'
+import { useLinked } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Chip, type Status } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
@@ -37,6 +37,17 @@ function useAsk() {
   return { pending, refused, ask }
 }
 
+/**
+ * Whether the window may pause: on this Machine always, on a Linked machine with full access only (owner's decision Q3 of
+ * the spec; ADR-0066). Until main has said which access it is, the window may not.
+ */
+function useMayPause(): boolean {
+  const machine = windowMachine()
+  const linked = useLinked()
+  const access = linked?.machines.find(({ id }) => id === machine)
+  return machine === null || (access?.sharing === 'yes' && !access.readOnly)
+}
+
 export interface ScheduleCardProps {
   schedule: ScheduleView
   /** The time zone of the Machine it runs on. */
@@ -53,15 +64,21 @@ export interface ScheduleCardProps {
 export function ScheduleCard({ schedule, timeZone, projectName, onEdit, onRemoveWorktree, onDelete }: ScheduleCardProps) {
   const { id, name, state, paused } = schedule
   const here = windowMachine() === null
-  const readOnly = useReadOnly()
+  const mayPause = useMayPause()
   const { pending, refused, ask } = useAsk()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const historyId = useId()
+  const card = useRef<HTMLElement>(null)
   // One element that is Pause or Resume: the focus stays on it when the state changes.
-  const toggle = state === 'Active' ? (readOnly === null ? 'Pause' : null) : here && paused !== null && state !== 'Finished' ? 'Resume' : null
+  const toggle = state === 'Active' ? (mayPause ? 'Pause' : null) : here && paused !== null && state !== 'Finished' ? 'Resume' : null
+  const press = async (button: HTMLElement): Promise<void> => {
+    const done = await ask(toggle === 'Pause' ? 'schedules.pause' : 'schedules.resume', id)
+    // On a Linked machine the paused card has no Resume: the focus goes from the button to the card.
+    if (done && !here && [button, document.body].includes(document.activeElement as HTMLElement)) card.current?.focus()
+  }
   return (
-    <article className="w-sch-card" aria-label={name} data-schedule={id} tabIndex={-1}>
+    <article ref={card} className="w-sch-card" aria-label={name} data-schedule={id} tabIndex={-1}>
       <div className="w-sch-card__head">
         <h3 className="w-sch-card__name">{name}</h3>
         <Chip variant={CHIP[state]} label={state} data-testid="schedule-state" />
@@ -91,9 +108,9 @@ export function ScheduleCard({ schedule, timeZone, projectName, onEdit, onRemove
         {toggle !== null ? (
           <Button
             aria-disabled={pending}
-            onClick={({ detail }) => {
+            onClick={({ detail, currentTarget }) => {
               // The second click of a double click may find the button renamed: it is meant for neither.
-              if (detail < 2) void ask(toggle === 'Pause' ? 'schedules.pause' : 'schedules.resume', id)
+              if (detail < 2) void press(currentTarget)
             }}
           >
             {toggle}

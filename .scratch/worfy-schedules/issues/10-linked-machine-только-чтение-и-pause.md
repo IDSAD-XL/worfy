@@ -1,7 +1,8 @@
 # 10: Linked machine — Schedules только для чтения и Pause при Full access
 
 Type: task
-Status: open
+Status: claimed 2026-12-03T00:06Z
+Branch: worfy-schedules/10
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решения по реализации» («Linked machine»); решения владельца Q4, Q17
 grilling-а и Q3 spec-а; «Волны», Wave 4
