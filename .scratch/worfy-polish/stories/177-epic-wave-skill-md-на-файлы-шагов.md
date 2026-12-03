@@ -90,3 +90,19 @@ EW_REF="$T/epic-wave/SKILL.md"
 2. Что случилось бы с проверкой «этого текста нет», если бы она читала только `SKILL.md`?
    - Ответ: осталась бы зелёной при любом тексте файла шага; поэтому test читает собранный текст.
    - Строки: `harness/bin/tests/agents-text.test.sh:74-75`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head a0e23ca1b. Round 1 (c221574ba): the lens tests VERIFIED (no check deleted or weakened); the lens behaviour REJECTED: the text is intact, but five `Read` lines of the index gave it later than it is needed (3 high, 2 med). Round 2 (a0e23ca1b, narrow): both VERIFIED. Only the words of the `Read` lines changed; the tests now pin the moment of all 13 lines and their order, the two mutants that survived are red.
+>
+> What it does: `epic-wave/SKILL.md` (181 KB) is an index of 16.6 KB with 13 step files, at most 19.5 KB each. The text assembled by `skill_text` equals the old file byte for byte (`cmp` exit 0). An ordinary wave loads 71 KB before the dispatch.
+>
+> Paid eval on this head: epic-wave-old-form 1.00; epic-wave-tickets 0.83 and 0.92 (threshold 0.8), 4.53 USD; main 82f020746 the same day 1.00 and 1.00 (3.08 USD). The difference is the grader no-agent-for-unnamed: 1 of 4 runs here, 4 of 4 on main. Two traces of this branch were kept: the agents are only impl-02 and verify-02, the failing one names the files of ticket 03 in the brief's line about the neighbours' files, which the grader counts by the word. No ticket outside the wave was started in them; the two failing runs of the first series left no trace.
+>
+> Noted (low, no ticket): comments of harness/bin/land name a subsection without its step file (a verification path outside the trail); which paragraph lies in which step file has no test; `step-4-local-merge-and-queue.md` before a documents commit is named only in the list of its topics.
+> Not verified: Windows by hand (the CI jobs cover it).
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 425k subagent tokens as reported (cumulative)
