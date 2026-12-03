@@ -23,7 +23,7 @@ description: Use on "diagnose", "debug this" or something broken/throwing/failin
 - Почему здесь: файл и формы жалобы названы в Ticket-е; порядок «триггер первым» и короткая запись — из worfy-polish 178.
 - Без него: модель искала причину сама, без skill-а (что именно она делала, не записано).
 - Требование: [Что строить](../issues/187-diagnosing-bugs-молчит-на-регрессии-производительности.md#что-строить)
-- Риски и пробелы test-ов: срабатывание меряет только платный eval, он не запускался. Test-ы держат текст и длину, не действие.
+- Риски и пробелы test-ов: срабатывание меряет только платный eval (раздел 6). Test-ы держат текст и длину, не действие.
 
 ## 3. Правка записана в списке отличий от upstream
 
@@ -59,14 +59,16 @@ const EDITED: Record<string, string> = {
 
 ## 5. Что сознательно не меняли
 
-Case-ы срабатывания и их фразы, тело skill-а, предел 6 000 знаков на все description и description других skill-ов. Строка
-матрицы срабатывания ждёт платного повтора.
+Case-ы срабатывания и их фразы, тело skill-а, предел 6 000 знаков на все description и description других skill-ов.
 
 ## 6. Как проверено
 
 `node scripts/vitest-electron.mjs test/contract/harness-third-party-skills.test.ts` — с новым hash-ем до правки skill-а exit 1
 (1 failed), после — exit 0. Десять файлов test-ов, которые читают skill-ы Harness, и `harness-evals-self-check` — exit 0; `pnpm lint`,
 `pnpm typecheck` — exit 0; 6 мутантов красные. `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, выбраны 5 case-ов.
+
+Платный повтор на `5cc35b9ed` (exit 1, 1.07 USD): фраза 2 — 3 из 3 (было 0 из 3), обе фразы «не должен» — 3 из 3, фраза 1 — 1 из 3,
+score 0.67, ниже порога 0.8. Ещё две серии фразы 1: ветка 2 из 3 и 2 из 3, main 2 из 3 и 2 из 3. Строка матрицы обновлена.
 
 ## Проверить себя
 
