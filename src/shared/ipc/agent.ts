@@ -131,6 +131,18 @@ export const agentCommands = invokeChannel('agent.commands', z.object({ sessionI
 export const agentInterrupt = invokeChannel('agent.interrupt', z.object({ sessionId }), z.object({ interrupted: z.boolean() }), 'project', 'write')
 
 /**
+ * «Move to background» (worfy-polish ticket 205): the foreground command or Subagent the tool call `toolUseId` runs, or
+ * all of them (null), goes on as a background task and the turn goes on. `refused`: nothing was moved, and why.
+ */
+export const agentMoveToBackground = invokeChannel(
+  'agent.moveToBackground',
+  z.object({ sessionId, toolUseId: z.string().min(1).nullable() }),
+  z.object({ refused: z.string().nullable() }),
+  'project',
+  'write',
+)
+
+/**
  * Restart of the hint line of a quiet turn (worfy-stuck-agents ticket 06): the turn is interrupted, the old
  * process exits, and a new one resumes the same conversation in the same Session (ADR-0064). Refused with an
  * error for an unattended or stopped Session. While background tasks of the Session live nothing restarts:
@@ -256,6 +268,7 @@ declare module './channels' {
     'agent.attachPick': typeof agentAttachPick
     'agent.commands': typeof agentCommands
     'agent.interrupt': typeof agentInterrupt
+    'agent.moveToBackground': typeof agentMoveToBackground
     'agent.restart': typeof agentRestart
     'agent.close': typeof agentClose
     'agent.list': typeof agentList

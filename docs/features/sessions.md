@@ -168,6 +168,16 @@ goes until "Send queued". An empty queue is never held. A queue does not outlive
 Orchestrator's queue moves to the new process when Autopilot gives it back. A queue cut off by a restart of worfy comes
 back with its Session (see "After a restart" above): its texts and files, but not the images, which a notice line counts.
 
+**Move to background.** A foreground command (Bash) or Subagent holds the turn, and with it every message that waits. Once it
+has run for 5 seconds, "Move to background" stands on its row in the Session view, in the line "Waiting to send" and at the
+first message of the queue, in the "N queued" list and in a Product Session's chat. The row's icon moves that call, the other
+places move every one. The command is not cut off: its call answers at once, the turn goes on, the row says "running" until
+the end comes as that of any background task, and the waiting message goes by the queue, when the turn ends. A call that waits
+for a permission answer, and a held queue, have no such action. A refusal of the agent
+(`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, nothing left to move) is a toast. Only a Session that worfy runs on Claude Code has
+it: no Codex Session, and no Session of a terminal or of another app. It needs the same access from a Linked machine as
+Interrupt: on a read-only screen it shows inactive and says why.
+
 **Interrupt.** The Session view's button, or Esc in its input field, works in `busy` and `needs_permission`. An Esc that
 closes a popup of the field, such as the slash menu, the "N queued" list or the Effort slider, only closes the popup and
 leaves the turn running; the next Esc in the field interrupts. Interrupt holds
@@ -520,6 +530,7 @@ for a process also asks the system.
 | Queue, permissions, saved settings | `src/main/agent/queue.ts`, `src/main/agent/permissions.ts`, `src/main/agent/session-settings.ts` |
 | Rules of Resume and closing | `src/main/agent/resume.ts` |
 | Fork from here: the copy of the transcript in a worker thread, the new Node, the item | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
+| Move to background: the calls that can be moved, the buttons, the call to the agent | `src/renderer/session/move-to-background.ts`, `src/renderer/session/MoveToBackground.tsx`, `src/main/agent/session.ts` (`moveToBackground`), `src/main/vendors/claude/session.ts` |
 | Icons under a message: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
 | Live Session Nodes, Orchestrator | `src/main/agent/node-sessions.ts`, `src/main/agent/orchestrator.ts` |
 | Continuation after a restart: the record, the rules, the message, the chip | `src/main/agent/live-sessions.ts`, `src/main/agent/continuity.ts`, `src/shared/agent/continue-plan.ts` (`restartText`), `src/renderer/canvas/nodes/SessionNode.tsx` |
@@ -573,6 +584,8 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
   its worker thread, one that dies or hangs, and the copy made from app.asar; `test/contract/session-fork-app.test.ts`: what the
   app's Node Sessions fork with; `test/contract/main-thread-budget.test.ts` (`session-fork`): a transcript of 120 000 records.
 - `test/unit/transcript-actions.test.tsx`: the icons under a message.
+- `test/unit/move-to-background.test.tsx`, `test/contract/agent-move-to-background.test.ts`,
+  `test/contract/move-to-background-sdk.test.ts`: Move to background; the last over the real SDK and a stand-in process.
 - `test/unit/session-store.test.tsx`: the renderer store, its updates per frame and its readers per Session.
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,

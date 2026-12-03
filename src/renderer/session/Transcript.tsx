@@ -14,6 +14,8 @@ import { Narration } from './Narration'
 import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, toolSegments, type SubagentRun, type ToolCall, type TranscriptItem } from './fold'
 import { formatDuration } from './format'
 import { MessageAttachments } from './MessageAttachments'
+import { MoveToBackgroundContext } from './move-to-background'
+import { MoveRowToBackground } from './MoveToBackground'
 import { answeredQuestion, ProductSessionContext, productChatItems, shownInProductChat, type ChatQueue } from './product-session'
 import { ResolvedQuestions } from './QuestionCard'
 import { QueuedRows } from './QueuedMessages'
@@ -387,16 +389,19 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
   const summary = call.subagent?.description ?? toolSummary(call.input)
   return (
     <div className="w-tr__tool" data-testid="tool-call" data-tool={call.name}>
-      <button type="button" className="w-tr__tool-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Chevron open={open} />
-        <span className="w-tr__tool-name" data-find={partId(row, `${call.id}:name`)}>
-          {call.name}
-        </span>
-        <span className="w-tr__tool-summary w-mono" title={summary} data-find={partId(row, `${call.id}:line`)}>
-          {summary}
-        </span>
-        <ToolStatus call={call} />
-      </button>
+      <div className="w-tr__tool-head">
+        <button type="button" className="w-tr__tool-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Chevron open={open} />
+          <span className="w-tr__tool-name" data-find={partId(row, `${call.id}:name`)}>
+            {call.name}
+          </span>
+          <span className="w-tr__tool-summary w-mono" title={summary} data-find={partId(row, `${call.id}:line`)}>
+            {summary}
+          </span>
+          <ToolStatus call={call} />
+        </button>
+        <MoveRowToBackground id={call.id} />
+      </div>
       {open ? (
         <div className="w-tr__tool-details">
           <pre className="w-tr__pre w-mono">{clip(json(call.input))}</pre>
@@ -811,6 +816,8 @@ const aboveBottom = (log: HTMLElement): number => log.scrollHeight - log.scrollT
 export function Transcript(props: TranscriptProps) {
   const { events, firstIndex = 0, earlier, hideTools, find, logRef, sessionId = null, working = false, queued = null, narration = null, jump = null, onJump } = props
   const inProduct = useContext(ProductSessionContext)
+  // «Move to background» on the rows of running calls (worfy-polish ticket 205).
+  const background = useContext(MoveToBackgroundContext)
   const folded = useMemo(() => foldTranscript(events, extensionTypes, firstIndex), [events, firstIndex])
   // A Product Session's chat draws the conversation only; the rows are folded as for any Session.
   const items = useMemo(() => (inProduct ? productChatItems(folded) : folded), [inProduct, folded])
@@ -1182,9 +1189,14 @@ export function Transcript(props: TranscriptProps) {
   }, [])
   useEffect(() => endCopied, [endCopied])
 
-  /** A click on an icon under a message (MessageActions): the one handler of the whole list. */
+  /** A click on an icon under a message (MessageActions) or on a running call's (MoveRowToBackground): the one handler of the whole list. */
   const onAction = (event: ReactMouseEvent) => {
     const button = event.target instanceof Element ? event.target.closest('[data-message-action]') : null
+    if (button?.getAttribute('data-message-action') === 'background') {
+      const id = button.getAttribute('data-tool-use-id')
+      if (id !== null) background?.move(id)
+      return
+    }
     const at = index.get(button?.closest('[data-item]')?.getAttribute('data-item') ?? '')
     const item = at === undefined ? undefined : items[at]
     if (button === null || item === undefined) return
@@ -1307,7 +1319,7 @@ export function Transcript(props: TranscriptProps) {
 
   return (
     <>
-      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- one listener for the icons of every message inside, which are buttons: a key on them comes up as a click. */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- one listener for the icons of every row inside, which are buttons: a key on them comes up as a click. */}
       <div
         ref={(element) => {
           log.current = element

@@ -19,6 +19,7 @@ import { ExternalSessionPanel } from './ExternalSessionPanel'
 import { dropRefusal, useChatDrop } from './chat-drop'
 import { draftKey, readDraft } from './drafts'
 import { MessageInput, type MessageInputHandle, type OutgoingMessage } from './MessageInput'
+import { MoveToBackgroundContext, useMoveToBackground } from './move-to-background'
 import { useOpenedSession } from './navigation'
 import { useWaitingRequests } from './open-requests'
 import { AcceptedAdvice, ProductSessionPanel, ProductTopicName } from './ProductSessionPanel'
@@ -277,6 +278,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
   // Comments on quotes of the agent's messages (worfy-polish ticket 102): kept per SDK session, as its
   // messages are; none on a read-only screen, which has no input field to send them.
   const readOnly = useReadOnly()
+  const background = useMoveToBackground({ sessionId, busy, events, liveFrom: events.length - live.length, refusal: readOnly })
   const fork = useFork(projectId, transcriptId)
   // The user's prompts shown: a sent round's comments wait for theirs (QuoteComments.tsx).
   const prompts = useMemo(() => events.flatMap((event) => (event.type === 'notice' && event.kind === 'user' ? [{ text: event.text, at: event.at ?? null }] : [])), [events])
@@ -326,6 +328,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
 
   // The transcript and the input field: the body of a plain Session, the chat of a Product Session.
   const chat = (
+    <MoveToBackgroundContext.Provider value={background}>
     <section className="w-session__main" aria-label="Session" {...drop.handlers}>
       {drop.overlay}
       {/* The chat's own heading in a Product Session, as in the owner's prototype (worfy-product-session ticket 19, Q5). */}
@@ -373,6 +376,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
       ) : null}
       <MessageInput ref={input} key={nodeId} nodeId={nodeId} draft={draftKey('chat', projectId, nodeId)} sessionId={sessionId} busy={busy} history={history} recipient={heading} product={product} above={<><SideQuestions id={sideQuestionKey(projectId, nodeId)} projectId={projectId} sessionId={sessionId} conversation={claudeSessionId} />{quotes.tray}</>} comments={quotes.count} onSend={send} onInterrupt={interrupt} />
     </section>
+    </MoveToBackgroundContext.Provider>
   )
 
   return (

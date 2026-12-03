@@ -288,6 +288,7 @@ describe('the fake agent plays only shapes the real SDK sent', () => {
 /** The methods of QueryHandle, at run time; tsc keeps the list whole. */
 const HANDLE_METHODS = [
   'interrupt',
+  'backgroundTasks',
   'close',
   'accountInfo',
   'setModel',

@@ -186,6 +186,13 @@ export interface SessionHandle {
   /** Sends a message: queued while a turn runs, or into the turn when the Vendor can steer. */
   send(message: SessionMessage): Promise<void>
   interrupt(): Promise<void>
+  /**
+   * Moves the running foreground call `toolUseId` — a command or a Subagent — to the background, or all of them (null):
+   * each call answers at once, the turn goes on, and the end of the task comes as that of any background task
+   * (worfy-polish ticket 205). False: nothing was moved. Rejects with the agent's refusal. null: the running agent
+   * cannot. Absent: a Vendor that cannot.
+   */
+  moveToBackground?(toolUseId: string | null): Promise<boolean> | null
   /** Ends the process: its events end, and a permission request it still has open is withdrawn. */
   close(): void
   /** null: the Vendor's default model (for Claude, the user's own model from settings.json). */

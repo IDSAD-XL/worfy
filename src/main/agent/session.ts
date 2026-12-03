@@ -230,6 +230,12 @@ function offeredRefusal(capabilities: Capabilities, change: SettingsChange): str
 /** Whether a Session state is a running turn. */
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
 
+/** Why «Move to background» moved nothing (Session.moveToBackground, worfy-polish ticket 205). */
+export const NOTHING_TO_MOVE = 'Nothing to move: no such command runs in the foreground any more'
+export const CANNOT_MOVE = 'The agent of this Session cannot move a command to the background'
+/** The longest refusal of the agent's own shown, in characters. */
+const REFUSAL_TEXT = 200
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 export class Session {
@@ -550,6 +556,24 @@ export class Session {
     this.permissions.cancelAll()
     await handle.interrupt()
     return true
+  }
+
+  /**
+   * «Move to background» (worfy-polish ticket 205): the running foreground call `toolUseId`, or all of them (null),
+   * goes on as a background task. Nothing is interrupted and the queue is left alone: its first message goes when the
+   * turn ends, as always. Answers why nothing was moved; null: it was.
+   */
+  async moveToBackground(toolUseId: string | null): Promise<string | null> {
+    this.assertOpen()
+    const handle = this.run?.handle
+    if (!inTurn(this.stateValue) || !handle) return NOTHING_TO_MOVE
+    try {
+      const moved = (await handle.moveToBackground?.(toolUseId)) ?? null
+      return moved === null ? CANNOT_MOVE : moved ? null : NOTHING_TO_MOVE
+    } catch (error) {
+      const line = messageOf(error).split(/\r?\n/u, 1)[0] ?? ''
+      return `The agent refused: ${line.length > REFUSAL_TEXT ? `${line.slice(0, REFUSAL_TEXT)}…` : line}`
+    }
   }
 
   /**

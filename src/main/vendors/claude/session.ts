@@ -468,6 +468,10 @@ class ClaudeSession implements SessionHandle, ClaudeLiveSession, ClaudeMcpLive {
     await this.queryValue?.interrupt()
   }
 
+  moveToBackground(toolUseId: string | null): Promise<boolean> | null {
+    return this.queryValue?.backgroundTasks?.(toolUseId ?? undefined) ?? null
+  }
+
   close(): void {
     const query = this.queryValue
     this.end()

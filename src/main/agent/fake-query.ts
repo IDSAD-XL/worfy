@@ -21,6 +21,10 @@
 // (setModel, setPermissionMode, applyFlagSettings for effort, reconnectMcpServer, toggleMcpServer, reloadPlugins) and
 // the settings it started with. getContextUsage() and mcpServerStatus() are reads, not control calls,
 // and are not recorded.
+// backgroundTasks() (worfy-polish ticket 205) has the SDK's contract: the foreground calls are those of Bash and the Agent
+// tool the fake agent played with no result yet (main thread, no `run_in_background`); moving the call `id` releases
+// `background:<id>` (FakeReleases), and the script then plays what Claude Code sends: the task in
+// background_tasks_changed, the call's result, the rest of the turn. It rejects while CLAUDE_CODE_DISABLE_BACKGROUND_TASKS is set.
 // After setModel or setPermissionMode, its system/init messages carry the new model and mode, as
 // Claude Code's next turn does (ticket 06, question 6). Effort is not in system/init, here as in
 // Claude Code. Each answer canUseTool gave is recorded with the tool and its input. close() while
@@ -31,6 +35,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ASK_USER_QUESTION, MULTI_SELECT_SEPARATOR } from '../../shared/agent/questions'
 import type { SessionSettings } from '../../shared/agent/settings'
+import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import type { CommandInfoLike } from './commands'
 import { FakeReleases } from './fake-releases'
 import { configOf, folderOf, initCommands, isInit, parseScript, type Account, type ContextAnswer, type McpAdded, type McpAnswer, type Step } from './fake-script'
@@ -57,6 +62,8 @@ export type FakeCall =
   | { kind: 'toggleMcpServer'; name: string; enabled: boolean }
   /** The user's plugins and MCP servers read again: how a server added while the query runs is taken in (worfy-mcp-live ticket 03). */
   | { kind: 'reloadPlugins' }
+  /** Foreground calls moved to the background (worfy-polish ticket 205); null: all of them. */
+  | { kind: 'backgroundTasks'; toolUseId: string | null }
   /** close() while background tasks lived: Claude Code would have killed these (task ids). */
   | { kind: 'close'; backgroundTasks: string[] }
   /** A query of the MCP inventory started (fakeInventoryStarter, worfy-mcp-live ticket 05): no message, no Profile list. */
@@ -92,6 +99,17 @@ function liveTaskIds(message: unknown): string[] | null {
   return (value.tasks as { task_id?: unknown; ambient?: unknown }[]).filter((task) => task.ambient !== true).map((task) => String(task.task_id))
 }
 
+/** Follows the foreground calls: a Bash or Agent call of the main thread adds its id, its result takes it out, and so does the end of the turn. */
+function trackForeground(calls: Set<string>, message: unknown): void {
+  const value = message as { type?: unknown; parent_tool_use_id?: unknown; message?: { content?: unknown } }
+  if (value?.type === 'result') calls.clear()
+  if ((value?.type !== 'assistant' && value?.type !== 'user') || (value.parent_tool_use_id ?? null) !== null || !Array.isArray(value.message?.content)) return
+  for (const block of value.message.content as { type?: unknown; id?: unknown; name?: unknown; tool_use_id?: unknown; input?: { run_in_background?: unknown } }[]) {
+    if (block.type === 'tool_use' && (block.name === 'Bash' || AGENT_TOOLS.has(String(block.name))) && block.input?.run_in_background !== true) calls.add(String(block.id))
+    if (block.type === 'tool_result') calls.delete(String(block.tool_use_id))
+  }
+}
+
 /** Registry entries written by fake queries of this process; numbers their files. */
 let registered = 0
 
@@ -117,6 +135,8 @@ class FakeQuery implements QueryHandle {
   private cancelRelease: (() => void) | null = null
   /** The background tasks the last background_tasks_changed played left alive. */
   private liveTasks: string[] = []
+  /** The calls that run in the foreground (trackForeground). */
+  private readonly foreground = new Set<string>()
   private readonly steps: Step[]
   private readonly account: Account
   private readonly models: ModelInfoLike[]
@@ -475,6 +495,17 @@ class FakeQuery implements QueryHandle {
     }
   }
 
+  backgroundTasks(toolUseId?: string): Promise<boolean> {
+    this.record({ kind: 'backgroundTasks', toolUseId: toolUseId ?? null })
+    if ((process.env['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS'] ?? '') !== '') return Promise.reject(new Error('Background tasks are disabled for this session'))
+    const moved = [...this.foreground].filter((id) => toolUseId === undefined || id === toolUseId)
+    for (const id of moved) {
+      this.foreground.delete(id)
+      this.releases.release(`background:${id}`)
+    }
+    return Promise.resolve(toolUseId === undefined || moved.length > 0)
+  }
+
   interrupt(): Promise<unknown> {
     this.interruptRequested = true
     this.abortRequests()
@@ -522,6 +553,7 @@ class FakeQuery implements QueryHandle {
             // Lets the consumer react between messages, as a real stream would.
             await Promise.resolve()
             this.liveTasks = liveTaskIds(line.message) ?? this.liveTasks
+            trackForeground(this.foreground, line.message)
             yield this.current(line.message)
             break
           case 'wait_message':

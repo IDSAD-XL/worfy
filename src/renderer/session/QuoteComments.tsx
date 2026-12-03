@@ -7,6 +7,7 @@ import { label as shortcutLabel, matches as matchesShortcut } from '../shortcuts
 import { dismissToast, showToast } from '../toast/toasts'
 import { readCommentImage } from './comment-image'
 import type { OutgoingMessage } from './MessageInput'
+import { MoveAllToBackground } from './MoveToBackground'
 import { anchorRange, chipWords, composeRound, imageRefusal, inTextOrder, linesLabel, onMessages, overlapping, squash, trimRange, type CommentImage, type QuoteComment } from './quote-comments'
 import { ClockIcon, CommentPopover, ContextMenu, HoverCard, ImageIcon, QuoteIcon, SelectionButton, type Menu, type MenuItem, type Popover, type Selected, type Selection } from './QuoteCommentParts'
 import { onQueuedMessageRemoved } from './queue-removals'
@@ -716,6 +717,7 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
               Waiting to send · <b>{plural(round.comments.length, 'comment')}</b>
             </span>
             <span className="w-qtray__spacer" />
+            <MoveAllToBackground className="w-qtray__link" text />
             <button type="button" className="w-qtray__link" data-testid="quote-waiting-back" onClick={() => settlePending(storeKey, round.id, 'back')}>
               Back to drafts
             </button>
