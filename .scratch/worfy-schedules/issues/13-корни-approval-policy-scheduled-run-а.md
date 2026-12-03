@@ -47,10 +47,13 @@ test-ам» (`schedule-approval-roots.test.ts`); решение владельц
 - [ ] Корни scheduled run-а — его worktree, `schedule-tmp/<run>` и scratchpad; push — park; прежние test-ы Approval
       policy не менялись.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/auto-approve-*.test.ts test/unit/autopilot-*.test.ts test/unit/autopilot-*.test.tsx test/unit/schedule-*.test.ts test/contract/auto-approve-*.test.ts test/contract/autopilot-*.test.ts test/contract/autopilot.test.ts test/contract/guard-policy-parity.test.ts` exit 0 · mac - · a637fa9294bf89ee5286a3cdb7e6715f88a58e7b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/auto-approve-*.test.ts test/unit/autopilot-*.test.ts test/unit/autopilot-*.test.tsx test/unit/schedule-*.test.ts test/contract/auto-approve-*.test.ts test/contract/autopilot-*.test.ts test/contract/autopilot.test.ts test/contract/guard-policy-parity.test.ts` exit 0, 60 files · mac - · 1b608299113b1615394b2cf6f92e8d67b445fc15
 - [ ] `schedule-approval-roots.test.ts` зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-approval-roots.test.ts` exit 0 · mac - · a637fa9294bf89ee5286a3cdb7e6715f88a58e7b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-approval-roots.test.ts` exit 0, 27 tests · mac - · 1b608299113b1615394b2cf6f92e8d67b445fc15
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · a637fa9294bf89ee5286a3cdb7e6715f88a58e7b
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 1b608299113b1615394b2cf6f92e8d67b445fc15
 
 ## Итог
 
@@ -69,6 +72,11 @@ Ticket 06 запускает Session (`SessionLaunch.approval`): режим, о�
   checkout. У Run-а Autopilot-а там стоит сам Orchestrator, и запись вне `.scratch` — park.
 - **Worktree run-а берётся по пути из `git worktree list`** (сверка по реальному пути); рабочая копия Project-а и папка
   не из списка — ошибка старта, папка временных файлов тогда не создаётся. Run без политики идёт как при Off.
+- **Корень не привязан к ветке:** worktree — корень, пока его путь есть в списке git, на какой бы ветке он ни стоял
+  (агент может завести в нём свою), и после `git worktree remove` и `add` на тот же путь. Нет в списке — корня нет.
+- **При открытии на месте worktree-а, `schedule-tmp` и `schedule-tmp/<run>` — настоящие папки,** не ссылки и не junction,
+  а `.git` worktree-а ведёт в этот репозиторий; иначе ошибка. Run открывают снова после перезапуска, и пути пишутся
+  заново. Ссылки выше (`/tmp`, `/var`) допускаются. Project внутри самого worktree-а — ошибка.
 - **`<run>` — id run-а из истории (UUID), его даёт Ticket 06:** так Session, продолженная после перезапуска (ADR-0108),
   получает ту же папку. Не UUID — ошибка.
 - **`TMPDIR` процесса сам по себе не корень** (у Run-а Autopilot-а — корень, даже чужого run-а): Session scheduled run-а
@@ -76,7 +84,9 @@ Ticket 06 запускает Session (`SessionLaunch.approval`): режим, о�
 - **В Off Session стартует без `TMPDIR` и окружения git,** как у Run-а.
 - **`judgePush`: вопрос — и на то, что политика разрешила бы, не прочитала, или на чём упала;** отказ только у hard deny,
   дословно по ADR-0118. Force push внутри непрочитанной команды человек увидит как вопрос.
-- **После `close()`** режим — Off, `judge` — отказ `no-run`, ждать человека нельзя.
+- **После `close()`** режим — Off, `judge` — отказ `no-run`, и запросу, который судили в этот момент, тоже; ждать
+  человека нельзя. `judgePush` тогда — `refuse`: ADR-0118 об этом молчит, а закрытому run-у пушить нечего. Session,
+  которую после run-а ведёт человек, hook Ticket-а 06 спрашивать `judgePush` не должен.
 - **Реальный путь scratchpad-а записывается при первом запросе,** который его назвал: на старте его ещё нет.
 
 Осталось Ticket-у 06: остатки `schedule-tmp` после падения worfy никто не убирает; подсказки политики (`HINTS`) называют

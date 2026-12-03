@@ -11,7 +11,7 @@ scratchpad. Scheduled run-у нужны свои, без `.scratch`, и отве
 
 ## 2. Один суд запроса, корни даёт тот, кто его открыл
 
-Code: `src/main/agent/auto-approve/run-approval.ts:489-504` · key lines: 493, 503, 504
+Code: `src/main/agent/auto-approve/run-approval.ts:490-505` · key lines: 494, 504, 505
 
 ```ts
 export function policyJudge(source: JudgeSource, start: readonly string[], rootsAt: (checkouts: readonly Checkout[], at: ApprovalAt) => RequestRoots): (request: ApprovalRequest, at: ApprovalAt) => Promise<Decision> {
@@ -37,38 +37,100 @@ export function policyJudge(source: JudgeSource, start: readonly string[], roots
 - Почему здесь: файл назван в Ticket-е. Почему общая функция, а не копия, — не записано.
 - Без него: чтение git, сверка `commondir` и окружения жили бы в двух местах.
 - Требование: [Что строить](../issues/13-корни-approval-policy-scheduled-run-а.md#что-строить)
-- Риски и пробелы test-ов: перенос проверяют прежние test-ы Approval policy и Autopilot-а, они не правились.
+- Риски и пробелы test-ов: прежние test-ы не ловили потерю `.scratch` и `autopilot-tmp/<run>` из `start` у Run-а; это
+  держат два новых test-а «openRunApproval» в `schedule-approval-roots.test.ts`.
 
-## 3. Корень — worktree, который назвал git, и не рабочая копия
+## 3. Корень — worktree, который назвал git, и ничто на его месте
 
-Code: `src/main/schedules/approval.ts:60-71` · key lines: 66, 68
+Code: `src/main/schedules/approval.ts:77-89` · key lines: 79, 81, 85
 
 ```ts
-async function listedWorktree(options: ScheduleApprovalOptions): Promise<string> {
+async function listedWorktree(options: ScheduleApprovalOptions, commonDir: string | null): Promise<string> {
   const platform = options.platform ?? process.platform
-  const realOf = (path: string): Promise<string | null> => realpath(path).catch(() => null)
-  const [checkouts, root, wanted] = await Promise.all([readCheckouts(options.root, readsEnv(options)), realOf(options.root), realOf(options.worktree)])
-  if (checkouts === null || root === null) throw new Error(`could not read the worktrees of ${options.root}`)
-  // The first is the main checkout; a Project may be a linked worktree itself.
-  for (const { path } of checkouts.slice(1)) {
-    const real = await realOf(path)
-    if (real !== null && wanted !== null && samePath(real, wanted, platform) && !samePath(real, root, platform)) return path
+  const [checkouts, root, wanted, real] = await Promise.all([readCheckouts(options.root, readsEnv(options)), realOf(options.root), isFolder(options.worktree), realOf(options.worktree)])
+  if (checkouts === null || root === null || commonDir === null) throw new Error(`could not read the worktrees of ${options.root}`)
+  if (wanted && real !== null && !isWithin(root, real)) {
+    // The main checkout is none: its .git names no worktree of the common folder.
+    for (const { path } of checkouts) {
+      const listed = await realOf(path)
+      if (listed !== null && samePath(listed, real, platform) && (await isFolder(path)) && (await sharesGitDir(path, commonDir, platform))) return path
+    }
   }
   throw new Error(`${options.worktree} is not a worktree of ${options.root} besides the Project's own`)
 }
 ```
 
-- Что делает: ищет worktree run-а в `git worktree list` по реальному пути и берёт путь так, как его пишет git. Рабочей
-  копии Project-а и чужой папке отказывает.
-- Почему здесь: `src/main/schedules/approval.ts` назван в Ticket-е. Политика сравнивает пути worktree-а и списка git как
-  они написаны (`prepare`, `src/main/agent/auto-approve/policy.ts`).
-- Без него: путь, записанный иначе, чем у git, стал бы сразу корнем и «чужим worktree-ом», а ничья — hard deny.
+- Что делает: ищет worktree run-а в `git worktree list` по реальному пути и берёт путь так, как его пишет git.
+  Отказывает рабочей копии, Project-у внутри worktree-а, чужой папке, ссылке (и junction) на месте worktree-а и папке,
+  `.git` которой ведёт не в этот репозиторий.
+- Почему здесь: `src/main/schedules/approval.ts` назван в Ticket-е. Run открывают снова после перезапуска worfy, и
+  реальные пути пишутся заново — об этом сказал review.
+- Без него: ссылка, оставленная на месте worktree-а, стала бы корнем при втором открытии.
 - Требование: [Что строить](../issues/13-корни-approval-policy-scheduled-run-а.md#что-строить)
-- Риски и пробелы test-ов: worktree, названный через symlink, проверен на macOS; на Windows этот test пропускается.
+- Риски и пробелы test-ов: ссылка выше worktree-а допускается. Project, названный через ссылку, проверен на macOS, на
+  Windows этот test пропускается.
 
-## 4. Ответ hook-у на push
+## 4. Папка временных файлов — настоящая, по одной
 
-Code: `src/main/schedules/approval.ts:92-98` · key lines: 93, 97
+Code: `src/main/schedules/approval.ts:92-106` · key lines: 97, 102, 104
+
+```ts
+async function makeRunTemp(dataDir: string, run: string): Promise<string> {
+  const temps = scheduleTempsDir(dataDir)
+  // An id is a UUID, so never a path.
+  const runTemp = join(temps, scheduledRunSchema.shape.id.parse(run))
+  await mkdir(dataDir, { recursive: true })
+  for (const folder of [temps, runTemp]) {
+    // One by one, so nothing is made through a link. A run opened again after a restart has its folder already.
+    await mkdir(folder).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    })
+    if (!(await isFolder(folder))) throw new Error(`${folder} is not a folder`)
+  }
+  if ((await realpath(runTemp)) !== join(scheduleTempsDir(await realpath(dataDir)), run)) throw new Error(`${runTemp} is not where it is named`)
+  return runTemp
+}
+```
+
+- Что делает: создаёт `schedule-tmp`, потом `<run>`, и каждый проверяет: папка, не ссылка. Потом сверяет реальный путь.
+- Почему здесь: файл назван в Ticket-е; проверку реального пути назвал review.
+- Без него: ссылка на месте `schedule-tmp` увела бы TMPDIR Session-а и корень в чужую папку.
+- Требование: [Что строить](../issues/13-корни-approval-policy-scheduled-run-а.md#что-строить)
+- Риски и пробелы test-ов: сверка реального пути — второй слой: без неё test-ы зелёные.
+
+## 5. Корень — пока git его называет; закрытый run — никакого ответа
+
+Code: `src/main/schedules/approval.ts:114-128` · key lines: 115, 126
+
+```ts
+  // A worktree git lists no more (removed, moved) is no root: both paths are git's own spelling.
+  const judge = policyJudge(options, [worktree, runTemp], (checkouts) => ({ worktrees: checkouts.some(({ path }) => path === worktree) ? [worktree] : [], scratch: null, runTemp }))
+  let closed = false
+  const mode = (): AutoApprovalMode => (closed ? 'off' : approvalMode(options, 'schedules'))
+  return {
+    runTemp,
+    launch: {
+      mode,
+      environment: () => (mode() === 'off' ? {} : environment),
+      judge: async (request, at) => {
+        const decision = await judge(request, at)
+        // Closed before the request, or while it was judged.
+        return closed ? deny('no-run') : decision
+      },
+      parks: () => !closed,
+    },
+```
+
+- Что делает: worktree — корень запроса, только если он есть в списке этого запроса. После `close()`, и если он пришёл
+  посреди суда, ответ — отказ.
+- Почему здесь: файл назван в Ticket-е; оба правила назвал review.
+- Без него: папка на месте удалённого worktree-а осталась бы корнем.
+- Требование: [Что строить](../issues/13-корни-approval-policy-scheduled-run-а.md#что-строить)
+- Риски и пробелы test-ов: к ветке корень не привязан — как и написано в «Итог».
+
+## 6. Ответ hook-у на push
+
+Code: `src/main/schedules/approval.ts:130-137` · key lines: 135, 136
 
 ```ts
     judgePush: async (request, at) => {
@@ -76,39 +138,42 @@ Code: `src/main/schedules/approval.ts:92-98` · key lines: 93, 97
         console.warn('[schedules] the approval policy failed on a push, the owner is asked', error)
         return deny('policy-failed')
       })
+      if (closed) return { answer: 'refuse', decision: deny('no-run') }
       return { answer: decision.outcome === 'hard-deny' ? 'refuse' : 'ask', decision }
     },
 ```
 
-- Что делает: hard deny — `refuse`, всё прочее — `ask`, при любом Auto-approval; режима не читает и не бросает.
+- Что делает: hard deny и закрытый run — `refuse`, всё прочее — `ask`, при любом Auto-approval; режима не читает и не
+  бросает.
 - Почему здесь: вариант (г) ADR-0118: ответ `allow` hook-а минует политику, поэтому сначала `judge`.
 - Без него: hook спросил бы человека и о force push, который политика не пускает никогда.
 - Требование: [Что строить](../issues/13-корни-approval-policy-scheduled-run-а.md#что-строить)
 - Риски и пробелы test-ов: команду, которую политика не прочитала, человек увидит как вопрос, даже если внутри force
   push; сам hook — Ticket 06.
 
-## 5. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
 - `policy.ts`: правила, порядок и hard deny прежние; подсказки всё ещё называют `.scratch` и Ticket.
 - Run и hook: это Ticket 06; `openScheduleApproval` пока никто не зовёт.
-- Корни Run-а Autopilot-а и test-ы Approval policy.
+- Корни Run-а Autopilot-а и прежние test-ы Approval policy.
 
-## 6. Как проверено
+## 8. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/schedule-approval-roots.test.ts` — сначала красный (модуля нет), потом
-  exit 0, 15 test-ов, git настоящий.
-- 67 файлов test-ов Auto-approval, Autopilot-а и Schedules — exit 0, прежние не правились.
-- 19 мутантов — 18 красных; вернуть `.scratch` в корни одной правкой нельзя, двумя — красный.
+- `node scripts/vitest-electron.mjs test/unit/schedule-approval-roots.test.ts` — exit 0, 27 test-ов, git настоящий; до
+  кода красный, до правок по review красны 8 из них.
+- Команда из пункта 1 «Готово, когда» — 60 файлов, exit 0; ещё 7 файлов Schedules и соседей — exit 0.
+- Мутанты после review: 23, красный 21. Зелёные: без сверки реального пути папки; без `slice(1)` — лишним оказался сам
+  `slice(1)`, он убран.
 - `pnpm lint`, `pnpm typecheck` — exit 0.
 
 ## Проверить себя
 
-1. Почему папка другого run-а в `schedule-tmp` — hard deny, а папка своего — корень?
-   - Ответ: корень — только `schedule-tmp/<run>`; остальное — папка данных worfy.
-   - Строки: `src/main/schedules/approval.ts:76-81`
+1. Почему ссылка на месте worktree-а опасна именно при втором открытии run-а?
+   - Ответ: реальные пути пишутся при открытии; без проверки записалась бы цель ссылки.
+   - Строки: `src/main/schedules/approval.ts:77-89`
 2. Что получит агент, если Auto-approval — Off, а он просит `git push`?
-   - Ответ: hook спросит человека: `judgePush` режима не читает; без hook-а запрос, который дошёл до драйвера, — отказ.
-   - Строки: `src/main/schedules/approval.ts:83-98`
-3. Что будет с корнем, который подменили ссылкой посреди run-а?
-   - Ответ: он перестанет быть корнем: реальный путь записан на старте.
-   - Строки: `src/main/agent/auto-approve/run-approval.ts:493-498`
+   - Ответ: `judgePush` ответит hook-у `ask`: режима он не читает. Запрос, который дошёл до драйвера без hook-а, — отказ.
+   - Строки: `src/main/schedules/approval.ts:117-137`
+3. Что станет с правом писать в worktree, который агент удалил через git и создал папкой заново?
+   - Ответ: его нет: git такой worktree не называет, и корня в запросе нет.
+   - Строки: `src/main/schedules/approval.ts:114-115`
