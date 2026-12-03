@@ -1,7 +1,8 @@
 # 204 — Ожидание CI не держит ход: долгая foreground-команда в главной Session отказывается
 
 Type: bug
-Status: open
+Status: claimed 2026-12-03T08:41Z
+Branch: worfy-polish/204
 Blocked by: 177
 Source: владелец 2026-12-03: «подобные команды очень часто подвешивают сессию оркестратора» (screenshot: Bash «Wait up to
 nine minutes for the CI run» идёт, комментарий владельца — «Waiting to send»).
@@ -45,8 +46,65 @@ nine minutes for the CI run» идёт, комментарий владельц�
 
 - [ ] Сначала красные test-ы guard-а: четыре формы ожидания главной Session в foreground отказаны, с `run_in_background: true`
   проходят; обычные команды, циклы без `sleep`, Subagent-ы и Codex проходят как раньше.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
 - [ ] В skill-ах нет ожидания в foreground дольше двух минут: test на тексты.
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
 - [ ] Ответ пункта 3 — в «Итог», с проверкой.
 - [ ] Время hook-а на вызов не выросло заметно (число в «Итог»).
+  - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
 - [ ] `pnpm lint`, `pnpm typecheck`, shell test-ы `harness/hooks/tests/` и `harness/bin/tests/` затронутых модулей — exit 0;
   `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
+
+## Итог
+
+2026-12-03. Guard, раздел 9 (id отказа `foreground-wait`), отказывает главной Session Claude Code в foreground-ожидании: `gh run watch`,
+`gh pr checks --watch`, `watch … gh …`, `land … --watch`, цикл с `sleep` при `timeout` больше 120000. Сообщение: «run the same
+command with run_in_background: true and end the turn». Skill-ы запускают каждое ожидание в фоне и говорят, что делать, если Session
+умерла: запустить ту же команду снова (блок, который ещё и вливает, — если merge-а нет).
+
+**Пункт 3: приходит ли уведомление в headless-run.** Да, начиная с Claude Code 2.1.292; раньше — нет.
+- Документация Claude Code (страница «Run Claude Code programmatically», «Background tasks at exit», прочитана 2026-12-03): run `claude -p`
+  ждёт фоновую команду главного разговора до её конца или предела (30 минут, с `timeout` до 2 часов), и «Claude then takes one
+  more turn with the outcome».
+- Changelog Claude Code, 2.1.292: «Fixed one-shot `claude -p` and Agent SDK runs stopping a background command 5 seconds after the
+  final result». С 2.1.163 до 2.1.292 команду останавливали, и ожидание терялось. Нижняя версия eval-ов — 2.1.269
+  (`MIN_VERSION` в `scripts/eval-run-env.mjs`), pinned — 2.1.332.
+- В pinned binary 2.1.332 прочитано: для `-p` ставится `CLAUDE_CODE_ENTRYPOINT=sdk-cli`, и при наследовании `cli` тоже; eval-run-ы эту
+  переменную родителя вырезают (`SESSION_VARIABLES`).
+- Решение: guard молчит при `sdk-cli` (старая версия потеряла бы ожидание, а сообщение человека там не ждёт) и при
+  `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` (фоновых команд нет). Session worfy (Agent SDK, streaming input, `sdk-ts`) уведомление получает:
+  снято в `test/fixtures/sdk-messages/background-tasks.jsonl` на 2.1.332.
+- Настоящий `claude -p` не запускался (слово брифа).
+
+**Время hook-а** (медиана 100 запусков, Mac под нагрузкой): `git status` — main 33,2 мс, ветка 33,2 мс; строка со словом `watch` — 32,1 и 32,4;
+строка 4 KB с `sleep` — 35,4 и 36,3. Команда без `watch` и `sleep` не разбирается.
+
+**Файлы вне «Где в коде»** — без них не выполняется «Готово, когда»; путей проверок среди них нет:
+- `harness/skills/epic-wave/step-4-land-run-and-set.md`, `harness/skills/overnight-fix-loop/SKILL.md` — в них были foreground-ожидания
+  (пункт «В skill-ах нет ожидания»);
+- `harness/hooks/tests/guard-merge.test.sh` — один случай запускал `land --watch` в foreground; `--watch` убран, смысл случая прежний;
+- `docs/features/skills-agents-and-hooks.md` — страница с таблицей отказов guard-а.
+
+Выбор там, где ticket молчит:
+- общее правило — в `orchestrator-rules`, в разделе «Long output»: новый раздел потребовал бы строки в `harness/hooks/rules/orchestrator.md`;
+- test на тексты стоит в `guard-pipe.test.sh`: блоки skill-ов судит сам guard; исключение — команда для человека в `pr-fix`;
+- `repeat` (zsh) считается циклом, как в разделе 8; `watch … gh` отказан с любой командой `gh`;
+- foreground-вызов без `timeout` (предел 120000) с циклом и `sleep` проходит;
+- ожидание batch CI: `timeout: 3600000` вместо шести вызовов по 10 минут;
+- в разделе 8 поиск циклов вынесен в общий `firstOf`; комментарии теперь вырезаются и там: апостроф в комментарии прятал цикл.
+
+Проверки (на 3f80cd4c6):
+- красный test до правки: `bash harness/hooks/tests/guard-pipe.test.sh` — exit 1, 363 passed, 40 failed; после — exit 0, 401 passed;
+- все 25 файлов `harness/hooks/tests/*.test.sh` — exit 0 (`guard-merge` 244, `guard-areas` 250, `guard-verification` 201, `rules-hooks` 386);
+- 26 файлов `harness/bin/tests/`, которые читают тронутые skill-ы (`agents-text` 660, `epic-wave-ship-ticket` 751, `gate-queue` 53,
+  `skill-blocks` 87, `skill-blocks-gate` 101, `start-context` 167, `plugin-neutral`, `wave-gate*`, `land`, `land-story` и другие) — exit 0;
+- `node scripts/vitest-electron.mjs` на 18 файлах (страницы возможностей, guard, evals, plugin, dev-speed, agent-cost) — exit 0, 1130
+  passed, 4 skipped;
+- `pnpm lint`, `pnpm typecheck`, `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0;
+- 16 мутантов на `guard-pipe.test.sh`, все красные: без проверки `run_in_background`; без проверки Subagent-а; без проверки Codex; `sdk-cli`
+  отказан; выключенные фоновые команды отказаны; Monitor отказан; предел `>=`; цикл без предела; `sleep` вне цикла; `land` без `--watch`
+  (сначала был зелёным, получил test); без правила `land`; без `node … land`; без `watch gh`; без вырезания комментариев; раздел 8 без
+  `gh run watch`; step 8 снова в foreground. Контроль без правки — exit 0;
+- не запускались: gate fast, `pnpm test` целиком и e2e (слово брифа), платный eval, Windows — чтением: пути приводятся к `/`, `\r\n`
+  убирается, `land.cmd` покрыт случаем.
