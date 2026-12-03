@@ -124,3 +124,14 @@ exit 0 с «nothing ran»: в diff только документы.
 3. Что остаётся в репозитории после run-а, который сделал один commit?
    - Ответ: worktree и ветка; worktree убирает Remove worktree после подтверждения, ветку с коммитами worfy не удаляет
    - Строки: `docs/adr/0005-worfy-own-state-inventory.md:191-196`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 5d3bedc5e, documents only. The texts were VERIFIED at 0b03cf854. The owner accepted ADR-0118 and the three Amendments on 2026-12-03 and chose how a push of a scheduled run waits (option г: a hook that waits for a person; a refusal on Codex). Round 3 (3d47ef456, the acceptance delta, main merged): REJECTED for two meds in ticket 06 (the tests contradicted the confirmed notification table; the Codex refusal named no place it can be built in). Round 4 (e8e42d661): VERIFIED; its three lows (08 waits for 15, the pages of ticket 15, a wave row) are fixed in this head by the Orchestrator.
+>
+> Not verified: a live Codex; the CI jobs cover lint and the document tests.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 144k subagent tokens of rounds 3 and 4 as reported (cumulative)
