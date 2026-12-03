@@ -1,7 +1,8 @@
 # 178 — Короткие `description` skill-ов Harness, триггер первым: список skill-ов в пределе 8 000 знаков
 
 Type: task
-Status: claimed 2026-12-03T00:52Z
+Status: done 2026-12-03T03:32Z
+PR: #2556
 Branch: worfy-polish/178
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 по worfy-harness-eval 06 (одноразовая статика SkillEvaluator по 35 skill-ам Harness,
@@ -102,25 +103,32 @@ PR #2350, «Итог», «Вопросы владельцу», вопрос 3: �
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 0 · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 0 · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 0 · mac - · 5575a97e4c0a0833d70882cee8b35fc4e9bf2a3c
+  - evidence: review pass · PR #2556 · - - · ddd2980956f7084bf8aeb711cfe997339602f068
 - [ ] Description каждого своего skill-а начинается с триггера и без `<…>`; фразы case-ов `epic-wave-old-form` и
       `product-ideas` и четыре формы `epic-wave` на месте.
   - evidence: test-run pass · `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0, `node scripts/vitest-electron.mjs test/contract/harness-evals.test.ts` exit 0 · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-evals.test.ts` exit 0, `bash harness/bin/tests/epic-wave-ship-ticket.test.sh` exit 0 · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-evals.test.ts` exit 0 · mac - · 5575a97e4c0a0833d70882cee8b35fc4e9bf2a3c
+  - evidence: review pass · PR #2556 · - - · ddd2980956f7084bf8aeb711cfe997339602f068
 - [ ] Contract test суммы и угловых скобок есть, красный до правки, зелёный после.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 1 before the edit, exit 0 after · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 0 · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` exit 0 · mac - · 5575a97e4c0a0833d70882cee8b35fc4e9bf2a3c
+  - evidence: review pass · PR #2556 · - - · ddd2980956f7084bf8aeb711cfe997339602f068
 - [ ] `harness-check` по 35 skill-ам — без `CC-LIST-BUDGET` и `CX-LIST-BUDGET`; exit code и вывод — в «Итог».
   - evidence: test-run pass · `skillevaluator harness-check <skill> -v --json <file>` on 35 skills, exit 0, no LIST-BUDGET of Claude Code and Codex · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
   - evidence: test-run pass · `skillevaluator harness-check <skill> -v --json <file>` on 35 skills, exit 0, no LIST-BUDGET of Claude Code and Codex · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
   - evidence: test-run pass · `skillevaluator harness-check <skill> -v --json <file>` on 35 skills, exit 0, no LIST-BUDGET of Claude Code and Codex · mac - · 5575a97e4c0a0833d70882cee8b35fc4e9bf2a3c
+  - evidence: review pass · PR #2556 · - - · ddd2980956f7084bf8aeb711cfe997339602f068
 - [ ] `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, план в описании PR; описание PR называет
       worfy-harness-eval 05 полным run-ом; платного run-а без «да» владельца нет.
   - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 293b62823f1b5cdb2d2264a028eb099edf5898b4
   - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 96d008de3e29cbe0ddcb6986077639ff0213ef88
+  - evidence: review pass · PR #2556 · - - · ddd2980956f7084bf8aeb711cfe997339602f068
 - [ ] Вопрос о 20 скопированных skill-ах — в «Итог».
+  - evidence: review pass · PR #2556 · - - · ddd2980956f7084bf8aeb711cfe997339602f068
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47015106234/job/143955788596 · ci - · ddd2980956f7084bf8aeb711cfe997339602f068
 
 ## Итог
 

@@ -114,3 +114,16 @@ Code: `test/contract/harness-plugin.test.ts:212-230` · key lines: 213, 216, 221
 3. Что случится, если скопированный skill пропадёт из `THIRD_PARTY.md`?
    - Ответ: test посчитает его своим и упадёт на числе 20, а не пропустит молча.
    - Строки: `test/contract/harness-plugin.test.ts:138-140`, `test/contract/harness-plugin.test.ts:213-213`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head ddd298095. Round 1 (9e9a7f936): correctness VERIFIED with lows; tests REJECTED for three med (a description of several lines read otherwise than by YAML; the fixed cut on ` #` held by no test; a red sum that does not say what to do). Round 2 (306eb3ce9): tests VERIFIED; correctness REJECTED for one med (orchestrator-rules was offered to main Sessions that get no orchestrator rules). Round 3 (ddd298095, narrow): VERIFIED.
+>
+> Paid trigger matrix (worfy-harness-eval 14), credits, 23.5 USD by API prices in all: 66 cases on 9e9a7f936 — 61 pass; the five below 0.8 were repeated on main: diagnosing-bugs-2, orchestrator-rules-1 and writing-for-agents-1 are as on main; diagnosing-bugs-1 (0 of 3 against 2 of 3) and domain-modeling-1 (1 against 2) are lower, the texts of both skills are unchanged. Repeat on 306eb3ce9 (the skills with a changed text and two controls): every own skill passes, every "not" case 3 of 3, diagnosing-bugs-1 1 of 3 (worfy-polish 187), domain-modeling-1 2 of 3. orchestrator-rules-* repeated on ddd298095: 3 cases, 9 of 9 runs pass.
+> Noted (low, no ticket): `\` + TAB in double quotes is refused by the test and read by YAML; the sum leaves 20 characters.
+> Not verified: the parsers of Claude Code and Codex themselves; a real Session with the plugin after the Stable update.
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 268k subagent tokens as reported (cumulative)
