@@ -1,7 +1,8 @@
 # 174 — e2e «a service worker of another site…»: клик пользователя по странице не забирает Browser на macOS runner-е
 
 Type: bug
-Status: open
+Status: claimed 2026-12-03T00:36Z
+Branch: worfy-polish/174
 Blocked by: None — can start immediately
 Source: красный `ci-ok` PR #2341 2026-11-28 (job `macos-e2e (3/3)`, PR не трогает Browser) + worfy-polish 66 (список
 flaky test-ов CI: этот test — macOS FLAKY 5 раз 2026-11-01…11-05, не разбирался).
