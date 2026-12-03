@@ -48,17 +48,21 @@ nine minutes for the CI run» идёт, комментарий владельц�
   проходят; обычные команды, циклы без `sleep`, Subagent-ы и Codex проходят как раньше.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · da17f7a2b94e5d8df3f5611924bf1829380c47e1
 - [ ] В skill-ах нет ожидания в foreground дольше двух минут: test на тексты.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
   - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-pipe.test.sh` exit 0 · mac - · da17f7a2b94e5d8df3f5611924bf1829380c47e1
 - [ ] Ответ пункта 3 — в «Итог», с проверкой.
 - [ ] Время hook-а на вызов не выросло заметно (число в «Итог»).
   - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
   - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
+  - evidence: test-run pass · `bash harness/hooks/tests/hook-cost.test.sh` exit 0 · mac - · da17f7a2b94e5d8df3f5611924bf1829380c47e1
 - [ ] `pnpm lint`, `pnpm typecheck`, shell test-ы `harness/hooks/tests/` и `harness/bin/tests/` затронутых модулей — exit 0;
   `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 3f80cd4c6b0dad9852e46466af87dbdbc74d9d6b
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · 14477a46661a5354f330bba0a47603f52d9b5cf4
+  - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, the shell tests and `pnpm eval:harness -- --changed origin/main --dry-run` exit 0 · mac - · da17f7a2b94e5d8df3f5611924bf1829380c47e1
 
 ## Итог
 
@@ -128,6 +132,20 @@ command with run_in_background: true and end the turn». Skill-ы запуска
 - Те же файлы test-ов, что ниже, прогнаны заново на 14477a466: 51 shell-файл, 18 файлов vitest (1130 passed, 4 skipped), `pnpm lint`,
   `pnpm typecheck`, eval `--dry-run`, `check-feature-docs`, `story-check`, `evidence-check` — exit 0. Один промежуточный run до
   коммита был красным (`skill-blocks`, `wave-gate`, `plugin-neutral`: строка в lock-циклах и путь `scripts/` в случае test-а) — исправлено.
+
+**Review, раунд 2** (correctness VERIFIED, tests REJECTED; коммит da17f7a2b):
+- `LAND_WATCH_S` ограничивает только ожидание CI, а lock main `land` ждёт до 90 минут и молчит. Каждый вызов `land --watch` в skill-ах теперь
+  имеет `timeout: 3500000` (`step-4-land-run-and-set`, `step-9-merge`, `step-1-preflight`, `step-5-report`, `step-4-land`); после предела —
+  та же команда, с места в state-файле, и только когда первая кончилась. `harness/bin/land` не тронут; фраза в `harness.md` исправлена.
+- Deploy-цикл ждёт при пустом выводе и пока есть `queued`, `in_progress`, `pending`, `waiting` или `requested`; нужный вывод
+  `deploy.ci_run_check` назван в тексте. Цикл исполняется test-ом в bash (16 случаев); в zsh проверен руками.
+- Test на тексты: предел `land --watch` читается (весь текст с прошлого блока; inline — абзац), слова о фоне — в том же предложении.
+  Мутант «слова про `land` в step 9 убраны» теперь красный.
+- `substs` без сброса между командами: случай добавлен, мутант красный.
+- Файлы вне «Где в коде» сверх названных: `step-1-preflight.md`, `step-5-report.md` (слово review).
+- `guard-pipe.test.sh` exit 0, 486 passed; 48 мутантов (35 прежних и 13 новых: 1 на guard, 12 на тексты), все красные, контроль зелёный. Сверка
+  с main: 579 команд, мягче 0, строже 4. 51 shell-файл, 13 файлов vitest (976 passed, 4 skipped), `pnpm lint`, eval `--dry-run`,
+  `pnpm typecheck`, `check-feature-docs`, `story-check`, `evidence-check` — exit 0.
 
 Проверки (на 3f80cd4c6):
 - красный test до правки: `bash harness/hooks/tests/guard-pipe.test.sh` — exit 1, 363 passed, 40 failed; после — exit 0, 401 passed;

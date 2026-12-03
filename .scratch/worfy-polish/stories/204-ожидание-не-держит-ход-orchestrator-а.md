@@ -89,7 +89,7 @@ function firstOf(src, judge, wide, depth = 0, inLoopBefore = false) {
 - Почему здесь: раньше это было тело `ciPoll` раздела 8; разделу 9 нужен тот же поиск циклов.
 - Без него: апостроф в комментарии (блок lock-а в `epic-wave`) открывал строку в кавычках и прятал `until`.
 - Требование: [Что строить, пункт 2](../issues/204-ожидание-не-держит-ход-orchestrator-а.md#что-строить)
-- Риски и пробелы test-ов: раздел 8 (`wide`) читает всё, что читал main, и ещё новые циклы: строже main на 4 командах из 578, мягче — ни
+- Риски и пробелы test-ов: раздел 8 (`wide`) читает всё, что читал main, и ещё новые циклы: строже main на 4 командах из 579, мягче — ни
   на одной. Раздел 9 читает подстановку только там, где её выполнит shell; script в слове для `ssh` или `docker` он не видит.
 
 ## 5. Что велит skill
@@ -112,21 +112,23 @@ refuses it there. The command reached its limit, or the session died while it wa
 
 ## 6. Test на тексты skill-ов
 
-Code: `harness/hooks/tests/guard-pipe.test.sh:667-673` · key lines: 667, 670, 671
+Code: `harness/hooks/tests/guard-pipe.test.sh:687-695` · key lines: 687, 690, 692
 
 ```js
             if (!/watch|sleep/.test(part) || !isWait(part)) return
             waits++
             const before = parts[k - 1].trim().split("\n").slice(-12).join("\n")
             if (!before.includes("`run_in_background: true`")) foreground.push(`${file}: a block waits in the foreground: ${part.trim().split("\n")[0]}`)
-            if (Number(before.match(/`timeout: (\d+)`/)?.[1] ?? 1800000) < 3600000) return
+            const limit = limitOf(parts[k - 1])
+            if (/\bland"?\s[^\n]*--watch/.test(part) && !(limit < HOUR)) silent.push(`${file}: land --watch with no limit under an hour`)
+            if ((limit ?? 1800000) < HOUR) return
             if (/gh run watch[^;\n]*\|/.test(part)) silent.push(`${file}: a pipe holds back the lines of gh run watch`)
             for (const [line] of part.matchAll(/^.*\n.*\bsleep \d{2}(?!\d).*$/gm)) if (!line.includes("echo ")) silent.push(`${file}: a loop prints nothing: ${line.trim()}`)
 ```
 
 - Что делает: блок skill-а, который guard счёл бы foreground-ожиданием при `timeout` 600000, обязан стоять после слов
   `run_in_background: true`. Блок с пределом в час и больше обязан печатать, пока ждёт: Autopilot останавливает run на фоновой
-  команде, которая молчит час.
+  команде, которая молчит час. `land --watch` печатает только в конце, поэтому его предел обязан быть меньше часа.
 - Почему здесь: ticket называет `guard-pipe.test.sh` и просит test на тексты; судит тот же guard, отдельного списка команд нет.
 - Без него: новый блок с ожиданием вернул бы foreground незаметно.
 - Требование: [Готово, когда](../issues/204-ожидание-не-держит-ход-orchestrator-а.md#готово-когда)
@@ -139,10 +141,10 @@ gate): пункт 2 ticket-а их не называет. Trail ticket-а не �
 
 ## 8. Как проверено
 
-- `bash harness/hooks/tests/guard-pipe.test.sh` — до правки exit 1, 40 failed; после — exit 0, 401 passed; с правками review — exit 0, 469 passed.
+- `bash harness/hooks/tests/guard-pipe.test.sh` — до правки exit 1, 40 failed; после — exit 0, 401 passed; с правками review — exit 0, 486 passed.
 - Все 25 файлов `harness/hooks/tests/*.test.sh` и 26 файлов `harness/bin/tests/` — exit 0.
 - `pnpm lint`, `pnpm typecheck`, `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0.
-- 16 мутантов первого раунда и 35 мутантов правок review — все красные, список в «Итог».
+- 16 мутантов первого раунда и 48 мутантов правок review — все красные, список в «Итог».
 
 ## Проверить себя
 
