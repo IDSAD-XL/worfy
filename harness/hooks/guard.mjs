@@ -2023,7 +2023,7 @@ function checksPaths(profile) {
 // before their first wildcard and after their last; what is between them counts as anything. A `**` there reaches the
 // source's own name too, so that target of shellTargets answers it.
 function globLands(file, name, list, opts) {
-    const depth = normalizePath(file, opts).split("/").length
+    const depth = (normalizePath(file, opts) ?? "").split("/").length
     const ends = (s) => [s.split(/[*?[{]/)[0].toLowerCase(), s.split(/[*?\]}]/).pop().toLowerCase()]
     const [head, tail] = ends(name)
     return list.some((glob) => {

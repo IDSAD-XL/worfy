@@ -290,12 +290,15 @@ cp docs/ .github
 mv docs/ .github/
 cp -R tmpl/ ~/
 EOF
+# a destination that is the root of the repository or outside it does not end the check of the targets after it
+expect "Bash: a glob source into the root of the repository, then a redirect into a verification path -> deny" deny "$(bash_ 'cp -r tmpl/* . && echo x > '"$GW"'/main.yml' "$W" "$IMPL")" "$OUTSIDE"
+expect "Bash: a cp source ending in / into a folder outside, then a redirect into a verification path -> deny" deny "$(bash_ "cp -R tmpl/ $T/side/ && echo x > $GW/main.yml" "$W" "$IMPL")" "$OUTSIDE"
 # The trail of ep/09 names two whole folders and what is right in .claude: what lands inside them passes, as before.
 W9="$R/.claude/worktrees/09"
 git -C "$R" worktree add -q -b ep/09 "$W9" main && mkdir -p "$W9/tools/x" "$W9/src/x"
 TIP="$(git -C "$R" rev-parse refs/remotes/origin/main)"
 mkdir -p "$W9/.scratch/ep/issues" && printf '# 09\n\n## Where in code\n\n- `tools/**`\n- `.claude/*`\n- `'"$GW"'/**`\n' >"$W9/.scratch/ep/issues/09-z.md"
-git -C "$W9" add -A && git -C "$W9" commit -q -m "ticket 09" && git -C "$R" update-ref refs/remotes/origin/main ep/09
+git -C "$W9" add -A && git -C "$W9" commit -q -m "its ticket" && git -C "$R" update-ref refs/remotes/origin/main ep/09
 while IFS= read -r cmd; do
     expect "Bash: $cmd (the trail names the whole folder) -> allow" allow "$(bash_ "$cmd" "$W9" "$IMPL")"
 done <<'EOF'
