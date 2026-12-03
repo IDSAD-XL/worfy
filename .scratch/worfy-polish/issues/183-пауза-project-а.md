@@ -42,18 +42,22 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-closed-list-app.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-closed-list-app.test.ts` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-closed-list-app.test.ts` exit 0 · mac - · 65d34ff0f7f949e0cb31f083506718c827d328e7
 - [ ] Идущий turn на паузе доходит до конца, его не обрывают. Test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · 65d34ff0f7f949e0cb31f083506718c827d328e7
 - [ ] Снятие паузы возвращает всё как было: все три механизма снова стартуют работу. Test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · 65d34ff0f7f949e0cb31f083506718c827d328e7
 - [ ] Feature pages трёх механизмов называют паузу Project-а.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 65d34ff0f7f949e0cb31f083506718c827d328e7
 - [ ] (вручную) Сделай: в Stable worfy в Project-е с идущим turn-ом нажми паузу Project-а, дождись конца turn-а,
   перезапусти worfy, потом сними паузу → Должно быть: turn дошёл до конца; на паузе ничего нового не стартовало, в том
   числе после перезапуска; после снятия паузы всё работает, как раньше. Кнопка паузы видна и понятна.
@@ -80,15 +84,19 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   работал, worfy сообщения не шлёт. Запись остаётся в `live-sessions.json` с `paused: true`, второй перезапуск на паузе её
   не теряет. Wave после Update ждёт так же: она записана в `waveHeld` состояния Update, час считается по первому старту.
 - **«Человек работал» — по Project-у**, а не по id Session: закрытый и заново открытый Orchestrator остаётся тронутым.
-  Занят он Run-ом — тоже тронут. Отданная тогда же Wave помечена `settled` в `waveHeld`: тот же `restart.json` её при
+  Отданная тогда же Wave помечена `settled` в `waveHeld`: тот же `restart.json` её при
   следующем старте не вернёт, в счёт двух продолжений за час она не идёт.
+- **Прерванный Run, который ждёт Resume или Discard** (`Autopilot.claim` — `cut-off`), держит turn, очередь и Wave
+  Orchestrator-а целиком, и при снятии, и при следующем старте; report называет причину. Discard — всё идёт дальше. Resume
+  — место Orchestrator-а занимает Run: turn и Wave не продолжаются, report говорит об этом, очередь возвращается
+  удержанной после Run-а. Resume, которому отказали, ничего не меняет. «It has worked since» — только когда так и было.
 - **Где состояние неясно, worfy сам ничего не шлёт и оставляет то, что есть** (правило круга 3): очередь удержана, запись
   на месте, у Session Node чип с Continue.
 - **Очередь Orchestrator-а, в котором работали,** не теряется: ждёт в `live-sessions.json` и при снятии возвращается
   удержанной, с notice. Она ждёт, пока Run этого Project-а идёт, стартует, ждёт или прерван перезапуском, и пока журналы
   Run-ов не прочитаны (`Autopilot.claim`): иначе Run ждал бы занятый Orchestrator без конца. Ждёт и очередь Orchestrator-а,
-  которого при снятии продолжить не вышло. Следующая попытка — конец Run-а, конец turn-а Orchestrator-а или перемена
-  списка Project-ов. У Session Node очередь отдаёт её Continue.
+  которого при снятии продолжить не вышло. Следующая попытка — Resume, Discard или конец Run-а, конец turn-а
+  Orchestrator-а или перемена списка Project-ов. Ждёт и очередь при старте, на котором Orchestrator не открылся. У Session Node очередь отдаёт её Continue.
 - **Turn человека на паузе и эта очередь — две записи.** Правило часа действует на turn, не на очередь. При старте, если
   turn продолжается, очереди сходятся в одну, удержанную, и сообщение одно.
 - **Свой процесс — не «другая программа».** Активный Orchestrator worfy открывает и на паузе, с той же Session; при снятии
@@ -147,6 +155,14 @@ ADR-0005 не правилась: ADR меняет не Ticket.
 - мутанты, 38 (Run 19, свой процесс 4, Wave 5, две записи 4, сорвавшееся продолжение 1, low 5): все красные. Один —
   «Run не спрошен в `untouched`» — сначала был зелёным: для записи его повторяла проверка перед стартом, а удержанная
   Wave ушла бы в Session Run-а. Добавлены проверка Wave и test.
+
+После review, круг 4 (commit 65d34ff0f):
+- новые test-ы на коде до правок (e991c034d): 5 файлов — exit 1, 26 failed, 89 passed; с правками — exit 0. Один из 26,
+  «a Run cut off does not hold a Session Node», был красным из-за неполной подготовки; его место подтверждает мутант;
+- затронутые модули: 56 contract-файлов — exit 0 (1153 passed, 1 skipped); 77 unit-файлов — exit 0 (1617 passed);
+- `pnpm typecheck` — exit 0, `pnpm lint` — exit 0, `node scripts/check-feature-docs.mjs` — exit 0;
+- мутанты, 25 (`claim` 5, снятие 10, Wave 4, старт 2, открытие не вышло 2, `ipc/autopilot.ts` 2): все красные. Один — «очередь
+  оставлена дважды» — сначала был зелёным: добавлен test.
 
 Не проверено: вид кнопки в приложении в обеих темах и e2e (локально не запускались), ручной пункт, `pnpm test` целиком
 (его гонит CI).

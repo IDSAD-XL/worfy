@@ -38,7 +38,7 @@ export function readPaused(dataDir: string): boolean {
 
 ## 3. Продолжение после перезапуска спрашивает дважды
 
-Code: `src/main/agent/continuity.ts:721-726` · key lines: 721, 723, 724
+Code: `src/main/agent/continuity.ts:751-756` · key lines: 751, 753, 754
 
 ```ts
     let held = reason === null && this.paused(project.id)
@@ -60,62 +60,46 @@ Code: `src/main/agent/continuity.ts:721-726` · key lines: 721, 723, 724
 
 ## 4. Снятие паузы решает заново
 
-Code: `src/main/agent/continuity.ts:450-479` · key lines: 452, 456, 473
+Code: `src/main/agent/continuity.ts:461-474` · key lines: 464, 466, 470, 473
 
 ```ts
   async resume(projectId: string): Promise<ContinuityOutcome[]> {
     if (this.paused(projectId)) return []
-    const unknown = this.claim(projectId) === 'unknown'
-    const taken = this.held.filter((each) => each.projectId === projectId && !(unknown && each.kind === 'orchestrator'))
+    const claim = this.claim(projectId)
+    const waits = claimHolds(claim)
+    const mine = this.held.filter((each) => each.projectId === projectId)
+    const left = mine.filter((each) => waits !== null && each.kind === 'orchestrator')
+    const taken = mine.filter((each) => !left.includes(each))
     this.held = this.held.filter((each) => !taken.includes(each))
     // Asked of all before the first goes on: a message of worfy's own is work of the Orchestrator too.
-    const judged = taken.map((each) => ({ each, again: this.untouched(each) ? each.again : null }))
-    const outcomes: ContinuityOutcome[] = []
-    for (const { each, again } of judged) {
-      const { nodeId, kind } = each
-      let outcome: ContinuityOutcome = { projectId, nodeId, kind, outcome: 'skipped', reason: WORKED_REASON }
-      try {
-        if (again !== null) outcome = await again()
-      } catch (error) {
-        const reason = messageOf(error)
-        this.log(`worfy: the Session of ${nodeId} (${projectId}) was not continued after the pause: ${reason}`)
-        outcome = { ...outcome, reason }
-        each.failed?.(reason)
-      }
-      if (outcome.outcome === 'continued') this.released(each, true)
-      else if (outcome.reason !== PAUSED_REASON) {
-        // Where a person worked the queue goes back at once; what worfy could not continue waits for the next occasion.
-        if (each.queue === null) this.released(each, false)
-        else if (again !== null) this.keepQueue(each.queue)
-        else outcome = { ...outcome, reason: (await this.giveBack(each.queue)) ?? outcome.reason }
-      }
-      outcomes.push(outcome)
-    }
-    return outcomes
-  }
+    const judged = taken.map((each) => {
+      const owned = claim === 'owns' && each.kind === 'orchestrator'
+      const why = each.again === null ? QUEUE_BACK_REASON : owned ? RUN_TOOK_REASON : WORKED_REASON
+      return { each, again: !owned && this.untouched(each) ? each.again : null, why }
+    })
 ```
 
 - Что делает: для каждой удержанной Session спрашивает, работал ли в ней человек, и продолжает остальные по тем же
   правилам, что при старте. Orchestrator, в котором работали, получает не сообщение, а свою очередь, удержанной. Если
-  продолжить не вышло, очередь ждёт следующего случая, а на чип идёт настоящая причина. Пока неизвестно, прерван ли
-  перезапуском Run этого Project-а, Orchestrator ждёт целиком.
+  продолжить не вышло, очередь ждёт следующего случая, а на чип идёт настоящая причина. Пока прерванный Run ждёт Resume
+  или Discard или о нём ещё неизвестно, Orchestrator ждёт целиком. Идущий Run занимает его место, и report это называет.
 - Почему здесь: рядом с решением при старте, чтобы правило было одно. Ticket требует, чтобы снятие вернуло всё как было.
 - Без него: после снятия Session так и стояла бы, человек получил бы второе сообщение в Session, которую уже продолжил
   сам, или потерял бы очередь, поставленную до перезапуска.
 - Требование: [Что строить](../issues/183-пауза-project-а.md#что-строить)
-- Риски и пробелы test-ов: следующий случай — снятие паузы, конец Run-а, перемена списка Project-ов или конец turn-а
+- Риски и пробелы test-ов: следующий случай — снятие паузы, Resume, Discard или конец Run-а, перемена списка Project-ов или конец turn-а
   Orchestrator-а; таймера нет.
 
 ## 5. Очередь до перезапуска не мешает Run-у
 
-Code: `src/main/agent/continuity.ts:485-510` · key lines: 491, 496, 500, 508
+Code: `src/main/agent/continuity.ts:509-534` · key lines: 515, 520, 524, 532
 
 ```ts
   private async giveBack(queue: WaitingQueue): Promise<string | null> {
     const { project, record } = queue
     const claimed = (): string | null => {
       const claim = this.claim(project.id)
-      return claim === 'none' ? null : claim === 'owns' ? RUN_OWNS_REASON : RUN_UNKNOWN_REASON
+      return claim === 'owns' ? RUN_OWNS_REASON : claimHolds(claim)
     }
     let reason = claimed()
     try {
@@ -226,10 +210,10 @@ Code: `src/main/assistant/actions/closed-list.ts:198-202` · key lines: 200
 ## 10. Как проверено
 
 - Красный test сначала: три файла трёх механизмов — exit 1, 18 failed.
-- После review: новые test-ы на коде до правок красные (круг 2 — 20 failed, круг 3 — 30 failed); с правками — exit 0.
-- Contract- и unit-файлы затронутых модулей — exit 0 (57 и 126 файлов: 1189 и 3179 passed).
+- После review: новые test-ы на коде до правок красные (круги 2, 3 и 4 — 20, 30 и 26 failed); с правками — exit 0.
+- Contract- и unit-файлы затронутых модулей — exit 0 (круг 4: 56 и 77 файлов, 1153 и 1617 passed).
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
-- Мутанты своего кода: 11, 35 и 38 по кругам, все красные.
+- Мутанты своего кода: 11, 35, 38 и 25 по кругам, все красные.
 - Не проверено: вид кнопки в приложении и e2e, ручной пункт.
 
 ## Проверить себя
@@ -239,7 +223,7 @@ Code: `src/main/assistant/actions/closed-list.ts:198-202` · key lines: 200
    - Строки: `src/main/projects/pause.ts:27-38`
 2. Зачем продолжение после перезапуска спрашивает паузу второй раз?
    - Ответ: между первой проверкой и стартом worfy ждёт прежний процесс, и паузу могут нажать за это время.
-   - Строки: `src/main/agent/continuity.ts:721-726`
+   - Строки: `src/main/agent/continuity.ts:751-756`
 3. Почему `untouched` спрашивают у всех удержанных до первого продолжения?
    - Ответ: сообщение самого worfy тоже считается работой Orchestrator-а, и следующее удержанное в нём было бы пропущено.
-   - Строки: `src/main/agent/continuity.ts:455-456`
+   - Строки: `src/main/agent/continuity.ts:469-474`
