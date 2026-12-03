@@ -112,7 +112,7 @@ refuses it there. The command reached its limit, or the session died while it wa
 
 ## 6. Test на тексты skill-ов
 
-Code: `harness/hooks/tests/guard-pipe.test.sh:687-695` · key lines: 687, 690, 692
+Code: `harness/hooks/tests/guard-pipe.test.sh:689-697` · key lines: 689, 692, 694
 
 ```js
             if (!/watch|sleep/.test(part) || !isWait(part)) return
@@ -141,10 +141,10 @@ gate): пункт 2 ticket-а их не называет. Trail ticket-а не �
 
 ## 8. Как проверено
 
-- `bash harness/hooks/tests/guard-pipe.test.sh` — до правки exit 1, 40 failed; после — exit 0, 401 passed; с правками review — exit 0, 486 passed.
+- `bash harness/hooks/tests/guard-pipe.test.sh` — до правки exit 1, 40 failed; после — exit 0, 401 passed; с правками review — exit 0, 490 passed.
 - Все 25 файлов `harness/hooks/tests/*.test.sh` и 26 файлов `harness/bin/tests/` — exit 0.
 - `pnpm lint`, `pnpm typecheck`, `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0.
-- 16 мутантов первого раунда и 48 мутантов правок review — все красные, список в «Итог».
+- 16 мутантов первого раунда и 50 мутантов правок review — все красные, список в «Итог».
 
 ## Проверить себя
 
