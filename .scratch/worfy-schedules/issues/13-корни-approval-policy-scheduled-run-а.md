@@ -1,7 +1,8 @@
 # 13: Корни Approval policy для scheduled run-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-03T06:23Z
+Branch: worfy-schedules/13
 Blocked by: 01, 03
 Source: [spec.md](../spec.md), «Ticket-ы», 13; «Решения по реализации» («Scheduled run» — «Права»); «Решения по
 test-ам» (`schedule-approval-roots.test.ts`); решение владельца Q1 spec-а; разбор critic-а, возражение 3; «Волны», Wave 3
