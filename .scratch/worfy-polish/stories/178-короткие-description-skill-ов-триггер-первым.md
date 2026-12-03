@@ -24,7 +24,7 @@ description: 'Use to ship a project ticket, start or resume work on it, run a wa
 - Без него: список длиннее предела, а фраза «review #237 — low» до модели не доходит.
 - Требование: [Что строить](../issues/178-короткие-description-skill-ов-триггер-первым.md#что-строить)
 - Риски и пробелы test-ов: слова description выбирают срабатывание, а меряет его только платный eval; матрица шла по текстам до
-  раунда 2.
+  раунда 2, повтор — по текстам раунда 2.
 
 ## 3. Как test читает description
 
@@ -37,13 +37,13 @@ Code: `test/contract/harness-plugin.test.ts:146-162` · key lines: 152, 155, 156
     if (at < 0) return { value: '', problem: 'no description' }
     const raw = (lines[at] ?? '').slice('description:'.length).trim()
     const after = lines[at + 1]
-    const quoted = /^"((?:[^"\\]|\\.)*)"$/.exec(raw) ?? /^'((?:[^']|'')*)'$/.exec(raw)
+    const quoted = /^"((?:[^"\\]|\\(?:["\\/ abefnrtv0NLP_]|x[\dA-Fa-f]{2}|u[\dA-Fa-f]{4}|U[\dA-Fa-f]{8}))*)"$/.exec(raw) ?? /^'((?:[^']|'')*)'$/.exec(raw)
     const value = quoted?.[1] ?? raw
     if (value === '') return { value, problem: 'the description is empty' }
     if (/^[>|]/.test(raw)) return { value, problem: 'a block scalar: write the description on one line' }
     if (after !== undefined && !/^[A-Za-z][\w-]*:/.test(after)) return { value, problem: 'the line after the description is not the next field: write the description on one line' }
     if (quoted) return { value, problem: null }
-    if (/^["']/.test(raw)) return { value, problem: 'the quote does not close at the end of the line' }
+    if (/^["']/.test(raw)) return { value, problem: 'the quote does not close at the end of the line, or a backslash is no YAML escape' }
     if (/\s#/.test(raw)) return { value, problem: 'YAML ends an unquoted value at " #": quote the description' }
     if (/:(?:\s|$)/.test(raw)) return { value, problem: 'YAML takes ": " in an unquoted value for a field: quote the description' }
     return { value, problem: null }
@@ -51,7 +51,7 @@ Code: `test/contract/harness-plugin.test.ts:146-162` · key lines: 152, 155, 156
 ```
 
 - Что делает: читает одну строку `description:` и отвергает формы, в которых хост увидел бы другой текст: блок, продолжение,
-  незакрытую кавычку, « #» и «: » без кавычек.
+  незакрытую кавычку, escape не из YAML, « #» и «: » без кавычек.
 - Почему здесь: Ticket называет этот файл; библиотеки YAML в зависимостях нет, как и у соседнего test-а 176.
 - Без него: пустая строка внутри значения прятала хвост от счёта, а снятые кавычки молча обрезали бы description.
 - Требование: [Что строить](../issues/178-короткие-description-skill-ов-триггер-первым.md#что-строить)
@@ -59,7 +59,7 @@ Code: `test/contract/harness-plugin.test.ts:146-162` · key lines: 152, 155, 156
 
 ## 4. Что держит предел
 
-Code: `test/contract/harness-plugin.test.ts:211-229` · key lines: 212, 215, 220, 224, 228
+Code: `test/contract/harness-plugin.test.ts:212-230` · key lines: 213, 216, 221, 225, 229
 
 ```ts
   it('has 20 copied skills and a one-line description in each skill', () => {
@@ -88,7 +88,7 @@ Code: `test/contract/harness-plugin.test.ts:211-229` · key lines: 212, 215, 220
 - Почему здесь: Ticket называет этот файл и обе проверки; начало `Use ` и сообщение добавлены по review.
 - Без него: следующий длинный description снова вывел бы список за предел, и заметил бы это только ручной `harness-check`.
 - Требование: [Что строить](../issues/178-короткие-description-skill-ов-триггер-первым.md#что-строить)
-- Риски и пробелы test-ов: сумма 5 978, запас 22 знака. `Use ` не доказывает, что дальше стоит настоящий триггер.
+- Риски и пробелы test-ов: сумма 5 980, запас 20 знаков. `Use ` не доказывает, что дальше стоит настоящий триггер.
 
 ## 5. Что сознательно не меняли
 
@@ -97,20 +97,20 @@ Code: `test/contract/harness-plugin.test.ts:211-229` · key lines: 212, 215, 220
 
 ## 6. Как проверено
 
-`node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` — до правки exit 1 (2 failed), теперь exit 0, 41 passed;
+`node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts` — до правки exit 1 (2 failed), теперь exit 0, 42 passed;
 остальные test-ы и 15 shell test-ов, которые читают `SKILL.md`, — exit 0; `harness-check` по 35 skill-ам — без `CC-LIST-BUDGET` и
 `CX-LIST-BUDGET`, на `origin/main` обе причины у всех 35; `pnpm eval:harness -- --changed origin/main --dry-run`, `pnpm typecheck`,
-`pnpm lint` — exit 0; 8 мутантов первого раунда и 17 второго красные. Матрица срабатывания, прогнанная Orchestrator-ом по текстам до
+`pnpm lint` — exit 0; 8 мутантов первого раунда и 18 второго и третьего красные. Матрица срабатывания, прогнанная Orchestrator-ом по текстам до
 раунда 2: 61 из 66.
 
 ## Проверить себя
 
 1. Почему предел — сумма 6 000 по всем skill-ам, а не длина одного description?
    - Ответ: предел у хостов общий на весь список, 8 000 знаков; запас нужен skill-ам других plugin-ов той же сессии.
-   - Строки: `test/contract/harness-plugin.test.ts:218-221`
+   - Строки: `test/contract/harness-plugin.test.ts:219-222`
 2. Что случится, если у `ship-ticket` снять одинарные кавычки?
    - Ответ: YAML обрежет значение на « #»; test увидит « #» в значении без кавычек и назовёт `ship-ticket`.
-   - Строки: `test/contract/harness-plugin.test.ts:159-159`, `test/contract/harness-plugin.test.ts:214-215`
+   - Строки: `test/contract/harness-plugin.test.ts:159-159`, `test/contract/harness-plugin.test.ts:215-216`
 3. Что случится, если скопированный skill пропадёт из `THIRD_PARTY.md`?
    - Ответ: test посчитает его своим и упадёт на числе 20, а не пропустит молча.
-   - Строки: `test/contract/harness-plugin.test.ts:138-140`, `test/contract/harness-plugin.test.ts:212-212`
+   - Строки: `test/contract/harness-plugin.test.ts:138-140`, `test/contract/harness-plugin.test.ts:213-213`
