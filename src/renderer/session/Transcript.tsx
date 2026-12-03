@@ -559,7 +559,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
     return (
       <Message who="advisor" item={item} number={number} testId="transcript-text">
         <div data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-          <Markdown text={item.text} projectId={props.projectId} breaks />
+          <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} />
         </div>
       </Message>
     )
@@ -589,7 +589,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
         // The F mockups show no time on the answer: it stays in the label's tooltip.
         <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-            <Markdown text={item.text} projectId={props.projectId} breaks />
+            <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} />
           </div>
           <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
         </Row>

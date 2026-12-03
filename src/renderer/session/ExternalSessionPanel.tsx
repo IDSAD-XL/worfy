@@ -20,6 +20,7 @@ import type { RailBlock } from './rail/index'
 import { readOnlyLine, worfyNodeOf } from './read-only-line'
 import { SessionPicker } from './SessionPicker'
 import { SessionRail } from './SessionRail'
+import { SnippetRuns } from './SnippetTerminal'
 import { Transcript } from './Transcript'
 import { VendorBadge } from './VendorBadge'
 import { HideToolsButton } from './HideToolsButton'
@@ -244,19 +245,21 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
               {empty}
             </div>
           ) : (
-            <Transcript
-              events={transcript.events}
-              firstIndex={transcript.first}
-              sessionId={null}
-              projectId={projectId}
-              assistantLabel={vendor === undefined ? 'claude' : vendorLabel(vendor, 'agent')}
-              earlier={earlierControl(transcript, root, sessionId, agentId)}
-              hideTools={hideTools}
-              find={find.transcript}
-              logRef={logRef}
-              onFork={forks ? fork : undefined}
-              attachmentLines={(ownData?.vendor ?? vendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
-            />
+            <SnippetRuns projectId={projectId} sessionId={agentId === undefined ? sessionId : null}>
+              <Transcript
+                events={transcript.events}
+                firstIndex={transcript.first}
+                sessionId={null}
+                projectId={projectId}
+                assistantLabel={vendor === undefined ? 'claude' : vendorLabel(vendor, 'agent')}
+                earlier={earlierControl(transcript, root, sessionId, agentId)}
+                hideTools={hideTools}
+                find={find.transcript}
+                logRef={logRef}
+                onFork={forks ? fork : undefined}
+                attachmentLines={(ownData?.vendor ?? vendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
+              />
+            </SnippetRuns>
           )}
           <div className="w-composer" style={styles.composer}>
             <span data-testid="session-read-only">{line.text}</span>

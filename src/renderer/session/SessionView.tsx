@@ -31,6 +31,7 @@ import { transcriptRecords, useFork, withRecords } from './fork'
 import { SessionPicker } from './SessionPicker'
 import { askAside, sideQuestionKey } from './side-questions'
 import { SideQuestions } from './SideQuestions'
+import { SnippetRuns } from './SnippetTerminal'
 import { SessionStateChip } from './SessionStateChip'
 import { useSessionNodeView } from './node-sessions'
 import { railBlocks, type RailBlock, type RailBlockProps } from './rail/index'
@@ -347,6 +348,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
       <SessionFind find={find} />
       {/* Another Session gets a fresh log: no row stays opened from the one shown before (rows are keyed by position). */}
       <SentQuotesContext.Provider value={quotes.sentQuotes}>
+      <SnippetRuns projectId={projectId} sessionId={claudeSessionId}>
       <Transcript
         key={claudeSessionId ?? `node:${nodeId}`}
         events={events}
@@ -366,6 +368,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
         onFork={readOnly === null && !product && (vendor ?? UNNAMED_VENDOR) === UNNAMED_VENDOR ? fork : undefined}
         attachmentLines={(view?.vendor ?? savedVendor ?? UNNAMED_VENDOR) !== UNNAMED_VENDOR}
       />
+      </SnippetRuns>
       </SentQuotesContext.Provider>
       {quotes.overlay}
       {/* Main has no open request either: no card to draw, so the chat says what the Session waits for. */}

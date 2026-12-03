@@ -188,6 +188,13 @@ describe('the initial marks', () => {
     })
   })
 
+  // worfy-polish ticket 208: Run at a code block runs a command with the owner's rights, so only a window of this Machine.
+  it('Run at a code block: every terminal.snippet channel and event is `local`', () => {
+    const snippet = channels.filter((channel) => channel.name.startsWith('terminal.snippet.'))
+    expect(snippet.map((channel) => channel.name).sort()).toEqual(['attach', 'changed', 'close', 'input', 'list', 'output', 'resize', 'run', 'stop'].map((name) => `terminal.snippet.${name}`))
+    for (const channel of snippet) expect([channel.access, channel.use], channel.name).toEqual(['local', null])
+  })
+
   it('projects.browse is `project`: the folders of a Linked machine, only while access is on (worfy-link ticket 11)', () => {
     expect(marked('project')).toContain('projects.browse')
   })

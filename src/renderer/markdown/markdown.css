@@ -172,6 +172,11 @@
   padding-right: 32px;
 }
 
+/* A block with Run beside Copy: the room of one button more. */
+.w-md .w-md__code--run code {
+  padding-right: 56px;
+}
+
 .w-md__code-actions {
   position: absolute;
   top: 7px;

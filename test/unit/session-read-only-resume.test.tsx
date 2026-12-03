@@ -172,3 +172,28 @@ describe('Resume in the read-only view of a worfy Session', () => {
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
   })
 })
+
+// worfy-polish ticket 208: SnippetRuns around the read-only transcript.
+describe('Run at a command block', () => {
+  async function openTranscript(agentId?: string) {
+    answers['claudeHome.transcript'] = () => ({ found: true, events: [{ type: 'text', text: '```bash\nls -l\n```', messageId: 'm1', parentToolUseId: null, synthetic: false }], reset: false, more: false, cursor: { offset: 1, fileId: 'f' }, offsets: [0] })
+    answers['claudeHome.subagentTranscript'] = answers['claudeHome.transcript']
+    answers['terminal.snippet.list'] = () => []
+    answers['terminal.snippet.run'] = () => undefined
+    const { ExternalSessionPanel } = await import('../../src/renderer/session/ExternalSessionPanel')
+    render(<ExternalSessionPanel projectId={PROJECT} nodeId={NODE} sessionId={SESSION} {...(agentId === undefined ? {} : { agentId })} />)
+    await screen.findByRole('button', { name: 'Copy code' })
+  }
+
+  it('a Session started outside worfy has it, for that Session', async () => {
+    await openTranscript()
+    await act(async () => void fireEvent.click(screen.getByTestId('code-run')))
+    expect(asked).toContainEqual({ channel: 'terminal.snippet.run', input: expect.objectContaining({ projectId: PROJECT, sessionId: SESSION, command: 'ls -l' }) })
+  })
+
+  it("a Subagent's transcript of it has none, and asks for none", async () => {
+    await openTranscript('agent-1')
+    expect(screen.queryByTestId('code-run')).toBeNull()
+    expect(asked.some(({ channel }) => channel.startsWith('terminal.snippet.'))).toBe(false)
+  })
+})

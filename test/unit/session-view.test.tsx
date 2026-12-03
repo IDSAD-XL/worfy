@@ -1003,6 +1003,18 @@ describe('SessionPanel', () => {
     expect(asked).toContainEqual({ channel: 'agent.interrupt', input: { sessionId: 'pending-1' } })
   })
 
+  // worfy-polish ticket 208: SnippetRuns around the chat's Transcript.
+  it('a command block of the chat has Run, over the Session Claude Code names', async () => {
+    answers['terminal.snippet.list'] = () => []
+    answers['terminal.snippet.run'] = () => undefined
+    answers['orchestrator.view'] = () => ({ view: view({ sessionId: 'sdk-1' }) })
+    await mountPanel()
+    emit('sdk-1', text('```bash\nls -l\n```'))
+    await act(async () => void fireEvent.click(await screen.findByTestId('code-run')))
+    expect(asked).toContainEqual({ channel: 'terminal.snippet.list', input: { projectId: 'alpha', sessionId: 'sdk-1' } })
+    expect(asked).toContainEqual({ channel: 'terminal.snippet.run', input: expect.objectContaining({ projectId: 'alpha', sessionId: 'sdk-1', command: 'ls -l' }) })
+  })
+
   it('draws a rail block from a file in rail/ without any change to the panel', async () => {
     await mountPanel({ './Binding.tsx': { default: (props: RailBlockProps) => <p>{`bound to ${props.nodeId} · ${props.sessionId}`}</p>, order: 10 } })
     expect(within(screen.getByTestId('session-rail')).getByText('bound to orch · pending-1')).toBeTruthy()
