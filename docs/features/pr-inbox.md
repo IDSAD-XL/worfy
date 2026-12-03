@@ -125,7 +125,8 @@ chooses again only when the selected PR leaves the inbox. With one PR, that PR i
   of a Ticket an entry that is a verification path (CI files, the Harness, `CLAUDE.md` and the like), a folder or any
   glob — fail-closed, the owner's decision of 2026-11-29: a folder or a glob always needs the mark, a plain path only
   when it is a verification path or a folder above one (`.claude`, `.github`) — or one with no Ticket that changes such
-  a path. A line says what it changes (`Verification paths: adds .github/workflows/ci.yml to the
+  a path, or one that changes such a path by a trail entry older than it ([Gate](gate-and-github.md); the strip has the
+  button and no line for it). A line says what it changes (`Verification paths: adds .github/workflows/ci.yml to the
   trail of worfy-x 07`) and **Allow verification change** writes the commit status `owner` success on the PR's head,
   once. After it the line says `Allowed: the commit status owner is on <head>, and land may merge it`, and the button
   goes. A head that moved since the view read it is refused beside the button, and nothing is written; the line and
@@ -477,7 +478,8 @@ draft: Start review is inactive there, and Review mode opens read only through *
 - Allow verification change (the fourth write of main): the strip asks `prInbox.verification` (`local`), which runs
   `land --verification <N>` of the Harness in the Project's folder of the PR's repository, with GH_TOKEN of the
   Profile's `github.account`. land answers one JSON line: the head, the PR's state, its `owner` status, the trail
-  extensions with verification paths, the verification paths of a PR with no Ticket, and whether it needs the mark;
+  extensions with verification paths, the verification paths of a PR with no Ticket, those whose trail entry predates
+  them (`predates`, which the app does not read yet), and whether it needs the mark;
   the app keeps no second copy of the rule. It runs no `git fetch`: it reads the base branch at
   `refs/remotes/origin/<main>` as the periodic fetch of an open Project left it ([ADR-0107](../adr/0107-workflow-read-from-main-branch.md)),
   and a head that is not in the checkout is answered as not known yet (`unknown`); a folder with no Profile is answered

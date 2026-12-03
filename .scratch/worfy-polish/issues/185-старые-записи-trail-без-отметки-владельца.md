@@ -1,7 +1,8 @@
 # 185 — Старая запись trail даёт право менять путь проверок без отметки владельца
 
 Type: bug
-Status: open
+Status: claimed 2026-12-03T06:01Z
+Branch: worfy-polish/185
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-29 (вопрос Q5 после [worfy-harness-guarantees 10](../../worfy-harness-guarantees/issues/10-отказы-guard-в-journal-и-run-history-кнопка-владельца.md)):
 «при merge перепроверять старые записи по нынешнему списку путей проверок». Не находка review, а дыра в правиле.

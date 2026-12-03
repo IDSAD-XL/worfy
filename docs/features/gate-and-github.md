@@ -250,16 +250,24 @@ point anywhere; a regular file hides no folder. The Ticket is the one the PR's b
 point the branch was cut from. So a trail that a documents PR extended after the branch was cut counts without a rebase,
 and a PR that writes the path into its own trail gains nothing. Only the list items of the trail count: a plain paragraph allows nothing, and
 a list item marked read only (`Read only:`) allows nothing either. A PR with such a path outside the trail waits, and the reason names the paths; so does a PR whose Ticket file is
-not on the main branch. Two kinds of PR wait for the owner's mark, the commit status `owner` success on the PR's head:
-a PR whose branch names no Ticket and that changes a verification path, and a PR that adds a verification path to the
-trail of a Ticket. Which added trail entries count is fail-closed (the owner's decision of 2026-11-29): a folder
+not on the main branch. Three kinds of PR wait for the owner's mark, the commit status `owner` success on the PR's head:
+a PR whose branch names no Ticket and that changes a verification path, a PR that adds a verification path to the
+trail of a Ticket, and a PR that changes a verification path by a trail entry older than it. Which added trail entries count is fail-closed (the owner's decision of 2026-11-29): a folder
 (`src/`, `.github/`) and any glob or brace (`**/*.yml`, `{src,.github/workflows}/ci.yml`) always count, whatever they
 could reach; a plain path counts when it is a verification path or a folder above one (`.github/workflows/ci.yml` and
 `.claude` count, `notes/x.md` does not). A folder above one counts because a later PR whose trail names it could make
-it a link or a submodule. The owner writes it with **Allow verification change** in the view of the PR
+it a link or a submodule. An entry is older than its verification path when the path was not on the Profile's
+`verification.paths` on the day the entry came to the main branch (read from the git history of `profile.json` in the
+Harness home; the defaults have no such history) and the PR that brought the entry had no owner's mark either: the PR waits
+with `verification path <paths>: trail entry of <epic> <NN> predates its verification path — the owner's mark`. The day is
+that of the last commit of the main branch that put the entry into the Ticket file: a moved or reformatted line keeps it,
+a renamed file puts every entry in anew. A history that cannot be read (a shallow clone, git or `gh` with no answer) holds
+the PR. Tickets outside the repository (Silent mode) and a Project of several repositories are not asked. The owner writes
+the mark with **Allow verification change** in the view of the PR
 ([Pull requests](pr-inbox.md)); `land` never writes it, and a mark on an older commit counts for nothing. The mark never
 lets through a path outside the trail of the PR's own Ticket. `land --verification <N>` prints, as one line of JSON, what
-the mark of a PR is about: its head, its `owner` status, the trail extensions and whether it needs the mark. It runs no
+the mark of a PR is about: its head, its `owner` status, the trail extensions, the trail entry that predates its path
+(`predates`) and whether it needs the mark. It runs no
 `git fetch` and writes nothing: it reads the checkout as it is, and a head that is not in it is answered as not known
 yet. The `land` line of a merged PR names its verification paths, and so does the line of a PR that adds one to a
 trail. The guard
@@ -401,7 +409,7 @@ not the PR.
 - `harness/bin/tests/land-stage.test.sh`: the stage of a push run in progress (`workflow.main_stage_jobs`) and a main
   branch red on another machine (`red_elsewhere`).
 - `harness/bin/tests/land-verification.test.sh`: drafts, verification paths against the trail on the tip of the main
-  branch, the owner's mark, `land --check` and `land --verification`.
+  branch, the owner's mark, a trail entry older than its verification path, `land --check` and `land --verification`.
 - `harness/hooks/tests/guard-merge.test.sh`: the guard's merge rules; `test/unit/owner-mark.test.ts` and
   `test/unit/pr-inbox-verification.test.tsx`: the owner's mark.
 

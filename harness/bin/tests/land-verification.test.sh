@@ -3,7 +3,8 @@
 # waits; a PR that changes a verification path (lib/verification-paths.cjs and the profile's verification.paths) merges
 # only when the trail of its ticket — the ticket of its branch by tickets.branch, read at the tip of the base branch,
 # never at the PR's fork point — names that path; a PR with no ticket waits for the owner; a PR that adds a verification
-# path to a trail is named as such; the line of a merged PR names its verification paths; the CI check is the profile's
+# path to a trail is named as such; an entry of the trail that predates its verification path waits for the owner's mark;
+# the line of a merged PR names its verification paths; the CI check is the profile's
 # workflow.ci_check, and a state file naming another is refused; `land --check <N>` answers for one PR with no state file.
 # The world is land-world.sh's: a bare origin, a clone as the checkout, node stubs for gh and bin/profile. No network, no
 # real gh, no model. Split from land.test.sh by theme, so each file stays inside the per-file time limit of
@@ -54,6 +55,12 @@ pr_gitlink() {
         && git -C "$W/seed" push -q -f origin "HEAD:refs/pull/$1/head"
     git -C "$W/seed" reset -q --hard && git -C "$W/seed" checkout -q -f main
 }
+# entry_pr <owner state> [base] [merged_at as JSON]: ENTRY is the merge of PR 50, whose head has this owner status
+H50="$(printf '5%.0s' $(seq 1 40))"
+entry_pr() {
+    printf '[{"number":50,"merged_at":%s,"base":{"ref":"%s"},"head":{"sha":"%s"}}]\n' "${3:-\"2026-11-10T12:00:00Z\"}" "${2:-main}" "$H50" >"$GHD/pulls-$ENTRY"
+    printf '{"review":"success","owner":"%s"}\n' "$1" >"$GHD/status-$H50.json"
+}
 TICKET=.scratch/e/issues/01-a-ticket.md
 VP=CLAUDE.md
 
@@ -73,6 +80,9 @@ state 1
 "$LAND" "$S" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qx "#1 waits: verification paths outside the trail of e 01: $VP" "$W/out" \
     && ok "outside the trail: the PR changes $VP, the trail names f1.txt -> waits, the path in the reason" || bad "outside: exit $rc: $(cat "$W/out")"
+"$LAND" --verification 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 0 ] && [ "$(q "$W/out" 's.needsOwner')" = false ] && [ "$(q "$W/out" 's.predates')" = null ] \
+    && ok "outside the trail: land --verification -> no mark to give" || bad "outside verification: exit $rc: $(cat "$W/out" "$W/err")"
 # the PR writes the path into its own trail: no permission, the trail is read at the tip of main
 pr_file 1 "$TICKET" "$(ticket_text f1.txt "$VP")"
 rm -f "$GHD/log"
@@ -87,6 +97,8 @@ git -C "$W/seed" fetch -q origin refs/pull/1/head && git -C "$W/seed" checkout -
     && git -C "$W/seed" push -q -f origin HEAD:refs/pull/1/head && git -C "$W/seed" checkout -q main
 pr_file 1 "$VP" "the rules"
 main_file "$TICKET" "$(ticket_text f1.txt "$VP")"
+# $VP is a default of the Harness, with no day on a list: the entry counts by the owner's mark of the PR that added it
+ENTRY="$(git -C "$W/seed" rev-parse main)" && entry_pr success
 state 1
 fork="$(git -C "$W/origin.git" merge-base refs/pull/1/head refs/heads/main)"
 old_trail="$(git -C "$W/origin.git" show "$fork:$TICKET")"
@@ -451,6 +463,169 @@ echo 1 >"$GHD/profile-rc"
 "$LAND" "$S" >"$W/out" 2>&1; rc=$?
 [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q '^#1 waits: the profile could not be read: bin/profile exit 1' "$W/out" \
     && ok "profile: bin/profile exit 1 -> the PR waits, not read as no profile" || bad "profile broken: exit $rc: $(cat "$W/out")"
+
+# --- a trail entry older than its verification path (worfy-polish 185) -------------------------------------------------
+# The entry `scripts/ci/run.sh` came into the trail of e 01 while only tools/check-* was in verification.paths of the
+# Profile; scripts/ci/** came later. Such an entry allows nothing without the owner's mark (red on the land before it: it
+# merged the PR). The Profile's list at a time is read from the git of the Harness home, $W/home here.
+OLD=scripts/ci/run.sh
+hg() { git -C "$W/home" -c core.autocrlf=false "$@"; }
+# list_at <day of November 2026> <glob as JSON>…: the Harness home commits a Profile with these verification.paths that day
+list_at() {
+    local day="$1" list="" g; shift
+    [ -d "$W/home/.git" ] || { git init -q "$W/home" && mkdir -p "$W/home/projects/w"; }
+    for g in "$@"; do list="$list${list:+,}\"$g\""; done
+    printf '{"verification":{"paths":[%s]}}\n' "$list" >"$W/home/projects/w/profile.json"
+    hg add -A && GIT_COMMITTER_DATE="2026-11-${day}T12:00:00Z" hg commit -q -m "list $day"
+    printf '{"verification":{"paths":[%s]},"_resolved":{"dir":"%s"}}\n' "$list" "$(tn "$W/home/projects/w")" >"$GHD/profile.json"
+}
+# entry_at <day> <trail path>…: main gets the ticket of e 01 with this trail that day; ENTRY is the commit
+entry_at() {
+    local day="$1"; shift
+    GIT_COMMITTER_DATE="2026-11-${day}T12:00:00Z" main_file "$TICKET" "$(ticket_text f1.txt "$@")"
+    ENTRY="$(git -C "$W/seed" rev-parse main)"
+}
+# old_entry <world>: the entry on the 10th, its verification path on the 20th, PR 1 changes it
+old_entry() {
+    new_world "$1" 1
+    list_at 01 'tools/check-*'
+    entry_at 10 "$OLD"
+    list_at 20 'tools/check-*' 'scripts/ci/**'
+    pr_file 1 "$OLD" "echo hi"
+    state 1
+}
+PREDATES="#1 waits: verification path $OLD: trail entry of e 01 predates its verification path — the owner's mark"
+MERGED_OLD="^#1 merged [0-9a-f]\{40\} — verification paths: $OLD (trail of e 01)$"
+run_land() { "$LAND" "$S" >"$W/out" 2>&1; rc=$?; }
+waits_old() { [ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "$PREDATES" "$W/out"; }
+merged_old() { [ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && grep -q "$MERGED_OLD" "$W/out"; }
+
+old_entry old-entry
+run_land
+waits_old && ok "old entry: the entry came before its path was a verification path, its PR has no owner mark -> waits for the mark" || bad "old entry: exit $rc: $(cat "$W/out")"
+grep -q "$OLD of $TICKET: .*${ENTRY:0:8}.*2026-11-10" "$W/state.log" && ok "old entry: the log names the commit that added the entry and its day" || bad "old entry log: $(cat "$W/state.log")"
+green_ci
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 1 ] && [ "$(cat "$W/out")" = "$PREDATES" ] && ok "old entry: land --check -> exit 1 with the same reason" || bad "old entry check: exit $rc: $(cat "$W/out" "$W/err")"
+git -C "$W/repo" fetch -q origin "+refs/heads/main:refs/remotes/origin/main" "+refs/pull/1/head:refs/remotes/origin/pr-1" && rm -f "$W/repo/.git/FETCH_HEAD"
+"$LAND" --verification 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 0 ] && [ "$(q "$W/out" 's.needsOwner')" = true ] && [ "$(q "$W/out" 's.predates')" = "{\"file\":\"$TICKET\",\"ticket\":\"e 01\",\"paths\":[\"$OLD\"]}" ] \
+    && [ "$(q "$W/out" 's.added')" = '[]' ] && [ "$(q "$W/out" 's.noTicket')" = null ] && [ "$(q "$W/out" 's.owner')" = null ] \
+    && ok "old entry: land --verification names it -> needsOwner, predates with the ticket and the path" || bad "old entry verification: exit $rc: $(cat "$W/out" "$W/err")"
+echo '{"review":"success","owner":"pending"}' >"$GHD/status-$(head_of 1).json"
+run_land
+waits_old && ok "old entry: owner pending on the head -> still waits" || bad "old entry pending: exit $rc: $(cat "$W/out")"
+echo '{"review":"success","owner":"success"}' >"$GHD/status-$(head_of 1).json"
+"$LAND" --verification 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 0 ] && [ "$(q "$W/out" 's.needsOwner')" = true ] && [ "$(q "$W/out" 's.owner')" = success ] \
+    && ok "old entry: with the mark on the head land --verification still says what it is about" || bad "old entry verification marked: exit $rc: $(cat "$W/out" "$W/err")"
+run_land
+merged_old && ok "old entry: owner success on the head -> merged" || bad "old entry marked: exit $rc: $(cat "$W/out")"
+
+# the PR that added the entry had the owner's mark: it counts, whatever came later
+old_entry old-entry-pr
+entry_pr pending
+run_land
+waits_old && ok "old entry: its PR had owner pending -> waits" || bad "old entry pr pending: exit $rc: $(cat "$W/out")"
+entry_pr success release
+run_land
+waits_old && ok "old entry: the marked PR of the commit merged into another branch -> waits" || bad "old entry pr base: exit $rc: $(cat "$W/out")"
+entry_pr success main null
+run_land
+waits_old && ok "old entry: the marked PR of the commit is not merged -> waits" || bad "old entry pr open: exit $rc: $(cat "$W/out")"
+: >"$GHD/pulls-fail"
+run_land
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -q "^#1 waits: the PR of ${ENTRY:0:8}: gh exit 1: HTTP 502" "$W/out" \
+    && ok "old entry: gh cannot say which PR added it -> waits" || bad "old entry pulls fail: exit $rc: $(cat "$W/out")"
+rm -f "$GHD/pulls-fail"
+entry_pr success
+run_land
+merged_old && ok "old entry: its PR had the owner's mark -> merged without one on this head" || bad "old entry pr marked: exit $rc: $(cat "$W/out")"
+
+# the path was a verification path when the entry came: the rule of that day allowed it, and gh is asked nothing
+new_world entry-then 1
+list_at 01 'tools/check-*' 'scripts/ci/**'
+entry_at 10 "$OLD"
+list_at 20 'tools/check-*' 'scripts/ci/**' 'other/**'
+pr_file 1 "$OLD" "echo hi"
+state 1
+run_land
+merged_old && ! grep -q '/pulls' "$GHD/log" && ok "entry of a verification path of its day: merged, no PR looked up" || bad "entry then: exit $rc: $(cat "$W/out")"
+# taken off the list before the entry and put back after it: the list of the day of the entry decides, not an older one
+new_world entry-between 1
+list_at 01 'scripts/ci/**'
+list_at 05 'tools/check-*'
+entry_at 10 "$OLD"
+list_at 20 'scripts/ci/**'
+pr_file 1 "$OLD" "echo hi"
+state 1
+run_land
+waits_old && ok "old entry: on the list before and after, not on the day of the entry -> waits" || bad "entry between: exit $rc: $(cat "$W/out")"
+# the list of that day is not known (no git in the folder of the Profile, or a later first commit): the mark decides
+new_world entry-nolist 1
+entry_at 10 "$OLD"
+list_at 20 'scripts/ci/**'
+pr_file 1 "$OLD" "echo hi"
+state 1
+run_land
+waits_old && ok "old entry: the history of the Profile starts after the entry -> waits" || bad "entry before the history: exit $rc: $(cat "$W/out")"
+printf '{"verification":{"paths":["scripts/ci/**"]}}\n' >"$GHD/profile.json"
+run_land
+waits_old && ok "old entry: no folder of the Profile -> waits" || bad "entry no dir: exit $rc: $(cat "$W/out")"
+entry_pr success
+run_land
+merged_old && ok "old entry: no folder of the Profile, but its PR had the mark -> merged" || bad "entry no dir marked: exit $rc: $(cat "$W/out")"
+
+# one of two entries that name the path is confirmed: the path is
+new_world entry-two 1
+list_at 01 'tools/check-*'
+entry_at 10 "$OLD"
+list_at 20 'scripts/ci/**'
+pr_file 1 "$OLD" "echo hi"
+entry_at 25 "$OLD" 'scripts/**'
+state 1
+run_land
+merged_old && ok "two entries: the later one came when the path was a verification path -> merged" || bad "entry two: exit $rc: $(cat "$W/out")"
+
+# the history of the entry cannot be read: the PR waits, and land --check cannot say
+old_entry old-entry-shallow
+git -C "$W/seed" push -q -f origin "main:refs/pull/1/head" && pr_file 1 "$OLD" "echo hi"
+git -C "$W/repo" fetch -q origin main && git -C "$W/repo" rev-parse FETCH_HEAD >"$W/repo/.git/shallow"
+run_land
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "#1 waits: the trail entries of e 01 cannot be dated: the history of $TICKET ends at ${ENTRY:0:8}: the clone is shallow" "$W/out" \
+    && ok "history: a shallow clone -> waits, the reason says so" || bad "shallow: exit $rc: $(cat "$W/out")"
+green_ci
+"$LAND" --check 1 -C "$(tn "$W/repo")" >"$W/out" 2>"$W/err"; rc=$?
+[ "$rc" = 2 ] && grep -q '^#1 unverified: the trail entries of e 01 cannot be dated' "$W/out" && ok "history: land --check -> exit 2, cannot say" || bad "shallow check: exit $rc: $(cat "$W/out" "$W/err")"
+old_entry old-entry-blob
+entry_at 22 "$OLD" docs/x.md
+git -C "$W/repo" fetch -q origin main
+blob="$(git -C "$W/repo" rev-parse "$ENTRY~1:$TICKET")"
+rm -f "$W/repo/.git/objects/${blob:0:2}/${blob:2}"
+run_land
+[ "$rc" = 3 ] && [ "$(merges)" = 0 ] && grep -qxF "#1 waits: the trail entries of e 01 cannot be dated: a version of $TICKET at ${ENTRY:0:8} could not be read" "$W/out" \
+    && ok "history: an older version of the ticket file is missing -> waits" || bad "missing blob: exit $rc: $(cat "$W/out")"
+
+# unchanged answers: a path that is no verification path asks no history, a link the trail names needs no list, tickets
+# outside the repository and a project of several repositories have no history to read
+new_world entry-plain 1
+list_at 01 'tools/check-*'
+entry_at 10 "$OLD"
+pr_file 1 "$OLD" "echo hi"
+state 1
+run_land
+[ "$rc" = 0 ] && [ "$(merged_of 1)" = 1 ] && grep -q '^#1 merged [0-9a-f]\{40\}$' "$W/out" && ! grep -q '/pulls' "$GHD/log" \
+    && ok "no verification path: the PR merges, no history asked" || bad "entry plain: exit $rc: $(cat "$W/out")"
+old_entry old-entry-silent
+mkdir -p "$W/tickets/e/issues" && ticket_text f1.txt "$OLD" >"$W/tickets/e/issues/01-a-ticket.md"
+printf '%s' "$(tn "$W/tickets")" >"$GHD/tickets-root"
+edit 's.tickets_root=null'
+run_land
+merged_old && ok "tickets outside the repository: the trail of the folder allows the path, as before" || bad "entry silent: exit $rc: $(cat "$W/out")"
+old_entry old-entry-repos
+node -e 'const fs=require("fs"),f=process.argv[1],p=JSON.parse(fs.readFileSync(f));p._resolved.repos=[{name:"a"},{name:"b"}];fs.writeFileSync(f,JSON.stringify(p))' "$(tn "$GHD/profile.json")"
+run_land
+merged_old && ok "several repositories: the trail allows the path, as before" || bad "entry repos: exit $rc: $(cat "$W/out")"
 
 # land --check: the profile unreadable or no JSON -> exit 2; the Code story of the branch's ticket; mergeable; a closed PR
 new_world check2 1
