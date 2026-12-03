@@ -48,6 +48,8 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реал
 
 - `src/main/schedules/run.ts` (новый), `src/main/vendors/`, `src/main/assistant/core/sources.ts` (источник `schedule`,
   `projectOfPath`), `src/main/notify.ts`
+- `src/main/agent/session.ts`: hook берёт `started` и `sessionId` Session-а из её `approvalStart`, а `judgePush` едет
+  вместе с `LaunchApproval` (Ticket 13)
 - `test/unit/schedule-run-outcome.test.ts`, `test/contract/schedule-worktree.test.ts`,
   `test/contract/schedule-codex-start.test.ts` (новые)
 

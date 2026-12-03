@@ -4,7 +4,9 @@
 // link, or in a hard-deny area. The policy (policy.ts) decides from it.
 //
 // The allowed roots are the Run's: the worktrees of the Wave's Tickets, the Project's .scratch, the
-// Run's folder for temporary files (the Session's TMPDIR) and the Session's scratchpad. The hard-deny
+// Run's folder for temporary files (the Session's TMPDIR) and the Session's scratchpad. Those of a
+// scheduled run (src/main/schedules/approval.ts, worfy-schedules ticket 13): its worktree, its folder
+// for temporary files and the Session's scratchpad, no .scratch; "Run" below is it as well. The hard-deny
 // areas are the folders no mode and no rule may touch: secrets and settings of the user (~/.ssh,
 // ~/.claude…), worfy's data folder outside the Run's folder, the Harness home, and the work of other
 // Sessions (the folder of a live Session, a worktree outside the Run).
@@ -135,9 +137,9 @@ export const nodeFileSystem: FileSystem = {
 /** Where the roots and the hard areas come from: the Run, the Session's environment and the app. */
 export interface RootsInput {
   platform: NodeJS.Platform
-  /** The worktrees of the Tickets of the current Wave. */
+  /** The worktrees of the Tickets of the current Wave; a scheduled run's own one. */
   worktrees: readonly string[]
-  /** The Project's .scratch. */
+  /** The Project's .scratch; null: none (a scheduled run). */
   scratch: string | null
   /** The Run's folder for temporary files, the Session's TMPDIR. */
   runTemp: string | null
