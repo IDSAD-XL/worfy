@@ -29,7 +29,7 @@ Code: `docs/adr/0114-assistant-app-session.md:190-197` · key lines: 190, 192, 1
 - Почему здесь: файл назван в тикете; принятый текст ADR не переписывается, меняет его датированный Amendment.
 - Без него: run без щелчка нарушал бы границу 3.
 - Требование: [Предложение Amendment ADR-0114](../spec.md#предложение-amendment-adr-0114)
-- Риски и пробелы test-ов: кода нет; отпечаток проверит test Ticket-а 03. Процесс, который перепишет файл вместе с
+- Риски и пробелы test-ов: PR — только документы; отпечаток проверяет test Ticket-а 03. Процесс, который перепишет файл вместе с
   отпечатком, отпечаток не ловит — так сказано в ADR-0118, пункт 3.
 
 ## 3. Что main может делать в репозитории, и где это кончается
@@ -58,11 +58,12 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:189-198` · key lines: 189, 19
 
 ## 4. Одной политикой push не остановить — сказано прямо
 
-Code: `docs/adr/0118-schedules.md:98-125` · key lines: 98, 101, 103, 110, 113, 119
+Code: `docs/adr/0118-schedules.md:99-127` · key lines: 99, 103, 105, 112, 115, 121
 
 ```md
 Владелец 2026-12-03 выбрал вариант (г): на Claude Code hook worfy ждёт человека (park и Attention item), на Codex — отказ.
-Остальные варианты — рассмотренные. Строят Ticket-ы 13 (судья и правило) и 06 (hook, gate и Attention item).
+Остальные варианты — рассмотренные. Строят Ticket-ы 13 (судья и правило), 06 (hook, gate и Attention item) и 15 (отказ на
+Codex в hook guard Harness-а).
 
 - Политика судит только дошедший запрос. unattended Session Claude Code идёт в `bypassPermissions`
   (`src/main/vendors/claude/options.ts`), где о простом `git push` Claude Code по умолчанию не спрашивает (исключения
@@ -100,7 +101,7 @@ Code: `docs/adr/0118-schedules.md:98-125` · key lines: 98, 101, 103, 110, 113, 
 
 ## 5. Что сознательно не меняли
 
-ADR-0100, ADR-0091, ADR-0066 и ADR-0108 — новый ADR говорит, почему. Страницы Feature: кода Schedule-ов нет. Термин
+ADR-0100, ADR-0091, ADR-0066 и ADR-0108 — новый ADR говорит, почему. Страницы Feature не тронуты. Термин
 Approval policy в `CONTEXT.md` называет корни Run-а: до Ticket-а 13 это верно.
 
 - Требование: [Что строить](../issues/01-adr-schedule-ов-и-amendment-ы.md#что-строить)
@@ -119,7 +120,7 @@ exit 0 с «nothing ran»: в diff только документы.
    - Строки: `docs/adr/0118-schedules.md:31-34`
 2. Почему `git push` своей ветки может пройти без владельца, хотя правила allow для push нет?
    - Ответ: политика судит только запросы, а в bypassPermissions (по умолчанию) и в Full access запроса о таком push-е нет
-   - Строки: `docs/adr/0118-schedules.md:101-105`
+   - Строки: `docs/adr/0118-schedules.md:103-106`
 3. Что остаётся в репозитории после run-а, который сделал один commit?
    - Ответ: worktree и ветка; worktree убирает Remove worktree после подтверждения, ветку с коммитами worfy не удаляет
    - Строки: `docs/adr/0005-worfy-own-state-inventory.md:191-196`

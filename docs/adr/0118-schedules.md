@@ -6,8 +6,8 @@ Spec — [`.scratch/worfy-schedules/spec.md`](../../.scratch/worfy-schedules/spe
 критика — [`docs/product/critic/worfy-schedules-2026-11-28.md`](../product/critic/worfy-schedules-2026-11-28.md)
 (Reorder), все три возражения приняты (Q7 spec-а); исследование —
 [`docs/research/2026-11-28-scheduled-tasks.md`](../research/2026-11-28-scheduled-tasks.md). Ниже «Q3» — вопрос
-grilling-а, «Q3 spec-а» — вопрос spec-а: это две разные нумерации. Кода Schedule-ов, кроме правила повтора
-(`src/shared/schedules/recurrence.ts`, Ticket 02), на эту дату нет: ADR записывает решения, по которым его пишут.
+grilling-а, «Q3 spec-а» — вопрос spec-а: это две разные нумерации. На день принятия в main уже есть
+правило повтора (Ticket 02), хранилище и согласие (03), порог Limits (04), вид (07) и Linked machine (10); run-а ещё нет.
 
 **Контекст.** Повторяющуюся работу — аудит, обзор PR, ночной прогон test-ов — пользователь запускает руками.
 Единственный планировщик worfy (`src/main/assistant/schedule/scheduler.ts`) знает интервалы от 5 минут до суток и только
@@ -65,12 +65,13 @@ policy ([ADR-0098](0098-approval-policy.md), пункт 3) — только ко
    - **Push и `gh pr create` ждут владельца** (Q1 spec-а): правила allow для push нет. Политики для этого мало — раздел
      «Как держится Q1 spec-а».
 
-9. **Уведомление — только на ошибку или «нужен человек»** (Q16). Spec и Ticket-ы тут расходятся. Три исхода — Error,
-   Timed out, Needs you — называют spec, «Scheduled run» и «Готово, когда», и Ticket-ы 01 и 06, «Что строить». Таблица
+9. **Уведомление — только на ошибку или «нужен человек»** (Q16). Spec тут расходился сам с собой. Три исхода — Error,
+   Timed out, Needs you — называли «Scheduled run» и «Готово, когда» и Ticket 01, «Что строить». Таблица
    spec-а «Сбои и что видит пользователь» добавляет Interrupted и то, после чего Schedule без человека не пойдёт:
    согласие потеряно, нет Project-а или модели, пауза после трёх ошибок. ADR берёт таблицу: она держится слов Q16, и на
    неё ссылается «Готово, когда» Ticket-а 06; владелец подтвердил её 2026-12-03. Done, Missed и
-   пропуск из-за Limits или идущего run-а не уведомляют никогда. Текста prompt-а нет ни в уведомлении, ни в log-е.
+   пропуск из-за Limits или идущего run-а не уведомляют никогда, и пропуск из-за паузы Project-а
+   (worfy-polish 183) — тоже. Текста prompt-а нет ни в уведомлении, ни в log-е.
 
 10. **Linked machine видит Schedule-ы только для чтения и при Full access ставит на паузу** (Q17, Q3 spec-а). Resume,
     правка, Run now и Delete — только на своей Machine: каналы `local`.
@@ -96,7 +97,8 @@ policy ([ADR-0098](0098-approval-policy.md), пункт 3) — только ко
 **Как держится Q1 spec-а.**
 
 Владелец 2026-12-03 выбрал вариант (г): на Claude Code hook worfy ждёт человека (park и Attention item), на Codex — отказ.
-Остальные варианты — рассмотренные. Строят Ticket-ы 13 (судья и правило) и 06 (hook, gate и Attention item).
+Остальные варианты — рассмотренные. Строят Ticket-ы 13 (судья и правило), 06 (hook, gate и Attention item) и 15 (отказ на
+Codex в hook guard Harness-а).
 
 - Политика судит только дошедший запрос. unattended Session Claude Code идёт в `bypassPermissions`
   (`src/main/vendors/claude/options.ts`), где о простом `git push` Claude Code по умолчанию не спрашивает (исключения

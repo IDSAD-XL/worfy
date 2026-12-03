@@ -38,8 +38,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реал
   - `git push` и `gh pr create` — park и Attention item (Q1 spec-а); правила allow для push нет. Как держится — вариант (г)
     ADR-0118, «Как держится Q1 spec-а», выбран владельцем 2026-12-03: на Claude Code PreToolUse hook worfy у scheduled
     run-а сначала зовёт `judge` (Ticket 13), потом задаёт вопрос на gate Session-а и ждёт ответа с пределом park-а в
-    любом положении Auto-approval; нет ответа в предел — отказ и исход Needs you. На Codex — отказ: у run-а свой признак,
-    не `WORFY_UNATTENDED` (он стоит и у Autopilot-а). Граница, которую не закрываем: hook читает команду лексически,
+    любом положении Auto-approval; нет ответа в предел — отказ и исход Needs you. На Codex — отказ, это Ticket 15:
+    здесь run только получает свой признак в окружении (`WORFY_SCHEDULED_RUN`), отдельный от `WORFY_UNATTENDED`, который
+    стоит и у Autopilot-а. Граница, которую не закрываем: hook читает команду лексически,
     скрипт, который зовёт git сам, пройдёт; на Codex без Harness push не держит ничто
 - Log — id Schedule и run-а, исход; текст prompt-а — никогда.
 
@@ -53,8 +54,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реал
 ## Test-ы
 
 - Unit `schedule-run-outcome`: события Session → Done, Needs you, Error; park → Attention item и уведомление;
-  push без ответа Vendor-а → вопрос hook-а в Off, Shadow и On, ответ, предел и hard deny; Codex → отказ;
-  уведомлений нет на Done и Skipped.
+  push без ответа Vendor-а → вопрос hook-а в Off, Shadow и On, ответ, предел и hard deny;
+  уведомлений нет на Done, Missed и Skipped из-за Limits или идущего run-а; есть на Interrupted и на Skipped «Project not
+  found», «model not available» и «consent lost».
 - Contract `schedule-worktree`: настоящий git во временном repo — ветка, база, чистый worktree удалён, с коммитом
   оставлен; идёт и на Windows runner-е.
 - Contract `schedule-codex-start`: fake app-server Codex (`WORFY_CODEX=fake`) получает ровно принятый текст и unattended.
