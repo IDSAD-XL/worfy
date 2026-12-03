@@ -1,7 +1,8 @@
 # 180 — Fork Session с выбранного сообщения: «Fork from here» в transcript-е
 
 Type: task
-Status: claimed 2026-12-03T00:07Z
+Status: done 2026-12-03T03:32Z
+PR: #2553
 Branch: worfy-polish/180
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 (тема claude-projects-parity, Q5, пункт 5д: «все да») —
@@ -43,10 +44,12 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   имя опции и место в типах SDK, как проверено. Если SDK такого не умеет — implementer останавливается и сообщает
   Orchestrator-у; обходной путь не строится.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork.test.ts` exit 0: the real forkSession of @anthropic-ai/claude-agent-sdk 0.3.332 (before the fix exit 1, 33 failed) · mac - · f59edf528138f74b18a4ad01edd1c904b57f50d5
+  - evidence: review pass · PR #2553 · - - · 177bd6e89a995c2ed6489f665d2e2e1b241a754e
 - [ ] «Fork from here» на сообщении открывает новую Session Node, которая продолжает разговор с этого сообщения;
   исходная Session и её transcript не меняются. Test на это, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork.test.ts test/unit/session-fork.test.tsx` exit 0, 57 passed · mac - · f59edf528138f74b18a4ad01edd1c904b57f50d5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/session-fork.test.ts test/contract/session-fork-worker.test.ts test/contract/session-fork-app.test.ts test/unit/session-fork.test.tsx` exit 0 (before the round 2 fixes exit 1) · mac - · b3f6cf7a324d78e9d60cff3186840b3527a8739f
+  - evidence: review pass · PR #2553 · - - · 177bd6e89a995c2ed6489f665d2e2e1b241a754e
 - [ ] (вручную) Сделай: в Stable worfy открой Session с разговором, на сообщении в середине выбери «Fork from here» →
   Должно быть: появилась новая Session Node, она помнит разговор до этого сообщения и не помнит, что было после;
   исходная Session не изменилась.
@@ -54,6 +57,7 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the unit and contract test files of the touched modules (422 files, 11643 passed, 79 skipped), exit 0 each · mac - · f59edf528138f74b18a4ad01edd1c904b57f50d5
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the unit and contract test files of the touched modules (426 files, 11830 passed, 79 skipped), exit 0 each; `pnpm test:perf` exit 0 · mac - · b3f6cf7a324d78e9d60cff3186840b3527a8739f
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47010445838/job/143957337759 · ci - · 177bd6e89a995c2ed6489f665d2e2e1b241a754e
 
 ## Итог
 

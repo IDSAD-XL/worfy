@@ -227,3 +227,17 @@ Code: `src/main/assistant/actions/closed-list.ts:198-202` · key lines: 200
 3. Почему `untouched` спрашивают у всех удержанных до первого продолжения?
    - Ответ: сообщение самого worfy тоже считается работой Orchestrator-а, и следующее удержанное в нём было бы пропущено.
    - Строки: `src/main/agent/continuity.ts:469-474`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head f5659598a. Four rounds. Round 1 (correctness, tests, docs) and round 2 (correctness) REJECTED; docs VERIFIED in round 2. Round 3 (e991c034d): tests VERIFIED, correctness REJECTED for one high: with a Run a restart had cut off and nobody had resumed or discarded, lifting the pause dropped the interrupted turn of the Orchestrator with a false reason. Round 4 (f5659598a, narrow, the delta only): both VERIFIED; 7 of 8 mutants of the delta are red, the eighth stands for a state the code does not reach.
+>
+> Changed in round 4: a Run that only waits for Resume or Discard is told apart from a running one; while it waits, the turn, the queue and the held Wave of the Orchestrator stay held with the true reason, at the lift and at the next start; Discard lets them go on, Resume reports what is not continued; a refused Resume changes nothing; an exception while reading the cut-off Runs leaves no permanent wait; a queue survives an Orchestrator that does not open at the start.
+>
+> Noted (low, no ticket): a Resume refused after its checks by the unattended setting may report the turn as taken over by the Run; the line "interrupted" is logged on each idle Orchestrator and each change of the Project list while a Run waits; the claim answer is a spy in the tests of the hold, the real one is tested apart.
+> Not verified: a live restart with a really interrupted Run; live Codex; Windows by hand (the CI jobs cover it); the button in the app (the ticket's manual item).
+>
+> Review depth: high — the ticket's line
+> Review tokens: 447k subagent tokens of round 4 as reported (cumulative)

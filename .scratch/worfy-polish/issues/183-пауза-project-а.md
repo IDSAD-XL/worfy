@@ -1,7 +1,8 @@
 # 183 — Пауза Project-а: ничего нового не стартует, идущие turn-ы доходят до конца
 
 Type: task
-Status: claimed 2026-12-03T00:07Z
+Status: done 2026-12-03T03:32Z
+PR: #2552
 Branch: worfy-polish/183
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 (тема claude-projects-parity, Q5, пункт 5д: «все да») —
@@ -43,26 +44,31 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-closed-list-app.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-closed-list-app.test.ts` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-closed-list-app.test.ts` exit 0 · mac - · 65d34ff0f7f949e0cb31f083506718c827d328e7
+  - evidence: review pass · PR #2552 · - - · f5659598a6a74ae30736beb2457cfe9b9b41bf41
 - [ ] Идущий turn на паузе доходит до конца, его не обрывают. Test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/orchestrator-continue.test.ts` exit 0 · mac - · 65d34ff0f7f949e0cb31f083506718c827d328e7
+  - evidence: review pass · PR #2552 · - - · f5659598a6a74ae30736beb2457cfe9b9b41bf41
 - [ ] Снятие паузы возвращает всё как было: все три механизма снова стартуют работу. Test.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/continuity.test.ts test/contract/orchestrator-continue.test.ts test/unit/assistant-closed-list.test.ts test/contract/app-orchestrators-pause.test.ts` exit 0 · mac - · 65d34ff0f7f949e0cb31f083506718c827d328e7
+  - evidence: review pass · PR #2552 · - - · f5659598a6a74ae30736beb2457cfe9b9b41bf41
 - [ ] Feature pages трёх механизмов называют паузу Project-а.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · e8ba2c33767a5d54d343653af8d0b8f331597463
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · dda7c12d6b3c1909eac1088788901558a8112dbe
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 260904026428562d005ac8ab92a780c2d49459d6
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 65d34ff0f7f949e0cb31f083506718c827d328e7
+  - evidence: review pass · PR #2552 · - - · f5659598a6a74ae30736beb2457cfe9b9b41bf41
 - [ ] (вручную) Сделай: в Stable worfy в Project-е с идущим turn-ом нажми паузу Project-а, дождись конца turn-а,
   перезапусти worfy, потом сними паузу → Должно быть: turn дошёл до конца; на паузе ничего нового не стартовало, в том
   числе после перезапуска; после снятия паузы всё работает, как раньше. Кнопка паузы видна и понятна.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47020857980/job/143972397177 · ci - · f5659598a6a74ae30736beb2457cfe9b9b41bf41
 
 ## Итог
 

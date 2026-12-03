@@ -197,3 +197,22 @@ fork-аются. «Always allow», черновик и очередь не ко�
 
    - Ответ: Ничего: запись ищется только среди prompt-ов перед тем же следующим событием, а его в файле ещё нет.
    - Строки: `src/renderer/session/fork.ts:69`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 177bd6e89. Round 1 (35f1652d7): correctness REJECTED for two med (the copy of a big transcript blocked the main thread for 68–105 ms; a sentence of a feature page was false), tests REJECTED (nine surviving mutants, three of them hiding a high; a row of session-settings.json left without a Node by a refused copy). Round 2 (177bd6e89, narrow, the delta after the merge of main): both VERIFIED. The copy runs in a worker thread (the reviewer's own measurement, the built worker, 143 MB: p99 of the main thread 1.6 ms, max 1.9 ms); the nine mutants and five new ones are red.
+>
+> ADR-0005 gets an Amendment of 2026-12-03 (a new transcript file in the Claude home, made on the person's click); the owner sees it in the report.
+> Noted (low, no ticket): docs/features/sessions.md:181 says "outside the main process", the worker thread lives in it; a fork cut by the quit of worfy leaves its file (named in the ADR) and a row of picks nobody reads; a Project removed during the copy leaves the copy and the picks without a Node; two tests of the worker wait by the clock (they could pass without the check, never fail falsely).
+> Not verified: a real Claude Code on the copy and the button by eye (manual item 3, the owner); the packaged app as a whole (app.asar and the built file were checked apart); Windows by hand (the CI jobs cover it).
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 482k subagent tokens as reported (cumulative)
+
+Code: `docs/features/sessions.md:181-181` · key lines: 181
+
+```md
+with the picks saved for its Node instead. A transcript is copied outside the main process, so a long one does not hold
+```

@@ -156,3 +156,18 @@ Code: `test/contract/side-question-sdk.test.ts:72-77` · key lines: 75
 3. Что увидит человек, если Claude Code вместо ответа модели вернул свой текст об ошибке API?
    - Ответ: ошибку, а не ответ: такой текст помечен `synthetic`.
    - Строки: `src/main/vendors/claude/side-question.ts:34`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 00344e86f. Round 1 (95ed1ecb3): both lenses REJECTED: a typed question was lost when main refused, an answer of the earlier conversation stayed over the field of a new one on the same Node, seven important cases had no test. Round 2 (563023939): tests VERIFIED (12 of 12 mutants red), correctness REJECTED for one med: a refusal that comes after the next message is typed lost the question. Round 3 (00344e86f, narrow, the delta only): both VERIFIED; 7 of 7 mutants of the delta are red.
+>
+> What it does: `/btw <question>` in the input of a Session view goes to Claude Code as a side question and stays out of the conversation; the answer stands over the field, tied to its conversation. A refusal gives the text back to an empty field, else the question stays as a card with the reason.
+>
+> Known: `askSideQuestion()` of the SDK is not declared in its published types; a contract test holds it on the pinned version, and worfy refuses in words without it. The owner decides about it.
+> Noted (low, no ticket): a timeout of the Link could replace an answer that already came (the order is nearly impossible); a question asked before the first turn is hidden after a Restart of the process.
+> Not verified: the answer of the real Claude Code (the ticket's manual item); a real Link cut; both themes; Windows by hand (the CI jobs cover it).
+>
+> Review depth: medium — the ticket's line
+> Review tokens: 430k subagent tokens of round 3 as reported (cumulative)

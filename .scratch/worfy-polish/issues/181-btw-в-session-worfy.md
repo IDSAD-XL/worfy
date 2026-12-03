@@ -1,7 +1,8 @@
 # 181 — `/btw` в Session worfy: короткий вопрос в сторону из поля ввода
 
 Type: task
-Status: claimed 2026-12-03T01:54Z
+Status: done 2026-12-03T03:32Z
+PR: #2558
 Branch: worfy-polish/181
 Blocked by: None — can start immediately
 Source: решение владельца 2026-11-28 (тема claude-projects-parity, Q5, пункт 5д: «все да») —
@@ -44,15 +45,18 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   уже работает — Ticket закрывается этим ответом. Если в SDK нет control request-а для `/btw` — implementer
   останавливается и сообщает Orchestrator-у; обходной путь не строится.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/side-question-sdk.test.ts` exit 0 · mac - · 3a9e3221006aab7abf1005d95f2460a0a49410d3
+  - evidence: review pass · PR #2558 · - - · 00344e86f58edfbd31dd01048aadd24e5ebf085c
 - [ ] Если поддержка нужна: `/btw <вопрос>` из поля ввода Session worfy получает ответ, и вопрос с ответом не попадают
   в основной контекст Session. Test на это, красный до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx test/contract/agent-side-question.test.ts test/contract/side-question-sdk.test.ts test/unit/side-question.test.ts test/unit/session-view.test.tsx test/unit/link-access.test.ts` exit 0 (red before the code: exit 1) · mac - · 3a9e3221006aab7abf1005d95f2460a0a49410d3
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx test/unit/session-node-drop.test.tsx test/contract/agent-side-question.test.ts test/contract/side-question-sdk.test.ts` exit 0 (red before the rework: exit 1, 12 failed) · mac - · f7e7cbb612a9949ac7d7375e6530cbc11b0a03d6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx` exit 0 (red before round 3: exit 1, 4 failed) · mac - · ef4372fd76bd961f807bf2bd503ca7b553ef50c9
+  - evidence: review pass · PR #2558 · - - · 00344e86f58edfbd31dd01048aadd24e5ebf085c
 - [ ] (вручную) Сделай: в Stable worfy в Session с разговором набери в поле ввода `/btw` и короткий вопрос → Должно
   быть: ответ виден в Session, а следующее обычное сообщение агент продолжает так, будто вопроса в сторону не было.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47024662445/job/143986501552 · ci - · 00344e86f58edfbd31dd01048aadd24e5ebf085c
 
 ## Итог
 
