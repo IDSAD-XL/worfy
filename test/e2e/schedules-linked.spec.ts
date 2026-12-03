@@ -1,8 +1,9 @@
 // Schedules in a window on a Linked machine (worfy-schedules ticket 10; Q17 of the grilling, Q3 of the spec, ADR-0066) on
 // two built worfy: B keeps a Project with four Schedules and a history. B gives A Read only: A's Schedules view shows B's
 // list and the history without a button that changes anything, and B refuses the call of `schedules.pause` itself. Full
-// access: Pause is there, and nothing else is; it pauses the Schedule on B, whose own card says "Paused from <A>" — the
-// name of A that B shows in Settings → Machines — and only B has Resume.
+// access: Pause is there, and nothing else is; it pauses the Schedule on B, whose own card says "Paused from" a Linked
+// machine, and only B has Resume. Whose name that is this spec cannot tell: both worfy run on one computer and so have one
+// name (src/main/link/identity.ts); test/contract/schedules-linked.test.ts holds it, with Machines of different names.
 //
 // Snapshots in both themes: test-results/e2e/snapshots/10-schedules-linked-<what>/. Every Project, Schedule and text is
 // invented; no rule has a date before 2099 or after March 2026, so no Schedule is due while the test runs.
@@ -102,7 +103,7 @@ async function giveAccess(b: LaunchedApp, aId: string, level: 'read' | 'all'): P
   await closeSettings(b.window)
 }
 
-test("Schedules in a window on a Linked machine: with Read only B's list and history without Pause, and B refuses the call; with Full access Pause pauses on B with «Paused from <A>», and Resume is B's", async () => {
+test("Schedules in a window on a Linked machine: with Read only B's list and history without Pause, and B refuses the call; with Full access Pause pauses on B with the reason «Paused from» a Linked machine, and Resume is B's", async () => {
   const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-schedules-10-')))
   const aData = dataFolder(scratch, 'a', ALPHA, 'alpha')
   const bData = dataFolder(scratch, 'b', SHOP, 'shop')
@@ -179,7 +180,7 @@ test("Schedules in a window on a Linked machine: with Read only B's list and his
     const pausedShots = await snapshotThemes(a.window, '10-schedules-linked-paused')
     console.log(`schedules of a Linked machine, paused from it: ${pausedShots.light} ${pausedShots.dark}`)
 
-    // On B: the reason is in the file under B's name of A, and B's own card says it and has Resume.
+    // On B: the reason is in the file with the name B lists A under (B's own name too, see above), and B's card has Resume.
     const linked = (await bridgeCall(b.window, 'link.state')).value as { linked: { id: string; name: string }[] }
     const nameOfA = linked.linked.find(({ id }) => id === aId)?.name
     expect(pausedOnB()).toEqual({ kind: 'linked', machine: nameOfA })

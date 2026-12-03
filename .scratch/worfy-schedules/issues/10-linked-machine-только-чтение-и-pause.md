@@ -54,7 +54,8 @@ grilling-а и Q3 spec-а; «Волны», Wave 4
 
 - **Pause ждёт ответа об уровне.** До него кнопка раньше была видна и при Read only: после загрузки окна и после смены
   уровня, которая окно загружает заново. Теперь нужно `sharing: yes` без `readOnly`; «ещё не сказала», Off и Machine не из
-  списка — без кнопки.
+  списка — без кнопки. Оговорка: `sharing: yes` ставит и любой успешный ответ той Machine (`remote-calls.ts`, `call`), пока
+  уровень ещё неизвестен; тогда кнопка может быть видна и при Read only, а паузу держит отказ main той Machine.
 - **Focus после Pause** в окне Linked machine переходит на карточку: кнопки Resume там нет, а прежняя исчезла.
 - **Строка о месте run-ов** в окне Linked machine называет ту Machine: «Schedules run only on <Machine> while worfy is open
   there and that machine is awake.»; без имени — «the Linked machine». Тексты этого окна Code story Ticket-а 07 оставила
