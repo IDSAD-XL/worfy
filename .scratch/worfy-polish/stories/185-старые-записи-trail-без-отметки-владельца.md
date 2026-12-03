@@ -202,3 +202,20 @@ Guard правки путей проверок, тексты `epic-wave`. Зап
    - Ответ: `land` ждёт, но `land --verification` отвечает `needsOwner` с причиной, и кнопка есть: отметка на head пропускает PR без
      истории.
    - Строки: `harness/bin/land:2367`
+
+## 11. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Head 721f15546. Round 1 (a36a6c49c, three lenses): REJECTED by all three (3 high in the decision, med in the owner's button, the number of gh calls, one sentence, and surviving mutants). The Orchestrator then dropped the confirmation by "the list of that day": an entry is confirmed only by the owner's mark of the PR that brought it. Round 2 (1c1b0b9eb, narrow): the three lenses VERIFIED; the high scenarios wait now, 12 of 12 mutants red. Max review of the whole branch (1c1b0b9eb, two lenses on two models): VERIFIED by all four, only low. After it only sentences changed (721f15546: the ADR Amendment, the feature page, the ticket): the reviewer that named the false one read the first wording and found one claim unchecked (low) and one imprecise; both are corrected.
+>
+> MAX-REVIEW: VERIFIED
+> Act on: none
+> Consider: `allow` answers "refused" to a second click once the mark is on the head (both correctness reviewers); `ownerMarked` used twice by hand and the type of `predates` wider than the data (both simplification reviewers).
+> Noted: the blob cache and the raw old side of `trailAdded`, the second request of `commits/<sha>/pulls` beside `culpritPr`, a fresh squash commit that GitHub has not tied to its PR yet makes the PR wait for one more run; the reason "added to the trail" for an entry main took out (a rebase clears it); the third wait reason is not in the epic-wave skill.
+> Dismissed: the unreachable `gone` branch (it closes a moved ref between the two reads).
+>
+> Not verified: Windows by hand (the CI jobs cover it), a real click in the app.
+>
+> Review depth: max — the ticket's lines (high, then max-review)
+> Review tokens: 1007k subagent tokens as reported (cumulative: 579k the three lenses, 428k max review)
