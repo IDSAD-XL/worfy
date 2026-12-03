@@ -315,9 +315,10 @@ describe('a long list', () => {
 })
 
 describe('the stylesheet', () => {
-  const css = readFileSync(join(process.cwd(), 'src/renderer/session/session.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '')
+  // The row under a message is in session.css; the icons, shared with a code block (ticket 207), in markdown.css.
+  const css = ['session/session.css', 'markdown/markdown.css'].map((file) => readFileSync(join(process.cwd(), 'src/renderer', file), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '')).join('\n')
   /** The rules that name the icons: selector and declarations by property; `media` of those in a media query. */
-  const rules = [...css.matchAll(/(?:(@media[^{]*)\{\s*)?([^{}@]*\.w-tr__action[^{}]*)\{([^}]*)\}/gu)].map(([, media, selector, body]) => ({
+  const rules = [...css.matchAll(/(?:(@media[^{]*)\{\s*)?([^{}@]*\.(?:w-tr__actions|w-icon-action)[^{}]*)\{([^}]*)\}/gu)].map(([, media, selector, body]) => ({
     media: media?.trim(),
     selector: (selector ?? '').trim().replace(/\s+/gu, ' '),
     body: Object.fromEntries((body ?? '').split(';').flatMap((line) => (line.includes(':') ? [line.split(/:(.*)/su).slice(0, 2).map((part) => part.trim())] : []))) as Record<string, string>,
@@ -326,20 +327,20 @@ describe('the stylesheet', () => {
 
   it('keeps the room of the icons at all times, and takes the gap under the message for it', () => {
     expect(rule('.w-tr__actions')).toEqual({ display: 'flex', height: '20px', 'margin-bottom': 'calc(-1 * var(--space-2))', 'margin-inline': '-5px', opacity: '0', 'user-select': 'none' })
-    expect(rule('.w-tr__action')).toMatchObject({ width: '24px', height: '20px', 'box-sizing': 'border-box', padding: '0' })
+    expect(rule('.w-icon-action')).toMatchObject({ width: '24px', height: '20px', 'box-sizing': 'border-box', padding: '0' })
     // What they add to a message is in the height of a row not measured yet: 20 px less the 8 px of the gap.
     expect(ROW_ESTIMATE).toBe(60 + 20 - 8)
   })
 
   it('leaves them in the Tab order and under the pointer: no rule of theirs takes them away', () => {
-    const own = rules.filter(({ selector }) => /\.w-tr__actions?(?![\w-])/u.test(selector) && !/\.w-tr__action-/u.test(selector))
+    const own = rules.filter(({ selector }) => !/\.w-icon-action__/u.test(selector))
     expect(own.map(({ media, selector }) => [media, selector])).toEqual([
       [undefined, '.w-tr__actions'],
       [undefined, '.w-tr__item:hover .w-tr__actions, .w-tr__item:focus-within .w-tr__actions'],
       ['@media (hover: none)', '.w-tr__actions'],
-      [undefined, '.w-tr__action'],
-      [undefined, '.w-tr__action:hover'],
-      [undefined, '.w-tr__action:focus-visible'],
+      [undefined, '.w-icon-action'],
+      [undefined, '.w-icon-action:hover'],
+      [undefined, '.w-icon-action:focus-visible'],
     ])
     for (const { selector, body } of own) {
       expect(Object.keys(body).filter((property) => /^(?:visibility|pointer-events|content-visibility|clip|clip-path|position|transform)$/u.test(property)), selector).toEqual([])
@@ -348,11 +349,11 @@ describe('the stylesheet', () => {
   })
 
   it('swaps the icon of Copy for the check, and back', () => {
-    expect(rule('.w-tr__action-done, .w-tr__action[data-copied] > .w-tr__action-idle')).toEqual({ display: 'none' })
-    expect(rule('.w-tr__action[data-copied] > .w-tr__action-done')).toEqual({ display: 'inline' })
-    expect(rules.filter(({ selector }) => /\.w-tr__action-/u.test(selector))).toHaveLength(2)
+    expect(rule('.w-icon-action__done, .w-icon-action[data-copied] > .w-icon-action__idle')).toEqual({ display: 'none' })
+    expect(rule('.w-icon-action[data-copied] > .w-icon-action__done')).toEqual({ display: 'inline' })
+    expect(rules.filter(({ selector }) => /\.w-icon-action__/u.test(selector))).toHaveLength(2)
     render(<Transcript events={TALK} onFork={() => undefined} />)
-    for (const button of copies()) expect([...button.children].map((icon) => icon.getAttribute('class'))).toEqual(['w-tr__action-idle', 'w-tr__action-done'])
+    for (const button of copies()) expect([...button.children].map((icon) => icon.getAttribute('class'))).toEqual(['w-icon-action__idle', 'w-icon-action__done'])
     for (const button of forks()) expect([...button.children].map((icon) => icon.getAttribute('class'))).toEqual([null])
   })
 

@@ -3,6 +3,8 @@ import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 import { clipText as clip, hookOutput, toolSummary } from '../../shared/transcript/find'
+import { CopyIcons } from '../markdown/CodeBlock'
+import { copyAction, ICON } from '../markdown/copy-action'
 import { Markdown } from '../markdown/Markdown'
 import { attachChat, CHIPS_AT_END, lightNodes, messageQuote, publishQuotes, transcriptChips, useMindMapFocus, type MessageQuote, type NodeChip, type NodeRef } from '../product/node-chips'
 import { NodeChips } from '../product/NodeChips'
@@ -177,26 +179,18 @@ function Chevron({ open }: { open: boolean }) {
   )
 }
 
-const ICON = { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const
-
 // The icons under a message (worfy-polish ticket 206). Their clicks are handled once, by the list (Transcript, onAction),
 // and their hover by session.css alone: a long transcript gets no function and no listener per message. Constants, so a
 // render of the list skips them.
 const COPY_ACTION = (
-  <button type="button" className="w-tr__action" data-message-action="copy" data-testid="transcript-copy" aria-label="Copy" title="Copy">
-    <svg {...ICON} className="w-tr__action-idle">
-      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
-      <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />
-    </svg>
-    <svg {...ICON} className="w-tr__action-done" strokeWidth={2}>
-      <path d="M3.5 8.5l3 3 6-7" />
-    </svg>
+  <button type="button" className="w-icon-action" data-message-action="copy" data-testid="transcript-copy" aria-label="Copy" title="Copy">
+    <CopyIcons />
   </button>
 )
 const FORK_ACTION = (
   <button
     type="button"
-    className="w-tr__action"
+    className="w-icon-action"
     data-message-action="fork"
     data-testid="transcript-fork"
     aria-label="Fork from here"
@@ -210,9 +204,6 @@ const FORK_ACTION = (
     </svg>
   </button>
 )
-
-/** How long Copy shows its check, ms. */
-const COPIED_MS = 1500
 
 /** The icons under the message `item`: their room is there even when none of them is. */
 function MessageActions({ item, lines, fork }: { item: TranscriptItem; lines: boolean; fork: boolean }) {
@@ -1169,17 +1160,9 @@ export function Transcript(props: TranscriptProps) {
   // Last: the rows to draw for where the reader is now, after the scroll above moved.
   useLayoutEffect(() => { place() })
 
-  // Copy shows its check, and the screen reader says «Copied», through the document itself: React would draw every row
-  // of the list again for it, twice a copy.
+  // Copy (markdown/copy-action.ts): its «Copied» is said beside the log.
   const announced = useRef<HTMLDivElement>(null)
-  const copied = useRef<{ button: Element; timer: ReturnType<typeof setTimeout> } | null>(null)
-  const endCopied = useCallback(() => {
-    if (copied.current === null) return
-    clearTimeout(copied.current.timer)
-    copied.current.button.removeAttribute('data-copied')
-    copied.current = null
-    if (announced.current !== null) announced.current.textContent = ''
-  }, [])
+  const [{ copy, end: endCopied }] = useState(() => copyAction(announced, 'transcript'))
   useEffect(() => endCopied, [endCopied])
 
   /** A click on an icon under a message (MessageActions): the one handler of the whole list. */
@@ -1192,16 +1175,7 @@ export function Transcript(props: TranscriptProps) {
       if ((item.kind === 'prompt' || item.kind === 'text') && item.recordUuid !== undefined) props.onFork?.(item.recordUuid)
       return
     }
-    void globalThis.navigator?.clipboard
-      ?.writeText(copyText(item, props.attachmentLines === true))
-      .then(() => {
-        if (announced.current === null) return
-        endCopied()
-        button.setAttribute('data-copied', '')
-        announced.current.textContent = 'Copied'
-        copied.current = { button, timer: setTimeout(endCopied, COPIED_MS) }
-      })
-      .catch((error: unknown) => console.error('[transcript] copy failed', error))
+    copy(copyText(item, props.attachmentLines === true), button)
   }
 
   const loadEarlier = () => {

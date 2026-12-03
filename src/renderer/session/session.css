@@ -1352,6 +1352,7 @@
  * The icons under a message (worfy-polish ticket 206). Their room is always there, 8 px of it the gap that follows the
  * row anyway, so a message is 12 px higher (ROW_ESTIMATE) and nothing moves under the pointer. They are shown by opacity
  * alone: they stay in the Tab order, and the focus in the message shows them too.
+ * The icons themselves: markdown.css, .w-icon-action.
  */
 .w-tr__actions {
   display: flex;
@@ -1371,39 +1372,6 @@
   .w-tr__actions {
     opacity: 1;
   }
-}
-
-.w-tr__action {
-  width: 24px;
-  height: 20px;
-  box-sizing: border-box;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: var(--radius-button);
-  background: none;
-  color: var(--text-secondary);
-}
-
-.w-tr__action:hover {
-  background: var(--surface-raised);
-  color: var(--text);
-}
-
-.w-tr__action:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.w-tr__action-done,
-.w-tr__action[data-copied] > .w-tr__action-idle {
-  display: none;
-}
-
-.w-tr__action[data-copied] > .w-tr__action-done {
-  display: inline;
 }
 
 /* The chips of a Product Session's message: clear of the icons, which take the gap under the message. */
