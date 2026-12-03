@@ -287,7 +287,13 @@ export function holdWave(stateFile: string, wave: HeldWave): void {
   changeUpdateState((state) => ({ ...state, waveHeld: [...state.waveHeld.filter((each) => each.projectId !== wave.projectId), wave] }), stateFile)
 }
 
-/** The Project's continuation waits no more. */
+/** The Project's continuation that waits will not go: it stays marked, so that its restart does not bring it back (worfy-polish ticket 183). */
+export function settleWave(stateFile: string, projectId: string): void {
+  if (!heldWaves(stateFile).some((each) => each.projectId === projectId && each.settled !== true)) return
+  changeUpdateState((state) => ({ ...state, waveHeld: state.waveHeld.map((each) => (each.projectId === projectId ? { ...each, settled: true as const } : each)) }), stateFile)
+}
+
+/** The Project's continuation went. */
 export function releaseWave(stateFile: string, projectId: string): void {
   if (!heldWaves(stateFile).some((each) => each.projectId === projectId)) return
   changeUpdateState((state) => ({ ...state, waveHeld: state.waveHeld.filter((each) => each.projectId !== projectId) }), stateFile)

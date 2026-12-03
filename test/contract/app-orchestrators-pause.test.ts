@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as AppRegistry from '../../src/main/agent/app-registry'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import type { LiveSessions } from '../../src/main/agent/live-sessions'
-import { SessionRegistry, STATIC_CLAUDE_PARTS, type QueryRequest } from '../../src/main/agent/session'
+import { Session, SessionRegistry, STATIC_CLAUDE_PARTS, type QueryRequest } from '../../src/main/agent/session'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, type LiveSession } from '../../src/shared/agent/live-sessions'
@@ -46,6 +46,8 @@ let home: string
 let registry: SessionRegistry
 /** What each start of a Session asked the fake agent for, in order. */
 let requests: QueryRequest[] = []
+/** The pids of the processes of the Sessions of this worfy: the fake agent registers itself with the test's own. */
+let pids: number[]
 
 beforeEach(() => {
   scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-app-orchestrators-pause-')))
@@ -69,6 +71,8 @@ beforeEach(() => {
   vi.stubEnv('WORFY_AGENT', 'fake')
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   requests = []
+  pids = [process.pid]
+  vi.spyOn(Session.prototype, 'pids').mockImplementation(() => pids)
   // Four turns that end by themselves.
   const scripts = join(scratch, 'agent-scripts')
   mkdirSync(scripts)
@@ -90,7 +94,7 @@ const NEXT: LiveSession['queue'] = { items: [{ text: 'then the docs', files: [],
 const CONTINUE = expect.stringMatching(/^worfy restarted at/u)
 
 /** The Orchestrator cut off in a turn a minute ago, its Project paused or not, and the continuation of this start run; `prompts` are its messages. */
-async function startAfterRestart(paused: boolean, options: { queue?: LiveSession['queue']; kind?: LiveSession['kind']; beforeRun?: () => void } = {}) {
+async function startAfterRestart(paused: boolean, options: { queue?: LiveSession['queue']; kind?: LiveSession['kind']; beforeRun?: () => void | Promise<void> } = {}) {
   vi.resetModules()
   const { continueAfterRestart, sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
   const { sharedNodeSessions } = await import('../../src/main/agent/app-node-sessions')
@@ -123,7 +127,9 @@ async function startAfterRestart(paused: boolean, options: { queue?: LiveSession
     if (event.type === 'prompt') prompts.push(event.text)
   })
   if (paused) projectStore().setPaused(PROJECT, true)
-  options.beforeRun?.()
+  await options.beforeRun?.()
+  const autopilot = await import('../../src/main/ipc/autopilot')
+  await autopilot.continueCutOffRuns()
   await continueAfterRestart()
   const orchestrator = () => sharedOrchestrators().liveSession(PROJECT)
   const idle = () => vi.waitFor(() => expect(orchestrator()?.state).toBe('idle'), UNTIL)
@@ -146,7 +152,7 @@ async function startAfterRestart(paused: boolean, options: { queue?: LiveSession
   const reports = (): string[] => vi.mocked(console.warn).mock.calls.flatMap(([line]) => (typeof line === 'string' && line.startsWith(`[continuity] ${PROJECT} `) ? [line.slice(line.indexOf('): ') + 3)] : []))
   const reported = (line: string) => vi.waitFor(() => expect(reports()).toContain(line), UNTIL)
   const setPaused = (value: boolean): unknown => projectStore().setPaused(PROJECT, value)
-  return { prompts, nodeId, record, orchestrator, orchestrators: sharedOrchestrators(), nodes: sharedNodeSessions(), open, idle, work, kept, reports, reported, setPaused }
+  return { prompts, nodeId, record, orchestrator, orchestrators: sharedOrchestrators(), nodes: sharedNodeSessions(), open, idle, work, kept, reports, reported, setPaused, autopilot: autopilot.sharedAutopilot() }
 }
 
 const HELD = 'interrupted: the Project is paused'
@@ -244,7 +250,7 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     await h.reported('skipped: an Autopilot run owns the Orchestrator; its queue of before the restart waits')
     expect(h.prompts).toEqual([])
     expect(h.orchestrator()!.queued()).toEqual({ items: [], paused: false })
-    expect(await h.kept()).toMatchObject([{ queue: NEXT, paused: true }])
+    expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { ...NEXT, held: true }, paused: true }])
 
     await h.orchestrators.setUnattended(PROJECT, false)
     await h.reported(SKIPPED)
@@ -252,6 +258,35 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     expect(h.orchestrator()!.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
     expect(h.prompts).toEqual([])
   })
+
+  it('a Run waits, starts or was cut off, its Session not taken yet: the same; the stop of the Run brings the queue back', async () => {
+    const h = await startAfterRestart(true, { queue: NEXT })
+    const session = await h.open()
+    const claim = vi.spyOn(h.autopilot, 'claim').mockReturnValue('owns')
+    h.setPaused(false)
+    await h.reported('skipped: an Autopilot run owns the Orchestrator; its queue of before the restart waits')
+    expect(session.queued().items).toEqual([])
+    claim.mockReturnValue('none')
+    ;(h.autopilot as unknown as { deps: { onChange(state: unknown): void } }).deps.onChange({ ...h.autopilot.state(PROJECT), status: 'stopped' })
+    await h.reported(SKIPPED)
+    expect(session.queued()).toMatchObject({ items: [{ text: 'then the docs' }], paused: true })
+    expect(h.prompts).toEqual([])
+  })
+
+  for (const other of ["worfy's Terminal", "a process that is not the open Session's own"]) {
+    it(`the Session cut off also runs in ${other}: the lift sends nothing, its queue waits`, async () => {
+      const h = await startAfterRestart(true, { queue: NEXT })
+      const session = await h.open()
+      const [entry] = readdirSync(join(home, 'sessions'))
+      if (other === "worfy's Terminal") writeFileSync(join(home, 'sessions', '999999.json'), JSON.stringify({ ...(JSON.parse(readFileSync(join(home, 'sessions', entry!), 'utf8')) as object), entrypoint: 'cli' }))
+      else pids = []
+      h.setPaused(false)
+      await vi.waitFor(() => expect(h.reports().at(-1)).toMatch(/^interrupted: it runs in another program/u), UNTIL)
+      expect(session.queued().items).toEqual([])
+      expect(h.prompts).toEqual([])
+      expect(await h.kept()).toMatchObject([{ state: 'idle', queue: { items: NEXT.items, held: true }, paused: true }])
+    })
+  }
 
   it('"New Orchestrator Session" on the pause: the Session cut off is no longer its own, and the new one gets no message', async () => {
     const h = await startAfterRestart(true)
@@ -302,10 +337,39 @@ describe('the continuation after a restart in a paused Project (worfy-polish tic
     expect(readUpdateState(state).waveHeld).toEqual(held)
     await h.open()
     await h.work('Go on by hand.')
-    expect(readUpdateState(state).waveHeld).toEqual([])
+    expect(readUpdateState(state).waveHeld).toEqual([{ ...held[0], settled: true }])
     h.setPaused(false)
     await h.reported(SKIPPED)
     await h.idle()
     expect(h.prompts).toEqual(['Go on by hand.'])
+  })
+
+  it('a person works in the Orchestrator before the Wave is held: it is given up as it is held', async () => {
+    const { changeUpdateState, readUpdateState } = await import('../../src/main/update/state')
+    const state = join(data, 'update', 'state.json')
+    const held = [{ projectId: PROJECT, epic: 'demo-epic', version: '0.6.0', at: Date.now() - 60_000 }]
+    const h = await startAfterRestart(true, {
+      beforeRun: async () => {
+        changeUpdateState((before) => ({ ...before, waveHeld: held }), state)
+        writeFileSync(join(data, PROJECT, LIVE_SESSIONS_FILE), JSON.stringify({ version: LIVE_SESSIONS_VERSION, sessions: [] }))
+        const { sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
+        const { projectStore } = await import('../../src/main/projects/store')
+        await sharedOrchestrators().open(PROJECT)
+        const observe = registry.observe.bind(registry)
+        const sinks: Parameters<typeof observe>[0][] = []
+        vi.spyOn(registry, 'observe').mockImplementation((sink) => {
+          sinks.push(sink)
+          return observe(sink)
+        })
+        // The moment the pause is asked of the Wave: the person's turn begins right then.
+        const paused = projectStore().paused.bind(projectStore())
+        vi.spyOn(projectStore(), 'paused').mockImplementation((id) => {
+          for (const sink of sinks) sink(sharedOrchestrators().liveSession(PROJECT)!.id, { type: 'state', state: 'busy', error: null } as never)
+          return paused(id)
+        })
+      },
+    })
+    expect(h.reports()).toEqual([HELD])
+    expect(readUpdateState(state).waveHeld).toEqual([{ ...held[0], settled: true }])
   })
 })

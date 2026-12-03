@@ -20,6 +20,7 @@ vi.mock('electron', () => ({
 
 const stand = vi.hoisted(() => ({
   harness: 'plugin' as HarnessKind,
+  heldMayGo: vi.fn<(projectId: string) => void>(),
   projects: { list: [] as { id: string }[], paused: new Set<string>(), listeners: new Set<() => void>() },
   orchestrators: {
     newUnattendedSession: vi.fn((projectId: string) => Promise.resolve({ projectId, sessionId: 'new-session' })),
@@ -47,7 +48,7 @@ const stand = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('../../src/main/agent/app-orchestrators', async (original) => ({ ...(await original<object>()), sharedOrchestrators: () => stand.orchestrators }))
+vi.mock('../../src/main/agent/app-orchestrators', async (original) => ({ ...(await original<object>()), sharedOrchestrators: () => stand.orchestrators, heldMayGo: stand.heldMayGo }))
 vi.mock('../../src/main/agent/app-registry', async (original) => ({
   ...(await original<object>()),
   sharedRegistry: () => ({
@@ -127,6 +128,14 @@ describe('the pause of a Project (worfy-polish ticket 183)', () => {
     stand.projects.paused.clear()
   })
 
+  it('a Run that stopped lets what the pause held go on; one that goes on does not', () => {
+    const state = { projectId: 'demo-00000183', epic: 'demo', status: 'running', wave: 1 } as never
+    deps().onChange?.(state)
+    expect(stand.heldMayGo).not.toHaveBeenCalled()
+    deps().onChange?.({ ...(state as object), status: 'stopped' } as never)
+    expect(stand.heldMayGo.mock.calls).toEqual([['demo-00000183']])
+  })
+
   it('each change of the Projects, a lift among them, asks of each whether its held Run goes on', async () => {
     stand.projects.list = [{ id: 'demo-00000183' }, { id: 'demo-00000050' }]
     const continued = vi.spyOn(sharedAutopilot(), 'continueCutOff').mockResolvedValue({} as never)
@@ -134,6 +143,8 @@ describe('the pause of a Project (worfy-polish ticket 183)', () => {
     await continueCutOffRuns()
     expect(continued.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
     expect(lifted).not.toHaveBeenCalled()
+    // Whether a Run has a claim on the Orchestrator is known of each from here on.
+    expect(stand.heldMayGo.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
     for (const listener of stand.projects.listeners) listener()
     expect(lifted.mock.calls).toEqual([['demo-00000183'], ['demo-00000050']])
     stand.projects.list = []

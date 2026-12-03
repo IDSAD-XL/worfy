@@ -18,7 +18,7 @@ import type { UpdateGitHub } from '../../src/main/update/github'
 import type { IdleSignal } from '../../src/main/update/idle'
 import { helperScript, restartFile, restartRecordSchema, Restarts, type SpawnDetached } from '../../src/main/update/restart'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
-import { heldWaves, holdWave, noteWaveContinued, releaseWave, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
+import { heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
 import { removeTestTree } from '../remove'
 import { findScriptNode } from '../script-node'
 import { assertTemporaryStableCopy } from '../update-stub'
@@ -242,7 +242,7 @@ function orchestratorSession(): ContinuedSession & { sent: string[]; notices: st
 }
 
 /** One start of worfy at `startedAt` over the Update folder: a Project with no live-sessions.json (its Orchestrator was idle). */
-function startAfter(dir: string, stateFile: string, startedAt: number, live: string | null = null) {
+function startAfter(dir: string, stateFile: string, startedAt: number, live: string | null = null, wave: Partial<ContinuityDeps['wave']> = {}) {
   const session = orchestratorSession()
   const briefs: string[] = []
   /** The pause of the Project (worfy-polish ticket 183): on now; pressed while the wave-brief is read; the Orchestrator worked in since. */
@@ -273,11 +273,13 @@ function startAfter(dir: string, stateFile: string, startedAt: number, live: str
       held: () => heldWaves(stateFile),
       hold: (held) => holdWave(stateFile, held),
       release: (projectId) => releaseWave(stateFile, projectId),
+      settle: (projectId) => settleWave(stateFile, projectId),
       brief: (_projectId, epic) => {
         briefs.push(epic)
         pause.on ||= pause.duringBrief
         return Promise.resolve(`Epic      demo-epic: 3/7 done\nNext wave 04, 05`)
       },
+      ...wave,
     },
   }
   return { continuity: new Continuity(deps), session, briefs, pause }
@@ -389,7 +391,45 @@ describe('the continuation after the restart at a Wave boundary', () => {
     start.pause.on = false
     start.pause.worked = true
     expect((await start.continuity.resume(PROJECT)).map((outcome) => outcome.outcome)).toEqual(['skipped'])
-    expect(heldWaves(stateFile)).toEqual([])
+
+    // worfy restarts within the hour, the record of that Update still there: nothing goes, and it does not count.
+    const again = startAfter(dir, stateFile, now + 10 * MINUTE)
+    expect((await again.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['skipped'])
+    expect(again.session.sent).toEqual([])
+    expect(waveContinuedOf(stateFile, PROJECT, now + 10 * MINUTE)).toEqual([])
+    // The next Update is another restart.
+    waveRecord(dir, now + 20 * MINUTE)
+    const next = startAfter(dir, stateFile, now + 21 * MINUTE)
+    expect((await next.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['continued'])
+  })
+
+  it('a held Wave refused at the lift, or at a start, by the cap does not come back at the next start either', async () => {
+    const dir = join(scratch, 'update')
+    const stateFile = join(dir, 'state.json')
+    const now = Date.now()
+    waveRecord(dir, now - 45 * MINUTE)
+    const start = startAfter(dir, stateFile, now)
+    start.pause.on = true
+    await start.continuity.run()
+    // Two continuations of the Project, of restarts before this one.
+    changeUpdateState((state) => ({ ...state, waveContinued: [{ projectId: PROJECT, at: now - 50 * MINUTE }, { projectId: PROJECT, at: now - 48 * MINUTE }] }), stateFile)
+    start.pause.on = false
+    expect((await start.continuity.resume(PROJECT)).map((outcome) => outcome.outcome)).toEqual(['interrupted'])
+    const later = startAfter(dir, stateFile, now + 13 * MINUTE)
+    expect((await later.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['skipped'])
+    expect(later.session.sent).toEqual([])
+  })
+
+  it('Waves held that cannot be read leave those of this restart to go', async () => {
+    const dir = join(scratch, 'update')
+    const now = Date.now()
+    waveRecord(dir, now - MINUTE)
+    const start = startAfter(dir, join(dir, 'state.json'), now, null, {
+      held: () => {
+        throw new Error('the state does not read')
+      },
+    })
+    expect((await start.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['continued'])
   })
 
   it('a third restart at a Wave boundary within the hour is not continued', async () => {

@@ -47,7 +47,7 @@ import {
   type AutopilotState,
 } from '../../shared/ipc/autopilot'
 import { autopilotRunOf } from '../../shared/settings/app-settings'
-import { sharedOrchestrators } from '../agent/app-orchestrators'
+import { heldMayGo, sharedOrchestrators } from '../agent/app-orchestrators'
 import { sharedRegistry, tellLiveSessions } from '../agent/app-registry'
 import { openRunApproval, sweepRunTemps } from '../agent/auto-approve/run-approval'
 import { agentEnv } from '../agent/env'
@@ -262,6 +262,7 @@ export function sharedAutopilot(): Autopilot {
     onChange: (state: AutopilotState) => {
       // Which Run owns the Project's Orchestrator, for live-sessions.json (worfy-continuity ticket 03).
       tellLiveSessions((live) => live.autopilot(state))
+      if (state.status === 'stopped') heldMayGo(state.projectId)
       toEveryWindow((target) => emit(target, autopilotChanged, state))
     },
     // Auto-approval (worfy-auto-approve ticket 04): the mode of app-settings.json, Off while a debugging
@@ -329,6 +330,7 @@ export async function continueCutOffRuns(): Promise<void> {
     } catch (error) {
       console.error(`[autopilot] ${project.id}: could not continue the Run cut off by the restart`, error)
     }
+    heldMayGo(project.id)
   }
 }
 

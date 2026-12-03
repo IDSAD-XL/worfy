@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { create } from 'zustand'
 import type { LimitsState } from '../../../shared/agent/limits'
 import { vendorLimitsOf, type VendorLimits } from '../../../shared/autopilot/budget-window'
@@ -720,8 +720,11 @@ function Autopilot({ projectId, root, epic, tickets }: Extract<SlotProps['subjec
   useEffect(() => {
     toastNewMarks(projectId, JSON.parse(toastKey) as SideEffectsMark[])
   }, [projectId, toastKey])
+  // One toast per cut-off Run: the lift of the pause changes the words, and the Run goes on at once.
+  const told = useRef<number | null>(null)
   useEffect(() => {
-    if (cutOffAt === null) return
+    if (cutOffAt === null || told.current === cutOffAt) return
+    told.current = cutOffAt
     const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(cutOffAt)
     const next = heldByPause ? 'it goes on when the Project is resumed; Resume or Discard by its status line decide sooner' : 'Resume or Discard it by its status line'
     cutOffToast(projectId, 'info', `The restart of worfy at ${time} cut off the Autopilot Run of ${epic.epic}: ${next}`)

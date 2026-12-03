@@ -1212,6 +1212,8 @@ export class Autopilot {
   private readonly cutOffs = new Map<string, CutOffRun>()
   /** The Projects whose journals continueCutOff has read: each once per launch of the app. */
   private readonly looked = new Set<string>()
+  /** The Projects continueCutOff has read: whether a restart cut off a Run of them is known (claim). */
+  private readonly known = new Set<string>()
   private revision = 0
 
   /** The policy each Project's unattended Session is launched with: one per Project, it asks the Project's run of the moment. */
@@ -2058,36 +2060,58 @@ export class Autopilot {
    * deps.pastRuns and deps.reopenJournal, with a run going on, or once the app quits. Answers the state.
    */
   async continueCutOff(projectId: string): Promise<AutopilotState> {
-    if (this.looked.has(projectId) || this.deps.pastRuns === undefined || this.deps.reopenJournal === undefined) return this.state(projectId)
+    if (this.looked.has(projectId)) return this.state(projectId)
     this.looked.add(projectId)
-    if (this.running(projectId) || this.quitting) return this.state(projectId)
+    const cut = await this.cutOffToContinue(projectId)
+    const going = cut === null || this.running(projectId) ? null : this.continueRun(projectId, cut)
+    // From here on claim() knows: a Run that goes on has begun to start.
+    this.known.add(projectId)
+    return going ?? this.state(projectId)
+  }
+
+  /**
+   * Whether a Run has a claim on the Project's Orchestrator (worfy-polish ticket 183): one goes on, starts or waits, or a
+   * restart cut it off; `unknown` until continueCutOff has read the journals.
+   */
+  claim(projectId: string): 'none' | 'owns' | 'unknown' {
+    if (this.running(projectId) || this.cutOffs.has(projectId)) return 'owns'
+    return this.known.has(projectId) ? 'none' : 'unknown'
+  }
+
+  /** The Run continueCutOff continues; null for none, with what is left to a person in the state. */
+  private async cutOffToContinue(projectId: string): Promise<CutOffRun | null> {
+    if (this.deps.pastRuns === undefined || this.deps.reopenJournal === undefined || this.running(projectId) || this.quitting) return null
     let runs: readonly (readonly JournalEvent[])[]
     try {
       runs = await this.deps.pastRuns(projectId)
     } catch (error) {
       console.warn(`[autopilot] ${projectId}: could not read the journals for a Run cut off by the restart`, error)
-      return this.state(projectId)
+      return null
     }
     // Newest first as read: the newest is the Run that may be cut off, the older ones say what it was given.
     const [newest, ...older] = runs
     const checkpoint = newest === undefined ? null : runCheckpoint(newest, { before: resumableAfter([...older].reverse()) })
-    if (newest === undefined || checkpoint === null) return this.state(projectId)
-    if (checkpoint.cutOff === null) return this.rememberMarks(projectId, checkpoint)
+    if (newest === undefined || checkpoint === null) return null
+    if (checkpoint.cutOff === null) {
+      this.rememberMarks(projectId, checkpoint)
+      return null
+    }
     // A start or a run may have come while the journals were read.
-    if (this.running(projectId) || this.quitting) return this.state(projectId)
+    if (this.running(projectId) || this.quitting) return null
     const cut: CutOffRun = { checkpoint, events: newest, message: null }
     const continued = newest.flatMap((event) => (event.kind === 'run-continued' ? [Date.parse(event.at)] : []))
     // The journal's times are the wall clock's, so the hour is too.
     if (restartDecision({ cutAt: Date.parse(checkpoint.cutOff.at), continued, now: Date.now() }) === 'cut-off') {
       this.cutOffs.set(projectId, cut)
       this.publish(projectId)
-      return this.state(projectId)
+      return null
     }
     if (this.deps.paused?.(projectId) === true) {
       cut.paused = true
-      return this.leaveCutOff(projectId, cut, CUT_OFF_PAUSED)
+      this.leaveCutOff(projectId, cut, CUT_OFF_PAUSED)
+      return null
     }
-    return this.continueRun(projectId, cut)
+    return cut
   }
 
   /**
@@ -2121,6 +2145,8 @@ export class Autopilot {
   async discardCutOff(projectId: string): Promise<AutopilotState> {
     const cut = this.cutOffs.get(projectId)
     if (cut === undefined) return this.state(projectId)
+    // A person decided on it, whether the journal can be written or not.
+    cut.paused = false
     const checkpoint = cut.checkpoint
     // A Ticket of the cut-off Wave with an external call without a result is no more resumable after a Discard than
     // after a continuation (worfy-continuity ticket 07): it is marked first.

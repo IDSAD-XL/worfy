@@ -240,12 +240,18 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
 
     const autopilot = h.restartApp()
     h.setMarks('none')
+    // Its claim on the Orchestrator (a queue the pause held waits for its end): not known before the journals are read.
+    expect(autopilot.claim(PROJECT)).toBe('unknown')
     expect(await autopilot.continueCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' }, message: 'The Project is paused: the Run goes on when the Project is resumed' })
+    expect(autopilot.claim(PROJECT)).toBe('owns')
     expect(await autopilot.pauseLifted(PROJECT)).toMatchObject({ cutOff: { after: 'quit' } })
     expect(waveCommands(h)).toEqual([WAVE_1])
 
     h.setPaused(false)
-    expect(await autopilot.pauseLifted(PROJECT)).toMatchObject({ status: 'running', epic: EPIC })
+    const lifted = autopilot.pauseLifted(PROJECT)
+    expect(autopilot.claim(PROJECT)).toBe('owns')
+    expect(await lifted).toMatchObject({ status: 'running', epic: EPIC })
+    expect(autopilot.claim(PROJECT)).toBe('owns')
     await until(() => waveCommands(h).length === 2 && h.kinds(1).at(-1) === 'wave-started', 'the Wave of the continued Run')
     await autopilot.pauseLifted(PROJECT)
     expect(waveCommands(h)).toHaveLength(2)
@@ -275,10 +281,26 @@ describe('a Run continued after a restart of the app (worfy-continuity ticket 06
     const held = h.restartApp()
     expect(await held.continueCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' }, message: 'The Project is paused: the Run goes on when the Project is resumed' })
     expect(await held.discardCutOff(PROJECT)).toMatchObject({ status: 'stopped', reason: 'discarded' })
+    expect(held.claim(PROJECT)).toBe('none')
     h.setPaused(false)
     expect((await held.pauseLifted(PROJECT)).cutOff).toBeUndefined()
     expect(waveCommands(h)).toEqual([WAVE_1])
     expect(checkRecovery(h.recovery({ stop: 'discarded', waves: 1 }))).toEqual([])
+  })
+
+  it('a Discard of a Run the pause held that cannot be written: the lift does not continue it', async () => {
+    const { h, grace } = quitRun({ scripts: [UNTIL_INTERRUPT], marks: 'claimed', processes: 'exit-at-once' })
+    await inWave1(h)
+    await grace.leave('quit')
+    h.setPaused(true)
+    const held = h.restartApp()
+    await held.continueCutOff(PROJECT)
+    vi.spyOn(held as unknown as { reopen(): Promise<never> }, 'reopen').mockRejectedValueOnce(new Error('the disk is full'))
+    expect(await held.discardCutOff(PROJECT)).toMatchObject({ cutOff: { after: 'quit' }, message: 'Could not discard the Run: the disk is full' })
+    h.setPaused(false)
+    expect(await held.pauseLifted(PROJECT)).toMatchObject({ status: 'stopped', message: 'Could not discard the Run: the disk is full' })
+    expect(waveCommands(h)).toEqual([WAVE_1])
+    await held.discardCutOff(PROJECT)
   })
 
   it('a Run the pause held is decided on once: after a Resume that failed, or a lift that failed, the next lift starts nothing more', async () => {

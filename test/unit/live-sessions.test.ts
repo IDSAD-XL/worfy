@@ -195,16 +195,12 @@ describe('a record held for the pause of its Project (worfy-polish ticket 183)',
     registry.state('o1', 'busy')
     registry.queue('o1', ['after this'])
     await live.settled()
+    // Two records of the Node: its own turn, which no pause held, and the queue.
     expect(recordsOf()).toMatchObject([
-      {
-        nodeId: 'orch',
-        vendorSessionId: held.vendorSessionId,
-        state: 'busy',
-        queue: { items: [{ text: 'next', files: ['/tmp/notes.md'] }, { text: 'after this' }], held: true },
-        runId: null,
-        paused: true,
-      },
+      { nodeId: 'orch', state: 'busy', queue: { items: [{ text: 'after this' }], held: false }, runId: null },
+      { nodeId: 'orch', vendorSessionId: held.vendorSessionId, state: 'idle', queue: { items: [{ text: 'next', files: ['/tmp/notes.md'] }], held: true }, paused: true },
     ])
+    expect(recordsOf()[0]).not.toHaveProperty('paused')
     registry.queue('o1', [])
     registry.state('o1', 'idle')
     await live.settled()
