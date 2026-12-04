@@ -65,10 +65,12 @@ Orchestrator»); «Решения по реализации» («Модули» 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/focus-mode.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 01f53a3fe0de3e51fab96eecc1bf95a2fd35d5a1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2121e187497a6be7b202f9d2120728a955151946
 - [ ] Component test: toast встаёт у правого края разговора, не поверх панели.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/toast-placement.test.ts test/unit/toasts-view.test.tsx test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 01f53a3fe0de3e51fab96eecc1bf95a2fd35d5a1
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2121e187497a6be7b202f9d2120728a955151946
 - [ ] Скрытая вкладка не рисуется (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
@@ -166,8 +168,26 @@ view вместо Layout (`SessionView.tsx`, 1), toast без сдвига (`Toa
     окне на 260 px шире. Поэтому пороги сдвинуты на 260 px: 1240 → 980, окна 1100…1920 → 840…1660. Test подписей
     (`:448`) открывает панель на 640 px, чтобы разговору осталось 360 px — меньше теперь не бывает. Окна 900 и 800 px
     заменены на 1000 и 960 px.
-- Вопрос владельцу (не решён здесь): с панелью 400 px на окне 1280 px строка ввода Orchestrator-а — две строки, Send
-  под pickers. Прежний выигрыш worfy-retry 12 (Send на строке pickers от 1236 px) у Orchestrator-а держится только с
-  окна около 1340 px. Spec-и проверяют строку ввода с полосой, а не с панелью по умолчанию.
 - Mutant-ы в `project-panel.test.tsx`: иконка рядом с кнопкой — красный (1 test), вкладка без памяти (local state) —
   красный (1 test).
+
+Ревью r4 (REJECTED) исправлено — ширина панели по умолчанию 336 px, а не 400:
+
+- С панелью 400 px на окне 1280 × 800, в котором worfy открывается, у разговора Orchestrator-а оставалось 616 px, и
+  Send уходил под pickers. Это нарушало правило владельца от 2026-11-05: Send на строке pickers при окне 1280 × 800 с
+  sidebar-ом. Решение Orchestrator-а (владелец может отменить): по умолчанию 336 px, в пределах 320–640. Тогда у
+  разговора 680 px, а строке ввода нужно 672 px.
+- `PROJECT_PANEL_WIDTH_DEFAULT` = 336 (`src/shared/settings/app-settings.ts`). Файл настроек без ширины берёт новое
+  значение по умолчанию, а сохранённая ширина (например, 400) остаётся как есть: отдельной миграции не нужно, `projectPanelOf`
+  читает поле, а при его отсутствии берёт значение по умолчанию. Test-ы: contract `app-settings.test.ts` (файл без панели,
+  только сложенность, ширина 400) и `project-panel.test.tsx` (336 на окне 1280 px, разговору 680 px, сохранённые 400
+  px). Mutant-ы: значение по умолчанию снова 400 — красный (14 test-ов); сохранённая ширина пропускается — красный
+  (6 test-ов).
+- ADR-0119, пункт 5: Amendment 2026-12-04 (400 → 336 и причина). Строка spec.md о 400 px не менялась, как и «Что
+  строить» этого Ticket-а: изменение названо здесь.
+- E2e-spec-и строки ввода (`session-controls.spec.ts`, `context-meter.spec.ts`, `auto-approve.spec.ts`,
+  `layers-popover.spec.ts`) снова идут с панелью по умолчанию, не сложенной, в окне 1280 × 800. Порог «Send на строке
+  pickers» в `session-controls.spec.ts:357` теперь 1280 px: панель на 36 px шире rail-а, значит 1236 + 36 = 1272.
+  Полоса осталась только в test-е хода и очереди (`:606`): он сравнивает строку ввода в покое и во время хода, а не
+  окно запуска. Панель 640 px осталась только в test-е подписей (`:461`).
+- `docs/features/sessions.md`: 336 вместо 400.
