@@ -388,7 +388,7 @@ _Avoid_: правая панель, sidebar (это левая колонка о
 _Avoid_: просьба (как имя в интерфейсе и коде), request, task, todo, Attention item (как синоним), waits
 
 **Result**:
-То, что сделала работа Project-а и что можно открыть: Card, HTML-прототип темы Product Session, скриншот или клип Evidence Ticket-а, Code story. У Result-а есть время (по виду: последнее изменение файлов Card-а, commit, который принёс файл на main, или момент сохранения story по кнопке) и происхождение — Ticket, PR, Session или тема. Result с картинкой — плитка: Card, прототип, скриншот, клип; Code story плиткой не бывает, её показывают строкой. Плитки показывает раздел Results вкладки Work в Project panel, между Needs you и In work, все Result-ы — Library. Список считает main из первичных источников; модель его не решает ([ADR-0120](docs/adr/0120-results-and-library.md)).
+То, что сделала работа Project-а и что можно открыть: Card, HTML-прототип темы Product Session, скриншот или клип Evidence Ticket-а, Code story. У Result-а есть время, своё у каждого вида (у Card-а — последнее изменение её файлов, у скриншота, клипа и Code story из файла — commit, который добавил файл на main), и происхождение — Ticket, PR, Session или тема. Result с картинкой — плитка: Card, прототип, скриншот, клип; Code story плиткой не бывает, её показывают строкой. Плитки показывает раздел Results вкладки Work в Project panel, между Needs you и In work, все Result-ы — Library. Список считает main из первичных источников; модель его не решает ([ADR-0120](docs/adr/0120-results-and-library.md)).
 _Avoid_: артефакт, результат (как имя в интерфейсе и коде), output, deliverable, превью (это картинка плитки, а не сам Result)
 
 **Library**:
