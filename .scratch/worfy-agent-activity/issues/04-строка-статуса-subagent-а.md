@@ -13,8 +13,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», пункт 
 
 - Subagent Node показывает задачу, статус и таймер (`src/renderer/canvas/nodes/SubagentNode.tsx`). Subagents rail и
   строка Subagent-а в transcript показывают спиннер `running`.
-- Источник шагов каждого вида Subagent-а выбрал spike, Ticket 01 («Итог» Ticket-а 01). Если для Subagent-а Codex
-  источника нет, у него остаётся статус, как сейчас.
+- Источник шагов каждого вида Subagent-а выбрал spike, Ticket 01 («Итог» Ticket-а 01). У Claude Code —
+  `tool_use` и `tool_result` с `parentToolUseId` в потоке Session, и для foreground, и для background. У Codex —
+  notification-ы app-server-а той же Session с `threadId` Subagent-а; thread находится по
+  `subAgentActivity.agentThreadId`, и `items.follow` должен отдавать эти item-ы наружу. Для Session вне worfy —
+  статус, как сейчас.
+- Задача `task_type: local_bash` (вызов Bash Subagent-а длиной от ~3 с) сейчас становится событием `subagent`
+  (`src/shared/vendors/claude/events.ts:267-284`) и даёт сигнал `started` в дереве Subagent-ов
+  (`src/shared/transcript/subagents.ts:255`), а значит, лишний Subagent Node и строку в Subagents rail. Строка
+  статуса Subagent-а её не считает; отбрасывать её лучше при разборе в `events.ts`, тогда это одна правка для
+  Ticket-ов 04 и 05.
 - Linked machine получает Subagent-ов одним ответом, и он должен помещаться в одно сообщение Link
   (`docs/features/sessions.md`, раздел «On a Linked machine»).
 
@@ -35,6 +43,8 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», пункт 
 - `src/renderer/session/rail/SubagentsRail.tsx` — Subagents rail
 - `src/renderer/session/fold.ts` и `src/renderer/session/Transcript.tsx` — строка Subagent-а в transcript
 - `src/main/vendors/codex/subagents.ts` — Subagent-ы Codex
+- `src/main/vendors/codex/session.ts` (`notified`) и `src/main/vendors/codex/items.ts` (`items.follow`) — item-ы thread-а Subagent-а Codex
+- `src/shared/vendors/claude/events.ts` и `src/shared/transcript/subagents.ts` — разбор `task_started`, задачи `local_bash`
 - `src/main/ipc/linked.ts` и `src/shared/ipc/claude-home.ts` — ответ про Subagent-ов для Linked machine
 - `test/unit/subagent-nodes.test.tsx`, `test/unit/subagent-trees.test.tsx` — component test-ы Subagent-ов
 

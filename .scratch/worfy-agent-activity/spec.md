@@ -95,8 +95,10 @@ Ticket-ы: Epic `worfy-agent-activity`, 11 Ticket-ов, `issues/01`–`issues/11
   Subagent-а длиной от ~3 с ещё и даёт задачу `task_type: local_bash`: это не Subagent, и строка с шагами её не
   считает.
 - **Codex.** Строка статуса Codex Session строится из его событий: `commandExecution`, `fileChange`, `mcpToolCall`.
-  Общая функция строки их уже понимает. Шагов Subagent-ов Codex в потоке Session нет: worfy читает их из threads Codex
-  (`docs/features/sessions.md:634-637`). Если spike не найдёт источник, у них остаётся статус, как сейчас.
+  Общая функция строки их уже понимает. Шаги Subagent-ов Codex приходят в notification-ах app-server-а той же Session с `threadId` Subagent-а
+  (spike, Ticket 1): worfy их уже получает, но отбрасывает. Thread Subagent-а находится по
+  `subAgentActivity.agentThreadId` из thread-а Session; `items.follow` должен отдавать эти item-ы наружу. Для Codex
+  Session вне worfy — статус, как сейчас.
 - **Context Map** берёт данные из того же вызова `getContextUsage` с `detail: 'summary'`. Этот режим не обращается к
   token-count API. Вызов идёт после каждого ответа и каждой compaction. Новых вызовов Epic не добавляет. Обновление
   во время хода — не в этом Epic-е.
@@ -163,8 +165,9 @@ Ticket-ы: Epic `worfy-agent-activity`, 11 Ticket-ов, `issues/01`–`issues/11
 - **Общий таймер окна** раз в секунду обновляет время всех видимых строк.
 - **Store Session** держит для каждого Subagent-а короткий список последних шагов. Этот список не делит предел в 5000
   событий с главным потоком.
-- **Строка Subagent-а на Canvas** считается из событий Session: шаги — из `tool_use` и `tool_result` с
-  `parentToolUseId`, счётчики — из `task_progress` (`last_tool_name`, `usage`). Так решил spike, Ticket 1.
+- **Строка Subagent-а на Canvas** считается из событий Session. У Claude Code шаги — из `tool_use` и `tool_result` с
+  `parentToolUseId`, счётчики — из `task_progress` (`last_tool_name`, `usage`). У Codex шаги — `item/started` и
+  `item/completed` с `threadId` Subagent-а. Так решил spike, Ticket 1.
 - **Строка на карточке Ticket-а** — это строка того же модуля для агента, связанного с Ticket-ом через Binding.
   Нового источника связи Epic не вводит.
 - **Событие `context`** получает разбивку. Это одно поле в схеме и в разборе ответа SDK. У Codex событие не меняется.
@@ -244,7 +247,8 @@ Ticket-ы: Epic `worfy-agent-activity`, 11 Ticket-ов, `issues/01`–`issues/11
   `test:frames`. На Windows этот test пропускается (`test/e2e/frame-budget.spec.ts:44`).
 - **Приватность.** Строка показывает имена файлов и команды. Work track сегодня показывает только имена
   (`docs/features/work-track.md:186-187`). Мера: правила строки Product Session, только замаскированный текст.
-- **Codex.** Шагов Subagent-ов Codex в потоке нет. Мера: spike. Если источника нет, остаётся статус, как сейчас.
+- **Codex.** Spike, Ticket 1, показал: шаги Subagent-ов Codex приходят в notification-ах той же Session с `threadId`
+  Subagent-а. Для Codex Session вне worfy остаётся статус, как сейчас.
 - **Linked machine.** Ответ про Subagent-ы должен помещаться в одно сообщение Link. Мера: строка короткая и
   обрезается.
 - **Binding может не появиться.** Он выводится из признаков в работе агента, и у Session, начатой простым prompt-ом,
