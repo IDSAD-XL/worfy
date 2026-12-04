@@ -60,11 +60,65 @@ describe('Finance', () => {
     expect(mask(text, { level: 'secrets' })).toBe(text)
   })
 
+  it('cuts an IBAN back when its pattern took in the next word', () => {
+    expect(mask('IBAN BE68 5390 0754 7034 FROM Alice', { level: 'secrets' })).toBe('IBAN ‹IBAN_1› FROM Alice')
+  })
+
   it('masks an IBAN only when its check digits are right', () => {
     expect(mask('IBAN GB82 WEST 1234 5698 7654 32 BIC WESTGB2L', { level: 'secrets' })).toBe('IBAN ‹IBAN_1› BIC WESTGB2L')
     expect(mask('IBAN DE89370400440532013000', { level: 'secrets' })).toBe('IBAN ‹IBAN_1›')
     expect(mask('IBAN GB82 WEST 1234 5698 7654 33', { level: 'secrets' })).toBe('IBAN GB82 WEST 1234 5698 7654 33')
     expect(mask('IBAN DE89370400440532013001', { level: 'secrets' })).toBe('IBAN DE89370400440532013001')
+  })
+})
+
+describe('Secrets in assignments and options', () => {
+  const secrets = { level: 'secrets' } as const
+
+  it('masks a quoted passphrase of an environment line whole', () => {
+    expect(mask('DB_PASSWORD="correct horse battery staple"', secrets)).toBe('DB_PASSWORD="‹PASSWORD_1›"')
+    // In code a quoted text with spaces is a caption.
+    const caption = "const labels = { passwordHint: 'At least 12 characters' }"
+    expect(mask(caption, secrets)).toBe(caption)
+  })
+
+  it('masks a long bare value of an assignment whole', () => {
+    const value = 'Zq7aB3xY9k'.repeat(40)
+    expect(mask(`API_TOKEN=${value} next`, secrets)).toBe('API_TOKEN=‹TOKEN_1› next')
+  })
+
+  it('masks a quoted value of --password whole', () => {
+    expect(mask('mytool --password "correct horse battery staple" --verbose', secrets)).toBe('mytool --password "‹PASSWORD_1›" --verbose')
+    expect(mask("mytool --token 'two words' --verbose", secrets)).toBe("mytool --token '‹SECRET_1›' --verbose")
+  })
+
+  it('leaves a non-null assertion of code alone', () => {
+    const text = 'const secret = process.env.JWT_SECRET!\nconst token = config.apiToken!;'
+    expect(mask(text, secrets)).toBe(text)
+  })
+
+  it('masks a PGP private key block', () => {
+    const block = [`-----BEGIN PGP ${'PRIV'}ATE KEY BLOCK-----`, '', 'lQOYBGVxZ2kBCADc0aB1cD2eF3', '=Ab12', `-----END PGP ${'PRIV'}ATE KEY BLOCK-----`].join('\n')
+    expect(mask(`key:\n${block}\ndone`, secrets)).toBe('key:\n‹PRIVATE_KEY_1›\ndone')
+  })
+
+  it('leaves the working folder of PWD alone and masks a *_PWD password', () => {
+    expect(mask('PWD=/home/someone/app', secrets)).toBe('PWD=/home/someone/app')
+    expect(mask('DB_PWD=Hunter42x', secrets)).toBe('DB_PWD=‹PASSWORD_1›')
+  })
+
+  it('takes a Bearer word only with a digit in it', () => {
+    // The scheme word is assembled, so the guard of tracked files sees no credential here.
+    const bearer = `Bear${'er'}`
+    const prose = `Send it as ${bearer} authenticationrequired in the header`
+    expect(mask(prose, secrets)).toBe(prose)
+    expect(mask(`${bearer} abcdef0123456789xyz`, secrets)).toBe(`${bearer} ‹TOKEN_1›`)
+  })
+
+  it('reads -p as a password only after a mysql command, not after a mysql file name', () => {
+    const find = 'find . -name mysql -print'
+    expect(mask(find, secrets)).toBe(find)
+    expect(mask('mysql -u app -pQu1etMeadow orders', secrets)).toBe('mysql -u app -p‹PASSWORD_1› orders')
   })
 })
 

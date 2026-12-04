@@ -11,6 +11,8 @@ export interface Credentials {
 const API_KEY_HEADER = 'x-api-key'
 const apiKey = process.env.OPENAI_API_KEY ?? ''
 const secret = config.webhookSecret
+const jwtSecret = process.env.JWT_SECRET!
+const orders = { table: 'orders', primary_key: "order_id", cache_key: 'orders:42' }
 const labels = { password: 'Password', passwordHint: 'At least 12 characters' }
 
 export async function login(credentials: Credentials): Promise<Session> {
@@ -31,6 +33,8 @@ export function cacheKey(userId: string): string {
 def connect(settings):
     password = settings.get("DB_PASSWORD")
     token = os.environ["API_TOKEN"]
+    cache_key = 'orders:42'
+    sort_key = settings.sort_key
     return psycopg.connect(host=settings.host, password=password)
 
 // The refresh token lives for 30 days, see docs/auth.md (labels.password is shown on the form).

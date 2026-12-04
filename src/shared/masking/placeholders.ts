@@ -1,7 +1,7 @@
 // Placeholders of Masking: ‹TYPE_N›, the type of the value and a number that grows within the Session
 // (owner decision Q5). One value keeps one placeholder for the whole Session, as the Vault of LLM Guard
 // does. The table is in memory here; worfy-prompt-privacy ticket 04 keeps it on disk.
-import type { ValueType } from './categories'
+import { VALUE_TYPES, type ValueType } from './categories'
 
 const OPEN = '‹'
 const CLOSE = '›'
@@ -9,7 +9,7 @@ const CLOSE = '›'
 /** A placeholder anywhere in a text: Masking never masks one a second time. */
 export const PLACEHOLDER = /‹[A-Z][A-Z_]*_[0-9]+›/g
 
-/** The form two spellings of one value share: an email in any case, a card or phone with any separators. */
+/** The form two spellings of one value share: an email in any case, a card, IBAN or phone with any separators. */
 function normalized(type: ValueType, value: string): string {
   switch (type) {
     case 'EMAIL':
@@ -32,14 +32,22 @@ export class PlaceholderTable {
   private readonly values = new Map<string, string>()
   private readonly counts = new Map<ValueType, number>()
 
-  /** The placeholder of `value`: the one it already has in this Session, or the next number of its type. */
-  placeholderFor(type: ValueType, value: string): string {
-    const key = `${type}:${normalized(type, value)}`
+  /**
+   * The placeholder of `value`: the one it already has in this Session — whichever detector found it first, so
+   * `TOKEN=x` and `--token x` share it — or the next number of its type. A number whose placeholder stands in
+   * `inUse` (the text being masked) is skipped: that text is not a value of this table.
+   */
+  placeholderFor(type: ValueType, value: string, inUse: ReadonlySet<string> = new Set()): string {
+    const key = `${VALUE_TYPES[type]}:${normalized(type, value)}`
     const known = this.byValue.get(key)
     if (known !== undefined) return known
-    const number = (this.counts.get(type) ?? 0) + 1
+    let number = this.counts.get(type) ?? 0
+    let placeholder: string
+    do {
+      number += 1
+      placeholder = `${OPEN}${type}_${number}${CLOSE}`
+    } while (inUse.has(placeholder))
     this.counts.set(type, number)
-    const placeholder = `${OPEN}${type}_${number}${CLOSE}`
     this.byValue.set(key, placeholder)
     this.values.set(placeholder, value)
     return placeholder

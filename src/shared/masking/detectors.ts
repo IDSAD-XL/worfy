@@ -27,16 +27,17 @@ interface Detector {
 }
 
 /**
- * A detector of one regular expression (flags `g` and `d`): the whole match, or its group `group`, when
- * `ok` takes the value.
+ * A detector of one regular expression (flags `g` and `d`): the whole match, or its group `group` (the first
+ * of `group` that took part in the match, for alternatives), when `ok` takes the value.
  */
-function byPattern(type: ValueType, pattern: RegExp, group = 0, ok?: (value: string) => boolean): Detector {
+function byPattern(type: ValueType, pattern: RegExp, group: number | readonly number[] = 0, ok?: (value: string) => boolean): Detector {
+  const groups = typeof group === 'number' ? [group] : group
   return {
     type,
     find(text) {
       const found: Found[] = []
       for (const match of text.matchAll(pattern)) {
-        const span = match.indices?.[group]
+        const span = groups.map((index) => match.indices?.[index]).find((indices) => indices !== undefined)
         if (!span) continue
         const [start, end] = span
         if (end > start && (!ok || ok(text.slice(start, end)))) found.push({ start, end, type })
@@ -60,7 +61,9 @@ const DOTTED_IDENTIFIER = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/
 
 /** A value that may be a secret: a literal of four characters or more, not a word of code. */
 function plausibleSecret(value: string): boolean {
-  return value.length >= 4 && isLiteral(value) && !/[()[\]]/.test(value) && !NOT_A_SECRET.test(value) && !DOTTED_IDENTIFIER.test(value)
+  // `process.env.JWT_SECRET!`: the non-null assertion of TypeScript is no part of a value.
+  const bare = value.replace(/!+$/, '')
+  return value.length >= 4 && isLiteral(value) && !/[()[\]]/.test(value) && !NOT_A_SECRET.test(bare) && !DOTTED_IDENTIFIER.test(bare)
 }
 
 const hasDigit = (value: string): boolean => /[0-9]/.test(value)
@@ -129,6 +132,7 @@ const KEY_FORMATS = [
   '[sr]k_(?:live|test)_[A-Za-z0-9]{10,}', // Stripe
   'AIza[0-9A-Za-z_-]{35}', // Google API keys
   'xox[abposr]-[A-Za-z0-9-]{10,}', // Slack tokens
+  'xapp-[0-9]-[A-Za-z0-9-]{10,}', // Slack app-level tokens
   'glpat-[A-Za-z0-9_-]{20,}', // GitLab personal access tokens
   'npm_[A-Za-z0-9]{36}', // npm
   'pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}', // PyPI
@@ -153,9 +157,13 @@ const KEY = new RegExp(`(?<![A-Za-z0-9_-])(?:${KEY_FORMATS.join('|')})(?![A-Za-z
 /**
  * `NAME=value`, `name: value`, `"name": "value"`, `name = 'value'`. Groups: the quote around the name (1),
  * the name (2), the spaces and the separator (3–5), and the value in double quotes (6), in single quotes (7)
- * or bare (8).
+ * or bare (8). Every part has a bound, so a search that starts again after each separator stays linear on a
+ * line such as `a=a=a=…`; a bare value at its bound is read on to its end by BARE_REST.
  */
-const ASSIGNMENT = /(?<![A-Za-z0-9_.$-])(["']?)([A-Za-z_][A-Za-z0-9_.-]*)\1([ \t]*)([:=])([ \t]*)(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'`,;&|})\]]+))/dg
+const ASSIGNMENT =
+  /(?<![A-Za-z0-9_.$-])(["']?)([A-Za-z_][A-Za-z0-9_.-]{0,127})\1([ \t]*)([:=])([ \t]*)(?:"([^"\n]{0,512})"|'([^'\n]{0,512})'|([^\s"'`,;&|})\]]{1,256}))/dg
+const BARE_LIMIT = 256
+const BARE_REST = /[^\s"'`,;&|})\]]*/y
 
 /**
  * Whether a name says its value is a secret, as redactSecrets reads it: `*TOKEN`, `*SECRET*`,
@@ -176,7 +184,7 @@ function findAssignments(text: string): Found[] {
   const pattern = new RegExp(ASSIGNMENT.source, ASSIGNMENT.flags)
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     const indices = match.indices
-    // The next search starts after the separator: a rejected value may itself be the name of the next assignment.
+    // A rejected match searches on after its separator: its value may itself be the name of the next assignment.
     pattern.lastIndex = indices?.[4]?.[1] ?? pattern.lastIndex
     const [, , name = '', before, separator, after, doubleQuoted, singleQuoted, bare] = match
     const group = doubleQuoted !== undefined ? 6 : singleQuoted !== undefined ? 7 : 8
@@ -187,10 +195,17 @@ function findAssignments(text: string): Found[] {
     const type = secretType(name, environment)
     if (!type || !span || !plausibleSecret(value)) continue
     if (value.replace(/[_.-]/g, '').toLowerCase() === name.replace(/[_.-]/g, '').toLowerCase()) continue
-    if (bare === undefined && /\s/.test(value)) continue // a label or a sentence, not a secret
-    if (bare !== undefined && !environment && /^[A-Za-z_]+$/.test(value)) continue // a type or a variable of code
+    if (bare === undefined && !environment && /\s/.test(value)) continue // a caption or a sentence of code, not a secret
+    if (bare !== undefined && !environment && /^[A-Za-z_]+$/.test(value.replace(/!+$/, ''))) continue // a type or a variable of code
     if (/^pwd$/i.test(name) && /^(?:[/~.]|[A-Za-z]:\\)/.test(value)) continue // the working folder of a shell
-    found.push({ start: span[0], end: span[1], type })
+    let end = span[1]
+    if (bare !== undefined && bare.length === BARE_LIMIT) {
+      BARE_REST.lastIndex = end
+      end += BARE_REST.exec(text)?.[0].length ?? 0
+    }
+    found.push({ start: span[0], end, type })
+    // A masked value is not read again for names: each character is read once.
+    pattern.lastIndex = end
   }
   return found
 }
@@ -237,7 +252,8 @@ const DATE = '[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2
 
 /** The detectors in order of priority: when two finds overlap, the earlier one wins. */
 const DETECTORS: readonly Detector[] = [
-  byPattern('PRIVATE_KEY', /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/dg),
+  // PEM private keys and PGP private key blocks (gitleaks private-key).
+  byPattern('PRIVATE_KEY', /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/dg),
   byPattern('API_KEY', KEY),
   // `sk-…` keys (Anthropic `sk-ant-…`, OpenAI `sk-proj-…`): a digit keeps a branch such as `sk-learn-upgrade-for-models`.
   byPattern('API_KEY', /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}(?![A-Za-z0-9_-])/dg, 0, hasDigit),
@@ -251,11 +267,19 @@ const DETECTORS: readonly Detector[] = [
     1,
     (value) => plausibleSecret(value) && hasDigit(value),
   ),
-  byPattern('PASSWORD', /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/:@'"]+:([^\s/@'"]+)@/dg, 1, isLiteral),
+  // `scheme://user:password@`. The scheme starts a word and is short, so the search is linear on a long line of letters.
+  byPattern('PASSWORD', /(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/[^\s/:@'"]{1,256}:([^\s/@'"]{1,256})@/dg, 1, isLiteral),
   byPattern('PASSWORD', USER_OPTION, 4, isLiteral),
-  byPattern('PASSWORD', /\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^\n|;&]*?\s-p([^\s'"]+)/dg, 1, isLiteral),
-  byPattern('PASSWORD', /(?<![A-Za-z0-9-])--(?:password|passwd)(?:=|[ \t]+)["']?([^\s'"]+)/dg, 1, plausibleSecret),
-  byPattern('SECRET', /(?<![A-Za-z0-9-])--(?:token|secret|api-key|apikey)(?:=|[ \t]+)["']?([^\s'"]+)/dg, 1, plausibleSecret),
+  // `mysql -pSecret`; not `find . -name mysql -print`, where mysql is the value of an option.
+  byPattern('PASSWORD', /\b(?<!-[\w-]+[ \t]+)(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^\n|;&]*?\s-p([^\s'"]+)/dg, 1, isLiteral),
+  // `--password value`, `--password "a passphrase"`: a quoted value whole, as in redactSecrets.
+  byPattern('PASSWORD', /(?<![A-Za-z0-9-])--(?:password|passwd)(?:=|[ \t]+)(?:"([^"\n]{1,512})"|'([^'\n]{1,512})'|([^\s'"]+))/dg, [1, 2, 3], plausibleSecret),
+  byPattern(
+    'SECRET',
+    /(?<![A-Za-z0-9-])--(?:token|secret|api-key|apikey)(?:=|[ \t]+)(?:"([^"\n]{1,512})"|'([^'\n]{1,512})'|([^\s'"]+))/dg,
+    [1, 2, 3],
+    plausibleSecret,
+  ),
   { type: 'SECRET', find: findAssignments },
   { type: 'IBAN', find: findIbans },
   byPattern(
@@ -264,7 +288,8 @@ const DETECTORS: readonly Detector[] = [
     0,
     isCard,
   ),
-  byPattern('EMAIL', /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-])/dg),
+  // The local part has at most 64 characters (RFC 5321), a label at most 63: the bounds keep the search linear.
+  byPattern('EMAIL', /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,63}(?![A-Za-z0-9-])/dg),
   byPattern(
     'IP',
     /(?<![0-9.])(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![0-9]|\.[0-9])/dg,
@@ -273,7 +298,7 @@ const DETECTORS: readonly Detector[] = [
   ),
   byPattern(
     'HOST',
-    /(?<![A-Za-z0-9.-])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(?:internal|intranet|intra|corp|lan|local|home\.arpa)(?![A-Za-z0-9-]|\.[A-Za-z0-9])/dgi,
+    /(?<![A-Za-z0-9.-])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:internal|intranet|intra|corp|lan|local|home\.arpa)(?![A-Za-z0-9-]|\.[A-Za-z0-9])/dgi,
   ),
   byPattern(
     'PHONE',

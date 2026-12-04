@@ -6,8 +6,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { maskText } from '../../src/shared/masking/engine'
+import { LEVELS } from '../../src/shared/masking/categories'
+import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { ms } from '../time-scale'
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'masking')
 const fixture = (name: string): string => readFileSync(join(FIXTURES, name), 'utf8')
@@ -52,6 +54,8 @@ const KEYS: Record<string, string> = {
   CLI_KEY: `${'rel'}${fill('9Kd2Pq7Wm', 30)}`,
   PEM: [`-----BEGIN ${'RSA PRIV'}ATE KEY-----`, fill('MIIEowIBAAKCAQEA1b2C3d4E5f6', 64), fill('Zx9Yw8Vu7Ts6', 64), `-----END ${'RSA PRIV'}ATE KEY-----`].join('\n'),
   LETTER_PASSWORD: `${'Velvet'}7${'Harbor'}!`,
+  STRIPE_RESTRICTED: `rk${'_live'}_${fill('51HxYzAbCdEf0123456789', 24)}`,
+  SLACK_APP: `xa${'pp'}-1-${'A0123456789'}-${'1234567890123'}-${fill('abcdef0123456789', 64)}`,
 }
 
 /** The fixture with its {{NAME}} markers filled in, and the keys it got, in order of first use. */
@@ -155,5 +159,97 @@ describe('Placeholders of one Session', () => {
     expect(result.text).toBe('curl -u deploy:‹PASSWORD_1› https://ci.example.com')
     expect(table.valueOf('‹PASSWORD_1›')).toBe(KEYS.CURL_PASSWORD)
     expect(table.valueOf('‹PASSWORD_2›')).toBeUndefined()
+  })
+
+  it('gives a value one placeholder whichever detector finds it', () => {
+    const value = `${'Qu1et'}${'Meadow'}42Zx`
+    const result = maskText(`VERCEL_TOKEN=${value}\nvercel deploy --token ${value}`, SECRETS, new PlaceholderTable())
+    expect(result.found.map((found) => found.type)).toEqual(['TOKEN', 'SECRET'])
+    expect(result.text).toBe('VERCEL_TOKEN=‹TOKEN_1›\nvercel deploy --token ‹TOKEN_1›')
+  })
+
+  it('gives two spellings of one card, IBAN or phone one placeholder', () => {
+    const table = new PlaceholderTable()
+    const settings = { level: 'secretsContacts' } as const
+    const first = maskText('card 4111 1111 1111 1111, IBAN GB82 WEST 1234 5698 7654 32, phone +1 202 555 0143', settings, table)
+    const second = maskText('card 4111111111111111 or 4111-1111-1111-1111, IBAN GB82WEST12345698765432, phone +1-202-555-0143', settings, table)
+    expect(first.text).toBe('card ‹CARD_1›, IBAN ‹IBAN_1›, phone ‹PHONE_1›')
+    expect(second.text).toBe('card ‹CARD_1› or ‹CARD_1›, IBAN ‹IBAN_1›, phone ‹PHONE_1›')
+  })
+
+  it('never hands out a number that already stands in the text', () => {
+    const table = new PlaceholderTable()
+    // ‹API_KEY_1› here is text of an earlier Session, not a value of this one.
+    const result = maskText(`old ‹API_KEY_1› ‹API_KEY_2›, new ${KEYS.NPM}`, SECRETS, table)
+    expect(result.text).toBe('old ‹API_KEY_1› ‹API_KEY_2›, new ‹API_KEY_3›')
+    expect(table.valueOf('‹API_KEY_1›')).toBeUndefined()
+    expect(table.valueOf('‹API_KEY_3›')).toBe(KEYS.NPM)
+  })
+})
+
+describe('Known key formats with no hint around them', () => {
+  // One case per format of src/shared/masking/detectors.ts: the key alone in a line, so only its own pattern can find it.
+  it.each([
+    ['GITHUB_CLASSIC', 'API_KEY'],
+    ['GITHUB_FINE', 'API_KEY'],
+    ['ANTHROPIC', 'API_KEY'],
+    ['OPENAI', 'API_KEY'],
+    ['AWS_ID', 'API_KEY'],
+    ['STRIPE', 'API_KEY'],
+    ['STRIPE_RESTRICTED', 'API_KEY'],
+    ['GOOGLE', 'API_KEY'],
+    ['SLACK', 'API_KEY'],
+    ['SLACK_APP', 'API_KEY'],
+    ['GITLAB', 'API_KEY'],
+    ['NPM', 'API_KEY'],
+    ['PYPI', 'API_KEY'],
+    ['SENDGRID', 'API_KEY'],
+    ['HUGGINGFACE', 'API_KEY'],
+    ['SHOPIFY', 'API_KEY'],
+    ['DIGITALOCEAN', 'API_KEY'],
+    ['DOCKER', 'API_KEY'],
+    ['VAULT', 'API_KEY'],
+    ['POSTMAN', 'API_KEY'],
+    ['GOOGLE_OAUTH', 'API_KEY'],
+    ['LINEAR', 'API_KEY'],
+    ['AGE', 'API_KEY'],
+    ['TWILIO', 'API_KEY'],
+    ['MAILGUN', 'API_KEY'],
+    ['DATABRICKS', 'API_KEY'],
+    ['ALIBABA', 'API_KEY'],
+    ['TELEGRAM', 'API_KEY'],
+    ['JWT', 'TOKEN'],
+    ['SLACK_WEBHOOK', 'SECRET'],
+    ['PEM', 'PRIVATE_KEY'],
+  ])('masks a %s key whole as %s', (name, type) => {
+    const key = KEYS[name] ?? ''
+    const result = maskText(`seen\n${key}\nhere`, SECRETS, new PlaceholderTable())
+    expect(result.found.map((found) => [found.type, found.value === key])).toEqual([[type, true]])
+    expect(result.text).toBe(`seen\n‹${type}_1›\nhere`)
+  })
+})
+
+describe('Masking time on long lines', () => {
+  // A line of 200 000 characters takes milliseconds when every pattern is linear; a pattern that tries every start
+  // position and runs to the line's end takes tens of seconds. The bound is generous on purpose.
+  const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  const LINES: Array<[string, string]> = [
+    ['letters', 'a'.repeat(200_000)],
+    ['base64-like text', Array.from({ length: 200_000 }, (_, i) => BASE64[(i * 7919 + (i >> 5)) % 64]).join('')],
+    ['assignments', 'a='.repeat(100_000)],
+    ['colons', 'a:'.repeat(100_000)],
+    ['dots and digits', '1.'.repeat(100_000)],
+  ]
+  const SETTINGS: MaskingSettings[] = [
+    ...LEVELS.map((level) => ({ level })),
+    { level: 'allPersonal', categories: { identifiers: true }, ownWords: ['Northwind Traders'] },
+  ]
+
+  it.each(LINES)('masks a line of %s on every level in linear time', (_name, line) => {
+    for (const settings of SETTINGS) {
+      const started = performance.now()
+      maskText(line, settings, new PlaceholderTable())
+      expect(performance.now() - started, settings.level).toBeLessThan(ms(500))
+    }
   })
 })

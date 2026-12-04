@@ -3,7 +3,7 @@
 // PlaceholderTable. One module without DOM for the renderer (the message box) and main (Session.send).
 import { type CategoryOverrides, enabledCategories, type MaskingCategory, type MaskingLevel, type MaskingMode, VALUE_TYPES, type ValueType } from './categories'
 import { findValues } from './detectors'
-import type { PlaceholderTable } from './placeholders'
+import { PLACEHOLDER, type PlaceholderTable } from './placeholders'
 
 export interface MaskingSettings {
   level: MaskingLevel
@@ -47,10 +47,11 @@ export function maskText(text: string, settings: MaskingSettings, table: Placeho
   }))
   if (settings.mode === 'detect') return { text, found }
 
+  const inUse = new Set(text.match(PLACEHOLDER))
   let masked = ''
   let from = 0
   for (const value of found) {
-    value.placeholder = table.placeholderFor(value.type, value.value)
+    value.placeholder = table.placeholderFor(value.type, value.value, inUse)
     masked += text.slice(from, value.start) + value.placeholder
     from = value.end
   }
