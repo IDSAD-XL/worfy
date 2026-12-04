@@ -55,9 +55,11 @@ Orchestrator»); «Решения по реализации» («Модули» 
       «← Orchestrator».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx` exit 0 · mac - · e2623dbdf9e907dc359151924fdc83461f5c758f
 - [ ] Component test: вкладка Session показывает Binding и Subagents, как прежний rail.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · e2623dbdf9e907dc359151924fdc83461f5c758f
 - [ ] Component test: ширина меняется от 320 до 640 px и после перезапуска та же; на окне 800 px — полоса 40 px,
       щелчок раскрывает панель поверх разговора, Esc закрывает; разговору не меньше 360 px.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
@@ -141,3 +143,31 @@ view вместо Layout (`SessionView.tsx`, 1), toast без сдвига (`Toa
 - Низкая: в focus mode вид остаётся `session`, а его слой закрывает панель — сдвиг теперь 0, пока focus mode включён.
   Mutant красный.
 - Ширина toast-а в `placement.ts` — копия числа из `toast.css`, не общий источник: CSS этот модуль не читает.
+
+Красный CI (run 47409908639, windows-e2e, 12 test-ов) исправлен:
+
+- Код. «← Orchestrator» занимал в заголовке около 120 px: у Codex Session на окне 1280 px имя модели сжималось до 0
+  (`codex-session.spec.ts:164`), у Product Session пропадала доля советов и Interrupt выходил за край заголовка
+  (`product-session.spec.ts:565`, `:1048`). Теперь кнопка — одна стрелка шириной 24 px на месте иконки Session, слово
+  «Orchestrator» видно только в заголовке от 1400 px (container query `w-session-bar` в `session.css`). Имя кнопки и
+  tooltip те же. Выбор мой: Ticket не говорит, что уступает место в узком заголовке.
+- Код. Вкладка панели держится по Project-у до перезагрузки окна (`project-panel/tab.ts`): после окна Subagent-а
+  панель снова на Session, а не на Work. Без этого `session-back.spec.ts:117` после возврата не находил строки
+  Subagent-ов. Выбор мой; spec говорит о возврате из Code story и Run на прежнее место.
+- Spec-и, где Ticket намеренно поменял проверяемое:
+  - `subagent-tree.spec.ts:120`, `session-back.spec.ts:117` — rail Orchestrator-а теперь вкладка Session (Q43), а
+    скрытая вкладка не рисуется. Spec-и открывают вкладку Session.
+  - `getting-started.spec.ts:184` — Getting started в Session view Orchestrator-а стоит у края разговора, левее панели
+    (пункт 5 «Что строить»). Spec меряет правый край от левого края панели или полосы.
+  - `session-controls.spec.ts:347`, `:448`, `:589`, `auto-approve.spec.ts:67`, `context-meter.spec.ts:131`,
+    `layers-popover.spec.ts:399` — меряют строку ввода Orchestrator-а в окнах, подобранных под rail 300 px. Панель
+    400 px сузила разговор на 100 px: на окне 1280 px Send ушёл под pickers. Spec-и складывают панель в полосу 40 px
+    (`projectPanel.collapsed` в `app-settings.json`). Полоса даёт разговору столько же места, сколько rail давал в
+    окне на 260 px шире. Поэтому пороги сдвинуты на 260 px: 1240 → 980, окна 1100…1920 → 840…1660. Test подписей
+    (`:448`) открывает панель на 640 px, чтобы разговору осталось 360 px — меньше теперь не бывает. Окна 900 и 800 px
+    заменены на 1000 и 960 px.
+- Вопрос владельцу (не решён здесь): с панелью 400 px на окне 1280 px строка ввода Orchestrator-а — две строки, Send
+  под pickers. Прежний выигрыш worfy-retry 12 (Send на строке pickers от 1236 px) у Orchestrator-а держится только с
+  окна около 1340 px. Spec-и проверяют строку ввода с полосой, а не с панелью по умолчанию.
+- Mutant-ы в `project-panel.test.tsx`: иконка рядом с кнопкой — красный (1 test), вкладка без памяти (local state) —
+  красный (1 test).

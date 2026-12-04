@@ -34,7 +34,7 @@ Code: `src/renderer/session/SessionView.tsx:233-238` · key lines: 237, 238
 
 ## 3. Вкладка Session — прежний rail
 
-Code: `src/renderer/session/SessionView.tsx:479-486` · key lines: 481, 482, 484
+Code: `src/renderer/session/SessionView.tsx:480-487` · key lines: 482, 483, 485
 
 ```tsx
         <div className="w-session__body">
@@ -80,7 +80,7 @@ export function panelPlace(room: number, width: number, collapsed: boolean): Pan
 
 ## 5. Toast-ы и Getting started левее панели
 
-Code: `src/renderer/project-panel/ProjectPanel.tsx:117-135` · key lines: 122, 123, 124, 126, 128
+Code: `src/renderer/project-panel/ProjectPanel.tsx:119-137` · key lines: 124, 125, 126, 128, 130
 
 ```tsx
   // What the panel takes at the window's right edge, for the toasts and Getting started: the panel, the strip, or the
@@ -121,7 +121,7 @@ Code: `src/renderer/project-panel/ProjectPanel.tsx:117-135` · key lines: 122, 1
 
 ## 6. Полоса и Esc
 
-Code: `src/renderer/project-panel/ProjectPanel.tsx:154-167` · key lines: 157, 159, 160, 165, 166
+Code: `src/renderer/project-panel/ProjectPanel.tsx:156-169` · key lines: 159, 161, 162, 167, 168
 
 ```tsx
   // Esc closes the panel opened over the conversation, and the focus goes back to the strip. A control inside
@@ -181,9 +181,9 @@ function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSet
 ## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` — до кода exit 1 (модулей нет), после — exit 0
-  (21 test); после ревью r1 — 27, после r2 — 30.
+  (21 test); после ревью r1 — 27, после r2 — 30, после красного CI — 31.
 - `node scripts/vitest-electron.mjs` по 64 test-файлам затронутых модулей — exit 0 (1523 test-а).
-- Семь mutant-ов своего кода, после ревью r1 ещё семь, после r2 ещё два — каждый красный.
+- Семь mutant-ов своего кода, после ревью r1 ещё семь, после r2 ещё два, после красного CI ещё два — каждый красный.
 - `pnpm typecheck`, `pnpm lint` — exit 0. Весь `pnpm test` и e2e — в CI.
 
 ## Проверить себя
@@ -196,4 +196,4 @@ function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSet
    - Строки: `src/renderer/project-panel/place.ts:25-26`
 3. Почему Esc в раскрытой поверх разговора панели не прерывает ход Session?
    - Ответ: обработчик панели закрывает её и останавливает событие, а Interrupt по Esc слушает только поле ввода.
-   - Строки: `src/renderer/project-panel/ProjectPanel.tsx:157-160`
+   - Строки: `src/renderer/project-panel/ProjectPanel.tsx:159-162`
