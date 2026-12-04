@@ -66,11 +66,13 @@ Orchestrator»); «Решения по реализации» («Модули» 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/focus-mode.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 01f53a3fe0de3e51fab96eecc1bf95a2fd35d5a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2121e187497a6be7b202f9d2120728a955151946
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2d0a2bb8122cfdb431b9efb648a6ae8f87b1cc34
 - [ ] Component test: toast встаёт у правого края разговора, не поверх панели.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/toast-placement.test.ts test/unit/toasts-view.test.tsx test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 01f53a3fe0de3e51fab96eecc1bf95a2fd35d5a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2121e187497a6be7b202f9d2120728a955151946
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2d0a2bb8122cfdb431b9efb648a6ae8f87b1cc34
 - [ ] Скрытая вкладка не рисуется (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
@@ -191,3 +193,19 @@ view вместо Layout (`SessionView.tsx`, 1), toast без сдвига (`Toa
   Полоса осталась только в test-е хода и очереди (`:606`): он сравнивает строку ввода в покое и во время хода, а не
   окно запуска. Панель 640 px осталась только в test-е подписей (`:461`).
 - `docs/features/sessions.md`: 336 вместо 400.
+
+Второй красный CI (run 47418843769, только windows-e2e) исправлен — ширина по умолчанию 320 px, а не 336:
+
+- `auto-approve.spec.ts:67` (строка 86: Send на 32 px ниже строки pickers) и `layers-popover.spec.ts:399` (строка
+  415: 89 при пределе 68, строка ввода выше на одну строку). Оба spec-а не меняют размер окна, а окно, в котором
+  worfy открывается, — 1280 px снаружи: на Windows внутри 1264 px, рамка берёт 16 px (`test/e2e/helpers.ts:603`).
+  Разговор: 1264 − 264 − 336 = 664 px. Строке ввода нужно 672 px (macOS), на Windows Send держался при 676 px (шаг
+  1240 px рядом с rail-ом на main). `session-controls.spec.ts` прошёл, потому что сам ставит внутреннюю ширину 1280.
+- Ширина по умолчанию 320 px, самая узкая. Разговор в окне запуска: macOS 1280 − 264 − 320 = 696 px, Windows
+  1264 − 264 − 320 = 680 px. 680 px на Windows уже проверено: при 336 px и внутренней ширине 1280 строка pickers
+  держалась в `session-controls`. В `layers-popover` при 600 px (панель 400) было две лишние строки, при 664 px — одна.
+  Значит, строка подсказки с Interrupt и чипом очереди помещается уже при 664 px, и при 680 px лишних строк нет.
+- Порог «Send на строке pickers» в `session-controls.spec.ts` — 1260 px. Разговор там 676 px, на 20 px позже
+  worfy-retry 12 (1236 px рядом с rail-ом 300 px): уже 320 px панель быть не может.
+- ADR-0119 Amendment 2026-12-04, `app-settings.ts`, `docs/features/sessions.md` и unit test-ы переведены на 320.
+  Mutant-ы: значение по умолчанию снова 336 — красный (14 test-ов); сохранённая ширина пропускается — красный (7).
