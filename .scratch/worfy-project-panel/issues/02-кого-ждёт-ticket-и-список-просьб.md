@@ -1,7 +1,7 @@
 # 02: Правило «кого ждёт Ticket», список просьб и Stage → шаг — чистые функции
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T18:10Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 02; «Решено советником» («Просьбы» — таблица и порядок, «Какие остановки
 Run-а дают Resume», «Product Session ждёт», «Ответ на Ticket» — «Sent» и «Not recorded yet», «Одно правило «кого ждёт
