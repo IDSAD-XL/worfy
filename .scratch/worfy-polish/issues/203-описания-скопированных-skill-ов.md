@@ -55,7 +55,7 @@ Source: решение владельца 2026-12-03 (Q8: «можешь сок�
 
 ## Итог
 
-Код сделан 2026-12-04, агент; платный eval и строки матрицы — Orchestrator.
+Код и матрица сделаны 2026-12-04, агент; платный eval — Orchestrator.
 
 Правлены пять скопированных skill-ов: два промахнулись на своей фразе (`domain-modeling`, `diagnosing-bugs` на фразе 1), три
 длиннее 200 знаков (`codebase-design`, `research`, `to-tickets`). `code-review` и `writing-for-agents` тоже правились, но после
@@ -129,17 +129,24 @@ Source: решение владельца 2026-12-03 (Q8: «можешь сок�
 Dry run шёл на head раунда 1, с семью правками; после возврата двух skill-ов case-ы `code-review` и `writing-for-agents` меряют текст main.
 
 **Платный eval (Orchestrator, кредиты, 2026-12-04).** `pnpm eval:harness -- --changed origin/main --billing credits --max-cost-usd 20`
-на head раунда 1 `dfb3c97c0` (семь правок), после `--dry-run`: exit 1, около 3.4 USD, 29 из 31 case-а прошли. Ниже порога два:
+на head раунда 1 `dfb3c97c0` (семь правок), после `--dry-run`: exit 1, 6.88 USD (сумма `costUsd` 31 case-а в log-е; первая Evidence-строка пункта 2 говорит «about 3.4 USD»
+со слов Orchestrator-а — верна сумма log-а), 29 из 31 case-а прошли. Ниже порога два:
 - `trigger-writing-for-agents-1` — 0 из 3 run-ов вызвали `worfy:writing-for-agents` (на main `efc8c8ec5` — 0 из 3, в матрице 2026-11-30 —
   2 из 3). По правилу пункта 2 «Готово, когда» description возвращён к тексту main байт в байт.
 - `skill-code-review` — score 0.75: grader `two-sub-agents` красный во всех 3 run-ах (Agent вызван 0 раз, нужно не меньше 2). Новый
   текст потерял «Runs both reviews in parallel sub-agents». Description возвращён к тексту main байт в байт.
-- `trigger-diagnosing-bugs-1` — 3 из 3. Две дополнительные серии по 3 run-а Orchestrator прогоняет сам после push-а раунда 2.
+- `trigger-diagnosing-bugs-1` — 3 из 3.
+- Остальные: `trigger-*` правленных skill-ов и их соседей — 1.00, перехватов нет; `skill-to-tickets-format` 0.83, `skill-wayfinder-refs`
+  0.86, прочие — 1.00. Все числа — в `.scratch/worfy-harness-eval/trigger-matrix.md`, раздел «Прогон 2026-12-04».
 
-**Осталось Orchestrator-у.** Две серии `pnpm eval:harness -- --case trigger-diagnosing-bugs-1 --billing credits --max-cost-usd 2`
-(сумма трёх серий не ниже 0.8 — при зелёном `no-other-plugin-skill` это не меньше 6 из 9 run-ов с вызовом; ниже — description
-`diagnosing-bugs` возвращается к тексту main); числа — в строки `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `research`
-`.scratch/worfy-harness-eval/trigger-matrix.md` (пункт 3), строки `eval:harness …` — в описание PR.
+**Две дополнительные серии `trigger-diagnosing-bugs-1`** (Orchestrator, на head раунда 2 `9583f2590`):
+`pnpm eval:harness -- --case trigger-diagnosing-bugs-1 --billing credits --max-cost-usd 2` дважды — score 1.00 (3 из 3, 0.20 USD) и
+0.83 (2 из 3, 0.18 USD). С первой серией — 8 из 9 run-ов с вызовом, score 0.94, не ниже 0.8: новый description `diagnosing-bugs`
+остаётся. С текстом worfy-polish 187 было 5 из 9.
+
+**Матрица (пункт 3).** В `.scratch/worfy-harness-eval/trigger-matrix.md` — раздел «Прогон 2026-12-04» под матрицей: строки шести
+skill-ов в прежней форме ячеек, соседи, не trigger-case-ы, две серии; `code-review` и `writing-for-agents` помечены как замер текста,
+который потом возвращён к main. Строка `writing-for-agents` — в «Перехваты и молчания». Сама матрица 2026-11-30 не переписана.
 
 **Вопрос владельцу.** `writing-for-agents` молчит на фразе 1 («Rewrite AGENTS.md of this repository so that an agent knows how to run
 the tests.») и с текстом 1.3.1 (0 из 3 на main `efc8c8ec5`), и с новым («Use when creating, rewriting or editing a skill, AGENTS.md or

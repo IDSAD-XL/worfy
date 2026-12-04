@@ -92,7 +92,8 @@ test/contract/harness-third-party-skills.test.ts` exit 1. После: 33 фай�
 и Codex — exit 0 (`harness-plugin` после правки ожидания сообщения); `plugin-neutral`, `start-context`, `agents-text` — exit 0; `pnpm lint`,
 `pnpm typecheck` — exit 0; 2 мутанта красные. `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, 31 case. Платный run
 Orchestrator-а на head раунда 1: 29 из 31 прошли, два провала — причина возврата двух description. После возврата те же test-ы,
-shell test-ы, `pnpm typecheck`, `pnpm lint` — exit 0. Две дополнительные серии `trigger-diagnosing-bugs-1` — Orchestrator.
+shell test-ы, `pnpm typecheck`, `pnpm lint` — exit 0. Две дополнительные серии `trigger-diagnosing-bugs-1` (Orchestrator): 3 из 3 и 2 из 3 — вместе с
+первой 8 из 9, новый текст `diagnosing-bugs` остаётся.
 
 ## Проверить себя
 
