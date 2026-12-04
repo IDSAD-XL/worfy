@@ -1,0 +1,183 @@
+# Code story — worfy-project-panel 03: Каркас панели Project-а в Session view Orchestrator-а — вкладки, ширина, узкое окно, «← Orchestrator»
+
+Kind: pr · Epic: worfy-project-panel · Ticket: 03 · PR: - · Language: ru
+
+## 1. Что было не так
+
+Справа от разговора любой Session стоял один и тот же rail (Binding, Subagents). Места для панели Project-а у
+Orchestrator-а не было, ширину нельзя было менять, узкого окна rail не замечал, toast-ы и Getting started вставали у
+края окна. Вернуться из другой Session к Orchestrator-у можно было только через палитру или Session picker.
+
+- Требование: [Что происходит](../issues/03-каркас-панели-в-session-view.md#что-происходит)
+
+## 2. Панель — по Layout, остальным Session — «← Orchestrator»
+
+Code: `src/renderer/session/SessionView.tsx:233-238` · key lines: 237, 238
+
+```tsx
+  const product = orchestrator === undefined && (nodeSession?.kind ?? savedKind) === 'product'
+  // The Project panel stands by the Layout, not by the Orchestrator's view (worfy-project-panel ticket 03): a Node
+  // the Layout names the Orchestrator, so it never stands for a moment beside another Session. Any other Session —
+  // by the Layout, or by its view while the Layout is not read — has «← Orchestrator» in its header.
+  const orchestratorNode = savedNode?.kind === ORCHESTRATOR_KIND
+  const otherSession = savedNode !== undefined ? !orchestratorNode : orchestrator === undefined && nodeSession !== undefined
+```
+
+- Что делает: панель встаёт, только когда Node в Layout-е помечен Orchestrator-ом; любая другая Session получает кнопку
+  «← Orchestrator» в заголовке (`ToOrchestrator.tsx`, путь — `openOrchestrator`, как у палитры).
+- Почему здесь: «Что строить», пункты 1 и 6; ADR-0119, пункт 2 — «появляется по Layout, чтобы на мгновение не встать у
+  другой Session». Файл назван в «Где в коде».
+- Без него: панель, решённая по view Orchestrator-а, могла бы мелькнуть у другой Session, пока view не пришёл.
+- Требование: [Что строить](../issues/03-каркас-панели-в-session-view.md#что-строить)
+- Риски и пробелы test-ов: пока Layout не прочитан, у Orchestrator-а стоит прежний rail — выбор этого Ticket-а. Mutant
+  «панель по view» красный (test «no panel stands at a Session until the Layout names its Node the Orchestrator»).
+
+## 3. Вкладка Session — прежний rail
+
+Code: `src/renderer/session/SessionView.tsx:479-486` · key lines: 481, 482, 484
+
+```tsx
+        <div className="w-session__body">
+          {chat}
+          {orchestratorNode ? (
+            <ProjectPanel blocks={blocks} workSections={workSections} projectId={projectId} nodeId={nodeId} sessionId={sessionId} />
+          ) : (
+            <SessionRail blocks={blocks} projectId={projectId} nodeId={nodeId} sessionId={sessionId} />
+          )}
+        </div>
+```
+
+- Что делает: Orchestrator получает `ProjectPanel` с теми же блоками rail-а, которые панель рисует во вкладке Session
+  общим `SessionRail.tsx`; копия `SessionRail` внутри `SessionView.tsx` убрана.
+- Почему здесь: «Что строить», пункт 2 — «нынешний rail без правок».
+- Без него: Binding и Subagents Orchestrator-а пропали бы вместе с rail-ом.
+- Требование: [Что строить](../issues/03-каркас-панели-в-session-view.md#что-строить)
+- Риски и пробелы test-ов: test проверяет порядок блоков по заглушкам `BindingRail` и `SubagentsRail`, настоящие блоки
+  с их каналами в этом test-е не рисуются.
+
+## 4. Место панели против ширины тела Session view
+
+Code: `src/renderer/project-panel/place.ts:23-28` · key lines: 24, 26, 27
+
+```ts
+export function panelPlace(room: number, width: number, collapsed: boolean): PanelPlace {
+  if (collapsed) return { kind: 'strip' }
+  const fits = Math.floor(room) - PROJECT_PANEL_CHAT_ROOM
+  if (fits < PROJECT_PANEL_WIDTH_MIN) return { kind: 'strip' }
+  return { kind: 'panel', width: Math.min(width, fits) }
+}
+```
+
+- Что делает: разговору остаётся 360 px; панель сужается до того, что осталось, но не уже 320 px, иначе — полоса 40 px.
+  `room` — ширина тела Session view, её меряет ResizeObserver, так что sidebar учитывается сам.
+- Почему здесь: «Что строить», пункт 4; числа — spec, «Место». Почему меряется тело, а не окно, — not recorded в
+  Ticket-е, это выбор реализации, он назван в «Итог».
+- Без него: на окне 800 px разговор сжимался бы до 136 px.
+- Требование: [Что строить](../issues/03-каркас-панели-в-session-view.md#что-строить)
+- Риски и пробелы test-ов: «окно 800 px» в test-е — тело 536 px при sidebar-е 264 px; с убранным sidebar-ом то же окно
+  покажет панель целиком (400 px разговора хватает). Настоящую разметку CSS jsdom не меряет. Mutant «полоса не
+  складывается» красный (4 test-а).
+
+## 5. Toast-ы и Getting started левее панели
+
+Code: `src/renderer/project-panel/ProjectPanel.tsx:101-109` · key lines: 101, 103, 107
+
+```tsx
+  const inset = place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP
+  useLayoutEffect(() => {
+    rightInset.setState({ inset })
+  }, [inset])
+  useLayoutEffect(
+    () => () => {
+      rightInset.setState({ inset: 0 })
+    },
+    [],
+```
+
+- Что делает: панель пишет в store `rightInset` (`toast/placement.ts`), сколько px у правого края она занимает;
+  `ToastRegion.tsx` и `GettingStartedPanel.tsx` ставят `right` на столько левее, без панели — снова у края окна.
+- Почему здесь: «Что строить», пункт 5; оба файла названы в «Где в коде».
+- Без него: toast вставал бы поверх вкладок панели.
+- Требование: [Что строить](../issues/03-каркас-панели-в-session-view.md#что-строить)
+- Риски и пробелы test-ов: Getting started проверен только через общую функцию `insetRight`, сам компонент с панелью в
+  одном test-е не рисуется. Поверх разговора toast-ы стоят левее полосы, а не раскрытой панели. Mutant «toast без
+  сдвига» красный.
+
+## 6. Полоса и Esc
+
+Code: `src/renderer/project-panel/ProjectPanel.tsx:134-147` · key lines: 137, 139, 140, 145, 146
+
+```tsx
+  // Esc closes the panel opened over the conversation, and the focus goes back to the strip. A control inside
+  // that used Esc itself (a menu closing) prevented its default: the panel stays.
+  const onOverKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    event.preventDefault()
+    event.stopPropagation()
+    setOver(false)
+    strip.current?.focus()
+  }
+  const onStrip = () => {
+    // Folded by choice in a window with room for it: unfolded in place. Else opened over the conversation.
+    if (kept.collapsed && (room === null || panelPlace(room, kept.width, false).kind === 'panel')) kept.fold(false)
+    else setOver((open) => !open)
+  }
+```
+
+- Что делает: щелчок по полосе раскрывает панель поверх разговора, Esc закрывает её и возвращает фокус на полосу, не
+  доходя до Session (Interrupt не срабатывает). Панель, сложенная по выбору, в окне с местом раскладывается обратно.
+- Почему здесь: «Что строить», пункт 4 — «щелчок раскрывает её поверх разговора до Esc»; сложенность на Machine —
+  ADR-0119, пункт 5. Что делает щелчок по полосе при сложенной по выбору панели — not recorded, выбор этого Ticket-а.
+- Без него: в узком окне панель нельзя было бы открыть, а сложенную — разложить.
+- Требование: [Что строить](../issues/03-каркас-панели-в-session-view.md#что-строить)
+- Риски и пробелы test-ов: щелчок мимо раскрытой панели её не закрывает — spec говорит только об Esc. Mutant «Esc не
+  закрывает» красный.
+
+## 7. Ширина и сложенность на Machine
+
+Code: `src/main/settings/store.ts:353-359` · key lines: 355, 356, 357
+
+```ts
+function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSettingsPatch['projectPanel']): Pick<AppSettings, 'projectPanel'> {
+  const patched = patch?.width
+  const width = patched === undefined ? current?.width : patched === null ? undefined : clampProjectPanelWidth(patched)
+  const collapsed = patch?.collapsed ?? current?.collapsed
+  if (width === undefined && collapsed === undefined) return {}
+  return { projectPanel: { ...(width === undefined ? {} : { width }), ...(collapsed === undefined ? {} : { collapsed }) } }
+}
+```
+
+- Что делает: патч `projectPanel` меняет только названное поле; ширина зажимается в 320–640, `null` возвращает 400 px;
+  пока ничего не выбрано, поля в файле нет.
+- Почему здесь: ADR-0119, пункт 5, называет `src/main/settings/store.ts` местом настроек Machine; в «Где в коде» файла
+  нет, только `app-settings.ts` — правка названа в «Итог».
+- Без него: ширина после перезапуска возвращалась бы к 400 px.
+- Требование: [Что строить](../issues/03-каркас-панели-в-session-view.md#что-строить)
+- Риски и пробелы test-ов: mutant «ширина в патче теряет сложенность» красный (3 contract test-а). Чтение файла с
+  неверными типами покрыто `it.each` в `test/contract/app-settings.test.ts`.
+
+## 8. Что сознательно не меняли
+
+- Разделы Needs you и In work (Ticket-ы 07 и 05) и число просьб на полосе (Ticket 07): вкладка Work — пустой каркас.
+- Вкладка Context (Ticket 06), стартовый вид «Open worfy on» (Ticket 11).
+- Перевод feature page в `docs/features/ru/` и полная страница о панели — Ticket 12.
+
+## 9. Как проверено
+
+- `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` — до кода exit 1 (модулей нет), после — exit 0
+  (21 test).
+- `node scripts/vitest-electron.mjs` по 64 test-файлам затронутых модулей — exit 0 (1523 test-а).
+- Семь mutant-ов своего кода — каждый красный.
+- `pnpm typecheck`, `pnpm lint` — exit 0. Весь `pnpm test` и e2e — в CI.
+
+## Проверить себя
+
+1. Почему панель решается по Layout, а не по view Orchestrator-а?
+   - Ответ: так панель не встанет на мгновение у другой Session; до чтения Layout-а у Orchestrator-а стоит rail.
+   - Строки: `src/renderer/session/SessionView.tsx:237-238`
+2. Что видит владелец на окне 800 px со стандартным sidebar-ом и почему?
+   - Ответ: полосу 40 px: тело 536 px минус 360 px разговора даёт 176 px — меньше 320 px.
+   - Строки: `src/renderer/project-panel/place.ts:25-26`
+3. Почему Esc в раскрытой поверх разговора панели не прерывает ход Session?
+   - Ответ: обработчик панели закрывает её и останавливает событие, а Interrupt по Esc слушает только поле ввода.
+   - Строки: `src/renderer/project-panel/ProjectPanel.tsx:137-140`
