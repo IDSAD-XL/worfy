@@ -48,11 +48,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реал
 
 - [ ] ADR принят по форме проекта и называет все пять решений из «Что строить», 1, со ссылками на spec.
   - evidence: commit pass · worfy-project-panel/01: ADR-0119 window start and Project panel, ADR-0005 amendment, glossary terms · - - · 3e1bf4e9230d35c2e37e36ce600fef28e5858313
+  - evidence: commit pass · worfy-project-panel/01: review r1 fixes in ADR-0119, the ADR-0005 amendment and CONTEXT.md · - - · 677b041a7249f92ca82eb6e4fd047212704ff183
 - [ ] ADR-0005 несёт датированный Amendment о «Sent» и Dismiss.
   - evidence: commit pass · worfy-project-panel/01: ADR-0119 window start and Project panel, ADR-0005 amendment, glossary terms · - - · 3e1bf4e9230d35c2e37e36ce600fef28e5858313
+  - evidence: commit pass · worfy-project-panel/01: review r1 fixes in ADR-0119, the ADR-0005 amendment and CONTEXT.md · - - · 677b041a7249f92ca82eb6e4fd047212704ff183
 - [ ] В `CONTEXT.md` есть Project panel и Ask, и сказано, чем Needs you и In work панели отличаются от одноимённых слов
       Assistant-а и Acceptance.
   - evidence: commit pass · worfy-project-panel/01: ADR-0119 window start and Project panel, ADR-0005 amendment, glossary terms · - - · 3e1bf4e9230d35c2e37e36ce600fef28e5858313
+  - evidence: commit pass · worfy-project-panel/01: review r1 fixes in ADR-0119, the ADR-0005 amendment and CONTEXT.md · - - · 677b041a7249f92ca82eb6e4fd047212704ff183
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
