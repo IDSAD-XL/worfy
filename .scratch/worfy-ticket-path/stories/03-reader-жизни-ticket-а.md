@@ -242,3 +242,21 @@ Code: `src/main/ipc/ticket-path.ts:48-60` · key lines: 51, 53, 55, 58
 3. Почему Ticket с двумя merged PR стоит 2 вызова `gh`, а не 4?
    - Ответ: reader создаёт `GithubReader` с `mergeRuns: false`, и запуски merge commit-ов не читаются.
    - Строки: `src/main/flight-recorder/github.ts:129`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow re-check of worfy-ticket-path 03 (the reader of a Ticket's life) after land 651 went red on Windows only: test/contract/ticket-path-reader.test.ts:196 expected '/projects/alpha' and got '\projects\alpha'. The cause is the test's fake git: it printed `dirname(cwd)` with the platform separator for `rev-parse --show-toplevel`, while real git prints forward slashes on every system. The fix is one test line (the fake now prints forward slashes); no product code changed. Delta 3aa36952b..27bca49ba, one file, 2 lines, under the size that needs a reviewer agent.
+>
+> - Ran: node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts — exit 0, 24 passed (macOS). Windows is checked by the CI windows job of this land.
+> - Round 3 VERIFIED (2627-r3.md) stands for the rest of the branch.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: not measured
+
+Code: `test/contract/ticket-path-reader.test.ts:196-196` · key lines: 196
+
+```ts
+    for (const call of w.git.filter((item) => item.args.includes('log'))) {
+```

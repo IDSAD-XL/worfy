@@ -1,7 +1,8 @@
 # 03 — Reader жизни Ticket-а: источники Flight Recorder и история `Status:`, кэш в памяти, опрос Ticket-ов в работе раз в 5 минут, бюджет вызовов
 
 Type: task
-Status: claimed 2026-12-04T20:42Z
+Status: done 2026-12-04T22:34Z
+PR: #2627
 Branch: worfy-ticket-path/03
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение», пункт 1; «Решения владельца», 2026-12-04, ответ на вопрос 1
@@ -52,18 +53,24 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-tic
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 · mac - · 72ddb6246d4a241e9c02c604a64ac793b0f944db
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts test/contract/ticket-path-ipc.test.ts` exit 0 (review round 1) · mac - · 360a06a34d7ee5b284ee469e006604d784db0ea6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts test/contract/ticket-path-ipc.test.ts` exit 0 (review round 2) · mac - · cce37de9111641bd4d8b4571a06c06fb6ef862ae
+  - evidence: review pass · PR #2627 · - - · 27bca49ba7fedfc0f82ad7e3fc369e07ce7ed841
 - [ ] Contract test считает вызовы `gh` за час на Epic-е с 10 Ticket-ами в работе: не больше 360.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 · mac - · 72ddb6246d4a241e9c02c604a64ac793b0f944db
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 (review round 1: one budget for every Project, 2 gh a Ticket) · mac - · 360a06a34d7ee5b284ee469e006604d784db0ea6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 (review round 2: a budget interval begins 5 minutes after the last; Project switch every minute for an hour ≤ 360) · mac - · cce37de9111641bd4d8b4571a06c06fb6ef862ae
+  - evidence: review pass · PR #2627 · - - · 27bca49ba7fedfc0f82ad7e3fc369e07ce7ed841
 - [ ] Contract test: пока идёт чтение, reader отдаёт состояние «читается».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 · mac - · 72ddb6246d4a241e9c02c604a64ac793b0f944db
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts test/contract/ticket-path-ipc.test.ts` exit 0 (review round 1) · mac - · 360a06a34d7ee5b284ee469e006604d784db0ea6
+  - evidence: review pass · PR #2627 · - - · 27bca49ba7fedfc0f82ad7e3fc369e07ce7ed841
 - [ ] Test: reader ничего не пишет ни в репозиторий проекта, ни в папку данных worfy (ADR-0005, ADR-0092).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 · mac - · 72ddb6246d4a241e9c02c604a64ac793b0f944db
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 (review round 1, real git: Tickets root in and out of a repository) · mac - · 360a06a34d7ee5b284ee469e006604d784db0ea6
+  - evidence: review pass · PR #2627 · - - · 27bca49ba7fedfc0f82ad7e3fc369e07ce7ed841
 - [ ] `pnpm test:perf` — exit 0.
+  - evidence: review pass · PR #2627 · - - · 27bca49ba7fedfc0f82ad7e3fc369e07ce7ed841
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47434837729/job/145406299560 · ci - · 27bca49ba7fedfc0f82ad7e3fc369e07ce7ed841
 
 ## Итог
 
