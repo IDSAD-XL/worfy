@@ -1,11 +1,10 @@
 // The rules of the list of Results (src/shared/results/rules.ts; worfy-results ticket 03, ADR-0120 points 1, 3 and 4):
 // what counts as a Result, the order of the list, the screenshots of one Ticket in one tile with "+N", the light and
 // the dark shot of one screen as one screenshot, the time of each kind and where each comes from. And the parts of
-// src/main/results/times.ts that read git's answers: the additions, the versions of a prototype and a file's blob id.
-import { execFileSync } from 'node:child_process'
+// src/main/results/times.ts that read git's answers: the additions and the versions of a prototype.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ResultsHub } from '../../src/main/results/hub'
-import { gitBlobId, parseAdded, parseVersions } from '../../src/main/results/times'
+import { parseAdded, parseVersions } from '../../src/main/results/times'
 import type { Result } from '../../src/shared/results/result'
 import { resultSchema } from '../../src/shared/results/result'
 import {
@@ -54,6 +53,13 @@ describe('what counts as a Result', () => {
     expect(evidenceResultOf('e', line('screenshot', '`/tmp/x.png`'))).toBeNull()
     expect(evidenceResultOf('e', line('screenshot', '`../evidence/03-drag.webm`'))).toBeNull()
     expect(evidenceResultOf('e', line('video', '`../evidence/03-panel.png`'))).toBeNull()
+  })
+
+  it('not a ref with a backslash or a colon: Windows would read it as a way out of the evidence folder or onto a disk', () => {
+    expect(evidenceResultOf('e', line('screenshot', '`../evidence/..\\..\\x.png`'))).toBeNull()
+    expect(evidenceResultOf('e', line('screenshot', '`../evidence\\03-panel.png`'))).toBeNull()
+    expect(evidenceResultOf('e', line('screenshot', '`C:/evidence/x.png`'))).toBeNull()
+    expect(evidenceResultOf('e', line('screenshot', '`../evidence/C:x.png`'))).toBeNull()
   })
 
   it('a prototype is an .html file of a topic folder, not a hidden one nor another file', () => {
@@ -319,11 +325,6 @@ describe('the hub reads a Project at most once a second (src/main/results/hub.ts
 })
 
 describe('git’s answers (src/main/results/times.ts)', () => {
-  it('the blob id of a file is the one git gives it', () => {
-    const bytes = Buffer.from('<!doctype html><title>Π</title>\n', 'utf8')
-    expect(gitBlobId(bytes)).toBe(execFileSync('git', ['hash-object', '--stdin'], { input: bytes, encoding: 'utf8' }).trim())
-  })
-
   it('the additions: the newest addition of each file under the Tickets root, by its path below it', () => {
     const out = ['@200', '', 'docs/.scratch/e/evidence/a.png', 'docs/.scratch/e/story.md', '@100', '', 'docs/.scratch/e/evidence/a.png', 'other/x.png', ''].join('\n')
     expect(parseAdded(out, 'docs/.scratch')).toEqual(

@@ -10,7 +10,7 @@
 // per gap; a Linked machine's window sees the list with placeholders for the pictures; nothing is written into the
 // Project's repository.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -19,6 +19,7 @@ import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channel
 import type { ResultsState } from '../../src/shared/ipc/results'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import type { PrStoryAnswer, Story } from '../../src/shared/stories/schema'
+import type { ProjectLayout } from '../../src/main/workflow/folder'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
@@ -77,6 +78,10 @@ let model: WorkflowModel
 /** The workflow hub's subscribers of the list, by root. */
 let following: Map<string, Set<string | number>>
 let mainRefMoved: (root: string) => void
+/** The git commands the list ran, and how often it asked for the Project's layout (each read, each listing of the topics). */
+let gitCalls: (readonly string[])[]
+let layoutAsked: number
+let layoutOf: (root: string) => ProjectLayout
 let saveStory: typeof import('../../src/main/stories/store').saveStory
 
 /** git in the fixture repository, with the commit time `at`. */
@@ -183,8 +188,12 @@ beforeEach(async () => {
   const { ResultsHub } = await import('../../src/main/results/hub')
   const { ResultSources } = await import('../../src/main/results/sources')
   const { fullLayout } = await import('../../src/main/workflow/folder')
-  ;({ mainRefMoved } = await import('../../src/main/workflow/main-ref'))
+  const mainRef = await import('../../src/main/workflow/main-ref')
+  mainRefMoved = mainRef.mainRefMoved
   ;({ saveStory } = await import('../../src/main/stories/store'))
+  gitCalls = []
+  layoutAsked = 0
+  layoutOf = (at) => ({ ...fullLayout(at), finish: 'pr-green-ci' })
   cards = new CardStore({ dataDirOf: () => dataDir, projectIds: () => [PROJECT], delayMs: 20 })
   const node = { id: 'c1', kind: 'card', x: 0, y: 0, data: { lastEditor: 'session-1', links: [{ epic: 'e', num: 3 }] } } as unknown as LayoutNode
   hub = new ResultsHub(
@@ -193,7 +202,14 @@ beforeEach(async () => {
         if (id !== PROJECT) throw new Error(`no Project ${id}`)
         return { id, root, dataDir }
       },
-      layout: () => Promise.resolve({ ...fullLayout(root), finish: 'pr-green-ci' }),
+      layout: (at) => {
+        layoutAsked++
+        return Promise.resolve(layoutOf(at))
+      },
+      git: (cwd, args) => {
+        gitCalls.push(args)
+        return mainRef.runGit(cwd, args)
+      },
       cards,
       nodes: () => [node],
       workflow: {
@@ -277,6 +293,72 @@ describe('results.changed: the events of the sources', () => {
     expect(Date.parse(byId(lastOf(window), 'card:c1')!.at)).toBeCloseTo(statSync(join(dataDir, 'cards', 'c1', 'app.js')).mtimeMs, -1)
   })
 
+  it('a Project with no Card yet: the first Card written comes', async () => {
+    rmSync(join(dataDir, 'cards'), { recursive: true, force: true })
+    const window = makeWindow(1)
+    expect((await list(window)).results.filter((result) => result.kind === 'card')).toEqual([])
+    await settle(100)
+    write(join(dataDir, 'cards', 'c2', 'index.html'), '<!doctype html><title>First</title>\n')
+    await vi.waitFor(() => expect(byId(lastOf(window), 'card:c2')).toMatchObject({ kind: 'card', title: 'First' }), { timeout: ms(3000), interval: 20 })
+  })
+
+  it('git log runs again only when the main branch moved: not for a Card or a topic folder that changed', async () => {
+    const logs = (): number => gitCalls.filter((args) => args.includes('log')).length
+    const window = makeWindow(1)
+    await list(window)
+    const first = logs()
+    expect(first).toBe(2)
+    write(join(dataDir, 'cards', 'c1', 'app.js'), 'console.log(2)\n')
+    await vi.waitFor(() => expect(window.sent).toHaveLength(1), { timeout: ms(3000), interval: 20 })
+    write(join(root, 'docs', 'product', 'parity', 'draft.html'), '<title>Draft</title>')
+    await vi.waitFor(() => expect(byId(lastOf(window), 'prototype:parity/draft.html')).toBeDefined(), { timeout: ms(3000), interval: 20 })
+    expect(logs()).toBe(first)
+
+    write(join(root, '.scratch', 'e', 'stories', '03-the-list.md'), '# The list\n')
+    model = modelOf(commitToMain('stories', '2026-11-05T00:00:00Z'), [{ kind: 'pr', path: 'e/stories/03-the-list.md', ticket: '03' }])
+    mainRefMoved(root)
+    await vi.waitFor(() => expect(byId(lastOf(window), 'story:e/stories/03-the-list.md')).toBeDefined(), { timeout: ms(3000), interval: 20 })
+    expect(logs()).toBe(first + 2)
+  })
+
+  it('a prototype equal to main’s version under core.autocrlf, CRLF on disk, keeps the time of the commit that brought it', async () => {
+    // As on Windows by default: git writes the file with CRLF at checkout.
+    git(['config', 'core.autocrlf', 'true'])
+    const file = join(root, 'docs', 'product', 'parity', 'prototype-panel.html')
+    rmSync(file)
+    git(['checkout', '--', 'docs/product/parity/prototype-panel.html'])
+    expect(readFileSync(file, 'utf8')).toBe('<!doctype html><title>The panel</title>\r\n')
+    // git itself sees no change.
+    expect(git(['status', '--porcelain'])).toBe('')
+    const state = await list(makeWindow(1))
+    expect(byId(state, 'prototype:parity/prototype-panel.html')).toMatchObject({ title: 'The panel', at: '2026-11-01T00:00:00.000Z' })
+  })
+
+  it('a prototype whose name is in capitals has the time of the commit that brought it', async () => {
+    write(join(root, 'docs', 'product', 'parity', 'Board.HTML'), '<title>Board</title>\n')
+    commitToMain('board', '2026-11-02T00:00:00Z')
+    const state = await list(makeWindow(1))
+    expect(byId(state, 'prototype:parity/Board.HTML')).toMatchObject({ title: 'Board', at: '2026-11-02T00:00:00.000Z' })
+  })
+
+  it('Silent mode, the Tickets root outside git: each file’s time on disk; a file not on disk, or behind a link out of the root, is no Result', async () => {
+    const workflow = join(scratch, 'workflow')
+    const tickets = join(workflow, 'tickets')
+    const onDisk = join(tickets, 'e', 'evidence', '03-on-disk.png')
+    write(onDisk, PNG)
+    utimesSync(onDisk, new Date('2026-11-20T00:00:00Z'), new Date('2026-11-20T00:00:00Z'))
+    // A folder of the evidence that is a link to a folder outside the Tickets root (a junction on Windows).
+    write(join(scratch, 'outside', '03-away.png'), PNG)
+    symlinkSync(join(scratch, 'outside'), join(tickets, 'e', 'evidence', 'away'), 'junction')
+    const full = layoutOf(root)
+    layoutOf = () => ({ ...full, mode: 'silent', workflowFolder: workflow, ticketsRoot: tickets })
+    model = { ...modelOf(firstSha), tickets: [ticket(['03-on-disk.png', '03-missing.png', 'away/03-away.png'])], source: null }
+
+    const state = await list(makeWindow(1))
+    expect(state.results.filter((result) => result.kind === 'screenshot').map((result) => result.id)).toEqual(['screenshot:e/evidence/03-on-disk.png'])
+    expect(byId(state, 'screenshot:e/evidence/03-on-disk.png')).toMatchObject({ at: '2026-11-20T00:00:00.000Z', image: { status: 'evidence', commit: null } })
+  })
+
   it('a topic folder changed: a prototype not in main comes with its time on disk; an edit of one in main takes the disk time too', async () => {
     const window = makeWindow(1)
     await list(window)
@@ -357,6 +439,28 @@ describe('one hub for the app', () => {
     expect(hub.followed).toEqual([])
     await vi.waitFor(() => expect([...(following.get(root) ?? [])]).toEqual([]), { timeout: ms(2000), interval: 20 })
     expect(await call('results.close', first, { projectId: PROJECT })).toEqual({ ok: true, value: { closed: false } })
+  })
+
+  it('lists the topic folders only while a window follows the list: not after results.close, nor after the window is gone', async () => {
+    const first = makeWindow(1)
+    await list(first)
+    await settle(200)
+    expect(await call('results.close', first, { projectId: PROJECT })).toEqual({ ok: true, value: { closed: true } })
+    const closed = layoutAsked
+    write(join(root, 'docs', 'product', 'parity', 'late.html'), '<title>Late</title>')
+    await settle(300)
+    expect(layoutAsked).toBe(closed)
+
+    const second = makeWindow(2)
+    await list(second)
+    await vi.waitFor(() => expect(layoutAsked).toBeGreaterThan(closed + 2), { timeout: ms(2000), interval: 20 })
+    second.destroy()
+    const gone = layoutAsked
+    write(join(root, 'docs', 'product', 'parity', 'later.html'), '<title>Later</title>')
+    await settle(300)
+    expect(layoutAsked).toBe(gone)
+    expect(first.sent).toEqual([])
+    expect(second.sent).toEqual([])
   })
 
   it('writes nothing into the Project’s repository (ADR-0120, point 7)', async () => {

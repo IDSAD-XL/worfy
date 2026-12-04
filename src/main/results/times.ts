@@ -3,7 +3,6 @@
 // Product Session topic had there, with the commit that made it so. Two `git log` runs, each a process of its own,
 // never a read in the main thread: the list asks for them only when the main branch moved and a window wants the list
 // (src/main/results/sources.ts keeps the answer by commit). Nothing here writes.
-import { createHash } from 'node:crypto'
 import { runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
 
 export interface CommitTimes {
@@ -11,11 +10,6 @@ export interface CommitTimes {
   added: Map<string, number>
   /** Each blob a prototype file had on the main branch, with the time of the newest commit that made it so; by `<topic>/<file>`. */
   versions: Map<string, Map<string, number>>
-}
-
-/** The id git gives a file of `bytes`: the SHA-1 of `blob <size>\0` and the bytes. */
-export function gitBlobId(bytes: Uint8Array): string {
-  return createHash('sha1').update(`blob ${String(bytes.length)}\0`).update(bytes).digest('hex')
 }
 
 /** `folder` as the start of a glob pathspec: its own glob characters are names, not patterns. */
@@ -86,7 +80,7 @@ export async function readCommitTimes(ref: Pick<MainRef, 'top' | 'sha' | 'ticket
   const versionsRun =
     product === null
       ? Promise.resolve('')
-      : git(ref.top, ['-c', 'core.quotePath=false', 'log', '--no-renames', '--format=@%ct', '--raw', '--no-abbrev', ref.sha, '--', `:(glob)${product}*/*.html`, `:(glob)${product}*/*.htm`]).catch(
+      : git(ref.top, ['-c', 'core.quotePath=false', 'log', '--no-renames', '--format=@%ct', '--raw', '--no-abbrev', ref.sha, '--', `:(glob,icase)${product}*/*.html`, `:(glob,icase)${product}*/*.htm`]).catch(
           (error: unknown) => {
             console.warn('[results] the versions of the prototypes could not be read', error)
             return ''

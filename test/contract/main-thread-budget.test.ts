@@ -606,6 +606,8 @@ async function resultsList(): Promise<void> {
     if (args[0] === 'for-each-ref') return `refs/remotes/origin/main\0${sha()}\0\0${String(Math.floor(HEAVY_NOW / 1000))}\n`
     if (args.includes('--diff-filter=A')) return added
     if (args.includes('--raw')) return versions
+    // Every prototype on disk is the version main has.
+    if (args[0] === 'hash-object') return args.slice(args.indexOf('--') + 1).map(() => `${'2'.repeat(40)}\n`).join('')
     return ''
   }
   let moved: ((at: string) => void) | null = null

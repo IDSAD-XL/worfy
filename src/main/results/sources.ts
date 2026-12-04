@@ -8,7 +8,8 @@
 // - Prototypes: the `.html` files right in the topic folders of the Project's Product Session folder
 //   (src/shared/product/paths.ts). There is no watcher of them: the folder is listed every `topicsPollMs` while the list
 //   is followed — names, sizes and times only — and a change of that listing is the event. A file is read only when
-//   its size or time changed, for its git blob id and its <title>.
+//   its size or time changed, for its <title>; and git hashes it then, as it would compare it with a commit, for the
+//   blob id main's versions are matched against.
 // - Screenshots, clips and Code story files: the workflow model the app's workflow hub keeps (src/main/workflow/watch.ts)
 //   from the Project's main branch (ADR-0107). The list subscribes to it while it is followed; a change of the model
 //   is an event, and so is a move of the main branch (onMainRefMoved).
@@ -29,13 +30,13 @@ import { assembleResults, evidenceResultOf, isPrototypeFile, type CardFact, type
 import type { WorkflowModel } from '../../shared/workflow/types'
 import { titleOf } from '../cards/store'
 import { linkRefusal, projectFolders } from '../product/topic'
-import { cachedLinks, leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
+import { cachedLinks, isInside, leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
 import { onStorySaved as appOnStorySaved, readSavedStories } from '../stories/store'
 import type { ProjectLayout } from '../workflow/folder'
 import { onMainRefMoved, resolveSource, runGit, type MainRef, type RefGitRunner } from '../workflow/main-ref'
 import type { WorkflowSubscriber } from '../workflow/watch'
 import type { ResultsSources } from './hub'
-import { gitBlobId, readCommitTimes, type CommitTimes } from './times'
+import { readCommitTimes, type CommitTimes } from './times'
 
 /** How often the topic folders of a followed Project are listed. */
 export const TOPICS_POLL_MS = 2000
@@ -44,6 +45,10 @@ export const PROTOTYPE_READ_LIMIT = 8 * 1024 * 1024
 /** How deep into a Card's folder its files are looked at, and how many entries at most. */
 const CARD_DEPTH = 4
 const CARD_ENTRIES = 1000
+/** How many prototype files one `git hash-object` names: a command line stays far below Windows' 32 767 characters. */
+const HASH_BATCH = 100
+/** A blob id as git prints it: SHA-1, or SHA-256 in a repository made with it. */
+const BLOB_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u
 
 export interface ResultsProject {
   id: string
@@ -62,7 +67,13 @@ export interface ResultsParts {
   /** The Project of an id; throws for one that is not in the list. */
   project: (projectId: string) => ResultsProject
   layout: (root: string) => Promise<ProjectLayout>
-  cards: { list(projectId: string): Promise<CardInfo[]>; cardDir(projectId: string, cardId: string): string; onChange(listener: (info: CardInfo) => void): () => void }
+  cards: {
+    list(projectId: string): Promise<CardInfo[]>
+    cardDir(projectId: string, cardId: string): string
+    onChange(listener: (info: CardInfo) => void): () => void
+    /** Starts watching the Project's Cards, also when it has none yet. */
+    watch(projectId: string): void
+  }
   /** The Nodes of the Project's Canvas. */
   nodes: (projectId: string) => readonly LayoutNode[]
   workflow: ResultsWorkflow
@@ -72,6 +83,13 @@ export interface ResultsParts {
   onStorySaved?: (listener: (projectDataDir: string) => void) => () => void
   paths?: PathRules
   links?: LinkFs
+}
+
+/** What was read of a prototype file at the size and time `stamp` names; `blob` is undefined until git hashed it. */
+interface PrototypeRead {
+  stamp: string
+  title: string | null
+  blob?: string
 }
 
 /** A prototype file as listed. */
@@ -147,7 +165,7 @@ export class ResultSources implements ResultsSources {
   /** The times of each followed Project, by the commit and folders they were read for. */
   private readonly times = new Map<string, { key: string; times: Promise<CommitTimes> }>()
   /** What was read of each prototype file, by its path and the size and time it had. */
-  private readonly prototypes = new Map<string, { stamp: string; blob: string | null; title: string | null }>()
+  private readonly prototypes = new Map<string, PrototypeRead>()
   /** The stories made by the button, by data folder, until one is kept there. */
   private readonly saved = new Map<string, SavedStoryFact[]>()
   /** The listing of each followed Project's topic folders, as last seen. */
@@ -166,7 +184,7 @@ export class ResultSources implements ResultsSources {
     const ref = source?.kind === 'ref' ? source : null
     const productRel = ref === null || layout.mode !== 'full' ? null : [ref.rootRel, ...PRODUCT_FULL_DIR].filter((part) => part !== '').join('/')
     const times = ref === null ? null : await this.commitTimes(projectId, ref, productRel)
-    const [cards, prototypes, workflow] = await Promise.all([this.cards(projectId), this.prototypeFacts(projectId, layout, times), this.workflow(project.root, layout, ref, times)])
+    const [cards, prototypes, workflow] = await Promise.all([this.cards(projectId), this.prototypeFacts(projectId, layout, ref === null || productRel === null || times === null ? null : { top: ref.top, productRel, times }), this.workflow(project.root, layout, ref, times)])
     return assembleResults({ cards, prototypes, workflow, saved: this.savedOf(project.dataDir) })
   }
 
@@ -189,6 +207,13 @@ export class ResultSources implements ResultsSources {
     )
     const timer = setInterval(() => void this.pollTopics(projectId, changed), this.parts.topicsPollMs ?? TOPICS_POLL_MS)
     timer.unref?.()
+    // The Card store watches a Project from the first Card it reads: one with no Card yet is watched from here, or its
+    // first Card would be no event.
+    try {
+      this.parts.cards.watch(projectId)
+    } catch (error) {
+      console.warn(`[results] the Cards of ${projectId} could not be watched`, error)
+    }
     const stops = [
       this.parts.cards.onChange((info) => {
         if (info.projectId === projectId) changed()
@@ -265,30 +290,57 @@ export class ResultSources implements ResultsSources {
     return listed
   }
 
-  private async prototypeFacts(projectId: string, layout: ProjectLayout, times: CommitTimes | null): Promise<PrototypeFact[]> {
+  /**
+   * The prototypes of the topics. `main` is where the main branch's versions of them are: the top of the repository,
+   * the Product Session folder below it, and the times read there; null when they are not compared with main.
+   */
+  private async prototypeFacts(projectId: string, layout: ProjectLayout, main: { top: string; productRel: string; times: CommitTimes } | null): Promise<PrototypeFact[]> {
     const listed = await this.listPrototypes(layout)
     this.listings.set(projectId, JSON.stringify(listed))
-    return Promise.all(
-      listed.map(async (file): Promise<PrototypeFact> => {
-        const read = await this.prototypeRead(file)
-        const open = layout.mode === 'full' ? [...PRODUCT_FULL_DIR, file.topic, file.file].join('/') : file.path
-        return { topic: file.topic, file: file.file, open, title: read.title, mtimeMs: file.mtimeMs, blob: read.blob, versions: times === null ? null : (times.versions.get(`${file.topic}/${file.file}`) ?? new Map()) }
-      }),
-    )
+    const reads = await Promise.all(listed.map((file) => this.prototypeRead(file)))
+    if (main !== null) await this.hashPrototypes(main.top, main.productRel, listed, reads)
+    return listed.map((file, n): PrototypeFact => {
+      const read = reads[n]!
+      const open = layout.mode === 'full' ? [...PRODUCT_FULL_DIR, file.topic, file.file].join('/') : file.path
+      const versions = main === null ? null : (main.times.versions.get(`${file.topic}/${file.file}`) ?? new Map<string, number>())
+      return { topic: file.topic, file: file.file, open, title: read.title, mtimeMs: file.mtimeMs, blob: read.blob ?? null, versions }
+    })
   }
 
-  /** The blob id and <title> of a prototype file, read again only when its size or time changed. */
-  private async prototypeRead(file: Listed): Promise<{ blob: string | null; title: string | null }> {
+  /** The <title> of a prototype file, read again only when its size or time changed; with its blob id once git gave it. */
+  private async prototypeRead(file: Listed): Promise<PrototypeRead> {
     const stamp = `${String(file.size)}:${String(file.mtimeMs)}`
     const kept = this.prototypes.get(file.path)
     if (kept !== undefined && kept.stamp === stamp) return kept
-    let read: { blob: string | null; title: string | null } = { blob: null, title: null }
+    let title: string | null = null
     if (file.size <= PROTOTYPE_READ_LIMIT) {
       const bytes = await readFile(file.path).catch(() => null)
-      if (bytes !== null) read = { blob: gitBlobId(bytes), title: titleOf(bytes.subarray(0, 64 * 1024).toString('utf8')) }
+      if (bytes !== null) title = titleOf(bytes.subarray(0, 64 * 1024).toString('utf8'))
     }
-    this.prototypes.set(file.path, { stamp, ...read })
+    const read: PrototypeRead = { stamp, title }
+    this.prototypes.set(file.path, read)
     return read
+  }
+
+  /**
+   * The blob ids of the prototype files that have none yet, from `git hash-object` (a process of its own, no object
+   * written): git converts the line endings as its settings and attributes say before it hashes, as it does when it
+   * compares the file with a commit, so a file with CRLF on disk under `core.autocrlf` is still main's version. A batch
+   * git does not answer stays without: its prototypes take their time on disk, and are asked again at the next read.
+   */
+  private async hashPrototypes(top: string, productRel: string, listed: readonly Listed[], reads: readonly PrototypeRead[]): Promise<void> {
+    const wanted = listed.flatMap((file, n) => (reads[n]!.blob === undefined && file.size <= PROTOTYPE_READ_LIMIT ? [{ rel: `${productRel}/${file.topic}/${file.file}`, read: reads[n]! }] : []))
+    for (let at = 0; at < wanted.length; at += HASH_BATCH) {
+      const batch = wanted.slice(at, at + HASH_BATCH)
+      const ids = await this.git(top, ['hash-object', '--', ...batch.map((each) => each.rel)]).then(
+        (out) => out.trim().split(/\r?\n/u),
+        (error: unknown) => {
+          console.warn('[results] git could not hash the prototypes', error)
+          return []
+        },
+      )
+      if (ids.length === batch.length && ids.every((id) => BLOB_ID.test(id))) batch.forEach((each, n) => (each.read.blob = ids[n]))
+    }
   }
 
   /** The workflow model of the Project and the times of its files; null while the workflow hub has no model of it. */
@@ -297,18 +349,24 @@ export class ResultSources implements ResultsSources {
     if (model === null || model.error !== null) return null
     const commit = model.source?.ref != null ? model.source.sha : null
     if (commit !== null && ref !== null && times !== null) return { epics: model.epics, tickets: model.tickets, commit, added: times.added, fallback: ref.committedAt }
-    // Read from the folder: the time of each file on disk; a file the folder does not hold is no Result.
+    // Read from the folder: the time of each file on disk; a file the folder does not hold, or holds only through a
+    // link to another place, is no Result.
     const added = new Map<string, number>()
     const links = cachedLinks(this.parts.links)
     const allowed = [layout.root, layout.ticketsRoot]
-    await Promise.all(
-      filesOf(model).map(async (file) => {
-        const path = this.paths.join(layout.ticketsRoot, ...file.split('/'))
-        if (await leadsToRemote(path, allowed, { paths: this.paths, links })) return
-        const stats = await lstat(path).catch(() => null)
-        if (stats?.isFile()) added.set(file, stats.mtimeMs)
-      }),
-    )
+    const top = await realpath(layout.ticketsRoot).catch(() => null)
+    if (top !== null) {
+      await Promise.all(
+        filesOf(model).map(async (file) => {
+          const path = this.paths.join(layout.ticketsRoot, ...file.split('/'))
+          if (await leadsToRemote(path, allowed, { paths: this.paths, links })) return
+          const real = await realpath(path).catch(() => null)
+          if (real === null || !isInside(top, real, this.paths)) return
+          const stats = await lstat(real).catch(() => null)
+          if (stats?.isFile()) added.set(file, stats.mtimeMs)
+        }),
+      )
+    }
     return { epics: model.epics, tickets: model.tickets, commit: null, added, fallback: null }
   }
 

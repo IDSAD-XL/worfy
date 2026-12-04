@@ -79,17 +79,27 @@ Source: [spec.md](../spec.md), «Ticket-ы», 03; «Решено советни�
   бывает), две темы одного экрана — один скриншот (`-light`/`-dark` в имени файла; `path` — светлый, `darkPath` —
   тёмный), время каждого вида, список для окна Linked machine (`withoutImages`).
 - **Время** — `src/main/results/times.ts`: два `git log` отдельными процессами — добавления файлов под корнем Ticket-ов и
-  версии (blob) прототипов; повторяются, только когда main-ветка на другом commit-е, чем при прошлом чтении.
+  версии (blob) прототипов (pathspec без учёта регистра: `Board.HTML` тоже прототип); повторяются, только когда
+  main-ветка на другом commit-е, чем при прошлом чтении. Blob прототипа на диске даёт `git hash-object` отдельным
+  процессом (`hashPrototypes` в `src/main/results/sources.ts`): git переводит переносы строк по `core.autocrlf` и
+  атрибутам, как при сравнении с commit-ом, — файл с CRLF на Windows остаётся версией main.
+- **Card-ы** — `follow` сам запускает наблюдение Card store за Project-ом (`watch` в `src/main/cards/store.ts`):
+  раньше оно начиналось только с чтения первой Card, и первая Card Project-а без Card-ов не была событием.
 - **Источники** — `src/main/results/sources.ts`; **hub** — `src/main/results/hub.ts`: не чаще раза в `gapMs` (1 с) на
   Project, одинаковый список не отправляется, последний подписчик уходит — Project больше не читается.
 - **Каналы** — `results.get`, `results.close`, `results.changed`, все `project`/`read`
   (`src/shared/ipc/results.ts`, `src/main/ipc/results.ts`).
 - `onStorySaved` в `src/main/stories/store.ts`: событие «story по кнопке сохранена».
 - Сценарий бюджета `results-list` в `test/contract/main-thread-budget.test.ts` и Card-ы и прототипы в fixture
-  `test/contract/perf/heavy-user.ts`. На Mac (под нагрузкой eval-а): p99 2,3 мс, самая долгая остановка 22,5 мс.
+  `test/contract/perf/heavy-user.ts`. На Mac (под нагрузкой eval-а): p99 7,6 мс, самая долгая остановка 9,5 мс.
 - Mutant-ы (7): обратный порядок, время прототипа без сверки blob-а, отправка без сравнения со старым списком, картинки
   окну Linked machine, плитки без группировки, кэш stories по кнопке не сбрасывается — красные сразу; ожидание `gapMs`
   убрано — выжил, добавлен unit test hub-а на fake timers, теперь красный.
+- Второй круг (ревью PR #2625): шесть находок, у каждой test и mutant, каждый красный — первая Card Project-а без
+  Card-ов; `core.autocrlf` с CRLF (`hash-object --no-filters`); `git log` только при движении main (кэш по commit-у
+  выключен); опрос тем после `results.close` и ухода окна (`clearInterval` убран); Silent mode — время на диске, нет
+  файла — нет результата, папка-ссылка из корня Ticket-ов — нет результата (проверка «внутри корня» убрана; ветка
+  отвечает null); `\` и `:` в ref Evidence (отказ убран). Pathspec без `icase` — красный test `Board.HTML`.
 
 Решено по ходу, где Ticket и spec молчат:
 
@@ -101,7 +111,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 03; «Решено советни�
   изменились его размер или время.
 - Время Card-а — самое новое mtime её файлов, без перехода по ссылкам, до 4 уровней и 1000 записей.
 - Из main: файл, чьё добавление git не назвал, получает время прочитанного commit-а; из папки (Silent mode, корень
-  Ticket-ов вне git) — время файла на диске, а файла нет на диске — нет и результата.
+  Ticket-ов вне git) — время файла на диске, а файла нет на диске или он виден только через ссылку из корня Ticket-ов
+  в другое место — нет и результата.
+- `--first-parent` в `git log` не добавлен (находка low): время добавления файла Evidence в окне Ticket-а
+  (`addedAt` в `src/main/workflow/main-ref.ts`) читается так же, без него; оба времени одного файла совпадают, а
+  репозиторий вливает squash-ем.
 - Происхождение Card-а — `lastEditor` и первая из `links` её Node-а на Canvas; изменение одних `links` (без файлов)
   список не пересобирает: Ticket называет только четыре события.
 - Окну Linked machine — placeholder вместо любой картинки, в том числе Evidence (так решил Ticket 01); у Code story

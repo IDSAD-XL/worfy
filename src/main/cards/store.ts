@@ -224,6 +224,15 @@ export class CardStore {
     return () => this.listeners.delete(listener)
   }
 
+  /**
+   * Starts watching the Cards of a Project, as reading one of them does: also a Project with no Card yet, whose first
+   * Card is then a change (the list of Results, worfy-results ticket 03). Throws for a Project that is not in the list.
+   */
+  watch(projectId: string): void {
+    this.cardsDir(projectId)
+    this.watchProject(projectId)
+  }
+
   private watchProject(projectId: string): void {
     if (this.options.watch === false || this.closed || this.watchers.has(projectId)) return
     const dir = this.cardsDir(projectId)

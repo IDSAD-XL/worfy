@@ -27,9 +27,10 @@ export function prototypeTime(file: { blob: string | null; mtimeMs: number; vers
   `src/shared/results/` для чистых функций.
 - Без него: прототип в папке, отставшей от main, встал бы по времени checkout-а, а не по времени, когда его влили.
 - Требование: [Что строить](../issues/03-список-результатов-в-main.md#что-строить), пункт 3
-- Риски и пробелы test-ов: blob считается по байтам файла; файл больше 8 MB не читается и всегда встаёт по диску.
-  Переносы строк, которые git меняет при checkout-е (`core.autocrlf` на Windows), дают другой blob — такой прототип
-  встанет по диску; test-а на это нет.
+- Риски и пробелы test-ов: blob файла на диске даёт `git hash-object` отдельным процессом
+  (`src/main/results/sources.ts`, `hashPrototypes`): git переводит переносы строк по своим настройкам, как при
+  сравнении с commit-ом, поэтому файл с CRLF при `core.autocrlf` остаётся версией main — contract test с autocrlf.
+  Файл больше 8 MB не хешируется и всегда встаёт по диску.
 
 ## 3. Две темы одного экрана — один скриншот
 
@@ -108,12 +109,12 @@ Code: `src/main/results/hub.ts:138-142` · key lines: 139, 142
 - Без него: движение main без новых результатов (docs PR о другом) гнало бы окну тот же список.
 - Требование: [Что строить](../issues/03-список-результатов-в-main.md#что-строить), пункт 5
 - Риски и пробелы test-ов: сравнение — по JSON всего списка; на сотнях результатов это строка в сотни KB на каждое
-  чтение. Сценарий бюджета `results-list` (около 800 результатов) держит p99 2,3 мс на Mac, на Linux CI не мерился
+  чтение. Сценарий бюджета `results-list` (около 800 результатов) держит p99 7,6 мс на Mac, на Linux CI не мерился
   локально.
 
 ## 6. `git log` — только когда main на другом commit-е
 
-Code: `src/main/results/sources.ts:215-222` · key lines: 216, 218, 219
+Code: `src/main/results/sources.ts:240-247` · key lines: 241, 243, 244
 
 ```ts
   private commitTimes(projectId: string, ref: MainRef, productRel: string | null): Promise<CommitTimes> {
@@ -160,15 +161,20 @@ Code: `src/main/ipc/results.ts:30-34` · key lines: 30, 32, 34
 ## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/results.test.ts` — 27 test-ов, exit 0; `test/contract/results-list.test.ts`
-  — 10 test-ов, exit 0 (настоящие Card store, папки тем, git-репозиторий с `origin/main`, store stories; только модель
-  workflow — заглушка).
+  — 16 test-ов, exit 0 (настоящие Card store, папки тем, git-репозиторий с `origin/main`, store stories; только модель
+  workflow — заглушка). Среди них: первая Card у Project-а без Card-ов, `git log` только при движении main (git
+  считается), опрос тем останавливается после `results.close` и ухода окна, `core.autocrlf` с CRLF на диске, прототип
+  с именем в заглавных, Silent mode (время на диске, нет файла — нет результата, ссылка из корня Ticket-ов — нет
+  результата).
 - Сценарий бюджета: `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t
-  results-list` — exit 0, p99 2,3 мс, самая долгая остановка 22,5 мс.
-- Test-ы затронутых модулей (evidence, stories, link-access, heavy-user, ipc, linked-ipc, project-pulse и другие) —
-  19 файлов, exit 0. `pnpm lint`, `pnpm typecheck` — exit 0. Gate fast не запускался по брифу.
-- Семь mutant-ов: обратный порядок, время прототипа без сверки blob-а, отправка без сравнения, картинки окну Linked
-  machine, плитки без группировки, кэш stories по кнопке без сброса — красные сразу; без ожидания `gapMs` — выжил,
-  после нового unit test-а hub-а красный.
+  results-list` — exit 0, p99 7,6 мс, самая долгая остановка 9,5 мс.
+- Test-ы затронутых модулей (evidence, stories, Card store, link-access, heavy-user, ipc, linked-ipc, project-pulse и
+  другие) — 24 файла, exit 0. `pnpm lint`, `pnpm typecheck` — exit 0. Gate fast не запускался по брифу.
+- Mutant-ы первого круга: обратный порядок, время прототипа без сверки blob-а, отправка без сравнения, картинки окну
+  Linked machine, плитки без группировки, кэш stories по кнопке без сброса — красные сразу; без ожидания `gapMs` —
+  выжил, после нового unit test-а hub-а красный. Второго круга (по одному, каждый красный): Card store не наблюдается
+  из `follow`, `hash-object --no-filters`, кэш времён по commit-у выключен, `clearInterval` убран, проверка «файл внутри
+  корня Ticket-ов» убрана, ветка чтения из папки отвечает null, отказ от `\` и `:` в ref убран, pathspec без `icase`.
 
 ## Проверить себя
 
@@ -184,4 +190,4 @@ Code: `src/main/ipc/results.ts:30-34` · key lines: 30, 32, 34
    - Строки: `src/main/results/hub.ts:112`, `src/main/results/hub.ts:139`
 3. Почему `git log` не запускается на изменение файла Card-а?
    - Ответ: времена из истории хранятся по commit-у main; пока main на том же commit-е, берутся сохранённые.
-   - Строки: `src/main/results/sources.ts:216`, `src/main/results/sources.ts:218`
+   - Строки: `src/main/results/sources.ts:241`, `src/main/results/sources.ts:243`
