@@ -11,6 +11,7 @@ import { ticketPathChanged, ticketPathClose, ticketPathGet, ticketPathOpen, type
 import { ClientHolders, clientOf, type Client, type ClientId } from '../clients'
 import { appNow } from '../clock'
 import type { TicketPathReader, TicketPathState } from '../flight-recorder/ticket-path-reader'
+import type { ProjectLayout } from '../workflow/folder'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** What the handlers need of the reader. */
@@ -70,6 +71,13 @@ export function ticketPathHandlers(service: () => Promise<TicketPathService>): H
   ]
 }
 
+/**
+ * A Project over several repositories: its root holds them and is none itself, so gh and git never run there
+ * (ADR-0045; the same rule as the Stages' reader). A layout the Harness did not say repositories for (none) is read
+ * as one repository, as before.
+ */
+export const severalRepos = (layout: Pick<ProjectLayout, 'repos'>): boolean => layout.repos.length > 1
+
 let shared: Promise<TicketPathReader> | undefined
 
 /**
@@ -96,7 +104,7 @@ export function sharedTicketPathReader(): Promise<TicketPathReader> {
       projectRoot: (projectId) => projectStore().get(projectId).path,
       ticketsRoot: async (root) => (await projectLayouts().get(root)).ticketsRoot,
       // gh runs in no folder that holds several repositories (ADR-0045), as for the checks.
-      severalRepos: async (root) => (await projectLayouts().get(root)).repos.length > 1,
+      severalRepos: async (root) => severalRepos(await projectLayouts().get(root)),
       profile: appProfile,
       gh: (root, args) => sharedPrTracker().gh(root, args),
       githubHealth: appGithubHealth('Ticket path'),

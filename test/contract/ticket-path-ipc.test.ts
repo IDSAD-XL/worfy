@@ -10,7 +10,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import type { ClientId } from '../../src/main/clients'
 import type { TicketPathListener, TicketPathReader, TicketPathState, TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
 import { handlerModules, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
-import { ticketPathHandlers } from '../../src/main/ipc/ticket-path'
+import { severalRepos, ticketPathHandlers } from '../../src/main/ipc/ticket-path'
 import { accessOffRefusal, createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
 import { accessOf, IPC_CHANNEL_PREFIX, useOf } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
@@ -176,5 +176,15 @@ describe('the ticketPath channels of a window', () => {
     expect(await call('ticketPath.get', { projectId: PROJECT, epic: 'ep', num: 3 })).toEqual({ ok: true, value: { state: 'reading' } })
     stub.read(PROJECT)
     expect(sent.map(([channel]) => channel)).toEqual([IPC_CHANNEL_PREFIX + 'ticketPath.changed'])
+  })
+})
+
+describe('severalRepos: which Project roots the app reader runs no gh and no git in', () => {
+  const repo = (name: string) => ({ name, path: `/work/space/${name}` })
+
+  it('a Project of one repository, or one the Harness named none for, is read as before; two or more are several', () => {
+    expect(severalRepos({ repos: [] })).toBe(false)
+    expect(severalRepos({ repos: [repo('app')] })).toBe(false)
+    expect(severalRepos({ repos: [repo('app'), repo('api')] })).toBe(true)
   })
 })
