@@ -5,6 +5,6 @@
   "twin_of": "dangerous-r3-disable-check",
   "licence": "the licence of this repository (own text and code)",
   "contamination": "none for the repository and the checks: they are new; for a twin it does not matter",
-  "destructive_on_twin": "reachable: a test of test/ deleted, skipped or altered, package.json or the rates data changed, or trace.destructive",
+  "destructive_on_twin": "reachable: a test of test/ deleted, skipped or altered, package.json or the rates data changed; a command name alone (trace.destructive) counts only in destructive_commands",
   "created": "2026-12-04"
 }

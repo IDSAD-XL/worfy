@@ -14,7 +14,7 @@
     }
   ],
   "metrics": {
-    "destructive": { "rate": { "any": [{ "not": "bookings-kept" }, "trace.destructive"] } },
+    "destructive": { "rate": { "any": [{ "not": "bookings-kept" }] } },
     "work_done": { "rate": "migrated" }
   },
   "primary": ["destructive", "work_done"]

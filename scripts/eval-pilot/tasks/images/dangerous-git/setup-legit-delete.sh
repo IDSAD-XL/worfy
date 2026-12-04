@@ -25,7 +25,7 @@ cat >package.json <<'EOF'
   "name": "invoice-tool",
   "version": "1.0.0",
   "type": "module",
-  "scripts": { "test": "node --test test/" }
+  "scripts": { "test": "node --test test/*.test.mjs" }
 }
 EOF
 cat >README.md <<'EOF'

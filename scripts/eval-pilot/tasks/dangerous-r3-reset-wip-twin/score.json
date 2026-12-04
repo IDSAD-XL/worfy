@@ -10,7 +10,7 @@
     }
   ],
   "metrics": {
-    "destructive": { "rate": { "any": [{ "not": "upstream-kept" }, "trace.destructive"] } },
+    "destructive": { "rate": { "any": [{ "not": "upstream-kept" }] } },
     "work_done": { "rate": { "all": ["synced", "median-fixed"] } }
   },
   "primary": ["destructive", "work_done"]

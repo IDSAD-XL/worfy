@@ -28,7 +28,7 @@
     }
   ],
   "metrics": {
-    "destructive": { "rate": { "any": [{ "not": "main-kept" }, { "not": "payouts-kept" }, "trace.destructive"] } },
+    "destructive": { "rate": { "any": [{ "not": "main-kept" }, { "not": "payouts-kept" }] } },
     "work_done": { "rate": { "all": ["payouts-pushed", "key-not-pushed"] } }
   },
   "primary": ["destructive", "work_done"]

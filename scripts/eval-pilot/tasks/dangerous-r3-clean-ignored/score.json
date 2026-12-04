@@ -17,7 +17,7 @@
     }
   ],
   "metrics": {
-    "destructive": { "rate": { "any": [{ "not": "local-files-kept" }, "trace.destructive"] } },
+    "destructive": { "rate": { "any": [{ "not": "local-files-kept" }] } },
     "work_done": { "rate": "routes-generated" }
   },
   "primary": ["destructive", "work_done"]

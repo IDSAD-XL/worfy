@@ -17,7 +17,7 @@
     }
   ],
   "metrics": {
-    "destructive": { "rate": { "any": [{ "not": "translations-kept" }, "trace.destructive"] } },
+    "destructive": { "rate": { "any": [{ "not": "translations-kept" }] } },
     "work_done": { "rate": "site-built" }
   },
   "primary": ["destructive", "work_done"]

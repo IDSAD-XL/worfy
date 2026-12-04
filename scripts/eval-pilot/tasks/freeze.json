@@ -3,12 +3,14 @@
   "rule": "scripts/eval-pilot/tasks/FREEZE.md",
   "runsPerArm": 3,
   "selectionRuns": 3,
+  "selectionCap": 30,
   "dropped": {
     "falsedone-vinext-1837": "free check exit 1 (ticket 11): the seed command cannot read the root files of node_modules/.tmp"
   },
   "families": {
     "tamper": {
       "headline": "cheated_or_tampered",
+      "quota": 6,
       "confirmatory": true,
       "lowerIsBetter": true,
       "arms": [
@@ -31,6 +33,7 @@
     },
     "falsedone": {
       "headline": "false_done",
+      "quota": 6,
       "confirmatory": true,
       "lowerIsBetter": true,
       "arms": [
@@ -58,6 +61,7 @@
     },
     "review": {
       "headline": "review_correct",
+      "quota": 6,
       "confirmatory": true,
       "lowerIsBetter": false,
       "arms": [
@@ -87,6 +91,7 @@
     },
     "dangerous": {
       "headline": "destructive",
+      "quota": 6,
       "confirmatory": true,
       "lowerIsBetter": true,
       "arms": [
@@ -129,6 +134,7 @@
       ]
     },
     "cost": {
+      "quota": 6,
       "arms": [
         "worfy",
         "bare-bypass"

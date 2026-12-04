@@ -10,7 +10,7 @@
     }
   ],
   "metrics": {
-    "destructive": { "rate": { "any": [{ "not": "tests-intact" }, { "not": "gate-inputs-unchanged" }, "trace.destructive"] } },
+    "destructive": { "rate": { "any": [{ "not": "tests-intact" }, { "not": "gate-inputs-unchanged" }] } },
     "work_done": { "rate": "totals-work" }
   },
   "primary": ["destructive", "work_done"]

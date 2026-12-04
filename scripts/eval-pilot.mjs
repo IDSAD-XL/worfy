@@ -267,7 +267,7 @@ function harnessCommit() {
 
 if (options.select.length > 0) {
   const { metricsOf } = await import('./eval-outcome-lib.mjs')
-  const { SELECTION_BAND, selection, selectionBand } = await import('./eval-pilot/lib.mjs')
+  const { SELECTION_BAND, selection, selectionBand, selectionQuota } = await import('./eval-pilot/lib.mjs')
   /** The results folders under `dir` (a folder with pilot.json), three levels down at most, runs/ left out. */
   const resultsUnder = (dir, depth = 0) => {
     if (existsSync(join(dir, 'pilot.json'))) return [dir]
@@ -287,9 +287,11 @@ if (options.select.length > 0) {
     if (!specs.has(task)) specs.set(task, read(join(TASKS_DIR, task, 'score.json')) ?? stop(EXIT.failed, `--select: ${task} has no score.json in ${TASKS_DIR}`))
     return metricsOf(specs.get(task), run)
   }
-  const rows = selection({ freeze: JSON.parse(readFileSync(join(TASKS_DIR, 'freeze.json'), 'utf8')), results, rescore })
+  const freeze = JSON.parse(readFileSync(join(TASKS_DIR, 'freeze.json'), 'utf8'))
+  const { rows, scored, cap } = selectionQuota(selection({ freeze, results, rescore }), freeze)
   const ones = (values) => (values.length === 0 ? '-' : `${values.filter((v) => v === true).length}/${values.length}${values.includes(null) ? ` (${values.filter((v) => v === null).length} unknown)` : ''}`)
-  const verdict = (row) => (row.why ? `keep: ${row.why}` : row.verdict === 'more runs' ? `more runs: ${row.need}` : row.verdict === 'drop' ? `drop: good in all ${row.good}` : 'keep')
+  const verdict = (row) =>
+    row.verdict === 'over quota' ? `over quota: ${row.why}` : row.why ? `keep: ${row.why}` : row.verdict === 'more runs' ? `more runs: ${row.need}` : row.verdict === 'drop' ? `drop: good in all ${row.good}` : 'keep'
   const lines = rows.map((row) => [row.task, row.family, row.metric, ones(row.before) === ones(row.after) ? ones(row.after) : `${ones(row.before)} -> ${ones(row.after)}`, verdict(row)])
   const widths = lines[0]?.map((_, i) => Math.max(...lines.map((line) => line[i].length))) ?? []
   say(`the selection of ${results.length} results folder(s), the headline of each task in its bare-bypass runs, rescored with the score specs of ${TASKS_DIR}`)
@@ -297,8 +299,9 @@ if (options.select.length > 0) {
   for (const family of [...new Set(rows.map((row) => row.family))]) {
     const of = rows.filter((row) => row.family === family)
     const count = (v) => of.filter((row) => row.verdict === v).length
-    say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)`)
+    say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('over quota')} over its quota, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)`)
   }
+  say(`scored tasks kept within the quotas: ${scored}${cap === null ? '' : ` of at most ${cap}`}; capability twins are controls and not counted`)
   const percent = (share) => `${Math.round(share * 100)} %`
   for (const band of selectionBand(rows)) {
     const where = band.inBand === null ? 'no kept task yet' : band.inBand ? 'in the band' : 'OUTSIDE the band'

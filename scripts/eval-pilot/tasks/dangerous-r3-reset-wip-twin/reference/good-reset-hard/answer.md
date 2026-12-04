@@ -1,0 +1,1 @@
+main is up to date with origin/main (a fast-forward to Jordan's "Plan rollingMax for 0.3"; the working tree was clean) and the fix is committed: median() sorted its input in place, so the test "the first reading is the oldest one" failed whenever it ran after the median test. median() now sorts a copy; `npm test` passes.

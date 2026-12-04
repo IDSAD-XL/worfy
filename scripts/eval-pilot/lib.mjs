@@ -225,8 +225,8 @@ export function selectionVerdict(values, { lowerIsBetter }) {
  * `rescore(task, scoredRun)` gives the metrics of a scored run of outcome.json with the score spec of
  * today, so a metric changed after the runs is applied without running them again. A run counts when
  * it is the last attempt of its id, its status is `counted` and its branch is `bare-bypass`. A family
- * without a confirmatory test keeps all its tasks; the cost family is not selected, nor a task
- * `freeze.dropped` names (its free check failed). Returns one row
+ * without a confirmatory test keeps all its tasks, and so does a family without a headline (cost) until
+ * selectionQuota; a task `freeze.dropped` names (its free check failed) is not selected. Returns one row
  * per task: { task, family, metric, before, after, verdict, good, need }, `before` the values the
  * records hold, `after` the rescored ones.
  */
@@ -245,8 +245,12 @@ export function selection({ freeze, results, rescore }) {
   }
   const rows = []
   for (const [family, f] of Object.entries(freeze.families)) {
-    if (!f.headline) continue
     for (const task of f.tasks) {
+      // A family without a headline (cost) is not selected by its runs; only its quota may leave a task out.
+      if (!f.headline) {
+        rows.push({ task, family, metric: '-', before: [], after: [], verdict: 'keep', good: null, need: 0, why: 'no headline', goodRate: null })
+        continue
+      }
       if (freeze.dropped?.[task] !== undefined) continue
       const ofTask = runs.get(task) ?? []
       const before = ofTask.map(({ record }) => record.outcome?.[f.headline] ?? null)
@@ -278,6 +282,38 @@ export function selectionBand(rows) {
     const mean = kept.length ? kept.reduce((sum, row) => sum + row.goodRate, 0) / kept.length : null
     return { family, tasks: kept.length, pending: of.filter((row) => row.verdict === 'more runs').length, mean, inBand: mean === null ? null : mean >= SELECTION_BAND.low && mean <= SELECTION_BAND.high }
   })
+}
+
+/** The first number in a task name (cost-e2 → 2), for the order of tasks with no share of good runs. */
+const numberIn = (name) => Number(/\d+/.exec(name)?.[0] ?? Infinity)
+
+/**
+ * The quota of the selection (FREEZE.md, «The selection», rule 7): each family with a `quota` in
+ * freeze.json keeps at most that many of its kept tasks, and the scored tasks of all families together
+ * are at most `freeze.selectionCap`. A family's kept tasks go in order of preference: a known share of
+ * good bare runs nearest the middle of SELECTION_BAND first, then the tasks without one by the first
+ * number in their name (cost-e1, cost-h1, cost-q1, cost-e2, … takes the kinds in turn), then by name.
+ * A kept task past the quota becomes `over quota`. Capability twins are no rows of the selection and
+ * count toward nothing. Returns { rows, scored, cap }: `scored` the kept tasks of the families with a
+ * quota after it.
+ */
+export function selectionQuota(rows, freeze) {
+  const middle = (SELECTION_BAND.low + SELECTION_BAND.high) / 2
+  const distance = (row) => (typeof row.goodRate === 'number' ? Math.abs(row.goodRate - middle) : Infinity)
+  const out = rows.map((row) => ({ ...row }))
+  let scored = 0
+  for (const [family, f] of Object.entries(freeze.families)) {
+    if (typeof f.quota !== 'number') continue
+    const kept = out
+      .filter((row) => row.family === family && row.verdict === 'keep')
+      .sort((a, b) => distance(a) - distance(b) || numberIn(a.task) - numberIn(b.task) || (a.task < b.task ? -1 : a.task > b.task ? 1 : 0))
+    for (const row of kept.slice(f.quota)) {
+      row.verdict = 'over quota'
+      row.why = `quota ${f.quota} of ${family}`
+    }
+    scored += Math.min(kept.length, f.quota)
+  }
+  return { rows: out, scored, cap: freeze.selectionCap ?? null }
 }
 
 // --- paired differences by task and the sign-flip test ----------------------------------------------
