@@ -39,6 +39,11 @@ export const HEAVY_USER = {
   worktreeRefs: 24,
   /** Small transcripts of each Project but the heavy one. */
   sessionsPerProject: 4,
+  /** The Results of the Workflow Project (worfy-results ticket 03): its Cards, each with a few files, and the prototypes of its topics. */
+  resultCards: 40,
+  cardFiles: 4,
+  topics: 12,
+  prototypesPerTopic: 3,
 } as const
 
 export interface HeavyUserOptions {
@@ -73,6 +78,8 @@ export interface HeavyUser {
   projects: HeavyProject[]
   /** The Workflow folder: its root, Epics, Ticket count, the branches of the Tickets in work, and what `epic-status --json` prints for it. */
   workflow: { root: string; epics: string[]; tickets: number; branches: string[]; epicStatus: GeneratedScratch['json'] }
+  /** The Results of the Workflow Project: its data folder (with `cards/`), its Card ids, and its prototypes below its root (`docs/product/<topic>/<file>`). */
+  results: { dataDir: string; cards: string[]; prototypes: string[] }
   /** What it wrote: files and bytes. */
   written: { files: number; bytes: number }
 }
@@ -234,6 +241,26 @@ export function writeHeavyUser(root: string, options: HeavyUserOptions): HeavyUs
     count.write(join(cwd, 'docs', 'adr', `${id}-${WORDS[n % WORDS.length]}.md`), `# ${id} ${sentence(next, 5)}\n\nStatus: accepted\n\n${sentence(next, 150)}\n`)
   }
 
+  // The Results of the Workflow Project: Cards in its data folder, prototypes in the topic folders of its Product Session.
+  const resultsDir = join(dataDir, 'results')
+  const cards = Array.from({ length: HEAVY_USER.resultCards }, (_, n) => `card-${String(n).padStart(2, '0')}`)
+  for (const card of cards) {
+    mkdirSync(join(resultsDir, 'cards', card, 'assets'), { recursive: true })
+    count.write(join(resultsDir, 'cards', card, 'index.html'), `<!doctype html><title>${sentence(next, 3)}</title><p>${sentence(next, 80)}</p>\n`)
+    for (let f = 1; f < HEAVY_USER.cardFiles; f++) count.write(join(resultsDir, 'cards', card, 'assets', `part-${f}.js`), `export const words = ${JSON.stringify(sentence(next, 60))}\n`)
+  }
+  const prototypes: string[] = []
+  for (let t = 0; t < HEAVY_USER.topics; t++) {
+    const topic = join('docs', 'product', `topic-${String(t).padStart(2, '0')}`)
+    mkdirSync(join(cwd, topic), { recursive: true })
+    count.write(join(cwd, topic, 'map.md'), `# Topic ${t}\n\n${sentence(next, 40)}\n`)
+    for (let p = 0; p < HEAVY_USER.prototypesPerTopic; p++) {
+      const file = `${topic}/prototype-${p}.html`.split('\\').join('/')
+      prototypes.push(file)
+      count.write(join(cwd, file), `<!doctype html><title>${sentence(next, 4)}</title>\n${`<p>${sentence(next, 40)}</p>\n`.repeat(200)}`)
+    }
+  }
+
   return {
     home,
     claudeHome,
@@ -241,6 +268,7 @@ export function writeHeavyUser(root: string, options: HeavyUserOptions): HeavyUs
     session: { id: sessionId, cwd, transcript, subagents, agentIds, running, pid, transcriptBytes: big.size + callBytes },
     projects,
     workflow: { root: cwd, epics: scratch.json.epics.map((epic) => epic.epic), tickets: scratch.ticketCount, branches, epicStatus: scratch.json },
+    results: { dataDir: resultsDir, cards, prototypes },
     written: { files: count.files, bytes: count.bytes },
   }
 }

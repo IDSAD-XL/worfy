@@ -1,0 +1,372 @@
+// The list of Results in main (worfy-results ticket 03; ADR-0120): src/main/ipc/results.ts registered through registerIpc
+// (the wrapper the app uses) over a mocked `electron`, with the hub (src/main/results/hub.ts) over the sources the app
+// uses (src/main/results/sources.ts): a real Card store over a temporary data folder, a real git repository whose
+// `origin/main` the times come from, real topic folders, the real store of stories made by the button and the real
+// event of a main branch that moved. Only the workflow model is a stand-in (its reader runs the Harness's
+// `epic-status`): the model of the main branch commit, as the app's workflow hub keeps it.
+//
+// A window gets the list; each event of a source — a Card's file, a topic folder, a move of the main branch, a story
+// kept — changes the list the window has; a list equal to the one before is not sent; a Project is read at most once
+// per gap; a Linked machine's window sees the list with placeholders for the pictures; nothing is written into the
+// Project's repository.
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, relative } from 'node:path'
+import type { IpcMainInvokeEvent } from 'electron'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
+import type { ResultsState } from '../../src/shared/ipc/results'
+import type { LayoutNode } from '../../src/shared/layout/types'
+import type { PrStoryAnswer, Story } from '../../src/shared/stories/schema'
+import type { WorkflowModel } from '../../src/shared/workflow/types'
+import { APP_URL, INDEX_HTML } from '../app-url'
+import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
+
+vi.mock('electron', () => ({
+  app: { on: () => undefined, getPath: () => tmpdir() },
+  BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null },
+}))
+vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve(process.env) }))
+
+type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
+
+interface FakeWindow {
+  id: number | string
+  sent: ResultsState[]
+  send: (channel: string, payload: unknown) => void
+  once: (event: string, listener: () => void) => void
+  isDestroyed: () => boolean
+  destroy: () => void
+}
+
+function makeWindow(id: number | string): FakeWindow {
+  const sent: ResultsState[] = []
+  const destroyed: (() => void)[] = []
+  let gone = false
+  return {
+    id,
+    sent,
+    send: (channel, payload) => {
+      if (channel === `${IPC_CHANNEL_PREFIX}results.changed`) sent.push(payload as ResultsState)
+    },
+    once: (event, listener) => {
+      if (event === 'destroyed') destroyed.push(listener)
+    },
+    isDestroyed: () => gone,
+    destroy: () => {
+      gone = true
+      for (const listener of destroyed) listener()
+    },
+  }
+}
+
+const PROJECT = 'demo-0000000a'
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex')
+const HEAD = 'a'.repeat(40)
+const ANSWERS = join(import.meta.dirname, '..', 'fixtures', 'code-story-answers')
+
+let scratch: string
+let root: string
+let dataDir: string
+let handlers: Map<string, Listener>
+let hub: import('../../src/main/results/hub').ResultsHub
+let cards: import('../../src/main/cards/store').CardStore
+let model: WorkflowModel
+/** The workflow hub's subscribers of the list, by root. */
+let following: Map<string, Set<string | number>>
+let mainRefMoved: (root: string) => void
+let saveStory: typeof import('../../src/main/stories/store').saveStory
+
+/** git in the fixture repository, with the commit time `at`. */
+function git(args: string[], at = '2026-11-01T00:00:00Z'): string {
+  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at },
+  })
+}
+
+function write(path: string, text: string | Buffer): void {
+  mkdirSync(join(path, '..'), { recursive: true })
+  writeFileSync(path, text)
+}
+
+/** Commits everything at `at` and moves `origin/main` there; answers the commit. */
+function commitToMain(message: string, at: string): string {
+  git(['add', '-A'], at)
+  git(['commit', '-q', '-m', message], at)
+  const sha = git(['rev-parse', 'HEAD']).trim()
+  git(['update-ref', 'refs/remotes/origin/main', sha])
+  return sha
+}
+
+const ticket = (evidence: string[]) =>
+  ({
+    epic: 'e',
+    num: 3,
+    title: 'The list',
+    pr: 41,
+    evidence: [{ index: 1, text: 'Shown', checked: false, manual: true, needs: null, errors: [], line: 8, state: 'verified', reason: null, evidence: evidence.map((file) => ({ kind: 'screenshot', verdict: 'pass', ref: `\`../evidence/${file}\``, platform: 'mac', copy: 'dev', sha: 'abcdef1', scrub: null, line: 9 })) }],
+  }) as unknown as WorkflowModel['tickets'][number]
+
+function modelOf(sha: string, stories: { kind: 'pr' | 'epic'; path: string; ticket: string | null }[] = []): WorkflowModel {
+  return {
+    root,
+    epics: [{ epic: 'e', title: 'Epic E', stories: stories.map((story) => ({ ...story, version: 'v' })) }] as unknown as WorkflowModel['epics'],
+    tickets: [ticket(['03-panel-light.png', '03-panel-dark.png'])],
+    error: null,
+    branchErrors: [],
+    source: { ref: 'refs/remotes/origin/main', sha, updatedAt: null, notice: null },
+  }
+}
+
+const prStory = (title: string): Story => ({
+  kind: 'pr',
+  header: { title, epic: 'e', ticket: '03', pr: 41, language: 'en', commit: HEAD },
+  ...(JSON.parse(readFileSync(join(ANSWERS, 'pr-en.json'), 'utf8')) as PrStoryAnswer),
+})
+
+async function call(channel: string, from: FakeWindow, input?: unknown): Promise<IpcResult<unknown>> {
+  const listener = handlers.get(IPC_CHANNEL_PREFIX + channel)
+  if (!listener) throw new Error(`no handler for ${channel}`)
+  const event = { senderFrame: { url: APP_URL }, sender: from } as unknown as IpcMainInvokeEvent
+  return (await listener(event, input)) as IpcResult<unknown>
+}
+
+async function list(from: FakeWindow): Promise<ResultsState> {
+  const result = await call('results.get', from, { projectId: PROJECT })
+  if (!result.ok) throw new Error(result.error)
+  return result.value as ResultsState
+}
+
+const byId = (state: ResultsState | undefined, id: string) => state?.results.find((result) => result.id === id)
+const lastOf = (window: FakeWindow): ResultsState | undefined => window.sent.at(-1)
+const settle = (time: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, time))
+
+/** Every file under `dir` with its size and modification time. */
+function snapshot(dir: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  const walk = (current: string) => {
+    for (const name of readdirSync(current)) {
+      const path = join(current, name)
+      const stat = statSync(path)
+      out[relative(dir, path)] = `${stat.size}:${stat.mtimeMs}`
+      if (stat.isDirectory()) walk(path)
+    }
+  }
+  walk(dir)
+  return out
+}
+
+let firstSha: string
+
+beforeEach(async () => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-results-')))
+  root = join(scratch, 'repo')
+  dataDir = join(scratch, 'data', PROJECT)
+  mkdirSync(root, { recursive: true })
+  git(['init', '-q', '-b', 'main'])
+  write(join(root, '.scratch', 'e', 'evidence', '03-panel-light.png'), PNG)
+  write(join(root, '.scratch', 'e', 'evidence', '03-panel-dark.png'), PNG)
+  write(join(root, 'docs', 'product', 'parity', 'prototype-panel.html'), '<!doctype html><title>The panel</title>\n')
+  write(join(root, 'docs', 'product', 'parity', 'map.md'), '# Parity\n')
+  firstSha = commitToMain('first', '2026-11-01T00:00:00Z')
+  write(join(dataDir, 'cards', 'c1', 'index.html'), '<!doctype html><title>Plan</title>\n')
+
+  model = modelOf(firstSha)
+  following = new Map()
+  process.env.WORFY_DATA_DIR = join(scratch, 'data')
+  vi.resetModules()
+  const { CardStore } = await import('../../src/main/cards/store')
+  const { ResultsHub } = await import('../../src/main/results/hub')
+  const { ResultSources } = await import('../../src/main/results/sources')
+  const { fullLayout } = await import('../../src/main/workflow/folder')
+  ;({ mainRefMoved } = await import('../../src/main/workflow/main-ref'))
+  ;({ saveStory } = await import('../../src/main/stories/store'))
+  cards = new CardStore({ dataDirOf: () => dataDir, projectIds: () => [PROJECT], delayMs: 20 })
+  const node = { id: 'c1', kind: 'card', x: 0, y: 0, data: { lastEditor: 'session-1', links: [{ epic: 'e', num: 3 }] } } as unknown as LayoutNode
+  hub = new ResultsHub(
+    new ResultSources({
+      project: (id) => {
+        if (id !== PROJECT) throw new Error(`no Project ${id}`)
+        return { id, root, dataDir }
+      },
+      layout: () => Promise.resolve({ ...fullLayout(root), finish: 'pr-green-ci' }),
+      cards,
+      nodes: () => [node],
+      workflow: {
+        open: (at, subscriber) => {
+          following.set(at, (following.get(at) ?? new Set()).add(subscriber.id))
+          return Promise.resolve(model)
+        },
+        close: (at, id) => Promise.resolve(following.get(at)?.delete(id) ?? false),
+        model: () => Promise.resolve(model),
+      },
+      topicsPollMs: 50,
+    }),
+    { gapMs: 150, now: () => Date.now() },
+  )
+  const { registerIpc, appUrlMatcher } = await import('../../src/main/ipc/index')
+  const module = await import('../../src/main/ipc/results')
+  handlers = new Map()
+  await registerIpc(
+    { handle: (channel, listener) => handlers.set(channel, listener as Listener) },
+    { modules: { './results.ts': () => Promise.resolve(module.resultsHandlers(() => hub)) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) },
+  )
+})
+
+afterEach(async () => {
+  hub.close()
+  await cards.close()
+  delete process.env.WORFY_DATA_DIR
+  removeTestTree(scratch)
+})
+
+describe('results.get', () => {
+  it('answers every Result of the Project, newest first, each with its time and where it comes from', async () => {
+    const state = await list(makeWindow(1))
+    expect(state.projectId).toBe(PROJECT)
+    expect(state.results.map((result) => result.id)).toEqual(['card:c1', 'prototype:parity/prototype-panel.html', 'screenshot:e/evidence/03-panel-light.png'])
+    // The Card: the last change of its files, the Session that edited it last and the Ticket it is linked to.
+    expect(byId(state, 'card:c1')).toMatchObject({ kind: 'card', title: 'Plan', origin: { session: 'session-1', epic: 'e', ticket: 3 }, open: { kind: 'card', cardId: 'c1' } })
+    expect(Date.parse(byId(state, 'card:c1')!.at)).toBeCloseTo(statSync(join(dataDir, 'cards', 'c1', 'index.html')).mtimeMs, -1)
+    // The prototype is the version main has: the commit that brought it, not its time on disk.
+    expect(byId(state, 'prototype:parity/prototype-panel.html')).toMatchObject({ title: 'The panel', at: '2026-11-01T00:00:00.000Z', origin: { topic: 'parity' }, open: { kind: 'file', path: 'docs/product/parity/prototype-panel.html' } })
+    // Both themes of the panel are one screenshot, from the commit that added the files; its Ticket and PR.
+    expect(byId(state, 'screenshot:e/evidence/03-panel-light.png')).toMatchObject({
+      title: 'The list',
+      at: '2026-11-01T00:00:00.000Z',
+      origin: { epic: 'e', ticket: 3, pr: 41 },
+      image: { status: 'evidence', path: 'e/evidence/03-panel-light.png', darkPath: 'e/evidence/03-panel-dark.png', commit: firstSha },
+    })
+  })
+
+  it('refuses a Project that is not in the list, and a call that comes from no window', async () => {
+    expect((await call('results.get', makeWindow(1), { projectId: 'other-0000000b' })).ok).toBe(false)
+    const listener = handlers.get(`${IPC_CHANNEL_PREFIX}results.get`)
+    const result = (await listener?.({ senderFrame: { url: APP_URL } } as unknown as IpcMainInvokeEvent, { projectId: PROJECT })) as IpcResult<unknown>
+    expect(result.ok).toBe(false)
+    expect(hub.followed).toEqual([])
+  })
+
+  it('a window of a Linked machine sees the list, with a placeholder for every picture, in the answer and every event after it', async () => {
+    const linked = makeWindow('link:machine-b/1')
+    const own = makeWindow(1)
+    const remote = await list(linked)
+    const local = await list(own)
+    expect(remote.results.map((result) => result.id)).toEqual(local.results.map((result) => result.id))
+    expect(remote.results.map((result) => result.image)).toEqual(remote.results.map(() => ({ status: 'none', reason: 'other-machine' })))
+    expect(JSON.stringify(remote)).not.toContain('evidence/03-panel-dark.png')
+    expect(byId(local, 'screenshot:e/evidence/03-panel-light.png')?.image.status).toBe('evidence')
+
+    write(join(root, 'docs', 'product', 'parity', 'second.html'), '<title>Second</title>')
+    await vi.waitFor(() => expect(byId(lastOf(linked), 'prototype:parity/second.html')).toBeDefined(), { timeout: ms(3000), interval: 20 })
+    for (const state of linked.sent) for (const result of state.results) expect(result.image).toEqual({ status: 'none', reason: 'other-machine' })
+  })
+})
+
+describe('results.changed: the events of the sources', () => {
+  it('a Card’s file changed: the Card comes with its new time', async () => {
+    const window = makeWindow(1)
+    const before = byId(await list(window), 'card:c1')!.at
+    await settle(30)
+    write(join(dataDir, 'cards', 'c1', 'app.js'), 'console.log(1)\n')
+    await vi.waitFor(() => expect(byId(lastOf(window), 'card:c1')?.at ?? before).not.toBe(before), { timeout: ms(3000), interval: 20 })
+    expect(Date.parse(byId(lastOf(window), 'card:c1')!.at)).toBeCloseTo(statSync(join(dataDir, 'cards', 'c1', 'app.js')).mtimeMs, -1)
+  })
+
+  it('a topic folder changed: a prototype not in main comes with its time on disk; an edit of one in main takes the disk time too', async () => {
+    const window = makeWindow(1)
+    await list(window)
+    write(join(root, 'docs', 'product', 'parity', 'draft.html'), '<title>Draft</title>')
+    await vi.waitFor(() => expect(byId(lastOf(window), 'prototype:parity/draft.html')).toBeDefined(), { timeout: ms(3000), interval: 20 })
+    expect(Date.parse(byId(lastOf(window), 'prototype:parity/draft.html')!.at)).toBeCloseTo(statSync(join(root, 'docs', 'product', 'parity', 'draft.html')).mtimeMs, -1)
+
+    write(join(root, 'docs', 'product', 'parity', 'prototype-panel.html'), '<!doctype html><title>The panel, edited</title>\n')
+    await vi.waitFor(() => expect(byId(lastOf(window), 'prototype:parity/prototype-panel.html')?.title).toBe('The panel, edited'), { timeout: ms(3000), interval: 20 })
+    expect(byId(lastOf(window), 'prototype:parity/prototype-panel.html')!.at).not.toBe('2026-11-01T00:00:00.000Z')
+  })
+
+  it('the main branch moved: a story file it added comes with the time of that commit, and so does the edited prototype it merged', async () => {
+    const window = makeWindow(1)
+    await list(window)
+    write(join(root, '.scratch', 'e', 'stories', '03-the-list.md'), '# The list\n')
+    write(join(root, 'docs', 'product', 'parity', 'prototype-panel.html'), '<!doctype html><title>The panel v2</title>\n')
+    const sha = commitToMain('stories', '2026-11-05T00:00:00Z')
+    model = modelOf(sha, [{ kind: 'pr', path: 'e/stories/03-the-list.md', ticket: '03' }])
+    mainRefMoved(root)
+    await vi.waitFor(() => expect(byId(lastOf(window), 'story:e/stories/03-the-list.md')).toBeDefined(), { timeout: ms(3000), interval: 20 })
+    const state = lastOf(window)!
+    expect(byId(state, 'story:e/stories/03-the-list.md')).toMatchObject({ kind: 'story', title: 'The list', at: '2026-11-05T00:00:00.000Z', origin: { epic: 'e', ticket: 3, pr: 41 }, image: { status: 'none', reason: 'story' } })
+    expect(byId(state, 'prototype:parity/prototype-panel.html')).toMatchObject({ title: 'The panel v2', at: '2026-11-05T00:00:00.000Z' })
+    expect(byId(state, 'screenshot:e/evidence/03-panel-light.png')?.image).toMatchObject({ commit: sha })
+  })
+
+  it('a story made by the button was kept: it comes with the time it was kept', async () => {
+    const window = makeWindow(1)
+    await list(window)
+    // Kept a minute after now: newer than the Card written at the start of the test.
+    const kept = new Date(Math.ceil(Date.now() / 1000) * 1000 + 60_000)
+    saveStory(dataDir, 'owner/name#41', { story: prStory('The list, told'), colleague: false }, kept)
+    await vi.waitFor(() => expect(byId(lastOf(window), 'saved-story:owner/name#41')).toBeDefined(), { timeout: ms(3000), interval: 20 })
+    expect(byId(lastOf(window), 'saved-story:owner/name#41')).toMatchObject({ title: 'The list, told', at: kept.toISOString(), origin: { epic: 'e', ticket: 3, pr: 41 } })
+    // Newest first: the story kept last is on top.
+    expect(lastOf(window)!.results[0]!.id).toBe('saved-story:owner/name#41')
+  })
+
+  it('sends an unchanged list no second time, and reads a Project at most once per gap however many events come', async () => {
+    const first = makeWindow(1)
+    const second = makeWindow(2)
+    await list(first)
+    await list(second)
+    await settle(200)
+    const reads = hub.reads
+    for (let n = 0; n < 20; n++) mainRefMoved(root)
+    await settle(120)
+    // Twenty events in a burst: one read after the gap, none for each event.
+    expect(hub.reads - reads).toBeLessThanOrEqual(1)
+    await vi.waitFor(() => expect(hub.reads).toBeGreaterThan(reads), { timeout: ms(3000), interval: 20 })
+    await settle(400)
+    expect(hub.reads - reads).toBeLessThanOrEqual(2)
+    // Nothing changed: nothing was sent.
+    expect(first.sent).toEqual([])
+    expect(second.sent).toEqual([])
+
+    write(join(dataDir, 'cards', 'c1', 'app.js'), 'x')
+    await vi.waitFor(() => expect(first.sent).toHaveLength(1), { timeout: ms(3000), interval: 20 })
+    await vi.waitFor(() => expect(second.sent).toHaveLength(1), { timeout: ms(3000), interval: 20 })
+    mainRefMoved(root)
+    await settle(400)
+    expect(first.sent).toHaveLength(1)
+  })
+})
+
+describe('one hub for the app', () => {
+  it('follows a Project while a window is subscribed: results.close and a window gone stop following it', async () => {
+    const first = makeWindow(1)
+    const second = makeWindow(2)
+    await list(first)
+    await list(second)
+    expect(hub.followed).toEqual([PROJECT])
+    expect([...(following.get(root) ?? [])]).toEqual([`results:${PROJECT}`])
+    expect(await call('results.close', first, { projectId: PROJECT })).toEqual({ ok: true, value: { closed: true } })
+    expect(hub.followed).toEqual([PROJECT])
+    second.destroy()
+    expect(hub.followed).toEqual([])
+    await vi.waitFor(() => expect([...(following.get(root) ?? [])]).toEqual([]), { timeout: ms(2000), interval: 20 })
+    expect(await call('results.close', first, { projectId: PROJECT })).toEqual({ ok: true, value: { closed: false } })
+  })
+
+  it('writes nothing into the Project’s repository (ADR-0120, point 7)', async () => {
+    const before = snapshot(root)
+    const window = makeWindow(1)
+    await list(window)
+    mainRefMoved(root)
+    write(join(dataDir, 'cards', 'c1', 'app.js'), 'y')
+    await vi.waitFor(() => expect(window.sent.length).toBeGreaterThan(0), { timeout: ms(3000), interval: 20 })
+    await settle(300)
+    expect(snapshot(root)).toEqual(before)
+  })
+})

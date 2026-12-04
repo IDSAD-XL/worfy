@@ -1,7 +1,8 @@
 # 03: Список результатов в main — время и происхождение
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T20:10Z
+Branch: worfy-results/03
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 03; «Решено советником» («Время результата», «Откуда результат»,
 «Linked machine»); «Решения по реализации» («Модули» → общие чистые функции и список результатов в main, «Контракт
