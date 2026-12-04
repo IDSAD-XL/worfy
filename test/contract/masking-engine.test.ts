@@ -555,6 +555,95 @@ describe('Dumps as they come: code, odd headers, odd rows, diffs, nesting, line 
   })
 })
 
+describe('Dumps: when unsure the table ends, text and code pass unchanged (ticket 02, round 3)', () => {
+  const PEOPLE = { level: 'allPersonal' } as const
+  const mask = (text: string): string => maskText(text, PEOPLE, new PlaceholderTable()).text
+
+  it.each([
+    ['a title-case word of code in the first cell', 'Case ID,Customer Name,Status\n1042,Jane Roe,open', 'Case ID,Customer Name,Status\n1042,‹NAME_1›,open'],
+    ['From and To columns', 'Date,From,To,Amount\n2026-01-01,Jane Roe,Bob Lee,10', 'Date,From,To,Amount\n2026-01-01,‹NAME_1›,‹NAME_2›,10'],
+    ['a word of code in a later cell', 'name,In Stock\nJane Roe,yes', 'name,In Stock\n‹NAME_1›,yes'],
+    ['Export in the first cell', 'Export Date,Full Name\n2026-01-01,Jane Roe', 'Export Date,Full Name\n2026-01-01,‹NAME_1›'],
+    ['an empty last cell in every row', 'id,name,\n1,Jane Roe,', 'id,name,\n1,‹NAME_1›,'],
+    ['an indented block', '  id,name\n  1,Jane Roe', '  id,name\n  1,‹NAME_1›'],
+  ])('masks a CSV with %s', (_name, text, masked) => {
+    expect(mask(text)).toBe(masked)
+  })
+
+  it.each([
+    ['an argument list with names on each line', 'send(\n  name, email,\n  phone, address,\n)'],
+    ['an indented header over a line that is not indented', '  name,email\nJane Roe,x'],
+    ['a header with an empty last cell over a row without one', 'name,email,\nJane Roe,x,y'],
+    ['a lower-case keyword', 'select name, email\nJane Roe, x'],
+    ['a keyword in capitals', 'SELECT name, email\nJane Roe, x'],
+  ])('leaves %s as it is', (_name, text) => {
+    expect(mask(text)).toBe(text)
+  })
+
+  it('leaves dates in From and To columns as they are', () => {
+    const rates = 'From,To,Rate\n2026-01-01,2026-02-01,1.5\n2026-02-01,2026-03-01,1.7'
+    expect(mask(rates)).toBe(rates)
+  })
+
+  it('leaves JSON values under a typed key as they are unless they are a part of the name or the address', () => {
+    const login = '[{"event":"login","client":{"platform":"ios","app_version":"1.2.3","locale":"en-US"}}]'
+    expect(mask(login)).toBe(login)
+    const tier = '[{"customer":{"tier":"gold","country":"US"}}]'
+    expect(mask(tier)).toBe(tier)
+    const orders = '[{"customer":{"orders":[{"sku":"A-1"}]}}]'
+    expect(mask(orders)).toBe(orders)
+    expect(mask('[{"host":{"name":"web-1","os":"linux","arch":"arm64"}}]')).toBe('[{"host":{"name":"‹HOST_1›","os":"linux","arch":"arm64"}}]')
+    expect(mask('[{"name": {"first": {"x": "Jane"}}}]')).toBe('[{"name": {"first": {"x": "Jane"}}}]')
+    expect(mask('[{"name": [{"x": "Jane"}]}]')).toBe('[{"name": [{"x": "Jane"}]}]')
+    expect(mask('[{"name": [["Jane"]]}]')).toBe('[{"name": [["Jane"]]}]')
+    expect(mask('[{"address": {"state": {"code": "CA", "region": "West"}}}]')).toBe('[{"address": {"state": {"code": "CA", "region": "West"}}}]')
+  })
+
+  it('ends a table at a line of SQL or a sentence, and at a row that does not look like the rows around it', () => {
+    const sql = 'GROUP BY customer, email\nORDER BY customer, email;'
+    expect(mask(sql)).toBe(sql)
+    expect(mask(`customer,email\nJane Roe,x\n${sql}`)).toBe(`customer,email\n‹NAME_1›,‹EMAIL_1›\n${sql}`)
+    expect(mask('id,name,note\n1,Jane Roe,x\nWhy, in this table, are there duplicates?')).toBe(
+      'id,name,note\n1,‹NAME_1›,x\nWhy, in this table, are there duplicates?',
+    )
+    const prose = 'Name, email and phone are personal data here.\nHowever, ids and totals are fine.'
+    expect(mask(prose)).toBe(prose)
+    expect(mask('Name, email and phone are personal data here.\nJane Roe, the owner')).toBe('Name, email and phone are personal data here.\nJane Roe, the owner')
+    expect(mask('id,name,note\n1,Jane Roe,x\nso, see Bob Lee')).toBe('id,name,note\n1,‹NAME_1›,x\nso, see Bob Lee')
+    expect(mask('name,note,id\nJane,x,1\nthanks, Bob')).toBe('name,note,id\n‹NAME_1›,x,1\nthanks, Bob')
+    expect(mask('id,name\n1,Jane Roe\n2,Bob Lee, Jr.')).toBe('id,name\n1,‹NAME_1›\n2,‹NAME_2›, Jr.')
+    expect(mask('id,name\n1,Jane Roe\n2, run(name);')).toBe('id,name\n1,‹NAME_1›\n2, run(name);')
+    expect(mask('id;name\n1;Jane Roe;\n2;Bob Lee;')).toBe('id;name\n1;‹NAME_1›;\n2;‹NAME_2›;')
+  })
+
+  it('keeps rows that all have one more cell than the header when they look alike', () => {
+    expect(mask('id,name,city\n9,Jane Roe,Oslo, Norway\n10,Bob Lee,Bergen, Norway')).toBe(
+      'id,name,city\n9,‹NAME_1›,Oslo, Norway\n10,‹NAME_2›,Bergen, Norway',
+    )
+  })
+
+  it('leaves psql and Markdown columns that name a thing as they are', () => {
+    const psql = ' table_name | constraint_name | trigger_name   | sequence_name\n------------+-----------------+----------------+---------------\n users      | users_pkey      | users_audit    | users_id_seq'
+    expect(mask(psql)).toBe(psql)
+    const markdown = '| Option name | Tool name | Description |\n|---|---|---|\n| --verbose | ripgrep | Print more |'
+    expect(mask(markdown)).toBe(markdown)
+  })
+
+  it.each([
+    ['constraint_name', null],
+    ['trigger_name', null],
+    ['sequence_name', null],
+    ['Option name', null],
+    ['Tool name', null],
+    ['shipping_name', 'NAME'],
+    ['contact_full_name', 'NAME'],
+    ['From', 'NAME'],
+    ['recipient', 'NAME'],
+  ])('reads the column %s as %s', (name, type) => {
+    expect(columnType(name)).toBe(type)
+  })
+})
+
 describe('Masking time on long lines', () => {
   // A line of 200 000 characters takes milliseconds when every pattern is linear; a pattern that tries every start
   // position and runs to the line's end takes tens of seconds. The bound is generous on purpose.
@@ -601,6 +690,11 @@ describe('Masking time on long lines', () => {
     ['CSV headers with no rows', line('name,email\n\n')],
     ['CSV quotes', line('"a,')],
     ['unclosed CSV values', line('name,note\n1,"a\n')],
+    ['CSV rows of another width', `id,name\n${line('1,Ann,x\n')}`],
+    ['a long first CSV cell', `id,name\n${line('a')},x,y\n1,Ann`],
+    ['lower-case words with commas', line('ab cd,')],
+    ['indented CSV headers', line('  name,email,\n  a,b,\n')],
+    ['SQL lines after a CSV header', `name,email\n${line('ORDER BY name, email\n')}`],
     ['TSV cells', line('name\t')],
     ['psql rows', ` id | name\n----+------\n${line('  1 | Jane Roe\n')}`],
     ['bars', line('|')],
@@ -638,6 +732,7 @@ describe('Masking time on long lines', () => {
     ['escaped SQL quotes on many lines', MILLION("INSERT INTO t (name) VALUES (\\'\n")],
     ['unclosed JSON strings on many lines', MILLION('[{"name":"a\n')],
     ['unclosed CSV values on many lines', MILLION('name,note\n1,"a\n')],
+    ['CSV first rows of another width on many lines', MILLION('id,name\n1,Ann,x\n')],
     ['INSERT statements', MILLION('INSERT INTO t (a) VALUES (')],
     ['SQL strings', MILLION("INSERT INTO t (name) VALUES ('")],
   ])('masks a text of a million characters of %s in linear time', (_name, text) => {

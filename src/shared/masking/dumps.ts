@@ -40,7 +40,7 @@ const COLUMNS: ReadonlyArray<readonly [ValueType, RegExp]> = [
   [
     'NAME',
     new RegExp(
-      `^(?:name|first_name|last_name|full_name|middle_name|given_name|family_name|surname|patronymic|fio|customer(?:_name)?|client(?:_name)?|contact_name|holder|card_holder|cardholder|holder_name|${RU_NAME})$`,
+      `^(?:name|first_name|last_name|full_name|middle_name|given_name|family_name|surname|patronymic|fio|customer(?:_name)?|client(?:_name)?|contact_name|holder|card_holder|cardholder|holder_name|from|to|sender|recipient|payer|payee|beneficiary|${RU_NAME})$`,
     ),
   ],
   ['EMAIL', new RegExp(`^(?:e_?mail|email_address|mail|customer_email|client_email|contact_email|${RU_EMAIL})$`)],
@@ -62,15 +62,14 @@ const COLUMNS: ReadonlyArray<readonly [ValueType, RegExp]> = [
 export function columnType(name: string): ValueType | null {
   const snake = snakeName(name)
   for (const [type, pattern] of COLUMNS) if (pattern.test(snake)) return type
-  // "and the like" of the ticket: `display_name`, `billing_name`, `customer_full_name` name a person; `file_name` does not.
-  const person = /^(?:(.+)_)?(?:full_)?name$/.exec(snake)
-  if (person?.[1] !== undefined && !NOT_A_PERSON.test(person[1])) return 'NAME'
-  return null
+  // "and the like" of the ticket: `display_name`, `billing_name`, `customer_full_name` name a person; a `*_name` whose
+  // word before it is not one of a person (`constraint_name`, `option_name`, `file_name`) names a thing.
+  return PERSON_NAME.test(snake) ? 'NAME' : null
 }
 
-/** The words before `_name` of a column that names a thing, not a person: `file_name`, `table_name`, `host_name`. */
-const NOT_A_PERSON =
-  /(?:^|_)(?:file|table|host|column|db|database|schema|product|company|org|organization|project|app|application|service|package|module|class|function|method|field|key|bucket|queue|topic|branch|repo|repository|model|device|server|domain|city|country|region|zone|street|category|tag|event|job|task|step|test|env|environment|cluster|node|pod|container|image|brand|item|plan|role|group|team|department|dept|index|sheet|tab|view|layer|font|color|var|variable|param|parameter|attribute|attr|property|prop|type|kind|status|state|path|dir|folder|bundle|asset|resource|feature|flag|metric|label|channel|room|site|page|route|endpoint|machine|instance|network|interface|vendor|provider|merchant|shop|store|warehouse|currency|unit|stage|pipeline|workflow|campaign|segment|list|template|document|report|record|entity|object|enum|struct)$/
+/** A `*_name` or `*_full_name` column of a person: the word before it says whose name it is. */
+const PERSON_NAME =
+  /^(?:[a-z0-9_]{0,64}_)?(?:display|billing|shipping|recipient|owner|customer|client|contact|user|sender|buyer|employee|first|last|full|given|family|middle|nick|holder|cardholder|payer|payee|patient|member|guest|passenger|beneficiary|legal|maiden|preferred)_(?:full_)?name$/
 
 /** A column name in snake case: quotes and a table prefix dropped, camel case and dashes and spaces as `_`. */
 function snakeName(name: string): string {
@@ -83,14 +82,25 @@ function snakeName(name: string): string {
 }
 
 /**
- * A key of a JSON object nested under a typed key that keeps no type of its own: `id`, `created_at`, `amount`. Other
- * keys there take the parent's type (`"name": {"first": …, "last": …}`).
+ * The parts of a name, an address or a host in a JSON object under a key of that type: `"name": {"first": …}`,
+ * `"address": {"street": …, "city": …, "zip": …}`, `"host": {"name": …}`. Only they take the parent's type;
+ * `client.platform`, `customer.tier` or `host.os` keep none.
  */
-const OWN_KEY = /^(?:id|uuid|guid|.+_id|.+_at|date|.+_date|time|.+_time|amount|.+_amount|total|price|currency|status|type|kind|count|qty|quantity|version)$/
+const PARTS: Partial<Record<ValueType, RegExp>> = {
+  NAME: /^(?:first|last|middle|given|family|title|prefix|suffix|initials|patronymic|nick|nickname)$/,
+  ADDRESS: /^(?:street|street_?[0-9]|line_?[0-9]|house|house_number|building|apartment|apt|flat|suite|city|town|district|zip|zip_?code|postcode|postal_code|state|province|region)$/,
+  // `"host": {"name": "web-1"}`: the name of a host, not of a person.
+  HOST: /^name$/,
+}
 
-/** The type of a JSON key: its own, else the parent's, unless the key is one that keeps none (OWN_KEY). */
-function keyType(name: string, parent: ValueType | null): ValueType | null {
-  return columnType(name) ?? (parent && !OWN_KEY.test(snakeName(name)) ? parent : null)
+/**
+ * The type of a JSON key: its own, else the parent's when the key is a part of a name or an address (PARTS). `parent`
+ * is the own type of the key above the object, so the type goes down one level only.
+ */
+function keyType(name: string, parent: ValueType | null): { type: ValueType | null; own: boolean } {
+  if (parent && PARTS[parent]?.test(snakeName(name))) return { type: parent, own: false }
+  const own = columnType(name)
+  return { type: own, own: own !== null }
 }
 
 /** A value that is no data: NULL in its spellings, an empty cell, a dash. */
@@ -112,9 +122,15 @@ function sqlData(value: string, quoted: boolean): boolean {
   return quoted ? !SQL_CODE.test(value) : SQL_NUMBER.test(value)
 }
 
-/** Whether a value of a column of `type` is masked: not NULL, and a bare number in a name column is an id, not a name. */
+/** A letter, Latin or Cyrillic: a name has one. */
+const LETTER = new RegExp(`[A-Za-z${CYRILLIC}]`)
+
+/**
+ * Whether a value of a column of `type` is masked: not NULL, and a value of a name column has a letter (a number there
+ * is an id, a date in a `from` column is no name).
+ */
 function maskable(type: ValueType, value: string): boolean {
-  return !NULLISH.test(value) && !(type === 'NAME' && /^[0-9]+$/.test(value))
+  return !NULLISH.test(value) && (type !== 'NAME' || LETTER.test(value))
 }
 
 // ---- lines: CSV, TSV, psql and mysql tables ----
@@ -202,20 +218,41 @@ const HEADER_NAME = new RegExp(`^["'\`[]?[A-Za-z_${CYRILLIC}][\\w .${CYRILLIC}-]
  * `?column?`, an empty cell). It counts as a column without a type. Code has `=`, braces, quotes or `;` in it.
  */
 const HEADER_LABEL = /^[^=<>{}"'`;\\]{0,64}$/
-/** The first word of a line of code or a query, not of a header: `SELECT name, email`, `return a, b`. */
-const CODE_WORD = /^(?:select|from|where|insert|update|delete|values|return|const|let|var|def|import|export|print|yield|await|and|or|not|in|for|if|else|case|when|then|as)\b/i
+/**
+ * The first word of a line of code or a query, in lower case, then a space or `(`: `SELECT name, email`,
+ * `GROUP BY customer, email`, `return a, b`, `print(name, email)`. A header's title case (`Case ID`, `Export Date`,
+ * `Update Date`) is no keyword.
+ */
+const CODE_WORD =
+  /^(?:select|from|where|join|(?:inner|left|right|full|cross|outer)\s+join|group\s+by|order\s+by|having|limit|offset|union|values|insert|update|delete|set|returning|return|const|let|var|def|print|yield|await|lambda|import|export|for|while|if|elif|with|and|or|on)[\s(]/
+
+/** Whether a line starts with a keyword of code or SQL, in lower case or in capitals (`SELECT`, `ORDER BY`). */
+function startsWithCode(line: string): boolean {
+  const text = line.trimStart()
+  return CODE_WORD.test(text) || (/^[A-Z]+[\s(]/.test(text) && CODE_WORD.test(text.toLowerCase()))
+}
+
+/**
+ * Whether a line ends as a sentence or a statement, not as a row: `?`, a word in lower case and `.` (`are fine.`, not
+ * `Inc.` or `Jr.`), or `;` where `;` is not the delimiter.
+ */
+function endsAsText(line: string, delimiter: string): boolean {
+  const text = line.trimEnd()
+  return text.endsWith('?') || (delimiter !== ';' && text.endsWith(';')) || /\b[a-z]+\.$/.test(text)
+}
 
 /**
  * The column types of a header row: a cell that is a column name has the type its name says, another label none.
  * Null when the row is no header: a cell that is neither, no column with a type, or too few column names (two in a
  * CSV header, one above the rule of a psql or mysql table).
- * A CSV header (`csv`) also starts at the line's start, has no empty last cell and starts no cell with a word of code:
- * lines of code (`  name,` of an argument list) are indented, end in a comma or start with a keyword.
+ * A CSV header (with its `delimiter`) also starts with no keyword of code (`SELECT name, email`) and does not end as
+ * a sentence (`Name, email and phone are personal data here.`).
  */
-function headerTypes(line: string, cells: Cell[], csv: boolean): Array<ValueType | null> | null {
+function headerTypes(line: string, cells: Cell[], delimiter: string | null): Array<ValueType | null> | null {
   if (cells.length < 2) return null
+  const csv = delimiter !== null
   const names = cells.map((cell) => line.slice(cell.start, cell.end))
-  if (csv && (/^\s/.test(line) || names.at(-1) === '' || names.some((name) => CODE_WORD.test(name)))) return null
+  if (csv && (startsWithCode(line) || endsAsText(line, delimiter))) return null
   if (!names.every((name) => HEADER_NAME.test(name) || HEADER_LABEL.test(name))) return null
   // The rule under a psql or mysql header already says it is one; a CSV header has only itself to show.
   if (names.filter((name) => HEADER_NAME.test(name)).length < (csv ? 2 : 1)) return null
@@ -293,11 +330,84 @@ function delimiterOf(line: string): string | null {
   return line.includes('\t') ? '\t' : line.includes(',') ? ',' : line.includes(';') ? ';' : null
 }
 
+/** The spaces and tabs a line starts with. */
+function indentOf(line: string): string {
+  return /^[ \t]*/.exec(line)?.[0] ?? ''
+}
+
+/** A cell of code, not of data: a name in lower case (`name`, `user.email`) or nothing. */
+const IDENTIFIER = /^(?:[a-z_][\w.]*)?$/
+
+/**
+ * The shape of a row: its first cell with a digit as `9`, a capital as `A`, another letter as `a`, a run of one class
+ * as one character (`1042` and `7` as `9`, `Ann Lee` as `Aa Aa`, `see` as `a`).
+ */
+function shapeOf(line: string, cells: Cell[]): string {
+  const first = cells[0]
+  let shape = ''
+  for (let at = first?.start ?? 0; at < (first?.end ?? 0); at++) {
+    const char = line[at] as string
+    const upper = char.toUpperCase()
+    const lower = char.toLowerCase()
+    const kind = char >= '0' && char <= '9' ? '9' : upper === lower ? char : char === upper ? 'A' : 'a'
+    if (!shape.endsWith(kind)) shape += kind
+  }
+  return shape
+}
+
+/**
+ * The cells of a CSV or TSV row under a header indented by `indent`, or null when the line ends the table: an empty
+ * line, a line without the delimiter, with another indent, starting with a keyword (`ORDER BY customer, email;`) or
+ * ending as a sentence (`Why, in this table, are there duplicates?`).
+ */
+function rowCells(line: string, indent: string, delimiter: string): Cell[] | null {
+  if (line.trim() === '' || !line.includes(delimiter) || indentOf(line) !== indent) return null
+  if (startsWithCode(line) || endsAsText(line, delimiter)) return null
+  return cellsOf(line, delimiter, true)
+}
+
+/**
+ * The rows of a CSV or TSV table from header line `i` with `width` cells; returns the line after the last row. When
+ * unsure the table ends, so text after it passes unchanged:
+ * - a row with another number of cells (a value with an unquoted delimiter, a quoted value that runs on to the next
+ *   line) stays only when it looks like the row next to it, the row before it or for the first row the one after:
+ *   their first cells have one shape (`2` and `1`, not `see` and `1`);
+ * - a header shaped like code, indented or ending in the delimiter (`  name, email,` of an argument list), is a header
+ *   only when its first row has the same shape and is not made of names in lower case.
+ */
+function readRows(lines: Line[], i: number, width: number, types: Array<ValueType | null>, delimiter: string, out: DumpValue[]): number {
+  const header = lines[i]?.text ?? ''
+  const indent = indentOf(header)
+  const trailing = header.trimEnd().endsWith(delimiter)
+  // The shape of the row before; for the first row, of the one after it.
+  let before: string | null = null
+  let j = i + 1
+  for (; j < lines.length; j++) {
+    const line = lines[j] as Line
+    const cells = rowCells(line.text, indent, delimiter)
+    if (!cells) break
+    if (j === i + 1 && (indent !== '' || trailing)) {
+      if (trailing !== line.text.trimEnd().endsWith(delimiter)) break
+      if (cells.every((cell) => IDENTIFIER.test(line.text.slice(cell.start, cell.end)))) break
+    }
+    const shape = shapeOf(line.text, cells)
+    if (cells.length !== width && shape !== (j === i + 1 ? nextShape(lines[j + 1], indent, delimiter) : before)) break
+    rowValues(line, cells, types, out)
+    before = shape
+  }
+  return j
+}
+
+/** The shape of the row after the first one, or null when that line is no row. */
+function nextShape(line: Line | undefined, indent: string, delimiter: string): string | null {
+  const cells = line ? rowCells(line.text, indent, delimiter) : null
+  return line && cells ? shapeOf(line.text, cells) : null
+}
+
 /**
  * The tables of lines: the records of psql's `\x` and mysql's `\G`; a psql, mysql or Markdown table (a header with a
- * bar, then a rule); CSV or TSV (a header, then rows). A row with another number of cells than its header is masked
- * as far as its cells reach and does not end the table: an empty line or a line without the bar or the delimiter
- * does. Each line is read a bounded number of times.
+ * bar, then a rule), which ends at a line without the bar; CSV or TSV (a header, then rows), which ends as `readRows`
+ * says. Each line is read a bounded number of times.
  */
 function findLineTables(text: string, out: DumpValue[]): void {
   const lines = linesOf(text)
@@ -312,7 +422,7 @@ function findLineTables(text: string, out: DumpValue[]): void {
     const bar = header.includes(UNICODE_BAR) ? UNICODE_BAR : '|'
     if (header.includes(bar) && next !== undefined && isRule(next)) {
       const bordered = header.trim().startsWith(bar)
-      const types = headerTypes(header, pipeCells(header, bar, bordered), false)
+      const types = headerTypes(header, pipeCells(header, bar, bordered), null)
       if (types) {
         let j = i + 2
         for (; j < lines.length; j++) {
@@ -328,17 +438,8 @@ function findLineTables(text: string, out: DumpValue[]): void {
     const delimiter = delimiterOf(header)
     if (delimiter && next !== undefined) {
       const headerCells = cellsOf(header, delimiter, true)
-      const types = headerTypes(header, headerCells, true)
-      let j = i + 1
-      for (; types && j < lines.length; j++) {
-        const line = lines[j] as Line
-        if (line.text.trim() === '' || !line.text.includes(delimiter)) break
-        const cells = cellsOf(line.text, delimiter, true)
-        // The first row says the header is one: it has as many cells as the header, more (a value with an unquoted
-        // delimiter), or fewer because a quoted value runs on to the next line.
-        if (j === i + 1 && cells.length < headerCells.length && !cells.at(-1)?.open) break
-        rowValues(line, cells, types, out)
-      }
+      const types = headerTypes(header, headerCells, delimiter)
+      const j = types ? readRows(lines, i, headerCells.length, types, delimiter, out) : i + 1
       if (j > i + 1) {
         i = j
         continue
@@ -508,11 +609,14 @@ class JsonReader {
     return null
   }
 
-  /** Reads a value under the column type of its key; false when it does not parse. */
-  value(type: ValueType | null, depth: number): boolean {
+  /**
+   * Reads a value under the column type of its key; false when it does not parse. An object takes the type down to
+   * its parts only when the type is its key's own (`own`), so it goes one level deep.
+   */
+  value(type: ValueType | null, depth: number, own = false): boolean {
     this.skipSpace()
     const char = this.text[this.at]
-    if (char === '{') return this.object(type, depth + 1)
+    if (char === '{') return this.object(own ? type : null, depth + 1)
     if (char === '[') return this.array(type, depth + 1)
     if (char === '"') {
       const start = this.at + 1
@@ -547,7 +651,8 @@ class JsonReader {
       this.skipSpace()
       if (this.text[this.at] !== ':') return false
       this.at++
-      if (!this.value(keyType(this.text.slice(key.start, key.end), parent), depth)) return false
+      const { type, own } = keyType(this.text.slice(key.start, key.end), parent)
+      if (!this.value(type, depth, own)) return false
       const after = this.next('}')
       if (after !== 'more') return after === 'closed'
     }
@@ -562,7 +667,10 @@ class JsonReader {
       return true
     }
     for (;;) {
-      if (!this.value(type, depth)) return false
+      this.skipSpace()
+      // A plain array of strings or numbers keeps the type of its key; an object or an array inside it does not.
+      const nested = this.text[this.at] === '{' || this.text[this.at] === '['
+      if (!this.value(nested ? null : type, depth)) return false
       const after = this.next(']')
       if (after !== 'more') return after === 'closed'
     }
