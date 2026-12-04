@@ -36,6 +36,48 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-tic
 ## Готово, когда
 
 - [ ] Component test-ы: `↺N` на карточке с числом возвратов; `Rework ×N` на Pipeline board; до чтения пути — `↺`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/pipeline-board.test.tsx test/unit/ticket-stepper.test.tsx` exit 0 · mac - · 51799fb07fd13f3ffccf8fd526f8f2c66465a155
 - [ ] Test высоты: карточка с `↺12` не обрезает флаг и не меняет высоту у Ticket-а без возвратов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx` exit 0 · mac - · 51799fb07fd13f3ffccf8fd526f8f2c66465a155
 - [ ] axe без нарушений; число возвратов есть в подписи.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/pipeline-board.test.tsx` exit 0 · mac - · 51799fb07fd13f3ffccf8fd526f8f2c66465a155
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Счёт возвратов берётся из reader-а Ticket-а 03 через новый hook `useTicketReturns`
+(`src/renderer/pipeline/useTicketReturns.ts`):
+
+- Первый вид Project-а (Canvas — `useEpicNodes` и `TicketNode`, Pipeline board) открывает Project каналом
+  `ticketPath.open` (`useTicketReturns.ts:62`) и слушает `ticketPath.changed` только своего Project-а
+  (`useTicketReturns.ts:54`); последний ушедший закрывает его `ticketPath.close` (`useTicketReturns.ts:81`). Так main
+  опрашивает Ticket-ы в работе раз в 5 минут в бюджете `gh` reader-а. `ticketPath.get` по Ticket-у hook не вызывает:
+  такое чтение шло бы мимо бюджета опроса.
+- В копии окна — `returnCount` каждого прочитанного пути по ключу `<epic>/<num>`. `reading` ничего не меняет, `failed`
+  убирает счёт (`useTicketReturns.ts:30`, `useTicketReturns.ts:34`): карточка снова показывает то, что говорит Stage.
+- Stepper (`Stepper.tsx:189`): при возвратах флаг `↺N` на любой Stage, подпись для screen reader-а и tooltip —
+  «N returns to an earlier Stage» («1 return …» для одного); в общем tooltip Stepper-а — «N returns». Пока путь не
+  прочитан — `↺`, как раньше, только при `rework` Stage.
+- Pipeline board (`PipelineBoard.tsx:138`): `Rework ×N`, подпись «Rework, N returns to an earlier Stage».
+- Высота карточки (`ticket-card.ts:297`–`301`): ширина флага считается по тексту `↺N`; Ticket без возвратов
+  (`returns` 0 или нет) считается как раньше. Счёт доходит до высоты через `CardContext.returns`
+  (`epic-layout.ts:162`, `epic-layout.ts:289`) из `useEpicNodes` (`epics.ts:805`).
+- axe проверяется в component test-ах: `test/unit/jsdom-axe.tsx` берёт axe-core через `@axe-core/playwright` (своей
+  зависимости у проекта нет), все правила по умолчанию, кроме контраста цветов: jsdom ничего не рисует.
+- Feature page `docs/features/workflow.md`, таблица флагов: строка Returns. Русский перевод — Ticket 07.
+
+Файлы вне «Где в коде», без которых счёт не доходит до карточки и board: `src/renderer/pipeline/useTicketReturns.ts`
+(новый), `src/renderer/canvas/nodes/TicketNode.tsx`, `src/renderer/canvas/sources/epics.ts`,
+`src/renderer/canvas/epic-layout.ts`, `test/unit/jsdom-axe.tsx` (новый), `docs/features/workflow.md`.
+`src/shared/workflow/pipeline.ts` не менялся: счёт приходит из пути, а `rework` Stage остаётся флагом, по которому
+карточка показывает `↺` до чтения пути.
+
+Выбор, где Ticket молчит:
+
+- `↺N` и `Rework ×N` видны на любой Stage, не только на Implementing, как в прототипе (`↺1` у карточки на третьей Stage,
+  `Rework ×3` на Human review). Ticket с возвратами, который сейчас не в rework, тоже показывает счёт.
+- Ticket, ушедший в Done, сохраняет последний пришедший счёт, пока Project открыт в окне; reader его больше не
+  опрашивает.
+- Окно, открывшее Project позже другого окна (в пределах 5 минут после прошлого опроса), получает счёт со следующим
+  опросом: до него — `↺` по Stage. Цена другого пути — `ticketPath.get` на каждую карточку вне бюджета `gh`.
+- «Число словами» — подпись с числом и словом: «3 returns to an earlier Stage»; число цифрами, без прописи.
