@@ -138,3 +138,60 @@ function storyCommands({ project, model }: CommandContext): PaletteCommand[] {
 3. Что не даёт Esc ходить по кругу между Code story и Run history, открытыми друг из друга?
    - Ответ: `leaveReturnable` забывает место после ухода, и второй Esc из того же вида ведёт на Canvas.
    - Строки: `src/renderer/session/navigation.ts:82-86`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of worfy-project-panel 10 (Esc returns to where a Code story or Run history was opened), head 2a98d6e9d, two lenses (correctness; tests).
+>
+> 1. e2e: `seenThenEsc` (test/e2e/code-story.spec.ts:239-247) takes the view to come back to; :307 and :591 expect `pull-requests` after Esc from a Code story opened in Pull requests; the title at :249 is updated. The other Esc checks there follow an open from the Canvas.
+> 2. The Ticket row of the Command palette is held: the mutant without `'outside'` (src/renderer/palette/commands.ts:770) fails «the Epic row and the Ticket row» (`expected 'session' to be 'canvas'`).
+> 3. The stop toast is wired in src/renderer/flight-recorder/open.ts:31 (`installRunStopToasts`); the test raises it through a fake `autopilot.changed` and presses «Open history»; the mutant with `openRunHistory` goes red. main.tsx:131 calls it with no argument; no import cycle.
+> 4. docs/features/workflow.md:198: Esc goes back to the view the history was opened from, the Canvas from the Command palette and toasts.
+> Round-1 lows taken: the RunsView.tsx comment; `forgetReturnPlaces` in `afterEach`.
+>
+> Low (not blocking): src/renderer/flight-recorder/stop-toast.ts:34 comment still names `openRunHistory … handed in by main.tsx`.
+>
+> Ran: 16 + 12 unit test files of the touched modules exit 0 (280/280 in the tests lens); pnpm typecheck exit 0; check-feature-docs exit 0; 2 + 2 mutants exit 1, trees restored. Not run: e2e (by rule) — CI decides on code-story.spec.ts.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 259407
+
+Code: `test/e2e/code-story.spec.ts:239-247` · key lines: 239
+
+```ts
+async function seenThenEsc(window: Page, kind: 'epic' | 'pr', back: 'canvas' | 'pull-requests' = 'canvas'): Promise<void> {
+  const view = window.getByTestId('story-view')
+  await expect(view).toBeVisible()
+  await expect(view.getByTestId('story-screen')).toHaveAttribute('data-kind', kind === 'epic' ? 'start' : 'step')
+  await expect(view.getByTestId('story-chapter')).toHaveCount(kind === 'epic' ? 9 : 0)
+  await window.keyboard.press('Escape')
+  await expect(view).toBeHidden()
+  await expect(window.locator(`.w-shell__view[data-view="${back}"]`)).toBeVisible()
+}
+```
+
+Code: `src/renderer/palette/commands.ts:770-770` · key lines: 770
+
+```ts
+      run: () => openStoryFile(projectId, path, 'outside'),
+```
+
+Code: `src/renderer/flight-recorder/open.ts:31-31` · key lines: 31
+
+```ts
+export function installRunStopToasts(now = Date.now()): () => void {
+```
+
+Code: `docs/features/workflow.md:198-198` · key lines: 198
+
+```md
+  goes back to the view it was opened from, and to the Canvas when the Command palette or a toast opened it. It opens from **Code story** on the Epic frame, beside its archived Sessions, and in the
+```
+
+Code: `src/renderer/flight-recorder/stop-toast.ts:34-34` · key lines: 34
+
+```ts
+/** Opens the Run history screen at a Run: openRunHistory of open.ts, handed in by main.tsx. */
+```

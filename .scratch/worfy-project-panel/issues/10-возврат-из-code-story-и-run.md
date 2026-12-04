@@ -1,7 +1,8 @@
 # 10: Возврат из Code story и Run туда, откуда их открыли
 
 Type: task
-Status: claimed 2026-12-04T18:07Z
+Status: done 2026-12-04T19:28Z
+PR: #2610
 Branch: worfy-project-panel/10
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решено советником» («Старт» — «Code story и Run, открытые из
@@ -35,13 +36,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решено советни�
 - [ ] Test: Code story, открытая из разговора Session, по Esc возвращает в эту Session; открытая с Canvas — на Canvas.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx` exit 0 · mac - · 86223cd06031284f85145101a5b990cffdacb1c8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx` exit 0 · mac - · 64d56c9d14c0cc0a9365e07f1b1d578079c14981
+  - evidence: review pass · PR #2610 · - - · 2a98d6e9d7f8a076efd379422a2b5bde4e798844
 - [ ] Test: Run, открытый из разговора, по Esc возвращает в разговор.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx` exit 0 · mac - · 86223cd06031284f85145101a5b990cffdacb1c8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx` exit 0 · mac - · 64d56c9d14c0cc0a9365e07f1b1d578079c14981
+  - evidence: review pass · PR #2610 · - - · 2a98d6e9d7f8a076efd379422a2b5bde4e798844
 - [ ] Test: открытые из Command palette и уведомления ведут себя как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx test/unit/palette-commands.test.tsx` exit 0 · mac - · 86223cd06031284f85145101a5b990cffdacb1c8
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx test/unit/palette-commands.test.tsx test/unit/flight-recorder-stop-toast.test.ts` exit 0 · mac - · 64d56c9d14c0cc0a9365e07f1b1d578079c14981
+  - evidence: review pass · PR #2610 · - - · 2a98d6e9d7f8a076efd379422a2b5bde4e798844
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47398708024/job/145282504102 · ci - · 2a98d6e9d7f8a076efd379422a2b5bde4e798844
 
 ## Итог
 

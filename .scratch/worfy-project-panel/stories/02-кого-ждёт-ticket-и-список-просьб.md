@@ -155,3 +155,27 @@ function rank(draft: Pick<Ask, 'kind'>): number {
 3. Run остановлен кнопкой Stop. Даст ли он просьбу Resume?
    - Ответ: нет, `user-stop` — исход `stopped`, а просьбу даёт только `failed`
    - Строки: `src/shared/asks/asks.ts:253`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of worfy-project-panel 02 (one rule of who a Ticket waits for, the Project's list of Asks, Stage → step), head 77eafa12f (rebased on main), lens correctness; the tests lens was VERIFIED in round 1.
+>
+> - Round-1 med fixed: «Итог» and the Code story (step 2) now say the Harness keeps the case of `Waits:` (harness/bin/ticket:196) and name what changes against main: `Team`/`Agent` give no notification and no `ticket-waits` item (a blocked Ticket gives a `workflow`/`blocked` item, sources.ts:178-190); `Agent` on a Ticket that is not blocked leaves the Project card count and the Pipeline dot; `Owner`/`Team` on an agent Stage raise the stuck threshold from 2 h to 24 h; Acceptance does not change. Every sentence checked against the code.
+> - Range-diff: both round-1 commits are unchanged by the rebase; the new commits touch only the ticket, the Code story and test/unit/asks.test.ts. ADR-0119 is now in the base.
+> - Three new tests (asks.ts:367 another Epic, :273 Status word, :326 empty last message) each go red on their mutant.
+> - Evidence lines point to a51002889, an ancestor of the head.
+>
+> Low (not blocking): pipeline.ts:459 — the list of changes leaves out that `Waits: Owner`/`Team` on Queued, Check, Deploy and Closing without `stuck_after` now get a 24 h stuck threshold where main had none.
+>
+> Ran: pnpm install --frozen-lockfile exit 0; asks, acceptance-queue, pipeline, notify, assistant-attention-sources/core, contract project-pulse/pipeline-rules-agree/workflow-stages, project-pulse-line, pipeline-board, notification-ticket-click, sidebar-all-projects exit 0; pnpm typecheck exit 0; 3 mutants exit 1, restored.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 138439
+
+Code: `harness/bin/ticket:196-196` · key lines: 196
+
+```
+    // One line of the header: no line breaks, no surrounding spaces.
+```

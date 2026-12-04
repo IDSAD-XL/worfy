@@ -1,7 +1,8 @@
 # 01: ADR-0119 — старт окна, панель Project-а, один расчёт просьб; термины глоссария
 
 Type: task
-Status: claimed 2026-12-04T17:53Z
+Status: done 2026-12-04T19:28Z
+PR: #2608
 Branch: worfy-project-panel/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реализации» («ADR-0119», «Глоссарий», «Где живёт
@@ -49,14 +50,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реал
 - [ ] ADR принят по форме проекта и называет все пять решений из «Что строить», 1, со ссылками на spec.
   - evidence: commit pass · worfy-project-panel/01: ADR-0119 window start and Project panel, ADR-0005 amendment, glossary terms · - - · 3e1bf4e9230d35c2e37e36ce600fef28e5858313
   - evidence: commit pass · worfy-project-panel/01: review r1 fixes in ADR-0119, the ADR-0005 amendment and CONTEXT.md · - - · 677b041a7249f92ca82eb6e4fd047212704ff183
+  - evidence: review pass · PR #2608 · - - · fc5572eef1481c1616876c727ff11aa71f471b4e
 - [ ] ADR-0005 несёт датированный Amendment о «Sent» и Dismiss.
   - evidence: commit pass · worfy-project-panel/01: ADR-0119 window start and Project panel, ADR-0005 amendment, glossary terms · - - · 3e1bf4e9230d35c2e37e36ce600fef28e5858313
   - evidence: commit pass · worfy-project-panel/01: review r1 fixes in ADR-0119, the ADR-0005 amendment and CONTEXT.md · - - · 677b041a7249f92ca82eb6e4fd047212704ff183
+  - evidence: review pass · PR #2608 · - - · fc5572eef1481c1616876c727ff11aa71f471b4e
 - [ ] В `CONTEXT.md` есть Project panel и Ask, и сказано, чем Needs you и In work панели отличаются от одноимённых слов
       Assistant-а и Acceptance.
   - evidence: commit pass · worfy-project-panel/01: ADR-0119 window start and Project panel, ADR-0005 amendment, glossary terms · - - · 3e1bf4e9230d35c2e37e36ce600fef28e5858313
   - evidence: commit pass · worfy-project-panel/01: review r1 fixes in ADR-0119, the ADR-0005 amendment and CONTEXT.md · - - · 677b041a7249f92ca82eb6e4fd047212704ff183
+  - evidence: review pass · PR #2608 · - - · fc5572eef1481c1616876c727ff11aa71f471b4e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47394240505/job/145260001850 · ci - · fc5572eef1481c1616876c727ff11aa71f471b4e
 
 ## Итог
 

@@ -1,7 +1,8 @@
 # 02: Правило «кого ждёт Ticket», список просьб и Stage → шаг — чистые функции
 
 Type: task
-Status: claimed 2026-12-04T18:10Z
+Status: done 2026-12-04T19:28Z
+PR: #2611
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 02; «Решено советником» («Просьбы» — таблица и порядок, «Какие остановки
 Run-а дают Resume», «Product Session ждёт», «Ответ на Ticket» — «Sent» и «Not recorded yet», «Одно правило «кого ждёт
@@ -57,21 +58,28 @@ Ticket»», «In work» — шаги); «Решения по реализаци�
 
 - [ ] Unit test на каждую строку таблицы просьб и на порядок между ними.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
+  - evidence: review pass · PR #2611 · - - · 77eafa12ffb080f3ff374fe0a1140cf33d0b8e59
 - [ ] Unit test-ы: все 24 причины остановки Run-а — просьбу дают только исходы `failed`; Stop, Force stop, Interrupt и
       Cancel — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
+  - evidence: review pass · PR #2611 · - - · 77eafa12ffb080f3ff374fe0a1140cf33d0b8e59
 - [ ] Unit test: Product Session с работающим Subagent-ом или фоновой задачей просьбы не даёт, без них — даёт; сообщение
       владельца после хода её убирает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
+  - evidence: review pass · PR #2611 · - - · 77eafa12ffb080f3ff374fe0a1140cf33d0b8e59
 - [ ] Unit test: «Sent» не в числе; перемена `Status:` или `Blocked reason:` его снимает; 24 часа без перемены — «Not
       recorded yet».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
+  - evidence: review pass · PR #2611 · - - · 77eafa12ffb080f3ff374fe0a1140cf33d0b8e59
 - [ ] Unit test: Stage → шаг для каждой Stage Pipeline.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
+  - evidence: review pass · PR #2611 · - - · 77eafa12ffb080f3ff374fe0a1140cf33d0b8e59
 - [ ] Правило «кого ждёт Ticket» — одна функция; test сверяет её с прежними местами (карточка Project-а, уведомления,
       Acceptance, ядро внимания, Pipeline), и их прежние test-ы зелёные без правок ожиданий.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts test/unit/acceptance-queue.test.ts test/unit/pipeline.test.ts test/unit/notify.test.ts test/unit/assistant-attention-sources.test.ts test/contract/project-pulse.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
+  - evidence: review pass · PR #2611 · - - · 77eafa12ffb080f3ff374fe0a1140cf33d0b8e59
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47399855045/job/145291647053 · ci - · 77eafa12ffb080f3ff374fe0a1140cf33d0b8e59
 
 ## Итог
 

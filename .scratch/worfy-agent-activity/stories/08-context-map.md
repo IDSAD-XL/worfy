@@ -192,3 +192,21 @@ export const PART_COLOURS: Readonly<Record<ContextPartId, string>> = {
    - Ответ: итог с размером окна и строку «No breakdown: this Session’s agent reports only the total.» — без полосы и
      списка, потому что у события нет частей.
    - Строки: `src/renderer/session/ContextMap.tsx:103`, `src/renderer/session/ContextMap.tsx:105`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of worfy-agent-activity 08 (the Context Map popover of the context meter ring), head 9b1fe46b1, both lenses on the delta 56abfa77b..9b1fe46b1.
+>
+> - Finding 1 fixed: a test with autocompact off and threshold 167000; the mutant without `autoCompactEnabled` in `thresholdOf` (context-map.ts:32) goes red.
+> - Finding 2 fixed: a test without a threshold and with `freeTokens: null` expects 103.1K; the mutant `freeTokens ?? 0` goes red. The 0 floor is covered («past the threshold» expects «0 left»; the mutant without `Math.max(…, 0)` goes red).
+> - Lows taken: zero-token parts hidden (ContextMap.tsx:96, mutant red); above the threshold the reserve is window − max(threshold, used), so 180K used in a 200K window gives 180000 + 0 + 20000 = 200000 (mutant red); a test for `aria-hidden` on the bar; the test header path.
+> - «Итог» and the Code story match the code; their line references point to the right lines.
+>
+> Low (not blocking): if every part has zero tokens, the filter leaves an empty list and the popover says «No breakdown…» although a breakdown came; ContextMeter.tsx:113 — a `context` with `usage: null` while the popover is open unmounts it and focus goes to body.
+>
+> Ran: context-map, context-meter, session-view, kit-popover exit 0; pnpm typecheck exit 0; 5 mutants exit 1, restored. Not run: e2e (by rule) — item 3 (axe in both themes) waits for CI.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 135645

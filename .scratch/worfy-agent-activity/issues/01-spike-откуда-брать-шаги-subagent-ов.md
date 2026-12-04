@@ -1,7 +1,8 @@
 # 01 — Spike: откуда брать шаги Subagent-ов — поток Session, `task_progress` или хвост файла transcript-а
 
 Type: spike
-Status: claimed 2026-12-04T17:06Z
+Status: done 2026-12-04T19:28Z
+PR: #2607
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решено советником» («Источник шагов», «Codex»); «Решения по
 реализации» («Строка Subagent-а на Canvas»); «Риски» (шаги background Subagent-ов, Codex); «Волны», Wave 1;
@@ -55,15 +56,19 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решено советник
 
 - [ ] Скрипт spike-а лежит в `scripts/spikes/subagent-steps/` и запускается руками; в CI его нет.
   - evidence: commit pass · worfy-agent-activity/01: spike script for where Subagent steps come from · - - · f6143ce277a3836dd9dd7842544bcedbb0b2c742
+  - evidence: review pass · PR #2607 · - - · a2dca07a770c78c9e7b47b6d0b26671e2a2632e8
 - [ ] «Итог» отвечает на три вопроса для foreground и background Subagent-а Claude Code и для Subagent-а Codex, с
       выводом запуска и ценой каждого запуска.
   - evidence: commit pass · worfy-agent-activity/01: result of the live run and the source of steps per case · - - · b2aa25332722261dc7135dc73dea5cda74239c79
   - evidence: commit pass · worfy-agent-activity/01: a step starts at tool_use, not at the late local_bash task_started · - - · e5598fdbbc18a09e1b87c5cd68d49ef9a6a0bf30
+  - evidence: review pass · PR #2607 · - - · a2dca07a770c78c9e7b47b6d0b26671e2a2632e8
 - [ ] «Итог» называет источник шагов для каждого случая, который возьмут Ticket-ы 04 и 05.
   - evidence: commit pass · worfy-agent-activity/01: result of the live run and the source of steps per case · - - · b2aa25332722261dc7135dc73dea5cda74239c79
   - evidence: commit pass · worfy-agent-activity/01: a step starts at tool_use, not at the late local_bash task_started · - - · e5598fdbbc18a09e1b87c5cd68d49ef9a6a0bf30
+  - evidence: review pass · PR #2607 · - - · a2dca07a770c78c9e7b47b6d0b26671e2a2632e8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · f6143ce277a3836dd9dd7842544bcedbb0b2c742
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47394091257/job/145266540292 · ci - · a2dca07a770c78c9e7b47b6d0b26671e2a2632e8
 
 ## Итог
 
