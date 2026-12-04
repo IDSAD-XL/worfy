@@ -9,7 +9,7 @@ import { builtinModules } from 'node:module'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { buildTimeline, type RunFacts, type StageEvent, type StageEventFact } from '../../src/shared/flight-recorder/spans'
-import { NEW_COMMIT_REASON, runTicketPath, ticketPath, type TicketPath } from '../../src/shared/flight-recorder/ticket-path'
+import { NEW_COMMIT_REASON, REASON_UNKNOWN, runTicketPath, stageRowOfSpans, stageRowOfTicket, ticketPath, type TicketPath } from '../../src/shared/flight-recorder/ticket-path'
 import { DEFAULT_PIPELINE, type PipelineStage } from '../../src/shared/workflow/pipeline'
 
 const T = (hhmm: string): string => `2026-12-04T${hhmm}:00.000Z`
@@ -382,6 +382,205 @@ describe('a Ticket of a Run', () => {
   it('of a Ticket the Run does not know is empty', () => {
     expect(runTicketPath(facts, 'e/99').attempts).toEqual([])
     expect(runTicketPath(facts, 'e/99').journal).toBeNull()
+  })
+})
+
+// worfy-ticket-path ticket 02: Run history draws the row of Stages with arcs from the Stage spans it already
+// has (stageRowOfSpans), not from the Ticket's events, which the screen does not get.
+describe('the row of a Run’s Stage spans', () => {
+  /** The Run's Stage spans of Ticket e/01, from `events` replayed in one Wave from 10:00 to 15:00. */
+  function runSpans(events: readonly StageEventFact[], pipeline: readonly PipelineStage[] = WINDOWS) {
+    const facts: RunFacts = {
+      run: { id: 'run-2', startedAt: T('10:00'), stoppedAt: T('15:00'), live: false, outcome: 'ok' },
+      now: T('15:00'),
+      pipeline,
+      waves: [{ number: 1, startedAt: T('10:00'), finishedAt: T('15:00'), tickets: ['e/01'] }],
+      ticketEvents: events,
+      work: [],
+      retryCauses: [],
+      waits: [],
+      turns: [],
+      lost: [],
+      orchestratorMarks: [],
+    }
+    const spans = buildTimeline(facts).spans
+    const ticket = spans.find((item) => item.kind === 'ticket' && item.links.ticket === 'e/01')!
+    return { ticket, stages: spans.filter((item) => item.kind === 'stage' && item.parent === ticket.id) }
+  }
+
+  it('has the Stages, attempts, times and arcs of the path from the same events', () => {
+    const { ticket, stages } = runSpans(BUMPY)
+    const row = stageRowOfSpans(stages, ticket.outcome === 'ok')
+    const path = bumpy()
+    expect(row.stages.map((item) => [item.id, item.label, item.time, item.attempts])).toEqual(path.stages.map((item) => [item.id, item.label, item.time, item.attempts]))
+    expect(row.arcs).toEqual(path.arcs)
+    expect([row.returnCount, row.unknownReturns]).toEqual([4, 1])
+    // The Ticket reached Done: no Stage is the one it stands on.
+    expect(row.current).toBeNull()
+  })
+
+  it('of a Ticket that never went back has no arc, and its last Stage is the one it stands on', () => {
+    const { ticket, stages } = runSpans([claimed('10:00'), prOpened('10:30'), ciStarted('10:30'), ciFinished('10:40')], DEFAULT_PIPELINE)
+    const row = stageRowOfSpans(stages, ticket.outcome === 'ok')
+    expect(row.stages.map((item) => [item.label, item.attempts])).toEqual([
+      ['Implementing', 1],
+      ['CI', 1],
+      ['Agent review', 1],
+    ])
+    expect([row.arcs, row.returnCount, row.unknownReturns, row.current]).toEqual([[], 0, 0, 'agent-review'])
+  })
+
+  it('names a failure mark by its name, and a move back on the same head «reason unknown»', () => {
+    // An agent's `review` failure sends it back to Implementing; a late red run of CI on the same head sends it
+    // back from Agent review to CI with no new commit: the spans do not say why.
+    const { stages } = runSpans(
+      [claimed('10:00'), prOpened('10:10'), ciStarted('10:10'), ciFinished('10:20'), mark('10:30', 'review', 'failure'), push('10:40', 's2'), ciStarted('10:40'), ciFinished('10:50'), ciFinished('11:00', 'failure')],
+      DEFAULT_PIPELINE,
+    )
+    const row = stageRowOfSpans(stages, false)
+    expect(row.arcs.map((arc) => [arc.fromLabel, arc.toLabel, arc.count, arc.reasons])).toEqual([
+      ['Agent review', 'Implementing', 1, [{ label: 'review', count: 1 }]],
+      ['Agent review', 'CI', 1, [{ label: REASON_UNKNOWN, count: 1 }]],
+    ])
+    expect(REASON_UNKNOWN).toBe('reason unknown')
+    expect([row.returnCount, row.unknownReturns]).toEqual([2, 1])
+    expect(row.current).toBe('ci')
+  })
+
+  it('names a `gate:` verdict commit by the Gate’s word, never by its text', () => {
+    // As from-gate.ts reads a branch's reflog: the reason is the commit's subject after `gate: `.
+    const gate = (hhmm: string, reason: string) => ({ ...mark(hhmm, 'review', 'failure', { reason }), source: 'git' as const })
+    const { stages } = runSpans(
+      [
+        claimed('10:00'),
+        prOpened('10:10'),
+        ciStarted('10:10'),
+        ciFinished('10:20'),
+        gate('10:30', 'NARROW: REJECTED the parser drops a line'),
+        push('10:40', 's2'),
+        ciStarted('10:40'),
+        ciFinished('10:50'),
+        gate('11:00', 'REJECTED: tests are missing'),
+      ],
+      DEFAULT_PIPELINE,
+    )
+    const row = stageRowOfSpans(stages, false)
+    expect(row.arcs.map((arc) => [arc.fromLabel, arc.toLabel, arc.reasons])).toEqual([['Agent review', 'Implementing', [{ label: 'Gate REJECTED', count: 2 }]]])
+    expect(JSON.stringify(row)).not.toMatch(/parser|tests are missing/u)
+  })
+
+  it('marks a Stage approximate when its span covers Stages no source separates', () => {
+    const { stages } = runSpans([claimed('10:00'), prOpened('10:30'), mark('11:00', 'review', 'success')], DEFAULT_PIPELINE)
+    const row = stageRowOfSpans(stages, false)
+    expect(row.stages.map((item) => [item.id, item.approx])).toEqual([
+      ['implementing', true],
+      ['ci', true],
+      ['agent-review', false],
+      ['gate-merge', false],
+    ])
+  })
+})
+
+// Review round 1 of ticket 02: the order of the Stages, the Gate's word of a `review` status, the target of an arc.
+describe('the row of a Run’s Stage spans, round 1', () => {
+  function runSpans(events: readonly StageEventFact[]) {
+    const facts: RunFacts = {
+      run: { id: 'run-3', startedAt: T('10:00'), stoppedAt: T('15:00'), live: false, outcome: 'ok' },
+      now: T('15:00'),
+      pipeline: DEFAULT_PIPELINE,
+      waves: [{ number: 1, startedAt: T('10:00'), finishedAt: T('15:00'), tickets: ['e/01'] }],
+      ticketEvents: events,
+      work: [],
+      retryCauses: [],
+      waits: [],
+      turns: [],
+      lost: [],
+      orchestratorMarks: [],
+    }
+    const spans = buildTimeline(facts).spans
+    const ticket = spans.find((item) => item.kind === 'ticket' && item.links.ticket === 'e/01')!
+    return { ticket, spans, stages: spans.filter((item) => item.kind === 'stage' && item.parent === ticket.id) }
+  }
+  /** A Ticket a resumed Run takes over in Agent review: its claim, PR and CI came before the Wave started at 10:00. */
+  const BEFORE_THE_WAVE = [claimed('09:00'), prOpened('09:10'), ciStarted('09:10'), ciFinished('09:20')]
+
+  it('keeps the Pipeline order for a Ticket a resumed Run picks up in Agent review: the Stage gone back to stands before', () => {
+    const { ticket, spans } = runSpans([...BEFORE_THE_WAVE, mark('10:30', 'review', 'failure', { gate: 'REJECTED', reason: 'REJECTED comment' }), push('10:40', 's2'), ciStarted('10:40'), ciFinished('10:50')])
+    const row = stageRowOfTicket(ticket, spans)
+    expect(row.stages.map((item) => [item.id, item.attempts])).toEqual([
+      ['implementing', 1],
+      ['ci', 1],
+      ['agent-review', 2],
+    ])
+    expect(row.arcs.map((arc) => [arc.from, arc.to, arc.reasons])).toEqual([['agent-review', 'implementing', [{ label: 'Gate REJECTED', count: 1 }]]])
+  })
+
+  it('names the Gate’s word of a `review` status on the head, as the path does', () => {
+    // A `review` status that agrees with the Gate's last word (from-github.ts): a mark with `gate` and no reason.
+    const events = [claimed('10:00'), prOpened('10:10'), ciStarted('10:10'), ciFinished('10:20'), mark('10:30', 'review', 'failure', { gate: 'REJECTED' }), push('10:40', 's2'), ciStarted('10:40'), ciFinished('10:50')]
+    const { ticket, spans, stages } = runSpans(events)
+    expect(stages.find((item) => item.outcome === 'rejected')?.reason).toBe('Gate REJECTED')
+    const row = stageRowOfTicket(ticket, spans)
+    const path = ticketPath({ ticket: 'e/01', events, pipeline: DEFAULT_PIPELINE, now: T('15:00') })
+    expect(row.arcs).toEqual(path.arcs)
+    expect(row.arcs[0]?.reasons).toEqual([{ label: 'Gate REJECTED', count: 1 }])
+  })
+
+  it('lands an arc on the Stage gone back to, though the Ticket left it in the same second', () => {
+    // A review failure and a push in the same second: Implementing #2 lasts no time and has no span.
+    const { ticket, spans } = runSpans([claimed('10:00'), prOpened('10:10'), ciStarted('10:10'), ciFinished('10:20'), mark('10:30', 'review', 'failure'), push('10:30', 's2'), ciStarted('10:30'), ciFinished('10:40')])
+    const row = stageRowOfTicket(ticket, spans)
+    expect(row.arcs.map((arc) => [arc.fromLabel, arc.toLabel, arc.count])).toEqual([['Agent review', 'Implementing', 1]])
+    expect(row.stages.map((item) => [item.id, item.attempts])).toEqual([
+      ['implementing', 1],
+      ['ci', 2],
+      ['agent-review', 2],
+    ])
+  })
+
+  it('gives a Stage that only a return reached, for no time, its box: no time, one attempt per return', () => {
+    const { ticket, spans } = runSpans([...BEFORE_THE_WAVE, mark('10:30', 'review', 'failure'), push('10:30', 's2'), ciStarted('10:30'), ciFinished('10:40')])
+    const row = stageRowOfTicket(ticket, spans)
+    expect(row.stages.map((item) => [item.id, item.label, item.time, item.attempts])).toEqual([
+      ['implementing', 'Implementing', 0, 1],
+      ['ci', 'CI', 10 * 60_000, 1],
+      ['agent-review', 'Agent review', 30 * 60_000 + 4 * 60 * 60_000 + 20 * 60_000, 2],
+    ])
+    expect(row.arcs.map((arc) => [arc.from, arc.to])).toEqual([['agent-review', 'implementing']])
+    // The spans carry no check event: no Stage of the row counts CI runs.
+    expect(row.stages.map((item) => item.ci)).toEqual([null, null, null])
+  })
+
+  it('lands a move back by a new commit on the Stage its span names', () => {
+    // Approved by the Gate, then a new commit: from Gate & merge back to CI.
+    const { ticket, spans } = runSpans([claimed('10:00'), prOpened('10:10'), ciStarted('10:10'), ciFinished('10:20'), mark('10:30', 'review', 'success'), push('10:40', 's2'), ciStarted('10:40'), ciFinished('10:50')])
+    const row = stageRowOfTicket(ticket, spans)
+    expect(row.arcs.map((arc) => [arc.from, arc.to, arc.reasons])).toEqual([['gate-merge', 'ci', [{ label: NEW_COMMIT_REASON, count: 1 }]]])
+  })
+
+  it('knows a Stage a move back names, though no span of the Run covers it, and puts it in the Pipeline’s place', () => {
+    // A resumed Run picks the Ticket up in Agent review; a new commit sends it back to CI, which passes in no time.
+    const events = [...BEFORE_THE_WAVE, mark('10:30', 'review', 'success'), push('10:40', 's2'), ciStarted('10:40'), ciFinished('10:40'), mark('11:00', 'review', 'success')]
+    const { ticket, spans } = runSpans(events)
+    expect(spans.some((item) => item.kind === 'stage' && item.stages.includes('ci'))).toBe(false)
+    const row = stageRowOfTicket(ticket, spans)
+    expect(row.arcs.map((arc) => [arc.from, arc.to, arc.toLabel])).toEqual([['gate-merge', 'ci', 'CI']])
+    expect(row.stages.map((item) => [item.id, item.label, item.time, item.attempts])).toEqual([
+      ['ci', 'CI', 0, 1],
+      ['agent-review', 'Agent review', 30 * 60_000 + 20 * 60_000, 2],
+      ['gate-merge', 'Gate & merge', 10 * 60_000 + 4 * 60 * 60_000, 2],
+    ])
+  })
+
+  it('lands a move back whose span names no Stage on the first Stage of the span after it', () => {
+    // A new commit from Gate & merge back to CI; stagesOf always writes `back to <Stage>`, so the span is changed here:
+    // no reason on the move back, and the span after it covering CI and Agent review, as one with no CI event would.
+    const { ticket, spans } = runSpans([claimed('10:00'), prOpened('10:10'), ciStarted('10:10'), ciFinished('10:20'), mark('10:30', 'review', 'success'), push('10:40', 's2'), ciStarted('10:40'), ciFinished('10:50')])
+    const back = spans.find((item) => item.kind === 'stage' && item.outcome === 'stopped')!
+    const after = spans.find((item) => item.kind === 'stage' && item.start === back.until)!
+    expect(after.stages).toEqual(['ci'])
+    const changed = spans.map((item) => (item === back ? { ...item, reason: null } : item === after ? { ...item, name: 'CI + Agent review', stages: ['ci', 'agent-review'] } : item))
+    expect(stageRowOfTicket(ticket, changed).arcs.map((arc) => [arc.from, arc.to])).toEqual([['gate-merge', 'ci']])
   })
 })
 

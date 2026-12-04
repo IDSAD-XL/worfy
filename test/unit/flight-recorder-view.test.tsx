@@ -1146,6 +1146,48 @@ describe('the block «Where the Limits went»', () => {
     expect(useRunHistory.getState().selected).toBe(retry.id)
   })
 
+  // worfy-ticket-path ticket 02: the Tickets that went back to an earlier Stage, each with its row of Stages with arcs.
+  it('the tab Rounds has the row of Stages with arcs of each Ticket that went back, from the spans of the screen', async () => {
+    const e02 = (hhmm: string) => ({ ticket: 'e/02', at: T(hhmm), source: 'github' as const })
+    const facts = smallFacts()
+    const view = viewOf({
+      ...facts,
+      ticketEvents: [
+        ...facts.ticketEvents,
+        { ...e02('10:20'), event: 'pr-opened', pr: 9, sha: 's1' },
+        { ...e02('10:20'), event: 'ci-started', name: 'ci', sha: null },
+        { ...e02('10:30'), event: 'ci-finished', name: 'ci', sha: null, conclusion: 'success' },
+        { ...e02('10:40'), event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'REJECTED comment', gate: 'REJECTED' },
+        { ...e02('10:50'), event: 'push', sha: 's2' },
+        { ...e02('10:50'), event: 'ci-started', name: 'ci', sha: null },
+      ],
+    })
+    const main = await show('p-1', [smallItem()], { [SMALL_RUN]: view }, undefined, { [SMALL_RUN]: ledgerOf() })
+    const before = main.calls.length
+    fireEvent.click(tab('Rounds'))
+    const rows = within(within(block()).getByTestId('run-history-limits-stage-rows')).getAllByTestId('stage-row')
+    // Ticket 01 never went back: it has no row here.
+    expect(rows.map((each) => each.getAttribute('aria-label'))).toEqual(['Stages of Ticket 02'])
+    const row = rows[0]!
+    // Queued from the Wave's start to the claim a minute later.
+    expect(within(row).getAllByTestId('stage-row-stage').map((each) => [each.dataset.stage, each.dataset.state])).toEqual([
+      ['queued', 'passed'],
+      ['implementing', 'passed'],
+      ['ci', 'current'],
+      ['agent-review', 'passed'],
+    ])
+    expect(within(row).getAllByTestId('stage-row-arc').map((arc) => [arc.dataset.from, arc.dataset.to, arc.querySelector('text')?.textContent])).toEqual([['agent-review', 'implementing', '×1']])
+    expect(within(row).getAllByTestId('stage-row-reason').map((each) => each.textContent)).toEqual(['↩ Agent review → Implementing ×1 · Gate REJECTED'])
+    // Nothing was asked of main for it.
+    expect(main.calls.slice(before)).toEqual([])
+  })
+
+  it('the tab Rounds has no rows of Stages when no Ticket went back', async () => {
+    await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
+    fireEvent.click(tab('Rounds'))
+    expect(within(block()).queryByTestId('run-history-limits-stage-rows')).toBeNull()
+  })
+
   it('the tabs Models and Cache losses: the models by weight, the losses by cause with their share', async () => {
     await show('p-1', [smallItem()], { [SMALL_RUN]: viewOf(smallFacts()) }, undefined, { [SMALL_RUN]: ledgerOf() })
     fireEvent.click(tab('Models'))
