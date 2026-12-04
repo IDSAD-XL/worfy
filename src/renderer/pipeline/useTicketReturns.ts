@@ -5,6 +5,11 @@
 // 5 minutes and sends each path it reads as `ticketPath.changed`; the last user to leave closes it. Nothing is asked
 // by Ticket: `ticketPath.get` would read a Ticket outside the poll's gh budget. A Ticket whose path has not come yet,
 // or could not be read, has no count, and its Card shows `↺` as the Stage says, as before.
+//
+// The counts stay in the window's memory after the last user leaves: main polls a Project opened again only once
+// 5 minutes have passed since its last poll and sends nothing before, so a Project shown again keeps its `↺N` and its
+// cards' heights until then. `open` and `close` of a Project go out one after another, each once main answered the
+// one before: a `close` that came while main was still making its reader would find nothing to stop.
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import type { TicketPathStateWire } from '../../shared/ipc/ticket-path'
@@ -58,10 +63,9 @@ function acquire(projectId: string): void {
     console.error('ticketPath.changed: cannot subscribe', error)
   }
   users.set(projectId, { count: 1, unsubscribe })
-  useReturnsStore.setState(({ byProject }) => ({ byProject: { ...byProject, [projectId]: NONE } }))
-  void invoke('ticketPath.open', { projectId }).then((result) => {
-    if (!result.ok) console.error(`ticketPath.open ${projectId} failed:`, result.error)
-  })
+  // The counts known from an earlier showing stay.
+  useReturnsStore.setState(({ byProject }) => (byProject[projectId] === undefined ? { byProject: { ...byProject, [projectId]: NONE } } : {}))
+  send(projectId, 'ticketPath.open')
 }
 
 function release(projectId: string): void {
@@ -73,12 +77,20 @@ function release(projectId: string): void {
   }
   users.delete(projectId)
   held.unsubscribe()
-  useReturnsStore.setState(({ byProject }) => {
-    const rest = { ...byProject }
-    delete rest[projectId]
-    return { byProject: rest }
-  })
-  void invoke('ticketPath.close', { projectId })
+  send(projectId, 'ticketPath.close')
+}
+
+/** The last `open` or `close` of each Project sent to main, answered or not. */
+const sent = new Map<string, Promise<unknown>>()
+
+/** Sends `open` or `close` of the Project once main has answered the one sent before. */
+function send(projectId: string, channel: 'ticketPath.open' | 'ticketPath.close'): void {
+  const next = (sent.get(projectId) ?? Promise.resolve()).then(() =>
+    invoke(channel, { projectId }).then((result) => {
+      if (!result.ok) console.error(`${channel} ${projectId} failed:`, result.error)
+    }),
+  )
+  sent.set(projectId, next)
 }
 
 /** The returns of the Project's Tickets whose paths main has read, kept current while the calling component is mounted. */

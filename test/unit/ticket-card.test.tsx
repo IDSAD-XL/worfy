@@ -811,6 +811,11 @@ describe('the count of returns on the card (worfy-ticket-path ticket 04)', () =>
     const names = Array.from({ length: 80 }, (_, at) => ['Queued', 'Implementing', 'D'.repeat(at + 1)])
     const doneTaller = names.filter((stages) => cardHeight({ ...base, state: 'done', stages, returns: 12 }) > cardHeight({ ...base, state: 'done', stages }))
     expect(doneTaller.length).toBeGreaterThan(0)
+    // No returns, over the same long rows: every card keeps its height, in work or not.
+    for (const state of ['open', 'work', 'blocked', 'done'] as const) {
+      for (const each of waits) expect(cardHeight({ ...base, state, waits: each, returns: 0 }), `${state}, waits ${each.length}`).toBe(cardHeight({ ...base, state, waits: each }))
+      for (const stages of names) expect(cardHeight({ ...base, state, stages, returns: 0 }), `${state}, Stage ${stages[2]!.length}`).toBe(cardHeight({ ...base, state, stages }))
+    }
 
     // The layout gives the room by the reader's counts: only the card with ↺12 is taller.
     snapshot = { root: ROOT, pipeline: PIPELINE, tickets: [], error: null }

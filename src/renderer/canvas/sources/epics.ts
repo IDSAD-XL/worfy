@@ -431,7 +431,7 @@ function frameLayout(
 
 /** The card context as one string, to tell a new one from the same. */
 const cardsKey = (cards: CardContext | undefined): string =>
-  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null, cards?.limits ?? null, cards?.agentLines ?? null])
+  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null, cards?.limits ?? null, cards?.agentLines ?? null, cards?.returns ?? null])
 
 /** Per Project and Epic, the last computed frame, so an Epic that did not change keeps its objects. */
 const cache = new Map<string, EpicEntry>()

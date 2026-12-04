@@ -364,6 +364,23 @@ describe('Stepper measures whether the full form fits', () => {
     expect(isNarrow()).toBe(false)
   })
 
+  it('the count of returns is measured again (worfy-ticket-path ticket 04): ↺ fits in rework, ↺12 does not', () => {
+    room = 180
+    // What the full form needs grows with the text of the flag: ↺ alone, or ↺ and two digits.
+    need = (element) => 150 + 20 * (element.querySelector('[data-testid="stepper-rework"]')?.textContent?.length ?? 0)
+    labelCut = false
+    layout()
+    const stage = on(WORFY, 'implementing', { rework: true })
+    const { rerender } = render(<Stepper pipeline={WORFY} stage={stage} />)
+    expect(screen.getByTestId('stepper-rework').textContent).toBe('↺')
+    expect(isNarrow()).toBe(false)
+    rerender(<Stepper pipeline={WORFY} stage={stage} returns={12} />)
+    expect(isNarrow()).toBe(true)
+    expect(screen.getByTestId('stepper-rework').textContent).toBe('↺12')
+    rerender(<Stepper pipeline={WORFY} stage={stage} returns={0} />)
+    expect(isNarrow()).toBe(false)
+  })
+
   it('the box widens: the full form again; narrows: the narrow one; the same width does not measure again', () => {
     room = 160
     need = () => 230
