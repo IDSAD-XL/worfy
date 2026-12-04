@@ -225,6 +225,14 @@ describe('the context breakdown of a getContextUsage() answer', () => {
     })
   })
 
+  it('a category named like a key of every object is a part worfy does not know', () => {
+    const usage = contextUsageOf({ ...numbers, categories: [row('constructor', 10, 'used'), row('__proto__', 20, 'used')] })
+    expect(usage?.breakdown?.parts).toEqual([
+      { part: 'other', name: 'constructor', tokens: 10, items: [] },
+      { part: 'other', name: '__proto__', tokens: 20, items: [] },
+    ])
+  })
+
   it('the event takes the breakdown, and an event without one still parses', () => {
     const usage = contextUsageOf(full)
     expect(model.agentEvent.parse({ type: 'context', usage })).toEqual({ type: 'context', usage })

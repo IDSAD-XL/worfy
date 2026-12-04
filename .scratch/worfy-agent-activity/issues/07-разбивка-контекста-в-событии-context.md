@@ -42,6 +42,9 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-age
 
 - [ ] Unit test-ы разбора ответа SDK: с разбивкой (части и самые большие элементы), без разбивки (пять чисел как
       раньше), ответ Codex (разбивки нет).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-events.test.ts test/unit/codex-items.test.ts test/contract/agent-context-usage.test.ts` exit 0 · mac - · 4ee1fd024036ffd8ba78f596b51f86a71f6e71c9
 - [ ] Число вызовов `getContextUsage` не выросло: contract test считает вызовы на ответ и на compaction, `detail` —
       `'summary'`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-context-usage.test.ts` exit 0 · mac - · 4ee1fd024036ffd8ba78f596b51f86a71f6e71c9
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 122 unit and contract test files of the touched modules exit 0 (no gate fast by brief) · mac - · 4ee1fd024036ffd8ba78f596b51f86a71f6e71c9

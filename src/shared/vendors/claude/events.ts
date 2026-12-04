@@ -508,16 +508,19 @@ type SdkContextBreakdown = z.output<typeof sdkContextBreakdown>
 /** How many of a part's items the breakdown keeps: its largest; and as many tools of an MCP server. */
 export const CONTEXT_ITEMS_LIMIT = 5
 
-/** The part of each category name Claude Code gives (its `/context` rows); any other is `other`. */
-const PART_OF_CATEGORY: Record<string, Exclude<ContextPartId, 'other'>> = {
-  messages: 'messages',
-  'system tools': 'system_tools',
-  'memory files': 'memory_files',
-  'mcp tools': 'mcp_tools',
-  'system prompt': 'system_prompt',
-  skills: 'skills',
-  'custom agents': 'custom_agents',
-}
+/**
+ * The part of each category name Claude Code gives (its `/context` rows); any other is `other`. A
+ * Map, so a name like "constructor" finds nothing rather than a key every object has.
+ */
+const PART_OF_CATEGORY = new Map<string, ContextPartId>([
+  ['messages', 'messages'],
+  ['system tools', 'system_tools'],
+  ['memory files', 'memory_files'],
+  ['mcp tools', 'mcp_tools'],
+  ['system prompt', 'system_prompt'],
+  ['skills', 'skills'],
+  ['custom agents', 'custom_agents'],
+])
 
 /** The largest items first, at most CONTEXT_ITEMS_LIMIT of them; items with no tokens are left out. */
 function largest<T extends { tokens: number }>(items: readonly T[]): T[] {
@@ -584,7 +587,7 @@ function contextBreakdownOf(answer: unknown): ContextBreakdown | undefined {
   const parts: ContextPart[] = m.categories
     .filter((category) => category.kind === 'used')
     .map((category) => {
-      const part = PART_OF_CATEGORY[category.name.trim().toLowerCase()] ?? 'other'
+      const part = PART_OF_CATEGORY.get(category.name.trim().toLowerCase()) ?? 'other'
       return { part, name: category.name, tokens: category.tokens, items: itemsOf(part, m) }
     })
   // A stable sort: two parts Claude Code gives the same place keep its order.
