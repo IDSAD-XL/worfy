@@ -353,6 +353,8 @@ rule "scheduled run on Codex: git -C <tree> push from elsewhere -> deny" schedul
 rule "scheduled run on Codex: git push in a folder in no project -> deny" scheduled-push "$(bash_ 'git push origin HEAD:topic' "$T/elsewhere" "$CODEX")" "$SCHED"
 rule "scheduled run on Codex: gh pr create --fill -> deny" scheduled-push "$(bash_ 'gh pr create --fill' "$W" "$CODEX")" "$SCHED"
 rule "scheduled run on Codex: gh pr create -R acme/shop --title t --body b -> deny" scheduled-push "$(bash_ 'gh pr create -R acme/shop --title t --body b' "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: gh -R acme/shop pr create --fill (the flag before pr) -> deny" scheduled-push "$(bash_ 'gh -R acme/shop pr create --fill' "$W" "$CODEX")" "$SCHED"
+rule "scheduled run on Codex: gh --repo acme/shop pr new (the flag before pr) -> deny" scheduled-push "$(bash_ 'gh --repo acme/shop pr new' "$W" "$CODEX")" "$SCHED"
 rule "scheduled run on Codex: gh pr new (gh's alias) -> deny" scheduled-push "$(bash_ 'gh pr new --fill' "$W" "$CODEX")" "$SCHED"
 rule "scheduled run on Codex: git commit && git push inside bash -c -> deny" scheduled-push "$(bash_ "bash -c 'git commit -qm x && git push origin HEAD'" "$W" "$CODEX")" "$SCHED"
 rule "scheduled run on a Codex Subagent: git push -> deny" scheduled-push "$(bash_ 'git push origin HEAD' "$W" "$CODEX,\"agent_type\":\"worfy-implementer\"")" "$SCHED"
@@ -362,6 +364,8 @@ expect "scheduled run on Claude Code: git push -u origin HEAD -> allow (worfy's 
 expect "scheduled run on Claude Code: gh pr create --fill -> allow" allow "$(bash_ 'gh pr create --fill' "$W")"
 E=(LAND_CODE=0 WORFY_SCHEDULED_RUN=0)
 expect "WORFY_SCHEDULED_RUN=0 on Codex: git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
+E=(LAND_CODE=0 WORFY_SCHEDULED_RUN=true)
+expect "WORFY_SCHEDULED_RUN=true on Codex (the marker is exactly 1): git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
 E=(LAND_CODE=0 WORFY_UNATTENDED=1)
 expect "Autopilot on Codex (WORFY_UNATTENDED alone): git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
 expect "Autopilot on Codex: gh pr create --fill -> allow" allow "$(bash_ 'gh pr create --fill' "$W" "$CODEX")"
