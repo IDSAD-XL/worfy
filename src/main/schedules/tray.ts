@@ -14,6 +14,7 @@ import { app, BrowserWindow, Menu, nativeImage, Tray } from 'electron'
 import { backgroundWhileScheduledOf, startAtSignInOf } from '../../shared/settings/app-settings'
 import { appSettingsStore } from '../settings/store'
 import { appWindows } from '../sign-in-windows'
+import { onScheduledRunsInFlight, scheduledRunsInFlight } from './scheduler'
 import { scheduleStore } from './store'
 
 /** The argument the login item starts worfy with: the start that came from the person's sign-in. */
@@ -46,7 +47,8 @@ export interface TrayItem {
  * sign-in would open Electron's default app.
  */
 export function loginItemOf(choice: BackgroundChoice, run: { packaged: boolean; appPath: string }): LoginItem {
-  return { openAtLogin: choice.signIn, args: run.packaged ? [SIGN_IN_ARG] : [run.appPath, SIGN_IN_ARG] }
+  // Electron joins the arguments with a space into one command line: the folder is quoted, as its docs ask of a path.
+  return { openAtLogin: choice.signIn, args: run.packaged ? [SIGN_IN_ARG] : [`"${run.appPath}"`, SIGN_IN_ARG] }
 }
 
 export interface BackgroundDeps {
@@ -54,6 +56,8 @@ export interface BackgroundDeps {
   choice: () => BackgroundChoice
   /** Whether a Schedule of this Machine is Active; asked only on Windows with the background switch on. */
   activeSchedule: () => boolean
+  /** Whether a scheduled run is in flight: its date dealt with, its end not yet come (scheduler.ts). */
+  runsInFlight: () => boolean
   /** How many windows worfy has open. */
   windowCount: () => number
   /** Shows the tray icon with these menu items; the answer takes it away. */
@@ -74,11 +78,14 @@ export class WindowsBackground {
 
   constructor(private readonly deps: BackgroundDeps) {}
 
-  /** Whether worfy stays without windows: Windows, the background switch on and an Active Schedule. */
+  /**
+   * Whether worfy stays without windows: Windows, the background switch on, and an Active Schedule or a scheduled run in
+   * flight — the date of a Once makes it Finished before its run starts, and the run is still to go.
+   */
   private stays(): boolean {
-    const { platform, choice, activeSchedule } = this.deps
+    const { platform, choice, activeSchedule, runsInFlight } = this.deps
     // In this order: the Schedules are read from disk, and only when the rest says yes.
-    return platform === 'win32' && choice().background && activeSchedule()
+    return platform === 'win32' && choice().background && (runsInFlight() || activeSchedule())
   }
 
   /**
@@ -200,6 +207,7 @@ export function startWindowsBackground(openWindow: () => void): { background: Wi
       return { background: backgroundWhileScheduledOf(current), signIn: startAtSignInOf(current) }
     },
     activeSchedule: anyActiveSchedule,
+    runsInFlight: () => scheduledRunsInFlight() > 0,
     windowCount: () => appWindows(BrowserWindow.getAllWindows()).length,
     showTray: electronTray,
     setLoginItem: (item) => app.setLoginItemSettings(item),
@@ -208,18 +216,30 @@ export function startWindowsBackground(openWindow: () => void): { background: Wi
     quit: () => app.quit(),
   })
   if (process.platform !== 'win32') return { background, stop: () => background.stop() }
-  const onSettings = (): void => background.settingsChanged()
-  const onSchedules = (): void => background.update()
-  const onWindow = (): void => background.update()
+  // The stores and the scheduler call these inside their own work (a write, a date dealt with): a failure here is a
+  // warning, never theirs.
+  const safely =
+    (step: () => void): (() => void) =>
+    () => {
+      try {
+        step()
+      } catch (error) {
+        console.warn('[schedules] the Windows background did not follow a change', error)
+      }
+    }
+  const onSettings = safely(() => background.settingsChanged())
+  const onChange = safely(() => background.update())
   settings.on('changed', onSettings)
-  schedules.on('changed', onSchedules)
+  schedules.on('changed', onChange)
+  const stopFlights = onScheduledRunsInFlight(onChange)
   // Left in place on quit: the app goes with it, and a stopped background ignores it.
-  app.on('browser-window-created', onWindow)
+  app.on('browser-window-created', onChange)
   return {
     background,
     stop: () => {
       settings.off('changed', onSettings)
-      schedules.off('changed', onSchedules)
+      schedules.off('changed', onChange)
+      stopFlights()
       background.stop()
     },
   }

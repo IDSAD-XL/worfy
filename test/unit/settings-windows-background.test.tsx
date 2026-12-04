@@ -37,7 +37,7 @@ function preload(state: AppSettings): unknown[] {
   return sets
 }
 
-async function mount(platform: 'windows' | 'mac', state: AppSettings): Promise<unknown[]> {
+async function mount(platform: 'windows' | 'mac' | 'linux', state: AppSettings): Promise<unknown[]> {
   document.documentElement.dataset.platform = platform
   const sets = preload(state)
   const section = await import('../../src/renderer/settings/GeneralSection')
@@ -72,8 +72,8 @@ describe('Settings → General, the background and the sign-in on Windows', () =
     await waitFor(() => expect(sets).toEqual([{ backgroundWhileScheduled: false }, { startAtSignIn: true }]))
   })
 
-  it('shows neither switch on macOS', async () => {
-    await mount('mac', settings({ backgroundWhileScheduled: true, startAtSignIn: true }))
+  it.each(['mac', 'linux'] as const)('shows neither switch on %s', async (platform) => {
+    await mount(platform, settings({ backgroundWhileScheduled: true, startAtSignIn: true }))
     await waitFor(() => expect(screen.getByTestId('settings-version-row')).toBeTruthy())
     expect(screen.queryByRole('switch', { name: BACKGROUND })).toBeNull()
     expect(screen.queryByRole('switch', { name: SIGN_IN })).toBeNull()
