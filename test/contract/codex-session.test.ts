@@ -775,7 +775,7 @@ describe('a Codex Session: approvals', () => {
     expect(at.answers()).toHaveLength(1)
   })
 
-  it('asks a Subagent\'s approvals with the files of its own items, and shows none of that thread\'s events', async () => {
+  it('asks a Subagent\'s approvals with the files of its own items, and gives that thread\'s items only as the Subagent\'s steps', async () => {
     const at = fake('subagent-approval')
     const session = await live(at)
     await session.handle.send(message('Delegate the docs'))
@@ -795,7 +795,14 @@ describe('a Codex Session: approvals', () => {
     session.asks[2]?.answer('decline')
     await session.until(isResult, 'the result')
     expect(session.events.filter((event) => event.type === 'result')).toHaveLength(1)
-    expect(JSON.stringify(session.events)).not.toContain('patch_sub_1')
+    // The Subagent's file change is a step of the Subagent, by its thread (worfy-agent-activity ticket 04), never a call of the
+    // Session's own thread; nothing else of that thread comes out.
+    const ofSubagent = session.events.filter((event) => JSON.stringify(event).includes('patch_sub_1'))
+    expect(ofSubagent).toEqual([
+      expect.objectContaining({ type: 'tool_use', id: 'patch_sub_1', name: 'fileChange', parentToolUseId: 'thr_sub_1' }),
+      expect.objectContaining({ type: 'tool_result', toolUseId: 'patch_sub_1', isError: false, parentToolUseId: 'thr_sub_1' }),
+    ])
+    expect(session.events.filter((event) => 'parentToolUseId' in event && event.parentToolUseId !== null)).toEqual(ofSubagent)
   })
 
   it('withdraws a Subagent\'s approval Codex resolved itself on that thread, and answers nothing', async () => {
