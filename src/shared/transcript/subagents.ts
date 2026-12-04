@@ -29,7 +29,7 @@ import { parseTranscriptRecord, type TranscriptEntry } from './parse'
 /** Names of the tool that starts a Subagent: `Agent` since 2.1.222; `Task` in older versions. */
 export const AGENT_TOOLS: ReadonlySet<string> = new Set(['Agent', 'Task'])
 /** The tool that runs a workflow script; its agents are in `subagents/workflows/<runId>/`. */
-const WORKFLOW_TOOL = 'Workflow'
+export const WORKFLOW_TOOL = 'Workflow'
 /** The type of the tree entry that stands for one run of a workflow script. */
 export const WORKFLOW_TYPE = 'workflow'
 /** Longest text kept from a result or an answer; the tree shows only its first line. */

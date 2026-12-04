@@ -4,11 +4,13 @@
 // it arrived for a live event (ticket 14).
 //
 // Only the main thread of the Session is folded: text, thinking and tool calls of a subagent
-// (parentToolUseId set) belong to the subagent tree (ticket 15). Bookkeeping events (init,
+// (parentToolUseId set) belong to the subagent tree (ticket 15); a working Subagent's row opens into its latest
+// steps (subagentSteps, worfy-agent-activity ticket 05). Bookkeeping events (init,
 // status, commands, account, rate limits, unknown SDK messages) draw nothing.
 import { typedText, type MessageAttachment } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
+import { stepText } from './agent-status'
 import { INTERRUPT_NOTICE } from './history'
 import { quoteAnchor } from './quote-comments'
 
@@ -96,6 +98,8 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
   const items: TranscriptItem[] = []
   const calls = new Map<string, ToolCall>()
   const subagents = new Map<string, SubagentRun>()
+  // The tasks of Bash calls inside Subagents (`local_bash`): no Subagents.
+  const bashTasks = new Set<string>()
   let streamingText: number | null = null
   let streamingThinking: number | null = null
   // The open group of tool calls: the next tool_use joins it until another row comes between.
@@ -210,6 +214,10 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
         return
       }
       case 'subagent': {
+        // A Bash call of a Subagent that Claude Code reports as a task of its own (`local_bash`, a call of ~3 s or longer)
+        // is no Subagent: no row of its own, at its start or its end (worfy-agent-activity ticket 05). One of the main
+        // thread, run in the background, stays on its call's row.
+        if (bashTasks.has(event.taskId)) return
         const known = subagents.get(event.taskId)
         if (known) {
           // A start that named no one (a Codex spawn_agent) is named by a later event of the same task.
@@ -227,9 +235,13 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
           status: event.phase === 'finished' ? event.status : null,
           summary: event.summary,
         }
-        subagents.set(event.taskId, run)
         // A subagent started by an Agent tool call of this thread is shown on that call's row.
         const call = event.toolUseId === null ? undefined : calls.get(event.toolUseId)
+        if (event.taskType === 'local_bash' && !call) {
+          bashTasks.add(event.taskId)
+          return
+        }
+        subagents.set(event.taskId, run)
         if (call) call.subagent = run
         else push({ kind: 'subagent', key, at, run, ...(event.toolUseId === null ? {} : { toolUseId: event.toolUseId }) })
         return
@@ -276,6 +288,38 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
  */
 function quietHook(event: EventOf<'hook'>): boolean {
   return event.outcome === 'completed' && (event.exitCode === null || event.exitCode === 0) && event.stdout.trim() === '' && event.stderr.trim() === ''
+}
+
+/** One step of a working Subagent, as its open row shows it (worfy-agent-activity ticket 05): a call and how it ended. */
+export interface SubagentStep {
+  id: string
+  /** What the step does, as the Subagent's status line says it (agent-status.ts, stepText). */
+  text: string
+  /** When the call was made. */
+  at: number | null
+  outcome: 'running' | 'done' | 'error'
+}
+
+/** The steps an open Subagent row shows at most: the latest. */
+export const SHOWN_STEPS = 10
+
+/**
+ * The latest steps of a Subagent from its kept events (store.ts, `steps`), oldest first: each call it made, from its
+ * `tool_use` to its `tool_result`. A task Claude Code reports (`subagent`) is no step.
+ */
+export function subagentSteps(events: readonly AgentEvent[], most = SHOWN_STEPS): SubagentStep[] {
+  const steps: SubagentStep[] = []
+  const byId = new Map<string, number>()
+  for (const event of events) {
+    if (event.type === 'tool_use') {
+      byId.set(event.id, steps.length)
+      steps.push({ id: event.id, text: stepText(event.name, event.input), at: event.at ?? null, outcome: 'running' })
+    } else if (event.type === 'tool_result') {
+      const at = byId.get(event.toolUseId)
+      if (at !== undefined) steps[at] = { ...steps[at]!, outcome: event.isError ? 'error' : 'done' }
+    }
+  }
+  return steps.slice(-most)
 }
 
 /** A stretch of a run with tools hidden: calls folded into one «N tools» line, or calls drawn as they are. */

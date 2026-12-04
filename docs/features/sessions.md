@@ -596,7 +596,12 @@ The modules of the Modes menu, of Auto-continue and of the countdown are on the
 message to the Session, keeping the order of one Session's messages. The Session passes it to its Vendor's SessionHandle, or to
 the queue during a turn. The driver of the Vendor turns its agent's messages into `AgentEvent`s, the shared schema that
 transcript files are parsed into ([Vendors](vendors.md)). The
-events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. `queue`, `settings`,
+events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. A Subagent's events
+(its calls, their answers, its text) are not among them: each Subagent keeps its own newest 100, so Subagents push none of
+the 5000 out. A list goes when the Subagent's task finishes or its tree says it ended (a live Codex Session sends no end of
+a Subagent), and every list when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
+one that stepped longest ago going first. Its own Agent and Workflow calls and their answers are in both, for
+the Subagent tree. `queue`, `settings`,
 `context` and `cache` events are not transcript rows: the store keeps only the latest of each, and a `cache` event only until
 the next `result`. Streamed `delta` events wait for the next animation frame and are one update of the store per frame, or
 after 100 ms in a window that draws no frame (a hidden one, which may run that timer up to a second late). The delta that opens
@@ -659,7 +664,7 @@ Node goes back to its place.
 open state is kept per Session in the window's memory. With none there, the block says "No Subagents yet". A click opens the
 Subagent's transcript, read-only.
 
-**Status line.** While a Subagent of a Session worfy runs is working, it says what it does now and how long this step has
+**Status line.** While a Subagent of a Session that worfy runs is working, it says what it does now and how long this step has
 taken: `Reading notes.md · 12 s`, then `· 6 min`. A tool is a verb with its main argument, a file by its name only, an
 argument cut to 48 characters; between steps it reads `Thinking…`. The line takes the last line of its Node, in place of what
 the Subagent was asked; a line of its own under its name in the rail; and the place of `running` on its row of the transcript.
@@ -667,7 +672,14 @@ Each is cut to its width, with the whole line in the tooltip. The Subagent's own
 the Session's stream, a background Subagent's too, after the turn ended; for Codex the commands, file changes and MCP calls
 of its thread. When the Subagent ends, the line goes and everything looks as before. A Subagent of a Session worfy does not
 hold (a terminal, Claude desktop) has no line. A Bash call of a Subagent that Claude Code reports as a task of its own is no
-Subagent: it gets no line.
+Subagent: it gets no line and no Subagent row of its own in the transcript.
+
+**Steps.** While a Subagent of a Session that worfy runs is working, its row of the transcript opens by a click or by Enter and
+Space into its latest steps, up to 10, live: each call with the time it began (`10:00:03`), what it does in the words of the
+status line, and a mark of how it ended — a spinner while it runs, a check when done, a cross on an error, each named for a
+screen reader. With none yet the row says "No steps yet". The row of an Agent call shows the call's input under the steps.
+When the Subagent ends, the row is closed and looks and opens as before. A Session worfy does not hold has no steps to open:
+its Subagent's own transcript, opened from the rail, shows them.
 
 **Status.**
 
@@ -736,6 +748,7 @@ draws the same lines from them, from the next step after it connected.
 | The renderer's subscriptions | `src/renderer/push.ts` |
 | Renderer state, fold, labels | `src/renderer/claude-home/subagents.ts` |
 | The status line of a working Subagent | `src/renderer/session/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
+| The steps of a working Subagent | `src/renderer/session/store.ts` (`steps`), `src/renderer/session/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 

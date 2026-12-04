@@ -103,6 +103,11 @@ function changedFile(input: unknown): string | null {
   return Array.isArray(changes) && changes.length === 1 ? field(changes[0], 'path') : null
 }
 
+/** The text of one step of an agent, as its line would show it (shownText): the steps of a Subagent in the transcript. */
+export function stepText(name: string, input: unknown): string {
+  return shownText(toolStatus(name, input))
+}
+
 /** The line of one tool call, Claude Code's or Codex's: the tool as a verb and its main argument made short. */
 export function toolStatus(name: string, input: unknown): string {
   const file = field(input, 'file_path') ?? field(input, 'notebook_path')
@@ -232,9 +237,11 @@ export interface AgentStatus {
   waiting: readonly Waiting[]
   /** The calls of the Subagents that run in the background: their lines outlive the call's answer and the turn. */
   background: ReadonlySet<string>
+  /** The Subagents whose line ended (their call answered, their task finished, the turn or the Session ended): steps kept of them draw none. */
+  ended: ReadonlySet<string>
 }
 
-export const EMPTY_AGENT_STATUS: AgentStatus = { main: null, subagents: new Map(), waiting: [], background: new Set() }
+export const EMPTY_AGENT_STATUS: AgentStatus = { main: null, subagents: new Map(), waiting: [], background: new Set(), ended: new Set() }
 
 /** The tools that start a Subagent: its line begins at the call. */
 const SUBAGENT_TOOLS: ReadonlySet<string> = new Set(['Task', 'Agent'])
@@ -272,6 +279,13 @@ function without<Value>(map: ReadonlyMap<string, Value>, keep: (key: string) => 
   return left.size === map.size ? map : left
 }
 
+/** The Subagents of `status` that `keep` keeps; the others' lines end (AgentStatus.ended). */
+function ending(status: AgentStatus, subagents: ReadonlyMap<string, Thread>, keep: (key: string) => boolean): Pick<AgentStatus, 'subagents' | 'ended'> {
+  const left = without(subagents, keep)
+  if (left === subagents) return { subagents, ended: status.ended }
+  return { subagents: left, ended: new Set([...status.ended, ...[...subagents.keys()].filter((key) => !keep(key))]) }
+}
+
 /** The status after one more event of the Session; `index` is the event's place in the Session's list of events. */
 export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: number): AgentStatus {
   switch (event.type) {
@@ -289,7 +303,8 @@ export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: n
       if (event.phase === 'started') return event.isBackgrounded === true ? { ...status, background: new Set([...status.background, id]) } : status
       const background = new Set(status.background)
       background.delete(id)
-      return { ...status, subagents: without(status.subagents, (key) => key !== id), background }
+      // Its steps may outlive its call in the window (KEEP_EVENTS): its line ends all the same.
+      return { ...status, subagents: without(status.subagents, (key) => key !== id), background, ended: status.ended.has(id) ? status.ended : new Set([...status.ended, id]) }
     }
     case 'state': {
       // A turn may end with no `result`: a crashed Session sends only `state: 'error'` (src/main/agent/session.ts,
@@ -297,8 +312,8 @@ export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: n
       // background, since nothing of theirs comes any more.
       if (event.state !== 'idle' && event.state !== 'error' && event.state !== 'closed') return status
       const main = status.main === null ? null : advance(status.main, event, 'end', index)
-      if (event.state === 'idle') return { ...status, main, subagents: without(status.subagents, (key) => status.background.has(key)), waiting: [] }
-      return { main, subagents: new Map(), waiting: [], background: new Set() }
+      if (event.state === 'idle') return { ...status, main, ...ending(status, status.subagents, (key) => status.background.has(key)), waiting: [] }
+      return { main, ...ending(status, status.subagents, () => false), waiting: [], background: new Set() }
     }
   }
   const step = stepOf(event)
@@ -314,10 +329,10 @@ export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: n
     const start: Mark = { step: 'start', at: at(event), index }
     subagents = new Map(subagents).set(event.id, { last: start, first: start, calls: [] })
   } else if (event.type === 'tool_result' && subagents.has(event.toolUseId) && !status.background.has(event.toolUseId)) {
-    subagents = without(subagents, (key) => key !== event.toolUseId)
+    return { ...status, main, ...ending(status, subagents, (key) => key !== event.toolUseId) }
   } else if (step === 'end') {
     // The turn ended: its foreground Subagents ended with it, and nothing it asked waits any longer.
-    return { ...status, main, subagents: without(subagents, (key) => status.background.has(key)), waiting: [] }
+    return { ...status, main, ...ending(status, subagents, (key) => status.background.has(key)), waiting: [] }
   }
   return { ...status, main, subagents }
 }
@@ -361,11 +376,53 @@ function threadLine(thread: Thread | null, waiting: Waiting | undefined): AgentS
 
 const callsOf = (thread: Thread | null): ReadonlySet<string> => new Set(thread?.calls.map((call) => call.id) ?? [])
 
-/** The line of the main thread (null: none now) and of each running Subagent, by the id of its call. */
-export function agentStatusLines(status: AgentStatus): { main: AgentStatusLine | null; subagents: ReadonlyMap<string, AgentStatusLine> } {
+/** The thread of a Subagent's kept steps, by the list (the store makes a new list for each step): each list is walked once. */
+const threadsOfSteps = new WeakMap<readonly AgentEvent[], { base: Thread | null; thread: Thread | null }>()
+
+/**
+ * A Subagent's thread from its own kept events (store.ts, `steps`), after `base`, what the Session's events say of it:
+ * its call's start, from which the first «Thinking…» counts. The list is short (KEEP_SUBAGENT_EVENTS); a step's place is
+ * its place in the list, and a live event always has its time, which keys the line.
+ */
+function threadOfSteps(events: readonly AgentEvent[], base: Thread | null): Thread | null {
+  const known = threadsOfSteps.get(events)
+  if (known !== undefined && known.base === base) return known.thread
+  let thread = base?.last.step === 'start' ? base : null
+  events.forEach((event, index) => {
+    const step = stepOf(event)
+    if (step !== null) thread = advance(thread, event, step, index)
+  })
+  threadsOfSteps.set(events, { base, thread })
+  return thread
+}
+
+/** The threads of the Subagents that run: those the Session's events started, and those with kept steps whose line did not end. */
+function runningThreads(status: AgentStatus, steps: Readonly<Record<string, readonly AgentEvent[]>> | undefined): Map<string, Thread> {
+  const threads = new Map<string, Thread>()
+  for (const [id, thread] of status.subagents) {
+    const own = steps?.[id]
+    threads.set(id, (own === undefined ? null : threadOfSteps(own, thread)) ?? thread)
+  }
+  for (const id in steps) {
+    if (threads.has(id) || status.ended.has(id)) continue
+    const thread = threadOfSteps(steps[id]!, null)
+    if (thread !== null) threads.set(id, thread)
+  }
+  return threads
+}
+
+/**
+ * The line of the main thread (null: none now) and of each running Subagent, by the id of its call. `steps`: the
+ * latest events of each Subagent, which a live Session's store keeps apart from its main thread (store.ts); a
+ * Subagent's line comes from them when it has any, else from the Session's events.
+ */
+export function agentStatusLines(
+  status: AgentStatus,
+  steps?: Readonly<Record<string, readonly AgentEvent[]>>,
+): { main: AgentStatusLine | null; subagents: ReadonlyMap<string, AgentStatusLine> } {
   const subagents = new Map<string, AgentStatusLine>()
   const claimed = new Set<string>()
-  for (const [id, thread] of status.subagents) {
+  for (const [id, thread] of runningThreads(status, steps)) {
     const calls = callsOf(thread)
     const waiting = status.waiting.filter((each) => each.toolUseId !== null && calls.has(each.toolUseId))
     waiting.forEach((each) => claimed.add(each.requestId))

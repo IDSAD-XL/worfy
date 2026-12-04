@@ -27,7 +27,7 @@ import { buildSubagentTree, flattenSubagents, subagentSignals, type SubagentFile
 import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
-import { useSessions, type SessionLog, type SessionLogs } from '../session/store'
+import { dropSubagentSteps, useSessions, type SessionLog, type SessionLogs } from '../session/store'
 import { useClaudeHome } from './useClaudeHome'
 
 export interface SessionFiles {
@@ -271,6 +271,17 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
     if (root === undefined || ids === '') return
     for (const sessionId of ids.split('\n')) noteRunning(root, sessionId, anyRunning(trees.get(sessionId) ?? EMPTY_TREE))
   }, [root, ids, trees])
+  // The steps a Session's store keeps of a Subagent its tree says ended go (worfy-agent-activity ticket 05): a live
+  // Codex Session sends no event at a Subagent's end, so only its tree tells.
+  useEffect(() => {
+    for (const [sessionId, tree] of trees) {
+      const ended = flattenSubagents(tree).flatMap((info) => {
+        const key = info.status === 'running' ? null : subagentLineKey(info)
+        return key === null ? [] : [key]
+      })
+      if (ended.length > 0) dropSubagentSteps(sessionId, ended)
+    }
+  }, [trees])
   useEffect(() => {
     if (root !== undefined && ids !== '') noteHistory(root, history)
   }, [root, ids, history, bySession])
@@ -299,6 +310,7 @@ const NO_LINES: ReadonlyMap<string, AgentStatusLine> = new Map()
 interface SessionLines {
   track: (events: readonly AgentEvent[], first?: number) => AgentStatus
   status: AgentStatus | null
+  steps: SessionLog['steps']
   lines: ReadonlyMap<string, AgentStatusLine>
 }
 
@@ -325,20 +337,24 @@ const closed = (events: readonly AgentEvent[]): boolean => {
  * line draws again only when that line changes. A closed Session lets its tracker go; one resumed after that starts a
  * new tracker from its first event.
  */
-export function subagentLinesOf(sessionId: string, log: Pick<SessionLog, 'events' | 'first'> | undefined): ReadonlyMap<string, AgentStatusLine> {
-  if (log === undefined || log.events.length === 0 || closed(log.events)) {
+export function subagentLinesOf(sessionId: string, log: Pick<SessionLog, 'events' | 'first' | 'steps'> | undefined): ReadonlyMap<string, AgentStatusLine> {
+  // The store drops every Subagent's steps when the Session closes: steps kept after that came after it.
+  const steps = log?.steps !== undefined && Object.keys(log.steps).length > 0
+  if (log === undefined || (!steps && (log.events.length === 0 || closed(log.events)))) {
     linesBySession.delete(sessionId)
     return NO_LINES
   }
   let kept = linesBySession.get(sessionId)
   if (kept === undefined) {
-    kept = { track: statusTracker(), status: null, lines: NO_LINES }
+    kept = { track: statusTracker(), status: null, steps: undefined, lines: NO_LINES }
     linesBySession.set(sessionId, kept)
   }
+  // A Subagent's steps are kept apart from the main thread (store.ts, `steps`): its line comes from them.
   const status = kept.track(log.events, log.first)
-  if (status === kept.status) return kept.lines
+  if (status === kept.status && log.steps === kept.steps) return kept.lines
   kept.status = status
-  const fresh = agentStatusLines(status).subagents
+  kept.steps = log.steps
+  const fresh = agentStatusLines(status, log.steps).subagents
   let changed = fresh.size !== kept.lines.size
   const lines = new Map<string, AgentStatusLine>()
   for (const [id, line] of fresh) {
