@@ -36,8 +36,52 @@ Source: решение владельца 2026-12-03 (Q10, «да»); найде
 
 - [ ] Test, красный до правки: вызов `stories.ask` ответил «did not answer in time», ответ модели пришёл позже — он показан,
   второго вопроса нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/line-question.test.tsx test/unit/story-ask.test.ts test/contract/stories-handler.test.ts` exit 0 (before the fix exit 1, 6 failed) · mac - · d89a48f71abe03d45a0b7015f84242fbb709246f
 - [ ] Связь пропала: ошибка словами, текст остаётся. Stop после timeout-а останавливает вопрос. Test-ы.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/line-question.test.tsx test/unit/story-ask.test.ts` exit 0 · mac - · d89a48f71abe03d45a0b7015f84242fbb709246f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the 25 unit and contract test files of stories and linked, exit 0 each · mac - · d89a48f71abe03d45a0b7015f84242fbb709246f
 - [ ] (вручную) Сделай: в Stable worfy открой Project другой машины, в Code story задай вопрос к строке, ответ на который
   идёт дольше 30 секунд → Должно быть: ответ показан под строкой, ошибки «did not answer in time» нет.
   - needs: mac stable
+
+## Итог
+
+**Что сделано.** У `stories.ask` новое поле `follow: true` (`src/shared/ipc/stories.ts:282`): вопрос модели не задаётся,
+вызов отвечает концом вопроса, заданного раньше под тем же `questionId`. `StoryAsker.follow` (`src/main/stories/ask.ts:325`)
+отдаёт тот же `Promise`, что и идущий `ask()`; после конца — то, чем вопрос кончился (main помнит концы последних
+`ASK_ENDED_KEPT = 20` вопросов); неизвестный id — `null`, и handler (`src/main/ipc/stories.ts:467`) отвечает `failed` со
+словами «not known here … Ask it again», ничего не читая и не спрашивая. Окно (`src/renderer/stories/LineQuestion.tsx:83`)
+на «did not answer in time» (`LINK_NO_ANSWER`) повторяет вызов с `follow`, пока поле на экране; полоса и строки агента
+остаются, Stop идёт тем же `stories.stop` по `questionId`, и `follow` отвечает `stopped`. На «is unreachable»
+(`LINK_UNREACHABLE`, новый шаблон в `src/shared/ipc/linked.ts`) поле возвращается с текстом вопроса, над ним строка
+«The connection to <Machine> was lost, and the answer did not come. Ask again when <Machine> is back.» Timeout Link-а не
+менялся.
+
+**Решения, где тикет молчит:**
+- Ждать тот же вопрос — повтором `stories.ask` с `follow`, а не новым каналом с событием конца, как у сборки: новый канал
+  потребовал бы правки `test/unit/link-access.test.ts` вне следа. Повтор с `follow` возвращается до чтения gh, git и
+  workflow model, и второй вопрос модели не задаётся даже при гонке с концом вопроса.
+- Сколько ждать — без предела: окно ждёт, пока поле на экране, по 30 s на вызов. Linked machine, которая держит связь, но
+  не отвечает, оставит полосу «отвечает» (Stop тогда тоже ждёт ответа связи).
+- «Ошибка словами» — английский текст окна, как прочие причины от main; `labels.json` (язык story) вне следа и не тронут.
+- Неизвестный main-у `questionId` (Linked machine перезапущена, или прошло больше 20 вопросов) — обычная ошибка `failed`
+  со своей причиной, текст вопроса не сохраняется.
+- Linked machine старой сборки не знает `follow` и задаст вопрос под тем же id заново, если первый уже кончился. Две
+  Machine владельца обычно одной сборки; проверки версии нет.
+- Test-ы окна — в `test/unit/line-question.test.tsx`, где живут test-ы `LineQuestion`; в следе назван
+  `test/unit/story-view.test.tsx`, его не трогал.
+- `story-build.ts` и `one-shot.ts` не менялись: образец 186 прочитан, общего кода не понадобилось.
+- Страница `docs/features/code-stories.md` дополнена (вопрос на Linked machine); перевод — по общему правилу, не здесь.
+
+Проверки (commit d89a48f71):
+- красный test сначала: `node scripts/vitest-electron.mjs test/unit/story-ask.test.ts test/unit/line-question.test.tsx
+  test/contract/stories-handler.test.ts` — exit 1, 6 failed: окно показывало «stories.ask: Mini did not answer in time»,
+  у `StoryAsker` не было `follow`, contract test вызова с `follow` не дождался ответа (timeout 45 s).
+- после правки те же файлы — exit 0 (40 passed); 25 файлов unit и contract test-ов stories и linked — exit 0, 420 passed,
+  1 skipped. `pnpm typecheck` — exit 0; `pnpm lint` (с evidence-check --changed) — exit 0. gate fast не запускался (бриф):
+  весь набор — CI.
+- 8 мутантов, каждый красный: нет проверки, что поле на экране; повтор без `follow`; повтор один раз вместо цикла;
+  «unreachable» как обычная ошибка; `follow` не берёт идущий вопрос; конец вопроса не запоминается; граница 20 на один
+  больше; handler не смотрит на `follow`.
+- Не проверено: две настоящие Machine (ручной пункт — владельцу); `ci-ok` на head PR ждёт Orchestrator.
