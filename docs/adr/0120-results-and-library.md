@@ -39,7 +39,10 @@ Epic `worfy-results`, Ticket 01; spec — [`.scratch/worfy-results/spec.md`](../
 
 2. **Results — раздел вкладки Work; Library — слой по «View all»** (Q26, Q30, Q56; spec, «Решено советником», «Results»
    и «Library»).
-   - **Где.** Results стоит во вкладке Work Project panel между Needs you и In work. Других мест у раздела нет.
+   - **Где.** Results стоит во вкладке Work Project panel между Needs you и In work (Q26). Других мест у раздела нет —
+     это довод этого ADR, spec его прямо не говорит: в других видах и у других Session панели нет (ADR-0119, пункт 2).
+   - **«+» в Project panel** (вторая половина Q26) — два пункта: Scheduled tasks открывает вид Schedules, Pin a Card
+     закрепляет Card вкладкой панели (Pinned Card, пункты 6 и 7).
    - **Порядок и форма.** Плитки — новейшие первыми. Когда Ask-ов в Needs you больше одного, Results показывает один ряд
      из двух плиток, иначе сетку 2×2 — четыре плитки (Q30).
    - **Слияние.** Скриншоты одного Ticket-а — одна плитка с числом остальных («+5»). Светлая и тёмная тема одного снимка
@@ -102,7 +105,12 @@ Epic `worfy-results`, Ticket 01; spec — [`.scratch/worfy-results/spec.md`](../
      ([ADR-0066](0066-read-only-access-for-a-linked-machine.md) не меняется).
    - Вместо картинок у него — плитка «Preview on the other Machine». Картинки Card-ов и прототипов отдаются только своей
      Machine.
-   - Закрепить Card (Pinned Card) — запись; из окна Linked machine закрепить Card нельзя.
+   - Закрепить Card (Pinned Card) из окна Linked machine нельзя при любом уровне доступа, в том числе Full access
+     (spec, «Решено советником», «Linked machine»). Поэтому Pin — канал `local` (`CHANNEL_ACCESS`,
+     `src/shared/ipc/channels.ts`): link adapter отказывает в нём Linked machine ещё до проверки уровня доступа
+     (`src/main/link/ipc-adapter.ts:256`), а не `write`, который ADR-0066 отказывает только при Read only. Строка spec-а
+     «Закрепить Card — запись» («Решения по реализации», «Права») с этим расходится; выбрано прямое «Закрепить Card из
+     окна Linked machine нельзя».
 
 7. **Где живёт состояние; в репозиторий ничего не пишется** (spec, «Решения по реализации», «Где живёт состояние»).
    - Pinned Card (одна на Project) и картинки Card-ов и прототипов — в папке данных Project-а (`<Project data folder>` в
@@ -119,7 +127,7 @@ Epic `worfy-results`, Ticket 01; spec — [`.scratch/worfy-results/spec.md`](../
 - Меняет Amendment ADR-0005 от 2026-12-04: Pinned Card и картинки — новые записи в папке данных Project-а (пункт 7).
 - **ADR-0119 не меняется:** Needs you, In work, Context и Session — как построил Epic `worfy-project-panel`; Results
   встаёт на оставленное им место.
-- **ADR-0066 не меняется:** список — обычный канал `read`, закрепление — `write`.
+- **ADR-0066 не меняется:** список — обычный канал `read`; закрепление — канал `local`, Linked machine его не видит.
 - Не меняются Card-ы на Canvas, вид Code story, матрица Evidence и Acceptance (кроме того, откуда берётся файл Evidence).
 
 **Последствия.**
