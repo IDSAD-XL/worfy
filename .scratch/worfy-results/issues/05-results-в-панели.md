@@ -4,7 +4,7 @@ Type: task
 Status: blocked 2026-12-04T16:55Z
 Blocked reason: ждёт `worfy-project-panel` 03, 05 и 07 (каркас панели, In work, Needs you)
 Waits: agent
-Blocked by: 03 — плюс вне Epic-а worfy-project-panel 03, 05, 07 (epic-status их не проверяет: Orchestrator снимает блок, когда все три влиты)
+Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 1; «Решено советником» («Results», «Открыть», «Linked
 machine»); «Решения по реализации» («Модули» → окно); «Решения по test-ам», Seam 1 и Seam 3; решения владельца Q26, Q28,
 Q30, Q56; истории 1, 2, 4, 5, 6, 7, 13, 21, 22, 23; «Волны», Wave 3; просьба Product Session
