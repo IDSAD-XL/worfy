@@ -73,12 +73,14 @@ Code: `harness/hooks/guard.mjs:2942-2951` · key lines: 2944, 2950
 
 ## 4. Test-ы: отказ на Codex, прежнее поведение везде остальное
 
-Code: `harness/hooks/tests/guard-merge.test.sh:362-372` · key lines: 364, 366, 371, 372
+Code: `harness/hooks/tests/guard-merge.test.sh:364-376` · key lines: 366, 368, 370, 376
 
 ```bash
 expect "scheduled run on Claude Code: gh pr create --fill -> allow" allow "$(bash_ 'gh pr create --fill' "$W")"
 E=(LAND_CODE=0 WORFY_SCHEDULED_RUN=0)
 expect "WORFY_SCHEDULED_RUN=0 on Codex: git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
+E=(LAND_CODE=0 WORFY_SCHEDULED_RUN=true)
+expect "WORFY_SCHEDULED_RUN=true on Codex (the marker is exactly 1): git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
 E=(LAND_CODE=0 WORFY_UNATTENDED=1)
 expect "Autopilot on Codex (WORFY_UNATTENDED alone): git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
 expect "Autopilot on Codex: gh pr create --fill -> allow" allow "$(bash_ 'gh pr create --fill' "$W" "$CODEX")"
@@ -89,10 +91,11 @@ E=(LAND_CODE=0)
 expect "a manual Codex Session: git push -u origin HEAD -> allow" allow "$(bash_ 'git push -u origin HEAD' "$W" "$CODEX")"
 ```
 
-- Что делает: держит вторую половину «Готово, когда»: Claude Code со scheduled run-ом, `WORFY_SCHEDULED_RUN=0`,
-  Autopilot на обоих Vendor-ах и ручная Session Codex — push и `gh pr create` проходят, `push-main` держится.
+- Что делает: держит вторую половину «Готово, когда»: Claude Code со scheduled run-ом, `WORFY_SCHEDULED_RUN=0` и
+  `true` (признак — ровно `1`), Autopilot на обоих Vendor-ах и ручная Session Codex — push и `gh pr create` проходят, `push-main` держится.
   Девять случаев отказа выше этих строк (push без refspec, `git -C`, папка вне Project-а, `-R`, `gh pr new`, `bash -c`,
-  Subagent Codex) были красными до правки.
+  Subagent Codex) были красными до правки. Во втором раунде добавлены `gh -R acme/shop pr create` и
+  `gh --repo acme/shop pr new` — флаг до `pr`, где без пропуска значения `acme/shop` стал бы первым словом.
 - Почему здесь: `harness/hooks/tests/guard-merge.test.sh` назван в Ticket-е как место test-ов правил push на Codex.
 - Без него: mutant «отказ при любом Codex» или «по признаку Autopilot-а» прошёл бы незамеченным.
 - Требование: [Готово, когда](../issues/15-codex-отказ-push-в-guard.md#готово-когда)
@@ -108,8 +111,10 @@ expect "a manual Codex Session: git push -u origin HEAD -> allow" allow "$(bash_
 ## 6. Как проверено
 
 - `bash harness/hooks/tests/guard-merge.test.sh` — до правки guard-а exit 1 (255 passed, 9 failed), после exit 0
-  (264 passed).
-- Семь mutant-ов guard-а на копии Harness-а через `HOOKS_DIR` — все красные; контрольная копия без mutant-а — exit 0.
+  (264 passed); после второго раунда — exit 0 (267 passed).
+- Девять mutant-ов guard-а на копии Harness-а через `HOOKS_DIR` — все красные; контрольная копия без mutant-а — exit 0.
+  Второй раунд: «без пропуска значения `-R`/`--repo`» роняет два новых случая с флагом до `pr`, «признак — любое
+  значение, кроме пустого и `0`» роняет случай `WORFY_SCHEDULED_RUN=true`.
 - `node scripts/vitest-electron.mjs run` по test-ам guard-а (`guard-deny`, `verification-paths`,
   `guard-policy-parity`, `harness-codex-hooks`, `gitattributes`, `no-github-git`) — exit 0.
 - `pnpm lint`, `pnpm typecheck`, `node scripts/check-feature-docs.mjs` — exit 0.

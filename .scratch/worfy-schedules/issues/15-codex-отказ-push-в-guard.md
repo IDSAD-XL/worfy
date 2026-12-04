@@ -37,6 +37,7 @@ change»): guard — путь проверок, без такой записи �
 - [ ] Codex и `WORFY_SCHEDULED_RUN` — отказ push и `gh pr create`; Autopilot на Codex и Claude Code — как раньше. Test-ы,
       красные до правки.
   - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 (264 passed; 9 new deny cases red before the guard change) · mac - · 827f12dd053377bffa9edbbd0866151cab261f66
+  - evidence: test-run pass · `bash harness/hooks/tests/guard-merge.test.sh` exit 0 (267 passed; round 2: gh -R/--repo before pr and WORFY_SCHEDULED_RUN=true cases, red against their mutants) · mac - · 9948a23e9224477c2595fa086a84f2c2e5b13895
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, Windows job-ы guard прошли.
 
 ## Итог
@@ -47,10 +48,12 @@ change»): guard — путь проверок, без такой записи �
 правил push и merge. Без Codex или без признака ничего не меняется: Autopilot (`WORFY_UNATTENDED`) на Codex и Claude
 Code делает push как раньше, `push-main` у него держится. Новый id правила — в заголовке `guard.mjs`.
 
-`harness/hooks/tests/guard-merge.test.sh` — 20 новых случаев; 9 случаев отказа были красными до правки (255 passed,
-9 failed), после — 264 passed. Семь mutant-ов guard-а (без проверки Codex, без проверки признака, признак как
-«задан», без alias `new`, без отказа push, без отказа `gh pr create`, признак Autopilot-а вместо своего) — каждый
-роняет хотя бы один test. Feature page `skills-agents-and-hooks.md` и её перевод — абзац о scheduled run на Codex.
+`harness/hooks/tests/guard-merge.test.sh` — 23 новых случая; 9 случаев отказа были красными до правки (255 passed,
+9 failed), после — 264 passed. Девять mutant-ов guard-а (без проверки Codex, без проверки признака, признак как
+«задан», признак как «не пустой и не `0`», без alias `new`, без пропуска значения `-R`/`--repo`, без отказа push, без
+отказа `gh pr create`, признак Autopilot-а вместо своего) — каждый роняет хотя бы один test. Второй раунд review:
+случаи `gh -R acme/shop pr create` и `gh --repo acme/shop pr new` (флаг до `pr`) и `WORFY_SCHEDULED_RUN=true` — allow;
+красные против своих mutant-ов, зелёные на коде, 267 passed. Feature page `skills-agents-and-hooks.md` и её перевод — абзац о scheduled run на Codex.
 
 Решено по ходу, где Ticket молчит:
 
