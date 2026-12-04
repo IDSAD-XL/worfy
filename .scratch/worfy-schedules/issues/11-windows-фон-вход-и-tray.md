@@ -43,6 +43,7 @@ Windows — Windows CI job на head PR (ADR-0071, ADR-0086), ручной пу�
 - [ ] На Windows обе настройки есть и выключены по умолчанию; в фоне закрытое окно не завершает worfy, в tray — «Open
       worfy» и «Quit».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-windows-background.test.ts test/unit/settings-windows-background.test.tsx` exit 0 · mac - · 50a6fcacec2a6418144827b10b871ce67213c6a9
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-windows-background.test.ts test/unit/settings-windows-background.test.tsx test/unit/schedule-scheduler.test.ts test/contract/schedule-tray-wiring.test.ts` exit 0 · mac - · 4d1efe16c0d84f77fe6cca498a318e2d36f62efc
 - [ ] Платформенный PR: Windows CI job зелёный на head PR.
 - [ ] (вручную) На ПК: включи фон, закрой окно при Active Schedule → worfy в tray; «Open worfy» открывает окно, «Quit»
       завершает; при выключенном фоне закрытое окно завершает worfy, как раньше.
@@ -71,19 +72,34 @@ Electron: store настроек, store Schedule-ов и `browser-window-created
 - `docs/features/app-shell.md`: строка General в таблице разделов Settings называет два переключателя Windows.
 - `test/unit/settings-windows-background.test.tsx`: test раздела General (jsdom); test main —
   `test/unit/schedule-windows-background.test.ts`, как назван в Ticket-е.
+- Второй раунд (замечания review): `src/main/schedules/scheduler.ts` считает scheduled run-ы «в полёте»
+  (`scheduledRunsInFlight`, `onScheduledRunsInFlight`): с момента, когда дата отмечена, до конца run-а, или до того, как
+  стало ясно, что run не стартует. Once становится Finished в `markHandled`, раньше своего run-а; фон теперь остаётся,
+  пока такой run в полёте (`stays()` = Active Schedule или run в полёте), и завершает worfy после его конца. Счёт — на
+  уровне модуля: экземпляр планировщика создаётся в `app.ts`, который правит Ticket 08. Test-ы: два новых в
+  `test/unit/schedule-scheduler.test.ts`; `startWindowsBackground` над поддельным Electron-ом с настоящими store-ами и
+  планировщиком; новый `test/contract/schedule-tray-wiring.test.ts` по тексту `index.ts`; раздел General ещё и на Linux.
 
 Решено по ходу, где Ticket молчит:
 
 - **Старт при входе без Active Schedule** открывает окно: без окна и без значка до worfy не добраться.
-- **Последний Active Schedule пропал, пока окна нет** (пауза, в том числе с Linked machine, удаление, Finished): значок
-  уходит и worfy завершается — как если бы окно закрыли без фона.
+- **Последний Active Schedule пропал, пока окна нет** (пауза, в том числе с Linked machine, удаление, Finished), и
+  scheduled run-а в полёте нет: значок уходит и worfy завершается — как если бы окно закрыли без фона.
 - **Клик по значку** открывает окно, как «Open worfy»; правый клик — меню.
 - **Картинка значка** — иконка самого `worfy.exe` (`app.getFileIcon(process.execPath)`): отдельного файла в сборке нет.
 - **Login item** пишется только при смене переключателя и на старте, если он включён (путь копии мог смениться); на
-  старте с выключенным реестр не трогается. Dev-запуск (`electron.exe`) получает папку приложения первым аргументом.
+  старте с выключенным реестр не трогается. Dev-запуск (`electron.exe`) получает папку приложения первым аргументом, в
+  кавычках: Electron склеивает аргументы через пробел.
 - **Окна входа Integration-ов** при подсчёте окон не считаются (`appWindows`).
 
 Проверено: test-ы `schedule-windows-background` и `settings-windows-background` до кода красные (модуля нет; 2 test-а
 раздела), после — exit 0. Unit- и contract-test-ы затронутых модулей, 62 файла — exit 0. `pnpm typecheck`, `pnpm lint` —
 exit 0. Мутанты 7 из 7 красные. Настоящий tray, login item и окно на Windows не проверены: это Windows CI job и ручной
 пункт на ПК.
+
+Второй раунд: новые test-ы планировщика на прежнем коде красные (нет `scheduledRunsInFlight`); test-ы фона (run в
+полёте, путь с пробелом, `startWindowsBackground`) до правки `tray.ts` красные (5), после — exit 0. Unit- и
+contract-test-ы затронутых модулей, 34 файла — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0. Мутанты 9 из 9 красные:
+счёт после `markHandled`, `stays` без run-ов в полёте, путь без кавычек, `'Active'` → `'Paused'`, без подписок в
+`startWindowsBackground`, без `written = false`, `window-all-closed` снова с `app.quit()`, переключатели при `!== 'mac'`,
+без возврата счёта, когда run не стартовал.

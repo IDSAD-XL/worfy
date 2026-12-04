@@ -11,7 +11,7 @@ closed». Login item и значка в tray не было.
 
 ## 2. Последнее окно закрыто: tray или выход
 
-Code: `src/main/schedules/tray.ts:106-133` · key lines: 108, 112, 122, 123, 129, 132
+Code: `src/main/schedules/tray.ts:113-140` · key lines: 115, 119, 129, 130, 136, 139
 
 ```ts
   /** The last window has closed: the tray when worfy stays in the background, else worfy quits (never on macOS). */
@@ -56,9 +56,42 @@ Code: `src/main/schedules/tray.ts:106-133` · key lines: 108, 112, 122, 123, 129
 - Риски и пробелы test-ов: настоящий `Tray` Electron-а и `window-all-closed` на Windows не проверены, только fakes;
   это Windows CI job и ручной пункт на ПК.
 
-## 3. Login item и старт без окна
+## 3. Once: фон ждёт свой run
 
-Code: `src/main/schedules/tray.ts:84-104` · key lines: 89, 100, 101
+Code: `src/main/schedules/scheduler.ts:297-311` · key lines: 304, 307, 309
+
+```ts
+  /** The dates of one Schedule up to now. */
+  private due(schedule: Schedule, now: number, from: TickSource): void {
+    if (!this.mayRun(schedule)) return
+    const dates = datesUpTo(schedule.rule, schedule.handledUntil, now)
+    if (dates === null) return
+    // In flight before the date is marked dealt with: a Once is Finished from then on, while its run is still to come
+    // (worfy-schedules ticket 11). A run queued keeps the count until it ends (enqueue); anything else gives it back here.
+    flight(1)
+    let queued = false
+    try {
+      queued = this.dealWith(schedule, dates, now, from)
+    } finally {
+      if (!queued) flight(-1)
+    }
+  }
+```
+
+- Что делает: планировщик считает run «в полёте» ещё до `markHandled` и держит счёт до конца run-а (или отдаёт сразу,
+  если run не стартует: Project на паузе, «Missed»). Фон (`stays()` в `tray.ts:85-89`) остаётся, пока есть Active
+  Schedule или run в полёте, и узнаёт об изменении счёта через `onScheduledRunsInFlight`.
+- Почему здесь: замечание review второго раунда: Once становится Finished в `markHandled`, store сообщает об этом
+  сразу, и фон завершал worfy до старта run-а той же даты. Счёт на уровне модуля, а не экземпляра — `app.ts`, где
+  создаётся планировщик, правит Ticket 08; это решено по ходу.
+- Без него: run Once-а (или последней даты правила с COUNT/UNTIL) при закрытом окне терялся бы без строки в истории.
+- Требование: [Что строить](../issues/11-windows-фон-вход-и-tray.md#что-строить)
+- Риски и пробелы test-ов: Run now (Ticket 08) идёт мимо планировщика и в счёт не входит; при закрытом окне его не
+  нажать.
+
+## 4. Login item и старт без окна
+
+Code: `src/main/schedules/tray.ts:91-111` · key lines: 96, 107, 108
 
 ```ts
   /**
@@ -92,9 +125,9 @@ Code: `src/main/schedules/tray.ts:84-104` · key lines: 89, 100, 101
 - Без него: вход в систему открывал бы окно и при включённом фоне; выключение оставляло бы worfy в автозапуске.
 - Требование: [Что строить](../issues/11-windows-фон-вход-и-tray.md#что-строить)
 - Риски и пробелы test-ов: `app.setLoginItemSettings` на Windows не вызывался по-настоящему; dev-запуск получает папку
-  приложения первым аргументом (`loginItemOf`), и это проверено только на fake.
+  приложения первым аргументом в кавычках (`loginItemOf`: Electron склеивает аргументы через пробел), проверено на fake.
 
-## 4. Подключение в main
+## 5. Подключение в main
 
 Code: `src/main/index.ts:355-360` · key lines: 358, 360
 
@@ -115,7 +148,7 @@ Code: `src/main/index.ts:355-360` · key lines: 358, 360
 - Риски и пробелы test-ов: test-ы старта `index.ts` (`app-user-model-id`, `startup-failure`) идут с выключенными
   переключателями; старт без окна в них не проверен.
 
-## 5. Два переключателя только на Windows
+## 6. Два переключателя только на Windows
 
 Code: `src/renderer/settings/GeneralSection.tsx:269-284` · key lines: 269, 271, 277
 
@@ -147,7 +180,7 @@ Code: `src/renderer/settings/GeneralSection.tsx:269-284` · key lines: 269, 271,
 - Требование: [Что строить](../issues/11-windows-фон-вход-и-tray.md#что-строить)
 - Риски и пробелы test-ов: платформа берётся из user agent окна; на настоящем Windows раздел не открывался.
 
-## 6. Как проверено
+## 7. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/schedule-windows-background.test.ts` — до кода exit 1 (модуля нет), после —
   exit 0 (14 test-ов); `test/unit/settings-windows-background.test.tsx` — до правки раздела 2 test-а красные, после exit 0.
@@ -155,13 +188,21 @@ Code: `src/renderer/settings/GeneralSection.tsx:269-284` · key lines: 269, 271,
 - Мутанты 7 из 7 красные: выход при закрытом окне всегда, без выхода при пропаже Active Schedule, login item на каждую
   смену настроек, старт без окна без аргумента входа, фон и на Linux, патч переключателей не доходит до store,
   переключатели и на macOS.
+- Второй раунд: новые test-ы планировщика на прежнем коде красные (нет `scheduledRunsInFlight`), test-ы фона до правки
+  `tray.ts` красные (5); после — exit 0. Unit- и contract-test-ы затронутых модулей, 34 файла — exit 0; `pnpm typecheck`,
+  `pnpm lint` — exit 0. Мутанты 9 из 9 красные: счёт после `markHandled`, `stays` без run-ов в полёте, путь без
+  кавычек, `'Active'` → `'Paused'`, без подписок, без `written = false`, `window-all-closed` с `app.quit()`,
+  переключатели при `!== 'mac'`, без возврата счёта.
 
 ## Проверить себя
 
 1. Почему worfy завершается сам, если при закрытом окне последний Schedule поставили на паузу?
-   - Ответ: значок есть только при Active Schedule; без окна и без значка до worfy не добраться, поэтому `update` зовёт
-     `quit`.
-   - Строки: `src/main/schedules/tray.ts:129-132`
-2. Почему вход в систему открывает окно, если фон включён, но Active Schedule нет?
+   - Ответ: значок есть только при Active Schedule или run-е в полёте; без окна и без значка до worfy не добраться,
+     поэтому `update` зовёт `quit`.
+   - Строки: `src/main/schedules/tray.ts:136-139`
+2. Почему Once, ставший Finished в момент своей даты, не завершает фоновый worfy до своего run-а?
+   - Ответ: планировщик берёт счёт run-а в полёте до `markHandled`, а `stays()` верно и при run-е в полёте.
+   - Строки: `src/main/schedules/scheduler.ts:304-309`
+3. Почему вход в систему открывает окно, если фон включён, но Active Schedule нет?
    - Ответ: `startsHidden` требует и аргумент входа, и `stays()`, а `stays()` без Active Schedule ложно.
-   - Строки: `src/main/schedules/tray.ts:88-89`
+   - Строки: `src/main/schedules/tray.ts:95-96`
