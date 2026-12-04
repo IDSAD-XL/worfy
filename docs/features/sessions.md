@@ -649,6 +649,16 @@ Node goes back to its place.
 open state is kept per Session in the window's memory. With none there, the block says "No Subagents yet". A click opens the
 Subagent's transcript, read-only.
 
+**Status line.** While a Subagent of a Session worfy runs is working, it says what it does now and how long this step has
+taken: `Reading notes.md · 12 s`, then `· 6 min`. A tool is a verb with its main argument, a file by its name only, an
+argument cut to 48 characters; between steps it reads `Thinking…`. The line takes the last line of its Node, in place of what
+the Subagent was asked; a line of its own under its name in the rail; and the place of `running` on its row of the transcript.
+Each is cut to its width, with the whole line in the tooltip. The Subagent's own steps make it: for Claude Code its tool calls in
+the Session's stream, a background Subagent's too, after the turn ended; for Codex the commands, file changes and MCP calls
+of its thread. When the Subagent ends, the line goes and everything looks as before. A Subagent of a Session worfy does not
+hold (a terminal, Claude desktop) has no line. A Bash call of a Subagent that Claude Code reports as a task of its own is no
+Subagent: it gets no line.
+
 **Status.**
 
 | Status | When |
@@ -678,6 +688,8 @@ nothing is left. Hidden entries survive a restart, up to the latest 20 000 per S
 
 The answer has to fit one link message. When it does not, the texts of results and answers are cut, first to 1000 characters,
 then to 200, then to the summary line, and the answer says that it was truncated. With read-only access, Hide does not show.
+The status lines are not in that answer: the Linked machine gets the Session's events as a window of this Machine does and
+draws the same lines from them, from the next step after it connected.
 
 ### How it works
 
@@ -694,6 +706,12 @@ then to 200, then to the summary line, and the answer says that it was truncated
 - **Quiet is a mark, not a status.** A file that stands still says nothing certain about the Subagent, so it stays `running`
   and only gets `quiet N min`. The threshold is the 10 minutes after which a Session's turn counts as quiet
   (`QUIET_MARK_MS` in `src/shared/agent/quiet.ts`).
+- **The status line comes from the live events, not the files.** A Claude Code Subagent's steps carry the id of its Agent call
+  (`parentToolUseId`), in the foreground and the background alike; a file is read every few seconds and would lag. A Codex
+  Subagent's items come on the Session's own connection with its thread's id, and the Codex driver gives its commands, file
+  changes and MCP calls out as calls under that id. One module (`src/renderer/session/agent-status.ts`) turns the events into
+  lines, one event at a time, and the window's one clock moves their time. The line shows only while the tree says the
+  Subagent runs, so a step that never got its answer does not outlive it.
 
 ### Implementation
 
@@ -707,6 +725,7 @@ then to 200, then to the summary line, and the answer says that it was truncated
 | When it is read again and sent | `src/main/push/scheduler.ts`, `src/main/push/transcripts.ts`, `src/main/usage/transcript-index/changes.ts` |
 | The renderer's subscriptions | `src/renderer/push.ts` |
 | Renderer state, fold, labels | `src/renderer/claude-home/subagents.ts` |
+| The status line of a working Subagent | `src/renderer/session/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 

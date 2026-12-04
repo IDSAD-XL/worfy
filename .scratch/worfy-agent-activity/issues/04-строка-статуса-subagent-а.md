@@ -1,7 +1,8 @@
 # 04 — Строка статуса работающего Subagent-а: Subagent Node, Subagents rail, строка Subagent-а в transcript
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T19:01Z
+Branch: worfy-agent-activity/04
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», пункт 2; «Решено советником» («Источник шагов», «Codex»,
 «Linked machine»); «Решения по реализации» («Строка Subagent-а на Canvas»); «Решения по test-ам», Seam 3; истории 4,

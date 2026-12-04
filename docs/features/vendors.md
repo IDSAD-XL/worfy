@@ -206,8 +206,9 @@ opens Settings → Vendors ([Onboarding](onboarding.md)).
 - **Codex's items become worfy's events.** Streamed text gives `delta`, a finished agent message `text`, a reasoning summary
   `thinking`. Commands, file changes and MCP tool calls give `tool_use` and `tool_result`. The end of a turn gives `result`,
   token use gives `context`, and an approval request gives `permission_request` with Codex's four answers. The events of
-  other threads of the process, a Subagent's, are not shown in the Session's transcript: the tree of Subagents is read from
-  the threads (`thread/list`, `thread/read`) in a short-lived process of its own. In a thread read back from the history,
+  other threads of the process, a Subagent's, are not shown in the Session's transcript: only that Subagent's commands, file
+  changes and MCP calls go out, as `tool_use` and `tool_result` under its thread's id, for its status line (Sessions,
+  Subagent). The tree of Subagents is read from the threads (`thread/list`, `thread/read`) in a short-lived process of its own. In a thread read back from the history,
   Codex's items about Subagents become `subagent` events, so the Session's history shows a row per Subagent.
 - **The queue is worfy's.** A Codex Session queues messages in main as a Claude Code Session does. Codex's own queue is an
   experimental method. The driver can steer a running turn (`turn/steer`), but the Session hands it a message only between

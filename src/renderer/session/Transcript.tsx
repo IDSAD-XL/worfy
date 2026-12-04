@@ -12,7 +12,7 @@ import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
 import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
-import { statusTracker } from './agent-status'
+import { agentStatusLines, statusTracker, type AgentStatusLine } from './agent-status'
 import { Narration } from './Narration'
 import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, toolSegments, type SubagentRun, type ToolCall, type TranscriptItem } from './fold'
 import { formatDuration } from './format'
@@ -28,6 +28,7 @@ import { NowContext, useRowTime, useToday } from './row-time'
 import { RowTime } from './RowTime'
 import { rowTypes } from './rows/index'
 import type { NarrationLines } from './store'
+import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
@@ -336,8 +337,30 @@ function json(value: unknown): string {
   }
 }
 
-function SubagentStatus({ run }: { run: SubagentRun }) {
+/**
+ * The status lines of the working Subagents of a live Session (agent-status.ts), by the id their steps name them by:
+ * a Claude Code Subagent's Agent call, a Codex Subagent's thread (worfy-agent-activity ticket 04). Empty for a
+ * transcript read from a file: a Session worfy does not hold shows its Subagents as before.
+ */
+const NO_SUBAGENT_LINES: ReadonlyMap<string, AgentStatusLine> = new Map()
+const SubagentLines = createContext<ReadonlyMap<string, AgentStatusLine>>(NO_SUBAGENT_LINES)
+
+/** While a Subagent with a status line runs, «running» gives the line its room, as much as the row can spare. */
+const STEP_STATUS = { flex: '0 1 auto', minWidth: 0, maxWidth: '60%' } as const
+
+/** `callId`: the Agent call that started the Subagent, when known; its line is found by it, else by the task's id. */
+function SubagentStatus({ run, callId }: { run: SubagentRun; callId?: string | undefined }) {
+  const lines = useContext(SubagentLines)
   if (run.status === null) {
+    const step = (callId === undefined ? undefined : lines.get(callId)) ?? lines.get(run.taskId)
+    if (step !== undefined) {
+      return (
+        <span className="w-tr__status w-tr__status--working" style={STEP_STATUS}>
+          <Spinner />
+          <SubagentStatusLine line={step} testId="transcript-subagent-line" />
+        </span>
+      )
+    }
     return (
       <span className="w-tr__status w-tr__status--working">
         <Spinner />
@@ -355,7 +378,7 @@ function SubagentStatus({ run }: { run: SubagentRun }) {
 }
 
 function ToolStatus({ call }: { call: ToolCall }) {
-  if (call.subagent) return <SubagentStatus run={call.subagent} />
+  if (call.subagent) return <SubagentStatus run={call.subagent} callId={call.id} />
   if (call.result === null) {
     return (
       <span className="w-tr__status w-tr__status--working" data-testid="tool-running">
@@ -649,7 +672,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
             <span className="w-tr__tool-summary" data-find={item.run.description === null ? undefined : find('subagent')}>
               {item.run.description ?? item.run.taskId}
             </span>
-            <SubagentStatus run={item.run} />
+            <SubagentStatus run={item.run} callId={item.toolUseId} />
           </div>
         </Row>
       )
@@ -841,8 +864,14 @@ export function Transcript(props: TranscriptProps) {
   const pinned = useMemo(() => openRequests(items, events, sessionId), [items, events, sessionId])
   // What the advisor does now, from the latest events (ticket 29): only while a Product Session's turn runs. The
   // tracker takes in only the events that came since the last render (agent-status.ts, worfy-agent-activity 02).
+  // The same status gives the line of each working Subagent of a live Session (worfy-agent-activity ticket 04); a
+  // transcript read from a file has none.
   const [trackStatus] = useState(statusTracker)
-  const status = useMemo(() => (inProduct && working ? advisorLine(trackStatus(events, firstIndex)) : null), [inProduct, working, events, firstIndex, trackStatus])
+  const live = sessionId !== null
+  const agentStatus = useMemo(() => (live || (inProduct && working) ? trackStatus(events, firstIndex) : null), [live, inProduct, working, events, firstIndex, trackStatus])
+  const status = useMemo(() => (inProduct && working && agentStatus !== null ? advisorLine(agentStatus) : null), [inProduct, working, agentStatus])
+  // A row's line redraws only when its own text or step changes (SubagentStatusLine).
+  const subagentLines = useMemo(() => (live && agentStatus !== null ? agentStatusLines(agentStatus).subagents : NO_SUBAGENT_LINES), [live, agentStatus])
   const now = useToday()
   const [lines] = useState(() => new Map<string, LineState>())
   const log = useRef<HTMLDivElement>(null)
@@ -1320,7 +1349,9 @@ export function Transcript(props: TranscriptProps) {
           </div>
         ) : null}
         <NowContext.Provider value={now}>
-          <Lines.Provider value={lines}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</Lines.Provider>
+          <Lines.Provider value={lines}>
+            <SubagentLines.Provider value={subagentLines}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</SubagentLines.Provider>
+          </Lines.Provider>
         </NowContext.Provider>
       </div>
       <div ref={announced} className="w-qsr" aria-live="polite" data-testid="transcript-copied" />
