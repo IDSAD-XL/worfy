@@ -58,8 +58,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решено советник
 - [ ] «Итог» отвечает на три вопроса для foreground и background Subagent-а Claude Code и для Subagent-а Codex, с
       выводом запуска и ценой каждого запуска.
   - evidence: commit pass · worfy-agent-activity/01: result of the live run and the source of steps per case · - - · b2aa25332722261dc7135dc73dea5cda74239c79
+  - evidence: commit pass · worfy-agent-activity/01: a step starts at tool_use, not at the late local_bash task_started · - - · e5598fdbbc18a09e1b87c5cd68d49ef9a6a0bf30
 - [ ] «Итог» называет источник шагов для каждого случая, который возьмут Ticket-ы 04 и 05.
   - evidence: commit pass · worfy-agent-activity/01: result of the live run and the source of steps per case · - - · b2aa25332722261dc7135dc73dea5cda74239c79
+  - evidence: commit pass · worfy-agent-activity/01: a step starts at tool_use, not at the late local_bash task_started · - - · e5598fdbbc18a09e1b87c5cd68d49ef9a6a0bf30
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · f6143ce277a3836dd9dd7842544bcedbb0b2c742
 
