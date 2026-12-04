@@ -385,15 +385,17 @@ describe('the steps of Subagents', () => {
     const { store, accept, logOf } = await open()
     const lists = store.KEEP_SUBAGENT_LISTS
     // A Codex Session sends no end of its Subagents: only the cap bounds their lists.
-    for (let index = 0; index < lists; index += 1) accept(A, step(`s-${String(index)}`, `thr-${String(index)}`))
-    // The first one steps again: now the second stepped longest ago.
+    for (let index = 0; index < lists - 1; index += 1) accept(A, step(`s-${String(index)}`, `thr-${String(index)}`))
+    // The first one steps again while there is still room: now the second stepped longest ago.
     accept(A, step('s-again', 'thr-0'))
     accept(A, step('s-new', 'thr-new'))
+    expect(Object.keys(logOf(A)?.steps ?? {})).toHaveLength(lists)
+    accept(A, step('s-newer', 'thr-newer'))
     const kept = Object.keys(logOf(A)?.steps ?? {})
     expect(kept).toHaveLength(lists)
     expect(kept).not.toContain('thr-1')
     expect(kept).toContain('thr-0')
-    expect(kept.at(-1)).toBe('thr-new')
+    expect(kept.slice(-3)).toEqual(['thr-0', 'thr-new', 'thr-newer'])
   })
 
   it('of the Subagents named go when asked (their tree says they ended); the log is the same while none was kept', async () => {
