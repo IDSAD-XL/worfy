@@ -1,7 +1,8 @@
 # 06 — Сводка Epic-а в шапке Epic frame: возвраты по Ticket-ам Epic-а, самые частые первыми
 
 Type: task
-Status: claimed 2026-12-04T22:50Z
+Status: done 2026-12-04T23:45Z
+PR: #2638
 Branch: worfy-ticket-path/06
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», пункт 4; «Решения владельца», 2026-12-04, ответы на вопросы 1–3
@@ -48,11 +49,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», пункт 
       строкой; индикатор чтения, пока идёт чтение.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-returns-action.test.tsx test/unit/epic-returns.test.ts` exit 0 · mac - · f33efe1e5726d3cc7d2b2e36cb9b8168f0ed8019
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-returns-action.test.tsx test/unit/epic-returns.test.ts` exit 0 (review round 1) · mac - · 09989f150e32cbf50bb4abe4ea1b4ee9b8b32f0b
+  - evidence: review pass · PR #2638 · - - · 0cda18741a90f5d9045043792c8cc592a64c1c7f
 - [ ] Contract test на fake `gh`: сводка читает только по нажатию; число вызовов на Epic из 28 Ticket-ов не больше 84.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-returns.test.ts` exit 0 · mac - · f33efe1e5726d3cc7d2b2e36cb9b8168f0ed8019
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-returns.test.ts` exit 0 (review round 1) · mac - · 09989f150e32cbf50bb4abe4ea1b4ee9b8b32f0b
+  - evidence: review pass · PR #2638 · - - · 0cda18741a90f5d9045043792c8cc592a64c1c7f
 - [ ] axe без нарушений; действие открывается с клавиатуры.
+  - evidence: review pass · PR #2638 · - - · 0cda18741a90f5d9045043792c8cc592a64c1c7f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47445722457/job/145444739861 · ci - · 0cda18741a90f5d9045043792c8cc592a64c1c7f
 
 ## Итог
 

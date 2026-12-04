@@ -179,3 +179,40 @@ Code: `src/renderer/canvas/actions/EpicReturns.tsx:81-92` · key lines: 84, 87, 
    - Ответ: его причина неизвестна; по решению владельца он считается отдельной строкой, иначе смешался бы с вердиктами
      Gate.
    - Строки: `src/shared/flight-recorder/epic-returns.ts:75-82`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of worfy-ticket-path 06 (the Epic's returns summary in the Epic frame header), head 0cda18741 (rebased onto main with the merged red-main fix #2636), two lenses (correctness, tests), only the delta 3967cd839..0cda18741 on the three round-1 items.
+>
+> Checked and right:
+> 1. The shared search answer goes only to Tickets unread at the start of the summary (src/main/flight-recorder/ticket-path-reader.ts:227-228; `unread` is taken from the same `refs` array, so the identity check holds). A Ticket the poll forgot mid-read and a `failed` path that went stale meanwhile are read by their own branch (`--head`). Mutant «shared for all» red: 2 new contract tests in test/contract/epic-returns.test.ts.
+> 2. `ref.epic === epic` is pinned by an `ep2` Epic whose name starts with the Epic's: the round-1 mutant `ref.epic.startsWith(epic)` is red (6 tests, among them «gives the Tickets of the Epic only…»).
+> 3. A return with `cause.kind: 'unknown'` goes to the «cause unknown» line, not to the pairs (test/unit/epic-returns.test.ts:83): the mutant without `'unknown'` in `isUnknown` (src/shared/flight-recorder/epic-returns.ts:36) is red.
+>
+> No new findings in the delta. The round-1 lows stay (not blocking): a second search when the popover is reopened during a read; «GitHub did not answer» paths kept in memory without a re-read; summaryOf with an unread Ticket and readEpic's failure paths untested; isUnknown/tally repeat ticket-path.ts.
+>
+> Ran (reviewers): vitest epic-returns ×3, ticket-path-reader, ticket-path-ipc, link-access, ci-scope-e2e: exit 0, 135 passed (both); pnpm typecheck exit 0 (both); 6 mutants, all red. Not run: e2e, axe and keyboard in the built app (CI).
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 226247
+
+Code: `src/main/flight-recorder/ticket-path-reader.ts:227-228` · key lines: 227
+
+```ts
+      const own = unread.includes(ref) ? shared : undefined
+      paths.push({ ticket: ticketIdOf(ref), state: await (entry?.running ?? entry?.state ?? this.fetch(projectId, ref, own)) })
+```
+
+Code: `test/unit/epic-returns.test.ts:83-83` · key lines: 83
+
+```ts
+  it('counts a return with no cause at all (a Run\'s Stage spans) on the unknown line too, never in the pairs', () => {
+```
+
+Code: `src/shared/flight-recorder/epic-returns.ts:36-36` · key lines: 36
+
+```ts
+const isUnknown = (item: PathReturn): boolean => item.cause.kind === 'new-commit' || item.cause.kind === 'unknown'
+```
