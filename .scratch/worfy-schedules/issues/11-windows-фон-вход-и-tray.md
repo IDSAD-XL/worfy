@@ -1,7 +1,8 @@
 # 11: Windows — работа в фоне, запуск при входе и значок в tray
 
 Type: task
-Status: claimed 2026-12-04T16:15Z
+Status: done 2026-12-04T17:24Z
+PR: #2595
 Branch: worfy-schedules/11
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решения по реализации» («Windows»); решения владельца Q11 grilling-а и
@@ -44,11 +45,14 @@ Windows — Windows CI job на head PR (ADR-0071, ADR-0086), ручной пу�
       worfy» и «Quit».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-windows-background.test.ts test/unit/settings-windows-background.test.tsx` exit 0 · mac - · 50a6fcacec2a6418144827b10b871ce67213c6a9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-windows-background.test.ts test/unit/settings-windows-background.test.tsx test/unit/schedule-scheduler.test.ts test/contract/schedule-tray-wiring.test.ts` exit 0 · mac - · 4d1efe16c0d84f77fe6cca498a318e2d36f62efc
+  - evidence: review pass · PR #2595 · - - · 0a5a9ab906f85f59df315fe92f8114a0b0395762
 - [ ] Платформенный PR: Windows CI job зелёный на head PR.
+  - evidence: review pass · PR #2595 · - - · 0a5a9ab906f85f59df315fe92f8114a0b0395762
 - [ ] (вручную) На ПК: включи фон, закрой окно при Active Schedule → worfy в tray; «Open worfy» открывает окно, «Quit»
       завершает; при выключенном фоне закрытое окно завершает worfy, как раньше.
   - needs: windows stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47383149100/job/145226616888 · ci - · 0a5a9ab906f85f59df315fe92f8114a0b0395762
 
 ## Итог
 
