@@ -106,11 +106,13 @@ Epic `worfy-results`, Ticket 01; spec — [`.scratch/worfy-results/spec.md`](../
    - Вместо картинок у него — плитка «Preview on the other Machine». Картинки Card-ов и прототипов отдаются только своей
      Machine.
    - Закрепить Card (Pinned Card) из окна Linked machine нельзя при любом уровне доступа, в том числе Full access
-     (spec, «Решено советником», «Linked machine»). Поэтому Pin — канал `local` (`CHANNEL_ACCESS`,
-     `src/shared/ipc/channels.ts`): link adapter отказывает в нём Linked machine ещё до проверки уровня доступа
-     (`src/main/link/ipc-adapter.ts:256`), а не `write`, который ADR-0066 отказывает только при Read only. Строка spec-а
-     «Закрепить Card — запись» («Решения по реализации», «Права») с этим расходится; выбрано прямое «Закрепить Card из
-     окна Linked machine нельзя».
+     (spec, «Решено советником», «Linked machine»). Pin — канал `project`: только такой канал окно Linked machine шлёт
+     на Machine Project-а, а `local` ушёл бы в main своей Machine и закрепил бы Card не там (`routeOf`,
+     `src/renderer/ipc.ts:60-62`). Handler Pin отказывает с причиной каждому вызову, пришедшему через Link, при любом
+     уровне доступа: такой вызов он узнаёт по `isRemoteCall` (`src/main/link/caller.ts:20`), как уже отказывает
+     `src/main/ipc/projects.ts:334`. Окно Linked machine Pin не предлагает. Оба — Ticket 09. Строка spec-а «Закрепить
+     Card — запись» («Решения по реализации», «Права») с этим расходится: `write` ADR-0066 отказывает только при Read
+     only; выбрано прямое «Закрепить Card из окна Linked machine нельзя».
 
 7. **Где живёт состояние; в репозиторий ничего не пишется** (spec, «Решения по реализации», «Где живёт состояние»).
    - Pinned Card (одна на Project) и картинки Card-ов и прототипов — в папке данных Project-а (`<Project data folder>` в
@@ -127,7 +129,8 @@ Epic `worfy-results`, Ticket 01; spec — [`.scratch/worfy-results/spec.md`](../
 - Меняет Amendment ADR-0005 от 2026-12-04: Pinned Card и картинки — новые записи в папке данных Project-а (пункт 7).
 - **ADR-0119 не меняется:** Needs you, In work, Context и Session — как построил Epic `worfy-project-panel`; Results
   встаёт на оставленное им место.
-- **ADR-0066 не меняется:** список — обычный канал `read`; закрепление — канал `local`, Linked machine его не видит.
+- **ADR-0066 не меняется:** список — обычный канал `read`; закрепление — канал `project`, чей handler отказывает любому вызову через Link, какой бы ни был
+  уровень доступа (пункт 6).
 - Не меняются Card-ы на Canvas, вид Code story, матрица Evidence и Acceptance (кроме того, откуда берётся файл Evidence).
 
 **Последствия.**

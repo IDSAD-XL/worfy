@@ -232,7 +232,8 @@ worfy ничего не пишет в репозитории Project-ов — н
   Card); как снимается картинка, решает ADR spike-а, Ticket 02.
   - **Pinned Card** — одна на Project: какая Card закреплена вкладкой Project panel. Пишет только main, по Pin в деталях
     Card-а или «+» → Pin a Card; Node-ы Card-а на Canvas не меняются. Из окна Linked machine закрепить Card нельзя
-    ни при каком уровне доступа: Pin — канал `local`, и Linked machine с Full access этот файл тоже не пишет.
+    ни при каком уровне доступа: Pin — канал `project`, handler которого отказывает с причиной каждому вызову через
+    Link (`isRemoteCall`), и Linked machine с Full access этот файл тоже не пишет.
   - **Картинки Card-ов и прототипов** — снимки для плиток Results и Library. Пишет только main, после снимка; лежат
     рядом с данными Card-а и уходят вместе с Card-ой и с Project-ом. Отдаются только своей Machine: Linked machine
     вместо них видит плитку «Preview on the other Machine».

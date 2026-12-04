@@ -396,7 +396,7 @@ _Avoid_: артефакт, результат (как имя в интерфей
 _Avoid_: галерея, gallery, медиатека, артефакты, история (без уточнения)
 
 **Pinned Card**:
-Card, закреплённая вкладкой Project panel, чтобы работать с ней рядом с разговором Orchestrator-а; одна на Project. Это та же Card, с тем же мостом и теми же правами, что на Canvas, а не копия: её Node-ы на Canvas не меняются. Закрепляют её Pin в деталях Card-а или «+» → Pin a Card; запись — в папке данных Project-а, в репозиторий не попадает; из окна Linked machine закрепить Card нельзя ни при каком уровне доступа, даже Full access ([ADR-0120](docs/adr/0120-results-and-library.md), Amendment [ADR-0005](docs/adr/0005-worfy-own-state-inventory.md) от 2026-12-04).
+Card, закреплённая вкладкой Project panel, чтобы работать с ней рядом с разговором Orchestrator-а; одна на Project. Это та же Card, с тем же мостом и теми же правами, что на Canvas, а не копия: её Node-ы на Canvas не меняются. Закрепляют её Pin в деталях Card-а или «+» → Pin a Card; запись — в папке данных Project-а, в репозиторий не попадает; из окна Linked machine закрепить Card нельзя ни при каком уровне доступа, даже Full access: окно Linked machine Pin не предлагает, а Machine Project-а отказывает с причиной каждому Pin, пришедшему через Link ([ADR-0120](docs/adr/0120-results-and-library.md), Amendment [ADR-0005](docs/adr/0005-worfy-own-state-inventory.md) от 2026-12-04).
 _Avoid_: закреплённая карточка, pinned widget, pinned Node (Node на Canvas не закрепляется)
 
 **Settings**:
