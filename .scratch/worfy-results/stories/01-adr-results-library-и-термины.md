@@ -103,7 +103,7 @@ Code: `docs/adr/0107-workflow-read-from-main-branch.md:108-115` · key lines: 10
 
 ## 6. Amendment ADR-0005 — Pinned Card и картинки в папке данных Project-а
 
-Code: `docs/adr/0005-worfy-own-state-inventory.md:230-238` · key lines: 230, 234, 236
+Code: `docs/adr/0005-worfy-own-state-inventory.md:230-239` · key lines: 230, 234, 237
 
 ```md
 - 2026-12-04 — Epic `worfy-results`, Ticket 01 ([ADR-0120](0120-results-and-library.md), пункты 6 и 7): ещё две записи в
@@ -111,7 +111,8 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:230-238` · key lines: 230, 23
   Card); как снимается картинка, решает ADR spike-а, Ticket 02.
   - **Pinned Card** — одна на Project: какая Card закреплена вкладкой Project panel. Пишет только main, по Pin в деталях
     Card-а или «+» → Pin a Card; Node-ы Card-а на Canvas не меняются. Из окна Linked machine закрепить Card нельзя
-    ни при каком уровне доступа: Pin — канал `local`, и Linked machine с Full access этот файл тоже не пишет.
+    ни при каком уровне доступа: Pin — канал `project`, handler которого отказывает с причиной каждому вызову через
+    Link (`isRemoteCall`), и Linked machine с Full access этот файл тоже не пишет.
   - **Картинки Card-ов и прототипов** — снимки для плиток Results и Library. Пишет только main, после снимка; лежат
     рядом с данными Card-а и уходят вместе с Card-ой и с Project-ом. Отдаются только своей Machine: Linked machine
     вместо них видит плитку «Preview on the other Machine».
@@ -119,9 +120,11 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:230-238` · key lines: 230, 23
 
 - Что делает: вносит две новые записи в инвентарь собственного состояния worfy.
 - Почему здесь: файл назван в тикете; «Закреплённая Card и картинки — папка данных Project-а» — spec, «Где живёт
-  состояние». Имена файлов не названы: их выберут Ticket-ы 07–09 вместе с кодом записи. Pin — канал `local`, а не
-  `write`: spec говорит и «Закрепить Card из окна Linked machine нельзя», и «Закрепить Card — запись», а `write`
-  ADR-0066 отказывает только при Read only; выбрано прямое «нельзя» (ревью r1).
+  состояние». Имена файлов не названы: их выберут Ticket-ы 07–09 вместе с кодом записи. Pin — канал `project`,
+  handler которого отказывает каждому вызову через Link: spec говорит и «Закрепить Card из окна Linked machine нельзя»,
+  и «Закрепить Card — запись», а `write` ADR-0066 отказывает только при Read only; выбрано прямое «нельзя» (ревью r1).
+  Канал `local` не подошёл: окно Linked machine шлёт его в main своей Machine (`routeOf`, `src/renderer/ipc.ts:60-62`),
+  и Pin прошёл бы не на той Machine (ревью r2).
 - Без него: Ticket-ы 07–09 писали бы файлы, которых нет в инвентаре ADR-0005, а Linked machine с Full access могла бы
   закрепить Card.
 - Требование: [Решения по реализации](../spec.md#решения-по-реализации)

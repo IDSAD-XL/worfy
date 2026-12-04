@@ -44,13 +44,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решение», 1, 2, 4; �
 - [ ] ADR принят по форме проекта и называет все решения из «Что строить», 1, со ссылками на spec.
   - evidence: commit pass · worfy-results/01: ADR-0120 Results and Library, ADR-0107 and ADR-0005 amendments, glossary terms · - - · 99410510139cdab918aac374b119331dd7b27436
   - evidence: commit pass · worfy-results/01: review r1 fixes in ADR-0120, the ADR-0107 and ADR-0005 amendments and CONTEXT.md · - - · 2b10586c148359d8cf6b612517cbbcbc10abef08
+  - evidence: commit pass · worfy-results/01: review r2 fix, Pin is a project channel that refuses every call over Link · - - · b3914b735ffcd2ee71233042201db90d6fac6ecd
 - [ ] ADR-0107 и ADR-0005 несут датированные Amendment-ы.
   - evidence: commit pass · worfy-results/01: ADR-0120 Results and Library, ADR-0107 and ADR-0005 amendments, glossary terms · - - · 99410510139cdab918aac374b119331dd7b27436
   - evidence: commit pass · worfy-results/01: review r1 fixes in ADR-0120, the ADR-0107 and ADR-0005 amendments and CONTEXT.md · - - · 2b10586c148359d8cf6b612517cbbcbc10abef08
+  - evidence: commit pass · worfy-results/01: review r2 fix, Pin is a project channel that refuses every call over Link · - - · b3914b735ffcd2ee71233042201db90d6fac6ecd
 - [ ] В `CONTEXT.md` есть Result, Library и Pinned Card.
   - evidence: commit pass · worfy-results/01: ADR-0120 Results and Library, ADR-0107 and ADR-0005 amendments, glossary terms · - - · 99410510139cdab918aac374b119331dd7b27436
   - evidence: commit pass · worfy-results/01: Result time in CONTEXT.md names only the kinds with one rule · - - · ec46922d653fc3748f2584f50898d542f4f3cd5d
   - evidence: commit pass · worfy-results/01: review r1 fixes in ADR-0120, the ADR-0107 and ADR-0005 amendments and CONTEXT.md · - - · 2b10586c148359d8cf6b612517cbbcbc10abef08
+  - evidence: commit pass · worfy-results/01: review r2 fix, Pin is a project channel that refuses every call over Link · - - · b3914b735ffcd2ee71233042201db90d6fac6ecd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -84,11 +87,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решение», 1, 2, 4; �
 
 Ревью r1 (REJECTED) исправлено:
 
-- **Pin — канал `local`, ни одна Linked machine Card не закрепляет, даже с Full access** (решение Orchestrator-а).
-  Spec противоречил сам себе: «Закрепить Card из окна Linked machine нельзя» (`spec.md:182-183`) против «Закрепить Card
-  — запись» (`spec.md:239-240`), а `write` ADR-0066 отказывает только при Read only. Взято прямое «нельзя»: link adapter
-  отказывает в канале `local` любой Linked machine до проверки уровня доступа. Так теперь говорят ADR-0120 (пункт 6 и
-  «чего не меняет»), Amendment ADR-0005 и `CONTEXT.md`.
+- **Ни одна Linked machine Card не закрепляет, даже с Full access** (решение Orchestrator-а). Spec противоречил сам
+  себе: «Закрепить Card из окна Linked machine нельзя» (`spec.md:182-183`) против «Закрепить Card — запись»
+  (`spec.md:239-240`), а `write` ADR-0066 отказывает только при Read only. Взято прямое «нельзя». Так теперь говорят
+  ADR-0120 (пункт 6 и «чего не меняет»), Amendment ADR-0005 и `CONTEXT.md`.
 - Amendment ADR-0107 ссылается на пункты 1, 4 и «Последствия»: неразрешимая main-ветка — пункт 4.
 - В ADR-0120 записана вторая половина Q26: «+» — Scheduled tasks и Pin a Card.
 - «Других мест у раздела нет» помечено как довод самого ADR, а не spec-а.
+
+Ревью r2 (REJECTED) исправлено: механизм r1 — Pin как канал `local` — был неверен. Окно Linked machine шлёт `local` в
+main своей Machine (`routeOf`, `src/renderer/ipc.ts:60-62`), и Pin прошёл бы не на той Machine, без отказа. Теперь Pin —
+канал `project`; его handler отказывает с причиной каждому вызову через Link при любом уровне доступа и узнаёт такой вызов
+по `isRemoteCall` (`src/main/link/caller.ts:20`), как уже делает `src/main/ipc/projects.ts:334`; окно Linked machine Pin
+не предлагает. Оба строит Ticket 09. Решение «ни одна Linked machine» осталось прежним.
