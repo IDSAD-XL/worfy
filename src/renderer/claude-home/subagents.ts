@@ -302,18 +302,31 @@ interface SessionLines {
   lines: ReadonlyMap<string, AgentStatusLine>
 }
 
-/** The lines of each live Session read so far, by Session id: its tracker takes in only the events that came since. */
+/**
+ * The lines of each live Session read so far, by Session id: its tracker takes in only the events that came since. A
+ * Session with no log, or whose last event closed it, keeps none.
+ */
 const linesBySession = new Map<string, SessionLines>()
 
+/** How many Sessions keep a tracker of their lines now; for tests. */
+export const trackedLineSessions = (): number => linesBySession.size
+
 const sameLine = (a: AgentStatusLine, b: AgentStatusLine): boolean => a.key === b.key && a.text === b.text && a.since === b.since
+
+/** The Session closed and nothing came after: none of its Subagents works any more (agent-status.ts ends them all). */
+const closed = (events: readonly AgentEvent[]): boolean => {
+  const last = events.at(-1)
+  return last?.type === 'state' && last.state === 'closed'
+}
 
 /**
  * The status lines of the working Subagents of a live Session, by the id of their thread of steps (subagentLineKey). A
  * line that did not change keeps its object, and the map stays the same while none changed: a Node that reads one
- * line draws again only when that line changes.
+ * line draws again only when that line changes. A closed Session lets its tracker go; one resumed after that starts a
+ * new tracker from its first event.
  */
 export function subagentLinesOf(sessionId: string, log: Pick<SessionLog, 'events' | 'first'> | undefined): ReadonlyMap<string, AgentStatusLine> {
-  if (log === undefined || log.events.length === 0) {
+  if (log === undefined || log.events.length === 0 || closed(log.events)) {
     linesBySession.delete(sessionId)
     return NO_LINES
   }

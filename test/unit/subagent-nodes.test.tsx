@@ -21,7 +21,7 @@ import subagentSource, {
   type SubagentNodeData,
   visibleTree,
 } from '../../src/renderer/canvas/sources/subagents'
-import { formatElapsed, INTERRUPTED_TOOLTIP, statusLabel, treeOf, withoutHidden } from '../../src/renderer/claude-home/subagents'
+import { formatElapsed, INTERRUPTED_TOOLTIP, statusLabel, subagentLinesOf, trackedLineSessions, treeOf, withoutHidden } from '../../src/renderer/claude-home/subagents'
 import { useNavigation } from '../../src/renderer/session/navigation'
 import SubagentsRail, { SubagentsList } from '../../src/renderer/session/rail/SubagentsRail'
 import { acceptAgentEvent, useSessionLogs } from '../../src/renderer/session/store'
@@ -1053,6 +1053,86 @@ describe('the status line of a working Subagent', () => {
     expect(line.style.flexBasis).toBe('100%')
     send(sessionId, T0 + 3000, answer('toolu_cmd', 'toolu_rail'), answer('toolu_rail', null, 'Done'), finished('a-rail', 'toolu_rail'))
     expect(screen.queryByTestId('subagents-rail-line')).toBeNull()
+  })
+
+  // A live Codex Session sends no «Subagent ended» event: the thread's line (its last step, or «Thinking…» after it)
+  // stays in the Session's status until the parent's turn ends. Only the tree's status takes it off the rail.
+  it('the rail: a Codex Subagent the tree says is done shows no line, though a step of its thread came; a running one beside it does', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(T0 + 3000)
+    const sessionId = newSession()
+    const root = '/Users/test/projects/agents'
+    const projectId = `agents-${sessionId}`
+    const codex = (thread: string, status: SubagentInfo['status']): SubagentInfo => ({
+      id: `agent:${thread}`,
+      agentId: thread,
+      toolUseId: null,
+      parentAgentId: null,
+      name: thread,
+      subagentType: 'explorer',
+      model: null,
+      description: null,
+      status,
+      background: true,
+      startedAt: T0,
+      durationMs: status === 'running' ? null : 2000,
+      summary: null,
+      verdict: null,
+      depth: 1,
+      transcript: false,
+      children: [],
+    })
+    screenLevel.projects = { projects: [{ id: projectId, path: root }] }
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      invoke: (channel: string) => {
+        if (channel === 'claudeHome.subagents' || channel === 'claudeHome.watchSubagents')
+          return Promise.resolve({ ok: true, value: { found: true, signals: [], files: [], tree: [codex('thr-ada', 'done'), codex('thr-bea', 'running')] } })
+        if (channel === 'claudeHome.hiddenSubagents') return Promise.resolve({ ok: true, value: { sessions: {} } })
+        if (channel === 'claudeHome.sessions') return Promise.resolve({ ok: true, value: { live: [], history: [] } })
+        return Promise.resolve({ ok: true, value: {} })
+      },
+      on: () => 1,
+      off: () => undefined,
+    } as unknown as WorfyBridge
+    send(sessionId, T0 + 1000, step('exec-ada', 'thr-ada', 'commandExecution', { command: 'ls docs' }), step('exec-bea', 'thr-bea', 'commandExecution', { command: 'ls src' }))
+    render(<SubagentsRail projectId={projectId} nodeId="n-codex-line" sessionId={null} claudeSessionId={sessionId} />)
+    await act(async () => {
+      await vi.waitFor(() => expect(screen.getAllByTestId('subagents-rail-row').some((row) => row.dataset.subagentId === 'thr-bea')).toBe(true))
+    })
+    const lineOf = (thread: string) => {
+      const row = screen.getAllByTestId('subagents-rail-row').find((each) => each.dataset.subagentId === thread)!
+      return within(row).queryByTestId('subagents-rail-step-text')?.textContent ?? null
+    }
+    expect(lineOf('thr-bea')).toBe('Running ls src')
+    // Its tree says done: the group of finished ones holds it, opened here, and its row has no line.
+    fireEvent.click(screen.getByTestId('subagents-rail-done'))
+    expect(lineOf('thr-ada')).toBeNull()
+  })
+
+  it('a closed Session lets its lines go; resumed, it has them again', () => {
+    const sessionId = newSession()
+    const log = () => useSessionLogs.getState().logs[sessionId]
+    send(sessionId, T0, step('exec-1', 'thr-cy', 'commandExecution', { command: 'ls' }))
+    const before = trackedLineSessions()
+    expect(subagentLinesOf(sessionId, log()).get('thr-cy')?.text).toBe('Running ls')
+    expect(trackedLineSessions()).toBe(before + 1)
+    send(sessionId, T0 + 1000, { type: 'state', state: 'closed', error: null })
+    expect(subagentLinesOf(sessionId, log()).size).toBe(0)
+    expect(trackedLineSessions()).toBe(before)
+    send(sessionId, T0 + 2000, step('exec-2', 'thr-cy', 'commandExecution', { command: 'pwd' }))
+    expect(subagentLinesOf(sessionId, log()).get('thr-cy')?.text).toBe('Running pwd')
+  })
+
+  it('the transcript: a Codex Subagent\'s row of the history is found by its thread (the task\'s id) and gets its line', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(T0 + 2000)
+    // As src/main/vendors/codex/history.ts gives a subAgentActivity: the task is the thread, the call is the item.
+    const events: AgentEvent[] = [
+      { type: 'subagent', phase: 'started', taskId: 'thr-cy', toolUseId: 'call_activity_1', description: 'cy', subagentType: null, status: null, summary: null, at: T0 },
+      { ...step('exec-cy', 'thr-cy', 'commandExecution', { command: 'ls' }), at: T0 + 1000 },
+    ]
+    render(<Transcript events={events} sessionId="tr-codex" />)
+    expect(within(screen.getByTestId('transcript-subagent')).getByTestId('transcript-subagent-line-text').textContent).toBe('Running ls')
   })
 
   it('the transcript: the row of a working Subagent shows its line in place of «running»; once it ended, as before', () => {

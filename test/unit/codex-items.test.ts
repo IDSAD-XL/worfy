@@ -392,6 +392,10 @@ describe('the events of a turn: what the scripts do not play', () => {
       { type: 'tool_use', id: 'cmd_sub_2', name: 'commandExecution', input: { command: 'ls', cwd: '/fake/project' }, parentToolUseId: 'thr_sub_1' },
       { type: 'tool_result', toolUseId: 'cmd_sub_2', content: 'a', isError: false, parentToolUseId: 'thr_sub_1' },
     ])
+    // An MCP call of the Subagent is a step too, named as the Session's own MCP calls are.
+    expect(items.follow(itemStarted('thr_sub_1', { type: 'mcpToolCall', id: 'mcp_sub_1', server: 'qmd', tool: 'query', status: 'inProgress', arguments: { query: 'status line' }, result: null, error: null }))).toEqual([
+      { type: 'tool_use', id: 'mcp_sub_1', name: 'mcp__qmd__query', input: { query: 'status line' }, parentToolUseId: 'thr_sub_1' },
+    ])
     expect(items.follow(itemStarted('thr_sub_1', { type: 'agentMessage', id: 'msg_sub', text: '' }))).toEqual([])
     expect(items.follow(itemStarted('thr_sub_1', { type: 'collabAgentToolCall', id: 'collab_sub', tool: 'wait', status: 'inProgress', senderThreadId: 'thr_sub_1', receiverThreadIds: [], prompt: null, agentsStates: {} }))).toEqual([])
     expect(items.follow(sub.find((notification) => notification.method === 'turn/completed') as ServerNotification)).toEqual([])
