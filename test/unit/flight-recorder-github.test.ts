@@ -151,9 +151,23 @@ describe('the PR, its heads, verdicts, marks and merge', () => {
   it('the verdict comments REJECTED then VERIFIED are review marks failure then success when the head has no review status', () => {
     const prs = [pr({ comments: [comment('11:00', 'REJECTED\n[high] a bug'), comment('11:10', 'Pre-merge basis: …'), comment('11:40', 'NARROW: VERIFIED')] })]
     expect(kinds(prs, 'mark')).toEqual([
-      { ticket: '01', at: T('11:00'), source: 'github', event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'REJECTED comment' },
-      { ticket: '01', at: T('11:40'), source: 'github', event: 'mark', mark: 'review', verdict: 'success', sha: null, reason: 'VERIFIED comment' },
+      { ticket: '01', at: T('11:00'), source: 'github', event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'REJECTED comment', gate: 'REJECTED' },
+      { ticket: '01', at: T('11:40'), source: 'github', event: 'mark', mark: 'review', verdict: 'success', sha: null, reason: 'VERIFIED comment', gate: 'VERIFIED' },
     ])
+  })
+
+  // worfy-ticket-path 01: the path names a return by the Gate's word, so the mark carries it.
+  it('a NARROW: opening is a review failure of the Gate’s word NARROW; a NARROW: REJECTED is a REJECTED', () => {
+    const prs = [pr({ comments: [comment('11:00', 'NARROW: [med] src/a.ts:3 the import order'), comment('11:20', 'NARROW: REJECTED: still wrong')] })]
+    expect(kinds(prs, 'mark')).toEqual([
+      { ticket: '01', at: T('11:00'), source: 'github', event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'NARROW comment', gate: 'NARROW' },
+      { ticket: '01', at: T('11:20'), source: 'github', event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'REJECTED comment', gate: 'REJECTED' },
+    ])
+  })
+
+  it('a review failure status on the head carries the Gate’s word of the last verdict comment it stands for', () => {
+    const prs = [pr({ comments: [comment('11:00', 'REJECTED\n[high] a bug')], statusCheckRollup: [status('review', 'FAILURE', '11:01')] })]
+    expect(kinds(prs, 'mark')).toEqual([{ ticket: '01', at: T('11:01'), source: 'github', event: 'mark', mark: 'review', verdict: 'failure', sha: HEAD, gate: 'REJECTED' }])
   })
 
   it('the agents’ marks on the head are its commit statuses; with a review status only the comments after the head commit are left out', () => {

@@ -13,7 +13,10 @@
 //   started and finished on its head, the agents' marks on the head (its commit statuses `review`,
 //   `check/<name>`, `deploy`; ADR-0067), the approval, the merge. gh gives the statuses of the head only,
 //   so the Gate's verdict comments written before the head commit are `review` marks too (a REJECTED of
-//   an earlier head); after it, a `review` status on the head stands for them.
+//   an earlier head); after it, a `review` status on the head stands for them. The opening of a narrow
+//   round (`NARROW: <findings>`) is a `review` failure as well, as the Gate marks it. Each such mark
+//   carries the Gate's word (`gate`), and so does a `review` status that agrees with the last word on
+//   its head: the path of a Ticket names a return by it (worfy-ticket-path 01).
 // - CI work: one span per workflow run of the branch, else per check run of the head when the branch
 //   has no runs; a run on the same head as an earlier run of the same name is its retry, linked to it.
 //   A manual run (workflow_dispatch) of the branch is not the PR's CI, as for ciMark of pr-facts.mjs.
@@ -21,7 +24,7 @@
 //   CI under the name `<workflow> on <base>`, and change no Stage. A re-run GitHub keeps as one run with
 //   `attempt` N has no earlier attempt to link: noted.
 // - Every time is GitHub's, as gh printed it; a fact without a time is left out.
-import type { LostFact, StageEventFact, WaitFact, WorkFact } from './facts'
+import type { GateWord, LostFact, StageEventFact, WaitFact, WorkFact } from './facts'
 import { time } from './journal-walk.mjs'
 import { isCheckRun, labelNames, verdictComments, type GhCheck, type GhComment, type GhCommit, type GhPr, type GhRun } from './pr-facts.mjs'
 
@@ -150,6 +153,14 @@ function headTime(pr: GithubPr): number | null {
 function markEvents(ticket: string, pr: GithubPr, account: string | null): StageEventFact[] {
   const head = headOf(pr)
   const events: StageEventFact[] = []
+  // The Gate's words in order: a verdict, or NARROW for the opening of a narrow round (a review failure as well).
+  const words: { at: Iso; gate: GateWord }[] = []
+  for (const comment of pr.comments ?? []) {
+    const found = verdictComments({ number: pr.number, comments: [comment] }, account)[0]
+    if (found === undefined || !timed(comment.createdAt)) continue
+    words.push({ at: comment.createdAt, gate: found.verdict ?? 'NARROW' })
+  }
+  const headAt = headTime(pr)
   let review = false
   for (const check of (pr.statusCheckRollup ?? []) as (GhCheck & { createdAt?: string | null })[]) {
     if (!check || typeof check !== 'object' || isCheckRun(check)) continue
@@ -159,14 +170,15 @@ function markEvents(ticket: string, pr: GithubPr, account: string | null): Stage
     const verdict = MARK_STATES[check.state ?? '']
     const when = timed(check.startedAt) ? check.startedAt : check.createdAt
     if (verdict === undefined || !timed(when)) continue
-    events.push({ ticket, at: when, source: 'github', event: 'mark', mark: context, verdict, sha: head })
+    // The `review` status stands for the Gate's last word on this head, when the two agree.
+    const word = context === 'review' ? words.filter((item) => headAt === null || at(item.at) >= headAt).at(-1)?.gate : undefined
+    const gate = word !== undefined && (word === 'VERIFIED') === (verdict === 'success') ? word : undefined
+    events.push({ ticket, at: when, source: 'github', event: 'mark', mark: context, verdict, sha: head, ...(gate === undefined ? {} : { gate }) })
   }
-  const covered = review ? headTime(pr) : null
-  for (const comment of pr.comments ?? []) {
-    const verdict = verdictComments({ number: pr.number, comments: [comment] }, account)[0]?.verdict
-    if (verdict === undefined || verdict === null || !timed(comment.createdAt)) continue
-    if (covered !== null && at(comment.createdAt) >= covered) continue
-    events.push({ ticket, at: comment.createdAt, source: 'github', event: 'mark', mark: 'review', verdict: verdict === 'VERIFIED' ? 'success' : 'failure', sha: null, reason: `${verdict} comment` })
+  const covered = review ? headAt : null
+  for (const word of words) {
+    if (covered !== null && at(word.at) >= covered) continue
+    events.push({ ticket, at: word.at, source: 'github', event: 'mark', mark: 'review', verdict: word.gate === 'VERIFIED' ? 'success' : 'failure', sha: null, reason: `${word.gate} comment`, gate: word.gate })
   }
   return events
 }

@@ -141,6 +141,9 @@ export interface EventBase {
  */
 export type StageEventFact = EventBase & StageEvent
 
+/** The Gate's word in a verdict comment: a verdict, or `NARROW` — the opening of a narrow fix round. */
+export type GateWord = 'VERIFIED' | 'REJECTED' | 'NARROW'
+
 /** What a Ticket event says, its time and place aside. */
 export type StageEvent =
   | {
@@ -158,8 +161,12 @@ export type StageEvent =
   /** A CI check of the PR started or finished; on another sha than the head it is ignored. */
   | { event: 'ci-started'; name: string; sha: string | null }
   | { event: 'ci-finished'; name: string; sha: string | null; conclusion: 'success' | 'failure' }
-  /** An agent's mark (`review`, `check/<name>`); without `sha` it is on the current head. */
-  | { event: 'mark'; mark: string; verdict: MarkVerdict; sha: string | null; reason?: string }
+  /**
+   * An agent's mark (`review`, `check/<name>`); without `sha` it is on the current head. `gate`: the Gate's
+   * word of the verdict comment the mark stands for — `NARROW` for the opening of a narrow round — so the
+   * path of a Ticket names a return by it (worfy-ticket-path 01).
+   */
+  | { event: 'mark'; mark: string; verdict: MarkVerdict; sha: string | null; reason?: string; gate?: GateWord }
   /** The PR approved (`reviewDecision` APPROVED): Human review is passed. */
   | { event: 'approved' }
   | { event: 'merge'; pr?: number; sha?: string }
