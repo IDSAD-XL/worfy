@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LEVELS } from '../../src/shared/masking/categories'
 import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
+import { findDumpValues } from '../../src/shared/masking/dumps'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { ms } from '../time-scale'
 
@@ -56,6 +57,12 @@ const KEYS: Record<string, string> = {
   LETTER_PASSWORD: `${'Velvet'}7${'Harbor'}!`,
   STRIPE_RESTRICTED: `rk${'_live'}_${fill('51HxYzAbCdEf0123456789', 24)}`,
   SLACK_APP: `xa${'pp'}-1-${'A0123456789'}-${'1234567890123'}-${fill('abcdef0123456789', 64)}`,
+  // The emails of the dumps (worfy-prompt-privacy ticket 02), made up and assembled like the keys.
+  JANE_EMAIL: `jane.roe@${'example'}.com`,
+  JOHN_EMAIL: `j.smith@${'example'}.org`,
+  WEI_EMAIL: `wei.chen@${'example'}.org`,
+  EMMA_EMAIL: `emma.brown@${'example'}.com`,
+  LUCAS_EMAIL: `lucas.martin@${'example'}.org`,
 }
 
 /** The fixture with its {{NAME}} markers filled in, and the keys it got, in order of first use. */
@@ -253,6 +260,179 @@ describe('Known key formats with no hint around them', () => {
   })
 })
 
+/** `text` with each `[from, to]` replaced everywhere, in order. */
+const replaced = (text: string, pairs: Array<[string, string]>): string => pairs.reduce((all, [from, to]) => all.split(from).join(to), text)
+
+describe('Dumps: a column is masked by its name (ticket 02)', () => {
+  const PEOPLE = { level: 'allPersonal' } as const
+  const email = (name: string): string => KEYS[name] ?? ''
+
+  it('masks the names, emails, phones and cards of a psql dump and keeps ids, cities, dates, totals and NULLs', () => {
+    const raw = fixture('customers-psql.txt')
+    const { text } = filled('customers-psql.txt')
+    const result = maskText(text, PEOPLE, new PlaceholderTable())
+    expect(result.text).toBe(
+      replaced(raw, [
+        ['Jane Roe', '‹NAME_1›'],
+        ['{{JANE_EMAIL}}', '‹EMAIL_1›'],
+        ['+1 202 555 0143', '‹PHONE_1›'],
+        ['4111 1111 1111 1111', '‹CARD_1›'],
+        ['John Smith', '‹NAME_2›'],
+        ['{{JOHN_EMAIL}}', '‹EMAIL_2›'],
+        ['+44 20 7946 0958', '‹PHONE_2›'],
+        ['5555 5555 5555 4444', '‹CARD_2›'],
+        ['Wei Chen', '‹NAME_3›'],
+        ['{{WEI_EMAIL}}', '‹EMAIL_3›'],
+      ]),
+    )
+    expect(new Set(result.found.map((value) => value.category))).toEqual(new Set(['people', 'contacts', 'finance']))
+  })
+
+  it('masks the customers, emails and IBANs of a CSV report and keeps order ids, amounts, dates, notes and NULLs', () => {
+    const raw = fixture('orders-report.csv')
+    const { text } = filled('orders-report.csv')
+    const result = maskText(text, PEOPLE, new PlaceholderTable())
+    expect(result.text).toBe(
+      replaced(raw, [
+        ['Emma Brown', '‹NAME_1›'],
+        ['{{EMMA_EMAIL}}', '‹EMAIL_1›'],
+        ['GB82 WEST 1234 5698 7654 32', '‹IBAN_1›'],
+        ['Martin, Lucas', '‹NAME_2›'],
+        ['{{LUCAS_EMAIL}}', '‹EMAIL_2›'],
+        ['Olga Petrova', '‹NAME_3›'],
+        ['DE89 3704 0044 0532 0130 00', '‹IBAN_2›'],
+      ]),
+    )
+  })
+
+  it('masks a TSV dump', () => {
+    const rows = [
+      ['id', 'name', 'email', 'phone', 'iban', 'amount', 'order_date'],
+      ['7', 'Maria Garcia', email('JANE_EMAIL'), '+1 202 555 0171', 'DE89 3704 0044 0532 0130 00', '310.00', '2026-04-11'],
+      ['8', 'Kenji Sato', 'NULL', 'NULL', '\\N', '2400.00', '2026-11-20'],
+    ]
+    const tsv = rows.map((row) => row.join('\t')).join('\n')
+    expect(maskText(tsv, PEOPLE, new PlaceholderTable()).text).toBe(
+      [
+        'id\tname\temail\tphone\tiban\tamount\torder_date',
+        '7\t‹NAME_1›\t‹EMAIL_1›\t‹PHONE_1›\t‹IBAN_1›\t310.00\t2026-04-11',
+        '8\t‹NAME_2›\tNULL\tNULL\t\\N\t2400.00\t2026-11-20',
+      ].join('\n'),
+    )
+  })
+
+  it('masks a mysql table', () => {
+    const table = [
+      'mysql> SELECT id, client, email, phone, card_number, amount, order_date FROM orders;',
+      '+----+--------------+-------------------------+------------------+---------------------+---------+------------+',
+      '| id | client       | email                   | phone            | card_number         | amount  | order_date |',
+      '+----+--------------+-------------------------+------------------+---------------------+---------+------------+',
+      `|  1 | Olga Petrova | ${email('EMMA_EMAIL')}  | +44 20 7946 0321 | 4012 8888 8888 1881 |   75.00 | 2026-10-12 |`,
+      '|  2 | Kenji Sato   | NULL                    | NULL             | NULL                | 2400.00 | 2026-11-20 |',
+      '+----+--------------+-------------------------+------------------+---------------------+---------+------------+',
+      '2 rows in set (0.00 sec)',
+    ]
+    const masked = maskText(table.join('\n'), PEOPLE, new PlaceholderTable()).text.split('\n')
+    expect(masked.slice(0, 4)).toEqual(table.slice(0, 4))
+    expect(masked[4]).toBe('|  1 | ‹NAME_1› | ‹EMAIL_1›  | ‹PHONE_1› | ‹CARD_1› |   75.00 | 2026-10-12 |')
+    expect(masked[5]).toBe('|  2 | ‹NAME_2›   | NULL                    | NULL             | NULL                | 2400.00 | 2026-11-20 |')
+    expect(masked.slice(6)).toEqual(table.slice(6))
+  })
+
+  it('masks an SQL INSERT, quotes doubled inside a value too', () => {
+    const sql = [
+      'INSERT INTO public.customers (id, fio, email, phone, iban, amount, created_at) VALUES',
+      `  (1, 'O''Brien Sean', '${email('JOHN_EMAIL')}', '+44 20 7946 0321', 'GB82 WEST 1234 5698 7654 32', 75.00, '2026-10-12'),`,
+      "  (2, 'Sato Kenji', NULL, NULL, NULL, 2400.00, '2026-11-20'),",
+      `  (3, 'O''Brien Sean', '${email('JOHN_EMAIL')}', NULL, NULL, 12.50, now());`,
+    ].join('\n')
+    expect(maskText(sql, PEOPLE, new PlaceholderTable()).text).toBe(
+      [
+        'INSERT INTO public.customers (id, fio, email, phone, iban, amount, created_at) VALUES',
+        "  (1, '‹NAME_1›', '‹EMAIL_1›', '‹PHONE_1›', '‹IBAN_1›', 75.00, '2026-10-12'),",
+        "  (2, '‹NAME_2›', NULL, NULL, NULL, 2400.00, '2026-11-20'),",
+        "  (3, '‹NAME_1›', '‹EMAIL_1›', NULL, NULL, 12.50, now());",
+      ].join('\n'),
+    )
+  })
+
+  it('masks a JSON array of objects, an escaped quote inside a value and a phone stored as a number too', () => {
+    const json = [
+      '[',
+      `  {"id": 1, "customer": "Emma Brown", "email": "${email('EMMA_EMAIL')}", "phone": "+1 202 555 0199", "card": "5555 5555 5555 4444", "amount": 99.9, "order_date": "2026-10-20", "note": null},`,
+      '  {"id": 2, "customer": "Daniel \\"Dan\\" Wright", "email": null, "phone": 12025550110, "card": null, "amount": 640, "order_date": "2026-10-27", "note": "call back"}',
+      ']',
+    ].join('\n')
+    expect(maskText(json, PEOPLE, new PlaceholderTable()).text).toBe(
+      [
+        '[',
+        '  {"id": 1, "customer": "‹NAME_1›", "email": "‹EMAIL_1›", "phone": "‹PHONE_1›", "card": "‹CARD_1›", "amount": 99.9, "order_date": "2026-10-20", "note": null},',
+        '  {"id": 2, "customer": "‹NAME_2›", "email": null, "phone": ‹PHONE_2›, "card": null, "amount": 640, "order_date": "2026-10-27", "note": "call back"}',
+        ']',
+      ].join('\n'),
+    )
+  })
+
+  it('reads column names in Russian, in camel case and with a table prefix', () => {
+    const csv = `id;c.фио;почта;телефон;сумма\n1;Петрова Ольга;${email('WEI_EMAIL')};+7 912 555 01 43;75,00`
+    expect(maskText(csv, PEOPLE, new PlaceholderTable()).text).toBe('id;c.фио;почта;телефон;сумма\n1;‹NAME_1›;‹EMAIL_1›;‹PHONE_1›;75,00')
+    const sql = "INSERT INTO crm.clients (clientId, fullName, `e-mail`) VALUES (17, 'Wei Chen', 'wei');"
+    expect(maskText(sql, PEOPLE, new PlaceholderTable()).text).toBe("INSERT INTO crm.clients (clientId, fullName, `e-mail`) VALUES (17, '‹NAME_1›', '‹EMAIL_1›');")
+  })
+
+  it('masks a column value whole where a free-text detector would take a part of it', () => {
+    // The assignment detector of ticket 01 ends a JSON value at an escaped quote; the column of a dump reads it whole.
+    const json = `[{"id": 3, "password": "${'Qu1et'}\\"${'Meadow'}42"}]`
+    expect(maskText(json, SECRETS, new PlaceholderTable()).text).toBe('[{"id": 3, "password": "‹PASSWORD_1›"}]')
+  })
+
+  it('gives one value in two rows of a dump one placeholder', () => {
+    const table = new PlaceholderTable()
+    const result = maskText(filled('customers-psql.txt').text, PEOPLE, table)
+    const rows = result.text.split('\n').filter((line) => /^ {2}[14] \|/.test(line))
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(row).toContain('| ‹NAME_1›    | ‹EMAIL_1›  | ‹PHONE_1›  | ‹CARD_1› | Boston |')
+    expect(table.valueOf('‹NAME_1›')).toBe('Jane Roe')
+    expect(table.valueOf('‹EMAIL_1›')).toBe(KEYS.JANE_EMAIL)
+
+    // The same customer in a later CSV report of the Session keeps the placeholder.
+    const later = maskText(`id,full_name,email\n9,jane roe,${email('JANE_EMAIL')}`, PEOPLE, table)
+    expect(later.text).toBe('id,full_name,email\n9,‹NAME_1›,‹EMAIL_1›')
+  })
+
+  it('masks only the columns of the enabled categories', () => {
+    const { text } = filled('customers-psql.txt')
+    const result = maskText(text, SECRETS, new PlaceholderTable())
+    expect(result.found.map((value) => value.placeholder)).toEqual(['‹CARD_1›', '‹CARD_2›', '‹CARD_1›'])
+    expect(result.text).toContain('Jane Roe')
+    expect(result.text).toContain(KEYS.JANE_EMAIL)
+  })
+
+  it('masks a quoted value with no closing quote to the end of its line', () => {
+    const csv = `id,name,note\n1,"Brown, Emma\n2,Lee,ok`
+    expect(maskText(csv, PEOPLE, new PlaceholderTable()).text).toBe('id,name,note\n1,"‹NAME_1›\n2,Lee,ok')
+    const sql = "INSERT INTO t (id, name) VALUES (1, 'Brown, Emma\n"
+    expect(maskText(sql, PEOPLE, new PlaceholderTable()).text).toBe("INSERT INTO t (id, name) VALUES (1, '‹NAME_1›\n")
+    const json = '[{"id": 1, "name": "Brown, Emma\n}]'
+    expect(maskText(json, PEOPLE, new PlaceholderTable()).text).toBe('[{"id": 1, "name": "‹NAME_1›\n}]')
+  })
+
+  it('does not mask a masked dump a second time', () => {
+    const table = new PlaceholderTable()
+    const once = maskText(filled('orders-report.csv').text, PEOPLE, table)
+    expect(maskText(once.text, PEOPLE, table)).toEqual({ text: once.text, found: [] })
+  })
+
+  it.each(['code.txt', 'change.diff', 'ids-log.txt', 'keys-log.txt', 'client-letter.txt'])('finds no dump in %s', (name) => {
+    expect(findDumpValues(filled(name).text)).toEqual([])
+  })
+
+  it.each(['code.txt', 'change.diff'])('leaves %s as it is on level All personal', (name) => {
+    const text = fixture(name)
+    expect(maskText(text, PEOPLE, new PlaceholderTable())).toEqual({ text, found: [] })
+  })
+})
+
 describe('Masking time on long lines', () => {
   // A line of 200 000 characters takes milliseconds when every pattern is linear; a pattern that tries every start
   // position and runs to the line's end takes tens of seconds. The bound is generous on purpose.
@@ -294,6 +474,27 @@ describe('Masking time on long lines', () => {
     ['card-like digit groups', line('4111 ')],
     ['phone-like digit groups', line('555 ')],
     ['IBAN-like groups', line('GB82 WEST ')],
+    // The dump shapes of ticket 02: every reader goes through the text once, a broken table or statement included.
+    ['CSV rows of one table', `name,email\n${line('Emma Brown,emma@example.com\n')}`],
+    ['CSV headers with no rows', line('name,email\n\n')],
+    ['CSV quotes', line('"a,')],
+    ['unclosed CSV values', line('name,note\n1,"a\n')],
+    ['TSV cells', line('name\t')],
+    ['psql rows', ` id | name\n----+------\n${line('  1 | Jane Roe\n')}`],
+    ['bars', line('|')],
+    ['psql rules', line('a | b\n----+----\n')],
+    ['mysql borders', line('|--\n')],
+    ['INSERT statements', line('INSERT INTO t (a) VALUES (')],
+    ['INSERT column lists', line('INSERT INTO t (a,')],
+    ['SQL strings', line("INSERT INTO t (name) VALUES ('")],
+    ['escaped SQL quotes on many lines', line("INSERT INTO t (name) VALUES (\\'\n")],
+    ['SQL tuples', `INSERT INTO t (name) VALUES ${line("('Emma Brown'), ")}`],
+    ['nested SQL parentheses', `INSERT INTO t (name) VALUES (${line('(')}`],
+    ['JSON array starts', line('[{')],
+    ['JSON keys', line('[{"name":"')],
+    ['JSON nesting', `[{"a":${line('[')}`],
+    ['escaped JSON quotes', `[{"name":"${line('\\"')}`],
+    ['JSON objects of one array', `[${line('{"name": "Emma Brown", "id": 1}, ')}`],
   ]
   const SETTINGS: MaskingSettings[] = [
     ...LEVELS.map((level) => ({ level })),
@@ -306,6 +507,19 @@ describe('Masking time on long lines', () => {
       maskText(line, settings, new PlaceholderTable())
       expect(performance.now() - started, settings.level).toBeLessThan(ms(500))
     }
+  })
+
+  // A shape whose quadratic form is cheap per step (a scan of plain characters restarted on each of a few thousand lines)
+  // stays under the bound at 200 000 characters; at a million it takes tens of seconds, a linear reader milliseconds.
+  const MILLION = (unit: string): string => unit.repeat(Math.ceil(1_000_000 / unit.length))
+  it.each([
+    ['escaped SQL quotes on many lines', MILLION("INSERT INTO t (name) VALUES (\\'\n")],
+    ['unclosed JSON strings on many lines', MILLION('[{"name":"a\n')],
+    ['unclosed CSV values on many lines', MILLION('name,note\n1,"a\n')],
+  ])('masks a text of a million characters of %s in linear time', (_name, text) => {
+    const started = performance.now()
+    maskText(text, { level: 'allPersonal' }, new PlaceholderTable())
+    expect(performance.now() - started).toBeLessThan(ms(500))
   })
 
   it('keeps 200 000 finds of one text apart in linear time', () => {
