@@ -36,7 +36,17 @@ test.beforeEach(() => {
   mkdirSync(path)
   mkdirSync(join(dataDir, PROJECT), { recursive: true })
   writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'alpha', path }], activeId: PROJECT }))
+  writeFileSync(join(dataDir, 'app-settings.json'), JSON.stringify({ projectPanel: PANEL_FOLDED }))
 })
+
+/**
+ * The Orchestrator's Project panel folded into its strip of 40 px (worfy-project-panel ticket 03). The bar is measured
+ * here, not the panel: the windows below were measured beside the rail of 300 px that stood there before, and the
+ * strip gives the conversation the room that rail gave in a window 260 px wider (1240 px then is 980 px now).
+ */
+const PANEL_FOLDED = { collapsed: true }
+/** Where the bar is short of room: the panel at its widest, so the conversation keeps its least, 360 px (place.ts). */
+const PANEL_WIDEST = { width: 640 }
 
 test.afterEach(async () => {
   await removeDir(scratch)
@@ -363,7 +373,7 @@ test('on the default model the pickers do not make the bar under the input field
     const heights = (): Promise<{ now: number; withNativeLists: number }> => barHeights(window, bar)
     const cut = (picker: Locator): Promise<boolean> => picker.locator('.w-select__value').evaluate((value) => value.scrollWidth > value.clientWidth)
 
-    // The window the app opens in, with the sidebar and the rail of the Session shown: the pickers
+    // The window the app opens in, with the sidebar and the strip of the Project panel shown: the pickers
     // stand on one line with Send, and the bar is as tall as it was with the native lists.
     await resize(1280, 800)
     const [barBox, pickersBox, sendBox] = [await box(bar), await box(pickers), await box(send)]
@@ -377,11 +387,13 @@ test('on the default model the pickers do not make the bar under the input field
     // 1260 px; with the Modes button it holds down to 1210 px, and this keeps that gain. With the third
     // icon of Auto-continue (worfy-retry ticket 02) and the slots narrowed to 12 px, measured every 2 px
     // of 1190–1240 px: Send holds down to 1212 px. The sidebar is 24 px wider since worfy-polish ticket 94
-    // (264 px, the rail of sections): the same bar holds down to 1212 + 24 = 1236 px.
+    // (264 px, the rail of sections): the same bar holds down to 1212 + 24 = 1236 px. The Project panel's strip of
+    // 40 px stands where the rail of 300 px did (worfy-project-panel ticket 03): the same room, and so the same
+    // bar, 260 px lower, down to 976 px.
     for (let width = 800; width <= 1600; width += 20) {
       await resize(width, 800)
       await nothingLost(view, width)
-      if (width >= 1240) {
+      if (width >= 980) {
         const [shownPickers, shownSend] = [await box(pickers), await box(send)]
         expect(Math.abs(shownSend.y + shownSend.height / 2 - (shownPickers.y + shownPickers.height / 2)), `Send on the pickers' line at ${width} px`).toBeLessThan(4)
       }
@@ -446,6 +458,10 @@ test('on the default model the pickers do not make the bar under the input field
 const CAPTIONS_ALWAYS = `.w-pickers { width: auto !important; } .w-pickers .w-pickers__select { max-width: 220px !important; } .w-pickers .w-select__prefix { display: inline !important; }`
 
 test('a caption "Model" or "Permissions" goes when a value would be cut with it, by the width of the window alone; the bar keeps its lines, the buttons their names', async () => {
+  // The narrow windows below were 900 and 800 px beside the rail of 300 px: the conversation had 336 and 236 px. The
+  // Orchestrator's conversation now keeps at least 360 px, and a window under 944 px shows the panel as its strip
+  // (place.ts): its narrowest is the panel at its widest in a window of 944 to 1264 px.
+  writeFileSync(join(dataDir, 'app-settings.json'), JSON.stringify({ projectPanel: PANEL_WIDEST }))
   const env = { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'session-view', WORFY_AGENT_LOG: log }
   const launched = await launchApp({ env })
   try {
@@ -487,8 +503,8 @@ test('a caption "Model" or "Permissions" goes when a value would be cut with it,
     }
 
     for (const [sidebar, width, height] of [
-      ['shown', 900, 600],
-      ['shown', 800, 520],
+      ['shown', 1000, 600],
+      ['shown', 960, 520],
       ['hidden', 1920, 1080],
     ] as const) {
       if (sidebar === 'hidden') await window.getByRole('button', { name: 'Hide sidebar' }).click()
@@ -603,7 +619,9 @@ test('a turn and its queue take no room from the pickers: the captions stay as t
     const hint = view.getByTestId('input-send-group').locator('.w-composer__send-hint')
     const send = view.getByTestId('input-send')
     const caption = (testId: string): Promise<boolean> => view.getByTestId(testId).locator('.w-select__prefix').evaluate((element) => element.checkVisibility())
-    const WIDTHS = [1100, 1250, 1320, 1400, 1480, 1920] as const
+    // The windows measured beside the rail of 300 px (1100, 1250, 1320, 1400, 1480 and 1920 px), 260 px narrower:
+    // the strip of the Project panel gives the conversation the same room (PANEL_FOLDED above).
+    const WIDTHS = [840, 990, 1060, 1140, 1220, 1660] as const
     /** What the pickers show at `width`, after checking where the pickers and the send group stand. */
     const look = async (width: number, state: string): Promise<string> => {
       await resizeWindow(app, bar, width, 900)
@@ -618,12 +636,12 @@ test('a turn and its queue take no room from the pickers: the captions stay as t
       // The send group is as wide whichever hint it shows; the bar as tall, so the field stays where it was.
       const group = Math.round((await box(view.getByTestId('input-send-group'))).width)
       const [barBox, fieldBox] = [await box(bar), await box(view.getByRole('textbox', { name: 'Message Orchestrator' }))]
-      // Below 1250 px the hint line cannot hold Interrupt and the queue chip next to the hints: they wrap to a line of their own.
-      const height = width >= 1250 ? `, bar ${Math.round(barBox.height)} px high, field at y ${Math.round(fieldBox.y)}` : ''
+      // Below 990 px (1250 beside the rail) the hint line cannot hold Interrupt and the queue chip next to the hints: they wrap to a line of their own.
+      const height = width >= 990 ? `, bar ${Math.round(barBox.height)} px high, field at y ${Math.round(fieldBox.y)}` : ''
       return `model ${await caption('picker-model')}, permissions ${await caption('picker-permissions')}, modes ${await view.locator('.w-modes__label').isVisible()}, pickers ${Math.round(pickersBox.width)} px, send group ${group} px${height}`
     }
     const shoot = async (width: number, name: string): Promise<void> => {
-      if (width !== 1100 && width !== 1400 && width !== 1920) return
+      if (width !== 840 && width !== 1140 && width !== 1660) return
       for (const scheme of ['light', 'dark'] as const) {
         await window.emulateMedia({ colorScheme: scheme })
         await view.getByTestId('message-input').screenshot({ path: test.info().outputPath(`bar-${name}-${width}-${scheme}.png`), animations: 'disabled' })

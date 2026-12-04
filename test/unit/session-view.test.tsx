@@ -1247,10 +1247,12 @@ describe('SessionPanel', () => {
       expect(state.hasAttribute('title')).toBe(false)
     })
 
-    it('a plain Session keeps its icon and has no Product Session label', async () => {
+    it('a plain Session has «← Orchestrator» in place of its icon and no Product Session label', async () => {
       await mountKind(undefined)
       const header = screen.getByRole('banner')
-      expect(header.querySelector('.w-session__icon')).not.toBeNull()
+      // Not the Orchestrator: the way back to it stands where the icon stood (worfy-project-panel ticket 03).
+      expect(header.querySelector('.w-session__icon')).toBeNull()
+      expect(header.firstElementChild).toBe(within(header).getByRole('button', { name: 'Go to Orchestrator' }))
       expect(within(header).queryByTestId('product-session-label')).toBeNull()
       expect(header.querySelector('.w-session__divider')).not.toBeNull()
     })

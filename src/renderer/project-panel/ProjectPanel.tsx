@@ -9,6 +9,7 @@ import { Divider } from '../theme/kit/Divider'
 import { fittingInset, rightInset } from '../toast/placement'
 import { PROJECT_PANEL_KEY_STEP, PROJECT_PANEL_STRIP, panelPlace, panelWidthMax, type PanelPlace } from './place'
 import './project-panel.css'
+import { chooseTab, shownTabs, type ProjectPanelTab } from './tab'
 import { WORK_SECTIONS, type WorkDetail, type WorkSection } from './work-sections'
 
 // The Project panel (worfy-project-panel ticket 03, ADR-0119 point 2): beside the conversation of the Orchestrator,
@@ -25,7 +26,7 @@ import { WORK_SECTIONS, type WorkDetail, type WorkSection } from './work-section
 // room unfolds it again. While the Session view is shown, the toasts and Getting started stand left of whatever the panel
 // takes at the window's right edge, the panel opened over the conversation included (toast/placement.ts, rightInset).
 
-type Tab = 'work' | 'session'
+type Tab = ProjectPanelTab
 const TABS: readonly { tab: Tab; label: string }[] = [
   { tab: 'work', label: 'Work' },
   { tab: 'session', label: 'Session' },
@@ -101,7 +102,8 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
   // Before the body is measured the panel stands as kept: the usual window has room for it.
   const place: PanelPlace = room === null ? (kept.collapsed ? { kind: 'strip' } : { kind: 'panel', width: kept.width }) : panelPlace(room, kept.width, kept.collapsed)
   const [over, setOver] = useState(false)
-  const [tab, setTab] = useState<Tab>('work')
+  // The tab left last in this Project's panel (tab.ts): back from a Subagent's window the panel is where it was.
+  const tab = shownTabs((state) => state.byProject[rail.projectId] ?? 'work')
   const id = useId()
   const tabs = useRef(new Map<Tab, HTMLButtonElement>())
   const strip = useRef<HTMLButtonElement>(null)
@@ -140,7 +142,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
   }, [shownOver])
 
   const choose = (next: Tab, focus: boolean) => {
-    setTab(next)
+    chooseTab(rail.projectId, next)
     if (focus) tabs.current.get(next)?.focus()
   }
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {

@@ -15,7 +15,7 @@ import { animatedText, launchApp } from './helpers'
 //
 // The meter never takes width from the pickers: the bar has two lines (worfy-throughput ticket 60),
 // the meter on the line of the hint and the pickers on the line below with Send, in every width. In
-// the 1280×800 window with the sidebar and the rail shown the permission mode of the default model
+// the 1280×800 window with the sidebar and the Project panel's strip shown the permission mode of the default model
 // is whole, in every state of the meter (test/e2e/session-controls.spec.ts asks the same of the
 // pickers).
 //
@@ -43,6 +43,9 @@ test.beforeEach(() => {
   mkdirSync(path)
   mkdirSync(join(dataDir, PROJECT), { recursive: true })
   writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'alpha', path }], activeId: PROJECT }))
+  // The Orchestrator's Project panel folded into its strip of 40 px (worfy-project-panel ticket 03): the bar is
+  // measured here, and the strip leaves the conversation more room than the rail of 300 px that stood there before.
+  writeFileSync(join(dataDir, 'app-settings.json'), JSON.stringify({ projectPanel: { collapsed: true } }))
 })
 
 test.afterEach(async () => {
@@ -110,7 +113,7 @@ async function resize(app: ElectronApplication, bar: Locator, width: number, hei
 /**
  * The meter is in the bar, on the line of the hint, apart from the pickers, which stand on the line
  * below with Send; the permission mode of the default model is not cut (in the 1280×800 window with
- * the sidebar and the rail shown, and wider).
+ * the sidebar and the Project panel's strip shown, and wider).
  */
 async function expectPickersKeepTheirRoom(composer: Locator, state: string): Promise<void> {
   const bar = composer.locator('.w-composer__bar')

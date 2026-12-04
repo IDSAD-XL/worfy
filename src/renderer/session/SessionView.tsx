@@ -386,12 +386,13 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     <div className={`w-session${product ? ' w-session--product' : ''}`} data-testid="session-view" data-session-id={sessionId ?? undefined} data-node-id={nodeId} data-transcript-events={past.events.length}>
       <header className="w-session__header" data-toast-keep-out="">
         {otherSession ? <ToOrchestrator projectId={projectId} /> : null}
-        {/* A Product Session carries the prototype's violet label in place of the icon (worfy-product-session ticket 27). */}
+        {/* A Product Session carries the prototype's violet label in place of the icon (worfy-product-session ticket 27);
+            another Session's «← Orchestrator» stands where the icon stood, as wide, so the header loses no room. */}
         {product ? (
           <span className="w-session__product-label" title="A Session of the product advisor, not a developer" data-testid="product-session-label">
             Product Session
           </span>
-        ) : (
+        ) : otherSession ? null : (
           <span className="w-session__icon" aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="8" cy="3.5" r="1.75" />

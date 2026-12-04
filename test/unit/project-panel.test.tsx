@@ -261,13 +261,32 @@ describe('the Project panel in the Session view', () => {
     expect(screen.getByRole('button', { name: 'open 07' })).toBeTruthy()
   })
 
+  it('the tab left last comes back with the panel: a Subagent window and back shows Session again, kept for that Project', async () => {
+    const { unmount } = await mount()
+    fireEvent.click(tab('Session'))
+    expect(screen.getByText('binding block')).toBeTruthy()
+    // A Subagent's window takes the Session view, the panel goes; back on the Orchestrator it is mounted anew.
+    unmount()
+    await mount()
+    expect(tab('Session').getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('binding block')).toBeTruthy()
+    const { shownTabs } = await import('../../src/renderer/project-panel/tab')
+    expect(shownTabs.getState().byProject).toEqual({ alpha: 'session' })
+  })
+
   it('another Session: no panel, its rail as before, and «← Orchestrator» in the header opens the Orchestrator', async () => {
     const { navigation } = await mount('node-1')
     expect(panel()).toBeNull()
     expect(screen.getByTestId('session-rail')).toBeTruthy()
     const back = screen.getByRole('button', { name: 'Go to Orchestrator' })
-    expect(back.textContent).toContain('Orchestrator')
-    expect(back.closest('header')).not.toBeNull()
+    expect(back.textContent).toBe('← Orchestrator')
+    // It stands first in the header, in place of the Session's icon, which a header short of room cannot spare
+    // beside it (session.css shows the arrow alone there, the word only in a wide header).
+    const header = back.closest('header')
+    expect(header).not.toBeNull()
+    expect(header!.firstElementChild).toBe(back)
+    expect(header!.querySelector('.w-session__icon')).toBeNull()
+    expect(back.querySelector('.w-session__to-orchestrator-word')?.textContent).toBe(' Orchestrator')
     await act(async () => {
       fireEvent.click(back)
     })
