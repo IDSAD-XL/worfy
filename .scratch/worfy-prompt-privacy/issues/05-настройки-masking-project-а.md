@@ -39,9 +39,12 @@ Q4 и третий раунд (Masking выключен по умолчанию 
 
 - [ ] Contract test: у нового и у уже подключённого Project-а Masking выключен; уровень, категории и режим
       записываются и читаются после перезапуска.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
 - [ ] Contract test: свой список слов не попадает в `settings.json` Project-а; канал, который отдаёт его в открытом
       виде, помечен `local`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
 - [ ] Unit test окна настроек: ползунок уровня, переключатели категорий, Detect only и список слов меняют настройку.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
