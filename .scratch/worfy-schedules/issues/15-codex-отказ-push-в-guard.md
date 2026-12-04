@@ -29,6 +29,8 @@ change»): guard — путь проверок, без такой записи �
 - `docs/features/skills-agents-and-hooks.md` и `docs/features/ru/skills-agents-and-hooks.md`
 - `.scratch/worfy-schedules/issues/15-codex-отказ-push-в-guard.md`
 - `.scratch/worfy-schedules/stories/15-codex-отказ-push-в-guard.md`
+- `harness/hooks/guard.mjs` — правило push в `mergeSection` (путь проверок: эта строка trail-а вливается с отметкой `owner`)
+- `harness/hooks/tests/guard-merge.test.sh` — test-ы правил push на Codex
 
 ## Готово, когда
 
