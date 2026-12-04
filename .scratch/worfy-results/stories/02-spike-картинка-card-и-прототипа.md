@@ -218,7 +218,7 @@ guard отказал в правке: строку нового spec-а в пр�
 `node scripts/vitest-electron.mjs test/unit/e2e-card-snapshot-spike.test.ts` — exit 0; `pnpm typecheck` — exit 0;
 `pnpm lint` — exit 0. Девять мутантов `test/e2e/card-snapshot-spike.ts`, каждый красный в этом test-е. Contract test-ы
 e2e и документов — exit 1 из-за одного: `ci-scope-e2e.test.ts` ждёт spec в правиле Browser-а таблицы e2e. Сам e2e spec
-локально не запускался — его гоняет CI этого PR; цифры первого прогона — в ADR-0121.
+локально не запускался — его гоняет CI этого PR; цифры двух CI run (head `577c703ac` и `9e2bf7767`) — в ADR-0121: способ (г) прошёл первую проверку (0 потерянных знаков из 54), способ (а) — нет (53–54).
 
 - Требование: [Готово, когда](../issues/02-spike-картинка-card-и-прототипа.md#готово-когда)
 
