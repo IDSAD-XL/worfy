@@ -331,6 +331,23 @@ describe('Stages', () => {
     ])
   })
 
+  // worfy-ticket-path 01, review round 2: a Ticket done before the Run and taken again by its Wave.
+  it('of a Ticket done before the Run and opened again in it: Done up to the new claim, then the new work', () => {
+    const timeline = buildTimeline(
+      facts({
+        run: { id: 'run-1', startedAt: T('09:00'), stoppedAt: T('12:00'), live: false, outcome: 'ok' },
+        now: T('12:00'),
+        waves: [{ number: 1, startedAt: T('09:00'), finishedAt: T('12:00'), tickets: ['e/01'] }],
+        ticketEvents: [done('08:00'), claimed('09:30'), prOpened('10:00'), ciStarted('10:00')],
+      }),
+    )
+    expect(stages(timeline).map((span) => [span.name, span.attempt, span.start, span.end])).toEqual([
+      ['Done', 1, at('09:00'), at('09:30')],
+      ['Implementing', 1, at('09:30'), at('10:00')],
+      ['CI', 1, at('10:00'), at('12:00')],
+    ])
+  })
+
   it('start no earlier than the Ticket row, and read nothing after it', () => {
     const timeline = buildTimeline(
       facts({
