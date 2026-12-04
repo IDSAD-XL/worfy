@@ -1,7 +1,8 @@
 # 02 — Ряд Stages с дугами в Run history: Detail panel выбранного Ticket-а и вкладка Rounds
 
 Type: task
-Status: claimed 2026-12-04T20:30Z
+Status: done 2026-12-04T22:34Z
+PR: #2626
 Branch: worfy-ticket-path/02
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 2; «Решение», пункт 5; «Решения по реализации» («Run history»); «Решения по
@@ -39,14 +40,18 @@ test-ам», Seam 3; истории 7, 10, 15; «Волны», Wave 2; [прот
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx test/unit/ticket-path.test.ts` exit 0 · mac - · 44323f5ae5e1b05f171c3f819ffe81c0b38b5f46
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx test/unit/ticket-path.test.ts test/contract/flight-recorder-night-returns.test.ts exit 0 (review round 1: Stage order, the Gate's word, the target of an arc) · mac - · 142fc3013b1843a4170722af7ea159e1df3603bb
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx test/unit/ticket-path.test.ts test/contract/flight-recorder-night-returns.test.ts test/unit/no-github-git.test.ts exit 0 (CI fix: the e2e Profile account, no git word in the detail test) · mac - · 691ba8c6fb63ae088ce4377d8784c93b4110b913
+  - evidence: review pass · PR #2626 · - - · 22ff504a0e49bc0eda82f2d2918c32536862e620
 - [ ] Test: ряд строится без нового чтения (ни git, ни `gh` при открытии ряда).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx` exit 0 (no call to main when the row opens) · mac - · 44323f5ae5e1b05f171c3f819ffe81c0b38b5f46
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx exit 0 (no call to main when the row opens) · mac - · 142fc3013b1843a4170722af7ea159e1df3603bb
+  - evidence: review pass · PR #2626 · - - · 22ff504a0e49bc0eda82f2d2918c32536862e620
 - [ ] axe без нарушений; Stages и причины есть текстом.
+  - evidence: review pass · PR #2626 · - - · 22ff504a0e49bc0eda82f2d2918c32536862e620
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, `node scripts/vitest-electron.mjs <47 unit and contract test files of src/shared/flight-recorder and src/renderer/flight-recorder>` exit 0 · mac - · 44323f5ae5e1b05f171c3f819ffe81c0b38b5f46
   - evidence: test-run pass · pnpm lint exit 0, pnpm typecheck exit 0, node scripts/vitest-electron.mjs <48 unit and contract test files of src/shared/flight-recorder and src/renderer/flight-recorder> exit 0 · mac - · 142fc3013b1843a4170722af7ea159e1df3603bb
   - evidence: test-run pass · pnpm lint exit 0, pnpm typecheck exit 0, node scripts/vitest-electron.mjs <48 unit and contract test files of src/shared/flight-recorder and src/renderer/flight-recorder> test/unit/no-github-git.test.ts exit 0 · mac - · 691ba8c6fb63ae088ce4377d8784c93b4110b913
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47431862121/job/145398220366 · ci - · 22ff504a0e49bc0eda82f2d2918c32536862e620
 
 ## Итог
 

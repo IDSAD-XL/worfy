@@ -1,7 +1,8 @@
 # 01 — Движок Masking: категории, уровни, детекторы, placeholder-ы и планка Q4
 
 Type: task
-Status: claimed 2026-12-04T19:47Z
+Status: done 2026-12-04T22:34Z
+PR: #2623
 Branch: worfy-prompt-privacy/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 1; «Решения по реализации» → «Движок Masking»; «Решения по test-ам»,
@@ -59,24 +60,30 @@ Seam 1; решения владельца Q4, Q5, Q6 и второй раунд 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 8eb996c8fa62078698b961edce806ba9ec528b92
+  - evidence: review pass · PR #2623 · - - · 5356ba9643fafd5697410c87e0b4ae05b050630a
 - [ ] Contract test: одно значение в одной Session получает один placeholder; значение-placeholder второй раз не
       маскируется; номер растёт в пределах Session.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 8eb996c8fa62078698b961edce806ba9ec528b92
+  - evidence: review pass · PR #2623 · - - · 5356ba9643fafd5697410c87e0b4ae05b050630a
 - [ ] Unit test-ы: карта с неверной суммой Luhn и IBAN с неверной контрольной суммой не маскируются; Identifiers
       выключены на каждом уровне; категория, включённая поверх уровня, работает; Detect only текст не меняет; слово
       своего списка маскируется, имя вне списка — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` exit 0 · mac - · 8eb996c8fa62078698b961edce806ba9ec528b92
+  - evidence: review pass · PR #2623 · - - · 5356ba9643fafd5697410c87e0b4ae05b050630a
 - [ ] В tracked-файлах нет собранного ключа: `node scripts/check-personal.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 8eb996c8fa62078698b961edce806ba9ec528b92
+  - evidence: review pass · PR #2623 · - - · 5356ba9643fafd5697410c87e0b4ae05b050630a
 - [ ] Записи Masking и masked value — в `CONTEXT.md`.
   - evidence: commit pass · worfy-prompt-privacy/01: Masking engine with categories, levels, detectors and placeholders · - - · 615152a208564d6ddd34fd4523db423112657971
+  - evidence: review pass · PR #2623 · - - · 5356ba9643fafd5697410c87e0b4ae05b050630a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47421099643/job/145362416863 · ci - · 5356ba9643fafd5697410c87e0b4ae05b050630a
 
 ## Итог
 

@@ -293,3 +293,17 @@ Code: `src/shared/masking/placeholders.ts:37-65` · key lines: 42, 43, 52, 53, 6
 3. Почему новый ключ получает `‹API_KEY_3›`, если в прошлом сообщении Session стоял чужой `‹API_KEY_2›`?
    - Ответ: таблица запомнила `‹API_KEY_2›` в `foreign` при прошлом сообщении, и цикл номера его пропускает.
    - Строки: `src/shared/masking/placeholders.ts:41-60`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 3 of worfy-prompt-privacy 01 (the Masking engine), head 5356ba964, two lenses (correctness, tests), delta a007c7b11..5356ba964. Inputs below are made-up values.
+>
+> - All six round-2 highs closed: a 799-character quoted token is masked as JSON, an env assignment, `--token "…"` and `--password '…'`; the mysql password after options of another command (`kubectl exec … -- mysql -p…`, `sudo -E mysql … -p…`) is masked, `find . -name mysql` is untouched; a foreign placeholder of an earlier message keeps its number for the whole Session in Mask and Detect only; `curl ` and `mysql ` on a 200K line take 12 and 7 ms (round 2: 2900 and 2316 ms); 32 input shapes at 40K/80K/200K grow linearly (max 63 ms).
+> - Tests: 7 of 8 mutants red (long quoted value, Detect only memory, mysql exception, quoted curl arguments, quadratic curl, quadratic overlap check, quadratic mysql).
+> - Low (not blocking): detectors.ts:186/295 — a quoted value without a closing quote passes unmasked (`API_TOKEN="…`, `--password "…`); for `--password` that is a regression since round 2; keys of known formats are still masked inside it; no test pins the rule either way. detectors.ts:186 — an escaped quote in JSON ends the value early (since round 1). The quadratic-mysql mutant failed only 18 % over the 1500 ms limit: a faster machine or a timeout scale ≥4 could pass it; a longer mysql input or a 100K/200K ratio would hold.
+> - Ran (reviewers): the three Masking test files + terminal-ai-redact: exit 0, 202 passed; pnpm typecheck exit 0; check-personal exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 331306

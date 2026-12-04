@@ -240,3 +240,59 @@ function StageReturns({ view }: { view: RunView }) {
    - Ответ: дуги — картинка с `aria-hidden`; строка `No returns to an earlier Stage.` говорит то же самое словами, в том
      числе screen reader-у.
    - Строки: `src/renderer/flight-recorder/StageRow.tsx:86-100`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 3 (narrow, one lens: tests) of worfy-ticket-path 02 (the Stages row with return arcs in Run history), head 22ff504a0, only the CI fix delta 8cae16e2f..22ff504a0 after land 650 went red.
+>
+> - Cause (a), the no-github-git guard: the fixture literal `event: 'push', sha` matched the NETWORK rule; the `newHead()` helper with `'push' as const` no longer matches, and test/unit/no-github-git.test.ts is unchanged.
+> - Cause (b), 0 arcs in e2e: confirmed. With no Harness in the e2e home, locateHarness gives kind none and binDir `<claudeHome>/bin` (src/main/harness/locate.ts:71-78). Without a `profile` file the account is null, and Gate comments are not counted as verdicts (src/shared/flight-recorder/from-github.ts:157). The stand-in profile (shebang-less, run through node on every OS, src/main/workflow/profile.ts:221-230) answers the account. test/e2e/pipeline.spec.ts:98 uses the same path.
+> - The stand-in lives only in that test's scratch. Other readers (PR badges, PR inbox) exit at once on the gh stand-in, as before.
+> - Mutant: contract test with account null is red (exit 1); the unchanged copy is green.
+> - Not verified: the e2e itself (CI only).
+> - Ran (reviewer): no-github-git + flight-recorder-detail + flight-recorder-night-returns: exit 0, 38 tests.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 76643
+
+Code: `src/main/harness/locate.ts:71-78` · key lines: 71
+
+```ts
+  const legacy = { binDir: legacyBin, gateDir: join(homes.claudeHome, 'gate'), harnessHome: homes.harnessHome, checked }
+  if (isFile(checked[0])) return { kind: 'legacy', ...legacy }
+  if (isFile(checked[1]) && isWorfyPlugin(pluginDir)) {
+    return { kind: 'plugin', binDir: pluginBin, gateDir: join(homes.harnessHome, 'gate'), harnessHome: homes.harnessHome, checked }
+  }
+  return { kind: 'none', ...legacy }
+}
+
+```
+
+Code: `src/shared/flight-recorder/from-github.ts:157-157` · key lines: 157
+
+```ts
+  const words: { at: Iso; gate: GateWord }[] = []
+```
+
+Code: `src/main/workflow/profile.ts:221-230` · key lines: 221
+
+```ts
+  const shebang = await firstLine(script)
+  // Not readable by worfy: on macOS and Linux it is started by itself, as before scripts were Node,
+  // and the system says whether it may run; on Windows node is the only way, and says why it fails.
+  if (shebang === null && process.platform !== 'win32') return { file: script, args: [...args] }
+  if (shebang !== null && shebang.startsWith('#!') && !/\bnode\b/u.test(shebang)) {
+    if (process.platform === 'win32') throw new HarnessScriptStartError('NOT_NODE', `this Harness's ${basename(script)} is not a Node script — update the Harness (${script})`)
+    return { file: script, args: [...args] }
+  }
+  const node = await nodeOnPath(env)
+  if (node === null) throw new HarnessScriptStartError('NODE_NOT_FOUND', `${NODE_NOT_FOUND}: ${script} is not run`)
+```
+
+Code: `test/e2e/pipeline.spec.ts:98-98` · key lines: 98
+
+```ts
+  writeFileSync(join(claudeHome, 'bin', 'profile'), profileJsonScript(JSON.stringify(profile)))
+```

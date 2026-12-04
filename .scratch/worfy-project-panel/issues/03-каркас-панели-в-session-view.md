@@ -1,7 +1,8 @@
 # 03: Каркас панели Project-а в Session view Orchestrator-а — вкладки, ширина, узкое окно, «← Orchestrator»
 
 Type: task
-Status: claimed 2026-12-04T18:56Z
+Status: done 2026-12-04T22:34Z
+PR: #2615
 Branch: worfy-project-panel/03
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 03; «Решение», 2 и 5; «Решено советником» («Место», «Старт» — «←
@@ -56,10 +57,12 @@ Orchestrator»); «Решения по реализации» («Модули» 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx` exit 0 · mac - · e2623dbdf9e907dc359151924fdc83461f5c758f
+  - evidence: review pass · PR #2615 · - - · aa6f750a9cf4815e6db0c39419db0d926a3ad6cc
 - [ ] Component test: вкладка Session показывает Binding и Subagents, как прежний rail.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · e2623dbdf9e907dc359151924fdc83461f5c758f
+  - evidence: review pass · PR #2615 · - - · aa6f750a9cf4815e6db0c39419db0d926a3ad6cc
 - [ ] Component test: ширина меняется от 320 до 640 px и после перезапуска та же; на окне 800 px — полоса 40 px,
       щелчок раскрывает панель поверх разговора, Esc закрывает; разговору не меньше 360 px.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
@@ -67,16 +70,20 @@ Orchestrator»); «Решения по реализации» («Модули» 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/focus-mode.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 01f53a3fe0de3e51fab96eecc1bf95a2fd35d5a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2121e187497a6be7b202f9d2120728a955151946
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2d0a2bb8122cfdb431b9efb648a6ae8f87b1cc34
+  - evidence: review pass · PR #2615 · - - · aa6f750a9cf4815e6db0c39419db0d926a3ad6cc
 - [ ] Component test: toast встаёт у правого края разговора, не поверх панели.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/toast-placement.test.ts test/unit/toasts-view.test.tsx test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 01f53a3fe0de3e51fab96eecc1bf95a2fd35d5a1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2121e187497a6be7b202f9d2120728a955151946
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts test/unit/toast-placement.test.ts test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 2d0a2bb8122cfdb431b9efb648a6ae8f87b1cc34
+  - evidence: review pass · PR #2615 · - - · aa6f750a9cf4815e6db0c39419db0d926a3ad6cc
 - [ ] Скрытая вкладка не рисуется (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
+  - evidence: review pass · PR #2615 · - - · aa6f750a9cf4815e6db0c39419db0d926a3ad6cc
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47424620042/job/145371425767 · ci - · aa6f750a9cf4815e6db0c39419db0d926a3ad6cc
 
 ## Итог
 

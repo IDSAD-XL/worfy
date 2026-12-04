@@ -198,3 +198,26 @@ function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSet
 3. Почему Esc в раскрытой поверх разговора панели не прерывает ход Session?
    - Ответ: обработчик панели закрывает её и останавливает событие, а Interrupt по Esc слушает только поле ввода.
    - Строки: `src/renderer/project-panel/ProjectPanel.tsx:159-162`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow re-check of worfy-project-panel 03 (the frame of the Project panel) after a red CI on d7f330091, head aa6f750a9, one lens, delta d7f330091..aa6f750a9.
+>
+> - Cause of the Windows e2e red (run 47418843769): auto-approve and layers-popover run in the launch window, 1280 px outside = 1264 px inside on Windows (test/e2e/helpers.ts:603); with the 336 px panel the conversation was 664 px < 672.
+> - Fix: default panel width 320 px (the minimum of 320-640). Conversation at launch: 680 px on Windows, 696 px on macOS; Send on the pickers' line was already proven at 676 px on Windows (main, session-controls step 1240 next to the 300 px rail) and at 680 px (session-controls on d7f330091). The session-controls threshold is 1260 px (676 px conversation).
+> - Deviation from worfy-retry 12 (Send on the pickers' line from 1236 px): now from ~1256-1260 px next to the Project panel, because the panel cannot be narrower than 320 px; the ADR-0119 Amendment gives the widths for both platforms and the red run. A saved wider width stays (a user at 400 px on a 1280 window gets Send under the pickers).
+> - No e2e spec, src, docs/features or ADR still assumes 336/400 for the panel.
+> - Mutant: default back to 336 -> 14 tests red, including the Windows case (project-panel.test.tsx:30).
+> - Low (not blocking): the Amendment could name the 1256-1260 px window threshold in one sentence; helpers.ts:598 says 14 px, :603 says 16 px.
+> - Ran: project-panel, app-settings, session-view, session-back unit/contract tests: exit 0, 231 passed. e2e: CI only.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 178597
+
+Code: `test/e2e/helpers.ts:603-603` · key lines: 603
+
+```ts
+    // started with (1280 × 800, 1264 px inside on Windows), whatever the display.
+```
