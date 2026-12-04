@@ -15,9 +15,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 03; «Проблем�
 - `harness/skills/connect-project/SKILL.md:38` просит человека самому запустить `project-connect --facts` и вставить
   вывод: черновик собирается «Read, Glob and Grep only — never Bash» (строка 31).
 - Строка 76 того же файла пишет `github.account` как `null`; про аккаунт skill не спрашивает.
-- `harness/bin/profile-set --field github.account --set` по коду уже работает (поле с точкой разрешено, кроме `name`,
-  `mode`, `schema` и `workflow.*`, строки 24–28), но test-а на это нет: в `harness/bin/tests/profile-set.test.sh` нет
-  ни одного случая `github`.
+- `harness/bin/profile-set --field github.account --set` по коду уже работает: поле с точкой разрешено, кроме `name`,
+  `mode`, `schema`, `workflow.folder`, `workflow.pipeline`, объекта `workflow` целиком и имени внутри них (строки
+  23–27). Test-а на это нет: в `harness/bin/tests/profile-set.test.sh` нет ни одного случая `github`.
 
 ## Что строить
 

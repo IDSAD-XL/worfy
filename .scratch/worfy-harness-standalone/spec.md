@@ -11,10 +11,11 @@ Source: карта [roadmap-worfy](../../docs/product/roadmap-worfy/map.md), Tic
 идея 2 раунда идей 2026-11-08.
 Ticket-ы: Epic `worfy-harness-standalone`, 10 Ticket-ов, `issues/01`–`issues/10`, нумерация с `01`. Шапка — `Type:` /
 `Status:` / `Blocked by:` / `Source:`. Порядок — раздел «Волны».
-Сверка с `main` при нарезке, 2026-12-04 (`25e426465`): Ticket-а `worfy-polish` из раздела «До Epic-а» нет. Его первая
-половина уже сделана — `/worfy:to-tickets` пишет секцию «done» по Profile (`harness/skills/to-tickets/SKILL.md:62`,
-PR #1871); вторая — таблица Wave-ов в `/worfy:to-spec` — нет. Ticket-ы 03 и 05 сделаны частично (что осталось — в их
-«Что происходит»), остальные не начаты.
+Сверка с `main` при нарезке, 2026-12-04 (`25e426465`): Ticket `worfy-polish` из раздела «До Epic-а» заведён при
+нарезке — [worfy-polish 209](../worfy-polish/issues/209-to-spec-пишет-таблицу-wave-ов.md), только вторая половина
+(таблица Wave-ов в `/worfy:to-spec`). Первая уже сделана — `/worfy:to-tickets` пишет секцию «done» по Profile
+(`harness/skills/to-tickets/SKILL.md:62`, PR #1871). Ticket-ы 03 и 05 сделаны частично (что осталось — в их «Что
+происходит»), остальные не начаты.
 
 ## Проблема
 

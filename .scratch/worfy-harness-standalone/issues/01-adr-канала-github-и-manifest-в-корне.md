@@ -44,8 +44,6 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения 
 - `harness/.claude-plugin/plugin.json` — без `version` (не меняется)
 - `docs/adr/0040-harness-delivery-local-marketplace.md` — ссылка на новый ADR
 - `docs/adr/` — новый ADR о канале GitHub
-- `.github/workflows/ci.yml` — шаг установки через manifest (путь проверок: эта строка trail-а вливается с отметкой
-  `owner`)
 
 ## Готово, когда
 

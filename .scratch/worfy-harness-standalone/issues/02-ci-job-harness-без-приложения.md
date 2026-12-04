@@ -33,12 +33,11 @@ Bash; вход и сеть для `claude plugin` на runner-е); возраж�
 
 ## Где в коде
 
-- `.github/workflows/ci.yml` — новый job (путь проверок: эта строка trail-а вливается с отметкой `owner`)
 - `harness/bin/project-connect` — подключение учебного Project-а
 - `harness/bin/epic-status` — проверка учебного Epic-а
-- `harness/hooks/gate.mjs` — `gate fast`
 - `harness/bin/tests/fixtures/standalone-project/` — новый учебный Project
 - `harness/README.md` — раздел «Tests»: строка о новом job-е
+- Только чтение: `harness/hooks/gate.mjs` — job запускает `gate fast`, сам gate не меняется
 
 ## Готово, когда
 
