@@ -64,7 +64,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение», пункт 
 Test-ы: `test/unit/session-status-line.test.tsx` (новый, Session view, 6 test-ов) и блок «the status line of a running
 Session on its Node» в `test/unit/session-node-product.test.tsx` (5 test-ов). До правки красные 3 из 5 первых test-ов
 Session view (зелёные два держат прежний вид: Session без хода вместе с transcript-ом из файла и Product Session) и все 5 test-ов
-Node-а. Test ожидания permission в Session view написан после правки. Шесть mutant-ов своего кода, каждый роняет test:
+Node-а. Test ожидания permission в Session view написан после правки. Review r1: ещё два test-а Node-а — окно открыто во
+время ожидания (пустой store, `needs_permission`) и место под строкой без ответа; до правки оба красные; test длинной
+строки теперь проверяет, что строка стоит над ответом. Четыре mutant-а правки, каждый красный: нет строки ожидания без
+события; строка без времени и при известном request-е; место под строкой с текстом `Working…`; строка под ответом.
+Шесть mutant-ов первого раунда, каждый роняет test:
 у Product Session вторая строка; ход в `needs_permission` без строки в Session view; строка в конце не стоит (первой
 строкой log-а); строка Node-а переживает конец хода; на Node только `busy`, без `needs_permission`; `Working…`
 остаётся рядом со строкой.
@@ -75,9 +79,16 @@ Node-а. Test ожидания permission в Session view написан пос�
   ответа, а со второго хода ответ есть всегда. Поэтому строка стоит во время хода у любого Node-а: без ответа — на
   месте `Working…`, с ответом — над ним, ответ остаётся.
 - **Ожидание permission request-а и вопроса** (история 9). Main в это время говорит `needs_permission`, а не `busy`.
-  Строка остаётся и пишет `Waiting for your permission` или `Waiting for your answer` со временем от request-а. Node
-  берёт это из состояния main, Session view — из открытого request-а в событиях: `SessionView.tsx` передаёт
+  Строка остаётся и пишет `Waiting for your permission` или `Waiting for your answer` со временем от request-а; текст
+  и время — из события открытого request-а. Есть ли строка, Node решает по состоянию main (`busy` или
+  `needs_permission`), Session view — по `working` или открытому request-у в событиях: `SessionView.tsx` передаёт
   `working` только в `busy` (так показывается строка Product Session), и этот файл не в «Где в коде».
+- **Окно открыто во время ожидания** (review r1). В store такого окна нет события request-а: открытые request-ы
+  загружает только Session view (`open-requests.ts`). Тогда Node при `needs_permission` пишет `Waiting for your
+  permission` без времени — когда спросили, неизвестно. Вопрос от permission request-а состояние main не отличает,
+  поэтому текст всегда о permission. Следующее событие хода снова даёт обычную строку.
+- **Место под строкой.** Во время хода без ответа Node оставляет пустое место `Working…` под строкой, чтобы строка
+  ошибки и badges не прыгали (review r1, low).
 - **Product Session на Canvas.** Её Node получает ту же одну строку, что любой Session Node: пункт 4 говорит о её
   строке и Live summary в Session view, на Node у неё строки не было.
 - **Test-ы.** Test-ы Session view — в новом файле `test/unit/session-status-line.test.tsx`: в «Где в коде» нет test-а

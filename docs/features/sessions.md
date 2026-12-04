@@ -123,7 +123,9 @@ while a permission request or a question waits `Waiting for your permission` or 
 request. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
 calls. The line stands at the end of the Session view's transcript, after every row, and on the Session Node under the line
 of its Vendor, where `Working…` stood; the Node's last answer, when it has one, stays under it. On the Node it is one line,
-cut to the Node's width, with the whole line in the tooltip. Once the turn ended there is no line. A Product Session's chat
+cut to the Node's width, with the whole line in the tooltip. A Node in a window opened while the Session waits has no event of
+the request: it reads `Waiting for your permission` with no time, for a question too, until the next event of the turn.
+Once the turn ended there is no line. A Product Session's chat
 keeps its own status line and Live summary ([Product Session](product-session.md)) and has no second one; its Node gets the
 same line as any other. A Session started outside worfy has no line.
 
