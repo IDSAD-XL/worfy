@@ -10,8 +10,9 @@ import { attachChat, CHIPS_AT_END, lightNodes, messageQuote, publishQuotes, tran
 import { NodeChips } from '../product/NodeChips'
 import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
-import { advisorStatus } from './advisor-status'
+import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
+import { statusTracker } from './agent-status'
 import { Narration } from './Narration'
 import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, toolSegments, type SubagentRun, type ToolCall, type TranscriptItem } from './fold'
 import { formatDuration } from './format'
@@ -838,8 +839,10 @@ export function Transcript(props: TranscriptProps) {
   // A chat that goes while the pointer is on one of its messages leaves no node lit.
   useEffect(() => (product === null ? undefined : () => lightNodes([])), [product])
   const pinned = useMemo(() => openRequests(items, events, sessionId), [items, events, sessionId])
-  // What the advisor does now, from the latest events (ticket 29): only while a Product Session's turn runs.
-  const status = useMemo(() => (inProduct && working ? advisorStatus(events) : null), [inProduct, working, events])
+  // What the advisor does now, from the latest events (ticket 29): only while a Product Session's turn runs. The
+  // tracker takes in only the events that came since the last render (agent-status.ts, worfy-agent-activity 02).
+  const [trackStatus] = useState(statusTracker)
+  const status = useMemo(() => (inProduct && working ? advisorLine(trackStatus(events)) : null), [inProduct, working, events, trackStatus])
   const now = useToday()
   const [lines] = useState(() => new Map<string, LineState>())
   const log = useRef<HTMLDivElement>(null)
