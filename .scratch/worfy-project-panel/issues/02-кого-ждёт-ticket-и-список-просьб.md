@@ -101,9 +101,17 @@ Ticket»», «In work» — шаги); «Решения по реализаци�
 Выбор, где Ticket молчит:
 
 - Три слова `Waits:` (owner, team, agent) читаются без регистра и пробелов по краям, как Autopilot уже читал `owner`.
-  Раньше уведомления считали `Team` или `Agent` именем Machine, а карточка Project-а считала `Agent` человеком; Harness
-  пишет эти слова строчными, так что на деле поведение не меняется. Test сверки с прежними местами
-  (`test/unit/asks.test.ts`, «who a Ticket waits for: one rule») идёт по значениям, которые пишет Harness.
+  Harness (`harness/bin/ticket`, `block --waits`) только обрезает пробелы и регистр сохраняет, так что `Waits: Team`,
+  `Waits: Agent` и `Waits: Owner` записать можно. Для них поведение меняется по сравнению с `main`:
+  - `Team` и `Agent` раньше считались именем Machine. Уведомление «… is waiting for you» и item `ticket-waits` ядра
+    внимания теперь не появляются; blocked Ticket даёт item `workflow` (`blocked`), как с `team`.
+  - `Agent` у Ticket-а, который не blocked, раньше входил в число карточки Project-а и в точку Pipeline, теперь не входит.
+  - `Owner` и `Team` на Stage агентов (implementing, ci, agent-review, gate-merge) раньше давали порог stuck 2 часа, теперь
+    24 часа, как `owner` и `team`.
+  - Acceptance не меняется: она и раньше читала `owner` без регистра.
+
+  Test сверки с прежними местами (`test/unit/asks.test.ts`, «who a Ticket waits for: one rule») идёт по значениям в
+  нижнем регистре; чтение без регистра проверяет соседний test того же блока.
 - Blocked Ticket с `Waits: agent` или без `Waits:` — team: так карточка Project-а и точка Pipeline считали любой blocked
   Ticket и раньше.
 - Снимок источников (`AskSources`) — свой тип в `asks.ts`: hub просьб (Ticket 04) собирает его из Session-ов, Autopilot-а,

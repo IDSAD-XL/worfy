@@ -4,7 +4,7 @@
 // Session that waits, «Sent» and «Not recorded yet» of an answer to a Ticket; the step of each Stage of the Pipeline.
 import { describe, expect, it } from 'vitest'
 import { acceptanceQueue, type QueueProject } from '../../src/shared/acceptance/queue'
-import { ANSWER_RECORD_MS, ASK_KINDS, ASK_TEXT_MAX, askListSchema, asksOf, needYouCount, STOP_REASON_WORDS, type AskSources, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
+import { ANSWER_RECORD_MS, answerSent, ASK_KINDS, ASK_TEXT_MAX, askListSchema, asksOf, needYouCount, STOP_REASON_WORDS, type AskSources, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
 import { stepOf } from '../../src/shared/asks/stage-step'
 import { whoWaits } from '../../src/shared/asks/who-waits'
 import { ownersOwn } from '../../src/shared/autopilot/epic-queue'
@@ -379,6 +379,10 @@ describe('a Product Session that waits', () => {
     expect(asks(turn({ archived: true }))).toEqual([])
   })
 
+  it('without a last message the Ask says the topic alone', () => {
+    expect(asks(turn({ lastMessage: '' }))[0]?.text).toBe('Pricing page')
+  })
+
   it('a Session that is not a Product Session never gives this Ask', () => {
     expect(asksOf(sources({ sessions: [session('plain')] }))).toEqual([])
   })
@@ -419,6 +423,16 @@ describe('«Sent» and «Not recorded yet» of an answer to a Ticket', () => {
   it('an answer to another Ticket marks nothing', () => {
     const asks = asksOf(sources({ tickets: [waiting], ticketAnswers: [{ ...sent(NOW), num: 5 }] }))
     expect(asks[0]?.sent).toBeNull()
+  })
+
+  it('an answer to the Ticket of the same number in another Epic marks nothing', () => {
+    const asks = asksOf(sources({ tickets: [waiting], ticketAnswers: [{ ...sent(NOW), epic: 'worfy-results' }] }))
+    expect(asks[0]?.sent).toBeNull()
+  })
+
+  it('a change of the Status word alone takes «Sent» off', () => {
+    expect(answerSent(sent(NOW), { state: 'open', statusAt: waiting.statusAt, blockedReason: waiting.blockedReason }, NOW)).toBeNull()
+    expect(answerSent(sent(NOW), { state: 'blocked', statusAt: waiting.statusAt, blockedReason: waiting.blockedReason }, NOW)).toEqual({ at: NOW, state: 'sent' })
   })
 })
 
