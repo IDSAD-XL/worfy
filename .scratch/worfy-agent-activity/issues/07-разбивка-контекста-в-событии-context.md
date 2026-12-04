@@ -44,13 +44,16 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-age
       раньше), ответ Codex (разбивки нет).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-events.test.ts test/unit/codex-items.test.ts test/contract/agent-context-usage.test.ts` exit 0 · mac - · 4ee1fd024036ffd8ba78f596b51f86a71f6e71c9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-events.test.ts test/unit/codex-items.test.ts test/contract/agent-context-usage.test.ts` exit 0 · mac - · da65449358ba7808d7ff12c73ea0ef1630c7cba5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-events.test.ts test/unit/codex-items.test.ts test/contract/agent-context-usage.test.ts` exit 0 · mac - · e54bd1a77
 - [ ] Число вызовов `getContextUsage` не выросло: contract test считает вызовы на ответ и на compaction, `detail` —
       `'summary'`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-context-usage.test.ts` exit 0 · mac - · 4ee1fd024036ffd8ba78f596b51f86a71f6e71c9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-context-usage.test.ts` exit 0 · mac - · da65449358ba7808d7ff12c73ea0ef1630c7cba5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-context-usage.test.ts` exit 0 · mac - · e54bd1a77
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 122 unit and contract test files of the touched modules exit 0 (no gate fast by brief) · mac - · 4ee1fd024036ffd8ba78f596b51f86a71f6e71c9
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 122 unit and contract test files of the touched modules exit 0 (no gate fast by brief) · mac - · da65449358ba7808d7ff12c73ea0ef1630c7cba5
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, touched test files exit 0 (no gate fast by brief) · mac - · e54bd1a77
 
 ## Итог
 
@@ -64,9 +67,13 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-age
 
 - **Нет разбивки — нет поля.** `breakdown` необязательное, а не `null`. Ответ без `categories`, с пустым списком или в
   незнакомой форме даёт пять прежних чисел без поля. Codex поле не заполняет, и его код не менялся.
-- **Часть узнаётся по имени категории.** `kind` у SDK различает только `used`, `free`, `buffer` и `deferred`, а не
-  какая это часть. Поэтому имя сравнивается без учёта регистра с семью именами `/context`. Незнакомое имя
-  (например, `Slash commands`) — часть `other` с именем Claude Code, после семи известных.
+- **Часть узнаётся по `id` категории** (`categories[].id` SDK, «stable where the English name is not»). Значения
+  `id` семи частей совпадают с ключами `CONTEXT_PARTS`. Остальные `id` SDK — `mcp_instructions`, отложенные tool-ы,
+  запасы, свободное место — дают часть `other`. Например, строка `used` «MCP server instructions»
+  (`mcp_instructions`) становится `other` со своим именем, после семи известных.
+- **Имя — только запасной путь.** Его сравнивают без учёта регистра с семью именами `/context`, когда `id` нет
+  (старый CLI) или `id` незнаком worfy: SDK велит считать незнакомое значение отсутствующим. Незнакомое имя без
+  `id` — тоже `other`.
 - **Порядок частей постоянный:** Messages, System tools, Memory files, MCP tools, System prompt, Skills, Custom agents,
   затем `other` (`CONTEXT_PARTS`). Порядок задаёт этот список, а не размер: так Ticket 08 привяжет цвет к части.
 - **Частями считаются только строки `used`.** Строка `free` даёт `freeTokens` (`null`, если её нет). Запас autocompact

@@ -39,9 +39,39 @@ export const contextUsageSchema = z.object({
 - Требование: [Что строить](../issues/07-разбивка-контекста-в-событии-context.md#что-строить), пункты 1 и 3
 - Риски и пробелы test-ов: схема не ограничивает длину списков; предел в пять элементов держит только разбор.
 
-## 3. Разбивка из того же ответа: части по `kind` и имени, постоянный порядок
+## 3. Какая это часть: `id` категории, имя — запасной путь
 
-Code: `src/shared/vendors/claude/events.ts:583-617` · key lines: 588, 590, 594, 595, 615, 616
+Code: `src/shared/vendors/claude/events.ts:511-521` · key lines: 519, 520
+
+```ts
+/**
+ * The part of each category `id` the SDK gives (SDKControlGetContextUsageResponse, "stable where the
+ * English name is not"). The seven parts carry their own id; the SDK's other ids (instructions of MCP
+ * servers, deferred tools, buffers, free space) are `other`. An id not listed here is a later CLI's
+ * and counts as absent: the name decides. Maps, so a name like "constructor" finds nothing rather
+ * than a key every object has.
+ */
+const PART_OF_ID = new Map<string, ContextPartId>([
+  ...CONTEXT_PARTS.filter((part) => part !== 'other').map((part): [string, ContextPartId] => [part, part]),
+  ...['mcp_instructions', 'mcp_tools_deferred', 'system_tools_deferred', 'autocompact_buffer', 'compact_buffer', 'free_space'].map((id): [string, ContextPartId] => [id, 'other']),
+])
+```
+
+- Что делает: `id` семи частей совпадают с ключами `CONTEXT_PARTS` и дают свою часть. Остальные `id` SDK дают
+  `other`. Например, строка `used` «MCP server instructions» (`mcp_instructions`) — `other` со своим именем. `id`,
+  которого здесь нет, считается отсутствующим, и тогда решает имя (`PART_OF_CATEGORY`).
+- Почему здесь: `sdk.d.ts`, тип `SDKControlGetContextUsageResponse`, о `categories[].id`: «Stable where the English
+  name is not: match a particular row on this… treat an unknown value as absent». Имя нужно CLI, который `id` ещё не
+  даёт («Absent from a CLI that predates it»).
+- Без него: если Claude Code переименует строку, Memory files стала бы `other`, и Context Map (Ticket 08) потерял бы
+  её файлы и цвет.
+- Требование: [Что строить](../issues/07-разбивка-контекста-в-событии-context.md#что-строить), пункт 1
+- Риски и пробелы test-ов: список «прочих» `id` переписан из `sdk.d.ts` установленного SDK. Новый `id` SDK, который
+  не попал в список, пойдёт по имени и, скорее всего, станет `other` — без ошибки.
+
+## 4. Разбивка из того же ответа: занятые строки, постоянный порядок
+
+Code: `src/shared/vendors/claude/events.ts:592-626` · key lines: 597, 599, 603, 604, 624, 625
 
 ```ts
 function contextBreakdownOf(answer: unknown): ContextBreakdown | undefined {
@@ -51,7 +81,7 @@ function contextBreakdownOf(answer: unknown): ContextBreakdown | undefined {
   const parts: ContextPart[] = m.categories
     .filter((category) => category.kind === 'used')
     .map((category) => {
-      const part = PART_OF_CATEGORY.get(category.name.trim().toLowerCase()) ?? 'other'
+      const part = PART_OF_ID.get(category.id ?? '') ?? PART_OF_CATEGORY.get(category.name.trim().toLowerCase()) ?? 'other'
       return { part, name: category.name, tokens: category.tokens, items: itemsOf(part, m) }
     })
   // A stable sort: two parts Claude Code gives the same place keep its order.
@@ -82,22 +112,20 @@ export function contextUsageOf(answer: unknown): ContextUsage | null {
 ```
 
 - Что делает: частью становится только строка `kind: 'used'`; строка `free` даёт `freeTokens`, запас autocompact и
-  отложенные tool-ы частями не считаются. Какая это часть, решает имя категории (по `Map`, без учёта регистра),
-  незнакомое имя — `other`. Части идут в порядке `CONTEXT_PARTS`, а не по размеру. Разбивка разбирается отдельно от
-  пяти чисел: незнакомая форма теряет только разбивку.
+  отложенные tool-ы частями не считаются. Какая это часть, решает `id`, без него — имя (шаг 3). Части идут в порядке
+  `CONTEXT_PARTS`, а не по размеру. Разбивка разбирается отдельно от пяти чисел: незнакомая форма теряет только
+  разбивку.
 - Почему здесь: Ticket называет `contextUsageOf` в «Где в коде» и требует данные «из того же вызова». Постоянный
-  порядок нужен Ticket-у 08: цвет привязан к части, не к месту по размеру. Почему часть узнаётся по имени: `kind` у SDK
-  говорит только «занято, свободно, запас, отложено», какая это часть — нет (`sdk.d.ts`, тип
-  `SDKControlGetContextUsageResponse`).
+  порядок нужен Ticket-у 08: цвет привязан к части, не к месту по размеру. Занятость берётся из `kind`: SDK велит
+  классифицировать строки по нему, а не по английскому имени (`sdk.d.ts`, тип `SDKControlGetContextUsageResponse`).
 - Без него: Context Map получил бы части в порядке SDK и запас autocompact как занятое место.
 - Требование: [Что строить](../issues/07-разбивка-контекста-в-событии-context.md#что-строить), пункты 1, 2 и 4
-- Риски и пробелы test-ов: имена категорий взяты из `/context` и прототипа; test-ы идут на fixture, а не на ответе
-  настоящего Claude Code. Если Claude Code переименует часть, она станет `other` со своим именем — без ошибки, но без
-  своего цвета.
+- Риски и пробелы test-ов: fixture test-а проверен типом SDK (`satisfies SDKControlGetContextUsageResponse`), но это
+  не ответ настоящего Claude Code.
 
-## 4. MCP: server-ы по загруженным tool-ам
+## 5. MCP: server-ы по загруженным tool-ам
 
-Code: `src/shared/vendors/claude/events.ts:551-563` · key lines: 559, 562, 563
+Code: `src/shared/vendors/claude/events.ts:560-572` · key lines: 568, 571, 572
 
 ```ts
     case 'system_tools':
@@ -122,9 +150,10 @@ Code: `src/shared/vendors/claude/events.ts:551-563` · key lines: 559, 562, 563
 - Без него: server с отложенными tool-ами выглядел бы больше, чем он занимает в окне.
 - Требование: [Что строить](../issues/07-разбивка-контекста-в-событии-context.md#что-строить), пункт 1
 - Риски и пробелы test-ов: сумма элементов не обязана равняться токенам части — это оценки SDK; остаток сверх пяти
-  элементов разбор не отдаёт.
+  элементов разбор не отдаёт. Test держит server с шестью tool-ами (в элементах пять) и memory file с нулём токенов
+  (его нет в элементах).
 
-## 5. Новое событие, только если что-то изменилось
+## 6. Новое событие, только если что-то изменилось
 
 Code: `src/shared/agent/events.ts:468-480` · key lines: 477, 478
 
@@ -153,7 +182,7 @@ export function sameContextUsage(a: ContextUsage | null, b: ContextUsage | null)
 - Риски и пробелы test-ов: сравнение через `JSON.stringify` зависит от порядка ключей; обе стороны строит
   `contextUsageOf`, поэтому порядок один.
 
-## 6. Число вызовов не выросло
+## 7. Число вызовов не выросло
 
 Code: `test/contract/agent-context-usage.test.ts:115-133` · key lines: 126, 129, 131
 
@@ -186,25 +215,29 @@ Code: `test/contract/agent-context-usage.test.ts:115-133` · key lines: 126, 129
 - Требование: [Готово, когда](../issues/07-разбивка-контекста-в-событии-context.md#готово-когда), пункт 2
 - Риски и пробелы test-ов: test идёт на fake agent, а не на настоящем Claude Code.
 
-## 7. Как проверено
+## 8. Как проверено
 
 - Новые test-ы до правки: 5 упали (3 unit в `claude-events.test.ts`, 2 contract), exit 1; после — 94 test-а трёх
   файлов, exit 0. Test на имя `constructor` до замены объекта на `Map` упал, exit 1; после — exit 0.
-- Шесть mutant-ов, каждый поодиночке, все красные: без предела в пять элементов; с отложенными MCP tool-ами; без
-  сортировки частей; `sameContextUsage` без разбивки; `buffer` и `deferred` как части; поле `breakdown` всегда.
-- Все unit и contract test-ы затронутых модулей — 122 файла, 3924 test-а, exit 0.
+- Раунд 2 (review): test на переименованную строку с известным `id` до правки упал, exit 1; после — 96 test-ов трёх
+  файлов, exit 0.
+- Шесть mutant-ов первого раунда, каждый поодиночке, все красные: без предела в пять элементов; с отложенными MCP
+  tool-ами; без сортировки частей; `sameContextUsage` без разбивки; `buffer` и `deferred` как части; поле
+  `breakdown` всегда. Пять mutant-ов второго раунда, все красные: `id` не читается; нет запасного пути по имени;
+  прочие `id` SDK не дают `other`; элементы с нулём токенов не отброшены; tool-ы server-а без предела в пять.
+- Все unit и contract test-ы затронутых модулей — 122 файла, 3924 test-а, exit 0 (первый раунд).
 - `pnpm lint`, `pnpm typecheck` — exit 0. Gate fast не запускался по брифу.
 
 ## Проверить себя
 
-1. Почему часть узнаётся по имени категории, хотя SDK советует классифицировать по `kind`?
-   - Ответ: `kind` различает только «занято, свободно, запас, отложено»; какая из семи частей, он не говорит. По `kind`
-     отбираются занятые строки, по имени — часть.
-   - Строки: `src/shared/vendors/claude/events.ts:588`, `src/shared/vendors/claude/events.ts:590`
+1. Почему часть узнаётся по `id`, а имя нужно всё равно?
+   - Ответ: `id` SDK называет стабильным, а английское имя — нет; имя остаётся для CLI без `id` и для `id`, которого
+     worfy не знает: SDK велит считать такой `id` отсутствующим.
+   - Строки: `src/shared/vendors/claude/events.ts:519`, `src/shared/vendors/claude/events.ts:599`
 2. Что получит renderer, если Claude Code пришлёт разбивку в незнакомой форме?
    - Ответ: пять прежних чисел без поля `breakdown`: разбивка разбирается отдельно, и её ошибка не трогает числа.
-   - Строки: `src/shared/vendors/claude/events.ts:585`, `src/shared/vendors/claude/events.ts:616`
+   - Строки: `src/shared/vendors/claude/events.ts:594`, `src/shared/vendors/claude/events.ts:625`
 3. Почему порядок частей не по размеру?
    - Ответ: Ticket 08 привязывает цвет к части; порядок `CONTEXT_PARTS` постоянный, чтобы цвет и место части не
      прыгали между ответами.
-   - Строки: `src/shared/vendors/claude/events.ts:594`
+   - Строки: `src/shared/vendors/claude/events.ts:603`
