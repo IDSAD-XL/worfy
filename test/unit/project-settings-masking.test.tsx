@@ -102,6 +102,26 @@ describe('Masking in Project settings', () => {
     expect(sent('projects.settings.set')).toStrictEqual({ id: PROJECT.id, settings: { actionTemplates: TEMPLATES, masking: { level: 'secrets', categories: { finance: false }, mode: 'mask' } } })
   })
 
+  it('moving the slider drops the category switches made over the previous level', async () => {
+    main.answers['projects.settings.get'] = { ok: true, value: { actionTemplates: TEMPLATES, masking: { level: 'secrets', categories: { finance: false }, mode: 'mask' } } }
+    await open()
+    expect(category('Finance').getAttribute('aria-checked')).toBe('false')
+    fireEvent.change(level(), { target: { value: '2' } })
+    expect(category('Finance').getAttribute('aria-checked')).toBe('true')
+    await save()
+    expect(sent('projects.settings.set')).toStrictEqual({ id: PROJECT.id, settings: { actionTemplates: TEMPLATES, masking: { level: 'secretsContacts', mode: 'mask' } } })
+  })
+
+  it('Detect only turned off goes back to Mask', async () => {
+    main.answers['projects.settings.get'] = { ok: true, value: { actionTemplates: TEMPLATES, masking: { level: 'secrets', mode: 'detect' } } }
+    await open()
+    expect(detectOnly().getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(detectOnly())
+    expect(detectOnly().getAttribute('aria-checked')).toBe('false')
+    await save()
+    expect(sent('projects.settings.set')).toStrictEqual({ id: PROJECT.id, settings: { actionTemplates: TEMPLATES, masking: { level: 'secrets', mode: 'mask' } } })
+  })
+
   it('Detect only switches the mode', async () => {
     main.answers['projects.settings.get'] = { ok: true, value: { actionTemplates: TEMPLATES, masking: { level: 'allPersonal', mode: 'mask' } } }
     await open()

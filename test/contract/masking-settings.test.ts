@@ -161,6 +161,25 @@ describe('the Masking settings of a Project', () => {
     const result = await call('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, masking: { level: 'paranoid', mode: 'mask' } } })
     expect(result.ok).toBe(false)
   })
+
+  it('refuses a category outside the engine categories, and writes nothing', async () => {
+    const id = await addProject('refused-category')
+    const before = readFileSync(settingsFile(id), 'utf8')
+    const result = await call('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, masking: { level: 'secrets', categories: { madeUp: true }, mode: 'mask' } } })
+    expect(result.ok).toBe(false)
+    expect(readFileSync(settingsFile(id), 'utf8')).toBe(before)
+  })
+
+  it('a stored file with a category this version does not know reads as Masking off, and the rest of the file stays', async () => {
+    const id = await addProject('unknown-category')
+    writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, prInbox: false, masking: { level: 'allPersonal', categories: { madeUp: true }, mode: 'detect' } })}\n`)
+    await start()
+    const got = await value('projects.settings.get', { id })
+    expect(got.masking).toBeUndefined()
+    expect(got.prInbox).toBe(false)
+    const { readProjectMasking } = await import('../../src/main/projects/settings')
+    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'off', mode: 'mask' })
+  })
 })
 
 describe('the own word list of a Project', () => {
@@ -181,6 +200,16 @@ describe('the own word list of a Project', () => {
     expect(file).not.toContain('Globex')
     expect(file).not.toContain('Initech')
     expect(JSON.parse(file).masking).toStrictEqual({ level: 'secrets', mode: 'mask' })
+  })
+
+  it('takes at most 1000 words of at most 200 characters: a longer list or a longer word is refused, and nothing is written', async () => {
+    const id = await addProject('limits')
+    const words = Array.from({ length: 1000 }, (_, index) => `w${index}`.padEnd(200, 'x'))
+    expect((await value<{ words: string[] }>('projects.masking.words.set', { id, words })).words).toHaveLength(1000)
+    stored.clear()
+    expect((await call('projects.masking.words.set', { id, words: [...words, 'one-more'] })).ok).toBe(false)
+    expect((await call('projects.masking.words.set', { id, words: ['x'.repeat(201)] })).ok).toBe(false)
+    expect(stored.size).toBe(0)
   })
 
   it('the channels that give and take the list in plain text are marked local', () => {
