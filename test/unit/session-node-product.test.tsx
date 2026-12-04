@@ -301,3 +301,122 @@ describe('the header of a worfy Session Node: buttons into the «⋯» menu befo
     expect(screen.getByRole('menu', { name: 'Session actions' })).toBeTruthy()
   })
 })
+
+// worfy-agent-activity ticket 03: while a turn runs, a Session Node says what its agent does now and how long this step
+// has taken (agent-status.ts, ticket 02), where it said «Working…». The line is one line, cut to the Node's width. Once
+// the turn ended, the Node is as before.
+describe('the status line of a running Session on its Node', () => {
+  const T0 = Date.parse('2026-12-04T10:00:00.000Z')
+  const LONG = 'pnpm vitest --project node test/unit/a-test-file-with-a-name-long-enough-to-be-cut.test.ts'
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  /** The live events of the Node's Session, as main sends them. */
+  const send = async (...events: unknown[]): Promise<void> => {
+    const { acceptAgentEvent } = await import('../../src/renderer/session/store')
+    act(() => events.forEach((event) => acceptAgentEvent({ sessionId: 'live-1', event } as Parameters<typeof acceptAgentEvent>[0])))
+  }
+  /** main's next view of the Session. */
+  const change = async (over: Partial<SessionNodeView>): Promise<void> => {
+    const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
+    act(() => acceptSessionNodeView(view(over)))
+  }
+  const clock = (now: number): void => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(now)
+  }
+  const prompt = (at: number) => ({ type: 'prompt', text: 'Map the code', at })
+  const call = (id: string, name: string, input: unknown, at: number) => ({ type: 'tool_use', id, name, input, parentToolUseId: null, at })
+  const turnEnd = (at: number) => ({
+    type: 'result',
+    subtype: 'success',
+    isError: false,
+    error: null,
+    text: 'Done',
+    costUsd: 0,
+    durationMs: 1000,
+    numTurns: 1,
+    usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
+    terminalReason: 'completed',
+    interrupted: false,
+    at,
+  })
+
+  it('a busy Session: the line stands where «Working…» stood, with the time of the step; once the turn ended, the Node is as before', async () => {
+    clock(T0 + 3000)
+    views = [view({ state: 'busy' })]
+    const node = await mount({ origin: 'worfy', sessionId: SAVED }, 'busy')
+    await send(prompt(T0), call('t1', 'Read', { file_path: '/repo/src/deep/folder/notes.md' }, T0 + 1000))
+    expect(within(node).getByTestId('session-node-line-text').textContent).toBe('Reading notes.md')
+    expect(within(node).getByTestId('session-node-line-time').textContent).toBe('· 2 s')
+    expect(node.textContent).not.toContain('Working…')
+    act(() => vi.advanceTimersByTime(2000))
+    expect(within(node).getByTestId('session-node-line-time').textContent).toBe('· 4 s')
+    // The turn ended: no line, and the Node says what it said before the ticket.
+    await send({ type: 'tool_result', toolUseId: 't1', content: 'ok', isError: false, parentToolUseId: null, at: T0 + 5000 }, turnEnd(T0 + 6000))
+    await change({ state: 'idle', version: 2 })
+    expect(within(node).queryByTestId('session-node-line')).toBeNull()
+    expect(node.textContent).toContain('No answer yet')
+  })
+
+  it('a long line is one line cut to the Node\'s width; the Session\'s last answer stays under it while the turn runs', async () => {
+    clock(T0 + 3000)
+    views = [view({ state: 'busy' })]
+    const node = await mount({ origin: 'worfy', sessionId: SAVED }, 'busy')
+    await send(
+      { type: 'text', text: 'Mapped the first half', messageId: 'm1', parentToolUseId: null, synthetic: false, at: T0 - 5000 },
+      turnEnd(T0 - 4000),
+      prompt(T0),
+      call('t2', 'Bash', { command: LONG }, T0 + 1000),
+    )
+    const text = within(node).getByTestId('session-node-line-text')
+    // The argument cut to 48 characters by the line's rules, and the line cut again to the width of the Node.
+    expect(text.textContent).toBe(`Running ${LONG.slice(0, 47)}…`)
+    expect(text.style.textOverflow).toBe('ellipsis')
+    expect(text.style.whiteSpace).toBe('nowrap')
+    expect(text.style.overflow).toBe('hidden')
+    expect(within(node).getByTestId('session-node-line').getAttribute('title')).toBe(text.textContent)
+    expect(within(node).getByTestId('session-node-answer').textContent).toBe('Mapped the first half')
+  })
+
+  it('a Session that waits for a permission says so, with the time since it asked', async () => {
+    clock(T0 + 4000)
+    views = [view({ state: 'needs_permission' })]
+    const node = await mount({ origin: 'worfy', sessionId: SAVED }, 'needs permission')
+    await send(prompt(T0), call('t3', 'Bash', { command: 'rm -rf build' }, T0 + 1000), {
+      type: 'permission_request',
+      requestId: 'r1',
+      subject: 'Bash',
+      toolName: 'Bash',
+      toolUseId: 't3',
+      input: { command: 'rm -rf build' },
+      title: null,
+      description: null,
+      blockedPath: null,
+      suggestions: [],
+      options: [{ id: 'allow', label: 'Allow', kind: 'allow' }],
+      at: T0 + 2000,
+    })
+    expect(within(node).getByTestId('session-node-line-text').textContent).toBe('Waiting for your permission')
+    expect(within(node).getByTestId('session-node-line-time').textContent).toBe('· 2 s')
+  })
+
+  it('a Session of Codex shows the line by the same rules, from its own items', async () => {
+    clock(T0 + 2000)
+    views = [view({ state: 'busy', vendor: 'codex' })]
+    const node = await mount({ origin: 'worfy', sessionId: SAVED, vendor: 'codex' }, 'busy')
+    await send(prompt(T0), call('item-1', 'commandExecution', { command: 'pnpm lint', cwd: '/repo' }, T0 + 1000))
+    expect(within(node).getByTestId('session-node-line-text').textContent).toBe('Running pnpm lint')
+    expect(within(node).getByTestId('session-node-line-time').textContent).toBe('· 1 s')
+  })
+
+  it('a Product Session\'s Node gets the same one line', async () => {
+    clock(T0 + 2000)
+    views = [view({ state: 'busy', kind: 'product' })]
+    const node = await mount({ origin: 'worfy', kind: 'product', sessionId: SAVED }, 'busy')
+    await send(prompt(T0), call('t4', 'Read', { file_path: 'docs/product/roadmap/map.md' }, T0 + 1000))
+    expect(within(node).getAllByTestId('session-node-line-text').map((each) => each.textContent)).toEqual(['Reading map.md'])
+  })
+})

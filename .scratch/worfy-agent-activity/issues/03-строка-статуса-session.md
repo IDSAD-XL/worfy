@@ -1,7 +1,7 @@
 # 03 — Строка статуса в Session view и на Session Node у каждой Session, Claude Code и Codex
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T21:57Z
 Blocked by: 02
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение», пункт 1; «Решения по test-ам», Seam 3; истории 1, 2, 3, 9, 10,
 20, 21; «Волны», Wave 2

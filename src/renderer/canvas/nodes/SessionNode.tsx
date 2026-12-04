@@ -24,12 +24,15 @@ import { invoke } from '../../ipc'
 import { writeAction, writeItem } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { checkFiles, readFiles, roomFor, takeAttached } from '../../session/attach-files'
+import { advisorLine } from '../../session/advisor-status'
+import { statusTracker } from '../../session/agent-status'
 import { clearDraft, draftKey, useDraft } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips, type Chip } from '../../session/MessageInput'
 import { openSession } from '../../session/navigation'
 import { isRunning, useSessionNodeView } from '../../session/node-sessions'
 import { useSessionLog } from '../../session/store'
+import { SubagentStatusLine } from '../../session/SubagentStatusLine'
 import { VendorBadge } from '../../session/VendorBadge'
 import { Menu, MenuCheckboxItem, MenuItem } from '../../theme/kit/Menu'
 import { StatusChip, type Status } from '../../theme/primitives'
@@ -62,6 +65,8 @@ import type { CanvasNodeProps } from './index'
 //   shows «Interrupted by restart», the reason in its tooltip, and Continue: Resume, then the continuation
 //   message main kept for it (src/main/agent/continuity.ts). Until the live
 //   Session answers, a resumed Node shows the last answer of its transcript (worfy-daily ticket 22).
+//   While a turn runs, one status line under the line of its Vendor says what the agent does now and for how long
+//   (session/agent-status.ts; worfy-agent-activity ticket 03), where «Working…» stood; once it ended, no line.
 //   A file or an image dropped on the Node goes with the next message, as one dropped on the input
 //   field of the Session view does (session/attach-files.ts): main checks it, it shows as a chip
 //   above the Node's input field, and a refusal shows in the Node's problem line. A drop on a Node
@@ -174,6 +179,8 @@ const styles = {
     cursor: 'text',
   },
   quiet: { flex: 1, minHeight: 0, fontSize: 'var(--text-12)', color: 'var(--text-muted)' },
+  // The status line of a running turn (worfy-agent-activity ticket 03): one line of its own, the Node's width at most.
+  status: { flex: 'none', fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
   error: { flex: 'none', fontSize: 'var(--text-11)', color: 'var(--text-secondary)', overflowWrap: 'anywhere', whiteSpace: 'pre-line' },
   // Files over the Node: the accent ring of a selected Node, dashed like the Session view's field.
   dragging: { borderColor: 'var(--accent)', borderStyle: 'dashed', boxShadow: 'var(--shadow-node), 0 0 0 1px var(--accent)' },
@@ -579,6 +586,12 @@ function LiveSessionNode({
         : { status: 'ready', label: 'new' }
   const cwd = (running ? view.cwd : undefined) ?? recorded?.cwd ?? project.path
   const busy = running && view.state === 'busy'
+  // What its agent does now, while a turn runs or waits for the user's answer (worfy-agent-activity ticket 03): the main
+  // thread's line of the agent status module, where «Working…» stood. The tracker takes in only the new events.
+  const [trackStatus] = useState(statusTracker)
+  const agentStatus = useMemo(() => (running ? trackStatus(log.events, log.first) : null), [running, log.events, log.first, trackStatus])
+  const turn = running && (view.state === 'busy' || view.state === 'needs_permission')
+  const statusLine = turn && agentStatus !== null ? advisorLine(agentStatus) : null
   const subject: SlotSubject | null = saved === undefined ? null : { kind: 'session', projectId: project.id, root: project.path, sessionId: saved }
 
   /** Starts (or resumes) the Session behind this Node; answers its id for `agent.*`, or null. */
@@ -769,11 +782,13 @@ function LiveSessionNode({
               onProblem={setProblem}
             />
         </div>
+        {/* One line, cut to the Node's width; the answer, when there is one, stays under it. */}
+        {statusLine !== null ? <SubagentStatusLine line={statusLine} testId="session-node-line" style={styles.status} /> : null}
         {answer !== null ? (
           <pre className="w-mono nodrag nowheel" style={styles.answer} data-testid="session-node-answer">
             {answer}
           </pre>
-        ) : (
+        ) : statusLine !== null ? null : (
           <div style={styles.quiet}>{running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}</div>
         )}
         {problem !== null ? (
