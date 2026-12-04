@@ -138,7 +138,7 @@ Windows в quiet mode. Цифры из log-ов CI вносятся в ADR сл�
 
 Почему spec ронял CI и что исправлено:
 
-- `lint-typecheck`: `check-personal` принял поле `storageAfter.local` за имя хоста `.local`. Поле переименовано в `kept`.
+- `lint-typecheck`: `check-personal` принял имя поля хранилища (`storageAfter`, точка, `local`) за имя хоста в домене `local`. Поле переименовано в `kept`.
 - `macos-e2e`, `windows-e2e` — три test-а spike-а упали на ошибках самого spike-а, а не по критериям:
   - Node отвечает `"null"` на `new URL('worfy-card://…').origin`. Фрейм плитки (а) не находился, и test фокуса упал на
     ожидании готовности. Теперь origin режется из адреса (`originOf`), в мосте окна — так же.
