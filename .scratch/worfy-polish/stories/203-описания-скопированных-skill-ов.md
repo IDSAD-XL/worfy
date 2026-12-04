@@ -103,3 +103,36 @@ shell test-ы, `pnpm typecheck`, `pnpm lint` — exit 0. Две дополнит
 2. Что станет красным, если поправить description скопированного skill-а без строки в таблице `THIRD_PARTY.md`?
    - Ответ: test «keeps every file byte for byte, except the reference edits THIRD_PARTY.md lists» — файл не совпал с 1.3.1.
    - Строки: `harness/skills/THIRD_PARTY.md:72-76`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED (round 2; head 21d0af7ebfd8fa2efc86d0cf3ef79443a0770279)
+>
+> PR #2584, worfy-polish/203: trigger-first descriptions of five copied skills (codebase-design, research, to-tickets shorter; domain-modeling, diagnosing-bugs reworded). Depth low, one reviewer (documentation and the descriptions).
+>
+> Paid eval (Orchestrator, --billing credits): `pnpm eval:harness -- --changed origin/main` on dfb3c97c0, 31 cases, 6.88 USD: 29 passed; trigger-writing-for-agents-1 0/3 and skill-code-review (two-sub-agents 0/3) failed, so code-review and writing-for-agents returned to main's text byte for byte. Two extra series of trigger-diagnosing-bugs-1 on 9583f2590: 3/3 and 2/3; with the first, 8 of 9 runs (0.94 ≥ 0.8): the new text stays.
+> Round 1 (dfb3c97c0): REJECTED on a false sentence in docs/features/skills-agents-and-hooks.md (all seven "shorter"). Round 2: closed; THIRD_PARTY.md rows and hashes match the five edited files; numbers agree in «Итог», the Code story and the trigger matrix.
+>
+> Act on: none
+> Consider: none
+> Noted (low, no ticket):
+> - the PR description and one Evidence line say "about 3.4 USD"; the log sums to 6.88 USD («Итог» says which is right)
+> - harness/skills/THIRD_PARTY.md:116: the blank line after the table is gone, so the next paragraph renders as a table row
+> - test/contract/harness-third-party-skills.test.ts:97: the closing `}` of EDITED shares a line
+> - writing-for-agents misses its phrase 1 with both texts (0/3): a question for the owner in «Итог»
+> Dismissed: none
+>
+> Review depth: low — the ticket
+> Review tokens: 165k subagent tokens as reported (cumulative)
+
+Code: `harness/skills/THIRD_PARTY.md:116-116` · key lines: 116
+
+```md
+`test/contract/harness-third-party-skills.test.ts` pins the sha256 of every 1.3.1 file: a file not
+```
+
+Code: `test/contract/harness-third-party-skills.test.ts:97-97` · key lines: 97
+
+```ts
+  'wayfinder/SKILL.md': 'e0bc29e391256cb08b00d8c754ff826daf6f40e9a553d5351234083c8c1f3801',}
+```

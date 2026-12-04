@@ -114,3 +114,25 @@ Timeout Link-а (30 секунд) — как был. `story-build.ts` и `one-sh
 3. Чем «is unreachable» отличается для окна от «did not answer in time»?
    - Ответ: второе — ждать дальше тот же вопрос; первое — связь пропала, ждать нечего: поле возвращается с текстом вопроса и строкой о потере связи.
    - Строки: `src/renderer/stories/LineQuestion.tsx:83-90`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED (round 2, narrow; head 11ef5bfc7a4c21c38a70de8a257a38ea703fb803)
+>
+> PR #2583, worfy-polish/201: a question about a Code story line asked on a Linked machine no longer breaks at the 30 s Link timeout; `stories.ask` gets `follow: true`, the window repeats the call with the same questionId and the model is not asked again. Depth medium, two lenses.
+>
+> Round 1 (8d3fe3bfc): correctness VERIFIED (the follow call returns before gh/git and the model; questionId is a random UUID; the loop waits 30 s per call and ends when the field closes; Stop reaches the remote machine; memory bounded; Link access policy not bypassed; docs/features/code-stories.md matches the code). Tests REJECTED: the bound of 20 kept ends was held by no test (mutants "keep 1" and "keep 19" survived).
+> Round 2 (11ef5bfc7, test files only): both mutants and the StrictMode mutant of LineQuestion.tsx are red; the new StrictMode test passed three runs.
+>
+> Act on: none
+> Consider: none
+> Noted (low, no ticket):
+> - a Linked machine of an older build drops the unknown `follow` field and may ask the model again if its answer ended between the timeout and the repeat (ipc/stories.ts:467); before this PR the window showed an error, so no regression
+> - `follow` finds a question by questionId only, not by projectId (ipc/stories.ts:467); the id is a random UUID made in the window
+> - the window waits without an upper bound while the field is open, 30 s per call
+> Dismissed: none
+>
+> Not checked by the review: two real Machines and an answer longer than 30 s (manual item 4, the owner's).
+>
+> Review depth: medium — the ticket
+> Review tokens: 448k subagent tokens as reported (cumulative)

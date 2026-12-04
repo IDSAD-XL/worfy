@@ -1,7 +1,8 @@
 # 201 — `stories.ask` через Link обрывается на 30 секундах
 
 Type: bug
-Status: claimed 2026-12-04T11:34Z
+Status: done 2026-12-04T13:33Z
+PR: #2583
 Branch: worfy-polish/201
 Blocked by: None — can start immediately
 Source: решение владельца 2026-12-03 (Q10, «да»); найдено при worfy-polish 186 — тот же дефект у `stories.make` и `stories.build`.
@@ -38,11 +39,14 @@ Source: решение владельца 2026-12-03 (Q10, «да»); найде
   второго вопроса нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/line-question.test.tsx test/unit/story-ask.test.ts test/contract/stories-handler.test.ts` exit 0 (before the fix exit 1, 6 failed) · mac - · d89a48f71abe03d45a0b7015f84242fbb709246f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-ask.test.ts test/unit/line-question.test.tsx test/contract/stories-handler.test.ts` exit 0 (review round 1: bound of 20 kept ends, StrictMode) · mac - · 298c36f53bb825dd20d28ebc121ed0e0a145df03
+  - evidence: review pass · PR #2583 · - - · 11ef5bfc7a4c21c38a70de8a257a38ea703fb803
 - [ ] Связь пропала: ошибка словами, текст остаётся. Stop после timeout-а останавливает вопрос. Test-ы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/line-question.test.tsx test/unit/story-ask.test.ts` exit 0 · mac - · d89a48f71abe03d45a0b7015f84242fbb709246f
+  - evidence: review pass · PR #2583 · - - · 11ef5bfc7a4c21c38a70de8a257a38ea703fb803
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the 25 unit and contract test files of stories and linked, exit 0 each · mac - · d89a48f71abe03d45a0b7015f84242fbb709246f
   - evidence: test-run pass · `pnpm typecheck`, `pnpm lint` and the 3 touched test files, exit 0 each (review round 1) · mac - · 298c36f53bb825dd20d28ebc121ed0e0a145df03
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47329593382/job/145038159173 · ci - · 11ef5bfc7a4c21c38a70de8a257a38ea703fb803
 - [ ] (вручную) Сделай: в Stable worfy открой Project другой машины, в Code story задай вопрос к строке, ответ на который
   идёт дольше 30 секунд → Должно быть: ответ показан под строкой, ошибки «did not answer in time» нет.
   - needs: mac stable

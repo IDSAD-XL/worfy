@@ -112,3 +112,25 @@ Code: `test/contract/link-server.test.ts:527-551` · key lines: 528,530,541,549
 2. Почему вместе с `sendMessage` поменялся и `accepts()`?
    - Ответ: `accepts()` отвечает, назвало ли сообщение то соединение, в которое оно уйдёт; иначе проверка смотрела бы на `hello` старого соединения, а сообщение шло бы в новое.
    - Строки: `src/main/link/service.ts:725`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED (round 2, narrow; head c329a1bfd02ef61cfbcd2486bfd4509147707c83)
+>
+> PR #2587, worfy-polish/202: a Link message to a Machine goes to the newest open connection instead of the first one (which may be half-dead). Depth medium, two lenses.
+>
+> Round 1 (9b231209f): correctness VERIFIED; tests REJECTED — the rule "newest connection only, not every one" was held by no test (the mutant "send over every open connection" passed).
+> Round 2 (test, «Итог», Code story; service.ts unchanged): the new test with two live connections to one Machine goes red against that mutant (`expected [ 'first', 'first' ] to deeply equal [ 'first' ]`) and green without it. Its wait is sound: the ping goes over the older connection and B handles a message frame synchronously, so a duplicate would already be recorded; the assertion is an exact count.
+>
+> Act on: none
+> Consider: none
+> Noted (low, no ticket):
+> - service.ts:725 until the newest connection's hello arrives (one round trip) accepts() answers false and notes.ts:121 skips a Ticket note while the older connection may be live; now named in «Итог» (preferring a connection with hello would send to the possibly dead old one again — the original bug)
+> - the test counts connections through the private `connections` field (one helper, no public list exists)
+> Dismissed: none
+>
+> Ran: Link unit and contract tests (10 files on the new head, 294 passed, 1 skipped, exit 0; 22 files in round 1, exit 0), `pnpm typecheck` exit 0, `node scripts/check-feature-docs.mjs` exit 0.
+> Not checked by the review: two real Machines and a real network drop.
+>
+> Review depth: medium — the ticket
+> Review tokens: 239k subagent tokens as reported (both rounds)
