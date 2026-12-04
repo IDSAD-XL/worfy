@@ -36,6 +36,8 @@
 // Settings → Updates, kept only once chosen; absent or not a boolean reads as off.
 // `prInboxNotify` and `prInboxDigest` (worfy-pr-inbox ticket 07) are the switches of Settings → Pull requests, kept
 // only once chosen; absent or not a boolean reads as on.
+// `backgroundWhileScheduled` and `startAtSignIn` (worfy-schedules ticket 11) are the Windows switches of Settings →
+// General, kept only once chosen; absent or not a boolean reads as off.
 // `assistantSchedule` (worfy-assistant ticket 04) is read, merged and compared by src/shared/assistant/schedule/settings.ts,
 // and `assistant` (worfy-assistant ticket 15) by src/shared/assistant/settings.ts.
 // `viewButtons` (worfy-layout ticket 02) is the View button layout, absent until the person moves a button
@@ -220,6 +222,8 @@ const appSettingsFileSchema = z.object({
   prInboxDigest: z.boolean().optional().catch(undefined),
   // Repaired, never refused: an id another build wrote is dropped, a missing one goes back to its zone.
   viewButtons: z.unknown().transform(repairViewButtons).optional().catch(undefined),
+  backgroundWhileScheduled: z.boolean().optional().catch(undefined),
+  startAtSignIn: z.boolean().optional().catch(undefined),
   revision: z.number().int().nonnegative().default(0),
 })
 
@@ -243,6 +247,15 @@ function prInboxChoice(current: Pick<AppSettings, 'prInboxNotify' | 'prInboxDige
   const notify = patch.prInboxNotify ?? current.prInboxNotify
   const digest = patch.prInboxDigest ?? current.prInboxDigest
   return { ...(notify === undefined ? {} : { prInboxNotify: notify }), ...(digest === undefined ? {} : { prInboxDigest: digest }) }
+}
+
+type BackgroundFields = Pick<AppSettings, 'backgroundWhileScheduled' | 'startAtSignIn'>
+
+/** The two Windows switches of Settings → General after `patch` (worfy-schedules ticket 11): each one chosen, the others absent (off). */
+function backgroundChoice(current: BackgroundFields, patch: BackgroundFields = {}): BackgroundFields {
+  const background = patch.backgroundWhileScheduled ?? current.backgroundWhileScheduled
+  const signIn = patch.startAtSignIn ?? current.startAtSignIn
+  return { ...(background === undefined ? {} : { backgroundWhileScheduled: background }), ...(signIn === undefined ? {} : { startAtSignIn: signIn }) }
 }
 
 type ArchiveChoice = AppSettings['sessionArchive']
@@ -377,6 +390,7 @@ function copy(settings: AppSettings): AppSettings {
     ...(settings.guideLanguage === undefined ? {} : { guideLanguage: settings.guideLanguage }),
     ...productSessionChoice(settings.productSession),
     ...prInboxChoice(settings),
+    ...backgroundChoice(settings),
     ...modesChoice(settings.autoApproval),
     ...continuesChoice(settings.autoContinue),
     ...viewButtonsField(settings.viewButtons),
@@ -414,6 +428,7 @@ function merge(current: AppSettings, patch: AppSettingsPatch, now: number): AppS
     ...guideLanguageAfter(current.guideLanguage, patch.guideLanguage),
     ...productSessionChoice(current.productSession, patch.productSession),
     ...prInboxChoice(current, patch),
+    ...backgroundChoice(current, patch),
     // Never from the patch: setAutoApproval() is the one way to change a mode.
     ...modesChoice(current.autoApproval),
     // Nor Auto-continue: setAutoContinue() is the one way to change it.
@@ -471,6 +486,8 @@ function same(a: AppSettings, b: AppSettings): boolean {
     a.productSession?.liveSummary === b.productSession?.liveSummary &&
     a.prInboxNotify === b.prInboxNotify &&
     a.prInboxDigest === b.prInboxDigest &&
+    a.backgroundWhileScheduled === b.backgroundWhileScheduled &&
+    a.startAtSignIn === b.startAtSignIn &&
     a.autoCompactWindow.orchestrator === b.autoCompactWindow.orchestrator &&
     a.autoCompactWindow.other === b.autoCompactWindow.other &&
     autoCompactWindowChosen(a, 'orchestrator') === autoCompactWindowChosen(b, 'orchestrator') &&

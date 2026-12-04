@@ -3,13 +3,16 @@
 // moves into the folded «Older» group (`epicsOlderAfter`, worfy-polish ticket 98), Reset layout of the View buttons
 // (`viewButtons`, worfy-layout ticket 05), the build version
 // (`app.version`), numbered as the version chip shows it with the build version next to it (worfy-update
-// ticket 14), and, under it, the block "Updates" (worfy-update ticket 09, UpdatesBlock.tsx).
+// ticket 14), and, under it, the block "Updates" (worfy-update ticket 09, UpdatesBlock.tsx). On Windows only, before the
+// version, the two switches of the background while Schedules are active and of the start at sign-in (worfy-schedules
+// ticket 11).
 import { useEffect, useRef, useState } from 'react'
 import { failureReason } from '../../shared/ipc/channels'
 import { DEFAULT_VIEW_BUTTONS, isDefault, sameViewButtons } from '../../shared/layout/view-buttons'
 import { buildVersionTooltip, numberedVersion } from '../../shared/version-number'
-import { epicsOlderAfterOf, INTERFACE_SCALE_MAX, INTERFACE_SCALE_MIN, INTERFACE_SCALE_STEP, type EpicsOlderAfter } from '../../shared/settings/app-settings'
+import { backgroundWhileScheduledOf, epicsOlderAfterOf, INTERFACE_SCALE_MAX, INTERFACE_SCALE_MIN, INTERFACE_SCALE_STEP, startAtSignInOf, type EpicsOlderAfter } from '../../shared/settings/app-settings'
 import { invoke } from '../ipc'
+import { currentPlatform } from '../platform'
 import { Button } from '../theme/Button'
 import { Select, type SelectOption } from '../theme/Select'
 import { SettingRow, SettingSwitch } from './controls'
@@ -208,6 +211,39 @@ function ViewButtonsRow() {
   )
 }
 
+/**
+ * Windows only (worfy-schedules ticket 11): one of the two switches of the background, both off until chosen. Main
+ * follows the change at once (src/main/schedules/tray.ts): the tray, and the login item.
+ */
+function BackgroundSwitchRow({ field, label, description, testId }: { field: 'backgroundWhileScheduled' | 'startAtSignIn'; label: string; description: string; testId: string }) {
+  const on = useAppSettings((settings) => (field === 'backgroundWhileScheduled' ? backgroundWhileScheduledOf(settings) : startAtSignInOf(settings)))
+  const [problem, setProblem] = useState<string>()
+  return (
+    <SettingRow
+      label={label}
+      description={
+        problem === undefined ? (
+          description
+        ) : (
+          <span role="alert" data-testid={`${testId}-problem`}>
+            Not saved: {problem}
+          </span>
+        )
+      }
+      testId={`${testId}-row`}
+    >
+      <SettingSwitch
+        label={label}
+        checked={on}
+        onChange={(next) => {
+          void setAppSettings(field === 'backgroundWhileScheduled' ? { backgroundWhileScheduled: next } : { startAtSignIn: next }).then(setProblem)
+        }}
+        testId={testId}
+      />
+    </SettingRow>
+  )
+}
+
 export default function GeneralSection() {
   const [version, setVersion] = useState<Version>({ kind: 'loading' })
 
@@ -230,6 +266,22 @@ export default function GeneralSection() {
       <MemoryIndicatorRow />
       <OlderEpicsRow />
       <ViewButtonsRow />
+      {currentPlatform() === 'windows' ? (
+        <>
+          <BackgroundSwitchRow
+            field="backgroundWhileScheduled"
+            label="Keep worfy running in the background while schedules are active"
+            description="Closing the window leaves worfy in the tray while a schedule is active, so its runs still start. Open worfy and Quit are in the menu of the tray icon."
+            testId="settings-background"
+          />
+          <BackgroundSwitchRow
+            field="startAtSignIn"
+            label="Start worfy when I sign in"
+            description="With the background on and a schedule active, worfy starts in the tray without a window."
+            testId="settings-start-at-sign-in"
+          />
+        </>
+      ) : null}
       <SettingRow label="Version" description="The build of worfy on this Machine." testId="settings-version-row">
         <span className="w-mono" style={{ fontSize: 'var(--text-12)', color: 'var(--text-secondary)' }} data-testid="settings-version" title={version.kind === 'failed' ? version.reason : undefined}>
           {version.kind === 'ok' ? numberedVersion(version.version, version.number) : version.kind === 'loading' ? '…' : 'unknown'}

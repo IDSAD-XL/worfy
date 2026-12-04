@@ -56,6 +56,7 @@ import { projectStore } from './projects/store'
 import { appSubagentCalls, followShutdown, OpenCalls, QUIT_HALT_TURN_MS, QuitGrace, quitSteps, setAppQuitGrace } from './quit-grace'
 import { quietWindows } from './quiet-windows'
 import { startSchedules } from './schedules/app'
+import { startWindowsBackground } from './schedules/tray'
 import { registerAppSchemes } from './schemes'
 import { appSettingsStore } from './settings/store'
 import { checkDataFolder, inStep, reportStartupFailure } from './startup-failure'
@@ -146,6 +147,19 @@ function start(): void {
   // each Autopilot Run has written run-suspended. Its calls are followed from the registry's start (below).
   const openCalls = new OpenCalls()
   const grace = installQuitGrace(openCalls)
+
+  // Windows: worfy in the background while Schedules are active, and the login item (worfy-schedules ticket 11,
+  // schedules/tray.ts). «Open worfy» of the tray icon brings the window back, or opens one.
+  const { background, stop: stopBackground } = startWindowsBackground(() => {
+    const [window] = appWindows(BrowserWindow.getAllWindows())
+    if (window === undefined) {
+      createMainWindow()
+      return
+    }
+    if (window.isMinimized()) window.restore()
+    window.focus()
+  })
+  app.on('will-quit', stopBackground)
 
   // WORFY_QUIET_WINDOWS=1, e2e tests only (quiet-windows.ts): worfy never comes to the front, has no
   // Dock icon, and Chromium keeps painting its transparent window; WORFY_KEEP_PAINTING=1, every e2e
@@ -339,8 +353,11 @@ function start(): void {
       )
       // A page that fails to load is reported by createMainWindow itself, as step loadURL or
       // loadFile, and only for this first window; windows opened later only log such a failure.
-      inStep('createMainWindow', () => createMainWindow({ firstOfStart: true }))
+      // A start at sign-in on Windows with the background on and an Active Schedule opens no window, only the tray icon
+      // (worfy-schedules ticket 11, schedules/tray.ts); every other start opens the window.
+      if (!background.startsHidden(process.argv)) inStep('createMainWindow', () => createMainWindow({ firstOfStart: true }))
       started = true
+      background.start()
       // The Autopilot Runs a restart cut off go on in their journals, or wait for Resume or Discard (worfy-continuity
       // ticket 06): after the first window, whose creation opens the active Project's Orchestrator. Not a startup step:
       // worfy runs without it.
@@ -360,9 +377,9 @@ function start(): void {
       reportStartupFailure(error)
     })
 
-  app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit()
-  })
+  // The last window closed quits worfy except on macOS, and except on Windows while it stays in the background for an
+  // Active Schedule: then the tray icon shows (worfy-schedules ticket 11, schedules/tray.ts).
+  app.on('window-all-closed', () => background.allClosed())
 }
 
 /**

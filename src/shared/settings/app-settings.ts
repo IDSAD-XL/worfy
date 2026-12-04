@@ -82,6 +82,9 @@
 // - `viewButtons` — which View button sits in which zone of the window, header, rail or footer, and in
 //   what order (worfy-layout ticket 02, src/shared/layout/view-buttons.ts); absent while the person has
 //   moved none, and again after Reset layout: the default layout;
+// - `backgroundWhileScheduled` and `startAtSignIn` — the two switches of Settings → General on Windows (worfy-schedules
+//   ticket 11, src/main/schedules/tray.ts): keep worfy in the tray once its last window closes while a Schedule is Active,
+//   and the login item; absent while not chosen: off (backgroundWhileScheduledOf, startAtSignInOf);
 // - `revision` — grows with every write, so a renderer keeps the newest of the states it hears.
 import { z } from 'zod'
 import { assistantScheduleChoiceSchema } from '../assistant/schedule/settings'
@@ -398,6 +401,10 @@ export const appSettingsSchema = z.object({
   prInboxDigest: z.boolean().optional(),
   /** The View button layout the person made (worfy-layout ticket 02); absent while none is: the default (see viewButtonsOf). */
   viewButtons: viewButtonsSchema.optional(),
+  /** Windows: keep running in the tray while Schedules are active (worfy-schedules ticket 11); absent: off. */
+  backgroundWhileScheduled: z.boolean().optional(),
+  /** Windows: start worfy when the person signs in (worfy-schedules ticket 11); absent: off. */
+  startAtSignIn: z.boolean().optional(),
   revision: z.number().int().nonnegative(),
 })
 export type AppSettings = z.output<typeof appSettingsSchema>
@@ -464,6 +471,8 @@ export const appSettingsPatchSchema = z.object({
    * button left out goes back to its default zone. null is Reset layout: the field goes.
    */
   viewButtons: viewButtonsPatchSchema.nullable().optional(),
+  backgroundWhileScheduled: z.boolean().optional(),
+  startAtSignIn: z.boolean().optional(),
 })
 export type AppSettingsPatch = z.input<typeof appSettingsPatchSchema>
 
@@ -492,6 +501,16 @@ export function defaultAppSettings(): AppSettings {
 /** Whether "Update automatically" is on: on unless set off. */
 export function autoUpdateOf(settings: Pick<AppSettings, 'autoUpdate'>): boolean {
   return settings.autoUpdate ?? true
+}
+
+/** Whether "Keep worfy running in the background while schedules are active" is on: off unless set on (worfy-schedules ticket 11). */
+export function backgroundWhileScheduledOf(settings: Pick<AppSettings, 'backgroundWhileScheduled'>): boolean {
+  return settings.backgroundWhileScheduled ?? false
+}
+
+/** Whether "Start worfy when I sign in" is on: off unless set on (worfy-schedules ticket 11). */
+export function startAtSignInOf(settings: Pick<AppSettings, 'startAtSignIn'>): boolean {
+  return settings.startAtSignIn ?? false
 }
 
 /** Whether "Install updates at a Wave boundary" is on: off unless set on (worfy-dev-speed ticket 07). */

@@ -67,8 +67,8 @@ test('Settings… in the menu opens Settings with General and the version; Esc c
     // The keyboard stays in the window: Tab goes through the rows of the section list, however many
     // sections there are, then the controls of the section shown — the interface scale slider of
     // General, the switch of worfy's memory in the version popover (worfy-ui ticket 20) and the choice of when an
-    // Epic without work folds into «Older» in the sidebar (worfy-polish ticket 98) — then Close, and round
-    // to the first row again.
+    // Epic without work folds into «Older» in the sidebar (worfy-polish ticket 98), on Windows the two switches of the
+    // background (worfy-schedules ticket 11) — then Close, and round to the first row again.
     const rows = await sections.count()
     expect(rows).toBeGreaterThan(0)
     for (let row = 0; row < rows; row++) {
@@ -81,6 +81,13 @@ test('Settings… in the menu opens Settings with General and the version; Esc c
     await window.keyboard.press('Tab')
     await expect(dialog.getByRole('combobox', { name: 'Fold Epics without work after' })).toBeFocused()
     await window.keyboard.press('Tab')
+    // On Windows only, the two switches of the background while Schedules are active (worfy-schedules ticket 11).
+    if ((await app.evaluate(() => process.platform)) === 'win32') {
+      for (const name of ['Keep worfy running in the background while schedules are active', 'Start worfy when I sign in']) {
+        await expect(dialog.getByRole('switch', { name, exact: true })).toBeFocused()
+        await window.keyboard.press('Tab')
+      }
+    }
     await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
     await snapshotThemes(window, 'settings-focus')
     await window.keyboard.press('Tab')
