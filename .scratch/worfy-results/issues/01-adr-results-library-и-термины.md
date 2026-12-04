@@ -42,6 +42,39 @@ Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решение», 1, 2, 4; �
 ## Готово, когда
 
 - [ ] ADR принят по форме проекта и называет все решения из «Что строить», 1, со ссылками на spec.
+  - evidence: commit pass · worfy-results/01: ADR-0120 Results and Library, ADR-0107 and ADR-0005 amendments, glossary terms · - - · 99410510139cdab918aac374b119331dd7b27436
 - [ ] ADR-0107 и ADR-0005 несут датированные Amendment-ы.
+  - evidence: commit pass · worfy-results/01: ADR-0120 Results and Library, ADR-0107 and ADR-0005 amendments, glossary terms · - - · 99410510139cdab918aac374b119331dd7b27436
 - [ ] В `CONTEXT.md` есть Result, Library и Pinned Card.
+  - evidence: commit pass · worfy-results/01: ADR-0120 Results and Library, ADR-0107 and ADR-0005 amendments, glossary terms · - - · 99410510139cdab918aac374b119331dd7b27436
+  - evidence: commit pass · worfy-results/01: Result time in CONTEXT.md names only the kinds with one rule · - - · ec46922d653fc3748f2584f50898d542f4f3cd5d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Только документы, кода нет: красного test-а и mutant-ов нет, проверять нечего, кроме ссылок и формы документов.
+Номер 0120 на `597093879` был свободен: preflight — «next free 0120», в открытых PR файлов в `docs/adr/` нет.
+
+- **ADR-0120** — `docs/adr/0120-results-and-library.md`: семь решений — что считается Result-ом и что плитки только с
+  картинкой (Q56); Results во вкладке Work и Library (Q26, Q30), 7 дней тишины и строка Code stories; время по видам и
+  `git log` отдельным процессом; происхождение и чем открывается; файл Evidence из того же commit-а main (Q48); Linked
+  machine с placeholder-ами (Q28); где живёт состояние. Ссылки — на разделы spec-а и номера Q.
+- **Amendment ADR-0107 от 2026-12-04** — пункт 2: файлы Evidence из git objects commit-а своей строки; там, где ADR-0107
+  оставляет рабочее дерево, — с диска, как сейчас.
+- **Amendment ADR-0005 от 2026-12-04** — две записи в `<Project data folder>`: Pinned Card и картинки Card-ов и
+  прототипов.
+- **`CONTEXT.md`, раздел App** — Result, Library и Pinned Card, рядом с Project panel и Ask; у Library сказано, чем она
+  не Archive.
+
+Решено по ходу, где Ticket и spec молчат:
+
+- На Linked machine placeholder стоит вместо любой картинки, в том числе Evidence: spec говорит «вместо картинок» без
+  исключений, а contract test Seam 2 — «видит список и не видит картинок».
+- Store Evidence отдаёт те же имена файлов и тот же предел 8 MB; меняется только, откуда берутся байты.
+- Список результатов на диск не пишется: spec называет в папке данных только Pinned Card и картинки.
+- Имена файлов двух записей ADR-0005 не названы: их выберут Ticket-ы 07–09 вместе с кодом записи.
+- Три рассмотренных варианта, которые spec не разбирает (Library видом, время с диска, приводить папку к main), помечены
+  в ADR как довод этого ADR, а не spec-а.
+- Права страницы на время снимка и способ снимка в ADR-0120 не записаны: это второй ADR Epic-а, его пишет spike
+  (Ticket 02).
+- Feature pages не правились: поведение пока не изменилось, страницы — Ticket 10.
