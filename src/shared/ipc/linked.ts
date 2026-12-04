@@ -29,6 +29,8 @@ export const unreachable = (channel: string, machineName: string): string => `${
 export const noAnswer = (channel: string, machineName: string): string => `${channel}: ${machineName} did not answer in time`
 /** The second of the two, as a call answers it. */
 export const LINK_NO_ANSWER = /^[\w.]+: .+ did not answer in time$/
+/** The first of the two, as a call answers it; the Machine's name is its first group. */
+export const LINK_UNREACHABLE = /^[\w.]+: (.+) is unreachable$/
 /** Either of the two: the link lost the answer, and what the call asked for may go on there. Not a handler's own failure. */
 export const LINK_LOST_ANSWER = /^[\w.]+: .+ (did not answer in time|is unreachable)$/
 

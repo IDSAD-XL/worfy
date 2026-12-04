@@ -1,7 +1,8 @@
 # 201 — `stories.ask` через Link обрывается на 30 секундах
 
 Type: bug
-Status: open
+Status: claimed 2026-12-04T11:34Z
+Branch: worfy-polish/201
 Blocked by: None — can start immediately
 Source: решение владельца 2026-12-03 (Q10, «да»); найдено при worfy-polish 186 — тот же дефект у `stories.make` и `stories.build`.
 

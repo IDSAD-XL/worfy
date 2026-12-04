@@ -345,6 +345,12 @@ answer in time" or "is unreachable" — the window asks the Machine for the buil
 end. With no build under way there, the kept story opens; with none kept, after **Rebuild story**, for a PR named without
 its `owner/name`, or when the Machine does not answer this question either, the bar shows the error of the link.
 
+An answer to a question about lines may also take longer than those 30 seconds. On "did not answer in time" the bar
+stays, and the window waits again for the same question on that Machine, by its id: the model is not asked a second
+time, and **Stop** still ends it. When the connection is lost ("is unreachable"), the field comes back with the question
+still in it and a line in words above it: "The connection to <Machine> was lost, and the answer did not come. Ask again
+when <Machine> is back."
+
 ### How it works
 
 - **The invisible agent is a `oneShot` of the Project's Vendor**, not a Session
@@ -405,7 +411,7 @@ kept in `stories.json`.
   bar closes without Stop, the toasts of a story or a failure nobody follows, a press whose answer the link lost.
 - `test/contract/remote-calls.test.ts`: the lines and the end of a build on a Linked machine arrive over the link.
 - `test/contract/story-ask.test.ts`, `test/unit/story-ask.test.ts`, `test/unit/line-question.test.tsx`: a question
-  about lines.
+  about lines, and one whose answer the link lost (followed by its id, Stop, a connection lost).
 - `test/unit/story-view.test.tsx`, `test/unit/story-entries.test.tsx`, `test/unit/story-toast.test.ts`,
   `test/unit/story-progress.test.tsx`, `test/unit/story-self-check.test.tsx`, `test/unit/markdown.test.tsx`,
   `test/unit/palette-commands.test.tsx`: the view, the entries, the toast, the progress bar, Check yourself and the
