@@ -6,6 +6,7 @@
 // folder for every Project, the PR inbox and the Stages of the Pipeline are main's own already. Read-only
 // (ADR-0002, ADR-0005); the main process side is src/main/ipc/project-pulse.ts.
 import { z } from 'zod'
+import { whoWaits } from '../asks/who-waits'
 import { liveSessionSchema } from './claude-home'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -42,13 +43,14 @@ export const projectPulseGet = invokeChannel('projectPulse.get', z.void(), proje
 /** The whole state again, after a change of any Project's part of it. */
 export const projectPulseChanged = eventChannel('projectPulse.changed', projectPulseStateSchema, 'project', 'read')
 
-/** Who a Ticket waits for when it waits for no person: the Stages of the agents (src/shared/workflow/pipeline.ts). */
-const AGENT = 'agent'
-
-/** Whether a Ticket counts in `waits`: in work (neither queued nor done), and blocked or waiting for someone other than an agent. */
+/**
+ * Whether a Ticket counts in `waits` (and in the dot of the Pipeline): in work (neither queued nor done), and blocked
+ * or waiting for someone other than an agent — the one rule of who a Ticket waits for (whoWaits, ADR-0119) answers
+ * anyone but `agent`.
+ */
 export function waitsForPerson(ticket: { kind: string; blocked: unknown; waits: string | null }): boolean {
-  if (ticket.kind === 'queued' || ticket.kind === 'done') return false
-  return ticket.blocked !== null || (ticket.waits !== null && ticket.waits !== AGENT)
+  const who = whoWaits({ kind: ticket.kind, blocked: ticket.blocked !== null, waits: ticket.waits })
+  return who !== null && who !== 'agent'
 }
 
 declare module './channels' {

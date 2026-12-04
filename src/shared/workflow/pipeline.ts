@@ -9,6 +9,7 @@
 // merge, Status `done` passes all but Done. A mark of an agent counts only on the head SHA.
 // Comments of PRs are not read here: a verdict is a mark (`review`, `check/<name>`), not a text.
 import { z } from 'zod'
+import { whoWaits } from '../asks/who-waits'
 import type { TicketState } from './types'
 
 /** The catalogue of Stage kinds, in the order ADR-0067 lists them, and `release` of ADR-0104 before the merge. */
@@ -455,7 +456,8 @@ export function stuckAfterMs(stage: PipelineStage, waits: string | null): number
   if (stage.kind === 'done') return null
   const own = stage.stuck_after === undefined ? null : /^(\d+)([hm])$/u.exec(stage.stuck_after)
   if (own) return Number(own[1]) * (own[2] === 'h' ? HOUR_MS : MINUTE_MS)
-  if (TEAM_KINDS.has(stage.kind) || waits === 'owner' || waits === 'team') return PEOPLE_STUCK_MS
+  const who = whoWaits({ waits })
+  if (TEAM_KINDS.has(stage.kind) || who === 'owner' || who === 'team') return PEOPLE_STUCK_MS
   return AGENT_KINDS.has(stage.kind) ? AGENT_STUCK_MS : null
 }
 
