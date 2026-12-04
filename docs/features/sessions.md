@@ -401,7 +401,7 @@ Epics and nothing in work the section is not drawn. A row's details hold its ste
 for how long, and Open Ticket (its card on the Canvas). A Ticket a live Session of its own is bound to has "Open
 Session". Any other — a Ticket of a Wave, worked on by a Subagent of the Orchestrator bound to it — has "Open in the
 Orchestrator": the tab
-Session with that Subagent's row marked, its "Done (N)" group opened if it is there. The panel is 320 pixels wide. Its left
+Session with that Subagent's row marked; a mark in the "Done (N)" group opens it once, and it stays as the person leaves it. The panel is 320 pixels wide. Its left
 edge drags it from 320 to 640 pixels, and so do ← and → on that edge; a double click puts back 320. The width is kept in
 the app settings of the Machine, as the sidebar's. The conversation keeps at least 360 pixels: short of room the panel
 narrows to 320 pixels, then folds into a strip of 40 pixels at the window's right edge. A click on the strip opens the

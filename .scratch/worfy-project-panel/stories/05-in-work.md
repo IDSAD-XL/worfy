@@ -114,28 +114,48 @@ Code: `src/renderer/project-panel/in-work-actions.ts:33-36` · key lines: 34, 35
 
 ## 6. Отметка в группе «Done (N)» открывает группу
 
-Code: `src/renderer/session/rail/SubagentsRail.tsx:153-161` · key lines: 155, 157
+Code: `src/renderer/session/rail/SubagentsRail.tsx:155-164` · key lines: 158, 160, 161
 
 ```tsx
   const done = tree.filter(folds)
-  // A row marked in the «Done (N)» group shows: the mark opens the group, which the person may close again.
+  // A row marked in the «Done (N)» group shows: the mark opens the group once, which the person may close again; the
+  // tab Session drawn again (a remount) does not reopen it for the same mark.
   const holdsMark = marked !== null && flattenSubagents(done).some((info) => info.agentId === marked)
   useEffect(() => {
-    if (holdsMark && !openGroups.has(sessionKey)) toggleGroup(sessionKey)
-    // Only a new mark opens the group.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [marked, holdsMark])
+    if (!holdsMark || marked === null || openedForMark.get(sessionKey) === marked) return
+    openedForMark.set(sessionKey, marked)
+    if (!openGroups.has(sessionKey)) toggleGroup(sessionKey)
+  }, [marked, holdsMark, sessionKey])
   const open = useSyncExternalStore(subscribe, () => openGroups.has(sessionKey))
 ```
 
 - Что делает: если отмеченный Subagent уже закончил и стоит в закрытой группе «Done (N)», отметка открывает группу один
-  раз; закрыть её можно, как раньше.
-- Почему здесь: not recorded — Ticket не говорит о закончившемся Subagent-е; выбор назван в «Итог».
+  раз на эту отметку (`openedForMark`); закрытая после этого группа не открывается снова, когда вкладку Session рисуют
+  заново.
+- Почему здесь: not recorded — Ticket не говорит о закончившемся Subagent-е; выбор назван в «Итог». «Один раз» — из
+  ревью r1.
 - Без него: отметка стояла бы на строке, которую не видно.
 - Требование: [Что строить](../issues/05-in-work.md#что-строить)
 - Риски и пробелы test-ов: нет.
 
-## 7. Что сознательно не меняли
+## 7. Session view отдаёт панели id файлов Orchestrator-а
+
+Code: `src/renderer/session/SessionView.tsx:483-483` · key lines: 483
+
+```tsx
+            <ProjectPanel blocks={blocks} workSections={workSections} projectId={projectId} nodeId={nodeId} sessionId={sessionId} claudeSessionId={claudeSessionId} />
+```
+
+- Что делает: панель получает оба id Orchestrator-а — для каналов `agent.*` и тот, которым Claude Code назвал его
+  транскрипт и файлы Subagent-ов. In work и вкладка Session читают дерево Subagent-ов по второму, как
+  `SubagentsRail.tsx` (`claudeSessionId ?? sessionId`).
+- Почему здесь: ревью r1 — у живого Orchestrator-а id разные (`src/renderer/session/rail/index.ts`), и без этого
+  строка Ticket-а из Wave не находила своего Subagent-а. Файла нет в «Где в коде».
+- Без него: «Open in the Orchestrator» ничего не отмечал бы, а в деталях стояло бы «No agent seen on it».
+- Требование: [Что строить](../issues/05-in-work.md#что-строить)
+- Риски и пробелы test-ов: на живом приложении не проверено; test-ы идут через Session view с подменой каналов.
+
+## 8. Что сознательно не меняли
 
 `src/renderer/pipeline/usePipeline.ts`, `src/shared/workflow/pipeline.ts`, `src/shared/workflow/waves.ts` и
 `src/renderer/canvas/overlays/FirstEpic.tsx` не правились: их данных хватило, а слова подсказки — константа
@@ -143,11 +163,12 @@ Code: `src/renderer/session/rail/SubagentsRail.tsx:153-161` · key lines: 155, 1
 
 - Требование: [Где в коде](../issues/05-in-work.md#где-в-коде)
 
-## 8. Как проверено
+## 9. Как проверено
 
-`node scripts/vitest-electron.mjs` по 14 файлам unit test-ов затронутых модулей — exit 0 (452 test-а); `pnpm typecheck` —
-exit 0; `pnpm lint` — exit 0. Девять mutant-ов, каждый красный в `test/unit/project-panel-in-work.test.tsx` или
-`test/unit/project-panel-in-work-sources.test.tsx`. Весь `pnpm test`, gate fast и e2e локально не запускались.
+`node scripts/vitest-electron.mjs` по 17 файлам unit test-ов затронутых модулей — exit 0 (542 test-а); `pnpm typecheck` —
+exit 0; `pnpm lint` — exit 0. Шестнадцать mutant-ов за два раунда, каждый красный в
+`test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` или
+`test/unit/project-panel.test.tsx`. Весь `pnpm test`, gate fast и e2e локально не запускались.
 
 - Требование: [Готово, когда](../issues/05-in-work.md#готово-когда)
 

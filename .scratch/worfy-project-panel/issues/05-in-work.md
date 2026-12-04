@@ -42,6 +42,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 3; «Ре�
 - [ ] Component test: строки по Ticket-ам с шагом Working, PR или Landing; Queued, Done, blocked и ждущие владельца
       строк не дают.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · c004bb95732e936c5aeb08a3fae692d09442b2ad
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · 8d4bca01dfced719dc7a918257468ffbdd96712f
 - [ ] Component test: заголовок Epic-а «N of M done» и chip Autopilot у Epic-а, который ведёт Run; номера Wave нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · c004bb95732e936c5aeb08a3fae692d09442b2ad
 - [ ] Component test: шестая строка уходит в «N more in Pipeline»; Session без Ticket-а видна только во время хода.
@@ -49,8 +50,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 3; «Ре�
 - [ ] Component test: «Open in the Orchestrator» открывает вкладку Session с отмеченной строкой Subagent-а; «Open Session»
       открывает Session; «← Work» возвращает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · c004bb95732e936c5aeb08a3fae692d09442b2ad
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx test/unit/project-panel-in-work-sources.test.tsx test/unit/project-panel.test.tsx` exit 0 · mac - · 8d4bca01dfced719dc7a918257468ffbdd96712f
 - [ ] Component test: Project без Epic-ов — «Plan your first epic →».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · c004bb95732e936c5aeb08a3fae692d09442b2ad
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · 8d4bca01dfced719dc7a918257468ffbdd96712f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -74,7 +77,7 @@ Test-ы написаны после кода, не до него: красным
   Session, как двойной щелчок по её Node; «Open in the Orchestrator» — вкладка Session и отметка строки Subagent-а.
 - **Отметка Subagent-а** — `src/renderer/session/rail/marked-subagent.ts` (store) и `SubagentsRail.tsx`: строка с
   `data-marked`, `aria-current`, цветом выделения, прокручивается в вид; отметка в группе «Done (N)» открывает группу
-  (`SubagentsRail.tsx:155-160`), закрыть её можно.
+  (`SubagentsRail.tsx:158-163`), закрыть её можно.
 - **Панель** — `work-sections.ts`: In work — первый раздел вкладки Work; разделы получают Node и Session
   Orchestrator-а. `ProjectPanel.tsx` передаёт их.
 - Feature page `docs/features/sessions.md` (английская): абзац «Project panel» о разделе In work и строка таблицы файлов.
@@ -110,3 +113,24 @@ Mutant-ы, все красные, потом возвращены: ждущий 
   правило lint), `ProjectPanel.tsx` и `project-panel.css`, test `test/unit/project-panel-in-work-sources.test.tsx`
   (факты раздела) и `docs/features/sessions.md`. `usePipeline.ts`, `pipeline.ts` и `waves.ts` не правились: их данных
   хватило.
+
+Ревью r1 (REJECTED) исправлено. Test-ы теперь: `project-panel-in-work.test.tsx` — 34, `project-panel-in-work-sources.test.tsx`
+— 4, `project-panel.test.tsx` — 37. Test-ы 17 файлов затронутых модулей — exit 0 (542 test-а), `pnpm typecheck` и
+`pnpm lint` — exit 0.
+
+- **Чьих Subagent-ов читает In work.** У живого Orchestrator-а два id: для каналов `agent.*` и тот, которым Claude Code
+  назвал его файлы (`rail/index.ts`). Session view отдавал панели только первый. Теперь он отдаёт и
+  `claudeSessionId` (`SessionView.tsx`, вне `## Где в коде`; без этого раздел и вкладка Session читают дерево
+  Subagent-ов не той Session). Test-ы: в `project-panel-in-work-sources.test.tsx` у Orchestrator-а разные id, дерево
+  спрашивается по id Claude Code. Component test над настоящим `useInWorkInput` ставит панель с обоими id: строка Ticket-а
+  Wave находит своего Subagent-а, и «Open in the Orchestrator» отмечает его строку. В `project-panel.test.tsx` раздел Work
+  получает оба id от Session view. Mutant-ы красные: `sessionId={null} claudeSessionId={null}` в `ProjectPanel.tsx`
+  (1 test), `sessionId ?? claudeSessionId` в `in-work-sources.ts` (2), Session view без `claudeSessionId` (1).
+- **Своя Session важнее Subagent-а.** Test-ы: у Ticket-а и своя Session, и Subagent Wave, рядом посторонний
+  Subagent. Работник — `session`, в деталях — «Open Session». Mutant `session !== undefined && input.subagents.length
+  === 0` (`in-work.ts:113`) красный (2 test-а).
+- Низкие: Ticket без Subagent-а снимает старую отметку (test, mutant «отметку не трогать» красный). Workflow, прочитанный
+  с ошибкой, не даёт «Plan your first epic →» (test, mutant без `model.error === null` красный). Отметка открывает
+  «Done (N)» один раз на эту отметку: повторный показ вкладки Session не открывает группу, которую закрыли
+  (`openedForMark`, `SubagentsRail.tsx:160`; test, mutant без проверки красный). Что строки «Without a Ticket» не
+  входят в предел пяти строк — по-прежнему выбор, он назван выше. Что детали живые — без test-а.
