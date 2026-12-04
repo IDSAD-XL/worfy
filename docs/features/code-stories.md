@@ -224,8 +224,10 @@ from the main branch, or from the Workflow folder in Silent mode.
 ### Behaviour
 
 **Where it opens.** The Story view takes the whole main area of the window, as Run history does
-([Flight Recorder](flight-recorder.md)). Esc goes back to the Canvas, and so does picking another Project in the
-sidebar. With no story open it says "No Code story is open. A story opens from an Epic, a Ticket or a pull request."
+([Flight Recorder](flight-recorder.md)). Esc goes back to where the story was opened: the conversation of a Session
+(the same Session), the Canvas, Pull requests or another view. A story opened from the Command palette or a toast goes
+back to the Canvas. Picking another Project in the sidebar goes back to the Canvas too. With no story open it says
+"No Code story is open. A story opens from an Epic, a Ticket or a pull request."
 
 **The entries.**
 
@@ -251,7 +253,7 @@ shows the reason in an error toast.
   block, the diagram of the Seams step or "Check yourself" does not turn the screen, nor does a click that ends a
   selection of text.
 - The arrow keys turn screens too, and so do the edge buttons **Previous screen** and **Next screen**. The hint reads
-  "← → · Esc Canvas".
+  "← → · Esc Back".
 - 760 px wide and more, the code is on the left and the text on the right; narrower, one column with the text first.
 
 **A code step** shows its code block and its fields in the story's language: What it does under the title, the other
@@ -416,6 +418,7 @@ kept in `stories.json`.
   `test/unit/story-progress.test.tsx`, `test/unit/story-self-check.test.tsx`, `test/unit/markdown.test.tsx`,
   `test/unit/palette-commands.test.tsx`: the view, the entries, the toast, the progress bar, Check yourself and the
   read marks, the code block, the palette rows.
+- `test/unit/view-return.test.tsx`: where Esc goes back from the view, by where the story was opened.
 - `test/unit/link-access.test.ts`: which channels a Linked machine reaches with read-only access.
 - `test/e2e/code-story.spec.ts` with a fake agent, and `test/e2e/a11y.spec.ts`: the view on a fixture Epic, every
   entry, a question about a line and the marks after a restart, a story by the button with no new Session Node, and
