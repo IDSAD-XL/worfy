@@ -49,6 +49,8 @@ export const VALUE_TYPES = {
   PHONE: 'contacts',
   IP: 'network',
   HOST: 'network',
+  /** A person's name: only in a name column of a dump (ticket 02) or in the own word list, never in free text (Q6). */
+  NAME: 'people',
   ADDRESS: 'people',
   DOCUMENT: 'people',
   BIRTH_DATE: 'people',

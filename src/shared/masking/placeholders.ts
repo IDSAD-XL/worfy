@@ -9,11 +9,12 @@ const CLOSE = '›'
 /** A placeholder anywhere in a text: Masking never masks one a second time. */
 export const PLACEHOLDER = /‹[A-Z][A-Z_]{0,40}_[0-9]{1,9}›/g
 
-/** The form two spellings of one value share: an email in any case, a card, IBAN or phone with any separators. */
+/** The form two spellings of one value share: an email or a name in any case, a card, IBAN or phone with any separators. */
 function normalized(type: ValueType, value: string): string {
   switch (type) {
     case 'EMAIL':
     case 'HOST':
+    case 'NAME':
     case 'WORD':
       return value.replace(/\s+/g, ' ').toLowerCase()
     case 'CARD':

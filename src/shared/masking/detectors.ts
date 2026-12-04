@@ -11,6 +11,7 @@
 // looked for (owner decision Q6): a name is masked only when it is in the Project's own word list.
 // Identifiers: UUIDs and long hex strings, off on every level.
 import { type MaskingCategory, VALUE_TYPES, type ValueType } from './categories'
+import { findDumpValues } from './dumps'
 import { PLACEHOLDER } from './placeholders'
 
 /** A value found in a text: `text.slice(start, end)`. */
@@ -434,12 +435,18 @@ function findWords(text: string, words: readonly string[]): Found[] {
 
 /**
  * The values of the enabled categories in `text`, in text order, none overlapping another. Of two finds that
- * overlap, the one of the earlier detector wins, then the longer one. A placeholder ‹TYPE_N› is never part of a find.
+ * overlap, a dump column's value (dumps.ts) wins, then the one of the earlier detector, then the longer one. A
+ * placeholder ‹TYPE_N› is never part of a find.
  */
 export function findValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
   const detectors: readonly Detector[] = [...DETECTORS, { type: 'WORD', find: (all) => findWords(all, ownWords) }]
-  const candidates = detectors.flatMap((detector, rank) =>
-    categories.has(VALUE_TYPES[detector.type]) ? detector.find(text).map((found) => ({ ...found, rank })) : [],
+  const columns = findDumpValues(text)
+    .filter((found) => categories.has(VALUE_TYPES[found.type]))
+    .map((found) => ({ ...found, rank: -1 }))
+  const candidates = columns.concat(
+    detectors.flatMap((detector, rank) =>
+      categories.has(VALUE_TYPES[detector.type]) ? detector.find(text).map((found) => ({ ...found, rank })) : [],
+    ),
   )
   candidates.sort((a, b) => a.rank - b.rank || b.end - b.start - (a.end - a.start) || a.start - b.start)
 
