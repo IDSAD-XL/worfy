@@ -2906,7 +2906,7 @@ function ticketOwnerMark(c) {
 }
 
 // A scheduled run on Codex (WORFY_SCHEDULED_RUN=1, which worfy sets for the Session of a Schedule's run) neither pushes
-// nor opens a PR: its work waits on the run's branch for a person (ADR-0118, Q1 of the spec of worfy-schedules). On
+// nor opens a PR: its work waits on the run's branch for a person, as the owner decided for scheduled runs. On
 // Claude Code worfy's own PreToolUse hook holds such a push until the owner answers; Codex runs in Full access with no
 // such hook, so the guard refuses there, in any folder. Autopilot (WORFY_UNATTENDED alone) keeps its push on both.
 // A push is what gitPush reads; a PR, `gh pr create` and gh's alias `gh pr new`. Lexical, as the rest: a REST write
