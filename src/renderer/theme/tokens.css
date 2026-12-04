@@ -140,6 +140,23 @@
   --span-problem: #c4262e;
   --span-hatch: #86868b;
 
+  /*
+   * Parts of the context window in the Context Map (worfy-agent-activity ticket 08): one colour per part,
+   * in a fixed order — Messages, System tools, Memory files, MCP tools, System prompt, Skills, Custom
+   * agents —, bound to the part, never to its place by size. The palette of the prototype
+   * (docs/product/affectui/prototype-agent-activity.html), checked there for colour-vision difference on
+   * the popover's ground. Four of the light ones are below 3:1 against that ground (ADR-0077), so a
+   * part is never told by its colour alone: the list always names it and gives its tokens.
+   * test/unit/context-map.test.tsx checks the values.
+   */
+  --context-messages: #257de0;
+  --context-system-tools: #f47230;
+  --context-memory-files: #00b894;
+  --context-mcp-tools: #f2a600;
+  --context-system-prompt: #ee7fac;
+  --context-skills: #008a17;
+  --context-custom-agents: #6a4ce2;
+
   /* Segmented control, as drawn in the F mockups */
   --segment-track: #e2e2e6;
   --segment-thumb: #ffffff;
@@ -255,6 +272,15 @@
     --span-wait-stripe: #3f2a1a;
     --span-problem: #ff6b70;
     --span-hatch: #77726b;
+
+    /* Parts of the context window in the Context Map: the dark set of the same palette. */
+    --context-messages: #338ced;
+    --context-system-tools: #e76624;
+    --context-memory-files: #00a888;
+    --context-mcp-tools: #d28e05;
+    --context-system-prompt: #e24d8b;
+    --context-skills: #0aac23;
+    --context-custom-agents: #9887ef;
 
     --segment-track: #22201e;
     --segment-thumb: #3b3834;
