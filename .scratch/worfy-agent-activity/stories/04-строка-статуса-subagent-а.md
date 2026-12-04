@@ -53,7 +53,7 @@ Code: `src/main/vendors/codex/items.ts:264-284` · key lines: 275, 280, 283
 
 ## 3. Строки Session-а: по одному новому событию, объект строки сохраняется
 
-Code: `src/renderer/claude-home/subagents.ts:342-350` · key lines: 342, 346, 349
+Code: `src/renderer/claude-home/subagents.ts:355-363` · key lines: 355, 359, 362
 
 ```ts
 export const subagentLineKey = (info: Pick<SubagentInfo, 'toolUseId' | 'agentId'>): string | null => info.toolUseId ?? info.agentId
@@ -70,7 +70,8 @@ export function useSubagentLine(sessionId: string | null | undefined, info: Pick
 - Что делает: Node берёт строку своего Subagent-а из событий Session в store окна. Ключ — id вызова Agent (Claude
   Code) или id thread-а (Codex). Строка есть только у `running`: шаг без ответа не переживает конец Subagent-а.
   `subagentLinesOf` держит на каждую Session свой `statusTracker` и отдаёт тот же объект строки, пока она не
-  изменилась, поэтому Node перерисовывается только от своей строки.
+  изменилась, поэтому Node перерисовывается только от своей строки. Session, чьё последнее событие — `state: closed`,
+  свой tracker отпускает (review r1). Rail проверяет `running` так же (`SubagentsRail.tsx:151`).
 - Почему здесь: Ticket называет `src/renderer/claude-home/subagents.ts` («Subagent-ы на Canvas»); там же уже строится
   дерево из тех же событий. Источник по «Итог» Ticket-а 01.
 - Без него: Subagent Codex, у которого `toolUseId` нет, остался бы без строки; без проверки `running` строка
@@ -149,6 +150,12 @@ Code: `src/renderer/session/Transcript.tsx:866-874` · key lines: 870, 872, 874
 - Семь mutant-ов своего кода, каждый красный: нет проверки `running`; строки и у transcript-а из файла; ключ без
   `agentId`; в rail нет переноса; `collabAgentToolCall` как шаг; `tool_result` Codex без thread-а; таймер не
   начинается заново с новым шагом.
+- Review r1 (`REJECTED`, одна находка medium): в rail mutant без проверки `running` выживал — test был только для
+  Claude Code, где строку снимает и событие `subagent finished`. Добавлен test rail-а с Subagent-ами Codex `done` и
+  `running`, у обоих live-шаг thread-а. Ещё три test-а по находкам low: строка `subagent` из истории Codex находится
+  по id thread-а; шаг `mcpToolCall` Subagent-а Codex; закрытая Session отпускает tracker строк, а после resume строки
+  снова есть. Четыре mutant-а, каждый роняет свой test: в rail нет проверки `running`; нет запасного поиска по
+  `run.taskId`; `mcpToolCall` не шаг; закрытая Session держит tracker.
 - Все unit и contract test-ы затронутых модулей — 51 файл, 1412 test-ов, exit 0. `pnpm typecheck`, `pnpm lint` —
   exit 0. Gate fast не запускался по брифу; `pnpm test` целиком гонит CI.
 
@@ -157,10 +164,10 @@ Code: `src/renderer/session/Transcript.tsx:866-874` · key lines: 870, 872, 874
 1. Почему строка Subagent-а Codex ищется по `agentId`, а Claude Code — по `toolUseId`?
    - Ответ: шаги Claude Code несут id вызова Agent, а Codex-шаги main отдаёт с id thread-а Subagent-а, и именно этот
      id дерево Codex хранит в `agentId`.
-   - Строки: `src/renderer/claude-home/subagents.ts:342`, `src/main/vendors/codex/items.ts:283`
+   - Строки: `src/renderer/claude-home/subagents.ts:355`, `src/main/vendors/codex/items.ts:283`
 2. Что убирает строку Subagent-а Codex, если в live нет события о его конце?
    - Ответ: статус дерева: строка видна только у `running`, а дерево Codex main перечитывает, пока Subagent работает.
-   - Строки: `src/renderer/claude-home/subagents.ts:346`
+   - Строки: `src/renderer/claude-home/subagents.ts:359`, `src/renderer/session/rail/SubagentsRail.tsx:151`
 3. Почему transcript из файла не показывает строк, хотя его события тоже можно провести через `statusTracker`?
    - Ответ: это Session вне worfy; её шаг без ответа мог давно кончиться, и Ticket требует для неё прежний вид.
    - Строки: `src/renderer/session/Transcript.tsx:870`, `src/renderer/session/Transcript.tsx:874`

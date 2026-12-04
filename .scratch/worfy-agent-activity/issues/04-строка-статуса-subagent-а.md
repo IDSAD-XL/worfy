@@ -54,9 +54,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», пункт 
 - [ ] Component test-ы: строка статуса работающего Subagent-а на Subagent Node, в Subagents rail и на строке в
       transcript; у закончившего Subagent-а строки нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx` exit 0 (describe «the status line of a working Subagent»: Node, rail, transcript row; none once ended) · mac - · 824dde6eb76817c80d6824682fe115e727f49665
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx test/unit/codex-items.test.ts` exit 0 (review r1: a done Codex Subagent has no rail line) · mac - · 41f638de0979ce7e31171d2a5ae807b3305d4dc2
 - [ ] Источник строки для foreground и background Subagent-а Claude Code и для Subagent-а Codex — тот, что выбрал
       Ticket 01; test на каждый источник.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx test/unit/codex-items.test.ts test/contract/codex-session.test.ts` exit 0 (Claude Code foreground, background, Codex thread items) · mac - · 824dde6eb76817c80d6824682fe115e727f49665
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx test/unit/codex-items.test.ts test/contract/codex-session.test.ts` exit 0 (review r1: Codex history row by thread, mcpToolCall step) · mac - · 41f638de0979ce7e31171d2a5ae807b3305d4dc2
 - [ ] Test: ответ про Subagent-ов для Linked machine со строками статуса помещается в одно сообщение Link; длинная
       строка обрезается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx test/contract/claude-home-subagents-link.test.ts` exit 0 (lines from agent.event on a Linked machine, cut to 48; the answer unchanged, see Итог) · mac - · 824dde6eb76817c80d6824682fe115e727f49665
@@ -107,6 +109,15 @@ Subagent-а из `follow` и запись живого Codex `subagent.jsonl`. �
 проверки `running`; строки и у transcript-а из файла; ключ только `toolUseId` (без `agentId` Codex); в rail нет
 переноса строки; `collabAgentToolCall` — шаг Subagent-а; `tool_result` Codex без thread-а; таймер не начинается
 заново с новым шагом.
+
+Review r1 (`REJECTED`, одна находка medium): в rail mutant без проверки `running` (`SubagentsRail.tsx:151`) выживал.
+Test был только для Claude Code, где строку снимает и событие `subagent finished`, а у Codex в live такого события нет.
+Добавлен test rail-а: Subagent-ы Codex `done` и `running` в дереве, у обоих live-шаг thread-а; строка только у
+`running`. По находкам low: test строки `subagent` из истории Codex (поиск по `run.taskId`, id thread-а); test шага
+`mcpToolCall` Subagent-а Codex; `subagentLinesOf` отпускает tracker Session-а, чьё последнее событие — `state:
+closed`, а после resume заводит новый (test). Четыре mutant-а, каждый роняет свой test: в rail нет проверки
+`running`; нет поиска по `run.taskId`; `mcpToolCall` не шаг; закрытая Session держит tracker. Отклонения (Linked
+machine, счётчики `task_progress`) Orchestrator принял.
 
 Решено по ходу, где Ticket молчит или где он расходится с кодом:
 
