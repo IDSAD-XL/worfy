@@ -11,9 +11,28 @@ Session с готовым текстом стартовала только по 
 
 - Требование: [Что происходит](../issues/06-scheduled-run.md#что-происходит)
 
-## 2. Worktree от свежей основной ветки, без upstream и без hook-ов
+## 2. Ни одна команда git run-а не запускает hook репозитория
 
-Code: `src/main/schedules/run.ts:157-174` · key lines: 159, 163, 171
+Code: `src/main/schedules/run.ts:141-142` · key lines: 142
+
+```ts
+export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees {
+  const git: GitRun = (cwd, args) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args])
+```
+
+- Что делает: каждая команда git run-а — fetch, `worktree add`, status, `worktree remove`, `update-ref` — идёт с
+  `core.hooksPath` на несуществующую папку и без fsmonitor.
+- Почему здесь: Ticket 01 (исключение ADR-0005) разрешил main писать в репозиторий Project-а, но не запускать его
+  программы; в первом раунде флаг был только у `worktree add`, и review воспроизвёл `reference-transaction` на fetch и
+  `update-ref`, `post-index-change` на status и `worktree remove`.
+- Без него: агент run-а пишет hook в общую папку `.git/hooks`, и main запускает его при уборке worktree-а.
+- Требование: [Что строить](../issues/06-scheduled-run.md#что-строить)
+- Риски и пробелы test-ов: фильтры (`.gitattributes`, `filter.*`, Git LFS) по-прежнему работают — открытый вопрос 1
+  ADR-0118 решён только про hook-и.
+
+## 3. Worktree от свежей основной ветки, без upstream
+
+Code: `src/main/schedules/run.ts:174-197` · key lines: 176, 180, 190, 194
 
 ```ts
       const remote = `refs/remotes/origin/${branch}`
@@ -25,41 +44,47 @@ Code: `src/main/schedules/run.ts:157-174` · key lines: 159, 163, 171
       const base = (await git(root, ['rev-parse', '--verify', `${from}^{commit}`])).trim()
       const name = runBranch(slug, plannedAt, timeZone)
       const folder = runWorktreePath(root, slug, plannedAt, timeZone)
+      let refused: unknown = new Error(`every name of ${name} is taken`)
       for (let n = 1; n <= NAME_TRIES; n++) {
         const suffix = n === 1 ? '' : `-${n}`
         const path = `${folder}${suffix}`
         const named = `${name}${suffix}`
         if ((await refExists(root, `refs/heads/${named}`)) || (await exists(path))) continue
-        await git(root, ['-c', `core.hooksPath=${noHooks}`, 'worktree', 'add', '--quiet', '--no-track', '-b', named, path, base])
-        return { path, branch: named, base, offline }
+        try {
+          await git(root, ['worktree', 'add', '--quiet', '--no-track', '-b', named, path, base])
+          return { path, branch: named, base, offline }
+        } catch (error) {
+          // A path git still lists for a worktree whose folder is gone: the next name. Every name refused: its reason.
+          refused = error
+        }
       }
-      throw new Error(`every name of ${name} is taken`)
+      throw refused
 ```
 
 - Что делает: после `git fetch` берёт `origin/<основная>` (без сети — локальную), запоминает sha базы и делает
-  worktree на ветке `schedule/<slug>/<YYYY-MM-DD-HHmm>`; занятое имя получает `-2`, `-3`. `core.hooksPath` указывает на
-  несуществующую папку — `post-checkout` репозитория не запускается.
-- Почему здесь: `src/main/schedules/run.ts` назван в Ticket-е; ветка, папка и `git fetch` — в «Что строить». Отключение
-  hook-ов и sha вместо имени ветки — не записано в Ticket-е, решено по ходу (см. «Итог»).
+  worktree на ветке `schedule/<slug>/<YYYY-MM-DD-HHmm>`; занятое имя или путь, который git ещё числит, дают `-2`, `-3`.
+- Почему здесь: `src/main/schedules/run.ts` назван в Ticket-е; ветка, папка и `git fetch` — в «Что строить». sha вместо
+  имени ветки — не записано в Ticket-е, решено по ходу (см. «Итог»).
 - Без него: run шёл бы от устаревшей базы или в рабочей копии Project-а.
 - Требование: [Что строить](../issues/06-scheduled-run.md#что-строить)
-- Риски и пробелы test-ов: `schedule-worktree` гоняет настоящий git с локальным `origin`; SSH-remote и долгий fetch не
-  проверены.
+- Риски и пробелы test-ов: `schedule-worktree` гоняет настоящий git с локальным `origin`; настоящий SSH-remote и долгий
+  fetch не проверены, `core.sshCommand` Project-а проверен подставной командой.
 
-## 3. Чистый worktree уходит, ветка с коммитами — никогда
+## 4. Чистый worktree уходит, ветка с коммитами — никогда
 
-Code: `src/main/schedules/run.ts:177-196` · key lines: 186, 188, 190
+Code: `src/main/schedules/run.ts:200-220` · key lines: 204, 210, 212, 214
 
 ```ts
     removeIfClean: async (root, made) => {
       try {
         const [status, head, onBranch, tip] = await Promise.all([
-          git(made.path, ['status', '--porcelain', '--untracked-files=all']),
+          // Ignored files too: a fresh worktree has none, so any is the run's work, and `worktree remove` would delete it.
+          git(made.path, ['status', '--porcelain', '--untracked-files=all', '--ignored']),
           git(made.path, ['rev-parse', 'HEAD']),
           git(made.path, ['symbolic-ref', '--quiet', 'HEAD']),
           git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${made.branch}`]),
         ])
-        // A change, a new file, a commit, another branch: something of the run is there.
+        // A change, a new or ignored file, a commit, another branch: something of the run is there.
         if (status.trim() !== '' || head.trim() !== made.base || onBranch.trim() !== `refs/heads/${made.branch}` || tip.trim() !== made.base) return false
         // Without --force: git itself refuses a worktree that is not clean.
         await git(root, ['worktree', 'remove', made.path])
@@ -73,8 +98,8 @@ Code: `src/main/schedules/run.ts:177-196` · key lines: 186, 188, 190
       }
 ```
 
-- Что делает: удаляет worktree, только если в нём нет изменений и новых файлов, HEAD на базе и на нашей ветке.
-  `git worktree remove` без `--force`; ветка удаляется `update-ref` с проверкой старого значения.
+- Что делает: удаляет worktree, только если в нём нет изменений, новых и игнорируемых файлов, HEAD на базе и на нашей
+  ветке. `git worktree remove` без `--force`; ветка удаляется `update-ref` с проверкой старого значения.
 - Почему здесь: «после run-а: чистый worktree без коммитов сверх базы — удалить с веткой; … ветку с коммитами не удалять
   никогда» — строка «Что строить».
 - Без него: worktree-ы копились бы после каждого run-а, или работа агента терялась бы вместе с веткой.
@@ -82,9 +107,9 @@ Code: `src/main/schedules/run.ts:177-196` · key lines: 186, 188, 190
 - Риски и пробелы test-ов: гонку «коммит между проверкой и удалением» держит только `update-ref` со старым значением;
   test-а на неё нет.
 
-## 4. События Session — исход run-а
+## 5. События Session — исход run-а
 
-Code: `src/main/schedules/run.ts:221-250` · key lines: 225, 231, 236, 241
+Code: `src/main/schedules/run.ts:245-274` · key lines: 249, 255, 260, 265
 
 ```ts
   take(event: AgentEvent): RunSignal[] {
@@ -127,9 +152,9 @@ Code: `src/main/schedules/run.ts:221-250` · key lines: 225, 231, 236, 241
 - Риски и пробелы test-ов: прерванный turn ничего не решает — Timed out ставит планировщик (`timeOut`), отсчёт 2 часов
   — Ticket 05.
 
-## 5. Таблица сбоев: пункт внимания и уведомление
+## 6. Таблица сбоев: пункт внимания и уведомление
 
-Code: `src/main/schedules/run.ts:273-300` · key lines: 277, 279, 283, 295
+Code: `src/main/schedules/run.ts:297-324` · key lines: 301, 303, 307, 319
 
 ```ts
 export function noticeOf(notice: RunNotice): { item: ScheduleItemKind | null; notify: boolean } {
@@ -171,7 +196,7 @@ export function noticeOf(notice: RunNotice): { item: ScheduleItemKind | null; no
 - Риски и пробелы test-ов: вид `model-not-available` в списке видов Ticket-а не назван — добавлен, потому что таблица
   требует пункт.
 
-## 6. Push ждёт владельца в любом режиме Auto-approval
+## 7. Push ждёт владельца в любом режиме Auto-approval
 
 Code: `src/main/vendors/claude/push-guard.ts:51-77` · key lines: 54, 56, 60, 61, 74
 
@@ -214,7 +239,7 @@ export function scheduledPushGuard(push: ScheduledPush): ToolUseGuard {
 - Требование: [Что строить](../issues/06-scheduled-run.md#что-строить)
 - Риски и пробелы test-ов: команда читается лексически — скрипт, который сам зовёт git, пройдёт (граница из Ticket-а).
 
-## 7. Session зовёт `judgePush` со своим id и окружением старта
+## 8. Session зовёт `judgePush` со своим id и окружением старта
 
 Code: `src/main/agent/session.ts:1051-1064` · key lines: 1053, 1058, 1061
 
@@ -243,9 +268,9 @@ Code: `src/main/agent/session.ts:1051-1064` · key lines: 1053, 1058, 1061
 - Требование: [Где в коде](../issues/06-scheduled-run.md#где-в-коде)
 - Риски и пробелы test-ов: путь «политика упала» проверен только чтением кода.
 
-## 8. После run-а: Needs you — человеку, остальное — закрыть и убрать
+## 9. После run-а: Needs you — человеку, остальное — закрыть и убрать
 
-Code: `src/main/schedules/run.ts:579-600` · key lines: 584, 587, 590, 592
+Code: `src/main/schedules/run.ts:629-650` · key lines: 634, 637, 640, 642
 
 ```ts
   private async finish(run: Running, outcome: RunOutcome): Promise<void> {
@@ -280,32 +305,75 @@ Code: `src/main/schedules/run.ts:579-600` · key lines: 584, 587, 590, 592
 - Требование: [Что строить](../issues/06-scheduled-run.md#что-строить)
 - Риски и пробелы test-ов: после отдачи человеку процесс держит `WORFY_SCHEDULED_RUN` до следующего старта.
 
-## 9. Что сознательно не меняли
+## 10. После перезапуска — только с политикой run-а, открытой заново
+
+Code: `src/main/schedules/run.ts:516-540` · key lines: 520, 524, 531, 539
+
+```ts
+  async afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<ScheduledRun> {
+    const schedule = this.deps.store.get(scheduleId)
+    const project = this.deps.project(schedule.projectId)
+    const made = line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
+    if (resume === null || project === null || made === null || this.busy.has(scheduleId)) return this.interrupted(schedule, project, line)
+    this.busy.add(scheduleId)
+    let approval: ScheduleApproval
+    try {
+      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: made.path, run: line.id })
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} could not be opened again`, error)
+      this.busy.delete(scheduleId)
+      return this.interrupted(schedule, project, line)
+    }
+    let session: RunSession
+    try {
+      session = await resume(scheduleLaunch(approval))
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} was not continued`, error)
+      await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
+      this.busy.delete(scheduleId)
+      return this.interrupted(schedule, project, line)
+    }
+    return this.watch(schedule, project, { ...line, sessionId: session.sessionId(), nodeId: session.nodeId }, made, approval, session)
+  }
+```
+
+- Что делает: открывает политику run-а заново для того же worktree и id run-а и продолжает Session только с запуском
+  run-а (`scheduleLaunch`: unattended, `judgePush`, `WORFY_SCHEDULED_RUN`). Иначе — Interrupted.
+- Почему здесь: «перезапуск worfy посреди run-а — по ADR-0108; иначе Interrupted» — «Что строить». Review первого раунда
+  нашёл, что Session, продолженная обычным путём, шла attended, в bypassPermissions и без hook-а на push.
+- Без него: после перезапуска `git push` run-а уходил бы без вопроса, а уведомления Session молчали бы.
+- Требование: [Что строить](../issues/06-scheduled-run.md#что-строить)
+- Риски и пробелы test-ов: отказ continuity.ts продолжать такую Session сама — Ticket 05; здесь его нет.
+
+## 11. Что сознательно не меняли
 
 - Планировщик, отсчёт 2 часов, пауза после трёх сбоев и вызов из приложения — Ticket 05; `ScheduledRuns` пока никто не
   зовёт.
 - Отказ push на Codex — Ticket 15; здесь только `WORFY_SCHEDULED_RUN`.
+- Фильтры git (`.gitattributes`, Git LFS) — открытый вопрос 1 ADR-0118 решён только про hook-и.
 - Feature-страницы: поведение приложения прежнее, документация — Ticket 12.
 
-## 10. Как проверено
+## 12. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts
-  test/contract/schedule-codex-start.test.ts` — до `run.ts` exit 1 (модуль не найден), потом exit 0, 46 test-ов.
-- Unit-test-ы затронутых модулей, 45 файлов — exit 0; contract-test-ы, 93 файла — exit 1: один test
-  `getting-started-state` упал по таймауту 45 с под нагрузкой, отдельно этот файл — exit 0 за 4 с.
-- Мутанты, 7 из 7 красные: «consent lost» без уведомления, инверсия `cancelled`, без `core.hooksPath`, без `active()`,
-  `pushCommand` без `gh pr create`, без тишины run-а в `sessionAttention` и в `Notifier`.
+  test/contract/schedule-codex-start.test.ts` — до `run.ts` exit 1 (модуль не найден), потом exit 0.
+- Второй раунд: новые test-ы на hook-и, игнорируемые файлы, перезапуск, `gh pr new`, путь без папки и `core.sshCommand`
+  на старом коде красные (11), после правок exit 0; `schedule-claude-push` гоняет hook на fake-агенте Claude Code.
+- Unit-test-ы затронутых модулей, 45 файлов — exit 0; contract-test-ы, 94 файла двумя частями — exit 0 и exit 0.
+- Мутанты: первый раунд 7 из 7 красные; второй — 18 из 18 (hook-и, `--ignored`, запуск после перезапуска, уборка на
+  ошибках, `ids.add`, порядок базы без сети, следующее имя, `core.sshCommand`, подключение guard-а в драйвере и
+  `sessionOptions`, `active()`, PowerShell, `notifySchedule`, список run-ов в ядре внимания, `gh pr new`).
 - `pnpm lint`, `pnpm typecheck` — exit 0.
 
 ## Проверить себя
 
 1. Почему run, где push ждал владельца, а тот не ответил, кончается Needs you, а не Done, хотя turn дошёл до конца?
    - Ответ: `permission_resolved` с `cancelled` запоминает причину, и `end` подменяет исход на Needs you.
-   - Строки: `src/main/schedules/run.ts:232-238`
+   - Строки: `src/main/schedules/run.ts:256-262`
 2. Почему ветка удаляется `git update-ref -d <ветка> <база>`, а не `git branch -D`?
    - Ответ: так ветка удаляется, только пока указывает на базу; коммит, сделанный между проверкой и удалением, остаётся
      на ветке.
-   - Строки: `src/main/schedules/run.ts:189-190`
+   - Строки: `src/main/schedules/run.ts:213-214`
 3. Почему push в Session, которую уже отдали человеку, не идёт в `judgePush`?
    - Ответ: `active()` у guard-а читает `unattended` Session-а при каждом вызове, а отдача делает его ложным.
    - Строки: `src/main/vendors/claude/push-guard.ts:54`

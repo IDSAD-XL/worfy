@@ -70,8 +70,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реал
 - [ ] Run делает worktree на ветке `schedule/<slug>/<YYYY-MM-DD-HHmm>` и стартует Session Claude Code или Codex с ровно
       принятым текстом; исходы, Attention item-ы и уведомления — по таблице сбоев spec-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 049f57f3bbd4f7e99cd7c4437a925e9f605de293
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts test/contract/schedule-claude-push.test.ts` exit 0 · mac - · 25e641602c7d1c2e7333f378a3f4004d0ab3cd40
 - [ ] `schedule-run-outcome`, `schedule-worktree`, `schedule-codex-start` зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 049f57f3bbd4f7e99cd7c4437a925e9f605de293
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 25e641602c7d1c2e7333f378a3f4004d0ab3cd40
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
