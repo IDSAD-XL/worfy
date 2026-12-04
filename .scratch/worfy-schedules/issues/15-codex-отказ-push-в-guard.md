@@ -1,7 +1,7 @@
 # 15: Codex — отказ push и `gh pr create` scheduled run-а в hook guard Harness-а
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T13:55Z
 Blocked by: 06
 Source: решение владельца 2026-12-03 — вариант (г) [ADR-0118](../../../docs/adr/0118-schedules.md), «Как держится Q1
 spec-а»: на Claude Code hook ждёт человека, на Codex — отказ

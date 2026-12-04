@@ -474,6 +474,13 @@ shell's `-c` script, `eval` and `$( â€¦ )`, and past the shell's keywords (`if â
 in no Project is not checked; a Profile that cannot be read refuses a merge and a status write, and a push is judged
 by the main branch git names.
 
+**A scheduled run on Codex does not push.** With `WORFY_SCHEDULED_RUN=1`, which worfy sets for the Session of a
+Schedule's run, a Codex Session is refused every `git push` and `gh pr create` (also as gh's alias `gh pr new`), in any
+folder, with the reason "A scheduled run does not push: it waits for a person" (`scheduled-push`). The guard reads a push
+as the rules above do, behind the same wrappers. On Claude Code worfy's own hook holds such a push until the owner
+answers, so the guard leaves it alone there. Codex runs a scheduled run in Full access with no such hook: without the
+Harness nothing holds its push. Autopilot (`WORFY_UNATTENDED` alone) pushes as before, on Codex and on Claude Code.
+
 **The refusal log.** With `WORFY_GUARD_LOG` set, each refusal appends one line of JSON to that file: the time, the rule
 id, the agent, the Ticket, the tool, the command cut to 200 characters, the Session and the folder. The format is in the
 header of `guard.mjs`. Without the variable the guard writes nothing. worfy sets it for every Session it starts, on
