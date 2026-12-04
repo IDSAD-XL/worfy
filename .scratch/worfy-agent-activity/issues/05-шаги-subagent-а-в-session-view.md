@@ -1,0 +1,42 @@
+# 05 — Шаги работающего Subagent-а в Session view: строка открывается, шаги идут live, свой короткий список
+
+Type: task
+Status: open
+Blocked by: 04
+Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 3; «Решено советником» («Шаги Subagent-ов не
+вытесняют главный поток», «Источник шагов»); «Решения по реализации» («Store Session»); «Решения по test-ам», Seam 3;
+истории 6, 7, 8, 21; «Риски» (вытеснение главного потока); «Волны», Wave 3
+
+Кто: агент. Глубина ревью — `medium`.
+
+## Что происходит
+
+- Fold рисует только главный поток Session (`src/renderer/session/fold.ts`). Чтобы увидеть шаги Subagent-а, нужно
+  открыть его transcript из rail; он перечитывается раз в 2 с.
+- Окно держит 5000 событий на Session (`KEEP_EVENTS`, `src/renderer/session/store.ts`), и это общий предел.
+
+## Что строить
+
+1. Строку работающего Subagent-а в transcript можно открыть щелчком и клавишей. Внутри live идут его последние шаги:
+   у каждого время и итог (готово или ошибка).
+2. Когда Subagent закончил, строка снова закрыта и выглядит как сейчас.
+3. **Store Session** держит для каждого Subagent-а свой короткий список последних шагов. Он не делит предел
+   `KEEP_EVENTS` с главным потоком: шаги Subagent-ов не вытесняют события главного потока.
+4. Источник шагов — тот, что выбрал Ticket 01.
+
+## Где в коде
+
+- `src/renderer/session/store.ts` — store Session, `KEEP_EVENTS`
+- `src/renderer/session/fold.ts` — что рисуется в transcript
+- `src/renderer/session/Transcript.tsx` — строка Subagent-а в transcript
+- `src/renderer/session/agent-tails.ts` — хвост файла transcript-а, если Ticket 01 выбрал его
+- `test/e2e/session-view.spec.ts` — e2e Session view
+
+## Готово, когда
+
+- [ ] Component test: строка работающего Subagent-а открывается щелчком и клавишей; внутри шаги со временем и итогом;
+      новый шаг появляется без перезагрузки.
+- [ ] Component test: после конца Subagent-а строка закрыта и выглядит как до Ticket-а.
+- [ ] Unit test store: шаги многих Subagent-ов не вытесняют события главного потока из окна в 5000 событий; список
+      шагов одного Subagent-а ограничен.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
