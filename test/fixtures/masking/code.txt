@@ -1,0 +1,38 @@
+import { createHash } from 'node:crypto'
+import { issueToken, type Session } from './session'
+import { config } from './config'
+
+export interface Credentials {
+  username: string
+  password: string
+  apiKey?: string
+}
+
+const API_KEY_HEADER = 'x-api-key'
+const apiKey = process.env.OPENAI_API_KEY ?? ''
+const secret = config.webhookSecret
+const labels = { password: 'Password', passwordHint: 'At least 12 characters' }
+
+export async function login(credentials: Credentials): Promise<Session> {
+  const password = credentials.password.trim()
+  if (password.length < 12) throw new Error('password is too short')
+  const token = await issueToken(credentials.username, secret)
+  return { token, expiresAt: Date.now() + 3_600_000 }
+}
+
+export function authHeaders(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}`, [API_KEY_HEADER]: apiKey }
+}
+
+export function cacheKey(userId: string): string {
+  return createHash('sha256').update(`user:${userId}`).digest('hex')
+}
+
+def connect(settings):
+    password = settings.get("DB_PASSWORD")
+    token = os.environ["API_TOKEN"]
+    return psycopg.connect(host=settings.host, password=password)
+
+// The refresh token lives for 30 days, see docs/auth.md (labels.password is shown on the form).
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000
+export { labels }

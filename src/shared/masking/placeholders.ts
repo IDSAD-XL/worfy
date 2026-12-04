@@ -1,0 +1,52 @@
+// Placeholders of Masking: ‹TYPE_N›, the type of the value and a number that grows within the Session
+// (owner decision Q5). One value keeps one placeholder for the whole Session, as the Vault of LLM Guard
+// does. The table is in memory here; worfy-prompt-privacy ticket 04 keeps it on disk.
+import type { ValueType } from './categories'
+
+const OPEN = '‹'
+const CLOSE = '›'
+
+/** A placeholder anywhere in a text: Masking never masks one a second time. */
+export const PLACEHOLDER = /‹[A-Z][A-Z_]*_[0-9]+›/g
+
+/** The form two spellings of one value share: an email in any case, a card or phone with any separators. */
+function normalized(type: ValueType, value: string): string {
+  switch (type) {
+    case 'EMAIL':
+    case 'HOST':
+    case 'WORD':
+      return value.replace(/\s+/g, ' ').toLowerCase()
+    case 'CARD':
+    case 'PHONE':
+      return value.replace(/\D/g, '')
+    case 'IBAN':
+      return value.replace(/\s/g, '').toUpperCase()
+    default:
+      return value
+  }
+}
+
+/** The table "placeholder → value" of one Session. */
+export class PlaceholderTable {
+  private readonly byValue = new Map<string, string>()
+  private readonly values = new Map<string, string>()
+  private readonly counts = new Map<ValueType, number>()
+
+  /** The placeholder of `value`: the one it already has in this Session, or the next number of its type. */
+  placeholderFor(type: ValueType, value: string): string {
+    const key = `${type}:${normalized(type, value)}`
+    const known = this.byValue.get(key)
+    if (known !== undefined) return known
+    const number = (this.counts.get(type) ?? 0) + 1
+    this.counts.set(type, number)
+    const placeholder = `${OPEN}${type}_${number}${CLOSE}`
+    this.byValue.set(key, placeholder)
+    this.values.set(placeholder, value)
+    return placeholder
+  }
+
+  /** The real value behind a placeholder of this Session, as it was first seen. */
+  valueOf(placeholder: string): string | undefined {
+    return this.values.get(placeholder)
+  }
+}

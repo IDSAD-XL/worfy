@@ -1,7 +1,8 @@
 # 01 — Движок Masking: категории, уровни, детекторы, placeholder-ы и планка Q4
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T19:47Z
+Branch: worfy-prompt-privacy/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 1; «Решения по реализации» → «Движок Masking»; «Решения по test-ам»,
 Seam 1; решения владельца Q4, Q5, Q6 и второй раунд (термин, планка качества); истории 1, 7, 12, 13, 15, 16, 17;

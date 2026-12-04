@@ -298,6 +298,14 @@ _Avoid_: продуктовый режим, product mode, режим совет�
 Живая схема Product Session: узлы Идея, Вопрос, Решение и Возражение и связи «из чего выросло» между ними. Это не «карта» поиска пути (wayfinder) с Ticket-ами-вопросами (решение владельца 2026-11-07, карта [worfy-product](.scratch/worfy-product/map.md)).
 _Avoid_: карта, mindmap, диаграмма решений
 
+**Masking**:
+Замена конфиденциальных значений в тексте, который worfy отдаёт агенту, placeholder-ами с типом и номером (`‹API_KEY_1›`, `‹EMAIL_2›`); настоящие значения остаются на этом компьютере. Что скрывать, задают категории (Secrets, Finance, Contacts, Network, People, Identifiers, Own words) и уровень — готовый набор категорий; режим Detect only только показывает найденное (Epic [worfy-prompt-privacy](.scratch/worfy-prompt-privacy/spec.md)).
+_Avoid_: маскирование, redaction (redaction — своя замена секретов Terminal AI на `[redacted]`), анонимизация, обфускация
+
+**Masked value**:
+Значение, скрытое Masking-ом от модели: модель видит вместо него placeholder, человек в чате worfy — само значение.
+_Avoid_: скрытое значение, секрет (секрет — лишь одна из категорий)
+
 **Session view**:
 Вид, где показан разговор одной Session: сообщения пользователя, ход агента, итоги turn-ов и поле ввода. Тот же разговор
 в малом виде показывает Node Session-и на Canvas (решение владельца 2026-11-17).

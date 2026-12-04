@@ -1,0 +1,132 @@
+// The Masking engine's rules (src/shared/masking/): levels and categories, the checksums of Finance,
+// Detect only and the Project's own word list. Card numbers are the published test numbers, the IBAN is
+// the example of the IBAN registry, the contacts are of example.com and the 555 range.
+import { describe, expect, it } from 'vitest'
+import { enabledCategories, LEVELS } from '../../src/shared/masking/categories'
+import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
+import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+
+const mask = (text: string, settings: MaskingSettings): string => maskText(text, settings, new PlaceholderTable()).text
+
+const UUID = '3b241101-e2bb-4255-8caf-4136c566a962'
+const SHA = '9fceb02d0ae598e95dc970b74767f19372d61af8'
+
+describe('levels and categories', () => {
+  it('turns on the categories of each level', () => {
+    expect([...enabledCategories('off')]).toEqual([])
+    expect([...enabledCategories('secrets')].sort()).toEqual(['finance', 'ownWords', 'secrets'])
+    expect([...enabledCategories('secretsContacts')].sort()).toEqual(['contacts', 'finance', 'network', 'ownWords', 'secrets'])
+    expect([...enabledCategories('allPersonal')].sort()).toEqual(['contacts', 'finance', 'network', 'ownWords', 'people', 'secrets'])
+  })
+
+  it.each(LEVELS)('leaves UUIDs and git SHAs alone on level %s', (level) => {
+    const text = `request ${UUID} at commit ${SHA}`
+    expect(enabledCategories(level).has('identifiers')).toBe(false)
+    expect(mask(text, { level })).toBe(text)
+  })
+
+  it('applies a category turned on or off over the level', () => {
+    const contact = 'write to ops@example.com'
+    expect(mask(contact, { level: 'secrets' })).toBe(contact)
+    expect(mask(contact, { level: 'secrets', categories: { contacts: true } })).toBe('write to ‹EMAIL_1›')
+
+    const card = 'card 4111 1111 1111 1111'
+    expect(mask(card, { level: 'allPersonal' })).toBe('card ‹CARD_1›')
+    expect(mask(card, { level: 'allPersonal', categories: { finance: false } })).toBe(card)
+
+    expect(mask(`request ${UUID}, commit ${SHA}`, { level: 'off', categories: { identifiers: true } })).toBe(
+      'request ‹UUID_1›, commit ‹HEX_1›',
+    )
+  })
+
+  it('masks nothing on level Off', () => {
+    const text = 'password=Copper#Lantern88 card 4111111111111111 ops@example.com'
+    expect(mask(text, { level: 'off' })).toBe(text)
+  })
+})
+
+describe('Finance', () => {
+  it('masks a card number only when its Luhn sum is right', () => {
+    expect(mask('paid with 4111 1111 1111 1111.', { level: 'secrets' })).toBe('paid with ‹CARD_1›.')
+    expect(mask('paid with 5555-5555-5555-4444.', { level: 'secrets' })).toBe('paid with ‹CARD_1›.')
+    expect(mask('paid with 378282246310005.', { level: 'secrets' })).toBe('paid with ‹CARD_1›.')
+    expect(mask('paid with 4111 1111 1111 1112.', { level: 'secrets' })).toBe('paid with 4111 1111 1111 1112.')
+    expect(mask('paid with 5555555555554445.', { level: 'secrets' })).toBe('paid with 5555555555554445.')
+  })
+
+  it('does not take a long number of a log for a card', () => {
+    // 1733040912342 (a time in milliseconds) has a right Luhn sum, but no card number starts with 1.
+    const text = 'job 1733040912342 done, order 58213'
+    expect(mask(text, { level: 'secrets' })).toBe(text)
+  })
+
+  it('masks an IBAN only when its check digits are right', () => {
+    expect(mask('IBAN GB82 WEST 1234 5698 7654 32 BIC WESTGB2L', { level: 'secrets' })).toBe('IBAN ‹IBAN_1› BIC WESTGB2L')
+    expect(mask('IBAN DE89370400440532013000', { level: 'secrets' })).toBe('IBAN ‹IBAN_1›')
+    expect(mask('IBAN GB82 WEST 1234 5698 7654 33', { level: 'secrets' })).toBe('IBAN GB82 WEST 1234 5698 7654 33')
+    expect(mask('IBAN DE89370400440532013001', { level: 'secrets' })).toBe('IBAN DE89370400440532013001')
+  })
+})
+
+describe('Contacts, Network and People', () => {
+  it('masks emails and phones from level Secrets + contacts on', () => {
+    const text = 'Mail jane@example.com or call +1 202 555 0143.'
+    expect(mask(text, { level: 'secrets' })).toBe(text)
+    expect(mask(text, { level: 'secretsContacts' })).toBe('Mail ‹EMAIL_1› or call ‹PHONE_1›.')
+  })
+
+  it('masks IP addresses and internal hosts, not localhost or public hosts', () => {
+    const text = 'db at 10.0.4.12 and db.prod.internal; api.github.com; 127.0.0.1'
+    expect(mask(text, { level: 'secretsContacts' })).toBe('db at ‹IP_1› and ‹HOST_1›; api.github.com; 127.0.0.1')
+  })
+
+  it('masks addresses, document numbers and birth dates by their keywords on level All personal', () => {
+    const text = 'Lives at 742 Evergreen Street. Passport: 4510 123456. Date of birth: 14.03.1985. Order 58213 on 14.03.2026.'
+    expect(mask(text, { level: 'secretsContacts' })).toBe(text)
+    expect(mask(text, { level: 'allPersonal' })).toBe(
+      'Lives at ‹ADDRESS_1›. Passport: ‹DOCUMENT_1›. Date of birth: ‹BIRTH_DATE_1›. Order 58213 on 14.03.2026.',
+    )
+  })
+
+  it('reads the Russian keywords too', () => {
+    // Russian input on purpose: the keywords of a Russian letter (passport, date of birth, street).
+    const text = 'паспорт 4510 123456, дата рождения 14.03.1985'
+    expect(mask(text, { level: 'allPersonal' })).toBe(
+      'паспорт ‹DOCUMENT_1›, дата рождения ‹BIRTH_DATE_1›',
+    )
+  })
+})
+
+describe('Detect only', () => {
+  it('finds what Mask would hide and leaves the text and the table as they were', () => {
+    const table = new PlaceholderTable()
+    const text = 'card 4111 1111 1111 1111, mail ops@example.com'
+    const result = maskText(text, { level: 'secretsContacts', mode: 'detect' }, table)
+    expect(result.text).toBe(text)
+    expect(result.found.map((value) => [value.type, value.value])).toEqual([
+      ['CARD', '4111 1111 1111 1111'],
+      ['EMAIL', 'ops@example.com'],
+    ])
+    expect(result.found.every((value) => value.placeholder === undefined)).toBe(true)
+    expect(maskText(text, { level: 'secretsContacts' }, table).text).toBe('card ‹CARD_1›, mail ‹EMAIL_1›')
+  })
+})
+
+describe('own words', () => {
+  it('masks a word of the list in any case, and no name outside the list', () => {
+    const text = 'Jane Doe from Northwind Traders asked about NORTHWIND TRADERS invoices; Mary Major agreed.'
+    expect(mask(text, { level: 'allPersonal' })).toBe(text)
+    expect(mask(text, { level: 'secrets', ownWords: ['Northwind Traders', ' '] })).toBe(
+      'Jane Doe from ‹WORD_1› asked about ‹WORD_1› invoices; Mary Major agreed.',
+    )
+  })
+
+  it('masks a word only as a whole word', () => {
+    expect(mask('acme, Acme-Corp and acmeville', { level: 'secrets', ownWords: ['acme'] })).toBe('‹WORD_1›, ‹WORD_1›-Corp and acmeville')
+  })
+
+  it('leaves the list alone when the category is off', () => {
+    expect(mask('Northwind', { level: 'secrets', ownWords: ['Northwind'], categories: { ownWords: false } })).toBe('Northwind')
+    expect(mask('Northwind', { level: 'off', ownWords: ['Northwind'] })).toBe('Northwind')
+  })
+})

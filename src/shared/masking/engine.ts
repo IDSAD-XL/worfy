@@ -1,0 +1,58 @@
+// The Masking engine (worfy-prompt-privacy): the confidential values of a text worfy gives an agent are
+// replaced with placeholders ‹TYPE_N›; the real values stay on this computer, in the Session's
+// PlaceholderTable. One module without DOM for the renderer (the message box) and main (Session.send).
+import { type CategoryOverrides, enabledCategories, type MaskingCategory, type MaskingLevel, type MaskingMode, VALUE_TYPES, type ValueType } from './categories'
+import { findValues } from './detectors'
+import type { PlaceholderTable } from './placeholders'
+
+export interface MaskingSettings {
+  level: MaskingLevel
+  /** Categories turned on or off over the level. */
+  categories?: CategoryOverrides
+  /** `mask` when absent. */
+  mode?: MaskingMode
+  /** The Project's own word list: names of clients, companies, projects. */
+  ownWords?: readonly string[]
+}
+
+/** A value the engine found; `start` and `end` are offsets in the text it was given. */
+export interface MaskedValue {
+  start: number
+  end: number
+  value: string
+  type: ValueType
+  category: MaskingCategory
+  /** The placeholder that replaced the value; absent in Detect only. */
+  placeholder?: string
+}
+
+export interface MaskingResult {
+  /** The text for the model: with placeholders in Mask, the text as it was in Detect only. */
+  text: string
+  found: MaskedValue[]
+}
+
+/**
+ * Masks `text` by the settings. Mask writes each new value into `table` and replaces it with its
+ * placeholder; Detect only returns what it found and changes neither the text nor the table.
+ */
+export function maskText(text: string, settings: MaskingSettings, table: PlaceholderTable): MaskingResult {
+  const categories = enabledCategories(settings.level, settings.categories)
+  const found: MaskedValue[] = findValues(text, categories, settings.ownWords ?? []).map(({ start, end, type }) => ({
+    start,
+    end,
+    value: text.slice(start, end),
+    type,
+    category: VALUE_TYPES[type],
+  }))
+  if (settings.mode === 'detect') return { text, found }
+
+  let masked = ''
+  let from = 0
+  for (const value of found) {
+    value.placeholder = table.placeholderFor(value.type, value.value)
+    masked += text.slice(from, value.start) + value.placeholder
+    from = value.end
+  }
+  return { text: masked + text.slice(from), found }
+}
