@@ -1,7 +1,7 @@
 # 01: ADR — Results, Library, времена результатов, Evidence из commit-а; термины глоссария
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T19:38Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решение», 1, 2, 4; «Решено советником» («Results», «Время результата»,
 «Откуда результат», «Открыть», «Library», «Linked machine»); «Решения по реализации» («Два ADR», «Глоссарий», «Где
