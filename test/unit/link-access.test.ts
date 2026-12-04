@@ -373,6 +373,11 @@ describe('the read-or-write mark of `project` channels', () => {
     'terminal.shells',
     'terminalAi.fix.state',
     'terminalAi.request.state',
+    // The path of a Ticket (worfy-ticket-path ticket 03): read-only gh and git, the marks file; watching a Project polls
+    // gh as checks.get does, and nothing is written.
+    'ticketPath.close',
+    'ticketPath.get',
+    'ticketPath.open',
     // The text of one Ticket file, for the focused Ticket (worfy-polish ticket 33), as docs.read.
     'tickets.read',
     'trash.list',

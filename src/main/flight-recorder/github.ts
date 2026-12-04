@@ -45,6 +45,12 @@ export interface GithubReaderOptions {
    * access row out of `ok`, the next read that answers takes it back. Nothing by default.
    */
   health?: GithubHealth
+  /**
+   * Whether the runs of each merged PR's merge commit are read (one gh call per merged PR); true by default. They are CI
+   * work of the timeline and change no Stage, so the path of a Ticket (ticket-path-reader.ts) reads without them: at most
+   * 2 calls a branch.
+   */
+  mergeRuns?: boolean
 }
 
 interface Entry {
@@ -120,7 +126,7 @@ export class GithubReader {
         const ciRuns = runsOf(await gh(['run', 'list', '--branch', branch, '--limit', String(RUNS_PER_BRANCH), '--json', RUN_FIELDS]))
         for (const pr of own) {
           const merge = pr.mergeCommit?.oid
-          const mergeRuns = typeof merge === 'string' && SHA.test(merge) ? runsOf(await gh(['run', 'list', '--commit', merge, '--limit', String(RUNS_PER_COMMIT), '--json', RUN_FIELDS])) : []
+          const mergeRuns = this.options.mergeRuns !== false && typeof merge === 'string' && SHA.test(merge) ? runsOf(await gh(['run', 'list', '--commit', merge, '--limit', String(RUNS_PER_COMMIT), '--json', RUN_FIELDS])) : []
           prs.push({ ...pr, ciRuns, mergeRuns })
         }
       }

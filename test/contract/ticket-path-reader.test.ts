@@ -1,24 +1,27 @@
 // The reader of a Ticket's life (src/main/flight-recorder/ticket-path-reader.ts; worfy-ticket-path ticket 03, Seam 2 of
-// the spec) on a gh stand-in and a git stand-in that count their calls: what one path costs (up to 3 gh and 2 `git log`),
-// the cache in memory, the poll of the Tickets in work every 5 minutes, the Tickets not in work read only when asked,
-// the state «reading» while a read goes on, and the budget of gh calls in an hour (owner 2026-12-04, question 1 of the
-// spec). The last test runs the real git on a repository in a temporary folder and checks that the reader writes
-// nothing: neither into the Project's repository, nor into the Harness home, nor into worfy's data folder (ADR-0005,
-// ADR-0092). Nothing here reaches GitHub.
+// the spec) on a gh stand-in and a git stand-in that count their calls: what one path costs (at most 2 gh — the runs of
+// a merge commit change no Stage and are not read — and 2 `git log`), the cache in memory, the poll of the Tickets in
+// work every 5 minutes, the Tickets not in work read only when asked, the state «reading» while a read goes on, and the
+// budget of gh calls, shared by every Project the reader polls (owner 2026-12-04, question 1 of the spec). The history of
+// the Status line is read where the Tickets live: in Silent mode the Workflow folder, outside the code repository; a
+// Tickets root that is no git repository gives the Status line of the workflow model and says so. The last tests run
+// the real git in a temporary folder and check that the reader writes nothing: neither into the Project's repository,
+// nor into the Workflow folder, the Harness home or worfy's data folder (ADR-0005, ADR-0092). Nothing here reaches GitHub.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunProfile } from '../../src/main/flight-recorder/service'
-import { GH_CALLS_PER_TICKET, POLL_GH_CALLS, POLL_INTERVAL_MS, TicketPathReader, type TicketPathReaderOptions, type TicketPathState } from '../../src/main/flight-recorder/ticket-path-reader'
+import { GH_CALLS_PER_TICKET, POLL_GH_CALLS, POLL_INTERVAL_MS, TicketPathReader, type TicketPathReaderOptions, type TicketPathState, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
 import type { GitRunner } from '../../src/main/workflow/stages'
-import type { Ticket, TicketState } from '../../src/shared/workflow/types'
+import type { TicketState } from '../../src/shared/workflow/types'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
 import { removeTestTree } from '../remove'
 
 const ROOT = '/projects/alpha'
 const PROJECT = 'alpha'
+const OTHER = 'beta'
 const EPIC = 'ep'
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -31,14 +34,14 @@ const branchOf = (num: number): string => `${EPIC}/${pad(num)}`
 
 const FULL: RunProfile = { name: 'alpha', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: 'owner', accountReason: null, crossMachineGate: null, reason: null }
 
-function ticket(num: number, state: TicketState): Ticket {
-  return { epic: EPIC, num, title: `Ticket ${num}`, state, blockedBy: [], branch: null, statusRaw: state } as unknown as Ticket
+function ticket(num: number, state: TicketState, statusAt: string | null = null): TicketRef {
+  return { epic: EPIC, num, state, branch: null, statusAt }
 }
 
-/** The PR of a Ticket: opened at +10 min, red on check/windows, a fix pushed, merged at +120 min when `merged`. */
-function prOf(num: number, merged: boolean): Record<string, unknown> {
+/** The PR of a Ticket: opened at +10 min, rejected by the Gate, a fix pushed, merged at +120 min when `merged`. */
+function prOf(num: number, merged: boolean, number = 100 + num): Record<string, unknown> {
   return {
-    number: 100 + num,
+    number,
     headRefName: branchOf(num),
     state: merged ? 'MERGED' : 'OPEN',
     createdAt: at(10),
@@ -52,7 +55,7 @@ function prOf(num: number, merged: boolean): Record<string, unknown> {
     statusCheckRollup: [{ __typename: 'StatusContext', context: 'review', state: 'SUCCESS', createdAt: at(90) }],
     // The Gate rejected the first head; the fix came as a new commit.
     comments: [{ author: { login: 'owner' }, body: 'REJECTED: the reader skips the reflog', createdAt: at(40) }],
-    mergeCommit: merged ? { oid: sha(num * 10 + 9) } : null,
+    mergeCommit: merged ? { oid: sha(number * 10 + 9) } : null,
   }
 }
 
@@ -62,9 +65,9 @@ const runsOf = (num: number): Record<string, unknown>[] => [
   { databaseId: num * 1000 + 1, attempt: 1, name: 'ci', event: 'pull_request', headSha: sha(num * 10 + 1), status: 'completed', conclusion: 'failure', createdAt: at(11), startedAt: at(11), updatedAt: at(30) },
 ]
 
-/** The diff `git log -p` prints for the claim and the done of a Ticket file, newest first. */
-function statusLog(num: number, done: boolean): string {
-  const file = `.scratch/${EPIC}/issues/${pad(num)}-a-ticket.md`
+/** The diff `git log -p` prints for the claim and the done of a Ticket file under `prefix`, newest first. */
+function statusLog(num: number, done: boolean, prefix = '.scratch/'): string {
+  const file = `${prefix}${EPIC}/issues/${pad(num)}-a-ticket.md`
   const change = (commit: string, minutes: number, from: string, to: string): string[] => [
     `\x1e${commit}\t${at(minutes)}\t${at(minutes)}\tTicket ${pad(num)}`,
     '',
@@ -81,72 +84,95 @@ function statusLog(num: number, done: boolean): string {
 interface World {
   reader: TicketPathReader
   gh: string[][]
-  git: string[][]
+  git: { cwd: string; args: string[] }[]
   /** The `git log` calls so far. */
   logs: () => number
   later: (ms: number) => void
   /** The poll's step and its interval, while a Project is watched. */
-  timer: { tick: (() => Promise<void>) | null; ms: number | null }
-  tickets: Ticket[]
+  timer: { tick: (() => Promise<void>) | null; ms: number | null; started: number }
+  tickets: TicketRef[]
+}
+
+interface WorldOptions {
+  /** Tickets in work whose PR is merged, waiting for Done. */
+  merged?: readonly number[]
+  /** Tickets whose branch has two merged PRs: opened again after Done. */
+  twice?: readonly number[]
+  /** What gh waits for before it answers, asked at each call. */
+  hold?: () => Promise<void> | undefined
+  profile?: RunProfile
+  /** The Profile cannot be read the first time it is asked. */
+  profileFailsOnce?: boolean
+  /** The Tickets of a second Project, polled by the same reader. */
+  other?: TicketRef[]
 }
 
 /**
  * A reader over stand-ins: gh answers each Ticket branch with its PR (merged for a Ticket in Done and for those in
- * `merged`), git answers the history of each Ticket file. `hold` makes gh wait until it is let go.
+ * `merged`), git answers the history of each Ticket file in the repository the Tickets root is in. `hold` makes gh wait
+ * until it is let go.
  */
-function world(tickets: Ticket[], options: { merged?: readonly number[]; hold?: Promise<void>; profile?: RunProfile } = {}): World {
+function world(tickets: TicketRef[], options: WorldOptions = {}): World {
   let now = START + 3 * HOUR
   const gh: string[][] = []
-  const git: string[][] = []
-  const timer: World['timer'] = { tick: null, ms: null }
+  const git: World['git'] = []
+  const timer: World['timer'] = { tick: null, ms: null, started: 0 }
+  let failProfile = options.profileFailsOnce === true
   const merged = new Set(options.merged ?? [])
+  const twice = new Set(options.twice ?? [])
   const numOfBranch = (branch: string): number => Number(branch.split('/')[1])
-  const ghStandIn: TicketPathReaderOptions['gh'] = async (root, args) => {
-    expect(root).toBe(ROOT)
+  const all = (): TicketRef[] => [...tickets, ...(options.other ?? [])]
+  const ghStandIn: TicketPathReaderOptions['gh'] = async (_root, args) => {
     gh.push([...args])
-    await options.hold
+    await options.hold?.()
     if (args[0] === 'pr') {
       const num = numOfBranch(args[args.indexOf('--head') + 1] ?? '')
-      const state = tickets.find((item) => item.num === num)?.state
-      return JSON.stringify(state === 'open' ? [] : [prOf(num, state === 'done' || merged.has(num))])
+      const state = all().find((item) => item.num === num)?.state
+      if (state === 'open') return '[]'
+      if (twice.has(num)) return JSON.stringify([prOf(num, true, 300 + num), prOf(num, true)])
+      return JSON.stringify([prOf(num, state === 'done' || merged.has(num))])
     }
     if (args.includes('--branch')) return JSON.stringify(runsOf(numOfBranch(args[args.indexOf('--branch') + 1] ?? '')))
     return '[]'
   }
-  const gitStandIn: GitRunner = async (_cwd, args) => {
-    git.push([...args])
+  const gitStandIn: GitRunner = async (cwd, args) => {
+    git.push({ cwd, args: [...args] })
+    if (args.includes('--show-toplevel')) return { code: 0, stdout: `${dirname(cwd)}\n.scratch/\n` }
     if (args.includes('rev-parse')) return { code: 0, stdout: `${sha(1)}\n` }
     if (args.includes('log')) {
       // The history of main names the Ticket file it is asked for; the branches not in main have nothing more.
       if (args.includes('--remotes')) return { code: 0, stdout: '' }
-      const spec = args.at(-1) ?? ''
-      const num = Number(/issues\/(\d+)/u.exec(spec)?.[1])
-      const state = tickets.find((item) => item.num === num)?.state
+      const num = Number(/issues\/(\d+)/u.exec(args.at(-1) ?? '')?.[1])
+      const state = all().find((item) => item.num === num)?.state
       return { code: 0, stdout: state === undefined || state === 'open' ? '' : statusLog(num, state === 'done') }
     }
     return { code: 1, stdout: '' }
   }
   const reader = new TicketPathReader({
-    projectRoot: (id) => {
-      expect(id).toBe(PROJECT)
-      return ROOT
+    projectRoot: (id) => (id === PROJECT ? ROOT : `/projects/${id}`),
+    profile: async () => {
+      if (failProfile) {
+        failProfile = false
+        throw new Error('bin/profile exited with 1')
+      }
+      return options.profile ?? FULL
     },
-    profile: async () => options.profile ?? FULL,
     gh: ghStandIn,
     git: gitStandIn,
-    tickets: async () => tickets,
+    tickets: async (root) => (root === ROOT ? tickets : (options.other ?? [])),
     harnessHome: '/harness',
     now: () => now,
     schedule: (tick, ms) => {
       timer.tick = tick
       timer.ms = ms
+      timer.started += 1
       return () => {
         timer.tick = null
         timer.ms = null
       }
     },
   })
-  return { reader, gh, git, logs: () => git.filter((args) => args.includes('log')).length, later: (ms) => void (now += ms), timer, tickets }
+  return { reader, gh, git, logs: () => git.filter((call) => call.args.includes('log')).length, later: (ms) => void (now += ms), timer, tickets }
 }
 
 const readPath = (state: TicketPathState) => {
@@ -155,17 +181,22 @@ const readPath = (state: TicketPathState) => {
 }
 
 describe('the path of one Ticket', () => {
-  it('costs at most 3 gh calls and 2 `git log`, and gives the path of the Ticket model 01 builds from them', async () => {
+  it('costs at most 2 gh calls and 2 `git log`, and gives the path of the Ticket model 01 builds from them', async () => {
     const w = world([ticket(3, 'done')])
     const path = readPath(await w.reader.read(PROJECT, ticket(3, 'done')))
 
-    // The PR of its branch, the runs of the branch, the runs of the merge commit.
-    expect(w.gh.map((args) => args.slice(0, 2).join(' '))).toEqual(['pr list', 'run list', 'run list'])
-    expect(w.gh.length).toBeLessThanOrEqual(GH_CALLS_PER_TICKET)
+    // The PRs of its branch and the runs of the branch; the runs of the merge commit change no Stage and are not read.
+    expect(w.gh.map((args) => args.slice(0, 2).join(' '))).toEqual(['pr list', 'run list'])
+    expect(w.gh.some((args) => args.includes('--commit'))).toBe(false)
+    expect(GH_CALLS_PER_TICKET).toBe(2)
     expect(w.gh[0]).toEqual(expect.arrayContaining(['--head', 'ep/03']))
     expect(w.logs()).toBe(2)
-    // The history of the Ticket's own file only, not of every Ticket of the Project.
-    for (const args of w.git.filter((item) => item.includes('log'))) expect(args.at(-1)).toMatch(/^\.scratch\/ep\/issues\/03/u)
+    // The history of the Ticket's own file only, in the repository the Tickets root is in.
+    for (const call of w.git.filter((item) => item.args.includes('log'))) {
+      expect(call.cwd).toBe(ROOT)
+      expect(call.args.at(-1)).toMatch(/^\.scratch\/ep\/issues\/03/u)
+    }
+    expect(w.git[0]).toEqual({ cwd: join(ROOT, '.scratch'), args: ['rev-parse', '--show-toplevel', '--show-prefix'] })
 
     expect(path.ticket).toBe('ep/03')
     expect(path.done).toBe(true)
@@ -174,6 +205,12 @@ describe('the path of one Ticket', () => {
     expect(path.stages.find((stage) => stage.id === 'ci')?.ci).toEqual({ runs: 2, red: 1 })
     // The Gate's REJECTED sent it back to Implementing, with its reason.
     expect(path.returns.map((item) => item.label)).toContain('Gate REJECTED')
+  })
+
+  it('a branch with two merged PRs (a Ticket opened again after Done) still costs 2 gh calls', async () => {
+    const w = world([ticket(7, 'work')], { twice: [7] })
+    readPath(await w.reader.read(PROJECT, ticket(7, 'work')))
+    expect(w.gh.map((args) => args.slice(0, 2).join(' '))).toEqual(['pr list', 'run list'])
   })
 
   it('is kept in memory: the second request of the same Ticket runs neither gh nor git', async () => {
@@ -189,7 +226,7 @@ describe('the path of one Ticket', () => {
   it('is «reading» while it is read, not an empty path; then the subscribers get the path', async () => {
     let release = (): void => undefined
     const hold = new Promise<void>((resolve) => (release = resolve))
-    const w = world([ticket(3, 'done')], { hold })
+    const w = world([ticket(3, 'done')], { hold: () => hold })
     const told: { ticket: string; state: TicketPathState['state'] }[] = []
     w.reader.subscribe((projectId, name, state) => {
       expect(projectId).toBe(PROJECT)
@@ -217,7 +254,8 @@ describe('the path of one Ticket', () => {
       gh: async () => {
         throw new Error('gh: could not resolve host')
       },
-      git: async (_cwd, args) => {
+      git: async (cwd, args) => {
+        if (args.includes('--show-toplevel')) return { code: 0, stdout: `${ROOT}\n.scratch/\n` }
         if (args.includes('log')) return { code: 0, stdout: args.includes('--remotes') ? '' : statusLog(4, false) }
         return { code: args.includes('rev-parse') ? 0 : 1, stdout: '' }
       },
@@ -231,6 +269,12 @@ describe('the path of one Ticket', () => {
     expect(state.problems).toEqual(['GitHub did not answer: gh: could not resolve host'])
     expect(state.path.stages.map((stage) => stage.id)).toContain('implementing')
   })
+
+  it('finds a Ticket of the workflow model by its Epic and number', async () => {
+    const w = world([ticket(2, 'work'), ticket(3, 'done')])
+    expect(await w.reader.lookup(PROJECT, EPIC, 3)).toEqual(ticket(3, 'done'))
+    expect(await w.reader.lookup(PROJECT, EPIC, 9)).toBeNull()
+  })
 })
 
 describe('the history of the Status line', () => {
@@ -241,7 +285,33 @@ describe('the history of the Status line', () => {
       profile: async () => ({ ...FULL, mode: 'silent' }),
       gh: async () => '[]',
       git: async (_cwd, args) => {
+        if (args.includes('--show-toplevel')) return { code: 0, stdout: `${ROOT}\r\n.scratch/\r\n` }
         if (args.includes('log') && !args.includes('-g')) return { code: 0, stdout: args.includes('--remotes') ? '' : `${statusLog(6, true).replaceAll('\n', '\r\n')}\r\n` }
+        return { code: args.includes('rev-parse') && args.includes('--quiet') ? 0 : 1, stdout: '' }
+      },
+      tickets: async () => tickets,
+      harnessHome: '/harness',
+      now: () => START + 3 * HOUR,
+    })
+    const state = await reader.read(PROJECT, ticket(6, 'done'))
+    const path = readPath(state)
+    expect(path.done).toBe(true)
+    expect(path.attempts[0]?.start).toBe(START)
+    expect(state.state === 'read' && state.problems).toEqual([])
+  })
+
+  it('is read under a Tickets root elsewhere in its repository (`tickets.root` of the Profile)', async () => {
+    const tickets = [ticket(6, 'done')]
+    const git: { cwd: string; args: readonly string[] }[] = []
+    const reader = new TicketPathReader({
+      projectRoot: () => ROOT,
+      ticketsRoot: async () => `${ROOT}/docs/tickets`,
+      profile: async () => ({ ...FULL, mode: 'silent' }),
+      gh: async () => '[]',
+      git: async (cwd, args) => {
+        git.push({ cwd, args })
+        if (args.includes('--show-toplevel')) return { code: 0, stdout: `${ROOT}\ndocs/tickets/\n` }
+        if (args.includes('log') && !args.includes('-g')) return { code: 0, stdout: args.includes('--remotes') ? '' : statusLog(6, true, 'docs/tickets/') }
         return { code: args.includes('rev-parse') && args.includes('--quiet') ? 0 : 1, stdout: '' }
       },
       tickets: async () => tickets,
@@ -251,6 +321,37 @@ describe('the history of the Status line', () => {
     const path = readPath(await reader.read(PROJECT, ticket(6, 'done')))
     expect(path.done).toBe(true)
     expect(path.attempts[0]?.start).toBe(START)
+    expect(git.find((call) => call.args.includes('log'))?.args.at(-1)).toBe('docs/tickets/ep/issues/06.md')
+  })
+
+  it('takes the Status line of the workflow model when the Tickets root is no git repository, and says so', async () => {
+    const tickets = [ticket(8, 'done', '2026-12-01T11:30Z')]
+    const reader = new TicketPathReader({
+      projectRoot: () => ROOT,
+      ticketsRoot: async () => '/workflow/.scratch',
+      profile: async () => ({ ...FULL, mode: 'silent' }),
+      gh: async () => '[]',
+      git: async () => ({ code: 128, stdout: '' }),
+      tickets: async () => tickets,
+      harnessHome: '/harness',
+      now: () => START + 3 * HOUR,
+    })
+    const state = await reader.read(PROJECT, tickets[0] as TicketRef)
+    const path = readPath(state)
+    // Done at the time of its Status line, not open until now.
+    expect(path.done).toBe(true)
+    expect(state.state === 'read' && state.problems).toEqual(['the Tickets root is not in a git repository: only the current Status line is known'])
+  })
+
+  it('adds the Status line of the workflow model that git does not hold yet: a claim not committed', async () => {
+    // git holds only the claim of 09 (the stand-in answers by the state of the Ticket in its list: in work).
+    const w = world([ticket(9, 'work')])
+    const same = readPath(await w.reader.read(PROJECT, ticket(9, 'work', '2026-12-01T09:00Z')))
+    expect(same.done).toBe(false)
+    expect(same.attempts[0]?.start).toBe(START)
+    const other = world([ticket(9, 'work')])
+    const path = readPath(await other.reader.read(PROJECT, ticket(9, 'done', '2026-12-01T12:00Z')))
+    expect(path.done).toBe(true)
   })
 })
 
@@ -303,6 +404,31 @@ describe('the poll', () => {
     expect(readPath(w.reader.get(PROJECT, ticket(2, 'done'))).done).toBe(true)
   })
 
+  it('forgets a Ticket that left work while it was read, once that read ends', async () => {
+    let hold: Promise<void> | undefined
+    let release = (): void => undefined
+    const tickets = [ticket(2, 'work')]
+    // The first read fails (the Profile was not read): the Ticket is asked again by a window once the interval passed.
+    const w = world(tickets, { hold: () => hold, profileFailsOnce: true })
+    w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    expect(w.reader.get(PROJECT, ticket(2, 'work')).state).toBe('failed')
+    w.later(POLL_INTERVAL_MS)
+    hold = new Promise<void>((resolve) => (release = resolve))
+    // The window's request starts a read that waits for gh; meanwhile the Ticket leaves work and the poll comes.
+    expect(w.reader.get(PROJECT, ticket(2, 'work'))).toEqual({ state: 'reading' })
+    tickets[0] = ticket(2, 'done')
+    await w.timer.tick?.()
+    release()
+    await w.reader.read(PROJECT, ticket(2, 'work'))
+    await new Promise((resolve) => setImmediate(resolve))
+    // Its read ended with the Ticket in work: that path is forgotten, and the next request reads the end.
+    hold = undefined
+    expect(w.reader.get(PROJECT, ticket(2, 'done'))).toEqual({ state: 'reading' })
+    await vi.waitFor(() => expect(w.reader.get(PROJECT, ticket(2, 'done')).state).toBe('read'))
+    expect(readPath(w.reader.get(PROJECT, ticket(2, 'done'))).done).toBe(true)
+  })
+
   it('a watch within the interval of the last poll does not poll again at once', async () => {
     const w = world([ticket(2, 'work')])
     const stop = w.reader.watch(PROJECT)
@@ -311,21 +437,38 @@ describe('the poll', () => {
     w.gh.length = 0
     w.later(MINUTE)
     w.reader.watch(PROJECT)
-    expect(w.reader.polling(PROJECT)).toBe(false)
+    expect(w.reader.polling()).toBe(false)
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(w.gh).toEqual([])
     // The timer goes on: its next step, five minutes on, polls.
     expect(w.timer.ms).toBe(POLL_INTERVAL_MS)
   })
+
+  it('two watches of one Project share one timer; the Project is polled until the last of them stops', async () => {
+    const w = world([ticket(2, 'work')])
+    const first = w.reader.watch(PROJECT)
+    const second = w.reader.watch(PROJECT)
+    expect(w.timer.started).toBe(1)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    first()
+    first()
+    expect(w.timer.tick).not.toBeNull()
+    w.gh.length = 0
+    w.later(POLL_INTERVAL_MS)
+    await w.timer.tick?.()
+    expect(w.gh.length).toBe(2)
+    second()
+    expect(w.timer.tick).toBeNull()
+  })
 })
 
 describe('the budget of gh calls', () => {
-  /** Watches the Project for an hour: the poll at the watch, then one each 5 minutes, 12 in all. */
-  async function anHour(w: World): Promise<number[]> {
+  /** Watches the Projects for an hour: the poll at the watch, then one each 5 minutes, 12 in all. */
+  async function anHour(w: World, projects: readonly string[] = [PROJECT]): Promise<number[]> {
     const perPoll: number[] = []
     let before = 0
-    w.reader.watch(PROJECT)
-    await vi.waitFor(() => expect(w.reader.polling(PROJECT)).toBe(false))
+    for (const project of projects) w.reader.watch(project)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
     perPoll.push(w.gh.length - before)
     for (let n = 1; n < HOUR / POLL_INTERVAL_MS; n++) {
       before = w.gh.length
@@ -336,27 +479,38 @@ describe('the budget of gh calls', () => {
     return perPoll
   }
 
-  it('an Epic with 10 Tickets in work spends at most 360 gh calls an hour, 30 a poll', async () => {
+  it('an Epic with 10 Tickets in work spends at most 360 gh calls an hour, at most 30 a poll', async () => {
     const tickets = Array.from({ length: 10 }, (_, n) => ticket(n + 1, 'work'))
-    // Their PRs are merged and wait for Done: each costs all 3 calls.
-    const w = world(tickets, { merged: tickets.map((item) => item.num) })
+    // Their PRs are merged and wait for Done; two of them were opened again and have two merged PRs.
+    const w = world(tickets, { merged: tickets.map((item) => item.num), twice: [1, 2] })
     const perPoll = await anHour(w)
     expect(perPoll).toHaveLength(12)
-    expect(Math.max(...perPoll)).toBeLessThanOrEqual(POLL_GH_CALLS)
     expect(POLL_GH_CALLS).toBe(30)
+    expect(Math.max(...perPoll)).toBeLessThanOrEqual(POLL_GH_CALLS)
     expect(w.gh.length).toBeLessThanOrEqual(360)
     // Each Ticket in work was read in each poll.
-    expect(perPoll.every((count) => count === 30)).toBe(true)
+    expect(perPoll.every((count) => count === 20)).toBe(true)
   })
 
   it('more Tickets in work than one poll pays for: each poll stays at 30, and the ones left over go first next time', async () => {
-    const tickets = Array.from({ length: 15 }, (_, n) => ticket(n + 1, 'work'))
-    const w = world(tickets, { merged: tickets.map((item) => item.num) })
+    const tickets = Array.from({ length: 20 }, (_, n) => ticket(n + 1, 'work'))
+    const w = world(tickets, { merged: tickets.map((item) => item.num), twice: tickets.map((item) => item.num) })
     const perPoll = await anHour(w)
     expect(Math.max(...perPoll)).toBeLessThanOrEqual(POLL_GH_CALLS)
     expect(w.gh.length).toBeLessThanOrEqual(360)
     // Every Ticket in work got its path within two polls.
     for (const item of tickets) expect(w.reader.get(PROJECT, item).state).toBe('read')
+  })
+
+  it('is one for every Project the reader polls: two Projects with 12 Tickets in work each spend at most 30 a poll together', async () => {
+    const tickets = Array.from({ length: 12 }, (_, n) => ticket(n + 1, 'work'))
+    const other = Array.from({ length: 12 }, (_, n) => ticket(n + 41, 'work'))
+    const w = world(tickets, { other })
+    const perPoll = await anHour(w, [PROJECT, OTHER])
+    expect(Math.max(...perPoll)).toBeLessThanOrEqual(POLL_GH_CALLS)
+    expect(w.gh.length).toBeLessThanOrEqual(360)
+    for (const item of tickets) expect(w.reader.get(PROJECT, item).state).toBe('read')
+    for (const item of other) expect(w.reader.get(OTHER, item).state).toBe('read')
   })
 })
 
@@ -385,61 +539,87 @@ describe('writes nothing', () => {
     return out.sort()
   }
 
-  it('into the Project’s repository, the Harness home or worfy’s data folder: real git, a marks file, a branch without a PR', async () => {
+  /** The folders of a Silent mode Project: the code repository, the Workflow folder beside it, the Harness home and the data folder. */
+  function folders() {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-ticket-path-')))
-    const repo = join(root, 'project')
-    const harnessHome = join(root, 'harness')
-    const dataDir = join(root, 'data')
-    for (const dir of [repo, harnessHome, dataDir]) mkdirSync(dir)
-    vi.stubEnv('HOME', root)
-    vi.stubEnv('USERPROFILE', root)
-    vi.stubEnv('XDG_CONFIG_HOME', root)
+    const top = root
+    const dirs = { repo: join(top, 'project'), workflow: join(top, 'workflow'), harnessHome: join(top, 'harness'), dataDir: join(top, 'data') }
+    for (const dir of Object.values(dirs)) mkdirSync(dir)
+    vi.stubEnv('HOME', top)
+    vi.stubEnv('USERPROFILE', top)
+    vi.stubEnv('XDG_CONFIG_HOME', top)
     vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
-    vi.stubEnv('WORFY_DATA_DIR', dataDir)
-    const git = (...args: string[]): string =>
+    vi.stubEnv('WORFY_DATA_DIR', dirs.dataDir)
+    const git = (cwd: string, ...args: string[]): string =>
       execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...args], {
-        cwd: repo,
-        env: { ...process.env, HOME: root ?? '', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_DATE: at(0), GIT_COMMITTER_DATE: at(0) },
+        cwd,
+        env: { ...process.env, HOME: top, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_DATE: at(0), GIT_COMMITTER_DATE: at(0) },
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
       }).trim()
-    const file = join(repo, '.scratch', EPIC, 'issues', '05-local.md')
-    const write = (status: string): void => {
+    // The code repository: the Ticket's branch, made from main, with no commit of its own.
+    writeFileSync(join(dirs.repo, 'README.md'), 'code\n')
+    git(dirs.repo, 'init', '-q')
+    git(dirs.repo, 'add', '-A')
+    git(dirs.repo, 'commit', '-q', '-m', 'Code')
+    git(dirs.repo, 'branch', 'ep/05')
+    // The marks file of Silent mode, which `bin/ticket mark` writes.
+    const marks = join(dirs.harnessHome, 'runs', 'alpha', 'marks')
+    mkdirSync(marks, { recursive: true })
+    writeFileSync(join(marks, 'ep-05.json'), JSON.stringify({ epic: EPIC, num: 5, marks: [{ kind: 'review', verdict: 'failure', sha: sha(5), at: at(30) }] }))
+    const ticketFile = (status: string): void => {
+      const file = join(dirs.workflow, '.scratch', EPIC, 'issues', '05-local.md')
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(file, `# 05 — Local\n\nType: task\nStatus: ${status}\n`)
     }
-    git('init', '-q')
-    write('open')
-    git('add', '-A')
-    git('commit', '-q', '-m', 'Tickets')
-    write('claimed 2026-12-01T09:05Z')
-    git('commit', '-q', '-am', 'Claim 05')
-    git('branch', 'ep/05')
-    // The marks file of Silent mode, which `bin/ticket mark` writes.
-    const marks = join(harnessHome, 'runs', 'alpha', 'marks')
-    mkdirSync(marks, { recursive: true })
-    writeFileSync(join(marks, 'ep-05.json'), JSON.stringify({ epic: EPIC, num: 5, marks: [{ kind: 'review', verdict: 'failure', sha: sha(5), at: at(30) }] }))
-    const before = [snapshot(repo), snapshot(harnessHome), snapshot(dataDir)]
+    return { ...dirs, git, ticketFile, snapshots: () => [snapshot(dirs.repo), snapshot(dirs.workflow), snapshot(dirs.harnessHome), snapshot(dirs.dataDir)] }
+  }
 
-    const gh: string[][] = []
-    const reader = new TicketPathReader({
-      projectRoot: () => repo,
+  const silentReader = (dirs: ReturnType<typeof folders>, tickets: TicketRef[], gh: string[][]) =>
+    new TicketPathReader({
+      projectRoot: () => dirs.repo,
+      ticketsRoot: async () => join(dirs.workflow, '.scratch'),
       profile: async () => ({ ...FULL, mode: 'silent' }),
       gh: async (_root, args) => {
         gh.push([...args])
         return '[]'
       },
-      tickets: async () => [ticket(5, 'work')],
-      harnessHome,
+      tickets: async () => tickets,
+      harnessHome: dirs.harnessHome,
       now: () => START + 3 * HOUR,
     })
-    const state = await reader.read(PROJECT, ticket(5, 'work'))
+
+  it('Silent mode with the Workflow folder a git repository of its own: the history of the Ticket file from there', async () => {
+    const dirs = folders()
+    dirs.ticketFile('open')
+    dirs.git(dirs.workflow, 'init', '-q')
+    dirs.git(dirs.workflow, 'add', '-A')
+    dirs.git(dirs.workflow, 'commit', '-q', '-m', 'Tickets')
+    dirs.ticketFile('claimed 2026-12-01T09:05Z')
+    dirs.git(dirs.workflow, 'commit', '-q', '-am', 'Claim 05')
+    const before = dirs.snapshots()
+
+    const gh: string[][] = []
+    const state = await silentReader(dirs, [ticket(5, 'work')], gh).read(PROJECT, ticket(5, 'work'))
     const path = readPath(state)
-    // Silent mode: no GitHub; the claim from git, the review failure from the marks file.
+    // Silent mode: no GitHub; the claim from the Workflow folder's git, the review failure from the marks file.
     expect(gh).toEqual([])
-    expect(path.stages.map((stage) => stage.id)).toContain('implementing')
-    // The path starts at the claim the history of the Ticket file holds.
+    expect(state.state === 'read' && state.problems).toEqual([])
     expect(path.attempts[0]?.start).toBe(Date.parse('2026-12-01T09:05:00Z'))
-    expect([snapshot(repo), snapshot(harnessHome), snapshot(dataDir)]).toEqual(before)
+    expect(path.stages.map((stage) => stage.id)).toContain('implementing')
+    expect(dirs.snapshots()).toEqual(before)
+  })
+
+  it('Silent mode with the Ticket file outside every repository: the Status line of the workflow model, and the reason', async () => {
+    const dirs = folders()
+    dirs.ticketFile('done 2026-12-01T11:00Z')
+    const before = dirs.snapshots()
+
+    const done = ticket(5, 'done', '2026-12-01T11:00Z')
+    const state = await silentReader(dirs, [done], []).read(PROJECT, done)
+    const path = readPath(state)
+    expect(path.done).toBe(true)
+    expect(state.state === 'read' && state.problems).toEqual(['the Tickets root is not in a git repository: only the current Status line is known'])
+    expect(dirs.snapshots()).toEqual(before)
   })
 })

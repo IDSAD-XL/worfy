@@ -523,6 +523,7 @@ async function ticketPaths(): Promise<void> {
       .flatMap((k) => [`\x1e${k.toString(16).padStart(40, '0')}\t2026-11-0${k}T10:00:00Z\t2026-11-0${k}T10:00:00Z\tTicket`, `diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, '@@ -4 +4 @@', `-Status: ${k === 1 ? 'open' : 'claimed'}`, `+Status: ${k === 1 ? 'claimed' : k === 2 ? 'blocked' : 'claimed'} 2026-11-0${k}T10:00Z`])
       .join('\n')
   }
+  let tick: (() => Promise<void>) | null = null
   const reader = new TicketPathReader({
     projectRoot: () => root,
     profile: async () => ({ name: 'heavy', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: 'owner', accountReason: null, crossMachineGate: null, reason: null }),
@@ -537,11 +538,15 @@ async function ticketPaths(): Promise<void> {
     },
     git: async (_cwd, args) => {
       await turn()
+      if (args.includes('--show-toplevel')) return { code: 0, stdout: `${root}\n.scratch/\n` }
       return args.includes('log') ? { code: 0, stdout: args.includes('--remotes') ? '' : history(String(args.at(-2))) } : { code: 0, stdout: '' }
     },
     tickets: async () => model.tickets,
     harnessHome: join(user.home, 'harness'),
-    schedule: () => () => undefined,
+    schedule: (step) => {
+      tick = step
+      return () => (tick = null)
+    },
   })
   const done = model.tickets.filter((ticket) => ticket.state === 'done')
   let asked = 0
@@ -550,7 +555,7 @@ async function ticketPaths(): Promise<void> {
   const stop = reader.watch(projectId(0))
   try {
     await poll(100, POLL_FOR_MS, async () => {
-      await reader.poll(projectId(0))
+      await tick?.()
       const ticket = done[asked++ % Math.max(done.length, 1)]
       if (ticket !== undefined) await reader.read(projectId(0), ticket)
     })
