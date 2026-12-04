@@ -1,7 +1,8 @@
 # 04: Hub просьб в main — канал, Linked machine, сценарий бюджета main-потока
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T19:21Z
+Branch: worfy-project-panel/04
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решение», 4; «Решения по реализации» («Модули» → hub просьб,
 «Контракт просьбы», «Права», «Скорость»); «Решения по test-ам», Seam 2; решения владельца Q41, Q42; «Решено

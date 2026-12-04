@@ -1,7 +1,8 @@
 // The main-thread budget test of worfy-perf (ticket 01; spec, Seam 1): main's services run on the
 // heavy-user fixture (test/contract/perf/heavy-user.ts) as the app drives them — their polls, compressed —
 // while a writer streams records into the heavy Session, and the meter (test/contract/perf/budget.ts) takes
-// the main-thread blocks. One scenario per source of load the spec names, plus all of them at once.
+// the main-thread blocks. One scenario per source of load the spec names, plus all of them at once, and one of the
+// hub of Asks (worfy-project-panel ticket 04), which keeps the budget too.
 // Each prints its p99 and longest block. The file is the vitest project `budget`, which runs after
 // every other project of a run (vitest.config.ts); its scenarios run on Linux in CI and under
 // `pnpm test:perf` (RUNS_SCENARIOS below).
@@ -24,6 +25,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { AsksHub } from '../../src/main/asks/hub'
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
@@ -39,9 +41,11 @@ import type { IndexStart } from '../../src/main/usage/transcript-index/start'
 import { fullLayout } from '../../src/main/workflow/folder'
 import { readWorkflow } from '../../src/main/workflow/reader'
 import { StageReader, type StageSources } from '../../src/main/workflow/stages'
+import type { AskSourceSession } from '../../src/shared/asks/asks'
 import { formatJournalLine, makeRunId, type JournalEvent } from '../../src/shared/autopilot/journal'
 import { bindingWorkflowOf } from '../../src/shared/binding/resolve'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
+import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { bundleForkWorker } from './fork-worker-bundle'
 import { bundleIndexWorker } from './index-worker-bundle'
 import { allowance, bestOf, block, BUDGET, budgetMode, budgetScale, checksP99, judge, machineSpeedMs, measureBlocks, medianOf, NOISE_MARGIN, noiseDecision, NOISE_RUNS, readKnown, RECORDED_NOISE, REFERENCE, reportLine, SCENARIO_RUNS, SPEED_SCALE, speedScale, type Blocks, type KnownViolation, type NoiseDecision, type Verdict } from './perf/budget'
@@ -385,6 +389,63 @@ async function sessionFork(): Promise<void> {
   await forkTranscript(forkSource(), FORK_SOURCE, forkUuid(FORK_RECORDS))
 }
 
+/** The workflow model of the heavy Workflow folder, read once for the hub of Asks: the app's workflow hub keeps it in memory. */
+let asksModel: WorkflowModel | undefined
+
+/**
+ * The hub of Asks (worfy-project-panel ticket 04): the list of every Project built from the heavy model's Tickets and
+ * four Sessions with an open question each, with a subscriber, while its sources tell of a change of one Project every
+ * 10 ms and of every Project every 300 ms, and the owner dismisses a Run now and then. The app's second between two
+ * builds of a Project is ten times shorter here, as the polls of the other scenarios are.
+ */
+async function asksHub(): Promise<void> {
+  const root = user.workflow.root
+  const git = async (_cwd: string, args: readonly string[]) => (args[0] === 'worktree' ? worktreeList() : '')
+  asksModel ??= (await readWorkflow({ root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(root), git }, async (_cwd, ref) => JSON.stringify({ ...user.workflow.epicStatus, ref: ref ?? 'main' }))).model
+  const tickets = asksModel.tickets
+  const projects = user.projects.map((project, n) => ({ id: projectId(n), path: project.root }))
+  let tick = 0
+  let changed: ((projectId: string | null) => void) | null = null
+  const sessions = (project: string): AskSourceSession[] =>
+    Array.from({ length: 4 }, (_, n) => ({
+      id: `${project}-s${n}`,
+      title: `Session ${n}`,
+      requests: [{ requestId: `q${n}`, type: 'question' as const, at: HEAVY_NOW - n * 60_000, text: `Change ${tick}: which of the three plans should the Wave take? `.repeat(8) }],
+      error: null,
+      restart: null,
+      product: null,
+    }))
+  const hub = new AsksHub(
+    {
+      projects: () => projects,
+      read: async (project) => ({ sessions: sessions(project.id), autopilot: null, tickets, pullRequests: null, readyToCheck: [], schedules: [] }),
+      listen: (listener) => {
+        changed = listener
+        return () => {
+          changed = null
+        }
+      },
+      dataDir: (id) => join(user.dataDir, 'asks-budget', id),
+    },
+    { gapMs: 100, now: () => Date.now() },
+  )
+  let sent = 0
+  hub.subscribe('budget', () => (sent += 1))
+  try {
+    await Promise.all(projects.map((project) => hub.list(project.id)))
+    await poll(10, POLL_FOR_MS, async () => {
+      tick += 1
+      changed?.(projects[tick % projects.length]!.id)
+      if (tick % 30 === 0) changed?.(null)
+      if (tick % 50 === 0) hub.dismissRun(projects[0]!.id, `run-${tick}`)
+    })
+  } finally {
+    hub.close()
+  }
+  // The scenario measures lists that were built and sent, not a hub that told nobody.
+  expect(sent).toBeGreaterThan(0)
+}
+
 /** Every source at once, on live streaming. */
 async function allAtOnce(): Promise<void> {
   // Settled, not raced: a source that fails leaves none of the others running into the next test.
@@ -402,6 +463,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['limits', () => limits()],
   ['docs-watch', docsWatch],
   ['session-fork', sessionFork],
+  ['asks-hub', asksHub],
   ['all-at-once', allAtOnce],
 ]
 
