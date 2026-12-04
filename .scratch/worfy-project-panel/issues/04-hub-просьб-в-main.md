@@ -46,6 +46,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решение», 4; «Ре�
       чаще раза в секунду на Project.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 · mac - · 1f7920182530bc83ba608cb899435d744322dcad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 (18 tests) · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/contract/autopilot-wiring.test.ts test/contract/autopilot-faults-restart.test.ts test/unit/autopilot-restart.test.ts` exit 0 (asks-hub 19 tests) · mac - · 729d218c863c91dca6b81e128a27d175fd9ef19f
 - [ ] Contract test: окно Linked machine видит просьбы только Project-ов с доступом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/unit/link-access.test.ts` exit 0 · mac - · 1f7920182530bc83ba608cb899435d744322dcad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/unit/link-access.test.ts` exit 0 · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
@@ -56,6 +57,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решение», 4; «Ре�
 - [ ] Сценарий бюджета ADR-0116 для hub-а: p99 не больше 50 мс, ни одной остановки дольше 200 мс.
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t asks-hub` exit 0 (p99 1.5 ms, max 30.5 ms) · mac - · 1f7920182530bc83ba608cb899435d744322dcad
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t asks-hub` exit 0 (real askSources over a real ScheduleStore; p99 2.5 ms, max 57.8 ms) · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t asks-hub` exit 0 (p99 3.6 ms, max 30.8 ms) · mac - · 729d218c863c91dca6b81e128a27d175fd9ef19f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -78,16 +80,20 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решение», 4; «Ре�
   `state`), workflow model каждого Project-а через `followWorkflows`, группа Ready to check сервиса Acceptance, PR inbox,
   journal Autopilot-а (последний Run читается из файла один раз, потом ведётся по строкам) и состояние Autopilot-а (Run,
   прерванный перезапуском, и «unknown side effects»), Schedules и их история. Время открытого запроса и `error` Session-и —
-  когда hub впервые их увидел (`sources.ts:134-150`): события запросов в main приходят без `at`, и сборка по
+  когда hub впервые их увидел (`sources.ts:144-160`): события запросов в main приходят без `at`, и сборка по
   постороннему поводу даёт тот же список. Schedules и история читаются один раз и держатся в памяти до события `changed`
-  store-а (`sources.ts:168`, `:285`), так что сборка не читает файлов.
+  store-а (`sources.ts:178`, `:299`), так что сборка не читает файлов. Чтение, которое никто не слушает (`list` или
+  `markSent` hub-а без окна), и остановка источников всё это забывают (`sources.ts:222`): событие, которое бы это
+  сбросило, некому услышать.
 - `app.ts` — части приложения (`appAskParts`, `app.ts:15`) и один hub (`appAsksHub`, `app.ts:37`).
 
 Состояние Autopilot-а приходит hub-у через новый `src/main/autopilot/state-listeners.ts`: Autopilot приложения в своём
 `onChange` (`src/main/ipc/autopilot.ts:274`) отдаёт туда каждое опубликованное состояние, hub слушает его
-(`sources.ts:298`). Так Run, прерванный перезапуском, даёт просьбу Resume без строки journal-а. `src/main/ipc/autopilot.ts`
+(`sources.ts:312`). Так Run, прерванный перезапуском, даёт просьбу Resume без строки journal-а. `src/main/ipc/autopilot.ts`
 не из «Где в коде» — правка в две строки (импорт и вызов); отдельный модуль — чтобы hub не тянул `ipc/autopilot.ts` и не
-создавал Autopilot.
+создавал Autopilot. Contract test этой связи — в `test/contract/autopilot-wiring.test.ts` (тоже не из «Где в коде»: там
+Autopilot приложения со stand-in-ами): Run, прерванный выходом из worfy, у Project-а на паузе остаётся прерванным при
+старте без строки journal-а, и его состояние доходит до слушателя `onAutopilotState` с id Project-а.
 
 Канал — `src/shared/ipc/asks.ts`: `asks.get` (`{ projectId }` → список) и `asks.changed`, оба `project` и `read`.
 Обработчики — `src/main/ipc/asks.ts`: окно подписывается первым `asks.get` и получает `asks.changed` любого Project-а.

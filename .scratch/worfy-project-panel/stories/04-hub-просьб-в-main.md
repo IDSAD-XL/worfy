@@ -122,7 +122,7 @@ Code: `src/main/ipc/asks.ts:29-41` · key lines: 32, 34, 37
 
 ## 6. Journal Autopilot-а: просьба Resume переживает перезапуск
 
-Code: `src/main/asks/sources.ts:249-259` · key lines: 250, 254, 255, 258
+Code: `src/main/asks/sources.ts:263-273` · key lines: 264, 268, 269, 272
 
 ```ts
       const onLine = (line: JournalEvent): void => {
@@ -148,7 +148,7 @@ Code: `src/main/asks/sources.ts:249-259` · key lines: 250, 254, 255, 258
 
 ## 7. Время просьбы — когда hub впервые её увидел
 
-Code: `src/main/asks/sources.ts:134-150` · key lines: 136, 139, 143, 148, 149
+Code: `src/main/asks/sources.ts:144-160` · key lines: 146, 149, 153, 158, 159
 
 ```ts
         // A request event of main carries no `at` (only the renderer stamps one): its time is when it was first seen,
@@ -194,17 +194,18 @@ Code: `src/main/ipc/autopilot.ts:268-275` · key lines: 272, 273, 274
 ```
 
 - Что делает: каждое состояние, которое Autopilot приложения публикует окнам, уходит и в
-  `src/main/autopilot/state-listeners.ts`; hub (`sources.ts:298`) слушает его и собирает список Project-а.
+  `src/main/autopilot/state-listeners.ts`; hub (`sources.ts:312`) слушает его и собирает список Project-а.
 - Почему здесь: Run, прерванный перезапуском, и «unknown side effects» меняют состояние Autopilot-а без строки
   journal-а — ревью раунда 1 нашло, что просьба `run-cut-off` не появлялась. Отдельный модуль — чтобы hub не тянул
   `src/main/ipc/autopilot.ts` и не создавал Autopilot. Файл не из «Где в коде» Ticket-а: правка в две строки.
 - Без него: просьба Resume прерванного Run-а появлялась бы только при следующей строке journal-а.
 - Требование: [Что строить](../issues/04-hub-просьб-в-main.md#что-строить)
-- Риски и пробелы test-ов: сам вызов в `onChange` своим test-ом не покрыт; test проверяет слушателей и источник hub-а.
+- Риски и пробелы test-ов: `test/contract/autopilot-wiring.test.ts` проверяет путь от Autopilot-а приложения до
+  слушателя; перевод состояния в id Project-а в `src/main/asks/app.ts` своим test-ом не покрыт.
 
 ## 9. Schedules читаются один раз до события `changed`
 
-Code: `src/main/asks/sources.ts:285-290` · key lines: 286, 287, 288, 290
+Code: `src/main/asks/sources.ts:299-304` · key lines: 300, 301, 302, 304
 
 ```ts
       const onSchedules = (projectId: string): void => {
@@ -234,13 +235,15 @@ Session, прерванная перезапуском, и Product Session, ко
 
 ## 11. Как проверено
 
-`node scripts/vitest-electron.mjs` по десяти файлам (`test/contract/asks-hub.test.ts` — 18 test-ов,
+`node scripts/vitest-electron.mjs` по десяти файлам (`test/contract/asks-hub.test.ts` — 19 test-ов,
 `test/unit/asks.test.ts`, `test/unit/link-access.test.ts`, `test/contract/ipc.test.ts`,
 `test/contract/main-ipc-wiring.test.ts`, `test/contract/project-pulse.test.ts`, `test/contract/push-channels.test.ts`,
 `test/contract/linked-ipc.test.ts`, `test/contract/ipc-renderer.test.tsx`, `test/contract/main-thread-budget.test.ts`) —
-exit 0; десять contract test-ов, которые грузят `src/main/ipc/autopilot.ts`, — exit 0. Сценарий `asks-hub` под
-`WORFY_PERF_BUDGET=full` — exit 0, p99 2,5 мс, max 57,8 мс. `pnpm typecheck` и `pnpm lint` — exit 0. Четырнадцать
-мутантов hub-а, обработчика и источников — каждый красный в `test/contract/asks-hub.test.ts`.
+exit 0; десять contract test-ов, которые грузят `src/main/ipc/autopilot.ts` (среди них `autopilot-wiring` и
+`autopilot-faults-restart`), и `test/unit/autopilot-restart.test.ts` — exit 0. Сценарий `asks-hub` под
+`WORFY_PERF_BUDGET=full` — exit 0, p99 2,5–3,6 мс, max 30,8–57,8 мс. `pnpm typecheck` и `pnpm lint` — exit 0. Шестнадцать
+мутантов hub-а, обработчика, источников и вызова в `onChange` Autopilot-а — каждый красный в
+`test/contract/asks-hub.test.ts` или `test/contract/autopilot-wiring.test.ts`.
 
 - Требование: [Готово, когда](../issues/04-hub-просьб-в-main.md#готово-когда)
 
