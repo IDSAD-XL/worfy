@@ -79,6 +79,15 @@ export function permissionLabel(mode: string): string {
   return PERMISSION_LABELS[mode] ?? mode
 }
 
+/**
+ * The time of a step on a status line (worfy-agent-activity ticket 02): `· N s` in whole seconds below a minute, then
+ * `· N min` in whole minutes — `Running pnpm test · 6 min`.
+ */
+export function stepTime(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return seconds < 60 ? `· ${seconds} s` : `· ${Math.floor(seconds / 60)} min`
+}
+
 /** Seconds with one decimal below a minute, then minutes and seconds. */
 export function formatDuration(ms: number): string {
   if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`

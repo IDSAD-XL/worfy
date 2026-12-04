@@ -1,10 +1,12 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useState } from 'react'
 import type { AdvisorStatusLine } from './advisor-status'
+import { useWindowClock } from './window-clock'
 
 // The status line at the end of a Product Session's chat while a turn runs (worfy-product-session ticket 29):
-// what the advisor does now (advisor-status.ts) and how long this step has taken. Only this component ticks once
-// a second; the chat around it draws again only when an event comes. A new step (another `key`) starts the
-// timer again. The time is hidden from screen readers so the live region speaks the step, not every second.
+// what the advisor does now (advisor-status.ts) and how long this step has taken. Only this component draws again
+// at each tick of the window's one clock (window-clock.ts, worfy-agent-activity ticket 02); the chat around it draws
+// again only when an event comes. A new step (another `key`) starts the count again. The time is hidden from screen
+// readers so the live region speaks the step, not every second.
 
 /** Whole seconds under a minute, then minutes and seconds. */
 function elapsed(ms: number): string {
@@ -14,11 +16,7 @@ function elapsed(ms: number): string {
 
 function Step({ text, since }: { text: string; since: number | null }) {
   const [start] = useState(() => since ?? Date.now())
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
+  const now = useWindowClock()
   return (
     <div className="w-pmsg w-pmsg--advisor w-pmsg--thinking" role="status" data-testid="product-thinking">
       <div className="w-pmsg__meta">

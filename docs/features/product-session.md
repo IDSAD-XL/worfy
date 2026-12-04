@@ -262,7 +262,7 @@ these commands itself: it writes nothing into the repository ([ADR-0005](../adr/
 | `src/renderer/session/ProductRailPanels.tsx` | The Critic, Idea generator and Drafts panels of the strip |
 | `src/renderer/session/product-session.ts` | `shownInProductChat`: the rows the chat shows; the input field's items it leaves out; `chatQueue`: the queue as the chat draws it |
 | `src/renderer/session/Transcript.tsx`, `src/renderer/session/session.css` | The chat as bubbles |
-| `src/renderer/session/advisor-status.ts`, `src/renderer/session/AdvisorStatus.tsx` | The status line: the step from the latest events, and its time |
+| `src/renderer/session/advisor-status.ts`, `src/renderer/session/agent-status.ts`, `src/renderer/session/AdvisorStatus.tsx`, `src/renderer/session/window-clock.ts` | The status line: the main thread's line of the agent status module, made one event at a time, and its time on the window's one clock |
 | `src/main/agent/narrator.ts`, `src/main/agent/app-narrator.ts`, `src/main/vendors/claude/narrator.ts` | The live summary: when to ask, the digest, the switch read before each request, and Haiku's request |
 | `src/renderer/session/Narration.tsx`, `src/renderer/settings/SessionsSection.tsx` | The live summary under the status line, and its switch |
 | `src/renderer/session/QueuedMessages.tsx` | The queued messages at the end of the chat, "Send queued" and "×" |
