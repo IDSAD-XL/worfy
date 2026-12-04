@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LEVELS } from '../../src/shared/masking/categories'
 import { maskText, type MaskingSettings } from '../../src/shared/masking/engine'
-import { findDumpValues } from '../../src/shared/masking/dumps'
+import { columnType, findDumpValues } from '../../src/shared/masking/dumps'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { ms } from '../time-scale'
 
@@ -410,7 +410,8 @@ describe('Dumps: a column is masked by its name (ticket 02)', () => {
 
   it('masks a quoted value with no closing quote to the end of its line', () => {
     const csv = `id,name,note\n1,"Brown, Emma\n2,Lee,ok`
-    expect(maskText(csv, PEOPLE, new PlaceholderTable()).text).toBe('id,name,note\n1,"‹NAME_1›\n2,Lee,ok')
+    // The table goes on after the row: the next row is masked too.
+    expect(maskText(csv, PEOPLE, new PlaceholderTable()).text).toBe('id,name,note\n1,"‹NAME_1›\n2,‹NAME_2›,ok')
     const sql = "INSERT INTO t (id, name) VALUES (1, 'Brown, Emma\n"
     expect(maskText(sql, PEOPLE, new PlaceholderTable()).text).toBe("INSERT INTO t (id, name) VALUES (1, '‹NAME_1›\n")
     const json = '[{"id": 1, "name": "Brown, Emma\n}]'
@@ -430,6 +431,127 @@ describe('Dumps: a column is masked by its name (ticket 02)', () => {
   it.each(['code.txt', 'change.diff'])('leaves %s as it is on level All personal', (name) => {
     const text = fixture(name)
     expect(maskText(text, PEOPLE, new PlaceholderTable())).toEqual({ text, found: [] })
+  })
+})
+
+describe('Dumps as they come: code, odd headers, odd rows, diffs, nesting, line ends, record forms (ticket 02, round 2)', () => {
+  const PEOPLE = { level: 'allPersonal' } as const
+  const mask = (text: string): string => maskText(text, PEOPLE, new PlaceholderTable()).text
+
+  it.each([
+    ['$1 parameters', 'db.query("INSERT INTO users (id, name, email) VALUES ($1, $2, $3)")'],
+    ['? parameters', 'conn.execute("INSERT INTO users (name, email) VALUES (?, ?)")'],
+    ['%s parameters', 'cursor.execute("INSERT INTO users (name, email) VALUES (%s, %s)")'],
+    ['%(name)s parameters', 'cursor.execute("INSERT INTO users (name, email) VALUES (%(name)s, %(email)s)")'],
+    [':name parameters', 'session.execute("INSERT INTO users (name, email) VALUES (:name, :email)")'],
+    ['quoted parameters', "db.exec(\"INSERT INTO users (name, email) VALUES ('?', '%s')\")"],
+    ['string concatenation', `db.exec("INSERT INTO users (id, name) VALUES (1, '" + userName + "')")`],
+    ['a template literal', "db.exec(`INSERT INTO users (name, email) VALUES ('${name}', '${email}')`)"],
+    ['an f-string', `sql = f"INSERT INTO users (name, email) VALUES ('{name}', '{email}')"`],
+    ['a column and a call', 'INSERT INTO users (name, email) SELECT 1; INSERT INTO t (name, email) VALUES (other.name, lower(x));'],
+  ])('leaves an INSERT with %s as it is', (_name, code) => {
+    expect(maskText(code, PEOPLE, new PlaceholderTable())).toEqual({ text: code, found: [] })
+  })
+
+  it('does not take a line with one column name, or one a shorter line follows, for a CSV header', () => {
+    const oneName = 'Totals (EUR), customer\n12.50, Ann Lee'
+    expect(mask(oneName)).toBe(oneName)
+    const prose = 'name,email,phone\nfor each, then call'
+    expect(mask(prose)).toBe(prose)
+  })
+
+  it('reads a header with a byte order mark, labels that are no column names and an empty cell', () => {
+    expect(mask('﻿id,name,city\n1,Ann Lee,Oslo')).toBe('﻿id,name,city\n1,‹NAME_1›,Oslo')
+    expect(mask('#,Date/Time,Amount (EUR),customer,,email\n1,2026-10-01 10:00,12.50,Ann Lee,x,ann@example.com')).toBe(
+      '#,Date/Time,Amount (EUR),customer,,email\n1,2026-10-01 10:00,12.50,‹NAME_1›,x,‹EMAIL_1›',
+    )
+    expect(mask(' name    | count(*) | ?column?\n---------+----------+----------\n Ann Lee |        3 | x')).toBe(
+      ' name    | count(*) | ?column?\n---------+----------+----------\n ‹NAME_1› |        3 | x',
+    )
+  })
+
+  it('masks every row of a table, one with an extra cell or one cell short too', () => {
+    expect(mask('id,name\n1,Ann Lee\n2,Bo Ek,extra\n3,Cy Do\n4\n\n5,Di Fa')).toBe('id,name\n1,‹NAME_1›\n2,‹NAME_2›,extra\n3,‹NAME_3›\n4\n\n5,Di Fa')
+    expect(mask('id\tname\n1\tAnn\tLee\n2\tBo')).toBe('id\tname\n1\t‹NAME_1›\tLee\n2\t‹NAME_2›')
+    expect(mask(' id | name\n----+------\n  1 | Ann | x\n  2 | Bo\n(2 rows)')).toBe(' id | name\n----+------\n  1 | ‹NAME_1› | x\n  2 | ‹NAME_2›\n(2 rows)')
+  })
+
+  it('reads a CSV inside a diff hunk, keeps its markers and gives one value one placeholder', () => {
+    const diff = [
+      'diff --git a/customers.csv b/customers.csv',
+      '--- a/customers.csv',
+      '+++ b/customers.csv',
+      '@@ -1,3 +1,3 @@',
+      ' name,email',
+      `-Jane Roe,${KEYS.JANE_EMAIL}`,
+      `+Jane Roe,${KEYS.JOHN_EMAIL}`,
+      ' Wei Chen,',
+    ].join('\n')
+    expect(mask(diff)).toBe(
+      [...diff.split('\n').slice(0, 5), '-‹NAME_1›,‹EMAIL_1›', '+‹NAME_1›,‹EMAIL_2›', ' ‹NAME_2›,'].join('\n'),
+    )
+  })
+
+  it('gives a value nested under a typed JSON key the key type', () => {
+    expect(mask('[{"id": 1, "name": {"first": "Jane", "last": "Roe"}}]')).toBe('[{"id": 1, "name": {"first": "‹NAME_1›", "last": "‹NAME_2›"}}]')
+    expect(mask('[{"id": 2, "name": ["Ann Lee", "Bo Ek"]}]')).toBe('[{"id": 2, "name": ["‹NAME_1›", "‹NAME_2›"]}]')
+    expect(mask('[{"customer": {"id": "c_17", "name": "Ann Lee", "created_at": "2026-10-01", "kind": "vip"}, "client": 1042}]')).toBe(
+      '[{"customer": {"id": "c_17", "name": "‹NAME_1›", "created_at": "2026-10-01", "kind": "vip"}, "client": 1042}]',
+    )
+    expect(mask('[{"address": {"street": "742 Evergreen Street", "city": "Springfield", "zip": "49007"}}]')).toBe(
+      '[{"address": {"street": "‹ADDRESS_1›", "city": "‹ADDRESS_2›", "zip": "‹ADDRESS_3›"}}]',
+    )
+  })
+
+  it('reads a CSV report and a psql dump with CRLF line ends', () => {
+    for (const name of ['orders-report.csv', 'customers-psql.txt']) {
+      const lf = maskText(filled(name).text, PEOPLE, new PlaceholderTable()).text
+      const crlf = maskText(filled(name).text.replaceAll('\n', '\r\n'), PEOPLE, new PlaceholderTable()).text
+      expect(crlf, name).toBe(lf.replaceAll('\n', '\r\n'))
+      expect(crlf, name).toContain('‹NAME_3›')
+    }
+  })
+
+  it('masks a CSV value with doubled quotes inside whole', () => {
+    expect(mask('id,name,note\n1,"Lee ""Al"" Ann",ok')).toBe('id,name,note\n1,"‹NAME_1›",ok')
+  })
+
+  it.each([
+    ['display_name', 'NAME'],
+    ['billing_name', 'NAME'],
+    ['recipient_name', 'NAME'],
+    ['ownerName', 'NAME'],
+    ['customer_full_name', 'NAME'],
+    ['user_name', 'NAME'],
+    ['phone_no', 'PHONE'],
+    ['mobile_number', 'PHONE'],
+    ['home_phone', 'PHONE'],
+    ['phone_2', 'PHONE'],
+    ['file_name', null],
+    ['table_name', null],
+    ['host_name', null],
+    ['productName', null],
+    ['company_name', null],
+    ['is_mobile', null],
+    ['phone_type', null],
+    ['customer_id', null],
+  ])('reads the column %s as %s', (name, type) => {
+    expect(columnType(name)).toBe(type)
+  })
+
+  it('masks the records of psql \\x and mysql \\G', () => {
+    const psql = ['-[ RECORD 1 ]-+---------------', 'id            | 1', 'full_name     | Jane Roe', 'phone         | ', '-[ RECORD 2 ]-+---------------', 'id            | 2', 'full_name     | Jane Roe', '', 'done'].join('\n')
+    expect(mask(psql)).toBe(psql.replaceAll('| Jane Roe', '| ‹NAME_1›'))
+    const mysql = ['*************************** 1. row ***************************', '       id: 7', 'full_name: Bo Ek', '    email: NULL', '1 row in set (0.00 sec)'].join('\n')
+    expect(mask(mysql)).toBe(mysql.replace('Bo Ek', '‹NAME_1›'))
+  })
+
+  it('masks a psql table in linestyle unicode', () => {
+    const bar = String.fromCharCode(0x2502)
+    const line = String.fromCharCode(0x2500)
+    const cross = String.fromCharCode(0x253c)
+    const table = [` id ${bar} full_name`, `${line.repeat(4)}${cross}${line.repeat(10)}`, `  1 ${bar} Jane Roe`, '(1 row)'].join('\n')
+    expect(mask(table)).toBe(table.replace('Jane Roe', '‹NAME_1›'))
   })
 })
 
@@ -516,6 +638,8 @@ describe('Masking time on long lines', () => {
     ['escaped SQL quotes on many lines', MILLION("INSERT INTO t (name) VALUES (\\'\n")],
     ['unclosed JSON strings on many lines', MILLION('[{"name":"a\n')],
     ['unclosed CSV values on many lines', MILLION('name,note\n1,"a\n')],
+    ['INSERT statements', MILLION('INSERT INTO t (a) VALUES (')],
+    ['SQL strings', MILLION("INSERT INTO t (name) VALUES ('")],
   ])('masks a text of a million characters of %s in linear time', (_name, text) => {
     const started = performance.now()
     maskText(text, { level: 'allPersonal' }, new PlaceholderTable())

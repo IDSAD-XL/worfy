@@ -4,8 +4,12 @@
 // Secrets. Other columns — `id`, amounts, order dates — and NULL are left as they are, so the model still sees the
 // schema, the types, the NULLs and the repeats. Names in free text are not looked for (owner decision Q6): only here.
 //
-// Every reader goes through the text once. A table ends where its rows stop matching its header; a statement or an
-// array that does not parse ends where it stops parsing, and the search goes on from there, never from its start.
+// The records of psql's `\x` and mysql's `\G`, psql's `linestyle unicode` and a CSV inside a diff hunk are read too.
+// Code is left alone: an SQL bind parameter, a template or a string concatenation is no value, and a line of code
+// is no CSV header.
+//
+// Every reader goes through the text once. A table ends at an empty line or a line that is no row; a statement or
+// an array that does not parse ends where it stops parsing, and the search goes on from there, never from its start.
 // A quoted value with no closing quote is taken to the end of its line: the value is masked rather than let through.
 import type { ValueType } from './categories'
 
@@ -40,7 +44,8 @@ const COLUMNS: ReadonlyArray<readonly [ValueType, RegExp]> = [
     ),
   ],
   ['EMAIL', new RegExp(`^(?:e_?mail|email_address|mail|customer_email|client_email|contact_email|${RU_EMAIL})$`)],
-  ['PHONE', new RegExp(`^(?:phone(?:_number)?|telephone|tel|mobile(?:_phone)?|msisdn|contact_phone|${RU_PHONE})$`)],
+  // `phone`, `home_phone`, `phone_no`, `mobile_number`, `cell_phone`, `phone_2`; not `is_mobile` or `phone_type`.
+  ['PHONE', new RegExp(`^(?:(?!is_|has_)[a-z]+_)?(?:phone|telephone|tel|mobile|msisdn)(?:_(?:number|no|num|nr|e164|[0-9]+))?$|^${RU_PHONE}$`)],
   ['CARD', /^(?:card(?:_number|_no)?|pan|cc_number|credit_card(?:_number)?)$/],
   ['IBAN', /^(?:iban|account_number|bank_account)$/],
   ['ADDRESS', new RegExp(`^(?:address|addr|street|address_line_?[0-9]?|billing_address|shipping_address|home_address|${RU_ADDRESS})$`)],
@@ -55,20 +60,57 @@ const COLUMNS: ReadonlyArray<readonly [ValueType, RegExp]> = [
  * snake case (`fullName`, `e-mail`). Null for a column the model may see: `id`, `customer_id`, `amount`, `order_date`.
  */
 export function columnType(name: string): ValueType | null {
+  const snake = snakeName(name)
+  for (const [type, pattern] of COLUMNS) if (pattern.test(snake)) return type
+  // "and the like" of the ticket: `display_name`, `billing_name`, `customer_full_name` name a person; `file_name` does not.
+  const person = /^(?:(.+)_)?(?:full_)?name$/.exec(snake)
+  if (person?.[1] !== undefined && !NOT_A_PERSON.test(person[1])) return 'NAME'
+  return null
+}
+
+/** The words before `_name` of a column that names a thing, not a person: `file_name`, `table_name`, `host_name`. */
+const NOT_A_PERSON =
+  /(?:^|_)(?:file|table|host|column|db|database|schema|product|company|org|organization|project|app|application|service|package|module|class|function|method|field|key|bucket|queue|topic|branch|repo|repository|model|device|server|domain|city|country|region|zone|street|category|tag|event|job|task|step|test|env|environment|cluster|node|pod|container|image|brand|item|plan|role|group|team|department|dept|index|sheet|tab|view|layer|font|color|var|variable|param|parameter|attribute|attr|property|prop|type|kind|status|state|path|dir|folder|bundle|asset|resource|feature|flag|metric|label|channel|room|site|page|route|endpoint|machine|instance|network|interface|vendor|provider|merchant|shop|store|warehouse|currency|unit|stage|pipeline|workflow|campaign|segment|list|template|document|report|record|entity|object|enum|struct)$/
+
+/** A column name in snake case: quotes and a table prefix dropped, camel case and dashes and spaces as `_`. */
+function snakeName(name: string): string {
   const bare = name.trim().replace(/["'`[\]]/g, '')
-  const last = bare.slice(bare.lastIndexOf('.') + 1)
-  const snake = last
+  return bare
+    .slice(bare.lastIndexOf('.') + 1)
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .toLowerCase()
     .replace(/[\s-]+/g, '_')
-  for (const [type, pattern] of COLUMNS) if (pattern.test(snake)) return type
-  return null
+}
+
+/**
+ * A key of a JSON object nested under a typed key that keeps no type of its own: `id`, `created_at`, `amount`. Other
+ * keys there take the parent's type (`"name": {"first": …, "last": …}`).
+ */
+const OWN_KEY = /^(?:id|uuid|guid|.+_id|.+_at|date|.+_date|time|.+_time|amount|.+_amount|total|price|currency|status|type|kind|count|qty|quantity|version)$/
+
+/** The type of a JSON key: its own, else the parent's, unless the key is one that keeps none (OWN_KEY). */
+function keyType(name: string, parent: ValueType | null): ValueType | null {
+  return columnType(name) ?? (parent && !OWN_KEY.test(snakeName(name)) ? parent : null)
 }
 
 /** A value that is no data: NULL in its spellings, an empty cell, a dash. */
 const NULLISH = /^(?:NULL|null|None|nil|\\N|-|)$/
-/** Words of SQL that stand where a value would. */
-const SQL_WORD = /^(?:default|true|false)$/i
+/**
+ * The content of a quoted SQL value that is code, not data: a bind parameter (`'$1'`, `'?'`, `'%s'`, `'%(name)s'`,
+ * `':name'`, `'@name'`, `'{name}'`), a template (`'${name}'`, `'{{name}}'`, `'#{name}'`) or the host language's string
+ * concatenation (`'" + userName + "'`).
+ */
+const SQL_CODE = /^(?:\$[0-9]+|\?|%[sd]|%\([\w]+\)s|:[A-Za-z_]\w*|@[A-Za-z_]\w*|\{\w*\})$|\$\{|\{\{|#\{|^["`'][ \t]*\+|\+[ \t]*["`']$/
+/** A bare SQL number: a phone or card number stored as a number is data. */
+const SQL_NUMBER = /^-?[0-9][0-9.]*$/
+
+/**
+ * Whether an SQL value is data to mask. A quoted value is, unless it is code (SQL_CODE). Of bare values only a number
+ * is: `$1`, `?`, `:name`, `DEFAULT`, `now()`, a column or a variable of code are not data.
+ */
+function sqlData(value: string, quoted: boolean): boolean {
+  return quoted ? !SQL_CODE.test(value) : SQL_NUMBER.test(value)
+}
 
 /** Whether a value of a column of `type` is masked: not NULL, and a bare number in a name column is an id, not a name. */
 function maskable(type: ValueType, value: string): boolean {
@@ -78,18 +120,35 @@ function maskable(type: ValueType, value: string): boolean {
 // ---- lines: CSV, TSV, psql and mysql tables ----
 
 interface Line {
+  /** Where `text` starts in the whole text. */
   start: number
-  /** The line without its `\r\n` or `\n`. */
+  /** The line without its `\r\n` or `\n`, without the marker of a diff hunk line and without a byte order mark. */
   text: string
 }
 
+/** The byte order mark an Excel CSV starts with (U+FEFF). */
+const BOM = 0xfeff
+/** The header of a diff hunk: the lines after it carry a `+`, `-` or space marker until a line without one. */
+const HUNK = /^@@ -[0-9]/
+
+/**
+ * The lines of a text. In a diff hunk the `+`, `-` or space marker is cut off (and stays in the text), so a CSV in a
+ * diff reads as a CSV and one value on a `-` and a `+` line is one value. A byte order mark (Excel's CSV) is cut too.
+ */
 function linesOf(text: string): Line[] {
   const lines: Line[] = []
+  let inHunk = false
   let start = 0
   for (;;) {
     const newline = text.indexOf('\n', start)
     const end = newline === -1 ? text.length : newline
-    lines.push({ start, text: text.slice(start, end > start && text[end - 1] === '\r' ? end - 1 : end) })
+    let from = start
+    const first = text[start]
+    if (inHunk && start < end && first !== '+' && first !== '-' && first !== ' ' && first !== '\\') inHunk = false
+    if (inHunk && start < end) from++
+    if (HUNK.test(text.slice(start, Math.min(end, start + 8)))) inHunk = true
+    if (text.charCodeAt(from) === BOM) from++
+    lines.push({ start: from, text: text.slice(from, end > from && text[end - 1] === '\r' ? end - 1 : end) })
     if (newline === -1) return lines
     start = newline + 1
   }
@@ -138,14 +197,33 @@ function cellsOf(line: string, delimiter: string, quotes: boolean): Cell[] {
 /** A column name of a header row: a word of letters, digits, `_`, `.`, `-` and spaces, at most 64 characters. */
 const HEADER_NAME = new RegExp(`^["'\`[]?[A-Za-z_${CYRILLIC}][\\w .${CYRILLIC}-]{0,63}["'\`\\]]?$`)
 
-/** The column types of a header row, or null when a cell is no column name or the row has fewer than two. */
-function headerTypes(line: string, cells: Cell[]): Array<ValueType | null> | null {
+/**
+ * Another label of a header cell: a spreadsheet's or a query's (`Amount (EUR)`, `Date/Time`, `#`, `COUNT(*)`,
+ * `?column?`, an empty cell). It counts as a column without a type. Code has `=`, braces, quotes or `;` in it.
+ */
+const HEADER_LABEL = /^[^=<>{}"'`;\\]{0,64}$/
+/** The first word of a line of code or a query, not of a header: `SELECT name, email`, `return a, b`. */
+const CODE_WORD = /^(?:select|from|where|insert|update|delete|values|return|const|let|var|def|import|export|print|yield|await|and|or|not|in|for|if|else|case|when|then|as)\b/i
+
+/**
+ * The column types of a header row: a cell that is a column name has the type its name says, another label none.
+ * Null when the row is no header: a cell that is neither, no column with a type, or too few column names (two in a
+ * CSV header, one above the rule of a psql or mysql table).
+ * A CSV header (`csv`) also starts at the line's start, has no empty last cell and starts no cell with a word of code:
+ * lines of code (`  name,` of an argument list) are indented, end in a comma or start with a keyword.
+ */
+function headerTypes(line: string, cells: Cell[], csv: boolean): Array<ValueType | null> | null {
   if (cells.length < 2) return null
   const names = cells.map((cell) => line.slice(cell.start, cell.end))
-  return names.every((name) => HEADER_NAME.test(name)) ? names.map(columnType) : null
+  if (csv && (/^\s/.test(line) || names.at(-1) === '' || names.some((name) => CODE_WORD.test(name)))) return null
+  if (!names.every((name) => HEADER_NAME.test(name) || HEADER_LABEL.test(name))) return null
+  // The rule under a psql or mysql header already says it is one; a CSV header has only itself to show.
+  if (names.filter((name) => HEADER_NAME.test(name)).length < (csv ? 2 : 1)) return null
+  const types = names.map((name) => (HEADER_NAME.test(name) ? columnType(name) : null))
+  return types.some((type) => type !== null) ? types : null
 }
 
-/** The values of one row under the column types of its header. */
+/** The values of one row under the column types of its header; a cell past the header's last column has no type. */
 function rowValues(line: Line, cells: Cell[], types: Array<ValueType | null>, out: DumpValue[]): void {
   cells.forEach((cell, column) => {
     const type = types[column]
@@ -153,20 +231,61 @@ function rowValues(line: Line, cells: Cell[], types: Array<ValueType | null>, ou
   })
 }
 
-/** The rule under a psql header (`----+----`), around a mysql table (`+----+`) or a Markdown one (`|---|`). */
+/** The bar of psql's `linestyle unicode` (U+2502); its rules are drawn with the box characters U+2500 to U+257F. */
+const UNICODE_BAR = String.fromCharCode(0x2502)
+/** The horizontal line of the box characters (U+2500). */
+const BOX_LINE = String.fromCharCode(0x2500)
+/** The box characters, U+2500 to U+257F, for a character class. */
+const BOX = `${BOX_LINE}-${String.fromCharCode(0x257f)}`
+const RULE = new RegExp(`^[ \\t|+:\\-${BOX}]+$`)
+
+/**
+ * The rule under a psql header (`----+----`, or the box lines of `linestyle unicode`), around a mysql table
+ * (`+----+`) or a Markdown one (`|---|`).
+ */
 function isRule(line: string): boolean {
-  return line.includes('--') && /^[ \t|+:-]+$/.test(line)
+  return (line.includes('--') || line.includes(BOX_LINE + BOX_LINE)) && RULE.test(line)
 }
 
-/** The cells of a psql, mysql or Markdown row: split by `|`, the outer bars of a bordered table dropped. */
-function pipeCells(line: string, bordered: boolean): Cell[] {
-  const cells = cellsOf(line, '|', false)
+/** The cells of a psql, mysql or Markdown row: split by its bar, the outer bars of a bordered table dropped. */
+function pipeCells(line: string, bar: string, bordered: boolean): Cell[] {
+  const cells = cellsOf(line, bar, false)
   if (bordered) {
     const trimmed = line.trim()
-    if (trimmed.startsWith('|')) cells.shift()
-    if (trimmed.endsWith('|')) cells.pop()
+    if (trimmed.startsWith(bar)) cells.shift()
+    if (trimmed.endsWith(bar)) cells.pop()
   }
   return cells
+}
+
+/** The header of one record of psql's expanded display (`-[ RECORD 1 ]-+----`, `\x`) and of mysql's `\G`. */
+const PSQL_RECORD = new RegExp(`^[-${BOX_LINE}]\\[ RECORD [0-9]+ \\][-+${BOX}]*$`)
+const MYSQL_RECORD = /^\*{3,} [0-9]+\. row \*{3,}$/
+
+/**
+ * The records of psql's `\x` (`full_name | Jane Roe`) or mysql's `\G` (`full_name: Jane Roe`) from line `i`, a record
+ * header: one column and its value per line. Returns the line after the last record.
+ */
+function readRecords(lines: Line[], i: number, out: DumpValue[]): number {
+  const header = lines[i]?.text ?? ''
+  const psql = PSQL_RECORD.test(header)
+  const separator = !psql ? ': ' : header.includes(BOX_LINE) ? UNICODE_BAR : '|'
+  let j = i + 1
+  for (; j < lines.length; j++) {
+    const line = lines[j] as Line
+    if (PSQL_RECORD.test(line.text) || MYSQL_RECORD.test(line.text)) continue
+    const at = line.text.indexOf(separator)
+    if (at <= 0) break
+    const name = line.text.slice(0, at).trim()
+    if (name === '' || !(HEADER_NAME.test(name) || HEADER_LABEL.test(name))) break
+    let start = at + separator.length
+    let end = line.text.length
+    while (line.text[start] === ' ') start++
+    while (end > start && line.text[end - 1] === ' ') end--
+    const type = columnType(name)
+    if (type && maskable(type, line.text.slice(start, end))) out.push({ start: line.start + start, end: line.start + end, type })
+  }
+  return j
 }
 
 /** The delimiter of a CSV or TSV line: a tab, else a comma, else a semicolon. */
@@ -175,8 +294,10 @@ function delimiterOf(line: string): string | null {
 }
 
 /**
- * The tables of lines: a psql, mysql or Markdown table (a header with `|`, then a rule) and CSV or TSV (a header of
- * column names, then rows with as many cells). Each line is read a bounded number of times.
+ * The tables of lines: the records of psql's `\x` and mysql's `\G`; a psql, mysql or Markdown table (a header with a
+ * bar, then a rule); CSV or TSV (a header, then rows). A row with another number of cells than its header is masked
+ * as far as its cells reach and does not end the table: an empty line or a line without the bar or the delimiter
+ * does. Each line is read a bounded number of times.
  */
 function findLineTables(text: string, out: DumpValue[]): void {
   const lines = linesOf(text)
@@ -184,19 +305,21 @@ function findLineTables(text: string, out: DumpValue[]): void {
   while (i < lines.length) {
     const header = lines[i]?.text ?? ''
     const next = lines[i + 1]?.text
-    if (header.includes('|') && next !== undefined && isRule(next)) {
-      const bordered = header.trim().startsWith('|')
-      const headerCells = pipeCells(header, bordered)
-      const types = headerTypes(header, headerCells)
-      let j = i + 2
+    if (PSQL_RECORD.test(header) || MYSQL_RECORD.test(header)) {
+      i = readRecords(lines, i, out)
+      continue
+    }
+    const bar = header.includes(UNICODE_BAR) ? UNICODE_BAR : '|'
+    if (header.includes(bar) && next !== undefined && isRule(next)) {
+      const bordered = header.trim().startsWith(bar)
+      const types = headerTypes(header, pipeCells(header, bar, bordered), false)
       if (types) {
+        let j = i + 2
         for (; j < lines.length; j++) {
           const line = lines[j] as Line
           if (isRule(line.text)) continue
-          if (!line.text.includes('|')) break
-          const cells = pipeCells(line.text, bordered)
-          if (cells.length !== headerCells.length) break
-          rowValues(line, cells, types, out)
+          if (!line.text.includes(bar)) break
+          rowValues(line, pipeCells(line.text, bar, bordered), types, out)
         }
         i = j
         continue
@@ -205,17 +328,15 @@ function findLineTables(text: string, out: DumpValue[]): void {
     const delimiter = delimiterOf(header)
     if (delimiter && next !== undefined) {
       const headerCells = cellsOf(header, delimiter, true)
-      const types = headerTypes(header, headerCells)
+      const types = headerTypes(header, headerCells, true)
       let j = i + 1
       for (; types && j < lines.length; j++) {
         const line = lines[j] as Line
+        if (line.text.trim() === '' || !line.text.includes(delimiter)) break
         const cells = cellsOf(line.text, delimiter, true)
-        if (line.text.trim() === '' || cells.length > headerCells.length) break
-        if (cells.length < headerCells.length) {
-          // A value that goes on to the next line (or never closes) ends the table, but its row is masked first.
-          if (cells.at(-1)?.open) rowValues(line, cells, types, out)
-          break
-        }
+        // The first row says the header is one: it has as many cells as the header, more (a value with an unquoted
+        // delimiter), or fewer because a quoted value runs on to the next line.
+        if (j === i + 1 && cells.length < headerCells.length && !cells.at(-1)?.open) break
         rowValues(line, cells, types, out)
       }
       if (j > i + 1) {
@@ -335,11 +456,11 @@ function readTuples(text: string, at: number, types: Array<ValueType | null>, ou
       const value = sqlValue(text, i, memo)
       const type = types[column]
       if (value.end === null) {
-        if (type && value.span) out.push({ ...value.span, type })
+        if (type && value.span && sqlData(text.slice(value.span.start, value.span.end), true)) out.push({ ...value.span, type })
         return value.stop
       }
       const raw = text.slice(value.span.start, value.span.end)
-      if (type && maskable(type, raw) && (value.quoted || !SQL_WORD.test(raw))) out.push({ ...value.span, type })
+      if (type && maskable(type, raw) && sqlData(raw, value.quoted)) out.push({ ...value.span, type })
       i = value.end + 1
       if (text[value.end] === ')') break
     }
@@ -391,7 +512,7 @@ class JsonReader {
   value(type: ValueType | null, depth: number): boolean {
     this.skipSpace()
     const char = this.text[this.at]
-    if (char === '{') return this.object(depth + 1)
+    if (char === '{') return this.object(type, depth + 1)
     if (char === '[') return this.array(type, depth + 1)
     if (char === '"') {
       const start = this.at + 1
@@ -410,7 +531,7 @@ class JsonReader {
     return true
   }
 
-  private object(depth: number): boolean {
+  private object(parent: ValueType | null, depth: number): boolean {
     if (depth > MAX_DEPTH) return false
     this.at++
     this.skipSpace()
@@ -426,7 +547,7 @@ class JsonReader {
       this.skipSpace()
       if (this.text[this.at] !== ':') return false
       this.at++
-      if (!this.value(columnType(this.text.slice(key.start, key.end)), depth)) return false
+      if (!this.value(keyType(this.text.slice(key.start, key.end), parent), depth)) return false
       const after = this.next('}')
       if (after !== 'more') return after === 'closed'
     }

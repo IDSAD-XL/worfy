@@ -40,3 +40,27 @@ def connect(settings):
 // The refresh token lives for 30 days, see docs/auth.md (labels.password is shown on the form).
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000
 export { labels }
+
+// Queries with bind parameters and built strings: code, not data.
+await db.query("INSERT INTO users (id, name, email) VALUES ($1, $2, $3)", [id, name, email])
+await db.exec("INSERT INTO users (id, name) VALUES (1, '" + userName + "')")
+await db.exec(`INSERT INTO users (name, email) VALUES ('${name}', '${email}')`)
+const header = ['name', 'email'].join(',')
+function createUser(
+  name,
+  email,
+  phone,
+) {}
+
+# Python: the same with %s, %(name)s, :name and ?.
+cursor.execute("INSERT INTO users (name, email, phone) VALUES (%s, %s, %s)", (name, email, phone))
+cursor.execute("INSERT INTO users (name, email) VALUES (%(name)s, %(email)s)", row)
+session.execute(text("INSERT INTO users (name, email) VALUES (:name, :email)"), row)
+conn.execute("INSERT INTO users (name, email) VALUES (?, ?)", (name, email))
+sql = f"INSERT INTO users (name, email) VALUES ('{name}', '{email}')"
+name, email = row
+print(name, email)
+
+SELECT name, email
+FROM users
+WHERE id = $1;
