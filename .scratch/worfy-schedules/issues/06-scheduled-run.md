@@ -71,9 +71,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реал
       принятым текстом; исходы, Attention item-ы и уведомления — по таблице сбоев spec-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 049f57f3bbd4f7e99cd7c4437a925e9f605de293
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts test/contract/schedule-claude-push.test.ts` exit 0 · mac - · 25e641602c7d1c2e7333f378a3f4004d0ab3cd40
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts test/contract/schedule-claude-push.test.ts test/unit/live-sessions.test.ts exit 0 · mac - · 9cbdba839e11ce099bb09bb5c32b27afea773c5f
 - [ ] `schedule-run-outcome`, `schedule-worktree`, `schedule-codex-start` зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 049f57f3bbd4f7e99cd7c4437a925e9f605de293
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 25e641602c7d1c2e7333f378a3f4004d0ab3cd40
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts exit 0 · mac - · 9cbdba839e11ce099bb09bb5c32b27afea773c5f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -102,15 +104,17 @@ Push на Claude Code: `src/main/vendors/claude/push-guard.ts` — PreToolUse gu
   идёт с `-c core.hooksPath=<несуществующая папка>` и `-c core.fsmonitor=false`: ни один hook (`reference-transaction`,
   `post-checkout`, `post-index-change`) и ни один fsmonitor репозитория не запускаются, даже если агент run-а записал
   их в общую папку `.git/hooks`. Фильтры (`.gitattributes` и `filter.*` конфига, Git LFS) при checkout и status
-  по-прежнему работают: открытый вопрос 1 ADR-0118 решён только про hook-и.
+  по-прежнему работают: открытый вопрос 1 ADR-0118 решён только про hook-и. Тот же принятый класс: агент run-а может
+  записать общий `.git/config` (`core.sshCommand`, фильтр), и следующий fetch или checkout main-а запустит названное.
 - **Worktree:** `git worktree add --no-track -b <ветка> <папка> <sha базы>`, без upstream. База — `origin/<основная>`
   после `git fetch --no-tags`; без сети — локальная `<основная>`, и в строке run-а `offline: true`. Основная ветка —
   `origin/HEAD`, иначе `main` или `master`, иначе текущая ветка рабочей копии. Fetch берёт `core.sshCommand` Project-а
   или Machine-ы; `ssh -o BatchMode=yes` — только там, где его нет (переменная `GIT_SSH_COMMAND` перебила бы ключ,
   названный в конфиге).
 - **Время в имени** — в поясе правила Schedule; второй run в ту же минуту получает `-2`, `-3`. Путь, который git ещё
-  числит за worktree-ом без папки, тоже даёт следующее имя. Ветка `schedule/<slug>` без даты (конфликт имён git-а)
-  даёт Error: следующее имя её не обходит.
+  числит за worktree-ом без папки, тоже даёт следующее имя: это видно по `git worktree list`, не по тексту ошибки.
+  Любой другой отказ `worktree add` (фильтр checkout-а упал, ветка `schedule/<slug>` без даты) — Error сразу. Ветку,
+  которую неудачный `worktree add -b` успел создать, run удаляет (`update-ref -d` на базе).
 - **Чистый worktree:** `git status --porcelain --untracked-files=all --ignored` пуст, HEAD равен базе и стоит на нашей
   ветке, ветка равна базе. Игнорируемый файл — тоже работа run-а: в свежем worktree их нет, а `worktree remove` удалил
   бы его вместе с папкой. Удаление — `git worktree remove` без `--force`, ветка — `git update-ref -d <ветка> <база>`:
@@ -132,7 +136,9 @@ Push на Claude Code: `src/main/vendors/claude/push-guard.ts` — PreToolUse gu
   `scheduleLaunch` — unattended, с `judgePush` и `WORFY_SCHEDULED_RUN`. `canvasRunResume` продолжает Session на её
   Node (`NodeSessions.resumeScheduled`) и шлёт ей текст продолжения. Без `resume`, без worktree в строке или Project-а,
   с политикой, которая не открылась, или продолжением, которое упало, — Interrupted с уведомлением. Обычное продолжение
-  continuity.ts такую Session не берёт: оно стартовало бы её attended, без hook-а на push. Зовёт Ticket 05.
+  continuity.ts стартовало бы её attended, в bypassPermissions и без hook-а на push, поэтому `live-sessions.ts` не пишет
+  записи о Session, которую ведёт run (`isRunSession`), и continuity.ts её не продолжает. Отданная человеку Session
+  снова получает запись. Зовёт Ticket 05.
 - **`gh pr new`** — псевдоним `gh pr create` в `gh`: hook run-а спрашивает и о нём, а Product Session его тоже не
   пускает (`product-guard.ts`).
 - **Timed out:** `timeOut()` прерывает turn и завершает run; отсчёт 2 часов и минуты — Ticket 05.
@@ -141,6 +147,6 @@ Push на Claude Code: `src/main/vendors/claude/push-guard.ts` — PreToolUse gu
 - **Project на паузе** (worfy-polish 183) здесь не проверяется — это Ticket 05.
 
 Осталось: остатки `schedule-tmp` после падения worfy по-прежнему никто не убирает (замечание Ticket-а 13); вызов из
-приложения, папку `noHooks` и отказ continuity.ts продолжать Session run-а сама даёт Ticket 05. Граница варианта (г): hook читает команду
+приложения и папку `noHooks` даёт Ticket 05. Граница варианта (г): hook читает команду
 лексически, скрипт, который зовёт git сам, пройдёт; на Codex push держит только Ticket 15. Страница feature-ов не
 менялась: поведение приложения прежнее, run ещё не подключён; документация — Ticket 12.
