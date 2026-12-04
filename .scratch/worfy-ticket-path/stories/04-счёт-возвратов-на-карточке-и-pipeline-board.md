@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-ticket-path · Ticket: 04 · PR: - · Language: ru
 
 ## 2. Счёт из reader-а: открыть Project, слушать его пути
 
-Code: `src/renderer/pipeline/useTicketReturns.ts:46-65` · key lines: 54, 55, 61, 62
+Code: `src/renderer/pipeline/useTicketReturns.ts:51-81` · key lines: 60, 67, 68, 74, 80
 
 ```ts
 function acquire(projectId: string): void {
@@ -30,29 +30,45 @@ function acquire(projectId: string): void {
     console.error('ticketPath.changed: cannot subscribe', error)
   }
   users.set(projectId, { count: 1, unsubscribe })
-  useReturnsStore.setState(({ byProject }) => ({ byProject: { ...byProject, [projectId]: NONE } }))
-  void invoke('ticketPath.open', { projectId }).then((result) => {
-    if (!result.ok) console.error(`ticketPath.open ${projectId} failed:`, result.error)
-  })
+  // The counts known from an earlier showing stay.
+  useReturnsStore.setState(({ byProject }) => (byProject[projectId] === undefined ? { byProject: { ...byProject, [projectId]: NONE } } : {}))
+  send(projectId, 'ticketPath.open')
+}
+
+function release(projectId: string): void {
+  const held = users.get(projectId)
+  if (held === undefined) return
+  if (held.count > 1) {
+    held.count -= 1
+    return
+  }
+  users.delete(projectId)
+  held.unsubscribe()
+  send(projectId, 'ticketPath.close')
 }
 ```
 
 - Что делает: первый вид Project-а в окне (Canvas или Pipeline board) подписывается на `ticketPath.changed` и открывает
-  Project каналом `ticketPath.open`; следующие только увеличивают счётчик. Последний ушедший снимает подписку и
-  вызывает `ticketPath.close`. Пути другого Project-а отбрасываются.
+  Project каналом `ticketPath.open`; следующие только увеличивают счётчик. Только последний ушедший снимает подписку и
+  вызывает `ticketPath.close`. Пути другого Project-а отбрасываются. Счёт Project-а не стирается при уходе: открытый
+  снова, он показывает прежние `↺N`. `send` отправляет `open` и `close` по очереди, каждый после ответа на предыдущий.
 - Почему здесь: Ticket требует «число возвратов из пути по данным reader-а (Ticket 03)»; spec ограничивает чтение
   Ticket-ами в работе раз в 5 минут («Решено советником», вопрос 1). `ticketPath.get` по каждой карточке читал бы
-  мимо бюджета опроса, поэтому hook его не вызывает. Почему подписка своя у каждого Project-а, а не одна на модуль, —
-  не записано.
-- Без него: счёт не доходит до renderer-а, карточка навсегда остаётся с `↺`.
+  мимо бюджета опроса, поэтому hook его не вызывает. Счёт хранится после ухода по вердикту ревью round 1: reader снова
+  опрашивает Project только через 5 минут после прошлого опроса и до того событий не шлёт
+  (`src/main/flight-recorder/ticket-path-reader.ts`, `watch`). Очередь `open`/`close` — тоже из ревью: `close`, пока
+  main ещё создаёт reader, отвечает `closed: false`, и опрос живёт до закрытия окна.
+- Без него: счёт не доходит до renderer-а; Project, показанный снова, до 5 минут показывал бы `↺`, а высоты карточек
+  прыгали бы; первая ушедшая карточка (свёрнутый Done) закрыла бы Project для остальных.
 - Требование: [Что строить, пункт 1](../issues/04-счёт-возвратов-на-карточке-и-pipeline-board.md#что-строить)
-- Риски и пробелы test-ов: окно, открывшее Project в пределах 5 минут после прошлого опроса другого окна, получает
-  счёт только со следующим опросом — до него `↺`; это названо в «Итог». Mutant без фильтра по Project-у и mutant без
-  `ticketPath.close` — красные.
+- Риски и пробелы test-ов: новое окно, открывшее Project в пределах 5 минут после прошлого опроса другого окна,
+  получает счёт только со следующим опросом — до него `↺`; это названо в «Итог». Mutant-ы красные: без фильтра по
+  Project-у, без `ticketPath.close`, стирание счёта при уходе, `close` при уходе первого из двух видов, `close` без
+  очереди.
 
 ## 3. Что приходит: прочитан, читается, не прочитан
 
-Code: `src/renderer/pipeline/useTicketReturns.ts:28-41` · key lines: 30, 34, 37
+Code: `src/renderer/pipeline/useTicketReturns.ts:33-46` · key lines: 35, 39, 42
 
 ```ts
   const key = keyOf(ticket)
@@ -77,8 +93,9 @@ Code: `src/renderer/pipeline/useTicketReturns.ts:28-41` · key lines: 30, 34, 37
 - Почему здесь: пункт 4 Ticket-а — «пока reader не прочёл путь, карточка показывает `↺`, как сейчас».
 - Без него: Ticket, чей путь не прочитан или прочитан с ошибкой, показывал бы пустой или устаревший счёт.
 - Требование: [Что строить, пункт 4](../issues/04-счёт-возвратов-на-карточке-и-pipeline-board.md#что-строить)
-- Риски и пробелы test-ов: Ticket, ушедший в Done, держит последний счёт, пока Project открыт: reader его больше не
-  опрашивает и событий не шлёт.
+- Риски и пробелы test-ов: Ticket, ушедший в Done, держит последний счёт, пока окно открыто: reader его больше не
+  опрашивает и событий не шлёт. Ветку `reading` main сейчас не шлёт (он сообщает только законченные чтения); она
+  оставлена на случай такого события.
 
 ## 4. `↺N` на Stepper-е и его подпись
 
@@ -106,7 +123,8 @@ Code: `src/renderer/pipeline/Stepper.tsx:189-198` · key lines: 189, 191, 192, 1
 - Требование: [Что строить, пункты 1, 2 и 5](../issues/04-счёт-возвратов-на-карточке-и-pipeline-board.md#что-строить)
 - Риски и пробелы test-ов: axe проверяет карточку и board в jsdom без контраста цветов; контраст и вид в обеих темах
   проверит e2e Ticket-а 05. Mutant «Stepper рисует `↺` без числа» — красный; mutant `role="button"` у флага board-а
-  ловит axe (`nested-interactive`).
+  ловит axe (`nested-interactive`). Счёт входит в `shapeOf` Stepper-а, так что `↺` → `↺12` меряется заново; test с
+  заданными прямоугольниками в `ticket-stepper.test.tsx` красный, если счёт из `shapeOf` убрать.
 
 ## 5. Высота карточки по ширине `↺N`
 
@@ -128,17 +146,39 @@ Code: `src/renderer/canvas/ticket-card.ts:297-302` · key lines: 297, 300, 301
 - Без него: `↺12` переносил бы часть строки Stepper-а за высоту карточки, и соседние Node-ы перекрывали бы её.
 - Требование: [Что строить, пункт 3](../issues/04-счёт-возвратов-на-карточке-и-pipeline-board.md#что-строить)
 - Риски и пробелы test-ов: ширина `↺N` считается по таблице ширин символов, как у прочих частей карточки; на экране она
-  проверяется e2e «nine Stages on a 240 px Card» только для `↺` без счёта. Mutant «ширина `↺` вместо `↺N`» — красный.
+  проверяется e2e «nine Stages on a 240 px Card» только для `↺` без счёта. Mutant-ы красные: «ширина `↺` вместо `↺N`»;
+  флаг `↺0` у каждой прочитанной карточки (`returns >= 0`) — его ловит проверка `returns: 0` на длинных строках Waits и
+  Stage.
 
-## 6. Как проверено
+## 6. Счёт в ключе кэша frame-а
+
+Code: `src/renderer/canvas/sources/epics.ts:431-433` · key lines: 433
+
+```ts
+/** The card context as one string, to tell a new one from the same. */
+const cardsKey = (cards: CardContext | undefined): string =>
+  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null, cards?.limits ?? null, cards?.returns ?? null])
+```
+
+- Что делает: frame Epic-а строится заново, когда меняется что-то из контекста карточек; теперь и счёт возвратов.
+- Почему здесь: ревью round 1 просило component test через `useEpicNodes`; он показал, что после `ticketPath.changed`
+  высота Node не менялась: кэш frame-а сравнивает входы по этому ключу, а счёта в нём не было.
+- Без него: `↺12` приходит, но Node карточки на Canvas остаётся прежней высоты до другой перемены Epic-а.
+- Требование: [Что строить, пункт 3](../issues/04-счёт-возвратов-на-карточке-и-pipeline-board.md#что-строить)
+- Риски и пробелы test-ов: test «the Canvas: a card of the Epic source grows by the line ↺12 needs» в
+  `pipeline-board.test.tsx` красный без этого ключа и с mutant-ом `returns: undefined` в `cards` у `useEpicNodes`.
+
+## 7. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/pipeline-board.test.tsx` — до кода
-  4 test-а красные, после — exit 0.
+  4 test-а красные, после — exit 0. Round 1: test через `useEpicNodes` красный до правки `cardsKey` (162 вместо 178).
 - `node scripts/vitest-electron.mjs` на 33 файла unit test-ов модулей, которые правит PR (Stepper, карточка, board,
-  `epic-layout`, `epics.ts`, `TicketNode`) — exit 0, 761 test.
+  `epic-layout`, `epics.ts`, `TicketNode`) — exit 0, 766 test-ов.
 - `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
-- Мутанты: `↺` без числа, ширина `↺` вместо `↺N`, `Rework ×N` только при `rework`, без фильтра по Project-у, без
-  `ticketPath.close`, `role="button"` у флага board-а — все красные.
+- Мутанты, все красные: `↺` без числа, ширина `↺` вместо `↺N`, `Rework ×N` только при `rework`, без фильтра по
+  Project-у, без `ticketPath.close`, `role="button"` у флага board-а; round 1 — счёт вне `shapeOf`, `returns: undefined`
+  в `cards` у `useEpicNodes`, флаг `↺0` у каждой прочитанной карточки, стирание счёта при уходе, `close` при уходе
+  первого из двух видов, `close` без очереди.
 - Gate fast и e2e локально не запускались (бриф: Mac занят eval-ом, e2e только в CI).
 
 ## Проверить себя
@@ -146,10 +186,14 @@ Code: `src/renderer/canvas/ticket-card.ts:297-302` · key lines: 297, 300, 301
 1. Почему карточка не спрашивает путь своего Ticket-а через `ticketPath.get`?
    - Ответ: `get` читает Ticket мимо бюджета `gh` опроса; hook только открывает Project, и счёт приходит событиями
      опроса Ticket-ов в работе.
-   - Строки: `src/renderer/pipeline/useTicketReturns.ts:46-65`
+   - Строки: `src/renderer/pipeline/useTicketReturns.ts:51-81`
 2. Что видит карточка Ticket-а в rework, если reader ответил `failed`?
    - Ответ: счёт убирается, и Stepper снова рисует `↺` по `rework` Stage.
-   - Строки: `src/renderer/pipeline/useTicketReturns.ts:28-41`
-3. Почему высота Ticket-а без возвратов не меняется?
+   - Строки: `src/renderer/pipeline/useTicketReturns.ts:33-46`
+3. Почему Project, скрытый и показанный снова через минуту, сразу показывает `↺N`?
+   - Ответ: счёт при уходе последнего вида не стирается, а reader повторно опросит Project только через 5 минут после
+     прошлого опроса.
+   - Строки: `src/renderer/pipeline/useTicketReturns.ts:51-81`
+4. Почему высота Ticket-а без возвратов не меняется?
    - Ответ: при `returns` 0 или без счёта флаг считается по `↺` и только для Ticket-а в работе, как раньше.
    - Строки: `src/renderer/canvas/ticket-card.ts:297-302`
