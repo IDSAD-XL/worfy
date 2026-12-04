@@ -519,7 +519,8 @@ export class ScheduledRuns {
   /**
    * The run of the Schedule went past its 2 hours (the scheduler's call, ticket 05): its turn is interrupted, and the run
    * ends Timed out once the turn ends or `graceMs` passed, whichever is first — then the Session is stopped. Whatever end
-   * the Session reaches meanwhile is Timed out too.
+   * the Session reaches meanwhile is Timed out too. The interrupt is not awaited (as Session.interruptTurn): the agent of
+   * a run that reaches 2 hours may hang, and its interrupt then never answers.
    */
   async timeOut(scheduleId: string, graceMs = 0): Promise<void> {
     const run = this.runs.get(scheduleId)
@@ -529,7 +530,7 @@ export class ScheduledRuns {
       run.timingOut = done
       timer = setTimeout(done, graceMs)
     })
-    await run.session.interrupt().catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the interrupt failed`, error))
+    void run.session.interrupt().catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the interrupt failed`, error))
     await turnEnded
     clearTimeout(timer)
     await this.finish(run, { kind: 'timed-out' })

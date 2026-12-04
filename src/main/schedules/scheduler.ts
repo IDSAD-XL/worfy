@@ -12,7 +12,8 @@
 //   latest of them is at most CATCH_UP_MS old, one catch-up run for it and one line «Missed (N)» for the others; older,
 //   one line «Missed (N)» and an Attention item, and no run. Each date is dealt with once: the Schedule's handledUntil
 //   moves past it before its run starts. On `suspend` the timer stands until `resume`.
-// - Before a run: a Project that is paused (src/main/projects/pause.ts, worfy-polish 183) gets the line «Skipped:
+// - Before a run, read at its turn: a Schedule paused or deleted while its run waited, or a scheduler stopped meanwhile
+//   (worfy quits), starts nothing. A Project that is paused (src/main/projects/pause.ts, worfy-polish 183) gets the line «Skipped:
 //   Project is paused» and no notification; Run now, which a person clicks, is not the scheduler's and goes. The rest is
 //   the run's own (ScheduledRuns.start): a run of the Schedule still under way («Skipped: previous run still in
 //   progress»), the Limits threshold (limits.ts, ticket 04), the consent (store.ts, ticket 03).
@@ -301,7 +302,15 @@ export class ScheduleScheduler {
   }
 
   /** One run: the pause of the Project, keep-awake, the run, its 2 hours, the failures in a row at its end. */
-  private async launch(schedule: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<void> {
+  private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<void> {
+    // Read again at its turn: the run before it may have taken a while (a slow fetch), and meanwhile worfy may quit, or
+    // the person pause or delete the Schedule. Then the date stays dealt with, and nothing starts.
+    if (!this.started) return
+    const schedule = this.list().find((each) => each.id === due.id)
+    if (schedule === undefined || schedule.paused !== null) {
+      this.log(`[schedules] ${due.id}: paused or deleted before its run started`)
+      return
+    }
     if (this.deps.projectPaused(schedule.projectId)) {
       this.deps.store.putRun(schedule.id, { ...emptyLine(plannedAt, kind), endedAt: this.deps.now(), outcome: { kind: 'skipped', reason: 'Project is paused' } })
       this.log(`[schedules] ${schedule.id}: skipped, the Project is paused`)

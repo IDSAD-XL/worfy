@@ -535,6 +535,26 @@ describe('ScheduledRuns: one run', () => {
     }
   })
 
+  it('an interrupt that never answers (a hung agent) does not hold Timed out: after the grace the Session is stopped', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      h.session.interrupt = () => {
+        h.session.interrupted = true
+        return new Promise<void>(() => undefined)
+      }
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      void h.runs.timeOut(SCHEDULE_ID, 60_000)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(h.session.interrupted).toBe(true)
+      expect(h.session.closed).toBe(true)
+      expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+      expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('an end the Session reaches while it is timed out is Timed out, not Error', async () => {
     vi.useFakeTimers()
     try {
