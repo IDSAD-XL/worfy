@@ -1,7 +1,8 @@
 # 07 — Разбивка контекста в событии `context`: части по токенам из того же ответа `getContextUsage`
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T17:53Z
+Branch: worfy-agent-activity/07
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», пункт 4; «Решено советником» («Context Map» — данные из того
 же вызова); «Решения по реализации» («Событие `context`»); «Решения по test-ам», Seam 2; истории 14, 15, 16, 17, 18,

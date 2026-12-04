@@ -477,6 +477,13 @@ describe('the pieces of the translation', () => {
     expect(contextUsageOf({ ...usage, total: usage.last, modelContextWindow: 40 })?.percentage).toBe(25)
   })
 
+  it('a Codex context usage has the total and the window, no breakdown (worfy-agent-activity ticket 07)', () => {
+    const usage = { last: { totalTokens: 10, inputTokens: 10, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 } }
+    const context = contextUsageOf({ ...usage, total: usage.last, modelContextWindow: 40 })
+    expect(context).toStrictEqual({ percentage: 25, totalTokens: 10, windowTokens: 40, autoCompactThreshold: null, autoCompactEnabled: false })
+    expect(context).not.toHaveProperty('breakdown')
+  })
+
   it('a command\'s result: no output is empty; a completed one that exited non-zero failed, one without an exit code did not', () => {
     const command = { type: 'commandExecution', id: 'c', command: 'ls', cwd: '/p', commandActions: [], status: 'completed' } as unknown as ThreadItem
     expect(toolResult(command)).toEqual({ type: 'tool_result', toolUseId: 'c', content: '', isError: false, parentToolUseId: null })
