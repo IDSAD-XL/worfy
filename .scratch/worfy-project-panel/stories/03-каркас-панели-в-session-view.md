@@ -80,14 +80,19 @@ export function panelPlace(room: number, width: number, collapsed: boolean): Pan
 
 ## 5. Toast-ы и Getting started левее панели
 
-Code: `src/renderer/project-panel/ProjectPanel.tsx:110-123` · key lines: 113, 114, 116, 120
+Code: `src/renderer/project-panel/ProjectPanel.tsx:117-135` · key lines: 122, 123, 124, 126, 128
 
 ```tsx
   // What the panel takes at the window's right edge, for the toasts and Getting started: the panel, the strip, or the
   // strip and the panel opened over the conversation. Nothing while another view is shown: the shell keeps the
-  // Session view mounted but hidden (shell/AppShell.tsx), and the toasts of the Canvas stand at the window's edge.
-  const shown = useNavigation((state) => state.view === 'session')
-  const inset = !shown ? 0 : place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP + (shownOver ? overWidth : 0)
+  // Session view mounted but hidden (shell/AppShell.tsx), and the toasts of the Canvas stand at the window's edge. Nor
+  // while focus mode covers the views with its layer (focus/focus-state.ts). Never more than leaves a whole toast
+  // inside the window (toast/placement.ts, fittingInset).
+  const sessionShown = useNavigation((state) => state.view === 'session')
+  const focusMode = useFocusState((state) => state.active)
+  const shown = sessionShown && !focusMode
+  const windowWidth = useSyncExternalStore(followResize, windowWidthNow)
+  const inset = !shown ? 0 : fittingInset(place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP + (shownOver ? overWidth : 0), windowWidth)
   useLayoutEffect(() => {
     rightInset.setState({ inset })
   }, [inset])
@@ -101,18 +106,22 @@ Code: `src/renderer/project-panel/ProjectPanel.tsx:110-123` · key lines: 113, 1
 
 - Что делает: панель пишет в store `rightInset` (`toast/placement.ts`), сколько px у правого края она занимает: себя,
   полосу или полосу с панелью, раскрытой поверх разговора. `ToastRegion.tsx` и `GettingStartedPanel.tsx` ставят `right`
-  на столько левее. На другом виде и без панели — 0, снова у края окна.
+  на столько левее. На другом виде, в focus mode и без панели — 0, снова у края окна. Сдвиг не больше, чем оставляет
+  в окне целый toast (360 px) с отступами 16 px: `fittingInset`.
 - Почему здесь: «Что строить», пункт 5; оба файла названы в «Где в коде». Условие вида — ревью r1: shell не
-  размонтирует скрытый Session view (`AppShell.tsx`).
-- Без него: toast вставал бы поверх вкладок панели, а без условия вида — левее края окна на Canvas и других видах.
+  размонтирует скрытый Session view (`AppShell.tsx`). Focus mode и предел по окну — ревью r2: слой focus mode
+  закрывает виды, а вид остаётся `session`; на окне 800 px раскрытая панель уводила toast за левый край.
+- Без него: toast вставал бы поверх вкладок панели; без условия вида — левее края окна на Canvas; без предела — за
+  левым краем узкого окна (x = −16 при панели 400 px, −112 при 640 px).
 - Требование: [Что строить](../issues/03-каркас-панели-в-session-view.md#что-строить)
-- Риски и пробелы test-ов: focus mode рисует свой слой поверх видов, а вид в нём остаётся `session` — сдвиг тогда
-  держится; не проверено. Mutant-ы «сдвиг без вида», «без раскрытой панели», «toast без сдвига» и «Getting started без
-  сдвига» красные.
+- Риски и пробелы test-ов: в узком окне toast перекрывает раскрытую панель — целый toast в окне важнее. Ширина toast-а
+  в `placement.ts` (`TOAST_WIDTH`) — копия числа из `toast.css`, не общий источник. Mutant-ы «сдвиг без вида», «без
+  раскрытой панели», «без предела по окну», «сдвиг в focus mode», «toast без сдвига» и «Getting started без сдвига»
+  красные.
 
 ## 6. Полоса и Esc
 
-Code: `src/renderer/project-panel/ProjectPanel.tsx:142-155` · key lines: 145, 147, 148, 153, 154
+Code: `src/renderer/project-panel/ProjectPanel.tsx:154-167` · key lines: 157, 159, 160, 165, 166
 
 ```tsx
   // Esc closes the panel opened over the conversation, and the focus goes back to the strip. A control inside
@@ -172,9 +181,9 @@ function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSet
 ## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` — до кода exit 1 (модулей нет), после — exit 0
-  (21 test); после ревью r1 — 27.
+  (21 test); после ревью r1 — 27, после r2 — 30.
 - `node scripts/vitest-electron.mjs` по 64 test-файлам затронутых модулей — exit 0 (1523 test-а).
-- Семь mutant-ов своего кода, после ревью r1 ещё семь — каждый красный.
+- Семь mutant-ов своего кода, после ревью r1 ещё семь, после r2 ещё два — каждый красный.
 - `pnpm typecheck`, `pnpm lint` — exit 0. Весь `pnpm test` и e2e — в CI.
 
 ## Проверить себя
@@ -187,4 +196,4 @@ function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSet
    - Строки: `src/renderer/project-panel/place.ts:25-26`
 3. Почему Esc в раскрытой поверх разговора панели не прерывает ход Session?
    - Ответ: обработчик панели закрывает её и останавливает событие, а Interrupt по Esc слушает только поле ввода.
-   - Строки: `src/renderer/project-panel/ProjectPanel.tsx:145-148`
+   - Строки: `src/renderer/project-panel/ProjectPanel.tsx:157-160`

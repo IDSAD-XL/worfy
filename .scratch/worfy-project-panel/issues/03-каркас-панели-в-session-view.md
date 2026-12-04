@@ -62,9 +62,11 @@ Orchestrator»); «Решения по реализации» («Модули» 
       щелчок раскрывает панель поверх разговора, Esc закрывает; разговору не меньше 360 px.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-view.test.tsx test/unit/focus-mode.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 01f53a3fe0de3e51fab96eecc1bf95a2fd35d5a1
 - [ ] Component test: toast встаёт у правого края разговора, не поверх панели.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/toast-placement.test.ts test/unit/toasts-view.test.tsx test/unit/getting-started-panel.test.tsx` exit 0 · mac - · 01f53a3fe0de3e51fab96eecc1bf95a2fd35d5a1
 - [ ] Скрытая вкладка не рисуется (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
@@ -129,3 +131,13 @@ view вместо Layout (`SessionView.tsx`, 1), toast без сдвига (`Toa
   Orchestrator-а rail без «← Orchestrator», у другой Session кнопка по её view. На каждое — красный mutant.
 - `docs/features/notifications.md` — toast-ы в Session view Orchestrator-а стоят у края разговора; `sessions.md` — то же
   о раскрытой панели и других видах.
+
+Ревью r2 (REJECTED) исправлено, test-ов в `test/unit/project-panel.test.tsx` — 30:
+
+- Сдвиг на раскрытую поверх разговора панель уводил toast за левый край узкого окна (окно 800 px: x = −16, панель 640
+  px: x = −112). Теперь сдвиг не больше ширины окна минус toast (360 px, `TOAST_WIDTH`) и два отступа по 16 px
+  (`fittingInset` в `toast/placement.ts`): на 800 px — 408 px, toast в 16 px от левого края и перекрывает раскрытую
+  панель. Test-ы на окне 800 px с панелью 400 и сохранённой 640 px; mutant «без предела» красный (2 test-а).
+- Низкая: в focus mode вид остаётся `session`, а его слой закрывает панель — сдвиг теперь 0, пока focus mode включён.
+  Mutant красный.
+- Ширина toast-а в `placement.ts` — копия числа из `toast.css`, не общий источник: CSS этот модуль не читает.
