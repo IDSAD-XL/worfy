@@ -199,11 +199,11 @@ const tab = (name: string) => screen.getByRole('tab', { name })
 const strip = () => screen.queryByRole('button', { name: 'Show the Project panel' })
 
 describe('the Project panel in the Session view', () => {
-  it('the Orchestrator: the panel with the tabs Work and Session in place of the rail, Work open', async () => {
+  it('the Orchestrator: the panel with the tabs Work, Context (ticket 06) and Session in place of the rail, Work open', async () => {
     await mount()
     expect(panel()).not.toBeNull()
     const tabs = within(panel()!).getAllByRole('tab')
-    expect(tabs.map((each) => each.textContent)).toEqual(['Work', 'Session'])
+    expect(tabs.map((each) => each.textContent)).toEqual(['Work', 'Context', 'Session'])
     expect(tab('Work').getAttribute('aria-selected')).toBe('true')
     // The rail stands nowhere but in the tab Session.
     expect(screen.queryByTestId('session-rail')).toBeNull()
@@ -258,6 +258,9 @@ describe('the Project panel in the Session view', () => {
     expect(screen.getByRole('tablist', { name: 'Project panel' })).toBeTruthy()
     tab('Work').focus()
     fireEvent.keyDown(tab('Work'), { key: 'ArrowRight' })
+    expect(tab('Context').getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(tab('Context'))
+    fireEvent.keyDown(tab('Context'), { key: 'ArrowRight' })
     expect(tab('Session').getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(tab('Session'))
     expect(tab('Session').getAttribute('tabindex')).toBe('0')

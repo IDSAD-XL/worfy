@@ -126,6 +126,78 @@
   padding: 14px var(--space-4);
 }
 
+/* The tab Context (ContextTab.tsx): the blocks Instructions and Claude memory, one under another. */
+.w-project-panel__context {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: 14px var(--space-4);
+}
+
+.w-project-panel__block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.w-project-panel__block-title {
+  margin: 0;
+  font-size: var(--text-13);
+  font-weight: 600;
+}
+
+.w-project-panel__note,
+.w-project-panel__problem {
+  margin: 2px 0;
+  font-size: var(--text-12);
+  line-height: 16px;
+  color: var(--text-muted);
+}
+.w-project-panel__problem {
+  color: var(--danger-text);
+}
+
+.w-project-panel__files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.w-project-panel__file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.w-project-panel__file-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.w-project-panel__file-name {
+  font-size: var(--text-12);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.w-project-panel__file-from,
+.w-project-panel__file-size {
+  font-size: var(--text-12);
+  color: var(--text-muted);
+}
+
+.w-project-panel__file-size {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
 .w-project-panel__back {
   align-self: flex-start;
   padding: 0;

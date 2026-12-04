@@ -1,7 +1,8 @@
 # 06: Вкладка Context — Instructions и Claude memory
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T21:57Z
+Branch: worfy-project-panel/06
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 5; «Решено советником» («Context»); «Решения по реализации»
 («Модули» → список инструкций Project-а в main, «Права»); решения владельца Q53; истории 37, 38; «Волны», Wave 2
