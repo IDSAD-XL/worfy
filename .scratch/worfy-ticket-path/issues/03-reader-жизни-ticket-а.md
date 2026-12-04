@@ -1,7 +1,8 @@
 # 03 — Reader жизни Ticket-а: источники Flight Recorder и история `Status:`, кэш в памяти, опрос Ticket-ов в работе раз в 5 минут, бюджет вызовов
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T20:42Z
+Branch: worfy-ticket-path/03
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение», пункт 1; «Решения владельца», 2026-12-04, ответ на вопрос 1
 («Все да»); «Решено советником» («Чтение и квота GitHub»); «Решения по реализации» («Reader жизни Ticket-а»); «Решения

@@ -13,7 +13,8 @@
 // change: the value's own time (status-value.ts), else the branch commit (its author date, which a rebase
 // keeps), else the main commit (its committer date, the moment of the merge).
 //
-// Only reading: git runs with GIT_OPTIONAL_LOCKS=0 and nothing else is started (ADR-0005).
+// Only reading: git runs with GIT_OPTIONAL_LOCKS=0 and nothing else is started (ADR-0005). The path of one Ticket
+// (worfy-ticket-path ticket 03) reads the same way, its own file only (`pathspec`), through main's git runner (`lines`).
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { TicketStatusState } from '../../shared/autopilot/journal'
@@ -45,7 +46,14 @@ export interface ReadTicketStatusOptions {
   /** The git program; `git` on the PATH by default. */
   git?: string
   timeoutMs?: number
+  /** The Ticket files to read, as git pathspecs; every Ticket file of every Epic by default. */
+  pathspec?: readonly string[]
+  /** Runs git in place of the `git` program (the path of one Ticket, src/main/flight-recorder/ticket-path-reader.ts). */
+  lines?: GitLines
 }
+
+/** Runs git in `repo` and hands each line of its output to `onLine`: its exit code (null — git could not start) and its stderr. */
+export type GitLines = (repo: string, args: readonly string[], onLine: (line: string) => void) => Promise<{ code: number | null; stderr: string }>
 
 /** Where the time of a change comes from, the best first. */
 export type ChangeTimeSource = 'value' | 'branch-commit' | 'main-commit'
@@ -234,7 +242,7 @@ async function readLog(options: ReadTicketStatusOptions, args: string[], side: '
       FORMAT,
       ...args,
       '--',
-      PATHSPEC,
+      ...(options.pathspec ?? [PATHSPEC]),
     ],
     onLine,
   )
@@ -272,6 +280,14 @@ function changeOf(commit: Commit, file: FileDiff, side: 'main' | 'branch'): RawC
  * code when `anyExit`, else rejects on a code other than 0 with git's message.
  */
 function runGit(options: ReadTicketStatusOptions, args: string[], onLine: (line: string) => void, anyExit = false): Promise<number> {
+  const { lines } = options
+  if (lines !== undefined) {
+    return lines(options.repo, args, onLine).then(({ code, stderr }) => {
+      if (code === null) throw new Error('git could not start')
+      if (anyExit || code === 0) return code
+      throw new Error(`git ${args.includes('log') ? 'log' : args[0]} exited with ${code}: ${stderr.trim()}`)
+    })
+  }
   return new Promise((resolve, reject) => {
     const child = spawn(options.git ?? 'git', args, {
       cwd: options.repo,
