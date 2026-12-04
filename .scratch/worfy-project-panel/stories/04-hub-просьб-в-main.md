@@ -258,3 +258,38 @@ exit 0; десять contract test-ов, которые грузят `src/main/i
 3. Почему сборка без перемены в источниках не будит окно?
    - Ответ: список сравнивается с отправленным по JSON; одинаковый не уходит и revision не растёт
    - Строки: `src/main/asks/hub.ts:279-280`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 3 of worfy-project-panel 04 (the Asks hub in main), head 71ae0e43c, tests lens (the round-2 finding was this lens's; the correctness lens gave VERIFIED in round 2).
+>
+> Round-2 med fixed: the call `tellAutopilotState` in src/main/ipc/autopilot.ts:274 is now covered — test/contract/autopilot-wiring.test.ts publishes a state of the app's Autopilot without a journal line (a Run cut by quit, Project paused, continueCutOff) and expects it at an `onAutopilotState` listener with the right projectId; removing the call turns it red. Round-2 low fixed: `forget()` at src/main/asks/sources.ts:222 drops the caches on a read with no subscriber; test «a read with no listener keeps nothing» goes red without it.
+>
+> Low (not blocking): src/main/asks/app.ts:27 (passing each Autopilot state's projectId to the hub) survives a `void state` mutant; unchanged this round and the field choice is type-checked; one test of `appAskParts().onAutopilotChange` would close it.
+>
+> All round-1 findings stay closed (first-seen ask time, the three untested sources, the Run cut by restart, the budget scenario on the real sources with the Schedule cache).
+>
+> Ran: node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/contract/autopilot-wiring.test.ts test/unit/link-access.test.ts test/contract/main-ipc-wiring.test.ts 66/66 exit 0; pnpm typecheck exit 0; 3 mutants, 2 red, 1 survived (the low). Not run: the live app (no Electron by rule); the full suite runs in CI.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 136235
+
+Code: `src/main/ipc/autopilot.ts:274-274` · key lines: 274
+
+```ts
+      tellAutopilotState(state)
+```
+
+Code: `src/main/asks/sources.ts:222-222` · key lines: 222
+
+```ts
+      if (!listening) forget()
+```
+
+Code: `src/main/asks/app.ts:27-27` · key lines: 27
+
+```ts
+    onAutopilotChange: (listener) => onAutopilotState((state) => listener(state.projectId)),
+```

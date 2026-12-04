@@ -1,7 +1,8 @@
 # 04: Hub просьб в main — канал, Linked machine, сценарий бюджета main-потока
 
 Type: task
-Status: claimed 2026-12-04T19:21Z
+Status: done 2026-12-04T21:05Z
+PR: #2619
 Branch: worfy-project-panel/04
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решение», 4; «Решения по реализации» («Модули» → hub просьб,
@@ -47,18 +48,23 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решение», 4; «Ре�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 · mac - · 1f7920182530bc83ba608cb899435d744322dcad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 (18 tests) · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/contract/autopilot-wiring.test.ts test/contract/autopilot-faults-restart.test.ts test/unit/autopilot-restart.test.ts` exit 0 (asks-hub 19 tests) · mac - · 729d218c863c91dca6b81e128a27d175fd9ef19f
+  - evidence: review pass · PR #2619 · - - · 71ae0e43c537460077c8f0ec0056226ce09e12a3
 - [ ] Contract test: окно Linked machine видит просьбы только Project-ов с доступом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/unit/link-access.test.ts` exit 0 · mac - · 1f7920182530bc83ba608cb899435d744322dcad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/unit/link-access.test.ts` exit 0 · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
+  - evidence: review pass · PR #2619 · - - · 71ae0e43c537460077c8f0ec0056226ce09e12a3
 - [ ] Contract test: «Sent» и Dismiss переживают перезапуск hub-а и лежат в папке данных Project-а; в репозиторий
       Project-а ничего не записано.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 · mac - · 1f7920182530bc83ba608cb899435d744322dcad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
+  - evidence: review pass · PR #2619 · - - · 71ae0e43c537460077c8f0ec0056226ce09e12a3
 - [ ] Сценарий бюджета ADR-0116 для hub-а: p99 не больше 50 мс, ни одной остановки дольше 200 мс.
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t asks-hub` exit 0 (p99 1.5 ms, max 30.5 ms) · mac - · 1f7920182530bc83ba608cb899435d744322dcad
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t asks-hub` exit 0 (real askSources over a real ScheduleStore; p99 2.5 ms, max 57.8 ms) · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t asks-hub` exit 0 (p99 3.6 ms, max 30.8 ms) · mac - · 729d218c863c91dca6b81e128a27d175fd9ef19f
+  - evidence: review pass · PR #2619 · - - · 71ae0e43c537460077c8f0ec0056226ce09e12a3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47415829896/job/145345023565 · ci - · 71ae0e43c537460077c8f0ec0056226ce09e12a3
 
 ## Итог
 

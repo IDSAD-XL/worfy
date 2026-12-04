@@ -1,7 +1,8 @@
 # 05 — Шаги работающего Subagent-а в Session view: строка открывается, шаги идут live, свой короткий список
 
 Type: task
-Status: claimed 2026-12-04T20:03Z
+Status: done 2026-12-04T21:05Z
+PR: #2624
 Branch: worfy-agent-activity/05
 Blocked by: 04
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 3; «Решено советником» («Шаги Subagent-ов не
@@ -46,18 +47,23 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 
       новый шаг появляется без перезагрузки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx` exit 0 · mac - · b7d1f927d6b98ffc2eb0ec8332cbb4b04355c8de
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx` exit 0 · mac - · 1867bb2689048502ba3079b0965b69b9c48fc3a5
+  - evidence: review pass · PR #2624 · - - · 662e370ab1abbf96e51687ae54a9c0d6c06aa339
 - [ ] Component test: после конца Subagent-а строка закрыта и выглядит как до Ticket-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · b7d1f927d6b98ffc2eb0ec8332cbb4b04355c8de
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · 1867bb2689048502ba3079b0965b69b9c48fc3a5
+  - evidence: review pass · PR #2624 · - - · 662e370ab1abbf96e51687ae54a9c0d6c06aa339
 - [ ] Unit test store: шаги многих Subagent-ов не вытесняют события главного потока из окна в 5000 событий; список
       шагов одного Subagent-а ограничен.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx` exit 0 · mac - · b7d1f927d6b98ffc2eb0ec8332cbb4b04355c8de
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · 1867bb2689048502ba3079b0965b69b9c48fc3a5
+  - evidence: review pass · PR #2624 · - - · 662e370ab1abbf96e51687ae54a9c0d6c06aa339
 - [ ] Unit test: `task_started` и `task_notification` с `task_type: local_bash` не дают строки Subagent-а и не входят
       в его шаги; шаг этого вызова Bash начинается с `tool_use` и кончается `tool_result`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx` exit 0 · mac - · b7d1f927d6b98ffc2eb0ec8332cbb4b04355c8de
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx` exit 0 · mac - · 1867bb2689048502ba3079b0965b69b9c48fc3a5
+  - evidence: review pass · PR #2624 · - - · 662e370ab1abbf96e51687ae54a9c0d6c06aa339
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47420997867/job/145361176659 · ci - · 662e370ab1abbf96e51687ae54a9c0d6c06aa339
 
 ## Итог
 

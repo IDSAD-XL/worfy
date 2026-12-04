@@ -171,3 +171,35 @@ Code: `src/renderer/session/Transcript.tsx:866-874` · key lines: 870, 872, 874
 3. Почему transcript из файла не показывает строк, хотя его события тоже можно провести через `statusTracker`?
    - Ответ: это Session вне worfy; её шаг без ответа мог давно кончиться, и Ticket требует для неё прежний вид.
    - Строки: `src/renderer/session/Transcript.tsx:870`, `src/renderer/session/Transcript.tsx:874`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of worfy-agent-activity 04 (the status line of a working Subagent), head 7a98141d4, two lenses.
+>
+> Round-1 finding fixed and confirmed: the med — no rail test that a finished Codex Subagent's line goes. The new test test/unit/subagent-nodes.test.tsx:1060 goes red on the mutant that survived round 1 (no `info.status === 'running'` check in SubagentsRail.tsx), both lenses.
+> Round-1 lows fixed, each with a red mutant: a Codex history row finds its line by `run.taskId` (Transcript.tsx, test subagent-nodes.test.tsx:1126); `mcpToolCall` steps of a Codex Subagent pass out under the thread id (codex-items.test.ts:396).
+> New behaviour in the delta, checked: subagentLinesOf drops the line tracker of a Session whose last event is `state: closed` (src/renderer/claude-home/subagents.ts:317-321); no lines are lost (a `closed` event already cleared Subagent lines in agent-status), a resumed Session rebuilds the tracker once and then counts per event; while closed the call is O(1). Test «a closed Session lets its lines go; resumed…» goes red without the check.
+> Deviations of round 1 stay accepted: (a) a Linked machine draws the lines from `agent.event`, the `claudeHome.subagents` answer is unchanged; (b) task_progress counters are not parsed.
+>
+> Ran: node scripts/vitest-electron.mjs on the unit and contract tests of the touched modules (subagent-nodes, codex-items, codex-session, agent-status, subagent-trees, session-view, session-rail-discovery and others; 572/572 in the correctness lens) exit 0; pnpm typecheck exit 0; 6 mutants exit 1, trees restored. Not run: real Codex or Claude Code, Electron, a Linked machine (by rule); the full suite runs in CI.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 345642
+
+Code: `test/unit/subagent-nodes.test.tsx:1060-1060` · key lines: 1060
+
+```tsx
+  it('the rail: a Codex Subagent the tree says is done shows no line, though a step of its thread came; a running one beside it does', async () => {
+```
+
+Code: `src/renderer/claude-home/subagents.ts:317-321` · key lines: 317
+
+```ts
+const closed = (events: readonly AgentEvent[]): boolean => {
+  const last = events.at(-1)
+  return last?.type === 'state' && last.state === 'closed'
+}
+
+```

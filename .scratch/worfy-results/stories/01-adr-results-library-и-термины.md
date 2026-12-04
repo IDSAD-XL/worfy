@@ -175,3 +175,85 @@ test/contract/docs.test.ts test/unit/adr-section.test.tsx test/unit/check-featur
 3. Когда worfy запускает `git log` за временем результатов?
    - Ответ: отдельным процессом и только когда main-ветка сдвинулась, а окно запросило список
    - Строки: `docs/adr/0120-results-and-library.md:71-72`
+
+## 10. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 3 of worfy-results 01 (ADR-0120 «Results and Library»), head 5d9236345, spec lens (the round-2 finding was this lens's; the correctness lens gave VERIFIED in round 2 on the same decision).
+>
+> Round-2 med fixed: the Pin refusal now matches the code. A `project` call from a Linked machine window goes to the Project's Machine (src/renderer/ipc.ts:60-62), arrives through src/main/link/ipc-adapter.ts:243-273 with a sender id `link:<machineId>/<n>` (:101), so `isRemoteCall` (src/main/link/caller.ts:20-25) is true; such a refusal already exists (src/main/ipc/projects.ts:334); at Read only the adapter refuses earlier with a reason (:261). So a Linked machine gets a refusal with a reason at every access level. The mechanism reads the same in ADR-0120 :108-115 and :132-133, the ADR-0005 Amendment :234-236, CONTEXT.md:399 and «Итог». It matches the spec («a Card cannot be pinned from a Linked machine window») and ticket 09 item 5; the spec's «pinning is a write» is named as the contradiction resolved.
+>
+> Low (not blocking, for ticket 09): ADR-0120:114 «the Linked machine window does not offer Pin» vs ticket 09's component test (line 41) «cannot pin, the reason is visible» — better: Pin is disabled and shows the reason.
+>
+> Ran: node scripts/check-feature-docs.mjs exit 0; node scripts/vitest-electron.mjs test/unit/docs-adr-order.test.ts test/contract/docs.test.ts 36/36 exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 122567
+
+Code: `src/renderer/ipc.ts:60-62` · key lines: 60
+
+```ts
+export function routeOf(channel: string): Route {
+  const access = accessOf(channel)
+  return access === 'project' || access === 'desktop' ? 'window-machine' : 'this-machine'
+```
+
+Code: `src/main/link/ipc-adapter.ts:243-273` · key lines: 243
+
+```ts
+  async call(peer: LinkPeer, channel: string, input: unknown, machineName: string): Promise<IpcResult<unknown>> {
+    const registered = this.listeners.get(IPC_CHANNEL_PREFIX + channel)
+    // A name declared again with another mark since it was registered counts as closed (channels.ts).
+    const entry = registered !== undefined && accessOf(channel) === registered.access ? registered : undefined
+    let sender: LinkSender | null
+    if (entry?.access === 'link') {
+      sender = peer.link
+    } else {
+      sender = peer.projectClient
+      if (sender === null) {
+        peer.refused(channel, 'access is off')
+        return { ok: false, error: accessOffRefusal(machineName) }
+      }
+      if (entry?.access !== 'project') {
+        peer.refused(channel, 'not open to Linked machines')
+        return { ok: false, error: notOpenRefusal(channel) }
+      }
+      // The level of the client the call came in on: one already running finishes by its own.
+      if (sender.readOnly && entry.use !== 'read') {
+        peer.refused(channel, 'access is read-only')
+        return { ok: false, error: readOnlyRefusal(machineName) }
+      }
+    }
+    // A Project local to this Machine does not exist for a Linked machine (caller.ts): a call that
+    // names it is refused before its input is parsed, and no handler runs.
+    const local = localProjectIn(channel, input)
+    if (local !== null) {
+      peer.refused(channel, 'a Project local to this Machine')
+      return { ok: false, error: localProjectRefusal(local.name) }
+    }
+    const event = { senderFrame: { url: linkFrameUrl(peer.machineId) }, sender } as unknown as IpcMainInvokeEvent
+```
+
+Code: `src/main/link/caller.ts:20-25` · key lines: 20
+
+```ts
+export function isRemoteCall(event: { readonly sender?: unknown }): boolean {
+  const sender = event.sender
+  if (typeof sender !== 'object' || sender === null) return false
+  // A client of a link connection, like any client without a window, has a string id.
+  return typeof (sender as { id?: unknown }).id === 'string'
+}
+```
+
+Code: `src/main/ipc/projects.ts:334-334` · key lines: 334
+
+```ts
+  if (stored?.localOnly === true && isRemoteCall(event)) throw new Error(localProjectRefusal(stored.name))
+```
+
+Code: `CONTEXT.md:399-399` · key lines: 399
+
+```md
+Card, закреплённая вкладкой Project panel, чтобы работать с ней рядом с разговором Orchestrator-а; одна на Project. Это та же Card, с тем же мостом и теми же правами, что на Canvas, а не копия: её Node-ы на Canvas не меняются. Закрепляют её Pin в деталях Card-а или «+» → Pin a Card; запись — в папке данных Project-а, в репозиторий не попадает; из окна Linked machine закрепить Card нельзя ни при каком уровне доступа, даже Full access: окно Linked machine Pin не предлагает, а Machine Project-а отказывает с причиной каждому Pin, пришедшему через Link ([ADR-0120](docs/adr/0120-results-and-library.md), Amendment [ADR-0005](docs/adr/0005-worfy-own-state-inventory.md) от 2026-12-04).
+```
