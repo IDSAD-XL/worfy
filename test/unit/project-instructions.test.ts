@@ -114,9 +114,19 @@ describe('listInstructions: the files the agents of a Project read', () => {
     expect(await listInstructions({ repos: [{ name: 'bare', path: app }], claudeConfig, profileDir: null, harness: locateHarness({ claudeHome: claudeConfig, harnessHome }) })).toEqual([])
   })
 
-  it('a folder named CLAUDE.md is no file and is not listed; a link to a file is, with the size of the file', async () => {
+  it('a folder named CLAUDE.md is no file and is not listed', async () => {
     const app = join(fixture, 'app')
     await mkdir(join(app, 'CLAUDE.md'), { recursive: true })
+    await file(join(app, 'AGENTS.md'), 'rules\n')
+    const claudeConfig = join(fixture, 'claude')
+    const list = await listInstructions({ repos: [{ name: 'app', path: app }], claudeConfig, profileDir: null, harness: locateHarness({ claudeHome: claudeConfig, harnessHome: join(fixture, 'none') }) })
+    expect(list.map(({ name, size }) => ({ name, size }))).toEqual([{ name: 'AGENTS.md', size: 6 }])
+  })
+
+  // A link to a file needs a privilege on Windows, as in claude-memory-delete.test.ts.
+  it.skipIf(process.platform === 'win32')('a link to a file is listed, with the size of the file', async () => {
+    const app = join(fixture, 'app')
+    await mkdir(app, { recursive: true })
     const shared = await file(join(fixture, 'shared', 'AGENTS.md'), 'shared rules\n')
     await symlink(shared, join(app, 'AGENTS.md'))
     const claudeConfig = join(fixture, 'claude')
@@ -190,7 +200,8 @@ describe('the projectInstructions channels', () => {
     expect(await tree(fixture)).toEqual(before)
   })
 
-  it('open: an id that is none of the list, a file gone since, and a link to something not Markdown are refused, nothing opened', async () => {
+  /** The handlers over the fixture Project, the files main lists, and what Open answers for an id. */
+  async function opener() {
     const places = await project()
     const openFile = vi.fn(async (path: string) => (path === '' ? 'no path' : ''))
     const handlers = projectInstructionsHandlers({ places: async () => places, openFile })
@@ -201,11 +212,22 @@ describe('the projectInstructions channels', () => {
         (error: unknown) => String(error),
       )
     }
-    expect(await refused('/etc/passwd')).toMatch(/not one of the Instructions/)
     const { files } = (await call(handlers, 'projectInstructions.list', { projectId: 'p-shop' })) as { files: { id: string; kind: string; path: string }[] }
+    return { openFile, refused, files }
+  }
+
+  it('open: an id that is none of the list and a file gone since are refused, nothing opened', async () => {
+    const { openFile, refused, files } = await opener()
+    expect(await refused('/etc/passwd')).toMatch(/not one of the Instructions/)
     const profile = files.find((each) => each.kind === 'profile')!
     await rm(profile.path)
     expect(await refused(profile.id)).toMatch(/not one of the Instructions/)
+    expect(openFile).not.toHaveBeenCalled()
+  })
+
+  // A link to a file needs a privilege on Windows, as in claude-memory-delete.test.ts.
+  it.skipIf(process.platform === 'win32')('open: a link to something not Markdown is refused, nothing opened', async () => {
+    const { openFile, refused, files } = await opener()
     // AGENTS.md of api now links to an app bundle: listed by its name, never handed to the system to open.
     const api = files.find((each) => each.path === join(fixture, 'shop', 'api', 'AGENTS.md'))!
     await rm(api.path)
