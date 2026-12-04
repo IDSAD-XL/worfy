@@ -34,13 +34,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 3; «Решение», пункт 
 
 - [ ] Component test: во время хода в Session view в конце transcript-а стоит строка статуса со временем шага; после
       конца хода строки нет.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-status-line.test.tsx` exit 0 (end of the transcript: line with the step time, Thinking…, Waiting for your permission; none once the turn ended) · mac - · 266e4ec22
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-status-line.test.tsx` exit 0 (end of the transcript: line with the step time, Thinking…, Waiting for your permission; none once the turn ended) · mac - · e985232de
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <52 unit files of the touched modules>` exit 0 (after the rebase onto main, 1471 tests) · mac - · 46577885a
 - [ ] Component test: Session Node показывает строку статуса вместо `Working…`; длинная строка обрезается.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-product.test.tsx` exit 0 (describe «the status line of a running Session on its Node»: in place of Working…, cut to 48 and to the Node width) · mac - · 266e4ec22
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-product.test.tsx` exit 0 (describe «the status line of a running Session on its Node»: in place of Working…, cut to 48 and to the Node width) · mac - · e985232de
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-node-product.test.tsx` exit 0 (review r1: a window opened during a wait reads Waiting for your permission with no time; line above the answer; room kept under the line) · mac - · 46577885a
 - [ ] Codex Session показывает строку по тем же правилам (test на событиях Codex).
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-status-line.test.tsx test/unit/session-node-product.test.tsx` exit 0 (Codex commandExecution and fileChange items in the Session view and on the Node) · mac - · 266e4ec22
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-status-line.test.tsx test/unit/session-node-product.test.tsx` exit 0 (Codex commandExecution and fileChange items in the Session view and on the Node) · mac - · e985232de
 - [ ] Product Session выглядит как до Ticket-а: одна строка статуса и Live summary.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-status-line.test.tsx test/unit/product-transcript.test.tsx test/unit/advisor-status.test.tsx` exit 0 (one product-status line and Live summary, no session-status-line) · mac - · 266e4ec22
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-status-line.test.tsx test/unit/product-transcript.test.tsx test/unit/advisor-status.test.tsx` exit 0 (one product-status line and Live summary, no session-status-line) · mac - · e985232de
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
