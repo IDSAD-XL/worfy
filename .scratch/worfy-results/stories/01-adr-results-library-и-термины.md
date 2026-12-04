@@ -35,7 +35,7 @@ Code: `docs/adr/0120-results-and-library.md:30-38` · key lines: 32, 34, 36
 
 ## 3. Время результата — по виду, `git log` вне main thread
 
-Code: `docs/adr/0120-results-and-library.md:68-74` · key lines: 68, 69, 72
+Code: `docs/adr/0120-results-and-library.md:71-77` · key lines: 71, 72, 75
 
 ```md
    - Время из commit-а даёт `git log` (на этом репозитории 0,07–0,3 с). Он идёт отдельным процессом, не в main thread, и
@@ -56,7 +56,7 @@ Code: `docs/adr/0120-results-and-library.md:68-74` · key lines: 68, 69, 72
 
 ## 4. Файл Evidence из того же commit-а, что и его строка
 
-Code: `docs/adr/0120-results-and-library.md:89-97` · key lines: 89, 92, 95
+Code: `docs/adr/0120-results-and-library.md:92-100` · key lines: 92, 95, 98
 
 ```md
    - Адрес файла Evidence несёт commit, из которого прочитана строка Evidence; байты файла берутся из git objects этого
@@ -72,7 +72,7 @@ Code: `docs/adr/0120-results-and-library.md:89-97` · key lines: 89, 92, 95
 
 - Что делает: переносит чтение байтов Evidence с диска на git objects commit-а строки и оставляет диск там, где ADR-0107
   и так читает рабочее дерево.
-- Почему здесь: решение владельца Q48; перечень случаев с диском — пункт 1 и «Последствия» ADR-0107. Что имена файлов и
+- Почему здесь: решение владельца Q48; перечень случаев с диском — пункты 1, 4 и «Последствия» ADR-0107. Что имена файлов и
   предел 8 MB store Evidence остаются, решил Ticket: spec об этом молчит.
 - Без него: у папки, отставшей от main, новая строка Evidence показывала бы «File not found».
 - Требование: [Что строить](../issues/01-adr-results-library-и-термины.md#что-строить)
@@ -88,7 +88,7 @@ Code: `docs/adr/0107-workflow-read-from-main-branch.md:108-115` · key lines: 10
   commit-а main-ветки, а сами скриншоты и клипы — с диска, из корня Ticket-ов (`evidenceImageStore`,
   `src/main/images/stores.ts`): у отставшей папки новая строка давала «File not found». Теперь адрес файла Evidence
   несёт commit, из которого прочитана строка, и байты берутся из git objects этого commit-а, отдельным процессом git.
-  Где пункт 1 и «Последствия» оставляют рабочее дерево — Silent mode, корень Ticket-ов вне git, main-ветка, которая не
+  Где пункты 1, 4 и «Последствия» оставляют рабочее дерево — Silent mode, корень Ticket-ов вне git, main-ветка, которая не
   разрешается, `local-green` с папкой на main или на ветке Ticket-а, корень над несколькими repository, — файл
   по-прежнему с диска. Имена файлов store Evidence, предел 8 MB и перемотка клипа не меняются; код — Ticket 04 Epic-а.
 ```
@@ -103,14 +103,15 @@ Code: `docs/adr/0107-workflow-read-from-main-branch.md:108-115` · key lines: 10
 
 ## 6. Amendment ADR-0005 — Pinned Card и картинки в папке данных Project-а
 
-Code: `docs/adr/0005-worfy-own-state-inventory.md:230-237` · key lines: 230, 233, 235
+Code: `docs/adr/0005-worfy-own-state-inventory.md:230-238` · key lines: 230, 234, 236
 
 ```md
 - 2026-12-04 — Epic `worfy-results`, Ticket 01 ([ADR-0120](0120-results-and-library.md), пункты 6 и 7): ещё две записи в
   `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ами 07, 08 (картинки) и 09 (Pinned
   Card); как снимается картинка, решает ADR spike-а, Ticket 02.
   - **Pinned Card** — одна на Project: какая Card закреплена вкладкой Project panel. Пишет только main, по Pin в деталях
-    Card-а или «+» → Pin a Card; Node-ы Card-а на Canvas не меняются. Из окна Linked machine закрепить Card нельзя.
+    Card-а или «+» → Pin a Card; Node-ы Card-а на Canvas не меняются. Из окна Linked machine закрепить Card нельзя
+    ни при каком уровне доступа: Pin — канал `local`, и Linked machine с Full access этот файл тоже не пишет.
   - **Картинки Card-ов и прототипов** — снимки для плиток Results и Library. Пишет только main, после снимка; лежат
     рядом с данными Card-а и уходят вместе с Card-ой и с Project-ом. Отдаются только своей Machine: Linked machine
     вместо них видит плитку «Preview on the other Machine».
@@ -118,8 +119,11 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:230-237` · key lines: 230, 23
 
 - Что делает: вносит две новые записи в инвентарь собственного состояния worfy.
 - Почему здесь: файл назван в тикете; «Закреплённая Card и картинки — папка данных Project-а» — spec, «Где живёт
-  состояние». Имена файлов не названы: их выберут Ticket-ы 07–09 вместе с кодом записи.
-- Без него: Ticket-ы 07–09 писали бы файлы, которых нет в инвентаре ADR-0005.
+  состояние». Имена файлов не названы: их выберут Ticket-ы 07–09 вместе с кодом записи. Pin — канал `local`, а не
+  `write`: spec говорит и «Закрепить Card из окна Linked machine нельзя», и «Закрепить Card — запись», а `write`
+  ADR-0066 отказывает только при Read only; выбрано прямое «нельзя» (ревью r1).
+- Без него: Ticket-ы 07–09 писали бы файлы, которых нет в инвентаре ADR-0005, а Linked machine с Full access могла бы
+  закрепить Card.
 - Требование: [Решения по реализации](../spec.md#решения-по-реализации)
 - Риски и пробелы test-ов: что ничего не пишется в репозиторий, проверят test-ы Ticket-ов 07–09.
 
@@ -161,10 +165,10 @@ test/contract/docs.test.ts test/unit/adr-section.test.tsx test/unit/check-featur
 1. Папка Project-а отстала от main, а в main появилась новая строка Evidence со скриншотом. Откуда worfy возьмёт байты
    скриншота в Full mode и откуда — в Silent mode?
    - Ответ: в Full mode — из git objects того commit-а, из которого прочитана строка; в Silent mode — с диска, как сейчас
-   - Строки: `docs/adr/0120-results-and-library.md:89-94`
+   - Строки: `docs/adr/0120-results-and-library.md:92-97`
 2. Почему за неделю с 158 Code stories плитки Results не заполнятся ими?
    - Ответ: плитки — только результаты с картинкой; Code stories идут одной строкой под плитками
    - Строки: `docs/adr/0120-results-and-library.md:34-35`
 3. Когда worfy запускает `git log` за временем результатов?
    - Ответ: отдельным процессом и только когда main-ветка сдвинулась, а окно запросило список
-   - Строки: `docs/adr/0120-results-and-library.md:68-69`
+   - Строки: `docs/adr/0120-results-and-library.md:71-72`

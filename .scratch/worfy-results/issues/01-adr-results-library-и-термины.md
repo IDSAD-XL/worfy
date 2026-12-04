@@ -43,11 +43,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решение», 1, 2, 4; �
 
 - [ ] ADR принят по форме проекта и называет все решения из «Что строить», 1, со ссылками на spec.
   - evidence: commit pass · worfy-results/01: ADR-0120 Results and Library, ADR-0107 and ADR-0005 amendments, glossary terms · - - · 99410510139cdab918aac374b119331dd7b27436
+  - evidence: commit pass · worfy-results/01: review r1 fixes in ADR-0120, the ADR-0107 and ADR-0005 amendments and CONTEXT.md · - - · 2b10586c148359d8cf6b612517cbbcbc10abef08
 - [ ] ADR-0107 и ADR-0005 несут датированные Amendment-ы.
   - evidence: commit pass · worfy-results/01: ADR-0120 Results and Library, ADR-0107 and ADR-0005 amendments, glossary terms · - - · 99410510139cdab918aac374b119331dd7b27436
+  - evidence: commit pass · worfy-results/01: review r1 fixes in ADR-0120, the ADR-0107 and ADR-0005 amendments and CONTEXT.md · - - · 2b10586c148359d8cf6b612517cbbcbc10abef08
 - [ ] В `CONTEXT.md` есть Result, Library и Pinned Card.
   - evidence: commit pass · worfy-results/01: ADR-0120 Results and Library, ADR-0107 and ADR-0005 amendments, glossary terms · - - · 99410510139cdab918aac374b119331dd7b27436
   - evidence: commit pass · worfy-results/01: Result time in CONTEXT.md names only the kinds with one rule · - - · ec46922d653fc3748f2584f50898d542f4f3cd5d
+  - evidence: commit pass · worfy-results/01: review r1 fixes in ADR-0120, the ADR-0107 and ADR-0005 amendments and CONTEXT.md · - - · 2b10586c148359d8cf6b612517cbbcbc10abef08
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -78,3 +81,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решение», 1, 2, 4; �
 - Права страницы на время снимка и способ снимка в ADR-0120 не записаны: это второй ADR Epic-а, его пишет spike
   (Ticket 02).
 - Feature pages не правились: поведение пока не изменилось, страницы — Ticket 10.
+
+Ревью r1 (REJECTED) исправлено:
+
+- **Pin — канал `local`, ни одна Linked machine Card не закрепляет, даже с Full access** (решение Orchestrator-а).
+  Spec противоречил сам себе: «Закрепить Card из окна Linked machine нельзя» (`spec.md:182-183`) против «Закрепить Card
+  — запись» (`spec.md:239-240`), а `write` ADR-0066 отказывает только при Read only. Взято прямое «нельзя»: link adapter
+  отказывает в канале `local` любой Linked machine до проверки уровня доступа. Так теперь говорят ADR-0120 (пункт 6 и
+  «чего не меняет»), Amendment ADR-0005 и `CONTEXT.md`.
+- Amendment ADR-0107 ссылается на пункты 1, 4 и «Последствия»: неразрешимая main-ветка — пункт 4.
+- В ADR-0120 записана вторая половина Q26: «+» — Scheduled tasks и Pin a Card.
+- «Других мест у раздела нет» помечено как довод самого ADR, а не spec-а.
