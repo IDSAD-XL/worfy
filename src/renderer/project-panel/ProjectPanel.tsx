@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
 import { PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, type AppSettingsPatch } from '../../shared/settings/app-settings'
+import { useFocusState } from '../focus/focus-state'
 import { useNavigation } from '../session/navigation'
 import type { RailBlock, RailBlockProps } from '../session/rail/index'
 import { SessionRail } from '../session/SessionRail'
 import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
 import { Divider } from '../theme/kit/Divider'
-import { rightInset } from '../toast/placement'
+import { fittingInset, rightInset } from '../toast/placement'
 import { PROJECT_PANEL_KEY_STEP, PROJECT_PANEL_STRIP, panelPlace, panelWidthMax, type PanelPlace } from './place'
 import './project-panel.css'
 import { WORK_SECTIONS, type WorkDetail, type WorkSection } from './work-sections'
@@ -59,6 +60,12 @@ function useBodyWidth(onWidth: (width: number) => void): (element: HTMLElement |
   )
 }
 
+function followResize(changed: () => void): () => void {
+  window.addEventListener('resize', changed)
+  return () => window.removeEventListener('resize', changed)
+}
+const windowWidthNow = (): number => window.innerWidth
+
 /** The width and the fold the person keeps, and the width shown while the edge is dragged or a write is under way. */
 function useKept() {
   // Two selections, not one object: a fresh object on every read would never settle.
@@ -109,9 +116,14 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
 
   // What the panel takes at the window's right edge, for the toasts and Getting started: the panel, the strip, or the
   // strip and the panel opened over the conversation. Nothing while another view is shown: the shell keeps the
-  // Session view mounted but hidden (shell/AppShell.tsx), and the toasts of the Canvas stand at the window's edge.
-  const shown = useNavigation((state) => state.view === 'session')
-  const inset = !shown ? 0 : place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP + (shownOver ? overWidth : 0)
+  // Session view mounted but hidden (shell/AppShell.tsx), and the toasts of the Canvas stand at the window's edge. Nor
+  // while focus mode covers the views with its layer (focus/focus-state.ts). Never more than leaves a whole toast
+  // inside the window (toast/placement.ts, fittingInset).
+  const sessionShown = useNavigation((state) => state.view === 'session')
+  const focusMode = useFocusState((state) => state.active)
+  const shown = sessionShown && !focusMode
+  const windowWidth = useSyncExternalStore(followResize, windowWidthNow)
+  const inset = !shown ? 0 : fittingInset(place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP + (shownOver ? overWidth : 0), windowWidth)
   useLayoutEffect(() => {
     rightInset.setState({ inset })
   }, [inset])

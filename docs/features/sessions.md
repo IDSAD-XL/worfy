@@ -397,7 +397,8 @@ panel over the conversation, and Esc closes it again. With the sidebar at its de
 shows the whole panel and one 800 pixels wide the strip. The chevron right of the tabs, "Collapse the Project panel",
 folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it. Toasts
 and Getting started stand at the right edge of the conversation, left of the panel, of the strip and of the panel opened
-over it; on any other view, at the window's edge. Every other Session, a read-only
+over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
+Every other Session, a read-only
 one too, has "← Orchestrator" at the start of its header; it opens the Orchestrator's conversation, as the palette's
 "Go to Orchestrator" does. A Subagent's window keeps its arrow back to its parent instead.
 

@@ -134,7 +134,16 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 
+/** The window's width, as the panel reads it for the toasts (jsdom's own is 1024 px). */
+function setWindowWidth(width: number): void {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+  act(() => {
+    window.dispatchEvent(new Event('resize'))
+  })
+}
+
 afterEach(() => {
+  setWindowWidth(1024)
   vi.restoreAllMocks()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   if (!hadObserver) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
@@ -440,9 +449,17 @@ describe('toasts and Getting started keep clear of the panel', () => {
     expect(region().style.right).toBe('calc(var(--space-4) + 40px)')
   })
 
-  it('the panel opened over the conversation: toasts stand left of it, not over it; closed, left of the strip again', async () => {
+  /** The left edge of the stack in a window `windowWidth` px wide: toast.css puts it 16 px plus the inset from the right, 360 px wide. */
+  const toastLeft = (windowWidth: number): number => {
+    const inset = Number(/\+ (\d+)px\)$/.exec(region().style.right)?.[1] ?? 0)
+    return windowWidth - 16 - inset - 360
+  }
+
+  it('the panel opened over the conversation: toasts stand left of it, not over it, where the window has room; closed, left of the strip again', async () => {
+    // 940 px: a body of 676 px folds the panel into the strip, and the window still holds a toast left of the open panel.
+    setWindowWidth(940)
     const { toasts } = await mount()
-    setRoom(bodyIn(800))
+    setRoom(bodyIn(940))
     act(() => {
       toasts.showToast({ kind: 'info', text: 'Saved' })
     })
@@ -452,6 +469,38 @@ describe('toasts and Getting started keep clear of the panel', () => {
     expect(region().style.right).toBe('calc(var(--space-4) + 440px)')
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     expect(region().style.right).toBe('calc(var(--space-4) + 40px)')
+  })
+
+  it.each([
+    ['the panel at 400 px', undefined],
+    ['a saved panel of 640 px', 640],
+  ])('a window of 800 px, %s opened over the conversation: the toast stays whole inside the window, 16 px from its left edge', async (_name, width) => {
+    if (width !== undefined) settings = { ...defaultAppSettings(), projectPanel: { width }, revision: 3 }
+    setWindowWidth(800)
+    const { toasts } = await mount()
+    setRoom(bodyIn(800))
+    act(() => {
+      toasts.showToast({ kind: 'info', text: 'Saved' })
+    })
+    fireEvent.click(strip()!)
+    expect(panel()!.dataset.over).toBe('true')
+    // 800 − 16 − 360 − 16: the stack overlaps the open panel rather than leave the window.
+    expect(region().style.right).toBe('calc(var(--space-4) + 408px)')
+    expect(toastLeft(800)).toBe(16)
+  })
+
+  it('focus mode covers the views: the toasts go back to the window edge, and left of the panel once it ends', async () => {
+    const { toasts } = await mount()
+    const focus = await import('../../src/renderer/focus/focus-state')
+    setRoom(bodyIn(1600))
+    act(() => {
+      toasts.showToast({ kind: 'info', text: 'Saved' })
+    })
+    expect(region().style.right).toBe('calc(var(--space-4) + 400px)')
+    act(() => focus.setFocusActive(true))
+    expect(region().style.right).toBe('')
+    act(() => focus.setFocusActive(false))
+    expect(region().style.right).toBe('calc(var(--space-4) + 400px)')
   })
 
   it('another view shown — the Session view only hidden — puts the toasts back at the window edge; the Session view again, left of the panel', async () => {
