@@ -1,7 +1,8 @@
 # 08 — Context Map: popover у кольца context meter, вариант A прототипа, семь цветовых токенов для двух тем
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T18:45Z
+Branch: worfy-agent-activity/08
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 8; «Решение», пункт 4; «Решения владельца», 2026-12-04, ответ на вопрос 3
 («Давай А»); «Решено советником» («Context Map», «Вид», «Цвета частей»); «Решения по реализации» («Context Map»);

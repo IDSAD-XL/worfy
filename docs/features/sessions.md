@@ -397,6 +397,16 @@ at 60% and 85%. Before the first report it says "no data". The tooltip reads
 the Limits in the toolbar do. The first figure shows at once, and so does every new one
 under Reduce motion.
 
+**Context Map.** Once the meter has a figure, the ring is a button: a click, Enter or Space opens the Context Map, a
+popover over it. On top it says what is used, what is left before autocompact, the ring's figure and the window. Under
+that a thin bar spans the window: the parts of the context in their colours, the free space, the room autocompact keeps
+(hatched) and a mark at the threshold. The list below gives each part with its colour, name, tokens and share of what
+is used, in a fixed order: Messages, System tools, Memory files, MCP tools, System prompt, Skills, Custom agents. A
+part's colour stays the same whatever its size. A row with items opens into its five largest: kinds of messages, system
+tools, memory files, MCP servers with their tools, sections of the system prompt, skills or agent types. The last row is the free space. The numbers are those of the
+last answer and of the last compaction, not of a running turn. A Session whose agent reports only the total, as Codex
+does, gets the line "No breakdown: this Session’s agent reports only the total." under the total and the window.
+
 **Lines before a cache loss.** Three lines say what the next request reads again when the prompt cache is lost. None of
 them asks anything or holds the action back.
 
