@@ -172,7 +172,8 @@ Code: `src/renderer/shell/ProjectSettings.tsx:236-250` · key lines: 238, 247, 2
 - `pnpm typecheck` — exit 0; `pnpm lint` (с `check-personal`, `check-feature-docs`, `evidence-check`) — exit 0.
 - Мутанты, все красные: сохранённый Masking теряется при Save без него; канал чтения списка `project` вместо `local`;
   переключение категории хранится и при значении уровня; умолчание `secrets`; список без `ownWordList`; окно всегда
-  шлёт `masking`.
+  шлёт `masking`. После раунда 1 ревью добавлены test-ы и красные мутанты: любая строка как категория
+  (`z.record(z.string(), …)`); ползунок оставляет переключения; Detect only не выключается; список без пределов.
 
 ## Проверить себя
 
