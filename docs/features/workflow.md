@@ -195,7 +195,7 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   no such commit (a Silent story whose Ticket has no PR yet, a commit this clone does not have), the story's own code
   is shown, marked as the code of the PR's head with the reason.
 - **A Code story opens from where its Epic or Ticket is.** The Story view shows a story over the whole main area; Esc
-  goes back to the Canvas. It opens from **Code story** on the Epic frame, beside its archived Sessions, and in the
+  goes back to the view it was opened from, and to the Canvas when the Command palette or a toast opened it. It opens from **Code story** on the Epic frame, beside its archived Sessions, and in the
   frame's **⋯**; from **Code story** on a Ticket card, beside **Open PR**; from **Code story** of a pull request in
   [Pull requests](pr-inbox.md); from the Command palette's **Open code story**, a row per Epic and per Ticket with a
   story; and from the toast "The Code story of Epic <name> is ready" with **Open**. On a card **Code story** is inactive,

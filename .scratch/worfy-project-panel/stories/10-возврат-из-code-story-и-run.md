@@ -101,14 +101,17 @@ function storyCommands({ project, model }: CommandContext): PaletteCommand[] {
 ```
 
 - Что делает: команды палитры передают `'outside'`; так же — «Open Run history» палитры (`shell/views.tsx`), toast-ы
-  историй (`stories/use-story-toasts.ts`) и toast остановленного Run-а через новый `openRunFromToast`
-  (`flight-recorder/open.ts`, подключён в `main.tsx`).
+  историй (`stories/use-story-toasts.ts`) и toast остановленного Run-а: его подписку ставит новый
+  `installRunStopToasts` (`flight-recorder/open.ts`) с `openRunFromToast` за «Open history», а `main.tsx` только зовёт
+  его. Pull requests остаётся видом worfy: Esc из истории, открытой там, возвращает в Pull requests (так и в e2e
+  `test/e2e/code-story.spec.ts`).
 - Почему здесь: пункт 3 «Что строить» — открытые не из worfy возвращают туда же, куда сейчас. Этих файлов нет в «Где в
   коде»; без них пункт не выполнить, потому что по умолчанию вид запоминается.
 - Без него: история из палитры, открытой поверх разговора, по Esc возвращалась бы в разговор, а не на Canvas.
 - Требование: [Что строить](../issues/10-возврат-из-code-story-и-run.md#что-строить)
-- Риски и пробелы test-ов: подключение `openRunFromToast` в `main.tsx` test-ом не проверено — проверен сам
-  `openRunFromToast`.
+- Риски и пробелы test-ов: test проходит путь toast-а целиком — событие `autopilot.changed`, toast, «Open history», Esc;
+  сам вызов `installRunStopToasts()` в `main.tsx` test-ом не проверен. E2e с Pull requests локально не запускались,
+  их проверяет CI.
 
 ## 5. Как проверено
 
@@ -118,6 +121,10 @@ function storyCommands({ project, model }: CommandContext): PaletteCommand[] {
 - Unit-test-ы затронутых модулей, 53 файла — exit 0. `pnpm typecheck`, `pnpm lint` — exit 0.
 - Мутанты 6 из 6 красные: без ветки `'outside'`, запоминание и при открытии изнутри себя, место не расходуется, Esc
   снова на Canvas, палитра как вид, toast Run-а как вид.
+- Второй раунд (замечания review): test палитры проходит и строку Ticket-а `code-story:demo-cart/04`, test toast-а
+  Run-а идёт через `installRunStopToasts`. Мутанты 2 из 2 красные: строка Ticket-а без `'outside'`,
+  `installRunStopToasts` с `openRunHistory`. E2e `code-story.spec.ts` ждёт Pull requests после Esc из истории,
+  открытой там; `docs/features/workflow.md` говорит, куда ведёт Esc.
 
 ## Проверить себя
 

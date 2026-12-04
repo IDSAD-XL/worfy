@@ -9,12 +9,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { parseStory } from '../../src/shared/stories/parse'
 import type { Story, StoryFile } from '../../src/shared/stories/schema'
-import type { Epic, WorkflowModel } from '../../src/shared/workflow/types'
-import { openRunFromToast, openRunHistory } from '../../src/renderer/flight-recorder/open'
+import type { Epic, Ticket, WorkflowModel } from '../../src/shared/workflow/types'
+import { autopilotStateSchema } from '../../src/shared/ipc/autopilot'
+import { installRunStopToasts, openRunHistory } from '../../src/renderer/flight-recorder/open'
 import { RunHistoryView } from '../../src/renderer/flight-recorder/RunHistoryView'
+import { resetStopToasts, stopToastKey } from '../../src/renderer/flight-recorder/stop-toast'
 import { resetRunHistory } from '../../src/renderer/flight-recorder/store'
 import { buildCommands, type CommandContext } from '../../src/renderer/palette/commands'
-import { openSession, setView, useNavigation } from '../../src/renderer/session/navigation'
+import { forgetReturnPlaces, openSession, setView, useNavigation } from '../../src/renderer/session/navigation'
 import { VIEWS } from '../../src/renderer/shell/views'
 import { openMadeStory, openStoryFile } from '../../src/renderer/stories/open'
 import { StoryScreen } from '../../src/renderer/stories/StoryView'
@@ -23,6 +25,7 @@ import { pressToastAction, resetToasts, toasts } from '../../src/renderer/toast/
 
 const PROJECT = 'demo-cart-0000000a'
 const SESSION = { nodeId: 'orchestrator-1', projectId: PROJECT }
+const STOPPED_RUN = '2026-10-17T22-29-32-707Z-58e783'
 const FIXTURES = join(import.meta.dirname, '..', '..', 'harness', 'bin', 'tests', 'fixtures', 'code-story')
 
 function storyOf(name: string): StoryFile {
@@ -43,14 +46,36 @@ const EPIC: Epic = {
   ],
 }
 
+const TICKET_04: Ticket = {
+  epic: 'demo-cart',
+  num: 4,
+  slug: 'cart-total',
+  title: 'Cart total',
+  statusRaw: 'done',
+  state: 'done',
+  blockedRaw: null,
+  blockedNums: [],
+  blockedParsed: true,
+  files: [],
+  filesListed: true,
+  fromBranch: null,
+}
+
+/** The handlers main's events reach, by channel: what the fake bridge was asked to deliver. */
+let handlers: Map<string, (payload: unknown) => void>
+
 beforeEach(() => {
+  handlers = new Map()
   const bridge = {
     invoke: (channel: string) => {
       if (channel === 'stories.read') return Promise.resolve({ ok: true, value: { ok: true, story: STORY, path: 'demo-cart/stories/04-cart-total.md', dir: 'demo-cart/stories' } })
       if (channel === 'runs.list') return Promise.resolve({ ok: true, value: { runs: [] } })
       return Promise.resolve({ ok: false, error: `not in this test: ${channel}` })
     },
-    on: () => 1,
+    on: (channel: string, handler: (payload: unknown) => void) => {
+      handlers.set(channel, handler)
+      return 1
+    },
     off: () => undefined,
   } as unknown as WorfyBridge
   ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
@@ -61,6 +86,8 @@ afterEach(() => {
   cleanup()
   resetRunHistory()
   resetToasts()
+  resetStopToasts()
+  forgetReturnPlaces()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   useNavigation.setState({ view: 'canvas', opened: {}, offCanvas: {} })
 })
@@ -148,16 +175,20 @@ describe('Esc out of Run history', () => {
 
 describe('opened from outside the views: back to the Canvas, as before', () => {
   const paletteContext = (): CommandContext => {
-    const model: WorkflowModel = { root: '/repo/demo-cart', epics: [EPIC], tickets: [], error: null, branchErrors: [] }
+    const model: WorkflowModel = { root: '/repo/demo-cart', epics: [EPIC], tickets: [TICKET_04], error: null, branchErrors: [] }
     return { project: { id: PROJECT, name: 'demo-cart', path: '/repo/demo-cart', branch: 'main' }, projects: [], view: 'session', model, layoutNodes: [], history: [], adrs: [], tagFilter: null, createItems: [] }
   }
 
-  it('a Code story from the Command palette', async () => {
-    act(() => openSession(SESSION))
-    const command = buildCommands(paletteContext()).find((each) => each.id === 'code-story:demo-cart')
-    await storyFrom(() => command!.run() as Promise<unknown>)
-    press('Escape')
-    expect(view()).toBe('canvas')
+  it('a Code story from the Command palette: the Epic row and the Ticket row', async () => {
+    for (const id of ['code-story:demo-cart', 'code-story:demo-cart/04']) {
+      act(() => openSession(SESSION))
+      const command = buildCommands(paletteContext()).find((each) => each.id === id)
+      expect(command, id).toBeDefined()
+      await storyFrom(() => command!.run() as Promise<unknown>)
+      press('Escape')
+      expect(view(), id).toBe('canvas')
+      cleanup()
+    }
   })
 
   it('Run history from the Command palette', async () => {
@@ -184,9 +215,31 @@ describe('opened from outside the views: back to the Canvas, as before', () => {
     expect(view()).toBe('canvas')
   })
 
-  it('the toast of a Run that stopped', async () => {
+  it('the toast of a Run that stopped, as the window installs it (installRunStopToasts)', async () => {
+    const installed = Date.now()
+    installRunStopToasts(installed)
     act(() => openSession(SESSION))
-    await runsFrom(() => openRunFromToast(PROJECT, 'run-1'))
+    const stopped = autopilotStateSchema.parse({
+      projectId: PROJECT,
+      epic: 'demo-cart',
+      status: 'stopped',
+      wave: 1,
+      backgroundTasks: 0,
+      resumesAt: null,
+      reason: 'blocked-tickets',
+      message: null,
+      resumable: [],
+      stopping: false,
+      ticketsInWork: 0,
+      harnessBehind: null,
+      run: STOPPED_RUN,
+      ended: { at: installed + 1000, duration: 60_000, done: 1, blocked: 1 },
+      revision: 1,
+    })
+    act(() => handlers.get('autopilot.changed')?.(stopped))
+    const toast = toasts.getState().toasts.find((each) => each.key === stopToastKey(STOPPED_RUN))
+    expect(toast).toBeDefined()
+    await runsFrom(() => pressToastAction(toast!.id, 0))
     press('Escape')
     expect(view()).toBe('canvas')
   })

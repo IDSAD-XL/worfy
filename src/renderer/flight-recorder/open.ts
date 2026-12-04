@@ -2,6 +2,7 @@
 // when a Run stops, «History» in the Autopilot status line, «Run history» in an Epic's menu and the
 // palette command — all come through here.
 import { openReturnable, type OpenedFrom } from '../session/navigation'
+import { installStopToasts } from './stop-toast'
 import { askFocus, showRuns } from './store'
 
 /**
@@ -18,9 +19,17 @@ export function openRunHistory(projectId: string, run?: string, epic?: string, f
   return showing
 }
 
-/** "Open history" of the toast of a stopped Run (stop-toast.ts, handed in by main.tsx): opened from outside the views. */
+/** "Open history" of the toast of a stopped Run (stop-toast.ts): opened from outside the views. */
 export function openRunFromToast(projectId: string, run: string): Promise<void> {
   return openRunHistory(projectId, run, undefined, 'outside')
+}
+
+/**
+ * The toasts of stopped Runs for the app's window (main.tsx), with openRunFromToast behind "Open history"; `now` is
+ * when the window begins to listen. Returns the unsubscribe.
+ */
+export function installRunStopToasts(now = Date.now()): () => void {
+  return installStopToasts(openRunFromToast, now)
 }
 
 // The e2e test opens the screen through this until the entries exist: on only when the page defined

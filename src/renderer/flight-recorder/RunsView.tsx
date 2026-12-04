@@ -3,8 +3,8 @@
 // switched shows Run history. An entry that names a Run or an Epic — the toast of a stopped Run, «History»
 // of the Autopilot status line, «Run history» of an Epic's menu — shows Run history whatever was chosen.
 //
-// Run history stays mounted under Work track, hidden: its Esc back to the Canvas and its Canvas on another
-// Project hold for both halves.
+// Run history stays mounted under Work track, hidden: its Esc back to where the view was opened and its Canvas
+// on another Project hold for both halves.
 import { useEffect, type ReactNode } from 'react'
 import { ErrorBoundary } from '../shell/ErrorBoundary'
 import { SegmentedControl, type SegmentOption } from '../theme/primitives'

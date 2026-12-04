@@ -85,6 +85,11 @@ export function leaveReturnable(view: ReturnableView): void {
   setView(back)
 }
 
+/** Forgets every place Esc would go back to; tests start from here. */
+export function forgetReturnPlaces(): void {
+  returnTo.clear()
+}
+
 function without<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
   const rest = { ...record }
   delete rest[key]

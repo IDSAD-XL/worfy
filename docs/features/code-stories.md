@@ -226,7 +226,8 @@ from the main branch, or from the Workflow folder in Silent mode.
 **Where it opens.** The Story view takes the whole main area of the window, as Run history does
 ([Flight Recorder](flight-recorder.md)). Esc goes back to where the story was opened: the conversation of a Session
 (the same Session), the Canvas, Pull requests or another view. A story opened from the Command palette or a toast goes
-back to the Canvas. Picking another Project in the sidebar goes back to the Canvas too. With no story open it says "No Code story is open. A story opens from an Epic, a Ticket or a pull request."
+back to the Canvas. Picking another Project in the sidebar goes back to the Canvas too. With no story open it says
+"No Code story is open. A story opens from an Epic, a Ticket or a pull request."
 
 **The entries.**
 

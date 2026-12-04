@@ -57,10 +57,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решено советни�
   под Work track).
 - `src/renderer/palette/commands.ts` (оба «Open code story»), `src/renderer/shell/views.tsx` (палитра «Open Run
   history»), `src/renderer/stories/use-story-toasts.ts` (toast истории Epic-а и истории, сделанной кнопкой),
-  `src/renderer/main.tsx` (toast остановленного Run-а — новый `openRunFromToast`): передают `'outside'`. Без этого пункт
-  3 не выполнить: по умолчанию вид запоминается.
+  `src/renderer/main.tsx` (toast остановленного Run-а: подписку ставит новый `installRunStopToasts` из
+  `flight-recorder/open.ts` с `openRunFromToast`, `main.tsx` только зовёт его): передают `'outside'`. Без этого пункт 3
+  не выполнить: по умолчанию вид запоминается.
 - `test/unit/palette-commands.test.tsx`: ожидаемые аргументы `openRunHistory` из палитры.
-- `docs/features/code-stories.md`, `flight-recorder.md`, `work-track.md` (только английские страницы): куда ведёт Esc.
+- `test/e2e/code-story.spec.ts`: история, открытая в Pull requests, по Esc возвращается в Pull requests (два места и
+  название test-а). Локально не запускался, проверяет CI.
+- `src/renderer/flight-recorder/RunsView.tsx`: только комментарий о том, куда ведёт Esc.
+- `docs/features/code-stories.md`, `flight-recorder.md`, `work-track.md`, `workflow.md` (только английские страницы):
+  куда ведёт Esc.
 - Test назван `test/unit/view-return.test.tsx`, а не `.ts`: `.ts`-test-ы проверяются tsconfig-ом Node без DOM и JSX, а
   test рисует StoryScreen и RunHistoryView.
 
