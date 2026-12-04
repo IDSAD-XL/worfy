@@ -398,6 +398,11 @@ export interface LaunchApproval {
   judge(request: ApprovalRequest, at: ApprovalAt): Promise<Decision>
   /** Whether a parked request may wait for the owner now: not while the run stops (worfy-auto-approve ticket 07); absent: it may. */
   parks?(): boolean
+  /**
+   * A scheduled run's answer about a push (src/main/schedules/approval.ts, judgePush; worfy-schedules ticket 06), which
+   * the Claude driver's hook asks before it puts the push to the owner. Absent: any other run; the hook asks nothing.
+   */
+  judgePush?(request: ApprovalRequest, at: ApprovalAt): Promise<{ answer: 'refuse' | 'ask'; decision: Decision }>
 }
 
 /** One run's side of the policy (openRunApproval). */

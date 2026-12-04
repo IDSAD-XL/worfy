@@ -10,18 +10,19 @@ import { SOURCE_CHECK_KINDS } from './schedule/settings'
  * Where an item came from: the seven sources the core follows in main, the CI of a Project's main branch (`ci`) and a
  * rule of a Project's settings (`rule`) — the last two given by the duties (worfy-assistant ticket 07) — and the outside
  * sources the checks read through claude.ai connectors (ticket 11), one per kind of check of a source
- * (SOURCE_CHECK_KINDS; the check `main-ci` gives `ci` items, ticket 21).
+ * (SOURCE_CHECK_KINDS; the check `main-ci` gives `ci` items, ticket 21). A scheduled run gives `schedule` items
+ * (worfy-schedules ticket 06, src/main/schedules/run.ts), whether the Assistant is on or not.
  */
-export const ATTENTION_SOURCES = ['session', 'ticket-waits', 'pr-inbox', 'workflow', 'autopilot', 'health', 'limits', 'ci', 'rule', ...SOURCE_CHECK_KINDS] as const
+export const ATTENTION_SOURCES = ['session', 'ticket-waits', 'pr-inbox', 'workflow', 'autopilot', 'health', 'limits', 'ci', 'rule', 'schedule', ...SOURCE_CHECK_KINDS] as const
 export const attentionSourceSchema = z.enum(ATTENTION_SOURCES)
 export type AttentionSource = z.infer<typeof attentionSourceSchema>
 
 /**
  * What an item is about. The spec names PR, Ticket, Session, Run and a source's message; a Health check row
- * (`check`) and a Limits window (`limit`) are subjects of their own.
+ * (`check`), a Limits window (`limit`) and a Schedule (`schedule`, worfy-schedules ticket 06) are subjects of their own.
  */
 export const attentionSubjectSchema = z.object({
-  kind: z.enum(['pr', 'ticket', 'session', 'run', 'message', 'check', 'limit']),
+  kind: z.enum(['pr', 'ticket', 'session', 'run', 'message', 'check', 'limit', 'schedule']),
   id: z.string().min(1),
   /** How the subject is named on screen. */
   label: z.string(),

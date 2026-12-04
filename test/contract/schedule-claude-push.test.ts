@@ -1,0 +1,151 @@
+// The push of a scheduled run on Claude Code (worfy-schedules ticket 06; ADR-0118, how Q1 of the spec holds, variant
+// (d)): over the real Session registry, Node Sessions and Claude driver on the fake agent (WORFY_AGENT=fake), whose
+// PreToolUse hooks are the ones sessionOptions() gives Claude Code. A `git push` of the run's Session asks the run's
+// judgePush and then waits for the owner on the Session's gate; once the Session is given to a person, a push of theirs
+// is never put to the run's judgePush and never parked. A Session worfy continues after a restart (ADR-0108) gets the
+// run's freshly opened launch, so its push waits for the owner again.
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ApprovalRequest } from '../../src/main/agent/auto-approve/policy'
+import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
+import { NodeSessions } from '../../src/main/agent/node-sessions'
+import { SessionRegistry } from '../../src/main/agent/session'
+import { SessionSettingsStore } from '../../src/main/agent/session-settings'
+import { LayoutStore } from '../../src/main/layout/store'
+import type { ScheduleApproval } from '../../src/main/schedules/approval'
+import { canvasRunResume, canvasRunSessions, scheduleLaunch, type RunSession } from '../../src/main/schedules/run'
+import { sessionOptions } from '../../src/main/vendors/claude/options'
+import { PUSH_DENIED_MESSAGE } from '../../src/main/vendors/claude/push-guard'
+import { fakePreToolUse } from '../../src/main/vendors/claude/query'
+import { claudeSessions } from '../../src/main/vendors/claude/session'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [] },
+}))
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const AGENT_SCRIPTS = join(REPO, 'test', 'fixtures', 'agent-scripts')
+const PROJECT = 'demo-000006b0'
+const WAIT_MS = ms(10_000)
+const runtime = { packaged: false, resourcesPath: '/nowhere', platform: process.platform, arch: process.arch }
+
+let scratch: string
+let worktree: string
+let registry: SessionRegistry | null = null
+
+beforeEach(() => {
+  scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-sch06-claude-')))
+  worktree = join(scratch, 'repo', '.claude', 'worktrees', 'schedule-audit-20261204-0740')
+  mkdirSync(worktree, { recursive: true })
+  mkdirSync(join(scratch, 'data', PROJECT), { recursive: true })
+  mkdirSync(join(scratch, 'claude-home'))
+  vi.stubEnv('WORFY_CLAUDE_HOME', join(scratch, 'claude-home'))
+})
+
+afterEach(() => {
+  registry?.closeAll()
+  registry = null
+  vi.unstubAllEnvs()
+  removeTestTree(scratch)
+})
+
+/** The run's policy: its judge allows everything, judgePush puts every push to the owner, and both count their calls. */
+function policy(): ScheduleApproval & { pushes: ApprovalRequest[] } {
+  const pushes: ApprovalRequest[] = []
+  return {
+    pushes,
+    runTemp: '/nowhere/run-temp',
+    launch: { mode: () => 'on', environment: () => ({}), judge: () => Promise.resolve({ outcome: 'allow', rule: 'inside-worktree', hint: null, targets: [] }) },
+    judgePush: (request) => {
+      pushes.push(request)
+      return Promise.resolve({ answer: 'ask', decision: { outcome: 'park', rule: 'git-push', hint: null, targets: [] } })
+    },
+    close: () => Promise.resolve(),
+  }
+}
+
+function setup() {
+  const calls: FakeCall[] = []
+  // Claude Code runs the PreToolUse hooks sessionOptions() gives it; the fake agent runs the same ones.
+  const claude = claudeSessions(
+    fakeQueryFactory({
+      scriptsDir: AGENT_SCRIPTS,
+      script: 'schedule-push',
+      record: (call) => calls.push(call),
+      preToolUse: (request) => Promise.resolve(fakePreToolUse(sessionOptions({ cwd: request.cwd, env: {}, runtime, unattended: request.unattended === true, ...(request.pushGuard === undefined ? {} : { pushGuard: request.pushGuard }) }).hooks)),
+    }),
+  )
+  const sessions = new SessionRegistry({ sessionsOf: () => claude })
+  registry = sessions
+  const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
+  const nodes = new NodeSessions({
+    layout,
+    projectPath: () => join(scratch, 'repo'),
+    registry: sessions,
+    settings: new SessionSettingsStore((projectId) => join(scratch, 'data', projectId)),
+    claude: () => Promise.resolve({ live: [], history: [] }),
+    isDirectory: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
+    broadcast: () => undefined,
+    publish: () => undefined,
+  })
+  const events: { sessionId: string; event: AgentEvent }[] = []
+  const follow = (session: RunSession): void => {
+    session.observe((sessionId, event) => events.push({ sessionId, event }))
+  }
+  const requests = (): Extract<AgentEvent, { type: 'permission_request' }>[] => events.map(({ event }) => event).filter((event): event is Extract<AgentEvent, { type: 'permission_request' }> => event.type === 'permission_request')
+  const permissions = (): Extract<FakeCall, { kind: 'permission' }>[] => calls.filter((call): call is Extract<FakeCall, { kind: 'permission' }> => call.kind === 'permission')
+  const answer = (session: RunSession, n: number, option: 'allow' | 'deny'): boolean => sessions.get(session.sessionId()).answerPermission(requests()[n]!.requestId, option)
+  return { nodes, sessions, events, follow, requests, permissions, answer }
+}
+
+describe('a scheduled run on Claude Code: the push hook', () => {
+  it("a push of the run's Session waits for the owner; once given to a person, theirs is not put to the run's policy", async () => {
+    const h = setup()
+    const approval = policy()
+    const session = await canvasRunSessions(h.nodes)({ projectId: PROJECT, cwd: worktree, vendor: 'claude', model: 'claude-opus-5-5', launch: scheduleLaunch(approval), text: 'Audit.' })
+    h.follow(session)
+
+    await vi.waitFor(() => expect(h.requests()).toHaveLength(1), { timeout: WAIT_MS })
+    expect(h.requests()[0]).toMatchObject({ toolName: 'Bash', parked: { rule: 'git-push' } })
+    expect(approval.pushes).toEqual([expect.objectContaining({ tool: 'Bash', input: expect.objectContaining({ command: 'git push -u origin HEAD' }) })])
+    expect(h.answer(session, 0, 'deny')).toBe(true)
+    await vi.waitFor(() => expect(h.permissions()).toHaveLength(1), { timeout: WAIT_MS })
+    expect(h.permissions()[0]?.result).toMatchObject({ behavior: 'deny', message: expect.stringContaining(PUSH_DENIED_MESSAGE) })
+    await vi.waitFor(() => expect(h.events.some(({ event }) => event.type === 'result')).toBe(true), { timeout: WAIT_MS })
+
+    await session.giveBack()
+    h.sessions.get(session.sessionId()).send('Push it.')
+    await vi.waitFor(() => expect(h.requests()).toHaveLength(2), { timeout: WAIT_MS })
+    expect(h.requests()[1]?.parked).toBeUndefined()
+    expect(approval.pushes).toHaveLength(1)
+    expect(h.answer(session, 1, 'deny')).toBe(true)
+    await vi.waitFor(() => expect(h.permissions()).toHaveLength(2), { timeout: WAIT_MS })
+  })
+
+  it("a Session continued after a restart gets the run's freshly opened launch: its push waits for the owner again", async () => {
+    const h = setup()
+    const first = policy()
+    const session = await canvasRunSessions(h.nodes)({ projectId: PROJECT, cwd: worktree, vendor: 'claude', model: 'claude-opus-5-5', launch: scheduleLaunch(first), text: 'Audit.' })
+    h.follow(session)
+    await vi.waitFor(() => expect(h.requests()).toHaveLength(1), { timeout: WAIT_MS })
+    const sessionId = session.sessionId()
+    await session.close()
+
+    const fresh = policy()
+    const resumed = await canvasRunResume(h.nodes, { projectId: PROJECT, nodeId: session.nodeId, sessionId, cwd: worktree, vendor: 'claude', text: 'worfy was restarted: go on.' })(scheduleLaunch(fresh))
+    h.follow(resumed)
+    await vi.waitFor(() => expect(h.requests()).toHaveLength(2), { timeout: WAIT_MS })
+    expect(h.requests()[1]).toMatchObject({ toolName: 'Bash', parked: { rule: 'git-push' } })
+    expect(fresh.pushes).toHaveLength(1)
+    expect(h.sessions.get(resumed.sessionId()).unattended).toBe(true)
+    expect(h.answer(resumed, 1, 'deny')).toBe(true)
+  })
+})

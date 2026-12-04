@@ -30,6 +30,7 @@ import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, liveSessionsFileSchema, type
 import type { OrchestratorView } from '../../shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import type { VendorId } from '../../shared/vendors/vendor'
+import { isRunSession } from '../schedules/run-sessions'
 import type { EventSink, InputListener, Session } from './session'
 
 /** How often the time of the last event alone rewrites a record. */
@@ -65,6 +66,12 @@ export interface LiveSessionsDeps {
   /** The clock, in milliseconds; tests pass a fixed one. */
   now?(): number
   fs?: LiveSessionsFs
+  /**
+   * Whether a scheduled run drives the Session now (worfy-schedules ticket 06): it gets no record, so continuity.ts never
+   * continues it after a restart as a person's Session (attended, without the run's policy); the run itself does
+   * (ScheduledRuns.afterRestart). The runs' own list (run-sessions.ts) when absent.
+   */
+  scheduled?(sessionId: string): boolean
 }
 
 /** What a view says of the Session behind a Node. */
@@ -270,7 +277,7 @@ export class LiveSessions {
     const records: LiveSession[] = []
     const held = this.held.get(projectId)
     for (const [sessionId, owner] of this.owners) {
-      if (owner.projectId !== projectId) continue
+      if (owner.projectId !== projectId || (this.deps.scheduled ?? isRunSession)(sessionId)) continue
       const track = this.tracks.get(sessionId)
       if (track === undefined || (!inTurn(track.state) && track.queue.items.length === 0)) continue
       this.workedAgain(held, owner)

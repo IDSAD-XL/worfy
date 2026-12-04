@@ -13,6 +13,7 @@ import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, parseLiveSessions, type LiveSession } from '../../src/shared/agent/live-sessions'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { markRunSession, unmarkRunSession } from '../../src/main/schedules/run-sessions'
 import { removeTestTree } from '../remove'
 
 const RUN = '2026-11-18T01-02-03-004Z-abc123'
@@ -347,6 +348,26 @@ describe('LiveSessions', () => {
     // The ten changes made during the first write go out together in one more write.
     expect(writes).toBe(2)
     expect(recordsOf()[0]?.queue.items.map((item) => item.text)).toEqual(texts)
+  })
+
+  it("a scheduled run's Session gets no record, so a restart never continues it as a person's; given back, it does (worfy-schedules ticket 06)", async () => {
+    const { registry, live } = watcher()
+    registry.sessions.set('s1', { sdkId: 'sdk-1', unattended: false })
+    registry.sessions.set('run-1', { sdkId: 'sdk-run', unattended: true })
+    live.node(nodeView('s1'))
+    live.node(nodeView('run-1', 'node-run'))
+    markRunSession('run-1')
+    try {
+      registry.state('s1', 'busy')
+      registry.state('run-1', 'busy')
+      await live.settled()
+      expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-1'])
+    } finally {
+      unmarkRunSession('run-1')
+    }
+    registry.queue('run-1', ['next'])
+    await live.settled()
+    expect(recordsOf().map((each) => each.nodeId)).toEqual(['node-1', 'node-run'])
   })
 
   it('a resumed Session keeps its record through its rename, and a late view with its old id', async () => {

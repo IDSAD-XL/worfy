@@ -1034,6 +1034,7 @@ export class Session {
     }
     // The process is judged in the environment it starts with, whatever run or mode comes later.
     const started = environment
+    const judgePush = approval.judgePush
     return {
       approval: {
         mode: () => approval.mode(),
@@ -1047,6 +1048,20 @@ export class Session {
         },
         decided: (decision) => this.emit({ type: 'auto_approval', ...decision }),
         parks: () => approval.parks?.() ?? true,
+        // A scheduled run's (worfy-schedules ticket 06): judged with this Session's id and the environment it started with.
+        // One that fails puts the push to the owner: a question, never an allowance.
+        ...(judgePush === undefined
+          ? {}
+          : {
+              judgePush: async (request, where) => {
+                try {
+                  return await judgePush.call(approval, request, { ...where, sessionId: this.current, started })
+                } catch (error) {
+                  console.warn(`[agent] scheduled run Session ${this.current}: judgePush failed, the owner is asked`, error)
+                  return { answer: 'ask', decision: { outcome: 'deny', rule: 'policy-failed', hint: null, targets: [] } }
+                }
+              },
+            }),
       },
       // In Off, none: the process starts in the shell's environment as before.
       ...(Object.keys(environment).length === 0 ? {} : { environment }),

@@ -104,8 +104,8 @@ const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
 
 /** The git commands that change the repository (Q3, Q5: a Product Session never touches git). */
 const GIT_WRITES: ReadonlySet<string> = new Set(['add', 'commit', 'push', 'merge', 'rebase', 'reset'])
-/** The `gh pr` commands that open or merge a PR. */
-const GH_PR_WRITES: ReadonlySet<string> = new Set(['create', 'merge'])
+/** The `gh pr` commands that open or merge a PR; `new` is gh's alias of `create`. */
+const GH_PR_WRITES: ReadonlySet<string> = new Set(['create', 'new', 'merge'])
 /** git options that take the next word as their value. */
 const GIT_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'])
 /** gh options that take the next word as their value. */
@@ -372,51 +372,68 @@ class TooDeep extends Error {}
 
 /** The first known write command in `command`, as a short name; null when there is none. */
 export function refusedCommand(command: string, shell: Shell = 'bash'): string | null {
+  return firstNamed(command, shell, () => true)
+}
+
+/** The commands of a scheduled run that wait for the owner (worfy-schedules ticket 06; ADR-0118, how Q1 of the spec holds). */
+const PUSH_COMMANDS: ReadonlySet<string> = new Set(['git push', 'gh pr create'])
+
+/**
+ * The first `git push` or `gh pr create` anywhere in `command`, read as refusedCommand reads it (`git commit && git
+ * push` names the push); null when there is none. A command nested too deep to read counts as one. Lexical: a script
+ * that runs git itself goes through.
+ */
+export function pushCommand(command: string, shell: Shell = 'bash'): string | null {
+  return firstNamed(command, shell, (name) => PUSH_COMMANDS.has(name))
+}
+
+function firstNamed(command: string, shell: Shell, wanted: (name: string) => boolean): string | null {
   try {
-    return refusedIn(command, shell, 0)
+    return refusedIn(command, shell, 0, wanted)
   } catch (error) {
     if (error instanceof TooDeep) return 'a command nested too deep to read'
     throw error
   }
 }
 
-function refusedIn(command: string, shell: Shell, depth: number): string | null {
+function refusedIn(command: string, shell: Shell, depth: number, wanted: (name: string) => boolean): string | null {
   if (depth > MAX_NESTING) throw new TooDeep()
   const nested: string[] = []
   for (const words of simpleCommands(command, shell, nested)) {
-    const refused = refusedSimple(words, shell, depth)
+    const refused = refusedSimple(words, shell, depth, wanted)
     if (refused !== null) return refused
   }
   for (const inner of nested) {
-    const refused = refusedIn(inner, shell, depth + 1)
+    const refused = refusedIn(inner, shell, depth + 1, wanted)
     if (refused !== null) return refused
   }
   return null
 }
 
-/** The refusal of one simple command (its words, quotes removed), or null. */
-function refusedSimple(words: readonly string[], shell: Shell, depth: number): string | null {
+/** The refusal of one simple command (its words, quotes removed) that `wanted` takes, or null. */
+function refusedSimple(words: readonly string[], shell: Shell, depth: number, wanted: (name: string) => boolean): string | null {
   const at = words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith('-') && !/^\d+[smhd]?$/.test(word) && !LEADING_WORDS.has(programOf(word)))
   if (at < 0) return null
   const program = programOf(words[at] ?? '')
   const args = words.slice(at + 1)
+  const named = (name: string): string | null => (wanted(name) ? name : null)
   // `…/bin/ticket`, `bin\\ticket.mjs` and the bare name on PATH all name the program `ticket`.
-  if (program === 'ticket') return 'bin/ticket'
-  if (program === 'pnpm' || program === 'npm') return program
+  if (program === 'ticket') return named('bin/ticket')
+  if (program === 'pnpm' || program === 'npm') return named(program)
   if (program === 'git') {
     const sub = subcommands(args, GIT_VALUE_OPTIONS, 1)[0]
-    if (sub !== undefined && GIT_WRITES.has(sub)) return `git ${sub}`
+    if (sub !== undefined && GIT_WRITES.has(sub)) return named(`git ${sub}`)
   }
   if (program === 'gh') {
     const [group, sub] = subcommands(args, GH_VALUE_OPTIONS, 2)
-    if (group === 'pr' && sub !== undefined && GH_PR_WRITES.has(sub)) return `gh pr ${sub}`
+    if (group === 'pr' && sub !== undefined && GH_PR_WRITES.has(sub)) return named(`gh pr ${sub === 'new' ? 'create' : sub}`)
   }
-  if (INTERPRETERS.has(program) && isTicketCli(args.find((arg) => !arg.startsWith('-')) ?? '')) return 'bin/ticket'
-  if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1)
+  if (INTERPRETERS.has(program) && isTicketCli(args.find((arg) => !arg.startsWith('-')) ?? '')) return named('bin/ticket')
+  if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1, wanted)
   if (SHELLS.has(program)) {
     const flag = args.findIndex((arg) => /^(-c|-command|\/c)$/i.test(arg))
     const script = flag < 0 ? undefined : args[flag + 1]
-    if (script !== undefined) return refusedIn(script, program === 'pwsh' || program === 'powershell' ? 'powershell' : 'bash', depth + 1)
+    if (script !== undefined) return refusedIn(script, program === 'pwsh' || program === 'powershell' ? 'powershell' : 'bash', depth + 1, wanted)
   }
   return null
 }

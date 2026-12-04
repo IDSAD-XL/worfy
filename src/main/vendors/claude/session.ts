@@ -74,7 +74,8 @@ import { harnessLoadProblems, harnessNotice } from './harness-hooks'
 import { claudeMcpStatus, type ClaudeMcpLive } from './mcp'
 import type { McpAddresses } from './mcp-addresses'
 import { McpInventory, notAllowedRows, notStartedRows } from './mcp-inventory'
-import { claudeSettings } from './options'
+import { claudeSettings, type ToolUseGuard } from './options'
+import { scheduledPushGuard } from './push-guard'
 import { inventoryStarterFromEnv, queryFactoryFromEnv } from './query'
 import { askSideQuestion } from './side-question'
 
@@ -267,6 +268,27 @@ function liveCanUseTool(opts: SessionStart, folders: ToolUseFolders | undefined)
   const unattended = unattendedCanUseTool(opts.refused, opts.approval, folders, createParker(opts.permissions))
   const attended = claudeCanUseTool(opts.permissions)
   return (toolName, input, options) => (opts.unattended ? unattended : attended)(toolName, input, options)
+}
+
+/**
+ * The push guard of a scheduled run's Session (worfy-schedules ticket 06, push-guard.ts): with the run's judgePush, the
+ * park on the Session's gate, and — read at each call — whether the Session is still unattended, so a Session the run
+ * gave back to a person is never asked about. Nothing for a Session of no scheduled run.
+ */
+function pushGuardOf(opts: SessionStart, folders: ToolUseFolders | undefined): { pushGuard?: ToolUseGuard } {
+  const approval = opts.approval
+  const judgePush = approval?.judgePush
+  if (approval === undefined || judgePush === undefined) return {}
+  const guard = scheduledPushGuard({
+    active: () => opts.unattended,
+    judge: (request, where) => judgePush.call(approval, request, where),
+    park: createParker(opts.permissions),
+    where: (toolUseId, cwd) => {
+      const where = folders?.take(toolUseId) ?? { cwd, scratchpad: null }
+      return where.cwd === null ? { ...where, cwd } : where
+    },
+  })
+  return { pushGuard: guard }
 }
 
 /** The ids of the answers to a Product Session's write outside its folder (claudeProductWriteAsker). */
@@ -701,6 +723,7 @@ export function claudeSessions(factory: QueryFactory, given: Partial<UserDefault
       ...(opts.epic === undefined ? {} : { epic: opts.epic }),
       ...(opts.guardLog === undefined ? {} : { guardLog: opts.guardLog }),
       ...(folders === undefined ? {} : { toolUse: folders.record, processEnv: folders.started }),
+      ...pushGuardOf(opts, folders),
     })
     return handle
   }
