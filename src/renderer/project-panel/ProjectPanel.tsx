@@ -206,7 +206,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
         )}
       </div>
       <div className="w-project-panel__body" role="tabpanel" id={`${id}-panel`} aria-labelledby={tabId(tab)}>
-        {tab === 'work' ? <WorkTab projectId={rail.projectId} sections={workSections} /> : <SessionRail blocks={blocks} {...rail} />}
+        {tab === 'work' ? <WorkTab rail={rail} sections={workSections} /> : <SessionRail blocks={blocks} {...rail} />}
       </div>
     </>
   )
@@ -265,7 +265,7 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
 }
 
 /** The tab Work: its sections, or the details one of them opened, with «← Work» back. */
-function WorkTab({ projectId, sections }: { projectId: string; sections: readonly WorkSection[] }) {
+function WorkTab({ rail, sections }: { rail: RailBlockProps; sections: readonly WorkSection[] }) {
   const [detail, setDetail] = useState<WorkDetail | null>(null)
   const back = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -285,7 +285,7 @@ function WorkTab({ projectId, sections }: { projectId: string; sections: readonl
   return (
     <div className="w-project-panel__work" data-testid="project-panel-work">
       {sections.map(({ id, Component }) => (
-        <Component key={id} projectId={projectId} openDetail={setDetail} />
+        <Component key={id} projectId={rail.projectId} nodeId={rail.nodeId} sessionId={rail.sessionId} claudeSessionId={rail.claudeSessionId} openDetail={setDetail} />
       ))}
     </div>
   )

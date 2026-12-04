@@ -1,4 +1,4 @@
-import { useId, useMemo, useSyncExternalStore, type CSSProperties } from 'react'
+import { useEffect, useId, useMemo, useSyncExternalStore, type CSSProperties } from 'react'
 import { subagentTypeLabel } from '../../../shared/agent/subagent-type'
 import { flattenSubagents, subagentQuietLabel, type SubagentInfo } from '../../../shared/transcript/subagents'
 import {
@@ -22,6 +22,7 @@ import type { AgentStatusLine } from '../agent-status'
 import { openSession } from '../navigation'
 import { SubagentStatusLine } from '../SubagentStatusLine'
 import type { RailBlockProps } from './index'
+import { markedSubagent } from './marked-subagent'
 
 // The Subagent tree in the Session rail (ticket 15): the same tree as the Subagent Nodes on the
 // Canvas (canvas/sources/subagents.ts), as a list — each Subagent indented under the one that
@@ -30,7 +31,8 @@ import type { RailBlockProps } from './index'
 // (worfy-stuck-agents ticket 04): next to the time it would leave the name no room. A running one of a live Session
 // gets its status line — what it does now and for how long — on a line of its own under the name too
 // (worfy-agent-activity ticket 04, claude-home/subagents.ts, useSubagentLines). A click on a row
-// opens the Subagent's transcript, read-only.
+// opens the Subagent's transcript, read-only. The row the Project panel marked (marked-subagent.ts, worfy-project-panel
+// ticket 05) has the selection colour and comes into view; a mark in the «Done (N)» group opens it.
 //
 // The rail orders the list itself, newest first on every level (the shared tree is oldest first,
 // and the Canvas places its Nodes by that order). A Subagent of the Session that is done or
@@ -78,6 +80,8 @@ const styles = {
   group: { color: 'var(--text-muted)' },
   chevron: { flex: 'none' },
   line: { display: 'flex', alignItems: 'center' },
+  // The row the Project panel marked (markedSubagent): the selection colour and the accent at its left edge.
+  marked: { background: 'var(--selected)', boxShadow: 'inset 2px 0 0 var(--accent)' },
   hide: {
     flex: 'none',
     marginRight: 6,
@@ -99,6 +103,11 @@ const styles = {
 function newestFirst(level: readonly SubagentInfo[]): SubagentInfo[] {
   const sorted = [...level].sort((a, b) => (b.startedAt ?? Number.NEGATIVE_INFINITY) - (a.startedAt ?? Number.NEGATIVE_INFINITY))
   return sorted.flatMap((info) => [info, ...newestFirst(info.children)])
+}
+
+/** Brings the marked row into view when it is drawn; jsdom has no scrollIntoView. */
+function scrollToMark(element: HTMLElement | null): void {
+  if (element !== null && typeof element.scrollIntoView === 'function') element.scrollIntoView({ block: 'nearest' })
 }
 
 // Which Sessions have their "Done (N)" group open: for as long as the window runs, never on disk.
@@ -140,8 +149,16 @@ const NO_LINES: ReadonlyMap<string, AgentStatusLine> = new Map()
 /** The list for a tree at `now`; exported for tests, which pass their own tree. */
 export function SubagentsList({ tree, now, onOpen, sessionKey, onHide, hiddenCount = 0, onShowHidden, lines = NO_LINES }: SubagentsListProps) {
   const groupId = useId()
-  const open = useSyncExternalStore(subscribe, () => openGroups.has(sessionKey))
+  const marked = markedSubagent((state) => state.agentId)
   const done = tree.filter(folds)
+  // A row marked in the «Done (N)» group shows: the mark opens the group, which the person may close again.
+  const holdsMark = marked !== null && flattenSubagents(done).some((info) => info.agentId === marked)
+  useEffect(() => {
+    if (holdsMark && !openGroups.has(sessionKey)) toggleGroup(sessionKey)
+    // Only a new mark opens the group.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marked, holdsMark])
+  const open = useSyncExternalStore(subscribe, () => openGroups.has(sessionKey))
   const active = newestFirst(tree.filter((info) => !folds(info)))
   const finished = finishedIds(tree)
   const interrupted = done.filter((info) => info.status === 'interrupted').length
@@ -151,15 +168,19 @@ export function SubagentsList({ tree, now, onOpen, sessionKey, onHide, hiddenCou
     const key = info.status === 'running' ? subagentLineKey(info) : null
     const step = key === null ? undefined : lines.get(key)
     const branch = info.depth > 1 ? '└' : '•'
+    const isMarked = marked !== null && info.agentId === marked
     return (
-      <li key={info.id} style={styles.line}>
+      <li key={info.id} style={{ ...styles.line, ...(isMarked ? styles.marked : {}) }}>
         <button
+          ref={isMarked ? scrollToMark : undefined}
           type="button"
           style={{ ...styles.row, ...(quiet === null && step === undefined ? {} : styles.wrap), flex: 1, minWidth: 0, paddingLeft: 10 + (info.depth - 1) * 14 }}
           disabled={!canOpen}
           title={info.summary ?? info.description ?? undefined}
+          aria-current={isMarked ? 'true' : undefined}
           data-testid="subagents-rail-row"
           data-subagent-id={info.agentId ?? undefined}
+          data-marked={isMarked ? 'true' : undefined}
           data-status={info.status}
           onClick={() => onOpen(info)}
         >

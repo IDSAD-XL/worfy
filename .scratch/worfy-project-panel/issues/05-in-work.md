@@ -1,7 +1,8 @@
 # 05: In work — строки по работе, детали, Subagent и Session, пустой раздел
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T21:35Z
+Branch: worfy-project-panel/05
 Blocked by: 02, 03
 Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 3; «Решено советником» («In work», «Детали»); решения
 владельца Q27, Q37, Q50; «Решения по test-ам», Seam 3; истории 8, 33, 34, 35, 36; «Волны», Wave 2
