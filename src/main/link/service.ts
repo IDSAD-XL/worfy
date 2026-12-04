@@ -722,7 +722,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
 
   /** Whether the connection sendMessage would use to `machineId` named `message` in its last `hello` (ADR-0079). */
   accepts(machineId: string, message: LinkMessage): boolean {
-    const connection = this.openConnection(machineId)
+    const connection = this.newestConnection(machineId)
     return connection !== undefined && (this.accepted.get(connection)?.has(message.name) ?? false)
   }
 
@@ -731,14 +731,19 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
    * would use by default); undefined while it is not connected or has not said it yet. `platform` is absent for a build
    * before worfy-acceptance ticket 07.
    */
-  announced(machineId: string, connection: LinkConnection | undefined = this.openConnection(machineId)): Announced | undefined {
+  announced(machineId: string, connection: LinkConnection | undefined = this.newestConnection(machineId)): Announced | undefined {
     return connection === undefined || connection.machineId !== machineId || !connection.isOpen ? undefined : this.announcedBy.get(connection)
   }
 
-  /** Sends a service message to Linked machine `machineId`; throws when it is not connected. */
+  /**
+   * Sends a service message to Linked machine `machineId` over the newest open connection to it;
+   * throws when it is not connected. Not the oldest (worfy-polish 202): an older one may be open
+   * here and dead on the network until its heartbeat cuts it, and the message would be lost there.
+   * Not over every one: the other side would hand a note (notes.ts) on once per connection.
+   */
   sendMessage<S extends z.ZodType>(machineId: string, message: LinkMessage<S>, payload: z.input<S>): void {
     const parsed = this.messages.outgoing(message, payload)
-    const connection = this.openConnection(machineId)
+    const connection = this.newestConnection(machineId)
     if (connection === undefined) throw new Error(`link message ${message.name}: Machine ${machineId} is not connected`)
     connection.send({ t: 'msg', name: message.name, payload: parsed })
   }
@@ -808,6 +813,13 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   private openConnection(machineId: string): LinkConnection | undefined {
     for (const connection of this.connections.get(machineId) ?? []) if (connection.isOpen) return connection
     return undefined
+  }
+
+  /** The open connection to `machineId` that opened last, the one sendMessage uses; a set keeps the order connections were added in. */
+  private newestConnection(machineId: string): LinkConnection | undefined {
+    let newest: LinkConnection | undefined
+    for (const connection of this.connections.get(machineId) ?? []) if (connection.isOpen) newest = connection
+    return newest
   }
 
   /**
