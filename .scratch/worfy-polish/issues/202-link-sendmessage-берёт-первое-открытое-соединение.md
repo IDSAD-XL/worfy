@@ -1,7 +1,8 @@
 # 202 — Link: сообщение уходит в первое открытое соединение, в том числе полумёртвое
 
 Type: bug
-Status: claimed 2026-12-04T12:44Z
+Status: done 2026-12-04T13:33Z
+PR: #2587
 Branch: worfy-polish/202
 Blocked by: None — can start immediately
 Source: решение владельца 2026-12-03 (Q10, «да»); найдено чтением при worfy-polish 190, не воспроизведено.
@@ -31,12 +32,15 @@ Source: решение владельца 2026-12-03 (Q10, «да»); найде
 
 - [ ] Test на два соединения: красный до правки, или зелёный с выводом «не воспроизводится» в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-server.test.ts -t "worfy-polish 202"` exit 0 (before the fix exit 1: nothing reached B) · mac - · 4a0fddb50918cdb352797cf412818840a00b6a7e
+  - evidence: review pass · PR #2587 · - - · c329a1bfd02ef61cfbcd2486bfd4509147707c83
 - [ ] Если правка есть: смена доступа доходит без переподключения; revoke и stop ведут себя как раньше. Test-ы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over the 35 link unit and contract test files (link-server, link-connections, linked-ipc, link-by-name, remote-calls and others) exit 0, 673 passed · mac - · 4a0fddb50918cdb352797cf412818840a00b6a7e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-server.test.ts -t "worfy-polish 202"` exit 0 (review round 1: two live connections, the message arrives once; red against sending over every connection) and the 35 link test files exit 0, 674 passed · mac - · 546cdfe677d87367533e5e4876c3c97b2997e36e
+  - evidence: review pass · PR #2587 · - - · c329a1bfd02ef61cfbcd2486bfd4509147707c83
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the 35 link test files, exit 0 each; the whole pnpm test runs in CI · mac - · 4a0fddb50918cdb352797cf412818840a00b6a7e
   - evidence: test-run pass · `pnpm typecheck`, `pnpm lint` and the 35 link test files, exit 0 each (review round 1) · mac - · 546cdfe677d87367533e5e4876c3c97b2997e36e
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47340039026/job/145080950101 · ci - · c329a1bfd02ef61cfbcd2486bfd4509147707c83
 
 ## Итог
 
