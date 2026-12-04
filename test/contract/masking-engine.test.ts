@@ -561,11 +561,14 @@ describe('Dumps: when unsure the table ends, text and code pass unchanged (ticke
 
   it.each([
     ['a title-case word of code in the first cell', 'Case ID,Customer Name,Status\n1042,Jane Roe,open', 'Case ID,Customer Name,Status\n1042,‹NAME_1›,open'],
-    ['From and To columns', 'Date,From,To,Amount\n2026-01-01,Jane Roe,Bob Lee,10', 'Date,From,To,Amount\n2026-01-01,‹NAME_1›,‹NAME_2›,10'],
+    ['From and To as labels', 'Date,From,To,customer\n2026-01-01,LHR,JFK,Jane Roe', 'Date,From,To,customer\n2026-01-01,LHR,JFK,‹NAME_1›'],
     ['a word of code in a later cell', 'name,In Stock\nJane Roe,yes', 'name,In Stock\n‹NAME_1›,yes'],
     ['Export in the first cell', 'Export Date,Full Name\n2026-01-01,Jane Roe', 'Export Date,Full Name\n2026-01-01,‹NAME_1›'],
     ['an empty last cell in every row', 'id,name,\n1,Jane Roe,', 'id,name,\n1,‹NAME_1›,'],
     ['an indented block', '  id,name\n  1,Jane Roe', '  id,name\n  1,‹NAME_1›'],
+    ['a keyword in capitals in a later cell', 'id,customer,ON HOLD\n1,Jane Roe,yes', 'id,customer,ON HOLD\n1,‹NAME_1›,yes'],
+    ['a lower-case keyword in a later cell', 'id,name,with tax\n1,Jane Roe,12', 'id,name,with tax\n1,‹NAME_1›,12'],
+    ['person roles', 'id,author_name,driver_name,primary_contact_name\n1,Jane Roe,Bob Lee,Ann Kay', 'id,author_name,driver_name,primary_contact_name\n1,‹NAME_1›,‹NAME_2›,‹NAME_3›'],
   ])('masks a CSV with %s', (_name, text, masked) => {
     expect(mask(text)).toBe(masked)
   })
@@ -580,10 +583,6 @@ describe('Dumps: when unsure the table ends, text and code pass unchanged (ticke
     expect(mask(text)).toBe(text)
   })
 
-  it('leaves dates in From and To columns as they are', () => {
-    const rates = 'From,To,Rate\n2026-01-01,2026-02-01,1.5\n2026-02-01,2026-03-01,1.7'
-    expect(mask(rates)).toBe(rates)
-  })
 
   it('leaves JSON values under a typed key as they are unless they are a part of the name or the address', () => {
     const login = '[{"event":"login","client":{"platform":"ios","app_version":"1.2.3","locale":"en-US"}}]'
@@ -612,7 +611,7 @@ describe('Dumps: when unsure the table ends, text and code pass unchanged (ticke
     expect(mask('id,name,note\n1,Jane Roe,x\nso, see Bob Lee')).toBe('id,name,note\n1,‹NAME_1›,x\nso, see Bob Lee')
     expect(mask('name,note,id\nJane,x,1\nthanks, Bob')).toBe('name,note,id\n‹NAME_1›,x,1\nthanks, Bob')
     expect(mask('id,name\n1,Jane Roe\n2,Bob Lee, Jr.')).toBe('id,name\n1,‹NAME_1›\n2,‹NAME_2›, Jr.')
-    expect(mask('id,name\n1,Jane Roe\n2, run(name);')).toBe('id,name\n1,‹NAME_1›\n2, run(name);')
+    expect(mask('id,name\n1,Jane Roe\nfoo(a, b);')).toBe('id,name\n1,‹NAME_1›\nfoo(a, b);')
     expect(mask('id;name\n1;Jane Roe;\n2;Bob Lee;')).toBe('id;name\n1;‹NAME_1›;\n2;‹NAME_2›;')
   })
 
@@ -620,6 +619,28 @@ describe('Dumps: when unsure the table ends, text and code pass unchanged (ticke
     expect(mask('id,name,city\n9,Jane Roe,Oslo, Norway\n10,Bob Lee,Bergen, Norway')).toBe(
       'id,name,city\n9,‹NAME_1›,Oslo, Norway\n10,‹NAME_2›,Bergen, Norway',
     )
+  })
+
+  it('keeps a data row whose last note ends with a dot or a question mark (round 3)', () => {
+    const crm = 'id,name,phone,note\n1,Jane Roe,+1 202 555 0110,ok\n2,Bob Lee,+1 202 555 0111,paid in full.\n3,Ann Kay,+1 202 555 0112,ok\n4,Cy Do,+1 202 555 0113,ok'
+    expect(mask(crm)).toBe(
+      'id,name,phone,note\n1,‹NAME_1›,‹PHONE_1›,ok\n2,‹NAME_2›,‹PHONE_2›,paid in full.\n3,‹NAME_3›,‹PHONE_3›,ok\n4,‹NAME_4›,‹PHONE_4›,ok',
+    )
+    expect(mask('id\tname\tnote\n1\tJane Roe\tleft a voicemail.\n2\tBob Lee\tcall back?\n3\tAnn Kay\tok')).toBe(
+      'id\tname\tnote\n1\t‹NAME_1›\tleft a voicemail.\n2\t‹NAME_2›\tcall back?\n3\t‹NAME_3›\tok',
+    )
+    expect(mask('id,name\n1,Jane Roe\n2, see notes, then call.')).toBe('id,name\n1,‹NAME_1›\n2, see notes, then call.')
+  })
+
+  it('leaves bare From and To columns as they are (round 3)', () => {
+    for (const text of [
+      'id,from,to,changed_at\n1,pending,paid,2026-01-01T10:00:00Z',
+      'from,to,rate\nUSD,EUR,0.92',
+      'flight,from,to\nBA117,LHR,JFK',
+      'id,customer\n1,2026-01-01',
+    ]) {
+      expect(mask(text)).toBe(text)
+    }
   })
 
   it('leaves psql and Markdown columns that name a thing as they are', () => {
@@ -637,7 +658,14 @@ describe('Dumps: when unsure the table ends, text and code pass unchanged (ticke
     ['Tool name', null],
     ['shipping_name', 'NAME'],
     ['contact_full_name', 'NAME'],
-    ['From', 'NAME'],
+    ['From', null],
+    ['to', null],
+    ['author_name', 'NAME'],
+    ['driver_name', 'NAME'],
+    ['agent_name', 'NAME'],
+    ['manager_name', 'NAME'],
+    ['assignee_name', 'NAME'],
+    ['primary_contact_name', 'NAME'],
     ['recipient', 'NAME'],
   ])('reads the column %s as %s', (name, type) => {
     expect(columnType(name)).toBe(type)

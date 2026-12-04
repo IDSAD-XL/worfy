@@ -40,7 +40,7 @@ const COLUMNS: ReadonlyArray<readonly [ValueType, RegExp]> = [
   [
     'NAME',
     new RegExp(
-      `^(?:name|first_name|last_name|full_name|middle_name|given_name|family_name|surname|patronymic|fio|customer(?:_name)?|client(?:_name)?|contact_name|holder|card_holder|cardholder|holder_name|from|to|sender|recipient|payer|payee|beneficiary|${RU_NAME})$`,
+      `^(?:name|first_name|last_name|full_name|middle_name|given_name|family_name|surname|patronymic|fio|customer(?:_name)?|client(?:_name)?|contact_name|holder|card_holder|cardholder|holder_name|sender|recipient|payer|payee|beneficiary|${RU_NAME})$`,
     ),
   ],
   ['EMAIL', new RegExp(`^(?:e_?mail|email_address|mail|customer_email|client_email|contact_email|${RU_EMAIL})$`)],
@@ -69,7 +69,7 @@ export function columnType(name: string): ValueType | null {
 
 /** A `*_name` or `*_full_name` column of a person: the word before it says whose name it is. */
 const PERSON_NAME =
-  /^(?:[a-z0-9_]{0,64}_)?(?:display|billing|shipping|recipient|owner|customer|client|contact|user|sender|buyer|employee|first|last|full|given|family|middle|nick|holder|cardholder|payer|payee|patient|member|guest|passenger|beneficiary|legal|maiden|preferred)_(?:full_)?name$/
+  /^(?:[a-z0-9_]{0,64}_)?(?:display|billing|shipping|recipient|owner|customer|client|contact|user|sender|buyer|employee|first|last|full|given|family|middle|nick|holder|cardholder|payer|payee|patient|member|guest|passenger|beneficiary|legal|maiden|preferred|author|driver|agent|manager|assignee|reporter|requester|approver|reviewer|student|teacher|doctor|tenant|applicant|candidate|spouse|parent|mother|father)_(?:full_)?name$/
 
 /** A column name in snake case: quotes and a table prefix dropped, camel case and dashes and spaces as `_`. */
 function snakeName(name: string): string {
@@ -127,7 +127,7 @@ const LETTER = new RegExp(`[A-Za-z${CYRILLIC}]`)
 
 /**
  * Whether a value of a column of `type` is masked: not NULL, and a value of a name column has a letter (a number there
- * is an id, a date in a `from` column is no name).
+ * is an id, a date in a `sender` column is no name).
  */
 function maskable(type: ValueType, value: string): boolean {
   return !NULLISH.test(value) && (type !== 'NAME' || LETTER.test(value))
@@ -357,29 +357,30 @@ function shapeOf(line: string, cells: Cell[]): string {
 
 /**
  * The cells of a CSV or TSV row under a header indented by `indent`, or null when the line ends the table: an empty
- * line, a line without the delimiter, with another indent, starting with a keyword (`ORDER BY customer, email;`) or
- * ending as a sentence (`Why, in this table, are there duplicates?`).
+ * line, a line without the delimiter or with another indent.
  */
 function rowCells(line: string, indent: string, delimiter: string): Cell[] | null {
   if (line.trim() === '' || !line.includes(delimiter) || indentOf(line) !== indent) return null
-  if (startsWithCode(line) || endsAsText(line, delimiter)) return null
   return cellsOf(line, delimiter, true)
 }
 
 /**
  * The rows of a CSV or TSV table from header line `i` with `width` cells; returns the line after the last row. When
- * unsure the table ends, so text after it passes unchanged:
- * - a row with another number of cells (a value with an unquoted delimiter, a quoted value that runs on to the next
- *   line) stays only when it looks like the row next to it, the row before it or for the first row the one after:
- *   their first cells have one shape (`2` and `1`, not `see` and `1`);
- * - a header shaped like code, indented or ending in the delimiter (`  name, email,` of an argument list), is a header
- *   only when its first row has the same shape and is not made of names in lower case.
+ * unsure the table ends, so text after it passes unchanged. A row matches the table when it has the header's number
+ * of cells and its first cell has the shape of the row next to it, the row before it or for the first row the one
+ * after (`2` and `1`, not `see` and `1`). A row that does not match:
+ * - ends the table when it starts with a keyword (`ORDER BY customer, email;`) or ends as a sentence (`Why, in this
+ *   table, are there duplicates?`); a matching row is data, its last note may end in `.` or `?`;
+ * - with another number of cells (a value with an unquoted delimiter, a quoted value that runs on to the next line)
+ *   stays only when its first cell has the shape of the row next to it.
+ * A header shaped like code, indented or ending in the delimiter (`  name, email,` of an argument list), is a header
+ * only when its first row has the same shape and is not made of names in lower case.
  */
 function readRows(lines: Line[], i: number, width: number, types: Array<ValueType | null>, delimiter: string, out: DumpValue[]): number {
   const header = lines[i]?.text ?? ''
   const indent = indentOf(header)
   const trailing = header.trimEnd().endsWith(delimiter)
-  // The shape of the row before; for the first row, of the one after it.
+  // The shape of the row before; the first row has none and looks at the one after it.
   let before: string | null = null
   let j = i + 1
   for (; j < lines.length; j++) {
@@ -391,7 +392,11 @@ function readRows(lines: Line[], i: number, width: number, types: Array<ValueTyp
       if (cells.every((cell) => IDENTIFIER.test(line.text.slice(cell.start, cell.end)))) break
     }
     const shape = shapeOf(line.text, cells)
-    if (cells.length !== width && shape !== (j === i + 1 ? nextShape(lines[j + 1], indent, delimiter) : before)) break
+    const alike = shape === (j === i + 1 ? nextShape(lines[j + 1], indent, delimiter) : before)
+    if (cells.length !== width || !alike) {
+      if (startsWithCode(line.text) || endsAsText(line.text, delimiter)) break
+      if (cells.length !== width && !alike) break
+    }
     rowValues(line, cells, types, out)
     before = shape
   }
