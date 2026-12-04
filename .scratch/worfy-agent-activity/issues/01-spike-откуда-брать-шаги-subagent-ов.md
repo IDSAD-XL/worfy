@@ -57,7 +57,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решено советник
   - evidence: commit pass · worfy-agent-activity/01: spike script for where Subagent steps come from · - - · f6143ce277a3836dd9dd7842544bcedbb0b2c742
 - [ ] «Итог» отвечает на три вопроса для foreground и background Subagent-а Claude Code и для Subagent-а Codex, с
       выводом запуска и ценой каждого запуска.
+  - evidence: commit pass · worfy-agent-activity/01: result of the live run and the source of steps per case · - - · b2aa25332722261dc7135dc73dea5cda74239c79
 - [ ] «Итог» называет источник шагов для каждого случая, который возьмут Ticket-ы 04 и 05.
+  - evidence: commit pass · worfy-agent-activity/01: result of the live run and the source of steps per case · - - · b2aa25332722261dc7135dc73dea5cda74239c79
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · f6143ce277a3836dd9dd7842544bcedbb0b2c742
 
