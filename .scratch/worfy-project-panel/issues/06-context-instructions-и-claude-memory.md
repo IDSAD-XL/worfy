@@ -41,10 +41,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 5; «Ре�
       Profile-а и правила Harness-а с источником и размером; отсутствующий файл не выдумывается; в папки Project-а и
       `~/.claude` ничего не записано.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-instructions.test.ts` exit 0 · mac - · 13759eec3152f2cfeedbeea9a34ad3aeb47af615
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-instructions.test.ts test/unit/project-instructions-app.test.ts` exit 0 · mac - · 35c6016586230ad76b081e101424c5b8d3ab24f4
 - [ ] Component test: вкладка Context показывает Instructions и Claude memory; Open открывает файл.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx test/unit/project-panel.test.tsx` exit 0 · mac - · 13759eec3152f2cfeedbeea9a34ad3aeb47af615
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx test/unit/project-panel.test.tsx test/unit/project-instructions-app.test.ts` exit 0 · mac - · 35c6016586230ad76b081e101424c5b8d3ab24f4
 - [ ] Component test: окно Linked machine — Claude memory и содержимое Instructions не показаны, причина видна.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx` exit 0 · mac - · 13759eec3152f2cfeedbeea9a34ad3aeb47af615
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx` exit 0 · mac - · 35c6016586230ad76b081e101424c5b8d3ab24f4
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -59,8 +62,10 @@ exit 0, test-ы 16 файлов затронутых модулей (панел�
   Только `stat`: файла нет или это папка — строки нет; ссылка — размер файла, на который она ведёт.
 - **Канал** — свой домен `projectInstructions` (`src/shared/ipc/project-instructions.ts`, обработчик
   `src/main/ipc/project-instructions.ts`), оба канала `local`. Репозитории — как у Claude memory (`appRepos` из
-  `src/main/ipc/claude-memory.ts`, теперь экспортирован), папка Profile-а — `bin/profile` (`readProfileFolder`), Harness —
-  `currentHarness`.
+  `src/main/ipc/claude-memory.ts`, теперь экспортирован), папка Profile-а — `bin/profile` (`readProfileFolder`), правила
+  Harness-а — из папки плагина, который грузят Session-ы: `sessionHarnessPlugin(currentHarness().kind)` из
+  `src/main/vendors/claude/options.ts` (копия этой сборки; `null` у старого Harness-а — строк нет), а не
+  `<Harness home>/plugin`.
 - **Open** — окно шлёт id файла, main строит список заново, находит файл, после `realpath` требует расширение `.md` и
   открывает `shell.openPath`. Отказ системы и чужой id — причина под списком.
 - **Вкладка** — `src/renderer/project-panel/ContextTab.tsx`, между Work и Session (`ProjectPanel.tsx`, `tab.ts`), два
@@ -78,8 +83,9 @@ machine показывает данные (`ContextTab.tsx`, 1), Open шлёт �
 Решено по ходу, где Ticket и spec молчат:
 
 - «Правила Harness-а» — то, что плагин отдаёт Session-ам: `hooks/rules/common.md` (всем агентам),
-  `hooks/rules/orchestrator.md` (Orchestrator-у) и личный `user/rules.md` из папки Harness-а. У старого Harness-а и без
-  Harness-а строк нет. `product.md`, `assistant.md`, `compaction.md` не показываются: их читают не агенты Project-а.
+  `hooks/rules/orchestrator.md` (Orchestrator-у) и личный `user/rules.md` из папки Harness-а. Плагин — тот, что грузят
+  Session-ы: копия этой сборки и при установленном плагине, и без Harness-а вовсе; у старого Harness-а Session-ы плагина
+  не грузят, и строк Harness-а нет. `product.md`, `assistant.md`, `compaction.md` не показываются: их читают не агенты Project-а.
 - Project из нескольких репозиториев — CLAUDE.md и AGENTS.md каждого, в порядке Profile-а, «Repository <имя>».
 - Не показываются `CLAUDE.local.md`, `.claude/CLAUDE.md`, CLAUDE.md во вложенных папках и skills: spec называет пять
   видов файлов, не больше.
@@ -88,3 +94,20 @@ machine показывает данные (`ContextTab.tsx`, 1), Open шлёт �
 - `shell.openInEditor` не подошёл: он отказывает в пути вне Project-а, а личный CLAUDE.md, Profile и Harness лежат вне
   него.
 - Размер — как у chip-ов вложений (`formatSize`: B, KB, MB).
+
+### Раунд 2 (после REJECTED на PR #2633)
+
+- Правила Harness-а брались из `<Harness home>/plugin/hooks/rules` и только при установленном плагине. Теперь — из папки
+  `sessionHarnessPlugin`: без Harness-а строки есть (копия сборки), при установленном — правила копии сборки, а не
+  установленной. Test-ы `none` и `legacy` в `test/unit/project-instructions.test.ts`.
+- Новый `test/unit/project-instructions-app.test.ts` — default export обработчиков, как `claude-memory-app.test.ts`:
+  store, layout, Electron, копия сборки, найденный Harness и `bin/profile` подменены; личный CLAUDE.md — из
+  `CLAUDE_CONFIG_DIR`, а не из Claude home; `rules.md` Profile-а по корню Project-а; Open отдаёт найденный файл
+  `shell.openPath`. HOME указывает в fixture.
+- Вкладка: неудачное чтение списка — «Not read: …» (test); другой Project сбрасывает строки и причину прежнего сразу
+  (`key` у блока Instructions, test).
+- Mutant-ы раунда, все красные: правила из `<Harness home>/plugin` при `plugin` (app test, 2), `profileDir: null`
+  (app test, 3), `claudeHome()` вместо `claudeConfigDir()` (app test, 1), проверка `pluginDir` обращена (unit, 4), без
+  `key` (component, 1), ошибка списка как пустой список (component, 1).
+- Проверено: test-ы 17 файлов затронутых модулей — exit 0 (459 test-ов), `pnpm typecheck` и `pnpm lint` — exit 0.
+  Gate fast и весь `pnpm test` не запускались — их гоняет CI.
