@@ -18,7 +18,7 @@ import { WORK_SECTIONS, type WorkDetail, type WorkSection } from './work-section
 // sections and «← Work» back — and Session, the blocks of the rail as they were (SessionRail.tsx). Context comes
 // with ticket 06. A hidden tab is not drawn.
 //
-// Its place (place.ts): 336 px wide (PROJECT_PANEL_WIDTH_DEFAULT), its left edge dragged from 320 to 640 px, the width kept in the app settings
+// Its place (place.ts): 320 px wide (PROJECT_PANEL_WIDTH_DEFAULT), its left edge dragged from 320 to 640 px, the width kept in the app settings
 // of the Machine (`projectPanel.width`) once a gesture ends, as the sidebar's (shell/sidebar-width.ts). The
 // conversation keeps at least 360 px of the Session's body, which the panel measures: short of room the panel
 // narrows, then folds into a strip of 40 px, whose click opens it over the conversation until Esc. «Collapse»

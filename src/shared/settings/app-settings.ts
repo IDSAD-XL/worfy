@@ -87,7 +87,7 @@
 //   and the login item; absent while not chosen: off (backgroundWhileScheduledOf, startAtSignInOf);
 // - `projectPanel` — the Project panel beside the Orchestrator's conversation (worfy-project-panel ticket 03,
 //   ADR-0119 point 5): `width`, in CSS pixels as `sidebar.width`, once the person dragged its left edge, and
-//   `collapsed`, once the person folded it into its strip; absent while neither is chosen: 336 px, unfolded
+//   `collapsed`, once the person folded it into its strip; absent while neither is chosen: 320 px, unfolded
 //   (projectPanelOf). The window may show it narrower or as a strip (src/renderer/project-panel/place.ts);
 // - `revision` — grows with every write, so a renderer keeps the newest of the states it hears.
 import { z } from 'zod'
@@ -344,13 +344,14 @@ export function clampSidebarWidth(width: number): number {
 }
 
 /**
- * The width of the Project panel until the person drags its left edge, and again after a double click on it. 336 px,
- * not the 400 px first planned (ADR-0119, Amendment 2026-12-04): in the 1280 × 800 window the app opens in, with the
- * sidebar at its default 264 px, the Orchestrator's conversation keeps 680 px, and its input bar keeps Send on the
- * pickers' line, which takes 672 px (test/e2e/session-controls.spec.ts). A file with no width takes this one; a width
- * the person dragged to stays as saved.
+ * The width of the Project panel until the person drags its left edge, and again after a double click on it: 320 px,
+ * its narrowest, not the 400 px first planned (ADR-0119, Amendment 2026-12-04). The window the app opens in is 1280 ×
+ * 800 outside: 1280 px inside on macOS, 1264 px on Windows (its frame takes 16). With the sidebar at its default 264 px
+ * the Orchestrator's conversation keeps 696 and 680 px, and its input bar keeps Send on the pickers' line, which takes
+ * 672 px on macOS and holds at 676 px on Windows (test/e2e/session-controls.spec.ts). A file with no width takes this
+ * one; a width the person dragged to stays as saved.
  */
-export const PROJECT_PANEL_WIDTH_DEFAULT = 336
+export const PROJECT_PANEL_WIDTH_DEFAULT = 320
 /** The narrowest Project panel; short of room below it, the window folds it into its strip. */
 export const PROJECT_PANEL_WIDTH_MIN = 320
 /** The widest Project panel, whatever the window. */
@@ -557,7 +558,7 @@ export function sidebarWidthOf(settings: Pick<AppSettings, 'sidebar'>): number {
   return settings.sidebar.width ?? SIDEBAR_WIDTH_DEFAULT
 }
 
-/** The Project panel as the person left it: the width dragged to, else 336 px, and whether it is folded into its strip. */
+/** The Project panel as the person left it: the width dragged to, else 320 px, and whether it is folded into its strip. */
 export function projectPanelOf(settings: Pick<AppSettings, 'projectPanel'>): { width: number; collapsed: boolean } {
   return { width: settings.projectPanel?.width ?? PROJECT_PANEL_WIDTH_DEFAULT, collapsed: settings.projectPanel?.collapsed ?? false }
 }

@@ -1,6 +1,6 @@
 // The frame of the Project panel (worfy-project-panel ticket 03, ADR-0119 point 2): in the Session view of
 // the Orchestrator, and only there, the panel stands in place of the rail with the tabs Work and Session;
-// any other Session keeps its rail and gets «← Orchestrator» in its header. The panel is 336 px wide, its
+// any other Session keeps its rail and gets «← Orchestrator» in its header. The panel is 320 px wide, its
 // left edge drags it from 320 to 640 px and the app settings of the Machine keep the width; the
 // conversation keeps at least 360 px — short of room the panel narrows to 320 px, then folds into a strip
 // of 40 px that a click opens over the conversation until Esc. Toasts and Getting started stand at the right
@@ -23,11 +23,16 @@ const SIDEBAR = 264
 const bodyIn = (width: number): number => width - SIDEBAR
 
 describe('panelPlace: the panel against the room of the Session body', () => {
-  it('the default, 336 px (ADR-0119, Amendment 2026-12-04): a window of 1280 px shows it whole and leaves the conversation the 672 px its input bar needs on one line', () => {
-    expect(PROJECT_PANEL_WIDTH_DEFAULT).toBe(336)
-    expect(panelPlace(bodyIn(1280), PROJECT_PANEL_WIDTH_DEFAULT, false)).toEqual({ kind: 'panel', width: 336 })
-    expect(bodyIn(1280) - PROJECT_PANEL_WIDTH_DEFAULT).toBe(680)
-    expect(bodyIn(1280) - PROJECT_PANEL_WIDTH_DEFAULT).toBeGreaterThanOrEqual(672)
+  it.each([
+    // The window the app opens in is 1280 px outside: as wide inside on macOS, 1264 px on Windows (its frame).
+    ['macOS', 1280, 696],
+    ['Windows', 1264, 680],
+  ])('the default, 320 px (ADR-0119, Amendment 2026-12-04), on %s: the window the app opens in shows it whole and leaves the conversation room for its input bar on one line', (_platform, inside, conversation) => {
+    expect(PROJECT_PANEL_WIDTH_DEFAULT).toBe(320)
+    expect(panelPlace(bodyIn(inside), PROJECT_PANEL_WIDTH_DEFAULT, false)).toEqual({ kind: 'panel', width: 320 })
+    expect(bodyIn(inside) - PROJECT_PANEL_WIDTH_DEFAULT).toBe(conversation)
+    // Send on the pickers' line: 672 px on macOS, and on Windows it held at 676 px (test/e2e/session-controls.spec.ts).
+    expect(conversation).toBeGreaterThanOrEqual(676)
   })
 
   it('a window of 1280 px: the panel whole, at the width it keeps', () => {
@@ -338,19 +343,19 @@ describe('the width of the Project panel', () => {
   }
   const shownWidth = () => panel()!.style.width
 
-  it('starts at 336 px; dragging the left edge to the left widens it, and the width is written once', async () => {
+  it('starts at 320 px; dragging the left edge to the left widens it, and the width is written once', async () => {
     await mount()
     setRoom(bodyIn(1600))
-    expect(shownWidth()).toBe('336px')
-    expect(edge().getAttribute('aria-valuenow')).toBe('336')
+    expect(shownWidth()).toBe('320px')
+    expect(edge().getAttribute('aria-valuenow')).toBe('320')
     drag(1000, 900)
-    expect(shownWidth()).toBe('436px')
-    expect(asked.filter((call) => call.channel === 'appSettings.set').map((call) => call.input)).toEqual([{ projectPanel: { width: 436 } }])
+    expect(shownWidth()).toBe('420px')
+    expect(asked.filter((call) => call.channel === 'appSettings.set').map((call) => call.input)).toEqual([{ projectPanel: { width: 420 } }])
   })
 
   it.each([
     ['a width saved before the default changed stays as saved', { width: 400 }, '400px'],
-    ['a choice with no width takes the default', { collapsed: false }, '336px'],
+    ['a choice with no width takes the default', { collapsed: false }, '320px'],
   ])('%s (ADR-0119, Amendment 2026-12-04)', async (_name, projectPanel, shown) => {
     settings = { ...defaultAppSettings(), projectPanel, revision: 3 }
     await mount()
@@ -375,7 +380,11 @@ describe('the width of the Project panel', () => {
     await mount()
     setRoom(bodyIn(1600))
     fireEvent.keyDown(edge(), { key: 'ArrowLeft' })
+    fireEvent.keyDown(edge(), { key: 'ArrowLeft' })
     expect(shownWidth()).toBe('352px')
+    fireEvent.keyDown(edge(), { key: 'ArrowRight' })
+    expect(shownWidth()).toBe('336px')
+    // The default is the narrowest: → goes no further.
     fireEvent.keyDown(edge(), { key: 'ArrowRight' })
     fireEvent.keyDown(edge(), { key: 'ArrowRight' })
     expect(shownWidth()).toBe('320px')
@@ -389,9 +398,13 @@ describe('the width of the Project panel', () => {
   })
 
   it('the conversation keeps at least 360 px: in a narrower window the panel narrows, then folds into a strip of 40 px', async () => {
+    // A panel the person widened to 400 px: the default is already the narrowest.
+    settings = { ...defaultAppSettings(), projectPanel: { width: 400 }, revision: 3 }
     await mount()
     setRoom(bodyIn(1280))
-    expect(shownWidth()).toBe('336px')
+    expect(shownWidth()).toBe('400px')
+    setRoom(700)
+    expect(shownWidth()).toBe('340px')
     setRoom(680)
     expect(shownWidth()).toBe('320px')
     setRoom(bodyIn(800))
@@ -482,7 +495,7 @@ describe('toasts and Getting started keep clear of the panel', () => {
       toasts.showToast({ kind: 'info', text: 'Saved' })
     })
     expect(within(region()).getByText('Saved')).toBeTruthy()
-    expect(region().style.right).toBe('calc(var(--space-4) + 336px)')
+    expect(region().style.right).toBe('calc(var(--space-4) + 320px)')
     setRoom(bodyIn(800))
     expect(region().style.right).toBe('calc(var(--space-4) + 40px)')
   })
@@ -502,16 +515,16 @@ describe('toasts and Getting started keep clear of the panel', () => {
       toasts.showToast({ kind: 'info', text: 'Saved' })
     })
     fireEvent.click(strip()!)
-    // The panel over the conversation is as wide as kept (336 px, the default), right of it the strip (40 px).
-    expect(panel()!.style.width).toBe('336px')
-    expect(region().style.right).toBe('calc(var(--space-4) + 376px)')
+    // The panel over the conversation is as wide as kept (320 px, the default), right of it the strip (40 px).
+    expect(panel()!.style.width).toBe('320px')
+    expect(region().style.right).toBe('calc(var(--space-4) + 360px)')
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     expect(region().style.right).toBe('calc(var(--space-4) + 40px)')
   })
 
   it.each([
-    // The default panel and its strip, 376 px, leave room for the stack: 800 − 16 − 376 − 360 = 48.
-    ['the default panel of 336 px', undefined, 376, 48],
+    // The default panel and its strip, 360 px, leave room for the stack: 800 − 16 − 360 − 360 = 64.
+    ['the default panel of 320 px', undefined, 360, 64],
     // 800 − 16 − 360 − 16: the stack overlaps the open panel rather than leave the window.
     ['a saved panel of 400 px', 400, 408, 16],
     ['a saved panel of 640 px', 640, 408, 16],
@@ -536,11 +549,11 @@ describe('toasts and Getting started keep clear of the panel', () => {
     act(() => {
       toasts.showToast({ kind: 'info', text: 'Saved' })
     })
-    expect(region().style.right).toBe('calc(var(--space-4) + 336px)')
+    expect(region().style.right).toBe('calc(var(--space-4) + 320px)')
     act(() => focus.setFocusActive(true))
     expect(region().style.right).toBe('')
     act(() => focus.setFocusActive(false))
-    expect(region().style.right).toBe('calc(var(--space-4) + 336px)')
+    expect(region().style.right).toBe('calc(var(--space-4) + 320px)')
   })
 
   it('another view shown — the Session view only hidden — puts the toasts back at the window edge; the Session view again, left of the panel', async () => {
@@ -549,20 +562,20 @@ describe('toasts and Getting started keep clear of the panel', () => {
     act(() => {
       toasts.showToast({ kind: 'info', text: 'Saved' })
     })
-    expect(region().style.right).toBe('calc(var(--space-4) + 336px)')
+    expect(region().style.right).toBe('calc(var(--space-4) + 320px)')
     act(() => navigation.setView('canvas'))
     expect(region().style.right).toBe('')
     act(() => navigation.setView('pipeline'))
     expect(region().style.right).toBe('')
     act(() => navigation.setView('session'))
-    expect(region().style.right).toBe('calc(var(--space-4) + 336px)')
+    expect(region().style.right).toBe('calc(var(--space-4) + 320px)')
   })
 
   it('Getting started in the Session view stands left of the panel, of the strip, and at the window edge on another view', async () => {
     const { navigation } = await mount('orch', { gettingStarted: true })
     setRoom(bodyIn(1600))
     const guide = await screen.findByTestId('getting-started')
-    expect(guide.style.right).toBe('calc(var(--space-4) + 336px)')
+    expect(guide.style.right).toBe('calc(var(--space-4) + 320px)')
     setRoom(bodyIn(800))
     expect(screen.getByTestId('getting-started').style.right).toBe('calc(var(--space-4) + 40px)')
     act(() => navigation.setView('canvas'))
@@ -582,9 +595,9 @@ describe('toasts and Getting started keep clear of the panel', () => {
     const { toasts, unmount } = await mount()
     const { rightInset, insetRight } = await import('../../src/renderer/toast/placement')
     setRoom(bodyIn(1600))
-    expect(rightInset.getState().inset).toBe(336)
+    expect(rightInset.getState().inset).toBe(320)
     // Getting started takes the same edge (GettingStartedPanel.tsx).
-    expect(insetRight(336)).toBe('calc(var(--space-4) + 336px)')
+    expect(insetRight(320)).toBe('calc(var(--space-4) + 320px)')
     expect(insetRight(0)).toBeUndefined()
     unmount()
     expect(rightInset.getState().inset).toBe(0)

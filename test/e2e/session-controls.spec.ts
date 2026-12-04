@@ -42,7 +42,7 @@ test.beforeEach(() => {
  * The Orchestrator's Project panel folded into its strip of 40 px (worfy-project-panel ticket 03), for the test of a
  * turn and its queue: its windows were measured beside the rail of 300 px that stood there before, and the strip gives
  * the conversation the room that rail gave in a window 260 px wider (1250 px then is 990 px now). The other tests run
- * with the panel as the app opens it, 336 px wide (ADR-0119, Amendment 2026-12-04).
+ * with the panel as the app opens it, 320 px wide (ADR-0119, Amendment 2026-12-04).
  */
 const PANEL_FOLDED = { collapsed: true }
 /** Where the bar is short of room: the panel at its widest, so the conversation keeps its least, 360 px (place.ts). */
@@ -373,9 +373,10 @@ test('on the default model the pickers do not make the bar under the input field
     const heights = (): Promise<{ now: number; withNativeLists: number }> => barHeights(window, bar)
     const cut = (picker: Locator): Promise<boolean> => picker.locator('.w-select__value').evaluate((value) => value.scrollWidth > value.clientWidth)
 
-    // The window the app opens in, with the sidebar and the Project panel at its default width shown (264 + 336 px:
-    // the conversation keeps 680 px): the pickers stand on one line with Send, and the bar is as tall as it was with
-    // the native lists (the owner's rule of 2026-11-05).
+    // The window the app opens in, with the sidebar and the Project panel at its default width shown (264 + 320 px:
+    // the conversation keeps 696 px; auto-approve.spec.ts checks the window as opened, 1264 px inside on Windows, 680
+    // px): the pickers stand on one line with Send, and the bar is as tall as it was with the native lists (the owner's
+    // rule of 2026-11-05).
     await resize(1280, 800)
     const [barBox, pickersBox, sendBox] = [await box(bar), await box(pickers), await box(send)]
     expect(Math.abs(sendBox.y + sendBox.height / 2 - (pickersBox.y + pickersBox.height / 2))).toBeLessThan(4)
@@ -383,18 +384,19 @@ test('on the default model the pickers do not make the bar under the input field
     const { now, withNativeLists } = await heights()
     expectSamePx([now, withNativeLists], barBox.height, 'the height of the bar, as it is and with the native lists')
     // The window from 800 to 1600 px wide with the sidebar shown (worfy-retry ticket 12): no element of
-    // the bar is lost, and from 1280 px up Send stays on the pickers' line (below). Measured every 10 px of
+    // the bar is lost, and from 1260 px up Send stays on the pickers' line (below). Measured every 10 px of
     // 800–1600 px: on origin/main db7ded110, with both switches, Send left the pickers' line below
     // 1260 px; with the Modes button it holds down to 1210 px, and this keeps that gain. With the third
     // icon of Auto-continue (worfy-retry ticket 02) and the slots narrowed to 12 px, measured every 2 px
     // of 1190–1240 px: Send holds down to 1212 px. The sidebar is 24 px wider since worfy-polish ticket 94
     // (264 px, the rail of sections): the same bar holds down to 1212 + 24 = 1236 px, a conversation of 672 px
-    // beside the rail of 300 px. The Project panel of 336 px stands in its place (worfy-project-panel ticket 03,
-    // ADR-0119 Amendment 2026-12-04): 36 px more, so from 1272 px up; 1280 px, the window the app opens in, keeps 8 px.
+    // beside the rail of 300 px. The Project panel of 320 px stands in its place (worfy-project-panel ticket 03,
+    // ADR-0119 Amendment 2026-12-04): 20 px more, so from 1256 px up; the first width of the steps is 1260 px, a
+    // conversation of 676 px, where Send held on Windows too (the 1240 px step beside the rail).
     for (let width = 800; width <= 1600; width += 20) {
       await resize(width, 800)
       await nothingLost(view, width)
-      if (width >= 1280) {
+      if (width >= 1260) {
         const [shownPickers, shownSend] = [await box(pickers), await box(send)]
         expect(Math.abs(shownSend.y + shownSend.height / 2 - (shownPickers.y + shownPickers.height / 2)), `Send on the pickers' line at ${width} px`).toBeLessThan(4)
       }
