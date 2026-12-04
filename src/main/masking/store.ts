@@ -81,7 +81,7 @@ export class MaskingStore {
 
   /** Does no I/O: the file is read on first use. */
   constructor(file: string, options: MaskingStoreOptions = {}) {
-    this.secrets = options.secrets ?? new FileSecretStore(file)
+    this.secrets = options.secrets ?? new FileSecretStore(file, 'masking')
     this.now = options.now ?? Date.now
   }
 
@@ -144,7 +144,8 @@ export interface HistoryHomes {
   codexHome: string
 }
 
-const ROLLOUT = /^rollout-.+\.jsonl$/u
+/** What may follow `-<id>` in a rollout's name: the id of a reverted thread's rollout, then `.jsonl` or `.jsonl.zst`. */
+const ROLLOUT_END = /^(?:_[A-Za-z0-9-]+)?\.jsonl(?:\.zst)?$/u
 
 async function names(dir: string): Promise<string[]> {
   try {
@@ -155,9 +156,19 @@ async function names(dir: string): Promise<string[]> {
   }
 }
 
-/** Whether Codex still keeps a rollout of thread `id`, archived or not: `rollout-<time>-<id>.jsonl`. */
+/**
+ * Whether `name` is a rollout of thread `id`: `rollout-<time>-<id>.jsonl`, compressed `….jsonl.zst` (Codex compresses
+ * rollouts older than 7 days, ADR-0094), or a reverted thread's `rollout-<time>-<id>_<rollout id>.jsonl(.zst)`.
+ */
+function isRolloutOf(name: string, id: string): boolean {
+  if (!name.startsWith('rollout-')) return false
+  const at = name.lastIndexOf(`-${id}`)
+  return at >= 'rollout-'.length && ROLLOUT_END.test(name.slice(at + id.length + 1))
+}
+
+/** Whether Codex still keeps a rollout of thread `id`, archived or not. */
 async function codexRolloutLeft(home: string, id: string): Promise<boolean> {
-  const ours = (name: string): boolean => ROLLOUT.test(name) && name.endsWith(`-${id}.jsonl`)
+  const ours = (name: string): boolean => isRolloutOf(name, id)
   if ((await names(join(home, 'archived_sessions'))).some(ours)) return true
   const sessions = join(home, 'sessions')
   for (const year of await names(sessions)) {

@@ -4,7 +4,7 @@
 // Session has no history left: Claude Code deleted its transcript (cleanupPeriodDays), Codex its rollout. Real
 // folders under the system's temporary folder, made-up values only; no Electron, no real Claude or Codex home.
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -134,20 +134,40 @@ describe('a table goes with the history of its Session', () => {
     return path
   }
 
-  function codexRollout(home: string, id: string): string {
+  /** A rollout of Codex thread `id` under the name `name` gives it (`<id>.jsonl` by default). */
+  function codexRollout(home: string, id: string, name = `${id}.jsonl`): string {
     mkdirSync(join(home, 'sessions', '2026', '11', '01'), { recursive: true })
-    const path = join(home, 'sessions', '2026', '11', '01', `rollout-2026-11-01T10-00-00-${id}.jsonl`)
+    const path = join(home, 'sessions', '2026', '11', '01', `rollout-2026-11-01T10-00-00-${name}`)
     writeFileSync(path, '{"type":"session_meta"}\n')
     return path
+  }
+
+  /** Every file under `dir` with its sha256: the homes of Claude Code and Codex are read, never written. */
+  function filesUnder(dir: string): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      const path = join(entry.parentPath, entry.name)
+      out[relative(dir, path)] = entry.isFile() ? sha(path) : 'folder'
+    }
+    return out
+  }
+
+  /** `files` without the file at `path` under `dir`. */
+  function without(files: Record<string, string>, dir: string, path: string): Record<string, string> {
+    const rest = { ...files }
+    delete rest[relative(dir, path)]
+    return rest
   }
 
   it('Claude Code deleted the transcript: the table of that Session is deleted, the table of a Session with a transcript stays', async () => {
     const claudeHome = join(root, 'claude')
     const codexHome = join(root, 'codex')
+    mkdirSync(codexHome)
     const kept: MaskedSession = { vendor: 'claude', id: '5a5a5a5a-1111-4222-8333-944455556666' }
     const transcript = claudeTranscript(claudeHome, '-work-repo', CLAUDE_SESSION.id)
     claudeTranscript(claudeHome, '-work-repo--claude-worktrees-07', kept.id)
     const store = storeWith([CLAUDE_SESSION, kept])
+    const claudeBefore = filesUnder(claudeHome)
 
     const homes = { claudeHome, codexHome }
     expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
@@ -158,18 +178,33 @@ describe('a table goes with the history of its Session', () => {
     expect(read.table(CLAUDE_SESSION).valueOf('‹EMAIL_1›')).toBeUndefined()
     expect(read.table(kept).valueOf('‹EMAIL_1›')).toBe(`${kept.id}@example.com`)
     expect(filesHolding(join(root, 'data'), CLAUDE_SESSION.id)).toEqual([])
+    // Nothing was written into either home: only the transcript the test removed is gone.
+    expect(filesUnder(claudeHome)).toEqual(without(claudeBefore, claudeHome, transcript))
+    expect(filesUnder(codexHome)).toEqual({})
   })
 
-  it('Codex deleted the rollout: the table of that thread is deleted; an archived rollout is history that stays', async () => {
+  it('Codex deleted the rollout: the table of that thread is deleted; an archived, compressed or reverted rollout is history that stays', async () => {
     const claudeHome = join(root, 'claude')
     const codexHome = join(root, 'codex')
     const archived: MaskedSession = { vendor: 'codex', id: '019a0b1c-0000-7f40-8152-6374a5b6c7d8' }
+    // Codex compresses a rollout older than 7 days (ADR-0094) and names a reverted thread's rollout `<id>_<rollout id>`.
+    const compressed: MaskedSession = { vendor: 'codex', id: '019a0b1c-1111-7f40-8152-6374a5b6c7d8' }
+    const reverted: MaskedSession = { vendor: 'codex', id: '019a0b1c-2222-7f40-8152-6374a5b6c7d8' }
+    const revertedCompressed: MaskedSession = { vendor: 'codex', id: '019a0b1c-3333-7f40-8152-6374a5b6c7d8' }
     const rollout = codexRollout(codexHome, CODEX_SESSION.id)
+    codexRollout(codexHome, compressed.id, `${compressed.id}.jsonl.zst`)
+    codexRollout(codexHome, reverted.id, `${reverted.id}_019a0b1d-aaaa-7f40-8152-6374a5b6c7d8.jsonl`)
+    codexRollout(codexHome, revertedCompressed.id, `${revertedCompressed.id}_019a0b1d-bbbb-7f40-8152-6374a5b6c7d8.jsonl.zst`)
     mkdirSync(join(codexHome, 'archived_sessions'), { recursive: true })
     writeFileSync(join(codexHome, 'archived_sessions', `rollout-2026-10-30T08-00-00-${archived.id}.jsonl`), '{}\n')
-    // A Claude transcript under the same id is no history of a Codex thread.
+    // Neither a Claude transcript under the same id nor a file of another kind is a rollout of the thread.
     claudeTranscript(claudeHome, '-work-repo', CODEX_SESSION.id)
-    const store = storeWith([CODEX_SESSION, archived])
+    writeFileSync(join(codexHome, 'sessions', '2026', '11', '01', `rollout-2026-11-01T10-00-00-${CODEX_SESSION.id}.jsonl.bak`), '{}\n')
+    writeFileSync(join(codexHome, 'sessions', '2026', '11', '01', `notes-2026-11-01T10-00-00-${CODEX_SESSION.id}.jsonl`), '{}\n')
+    const sessions = [CODEX_SESSION, archived, compressed, reverted, revertedCompressed]
+    const store = storeWith(sessions)
+    const claudeBefore = filesUnder(claudeHome)
+    const codexBefore = filesUnder(codexHome)
 
     const homes = { claudeHome, codexHome }
     expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
@@ -177,7 +212,30 @@ describe('a table goes with the history of its Session', () => {
     expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([CODEX_SESSION])
     const read = new MaskingStore(maskingFile(join(root, 'data')))
     expect(read.table(CODEX_SESSION).valueOf('‹EMAIL_1›')).toBeUndefined()
-    expect(read.table(archived).valueOf('‹EMAIL_1›')).toBe(`${archived.id}@example.com`)
+    for (const session of sessions.slice(1)) expect(read.table(session).valueOf('‹EMAIL_1›')).toBe(`${session.id}@example.com`)
+    expect(filesUnder(codexHome)).toEqual(without(codexBefore, codexHome, rollout))
+    expect(filesUnder(claudeHome)).toEqual(claudeBefore)
+  })
+
+  // A folder the owner cannot read: POSIX modes only; a process running as root reads it anyway.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a history folder that cannot be read rejects the check, and the table stays', async () => {
+    const claudeHome = join(root, 'claude')
+    const codexHome = join(root, 'codex')
+    codexRollout(codexHome, 'another-thread')
+    mkdirSync(join(claudeHome, 'projects'), { recursive: true })
+    const shut = [join(codexHome, 'sessions', '2026'), join(claudeHome, 'projects')]
+    const store = storeWith([CLAUDE_SESSION, CODEX_SESSION])
+    const before = sha(maskingFile(join(root, 'data')))
+    for (const dir of shut) chmodSync(dir, 0o000)
+    try {
+      const homes = { claudeHome, codexHome }
+      await expect(sessionHistoryLeft(CODEX_SESSION, homes)).rejects.toThrow(/EACCES/)
+      await expect(sessionHistoryLeft(CLAUDE_SESSION, homes)).rejects.toThrow(/EACCES/)
+      expect(await store.pruneWithoutHistory((session) => sessionHistoryLeft(session, homes))).toEqual([])
+    } finally {
+      for (const dir of shut) chmodSync(dir, 0o700)
+    }
+    expect(sha(maskingFile(join(root, 'data')))).toBe(before)
   })
 
   it('keeps a table saved within the last hour, whose agent may not have written its transcript yet, and one whose check failed', async () => {
