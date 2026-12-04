@@ -13,7 +13,9 @@
 // change: the value's own time (status-value.ts), else the branch commit (its author date, which a rebase
 // keeps), else the main commit (its committer date, the moment of the merge).
 //
-// Only reading: git runs with GIT_OPTIONAL_LOCKS=0 and nothing else is started (ADR-0005).
+// Only reading: git runs with GIT_OPTIONAL_LOCKS=0 and nothing else is started (ADR-0005). The path of one Ticket
+// (worfy-ticket-path ticket 03) reads the history of its own file only (`pathspec`, `prefix`) through main's git runner
+// (`lines`): that runner sets no GIT_OPTIONAL_LOCKS and stops git after 10 s, which a log of one file stays far under.
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { TicketStatusState } from '../../shared/autopilot/journal'
@@ -30,7 +32,10 @@ const DAY_MS = 86_400_000
 
 const MAIN_REF = 'origin/main'
 const PATHSPEC = '.scratch/*/issues/*.md'
-const TICKET_PATH = /^\.scratch\/([^/]+)\/issues\/(\d+)(?:-[^/]*)?\.md$/
+/** Where the Tickets root is in the repository, from its top: `.scratch/` unless the caller says. */
+const DEFAULT_PREFIX = '.scratch/'
+/** A Ticket file under the Tickets root at `prefix`: its Epic and number. */
+const ticketPathOf = (prefix: string): RegExp => new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^/]+)/issues/(\\d+)(?:-[^/]*)?\\.md$`)
 // A commit line of the log: a record separator, then the fields by tabs; the subject last.
 const COMMIT_MARK = '\x1e'
 const FORMAT = `--format=${COMMIT_MARK}%H%x09%cI%x09%aI%x09%s`
@@ -45,7 +50,16 @@ export interface ReadTicketStatusOptions {
   /** The git program; `git` on the PATH by default. */
   git?: string
   timeoutMs?: number
+  /** The Ticket files to read, as git pathspecs; every Ticket file of every Epic by default. */
+  pathspec?: readonly string[]
+  /** The Tickets root from the top of `repo`, ending in `/` (`git rev-parse --show-prefix`; empty at the top); `.scratch/` by default. */
+  prefix?: string
+  /** Runs git in place of the `git` program (the path of one Ticket, src/main/flight-recorder/ticket-path-reader.ts). */
+  lines?: GitLines
 }
+
+/** Runs git in `repo` and hands each line of its output to `onLine`: its exit code (null — git could not start) and its stderr. */
+export type GitLines = (repo: string, args: readonly string[], onLine: (line: string) => void) => Promise<{ code: number | null; stderr: string }>
 
 /** Where the time of a change comes from, the best first. */
 export type ChangeTimeSource = 'value' | 'branch-commit' | 'main-commit'
@@ -173,12 +187,13 @@ interface FileDiff {
 
 async function readLog(options: ReadTicketStatusOptions, args: string[], side: 'main' | 'branch'): Promise<RawChange[]> {
   const changes: RawChange[] = []
+  const ticketPath = ticketPathOf(options.prefix ?? DEFAULT_PREFIX)
   let commit: Commit | null = null
   let file: FileDiff | null = null
 
   const closeFile = (): void => {
     if (commit !== null && file !== null) {
-      const change = changeOf(commit, file, side)
+      const change = changeOf(commit, file, side, ticketPath)
       if (change !== null) changes.push(change)
     }
     file = null
@@ -234,7 +249,7 @@ async function readLog(options: ReadTicketStatusOptions, args: string[], side: '
       FORMAT,
       ...args,
       '--',
-      PATHSPEC,
+      ...(options.pathspec ?? [PATHSPEC]),
     ],
     onLine,
   )
@@ -242,8 +257,8 @@ async function readLog(options: ReadTicketStatusOptions, args: string[], side: '
   return changes
 }
 
-function changeOf(commit: Commit, file: FileDiff, side: 'main' | 'branch'): RawChange | null {
-  const where = file.path === null ? null : TICKET_PATH.exec(file.path)
+function changeOf(commit: Commit, file: FileDiff, side: 'main' | 'branch', ticketPath: RegExp): RawChange | null {
+  const where = file.path === null ? null : ticketPath.exec(file.path)
   if (where === null || file.to === null) return null
   const to = parseStatusValue(file.to)
   if (to === null) return null
@@ -272,6 +287,14 @@ function changeOf(commit: Commit, file: FileDiff, side: 'main' | 'branch'): RawC
  * code when `anyExit`, else rejects on a code other than 0 with git's message.
  */
 function runGit(options: ReadTicketStatusOptions, args: string[], onLine: (line: string) => void, anyExit = false): Promise<number> {
+  const { lines } = options
+  if (lines !== undefined) {
+    return lines(options.repo, args, onLine).then(({ code, stderr }) => {
+      if (code === null) throw new Error('git could not start')
+      if (anyExit || code === 0) return code
+      throw new Error(`git ${args.includes('log') ? 'log' : args[0]} exited with ${code}: ${stderr.trim()}`)
+    })
+  }
   return new Promise((resolve, reject) => {
     const child = spawn(options.git ?? 'git', args, {
       cwd: options.repo,

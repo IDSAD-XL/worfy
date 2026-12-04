@@ -33,6 +33,7 @@ import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
 import { DocsWatcher } from '../../src/main/docs/watch'
 import { FlightRecorder, type RunProfile } from '../../src/main/flight-recorder/service'
+import { POLL_INTERVAL_MS, TicketPathReader } from '../../src/main/flight-recorder/ticket-path-reader'
 import { archiveRegistry, AutoArchiver, sessionBindings } from '../../src/main/layout/archive'
 import { LayoutStore } from '../../src/main/layout/store'
 import { canvasBindings, LedgerService } from '../../src/main/usage/service'
@@ -486,6 +487,90 @@ async function asksHub(): Promise<void> {
   expect(sent).toBeGreaterThan(0)
 }
 
+/** A PR of a Ticket branch as gh answers it: 20 commits, the Gate's comments, the agents' marks. */
+function ticketPr(branch: string, n: number): Record<string, unknown> {
+  const at = (minutes: number) => new Date(HEAVY_NOW - 86_400_000 + minutes * 60_000).toISOString()
+  const oid = (k: number) => (n * 100 + k).toString(16).padStart(40, '0')
+  return {
+    number: 1000 + n,
+    headRefName: branch,
+    state: 'OPEN',
+    createdAt: at(5),
+    mergedAt: null,
+    closedAt: null,
+    headRefOid: oid(19),
+    commits: Array.from({ length: 20 }, (_, k) => ({ oid: oid(k), committedDate: at(k * 30) })),
+    comments: [0, 1, 2].map((k) => ({ author: { login: 'owner' }, body: k === 2 ? 'VERIFIED' : 'REJECTED: a finding', createdAt: at(k * 200 + 100) })),
+    statusCheckRollup: [{ __typename: 'StatusContext', context: 'review', state: 'SUCCESS', createdAt: at(590) }],
+    mergeCommit: null,
+  }
+}
+
+/**
+ * The paths of Tickets (worfy-ticket-path ticket 03): the reader polls the Tickets in work of the heavy Project — its
+ * 5-minute poll every 100 ms here — while the path of a Ticket in Done is asked as the popover «path» asks it, a new one
+ * each step. gh and git are stand-ins: a PR of 20 commits and 50 runs for each branch, the history of each Ticket file.
+ */
+async function ticketPaths(): Promise<void> {
+  const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+  const root = user.workflow.root
+  const git = async (_cwd: string, args: readonly string[]) => (args[0] === 'worktree' ? worktreeList() : '')
+  const { model } = await readWorkflow({ root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(root), git }, async (_cwd, ref) => JSON.stringify({ ...user.workflow.epicStatus, ref: ref ?? 'main' }))
+  const runs = JSON.stringify(Array.from({ length: 50 }, (_, k) => ({ databaseId: k + 1, attempt: 1, name: 'ci', event: 'pull_request', headSha: k.toString(16).padStart(40, '0'), status: 'completed', conclusion: k % 4 === 0 ? 'failure' : 'success', createdAt: new Date(HEAVY_NOW - 86_400_000 + k * 600_000).toISOString(), startedAt: new Date(HEAVY_NOW - 86_400_000 + k * 600_000).toISOString(), updatedAt: new Date(HEAVY_NOW - 86_400_000 + k * 600_000 + 300_000).toISOString() })))
+  const history = (spec: string): string => {
+    const file = spec.replace('*', 'a-ticket')
+    return [3, 2, 1]
+      .flatMap((k) => [`\x1e${k.toString(16).padStart(40, '0')}\t2026-11-0${k}T10:00:00Z\t2026-11-0${k}T10:00:00Z\tTicket`, `diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, '@@ -4 +4 @@', `-Status: ${k === 1 ? 'open' : 'claimed'}`, `+Status: ${k === 1 ? 'claimed' : k === 2 ? 'blocked' : 'claimed'} 2026-11-0${k}T10:00Z`])
+      .join('\n')
+  }
+  let tick: (() => Promise<void>) | null = null
+  // The reader's clock: each step of the timer comes an interval after the last, so each poll has a new budget.
+  let clock = HEAVY_NOW
+  const reader = new TicketPathReader({
+    projectRoot: () => root,
+    profile: async () => ({ name: 'heavy', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: 'owner', accountReason: null, crossMachineGate: null, reason: null }),
+    // Each answer comes in a later turn of the loop, as a child process's output does.
+    gh: async (_root, args) => {
+      await turn()
+      if (args[0] === 'pr') {
+        const branch = args[args.indexOf('--head') + 1] ?? ''
+        return JSON.stringify([ticketPr(branch, branch.length)])
+      }
+      return args.includes('--branch') ? runs : '[]'
+    },
+    git: async (_cwd, args) => {
+      await turn()
+      if (args.includes('--show-toplevel')) return { code: 0, stdout: `${root}\n.scratch/\n` }
+      return args.includes('log') ? { code: 0, stdout: args.includes('--remotes') ? '' : history(String(args.at(-2))) } : { code: 0, stdout: '' }
+    },
+    tickets: async () => model.tickets,
+    harnessHome: join(user.home, 'harness'),
+    now: () => clock,
+    schedule: (step) => {
+      tick = step
+      return () => (tick = null)
+    },
+  })
+  const done = model.tickets.filter((ticket) => ticket.state === 'done')
+  let asked = 0
+  let read = 0
+  reader.subscribe(() => (read += 1))
+  const stop = reader.watch(projectId(0))
+  try {
+    await poll(100, POLL_FOR_MS, async () => {
+      clock += POLL_INTERVAL_MS
+      await tick?.()
+      const ticket = done[asked++ % Math.max(done.length, 1)]
+      if (ticket !== undefined) await reader.read(projectId(0), ticket)
+    })
+  } finally {
+    stop()
+    reader.dispose()
+  }
+  // The scenario measures paths that were read, not a reader that read nothing.
+  expect(read).toBeGreaterThan(0)
+}
+
 /** Every source at once, on live streaming. */
 async function allAtOnce(): Promise<void> {
   // Settled, not raced: a source that fails leaves none of the others running into the next test.
@@ -504,6 +589,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['docs-watch', docsWatch],
   ['session-fork', sessionFork],
   ['asks-hub', asksHub],
+  ['ticket-path', ticketPaths],
   ['all-at-once', allAtOnce],
 ]
 
