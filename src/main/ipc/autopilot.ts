@@ -60,6 +60,7 @@ import { openRun, readRecentRuns, reopenRun } from '../autopilot/journal'
 import { KeepAwake } from '../autopilot/power'
 import { readOriginKey } from '../autopilot/origin'
 import { Autopilot, NO_RUN_MESSAGE, RunningElsewhere, selfProjectRefusal, type AutopilotDeps } from '../autopilot/run'
+import { tellAutopilotState } from '../autopilot/state-listeners'
 import { toEveryWindow } from '../broadcast'
 import { ClaudeHomeRegistry } from '../claude-home/registry'
 import { readMainRed } from '../gate/state'
@@ -269,6 +270,8 @@ export function sharedAutopilot(): Autopilot {
       tellLiveSessions((live) => live.autopilot(state))
       if (state.status === 'stopped') heldMayGo(state.projectId)
       toEveryWindow((target) => emit(target, autopilotChanged, state))
+      // The hub of Asks (worfy-project-panel ticket 04): a Run cut off by a restart is an Ask without a journal line.
+      tellAutopilotState(state)
     },
     // Auto-approval (worfy-auto-approve ticket 04): the mode of app-settings.json, Off while a debugging
     // port or the inspector is open (autoApprovalMode); the policy's side of each run, with the shell

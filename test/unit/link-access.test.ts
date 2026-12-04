@@ -234,6 +234,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'agent.models',
     // The open permission and question requests, for a window that did not see them go out (worfy-product-session ticket 30).
     'agent.requests',
+    // The Asks of a Project (worfy-project-panel ticket 04): the list the hub of Asks built from what main already holds.
+    'asks.get',
     // What waits in the Projects of this Machine, as its Assistant's section shows it (worfy-assistant ticket 18): the
     // Linked machine's Assistant shows it read-only; nothing in it acts.
     'assistant.waiting',
