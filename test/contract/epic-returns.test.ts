@@ -1,0 +1,217 @@
+// The summary of an Epic's returns read by the reader of Tickets' lives (readEpic of
+// src/main/flight-recorder/ticket-path-reader.ts, GithubReader's prefix search of src/main/flight-recorder/github.ts) and
+// answered by `epicReturns.read` (src/main/ipc/epic-returns.ts; worfy-ticket-path ticket 06, Seam 2 of the spec) on a gh
+// stand-in and a git stand-in that count their calls. The summary reads only when asked: neither the poll of the
+// Tickets in work nor the path of one Ticket runs its search. An Epic of 28 Tickets costs at most 84 gh calls (the
+// spec's budget): one search for the PRs of every branch of the Epic, `head:<epic>/`, then the runs of each branch with
+// a PR — 29 here, where a read of each Ticket would cost 56. Paths kept are not read again. The channel is `project` and
+// `read`, so a Linked machine with read-only access asks it as a window does. Nothing here reaches GitHub.
+import { afterEach, describe, expect, it } from 'vitest'
+import { PREFIX_SEARCH_LIMIT } from '../../src/main/flight-recorder/github'
+import type { RunProfile } from '../../src/main/flight-recorder/service'
+import { GH_CALLS_PER_TICKET, TicketPathReader, type TicketPathReaderOptions, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
+import { epicReturnsHandlers } from '../../src/main/ipc/epic-returns'
+import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
+import type { GitRunner } from '../../src/main/workflow/stages'
+import { accessOf, useOf } from '../../src/shared/ipc/channels'
+import { epicReturnsRead, epicReturnsReadSchema } from '../../src/shared/ipc/epic-returns'
+import type { AccessLevel } from '../../src/shared/ipc/link'
+import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
+import type { TicketState } from '../../src/shared/workflow/types'
+
+const ROOT = '/projects/alpha'
+const PROJECT = 'alpha'
+const EPIC = 'ep'
+const MINUTE = 60_000
+const START = Date.parse('2026-12-01T09:00:00Z')
+/** The spec's budget of one summary: up to 3 gh calls a Ticket, 84 for an Epic of 28 Tickets. */
+const BUDGET_28 = 84
+
+const sha = (n: number): string => n.toString(16).padStart(40, '0')
+const at = (minutes: number): string => new Date(START + minutes * MINUTE).toISOString()
+const pad = (num: number): string => String(num).padStart(2, '0')
+
+const FULL: RunProfile = { name: 'alpha', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: 'owner', accountReason: null, crossMachineGate: null, reason: null }
+
+const ticket = (num: number, state: TicketState, branch: string | null = null): TicketRef => ({ epic: EPIC, num, state, branch, statusAt: null })
+const branchOf = (ref: TicketRef): string => ref.branch ?? `${ref.epic}/${pad(ref.num)}`
+
+/** A Ticket's PR: the Gate rejected its first head, a fix came as a new commit; merged when `merged`. */
+function prOf(ref: TicketRef, merged: boolean): Record<string, unknown> {
+  const n = ref.num
+  return {
+    number: 100 + n,
+    headRefName: branchOf(ref),
+    state: merged ? 'MERGED' : 'OPEN',
+    createdAt: at(10),
+    mergedAt: merged ? at(120) : null,
+    closedAt: merged ? at(120) : null,
+    headRefOid: sha(n * 10 + 2),
+    commits: [
+      { oid: sha(n * 10 + 1), committedDate: at(5) },
+      { oid: sha(n * 10 + 2), committedDate: at(60) },
+    ],
+    statusCheckRollup: [{ __typename: 'StatusContext', context: 'review', state: 'SUCCESS', createdAt: at(90) }],
+    comments: [{ author: { login: 'owner' }, body: 'REJECTED: the reader skips the reflog', createdAt: at(40) }],
+    mergeCommit: merged ? { oid: sha(n * 100 + 9) } : null,
+  }
+}
+
+const runsOf = (n: number): Record<string, unknown>[] => [
+  { databaseId: n * 1000 + 2, attempt: 1, name: 'ci', event: 'pull_request', headSha: sha(n * 10 + 2), status: 'completed', conclusion: 'success', createdAt: at(61), startedAt: at(61), updatedAt: at(80) },
+  { databaseId: n * 1000 + 1, attempt: 1, name: 'ci', event: 'pull_request', headSha: sha(n * 10 + 1), status: 'completed', conclusion: 'failure', createdAt: at(11), startedAt: at(11), updatedAt: at(30) },
+]
+
+/** 28 Tickets: 20 done, 4 in work, 4 queued (no PR). */
+const EPIC_28: TicketRef[] = Array.from({ length: 28 }, (_, index) => ticket(index + 1, index < 20 ? 'done' : index < 24 ? 'work' : 'open'))
+
+interface World {
+  reader: TicketPathReader
+  gh: string[][]
+  searches: () => number
+}
+
+/**
+ * A reader over stand-ins. gh answers a search `head:<prefix>` with the PRs of every branch under it — and one of another
+ * Epic whose name GitHub's word match also takes — `--head <branch>` with the PRs of that branch, `run list --branch`
+ * with its runs. `full` answers the search with a full page. git knows no history: the Status line is the model's.
+ */
+function world(tickets: TicketRef[], options: { full?: boolean } = {}): World {
+  const gh: string[][] = []
+  const hasPr = (ref: TicketRef): boolean => ref.state !== 'open'
+  const ghStandIn: TicketPathReaderOptions['gh'] = async (_root, args) => {
+    gh.push([...args])
+    if (args[0] === 'pr' && args.includes('--search')) {
+      const prefix = (args[args.indexOf('--search') + 1] ?? '').replace(/^head:/u, '')
+      const prs = tickets.filter((ref) => hasPr(ref) && branchOf(ref).startsWith(prefix)).map((ref) => prOf(ref, ref.state === 'done'))
+      const stray = { ...prOf(ticket(1, 'done'), true), number: 999, headRefName: `${EPIC}-other/01` }
+      if (options.full === true) return JSON.stringify(Array.from({ length: PREFIX_SEARCH_LIMIT }, (_, index) => ({ ...stray, number: 1000 + index })))
+      return JSON.stringify([...prs, stray])
+    }
+    if (args[0] === 'pr') {
+      const branch = args[args.indexOf('--head') + 1]
+      const ref = tickets.find((item) => branchOf(item) === branch)
+      return JSON.stringify(ref !== undefined && hasPr(ref) ? [prOf(ref, ref.state === 'done')] : [])
+    }
+    if (args.includes('--branch')) {
+      const branch = args[args.indexOf('--branch') + 1]
+      return JSON.stringify(runsOf(tickets.find((item) => branchOf(item) === branch)?.num ?? 0))
+    }
+    return '[]'
+  }
+  const gitStandIn: GitRunner = async (cwd, args) => {
+    if (args.includes('--show-toplevel')) return { code: 0, stdout: `${ROOT}\n.scratch/\n` }
+    if (args.includes('log')) return { code: 0, stdout: '' }
+    return { code: 1, stdout: '' }
+  }
+  const reader = new TicketPathReader({
+    projectRoot: () => ROOT,
+    profile: async () => FULL,
+    gh: ghStandIn,
+    git: gitStandIn,
+    tickets: async () => [...tickets, { ...ticket(1, 'done'), epic: 'other' }],
+    harnessHome: '/harness',
+    now: () => START + 5 * 60 * MINUTE,
+    schedule: () => () => undefined,
+  })
+  return { reader, gh, searches: () => gh.filter((args) => args.includes('--search')).length }
+}
+
+const kinds = (calls: string[][]): string[] => calls.map((args) => `${args[0]} ${args[1]} ${args.includes('--search') ? 'search' : args.includes('--head') ? 'head' : args.includes('--branch') ? 'branch' : '?'}`)
+
+describe('the summary of an Epic, read by the reader', () => {
+  it('reads only when asked: the poll and the path of one Ticket run no search', async () => {
+    const w = world(EPIC_28)
+    const stop = w.reader.watch(PROJECT)
+    await w.reader.read(PROJECT, EPIC_28[0]!)
+    // The poll of the Tickets in work ends before the summary is asked.
+    while (w.reader.polling()) await new Promise((resolve) => setTimeout(resolve, 0))
+    stop()
+    expect(w.searches()).toBe(0)
+    expect(w.gh.every((args) => args.includes('--head') || args.includes('--branch'))).toBe(true)
+
+    await w.reader.readEpic(PROJECT, EPIC)
+    expect(w.searches()).toBe(1)
+  })
+
+  it('an Epic of 28 Tickets costs one search and the runs of each branch with a PR: 29 gh calls, within 84', async () => {
+    const w = world(EPIC_28)
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+
+    expect(paths.map((item) => item.ticket)).toEqual(EPIC_28.map((ref) => `ep/${pad(ref.num)}`))
+    expect(paths.every((item) => item.state.state === 'read')).toBe(true)
+    // One search, then `run list` of each of the 24 branches with a PR; the 4 queued Tickets have none.
+    expect(kinds(w.gh)).toEqual(['pr list search', ...Array.from({ length: 24 }, () => 'run list branch')])
+    expect(w.gh[0]).toEqual(expect.arrayContaining(['--state', 'all', '--search', 'head:ep/', '--limit', String(PREFIX_SEARCH_LIMIT)]))
+    expect(w.gh.length).toBeLessThanOrEqual(BUDGET_28)
+    // A read of each Ticket would have cost 2 a Ticket with a PR and 1 without.
+    expect(w.gh.length).toBeLessThan(24 * GH_CALLS_PER_TICKET + 4)
+
+    // The path of each Ticket comes from its own PR: the Gate's REJECTED is a return of every Ticket with a PR, and the
+    // PR of another Epic the search also found is in none.
+    for (const item of paths.slice(0, 24)) {
+      if (item.state.state !== 'read') throw new Error('read')
+      expect(item.state.path.returns.map((back) => back.label)).toEqual(['Gate REJECTED'])
+    }
+  })
+
+  it('keeps the paths it read: the second summary runs no gh', async () => {
+    const w = world(EPIC_28)
+    await w.reader.readEpic(PROJECT, EPIC)
+    const calls = w.gh.length
+    await w.reader.readEpic(PROJECT, EPIC)
+    expect(w.gh.length).toBe(calls)
+  })
+
+  it('a full page of the search may have left PRs out: each branch is looked up on its own, still within 84', async () => {
+    const w = world(EPIC_28, { full: true })
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+    expect(w.searches()).toBe(1)
+    expect(w.gh.filter((args) => args.includes('--head'))).toHaveLength(28)
+    expect(w.gh.length).toBe(1 + 28 + 24)
+    expect(w.gh.length).toBeLessThanOrEqual(BUDGET_28)
+    expect(paths.every((item) => item.state.state === 'read')).toBe(true)
+  })
+
+  it('a Ticket whose branch is not under the Epic\'s prefix is looked up by its branch', async () => {
+    const tickets = [ticket(1, 'done'), ticket(2, 'done', 'feature/two')]
+    const w = world(tickets)
+    await w.reader.readEpic(PROJECT, EPIC)
+    expect(kinds(w.gh)).toEqual(['pr list search', 'run list branch', 'pr list head', 'run list branch'])
+    expect(w.gh[2]).toEqual(expect.arrayContaining(['--head', 'feature/two']))
+  })
+})
+
+describe('epicReturns.read', () => {
+  const peers: LinkPeer[] = []
+  afterEach(() => {
+    for (const peer of peers.splice(0)) peer.close()
+  })
+
+  async function linked(level: AccessLevel, reader: TicketPathReader) {
+    const adapter = await createLinkIpc({ modules: { './epic-returns.ts': async () => epicReturnsHandlers(async () => reader) }, isLinked: () => true })
+    const peer = new LinkPeer({ machineId: 'mac', describe: () => 'mac', push: () => undefined, local: () => ({ id: 'here', name: 'Studio', protocol: 1, build: 'test' }), warn: () => undefined })
+    peer.setAccess(level)
+    peers.push(peer)
+    return (input: unknown) => adapter.call(peer, 'epicReturns.read', input, 'Studio')
+  }
+
+  it('is a `project` channel to read', () => {
+    expect(accessOf(epicReturnsRead.name)).toBe('project')
+    expect(useOf(epicReturnsRead.name)).toBe('read')
+  })
+
+  it('answers the summary of the Epic over its Tickets\' paths, to a Linked machine with read-only access too', async () => {
+    const w = world(EPIC_28)
+    const call = await linked('read', w.reader)
+    const result = (await call({ projectId: PROJECT, epic: EPIC })) as { ok: boolean; value: unknown }
+    expect(result.ok).toBe(true)
+    const value = epicReturnsReadSchema.parse(result.value)
+    expect(value.summary.tickets).toBe(28)
+    // The Gate's REJECTED of each of the 24 Tickets with a PR, while its first head stood on CI.
+    expect(value.summary.pairs.map((pair) => `${pair.fromLabel} → ${pair.toLabel} ×${pair.count}`)).toEqual(['CI → Implementing ×24'])
+    expect(value.summary.pairs[0]?.reasons).toEqual([{ label: 'Gate REJECTED', count: 24 }])
+    expect(value.failed).toEqual([])
+    expect(w.searches()).toBe(1)
+  })
+})

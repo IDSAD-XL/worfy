@@ -19,6 +19,8 @@
 //   Project is watched. Those read longest ago go first, the rest wait for the next interval. Any other Ticket is read when asked and kept; one that
 //   left work is forgotten, so the next request reads its end. While a Ticket is read for the first time it is
 //   «reading», not an empty path.
+// - The summary of an Epic (ticket 06) reads the paths of all its Tickets when asked (`readEpic`): one gh search for the
+//   PRs of every branch of the Epic, then the runs of each branch with a PR; never by the poll.
 // - gh failing gives the path of the local sources and the reason; reads run one after another, so a poll does not
 //   burst gh, and they are child processes: the main thread only parses their small answers.
 import { join } from 'node:path'
@@ -32,7 +34,7 @@ import { appNow } from '../clock'
 import type { GithubHealth } from '../github/github-health'
 import { readTicketStatusChanges, type GitLines } from '../work-track/ticket-status'
 import { branchOfTicket, gitRunner, marksInFile, type GitRunner } from '../workflow/stages'
-import { GithubReader } from './github'
+import { GithubReader, type GithubRead } from './github'
 import { readLocalVerdicts } from './local-verdicts'
 import type { RunProfile } from './service'
 
@@ -86,7 +88,20 @@ export interface TicketPathReaderOptions {
 
 interface Entry {
   state: Settled | null
-  running: Promise<TicketPathState> | null
+  running: Promise<Settled> | null
+}
+
+/** A Ticket of an Epic and its path, read or failed (`readEpic`). */
+export interface EpicTicketPath {
+  ticket: string
+  state: Settled
+}
+
+/** What the Tickets of one read of an Epic share: the Profile, read once, and GitHub, one search for every branch. */
+interface SharedRead {
+  profile: RunProfile
+  /** null: the Project's Tickets end with no PR, GitHub is not asked. */
+  github: Promise<GithubRead> | null
 }
 
 const READING: TicketPathState = { state: 'reading' }
@@ -95,6 +110,10 @@ const pad = (num: number): string => String(num).padStart(2, '0')
 /** A Ticket as the facts name it: `<epic>/<NN>`. */
 export const ticketIdOf = (ref: Pick<Ticket, 'epic' | 'num'>): string => `${ref.epic}/${pad(ref.num)}`
 const inWork = (ref: TicketRef): boolean => ref.state === 'work' || ref.state === 'blocked'
+/** What the reader keeps of a Ticket of the workflow model. */
+const refOf = (found: TicketRef): TicketRef => ({ epic: found.epic, num: found.num, state: found.state, branch: found.branch ?? null, statusAt: found.statusAt ?? null })
+/** Whether the Project's Tickets end with a PR, so GitHub holds their life. */
+const asksGithub = (profile: RunProfile): boolean => profile.mode !== 'silent' && profile.finish !== 'local-green'
 const STATE_OF: Partial<Record<Ticket['state'], 'claimed' | 'blocked' | 'done'>> = { work: 'claimed', blocked: 'blocked', done: 'done' }
 
 /**
@@ -155,7 +174,7 @@ export class TicketPathReader {
   async lookup(projectId: string, epic: string, num: number): Promise<TicketRef | null> {
     const tickets = await this.options.tickets(this.options.projectRoot(projectId))
     const found = tickets.find((ref) => ref.epic === epic && ref.num === num)
-    return found === undefined ? null : { epic: found.epic, num: found.num, state: found.state, branch: found.branch ?? null, statusAt: found.statusAt ?? null }
+    return found === undefined ? null : refOf(found)
   }
 
   /** The path of the Ticket as known now: kept, or «reading» while the read this call starts goes on. */
@@ -174,6 +193,38 @@ export class TicketPathReader {
     if (entry?.running) return entry.running
     if (entry?.state && !this.stale(entry.state)) return Promise.resolve(entry.state)
     return this.fetch(projectId, ref)
+  }
+
+  /**
+   * The paths of every Ticket of the Epic, for its summary (worfy-ticket-path ticket 06): read when asked, never by the
+   * poll. A path kept, or being read, is taken as it is; the others are read now, one after another, and kept like any
+   * path asked for. They read the Profile once, and GitHub with one search for the PRs of every branch of the Epic
+   * (`head:<epic>/`) and then the runs of each branch with a PR: at most 1 + N gh calls for N Tickets, where a read of each
+   * costs 2N (the spec allowed 3N).
+   */
+  async readEpic(projectId: string, epic: string): Promise<EpicTicketPath[]> {
+    const root = this.options.projectRoot(projectId)
+    const refs = (await this.options.tickets(root)).filter((ref) => ref.epic === epic).map(refOf)
+    const kept = (ref: TicketRef): Entry | null => {
+      const entry = this.entries.get(this.key(projectId, ref))
+      return entry !== undefined && (entry.running !== null || (entry.state !== null && !this.stale(entry.state))) ? entry : null
+    }
+    const unread = refs.filter((ref) => kept(ref) === null)
+    let shared: SharedRead | undefined
+    if (unread.length > 0) {
+      try {
+        const profile = await this.options.profile(root)
+        shared = { profile, github: asksGithub(profile) ? this.github.read(root, unread.map(branchOfTicket), { prefix: `${epic}/` }) : null }
+      } catch {
+        // Each Ticket's read asks the Profile again and fails with the reason.
+      }
+    }
+    const paths: EpicTicketPath[] = []
+    for (const ref of refs) {
+      const entry = kept(ref)
+      paths.push({ ticket: ticketIdOf(ref), state: await (entry?.running ?? entry?.state ?? this.fetch(projectId, ref, shared)) })
+    }
+    return paths
   }
 
   /** Told of every path read. */
@@ -315,11 +366,11 @@ export class TicketPathReader {
     return state.state === 'failed' && this.now() - state.at >= POLL_INTERVAL_MS
   }
 
-  private fetch(projectId: string, ref: TicketRef): Promise<TicketPathState> {
+  private fetch(projectId: string, ref: TicketRef, shared?: SharedRead): Promise<Settled> {
     const key = this.key(projectId, ref)
     const entry = this.entries.get(key) ?? { state: null, running: null }
     this.entries.set(key, entry)
-    const running = this.compute(projectId, ref).then((state) => {
+    const running = this.compute(projectId, ref, shared).then((state) => {
       entry.state = state
       entry.running = null
       for (const listener of this.listeners) listener(projectId, ticketIdOf(ref), state)
@@ -351,19 +402,20 @@ export class TicketPathReader {
     return events
   }
 
-  private async compute(projectId: string, ref: TicketRef): Promise<Settled> {
+  /** The path of the Ticket from its sources; `shared` — the Profile and GitHub a read of its Epic has read already. */
+  private async compute(projectId: string, ref: TicketRef, shared?: SharedRead): Promise<Settled> {
     const ticket = ticketIdOf(ref)
     try {
       const root = this.options.projectRoot(projectId)
-      const profile = await this.options.profile(root)
+      const profile = shared?.profile ?? (await this.options.profile(root))
       const problems: string[] = []
       const events = await this.statusEvents(root, ref, ticket, problems)
 
       // GitHub, for a Project whose Tickets end with a PR; null — gh did not answer, so no Ticket is known to have no PR.
       const branch = branchOfTicket(ref)
       let withPr: boolean | null = false
-      if (profile.mode !== 'silent' && profile.finish !== 'local-green') {
-        const read = await this.github.read(root, [branch])
+      if (asksGithub(profile)) {
+        const read = await (shared?.github ?? this.github.read(root, [branch]))
         if (read.answer === null) {
           problems.push(`GitHub did not answer: ${read.error}`)
           withPr = null
