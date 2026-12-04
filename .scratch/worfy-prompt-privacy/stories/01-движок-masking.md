@@ -46,7 +46,7 @@ export function enabledCategories(level: MaskingLevel, overrides: CategoryOverri
 
 ## 3. Пересечения находок и уже готовые placeholder-ы
 
-Code: `src/shared/masking/detectors.ts:344-359` · key lines: 347, 349, 351, 354
+Code: `src/shared/masking/detectors.ts:439-457` · key lines: 441, 444, 448, 449, 452
 
 ```ts
 export function findValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
@@ -56,11 +56,14 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   )
   candidates.sort((a, b) => a.rank - b.rank || b.end - b.start - (a.end - a.start) || a.start - b.start)
 
-  const taken = [...text.matchAll(PLACEHOLDER)].map((match) => ({ start: match.index, end: match.index + match[0].length }))
+  // One flag per character of the text: taken by a placeholder or a kept find. A list of spans would be compared with
+  // every kept find, quadratic on a text of thousands of finds.
+  const taken = new Uint8Array(text.length)
+  for (const match of text.matchAll(PLACEHOLDER)) taken.fill(1, match.index, match.index + match[0].length)
   const found: Found[] = []
   for (const { start, end, type } of candidates) {
-    if (taken.some((span) => start < span.end && span.start < end)) continue
-    taken.push({ start, end })
+    if (taken.subarray(start, end).includes(1)) continue
+    taken.fill(1, start, end)
     found.push({ start, end, type })
   }
   return found.sort((a, b) => a.start - b.start)
@@ -69,18 +72,19 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
 
 - Что делает: запускает только детекторы включённых категорий. Из пересекающихся находок оставляет ту, чей детектор
   раньше в списке, потом более длинную. Куски `‹TYPE_N›` заняты заранее, поэтому placeholder второй раз не
-  маскируется, даже если его слово есть в своём списке.
+  маскируется, даже если его слово есть в своём списке. Занятость — один флаг на символ текста, а не список отрезков:
+  проверка находки стоит её длину, а не число прежних находок.
 - Почему здесь: правило «значение уже в виде placeholder-а не маскируется» — из spec («Движок Masking»); порядок
-  приоритета — как в прототипе.
+  приоритета — как в прототипе. Флаги на символ — замечание review, раунд 2 (время должно быть линейным).
 - Без него: `GH_TOKEN=ghp_…` дал бы две находки на одно место, а повторная проверка в `Session.send` (Ticket 03)
-  заменила бы placeholder новым.
+  заменила бы placeholder новым. Со списком отрезков текст из 200 000 находок шёл 9,4 с — проверено мутантом.
 - Требование: [Что строить](../issues/01-движок-masking.md#что-строить)
 - Риски и пробелы test-ов: порядок детекторов внутри одной категории test-ом напрямую не проверен — только через итог
   на fixture-ах и через тип находки в test-е каждого формата ключа.
 
 ## 4. Присваивание секрету — но не код
 
-Code: `src/shared/masking/detectors.ts:182-211` · key lines: 188, 194, 198, 199, 202, 208
+Code: `src/shared/masking/detectors.ts:203-234` · key lines: 209, 215, 219, 220, 222, 231
 
 ```ts
 function findAssignments(text: string): Found[] {
@@ -102,11 +106,13 @@ function findAssignments(text: string): Found[] {
     if (bare === undefined && !environment && /\s/.test(value)) continue // a caption or a sentence of code, not a secret
     if (bare !== undefined && !environment && /^[A-Za-z_]+$/.test(value.replace(/!+$/, ''))) continue // a type or a variable of code
     if (/^pwd$/i.test(name) && /^(?:[/~.]|[A-Za-z]:\\)/.test(value)) continue // the working folder of a shell
-    let end = span[1]
-    if (bare !== undefined && bare.length === BARE_LIMIT) {
-      BARE_REST.lastIndex = end
-      end += BARE_REST.exec(text)?.[0].length ?? 0
-    }
+    const end =
+      bare !== undefined
+        ? bare.length < BARE_LIMIT
+          ? span[1]
+          : readOn(text, span[1], BARE_REST)
+        : quotedEnd(text, doubleQuoted !== undefined ? '"' : "'", span[0], span[1])
+    if (end === null) continue
     found.push({ start: span[0], end, type })
     // A masked value is not read again for names: each character is read once.
     pattern.lastIndex = end
@@ -118,7 +124,7 @@ function findAssignments(text: string): Found[] {
 - Что делает: значение после имени-секрета (`DB_PASSWORD="…"`, `password: …`, `aws_secret_access_key = …`) —
   находка. Строка окружения (`NAME=value`) верит имени, в том числе паролю в кавычках с пробелами. В коде
   отсеиваются тип (`password: string`), переменная (`token = await …`, `someVar!`), подпись в кавычках с пробелами и
-  значение, равное имени. Голое значение длиннее 256 символов дочитывается до конца, чтобы не скрыть только начало.
+  значение, равное имени. Значение длиннее предела шаблона дочитывается до конца (шаг 5).
 - Почему здесь: Ticket берёт у `redactSecrets` семейства детекторов, а планка Q4 требует ничего не скрывать в коде и
   diff. Где проходит граница между секретом и кодом, Ticket не записал — решено по ходу (раздел «Итог» Ticket-а).
   Пароль окружения с пробелами и `!` TypeScript — замечания review, раунд 1.
@@ -126,30 +132,73 @@ function findAssignments(text: string): Found[] {
   code.txt» краснеет — проверено мутантами.
 - Требование: [Готово, когда](../issues/01-движок-masking.md#готово-когда)
 - Риски и пробелы test-ов: пароль из одних букв в YAML (`password: hunter`) не скрывается; строка INI с пробелами
-  вокруг `=` тоже, если значение — одни буквы. Значение в кавычках длиннее 512 символов этим детектором не находится.
+  вокруг `=` тоже, если значение — одни буквы.
 
-## 5. Линейное время на длинной строке
+## 5. Длинное значение в кавычках — до закрывающей кавычки
 
-Code: `src/shared/masking/detectors.ts:270-271` · key lines: 271
+Code: `src/shared/masking/detectors.ts:180-187` · key lines: 185, 186
 
 ```ts
-  // `scheme://user:password@`. The scheme starts a word and is short, so the search is linear on a long line of letters.
-  byPattern('PASSWORD', /(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:\/\/[^\s/:@'"]{1,256}:([^\s/@'"]{1,256})@/dg, 1, isLiteral),
+/**
+ * The end of a quoted value its pattern read from `start` to `end`, at most QUOTED_LIMIT characters: read on to
+ * the closing quote when the bound cut the value; null when no closing quote ends it on its line.
+ */
+function quotedEnd(text: string, quote: '"' | "'", start: number, end: number): number | null {
+  const last = end - start < QUOTED_LIMIT ? end : readOn(text, end, quote === '"' ? DOUBLE_QUOTED_REST : SINGLE_QUOTED_REST)
+  return text[last] === quote ? last : null
+}
 ```
 
-- Что делает: схема URL начинается только на границе слова и длится не больше 32 символов. Прежний шаблон пробовал
-  каждую позицию строки и бежал до её конца: 200 000 букв — секунды. Так же ограничены присваивание (имя 128,
-  значение в кавычках 512, голое 256), email (пределы RFC 5321) и метки хоста (63).
-- Почему здесь: замечание review, раунд 1 (строка в 1 МБ шла бы минуты); вставка длинного лога в поле ввода —
+- Что делает: шаблоны присваивания и опций (`--token "…"`, `--password '…'`) читают значение в кавычках не дальше
+  512 символов. Если предел обрезал значение, оно дочитывается одним проходом до закрывающей кавычки; без кавычки на
+  той же строке находки нет.
+- Почему здесь: замечание review, раунд 2 — session token AWS в JSON длиной около 800 символов не скрывался вовсе:
+  шаблон с пределом не находил закрывающую кавычку.
+- Без него: длинный token в JSON, в строке окружения и после `--token` уходил модели целиком; пять test-ов «masks an
+  800-character quoted token … whole» краснеют — проверено мутантами.
+- Требование: [Готово, когда](../issues/01-движок-masking.md#готово-когда)
+- Риски и пробелы test-ов: значение в кавычках, разорванное переводом строки, не находится.
+
+## 6. Линейное время на длинной строке
+
+Code: `src/shared/masking/detectors.ts:250-266` · key lines: 255, 257, 258, 263
+
+```ts
+function findUserPasswords(text: string): Found[] {
+  const found: Found[] = []
+  const command = new RegExp(USER_COMMAND.source, 'g')
+  const argument = new RegExp(USER_ARGUMENT.source, 'dy')
+  for (let match = command.exec(text); match; match = command.exec(text)) {
+    let end = command.lastIndex
+    argument.lastIndex = end
+    for (let part = argument.exec(text); part; part = argument.exec(text)) {
+      end = argument.lastIndex
+      const span = part.indices?.[4]
+      if (span && isLiteral(text.slice(span[0], span[1]))) found.push({ start: span[0], end: span[1], type: 'PASSWORD' })
+    }
+    // A `curl` among the arguments read is no command of its own.
+    command.lastIndex = end
+  }
+  return found
+}
+```
+
+- Что делает: команда curl, wget или httpie читается по аргументам один раз; `-u user:password` находится на каждой
+  опции команды, а аргумент в кавычках (`-H "x -u a:b"`) — не опция. Следующий поиск команды начинается после её
+  конца. Так же один раз читается команда mysql. Остальные шаблоны ограничены по длине или привязаны к началу слова:
+  схема URL — до 32 символов, имя присваивания — до 128, значение в кавычках — до 512, голое — до 256, email — по
+  пределам RFC 5321, метка хоста — до 63, placeholder — тип до 41 символа и номер до 9 цифр.
+- Почему здесь: замечания review, раунды 1 и 2 (строка в 1 МБ шла бы минуты); вставка длинного лога в поле ввода —
   обычный путь (Ticket 06).
-- Без него: вставка однострочного base64 или минифицированного JS повесила бы renderer.
+- Без него: строка из повторённого `curl ` на шести настройках шла 77 с, `mysql ` — 2,6 с; вставка однострочного base64 или
+  минифицированного JS повесила бы renderer.
 - Требование: [Что строить](../issues/01-движок-masking.md#что-строить)
-- Риски и пробелы test-ов: test меряет время на пяти видах строк в 200 000 символов с щедрым пределом
-  (`ms(500)` на вызов); другой вид строки с квадратичным поведением он не поймает.
+- Риски и пробелы test-ов: test меряет время на 32 видах строк в 200 000 символов и на тексте из 200 000 находок, с
+  щедрым пределом (`ms(500)` на вызов). Вид строки с квадратичным поведением, которого нет в списке, он не поймает.
 
-## 6. Карта: сеть, Luhn
+## 7. Карта: сеть, Luhn
 
-Code: `src/shared/masking/detectors.ts:100-104` · key lines: 103
+Code: `src/shared/masking/detectors.ts:99-103` · key lines: 102
 
 ```ts
 /** A card number: 13 to 19 digits, the first of a card network (Visa, Mastercard, Amex, JCB, Discover, UnionPay, Mir), and a right Luhn sum. */
@@ -166,17 +215,26 @@ function isCard(value: string): boolean {
 - Требование: [Что строить](../issues/01-движок-masking.md#что-строить)
 - Риски и пробелы test-ов: карты с другой первой цифрой (UATP на 1) не скрываются.
 
-## 7. Один placeholder на значение в Session
+## 8. Один placeholder на значение в Session
 
-Code: `src/shared/masking/placeholders.ts:35-54` · key lines: 41, 43, 49
+Code: `src/shared/masking/placeholders.ts:37-65` · key lines: 42, 43, 52, 53, 60
 
 ```ts
   /**
-   * The placeholder of `value`: the one it already has in this Session — whichever detector found it first, so
-   * `TOKEN=x` and `--token x` share it — or the next number of its type. A number whose placeholder stands in
-   * `inUse` (the text being masked) is skipped: that text is not a value of this table.
+   * Remembers the placeholders of a text of this Session that are not this table's: no value of the Session gets
+   * their number later, or one placeholder would mean two things to the model.
    */
-  placeholderFor(type: ValueType, value: string, inUse: ReadonlySet<string> = new Set()): string {
+  noteForeign(text: string): void {
+    for (const [placeholder] of text.matchAll(PLACEHOLDER)) {
+      if (!this.values.has(placeholder)) this.foreign.add(placeholder)
+    }
+  }
+
+  /**
+   * The placeholder of `value`: the one it already has in this Session — whichever detector found it first, so
+   * `TOKEN=x` and `--token x` share it — or the next number of its type that no foreign placeholder took.
+   */
+  placeholderFor(type: ValueType, value: string): string {
     const key = `${VALUE_TYPES[type]}:${normalized(type, value)}`
     const known = this.byValue.get(key)
     if (known !== undefined) return known
@@ -185,7 +243,7 @@ Code: `src/shared/masking/placeholders.ts:35-54` · key lines: 41, 43, 49
     do {
       number += 1
       placeholder = `${OPEN}${type}_${number}${CLOSE}`
-    } while (inUse.has(placeholder))
+    } while (this.foreign.has(placeholder))
     this.counts.set(type, number)
     this.byValue.set(key, placeholder)
     this.values.set(placeholder, value)
@@ -194,39 +252,44 @@ Code: `src/shared/masking/placeholders.ts:35-54` · key lines: 41, 43, 49
 ```
 
 - Что делает: известное значение получает прежний placeholder — ключ таблицы по категории и нормализованному
-  значению, не по типу находки. Новое — следующий номер своего типа, кроме номеров, которые уже стоят в тексте.
+  значению, не по типу находки. Новое — следующий номер своего типа, кроме номеров чужих placeholder-ов: таблица
+  запоминает каждый чужой placeholder, который стоял в любом сообщении этой Session, в Mask и в Detect only.
 - Почему здесь: решение владельца Q5 — один placeholder на значение в Session; таблица в памяти, на диск её кладёт
-  Ticket 04. Ключ по категории и пропуск номеров из текста — замечания review, раунд 1.
-- Без него: `VERCEL_TOKEN=x` и `--token x` дали бы `‹TOKEN_1›` и `‹SECRET_1›`; а `‹API_KEY_1›`, вставленный из старой
-  Session, совпал бы с новым ключом, и `valueOf` вернул бы чужое значение.
+  Ticket 04. Ключ по категории и пропуск номеров из текста — замечания review, раунд 1; память о чужих placeholder-ах
+  прежних сообщений — раунд 2.
+- Без него: `VERCEL_TOKEN=x` и `--token x` дали бы `‹TOKEN_1›` и `‹SECRET_1›`; а `‹API_KEY_2›` из прошлого сообщения
+  совпал бы с новым ключом этого, и для модели один placeholder значил бы два значения.
 - Требование: [Что строить](../issues/01-движок-masking.md#что-строить)
-- Риски и пробелы test-ов: таблица растёт без предела, пока жива Session; сброс — забота Ticket-а 04. Номер,
-  пропущенный ради текста одного сообщения, в следующем сообщении не возвращается.
+- Риски и пробелы test-ов: таблица растёт без предела, пока жива Session; сброс — забота Ticket-а 04.
 
-## 8. Как проверено
+## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts test/unit/masking-engine.test.ts` до кода —
   exit 1 (модуля нет); после — exit 0. Раунд 1 review: новые test-ы до правок — exit 1, 12 красных (в том числе время
-  на строке букв 8,8 с); после — exit 0. С `test/unit/terminal-ai-redact.test.ts` — 166 test-ов, exit 0.
-- `pnpm typecheck` — exit 0; `pnpm lint` (с `check-personal`, `check-cyrillic`) — exit 0.
+  на строке букв 8,8 с); после — exit 0. Раунд 2: новые test-ы до правок — exit 1, 10 красных (mysql после kubectl и
+  sudo, чужой placeholder через два сообщения, пять token-ов в 800 символов, время на `curl `, `curl -u a `,
+  `mysql `); после — exit 0. С `test/unit/terminal-ai-redact.test.ts` — 202 test-а, exit 0.
+- `pnpm typecheck` — exit 0; `pnpm lint` (с `check-personal`, `check-cyrillic`, `evidence-check`) — exit 0.
 - Мутанты, все красные. Первый раунд: без Luhn, без контрольной суммы IBAN, placeholder-ы не заняты заранее, без
   повторного placeholder-а, переменная кода считается секретом, Detect only маскирует, Identifiers на уровне Secrets,
   сломанный формат Twilio. Раунд 1 review: ключ таблицы по типу, номера из текста не пропускаются, подпись и в строке
   окружения, `--password` без кавычек, без `!`-снятия, без `BLOCK`, схема URL без границы, голое значение без предела,
   без дочитывания длинного значения, без `sk-`, сломанный PyPI, без нормализации карты и IBAN, любое `*_KEY` — секрет,
-  без обрезки IBAN, `-p` после `-name mysql`, сломанный `xapp-`.
+  без обрезки IBAN, `-p` после `-name mysql`, сломанный `xapp-`. Раунд 2 review: значение в кавычках не дочитывается
+  (5 красных), значение опции не дочитывается (2), исключение mysql после любой опции (1), Detect only не запоминает
+  чужие placeholder-ы (1), таблица помнит только текущее сообщение (1), поиск curl с каждого слова `curl` (2, 77 с),
+  поиск mysql с каждого слова `mysql` (2), пересечения по списку отрезков (1, 9,4 с).
 
 ## Проверить себя
 
 1. Почему повторная проверка уже замаскированного текста ничего не меняет, даже если в своём списке слов стоит
    `PASSWORD_1`?
-   - Ответ: куски `‹TYPE_N›` заранее лежат в `taken`, и любая находка, которая их задевает, отбрасывается.
-   - Строки: `src/shared/masking/detectors.ts:351-354`
-2. Почему `DB_PASSWORD="correct horse battery staple"` скрывается целиком, а `passwordHint: 'At least 12 characters'` —
-   нет?
-   - Ответ: значение в кавычках с пробелами считается подписью только вне строки окружения; строка окружения — верхний
-     регистр и `=` без пробелов.
-   - Строки: `src/shared/masking/detectors.ts:194-198`
-3. Почему новый ключ в тексте, где уже стоит чужой `‹API_KEY_1›`, получает `‹API_KEY_2›`, а не `‹API_KEY_1›`?
-   - Ответ: номер, чей placeholder есть во входном тексте (`inUse`), пропускается.
-   - Строки: `src/shared/masking/placeholders.ts:46-49`
+   - Ответ: куски `‹TYPE_N›` заранее помечены в `taken`, и любая находка, которая задевает помеченный символ,
+     отбрасывается.
+   - Строки: `src/shared/masking/detectors.ts:448-452`
+2. Почему token в 800 символов в JSON скрывается целиком, хотя шаблон читает в кавычках не больше 512?
+   - Ответ: `quotedEnd` видит, что предел обрезал значение, и дочитывает его до закрывающей кавычки.
+   - Строки: `src/shared/masking/detectors.ts:184-186`
+3. Почему новый ключ получает `‹API_KEY_3›`, если в прошлом сообщении Session стоял чужой `‹API_KEY_2›`?
+   - Ответ: таблица запомнила `‹API_KEY_2›` в `foreign` при прошлом сообщении, и цикл номера его пропускает.
+   - Строки: `src/shared/masking/placeholders.ts:41-60`

@@ -58,18 +58,22 @@ Seam 1; решения владельца Q4, Q5, Q6 и второй раунд 
       diff и логе с git SHA, UUID и путями не скрыто ничего.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 8eb996c8fa62078698b961edce806ba9ec528b92
 - [ ] Contract test: одно значение в одной Session получает один placeholder; значение-placeholder второй раз не
       маскируется; номер растёт в пределах Session.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 8eb996c8fa62078698b961edce806ba9ec528b92
 - [ ] Unit test-ы: карта с неверной суммой Luhn и IBAN с неверной контрольной суммой не маскируются; Identifiers
       выключены на каждом уровне; категория, включённая поверх уровня, работает; Detect only текст не меняет; слово
       своего списка маскируется, имя вне списка — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` exit 0 · mac - · 8eb996c8fa62078698b961edce806ba9ec528b92
 - [ ] В tracked-файлах нет собранного ключа: `node scripts/check-personal.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
+  - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 8eb996c8fa62078698b961edce806ba9ec528b92
 - [ ] Записи Masking и masked value — в `CONTEXT.md`.
   - evidence: commit pass · worfy-prompt-privacy/01: Masking engine with categories, levels, detectors and placeholders · - - · 615152a208564d6ddd34fd4523db423112657971
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
@@ -85,12 +89,13 @@ Seam 1; решения владельца Q4, Q5, Q6 и второй раунд 
 - `detectors.ts` — `findValues(text, categories, ownWords)`: найденное в тексте, без пересечений. Из двух
   пересекающихся находок побеждает детектор раньше в списке, потом более длинная. Кусок `‹TYPE_N›` в находку не
   попадает никогда.
-- `placeholders.ts` — `PlaceholderTable` одной Session: `placeholderFor(type, value, inUse)` отдаёт прежний
-  placeholder значения (ищет по категории и нормализованному значению, так что `TOKEN=x` и `--token x` делят один)
-  или следующий номер его типа, пропуская номера, которые уже стоят во входном тексте; `valueOf(placeholder)` —
-  настоящее значение. Только в памяти.
+- `placeholders.ts` — `PlaceholderTable` одной Session: `placeholderFor(type, value)` отдаёт прежний placeholder
+  значения (ищет по категории и нормализованному значению, так что `TOKEN=x` и `--token x` делят один) или следующий
+  номер его типа, пропуская номера чужих placeholder-ов; `noteForeign(text)` запоминает чужие placeholder-ы каждого
+  сообщения Session; `valueOf(placeholder)` — настоящее значение. Только в памяти.
 - `engine.ts` — `maskText(text, settings, table)`: в Mask текст с placeholder-ами и список найденного, в Detect only
-  исходный текст и список без placeholder-ов; таблица в Detect only не меняется.
+  исходный текст и список без placeholder-ов; в Detect only таблица запоминает только чужие placeholder-ы, значений не
+  пишет.
 
 Набор fixture-ов — `test/fixtures/masking/`: лог с ключами (`keys-log.txt`, 35 разных ключей в разных формах записи,
 один повторяется), письмо клиента, код TypeScript и Python, diff, лог с git SHA, UUID и путями. Ключи — метки `{{NAME}}`,
@@ -111,6 +116,25 @@ Contract test проверяет и каждый формат ключа отд�
 - Ключи PGP (`PRIVATE KEY BLOCK`), app-token-ы Slack `xapp-`; `-p` у mysql — только если mysql не значение опции
   (`find . -name mysql -print`).
 - `code.txt` — строки `cache_key`, `primary_key`, `sort_key`, `jwtSecret = process.env.JWT_SECRET!`.
+
+Ревью, раунд 2 (вердикт REJECTED, 5 high), исправлено:
+
+- Значение в кавычках длиннее предела в 512 символов дочитывается до закрывающей кавычки — в присваивании, JSON и
+  после `--token`/`--password`. Без кавычки на той же строке находки нет. Test — token в 800 символов в JSON, строке
+  окружения, коде и двух опциях.
+- `-p` у mysql снова скрывается после опций другой команды (`kubectl exec … -- mysql -uroot -p…`,
+  `sudo -E mysql -u root -p…`): mysql не команда только после `-name`, `-iname`, `-path`, `-wholename`, `-regex` у
+  find.
+- Таблица Session запоминает чужие placeholder-ы каждого прежнего сообщения, в Mask и в Detect only: новый ключ не
+  получит номер, который модель уже видела у другого значения.
+- Команда curl, wget или httpie читается по аргументам один раз, `-u` находится на каждой опции, аргумент в кавычках
+  — не опция; команда mysql тоже читается один раз. Пересечения находок проверяются флагом на каждый символ, а не
+  сравнением со всеми прежними находками.
+- Пройдены все шаблоны на «длинный повтор перед литералом без предела»: оставшиеся без предела повторы привязаны к
+  началу слова или к литералу перед ними, поэтому каждый символ читается конечное число раз. Test времени — 32 вида
+  строк в 200 000 символов (в том числе `curl `, `curl -u a `, `mysql `, `mysql -x `, JWT-подобные слова, блоки ключа
+  без конца, заголовки Basic, группы цифр карты, телефона и IBAN, много email и секретов) и текст из 200 000 находок
+  одного слова; каждый вызов — `ms(500)`.
 
 Решено по ходу, где Ticket молчит:
 
