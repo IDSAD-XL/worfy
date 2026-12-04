@@ -56,21 +56,21 @@ Ticket»», «In work» — шаги); «Решения по реализаци�
 ## Готово, когда
 
 - [ ] Unit test на каждую строку таблицы просьб и на порядок между ними.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · 967ac3b51277edb4df1bbf1e8e856c6497d12097
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
 - [ ] Unit test-ы: все 24 причины остановки Run-а — просьбу дают только исходы `failed`; Stop, Force stop, Interrupt и
       Cancel — нет.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · 967ac3b51277edb4df1bbf1e8e856c6497d12097
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
 - [ ] Unit test: Product Session с работающим Subagent-ом или фоновой задачей просьбы не даёт, без них — даёт; сообщение
       владельца после хода её убирает.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · 967ac3b51277edb4df1bbf1e8e856c6497d12097
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
 - [ ] Unit test: «Sent» не в числе; перемена `Status:` или `Blocked reason:` его снимает; 24 часа без перемены — «Not
       recorded yet».
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · 967ac3b51277edb4df1bbf1e8e856c6497d12097
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
 - [ ] Unit test: Stage → шаг для каждой Stage Pipeline.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · 967ac3b51277edb4df1bbf1e8e856c6497d12097
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
 - [ ] Правило «кого ждёт Ticket» — одна функция; test сверяет её с прежними местами (карточка Project-а, уведомления,
       Acceptance, ядро внимания, Pipeline), и их прежние test-ы зелёные без правок ожиданий.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts test/unit/acceptance-queue.test.ts test/unit/pipeline.test.ts test/unit/notify.test.ts test/unit/assistant-attention-sources.test.ts test/contract/project-pulse.test.ts` exit 0 · mac - · 967ac3b51277edb4df1bbf1e8e856c6497d12097
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts test/unit/acceptance-queue.test.ts test/unit/pipeline.test.ts test/unit/notify.test.ts test/unit/assistant-attention-sources.test.ts test/contract/project-pulse.test.ts` exit 0 · mac - · a51002889a19a1bfc6313b1866683e5a1c6159e8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
