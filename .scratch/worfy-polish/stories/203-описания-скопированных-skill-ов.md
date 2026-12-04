@@ -4,9 +4,10 @@ Kind: pr · Epic: worfy-polish · Ticket: 203 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-Три скопированных skill-а молчали на своей фразе в матрице срабатывания: `writing-for-agents` (фраза 1 — 0 из 3), `domain-modeling`
-(2 из 3) и `diagnosing-bugs` (фраза 1 — 5 из 9 после worfy-polish 187). Четыре других — `code-review`, `codebase-design`, `research`,
-`to-tickets` — длиннее 200 знаков. Сумма description всех 35 skill-ов была 5 995 при пределе test-а 6 000.
+Скопированные skill-ы промахивались на своей фразе: `writing-for-agents` (фраза 1 — 0 из 3), `domain-modeling` (2 из 3) и
+`diagnosing-bugs` (фраза 1 — 5 из 9 после worfy-polish 187). Четыре — `code-review`, `codebase-design`, `research`, `to-tickets` — длиннее
+200 знаков. Сумма description всех 35 skill-ов была 5 995 при пределе test-а 6 000. После платного eval раунда 1 `code-review` и
+`writing-for-agents` вернулись к тексту main: правлены пять, сумма — 5 798.
 
 - Требование: [Что происходит](../issues/203-описания-скопированных-skill-ов.md#что-происходит)
 
@@ -19,7 +20,7 @@ description: Use on "diagnose", "debug this", a wrong result or something broken
 ```
 
 - Что делает: первым — когда звать skill; «a wrong result» покрывает фразу 1 («returns "23" instead of 5»), а «hard» у «bugs» убрано:
-  ошибка из фразы простая. Формы жалобы из 187 на месте. Остальные шесть файлов правлены так же, только строка 3; тексты — в «Итог».
+  ошибка из фразы простая. Формы жалобы из 187 на месте. Ещё четыре файла правлены так же, только строка 3; тексты — в «Итог».
 - Почему здесь: файлы и правило «триггер первым, потом одна фраза» названы в Ticket-е; почему модель молчала на фразе 1, не записано.
 - Без него: фраза 1 оставалась бы у порога, а четыре длинных description занимали бы место в общем пределе списка skill-ов.
 - Требование: [Что строить](../issues/203-описания-скопированных-skill-ов.md#что-строить)
@@ -27,17 +28,20 @@ description: Use on "diagnose", "debug this", a wrong result or something broken
 
 ## 3. Правка записана в списке отличий от upstream
 
-Code: `harness/skills/THIRD_PARTY.md:72-76` · key lines: 72, 76
+Code: `harness/skills/THIRD_PARTY.md:72-78` · key lines: 72, 75, 77
 
 ```md
-- `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `research`, `to-tickets` and
-  `writing-for-agents` have a `description` that is short and trigger first: what the user asks or when the
-  skill is needed comes first, then one sentence of what the skill does. These seven were the ones longer than 200
-  characters or silent on a phrase of their own in worfy's trigger matrix; the descriptions of all skills share
-  the limit of the skill list of Claude Code and Codex. Only line 3 of each `SKILL.md` changed.
+- `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `research` and `to-tickets` have a `description`
+  that is trigger first: what the user asks or when the skill is needed comes first, then one sentence of what
+  the skill does. `codebase-design`, `research` and `to-tickets` were longer than 200 characters;
+  `domain-modeling` and `diagnosing-bugs` missed a phrase of their own in the trigger cases on main `efc8c8ec5`.
+  The descriptions of all skills share the limit of the skill list of Claude Code and Codex. Only line 3 of each
+  `SKILL.md` changed. `code-review` and `writing-for-agents` keep their text: with a trigger-first one their eval
+  cases failed (`skill-code-review`, `trigger-writing-for-agents-1`).
 ```
 
-- Что делает: называет семь правок и их причину; таблица того же раздела получила строки `| 3 | the description |`.
+- Что делает: называет пять правок и причину выбора каждой, и два skill-а, которые остались с прежним текстом; таблица того же
+  раздела получила строки `| 3 | the description |`.
 - Почему здесь: Ticket требует пункт в «Reference edits»; раздел «Source» и файл лицензии не тронуты.
 - Без него: test копии красный — файл отличается от 1.3.1, а в таблице его нет.
 - Требование: [Что строить](../issues/203-описания-скопированных-skill-ов.md#что-строить)
@@ -45,17 +49,17 @@ Code: `harness/skills/THIRD_PARTY.md:72-76` · key lines: 72, 76
 
 ## 4. Hash-и закрепляют новый текст
 
-Code: `test/contract/harness-third-party-skills.test.ts:82-86` · key lines: 83, 84
+Code: `test/contract/harness-third-party-skills.test.ts:82-86` · key lines: 84, 85
 
 ```ts
 const EDITED: Record<string, string> = {
-  'code-review/SKILL.md': '617d5e0b7364baf88749b50dbf5569f952f04e29368106d3793068cdc206810b',
+  'code-review/SKILL.md': 'a16bf4a6a3a68fa8457376877fd4ce485023a34cc0e856a4a6d7e488c13c4bee',
   'codebase-design/SKILL.md': '05afb7358120cc2100ef0b27c81e3575a952ab4202c7fe64b6767235dc77a517',
   'diagnosing-bugs/SKILL.md': 'dc84b745e8c56853e541b880dcca5177cb2e194d9fdd807ad6dddcaf69238376',
   'domain-modeling/SKILL.md': 'e72c3781764c34f7459f20ed87bb9bf3ab4abf4bbf63662964d1e7864712dd87',
 ```
 
-- Что делает: sha256 семи файлов с правкой; `codebase-design`, `research`, `writing-for-agents` — новые ключи.
+- Что делает: sha256 пяти файлов с правкой; `codebase-design`, `research` — новые ключи. У `code-review` hash прежний, как на main.
 - Почему здесь: файл назван в «Где в коде»; комментарий над картой велит менять её вместе с `THIRD_PARTY.md`.
 - Без него: test списка правок красный по hash-у.
 - Требование: [Что строить](../issues/203-описания-скопированных-skill-ов.md#что-строить)
@@ -78,14 +82,17 @@ Code: `test/contract/harness-plugin.test.ts:170-170` · key lines: 170
 ## 6. Что сознательно не меняли
 
 Тела skill-ов, `agents/openai.yaml`, case-ы и их фразы, `wayfinder` (197 знаков), предел 6 000 и description своих skill-ов.
+`code-review` и `writing-for-agents` — текст main байт в байт: в раунде 1 их новый текст провалил `skill-code-review` (нет двух
+sub-agent-ов) и `trigger-writing-for-agents-1` (0 из 3).
 
 ## 7. Как проверено
 
 Сначала красный: строки таблицы `THIRD_PARTY.md` до правки `SKILL.md` — `node scripts/vitest-electron.mjs
 test/contract/harness-third-party-skills.test.ts` exit 1. После: 33 файла `test/contract/harness-*.test.ts` и семь test-ов документов
 и Codex — exit 0 (`harness-plugin` после правки ожидания сообщения); `plugin-neutral`, `start-context`, `agents-text` — exit 0; `pnpm lint`,
-`pnpm typecheck` — exit 0; 2 мутанта красные. `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, 31 case. Платный run —
-Orchestrator, команды в «Итог».
+`pnpm typecheck` — exit 0; 2 мутанта красные. `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, 31 case. Платный run
+Orchestrator-а на head раунда 1: 29 из 31 прошли, два провала — причина возврата двух description. После возврата те же test-ы,
+shell test-ы, `pnpm typecheck`, `pnpm lint` — exit 0. Две дополнительные серии `trigger-diagnosing-bugs-1` — Orchestrator.
 
 ## Проверить себя
 

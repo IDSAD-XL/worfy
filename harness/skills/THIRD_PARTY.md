@@ -39,7 +39,7 @@ these folders alone: upstream links the files of a skill relatively, not through
 
 Every file is the 1.3.1 file byte for byte, except the references, the ticket header, the two
 pointers to the profile, the Agent review section of `code-review`, the manual-item rule of `to-tickets` and the
-`description` of seven skills below. Nothing else in the text changed: words such as issue, label,
+`description` of five skills below. Nothing else in the text changed: words such as issue, label,
 `resolved` and `GLOSSARY.md` stay upstream's, and `bin/TICKETS.md`, section "Wayfinding operations", reads them in worfy's terms.
 
 - A call of the Skill tool names the skill `worfy:<name>` instead of `<name>`.
@@ -69,15 +69,16 @@ pointers to the profile, the Agent review section of `code-review`, the manual-i
 - `diagnosing-bugs` has another `description`, short and trigger first: it names the complaints about slow
   work ("got slower", "takes longer since", "find out why"), because with the 1.3.1 text the model did not
   call the skill on a request to find a performance regression. The text below the frontmatter is upstream's.
-- `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `research`, `to-tickets` and
-  `writing-for-agents` have a `description` that is short and trigger first: what the user asks or when the
-  skill is needed comes first, then one sentence of what the skill does. These seven were the ones longer than 200
-  characters or silent on a phrase of their own in worfy's trigger matrix; the descriptions of all skills share
-  the limit of the skill list of Claude Code and Codex. Only line 3 of each `SKILL.md` changed.
+- `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `research` and `to-tickets` have a `description`
+  that is trigger first: what the user asks or when the skill is needed comes first, then one sentence of what
+  the skill does. `codebase-design`, `research` and `to-tickets` were longer than 200 characters;
+  `domain-modeling` and `diagnosing-bugs` missed a phrase of their own in the trigger cases on main `efc8c8ec5`.
+  The descriptions of all skills share the limit of the skill list of Claude Code and Codex. Only line 3 of each
+  `SKILL.md` changed. `code-review` and `writing-for-agents` keep their text: with a trigger-first one their eval
+  cases failed (`skill-code-review`, `trigger-writing-for-agents-1`).
 
 | File | Line | Edit |
 | --- | --- | --- |
-| `skills/code-review/SKILL.md` | 3 | the `description` |
 | `skills/code-review/SKILL.md` | 13 | tracker sentence |
 | `skills/code-review/SKILL.md` | 82-138 | the section "When worfy runs you for Agent review" |
 | `skills/codebase-design/SKILL.md` | 3 | the `description` |
@@ -112,8 +113,6 @@ pointers to the profile, the Agent review section of `code-review`, the manual-i
 | `skills/wayfinder/SKILL.md` | 77, 115 | Skill tool: `"worfy:research"` |
 | `skills/wayfinder/SKILL.md` | 78 | Skill tool: `"worfy:prototype"` |
 | `skills/wayfinder/SKILL.md` | 79, 111, 124 | Skill tool: `"worfy:grilling"`, `"worfy:domain-modeling"` |
-| `skills/writing-for-agents/SKILL.md` | 3 | the `description` |
-
 `test/contract/harness-third-party-skills.test.ts` pins the sha256 of every 1.3.1 file: a file not
 in this table must match it, a file in the table must differ from it and match the hash the test
 pins for the edited file.

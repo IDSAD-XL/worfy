@@ -80,7 +80,7 @@ const UPSTREAM: Record<string, string> = {
 // sha256 of the files with the edits THIRD_PARTY.md lists, as this repository ships them: an edit
 // beyond the list changes the hash. A new edit updates THIRD_PARTY.md and this map together.
 const EDITED: Record<string, string> = {
-  'code-review/SKILL.md': '617d5e0b7364baf88749b50dbf5569f952f04e29368106d3793068cdc206810b',
+  'code-review/SKILL.md': 'a16bf4a6a3a68fa8457376877fd4ce485023a34cc0e856a4a6d7e488c13c4bee',
   'codebase-design/SKILL.md': '05afb7358120cc2100ef0b27c81e3575a952ab4202c7fe64b6767235dc77a517',
   'diagnosing-bugs/SKILL.md': 'dc84b745e8c56853e541b880dcca5177cb2e194d9fdd807ad6dddcaf69238376',
   'domain-modeling/SKILL.md': 'e72c3781764c34f7459f20ed87bb9bf3ab4abf4bbf63662964d1e7864712dd87',
@@ -94,9 +94,7 @@ const EDITED: Record<string, string> = {
   'teach/SKILL.md': '04c70a169b35aae5f8e10861250aedd81a3b7d4f859a1248d8e94f327f5cc5bc',
   'to-spec/SKILL.md': '8f9c899397afb0fcbbf6e65d5a80746e7d9dec532cd7c8867b6ae33ef80e3f2e',
   'to-tickets/SKILL.md': 'a1c70305ee8deaa52924178832d32f093655deeadcffec243c8ba431c60f64c8',
-  'wayfinder/SKILL.md': 'e0bc29e391256cb08b00d8c754ff826daf6f40e9a553d5351234083c8c1f3801',
-  'writing-for-agents/SKILL.md': 'bd1fd795b1f64b01d0ecd9d9432be34fe63a081013ac18213e3a9017c5793082',
-}
+  'wayfinder/SKILL.md': 'e0bc29e391256cb08b00d8c754ff826daf6f40e9a553d5351234083c8c1f3801',}
 
 // sha256 of LICENSE at the root of the 1.3.1 copy.
 const UPSTREAM_LICENSE = '0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5'

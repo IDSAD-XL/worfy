@@ -39,9 +39,9 @@ Profile) as its tracker, with the operations of `harness/bin/TICKETS.md`, and po
 the acceptance criteria under the Profile's done heading (`tickets.done_section`), where Evidence attaches;
 `domain-modeling` keeps the glossary in the Profile's `docs.context` file, not a `GLOSSARY.md` at the root; neither
 `to-tickets` nor `to-spec` applies a triage label; the `description` of `diagnosing-bugs` names complaints about slow
-work ("got slower", "takes longer since", "find out why"). The descriptions of `code-review`, `codebase-design`,
-`diagnosing-bugs`, `domain-modeling`, `research`, `to-tickets` and `writing-for-agents` are shorter and start with
-when to use the skill, so that the list of skills fits its limit. The copy is frozen: nothing syncs it with upstream, and a newer
+work ("got slower", "takes longer since", "find out why"). The descriptions of `codebase-design`,
+`diagnosing-bugs`, `domain-modeling`, `research` and `to-tickets` start with when to use the skill; those of
+`codebase-design`, `research` and `to-tickets` are also shorter, so that the list of skills fits its limit. The copy is frozen: nothing syncs it with upstream, and a newer
 version comes in only as a PR of its own.
 
 | Skill | When | What it does |

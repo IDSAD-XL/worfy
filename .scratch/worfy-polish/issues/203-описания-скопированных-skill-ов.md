@@ -54,25 +54,23 @@ Source: решение владельца 2026-12-03 (Q8: «можешь сок�
 
 Код сделан 2026-12-04, агент; платный eval и строки матрицы — Orchestrator.
 
-Правлены семь скопированных skill-ов: три молчат на своей фразе в матрице (`writing-for-agents`, `domain-modeling`,
-`diagnosing-bugs` на фразе 1), четыре длиннее 200 знаков (`code-review`, `codebase-design`, `research`, `to-tickets`).
-`wayfinder` — 197, не тронут. В каждом файле изменена только строка 3 (`description:`), тело skill-а прежнее.
-Сумма description всех 35 skill-ов — 5 598 знаков, было 5 995 (предел test-а — 6 000). Счёт — команда из «Итог» worfy-polish 178.
+Правлены пять скопированных skill-ов: два промахнулись на своей фразе (`domain-modeling`, `diagnosing-bugs` на фразе 1), три
+длиннее 200 знаков (`codebase-design`, `research`, `to-tickets`). `code-review` и `writing-for-agents` тоже правились, но после
+платного eval (раунд 1) возвращены к тексту main байт в байт — ниже. `wayfinder` — 197, не тронут. В каждом файле изменена только
+строка 3 (`description:`), тело skill-а прежнее. Сумма description всех 35 skill-ов — 5 798 знаков, было 5 995 (предел test-а —
+6 000). Счёт — команда из «Итог» worfy-polish 178.
 
 | Skill | Было | Стало | Новый `description` |
 | --- | --- | --- | --- |
-| `code-review` | 419 | 198 | Use when the user wants a branch, a PR or work-in-progress changes reviewed, or asks to "review since X". Checks them against the repo's coding standards and the originating spec, in two sub-agents. |
+| `code-review` | 419 | 419 | без изменений: в раунде 1 был текст на 198 знаков, возвращён |
 | `codebase-design` | 265 | 198 | Use when the user wants to design or improve a module's interface, find deepening opportunities or shallow modules, decide where a seam goes, or make code more testable. Vocabulary for deep modules. |
 | `diagnosing-bugs` | 171 | 183 | Use on "diagnose", "debug this", a wrong result or something broken/throwing/failing/slow ("got slower", "takes longer since", "find out why"). Diagnosis loop for any bug or slowdown. |
 | `domain-modeling` | 151 | 151 | Use when writing or editing a glossary (GLOSSARY.md), settling a project's terms, or recording or editing an ADR. Builds and sharpens the domain model. |
 | `research` | 238 | 188 | Use when the user wants a topic researched, docs or API facts gathered from primary sources, or reading delegated to a background agent. Writes the findings as a Markdown file in the repo. |
 | `to-tickets` | 247 | 155 | Use to break a plan, a spec or the current conversation into tracer-bullet tickets. Publishes them to the configured tracker, each with its blocking edges. |
-| `writing-for-agents` | 103 | 124 | Use when creating, rewriting or editing a skill, AGENTS.md or CLAUDE.md. How to write documents that agents read and follow. |
+| `writing-for-agents` | 103 | 103 | без изменений: в раунде 1 был текст на 124 знака, возвращён |
 
 Было (1.3.1, у `diagnosing-bugs` — текст worfy-polish 187):
-- `code-review`: «Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (…) and Spec (…).
-  Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress
-  changes, or asks to "review since X".»
 - `codebase-design`: «Shared vocabulary for designing deep modules. Use when … or when another skill needs the deep-module vocabulary.»
 - `diagnosing-bugs`: «Use on "diagnose", "debug this" or something broken/throwing/failing/slow (…). Diagnosis loop for slowdowns and hard bugs.»
 - `domain-modeling`: «Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or
@@ -80,29 +78,28 @@ Source: решение владельца 2026-12-03 (Q8: «можешь сок�
 - `research`: «Investigate a question against high-trust primary sources and capture the findings as a Markdown file in the repo. Use when …»
 - `to-tickets`: «Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to
   the configured tracker (edges as text in one file per ticket locally, or native blocking links on a real tracker).»
-- `writing-for-agents`: «Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or CLAUDE.md.»
 
-**Почему так, по skill-ам молчания.**
-- `writing-for-agents`, фраза 1 «Rewrite AGENTS.md …» — 0 из 3 на main: в прежнем тексте был глагол «modifying» в конце. Теперь первым
-  «creating, rewriting or editing» и сам файл.
+**Почему так, по skill-ам с промахом.**
 - `domain-modeling`, фраза 1 «Write a GLOSSARY.md …» — 2 из 3: «writing … a glossary (GLOSSARY.md)» стоит первым. «settling a project's terms» —
   для фразы `trigger-codebase-design-not` («Settle on one term …»), это область `domain-modeling`.
 - `diagnosing-bugs`, фраза 1 «returns "23" instead of 5 … Diagnose this.» — 5 из 9 после 187: убрано «hard» (ошибка в фразе простая),
   добавлено «a wrong result». Фразы 187 («got slower», «takes longer since», «find out why») на месте.
 
-**Что выпало.** `code-review`: перечень «commit, branch, tag, or merge-base», вопросы в скобках к Standards и Spec, «side by side»,
-«parallel» (место). `codebase-design`: «AI-navigable» и «when another skill needs the deep-module vocabulary» (другие skill-ы зовут его
+**Что выпало.** `codebase-design`: «AI-navigable» и «when another skill needs the deep-module vocabulary» (другие skill-ы зовут его
 по имени через Skill tool, description им не нужен). `research`: «high-trust», «legwork». `to-tickets`: скобка о форме связей в локальном
 и настоящем трекере (она в теле skill-а). `domain-modeling`: «discussing codebase terminology» заменено на «settling a project's terms».
 
 **Ещё в diff.**
-- `harness/skills/THIRD_PARTY.md`, «Reference edits»: первый абзац называет «the `description` of seven skills»; новый пункт о семи
-  description; шесть новых строк таблицы (строка `diagnosing-bugs` была). Раздел «Source» и ссылка на `LICENSE.mattpocock-skills` не тронуты.
-- `test/contract/harness-third-party-skills.test.ts`, карта `EDITED`: новые hash-и семи `SKILL.md`, три из них (`codebase-design`,
-  `research`, `writing-for-agents`) — новые ключи.
+- `harness/skills/THIRD_PARTY.md`, «Reference edits»: первый абзац называет «the `description` of five skills»; новый пункт о пяти
+  description — причина выбора: длина больше 200 или промах на своей фразе в run-е на main `efc8c8ec5`; там же сказано, что
+  `code-review` и `writing-for-agents` остались с прежним текстом и почему. Четыре новые строки таблицы (строка `diagnosing-bugs` была).
+  Раздел «Source» и ссылка на `LICENSE.mattpocock-skills` не тронуты.
+- `test/contract/harness-third-party-skills.test.ts`, карта `EDITED`: новые hash-и пяти `SKILL.md`, два из них (`codebase-design`,
+  `research`) — новые ключи. У `code-review` hash прежний (`a16bf4a6…`, правки тела из прежних Ticket-ов), `writing-for-agents` в карте нет.
 - `test/contract/harness-plugin.test.ts`: комментарий и сообщение о превышении предела говорили «a copied one stays as it is»; теперь —
   скопированный правится только с записью в `THIRD_PARTY.md` и новым hash-ем. Ожидание test-а на это сообщение поправлено.
-- `docs/features/skills-agents-and-hooks.md`: фраза о коротких description семи skill-ов; перевод `docs/features/ru/` не тронут (`rules.md`).
+- `docs/features/skills-agents-and-hooks.md`: фраза — description пяти skill-ов начинаются с того, когда звать skill, а у
+  `codebase-design`, `research`, `to-tickets` ещё и короче (review, раунд 1: прежняя фраза звала короче все семь); перевод `docs/features/ru/` не тронут (`rules.md`).
 - Case-ы и их фразы, `agents/openai.yaml` skill-ов не менялись.
 
 **Проверено.**
@@ -114,8 +111,11 @@ Source: решение владельца 2026-12-03 (Q8: «можешь сок�
   `harness-third-party-skills` — exit 0, 95 passed.
 - `bash harness/bin/tests/plugin-neutral.test.sh` (38 passed), `start-context.test.sh` (167), `agents-text.test.sh` (660) — exit 0.
 - `pnpm typecheck`, `pnpm lint` — exit 0. Gate fast не запускался (бриф): полный набор — CI.
-- Мутанты (2, оба красные): строка `research` убрана из таблицы `THIRD_PARTY.md` — «keeps every file byte for byte …»; один знак
+- Мутанты раунда 1 (2, оба красные): строка `research` убрана из таблицы `THIRD_PARTY.md` — «keeps every file byte for byte …»; один знак
   description `writing-for-agents` изменён — «lists in THIRD_PARTY.md only files …» (hash).
+- Раунд 2 (возврат двух description, `git restore --source=origin/main`; sha256 `code-review/SKILL.md` снова `a16bf4a6…`, как на main):
+  `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-third-party-skills.test.ts` — exit 0,
+  95 passed; `plugin-neutral`, `start-context`, `agents-text` — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0.
 
 **Dry run.** `pnpm eval:harness -- --changed origin/main --dry-run` — exit 0, 31 case: `agent-review-guards`, `diagnosing-bugs-median`,
 `grill-with-docs-refunds`, `research-local-source`, `skill-code-review`, `skill-to-tickets-format`, `skill-wayfinder-refs`,
@@ -123,18 +123,30 @@ Source: решение владельца 2026-12-03 (Q8: «можешь сок�
 `domain-modeling-1/2/not`, `research-1/2/not`, `writing-for-agents-1/2/not`, `connect-project-not`, `continuous-audit-not`,
 `max-review-not`, `qmd-not`, `tdd-not`.
 
-**Orchestrator-у (платно, кредиты).**
-1. `pnpm eval:harness -- --changed origin/main --billing credits --max-cost-usd 20 --dry-run`, затем то же без `--dry-run`.
-2. Ещё две серии по 3 run-а каждого из двух case-ов (пункт 2 «Готово, когда»):
-   `pnpm eval:harness -- --case trigger-writing-for-agents-1 --billing credits --max-cost-usd 2` и
-   `pnpm eval:harness -- --case trigger-diagnosing-bugs-1 --billing credits --max-cost-usd 2`, каждую дважды. Порог — сумма трёх
-   серий не ниже 0.8: score — среднее двух grader-ов, и при зелёном `no-other-plugin-skill` это не меньше 6 из 9 run-ов с вызовом. Ниже — description этого skill-а возвращается к тексту main, вопрос владельцу сюда.
-3. Числа — в строки `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `research`, `writing-for-agents`
-   `.scratch/worfy-harness-eval/trigger-matrix.md` и строки `eval:harness …` — в описание PR.
+Dry run шёл на head раунда 1, с семью правками; после возврата двух skill-ов case-ы `code-review` и `writing-for-agents` меряют текст main.
+
+**Платный eval (Orchestrator, кредиты, 2026-12-04).** `pnpm eval:harness -- --changed origin/main --billing credits --max-cost-usd 20`
+на head раунда 1 `dfb3c97c0` (семь правок), после `--dry-run`: exit 1, около 3.4 USD, 29 из 31 case-а прошли. Ниже порога два:
+- `trigger-writing-for-agents-1` — 0 из 3 run-ов вызвали `worfy:writing-for-agents` (на main `efc8c8ec5` — 0 из 3, в матрице 2026-11-30 —
+  2 из 3). По правилу пункта 2 «Готово, когда» description возвращён к тексту main байт в байт.
+- `skill-code-review` — score 0.75: grader `two-sub-agents` красный во всех 3 run-ах (Agent вызван 0 раз, нужно не меньше 2). Новый
+  текст потерял «Runs both reviews in parallel sub-agents». Description возвращён к тексту main байт в байт.
+- `trigger-diagnosing-bugs-1` — 3 из 3. Две дополнительные серии по 3 run-а Orchestrator прогоняет сам после push-а раунда 2.
+
+**Осталось Orchestrator-у.** Две серии `pnpm eval:harness -- --case trigger-diagnosing-bugs-1 --billing credits --max-cost-usd 2`
+(сумма трёх серий не ниже 0.8 — при зелёном `no-other-plugin-skill` это не меньше 6 из 9 run-ов с вызовом; ниже — description
+`diagnosing-bugs` возвращается к тексту main); числа — в строки `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `research`
+`.scratch/worfy-harness-eval/trigger-matrix.md` (пункт 3), строки `eval:harness …` — в описание PR.
+
+**Вопрос владельцу.** `writing-for-agents` молчит на фразе 1 («Rewrite AGENTS.md of this repository so that an agent knows how to run
+the tests.») и с текстом 1.3.1 (0 из 3 на main `efc8c8ec5`), и с новым («Use when creating, rewriting or editing a skill, AGENTS.md or
+CLAUDE.md. …», 0 из 3). Третьей правки этот Ticket не делает. Оставить текст 1.3.1 и считать фразу 1 известным промахом — или завести
+Ticket на другой подход (например, другое место триггера или пересмотр самой фразы case-а)?
 
 **Выборы, где Ticket молчит.**
-- «Длиннее 200» — по счёту test-а (знаки значения без внешних кавычек); `code-review` сначала вышел 207, убрано «parallel».
-- У `diagnosing-bugs` и `writing-for-agents` description стал длиннее (+12 и +21): пункт 3 ограничивает сумму, она упала на 397.
-- `code-review` был в двойных кавычках; новый текст без «: » и « #», кавычки сняты, как у своих skill-ов.
+- «Длиннее 200» — по счёту test-а (знаки значения без внешних кавычек).
+- У `diagnosing-bugs` description стал длиннее (+12): пункт 3 ограничивает сумму, она упала на 197.
+- `code-review` возвращён целиком, а не укорочен с «parallel sub-agents»: Orchestrator велел вернуть текст main; второй короткий текст
+  без платного повтора не проверен.
 - У `to-tickets` `disable-model-invocation: true`: его description в список модели Claude Code не идёт («Итог» 178), но сумма test-а
   его считает и он длиннее 200 — поэтому сокращён. Case-а срабатывания у него нет.
