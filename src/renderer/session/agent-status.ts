@@ -291,6 +291,15 @@ export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: n
       background.delete(id)
       return { ...status, subagents: without(status.subagents, (key) => key !== id), background }
     }
+    case 'state': {
+      // A turn may end with no `result`: a crashed Session sends only `state: 'error'` (src/main/agent/session.ts,
+      // fail). Idle ends the turn as `result` does; an error or a closed Session also ends the Subagents in the
+      // background, since nothing of theirs comes any more.
+      if (event.state !== 'idle' && event.state !== 'error' && event.state !== 'closed') return status
+      const main = status.main === null ? null : advance(status.main, event, 'end', index)
+      if (event.state === 'idle') return { ...status, main, subagents: without(status.subagents, (key) => status.background.has(key)), waiting: [] }
+      return { main, subagents: new Map(), waiting: [], background: new Set() }
+    }
   }
   const step = stepOf(event)
   if (step === null) return status
@@ -371,50 +380,56 @@ export function agentStatusLines(status: AgentStatus): { main: AgentStatusLine |
 }
 
 /**
- * A status that follows a Session's list of events as it changes: given the list after a change, it takes in only
- * the events the change added — or the last one again, when the change replaced it (the store merges a `delta` into
- * the one before it) — and starts over from the first event for any other change (old events dropped, another
- * Session). It tells the kinds apart by the first event and the last two it saw, so a change of one event costs it
- * three reads of the list and one step.
+ * A status that follows a Session's list of events as the store changes it (src/renderer/session/store.ts): given the
+ * list and `first`, how many of the Session's events were dropped before it (SessionLog.first), it finds the last
+ * event it saw by its place in the whole Session, not in the list, so dropping the oldest events (KEEP_EVENTS) costs
+ * nothing. Still there — it takes in only the events after it. Replaced by a `delta` the store joined to it (in the
+ * same update a new event may follow) — it takes that place again from the status before it. Any other change
+ * (another Session, earlier events loaded before the first) — it starts over from the first event. So a change of one
+ * event costs it at most three reads of the list and one or two steps; positions in the whole Session index the steps.
  *
- * shortcut: it trusts that a list with the same first event and the same event at the seen end only grew at its end —
- * true of the store's list (src/renderer/session/store.ts: appended, last replaced, oldest dropped); redo if the store
- * ever edits an event in the middle.
+ * shortcut: it trusts that the events before the last one it saw did not change — true of the store's list (appended,
+ * the last delta joined, the oldest dropped); redo if the store ever edits an event in the middle.
  */
-export function statusTracker(): (events: readonly AgentEvent[]) => AgentStatus {
-  let length = 0
-  let head: AgentEvent | undefined
+export function statusTracker(): (events: readonly AgentEvent[], first?: number) => AgentStatus {
+  /** `first` of the last list seen, and the place in the whole Session just past its last event. */
+  let seenFirst = 0
+  let end = 0
   let beforeLast: AgentEvent | undefined
   let lastSeen: AgentEvent | undefined
   // The status before the last event seen, and after it.
   let prior: AgentStatus = EMPTY_AGENT_STATUS
   let current: AgentStatus = EMPTY_AGENT_STATUS
-  /** Takes in the events from `from` on, after `base`; `previous` is the event just before `from`. */
-  const take = (events: readonly AgentEvent[], from: number, base: AgentStatus, previous: AgentEvent | undefined): void => {
+  /** Takes in the list's events from `from` on, after `base`; the other three are as they stand just before `from`. */
+  const take = (events: readonly AgentEvent[], first: number, from: number, base: AgentStatus, before: AgentStatus, last: AgentEvent | undefined, penultimate: AgentEvent | undefined): AgentStatus => {
     let status = base
-    let before = from === 0 ? EMPTY_AGENT_STATUS : prior
-    let last = previous
-    let penultimate = from >= 2 ? beforeLast : undefined
     for (let index = from; index < events.length; index += 1) {
       const event = events[index]!
       before = status
-      status = nextAgentStatus(status, event, index)
+      status = nextAgentStatus(status, event, first + index)
       penultimate = last
       last = event
     }
+    seenFirst = first
+    end = first + events.length
     prior = before
     current = status
     beforeLast = penultimate
     lastSeen = last
+    return status
   }
-  return (events) => {
-    const first = events.length > 0 ? events[0] : undefined
-    const same = length > 0 && first === head
-    if (same && events.length > length && events[length - 1] === lastSeen) take(events, length, current, lastSeen)
-    else if (same && events.length === length && (length === 1 || events[length - 2] === beforeLast)) take(events, length - 1, prior, beforeLast)
-    else take(events, 0, EMPTY_AGENT_STATUS, undefined)
-    length = events.length
-    head = first
-    return current
+  return (events, first = 0) => {
+    const at = end - 1 - first
+    if (end > 0 && first >= seenFirst && at >= 0 && at < events.length) {
+      const now = events[at]
+      if (now === lastSeen) return take(events, first, at + 1, current, prior, lastSeen, beforeLast)
+      if (joinedDelta(lastSeen, now) && (at === 0 || events[at - 1] === beforeLast)) return take(events, first, at, prior, prior, beforeLast, undefined)
+    }
+    return take(events, first, 0, EMPTY_AGENT_STATUS, EMPTY_AGENT_STATUS, undefined, undefined)
   }
+}
+
+/** Whether `now` is the delta `seen` with more text joined to it by the store (store.ts, joined). */
+function joinedDelta(seen: AgentEvent | undefined, now: AgentEvent | undefined): boolean {
+  return seen?.type === 'delta' && now?.type === 'delta' && now.kind === seen.kind && now.parentToolUseId === seen.parentToolUseId && now.at === seen.at
 }

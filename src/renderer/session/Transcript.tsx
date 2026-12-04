@@ -842,7 +842,7 @@ export function Transcript(props: TranscriptProps) {
   // What the advisor does now, from the latest events (ticket 29): only while a Product Session's turn runs. The
   // tracker takes in only the events that came since the last render (agent-status.ts, worfy-agent-activity 02).
   const [trackStatus] = useState(statusTracker)
-  const status = useMemo(() => (inProduct && working ? advisorLine(trackStatus(events)) : null), [inProduct, working, events, trackStatus])
+  const status = useMemo(() => (inProduct && working ? advisorLine(trackStatus(events, firstIndex)) : null), [inProduct, working, events, firstIndex, trackStatus])
   const now = useToday()
   const [lines] = useState(() => new Map<string, LineState>())
   const log = useRef<HTMLDivElement>(null)

@@ -211,34 +211,105 @@ describe('one event at a time', () => {
     expect(agentStatusLines(status).main?.text).toBe('Reading map.md')
   })
 
-  it('the tracker reads only the new event of a list that grew by one, and the last of a list whose last event was replaced', () => {
-    const track = statusTracker()
+  /** A turn of `length` events, as the store keeps it: the message, calls each with its answer, thinking, then `tail`. */
+  function history(length: number, tail: readonly AgentEvent[] = []): AgentEvent[] {
     const events: AgentEvent[] = [prompt()]
-    for (let index = 0; index < 500; index += 1) events.push(use(`t${index}`, 'Read', { file_path: `f${index}.md` }, AT + index), done(`t${index}`, AT + index))
-    expect(agentStatusLines(track(events)).main?.text).toBe('Thinking…')
+    for (let index = 0; events.length + 2 <= length - tail.length; index += 1) events.push(use(`t${index}`, 'Read', { file_path: `f${index}.md` }, AT + index), done(`t${index}`, AT + index))
+    if (events.length < length - tail.length) events.push(thinking(AT + 8000))
+    return [...events, ...tail]
+  }
 
-    let reads = 0
-    const counted = (list: AgentEvent[]): AgentEvent[] =>
-      new Proxy(list, {
-        get(target, key, receiver) {
-          if (typeof key === 'string' && /^\d+$/u.test(key)) reads += 1
-          return Reflect.get(target, key, receiver) as unknown
-        },
-      })
-    const grown = counted([...events, use('last', 'Grep', { pattern: 'x' }, AT + 5000)])
-    expect(agentStatusLines(track(grown)).main?.text).toBe('Searching the files for “x”')
-    expect(reads).toBeLessThanOrEqual(4)
+  let reads = 0
+  /** The list as a Proxy that counts how many of its events are read. */
+  const counted = (list: AgentEvent[]): AgentEvent[] =>
+    new Proxy(list, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/u.test(key)) reads += 1
+        return Reflect.get(target, key, receiver) as unknown
+      },
+    })
+  const thinkingDelta = (text: string, at = AT + 9000): AgentEvent => ({ type: 'delta', kind: 'thinking', text, parentToolUseId: null, at })
 
+  it('the tracker reads only the new event of a list that grew by one', () => {
+    const track = statusTracker()
+    const events = history(4000)
+    track(events)
     reads = 0
-    const replaced = counted([...events, use('last', 'Grep', { pattern: 'y' }, AT + 5000)])
-    expect(agentStatusLines(track(replaced)).main?.text).toBe('Searching the files for “y”')
+    expect(agentStatusLines(track(counted([...events, use('last', 'Grep', { pattern: 'x' }, AT + 9000)]))).main?.text).toBe('Searching the files for “x”')
     expect(reads).toBeLessThanOrEqual(4)
+  })
+
+  it('the tracker reads only the new event when the store dropped the oldest one (KEEP_EVENTS), by the number dropped', () => {
+    const track = statusTracker()
+    const events = history(5000)
+    track(events, 0)
+    reads = 0
+    const next = [...events.slice(1), use('last', 'Grep', { pattern: 'x' }, AT + 9000)]
+    expect(agentStatusLines(track(counted(next), 1)).main).toEqual({ key: 'tool:last', text: 'Searching the files for “x”', since: AT + 9000 })
+    expect(reads).toBeLessThanOrEqual(4)
+    reads = 0
+    const after = [...next.slice(1), done('last', AT + 9500)]
+    expect(agentStatusLines(track(counted(after), 2)).main).toEqual({ key: `thinking@${AT + 9500}`, text: 'Thinking…', since: AT + 9500 })
+    expect(reads).toBeLessThanOrEqual(4)
+  })
+
+  it('the tracker takes a delta the store joined to the last one, and the event appended after it in the same update, without a pass', () => {
+    const track = statusTracker()
+    const events = history(5000, [done('x', AT + 8000), thinkingDelta('weigh')])
+    track(events, 0)
+    // The held delta joins the last one: the same list with its last event replaced.
+    reads = 0
+    const joined = [...events.slice(0, -1), thinkingDelta('weighing')]
+    expect(agentStatusLines(track(counted(joined), 0)).main).toEqual(agentStatusLines(agentStatusOf(joined)).main)
+    expect(reads).toBeLessThanOrEqual(4)
+    // The next held delta joins it and a call comes in the same update; the oldest event goes.
+    reads = 0
+    const next = [...joined.slice(1, -1), thinkingDelta('weighing it'), use('last', 'Grep', { pattern: 'x' }, AT + 9500)]
+    expect(agentStatusLines(track(counted(next), 1)).main).toEqual({ key: 'tool:last', text: 'Searching the files for “x”', since: AT + 9500 })
+    expect(reads).toBeLessThanOrEqual(5)
   })
 
   it('the tracker starts over when the list is not the one it saw plus new events', () => {
     const track = statusTracker()
     track([prompt(), use('t1', 'Read', { file_path: 'a.md' })])
     expect(agentStatusLines(track([prompt(AT + 50_000)])).main).toEqual({ key: `thinking@${AT + 50_000}`, text: 'Thinking…', since: AT + 50_000 })
+    // Earlier events loaded before the first (a transcript read from its end): the count from the first goes down.
+    const late = [use('t2', 'Read', { file_path: 'b.md' }), done('t2')]
+    track(late, 10)
+    expect(agentStatusLines(track(late, 10)).main?.text).toBe('Thinking…')
+    // The call t9 made before them still runs: only a pass from the new first event sees it.
+    expect(agentStatusLines(track([prompt(), use('t9', 'Write', { file_path: 'c.md' }), ...late], 8)).main?.text).toBe('Writing c.md')
+  })
+})
+
+describe('the end of a turn without a `result`', () => {
+  const task = use('task', 'Task', { description: 'Review the draft', subagent_type: 'worfy:critic' })
+  const state = (value: 'idle' | 'error' | 'closed' | 'busy', at = AT + 5000): AgentEvent => ({ type: 'state', state: value, error: value === 'error' ? 'crashed' : null, at })
+  const running = [prompt(), task, use('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task'), permission('r1', 'inner', AT + 1600)]
+
+  it.each(['idle', 'error', 'closed'] as const)('state %s ends the main line, the foreground Subagents’ lines and what waited', (value) => {
+    const events = [...running, state(value)]
+    expect(main(events)).toBeNull()
+    expect(sub(events, 'task')).toBeNull()
+    expect(main([...events, prompt(AT + 20_000)])).toEqual({ key: `thinking@${AT + 20_000}`, text: 'Thinking…', since: AT + 20_000 })
+  })
+
+  it('state busy changes nothing', () => {
+    expect(main([...running, state('busy')])?.text).toBe('Critic is reviewing: Review the draft')
+    expect(sub([...running, state('busy')], 'task')?.text).toBe('Waiting for your permission')
+  })
+
+  const background = [prompt(), task, subagent('started', 'task', true), done('task', AT + 1200), use('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task')]
+
+  it('a Subagent in the background outlives the Session going idle', () => {
+    expect(sub([...background, state('idle')], 'task')?.text).toBe('Reading draft.md')
+  })
+
+  it.each(['error', 'closed'] as const)('state %s ends the lines of Subagents in the background too', (value) => {
+    const events = [...background, state(value)]
+    expect(sub(events, 'task')).toBeNull()
+    // Gone for good: no later answer of a call is needed to end it.
+    expect(sub([...events, prompt(AT + 20_000), result(AT + 30_000)], 'task')).toBeNull()
   })
 })
 
@@ -288,6 +359,24 @@ describe('the timer of the window', () => {
     expect(vi.getTimerCount()).toBe(1)
     unmount()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a line that goes leaves the timer ticking for the lines still shown', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(AT + 10_000)
+    const { rerender } = render(
+      <>
+        <Line id="one" since={AT} />
+        <Line id="two" since={AT} />
+      </>,
+    )
+    rerender(<Line id="one" since={AT} />)
+    expect(screen.queryByTestId('two')).toBeNull()
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+    expect(screen.getByTestId('one').textContent).toBe('· 13 s')
+    expect(vi.getTimerCount()).toBe(1)
   })
 
   it('with Reduce motion a line changes without animation: no transition on the line, its dots stand still', () => {
