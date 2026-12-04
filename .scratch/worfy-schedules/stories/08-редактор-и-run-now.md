@@ -12,44 +12,58 @@ Schedule нельзя было создать или поправить без A
 
 ## 2. Run now идёт через планировщик
 
-Code: `src/main/schedules/scheduler.ts:208-219` · key lines: 212, 213, 214, 216
+Code: `src/main/schedules/scheduler.ts:212-235` · key lines: 216, 217, 218, 219, 227, 229, 231
 
 ```ts
   runNow(scheduleId: string): Promise<void> {
-    if (!this.started) return Promise.reject(new Error('worfy is quitting: the run did not start'))
+    if (!this.started) return Promise.reject(new Error(QUITTING))
     const schedule = this.list().find(({ id }) => id === scheduleId)
     if (schedule === undefined) return Promise.reject(new Error(`No schedule with id ${scheduleId}`))
     if (this.deps.store.stateOf(schedule) !== 'Active') return Promise.reject(new Error('Only an Active schedule runs now'))
-    if (this.startingNow.has(scheduleId) || this.deps.runs.running(scheduleId)) return Promise.reject(new Error('A run of this schedule is under way'))
-    this.startingNow.add(scheduleId)
-    const click = this.deps.now()
-    const launched = this.queue.then(() => this.launch(schedule, 'run now', click)).finally(() => this.startingNow.delete(scheduleId))
+    if (this.waiting.has(scheduleId) || this.deps.runs.running(scheduleId)) return Promise.reject(new Error('A run of this schedule is under way'))
+    const launched = this.inTurn(schedule, 'run now', this.deps.now()).then((notStarted) => {
+      if (notStarted !== null) throw new Error(notStarted)
+    })
     this.queue = launched.catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the run now could not start`, error))
     return launched
   }
+
+  /** A launch after the one before it; the Schedule counts as waiting until its launch is over. */
+  private inTurn(schedule: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<string | null> {
+    this.waiting.set(schedule.id, (this.waiting.get(schedule.id) ?? 0) + 1)
+    return this.queue
+      .then(() => this.launch(schedule, kind, plannedAt))
+      .finally(() => {
+        const left = (this.waiting.get(schedule.id) ?? 1) - 1
+        if (left > 0) this.waiting.set(schedule.id, left)
+        else this.waiting.delete(schedule.id)
+      })
+  }
 ```
 
-- Что делает: отказывает без строки истории, если Schedule не Active, его run идёт или ждёт очереди, или worfy
-  закрывается; иначе ставит в ту же очередь `launch` с видом `run now` и моментом щелчка. `launch` даёт keep-awake,
-  срок «старт + 2 часа» и счёт трёх сбоев подряд — те же, что у run-а по дате.
+- Что делает: отказывает без строки истории, если Schedule не Active, его run идёт или любой его запуск (по дате или
+  Run now) ждёт очереди (`waiting`), или worfy закрывается; иначе ставит в ту же очередь `launch` с видом `run now` и
+  моментом щелчка. `launch` даёт keep-awake, срок «старт + 2 часа» и счёт трёх сбоев подряд — те же, что у run-а по
+  дате. Run now, который ждал очереди, отказывает с причиной, если к его ходу Schedule на паузе, удалён или worfy
+  закрывается.
 - Почему здесь: бриф требует, чтобы Run now получил тот же предел 2 часа через механизм планировщика, а не копию.
-  «Недоступна, пока идёт run этого Schedule или Schedule не Active» — строка «Что строить». Отказ без строки истории —
-  не записано, решено по ходу.
-- Без него: Run now через `appScheduledRuns()` шёл бы без предела и без keep-awake; два быстрых щелчка дали бы строку
-  «Skipped: previous run still in progress».
+  «Недоступна, пока идёт run этого Schedule или Schedule не Active» — строка «Что строить». Отказ без строки истории и
+  `waiting` для запуска по дате — замечание review второго раунда.
+- Без него: Run now через `appScheduledRuns()` шёл бы без предела и без keep-awake; Run now за запуском по дате в
+  очереди кончался бы строкой «Skipped: previous run still in progress» с уведомлением.
 - Требование: [Что строить](../issues/08-редактор-и-run-now.md#что-строить)
 - Риски и пробелы test-ов: с настоящим планировщиком приложения Run now проверяет только e2e `schedules.spec.ts`, локально
   он не запускался.
 
 ## 3. Пауза Project-а не держит Run now
 
-Code: `src/main/schedules/scheduler.ts:337-341` · key lines: 337
+Code: `src/main/schedules/scheduler.ts:359-363` · key lines: 359
 
 ```ts
     if (kind !== 'run now' && this.deps.projectPaused(schedule.projectId)) {
       this.deps.store.putRun(schedule.id, { ...emptyLine(plannedAt, kind), endedAt: this.deps.now(), outcome: { kind: 'skipped', reason: 'Project is paused' } })
       this.log(`[schedules] ${schedule.id}: skipped, the Project is paused`)
-      return
+      return null
     }
 ```
 
@@ -151,16 +165,22 @@ Code: `src/renderer/schedules/ScheduleCard.tsx:70-73` · key lines: 72
 - Unit- и contract-test-ы затронутых модулей, 23 файла — exit 0. `pnpm lint`, `pnpm typecheck` — exit 0.
 - Мутанты 7 из 7 красные: пауза Project-а для Run now, Run now мимо `launch` (без 2 часов), без проверки очереди Run
   now, кнопка без проверки идущего run-а, Vendor вне полей согласия, Accept без проверки git, даты по часам окна.
+- Второй раунд: test-ы «Run now за запуском по дате в очереди» и «Run now в очереди, Schedule на паузе, удалён, worfy
+  закрывается» на прежнем коде красные (2), после — exit 0. Новые test-ы против мутантов, 5 из 5 красные: без
+  `waiting` в проверке, `launch` без причины для паузы и удаления, Save без `limits`, `modelAlias` без сравнения модели,
+  кнопка без `!runNow.pending`.
 - `test/e2e/schedules.spec.ts` локально не запускался: только в CI.
 
 ## Проверить себя
 
-1. Почему Run now, нажатый дважды подряд, не даёт строки «Skipped: previous run still in progress»?
-   - Ответ: второй вызов `runNow` видит Schedule в `startingNow` (или `running`) и отказывает до очереди, строки нет.
-   - Строки: `src/main/schedules/scheduler.ts:213-216`
+1. Почему Run now, нажатый, пока запуск того же Schedule по дате ждёт очереди, не даёт строки «Skipped: previous run
+   still in progress»?
+   - Ответ: каждый запуск в очереди держит Schedule в `waiting` до конца своего `launch`, и `runNow` отказывает до
+     очереди, строки нет.
+   - Строки: `src/main/schedules/scheduler.ts:217-234`
 2. Как Run now получает предел 2 часа?
    - Ответ: он идёт через тот же `launch`, который ставит срок «старт + 2 часа» в дедлайны планировщика.
-   - Строки: `src/main/schedules/scheduler.ts:216`
+   - Строки: `src/main/schedules/scheduler.ts:218-229`
 3. Почему правка имени не снимает согласие, а правка модели снимает?
    - Ответ: в `changedConsent` только Prompt, Project, Vendor и Model; имя уходит через Save (`schedules.update`).
    - Строки: `src/renderer/schedules/ScheduleEditor.tsx:208-209`

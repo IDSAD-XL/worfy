@@ -47,6 +47,7 @@ spec-а; разбор critic-а, возражение 2; «Волны», Wave 6
 
 - [ ] Schedule создаётся и правится в форме при выключенном Assistant-е; Run now стартует run.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-editor.test.tsx test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts test/unit/schedules-view.test.tsx` exit 0 · mac - · e43abac9e3f127c6fc97628a4156d98b94377ead
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-editor.test.tsx test/unit/schedule-scheduler.test.ts test/unit/schedule-store.test.ts test/unit/schedules-view.test.tsx` exit 0 (round 2) · mac - · afb653dffc1972bd3a20aa2c3d469bd76725edd9
 - [ ] `schedule-editor.test.tsx` и `schedules.spec.ts` зелёные.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -85,8 +86,14 @@ Run now — кнопка на карточке (`ScheduleCard.tsx`), неакт�
   до неё ни один Vendor список не отдаёт (тот же факт — в «Итог» Ticket-а 05). `modelAlias` остаётся прежним, пока
   модель та же, иначе null.
 - **Git — по `branch` из `projects.list`:** `null` значит, что git не читает папку; отдельного канала нет.
-- **Run now отказывает без строки истории:** Schedule не Active, run идёт или ждёт очереди, worfy закрывается. Даты
-  правила Run now не сдвигает. Error или Timed out у Run now считаются в три сбоя подряд, как у run-а по дате.
+- **Run now отказывает без строки истории:** Schedule не Active, run идёт или его запуск (по дате или Run now) ждёт
+  очереди, worfy закрывается. Ожидание считает `waiting` планировщика: каждый запуск в очереди до конца своего `launch`.
+  Run now, который ждал очереди, пока Schedule поставили на паузу, удалили или worfy закрылся, отказывает с причиной.
+  Даты правила Run now не сдвигает. Error или Timed out у Run now считаются в три сбоя подряд, как у run-а по дате.
+- **Второй раунд ревью:** Run now за запуском по дате в очереди кончался «Skipped: previous run still in progress» с
+  уведомлением — теперь отказ; добавлены test-ы на Save одних порогов Limits, на `modelAlias` (остаётся при той же
+  модели, null при другой) и на неактивный Run now до ответа main. Дата нового Schedule по умолчанию — по часам окна,
+  не main: канала часов main у окна нет, «Next runs:» всё равно считает main.
 - **Ответ `schedules.runNow`** — когда Session стартовала или строка сказала, почему нет (Limits, consent lost).
 - **Не тронутое правило** в Edit уходит в Save и Accept как записано, без пересборки из пресета.
 - **Свои пороги:** пустой недельный — выключен; доля — целое от 1 до 100.
