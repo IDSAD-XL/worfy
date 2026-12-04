@@ -322,12 +322,33 @@ function ghWithReturns(): string {
   return dir
 }
 
+/**
+ * A stand-in for the Harness's bin/profile in the test's Claude home: `--field github.account` is `owner`, the
+ * account of the gh stand-in (FR_GH_ACCOUNT); every other question has no answer (exit 4), as for a Project with
+ * no Profile. Only the Project's account speaks for the Gate (src/shared/flight-recorder/from-github.ts): without
+ * it the night Run's REJECTED and VERIFIED comments are no verdicts, and Ticket 07 has no return at all.
+ */
+function accountProfile(): void {
+  const bin = join(scratch, 'claude', 'bin')
+  mkdirSync(bin, { recursive: true })
+  const script = [
+    "const args = process.argv.slice(2)",
+    "if (args[args.indexOf('--field') + 1] === 'github.account') process.stdout.write('owner\\n')",
+    'else process.exitCode = 4',
+    '',
+  ].join('\n')
+  // Not a shebang on its first line: main starts it with node (harnessScriptCommand), on Windows too.
+  writeFileSync(join(bin, 'profile'), script)
+}
+
 // worfy-ticket-path ticket 02: a row of Stages with arcs, in the detail panel and in the tab Rounds, with axe in both
-// themes. test/contract/flight-recorder-night-returns.test.ts checks the same fixture gives Ticket 07 its two arcs.
+// themes. test/contract/flight-recorder-night-returns.test.ts checks the same fixture, read with the same Profile
+// answers, gives Ticket 07 its two arcs.
 test('the row of Stages with arcs of a Ticket that went back: in the detail panel and in the tab Rounds, with no axe violation', async () => {
   test.setTimeout(ms(120_000))
   const { env, heal } = prepareNight()
   await heal()
+  accountProfile()
   const launched = await launchApp({ env: { ...env, FR_GH_DIR: ghWithReturns() } })
   try {
     const { window, app } = launched

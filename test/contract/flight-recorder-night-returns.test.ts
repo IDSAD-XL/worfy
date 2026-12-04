@@ -46,7 +46,9 @@ describe('the night Run with returns of Ticket 07', () => {
         if (projectId !== NIGHT_PROJECT) throw new Error(`no Project ${projectId}`)
         return '/Users/someone/Stuff/CanvasForAI'
       },
-      profile: async () => ({ name: 'worfy', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: 'owner', accountReason: null, crossMachineGate: null, reason: null }),
+      // What the app reads from the e2e test's profile stand-in (accountProfile there): only `github.account` answers,
+      // so no name, no finish, the default Pipeline. Without the account no Gate comment is a verdict, and no arc is.
+      profile: async () => ({ name: null, mode: 'full', finish: null, pipeline: DEFAULT_PIPELINE, account: 'owner', accountReason: null, crossMachineGate: null, reason: null }),
       gh,
       running: () => false,
       git: async () => ({ code: 128, stdout: '' }),

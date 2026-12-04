@@ -565,6 +565,8 @@ function withReturns(): RunView {
     { ...at(hhmm), event: 'ci-started' as const, name: 'ci', sha: null },
     { ...at(done), event: 'ci-finished' as const, name: 'ci', sha: null, conclusion: 'success' as const },
   ]
+  // A new head on the PR's branch, as GitHub reports it (an event of the Run, not a git command).
+  const newHead = (hhmm: string, sha: string) => ({ ...at(hhmm), event: 'push' as const, sha })
   const facts: RunFacts = {
     run: { id: RETURNS, startedAt: T('10:00'), stoppedAt: T('14:00'), live: false, outcome: 'ok', reason: 'tickets-done' },
     now: T('14:00'),
@@ -575,13 +577,13 @@ function withReturns(): RunView {
       { ...at('10:30'), event: 'pr-opened', pr: 7, sha: 's1' },
       ...ci('10:30', '10:40'),
       { ...at('11:00'), event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'REJECTED comment', gate: 'REJECTED' },
-      { ...at('11:20'), event: 'push', sha: 's2' },
+      newHead('11:20', 's2'),
       ...ci('11:20', '11:30'),
       { ...at('11:40'), event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'NARROW comment', gate: 'NARROW' },
-      { ...at('11:50'), event: 'push', sha: 's3' },
+      newHead('11:50', 's3'),
       ...ci('11:50', '12:00'),
       { ...at('12:10'), event: 'mark', mark: 'review', verdict: 'success', sha: null },
-      { ...at('12:20'), event: 'push', sha: 's4' },
+      newHead('12:20', 's4'),
       ...ci('12:20', '12:30'),
       { ...at('12:40'), event: 'mark', mark: 'review', verdict: 'success', sha: null },
       { ...at('12:50'), event: 'merge', pr: 7 },

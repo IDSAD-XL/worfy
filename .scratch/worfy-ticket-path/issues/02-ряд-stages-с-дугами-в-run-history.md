@@ -69,11 +69,14 @@ Ticket-а 01 `stageRowOfTicket` (`src/shared/flight-recorder/ticket-path.ts:437`
   main (`test/unit/flight-recorder-detail.test.tsx:648`, `test/unit/flight-recorder-view.test.tsx:1150`). В e2e число
   чтений `gh` до и после открытия ряда одно и то же (`test/e2e/flight-recorder-detail.spec.ts:282`).
 - axe — в e2e `test/e2e/flight-recorder-detail.spec.ts`, в обеих темах: на ряде Ticket-а 07 ночного run-а без
-  возвратов (`:282`) и в test-е с возвратами (`:327`) — на ряде в Detail panel и во вкладке Rounds. Возвраты даёт
+  возвратов (`:282`) и в test-е с возвратами (`:347`) — на ряде в Detail panel и во вкладке Rounds. Возвраты даёт
   вариант ответов `gh` ночного run-а `test/e2e/night-returns.ts`: первый commit PR 460 сделан до открытия PR, и у
   Ticket-а 07 две дуги — `Agent review → Implementing · Gate REJECTED` и `Gate & merge → Agent review · new commit ·
-  reason unknown`. Contract test `test/contract/flight-recorder-night-returns.test.ts` проверяет эти дуги в main без
-  Electron. e2e локально не запускался (только в CI), поэтому у пункта 3 нет строки evidence.
+  reason unknown`. Вердиктами считаются только комментарии аккаунта Project-а (`github.account`), поэтому test
+  кладёт в Claude home stand-in `bin/profile`, который отвечает на `--field github.account` словом `owner`
+  (`accountProfile`); без него дуг нет — так упал первый запуск в CI. Contract test
+  `test/contract/flight-recorder-night-returns.test.ts` проверяет эти дуги в main без Electron, с теми же ответами
+  Profile. e2e локально не запускался (только в CI), поэтому у пункта 3 нет строки evidence.
 - Feature page `docs/features/flight-recorder.md` (английская) описывает ряд в Overview и во вкладке Rounds; перевод
   `docs/features/ru/` не правился — по rules.md, его обновит Ticket 07.
 
