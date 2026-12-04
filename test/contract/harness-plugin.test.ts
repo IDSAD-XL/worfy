@@ -127,8 +127,8 @@ describe('a manual-only skill is manual-only in Codex too', () => {
 // worfy-polish 178: Claude Code and Codex put the name and the description of every skill into the
 // model's context, and the list has a limit: 8 000 characters when the model's window is not known.
 // Past it descriptions are cut first, and Codex then drops skills. The skills of other plugins share
-// the limit, so worfy's stay well under it. `<…>` in a description reads as an XML tag; the copied
-// skills (THIRD_PARTY.md) keep the text of upstream.
+// the limit, so worfy's stay well under it. `<…>` in a description reads as an XML tag. A copied
+// skill (THIRD_PARTY.md) changes its description only with an entry there and a new hash (worfy-polish 203).
 describe('the descriptions of the skills fit the skill list of the hosts', () => {
   const LIMIT = 6000
   const SKILLS = join(HARNESS, 'skills')
@@ -167,7 +167,7 @@ describe('the descriptions of the skills fit the skill list of the hosts', () =>
   const overLimit = (lengths: [name: string, length: number][]): string => {
     const total = lengths.reduce((sum, [, length]) => sum + length, 0)
     const longest = [...lengths].sort((a, b) => b[1] - a[1]).map(([name, length]) => `${length} ${name}${named.has(name) ? ' (copied)' : ''}`)
-    return `${total} characters of description, at most ${LIMIT}: shorten another description of worfy's own skills (a copied one stays as it is). The limit is the 8 000 characters of the hosts' skill list minus room for the skills of other plugins. Longest first:\n${longest.join('\n')}\n`
+    return `${total} characters of description, at most ${LIMIT}: shorten another description (a copied one only with an entry in THIRD_PARTY.md and a new hash in harness-third-party-skills.test.ts). The limit is the 8 000 characters of the hosts' skill list minus room for the skills of other plugins. Longest first:\n${longest.join('\n')}\n`
   }
 
   it.each([
@@ -204,7 +204,7 @@ describe('the descriptions of the skills fit the skill list of the hosts', () =>
 
   it('names every length, longest first, and what to do when the limit is passed', () => {
     const message = overLimit([['pr-fix', 100], ['retro', 2000], ['qmd', 5000]])
-    expect(message).toContain("7100 characters of description, at most 6000: shorten another description of worfy's own skills")
+    expect(message).toContain('7100 characters of description, at most 6000: shorten another description (a copied one only with an entry in THIRD_PARTY.md')
     expect(message).toContain('8 000 characters')
     expect(message).toContain('\n5000 qmd\n2000 retro (copied)\n100 pr-fix\n')
   })
