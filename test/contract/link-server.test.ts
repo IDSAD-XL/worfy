@@ -563,14 +563,38 @@ describe('service messages', () => {
     })
     await a.service.connect(bId)
     await a.service.connect(bId)
-    const open = (a.service as unknown as { connections: Map<string, Set<LinkConnection>> }).connections.get(bId)
-    expect(open?.size).toBe(2)
+    const open = connectionsOf(a, bId)
+    expect(open.length).toBe(2)
     // Closing, not yet gone: the set still holds it until its `close` comes.
-    ;[...(open ?? [])].at(-1)?.close()
+    open.at(-1)?.close()
     a.service.sendMessage(bId, note, { text: 'over the older one' })
     await expect.poll(() => received).toEqual([{ text: 'over the older one' }])
   })
+
+  it('two live connections to one Machine: a message goes over one of them, so it arrives once (worfy-polish 202)', async () => {
+    newBench()
+    const { a, b } = await linkedPair()
+    const bId = b.service.machine.id
+    const note = defineLinkMessage('test.note', z.object({ text: z.string() }))
+    const received: string[] = []
+    b.service.registerMessage(note, ({ text }) => {
+      received.push(text)
+    })
+    await a.service.connect(bId)
+    await a.service.connect(bId)
+    expect(connectionsOf(a, bId).length).toBe(2)
+    a.service.sendMessage(bId, note, { text: 'first' })
+    a.service.sendMessage(bId, note, { text: 'control' })
+    await expect.poll(() => received.includes('control')).toBe(true)
+    // A call goes over the other (older) connection: its answer comes after B handled every frame sent there before it.
+    expect((await a.service.call(bId, 'link.ping')).ok).toBe(true)
+    expect(received.filter((text) => text === 'first')).toEqual(['first'])
+    expect(received).toEqual(['first', 'control'])
+  })
 })
+
+/** The connections of `from` to Machine `to`, in the order they opened; the service keeps no public list of them. */
+const connectionsOf = (from: BenchMachine, to: string): LinkConnection[] => [...((from.service as unknown as { connections: Map<string, Set<LinkConnection>> }).connections.get(to) ?? [])]
 
 describe('the messages a Machine accepts (ADR-0079)', () => {
   const hello = { id: randomUUID(), name: 'beta', protocol: LINK_PROTOCOL_VERSION, build: '0.2.0+bench', port: 4100 }

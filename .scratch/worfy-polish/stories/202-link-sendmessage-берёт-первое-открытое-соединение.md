@@ -102,6 +102,7 @@ Code: `test/contract/link-server.test.ts:527-551` · key lines: 528,530,541,549
 - `node scripts/vitest-electron.mjs test/contract/link-server.test.ts -t "worfy-polish 202"` — до правки exit 1, после — exit 0.
 - 35 файлов unit и contract test-ов Link — exit 0 (673 passed); `pnpm typecheck` и `pnpm lint` — exit 0.
 - 5 мутантов — каждый красный: `sendMessage` по старому; `accepts` по старому; `announced` по старому; без проверки `isOpen`; первое открытое вместо последнего.
+- Review, раунд 1: мутант «`send` в каждое соединение» проходил все test-ы. Новый test с двумя живыми соединениями (`first`, затем `control`, затем `link.ping` по старому соединению) против него — exit 1 (`first` пришёл дважды), после правки — exit 0.
 
 ## Проверить себя
 
