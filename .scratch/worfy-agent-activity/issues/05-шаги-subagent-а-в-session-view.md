@@ -1,7 +1,8 @@
 # 05 — Шаги работающего Subagent-а в Session view: строка открывается, шаги идут live, свой короткий список
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T20:03Z
+Branch: worfy-agent-activity/05
 Blocked by: 04
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 3; «Решено советником» («Шаги Subagent-ов не
 вытесняют главный поток», «Источник шагов»); «Решения по реализации» («Store Session»); «Решения по test-ам», Seam 3;

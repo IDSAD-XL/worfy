@@ -1161,11 +1161,10 @@ describe('the status line of a working Subagent', () => {
       { ...step('toolu_bash_task', 'toolu_row', 'Bash', { command: 'sleep 3' }), at: T0 + 1000 },
     ]
     render(<Transcript events={events} sessionId="tr-row" />)
+    // The Bash task gives no row of its own (worfy-agent-activity ticket 05).
     const rows = screen.getAllByTestId('transcript-subagent')
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(1)
     expect(within(rows[0]!).getByTestId('transcript-subagent-line-text').textContent).toBe('Running sleep 3')
-    expect(within(rows[1]!).queryByTestId('transcript-subagent-line')).toBeNull()
-    expect(within(rows[1]!).getByText('running')).toBeTruthy()
     cleanup()
     render(<Transcript events={events} sessionId={null} />)
     expect(screen.queryByTestId('transcript-subagent-line')).toBeNull()

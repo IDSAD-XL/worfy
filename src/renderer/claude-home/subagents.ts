@@ -299,6 +299,7 @@ const NO_LINES: ReadonlyMap<string, AgentStatusLine> = new Map()
 interface SessionLines {
   track: (events: readonly AgentEvent[], first?: number) => AgentStatus
   status: AgentStatus | null
+  steps: SessionLog['steps']
   lines: ReadonlyMap<string, AgentStatusLine>
 }
 
@@ -325,20 +326,24 @@ const closed = (events: readonly AgentEvent[]): boolean => {
  * line draws again only when that line changes. A closed Session lets its tracker go; one resumed after that starts a
  * new tracker from its first event.
  */
-export function subagentLinesOf(sessionId: string, log: Pick<SessionLog, 'events' | 'first'> | undefined): ReadonlyMap<string, AgentStatusLine> {
-  if (log === undefined || log.events.length === 0 || closed(log.events)) {
+export function subagentLinesOf(sessionId: string, log: Pick<SessionLog, 'events' | 'first' | 'steps'> | undefined): ReadonlyMap<string, AgentStatusLine> {
+  // The store drops every Subagent's steps when the Session closes: steps kept after that came after it.
+  const steps = log?.steps !== undefined && Object.keys(log.steps).length > 0
+  if (log === undefined || (!steps && (log.events.length === 0 || closed(log.events)))) {
     linesBySession.delete(sessionId)
     return NO_LINES
   }
   let kept = linesBySession.get(sessionId)
   if (kept === undefined) {
-    kept = { track: statusTracker(), status: null, lines: NO_LINES }
+    kept = { track: statusTracker(), status: null, steps: undefined, lines: NO_LINES }
     linesBySession.set(sessionId, kept)
   }
+  // A Subagent's steps are kept apart from the main thread (store.ts, `steps`): its line comes from them.
   const status = kept.track(log.events, log.first)
-  if (status === kept.status) return kept.lines
+  if (status === kept.status && log.steps === kept.steps) return kept.lines
   kept.status = status
-  const fresh = agentStatusLines(status).subagents
+  kept.steps = log.steps
+  const fresh = agentStatusLines(status, log.steps).subagents
   let changed = fresh.size !== kept.lines.size
   const lines = new Map<string, AgentStatusLine>()
   for (const [id, line] of fresh) {

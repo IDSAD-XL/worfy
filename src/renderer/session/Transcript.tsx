@@ -1,8 +1,9 @@
-import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, createElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react'
 import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 import { clipText as clip, hookOutput, toolSummary } from '../../shared/transcript/find'
+import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { CopyIcons } from '../markdown/CodeBlock'
 import { copyAction, ICON } from '../markdown/copy-action'
 import { Markdown } from '../markdown/Markdown'
@@ -14,7 +15,7 @@ import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
 import { agentStatusLines, statusTracker, type AgentStatusLine } from './agent-status'
 import { Narration } from './Narration'
-import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, toolSegments, type SubagentRun, type ToolCall, type TranscriptItem } from './fold'
+import { copyText, DRAW_ALL_UP_TO, FIRST_DRAWN, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, rowWindow, spanOf, stepOf, subagentSteps, toolSegments, type SubagentRun, type SubagentStep, type ToolCall, type TranscriptItem } from './fold'
 import { formatDuration } from './format'
 import { MessageAttachments } from './MessageAttachments'
 import { MoveToBackgroundContext } from './move-to-background'
@@ -24,10 +25,10 @@ import { ResolvedQuestions } from './QuestionCard'
 import { QueuedRows } from './QueuedMessages'
 import { parseQuoted } from './quote-comments'
 import { QuotedPrompt } from './QuotedPrompt'
-import { NowContext, useRowTime, useToday } from './row-time'
+import { NowContext, rowTimeOf, useRowTime, useToday } from './row-time'
 import { RowTime } from './RowTime'
 import { rowTypes } from './rows/index'
-import type { NarrationLines } from './store'
+import { useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
 
@@ -377,6 +378,112 @@ function SubagentStatus({ run, callId }: { run: SubagentRun; callId?: string | u
   )
 }
 
+/**
+ * The latest events of each working Subagent of a live Session (store.ts, `steps`; worfy-agent-activity ticket 05): a
+ * working Subagent's row opens into its steps. Null for a transcript read from a file: its Subagent rows are as they were.
+ */
+const SubagentStepsOf = createContext<SubagentSteps | null>(null)
+
+/** Whether `run` is a working Subagent of a live Session: its row opens into its steps until it ends. */
+function useWorking(run: SubagentRun | null): boolean {
+  return useContext(SubagentStepsOf) !== null && run !== null && run.status === null
+}
+
+const STEP_STYLES = {
+  list: { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 2, fontSize: 'var(--text-12)' },
+  step: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 },
+  time: { flex: 'none', fontVariantNumeric: 'tabular-nums' },
+  text: { flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  toggle: { fontFamily: 'inherit', color: 'var(--text)', textAlign: 'left', cursor: 'pointer' },
+} as const
+
+/** How a step ended, by its icon and in words for a screen reader: an icon of its own shape for each, not a colour alone. */
+function StepOutcome({ outcome }: { outcome: SubagentStep['outcome'] }) {
+  if (outcome === 'running') {
+    return (
+      <span className="w-tr__status w-tr__status--working" role="img" aria-label="running">
+        <Spinner />
+      </span>
+    )
+  }
+  return (
+    <span className={`w-tr__status ${outcome === 'error' ? 'w-tr__status--blocked' : 'w-tr__status--ready'}`} role="img" aria-label={outcome}>
+      {outcome === 'error' ? <Cross /> : <Check />}
+    </span>
+  )
+}
+
+function StepRow({ step }: { step: SubagentStep }) {
+  // Steps come seconds apart: the clock with seconds, the date and all in the tooltip.
+  const when = rowTimeOf(step.at, step.at ?? 0)
+  return (
+    <li style={STEP_STYLES.step} data-testid="transcript-subagent-step" data-outcome={step.outcome}>
+      <time className="w-tr__muted w-mono" style={STEP_STYLES.time} dateTime={step.at === null ? undefined : new Date(step.at).toISOString()} title={when?.full} data-testid="transcript-subagent-step-time">
+        {when === null ? '' : when.full.slice(-8)}
+      </time>
+      <span className="w-mono" style={STEP_STYLES.text} title={step.text} data-testid="transcript-subagent-step-text">
+        {step.text}
+      </span>
+      <StepOutcome outcome={step.outcome} />
+    </li>
+  )
+}
+
+/** The latest steps of a working Subagent, live; found as its line is, by its Agent call, else by its task. */
+function SubagentStepList({ id, run, callId }: { id: string; run: SubagentRun; callId?: string | undefined }) {
+  const steps = useContext(SubagentStepsOf)
+  const own = (callId === undefined ? undefined : steps?.[callId]) ?? steps?.[run.taskId]
+  const shown = useMemo(() => subagentSteps(own ?? []), [own])
+  return (
+    <ol id={id} style={STEP_STYLES.list} data-testid="transcript-subagent-steps">
+      {shown.length === 0 ? <li className="w-tr__muted">No steps yet</li> : shown.map((step) => <StepRow key={step.id} step={step} />)}
+    </ol>
+  )
+}
+
+/**
+ * A Subagent's row whose call is not among the events. While the Subagent works in a live Session, the row is a line
+ * that opens into its steps; once it ended, the plain row it always was (worfy-agent-activity ticket 05).
+ */
+function SubagentRow({ item, findId }: { item: Extract<TranscriptItem, { kind: 'subagent' }>; findId: string | undefined }) {
+  const working = useWorking(item.run)
+  const [open, setOpen] = useLine(`${item.key}:steps`)
+  const stepsId = useId()
+  const head = (
+    <>
+      <span className="w-tr__tool-name">Subagent</span>
+      {item.run.subagentType ? (
+        <span className="w-mono w-tr__muted" title={item.run.subagentType} data-testid="transcript-subagent-type">
+          {subagentTypeLabel(item.run.subagentType)}
+        </span>
+      ) : null}
+      <span className="w-tr__tool-summary" data-find={findId}>
+        {item.run.description ?? item.run.taskId}
+      </span>
+      <SubagentStatus run={item.run} callId={item.toolUseId} />
+    </>
+  )
+  return (
+    <Row at={item.at} testId="transcript-subagent">
+      {working ? (
+        <>
+          <button type="button" className="w-tr__chip-row" style={STEP_STYLES.toggle} aria-expanded={open} aria-controls={open ? stepsId : undefined} onClick={() => setOpen(!open)} data-testid="transcript-subagent-toggle">
+            <Chevron open={open} />
+            {head}
+          </button>
+          {open ? (
+            <div className="w-tr__tool-details">
+              <SubagentStepList id={stepsId} run={item.run} callId={item.toolUseId} />
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <div className="w-tr__chip-row">{head}</div>
+      )}
+    </Row>
+  )
+}
+
 function ToolStatus({ call }: { call: ToolCall }) {
   if (call.subagent) return <SubagentStatus run={call.subagent} callId={call.id} />
   if (call.result === null) {
@@ -400,12 +507,19 @@ function ToolStatus({ call }: { call: ToolCall }) {
 }
 
 function ToolRow({ call, row }: { call: ToolCall; row: string }) {
-  const [open, setOpen] = useLine(`${row}:${call.id}`)
+  const [closedOpen, setClosedOpen] = useLine(`${row}:${call.id}`)
+  // While its Subagent works, the Agent call's line opens into its steps, its own state: once it ended, the row is
+  // closed and opens as it did before (worfy-agent-activity ticket 05).
+  const [stepsOpen, setStepsOpen] = useLine(`${row}:${call.id}:steps`)
+  const working = useWorking(call.subagent) && AGENT_TOOLS.has(call.name)
+  const open = working ? stepsOpen : closedOpen
+  const setOpen = working ? setStepsOpen : setClosedOpen
+  const stepsId = useId()
   const summary = call.subagent?.description ?? toolSummary(call.input)
   return (
     <div className="w-tr__tool" data-testid="tool-call" data-tool={call.name}>
       <div className="w-tr__tool-head">
-        <button type="button" className="w-tr__tool-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="w-tr__tool-line" aria-expanded={open} aria-controls={working && open ? stepsId : undefined} onClick={() => setOpen(!open)}>
           <Chevron open={open} />
           <span className="w-tr__tool-name" data-find={partId(row, `${call.id}:name`)}>
             {call.name}
@@ -419,6 +533,7 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
       </div>
       {open ? (
         <div className="w-tr__tool-details">
+          {working && call.subagent !== null ? <SubagentStepList id={stepsId} run={call.subagent} callId={call.id} /> : null}
           <pre className="w-tr__pre w-mono">{clip(json(call.input))}</pre>
           {call.result ? <pre className={`w-tr__pre w-mono${call.result.isError ? ' w-tr__pre--error' : ''}`}>{clip(call.result.content)}</pre> : null}
           {call.subagent?.summary ? <pre className="w-tr__pre w-mono">{clip(call.subagent.summary)}</pre> : null}
@@ -660,22 +775,8 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
       )
     }
     case 'subagent':
-      return (
-        <Row at={item.at} testId="transcript-subagent">
-          <div className="w-tr__chip-row">
-            <span className="w-tr__tool-name">Subagent</span>
-            {item.run.subagentType ? (
-              <span className="w-mono w-tr__muted" title={item.run.subagentType} data-testid="transcript-subagent-type">
-                {subagentTypeLabel(item.run.subagentType)}
-              </span>
-            ) : null}
-            <span className="w-tr__tool-summary" data-find={item.run.description === null ? undefined : find('subagent')}>
-              {item.run.description ?? item.run.taskId}
-            </span>
-            <SubagentStatus run={item.run} callId={item.toolUseId} />
-          </div>
-        </Row>
-      )
+      return <SubagentRow item={item} findId={item.run.description === null ? undefined : find('subagent')} />
+
     case 'hook': {
       const { event } = item
       const failed = HOOK_FAILURES.has(event.outcome) || (event.exitCode !== null && event.exitCode !== 0)
@@ -871,7 +972,10 @@ export function Transcript(props: TranscriptProps) {
   const agentStatus = useMemo(() => (live || (inProduct && working) ? trackStatus(events, firstIndex) : null), [live, inProduct, working, events, firstIndex, trackStatus])
   const status = useMemo(() => (inProduct && working && agentStatus !== null ? advisorLine(agentStatus) : null), [inProduct, working, agentStatus])
   // A row's line redraws only when its own text or step changes (SubagentStatusLine).
-  const subagentLines = useMemo(() => (live && agentStatus !== null ? agentStatusLines(agentStatus).subagents : NO_SUBAGENT_LINES), [live, agentStatus])
+  // A live Session keeps each Subagent's steps apart from its main thread (store.ts, `steps`): they make its line and its
+  // open row (worfy-agent-activity ticket 05).
+  const steps = useSubagentSteps(sessionId)
+  const subagentLines = useMemo(() => (live && agentStatus !== null ? agentStatusLines(agentStatus, steps).subagents : NO_SUBAGENT_LINES), [live, agentStatus, steps])
   const now = useToday()
   const [lines] = useState(() => new Map<string, LineState>())
   const log = useRef<HTMLDivElement>(null)
@@ -1350,7 +1454,9 @@ export function Transcript(props: TranscriptProps) {
         ) : null}
         <NowContext.Provider value={now}>
           <Lines.Provider value={lines}>
-            <SubagentLines.Provider value={subagentLines}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</SubagentLines.Provider>
+            <SubagentLines.Provider value={subagentLines}>
+              <SubagentStepsOf.Provider value={live ? steps : null}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</SubagentStepsOf.Provider>
+            </SubagentLines.Provider>
           </Lines.Provider>
         </NowContext.Provider>
       </div>
