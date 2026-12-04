@@ -9,9 +9,10 @@ import { lstat, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { locateHarness } from '../../src/main/harness/locate'
+import type { HarnessKind } from '../../src/main/harness/locate'
 import { listInstructions, type InstructionPlaces } from '../../src/main/projects/instructions'
 import { projectInstructionsHandlers } from '../../src/main/ipc/project-instructions'
+import { sessionHarnessPlugin } from '../../src/main/vendors/claude/options'
 
 let fixture: string
 
@@ -29,10 +30,18 @@ async function file(path: string, text: string): Promise<string> {
   return path
 }
 
-/** A Harness plugin as locateHarness finds it: bin/epic-status and a manifest named worfy. */
-async function plugin(harnessHome: string): Promise<void> {
-  await file(join(harnessHome, 'plugin', 'bin', 'epic-status'), '#!/bin/sh\n')
-  await file(join(harnessHome, 'plugin', '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'worfy' }))
+/** The Harness copy of this build, as Sessions load it (sessionHarnessPlugin): its two rules parts. */
+async function bundled(): Promise<string> {
+  const dir = join(fixture, 'bundled-harness')
+  await file(join(dir, 'hooks', 'rules', 'common.md'), '# common\n')
+  await file(join(dir, 'hooks', 'rules', 'orchestrator.md'), '# orchestrator rules\n')
+  return dir
+}
+
+/** The Harness of a machine of `kind`: the plugin folder Sessions load from it, and the Harness home. */
+async function harnessOf(kind: HarnessKind): Promise<InstructionPlaces['harness']> {
+  const dir = await bundled()
+  return { pluginDir: sessionHarnessPlugin(kind, () => dir), harnessHome: join(fixture, 'harness') }
 }
 
 /** Every path under `root` with its kind, size and modification time: what a write anywhere would change. */
@@ -50,8 +59,12 @@ async function tree(root: string): Promise<string[]> {
   return out
 }
 
-/** A Project of two repositories, a Claude home, a Profile and a Harness plugin with the user's own rules. */
-async function project(): Promise<InstructionPlaces> {
+/**
+ * A Project of two repositories, a Claude home, a Profile, the user's own rules in the Harness home, and the Harness
+ * plugin of this build. The installed plugin in the Harness home carries other rules: they are not the ones Sessions
+ * load, and never listed.
+ */
+async function project(kind: HarnessKind = 'plugin'): Promise<InstructionPlaces> {
   const app = join(fixture, 'shop', 'app')
   const api = join(fixture, 'shop', 'api')
   await file(join(app, 'CLAUDE.md'), 'a'.repeat(1200))
@@ -63,9 +76,7 @@ async function project(): Promise<InstructionPlaces> {
   const profileDir = join(fixture, 'harness', 'projects', 'shop')
   await file(join(profileDir, 'rules.md'), '# rules\n')
   const harnessHome = join(fixture, 'harness')
-  await plugin(harnessHome)
-  await file(join(harnessHome, 'plugin', 'hooks', 'rules', 'common.md'), '# common\n')
-  await file(join(harnessHome, 'plugin', 'hooks', 'rules', 'orchestrator.md'), '# orchestrator rules\n')
+  await file(join(harnessHome, 'plugin', 'hooks', 'rules', 'common.md'), '# the installed copy, older\n')
   await file(join(harnessHome, 'user', 'rules.md'), 'mine\n')
   return {
     repos: [
@@ -74,7 +85,7 @@ async function project(): Promise<InstructionPlaces> {
     ],
     claudeConfig,
     profileDir,
-    harness: locateHarness({ claudeHome: claudeConfig, harnessHome }),
+    harness: await harnessOf(kind),
   }
 }
 
@@ -98,20 +109,19 @@ describe('listInstructions: the files the agents of a Project read', () => {
       join(fixture, 'shop', 'app', 'AGENTS.md'),
       join(fixture, 'shop', 'api', 'AGENTS.md'),
       join(fixture, 'harness', 'projects', 'shop', 'rules.md'),
-      join(fixture, 'harness', 'plugin', 'hooks', 'rules', 'common.md'),
-      join(fixture, 'harness', 'plugin', 'hooks', 'rules', 'orchestrator.md'),
+      join(fixture, 'bundled-harness', 'hooks', 'rules', 'common.md'),
+      join(fixture, 'bundled-harness', 'hooks', 'rules', 'orchestrator.md'),
       join(fixture, 'harness', 'user', 'rules.md'),
     ])
     // Each id is its own: Open finds the file by it.
     expect(new Set(list.map((each) => each.id)).size).toBe(list.length)
   })
 
-  it('makes up no file: none of them there, no Profile and no Harness plugin — an empty list', async () => {
+  it('makes up no file: none of them there, no Profile and no Harness plugin loaded — an empty list', async () => {
     const app = join(fixture, 'bare')
     await mkdir(app, { recursive: true })
     const claudeConfig = join(fixture, 'claude')
-    const harnessHome = join(fixture, 'harness')
-    expect(await listInstructions({ repos: [{ name: 'bare', path: app }], claudeConfig, profileDir: null, harness: locateHarness({ claudeHome: claudeConfig, harnessHome }) })).toEqual([])
+    expect(await listInstructions({ repos: [{ name: 'bare', path: app }], claudeConfig, profileDir: null, harness: { pluginDir: join(fixture, 'missing-plugin'), harnessHome: join(fixture, 'harness') } })).toEqual([])
   })
 
   it('a folder named CLAUDE.md is no file and is not listed', async () => {
@@ -119,7 +129,7 @@ describe('listInstructions: the files the agents of a Project read', () => {
     await mkdir(join(app, 'CLAUDE.md'), { recursive: true })
     await file(join(app, 'AGENTS.md'), 'rules\n')
     const claudeConfig = join(fixture, 'claude')
-    const list = await listInstructions({ repos: [{ name: 'app', path: app }], claudeConfig, profileDir: null, harness: locateHarness({ claudeHome: claudeConfig, harnessHome: join(fixture, 'none') }) })
+    const list = await listInstructions({ repos: [{ name: 'app', path: app }], claudeConfig, profileDir: null, harness: { pluginDir: null, harnessHome: join(fixture, 'none') } })
     expect(list.map(({ name, size }) => ({ name, size }))).toEqual([{ name: 'AGENTS.md', size: 6 }])
   })
 
@@ -130,16 +140,23 @@ describe('listInstructions: the files the agents of a Project read', () => {
     const shared = await file(join(fixture, 'shared', 'AGENTS.md'), 'shared rules\n')
     await symlink(shared, join(app, 'AGENTS.md'))
     const claudeConfig = join(fixture, 'claude')
-    const list = await listInstructions({ repos: [{ name: 'app', path: app }], claudeConfig, profileDir: null, harness: locateHarness({ claudeHome: claudeConfig, harnessHome: join(fixture, 'none') }) })
+    const list = await listInstructions({ repos: [{ name: 'app', path: app }], claudeConfig, profileDir: null, harness: { pluginDir: null, harnessHome: join(fixture, 'none') } })
     expect(list.map(({ name, size }) => ({ name, size }))).toEqual([{ name: 'AGENTS.md', size: 13 }])
   })
 
-  it('without the Harness plugin — none, or the old Harness — no Harness rules are listed, the user’s rules file of the Harness home included', async () => {
-    const places = await project()
-    const legacy = await listInstructions({ ...places, harness: { ...places.harness, kind: 'legacy' } })
-    expect(legacy.filter((each) => each.kind === 'harness')).toEqual([])
-    const none = await listInstructions({ ...places, harness: { ...places.harness, kind: 'none' } })
-    expect(none.filter((each) => each.kind === 'harness')).toEqual([])
+  it('no Harness installed: Sessions still load the copy of this build, and its rules are listed', async () => {
+    const list = await listInstructions(await project('none'))
+    expect(list.filter((each) => each.kind === 'harness').map((each) => each.path)).toEqual([
+      join(fixture, 'bundled-harness', 'hooks', 'rules', 'common.md'),
+      join(fixture, 'bundled-harness', 'hooks', 'rules', 'orchestrator.md'),
+      join(fixture, 'harness', 'user', 'rules.md'),
+    ])
+  })
+
+  it('the old Harness: Sessions load no plugin, so no Harness rules are listed, the user’s rules file of the Harness home included', async () => {
+    const list = await listInstructions(await project('legacy'))
+    expect(list.filter((each) => each.kind === 'harness')).toEqual([])
+    expect(list.map((each) => each.kind)).toEqual(['repository', 'personal', 'agents', 'agents', 'profile'])
   })
 
   it('writes nothing: neither into the Project’s folders nor into the Claude home, the Profile or the Harness home', async () => {

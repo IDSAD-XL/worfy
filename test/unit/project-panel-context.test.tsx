@@ -60,7 +60,8 @@ beforeEach(() => {
     invoke: (channel: string, input: unknown) => {
       asked.push({ channel, input })
       const answer = answers[channel]
-      return Promise.resolve(answer ? { ok: true, value: answer(input) } : { ok: false, error: `no ${channel}` })
+      // An answer may be a promise: main still reading.
+      return answer ? Promise.resolve(answer(input)).then((value) => ({ ok: true, value })) : Promise.resolve({ ok: false, error: `no ${channel}` })
     },
     on: () => 1,
     off: () => undefined,
@@ -124,6 +125,30 @@ describe('the tab Context of the Project panel', () => {
     const rows = await within(tab).findAllByTestId('project-instruction')
     fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Open CLAUDE.md from Repository shop' }))
     expect((await within(tab).findByRole('alert')).textContent).toBe('Not opened: no projectInstructions.open')
+  })
+
+  it('a list main could not read: the reason, and no rows', async () => {
+    delete answers['projectInstructions.list']
+    const tab = await mount()
+    const instructions = within(tab).getByRole('region', { name: 'Instructions' })
+    expect((await within(instructions).findByRole('alert')).textContent).toBe('Not read: no projectInstructions.list')
+    expect(within(instructions).queryByTestId('project-instruction')).toBeNull()
+  })
+
+  it('another Project: the rows and the problem of the one before go at once, while the new list is read', async () => {
+    const { ContextTab } = await import('../../src/renderer/project-panel/ContextTab')
+    delete answers['projectInstructions.open']
+    const { rerender } = render(<ContextTab projectId={PROJECT} />)
+    const rows = await screen.findAllByTestId('project-instruction')
+    fireEvent.click(within(rows[0]!).getByRole('button', { name: 'Open CLAUDE.md from Repository shop' }))
+    expect(await screen.findByText('Not opened: no projectInstructions.open')).toBeTruthy()
+    // The list of the next Project is still being read.
+    answers['projectInstructions.list'] = () => new Promise(() => undefined)
+    rerender(<ContextTab projectId="p-other" />)
+    expect(screen.queryByTestId('project-instruction')).toBeNull()
+    expect(screen.queryByText('Not opened: no projectInstructions.open')).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Instructions' })).getByText('Reading…')).toBeTruthy()
+    expect(sent('projectInstructions.list')).toEqual([{ projectId: PROJECT }, { projectId: 'p-other' }])
   })
 
   it('a Project with none of the files says so', async () => {

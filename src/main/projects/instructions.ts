@@ -6,7 +6,9 @@
 //   4. the rules.md of the Project's Profile;
 //   5. the rules the Harness plugin hands every Session (harness/hooks/inject-rules.mjs): its part for every agent
 //      (hooks/rules/common.md), its part for the Orchestrator (hooks/rules/orchestrator.md) and the user's own rules
-//      file of the Harness home (user/rules.md), which rides on the first. The old Harness and none give no rules here.
+//      file of the Harness home (user/rules.md), which rides on the first. The plugin is the one Sessions load
+//      (sessionHarnessPlugin of src/main/vendors/claude/options.ts): the copy this build carries, with the plugin
+//      installed or no Harness at all; with the old Harness Sessions load none, and no rules are listed.
 // Each with where it comes from and its size. A file that is not there — or is a folder — is not listed: nothing is
 // made up. A link is followed: the size is that of the file it names.
 //
@@ -15,7 +17,6 @@
 import { realpath, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { InstructionFileView } from '../../shared/ipc/project-instructions'
-import type { HarnessLocation } from '../harness/locate'
 
 export type InstructionFile = InstructionFileView
 
@@ -33,8 +34,11 @@ export interface InstructionPlaces {
   claudeConfig: string
   /** The Profile folder of the Project; null without one. */
   profileDir: string | null
-  /** The Harness found on the machine (locateHarness): only the plugin has rules here. */
-  harness: Pick<HarnessLocation, 'kind' | 'harnessHome'>
+  /**
+   * The Harness plugin folder Sessions load (sessionHarnessPlugin), null when they load none (the old Harness), and
+   * the Harness home whose user/rules.md the plugin adds.
+   */
+  harness: { pluginDir: string | null; harnessHome: string }
 }
 
 type Place = Omit<InstructionFile, 'size'>
@@ -42,13 +46,13 @@ type Place = Omit<InstructionFile, 'size'>
 /** Every file the Instructions may hold, whether it is there or not. */
 function places({ repos, claudeConfig, profileDir, harness }: InstructionPlaces): Place[] {
   const inRepos = (kind: 'repository' | 'agents', name: string): Place[] => repos.map((repo) => ({ id: `${kind}:${repo.path}`, kind, name, from: `Repository ${repo.name}`, path: join(repo.path, name) }))
-  const rules = join(harness.harnessHome, 'plugin', 'hooks', 'rules')
+  const rules = harness.pluginDir === null ? '' : join(harness.pluginDir, 'hooks', 'rules')
   return [
     ...inRepos('repository', 'CLAUDE.md'),
     { id: 'personal', kind: 'personal', name: 'CLAUDE.md', from: 'Your Claude home', path: join(claudeConfig, 'CLAUDE.md') },
     ...inRepos('agents', 'AGENTS.md'),
     ...(profileDir === null ? [] : [{ id: 'profile', kind: 'profile' as const, name: 'rules.md', from: 'The Profile of the Project', path: join(profileDir, 'rules.md') }]),
-    ...(harness.kind !== 'plugin'
+    ...(harness.pluginDir === null
       ? []
       : [
           { id: 'harness:common', kind: 'harness' as const, name: 'common.md', from: 'Harness rules for every agent', path: join(rules, 'common.md') },

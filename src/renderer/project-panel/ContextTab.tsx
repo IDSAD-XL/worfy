@@ -4,7 +4,8 @@
 // component of Settings → Claude memory as it is (ClaudeMemoryPanel.tsx; the owner's decision Q10 of worfy-memory).
 //
 // Both are the files of the machine worfy runs on (the spec's rule on permissions): a window on a Project of a Linked machine asks
-// main for neither and says why in each block.
+// main for neither and says why in each block. Another Project starts both blocks afresh (`key`): no row or problem of
+// the Project before stays while the new list is read.
 import { useEffect, useId, useState, type ReactElement, type ReactNode } from 'react'
 import type { InstructionFileView } from '../../shared/ipc/project-instructions'
 import { CLAUDE_MEMORY_ELSEWHERE, ClaudeMemoryPanel } from '../claude-memory/ClaudeMemoryPanel'
@@ -88,7 +89,7 @@ export function ContextTab({ projectId }: { projectId: string }): ReactElement {
   const elsewhere = windowMachine() !== null
   return (
     <div className="w-project-panel__context" data-testid="project-panel-context">
-      <Block title="Instructions">{elsewhere ? <p className="w-project-panel__note">{INSTRUCTIONS_ELSEWHERE}</p> : <Instructions projectId={projectId} />}</Block>
+      <Block title="Instructions">{elsewhere ? <p className="w-project-panel__note">{INSTRUCTIONS_ELSEWHERE}</p> : <Instructions key={projectId} projectId={projectId} />}</Block>
       <Block title="Claude memory">{elsewhere ? <p className="w-project-panel__note">{CLAUDE_MEMORY_ELSEWHERE}</p> : <ClaudeMemoryPanel key={projectId} projectId={projectId} />}</Block>
     </div>
   )
