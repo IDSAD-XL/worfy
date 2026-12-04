@@ -185,6 +185,30 @@ describe('Placeholders of one Session', () => {
     expect(table.valueOf('‹API_KEY_1›')).toBeUndefined()
     expect(table.valueOf('‹API_KEY_3›')).toBe(KEYS.NPM)
   })
+
+  it('never hands out a number that stood in an earlier message of the Session', () => {
+    const table = new PlaceholderTable()
+    expect(maskText('this fixture holds ‹API_KEY_1› from an older Session', SECRETS, table).found).toEqual([])
+    // Detect only remembers the foreign placeholder too: that text went to the model as it is.
+    maskText('and this one ‹API_KEY_2›', { level: 'secrets', mode: 'detect' }, table)
+    expect(maskText(`a new key ${KEYS.NPM}`, SECRETS, table).text).toBe('a new key ‹API_KEY_3›')
+    expect(table.valueOf('‹API_KEY_1›')).toBeUndefined()
+  })
+})
+
+describe('Long quoted secrets', () => {
+  // An AWS session token is some 800 characters long; it is assembled here.
+  const TOKEN = `IQoJ${fill('b3JpZ2luX2VjE7j9Kx2', 795)}`
+
+  it.each([
+    ['JSON', `{"SessionToken": "${TOKEN}", "Expiration": "2026-12-04"}`, '{"SessionToken": "‹TOKEN_1›", "Expiration": "2026-12-04"}'],
+    ['an environment line', `AWS_SESSION_TOKEN="${TOKEN}"`, 'AWS_SESSION_TOKEN="‹TOKEN_1›"'],
+    ['single quotes in code', `const sessionToken = '${TOKEN}'`, "const sessionToken = '‹TOKEN_1›'"],
+    ['a flag', `mytool --token "${TOKEN}" --verbose`, 'mytool --token "‹SECRET_1›" --verbose'],
+    ['a password flag', `mytool --password '${TOKEN}'`, "mytool --password '‹PASSWORD_1›'"],
+  ])('masks an 800-character quoted token in %s whole', (_name, text, masked) => {
+    expect(maskText(text, SECRETS, new PlaceholderTable()).text).toBe(masked)
+  })
 })
 
 describe('Known key formats with no hint around them', () => {
@@ -232,13 +256,44 @@ describe('Known key formats with no hint around them', () => {
 describe('Masking time on long lines', () => {
   // A line of 200 000 characters takes milliseconds when every pattern is linear; a pattern that tries every start
   // position and runs to the line's end takes tens of seconds. The bound is generous on purpose.
+  // Each shape repeats what a pattern starts on and runs over before the literal it waits for.
   const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  const line = (unit: string): string => unit.repeat(Math.ceil(200_000 / unit.length))
   const LINES: Array<[string, string]> = [
-    ['letters', 'a'.repeat(200_000)],
+    ['letters', line('a')],
     ['base64-like text', Array.from({ length: 200_000 }, (_, i) => BASE64[(i * 7919 + (i >> 5)) % 64]).join('')],
-    ['assignments', 'a='.repeat(100_000)],
-    ['colons', 'a:'.repeat(100_000)],
-    ['dots and digits', '1.'.repeat(100_000)],
+    ['assignments', line('a=')],
+    ['colons', line('a:')],
+    ['dots and digits', line('1.')],
+    ['host labels', line('a.')],
+    ['email-like text', line('a@')],
+    ['URL schemes', line('a://')],
+    ['curl commands', line('curl ')],
+    ['curl user options', line('curl -u a ')],
+    ['mysql commands', line('mysql ')],
+    ['mysql options', line('mysql -x ')],
+    ['quoted assignments', line('TOKEN="')],
+    ['an unclosed quoted value', `TOKEN="${line('a')}`],
+    ['token flags', line('--token "')],
+    ['an unclosed flag value', `--token '${line('a')}`],
+    ['spaces after a name', `a${line(' ')}`],
+    ['scheme words', line(`Bear${'er'} `)],
+    ['authorization headers', line('authorization: ')],
+    ['key headers', line('-----BEGIN ')],
+    ['placeholder-like text', line('\u2039A_')],
+    ['street numbers', line('1 Aa ')],
+    ['dashes', line('-')],
+    // Thousands of finds in one text: the overlap check of findValues must not compare each with all others.
+    ['many emails', line('ab@example.com ')],
+    ['many secrets', line('TOKEN=Qu1etMeadow42 ')],
+    // The other shapes of the sweep: a run of a pattern that ends in a literal, a lookahead or the text's end.
+    ['JWT-like words', line('eyJabcdefgh.')],
+    ['key blocks with no end', line(`-----BEGIN RSA ${'PRIV'}ATE KEY-----a\n`)],
+    ['Basic headers', line('Basic aGVsbG86d29ybGQ===')],
+    ['halves of an own word', line('Northwind ')],
+    ['card-like digit groups', line('4111 ')],
+    ['phone-like digit groups', line('555 ')],
+    ['IBAN-like groups', line('GB82 WEST ')],
   ]
   const SETTINGS: MaskingSettings[] = [
     ...LEVELS.map((level) => ({ level })),
@@ -251,5 +306,14 @@ describe('Masking time on long lines', () => {
       maskText(line, settings, new PlaceholderTable())
       expect(performance.now() - started, settings.level).toBeLessThan(ms(500))
     }
+  })
+
+  it('keeps 200 000 finds of one text apart in linear time', () => {
+    // Each find is checked against the characters it covers, not against every find kept before it.
+    const text = 'x '.repeat(200_000)
+    const started = performance.now()
+    const result = maskText(text, { level: 'secrets', ownWords: ['x'] }, new PlaceholderTable())
+    expect(performance.now() - started).toBeLessThan(ms(500))
+    expect(result.found).toHaveLength(200_000)
   })
 })

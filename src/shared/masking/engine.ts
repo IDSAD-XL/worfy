@@ -3,7 +3,7 @@
 // PlaceholderTable. One module without DOM for the renderer (the message box) and main (Session.send).
 import { type CategoryOverrides, enabledCategories, type MaskingCategory, type MaskingLevel, type MaskingMode, VALUE_TYPES, type ValueType } from './categories'
 import { findValues } from './detectors'
-import { PLACEHOLDER, type PlaceholderTable } from './placeholders'
+import type { PlaceholderTable } from './placeholders'
 
 export interface MaskingSettings {
   level: MaskingLevel
@@ -34,9 +34,11 @@ export interface MaskingResult {
 
 /**
  * Masks `text` by the settings. Mask writes each new value into `table` and replaces it with its
- * placeholder; Detect only returns what it found and changes neither the text nor the table.
+ * placeholder; Detect only returns what it found, leaves the text as it is and writes no value into the table.
+ * Both modes have the table remember the foreign placeholders of the text: the model sees them either way.
  */
 export function maskText(text: string, settings: MaskingSettings, table: PlaceholderTable): MaskingResult {
+  table.noteForeign(text)
   const categories = enabledCategories(settings.level, settings.categories)
   const found: MaskedValue[] = findValues(text, categories, settings.ownWords ?? []).map(({ start, end, type }) => ({
     start,
@@ -47,11 +49,10 @@ export function maskText(text: string, settings: MaskingSettings, table: Placeho
   }))
   if (settings.mode === 'detect') return { text, found }
 
-  const inUse = new Set(text.match(PLACEHOLDER))
   let masked = ''
   let from = 0
   for (const value of found) {
-    value.placeholder = table.placeholderFor(value.type, value.value, inUse)
+    value.placeholder = table.placeholderFor(value.type, value.value)
     masked += text.slice(from, value.start) + value.placeholder
     from = value.end
   }

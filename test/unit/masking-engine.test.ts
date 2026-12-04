@@ -119,6 +119,22 @@ describe('Secrets in assignments and options', () => {
     const find = 'find . -name mysql -print'
     expect(mask(find, secrets)).toBe(find)
     expect(mask('mysql -u app -pQu1etMeadow orders', secrets)).toBe('mysql -u app -p‹PASSWORD_1› orders')
+    expect(mask('find /srv -iname mysql -prune', secrets)).toBe('find /srv -iname mysql -prune')
+  })
+
+  it('reads -p of a mysql command after options of another command', () => {
+    expect(mask('kubectl exec -it mysql-0 -- mysql -uroot -pS3cretPass9', secrets)).toBe(
+      'kubectl exec -it mysql-0 -- mysql -uroot -p‹PASSWORD_1›',
+    )
+    expect(mask('sudo -E mysql -u root -pS3cretPass9', secrets)).toBe('sudo -E mysql -u root -p‹PASSWORD_1›')
+  })
+
+  it('reads -u of curl outside quoted arguments only, on every option of the command', () => {
+    expect(mask('curl -H "x -u a:b" -u deploy:Gr4nite-Falcon https://ci.example.com', secrets)).toBe(
+      'curl -H "x -u a:b" -u deploy:‹PASSWORD_1› https://ci.example.com',
+    )
+    expect(mask('docker run -u 1000:1000 alpine; sort -u a:b', secrets)).toBe('docker run -u 1000:1000 alpine; sort -u a:b')
+    expect(mask('echo go; /usr/bin/curl --user "deploy:Gr4nite-Falcon" x', secrets)).toBe('echo go; /usr/bin/curl --user "deploy:‹PASSWORD_1›" x')
   })
 })
 
