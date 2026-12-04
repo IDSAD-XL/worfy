@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { PROJECT_PANEL_WIDTH_DEFAULT, PROJECT_PANEL_WIDTH_MIN, projectPanelOf, type AppSettingsPatch } from '../../shared/settings/app-settings'
+import { useNavigation } from '../session/navigation'
 import type { RailBlock, RailBlockProps } from '../session/rail/index'
 import { SessionRail } from '../session/SessionRail'
 import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
@@ -20,8 +21,8 @@ import { WORK_SECTIONS, type WorkDetail, type WorkSection } from './work-section
 // conversation keeps at least 360 px of the Session's body, which the panel measures: short of room the panel
 // narrows, then folds into a strip of 40 px, whose click opens it over the conversation until Esc. «Collapse»
 // folds it by choice, kept on the Machine too (`projectPanel.collapsed`); a click on the strip in a window with
-// room unfolds it again. The toasts and Getting started stand left of whatever the panel takes at the window's
-// right edge (toast/placement.ts, rightInset).
+// room unfolds it again. While the Session view is shown, the toasts and Getting started stand left of whatever the panel
+// takes at the window's right edge, the panel opened over the conversation included (toast/placement.ts, rightInset).
 
 type Tab = 'work' | 'session'
 const TABS: readonly { tab: Tab; label: string }[] = [
@@ -98,7 +99,19 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
   const tabs = useRef(new Map<Tab, HTMLButtonElement>())
   const strip = useRef<HTMLButtonElement>(null)
 
-  const inset = place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP
+  // The panel standing beside the conversation again (a wider window) is no longer over it: a narrower window later
+  // shows the strip closed. Set while rendering, as React advises for state that follows other state.
+  if (over && place.kind === 'panel') setOver(false)
+  // Opened over the conversation: the focus goes onto its open tab.
+  const shownOver = over && place.kind === 'strip'
+  // Opened over the conversation it is as wide as kept, but leaves the strip uncovered.
+  const overWidth = room === null ? kept.width : Math.max(0, Math.min(kept.width, room - PROJECT_PANEL_STRIP))
+
+  // What the panel takes at the window's right edge, for the toasts and Getting started: the panel, the strip, or the
+  // strip and the panel opened over the conversation. Nothing while another view is shown: the shell keeps the
+  // Session view mounted but hidden (shell/AppShell.tsx), and the toasts of the Canvas stand at the window's edge.
+  const shown = useNavigation((state) => state.view === 'session')
+  const inset = !shown ? 0 : place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP + (shownOver ? overWidth : 0)
   useLayoutEffect(() => {
     rightInset.setState({ inset })
   }, [inset])
@@ -108,11 +121,6 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
     },
     [],
   )
-  // The panel standing beside the conversation again (a wider window) is no longer over it: a narrower window later
-  // shows the strip closed. Set while rendering, as React advises for state that follows other state.
-  if (over && place.kind === 'panel') setOver(false)
-  // Opened over the conversation: the focus goes onto its open tab.
-  const shownOver = over && place.kind === 'strip'
   useEffect(() => {
     if (shownOver) tabs.current.get(tab)?.focus()
     // Only when it opens: a change of tab moves the focus itself.
@@ -213,8 +221,6 @@ export function ProjectPanel({ blocks, workSections = WORK_SECTIONS, ...rail }: 
       </aside>
     )
   }
-  // Opened over the conversation it is as wide as kept, but leaves the strip uncovered.
-  const overWidth = room === null ? kept.width : Math.max(0, Math.min(kept.width, room - PROJECT_PANEL_STRIP))
   return (
     <>
       <div ref={measure} className="w-project-panel-strip" data-testid="project-panel-strip">

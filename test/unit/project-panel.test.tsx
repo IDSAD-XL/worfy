@@ -9,7 +9,7 @@
 // The width the Session's body has comes from a ResizeObserver on it: the stub below reports the width a
 // test names. The body is the window less the sidebar (264 px by default): a window of 1280 px gives a
 // body of 1016 px, one of 800 px a body of 536 px.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
@@ -95,6 +95,7 @@ beforeEach(() => {
     'agent.models': () => ({ models: [] }),
     'layout.get': () => ({ projectId: 'alpha', layout: { nodes: [node('orch', 'orchestrator'), node('node-1', 'session')], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 1 }),
     'appSettings.get': () => settings,
+    'gettingStarted.state': () => ({ user: 'new', section: 'shown', steps: {}, reworkSeen: false, noticeShown: false, demo: null }),
     'appSettings.set': (input) => {
       const patch = input as AppSettingsPatch
       const width = patch.projectPanel?.width
@@ -144,13 +145,16 @@ const RAIL = {
   './SubagentsRail.tsx': { default: () => <p>subagents block</p>, order: 20 },
 }
 
-async function mount(nodeId = 'orch', { workSections }: { workSections?: readonly WorkSection[] } = {}) {
+async function mount(nodeId = 'orch', { workSections, gettingStarted = false }: { workSections?: readonly WorkSection[]; gettingStarted?: boolean } = {}) {
   const { SessionPanel } = await import('../../src/renderer/session/SessionView')
   const { collectRailBlocks } = await import('../../src/renderer/session/rail/index')
   const { ToastRegion } = await import('../../src/renderer/toast/ToastRegion')
   const toasts = await import('../../src/renderer/toast/toasts')
   const navigation = await import('../../src/renderer/session/navigation')
   const nodeSessions = await import('../../src/renderer/session/node-sessions')
+  const { GettingStartedPanel } = await import('../../src/renderer/getting-started/GettingStartedPanel')
+  // The window shows the Session view: the shell hides it on any other (shell/AppShell.tsx).
+  act(() => navigation.setView('session'))
   if (nodeId !== 'orch') {
     answers['orchestrator.view'] = () => ({ view: null })
     nodeSessions.acceptSessionNodeView({ projectId: 'alpha', nodeId, vendor: 'claude', sessionId: 'sess-1', sdkSessionId: null, state: 'idle', error: null, cwd: '/p', model: 'claude-opus-5-5', version: 1 })
@@ -159,6 +163,7 @@ async function mount(nodeId = 'orch', { workSections }: { workSections?: readonl
     <>
       <SessionPanel projectId="alpha" projectName="alpha" nodeId={nodeId} blocks={collectRailBlocks(RAIL)} {...(workSections === undefined ? {} : { workSections })} />
       <ToastRegion projectId="alpha" />
+      {gettingStarted ? <GettingStartedPanel sessionView /> : null}
     </>,
   )
   await screen.findByText('claude-opus-5-5')
@@ -267,6 +272,19 @@ describe('the Project panel in the Session view', () => {
     await mount()
     expect(panel()).toBeNull()
   })
+
+  it('while the Layout is not read: the Orchestrator keeps its rail and no «← Orchestrator»; another Session gets it by its view', async () => {
+    // main does not answer layout.get: the Layout stays unread.
+    delete answers['layout.get']
+    await mount()
+    expect(panel()).toBeNull()
+    expect(screen.getByTestId('session-rail')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Go to Orchestrator' })).toBeNull()
+    cleanup()
+    await mount('node-1')
+    expect(panel()).toBeNull()
+    expect(screen.getByRole('button', { name: 'Go to Orchestrator' })).toBeTruthy()
+  })
 })
 
 describe('the width of the Project panel', () => {
@@ -353,6 +371,43 @@ describe('the width of the Project panel', () => {
     expect(asked.some((call) => call.channel === 'agent.interrupt')).toBe(false)
   })
 
+  it('Esc that closes the panel goes no further; Esc a control inside used itself leaves the panel open', async () => {
+    // A control of a section that closes something of its own on Esc, as a menu does.
+    const Section: WorkSection['Component'] = () => (
+      <button type="button" onKeyDown={(event) => event.key === 'Escape' && event.preventDefault()}>
+        own menu
+      </button>
+    )
+    await mount('orch', { workSections: [{ id: 'menu', Component: Section }] })
+    setRoom(bodyIn(800))
+    const heard = vi.fn()
+    window.addEventListener('keydown', heard)
+    try {
+      fireEvent.click(strip()!)
+      fireEvent.keyDown(screen.getByRole('button', { name: 'own menu' }), { key: 'Escape' })
+      expect(panel()).not.toBeNull()
+      heard.mockClear()
+      fireEvent.keyDown(tab('Work'), { key: 'Escape' })
+      expect(panel()).toBeNull()
+      // Nothing behind the panel — focus mode, the Canvas — hears the Esc that closed it.
+      expect(heard).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', heard)
+    }
+  })
+
+  it('opened over the conversation, then a wider window: beside it; narrow again, the strip is closed', async () => {
+    await mount()
+    setRoom(bodyIn(800))
+    fireEvent.click(strip()!)
+    expect(panel()!.dataset.over).toBe('true')
+    setRoom(bodyIn(1600))
+    expect(panel()!.dataset.over).toBeUndefined()
+    setRoom(bodyIn(800))
+    expect(panel()).toBeNull()
+    expect(strip()!.getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('Collapse folds the panel into the strip and keeps that on the Machine; a click on the strip in a wide window unfolds it', async () => {
     await mount()
     setRoom(bodyIn(1600))
@@ -383,6 +438,47 @@ describe('toasts and Getting started keep clear of the panel', () => {
     expect(region().style.right).toBe('calc(var(--space-4) + 400px)')
     setRoom(bodyIn(800))
     expect(region().style.right).toBe('calc(var(--space-4) + 40px)')
+  })
+
+  it('the panel opened over the conversation: toasts stand left of it, not over it; closed, left of the strip again', async () => {
+    const { toasts } = await mount()
+    setRoom(bodyIn(800))
+    act(() => {
+      toasts.showToast({ kind: 'info', text: 'Saved' })
+    })
+    fireEvent.click(strip()!)
+    // The panel over the conversation is as wide as kept (400 px), right of it the strip (40 px).
+    expect(panel()!.style.width).toBe('400px')
+    expect(region().style.right).toBe('calc(var(--space-4) + 440px)')
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(region().style.right).toBe('calc(var(--space-4) + 40px)')
+  })
+
+  it('another view shown — the Session view only hidden — puts the toasts back at the window edge; the Session view again, left of the panel', async () => {
+    const { toasts, navigation } = await mount()
+    setRoom(bodyIn(1600))
+    act(() => {
+      toasts.showToast({ kind: 'info', text: 'Saved' })
+    })
+    expect(region().style.right).toBe('calc(var(--space-4) + 400px)')
+    act(() => navigation.setView('canvas'))
+    expect(region().style.right).toBe('')
+    act(() => navigation.setView('pipeline'))
+    expect(region().style.right).toBe('')
+    act(() => navigation.setView('session'))
+    expect(region().style.right).toBe('calc(var(--space-4) + 400px)')
+  })
+
+  it('Getting started in the Session view stands left of the panel, of the strip, and at the window edge on another view', async () => {
+    const { navigation } = await mount('orch', { gettingStarted: true })
+    setRoom(bodyIn(1600))
+    const guide = await screen.findByTestId('getting-started')
+    expect(guide.style.right).toBe('calc(var(--space-4) + 400px)')
+    setRoom(bodyIn(800))
+    expect(screen.getByTestId('getting-started').style.right).toBe('calc(var(--space-4) + 40px)')
+    act(() => navigation.setView('canvas'))
+    // The style sheet's corner: the window's right edge.
+    expect(screen.getByTestId('getting-started').style.right).toBe('var(--space-4)')
   })
 
   it('at another Session, with no panel, a toast stands at the edge of the window', async () => {
