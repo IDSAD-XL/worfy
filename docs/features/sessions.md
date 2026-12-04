@@ -115,6 +115,18 @@ save". While Autopilot runs the Orchestrator, nothing is sent and `product_save`
 
 The chip's text is the state's name: `needs_permission` reads "needs permission". The exception is a Live Session Node whose Session is not running: it reads "finished", or "new" before the first start.
 
+**Status line.** While a turn of a Session that worfy runs is `busy` or `needs_permission`, one line says what its agent
+does now and how long this step has taken: `Reading notes.md · 12 s`, then `· 6 min`. It follows the rules of a Subagent's
+line (Subagent, "Status line"): a tool is a verb with its main argument, a file by its name only, an argument cut to 48
+characters; between steps and before the first one it reads `Thinking…`, while the answer comes `Writing the answer`, and
+while a permission request or a question waits `Waiting for your permission` or `Waiting for your answer`, counted from the
+request. Claude Code and Codex Sessions get it alike, from their tool calls and from Codex's commands, file changes and MCP
+calls. The line stands at the end of the Session view's transcript, after every row, and on the Session Node under the line
+of its Vendor, where `Working…` stood; the Node's last answer, when it has one, stays under it. On the Node it is one line,
+cut to the Node's width, with the whole line in the tooltip. Once the turn ended there is no line. A Product Session's chat
+keeps its own status line and Live summary ([Product Session](product-session.md)) and has no second one; its Node gets the
+same line as any other. A Session started outside worfy has no line.
+
 **A quiet turn.** A turn that has gone 10 minutes without a sign of life is quiet. The chip of the Session view's header
 then reads `busy · quiet N min`, where N is the whole minutes since the last sign, and it goes on by the clock. A sign of life
 is any event of the agent, including the hidden ones: a hook that starts, runs or ends, and thinking tokens. These do not
@@ -576,6 +588,7 @@ for a process also asks the system.
 | ---- | ----- |
 | One Session: states, send, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
 | A quiet turn: the rule, the signs main reads, the chip and the line with Interrupt and Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
+| The status line of a running turn: the Session view and the Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
 | The registry of live Sessions, the test agent | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
 | Query options, MCP and skills lists, autocompact | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts` |
 | A side question (`/btw`) | `src/shared/agent/side-question.ts`, `src/main/vendors/claude/side-question.ts`, `src/renderer/session/side-questions.ts`, `src/renderer/session/SideQuestions.tsx` |
