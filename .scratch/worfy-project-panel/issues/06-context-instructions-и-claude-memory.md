@@ -40,6 +40,51 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 5; «Ре�
 - [ ] Unit test на fixture-Project: Instructions перечисляет CLAUDE.md, личный CLAUDE.md, AGENTS.md, `rules.md`
       Profile-а и правила Harness-а с источником и размером; отсутствующий файл не выдумывается; в папки Project-а и
       `~/.claude` ничего не записано.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-instructions.test.ts` exit 0 · mac - · 13759eec3152f2cfeedbeea9a34ad3aeb47af615
 - [ ] Component test: вкладка Context показывает Instructions и Claude memory; Open открывает файл.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx test/unit/project-panel.test.tsx` exit 0 · mac - · 13759eec3152f2cfeedbeea9a34ad3aeb47af615
 - [ ] Component test: окно Linked machine — Claude memory и содержимое Instructions не показаны, причина видна.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx` exit 0 · mac - · 13759eec3152f2cfeedbeea9a34ad3aeb47af615
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Красные test-ы первыми: `test/unit/project-instructions.test.ts` и `test/unit/project-panel-context.test.tsx` упали до
+кода (модулей не было, вкладки Context не было), потом 16 из 16 зелёные. Локально `pnpm lint` и `pnpm typecheck` —
+exit 0, test-ы 16 файлов затронутых модулей (панель, Claude memory, каналы, `link-access`, contract `ipc`) — exit 0
+(449 test-ов); весь `pnpm test` и gate fast не запускались — по брифу их гоняет CI.
+
+- **Список в main** — `src/main/projects/instructions.ts`: CLAUDE.md каждого репозитория, личный CLAUDE.md папки
+  конфигурации Claude Code (`claudeConfigDir`), AGENTS.md каждого репозитория, `rules.md` Profile-а и правила Harness-а.
+  Только `stat`: файла нет или это папка — строки нет; ссылка — размер файла, на который она ведёт.
+- **Канал** — свой домен `projectInstructions` (`src/shared/ipc/project-instructions.ts`, обработчик
+  `src/main/ipc/project-instructions.ts`), оба канала `local`. Репозитории — как у Claude memory (`appRepos` из
+  `src/main/ipc/claude-memory.ts`, теперь экспортирован), папка Profile-а — `bin/profile` (`readProfileFolder`), Harness —
+  `currentHarness`.
+- **Open** — окно шлёт id файла, main строит список заново, находит файл, после `realpath` требует расширение `.md` и
+  открывает `shell.openPath`. Отказ системы и чужой id — причина под списком.
+- **Вкладка** — `src/renderer/project-panel/ContextTab.tsx`, между Work и Session (`ProjectPanel.tsx`, `tab.ts`), два
+  блока: Instructions (имя, откуда, размер, Open) и Claude memory — `ClaudeMemoryPanel` без правок. Текст причины Linked
+  machine для Claude memory вынесен в `CLAUDE_MEMORY_ELSEWHERE` и общий с Settings.
+- Feature page-и (английские): `docs/features/sessions.md` — вкладки Work, Context, Session, абзац о Context и строка
+  таблицы файлов; `docs/features/claude-memory.md` — та же панель во вкладке Context. Перевод в `docs/features/ru/` не
+  правился (ADR-0088), полная страница — Ticket 12. Вне следа ещё `test/unit/project-panel.test.tsx`: список вкладок и
+  проход стрелками теперь с Context.
+
+Mutant-ы, все красные: папка считается файлом (`instructions.ts`, 1 test), Open без проверки `.md` (1), правила
+Harness-а и у старого Harness-а (1), отказ `shell.openPath` проглочен (`project-instructions.ts`, 1), окно Linked
+machine показывает данные (`ContextTab.tsx`, 1), Open шлёт путь вместо id (`ContextTab.tsx`, 1).
+
+Решено по ходу, где Ticket и spec молчат:
+
+- «Правила Harness-а» — то, что плагин отдаёт Session-ам: `hooks/rules/common.md` (всем агентам),
+  `hooks/rules/orchestrator.md` (Orchestrator-у) и личный `user/rules.md` из папки Harness-а. У старого Harness-а и без
+  Harness-а строк нет. `product.md`, `assistant.md`, `compaction.md` не показываются: их читают не агенты Project-а.
+- Project из нескольких репозиториев — CLAUDE.md и AGENTS.md каждого, в порядке Profile-а, «Repository <имя>».
+- Не показываются `CLAUDE.local.md`, `.claude/CLAUDE.md`, CLAUDE.md во вложенных папках и skills: spec называет пять
+  видов файлов, не больше.
+- Окно Linked machine не показывает и сам список файлов, не только содержимое: оба канала `local`, и окно main-у
+  ничего не шлёт; в каждом блоке своя причина.
+- `shell.openInEditor` не подошёл: он отказывает в пути вне Project-а, а личный CLAUDE.md, Profile и Harness лежат вне
+  него.
+- Размер — как у chip-ов вложений (`formatSize`: B, KB, MB).
