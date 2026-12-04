@@ -7,56 +7,81 @@ Kind: pr · Epic: worfy-ticket-path · Ticket: 03 · PR: - · Language: ru
 Модель пути (Ticket 01) строит путь из событий Ticket-а, но события одного Ticket-а вне run-а никто не читал: Flight
 Recorder читает GitHub, marks file и reflog только для Ticket-ов своего run-а, а историю строки `Status:` читает Work
 track — по всем Ticket-ам сразу и без отметок, push-ей и PR. Квота GitHub общая на всю работу worfy, поэтому чтение
-нужно ограничить: Ticket-ы в работе — раз в 5 минут, остальные — по запросу.
+нужно ограничить: Ticket-ы в работе — раз в 5 минут, остальные — по запросу. Путь нужен окну этой машины и Linked
+machine одинаково.
 
 - Требование: [Что происходит](../issues/03-reader-жизни-ticket-а.md#что-происходит)
 
-## 2. Источники одного Ticket-а: история `Status:` и GitHub по ветке
+## 2. История `Status:` там, где лежат Ticket-ы
 
-Code: `src/main/flight-recorder/ticket-path-reader.ts:248-271` · key lines: 250, 251, 262, 267, 268
+Code: `src/main/flight-recorder/ticket-path-reader.ts:306-325` · key lines: 308, 309, 313, 315, 321, 322
 
 ```ts
-      // The history of the Ticket file's Status line: its own file only, `NN-<slug>.md` or `NN.md`.
+  private async statusEvents(root: string, ref: TicketRef, ticket: string, problems: string[]): Promise<StageEventFact[]> {
+    const events: StageEventFact[] = []
+    const ticketsRoot = this.options.ticketsRoot === undefined ? join(root, '.scratch') : await this.options.ticketsRoot(root)
+    const where = await this.git(ticketsRoot, ['rev-parse', '--show-toplevel', '--show-prefix'])
+    if (where.code === 0) {
+      const [top = '', prefix = ''] = where.stdout.split('\n').map((line) => line.replace(/\r$/u, ''))
+      // Its own file only, `NN-<slug>.md` or `NN.md`.
+      const files = [`${prefix}${ref.epic}/issues/${pad(ref.num)}-*.md`, `${prefix}${ref.epic}/issues/${pad(ref.num)}.md`]
       try {
-        const files = [`.scratch/${ref.epic}/issues/${pad(ref.num)}-*.md`, `.scratch/${ref.epic}/issues/${pad(ref.num)}.md`]
-        for (const change of await readTicketStatusChanges({ repo: root, since: HISTORY_SINCE, pathspec: files, lines: this.lines })) {
+        for (const change of await readTicketStatusChanges({ repo: top, since: HISTORY_SINCE, prefix, pathspec: files, lines: this.lines })) {
           if (change.epic === ref.epic && Number(change.ticket) === ref.num) events.push({ ticket, at: change.at, source: 'git', event: 'status', state: change.to })
         }
       } catch (error) {
         problems.push(`the history of its Status line was not read: ${messageOf(error)}`)
       }
-
-      // GitHub, for a Project whose Tickets end with a PR; null — gh did not answer, so no Ticket is known to have no PR.
-      const branch = branchOfTicket(ref)
-      let withPr: boolean | null = false
-      if (profile.mode !== 'silent' && profile.finish !== 'local-green') {
-        const read = await this.github.read(root, [branch])
-        if (read.answer === null) {
-          problems.push(`GitHub did not answer: ${read.error}`)
-          withPr = null
-        } else {
-          const facts = githubFacts(read.answer, { tickets: [{ ticket, branch }], window: { start: HISTORY_SINCE, end: null }, account: profile.account, crossMachineGate: profile.crossMachineGate })
-          events.push(...facts.ticketEvents)
-          withPr = read.answer.prs.some((pr) => pr.headRefName === branch)
-        }
-      }
+    } else problems.push(NO_HISTORY)
+    const current = modelStatus(ticket, ref, events.at(-1))
+    if (current !== null) events.push(current)
+    return events
+  }
 ```
 
-- Что делает: читает историю `Status:` только файла этого Ticket-а (2 `git log` в `readTicketStatusChanges`) и GitHub
-  по его ветке через `GithubReader` Flight Recorder-а (PR-ы, запуски ветки, запуски merge commit-а — до 3 вызовов
-  `gh`). Окно GitHub открыто с `HISTORY_SINCE` до «сейчас», поэтому в путь входит вся жизнь Ticket-а. Не ответил
-  источник — путь строится из остальных, причина идёт в `problems`.
-- Почему здесь: Ticket называет источники и файлы `github.ts`, `ticket-status.ts`, `local-verdicts.ts`, `marks.ts` в
-  «Где в коде»; правило «GitHub только у Project-а, чьи Ticket-ы кончаются PR-ом» повторяет сервис Flight Recorder-а
-  (`service.ts`).
-- Без него: путь видел бы только движение вперёд из Work track, без отметок, push-ей и возвратов.
+- Что делает: находит корень Ticket-ов Project-а (в Silent mode — Workflow folder вне репозитория кода, иначе
+  `.scratch` или `tickets.root`), спрашивает git, в каком репозитории он лежит и с каким префиксом, и читает 2
+  `git log` только файла этого Ticket-а. Если корень не в git-репозитории, в `problems` идёт `NO_HISTORY`, а событием
+  становится текущая строка `Status:` workflow model. Ту же строку reader добавляет, когда git её ещё не знает (claim
+  не закоммичен).
+- Почему здесь: review round 1 нашёл, что в Silent mode reader читал историю в репозитории кода, где файла Ticket-а нет,
+  и путь был пустым без объяснения.
+- Без него: путь Ticket-а Silent mode-а и Project-а с `tickets.root` не видел бы ни одного `Status:`.
 - Требование: [Что строить, пункт 1](../issues/03-reader-жизни-ticket-а.md#что-строить)
-- Риски и пробелы test-ов: GitHub отвечают stand-in-ы; настоящий `gh` здесь не запускается. Ticket без PR тратит
-  больше локальных вызовов git (reflog), чем «2 `git log`», — это записано в «Итог».
+- Риски и пробелы test-ов: два test-а идут на настоящем git во временных папках — Workflow folder как свой репозиторий
+  и файл Ticket-а вне любого репозитория. Строка `Status:` только с датой ставится на начало дня — время в пути тогда
+  приблизительное.
 
-## 3. История `Status:` одного файла через git main-а
+## 3. GitHub по ветке: 2 вызова `gh` на Ticket
 
-Code: `src/main/work-track/ticket-status.ts:282-290` · key lines: 283, 285, 286
+Code: `src/main/flight-recorder/github.ts:123-131` · key lines: 124, 126, 129
+
+```ts
+      for (const branch of branches) {
+        const own = prsOf(await gh(['pr', 'list', '--state', 'all', '--head', branch, '--limit', String(PRS_PER_BRANCH), '--json', PR_FIELDS]))
+        if (own.length === 0) continue
+        const ciRuns = runsOf(await gh(['run', 'list', '--branch', branch, '--limit', String(RUNS_PER_BRANCH), '--json', RUN_FIELDS]))
+        for (const pr of own) {
+          const merge = pr.mergeCommit?.oid
+          const mergeRuns = this.options.mergeRuns !== false && typeof merge === 'string' && SHA.test(merge) ? runsOf(await gh(['run', 'list', '--commit', merge, '--limit', String(RUNS_PER_COMMIT), '--json', RUN_FIELDS])) : []
+          prs.push({ ...pr, ciRuns, mergeRuns })
+        }
+```
+
+- Что делает: reader создаёт `GithubReader` с `mergeRuns: false`, и запуски merge commit-а не читаются. Ticket стоит
+  `pr list` и `run list --branch` — 2 вызова при любом числе PR-ов ветки. Flight Recorder по-прежнему читает и их
+  (по умолчанию `true`).
+- Почему здесь: review round 1 показал, что Ticket, открытый заново после Done, с двумя merged PR стоил 4 вызова, и
+  бюджет «2 на Ticket» не держался. Запуски merge commit-а в `from-github.ts` дают только факты работы CI на шкале и
+  не меняют Stage, поэтому пути они не нужны.
+- Без него: Epic с Ticket-ами, открытыми заново, выходил бы за 30 вызовов за опрос.
+- Требование: [Что строить, пункт 3](../issues/03-reader-жизни-ticket-а.md#что-строить)
+- Риски и пробелы test-ов: GitHub отвечают stand-in-ы; настоящий `gh` здесь не запускается. Test с двумя merged PR на
+  одной ветке считает вызовы.
+
+## 4. История `Status:` одного файла через git main-а
+
+Code: `src/main/work-track/ticket-status.ts:289-297` · key lines: 290, 291, 292
 
 ```ts
 function runGit(options: ReadTicketStatusOptions, args: string[], onLine: (line: string) => void, anyExit = false): Promise<number> {
@@ -71,21 +96,21 @@ function runGit(options: ReadTicketStatusOptions, args: string[], onLine: (line:
 ```
 
 - Что делает: если вызывающий дал свой запуск git (`lines`), reader Work track-а идёт через него, с теми же правилами
-  кода выхода. Вместе с `pathspec` это даёт историю одного файла через `GitRunner` reader-а, а его в test-ах и в
-  бюджете main thread заменяет stand-in.
-- Почему здесь: `ticket-status.ts` назван в «Где в коде» как источник истории `Status:`; почему stand-in git, а не
-  настоящий, — так устроен бюджет main thread («git, ps, epic-status and gh are stand-ins wherever a service takes
-  one», заголовок `main-thread-budget.test.ts`).
+  кода выхода. Вместе с `pathspec` и `prefix` это даёт историю одного файла в любом репозитории через `GitRunner`
+  reader-а, а его в test-ах и в бюджете main thread заменяет stand-in.
+- Почему здесь: `ticket-status.ts` назван в «Где в коде» как источник истории `Status:`; stand-in git вместо настоящего
+  — так устроен бюджет main thread («git, ps, epic-status and gh are stand-ins wherever a service takes one»,
+  заголовок `main-thread-budget.test.ts`).
 - Без него: reader запускал бы git сам, его нельзя было бы подменить, и проверить число `git log` на Ticket было бы
   нечем.
 - Требование: [Готово, когда](../issues/03-reader-жизни-ticket-а.md#готово-когда)
-- Риски и пробелы test-ов: без `lines` и `pathspec` Work track читает как раньше — это держат прежние test-ы
+- Риски и пробелы test-ов: без новых параметров Work track читает как раньше — это держат прежние test-ы
   `test/contract/work-track-ticket-status.test.ts`. Строки с `\r` от git на Windows reader обрезает сам; это проверяет
   отдельный test.
 
-## 4. «Читается», а не пустой путь
+## 5. «Читается», а не пустой путь
 
-Code: `src/main/flight-recorder/ticket-path-reader.ts:127-134` · key lines: 129, 130, 132, 133
+Code: `src/main/flight-recorder/ticket-path-reader.ts:156-163` · key lines: 158, 159, 160, 161
 
 ```ts
   get(projectId: string, ref: TicketRef): TicketPathState {
@@ -104,73 +129,95 @@ Code: `src/main/flight-recorder/ticket-path-reader.ts:127-134` · key lines: 129
 - Без него: popover закрытого Ticket-а показал бы пустой путь, а каждый запрос шёл бы в `gh`.
 - Требование: [Что строить, пункты 2 и 4](../issues/03-reader-жизни-ticket-а.md#что-строить)
 - Риски и пробелы test-ов: память не ограничена — путь маленький, а держится он, пока worfy открыт, как решил
-  владелец; на 1 349 Ticket-ах это не мерилось.
+  владелец; на 1 349 Ticket-ах это не мерилось. Повтор после `failed` через 5 минут test-ом не покрыт.
 
-## 5. Опрос Ticket-ов в работе и бюджет `gh`
+## 6. Опрос Ticket-ов в работе и один бюджет `gh` на все Project-ы
 
-Code: `src/main/flight-recorder/ticket-path-reader.ts:183-200` · key lines: 183, 187, 195, 198
+Code: `src/main/flight-recorder/ticket-path-reader.ts:255-261` · key lines: 255, 256, 257, 258
 
 ```ts
-        const tickets = (await this.options.tickets(this.options.projectRoot(projectId))).filter(inWork)
-        const now = new Set(tickets.map(ticketIdOf))
-        // A Ticket that left work is forgotten: the next request reads it with its end.
-        for (const id of this.working.get(projectId) ?? []) {
-          const key = `${projectId}\n${id}`
-          if (!now.has(id) && this.entries.get(key)?.running === null) this.entries.delete(key)
-        }
-        this.working.set(projectId, now)
-        const readAt = (ref: TicketRef): number => {
-          const state = this.entries.get(this.key(projectId, ref))?.state
-          return state === null || state === undefined ? -Infinity : state.at
-        }
-        const order = [...tickets].sort((a, b) => readAt(a) - readAt(b))
-        const start = this.ghCalls
-        for (const ref of order) {
-          if (this.ghCalls - start + GH_CALLS_PER_TICKET > POLL_GH_CALLS) break
-          await (this.entries.get(this.key(projectId, ref))?.running ?? this.fetch(projectId, ref))
-        }
+    const readAt = (item: { projectId: string; ref: TicketRef }): number => this.entries.get(this.key(item.projectId, item.ref))?.state?.at ?? -Infinity
+    for (const item of due.sort((a, b) => readAt(a) - readAt(b))) {
+      if (this.left < GH_CALLS_PER_TICKET) break
+      this.left -= GH_CALLS_PER_TICKET
+      await (this.entries.get(this.key(item.projectId, item.ref))?.running ?? this.fetch(item.projectId, item.ref))
+    }
+  }
 ```
 
-- Что делает: раз в 5 минут перечитывает только Ticket-ы `work` и `blocked`, по одному, пока за опрос не набралось 30
-  вызовов `gh`; первыми — прочитанные давнее всего. Ticket, вышедший из работы, забывается, и следующий запрос
-  прочтёт его конец (merge, Done).
+- Что делает: один таймер на все открытые Project-ы раз в 5 минут даёт 30 вызовов `gh` (`tick`); опрос собирает
+  Ticket-ы `work` и `blocked` всех Project-ов, сортирует их по времени прошлого чтения и читает по одному, снимая 2 с
+  остатка, пока он не кончится. Опрос сразу после `watch` берёт из того же остатка. Ticket, вышедший из работы,
+  забывается — если его чтение ещё идёт, то когда оно кончится.
 - Почему здесь: решение владельца 2026-12-04, вопрос 1 спецификации: «до 30 вызовов `gh` за пересчёт, около 360 в
-  час»; квота общая с PR inbox и CI.
-- Без него: Epic с 28 Ticket-ами в работе тратил бы 84 вызова за опрос, а Ticket в Done остался бы в памяти без своего
-  конца.
+  час»; review round 1 нашёл, что бюджет был на опрос одного Project-а, а квота GitHub одна на аккаунт.
+- Без него: два открытых Project-а тратили бы по 30 вызовов каждый, а Ticket-ы, открытые заново, выводили бы опрос за
+  бюджет.
 - Требование: [Что строить, пункт 3](../issues/03-reader-жизни-ticket-а.md#что-строить)
-- Риски и пробелы test-ов: счёт `gh` общий для reader-а — чтение по запросу во время опроса уменьшает долю опроса, но
-  не увеличивает сумму. Таймер в test-ах подменён; настоящий `setInterval` не проверялся.
+- Риски и пробелы test-ов: чтения по запросу (popover) в бюджет опроса не входят. Таймер в test-ах подменён;
+  настоящий `setInterval` не проверялся.
 
-## 6. Что сознательно не меняли
+## 7. Канал `ticketPath` для окна и Linked machine
 
-- Канала IPC нет: ни renderer, ни Linked machine пока не спрашивают путь. Файлы канала не названы в «Где в коде»;
-  reader принимает id Project-а, как сервис Flight Recorder-а, поэтому Linked machine получит тот же ответ.
-- `all-at-once` бюджета main thread не тронут: сценарий `ticket-path` идёт отдельно.
+Code: `src/main/ipc/ticket-path.ts:48-60` · key lines: 51, 53, 55, 58
 
-## 7. Как проверено
+```ts
+    defineHandler(ticketPathOpen, async ({ projectId }, { event }) => {
+      const client = clientOf(event)
+      if (client === undefined) throw new Error('ticketPath.open: the call came from no client')
+      if (!holders.hold(client)) throw new Error('ticketPath.open: the client is gone')
+      const reader = await service()
+      await listen(reader)
+      // The client may be gone while the reader was made.
+      if (client.isDestroyed()) throw new Error('ticketPath.open: the client is gone')
+      const held = opened.get(client.id) ?? { client, projects: new Map<string, () => void>() }
+      opened.set(client.id, held)
+      if (!held.projects.has(projectId)) held.projects.set(projectId, reader.watch(projectId))
+      return { watching: true }
+    }),
+```
 
-- `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` до кода — exit 1 (модуля нет), после —
-  exit 0, 11 test-ов.
-- 16 файлов unit и contract test-ов модулей `src/main/flight-recorder` и `src/main/work-track`, с
-  `test/unit/ticket-path.test.ts` и `test/contract/main-thread-budget.test.ts` — exit 0.
+- Что делает: `ticketPath.open` ставит `watch` Project-а один раз на клиента; `ticketPath.changed` несёт каждый
+  прочитанный путь клиентам, открывшим его Project; `ticketPath.get` отдаёт путь Ticket-а по Epic-у и номеру. Клиент
+  держится через `ClientHolders`: закрыт он или выключен доступ Linked machine — его `watch` снимаются. Все каналы —
+  `project` и `read`, так что Linked machine вызывает их так же, как окно этой машины. Reader один на приложение
+  (`sharedTicketPathReader`).
+- Почему здесь: решение Orchestrator-а в review round 1 — подключить reader в этом PR, по образцу канала Flight
+  Recorder-а в `src/main/ipc/runs.ts`. Preload не меняется: каналы находятся сами (ADR-0006).
+- Без него: пункт 7 «Что строить» (Linked machine получает путь так же) не был бы выполнен, а опрос никто бы не
+  запускал.
+- Требование: [Что строить, пункт 7](../issues/03-reader-жизни-ticket-а.md#что-строить)
+- Риски и пробелы test-ов: contract test идёт через `createLinkIpc` и `registerIpc` со stand-in reader-ом; настоящее
+  окно Electron не запускалось. Renderer каналы пока не вызывает — это Ticket-ы 04 и 05.
+
+## 8. Что сознательно не меняли
+
+- `all-at-once` бюджета main thread не тронут: сценарий `ticket-path` идёт отдельно, пока не смержен PR #2625.
+- Preload не менялся: каналы находятся по `src/shared/ipc/*` сами.
+- Flight Recorder читает запуски merge commit-а как раньше: `mergeRuns` по умолчанию `true`.
+
+## 9. Как проверено
+
+- До кода review round 1: test-ы reader-а, канала и `link-access` — exit 1 (11 упали, модуля канала нет).
+- После: `node scripts/vitest-electron.mjs` на 24 файлах unit и contract test-ов модулей `src/main/flight-recorder`,
+  `src/main/work-track`, `src/main/ipc` (канал, runs, ipc, link) — exit 0, 404 прошли, 16 пропущены.
 - `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "ticket-path|wrote nothing"` —
-  exit 0: p99 2.5 ms, самый длинный блок 21.3 ms.
+  exit 0: p99 2.6 ms, самый длинный блок 19.8 ms.
 - `pnpm typecheck`, `pnpm lint` — exit 0.
-- Мутанты 7 из 7 красные: бюджет опроса ×10, опрос читает и Done, `read` без кэша, пустой путь вместо «читается»,
-  Ticket, вышедший из работы, не забывается, `pathspec` не передаётся в `git log`, строки git с `\r`.
+- Мутанты review round 1: 9 из 9 красные — `mergeRuns` не проверяется, бюджет сбрасывается на каждый Project, `tick` не
+  даёт новый бюджет, строка `Status:` workflow model не добавляется, `prefix` не передаётся, Ticket забывается до конца
+  чтения, ушедший клиент не снимает `watch`, `changed` идёт всем клиентам, второй `open` ставит второй `watch`.
 
 ## Проверить себя
 
-1. Почему Ticket в Done, который ещё недавно был в работе, читается заново при следующем запросе?
-   - Ответ: опрос видит, что Ticket вышел из работы, и удаляет его путь из памяти; иначе остался бы путь без merge и
-     Done.
-   - Строки: `src/main/flight-recorder/ticket-path-reader.ts:185-188`
-2. Что гарантирует не больше 360 вызовов `gh` в час, если в работе 15 Ticket-ов?
-   - Ответ: опрос останавливается, когда следующий Ticket может вывести его за 30 вызовов; остальные идут первыми в
-     следующем опросе, а опросов 12 в час.
-   - Строки: `src/main/flight-recorder/ticket-path-reader.ts:195-198`
-3. Почему у Ticket-а, для которого `gh` не ответил, не читаются marks file и reflog?
-   - Ответ: без ответа GitHub неизвестно, что у Ticket-а нет PR (`withPr` равен null), а локальные источники читаются
-     только для Ticket-а без PR.
-   - Строки: `src/main/flight-recorder/ticket-path-reader.ts:262-265`
+1. Откуда reader берёт историю `Status:` в Silent mode, если Workflow folder не git-репозиторий?
+   - Ответ: ниоткуда: `git rev-parse` в этой папке не проходит, в `problems` идёт `NO_HISTORY`, а событием становится
+     текущая строка `Status:` workflow model.
+   - Строки: `src/main/flight-recorder/ticket-path-reader.ts:309-322`
+2. Почему два открытых Project-а по 12 Ticket-ов в работе тратят за опрос не больше 30 вызовов `gh`?
+   - Ответ: остаток `left` один на reader; каждый Ticket снимает с него 2, и опрос останавливается, когда остатка не
+     хватает; новый остаток даёт только шаг таймера.
+   - Строки: `src/main/flight-recorder/ticket-path-reader.ts:257-258`
+3. Почему Ticket с двумя merged PR стоит 2 вызова `gh`, а не 4?
+   - Ответ: reader создаёт `GithubReader` с `mergeRuns: false`, и запуски merge commit-ов не читаются.
+   - Строки: `src/main/flight-recorder/github.ts:129`
