@@ -13,7 +13,7 @@
 // Eco mode, only words with a way to Modes (Q6); the tab Rounds leads from a Ticket with rework to its attempts on the
 // timeline, and draws the row of Stages with arcs of each Ticket that went back to an earlier Stage (worfy-ticket-path
 // ticket 02, StageRow.tsx), from the Stage spans the screen has.
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { shareText } from '../../shared/autopilot/share-percent'
 import type { Span } from '../../shared/flight-recorder/spans'
 import { stageRowOfTicket } from '../../shared/flight-recorder/ticket-path'
@@ -202,11 +202,15 @@ function Rework({ ledger, view }: { ledger: LedgerView; view: RunView }) {
  */
 function StageReturns({ view }: { view: RunView }) {
   const { spans } = view.timeline
-  const rows = spans.flatMap((span) => {
-    if (span.kind !== 'ticket') return []
-    const row = stageRowOfTicket(span, spans)
-    return row.returnCount > 0 ? [{ span, row }] : []
-  })
+  const rows = useMemo(
+    () =>
+      spans.flatMap((span) => {
+        if (span.kind !== 'ticket') return []
+        const row = stageRowOfTicket(span, spans)
+        return row.returnCount > 0 ? [{ span, row }] : []
+      }),
+    [spans],
+  )
   if (rows.length === 0) return null
   return (
     <div className="w-fr-limits__stage-rows" data-testid="run-history-limits-stage-rows">

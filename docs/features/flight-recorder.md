@@ -188,11 +188,17 @@ A click on a bar or a row opens the panel at the bottom, with three tabs:
 - **Overview**: the kind, start, end, duration, self time, outcome, attempt (with a link to the span a retry repeats),
   reason, the path in the tree, the span's note, and for a Ticket its blocks. Under them a Ticket has its row of
   Stages: the Stages it reached in this run, in a row, each with its time (`≈` when a bound is a commit's time from git
-  or the span covers Stages no source separates) and its attempts `×N`. The Stage it stood on last has the working
-  colours and the word `now` (a live run) or `last`; a Ticket that reached Done has none. Each move back to an earlier
-  Stage is counted on one arc per pair «from → to» under the row, and a line per arc under the arcs names the reasons:
-  `Gate REJECTED`, `Gate NARROW`, a mark's name such as `review` or `check/windows`, `new commit · reason unknown` when
-  the head changed, and `reason unknown` when it did not. A Ticket that never went back has no arc and the line
+  or the span covers Stages no source separates) and its attempts `×N`. The Stages stand in the order the Ticket moved
+  forward through them, the Pipeline's; a Stage it first reached by a move back stands before the Stage it moved back
+  from, and before any Stage whose kind comes after its own in the list of Stage kinds (`STAGE_KINDS`; a check has no
+  place there). The Stage it stood on last
+  has the working colours and the word `now` (a live run) or `last`; a Ticket that reached Done has none. Each move
+  back to an earlier Stage is counted on one arc per pair «from → to» under the row. An arc lands on the Stage the move
+  went back to: a Gate verdict or a failed mark sends the Ticket back to Implementing, even when it left Implementing in
+  the same second; such a Stage, reached for no time, has a box with no time. A line per arc under the arcs names the
+  reasons: `Gate REJECTED`, `Gate NARROW` (also for a `review` status that agrees with the Gate), a mark's name such as
+  `check/windows`, `new commit · reason unknown` when the head changed, and `reason unknown` when it did not. A Ticket
+  that never went back has no arc and the line
   `No returns to an earlier Stage.` The row is built from the run's Stage spans already on screen: opening it reads
   nothing. The Stages and the reasons are text for a screen reader; the arcs are a picture.
 - **Links**: the PR and the commit, the transcript, the Tickets, the verdict, the agent id and the Session id, those the
@@ -448,7 +454,7 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/flight-recorder-journal.test.ts`, `test/unit/flight-recorder-transcript.test.ts`, `test/unit/flight-recorder-github.test.ts`, `test/unit/flight-recorder-gate.test.ts` | The facts of each source. |
 | `test/unit/flight-recorder-sources.test.ts` | The parse shared with `scripts/critical-path.mjs`. |
 | `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | The screen over the night run: header, summary, `#N`, blocks, the panel; the changes of a live run; a Ticket's row of Stages with arcs in the panel and under Rounds, with no call to main. |
-| `test/unit/ticket-path.test.ts` | The path of a Ticket, and the row of Stages a run's Stage spans give: the same Stages, attempts and arcs as the path of the same events. |
+| `test/unit/ticket-path.test.ts` | The path of a Ticket, and the row of Stages a run's Stage spans give: the same Stages, attempts and arcs as the path of the same events; the Pipeline's order and the target of an arc when spans are clamped or dropped. |
 | `test/unit/view-return.test.tsx` | Where Esc goes back from the screen, by where it was opened. |
 | `test/unit/flight-recorder-reason-words.test.tsx` | The `until` of a wait's reason in local time, in a fixed time zone and on the day the clocks change. |
 | `test/unit/flight-recorder-filter.test.ts`, `test/unit/flight-recorder-label-layout.test.ts` | The filter and Problems only; the place of labels. |
@@ -464,4 +470,5 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/auto-approve-summary.test.ts` | The Auto-approval decisions of a journal, their counters, the view's schema that keeps them, and the chat line at the end of a run. |
 | `test/unit/guard-deny.test.ts` | The guard's log over `test/fixtures/guard-log/refusals.jsonl` and over the real hook, the `guard-deny` line and its facts, the reader, a log file per Session. `test/unit/autopilot-run.test.ts` covers the run that writes them. |
 | `test/contract/runs-ipc.test.ts` | The `runs` channels. |
-| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | The built app: the screen, labels that cross no bar, the panel, Retry, Problems only; a Ticket's row of Stages, with axe. |
+| `test/contract/flight-recorder-night-returns.test.ts` | The night run over `test/e2e/night-returns.ts`, a variant of its `gh` answers where Ticket 07 went back twice: its row has the arcs of the Gate's REJECTED and of a new commit. |
+| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | The built app: the screen, labels that cross no bar, the panel, Retry, Problems only; a Ticket's row of Stages with and without returns, in the panel and under Rounds, with axe. |

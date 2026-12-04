@@ -673,6 +673,35 @@ describe('the row of Stages with arcs of a selected Ticket', () => {
     expect(within(region).getByTestId('stage-row-arcs').getAttribute('aria-hidden')).toBe('true')
   })
 
+  it('of a live Run says «now» on the Stage the Ticket stands on', async () => {
+    const LIVE = '2026-10-20T10-00-00-000Z-dddddd'
+    const facts: RunFacts = {
+      run: { id: LIVE, startedAt: T('10:00'), stoppedAt: null, live: true },
+      now: T('11:00'),
+      pipeline: DEFAULT_PIPELINE,
+      waves: [{ number: 1, startedAt: T('10:00'), finishedAt: null, tickets: ['e/01'] }],
+      ticketEvents: [
+        { ticket: 'e/01', at: T('10:00'), source: 'journal', event: 'status', state: 'claimed' },
+        { ticket: 'e/01', at: T('10:30'), source: 'github', event: 'pr-opened', pr: 7, sha: 's1' },
+        { ticket: 'e/01', at: T('10:30'), source: 'github', event: 'ci-started', name: 'ci', sha: null },
+      ],
+      work: [],
+      retryCauses: [],
+      waits: [],
+      turns: [],
+      lost: [],
+      orchestratorMarks: [],
+    }
+    const timeline = buildTimeline(facts)
+    await show({ projectId: NIGHT.projectId, run: LIVE, epic: 'e', timeline, summary: summarize(timeline), github: { state: 'unused', reason: 'test' }, repoUrl: null, profileReason: null, skippedLines: 0, error: null })
+    await select('ticket:e/01')
+    expect(stagesShown().map(([stage, , , , state]) => [stage, state])).toEqual([
+      ['implementing', 'passed'],
+      ['ci', 'current'],
+    ])
+    expect(within(row()).getAllByTestId('stage-row-stage').at(-1)?.textContent).toContain('· now')
+  })
+
   it('is only for a Ticket: a Stage of it has none', async () => {
     await show(withReturns())
     await select('ticket:e/01/stage:2')

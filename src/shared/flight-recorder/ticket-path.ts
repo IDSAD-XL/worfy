@@ -13,7 +13,7 @@
 // - Only the names of Stages and reasons: no text of a verdict, a tool or its arguments.
 // - Waits, the causes of retries and the Orchestrator's turns exist only in the Journal: a Ticket of a
 //   Run has them from there (`runTicketPath`), a Ticket of no Run has none.
-import { stageId, stageLabel, type PipelineStage } from '../workflow/pipeline'
+import { STAGE_KINDS, stageId, stageLabel, type PipelineStage } from '../workflow/pipeline'
 import type { GateWord, RunFacts, SpanOutcome, StageEventFact, WaitCause, WorkKind } from './facts'
 import { buildTimeline, stagesOf, type Span, type StageWindow } from './spans'
 
@@ -308,6 +308,9 @@ function pathOf(input: TicketPathInput, journal: PathJournal | null): TicketPath
 function spanCauseOf(span: Span, next: Span): ReturnCause {
   if (span.outcome === 'rejected') {
     const reason = span.reason ?? ''
+    // A `review` status that stands for the Gate's word (stagesOf names it `Gate <word>`).
+    const word = /^Gate (REJECTED|NARROW)$/u.exec(reason)?.[1]
+    if (word === 'REJECTED' || word === 'NARROW') return { kind: 'gate', verdict: word }
     if (/^(?:NARROW: )?REJECTED\b/u.test(reason)) return { kind: 'gate', verdict: 'REJECTED' }
     if (/^NARROW\b/u.test(reason)) return { kind: 'gate', verdict: 'NARROW' }
     const mark = /^(.+): failure$/u.exec(reason)?.[1]
@@ -318,22 +321,86 @@ function spanCauseOf(span: Span, next: Span): ReturnCause {
   return before !== undefined && after !== undefined && before !== after ? { kind: 'new-commit' } : { kind: 'unknown' }
 }
 
+const IMPLEMENTING = stageId({ kind: 'implementing' })
+
+/** The id of a Stage by its name: a name the row has seen, a kind's name, `Check «<name>»`; else the name itself. */
+function idOfLabel(label: string, seen: ReadonlyMap<string, string>): string {
+  for (const [id, name] of seen) if (name === label) return id
+  const kind = STAGE_KINDS.find((item) => item !== 'check' && stageLabel({ kind: item }) === label)
+  if (kind !== undefined) return stageId({ kind })
+  const check = /^Check «(.+)»$/u.exec(label)?.[1]
+  return check === undefined ? label : stageId({ kind: 'check', name: check })
+}
+
+/** The place of a Stage's kind in the catalogue (STAGE_KINDS); null for a check, whose place only its Pipeline knows. */
+function kindRank(id: string): number | null {
+  const rank = STAGE_KINDS.findIndex((kind) => kind !== 'check' && stageId({ kind }) === id)
+  return rank === -1 ? null : rank
+}
+
+/**
+ * The Stage a move back went to, as the span it closed says (stagesOf): a span `rejected` sends the Ticket back to
+ * Implementing (only a failure mark there is rework), a span `stopped` names it, `back to <Stage>`. The next span may
+ * start on a later Stage: the one gone back to may have lasted no time.
+ */
+function targetOf(span: Span, next: Span, seen: ReadonlyMap<string, string>): { id: string; label: string } {
+  if (span.outcome === 'rejected') return { id: IMPLEMENTING, label: seen.get(IMPLEMENTING) ?? stageLabel({ kind: 'implementing' }) }
+  const label = /^back to (.+)$/u.exec(span.reason ?? '')?.[1]
+  if (label !== undefined) return { id: idOfLabel(label, seen), label }
+  const id = next.stages[0] ?? ''
+  return { id, label: seen.get(id) ?? id }
+}
+
 /**
  * The row of Stages with arcs of a Ticket of a Run, from the Stage spans of its row that Run history already has
- * (worfy-ticket-path 02): no event and no new read. The Stages are in the order the row first reached them (the
- * screen has no Pipeline); `done` — the Ticket's row ended at Done. A return's reason is what the span says of it
- * (spanCauseOf); a return from a Stage passed in no time has no span and is not seen here.
+ * (worfy-ticket-path 02): no event and no new read. `done` — the Ticket's row ended at Done. A return's reason is
+ * what the span says of it (spanCauseOf), its target the Stage the span names (targetOf).
+ *
+ * The screen has no Pipeline, so the order of the Stages is found from the row: a Stage reached moving forward
+ * stands after the one before it, a Stage reached by a return before the one the Ticket went back from and before any
+ * Stage placed whose kind the catalogue puts after its own. A Ticket a resumed Run takes over in Agent review goes
+ * back to Implementing: Implementing stands first, not after Agent review.
+ * A Stage that only returns reached, for no time, has a box with no time and one attempt per return.
  */
 export function stageRowOfSpans(spans: readonly Span[], done: boolean): StageRow {
   const stages = [...spans].filter((span) => span.kind === 'stage').sort((a, b) => a.start - b.start)
-  const order = new Map<string, string>()
+  const seen = new Map<string, string>()
   for (const span of stages) {
     const labels = span.name.split(' + ')
     span.stages.forEach((id, index) => {
-      if (!order.has(id)) order.set(id, labels[index] ?? id)
+      if (!seen.has(id)) seen.set(id, labels[index] ?? id)
     })
   }
-  const labelOfStage = (id: string): string => order.get(id) ?? id
+  // The return that closed each span, if one did: a span `rejected` or `stopped` with a span after it.
+  const closing = stages.map((span, index): PathReturn | null => {
+    const next = stages[index + 1]
+    const from = span.stages.at(-1)
+    if (next === undefined || from === undefined || (span.outcome !== 'rejected' && span.outcome !== 'stopped')) return null
+    const to = targetOf(span, next, seen)
+    if (!seen.has(to.id)) seen.set(to.id, to.label)
+    const cause = spanCauseOf(span, next)
+    return { at: span.until, from, fromLabel: seen.get(from) ?? from, to: to.id, toLabel: to.label, cause, label: labelOf(cause), approx: span.endSource === 'git' }
+  })
+  const returns = closing.filter((item): item is PathReturn => item !== null)
+  // The order: each Stage of a span after the one placed before it; the target of a return before the Stage left,
+  // and before any Stage placed whose kind comes after its own in the catalogue (kindRank).
+  const order: string[] = []
+  const place = (id: string, at: number): number => {
+    if (!order.includes(id)) order.splice(at, 0, id)
+    return order.indexOf(id) + 1
+  }
+  const before = (to: string, from: string): number => {
+    const rank = kindRank(to)
+    const later = rank === null ? -1 : order.findIndex((id) => (kindRank(id) ?? -1) > rank)
+    const left = order.indexOf(from)
+    return later === -1 ? left : Math.min(later, left)
+  }
+  let anchor = 0
+  stages.forEach((span, index) => {
+    const back = index === 0 ? null : (closing[index - 1] ?? null)
+    if (back !== null) anchor = place(back.to, before(back.to, back.from))
+    for (const id of span.stages) anchor = place(id, anchor)
+  })
   const attempts = stages.map(
     (span): PathAttempt => ({
       label: span.name,
@@ -348,19 +415,17 @@ export function stageRowOfSpans(spans: readonly Span[], done: boolean): StageRow
       ci: null,
     }),
   )
-  const returns = stages.flatMap((span, index): PathReturn[] => {
-    const next = stages[index + 1]
-    const from = span.stages.at(-1)
-    const to = next?.stages[0]
-    if (next === undefined || from === undefined || to === undefined || (span.outcome !== 'rejected' && span.outcome !== 'stopped')) return []
-    const cause = spanCauseOf(span, next)
-    return [{ at: span.until, from, fromLabel: labelOfStage(from), to, toLabel: labelOfStage(to), cause, label: labelOf(cause), approx: span.endSource === 'git' }]
-  })
+  const covered = stagesInRow(
+    order.map((id) => ({ id, label: seen.get(id) ?? id })),
+    attempts,
+  )
   return {
-    stages: stagesInRow(
-      [...order].map(([id, label]) => ({ id, label })),
-      attempts,
-    ),
+    stages: order.flatMap((id): PathStage[] => {
+      const stage = covered.find((item) => item.id === id)
+      if (stage !== undefined) return [stage]
+      const entered = returns.filter((item) => item.to === id).length
+      return entered === 0 ? [] : [{ id, label: seen.get(id) ?? id, time: 0, attempts: entered, approx: false, ci: null }]
+    }),
     arcs: arcsOf(returns),
     returnCount: returns.length,
     unknownReturns: returns.filter(isUnknown).length,
