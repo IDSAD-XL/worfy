@@ -92,6 +92,48 @@ describe('returns', () => {
     ])
   })
 
+  it('put the most frequent arc first, even when another return came earlier', () => {
+    const path = ticketPath({
+      ticket: 'e/01',
+      events: [
+        claimed('10:00'),
+        prOpened('10:10'),
+        ciStarted('10:10'),
+        ciFinished('10:20'),
+        mark('10:30', 'review', 'success'),
+        mark('10:40', 'check/windows', 'failure'),
+        push('10:50', 's2'),
+        ciStarted('10:50'),
+        ciFinished('11:00'),
+        mark('11:10', 'review', 'failure', { gate: 'REJECTED' }),
+        push('11:20', 's3'),
+        ciStarted('11:20'),
+        ciFinished('11:30'),
+        mark('11:40', 'review', 'failure', { gate: 'REJECTED' }),
+      ],
+      pipeline: WINDOWS,
+      now: T('12:00'),
+    })
+    expect(path.returns.map((item) => item.label)).toEqual(['check/windows', 'Gate REJECTED', 'Gate REJECTED'])
+    expect(path.arcs.map((arc) => [arc.fromLabel, arc.toLabel, arc.count])).toEqual([
+      ['Agent review', 'Implementing', 2],
+      ['Check «windows»', 'Implementing', 1],
+    ])
+  })
+
+  it('count a return from a Stage passed in no time: a review and a red check in the same second', () => {
+    const path = ticketPath({
+      ticket: 'e/01',
+      events: [claimed('10:00'), prOpened('10:10'), ciStarted('10:10'), ciFinished('10:20'), mark('10:30', 'review', 'success'), mark('10:30', 'check/windows', 'failure')],
+      pipeline: WINDOWS,
+      now: T('11:00'),
+    })
+    expect(path.returns.map((item) => [item.fromLabel, item.toLabel, item.label, item.at])).toEqual([['Check «windows»', 'Implementing', 'check/windows', at('10:30')]])
+    expect(path.returnCount).toBe(1)
+    // The Check passed in no time has no attempt of its own.
+    expect(path.attempts.map((item) => item.label)).toEqual(['Implementing', 'CI', 'Agent review', 'Implementing'])
+  })
+
   it('a repeated failure mark on the same head is one return, and red CI is no return at all', () => {
     const path = ticketPath({
       ticket: 'e/01',
@@ -232,6 +274,39 @@ describe('a Ticket of a manual Wave (no Run)', () => {
     expect([path.done, path.journal]).toEqual([false, null])
   })
 
+  it('opened again after Done goes on: Done lasts until the new claim, the new PR and its CI are in the path, and it is not done', () => {
+    const path = ticketPath({
+      ticket: 'e/01',
+      events: [
+        claimed('10:00'),
+        prOpened('10:10'),
+        ciStarted('10:10'),
+        ciFinished('10:20'),
+        mark('10:30', 'review', 'success'),
+        merge('10:35'),
+        done('10:40'),
+        claimed('12:00'),
+        ev('12:30', { event: 'pr-opened', pr: 8, sha: 's9' }),
+        ciStarted('12:35'),
+      ],
+      pipeline: DEFAULT_PIPELINE,
+      now: T('13:00'),
+    })
+    expect(path.attempts.map((item) => [item.label, item.attempt, item.start, item.end])).toEqual([
+      ['Implementing', 1, at('10:00'), at('10:10')],
+      ['CI', 1, at('10:10'), at('10:20')],
+      ['Agent review', 1, at('10:20'), at('10:30')],
+      ['Gate & merge', 1, at('10:30'), at('10:35')],
+      ['Closing', 1, at('10:35'), at('10:40')],
+      ['Done', 1, at('10:40'), at('12:00')],
+      ['Implementing', 2, at('12:00'), at('12:30')],
+      ['CI', 2, at('12:30'), null],
+    ])
+    expect(path.attempts.at(-1)?.ci).toEqual({ runs: 1, red: 0 })
+    expect(path.returns.map((item) => [item.fromLabel, item.toLabel, item.label])).toEqual([['Done', 'Implementing', 'Status: claimed']])
+    expect(path.done).toBe(false)
+  })
+
   it('with no events has no path', () => {
     const path = ticketPath({ ticket: 'e/01', events: [], pipeline: DEFAULT_PIPELINE, now: T('12:00') })
     expect([path.attempts, path.stages, path.returns, path.arcs, path.returnCount]).toEqual([[], [], [], [], 0])
@@ -306,6 +381,7 @@ describe('a Ticket of a Run', () => {
 
   it('of a Ticket the Run does not know is empty', () => {
     expect(runTicketPath(facts, 'e/99').attempts).toEqual([])
+    expect(runTicketPath(facts, 'e/99').journal).toBeNull()
   })
 })
 

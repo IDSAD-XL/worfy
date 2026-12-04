@@ -261,7 +261,8 @@ function pathOf(input: TicketPathInput, journal: PathJournal | null): TicketPath
 
   return {
     ticket,
-    done: (replay.bounds.at(-1)?.closed ?? null) !== null,
+    // Done by its last status: a Ticket opened again after Done is not done.
+    done: events.flatMap((event) => (event.event === 'status' ? [event.state] : [])).at(-1) === 'done',
     attempts,
     stages,
     returns,

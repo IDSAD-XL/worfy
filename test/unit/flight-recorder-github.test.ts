@@ -170,6 +170,15 @@ describe('the PR, its heads, verdicts, marks and merge', () => {
     expect(kinds(prs, 'mark')).toEqual([{ ticket: '01', at: T('11:01'), source: 'github', event: 'mark', mark: 'review', verdict: 'failure', sha: HEAD, gate: 'REJECTED' }])
   })
 
+  it('a review failure status on the head takes no Gate word from a comment older than the head commit: that word was for an earlier head', () => {
+    // REJECTED at 10:10 on the old head; the head commit at 10:20; an agent's review failure with no Gate comment.
+    const prs = [pr({ comments: [comment('10:10', 'REJECTED\n[high] a bug')], statusCheckRollup: [status('review', 'FAILURE', '11:01')] })]
+    expect(kinds(prs, 'mark')).toEqual([
+      { ticket: '01', at: T('11:01'), source: 'github', event: 'mark', mark: 'review', verdict: 'failure', sha: HEAD },
+      { ticket: '01', at: T('10:10'), source: 'github', event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'REJECTED comment', gate: 'REJECTED' },
+    ])
+  })
+
   it('the agents’ marks on the head are its commit statuses; with a review status only the comments after the head commit are left out', () => {
     const prs = [pr({ comments: [comment('11:00', 'REJECTED')], statusCheckRollup: [status('review', 'SUCCESS', '11:50'), status('check/windows', 'FAILURE', '11:55'), status('ci/external', 'SUCCESS', '11:56')] })]
     expect(kinds(prs, 'mark')).toEqual([

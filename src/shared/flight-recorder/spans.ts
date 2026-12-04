@@ -281,6 +281,8 @@ export interface TicketContext {
  * open span over every Stage passed (more than one — the note «no boundary in sources»); a move
  * back closes it `rejected` (a failure mark on the head) or `stopped` (a new commit) and opens the
  * earlier Stage again, attempt `#N`; Done closes the last one. The last open span ends with the Ticket.
+ * A later status other than `done` opens a Ticket on Done again: the span of Done ends there, and the
+ * replay goes on without the old PR, head and marks (a Ticket reworked after its acceptance).
  *
  * Until the first check of a new head is seen, a PR whose head has CI events later counts one
  * pending check: `stageOf` passes CI on an open PR with no checks, which in history is only the
@@ -357,16 +359,23 @@ export function stagesOf(ticket: StageWindow, events: readonly StageEventFact[],
   let openedBy: StageEventFact | null = null
 
   for (const [index, event] of sorted.entries()) {
-    if (current === last) break
     const raw = ms(event.at)
     // The Ticket's row is the Run's: what comes after its end is outside it.
     if (raw > ticket.until) break
+    // On Done only a later status other than `done` moves the Ticket: it was opened again.
+    if (current === last && (event.event !== 'status' || event.state === 'done')) continue
     const at = Math.max(raw, openedAt)
     const before = { pr: pr?.number ?? null, sha: head() }
     if (event.event === 'status') statusSeen = true
     else if (!statusSeen && status === 'open') status = 'work'
     switch (event.event) {
       case 'status':
+        // A Ticket opened again after Done starts a new stretch of life: its old PR, head and marks are behind it.
+        if (status === 'done' && event.state !== 'done') {
+          pr = null
+          branchHead = null
+          marks.length = 0
+        }
         status = STATUS[event.state]
         statusAt = event.at
         break
