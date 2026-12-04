@@ -206,3 +206,19 @@ Code: `src/renderer/settings/GeneralSection.tsx:269-284` · key lines: 269, 271,
 3. Почему вход в систему открывает окно, если фон включён, но Active Schedule нет?
    - Ответ: `startsHidden` требует и аргумент входа, и `stays()`, а `stays()` без Active Schedule ложно.
    - Строки: `src/main/schedules/tray.ts:95-96`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow re-check of the CI fix (662b8fbf → 0a5a9ab90, one file: test/e2e/settings.spec.ts).
+>
+> - Cause of the red windows-e2e (1/8) on run 47379480373: the two Windows-only switches added to Settings → General sit between «Fold Epics without work after» and Close in the Tab order, so the focus walk at settings.spec.ts:84 expected Close too early. Deterministic, caused by this PR, not a flake.
+> - Fix: on win32 (read with app.evaluate(() => process.platform), as the spec already does) the walk passes both switches by exact role and name before Close; on macOS and Linux the steps are unchanged.
+> - Checked against GeneralSection.tsx on the head: both switches render only when the platform is windows, in that order, never disabled, with exactly those labels.
+> - The settings-focus snapshot only writes PNGs and compares nothing; on Windows it now shows the two extra rows.
+>
+> Ran by the implementer: pnpm typecheck exit 0, pnpm lint exit 0. No e2e locally (owner rule); the Windows CI job on this head is the verdict.
+>
+> Review depth: medium — narrow round on the CI fix of an r2-VERIFIED PR
+> Review tokens: not measured
