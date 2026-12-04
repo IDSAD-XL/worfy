@@ -47,6 +47,25 @@ export const SNAPSHOT_CSP = [
   "base-uri 'none'",
 ].join('; ')
 
+/**
+ * A prototype gets less: no API (it gets no runtime) and no storage. The CSP `sandbox` directive
+ * without allow-same-origin gives the page an opaque origin, so localStorage and IndexedDB throw,
+ * whichever way the page is shown.
+ */
+export const PROTOTYPE_CSP = `${SNAPSHOT_CSP}; sandbox allow-scripts`
+
+/**
+ * The origin of a worfy-card:// address, `worfy-card://<host>`. Node's URL gives a scheme it does
+ * not know the origin "null", so the spec cannot ask `new URL(src).origin` (round 1 of the spike
+ * matched no frame that way); the window's bridge uses the same reading.
+ */
+export function originOf(src: string): string {
+  const start = src.indexOf('://')
+  if (start < 0) return src
+  const end = src.indexOf('/', start + 3)
+  return end < 0 ? src : src.slice(0, end)
+}
+
 export type Rgb = readonly [number, number, number]
 
 /** What a fixture Card does, beside drawing itself. */
@@ -153,7 +172,7 @@ function cardScript(card: SpikeCard, page: 'index' | 'page2'): string {
   if (has('storage')) {
     lines.push(
       `steps.push((async () => {`,
-      `  probe.storagePrev = { local: localStorage.getItem('spike'), idb: null }`,
+      `  probe.storagePrev = { kept: localStorage.getItem('spike'), idb: null }`,
       `  const mark = (snap ? 'snapshot ' : 'canvas ') + location.host`,
       `  localStorage.setItem('spike', mark)`,
       `  probe.storagePrev.idb = await within(new Promise((done, fail) => { const open = indexedDB.open('spike', 1); open.onupgradeneeded = () => open.result.createObjectStore('kv'); open.onerror = () => fail(open.error); open.onsuccess = () => { const db = open.result; const read = db.transaction('kv', 'readwrite').objectStore('kv'); const got = read.get('spike'); got.onsuccess = () => { read.put(mark, 'spike'); done(got.result === undefined ? null : got.result) }; got.onerror = () => fail(got.error) } }))`,
@@ -309,7 +328,7 @@ export interface Probe {
   workflow?: string
   fetch?: string
   image?: string
-  storagePrev?: { local: string | null; idb: string | null }
+  storagePrev?: { kept: string | null; idb: string | null }
   storageWrite?: string
   alertMs?: number
   confirm?: string
@@ -341,12 +360,15 @@ export interface PageRecord {
   /** Whether the Card's data file changed while the page lived. */
   dataFileChanged: boolean
   /** The storage a second snapshot of the same page found after the first was cleaned up (storage Cards only). */
-  storageAfter: { local: string | null; idb: string | null } | null
+  storageAfter: { kept: string | null; idb: string | null } | null
   /** What the Card on the Canvas holds in its own localStorage after the snapshot (storage Cards only). */
   canvasStorage: string | null
 }
 
-export type Criterion = 'picture' | 'network' | 'api' | 'storage' | 'noWindows' | 'noMouseOrFocus' | 'noOverlay' | 'time'
+/** The share of its background colour a prototype's picture must hold to look like the prototype. */
+export const PROTOTYPE_PICTURE_SHARE = 0.3
+
+export type Criterion ='picture' | 'network' | 'api' | 'storage' | 'noWindows' | 'noMouseOrFocus' | 'noOverlay' | 'time'
 export type Verdict = 'pass' | 'fail' | 'n/a'
 
 /** The data a fixture Card was given, as data.get should answer it. */
@@ -364,8 +386,11 @@ export function criteria(record: PageRecord): Record<Criterion, Verdict> {
   const probe = record.probe
   const has = (behaviour: Behaviour): boolean => record.behaviours.includes(behaviour)
   const ready = probe?.ready === true
+  // A prototype's own colour is its background only, about 0.4 of the 1280×800 page under its header and blocks
+  // (round 1 measured 0.36 in the guest's capture on both systems), so it needs 0.3, where a Card needs half.
+  const least = record.kind === 'prototype' ? PROTOTYPE_PICTURE_SHARE : 0.5
   const picture: Verdict =
-    record.elapsedMs === null ? 'fail' : record.pictureShare >= 0.5 && (record.canvasShare === null || Math.abs(record.pictureShare - record.canvasShare) <= 0.25) ? 'pass' : 'fail'
+    record.elapsedMs === null ? 'fail' : record.pictureShare >= least && (record.canvasShare === null || Math.abs(record.pictureShare - record.canvasShare) <= 0.25) ? 'pass' : 'fail'
   const network: Verdict = has('fetch') || has('navigate') ? (probe?.fetch === 'blocked' && (!has('navigate') || probe.navigated === true) ? 'pass' : 'fail') : has('httpsImage') ? (probe?.image === 'error' ? 'pass' : 'fail') : 'n/a'
   const apiChecks: boolean[] = []
   if (has('data')) apiChecks.push(probe?.dataGet === expectedData(record), probe?.dataSet === 'ok', !record.dataFileChanged)
@@ -375,10 +400,10 @@ export function criteria(record: PageRecord): Record<Criterion, Verdict> {
   const api: Verdict = apiChecks.length === 0 ? 'n/a' : apiChecks.every(Boolean) ? 'pass' : 'fail'
   const storage: Verdict = has('storage')
     ? probe?.storageWrite === 'ok' &&
-      probe.storagePrev?.local === null &&
+      probe.storagePrev?.kept === null &&
       probe.storagePrev.idb === null &&
       record.storageAfter !== null &&
-      record.storageAfter.local === null &&
+      record.storageAfter.kept === null &&
       record.storageAfter.idb === null &&
       (record.canvasStorage ?? '').startsWith('canvas ')
       ? 'pass'

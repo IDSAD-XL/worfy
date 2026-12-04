@@ -6,6 +6,8 @@ import {
   criteria,
   frameGaps,
   lostCharacters,
+  originOf,
+  PROTOTYPE_CSP,
   SNAPSHOT_CSP,
   snapshotRuntimeScript,
   SPIKE_CARDS,
@@ -92,6 +94,19 @@ describe('the snapshot page', () => {
     expect(SNAPSHOT_CSP).not.toContain('https:')
   })
 
+  it('gives a prototype an opaque origin on top of that: the CSP sandbox without allow-same-origin', () => {
+    expect(PROTOTYPE_CSP.startsWith(SNAPSHOT_CSP)).toBe(true)
+    expect(PROTOTYPE_CSP.endsWith('; sandbox allow-scripts')).toBe(true)
+    expect(PROTOTYPE_CSP).not.toContain('allow-same-origin')
+  })
+
+  it('reads the origin of a worfy-card address from its text, where Node says "null"', () => {
+    expect(new URL('worfy-card://c01.0000000a.feedfacefeedfacefeedfacefeedface/index.html').origin).toBe('null')
+    expect(originOf('worfy-card://c01.0000000a.feedfacefeedfacefeedfacefeedface/index.html')).toBe('worfy-card://c01.0000000a.feedfacefeedfacefeedfacefeedface')
+    expect(originOf('worfy-card://p1.prototype/a/b.html')).toBe('worfy-card://p1.prototype')
+    expect(originOf('worfy-card://p1.prototype')).toBe('worfy-card://p1.prototype')
+  })
+
   it('answers data.get with the Card data, data.set and ask without effect, workflow.get with a snapshot', async () => {
     const host: Record<string, unknown> = {}
     new Function('window', snapshotRuntimeScript(JSON.stringify({ n: 3, text: '</script>' })))(host)
@@ -144,6 +159,13 @@ describe('the criteria of a snapshot', () => {
     expect(criteria(record({ elapsedMs: 7001 })).time).toBe('fail')
   })
 
+  it('takes a prototype whose background holds 0.3 of the picture for the prototype: its header and blocks cover the rest', () => {
+    const prototype = { kind: 'prototype' as const, page: 'p1', canvasShare: null }
+    expect(criteria(record({ ...prototype, pictureShare: 0.36 })).picture).toBe('pass')
+    expect(criteria(record({ ...prototype, pictureShare: 0.25 })).picture).toBe('fail')
+    expect(criteria(record({ pictureShare: 0.36 })).picture).toBe('fail')
+  })
+
   it('wants the network closed, after the navigation inside the Card too', () => {
     expect(criteria(record({ behaviours: ['fetch'], probe: { ready: true, fetch: 'blocked' } })).network).toBe('pass')
     expect(criteria(record({ behaviours: ['fetch'], probe: { ready: true, fetch: 'reached' } })).network).toBe('fail')
@@ -165,10 +187,10 @@ describe('the criteria of a snapshot', () => {
   })
 
   it('wants storage of its own that lives to the end of the snapshot and stays apart from the Card on the Canvas', () => {
-    const good = { behaviours: ['storage'] as const, probe: { ready: true, storageWrite: 'ok', storagePrev: { local: null, idb: null } }, storageAfter: { local: null, idb: null }, canvasStorage: 'canvas c06.0000000a' }
+    const good = { behaviours: ['storage'] as const, probe: { ready: true, storageWrite: 'ok', storagePrev: { kept: null, idb: null } }, storageAfter: { kept: null, idb: null }, canvasStorage: 'canvas c06.0000000a' }
     expect(criteria(record(good)).storage).toBe('pass')
-    expect(criteria(record({ ...good, probe: { ...good.probe, storagePrev: { local: 'canvas c06.0000000a', idb: null } } })).storage).toBe('fail')
-    expect(criteria(record({ ...good, storageAfter: { local: 'snapshot x', idb: null } })).storage).toBe('fail')
+    expect(criteria(record({ ...good, probe: { ...good.probe, storagePrev: { kept: 'canvas c06.0000000a', idb: null } } })).storage).toBe('fail')
+    expect(criteria(record({ ...good, storageAfter: { kept: 'snapshot x', idb: null } })).storage).toBe('fail')
     expect(criteria(record({ ...good, canvasStorage: 'snapshot x' })).storage).toBe('fail')
     expect(criteria(record({ kind: 'prototype', page: 'p1', probe: { ready: true, storage: 'ok' } })).storage).toBe('fail')
     expect(criteria(record({ kind: 'prototype', page: 'p1', probe: { ready: true, storage: 'error: SecurityError' } })).storage).toBe('pass')
