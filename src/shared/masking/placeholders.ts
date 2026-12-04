@@ -1,7 +1,23 @@
 // Placeholders of Masking: ‹TYPE_N›, the type of the value and a number that grows within the Session
 // (owner decision Q5). One value keeps one placeholder for the whole Session, as the Vault of LLM Guard
-// does. The table is in memory here; worfy-prompt-privacy ticket 04 keeps it on disk.
+// does. The table is in memory here; worfy-prompt-privacy ticket 04 keeps its snapshot on disk
+// (src/main/masking/store.ts) and restores it after a restart.
 import { VALUE_TYPES, type ValueType } from './categories'
+
+/** What a table keeps across a restart: its values by placeholder, and the foreign placeholders it saw. */
+export interface PlaceholderTableSnapshot {
+  values: Record<string, string>
+  foreign: string[]
+}
+
+const ONE_PLACEHOLDER = /^‹([A-Z][A-Z_]{0,40})_([0-9]{1,9})›$/
+
+/** The type and number of a placeholder of a known type; null for any other string. */
+function parsePlaceholder(placeholder: string): { type: ValueType; number: number } | null {
+  const [, type, number] = ONE_PLACEHOLDER.exec(placeholder) ?? []
+  if (type === undefined || !Object.hasOwn(VALUE_TYPES, type)) return null
+  return { type: type as ValueType, number: Number(number) }
+}
 
 const OPEN = '‹'
 const CLOSE = '›'
@@ -67,5 +83,29 @@ export class PlaceholderTable {
   /** The real value behind a placeholder of this Session, as it was first seen. */
   valueOf(placeholder: string): string | undefined {
     return this.values.get(placeholder)
+  }
+
+  snapshot(): PlaceholderTableSnapshot {
+    return { values: Object.fromEntries(this.values), foreign: [...this.foreign] }
+  }
+
+  /**
+   * The table a snapshot was taken of: each value keeps its placeholder, and a new value takes a number above the
+   * highest of its type. A key that is no placeholder of a known type is kept as foreign, so its number stays taken.
+   */
+  static restore(snapshot: PlaceholderTableSnapshot): PlaceholderTable {
+    const table = new PlaceholderTable()
+    for (const placeholder of snapshot.foreign) table.foreign.add(placeholder)
+    for (const [placeholder, value] of Object.entries(snapshot.values)) {
+      const parsed = parsePlaceholder(placeholder)
+      if (parsed === null) {
+        table.foreign.add(placeholder)
+        continue
+      }
+      table.values.set(placeholder, value)
+      table.byValue.set(`${VALUE_TYPES[parsed.type]}:${normalized(parsed.type, value)}`, placeholder)
+      table.counts.set(parsed.type, Math.max(table.counts.get(parsed.type) ?? 0, parsed.number))
+    }
+    return table
   }
 }

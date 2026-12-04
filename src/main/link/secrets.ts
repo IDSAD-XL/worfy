@@ -23,6 +23,11 @@ export interface SecretStore {
   readonly setAside?: string | null
 }
 
+/** A SecretStore that also lists its keys: the Masking store walks its Session tables (worfy-prompt-privacy ticket 04). */
+export interface ListedSecretStore extends SecretStore {
+  keys(): string[]
+}
+
 const secretsSchema = z.object({ version: z.literal(1), secrets: z.record(z.string(), z.string()) })
 
 /** File mode of the secrets file and of its folder. */
@@ -62,7 +67,7 @@ function readSecrets(file: string): { secrets: Record<string, string>; setAside:
 }
 
 /** The secrets file in `file`, 0600; read once, then kept in memory and written whole on each change. */
-export class FileSecretStore implements SecretStore {
+export class FileSecretStore implements ListedSecretStore {
   private cache: Record<string, string> | undefined
   private setAsideAs: string | null = null
 
@@ -87,6 +92,10 @@ export class FileSecretStore implements SecretStore {
 
   get(key: string): string | undefined {
     return this.load()[key]
+  }
+
+  keys(): string[] {
+    return Object.keys(this.load())
   }
 
   set(key: string, value: string): void {
