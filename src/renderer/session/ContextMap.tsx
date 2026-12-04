@@ -24,7 +24,8 @@ import './context-map.css'
 
 function Bar({ usage, parts }: { usage: ContextUsage; parts: ContextPart[] }) {
   const threshold = thresholdOf(usage)
-  const room = threshold === null ? 0 : Math.max(usage.windowTokens - threshold, 0)
+  // The room autocompact keeps, up to the end of the window: past the threshold what is used takes part of it.
+  const room = threshold === null ? 0 : Math.max(usage.windowTokens - Math.max(threshold, usage.totalTokens), 0)
   const mark = threshold === null || usage.windowTokens <= 0 ? null : `${Number(((threshold / usage.windowTokens) * 100).toFixed(2))}%`
   const segment = (key: string, part: string, tokens: number, className: string, background?: string) => (
     <span key={key} data-part={part} className={className} style={{ flexGrow: tokens, ...(background === undefined ? {} : { background }) }} />
@@ -91,7 +92,8 @@ function Row({ part, used }: { part: ContextPart; used: number }) {
 }
 
 function Content({ usage, percent }: { usage: ContextUsage; percent: number }) {
-  const parts = usage.breakdown?.parts ?? []
+  // A part with no tokens is left out, as Claude Code's own renderers do (the SDK's SDKContextUsageCategory).
+  const parts = (usage.breakdown?.parts ?? []).filter((part) => part.tokens > 0)
   return (
     <>
       <div className="w-context-map__title">Context Map</div>

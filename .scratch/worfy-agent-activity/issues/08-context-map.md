@@ -84,6 +84,11 @@ fixture `test/fixtures/agent-scripts/context-meter.jsonl` получил две 
   «Free before autocompact» или «Free».
 - **Итог:** `96.9K used · 70.1K left before autocompact · 58% · window 200K`. Без порога части «left» нет; «autocompact
   off» не пишется: для Codex это было бы неправдой.
+- **Autocompact off при присланном пороге** — порога как нет, так же считает и кольцо: без «left», без запаса и
+  отметки.
+- **За порогом** итог пишет «0 left before autocompact», а заштрихованный запас занимает только остаток окна после
+  занятого, чтобы полоса не выходила за окно (ревью, раунд 1).
+- **Части с нулём токенов скрыты**, как у самого Claude Code (SDK, `SDKContextUsageCategory`; ревью, раунд 1).
 - **Доля** — от занятого (`totalTokens`), как в прототипе; у строки свободного места доли нет.
 - **Часть `other`** (незнакомая worfy, ticket 07) — с именем от Claude Code и нейтральным цветом `--text-muted`, после
   семи.

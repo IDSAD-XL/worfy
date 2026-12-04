@@ -1,4 +1,4 @@
-// The Context Map (src/renderer/session/context-map/ContextMap.tsx, worfy-agent-activity ticket 08): the
+// The Context Map (src/renderer/session/ContextMap.tsx, worfy-agent-activity ticket 08): the
 // ring of the context meter opens a popover of the kit with what the window is made of, by the breakdown
 // of the last `context` event (ticket 07). Variant A of the prototype: the total on top, a thin bar over
 // the whole window, the list of parts with their colour, name, tokens and share, the free space last.
@@ -267,6 +267,57 @@ describe('the Context Map', () => {
     expect(cells(rows(map).at(-1) as HTMLElement)).toEqual({ name: 'Free', tokens: '69K', share: '' })
     expect(within(map).getByTestId('context-map-bar').querySelector('[data-part="buffer"]')).toBeNull()
     expect(within(map).queryByTestId('context-map-threshold')).toBeNull()
+  })
+
+  it('autocompact off with a threshold sent: no "left", no hatched room, no mark, as the ring ignores it too', async () => {
+    await mount()
+    emit({ type: 'context', usage: usage({ autoCompactEnabled: false, autoCompactThreshold: 167_000 }) })
+    const map = await openMap()
+    expect(within(map).getByTestId('context-map-total').textContent).toBe('96.9K used · 48% · window 200K')
+    expect(cells(rows(map).at(-1) as HTMLElement)).toEqual({ name: 'Free', tokens: '69K', share: '' })
+    expect(within(map).getByTestId('context-map-bar').querySelector('[data-part="buffer"]')).toBeNull()
+    expect(within(map).queryByTestId('context-map-threshold')).toBeNull()
+  })
+
+  it('without a threshold and without Claude Code’s free row: the rest of the window is free', async () => {
+    await mount()
+    emit({ type: 'context', usage: usage({ autoCompactEnabled: false, autoCompactThreshold: null, breakdown: { ...breakdown(), freeTokens: null } }) })
+    const map = await openMap()
+    expect(cells(rows(map).at(-1) as HTMLElement)).toEqual({ name: 'Free', tokens: '103.1K', share: '' })
+    expect((within(map).getByTestId('context-map-bar').querySelector('[data-part="free"]') as HTMLElement).style.flexGrow).toBe('103100')
+  })
+
+  it('past the threshold: nothing left, and the hatched room only up to the end of the window', async () => {
+    await mount()
+    const past = breakdown()
+    past.parts = past.parts.map((part) => (part.part === 'messages' ? { ...part, tokens: 143_600 } : part))
+    emit({ type: 'context', usage: usage({ totalTokens: 180_000, percentage: 90, breakdown: past }) })
+    const map = await openMap()
+    expect(within(map).getByTestId('context-map-total').textContent).toBe('180K used · 0 left before autocompact · 100% · window 200K')
+    expect(cells(rows(map).at(-1) as HTMLElement)).toEqual({ name: 'Free before autocompact', tokens: '0', share: '' })
+    // 180K used of a 200K window: 20K of it is left for the room autocompact keeps, not 33K.
+    expect((within(map).getByTestId('context-map-bar').querySelector('[data-part="buffer"]') as HTMLElement).style.flexGrow).toBe('20000')
+  })
+
+  it('leaves out a part with no tokens, as Claude Code’s renderers do', async () => {
+    await mount()
+    const empty = breakdown()
+    empty.parts = empty.parts.map((part) => (part.part === 'custom_agents' ? { ...part, tokens: 0, items: [] } : part))
+    emit({ type: 'context', usage: usage({ breakdown: empty }) })
+    const map = await openMap()
+    expect(rows(map).map((row) => row.dataset.part)).not.toContain('custom_agents')
+    expect(within(map).getByTestId('context-map-bar').querySelector('[data-part="custom_agents"]')).toBeNull()
+    expect(rows(map)).toHaveLength(7)
+  })
+
+  it('hides the bar from assistive technology, the threshold label with it: the list says the same in words', async () => {
+    await mount()
+    emit({ type: 'context', usage: usage() })
+    const map = await openMap()
+    const track = within(map).getByTestId('context-map-bar').parentElement as HTMLElement
+    expect(track.getAttribute('aria-hidden')).toBe('true')
+    expect(track.contains(within(map).getByTestId('context-map-threshold'))).toBe(true)
+    expect(track.textContent).toBe('Autocompact at 167K')
   })
 
   it('shows the new state after a compaction', async () => {

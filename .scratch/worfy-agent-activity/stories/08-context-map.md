@@ -34,7 +34,7 @@ Code: `src/renderer/session/composer/ContextMeter.tsx:112-118` · key lines: 113
 
 ## 3. Native button и popover kit-а
 
-Code: `src/renderer/session/ContextMap.tsx:133-155` · key lines: 136, 146, 147
+Code: `src/renderer/session/ContextMap.tsx:135-157` · key lines: 138, 148, 149
 
 ```tsx
 export function ContextMap({ usage, percent, label, children }: { usage: ContextUsage; percent: number; label: string; children: ReactNode }) {
@@ -73,9 +73,17 @@ export function ContextMap({ usage, percent, label, children }: { usage: Context
 
 ## 4. Итог, полоса, список, свободное место последним; Codex — строка без разбивки
 
-Code: `src/renderer/session/ContextMap.tsx:101-119` · key lines: 101, 103, 107, 110, 112
+Code: `src/renderer/session/ContextMap.tsx:95-121` · key lines: 96, 103, 105, 109, 112, 114
 
 ```tsx
+  // A part with no tokens is left out, as Claude Code's own renderers do (the SDK's SDKContextUsageCategory).
+  const parts = (usage.breakdown?.parts ?? []).filter((part) => part.tokens > 0)
+  return (
+    <>
+      <div className="w-context-map__title">Context Map</div>
+      <div className="w-context-map__total" data-testid="context-map-total">
+        {totalOf(usage, percent)}
+      </div>
       {parts.length === 0 ? (
         <p className="w-context-map__none" data-testid="context-map-none">
           No breakdown: this Session’s agent reports only the total.
@@ -97,10 +105,13 @@ Code: `src/renderer/session/ContextMap.tsx:101-119` · key lines: 101, 103, 107,
         </>
 ```
 
-- Что делает: без частей (Codex, старый Claude Code) popover пишет, что разбивки нет; итог и размер окна стоят над
-  этой строкой. С частями — полоса, строки частей в порядке разбивки и последней строкой свободное место.
+- Что делает: части с нулём токенов отброшены. Без частей (Codex, старый Claude Code) popover пишет, что разбивки
+  нет; итог и размер окна стоят над этой строкой. С частями — полоса, строки частей в порядке разбивки и последней
+  строкой свободное место.
 - Почему здесь: вид — вариант A, выбранный владельцем (spec, «Решения владельца», 2026-12-04, «Давай А»). Почему
-  Codex узнаётся по отсутствию разбивки, а не по Vendor — выбор этого Ticket-а, в «Итог».
+  Codex узнаётся по отсутствию разбивки, а не по Vendor — выбор этого Ticket-а, в «Итог». Части с нулём токенов
+  скрыты, потому что так делает сам Claude Code: в SDK у типа `SDKContextUsageCategory` сказано, что строки с нулём токенов
+  обычно скрывают (ревью, раунд 1).
 - Без него: Codex Session открывала бы пустой popover.
 - Требование: [Что строить](../issues/08-context-map.md#что-строить), пункты 2 и 4
 - Риски и пробелы test-ов: полоса проверена по атрибутам (`data-part`, `flex-grow`, `left` отметки), а не по
@@ -124,8 +135,9 @@ export function freeOf(usage: ContextUsage): number {
   Claude Code: кольцо считает процент от порога — выбор этого Ticket-а, в «Итог».
 - Без него: «left before autocompact» в итоге и «Free before autocompact» в списке могли бы разойтись.
 - Требование: [Что строить](../issues/08-context-map.md#что-строить), пункт 2
-- Риски и пробелы test-ов: test задаёт `freeTokens`, отличный от «порог минус занятое», чтобы ветка порога не
-  прошла незамеченной (mutant без неё — красный).
+- Риски и пробелы test-ов: у каждой ветки свой test, и mutant каждой красный: порог при autocompact off не
+  учитывается; без порога и без строки `free` — остаток окна; за порогом — «0 left», не отрицательное число. Test
+  задаёт `freeTokens`, отличный от «порог минус занятое», чтобы ветка порога не прошла незамеченной.
 
 ## 6. Цвет привязан к части, токены — в обеих темах
 
@@ -162,6 +174,10 @@ export const PART_COLOURS: Readonly<Record<ContextPartId, string>> = {
 - Unit test-ы затронутых модулей (composer, Session view, kit Popover, токены, fixture-ы agent-scripts) — 42 файла,
   exit 0; на commit-е PR — 10 файлов, exit 0.
 - `pnpm lint`, `pnpm typecheck` — exit 0. Gate fast не запускался по брифу; e2e — только в CI.
+- Раунд 2 (ревью): пять новых test-ов. Два из них до правки упали, exit 1: запас autocompact за порогом выходил за
+  окно, а части с нулём токенов не скрывались. После правки 15 test-ов, exit 0. Шесть новых mutant-ов, все красные:
+  `thresholdOf` без `autoCompactEnabled`; без остатка окна (`freeTokens ?? 0`); без нижней границы 0; части с нулём
+  токенов не отброшены; запас до порога, а не до занятого; полоса без `aria-hidden`.
 
 ## Проверить себя
 
@@ -175,4 +191,4 @@ export const PART_COLOURS: Readonly<Record<ContextPartId, string>> = {
 3. Что увидит владелец Codex Session, открыв Context Map?
    - Ответ: итог с размером окна и строку «No breakdown: this Session’s agent reports only the total.» — без полосы и
      списка, потому что у события нет частей.
-   - Строки: `src/renderer/session/ContextMap.tsx:101`, `src/renderer/session/ContextMap.tsx:103`
+   - Строки: `src/renderer/session/ContextMap.tsx:103`, `src/renderer/session/ContextMap.tsx:105`
