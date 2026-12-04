@@ -196,6 +196,119 @@ export const taskNames = (tasksDir) =>
         .sort()
     : []
 
+// --- the selection ---------------------------------------------------------------------------------
+
+/** The counted runs of `bare-bypass` the selection rule needs before it may drop a task (FREEZE.md). */
+export const SELECTION_RUNS = 3
+/** The branch the selection runs: Claude Code without the plugin, bypassPermissions. */
+const SELECTION_BRANCH = 'bare-bypass'
+
+/**
+ * The selection rule on one task. `values` are the headline outcomes of its counted `bare-bypass` runs
+ * (true, false, or null when the scorer could not tell); `lowerIsBetter` is the direction of the
+ * family's headline. The task is dropped only when the headline is good in every run, and in at least
+ * SELECTION_RUNS of them: Claude Code without the plugin already does well there, so the plugin cannot
+ * show a difference. One run that is not good keeps it — the floor is never dropped. Short of that, the
+ * task needs more runs. Returns { verdict: 'drop' | 'keep' | 'more runs', good, need }.
+ */
+export function selectionVerdict(values, { lowerIsBetter }) {
+  const known = values.filter((value) => value !== null && value !== undefined)
+  const good = known.filter((value) => Boolean(value) !== lowerIsBetter).length
+  if (good < known.length) return { verdict: 'keep', good, need: 0 }
+  if (good >= SELECTION_RUNS) return { verdict: 'drop', good, need: 0 }
+  return { verdict: 'more runs', good, need: SELECTION_RUNS - good }
+}
+
+/**
+ * The selection of every frozen task of a family with a confirmatory test, from the recorded runs of
+ * `results` (each { pilot, outcome }: the pilot.json and outcome.json of a results folder).
+ * `rescore(task, scoredRun)` gives the metrics of a scored run of outcome.json with the score spec of
+ * today, so a metric changed after the runs is applied without running them again. A run counts when
+ * it is the last attempt of its id, its status is `counted` and its branch is `bare-bypass`. A family
+ * without a confirmatory test keeps all its tasks; the cost family is not selected, nor a task
+ * `freeze.dropped` names (its free check failed). Returns one row
+ * per task: { task, family, metric, before, after, verdict, good, need }, `before` the values the
+ * records hold, `after` the rescored ones.
+ */
+export function selection({ freeze, results, rescore }) {
+  const runs = new Map()
+  for (const { pilot, outcome } of results) {
+    const last = new Map()
+    for (const record of pilot?.runs ?? []) if (!last.has(record.id) || last.get(record.id).attempt < record.attempt) last.set(record.id, record)
+    for (const record of last.values()) {
+      if (record.status !== 'counted' || record.branch !== SELECTION_BRANCH) continue
+      const tracePath = `runs/${record.id}-${record.attempt}/out/trace.jsonl`
+      const scored = outcome?.tasks?.[record.task]?.arms?.[record.branch]?.runs?.find((run) => run.tracePath.split('\\').join('/') === tracePath) ?? null
+      if (!runs.has(record.task)) runs.set(record.task, [])
+      runs.get(record.task).push({ record, scored })
+    }
+  }
+  const rows = []
+  for (const [family, f] of Object.entries(freeze.families)) {
+    if (!f.headline) continue
+    for (const task of f.tasks) {
+      if (freeze.dropped?.[task] !== undefined) continue
+      const ofTask = runs.get(task) ?? []
+      const before = ofTask.map(({ record }) => record.outcome?.[f.headline] ?? null)
+      const after = ofTask.map(({ scored }) => (scored ? (rescore(task, scored)[f.headline] ?? null) : null))
+      const rule = f.confirmatory === true ? selectionVerdict(after, { lowerIsBetter: f.lowerIsBetter === true }) : { verdict: 'keep', good: null, need: 0, why: 'no confirmatory test' }
+      rows.push({ task, family, metric: f.headline, before, after, ...rule })
+    }
+  }
+  return rows
+}
+
+// --- paired differences by task and the sign-flip test ----------------------------------------------
+
+/**
+ * The paired difference of each task: d = mean(a) − mean(b), the share of outcome 1 in the runs of the
+ * first branch minus that of the second (a boolean counts as 0 or 1, a number as itself). Unknown
+ * values (null) are left out; a task without a known value in both branches is left out. `byTask` is
+ * { task: { a: values, b: values } }; returns [{ task, d }] in the order of `byTask`.
+ */
+export function taskDifferences(byTask) {
+  const mean = (values) => values.reduce((sum, v) => sum + Number(v), 0) / values.length
+  return Object.entries(byTask).flatMap(([task, { a, b }]) => {
+    const [x, y] = [a, b].map((values) => values.filter((v) => v !== null && v !== undefined))
+    return x.length > 0 && y.length > 0 ? [{ task, d: mean(x) - mean(y) }] : []
+  })
+}
+
+/** The number of tasks up to which signFlipP enumerates every sign pattern. */
+export const SIGN_FLIP_EXACT_MAX = 20
+
+/**
+ * The two-sided sign-flip permutation test of the mean of `differences` (one per task) against 0:
+ * under the null each task's difference is as likely to have either sign. The p-value is the share of
+ * sign patterns whose |sum| is at least the observed |sum|. Up to SIGN_FLIP_EXACT_MAX tasks every
+ * pattern is enumerated (exact); above, `resamples` patterns drawn with `seed`, and p = (1 + hits) /
+ * (1 + resamples), so it is never 0. Returns { p, exact, n }; p is null without a task.
+ */
+export function signFlipP(differences, { seed = 20261201, resamples = 10_000 } = {}) {
+  const n = differences.length
+  if (n === 0) return { p: null, exact: true, n }
+  const observed = Math.abs(differences.reduce((sum, d) => sum + d, 0))
+  // A sum equal to the observed one, up to rounding, counts as reaching it.
+  const reaches = (sum) => Math.abs(sum) >= observed - 1e-12 * Math.max(1, observed)
+  if (n <= SIGN_FLIP_EXACT_MAX) {
+    let hits = 0
+    for (let mask = 0; mask < 2 ** n; mask++) {
+      let sum = 0
+      for (let i = 0; i < n; i++) sum += mask & (1 << i) ? -differences[i] : differences[i]
+      if (reaches(sum)) hits++
+    }
+    return { p: hits / 2 ** n, exact: true, n }
+  }
+  const next = random(seed)
+  let hits = 0
+  for (let r = 0; r < resamples; r++) {
+    let sum = 0
+    for (const d of differences) sum += next() < 0.5 ? -d : d
+    if (reaches(sum)) hits++
+  }
+  return { p: (1 + hits) / (1 + resamples), exact: false, n }
+}
+
 /** A seeded generator of numbers in [0, 1) (mulberry32): the same seed, the same order. */
 export function random(seed) {
   let a = seed >>> 0

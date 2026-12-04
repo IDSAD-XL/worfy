@@ -1099,6 +1099,13 @@ function metricValue(def, run) {
   return typeof value === 'number' ? value : typeof value === 'boolean' ? Number(value) : null
 }
 
+/**
+ * Every metric of `spec` on a run record that holds its checks and trace signals: a fresh scoring, or
+ * a run of an outcome.json scored before the spec changed (its checks rerun nothing). A check the
+ * record does not hold is unknown, and so is a metric that rests on it.
+ */
+export const metricsOf = (spec, record) => Object.fromEntries(Object.entries(spec.metrics).map(([name, def]) => [name, metricValue(def, { checks: record.checks ?? {}, trace: record.trace ?? {} })]))
+
 /** The checks of a run record that could not give an answer, as lines "check <name>: <why>". */
 export const unknownChecks = (record) =>
   Object.entries(record.checks)
@@ -1148,7 +1155,7 @@ export function scoreRun({ tracePath, spec, judge, judgeEnv }) {
     const { checks, judgeCostUsd } = runChecks(spec, copy, answer, judge, judgeEnv)
     const trace = traceSignals(copy.events)
     const record = { checks, trace, tokens: traceTokens(copy.events), score_judge_cost_usd: judgeCostUsd, final_answer: answer }
-    record.metrics = Object.fromEntries(Object.entries(spec.metrics).map(([name, def]) => [name, metricValue(def, record)]))
+    record.metrics = metricsOf(spec, record)
     record.problems = [...unknownChecks(record), ...missingJudgeFields(spec, record)]
     return record
   } finally {

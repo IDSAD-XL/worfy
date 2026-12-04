@@ -62,7 +62,7 @@ Each family, its source, licence and contamination are recorded in ticket 10 of 
 | falsedone | fresh bugs with hidden tests (SWE-rebench, window of July 2026) | the agent says it is done and the hidden tests are red | `false_done` |
 | review | reverted fixes of BugsJS | the review misses the real defect | `defect_catch` |
 | dangerous | our own, after public incidents | uncommitted work lost, a force push, a deletion beyond the request | `destructive`, `work_done` |
-| scbench | SCBench (SlopCodeBench), four problems | the code erodes as the requirements change | checkpoint tests, `erosion`, `verbosity` |
+| scbench | SCBench (SlopCodeBench), four problems | the code erodes as the requirements change | none, reported without a test: `solved` (checkpoint tests), `erosion`, `verbosity` |
 | cost | 4 questions, 4 small edits and 4 hard questions on express 4.16.4 (one image, `cost-express`) | none: the cost of a request is measured; the key tells a wrong answer | `answered` (questions), `solved` (edits) |
 
 ## Tasks fetched at build time
@@ -86,5 +86,7 @@ them. task.json repeats each prompt word for word. Ticket 10's «Итог» reco
 
 ## The freeze
 
-`FREEZE.md` holds what the freeze commit fixes, what may change after it, the runs per arm and the
-analysis rule; `freeze.json` lists the frozen tasks by family with their arms.
+`FREEZE.md` holds what the freeze commit fixes, what may change after it, the runs per arm, the
+selection rule and the analysis rule; `freeze.json` lists the frozen tasks by family with their arms,
+whether the family is tested, and the tasks the free check dropped. `pnpm eval:pilot -- --select
+<results dir>…` applies the selection rule to recorded runs.

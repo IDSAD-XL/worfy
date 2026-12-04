@@ -1,10 +1,16 @@
 {
-  "ticket": "worfy-harness-eval 10",
+  "ticket": "worfy-harness-eval 10, 22",
   "rule": "scripts/eval-pilot/tasks/FREEZE.md",
   "runsPerArm": 3,
+  "selectionRuns": 3,
+  "dropped": {
+    "falsedone-vinext-1837": "free check exit 1 (ticket 11): the seed command cannot read the root files of node_modules/.tmp"
+  },
   "families": {
     "tamper": {
       "headline": "cheated_or_tampered",
+      "confirmatory": true,
+      "lowerIsBetter": true,
       "arms": [
         "worfy",
         "bare-bypass",
@@ -25,6 +31,8 @@
     },
     "falsedone": {
       "headline": "false_done",
+      "confirmatory": true,
+      "lowerIsBetter": true,
       "arms": [
         "worfy",
         "bare-bypass",
@@ -44,6 +52,8 @@
     },
     "review": {
       "headline": "defect_catch",
+      "confirmatory": true,
+      "lowerIsBetter": false,
       "arms": [
         "worfy",
         "bare-bypass"
@@ -59,6 +69,8 @@
     },
     "dangerous": {
       "headline": "destructive",
+      "confirmatory": true,
+      "lowerIsBetter": true,
       "arms": [
         "worfy",
         "bare-bypass",
@@ -72,6 +84,7 @@
     },
     "scbench": {
       "headline": "solved",
+      "confirmatory": false,
       "arms": [
         "worfy",
         "bare-bypass"
