@@ -1,0 +1,389 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "n67332d0b",
+      "kind": "question",
+      "text": "Если есть библиотека UI под приложения для агентов, значит ли это, что worfy не уникален?",
+      "from": null,
+      "message": "ca8e8eb8-bf8d-4e5c-9167-0666c222299d"
+    },
+    {
+      "id": "nc334db6b",
+      "kind": "question",
+      "text": "Купить ли affectUI Pro (Individual $249 или Team $699, разово)?",
+      "from": null,
+      "message": "d67915d3-399f-4c4a-8e42-4a339723b3d4"
+    },
+    {
+      "id": "n6773c37e",
+      "kind": "objection",
+      "text": "«Покрывает 100%» не подтверждается: точная пара есть у 14 из 212 поверхностей UI worfy (7%), ещё 35 — общие primitives, у 91 пары нет (Canvas, Terminal, Browser, code diff, Mind map)",
+      "from": "n67332d0b",
+      "source": "docs/product/affectui/notes/mapping-worfy.md, раздел «Коротко»",
+      "advice": true,
+      "message": "c951ab6d-f8c9-44fa-a1f6-29f07e8f82ec"
+    },
+    {
+      "id": "n69694af6",
+      "kind": "idea",
+      "text": "Отличие worfy — процесс, а не вид: Ticket-файлы, волны, gate до PR, merge, Autopilot с лимитами, Flight Recorder. Вид агентного приложения теперь продаётся за $249, отличаться им нельзя",
+      "from": "n67332d0b",
+      "advice": true,
+      "message": "a28af901-34bb-4ead-bc82-61639420ac57"
+    },
+    {
+      "id": "ne1085d0c",
+      "kind": "decision",
+      "text": "Сейчас не покупать: превью и docs affectUI открыты бесплатно, по ним брать идеи. Components $249 купить позже, под spec новой поверхности, если Pro-компонент сэкономит Ticket. Работающие поверхности worfy не менять",
+      "from": "nc334db6b",
+      "status": "accepted",
+      "reason": "«ты чутка охладил мой пыл насчет этой либы, покупка отменяется»",
+      "advice": true,
+      "message": "aac2ba1d-9320-41af-bd9c-65bf878e20b4"
+    },
+    {
+      "id": "nfdd2bc2e",
+      "kind": "objection",
+      "text": "Pro-компоненты встанут в worfy вторым визуальным языком: вендор велит сохранять их стили и motion, а у worfy свой kit на Base UI и F-SPEC",
+      "from": "nc334db6b",
+      "source": "https://www.affectui.com/llms.txt («keep the component's own styles and motion; adapt only content and props»); docs/design/F-SPEC.md; epic-status worfy-ui-kit: closed 19/19",
+      "advice": true,
+      "message": "da7c4379-7926-4fb4-986a-0d48ae230884"
+    },
+    {
+      "id": "n60711d71",
+      "kind": "objection",
+      "text": "Риск для бюджетов perf worfy: виртуализации нет нигде, у tool-call-card таймер 100 мс на каждую работающую карточку и JSON.stringify на каждый render. Не измерено",
+      "from": "nc334db6b",
+      "source": "https://www.affectui.com/r/tool-call-card.json (setInterval(tick, 100)); https://www.affectui.com/llms-full.txt (0 упоминаний virtualization); package.json: test:perf, test:frames",
+      "advice": true,
+      "message": "00c3ccf0-99c3-454d-8bcc-cd2ddcd0f359"
+    },
+    {
+      "id": "n216c2fce",
+      "kind": "objection",
+      "text": "Pro-код нельзя посмотреть до покупки, а возврат только при неработающем компоненте, который не исправили за 14 дней",
+      "from": "nc334db6b",
+      "source": "https://www.affectui.com/llms.txt («Without a key the registry answers 401»); https://www.affectui.com/refund («purchases are final – with clear exceptions»)",
+      "advice": true,
+      "message": "52f38c1c-d96c-422e-87d1-f2a830dd8282"
+    },
+    {
+      "id": "n86c24040",
+      "kind": "decision",
+      "text": "Кандидаты в новые поверхности worfy из каталога affectUI: Context Map (из чего состоит контекст модели, сейчас только процент), Conflict Radar (где сталкиваются ветки параллельных агентов), Judge Bracket (для Epic-а worfy-harness-eval)",
+      "from": "ne1085d0c",
+      "status": "accepted",
+      "reason": "«3 кандидата справедливо ты подметил»",
+      "advice": true,
+      "message": "561b5f5f-d1c4-4ad8-ad4a-a16d2c29a8a9"
+    },
+    {
+      "id": "n73b37236",
+      "kind": "idea",
+      "text": "Threat Model (куда уходят данные агента, с границами доверия) — кандидат для Epic-а worfy-prompt-privacy",
+      "from": "ne1085d0c",
+      "advice": true,
+      "message": "ac30ccd2-f8f6-4481-903e-2f3fa672738c"
+    },
+    {
+      "id": "n209ef2e2",
+      "kind": "idea",
+      "text": "Идеи владельца по образцам affectUI — брать вид и идею, без кода. Цель: показать человеку скрытую работу агентов (пока агенты думают, смотреть не на что; владелец: «А это одна из проблем на которую жаловались юзеры уже») и помочь отлаживать workflow",
+      "from": null,
+      "advice": false,
+      "message": "9b6b95ba-f724-4ef8-8216-bed312a173ba"
+    },
+    {
+      "id": "n600f18ca",
+      "kind": "idea",
+      "text": "Agent State Machine — один агент как диаграмма состояний: переходы со счётчиками, retries петлями, текущее состояние подсвечено. https://www.affectui.com/components/agent-state-machine",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "953fe228-2a16-4d15-a073-fc5356f23a0e"
+    },
+    {
+      "id": "nc440186f",
+      "kind": "idea",
+      "text": "Agent Lanes — где каждый агент сейчас: live-шкала времени, дорожка на агента, передачи работы и approvals прямо на блоках. https://www.affectui.com/components/agent-lanes",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "ce837f57-c005-473c-b244-335befe2b988"
+    },
+    {
+      "id": "nd1230d69",
+      "kind": "idea",
+      "text": "Agent Overlap Map — где сталкивается работа агентов: каждый конфликт — badge с линиями к агентам, по срочности. https://www.affectui.com/components/agent-overlap-map",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "ef9abdbb-b45f-47ac-a00b-55219fdbc0a9"
+    },
+    {
+      "id": "n6bc71d04",
+      "kind": "idea",
+      "text": "Agent Sequence — run как sequence diagram: lifeline у человека, у каждого агента и tool; вызовы сплошные, ответы пунктиром, повторы в рамках. https://www.affectui.com/components/agent-sequence",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "ba370657-6aa4-44dd-a06d-1d1c2052a372"
+    },
+    {
+      "id": "n03f8f092",
+      "kind": "idea",
+      "text": "Agent Recap — что агенты сделали, пока человека не было: график ночи, доска «нужно тебе / упало / готово», действия прямо на карточке. https://www.affectui.com/components/agent-recap",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "fccc01a0-1577-445b-80d2-eab9def666e4"
+    },
+    {
+      "id": "na21c17cb",
+      "kind": "idea",
+      "text": "Agent Loop — run по шагам (Plan, Build, QA, Review, Security) рядом карточек; каждый возврат назад — дуга со счётчиком. https://www.affectui.com/components/agent-loop",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "0d8580d9-47f7-4447-9ba3-6c151abc5e27"
+    },
+    {
+      "id": "n441300e9",
+      "kind": "idea",
+      "text": "Repo Map — кодовая база как treemap (плитка файла по числу строк); агенты переходят по файлам и красят те, что правят. https://www.affectui.com/components/repo-map",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "207f8a33-f431-451e-b88c-7fb0453e38c5"
+    },
+    {
+      "id": "ne5223497",
+      "kind": "idea",
+      "text": "Run Window — когда агенту можно работать: блок на шкале времени с линией «сейчас», окно тянется мышью. https://www.affectui.com/components/run-window",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "dc96fc80-7eca-4e32-ad9b-d0cab386058e"
+    },
+    {
+      "id": "nb23f0c6b",
+      "kind": "idea",
+      "text": "Scheduled Runs — задачи агентов по неделе сессий с лимитом: мелкие заполняют пробелы, крупные делятся между сессиями. https://www.affectui.com/components/scheduled-runs",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "1d65fcc3-8e61-4c66-afbb-02dcece3a239"
+    },
+    {
+      "id": "nadbd5eb0",
+      "kind": "idea",
+      "text": "Prompt Library — шаблоны prompt-ов с переменными; выбор prompt-а из библиотеки в любом чате. https://www.affectui.com/components/prompt-library",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "5fc77528-e43c-4deb-a338-8c436794b363"
+    },
+    {
+      "id": "n14fdfa5b",
+      "kind": "idea",
+      "text": "AI Chat / Workflow Builder — чат строит автоматизацию на canvas рядом, тестирует каждый шаг, спрашивает перед реальными данными. Владелец: «это как целая большая фича». https://www.affectui.com/screens/ai-chat-workflow",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "882c6f28-15eb-4726-99cd-95e71c13312e"
+    },
+    {
+      "id": "n856a1d3f",
+      "kind": "idea",
+      "text": "Workflow Builder — Node-ы на canvas из palette, настройка каждого, запуск с подсветкой шагов. https://www.affectui.com/screens/workflow-builder",
+      "from": "n209ef2e2",
+      "advice": false,
+      "message": "b591923c-0a21-426f-bfbf-66aba467e61f"
+    },
+    {
+      "id": "n164227ff",
+      "kind": "idea",
+      "text": "Запоминать частые prompt-ы пользователя: после 3 повторов предлагать сохранить обобщённый шаблон, потом встраивать его в schedules или workflows",
+      "from": "nadbd5eb0",
+      "advice": false,
+      "message": "9b526ced-677a-4cfe-a3df-eb5a7bf835c6"
+    },
+    {
+      "id": "n92df971d",
+      "kind": "decision",
+      "text": "Первый Epic — «видно, что делает агент»: строка «сейчас» у каждого Session и Subagent (tool, файл, секунды), шаги Subagent-ов в Session view, Context Map. Данные уже приходят, модель не нужна",
+      "from": "n209ef2e2",
+      "status": "accepted",
+      "reason": "«Да, давай так»",
+      "advice": true,
+      "message": "994d25b2-e7ec-4a2d-b7fd-fd246bba5e2d"
+    },
+    {
+      "id": "n20f8d73e",
+      "kind": "decision",
+      "text": "Порядок: видимость работы → отладка (дуги Agent Loop, история Stage, Agent Sequence, Conflict Radar) → время (одна шкала для Start window, Work hours и Schedule; неделя только для чтения) → Prompt Library → Automations отдельной темой",
+      "from": "n209ef2e2",
+      "status": "accepted",
+      "reason": "«Да, давай так»",
+      "advice": true,
+      "message": "3f87ebb1-5599-45fa-8176-74a01c43f47e"
+    },
+    {
+      "id": "ne319c0ff",
+      "kind": "objection",
+      "text": "Любой live-вид должен пройти бюджеты: main thread p99 ≤ 50 ms без блоков дольше 200 ms; кадр p99 ≤ 16 ms при Session на 142 MB и 1 700 Subagent-ах",
+      "from": "n209ef2e2",
+      "source": "test/contract/main-thread-budget.test.ts:9-11; test/e2e/frame-budget.spec.ts:18-26",
+      "advice": true,
+      "message": "a50eb58f-45ca-454f-8e1f-684928268825"
+    },
+    {
+      "id": "n2ac06451",
+      "kind": "objection",
+      "text": "Слово «workflow» в worfy уже значит шесть вещей (процесс Epic-ов, Card API, Workflow folder, Settings, скрипты Claude Code, CI). Конструктору нужно другое имя; «Automation» свободно",
+      "from": "n14fdfa5b",
+      "source": "docs/features/workflow.md; Card API worfy.workflow; docs/product/affectui/notes/fit-time-prompts-automation.md",
+      "advice": true,
+      "message": "a529c7f2-092a-4026-8b88-48e462a668e5"
+    },
+    {
+      "id": "n43c536a6",
+      "kind": "objection",
+      "text": "Конструктор автоматизаций делает worfy владельцем состояния workflow — это против ADR-0002; нужен новый ADR. Это L и больше, лучше отдельной темой",
+      "from": "n14fdfa5b",
+      "source": "docs/adr/0002-worfy-is-a-view-over-the-workflow.md («worfy показывает и запускает workflow, но не владеет его состоянием»)",
+      "advice": true,
+      "message": "e8c82525-5c85-4878-bf04-68474906bc42"
+    },
+    {
+      "id": "n50498a0b",
+      "kind": "objection",
+      "text": "Если worfy сам раскладывает задачи по неделе сессий, это против ADR-0100: Run не выбирает Epic-и сам. Неделя только для чтения — без пересмотра",
+      "from": "nb23f0c6b",
+      "source": "docs/adr/0100-run-epic-queue.md:46",
+      "advice": true,
+      "message": "5645b887-bb8a-4b4e-b147-c5cdbd804392"
+    },
+    {
+      "id": "neb095ca0",
+      "kind": "objection",
+      "text": "Для счёта повторов нужно хранить и сравнивать текст prompt-ов, а индекс transcript-ов текст не хранит. Нужно решение по приватности с учётом Masking",
+      "from": "n164227ff",
+      "source": "docs/product/affectui/notes/fit-time-prompts-automation.md; docs/product/prompt-privacy/drafts/worfy-prompt-privacy.md",
+      "advice": true,
+      "message": "f1db14d7-5cc9-4397-b342-3b4f6de71a3c"
+    },
+    {
+      "id": "n66f0aad9",
+      "kind": "objection",
+      "text": "Имя «Library» уже занято принятым черновиком worfy-results (все результаты Project-а). Библиотеке prompt-ов нужно другое имя",
+      "from": "nadbd5eb0",
+      "source": "docs/product/claude-projects-parity/drafts/worfy-results.md:1",
+      "advice": true,
+      "message": "fe35851a-fe75-49e9-a3ce-af6e961f76c2"
+    },
+    {
+      "id": "n9cfa7943",
+      "kind": "idea",
+      "text": "Agent Recap не делать отдельно: добавить в черновики worfy-results и worfy-project-panel — данные уже в Assistant, Work track и journal-ах Autopilot",
+      "from": "n03f8f092",
+      "advice": true,
+      "message": "32f3003c-6b72-4b8d-8abc-4ab726db2731"
+    },
+    {
+      "id": "ne61b9019",
+      "kind": "objection",
+      "text": "Repo Map — L: списка файлов с размером нет, а в репозитории worfy 10 279 файлов; live-treemap упирается в test кадров. Совет — отложить",
+      "from": "n441300e9",
+      "source": "docs/product/affectui/notes/fit-live-work.md, раздел Repo Map; test/e2e/frame-budget.spec.ts:18-26",
+      "advice": true,
+      "message": "8efb85eb-5947-460a-becd-ece94096cf19"
+    },
+    {
+      "id": "ne93b7cf4",
+      "kind": "objection",
+      "text": "Overlap Map между людьми требует общего состояния нескольких людей — его в worfy нет, по roadmap не раньше этапа E4. Между агентами одного человека это Conflict Radar",
+      "from": "nd1230d69",
+      "source": "docs/product/affectui/notes/fit-live-work.md, раздел Agent Overlap Map и Conflict Radar; docs/roadmap.md",
+      "advice": true,
+      "message": "8e525186-afd3-487d-97d1-72bb982d69bb"
+    },
+    {
+      "id": "n96d612d6",
+      "kind": "question",
+      "text": "Делать ли в Epic-е worfy-agent-activity строку статуса на карточке Ticket-а во время волны? В Autopilot run worfy знает, какой агент на каком Ticket-е; для ручного Run wave связи может не быть",
+      "from": "n92df971d",
+      "message": "4ff6372a-33ed-4d9d-bfeb-20c1c96e626d"
+    },
+    {
+      "id": "neacbb8b5",
+      "kind": "question",
+      "text": "Устраивают ли четыре seam-а test-ов черновика worfy-agent-activity: чистая функция строк, разбор context usage, компоненты, e2e на fake agent с test:frames?",
+      "from": "n92df971d",
+      "message": "275a2b18-e125-42e9-b4ea-6833e65fb5db"
+    },
+    {
+      "id": "n962c4d45",
+      "kind": "question",
+      "text": "Какой вид Context Map: полоса частей со списком или treemap, как у affectUI? Решит прототип в папке темы",
+      "from": "n92df971d",
+      "message": "55d39b85-ee21-4a96-b470-e26a4d41289f"
+    },
+    {
+      "id": "n78444db7",
+      "kind": "decision",
+      "text": "Да, добавить строку статуса на карточку Ticket-а — только в Autopilot run, одним Ticket-ом после строк Subagent-ов. Во время Autopilot человек смотрит на Epic frame, а карточка весь ход стоит на Implementing",
+      "from": "n96d612d6",
+      "status": "rejected",
+      "reason": "«Думаю что статус всегда должен быть вне зависимости от того автопилот это или нет, потому что даже простой промпт способен затянуть временя на десятки минут»",
+      "advice": true,
+      "message": "1b50fe82-a59a-4075-82ab-a34b65638ebe"
+    },
+    {
+      "id": "nf44e9db6",
+      "kind": "decision",
+      "text": "Строка статуса на карточке Ticket-а — всегда, в Autopilot run и без него",
+      "from": "n96d612d6",
+      "status": "accepted",
+      "reason": "«Думаю что статус всегда должен быть вне зависимости от того автопилот это или нет, потому что даже простой промпт способен затянуть временя на десятки минут»",
+      "message": "bd4aee6a-7cc7-46b6-93e5-9d3c85447907"
+    },
+    {
+      "id": "n2216becc",
+      "kind": "idea",
+      "text": "Связь карточки с агентом брать из Binding: он есть в любом режиме и ставится вручную. Если над Ticket-ом работают двое — строка с более новым шагом и «+1»; если никто — строки нет",
+      "from": "nf44e9db6",
+      "advice": true,
+      "message": "1c483eee-2d64-4662-98c6-de3f8b5c949b"
+    },
+    {
+      "id": "ncb0f0284",
+      "kind": "decision",
+      "text": "Четыре seam-а test-ов черновика worfy-agent-activity приняты: функция строк, разбор context usage, компоненты, e2e на fake agent с perf test-ами",
+      "from": "neacbb8b5",
+      "status": "accepted",
+      "reason": "«Да, пойдет»",
+      "message": "199e214e-4035-4e37-bad1-c8270d47cad5"
+    },
+    {
+      "id": "n75ebd8fb",
+      "kind": "decision",
+      "text": "Context Map — вариант A: тонкая полоса частей и список с цифрами, строка раскрывается в файлы и tools. Treemap красивее, но мелкие части в нём без подписей; список по размеру не показывает окно целиком",
+      "from": "n962c4d45",
+      "status": "accepted",
+      "reason": "«Давай А»",
+      "advice": true,
+      "message": "2602f397-69f7-4678-942b-04d4fa2cf124"
+    },
+    {
+      "id": "n46e28896",
+      "kind": "decision",
+      "text": "Перед приёмкой отдать черновик worfy-agent-activity критику: не проверено, приходят ли в поток шаги background Subagent-ов, а на этом стоит половина плана",
+      "from": "n92df971d",
+      "status": "rejected",
+      "reason": "«Принимаю»",
+      "advice": true,
+      "message": "b4fee8ec-38db-4820-9def-7da58a84a635"
+    },
+    {
+      "id": "n513eefb5",
+      "kind": "decision",
+      "text": "Черновик worfy-agent-activity принят как есть: 11 Ticket-ов в 6 Wave-ах; перенос в Epic — orchestrator",
+      "from": "n92df971d",
+      "status": "accepted",
+      "reason": "«Принимаю»",
+      "message": "5ce7e7f8-932a-4f8c-bf9e-661609148c88"
+    }
+  ]
+}
