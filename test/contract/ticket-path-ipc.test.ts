@@ -145,6 +145,14 @@ describe('the ticketPath channels', () => {
     expect(on.got.filter(([name]) => name === 'ticketPath.changed')).toEqual([])
   })
 
+  it('carries every cause of a return the path model has, the unknown one from Stage spans too', () => {
+    const back = { at: 1, from: 'ci', fromLabel: 'CI', to: 'implementing', toLabel: 'Implementing', label: 'unknown', approx: true }
+    for (const cause of [{ kind: 'unknown' }, { kind: 'new-commit' }, { kind: 'mark', mark: 'check/windows' }] as const) {
+      const state = { ...READ, path: { ...PATH, returns: [{ ...back, cause }], journal: null } }
+      expect(ticketPathStateSchema.parse(state)).toEqual(state)
+    }
+  })
+
   it('refuses an Epic name that is not one, before the reader is asked', async () => {
     const machine = await linked('read')
     const answer = await machine.call('ticketPath.get', { projectId: PROJECT, epic: '../../etc', num: 3 })
