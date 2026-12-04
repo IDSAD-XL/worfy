@@ -73,6 +73,13 @@ export const KEEP_EVENTS = 5000
 export const KEEP_SUBAGENT_EVENTS = 100
 
 /**
+ * Subagents whose steps a Session keeps at most (SessionLog.steps): the one that stepped longest ago goes first. A live
+ * Codex Session sends no end of its Subagents; its lists go by this cap, or when their tree says they ended
+ * (dropSubagentSteps).
+ */
+export const KEEP_SUBAGENT_LISTS = 20
+
+/**
  * How long a `delta` waits at the longest for the animation frame that brings it: a hidden window, or one another
  * covers, draws no frame (and a hidden window may run the timer up to a second late).
  */
@@ -185,6 +192,18 @@ function treeSignal(own: readonly AgentEvent[], event: AgentEvent): boolean {
   return event.type === 'tool_result' && own.some((each) => each.type === 'tool_use' && each.id === event.toolUseId && opens(each.name))
 }
 
+/**
+ * `steps` with the list of `owner` now `list`, last in the order (the Subagent that stepped latest), and no more than
+ * KEEP_SUBAGENT_LISTS lists: those at the front, which stepped longest ago, go.
+ */
+function withList(steps: SubagentSteps | undefined, owner: string, list: readonly AgentEvent[]): SubagentSteps {
+  const next: Record<string, readonly AgentEvent[]> = {}
+  const others = steps === undefined ? [] : Object.keys(steps).filter((id) => id !== owner)
+  for (const id of others.slice(Math.max(0, others.length - (KEEP_SUBAGENT_LISTS - 1)))) next[id] = steps![id]!
+  next[owner] = list
+  return next
+}
+
 function append(log: SessionLog, event: AgentEvent): Appended {
   const { events, first } = log
   const owner = stepOwner(event)
@@ -192,7 +211,7 @@ function append(log: SessionLog, event: AgentEvent): Appended {
     const own = log.steps?.[owner] ?? EMPTY
     const block = joined(own[own.length - 1], event)
     const kept = block === null ? [...own, event] : [...own.slice(0, -1), block]
-    const steps = { ...log.steps, [owner]: kept.length > KEEP_SUBAGENT_EVENTS ? kept.slice(kept.length - KEEP_SUBAGENT_EVENTS) : kept }
+    const steps = withList(log.steps, owner, kept.length > KEEP_SUBAGENT_EVENTS ? kept.slice(kept.length - KEEP_SUBAGENT_EVENTS) : kept)
     return treeSignal(own, event) ? { ...capped([...events, event], first), steps, afterStep: false } : { events, first, steps, afterStep: true }
   }
   const block = log.afterStep === true ? null : joined(events[events.length - 1], event)
@@ -498,6 +517,22 @@ export function ensureAgentEvents(): void {
     subscribed = false
     console.error('agent.event: cannot subscribe', error)
   }
+}
+
+/**
+ * Lets the kept steps of Subagents `ids` of a Session go: their tree says they ended (claude-home/subagents.ts). A live
+ * Codex Session sends no event at a Subagent's end, so only its tree tells. Nothing changes while none of them is kept.
+ */
+export function dropSubagentSteps(sessionId: string, ids: readonly string[]): void {
+  const steps = useSessionLogs.getState().logs[sessionId]?.steps
+  if (steps === undefined || !ids.some((id) => steps[id] !== undefined)) return
+  useSessionLogs.setState(({ logs }) => {
+    const log = logs[sessionId]
+    if (log?.steps === undefined) return { logs }
+    const left = { ...log.steps }
+    for (const id of ids) delete left[id]
+    return { logs: { ...logs, [sessionId]: { ...log, steps: left } } }
+  })
 }
 
 const NO_STEPS: SubagentSteps = {}

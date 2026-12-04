@@ -27,7 +27,7 @@ import { buildSubagentTree, flattenSubagents, subagentSignals, type SubagentFile
 import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
-import { useSessions, type SessionLog, type SessionLogs } from '../session/store'
+import { dropSubagentSteps, useSessions, type SessionLog, type SessionLogs } from '../session/store'
 import { useClaudeHome } from './useClaudeHome'
 
 export interface SessionFiles {
@@ -271,6 +271,17 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
     if (root === undefined || ids === '') return
     for (const sessionId of ids.split('\n')) noteRunning(root, sessionId, anyRunning(trees.get(sessionId) ?? EMPTY_TREE))
   }, [root, ids, trees])
+  // The steps a Session's store keeps of a Subagent its tree says ended go (worfy-agent-activity ticket 05): a live
+  // Codex Session sends no event at a Subagent's end, so only its tree tells.
+  useEffect(() => {
+    for (const [sessionId, tree] of trees) {
+      const ended = flattenSubagents(tree).flatMap((info) => {
+        const key = info.status === 'running' ? null : subagentLineKey(info)
+        return key === null ? [] : [key]
+      })
+      if (ended.length > 0) dropSubagentSteps(sessionId, ended)
+    }
+  }, [trees])
   useEffect(() => {
     if (root !== undefined && ids !== '') noteHistory(root, history)
   }, [root, ids, history, bySession])

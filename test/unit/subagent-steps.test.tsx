@@ -183,6 +183,20 @@ describe('the status line from the kept steps', () => {
     expect(subagentLinesOf(sessionId, log()).has('toolu_kept')).toBe(false)
   })
 
+  it.each([
+    ['the turn\'s result', { type: 'result', subtype: 'error_during_execution', isError: true, error: null, text: '', costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, terminalReason: 'aborted', interrupted: true } as AgentEvent],
+    ['an idle Session', { type: 'state', state: 'idle', error: null } as AgentEvent],
+  ])('a foreground Subagent cut off by the end of its turn (%s), with no answer and no task-notification, draws no line from its kept steps', (_, end) => {
+    const sessionId = newSession()
+    const log = () => useSessionLogs.getState().logs[sessionId]
+    send(sessionId, T0, agentCall('toolu_cut'), task('started', 'a-cut', 'toolu_cut', 'local_agent'))
+    send(sessionId, T0 + 1000, call('toolu_x', 'toolu_cut', 'Read', { file_path: '/repo/x.md' }))
+    expect(subagentLinesOf(sessionId, log()).get('toolu_cut')?.text).toBe('Reading x.md')
+    send(sessionId, T0 + 2000, end)
+    expect(stepsOf(sessionId, 'toolu_cut')).toHaveLength(1)
+    expect(subagentLinesOf(sessionId, log()).has('toolu_cut')).toBe(false)
+  })
+
   it('a Codex Subagent\'s line outlives the end of its parent\'s turn: only its tree ends it', () => {
     const sessionId = newSession()
     const log = () => useSessionLogs.getState().logs[sessionId]
@@ -213,5 +227,27 @@ describe('a Bash call of a Subagent that Claude Code reports as a task (local_ba
   it('the fold gives such a task no row of its own, at its start or at its end', () => {
     const events: AgentEvent[] = [task('started', 'b-only', 'toolu_inner', 'local_bash'), task('finished', 'b-only', 'toolu_inner', 'local_bash')]
     expect(foldTranscript(events)).toEqual([])
+  })
+
+  it('one of the main thread, run in the background, stays on its Bash row: running, then completed, as before', () => {
+    const bash: AgentEvent = { type: 'tool_use', id: 'toolu_bg_bash', name: 'Bash', input: { command: 'pnpm test', run_in_background: true }, parentToolUseId: null }
+    const started = foldTranscript([bash, task('started', 'b-bg', 'toolu_bg_bash', 'local_bash'), answer('toolu_bg_bash', null, false, 'Command running in background')])
+    const runOf = (items: ReturnType<typeof foldTranscript>) => (items[0]?.kind === 'tools' ? items[0].calls[0]?.subagent : undefined)
+    expect(started).toHaveLength(1)
+    expect(runOf(started)?.status).toBeNull()
+    const ended = foldTranscript([bash, task('started', 'b-bg', 'toolu_bg_bash', 'local_bash'), answer('toolu_bg_bash', null, false, 'Command running in background'), task('finished', 'b-bg', 'toolu_bg_bash', 'local_bash')])
+    expect(ended).toHaveLength(1)
+    expect(runOf(ended)?.status).toBe('completed')
+  })
+
+  it('a live Session\'s Bash row of such a task opens into its input, not into steps', () => {
+    bridge()
+    const sessionId = newSession()
+    send(sessionId, T0, { type: 'tool_use', id: 'toolu_bg_row', name: 'Bash', input: { command: 'pnpm test', run_in_background: true }, parentToolUseId: null }, task('started', 'b-row', 'toolu_bg_row', 'local_bash'))
+    render(<LiveTranscript sessionId={sessionId} />)
+    const row = screen.getByTestId('tool-call')
+    fireEvent.click(within(row).getByRole('button', { expanded: false }))
+    expect(within(row).queryByTestId('transcript-subagent-steps')).toBeNull()
+    expect(within(row).getByText(/"command": "pnpm test"/)).toBeTruthy()
   })
 })

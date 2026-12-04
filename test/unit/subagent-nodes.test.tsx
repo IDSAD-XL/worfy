@@ -1107,6 +1107,9 @@ describe('the status line of a working Subagent', () => {
     // Its tree says done: the group of finished ones holds it, opened here, and its row has no line.
     fireEvent.click(screen.getByTestId('subagents-rail-done'))
     expect(lineOf('thr-ada')).toBeNull()
+    // The steps kept of it go with it (worfy-agent-activity ticket 05): a live Codex Session sends no end of a Subagent.
+    const steps = useSessionLogs.getState().logs[sessionId]?.steps ?? {}
+    expect(Object.keys(steps)).toEqual(['thr-bea'])
   })
 
   it('a closed Session lets its lines go; resumed, it has them again', () => {

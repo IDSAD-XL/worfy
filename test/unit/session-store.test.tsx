@@ -361,11 +361,11 @@ describe('the steps of Subagents', () => {
     expect(logOf(A)?.events).toBe(main)
     expect(logOf(A)?.first).toBe(0)
     const steps = logOf(A)?.steps ?? {}
-    expect(Object.keys(steps)).toHaveLength(agents)
-    const kept = steps['agent-7'] ?? []
+    expect(Object.keys(steps)).toHaveLength(store.KEEP_SUBAGENT_LISTS)
+    const kept = steps['agent-27'] ?? []
     expect(kept).toHaveLength(store.KEEP_SUBAGENT_EVENTS)
-    expect(kept[0]).toEqual(step(`s-7-${String(each - store.KEEP_SUBAGENT_EVENTS)}`, 'agent-7'))
-    expect(kept.at(-1)).toEqual(step(`s-7-${String(each - 1)}`, 'agent-7'))
+    expect(kept[0]).toEqual(step(`s-27-${String(each - store.KEEP_SUBAGENT_EVENTS)}`, 'agent-27'))
+    expect(kept.at(-1)).toEqual(step(`s-27-${String(each - 1)}`, 'agent-27'))
   })
 
   it('go once their Subagent finished, and all of them when the Session closes', async () => {
@@ -375,6 +375,46 @@ describe('the steps of Subagents', () => {
     expect(Object.keys(logOf(A)?.steps ?? {})).toEqual(['toolu_b'])
     accept(A, { type: 'state', state: 'closed', error: null, at: 1 })
     expect(Object.keys(logOf(A)?.steps ?? {})).toEqual([])
+    // A Session that stopped with an error lets them all go too.
+    accept(A, step('s-3', 'toolu_c'))
+    accept(A, failed)
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual([])
+  })
+
+  it('of at most KEEP_SUBAGENT_LISTS Subagents are kept: the one that stepped longest ago goes first', async () => {
+    const { store, accept, logOf } = await open()
+    const lists = store.KEEP_SUBAGENT_LISTS
+    // A Codex Session sends no end of its Subagents: only the cap bounds their lists.
+    for (let index = 0; index < lists; index += 1) accept(A, step(`s-${String(index)}`, `thr-${String(index)}`))
+    // The first one steps again: now the second stepped longest ago.
+    accept(A, step('s-again', 'thr-0'))
+    accept(A, step('s-new', 'thr-new'))
+    const kept = Object.keys(logOf(A)?.steps ?? {})
+    expect(kept).toHaveLength(lists)
+    expect(kept).not.toContain('thr-1')
+    expect(kept).toContain('thr-0')
+    expect(kept.at(-1)).toBe('thr-new')
+  })
+
+  it('of the Subagents named go when asked (their tree says they ended); the log is the same while none was kept', async () => {
+    const { store, accept, logOf } = await open()
+    accept(A, step('s-1', 'thr-done'), step('s-2', 'thr-running'))
+    const before = logOf(A)
+    store.dropSubagentSteps(A, ['thr-absent'])
+    expect(logOf(A)).toBe(before)
+    store.dropSubagentSteps('no-such-session', ['thr-done'])
+    expect(logOf('no-such-session')).toBeUndefined()
+    store.dropSubagentSteps(A, ['thr-done'])
+    expect(Object.keys(logOf(A)?.steps ?? {})).toEqual(['thr-running'])
+    expect(logOf(A)?.events).toBe(before?.events)
+  })
+
+  it('a Subagent\'s own Workflow call and its answer stay in the main list too', async () => {
+    const { accept, logOf } = await open()
+    const workflow: AgentEvent = { type: 'tool_use', id: 'toolu_wf', name: 'Workflow', input: { script: 'review' }, parentToolUseId: 'toolu_outer', at: 1 }
+    accept(A, workflow, answer('toolu_wf', 'toolu_outer'))
+    expect(logOf(A)?.events.slice(1)).toEqual([workflow, answer('toolu_wf', 'toolu_outer')])
+    expect(logOf(A)?.steps?.toolu_outer).toEqual([workflow, answer('toolu_wf', 'toolu_outer')])
   })
 
   it('a Subagent\'s own Agent call and its answer stay in the main list too: the Subagent tree reads them there', async () => {
