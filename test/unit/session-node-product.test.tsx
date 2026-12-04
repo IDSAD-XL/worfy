@@ -378,7 +378,36 @@ describe('the status line of a running Session on its Node', () => {
     expect(text.style.whiteSpace).toBe('nowrap')
     expect(text.style.overflow).toBe('hidden')
     expect(within(node).getByTestId('session-node-line').getAttribute('title')).toBe(text.textContent)
-    expect(within(node).getByTestId('session-node-answer').textContent).toBe('Mapped the first half')
+    const answer = within(node).getByTestId('session-node-answer')
+    expect(answer.textContent).toBe('Mapped the first half')
+    // The line stands above the answer.
+    expect(within(node).getByTestId('session-node-line').compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a turn without an answer keeps the room of the Node\'s body under the line, as «Working…» had it', async () => {
+    clock(T0 + 2000)
+    views = [view({ state: 'busy' })]
+    const node = await mount({ origin: 'worfy', sessionId: SAVED }, 'busy')
+    await send(prompt(T0), call('t5', 'Read', { file_path: 'notes.md' }, T0 + 1000))
+    const filler = within(node).getByTestId('session-node-quiet')
+    expect(filler.textContent).toBe('')
+    expect(filler.style.flex).toContain('1')
+    expect(within(node).getByTestId('session-node-line').compareDocumentPosition(filler) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a window opened while the Session waits for a permission: no events of the request here, the Node still says it waits, with no time', async () => {
+    clock(T0 + 4000)
+    views = [view({ state: 'needs_permission' })]
+    // The store of this window is empty: the turn and its request came before it opened.
+    const node = await mount({ origin: 'worfy', sessionId: SAVED }, 'needs permission')
+    expect(within(node).getByTestId('session-node-line-text').textContent).toBe('Waiting for your permission')
+    expect(within(node).queryByTestId('session-node-line-time')).toBeNull()
+    expect(node.textContent).not.toContain('Thinking…')
+    // A step of the turn after the answer: the line follows the events again.
+    await change({ state: 'busy', version: 2 })
+    await send(call('t6', 'Read', { file_path: 'notes.md' }, T0 + 4000))
+    expect(within(node).getByTestId('session-node-line-text').textContent).toBe('Reading notes.md')
+    expect(within(node).getByTestId('session-node-line-time').textContent).toBe('· 0 s')
   })
 
   it('a Session that waits for a permission says so, with the time since it asked', async () => {

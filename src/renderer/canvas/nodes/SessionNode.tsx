@@ -181,6 +181,9 @@ const styles = {
   quiet: { flex: 1, minHeight: 0, fontSize: 'var(--text-12)', color: 'var(--text-muted)' },
   // The status line of a running turn (worfy-agent-activity ticket 03): one line of its own, the Node's width at most.
   status: { flex: 'none', fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
+  // The same line while the open request is not known here: its text only, cut as the line's is (SubagentStatusLine).
+  waitLine: { flex: 'none', display: 'flex', minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)' },
+  waitText: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   error: { flex: 'none', fontSize: 'var(--text-11)', color: 'var(--text-secondary)', overflowWrap: 'anywhere', whiteSpace: 'pre-line' },
   // Files over the Node: the accent ring of a selected Node, dashed like the Session view's field.
   dragging: { borderColor: 'var(--accent)', borderStyle: 'dashed', boxShadow: 'var(--shadow-node), 0 0 0 1px var(--accent)' },
@@ -233,6 +236,9 @@ const refuseFiles = {
 }
 
 /** The last answer of the Session itself (not a Subagent's, not text Claude Code wrote), or null. */
+/** The line of a Session that waits for an answer to a request this window has no event of (worfy-agent-activity 03). */
+const UNSEEN_WAIT = 'Waiting for your permission'
+
 function lastAnswer(events: readonly AgentEvent[]): string | null {
   for (let at = events.length - 1; at >= 0; at -= 1) {
     const event = events[at]
@@ -591,7 +597,12 @@ function LiveSessionNode({
   const [trackStatus] = useState(statusTracker)
   const agentStatus = useMemo(() => (running ? trackStatus(log.events, log.first) : null), [running, log.events, log.first, trackStatus])
   const turn = running && (view.state === 'busy' || view.state === 'needs_permission')
-  const statusLine = turn && agentStatus !== null ? advisorLine(agentStatus) : null
+  // A window opened while the Session waits has no event of the open request (only the Session view loads them,
+  // open-requests.ts): main's state says it waits, so the line says so too, with no time, as when it asked is not known.
+  // main's state does not tell a question from a permission request: it reads as the permission.
+  const unseenWait = running && view.state === 'needs_permission' && agentStatus !== null && agentStatus.waiting.length === 0
+  const statusLine = turn && agentStatus !== null && !unseenWait ? advisorLine(agentStatus) : null
+  const lineShown = statusLine !== null || unseenWait
   const subject: SlotSubject | null = saved === undefined ? null : { kind: 'session', projectId: project.id, root: project.path, sessionId: saved }
 
   /** Starts (or resumes) the Session behind this Node; answers its id for `agent.*`, or null. */
@@ -783,13 +794,24 @@ function LiveSessionNode({
             />
         </div>
         {/* One line, cut to the Node's width; the answer, when there is one, stays under it. */}
-        {statusLine !== null ? <SubagentStatusLine line={statusLine} testId="session-node-line" style={styles.status} /> : null}
+        {statusLine !== null ? (
+          <SubagentStatusLine line={statusLine} testId="session-node-line" style={styles.status} />
+        ) : unseenWait ? (
+          <span style={styles.waitLine} title={UNSEEN_WAIT} data-testid="session-node-line">
+            <span style={styles.waitText} data-testid="session-node-line-text">
+              {UNSEEN_WAIT}
+            </span>
+          </span>
+        ) : null}
         {answer !== null ? (
           <pre className="w-mono nodrag nowheel" style={styles.answer} data-testid="session-node-answer">
             {answer}
           </pre>
-        ) : statusLine !== null ? null : (
-          <div style={styles.quiet}>{running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}</div>
+        ) : (
+          // Under a line the room stays, empty: the problem line and the badges do not move while the turn runs.
+          <div style={styles.quiet} data-testid="session-node-quiet">
+            {lineShown ? null : running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}
+          </div>
         )}
         {problem !== null ? (
           <div style={styles.error} role="alert" data-testid="session-node-error">
