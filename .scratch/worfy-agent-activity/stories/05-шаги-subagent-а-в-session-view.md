@@ -12,7 +12,7 @@ Subagent-а из rail. События Subagent-ов лежали в том же 
 
 ## 2. Store: у каждого Subagent-а свой короткий список
 
-Code: `src/renderer/session/store.ts:188-212` · key lines: 191, 195, 196, 198, 205, 206
+Code: `src/renderer/session/store.ts:207-231` · key lines: 210, 214, 215, 217, 224, 225
 
 ```ts
 function append(log: SessionLog, event: AgentEvent): Appended {
@@ -22,7 +22,7 @@ function append(log: SessionLog, event: AgentEvent): Appended {
     const own = log.steps?.[owner] ?? EMPTY
     const block = joined(own[own.length - 1], event)
     const kept = block === null ? [...own, event] : [...own.slice(0, -1), block]
-    const steps = { ...log.steps, [owner]: kept.length > KEEP_SUBAGENT_EVENTS ? kept.slice(kept.length - KEEP_SUBAGENT_EVENTS) : kept }
+    const steps = withList(log.steps, owner, kept.length > KEEP_SUBAGENT_EVENTS ? kept.slice(kept.length - KEEP_SUBAGENT_EVENTS) : kept)
     return treeSignal(own, event) ? { ...capped([...events, event], first), steps, afterStep: false } : { events, first, steps, afterStep: true }
   }
   const block = log.afterStep === true ? null : joined(events[events.length - 1], event)
@@ -45,17 +45,46 @@ function stepsAfter(steps: SubagentSteps | undefined, event: AgentEvent): Subage
 - Что делает: событие с `parentToolUseId` идёт в список своего Subagent-а `steps[id]`, не больше 100 событий
   (`KEEP_SUBAGENT_EVENTS`), а не в главный список. Свой вызов Agent или Workflow Subagent-а и ответ на него идут в оба
   списка. Delta главного потока после шага Subagent-а начинает новый блок (`afterStep`). Список уходит по концу задачи и
-  весь — при закрытии Session или ошибке.
+  весь — при закрытии Session или ошибке. `withList` ставит список того, кто шагнул, последним и держит не больше 20
+  списков (`KEEP_SUBAGENT_LISTS`): первым уходит тот, кто шагал давнее всех.
 - Почему здесь: Ticket называет `src/renderer/session/store.ts` и `KEEP_EVENTS`; spec, «Решения по реализации», «Store
   Session»: список не делит предел 5000 с главным потоком. Почему вызовы Agent идут и в главный список: дерево
   Subagent-ов читает их оттуда (`subagentSignals`, `src/shared/transcript/subagents.ts`).
 - Без него: 6000 шагов 30 Subagent-ов вытеснили бы весь главный поток; без `treeSignal` дерево потеряло бы вложенных
   Subagent-ов; без `afterStep` два блока текста главного потока склеились бы в один.
 - Требование: [Что строить](../issues/05-шаги-subagent-а-в-session-view.md#что-строить), пункт 3
-- Риски и пробелы test-ов: Subagent без `task_notification` (прерванный ход) держит свой список до закрытия Session.
-  Ответ на вызов Agent, чей `tool_use` выпал из списка в 100 событий, в главный список не попадёт.
+- Риски и пробелы test-ов: Subagent без `task_notification` (прерванный ход) держит свой список, пока его не снимет
+  дерево, предел списков или закрытие Session. Ответ на вызов Agent, чей `tool_use` выпал из списка в 100 событий, в
+  главный список не попадёт. Больше 20 Subagent-ов, работающих сразу, теряют шаги того, кто шагал давнее всех.
 
-## 3. Строка статуса: тот же модуль, шаги из списка Subagent-а
+## 3. Subagent Codex: список уходит, когда дерево говорит, что он кончился
+
+Code: `src/renderer/claude-home/subagents.ts:274-284` · key lines: 279, 282
+
+```ts
+  // The steps a Session's store keeps of a Subagent its tree says ended go (worfy-agent-activity ticket 05): a live
+  // Codex Session sends no event at a Subagent's end, so only its tree tells.
+  useEffect(() => {
+    for (const [sessionId, tree] of trees) {
+      const ended = flattenSubagents(tree).flatMap((info) => {
+        const key = info.status === 'running' ? null : subagentLineKey(info)
+        return key === null ? [] : [key]
+      })
+      if (ended.length > 0) dropSubagentSteps(sessionId, ended)
+    }
+  }, [trees])
+```
+
+- Что делает: когда дерево Session (то, что видят rail и Canvas) говорит, что Subagent не `running`, store отпускает его
+  список по тому же ключу, по которому ищется строка (`subagentLineKey`: вызов Agent или thread Codex).
+- Почему здесь: review r1 (находка high): live Session Codex не шлёт события о конце Subagent-а, и его список жил до
+  закрытия Session. Конец Subagent-а Codex знает только дерево, а дерево строится в этом хуке.
+- Без него: список Subagent-а Codex на 100 событий с выводом команд держался бы до закрытия Session.
+- Требование: [Что строить](../issues/05-шаги-subagent-а-в-session-view.md#что-строить), пункт 3
+- Риски и пробелы test-ов: дерево строится, только пока его кто-то показывает (rail, Canvas); без этого списки
+  ограничивает только `KEEP_SUBAGENT_LISTS`.
+
+## 4. Строка статуса: тот же модуль, шаги из списка Subagent-а
 
 Code: `src/renderer/session/agent-status.ts:399-412` · key lines: 404, 406, 407
 
@@ -87,7 +116,7 @@ function runningThreads(status: AgentStatus, steps: Readonly<Record<string, read
 - Риски и пробелы test-ов: строка Subagent-а Codex теперь переживает конец хода родителя; её снимает статус дерева, как
   и раньше. Test на это есть, в приложении не смотрелось.
 
-## 4. Fold: задача `local_bash` — не Subagent
+## 5. Fold: задача `local_bash` — не Subagent
 
 Code: `src/renderer/session/fold.ts:239-246` · key lines: 240, 241
 
@@ -110,7 +139,7 @@ Code: `src/renderer/session/fold.ts:239-246` · key lines: 240, 241
 - Риски и пробелы test-ов: конец задачи `local_bash`, чей старт выпал из окна, по-прежнему даёт строку. Bash в фоне
   главного потока остаётся на строке своего вызова, как до Ticket-а.
 
-## 5. Transcript: строка вызова Agent открывается в шаги, пока Subagent работает
+## 6. Transcript: строка вызова Agent открывается в шаги, пока Subagent работает
 
 Code: `src/renderer/session/Transcript.tsx:509-518` · key lines: 513, 514, 515
 
@@ -138,21 +167,30 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
 - Риски и пробелы test-ов: jsdom не нажимает Enter и Space на кнопке; test проверяет, что это обычный `<button>` в
   порядке Tab. Как список выглядит в приложении, не смотрелось.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
-- Хвост файла transcript-а (`agent-tails.ts`) — для Session, которую worfy не держит, как и был.
+- Хвост файла transcript-а (`agent-tails.ts`) не тронут. Его читают только список агентов Product Session и её панели.
+  У Session, которую worfy не держит, строка Subagent-а в transcript шагов не открывает; шаги показывает transcript
+  самого Subagent-а, открытый из rail, как и до Ticket-а.
 - Разбор `task_started` и `task_notification` (`src/shared/vendors/claude/events.ts`): `task_type` есть только у старта,
   и fold запоминает id задачи.
 - e2e `test/e2e/session-view.spec.ts`: пункты «Готово, когда» — component и unit test-ы.
 
-## 7. Как проверено
+## 8. Как проверено
 
 - Новые test-ы до правки: 7 из 8 в `test/unit/subagent-steps.test.tsx` и 5 в `test/unit/session-store.test.tsx` —
   exit 1; восьмой, transcript из файла, держит прежний вид и зелёный. После правки — exit 0.
 - Восемь mutant-ов своего кода, каждый роняет test: шаги и в главном списке; у списка нет предела; список не уходит по
   концу задачи; конец `local_bash` даёт строку; строка Agent открыта и после конца; ошибка шага как `done`; `ended` не
   проверяется; delta главного потока склеивается через шаг Subagent-а.
-- Все unit и contract test-ы затронутых модулей — 71 файл, 1862 test-а, exit 0. `pnpm typecheck`, `pnpm lint` —
+- Review r1 (`REJECTED`): списки Subagent-ов Codex не уходили (high) и три mutant-а выживали (medium). Добавлены
+  конец списка по дереву и предел числа списков; test-ы на них до правки красные (3). Test-ы, которые теперь убивают
+  выжившие mutant-ы: вложенный Workflow в store; конец хода (`result` и `idle`) без ответа — строки нет; Bash в фоне
+  главного потока держит `running`/`completed`; строка такого Bash открывается в ввод, не в шаги; Session с ошибкой
+  отпускает все списки. Девять mutant-ов раунда, каждый красный: нет `WORKFLOW_TOOL`; нет `error`; нет `!call`; нет
+  `AGENT_TOOLS.has`; `result` и `idle` не кладут в `ended` (два); нет предела списков; список не встаёт в конец;
+  нет сброса по дереву.
+- Все unit и contract test-ы затронутых модулей — 71 файл, 1869 test-ов, exit 0. `pnpm typecheck`, `pnpm lint` —
   exit 0. Gate fast не запускался по брифу; `pnpm test` целиком гонит CI.
 
 ## Проверить себя
@@ -160,7 +198,10 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
 1. Почему вызов Agent, который сделал сам Subagent, кладётся и в главный список, хотя остальные его события — нет?
    - Ответ: дерево Subagent-ов строит вложенных Subagent-ов из сигналов главного списка; без этого вызова оно бы их
      потеряло.
-   - Строки: `src/renderer/session/store.ts:196`
+   - Строки: `src/renderer/session/store.ts:215`
+4. Почему список Subagent-а Codex снимает дерево, а не событие store?
+   - Ответ: live Session Codex не шлёт события о конце Subagent-а; что он кончился, знает только дерево.
+   - Строки: `src/renderer/claude-home/subagents.ts:279`, `src/renderer/claude-home/subagents.ts:282`
 2. Шаги Subagent-а остались в store, а его вызов Agent уже ответил без `task_notification`. Почему строки нет?
    - Ответ: ответ вызова кладёт id Subagent-а в `ended`, и `runningThreads` пропускает его оставшиеся шаги.
    - Строки: `src/renderer/session/agent-status.ts:407`

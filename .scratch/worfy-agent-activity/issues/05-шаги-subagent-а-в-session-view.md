@@ -45,14 +45,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 
 - [ ] Component test: строка работающего Subagent-а открывается щелчком и клавишей; внутри шаги со временем и итогом;
       новый шаг появляется без перезагрузки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx` exit 0 · mac - · b7d1f927d6b98ffc2eb0ec8332cbb4b04355c8de
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx` exit 0 · mac - · 1867bb2689048502ba3079b0965b69b9c48fc3a5
 - [ ] Component test: после конца Subagent-а строка закрыта и выглядит как до Ticket-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · b7d1f927d6b98ffc2eb0ec8332cbb4b04355c8de
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · 1867bb2689048502ba3079b0965b69b9c48fc3a5
 - [ ] Unit test store: шаги многих Subagent-ов не вытесняют события главного потока из окна в 5000 событий; список
       шагов одного Subagent-а ограничен.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx` exit 0 · mac - · b7d1f927d6b98ffc2eb0ec8332cbb4b04355c8de
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-store.test.tsx test/unit/subagent-nodes.test.tsx` exit 0 · mac - · 1867bb2689048502ba3079b0965b69b9c48fc3a5
 - [ ] Unit test: `task_started` и `task_notification` с `task_type: local_bash` не дают строки Subagent-а и не входят
       в его шаги; шаг этого вызова Bash начинается с `tool_use` и кончается `tool_result`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx` exit 0 · mac - · b7d1f927d6b98ffc2eb0ec8332cbb4b04355c8de
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-steps.test.tsx` exit 0 · mac - · 1867bb2689048502ba3079b0965b69b9c48fc3a5
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -67,8 +71,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 
 **Store Session** (`src/renderer/session/store.ts`). Событие с `parentToolUseId` (вызов, ответ, текст, delta
 Subagent-а) в главный список больше не идёт. У каждого Subagent-а свой список `steps[id]` — последние
 `KEEP_SUBAGENT_EVENTS` = 100 событий. Ключ — id из `parentToolUseId`: вызов Agent у Claude Code, thread у Codex. Список
-уходит по `task_notification` его задачи и весь — при `state: closed` или `error`. Так шаги Subagent-ов не вытесняют
-главный поток из 5000 событий. Delta главного потока после шага Subagent-а начинает свой блок (`afterStep`), как и
+уходит по `task_notification` его задачи, когда дерево Subagent-ов говорит, что он кончился (`dropSubagentSteps` из
+`useSubagentTrees`: live Session Codex не шлёт события о конце Subagent-а), и весь — при `state: closed` или `error`.
+Списков не больше `KEEP_SUBAGENT_LISTS` = 20: первым уходит Subagent, который шагал давнее всех. Так шаги Subagent-ов не
+вытесняют главный поток из 5000 событий и не копятся без предела. Delta главного потока после шага Subagent-а начинает свой блок (`afterStep`), как и
 раньше, когда между ними стояло событие Subagent-а.
 
 **Строка статуса** — тот же модуль Ticket-а 02, без второго источника. `agentStatusLines(status, steps)` берёт поток
@@ -89,6 +95,23 @@ delta); зелёный восьмой — transcript из файла, он де�
 нет предела; список не уходит по концу задачи; конец задачи `local_bash` даёт строку; строка Agent открыта и после
 конца; ошибка шага показана как `done`; `ended` не проверяется; delta главного потока склеивается через шаг Subagent-а.
 
+Review r1 (`REJECTED`). Находка high: списки Subagent-ов Codex не уходили до закрытия Session, а их число не было
+ограничено. Добавлены конец списка по дереву и предел числа списков. Их test-ы до правки красные: 3 (два в
+`session-store`, один — в test-е rail-а Codex в `subagent-nodes`). Три находки medium — test-ы на выжившие mutant-ы:
+вложенный Workflow в store; конец хода (`result` и `idle`) без ответа и `task_notification` — строки нет; задача
+`local_bash` Bash-а главного потока держит на его строке `running`, потом `completed`. По находкам low: строка такого
+Bash открывается в ввод, а не в шаги; Session с ошибкой отпускает все списки; в `docs/features/sessions.md` исправлены
+опечатка и фраза про конец списка Codex. Девять mutant-ов раунда, каждый красный: нет `WORKFLOW_TOOL`; нет `error`;
+нет `!call`; нет `AGENT_TOOLS.has`; `result` не кладёт в `ended`; `idle` не кладёт в `ended`; нет предела списков;
+список того, кто шагнул, не встаёт в конец; нет сброса по дереву.
+
+**`agent-tails.ts`** (вопрос review r1). Файл не тронут, и шагов в transcript Session, которую worfy не держит, он не
+даёт. Его читают только список агентов Product Session и её панели (`ProductAgentsList.tsx`, `ProductRailPanels.tsx`).
+У Session, которую worfy не держит, transcript читается из файла, и строка Subagent-а в нём шагов не открывает. Шаги
+такого Subagent-а показывает его собственный transcript, открытый из rail (перечитывается раз в 2 с), как и до
+Ticket-а. Открыть шаги прямо в строке такой Session — не сделано: для этого строке нужен хвост файла Subagent-а, а
+Ticket (пункт 4) отдаёт хвост файла только этой Session и не требует строки.
+
 Решено по ходу, где Ticket молчит или расходится с кодом:
 
 - **Вне «Где в коде»:** `src/renderer/session/agent-status.ts` и `src/renderer/claude-home/subagents.ts`. Строка
@@ -97,14 +120,16 @@ delta); зелёный восьмой — transcript из файла, он де�
   `WORKFLOW_TOOL`.
 - **Дерево Subagent-ов.** Свой вызов Agent или Workflow у Subagent-а и ответ на него идут и в главный список, и в
   шаги: дерево (`subagentSignals`) строит вложенных Subagent-ов из главного списка.
-- **Строка Codex.** Список шагов Subagent-а Codex живёт, пока его не снимет закрытие Session; строку по-прежнему
-  снимает статус дерева. Раньше конец хода родителя убирал её до следующего шага; теперь она остаётся.
+- **Строка Codex.** Список шагов Subagent-а Codex живёт, пока его не снимет дерево, предел списков или закрытие
+  Session; строку по-прежнему снимает статус дерева. Раньше конец хода родителя убирал её до следующего шага; теперь
+  она остаётся. Дерево строится, только пока его показывают rail или Canvas; без них списки ограничивает предел.
 - **Bash в фоне главного потока.** Задача `local_bash`, чей вызов Bash есть в главном потоке, по-прежнему стоит на
   строке этого вызова (`running`, потом `completed`), как до Ticket-а. Шагов у такой строки нет: в шаги открывается только
   строка вызова Agent (`AGENT_TOOLS`).
 - **Строка вызова Agent**, пока Subagent работает, открывается в шаги, а под ними — ввод вызова, как раньше. Своё
   состояние «открыто» у шагов отдельное, поэтому после конца строка закрыта.
-- **Сколько хранить и показывать:** 100 событий на Subagent-а и 10 шагов в строке. Ticket чисел не называет.
+- **Сколько хранить и показывать:** 100 событий на Subagent-а, списки 20 Subagent-ов и 10 шагов в строке. Ticket
+  чисел не называет. Больше 20 Subagent-ов, работающих сразу, теряют шаги того, кто шагал давнее всех.
 - **e2e** `test/e2e/session-view.spec.ts` не правился: пункты «Готово, когда» — component и unit test-ы.
 - **Feature page:** `docs/features/sessions.md` — абзац «Steps», поток данных store, строка Implementation. Русский
   перевод не правился (ADR-0088).
