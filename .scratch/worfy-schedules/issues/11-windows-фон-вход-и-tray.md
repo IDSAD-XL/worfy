@@ -1,7 +1,8 @@
 # 11: Windows — работа в фоне, запуск при входе и значок в tray
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T16:15Z
+Branch: worfy-schedules/11
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решения по реализации» («Windows»); решения владельца Q11 grilling-а и
 Q5 spec-а; «Волны», Wave 6
