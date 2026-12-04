@@ -24,7 +24,7 @@ import { relative, sep } from 'node:path'
 import { watch } from 'chokidar'
 import { CARD_ID_PATTERN, type CardInfo } from '../../shared/ipc/cards'
 import { closeForGood } from '../chokidar-close'
-import { LinkSafeWatch, type WatchFs } from '../link-safe-watch'
+import { LinkSafeWatch, nodeWatchFs, type WatchFs } from '../link-safe-watch'
 import type { WatchEvent } from '../watch-gone'
 import { projectStore } from '../projects/store'
 import { leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
@@ -138,6 +138,8 @@ export class CardStore {
   private readonly revisions = new Map<string, number>()
   /** The Cards of each Project that info() was asked about: the ones somebody may be showing. */
   private readonly asked = new Map<string, Set<string>>()
+  /** The Projects watch() was called for: every Card of theirs is wanted, also one nobody asked about yet. */
+  private readonly whole = new Set<string>()
   private readonly watchers = new Map<string, CardsWatch>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly listeners = new Set<(info: CardInfo) => void>()
@@ -230,6 +232,7 @@ export class CardStore {
    */
   watch(projectId: string): void {
     this.cardsDir(projectId)
+    this.whole.add(projectId)
     this.watchProject(projectId)
   }
 
@@ -262,7 +265,12 @@ export class CardStore {
           // so by a report with no name. Any Card may have changed unseen, and nothing else reads
           // a Card again, so every Card that was asked about is.
           if (path === dir) {
-            for (const cardId of this.asked.get(projectId) ?? []) this.schedule(projectId, cardId)
+            const asked = this.asked.get(projectId) ?? new Set<string>()
+            for (const cardId of asked) this.schedule(projectId, cardId)
+            // A Card that came while the folder was not watched — the first Card made the folder, and was written
+            // before its watch began — is named by no event either. For a Project watch() was called for, every
+            // Card is wanted: the folder is listed (no link followed) and each Card in it read too.
+            if (this.whole.has(projectId)) void this.reportUnasked(projectId, dir, asked)
             return
           }
           const [cardId] = names(path)
@@ -286,6 +294,18 @@ export class CardStore {
     })
     watcher.on('error', failed)
     this.watchers.set(projectId, { close: () => closeForGood(watcher) })
+  }
+
+  /** Reads each Card in the Cards folder that was not asked about, as a change of it. */
+  private async reportUnasked(projectId: string, dir: string, asked: ReadonlySet<string>): Promise<void> {
+    let entries: { name: string; kind: string }[]
+    try {
+      entries = await (this.options.watchFs ?? nodeWatchFs).list(dir)
+    } catch (error) {
+      console.error(`[cards] could not list the Cards of ${projectId}`, error)
+      return
+    }
+    for (const entry of entries) if (entry.kind !== 'file' && CARD_ID_PATTERN.test(entry.name) && !asked.has(entry.name)) this.schedule(projectId, entry.name)
   }
 
   private schedule(projectId: string, cardId: string): void {
@@ -328,6 +348,7 @@ export class CardStore {
       if (listed.has(projectId)) continue
       this.watchers.delete(projectId)
       this.asked.delete(projectId)
+      this.whole.delete(projectId)
       Promise.resolve(watcher.close()).catch((error: unknown) => console.error(`[cards] could not stop watching the Cards of ${projectId}`, error))
     }
   }

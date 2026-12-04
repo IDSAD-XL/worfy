@@ -84,7 +84,11 @@ Source: [spec.md](../spec.md), «Ticket-ы», 03; «Решено советни�
   процессом (`hashPrototypes` в `src/main/results/sources.ts`): git переводит переносы строк по `core.autocrlf` и
   атрибутам, как при сравнении с commit-ом, — файл с CRLF на Windows остаётся версией main.
 - **Card-ы** — `follow` сам запускает наблюдение Card store за Project-ом (`watch` в `src/main/cards/store.ts`):
-  раньше оно начиналось только с чтения первой Card, и первая Card Project-а без Card-ов не была событием.
+  раньше оно начиналось только с чтения первой Card, и первая Card Project-а без Card-ов не была событием. На Windows
+  папка Card-ов, которой ещё нет, ждётся на папке выше; первая Card пишется до того, как её папка наблюдается, и
+  приходит только отчёт о самой папке, а он перечитывал лишь Card-ы, о которых спрашивали. Для Project-а, у которого
+  вызван `watch`, отчёт о папке теперь читает и каждую Card в ней (`reportUnasked`; test в
+  `test/unit/cards-watch.test.ts` на модели диска Windows).
 - **Источники** — `src/main/results/sources.ts`; **hub** — `src/main/results/hub.ts`: не чаще раза в `gapMs` (1 с) на
   Project, одинаковый список не отправляется, последний подписчик уходит — Project больше не читается.
 - **Каналы** — `results.get`, `results.close`, `results.changed`, все `project`/`read`
