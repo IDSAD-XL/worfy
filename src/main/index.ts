@@ -55,6 +55,7 @@ import { startAppWatchdog } from './perf/watchdog'
 import { projectStore } from './projects/store'
 import { appSubagentCalls, followShutdown, OpenCalls, QUIT_HALT_TURN_MS, QuitGrace, quitSteps, setAppQuitGrace } from './quit-grace'
 import { quietWindows } from './quiet-windows'
+import { startSchedules } from './schedules/app'
 import { registerAppSchemes } from './schemes'
 import { appSettingsStore } from './settings/store'
 import { checkDataFolder, inStep, reportStartupFailure } from './startup-failure'
@@ -290,6 +291,14 @@ function start(): void {
         app.on('will-quit', startAttentionCore())
       } catch (error) {
         console.error('[assistant] the attention core did not start', error)
+      }
+      // The scheduler of the Schedules (worfy-schedules ticket 05): after the core, whose items its runs raise, and after
+      // the notifications. It deals with the dates missed while worfy was closed at once, and with those the Mac slept
+      // through on waking. Not a startup step: worfy runs without it.
+      try {
+        app.on('will-quit', startSchedules(powerMonitor))
+      } catch (error) {
+        console.error('[schedules] the scheduler did not start', error)
       }
       // The Assistant's section and its own notifications (worfy-assistant ticket 14): after the core, whose items they show.
       try {

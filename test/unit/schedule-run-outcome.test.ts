@@ -256,6 +256,8 @@ describe('noticeOf: the table of failures, Attention items and notifications', (
     expect(noticeOf({ kind: 'missed', reason: 'Mac asleep', count: 2 })).toEqual({ item: null, notify: false })
     expect(noticeOf({ kind: 'skipped', reason: 'Limits' })).toEqual({ item: null, notify: false })
     expect(noticeOf({ kind: 'skipped', reason: 'previous run still in progress' })).toEqual({ item: null, notify: false })
+    // The pause of the Project (worfy-polish 183, ticket 05): the person paused it, so nothing tells them of it.
+    expect(noticeOf({ kind: 'skipped', reason: 'Project is paused' })).toEqual({ item: null, notify: false })
   })
 
   it('a notification on Interrupted, Error, Timed out and Needs you; an item on Needs you', () => {
@@ -503,6 +505,70 @@ describe('ScheduledRuns: one run', () => {
     expect(h.session.interrupted).toBe(true)
     expect((await ended).outcome).toEqual({ kind: 'timed-out' })
     expect(h.notes).toEqual([{ title: 'Nightly audit', body: 'Timed out after 2 hours in demo', sessionId: 'session-1' }])
+  })
+
+  it('Timed out with a grace: the Session is stopped only after the grace, unless the interrupted turn ends first (ticket 05)', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      const timing = h.runs.timeOut(SCHEDULE_ID, 60_000)
+      await vi.advanceTimersByTimeAsync(59_000)
+      expect(h.session.interrupted).toBe(true)
+      expect(h.session.closed).toBe(false)
+      await vi.advanceTimersByTimeAsync(1_000)
+      await timing
+      expect(h.session.closed).toBe(true)
+      expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+
+      const early = harness()
+      const second = await early.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      const stopping = early.runs.timeOut(SCHEDULE_ID, 60_000)
+      await vi.advanceTimersByTimeAsync(10_000)
+      // The interrupted turn ends: the run ends Timed out now, not a minute later, and nothing else of the turn counts.
+      early.session.emit(result({ interrupted: true }))
+      await stopping
+      expect(early.session.closed).toBe(true)
+      expect((await second.ended).outcome).toEqual({ kind: 'timed-out' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an interrupt that never answers (a hung agent) does not hold Timed out: after the grace the Session is stopped', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      h.session.interrupt = () => {
+        h.session.interrupted = true
+        return new Promise<void>(() => undefined)
+      }
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      void h.runs.timeOut(SCHEDULE_ID, 60_000)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(h.session.interrupted).toBe(true)
+      expect(h.session.closed).toBe(true)
+      expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+      expect(h.runs.running(SCHEDULE_ID)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an end the Session reaches while it is timed out is Timed out, not Error', async () => {
+    vi.useFakeTimers()
+    try {
+      const h = harness()
+      const { ended } = await h.runs.start(SCHEDULE_ID, 'scheduled', PLANNED)
+      const timing = h.runs.timeOut(SCHEDULE_ID, 60_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+      h.session.emit(at({ type: 'state', state: 'closed' }))
+      await vi.advanceTimersByTimeAsync(60_000)
+      await timing
+      expect((await ended).outcome).toEqual({ kind: 'timed-out' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

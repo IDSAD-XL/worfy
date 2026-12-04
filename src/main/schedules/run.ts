@@ -333,6 +333,7 @@ export function noticeOf(notice: RunNotice): { item: ScheduleItemKind | null; no
           return { item: 'needs-accept', notify: true }
         case 'Limits':
         case 'previous run still in progress':
+        case 'Project is paused':
           return { item: null, notify: false }
       }
   }
@@ -368,6 +369,8 @@ function noticeText(notice: RunNotice, project: string): string {
           return `Skipped in ${project}: Limits`
         case 'previous run still in progress':
           return `Skipped in ${project}: previous run still in progress`
+        case 'Project is paused':
+          return `Skipped in ${project}: Project is paused`
       }
   }
 }
@@ -472,6 +475,8 @@ interface Running {
   /** How many items the run raised: the revision of the next. */
   raised: number
   finishing: boolean
+  /** While the run is timed out (timeOut): called when its interrupted turn ends; null before. */
+  timingOut: (() => void) | null
   unobserve: () => void
   done: (line: ScheduledRun) => void
 }
@@ -511,11 +516,23 @@ export class ScheduledRuns {
     }
   }
 
-  /** The run of the Schedule went past its 2 hours (the scheduler's call): its turn is interrupted, and it ends Timed out. */
-  async timeOut(scheduleId: string): Promise<void> {
+  /**
+   * The run of the Schedule went past its 2 hours (the scheduler's call, ticket 05): its turn is interrupted, and the run
+   * ends Timed out once the turn ends or `graceMs` passed, whichever is first — then the Session is stopped. Whatever end
+   * the Session reaches meanwhile is Timed out too. The interrupt is not awaited (as Session.interruptTurn): the agent of
+   * a run that reaches 2 hours may hang, and its interrupt then never answers.
+   */
+  async timeOut(scheduleId: string, graceMs = 0): Promise<void> {
     const run = this.runs.get(scheduleId)
-    if (run === undefined || run.finishing) return
-    await run.session.interrupt().catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the interrupt failed`, error))
+    if (run === undefined || run.finishing || run.timingOut !== null) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const turnEnded = new Promise<void>((done) => {
+      run.timingOut = done
+      timer = setTimeout(done, graceMs)
+    })
+    void run.session.interrupt().catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the interrupt failed`, error))
+    await turnEnded
+    clearTimeout(timer)
     await this.finish(run, { kind: 'timed-out' })
   }
 
@@ -619,7 +636,7 @@ export class ScheduledRuns {
   private watch(schedule: Schedule, project: RunProject | null, line: ScheduledRun, made: Running['made'], approval: ScheduleApproval | null, session: RunSession): Promise<ScheduledRun> {
     return new Promise<ScheduledRun>((done) => {
       const id = session.sessionId()
-      const run: Running = { schedule, project, line, made, approval, session, watch: new RunWatch(vendorLabel(schedule.vendor as VendorId)), ids: new Set([id]), raised: 0, finishing: false, unobserve: () => undefined, done }
+      const run: Running = { schedule, project, line, made, approval, session, watch: new RunWatch(vendorLabel(schedule.vendor as VendorId)), ids: new Set([id]), raised: 0, finishing: false, timingOut: null, unobserve: () => undefined, done }
       this.runs.set(schedule.id, run)
       markRunSession(id)
       run.unobserve = session.observe((sessionId, event) => this.event(run, sessionId, event))
@@ -631,6 +648,11 @@ export class ScheduledRuns {
       renameRunSession(event.from, sessionId)
       run.ids.add(sessionId)
       run.line = { ...run.line, sessionId }
+    }
+    if (run.timingOut !== null) {
+      // Timed out: the end of the interrupted turn, or any other end, only ends the wait; the outcome is Timed out.
+      if ((event.type === 'result' && event.interrupted) || run.watch.take(event).some((signal) => signal.kind === 'end')) run.timingOut()
+      return
     }
     for (const signal of run.watch.take(event)) {
       if (signal.kind === 'needs-you') this.alert(run.schedule, run.project, { kind: 'needs-you', reason: signal.reason }, sessionId, `${run.line.id}:${++run.raised}`)

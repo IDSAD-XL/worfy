@@ -110,8 +110,8 @@ export const checkedRuleSchema = z.strictObject(recurrenceRuleSchema.shape)
 export const SCHEDULE_STATES = ['Active', 'Paused', 'Needs Accept', 'Finished'] as const
 export type ScheduleState = (typeof SCHEDULE_STATES)[number]
 
-/** Why a date had no run. */
-export const SKIP_REASONS = ['Limits', 'previous run still in progress', 'Project not found', 'model not available', 'consent lost'] as const
+/** Why a date had no run. «Project is paused»: the pause of the Project (worfy-polish 183) holds what the scheduler starts. */
+export const SKIP_REASONS = ['Limits', 'previous run still in progress', 'Project not found', 'model not available', 'consent lost', 'Project is paused'] as const
 
 const reasonText = z.string().min(1).max(2_000)
 
