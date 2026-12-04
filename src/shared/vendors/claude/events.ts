@@ -484,7 +484,7 @@ const sdkTokens = z.object({ name: z.string(), tokens: z.number() })
 
 /** The breakdown of the same answer, as much of it as `detail: 'summary'` gives (worfy-agent-activity ticket 07). */
 const sdkContextBreakdown = z.object({
-  categories: z.array(z.object({ name: z.string(), tokens: z.number(), kind: z.enum(['used', 'free', 'buffer', 'deferred']) })).min(1),
+  categories: z.array(z.object({ id: optStr, name: z.string(), tokens: z.number(), kind: z.enum(['used', 'free', 'buffer', 'deferred']) })).min(1),
   memoryFiles: z.array(z.object({ path: z.string(), tokens: z.number() })).nullish(),
   mcpTools: z.array(z.object({ name: z.string(), serverName: z.string(), tokens: z.number(), isLoaded: z.boolean().nullish() })).nullish(),
   systemTools: z.array(sdkTokens).nullish(),
@@ -509,9 +509,18 @@ type SdkContextBreakdown = z.output<typeof sdkContextBreakdown>
 export const CONTEXT_ITEMS_LIMIT = 5
 
 /**
- * The part of each category name Claude Code gives (its `/context` rows); any other is `other`. A
- * Map, so a name like "constructor" finds nothing rather than a key every object has.
+ * The part of each category `id` the SDK gives (SDKControlGetContextUsageResponse, "stable where the
+ * English name is not"). The seven parts carry their own id; the SDK's other ids (instructions of MCP
+ * servers, deferred tools, buffers, free space) are `other`. An id not listed here is a later CLI's
+ * and counts as absent: the name decides. Maps, so a name like "constructor" finds nothing rather
+ * than a key every object has.
  */
+const PART_OF_ID = new Map<string, ContextPartId>([
+  ...CONTEXT_PARTS.filter((part) => part !== 'other').map((part): [string, ContextPartId] => [part, part]),
+  ...['mcp_instructions', 'mcp_tools_deferred', 'system_tools_deferred', 'autocompact_buffer', 'compact_buffer', 'free_space'].map((id): [string, ContextPartId] => [id, 'other']),
+])
+
+/** The part of each category name of a CLI that gives no `id` (its `/context` rows); any other name is `other`. */
 const PART_OF_CATEGORY = new Map<string, ContextPartId>([
   ['messages', 'messages'],
   ['system tools', 'system_tools'],
@@ -587,7 +596,7 @@ function contextBreakdownOf(answer: unknown): ContextBreakdown | undefined {
   const parts: ContextPart[] = m.categories
     .filter((category) => category.kind === 'used')
     .map((category) => {
-      const part = PART_OF_CATEGORY.get(category.name.trim().toLowerCase()) ?? 'other'
+      const part = PART_OF_ID.get(category.id ?? '') ?? PART_OF_CATEGORY.get(category.name.trim().toLowerCase()) ?? 'other'
       return { part, name: category.name, tokens: category.tokens, items: itemsOf(part, m) }
     })
   // A stable sort: two parts Claude Code gives the same place keep its order.
