@@ -1,7 +1,8 @@
 # 06 — Сводка Epic-а в шапке Epic frame: возвраты по Ticket-ам Epic-а, самые частые первыми
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T22:50Z
+Branch: worfy-ticket-path/06
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», пункт 4; «Решения владельца», 2026-12-04, ответы на вопросы 1–3
 (сводка по кнопке; «причина неизвестна» отдельной строкой; вариант A, список по частоте); «Решено советником» («Чтение и
@@ -45,6 +46,71 @@ Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», пункт 
 
 - [ ] Component test-ы: сводка — пары «откуда → куда» со счётом, самые частые первыми; «причина неизвестна» отдельной
       строкой; индикатор чтения, пока идёт чтение.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-returns-action.test.tsx test/unit/epic-returns.test.ts` exit 0 · mac - · f33efe1e5726d3cc7d2b2e36cb9b8168f0ed8019
 - [ ] Contract test на fake `gh`: сводка читает только по нажатию; число вызовов на Epic из 28 Ticket-ов не больше 84.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-returns.test.ts` exit 0 · mac - · f33efe1e5726d3cc7d2b2e36cb9b8168f0ed8019
 - [ ] axe без нарушений; действие открывается с клавиатуры.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Действие «Returns» в шапке Epic frame (`src/renderer/canvas/actions/EpicReturns.tsx`, `order = 47`, `EpicReturns.tsx:14`:
+справа от «N sessions» с order 40 и «Code story» с order 45). Слот действий собирает его сам, `EpicFrameNode.tsx` не
+менялся. Нажатие открывает popover kit-а «Returns · <epic>»:
+
+- Чтение — только при открытии: `invoke('epicReturns.read', …)` (`EpicReturns.tsx:87`). Пока main читает, на месте
+  сводки строка `role="status"` «Reading the paths of N Tickets…». Каждое открытие спрашивает main заново; ответ
+  прежнего открытия не показывается (`EpicReturns.tsx:88`).
+- Вид — вариант A прототипа: строка на пару «откуда → куда», полоса по счёту, `×N`, под ней причины со счётом и
+  номера Ticket-ов (`05×2`). Самые частые первыми (`epic-returns.ts:46`). Возвраты «new commit · reason unknown» (и
+  `reason unknown` из Run) в пары не входят: одна отдельная строка «New commit · reason unknown ×N» со своими парами и
+  Ticket-ами (`isUnknown`, `src/shared/flight-recorder/epic-returns.ts:36`). Ticket-ы, чей путь не прочитан, и
+  источники, которые не ответили, перечислены под списком.
+- Подсчёт — чистая функция `epicReturns` (`src/shared/flight-recorder/epic-returns.ts:74`) над `returns` путей модели
+  Ticket-а 01. Без вызовов модели; ничего не пишется.
+
+Main:
+
+- Канал `epicReturns.read` (`src/shared/ipc/epic-returns.ts:44`), `project` и `read`, как каналы `ticketPath`:
+  Linked machine с доступом на чтение спрашивает так же. Обработчик — `src/main/ipc/epic-returns.ts`, сводка считается
+  при каждом вызове (`summaryOf`, `epic-returns.ts:13`), не хранится.
+- `TicketPathReader.readEpic` (`src/main/flight-recorder/ticket-path-reader.ts:205`). Пути, которые reader уже держит
+  (или читает), берутся как есть. Остальные читаются по одному и остаются в памяти, как любой путь по запросу. Profile
+  читается один раз на сводку (`ticket-path-reader.ts:410`), GitHub — одним поиском на все ветки Epic-а
+  (`prefix: \`${epic}/\``, `ticket-path-reader.ts:217`; использование — `ticket-path-reader.ts:418`).
+- `GithubReader.read` получил параметр `prefix` (`src/main/flight-recorder/github.ts`): PR-ы веток под префиксом
+  берутся из одного `gh pr list --state all --search head:<epic>/ --limit 100` (`github.ts:134`), дальше — запуски CI
+  каждой ветки с PR-ом. Поиск GitHub ловит и чужие ветки по словам имени — берутся только точные ветки Ticket-ов.
+  Ветка вне префикса (`Branch:` с другим именем) ищется по-старому, `--head` (`github.ts:144`). Полная страница
+  поиска (100 PR-ов) могла что-то потерять — тогда каждая ветка ищется отдельно (`github.ts:135`).
+
+Число вызовов `gh` на Epic из 28 Ticket-ов, все с PR-ом: до — 56 (по 2 на Ticket через `read`), после — 29 (1 поиск +
+28 `run list`); в contract test-е (24 с PR-ом, 4 в Queued) — 25. При полной странице поиска — 1 + 28 + 28 = 57. Бюджет
+spec-а — 84. Поиск `head:<prefix>` проверен один раз на настоящем GitHub (read-only): `head:worfy-ticket-path/` отдал
+PR-ы веток 01, 02, 03 этого Epic-а и не отдал `fix/ticket-path-unknown-cause`.
+
+Выбор, где Ticket молчит:
+
+- Название действия — «Returns», как в прототипе.
+- «Причина неизвестна» — одна строка на Epic, в пары она не входит; её пары и Ticket-ы названы в той же строке.
+  Прототип показывал такие возвраты отдельными парами; владелец (вопрос 2) сказал «отдельной строкой».
+- Сводка читает и Ticket-ы в Queued: у них нет PR-а, поиск их покрывает без лишних вызовов.
+- Сводка спрашивает main при каждом открытии; повторное открытие дешёвое — пути держит reader.
+- Канал вынесен в свой файл `src/shared/ipc/epic-returns.ts`, а не в `src/shared/ipc/ticket-path.ts`: бриф Orchestrator-а
+  просил не трогать этот файл до merge #2636.
+- Индекс поиска GitHub может отставать на минуты: PR, открытый только что, поиск может не найти. Такой Ticket в
+  сводке будет без PR-а, пока его путь не перечитает опрос или `ticketPath.get`. Отдельной проверки нет.
+
+Файлы вне «Где в коде»: `src/main/flight-recorder/github.ts` (вызовы `gh` пути живут здесь, а не в
+`src/main/github/prs.ts`, который назван в Ticket-е), `src/main/flight-recorder/ticket-path-reader.ts`,
+`src/main/ipc/epic-returns.ts`, `src/shared/ipc/epic-returns.ts`, `src/shared/flight-recorder/epic-returns.ts`,
+`src/renderer/canvas/actions/epic-returns.css`, `test/unit/link-access.test.ts` (канал в `READ_CALLS`).
+`EpicFrameNode.tsx` и `prs.ts` не менялись.
+
+Чего здесь нет:
+
+- axe и открытие с клавиатуры в собранном приложении — e2e `test/e2e/epic-returns.spec.ts`, локально не запускался
+  (бриф: без локального e2e), идёт в CI. Component test проверяет, что действие — обычный `<button>` в порядке Tab, с
+  именем и `aria-expanded`, а popup назван.
+- `pnpm test` целиком локально не запускался; запущены все unit и contract test-ы затронутых модулей.
+- Feature pages не менялись: сводку Epic-а в `docs/features/epic-frames.md` и ru описывает Ticket 07.

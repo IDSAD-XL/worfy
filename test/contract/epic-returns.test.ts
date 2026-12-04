@@ -4,7 +4,7 @@
 // stand-in and a git stand-in that count their calls. The summary reads only when asked: neither the poll of the
 // Tickets in work nor the path of one Ticket runs its search. An Epic of 28 Tickets costs at most 84 gh calls (the
 // spec's budget): one search for the PRs of every branch of the Epic, `head:<epic>/`, then the runs of each branch with
-// a PR — 29 here, where a read of each Ticket would cost 56. Paths kept are not read again. The channel is `project` and
+// a PR — 25 here (24 Tickets with a PR), where a read of each Ticket would cost 52. Paths kept are not read again. The channel is `project` and
 // `read`, so a Linked machine with read-only access asks it as a window does. Nothing here reaches GitHub.
 import { afterEach, describe, expect, it } from 'vitest'
 import { PREFIX_SEARCH_LIMIT } from '../../src/main/flight-recorder/github'
@@ -134,7 +134,7 @@ describe('the summary of an Epic, read by the reader', () => {
     expect(w.searches()).toBe(1)
   })
 
-  it('an Epic of 28 Tickets costs one search and the runs of each branch with a PR: 29 gh calls, within 84', async () => {
+  it('an Epic of 28 Tickets costs one search and the runs of each branch with a PR: 25 gh calls, within 84', async () => {
     const w = world(EPIC_28)
     const paths = await w.reader.readEpic(PROJECT, EPIC)
 

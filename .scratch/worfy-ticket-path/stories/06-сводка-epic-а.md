@@ -1,0 +1,170 @@
+# Code story — worfy-ticket-path 06: Сводка Epic-а в шапке Epic frame: возвраты по Ticket-ам Epic-а, самые частые первыми
+
+Kind: pr · Epic: worfy-ticket-path · Ticket: 06 · PR: - · Language: ru
+
+## 1. Что было не так
+
+Сводки возвратов по Epic-у не было нигде: не видно, на какую Stage Ticket-ы Epic-а возвращаются чаще всего. Путь
+одного Ticket-а уже читает reader Ticket-а 03, но сводка Epic-а из 28 Ticket-ов через него стоила бы 2 вызова `gh` на
+Ticket. Владелец решил: сводка — по кнопке, вариант A прототипа (список по частоте), возвраты «новый commit · причина
+неизвестна» — отдельной строкой.
+
+- Требование: [Что происходит](../issues/06-сводка-epic-а.md#что-происходит)
+
+## 2. Один поиск PR-ов на все ветки Epic-а
+
+Code: `src/main/flight-recorder/github.ts:131-146` · key lines: 134, 135, 138, 144
+
+```ts
+      // The PRs of the branches under the prefix, by branch; null — no search, or a full page: each branch is looked up.
+      let searched: Map<string, GithubPr[]> | null = null
+      if (prefix !== null && branches.some((branch) => branch.startsWith(prefix))) {
+        const found = prsOf(await gh(['pr', 'list', '--state', 'all', '--search', `head:${prefix}`, '--limit', String(PREFIX_SEARCH_LIMIT), '--json', PR_FIELDS]))
+        if (found.length < PREFIX_SEARCH_LIMIT) {
+          searched = new Map()
+          // GitHub's search matches more than the prefix (words of a branch name): only the exact branches are kept.
+          for (const pr of found) if (typeof pr.headRefName === 'string') searched.set(pr.headRefName, [...(searched.get(pr.headRefName) ?? []), pr])
+        }
+      }
+      const prs: GithubPr[] = []
+      for (const branch of branches) {
+        const own =
+          searched !== null && prefix !== null && branch.startsWith(prefix)
+            ? (searched.get(branch) ?? []).slice(0, PRS_PER_BRANCH)
+            : prsOf(await gh(['pr', 'list', '--state', 'all', '--head', branch, '--limit', String(PRS_PER_BRANCH), '--json', PR_FIELDS]))
+```
+
+- Что делает: с параметром `prefix` (`<epic>/`) PR-ы всех веток под ним берутся из одного
+  `gh pr list --search head:<epic>/`, по точному имени ветки. Ветка вне префикса ищется прежним `--head`. Полная
+  страница поиска (100 PR-ов) могла что-то потерять — тогда каждая ветка ищется отдельно.
+- Почему здесь: Ticket просит взять поиск по префиксу ветки, если он даёт PR-ы Epic-а одним вызовом. Вызовы `gh` пути
+  Ticket-а идут через `GithubReader` Flight Recorder-а, а не через `src/main/github/prs.ts`, который назван в Ticket-е.
+- Без него: сводка Epic-а из 28 Ticket-ов стоила бы 56 вызовов `gh` вместо 29.
+- Требование: [Что строить, пункт 2](../issues/06-сводка-epic-а.md#что-строить)
+- Риски и пробелы test-ов: поиск проверен на настоящем GitHub один раз вручную; в test-ах отвечает stand-in. Индекс
+  поиска GitHub может отставать: PR, открытый минуту назад, поиск может не найти, и сводка покажет такой Ticket без PR-а.
+
+## 3. `readEpic`: пути всех Ticket-ов Epic-а по запросу
+
+Code: `src/main/flight-recorder/ticket-path-reader.ts:205-228` · key lines: 212, 217, 225
+
+```ts
+  async readEpic(projectId: string, epic: string): Promise<EpicTicketPath[]> {
+    const root = this.options.projectRoot(projectId)
+    const refs = (await this.options.tickets(root)).filter((ref) => ref.epic === epic).map(refOf)
+    const kept = (ref: TicketRef): Entry | null => {
+      const entry = this.entries.get(this.key(projectId, ref))
+      return entry !== undefined && (entry.running !== null || (entry.state !== null && !this.stale(entry.state))) ? entry : null
+    }
+    const unread = refs.filter((ref) => kept(ref) === null)
+    let shared: SharedRead | undefined
+    if (unread.length > 0) {
+      try {
+        const profile = await this.options.profile(root)
+        shared = { profile, github: asksGithub(profile) ? this.github.read(root, unread.map(branchOfTicket), { prefix: `${epic}/` }) : null }
+      } catch {
+        // Each Ticket's read asks the Profile again and fails with the reason.
+      }
+    }
+    const paths: EpicTicketPath[] = []
+    for (const ref of refs) {
+      const entry = kept(ref)
+      paths.push({ ticket: ticketIdOf(ref), state: await (entry?.running ?? entry?.state ?? this.fetch(projectId, ref, shared)) })
+    }
+    return paths
+  }
+```
+
+- Что делает: пути, которые reader уже держит или читает, берутся как есть. Остальные читаются по одному, с одним
+  чтением Profile и одним поиском GitHub на все их ветки, и остаются в памяти, как любой путь по запросу. Опрос раз в
+  5 минут этот метод не вызывает.
+- Почему здесь: Ticket требует читать пути через reader Ticket-а 03 один раз, по нажатию; spec — «сводка Epic-а
+  строится по кнопке», на диске ничего.
+- Без него: сводка либо читала бы каждый Ticket отдельно (2 вызова на Ticket), либо обходила бы кэш reader-а.
+- Требование: [Что строить, пункт 2](../issues/06-сводка-epic-а.md#что-строить)
+- Риски и пробелы test-ов: contract test считает вызовы на 28 Ticket-ах, второй вызов (0 новых), полную страницу и
+  ветку вне префикса. Если Profile не прочитан, каждый Ticket читает его ещё раз и получает `failed` — это не покрыто.
+
+## 4. Подсчёт: пары по частоте, «причина неизвестна» отдельно
+
+Code: `src/shared/flight-recorder/epic-returns.ts:74-83` · key lines: 76, 81, 82
+
+```ts
+export function epicReturns(paths: readonly Pick<TicketPath, 'ticket' | 'returns'>[]): EpicReturns {
+  const all: Return[] = paths.flatMap((path) => path.returns.map((item) => ({ ...item, ticket: path.ticket })))
+  const unknown = all.filter(isUnknown)
+  return {
+    tickets: paths.length,
+    returns: all.length,
+    pairs: pairsOf(all.filter((item) => !isUnknown(item))),
+    unknown: { count: unknown.length, pairs: pairsOf(unknown), tickets: ticketsOf(unknown) },
+  }
+}
+```
+
+- Что делает: собирает возвраты путей всех Ticket-ов Epic-а. Возвраты с видимой причиной группирует по паре
+  «откуда → куда», самые частые первыми, с причинами и номерами Ticket-ов. Возвраты «new commit · reason unknown» в
+  пары не входят — они одна отдельная строка со своими парами и Ticket-ами.
+- Почему здесь: решение владельца 2026-12-04, вопрос 2 spec-а — «сводка Epic-а считает такие возвраты отдельной
+  строкой»; вопрос 3 — вариант A, список по частоте.
+- Без него: возвраты без причины смешались бы с вердиктами Gate, и самая частая пара могла бы оказаться «новый commit».
+- Требование: [Что строить, пункт 3](../issues/06-сводка-epic-а.md#что-строить)
+- Риски и пробелы test-ов: равные по счёту пары идут в порядке, в каком встретились (по номерам Ticket-ов); unit test
+  это проверяет.
+
+## 5. «Returns» читает только при открытии
+
+Code: `src/renderer/canvas/actions/EpicReturns.tsx:81-92` · key lines: 84, 87, 88
+
+```tsx
+  const onOpenChange = useCallback(
+    (next: boolean) => {
+      setOpen(next)
+      if (!next) return
+      const call = ++asked.current
+      setView({ kind: 'reading' })
+      void invoke('epicReturns.read', { projectId, epic }).then((result) => {
+        if (call === asked.current) setView(result.ok ? { kind: 'read', value: result.value } : { kind: 'failed', reason: result.error })
+      })
+    },
+    [projectId, epic],
+  )
+```
+
+- Что делает: popover спрашивает main (`epicReturns.read`, `project` и `read`) только когда открывается; пока ответа
+  нет, показывает «Reading the paths of N Tickets…» с `role="status"`. Ответ прежнего открытия не показывается.
+- Почему здесь: Ticket называет шапку Epic frame рядом с «N sessions» и «Code story»; действие встаёт туда через слот
+  действий (`order = 47`), `EpicFrameNode.tsx` не меняется.
+- Без него: сводка читалась бы при отрисовке frame-а — это чтение без нажатия, против решения владельца.
+- Требование: [Что строить, пункт 1](../issues/06-сводка-epic-а.md#что-строить)
+- Риски и пробелы test-ов: component test-ы на stand-in main; axe и открытие с клавиатуры в собранном приложении — e2e
+  `test/e2e/epic-returns.spec.ts`, локально не запускался.
+
+## 6. Что сознательно не меняли
+
+- `src/shared/ipc/ticket-path.ts` не тронут: канал — в своём файле `src/shared/ipc/epic-returns.ts`.
+- `src/main/github/prs.ts` и `EpicFrameNode.tsx` не менялись.
+- Feature pages: сводку Epic-а описывает Ticket 07.
+
+## 7. Как проверено
+
+- `node scripts/vitest-electron.mjs` на test-ах затронутых модулей (сводка, действие, contract сводки, `link-access`,
+  reader пути, канал `ticketPath`, GitHub Flight Recorder-а, возвраты night run-а, модель пути) — exit 0, 120 прошли;
+  test-ы шапки Epic frame и Canvas (28 файлов) — exit 0; `main-thread-budget.test.ts` — exit 0.
+- `pnpm typecheck`, `pnpm lint` — exit 0.
+- Мутанты 6 из 6 красные: полной странице поиска верят, поиск отвечает за ветку вне префикса, `readEpic` не передаёт
+  общий поиск, новые commit-ы считаются в парах, редкие пары первыми, ответ прежнего открытия показывается.
+
+## Проверить себя
+
+1. Почему Ticket с веткой `feature/two` в Epic-е `ep` стоит лишний вызов `gh`, а остальные — нет?
+   - Ответ: поиск `head:ep/` покрывает только ветки под префиксом; ветка вне него ищется своим `--head`.
+   - Строки: `src/main/flight-recorder/github.ts:142-146`
+2. Что будет, если поиск вернул ровно 100 PR-ов?
+   - Ответ: страница полная и могла что-то потерять, поэтому результат не используется и каждая ветка ищется отдельно —
+     для 28 Ticket-ов это 1 + 28 + 28 = 57 вызовов, всё ещё не больше 84.
+   - Строки: `src/main/flight-recorder/github.ts:134-139`
+3. Почему возврат, видимый только как новый commit, не попадает в пары «откуда → куда»?
+   - Ответ: его причина неизвестна; по решению владельца он считается отдельной строкой, иначе смешался бы с вердиктами
+     Gate.
+   - Строки: `src/shared/flight-recorder/epic-returns.ts:75-82`
