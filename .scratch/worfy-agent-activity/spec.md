@@ -88,13 +88,17 @@ Ticket-ы: Epic `worfy-agent-activity`, 11 Ticket-ов, `issues/01`–`issues/11
   Для сравнения: в бесплатном компоненте affectUI у каждой карточки свой `setInterval` на 100 ms.
 - **Шаги Subagent-ов не вытесняют главный поток.** У каждого Subagent-а свой короткий список последних шагов. Сейчас
   окно держит 5000 событий на Session (`src/renderer/session/store.ts:63`), и это общий предел.
-- **Источник шагов.** Шаги foreground Subagent-ов Claude Code уже приходят в поток Session с `parentToolUseId`.
-  Если шаги background Subagent-ов в поток не приходят, worfy читает хвост их файла transcript-а. Так Product Session
-  уже читает хвосты своих агентов, раз в 5 с (`src/renderer/session/agent-tails.ts:12-14`). Какой случай верен,
-  решает spike, Ticket 1.
+- **Источник шагов.** Spike, Ticket 1, проверил это 2026-12-04 («Итог» Ticket-а 01). Шаги и foreground, и background
+  Subagent-ов Claude Code приходят в поток Session: `tool_use` и `tool_result` с `parentToolUseId` = id вызова Agent.
+  Шаги background Subagent-а идут и после `result` хода. Хвост файла transcript-а раз в 5 с
+  (`src/renderer/session/agent-tails.ts:12-14`) нужен только для Session, которую worfy не держит. Вызов Bash
+  Subagent-а длиной от ~3 с ещё и даёт задачу `task_type: local_bash`: это не Subagent, и строка с шагами её не
+  считает.
 - **Codex.** Строка статуса Codex Session строится из его событий: `commandExecution`, `fileChange`, `mcpToolCall`.
-  Общая функция строки их уже понимает. Шагов Subagent-ов Codex в потоке Session нет: worfy читает их из threads Codex
-  (`docs/features/sessions.md:634-637`). Если spike не найдёт источник, у них остаётся статус, как сейчас.
+  Общая функция строки их уже понимает. Шаги Subagent-ов Codex приходят в notification-ах app-server-а той же Session с `threadId` Subagent-а
+  (spike, Ticket 1): worfy их уже получает, но отбрасывает. Thread Subagent-а находится по
+  `subAgentActivity.agentThreadId` из thread-а Session; `items.follow` должен отдавать эти item-ы наружу. Для Codex
+  Session вне worfy — статус, как сейчас.
 - **Context Map** берёт данные из того же вызова `getContextUsage` с `detail: 'summary'`. Этот режим не обращается к
   token-count API. Вызов идёт после каждого ответа и каждой compaction. Новых вызовов Epic не добавляет. Обновление
   во время хода — не в этом Epic-е.
@@ -161,8 +165,9 @@ Ticket-ы: Epic `worfy-agent-activity`, 11 Ticket-ов, `issues/01`–`issues/11
 - **Общий таймер окна** раз в секунду обновляет время всех видимых строк.
 - **Store Session** держит для каждого Subagent-а короткий список последних шагов. Этот список не делит предел в 5000
   событий с главным потоком.
-- **Строка Subagent-а на Canvas** считается из событий Session. Если в потоке нет шагов, источник — `task_progress`
-  (имя последнего tool) или хвост файла transcript-а. Выбор делает spike.
+- **Строка Subagent-а на Canvas** считается из событий Session. У Claude Code шаги — из `tool_use` и `tool_result` с
+  `parentToolUseId`, счётчики — из `task_progress` (`last_tool_name`, `usage`). У Codex шаги — `item/started` и
+  `item/completed` с `threadId` Subagent-а. Так решил spike, Ticket 1.
 - **Строка на карточке Ticket-а** — это строка того же модуля для агента, связанного с Ticket-ом через Binding.
   Нового источника связи Epic не вводит.
 - **Событие `context`** получает разбивку. Это одно поле в схеме и в разборе ответа SDK. У Codex событие не меняется.
@@ -234,15 +239,16 @@ Ticket-ы: Epic `worfy-agent-activity`, 11 Ticket-ов, `issues/01`–`issues/11
 
 ## Риски
 
-- **Шаги background Subagent-ов могут не приходить в поток.** Это не проверено. Мера: spike, Ticket 1. Запасной путь —
-  хвост файла раз в 5 с, как у Product Session.
+- **Шаги background Subagent-ов могут не приходить в поток.** Spike, Ticket 1, показал: приходят. Хвост файла раз в
+  5 с остаётся для Session, которую worfy не держит.
 - **Шаги Subagent-ов могут вытеснить главный поток** из 5000 событий Session. Мера: у каждого Subagent-а свой
   короткий список.
 - **Кадры.** Строк станет много, на разных Node-ах. Мера: общий таймер, пересчёт по одному событию, сценарий
   `test:frames`. На Windows этот test пропускается (`test/e2e/frame-budget.spec.ts:44`).
 - **Приватность.** Строка показывает имена файлов и команды. Work track сегодня показывает только имена
   (`docs/features/work-track.md:186-187`). Мера: правила строки Product Session, только замаскированный текст.
-- **Codex.** Шагов Subagent-ов Codex в потоке нет. Мера: spike. Если источника нет, остаётся статус, как сейчас.
+- **Codex.** Spike, Ticket 1, показал: шаги Subagent-ов Codex приходят в notification-ах той же Session с `threadId`
+  Subagent-а. Для Codex Session вне worfy остаётся статус, как сейчас.
 - **Linked machine.** Ответ про Subagent-ы должен помещаться в одно сообщение Link. Мера: строка короткая и
   обрезается.
 - **Binding может не появиться.** Он выводится из признаков в работе агента, и у Session, начатой простым prompt-ом,
