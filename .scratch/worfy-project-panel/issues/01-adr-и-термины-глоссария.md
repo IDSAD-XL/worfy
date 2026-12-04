@@ -1,7 +1,8 @@
 # 01: ADR-0119 — старт окна, панель Project-а, один расчёт просьб; термины глоссария
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T17:53Z
+Branch: worfy-project-panel/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реализации» («ADR-0119», «Глоссарий», «Где живёт
 состояние»); «Решения владельца», Q11, Q17, Q41–Q43, Q46, Q47, Q49; «Не в этом Epic-е»; «Волны», Wave 1
@@ -46,7 +47,43 @@ Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реал
 ## Готово, когда
 
 - [ ] ADR принят по форме проекта и называет все пять решений из «Что строить», 1, со ссылками на spec.
+  - evidence: commit pass · worfy-project-panel/01: ADR-0119 window start and Project panel, ADR-0005 amendment, glossary terms · - - · 3e1bf4e9230d35c2e37e36ce600fef28e5858313
+  - evidence: commit pass · worfy-project-panel/01: review r1 fixes in ADR-0119, the ADR-0005 amendment and CONTEXT.md · - - · 677b041a7249f92ca82eb6e4fd047212704ff183
 - [ ] ADR-0005 несёт датированный Amendment о «Sent» и Dismiss.
+  - evidence: commit pass · worfy-project-panel/01: ADR-0119 window start and Project panel, ADR-0005 amendment, glossary terms · - - · 3e1bf4e9230d35c2e37e36ce600fef28e5858313
+  - evidence: commit pass · worfy-project-panel/01: review r1 fixes in ADR-0119, the ADR-0005 amendment and CONTEXT.md · - - · 677b041a7249f92ca82eb6e4fd047212704ff183
 - [ ] В `CONTEXT.md` есть Project panel и Ask, и сказано, чем Needs you и In work панели отличаются от одноимённых слов
       Assistant-а и Acceptance.
+  - evidence: commit pass · worfy-project-panel/01: ADR-0119 window start and Project panel, ADR-0005 amendment, glossary terms · - - · 3e1bf4e9230d35c2e37e36ce600fef28e5858313
+  - evidence: commit pass · worfy-project-panel/01: review r1 fixes in ADR-0119, the ADR-0005 amendment and CONTEXT.md · - - · 677b041a7249f92ca82eb6e4fd047212704ff183
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Только документы, кода нет: красного test-а и mutant-ов нет, проверять нечего, кроме ссылок и формы документов.
+Номер 0119 на `69e5ff431` был свободен: preflight — «next free 0119», в открытых PR файлов в `docs/adr/` нет.
+
+- **ADR-0119** — `docs/adr/0119-window-start-and-project-panel.md`: пять решений «Что строить», 1 (старт и «Open worfy
+  on»; Project panel только у Orchestrator-а; один расчёт просьб и граница с Assistant-ом; ответ на Ticket во время
+  Run-а против Pass и Fail; где живёт состояние), что не меняется (Q6 Epic-а `worfy-acceptance`, ADR-0114, ADR-0066),
+  последствия и рассмотренные варианты. Ссылки — на разделы spec-а и номера Q.
+- **Amendment ADR-0005 от 2026-12-04** — две записи в `<Project data folder>`: «Sent» ответа на Ticket и Dismiss
+  остановленного Run-а.
+- **`CONTEXT.md`, раздел App** — Project panel и Ask; там же, чем Needs you панели отличается от «Needs you now»
+  Assistant-а и In work панели — от группы In work вида Acceptance.
+
+Решено по ходу, где Ticket и spec молчат:
+
+- Запись «Sent» хранит `Status:` и `Blocked reason:` Ticket-а в момент отправки: иначе «пока не поменялись» не с чем
+  сравнить. Слов владельца в ней нет, как в `acceptance-sent.json`.
+- Имена файлов двух записей ADR-0005 не называет: их выберет Ticket 04 (hub просьб), который пишет код записи
+  («Что строить», 3, и его contract test).
+
+Ревью r1 (REJECTED) исправлено: отказ Pass и Fail во время Run-а — `OWNER_CHECK_AUTOPILOT_HINT`, а не
+`AUTOPILOT_RUNNING_HINT`; записи «Sent» и Dismiss строит Ticket 04, а не 07 и 08; оговорка «до Ticket-ов 05 и 06
+`worfy-schedules`» убрана — источник `schedule` в ядре внимания уже есть. Ещё: убран довод «Assistant опционален»,
+отказ от расчёта в renderer назван доводом ADR, а не spec-а, «Needs you now» в `CONTEXT.md` — срочные пункты.
+- Расчёт просьб из ядра внимания берёт только item-ы `schedule` (Q41), остальные Attention item-ы не читает — так в ADR
+  сказано прямо, чтобы граница с Assistant-ом не зависела от толкования.
+- Термины — в разделе App `CONTEXT.md`, рядом с Footer и Settings: панель — часть окна, а не Session.
+- Feature pages не правились: поведение пока не изменилось, страницы — Ticket 12.

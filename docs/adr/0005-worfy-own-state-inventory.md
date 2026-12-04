@@ -217,3 +217,13 @@ worfy ничего не пишет в репозитории Project-ов — н
   (`src/main/projects/pause.ts`). Пишет только main, через `src/main/storage/json-file.ts`, по действию человека; снятие
   паузы удаляет файл. Значит то, что файл есть: содержимое (версия и время нажатия) — для читателя. В репозиторий
   Project-а файл не попадает; Linked machine с доступом Full ставит и снимает паузу на той Machine, где Project.
+- 2026-12-04 — Epic `worfy-project-panel`, Ticket 01 ([ADR-0119](0119-window-start-and-project-panel.md), пункты 3–5):
+  две новые записи в `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ом 04 (hub просьб).
+  - «Sent» ответа на Ticket группы Waits for you: Ticket, его `Status:` и `Blocked reason:` в момент отправки и время.
+    Запись появляется, когда ответ ушёл сообщением Orchestrator-у, и уходит, когда у Ticket-а поменялись `Status:` или
+    `Blocked reason:`; через 24 часа без перемены просьба читается «Not recorded yet». Слов владельца там нет: они в
+    сообщении Orchestrator-у, а в Ticket ответ записывает он сам (ADR-0002).
+  - Dismiss остановленного Run-а: id Run-а, который кончился сбоем, и время щелчка. Просьба Resume этого Run-а больше не
+    показывается; новый Run Project-а снимает её и без Dismiss.
+  - Пишет только main, по действию человека в Project panel. В репозиторий Project-а файлы не попадают, на другие Machine
+    не синхронизируются; Linked machine с доступом Full пишет их на той Machine, где Project, с Read only — нет (ADR-0066).

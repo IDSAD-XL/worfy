@@ -379,6 +379,14 @@ _Avoid_: вкладка, tab, View switch (как имя всего набора
 Полоса внизу окна под sidebar и main area: View button-ы зоны Footer и chip версии с popover-ом приложения и Harness.
 _Avoid_: status bar, нижняя панель
 
+**Project panel**:
+Панель справа от разговора Orchestrator-а, на месте rail-а Session view, с вкладками Work, Context и Session. Work — разделы Needs you (Ask-и этого Project-а) и In work (что идёт: строки Ticket-ов с шагами Working → PR → Landing, сгруппированные по Epic-ам); Context — инструкции, которые читают агенты Project-а, и Claude memory; Session — прежние блоки rail-а, Binding и Subagents. Стоит только в Session view Orchestrator-а: у других Session и в других видах её нет ([ADR-0119](docs/adr/0119-window-start-and-project-panel.md)). Needs you панели — не группа «Needs you now» Assistant-а: та собирает срочные Attention item-ы всех Project-ов Machine, а Needs you — Ask-и одного Project-а, и Dismiss у Assistant-а Ask не прячет. In work панели — не группа In work вида Acceptance: там ручные пункты, изменение которых ещё не влито, а здесь вся работа Project-а, которая идёт.
+_Avoid_: правая панель, sidebar (это левая колонка окна), rail (это Session-вкладка панели и колонка у других Session), inspector, dashboard
+
+**Ask**:
+Одна вещь, которая сейчас ждёт владельца в одном Project-е, с глаголом: Answer, Allow, Resume, Review или Accept. Ask-и считает main, один раз на Project, из первичных источников — вопросов и запросов разрешения Session-ов, Run-ов, Ticket-ов, PR, проверок Acceptance, Schedule-ов; их показывает Needs you в Project panel, и их число — «N need you» на карточке Project-а в sidebar. Ask уходит, когда его предмет больше не ждёт владельца; отправленный ответ на Ticket читается «Sent» и в число не входит ([ADR-0119](docs/adr/0119-window-start-and-project-panel.md)). Это не Attention item: тот — пункт Assistant-а над всеми Project-ами, один на предмет за сутки.
+_Avoid_: просьба (как имя в интерфейсе и коде), request, task, todo, Attention item (как синоним), waits
+
 **Settings**:
 Настройки самого worfy на этой Machine — масштаб интерфейса, доступ Linked machine-ов, Terminal AI и другие функции worfy — и окно Settings (Cmd/Ctrl+, или «Settings…» в меню), где они меняются; там же для справки — Health check и список сочетаний клавиш. Это собственное состояние worfy на Machine ([ADR-0005](docs/adr/0005-worfy-own-state-inventory.md)): в репозиторий Project-а и в Profile Settings не попадают и действуют во всех Project-ах этой Machine. Это не Profile — описание Project-а для Harness, — и не «Project settings…» — окно одного Project-а в worfy с его шаблонами действий.
 _Avoid_: настройки (без уточнения чьи), preferences, конфиг, Profile или Project settings (как синоним)
