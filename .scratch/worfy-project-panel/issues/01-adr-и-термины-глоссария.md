@@ -73,7 +73,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реал
 
 - Запись «Sent» хранит `Status:` и `Blocked reason:` Ticket-а в момент отправки: иначе «пока не поменялись» не с чем
   сравнить. Слов владельца в ней нет, как в `acceptance-sent.json`.
-- Имена файлов двух записей ADR-0005 не называет: их выберут Ticket-ы 07 и 08, которые пишут код записи.
+- Имена файлов двух записей ADR-0005 не называет: их выберет Ticket 04 (hub просьб), который пишет код записи
+  («Что строить», 3, и его contract test).
+
+Ревью r1 (REJECTED) исправлено: отказ Pass и Fail во время Run-а — `OWNER_CHECK_AUTOPILOT_HINT`, а не
+`AUTOPILOT_RUNNING_HINT`; записи «Sent» и Dismiss строит Ticket 04, а не 07 и 08; оговорка «до Ticket-ов 05 и 06
+`worfy-schedules`» убрана — источник `schedule` в ядре внимания уже есть. Ещё: убран довод «Assistant опционален»,
+отказ от расчёта в renderer назван доводом ADR, а не spec-а, «Needs you now» в `CONTEXT.md` — срочные пункты.
 - Расчёт просьб из ядра внимания берёт только item-ы `schedule` (Q41), остальные Attention item-ы не читает — так в ADR
   сказано прямо, чтобы граница с Assistant-ом не зависела от толкования.
 - Термины — в разделе App `CONTEXT.md`, рядом с Footer и Settings: панель — часть окна, а не Session.

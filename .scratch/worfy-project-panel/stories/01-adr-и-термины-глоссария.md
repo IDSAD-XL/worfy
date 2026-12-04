@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-project-panel · Ticket: 01 · PR: - · Language: ru
 
 ## 2. Один расчёт и граница с Assistant-ом
 
-Code: `docs/adr/0119-window-start-and-project-panel.md:60-70` · key lines: 60, 61, 63, 67, 69
+Code: `docs/adr/0119-window-start-and-project-panel.md:61-71` · key lines: 61, 62, 64, 68, 70
 
 ```md
    - **Одно правило «кого ждёт Ticket»**: owner, machine, team, agent или никто. Его зовут Acceptance, уведомления, ядро
@@ -23,9 +23,9 @@ Code: `docs/adr/0119-window-start-and-project-panel.md:60-70` · key lines: 60, 
      прежний: Acceptance и Schedules — все Project-ы, Pull requests и Pipeline — открытый.
    - **Граница с Assistant-ом** ([ADR-0114](0114-assistant-app-session.md)). Assistant напоминает и предлагает по всем
      Project-ам Machine; Project panel показывает открытое в одном Project-е и принимает ответ. Из ядра внимания расчёт
-     берёт только item-ы `schedule` (Q41; их добавят Ticket-ы 05 и 06 Epic-а `worfy-schedules`, до них просьбы Schedule
-     берутся из его списка), остальные Attention item-ы он не читает. Dismiss у Assistant-а закрывает его Attention
-     item, но просьбу в Project panel не прячет: она уходит, только когда её предмет больше не ждёт владельца.
+     берёт только item-ы источника `schedule` (Q41; `src/shared/assistant/attention.ts`), остальные Attention item-ы он
+     не читает. Dismiss у Assistant-а закрывает его Attention item, но просьбу в Project panel не прячет: она уходит,
+     только когда её предмет больше не ждёт владельца.
 ```
 
 - Что делает: сводит два правила «кого ждёт Ticket» в одно и отделяет список просьб Project-а от пунктов Assistant-а.
@@ -38,7 +38,7 @@ Code: `docs/adr/0119-window-start-and-project-panel.md:60-70` · key lines: 60, 
 
 ## 3. Ответ на Ticket во время Run-а против Pass и Fail
 
-Code: `docs/adr/0119-window-start-and-project-panel.md:89-94` · key lines: 89, 91, 93
+Code: `docs/adr/0119-window-start-and-project-panel.md:90-95` · key lines: 90, 92, 94
 
 ```md
    - **Чем это отличается от Pass и Fail.** Решение Q6 Epic-а `worfy-acceptance` остаётся: Pass и Fail во время Run-а
@@ -62,7 +62,7 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:220-229` · key lines: 220, 22
 
 ```md
 - 2026-12-04 — Epic `worfy-project-panel`, Ticket 01 ([ADR-0119](0119-window-start-and-project-panel.md), пункты 3–5):
-  две новые записи в `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ами 07 и 08.
+  две новые записи в `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ом 04 (hub просьб).
   - «Sent» ответа на Ticket группы Waits for you: Ticket, его `Status:` и `Blocked reason:` в момент отправки и время.
     Запись появляется, когда ответ ушёл сообщением Orchestrator-у, и уходит, когда у Ticket-а поменялись `Status:` или
     `Blocked reason:`; через 24 часа без перемены просьба читается «Not recorded yet». Слов владельца там нет: они в
@@ -76,9 +76,9 @@ Code: `docs/adr/0005-worfy-own-state-inventory.md:220-229` · key lines: 220, 22
 - Что делает: вносит две записи в инвентарь собственного состояния worfy.
 - Почему здесь: файл назван в тикете; принятый текст ADR не переписывается, меняет его датированный Amendment. Что
   «Sent» хранит `Status:` и `Blocked reason:` на момент отправки, решил Ticket: иначе перемену не с чем сравнить.
-- Без него: Ticket-ы 07 и 08 писали бы файлы, которых нет в инвентаре ADR-0005.
+- Без него: Ticket 04 писал бы файлы, которых нет в инвентаре ADR-0005.
 - Требование: [Решения по реализации](../spec.md#решения-по-реализации)
-- Риски и пробелы test-ов: имена файлов не названы — их выберут Ticket-ы 07 и 08 и допишут, если понадобится.
+- Риски и пробелы test-ов: имена файлов не названы — их выберет Ticket 04 вместе с кодом записи и contract test-ом.
 
 ## 5. Термин Project panel и чем он не «Needs you now»
 
@@ -86,7 +86,7 @@ Code: `CONTEXT.md:382-384` · key lines: 383
 
 ```md
 **Project panel**:
-Панель справа от разговора Orchestrator-а, на месте rail-а Session view, с вкладками Work, Context и Session. Work — разделы Needs you (Ask-и этого Project-а) и In work (что идёт: строки Ticket-ов с шагами Working → PR → Landing, сгруппированные по Epic-ам); Context — инструкции, которые читают агенты Project-а, и Claude memory; Session — прежние блоки rail-а, Binding и Subagents. Стоит только в Session view Orchestrator-а: у других Session и в других видах её нет ([ADR-0119](docs/adr/0119-window-start-and-project-panel.md)). Needs you панели — не группа «Needs you now» Assistant-а: та собирает Attention item-ы всех Project-ов Machine, а Needs you — Ask-и одного Project-а, и Dismiss у Assistant-а Ask не прячет. In work панели — не группа In work вида Acceptance: там ручные пункты, изменение которых ещё не влито, а здесь вся работа Project-а, которая идёт.
+Панель справа от разговора Orchestrator-а, на месте rail-а Session view, с вкладками Work, Context и Session. Work — разделы Needs you (Ask-и этого Project-а) и In work (что идёт: строки Ticket-ов с шагами Working → PR → Landing, сгруппированные по Epic-ам); Context — инструкции, которые читают агенты Project-а, и Claude memory; Session — прежние блоки rail-а, Binding и Subagents. Стоит только в Session view Orchestrator-а: у других Session и в других видах её нет ([ADR-0119](docs/adr/0119-window-start-and-project-panel.md)). Needs you панели — не группа «Needs you now» Assistant-а: та собирает срочные Attention item-ы всех Project-ов Machine, а Needs you — Ask-и одного Project-а, и Dismiss у Assistant-а Ask не прячет. In work панели — не группа In work вида Acceptance: там ручные пункты, изменение которых ещё не влито, а здесь вся работа Project-а, которая идёт.
 _Avoid_: правая панель, sidebar (это левая колонка окна), rail (это Session-вкладка панели и колонка у других Session), inspector, dashboard
 ```
 
@@ -116,10 +116,10 @@ test/unit/docs-remote-links.test.ts test/contract/docs.test.ts` — exit 0. Gate
 
 1. Почему ответ на Ticket во время Run-а уходит в очередь Orchestrator-а, а Pass во время Run-а неактивен?
    - Ответ: такие Ticket-ы появляются посреди Run-а, и без ответа Wave идёт без них; приёмку же готовит сам Orchestrator
-   - Строки: `docs/adr/0119-window-start-and-project-panel.md:89-93`
+   - Строки: `docs/adr/0119-window-start-and-project-panel.md:90-94`
 2. Владелец нажал Dismiss у Attention item-а Assistant-а о вопросе Session. Что станет с просьбой в Project panel?
    - Ответ: она остаётся, пока Session ждёт ответа: Dismiss Assistant-а просьбу не прячет
-   - Строки: `docs/adr/0119-window-start-and-project-panel.md:66-70`
+   - Строки: `docs/adr/0119-window-start-and-project-panel.md:67-71`
 3. Как worfy поймёт, что отправленный ответ на Ticket записан?
    - Ответ: по перемене `Status:` или `Blocked reason:` Ticket-а против значений, сохранённых в записи «Sent»
    - Строки: `docs/adr/0005-worfy-own-state-inventory.md:222-224`

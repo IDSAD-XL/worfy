@@ -218,7 +218,7 @@ worfy ничего не пишет в репозитории Project-ов — н
   паузы удаляет файл. Значит то, что файл есть: содержимое (версия и время нажатия) — для читателя. В репозиторий
   Project-а файл не попадает; Linked machine с доступом Full ставит и снимает паузу на той Machine, где Project.
 - 2026-12-04 — Epic `worfy-project-panel`, Ticket 01 ([ADR-0119](0119-window-start-and-project-panel.md), пункты 3–5):
-  две новые записи в `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ами 07 и 08.
+  две новые записи в `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ом 04 (hub просьб).
   - «Sent» ответа на Ticket группы Waits for you: Ticket, его `Status:` и `Blocked reason:` в момент отправки и время.
     Запись появляется, когда ответ ушёл сообщением Orchestrator-у, и уходит, когда у Ticket-а поменялись `Status:` или
     `Blocked reason:`; через 24 часа без перемены просьба читается «Not recorded yet». Слов владельца там нет: они в

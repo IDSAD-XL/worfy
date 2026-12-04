@@ -23,7 +23,8 @@ Ticket-ов 02–11 Epic-а.
   (`src/main/assistant/core/attention-core.ts:195`): пункт один на предмет за сутки, проверок Acceptance и вариантов
   ответа в нём нет, а Dismiss прячет живую просьбу. Собрать из него список того, что ждёт владельца, нельзя.
 - Решение Q6 Epic-а `worfy-acceptance` (2026-11-20, вариант (а)): пока идёт Autopilot, Pass и Fail неактивны, канал
-  `actions.ownerCheck` отказывает с причиной (`AUTOPILOT_RUNNING_HINT`, `src/main/actions/launch.ts`).
+  `actions.ownerCheck` отказывает с причиной (`OWNER_CHECK_AUTOPILOT_HINT`, `src/shared/actions/render-template.ts`;
+  отказ — в `src/main/actions/launch.ts`).
 
 **Решение.**
 
@@ -65,9 +66,9 @@ Ticket-ов 02–11 Epic-а.
      прежний: Acceptance и Schedules — все Project-ы, Pull requests и Pipeline — открытый.
    - **Граница с Assistant-ом** ([ADR-0114](0114-assistant-app-session.md)). Assistant напоминает и предлагает по всем
      Project-ам Machine; Project panel показывает открытое в одном Project-е и принимает ответ. Из ядра внимания расчёт
-     берёт только item-ы `schedule` (Q41; их добавят Ticket-ы 05 и 06 Epic-а `worfy-schedules`, до них просьбы Schedule
-     берутся из его списка), остальные Attention item-ы он не читает. Dismiss у Assistant-а закрывает его Attention
-     item, но просьбу в Project panel не прячет: она уходит, только когда её предмет больше не ждёт владельца.
+     берёт только item-ы источника `schedule` (Q41; `src/shared/assistant/attention.ts`), остальные Attention item-ы он
+     не читает. Dismiss у Assistant-а закрывает его Attention item, но просьбу в Project panel не прячет: она уходит,
+     только когда её предмет больше не ждёт владельца.
    - **Права** ([ADR-0066](0066-read-only-access-for-a-linked-machine.md) не меняется). Список просьб — канал `read` с
      правом Project-а: окно Linked machine его видит. Ответ — канал `write`: при Read only отказ с причиной. Claude
      memory и содержимое Instructions — только на своей Machine.
@@ -126,10 +127,10 @@ Ticket-ов 02–11 Epic-а.
 - **Project panel во всех видах и у каждой Session.** Не выбран (Q43): панель стоит на месте rail-а только у
   Orchestrator-а; у других Session rail остаётся.
 - **Список из Attention item-ов Assistant-а.** Отклонён (Q41): пункт один на предмет за сутки, проверок Acceptance и
-  вариантов ответа нет, Dismiss прячет живую просьбу, а Assistant опционален и у нового пользователя выключен.
-- **Расчёт в renderer каждого окна.** Не выбран (spec, «Решения по реализации», «Модули»): правило снова разошлось бы по
-  местам, и каждое окно, в том числе окно Linked machine, тянуло бы все источники к себе. Один hub в main отдаёт один
-  список всем окнам.
+  вариантов ответа нет, Dismiss прячет живую просьбу.
+- **Расчёт в renderer каждого окна.** Не выбран; spec этот вариант не разбирает, он называет только hub в main
+  («Решения по реализации», «Модули»). Довод этого ADR: правило снова разошлось бы по местам, и каждое окно, в том числе
+  окно Linked machine, тянуло бы все источники к себе. Один hub в main отдаёт один список всем окнам.
 - **Вкладка Work по варианту A-light прототипа** (всё в одном списке). Отклонена владельцем 2026-11-28: «Тут все
   смешано в одну кучу, так не пойдет»; выбран вариант «Three sections».
 - **Ответ на Ticket во время Run-а — отказ, как у Pass и Fail.** Отклонён (Q47): такие Ticket-ы появляются посреди Run-а,
