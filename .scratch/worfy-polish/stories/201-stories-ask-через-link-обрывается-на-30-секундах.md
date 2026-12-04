@@ -101,7 +101,7 @@ Timeout Link-а (30 секунд) — как был. `story-build.ts` и `one-sh
 
 - `node scripts/vitest-electron.mjs test/unit/story-ask.test.ts test/unit/line-question.test.tsx test/contract/stories-handler.test.ts` — до правки exit 1 (6 failed), после — exit 0.
 - 25 файлов unit и contract test-ов stories и linked — exit 0; `pnpm typecheck` и `pnpm lint` — exit 0.
-- 8 мутантов кода этого PR — каждый красный.
+- 8 мутантов кода этого PR — каждый красный; после review ещё 3 (хранится 1 итог, хранится 19, двойной mount StrictMode) — красные.
 
 ## Проверить себя
 

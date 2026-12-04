@@ -37,10 +37,12 @@ Source: решение владельца 2026-12-03 (Q10, «да»); найде
 - [ ] Test, красный до правки: вызов `stories.ask` ответил «did not answer in time», ответ модели пришёл позже — он показан,
   второго вопроса нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/line-question.test.tsx test/unit/story-ask.test.ts test/contract/stories-handler.test.ts` exit 0 (before the fix exit 1, 6 failed) · mac - · d89a48f71abe03d45a0b7015f84242fbb709246f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/story-ask.test.ts test/unit/line-question.test.tsx test/contract/stories-handler.test.ts` exit 0 (review round 1: bound of 20 kept ends, StrictMode) · mac - · 298c36f53bb825dd20d28ebc121ed0e0a145df03
 - [ ] Связь пропала: ошибка словами, текст остаётся. Stop после timeout-а останавливает вопрос. Test-ы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/line-question.test.tsx test/unit/story-ask.test.ts` exit 0 · mac - · d89a48f71abe03d45a0b7015f84242fbb709246f
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck` and the 25 unit and contract test files of stories and linked, exit 0 each · mac - · d89a48f71abe03d45a0b7015f84242fbb709246f
+  - evidence: test-run pass · `pnpm typecheck`, `pnpm lint` and the 3 touched test files, exit 0 each (review round 1) · mac - · 298c36f53bb825dd20d28ebc121ed0e0a145df03
 - [ ] (вручную) Сделай: в Stable worfy открой Project другой машины, в Code story задай вопрос к строке, ответ на который
   идёт дольше 30 секунд → Должно быть: ответ показан под строкой, ошибки «did not answer in time» нет.
   - needs: mac stable
@@ -84,4 +86,8 @@ Source: решение владельца 2026-12-03 (Q10, «да»); найде
 - 8 мутантов, каждый красный: нет проверки, что поле на экране; повтор без `follow`; повтор один раз вместо цикла;
   «unreachable» как обычная ошибка; `follow` не берёт идущий вопрос; конец вопроса не запоминается; граница 20 на один
   больше; handler не смотрит на `follow`.
+- Review, раунд 1 (commit 298c36f53): test-ы держат границу 20 сохранённых концов с обеих сторон (самый старый из 20 ещё
+  отвечает, 21-й — нет) и двойной mount React StrictMode (окно повторяет после каждого «did not answer in time»). Мутанты
+  «хранится 1», «хранится 19» и «mount effect не ставит `live`» — красные. Те же 3 test-файла, `pnpm typecheck`,
+  `pnpm lint` — exit 0.
 - Не проверено: две настоящие Machine (ручной пункт — владельцу); `ci-ok` на head PR ждёт Orchestrator.
