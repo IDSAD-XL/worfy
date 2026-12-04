@@ -50,6 +50,11 @@ export const TIMER_EARLY_MS = 1000
 export const HISTORY_SINCE = '2001-01-01T00:00:00.000Z'
 /** Why a path has only the current Status line. */
 export const NO_HISTORY = 'the Tickets root is not in a git repository: only the current Status line is known'
+/**
+ * Why a path of a Project over several repositories has no GitHub facts: its root holds the repositories and is none
+ * itself, so gh, the marks and the reflog are not read there (ADR-0045; the checks read each repository on its own).
+ */
+export const SEVERAL_REPOS = 'a Project over several repositories: GitHub, the marks and the reflog are not read'
 
 /** What the reader needs of a Ticket: the workflow model's Ticket. */
 export type TicketRef = Pick<Ticket, 'epic' | 'num' | 'branch' | 'state' | 'statusAt'>
@@ -71,6 +76,8 @@ export interface TicketPathReaderOptions {
   projectRoot: (projectId: string) => string
   /** The Tickets root of the Project (`ticketsRoot` of src/main/workflow/folder.ts); `<root>/.scratch` by default. */
   ticketsRoot?: (root: string) => Promise<string>
+  /** Whether the Project spans several repositories (the `repos` of its layout); false by default. */
+  severalRepos?: (root: string) => Promise<boolean>
   profile: (root: string) => Promise<RunProfile>
   /** A read-only gh command in the Project's root as its account (PrTracker.gh of src/main/github/prs.ts). */
   gh: (root: string, args: readonly string[]) => Promise<string>
@@ -100,7 +107,9 @@ export interface EpicTicketPath {
 /** What the Tickets of one read of an Epic share: the Profile, read once, and GitHub, one search for every branch. */
 interface SharedRead {
   profile: RunProfile
-  /** null: the Project's Tickets end with no PR, GitHub is not asked. */
+  /** A Project over several repositories (SEVERAL_REPOS): GitHub, the marks and the reflog are not read. */
+  several: boolean
+  /** null: the Project's Tickets end with no PR, or it spans several repositories; GitHub is not asked. */
   github: Promise<GithubRead> | null
 }
 
@@ -214,7 +223,9 @@ export class TicketPathReader {
     if (unread.length > 0) {
       try {
         const profile = await this.options.profile(root)
-        shared = { profile, github: asksGithub(profile) ? this.github.read(root, unread.map(branchOfTicket), { prefix: `${epic}/` }) : null }
+        // No search in the root of a Project over several repositories either: it is none itself.
+        const several = await this.several(root)
+        shared = { profile, several, github: !several && asksGithub(profile) ? this.github.read(root, unread.map(branchOfTicket), { prefix: `${epic}/` }) : null }
       } catch {
         // Each Ticket's read asks the Profile again and fails with the reason.
       }
@@ -405,6 +416,11 @@ export class TicketPathReader {
     return events
   }
 
+  /** Whether the Project at `root` spans several repositories (SEVERAL_REPOS); unknown is one, as before. */
+  private async several(root: string): Promise<boolean> {
+    return (await this.options.severalRepos?.(root)) === true
+  }
+
   /** The path of the Ticket from its sources; `shared` — the Profile and GitHub a read of its Epic has read already. */
   private async compute(projectId: string, ref: TicketRef, shared?: SharedRead): Promise<Settled> {
     const ticket = ticketIdOf(ref)
@@ -417,7 +433,10 @@ export class TicketPathReader {
       // GitHub, for a Project whose Tickets end with a PR; null — gh did not answer, so no Ticket is known to have no PR.
       const branch = branchOfTicket(ref)
       let withPr: boolean | null = false
-      if (asksGithub(profile)) {
+      if (shared?.several ?? (await this.several(root))) {
+        problems.push(SEVERAL_REPOS)
+        withPr = null
+      } else if (asksGithub(profile)) {
         const read = await (shared?.github ?? this.github.read(root, [branch]))
         if (read.answer === null) {
           problems.push(`GitHub did not answer: ${read.error}`)

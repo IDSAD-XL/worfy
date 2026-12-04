@@ -95,6 +95,8 @@ export function sharedTicketPathReader(): Promise<TicketPathReader> {
       harnessHome: harnessHomes(claudeHome()).harnessHome,
       projectRoot: (projectId) => projectStore().get(projectId).path,
       ticketsRoot: async (root) => (await projectLayouts().get(root)).ticketsRoot,
+      // gh runs in no folder that holds several repositories (ADR-0045), as for the checks.
+      severalRepos: async (root) => (await projectLayouts().get(root)).repos.length > 1,
       profile: appProfile,
       gh: (root, args) => sharedPrTracker().gh(root, args),
       githubHealth: appGithubHealth('Ticket path'),

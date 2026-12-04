@@ -73,6 +73,19 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-tic
   зависимости у проекта нет), все правила по умолчанию, кроме контраста цветов: jsdom ничего не рисует.
 - Feature page `docs/features/workflow.md`, таблица флагов: строка Returns. Русский перевод — Ticket 07.
 
+CI на PR (Windows e2e) показал два следствия того, что Canvas теперь открывает Project для reader-а:
+
+- У Project-а над несколькими репозиториями reader запускал `gh` в его корне — папке, которая хранит репозитории и
+  сама репозиторием не является (`silent-project.spec.ts`: «gh только в двух репозиториях»). Теперь reader у такого
+  Project-а не читает ни GitHub, ни marks, ни reflog: путь строится по истории строки `Status:`, в `problems` —
+  `SEVERAL_REPOS` (`src/main/flight-recorder/ticket-path-reader.ts`, опция `severalRepos`; в app — `repos` из layout
+  Project-а, `src/main/ipc/ticket-path.ts`). Чтение каждого репозитория Ticket-а — вне этого Ticket-а.
+- `checks-badges.spec.ts` проверял «ничего не записано» как «gh вызывался только с `pr list`». Reader законно читает и
+  `run list --branch`; проверка теперь принимает ровно эти два чтения и по-прежнему падает на любой другой вызов `gh`.
+  `flight-recorder-detail.spec.ts` не менялся: он считает `pr list --head … --limit 10`, такие же, как у reader-а, но
+  reader опрашивает только при открытии Project-а и раз в 5 минут, а оба подсчёта идут позже и короче; в том же CI
+  run этот spec прошёл.
+
 Файлы вне «Где в коде», без которых счёт не доходит до карточки и board: `src/renderer/pipeline/useTicketReturns.ts`
 (новый), `src/renderer/canvas/nodes/TicketNode.tsx`, `src/renderer/canvas/sources/epics.ts`,
 `src/renderer/canvas/epic-layout.ts`, `test/unit/jsdom-axe.tsx` (новый), `docs/features/workflow.md`.
