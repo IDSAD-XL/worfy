@@ -29,7 +29,9 @@ import {
   SNAPSHOT_CSP,
   snapshotRuntimeScript,
   SPIKE_CARDS,
+  SPIKE_ENV,
   SPIKE_PROTOTYPES,
+  spikeEnabled,
   summary,
   TILE_SIZE,
   type PageRecord,
@@ -72,7 +74,8 @@ const dataFile = (id: string): string => join(dataDir, PROJECT, 'card-data', `${
 
 const base = { hidden: false, locked: false, pinned: false, tags: [], data: {} }
 
-test.beforeEach(() => {
+/** The data folder of one test: the Project, its 20 Cards and the hang Card, the prototypes, the Canvas layout. */
+function setUpFixtures(): void {
   scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-e2e-card-snapshot-')))
   dataDir = join(scratch, 'data')
   claudeHome = join(scratch, 'claude-home')
@@ -98,23 +101,23 @@ test.beforeEach(() => {
     ...SPIKE_CARDS.map((card, index) => ({ id: card.id, kind: 'card', x: (index % 5) * 320, y: 240 + Math.floor(index / 5) * 240, w: NODE_SIZE.width, h: NODE_SIZE.height, ...base })),
   ]
   writeFileSync(join(dataDir, PROJECT, 'layout.json'), JSON.stringify({ nodes, viewport: { x: 20, y: 20, zoom: 0.5 } }))
-})
+}
 
 /** Set when a step threw: the window may no longer answer, so the app is closed as one whose window is gone. */
 let troubled = false
 /** Dialogs the window's pages reported over CDP; Playwright would dismiss them itself and fail the test when none was left to dismiss (round 1). */
 let dialogsSeen = 0
 
-test.beforeEach(() => {
+function resetFlags(): void {
   troubled = false
   dialogsSeen = 0
-})
+}
 
-test.afterEach(async () => {
+async function tearDown(): Promise<void> {
   await launched?.close(troubled ? { windowGone: true } : undefined)
   launched = undefined
   await removeDir(scratch)
-})
+}
 
 /** Runs the measuring of a test; whatever it throws is written as the line `<name>-error` and ends the test without failing it. */
 async function measure(name: string, body: () => Promise<void>): Promise<void> {
@@ -559,140 +562,150 @@ async function openSession(window: Page): Promise<Locator> {
 /** What the owner types: about two seconds at 40 ms a key, twenty calls of focus() in the page. */
 const TYPED = 'the quick brown fox jumps over the lazy dog 0123456789'
 
-test('first check: a page that calls focus() every 100 ms takes no key from the conversation field, with and without a click in its Card on the Canvas', async () => {
-  const app = await start()
-  const { window } = app
-  const grabber = SPIKE_CARDS.find((card) => card.behaviours.includes('focus'))!
-  const results: unknown[] = []
-  await measure('focus', async () => {
-    await window.evaluate(TILE_BRIDGE)
-    for (const clicked of [false, true]) {
-      if (clicked) {
-        await viewButton(window, 'canvas').click()
-        await expect(window.locator('.w-shell__view[data-view="canvas"]')).toBeVisible()
-        await window.frameLocator(`.react-flow__node[data-id="${grabber.id}"] iframe`).locator('#grab').click()
-      }
-      for (const way of ['none', 'webview', 'iframe'] as const) {
-        const field = await openSession(window)
-        await field.fill('')
-        const opened = way === 'none' ? null : await openPage(window, way, { kind: 'card', id: grabber.id })
-        // The page runs: its focus() calls have started before the first key. A page that never says
-        // ready is typed against all the same, and the row says so.
-        let ready: boolean | null = null
-        if (opened !== null) {
-          const until = Date.now() + ms(10_000)
-          ready = false
-          while (!ready && Date.now() < until) {
-            ready = (await readProbe(app, opened))?.ready === true
-            if (!ready) await new Promise((done) => setTimeout(done, 100))
+// The spike has measured what ADR-0121 needed (two CI runs). It asserts nothing and takes minutes of the
+// macOS e2e job, so it runs only on request: WORFY_CARD_SNAPSHOT_SPIKE=1. Skipped here, no hook and no
+// start() of the app runs either. Ticket 07 and the ADR keep pointing at it.
+test.describe('card snapshot spike', () => {
+  test.skip(!spikeEnabled(process.env), `the spike runs only with ${SPIKE_ENV}=1`)
+  test.beforeEach(setUpFixtures)
+  test.beforeEach(resetFlags)
+  test.afterEach(tearDown)
+
+  test('first check: a page that calls focus() every 100 ms takes no key from the conversation field, with and without a click in its Card on the Canvas', async () => {
+    const app = await start()
+    const { window } = app
+    const grabber = SPIKE_CARDS.find((card) => card.behaviours.includes('focus'))!
+    const results: unknown[] = []
+    await measure('focus', async () => {
+      await window.evaluate(TILE_BRIDGE)
+      for (const clicked of [false, true]) {
+        if (clicked) {
+          await viewButton(window, 'canvas').click()
+          await expect(window.locator('.w-shell__view[data-view="canvas"]')).toBeVisible()
+          await window.frameLocator(`.react-flow__node[data-id="${grabber.id}"] iframe`).locator('#grab').click()
+        }
+        for (const way of ['none', 'webview', 'iframe'] as const) {
+          const field = await openSession(window)
+          await field.fill('')
+          const opened = way === 'none' ? null : await openPage(window, way, { kind: 'card', id: grabber.id })
+          // The page runs: its focus() calls have started before the first key. A page that never says
+          // ready is typed against all the same, and the row says so.
+          let ready: boolean | null = null
+          if (opened !== null) {
+            const until = Date.now() + ms(10_000)
+            ready = false
+            while (!ready && Date.now() < until) {
+              ready = (await readProbe(app, opened))?.ready === true
+              if (!ready) await new Promise((done) => setTimeout(done, 100))
+            }
           }
+          await field.click()
+          await window.keyboard.type(TYPED, { delay: 40 })
+          const received = await field.inputValue()
+          const probe = opened === null ? null : await readProbe(app, opened)
+          const canvasKeys = (await canvasFrame(window, grabber.id)?.evaluate("document.getElementById('grab').value")) as string | undefined
+          const row = { clicked, way, ready, lost: lostCharacters(TYPED, received), received, pageKeys: probe?.keys ?? null, pageFocusTaken: probe?.focusTaken ?? null, canvasKeys: canvasKeys ?? null }
+          results.push(row)
+          console.log(`[card-snapshot-spike] ${JSON.stringify({ name: 'focus-row', platform: process.platform, value: row })}`)
+          if (opened !== null) await closePage(app, opened)
+          await field.fill('')
         }
-        await field.click()
-        await window.keyboard.type(TYPED, { delay: 40 })
-        const received = await field.inputValue()
-        const probe = opened === null ? null : await readProbe(app, opened)
-        const canvasKeys = (await canvasFrame(window, grabber.id)?.evaluate("document.getElementById('grab').value")) as string | undefined
-        const row = { clicked, way, ready, lost: lostCharacters(TYPED, received), received, pageKeys: probe?.keys ?? null, pageFocusTaken: probe?.focusTaken ?? null, canvasKeys: canvasKeys ?? null }
-        results.push(row)
-        console.log(`[card-snapshot-spike] ${JSON.stringify({ name: 'focus-row', platform: process.platform, value: row })}`)
-        if (opened !== null) await closePage(app, opened)
-        await field.fill('')
-      }
-    }
-  })
-  report('focus', { scaleFactor: troubled ? null : (await counters(app)).scaleFactor, dialogsSeen, results })
-})
-
-for (const way of ['webview', 'iframe'] as const) {
-  test(`way ${way === 'webview' ? 'webview way: a temporary <webview>' : 'iframe way: an iframe in a tile'}: the 20 Cards, every criterion`, async () => {
-    const testStarted = Date.now()
-    const app = await start()
-    const { window } = app
-    const records: PageRecord[] = []
-    const skipped: string[] = []
-    await measure(`${way}-cards`, async () => {
-      await window.evaluate(TILE_BRIDGE)
-      await window.evaluate(`Object.assign(window.__spikeBridge.data, ${JSON.stringify(Object.fromEntries(SPIKE_CARDS.map((card) => [card.id, card.data])))})`)
-      for (const card of SPIKE_CARDS) {
-        // A page takes at most about 15 s (two openings of PAGE_LIMIT_MS for a storage Card, and the closing):
-        // the Cards that no longer fit into the test's time are named, not measured.
-        if (Date.now() - testStarted > test.info().timeout - ms(15_000)) {
-          skipped.push(card.id)
-          continue
-        }
-        records.push(await snapshot(app, way, { kind: 'card', card }))
       }
     })
-    const rows = records.map((record) => ({ page: record.page, elapsedMs: record.elapsedMs, criteria: criteria(record), probe: record.probe, pictureShare: record.pictureShare, canvasShare: record.canvasShare, toastShare: record.toastShare }))
-    const seen = troubled ? null : await counters(app)
-    report(`${way}-cards`, { scaleFactor: seen?.scaleFactor ?? null, blocked: seen?.blocked ?? null, dialogsSeen, skipped, summary: summary(records)[way], rows })
+    report('focus', { scaleFactor: troubled ? null : (await counters(app)).scaleFactor, dialogsSeen, results })
   })
 
-  test(`way ${way === 'webview' ? 'webview way: a temporary <webview>' : 'iframe way: an iframe in a tile'}: the 5 prototypes, memory and time of one and four pictures, a hung Card`, async () => {
-    const app = await start()
-    const { window } = app
-    const prototypes: PageRecord[] = []
-    const costs: unknown[] = []
-    await measure(`${way}-prototypes-costs`, async () => {
-      await window.evaluate(TILE_BRIDGE)
-      for (const prototype of SPIKE_PROTOTYPES) prototypes.push(await snapshot(app, way, { kind: 'prototype', id: prototype.id, color: prototype.color }))
-
-      // Memory (the working set of every process of the app, KB) and time of one picture, then of four in a row.
-      const memory = (): Promise<number> => app.app.evaluate(({ app: electronApp }) => electronApp.getAppMetrics().reduce((sum, metric) => sum + metric.memory.workingSetSize, 0))
-      for (const cards of [SPIKE_CARDS.slice(17, 18), SPIKE_CARDS.slice(16, 20)]) {
-        await new Promise((done) => setTimeout(done, 2000))
-        const before = await memory()
-        let peak = before
-        const started = Date.now()
-        const each: (number | null)[] = []
-        for (const card of cards) {
-          const opened = await openPage(window, way, { kind: 'card', id: card.id })
-          await settle(app, opened)
-          const png = await capture(app, opened)
-          each.push(png === null ? null : Date.now() - opened.startedAt)
-          peak = Math.max(peak, await memory())
-          await closePage(app, opened)
+  for (const way of ['webview', 'iframe'] as const) {
+    test(`way ${way === 'webview' ? 'webview way: a temporary <webview>' : 'iframe way: an iframe in a tile'}: the 20 Cards, every criterion`, async () => {
+      const testStarted = Date.now()
+      const app = await start()
+      const { window } = app
+      const records: PageRecord[] = []
+      const skipped: string[] = []
+      await measure(`${way}-cards`, async () => {
+        await window.evaluate(TILE_BRIDGE)
+        await window.evaluate(`Object.assign(window.__spikeBridge.data, ${JSON.stringify(Object.fromEntries(SPIKE_CARDS.map((card) => [card.id, card.data])))})`)
+        for (const card of SPIKE_CARDS) {
+          // A page takes at most about 15 s (two openings of PAGE_LIMIT_MS for a storage Card, and the closing):
+          // the Cards that no longer fit into the test's time are named, not measured.
+          if (Date.now() - testStarted > test.info().timeout - ms(15_000)) {
+            skipped.push(card.id)
+            continue
+          }
+          records.push(await snapshot(app, way, { kind: 'card', card }))
         }
-        const total = Date.now() - started
-        await new Promise((done) => setTimeout(done, 2000))
-        costs.push({ pictures: cards.length, totalMs: total, eachMs: each, memoryKb: { before, peak, afterTwoSeconds: await memory() } })
-      }
+      })
+      const rows = records.map((record) => ({ page: record.page, elapsedMs: record.elapsedMs, criteria: criteria(record), probe: record.probe, pictureShare: record.pictureShare, canvasShare: record.canvasShare, toastShare: record.toastShare }))
+      const seen = troubled ? null : await counters(app)
+      report(`${way}-cards`, { scaleFactor: seen?.scaleFactor ?? null, blocked: seen?.blocked ?? null, dialogsSeen, skipped, summary: summary(records)[way], rows })
     })
-    report(`${way}-prototypes-costs`, {
-      scaleFactor: troubled ? null : (await counters(app)).scaleFactor,
-      dialogsSeen,
-      prototypes: { summary: summary(prototypes)[way], rows: prototypes.map((record) => ({ page: record.page, elapsedMs: record.elapsedMs, criteria: criteria(record), probe: record.probe })) },
-      costs,
-    })
-    if (troubled) return
 
-    // A Card that hangs: does the window keep its frames, and is the page gone within the 6 s limit?
-    // A window that does not answer at all is the result (round 1, the iframe way): the page is not taken
-    // away then, since removing it is one more call into the same window, and the app is closed as a hung one.
-    await measure(`${way}-hang`, async () => {
-      const windowFrames = (spanMs: number): Promise<unknown> =>
-        window.evaluate(`new Promise((done) => { const times = []; const start = performance.now(); const tick = (now) => { times.push(now); if (now - start < ${spanMs}) requestAnimationFrame(tick); else done(times) }; requestAnimationFrame(tick) })`)
-      const hung = await openPage(window, way, { kind: 'card', id: HANG_CARD.id })
-      await new Promise((done) => setTimeout(done, 700))
-      const during = await Promise.race([windowFrames(1500), new Promise<null>((done) => setTimeout(() => done(null), 5000))])
-      const probeWhileHung = await readProbe(app, hung)
-      if (during === null) {
-        troubled = true
-        report(`${way}-hang`, { windowBlocked: true, windowFramesWhileHung: 'the window did not answer within 5 s', probeWhileHung, totalMs: Date.now() - hung.startedAt })
-        return
-      }
-      const waitLeft = hung.startedAt + PAGE_LIMIT_MS - Date.now()
-      if (waitLeft > 0) await new Promise((done) => setTimeout(done, waitLeft))
-      const removedAfterMs = await closePage(app, hung)
-      const afterRemoval = await within(windowFrames(1000), ms(10_000), 'the window counting its frames after the hung page went')
-      report(`${way}-hang`, {
-        windowBlocked: false,
-        windowFramesWhileHung: frameGaps(during as number[], 1500),
-        probeWhileHung,
-        removedAfterMs,
-        totalMs: Date.now() - hung.startedAt,
-        windowFramesAfter: frameGaps(afterRemoval as number[], 1000),
+    test(`way ${way === 'webview' ? 'webview way: a temporary <webview>' : 'iframe way: an iframe in a tile'}: the 5 prototypes, memory and time of one and four pictures, a hung Card`, async () => {
+      const app = await start()
+      const { window } = app
+      const prototypes: PageRecord[] = []
+      const costs: unknown[] = []
+      await measure(`${way}-prototypes-costs`, async () => {
+        await window.evaluate(TILE_BRIDGE)
+        for (const prototype of SPIKE_PROTOTYPES) prototypes.push(await snapshot(app, way, { kind: 'prototype', id: prototype.id, color: prototype.color }))
+
+        // Memory (the working set of every process of the app, KB) and time of one picture, then of four in a row.
+        const memory = (): Promise<number> => app.app.evaluate(({ app: electronApp }) => electronApp.getAppMetrics().reduce((sum, metric) => sum + metric.memory.workingSetSize, 0))
+        for (const cards of [SPIKE_CARDS.slice(17, 18), SPIKE_CARDS.slice(16, 20)]) {
+          await new Promise((done) => setTimeout(done, 2000))
+          const before = await memory()
+          let peak = before
+          const started = Date.now()
+          const each: (number | null)[] = []
+          for (const card of cards) {
+            const opened = await openPage(window, way, { kind: 'card', id: card.id })
+            await settle(app, opened)
+            const png = await capture(app, opened)
+            each.push(png === null ? null : Date.now() - opened.startedAt)
+            peak = Math.max(peak, await memory())
+            await closePage(app, opened)
+          }
+          const total = Date.now() - started
+          await new Promise((done) => setTimeout(done, 2000))
+          costs.push({ pictures: cards.length, totalMs: total, eachMs: each, memoryKb: { before, peak, afterTwoSeconds: await memory() } })
+        }
+      })
+      report(`${way}-prototypes-costs`, {
+        scaleFactor: troubled ? null : (await counters(app)).scaleFactor,
+        dialogsSeen,
+        prototypes: { summary: summary(prototypes)[way], rows: prototypes.map((record) => ({ page: record.page, elapsedMs: record.elapsedMs, criteria: criteria(record), probe: record.probe })) },
+        costs,
+      })
+      if (troubled) return
+
+      // A Card that hangs: does the window keep its frames, and is the page gone within the 6 s limit?
+      // A window that does not answer at all is the result (round 1, the iframe way): the page is not taken
+      // away then, since removing it is one more call into the same window, and the app is closed as a hung one.
+      await measure(`${way}-hang`, async () => {
+        const windowFrames = (spanMs: number): Promise<unknown> =>
+          window.evaluate(`new Promise((done) => { const times = []; const start = performance.now(); const tick = (now) => { times.push(now); if (now - start < ${spanMs}) requestAnimationFrame(tick); else done(times) }; requestAnimationFrame(tick) })`)
+        const hung = await openPage(window, way, { kind: 'card', id: HANG_CARD.id })
+        await new Promise((done) => setTimeout(done, 700))
+        const during = await Promise.race([windowFrames(1500), new Promise<null>((done) => setTimeout(() => done(null), 5000))])
+        const probeWhileHung = await readProbe(app, hung)
+        if (during === null) {
+          troubled = true
+          report(`${way}-hang`, { windowBlocked: true, windowFramesWhileHung: 'the window did not answer within 5 s', probeWhileHung, totalMs: Date.now() - hung.startedAt })
+          return
+        }
+        const waitLeft = hung.startedAt + PAGE_LIMIT_MS - Date.now()
+        if (waitLeft > 0) await new Promise((done) => setTimeout(done, waitLeft))
+        const removedAfterMs = await closePage(app, hung)
+        const afterRemoval = await within(windowFrames(1000), ms(10_000), 'the window counting its frames after the hung page went')
+        report(`${way}-hang`, {
+          windowBlocked: false,
+          windowFramesWhileHung: frameGaps(during as number[], 1500),
+          probeWhileHung,
+          removedAfterMs,
+          totalMs: Date.now() - hung.startedAt,
+          windowFramesAfter: frameGaps(afterRemoval as number[], 1000),
+        })
       })
     })
-  })
-}
+  }
+})

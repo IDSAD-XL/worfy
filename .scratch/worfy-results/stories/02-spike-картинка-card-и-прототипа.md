@@ -13,7 +13,7 @@ Kind: pr · Epic: worfy-results · Ticket: 02 · PR: - · Language: ru
 
 ## 2. Способ (г): правило spike-а перед правилом окна для `<webview>`
 
-Code: `test/e2e/card-snapshot-spike.spec.ts:253-273` · key lines: 255, 260, 264, 269, 271
+Code: `test/e2e/card-snapshot-spike.spec.ts:256-276` · key lines: 258, 263, 267, 272, 274
 
 ```ts
     contents.on('will-attach-webview', (event, prefs, params) => {
@@ -53,7 +53,7 @@ Code: `test/e2e/card-snapshot-spike.spec.ts:253-273` · key lines: 255, 260, 264
 
 ## 3. Способ (г): страница получает ответы API вместе с собой
 
-Code: `test/e2e/card-snapshot-spike.ts:264-273` · key lines: 265, 267, 268, 269
+Code: `test/e2e/card-snapshot-spike.ts:272-281` · key lines: 273, 275, 276, 277
 
 ```ts
 export function snapshotRuntimeScript(dataJson: string): string {
@@ -80,7 +80,7 @@ export function snapshotRuntimeScript(dataJson: string): string {
 
 ## 4. Способ (а): host снимка со своим CSP рядом с Card-ами Canvas
 
-Code: `test/e2e/card-snapshot-spike.spec.ts:231-240` · key lines: 235, 237, 238
+Code: `test/e2e/card-snapshot-spike.spec.ts:234-243` · key lines: 238, 240, 241
 
 ```ts
     protocol.unhandle('worfy-card')
@@ -107,42 +107,42 @@ Code: `test/e2e/card-snapshot-spike.spec.ts:231-240` · key lines: 235, 237, 238
 
 ## 5. Первая проверка — фокус
 
-Code: `test/e2e/card-snapshot-spike.spec.ts:569-601` · key lines: 573, 578, 585, 591, 595, 597
+Code: `test/e2e/card-snapshot-spike.spec.ts:581-613` · key lines: 585, 590, 597, 603, 607, 609
 
 ```ts
-    for (const clicked of [false, true]) {
-      if (clicked) {
-        await viewButton(window, 'canvas').click()
-        await expect(window.locator('.w-shell__view[data-view="canvas"]')).toBeVisible()
-        await window.frameLocator(`.react-flow__node[data-id="${grabber.id}"] iframe`).locator('#grab').click()
-      }
-      for (const way of ['none', 'webview', 'iframe'] as const) {
-        const field = await openSession(window)
-        await field.fill('')
-        const opened = way === 'none' ? null : await openPage(window, way, { kind: 'card', id: grabber.id })
-        // The page runs: its focus() calls have started before the first key. A page that never says
-        // ready is typed against all the same, and the row says so.
-        let ready: boolean | null = null
-        if (opened !== null) {
-          const until = Date.now() + ms(10_000)
-          ready = false
-          while (!ready && Date.now() < until) {
-            ready = (await readProbe(app, opened))?.ready === true
-            if (!ready) await new Promise((done) => setTimeout(done, 100))
-          }
+      for (const clicked of [false, true]) {
+        if (clicked) {
+          await viewButton(window, 'canvas').click()
+          await expect(window.locator('.w-shell__view[data-view="canvas"]')).toBeVisible()
+          await window.frameLocator(`.react-flow__node[data-id="${grabber.id}"] iframe`).locator('#grab').click()
         }
-        await field.click()
-        await window.keyboard.type(TYPED, { delay: 40 })
-        const received = await field.inputValue()
-        const probe = opened === null ? null : await readProbe(app, opened)
-        const canvasKeys = (await canvasFrame(window, grabber.id)?.evaluate("document.getElementById('grab').value")) as string | undefined
-        const row = { clicked, way, ready, lost: lostCharacters(TYPED, received), received, pageKeys: probe?.keys ?? null, pageFocusTaken: probe?.focusTaken ?? null, canvasKeys: canvasKeys ?? null }
-        results.push(row)
-        console.log(`[card-snapshot-spike] ${JSON.stringify({ name: 'focus-row', platform: process.platform, value: row })}`)
-        if (opened !== null) await closePage(app, opened)
-        await field.fill('')
+        for (const way of ['none', 'webview', 'iframe'] as const) {
+          const field = await openSession(window)
+          await field.fill('')
+          const opened = way === 'none' ? null : await openPage(window, way, { kind: 'card', id: grabber.id })
+          // The page runs: its focus() calls have started before the first key. A page that never says
+          // ready is typed against all the same, and the row says so.
+          let ready: boolean | null = null
+          if (opened !== null) {
+            const until = Date.now() + ms(10_000)
+            ready = false
+            while (!ready && Date.now() < until) {
+              ready = (await readProbe(app, opened))?.ready === true
+              if (!ready) await new Promise((done) => setTimeout(done, 100))
+            }
+          }
+          await field.click()
+          await window.keyboard.type(TYPED, { delay: 40 })
+          const received = await field.inputValue()
+          const probe = opened === null ? null : await readProbe(app, opened)
+          const canvasKeys = (await canvasFrame(window, grabber.id)?.evaluate("document.getElementById('grab').value")) as string | undefined
+          const row = { clicked, way, ready, lost: lostCharacters(TYPED, received), received, pageKeys: probe?.keys ?? null, pageFocusTaken: probe?.focusTaken ?? null, canvasKeys: canvasKeys ?? null }
+          results.push(row)
+          console.log(`[card-snapshot-spike] ${JSON.stringify({ name: 'focus-row', platform: process.platform, value: row })}`)
+          if (opened !== null) await closePage(app, opened)
+          await field.fill('')
+        }
       }
-    }
 ```
 
 - Что делает: в поле «Message Orchestrator» набирается 54 знака по 40 мс, пока страница Card-а, которая зовёт `focus()`
@@ -160,7 +160,7 @@ Code: `test/e2e/card-snapshot-spike.spec.ts:569-601` · key lines: 573, 578, 585
 
 ## 6. Шаг, который бросил ошибку, — строка, а не красный test
 
-Code: `test/e2e/card-snapshot-spike.spec.ts:120-127` · key lines: 121, 124, 125
+Code: `test/e2e/card-snapshot-spike.spec.ts:123-130` · key lines: 124, 127, 128
 
 ```ts
 async function measure(name: string, body: () => Promise<void>): Promise<void> {
@@ -185,19 +185,19 @@ async function measure(name: string, body: () => Promise<void>): Promise<void> {
 
 ## 7. Зависшая Card, которая остановила окно
 
-Code: `test/e2e/card-snapshot-spike.spec.ts:679-683` · key lines: 679, 680, 681
+Code: `test/e2e/card-snapshot-spike.spec.ts:691-695` · key lines: 691, 692, 693
 
 ```ts
-      if (during === null) {
-        troubled = true
-        report(`${way}-hang`, { windowBlocked: true, windowFramesWhileHung: 'the window did not answer within 5 s', probeWhileHung, totalMs: Date.now() - hung.startedAt })
-        return
-      }
+        if (during === null) {
+          troubled = true
+          report(`${way}-hang`, { windowBlocked: true, windowFramesWhileHung: 'the window did not answer within 5 s', probeWhileHung, totalMs: Date.now() - hung.startedAt })
+          return
+        }
 ```
 
 - Что делает: если окно не дало ни одного кадра за 5 с, пока Card висит, это и есть результат: строка `<способ>-hang`
   с `windowBlocked: true`. Страница не убирается — это был бы ещё один вызов в то же окно.
-- Почему здесь: Ticket, «Что строить», 3: «зависшая Card убирается за 6 с и не задерживает кадры окна». В первом круге
+- Почему здесь: Ticket, «Что строить», 3: «зависшая Card убирается за 6 с и не задерживает кадры окна». В первом CI run
   iframe (а) с бесконечным циклом остановил окно на macOS и Windows: вызов, который убирает страницу, не вернулся за
   3 минуты.
 - Без него: test (а) снова ждал бы окно до своего предела, и память с временем (а) не напечатались бы.
@@ -205,7 +205,30 @@ Code: `test/e2e/card-snapshot-spike.spec.ts:679-683` · key lines: 679, 680, 681
 - Риски и пробелы test-ов: 5 с — порог spike-а, а не продукта; окно, которое отвечает раз в 6 с, сюда не попадёт, его
   покажут паузы кадров в той же строке.
 
-## 8. Что сознательно не меняли
+## 8. Spike запускается только по просьбе
+
+Code: `test/e2e/card-snapshot-spike.spec.ts:568-572` · key lines: 568, 569, 570
+
+```ts
+test.describe('card snapshot spike', () => {
+  test.skip(!spikeEnabled(process.env), `the spike runs only with ${SPIKE_ENV}=1`)
+  test.beforeEach(setUpFixtures)
+  test.beforeEach(resetFlags)
+  test.afterEach(tearDown)
+```
+
+- Что делает: все test-ы и hook-и spec-а лежат в одном `describe`, и первым в нём стоит `test.skip`. Без
+  `WORFY_CARD_SNAPSHOT_SPIKE=1` Playwright пропускает весь `describe`: не готовит fixtures, не стартует приложение.
+- Почему здесь: решение Orchestrator-а после ревью. Spec ничего не проверяет, после двух CI run-ов ADR-0121 получил
+  свои цифры, а spec занимал около 4,6 мин job-а `macos-e2e`. `start()` стоит вне `measure`, так что сбой старта мог
+  покрасить CI.
+- Без него: каждый PR, который выбирает этот spec, платил бы минуты CI за замер, который уже сделан.
+- Требование: [Итог](../issues/02-spike-картинка-card-и-прототипа.md#итог)
+- Риски и пробелы test-ов: unit test проверяет `spikeEnabled` и текст spec-а (`describe` один, `test.skip` в нём
+  первым, вне его ничего не зарегистрировано), но не запускает Playwright. Запуск снова —
+  `WORFY_CARD_SNAPSHOT_SPIKE=1 pnpm test:e2e test/e2e/card-snapshot-spike.spec.ts`.
+
+## 9. Что сознательно не меняли
 
 `src/` не правился: правило `<webview>`, обработчик протокола и мост плитки ставит spec. Поправки ADR-0012 и ADR-0078
 записаны текстом в ADR-0121 и внесутся в их файлы после выбора владельца. `scripts/e2e-specs.table.json` — путь проверки,
@@ -213,12 +236,13 @@ guard отказал в правке: строку нового spec-а в пр�
 
 - Требование: [Где в коде](../issues/02-spike-картинка-card-и-прототипа.md#где-в-коде)
 
-## 9. Как проверено
+## 10. Как проверено
 
 `node scripts/vitest-electron.mjs test/unit/e2e-card-snapshot-spike.test.ts` — exit 0; `pnpm typecheck` — exit 0;
-`pnpm lint` — exit 0. Девять мутантов `test/e2e/card-snapshot-spike.ts`, каждый красный в этом test-е. Contract test-ы
-e2e и документов — exit 1 из-за одного: `ci-scope-e2e.test.ts` ждёт spec в правиле Browser-а таблицы e2e. Сам e2e spec
-локально не запускался — его гоняет CI этого PR; цифры двух CI run (head `577c703ac` и `9e2bf7767`) — в ADR-0121: способ (г) прошёл первую проверку (0 потерянных знаков из 54), способ (а) — нет (53–54).
+`pnpm lint` — exit 0. Двенадцать мутантов `test/e2e/card-snapshot-spike.ts` и spec-а, каждый красный в этом test-е.
+Contract test-ы e2e и документов — exit 1 из-за одного: `ci-scope-e2e.test.ts` ждёт spec в правиле Browser-а таблицы
+e2e. Сам e2e spec локально не запускался — его гонял CI этого PR; цифры двух CI run (head `577c703ac` и `9e2bf7767`) —
+в ADR-0121: способ (г) прошёл первую проверку (0 потерянных знаков из 54), способ (а) — нет (53–54).
 
 - Требование: [Готово, когда](../issues/02-spike-картинка-card-и-прототипа.md#готово-когда)
 
@@ -226,10 +250,10 @@ e2e и документов — exit 1 из-за одного: `ci-scope-e2e.tes
 
 1. Почему test spike-а остаётся зелёным, когда шаг бросил ошибку или окно зависло?
    - Ответ: `measure` ловит ошибку и печатает её строкой `<test>-error`; провал критерия или шага — результат spike-а
-   - Строки: `test/e2e/card-snapshot-spike.spec.ts:120-127`
+   - Строки: `test/e2e/card-snapshot-spike.spec.ts:123-130`
 2. Почему странице (г) не нужен мост к окну?
    - Ответ: ответы API вкладываются в страницу вместе с данными Card-а, а у гостя `<webview>` родитель — он сам
-   - Строки: `test/e2e/card-snapshot-spike.ts:264-273`
-3. Почему способ (а) получает свой host, а не origin Card на Canvas?
-   - Ответ: иначе хранилище страницы снимка было бы общим с Card на Canvas, а CSP — тот, что пускает сеть по https
-   - Строки: `test/e2e/card-snapshot-spike.spec.ts:237-238`
+   - Строки: `test/e2e/card-snapshot-spike.ts:272-281`
+3. Почему без переменной окружения не стартует даже приложение?
+   - Ответ: hook-и и test-ы зарегистрированы внутри `describe` после `test.skip`, вне его ничего нет
+   - Строки: `test/e2e/card-snapshot-spike.spec.ts:568-572`

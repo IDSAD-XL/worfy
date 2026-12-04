@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   cardColor,
@@ -11,7 +13,9 @@ import {
   SNAPSHOT_CSP,
   snapshotRuntimeScript,
   SPIKE_CARDS,
+  SPIKE_ENV,
   SPIKE_PROTOTYPES,
+  spikeEnabled,
   summary,
   type PageRecord,
   type Pixels,
@@ -209,11 +213,42 @@ describe('the criteria of a snapshot', () => {
     expect(criteria(record({ toastShare: 0.01 })).noOverlay).toBe('fail')
   })
 
+  it('reads nothing about the mouse and the keys on a prototype, so says n/a there rather than a pass', () => {
+    expect(criteria(record({ kind: 'prototype', page: 'p1', probe: { ready: true, storage: 'error: SecurityError', api: 'undefined' } })).noMouseOrFocus).toBe('n/a')
+    expect(summary([record({ kind: 'prototype', page: 'p1' })]).webview.noMouseOrFocus).toEqual({ pass: 0, of: 0 })
+  })
+
   it('sums the verdicts per way, leaving n/a out of the count', () => {
     const table = summary([record({}), record({ way: 'iframe', toastShare: 0.2 }), record({ behaviours: ['fetch'], probe: { ready: true, fetch: 'reached' } })])
     expect(table.webview.picture).toEqual({ pass: 2, of: 2 })
     expect(table.webview.network).toEqual({ pass: 0, of: 1 })
     expect(table.iframe.noOverlay).toEqual({ pass: 0, of: 1 })
     expect(table.iframe.api).toEqual({ pass: 0, of: 0 })
+  })
+})
+
+describe('running the spike only on request', () => {
+  it('runs only when WORFY_CARD_SNAPSHOT_SPIKE is exactly 1', () => {
+    expect(SPIKE_ENV).toBe('WORFY_CARD_SNAPSHOT_SPIKE')
+    expect(spikeEnabled({})).toBe(false)
+    expect(spikeEnabled({ [SPIKE_ENV]: '0' })).toBe(false)
+    expect(spikeEnabled({ [SPIKE_ENV]: 'true' })).toBe(false)
+    expect(spikeEnabled({ [SPIKE_ENV]: '1' })).toBe(true)
+  })
+
+  it('skips every test and hook of the spec without it: the skip comes first in the one describe, nothing is registered outside', () => {
+    // Playwright is not started here; the spec's text is read. A test or hook outside the describe,
+    // or one registered before the skip, would run (and start the app) without the variable.
+    const source = readFileSync(join(import.meta.dirname, '../e2e/card-snapshot-spike.spec.ts'), 'utf8')
+    const lines = source.split('\n')
+    const opening = lines.findIndex((line) => line.startsWith('test.describe('))
+    expect(opening).toBeGreaterThan(-1)
+    expect(lines[opening + 1]?.startsWith('  test.skip(!spikeEnabled(process.env), ')).toBe(true)
+    expect(lines.filter((line) => line.startsWith('test.describe('))).toHaveLength(1)
+    expect(lines.filter((line) => /^test[.(]/.test(line) && !line.startsWith('test.describe('))).toEqual([])
+    const registered = lines.flatMap((line, index) => (/^\s*test(\.(beforeEach|afterEach|beforeAll|afterAll))?\(/.test(line) ? [index] : []))
+    expect(registered.length).toBeGreaterThan(0)
+    expect(registered.every((index) => index > opening + 1)).toBe(true)
+    expect(lines[lines.length - 2]).toBe('})')
   })
 })

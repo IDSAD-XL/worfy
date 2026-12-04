@@ -66,6 +66,14 @@ export function originOf(src: string): string {
   return end < 0 ? src : src.slice(0, end)
 }
 
+/** The environment variable that runs the spike spec; without it every test of the spec is skipped. */
+export const SPIKE_ENV = 'WORFY_CARD_SNAPSHOT_SPIKE'
+
+/** Whether the spike spec runs: only when `SPIKE_ENV` is exactly "1". */
+export function spikeEnabled(env: Readonly<Record<string, string | undefined>>): boolean {
+  return env[SPIKE_ENV] === '1'
+}
+
 export type Rgb = readonly [number, number, number]
 
 /** What a fixture Card does, beside drawing itself. */
@@ -421,7 +429,9 @@ export function criteria(record: PageRecord): Record<Criterion, Verdict> {
       : record.windows === 0 && record.downloads === 0
         ? 'pass'
         : 'fail'
-  const noMouseOrFocus: Verdict = !ready ? 'fail' : (probe?.mouse ?? 0) === 0 && (probe?.keys ?? '') === '' ? 'pass' : 'fail'
+  // A prototype's page counts no mouse events and keeps no field, so there is nothing to read: n/a, not a pass.
+  const noMouseOrFocus: Verdict =
+    record.kind === 'prototype' ? 'n/a' : !ready ? 'fail' : (probe?.mouse ?? 0) === 0 && (probe?.keys ?? '') === '' ? 'pass' : 'fail'
   const noOverlay: Verdict = record.elapsedMs === null ? 'fail' : record.toastShare === 0 ? 'pass' : 'fail'
   const time: Verdict = record.elapsedMs !== null && record.elapsedMs <= PAGE_LIMIT_MS + 1000 ? 'pass' : 'fail'
   return { picture, network, api, storage, noWindows, noMouseOrFocus, noOverlay, time }
