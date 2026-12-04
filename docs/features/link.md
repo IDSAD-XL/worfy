@@ -380,7 +380,8 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   too. The `.local` name is learnt only from an announcement at the address of an open connection.
 - **One connection per Machine carries the calls.** Both sides dial, so two connections may be open, and a Machine is
   online while any is; Change address… closes all but its own. Calls go over one, and only its events are passed on.
-  When a Machine is reached again, or sharing comes back, or the level changes between Read only and Full access, a
+  A service message, such as a change of access or a note, goes over the newest open connection: an older one may
+  still look open while the network under it is gone, until a ping without a pong cuts it. When a Machine is reached again, or sharing comes back, or the level changes between Read only and Full access, a
   counter called the epoch changes: what the old connection subscribed to is gone, and a window on that Machine loads
   again.
 - **A short drop keeps the epoch.** When a connection breaks off, each side keeps the other's clients for 10 seconds,

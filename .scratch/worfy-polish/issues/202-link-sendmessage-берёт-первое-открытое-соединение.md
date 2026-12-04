@@ -1,7 +1,8 @@
 # 202 — Link: сообщение уходит в первое открытое соединение, в том числе полумёртвое
 
 Type: bug
-Status: open
+Status: claimed 2026-12-04T12:44Z
+Branch: worfy-polish/202
 Blocked by: None — can start immediately
 Source: решение владельца 2026-12-03 (Q10, «да»); найдено чтением при worfy-polish 190, не воспроизведено.
 
