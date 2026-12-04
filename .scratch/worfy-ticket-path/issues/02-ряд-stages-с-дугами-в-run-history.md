@@ -38,6 +38,7 @@ test-ам», Seam 3; истории 7, 10, 15; «Волны», Wave 2; [прот
       под дугами; Ticket без возвратов — ряд без дуг.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx test/unit/ticket-path.test.ts` exit 0 · mac - · 44323f5ae5e1b05f171c3f819ffe81c0b38b5f46
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx test/unit/ticket-path.test.ts test/contract/flight-recorder-night-returns.test.ts exit 0 (review round 1: Stage order, the Gate's word, the target of an arc) · mac - · 142fc3013b1843a4170722af7ea159e1df3603bb
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx test/unit/ticket-path.test.ts test/contract/flight-recorder-night-returns.test.ts test/unit/no-github-git.test.ts exit 0 (CI fix: the e2e Profile account, no git word in the detail test) · mac - · 691ba8c6fb63ae088ce4377d8784c93b4110b913
 - [ ] Test: ряд строится без нового чтения (ни git, ни `gh` при открытии ряда).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx` exit 0 (no call to main when the row opens) · mac - · 44323f5ae5e1b05f171c3f819ffe81c0b38b5f46
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/flight-recorder-detail.test.tsx test/unit/flight-recorder-view.test.tsx exit 0 (no call to main when the row opens) · mac - · 142fc3013b1843a4170722af7ea159e1df3603bb
@@ -45,6 +46,7 @@ test-ам», Seam 3; истории 7, 10, 15; «Волны», Wave 2; [прот
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, `node scripts/vitest-electron.mjs <47 unit and contract test files of src/shared/flight-recorder and src/renderer/flight-recorder>` exit 0 · mac - · 44323f5ae5e1b05f171c3f819ffe81c0b38b5f46
   - evidence: test-run pass · pnpm lint exit 0, pnpm typecheck exit 0, node scripts/vitest-electron.mjs <48 unit and contract test files of src/shared/flight-recorder and src/renderer/flight-recorder> exit 0 · mac - · 142fc3013b1843a4170722af7ea159e1df3603bb
+  - evidence: test-run pass · pnpm lint exit 0, pnpm typecheck exit 0, node scripts/vitest-electron.mjs <48 unit and contract test files of src/shared/flight-recorder and src/renderer/flight-recorder> test/unit/no-github-git.test.ts exit 0 · mac - · 691ba8c6fb63ae088ce4377d8784c93b4110b913
 
 ## Итог
 
