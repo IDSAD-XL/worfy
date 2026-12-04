@@ -149,7 +149,7 @@ Orchestrator, 2026-12-04, ветка этого Ticket-а (commit `3cac9c504`), 
 
 ### Что говорят типы: Claude Code, общее
 
-- `SDKAssistantMessage.parent_tool_use_id` (`sdk.d.ts:4004`): «non-null when the message was produced inside a subagent
+- `SDKAssistantMessage.parent_tool_use_id` (`sdk.d.ts:4002`): «non-null when the message was produced inside a subagent
   started by that tool_use».
 - Option `forwardSubagentText` (`sdk.d.ts:2014`): без него Claude Code шлёт от Subagent-а только блоки `tool_use` и
   `tool_result`; с ним — ещё текст и thinking. worfy его не ставит (`src/main/vendors/claude/options.ts`). Для шагов этого
@@ -187,10 +187,13 @@ Orchestrator, 2026-12-04, ветка этого Ticket-а (commit `3cac9c504`), 
    ```
 2. **`task_progress`** приходит по одному на шаг, за 2–10 мс до его `tool_use`, и не приходит, пока идёт сам вызов.
    Поля — как в типе, без `summary`: `last_tool_name: "Bash"`, `usage {total_tokens: 3013, tool_uses: 1, duration_ms:
-   1154}` → `{3171, 2, 5571}` → `{3329, 3, 9782}`. Аргумента tool нет; время шага — время прихода `tool_use`.
-   Новое против типов: каждый вызов Bash Subagent-а — своя задача: `task_started` с `task_type: local_bash`,
-   `owned_by_subagent: true`, `parent_task_id`, и `task_notification` в конце вызова. Так поток даёт и начало, и конец
-   каждого шага.
+   1154}` → `{3171, 2, 5571}` → `{3329, 3, 9782}`. Аргумента tool нет. **Начало шага — `tool_use` с `parentToolUseId`,
+   конец — `tool_result` с ним же.**
+   Новое против типов: вызов Bash Subagent-а становится задачей — `task_started` с `task_type: local_bash`,
+   `owned_by_subagent: true`, `parent_task_id`, и `task_notification` в конце вызова. Но `task_started` приходит примерно
+   через 3 с после начала вызова, а не в начале: `tool_use` в 8039 мс — `task_started` в 11326 мс, за 9 мс до своей
+   `task_notification`; в случае `summaries` — 3870 и 7280 мс. Все вызовы запуска шли не меньше 3 с, поэтому приходит ли
+   `task_started` у вызова короче ~3 с, запуск не показал. Началом шага `task_started` не годится.
 3. **Хвост файла не нужен.** Файл `projects/<project-dir>/<session-id>/subagents/agent-<agent-id>.jsonl` (от
    `<claude-home>`) и `.meta.json` рядом есть; файл рос 8 раз, по разу на запись. Каждый `tool_use` в нём появился через
    242–310 мс после прихода в поток (опрос 200 мс входит в эту цифру). `task_id` задачи Subagent-а равен id Subagent-а
@@ -218,7 +221,8 @@ background. Ответ дал запуск.
    ```
 2. **`task_progress`** — как у foreground: по одному на шаг, в той же миллисекунде, что `tool_use` (здесь иногда после
    него); `usage {3011, 1, 1240}` → `{3169, 2, 5831}` → `{3323, 3, 9933}`, `last_tool_name: "Bash"`. У `task_started`
-   Subagent-а `is_backgrounded: true`. Вызовы Bash Subagent-а — задачи `local_bash`, как у foreground.
+   Subagent-а `is_backgrounded: true`. Вызовы Bash Subagent-а — задачи `local_bash`, как у foreground, и их
+   `task_started` так же опаздывает: `tool_use` в 3758 мс, `task_started` в 7096 мс.
 3. **Хвост файла не нужен для Session worfy.** Тот же путь, что у foreground; файл рос 8 раз; `tool_use` в нём — через
    121–279 мс после прихода в поток. Хвост файла остаётся для Session, которую worfy не держит, — как сейчас.
 
@@ -233,8 +237,9 @@ Foreground Subagent с тремя `sleep 15`, option `agentProgressSummaries` в
 summary отстал на шаг. Ещё в этом случае пришёл один `tool_progress` — `tool_name: "Agent"`, с parent,
 `elapsed_time_seconds: 30`, без `task_id`. В коротких случаях `tool_progress` не было.
 
-Вывод: `summary` для строки не годится — стоит вызова модели, приходит через ~30 с и отстаёт. Цена этого случая
-(0,0013 $) не выше двух других, так что summary стоит немного, но пользы мало.
+Вывод: `summary` для строки не годится — стоит вызова модели, приходит через ~30 с и отстаёт. Сколько стоит сам
+summary, запуск не показал: цена случая (0,0013 $) — `total_cost_usd` Session, и входят ли в неё вызовы summary,
+неизвестно.
 
 ### Subagent Codex
 
@@ -274,17 +279,22 @@ thread-у приводит `subAgentActivity.agentThreadId` из thread-а Sessi
   вне worfy — статус, как сейчас». Spec правит Orchestrator.
 - **ADR — расхождений нет.** ADR-0029 считает `task_progress` признаком жизни задачи. Запуск показал, что `task_progress`
   приходит только на шаге, а не раз в N секунд: во время долгого вызова (15 с) его нет. Предел ADR-0029 — 60 минут без
-  событий задач, и на каждый вызов Bash у Subagent-а ещё приходят `task_started` и `task_notification`, так что решение
-  остаётся в силе. ADR, где было бы записано, что шагов Subagent-а Codex в потоке нет, нет.
+  событий задач. Вызов Bash у Subagent-а длиной от 3 с ещё даёт `task_started` и `task_notification`; про более короткие
+  вызовы запуск ничего не показал, но и сам `task_progress` на каждом шаге — событие задач. Решение остаётся в силе. ADR, где было бы записано, что шагов Subagent-а Codex в потоке нет, нет.
 
 ### Что Ticket-ам 04 и 05 стоит знать
 
 - Сейчас `sdkMessageToEvents` превращает `task_progress` в `task_activity` с одним `taskId`
   (`src/shared/vendors/claude/events.ts:317`), а `tool_progress` — в `unknown`. `last_tool_name` и `usage` для строки
   статуса надо добавить в разбор.
-- `task_started` и `task_notification` с `task_type: local_bash` и `owned_by_subagent: true` приходят на каждый вызов Bash
-  Subagent-а. Разбор делает из любого `task_started` событие `subagent`. Становятся ли такие задачи Subagent-ами в дереве
-  (`src/shared/transcript/subagents.ts`), этот Ticket не проверял; Ticket 05 может взять из них начало и конец шага.
+- Вызов Bash Subagent-а длиной от ~3 с даёт `task_started` и `task_notification` с `task_type: local_bash` и
+  `owned_by_subagent: true`. Разбор делает из любого `task_started` событие `subagent`, передавая только `taskType`
+  (`src/shared/vendors/claude/events.ts:267-284`), и по `taskType` их никто не отбрасывает: `fold.ts` заводит
+  `SubagentRun` на каждый новый `taskId` (`src/renderer/session/fold.ts:212-234`), дерево — сигнал `started`
+  (`src/shared/transcript/subagents.ts:255`). Значит, уже сейчас вызов Bash Subagent-а длиной от 3 с показывается как
+  отдельный Subagent (`fold.ts:223-234`; вне этого PR). Ticket 05 должен отбрасывать `task_type: local_bash`, когда строит
+  строку и шаги Subagent-а. Начало и конец шага берутся из `tool_use` и `tool_result` с `parentToolUseId`, не из этих
+  задач.
 
 ### Выборы, где Ticket молчит
 
