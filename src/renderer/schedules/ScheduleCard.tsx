@@ -1,7 +1,9 @@
 // The card of a Schedule (worfy-schedules ticket 07): what it starts and when, its state and its last run, the buttons,
 // and under them its history. A button asks main and changes nothing by itself: the card follows the list. Delete asks
-// the person first (owner's decision Q9). In a window on a Linked machine the Schedules are that Machine's, and only
-// Pause goes there: the other calls are `local` (src/shared/ipc/schedules.ts), so they have no button here.
+// the person first (owner's decision Q9). Run now (ticket 08) starts a run at once; it is inactive while a run of the
+// Schedule goes on (its newest line has no outcome yet) and for a Schedule that is not Active. In a window on a Linked
+// machine the Schedules are that Machine's, and only Pause goes there: the other calls are `local`
+// (src/shared/ipc/schedules.ts), so they have no button here.
 import { useId, useRef, useState } from 'react'
 import type { ScheduleView } from '../../shared/ipc/schedules'
 import { describeRule } from '../../shared/schedules/recurrence'
@@ -25,7 +27,7 @@ const CHIP: Record<ScheduleState, Status> = { Active: 'ready', Paused: 'stopped'
 function useAsk() {
   const [pending, setPending] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
-  const ask = async (channel: 'schedules.pause' | 'schedules.resume' | 'schedules.delete', id: string): Promise<boolean> => {
+  const ask = async (channel: 'schedules.pause' | 'schedules.resume' | 'schedules.delete' | 'schedules.runNow', id: string): Promise<boolean> => {
     setPending(true)
     setRefused(null)
     const result = await invoke(channel, { id })
@@ -66,6 +68,8 @@ export function ScheduleCard({ schedule, timeZone, projectName, onEdit, onRemove
   const here = windowMachine() === null
   const mayPause = useMayPause()
   const { pending, refused, ask } = useAsk()
+  const runNow = useAsk()
+  const mayRunNow = state === 'Active' && schedule.lastRun?.outcome !== null && !runNow.pending
   const [historyOpen, setHistoryOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const historyId = useId()
@@ -99,12 +103,17 @@ export function ScheduleCard({ schedule, timeZone, projectName, onEdit, onRemove
       <p className="w-sch-muted" data-testid="schedule-last">
         {lastRunWords(schedule, timeZone)}
       </p>
-      {refused !== null ? (
+      {(refused ?? runNow.refused) !== null ? (
         <p className="w-sch-error" role="alert">
-          {refused}
+          {refused ?? runNow.refused}
         </p>
       ) : null}
       <div className="w-sch-card__buttons">
+        {here ? (
+          <Button aria-disabled={!mayRunNow} onClick={() => void runNow.ask('schedules.runNow', id)}>
+            Run now
+          </Button>
+        ) : null}
         {toggle !== null ? (
           <Button
             aria-disabled={pending}

@@ -14,7 +14,7 @@
 //   moves past it before its run starts. On `suspend` the timer stands until `resume`.
 // - Before a run, read at its turn: a Schedule paused or deleted while its run waited, or a scheduler stopped meanwhile
 //   (worfy quits), starts nothing. A Project that is paused (src/main/projects/pause.ts, worfy-polish 183) gets the line «Skipped:
-//   Project is paused» and no notification; Run now, which a person clicks, is not the scheduler's and goes. The rest is
+//   Project is paused» and no notification; a Run now (runNow, ticket 08), which a person clicks, goes. The rest is
 //   the run's own (ScheduledRuns.start): a run of the Schedule still under way («Skipped: previous run still in
 //   progress»), the Limits threshold (limits.ts, ticket 04), the consent (store.ts, ticket 03).
 // - A run goes at most RUN_LIMIT_MS from its start by the clock: then its turn is interrupted, and a minute later
@@ -65,6 +65,7 @@ const BATCH = 500
 
 /** What the scheduler asks of the scheduled runs (ScheduledRuns, run.ts). */
 export interface SchedulerRuns {
+  running(scheduleId: string): boolean
   start(scheduleId: string, kind: ScheduledRun['kind'], plannedAt: number): Promise<RunStarted>
   timeOut(scheduleId: string, graceMs?: number): Promise<void>
   afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<ScheduledRun>
@@ -148,6 +149,8 @@ export class ScheduleScheduler {
   private readonly deadlines = new Map<string, Deadline>()
   /** The starts one after the other: Schedules of one minute start in a row. */
   private queue: Promise<void> = Promise.resolve()
+  /** The Schedules whose Run now waits its turn or is starting. */
+  private readonly startingNow = new Set<string>()
   /** When a date could not be dealt with: it is tried again after RETRY_MS, not at once. */
   private failedAt: number | null = null
   private unsubscribe: (() => void) | null = null
@@ -193,6 +196,26 @@ export class ScheduleScheduler {
   resume(): void {
     this.asleep = false
     if (this.started) this.tick('resume')
+  }
+
+  /**
+   * Run now (worfy-schedules ticket 08): a run of kind «run now» for the moment of the click, through the same start as
+   * a date's — its turn in the queue, keep-awake, the 2 hours, the failures in a row — but past the pause of the Project:
+   * the person clicked (owner's decision 2026-12-03). The run's own checks stay (ScheduledRuns.start: consent, Limits).
+   * Refused, with no line written, for a Schedule that is not Active, one whose run is under way or waits its turn, and
+   * once worfy quits. Moves no date of the rule. Resolves once the Session started, or the run ended before it could.
+   */
+  runNow(scheduleId: string): Promise<void> {
+    if (!this.started) return Promise.reject(new Error('worfy is quitting: the run did not start'))
+    const schedule = this.list().find(({ id }) => id === scheduleId)
+    if (schedule === undefined) return Promise.reject(new Error(`No schedule with id ${scheduleId}`))
+    if (this.deps.store.stateOf(schedule) !== 'Active') return Promise.reject(new Error('Only an Active schedule runs now'))
+    if (this.startingNow.has(scheduleId) || this.deps.runs.running(scheduleId)) return Promise.reject(new Error('A run of this schedule is under way'))
+    this.startingNow.add(scheduleId)
+    const click = this.deps.now()
+    const launched = this.queue.then(() => this.launch(schedule, 'run now', click)).finally(() => this.startingNow.delete(scheduleId))
+    this.queue = launched.catch((error: unknown) => this.log(`[schedules] ${scheduleId}: the run now could not start`, error))
+    return launched
   }
 
   /** Plans the timer anew: a Schedule changed, a run ended. */
@@ -301,7 +324,7 @@ export class ScheduleScheduler {
     this.queue = this.queue.then(() => this.launch(schedule, kind, plannedAt)).catch((error: unknown) => this.log(`[schedules] ${schedule.id}: the run could not start`, error))
   }
 
-  /** One run: the pause of the Project, keep-awake, the run, its 2 hours, the failures in a row at its end. */
+  /** One run: the pause of the Project (not for a Run now), keep-awake, the run, its 2 hours, the failures in a row at its end. */
   private async launch(due: Schedule, kind: ScheduledRun['kind'], plannedAt: number): Promise<void> {
     // Read again at its turn: the run before it may have taken a while (a slow fetch), and meanwhile worfy may quit, or
     // the person pause or delete the Schedule. Then the date stays dealt with, and nothing starts.
@@ -311,7 +334,7 @@ export class ScheduleScheduler {
       this.log(`[schedules] ${due.id}: paused or deleted before its run started`)
       return
     }
-    if (this.deps.projectPaused(schedule.projectId)) {
+    if (kind !== 'run now' && this.deps.projectPaused(schedule.projectId)) {
       this.deps.store.putRun(schedule.id, { ...emptyLine(plannedAt, kind), endedAt: this.deps.now(), outcome: { kind: 'skipped', reason: 'Project is paused' } })
       this.log(`[schedules] ${schedule.id}: skipped, the Project is paused`)
       return

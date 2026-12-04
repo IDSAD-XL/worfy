@@ -1,7 +1,8 @@
 # 08: Редактор Schedule-а и Run now
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T16:15Z
+Branch: worfy-schedules/08
 Blocked by: 02, 05, 07, 15
 Source: [spec.md](../spec.md), «Ticket-ы», 08; «Решения по реализации» («Вид Schedules» — редактор, «Согласие»);
 «Решения по test-ам» (`schedule-editor.test.tsx`, `schedules.spec.ts`); решения владельца Q3, Q7, Q13, Q18 grilling-а и Q4

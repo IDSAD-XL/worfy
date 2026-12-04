@@ -3,7 +3,8 @@
 // - the list by Project, the open one first, with the line about this machine; nothing, an error, `schedules.changed`;
 // - a card in each state: the chip, the rule in words, «Next: …» or why there is no date, the last run;
 // - Pause and Resume, a refusal of main, Delete with its dialog: Cancel and Esc delete nothing;
-// - Edit, Review and Accept, New schedule and Remove worktree only with their callbacks; no Run now;
+// - Edit, Review and Accept, New schedule and Remove worktree only with their callbacks; Run now on this Machine only
+//   (ticket 08; what it does — test/unit/schedule-editor.test.tsx);
 // - the history: 50 lines, newest first, each outcome with its reason, Open Session, a missing Session, the branch, the PR;
 // - the count on the View button; a window on a Linked machine has no button of a `local` channel.
 // Every Project, Schedule and text is invented.
@@ -289,7 +290,7 @@ describe('a card', () => {
     expect(text('schedule 2', 'last')).toBe('Last run: Running · Fri 27 Nov, 07:40')
   })
 
-  it('Pause is there only for an Active one, Resume for a paused one that has dates; there is no Run now', async () => {
+  it('Pause is there only for an Active one, Resume for a paused one that has dates; Run now on each, inactive unless it is Active', async () => {
     list = [
       schedule(1),
       schedule(2, { state: 'Paused', paused: { kind: 'user' }, next: null }),
@@ -300,13 +301,15 @@ describe('a card', () => {
     ]
     await view()
     expect([1, 2, 3, 4, 5, 6].map((n) => buttons(`schedule ${n}`))).toEqual([
-      ['Pause', 'History', 'Delete'],
-      ['Resume', 'History', 'Delete'],
-      ['History', 'Delete'],
-      ['Resume', 'History', 'Delete'],
-      ['History', 'Delete'],
-      ['History', 'Delete'],
+      ['Run now', 'Pause', 'History', 'Delete'],
+      ['Run now', 'Resume', 'History', 'Delete'],
+      ['Run now', 'History', 'Delete'],
+      ['Run now', 'Resume', 'History', 'Delete'],
+      ['Run now', 'History', 'Delete'],
+      ['Run now', 'History', 'Delete'],
     ])
+    // worfy-schedules ticket 08: Run now goes only for an Active one.
+    expect([1, 2, 3, 4, 5, 6].map((n) => within(card(`schedule ${n}`)).getByRole('button', { name: 'Run now' }).getAttribute('aria-disabled'))).toEqual(['false', 'true', 'true', 'true', 'true', 'true'])
     expect(screen.queryByRole('button', { name: 'New schedule' })).toBeNull()
   })
 
@@ -394,8 +397,8 @@ describe('a card', () => {
     const onNew = vi.fn()
     list = [schedule(1), schedule(2, { state: 'Needs Accept', next: null })]
     await view({ onEdit, onNew })
-    expect(buttons('schedule 1')).toEqual(['Pause', 'Edit', 'History', 'Delete'])
-    expect(buttons('schedule 2')).toEqual(['Review and Accept', 'History', 'Delete'])
+    expect(buttons('schedule 1')).toEqual(['Run now', 'Pause', 'Edit', 'History', 'Delete'])
+    expect(buttons('schedule 2')).toEqual(['Run now', 'Review and Accept', 'History', 'Delete'])
     press('schedule 1', 'Edit')
     press('schedule 2', 'Review and Accept')
     fireEvent.click(screen.getByRole('button', { name: 'New schedule' }))
