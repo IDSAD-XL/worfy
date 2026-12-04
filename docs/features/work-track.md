@@ -19,7 +19,7 @@ history** always shows Run history, and makes it the Project's choice again. An 
 Run history whatever was chosen: the stop toast, **History** by the Autopilot status line, **Run history** in the "⋯"
 menu of an Epic, and **Open Run** of the Span panel below.
 
-**Esc** goes back to the Canvas, as it does from Run history, unless the Span panel, another dialog, a menu or a text
+**Esc** goes back to where the Runs view was opened, as it does from Run history, unless the Span panel, another dialog, a menu or a text
 field takes it. Choosing another Project in the sidebar goes back to the Canvas too.
 
 The view reads the Work track each time it opens and each time the period changes. It does not follow the work while

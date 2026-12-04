@@ -33,7 +33,10 @@ export function showMadeStoryFailure(projectId: string, key: string, status: 'fa
   showToast({ kind: 'error', projectId, testId: MADE_STORY_FAILED_TEST_ID, text: `The Code story of ${madeStoryName(key)} ${what}: ${reason}` })
 }
 
-/** The toast "The Code story of … is ready" of a story made by the button, kept by main under `key`; "Open" opens it. */
+/**
+ * The toast "The Code story of … is ready" of a story made by the button, kept by main under `key`; "Open" opens it,
+ * from outside the views: Esc goes to the Canvas, as before (worfy-project-panel ticket 10).
+ */
 export function showMadeStoryToast(projectId: string, key: string, story: Story): void {
   showToast({
     kind: 'action',
@@ -41,17 +44,18 @@ export function showMadeStoryToast(projectId: string, key: string, story: Story)
     projectId,
     testId: MADE_STORY_TOAST_TEST_ID,
     text: `The Code story of ${madeStoryName(key)} is ready`,
-    actions: [{ label: 'Open', run: () => openMadeStory(projectId, story, key) }],
+    actions: [{ label: 'Open', run: () => openMadeStory(projectId, story, key, 'outside') }],
   })
 }
 
 /**
- * Opens the story of Epic `epic` of Project `projectId`, as "Code story" on the Epic frame does; main's reason, when it
- * cannot read the story, in an error toast.
+ * Opens the story of Epic `epic` of Project `projectId`, as "Code story" on the Epic frame does, but from a toast: Esc
+ * goes to the Canvas, as before (worfy-project-panel ticket 10). Main's reason, when it cannot read the story, in an
+ * error toast.
  */
 export async function openEpicStoryOf(projectId: string, epic: string, epics: () => readonly Epic[] | undefined): Promise<void> {
   const path = epicStoryPath(epics()?.find((each) => each.epic === epic))
-  const failure = path === null ? 'the Epic has no story.md any more' : await openStoryFile(projectId, path)
+  const failure = path === null ? 'the Epic has no story.md any more' : await openStoryFile(projectId, path, 'outside')
   if (failure !== undefined) showToast({ kind: 'error', projectId, text: `The Code story of Epic ${epic} cannot be opened: ${failure}`, testId: 'story-open-error' })
 }
 

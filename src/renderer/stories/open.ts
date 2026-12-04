@@ -12,7 +12,7 @@ import { failureReason } from '../../shared/ipc/channels'
 import type { StoryFile, StoryFragment } from '../../shared/stories/schema'
 import type { Epic } from '../../shared/workflow/types'
 import { invoke } from '../ipc'
-import { setView } from '../session/navigation'
+import { openReturnable, type OpenedFrom } from '../session/navigation'
 
 /** The code a step shows for a fragment: its lines, the number of the first one and the key lines. */
 export interface FragmentCode {
@@ -64,6 +64,8 @@ export interface OpenStoryOptions {
    * (TICKETS.md, "Code story"). Left out — a story kept outside the Project — such a link opens nothing.
    */
   storyDir?: string
+  /** Who opened the story: a view — Esc goes back to it — or the palette or a toast — Esc goes to the Canvas. */
+  from?: OpenedFrom
 }
 
 interface StoryViewState {
@@ -79,25 +81,27 @@ interface StoryViewState {
 export const useStoryView = create<StoryViewState>(() => ({ projectId: null, story: null, codeOf: storyOwnCode, storyDir: undefined, opened: 0 }))
 
 /**
- * Shows `story` of the Project over the whole main area, at its first screen; Esc goes back to the Canvas. A story read
- * from its file (`StoryFile`, commit and chapter heads may be null) and one made by the button (`Story`) both show.
+ * Shows `story` of the Project over the whole main area, at its first screen; Esc goes back to the view it was opened
+ * from, or to the Canvas when the palette or a toast opened it (`options.from`). A story read from its file
+ * (`StoryFile`, commit and chapter heads may be null) and one made by the button (`Story`) both show.
  */
 export function openStory(projectId: string, story: StoryFile, options: OpenStoryOptions = {}): void {
   useStoryView.setState((state) => ({ projectId, story, codeOf: options.codeOf ?? storyOwnCode, storyDir: options.storyDir, opened: state.opened + 1 }))
-  setView('story')
+  openReturnable('story', options.from)
 }
 
 /**
  * Reads the story file `path` of Project `projectId` (`<epic>/story.md` or `<epic>/stories/<NN>-<slug>.md` under its
- * Tickets root) and shows it. Resolves to the reason when main could not read it or it does not fit the format — the
- * entry shows that reason and the Canvas stays — and to undefined when the view opened.
+ * Tickets root) and shows it, opened `from` a view or from outside them (openStory). Resolves to the reason when main
+ * could not read it or it does not fit the format — the entry shows that reason and the Canvas stays — and to
+ * undefined when the view opened.
  */
-export async function openStoryFile(projectId: string, path: string): Promise<string | undefined> {
+export async function openStoryFile(projectId: string, path: string, from: OpenedFrom = 'view'): Promise<string | undefined> {
   const result = await invoke('stories.read', { projectId, path })
   if (!result.ok) return failureReason('stories.read', result.error)
   const read = result.value
   if (!read.ok) return read.reason
-  openStory(projectId, read.story, { codeOf: storyCodeSource(projectId, read.path), storyDir: read.dir })
+  openStory(projectId, read.story, { codeOf: storyCodeSource(projectId, read.path), storyDir: read.dir, from })
   return undefined
 }
 
@@ -126,10 +130,13 @@ export function madeStoryKey(story: StoryFile): string | undefined {
   return madeKeys.get(story)
 }
 
-/** Shows a story made by the button, kept under `key`: kept outside the Project, so a Requirement link opens nothing. */
-export function openMadeStory(projectId: string, story: StoryFile, key?: string): void {
+/**
+ * Shows a story made by the button, kept under `key`: kept outside the Project, so a Requirement link opens nothing.
+ * Opened `from` a view or from outside them (openStory).
+ */
+export function openMadeStory(projectId: string, story: StoryFile, key?: string, from: OpenedFrom = 'view'): void {
   if (key !== undefined) madeKeys.set(story, key)
-  openStory(projectId, story, { codeOf: madeStoryCodeSource(projectId) })
+  openStory(projectId, story, { codeOf: madeStoryCodeSource(projectId), from })
 }
 
 /** The Epic's own story, `<epic>/story.md`; null while the Epic has none. */

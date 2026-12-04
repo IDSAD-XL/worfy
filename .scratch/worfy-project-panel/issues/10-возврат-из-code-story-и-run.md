@@ -1,7 +1,8 @@
 # 10: Возврат из Code story и Run туда, откуда их открыли
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T18:07Z
+Branch: worfy-project-panel/10
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решено советником» («Старт» — «Code story и Run, открытые из
 разговора или панели, по Esc возвращают туда, откуда их открыли»); «Решения по реализации» («Модули» → окно, возврат

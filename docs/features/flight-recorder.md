@@ -39,8 +39,10 @@ Run history until Work track is chosen for it. While the app runs, the view then
 toast, **History**, **Run history** in "⋯" and **Open Run** of the Work track panel name a run or an Epic, so they
 always show Run history too.
 
-**Esc** goes back to the Canvas, unless a dialog, a menu or a text field takes it. Choosing another Project in the
-sidebar goes back to the Canvas too.
+**Esc** goes back to where the screen was opened — the conversation of a Session (the same Session), the Canvas or
+another view — unless a dialog, a menu or a text field takes it. Opened from the Command palette or the toast of a
+stopped Run, Esc goes back to the Canvas. Opening another Run from the screen itself keeps where Esc goes. Choosing
+another Project in the sidebar goes back to the Canvas too.
 
 #### The header
 
@@ -434,6 +436,7 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/flight-recorder-journal.test.ts`, `test/unit/flight-recorder-transcript.test.ts`, `test/unit/flight-recorder-github.test.ts`, `test/unit/flight-recorder-gate.test.ts` | The facts of each source. |
 | `test/unit/flight-recorder-sources.test.ts` | The parse shared with `scripts/critical-path.mjs`. |
 | `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | The screen over the night run: header, summary, `#N`, blocks, the panel; the changes of a live run. |
+| `test/unit/view-return.test.tsx` | Where Esc goes back from the screen, by where it was opened. |
 | `test/unit/flight-recorder-reason-words.test.tsx` | The `until` of a wait's reason in local time, in a fixed time zone and on the day the clocks change. |
 | `test/unit/flight-recorder-filter.test.ts`, `test/unit/flight-recorder-label-layout.test.ts` | The filter and Problems only; the place of labels. |
 | `test/unit/flight-recorder-stop-toast.test.ts` | The stop toast: one per run, the latest per Project. |
