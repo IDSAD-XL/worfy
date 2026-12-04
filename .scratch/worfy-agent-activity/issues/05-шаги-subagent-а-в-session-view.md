@@ -22,14 +22,21 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 
 2. Когда Subagent закончил, строка снова закрыта и выглядит как сейчас.
 3. **Store Session** держит для каждого Subagent-а свой короткий список последних шагов. Он не делит предел
    `KEEP_EVENTS` с главным потоком: шаги Subagent-ов не вытесняют события главного потока.
-4. Источник шагов — тот, что выбрал Ticket 01.
+4. Источник шагов — тот, что выбрал Ticket 01: `tool_use` и `tool_result` с `parentToolUseId` в потоке Session, для
+   foreground и background Subagent-ов; хвост файла — только для Session, которую worfy не держит.
+5. Задача `task_type: local_bash` (вызов Bash Subagent-а длиной от ~3 с) — не Subagent. Сейчас разбор делает из неё
+   событие `subagent` (`src/shared/vendors/claude/events.ts:267-284`), и `fold.ts` заводит на неё отдельную строку
+   Subagent-а (`src/renderer/session/fold.ts:212-234`). Строка и шаги Subagent-а её не считают, и отдельной строки
+   Subagent-а она не даёт.
 
 ## Где в коде
 
 - `src/renderer/session/store.ts` — store Session, `KEEP_EVENTS`
 - `src/renderer/session/fold.ts` — что рисуется в transcript
 - `src/renderer/session/Transcript.tsx` — строка Subagent-а в transcript
-- `src/renderer/session/agent-tails.ts` — хвост файла transcript-а, если Ticket 01 выбрал его
+- `src/renderer/session/agent-tails.ts` — хвост файла transcript-а, для Session, которую worfy не держит
+- `src/shared/vendors/claude/events.ts` — разбор `task_started` и `task_progress`
+- `src/shared/transcript/subagents.ts` — дерево Subagent-ов, сигнал `started`
 - `test/e2e/session-view.spec.ts` — e2e Session view
 
 ## Готово, когда
@@ -39,4 +46,6 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 
 - [ ] Component test: после конца Subagent-а строка закрыта и выглядит как до Ticket-а.
 - [ ] Unit test store: шаги многих Subagent-ов не вытесняют события главного потока из окна в 5000 событий; список
       шагов одного Subagent-а ограничен.
+- [ ] Unit test: `task_started` и `task_notification` с `task_type: local_bash` не дают строки Subagent-а и не входят
+      в его шаги; шаг этого вызова Bash начинается с `tool_use` и кончается `tool_result`.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
