@@ -1,0 +1,302 @@
+// The path of a Ticket (worfy-ticket-path ticket 01): its Stages over time, where it went back and why.
+// Built by the Stage spans of Flight Recorder (`stagesOf`, spans.ts) from the Ticket's events, so the
+// board, Run history and the path follow the same rules (ADR-0067). Unlike a Run's timeline it is the
+// Ticket's whole life: a Ticket of a manual Wave has one, and a Ticket of a Run is not cut at the Run's end.
+// Pure: no Node, no DOM, nothing stored — the path is computed each time it is asked for (ADR-0092).
+//
+// - A return is a move to an earlier Stage. A failure mark on the head sends the Ticket back to
+//   Implementing: its reason is the mark's name (`review`, `check/<name>`), or the Gate's word when the
+//   mark stands for a verdict comment (REJECTED, NARROW). A new commit sends it back to CI: gh gives the
+//   statuses of the head only, so the cause behind such a commit is not seen — «new commit · reason
+//   unknown», counted apart. Red CI is no return: the Ticket stands on CI, and CI counts its runs and red ones.
+// - A time that is a commit's or a merge's (a push, a merge, any fact of git history) is approximate.
+// - Only the names of Stages and reasons: no text of a verdict, a tool or its arguments.
+// - Waits, the causes of retries and the Orchestrator's turns exist only in the Journal: a Ticket of a
+//   Run has them from there (`runTicketPath`), a Ticket of no Run has none.
+import { stageId, stageLabel, type PipelineStage } from '../workflow/pipeline'
+import type { GateWord, RunFacts, SpanOutcome, StageEventFact, WaitCause, WorkKind } from './facts'
+import { buildTimeline, stagesOf, type StageWindow } from './spans'
+
+type Iso = string
+
+/** The reason of a return whose only trace is a new commit (owner 2026-12-04, question 2 of the spec). */
+export const NEW_COMMIT_REASON = 'new commit · reason unknown'
+
+/** The runs of CI within a stretch, and how many of them were red. */
+export interface CiCount {
+  runs: number
+  red: number
+}
+
+/** One stay of the Ticket on a Stage (or on Stages no source separates), attempt `#N`. */
+export interface PathAttempt {
+  /** The Stage's name; joined Stages — `Implementing + CI`. */
+  label: string
+  /** The ids of the Pipeline Stages it covers, in order. */
+  stages: readonly string[]
+  start: number
+  /** null: the Ticket stands there now. */
+  end: number | null
+  /** Its end, or now. */
+  until: number
+  attempt: number
+  outcome: SpanOutcome | null
+  /** The time is a commit's or a merge's: shown with «≈». */
+  startApprox: boolean
+  endApprox: boolean
+  /** On CI only. */
+  ci: CiCount | null
+}
+
+/** What sent a Ticket back. */
+export type ReturnCause =
+  | { kind: 'gate'; verdict: Exclude<GateWord, 'VERIFIED'> }
+  | { kind: 'mark'; mark: string }
+  | { kind: 'new-commit' }
+  | { kind: 'other'; event: StageEventFact['event'] }
+
+export interface PathReturn {
+  at: number
+  /** The id of the Stage it left, and its name. */
+  from: string
+  fromLabel: string
+  /** The id of the Stage it went back to, and its name. */
+  to: string
+  toLabel: string
+  cause: ReturnCause
+  /** The reason in words: `Gate REJECTED`, `check/windows`, NEW_COMMIT_REASON… */
+  label: string
+  approx: boolean
+}
+
+/** The returns from one Stage to another, summed: one arc of the path. */
+export interface PathArc {
+  from: string
+  fromLabel: string
+  to: string
+  toLabel: string
+  count: number
+  /** Each reason with its count, the most frequent first. */
+  reasons: { label: string; count: number }[]
+}
+
+/** A Pipeline Stage the Ticket reached, its attempts summed. */
+export interface PathStage {
+  id: string
+  label: string
+  /** Milliseconds on it, over every attempt. */
+  time: number
+  attempts: number
+  /** A bound of an attempt is a commit's or a merge's, or the Stage shares a span with its neighbours. */
+  approx: boolean
+  /** On CI only. */
+  ci: CiCount | null
+}
+
+/** What only the Journal of a Run knows about a Ticket. */
+export interface PathJournal {
+  run: string
+  waits: { cause: WaitCause; reason: string; start: number; until: number }[]
+  blocks: { reason: string; waits: string | null; at: number; until: number; cleared: boolean }[]
+  retries: { kind: WorkKind; reason: string; at: number }[]
+  turns: { start: number; until: number }[]
+}
+
+export interface TicketPath {
+  ticket: string
+  /** The Ticket reached Done. */
+  done: boolean
+  /** The stays on Stages over time. */
+  attempts: PathAttempt[]
+  /** The Pipeline Stages reached, in the Pipeline's order. */
+  stages: PathStage[]
+  returns: PathReturn[]
+  /** One per pair «from → to», the most frequent first. */
+  arcs: PathArc[]
+  returnCount: number
+  /** The returns whose reason is unknown (NEW_COMMIT_REASON), counted apart. */
+  unknownReturns: number
+  /** A Ticket of a Run: what its Journal says; null — no Run. */
+  journal: PathJournal | null
+}
+
+export interface TicketPathInput {
+  ticket: string
+  /** The Ticket's events from every source; events of other Tickets are left out. */
+  events: readonly StageEventFact[]
+  pipeline: readonly PipelineStage[]
+  now: Iso
+}
+
+const ms = (iso: Iso): number => {
+  const value = Date.parse(iso)
+  if (Number.isNaN(value)) throw new Error(`ticket-path: not a time: ${JSON.stringify(iso)}`)
+  return value
+}
+
+/** A time that is a commit's or a merge's: a push, a merge, any fact of git history. */
+const approximate = (event: StageEventFact): boolean => event.event === 'push' || event.event === 'merge' || event.source === 'git'
+
+const changesHead = (event: StageEventFact): event is Extract<StageEventFact, { event: 'push' | 'pr-opened' }> => event.event === 'push' || (event.event === 'pr-opened' && event.sha !== null)
+
+function causeOf(event: StageEventFact): ReturnCause {
+  if (event.event === 'mark') {
+    if (event.verdict === 'failure' && (event.gate === 'REJECTED' || event.gate === 'NARROW')) return { kind: 'gate', verdict: event.gate }
+    return { kind: 'mark', mark: event.verdict === 'failure' ? event.mark : `${event.mark}: ${event.verdict}` }
+  }
+  if (changesHead(event)) return { kind: 'new-commit' }
+  return { kind: 'other', event: event.event }
+}
+
+function labelOf(cause: ReturnCause, event: StageEventFact): string {
+  switch (cause.kind) {
+    case 'gate':
+      return `Gate ${cause.verdict}`
+    case 'mark':
+      return cause.mark
+    case 'new-commit':
+      return NEW_COMMIT_REASON
+    case 'other':
+      return event.event === 'status' ? `Status: ${event.state}` : cause.event
+  }
+}
+
+/** Groups in the order first seen, then the most frequent first (a stable sort keeps ties in time order). */
+function tally<T>(items: readonly T[], key: (item: T) => string): { key: string; items: T[] }[] {
+  const groups = new Map<string, T[]>()
+  for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item])
+  return [...groups].map(([name, group]) => ({ key: name, items: group })).sort((a, b) => b.items.length - a.items.length)
+}
+
+function empty(ticket: string, journal: PathJournal | null): TicketPath {
+  return { ticket, done: false, attempts: [], stages: [], returns: [], arcs: [], returnCount: 0, unknownReturns: 0, journal }
+}
+
+function pathOf(input: TicketPathInput, journal: PathJournal | null): TicketPath {
+  const { ticket, pipeline } = input
+  const events = input.events.filter((event) => event.ticket === ticket).sort((a, b) => ms(a.at) - ms(b.at))
+  const first = events[0]
+  const last = events.at(-1)
+  if (first === undefined || last === undefined) return empty(ticket, journal)
+
+  // The whole life: from the first event, open up to now unless the Ticket reached Done.
+  const start = ms(first.at)
+  const until = Math.max(ms(input.now), ms(last.at))
+  const window: StageWindow = { id: `path:${ticket}`, name: ticket, start, end: null, until, outcome: null, reason: null, endSource: null, segments: [{ start, end: until }] }
+  const replay = stagesOf(window, events, { runId: '', pipeline })
+
+  // CI counts the runs of the head the Ticket had then: a late check of an older head is not its.
+  const heads = events.filter(changesHead).map((event) => ({ at: ms(event.at), sha: event.sha }))
+  const headAt = (time: number): string | null => heads.filter((head) => head.at <= time).at(-1)?.sha ?? null
+  const ciEvents = events.flatMap((event) => (event.event === 'ci-started' || event.event === 'ci-finished' ? [event] : []))
+  const ciOf = (from: number, to: number): CiCount => {
+    let runs = 0
+    let red = 0
+    const running = new Set<string>()
+    for (const event of ciEvents) {
+      const time = ms(event.at)
+      if (time < from || time > to) continue
+      const head = headAt(time)
+      if (event.sha !== null && head !== null && event.sha !== head) continue
+      const key = `${event.name}\u0000${event.sha ?? ''}`
+      if (event.event === 'ci-started') {
+        runs += 1
+        running.add(key)
+        continue
+      }
+      if (running.has(key)) running.delete(key)
+      else runs += 1
+      if (event.conclusion === 'failure') red += 1
+    }
+    return { runs, red }
+  }
+
+  const attempts = replay.stages.map((span, index): PathAttempt => {
+    const bound = replay.bounds[index]
+    const opened = bound?.opened ?? first
+    const closed = bound?.closed ?? null
+    return {
+      label: span.name,
+      stages: span.stages,
+      start: span.start,
+      end: span.end,
+      until: span.until,
+      attempt: span.attempt,
+      outcome: span.outcome,
+      startApprox: approximate(opened),
+      endApprox: closed !== null && approximate(closed),
+      ci: span.stages.includes('ci') ? ciOf(span.start, span.until) : null,
+    }
+  })
+
+  const labelOfStage = (id: string): string => {
+    const stage = pipeline.find((item) => stageId(item) === id)
+    return stage === undefined ? id : stageLabel(stage)
+  }
+  const returns = replay.returns.map((item): PathReturn => {
+    const cause = causeOf(item.event)
+    return { at: item.at, from: item.from, fromLabel: labelOfStage(item.from), to: item.to, toLabel: labelOfStage(item.to), cause, label: labelOf(cause, item.event), approx: approximate(item.event) }
+  })
+  const arcs = tally(returns, (item) => `${item.from}\u0000${item.to}`).map(({ items }): PathArc => {
+    const head = items[0] as PathReturn
+    return { from: head.from, fromLabel: head.fromLabel, to: head.to, toLabel: head.toLabel, count: items.length, reasons: tally(items, (item) => item.label).map((group) => ({ label: group.key, count: group.items.length })) }
+  })
+
+  const stages = pipeline.flatMap((stage): PathStage[] => {
+    const id = stageId(stage)
+    const covering = attempts.filter((item) => item.stages.includes(id))
+    if (covering.length === 0) return []
+    const ci = id === 'ci' ? covering.reduce((sum, item) => ({ runs: sum.runs + (item.ci?.runs ?? 0), red: sum.red + (item.ci?.red ?? 0) }), { runs: 0, red: 0 }) : null
+    return [
+      {
+        id,
+        label: stageLabel(stage),
+        time: covering.reduce((sum, item) => sum + (item.until - item.start), 0),
+        attempts: covering.length,
+        approx: covering.some((item) => item.startApprox || item.endApprox || item.stages.length > 1),
+        ci,
+      },
+    ]
+  })
+
+  return {
+    ticket,
+    // Done by its last status: a Ticket opened again after Done is not done.
+    done: events.flatMap((event) => (event.event === 'status' ? [event.state] : [])).at(-1) === 'done',
+    attempts,
+    stages,
+    returns,
+    arcs,
+    returnCount: returns.length,
+    unknownReturns: returns.filter((item) => item.cause.kind === 'new-commit').length,
+    journal,
+  }
+}
+
+/** The path of a Ticket from its events: a Ticket of a manual Wave, or of no Run at all. */
+export function ticketPath(input: TicketPathInput): TicketPath {
+  return pathOf(input, null)
+}
+
+/**
+ * The path of a Ticket of a Run: from all of the Run's facts about it, not cut at the Run's end, with
+ * the Waits, retry causes, blocks and Orchestrator turns of the Ticket from the Journal, as Flight
+ * Recorder shows them. A Ticket the Run's Waves do not name has no Journal part.
+ */
+export function runTicketPath(facts: RunFacts, ticket: string): TicketPath {
+  const input: TicketPathInput = { ticket, events: facts.ticketEvents, pipeline: facts.pipeline, now: facts.now }
+  if (!facts.waves.some((wave) => wave.tickets.includes(ticket))) return pathOf(input, null)
+  const timeline = buildTimeline(facts)
+  const linked = (tickets: readonly string[] | undefined): boolean => tickets?.includes(ticket) ?? false
+  const journal: PathJournal = {
+    run: facts.run.id,
+    waits: timeline.spans.flatMap((span) => (span.kind === 'wait' && span.waitCause !== null && linked(span.links.tickets) ? [{ cause: span.waitCause, reason: span.reason ?? span.waitCause, start: span.start, until: span.until }] : [])),
+    blocks: timeline.blocks.filter((block) => block.ticket === ticket).map(({ reason, waits, at, until, cleared }) => ({ reason, waits, at, until, cleared })),
+    retries: facts.retryCauses
+      .filter((cause) => cause.ticket === ticket)
+      .map((cause) => ({ kind: cause.kind, reason: cause.reason, at: ms(cause.at) }))
+      .sort((a, b) => a.at - b.at),
+    turns: timeline.spans.flatMap((span) => (span.kind === 'orchestrator-turn' && linked(span.links.tickets) ? [{ start: span.start, until: span.until }] : [])),
+  }
+  return pathOf(input, journal)
+}

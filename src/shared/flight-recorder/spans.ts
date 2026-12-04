@@ -238,13 +238,39 @@ const STATUS: Record<Extract<StageEventFact, { event: 'status' }>['state'], Tick
 const changesHead = (event: StageEventFact): boolean => event.event === 'push' || (event.event === 'pr-opened' && event.sha !== null)
 const isCi = (event: StageEventFact): boolean => event.event === 'ci-started' || event.event === 'ci-finished'
 
-interface StageRun {
+/** The events that opened and closed a Stage span; null — the edge of the stretch replayed, or still open. */
+export interface StageBound {
+  opened: StageEventFact | null
+  closed: StageEventFact | null
+}
+
+/** A move of a Ticket back to an earlier Stage, and the event that made it. */
+export interface StageReturn {
+  at: number
+  /** The id of the Stage it left. */
+  from: string
+  /** The id of the Stage it went back to. */
+  to: string
+  event: StageEventFact
+}
+
+export interface StageRun {
   stages: Span[]
+  /** The opening and closing event of each span of `stages`, in the same order. */
+  bounds: StageBound[]
+  /** Every move back, a Stage left in no time too. */
+  returns: StageReturn[]
   pr: number | null
   sha: string | null
 }
 
-interface TicketContext {
+/**
+ * The stretch the Stages of a Ticket are replayed in: the Ticket's row of a Run, or the whole life of a
+ * Ticket (ticket-path.ts). Its end, outcome and reason end the Stage the Ticket stands on last.
+ */
+export type StageWindow = Pick<Span, 'id' | 'name' | 'start' | 'end' | 'until' | 'outcome' | 'reason' | 'endSource' | 'segments'>
+
+export interface TicketContext {
   runId: string
   pipeline: readonly PipelineStage[]
 }
@@ -255,6 +281,8 @@ interface TicketContext {
  * open span over every Stage passed (more than one — the note «no boundary in sources»); a move
  * back closes it `rejected` (a failure mark on the head) or `stopped` (a new commit) and opens the
  * earlier Stage again, attempt `#N`; Done closes the last one. The last open span ends with the Ticket.
+ * A later status other than `done` opens a Ticket on Done again: the span of Done ends there, and the
+ * replay goes on without the old PR, head and marks (a Ticket reworked after its acceptance).
  *
  * Until the first check of a new head is seen, a PR whose head has CI events later counts one
  * pending check: `stageOf` passes CI on an open PR with no checks, which in history is only the
@@ -263,8 +291,11 @@ interface TicketContext {
  * `ticket-status` is written only when a status changes during the Run: a Ticket a resumed Run takes
  * over in work has no `claimed`. Before the first `status` event, any other event of the Ticket (a
  * PR, a check, a mark, a merge) means it was claimed already.
+ *
+ * Flight Recorder replays a Ticket's row of a Run; the path of a Ticket (ticket-path.ts) replays its
+ * whole life, of a Run or not (worfy-ticket-path 01).
  */
-function stagesOf(ticket: Span, events: readonly StageEventFact[], context: TicketContext): StageRun {
+export function stagesOf(ticket: StageWindow, events: readonly StageEventFact[], context: TicketContext): StageRun {
   const { pipeline } = context
   const last = pipeline.length - 1
   const sorted = [...events].sort(byTime((event) => ms(event.at)))
@@ -316,25 +347,35 @@ function stagesOf(ticket: Span, events: readonly StageEventFact[], context: Tick
     reason: string | null
     startSource: FactSource | null
     endSource: FactSource | null
+    opened: StageEventFact | null
+    closed: StageEventFact | null
     pr: number | null
     sha: string | null
   }
   const raws: Raw[] = []
+  const returns: StageReturn[] = []
   let current = 0
   let openedAt = ticket.start
-  let openedBy: FactSource | null = null
+  let openedBy: StageEventFact | null = null
 
   for (const [index, event] of sorted.entries()) {
-    if (current === last) break
     const raw = ms(event.at)
     // The Ticket's row is the Run's: what comes after its end is outside it.
     if (raw > ticket.until) break
+    // On Done only a later status other than `done` moves the Ticket: it was opened again.
+    if (current === last && (event.event !== 'status' || event.state === 'done')) continue
     const at = Math.max(raw, openedAt)
     const before = { pr: pr?.number ?? null, sha: head() }
     if (event.event === 'status') statusSeen = true
     else if (!statusSeen && status === 'open') status = 'work'
     switch (event.event) {
       case 'status':
+        // A Ticket opened again after Done starts a new stretch of life: its old PR, head and marks are behind it.
+        if (status === 'done' && event.state !== 'done') {
+          pr = null
+          branchHead = null
+          marks.length = 0
+        }
         status = STATUS[event.state]
         statusAt = event.at
         break
@@ -379,13 +420,16 @@ function stagesOf(ticket: Span, events: readonly StageEventFact[], context: Tick
       until: at,
       outcome: back ? (stage.rework && failure ? 'rejected' : 'stopped') : 'ok',
       reason: back ? (stage.rework && failure ? (event.reason ?? `${event.mark}: failure`) : `back to ${stageLabel(pipeline[stage.index] ?? pipeline[0] ?? { kind: 'queued' })}`) : null,
-      startSource: openedBy,
+      startSource: openedBy?.source ?? null,
       endSource: event.source,
+      opened: openedBy,
+      closed: event,
       ...before,
     })
+    if (back) returns.push({ at, from: stageId(pipeline[current] ?? { kind: 'queued' }), to: stage.stage, event })
     current = stage.index
     openedAt = at
-    openedBy = event.source
+    openedBy = event
   }
   if (current !== last) {
     raws.push({
@@ -396,8 +440,10 @@ function stagesOf(ticket: Span, events: readonly StageEventFact[], context: Tick
       until: Math.max(ticket.until, openedAt),
       outcome: ticket.outcome,
       reason: ticket.reason,
-      startSource: openedBy,
+      startSource: openedBy?.source ?? null,
       endSource: ticket.endSource,
+      opened: openedBy,
+      closed: null,
       pr: pr?.number ?? null,
       sha: head(),
     })
@@ -407,7 +453,9 @@ function stagesOf(ticket: Span, events: readonly StageEventFact[], context: Tick
   const kept = raws.filter((item, index) => item.until > item.start || index === raws.length - 1)
   const seen = new Map<string, number>()
   const stages: Span[] = []
+  const bounds: StageBound[] = []
   for (const item of kept) {
+    bounds.push({ opened: item.opened, closed: item.closed })
     const covered = pipeline.slice(item.from, item.through + 1)
     const ids = covered.map(stageId)
     const attempt = 1 + Math.max(0, ...ids.map((id) => seen.get(id) ?? 0))
@@ -440,7 +488,7 @@ function stagesOf(ticket: Span, events: readonly StageEventFact[], context: Tick
       }),
     )
   }
-  return { stages, pr: pr === null || pr.number === 0 ? null : pr.number, sha: head() }
+  return { stages, bounds, returns, pr: pr === null || pr.number === 0 ? null : pr.number, sha: head() }
 }
 
 // ── the timeline ─────────────────────────────────────────────────────────────
