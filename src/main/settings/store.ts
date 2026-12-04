@@ -45,6 +45,9 @@
 // repairViewButtons (src/shared/layout/view-buttons.ts): an unknown id is dropped, a missing one goes
 // to the end of its default zone, the wrong shape is the default layout — never an unreadable file.
 // A build without a view that a newer build added keeps the layout without it on its next write.
+// `projectPanel` (worfy-project-panel ticket 03) holds the width and the fold of the Project panel, kept only once
+// chosen: a width in the file is clamped as the sidebar's, and one of the wrong type, like a fold that is not a
+// boolean, reads as not chosen while the rest of the file stays.
 //
 // The file is read once, on first use; the store then answers from memory and every write puts the
 // whole state back. An edit of the file made outside worfy (by hand, or by an agent's shell command)
@@ -69,6 +72,7 @@ import {
   autoUpdateOf,
   clampAutoCompactWindow,
   clampScale,
+  clampProjectPanelWidth,
   clampSidebarWidth,
   defaultAppSettings,
   INTERFACE_SCALE_DEFAULT,
@@ -224,6 +228,10 @@ const appSettingsFileSchema = z.object({
   viewButtons: z.unknown().transform(repairViewButtons).optional().catch(undefined),
   backgroundWhileScheduled: z.boolean().optional().catch(undefined),
   startAtSignIn: z.boolean().optional().catch(undefined),
+  projectPanel: z
+    .object({ width: z.number().transform(clampProjectPanelWidth).optional().catch(undefined), collapsed: z.boolean().optional().catch(undefined) })
+    .optional()
+    .catch(undefined),
   revision: z.number().int().nonnegative().default(0),
 })
 
@@ -338,6 +346,18 @@ function productSessionChoice(current: AppSettings['productSession'], patch?: Ap
   return { productSession: { ...(split === undefined ? {} : { split }), ...(liveSummary === undefined ? {} : { liveSummary }) } }
 }
 
+/**
+ * The Project panel after `patch`: a field left out kept, a width brought into range and null taking it back to
+ * the default; nothing while neither a width nor a fold is chosen.
+ */
+function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSettingsPatch['projectPanel']): Pick<AppSettings, 'projectPanel'> {
+  const patched = patch?.width
+  const width = patched === undefined ? current?.width : patched === null ? undefined : clampProjectPanelWidth(patched)
+  const collapsed = patch?.collapsed ?? current?.collapsed
+  if (width === undefined && collapsed === undefined) return {}
+  return { projectPanel: { ...(width === undefined ? {} : { width }), ...(collapsed === undefined ? {} : { collapsed }) } }
+}
+
 /** One window and whether the person chose it. */
 interface RoleWindow {
   window: number | null
@@ -389,6 +409,7 @@ function copy(settings: AppSettings): AppSettings {
     ...thresholdsChoice(settings.scheduleLimits),
     ...(settings.guideLanguage === undefined ? {} : { guideLanguage: settings.guideLanguage }),
     ...productSessionChoice(settings.productSession),
+    ...projectPanelChoice(settings.projectPanel),
     ...prInboxChoice(settings),
     ...backgroundChoice(settings),
     ...modesChoice(settings.autoApproval),
@@ -427,6 +448,7 @@ function merge(current: AppSettings, patch: AppSettingsPatch, now: number): AppS
     ...thresholdsChoice(current.scheduleLimits, patch.scheduleLimits),
     ...guideLanguageAfter(current.guideLanguage, patch.guideLanguage),
     ...productSessionChoice(current.productSession, patch.productSession),
+    ...projectPanelChoice(current.projectPanel, patch.projectPanel),
     ...prInboxChoice(current, patch),
     ...backgroundChoice(current, patch),
     // Never from the patch: setAutoApproval() is the one way to change a mode.
@@ -484,6 +506,8 @@ function same(a: AppSettings, b: AppSettings): boolean {
     a.guideLanguage === b.guideLanguage &&
     a.productSession?.split === b.productSession?.split &&
     a.productSession?.liveSummary === b.productSession?.liveSummary &&
+    a.projectPanel?.width === b.projectPanel?.width &&
+    a.projectPanel?.collapsed === b.projectPanel?.collapsed &&
     a.prInboxNotify === b.prInboxNotify &&
     a.prInboxDigest === b.prInboxDigest &&
     a.backgroundWhileScheduled === b.backgroundWhileScheduled &&

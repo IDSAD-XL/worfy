@@ -309,8 +309,9 @@
   color: var(--text-secondary);
 }
 
-/* Body: the transcript column and the rail */
+/* Body: the transcript column and the rail, or the Project panel, which a narrow window opens over the column */
 .w-session__body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;

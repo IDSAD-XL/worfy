@@ -9,6 +9,7 @@ import { useLayout } from '../canvas/useLayout'
 import { useSubagentTree } from '../claude-home/subagents'
 import { earlierControl, loadEarlierTranscript, transcriptStateNow, useClaudeHome, useSessionTranscript } from '../claude-home/useClaudeHome'
 import { invoke } from '../ipc'
+import { ToOrchestrator } from '../project-panel/ToOrchestrator'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { ariaKeys, label, matches } from '../shortcuts/match'
@@ -204,7 +205,8 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   return (
     <div className="w-session" data-testid="session-view" data-session-id={sessionId} data-node-id={nodeId} data-agent-id={agentId} data-read-only="true">
       <header className="w-session__header" data-toast-keep-out="">
-        {agentId !== undefined ? <BackArrow to={back} name={backName} /> : null}
+        {/* A Subagent leads back to its parent; any other Session to the Orchestrator (worfy-project-panel ticket 03). */}
+        {agentId !== undefined ? <BackArrow to={back} name={backName} /> : <ToOrchestrator projectId={projectId} />}
         <h1 className="w-session__title" title={titleTooltip}>
           {title}
         </h1>

@@ -39,6 +39,11 @@ export interface DividerProps {
   onCommit: (value: number) => void
   /** A drag cancelled; without it the divider moves back to where the drag started by `onMove`. */
   onCancel?: () => void
+  /**
+   * The divider is the left edge of a pane at the right (the Project panel): the value grows as the pointer and the
+   * arrow keys go left. Off by default: the value grows to the right.
+   */
+  growsLeft?: boolean
   className: string
   label: string
   title?: string
@@ -55,7 +60,8 @@ interface Drag {
 
 const same = (value: number): number => value
 
-export function Divider({ value, min, max, step, reset, perPixel, round, ariaValue = same, onMove, onCommit, onCancel, className, label, title, testId }: DividerProps) {
+export function Divider({ value, min, max, step, reset, perPixel, round, ariaValue = same, onMove, onCommit, onCancel, growsLeft = false, className, label, title, testId }: DividerProps) {
+  const sign = growsLeft ? -1 : 1
   const stop = useRef<(() => void) | null>(null)
   // A drag still under way when the divider goes (its pane closed, the sidebar hidden) is cancelled.
   useEffect(() => () => stop.current?.(), [])
@@ -71,7 +77,7 @@ export function Divider({ value, min, max, step, reset, perPixel, round, ariaVal
     const drag: Drag = { pointerId: event.pointerId, startX: event.clientX, start: value, perPixel: rate, last: value }
     const onPointerMove = (move: PointerEvent) => {
       if (move.pointerId !== drag.pointerId || (move.buttons & 1) === 0) return
-      drag.last = clamp(drag.start + (move.clientX - drag.startX) * drag.perPixel)
+      drag.last = clamp(drag.start + sign * (move.clientX - drag.startX) * drag.perPixel)
       onMove(drag.last)
     }
     const onPointerUp = (up: PointerEvent) => {
@@ -126,9 +132,9 @@ export function Divider({ value, min, max, step, reset, perPixel, round, ariaVal
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const next =
       event.key === 'ArrowLeft'
-        ? value - step
+        ? value - sign * step
         : event.key === 'ArrowRight'
-          ? value + step
+          ? value + sign * step
           : event.key === 'Home'
             ? min
             : event.key === 'End'

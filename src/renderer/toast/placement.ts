@@ -3,6 +3,20 @@
 // that column: the toolbar, a view's header with its buttons, an open popup. These come in as
 // vertical spans (the part of the column each one takes); the stack goes into the first free band
 // from the top where it fits whole.
+//
+// The column itself is the right edge of what the window shows in its middle: the right edge of the window,
+// or — while the Session view shows the Project panel beside the Orchestrator's conversation (worfy-project-panel
+// ticket 03) — the right edge of the conversation. The panel says how wide it stands at the window's right edge
+// in `rightInset`; the toasts and Getting started (GettingStartedPanel.tsx) stand that far left of it.
+import { create } from 'zustand'
+
+/** How many CSS pixels at the right edge of the window the Project panel, or its strip, takes; 0 while none shows. */
+export const rightInset = create<{ inset: number }>(() => ({ inset: 0 }))
+
+/** The `right` of a stack kept `inset` px clear of the window's edge; undefined while nothing stands there (the style sheet's own). */
+export function insetRight(inset: number): string | undefined {
+  return inset > 0 ? `calc(var(--space-4) + ${inset}px)` : undefined
+}
 
 /** The part of the column, in px from the top of the window, that one element takes. */
 export interface Span {

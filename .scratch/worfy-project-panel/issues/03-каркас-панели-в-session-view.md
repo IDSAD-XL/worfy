@@ -1,7 +1,8 @@
 # 03: Каркас панели Project-а в Session view Orchestrator-а — вкладки, ширина, узкое окно, «← Orchestrator»
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T18:56Z
+Branch: worfy-project-panel/03
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 03; «Решение», 2 и 5; «Решено советником» («Место», «Старт» — «←
 Orchestrator»); «Решения по реализации» («Модули» → окно, «Вкладка Session», «Где живёт состояние», «Скорость»);

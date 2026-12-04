@@ -23,7 +23,7 @@ import { useEffect, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent
 import { createPortal } from 'react-dom'
 import { useStore } from 'zustand'
 import { openLayers } from '../theme/open-layers'
-import { PLACE_MS, placeStack, type Span } from './placement'
+import { insetRight, PLACE_MS, placeStack, rightInset, type Span } from './placement'
 import './toast.css'
 import { dismissToast, holdToast, pressToastAction, setToastProject, shownToasts, toasts, type Toast } from './toasts'
 
@@ -138,6 +138,8 @@ export function ToastRegion({ projectId }: { projectId: string | undefined }) {
   const alerts = shown.filter((toast) => toast.kind === 'error')
   const polite = shown.filter((toast) => toast.kind !== 'error')
   const region = useRef<HTMLElement>(null)
+  // At the right edge of the conversation while the Project panel stands beside it (placement.ts, rightInset).
+  const right = insetRight(useStore(rightInset, (state) => state.inset))
   // Placed before paint whenever the toasts change, then again every PLACE_MS and on a resize while
   // any is shown; with none shown nothing is measured.
   const any = shown.length > 0
@@ -155,7 +157,7 @@ export function ToastRegion({ projectId }: { projectId: string | undefined }) {
     }
   }, [any, lineup])
   return createPortal(
-    <section ref={region} className="w-toasts" aria-label="Notifications" data-testid="toasts">
+    <section ref={region} className="w-toasts" aria-label="Notifications" data-testid="toasts" style={right === undefined ? undefined : { right }}>
       {/* aria-live as well as the role: a modal window of the kit leaves a live region visible to a
           screen reader (theme/kit/Dialog.tsx) and hides the rest of the page. */}
       <div role="alert" aria-live="assertive" className="w-toasts__list">
