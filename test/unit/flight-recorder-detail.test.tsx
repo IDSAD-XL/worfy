@@ -550,3 +550,132 @@ describe('the block «Guard» and its line in the header (worfy-harness-guarante
     expect(block()).toBeTruthy()
   })
 })
+
+// ── worfy-ticket-path ticket 02: the row of Stages with arcs in the Overview of a selected Ticket ──────────
+
+const RETURNS = '2026-10-20T10-00-00-000Z-cccccc'
+
+/**
+ * A Run of Epic `e` whose Ticket 01 went back three times: the Gate's REJECTED and NARROW from Agent review to
+ * Implementing, then a new commit from Gate & merge to CI; it reached Done at 13:00.
+ */
+function withReturns(): RunView {
+  const at = (hhmm: string) => ({ ticket: 'e/01', at: T(hhmm), source: 'github' as const })
+  const ci = (hhmm: string, done: string) => [
+    { ...at(hhmm), event: 'ci-started' as const, name: 'ci', sha: null },
+    { ...at(done), event: 'ci-finished' as const, name: 'ci', sha: null, conclusion: 'success' as const },
+  ]
+  const facts: RunFacts = {
+    run: { id: RETURNS, startedAt: T('10:00'), stoppedAt: T('14:00'), live: false, outcome: 'ok', reason: 'tickets-done' },
+    now: T('14:00'),
+    pipeline: DEFAULT_PIPELINE,
+    waves: [{ number: 1, startedAt: T('10:00'), finishedAt: T('14:00'), tickets: ['e/01'] }],
+    ticketEvents: [
+      { ...at('10:00'), source: 'journal', event: 'status', state: 'claimed' },
+      { ...at('10:30'), event: 'pr-opened', pr: 7, sha: 's1' },
+      ...ci('10:30', '10:40'),
+      { ...at('11:00'), event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'REJECTED comment', gate: 'REJECTED' },
+      { ...at('11:20'), event: 'push', sha: 's2' },
+      ...ci('11:20', '11:30'),
+      { ...at('11:40'), event: 'mark', mark: 'review', verdict: 'failure', sha: null, reason: 'NARROW comment', gate: 'NARROW' },
+      { ...at('11:50'), event: 'push', sha: 's3' },
+      ...ci('11:50', '12:00'),
+      { ...at('12:10'), event: 'mark', mark: 'review', verdict: 'success', sha: null },
+      { ...at('12:20'), event: 'push', sha: 's4' },
+      ...ci('12:20', '12:30'),
+      { ...at('12:40'), event: 'mark', mark: 'review', verdict: 'success', sha: null },
+      { ...at('12:50'), event: 'merge', pr: 7 },
+      { ...at('13:00'), source: 'journal', event: 'status', state: 'done' },
+    ],
+    work: [],
+    retryCauses: [],
+    waits: [],
+    turns: [],
+    lost: [],
+    orchestratorMarks: [],
+  }
+  const timeline = buildTimeline(facts)
+  return { projectId: NIGHT.projectId, run: RETURNS, epic: 'e', timeline, summary: summarize(timeline), github: { state: 'unused', reason: 'test' }, repoUrl: null, profileReason: null, skippedLines: 0, error: null }
+}
+
+describe('the row of Stages with arcs of a selected Ticket', () => {
+  const row = () => within(panel()).getByTestId('stage-row')
+  /** Each Stage as the row shows it: its name, its time and its «×N». */
+  const stagesShown = () =>
+    within(row())
+      .getAllByTestId('stage-row-stage')
+      .map((item) => [item.dataset.stage, item.querySelector('.w-stage-row__name')?.textContent, within(item).getByTestId('stage-row-time').textContent, item.querySelector('[aria-hidden="true"]:not(.w-stage-row__dot)')?.textContent, item.dataset.state])
+  const minutes = (count: number) => formatDuration(count * 60_000)
+
+  it('stands in the Overview of a Ticket: its Stages in a row with time and attempts, an arc per «from → to» with its count, the reasons under the arcs', async () => {
+    await show(withReturns())
+    await select('ticket:e/01')
+    expect(stagesShown()).toEqual([
+      ['implementing', 'Implementing', minutes(60), '×3', 'passed'],
+      ['ci', 'CI', minutes(40), '×4', 'passed'],
+      ['agent-review', 'Agent review', minutes(50), '×4', 'passed'],
+      ['gate-merge', 'Gate & merge', minutes(20), '×2', 'passed'],
+      ['closing', 'Closing', minutes(10), '×1', 'passed'],
+    ])
+    const arcs = within(row()).getAllByTestId('stage-row-arc')
+    expect(arcs.map((arc) => [arc.dataset.from, arc.dataset.to, arc.querySelector('text')?.textContent])).toEqual([
+      ['agent-review', 'implementing', '×2'],
+      ['gate-merge', 'ci', '×1'],
+    ])
+    expect(within(row()).getAllByTestId('stage-row-reason').map((reason) => reason.textContent)).toEqual([
+      '↩ Agent review → Implementing ×2 · Gate REJECTED, Gate NARROW',
+      '↩ Gate & merge → CI ×1 · new commit · reason unknown',
+    ])
+    expect(within(row()).queryByTestId('stage-row-no-returns')).toBeNull()
+  })
+
+  it('of a Ticket without returns has no arc; the Stage it stood on when the Run ended says «last»', async () => {
+    await show()
+    await select('ticket:worfy-pipeline/07')
+    expect(stagesShown().map(([stage, name, , tries, state]) => [stage, name, tries, state])).toEqual([
+      ['implementing', 'Implementing', '×1', 'passed'],
+      ['ci', 'CI', '×1', 'passed'],
+      ['agent-review', 'Agent review', '×1', 'passed'],
+      ['gate-merge', 'Gate & merge', '×1', 'passed'],
+      ['closing', 'Closing', '×1', 'current'],
+    ])
+    expect(within(row()).queryByTestId('stage-row-arcs')).toBeNull()
+    expect(within(row()).queryByTestId('stage-row-reasons')).toBeNull()
+    expect(within(row()).getByTestId('stage-row-no-returns').textContent).toBe('No returns to an earlier Stage.')
+    expect(within(row()).getAllByTestId('stage-row-stage').at(-1)?.textContent).toContain('· last')
+  })
+
+  it('is built from the spans the screen has: opening it calls nothing of main — neither git nor gh', async () => {
+    const calls = await show(withReturns())
+    const before = calls.length
+    await select('ticket:e/01')
+    expect(row()).toBeTruthy()
+    tab('Links')
+    tab('Overview')
+    expect(calls.slice(before)).toEqual([])
+  })
+
+  it('gives a screen reader the Stages, their attempts and the reasons as text; the arcs are a picture', async () => {
+    await show(withReturns())
+    await select('ticket:e/01')
+    const region = within(panel()).getByRole('region', { name: 'Stages of Ticket 01' })
+    const stages = within(region).getByRole('list', { name: 'Stages' })
+    /** The text a screen reader reads: what is not aria-hidden. */
+    const spoken = (element: HTMLElement): string => {
+      const copy = element.cloneNode(true) as HTMLElement
+      for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove()
+      return copy.textContent ?? ''
+    }
+    const review = within(stages).getAllByRole('listitem').find((item) => item.dataset.stage === 'agent-review')!
+    expect(spoken(review)).toBe(`Agent review${minutes(50)}4 attempts`)
+    const returns = within(region).getByRole('list', { name: 'Returns' })
+    expect(within(returns).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(region).getByTestId('stage-row-arcs').getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('is only for a Ticket: a Stage of it has none', async () => {
+    await show(withReturns())
+    await select('ticket:e/01/stage:2')
+    expect(within(panel()).queryByTestId('stage-row')).toBeNull()
+  })
+})

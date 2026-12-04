@@ -1,7 +1,8 @@
 // The detail panel of the Run history screen (worfy-flight-recorder ticket 19; decision 05, p. 3, the prototype
 // Card card-57714d55): the bottom of the screen, about the span selected on the timeline or in the summary.
 //
-// - Overview: kind, start, end, duration, self time, outcome, attempt, reason, the path in the tree.
+// - Overview: kind, start, end, duration, self time, outcome, attempt, reason, the path in the tree; for a Ticket,
+//   under them its row of Stages with arcs (StageRow.tsx, worfy-ticket-path ticket 02), from its Stage spans.
 // - Links: the PR and the commit open in the system's browser (`shell.openExternal`) at the page of the
 //   Project's repository main found (RunView.repoUrl; without one they stay text); the transcript opens where
 //   worfy already shows it — an agent's in the Subagent's view, the Orchestrator's in the Session view, both
@@ -26,6 +27,7 @@ import { autoApprovalCounts, ON_COUNTERS, SHADOW_COUNTERS } from '../../shared/a
 import { guardCountText, guardRuleText } from '../../shared/autopilot/guard-deny'
 import { type FactSource, type Span } from '../../shared/flight-recorder/spans'
 import { selfTime } from '../../shared/flight-recorder/summary'
+import { stageRowOfTicket } from '../../shared/flight-recorder/ticket-path'
 import type { RunView } from '../../shared/ipc/runs'
 import { sessionNodeId } from '../claude-home/session-nodes'
 import { invoke } from '../ipc'
@@ -33,6 +35,7 @@ import { openSession } from '../session/navigation'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { firstWaveOf, formatDuration, formatLocal, revealSpan, selectSpan, useRunHistory } from './store'
 import { displayName, lostWord, reasonText, spanDuration, tokenOf } from './span-words'
+import { StageRowView } from './StageRow'
 
 const two = (value: number): string => String(value).padStart(2, '0')
 /** A moment to the second in local time: `01:29:32`. */
@@ -268,6 +271,16 @@ function Overview({ span, view }: { span: Span; view: RunView }) {
         ))}
       </tbody>
     </table>
+  )
+}
+
+/** The Overview of a span; a Ticket's has its row of Stages with arcs under the fields (worfy-ticket-path ticket 02). */
+function OverviewTab({ span, view }: { span: Span; view: RunView }) {
+  return (
+    <>
+      <Overview span={span} view={view} />
+      {span.kind === 'ticket' ? <StageRowView row={stageRowOfTicket(span, view.timeline.spans)} label={`Stages of ${displayName(span, view.epics)}`} live={span.end === null} /> : null}
+    </>
   )
 }
 
@@ -556,7 +569,7 @@ function SpanDetails({ view }: { view: RunView }) {
       </div>
       {TABS.map(([id]) => (
         <TabPanel key={id} value={id} className="w-fr-detail__body">
-          {id === 'overview' ? <Overview span={span} view={view} /> : id === 'links' ? <Links span={span} view={view} onError={(text) => (useRunHistory.getState().selected === span.id ? setError(text) : undefined)} /> : <Source span={span} view={view} />}
+          {id === 'overview' ? <OverviewTab span={span} view={view} /> : id === 'links' ? <Links span={span} view={view} onError={(text) => (useRunHistory.getState().selected === span.id ? setError(text) : undefined)} /> : <Source span={span} view={view} />}
           {error !== null ? (
             <p className="w-fr-problem-text" role="alert">
               {error}

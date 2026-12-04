@@ -11,10 +11,12 @@
 // Codex response weighs nothing (src/shared/usage/ledger.ts), so a Codex Run has tokens and no dollars, no share and
 // no word about the window. The tab Roles has a hint about
 // Eco mode, only words with a way to Modes (Q6); the tab Rounds leads from a Ticket with rework to its attempts on the
-// timeline.
+// timeline, and draws the row of Stages with arcs of each Ticket that went back to an earlier Stage (worfy-ticket-path
+// ticket 02, StageRow.tsx), from the Stage spans the screen has.
 import { useState } from 'react'
 import { shareText } from '../../shared/autopilot/share-percent'
 import type { Span } from '../../shared/flight-recorder/spans'
+import { stageRowOfTicket } from '../../shared/flight-recorder/ticket-path'
 import type { LedgerView } from '../../shared/ipc/ledger'
 import type { RunView } from '../../shared/ipc/runs'
 import type { CacheLossCause } from '../../shared/usage/cache-loss'
@@ -22,6 +24,8 @@ import { shareOf } from '../../shared/usage/share-estimate.mjs'
 import { openOrchestratorModes } from '../autopilot/start-modal'
 import { approxShare, tokensShort } from '../session/format'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
+import { displayName } from './span-words'
+import { StageRowView } from './StageRow'
 import { actualNote, revealSpan, useRunHistory } from './store'
 
 type LimitsTab = 'tickets' | 'roles' | 'rounds' | 'models' | 'losses'
@@ -192,6 +196,28 @@ function Rework({ ledger, view }: { ledger: LedgerView; view: RunView }) {
   )
 }
 
+/**
+ * The Tickets of the Run that went back to an earlier Stage, each with its row of Stages with arcs (worfy-ticket-path
+ * ticket 02), from the Stage spans the screen has; nothing when none went back.
+ */
+function StageReturns({ view }: { view: RunView }) {
+  const { spans } = view.timeline
+  const rows = spans.flatMap((span) => {
+    if (span.kind !== 'ticket') return []
+    const row = stageRowOfTicket(span, spans)
+    return row.returnCount > 0 ? [{ span, row }] : []
+  })
+  if (rows.length === 0) return null
+  return (
+    <div className="w-fr-limits__stage-rows" data-testid="run-history-limits-stage-rows">
+      <span className="w-fr-muted">Tickets that went back to an earlier Stage — their Stages and returns:</span>
+      {rows.map(({ span, row }) => (
+        <StageRowView key={span.id} row={row} label={`Stages of ${displayName(span, view.epics)}`} live={span.end === null} />
+      ))}
+    </div>
+  )
+}
+
 function CacheLosses({ ledger }: { ledger: LedgerView }) {
   const rows = ledger.cacheLosses.byCause.filter((row) => row.losses > 0)
   if (rows.length === 0) return <p className="w-fr-muted">No prompt cache losses in this Run.</p>
@@ -258,6 +284,7 @@ function Body({ ledger, view }: { ledger: LedgerView; view: RunView }) {
               <>
                 <SliceTable ledger={ledger} rows={ledger.ledger.rounds} />
                 <Rework ledger={ledger} view={view} />
+                <StageReturns view={view} />
               </>
             ) : null}
             {id === 'models' ? <SliceTable ledger={ledger} rows={ledger.ledger.models} /> : null}

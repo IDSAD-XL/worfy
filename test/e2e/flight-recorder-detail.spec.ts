@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { ms } from '../time-scale'
+import { expectAccessible } from './axe'
 import { launchApp, type LaunchedApp } from './helpers'
 import { relocatedJsonText } from './relocate-fixture'
 
@@ -20,7 +21,8 @@ import { relocatedJsonText } from './relocate-fixture'
 // — Overview, Links, Source — the PR opens in the browser (shell.openExternal is replaced by a recorder in
 // main), the transcript of an agent in its Subagent's view; selecting the retry #2 outlines its cause, a
 // Wait and an Orchestrator turn mark the rows of their Tickets; «Problems only» and the filter by Ticket
-// change the tree and give it back.
+// change the tree and give it back. The Overview of a Ticket has its row of Stages (worfy-ticket-path ticket 02),
+// with no call to gh and no axe violation.
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'flight-recorder')
 const NIGHT = join(FIXTURES, 'night-run')
@@ -274,6 +276,25 @@ test('the detail panel, «Retry» of GitHub, the outline of a retry cause, the r
     await window.getByTestId('run-history-filter').fill('')
     await expect(ticketRows(window)).toHaveCount(4)
     await expect(rows).toHaveCount(all)
+
+    // worfy-ticket-path ticket 02: the Overview of a Ticket has its row of Stages; 07 never went back, so no arc.
+    // gh is not asked for it, and axe finds nothing in it, in either theme.
+    const reads = ghCalls()
+    await rowOf(window, 'ticket:worfy-pipeline/07').scrollIntoViewIfNeeded()
+    await rowOf(window, 'ticket:worfy-pipeline/07').locator('.w-fr-name').click()
+    await expect(panel).toHaveAttribute('data-span-id', 'ticket:worfy-pipeline/07')
+    await panel.getByRole('tab', { name: 'Overview' }).click()
+    const stageRow = panel.getByRole('region', { name: 'Stages of Ticket 07' })
+    await expect(stageRow.getByTestId('stage-row-stage')).toHaveText([/^Implementing/, /^CI/, /^Agent review/, /^Gate & merge/, /^Closing.*· last$/])
+    await expect(stageRow.getByTestId('stage-row-arcs')).toHaveCount(0)
+    await expect(stageRow.getByTestId('stage-row-no-returns')).toHaveText('No returns to an earlier Stage.')
+    expect(ghCalls()).toBe(reads)
+    for (const scheme of ['light', 'dark'] as const) {
+      await window.emulateMedia({ colorScheme: scheme })
+      await expectAccessible(window, `Run history, the Stages of a Ticket (${scheme})`, { include: '[data-testid="stage-row"]' })
+    }
+    await window.emulateMedia({ colorScheme: null })
+    await snapshots(window, 'ticket-stages')
 
     // The transcript of the retry's agent opens in its Subagent's view.
     await retryRow.scrollIntoViewIfNeeded()

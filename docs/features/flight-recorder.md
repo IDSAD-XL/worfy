@@ -105,6 +105,8 @@ share of the week the estimate is counted from: `estimate from tokens at this wi
   its tokens and the part of its context read from the cache. On a Claude run a row's API dollars are only in its
   tooltip, as `API-equivalent`. Under Roles a hint says what Eco mode changes, with a link that opens the Orchestrator's Modes
   menu. Under Rounds each Ticket with rework lists its attempts `#2`, `#3`; a click selects that attempt on the timeline.
+  Below that, each Ticket that went back to an earlier Stage has its row of Stages with arcs, as in the
+  [detail panel](#the-detail-panel).
 
 The block is read when the run opens and again when the run stops on screen, not on every change of a live run. When
 the ledger cannot be read, the block says so with the reason. How the estimate is counted and what it leaves out: [Limits
@@ -184,7 +186,15 @@ row is open, and a row closed there opens again with the next filter. Each run h
 A click on a bar or a row opens the panel at the bottom, with three tabs:
 
 - **Overview**: the kind, start, end, duration, self time, outcome, attempt (with a link to the span a retry repeats),
-  reason, the path in the tree, the span's note, and for a Ticket its blocks.
+  reason, the path in the tree, the span's note, and for a Ticket its blocks. Under them a Ticket has its row of
+  Stages: the Stages it reached in this run, in a row, each with its time (`≈` when a bound is a commit's time from git
+  or the span covers Stages no source separates) and its attempts `×N`. The Stage it stood on last has the working
+  colours and the word `now` (a live run) or `last`; a Ticket that reached Done has none. Each move back to an earlier
+  Stage is counted on one arc per pair «from → to» under the row, and a line per arc under the arcs names the reasons:
+  `Gate REJECTED`, `Gate NARROW`, a mark's name such as `review` or `check/windows`, `new commit · reason unknown` when
+  the head changed, and `reason unknown` when it did not. A Ticket that never went back has no arc and the line
+  `No returns to an earlier Stage.` The row is built from the run's Stage spans already on screen: opening it reads
+  nothing. The Stages and the reasons are text for a screen reader; the arcs are a picture.
 - **Links**: the PR and the commit, the transcript, the Tickets, the verdict, the agent id and the Session id, those the
   span has. The PR and the commit open in the system's browser, on the page of the repository that remote `origin` of
   the Project names, on the host of that remote. Without such a remote they are text, and their tooltip says why. The transcript
@@ -389,6 +399,8 @@ long, as the PR badges do. With nothing new no file is read and nothing is sent 
 | `src/renderer/flight-recorder/label-layout.ts` | Where a bar's label goes. Pure. |
 | `src/renderer/flight-recorder/filter.ts` | The filter, Problems only, what a selection highlights. Pure. |
 | `src/renderer/flight-recorder/DetailPanel.tsx` | The detail panel, the GitHub notice and Retry, the Auto-approval block, the Guard block. |
+| `src/renderer/flight-recorder/StageRow.tsx`, `src/renderer/flight-recorder/stage-row.css` | A Ticket's row of Stages with arcs, in the detail panel and under Rounds. |
+| `src/shared/flight-recorder/ticket-path.ts` | The path of a Ticket; `stageRowOfTicket` makes the row of Stages with arcs of a Ticket of the run from its Stage spans. Pure. |
 | `src/shared/autopilot/guard-deny.ts`, `src/main/agent/guard-log.ts` | A line of the guard's log as a `guard-deny` journal line, the words of its rules, the count `Guard · N refused`; the log file of a Session and the reader that follows it. |
 | `src/shared/autopilot/auto-approval-summary.ts` | The counters of a run's Auto-approval decisions and the line in the Orchestrator's chat at the end of a run. Pure. |
 | `src/renderer/flight-recorder/SummaryStrip.tsx` | The summary. |
@@ -435,7 +447,8 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/flight-recorder-summary.test.ts`, `test/unit/flight-recorder-summary-waits.test.ts` | Self time and the summary; the background-tasks wait without work. |
 | `test/unit/flight-recorder-journal.test.ts`, `test/unit/flight-recorder-transcript.test.ts`, `test/unit/flight-recorder-github.test.ts`, `test/unit/flight-recorder-gate.test.ts` | The facts of each source. |
 | `test/unit/flight-recorder-sources.test.ts` | The parse shared with `scripts/critical-path.mjs`. |
-| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | The screen over the night run: header, summary, `#N`, blocks, the panel; the changes of a live run. |
+| `test/unit/flight-recorder-view.test.tsx`, `test/unit/flight-recorder-detail.test.tsx` | The screen over the night run: header, summary, `#N`, blocks, the panel; the changes of a live run; a Ticket's row of Stages with arcs in the panel and under Rounds, with no call to main. |
+| `test/unit/ticket-path.test.ts` | The path of a Ticket, and the row of Stages a run's Stage spans give: the same Stages, attempts and arcs as the path of the same events. |
 | `test/unit/view-return.test.tsx` | Where Esc goes back from the screen, by where it was opened. |
 | `test/unit/flight-recorder-reason-words.test.tsx` | The `until` of a wait's reason in local time, in a fixed time zone and on the day the clocks change. |
 | `test/unit/flight-recorder-filter.test.ts`, `test/unit/flight-recorder-label-layout.test.ts` | The filter and Problems only; the place of labels. |
@@ -451,4 +464,4 @@ These tests call no model and no GitHub: the journal and transcripts are fixture
 | `test/unit/auto-approve-summary.test.ts` | The Auto-approval decisions of a journal, their counters, the view's schema that keeps them, and the chat line at the end of a run. |
 | `test/unit/guard-deny.test.ts` | The guard's log over `test/fixtures/guard-log/refusals.jsonl` and over the real hook, the `guard-deny` line and its facts, the reader, a log file per Session. `test/unit/autopilot-run.test.ts` covers the run that writes them. |
 | `test/contract/runs-ipc.test.ts` | The `runs` channels. |
-| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | The built app: the screen, labels that cross no bar, the panel, Retry, Problems only. |
+| `test/e2e/flight-recorder.spec.ts`, `test/e2e/flight-recorder-detail.spec.ts` | The built app: the screen, labels that cross no bar, the panel, Retry, Problems only; a Ticket's row of Stages, with axe. |

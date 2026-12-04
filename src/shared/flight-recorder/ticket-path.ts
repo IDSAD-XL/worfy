@@ -15,12 +15,15 @@
 //   Run has them from there (`runTicketPath`), a Ticket of no Run has none.
 import { stageId, stageLabel, type PipelineStage } from '../workflow/pipeline'
 import type { GateWord, RunFacts, SpanOutcome, StageEventFact, WaitCause, WorkKind } from './facts'
-import { buildTimeline, stagesOf, type StageWindow } from './spans'
+import { buildTimeline, stagesOf, type Span, type StageWindow } from './spans'
 
 type Iso = string
 
 /** The reason of a return whose only trace is a new commit (owner 2026-12-04, question 2 of the spec). */
 export const NEW_COMMIT_REASON = 'new commit · reason unknown'
+
+/** The reason of a return a Run's Stage spans give no cause for: a move back on the same head (stageRowOfSpans). */
+export const REASON_UNKNOWN = 'reason unknown'
 
 /** The runs of CI within a stretch, and how many of them were red. */
 export interface CiCount {
@@ -54,6 +57,8 @@ export type ReturnCause =
   | { kind: 'mark'; mark: string }
   | { kind: 'new-commit' }
   | { kind: 'other'; event: StageEventFact['event'] }
+  /** Only from a Run's Stage spans: no failure mark and no new head behind the move back. */
+  | { kind: 'unknown' }
 
 export interface PathReturn {
   at: number
@@ -114,10 +119,16 @@ export interface TicketPath {
   /** One per pair «from → to», the most frequent first. */
   arcs: PathArc[]
   returnCount: number
-  /** The returns whose reason is unknown (NEW_COMMIT_REASON), counted apart. */
+  /** The returns whose reason is unknown (NEW_COMMIT_REASON, REASON_UNKNOWN), counted apart. */
   unknownReturns: number
   /** A Ticket of a Run: what its Journal says; null — no Run. */
   journal: PathJournal | null
+}
+
+/** The row of Stages with arcs a screen draws (worfy-ticket-path 02): the Stages, the arcs and their counts. */
+export interface StageRow extends Pick<TicketPath, 'stages' | 'arcs' | 'returnCount' | 'unknownReturns'> {
+  /** The id of the Stage the Ticket stands on last; null — it reached Done. */
+  current: string | null
 }
 
 export interface TicketPathInput {
@@ -148,7 +159,7 @@ function causeOf(event: StageEventFact): ReturnCause {
   return { kind: 'other', event: event.event }
 }
 
-function labelOf(cause: ReturnCause, event: StageEventFact): string {
+function labelOf(cause: ReturnCause, event?: StageEventFact): string {
   switch (cause.kind) {
     case 'gate':
       return `Gate ${cause.verdict}`
@@ -157,15 +168,47 @@ function labelOf(cause: ReturnCause, event: StageEventFact): string {
     case 'new-commit':
       return NEW_COMMIT_REASON
     case 'other':
-      return event.event === 'status' ? `Status: ${event.state}` : cause.event
+      return event?.event === 'status' ? `Status: ${event.state}` : cause.event
+    case 'unknown':
+      return REASON_UNKNOWN
   }
 }
+
+const isUnknown = (item: PathReturn): boolean => item.cause.kind === 'new-commit' || item.cause.kind === 'unknown'
 
 /** Groups in the order first seen, then the most frequent first (a stable sort keeps ties in time order). */
 function tally<T>(items: readonly T[], key: (item: T) => string): { key: string; items: T[] }[] {
   const groups = new Map<string, T[]>()
   for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item])
   return [...groups].map(([name, group]) => ({ key: name, items: group })).sort((a, b) => b.items.length - a.items.length)
+}
+
+/** One arc per pair «from → to», the most frequent first, each reason with its count. */
+function arcsOf(returns: readonly PathReturn[]): PathArc[] {
+  return tally(returns, (item) => `${item.from}\u0000${item.to}`).map(({ items }): PathArc => {
+    const head = items[0] as PathReturn
+    return { from: head.from, fromLabel: head.fromLabel, to: head.to, toLabel: head.toLabel, count: items.length, reasons: tally(items, (item) => item.label).map((group) => ({ label: group.key, count: group.items.length })) }
+  })
+}
+
+/** The Stages of `order` the attempts reached, each with its attempts summed; CI with its runs when the attempts count them. */
+function stagesInRow(order: readonly { id: string; label: string }[], attempts: readonly PathAttempt[]): PathStage[] {
+  return order.flatMap(({ id, label }): PathStage[] => {
+    const covering = attempts.filter((item) => item.stages.includes(id))
+    if (covering.length === 0) return []
+    const counted = covering.filter((item) => item.ci !== null)
+    const ci = id === 'ci' && counted.length > 0 ? counted.reduce((sum, item) => ({ runs: sum.runs + (item.ci?.runs ?? 0), red: sum.red + (item.ci?.red ?? 0) }), { runs: 0, red: 0 }) : null
+    return [
+      {
+        id,
+        label,
+        time: covering.reduce((sum, item) => sum + (item.until - item.start), 0),
+        attempts: covering.length,
+        approx: covering.some((item) => item.startApprox || item.endApprox || item.stages.length > 1),
+        ci,
+      },
+    ]
+  })
 }
 
 function empty(ticket: string, journal: PathJournal | null): TicketPath {
@@ -237,27 +280,11 @@ function pathOf(input: TicketPathInput, journal: PathJournal | null): TicketPath
     const cause = causeOf(item.event)
     return { at: item.at, from: item.from, fromLabel: labelOfStage(item.from), to: item.to, toLabel: labelOfStage(item.to), cause, label: labelOf(cause, item.event), approx: approximate(item.event) }
   })
-  const arcs = tally(returns, (item) => `${item.from}\u0000${item.to}`).map(({ items }): PathArc => {
-    const head = items[0] as PathReturn
-    return { from: head.from, fromLabel: head.fromLabel, to: head.to, toLabel: head.toLabel, count: items.length, reasons: tally(items, (item) => item.label).map((group) => ({ label: group.key, count: group.items.length })) }
-  })
-
-  const stages = pipeline.flatMap((stage): PathStage[] => {
-    const id = stageId(stage)
-    const covering = attempts.filter((item) => item.stages.includes(id))
-    if (covering.length === 0) return []
-    const ci = id === 'ci' ? covering.reduce((sum, item) => ({ runs: sum.runs + (item.ci?.runs ?? 0), red: sum.red + (item.ci?.red ?? 0) }), { runs: 0, red: 0 }) : null
-    return [
-      {
-        id,
-        label: stageLabel(stage),
-        time: covering.reduce((sum, item) => sum + (item.until - item.start), 0),
-        attempts: covering.length,
-        approx: covering.some((item) => item.startApprox || item.endApprox || item.stages.length > 1),
-        ci,
-      },
-    ]
-  })
+  const arcs = arcsOf(returns)
+  const stages = stagesInRow(
+    pipeline.map((stage) => ({ id: stageId(stage), label: stageLabel(stage) })),
+    attempts,
+  )
 
   return {
     ticket,
@@ -268,9 +295,85 @@ function pathOf(input: TicketPathInput, journal: PathJournal | null): TicketPath
     returns,
     arcs,
     returnCount: returns.length,
-    unknownReturns: returns.filter((item) => item.cause.kind === 'new-commit').length,
+    unknownReturns: returns.filter(isUnknown).length,
     journal,
   }
+}
+
+/**
+ * The cause of a move back as a Run's Stage span tells it (stagesOf, spans.ts): a span closed `rejected` was
+ * closed by a failure mark, whose reason is the Gate's comment or commit (`REJECTED comment`, `NARROW comment`,
+ * `REJECTED: …`) or `<mark>: failure`; any other move back is a new commit when the head changed, else unknown.
+ */
+function spanCauseOf(span: Span, next: Span): ReturnCause {
+  if (span.outcome === 'rejected') {
+    const reason = span.reason ?? ''
+    if (/^(?:NARROW: )?REJECTED\b/u.test(reason)) return { kind: 'gate', verdict: 'REJECTED' }
+    if (/^NARROW\b/u.test(reason)) return { kind: 'gate', verdict: 'NARROW' }
+    const mark = /^(.+): failure$/u.exec(reason)?.[1]
+    if (mark !== undefined) return { kind: 'mark', mark }
+  }
+  const before = span.links.sha
+  const after = next.links.sha
+  return before !== undefined && after !== undefined && before !== after ? { kind: 'new-commit' } : { kind: 'unknown' }
+}
+
+/**
+ * The row of Stages with arcs of a Ticket of a Run, from the Stage spans of its row that Run history already has
+ * (worfy-ticket-path 02): no event and no new read. The Stages are in the order the row first reached them (the
+ * screen has no Pipeline); `done` — the Ticket's row ended at Done. A return's reason is what the span says of it
+ * (spanCauseOf); a return from a Stage passed in no time has no span and is not seen here.
+ */
+export function stageRowOfSpans(spans: readonly Span[], done: boolean): StageRow {
+  const stages = [...spans].filter((span) => span.kind === 'stage').sort((a, b) => a.start - b.start)
+  const order = new Map<string, string>()
+  for (const span of stages) {
+    const labels = span.name.split(' + ')
+    span.stages.forEach((id, index) => {
+      if (!order.has(id)) order.set(id, labels[index] ?? id)
+    })
+  }
+  const labelOfStage = (id: string): string => order.get(id) ?? id
+  const attempts = stages.map(
+    (span): PathAttempt => ({
+      label: span.name,
+      stages: span.stages,
+      start: span.start,
+      end: span.end,
+      until: span.until,
+      attempt: span.attempt,
+      outcome: span.outcome,
+      startApprox: span.startSource === 'git',
+      endApprox: span.endSource === 'git',
+      ci: null,
+    }),
+  )
+  const returns = stages.flatMap((span, index): PathReturn[] => {
+    const next = stages[index + 1]
+    const from = span.stages.at(-1)
+    const to = next?.stages[0]
+    if (next === undefined || from === undefined || to === undefined || (span.outcome !== 'rejected' && span.outcome !== 'stopped')) return []
+    const cause = spanCauseOf(span, next)
+    return [{ at: span.until, from, fromLabel: labelOfStage(from), to, toLabel: labelOfStage(to), cause, label: labelOf(cause), approx: span.endSource === 'git' }]
+  })
+  return {
+    stages: stagesInRow(
+      [...order].map(([id, label]) => ({ id, label })),
+      attempts,
+    ),
+    arcs: arcsOf(returns),
+    returnCount: returns.length,
+    unknownReturns: returns.filter(isUnknown).length,
+    current: done ? null : (stages.at(-1)?.stages.at(-1) ?? null),
+  }
+}
+
+/** The row of a Ticket span of a Run's timeline: its own Stage spans; done — its row ended at Done (outcome `ok`). */
+export function stageRowOfTicket(ticket: Span, spans: readonly Span[]): StageRow {
+  return stageRowOfSpans(
+    spans.filter((span) => span.kind === 'stage' && span.parent === ticket.id),
+    ticket.outcome === 'ok',
+  )
 }
 
 /** The path of a Ticket from its events: a Ticket of a manual Wave, or of no Run at all. */
