@@ -54,10 +54,64 @@ Source: [spec.md](../spec.md), «Ticket-ы», 03; «Решено советни�
 
 - [ ] Unit test-ы: что считается результатом, порядок, сборка скриншотов Ticket-а в одну плитку с «+N», одна картинка на
       две темы.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/results.test.ts` exit 0 · mac - · 86fd8ceeaafbe4a5d1aa03e6ace192f94ed0c9b3
 - [ ] Unit test-ы на время каждого вида, в том числе прототип, изменённый на диске, и прототип, совпавший с версией в
       main.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/results.test.ts` exit 0 · mac - · 86fd8ceeaafbe4a5d1aa03e6ace192f94ed0c9b3
 - [ ] Contract test: событие источника (файл Card-а, папка темы, движение main, сохранённая Code story) меняет список у
       окна; одинаковый список не отправляется; окно Linked machine видит список.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-list.test.ts` exit 0 · mac - · 86fd8ceeaafbe4a5d1aa03e6ace192f94ed0c9b3
 - [ ] Contract test: в репозиторий Project-а ничего не записано.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-list.test.ts` exit 0 · mac - · 86fd8ceeaafbe4a5d1aa03e6ace192f94ed0c9b3
 - [ ] Сценарий бюджета ADR-0116 для списка: p99 не больше 50 мс, ни одной остановки дольше 200 мс.
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t results-list` exit 0 (p99 2.3 ms, max 22.5 ms) · mac - · 86fd8ceeaafbe4a5d1aa03e6ace192f94ed0c9b3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Список результатов в main, без окна: Results в панели — Ticket 05, файл Evidence из commit-а — Ticket 04.
+
+- **Контракт** — `src/shared/results/result.ts`: id (`<вид>:<что называет>`), вид, название, время (ISO), происхождение
+  (Session, Epic, Ticket, PR, тема), картинка или причина её нет (`story`, `not-taken`, `other-machine`), чем открывается
+  (`card`, `file`, `evidence`, `story`, `saved-story`).
+- **Чистые правила** — `src/shared/results/rules.ts`: что считается результатом, порядок (новейшие первыми, при равном
+  времени — по id), плитки (`resultTiles`: скриншоты одного Ticket-а — одна плитка с `more`, Code story плиткой не
+  бывает), две темы одного экрана — один скриншот (`-light`/`-dark` в имени файла; `path` — светлый, `darkPath` —
+  тёмный), время каждого вида, список для окна Linked machine (`withoutImages`).
+- **Время** — `src/main/results/times.ts`: два `git log` отдельными процессами — добавления файлов под корнем Ticket-ов и
+  версии (blob) прототипов; повторяются, только когда main-ветка на другом commit-е, чем при прошлом чтении.
+- **Источники** — `src/main/results/sources.ts`; **hub** — `src/main/results/hub.ts`: не чаще раза в `gapMs` (1 с) на
+  Project, одинаковый список не отправляется, последний подписчик уходит — Project больше не читается.
+- **Каналы** — `results.get`, `results.close`, `results.changed`, все `project`/`read`
+  (`src/shared/ipc/results.ts`, `src/main/ipc/results.ts`).
+- `onStorySaved` в `src/main/stories/store.ts`: событие «story по кнопке сохранена».
+- Сценарий бюджета `results-list` в `test/contract/main-thread-budget.test.ts` и Card-ы и прототипы в fixture
+  `test/contract/perf/heavy-user.ts`. На Mac (под нагрузкой eval-а): p99 2,3 мс, самая долгая остановка 22,5 мс.
+- Mutant-ы (7): обратный порядок, время прототипа без сверки blob-а, отправка без сравнения со старым списком, картинки
+  окну Linked machine, плитки без группировки, кэш stories по кнопке не сбрасывается — красные сразу; ожидание `gapMs`
+  убрано — выжил, добавлен unit test hub-а на fake timers, теперь красный.
+
+Решено по ходу, где Ticket и spec молчат:
+
+- Результат — только строка Evidence с `pass`: `fail` не считается сделанной работой.
+- Название скриншота и клипа — название их Ticket-а: плитка «+N» стоит за Ticket, а не за отдельный файл.
+- Прототип — `.html`/`.htm` прямо в папке темы, не в её подпапках; прототип берётся только с диска, из папки Project-а.
+- Папки тем не наблюдаются watcher-ом: их список (имена, размеры, времена) опрашивается раз в 2 с, пока список кому-то
+  нужен, — как опрашивается папка live Session-ов (`src/main/claude-home/pulse.ts`); файл читается заново, только когда
+  изменились его размер или время.
+- Время Card-а — самое новое mtime её файлов, без перехода по ссылкам, до 4 уровней и 1000 записей.
+- Из main: файл, чьё добавление git не назвал, получает время прочитанного commit-а; из папки (Silent mode, корень
+  Ticket-ов вне git) — время файла на диске, а файла нет на диске — нет и результата.
+- Происхождение Card-а — `lastEditor` и первая из `links` её Node-а на Canvas; изменение одних `links` (без файлов)
+  список не пересобирает: Ticket называет только четыре события.
+- Окну Linked machine — placeholder вместо любой картинки, в том числе Evidence (так решил Ticket 01); у Code story
+  причина остаётся `story`.
+- `results.close` добавлен, хотя Ticket его не называет: без него окно, переключившее Project, держало бы чтение прежнего
+  до своего закрытия.
+- Сценарий `results-list` не добавлен в `all-at-once`: Ticket просит свой сценарий.
+- `test/unit/link-access.test.ts` вне следа Ticket-а: он перечисляет каждый канал `project`/`read`, два новых канала
+  внесены туда.
+- `evidenceFileOf` в `src/shared/workflow/evidence.ts` повторяет `evidencePathOf` окна
+  (`src/renderer/canvas/nodes/evidence-files.ts`) и снимает обратные кавычки ref-а; окно на неё не переведено — файл
+  вне следа.
+- Feature pages не правились: поведение окна пока не изменилось.
