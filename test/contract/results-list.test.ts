@@ -294,7 +294,7 @@ describe('results.changed: the events of the sources', () => {
   })
 
   it('a Project with no Card yet: the first Card written comes', async () => {
-    rmSync(join(dataDir, 'cards'), { recursive: true, force: true })
+    removeTestTree(join(dataDir, 'cards'))
     const window = makeWindow(1)
     expect((await list(window)).results.filter((result) => result.kind === 'card')).toEqual([])
     await settle(100)
