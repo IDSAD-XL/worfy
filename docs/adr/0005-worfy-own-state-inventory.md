@@ -227,3 +227,14 @@ worfy ничего не пишет в репозитории Project-ов — н
     показывается; новый Run Project-а снимает её и без Dismiss.
   - Пишет только main, по действию человека в Project panel. В репозиторий Project-а файлы не попадают, на другие Machine
     не синхронизируются; Linked machine с доступом Full пишет их на той Machine, где Project, с Read only — нет (ADR-0066).
+- 2026-12-04 — Epic `worfy-results`, Ticket 01 ([ADR-0120](0120-results-and-library.md), пункты 6 и 7): ещё две записи в
+  `<Project data folder>` в `WORFY_DATA_DIR`. Имена файлов и код записи — за Ticket-ами 07, 08 (картинки) и 09 (Pinned
+  Card); как снимается картинка, решает ADR spike-а, Ticket 02.
+  - **Pinned Card** — одна на Project: какая Card закреплена вкладкой Project panel. Пишет только main, по Pin в деталях
+    Card-а или «+» → Pin a Card; Node-ы Card-а на Canvas не меняются. Из окна Linked machine закрепить Card нельзя
+    ни при каком уровне доступа: Pin — канал `project`, handler которого отказывает с причиной каждому вызову через
+    Link (`isRemoteCall`), и Linked machine с Full access этот файл тоже не пишет.
+  - **Картинки Card-ов и прототипов** — снимки для плиток Results и Library. Пишет только main, после снимка; лежат
+    рядом с данными Card-а и уходят вместе с Card-ой и с Project-ом. Отдаются только своей Machine: Linked machine
+    вместо них видит плитку «Preview on the other Machine».
+  - В репозиторий Project-а ни одна из записей не попадает, на другие Machine не синхронизируется.
