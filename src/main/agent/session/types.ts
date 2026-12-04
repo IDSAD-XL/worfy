@@ -5,6 +5,7 @@
 import type { AgentEvent, QueueSnapshot, SessionCacheFacts, SessionState } from '../../../shared/agent/events'
 import type { EffortChoice, PermissionModeChoice, SessionSettings } from '../../../shared/agent/settings'
 import type { SessionKind } from '../../../shared/ipc/sessions'
+import type { ToolUseGuard } from '../../vendors/claude/options'
 import type { AgentProcess } from '../../vendors/session'
 import type { UserContent } from '../attachments'
 import type { CommandInfoLike } from '../commands'
@@ -218,6 +219,11 @@ export interface QueryRequest {
    * gate, and answers `unattended` while no one is at the Session. Absent: no one to ask, refused.
    */
   askProductWrite?: ProductWriteAsker | undefined
+  /**
+   * The guard of a scheduled run's Session (worfy-schedules ticket 06, src/main/vendors/claude/push-guard.ts): its
+   * PreToolUse hook puts `git push` and `gh pr create` to the owner. Absent: any other Session.
+   */
+  pushGuard?: ToolUseGuard | undefined
 }
 
 /** What a PreToolUse hook of Claude Code tells of one tool call. */

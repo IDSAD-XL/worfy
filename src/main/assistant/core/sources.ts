@@ -61,7 +61,9 @@ const clip = (text: string): string => (text.length > 160 ? `${text.slice(0, 159
 /**
  * The events of the Sessions worfy runs (SessionRegistry.observe): a question, a permission request, an error, the end
  * of a turn, a `quiet` turn. The end of a turn names the condition «nothing since for SESSION_WAIT_MS»; a prompt of the
- * person or an answer to a request closes the Session's items. `waitMs` is read at each end of a turn.
+ * person or an answer to a request closes the Session's items. `waitMs` is read at each end of a turn. The Session of a
+ * scheduled run (`scheduled`, worfy-schedules ticket 06) gives none while the run drives it: the run raises its own
+ * `schedule` items (scheduleAttention), and its Done is no item at all.
  */
 export function sessionAttention(
   core: Core,
@@ -69,12 +71,15 @@ export function sessionAttention(
   now: () => number,
   departing: () => boolean = () => false,
   waitMs: () => number = () => SESSION_WAIT_MS,
+  scheduled: (sessionId: string) => boolean = () => false,
 ): (sessionId: string, event: AgentEvent) => void {
   const projects = new Map<string, string | null>()
   return (sessionId, event) => {
     // worfy quits (SessionRegistry.depart, then haltAll closes every Session): what the Sessions send now is the quit,
     // not news. Their items stay open and their conditions armed; the Sessions go on after the start (ADR-0108).
     if (departing()) return
+    // The Project of a Session is still learned and renamed below: a person may lead it once the run ends.
+    if (scheduled(sessionId) && event.type !== 'init' && event.type !== 'renamed' && !(event.type === 'state' && event.state === 'closed')) return
     if (event.type === 'init') {
       projects.set(sessionId, projectOf(event.cwd))
       return
@@ -120,6 +125,38 @@ export function sessionAttention(
         return
     }
   }
+}
+
+/** The kinds of a Schedule's items (worfy-schedules ticket 06; the spec's table of failures). */
+export const SCHEDULE_ITEM_KINDS = ['needs-you', 'missed', 'needs-accept', 'model-not-available', 'paused-after-failures', 'project-not-found'] as const
+export type ScheduleItemKind = (typeof SCHEDULE_ITEM_KINDS)[number]
+
+/** One item a Schedule raises: about the Schedule, in its Project — or the Machine's (null) when it has none any more. */
+export interface ScheduleEvent {
+  scheduleId: string
+  /** The Schedule's name: the item names it, never the text of its prompt. */
+  name: string
+  projectId: string | null
+  kind: ScheduleItemKind
+  text: string
+  /** What tells two events of one kind apart: the run's id, or the time. */
+  revision: string
+}
+
+const scheduleSubject = (scheduleId: string, name: string): AttentionSubject => ({ kind: 'schedule', id: scheduleId, label: name })
+
+/**
+ * An event of a Schedule (src/main/schedules/run.ts): an item of the source `schedule` in the Schedule's Project. A
+ * Schedule whose Project is gone raises its item in the Machine's scope, where the Limits and the Health check rows of no
+ * Project are kept: the core keeps items of no Project.
+ */
+export function scheduleAttention(core: Pick<Core, 'ingest'>, event: ScheduleEvent): void {
+  core.ingest({ source: 'schedule', id: `${event.scheduleId}:${event.kind}`, revision: event.revision, projectId: event.projectId, subject: scheduleSubject(event.scheduleId, event.name), kind: event.kind, text: clip(event.text) })
+}
+
+/** The owner answered what a Schedule waited for (a request in park): its open items in the Project close. */
+export function scheduleAttentionResolved(core: Pick<Core, 'resolve'>, scheduleId: string, projectId: string | null): void {
+  core.resolve(projectId, scheduleSubject(scheduleId, ''))
 }
 
 const ticketSubject = (ticket: Pick<Ticket, 'epic' | 'num' | 'title'>): AttentionSubject => ({ kind: 'ticket', id: ticketKey(ticket), label: `${ticket.epic} ${String(ticket.num).padStart(2, '0')} — ${ticket.title}` })

@@ -267,6 +267,23 @@ describe('Notifier', () => {
     expect(h.shown[1]?.note).toEqual({ title: 'alpha', body: 'Needs permission: Bash git push origin main', sessionId: 's1', projectRoot: null })
   })
 
+  it('stays quiet for a Session a scheduled run drives, and shows the run\'s own note (worfy-schedules ticket 06)', () => {
+    const shown: Note[] = []
+    const runs = new Set(['run-session'])
+    const notifier = new Notifier({ focused: () => false, show: (note) => shown.push(note), open: () => undefined, now: () => 1_000_000 }, undefined, (id) => runs.has(id))
+    notifier.sessionEvent('run-session', init('/Users/test/alpha'))
+    notifier.sessionEvent('run-session', result())
+    notifier.sessionEvent('run-session', permission())
+    notifier.sessionEvent('run-session', question())
+    expect(shown).toEqual([])
+    notifier.scheduleNote({ title: 'Nightly audit', body: 'Failed in alpha: API Error: 500', sessionId: 'run-session' })
+    expect(shown).toEqual([{ title: 'Nightly audit', body: 'Failed in alpha: API Error: 500', sessionId: 'run-session', projectRoot: null }])
+    runs.delete('run-session')
+    notifier.sessionEvent('other', init('/Users/test/beta'))
+    notifier.sessionEvent('other', result())
+    expect(shown).toHaveLength(2)
+  })
+
   it('sends one notification per Session in 10 s, each Session on its own', () => {
     const h = harness()
     h.notifier.sessionEvent('s1', permission())

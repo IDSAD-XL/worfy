@@ -1,7 +1,8 @@
 # 06: Scheduled run — worktree, Session Claude Code или Codex, исход, Attention item-ы, уведомления
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T11:34Z
+Branch: worfy-schedules/06
 Blocked by: 03, 13
 Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реализации» («Scheduled run»); «Сбои и что видит
 пользователь»; «Приватность»; решения владельца Q2, Q5, Q6, Q8, Q15, Q16 grilling-а и Q1 spec-а; разбор critic-а,
