@@ -33,7 +33,7 @@ import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
 import { DocsWatcher } from '../../src/main/docs/watch'
 import { FlightRecorder, type RunProfile } from '../../src/main/flight-recorder/service'
-import { TicketPathReader } from '../../src/main/flight-recorder/ticket-path-reader'
+import { POLL_INTERVAL_MS, TicketPathReader } from '../../src/main/flight-recorder/ticket-path-reader'
 import { archiveRegistry, AutoArchiver, sessionBindings } from '../../src/main/layout/archive'
 import { LayoutStore } from '../../src/main/layout/store'
 import { canvasBindings, LedgerService } from '../../src/main/usage/service'
@@ -524,6 +524,8 @@ async function ticketPaths(): Promise<void> {
       .join('\n')
   }
   let tick: (() => Promise<void>) | null = null
+  // The reader's clock: each step of the timer comes an interval after the last, so each poll has a new budget.
+  let clock = HEAVY_NOW
   const reader = new TicketPathReader({
     projectRoot: () => root,
     profile: async () => ({ name: 'heavy', mode: 'full', finish: 'pr-green-ci', pipeline: DEFAULT_PIPELINE, account: 'owner', accountReason: null, crossMachineGate: null, reason: null }),
@@ -543,6 +545,7 @@ async function ticketPaths(): Promise<void> {
     },
     tickets: async () => model.tickets,
     harnessHome: join(user.home, 'harness'),
+    now: () => clock,
     schedule: (step) => {
       tick = step
       return () => (tick = null)
@@ -555,6 +558,7 @@ async function ticketPaths(): Promise<void> {
   const stop = reader.watch(projectId(0))
   try {
     await poll(100, POLL_FOR_MS, async () => {
+      clock += POLL_INTERVAL_MS
       await tick?.()
       const ticket = done[asked++ % Math.max(done.length, 1)]
       if (ticket !== undefined) await reader.read(projectId(0), ticket)

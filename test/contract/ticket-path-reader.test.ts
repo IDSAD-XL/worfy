@@ -512,6 +512,77 @@ describe('the budget of gh calls', () => {
     for (const item of tickets) expect(w.reader.get(PROJECT, item).state).toBe('read')
     for (const item of other) expect(w.reader.get(OTHER, item).state).toBe('read')
   })
+
+  it('a new interval does not start with the timer: closing one Project and opening another a minute later spends at most 30 in those 5 minutes', async () => {
+    const tickets = Array.from({ length: 12 }, (_, n) => ticket(n + 1, 'work'))
+    const other = Array.from({ length: 12 }, (_, n) => ticket(n + 41, 'work'))
+    const w = world(tickets, { other })
+    const stop = w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    expect(w.gh.length).toBe(24)
+    stop()
+    expect(w.timer.tick).toBeNull()
+    w.later(MINUTE)
+    w.reader.watch(OTHER)
+    expect(w.timer.started).toBe(2)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    expect(w.gh.length).toBe(POLL_GH_CALLS)
+    // The interval that began with the first watch is over at the timer's step: a new 30, of which the 12 Tickets of the
+    // Project watched now take 24.
+    w.later(POLL_INTERVAL_MS)
+    await w.timer.tick?.()
+    expect(w.gh.length).toBe(POLL_GH_CALLS + 24)
+  })
+
+  it('a timer step a moment before the interval is over waits for its end, then polls with a new 30', async () => {
+    const tickets = Array.from({ length: 15 }, (_, n) => ticket(n + 1, 'work'))
+    const w = world(tickets)
+    w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    expect(w.gh.length).toBe(POLL_GH_CALLS)
+    w.later(POLL_INTERVAL_MS - 50)
+    const started = performance.now()
+    await w.timer.tick?.()
+    expect(performance.now() - started).toBeGreaterThanOrEqual(40)
+    expect(w.gh.length).toBe(2 * POLL_GH_CALLS)
+  })
+
+  it('a timer step well before the interval is over (the timer started again) polls with what is left', async () => {
+    const tickets = Array.from({ length: 12 }, (_, n) => ticket(n + 1, 'work'))
+    const other = Array.from({ length: 12 }, (_, n) => ticket(n + 41, 'work'))
+    const w = world(tickets, { other })
+    const stop = w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    stop()
+    w.later(3 * MINUTE)
+    w.reader.watch(OTHER)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    expect(w.gh.length).toBe(POLL_GH_CALLS)
+    w.later(MINUTE)
+    await w.timer.tick?.()
+    expect(w.gh.length).toBe(POLL_GH_CALLS)
+  })
+
+  it('a window switching between two Projects every minute for an hour spends at most 360, at most 30 in each five minutes from the first watch', async () => {
+    const tickets = Array.from({ length: 12 }, (_, n) => ticket(n + 1, 'work'))
+    const other = Array.from({ length: 12 }, (_, n) => ticket(n + 41, 'work'))
+    const w = world(tickets, { other })
+    const spent: number[] = []
+    let stop = w.reader.watch(PROJECT)
+    await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+    spent.push(w.gh.length)
+    for (let minute = 1; minute < HOUR / MINUTE; minute++) {
+      stop()
+      w.later(MINUTE)
+      stop = w.reader.watch(minute % 2 === 0 ? PROJECT : OTHER)
+      await vi.waitFor(() => expect(w.reader.polling()).toBe(false))
+      spent.push(w.gh.length)
+    }
+    stop()
+    expect(w.gh.length).toBeLessThanOrEqual(360)
+    // Each five minutes from the first watch spend at most 30.
+    for (let start = 0; start + 5 <= spent.length; start += 5) expect(spent[start + 4]! - (start === 0 ? 0 : spent[start - 1]!)).toBeLessThanOrEqual(POLL_GH_CALLS)
+  })
 })
 
 describe('writes nothing', () => {

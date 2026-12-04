@@ -14,13 +14,15 @@
 //   each time it is read, never stored (ADR-0092).
 // - The Tickets in work (`claimed`, `blocked`: neither Queued nor Done) of the watched Projects are read again every
 //   POLL_INTERVAL_MS, at most POLL_GH_CALLS gh calls an interval for every Project together — the quota is one per
-//   account, shared with PR inbox and CI (owner 2026-12-04, question 1 of the spec: about 360 calls an hour). Those read
-//   longest ago go first, the rest wait for the next interval. Any other Ticket is read when asked and kept; one that
+//   account, shared with PR inbox and CI (owner 2026-12-04, question 1 of the spec: about 360 calls an hour). An
+//   interval begins POLL_INTERVAL_MS after the last at the earliest, never because the timer starts again or another
+//   Project is watched. Those read longest ago go first, the rest wait for the next interval. Any other Ticket is read when asked and kept; one that
 //   left work is forgotten, so the next request reads its end. While a Ticket is read for the first time it is
 //   «reading», not an empty path.
 // - gh failing gives the path of the local sources and the reason; reads run one after another, so a poll does not
 //   burst gh, and they are child processes: the main thread only parses their small answers.
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { LOST_SOURCE_LABELS, type StageEventFact } from '../../shared/flight-recorder/facts'
 import { githubFacts } from '../../shared/flight-recorder/from-github'
 import { ticketPath, type TicketPath } from '../../shared/flight-recorder/ticket-path'
@@ -40,6 +42,8 @@ export const POLL_INTERVAL_MS = 5 * 60_000
 export const POLL_GH_CALLS = 30
 /** What one Ticket's read may cost in gh: the PRs of its branch and the runs of the branch. */
 export const GH_CALLS_PER_TICKET = 2
+/** How much sooner than the clock says a step of the poll timer may come; it waits for the interval's end. */
+export const TIMER_EARLY_MS = 1000
 /** The start of a Ticket's history: before any Ticket file was written. */
 export const HISTORY_SINCE = '2001-01-01T00:00:00.000Z'
 /** Why a path has only the current Status line. */
@@ -129,6 +133,8 @@ export class TicketPathReader {
   private stopTimer: (() => void) | null = null
   /** The gh calls the polls may still spend in this interval, every Project together. */
   private left = POLL_GH_CALLS
+  /** When this interval of the budget began; a new one begins POLL_INTERVAL_MS after it at the earliest. */
+  private intervalAt: number | null = null
   private running: Promise<void> | null = null
   /** The Projects to poll once the running poll ends. */
   private readonly queued = new Set<string>()
@@ -182,12 +188,12 @@ export class TicketPathReader {
    */
   watch(projectId: string): () => void {
     this.watches.set(projectId, (this.watches.get(projectId) ?? 0) + 1)
-    if (this.stopTimer === null) {
-      this.left = POLL_GH_CALLS
-      this.stopTimer = (this.options.schedule ?? defaultSchedule)(() => this.tick(), POLL_INTERVAL_MS)
-    }
+    if (this.stopTimer === null) this.stopTimer = (this.options.schedule ?? defaultSchedule)(() => this.tick(), POLL_INTERVAL_MS)
     const last = this.lastPoll.get(projectId)
-    if (last === undefined || this.now() - last >= POLL_INTERVAL_MS) void this.poll([projectId])
+    if (last === undefined || this.now() - last >= POLL_INTERVAL_MS) {
+      this.budget()
+      void this.poll([projectId])
+    }
     let stopped = false
     return () => {
       if (stopped) return
@@ -210,10 +216,31 @@ export class TicketPathReader {
     return this.running !== null
   }
 
-  /** A step of the timer: a new interval's budget, and every watched Project polled. */
-  private tick(): Promise<void> {
-    this.left = POLL_GH_CALLS
+  /** A step of the timer: a new interval's budget if the last one is over, and every watched Project polled. */
+  private async tick(): Promise<void> {
+    // The timer and the clock are not one clock: a step may come a moment before the interval is over, and waits for it.
+    const early = this.intervalAt === null ? 0 : this.intervalAt + POLL_INTERVAL_MS - this.now()
+    if (this.intervalAt !== null && early > 0 && early <= TIMER_EARLY_MS) {
+      const due = this.intervalAt + POLL_INTERVAL_MS
+      await sleep(early)
+      this.begin(due)
+    } else this.budget()
     return this.poll([...this.watches.keys()])
+  }
+
+  /**
+   * Begins a new interval of 30 gh calls once POLL_INTERVAL_MS have passed since the last began — never sooner, whether
+   * the timer starts again or another Project is watched. Intervals begin 5 minutes apart at least, so the polls spend
+   * at most 30 in an interval and 360 in the hour from any interval's start.
+   */
+  private budget(): void {
+    const now = this.now()
+    if (this.intervalAt === null || now - this.intervalAt >= POLL_INTERVAL_MS) this.begin(now)
+  }
+
+  private begin(at: number): void {
+    this.intervalAt = at
+    this.left = POLL_GH_CALLS
   }
 
   /** Polls these Projects, after the poll that goes on now if there is one. */
