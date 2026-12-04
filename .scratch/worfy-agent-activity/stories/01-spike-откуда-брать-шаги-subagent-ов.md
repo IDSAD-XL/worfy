@@ -130,3 +130,21 @@ Codex не запускался: ответ для него взят из тип
 2. Что значит `delay_after_stream_ms` и почему это верхняя граница?
    - Ответ: насколько позже шаг появился в файле, чем пришёл в поток; файл читается раз в 200 мс, и это время входит в цифру
    - Строки: `scripts/spikes/subagent-steps/probe.ts:350-354`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of worfy-agent-activity 01 (spike: where Subagent steps come from), head a2dca07a7, lens claims.
+>
+> - A step starts with `tool_use` and ends with `tool_result`, both carrying parentToolUseId. The numbers match the run output: foreground 8039 → 11326 ms (task_notification 9 ms later), summaries 3870 → 7280 ms, background 3758 → 7096 ms. Calls shorter than ~3 s are stated as unverified.
+> - The ADR-0029 argument is narrowed to calls of ≥ 3 s; the conclusion (no divergence) stands.
+> - The local_bash note states the facts (events.ts:267-284, fold.ts:212-234, subagents.ts:255) and that ticket 05 must drop `task_type: local_bash`.
+> - Both lows fixed (sdk.d.ts:4002; the summary cost stated as unknown). No new defects; the new evidence line's SHA e5598fdbb is on the branch.
+>
+> Source chosen for tickets 04 and 05: the Session stream for Claude Code foreground and background Subagents; for Codex Subagents the items on the same connection with the Subagent's threadId (spec premise to be corrected); no transcript tail for Sessions worfy holds; no `summary` option.
+>
+> Ran: evidence-check --changed exit 0; merge-base check of the evidence SHA exit 0 (round 1: pnpm typecheck exit 0, check-personal exit 0). Live run: 0.0048 USD for three cases.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 233981

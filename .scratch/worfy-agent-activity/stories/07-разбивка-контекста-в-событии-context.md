@@ -241,3 +241,19 @@ Code: `test/contract/agent-context-usage.test.ts:115-133` · key lines: 126, 129
    - Ответ: Ticket 08 привязывает цвет к части; порядок `CONTEXT_PARTS` постоянный, чтобы цвет и место части не
      прыгали между ответами.
    - Строки: `src/shared/vendors/claude/events.ts:603`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of worfy-agent-activity 07 (the context breakdown in the `context` event), head ea71572ec, lenses correctness (narrow) and tests (round 1 VERIFIED).
+>
+> - A part is matched by `categories[].id` (events.ts:518-521, :599): the seven ids give their parts, other SDK ids (mcp_instructions, *_deferred, buffers, free_space) give `other`; with no or an unknown id the English name decides. `free` and buffer rows are still cut by `kind === 'used'` before matching; free space only gives freeTokens.
+> - «Итог» (issues/07:70-76) and the Code story (step 3, answer 1) now argue from `id`. The fixture `satisfies SDKControlGetContextUsageResponse` and has the real «MCP server instructions» row.
+> - Round-1 lows closed by tests: a zero-token item, a server with six tools.
+> - Mutants «name before id» and «mcp_instructions dropped from the other ids» go red.
+>
+> Ran: claude-events, codex-items, agent-context-usage tests exit 0; pnpm typecheck exit 0; mutants exit 1, restored. Not verified: a live Claude Code answer (not run by rule).
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 302862

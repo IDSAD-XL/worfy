@@ -1,7 +1,8 @@
 # 07 — Разбивка контекста в событии `context`: части по токенам из того же ответа `getContextUsage`
 
 Type: task
-Status: claimed 2026-12-04T17:53Z
+Status: done 2026-12-04T19:28Z
+PR: #2609
 Branch: worfy-agent-activity/07
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 7; «Решение», пункт 4; «Решено советником» («Context Map» — данные из того
@@ -45,15 +46,18 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-age
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-events.test.ts test/unit/codex-items.test.ts test/contract/agent-context-usage.test.ts` exit 0 · mac - · 4ee1fd024036ffd8ba78f596b51f86a71f6e71c9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-events.test.ts test/unit/codex-items.test.ts test/contract/agent-context-usage.test.ts` exit 0 · mac - · da65449358ba7808d7ff12c73ea0ef1630c7cba5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/claude-events.test.ts test/unit/codex-items.test.ts test/contract/agent-context-usage.test.ts` exit 0 · mac - · e54bd1a77
+  - evidence: review pass · PR #2609 · - - · ea71572ec58b071a875c9af8a84dd18e766104f3
 - [ ] Число вызовов `getContextUsage` не выросло: contract test считает вызовы на ответ и на compaction, `detail` —
       `'summary'`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-context-usage.test.ts` exit 0 · mac - · 4ee1fd024036ffd8ba78f596b51f86a71f6e71c9
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-context-usage.test.ts` exit 0 · mac - · da65449358ba7808d7ff12c73ea0ef1630c7cba5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/agent-context-usage.test.ts` exit 0 · mac - · e54bd1a77
+  - evidence: review pass · PR #2609 · - - · ea71572ec58b071a875c9af8a84dd18e766104f3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 122 unit and contract test files of the touched modules exit 0 (no gate fast by brief) · mac - · 4ee1fd024036ffd8ba78f596b51f86a71f6e71c9
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 122 unit and contract test files of the touched modules exit 0 (no gate fast by brief) · mac - · da65449358ba7808d7ff12c73ea0ef1630c7cba5
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, touched test files exit 0 (no gate fast by brief) · mac - · e54bd1a77
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47396128349/job/145272622995 · ci - · ea71572ec58b071a875c9af8a84dd18e766104f3
 
 ## Итог
 

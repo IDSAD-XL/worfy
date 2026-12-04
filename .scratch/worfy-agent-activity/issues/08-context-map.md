@@ -1,7 +1,8 @@
 # 08 — Context Map: popover у кольца context meter, вариант A прототипа, семь цветовых токенов для двух тем
 
 Type: task
-Status: claimed 2026-12-04T18:45Z
+Status: done 2026-12-04T19:28Z
+PR: #2614
 Branch: worfy-agent-activity/08
 Blocked by: 07
 Source: [spec.md](../spec.md), «Ticket-ы», 8; «Решение», пункт 4; «Решения владельца», 2026-12-04, ответ на вопрос 3
@@ -52,16 +53,21 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-age
       долей; строка раскрывается в свои элементы; последняя строка — свободное место.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/context-map.test.tsx test/unit/context-meter.test.tsx` exit 0 · mac - · 0eb6e857b73eb6936b7410f7ba8ea15523bcd42e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/context-map.test.tsx test/unit/context-meter.test.tsx` exit 0 · mac - · 6d913fa64fd54d9f40dde658cdaa93cb03d9cbc0
+  - evidence: review pass · PR #2614 · - - · 9b1fe46b16271bd74e1a73d5c2ed94084380374c
 - [ ] Component test: Codex Session — строка о том, что разбивки нет, итог и размер окна; popover не пустой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/context-map.test.tsx` exit 0 · mac - · 0eb6e857b73eb6936b7410f7ba8ea15523bcd42e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/context-map.test.tsx` exit 0 · mac - · 6d913fa64fd54d9f40dde658cdaa93cb03d9cbc0
+  - evidence: review pass · PR #2614 · - - · 9b1fe46b16271bd74e1a73d5c2ed94084380374c
 - [ ] axe без нарушений на открытом popover-е в светлой и тёмной теме; у каждой части есть текстовое имя.
+  - evidence: review pass · PR #2614 · - - · 9b1fe46b16271bd74e1a73d5c2ed94084380374c
 - [ ] Семь токенов есть в обеих темах; цвет части не зависит от её места по размеру (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/context-map.test.tsx` exit 0 · mac - · 0eb6e857b73eb6936b7410f7ba8ea15523bcd42e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/context-map.test.tsx` exit 0 · mac - · 6d913fa64fd54d9f40dde658cdaa93cb03d9cbc0
+  - evidence: review pass · PR #2614 · - - · 9b1fe46b16271bd74e1a73d5c2ed94084380374c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 10 unit test files of the touched modules exit 0 (no gate fast by brief) · mac - · 0eb6e857b73eb6936b7410f7ba8ea15523bcd42e
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, 6 unit test files of the touched modules exit 0 (no gate fast by brief) · mac - · 6d913fa64fd54d9f40dde658cdaa93cb03d9cbc0
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47405230281/job/145302201394 · ci - · 9b1fe46b16271bd74e1a73d5c2ed94084380374c
 
 ## Итог
 

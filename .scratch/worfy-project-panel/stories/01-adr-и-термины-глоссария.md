@@ -123,3 +123,34 @@ test/unit/docs-remote-links.test.ts test/contract/docs.test.ts` — exit 0. Gate
 3. Как worfy поймёт, что отправленный ответ на Ticket записан?
    - Ответ: по перемене `Status:` или `Blocked reason:` Ticket-а против значений, сохранённых в записи «Sent»
    - Строки: `docs/adr/0005-worfy-own-state-inventory.md:222-224`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of worfy-project-panel 01 (ADR-0119, the ADR-0005 Amendment, glossary terms), head fc5572eef, lens fidelity.
+>
+> All six round-1 points are fixed:
+> 1. ADR-0119:26-27 names OWNER_CHECK_AUTOPILOT_HINT (render-template.ts:224; the refusal in launch.ts:500).
+> 2. The «Sent» and Dismiss records belong to ticket 04 (the Asks hub) in the ADR-0005 Amendment (:221), the ticket's «Итог» and the Code story.
+> 3. The worfy-schedules 05/06 caveat is gone; the `schedule` attention source is cited (src/shared/assistant/attention.ts:16).
+> Lows fixed: ADR :129, :130-132, CONTEXT.md:383. No new false code facts; evidence lines on 677b041a7 point to a commit on the branch.
+>
+> Low (not blocking): the «Review r1 fixed…» paragraph sits in the middle of the «Решено по ходу» list in the ticket (issues/01:82).
+>
+> Ran: the three docs tests exit 0; evidence-check --changed exit 0; merge-base check of 677b041a7 exit 0 (round 1: check-personal exit 0).
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 255295
+
+Code: `src/shared/assistant/attention.ts:16-16` · key lines: 16
+
+```ts
+export const ATTENTION_SOURCES = ['session', 'ticket-waits', 'pr-inbox', 'workflow', 'autopilot', 'health', 'limits', 'ci', 'rule', 'schedule', ...SOURCE_CHECK_KINDS] as const
+```
+
+Code: `CONTEXT.md:383-383` · key lines: 383
+
+```md
+Панель справа от разговора Orchestrator-а, на месте rail-а Session view, с вкладками Work, Context и Session. Work — разделы Needs you (Ask-и этого Project-а) и In work (что идёт: строки Ticket-ов с шагами Working → PR → Landing, сгруппированные по Epic-ам); Context — инструкции, которые читают агенты Project-а, и Claude memory; Session — прежние блоки rail-а, Binding и Subagents. Стоит только в Session view Orchestrator-а: у других Session и в других видах её нет ([ADR-0119](docs/adr/0119-window-start-and-project-panel.md)). Needs you панели — не группа «Needs you now» Assistant-а: та собирает срочные Attention item-ы всех Project-ов Machine, а Needs you — Ask-и одного Project-а, и Dismiss у Assistant-а Ask не прячет. In work панели — не группа In work вида Acceptance: там ручные пункты, изменение которых ещё не влито, а здесь вся работа Project-а, которая идёт.
+```
