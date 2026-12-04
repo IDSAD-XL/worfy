@@ -234,9 +234,30 @@ describe('In work: Epics, Autopilot, five rows, Sessions', () => {
     expect(view.groups[0]!.rows[0]!.worker).toEqual({ kind: 'subagent', agentId: 'now', name: 'pp-05', running: true })
   })
 
+  it('a Ticket with its own live Session and a Subagent bound to it: the Session wins, whatever other Subagents there are', () => {
+    const subagents: InWorkSubagent[] = [
+      { agentId: 'bound-9', name: 'pp-09', ticket: { epic: 'worfy-memory', num: 9 }, running: true },
+      { agentId: 'unrelated', name: 'scout', ticket: { epic: 'worfy-memory', num: 3 }, running: true },
+    ]
+    const view = inWorkOf(
+      input({
+        model: model([{ num: 9 }]),
+        snapshot: snapshot([{ num: 9, kind: 'implementing' }]),
+        subagents,
+        sessions: [session({ sessionId: 'own-9', title: 'Ticket 9 by hand', busy: true, ticket: { epic: 'worfy-memory', num: 9 } })],
+      }),
+    )!
+    expect(view.groups[0]!.rows[0]!.worker).toEqual({ kind: 'session', sessionId: 'own-9', title: 'Ticket 9 by hand', busy: true })
+  })
+
   it('a Project without Epics: «Plan your first epic →»; a workflow not read yet: nothing', () => {
     expect(inWorkOf(input({ model: model([], []) }))).toMatchObject({ firstEpic: true, groups: [] })
     expect(inWorkOf(input({ model: undefined }))).toBeNull()
+  })
+
+  it('a workflow read with an error has no Epics, but is not an empty Project: no «Plan your first epic →»', () => {
+    const failed = { ...model([], []), error: { kind: 'epic-status', message: 'epic-status failed' } } as unknown as WorkflowModel
+    expect(inWorkOf(input({ model: failed }))).toMatchObject({ firstEpic: false, groups: [] })
   })
 })
 
@@ -386,6 +407,18 @@ describe('In work in the Project panel', () => {
     expect(group.getAttribute('aria-expanded')).toBe('false')
   })
 
+  it('the tab Session drawn again does not reopen the «Done (N)» group the person closed after the same mark', () => {
+    markedSubagent.setState({ agentId: 'agent-old' })
+    const tree = [subagentInfo('agent-live', 'pp-07'), subagentInfo('agent-old', 'pp-05', 'done')]
+    const list = () => <SubagentsList tree={tree} now={NOW} onOpen={() => undefined} sessionKey="alpha/orch-remount" />
+    const first = render(list())
+    fireEvent.click(screen.getByTestId('subagents-rail-done'))
+    expect(screen.getByTestId('subagents-rail-done').getAttribute('aria-expanded')).toBe('false')
+    first.unmount()
+    render(list())
+    expect(screen.getByTestId('subagents-rail-done').getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('work in its own Session: «Open Session» opens that Session', () => {
     mount(
       input({
@@ -404,6 +437,35 @@ describe('In work in the Project panel', () => {
     const { view, opened } = useNavigation.getState()
     expect(view).toBe('session')
     expect(opened.alpha).toEqual({ nodeId: 'session:own-8', projectId: 'alpha', external: { sessionId: 'own-8' } })
+  })
+
+  it('a Ticket with its own Session and a Subagent of a Wave, beside an unrelated Subagent: «Open Session»', () => {
+    mount(
+      input({
+        model: model([{ num: 9, title: '09: Both' }]),
+        snapshot: snapshot([{ num: 9, kind: 'ci' }]),
+        subagents: [
+          { agentId: 'agent-pp05', name: 'pp-05', ticket: { epic: 'worfy-memory', num: 9 }, running: true },
+          { agentId: 'agent-pp06', name: 'pp-06', ticket: { epic: 'worfy-memory', num: 4 }, running: true },
+        ],
+        sessions: [session({ sessionId: 'own-9', title: 'Own session of 09', busy: true, ticket: { epic: 'worfy-memory', num: 9 } })],
+      }),
+    )
+    fireEvent.click(within(work()).getByTestId('in-work-row'))
+    const detail = screen.getByTestId('in-work-detail')
+    expect(within(detail).getByText('Own session of 09, its own Session (in a turn)')).toBeTruthy()
+    expect(within(detail).getByRole('button', { name: 'Open Session' })).toBeTruthy()
+    expect(within(detail).queryByRole('button', { name: 'Open in the Orchestrator' })).toBeNull()
+  })
+
+  it('a Ticket without a known Subagent: «Open in the Orchestrator» clears the mark another Ticket left', () => {
+    markedSubagent.setState({ agentId: 'agent-pp06' })
+    mount(input({ model: model([{ num: 3 }]), snapshot: snapshot([{ num: 3, kind: 'implementing' }]) }))
+    fireEvent.click(within(work()).getByTestId('in-work-row'))
+    expect(within(screen.getByTestId('in-work-detail')).getByText('No agent seen on it')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Open in the Orchestrator' }))
+    expect(screen.getByRole('tab', { name: 'Session' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getAllByTestId('subagents-rail-row').filter((row) => row.getAttribute('data-marked') === 'true')).toEqual([])
   })
 
   it('«← Work» brings the sections back from the details', () => {

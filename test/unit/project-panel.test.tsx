@@ -221,6 +221,18 @@ describe('the Project panel in the Session view', () => {
     expect(tabpanel.contains(rail)).toBe(true)
   })
 
+  it('the Work sections get both ids of the Orchestrator: its live one, and the one Claude Code gave its files (worfy-project-panel ticket 05)', async () => {
+    // A resumed Orchestrator: the live id is `pending-…` until system/init; its files are named by the id its Node saved.
+    answers['layout.get'] = () => ({
+      projectId: 'alpha',
+      layout: { nodes: [{ ...node('orch', 'orchestrator'), data: { sessionId: 'claude-orch' } }, node('node-1', 'session')], viewport: { x: 0, y: 0, zoom: 1 } },
+      revision: 1,
+    })
+    const Section: WorkSection['Component'] = ({ sessionId, claudeSessionId }) => <p>{`ids ${sessionId} ${claudeSessionId}`}</p>
+    await mount('orch', { workSections: [{ id: 'ids', Component: Section }] })
+    expect(screen.getByText('ids pending-1 claude-orch')).toBeTruthy()
+  })
+
   it('a hidden tab is not drawn: the blocks of the rail only while Session is open, the Work sections only while Work is', async () => {
     const drawn = vi.fn()
     const Section: WorkSection['Component'] = () => {

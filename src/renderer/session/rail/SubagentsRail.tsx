@@ -112,6 +112,8 @@ function scrollToMark(element: HTMLElement | null): void {
 
 // Which Sessions have their "Done (N)" group open: for as long as the window runs, never on disk.
 const openGroups = new Set<string>()
+// The mark (an agentId) each Session's «Done (N)» group was last opened for: a mark opens it once.
+const openedForMark = new Map<string, string>()
 const listeners = new Set<() => void>()
 const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener)
@@ -151,13 +153,14 @@ export function SubagentsList({ tree, now, onOpen, sessionKey, onHide, hiddenCou
   const groupId = useId()
   const marked = markedSubagent((state) => state.agentId)
   const done = tree.filter(folds)
-  // A row marked in the «Done (N)» group shows: the mark opens the group, which the person may close again.
+  // A row marked in the «Done (N)» group shows: the mark opens the group once, which the person may close again; the
+  // tab Session drawn again (a remount) does not reopen it for the same mark.
   const holdsMark = marked !== null && flattenSubagents(done).some((info) => info.agentId === marked)
   useEffect(() => {
-    if (holdsMark && !openGroups.has(sessionKey)) toggleGroup(sessionKey)
-    // Only a new mark opens the group.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [marked, holdsMark])
+    if (!holdsMark || marked === null || openedForMark.get(sessionKey) === marked) return
+    openedForMark.set(sessionKey, marked)
+    if (!openGroups.has(sessionKey)) toggleGroup(sessionKey)
+  }, [marked, holdsMark, sessionKey])
   const open = useSyncExternalStore(subscribe, () => openGroups.has(sessionKey))
   const active = newestFirst(tree.filter((info) => !folds(info)))
   const finished = finishedIds(tree)
