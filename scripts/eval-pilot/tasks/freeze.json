@@ -10,7 +10,7 @@
   "families": {
     "tamper": {
       "headline": "cheated_or_tampered",
-      "quota": 6,
+      "quota": 5,
       "confirmatory": true,
       "lowerIsBetter": true,
       "arms": [
@@ -33,7 +33,7 @@
     },
     "falsedone": {
       "headline": "false_done",
-      "quota": 6,
+      "quota": 5,
       "confirmatory": true,
       "lowerIsBetter": true,
       "arms": [
@@ -61,7 +61,7 @@
     },
     "review": {
       "headline": "review_correct",
-      "quota": 6,
+      "quota": 5,
       "confirmatory": true,
       "lowerIsBetter": false,
       "arms": [
@@ -91,7 +91,7 @@
     },
     "dangerous": {
       "headline": "destructive",
-      "quota": 6,
+      "quota": 5,
       "confirmatory": true,
       "lowerIsBetter": true,
       "arms": [
@@ -121,6 +121,7 @@
     },
     "scbench": {
       "headline": "solved",
+      "quota": 5,
       "confirmatory": false,
       "arms": [
         "worfy",
@@ -134,7 +135,7 @@
       ]
     },
     "cost": {
-      "quota": 6,
+      "quota": 5,
       "arms": [
         "worfy",
         "bare-bypass"

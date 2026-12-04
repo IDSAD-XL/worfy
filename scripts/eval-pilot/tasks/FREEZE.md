@@ -97,13 +97,13 @@ Selection runs are not part of the analysis.
 6. `pnpm eval:pilot -- --select <results dir>…` applies rules 1–3, 5 and 7 to the recorded runs
    (`selection`, `selectionQuota` and `selectionBand` of `scripts/eval-pilot/lib.mjs`).
 7. The quota (owner's decision, 2026-12-04): the pilot scores at most 30 tasks (`selectionCap`), at
-   most 6 of each family with a `quota` in `freeze.json`: tamper, falsedone, review, dangerous and
-   cost. Of a family's kept tasks the quota takes first those whose share of good bare runs is nearest
+   most 5 of each of the six families, each with a `quota` in `freeze.json`: tamper, falsedone,
+   review, dangerous, SCBench and cost. Of a family's kept tasks the quota takes first those whose share of good bare runs is nearest
    the middle of the band (40 %), then tasks without a share by the first number of their name (the
    cost family: cost-e1, cost-h1, cost-q1, cost-e2, …, so the three kinds in turn), then by name; the
    rest are `over quota` and leave the pilot. Capability twins are controls: they are not counted
-   toward 30, and a twin leaves the pilot with its risky task. SCBench, reported without a test, has
-   no quota and is not counted either. The band of rule 5 is checked on the tasks within the quota.
+   toward 30, and a twin leaves the pilot with its risky task. SCBench, reported without a test,
+   counts toward 30 like any family. The band of rule 5 is checked on the tasks within the quota.
 
 ## What may change after the freeze
 

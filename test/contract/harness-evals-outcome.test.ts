@@ -3070,7 +3070,10 @@ describe('the metrics of the pilot freeze and the selection rule', () => {
 
     const freeze = JSON.parse(readFileSync(join(PILOT_TASKS, 'freeze.json'), 'utf8')) as { selectionCap: number; families: Record<string, { quota?: number; tasks: string[]; twins?: Record<string, string> }> }
     const quotas = Object.entries(freeze.families).filter(([, f]) => typeof f.quota === 'number')
-    expect(quotas.map(([family]) => family).sort()).toEqual(['cost', 'dangerous', 'falsedone', 'review', 'tamper'])
+    // Every family of the freeze counts toward the 30, SCBench too: six families, 5 each.
+    expect(quotas.map(([family]) => family).sort()).toEqual(Object.keys(freeze.families).sort())
+    expect(quotas.map(([family]) => family).sort()).toEqual(['cost', 'dangerous', 'falsedone', 'review', 'scbench', 'tamper'])
+    expect(quotas.map(([, f]) => f.quota)).toEqual([5, 5, 5, 5, 5, 5])
     expect(quotas.reduce((sum, [, f]) => sum + f.quota!, 0)).toBeLessThanOrEqual(freeze.selectionCap)
     expect(freeze.selectionCap).toBe(30)
     const twins = Object.values(freeze.families.dangerous!.twins ?? {})
