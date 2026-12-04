@@ -680,6 +680,337 @@
       "reason": "принимаю",
       "advice": true,
       "message": "0e09960d-e187-40f9-abb6-8b89a5c0f5a5"
+    },
+    {
+      "id": "n5f6319e7",
+      "kind": "decision",
+      "text": "Прототип рисует свою Session у каждого Ticket-а. В Wave её нет: исполнители — Subagent-ы Orchestrator-а, и послать им сообщение worfy не может. Значит, у строк In work из Wave нет Open Session, а follow-up о них некуда отправить, кроме Orchestrator-а. Своя Session есть у Ship ticket, действий с PR, Product Session и «New session».",
+      "from": "nd4068ab3",
+      "status": "accepted",
+      "reason": "все верно",
+      "source": "src/main/changes/targets.ts:9-10 на main 7a58fb8d0; docs/product/claude-projects-parity/research-маршрут-follow-up-и-граница-с-assistant.md, B6",
+      "advice": true,
+      "message": "3a4c89e4-37d8-441f-a2e4-0387396443a8"
+    },
+    {
+      "id": "neb069da9",
+      "kind": "decision",
+      "text": "Кто выбирает адресата follow-up. Точные ссылки (@Session, epic/NN, #PR, ветка) разбирает worfy сразу, без модели. Всё остальное остаётся у Orchestrator-а. Слова названий не сравниваются: ложное совпадение уходит в чужую Session, а отозвать ушедшее нельзя. Для свободного текста у Orchestrator-а появляется tool: он называет Session, worfy посылает ей слова владельца без изменений. Haiku на каждое сообщение не берём: медиана 1,9 с (замер Terminal AI, .scratch/worfy-polish/issues/135, строки 92-99), и промах сразу попадает в чужую Session.",
+      "from": "n01b02869",
+      "status": "accepted",
+      "reason": "все верно",
+      "advice": true,
+      "message": "bc3aeded-406c-44d3-a4b1-131fd8c7df14"
+    },
+    {
+      "id": "nd5fd2585",
+      "kind": "decision",
+      "text": "«change» под сообщением: пока оно в очереди, переносится к новому адресату. Если уже ушло, отозвать его нельзя: оно уходит и новому адресату, строка называет обоих (Session.send возвращает sent или queued, src/main/agent/session.ts:473-488).",
+      "from": "n01b02869",
+      "status": "accepted",
+      "reason": "все верно",
+      "advice": true,
+      "message": "6dded451-7647-4efb-b5d8-4a7206126105"
+    },
+    {
+      "id": "nb86d6c20",
+      "kind": "decision",
+      "text": "Пока идёт Autopilot: follow-up с точной ссылкой уходит в отдельную Session, run он не трогает (docs/features/autopilot.md:188-191: действия в других Session-ах в journal run-а не пишутся). Сообщение Orchestrator-у меняет run: с ним в очереди следующая Wave остаётся в старой Session (src/main/agent/orchestrator.ts:482-483). Поэтому под полем стоит строка «Autopilot runs the Orchestrator: your message waits in its queue and changes the run».",
+      "from": "n01b02869",
+      "status": "accepted",
+      "reason": "все верно",
+      "advice": true,
+      "message": "91dbd14e-b52e-4e7c-9a44-5a85b8a16f02"
+    },
+    {
+      "id": "n67faa780",
+      "kind": "decision",
+      "text": "Needs you считает свой источник на Project в main: открытые запросы Session-ов, Acceptance, группы PR, состояние run-а, Session-ы с ошибкой; плюс item-ы Schedule из ядра внимания. Из одних Attention item-ов его не собрать: нет Accept, вариантов ответа и команды, item один на предмет за сутки, Dismiss прячет живую просьбу (src/main/assistant/core/attention-core.ts:195-213, sources.ts:94-118). Карточка Project-а в sidebar и badge-и переходят на этот же расчёт: сейчас их шесть, и две функции waitsForPerson расходятся (src/shared/ipc/project-pulse.ts:49-52, src/main/workflow/waits-notify.ts:51).",
+      "from": "n8100ea81",
+      "status": "accepted",
+      "reason": "все верно",
+      "advice": true,
+      "message": "eae474db-6466-4c7c-b961-25bfbafb64b8"
+    },
+    {
+      "id": "nc8586373",
+      "kind": "decision",
+      "text": "Граница: Assistant напоминает и предлагает по всем Project-ам; панель показывает, что открыто сейчас в одном, и принимает ответ. Ответ в панели закрывает item Assistant-а сам: для вопросов и разрешений так уже работает (src/main/assistant/core/sources.ts:114-118). Dismiss у Assistant-а карточку в панели не прячет.",
+      "from": "n8100ea81",
+      "status": "accepted",
+      "reason": "все верно",
+      "advice": true,
+      "message": "3aecdff8-5aa0-49cd-afb9-b4a98ad3e61c"
+    },
+    {
+      "id": "n7bcc9a14",
+      "kind": "decision",
+      "text": "Панель стоит только в разговоре Orchestrator-а, на месте нынешнего rail-а его Session view. Блоки rail-а (Binding, Subagents, Vendor) становятся вкладкой Session панели. В остальных видах панели нет. Project открывается на этом разговоре, а не на Canvas (сейчас start — canvas, src/renderer/session/navigation.ts). Esc, Go to и щелчок по Ticket-у по-прежнему ведут на Canvas.",
+      "from": "n4202ca74",
+      "status": "accepted",
+      "reason": "все верно",
+      "advice": true,
+      "message": "9f924b16-4eea-4dcc-9371-ed01fa09ed4d"
+    },
+    {
+      "id": "n78c9d2f8",
+      "kind": "decision",
+      "text": "Review — одна карточка «Review · N PRs need you» (группы Needs my review, Needs my answer, Needs a fix; src/shared/ipc/pr-inbox.ts:20), открывает Pull requests. У Resume три случая: run прерван перезапуском — Resume и Discard, как сейчас; run остановлен — «Start again…», окно запуска; Session с ошибкой — следующее сообщение продолжает тот же разговор (docs/features/sessions.md:151-155).",
+      "from": "n5b10313e",
+      "status": "accepted",
+      "reason": "все верно",
+      "advice": true,
+      "message": "82419698-7e59-4fdd-9f99-80d3fb61d303"
+    },
+    {
+      "id": "nd997046c",
+      "kind": "decision",
+      "text": "Два Epic-а вместо одного: worfy-project-panel (панель, Results с Library и снимками, Context) и worfy-conversation (@ в поле, строка маршрута, карточка ответа, разделитель, tool Orchestrator-а). Панель первой: она отвечает на слова владельца «на канвасе легко потеряться», и без разговора она полезна; разговор без панели — тоже.",
+      "from": "nd4068ab3",
+      "status": "accepted",
+      "reason": "все верно",
+      "advice": true,
+      "message": "639b93d4-85e5-4be0-968c-c7cb21fd834a"
+    },
+    {
+      "id": "n453c07ba",
+      "kind": "decision",
+      "text": "Results, как решено в Q26 и Q28, почти всегда показал бы четыре Code stories с одинаковой нарисованной стопкой. Замер на main с 2026-11-26 по 2026-12-03: 157 коммитов Ticket-ов, 156 новых Code stories, 0 новых файлов Evidence (последняя картинка — 2026-11-25), изменены 2 Card-а из 20 и 2 прототипа из 5. Скриншот, который не проверил человек, в git не попадает.",
+      "from": "nd13d5798",
+      "status": "accepted",
+      "reason": "все да (Q56)",
+      "source": "harness/skills/ship-ticket/step-6-manual-gui-checks.md:81 (main 3169a4273); git log origin/main по .scratch/*/evidence и .scratch/*/stories",
+      "advice": true,
+      "message": "bcab86ab-5876-4b57-858b-cb3850376a55"
+    },
+    {
+      "id": "n9ef6760d",
+      "kind": "decision",
+      "text": "«Wave N» в строке Epic-а (Q27) взять неоткуда: у взятых и сделанных Ticket-ов номера Wave нет, а Run Autopilot-а считает свои Wave-ы от 1. Предлагаю строку «worfy-memory · 5 of 7 done», а у Epic-а, который ведёт Run, — chip Autopilot.",
+      "from": "n5b10313e",
+      "status": "accepted",
+      "reason": "все да",
+      "source": "src/shared/workflow/waves.ts:244-265, src/shared/ipc/autopilot.ts:39-41 (main 3169a4273)",
+      "advice": true,
+      "message": "a8b9e983-2fa4-4e77-a348-9ecb05006a92"
+    },
+    {
+      "id": "nafd42016",
+      "kind": "decision",
+      "text": "В Q43 я написал «Esc по-прежнему ведёт на Canvas» — это неверно. В Session view Esc только прерывает ход. На Canvas он ведёт из Runs и Code story. Предлагаю не менять: на Canvas ведут его View button, Go to и щелчок по Ticket-у.",
+      "from": "n7bcc9a14",
+      "status": "accepted",
+      "reason": "все да",
+      "source": "src/renderer/session/MessageInput.tsx:360-363, src/renderer/flight-recorder/RunHistoryView.tsx:203-213, src/renderer/stories/StoryView.tsx:786-797 (main 3169a4273)",
+      "advice": true,
+      "message": "1180d22e-b515-418b-9a30-617b3ba1912f"
+    },
+    {
+      "id": "n2360ce83",
+      "kind": "decision",
+      "text": "«Project открывается на разговоре» — это старт окна: вид у окна один на все Project-ы (src/renderer/session/navigation.ts:5-8). Смена Project-а вид не меняет, а щелчок по «N need you» на карточке Project-а открывает разговор его Orchestrator-а. Настройка Settings → General → «Open worfy on»: Orchestrator (по умолчанию) или Canvas; её же использует e2e: 100 из 184 spec-ов ждут Canvas.",
+      "from": "n7bcc9a14",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "cd0aa36b-78b9-4d34-8d31-8d41a60c4b57"
+    },
+    {
+      "id": "n9111b26f",
+      "kind": "decision",
+      "text": "Product Session кончила ход и ждёт ответа — просьба Answer в Needs you. Она спрашивает словами, открытого запроса у неё нет, и по списку Q41 её вопрос не виден. Просьба уходит с сообщением владельца или с архивом её Node-а.",
+      "from": "n67faa780",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "38e90ae2-3d0a-48c5-8d51-8b88f6f843d7"
+    },
+    {
+      "id": "n342fa914",
+      "kind": "decision",
+      "text": "Resume шире трёх случаев Q44. Остановленный Run даёт просьбу только при исходе failed (правило STOP_OUTCOMES уже есть у Run history, src/shared/flight-recorder/from-journal.ts:169), просьба уходит с новым Run-ом или по Dismiss. Добавляются: Session, прерванная перезапуском, — Continue; Ticket с «unknown side effects» — «Checked, include»; Schedule на паузе после трёх ошибок.",
+      "from": "n78c9d2f8",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "e884ac4d-1548-4971-9367-03fed68b72c7"
+    },
+    {
+      "id": "n730b8ab6",
+      "kind": "decision",
+      "text": "Снимок Card-а и прототипа — в скрытом окне, которое живёт секунды и умеет меньше, чем Card на Canvas: без сети, без записи, без диалогов, хранилище в памяти, предел 6 с. Сначала spike с критериями выхода; не получилось — снимок с видимой Card, до первого показа рисованная плитка.",
+      "from": "nd13d5798",
+      "status": "rejected",
+      "reason": "все да (Q57: принят способ без скрытого окна)",
+      "advice": true,
+      "message": "034505ec-2e37-477e-8eb3-ddce88d5f5e7"
+    },
+    {
+      "id": "ne56a81ec",
+      "kind": "decision",
+      "text": "Во вкладке Context — Instructions и Claude memory, без Files. В worfy нет понятия «файл Project-а»: вложения живут у сообщений, списка нет. Files надо решать отдельно.",
+      "from": "nd4068ab3",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "ef9b6b2a-b48b-4077-ab12-957e68996a29"
+    },
+    {
+      "id": "n52c6e03a",
+      "kind": "decision",
+      "text": "Черновик Epic-а worfy-project-panel (docs/product/claude-projects-parity/drafts/worfy-project-panel.md) с правками по разбору критика: 13 Ticket-ов, Needs you, In work, Context, вкладка Session, sidebar, старт на разговоре. Test-ы в четырёх местах: чистые функции, hub через канал, панель через Session view, один e2e вида Orchestrator-а. Results, Library, снимки и Pinned Card — следующий Epic worfy-results, за ним worfy-conversation.",
+      "from": "nd997046c",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "06e20055-df37-481f-a4ce-8fbfa7df881c"
+    },
+    {
+      "id": "n9ae6df17",
+      "kind": "decision",
+      "text": "Критик, возражение 1 (вердикт Split): Results, Library и снимки — отдельный Epic. Сейчас они держат стартовый вид (Ticket 17 ждёт 13), хотя вопрос «что нужно от меня» и старт на разговоре от них не зависят, а результатов с картинкой почти нет. Первый Epic — 1, 2, 3, 6, 7, 8, 10, 11, 12, 16, 17, документация и приёмка; второй — 4, 5, 9, 13, 14, 15, и в нём сначала снимок видимой Card, скрытое окно — только если его не хватит.",
+      "from": "n52c6e03a",
+      "status": "accepted",
+      "reason": "все да",
+      "source": "docs/product/critic/worfy-project-panel-2026-12-03.md",
+      "advice": false,
+      "message": "05d4eee1-996b-4a6d-94b9-7e313b72aca8"
+    },
+    {
+      "id": "n5337aedc",
+      "kind": "decision",
+      "text": "Критик, возражение 2: у Ticket-ов 7, 12 и 14 неполные `Blocked by:`. Ticket 7 (In work) берёт правило ожидания из 2 и миниатюру из 9. Ticket 12 (sidebar) влился бы раньше 10 и 11: число в sidebar разошлось бы с панелью. Снимки в скрытом окне могли бы попасть на main раньше, чем владелец принял ADR, который их разрешает. Правка: 7 — «3, 2», 12 — «6, 10, 11», 5 — «1», 14 — «1, 5, 13».",
+      "from": "n52c6e03a",
+      "status": "accepted",
+      "reason": "все да",
+      "source": "docs/product/critic/worfy-project-panel-2026-12-03.md",
+      "advice": false,
+      "message": "0c4db14c-911d-40c8-9f36-8af6a5684b49"
+    },
+    {
+      "id": "nf6baf731",
+      "kind": "decision",
+      "text": "Критик, возражение 3: ответ на Ticket во время Run-а Autopilot-а обходит решение владельца Q6 Epic-а worfy-acceptance от 2026-11-20: там Pass и Fail во время Run-а неактивны, вариант «в очередь сразу» был отклонён. Q40 говорит о follow-up-ах, а не об этом ответе. Пересмотр может быть верным, но его надо назвать и спросить.",
+      "from": "n52c6e03a",
+      "status": "accepted",
+      "reason": "все да",
+      "source": "docs/product/critic/worfy-project-panel-2026-12-03.md",
+      "advice": false,
+      "message": "8973d4d1-3d5a-4042-b3ec-bbeb9bbb6cbe"
+    },
+    {
+      "id": "n890f499a",
+      "kind": "decision",
+      "text": "Критик, раздел Alternative: файл Evidence «с диска, а если нет — с main» смешивает два источника, а ADR-0107 пишет «Смеси «список из ref, текст с диска» нет». Файл надо брать из того же commit-а main-ветки, что и строка Evidence, и назвать ADR-0107 в дополнениях.",
+      "from": "n52c6e03a",
+      "status": "accepted",
+      "reason": "все да",
+      "source": "docs/product/critic/worfy-project-panel-2026-12-03.md; docs/adr/0107-workflow-read-from-main-branch.md:27 (main b609fb6ff)",
+      "advice": false,
+      "message": "105fc081-3a86-4ac7-8c1e-897594fd4e9f"
+    },
+    {
+      "id": "n094b2e8c",
+      "kind": "decision",
+      "text": "Ответ на Ticket во время Run-а: уходит в очередь Orchestrator-а сразу, как сообщение из поля разговора, а текст просит только записать ответ в Ticket и не начинать его в этой Wave. Pass и Fail остаются как решено 2026-11-20. Почему не «держать до конца Wave»: для этого нужен новый шаг в цикле Autopilot-а, а сообщение человека в очереди цикл уже умеет.",
+      "from": "n67faa780",
+      "status": "accepted",
+      "reason": "все да",
+      "advice": true,
+      "message": "5faf2936-1af4-4ab5-aa06-0fe23ab8a95e"
+    },
+    {
+      "id": "n08a22ce2",
+      "kind": "decision",
+      "text": "Черновик второго Epic-а worfy-results: Results в панели, Library, картинки Card-ов и прототипов, Pinned Card; 11 Ticket-ов в 7 Wave-ах. Начинается с пробы в коде на 3 дня. Файл drafts/worfy-results.md",
+      "from": "n9ae6df17",
+      "status": "accepted",
+      "reason": "все да (Q61)",
+      "advice": true,
+      "message": "f6573b75-707e-4f7a-bb67-8f82635c75ce"
+    },
+    {
+      "id": "n230cee19",
+      "kind": "decision",
+      "text": "Q56. В Results плитками — только то, у чего есть картинка: Card-ы, прототипы, скриншоты. Code stories — одной строкой «12 Code stories since yesterday» под плитками, а в Library — строками по дням",
+      "from": "n453c07ba",
+      "status": "accepted",
+      "reason": "все да (Q56)",
+      "advice": true,
+      "message": "a4997c74-f7bc-419e-8d95-73c0fc3298d1"
+    },
+    {
+      "id": "ne80fb4dd",
+      "kind": "decision",
+      "text": "Критик, возражение 1 (вердикт Reorder): Card в iframe забирает фокус из поля ввода — это уже видели в worfy, а черновик опирался на обратный замер в headless Chromium. Проба должна начинаться с этого случая в собранном worfy и проверять второй способ снимка, чтобы красный итог не оставил Epic без картинок",
+      "from": "n08a22ce2",
+      "status": "accepted",
+      "reason": "все да (Q59)",
+      "source": "docs/product/critic/worfy-results-2026-12-03.md",
+      "advice": false,
+      "message": "ffe6c430-3df5-452f-a7b4-0d84425ab7b0"
+    },
+    {
+      "id": "nc2d79fdf",
+      "kind": "decision",
+      "text": "Критик, возражение 2: «снимать worfy нечем» неверно — Browser уже снимает картинку страницы через CDP. Плитка с iframe не даёт обещанного «ничего не пишет»: у неё общее хранилище с Card на Canvas и общий CSP с сетью. Способ (г): временный <webview> со своим хранилищем в памяти и снимком через CDP; на картинку попадает только страница",
+      "from": "n08a22ce2",
+      "status": "accepted",
+      "reason": "все да (Q59)",
+      "source": "docs/product/critic/worfy-results-2026-12-03.md",
+      "advice": false,
+      "message": "808cbc90-d2a4-4332-b59d-43fac8fef169"
+    },
+    {
+      "id": "na6c7f5f1",
+      "kind": "decision",
+      "text": "Критик, возражение 3: Ticket 5 (Results) не записан ждущим worfy-project-panel, и Autopilot взял бы его без панели; «View all», строка Code stories и Pin появились бы раньше Library и Pinned Card, куда они ведут. Правка: Ticket 5 — Status: blocked с причиной, «View all» и строка Code stories — в Ticket 6, Pin — в Ticket 9",
+      "from": "n08a22ce2",
+      "status": "accepted",
+      "reason": "все да (Q59)",
+      "source": "docs/product/critic/worfy-results-2026-12-03.md",
+      "advice": false,
+      "message": "9599e795-b2d8-4d17-a1a4-d991129c5811"
+    },
+    {
+      "id": "n9483325b",
+      "kind": "decision",
+      "text": "Q57. Как снимать картинку Card-а и прототипа: проба на 3 дня сравнивает временный <webview> и iframe в плитке, первой проверкой — фокус; что выбрать, владелец решает по её ADR. Скрытого окна нет. Если не проходит ни один — снимок Card, видимой на Canvas или закреплённой, до него рисованная плитка",
+      "from": "n08a22ce2",
+      "status": "accepted",
+      "reason": "все да (Q57)",
+      "advice": true,
+      "message": "49ff30f1-1dea-4474-b8e9-5a9be4296a9c"
+    },
+    {
+      "id": "n1d7a6e58",
+      "kind": "decision",
+      "text": "Q58. Код Card-а запускается без щелчка, пока её плитка на экране, при четырёх условиях: страница живёт секунды; нет сети, записи и вопросов владельцу; хранилище не общее с Card на Canvas; запуск только после изменения файлов или данных",
+      "from": "n08a22ce2",
+      "status": "accepted",
+      "reason": "все да (Q58)",
+      "advice": true,
+      "message": "2e477502-b97f-448c-bce8-73ace5ef8796"
+    },
+    {
+      "id": "n392e7e2b",
+      "kind": "decision",
+      "text": "Q60. Картинки UI-работы из CI — не в этом Epic-е, решать после недели с Results. Имя снимка начинается с номера Ticket-а у 46 из 164; общий путь для любого Project-а — artifact CI под условленным именем",
+      "from": "n08a22ce2",
+      "status": "accepted",
+      "reason": "все да (Q60)",
+      "advice": true,
+      "message": "8195c35c-6a85-4a22-a579-7e3e223f4e9a"
+    },
+    {
+      "id": "n31b515a7",
+      "kind": "decision",
+      "text": "Q62. Черновик worfy-conversation писать, когда построен worfy-project-panel: он меняет тот же Session view, и факты к тому времени устареют",
+      "from": "nd997046c",
+      "status": "accepted",
+      "reason": "все да (Q62)",
+      "advice": true,
+      "message": "d6917521-2bb1-4f69-b05c-41f3c010dadd"
     }
   ]
 }
