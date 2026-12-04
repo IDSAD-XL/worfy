@@ -1,0 +1,2452 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Product Session topic epic-overview (map.md), 2026-12-04.
+  Question: what should the Epic overview look like? A view over the whole main area; Esc goes back to the Canvas.
+  Layouts: ?v=A Document (one page, sticky outline) | ?v=B Tabs (Overview, Spec, Tickets, Materials, Work)
+           | ?v=C Reader (navigator tree, reading pane). ?theme=light|dark. Keys ← and → switch the layout.
+  Data: the real Epic worfy-schedules at main 9a86156d4, kept as JSON line arrays in the application/json blocks
+  at the end of the file. Made up and marked «made up»: Sessions, Run history, result tiles, Returns.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype · Epic overview</title>
+<style>
+  :root, body[data-theme="light"] {
+    --ground:#F7F7F9; --toolbar:#F2F2F5; --toolbar-border:#DCDCE0;
+    --surface:#FFFFFF; --raised:#F2F2F5; --selected:#E1ECFB; --border:#E2E2E6; --border-strong:#CFCFD4;
+    --text:#1D1D1F; --text-2:#48484A; --muted:#636366; --accent:#0062CC;
+    --work-text:#0062CC; --work-bg:#E6F0FC; --work-dot:#0071E3;
+    --ready-text:#146B4B; --ready-bg:#E4F4EC; --ready-dot:#30B07E;
+    --back:#A84B00; --back-bg:#FFF0DE; --back-ring:#FF9F0A;
+    --epic-band:#9A7A00; --epic-tint:#F6F0D9;
+    --thumb:#B8B8BE; --rank:#257de0;
+    --shadow:0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.06);
+  }
+  body[data-theme="dark"] {
+    --ground:#121110; --toolbar:#181715; --toolbar-border:#2E2B28;
+    --surface:#1B1A18; --raised:#22201E; --selected:#2A2825; --border:#2E2B28; --border-strong:#3B3834;
+    --text:#ECE8E1; --text-2:#C2BCB2; --muted:#9C968D; --accent:#C8F25A;
+    --work-text:#5E9BFF; --work-bg:#1A2233; --work-dot:#5E9BFF;
+    --ready-text:#C8F25A; --ready-bg:#23281A; --ready-dot:#C8F25A;
+    --back:#FFAE5C; --back-bg:#2E2216; --back-ring:#FFAE5C;
+    --epic-band:#F0E442; --epic-tint:#2A2716;
+    --thumb:#4A4640; --rank:#338ced;
+    --shadow:none;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--ground); color:var(--text); padding:12px 16px 62px; display:flex; flex-direction:column; gap:10px;
+    font:13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  .mono, code, kbd { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric:tabular-nums; }
+  .muted { color:var(--muted); } .nowrap { white-space:nowrap; } .spacer { flex:1; }
+  button { font:inherit; color:inherit; }
+  button:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .scroll { scrollbar-width:thin; scrollbar-color:transparent transparent; }
+  .scroll:hover { scrollbar-color:var(--thumb) transparent; }
+
+  .note { flex:none; width:100%; max-width:1400px; margin:0 auto; padding:8px 14px; border:1px dashed var(--border-strong); border-radius:8px; color:var(--text-2); background:var(--surface); line-height:1.5; }
+  .note b { color:var(--text); }
+  .window { flex:1; min-height:560px; width:100%; max-width:1400px; margin:0 auto; border:1px solid var(--border-strong); border-radius:10px; overflow:hidden; background:var(--surface); box-shadow:var(--shadow); display:flex; flex-direction:column; }
+  .toolbar { flex:none; height:40px; display:flex; align-items:center; gap:12px; padding:0 12px; background:var(--toolbar); border-bottom:1px solid var(--toolbar-border); }
+  .lights { display:flex; gap:6px; } .lights i { width:11px; height:11px; border-radius:50%; display:block; background:var(--border-strong); }
+  .tb-proj { font-size:12px; color:var(--text-2); }
+  .seg { display:flex; padding:2px; gap:2px; border-radius:6px; background:var(--raised); border:1px solid var(--border); }
+  .seg span { padding:1px 10px; border-radius:4px; font-size:12px; color:var(--muted); }
+  .seg span.on { background:var(--surface); color:var(--text-2); }
+  #view { flex:1; min-height:0; display:flex; flex-direction:column; }
+
+  /* chips, buttons, links */
+  .chip { display:inline-flex; align-items:center; gap:4px; height:18px; padding:0 6px; border-radius:4px; font-size:12px; white-space:nowrap; line-height:1; }
+  .chip.done { color:var(--muted); background:var(--raised); }
+  .chip.work { color:var(--work-text); background:var(--work-bg); }
+  .chip.ready { color:var(--ready-text); background:var(--ready-bg); }
+  .chip.open, .chip.plain { color:var(--text-2); background:var(--raised); border:1px solid var(--border); }
+  .chip.sm { height:16px; font-size:11px; padding:0 4px; }
+  .fake { display:inline-flex; align-items:center; height:16px; padding:0 5px; border:1px dashed var(--back-ring); border-radius:4px; color:var(--back); font-size:11px; font-weight:400; white-space:nowrap; letter-spacing:0; text-transform:none; }
+  .pr { color:var(--accent); text-decoration:none; font-size:12px; white-space:nowrap; }
+  .pr.nopr { color:var(--muted); }
+  .btn { height:22px; padding:0 9px; border-radius:6px; border:1px solid var(--border); background:var(--raised); color:var(--text); font-size:12px; cursor:pointer; }
+  .btn:hover { border-color:var(--text-2); }
+  .linkbtn { background:none; border:0; padding:0; font-size:12px; color:var(--accent); cursor:pointer; }
+  .linkbtn:hover { text-decoration:underline; }
+  .dotsep { color:var(--muted); padding:0 6px; }
+  kbd { font-size:10.5px; border:1px solid var(--border); border-radius:4px; padding:0 4px; background:var(--surface); color:var(--muted); line-height:14px; }
+  .cap { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; margin:0 0 6px; display:flex; align-items:center; gap:8px; }
+  .cap .mono { text-transform:none; letter-spacing:0; font-weight:400; }
+  .flash { animation:flash 1.4s ease-out; }
+  @keyframes flash { from { background:var(--selected); } to { background:transparent; } }
+
+  /* header of the view */
+  .vh { flex:none; background:var(--surface); }
+  .vh-B, .vh-C { padding:12px 28px 12px; }
+  .vh-C { border-bottom:1px solid var(--border); }
+  .vh-A { padding:0 0 18px; border-bottom:1px solid var(--border); }
+  .vh-top { display:flex; align-items:center; gap:10px; font-size:12px; color:var(--muted); }
+  .back { display:inline-flex; align-items:center; gap:6px; height:20px; padding:0 4px 0 6px; border-radius:6px; border:1px solid var(--border); background:var(--raised); color:var(--text); font-size:12px; cursor:pointer; }
+  .back:hover { border-color:var(--text-2); }
+  .tag { display:inline-flex; align-items:center; gap:4px; height:18px; padding:0 5px; border:1px solid var(--epic-band); border-radius:4px; font-size:11px; color:var(--text); }
+  .tag svg { color:var(--epic-band); }
+  .ename { font-size:12px; color:var(--text-2); }
+  .src { font-size:11px; }
+  .title { font-size:20px; line-height:1.3; font-weight:600; margin:8px 0 8px; letter-spacing:-.01em; }
+  .vh-C .title { font-size:17px; margin:6px 0 6px; }
+  .vh-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; font-size:12px; color:var(--text-2); }
+  .bar { display:inline-flex; gap:2px; } .bar i { display:block; width:9px; height:6px; border-radius:1px; background:var(--border-strong); }
+  .bar i.d { background:var(--ready-dot); } .bar i.w { background:var(--work-dot); }
+  .vsep { width:1px; height:12px; background:var(--border-strong); }
+
+  /* markdown */
+  .md { font-size:14px; line-height:1.6; color:var(--text); overflow-wrap:anywhere; }
+  .md p { margin:0 0 10px; }
+  .md h1, .md h2, .md h3, .md h4, .md h5 { line-height:1.3; letter-spacing:-.005em; }
+  .md h2 { font-size:18px; font-weight:650; margin:32px 0 10px; }
+  .md h3 { font-size:15px; font-weight:600; margin:22px 0 8px; }
+  .md h4 { font-size:14px; font-weight:600; margin:18px 0 6px; }
+  .md h5 { font-size:13px; font-weight:600; margin:14px 0 6px; }
+  .md ul, .md ol { margin:0 0 10px; padding-left:22px; }
+  .md li { margin:3px 0; }
+  .md li > ul, .md li > ol { margin:3px 0 4px; }
+  .md code { font-size:.88em; background:var(--raised); border-radius:4px; padding:0 3px; }
+  .md pre.code { background:var(--raised); border:1px solid var(--border); border-radius:6px; padding:10px 12px; overflow:auto; font-size:12px; line-height:1.5; }
+  .md pre.code code { background:none; padding:0; }
+  .md blockquote { margin:0 0 12px; padding:2px 0 2px 14px; border-left:3px solid var(--border-strong); color:var(--text-2); }
+  .md hr { border:0; border-top:1px solid var(--border); margin:16px 0; }
+  .md .tbl { overflow-x:auto; margin:4px 0 14px; }
+  .md table { border-collapse:collapse; font-size:12.5px; line-height:1.45; width:100%; }
+  .md th, .md td { border:1px solid var(--border); padding:5px 8px; vertical-align:top; text-align:left; }
+  .md th { background:var(--raised); font-weight:600; }
+  .md li.task, .md li.ev { list-style:none; position:relative; }
+  .md li.task::before { content:""; position:absolute; left:-19px; top:6px; width:10px; height:10px; border:1.5px solid var(--border-strong); border-radius:3px; }
+  .md li.task.checked::before { background:var(--ready-dot); border-color:var(--ready-dot); }
+  .md li.ev { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-size:11px; line-height:1.45; color:var(--muted); }
+  .md li.ev code { font-size:1em; background:none; padding:0; }
+  a.ln { color:var(--accent); text-decoration:none; border-bottom:1px solid transparent; }
+  a.ln:hover { border-bottom-color:currentColor; }
+  a.ln.ext { border-bottom:1px dotted var(--muted); }
+  a.ln.adr { border-bottom:1px dotted var(--accent); }
+  .fields { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:4px 14px; font-size:12.5px; line-height:1.5; color:var(--text-2); overflow-wrap:anywhere; }
+  .fields .k { color:var(--muted); white-space:nowrap; }
+  .fields code { font-size:.9em; background:var(--raised); border-radius:4px; padding:0 3px; }
+  .fields.pre { padding:12px 14px; border:1px solid var(--border); border-radius:8px; background:var(--ground); margin:0 0 6px; }
+  .notembedded { font-size:12.5px; color:var(--muted); padding:10px 12px; border:1px dashed var(--border-strong); border-radius:6px; margin:10px 0 0; }
+
+  /* Tickets */
+  .wave { margin:22px 0 4px; }
+  .wave-h { display:flex; align-items:baseline; gap:10px; }
+  .wave-h h3 { margin:0; font-size:15px; font-weight:600; }
+  .why { font-size:12px; color:var(--muted); margin:3px 0 6px; line-height:1.5; }
+  .why code { font-size:11px; }
+  .tk { border-top:1px solid var(--border); padding:12px 0 14px; }
+  .tk-row { display:flex; align-items:center; gap:8px; }
+  .tk-tog { flex:1; min-width:0; display:flex; align-items:baseline; gap:8px; background:none; border:0; padding:0; color:var(--text); text-align:left; cursor:pointer; }
+  .tk-tog .chev { flex:none; align-self:center; color:var(--muted); transition:transform .12s; }
+  .tk-tog[aria-expanded="true"] .chev { transform:rotate(90deg); }
+  .tk-n { flex:none; font-size:12px; color:var(--muted); }
+  .tk-t { font-weight:600; font-size:14px; line-height:1.35; }
+  .tk-t code { font-size:.86em; font-weight:500; background:var(--raised); border-radius:4px; padding:0 3px; }
+  .tk-meta { margin:5px 0 0 18px; font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; align-items:center; row-gap:4px; }
+  .tk-meta .mono { color:var(--text-2); }
+  .itog { margin:10px 0 0 18px; }
+  .itog .md { font-size:13.5px; line-height:1.58; }
+  .noitog { margin:8px 0 0 18px; font-size:12.5px; color:var(--muted); }
+  .tk > .linkbtn { margin:8px 0 0 18px; }
+  .full { margin:12px 0 0 18px; padding:12px 14px 6px; border:1px solid var(--border); border-radius:8px; background:var(--ground); }
+  .full .md { font-size:13.5px; margin-top:6px; }
+  .full .md h3 { margin-top:16px; }
+  .full .after { font-size:12px; color:var(--muted); margin:4px 0 8px; }
+  .tk-B { padding:9px 0; }
+  .tk-B.folded .tk-t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
+  .tk-C { border-top:0; padding:0 0 8px; }
+  .tk-C .tk-t { font-size:18px; line-height:1.3; }
+  .tk-C .tk-n { font-size:13px; }
+  .tk-C .tk-tog { cursor:default; }
+  .tk-C .tk-meta, .tk-C .itog, .tk-C .noitog, .tk-C .full { margin-left:0; }
+  .tk-C .full { background:none; border:0; padding:0; border-top:1px solid var(--border); border-radius:0; padding-top:14px; margin-top:18px; }
+
+  /* Materials and Work */
+  .grp { margin:22px 0 0; }
+  .grp-h { display:flex; align-items:baseline; gap:10px; margin:0 0 4px; }
+  .grp-h h3 { margin:0; font-size:15px; font-weight:600; }
+  .grp-h .sub { font-size:12px; color:var(--muted); }
+  .sub2 { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; margin:14px 0 2px; }
+  .mrow { padding:10px 0 12px; border-top:1px solid var(--border); }
+  .m-h { display:flex; align-items:baseline; gap:10px; }
+  .m-kind { flex:none; font-size:12px; color:var(--muted); min-width:92px; }
+  .m-t { font-weight:600; font-size:13.5px; }
+  .m-f { font-size:12px; color:var(--muted); margin:3px 0 0 102px; overflow-wrap:anywhere; }
+  .m-f .mono { color:var(--text-2); }
+  .m-a { margin:6px 0 0 102px; display:flex; gap:14px; }
+  .pv { margin:10px 0 0 102px; padding:12px 14px 4px; border:1px solid var(--border); border-radius:8px; background:var(--ground); }
+  .pv .md { font-size:13px; }
+  .pv .md h3 { margin-top:2px; }
+  .none { padding:10px 0; border-top:1px solid var(--border); font-size:12.5px; color:var(--muted); }
+  .arow { display:grid; grid-template-columns:76px minmax(0, 1fr) auto; gap:10px; align-items:baseline; padding:5px 0; border-top:1px solid var(--border); font-size:12.5px; }
+  .arow .a-n { color:var(--text-2); font-size:12px; }
+  .arow .a-t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text); }
+  .arow .a-t code { font-size:.9em; }
+  .arow .a-m { font-size:11px; color:var(--muted); }
+  .arow .a-x { display:flex; gap:10px; }
+  .arow + .pv { margin-left:86px; margin-bottom:8px; }
+  .drow { display:grid; grid-template-columns:150px 92px 52px minmax(0, 1fr); gap:10px; align-items:baseline; padding:6px 0; border-top:1px solid var(--border); font-size:12.5px; }
+  .drow .d-w { color:var(--text-2); }
+  .frow { display:grid; grid-template-columns:110px minmax(0, 1fr) auto; gap:10px; align-items:baseline; padding:6px 0; border-top:1px solid var(--border); font-size:12.5px; }
+  .tiles { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; padding-top:8px; }
+  .tile { width:118px; }
+  .thumb { height:66px; border:1px solid var(--border); border-radius:6px; background:var(--raised); position:relative; overflow:hidden; }
+  .thumb i { position:absolute; left:8px; right:8px; height:6px; border-radius:2px; background:var(--border-strong); }
+  .thumb i:nth-child(1) { top:9px; right:52%; background:var(--muted); opacity:.5; } .thumb i:nth-child(2) { top:23px; } .thumb i:nth-child(3) { top:35px; right:22%; } .thumb i:nth-child(4) { top:47px; right:38%; }
+  .thumb.clip { background:#1D1D1F; } .thumb.clip i { opacity:0; }
+  .thumb.clip::after { content:""; position:absolute; left:50%; top:50%; margin:-8px 0 0 -5px; border-left:13px solid #E5E5EA; border-top:8px solid transparent; border-bottom:8px solid transparent; }
+  .tile-t { font-size:12px; margin-top:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tile-m { font-size:11px; color:var(--muted); }
+  .lib { font-size:12px; color:var(--accent); text-decoration:none; padding-bottom:22px; white-space:nowrap; }
+  .madeup { position:relative; border:1px dashed var(--back-ring); border-radius:8px; padding:10px 12px; margin-top:6px; }
+  .wsec { margin:24px 0 0; }
+  .wsec-h { display:flex; align-items:baseline; gap:10px; margin:0 0 6px; }
+  .wsec-h h3 { margin:0; font-size:15px; font-weight:600; }
+  .wsec-h .sub, .grp-h .sub { display:inline-flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
+  .wrow { display:grid; grid-template-columns:54px 24px minmax(0, 1fr) auto; gap:10px; align-items:baseline; padding:5px 0; border-top:1px solid var(--border); font-size:12.5px; }
+  .wrow .w-t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wrow .w-t code { font-size:.9em; }
+  .runrow { display:grid; grid-template-columns:100px 180px minmax(0, 1fr) auto; gap:10px; align-items:baseline; padding:5px 0; border-top:1px solid var(--border); font-size:12.5px; }
+  .madeup .runrow:first-child, .madeup .rk:first-child { border-top:0; }
+  .wnote { font-size:12px; color:var(--muted); padding:6px 0 0; border-top:1px solid var(--border); }
+  .wp { font-size:13px; color:var(--text-2); margin:2px 0 8px; line-height:1.55; }
+  .evk { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 8px; }
+  .rk { display:grid; grid-template-columns:minmax(0, 1fr) 150px 34px; gap:2px 10px; align-items:center; padding:6px 0; border-top:1px solid var(--border); font-size:12.5px; }
+  .rk .nm { font-weight:500; } .rk .why { grid-column:1 / span 3; color:var(--muted); font-size:12px; margin:0; }
+  .rk .fill { height:8px; background:var(--rank); border-radius:0 4px 4px 0; } .rk .n { text-align:right; }
+  .rowbtns { display:flex; gap:8px; margin-top:8px; }
+
+  /* A · Document */
+  .A { flex:1; min-height:0; display:flex; }
+  .outline { flex:none; width:256px; overflow:auto; border-right:1px solid var(--border); background:var(--ground); padding:18px 10px 40px; }
+  .ol { display:flex; align-items:center; gap:6px; width:100%; min-height:24px; padding:2px 8px; border:0; border-radius:6px; background:none; font-size:12.5px; color:var(--text-2); text-align:left; cursor:pointer; }
+  .ol:hover { background:var(--raised); }
+  .ol.on { background:var(--selected); color:var(--text); }
+  .ol.part { font-weight:600; color:var(--text); margin-top:12px; }
+  .ol.part:first-of-type { margin-top:0; }
+  .ol.l2 { padding-left:18px; }
+  .ol.l3 { padding-left:30px; font-size:12px; color:var(--muted); }
+  .ol .lbl { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ol .cnt { flex:none; font-size:11px; color:var(--muted); }
+  .ol-kids { display:none; } .ol-kids.on { display:block; }
+  .docScroll { flex:1; min-width:0; overflow:auto; background:var(--surface); }
+  .doc { max-width:800px; margin:0 auto; padding:24px 40px 140px; }
+  .part { margin-top:44px; }
+  .part-h { display:flex; align-items:baseline; gap:12px; border-bottom:1px solid var(--border-strong); padding-bottom:8px; margin-bottom:10px; }
+  .part-h h2 { margin:0; font-size:20px; font-weight:650; letter-spacing:-.01em; }
+  .part-h .muted { font-size:12px; }
+  #a-spec .md > h2:first-of-type { margin-top:22px; }
+
+  /* B · Tabs */
+  .B, .C { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .tabbar { flex:none; display:flex; gap:24px; padding:0 28px; border-bottom:1px solid var(--border); background:var(--surface); }
+  .tabbar button { background:none; border:0; border-bottom:2px solid transparent; padding:8px 0 7px; font-size:13px; color:var(--text-2); cursor:pointer; }
+  .tabbar button[aria-selected="true"] { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
+  .tabbar .mono { font-size:11px; color:var(--muted); font-weight:400; }
+  .panel { flex:1; min-height:0; overflow:auto; background:var(--surface); }
+  .col { max-width:860px; margin:0 auto; padding:18px 40px 100px; }
+  .col > .grp:first-child, .col > .wsec:first-child { margin-top:4px; }
+  .intro { font-size:12.5px; color:var(--muted); margin:0 0 4px; }
+  .spec-grid { display:grid; grid-template-columns:220px minmax(0, 780px); gap:40px; justify-content:center; padding:20px 28px 100px; }
+  .toc { position:sticky; top:12px; align-self:start; max-height:calc(100vh - 330px); overflow:auto; }
+  .ov { max-width:1160px; margin:0 auto; padding:22px 40px 80px; display:grid; grid-template-columns:minmax(0, 1fr) 300px; gap:56px; }
+  .ov-h { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; margin:0 0 8px; display:flex; align-items:center; gap:8px; }
+  .ov-sec + .ov-sec { margin-top:30px; }
+  .wv { display:grid; grid-template-columns:60px minmax(0, 1fr) 40px; gap:12px; align-items:center; padding:6px 0; border-top:1px solid var(--border); }
+  .wv-n { font-size:12.5px; color:var(--text-2); }
+  .wv .d { font-size:12px; color:var(--muted); text-align:right; }
+  .wv-m { display:flex; align-items:center; gap:12px; min-width:0; } .wv-m .tks { flex:none; } .wv-m .why1 { flex:1; min-width:0; margin:0; }
+  .tks { display:flex; flex-wrap:wrap; gap:4px; }
+  .tkc { display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 6px; border-radius:4px; font-size:12px; border:1px solid var(--border); background:var(--surface); color:var(--text-2); cursor:pointer; }
+  .tkc.done { background:var(--raised); color:var(--muted); border-color:transparent; }
+  .tkc.work { background:var(--work-bg); color:var(--work-text); border-color:transparent; }
+  .why1 { font-size:11.5px; color:var(--muted); margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .why1 code { font-size:11px; }
+  .next { font-size:12.5px; color:var(--text-2); padding:8px 0 0; border-top:1px solid var(--border); }
+  .res { padding:10px 0 12px; border-top:1px solid var(--border); }
+  .res-h { display:flex; align-items:baseline; gap:8px; font-size:13px; }
+  .res-h b { font-weight:600; flex:1; min-width:0; }
+  .clamp { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; margin:4px 0 6px; }
+  .clamp.md { font-size:13px; line-height:1.55; color:var(--text-2); }
+  .clamp.md p { margin:0; }
+  .side .ov-sec + .ov-sec { margin-top:26px; }
+  .kv { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:5px 10px; font-size:12.5px; align-items:baseline; }
+  .kv .k { color:var(--text-2); } .kv .v { text-align:right; color:var(--text); }
+  .kv .v .muted { font-size:11.5px; }
+  .side .linkbtn { margin-top:8px; }
+
+  /* C · Reader */
+  .panes { flex:1; min-height:0; display:flex; }
+  .tree { flex:none; width:300px; overflow:auto; background:var(--ground); border-right:1px solid var(--border); padding:6px 8px 40px; }
+  .tr-cap { display:flex; justify-content:space-between; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; padding:14px 8px 4px; }
+  .tr-cap .mono { text-transform:none; letter-spacing:0; font-weight:400; }
+  .trw { display:flex; align-items:center; }
+  .tw, .tw0 { flex:none; width:16px; height:22px; display:flex; align-items:center; justify-content:center; background:none; border:0; padding:0; color:var(--muted); cursor:pointer; }
+  .tw0 { cursor:default; }
+  .tr { flex:1; min-width:0; display:flex; align-items:center; gap:6px; height:24px; padding:0 6px; border:0; border-radius:6px; background:none; font-size:12.5px; color:var(--text-2); text-align:left; cursor:pointer; }
+  .tr:hover { background:var(--raised); }
+  .tr.on { background:var(--selected); color:var(--text); }
+  .trw.d1 { padding-left:16px; }
+  .tr .lbl { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tr .n { color:var(--muted); font-size:11.5px; }
+  .tr .meta { flex:none; font-size:11px; color:var(--muted); font-family:ui-monospace, "SF Mono", Menlo, monospace; }
+  .dot { flex:none; width:8px; height:8px; border-radius:50%; }
+  .dot.done { background:var(--ready-dot); } .dot.work { background:var(--work-dot); } .dot.open { border:1.5px solid var(--border-strong); }
+  .tr-none { font-size:11.5px; color:var(--muted); padding:3px 8px 0 22px; }
+  .reader { flex:1; min-width:0; overflow:auto; background:var(--surface); }
+  .read { max-width:800px; margin:0 auto; padding:20px 40px 120px; }
+  .crumbs { font-size:12px; color:var(--muted); margin:0 0 12px; }
+  .rt { font-size:18px; line-height:1.3; margin:0 0 6px; font-weight:600; }
+  .rt code { font-size:.85em; }
+  .read .grp:first-of-type, .read .wsec:first-of-type { margin-top:0; }
+  .wave-t { font-size:15px; margin:28px 0 2px; }
+  .wave-t:first-of-type { margin-top:6px; }
+  hr.sep { border:0; border-top:1px solid var(--border-strong); margin:22px 0; }
+  .pn { display:flex; justify-content:space-between; gap:16px; margin-top:28px; padding-top:12px; border-top:1px solid var(--border); }
+  .pnb { max-width:48%; background:none; border:0; padding:0; font-size:12.5px; color:var(--accent); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
+  .pnb.r { text-align:right; margin-left:auto; }
+
+  .switcher { position:fixed; left:50%; bottom:14px; transform:translateX(-50%); display:flex; gap:8px; align-items:center; background:#111; color:#fff; border-radius:999px; padding:6px 10px; box-shadow:0 6px 24px rgba(0,0,0,.35); z-index:30; font-size:12px; border:1px solid rgba(255,255,255,.16); }
+  .switcher button { background:#2a2a2a; color:#fff; border:0; border-radius:999px; padding:5px 10px; cursor:pointer; font-size:12px; }
+  .switcher .lbl { min-width:120px; text-align:center; font-weight:600; }
+  .sw-sep { width:1px; height:16px; background:#444; }
+  .toast { position:fixed; left:50%; bottom:58px; transform:translateX(-50%); background:var(--text); color:var(--surface); font-size:12px; padding:6px 12px; border-radius:6px; z-index:31; opacity:0; pointer-events:none; transition:opacity .15s; max-width:640px; }
+  .toast.on { opacity:1; }
+</style>
+</head>
+<body data-theme="light">
+<div class="note">
+  <b>Прототип, выбросить после решения.</b> Тема <span class="mono">epic-overview</span>: как выглядит обзор Epic-а — вид на всю
+  основную область окна, как Code story (Esc — назад на Canvas). <b>A · Document</b> — одна страница с оглавлением;
+  <b>B · Tabs</b> — вкладки Overview, Spec, Tickets, Materials, Work; <b>C · Reader</b> — дерево слева, текст справа.
+  Переключение — стрелки на чёрной панели, клавиши ← → или <span class="mono">?v=A|B|C</span>; тема — кнопка на панели или
+  <span class="mono">&amp;theme=dark</span>.<br>
+  <b>Данные настоящие</b> — Epic <span class="mono">worfy-schedules</span> на main <span class="mono">9a86156d4</span>: spec целиком,
+  шапка и <span class="mono">## Итог</span> каждого Ticket-а, полный текст Ticket-ов 10, 14, 15 (у остальных не вшит), состояния
+  из <span class="mono">epic-status --json</span>, PR из строк <span class="mono">PR:</span>, волны из spec-а, ADR, файлы папки.
+  Evidence n/m — по строкам <span class="mono">evidence: … pass</span>. <b>Выдуманы</b> (<span class="fake">made up</span>): число
+  Session-ов, Run history, плитки результатов, Returns.
+</div>
+
+<div class="window">
+  <div class="toolbar"><div class="lights"><i></i><i></i><i></i></div><b>worfy</b><span class="tb-proj mono">worfy</span>
+    <div class="seg" aria-hidden="true"><span class="on">Canvas</span><span>Session</span></div>
+    <div class="spacer"></div><span class="chip plain">Prototype</span></div>
+  <div id="view"></div>
+</div>
+
+<div class="switcher" role="toolbar" aria-label="Prototype controls">
+  <button id="prev" title="Previous layout (←)">←</button><span class="lbl" id="vlabel"></span><button id="next" title="Next layout (→)">→</button>
+  <span class="sw-sep"></span><button id="theme"></button>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- Data: JSON line arrays copied from the files; the script joins them with "\n". -->
+<script type="application/json" id="d-spec">["# worfy-schedules: Schedule — Session с точным prompt-ом по расписанию на этой Machine",
+"",
+"Status: принят владельцем 2026-11-28 (accepted; «все да» — вопросы spec-а Q1–Q6 по рекомендациям и разбор critic-а,",
+"Q7).",
+"Critic: [docs/product/critic/worfy-schedules-2026-11-28.md](../../docs/product/critic/worfy-schedules-2026-11-28.md) — Reorder;",
+"the Alternative is applied in this draft (исключение ADR-0005 в Ticket-е 01, корни Approval policy — свой Ticket 13,",
+"Ticket 08 ждёт 05 и несёт Run now); решение владельца по возражениям — в файле critic-а.",
+"Source: исследование [docs/research/2026-11-28-scheduled-tasks.md](../../docs/research/2026-11-28-scheduled-tasks.md)",
+"(вопрос владельца 2026-11-28: «scheduled задачи, которые можно описать в чате, ассистент предлагает, пользователь",
+"принимает либо просит поменять, и принятые можно менять»); grilling владельца 2026-11-28, ответы Q1–Q20 — это решения, и",
+"spec их не пересматривает.",
+"[CONTEXT.md](../../CONTEXT.md) — термины Schedule и scheduled run (вносит этот PR), Project, Session, Vendor, Limits,",
+"Machine, Linked machine, Assistant, Attention item, Proposal, Auto-approval, Approval policy, View button, Footer,",
+"Settings, Autopilot.",
+"Зависит от: [worfy-assistant](../worfy-assistant/spec.md) — ядро внимания и Attention item-ы, карточки Proposal, MCP-сервер",
+"`worfy-app` ([ADR-0114](../../docs/adr/0114-assistant-app-session.md)); [worfy-layout](../worfy-layout/spec.md) — реестр",
+"видов и View button-ы в трёх зонах; [worfy-auto-approve](../worfy-auto-approve/spec.md) — Auto-approval и Approval policy",
+"([ADR-0098](../../docs/adr/0098-approval-policy.md)); [worfy-multi-vendor](../worfy-multi-vendor/spec.md) — Session-ы",
+"Codex ([ADR-0094](../../docs/adr/0094-vendor-seam.md)); [worfy-link](../worfy-link/spec.md) — доступ Linked machine",
+"([ADR-0052](../../docs/adr/0052-machines-and-linking.md), [ADR-0066](../../docs/adr/0066-read-only-access-for-a-linked-machine.md));",
+"[worfy-continuity](../worfy-continuity/spec.md) — Session после перезапуска worfy",
+"([ADR-0108](../../docs/adr/0108-work-continues-after-a-restart-of-worfy.md)).",
+"Ticket-ы: Epic `worfy-schedules`, 14 Ticket-ов в 9 Wave-ах, нумерация с `01`; файлы — `.scratch/worfy-schedules/issues/`",
+"(этот PR их не создаёт).",
+"",
+"## Проблема",
+"",
+"- В worfy нет способа сказать «каждый будний день в 9:00 запусти в Project-е X Session с вот этим текстом». Сущности",
+"  нет: `cron`, `rrule` и `schedule` в `package.json` не встречаются (исследование, раздел 2).",
+"- Единственный планировщик — `CheckScheduler` (`src/main/assistant/schedule/scheduler.ts`). Он знает только интервалы",
+"  от 5 минут до суток (`src/shared/assistant/schedule/settings.ts`, `CHECK_INTERVAL_BOUNDS`) и три вида проверок",
+"  источников Assistant-а. «В 9:00 по будням» он не выражает.",
+"- Ночной Run Autopilot-а закрыт Start window ([ADR-0093](../../docs/adr/0093-run-mode-at-wave-boundary-and-epic-forecast.md)),",
+"  но это Wave-ы Epic-а, а не произвольная Session. Ежедневный аудит, ночной прогон `overnight-fix-loop`, утренний обзор",
+"  PR пользователь каждый раз запускает руками.",
+"- Assistant может подготовить Session (Prepare), но граница 3 ADR-0114 требует щелчка пользователя перед каждой",
+"  Session с текстом Assistant-а (`docs/adr/0114-assistant-app-session.md`, решение 5, пункт 3). Повтор без щелчка",
+"  сейчас запрещён правилом, а не только отсутствием кода.",
+"- На Windows закрытое окно завершает worfy (`src/main/index.ts:348`, `window-all-closed` → `app.quit()`), так что",
+"  локальный запуск по времени там сейчас невозможен даже в принципе.",
+"",
+"## Пользователи",
+"",
+"- **Владелец с несколькими Project-ами на Mac и на ПК.** Хочет, чтобы повторяющаяся работа (аудит, обзор PR, прогон",
+"  test-ов по модулям) шла сама, а утром он видел результат — Session на Canvas и строку истории.",
+"- **Новый пользователь без Assistant-а.** Assistant у него выключен (spec worfy-assistant, решение 10). Schedule ему",
+"  нужен через ручную форму, без чата.",
+"- **Тот же владелец за второй машиной.** Смотрит Schedules Mac-а с ПК через Link и может их остановить, но не",
+"  создавать и не править.",
+"",
+"## Решение",
+"",
+"- **Schedule** — правило «какую Session и когда запускать»: Project, Vendor и модель, точный текст prompt-а и повтор",
+"  (или один раз) (Q1 (а), Q2). Один запуск — **scheduled run**: новая unattended Session на Canvas Project-а в своём",
+"  git worktree (Q6, Q15).",
+"- Schedule появляется только по **Accept** пользователя на карточке — в ручной форме или в чате Assistant-а. Accept —",
+"  согласие на все будущие scheduled run-ы, пока текст, Project, Vendor и модель те же; любая их правка ждёт нового Accept",
+"  (Q3; предложение Amendment ADR-0114 ниже).",
+"- Работает только на своей Machine, пока worfy открыт и Machine не спит (Q4). Будить Machine worfy не умеет: `pmset",
+"  schedule wake` требует root (исследование, раздел 1.3).",
+"- Всё — в новом виде **Schedules** со своей View button (Q19): список карточек, редактор, история последних 50 run-ов",
+"  каждого Schedule (Q20).",
+"",
+"### Набросок функции",
+"",
+"**Путь владельца.**",
+"",
+"1. Владелец пишет Assistant-у: «каждый будний день в 7:30 гоняй в worfy аудит по модулям, Opus». Assistant отвечает",
+"   карточкой Schedule: имя `daily-audit`, Project worfy, Claude Code · `claude-opus-5-5`, точный текст prompt-а, правило",
+"   «Weekdays at 07:30 (Europe/Berlin)», три ближайшие даты, которые посчитал main, порог Limits «Global (80 %)» и строка",
+"   «Runs only on this Mac while worfy is open and the Mac is awake».",
+"2. Владелец правит в карточке время на 07:40 и жмёт **Accept**. Schedule появляется в виде Schedules со статусом Active и",
+"   «Next: Mon 30 Nov, 07:40».",
+"3. В понедельник в 07:40 worfy проверяет Limits (5-часовое окно 23 %), делает worktree на ветке",
+"   `schedule/daily-audit/2026-11-30-0740` и стартует Session с принятым текстом. На Canvas появляется Node Session.",
+"4. Run закончился без вопросов. В истории — строка «Done · 41 min · Open Session · branch …». Уведомления нет (Q16).",
+"5. Во вторник Mac спал до 10:10. При пробуждении пропуск 2 ч 30 мин — не старше 6 часов, поэтому идёт один catch-up run",
+"   (Q10); в истории строка помечена «Catch-up for 07:40».",
+"6. В среду агент упёрся в `git push` — Approval policy отдаёт его владельцу (park, ADR-0098). worfy поднимает Attention",
+"   item «daily-audit needs you» и шлёт системное уведомление (Q6, Q16).",
+"7. Владелец просит в чате «перенеси на Sonnet». Assistant показывает карточку «было → станет»: модель меняется, поэтому",
+"   в карточке строка «Changing the model needs a new Accept». До Accept Schedule идёт по-старому.",
+"8. С ПК владелец открывает Linked machine, видит Schedules Mac-а без кнопок правки и жмёт Pause (Q17).",
+"",
+"## Как это сделано у конкурентов",
+"",
+"Сводка исследования (раздел 1). Создание словами в чате есть у Claude Code (`/schedule`, Desktop), Cowork, ChatGPT,",
+"Gemini, Cursor, GitHub Copilot и Devin. Карточку с полями и кнопкой принятия документируют Cowork и Devin. Локальные",
+"задачи у всех идут только при открытом приложении и не спящей машине; Claude Code Desktop при пробуждении делает",
+"«exactly one catch-up run for the most recently missed time». Удалять задачу Claude Code Desktop разрешает только кнопкой",
+"Delete, не словами Claude. Правило повтора: RRULE — у Codex Desktop и Devin, cron — у Claude Code, Cursor и GitHub",
+"Actions. Пределы: ChatGPT — не чаще раза в час на платных планах, 3–15 активных задач; Claude cloud — 100 run-ов в час",
+"на аккаунт.",
+"",
+"## Истории пользователя",
+"",
+"1. Как владелец, я хочу описать повторяющуюся работу словами в чате и получить карточку с точным текстом и датами, чтобы",
+"   принять её одним щелчком.",
+"2. Как пользователь без Assistant-а, я хочу создать Schedule в форме, чтобы не включать Assistant ради этого.",
+"3. Как владелец, я хочу видеть ближайшие три даты конкретно, чтобы не гадать, как worfy понял «каждый второй вторник».",
+"4. Как владелец, я хочу, чтобы run не стартовал, когда Limits почти кончились, чтобы утром было на чём работать.",
+"5. Как владелец, я хочу, чтобы Schedule никогда не запустил текст, которого я не видел и не принял.",
+"6. Как владелец, я хочу получать уведомление только когда run упал или ждёт меня, а не на каждый успешный run.",
+"7. Как владелец, я хочу, чтобы проспанный Mac-ом запуск догнался один раз, а давно пропущенный — не стартовал внезапно",
+"   в обед.",
+"8. Как пользователь Windows, я хочу сам решить, оставаться ли worfy в фоне и стартовать ли при входе.",
+"9. Как владелец за ПК, я хочу видеть и ставить на паузу Schedules Mac-а, но не менять их оттуда.",
+"10. Как владелец, я хочу, чтобы каждый run работал в своём worktree и не трогал мою рабочую ветку.",
+"",
+"## Решения владельца (grilling 2026-11-28)",
+"",
+"1. **Q1 (а). Термин — «Schedule»; один запуск — «scheduled run».** Запись в CONTEXT.md — этот PR.",
+"2. **Q2. Schedule только стартует Session с точным prompt-ом.** Никаких других действий: ни команд worfy, ни Card-ов, ни",
+"   Autopilot-а.",
+"3. **Q3. Accept — согласие, пока не изменились текст, Project, Vendor или модель.** Это Amendment ADR-0114 (раздел",
+"   «Предложение Amendment ADR-0114»).",
+"4. **Q4. Только локально, на этой Machine.** Облачные routines Claude Code worfy не встраивает.",
+"5. **Q5. Без Autopilot-а.** Session scheduled run-а не стартует Run Autopilot-а: `autopilot_start` в unattended Session",
+"   уже отклоняется (`src/main/autopilot/chat-confirm.ts`, `UNATTENDED_MESSAGE`; [ADR-0091](../../docs/adr/0091-autopilot-from-chat.md)).",
+"   [ADR-0100](../../docs/adr/0100-run-epic-queue.md) не меняется.",
+"6. **Q6. Run идёт без человека; состояние «нужен человек» — Attention item.**",
+"7. **Q7. Работает без Assistant-а.** Вид Schedules, форма, планировщик и Attention item-ы не зависят от выключателя",
+"   Assistant-а: ядро внимания и раздел Assistant-а стартуют в main и при выключенном Assistant-е",
+"   (`src/main/index.ts`, «The attention core of the Assistant … worfy runs without it»).",
+"8. **Q8. Claude Code и Codex.**",
+"9. **Q9. Удаление — только кнопкой Delete на карточке.** У Assistant-а нет tool-а, который удаляет.",
+"10. **Q10. Пропуск не старше 6 часов — один catch-up run; старше — строка истории и Attention item.**",
+"11. **Q11. Windows: настройки «работать в фоне» и «запускать при входе», обе выключены по умолчанию.**",
+"12. **Q12. Не чаще раза в час, не больше 20 активных Schedules, run не дольше 2 часов, run-ы одного Schedule не",
+"    пересекаются.**",
+"13. **Q13. Пресеты + подмножество RRULE + IANA-пояс; worfy сам считает и показывает три ближайшие даты.**",
+"14. **Q14. Порог Limits настраивается.**",
+"15. **Q15. Каждый run — в git worktree на ветке `schedule/<name>/<date>`; PR — только если просит prompt.**",
+"16. **Q16. Результат — Session и строка истории; уведомление — только на ошибку или «нужен человек».**",
+"17. **Q17. Linked machine видит Schedules только для чтения и может ставить их на паузу.**",
+"18. **Q18 (в). Глобальный порог в Settings (5-часовое окно 80 %, недельный — по желанию, выключен) плюс необязательный",
+"    порог у Schedule; run, который перешёл бы порог, пропускается со строкой истории.**",
+"19. **Q19. Своя View button, которую можно переносить, как остальные View button-ы worfy-layout.**",
+"20. **Q20. Хранится 50 последних run-ов каждого Schedule.**",
+"",
+"## Решения владельца по вопросам spec-а (2026-11-28, «все да»)",
+"",
+"Нумерация — вопросов этого spec-а, не grilling-а выше.",
+"",
+"1. **Q1 (2026-11-28). Push из scheduled run-а всегда ждёт владельца.** `git push` и `gh pr create` в run-е, prompt",
+"   которого просит PR, — park по ADR-0098 и Attention item. Правило allow для push одной своей ветки `schedule/*` —",
+"   может быть позже, своим Ticket-ом; не в этом Epic-е.",
+"2. **Q2 (2026-11-28). Порог Limits проверяется только перед стартом.** Run, который перешёл порог по ходу, идёт дальше;",
+"   кончились Limits совсем — Needs you.",
+"3. **Q3 (2026-11-28). Pause с Linked machine — только при Full access.** При Read only Linked machine только смотрит;",
+"   ADR-0066 не меняется.",
+"4. **Q4 (2026-11-28). Согласие держит точный id модели.** Псевдоним, который теперь ведёт к другой модели, снимает",
+"   согласие: Schedule — Needs Accept.",
+"5. **Q5 (2026-11-28). Значок в tray на Windows в фоне** с пунктами «Open worfy» и «Quit».",
+"6. **Q6 (2026-11-28). Отдельного предела на одновременные run-ы разных Schedules нет.**",
+"7. **Q7 (2026-11-28). Три возражения critic-а и Reorder приняты** (файл critic-а, «Owner decision»).",
+"",
+"## Scope",
+"",
+"**В этом Epic-е.**",
+"",
+"- Сущность Schedule и история run-ов в папке данных worfy; согласие с отпечатком четырёх полей.",
+"- Правило повтора: пресеты, подмножество RRULE, IANA-пояс, три ближайшие даты, проверка «не чаще раза в час».",
+"- Планировщик в main: точный запуск, catch-up, пропуски, сон и пробуждение, без пересечений, предел 2 часа.",
+"- Порог Limits: глобальный в Settings и свой у Schedule.",
+"- Scheduled run: worktree и ветка, unattended Session Claude Code или Codex с принятым текстом, корни Approval policy,",
+"  исход run-а, Attention item-ы и уведомления.",
+"- Вид Schedules с View button, карточки, редактор, история; Run now, Pause/Resume, Delete.",
+"- Assistant: карточка Schedule и карточка «было → станет» в чате, чтение списка.",
+"- Linked machine: список только для чтения и Pause.",
+"- Windows: работа в фоне и запуск при входе.",
+"- ADR Schedule-ов, Amendment-ы ADR-0114 и ADR-0098, исключение ADR-0005 (worfy сам делает worktree-ы и ветки",
+"  `schedule/*` в репозитории Project-а), запись в инвентарь ADR-0005, документация en и ru.",
+"",
+"**Не в этом Epic-е.**",
+"",
+"- Облачные запуски, когда ноутбук закрыт (Q4); пробуждение Machine (`pmset` с root, Windows `WakeToRun`).",
+"- Run Autopilot-а или Wave из Schedule (Q5); Epic-и, которые worfy ставит в очередь сам (ADR-0100).",
+"- Действия, кроме старта Session: Card, команда worfy, скрипт без модели (Q2).",
+"- Запуск по событию (новый PR, красный CI) — это Duty Assistant-а, а не Schedule.",
+"- Schedule на Linked machine: создание, правка, Run now и Resume с другой Machine (Q4, Q17).",
+"- Login item на macOS: на Mac worfy и без окон живёт до Quit (`index.ts:348`); Q11 говорит только о Windows.",
+"- Сырой cron; RRULE вне подмножества (`BYSETPOS`, `BYWEEKNO`, `BYYEARDAY`, `EXDATE`, `FREQ=MINUTELY`/`SECONDLY`/`YEARLY`).",
+"- Отдельный канал уведомлений (почта, телефон, Slack).",
+"- Правило allow для push своей ветки `schedule/*` (Q1 spec-а: может быть позже, своим Ticket-ом).",
+"",
+"## Модель данных (простыми словами)",
+"",
+"- **Schedule.**",
+"  - id; имя — до 60 символов, уникально в Project-е; из него получается slug ветки (латиница, цифры, дефис).",
+"  - Project (id Project-а этой Machine), Vendor (Claude Code или Codex), модель — точный id модели (Q4 spec-а), как его показывает",
+"    picker модели Vendor-а.",
+"  - Текст prompt-а — ровно то, что получит Session; до 20 000 символов, как у Prepare (`assistant.start`,",
+"    `src/shared/ipc/assistant.ts`).",
+"  - Правило: пресет (Once, Hourly, Daily, Weekdays, Weekly, Monthly, Custom) и поля подмножества RRULE — `FREQ`",
+"    (HOURLY, DAILY, WEEKLY, MONTHLY), `INTERVAL`, `BYDAY`, `BYMONTHDAY`, `BYHOUR`, `BYMINUTE` (ровно одно значение),",
+"    `COUNT`, `UNTIL`; начало (`DTSTART`) в стенном времени и IANA-пояс. Once — `COUNT=1`.",
+"  - Порог Limits: «Global» или свой — доля 5-часового окна и, по желанию, доля недели.",
+"  - Состояние: Active; Paused с причиной (by you, from <Linked machine>, after 3 failed runs, Project not found); Needs",
+"    Accept (согласие потеряно); Finished (у Once и у правила с `COUNT`/`UNTIL`, когда дат больше нет).",
+"  - Согласие: отпечаток (SHA-256 от текста, id Project-а, Vendor-а и модели), время Accept и откуда он пришёл (форма или",
+"    карточка в чате, с id Proposal).",
+"  - Последняя дата, которую планировщик уже обработал (запуском, catch-up-ом или строкой пропуска): по ней пропуски",
+"    считаются после сна и перезапуска.",
+"- **Scheduled run** (строка истории).",
+"  - id, Schedule, плановое время, вид (scheduled, catch-up, run now), время старта и конца.",
+"  - Исход: Done; Needs you (с причиной); Error (с причиной); Timed out (2 часа); Interrupted (worfy закрыт дольше",
+"    часа); Skipped (Limits, previous run still in progress, Project not found, model not available, consent lost);",
+"    Missed (Mac asleep или worfy closed, с числом пропущенных дат).",
+"  - Session и её Node, путь worktree, ветка, ссылка на PR, если PR inbox видит PR этой ветки.",
+"- **Настройки Machine** (Settings, ADR-0005): порог 5-часового окна (по умолчанию 80 %), недельный порог (по умолчанию",
+"  выключен); на Windows — «Keep worfy running in the background» и «Start worfy when I sign in» (обе выключены).",
+"- **Где лежит.** `<WORFY_DATA_DIR>/schedules/schedules.json` — все Schedules Machine; `<WORFY_DATA_DIR>/schedules/runs/<id>.json` —",
+"  50 последних run-ов одного Schedule. Запись через `src/main/storage/json-file.ts` (zod, временный файл и rename,",
+"  нечитаемый файл переименовывается). Сами Schedules и история в репозиторий Project-а не попадают, но каждый run",
+"  оставляет в нём след: ветку `schedule/*`, запись в `.git/worktrees` и папку в `.claude/worktrees/` (раздел",
+"  «Scheduled run»). Это исключение из ADR-0005, Ticket 01. Имена файлов и запись в инвентарь ADR-0005 — тоже Ticket 01.",
+"",
+"## Решения по реализации",
+"",
+"### Правило повтора (Q12, Q13)",
+"",
+"- Модуль `src/shared/schedules/recurrence.ts` без зависимостей: разбор и проверка подмножества RRULE zod-ом, пресеты ↔",
+"  поля, следующие N дат в IANA-поясе через `Intl.DateTimeFormat`, фраза по-английски («Weekdays at 07:40",
+"  (Europe/Berlin)»). Своё подмножество вместо пакета: полей мало, а правила DST и проверка частоты — наши.",
+"- **Не чаще раза в час.** `BYMINUTE` — ровно одно значение; `FREQ=HOURLY` — `INTERVAL ≥ 1`; несколько `BYHOUR` дают",
+"  разные часы. Так две соседние даты не ближе 60 минут при любом правиле подмножества; проверка ещё раз считает",
+"  интервал между первыми 500 датами.",
+"- **Переход на летнее время.** Несуществующее стенное время (02:30 в ночь перевода вперёд) сдвигается на час вперёд, как",
+"  велит RFC 5545; повторённое (01:30 в ночь перевода назад) — первое из двух. Unit-test-ы на Europe/Berlin и",
+"  America/New_York.",
+"- **Модель даты не считает.** Assistant заполняет поля, main проверяет их и сам считает три даты; карточка показывает",
+"  только посчитанное main.",
+"- Смена пояса Machine не сдвигает Schedule: пояс — часть правила. Карточка показывает и время в поясе правила, и, если",
+"  пояс Machine другой, местное.",
+"",
+"### Согласие (Q3)",
+"",
+"- Accept записывает отпечаток. Перед каждым run-ом main считает отпечаток заново из того, что лежит в файле; не",
+"  совпало — run не стартует, Schedule становится Needs Accept, строка истории «Skipped: consent lost», Attention item и",
+"  уведомление.",
+"- Session получает ровно принятый текст: main берёт его из Schedule в момент старта, а не из карточки или renderer-а.",
+"- Правка имени, правила или порога Limits тоже применяется только щелчком пользователя (Save в редакторе, Accept на",
+"  карточке «было → станет»), но согласия не снимает: Q3 привязывает его к четырём полям.",
+"- Файл, поправленный руками, или запись старой версии без отпечатка — Needs Accept.",
+"- **Модель** (Q4 spec-а). В отпечаток идёт точный id модели. Если пользователь выбрал псевдоним, Accept записывает id,",
+"  к которому он ведёт в этот момент; перед run-ом worfy разрешает псевдоним заново, и другой id — Needs Accept.",
+"",
+"### Планировщик (Q10, Q12)",
+"",
+"- `src/main/schedules/scheduler.ts`. Один таймер на ближайшую дату всех Active Schedules, не дольше часа, с",
+"  перепланированием (как `CheckScheduler` ловит смену часов и пояса). Время — `mainClock` (`src/main/clock.ts`), так",
+"  e2e фиксирует его через `WORFY_NOW`.",
+"- Без jitter: человек ждёт run в 07:40. Несколько Schedules на одну минуту стартуют подряд.",
+"- **Сон и закрытый worfy.** На старте main и на `powerMonitor` `resume` планировщик берёт даты после «последней",
+"  обработанной» до сейчас. Самая поздняя из них не старше 6 часов — один catch-up run, остальные — одна строка «Missed",
+"  (N)». Самая поздняя старше 6 часов — строка «Missed» и Attention item, run-а нет. На `suspend` таймер останавливается.",
+"- **Без пересечений.** Дата пришла, а прошлый run этого Schedule ещё идёт — строка «Skipped: previous run still in",
+"  progress», catch-up-а для неё нет. Run now в это время недоступен.",
+"- **2 часа.** От старта run-а по стенным часам. В срок worfy прерывает ход Session (Interrupt), через минуту без конца",
+"  хода — останавливает её; исход Timed out, уведомление.",
+"- **20 активных.** Accept или Resume 21-го Active Schedule на Machine отказывает с текстом «20 active schedules is the",
+"  limit on this machine. Pause one first.»",
+"- **Три ошибки подряд** — Schedule сам встаёт на паузу «after 3 failed runs», Attention item. Решено spec-ом без",
+"  владельца, по образцу backoff `CheckScheduler` и паузы задач ChatGPT; ошибкой считаются Error и Timed out, не",
+"  Skipped и не Needs you.",
+"- Keep-awake (`prevent-app-suspension`, как `src/main/autopilot/power.ts`) — только на время run-а, не между run-ами.",
+"",
+"### Limits (Q14, Q18)",
+"",
+"- `src/main/schedules/limits.ts` поверх нынешней проверки (`src/main/agent/limits-gate.ts`, вид `automatic`).",
+"  Порог — свой у Schedule, иначе глобальный. Окна по Vendor-у: у Claude — 5 часов и 7 дней, у Codex — primary и",
+"  secondary его плана (CONTEXT.md, Limits).",
+"- «Run перешёл бы порог» spec читает так: на момент старта доля окна уже на пороге или выше. Сколько съест сам run,",
+"  worfy заранее не знает. Тогда — строка «Skipped: Limits (5-hour window 84 % ≥ 80 %)», без уведомления и без",
+"  отложенного запуска.",
+"- Нет данных о Limits — как у `limits-gate` для вида `automatic` сейчас.",
+"- Только перед стартом (Q2 spec-а): run, который перешёл порог по ходу, не останавливается.",
+"- Отдельного предела на одновременные run-ы разных Schedules нет (Q6 spec-а).",
+"",
+"### Scheduled run (Q6, Q8, Q15, Q16)",
+"",
+"- `src/main/schedules/run.ts`. Шаги: проверить Project, модель, согласие и Limits; `git fetch` основной ветки",
+"  (без сети — от локальной, со строкой в истории); `git worktree add -b schedule/<slug>/<YYYY-MM-DD-HHmm>",
+"  <Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm> origin/<default>`; Session на Canvas Project-а с cwd в",
+"  этом worktree, unattended, первое сообщение — принятый текст.",
+"- **`<date>` с временем.** Q15 называет ветку `schedule/<name>/<date>`; у Hourly-правила несколько run-ов в день,",
+"  поэтому в «дате» есть часы и минуты.",
+"- **Папка worktree** — `.claude/worktrees/` внутри Project-а, как кладёт worktree-ы сам Claude Code: так ядро внимания и",
+"  Canvas узнают Project Session по её cwd (`projectOfPath`, `src/main/assistant/core/sources.ts`).",
+"- **Worktree после run-а.** Чистый worktree без коммитов сверх базы worfy удаляет вместе с веткой. С правками или",
+"  коммитами — оставляет; строка истории говорит «worktree kept» и даёт Remove worktree с подтверждением. Ветку с",
+"  коммитами worfy сам не удаляет никогда, и когда строка уходит за 50.",
+"- **Vendor.** Старт — через seam Vendor-ов (ADR-0094): Claude Code и Codex одним путём; Codex-у тот же unattended и та",
+"  же Approval policy (ADR-0098, «тот же ответ на Codex»).",
+"- **Права.** Auto-approval Project-а как есть (Off, Shadow, On). Корни Approval policy у scheduled run-а — его worktree,",
+"  его папка временных файлов `<WORFY_DATA_DIR>/schedule-tmp/<run>` (TMPDIR Session-а) и scratchpad Session-а; рабочая",
+"  копия Project-а и его `.scratch` — не корни. Это Amendment ADR-0098, пункт 3: текст — Ticket 01, код и test —",
+"  Ticket 13. Session без человека не меняет режим разрешений",
+"  ([ADR-0022](../../docs/adr/0022-unattended-session-refuses-permission-mode-change.md)).",
+"- **«Нужен человек».** Запрос в park (ADR-0098), ошибка входа Vendor-а, Limits кончились посреди run-а. worfy сразу",
+"  поднимает Attention item «<name> needs you» и шлёт уведомление; запрос в park ждёт, как в Autopilot-е",
+"  (`PARK_LIMIT_MS`, 60 минут, `src/main/agent/auto-approve/park.ts`). Без ответа — отказ с подсказкой, ход кончается, исход",
+"  Needs you. Session остаётся на Canvas: человек продолжает её сам, это уже не scheduled run.",
+"- **Исход.** Конец хода без запроса и ошибки — Done. Ошибка старта (worktree, Session, Vendor) или ошибка API — Error.",
+"  Уведомление — по таблице «Сбои и что видит пользователь» (Q16; подтвердил владелец 2026-12-03), через `src/main/notify.ts`: он работает и при выключенном",
+"  Assistant-е, а свои уведомления Assistant-а тогда молчат (`docs/features/assistant.md`, «While it is off…»).",
+"- **Перезапуск worfy посреди run-а** — по ADR-0108: Session продолжается сама, если обрыв не дольше часа; иначе исход",
+"  Interrupted. Предел 2 часа считается от первого старта.",
+"- **Attention item-ы** — новый источник `schedule` ядра внимания, виды: needs-you, missed, needs-accept, paused-after-failures,",
+"  project-not-found. Пункт лежит в папке данных Project-а (ADR-0114, решение 7). У Schedule, Project которого больше нет,",
+"  пункт держать негде: тогда только уведомление и состояние карточки (Ticket 06 проверяет, есть ли в ядре пункты без",
+"  Project-а).",
+"",
+"### Вид Schedules (Q9, Q19, Q20)",
+"",
+"- View button `schedules` — седьмая в реестре видов (`src/renderer/shell/views.tsx`) и в `VIEW_BUTTON_IDS`",
+"  (`src/shared/layout/view-buttons.ts`). Зона по умолчанию — Footer, после Runs; у пользователя с сохранённой",
+"  расстановкой её ставит туда же ремонт расстановки (`repairViewButtons`). Подпись «Schedules», tooltip «Schedules —",
+"  sessions that start by time on this machine», строка Command palette `view:schedules`. Бейдж — число Schedules в Needs",
+"  Accept и Paused after failures.",
+"- **Список.** Все Schedules этой Machine, по Project-ам, текущий Project сверху. Над списком — строка «Schedules run only",
+"  on this machine while worfy is open and the machine is awake.» и кнопка **New schedule**.",
+"- **Карточка Schedule.** Имя; Project; Vendor · модель; правило словами; «Next: …» или причина, почему дат нет; chip",
+"  состояния (Active, Paused, Needs Accept, Finished); последний исход. Кнопки: **Run now**, **Pause** / **Resume**,",
+"  **Edit**, **History**, **Delete**. Delete спрашивает «Delete schedule \"<name>\"? Its history goes too; worktrees and",
+"  branches stay.» с Delete и Cancel. Needs Accept показывает **Review and Accept**.",
+"- **Редактор** (New schedule и Edit; работает без Assistant-а, Q7). Поля: Name, Project, Vendor, Model, Prompt (точный",
+"  текст, моноширинный), When — пресеты (Once, Hourly, Daily, Weekdays, Weekly, Monthly, Custom), время, дни, Time zone",
+"  (по умолчанию пояс Machine), у Custom — поле RRULE; Limits — «Use global threshold (80 %)» или свои значения. Под When —",
+"  «Next runs:» и три даты от main; ошибка правила — под полем («More often than once an hour is not allowed»). Кнопки",
+"  **Accept** и **Cancel**. Для Project-а без git — «Schedules need a git repository: each run works in its own",
+"  worktree.», Accept неактивен. Правка Prompt, Project, Vendor или Model показывает «This change needs a new Accept»; кнопка",
+"  тоже **Accept**; остальные правки — **Save**.",
+"- **История** — панель под карточкой: до 50 строк (Q20), новые сверху. Плановое время, вид (Catch-up for 07:40, Run now),",
+"  исход с причиной, длительность, **Open Session**, ветка, PR, если есть, «worktree kept» с **Remove worktree**.",
+"",
+"### Assistant (Q7, Q9)",
+"",
+"- Tools `worfy-app` (`src/shared/assistant/app-tools.ts`): `schedules_list` (чтение); `schedule_propose` — карточка",
+"  нового Schedule; `schedule_change_propose` — карточка «было → станет» по образцу `src/shared/assistant/settings-change.ts`,",
+"  в том числе Pause, Resume и Delete как предложенная правка. Tool-а, который создаёт, меняет или удаляет сам, нет.",
+"- Карточка Schedule в чате — те же поля, что редактор, с правкой прямо в карточке; кнопки **Accept**, **Edit…**",
+"  (открывает редактор с полями карточки), **Dismiss**. Кнопка Delete на карточке «было → станет» удаления — тот же щелчок",
+"  пользователя, что Delete карточки в виде Schedules (Q9; CONTEXT.md, Schedule).",
+"- Текст prompt-а пишет Assistant, поэтому до Accept он виден целиком (граница 3 ADR-0114).",
+"- Режим обязанности для Schedule-ов не нужен: Assistant их только предлагает, ничего не делает сам.",
+"",
+"### Linked machine (Q17)",
+"",
+"- Каналы `schedules.list` и `schedules.history` — `project`, `read`; `schedules.pause` — `project`, `write`",
+"  (`src/shared/ipc/channels.ts`, ADR-0066, пункт 3). Остальные каналы правки — `local`: с Linked machine их не вызвать.",
+"- Окно Linked machine показывает вид Schedules той Machine без New schedule, Edit, Run now, Resume и Delete; Pause — при",
+"  Full access. Пауза с Linked machine пишет причину «Paused from <Machine>»; Resume — только на своей Machine.",
+"",
+"### Windows (Q11)",
+"",
+"- Settings → General, только на Windows: «Keep worfy running in the background while schedules are active» и «Start",
+"  worfy when I sign in» (`app.setLoginItemSettings`), обе выключены.",
+"- Пока первая включена и есть Active Schedule, `window-all-closed` не завершает worfy, а в tray стоит значок с пунктами",
+"  «Open worfy» и «Quit» (Q5 spec-а). Вторая стартует worfy без окна,",
+"  если включена первая, иначе — с окном.",
+"- Платформенный Ticket: вердикт Windows — CI job (ADR-0071, ADR-0086).",
+"",
+"### Предложение Amendment ADR-0114",
+"",
+"Spec только предлагает текст; ADR правит Ticket 01.",
+"",
+"> **Amendment 2026-MM-DD (worfy-schedules, Ticket 01).** Граница 3: щелчок Accept на карточке Schedule — щелчок",
+"> пользователя для каждого scheduled run-а этого Schedule, пока текст, Project, Vendor и модель те же, что при Accept.",
+"> main хранит отпечаток этих четырёх полей и перед каждым run-ом сверяет его; не совпало — run не стартует, Schedule",
+"> ждёт нового Accept. Session scheduled run-а получает ровно принятый текст. Правка любого из четырёх полей любым путём —",
+"> редактор, карточка «было → станет», файл, поправленный руками, — ждёт нового Accept. Assistant не создаёт, не меняет и",
+"> не удаляет Schedule сам. Правило действует и для Schedule, текст которого написал пользователь в форме.",
+"",
+"### ADR",
+"",
+"- **Новый ADR** (следующий свободный номер в момент Ticket-а 01): Schedule — сущность в папке данных Machine;",
+"  планировщик в main без ОС-планировщиков; согласие с отпечатком; worktree на каждый run; уведомления только об ошибке и",
+"  «нужен человек».",
+"- **Amendment ADR-0114** — выше. **Amendment ADR-0098, пункт 3** — корни scheduled run-а.",
+"- **Исключение ADR-0005** (предложение; текст пишет Ticket 01, принимает владелец). ADR-0005 говорит, что worfy ничего",
+"  не пишет в репозиторий Project-а; каждое прежнее исключение записано своим Amendment-ом (так ADR-0101 — папка Product",
+"  Session). Текст: «Amendment 2026-MM-DD (worfy-schedules). Исключение: для scheduled run-а main worfy сам делает",
+"  `git fetch` основной ветки, `git worktree add` на ветке `schedule/<slug>/<YYYY-MM-DD-HHmm>` в",
+"  `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>` и после run-а удаляет такой worktree вместе с веткой,",
+"  только если в нём нет правок и коммитов сверх базы. Другие ветки и worktree-ы worfy не трогает; ветку с коммитами не",
+"  удаляет никогда; запрет `worktree add` у экрана Changes (`src/main/changes/git.ts`) остаётся».",
+"- **Запись в инвентарь ADR-0005** — два файла папки данных.",
+"- Не меняются: ADR-0100 (очередь Epic-ов задаёт человек), ADR-0091 (`autopilot_start` из unattended Session",
+"  отклоняется), ADR-0066 (Pause с Linked machine — обычный канал `write`), ADR-0108 (продолжение после перезапуска),",
+"  [ADR-0024](../../docs/adr/0024-autopilot-wave-end-and-keep-awake.md) и [ADR-0097](../../docs/adr/0097-far-limits-wait-releases-keep-awake.md)",
+"  (keep-awake Autopilot-а; у scheduled run-а свой, на время run-а).",
+"- Тексты UI — английские ([ADR-0074](../../docs/adr/0074-harness-neutral-by-language-and-project.md)).",
+"",
+"## Сбои и что видит пользователь",
+"",
+"| Случай | Что делает worfy | История | Attention item | Уведомление |",
+"|---|---|---|---|---|",
+"| Mac спал, пропуск ≤ 6 ч | один catch-up run за последнюю дату | Catch-up for HH:MM; Missed (N−1), если дат несколько | — | — |",
+"| Mac спал или worfy закрыт, пропуск > 6 ч | run-а нет | Missed (N) | да | — |",
+"| worfy закрыт посреди run-а ≤ 1 ч | Session продолжается (ADR-0108) | исход по концу | — | — |",
+"| worfy закрыт посреди run-а > 1 ч | — | Interrupted | — | да |",
+"| Windows, окно закрыто, фон выключен | worfy завершён — как «worfy закрыт» | Missed / Catch-up | > 6 ч | — |",
+"| Limits на пороге или выше | run-а нет | Skipped: Limits (окно и доля) | — | — |",
+"| Limits кончились посреди run-а | ход стоит | Needs you | да | да |",
+"| Прошлый run ещё идёт | run-а нет | Skipped: previous run still in progress | — | — |",
+"| Project на паузе (worfy-polish 183) | run-а нет; Run now человеком идёт | Skipped: Project is paused | — | — |",
+"| Run дольше 2 ч | Interrupt, потом остановка | Timed out | — | да |",
+"| Запрос в park | ждёт до 60 мин | Needs you, если без ответа | да | да |",
+"| Project удалён из worfy или папки нет | Schedule на паузу «Project not found» | Skipped: Project not found | если есть где держать | да |",
+"| Модели нет у Vendor-а | run-а нет | Skipped: model not available | да | да |",
+"| Текст, Project, Vendor или модель поменялись без Accept | Needs Accept | Skipped: consent lost | да | да |",
+"| Ошибка worktree или старта Session | — | Error (причина) | — | да |",
+"| Три ошибки подряд | Schedule на паузу | — | да | да |",
+"| Нет сети для `git fetch` | worktree от локальной основной ветки | пометка в строке | — | — |",
+"",
+"## Приватность",
+"",
+"- Schedules, тексты prompt-ов и история лежат только в папке данных этой Machine; в репозиторий Project-а и в облако",
+"  worfy их не шлёт. Наружу идут только вызовы модели самой Session и `git fetch` — как у любой Session.",
+"- Log main пишет id Schedule и run-а, исход и причину; текст prompt-а — никогда.",
+"- Уведомление называет имя Schedule и Project, не текст prompt-а: уведомления уходят и Linked machine-ам (ADR-0066,",
+"  «Последствия»).",
+"- Linked machine с Read only видит текст prompt-а: это то же доверие, что транскрипт Session (ADR-0066, пункт 7).",
+"- Текст, который Assistant написал по прочитанному в Slack или PR, может нести prompt injection. Защита — граница 3:",
+"  пользователь видит весь текст до Accept, а отпечаток не даёт поменять его после.",
+"- Fixture-ы и снимки test-ов — без домашних путей и имён Machine.",
+"",
+"## Решения по test-ам",
+"",
+"- Без моделей и без сети: Session — `WORFY_AGENT=fake` (`src/main/agent/fake-query.ts`), Codex — `WORFY_CODEX=fake`",
+"  (`test/fixtures/codex-app-server/fake-app-server.mjs`), Limits — fixture `limits.json` во временном `WORFY_DATA_DIR`,",
+"  время — fake timers vitest и `WORFY_NOW` в e2e. Сначала падающий test в каждом Ticket-е с кодом.",
+"- **Unit.**",
+"  - `test/unit/schedule-recurrence.test.ts` — пресеты ↔ поля; отказ на `BYMINUTE` с двумя значениями, `FREQ=MINUTELY`,",
+"    `BYSETPOS`; три даты для Weekdays, Monthly 31-го (месяцы без 31-го пропускаются), `COUNT`, `UNTIL`; DST вперёд и назад",
+"    в Europe/Berlin и America/New_York; фраза.",
+"  - `test/unit/schedule-store.test.ts` — отпечаток; файл, поправленный руками, → Needs Accept; 21-й Active — отказ; 51-я",
+"    строка вытесняет первую; нечитаемый файл переименован, остальные Schedules целы.",
+"  - `test/unit/schedule-scheduler.test.ts` — запуск в срок; пропуск 3 ч → один catch-up и «Missed (N−1)»; пропуск 8 ч →",
+"    Missed и Attention item; `suspend`/`resume`; пересечение; 2 часа → Timed out; три ошибки → пауза; смена пояса",
+"    Machine не двигает дату.",
+"  - `test/unit/schedule-limits.test.ts` — глобальные 80 %, недельный выключен и включён, порог Schedule поверх",
+"    глобального, окна Codex, нет данных.",
+"  - `test/unit/schedule-run-outcome.test.ts` — события Session → Done, Needs you, Error; park → Attention item и",
+"    уведомление; уведомлений нет на Done, Missed и Skipped из-за Limits, идущего run-а или паузы Project-а.",
+"  - `test/unit/schedule-approval-roots.test.ts` — запись в worktree run-а — allow; в рабочую копию Project-а — не allow;",
+"    `git push` — park.",
+"  - `test/unit/schedules-view.test.tsx`, `test/unit/schedule-editor.test.tsx` — состояния карточки, Delete с",
+"    подтверждением, «This change needs a new Accept», три даты, Accept неактивен без git.",
+"  - `test/unit/assistant-schedule-tools.test.ts` — нет tool-а, который пишет; форма карточек.",
+"  - `test/unit/view-buttons.test.ts` — старая расстановка получает `schedules` в Footer; `test/unit/link-access.test.ts` —",
+"    `schedules.list` и `schedules.history` — `read`, `schedules.pause` — `write`.",
+"- **Contract.**",
+"  - `test/contract/schedule-worktree.test.ts` — настоящий git во временном repo: ветка `schedule/<slug>/<date>`, база,",
+"    чистый worktree удалён, worktree с коммитом оставлен; на Windows runner-е тоже (пути).",
+"  - `test/contract/schedule-codex-start.test.ts` — fake app-server Codex получает ровно принятый текст и unattended.",
+"- **E2E** (каждый новый spec — строка в `scripts/e2e-specs.table.json`).",
+"  - `test/e2e/schedules.spec.ts` — Assistant выключен; New schedule, три даты, Accept; `WORFY_NOW` за 30 с до даты → Node",
+"    Session с принятым текстом и строка Done; Pause/Resume; Delete с подтверждением; View button переносится в Header.",
+"  - `test/e2e/schedules-missed.spec.ts` — старт worfy с последней датой 3 ч назад → один catch-up; 8 ч назад → Missed и",
+"    Attention item.",
+"  - `test/e2e/schedules-assistant.spec.ts` — fake Assistant предлагает карточку → Accept; карточка смены модели →",
+"    Needs Accept до Accept.",
+"  - `test/e2e/schedules-linked.spec.ts` — Linked machine видит список без кнопок правки; Pause при Full access; отказ при",
+"    Read only.",
+"",
+"## Ticket-ы",
+"",
+"15 Ticket-ов. Каждый — один PR со своими test-ами; «Готово, когда» каждого кончается пунктом: `pnpm lint`,",
+"`pnpm typecheck`, `pnpm test` — exit 0, `ci-ok` зелёный на head PR. Номера 01–12 — как в первом черновике; корни",
+"Approval policy выделены из 06 в новый Ticket 13 (возражение 3 critic-а), приёмка стала 14; 15 добавлен 2026-12-03.",
+"",
+"1. **01 — ADR Schedule-ов, Amendment-ы и исключение ADR-0005.** Новый ADR, Amendment ADR-0114 (граница 3) и ADR-0098",
+"   (пункт 3, корни), Amendment ADR-0005 — исключение: main сам делает worktree-ы и ветки `schedule/*` в репозитории",
+"   Project-а и удаляет чистые (раздел «ADR»); запись в инвентарь ADR-0005. Только документы. Агент. Blocked by: —.",
+"   Готово, когда: владелец принял ADR и три Amendment-а, они и строка инвентаря в `main`.",
+"2. **02 — Правило повтора.** `src/shared/schedules/recurrence.ts`: подмножество RRULE, пресеты, IANA-пояс, N дат, DST,",
+"   проверка «раз в час», фраза. Агент. Blocked by: —.",
+"   Готово, когда: `schedule-recurrence.test.ts` зелёный, включая DST в двух поясах.",
+"3. **03 — Хранилище и согласие.** `src/main/schedules/store.ts`: два файла, отпечаток, Needs Accept, 20 активных, 50",
+"   строк; каналы IPC с пометками `local`/`read`/`write`. Агент. Blocked by: 02.",
+"   Готово, когда: `schedule-store.test.ts` и строки `link-access.test.ts` зелёные.",
+"4. **04 — Порог Limits.** `src/main/schedules/limits.ts` и Settings → Schedules (5-часовое окно, недельный), поле порога",
+"   у Schedule. Агент. Blocked by: 03.",
+"   Готово, когда: `schedule-limits.test.ts` зелёный, Settings показывает оба порога со значениями по умолчанию.",
+"5. **05 — Планировщик.** `src/main/schedules/scheduler.ts`: таймер, catch-up ≤ 6 ч, Missed, сон, пересечения, 2 часа,",
+"   три ошибки, keep-awake на run; запуск в `src/main/index.ts`. Агент. Blocked by: 04, 06.",
+"   Готово, когда: `schedule-scheduler.test.ts` и `schedules-missed.spec.ts` зелёные.",
+"6. **06 — Scheduled run.** `src/main/schedules/run.ts`: worktree и ветка, Session Claude Code и Codex с принятым текстом,",
+"   исходы, Attention item-ы источника `schedule`, уведомления, ADR-0108; корни берёт из Ticket-а 13. Агент.",
+"   Blocked by: 03, 13.",
+"   Готово, когда: `schedule-run-outcome`, `schedule-worktree`, `schedule-codex-start` зелёные.",
+"7. **07 — Вид Schedules.** View button `schedules` (Footer по умолчанию), список, карточка, Pause/Resume, Delete с",
+"   подтверждением, история; без Run now (он в Ticket-е 08). Агент. Blocked by: 03.",
+"   Готово, когда: `schedules-view.test.tsx` и `view-buttons.test.ts` зелёные, снимки обеих тем приложены.",
+"8. **08 — Редактор и Run now.** New schedule и Edit: поля, пресеты, Custom RRULE, пояс, три даты от main, порог,",
+"   Accept/Save, проверка git; кнопка Run now на карточке. Агент. Blocked by: 02, 05, 07, 15.",
+"   Готово, когда: `schedule-editor.test.tsx` и `schedules.spec.ts` зелёные с выключенным Assistant-ом, Run now стартует run.",
+"9. **09 — Assistant.** Tools `schedules_list`, `schedule_propose`, `schedule_change_propose`; карточки в чате; Delete",
+"   только кнопкой. Агент. Blocked by: 05, 08.",
+"   Готово, когда: `assistant-schedule-tools.test.ts` и `schedules-assistant.spec.ts` зелёные.",
+"10. **10 — Linked machine.** Вид Schedules в окне Linked machine только для чтения, Pause при Full access, причина",
+"    «Paused from <Machine>». Агент. Blocked by: 07.",
+"    Готово, когда: `schedules-linked.spec.ts` зелёный.",
+"11. **11 — Windows: фон и вход.** Две настройки, `window-all-closed`, `setLoginItemSettings`, значок в tray (Q5 spec-а).",
+"    Платформенный. Агент.",
+"    Blocked by: 05.",
+"    Готово, когда: на Windows CI job закрытое окно при включённом фоне не завершает worfy, обе настройки выключены по",
+"    умолчанию.",
+"12. **12 — Документация en и ru.** `docs/features/schedules.md` и `docs/features/ru/schedules.md`; правки `app-shell`,",
+"    `assistant`, `link`; CONTEXT.md — View button с семью видами. Агент. Blocked by: 05–11, 13, 15.",
+"    Готово, когда: страницы en и ru говорят одно и то же и называют все случаи таблицы сбоев.",
+"13. **13 — Корни Approval policy scheduled run-а.** `src/main/agent/auto-approve/roots.ts` и контекст политики для",
+"    scheduled run-а: корни — его worktree, папка `<WORFY_DATA_DIR>/schedule-tmp/<run>` и scratchpad Session-а; рабочая",
+"    копия Project-а и `.scratch` — не корни; push — park, как раньше. Код по Amendment-у ADR-0098 из Ticket-а 01.",
+"    Агент. Blocked by: 01, 03.",
+"    Готово, когда: `schedule-approval-roots.test.ts` зелёный, прежние test-ы Approval policy не менялись.",
+"14. **14 — Приёмка владельцем.** Mac Stable и ПК, ручные пункты раздела «Готово, когда». Владелец. Blocked by: 01–13, 15;",
+"    `blocked --waits owner`.",
+"    Готово, когда: владелец принял Epic.",
+"15. **15 — Codex: отказ push.** Hook guard Harness-а при признаке scheduled run-а на Codex отказывает `git push` и",
+"    `gh pr create` (ADR-0118, «Как держится Q1 spec-а»). Агент. Blocked by: 06.",
+"    Готово, когда: test-ы guard-а зелёные, Autopilot на Codex и Claude Code — как раньше.",
+"",
+"## Волны",
+"",
+"| Wave | Ticket-ы | Blocked by | Почему так |",
+"|---|---|---|---|",
+"| 1 | 01, 02 | — | ADR — только `docs/adr/`; правило — только `src/shared/schedules/` |",
+"| 2 | 03 | 02 | хранилище держит правило в схеме |",
+"| 3 | 04, 13, 07 | 03 / 01, 03 / 03 | порог (`src/main/schedules/limits.ts`, Settings), корни (`auto-approve/roots.ts`), вид (`src/renderer/schedules/`, `views.tsx`, `view-buttons.ts`): общих файлов нет |",
+"| 4 | 06, 10 | 03, 13 / 07 | run (`run.ts`) и окно Linked machine (`ScheduleCard.tsx`, `link-access`) |",
+"| 5 | 05, 15 | 04, 06 / 06 | планировщику нужны порог и run (`scheduler.ts`, `index.ts`) |",
+"| 6 | 08, 11 | 02, 05, 07, 15 / 05 | e2e редактора и Run now ждут планировщик и run; Windows правит `index.ts` после 05 |",
+"| 7 | 09 | 05, 08 | карточки чата повторяют поля редактора |",
+"| 8 | 12 | 05–11, 13, 15 | документация по сделанному |",
+"| 9 | 14 | 01–13, 15 | приёмка |",
+"",
+"Wave, которую берут в работу, вычисляется заново в момент запуска (CONTEXT.md, термин Wave); таблица — прогноз по",
+"Blocked by и спискам файлов. 11 ждёт 05 не по смыслу, а потому что оба правят `src/main/index.ts`. Wave-ов на одну больше,",
+"чем в первом черновике, зато test «Готово, когда» каждого Ticket-а может стать зелёным, когда Ticket начат (critic,",
+"«Alternative»).",
+"",
+"## Риски",
+"",
+"- **Run без человека в обед.** Catch-up ≤ 6 ч может запустить «утренний» run в 13:00. Карточка и история помечают",
+"  catch-up; prompt может сам проверить время. Порог 6 ч решён владельцем (Q10).",
+"- **Расход Limits.** 20 Schedules раз в час — до 20 run-ов в час на одной Machine. Против — порог Limits до старта и",
+"  пределы Q12; всё же это расход подписки пользователя, а не Assistant-а: доля Assistant-а (Ticket 27 worfy-assistant)",
+"  scheduled run-ы не считает.",
+"- **Push и PR.** Approval policy никогда не одобряет push сама (ADR-0098, пункт 4): Schedule, prompt которого просит PR,",
+"  каждый раз упрётся в park и Attention item (Q1 spec-а).",
+"- **Worktree-ы копятся.** Hourly-Schedule с правками даёт до 24 оставленных worktree-ов в день. История показывает их, и",
+"  Remove worktree рядом; автоудаления с коммитами нет.",
+"- **Windows в фоне.** Без окна worfy виден только значком в tray (Q5 spec-а); повторный запуск открывает окно",
+"  (единственный экземпляр, `requestSingleInstanceLock`, `index.ts:96`).",
+"",
+"## Вопросы владельцу",
+"",
+"Открытых вопросов нет: владелец ответил на все шесть 2026-11-28 («все да», раздел «Решения владельца по вопросам",
+"spec-а»).",
+"",
+"## Готово, когда",
+"",
+"- [ ] Schedule создаётся в форме при выключенном Assistant-е и карточкой в чате; оба пути кончаются Accept.",
+"- [ ] Три ближайшие даты считает main; правило чаще раза в час не принимается; DST в двух поясах верен.",
+"- [ ] Scheduled run — Session на Canvas в worktree на ветке `schedule/<slug>/<YYYY-MM-DD-HHmm>` с ровно принятым текстом,",
+"      Claude Code и Codex.",
+"- [ ] Правка текста, Project-а, Vendor-а или модели без Accept не даёт run-у стартовать; Schedule — Needs Accept.",
+"- [ ] Пропуск ≤ 6 ч — один catch-up; старше — строка истории и Attention item; run-ы одного Schedule не пересекаются; run",
+"      не дольше 2 часов; больше 20 активных нельзя.",
+"- [ ] Порог Limits — глобальный в Settings (80 %, недельный выключен) и свой у Schedule; run выше порога пропущен со",
+"      строкой.",
+"- [ ] Уведомление — по таблице «Сбои и что видит пользователь»; «нужен человек» — Attention item.",
+"- [ ] View button Schedules переносится между зонами; история хранит 50 run-ов; Delete — только кнопкой с подтверждением.",
+"- [ ] Linked machine видит Schedules без правки; при Full access ставит на паузу, при Read only только смотрит.",
+"- [ ] На Windows обе настройки есть и выключены по умолчанию; в фоне — значок в tray с «Open worfy» и «Quit».",
+"- [ ] ADR, Amendment-ы ADR-0114 и ADR-0098, исключение ADR-0005 для worktree-ов и веток `schedule/*`, строка инвентаря",
+"      ADR-0005, страницы Feature en и ru.",
+"- [ ] (вручную) Владелец принял Epic на Mac и на ПК.",
+""]</script>
+<script type="application/json" id="d-tickets">{"01":{"head":[
+"",
+"Type: task",
+"Status: done 2026-12-03T06:23Z",
+"PR: #2531",
+"Branch: worfy-schedules/01",
+"Blocked by: None — can start immediately",
+"Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реализации» («Согласие», «Scheduled run», «Предложение",
+"Amendment ADR-0114», «ADR»); «Модель данных» («Где лежит»); решения владельца Q3, Q15 grilling-а и Q1, Q4 spec-а; разбор",
+"critic-а, возражение 1; «Волны», Wave 1",
+"",
+"Кто: агент. Глубина ревью — `medium`. Только документы, кода нет.",
+""],
+"itog":[
+"## Итог",
+"",
+"Только документы. До 2026-12-03 всё было предложено владельцу: статус ADR-0118 был «предложен», каждый Amendment",
+"«действует с его принятием владельцем».",
+"",
+"- **ADR-0118** — `docs/adr/0118-schedules.md`: решения с номерами Q grilling-а и spec-а, решения владельца 2026-12-02 по",
+"  Ticket-у 02, что не меняется (ADR-0100, 0091, 0066, 0108 и ещё пять), открытое, варианты.",
+"- **Amendment-ы 2026-12-02**, последними: ADR-0114 (граница 3 — текст spec-а и Q4 spec-а), ADR-0098 (пункт 3, корни),",
+"  ADR-0005 (исключение — текст spec-а; инвентарь — два файла).",
+"- **`CONTEXT.md`, Schedule:** «любая правка ждёт нового Accept» стало «правка любого из них»: имя, правило и порог согласия",
+"  не снимают. Страницы Feature не правились: ни одна их фраза не стала неверной.",
+"",
+"**Владелец 2026-12-03 принял ADR-0118 и три Amendment-а и выбрал вариант (г); таблицу уведомлений подтвердил.** Тексты",
+"после принятия: статус ADR-0118, «принято владельцем 2026-12-03» у трёх Amendment-ов, раздел «Как держится Q1 spec-а»",
+"вместо открытого пункта 1, строка инвентаря `pause.json` (worfy-polish 183) и правки Ticket-ов 05, 06 и 13.",
+"",
+"**Что было вопросом владельцу, кроме текстов** (теперь ADR-0118, «Как держится Q1 spec-а»). Q1 spec-а «push всегда ждёт",
+"владельца» одной Approval policy не держится. unattended Session Claude Code идёт в `bypassPermissions`",
+"(`src/main/vendors/claude/options.ts:932`), и простой `git push` до политики по умолчанию не доходит; unattended Codex",
+"идёт в Full access и не спрашивает вовсе (ADR-0098, «Codex»). park политики бывает только при On. Нужно было выбрать до",
+"Ticket-ов 13 и 06: (а) hook отказывает — меняет Q1; (б) известная граница; (в) другой режим — меняет ADR-0022; (г) hook",
+"ждёт человека — рекомендация, держит Q1 дословно на Claude Code, на Codex — отказ.",
+"",
+"Решено по ходу, где spec молчит или спорит с собой:",
+"",
+"- «Чистый» worktree: `git status` пуст (untracked — правка), коммитов нет ни на ветке, ни на HEAD; не ясно — остаётся.",
+"- Remove worktree — в исключении ADR-0005: в тексте spec-а его там не было, а в решении о run-е он есть; ветка с",
+"  коммитами остаётся.",
+"- Off и Shadow: park-а нет, запрос получает отказ, как у Run-а (ADR-0098, пункт 1).",
+"- Правило git пункта 4 ADR-0098 действует в worktree run-а, и только на Claude Code: на Codex git не одобряется никогда.",
+"- Исключение ADR-0005 покрывает и fetch Project-а, которого не показывает ни одно окно: ADR-0107 его не делает.",
+"- Уведомления: три исхода называют spec («Scheduled run», «Готово, когда») и Ticket-ы 01 и 06, таблица сбоев — ещё",
+"  Interrupted и остановки, после которых Schedule ждёт человека. В ADR — таблица.",
+"- Отпечаток не ловит процесс, который перепишет файл вместе с ним: записано в ADR.",
+"",
+"Открытое для Ticket-а 06: `--no-track` и hooks репозитория у `git worktree add`; пункт Schedule-а без Project-а (ядро уже",
+"держит пункты всей Machine, `assistant/items.json`); исход при cap 2 ADR-0108.",
+"",
+"Где сверено: `src/main/agent/auto-approve/policy.ts` (порядок, push), `roots.ts`, `run-approval.ts`,",
+"`src/main/workflow/fetch.ts` и ADR-0107, пункты 3 и 6 (fetch уже есть у показанного Project-а),",
+"`src/main/vendors/claude/options.ts:466-494` и `session.ts:292-307` (hook ждёт человека, unattended — нет),",
+"`src/main/agent/product-guard.ts:22-27`, `harness/hooks/guard.mjs:2119`, `src/main/changes/git.ts` (`EXACT_FORMS`),",
+"`src/main/autopilot/chat-confirm.ts` (`UNATTENDED_MESSAGE`), `src/main/vendors/claude/query.ts:499` (hook памяти в любой",
+"unattended Session), `harness/lib/protected-areas.cjs` (`openPlaces`: TMPDIR открыт).",
+"",
+"Проверки: `pnpm lint` (в нём `check-feature-docs` и `evidence-check`) — exit 0; `pnpm typecheck` — exit 0; семь файлов",
+"test-ов о документах и правиле повтора — exit 0; `story-check` — exit 0; gate fast — exit 0 с «nothing ran» (в diff только",
+"документы, это не зелёный). Полный `pnpm test` не гонялся: его гонит CI.",
+""],
+"body":null},
+"02":{"head":[
+"",
+"Type: task",
+"Status: done 2026-12-02T19:48Z",
+"PR: #2527",
+"Branch: worfy-schedules/02",
+"Blocked by: None — can start immediately",
+"Source: [spec.md](../spec.md), «Ticket-ы», 02; «Модель данных» (правило); «Решения по реализации» («Правило повтора»);",
+"«Решения по test-ам» (`schedule-recurrence.test.ts`); решения владельца Q12, Q13 grilling-а; «Волны», Wave 1",
+"",
+"Кто: агент. Глубина ревью — `medium`.",
+""],
+"itog":[
+"## Итог",
+"",
+"`src/shared/schedules/recurrence.ts` — правило повтора Schedule-а; в нём `recurrenceRuleSchema` (zod, все проверки),",
+"`parseRule` (поля → правило или текст отказа), `parseRrule` и `formatRrule` (строка RRULE), `nextOccurrences`,",
+"`ruleOfPreset` и `presetOfRule`, `describeRule`. Из своего кода модуль берёт только `knownTimeZone`",
+"(`src/shared/assistant/schedule/work-hours.ts`).",
+"",
+"Решено по ходу, где spec молчит:",
+"",
+"- **Часть, которой нет, берётся из начала** (RFC 5545): без `BYMINUTE` — минута `DTSTART`, без `BYHOUR` — её час",
+"  (кроме HOURLY), без `BYDAY` у WEEKLY и без `BYMONTHDAY` у MONTHLY — её день. Так минута всегда одна.",
+"- **Начало, которого правило не держит, — не дата** и в `COUNT` не входит: Weekdays с субботы начинается в понедельник.",
+"- **`BYDAY` с номером** (`1MO`, `-1FR`) принят в MONTHLY, `BYMONTHDAY` — и отрицательный (`-1` — последний день): это",
+"  значения частей подмножества. `WKST` в подмножество не входит и отклоняется; неделя начинается с понедельника.",
+"- **`UNTIL` включительно**, трёх видов: дата — весь день в поясе правила; стенное время; момент с `Z`. `COUNT` вместе с",
+"  `UNTIL` — отказ, как в RFC 5545. `UNTIL` раньше начала — правило без дат, не отказ.",
+"- **Сдвиг при переходе вперёд — на величину перехода** (смещение до перехода, RFC 5545): час почти везде, полчаса на",
+"  Lord Howe. Две даты правила, которые из-за сдвига совпали, — одна дата, и `COUNT` считает её раз.",
+"- **Hourly идёт по стенному времени:** в ночь перевода назад второй повторённый час — не дата, между соседними датами",
+"  два часа. Это правило «первое из двух», применённое ко всем правилам подмножества.",
+"- **Проверка по 500 датам** ловит одно: пояс, где перевод не на целый час. В Australia/Lord_Howe правило раз в час",
+"  отклоняется, когда перевод вперёд попадает в первые 500 дат; начатое раньше принимается, и в ту ночь две его даты",
+"  идут через 30 минут. Так велит spec; ровно час через переход принимается.",
+"- **Предел поиска — 100 лет** за `after` и за началом: им кончается правило, которое никогда не наступает",
+"  (`FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=31` с апреля). Такое правило — без дат, не отказ (решение владельца 2026-12-02,",
+"  Q6, ниже). `after` у самого конца того, что вмещает `Date`, — пустой список.",
+"- **`INTERVAL` и `COUNT` — до 999 999 999**, одинаково в полях и в строке RRULE.",
+"- **Пояс** — имя IANA: смещение (`+02:00`), которое Intl принимает, отклоняется. Начало — с 1970 года.",
+"- Пресет берёт время из начала, поэтому правило с `BYHOUR` не своего начала — Custom; Weekly с пн по пт — Weekdays.",
+"- Фраза правила HOURLY с `INTERVAL` и `BYHOUR` называет только часы, которые наступают (с учётом `BYDAY`).",
+"",
+"Решение владельца 2026-12-02, Q6:",
+"",
+"- Правило без единой даты модуль принимает. Отказывают ему редактор (Ticket 08) и хранилище при Accept (Ticket 03)",
+"  текстом «This rule has no dates».",
+"- Приняты три выбора этого Ticket-а: начало, которого правило не держит, — не run; Hourly идёт по стенному времени с",
+"  промежутком в два часа в ночь перевода назад; правило кончается по `COUNT` или по `UNTIL`, не по обоим.",
+"",
+"Время на этой Machine (Electron Node, правило с `DTSTART` 1990-01-01, три даты после 2026-12-02; первый вызов / повтор):",
+"`FREQ=HOURLY` 0,08 / 0,02 мс; `FREQ=MONTHLY;BYMONTHDAY=31` 0,05 / 0,04 мс; `FREQ=DAILY;COUNT=20000` 9 / 2 мс; худшее —",
+"`FREQ=HOURLY;COUNT=900000` 29 / 17 мс; правило, которое не наступает никогда, — 10 мс. Проверка правила с 500 датами —",
+"2–13 мс в первый раз для пояса. Test держит не время, а число вопросов к Intl.",
+""],
+"body":null},
+"03":{"head":[
+"",
+"Type: task",
+"Status: done 2026-12-02T20:54Z",
+"PR: #2532",
+"Branch: worfy-schedules/03",
+"Blocked by: 02",
+"Source: [spec.md](../spec.md), «Ticket-ы», 03; «Модель данных»; «Решения по реализации» («Согласие», «Планировщик» —",
+"20 активных, «Linked machine» — каналы); решения владельца Q3, Q12, Q17, Q20 grilling-а и Q3, Q4 spec-а; «Волны», Wave 2",
+"",
+"Кто: агент. Глубина ревью — `medium`.",
+""],
+"itog":[
+"## Итог",
+"",
+"`src/shared/schedules/schedule.ts` — схемы Schedule, scheduled run и текст причины паузы; `src/main/schedules/store.ts` —",
+"`ScheduleStore` над двумя файлами папки данных; девять каналов `schedules.*`: `list`, `history` — `project`, `read`,",
+"`pause` — `project`, `write`, остальные шесть — `local`. `src/shared/ipc/channels.ts` не правился: пометку несёт файл",
+"домена (ADR-0006). `nextOccurrences` и схема правила — из Ticket-а 02.",
+"",
+"Решение владельца 2026-12-02, Q6: правилу без единой даты store отказывает текстом «This rule has no dates» — при Accept",
+"нового и прежнего Schedule и при Save нового правила. Правило, все даты которого прошли, принимается: Finished.",
+"",
+"Решено по ходу, где spec молчит:",
+"",
+"- **Состояние не хранится, его считает `stateOf`:** Needs Accept (согласие не держится), потом Finished, Paused, Active.",
+"  Finished считается от последней обработанной даты (`handledUntil`), не от часов: у Once дата, которая наступила сейчас,",
+"  ещё ждёт run-а.",
+"- **`schedules.create` — это Accept нового Schedule:** запись и согласие одной записью файла, черновиков нет.",
+"  `schedules.accept` несёт поля с экрана пользователя: согласие даётся тому, что он видел, а не тому, что к этой минуте",
+"  лежит в файле. `schedules.update` (Save) согласия не даёт: другой текст, Project, Vendor или модель",
+"  стирают его (`consent: null`), и Save прежнего текста его не возвращает — нужен новый Accept (Amendment ADR-0114). Save",
+"  без перемены этих четырёх полей согласие оставляет. Правка файла мимо worfy только перестаёт совпадать с отпечатком.",
+"- **Accept паузу не снимает,** только Resume; вторая Pause первой причины не меняет. Нечитаемая причина паузы — пауза.",
+"- **Даты до Accept, до Resume и до нового правила не догоняются:** `handledUntil` становится «сейчас».",
+"- **Предел 20** держится на любом переходе в Active: create, accept, resume и update, у правила которого снова есть даты.",
+"- **Slug хранится и уникален в Project-е:** `a b` и `a-b` дают `a-b` и `a-b-2`; имя без латиницы и цифр — `schedule`.",
+"  Имя уникально без учёта регистра.",
+"- **Модель:** `model` — точный id, `modelAlias` — псевдоним, который выбрал пользователь, или null. Сам псевдоним store не",
+"  разрешает: `consentHolds(id, model)` требует id, к которому он ведёт сейчас (null — никуда не ведёт, согласия нет), а",
+"  `dropConsent` снимает согласие (Ticket-ы 06 и 08).",
+"- **Одна нечитаемая запись** в `schedules.json` (новой сборки после Roll back, или поправленная руками) пропускается и",
+"  остаётся в файле как есть; в интерфейсе её нет, в log — строка без prompt-а. Целиком нечитаемый файл",
+"  переименовывается. Ключи новой сборки сохраняются. Delete убирает все записи с этим id. Так же, по строке, читается",
+"  история: незнакомая строка остаётся в файле и не показывается. История, которую не открыть, даёт `lastRun: null` только",
+"  своему Schedule.",
+"- **Log о файле, который не JSON,** называет только файл и «not valid JSON»: текст ошибки разбора нёс кусок prompt-а. Это",
+"  правка общего `src/main/storage/json-file.ts` вне «Где в коде», по решению оркестратора в review круга 1.",
+"- **Linked machine** видит Schedules только тех Project-ов, которые видит сама: не `localOnly` и ещё в списке. Имя Machine",
+"  в причине паузы — одна строка до 100 символов.",
+"- **`schedules.runNow`** объявлен `local` и отказывает: run — Ticket-ы 06 и 08. События «список изменился» нет: его здесь не",
+"  просили, но виду (Ticket 07) оно понадобится.",
+"- `list` несёт `next` (ближайшая дата у Active) и `lastRun` — их показывает карточка Ticket-а 07.",
+"",
+"Время: разбор правила с 500 датами — 0,4–9 мс; ответ `schedules.list` на 20 Schedules проверял его на каждом вызове за",
+"50 мс. Теперь разобранные записи держатся по их тексту, а ответ проверяет только части правила: 2 мс.",
+"",
+"Инвентарь ADR-0005 для двух файлов — Ticket 01, страница `docs/features/schedules.md` — Ticket 12.",
+""],
+"body":null},
+"04":{"head":[
+"",
+"Type: task",
+"Status: done 2026-12-02T21:48Z",
+"PR: #2536",
+"Branch: worfy-schedules/04",
+"Blocked by: 03",
+"Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решения по реализации» («Limits»); решения владельца Q14, Q18 (в)",
+"grilling-а и Q2, Q6 spec-а; «Волны», Wave 3",
+"",
+"Кто: агент. Глубина ревью — `medium`.",
+""],
+"itog":[
+"## Итог",
+"",
+"`src/main/schedules/limits.ts` — `mayStart(schedule)`: `{ ok: true }` или `{ ok: false, window, share, threshold }`; окно —",
+"его название («5-hour», «7-day», у Codex «5h», «weekly»), доля и порог — в процентах. Глобальные пороги — поле",
+"`scheduleLimits` в `app-settings.json`: `{ fiveHour, week }`, только выбранное; `scheduleThresholdsOf` дополняет его до",
+"80 % и выключенной недели. Renderer получает поле через прежний `appSettings` (`local`). Settings → Workflow → Schedules —",
+"`src/renderer/settings/SchedulesSection.tsx`. `mayStart` пока никто не зовёт: это Ticket-ы 05 и 06.",
+"",
+"Вне «Где в коде», без чего поле не хранится и раздел не виден: `src/main/settings/store.ts` (чтение, слияние и сравнение",
+"поля), `test/contract/app-settings.test.ts`, `test/unit/settings-dialog.test.tsx` (список разделов) и страница",
+"`docs/features/app-shell.md` (таблицы раздела Settings). `src/main/agent/limits-gate.ts` не правился.",
+"",
+"Решено по ходу, где spec молчит:",
+"",
+"- **Порог вместо порога, не вместе с ним:** 80 % из `limits-gate` не проверяется вторично, иначе порог выше 80 % не",
+"  действовал бы. Свой порог Schedule заменяет оба глобальных, и недельный тоже.",
+"- **Предупреждение Vendor-а (`allowed_warning`) run не держит,** хотя вид `automatic` в `limits-gate` его держит: у",
+"  предупреждения нет порога, которым отвечает `mayStart`, и недельное предупреждение останавливало бы run-ы при",
+"  выключенном недельном пороге (Q18).",
+"- **Отказ (`rejected`; у Codex — 100 %) держит run всегда,** и при выключенном пороге, и в окне любого имени, как в",
+"  `limits-gate`: доля 100, порог — его же или 100.",
+"- **Окно Codex выбирает порог по длине:** от суток — недельный, короче — 5-часовой; без длины — по месту (secondary —",
+"  недельный). План с одним недельным окном шлёт его как primary.",
+"- **Недельная доля одной модели Claude** (`seven_day_opus`) под порогом не стоит: Ticket называет 5 часов и 7 дней.",
+"- **Из нескольких окон** называется то, что держит run дольше, как в `limits-gate`.",
+"- **Доля** сравнивается округлённой до сотых процента (`limitWindows`), чтобы «ровно на пороге» не зависело от двоичной",
+"  дроби.",
+"- **Значения в Settings** — 50–100 % шагом 5 и Off у недели; значение вне списка, вписанное в файл руками, показывается.",
+"  Раздел — группа Workflow после Pull requests, значок — часы из набора Assistant-а.",
+"",
+"Снимков нет: приложение не запускалось, e2e этого раздела в Ticket-е нет.",
+""],
+"body":null},
+"05":{"head":[
+"",
+"Type: task",
+"Status: open",
+"Blocked by: 04, 06",
+"Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решения по реализации» («Планировщик»); «Сбои и что видит пользователь»;",
+"«Решения по test-ам» (`schedule-scheduler.test.ts`, `schedules-missed.spec.ts`); решения владельца Q4, Q10, Q12",
+"grilling-а; «Волны», Wave 5",
+"",
+"Кто: агент. Глубина ревью — `medium`.",
+""],
+"itog":null,
+"body":null},
+"06":{"head":[
+"",
+"Type: task",
+"Status: claimed 2026-12-04T11:34Z",
+"Branch: worfy-schedules/06",
+"Blocked by: 03, 13",
+"Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реализации» («Scheduled run»); «Сбои и что видит",
+"пользователь»; «Приватность»; решения владельца Q2, Q5, Q6, Q8, Q15, Q16 grilling-а и Q1 spec-а; разбор critic-а,",
+"возражения 1 и 3; «Волны», Wave 4",
+"",
+"Кто: агент. Глубина ревью — `high`: main сам пишет в репозиторий Project-а (исключение ADR-0005, Ticket 01).",
+""],
+"itog":[
+"## Итог",
+"",
+"`src/main/schedules/run.ts` — `ScheduledRuns`: `start(scheduleId, kind, plannedAt)` проверяет Project, модель, согласие и",
+"Limits, делает worktree (`gitWorktrees`), открывает политику Ticket-а 13 и стартует Session через",
+"`NodeSessions.startScheduled` (`canvasRunSessions`) с текстом Schedule на момент старта. `RunWatch` переводит события",
+"Session в Done, Needs you и Error; `noticeOf` — таблица сбоев spec-а: какой исход даёт Attention item (источник",
+"`schedule`, `scheduleAttention` в `sources.ts`), какой — уведомление (`notifySchedule` в `notify.ts`). `timeOut`,",
+"`afterRestart` и `tell` (Missed больше 6 ч, пауза после трёх сбоев) — для планировщика Ticket-а 05; из приложения",
+"`ScheduledRuns` пока никто не зовёт.",
+"",
+"Push на Claude Code: `src/main/vendors/claude/push-guard.ts` — PreToolUse guard, который у Session scheduled run-а",
+"сначала зовёт `judgePush`, потом ждёт ответа владельца на gate Session-а через `createParker` (предел park-а, 60 минут)",
+"в Off, Shadow и On; `pushCommand` в `product-guard.ts` находит `git push` и `gh pr create` и внутри составной команды.",
+"На Codex — только `WORFY_SCHEDULED_RUN=1` в окружении запуска.",
+"",
+"Вне «Где в коде» правились: `run-approval.ts` (`judgePush` у `LaunchApproval`), `product-guard.ts` (`pushCommand`),",
+"`session/types.ts`, `node-sessions.ts` (`startScheduled`, `resumeScheduled`), `src/shared/assistant/attention.ts`",
+"(источник и вид subject-а `schedule`), `src/shared/schedules/schedule.ts` (поля `base` и `offline` строки run-а),",
+"`assistant/core/install.ts` (признак `scheduled`, по умолчанию список run-ов), новый `src/main/schedules/run-sessions.ts`.",
+"",
+"Решено по ходу, где Ticket молчит:",
+"",
+"- **Hook-и репозитория:** каждая команда git run-а — fetch, `worktree add`, status, `worktree remove`, `update-ref` —",
+"  идёт с `-c core.hooksPath=<несуществующая папка>` и `-c core.fsmonitor=false`: ни один hook (`reference-transaction`,",
+"  `post-checkout`, `post-index-change`) и ни один fsmonitor репозитория не запускаются, даже если агент run-а записал",
+"  их в общую папку `.git/hooks`. Фильтры (`.gitattributes` и `filter.*` конфига, Git LFS) при checkout и status",
+"  по-прежнему работают: открытый вопрос 1 ADR-0118 решён только про hook-и. Тот же принятый класс: агент run-а может",
+"  записать общий `.git/config` (`core.sshCommand`, фильтр), и следующий fetch или checkout main-а запустит названное.",
+"- **Worktree:** `git worktree add --no-track -b <ветка> <папка> <sha базы>`, без upstream. База — `origin/<основная>`",
+"  после `git fetch --no-tags`; без сети — локальная `<основная>`, и в строке run-а `offline: true`. Основная ветка —",
+"  `origin/HEAD`, иначе `main` или `master`, иначе текущая ветка рабочей копии. Fetch берёт `core.sshCommand` Project-а",
+"  или Machine-ы; `ssh -o BatchMode=yes` — только там, где его нет (переменная `GIT_SSH_COMMAND` перебила бы ключ,",
+"  названный в конфиге).",
+"- **Время в имени** — в поясе правила Schedule; второй run в ту же минуту получает `-2`, `-3`. Путь, который git ещё",
+"  числит за worktree-ом без папки, тоже даёт следующее имя: это видно по `git worktree list`, не по тексту ошибки.",
+"  Любой другой отказ `worktree add` (фильтр checkout-а упал, ветка `schedule/<slug>` без даты) — Error сразу. Ветку,",
+"  которую неудачный `worktree add -b` успел создать, run удаляет (`update-ref -d` на базе).",
+"- **Чистый worktree:** `git status --porcelain --untracked-files=all --ignored` пуст, HEAD равен базе и стоит на нашей",
+"  ветке, ветка равна базе. Игнорируемый файл — тоже работа run-а: в свежем worktree их нет, а `worktree remove` удалил",
+"  бы его вместе с папкой. Удаление — `git worktree remove` без `--force`, ветка — `git update-ref -d <ветка> <база>`:",
+"  удаляется, только пока указывает на базу. Любая ошибка — worktree остаётся.",
+"- **После run-а:** Done, Error, Timed out — процесс Session закрывается (Node остаётся, Resume возможен), чистый",
+"  worktree удаляется. Needs you — Session отдаётся человеку (`becomeAttended`), worktree остаётся.",
+"- **Строка run-а** хранит `base` (sha) и `offline`; `worktree` и `branch` обнуляются, когда worfy удалил worktree;",
+"  оставшиеся значения — «worktree kept».",
+"- **Политика не открылась** — исход Error, worktree убирается: run без политики не идёт.",
+"- **Модель:** у Vendor-а со списком моделей (Codex) точный id сверяется со списком; где списка до Session нет (Claude",
+"  Code), берётся точный id записи. Псевдоним, который теперь ведёт к другому id, снимает согласие (`dropConsent`).",
+"- **Новый вид пункта `model-not-available`:** таблица требует пункт, а список видов Ticket-а его не называет.",
+"- **Пункт без Project-а:** ядро внимания уже держит пункты с `projectId: null` (Limits, Health) — Schedule, чей",
+"  Project пропал, поднимает пункт Machine-ы и встаёт на паузу `{kind:'project'}`.",
+"- **Без дублей:** пока run ведёт Session, её собственные пункты внимания и уведомления молчат (`isRunSession`); после",
+"  отдачи человеку — снова идут.",
+"- **Перезапуск (ADR-0108):** `afterRestart(scheduleId, line, resume | null)`. Session run-а продолжается только с",
+"  заново открытой политикой run-а: run открывает её для того же worktree и id run-а и отдаёт `resume` запуск",
+"  `scheduleLaunch` — unattended, с `judgePush` и `WORFY_SCHEDULED_RUN`. `canvasRunResume` продолжает Session на её",
+"  Node (`NodeSessions.resumeScheduled`) и шлёт ей текст продолжения. Без `resume`, без worktree в строке или Project-а,",
+"  с политикой, которая не открылась, или продолжением, которое упало, — Interrupted с уведомлением. Обычное продолжение",
+"  continuity.ts стартовало бы её attended, в bypassPermissions и без hook-а на push, поэтому `live-sessions.ts` не пишет",
+"  записи о Session, которую ведёт run (`isRunSession`), и continuity.ts её не продолжает. Отданная человеку Session",
+"  снова получает запись. Зовёт Ticket 05.",
+"- **`gh pr new`** — псевдоним `gh pr create` в `gh`: hook run-а спрашивает и о нём, а Product Session его тоже не",
+"  пускает (`product-guard.ts`).",
+"- **Timed out:** `timeOut()` прерывает turn и завершает run; отсчёт 2 часов и минуты — Ticket 05.",
+"- **`WORFY_SCHEDULED_RUN`** добавляет `scheduleLaunch` в окружение политики запуска — оно доходит до агента в любом",
+"  режиме, и в Off. После отдачи человеку живой процесс держит переменную до следующего старта.",
+"- **Project на паузе** (worfy-polish 183) здесь не проверяется — это Ticket 05.",
+"",
+"Осталось: остатки `schedule-tmp` после падения worfy по-прежнему никто не убирает (замечание Ticket-а 13); вызов из",
+"приложения и папку `noHooks` даёт Ticket 05. Граница варианта (г): hook читает команду",
+"лексически, скрипт, который зовёт git сам, пройдёт; на Codex push держит только Ticket 15. Страница feature-ов не",
+"менялась: поведение приложения прежнее, run ещё не подключён; документация — Ticket 12.",
+""],
+"body":null},
+"07":{"head":[
+"",
+"Type: task",
+"Status: done 2026-12-03T01:03Z",
+"PR: #2537",
+"Branch: worfy-schedules/07",
+"Blocked by: 03",
+"Source: [spec.md](../spec.md), «Ticket-ы», 07; «Решения по реализации» («Вид Schedules»); решения владельца Q9, Q19, Q20",
+"grilling-а; разбор critic-а, возражение 2 (Run now — в Ticket-е 08); «Волны», Wave 3",
+"",
+"Кто: агент. Глубина ревью — `medium`.",
+""],
+"itog":[
+"## Итог",
+"",
+"`src/renderer/schedules/` — вид: `SchedulesView.tsx` (список по Project-ам), `ScheduleCard.tsx` (карточка, Delete),",
+"`ScheduleHistory.tsx` (история), `useSchedules.ts` (список окна и число для бейджа), `words.ts` (тексты),",
+"`schedules.css`. Запись `schedules` в `src/renderer/shell/views.tsx`; строка Command palette `view:schedules` строится из",
+"этого registry, поэтому `palette/commands.ts` не изменился.",
+"",
+"Вне «Где в коде»: по решению оркестратора — `src/shared/ipc/schedules.ts` и `src/main/schedules/store.ts` (событие);",
+"по необходимости — `src/main/ipc/schedules.ts` (рассылка события окнам), `src/renderer/shell/AppShell.tsx` (место вида),",
+"`src/renderer/shell/Toolbar.tsx` (тип `ShellView`), test-ы с перечнем View buttons, `docs/features/app-shell.md`.",
+"",
+"Снимки обеих тем снимает CI: test Schedules в `test/e2e/view-buttons.spec.ts` кладёт их в",
+"`test-results/e2e/snapshots/07-schedules-list`, `07-schedules-history`, `07-schedules-delete`. Здесь e2e не запускался.",
+"",
+"Решено по ходу, где spec молчит:",
+"",
+"- **Событие `schedules.changed`** несёт `{ projectId }`, `project`, `read`. Store шлёт его после записи файла: неудачная",
+"  запись не шлёт ничего, Schedule, который переехал в другой Project, — по событию на оба. Окно читает список заново, по",
+"  одному вопросу за раз; так же — на `projects.changed`, потому что Linked machine видит Schedules только своих Project-ов. О Project-е `localOnly` Linked machine не слышит; id Project-а, которого в списке уже нет, она",
+"  услышать может, но списка по нему не получит.",
+"- **Кнопки без дела нет.** `SchedulesView` получает `onNew`, `onEdit`, `onRemoveWorktree`; без них нет New schedule, Edit и",
+"  «Review and Accept», Remove worktree. Сейчас `AppShell` не передаёт ничего: это Ticket-ы 08 и 06.",
+"- **Pause** — только у Active; **Resume** — у любого на паузе, кроме Finished, и у Needs Accept на паузе тоже. Карточка не",
+"  меняется, пока не пришёл новый список; до списка, который спросили после ответа main, кнопка неактивна. Второй клик двойного",
+"  клика не шлёт ничего. Отказ main виден на карточке до следующего нажатия.",
+"- **Needs Accept** вместо даты: «Does not run until you accept it», на паузе — ещё и причина паузы. Finished: «No dates",
+"  left». Active, чья последняя дата уже наступила: «Its last date has come».",
+"- **Даты** — в часовом поясе правила, год — только не текущий. Если у Machine в эту минуту другое время, рядом стоит и оно, с",
+"  именем пояса: «Mon 30 Nov, 07:40 (01:40 America/New_York)»; день — когда он другой. Пояс другой, а время то же (Berlin и",
+"  Paris) — ничего не добавлено. Пояс Machine — поле `timeZone` ответа `schedules.list`; в окне Linked machine он той Machine.",
+"  Так на карточке (Next, Last run) и в плановой дате истории; «Catch-up for 07:40» — в поясе правила.",
+"- **Delete** в диалоге первым держит focus на Cancel; пока main удаляет, Cancel и Esc не закрывают его. Потом",
+"  focus — на следующей карточке, после последней — на заголовке вида.",
+"- **Бейдж** не считает Finished, который был на паузе после отказов: дат у него нет.",
+"- **Open Session:** run идёт и Node известен — живая Session на нём; иначе transcript, а если worfy держит эту Session",
+"  живой — она. «Session not found» — run начался и кончился без Session или Project-а нет в списке. Что файла",
+"  transcript-а больше нет, скажет сам вид Session.",
+"- **Header из семи кнопок:** правило 1400 px идёт по признаку «четыре и больше» (`data-many`), а не по списку чисел:",
+"  `ViewZone.tsx` и `shell.css`.",
+"- **Schedules Project-а, которого нет в списке,** стоят последними под «Project not found».",
+"- **Окно Linked machine:** кнопок `local`-каналов нет, Pause нет при доступе только на чтение. Остальное — Ticket 10.",
+"",
+"Страница Feature `schedules.md`, термины и перевод — Ticket 12.",
+""],
+"body":null},
+"08":{"head":[
+"",
+"Type: task",
+"Status: open",
+"Blocked by: 02, 05, 07, 15",
+"Source: [spec.md](../spec.md), «Ticket-ы», 08; «Решения по реализации» («Вид Schedules» — редактор, «Согласие»);",
+"«Решения по test-ам» (`schedule-editor.test.tsx`, `schedules.spec.ts`); решения владельца Q3, Q7, Q13, Q18 grilling-а и Q4",
+"spec-а; разбор critic-а, возражение 2; «Волны», Wave 6",
+"",
+"Кто: агент. Глубина ревью — `medium`.",
+""],
+"itog":null,
+"body":null},
+"09":{"head":[
+"",
+"Type: task",
+"Status: open",
+"Blocked by: 05, 08",
+"Source: [spec.md](../spec.md), «Ticket-ы», 09; «Решения по реализации» («Assistant»); «Набросок функции», шаги 1, 2, 7;",
+"решения владельца Q3, Q7, Q9 grilling-а; «Волны», Wave 7",
+"",
+"Кто: агент. Глубина ревью — `medium`.",
+""],
+"itog":null,
+"body":null},
+"10":{"head":[
+"",
+"Type: task",
+"Status: done 2026-12-03T01:03Z",
+"PR: #2551",
+"Branch: worfy-schedules/10",
+"Blocked by: 07",
+"Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решения по реализации» («Linked machine»); решения владельца Q4, Q17",
+"grilling-а и Q3 spec-а; «Волны», Wave 4",
+"",
+"Кто: агент. Глубина ревью — `medium`.",
+""],
+"itog":[
+"## Итог",
+"",
+"Каналы, отказ при Read only и причина паузы были готовы в Ticket-е 03, а скрытые кнопки — в Ticket-е 07. Здесь — Pause",
+"только при известном Full access (`src/renderer/schedules/ScheduleCard.tsx`), строка о Machine",
+"(`src/renderer/schedules/SchedulesView.tsx`) и test-ы: `test/contract/schedules-linked.test.ts` (две worfy на link bench,",
+"модуль `schedules` приложения целиком), `test/e2e/schedules-linked.spec.ts` (две собранные worfy; запускает CI, здесь не",
+"запускался), `test/unit/schedules-view.test.tsx`. `src/main/link/` не правился.",
+"",
+"Решено по ходу, где Ticket молчит:",
+"",
+"- **Pause ждёт ответа об уровне.** До него кнопка раньше была видна и при Read only: после загрузки окна и после смены",
+"  уровня, которая окно загружает заново. Теперь нужно `sharing: yes` без `readOnly`; «ещё не сказала», Off и Machine не из",
+"  списка — без кнопки. Оговорка: `sharing: yes` ставит и любой успешный ответ той Machine (`remote-calls.ts`, `call`), пока",
+"  уровень ещё неизвестен; тогда кнопка может быть видна и при Read only, а паузу держит отказ main той Machine.",
+"- **Focus после Pause** в окне Linked machine переходит на карточку: кнопки Resume там нет, а прежняя исчезла.",
+"- **Строка о месте run-ов** в окне Linked machine называет ту Machine: «Schedules run only on <Machine> while worfy is open",
+"  there and that machine is awake.»; без имени — «the Linked machine». Тексты этого окна Code story Ticket-а 07 оставила",
+"  здесь. «Paused by you» не менялось.",
+"- **Имя в «Paused from <Machine>»** берёт Machine Schedule-а по id соединения из своего списка Linked machines, как",
+"  Settings → Machines и остальные функции; из вызова не берётся ничего, кроме id Schedule-а. Своего имени, которое",
+"  пользователь дал бы чужой Machine, в worfy нет: в списке лежит имя, которым та Machine назвалась (`hello`); обработчик",
+"  режет его до одной строки и 100 символов. Вызов паузы не пишет в log ничего.",
+"- **Строки в `scripts/e2e-specs.table.json`:** новый spec — в правиле link, и новое правило для трёх файлов вида. Без него",
+"  любая их правка запускала все spec-и.",
+"",
+"Вторая Pause первой причины не меняет — правило Ticket-а 03. Правила ADR-0118 не понадобились.",
+""],
+"body":[
+"## Что происходит",
+"",
+"- Уровни доступа Linked machine — Off, Read only, Full access (ADR-0066); канал `write` при Read only отвечает отказом в",
+"  `LinkIpcAdapter.call` (`src/main/link/ipc-adapter.ts`).",
+"- Q17: Linked machine видит Schedules только для чтения и ставит на паузу. Q3 spec-а: Pause — только при Full access;",
+"  ADR-0066 не меняется.",
+"",
+"## Что строить",
+"",
+"- Окно Linked machine показывает вид Schedules той Machine: без New schedule, Edit, Run now, Resume, Delete и Remove",
+"  worktree. Pause — только при Full access; при Read only кнопки нет.",
+"- Пауза с Linked machine пишет причину «Paused from <Machine>»; Resume — только на своей Machine.",
+"- Каналы — из Ticket-а 03 (`schedules.list`, `schedules.history` — `read`; `schedules.pause` — `write`).",
+"",
+"## Где в коде",
+"",
+"- `src/renderer/schedules/ScheduleCard.tsx`, `src/renderer/schedules/SchedulesView.tsx`",
+"- `src/main/link/ipc-adapter.ts` (только чтение)",
+"- `test/e2e/schedules-linked.spec.ts` (новый), строка в `scripts/e2e-specs.table.json`",
+"",
+"## Test-ы",
+"",
+"- E2E: Linked machine видит список без кнопок правки; Pause при Full access ставит паузу с причиной; при Read only кнопки",
+"  Pause нет, а вызов канала получает отказ ADR-0066.",
+"- Сначала падающий test.",
+"",
+"## Готово, когда",
+"",
+"- [ ] Linked machine видит Schedules без правки; при Full access ставит паузу, при Read only только смотрит.",
+"  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/unit/schedule-store.test.ts test/contract/schedules-linked.test.ts` exit 0 · mac - · 1bc7d7f11c50f89d5d251ad80a564d231b9c3f09",
+"  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedules-view.test.tsx test/contract/schedules-linked.test.ts` exit 0 · mac - · f529e261830338d98560a1d50904f5a416ad159b",
+"  - evidence: review pass · PR #2551 · - - · 7831b542716724ee43dc2921274c09bba9f8c9b6",
+"- [ ] `schedules-linked.spec.ts` зелёный.",
+"  - evidence: review pass · PR #2551 · - - · 7831b542716724ee43dc2921274c09bba9f8c9b6",
+"- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.",
+"  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47003595088/job/143913431893 · ci - · 7831b542716724ee43dc2921274c09bba9f8c9b6",
+""]},
+"11":{"head":[
+"",
+"Type: task",
+"Status: open",
+"Blocked by: 05",
+"Source: [spec.md](../spec.md), «Ticket-ы», 11; «Решения по реализации» («Windows»); решения владельца Q11 grilling-а и",
+"Q5 spec-а; «Волны», Wave 6",
+"",
+"Кто: агент. Глубина ревью — `medium`. Платформенный PR (ADR-0056, пункт 2; окно и автозапуск Windows): вердикт",
+"Windows — Windows CI job на head PR (ADR-0071, ADR-0086), ручной пункт — на ПК.",
+""],
+"itog":null,
+"body":null},
+"12":{"head":[
+"",
+"Type: task",
+"Status: open",
+"Blocked by: 05, 06, 07, 08, 09, 10, 11, 13, 15",
+"Source: [spec.md](../spec.md), «Ticket-ы», 12; «Сбои и что видит пользователь»; «Готово, когда» spec-а (страницы",
+"Feature); «Волны», Wave 8",
+"",
+"Кто: агент. Глубина ревью — `low`.",
+""],
+"itog":null,
+"body":null},
+"13":{"head":[
+"",
+"Type: task",
+"Status: done 2026-12-03T07:07Z",
+"PR: #2566",
+"Branch: worfy-schedules/13",
+"Blocked by: 01, 03",
+"Source: [spec.md](../spec.md), «Ticket-ы», 13; «Решения по реализации» («Scheduled run» — «Права»); «Решения по",
+"test-ам» (`schedule-approval-roots.test.ts`); решение владельца Q1 spec-а; разбор critic-а, возражение 3; «Волны», Wave 3",
+"",
+"Кто: агент. Глубина ревью — `high`: меняет модуль Auto-approval другого Epic-а.",
+""],
+"itog":[
+"## Итог",
+"",
+"`src/main/schedules/approval.ts` — `openScheduleApproval({ root, worktree, run, mode, … })`: корни — worktree run-а,",
+"`<WORFY_DATA_DIR>/schedule-tmp/<run>` (создаётся на старте, `close()` удаляет) и scratchpad. `launch` — то, с чем",
+"Ticket 06 запускает Session (`SessionLaunch.approval`): режим, окружение (`TMPDIR` и окружение git), `judge`.",
+"`judgePush` — то, что hook зовёт первым: `refuse` у hard deny, иначе `ask`. Никто этого пока не зовёт.",
+"",
+"Суд запроса вынут из `openRunApproval` в `policyJudge` (`run-approval.ts`) без изменений; корни даёт тот, кто его",
+"открыл. `roots.ts` — только комментарии: `scratch: null` он умел и раньше. Правила политики и прежние test-ы не",
+"правились. `judge` с hard deny и `park` о push — прежние.",
+"",
+"Решено по ходу, где Ticket молчит:",
+"",
+"- **Рабочая копия Project-а и `.scratch` — hard deny** (`other-worktree`), а не просто «не allow»: для run-а это чужой",
+"  checkout. У Run-а Autopilot-а там стоит сам Orchestrator, и запись вне `.scratch` — park.",
+"- **Worktree run-а берётся по пути из `git worktree list`** (сверка по реальному пути); рабочая копия Project-а и папка",
+"  не из списка — ошибка старта, папка временных файлов тогда не создаётся. Run без политики идёт как при Off.",
+"- **Корень не привязан к ветке:** worktree — корень, пока его путь есть в списке git, на какой бы ветке он ни стоял",
+"  (агент может завести в нём свою), и после `git worktree remove` и `add` на тот же путь. Нет в списке — корня нет.",
+"- **При открытии на месте worktree-а, `schedule-tmp` и `schedule-tmp/<run>` — настоящие папки,** не ссылки и не junction,",
+"  а `.git` worktree-а ведёт в этот репозиторий; иначе ошибка. Run открывают снова после перезапуска, и пути пишутся",
+"  заново. Ссылки выше (`/tmp`, `/var`) допускаются. Project внутри самого worktree-а — ошибка.",
+"- **`<run>` — id run-а из истории (UUID), его даёт Ticket 06:** так Session, продолженная после перезапуска (ADR-0108),",
+"  получает ту же папку. Не UUID — ошибка.",
+"- **`TMPDIR` процесса сам по себе не корень** (у Run-а Autopilot-а — корень, даже чужого run-а): Session scheduled run-а",
+"  другой run не забирает.",
+"- **В Off Session стартует без `TMPDIR` и окружения git,** как у Run-а.",
+"- **`judgePush`: вопрос — и на то, что политика разрешила бы, не прочитала, или на чём упала;** отказ только у hard deny,",
+"  дословно по ADR-0118. Force push внутри непрочитанной команды человек увидит как вопрос.",
+"- **После `close()`** режим — Off, `judge` — отказ `no-run`, и запросу, который судили в этот момент, тоже; ждать",
+"  человека нельзя. `judgePush` тогда — `refuse`: ADR-0118 об этом молчит, а закрытому run-у пушить нечего. Session,",
+"  которую после run-а ведёт человек, hook Ticket-а 06 спрашивать `judgePush` не должен.",
+"- **Реальный путь scratchpad-а записывается при первом запросе,** который его назвал: на старте его ещё нет.",
+"",
+"Осталось Ticket-у 06: остатки `schedule-tmp` после падения worfy никто не убирает; подсказки политики (`HINTS`) называют",
+"`.scratch` и Ticket, которых у scheduled run-а нет (`policy.ts` вне «Где в коде»).",
+"Страница `docs/features/auto-approval.md` не менялась: поведение worfy прежнее, документация — Ticket 12.",
+""],
+"body":null},
+"14":{"head":[
+"",
+"Type: task",
+"Status: open",
+"Who: owner",
+"Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 15",
+"Source: [spec.md](../spec.md), «Ticket-ы», 14; «Готово, когда» spec-а; «Набросок функции» (путь владельца по шагам);",
+"«Волны», Wave 9",
+"",
+"Кто: владелец. Autopilot этот Ticket не берёт.",
+""],
+"itog":null,
+"body":[
+"## Что строить",
+"",
+"- На Mac Stable и на ПК — ручные пункты ниже. Остальные пункты «Готово, когда» spec-а закрывают Ticket-ы 01–13 своими",
+"  test-ами.",
+"- Перед шагами Orchestrator обновляет Stable до сборки, где влиты Ticket-ы 01–13.",
+"",
+"## Где в коде",
+"",
+"- Mac Stable и ПК со сборкой, где влиты Ticket-ы 01–13.",
+"",
+"## Решения",
+"",
+"- spec.md, «Решения владельца (grilling 2026-11-28)», Q1–Q20, и «Решения владельца по вопросам spec-а (2026-11-28, «все",
+"  да»)», Q1–Q7.",
+"",
+"## Test-ы",
+"",
+"- Ручные пункты ниже; автоматические test-ы — в Ticket-ах 02–11 и 13.",
+"",
+"## Готово, когда",
+"",
+"- [ ] (вручную) Сделай: выключи Assistant, открой Schedules (View button в Footer), New schedule на ближайшие минуты,",
+"      Accept → Должно быть: три даты от main; в срок на Canvas Node Session с ровно принятым текстом в worktree на ветке",
+"      `schedule/…`; в истории строка Done; уведомления нет.",
+"  - needs: mac stable",
+"- [ ] (вручную) Сделай: включи Assistant и попроси в чате Schedule словами → Должно быть: карточка с точным текстом и",
+"      тремя датами; Accept создаёт Schedule; просьба сменить модель даёт карточку «было → станет» и Needs Accept только",
+"      после Accept другой модели.",
+"  - needs: mac stable",
+"- [ ] (вручную) Сделай: усыпи Mac через время run-а на 1–2 часа и разбуди → Должно быть: один catch-up run с пометкой",
+"      «Catch-up for …».",
+"  - needs: mac stable",
+"- [ ] (вручную) Сделай: Schedule, prompt которого просит PR → Должно быть: на push — Attention item и уведомление;",
+"      одобрение пропускает push.",
+"  - needs: mac stable",
+"- [ ] (вручную) Сделай: с ПК открой Linked machine с Full access, затем с Read only → Должно быть: список без правки;",
+"      Pause только при Full access, причина «Paused from <Machine>».",
+"  - needs: windows stable",
+"- [ ] (вручную) Сделай: на ПК создай Schedule, включи фон и закрой окно → Должно быть: значок в tray, run идёт в срок.",
+"  - needs: windows stable",
+"- [ ] (вручную) Владелец принял Epic.",
+"  - needs: mac stable",
+""]},
+"15":{"head":[
+"",
+"Type: task",
+"Status: open",
+"Blocked by: 06",
+"Source: решение владельца 2026-12-03 — вариант (г) [ADR-0118](../../../docs/adr/0118-schedules.md), «Как держится Q1",
+"spec-а»: на Claude Code hook ждёт человека, на Codex — отказ",
+"",
+"Кто: агент. Глубина ревью — `medium`.",
+"",
+"До старта: trail этого Ticket-а получает файлы guard-а отдельным docs PR-ом с отметкой `owner` (кнопка «Allow verification",
+"change»): guard — путь проверок, без такой записи его Subagent-у править нельзя, и `land` PR не вольёт.",
+""],
+"itog":null,
+"body":[
+"## Что происходит",
+"",
+"- unattended Codex идёт в Full access: запросов нет, Approval policy push не видит. Hook guard Harness-а на Codex работает,",
+"  но `WORFY_UNATTENDED` стоит и у Autopilot-а, которому push нужен.",
+"- Ticket 06 ставит run-у свой признак `WORFY_SCHEDULED_RUN`.",
+"",
+"## Что строить",
+"",
+"- Guard Harness-а при `WORFY_SCHEDULED_RUN` на Codex отказывает `git push` и `gh pr create` с причиной «A scheduled run does",
+"  not push: it waits for a person». Узнаёт команды тем же разбором, что и нынешние правила push. На Claude Code этого",
+"  отказа нет: там ждёт hook worfy.",
+"- Фраза на feature page guard-а: на Codex push из scheduled run-а — отказ, без Harness его не держит ничто.",
+"",
+"## Где в коде",
+"",
+"- `docs/features/skills-agents-and-hooks.md` и `docs/features/ru/skills-agents-and-hooks.md`",
+"- `.scratch/worfy-schedules/issues/15-codex-отказ-push-в-guard.md`",
+"- `.scratch/worfy-schedules/stories/15-codex-отказ-push-в-guard.md`",
+"- `harness/hooks/guard.mjs` — правило push в `mergeSection` (путь проверок: эта строка trail-а вливается с отметкой `owner`)",
+"- `harness/hooks/tests/guard-merge.test.sh` — test-ы правил push на Codex",
+"",
+"## Готово, когда",
+"",
+"- [ ] Codex и `WORFY_SCHEDULED_RUN` — отказ push и `gh pr create`; Autopilot на Codex и Claude Code — как раньше. Test-ы,",
+"      красные до правки.",
+"- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR, Windows job-ы guard прошли.",
+""]}}</script>
+<script type="application/json" id="d-mat">{"critic":[
+"# Critic: worfy-schedules — 2026-11-28",
+"",
+"Plan: `.scratch/worfy-schedules/spec.md`",
+"Verdict: Reorder — the tickets are mostly right, but Ticket 08's own e2e test needs the scheduler and the run of Tickets 05 and 06, the Run now button of Ticket 07 needs Ticket 06, and the repository writes the plan rests on are not covered by the ADR work of Ticket 01.",
+"",
+"## Objections",
+"",
+"### 1. worfy main creating worktrees and branches in the Project's repository breaks ADR-0005, and Ticket 01 does not amend it",
+""],
+"research":[
+"# Scheduled tasks, которые пользователь описывает в чате Assistant-а",
+"",
+"- **Дата:** 2026-11-28",
+"- **Статус:** исследование, не решение. Ticket-ов не заводит. Spec и Epic — дело Product Session.",
+"- **Вопрос владельца (2026-11-28).** «ресерч scheduled задач с возможностью описать её в чате, ассистент предлагает,",
+"  пользователь принимает либо просит что-то поменять, далее должна быть возможность поменять уже принятые подобные",
+"  задачи»."],
+"adr0118":[
+"# 0118 — Schedule: Session с принятым prompt-ом по расписанию на этой Machine; планировщик в main, согласие с отпечатком, worktree на каждый run",
+"Дата: 2026-12-02. Статус: принят 2026-12-03 владельцем на PR #2531, вместе с Amendment-ами ADR-0114, ADR-0098 и ADR-0005",
+"от 2026-12-02; вопрос о push решён вариантом (г), таблица уведомлений подтверждена.",
+"",
+"Spec — [`.scratch/worfy-schedules/spec.md`](../../.scratch/worfy-schedules/spec.md), принят владельцем 2026-11-28;",
+"критика — [`docs/product/critic/worfy-schedules-2026-11-28.md`](../product/critic/worfy-schedules-2026-11-28.md)",
+"(Reorder), все три возражения приняты (Q7 spec-а); исследование —",
+"[`docs/research/2026-11-28-scheduled-tasks.md`](../research/2026-11-28-scheduled-tasks.md). Ниже «Q3» — вопрос",
+"grilling-а, «Q3 spec-а» — вопрос spec-а: это две разные нумерации. На день принятия в main уже есть",
+"правило повтора (Ticket 02), хранилище и согласие (03), порог Limits (04), вид (07) и Linked machine (10); run-а ещё нет."]}</script>
+
+<script>
+'use strict';
+(function () {
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const plain = (s) => String(s).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*/g, '').replace(/`/g, '');
+  const blank = (l) => l === undefined || l === null || /^\s*$/.test(l);
+  const has = (v) => Array.isArray(v) && v.length > 0 && !/^@@/.test(String(v[0]));
+
+  function readData(id, empty) {
+    const el = document.getElementById(id);
+    try { return JSON.parse(el.textContent); } catch (e) { console.error('Data block #' + id + ' is not valid JSON: ' + e.message); return empty; }
+  }
+  const SPEC_LINES = readData('d-spec', []);
+  const TEXT = readData('d-tickets', {});
+  const MAT = readData('d-mat', {});
+
+  // ---------- facts from the files (epic-status --json at 9a86156d4, PR: lines, the spec's Waves table) ----------
+  const EPIC = {
+    name: 'worfy-schedules',
+    title: 'Schedule — Session с точным prompt-ом по расписанию на этой Machine',
+    stage: '/implement',
+    accepted: '2026-11-28',
+    status: 'принят владельцем 2026-11-28 (accepted; «все да» — вопросы spec-а Q1–Q6 по рекомендациям и разбор critic-а, Q7).',
+    ref: '9a86156d4',
+    spec: '.scratch/worfy-schedules/spec.md',
+    specLines: 582,
+  };
+  const ISSUES = '.scratch/worfy-schedules/issues';
+  // state, statusAt, pr, blockedNums: epic-status --json. ev: items of «Готово, когда» with a «evidence: … pass» line / all items.
+  const TICKETS = [
+    { n: '01', title: 'ADR Schedule-ов, Amendment-ы ADR-0114 и ADR-0098, исключение ADR-0005', state: 'done', at: '2026-12-03T06:23Z', pr: 2531, by: [], ev: [4, 4], file: '01-adr-schedule-ов-и-amendment-ы.md' },
+    { n: '02', title: 'Правило повтора — пресеты, подмножество RRULE, IANA-пояс, ближайшие даты', state: 'done', at: '2026-12-02T19:48Z', pr: 2527, by: [], ev: [3, 3], file: '02-правило-повтора.md' },
+    { n: '03', title: 'Хранилище Schedule-ов, история run-ов и согласие', state: 'done', at: '2026-12-02T20:54Z', pr: 2532, by: ['02'], ev: [3, 3], file: '03-хранилище-и-согласие.md' },
+    { n: '04', title: 'Порог Limits для scheduled run-ов — глобальный и свой у Schedule', state: 'done', at: '2026-12-02T21:48Z', pr: 2536, by: ['03'], ev: [3, 3], file: '04-порог-limits.md' },
+    { n: '05', title: 'Планировщик Schedule-ов — запуск в срок, catch-up, сон, пересечения, 2 часа', state: 'open', at: null, pr: null, by: ['04', '06'], ev: [0, 3], file: '05-планировщик.md' },
+    { n: '06', title: 'Scheduled run — worktree, Session Claude Code или Codex, исход, Attention item-ы, уведомления', state: 'work', at: '2026-12-04T11:34Z', pr: null, by: ['03', '13'], ev: [2, 3], file: '06-scheduled-run.md' },
+    { n: '07', title: 'Вид Schedules — View button, список, карточка, история', state: 'done', at: '2026-12-03T01:03Z', pr: 2537, by: ['03'], ev: [3, 3], file: '07-вид-schedules.md' },
+    { n: '08', title: 'Редактор Schedule-а и Run now', state: 'open', at: null, pr: null, by: ['02', '05', '07', '15'], ev: [0, 3], file: '08-редактор-и-run-now.md' },
+    { n: '09', title: 'Assistant — карточка Schedule и карточка «было → станет» в чате', state: 'open', at: null, pr: null, by: ['05', '08'], ev: [0, 3], file: '09-assistant-карточки-schedule.md' },
+    { n: '10', title: 'Linked machine — Schedules только для чтения и Pause при Full access', state: 'done', at: '2026-12-03T01:03Z', pr: 2551, by: ['07'], ev: [3, 3], file: '10-linked-machine-только-чтение-и-pause.md' },
+    { n: '11', title: 'Windows — работа в фоне, запуск при входе и значок в tray', state: 'open', at: null, pr: null, by: ['05'], ev: [0, 4], file: '11-windows-фон-вход-и-tray.md' },
+    { n: '12', title: 'Документация en и ru и термины', state: 'open', at: null, pr: null, by: ['05', '06', '07', '08', '09', '10', '11', '13', '15'], ev: [0, 2], file: '12-документация-и-термины.md' },
+    { n: '13', title: 'Корни Approval policy для scheduled run-а', state: 'done', at: '2026-12-03T07:07Z', pr: 2566, by: ['01', '03'], ev: [3, 3], file: '13-корни-approval-policy-scheduled-run-а.md' },
+    { n: '14', title: 'Приёмка владельцем', state: 'open', at: null, pr: null, by: ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '15'], ev: [0, 7], file: '14-приёмка-владельцем.md', who: 'owner' },
+    { n: '15', title: 'Codex — отказ push и `gh pr create` scheduled run-а в hook guard Harness-а', state: 'open', at: null, pr: null, by: ['06'], ev: [0, 2], file: '15-codex-отказ-push-в-guard.md' },
+  ];
+  const T = {}; TICKETS.forEach((t) => { T[t.n] = t; });
+  // The spec's «Волны» table: Wave, Ticket-ы, «Почему так».
+  const WAVES = [
+    { n: 1, t: ['01', '02'], why: 'ADR — только `docs/adr/`; правило — только `src/shared/schedules/`' },
+    { n: 2, t: ['03'], why: 'хранилище держит правило в схеме' },
+    { n: 3, t: ['04', '13', '07'], why: 'порог (`src/main/schedules/limits.ts`, Settings), корни (`auto-approve/roots.ts`), вид (`src/renderer/schedules/`, `views.tsx`, `view-buttons.ts`): общих файлов нет' },
+    { n: 4, t: ['06', '10'], why: 'run (`run.ts`) и окно Linked machine (`ScheduleCard.tsx`, `link-access`)' },
+    { n: 5, t: ['05', '15'], why: 'планировщику нужны порог и run (`scheduler.ts`, `index.ts`)' },
+    { n: 6, t: ['08', '11'], why: 'e2e редактора и Run now ждут планировщик и run; Windows правит `index.ts` после 05' },
+    { n: 7, t: ['09'], why: 'карточки чата повторяют поля редактора' },
+    { n: 8, t: ['12'], why: 'документация по сделанному' },
+    { n: 9, t: ['14'], why: 'приёмка' },
+  ];
+  const ORDER = WAVES.reduce((a, w) => a.concat(w.t), []);
+  const waveOf = (n) => WAVES.find((w) => w.t.indexOf(n) >= 0);
+  // ADRs named as ADR-NNNN in the spec and the Tickets; titles are the H1 of docs/adr/NNNN-*.md; m = mentions.
+  const ADRS = [
+    { n: '0118', role: 'new', m: 16, file: '0118-schedules.md', title: 'Schedule: Session с принятым prompt-ом по расписанию на этой Machine; планировщик в main, согласие с отпечатком, worktree на каждый run' },
+    { n: '0005', role: 'amended', m: 28, file: '0005-worfy-own-state-inventory.md', title: 'Собственное состояние worfy шире Layout и Card-ов' },
+    { n: '0098', role: 'amended', m: 23, file: '0098-approval-policy.md', title: 'Approval policy для unattended Session-ов' },
+    { n: '0114', role: 'amended', m: 22, file: '0114-assistant-app-session.md', title: 'Assistant — Session приложения над всеми Project-ами машины: MCP-сервер `worfy-app`, шесть границ, закрытый список действий в main, пункты в папке данных Project-а, проверка источников через connectors claude.ai' },
+    { n: '0066', m: 11, file: '0066-read-only-access-for-a-linked-machine.md', title: 'Уровень доступа у каждой Linked machine и право «только чтение»' },
+    { n: '0108', m: 10, file: '0108-work-continues-after-a-restart-of-worfy.md', title: 'Работа продолжается после перезапуска worfy: Run и Session идут дальше с того же места' },
+    { n: '0100', m: 5, file: '0100-run-epic-queue.md', title: 'Run ведёт очередь Epic-ов' },
+    { n: '0091', m: 3, file: '0091-autopilot-from-chat.md', title: 'Запуск Autopilot из чата: тот же Run, что кнопка; Run по названным Ticket-ам и `tickets-done`' },
+    { n: '0094', m: 3, file: '0094-vendor-seam.md', title: 'Граница Vendor-а: свой driver на Vendor, нейтральная модель worfy, Codex через app-server' },
+    { n: '0022', m: 2, file: '0022-unattended-session-refuses-permission-mode-change.md', title: 'Session без человека отклоняет смену режима разрешений' },
+    { n: '0071', m: 2, file: '0071-windows-runner-counts-as-the-windows-verdict.md', title: 'Полный `pnpm test` на Windows-runner-е GitHub считается вердиктом Windows для платформенных PR без Terminal, окон, e2e и упаковки; частично заменяет пункт 2 ADR-0056' },
+    { n: '0086', m: 2, file: '0086-pc-gate-full-once-per-wave.md', title: 'PR со scope `pc` вливается по `ci-ok`, а gate full на Windows-ПК идёт на `main` после Wave; меняет ADR-0056, пункт 2, ADR-0071, пункт 4, ADR-0072 и ADR-0083, пункт 6' },
+    { n: '0101', m: 2, file: '0101-product-session-folder-and-mind-map.md', title: 'Папка Product Session и файл Mind map' },
+    { n: '0024', m: 1, file: '0024-autopilot-wave-end-and-keep-awake.md', title: 'Autopilot: когда Wave закончена, что дальше, и какой keep-awake' },
+    { n: '0052', m: 1, file: '0052-machines-and-linking.md', title: 'Machine и Linked machine: два worfy связываются по коду в локальной сети' },
+    { n: '0074', m: 1, file: '0074-harness-neutral-by-language-and-project.md', title: 'Harness нейтрален по языку и проекту; язык отчётов и личные правила — User personalization; дополняет ADR-0044' },
+    { n: '0093', m: 1, file: '0093-run-mode-at-wave-boundary-and-epic-forecast.md', title: 'Режим запуска Autopilot действует только на границе Wave, прогноз Epic-а — bootstrap по прошлым Wave Project-а' },
+    { n: '0097', m: 1, file: '0097-far-limits-wait-releases-keep-awake.md', title: 'Autopilot отпускает keep-awake на далёком ожидании Limits' },
+    { n: '0107', only: true, m: 2, file: '0107-workflow-read-from-main-branch.md', title: 'worfy читает workflow из main-ветки, а не из рабочего дерева' },
+    { n: '0006', only: true, m: 1, file: '0006-ipc-contract-by-declaration-merging.md', title: 'Каналы IPC дополняют общий контракт, обработчики подхватываются сами' },
+    { n: '0056', only: true, m: 1, file: '0056-windows-checks-and-two-sessions.md', title: 'Проверка Windows и две Session-и: без Windows-раннера на PR, gate full на ПК владельца перед мержем платформенных PR, общение через репозиторий' },
+  ];
+  const ADR_BY = {}; ADRS.forEach((a) => { ADR_BY[a.n] = a; });
+  const MATS = {
+    critic: { kind: 'Critic review', title: 'Critic: worfy-schedules — 2026-11-28', path: 'docs/product/critic/worfy-schedules-2026-11-28.md', base: 'docs/product/critic', lines: 38, excerpt: '1–9', facts: 'Verdict <b>Reorder</b> · 3 objections, all accepted by the owner on 28 Nov' },
+    research: { kind: 'Research note', title: 'Scheduled tasks, которые пользователь описывает в чате Assistant-а', path: 'docs/research/2026-11-28-scheduled-tasks.md', base: 'docs/research', lines: 329, excerpt: '1–7', facts: 'The spec’s Source line · 28 Nov' },
+    adr0118: { kind: 'ADR-0118', title: ADR_BY['0118'].title, path: 'docs/adr/0118-schedules.md', base: 'docs/adr', lines: 159, excerpt: '1–10', facts: 'Written by Ticket 01 · accepted by the owner on 3 Dec on PR #2531' },
+  };
+  // Epics the spec's «Зависит от» line links to; stage and progress from epic-status.
+  const DEPS = [
+    { epic: 'worfy-assistant', stage: '/implement', done: 26, total: 27, why: 'ядро внимания и Attention item-ы, карточки Proposal, MCP-сервер `worfy-app`' },
+    { epic: 'worfy-layout', stage: 'closed', done: 8, total: 8, why: 'реестр видов и View button-ы в трёх зонах' },
+    { epic: 'worfy-auto-approve', stage: 'closed', done: 14, total: 14, why: 'Auto-approval и Approval policy' },
+    { epic: 'worfy-multi-vendor', stage: '/implement', done: 47, total: 48, why: 'Session-ы Codex' },
+    { epic: 'worfy-link', stage: 'closed', done: 42, total: 42, why: 'доступ Linked machine' },
+    { epic: 'worfy-continuity', stage: 'closed', done: 16, total: 16, why: 'Session после перезапуска worfy' },
+  ];
+  const STORIES = [['01', 137], ['02', 128], ['03', 171], ['04', 141], ['06', 391], ['07', 213], ['10', 127], ['13', 192]];
+  const EVIDENCE = { lines: 56, kinds: [['test-run', 29], ['review', 14], ['ci-check', 7], ['gate', 4], ['commit', 1], ['owner-check', 1]], manual: [['01', 1], ['11', 1], ['14', 7]] };
+
+  // ---------- made up: no file has these ----------
+  const MADE = {
+    sessions: { total: 23, parts: [['Orchestrator', 3], ['implementer', 9], ['reviewer', 11]] },
+    runs: [
+      { at: '4 Dec, 11:30', dur: 'running · 1 h 12 min', what: 'Wave 4 · Ticket 06', end: 'Wave 1 · running' },
+      { at: '3 Dec, 06:35', dur: '38 min', what: 'Wave 3 · Ticket 13 done', end: 'stopped: user stop' },
+      { at: '2 Dec, 18:50', dur: '6 h 25 min', what: 'Waves 1–4 · Tickets 02, 03, 04, 07, 10 done', end: 'stopped: blocked tickets' },
+    ],
+    tiles: [
+      { look: 'list', title: 'Schedules list', kind: 'Screenshot', t: '07' },
+      { look: 'dialog', title: 'Delete dialog', kind: 'Screenshot', t: '07' },
+      { look: 'clip', title: 'Pause from the PC', kind: 'Clip', t: '10' },
+      { look: 'settings', title: 'Settings → Schedules', kind: 'Screenshot', t: '04' },
+      { look: 'card', title: 'Next dates of a rule', kind: 'Card', t: '02' },
+      { look: 'list', title: 'History panel', kind: 'Screenshot', t: '07' },
+    ],
+    returns: [
+      { from: 'Agent review', to: 'Implementing', n: 7, why: 'Gate REJECTED 5 · NARROW 2', t: '03 06×3 07 10 13' },
+      { from: 'Agent review', to: 'CI', n: 3, why: 'new commit · reason unknown 3', t: '02 04 13' },
+      { from: 'Human review', to: 'CI', n: 1, why: 'new commit · reason unknown 1', t: '01' },
+    ],
+  };
+  const FAKE = '<span class="fake" title="Made up for the prototype: no file has this">made up</span>';
+
+  // ---------- small helpers ----------
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function day(iso, time) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d))?/.exec(iso || '');
+    if (!m) return '';
+    return +m[3] + ' ' + MON[+m[2] - 1] + (time === 'year' ? ' ' + m[1] : '') + (time === true && m[4] ? ', ' + m[4] + ':' + m[5] + ' UTC' : '');
+  }
+  const count = (s) => TICKETS.filter((t) => t.state === s).length;
+  const total = TICKETS.length;
+  const WORD = { done: 'Done', work: 'In work', open: 'Open' };
+  const CHECK = '<svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6.4l2.3 2.3 4.7-5"/></svg>';
+  const CHEV = '<svg class="chev" viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg>';
+  const CARET_R = '<svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg>';
+  const CARET_D = '<svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg>';
+  const EPIC_ICON = '<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5"/><path d="M1.5 4.5h9"/></svg>';
+  const BACK = '<svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6.5 2l-3 3 3 3"/></svg>';
+
+  // ---------- markdown: headings, paragraphs, nested lists, bold, inline code, fenced code, links, tables, quotes ----------
+  const LIST_RE = /^( *)([-*+]|\d{1,3}[.)])( +)(.*)$/;
+  const FENCE_RE = /^(```+|~~~+)/;
+  const HEAD_RE = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+  const SEP_RE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+  const indentOf = (l) => l.length - l.replace(/^ +/, '').length;
+  function startsBlock(l, next) {
+    const t = l.trim();
+    return FENCE_RE.test(t) || (HEAD_RE.test(t) && indentOf(l) < 4) || t.charAt(0) === '>' || LIST_RE.test(l) ||
+      (t.charAt(0) === '|' && next !== undefined && SEP_RE.test(next));
+  }
+  function md(src, ctx) { return blocks(Array.isArray(src) ? src.slice() : String(src).split('\n'), ctx || {}); }
+  function blocks(L, ctx) {
+    let out = '', i = 0;
+    while (i < L.length) {
+      const line = L[i], t = line.trim();
+      if (!t) { i++; continue; }
+      let m = FENCE_RE.exec(t);
+      if (m) {
+        const body = []; i++;
+        while (i < L.length && L[i].trim().indexOf(m[1]) !== 0) { body.push(L[i]); i++; }
+        i++;
+        out += '<pre class="code"><code>' + esc(body.join('\n')) + '</code></pre>';
+        continue;
+      }
+      m = HEAD_RE.exec(t);
+      if (m && indentOf(line) < 4) { i++; out += heading(m[1].length, m[2], ctx); continue; }
+      if (t.charAt(0) === '>') {
+        const q = [];
+        while (i < L.length && L[i].trim().charAt(0) === '>') { q.push(L[i].trim().replace(/^> ?/, '')); i++; }
+        out += '<blockquote>' + blocks(q, ctx) + '</blockquote>';
+        continue;
+      }
+      if (t.charAt(0) === '|' && SEP_RE.test(L[i + 1] || '')) {
+        const rows = [];
+        while (i < L.length && L[i].trim().charAt(0) === '|') { rows.push(L[i]); i++; }
+        out += table(rows, ctx);
+        continue;
+      }
+      if (/^(-{3,}|\*{3,}|_{3,})$/.test(t)) { out += '<hr>'; i++; continue; }
+      if (LIST_RE.test(line)) { const r = list(L, i, ctx); out += r.html; i = r.i; continue; }
+      const p = [t]; i++;
+      while (i < L.length && !blank(L[i]) && !startsBlock(L[i], L[i + 1])) { p.push(L[i].trim()); i++; }
+      out += '<p>' + inline(p.join(' '), ctx) + '</p>';
+    }
+    return out;
+  }
+  function list(L, i, ctx) {
+    const f = LIST_RE.exec(L[i]), base = f[1].length, ordered = /\d/.test(f[2]);
+    const sibling = (l) => { const m = LIST_RE.exec(l || ''); return m && m[1].length === base && /\d/.test(m[2]) === ordered ? m : null; };
+    const items = [];
+    while (i < L.length) {
+      if (blank(L[i])) { let j = i; while (j < L.length && blank(L[j])) j++; if (sibling(L[j])) { i = j; continue; } break; }
+      const m = sibling(L[i]);
+      if (!m) break;
+      const cut = base + m[2].length + m[3].length, body = [m[4]];
+      i++;
+      while (i < L.length) {
+        const l = L[i];
+        if (blank(l)) {
+          let j = i + 1; while (j < L.length && blank(L[j])) j++;
+          if (j < L.length && indentOf(L[j]) > base) { body.push(''); i++; continue; }
+          break;
+        }
+        const k = indentOf(l);
+        if (k <= base) break;
+        body.push(l.slice(Math.min(k, cut)));
+        i++;
+      }
+      items.push(body);
+    }
+    const lis = items.map((body) => {
+      let cls = '';
+      const tk = /^\[([ xX])\]\s+/.exec(body[0]);
+      if (tk) { cls = tk[1] === ' ' ? 'task' : 'task checked'; body[0] = body[0].slice(tk[0].length); } else if (/^evidence:/.test(body[0])) cls = 'ev';
+      const html = blocks(body, ctx).replace(/^<p>([\s\S]*?)<\/p>/, '$1');
+      return '<li' + (cls ? ' class="' + cls + '"' : '') + '>' + html + '</li>';
+    }).join('');
+    const tag = ordered ? 'ol' : 'ul', start = ordered ? parseInt(f[2], 10) : 1;
+    return { i: i, html: '<' + tag + (ordered && start !== 1 ? ' start="' + start + '"' : '') + '>' + lis + '</' + tag + '>' };
+  }
+  function cells(row) {
+    let s = row.trim();
+    if (s.charAt(0) === '|') s = s.slice(1);
+    if (s.slice(-1) === '|') s = s.slice(0, -1);
+    const out = []; let cur = '', code = false;
+    for (const ch of s) { if (ch === '`') code = !code; if (ch === '|' && !code) { out.push(cur.trim()); cur = ''; } else cur += ch; }
+    out.push(cur.trim());
+    return out;
+  }
+  function table(rows, ctx) {
+    const head = cells(rows[0]), body = rows.slice(2).map(cells);
+    return '<div class="tbl"><table><thead><tr>' + head.map((c) => '<th>' + inline(c, ctx) + '</th>').join('') + '</tr></thead><tbody>' +
+      body.map((r) => '<tr>' + r.map((c) => '<td>' + inline(c, ctx) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+  }
+  function heading(lvl, text, ctx) {
+    const id = ctx.idp ? ctx.idp + (ctx.heads.length + 1) : '';
+    if (ctx.heads) ctx.heads.push({ lvl: lvl, text: text, id: id });
+    const h = Math.min(6, lvl + (ctx.shift || 0));
+    return '<h' + h + (id ? ' id="' + id + '"' : '') + '>' + inline(text, ctx) + '</h' + h + '>';
+  }
+  function inline(s, ctx) {
+    ctx = ctx || {};
+    const keep = [];
+    const hold = (h) => '\u0001' + (keep.push(h) - 1) + '\u0002';
+    s = String(s).replace(/`([^`]+)`/g, (m, c) => hold('<code>' + esc(c) + '</code>'));
+    s = esc(s);
+    s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, txt, url) => hold(link(txt, url, ctx)));
+    s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[^\w-])ADR-(\d{4})(?!\w)/g, (m, pre, n) => pre + (ADR_BY[n]
+      ? hold('<a href="#" class="ln adr" data-go="adr:' + n + '" title="ADR-' + n + ' · ' + esc(plain(ADR_BY[n].title)) + '">ADR-' + n + '</a>')
+      : 'ADR-' + n));
+    for (let k = 0; k < 4 && s.indexOf('\u0001') >= 0; k++) s = s.replace(/\u0001(\d+)\u0002/g, (m, n) => keep[+n]);
+    return s;
+  }
+  function resolve(base, rel) {
+    const out = [];
+    (base ? base.split('/') : []).concat(rel.split('#')[0].split('/')).forEach((p) => { if (!p || p === '.') return; if (p === '..') out.pop(); else out.push(p); });
+    return out.join('/');
+  }
+  function targetOf(p) {
+    if (p === EPIC.spec) return 'spec';
+    let m = /^docs\/adr\/(\d{4})-/.exec(p);
+    if (m) return ADR_BY[m[1]] ? 'adr:' + m[1] : null;
+    if (p === MATS.critic.path) return 'mat:critic';
+    if (p === MATS.research.path) return 'mat:research';
+    if (p === 'CONTEXT.md') return 'mat:glossary';
+    m = /^\.scratch\/([^/]+)\/spec\.md$/.exec(p);
+    if (m && DEPS.some((d) => d.epic === m[1])) return 'mat:deps';
+    m = /^\.scratch\/worfy-schedules\/issues\/(\d\d)-/.exec(p);
+    if (m && T[m[1]]) return 'ticket:' + m[1];
+    return null;
+  }
+  function link(txt, url, ctx) {
+    const raw = url.replace(/&amp;/g, '&');
+    if (/^[a-z]+:/i.test(raw)) return '<a href="#" class="ln ext" data-ext="' + esc(raw) + '" title="' + esc(raw) + '">' + txt + '</a>';
+    const path = resolve(ctx.base || '', raw), go = targetOf(path);
+    return '<a href="#" class="ln' + (go ? '' : ' ext') + '" ' + (go ? 'data-go="' + go + '"' : 'data-ext="' + esc(path) + '"') + ' title="' + esc(path) + '">' + txt + '</a>';
+  }
+  // Header lines «Key: value» with continuation lines, as in the spec's head and a Ticket's head.
+  const KEY_RE = /^([\p{L}][\p{L}\p{N} -]{0,24}):\s+(.*)$/u;
+  function kvFields(lines, base) {
+    const fs = [];
+    lines.forEach((l) => {
+      if (blank(l)) { if (fs.length) fs[fs.length - 1].gap = true; return; }
+      const prev = fs.length ? fs[fs.length - 1] : null;
+      const prevEnd = prev ? prev.lines[prev.lines.length - 1] : '';
+      const linkLine = /^\[[^\]]+\]\(/.test(l) && /\.$/.test(prevEnd);
+      if (!prev || prev.gap || KEY_RE.test(l) || linkLine) fs.push({ lines: [l.trim()] }); else prev.lines.push(l.trim());
+    });
+    return fs.map((f) => {
+      const s = f.lines.join(' '), m = KEY_RE.exec(s);
+      return '<div class="k">' + (m ? esc(m[1]) : '') + '</div><div class="v">' + inline(m ? m[2] : s, { base: base }) + '</div>';
+    }).join('');
+  }
+
+  // ---------- the spec ----------
+  let SPEC = null;
+  function spec() {
+    if (SPEC) return SPEC;
+    const ctx = { base: '.scratch/worfy-schedules', heads: [], idp: 'sp-' };
+    if (!has(SPEC_LINES)) { SPEC = { html: '<div class="notembedded">The spec text is not embedded.</div>', heads: [] }; return SPEC; }
+    const L = SPEC_LINES, h1 = L.findIndex((l) => /^# /.test(l));
+    let h2 = L.findIndex((l) => /^## /.test(l)); if (h2 < 0) h2 = L.length;
+    const pre = L.slice(h1 + 1, h2);
+    const html = (pre.some((l) => !blank(l)) ? '<div class="fields pre">' + kvFields(pre, ctx.base) + '</div>' : '') + blocks(L.slice(h2), ctx);
+    SPEC = { html: html, heads: ctx.heads };
+    return SPEC;
+  }
+  const specSections = () => spec().heads.filter((h) => h.lvl === 2);
+
+  // ---------- state ----------
+  const q = new URLSearchParams(location.search);
+  const V = ['A', 'B', 'C'];
+  const LABEL = { A: 'A · Document', B: 'B · Tabs', C: 'C · Reader' };
+  const TABS = [['overview', 'Overview'], ['spec', 'Spec'], ['tickets', 'Tickets'], ['materials', 'Materials'], ['work', 'Work']];
+  const st = {
+    v: V.indexOf(q.get('v')) >= 0 ? q.get('v') : 'A',
+    theme: q.get('theme') === 'dark' ? 'dark' : 'light',
+    tab: TABS.some((x) => x[0] === q.get('tab')) ? q.get('tab') : 'overview',
+    item: q.get('item') || 'spec',
+    full: new Set(),   // A, B: Tickets showing their full text
+    shut: new Set(),   // A: folded Tickets
+    openB: new Set(),  // B: unfolded rows of the Tickets list
+    prev: new Set(),   // open previews of materials
+    tree: { adrs: false },
+  };
+  const view = $('#view');
+
+  // ---------- pieces shared by the three layouts ----------
+  function header(mode) {
+    const d = count('done'), w = count('work'), o = count('open'), segs = 12;
+    const dn = Math.round(d / total * segs), wn = w ? Math.max(1, Math.round((d + w) / total * segs) - dn) : 0;
+    let bar = '';
+    for (let i = 0; i < segs; i++) bar += '<i class="' + (i < dn ? 'd' : i < dn + wn ? 'w' : '') + '"></i>';
+    return '<header class="vh vh-' + mode + '">' +
+      '<div class="vh-top"><button class="back" data-act="canvas" title="Back to the Canvas (Esc)">' + BACK + 'Canvas <kbd>esc</kbd></button>' +
+      '<span class="tag">' + EPIC_ICON + 'Epic</span><span class="mono ename">' + EPIC.name + '</span><span class="spacer"></span>' +
+      '<span class="src" title="Everything in this view is read from one commit of main (ADR-0107): no GitHub calls, no model">read from <span class="mono">main · ' + EPIC.ref + '</span></span></div>' +
+      '<h1 class="title">' + esc(EPIC.title) + '</h1>' +
+      '<div class="vh-meta"><span class="chip work mono" title="Stage of the Epic, from epic-status">' + EPIC.stage + '</span>' +
+      '<span class="bar" role="img" aria-label="' + d + ' of ' + total + ' Tickets done">' + bar + '</span>' +
+      '<span><span class="mono">' + d + '/' + total + '</span> done</span><span class="muted">' + w + ' in work · ' + o + ' open</span>' +
+      '<span class="vsep"></span><span title="Status: ' + esc(EPIC.status) + '">Spec accepted <span class="mono">' + day(EPIC.accepted, 'year') + '</span></span></div></header>';
+  }
+  const countsLine = () => count('done') + ' of ' + total + ' done · ' + count('work') + ' in work · ' + count('open') + ' open';
+  function stateChip(t) {
+    if (t.state === 'done') return '<span class="chip done">' + CHECK + 'Done</span>';
+    if (t.state === 'work') return '<span class="chip work">In work</span>';
+    return '<span class="chip open">Open</span>';
+  }
+  const prChip = (t) => t.pr
+    ? '<a href="#" class="pr mono" data-act="pr" data-pr="' + t.pr + '" title="Pull request #' + t.pr + ', from the Ticket’s PR: line">#' + t.pr + '</a>'
+    : '<span class="pr nopr mono" title="The Ticket has no PR: line">no PR</span>';
+  function evChip(t) {
+    const n = t.ev[0], m = t.ev[1];
+    if (!m || t.state === 'open') return '';
+    return '<span class="chip sm ' + (n === m ? 'ready' : 'open') + '" title="' + n + ' of ' + m + ' items of «Готово, когда» have an evidence line that passed">Evidence ' + n + '/' + m + '</span>';
+  }
+  function metaLine(t) {
+    const p = [];
+    if (t.state === 'done') p.push('Done ' + day(t.at));
+    else if (t.state === 'work') p.push('In work since ' + day(t.at, true));
+    else { const w = t.by.filter((b) => T[b].state !== 'done'); p.push(w.length ? 'Waits for ' + w.join(', ') : 'Ready'); }
+    if (t.state !== 'open') p.push('<span class="mono">' + EPIC.name + '/' + t.n + '</span>');
+    const ev = evChip(t); if (ev) p.push(ev);
+    if (t.who) p.push('Who: ' + t.who);
+    return p.join('<span class="dotsep">·</span>');
+  }
+  function firstPara(lines) {
+    const out = [];
+    for (let i = 1; i < lines.length; i++) { if (blank(lines[i])) { if (out.length) break; continue; } out.push(lines[i]); }
+    return out;
+  }
+  function ticketHTML(t, mode) {
+    const x = TEXT[t.n] || {}, itog = has(x.itog) ? x.itog : null;
+    const folded = mode === 'A' ? st.shut.has(t.n) : mode === 'B' ? !st.openB.has(t.n) : false;
+    const showFull = mode === 'C' || st.full.has(t.n);
+    let h = '<article class="tk tk-' + mode + (folded ? ' folded' : '') + '" data-tk="' + t.n + '" id="' + mode.toLowerCase() + '-tk-' + t.n + '">';
+    h += '<div class="tk-row"><button class="tk-tog" ' + (mode === 'C' ? 'tabindex="-1"' : 'data-act="' + (mode === 'B' ? 'openB' : 'fold') + '" data-t="' + t.n + '" aria-expanded="' + !folded + '"') + '>' +
+      (mode === 'C' ? '' : CHEV) + '<span class="tk-n mono">' + t.n + '</span><span class="tk-t">' + inline(t.title) + '</span></button>' + stateChip(t) + prChip(t) + '</div>';
+    if (folded) return h + '</article>';
+    h += '<div class="tk-meta">' + metaLine(t) + '</div>';
+    h += itog
+      ? '<div class="itog"><div class="cap">Result <span class="mono">## Итог</span></div><div class="md">' + md(itog.slice(1), { base: ISSUES, shift: 2 }) + '</div></div>'
+      : '<div class="noitog">No result yet: the Ticket has no <span class="mono">## Итог</span> section.</div>';
+    if (mode !== 'C') h += '<button class="linkbtn" data-act="full" data-t="' + t.n + '" aria-expanded="' + showFull + '">' + (showFull ? 'Hide full text' : 'Show full text') + '</button>';
+    if (showFull) h += fullText(t, x, !!itog);
+    return h + '</article>';
+  }
+  function fullText(t, x, itogShown) {
+    let h = '<div class="full"><div class="cap">Ticket text <span class="mono">issues/' + esc(t.file) + '</span></div>';
+    if (has(x.head)) h += '<div class="fields">' + kvFields(x.head, ISSUES) + '</div>';
+    if (has(x.body)) h += '<div class="md">' + md(x.body, { base: ISSUES, shift: 1 }) + '</div>';
+    else h += '<div class="notembedded">Полный текст в прототипе не вшит: здесь шли бы разделы Ticket-а целиком.</div>';
+    if (itogShown) h += '<div class="after">The <span class="mono">## Итог</span> section is shown above.</div>';
+    return h + '</div>';
+  }
+  function wavesHTML(mode) {
+    return WAVES.map((w) => {
+      const ts = w.t.map((n) => T[n]), d = ts.filter((t) => t.state === 'done').length;
+      return '<section class="wave" id="' + mode.toLowerCase() + '-wave-' + w.n + '"><div class="wave-h"><h3>Wave ' + w.n + '</h3><span class="mono muted">' + d + '/' + ts.length + ' done</span></div>' +
+        '<div class="why">' + inline(w.why) + '</div>' + ts.map((t) => ticketHTML(t, mode)).join('') + '</section>';
+    }).join('');
+  }
+
+  // Materials
+  function preview(key) {
+    const m = MATS[key], x = MAT[key];
+    if (!has(x)) return '<div class="pv"><div class="notembedded">Отрывок в прототипе не вшит.</div></div>';
+    return '<div class="pv"><div class="cap">Excerpt · lines ' + m.excerpt + ' of ' + m.lines + '</div><div class="md">' + md(x, { base: m.base, shift: 2 }) + '</div></div>';
+  }
+  const openBtn = (path) => '<button class="linkbtn" data-act="toast" data-msg="Opens ' + esc(path) + ' in the default app">Open in editor</button>';
+  function matRow(key, m) {
+    const x = MATS[key], open = st.prev.has(key);
+    return '<div class="mrow" data-mat="' + key + '" id="' + m + '-mat-' + key + '"><div class="m-h"><span class="m-kind">' + x.kind + '</span><span class="m-t">' + inline(x.title) + '</span></div>' +
+      '<div class="m-f">' + x.facts + '<span class="dotsep">·</span><span class="mono">' + esc(x.path) + '</span><span class="dotsep">·</span>' + x.lines + ' lines</div>' +
+      '<div class="m-a"><button class="linkbtn" data-act="prev" data-m="' + key + '" aria-expanded="' + open + '">' + (open ? 'Hide preview' : 'Preview') + '</button>' + openBtn(x.path) + '</div>' +
+      (open ? preview(key) : '') + '</div>';
+  }
+  const grp = (id, title, sub, body) => '<section class="grp" id="' + id + '"><div class="grp-h"><h3>' + title + '</h3>' + (sub ? '<span class="sub">' + sub + '</span>' : '') + '</div>' + body + '</section>';
+  function matLinked(m) {
+    return grp(m + '-linked', 'Linked from the spec and the Tickets', '', matRow('critic', m) + matRow('research', m) +
+      '<div class="none">No Product Session draft and no prototype: neither the spec nor a Ticket links one.</div>');
+  }
+  function adrRow(a, m) {
+    const open = a.n === '0118' && st.prev.has('adr0118');
+    const where = a.only ? 'named only in the Tickets' : 'named in the spec' + (a.m > 1 ? ' and the Tickets' : '');
+    return '<div class="arow" id="' + m + '-adr-' + a.n + '"><span class="mono a-n">ADR-' + a.n + '</span><span class="a-t" title="' + esc(plain(a.title)) + '">' + inline(a.title) + '</span>' +
+      (a.n === '0118' ? '<span class="a-x"><button class="linkbtn" data-act="prev" data-m="adr0118" aria-expanded="' + open + '">' + (open ? 'Hide preview' : 'Preview') + '</button></span>'
+        : '<span class="a-m" title="' + where + ', ' + a.m + ' times">' + a.m + '×</span>') + '</div>' + (open ? preview('adr0118') : '');
+  }
+  function matAdrs(m) {
+    const sub = (label, list) => list.length ? '<div class="sub2">' + label + '</div>' + list.map((a) => adrRow(a, m)).join('') : '';
+    const named = ADRS.filter((a) => !a.role && !a.only);
+    return grp(m + '-adrs', 'ADRs', ADRS.length + ' · <span class="mono">ADR-NNNN</span> resolves to <span class="mono">docs/adr/NNNN-*.md</span>',
+      sub('Written by this Epic', ADRS.filter((a) => a.role === 'new')) + sub('Amended by this Epic', ADRS.filter((a) => a.role === 'amended')) +
+      sub('Named in the spec · most named first', named) + sub('Named only in the Tickets', ADRS.filter((a) => a.only)));
+  }
+  function matGlossary(m) {
+    return grp(m + '-glossary', 'Glossary', '', '<div class="frow"><span class="mono">CONTEXT.md</span><span>' +
+      inline('термины Schedule и scheduled run (вносит этот PR), Project, Session, Vendor, Limits, Machine, Linked machine, Assistant, Attention item, Proposal, Auto-approval, Approval policy, View button, Footer, Settings, Autopilot.') +
+      '</span>' + openBtn('CONTEXT.md') + '</div>');
+  }
+  function matDeps(m) {
+    return grp(m + '-deps', 'Epics it builds on', DEPS.length + ' · the spec’s «Зависит от» line', DEPS.map((d) =>
+      '<div class="drow"><span class="mono">' + d.epic + '</span><span>' + (d.stage === 'closed' ? '<span class="chip done">' + CHECK + 'closed</span>' : '<span class="chip work mono">' + d.stage + '</span>') +
+      '</span><span class="mono muted">' + d.done + '/' + d.total + '</span><span class="d-w">' + inline(d.why) + '</span></div>').join(''));
+  }
+  function matFolder(m) {
+    return grp(m + '-folder', 'In the Epic folder', '<span class="mono">.scratch/worfy-schedules/</span>',
+      '<div class="frow"><span class="mono">spec.md</span><span>Spec</span><span class="muted">' + EPIC.specLines + ' lines</span></div>' +
+      '<div class="frow"><span class="mono">issues/</span><span>Tickets</span><span class="muted">' + total + ' files</span></div>' +
+      '<div class="frow"><span class="mono">stories/</span><span>Code stories of PRs ' + STORIES.map((s) => '<span class="mono">' + s[0] + '</span>').join(' ') + '</span><span class="muted">' + STORIES.length + ' files</span></div>' +
+      '<div class="none">No <span class="mono">map.md</span>, <span class="mono">story.md</span> or <span class="mono">evidence/</span> in the folder.</div>');
+  }
+  function matResults(m) {
+    const tiles = MADE.tiles.slice(0, 5).map((x) => '<div class="tile" title="' + esc(x.kind + ' · ' + x.title + ' · Ticket ' + x.t) + '"><div class="thumb ' + x.look + '"><i></i><i></i><i></i><i></i></div>' +
+      '<div class="tile-t">' + esc(x.title) + '</div><div class="tile-m">' + x.kind + ' · <span class="mono">' + x.t + '</span></div></div>').join('');
+    return grp(m + '-results', 'Results', FAKE, '<div class="tiles">' + tiles + '<a href="#" class="lib" data-act="toast" data-msg="Library opens with the filter Epic: worfy-schedules (from the Epic worfy-results)">View all ' + MADE.tiles.length + ' in Library →</a></div>');
+  }
+  const materialsHTML = (m) => matLinked(m) + matAdrs(m) + matGlossary(m) + matDeps(m) + matFolder(m) + matResults(m);
+
+  // Work
+  const wsec = (id, title, sub, body) => '<section class="wsec" id="' + id + '"><div class="wsec-h"><h3>' + title + '</h3>' + (sub ? '<span class="sub">' + sub + '</span>' : '') + '</div>' + body + '</section>';
+  const PRS = TICKETS.filter((t) => t.pr).sort((a, b) => a.pr - b.pr);
+  function wPrs(m) {
+    const noPr = TICKETS.filter((t) => t.state === 'work' && !t.pr).map((t) => t.n);
+    return wsec(m + '-work-prs', 'Pull requests', PRS.length + ' from the Tickets’ <span class="mono">PR:</span> lines', PRS.map((t) =>
+      '<div class="wrow"><a href="#" class="pr mono" data-act="pr" data-pr="' + t.pr + '">#' + t.pr + '</a><span class="mono muted">' + t.n + '</span><span class="w-t">' + inline(t.title) + '</span><span class="muted nowrap">done ' + day(t.at) + '</span></div>').join('') +
+      (noPr.length ? '<div class="wnote">' + noPr.join(', ') + ' is in work; its Ticket has no <span class="mono">PR:</span> line yet.</div>' : ''));
+  }
+  function wSessions(m) {
+    const s = MADE.sessions;
+    return wsec(m + '-work-sessions', 'Sessions', FAKE, '<div class="madeup"><div class="wp"><b class="mono">' + s.total + '</b> archived Sessions of the Epic and its Tickets: ' +
+      s.parts.map((p) => '<span class="mono">' + p[1] + '</span> ' + p[0]).join(', ') + '.</div><div class="rowbtns"><button class="btn" data-act="toast" data-msg="The same list as «N sessions» on the Epic frame">Show list</button></div></div>');
+  }
+  function wRuns(m) {
+    return wsec(m + '-work-runs', 'Run history', FAKE + '<span>Autopilot runs of this Epic</span>', '<div class="madeup">' + MADE.runs.map((r) =>
+      '<div class="runrow"><span class="mono">' + r.at + '</span><span class="mono muted">' + r.dur + '</span><span>' + r.what + '</span><span class="muted nowrap">' + r.end + '</span></div>').join('') +
+      '<div class="rowbtns"><button class="btn" data-act="toast" data-msg="Opens Run history with the chip Epic filter: worfy-schedules">Open Run history</button></div></div>');
+  }
+  function wStory(m) {
+    return wsec(m + '-work-story', 'Code story', 'no Epic story yet · ' + STORIES.length + ' PR stories in <span class="mono">stories/</span>', STORIES.map((s) =>
+      '<div class="wrow"><span class="mono muted">story</span><span class="mono muted">' + s[0] + '</span><span class="w-t">' + inline(T[s[0]].title) + '</span><span class="muted nowrap">' + s[1] + ' lines</span></div>').join('') +
+      '<div class="rowbtns"><button class="btn" data-act="toast" data-msg="Opens the Story view">Open code story</button><button class="btn" data-act="toast" data-msg="Builds the Code story of worfy-schedules so far, from the stories of its merged PRs">Build the Epic story so far</button></div>');
+  }
+  function wEvidence(m) {
+    const per = TICKETS.filter((t) => t.state !== 'open').map((t) => '<span class="chip sm ' + (t.ev[0] === t.ev[1] ? 'ready' : 'open') + '"><span class="mono">' + t.n + '</span>&nbsp;' + t.ev[0] + '/' + t.ev[1] + '</span>').join('');
+    return wsec(m + '-work-evidence', 'Evidence', EVIDENCE.lines + ' evidence lines in the Tickets, all pass',
+      '<div class="evk">' + EVIDENCE.kinds.map((k) => '<span class="chip plain"><span class="mono">' + k[0] + '</span>&nbsp;' + k[1] + '</span>').join('') + '</div>' +
+      '<div class="wp">Items of «Готово, когда» with a passing line, per Ticket:</div><div class="evk">' + per + '</div>' +
+      '<div class="wp">Manual items (<span class="mono">вручную</span>): ' + EVIDENCE.manual.map((x) => '<span class="mono">' + x[0] + '</span> ' + x[1]).join(' · ') + '; the owner checks them in Ticket 14.</div>');
+  }
+  function wReturns(m) {
+    const max = Math.max.apply(null, MADE.returns.map((r) => r.n)), sum = MADE.returns.reduce((a, r) => a + r.n, 0);
+    return wsec(m + '-work-returns', 'Returns', FAKE + '<span>' + sum + ' returns · most frequent first</span>', '<div class="madeup">' + MADE.returns.map((r) =>
+      '<div class="rk"><span class="nm">' + r.from + ' → ' + r.to + '</span><div><div class="fill" style="width:' + Math.round(r.n / max * 100) + '%"></div></div><span class="n mono">×' + r.n + '</span>' +
+      '<span class="why">' + r.why + ' · Tickets <span class="mono">' + r.t + '</span></span></div>').join('') +
+      '<div class="wp" style="margin:8px 0 0">Red CI is not a return: a Ticket stays on CI while it is failing.</div></div>');
+  }
+  const workHTML = (m) => wPrs(m) + wSessions(m) + wRuns(m) + wStory(m) + wEvidence(m) + wReturns(m);
+
+  // ---------- scrolling ----------
+  function scrollToId(box, id) {
+    const el = document.getElementById(id);
+    if (!box || !el) return;
+    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  }
+  function spy(box, rows, after) {
+    if (!box) return;
+    let raf = 0;
+    const run = () => {
+      raf = 0;
+      const top = box.getBoundingClientRect().top + 90;
+      let cur = null;
+      rows.forEach((r) => { const el = document.getElementById(r.dataset.spy); if (el && el.getBoundingClientRect().top <= top) cur = r; });
+      rows.forEach((r) => r.classList.toggle('on', r === cur));
+      if (after) after(cur);
+    };
+    box.onscroll = () => { if (!raf) raf = requestAnimationFrame(run); };
+    run();
+  }
+
+  // ---------- A · Document ----------
+  function outlineA() {
+    const row = (cls, go, label, cnt) => '<button class="ol ' + cls + '" data-go="sec:' + go + '" data-spy="' + go + '"><span class="lbl">' + label + '</span>' + (cnt ? '<span class="cnt mono">' + cnt + '</span>' : '') + '</button>';
+    const heads = spec().heads;
+    let h = '<div class="cap" style="padding:0 8px">Contents</div>' + row('part', 'a-spec', 'Spec');
+    for (let i = 0; i < heads.length; i++) {
+      if (heads[i].lvl !== 2) continue;
+      h += row('l2', heads[i].id, esc(plain(heads[i].text)));
+      let kids = '';
+      for (let j = i + 1; j < heads.length && heads[j].lvl > 2; j++) if (heads[j].lvl === 3) kids += row('l3', heads[j].id, esc(plain(heads[j].text)));
+      if (kids) h += '<div class="ol-kids" data-parent="' + heads[i].id + '">' + kids + '</div>';
+    }
+    h += row('part', 'a-tickets', 'Tickets', count('done') + '/' + total);
+    WAVES.forEach((w) => { const d = w.t.filter((n) => T[n].state === 'done').length; h += row('l2', 'a-wave-' + w.n, 'Wave ' + w.n, d + '/' + w.t.length); });
+    h += row('part', 'a-materials', 'Materials') + row('part', 'a-work', 'Work');
+    return h;
+  }
+  function renderA() {
+    const s = spec();
+    view.innerHTML = '<div class="A"><nav class="outline scroll" aria-label="Contents">' + outlineA() + '</nav>' +
+      '<div class="docScroll scroll" id="scrollA"><div class="doc">' + header('A') +
+      '<section class="part" id="a-spec"><div class="part-h"><h2>Spec</h2><span class="muted"><span class="mono">spec.md</span> · ' + EPIC.specLines + ' lines · ' + specSections().length + ' sections</span></div><div class="md">' + s.html + '</div></section>' +
+      '<section class="part" id="a-tickets"><div class="part-h"><h2>Tickets</h2><span class="muted">' + countsLine() + ' · by Wave, as in the spec</span></div>' + wavesHTML('A') + '</section>' +
+      '<section class="part" id="a-materials"><div class="part-h"><h2>Materials</h2><span class="muted">files the spec and the Tickets link to, the Epic folder, results</span></div>' + materialsHTML('a') + '</section>' +
+      '<section class="part" id="a-work"><div class="part-h"><h2>Work</h2><span class="muted">from the Ticket files, the Harness and worfy’s own data</span></div>' + workHTML('a') + '</section>' +
+      '</div></div></div>';
+    spy($('#scrollA'), $$('.outline [data-spy]'), (cur) => {
+      const kids = cur && cur.parentNode.classList.contains('ol-kids') ? cur.parentNode : null;
+      const pid = kids ? kids.dataset.parent : cur ? cur.dataset.spy : '';
+      $$('.ol-kids').forEach((k) => k.classList.toggle('on', k.dataset.parent === pid));
+    });
+  }
+
+  // ---------- B · Tabs ----------
+  function renderB() {
+    view.innerHTML = '<div class="B">' + header('B') + '<div class="tabbar" role="tablist" aria-label="Epic overview">' + TABS.map((x) =>
+      '<button role="tab" data-act="tab" data-tab="' + x[0] + '" aria-selected="' + (st.tab === x[0]) + '">' + x[1] + (x[0] === 'tickets' ? ' <span class="mono">' + count('done') + '/' + total + '</span>' : '') + '</button>').join('') +
+      '</div><div class="panel scroll" id="scrollB" role="tabpanel"></div></div>';
+    renderBPanel();
+  }
+  function renderBPanel() {
+    $$('.tabbar [role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === st.tab)));
+    const p = $('#scrollB');
+    p.scrollTop = 0; p.onscroll = null;
+    if (st.tab === 'overview') p.innerHTML = overviewB();
+    else if (st.tab === 'spec') {
+      const s = spec();
+      p.innerHTML = '<div class="spec-grid"><nav class="toc scroll" aria-label="Sections of the spec"><div class="cap" style="padding:0 8px">Sections</div>' +
+        specSections().map((h) => '<button class="ol" data-go="sec:' + h.id + '" data-spy="' + h.id + '"><span class="lbl">' + esc(plain(h.text)) + '</span></button>').join('') +
+        '</nav><div class="md">' + s.html + '</div></div>';
+      spy(p, $$('.toc [data-spy]'));
+    } else if (st.tab === 'tickets') p.innerHTML = '<div class="col"><div class="intro">' + countsLine() + ' · by Wave, as in the spec · open a row for its result and text</div>' + wavesHTML('B') + '</div>';
+    else if (st.tab === 'materials') p.innerHTML = '<div class="col">' + materialsHTML('b') + '</div>';
+    else p.innerHTML = '<div class="col">' + workHTML('b') + '</div>';
+    syncURL();
+  }
+  function overviewB() {
+    const waves = WAVES.map((w) => {
+      const ts = w.t.map((n) => T[n]), d = ts.filter((t) => t.state === 'done').length;
+      return '<div class="wv"><span class="wv-n">Wave ' + w.n + '</span><div class="wv-m"><div class="tks">' + ts.map((t) =>
+        '<button class="tkc mono ' + t.state + '" data-go="ticket:' + t.n + '" title="' + esc(t.n + ' · ' + plain(t.title) + ' · ' + WORD[t.state]) + '">' + (t.state === 'done' ? CHECK : '') + t.n + '</button>').join('') +
+        '</div><div class="why1" title="' + esc(plain(w.why)) + '">' + inline(w.why) + '</div></div><span class="d mono">' + d + '/' + ts.length + '</span></div>';
+    }).join('');
+    const next = T['05'];
+    const latest = TICKETS.filter((t) => t.state === 'done').sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 3).map((t) => {
+      const x = TEXT[t.n] || {};
+      return '<div class="res"><div class="res-h"><span class="mono muted">' + t.n + '</span><b>' + inline(t.title) + '</b><span class="muted nowrap">done ' + day(t.at) + '</span>' + prChip(t) + '</div>' +
+        (has(x.itog) ? '<div class="md clamp">' + md(firstPara(x.itog), { base: ISSUES }) + '</div>' : '') +
+        '<button class="linkbtn" data-act="readres" data-t="' + t.n + '">Read the whole result</button></div>';
+    }).join('');
+    const kv = (k, v) => '<span class="k">' + k + '</span><span class="v">' + v + '</span>';
+    const sum = MADE.returns.reduce((a, r) => a + r.n, 0), top = MADE.returns[0];
+    return '<div class="ov"><div class="main">' +
+      '<section class="ov-sec"><div class="ov-h">Progress by wave</div>' + waves +
+      '<div class="next">Next: <span class="mono">' + next.n + '</span> ' + inline(next.title) + ' <span class="muted">— waits for 06, in work</span></div></section>' +
+      '<section class="ov-sec"><div class="ov-h">Latest results <span class="mono" style="text-transform:none;letter-spacing:0;font-weight:400">## Итог</span></div>' + latest + '</section></div>' +
+      '<aside class="side">' +
+      '<section class="ov-sec"><div class="ov-h">Spec</div><div class="kv">' + kv('Accepted', '<span class="mono">' + day(EPIC.accepted, 'year') + '</span>') + kv('Size', '<span class="mono">' + EPIC.specLines + '</span> lines · <span class="mono">' + specSections().length + '</span> sections') +
+        kv('Critic', 'Reorder · 3 accepted') + kv('Source', 'research note') + kv('Open questions', 'none') + '</div><button class="linkbtn" data-act="tab" data-tab="spec">Read the spec →</button></section>' +
+      '<section class="ov-sec"><div class="ov-h">Materials</div><div class="kv">' + kv('ADRs', '<span class="mono">' + ADRS.length + '</span> <span class="muted">· 1 new, 3 amended</span>') + kv('Critic reviews', '<span class="mono">1</span>') +
+        kv('Research notes', '<span class="mono">1</span>') + kv('Drafts, prototypes', '<span class="muted">none linked</span>') + kv('Epics it builds on', '<span class="mono">' + DEPS.length + '</span> <span class="muted">· 4 closed</span>') +
+        kv('Folder', 'spec, <span class="mono">' + total + '</span> Tickets, <span class="mono">' + STORIES.length + '</span> stories') + kv('Results', '<span class="mono">' + MADE.tiles.length + '</span> ' + FAKE) +
+        '</div><button class="linkbtn" data-act="tab" data-tab="materials">All materials →</button></section>' +
+      '<section class="ov-sec"><div class="ov-h">Work</div><div class="kv">' + kv('Pull requests', '<span class="mono">' + PRS.length + '</span>') + kv('Sessions', '<span class="mono">' + MADE.sessions.total + '</span> ' + FAKE) +
+        kv('Autopilot runs', '<span class="mono">' + MADE.runs.length + '</span> ' + FAKE) + kv('Code story', '<span class="mono">' + STORIES.length + '</span> PR stories') + kv('Evidence', '<span class="mono">' + EVIDENCE.lines + '</span> lines, all pass') +
+        kv('Returns', '<span class="mono">' + sum + '</span> ' + FAKE) + '</div><div class="muted" style="font-size:11.5px;margin-top:4px">Most returns: ' + top.from + ' → ' + top.to + ' ×' + top.n + '</div>' +
+        '<button class="linkbtn" data-act="tab" data-tab="work">All work →</button></section>' +
+      '</aside></div>';
+  }
+
+  // ---------- C · Reader ----------
+  const isOpen = (k) => st.tree[k] !== false;
+  function treeHTML() {
+    const sel = st.item;
+    const cap = (t, extra) => '<div class="tr-cap"><span>' + t + '</span>' + (extra ? '<span class="mono">' + extra + '</span>' : '') + '</div>';
+    const row = (it, label, o) => {
+      o = o || {};
+      const tw = o.tw ? '<button class="tw" data-act="tw" data-k="' + o.tw + '" aria-expanded="' + isOpen(o.tw) + '" aria-label="' + (isOpen(o.tw) ? 'Fold' : 'Unfold') + '">' + (isOpen(o.tw) ? CARET_D : CARET_R) + '</button>' : '<span class="tw0"></span>';
+      return '<div class="trw' + (o.d ? ' d' + o.d : '') + '">' + tw + '<button class="tr' + (it && it === sel ? ' on' : '') + '" ' +
+        (it ? 'data-act="sel" data-item="' + it + '"' : 'data-act="tw" data-k="' + o.tw + '"') + (o.spy ? ' data-spy="' + o.spy + '"' : '') + (o.title ? ' title="' + esc(o.title) + '"' : '') + '>' +
+        (o.dot ? '<span class="dot ' + o.dot + '" aria-label="' + WORD[o.dot] + '"></span>' : '') + '<span class="lbl">' + label + '</span>' + (o.meta !== undefined ? '<span class="meta">' + o.meta + '</span>' : '') + '</button></div>';
+    };
+    let h = cap('Spec') + row('spec', '<span class="mono">spec.md</span>', { meta: EPIC.specLines + ' lines' });
+    specSections().forEach((x) => { h += row('spec#' + x.id, esc(plain(x.text)), { d: 1, spy: x.id }); });
+    h += cap('Tickets', count('done') + '/' + total) + row('tickets:all', 'Read all tickets', { meta: total });
+    WAVES.forEach((w) => {
+      const k = 'w' + w.n, d = w.t.filter((n) => T[n].state === 'done').length;
+      h += row(null, 'Wave ' + w.n, { tw: k, meta: d + '/' + w.t.length });
+      if (isOpen(k)) w.t.forEach((n) => { const t = T[n]; h += row('ticket:' + n, '<span class="mono n">' + n + '</span> ' + esc(plain(t.title)), { d: 1, dot: t.state, title: n + ' · ' + plain(t.title) + ' · ' + WORD[t.state] }); });
+    });
+    h += cap('Materials') + row('mat:critic', 'Critic review', { meta: 'Reorder' }) + row('mat:research', 'Research note') + row('mat:adrs', 'ADRs', { tw: 'adrs', meta: ADRS.length });
+    if (isOpen('adrs')) ADRS.forEach((a) => { h += row('adr:' + a.n, '<span class="mono n">' + a.n + '</span> ' + esc(plain(a.title)), { d: 1, title: 'ADR-' + a.n + ' · ' + plain(a.title) }); });
+    h += row('mat:glossary', 'Glossary', { meta: 'CONTEXT.md' }) + row('mat:deps', 'Epics it builds on', { meta: DEPS.length }) + row('mat:folder', 'Epic folder', { meta: 3 }) +
+      row('mat:results', 'Results', { meta: 'made up' }) + '<div class="tr-none">No draft or prototype is linked</div>';
+    h += cap('Work') + row('work:prs', 'Pull requests', { meta: PRS.length }) + row('work:sessions', 'Sessions', { meta: 'made up' }) + row('work:runs', 'Run history', { meta: 'made up' }) +
+      row('work:story', 'Code story', { meta: STORIES.length }) + row('work:evidence', 'Evidence', { meta: EVIDENCE.lines }) + row('work:returns', 'Returns', { meta: 'made up' });
+    return h;
+  }
+  const crumbs = function () { return '<div class="crumbs">' + Array.prototype.slice.call(arguments).join(' › ') + '</div>'; };
+  function readerBody(item) {
+    const kind = item.split(':')[0], arg = item.slice(kind.length + 1);
+    if (kind === 'ticket' && T[arg]) {
+      const i = ORDER.indexOf(arg), p = ORDER[i - 1], n = ORDER[i + 1];
+      return crumbs('Tickets', 'Wave ' + waveOf(arg).n, arg) + ticketHTML(T[arg], 'C') + '<div class="pn">' +
+        (p ? '<button class="pnb" data-act="sel" data-item="ticket:' + p + '">← <span class="mono">' + p + '</span> ' + esc(plain(T[p].title)) + '</button>' : '<span></span>') +
+        (n ? '<button class="pnb r" data-act="sel" data-item="ticket:' + n + '"><span class="mono">' + n + '</span> ' + esc(plain(T[n].title)) + ' →</button>' : '') + '</div>';
+    }
+    if (item === 'tickets:all') {
+      return crumbs('Tickets', 'All ' + total + ', by Wave') + WAVES.map((w) => '<h2 class="wave-t">Wave ' + w.n + '</h2><div class="why">' + inline(w.why) + '</div>' +
+        w.t.map((n) => ticketHTML(T[n], 'C')).join('<hr class="sep">')).join('<hr class="sep">');
+    }
+    if (kind === 'adr' && ADR_BY[arg]) {
+      const a = ADR_BY[arg];
+      const role = a.role === 'new' ? 'Written by this Epic (Ticket 01)' : a.role === 'amended' ? 'Amended by this Epic (Ticket 01)' : a.only ? 'Named only in the Tickets' : 'Named in the spec';
+      return crumbs('Materials', 'ADRs', 'ADR-' + a.n) + '<h2 class="rt">ADR-' + a.n + ' · ' + inline(a.title) + '</h2>' +
+        '<div class="m-f" style="margin-left:0">' + role + '<span class="dotsep">·</span>named ' + a.m + '× in the spec and the Tickets<span class="dotsep">·</span><span class="mono">docs/adr/' + esc(a.file) + '</span></div>' +
+        '<div class="m-a" style="margin-left:0">' + openBtn('docs/adr/' + a.file) + '</div>' +
+        (a.n === '0118' ? preview('adr0118').replace('class="pv"', 'class="pv" style="margin-left:0"') : '<div class="notembedded">Текст ADR в прототипе не вшит: обзор показал бы его здесь целиком.</div>');
+    }
+    if (item === 'mat:critic' || item === 'mat:research') {
+      const k = arg, x = MATS[k];
+      return crumbs('Materials', x.kind) + '<h2 class="rt">' + inline(x.title) + '</h2><div class="m-f" style="margin-left:0">' + x.facts + '<span class="dotsep">·</span><span class="mono">' + esc(x.path) + '</span><span class="dotsep">·</span>' + x.lines + ' lines</div>' +
+        '<div class="m-a" style="margin-left:0">' + openBtn(x.path) + '</div>' + preview(k).replace('class="pv"', 'class="pv" style="margin-left:0"');
+    }
+    const parts = { 'mat:adrs': matAdrs, 'mat:glossary': matGlossary, 'mat:deps': matDeps, 'mat:folder': matFolder, 'mat:results': matResults,
+      'work:prs': wPrs, 'work:sessions': wSessions, 'work:runs': wRuns, 'work:story': wStory, 'work:evidence': wEvidence, 'work:returns': wReturns };
+    if (parts[item]) return crumbs(kind === 'mat' ? 'Materials' : 'Work') + parts[item]('c');
+    return crumbs('Spec', '<span class="mono">spec.md</span> · ' + EPIC.specLines + ' lines') + '<div class="md">' + spec().html + '</div>';
+  }
+  const isSpecItem = (it) => it === 'spec' || it.indexOf('spec#') === 0;
+  function renderCTree() {
+    const tree = $('.tree'), keep = tree.scrollTop;
+    tree.innerHTML = treeHTML();
+    tree.scrollTop = keep;
+  }
+  function renderCReader() {
+    const box = $('#scrollC');
+    box.onscroll = null;
+    $('.read', box).innerHTML = readerBody(st.item);
+    box.scrollTop = 0;
+    if (isSpecItem(st.item)) {
+      spy(box, $$('.tree [data-spy]'), (cur) => {
+        const root = $('.tree [data-item="spec"]');
+        if (root) root.classList.toggle('on', !cur);
+      });
+    }
+  }
+  function renderC() {
+    if (!readerKnown(st.item)) st.item = 'spec';
+    if (st.item.indexOf('adr:') === 0) st.tree.adrs = true;
+    view.innerHTML = '<div class="C">' + header('C') + '<div class="panes"><nav class="tree scroll" aria-label="Epic contents"></nav>' +
+      '<div class="reader scroll" id="scrollC"><div class="read"></div></div></div></div>';
+    renderCTree(); renderCReader();
+    const tree = $('.tree'), on = $('.tree .tr.on');
+    if (on) tree.scrollTop += on.getBoundingClientRect().top - tree.getBoundingClientRect().top - 160;
+    if (st.item.indexOf('spec#') === 0) scrollToId($('#scrollC'), st.item.slice(5));
+  }
+  function readerKnown(it) {
+    const kind = it.split(':')[0], arg = it.slice(kind.length + 1);
+    return isSpecItem(it) || it === 'tickets:all' || (kind === 'ticket' && !!T[arg]) || (kind === 'adr' && !!ADR_BY[arg]) ||
+      ['mat:critic', 'mat:research', 'mat:adrs', 'mat:glossary', 'mat:deps', 'mat:folder', 'mat:results', 'work:prs', 'work:sessions', 'work:runs', 'work:story', 'work:evidence', 'work:returns'].indexOf(it) >= 0;
+  }
+  function selectC(item) {
+    if (!readerKnown(item)) return;
+    const wasSpec = isSpecItem(st.item);
+    st.item = item;
+    if (item.indexOf('adr:') === 0) st.tree.adrs = true;
+    if (item.indexOf('ticket:') === 0) st.tree['w' + waveOf(item.slice(7)).n] = true;
+    renderCTree();
+    if (!(wasSpec && isSpecItem(item))) renderCReader();
+    if (item.indexOf('spec#') === 0) scrollToId($('#scrollC'), item.slice(5));
+    else if (item === 'spec') $('#scrollC').scrollTop = 0;
+    syncURL();
+  }
+
+  // ---------- navigation from links ----------
+  function go(target) {
+    const kind = target.split(':')[0], arg = target.slice(kind.length + 1);
+    if (st.v === 'C') {
+      selectC({ spec: 'spec', sec: 'spec#' + arg, adr: 'adr:' + arg, mat: 'mat:' + arg, ticket: 'ticket:' + arg }[kind]);
+      return;
+    }
+    const m = st.v.toLowerCase();
+    if (kind === 'mat' && (arg === 'critic' || arg === 'research')) st.prev.add(arg);
+    if (kind === 'adr' && arg === '0118') st.prev.add('adr0118');
+    let id = { spec: m === 'a' ? 'a-spec' : 'sp-1', sec: arg, adr: m + '-adr-' + arg, ticket: m + '-tk-' + arg }[kind];
+    if (kind === 'mat') id = arg === 'critic' || arg === 'research' ? m + '-mat-' + arg : m + '-' + arg;
+    if (st.v === 'A') {
+      if (kind === 'ticket') st.shut.delete(arg);
+      if (kind === 'ticket' || kind === 'mat' || kind === 'adr') refreshA();
+      scrollToId($('#scrollA'), id);
+      return;
+    }
+    const tab = kind === 'spec' || (kind === 'sec' && arg.indexOf('sp-') === 0) ? 'spec' : kind === 'ticket' ? 'tickets' : kind === 'sec' ? st.tab : 'materials';
+    if (kind === 'ticket') st.openB.add(arg);
+    if (st.tab !== tab || kind === 'ticket' || kind === 'mat' || kind === 'adr') { const keep = st.tab === tab ? $('#scrollB').scrollTop : 0; st.tab = tab; renderBPanel(); $('#scrollB').scrollTop = keep; }
+    scrollToId($('#scrollB'), id);
+  }
+  function refreshA() {
+    const box = $('#scrollA'), keep = box.scrollTop;
+    renderA();
+    $('#scrollA').scrollTop = keep;
+  }
+  function refreshTicket(n) {
+    const el = $('[data-tk="' + n + '"]');
+    if (!el) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = ticketHTML(T[n], st.v);
+    el.parentNode.replaceChild(tmp.firstChild, el);
+  }
+  function refreshPreview(key) {
+    if (st.v === 'C') return;
+    const m = st.v.toLowerCase();
+    if (key === 'adr0118') { const box = st.v === 'A' ? $('#scrollA') : $('#scrollB'), keep = box.scrollTop; if (st.v === 'A') renderA(); else renderBPanel(); (st.v === 'A' ? $('#scrollA') : $('#scrollB')).scrollTop = keep; return; }
+    const el = $('#' + m + '-mat-' + key);
+    if (!el) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = matRow(key, m);
+    el.parentNode.replaceChild(tmp.firstChild, el);
+  }
+
+  // ---------- events ----------
+  let toastTimer = 0;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg; el.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 2800);
+  }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('[data-act], [data-go], [data-ext]');
+    if (!a || !view.contains(a) && !a.closest('.switcher')) return;
+    e.preventDefault();
+    if (a.dataset.go) { go(a.dataset.go); return; }
+    if (a.dataset.ext) { toast('Opens ' + a.dataset.ext + ' outside worfy'); return; }
+    const act = a.dataset.act, n = a.dataset.t;
+    if (act === 'canvas') toast('Back to the Canvas: Esc or «Canvas». The prototype stays here.');
+    else if (act === 'pr') toast('Opens pull request #' + a.dataset.pr + ' on GitHub');
+    else if (act === 'toast') toast(a.dataset.msg);
+    else if (act === 'fold') { if (st.shut.has(n)) st.shut.delete(n); else st.shut.add(n); refreshTicket(n); }
+    else if (act === 'openB') { if (st.openB.has(n)) st.openB.delete(n); else st.openB.add(n); refreshTicket(n); }
+    else if (act === 'full') { if (st.full.has(n)) st.full.delete(n); else st.full.add(n); refreshTicket(n); }
+    else if (act === 'prev') { const k = a.dataset.m; if (st.prev.has(k)) st.prev.delete(k); else st.prev.add(k); refreshPreview(k); }
+    else if (act === 'tab') { st.tab = a.dataset.tab; renderBPanel(); }
+    else if (act === 'readres') { st.tab = 'tickets'; st.openB.add(n); renderBPanel(); scrollToId($('#scrollB'), 'b-tk-' + n); }
+    else if (act === 'sel') selectC(a.dataset.item);
+    else if (act === 'tw') { const k = a.dataset.k; st.tree[k] = !isOpen(k); renderCTree(); }
+  });
+  function syncURL() {
+    const p = new URLSearchParams({ v: st.v, theme: st.theme });
+    if (st.v === 'B' && st.tab !== 'overview') p.set('tab', st.tab);
+    if (st.v === 'C' && st.item !== 'spec') p.set('item', st.item);
+    try { history.replaceState(null, '', location.pathname + '?' + p.toString()); } catch (e) { /* a file:// page may refuse it; the view still works */ }
+  }
+  function render() {
+    document.body.dataset.theme = st.theme;
+    if (st.v === 'A') renderA(); else if (st.v === 'B') renderB(); else renderC();
+    $('#vlabel').textContent = LABEL[st.v];
+    $('#theme').textContent = st.theme === 'dark' ? 'Dark' : 'Light';
+    $('#theme').title = 'Switch to the ' + (st.theme === 'dark' ? 'light' : 'dark') + ' theme';
+    syncURL();
+    if (AT) { scrollToId($('#scrollA') || $('#scrollB') || $('#scrollC'), AT); AT = null; }
+  }
+  let AT = q.get('at'); // review deep link: ?at=<element id> scrolls there once
+  const step = (d) => { st.v = V[(V.indexOf(st.v) + d + V.length) % V.length]; render(); };
+  $('#prev').onclick = () => step(-1);
+  $('#next').onclick = () => step(1);
+  $('#theme').onclick = () => { st.theme = st.theme === 'dark' ? 'light' : 'dark'; document.body.dataset.theme = st.theme; $('#theme').textContent = st.theme === 'dark' ? 'Dark' : 'Light'; syncURL(); };
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); }
+    else if (e.key === 'Escape') toast('Esc: back to the Canvas. The prototype stays here.');
+  });
+  render();
+})();
+</script>
+</body>
+</html>
