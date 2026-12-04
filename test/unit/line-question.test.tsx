@@ -5,6 +5,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoryAnswer, StoryAskOutcome } from '../../src/shared/ipc/stories'
 import { storySchema, type Story, type StoryFile } from '../../src/shared/stories/schema'
@@ -292,6 +293,112 @@ describe('a question about lines of a Code story', () => {
   it('says so when an answer that rests on the code could not link its lines', () => {
     render(<LineAnswer answer={{ ...ANSWER, lines: [] }} language="en" />)
     expect(screen.getByTestId('line-answer').textContent).toContain('The quoted lines are not linked: git named no commit of the checkout.')
+  })
+})
+
+// worfy-polish 201: in a window on a Linked machine the link waits 30 seconds for an answer, and an answer of the model
+// takes longer. The question goes on there; the window follows it by its questionId and asks the model nothing again.
+describe('a question whose answer the link lost (a window on a Linked machine)', () => {
+  /** The stories.ask calls the window made, in order. */
+  const asks = () => ipc.invoke.mock.calls.filter(([channel]) => channel === 'stories.ask').map(([, input]) => input as { questionId: string; follow?: true; question: string })
+  /** Ends the last stories.ask call with the link's error. */
+  const lose = (error: string) => act(async () => (answer as unknown as (result: { ok: false; error: string }) => void)({ ok: false, error }))
+
+  async function asked(): Promise<void> {
+    const code = await atCodeStep()
+    selectLines(code, 11, 11)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Вопрос о строке 11' }), { target: { value: 'Why?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Спросить' }))
+    await screen.findByTestId('line-question-progress')
+  }
+
+  it('"did not answer in time": the bar stays, the window follows the same question, and its answer is shown — asked once', async () => {
+    await asked()
+    await lose('stories.ask: Mini did not answer in time')
+    expect(screen.getByTestId('line-question-progress').dataset.state).toBe('running')
+    // The link lost the second wait too: the window follows again.
+    await waitFor(() => expect(asks()).toHaveLength(2))
+    await lose('stories.ask: Mini did not answer in time')
+    await waitFor(() => expect(asks()).toHaveLength(3))
+    expect(screen.getByTestId('line-question-progress').dataset.state).toBe('running')
+    const [first, ...followed] = asks()
+    expect(first).not.toHaveProperty('follow')
+    for (const one of followed) expect(one).toMatchObject({ questionId: first!.questionId, follow: true })
+    // The lines of the question still under way reach the bar.
+    act(() => listeners.forEach((listener) => listener({ storyId: first!.questionId, text: 'Read src/cart.ts' })))
+    expect(screen.getByTestId('line-question-progress').textContent).toContain('Read src/cart.ts')
+
+    await act(async () => answer({ ok: true, value: { status: 'answer', answer: { ...ANSWER, about: { ...ANSWER.about, from: 11, to: 11 } } } }))
+    expect((await screen.findByTestId('line-answer')).textContent).toContain('A line with no items adds nothing.')
+    expect(screen.queryByText(/did not answer in time/u)).toBeNull()
+    expect(asks()).toHaveLength(3)
+  })
+
+  it('Stop after the link lost the answer stops the question, and the window shows it stopped', async () => {
+    await asked()
+    await lose('stories.ask: Mini did not answer in time')
+    await waitFor(() => expect(asks()).toHaveLength(2))
+    fireEvent.click(screen.getByRole('button', { name: 'Стоп' }))
+    expect(ipc.invoke).toHaveBeenCalledWith('stories.stop', { storyId: asks()[0]!.questionId })
+    await act(async () => answer({ ok: true, value: { status: 'stopped' } }))
+    expect((await screen.findByTestId('line-question-progress')).dataset.state).toBe('stopped')
+    expect(screen.queryByTestId('line-answer')).toBeNull()
+  })
+
+  it('the connection lost: an error in words, and the question stays in the field — at once or while following', async () => {
+    await asked()
+    await lose('stories.ask: Mini is unreachable')
+    const field = await screen.findByRole('textbox', { name: 'Вопрос о строке 11' })
+    expect((field as HTMLTextAreaElement).value).toBe('Why?')
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toBe('The connection to Mini was lost, and the answer did not come. Ask again when Mini is back.')
+    expect(alert.textContent).not.toContain('stories.ask')
+    expect(asks()).toHaveLength(1)
+    expect(screen.queryByTestId('line-question-progress')).toBeNull()
+
+    // Asked again: the error goes; the link answers in time no more, then the connection goes while the window follows.
+    fireEvent.click(screen.getByRole('button', { name: 'Спросить' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    await lose('stories.ask: Mini did not answer in time')
+    await waitFor(() => expect(asks()).toHaveLength(3))
+    await lose('stories.ask: Mini is unreachable')
+    expect(((await screen.findByRole('textbox', { name: 'Вопрос о строке 11' })) as HTMLTextAreaElement).value).toBe('Why?')
+    expect(screen.getByRole('alert').textContent).toContain('The connection to Mini was lost')
+  })
+
+  it('under StrictMode (the dev build mounts twice) the window still follows after each lost answer', async () => {
+    render(
+      <StrictMode>
+        <StoryView story={story()} codeOf={storyOwnCode} projectId="project-1" />
+      </StrictMode>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Next screen' }))
+    selectLines(await screen.findByTestId('md-story-code'), 11, 11)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Вопрос о строке 11' }), { target: { value: 'Why?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Спросить' }))
+    await screen.findByTestId('line-question-progress')
+    await lose('stories.ask: Mini did not answer in time')
+    await waitFor(() => expect(asks()).toHaveLength(2))
+    await lose('stories.ask: Mini did not answer in time')
+    await waitFor(() => expect(asks()).toHaveLength(3))
+    expect(asks()[2]).toMatchObject({ questionId: asks()[0]!.questionId, follow: true })
+  })
+
+  it('a field no longer on screen follows the question no more', async () => {
+    await asked()
+    await lose('stories.ask: Mini did not answer in time')
+    await waitFor(() => expect(asks()).toHaveLength(2))
+    cleanup()
+    await lose('stories.ask: Mini did not answer in time')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(asks()).toHaveLength(2)
+  })
+
+  it("a failure of the question's own is shown as before, with no second call", async () => {
+    await asked()
+    await lose('stories.ask failed: the store is broken')
+    expect((await screen.findByTestId('line-question-progress')).dataset.state).toBe('failed')
+    expect(asks()).toHaveLength(1)
   })
 })
 
