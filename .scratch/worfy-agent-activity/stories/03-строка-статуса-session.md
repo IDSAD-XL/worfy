@@ -78,7 +78,7 @@ Code: `src/renderer/session/Transcript.tsx:1438-1447` · key lines: 1440, 1443
 
 ## 5. Session Node: когда строка есть
 
-Code: `src/renderer/canvas/nodes/SessionNode.tsx:588-594` · key lines: 593, 594
+Code: `src/renderer/canvas/nodes/SessionNode.tsx:594-605` · key lines: 599, 603, 604
 
 ```tsx
   const busy = running && view.state === 'busy'
@@ -87,41 +87,62 @@ Code: `src/renderer/canvas/nodes/SessionNode.tsx:588-594` · key lines: 593, 594
   const [trackStatus] = useState(statusTracker)
   const agentStatus = useMemo(() => (running ? trackStatus(log.events, log.first) : null), [running, log.events, log.first, trackStatus])
   const turn = running && (view.state === 'busy' || view.state === 'needs_permission')
-  const statusLine = turn && agentStatus !== null ? advisorLine(agentStatus) : null
+  // A window opened while the Session waits has no event of the open request (only the Session view loads them,
+  // open-requests.ts): main's state says it waits, so the line says so too, with no time, as when it asked is not known.
+  // main's state does not tell a question from a permission request: it reads as the permission.
+  const unseenWait = running && view.state === 'needs_permission' && agentStatus !== null && agentStatus.waiting.length === 0
+  const statusLine = turn && agentStatus !== null && !unseenWait ? advisorLine(agentStatus) : null
+  const lineShown = statusLine !== null || unseenWait
 ```
 
-- Что делает: у Node-а свой `statusTracker` по событиям Session в store окна; строка есть, пока main говорит `busy` или
-  `needs_permission`.
+- Что делает: у Node-а свой `statusTracker` по событиям Session в store окна. Есть ли строка, решает состояние main
+  (`busy` или `needs_permission`); текст и время — из событий. Если main говорит `needs_permission`, а события
+  request-а в этом окне нет (окно открыли во время ожидания), строка — `Waiting for your permission` без времени.
 - Почему здесь: Ticket называет `SessionNode.tsx` («`Working…` на Session Node»); Node уже держит вид main и лог Session.
-- Без него: без `turn` строка `Thinking…` стояла бы и после конца хода; без `needs_permission` её не было бы во время
-  ожидания.
+  Ветка `unseenWait` — находка review r1: открытые request-ы загружает только Session view.
+- Без него: без `turn` строка `Thinking…` стояла бы и после конца хода; без `unseenWait` окно, открытое во время
+  ожидания, показывало бы `Thinking…` рядом с chip «needs permission».
 - Требование: [Что строить](../issues/03-строка-статуса-session.md#что-строить), пункты 2 и 3
-- Риски и пробелы test-ов: tracker Node-а ведётся, пока Session работает, и в `idle` тоже — шаг на новое событие.
+- Риски и пробелы test-ов: вопрос от permission request-а состояние main не отличает — в таком окне вопрос тоже читается
+  как permission. Tracker Node-а ведётся, пока Session работает, и в `idle` тоже — шаг на новое событие.
 
 ## 6. Session Node: строка на месте `Working…`
 
-Code: `src/renderer/canvas/nodes/SessionNode.tsx:785-793` · key lines: 786, 791
+Code: `src/renderer/canvas/nodes/SessionNode.tsx:796-815` · key lines: 798, 800, 813
 
 ```tsx
         {/* One line, cut to the Node's width; the answer, when there is one, stays under it. */}
-        {statusLine !== null ? <SubagentStatusLine line={statusLine} testId="session-node-line" style={styles.status} /> : null}
+        {statusLine !== null ? (
+          <SubagentStatusLine line={statusLine} testId="session-node-line" style={styles.status} />
+        ) : unseenWait ? (
+          <span style={styles.waitLine} title={UNSEEN_WAIT} data-testid="session-node-line">
+            <span style={styles.waitText} data-testid="session-node-line-text">
+              {UNSEEN_WAIT}
+            </span>
+          </span>
+        ) : null}
         {answer !== null ? (
           <pre className="w-mono nodrag nowheel" style={styles.answer} data-testid="session-node-answer">
             {answer}
           </pre>
-        ) : statusLine !== null ? null : (
-          <div style={styles.quiet}>{running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}</div>
+        ) : (
+          // Under a line the room stays, empty: the problem line and the badges do not move while the turn runs.
+          <div style={styles.quiet} data-testid="session-node-quiet">
+            {lineShown ? null : running ? (busy ? 'Working…' : 'No answer yet') : 'Not running'}
+          </div>
         )}
 ```
 
-- Что делает: без ответа строка стоит на месте `Working…`, с ответом — над ним. Текст обрезается по ширине Node-а с
-  многоточием (стиль компонента Ticket-а 04), целиком — в tooltip.
+- Что делает: без ответа строка стоит на месте `Working…`, а место под ней остаётся пустым; с ответом строка над ним.
+  Текст обрезается по ширине Node-а с многоточием (стиль компонента Ticket-а 04), целиком — в tooltip. Строка ожидания
+  без события — тот же вид без времени.
 - Почему здесь: «Что строить», пункт 2, — строка заменяет `Working…`. Почему и у Node-а с ответом: ответ есть у любого
   Node-а со второго хода, и тогда строку не увидели бы — решение записано в «Итог».
-- Без него: Node во время хода показывал бы `Working…` или прошлый ответ.
+- Без него: Node во время хода показывал бы `Working…` или прошлый ответ; без пустого места строка ошибки и badges
+  поднимались бы под строку на время хода.
 - Требование: [Что строить](../issues/03-строка-статуса-session.md#что-строить), пункт 2
 - Риски и пробелы test-ов: ширину обрезки jsdom не меряет: test проверяет стиль (`text-overflow: ellipsis`, `nowrap`,
-  `overflow: hidden`).
+  `overflow: hidden`) и порядок строки и ответа (`compareDocumentPosition`).
 
 ## 7. Что сознательно не меняли
 
@@ -137,18 +158,21 @@ Code: `src/renderer/canvas/nodes/SessionNode.tsx:785-793` · key lines: 786, 791
   после правки.
 - Шесть mutant-ов, каждый красный: вторая строка у Product Session; нет строки при открытом request-е; строка первой, а
   не последней; строка Node-а после конца хода; Node без `needs_permission`; `Working…` рядом со строкой.
+- Review r1: test окна, открытого во время ожидания (пустой store, `needs_permission`), и test места под строкой — до
+  правки оба красные. Четыре mutant-а правки, каждый красный: нет строки ожидания без события; строка без времени и
+  при известном request-е; место под строкой с текстом; строка под ответом.
 - Unit test-ы затронутых модулей — 52 файла, 1469 test-ов, exit 0. `pnpm typecheck`, `pnpm lint` — exit 0. Gate fast не
   запускался по брифу; `pnpm test` целиком гонит CI.
 
 ## Проверить себя
 
-1. Почему Session view узнаёт ожидание permission из событий, а Session Node — из состояния main?
-   - Ответ: Session view получает от `SessionView.tsx` только `working` (это `busy`), а Node сам держит вид main с
-     `needs_permission`.
-   - Строки: `src/renderer/session/Transcript.tsx:357`, `src/renderer/canvas/nodes/SessionNode.tsx:593`
+1. Почему Node в окне, открытом во время ожидания, пишет `Waiting for your permission` без времени?
+   - Ответ: события request-а в store этого окна нет — открытые request-ы загружает только Session view; о ожидании
+     говорит лишь состояние main, а когда спросили, неизвестно.
+   - Строки: `src/renderer/canvas/nodes/SessionNode.tsx:603`, `src/renderer/canvas/nodes/SessionNode.tsx:800`
 2. Что показывает Node во время хода, если у Session уже есть ответ прошлого хода?
    - Ответ: строку статуса над этим ответом; `Working…` показан только без ответа и без строки.
-   - Строки: `src/renderer/canvas/nodes/SessionNode.tsx:786`, `src/renderer/canvas/nodes/SessionNode.tsx:791`
+   - Строки: `src/renderer/canvas/nodes/SessionNode.tsx:798`, `src/renderer/canvas/nodes/SessionNode.tsx:813`
 3. Почему у Product Session в Session view нет второй строки, хотя её статус тот же?
    - Ответ: `sessionLine` не считается при `inProduct`; у неё остаётся своя строка `status` с Live summary.
    - Строки: `src/renderer/session/Transcript.tsx:992`
