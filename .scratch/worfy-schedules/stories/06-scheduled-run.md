@@ -389,3 +389,26 @@ Code: `src/main/schedules/run.ts:530-554` · key lines: 534, 538, 545, 553
 3. Почему push в Session, которую уже отдали человеку, не идёт в `judgePush`?
    - Ответ: `active()` у guard-а читает `unattended` Session-а при каждом вызове, а отдача делает его ложным.
    - Строки: `src/main/vendors/claude/push-guard.ts:54`
+
+## 13. Что нашёл review и что осталось
+
+> VERIFIED (round 3, narrow; head 2f90b8791a4d1ef204ad8c07430bc819744e8518)
+>
+> PR #2585, worfy-schedules/06: a Scheduled run makes its own branch and worktree, starts a Claude Code or Codex Session unattended with the accepted text, and reports the outcome, Attention items and notifications. Depth high, three lenses (correctness, boundaries, tests).
+>
+> Round 2 findings, now fixed (checked by the correctness reviewer on the delta 5dc376861..2f90b8791):
+> - a failed `git worktree add -b` (for example a broken checkout filter) left its new branch behind: run.ts now deletes only the branch it made in this call, with `update-ref -d` while it still points at the base; the next name is tried only when the path is still registered, at most 20 tries; any other failure is an Error at once. The mutant without the delete turns two schedule-worktree tests red.
+> - continuity could resume a Session a scheduled run drives: `LiveSessions.records()` skips run Sessions only; a Session handed back to a person gets its record again (unit test); the «Итог» line is now true.
+> - the BatchMode fetch option is held by a test; the run.ts comment names the shared .git/config risk.
+>
+> Act on: none
+> Consider: none
+> Noted (low, no ticket):
+> - run.ts:153 `listed()` compares paths without resolving symlinks while `git worktree list` prints the real path; with a Project root under a symlink and a registered-but-missing run path the run ends in Error instead of trying the next name. No data loss.
+> Dismissed: none
+>
+> Ran: schedule-worktree, live-sessions (unit, contract), continuity, continuity-rules, update-restart-continuity, schedule-run-outcome: exit 0, 148 passed; `pnpm typecheck` exit 0.
+> Not checked by the review: Windows, a real restart of worfy, a real Claude Code or Codex Session (CI and the scheduler ticket 05 cover the wiring).
+>
+> Review depth: high — the ticket
+> Review tokens: round 3: 203k subagent tokens as reported (earlier rounds not summed here)

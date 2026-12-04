@@ -1,7 +1,8 @@
 # 06: Scheduled run — worktree, Session Claude Code или Codex, исход, Attention item-ы, уведомления
 
 Type: task
-Status: claimed 2026-12-04T11:34Z
+Status: done 2026-12-04T14:55Z
+PR: #2585
 Branch: worfy-schedules/06
 Blocked by: 03, 13
 Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реализации» («Scheduled run»); «Сбои и что видит
@@ -72,11 +73,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решения по реал
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 049f57f3bbd4f7e99cd7c4437a925e9f605de293
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts test/contract/schedule-claude-push.test.ts` exit 0 · mac - · 25e641602c7d1c2e7333f378a3f4004d0ab3cd40
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts test/contract/schedule-claude-push.test.ts test/unit/live-sessions.test.ts exit 0 · mac - · 9cbdba839e11ce099bb09bb5c32b27afea773c5f
+  - evidence: review pass · PR #2585 · - - · 2f90b8791a4d1ef204ad8c07430bc819744e8518
 - [ ] `schedule-run-outcome`, `schedule-worktree`, `schedule-codex-start` зелёные.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 049f57f3bbd4f7e99cd7c4437a925e9f605de293
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts` exit 0 · mac - · 25e641602c7d1c2e7333f378a3f4004d0ab3cd40
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/schedule-run-outcome.test.ts test/contract/schedule-worktree.test.ts test/contract/schedule-codex-start.test.ts exit 0 · mac - · 9cbdba839e11ce099bb09bb5c32b27afea773c5f
+  - evidence: review pass · PR #2585 · - - · 2f90b8791a4d1ef204ad8c07430bc819744e8518
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47336870512/job/145084921355 · ci - · 2f90b8791a4d1ef204ad8c07430bc819744e8518
 
 ## Итог
 
