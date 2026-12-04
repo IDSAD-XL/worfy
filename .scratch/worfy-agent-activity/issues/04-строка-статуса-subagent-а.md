@@ -1,7 +1,8 @@
 # 04 — Строка статуса работающего Subagent-а: Subagent Node, Subagents rail, строка Subagent-а в transcript
 
 Type: task
-Status: claimed 2026-12-04T19:01Z
+Status: done 2026-12-04T21:05Z
+PR: #2616
 Branch: worfy-agent-activity/04
 Blocked by: 01, 02
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», пункт 2; «Решено советником» («Источник шагов», «Codex»,
@@ -55,14 +56,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», пункт 
       transcript; у закончившего Subagent-а строки нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx` exit 0 (describe «the status line of a working Subagent»: Node, rail, transcript row; none once ended) · mac - · 824dde6eb76817c80d6824682fe115e727f49665
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx test/unit/codex-items.test.ts` exit 0 (review r1: a done Codex Subagent has no rail line) · mac - · 41f638de0979ce7e31171d2a5ae807b3305d4dc2
+  - evidence: review pass · PR #2616 · - - · 7a98141d4d2a26ead5db094a26e1fe43b09eee8b
 - [ ] Источник строки для foreground и background Subagent-а Claude Code и для Subagent-а Codex — тот, что выбрал
       Ticket 01; test на каждый источник.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx test/unit/codex-items.test.ts test/contract/codex-session.test.ts` exit 0 (Claude Code foreground, background, Codex thread items) · mac - · 824dde6eb76817c80d6824682fe115e727f49665
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx test/unit/codex-items.test.ts test/contract/codex-session.test.ts` exit 0 (review r1: Codex history row by thread, mcpToolCall step) · mac - · 41f638de0979ce7e31171d2a5ae807b3305d4dc2
+  - evidence: review pass · PR #2616 · - - · 7a98141d4d2a26ead5db094a26e1fe43b09eee8b
 - [ ] Test: ответ про Subagent-ов для Linked machine со строками статуса помещается в одно сообщение Link; длинная
       строка обрезается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/subagent-nodes.test.tsx test/contract/claude-home-subagents-link.test.ts` exit 0 (lines from agent.event on a Linked machine, cut to 48; the answer unchanged, see Итог) · mac - · 824dde6eb76817c80d6824682fe115e727f49665
+  - evidence: review pass · PR #2616 · - - · 7a98141d4d2a26ead5db094a26e1fe43b09eee8b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47409737837/job/145323333852 · ci - · 7a98141d4d2a26ead5db094a26e1fe43b09eee8b
 
 ## Итог
 

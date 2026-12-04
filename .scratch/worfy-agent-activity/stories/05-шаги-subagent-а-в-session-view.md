@@ -209,3 +209,33 @@ function ToolRow({ call, row }: { call: ToolCall; row: string }) {
    - Ответ: пока Subagent работает, кнопка правит отдельное состояние шагов; после конца строка читает своё прежнее
      состояние, которое не трогали.
    - Строки: `src/renderer/session/Transcript.tsx:513`, `src/renderer/session/Transcript.tsx:515`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow round 2 of worfy-agent-activity 05 (the steps of a Subagent in the Session view), head 662e370ab, two lenses (correctness, tests), delta 0a4bc52c8..662e370ab.
+>
+> - Round-1 high closed: a Subagent's step list goes when its tree says it is not running (src/renderer/claude-home/subagents.ts:274-284; Codex key = thread id), and at most KEEP_SUBAGENT_LISTS = 20 lists are kept, the longest-idle first out (store.ts:199-205). Without a rail or Canvas only the cap holds: worst case 2000 step events over the 5000-event main window, bounded. The per-event copy is at most 20 keys (before: unbounded).
+> - Round-1 meds closed: nested Workflow, the end of a turn by `result` and by `idle`, main-thread `local_bash`; plus the lows Transcript.tsx:514 and the `error` state. 9 mutants of this round, each red.
+> - Low left (not blocking): Transcript.tsx:389 — a resumed Session's background Subagent without task-notification opens into "No steps yet". Not verified: the tool_result text of an Agent call moved to the background (if it does not start with "Async agent launched", the tree reads it as done and its list drops).
+> - Ran (reviewers): unit/contract tests on 18 and 8 files: exit 0 (553, 329 passed); pnpm typecheck exit 0; 10 mutants, all red.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 349478
+
+Code: `src/renderer/claude-home/subagents.ts:274-284` · key lines: 274
+
+```ts
+  // The steps a Session's store keeps of a Subagent its tree says ended go (worfy-agent-activity ticket 05): a live
+  // Codex Session sends no event at a Subagent's end, so only its tree tells.
+  useEffect(() => {
+    for (const [sessionId, tree] of trees) {
+      const ended = flattenSubagents(tree).flatMap((info) => {
+        const key = info.status === 'running' ? null : subagentLineKey(info)
+        return key === null ? [] : [key]
+      })
+      if (ended.length > 0) dropSubagentSteps(sessionId, ended)
+    }
+  }, [trees])
+```
