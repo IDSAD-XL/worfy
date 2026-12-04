@@ -35,10 +35,37 @@ export const queueSnapshotSchema = z.object({ items: z.array(queuedMessageSchema
 export type QueueSnapshot = z.output<typeof queueSnapshotSchema>
 
 /**
+ * The parts a context window is made of, in their fixed order (worfy-agent-activity ticket 07): the
+ * order of the list and of the colours, never the order by size. `other` is a part Claude Code
+ * names that worfy does not know; it keeps Claude Code's name.
+ */
+export const CONTEXT_PARTS = ['messages', 'system_tools', 'memory_files', 'mcp_tools', 'system_prompt', 'skills', 'custom_agents', 'other'] as const
+export type ContextPartId = (typeof CONTEXT_PARTS)[number]
+
+const contextLeafSchema = z.object({ name: z.string(), tokens: z.number() })
+
+/** An item inside a part: a memory file, an MCP server (with its largest tools), a skill, a kind of message. */
+export const contextItemSchema = contextLeafSchema.extend({ items: z.array(contextLeafSchema).optional() })
+export type ContextItem = z.output<typeof contextItemSchema>
+
+/** One part of the window: its tokens and its largest items, largest first. */
+export const contextPartSchema = z.object({ part: z.enum(CONTEXT_PARTS), name: z.string(), tokens: z.number(), items: z.array(contextItemSchema) })
+export type ContextPart = z.output<typeof contextPartSchema>
+
+/**
+ * What the context window is made of: its parts in the order of CONTEXT_PARTS and the free space
+ * Claude Code counts (null when its answer has no free row).
+ */
+export const contextBreakdownSchema = z.object({ parts: z.array(contextPartSchema), freeTokens: z.number().nullable() })
+export type ContextBreakdown = z.output<typeof contextBreakdownSchema>
+
+/**
  * How full a Session's context window is, as Claude Code's getContextUsage() reports it — the
  * numbers of `/context` (worfy-polish ticket 23). `windowTokens` is the window the percentage is
  * measured against: the autocompact window, which on a 1M model may be smaller than the model's
  * own. `autoCompactThreshold`: the tokens at which Claude Code compacts; null when it does not say.
+ * `breakdown`: what the window is made of, from the same answer; absent when the answer has none
+ * and for Codex, whose adapter gets only the total (worfy-agent-activity ticket 07).
  */
 export const contextUsageSchema = z.object({
   percentage: z.number(),
@@ -46,6 +73,7 @@ export const contextUsageSchema = z.object({
   windowTokens: z.number(),
   autoCompactThreshold: z.number().nullable(),
   autoCompactEnabled: z.boolean(),
+  breakdown: contextBreakdownSchema.optional(),
 })
 export type ContextUsage = z.output<typeof contextUsageSchema>
 
@@ -437,7 +465,7 @@ export function isMainOnlyEvent(event: AgentEvent): boolean {
 export const agentEventEnvelope = z.object({ sessionId: z.string(), event: agentEvent })
 export type AgentEventEnvelope = z.infer<typeof agentEventEnvelope>
 
-/** Whether two context usages are the same numbers; null is "no data". */
+/** Whether two context usages are the same numbers and the same breakdown; null is "no data". */
 export function sameContextUsage(a: ContextUsage | null, b: ContextUsage | null): boolean {
   if (a === null || b === null) return a === b
   return (
@@ -445,6 +473,8 @@ export function sameContextUsage(a: ContextUsage | null, b: ContextUsage | null)
     a.totalTokens === b.totalTokens &&
     a.windowTokens === b.windowTokens &&
     a.autoCompactThreshold === b.autoCompactThreshold &&
-    a.autoCompactEnabled === b.autoCompactEnabled
+    a.autoCompactEnabled === b.autoCompactEnabled &&
+    // Both breakdowns come from contextUsageOf, which builds them in one fixed key order.
+    JSON.stringify(a.breakdown) === JSON.stringify(b.breakdown)
   )
 }
