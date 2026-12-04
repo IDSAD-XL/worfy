@@ -5,11 +5,14 @@
 // starts from a chat (sharedChatStarts) run over the same Orchestrators and a stand-in Session
 // registry, Project list and workflow read (worfy-polish ticket 50). A run that waits for the busy
 // Orchestrator asks the app's Orchestrators what keeps it busy, and Start now takes it through them
-// (worfy-autopilot-queue ticket 07).
+// (worfy-autopilot-queue ticket 07). Each state the app's Autopilot publishes reaches the listeners of
+// src/main/autopilot/state-listeners.ts, the hub of Asks among them (worfy-project-panel ticket 04).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WAIT_MESSAGE } from '../../src/main/autopilot/chat-start'
 import type { AutopilotDeps } from '../../src/main/autopilot/run'
-import { autopilotResume } from '../../src/shared/ipc/autopilot'
+import { onAutopilotState } from '../../src/main/autopilot/state-listeners'
+import type { JournalEvent } from '../../src/shared/autopilot/journal'
+import { autopilotResume, type AutopilotState } from '../../src/shared/ipc/autopilot'
 import type { HarnessKind } from '../../src/shared/projects/action-templates'
 
 vi.mock('electron', () => ({
@@ -174,6 +177,33 @@ describe('the pause of a Project (worfy-polish ticket 183)', () => {
     stand.projects.list = []
     continued.mockRestore()
     lifted.mockRestore()
+  })
+})
+
+describe('a state the app\'s Autopilot publishes reaches the hub of Asks (worfy-project-panel ticket 04)', () => {
+  it('a Run a restart cut off, left so at the start without a journal line, is told to an onAutopilotState listener with its Project', async () => {
+    const projectId = 'demo-00000004'
+    const run = '2026-12-04T08-00-00-000Z-0c0ffe'
+    const at = new Date(Date.now() - 60_000).toISOString()
+    // The newest Run of the journal was cut off by a quit; the Project is paused, so the start leaves it cut off.
+    const cut = [
+      { kind: 'run-started', at, run, project: projectId, epic: 'demo' },
+      { kind: 'run-suspended', at, run, project: projectId, epic: 'demo', cause: 'quit', wave: 0, tickets: [], wait: null },
+    ] as unknown as JournalEvent[]
+    const pastRuns = vi.spyOn(deps(), 'pastRuns').mockResolvedValue([cut])
+    stand.projects.paused.add(projectId)
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => undefined)
+    const heard: AutopilotState[] = []
+    const stop = onAutopilotState((state) => void heard.push(state))
+    try {
+      const state = await sharedAutopilot().continueCutOff(projectId)
+      expect(state).toMatchObject({ projectId, cutOff: { after: 'quit' } })
+      expect(heard.map((told) => [told.projectId, told.cutOff?.after])).toEqual([[projectId, 'quit']])
+    } finally {
+      stop()
+      stand.projects.paused.clear()
+      pastRuns.mockRestore()
+    }
   })
 })
 

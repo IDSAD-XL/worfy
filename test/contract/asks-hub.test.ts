@@ -702,6 +702,19 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect([h.scheduleReads, h.historyReads]).toEqual([reads + 1, histories + 1])
     expect(window.sent.at(-1)?.asks.map((ask) => ask.title)).toEqual(['Weekly report'])
   })
+
+  it('a read with no listener keeps nothing: the next one reads the Schedules again and dates a Session error anew', async () => {
+    const { askSources } = await import('../../src/main/asks/sources')
+    const h = standIns()
+    h.schedules = [{ id: 'sch-1', name: 'Nightly audit', projectId: ALPHA, paused: null, consent: null }]
+    h.sessions[0] = { ...h.sessions[0]!, state: 'error' }
+    const sources = askSources(h.parts)
+    const first = await sources.read(projects[0]!)
+    await pass(5 * SECOND)
+    const second = await sources.read(projects[0]!)
+    expect([first.sessions[0]?.error?.at, second.sessions[0]?.error?.at]).toEqual([T0, T0 + 5 * SECOND])
+    expect([h.scheduleReads, h.historyReads]).toEqual([2, 2])
+  })
 })
 
 describe('the listeners of the Autopilot state (src/main/autopilot/state-listeners.ts)', () => {

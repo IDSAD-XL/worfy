@@ -119,6 +119,16 @@ export function askSources(parts: AppAskParts): AsksHubSources {
   /** The newest Run of each Project read so far; undefined until its journal is read. */
   const runs = new Map<string, AskSourceRun | null>()
   let ready: AcceptanceRow[] = []
+  /** Whether the sources are listened to: only then does an event clear what a read keeps. */
+  let listening = false
+  /** Drops what reads kept: nothing would tell when it goes stale. */
+  const forget = (): void => {
+    errors.clear()
+    firstSeen.clear()
+    schedules.clear()
+    allSchedules = null
+    runs.clear()
+  }
 
   const projectOf = (cwd: string): string | null => {
     if (!projectOfCwd.has(cwd)) projectOfCwd.set(cwd, projectOfPath(parts.projects(), cwd))
@@ -200,7 +210,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     log,
     read: async (project) => {
       const [model, run, state] = await Promise.all([parts.workflow.model(project.path), lastRun(project.id), parts.autopilot(project.id)])
-      return {
+      const read = {
         sessions: sessionsOf(project),
         autopilot: { last: run, ...autopilotParts(state) },
         tickets: model?.tickets ?? [],
@@ -208,9 +218,13 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         readyToCheck: ready.filter((row) => row.ticket.projectId === project.id),
         schedules: schedulesOf(project.id),
       }
+      // A read with no listener (the hub's list or markSent with no window): no event would clear what it kept.
+      if (!listening) forget()
+      return read
     },
     listen: (changed) => {
       let stopped = false
+      listening = true
       const ofRoot = (root: string): string | null => parts.projects().find((project) => project.path === root)?.id ?? null
       const tell = (projectId: string | null): void => {
         if (!stopped && projectId !== null) changed(projectId)
@@ -303,14 +317,13 @@ export function askSources(parts: AppAskParts): AsksHubSources {
       ]
       return () => {
         stopped = true
+        listening = false
         for (const stop of stops) stop()
         parts.schedules.off('changed', onSchedules)
         acceptance?.unsubscribe(SUBSCRIBER_ID)
-        runs.clear()
         ready = []
-        // Nothing is heard while stopped: the next start reads the Schedules again.
-        schedules.clear()
-        allSchedules = null
+        // Nothing is heard while stopped: the next start reads the Schedules, the journal and the Sessions again.
+        forget()
       }
     },
   }
