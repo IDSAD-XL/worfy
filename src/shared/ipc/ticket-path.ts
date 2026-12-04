@@ -30,6 +30,8 @@ const causeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('mark'), mark: z.string() }),
   z.object({ kind: z.literal('new-commit') }),
   z.object({ kind: z.literal('other'), event: z.string() }),
+  // Only from a Run's Stage spans: no failure mark and no new head behind the move back.
+  z.object({ kind: z.literal('unknown') }),
 ])
 
 const returnSchema = z.object({ at: z.number(), from: z.string(), fromLabel: z.string(), to: z.string(), toLabel: z.string(), cause: causeSchema, label: z.string(), approx: z.boolean() })
