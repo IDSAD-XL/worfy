@@ -390,8 +390,8 @@ Project panel in its place, and no other Session has it; it shows once the Layou
 are Work and Session, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
 from a Subagent's window it shows the tab it was left on, until the window is reloaded. Session holds the rail's
 blocks as they were. Work holds the sections of the Project's work, and a section opens the details of a row in place of
-the sections, with "← Work" back; in this build the sections are still empty. The panel is 400 pixels wide. Its left
-edge drags it from 320 to 640 pixels, and so do ← and → on that edge; a double click puts back 400. The width is kept in
+the sections, with "← Work" back; in this build the sections are still empty. The panel is 336 pixels wide. Its left
+edge drags it from 320 to 640 pixels, and so do ← and → on that edge; a double click puts back 336. The width is kept in
 the app settings of the Machine, as the sidebar's. The conversation keeps at least 360 pixels: short of room the panel
 narrows to 320 pixels, then folds into a strip of 40 pixels at the window's right edge. A click on the strip opens the
 panel over the conversation, and Esc closes it again. With the sidebar at its default width, a window 1280 pixels wide

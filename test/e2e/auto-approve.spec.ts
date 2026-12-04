@@ -34,9 +34,6 @@ test.beforeEach(() => {
   for (const dir of [join(dataDir, PROJECT), claudeHome, repo]) mkdirSync(dir, { recursive: true })
   writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'alpha', path: repo }], activeId: PROJECT }))
   settingsFile = join(dataDir, 'app-settings.json')
-  // The Orchestrator's Project panel folded into its strip of 40 px (worfy-project-panel ticket 03): the bar is
-  // measured below, and the strip leaves the conversation more room than the rail of 300 px that stood there before.
-  writeFileSync(settingsFile, JSON.stringify({ projectPanel: { collapsed: true } }))
 })
 
 test.afterEach(async () => {

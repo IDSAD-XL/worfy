@@ -370,9 +370,6 @@ async function startSession(): Promise<{ window: Page; view: Locator }> {
   mkdirSync(path)
   mkdirSync(join(dataDir, SESSION_PROJECT), { recursive: true })
   writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: SESSION_PROJECT, name: 'alpha', path }], activeId: SESSION_PROJECT }))
-  // The Orchestrator's Project panel folded into its strip of 40 px (worfy-project-panel ticket 03): the composer's
-  // popovers are placed here, in a bar of one line as beside the rail of 300 px that stood there before.
-  writeFileSync(join(dataDir, 'app-settings.json'), JSON.stringify({ projectPanel: { collapsed: true } }))
   launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome, WORFY_AGENT_SCRIPT: 'session-view', WORFY_AGENT_LOG: join(scratch, 'agent.log') } })
   const { window } = launched
   const node = window.getByTestId('orchestrator-node')

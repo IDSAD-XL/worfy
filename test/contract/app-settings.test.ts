@@ -305,6 +305,16 @@ describe('AppSettingsStore', () => {
   })
 
   it.each([
+    ['no Project panel at all', {}, { width: 336, collapsed: false }],
+    ['a fold but no width', { projectPanel: { collapsed: true } }, { width: 336, collapsed: true }],
+    ['a width saved at the former default, 400 px', { projectPanel: { width: 400 } }, { width: 400, collapsed: false }],
+  ])('a file with %s (ADR-0119, Amendment 2026-12-04): the default width is 336 px, a saved width stays as saved', (_name, fields, panel) => {
+    const file = freshFile()
+    writeFileSync(file, JSON.stringify({ interfaceScale: 1, ...fields, revision: 4 }))
+    expect(projectPanelOf(new AppSettingsStore(file).get())).toStrictEqual(panel)
+  })
+
+  it.each([
     ['narrower than the least', { width: 100, collapsed: true }, { width: PROJECT_PANEL_WIDTH_MIN, collapsed: true }],
     ['a width of the wrong type', { width: 'wide', collapsed: true }, { collapsed: true }],
     ['a fold of the wrong type', { width: 500, collapsed: 'yes' }, { width: 500 }],

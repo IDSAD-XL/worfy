@@ -95,8 +95,8 @@ Ticket-ов 02–11 Epic-а.
      владельца уходят целиком: переспросить Orchestrator во время Run-а не может (spec, «Риски»).
 
 5. **Где живёт состояние; в репозиторий ничего не пишется** (spec, «Решения по реализации», «Где живёт состояние»).
-   - Ширина Project panel (400 px, от 320 до 640), её сложенность и стартовый вид «Open worfy on» — настройки Machine,
-     как ширина sidebar-а (`src/main/settings/store.ts`).
+   - Ширина Project panel (от 320 до 640 px; по умолчанию 336 px, было 400 — Amendment 2026-12-04), её сложенность и
+     стартовый вид «Open worfy on» — настройки Machine, как ширина sidebar-а (`src/main/settings/store.ts`).
    - «Sent» ответа на Ticket и Dismiss остановленного Run-а — файлы в папке данных Project-а (`<Project data folder>` в
      `WORFY_DATA_DIR`), Amendment [ADR-0005](0005-worfy-own-state-inventory.md) от 2026-12-04. Пишет только main.
    - В репозиторий Project-а, в Ticket и в Profile worfy ничего не пишет ([ADR-0002](0002-worfy-is-a-view-over-the-workflow.md)):
@@ -137,3 +137,13 @@ Ticket-ов 02–11 Epic-а.
   и Wave стояла бы до его конца.
 - **Pass и Fail во время Run-а — тоже в очередь.** Не выбран: решение Q6 Epic-а `worfy-acceptance` (2026-11-20) владелец
   оставил (Q47).
+
+## Amendments
+
+- 2026-12-04, пункт 5: ширина Project panel по умолчанию — 336 px, а не 400 (пределы 320–640 те же). Причина: в окне
+  1280 × 800, в котором worfy открывается, с sidebar-ом по умолчанию (264 px) панель в 400 px оставляла разговору
+  Orchestrator-а 616 px. Строке ввода нужно 672 px, чтобы Send стоял на строке pickers (решение владельца по кнопке
+  Modes от 2026-11-05; `test/e2e/session-controls.spec.ts`). С 336 px у разговора 680 px. Решение Orchestrator-а при
+  ревью PR #2615 (Ticket 03 Epic-а `worfy-project-panel`); владелец может его отменить. Файл настроек без ширины берёт
+  новое значение по умолчанию; ширина, которую человек сохранил, остаётся как есть. spec.md (строка о 400 px) не
+  менялся.
