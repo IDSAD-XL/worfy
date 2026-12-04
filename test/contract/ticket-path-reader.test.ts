@@ -137,7 +137,8 @@ function world(tickets: TicketRef[], options: WorldOptions = {}): World {
   }
   const gitStandIn: GitRunner = async (cwd, args) => {
     git.push({ cwd, args: [...args] })
-    if (args.includes('--show-toplevel')) return { code: 0, stdout: `${dirname(cwd)}\n.scratch/\n` }
+    // Git prints the top level with forward slashes on every system, Windows too.
+    if (args.includes('--show-toplevel')) return { code: 0, stdout: `${dirname(cwd).replaceAll('\\', '/')}\n.scratch/\n` }
     if (args.includes('rev-parse')) return { code: 0, stdout: `${sha(1)}\n` }
     if (args.includes('log')) {
       // The history of main names the Ticket file it is asked for; the branches not in main have nothing more.
