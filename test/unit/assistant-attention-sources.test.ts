@@ -16,6 +16,7 @@ import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { installAttentionCore, type AttentionSources } from '../../src/main/assistant/core/install'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
 import { projectOfPath, scheduleAttention, scheduleAttentionResolved, SESSION_WAIT_MS } from '../../src/main/assistant/core/sources'
+import { markRunSession, unmarkRunSession } from '../../src/main/schedules/run-sessions'
 import { removeTree } from '../../src/main/storage/remove'
 
 const temp = mkdtempSync(join(tmpdir(), 'worfy-attention-sources-'))
@@ -133,8 +134,8 @@ describe('the seven sources', () => {
 
   it('a scheduled run (worfy-schedules ticket 06): its Session gives no item of its own, the Schedule does; one of no Project is the Machine\'s', async () => {
     const h = harness({})
-    const runs = new Set(['run-1'])
-    h.sources.scheduled = (id) => runs.has(id)
+    // No `scheduled` of its own: the core asks the runs' list (run-sessions.ts), as the app's does.
+    markRunSession('run-1')
     const { core, stop } = installAttentionCore(h.sources)
     h.session('run-1', { type: 'init', cwd: ALPHA.path } as AgentEvent)
     h.session('run-1', { type: 'permission_request', requestId: 'p1', toolName: 'Bash', input: {} } as unknown as AgentEvent)
@@ -150,7 +151,7 @@ describe('the seven sources', () => {
     expect(kinds(ALPHA.id)).toEqual(['schedule:needs-you:schedule:sch-1:closed'])
 
     // Given back to a person, the Session's own items come again.
-    runs.delete('run-1')
+    unmarkRunSession('run-1')
     h.session('run-1', { type: 'permission_request', requestId: 'p2', toolName: 'Bash', input: {} } as unknown as AgentEvent)
     expect(kinds(ALPHA.id)).toContain('session:permission:session:run-1:new')
     stop()

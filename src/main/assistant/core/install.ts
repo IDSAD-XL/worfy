@@ -9,6 +9,7 @@ import type { LimitsState } from '../../../shared/agent/limits'
 import type { JournalEvent } from '../../../shared/autopilot/journal'
 import type { FirstRunReport } from '../../../shared/ipc/first-run'
 import type { PrInboxSnapshot } from '../../../shared/ipc/pr-inbox'
+import { isRunSession } from '../../schedules/run-sessions'
 import { followWorkflows, type WaitsHub } from '../../workflow/waits-notify'
 import { AttentionCore, type AttentionSettings } from './attention-core'
 import { autopilotAttention, healthAttention, limitsAttention, prInboxAttention, projectOfPath, sessionAttention, workflowAttention } from './sources'
@@ -39,7 +40,7 @@ export interface AttentionSources {
   dutyOf?: (event: Omit<AttentionEvent, 'at'>) => string | null
   /** How long a Session stays silent after its turn before it waits for the user; SESSION_WAIT_MS when absent. */
   sessionWaitMs?: () => number
-  /** Whether a scheduled run drives the Session now (worfy-schedules ticket 06): its events are no Session items then. */
+  /** Whether a scheduled run drives the Session now (worfy-schedules ticket 06): its events are no Session items then. The runs' own list (run-sessions.ts) when absent. */
   scheduled?: (sessionId: string) => boolean
 }
 
@@ -66,7 +67,7 @@ export function installAttentionCore(sources: AttentionSources): { core: Attenti
 
   const projectOf = (cwd: string): string | null => projectOfPath(sources.projects(), cwd)
   const stops = [
-    sources.sessions.observe(guard('a Session event', sessionAttention(core, projectOf, sources.now, () => sources.sessions.isDeparting?.() ?? false, sources.sessionWaitMs, sources.scheduled))),
+    sources.sessions.observe(guard('a Session event', sessionAttention(core, projectOf, sources.now, () => sources.sessions.isDeparting?.() ?? false, sources.sessionWaitMs, sources.scheduled ?? isRunSession))),
     followWorkflows(
       sources.hub,
       sources.projects,

@@ -9,7 +9,6 @@ import { healthReports } from '../../first-run/health-reports'
 import { appPrInboxSource } from '../../ipc/pr-inbox'
 import { workflowHub } from '../../ipc/workflow'
 import { projectStore } from '../../projects/store'
-import { isRunSession } from '../../schedules/run-sessions'
 import { dataRoot } from '../../storage/paths'
 import { appDuties, startDuties } from '../duties/app'
 import type { AttentionCore } from './attention-core'
@@ -41,8 +40,6 @@ export function startAttentionCore(): () => void {
     journal: { onLine: onJournalLine, recent: (projectId) => readRecentRuns(projectId, { limit: CATCH_UP_RUNS }) },
     dutyOf: (event) => appDuties().dutyOf(event),
     sessionWaitMs: () => appDuties().thresholdMs('work-stalled'),
-    // A scheduled run tells of its Session itself (worfy-schedules ticket 06).
-    scheduled: isRunSession,
   })
   const stopDuties = startDuties(core)
   current = core

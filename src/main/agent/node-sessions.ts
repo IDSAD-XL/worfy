@@ -670,6 +670,28 @@ export class NodeSessions {
     return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
   }
 
+  /**
+   * The Session of a scheduled run a restart of worfy cut off, continued on its Node (worfy-schedules ticket 06;
+   * ADR-0108): `start.sessionId` resumed in `start.cwd` — the run's worktree — with the launch the run opened again
+   * (unattended, its approval policy), never the attended launch of a plain resume; `start.text` is its message.
+   * Answers as startScheduled. Throws when the Node is no Session Node of worfy, runs a Session already, or the Session
+   * cannot start.
+   */
+  resumeScheduled(
+    projectId: string,
+    start: Pick<ScheduledStart, 'cwd' | 'vendor' | 'launch' | 'text' | 'events'> & { nodeId: string; sessionId: string },
+  ): { nodeId: string; session: Session; giveBack(): Promise<void> } {
+    const { nodeId } = start
+    if (this.runs.has(nodeId)) throw new Error(`${nodeId} runs a Session already`)
+    const node = this.deps.layout.get(projectId).layout.nodes.find((each) => each.id === nodeId)
+    if (!node || !isWorfyNode(node)) throw new Error(`${nodeId} is not a Session Node of worfy`)
+    this.launch(projectId, nodeId, start.cwd, start.sessionId, start.vendor, undefined, undefined, { launch: start.launch, events: start.events })
+    const session = this.runs.get(nodeId)?.session
+    if (session === null || session === undefined) throw new Error(`The Session of ${nodeId} did not start`)
+    session.send(start.text)
+    return { nodeId, session, giveBack: () => session.becomeAttended(this.savedSettings(projectId, nodeId)).then(() => undefined) }
+  }
+
   private launch(
     projectId: string,
     nodeId: string,

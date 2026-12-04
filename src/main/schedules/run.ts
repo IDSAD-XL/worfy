@@ -11,7 +11,8 @@
 //   `git worktree add --no-track -b schedule/<slug>/<YYYY-MM-DD-HHmm> <Project>/.claude/worktrees/schedule-<slug>-
 //   <YYYYMMDD-HHmm> <base>`, the date in the rule's time zone and a `-2`, `-3` for a name already taken. Without the
 //   network the base is the local default branch, and the line says so (`offline`). No upstream, so a plain `git push`
-//   leads nowhere by itself, and no hook of the repository runs: main runs no program of the Project.
+//   leads nowhere by itself. No git command of the run starts a hook of the repository (core.hooksPath points
+//   nowhere); the repository's filters still run (ADR-0118, open question 1, decided the hooks only).
 // - The Session: a new Node on the Project's Canvas through the seam of the Vendors (NodeSessions.startScheduled,
 //   ADR-0094), in the worktree, unattended, with the run's approval policy (approval.ts, ticket 13) and the run's own
 //   mark WORFY_SCHEDULED_RUN, and the text of the Schedule as it is at the start as its first message.
@@ -21,12 +22,13 @@
 //   waits for the owner through the same park.
 // - After the run: its policy closes. Needs you gives the Session to a person as it runs, in its worktree: it is no
 //   scheduled run any more. Any other end closes the Session's process — its Node stays, for Resume — and a clean
-//   worktree with no commit past its base goes with its branch; any other stays, «worktree kept». A branch with commits
-//   is never deleted.
+//   worktree (no change, no new or ignored file, no commit past its base) goes with its branch; any other stays,
+//   «worktree kept». A branch with commits is never deleted.
 // - Attention items (source `schedule`, src/main/assistant/core/sources.ts) and notifications (src/main/notify.ts) go by
 //   the table of failures (noticeOf): name of the Schedule and of the Project, never the text of the prompt.
-// - A restart of worfy in the middle of a run (afterRestart): a Session worfy continued by ADR-0108 is watched to its
-//   end; any other is Interrupted, with a notification. Timed out (2 hours) is the scheduler's to call (timeOut).
+// - A restart of worfy in the middle of a run (afterRestart): the Session is continued (ADR-0108) only with the run's
+//   policy opened again and the run's launch (canvasRunResume), and watched to its end; else the run is Interrupted,
+//   with a notification. Timed out (2 hours) is the scheduler's to call (timeOut).
 //
 // The log names the ids of the Schedule and the run and the outcome; never the text of the prompt.
 import { execFile } from 'node:child_process'
@@ -60,9 +62,13 @@ const GIT_TIMEOUT_MS = 120_000
 /** Runs git in `cwd`; answers its output, rejects with its first line of error. */
 export type GitRun = (cwd: string, args: readonly string[]) => Promise<string>
 
-/** git with `env`, never waiting for a password or a host key: no one is there to type one. */
+/**
+ * git with `env`, never waiting for a password typed in a terminal: no one is there to type one. The ssh of a fetch is
+ * set in gitWorktrees, and only where the Project and the Machine set none (GIT_SSH_COMMAND would win over their own
+ * core.sshCommand).
+ */
 export function gitRun(env: NodeJS.ProcessEnv): GitRun {
-  const environment: NodeJS.ProcessEnv = { ...env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: env.GIT_SSH_COMMAND ?? 'ssh -o BatchMode=yes' }
+  const environment: NodeJS.ProcessEnv = { ...env, GIT_TERMINAL_PROMPT: '0' }
   return (cwd, args) =>
     new Promise((resolve, reject) => {
       execFile('git', [...args], { cwd, env: environment, timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
@@ -121,11 +127,19 @@ const exists = async (path: string): Promise<boolean> => (await stat(path).catch
 /** How many names a run tries in one minute: `-2` … `-20`. */
 const NAME_TRIES = 20
 
+/** The ssh of a fetch where neither the Project nor the Machine names one: it never asks for a password or a host key. */
+const BATCH_SSH = 'ssh -o BatchMode=yes'
+
 /**
- * The worktrees of runs with `git`. `noHooks`: the hooks folder git is pointed to while it makes a worktree — one that
- * does not exist, so no `post-checkout` of the repository runs.
+ * The worktrees of runs with `git`. `noHooks`: the hooks folder every git command of the run is pointed to — one that
+ * does not exist, so no hook of the repository runs (`reference-transaction` at a fetch or an update-ref,
+ * `post-checkout` at a worktree add, `post-index-change` at a status or a worktree remove). The agent of a run can write
+ * the hooks folder every worktree shares; main runs none of it. Nor does a status start an fsmonitor the repository
+ * names. Filters (`.gitattributes` and `filter.*` of the repository's config, Git LFS) still run at a checkout and a
+ * status: ADR-0118, open question 1, decided the hooks only.
  */
-export function gitWorktrees({ git, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees {
+export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees {
+  const git: GitRun = (cwd, args) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args])
   const refExists = (root: string, ref: string): Promise<boolean> =>
     git(root, ['rev-parse', '--verify', '--quiet', ref]).then(
       () => true,
@@ -147,7 +161,10 @@ export function gitWorktrees({ git, noHooks, log = (message, error) => console.w
 
     make: async (root, slug, plannedAt, timeZone) => {
       const branch = await defaultBranch(root)
-      const offline = await git(root, ['fetch', '--quiet', '--no-tags', 'origin', branch]).then(
+      // The Project's (or the Machine's) own ssh command stays: a key named there is the one that reaches origin.
+      const sshCommand = (await git(root, ['config', '--get', 'core.sshCommand']).catch(() => '')).trim()
+      const ssh = sshCommand === '' ? ['-c', `core.sshCommand=${BATCH_SSH}`] : []
+      const offline = await git(root, [...ssh, 'fetch', '--quiet', '--no-tags', 'origin', branch]).then(
         () => false,
         (error: unknown) => {
           log(`[schedules] git fetch of ${branch} failed; the run starts from the local branch`, error)
@@ -163,26 +180,33 @@ export function gitWorktrees({ git, noHooks, log = (message, error) => console.w
       const base = (await git(root, ['rev-parse', '--verify', `${from}^{commit}`])).trim()
       const name = runBranch(slug, plannedAt, timeZone)
       const folder = runWorktreePath(root, slug, plannedAt, timeZone)
+      let refused: unknown = new Error(`every name of ${name} is taken`)
       for (let n = 1; n <= NAME_TRIES; n++) {
         const suffix = n === 1 ? '' : `-${n}`
         const path = `${folder}${suffix}`
         const named = `${name}${suffix}`
         if ((await refExists(root, `refs/heads/${named}`)) || (await exists(path))) continue
-        await git(root, ['-c', `core.hooksPath=${noHooks}`, 'worktree', 'add', '--quiet', '--no-track', '-b', named, path, base])
-        return { path, branch: named, base, offline }
+        try {
+          await git(root, ['worktree', 'add', '--quiet', '--no-track', '-b', named, path, base])
+          return { path, branch: named, base, offline }
+        } catch (error) {
+          // A path git still lists for a worktree whose folder is gone: the next name. Every name refused: its reason.
+          refused = error
+        }
       }
-      throw new Error(`every name of ${name} is taken`)
+      throw refused
     },
 
     removeIfClean: async (root, made) => {
       try {
         const [status, head, onBranch, tip] = await Promise.all([
-          git(made.path, ['status', '--porcelain', '--untracked-files=all']),
+          // Ignored files too: a fresh worktree has none, so any is the run's work, and `worktree remove` would delete it.
+          git(made.path, ['status', '--porcelain', '--untracked-files=all', '--ignored']),
           git(made.path, ['rev-parse', 'HEAD']),
           git(made.path, ['symbolic-ref', '--quiet', 'HEAD']),
           git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${made.branch}`]),
         ])
-        // A change, a new file, a commit, another branch: something of the run is there.
+        // A change, a new or ignored file, a commit, another branch: something of the run is there.
         if (status.trim() !== '' || head.trim() !== made.base || onBranch.trim() !== `refs/heads/${made.branch}` || tip.trim() !== made.base) return false
         // Without --force: git itself refuses a worktree that is not clean.
         await git(root, ['worktree', 'remove', made.path])
@@ -370,6 +394,9 @@ export interface RunSession {
   interrupt(): Promise<void>
 }
 
+/** Continues the Session of a run a restart cut off, with the run's launch (canvasRunResume); rejects when it cannot. */
+export type RunResume = (launch: SessionLaunch) => Promise<RunSession>
+
 export interface ScheduledRunDeps {
   store: Pick<ScheduleStore, 'get' | 'putRun' | 'pause' | 'dropConsent'>
   /** The Project of this Machine; null when it is not in worfy's list. */
@@ -479,22 +506,45 @@ export class ScheduledRuns {
   }
 
   /**
-   * A line a restart of worfy cut off (no outcome): `session` — the run's Session, which worfy continued by ADR-0108 —
-   * is watched to its end; null — worfy did not continue it (closed over an hour, or past the cap) — ends the run
-   * Interrupted, with a notification. Its worktree stays as it is.
+   * A line a restart of worfy cut off (no outcome). `resume` continues the run's Session by ADR-0108 with the launch it
+   * is given (canvasRunResume): the run opens its policy again for the same worktree and run, and the Session goes on
+   * unattended with it — the push hook and WORFY_SCHEDULED_RUN with it — and is watched to its end. Never continued
+   * any other way: without `resume` (worfy was closed over an hour, or past the cap), without the worktree on the line
+   * or the Project, with a policy that cannot be opened again or a continuation that fails, the run ends Interrupted,
+   * with a notification, and its worktree stays as it is.
    */
-  async afterRestart(scheduleId: string, line: ScheduledRun, session: RunSession | null): Promise<ScheduledRun> {
+  async afterRestart(scheduleId: string, line: ScheduledRun, resume: RunResume | null): Promise<ScheduledRun> {
     const schedule = this.deps.store.get(scheduleId)
     const project = this.deps.project(schedule.projectId)
-    if (session === null || this.busy.has(scheduleId)) {
-      const ended: ScheduledRun = { ...line, endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
-      this.put(schedule, ended)
-      this.alert(schedule, project, ended.outcome ?? { kind: 'interrupted' }, line.sessionId, ended.id)
-      return ended
-    }
-    this.busy.add(scheduleId)
     const made = line.worktree !== null && line.branch !== null && line.base !== undefined ? { path: line.worktree, branch: line.branch, base: line.base } : null
-    return this.watch(schedule, project, line, made, null, session)
+    if (resume === null || project === null || made === null || this.busy.has(scheduleId)) return this.interrupted(schedule, project, line)
+    this.busy.add(scheduleId)
+    let approval: ScheduleApproval
+    try {
+      approval = await this.deps.approval({ projectId: schedule.projectId, root: project.root, worktree: made.path, run: line.id })
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} could not be opened again`, error)
+      this.busy.delete(scheduleId)
+      return this.interrupted(schedule, project, line)
+    }
+    let session: RunSession
+    try {
+      session = await resume(scheduleLaunch(approval))
+    } catch (error) {
+      this.log(`[schedules] ${schedule.id}: the Session of run ${line.id} was not continued`, error)
+      await approval.close().catch((closing: unknown) => this.log(`[schedules] ${schedule.id}: the policy of run ${line.id} did not close`, closing))
+      this.busy.delete(scheduleId)
+      return this.interrupted(schedule, project, line)
+    }
+    return this.watch(schedule, project, { ...line, sessionId: session.sessionId(), nodeId: session.nodeId }, made, approval, session)
+  }
+
+  /** A run a restart cut off and worfy did not continue: Interrupted, with a notification. */
+  private interrupted(schedule: Schedule, project: RunProject | null, line: ScheduledRun): ScheduledRun {
+    const ended: ScheduledRun = { ...line, endedAt: this.deps.now(), outcome: { kind: 'interrupted' } }
+    this.put(schedule, ended)
+    this.alert(schedule, project, { kind: 'interrupted' }, line.sessionId, ended.id)
+    return ended
   }
 
   /** Tells the person of a notice the scheduler found (a long Missed, a pause after three failures). */
@@ -678,30 +728,48 @@ export class ScheduledRuns {
  */
 export function canvasRunSessions(nodes: Pick<NodeSessions, 'startScheduled'>): ScheduledRunDeps['startSession'] {
   return (start) => {
-    const listeners = new Set<(sessionId: string, event: AgentEvent) => void>()
     const { projectId, ...rest } = start
-    const started = nodes.startScheduled(projectId, {
-      ...rest,
-      events: (sessionId, event) => {
-        for (const listener of listeners) listener(sessionId, event)
-      },
-    })
-    const { session } = started
-    return Promise.resolve({
-      nodeId: started.nodeId,
-      sessionId: () => session.id,
-      observe: (listener) => {
-        listeners.add(listener)
-        return () => listeners.delete(listener)
-      },
-      giveBack: () => started.giveBack(),
-      close: async () => {
-        session.close()
-        await session.exited()
-      },
-      interrupt: async () => {
-        await session.interrupt()
-      },
-    })
+    return Promise.resolve(runSessionOf((events) => nodes.startScheduled(projectId, { ...rest, events })))
+  }
+}
+
+/** Where the Session of a run a restart cut off is, and the message it goes on with (continuity.ts, restartText). */
+export interface RunResumed {
+  projectId: string
+  nodeId: string
+  sessionId: string
+  cwd: string
+  vendor: VendorId
+  text: string
+}
+
+/** The continuation of a run's Session on its Node (NodeSessions.resumeScheduled), with the launch the run gives it. */
+export function canvasRunResume(nodes: Pick<NodeSessions, 'resumeScheduled'>, resumed: RunResumed): RunResume {
+  const { projectId, ...rest } = resumed
+  return (launch) => Promise.resolve(runSessionOf((events) => nodes.resumeScheduled(projectId, { ...rest, launch, events })))
+}
+
+/** A started Session of a run as the run drives it: its events go to the run's listeners. */
+function runSessionOf(start: (events: ScheduledStart['events']) => ReturnType<NodeSessions['startScheduled']>): RunSession {
+  const listeners = new Set<(sessionId: string, event: AgentEvent) => void>()
+  const started = start((sessionId, event) => {
+    for (const listener of listeners) listener(sessionId, event)
+  })
+  const { session } = started
+  return {
+    nodeId: started.nodeId,
+    sessionId: () => session.id,
+    observe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    giveBack: () => started.giveBack(),
+    close: async () => {
+      session.close()
+      await session.exited()
+    },
+    interrupt: async () => {
+      await session.interrupt()
+    },
   }
 }

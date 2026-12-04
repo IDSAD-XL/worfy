@@ -104,8 +104,8 @@ const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell'])
 
 /** The git commands that change the repository (Q3, Q5: a Product Session never touches git). */
 const GIT_WRITES: ReadonlySet<string> = new Set(['add', 'commit', 'push', 'merge', 'rebase', 'reset'])
-/** The `gh pr` commands that open or merge a PR. */
-const GH_PR_WRITES: ReadonlySet<string> = new Set(['create', 'merge'])
+/** The `gh pr` commands that open or merge a PR; `new` is gh's alias of `create`. */
+const GH_PR_WRITES: ReadonlySet<string> = new Set(['create', 'new', 'merge'])
 /** git options that take the next word as their value. */
 const GIT_VALUE_OPTIONS: ReadonlySet<string> = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'])
 /** gh options that take the next word as their value. */
@@ -426,7 +426,7 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
   }
   if (program === 'gh') {
     const [group, sub] = subcommands(args, GH_VALUE_OPTIONS, 2)
-    if (group === 'pr' && sub !== undefined && GH_PR_WRITES.has(sub)) return named(`gh pr ${sub}`)
+    if (group === 'pr' && sub !== undefined && GH_PR_WRITES.has(sub)) return named(`gh pr ${sub === 'new' ? 'create' : sub}`)
   }
   if (INTERPRETERS.has(program) && isTicketCli(args.find((arg) => !arg.startsWith('-')) ?? '')) return named('bin/ticket')
   if (program === 'eval' || program === 'invoke-expression' || program === 'iex') return refusedIn(args.join(' '), shell, depth + 1, wanted)

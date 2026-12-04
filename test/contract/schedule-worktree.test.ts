@@ -4,11 +4,12 @@
 //   `<Project>/.claude/worktrees/schedule-<slug>-<YYYYMMDD-HHmm>`, the base `origin/<default branch>` just fetched, no
 //   upstream, and no hook of the repository run;
 // - without the network the base is the local default branch, and the run says so;
-// - after the run a clean worktree goes with its branch; one with a commit, a change or a new file stays, and a branch
-//   with commits is never deleted.
+// - after the run a clean worktree goes with its branch; one with a commit, a change, a new or an ignored file stays,
+//   and a branch with commits is never deleted;
+// - no git command of the run starts a hook of the repository, and a fetch keeps the Project's own core.sshCommand.
 // Paths are joined by the platform's rules: the same test runs on the Windows runner.
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -78,18 +79,57 @@ describe('the worktree of a scheduled run', () => {
     expect(existsSync(join(project, 'b.txt'))).toBe(false)
   })
 
-  it('runs no hook of the repository', async () => {
+  it('runs no hook of the repository: not at fetch, worktree add, status, worktree remove or update-ref', async () => {
+    // Each hook writes its name to the file $WORFY_HOOK_LOG names; the hooks folder is shared by every worktree.
     const hooks = join(project, '.git', 'hooks')
-    writeFileSync(join(hooks, 'post-checkout'), `#!/bin/sh\necho ran > "${join(scratch, 'hook-ran').replaceAll('\\', '/')}"\n`, { mode: 0o755 })
-    await make()
-    expect(existsSync(join(scratch, 'hook-ran'))).toBe(false)
+    for (const name of ['post-checkout', 'reference-transaction', 'post-index-change']) {
+      writeFileSync(join(hooks, name), `#!/bin/sh\necho ${name} >> "$WORFY_HOOK_LOG"\n`, { mode: 0o755 })
+    }
+    const slashes = (path: string): string => path.replaceAll('\\', '/')
+    // The control: without the run's guard git does run them.
+    const control = join(scratch, 'control.log')
+    execFileSync('git', ['update-ref', 'refs/heads/probe', 'HEAD'], { cwd: project, env: { ...gitEnv(), WORFY_HOOK_LOG: slashes(control) } })
+    expect(readFileSync(control, 'utf8')).toContain('reference-transaction')
+
+    const log = join(scratch, 'run.log')
+    const guarded = gitWorktrees({ git: gitRun({ ...gitEnv(), WORFY_HOOK_LOG: slashes(log) }), noHooks: join(scratch, 'data', 'schedule-tmp', 'no-hooks') })
+    const made = await guarded.make(project, 'nightly-audit', PLANNED, ZONE)
+    // A file the run touched and put back as it was: status has the index to refresh.
+    writeFileSync(join(made.path, 'a.txt'), 'a\n')
+    expect(await guarded.removeIfClean(project, made)).toBe(true)
+    expect(existsSync(log) ? readFileSync(log, 'utf8') : '').toBe('')
   })
 
   it('without the network starts from the local default branch, and says so', async () => {
+    // A commit of the local branch origin never got: the base is it, not the last fetched origin/main.
+    writeFileSync(join(project, 'local.txt'), 'local\n')
+    git(project, 'add', 'local.txt')
+    git(project, 'commit', '-q', '-m', 'local')
     git(project, 'remote', 'set-url', 'origin', join(scratch, 'gone'))
     const made = await make()
     expect(made.offline).toBe(true)
     expect(made.base).toBe(git(project, 'rev-parse', 'main'))
+    expect(made.base).not.toBe(git(project, 'rev-parse', 'origin/main'))
+  })
+
+  it("fetches with the Project's own core.sshCommand", async () => {
+    // An ssh remote and the Project's own ssh command, which notes that it ran and fails: no network in a test.
+    const sshLog = join(scratch, 'ssh.log')
+    writeFileSync(join(scratch, 'fake-ssh.sh'), `echo used >> "${sshLog.replaceAll('\\', '/')}"\nexit 1\n`)
+    git(project, 'config', 'core.sshCommand', `sh "${join(scratch, 'fake-ssh.sh').replaceAll('\\', '/')}"`)
+    git(project, 'remote', 'set-url', 'origin', 'ssh://git@example.invalid/demo.git')
+    const made = await make()
+    expect(made.offline).toBe(true)
+    expect(readFileSync(sshLog, 'utf8')).toContain('used')
+  })
+
+  it('a path git still lists for a worktree whose folder is gone takes the next name', async () => {
+    const taken = runWorktreePath(project, 'nightly-audit', PLANNED, ZONE)
+    git(project, 'worktree', 'add', '-q', '-b', 'other', taken)
+    removeTestTree(taken)
+    const made = await make()
+    expect(made.path).toBe(`${taken}-2`)
+    expect(made.branch).toBe('schedule/nightly-audit/2026-12-04-0740-2')
   })
 
   it('a second run in the same minute gets a name of its own', async () => {
@@ -134,6 +174,14 @@ describe('after the run', () => {
     writeFileSync(join(added.path, 'new.txt'), 'new\n')
     expect(await worktrees.removeIfClean(project, added)).toBe(false)
     expect(existsSync(join(added.path, 'new.txt'))).toBe(true)
+  })
+
+  it('a worktree with an ignored file stays with it: a fresh worktree has none, so it is the run\'s work', async () => {
+    const made = await make()
+    mkdirSync(join(made.path, '.claude'))
+    writeFileSync(join(made.path, '.claude', 'report.md'), 'found\n')
+    expect(await worktrees.removeIfClean(project, made)).toBe(false)
+    expect(readFileSync(join(made.path, '.claude', 'report.md'), 'utf8')).toBe('found\n')
   })
 
   it('a branch the agent moved elsewhere in the worktree is kept with its commits', async () => {
