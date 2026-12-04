@@ -512,6 +512,17 @@ describe('Dumps as they come: code, odd headers, odd rows, diffs, nesting, line 
     }
   })
 
+  it('reads a CSV report and a psql dump whose CRLF line ends were converted once more (\\r\\r\\n)', () => {
+    // A Windows checkout gives the fixtures CRLF (core.autocrlf), and the CRLF test above then makes them \r\r\n.
+    for (const name of ['orders-report.csv', 'customers-psql.txt']) {
+      const text = filled(name).text.replaceAll('\r\n', '\n')
+      const lf = maskText(text, PEOPLE, new PlaceholderTable()).text
+      const twice = maskText(text.replaceAll('\n', '\r\r\n'), PEOPLE, new PlaceholderTable()).text
+      expect(twice, name).toBe(lf.replaceAll('\n', '\r\r\n'))
+      expect(twice, name).toContain('‹NAME_3›')
+    }
+  })
+
   it('masks a CSV value with doubled quotes inside whole', () => {
     expect(mask('id,name,note\n1,"Lee ""Al"" Ann",ok')).toBe('id,name,note\n1,"‹NAME_1›",ok')
   })

@@ -164,7 +164,10 @@ function linesOf(text: string): Line[] {
     if (inHunk && start < end) from++
     if (HUNK.test(text.slice(start, Math.min(end, start + 8)))) inHunk = true
     if (text.charCodeAt(from) === BOM) from++
-    lines.push({ start: from, text: text.slice(from, end > from && text[end - 1] === '\r' ? end - 1 : end) })
+    // Every `\r` before the line end: a CRLF file converted once more ends its lines in `\r\r\n`.
+    let cut = end
+    while (cut > from && text[cut - 1] === '\r') cut--
+    lines.push({ start: from, text: text.slice(from, cut) })
     if (newline === -1) return lines
     start = newline + 1
   }
