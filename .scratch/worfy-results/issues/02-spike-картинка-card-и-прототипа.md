@@ -63,8 +63,12 @@ worfy.
 
 - [ ] Проверка фокуса в собранном worfy: Card зовёт `focus()` каждые 100 мс, со щелчком в неё на Canvas и без; текст,
       набранный в поле разговора, дошёл целиком. Итог — в «Итог» и в ADR.
+  - evidence: test-run pass · `playwright test test/e2e/card-snapshot-spike.spec.ts` (job macos-e2e, CI run 47423571149) exit 0; focus-row lines: webview way 0 of 54 lost, iframe way 53-54 · mac - · 9e2bf7767fcbc1890968bfa82540e56d7009f372
+  - evidence: test-run pass · `playwright test test/e2e/card-snapshot-spike.spec.ts` (job windows-e2e 8/8, CI run 47423571149) exit 0; focus-row lines: webview way 0 of 54 lost, iframe way 53-54 · windows - · 9e2bf7767fcbc1890968bfa82540e56d7009f372
 - [ ] Оба способа проверены на 20 Card-ах и 5 прототипах по каждому критерию «Что строить», 3; таблица итогов — в ADR.
+  - evidence: test-run pass · `playwright test test/e2e/card-snapshot-spike.spec.ts` (jobs macos-e2e and windows-e2e 8/8, CI run 47423571149) exit 0; 20 Cards and 5 prototypes both ways, criteria table in ADR-0121 · mac - · 9e2bf7767fcbc1890968bfa82540e56d7009f372
 - [ ] Замеры памяти и времени одной и четырёх картинок записаны в ADR.
+  - evidence: test-run pass · `playwright test test/e2e/card-snapshot-spike.spec.ts` (jobs macos-e2e and windows-e2e 8/8, CI run 47423571149) exit 0; prototypes-costs lines, memory and time table in ADR-0121 · mac - · 9e2bf7767fcbc1890968bfa82540e56d7009f372
 - [ ] (вручную) Сделай: в собранном worfy на ПК пройди проверку фокуса и снимок обоими способами при масштабе окна 1 и
       2 → Должно быть: ни одного потерянного знака, картинки похожи на Card-ы.
   - needs: windows
