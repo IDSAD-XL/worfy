@@ -42,6 +42,8 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-tic
 - [ ] axe без нарушений; число возвратов есть в подписи.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx test/unit/pipeline-board.test.tsx` exit 0 · mac - · 56a3fe4a0543e33c8ae60f60a1d4cd4837af177c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint && pnpm typecheck` exit 0 · mac - · 7565208d4ca1d17dfc4cae9b1a0a4415481c0835
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-ipc.test.ts test/contract/ticket-path-reader.test.ts test/unit/ticket-path.test.ts test/contract/flight-recorder-night-returns.test.ts test/contract/main-thread-budget.test.ts` exit 0 · mac - · 7565208d4ca1d17dfc4cae9b1a0a4415481c0835
 
 ## Итог
 
@@ -79,9 +81,13 @@ CI на PR (Windows e2e) показал два следствия того, чт
   сама репозиторием не является (`silent-project.spec.ts`: «gh только в двух репозиториях»). Теперь reader у такого
   Project-а не читает ни GitHub, ни marks, ни reflog: путь строится по истории строки `Status:`, в `problems` —
   `SEVERAL_REPOS` (`src/main/flight-recorder/ticket-path-reader.ts`, опция `severalRepos`; в app — `repos` из layout
-  Project-а, `src/main/ipc/ticket-path.ts`). Чтение каждого репозитория Ticket-а — вне этого Ticket-а.
+  Project-а, `src/main/ipc/ticket-path.ts`). Чтение каждого репозитория Ticket-а — вне этого Ticket-а. Порог —
+  функция `severalRepos` (`src/main/ipc/ticket-path.ts`): больше одного репозитория; Project без названных
+  репозиториев и Project с одним читают GitHub, как раньше. Test на 0, 1 и 2 репозитория — в
+  `test/contract/ticket-path-ipc.test.ts`; mutant `>= 1` его роняет.
 - `checks-badges.spec.ts` проверял «ничего не записано» как «gh вызывался только с `pr list`». Reader законно читает и
-  `run list --branch`; проверка теперь принимает ровно эти два чтения и по-прежнему падает на любой другой вызов `gh`.
+  `run list --branch`; проверка теперь требует оба чтения (`run list --branch` ждёт: reader опрашивает Project при
+  открытии, после чтения badge-ей) и по-прежнему падает на любой другой вызов `gh`.
   `flight-recorder-detail.spec.ts` не менялся: он считает `pr list --head … --limit 10`, такие же, как у reader-а, но
   reader опрашивает только при открытии Project-а и раз в 5 минут, а оба подсчёта идут позже и короче; в том же CI
   run этот spec прошёл.
