@@ -1,7 +1,8 @@
 # 01: ADR-0119 — старт окна, панель Project-а, один расчёт просьб; термины глоссария
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T17:53Z
+Branch: worfy-project-panel/01
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», 01; «Решения по реализации» («ADR-0119», «Глоссарий», «Где живёт
 состояние»); «Решения владельца», Q11, Q17, Q41–Q43, Q46, Q47, Q49; «Не в этом Epic-е»; «Волны», Wave 1
