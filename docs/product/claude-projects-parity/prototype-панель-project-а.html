@@ -23,6 +23,20 @@
         one line each and open on a click, and Results shows one row, so that all three sections stay on one screen; one
         Accept card for everything Ready to check, and a Ticket that waits for a decision is an Answer card; no line of
         links under the sections (the toolbar and the footer have them); a fifth verb, Resume.
+        After the owner's decisions of 2026-12-03 (Q37–Q45): the Tickets of a Wave run as Subagents of the Orchestrator and
+        have no Session of their own; worfy routes exact references only (@Session, a Ticket, a PR, a branch), the rest
+        stays with the Orchestrator, which can pass the owner's words on unchanged; «change» moves a queued message and
+        sends a gone one to the second addressee too; a line under the field while Autopilot runs; the panel stands only
+        beside the conversation, in place of the rail, whose blocks are the tab Session; Review and Resume have their cards.
+        After the owner's decisions of 2026-12-03, round 9 (Q46–Q53): the line of an Epic has no Wave number and the Epic a
+        run leads has the chip Autopilot; an answer on a Ticket goes into the Orchestrator's queue, during a run too, and
+        reads «Sent» until the Ticket changes; a Product Session that ended its turn and waits is an ask; a stopped run has
+        Dismiss; a Session cut off by a restart, a Ticket with unknown side effects and a Schedule have their cards; Context
+        has no Files. Results, the Library, the Pinned Card and «+» come with the next Epic, worfy-results: «Simulate» →
+        «No Results yet» shows the panel before it.
+        «Simulate» has a usual day, a busy day, every kind of ask, a calm day, Autopilot, and a panel with no Results yet.
+        The draft of worfy-results (2026-12-03, not decided yet): a tile is a result with a picture, Code stories are one
+        line under the tiles and lines of the Library, and the Library goes by days. A tile without a picture yet is drawn.
     A-light (a2) — a lighter A, after the owner's decisions of 2026-11-28: worfy's real toolbar, the real Session view
         of the Orchestrator on the left with three additions only, and a panel with two tabs, Work and Context, on the
         right (a Pinned Card tab only while a Card is pinned); details open in place of the list, never a third column.
@@ -70,7 +84,7 @@
     went to a Session, that Session's reply comes in as a short card under the message — the Session's work title, the
     first lines of the reply, «Open Session» and «Reply» (the reply goes to that Session only). Its tools and status
     lines stay out of the conversation.
-  - Its own sample world, smaller than A-light's: three things need the owner (an answer, a permission, a check), three
+  - Its own sample world, smaller than A-light's: four asks on a usual day (an answer, a permission, PRs, checks), three
     Tickets and the Product Session are in work, and worfy-harness-guarantees 03 and 07 and worfy-memory 01 are merged.
     It keeps its own copy of the Orchestrator's conversation and its own panel, so switching variants leaves A-light as
     it was; the Sessions are the same objects, so an answer given in one variant shows in the others.
@@ -522,6 +536,7 @@ body.state-open #switch{bottom:29px}
 .w2-list-h{padding:4px 8px 4px 6px;font-size:var(--text-11);font-weight:600;color:var(--text-muted)}
 .w2-list-f{padding:4px 8px 2px 6px;margin-top:2px;border-top:1px solid var(--border);font:var(--text-11) var(--font-mono);color:var(--text-muted)}
 .w2-note{padding:5px 8px 3px 6px;margin-top:2px;border-top:1px solid var(--border);font-size:var(--text-11);line-height:15px;color:var(--blocked-text)}
+.w3-auto{margin:6px 2px 0;border-top:0;padding:0 8px}
 .w2-note--top{margin:0 0 2px;padding:0 8px 5px 6px;border-top:0;border-bottom:1px solid var(--border)}
 /* ---------- the input field (session/MessageInput.tsx and composer/*; session.css, theme/select.css, mcp-chip.css, button.css) */
 .w-composer{flex:none;padding:var(--space-3) 24px 14px;border-top:1px solid var(--border);background:var(--bg)}
@@ -625,6 +640,11 @@ body.state-open #switch{bottom:29px}
 .n3-ask{font-size:var(--text-13);line-height:18px;overflow-wrap:anywhere}
 .n3-verb{font-weight:700;color:var(--blocked-text)}
 .n3-card--accept .n3-verb{color:var(--working-text)}
+.n3-card--sent{border-left-color:var(--border-strong)}
+.n3-card--sent .n3-verb{color:var(--text-muted)}
+.n3-line--sent{color:var(--text-secondary)}
+.n3-note{padding:0 10px 8px;font-size:var(--text-11);line-height:15px;color:var(--text-muted)}
+.w3-epic .w3-auto{height:14px;margin-left:6px;padding:0 5px;font-size:10px;line-height:14px;vertical-align:1px}
 .n3-cmd{display:block;margin-top:3px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;background:var(--surface-raised);font:11px/15px var(--font-mono);overflow-wrap:anywhere}
 .n3-meta{font-size:var(--text-11);line-height:15px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .n3-act{display:flex;align-items:center;gap:6px;padding:0 10px 9px}
@@ -633,6 +653,8 @@ body.state-open #switch{bottom:29px}
 .r3-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .r3-tile{width:100%;display:flex;flex-direction:column;gap:4px;padding:5px 5px 6px;border:1px solid var(--border);border-radius:var(--radius-node);background:var(--surface);text-align:left;min-width:0}
 .r3-t{padding:0 2px;font-size:var(--text-12);font-weight:600;line-height:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r3-line{margin-top:6px;width:100%;min-height:26px;display:flex;align-items:center;gap:6px;padding:0 6px;border-radius:var(--radius-button);font-size:var(--text-12);color:var(--text-secondary);text-align:left}
+.r3-line b{font-weight:600;color:var(--text)}
 .r3-m{display:flex;align-items:center;gap:4px;padding:0 2px;font-size:var(--text-11);line-height:14px;color:var(--text-muted);white-space:nowrap;overflow:hidden}
 .p3v{display:block;width:100%;aspect-ratio:16/9;border:1px solid var(--border);border-radius:5px;background:var(--surface-raised);overflow:hidden}
 .p3v svg{display:block;width:100%;height:100%}
@@ -657,10 +679,22 @@ body.state-open #switch{bottom:29px}
 /* the details of a card, a tile or a row, in place of the sections */
 .d3-res{display:flex;align-items:center;gap:8px;padding:4px;border:1px solid var(--border);border-radius:var(--radius-button);text-align:left}
 .d3-res__t{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:var(--text-12);font-weight:600}
+.sub3{display:flex;align-items:center;gap:6px;min-height:28px;padding:2px 6px;border-radius:var(--radius-button);font-size:var(--text-12)}
+.sub3 .ell{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sub3 .nm,.sub3 .st{flex:none}
+.sub3[data-now="true"]{background:var(--surface-raised);outline:1px solid var(--border-strong)}
+.sub3-p{padding:0 6px;font-size:var(--text-12);line-height:18px}
 .d3-subs .subs-toggle{margin:0 0 4px}
 .d3-subs .subs{margin:0 0 4px 6px}
 /* the Library of Three sections: larger previews, filters, where each item came from */
 .l3-grid{padding:12px 14px 16px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.l3-body{overflow:auto;padding:4px 14px 16px;min-height:0}
+.l3-day{margin:10px 0 4px}
+.l3-dh{font-size:var(--text-13);font-weight:600;margin:0 0 8px}
+.l3-day .l3-grid{overflow:visible;padding:0}
+.l3-stories{margin:8px 0 0}
+.l3-story{width:100%;min-height:26px;display:flex;align-items:center;gap:10px;padding:0 6px;border-radius:var(--radius-button);text-align:left;font-size:var(--text-12)}
+.l3-story .ell{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.l3-story .mono{flex:none;font-size:var(--text-11);color:var(--text-muted)}
 .l3-tile{display:flex;flex-direction:column;gap:6px;padding:6px;border:1px solid var(--border);border-radius:var(--radius-node);background:var(--surface);min-width:0}
 .l3-open{display:flex;flex-direction:column;gap:5px;border-radius:5px;text-align:left;min-width:0}
 .l3-t{padding:0 2px;font-size:var(--text-13);font-weight:600;line-height:17px}
@@ -851,10 +885,25 @@ const ARTS = [
   { id: 'story-2340', type: 'story', title: 'PR #2340 · the Harness hooks spike', thumb: 'story', p3: 'stack2', age: '6 h', session: 'harness-guarantees 01 · implementer', ticket: 'worfy-harness-guarantees 01', pr: '#2340' },
   { id: 'ev-lay08', type: 'evidence', title: 'Footer with the View buttons', file: '08-footer-light.png', thumb: 'screen2', p3: 'footer', age: '9 h', session: 'layout 08 · owner checks', ticket: 'worfy-layout 08', pr: '#2338' },
   { id: 'card-limits', type: 'card', title: 'Limits this week', thumb: 'meter', p3: 'limits', age: '3 d', session: 'Orchestrator', ticket: null, pr: null },
-  { id: 'card-flaky', type: 'card', title: 'Flaky tests board', thumb: 'grid', p3: 'flaky', age: '6 d', session: 'polish 168 · implementer', ticket: 'worfy-polish 168', pr: null },
+  { id: 'card-flaky', type: 'card', title: 'Flaky tests board', thumb: 'grid', p3: 'flaky', nopic: true, age: '6 d', session: 'polish 168 · implementer', ticket: 'worfy-polish 168', pr: null },
   { id: 'proto-story', type: 'prototype', title: 'Story UI variants', file: 'prototype-story-ui-variants.html', thumb: 'layout2', p3: 'storyui', age: '14 d', session: 'Product Session · code-stories', ticket: null, pr: null },
 ];
 const ART_TYPES = { card: ['Card', 'card'], evidence: ['Evidence', 'camera'], story: ['Code story', 'code'], prototype: ['Prototype', 'layout'] };
+/* the draft of worfy-results: Code stories are lines, not tiles; titles of public Tickets of worfy */
+const STORIES3 = [
+  { pr: '#2350', ticket: 'worfy-harness-eval 06', at: '09:53', day: 'Today', title: 'One-off SkillEvaluator static check of the 35 Harness skills' },
+  { pr: '#2355', ticket: 'worfy-harness-eval 04', at: '09:47', day: 'Today', title: '--changed sees hook scripts, Harness scripts and libraries, shared fixtures' },
+  { pr: '#2357', ticket: 'worfy-polish 171', at: '08:41', day: 'Today', title: 'Show the time of each message in the Assistant’s Chat' },
+  { pr: '#2356', ticket: 'worfy-harness-eval 02', at: '07:53', day: 'Today', title: 'Regular model, pilot model and judge of the evals' },
+  { pr: '#2353', ticket: 'worfy-harness-guarantees 07', at: '07:20', day: 'Today', title: 'Check at Session start that the Harness loaded in Claude Code' },
+  { pr: '#2340', ticket: 'worfy-harness-guarantees 01', at: '04:31', day: 'Today', title: 'Spike on how Claude Code and Codex call the Harness hooks', id: 'story-2340' },
+  { pr: '#2336', ticket: 'worfy-polish 169', at: '04:00', day: 'Today', title: 'A Ticket without a Blocked by line needs attention, not a place in the Wave' },
+  { pr: '#2334', ticket: 'worfy-layout 07', at: '19:06', day: 'Yesterday', title: 'Document the View buttons, the footer and the version chip' },
+  { pr: '#2328', ticket: 'worfy-layout 06', at: '18:00', day: 'Yesterday', title: 'Drag a View button between and within the zones' },
+  { pr: '#2331', ticket: 'worfy-polish 154', at: '17:50', day: 'Yesterday', title: 'Wait for the armed stall timer in the background-stalled test' },
+  { pr: '#2322', ticket: 'worfy-layout 05', at: '14:18', day: 'Yesterday', title: 'Move to menu, Reset layout and keys for View buttons' },
+  { pr: '#2323', ticket: 'worfy-polish 153', at: '14:12', day: 'Yesterday', title: 'Session Node header buttons go into a menu before the title gets unreadable' },
+];
 const LINKED_NOTE = 'Made on the other Machine. Its files stay there: the link does not serve them, so this window draws no picture of it — as a window on a Linked machine shows no Evidence thumbnail. It opens and pins there.';
 const INSTR = [
   { id: 'claude-md', name: 'CLAUDE.md', scope: 'this repository', path: 'CLAUDE.md', note: 'None yet. The Harness rules below stand in for it.', empty: true },
@@ -916,13 +965,18 @@ function initialMessages2() {
 }
 /* Three sections: the same transcript in its own, smaller world (03 and 07 are merged there), and the reply of
    auth-check 07 comes in as a card under the message that went to it (Q21) */
-const HOOK_OUT3 = 'The rules of worfy (rules.md), the lessons index,\nthe map of the active Epic worfy-harness-guarantees: Wave 2 in work (02, 08), 03 and 07 merged,\nwaiting for the owner: memory 02 (question), polish 170 (permission), the run of worfy-layout (stopped),\npolish 172 (decision), code-stories 17 and layout 09 (checks)';
+const HOOK_OUT3 = 'The rules of worfy (rules.md), the lessons index,\nthe map of the active Epic worfy-harness-guarantees: Wave 2 in work (02, 08), 03 and 07 merged,\nwaiting for the owner: memory 02 (question), polish 170 (permission), PRs #2345 and #2351,\ncode-stories 17 and layout 09 (checks)';
 function initialMessages3() {
   const ms = initialMessages2(), at = (id) => ms.find((m) => m.id === id);
+  at('n3').text = 'Wave 2 has four Tickets: 02, 03, 07 and 08. Each goes to a Subagent of mine in its own worktree; I will tell you when one needs you.';
   at('n10').out = HOOK_OUT3;
   at('n12').calls[0].out = 'Wave 2: 02 claimed · 03 done · 07 done · 08 landing';
-  at('n13').text = 'Five things wait for you; they are at the top of the panel, under Needs you.\n— Stage: worfy-harness-guarantees · Wave 2\n— Now: 02 writes its tests (PR #2344) · 08 is in gate full (PR #2346)\n— Next: land 08; then Wave 3 starts with 04\n— Waiting: an answer for «Guard памяти в Autopilot» · a permission for «Тонкий scrollbar везде» · the stopped run of worfy-layout · a decision for polish 172 · 2 checks';
+  at('n13').text = 'Four things wait for you; they are at the top of the panel, under Needs you.\n— Stage: worfy-harness-guarantees · Wave 2\n— Now: 02 writes its tests (PR #2344) · 08 is in gate full (PR #2346)\n— Next: land 08; then Wave 3 starts with 04\n— Waiting: an answer for «Guard памяти в Autopilot» · a permission for «Тонкий scrollbar везде» · 2 PRs · 2 checks';
+  at('n15').route = { to: 'ac07', how: 'passed' };
   at('n15').reply = { from: 'ac07', time: '10:57', text: AC07_REPLY };
+  ms.push({ id: 'n16', kind: 'tools', calls: [call('pass_message', 'to «Auth check 07: SAML spike»', '{ "to": "auth-check 07" }', 'Sent word for word: «the login check is red again»')] },
+    { id: 'n17', kind: 'orch', time: '10:56', text: 'I passed your message to «Auth check 07: SAML spike», word for word. Its reply comes in under your message.' },
+    { id: 'n18', kind: 'done', dur: '6s' });
   return ms;
 }
 /* the Orchestrator's conversation of A-light (c2) and of Three sections (c3): each variant keeps its own */
@@ -940,8 +994,8 @@ function initialState(variant) {
     /* A-light keeps its own panel, transcript and pin, so switching variants leaves A as it was */
     tab2: 'work', det2: [], open2: {}, artOpen2: false, searchOn2: false, search2: '', pin2: null, memQ2: '',
     ctxOpen2: { instructions: false, memory: true, files: false }, c2: conv(initialMessages2(), HOOK_OUT),
-    /* Three sections keeps its own panel, transcript and pin too; its Context tab is A-light's */
-    tab3: 'work', det3: [], pin3: null, calm3: false, needOpen3: null, reply3: null, replyDraft3: '', ans3: {}, c3: conv(initialMessages3(), HOOK_OUT3),
+    /* Three sections keeps its own panel, transcript and pin too */
+    tab3: 'work', det3: [], pin3: null, calm3: false, busy3: false, all3: false, first3: false, auto3: false, sent3: {}, needOpen3: null, reply3: null, replyDraft3: '', ans3: {}, c3: conv(initialMessages3(), HOOK_OUT3),
   };
 }
 /* ================= helpers: escaping, icons, chips, bars, thumbnails ================= */
@@ -1054,14 +1108,39 @@ const sTitle = (s) => (s.id === 'orch' ? 'Orchestrator' : s.name + ' · ' + s.ro
 const workTitle = (s) => (s.product ? 'Product Session · ' + s.role : s.ticketTitle || sTitle(s));
 /* the Sessions of the world of Three sections (the same objects as everywhere); a Session started from a message joins it */
 const A3_WORLD = ['mem02', 'pol170', 'ac07', 'hg02', 'hg08', 'ps'];
-/* only in Three sections: an Autopilot run that stopped, and one more check that is ready, so one Accept card stands for two */
-const RUNS3 = [{ id: 'run-layout', epic: 'worfy-layout', wave: 5, age: '18 min', text: 'Autopilot of worfy-layout stopped: the turn ended with an API error (500), and the retries ran out.' }];
+/* only in Three sections: runs of Autopilot and a Session that stopped, PRs that need the owner, and one more check that is ready */
+const RUNS3 = [{ id: 'run-layout', cut: true, epic: 'worfy-layout', age: '18 min', text: 'Autopilot of worfy-layout was cut off by a restart.' },
+  { id: 'run-ledger', cut: false, epic: 'worfy-limits-ledger', age: '31 min', text: 'Autopilot of worfy-limits-ledger stopped: the turn ended with an API error (500), and the retries ran out.' }];
+const ERR3 = [{ id: 'err-links', title: 'links in the README', age: '25 min', text: 'The Session «links in the README» ended with an error: its process exited (code 1).' }];
+const PRS3 = [{ n: '#2345', why: 'needs your review' }, { n: '#2351', why: 'needs your answer' }];
+/* Q47, Q51, Q52: the other asks, drawn on «Every kind of ask» only; how: what its buttons do */
+const MORE3 = [
+  { id: 'more-cut', kind: 'resume', how: 'continue', age: '2 h', say: 'the Session «shorter README» that a restart cut off', meta: 'New session · without a Ticket',
+    text: 'A restart cut off the turn of «shorter README». worfy did not continue it: it had been closed for more than an hour.', done: '«shorter README» goes on from where it stopped.' },
+  { id: 'more-fx', kind: 'resume', how: 'include', age: '31 min', say: 'worfy-code-stories 12 with unknown side effects', meta: 'Autopilot left it to you · <span class="mono">worfy-code-stories 12</span>',
+    text: 'Unknown side effects: «gh pr merge 2352» may or may not have run.', done: 'worfy-code-stories 12 is back in the run.' },
+  { id: 'more-paused', kind: 'resume', how: 'schedule', age: '2 h', say: 'the paused Schedule «nightly-links»', meta: 'Schedules',
+    text: 'The Schedule «nightly-links» is paused after 3 failed runs. The last error: its worktree could not be made.' },
+  { id: 'more-late', kind: 'answer', how: 'again', age: '1 d', say: 'worfy-auth-check 11, where your answer is not recorded yet', meta: 'Sent yesterday, the Ticket did not change · <span class="mono">worfy-auth-check 11</span>',
+    text: 'Not recorded yet: «Check the sign-in once a day, not at every start».', done: 'Sent to the Orchestrator once more.' },
+  { id: 'more-ps', kind: 'answer', how: 'ps', age: '6 min', say: 'the questions of the Product Session «claude-projects-parity»', meta: 'Product Session · its turn is over',
+    text: 'Product Session «claude-projects-parity»: ten questions, Q46–Q55. «Q46. Split the Epic in two: first the panel, then Results…»', done: 'Sent to the Product Session.' },
+  { id: 'more-accept', kind: 'review', how: 'schedule', age: '1 d', say: 'the Schedule «limits-report» that waits for your Accept', meta: 'Schedules',
+    text: 'The Schedule «limits-report» waits for your Accept: its file was changed by hand.' },
+];
+/* Q50: the Epic the run of «Autopilot runs the Orchestrator» leads */
+const RUN_EPIC3 = 'worfy-harness-guarantees';
+/* where the focus goes when an ask is gone */
+const FOCUS3 = '.p3 .n3-card--open button, .p3 .r3-tile, .p3 .w3-row';
+/* Q37: the Tickets of a Wave run as Subagents of the Orchestrator and have no Session of their own */
+const SUB_OF3 = { hg02: 'impl-02', hg08: 'impl-08' };
+const isSub3 = (s) => !!SUB_OF3[s.id];
 const READY3 = [{ id: 'acc-lay09', group: 'Ready to check', epic: 'worfy-layout', ticket: '09', item: '2 of 4', needs: 'mac stable', age: '5 h',
   text: 'A View button dragged to the footer is still there after a restart.', prepared: '2 of 4 verified' }];
 const ACC3 = () => (S.variant === 'a3' ? ACCEPT.slice(0, 1).concat(READY3, ACCEPT.slice(1)) : ACCEPT);
 const inWorld3 = (s) => A3_WORLD.includes(s.id) || s.id.startsWith('new');
 /* the Sessions a message can go to: in Three sections only those of its world */
-const liveSessions = () => SESSIONS.filter((s) => s.group !== 'archived' && !s.acceptance && (S.variant !== 'a3' || inWorld3(s)));
+const liveSessions = () => SESSIONS.filter((s) => s.group !== 'archived' && !s.acceptance && (S.variant !== 'a3' || (inWorld3(s) && !isSub3(s))));
 const routeName = (id) => (id === 'orch' ? 'Orchestrator' : !byId(id) ? id : S.variant === 'a3' ? workTitle(byId(id)) : byId(id).name);
 function itemOf(id) {
   if (!id) return null;
@@ -1103,6 +1182,24 @@ function autoRoute(text) {
     if (n > score) { score = n; best = s; }
   });
   return best ? { to: best.id, how: 'auto' } : { to: 'orch', how: 'here' };
+}
+/* Q38, Three sections: worfy follows exact references only — @Session, a Ticket, a PR, a branch; the rest stays with the
+   Orchestrator, and the words of a title are not matched */
+function refIn3(text) {
+  const low = text.toLowerCase();
+  for (const s of SESSIONS) {
+    if (!inWorld3(s) || s.acceptance) continue;
+    const e = s.epic && s.ticket ? [s.epic, s.epic.replace('worfy-', '')].flatMap((x) => [x + ' ' + s.ticket, x + '/' + s.ticket]) : [];
+    const ref = [s.pr, s.ticket ? s.branch : null, ...e].filter(Boolean).find((r) => new RegExp('(^|[^a-z0-9#/-])' + reEsc(r.toLowerCase()) + '([^a-z0-9-]|$)').test(low));
+    if (ref) return { s, ref };
+  }
+  return null;
+}
+function autoRoute3(text) {
+  const m = mentionIn(text); if (m) return { to: m.id, how: 'mention' };
+  const r = refIn3(text);
+  if (!r) return { to: 'orch', how: 'here' };
+  return isSub3(r.s) ? { to: 'orch', how: 'wave', ref: r.ref, of: r.s.id } : { to: r.s.id, how: 'ref', ref: r.ref };
 }
 function routeWhy(r) {
   if (r.how === 'mention') return 'you named it with @';
@@ -1460,7 +1557,8 @@ const A2_ZONES = {
 const pressed2 = (id) => (id === 'conversation' ? S.view === 'conversation' || S.view === 'session' : S.view === id);
 function viewButton2([id, label, tip, icon], cls) {
   const ready = ACC3().filter((a) => a.group === 'Ready to check' && !S.accSent[a.id]).length;
-  const badge = id === 'acceptance' && ready ? `<span class="w-view-badge" aria-hidden="true">${ready}</span><span class="sr-only">, ${ready} ready to check</span>` : '';
+  const badge = id === 'acceptance' && ready ? `<span class="w-view-badge" aria-hidden="true">${ready}</span><span class="sr-only">, ${ready} ready to check</span>`
+    : id === 'prs' && S.variant === 'a3' ? `<span class="w-view-badge" aria-hidden="true">${PRS3.length}</span><span class="sr-only">, ${PRS3.length} need you</span>` : '';
   return `<button type="button" class="${cls}" data-act="view" data-id="${id}" aria-pressed="${pressed2(id)}" title="${tip}">${raw(icon, 13)}<span class="lbl">${label}</span>${badge}</button>`;
 }
 function toolbar2() {
@@ -1487,8 +1585,8 @@ function footer2() {
 const CV = () => (S.variant === 'a3' ? S.c3 : S.c2);
 const costText = (usd) => '$' + usd.toFixed(usd !== 0 && usd < 1 ? 4 : 2);
 function header2() {
-  const c = CV(), busy = c.busy, codex = c.vendor === 'Codex';
-  const chip = busy ? `<span class="w-chip w-chip--working">${raw('arc', 10, 2.2)}busy</span>` : '<span class="w-chip w-chip--ready"><span class="w-chip__dot" aria-hidden="true"></span>idle</span>';
+  const c = CV(), auto = S.variant === 'a3' && S.auto3, busy = c.busy || auto, codex = c.vendor === 'Codex';
+  const chip = auto ? `<span class="w-chip w-chip--working">${raw('arc', 10, 2.2)}Autopilot</span>` : busy ? `<span class="w-chip w-chip--working">${raw('arc', 10, 2.2)}busy</span>` : '<span class="w-chip w-chip--ready"><span class="w-chip__dot" aria-hidden="true"></span>idle</span>';
   return `<header class="w-session__header">
     <span class="w-session__icon" aria-hidden="true">${raw('hub', 14, 1.6)}</span>
     <h1 class="w-session__title" title="Orchestrator · worfy">Orchestrator<span class="w-session__dot"> · </span>worfy</h1>
@@ -1512,6 +1610,12 @@ function trRow(who, body, key) {
 }
 const md2 = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
 function routeWhy2(r) {
+  if (r.how === 'ref') return 'you named ' + r.ref;
+  if (r.how === 'wave') return 'you named ' + r.ref + ', and its Ticket runs in the Wave as a Subagent: no message reaches a Subagent';
+  if (r.how === 'passed') return 'the Orchestrator named that Session, and worfy sent it your words unchanged';
+  if (r.how === 'also') return 'you added it; a message that has gone cannot be taken back';
+  if (r.how === 'moved') return 'you moved it while it waited in the queue';
+  if (S.variant === 'a3' && r.how === 'here') return 'you named no Session, Ticket, PR or branch';
   if (r.how === 'mention') return 'you named it with @';
   if (r.how === 'changed') return 'you moved it' + (r.prev ? ' from ' + routeName(r.prev) : '');
   if (r.how === 'new') return 'a new Session was started for it';
@@ -1521,13 +1625,19 @@ function routeWhy2(r) {
   return 'its words matched the keywords of that Session';
 }
 const ROUTE_NOTE = 'Prototype: matched by keywords; how routing works is not decided.';
+const ROUTE_NOTE3 = 'worfy follows @Session, a Ticket, a PR or a branch. The rest stays with the Orchestrator, which can pass your words on.';
+const routeNote = () => (S.variant === 'a3' ? ROUTE_NOTE3 : ROUTE_NOTE);
 /* addition (a): where the owner's message went, with «change»; above the divider it is read-only and has no «change» */
 function route2(m, ro) {
   const r = m.route; if (!r) return '';
-  const why = 'Why: ' + routeWhy2(r) + '. ' + ROUTE_NOTE;
+  const why = 'Why: ' + routeWhy2(r) + '. ' + routeNote();
   const link = `<button type="button" class="w2-link" data-act="det2" data-id="${r.to}">${esc(routeName(r.to))}</button>`;
   /* Three sections names the work the message went to; A-light names the Session */
-  const where = r.to === 'orch' ? 'the Orchestrator answers it here'
+  const name3 = (id) => (id === 'orch' ? 'the Orchestrator' : `<button type="button" class="w2-link" data-act="det2" data-id="${id}">${esc(routeName(id))}</button>`);
+  const queued = S.variant === 'a3' && CV().queue.some((x) => x[1] === m);
+  const where = r.how === 'also' ? `went to ${name3(r.prev)}, then also to ${name3(r.to)}` : r.how === 'moved' ? `moved to ${name3(r.to)}` : r.how === 'passed' ? `the Orchestrator passed it to ${link}`
+    : r.how === 'wave' ? `${queued ? 'waits in the queue of the Orchestrator' : 'the Orchestrator takes it'}: ${name3(r.of)} runs in its Wave`
+    : queued ? 'waits in the queue of the Orchestrator' : r.to === 'orch' ? 'the Orchestrator answers it here'
     : `${r.how === 'changed' ? 'moved to' : 'went to'} ${S.variant === 'a3' ? '' : r.how === 'new' ? 'the new Session ' : 'Session '}${link}`;
   const change = ro ? '' : ` · <button type="button" class="w2-link" data-act="routePick" data-id="${m.id}" data-anchor="route-${m.id}" aria-haspopup="listbox" aria-expanded="${!!(S.pop && S.pop.kind === 'route' && S.pop.msg === m.id)}" aria-label="Change where this message went" title="${esc(why)}">change</button>`;
   return `<div class="w2-route" title="${esc(why)}"><span aria-hidden="true">→ </span>${where}${change}</div>`;
@@ -1585,7 +1695,7 @@ function modes2() {
 /* MessageInput.tsx: the field, then the bar's hint line (attach, hints, MCP, context meter, Interrupt in a turn) and its
    controls line (the pickers, Modes, «Return to send» and Send). Addition (b): «@» opens the Session picker. */
 function composer2() {
-  const c = CV(), busy = c.busy, codex = c.vendor === 'Codex';
+  const c = CV(), auto = S.variant === 'a3' && S.auto3, busy = c.busy || auto, codex = c.vendor === 'Codex';
   const pick = (prefix, value, msg) => `<button type="button" class="w-select w-pickers__select" data-act="toast" data-msg="${esc(msg)}" aria-label="${prefix}: ${esc(value)}"><span class="w-select__prefix">${prefix}</span><span class="w-select__value${prefix === 'Effort' ? ' mono' : ''}">${esc(value)}</span>${raw('chev', 9, 1.9, 'w-select__chevron')}</button>`;
   const interrupt = `<button type="button" class="w-session__button" data-act="interrupt2">${STOP_IC}Interrupt<kbd class="w-session__kbd">esc</kbd></button>`;
   return `<div class="w-composer"><div class="w-composer__anchor"><div class="w-composer__box">
@@ -1604,7 +1714,7 @@ function composer2() {
         <span class="w-composer__send-group"><span class="w-composer__hint">${busy ? 'Return to queue' : 'Return to send'}</span><button type="button" class="w-composer__send" data-act="send" aria-label="${busy ? 'Queue message' : 'Send message'}"${S.draft.trim() ? '' : ' disabled'}>${raw('send', 14, 1.8)}</button></span>
       </div>
     </div>
-  </div></div></div>`;
+  </div></div>${auto ? '<p class="w2-note w3-auto">Autopilot runs the Orchestrator: your message waits in its queue and changes the run. A message to a Session by @ goes at once.</p>' : ''}</div>`;
 }
 function sessionView2() {
   return `<section class="w-session2" aria-label="Session view: Orchestrator">${header2()}<div class="w-session__body"><section class="w-session__main" aria-label="Session"><div class="w-tr" id="convo-body" data-keep="tr2" role="log" aria-label="Transcript">${transcript2()}</div>${composer2()}</section></div></section>`;
@@ -1725,17 +1835,28 @@ function back2() { const d = S.det2.pop(); S.focus = (d && d.back) || '#tab2-' +
 /* a conversation still in S: a timer set before «Start over» must not write into the new state */
 const liveConv = (c) => c === S.c2 || c === S.c3;
 /* a message the Orchestrator keeps: a turn of 1.2 s, its answer and «Turn finished»; one sent in a turn waits in the queue */
-function orchTurn2(c, text) {
-  if (c.busy) { c.queue.push(text); toast('The Orchestrator is in a turn: the message waits in the queue, as in worfy.'); return; }
+function orchTurn2(c, text, m) {
+  if (c === S.c3 && S.auto3) { c.queue.push([text, m]); toast('Autopilot runs the Orchestrator: the message waits in its queue.'); return; }
+  if (c.busy) { c.queue.push([text, m]); toast('The Orchestrator is in a turn: the message waits in the queue, as in worfy.'); return; }
   c.busy = true;
   c.timer = setTimeout(() => {
     c.timer = null; c.busy = false; if (!liveConv(c)) return;
     S.clock += 1;
+    /* Three sections: the Orchestrator understands whom the words are about and names that Session; the keywords stand for the model here */
+    const guess = c === S.c3 && m && m.route.to === 'orch' && m.route.how === 'here' ? autoRoute(text) : null;
+    if (guess && guess.how === 'auto') {
+      const s = byId(guess.to);
+      c.msgs.push({ id: 'n' + c.nextId++, kind: 'tools', calls: [call('pass_message', 'to «' + workTitle(s) + '»', '{ "to": "' + s.name + '" }', 'Sent word for word: «' + text + '»')] });
+      c.msgs.push({ id: 'n' + c.nextId++, kind: 'orch', time: hhmm(S.clock), text: 'I passed your message to «' + workTitle(s) + '», word for word. Its reply comes in under your message.' });
+      m.route = { to: s.id, how: 'passed' }; deliver2(c, m);
+    } else
     c.msgs.push({ id: 'n' + c.nextId++, kind: 'orch', time: hhmm(S.clock), text: orchAnswer(text, c === S.c3) });
+    /* Q47: the Orchestrator wrote the answer down in the Ticket, so the «Sent» line goes */
+    if (m && m.ask3 && S.sent3[m.ask3]) { S.answered[m.ask3] = 'You answered: «' + S.sent3[m.ask3] + '»'; delete S.sent3[m.ask3]; }
     c.msgs.push({ id: 'n' + c.nextId++, kind: 'done', dur: '6s' });
     c.cost += 0.0412; c.ctx = Math.min(99, c.ctx + 1); S.scrollEnd = true; S.last = 'the Orchestrator answered';
     const next = c.queue.shift();
-    if (next) orchTurn2(c, next);
+    if (next) orchTurn2(c, next[0], next[1]);
     render();
   }, 1200);
 }
@@ -1750,7 +1871,7 @@ function interrupt2(c = CV()) {
    show it. Three sections: its reply comes in as a card under the message (Q21); its other events stay out */
 function deliver2(c, m) {
   const r = m.route;
-  if (r.to === 'orch') { orchTurn2(c, m.text); return; }
+  if (r.to === 'orch') { orchTurn2(c, m.text, m); return; }
   const s = byId(r.to); if (!s) return;
   S.notes[s.id] = 'Your message: «' + short(m.text) + '» · ' + m.time;
   if (s.group === 'idle') moveTo(s, 'working', 'working', 'Read your message; works on it'); else s.age = 'now';
@@ -1765,7 +1886,7 @@ function deliver2(c, m) {
     S.last = 'reply from ' + to; render();
   }, 900);
 }
-function send2(text, route = autoRoute(text)) {
+function send2(text, route = S.variant === 'a3' ? autoRoute3(text) : autoRoute(text)) {
   const c = CV();
   S.clock += 1;
   const m = { id: 'n' + c.nextId++, kind: 'owner', time: hhmm(S.clock), text, route };
@@ -1813,8 +1934,7 @@ function stageStrip(n) {
 }
 const stage3 = (s) => { const n = stageOf(s); return `<span class="w3-stage">${stageStrip(n)}<span class="sr-only">Stage ${n + 1} of 3: </span><span>${STAGES[n]}</span></span>`; };
 const ageMin = (a) => { const m = /^(\d+)\s*(min|h|d)\b/.exec(a || ''); return m ? +m[1] * { min: 1, h: 60, d: 1440 }[m[2]] : 0; };
-const waveOf = (s) => { const e = EPICS.find((x) => x.name === s.epic), w = e && e.waves.find((x) => x.t.some((t) => t[0] === s.ticket)); return w ? w.n : null; };
-/* the Epic line «<epic> · Wave N · X of Y done» of this world: worfy-harness-guarantees 01, 03 and 07 and worfy-memory 01 are merged */
+/* the Epic line «<epic> · X of Y done» of this world: worfy-harness-guarantees 01, 03 and 07 and worfy-memory 01 are merged */
 const EPIC3 = { 'worfy-harness-guarantees': [3, 12], 'worfy-auth-check': [6, 10], 'worfy-memory': [1, 5], 'worfy-polish': [169, 172] };
 /* ---- what the sections hold: what needs the owner, what is in work (newest first), what a Session's work made.
    The order of the asks: what stands still first (a Session's question or permission, a stopped run), then a Ticket that
@@ -1822,14 +1942,26 @@ const EPIC3 = { 'worfy-harness-guarantees': [3, 12], 'worfy-auth-check': [6, 10]
 const ready3 = () => ACC3().filter((a) => a.group === 'Ready to check' && !S.accSent[a.id]);
 function need3() {
   if (S.calm3) return [];
-  const kindOf = { permission: 'allow', failed: 'resume' }, ready = ready3();
+  const kindOf = { permission: 'allow', failed: 'resume' }, ready = ready3(), busy = S.busy3 || S.all3;
+  const more = (kind) => (S.all3 ? MORE3.filter((x) => x.kind === kind && !S.answered[x.id]).map((x) => ({ id: x.id, kind, more: x })) : []);
   return SESSIONS.filter((s) => inWorld3(s) && !s.acceptance && s.group === 'waiting').map((s) => ({ id: s.id, kind: kindOf[s.ask.kind] || 'answer', s }))
-    .concat(RUNS3.filter((r) => !S.answered[r.id]).map((r) => ({ id: r.id, kind: 'resume', r })))
-    .concat(ACC3().filter((a) => a.decision && !S.answered[a.id]).map((a) => ({ id: a.id, kind: 'answer', a })))
+    .concat(busy ? RUNS3.filter((r) => (r.cut || S.all3) && !S.answered[r.id]).map((r) => ({ id: r.id, kind: 'resume', r })) : [])
+    .concat(busy ? ERR3.filter((e) => !S.answered[e.id]).map((e) => ({ id: e.id, kind: 'resume', e })) : [])
+    .concat(more('resume'))
+    .concat(busy ? ACC3().filter((a) => a.decision && !S.answered[a.id] && !S.sent3[a.id]).map((a) => ({ id: a.id, kind: 'answer', a })) : [])
+    .concat(more('answer'))
+    .concat([{ id: 'review3', kind: 'review' }])
+    .concat(more('review'))
     .concat(ready.length ? [{ id: 'accept3', kind: 'accept', list: ready }] : []);
 }
-const inWork3 = () => SESSIONS.filter((s) => inWorld3(s) && !s.acceptance && ['working', 'review', 'landing'].includes(s.group)).sort((a, b) => ageMin(a.age) - ageMin(b.age));
-const resultOf = (s) => ARTS.find((a) => a.session === sTitle(s));
+/* Q47: an answer on its way to a Ticket: drawn last, not counted, gone when the Orchestrator changed the Ticket */
+const sent3 = () => (S.calm3 ? [] : ACC3().filter((a) => S.sent3[a.id] && !S.answered[a.id]));
+/* a Session without a Ticket is in work only while its turn runs (Q51: the Product Session that waits is an ask) */
+const waits3 = (s) => s.product && S.all3 && !S.answered['more-ps'];
+const inWork3 = () => SESSIONS.filter((s) => inWorld3(s) && !s.acceptance && !waits3(s) && ['working', 'review', 'landing'].includes(s.group)).sort((a, b) => ageMin(a.age) - ageMin(b.age));
+/* a tile is a result with a picture; a Code story is a line */
+const TILES3 = ARTS.filter((a) => a.type !== 'story');
+const resultOf = (s) => TILES3.find((a) => a.session === sTitle(s));
 /* ---- previews, drawn (Q28): a Card snapshot, an Evidence screenshot, a prototype, a Code story; no images */
 const WIN = () => R(6, 5, 148, 80, 't-sf', 4) + R(6, 5, 148, 11, 't-tb', 4) + R(6, 12, 148, 4, 't-tb', 0) + C(13, 10.5, 1.8, 't-bl') + C(19, 10.5, 1.8, 't-tx2') + C(25, 10.5, 1.8, 't-tx2');
 const WIN_EDGE = R(6.5, 5.5, 147, 79, 't-bd', 4);
@@ -1878,6 +2010,8 @@ const PV = {
 /* a Card whose files are on a Linked machine gets a placeholder: this window cannot draw it */
 function preview3(a, small) {
   if (a.linked) return `<span class="p3v p3v--linked">${svg('machine', small ? 12 : 18)}${small ? '' : '<span>Preview on the other Machine</span>'}</span>`;
+  /* a Card whose picture is not taken yet, or could not be taken: a drawn tile */
+  if (a.nopic) return `<span class="p3v p3v--linked">${svg(ART_TYPES[a.type][1], small ? 12 : 18)}${small ? '' : '<span>No picture yet</span>'}</span>`;
   return `<span class="p3v"><svg viewBox="0 0 160 90" aria-hidden="true" focusable="false">${PV[a.p3]()}</svg></span>`;
 }
 /* ---- Needs you: a card per ask; the verb first, the ask in plain words, the Ticket and age in small type, the action in place */
@@ -1888,30 +2022,52 @@ const ASK3 = {
 };
 /* the words of an ask, its one line when the card is closed, and the small type under it */
 function askText(x) {
+  if (x.more) return { ask: x.more.text, age: x.more.age, meta: x.more.meta };
   if (x.kind === 'accept') {
     const n = x.list.length, t = x.list.map((a) => a.epic.replace('worfy-', '') + ' ' + a.ticket).join(', ');
     return { ask: n === 1 ? '1 check is ready: ' + t + '.' : n + ' checks are ready: ' + t + '.', age: x.list.map((a) => a.age).sort((p, q) => ageMin(q) - ageMin(p))[0], meta: 'Owner acceptance · the oldest waits' };
   }
-  if (x.r) return { ask: x.r.text, age: x.r.age, meta: `Autopilot · <span class="mono">${esc(x.r.epic)}</span> · Wave ${x.r.wave}` };
+  if (x.kind === 'review') return { ask: PRS3.length + ' PRs need you: ' + PRS3.map((p) => p.n + ' ' + p.why).join(', ') + '.', age: '25 min', meta: 'Pull requests · the oldest waits' };
+  if (x.e) return { ask: x.e.text, age: x.e.age, meta: 'New session · without a Ticket' };
+  if (x.r) return { ask: x.r.text, age: x.r.age, meta: `Autopilot · <span class="mono">${esc(x.r.epic)}</span>` };
   if (x.a) return { ask: ASK3[x.id] || x.a.text, age: x.a.age, meta: `Waits for your decision · <span class="mono">${esc(x.a.epic)} ${esc(x.a.ticket)}</span>` };
   const s = x.s;
   return { ask: ASK3[s.id] || (x.kind === 'allow' ? 'Let it run:' : s.ask.text), age: s.age, meta: `${esc(workTitle(s))} · <span class="mono">${esc(s.epic)} ${esc(s.ticket)}</span>` };
 }
 function needCard(x, open) {
-  const verb = { answer: 'Answer', allow: 'Allow', resume: 'Resume', accept: 'Accept' }[x.kind], w = askText(x);
+  const verb = { answer: 'Answer', allow: 'Allow', resume: 'Resume', review: 'Review', accept: 'Accept' }[x.kind], w = askText(x);
   if (!open) return `<li class="n3-card n3-card--${x.kind}"><button type="button" class="n3-line" data-act="need3" data-id="${x.id}" aria-expanded="false" title="${esc(w.ask)}"><span class="n3-verb">${verb}</span><span class="n3-line__t">${esc(w.ask.replace(/[:.]$/, ''))}</span><span class="w3-age">${esc(w.age)}</span></button></li>`;
   const field = 'n3-ans-' + x.id, to = x.s ? esc(workTitle(x.s)) : 'the Orchestrator';
-  const act = x.kind === 'answer'
+  const act = x.more ? moreAct(x.more)
+    : x.e
+    ? `<label class="sr-only" for="${field}">Your message to this Session</label><input id="${field}" class="n3-field" type="text" autocomplete="off" placeholder="Your message continues this Session" value="${esc(S.ans3[x.id] || '')}" data-ans3="${x.id}" data-send="n3-send-${x.id}"><button type="button" class="btn btn-primary btn-s" id="n3-send-${x.id}" data-act="cont3" data-id="${x.id}" data-field="${field}">Send</button>`
+    : x.kind === 'review' ? '<button type="button" class="btn btn-primary btn-s" data-act="view" data-id="prs">Open Pull requests</button>'
+    : x.kind === 'answer'
     ? `<label class="sr-only" for="${field}">Your answer to ${to}</label><input id="${field}" class="n3-field" type="text" autocomplete="off" placeholder="Your answer goes to ${x.s ? 'this Session' : 'the Orchestrator'}" value="${esc(S.ans3[x.id] || '')}" data-ans3="${x.id}" data-send="n3-send-${x.id}"><button type="button" class="btn btn-primary btn-s" id="n3-send-${x.id}" data-act="${x.s ? 'answer' : 'decide3'}" data-id="${x.id}" data-field="${field}">Send</button>`
     : x.kind === 'allow'
       ? `<button type="button" class="btn btn-primary btn-s" data-act="perm" data-id="${x.id}" data-v="Allowed once">Allow</button><button type="button" class="btn btn-s" data-act="perm" data-id="${x.id}" data-v="Denied">Deny</button>`
       : x.kind === 'resume'
-        ? `<button type="button" class="btn btn-primary btn-s" data-act="${x.s ? 'perm' : 'run3'}" data-id="${x.id}" data-v="Resumed">Resume</button>${x.s ? '' : `<button type="button" class="btn btn-s" data-act="run3" data-id="${x.id}" data-v="Discarded">Discard</button>`}`
+        ? (x.r.cut ? `<button type="button" class="btn btn-primary btn-s" data-act="run3" data-id="${x.id}" data-v="Resumed">Resume</button><button type="button" class="btn btn-s" data-act="run3" data-id="${x.id}" data-v="Discarded">Discard</button>`
+          : `<button type="button" class="btn btn-primary btn-s" data-act="toast" data-msg="Would open «Start Autopilot» for ${esc(x.r.epic)} with the Tickets still in work (outside this prototype).">Start again…</button><button type="button" class="btn btn-s" data-act="run3" data-id="${x.id}" data-v="Dismissed">Dismiss</button>`)
         : `<button type="button" class="btn btn-primary btn-s" data-act="openAcceptance" data-id="${x.list[0].id}">${svg('checkbox', 12)}Open in Acceptance</button>`;
   const body = `<span class="n3-ask"><span class="n3-verb">${verb}</span> ${esc(w.ask)}${x.kind === 'allow' ? `<code class="n3-cmd">${esc(x.s.ask.cmd)}</code>` : ''}</span><span class="n3-meta">${w.meta} · ${esc(w.age)}</span>`;
   /* a Session and a Ticket have details; the stopped run and the checks have their own views */
   const head = x.s || x.a ? `<button type="button" class="n3-open" data-act="det3" data-id="${x.id}">${body}</button>` : `<div class="n3-open">${body}</div>`;
-  return `<li class="n3-card n3-card--${x.kind} n3-card--open">${head}<div class="n3-act">${act}</div></li>`;
+  const note = x.a && S.auto3 ? '<p class="n3-note">Autopilot runs: your answer waits in its queue and changes the run.</p>' : '';
+  return `<li class="n3-card n3-card--${x.kind} n3-card--open">${head}<div class="n3-act">${act}</div>${note}</li>`;
+}
+/* the buttons of the asks of «Every kind of ask» */
+function moreAct(m) {
+  const b = (label, primary) => `<button type="button" class="btn${primary ? ' btn-primary' : ''} btn-s" data-act="more3" data-id="${m.id}">${label}</button>`, field = 'n3-ans-' + m.id;
+  if (m.how === 'continue') return b('Continue', true);
+  if (m.how === 'include') return b('Checked, include', true) + '<button type="button" class="btn btn-s" data-act="toast" data-msg="Would open the Ticket worfy-code-stories 12 (outside this prototype).">Open Ticket</button>';
+  if (m.how === 'again') return b('Send again', true) + '<button type="button" class="btn btn-s" data-act="toast" data-msg="Would open the Ticket worfy-auth-check 11 (outside this prototype).">Open Ticket</button>';
+  if (m.how === 'ps') return `<label class="sr-only" for="${field}">Your answer to the Product Session</label><input id="${field}" class="n3-field" type="text" autocomplete="off" placeholder="Your answer goes to this Session" value="${esc(S.ans3[m.id] || '')}" data-ans3="${m.id}" data-send="n3-send-${m.id}"><button type="button" class="btn btn-primary btn-s" id="n3-send-${m.id}" data-act="more3" data-id="${m.id}" data-field="${field}">Send</button><button type="button" class="btn btn-s" data-act="openSession" data-id="ps">Open Session</button>`;
+  return `<button type="button" class="btn btn-primary btn-s" data-act="schedules3">${m.kind === 'review' ? 'Review and Accept…' : 'Resume…'}</button>`;
+}
+function sentCard(a) {
+  const ask = ASK3[a.id] || a.text;
+  return `<li class="n3-card n3-card--sent"><div class="n3-line n3-line--sent" title="${esc('Your answer: «' + S.sent3[a.id] + '»')}"><span class="n3-verb">Sent</span><span class="n3-line__t">${esc(ask.replace(/[:.]$/, ''))}</span><span class="sr-only">, your answer: ${esc(S.sent3[a.id])}; the Ticket did not change yet</span></div></li>`;
 }
 /* ---- Results: a preview, a title, «kind · age» */
 function resTile(a) {
@@ -1920,20 +2076,20 @@ function resTile(a) {
 }
 /* ---- In work: a row is the work, its title and stage strip; Session, role and Subagents only in its details */
 function workRow(s) {
-  const res = resultOf(s), t = workTitle(s);
+  const res = S.first3 ? null : resultOf(s), t = workTitle(s);
   return `<li><button type="button" class="w3-row" data-act="det3" data-id="${s.id}"><span class="w3-main"><span class="w3-t" title="${esc(t)}">${esc(t)}</span>${stage3(s)}</span><span class="w3-age">${esc(s.age)}</span>${res ? `<span class="w3-thumb" aria-hidden="true">${preview3(res, true)}</span><span class="sr-only">, its result: ${esc(ART_TYPES[res.type][0])} «${esc(res.title)}»</span>` : ''}</button></li>`;
 }
 function work3() {
-  const need = need3(), rows = inWork3(), shown = rows.slice(0, 5), more = rows.length - shown.length, groups = [];
+  const need = need3(), sent = sent3(), rows = inWork3(), shown = rows.slice(0, 5), more = rows.length - shown.length, groups = [];
   shown.forEach((s) => { const k = s.ticket ? s.epic : ''; let g = groups.find((x) => x.k === k); if (!g) groups.push((g = { k, rows: [] })); g.rows.push(s); });
   groups.sort((a, b) => (a.k === '') - (b.k === ''));
-  const head = (g) => { if (!g.k) return '<h3 class="w3-epic">Without a Ticket</h3>'; const [d, t] = EPIC3[g.k] || [0, 0], w = waveOf(g.rows[0]); return `<h3 class="w3-epic"><span class="mono">${esc(g.k)}</span>${w ? ' · Wave ' + w : ''} · ${d} of ${t} done</h3>`; };
+  const head = (g) => { if (!g.k) return '<h3 class="w3-epic">Without a Ticket</h3>'; const [d, t] = EPIC3[g.k] || [0, 0]; return `<h3 class="w3-epic"><span class="mono">${esc(g.k)}</span> · ${d} of ${t} done${S.auto3 && g.k === RUN_EPIC3 ? '<span class="w-chip w-chip--working w3-auto">Autopilot</span>' : ''}</h3>`; };
   const sec = (id, title, n, link, body) => `<section class="s3" aria-labelledby="s3-${id}"><div class="s3-hrow"><h2 class="s3-h" id="s3-${id}">${title}${n == null ? '' : `<span class="n">${n}</span>`}</h2>${link}</div>${body}</section>`;
   /* Q30: one open card, the others one line each; the second row of Results gives its place to them */
   const openId = (need.find((x) => x.id === S.needOpen3) || need[0] || {}).id;
-  const needs = need.length ? sec('need', 'Needs you', need.length, '', `<ul class="n3-list">${need.map((x) => needCard(x, x.id === openId)).join('')}</ul>`) : '';
-  const results = sec('results', 'Results', null, `<button type="button" class="s3-link" data-act="library" aria-label="View all ${ARTS.length} in the Library">View all · ${ARTS.length} →</button>`,
-    `<ul class="r3-grid">${ARTS.slice(0, need.length > 1 ? 2 : 4).map((a) => `<li>${resTile(a)}</li>`).join('')}</ul>`);
+  const needs = need.length || sent.length ? sec('need', 'Needs you', need.length || null, '', `<ul class="n3-list">${need.map((x) => needCard(x, x.id === openId)).join('')}${sent.map(sentCard).join('')}</ul>`) : '';
+  const results = S.first3 ? '' : sec('results', 'Results', null, `<button type="button" class="s3-link" data-act="library" aria-label="View all ${TILES3.length + STORIES3.length} in the Library">View all · ${TILES3.length + STORIES3.length} →</button>`,
+    `<ul class="r3-grid">${TILES3.slice(0, need.length > 1 ? 2 : 4).map((a) => `<li>${resTile(a)}</li>`).join('')}</ul><button type="button" class="r3-line" data-act="libStories">${svg('code', 12)}<span><b>${STORIES3.length} Code stories</b> since yesterday <span aria-hidden="true">→</span></span></button>`);
   const work = sec('work', 'In work', null, '<button type="button" class="s3-link" data-act="view" data-id="pipeline" aria-label="Open Pipeline">Pipeline →</button>',
     (groups.map((g) => head(g) + `<ul>${g.rows.map(workRow).join('')}</ul>`).join('') || '<p class="p2-empty">Nothing is in work.</p>')
     + (more ? `<p class="w3-more">and ${more} more in <button type="button" class="w2-link" data-act="view" data-id="pipeline">Pipeline</button></p>` : ''));
@@ -1953,21 +2109,21 @@ function ticketLine3(a) {
   return `<span class="mono">${esc(a.ticket)}</span>${s ? ' · ' + esc(s.ticketTitle) : ''}`;
 }
 function sessionDet3(s) {
-  const done = S.answered[s.id], res = resultOf(s), w = waveOf(s);
+  const done = S.answered[s.id], res = S.first3 ? null : resultOf(s);
   const ask = need3().some((x) => x.s === s) && s.ask ? askBlock(s) : done ? `<div class="box small">${svg('check', 12)} ${esc(done)}</div>` : '';
   return `<div class="det" role="region" aria-labelledby="det-title">${detHead('session', 'k-s', workTitle(s), '', '', 'band-s')}<div class="det-body">
     ${stage3(s)}
     <dl class="facts">
-      ${s.ticket ? `<dt>Ticket</dt><dd><span class="mono">${esc(s.epic)} ${esc(s.ticket)}</span>${w ? ' · Wave ' + w : ''}</dd>` : `<dt>Ticket</dt><dd class="muted">none${s.product ? ' · Product Session topic ' + esc(s.role) : ''}</dd>`}
-      <dt>Session</dt><dd>${esc(s.name)}</dd><dt>Role</dt><dd>${s.product ? 'Product Session' : esc(s.role)}</dd>
+      ${s.ticket ? `<dt>Ticket</dt><dd><span class="mono">${esc(s.epic)} ${esc(s.ticket)}</span></dd>` : `<dt>Ticket</dt><dd class="muted">none${s.product ? ' · Product Session topic ' + esc(s.role) : ''}</dd>`}
+      ${isSub3(s) ? `<dt>Runs in</dt><dd>the Wave of the Orchestrator, as its Subagent <span class="mono">${SUB_OF3[s.id]}</span></dd>` : `<dt>Session</dt><dd>${s.product ? 'Product Session' : esc(s.name) + (s.ticket ? ' · started by Ship ticket' : '')}</dd>`}
       ${s.pr ? `<dt>PR</dt><dd><span class="mono">${s.pr}</span> · ${prState(s)}</dd>` : ''}
       <dt>Last status</dt><dd>${esc(s.status)}</dd>
       ${s.started ? `<dt>Started</dt><dd><span class="mono">${s.started}</span> · last sign of life ${esc(s.age)}${s.age === 'now' ? '' : ' ago'}</dd>` : ''}
     </dl>
     ${S.notes[s.id] ? `<div class="box small">${svg('route', 12)} ${esc(S.notes[s.id])}</div>` : ''}${ask}
     ${res ? `<h4>Result</h4><button type="button" class="d3-res" data-act="det3" data-id="${res.id}"><span class="w3-thumb" aria-hidden="true">${preview3(res, true)}</span><span class="d3-res__t">${esc(res.title)}<span class="r3-m">${ART_TYPES[res.type][0]} · ${esc(res.age)}</span></span></button>` : ''}
-    ${s.subs.length ? `<div class="d3-subs">${subsBlock(s)}</div>` : ''}
-    ${actions(s.id)}</div></div>`;
+    ${s.subs.length && !isSub3(s) ? `<div class="d3-subs">${subsBlock(s)}</div>` : ''}
+    ${isSub3(s) ? `<p class="small sec">A message cannot reach a Subagent: write to the Orchestrator about this Ticket.</p><div class="det-actions"><button type="button" class="btn btn-s" data-act="openSub3" data-id="${s.id}">${svg('ext', 12)}Open in the Orchestrator</button><button type="button" class="btn btn-s" data-act="openCanvas" data-id="${s.id}">${svg('canvas', 12)}Open on Canvas</button></div>` : actions(s.id)}</div></div>`;
 }
 function artDet3(a) {
   const [tl, ti] = ART_TYPES[a.type], origin = SESSIONS.find((s) => sTitle(s) === a.session && inWorld3(s));
@@ -1994,19 +2150,31 @@ function openDet3(id, el) {
   S.focus = '#d3-back';
 }
 function back3() { const d = S.det3.pop(); S.focus = (d && d.back) || '#tab3-' + S.tab3; }
-/* ---- the panel: Work (three sections) and Context as in A-light; a Pinned Card tab only while a Card is pinned */
+/* ---- the panel: Work (three sections), Context (Instructions and Claude memory, Q53: no Files) and Session; a Pinned
+   Card tab only while a Card is pinned */
+function context3() {
+  return '<p class="p2-cap">What every Session of this Project reads when it starts.</p>'
+    + ctxSec2('instructions', 'Instructions', 'doc', INSTR.length, instrBody())
+    + ctxSec2('memory', 'Claude memory', 'book', MEMORY.files, claudeMemory2());
+}
 const pinned3 = () => pinnedCard(S.pin3) + '<p class="cap muted" style="padding:8px 2px">This tab is here only while a Card is pinned. Unpin the Card, here or in «+», and the tab goes.</p>';
+/* Q43: the blocks of the Session view's rail, unchanged; the Orchestrator has Binding and Subagents, no Vendor block */
+function session3() {
+  const row = (name, what, st, id) => `<li class="sub3" id="sub3-${id}" tabindex="-1"${S.sub3 === id ? ' data-now="true"' : ''}>${svg('subagent', 12, 'k-s')}<span class="nm mono">${esc(name)}</span><span class="muted cap ell">${esc(what)}</span><span class="st cap">${esc(st)}</span></li>`;
+  return `<section class="s3" aria-labelledby="s3-bind"><div class="s3-hrow"><h2 class="s3-h" id="s3-bind">Binding</h2></div><p class="sub3-p"><span class="muted">Epic</span> <span class="mono">worfy-harness-guarantees</span><br><span class="cap muted mono">skill epic-wave</span></p></section>
+    <section class="s3" aria-labelledby="s3-subs"><div class="s3-hrow"><h2 class="s3-h" id="s3-subs">Subagents<span class="n">4</span></h2></div><ul>${row('impl-08', 'worfy:implementer · A contract set that runs without a model', 'running 9 min', 'hg08')}${row('impl-02', 'worfy:implementer · Список путей проверок', 'running 12 min', 'hg02')}${row('review-02', 'worfy:reviewer · module boundaries', 'running 1 min', 'rv02')}${row('scout', 'worfy:scout', 'done', 'sc')}</ul></section>`;
+}
 function panel3() {
   const n = need3().length, det = S.det3.length > 0;
-  const tabs = [['work', 'Work'], ['context', 'Context']].concat(S.pin3 ? [['pinned', 'Pinned Card']] : []);
+  const tabs = [['work', 'Work'], ['context', 'Context'], ['session', 'Session']].concat(S.pin3 ? [['pinned', 'Pinned Card']] : []);
   const tab = ([id, l]) => `<button type="button" role="tab" class="p2-tab" id="tab3-${id}" aria-selected="${S.tab3 === id}" aria-controls="p3-tabpanel" tabindex="${S.tab3 === id ? 0 : -1}" data-act="tab3" data-id="${id}">${id === 'pinned' ? svg('pin', 12) : ''}${l}${id === 'work' && n ? `<span class="badge badge--blocked" aria-hidden="true">${n}</span><span class="sr-only">, ${n} need${n === 1 ? 's' : ''} you</span>` : ''}</button>`;
-  const body = det ? det3View() : S.tab3 === 'work' ? work3() : S.tab3 === 'context' ? context2() : pinned3();
+  const body = det ? det3View() : S.tab3 === 'work' ? work3() : S.tab3 === 'context' ? context3() : S.tab3 === 'session' ? session3() : pinned3();
   return `<aside class="p2 p3" aria-label="Project panel">
-    <div class="p2-h"><div class="p2-tabs" role="tablist" aria-label="Project panel">${tabs.map(tab).join('')}</div><button type="button" class="icon-btn" data-act="plus3" data-anchor="plus3" aria-haspopup="menu" aria-expanded="${isPop('plus3')}" aria-label="More: Scheduled tasks, pin a Card" title="Scheduled tasks · Pin a Card">${svg('plus')}</button></div>
+    <div class="p2-h"><div class="p2-tabs" role="tablist" aria-label="Project panel">${tabs.map(tab).join('')}</div>${S.first3 ? '' : `<button type="button" class="icon-btn" data-act="plus3" data-anchor="plus3" aria-haspopup="menu" aria-expanded="${isPop('plus3')}" aria-label="More: Scheduled tasks, pin a Card" title="Scheduled tasks · Pin a Card">${svg('plus')}</button>`}</div>
     <div class="p2-body" id="p3-tabpanel" role="tabpanel" aria-labelledby="tab3-${S.tab3}" data-keep="p3-${det ? 'det' : S.tab3}">${body}</div></aside>`;
 }
 function variantA3() {
-  return `${toolbar2()}<div class="main" data-variant="a3">${S.view === 'conversation' ? sessionView2() : mainView()}${panel3()}</div>${footer2()}`;
+  return `${toolbar2()}<div class="main" data-variant="a3">${S.view === 'conversation' ? sessionView2() + panel3() : mainView()}</div>${footer2()}`;
 }
 /* ---- the reply card (Q21): the Session's work title, the first lines of its reply, «Open Session» and «Reply» */
 function reply3(m, ro) {
@@ -2019,8 +2187,12 @@ function reply3(m, ro) {
 /* ---- «View all» opens the Library: larger previews, a filter per kind, and where each item came from */
 function library3() {
   const f = S.lib.filter, q = S.lib.q.trim().toLowerCase();
-  const list = ARTS.filter((a) => (f === 'all' || a.type === f) && (!q || (a.title + ' ' + a.session + ' ' + (a.ticket || '') + ' ' + (a.pr || '') + ' ' + (a.file || '')).toLowerCase().includes(q)));
-  const count = (t) => ARTS.filter((a) => t === 'all' || a.type === t).length;
+  const list = TILES3.filter((a) => (f === 'all' || a.type === f) && (!q || (a.title + ' ' + a.session + ' ' + (a.ticket || '') + ' ' + (a.pr || '') + ' ' + (a.file || '')).toLowerCase().includes(q)));
+  const stories = f === 'all' || f === 'story' ? STORIES3.filter((x) => !q || (x.title + ' ' + x.ticket + ' ' + x.pr).toLowerCase().includes(q)) : [];
+  const count = (t) => (t === 'story' ? STORIES3.length : TILES3.filter((a) => t === 'all' || a.type === t).length + (t === 'all' ? STORIES3.length : 0));
+  const dayOf = (a) => { const m = ageMin(a.age); return m <= 660 ? 'Today' : m <= 2100 ? 'Yesterday' : 'Earlier'; };
+  const days = ['Today', 'Yesterday', 'Earlier'].map((d) => ({ d, t: list.filter((a) => dayOf(a) === d), s: stories.filter((x) => x.day === d) })).filter((g) => g.t.length || g.s.length);
+  const line = (x) => `<li><button type="button" class="l3-story" data-act="storyOpen" data-id="${x.id || ''}" data-msg="Would open the Code story of ${x.pr} (outside this prototype).">${svg('code', 12, 'muted')}<span class="ell" title="${esc(x.title)}">${esc(x.title)}</span><span class="mono">${x.ticket}</span><span class="mono">${x.pr}</span><span class="mono">${x.at}</span></button></li>`;
   const tile = (a) => {
     const [tl, ti] = ART_TYPES[a.type];
     const pin = a.type !== 'card' || a.linked ? '' : S.pin3 === a.id ? `<span class="cap muted">${svg('pin', 11)} pinned</span>` : `<button type="button" class="act" data-act="pin" data-id="${a.id}" aria-label="Pin «${esc(a.title)}» to the panel">${svg('pin', 11)}Pin</button>`;
@@ -2029,8 +2201,8 @@ function library3() {
   };
   return `<div class="backdrop" data-act="libBackdrop"><div class="lib" role="dialog" aria-modal="true" aria-labelledby="lib-title">
     <div class="lib-h"><h2 id="lib-title">Library</h2><span class="small muted">What the work of worfy made, newest first</span><span class="sp"></span><label class="sr-only" for="lib-q">Search the Library</label><input id="lib-q" type="search" placeholder="Title, Ticket, PR or Session" value="${esc(S.lib.q)}" data-input="libQ"><button type="button" class="icon-btn" data-act="closeLib" aria-label="Close the Library">${svg('close', 12)}</button></div>
-    <div class="lib-f"><div class="segctl" role="group" aria-label="Show">${[['all', 'All'], ['card', 'Cards'], ['evidence', 'Evidence'], ['prototype', 'Prototypes'], ['story', 'Code stories']].map(([k, l]) => `<button type="button" data-act="libFilter" data-id="${k}" aria-pressed="${f === k}">${k === 'all' ? '' : svg(ART_TYPES[k][1], 12)}${l} <span class="mono">${count(k)}</span></button>`).join('')}</div><span class="small muted">A preview is a picture of the item, drawn again when its files change.</span></div>
-    ${list.length ? `<ul class="l3-grid">${list.map(tile).join('')}</ul>` : '<p class="muted" style="padding:14px">Nothing matches.</p>'}</div></div>`;
+    <div class="lib-f"><div class="segctl" role="group" aria-label="Show">${[['all', 'All'], ['card', 'Cards'], ['prototype', 'Prototypes'], ['evidence', 'Screenshots'], ['story', 'Code stories']].map(([k, l]) => `<button type="button" data-act="libFilter" data-id="${k}" aria-pressed="${f === k}">${k === 'all' ? '' : svg(ART_TYPES[k][1], 12)}${l} <span class="mono">${count(k)}</span></button>`).join('')}</div><span class="small muted">A picture is taken while its tile is on screen, again when its files change.</span></div>
+    ${days.length ? `<div class="l3-body">${days.map((g) => `<section class="l3-day"><h3 class="l3-dh">${g.d}</h3>${g.t.length ? `<ul class="l3-grid">${g.t.map(tile).join('')}</ul>` : ''}${g.s.length ? `<ul class="l3-stories">${g.s.map(line).join('')}</ul>` : ''}</section>`).join('')}</div>` : '<p class="muted" style="padding:14px">Nothing matches.</p>'}</div></div>`;
 }
 /* ---- «+» → Scheduled tasks: a stub of the Schedules view of the Epic worfy-schedules (Q22) */
 function schedulesView() {
@@ -2040,7 +2212,8 @@ function schedulesView() {
     <div class="view-b"><p class="small sec" style="max-width:640px">A stub of the view the Epic worfy-schedules brings. A Schedule starts a Session with an exact prompt at the times you set, only on this Mac while worfy is open and the Mac is awake. Accept on its card is your consent to every run; a change of the text, the Vendor or the model needs a new Accept.</p>
     <ul class="sch-list">
       ${card('daily-audit', 'Weekdays at 07:40', '<span class="w-chip w-chip--ready">Active</span>', 'Next: Mon 30 Nov, 07:40 · Claude Code · <span class="mono">claude-opus-5-5</span>', '', t('Run now', 'Run now starts its Session at once (outside this prototype).') + t('Pause', 'Pause keeps the Schedule and skips its runs (outside this prototype).'))}
-      ${card('limits-report', 'Fridays at 17:00', '<span class="w-chip w-chip--blocked">Needs Accept</span>', 'Last run: Fri 27 Nov, 17:00 · Skipped: consent lost', 'Its file was changed by hand, so the consent is lost: the next run waits for your Accept.', t('Accept', 'Accept records your consent to every run of the Schedule as it is now (outside this prototype).', true) + t('Edit', 'The editor of a Schedule (outside this prototype).'))}
+      ${card('limits-report', 'Fridays at 17:00', S.all3 || S.variant !== 'a3' ? '<span class="w-chip w-chip--blocked">Needs Accept</span>' : '<span class="w-chip w-chip--ready">Active</span>', S.all3 || S.variant !== 'a3' ? 'Last run: Fri 27 Nov, 17:00 · Skipped: consent lost' : 'Last run: Fri 27 Nov, 17:00 · Done', S.all3 || S.variant !== 'a3' ? 'Its file was changed by hand, so the consent is lost: the next run waits for your Accept.' : '', (S.all3 || S.variant !== 'a3' ? t('Review and Accept', 'Accept records your consent to every run of the Schedule as it is now (outside this prototype).', true) : t('Run now', 'Run now starts its Session at once (outside this prototype).')) + t('Edit', 'The editor of a Schedule (outside this prototype).'))}
+      ${S.all3 ? card('nightly-links', 'Daily at 02:30', '<span class="w-chip w-chip--blocked">Paused</span>', 'Last run: Sun 29 Nov, 02:30 · Error: its worktree could not be made', 'Paused after 3 failed runs.', t('Resume', 'Resume starts its runs again from the next date (outside this prototype).', true) + t('Edit', 'The editor of a Schedule (outside this prototype).')) : ''}
     </ul>${t('New Schedule', 'A new Schedule starts as a card that you Accept (outside this prototype).')}</div></section>`;
 }
 /* ================= the other views: the Canvas is one of them ================= */
@@ -2084,13 +2257,15 @@ function changesView() {
     <div class="hd">test/unit/github-check.test.ts</div><div class="add">+  it('names the SSO step when the grant is pending', () => {</div></div>
     <p class="small sec" style="margin-top:10px">The Changes of a Ticket, as today; it opens from the row's details or from the Ticket.</p></div></section>`;
 }
+/* Q47: Pass and Fail stay as today, inactive while Autopilot runs (the words are worfy's own) */
+const accOff = () => (S.variant === 'a3' && S.auto3 ? ' disabled' : '');
 function acceptanceView() {
   const all = ACC3(), sel = all.find((a) => a.id === S.acceptSel) || all[0], sent = S.accSent || {};
   const groups = [...new Set(all.map((a) => a.group))];
   return `<section class="view" aria-label="Acceptance"><div class="view-h">${svg('checkbox', 14)}<h2>Acceptance</h2><span class="muted small">Checks that wait for you, as today</span></div><div class="view-b"><div class="two">
     <div>${groups.map((g) => `<div class="caption" style="margin:6px 0 4px">${esc(g)} · <span class="mono">${all.filter((a) => a.group === g).length}</span></div>${all.filter((a) => a.group === g).map((a) => `<button type="button" class="acc-row${a.id === sel.id ? ' sel' : ''}" data-act="accSel" data-id="${a.id}"><span class="l1"><span class="mono">${esc(a.epic)} ${esc(a.ticket)}</span>${a.item ? `<span class="muted cap">item ${esc(a.item)}</span>` : ''}${sent[a.id] ? `<span class="w-chip w-chip--open">Sent · ${sent[a.id]}</span>` : ''}</span><span class="small sec ell">${esc(a.text)}</span></button>`).join('')}`).join('')}</div>
     <div class="box"><div class="mono small sec">${esc(sel.epic)} · ${esc(sel.ticket)}${sel.item ? ' · item ' + esc(sel.item) + ' · manual · needs ' + esc(sel.needs) : ''}</div><p style="margin:8px 0">${esc(sel.text)}</p>
-      ${sel.decision ? '<div class="small sec">Waits for your decision: answer the Orchestrator.</div>' : `<label class="small sec" for="acc-comment">Comment (required for Fail)</label><input id="acc-comment" style="width:100%;height:26px;margin:4px 0 8px;padding:0 8px"><div style="display:flex;gap:6px"><button type="button" class="btn btn-primary btn-s" data-act="accDecide" data-id="${sel.id}" data-v="pass">Pass</button><button type="button" class="btn btn-s" data-act="accDecide" data-id="${sel.id}" data-v="fail">Fail</button></div>`}</div></div></div></section>`;
+      ${sel.decision ? '<div class="small sec">Waits for your decision: answer the Orchestrator.</div>' : `<label class="small sec" for="acc-comment">Comment (required for Fail)</label><input id="acc-comment" style="width:100%;height:26px;margin:4px 0 8px;padding:0 8px"><div style="display:flex;gap:6px"><button type="button" class="btn btn-primary btn-s" data-act="accDecide" data-id="${sel.id}" data-v="pass"${accOff()}>Pass</button><button type="button" class="btn btn-s" data-act="accDecide" data-id="${sel.id}" data-v="fail"${accOff()}>Fail</button></div>${accOff() ? '<p class="small sec" style="margin-top:6px">Autopilot is running in this Project: stop it to record an owner check</p>' : ''}`}</div></div></div></section>`;
 }
 function sessionView() {
   const s = S.sessionView === 'orch' ? null : byId(S.sessionView);
@@ -2115,7 +2290,7 @@ function popA2(p) {
     const m = CV().msgs.find((x) => x.id === p.msg); if (!m) return '';
     const opts = [['orch', 'Orchestrator', 'answers here']].concat(liveSessions().map((s) => [s.id, nameOf(s), STATE[s.state][2]]), [['new', 'New Session for this message', '']]);
     /* The note stands above the list, so it shows without scrolling; only the list scrolls */
-    return `<div class="pop w-select-list" style="width:360px"><div class="w2-list-h" id="route-h">Send «${esc(short(m.text))}» to</div><p class="w2-note w2-note--top">${ROUTE_NOTE}</p><div role="listbox" aria-labelledby="route-h" style="max-height:300px;overflow:auto">${opts.map(([id, l, d]) => selOpt('routeTo', id, l, m.route.to === id ? 'now' : d, m.route.to === id)).join('')}</div><div class="w2-list-f">↑↓ navigate · ⏎ select · esc</div></div>`;
+    return `<div class="pop w-select-list" style="width:360px"><div class="w2-list-h" id="route-h">Send «${esc(short(m.text))}» to</div><p class="w2-note w2-note--top">${routeNote()}</p><div role="listbox" aria-labelledby="route-h" style="max-height:300px;overflow:auto">${opts.map(([id, l, d]) => selOpt('routeTo', id, l, m.route.to === id ? 'now' : d, m.route.to === id)).join('')}</div><div class="w2-list-f">↑↓ navigate · ⏎ select · esc</div></div>`;
   }
   if (p.kind === 'mention') {
     const opts = mentionOptions(p.q);
@@ -2136,7 +2311,7 @@ function popA2(p) {
 function popHTML() {
   const p = S.pop;
   /* Three sections adds one item above the Orchestrator's: a day when nothing waits for the owner, so Needs you is not drawn */
-  const calm = S.variant !== 'a3' ? '' : `<div class="pop-h">Prototype only: the panel</div><button type="button" class="opt" role="menuitem" data-act="calm3">${svg(S.calm3 ? 'question' : 'check', 12)}${S.calm3 ? 'Bring back Needs you' : 'Nothing needs you'}<span class="d">${S.calm3 ? 'the asks come back' : 'the section goes'}</span></button>`;
+  const calm = S.variant !== 'a3' ? '' : `<div class="pop-h">Prototype only: the panel</div><button type="button" class="opt" role="menuitem" data-act="busy3">${svg('question', 12)}${S.busy3 ? 'A usual day' : 'A busy day'}<span class="d">${S.busy3 ? 'four asks' : 'seven asks'}</span></button><button type="button" class="opt" role="menuitem" data-act="all3">${svg('question', 12)}${S.all3 ? 'A usual day' : 'Every kind of ask'}<span class="d">${S.all3 ? 'four asks' : 'one of each'}</span></button><button type="button" class="opt" role="menuitem" data-act="auto3">${svg('orch', 12, 'k-o')}${S.auto3 ? 'Autopilot is over' : 'Autopilot runs the Orchestrator'}<span class="d">the field says so</span></button><button type="button" class="opt" role="menuitem" data-act="first3">${svg('layout', 12)}${S.first3 ? 'With Results' : 'No Results yet'}<span class="d">${S.first3 ? 'after worfy-results' : 'before worfy-results'}</span></button><button type="button" class="opt" role="menuitem" data-act="calm3">${svg(S.calm3 ? 'question' : 'check', 12)}${S.calm3 ? 'Bring back Needs you' : 'Nothing needs you'}<span class="d">${S.calm3 ? 'the asks come back' : 'the section goes'}</span></button>`;
   if (p.kind === 'sim') return `<div class="pop" role="menu" aria-label="Simulate" style="width:340px">${calm}<div class="pop-h"${calm ? ' style="border-top:1px solid var(--border);margin-top:4px;padding-top:8px"' : ''}>Prototype only: what happens to the Orchestrator</div><button type="button" class="opt" role="menuitem" data-act="replace2" data-id="pressed">${svg('orch', 12, 'k-o')}You press «New Orchestrator Session»</button><button type="button" class="opt" role="menuitem" data-act="replace2" data-id="autopilot">${svg('orch', 12, 'k-o')}Autopilot moves on to Wave 3</button><button type="button" class="opt" role="menuitem" data-act="replace2" data-id="vendor">${svg('orch', 12, 'k-o')}The Project’s Vendor changes</button><button type="button" class="opt" role="menuitem" data-act="compact2">${svg('book', 12)}The context fills up</button><div class="pop-f">The first three replace the Session and draw a divider. A full context does not: Claude Code compacts it in the same Session.</div></div>`;
   if (S.variant !== 'a') { const h = popA2(p); if (h !== null) return h; }
   if (p.kind === 'route') {
@@ -2197,7 +2372,7 @@ function renderState() {
   const parts = v === 'a3' ? [
     ['variant', 'a3 · ' + VARIANT_NAMES.a3], ['view', view],
     ['tab', S.tab3], ['details', S.det3.length ? S.det3.map((d) => label3(d.id)).join(' › ') : 'none, the sections'],
-    ['needs you', S.calm3 ? 'empty (simulated)' : need3().map((x) => x.kind + ' ' + x.id).join(', ') || 'empty'],
+    ['needs you', S.calm3 ? 'empty (simulated)' : need3().map((x) => x.kind + ' ' + x.id).join(', ') || 'empty'], ['sent', sent3().map((a) => a.id).join(', ') || 'nothing'],
     ['in work', inWork3().map((s) => s.id + ' ' + STAGES[stageOf(s)]).join(', ') || 'nothing'],
     ['routing', routing], ['reply', S.reply3 ? 'writing under ' + S.reply3 : 'closed'],
     ['Orchestrator', orch(S.c3)], open, pinned(S.pin3), ['last', S.last],
@@ -2305,14 +2480,14 @@ function ack(s) {
 }
 /* the Orchestrator's answer; in Three sections it reads what Needs you holds right now */
 function orchAnswer(text, a3) {
-  const dec = a3 && /^(worfy-[\w-]+ \d+): /.exec(text);
+  const dec = a3 && /^(worfy-[\w-]+ \d+) waited for: /.exec(text);
   if (dec) return 'Written down in ' + dec[1] + ' as your decision; the Ticket is open again.';
   if (/wait|need|me\b|what.*(now|left)/i.test(text)) {
     if (!a3) return 'Four things wait for you: an answer in memory 02, a permission in polish 170, the failed run of harness-guarantees 03, and the check of code-stories 17. They are at the top of the panel.';
     const n = need3();
     if (!n.length) return 'Nothing waits for you right now. In work: ' + inWork3().map((s) => '«' + workTitle(s) + '»').join(', ') + '.';
-    const one = (x) => (x.kind === 'accept' ? (x.list.length === 1 ? '1 check' : x.list.length + ' checks') + ' in Acceptance' : x.r ? 'the stopped run of ' + x.r.epic : x.a ? 'a decision for ' + x.a.epic + ' ' + x.a.ticket : (x.kind === 'allow' ? 'a permission in «' : x.kind === 'resume' ? 'the failed turn of «' : 'an answer in «') + workTitle(x.s) + '»');
-    const count = ['Nothing waits', 'One thing waits', 'Two things wait', 'Three things wait', 'Four things wait', 'Five things wait'][n.length] || n.length + ' things wait';
+    const one = (x) => (x.more ? x.more.say : x.kind === 'review' ? PRS3.length + ' PRs' : x.e ? 'the Session «' + x.e.title + '» that ended with an error' : x.kind === 'accept' ? (x.list.length === 1 ? '1 check' : x.list.length + ' checks') + ' in Acceptance' : x.r ? 'the run of ' + x.r.epic + (x.r.cut ? ' that a restart cut off' : ' that stopped') : x.a ? 'a decision for ' + x.a.epic + ' ' + x.a.ticket : (x.kind === 'allow' ? 'a permission in «' : x.kind === 'resume' ? 'the failed turn of «' : 'an answer in «') + workTitle(x.s) + '»');
+    const count = ['Nothing waits', 'One thing waits', 'Two things wait', 'Three things wait', 'Four things wait', 'Five things wait', 'Six things wait', 'Seven things wait', 'Eight things wait'][n.length] || n.length + ' things wait';
     return count + ' for you: ' + n.map(one).join(', ').replace(/, ([^,]*)$/, ' and $1') + (n.length === 1 ? '. It is' : '. They are') + ' at the top of Work, in Needs you.';
   }
   return 'No Session works on that yet, so I answer here. If it needs one, press «change» under your message and pick «New Session for this message».';
@@ -2348,6 +2523,12 @@ function reroute(msgId, to) {
   const m = msgsNow().find((x) => x.id === msgId); S.pop = null; if (!m) return;
   const prev = m.route.to; S.focus = `[data-act="routePick"][data-id="${msgId}"]`;
   if (to === prev) return;
+  if (S.variant === 'a3') {
+    const c = CV(), q = c.queue.findIndex((x) => x[1] === m), target = to === 'new' ? newSession(m.text).id : to;
+    if (q >= 0) { c.queue.splice(q, 1); m.route = { to: target, how: 'moved', prev }; toast('Moved out of the queue: «' + routeName(target) + '» gets «' + short(m.text) + '».'); }
+    else { m.route = { to: target, how: 'also', prev }; toast('«' + routeName(target) + '» gets it too: a message that has gone cannot be taken back.'); }
+    deliver2(c, m); return;
+  }
   if (prev !== 'orch' && S.notes[prev] && S.notes[prev].includes(short(m.text))) delete S.notes[prev];
   m.route = to === 'new' ? { to: newSession(m.text).id, how: 'new', prev } : { to, how: 'changed', prev };
   toast('Moved: ' + routeName(m.route.to) + ' gets «' + short(m.text) + '».');
@@ -2426,7 +2607,9 @@ const ACT = {
     S.pinned = null;
   },
   askCard: () => { toConversation(); S.draft = 'Make a Card for the panel that shows '; S.focus = '#composer'; S.caretEnd = true; },
-  library: () => { S.lib.open = true; S.pop = null; S.focus = '#lib-q'; },
+  library: () => { S.lib.open = true; S.pop = null; if (S.variant === 'a3') S.lib.filter = 'all'; S.focus = '#lib-q'; },
+  libStories: () => { S.lib.open = true; S.lib.filter = 'story'; S.lib.q = ''; S.pop = null; S.focus = '#lib-q'; },
+  storyOpen: (el) => { if (el.dataset.id) { ACT.libOpen(el); return; } toast(el.dataset.msg); },
   closeLib: () => { S.lib.open = false; },
   libBackdrop: (el, e) => { if (e.target !== el) return 'skip'; S.lib.open = false; },
   libFilter: (el) => { S.lib.filter = el.dataset.id; },
@@ -2459,14 +2642,14 @@ const ACT = {
     moveTo(s, 'working', 'working', 'Read your answer; goes on with the guard');
     /* A-light and Three sections: an answer given in the panel goes to that Session alone, not into the Orchestrator's transcript */
     if (S.variant === 'a') addMsg({ kind: 'owner', text, route: { to: s.id, how: 'panel' } });
-    if (S.variant === 'a3') { delete S.ans3[s.id]; S.det3 = []; S.focus = '.p3 .n3-card--open button, .p3 .r3-tile'; toast('Sent to «' + workTitle(s) + '». It moved to In work.'); return; }
+    if (S.variant === 'a3') { delete S.ans3[s.id]; S.det3 = []; S.focus = FOCUS3; toast('Sent to «' + workTitle(s) + '». It moved to In work.'); return; }
     toast('Sent to ' + s.name + '. It moved to Working.');
   },
   perm: (el) => {
     const s = byId(el.dataset.id), v = el.dataset.v;
     S.answered[s.id] = v + (s.ask.kind === 'permission' ? ': ' + s.ask.cmd : '');
     moveTo(s, 'working', 'working', v === 'Denied' ? 'Permission denied; looks for another way' : s.ask.kind === 'failed' ? 'Resumed: continues the turn that failed' : 'Pushed; CI runs on PR ' + s.pr);
-    if (S.variant === 'a3') { S.det3 = []; S.focus = '.p3 .n3-card--open button, .p3 .r3-tile'; toast('«' + workTitle(s) + '»: ' + v + '. It moved to In work.'); return; }
+    if (S.variant === 'a3') { S.det3 = []; S.focus = FOCUS3; toast('«' + workTitle(s) + '»: ' + v + '. It moved to In work.'); return; }
     toast(s.name + ': ' + v + '. It moved to Working.');
   },
   send: () => send(),
@@ -2507,16 +2690,42 @@ const ACT = {
   det3: (el) => openDet3(el.dataset.id, el),
   need3: (el) => { S.needOpen3 = el.dataset.id; S.focus = '.p3 .n3-card--open button'; },
   run3: (el) => {
-    const r = RUNS3.find((x) => x.id === el.dataset.id); S.answered[r.id] = el.dataset.v; S.focus = '.p3 .n3-card--open button, .p3 .r3-tile';
-    toast(el.dataset.v === 'Resumed' ? 'The run of ' + r.epic + ' goes on from where it stopped.' : 'The run of ' + r.epic + ' is discarded; its Tickets stay as they are.');
+    const r = RUNS3.find((x) => x.id === el.dataset.id); S.answered[r.id] = el.dataset.v; S.focus = FOCUS3;
+    toast(el.dataset.v === 'Resumed' ? 'The run of ' + r.epic + ' goes on from where it stopped.' : el.dataset.v === 'Dismissed' ? 'Dismissed. The run of ' + r.epic + ' stays in Runs.' : 'The run of ' + r.epic + ' is discarded; its Tickets stay as they are.');
   },
+  cont3: (el) => {
+    const e = ERR3.find((x) => x.id === el.dataset.id), ta = document.getElementById(el.dataset.field), text = ta && ta.value.trim();
+    if (!text) { toast('Write a message first.'); S.focus = '#' + el.dataset.field; return; }
+    S.answered[e.id] = 'You wrote: «' + text + '»'; delete S.ans3[e.id]; S.focus = FOCUS3;
+    toast('Sent: «' + e.title + '» goes on in the same conversation.');
+  },
+  more3: (el) => {
+    const x = MORE3.find((y) => y.id === el.dataset.id), ta = el.dataset.field && document.getElementById(el.dataset.field), text = ta && ta.value.trim();
+    if (el.dataset.field && !text) { toast('Write an answer first.'); S.focus = '#' + el.dataset.field; return; }
+    S.answered[x.id] = text ? 'You answered: «' + text + '»' : 'done'; delete S.ans3[x.id]; S.focus = FOCUS3;
+    if (x.how === 'ps') moveTo(byId('ps'), 'working', 'working', 'Reads your answer');
+    toast(x.done);
+  },
+  busy3: () => { S.busy3 = !S.busy3; S.all3 = false; S.calm3 = false; S.pop = null; S.det3 = []; S.tab3 = 'work'; S.focus = '#sim-btn'; toast(S.busy3 ? 'A busy day: seven asks.' : 'A usual day again: four asks.'); },
+  all3: () => { S.all3 = !S.all3; S.busy3 = false; S.calm3 = false; S.pop = null; S.det3 = []; S.tab3 = 'work'; S.focus = '#sim-btn'; toast(S.all3 ? 'Every kind of ask, one of each: no day holds them all.' : 'A usual day again: four asks.'); },
+  first3: () => {
+    S.first3 = !S.first3; S.pop = null; S.det3 = []; S.pin3 = null; S.lib.open = false; if (S.tab3 === 'pinned') S.tab3 = 'work'; S.focus = '#sim-btn';
+    toast(S.first3 ? 'The panel before worfy-results: no Results, no Library, no Pinned Card and no «+».' : 'The panel after worfy-results: Results between Needs you and In work.');
+  },
+  auto3: () => {
+    S.auto3 = !S.auto3; S.pop = null; S.focus = '#sim-btn';
+    toast(S.auto3 ? 'Autopilot runs the Orchestrator: a message to it waits in its queue and changes the run.' : 'Autopilot is over: the queued messages go now.');
+    const next = !S.auto3 && !S.c3.busy && S.c3.queue.shift(); if (next) orchTurn2(S.c3, next[0], next[1]);
+  },
+  openSub3: (el) => { S.tab3 = 'session'; S.det3 = []; S.sub3 = el.dataset.id; S.focus = '#sub3-' + el.dataset.id; toast('In worfy the Subagent’s own transcript opens in this view, as a click on its row in the rail does today.'); },
   decide3: (el) => {
     const a = ACC3().find((x) => x.id === el.dataset.id), ta = document.getElementById(el.dataset.field), text = ta && ta.value.trim();
     if (!text) { toast('Write an answer first.'); S.focus = '#' + el.dataset.field; return; }
-    S.answered[a.id] = 'You answered: «' + text + '»'; delete S.ans3[a.id]; S.det3 = [];
-    send2(a.epic + ' ' + a.ticket + ': ' + text, { to: 'orch', how: 'panel' });
-    S.focus = '.p3 .n3-card--open button, .p3 .r3-tile';
-    toast('Sent to the Orchestrator: it writes your decision down in ' + a.epic + ' ' + a.ticket + '.');
+    S.sent3[a.id] = text; delete S.ans3[a.id]; S.det3 = [];
+    /* Q47: worfy's words first, then the owner's, unchanged; the text asks only to record them */
+    const m = send2(a.epic + ' ' + a.ticket + ' waited for: ' + a.text.replace(/^Blocked reason: /, '') + '\nRecord the answer in the Ticket and set it back to open' + (S.auto3 ? '; do not start it in this Wave.' : '.') + '\n\nOwner’s words:\n> ' + text, { to: 'orch', how: 'panel' });
+    m.ask3 = a.id; S.focus = FOCUS3;
+    if (!S.auto3) toast('Sent to the Orchestrator: it writes your decision down in ' + a.epic + ' ' + a.ticket + '.');
   },
   back3: () => back3(),
   plus3: (el) => togglePop('plus3', el),
@@ -2524,7 +2733,7 @@ const ACT = {
   schedules3: () => { S.pop = null; S.view = 'schedules'; S.focus = '.view-h .btn'; },
   calm3: () => {
     S.calm3 = !S.calm3; S.pop = null; S.det3 = []; S.tab3 = 'work'; S.focus = '#sim-btn';
-    toast(S.calm3 ? 'A day when nothing waits for you: Needs you is not drawn at all, and Results comes first.' : 'Needs you is back: the asks that wait for you come first again.');
+    toast(S.calm3 ? 'A day when nothing waits for you: Needs you is not drawn at all, and ' + (S.first3 ? 'In work' : 'Results') + ' comes first.' : 'Needs you is back: the asks that wait for you come first again.');
   },
   reply3: (el) => {
     const id = el.dataset.id;
