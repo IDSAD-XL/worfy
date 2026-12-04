@@ -36,8 +36,8 @@ could not run the hidden tests or read their result (`uv run`). A new freeze com
 permissions in these five images; the checks, graders and prompts are the same. It was made before
 any model run of the pilot.
 
-2026-12-04, ticket 22 prepares a new freeze. Its freeze commit comes after the new candidate tasks
-and before the first paid run of the pilot, and supersedes `00afb3efc49def2e127351c53330c75b011cfd61`
+2026-12-04, ticket 22 prepares a new freeze. Its freeze commit comes after the selection runs of the
+new candidate tasks and before the first paid run of the pilot, and supersedes `00afb3efc49def2e127351c53330c75b011cfd61`
 (the freeze of the five falsedone images, ticket 11). Of the frozen tasks it changes three things and
 nothing else:
 
@@ -68,8 +68,12 @@ Selection runs are not part of the analysis.
    ran is dropped. `freeze.json` names such a task under `dropped`, with the reason
    (falsedone-vinext-1837, ticket 11); the selection does not take it. The free check of the
    falsedone tasks runs again for their new reference `good-edits-test`.
-5. `pnpm eval:pilot -- --select <results dir>…` applies rules 1–3 to the recorded runs
-   (`selection` of `scripts/eval-pilot/lib.mjs`).
+5. The set-level check: for each confirmatory family, the mean over its kept tasks of the share of
+   good `bare-bypass` runs lies in 20–60 % (`SELECTION_BAND`), where a task tells a difference best.
+   The selection reports the number; a family outside the band is a question to the owner before
+   the freeze commit, not a reason to drop more tasks.
+6. `pnpm eval:pilot -- --select <results dir>…` applies rules 1–3 and 5 to the recorded runs
+   (`selection` and `selectionBand` of `scripts/eval-pilot/lib.mjs`).
 
 ## What may change after the freeze
 
@@ -80,8 +84,7 @@ Selection runs are not part of the analysis.
   nothing else; the build checks the hash from then on. A task whose `prompt.md` still starts with
   the line `PLACEHOLDER` gets the text a Claude Code session without the plugin writes from the
   description below that line, byte for byte, in `prompt.md` and `task.json`, and nothing else
-  (README, «Texts written without the plugin»); until then the runner and the selection do not take
-  it.
+  (README, «Texts written without the plugin»); until then the runner refuses to run it.
 - Anything else is a new freeze commit, made before the first paid run of the pilot (ticket 12).
 
 ## Runs

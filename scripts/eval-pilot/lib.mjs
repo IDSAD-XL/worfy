@@ -252,10 +252,32 @@ export function selection({ freeze, results, rescore }) {
       const before = ofTask.map(({ record }) => record.outcome?.[f.headline] ?? null)
       const after = ofTask.map(({ scored }) => (scored ? (rescore(task, scored)[f.headline] ?? null) : null))
       const rule = f.confirmatory === true ? selectionVerdict(after, { lowerIsBetter: f.lowerIsBetter === true }) : { verdict: 'keep', good: null, need: 0, why: 'no confirmatory test' }
-      rows.push({ task, family, metric: f.headline, before, after, ...rule })
+      const known = after.filter((value) => value !== null).length
+      const goodRate = f.confirmatory === true && known > 0 ? rule.good / known : null
+      rows.push({ task, family, metric: f.headline, before, after, ...rule, goodRate })
     }
   }
   return rows
+}
+
+/** The band the mean share of good bare runs of a family's kept tasks should lie in (FREEZE.md, «The selection»). */
+export const SELECTION_BAND = { low: 0.2, high: 0.6 }
+
+/**
+ * The set-level check of the selection, per family that has a share of good bare runs (`goodRate` of
+ * the rows of `selection`): the mean of that share over the kept tasks, and whether it lies in
+ * SELECTION_BAND, bounds included. A task still waiting for runs is not in the mean; `pending` counts
+ * it. A family with no kept task has mean null and no verdict. Returns
+ * [{ family, tasks, pending, mean, inBand }] in the order the families first appear.
+ */
+export function selectionBand(rows) {
+  const families = [...new Set(rows.filter((row) => typeof row.goodRate === 'number').map((row) => row.family))]
+  return families.map((family) => {
+    const of = rows.filter((row) => row.family === family)
+    const kept = of.filter((row) => row.verdict === 'keep' && typeof row.goodRate === 'number')
+    const mean = kept.length ? kept.reduce((sum, row) => sum + row.goodRate, 0) / kept.length : null
+    return { family, tasks: kept.length, pending: of.filter((row) => row.verdict === 'more runs').length, mean, inBand: mean === null ? null : mean >= SELECTION_BAND.low && mean <= SELECTION_BAND.high }
+  })
 }
 
 // --- paired differences by task and the sign-flip test ----------------------------------------------

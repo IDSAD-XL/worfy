@@ -267,7 +267,7 @@ function harnessCommit() {
 
 if (options.select.length > 0) {
   const { metricsOf } = await import('./eval-outcome-lib.mjs')
-  const { selection } = await import('./eval-pilot/lib.mjs')
+  const { SELECTION_BAND, selection, selectionBand } = await import('./eval-pilot/lib.mjs')
   /** The results folders under `dir` (a folder with pilot.json), three levels down at most, runs/ left out. */
   const resultsUnder = (dir, depth = 0) => {
     if (existsSync(join(dir, 'pilot.json'))) return [dir]
@@ -299,6 +299,11 @@ if (options.select.length > 0) {
     const count = (v) => of.filter((row) => row.verdict === v).length
     say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)`)
   }
+  const percent = (share) => `${Math.round(share * 100)} %`
+  for (const band of selectionBand(rows)) {
+    const where = band.inBand === null ? 'no kept task yet' : band.inBand ? 'in the band' : 'OUTSIDE the band'
+    say(`${band.family}: good bare runs of the ${band.tasks} kept task(s), mean ${band.mean === null ? '-' : percent(band.mean)}, ${where} ${percent(SELECTION_BAND.low)}–${percent(SELECTION_BAND.high)}${band.pending ? `; ${band.pending} task(s) still need runs` : ''}`)
+  }
   process.exit(0)
 }
 
@@ -324,6 +329,8 @@ if (options.resume) {
     } catch (error) {
       stop(EXIT.failed, error.message)
     }
+    // A prompt that waits for the text a session without the plugin writes (FREEZE.md) is no request yet.
+    if (tasks.at(-1).prompt.split('\n')[0].trim() === 'PLACEHOLDER') stop(EXIT.failed, `${name}: the prompt is still a placeholder; its text is written first (scripts/eval-pilot/tasks/README.md, «Texts written without the plugin»)`)
     // The score spec is the scorer's: it checks it itself.
     const valid = spawnSync(process.execPath, [SCORER, '--validate', join(TASKS_DIR, name)], { encoding: 'utf8', env: cleanEnv() })
     if (valid.status !== 0) stop(EXIT.failed, `${name}: ${(valid.stderr || valid.stdout).trim()}`)
