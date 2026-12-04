@@ -14,7 +14,7 @@ machine одинаково.
 
 ## 2. История `Status:` там, где лежат Ticket-ы
 
-Code: `src/main/flight-recorder/ticket-path-reader.ts:306-325` · key lines: 308, 309, 313, 315, 321, 322
+Code: `src/main/flight-recorder/ticket-path-reader.ts:333-352` · key lines: 335, 336, 340, 342, 348, 349
 
 ```ts
   private async statusEvents(root: string, ref: TicketRef, ticket: string, problems: string[]): Promise<StageEventFact[]> {
@@ -110,7 +110,7 @@ function runGit(options: ReadTicketStatusOptions, args: string[], onLine: (line:
 
 ## 5. «Читается», а не пустой путь
 
-Code: `src/main/flight-recorder/ticket-path-reader.ts:156-163` · key lines: 158, 159, 160, 161
+Code: `src/main/flight-recorder/ticket-path-reader.ts:162-169` · key lines: 164, 165, 166, 167
 
 ```ts
   get(projectId: string, ref: TicketRef): TicketPathState {
@@ -133,28 +133,44 @@ Code: `src/main/flight-recorder/ticket-path-reader.ts:156-163` · key lines: 158
 
 ## 6. Опрос Ticket-ов в работе и один бюджет `gh` на все Project-ы
 
-Code: `src/main/flight-recorder/ticket-path-reader.ts:255-261` · key lines: 255, 256, 257, 258
+Code: `src/main/flight-recorder/ticket-path-reader.ts:220-239` · key lines: 222, 223, 226, 227, 238
 
 ```ts
-    const readAt = (item: { projectId: string; ref: TicketRef }): number => this.entries.get(this.key(item.projectId, item.ref))?.state?.at ?? -Infinity
-    for (const item of due.sort((a, b) => readAt(a) - readAt(b))) {
-      if (this.left < GH_CALLS_PER_TICKET) break
-      this.left -= GH_CALLS_PER_TICKET
-      await (this.entries.get(this.key(item.projectId, item.ref))?.running ?? this.fetch(item.projectId, item.ref))
-    }
+  private async tick(): Promise<void> {
+    // The timer and the clock are not one clock: a step may come a moment before the interval is over, and waits for it.
+    const early = this.intervalAt === null ? 0 : this.intervalAt + POLL_INTERVAL_MS - this.now()
+    if (this.intervalAt !== null && early > 0 && early <= TIMER_EARLY_MS) {
+      const due = this.intervalAt + POLL_INTERVAL_MS
+      await sleep(early)
+      this.begin(due)
+    } else this.budget()
+    return this.poll([...this.watches.keys()])
+  }
+
+  /**
+   * Begins a new interval of 30 gh calls once POLL_INTERVAL_MS have passed since the last began — never sooner, whether
+   * the timer starts again or another Project is watched. Intervals begin 5 minutes apart at least, so the polls spend
+   * at most 30 in an interval and 360 in the hour from any interval's start.
+   */
+  private budget(): void {
+    const now = this.now()
+    if (this.intervalAt === null || now - this.intervalAt >= POLL_INTERVAL_MS) this.begin(now)
   }
 ```
 
-- Что делает: один таймер на все открытые Project-ы раз в 5 минут даёт 30 вызовов `gh` (`tick`); опрос собирает
-  Ticket-ы `work` и `blocked` всех Project-ов, сортирует их по времени прошлого чтения и читает по одному, снимая 2 с
-  остатка, пока он не кончится. Опрос сразу после `watch` берёт из того же остатка. Ticket, вышедший из работы,
-  забывается — если его чтение ещё идёт, то когда оно кончится.
+- Что делает: бюджет опроса — 30 вызовов `gh` на интервал, один на все открытые Project-ы. Reader помнит, когда начался
+  интервал (`intervalAt`), и начинает новый только через 5 минут после него: на шаге таймера или при `watch`, который
+  запускает опрос. Шаг таймера, пришедший чуть раньше срока (до 1 с), ждёт конца интервала. Опрос собирает Ticket-ы
+  `work` и `blocked` всех Project-ов, сортирует их по времени прошлого чтения и читает по одному, снимая 2 с остатка,
+  пока он не кончится. Ticket, вышедший из работы, забывается — если его чтение ещё идёт, то когда оно кончится.
 - Почему здесь: решение владельца 2026-12-04, вопрос 1 спецификации: «до 30 вызовов `gh` за пересчёт, около 360 в
-  час»; review round 1 нашёл, что бюджет был на опрос одного Project-а, а квота GitHub одна на аккаунт.
-- Без него: два открытых Project-а тратили бы по 30 вызовов каждый, а Ticket-ы, открытые заново, выводили бы опрос за
-  бюджет.
+  час». Review round 1 нашёл, что бюджет был на опрос одного Project-а, а квота GitHub одна на аккаунт. Review round 2
+  нашёл, что перезапуск таймера давал новые 30: закрыть один Project и через минуту открыть другой — 48 вызовов за 5
+  минут.
+- Без него: окно, переключающее два Project-а раз в минуту, тратило бы около 480 вызовов в час вместо 360.
 - Требование: [Что строить, пункт 3](../issues/03-reader-жизни-ticket-а.md#что-строить)
-- Риски и пробелы test-ов: чтения по запросу (popover) в бюджет опроса не входят. Таймер в test-ах подменён;
+- Риски и пробелы test-ов: чтения по запросу (popover) в бюджет опроса не входят. Граница 360 — на 60 минут от начала
+  интервала; в произвольных 60 минутах может оказаться хвост ещё одного интервала (до 390). Таймер в test-ах подменён;
   настоящий `setInterval` не проверялся.
 
 ## 7. Канал `ticketPath` для окна и Linked machine
@@ -202,22 +218,27 @@ Code: `src/main/ipc/ticket-path.ts:48-60` · key lines: 51, 53, 55, 58
 - После: `node scripts/vitest-electron.mjs` на 24 файлах unit и contract test-ов модулей `src/main/flight-recorder`,
   `src/main/work-track`, `src/main/ipc` (канал, runs, ipc, link) — exit 0, 404 прошли, 16 пропущены.
 - `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "ticket-path|wrote nothing"` —
-  exit 0: p99 2.6 ms, самый длинный блок 19.8 ms.
+  exit 0: p99 5.8 ms, самый длинный блок 13.5 ms (после review round 2).
 - `pnpm typecheck`, `pnpm lint` — exit 0.
 - Мутанты review round 1: 9 из 9 красные — `mergeRuns` не проверяется, бюджет сбрасывается на каждый Project, `tick` не
   даёт новый бюджет, строка `Status:` workflow model не добавляется, `prefix` не передаётся, Ticket забывается до конца
   чтения, ушедший клиент не снимает `watch`, `changed` идёт всем клиентам, второй `open` ставит второй `watch`.
+- Review round 2: новые test-ы бюджета до исправления — exit 1 (48 вызовов за 5 минут вместо 30; 480 за час вместо 360).
+  После — exit 0 у test-ов reader-а, канала, `link-access`, GitHub и сервиса Flight Recorder-а, Work track-а и модели
+  пути (7 файлов, 122 прошли). Мутанты 4 из 4 красные: новый бюджет при каждом старте таймера, интервал в 1 минуту,
+  ранний шаг таймера не ждёт, каждый шаг таймера даёт новый бюджет.
 
 ## Проверить себя
 
 1. Откуда reader берёт историю `Status:` в Silent mode, если Workflow folder не git-репозиторий?
    - Ответ: ниоткуда: `git rev-parse` в этой папке не проходит, в `problems` идёт `NO_HISTORY`, а событием становится
      текущая строка `Status:` workflow model.
-   - Строки: `src/main/flight-recorder/ticket-path-reader.ts:309-322`
-2. Почему два открытых Project-а по 12 Ticket-ов в работе тратят за опрос не больше 30 вызовов `gh`?
-   - Ответ: остаток `left` один на reader; каждый Ticket снимает с него 2, и опрос останавливается, когда остатка не
-     хватает; новый остаток даёт только шаг таймера.
-   - Строки: `src/main/flight-recorder/ticket-path-reader.ts:257-258`
+   - Строки: `src/main/flight-recorder/ticket-path-reader.ts:336-349`
+2. Почему закрыть Project с 12 Ticket-ами в работе и через минуту открыть другой стоит не больше 30 вызовов `gh` за
+   эти 5 минут?
+   - Ответ: остаток `left` один на reader, а новые 30 появляются только через 5 минут после начала прошлого интервала
+     (`intervalAt`), не при старте таймера и не при `watch`; второй Project берёт то, что осталось.
+   - Строки: `src/main/flight-recorder/ticket-path-reader.ts:222-238`
 3. Почему Ticket с двумя merged PR стоит 2 вызова `gh`, а не 4?
    - Ответ: reader создаёт `GithubReader` с `mergeRuns: false`, и запуски merge commit-ов не читаются.
    - Строки: `src/main/flight-recorder/github.ts:129`

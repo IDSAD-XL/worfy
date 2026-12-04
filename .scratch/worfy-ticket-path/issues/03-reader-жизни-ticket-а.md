@@ -51,9 +51,11 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-tic
       же Ticket-а без вызовов; опрос только Ticket-ов в работе, раз в 5 минут; Ticket в Done — только по запросу.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 · mac - · 72ddb6246d4a241e9c02c604a64ac793b0f944db
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts test/contract/ticket-path-ipc.test.ts` exit 0 (review round 1) · mac - · 360a06a34d7ee5b284ee469e006604d784db0ea6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts test/contract/ticket-path-ipc.test.ts` exit 0 (review round 2) · mac - · cce37de9111641bd4d8b4571a06c06fb6ef862ae
 - [ ] Contract test считает вызовы `gh` за час на Epic-е с 10 Ticket-ами в работе: не больше 360.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 · mac - · 72ddb6246d4a241e9c02c604a64ac793b0f944db
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 (review round 1: one budget for every Project, 2 gh a Ticket) · mac - · 360a06a34d7ee5b284ee469e006604d784db0ea6
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 (review round 2: a budget interval begins 5 minutes after the last; Project switch every minute for an hour ≤ 360) · mac - · cce37de9111641bd4d8b4571a06c06fb6ef862ae
 - [ ] Contract test: пока идёт чтение, reader отдаёт состояние «читается».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts` exit 0 · mac - · 72ddb6246d4a241e9c02c604a64ac793b0f944db
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ticket-path-reader.test.ts test/contract/ticket-path-ipc.test.ts` exit 0 (review round 1) · mac - · 360a06a34d7ee5b284ee469e006604d784db0ea6
@@ -66,43 +68,50 @@ Orchestrator-а](../../../docs/product/affectui/для-orchestrator-а-worfy-tic
 ## Итог
 
 Новый модуль `src/main/flight-recorder/ticket-path-reader.ts`, класс `TicketPathReader`. Он читает события одного
-Ticket-а и строит его путь моделью Ticket-а 01 (`ticketPath`, `ticket-path-reader.ts:366`):
+Ticket-а и строит его путь моделью Ticket-а 01 (`ticketPath`, `ticket-path-reader.ts:393`):
 
 - Источники. История строки `Status:` в git — только файл этого Ticket-а (`NN-*.md` или `NN.md`,
-  `ticket-path-reader.ts:313`), через `readTicketStatusChanges`: 2 `git log` (`ticket-path-reader.ts:315`). GitHub по
+  `ticket-path-reader.ts:340`), через `readTicketStatusChanges`: 2 `git log` (`ticket-path-reader.ts:342`). GitHub по
   ветке Ticket-а через `GithubReader` Flight Recorder-а: PR-ы ветки и запуски CI ветки — не больше 2 вызовов `gh` на
-  Ticket при любом числе PR-ов ветки (`GH_CALLS_PER_TICKET`, `ticket-path-reader.ts:42`). Запуски merge commit-а
-  reader не читает (`mergeRuns: false`, `ticket-path-reader.ts:145`; параметр — `github.ts:53`, проверка —
+  Ticket при любом числе PR-ов ветки (`GH_CALLS_PER_TICKET`, `ticket-path-reader.ts:44`). Запуски merge commit-а
+  reader не читает (`mergeRuns: false`, `ticket-path-reader.ts:151`; параметр — `github.ts:53`, проверка —
   `github.ts:129`): они дают только факты работы CI на шкале и не меняют Stage. GitHub читается только у Project-а,
   чьи Ticket-ы кончаются PR-ом (не Silent mode, не `local-green`), как у сервиса Flight Recorder. Ticket без PR, над
-  которым работали: marks file и reflog его ветки через `readLocalVerdicts` (`ticket-path-reader.ts:354`).
+  которым работали: marks file и reflog его ветки через `readLocalVerdicts` (`ticket-path-reader.ts:381`).
 - История `Status:` читается там, где лежат Ticket-ы: в корне Ticket-ов Project-а (`projectLayouts().ticketsRoot`; в
   Silent mode это Workflow folder вне репозитория кода). Reader спрашивает
-  `git rev-parse --show-toplevel --show-prefix` в этой папке (`ticket-path-reader.ts:309`) и читает историю в том
+  `git rev-parse --show-toplevel --show-prefix` в этой папке (`ticket-path-reader.ts:336`) и читает историю в том
   репозитории, где она лежит, с её префиксом (`tickets.root` Profile-а тоже). Если папка не в git-репозитории, в
-  `problems` уходит `NO_HISTORY` (`ticket-path-reader.ts:46`), а событием `Status:` становится текущая строка `Status:`
-  workflow model (`modelStatus`, `ticket-path-reader.ts:99`). Та же строка добавляется, когда git её ещё не знает
+  `problems` уходит `NO_HISTORY` (`ticket-path-reader.ts:50`), а событием `Status:` становится текущая строка `Status:`
+  workflow model (`modelStatus`, `ticket-path-reader.ts:104`). Та же строка добавляется, когда git её ещё не знает
   (claim не закоммичен).
 - `src/main/work-track/ticket-status.ts` получил три необязательных параметра: `pathspec` (`ticket-status.ts:54`) —
   какие файлы Ticket-ов читать, `prefix` (`ticket-status.ts:56`) — где корень Ticket-ов в репозитории, и `lines`
   (`ticket-status.ts:58`, тип `GitLines`) — чем запускать git. Без них Work track читает как раньше.
-- Кэш в памяти (`get`, `read`: `ticket-path-reader.ts:156`, `ticket-path-reader.ts:166`). Второй запрос того же
+- Кэш в памяти (`get`, `read`: `ticket-path-reader.ts:162`, `ticket-path-reader.ts:172`). Второй запрос того же
   Ticket-а не вызывает ни `gh`, ни git. На диск ничего не пишется. Путь вычисляется из событий при каждом чтении и не
   хранится, так что ADR-0092 не задет.
 - Пока Ticket читается первый раз, `get` отдаёт `{ state: 'reading' }`, а не пустой путь. Подписчики (`subscribe`,
-  `ticket-path-reader.ts:174`) получают каждый прочитанный путь.
-- Опрос (`watch`: `ticket-path-reader.ts:183`, `pollOnce`: `ticket-path-reader.ts:237`). Пока Project открыт хоть
-  одним `watch`, его Ticket-ы в работе (`work`, `blocked`, `ticket-path-reader.ts:93`) читаются заново раз в 5 минут
-  (`POLL_INTERVAL_MS`, `ticket-path-reader.ts:38`). Таймер один на все Project-ы; он останавливается с последним
+  `ticket-path-reader.ts:180`) получают каждый прочитанный путь.
+- Опрос (`watch`: `ticket-path-reader.ts:189`, `pollOnce`: `ticket-path-reader.ts:264`). Пока Project открыт хоть
+  одним `watch`, его Ticket-ы в работе (`work`, `blocked`, `ticket-path-reader.ts:97`) читаются заново раз в 5 минут
+  (`POLL_INTERVAL_MS`, `ticket-path-reader.ts:40`). Таймер один на все Project-ы; он останавливается с последним
   `watch`. Ticket в Done и в Queued читается только по запросу. Ticket, вышедший из работы, забывается
-  (`ticket-path-reader.ts:247`), и если его чтение ещё идёт — когда оно кончится (`forget`, `ticket-path-reader.ts:274`):
+  (`ticket-path-reader.ts:274`), и если его чтение ещё идёт — когда оно кончится (`forget`, `ticket-path-reader.ts:301`):
   следующий запрос прочтёт его конец.
-- Бюджет `gh` — один на reader, то есть на все Project-ы вместе: квота GitHub одна на аккаунт. Каждый шаг таймера
-  (`tick`, `ticket-path-reader.ts:214`) даёт 30 вызовов (`POLL_GH_CALLS`, `ticket-path-reader.ts:40`), каждый Ticket
-  опроса берёт из них 2 (`ticket-path-reader.ts:257`). Первыми идут Ticket-ы, прочитанные давнее всего, остальные ждут
-  следующего шага. Опрос сразу после `watch` берёт из того же остатка. Так опрос тратит не больше 30 вызовов `gh` за 5
-  минут и не больше 360 за час при любом числе Ticket-ов в работе и открытых Project-ов. Чтения по запросу (popover,
-  Ticket в Done) в этот бюджет не входят: каждое стоит не больше 2 вызовов и держится в кэше.
+- Бюджет `gh` — один на reader, то есть на все Project-ы вместе: квота GitHub одна на аккаунт. Бюджет делится на
+  интервалы по 30 вызовов (`POLL_GH_CALLS`, `ticket-path-reader.ts:42`); каждый Ticket опроса берёт из остатка 2
+  (`ticket-path-reader.ts:285`). Reader помнит, когда начался текущий интервал (`intervalAt`,
+  `ticket-path-reader.ts:137`). Новый интервал начинается не раньше чем через 5 минут после начала прошлого (`budget`,
+  `ticket-path-reader.ts:236`) — на шаге таймера или при `watch`, который запускает опрос. Перезапуск таймера (закрыли
+  последний Project, открыли другой) и `watch` другого Project-а новых 30 не дают: опрос берёт то, что осталось. Шаг
+  таймера, пришедший чуть раньше конца интервала (до 1 с, `TIMER_EARLY_MS`, `ticket-path-reader.ts:46`), ждёт его конца
+  (`tick`, `ticket-path-reader.ts:220`). Первыми идут Ticket-ы, прочитанные давнее всего, остальные ждут следующего
+  интервала. Что это гарантирует: опрос тратит не больше 30 вызовов `gh` за интервал, интервалы начинаются не чаще раза в
+  5 минут, поэтому за 60 минут от начала любого интервала — не больше 12 интервалов и 360 вызовов, при любом числе
+  Ticket-ов в работе, открытых Project-ов и их переключений. В произвольно выбранных 60 минутах может оказаться хвост
+  ещё одного, предыдущего интервала: там граница — 390. Чтения по запросу (popover, Ticket в Done) в этот бюджет не
+  входят: каждое стоит не больше 2 вызовов и держится в кэше.
 - Канал. Один общий reader в main (`sharedTicketPathReader`, `src/main/ipc/ticket-path.ts:80`), его закрывает
   `will-quit`. Домен IPC `ticketPath` (`src/shared/ipc/ticket-path.ts:65`–`77`): `ticketPath.get` — путь Ticket-а по
   Epic-у и номеру (Ticket, которого нет в workflow model, — `failed` с причиной), `ticketPath.open` и
@@ -113,7 +122,7 @@ Ticket-а и строит его путь моделью Ticket-а 01 (`ticketPa
   `src/main/ipc/runs.ts:51` стал экспортом, чтобы reader брал Profile так же, как Flight Recorder.
 - Main thread: `gh` и git — дочерние процессы, Ticket-ы читаются по одному. Сценарий `ticket-path` бюджета main
   thread (`test/contract/main-thread-budget.test.ts:514`) опрашивает Ticket-ы в работе heavy-user fixture-а и
-  читает по запросу Ticket-ы в Done. На Mac под нагрузкой: p99 2.6 ms, самый длинный блок 19.8 ms.
+  читает по запросу Ticket-ы в Done. На Mac под нагрузкой: p99 5.8 ms, самый длинный блок 13.5 ms; шаг таймера в сценарии сдвигает часы reader-а на интервал.
 
 Файлы вне «Где в коде», которые вошли в trail этого Ticket-а по решению Orchestrator-а в review round 1:
 `src/shared/ipc/ticket-path.ts`, `src/main/ipc/ticket-path.ts`, `src/main/ipc/runs.ts` (экспорт `appProfile`),
@@ -125,7 +134,7 @@ Ticket-а и строит его путь моделью Ticket-а 01 (`ticketPa
   вызывает `gh` не больше 1 раза, но reflog добавляет свои локальные вызовы git (`git log -g` ветки и `main`,
   `merge-base`), как у Flight Recorder-а. Ещё один локальный вызов — `git rev-parse` корня Ticket-ов. Квоту GitHub они
   не тратят.
-- История `Status:` читается с `HISTORY_SINCE` (2001-01-01, `ticket-path-reader.ts:44`), то есть вся: путь Ticket-а —
+- История `Status:` читается с `HISTORY_SINCE` (2001-01-01, `ticket-path-reader.ts:48`), то есть вся: путь Ticket-а —
   вся его жизнь.
 - Строка `Status:` workflow model, у которой есть только дата, ставится на начало этого дня, но не раньше последнего
   события, известного из других источников.
@@ -133,7 +142,7 @@ Ticket-а и строит его путь моделью Ticket-а 01 (`ticketPa
   минут; иначе — по таймеру. Второй `watch` того же Project-а не опрашивает его ещё раз.
 - Если не ответил GitHub или git, путь строится из того, что прочитано. Причина — в `problems`, например
   `GitHub did not answer: …` или `branch deleted`. Состояние `failed` — только если не прочитан сам Project или его
-  Profile; такое чтение повторяется не раньше чем через 5 минут (`stale`, `ticket-path-reader.ts:287`).
+  Profile; такое чтение повторяется не раньше чем через 5 минут (`stale`, `ticket-path-reader.ts:314`).
 - По каналу путь идёт без части Journal (`journal: null`): у пути Ticket-а нет Run-а.
 - Сценарий `ticket-path` не входит в `all-at-once`: так правка `main-thread-budget.test.ts` остаётся отдельной от
   открытого PR worfy-results 03 (#2625). Добавить его туда — после merge #2625.
@@ -142,5 +151,8 @@ Ticket-а и строит его путь моделью Ticket-а 01 (`ticketPa
 
 - Не покрыты test-ом: повторное чтение после `failed` по истечении 5 минут и ветка `local-green` (GitHub не читается).
   Это low-замечания review round 1, оставлены.
+- Строка `Status:` без времени (пустой `statusAt`) у Ticket-а, чья история не в git, не даёт события `Status:`, и
+  Ticket в Done получает `done: false`. Событие модели 01 требует времени (`at`), а придумывать его reader не стал.
+  Low-замечание review round 2, оставлено.
 - Renderer пока не вызывает каналы: карточка (`↺N`, Ticket 04) и popover (Ticket 05) — следующие Ticket-ы.
 - ADR-0092 reader не задевает: на диске ничего нет, путь вычисляется при каждом чтении.
