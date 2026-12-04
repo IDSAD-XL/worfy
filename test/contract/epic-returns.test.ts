@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { PREFIX_SEARCH_LIMIT } from '../../src/main/flight-recorder/github'
 import type { RunProfile } from '../../src/main/flight-recorder/service'
-import { GH_CALLS_PER_TICKET, TicketPathReader, type TicketPathReaderOptions, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
+import { GH_CALLS_PER_TICKET, POLL_INTERVAL_MS, TicketPathReader, type TicketPathReaderOptions, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
 import { epicReturnsHandlers } from '../../src/main/ipc/epic-returns'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
 import type { GitRunner } from '../../src/main/workflow/stages'
@@ -69,33 +69,55 @@ interface World {
   reader: TicketPathReader
   gh: string[][]
   searches: () => number
+  /** Moves the reader's clock on. */
+  later: (ms: number) => void
+  /** The step of the poll's timer, while a Project is watched. */
+  tick: () => Promise<void>
 }
+
+interface WorldOptions {
+  /** The search answers a full page. */
+  full?: boolean
+  /** Runs before gh answers, with its arguments. */
+  hook?: (args: readonly string[]) => Promise<void>
+  /** The Profile cannot be read the first time it is asked. */
+  profileFailsOnce?: boolean
+}
+
+/** Another Epic of the Project, whose name starts with the Epic's: its Tickets are not the Epic's. */
+const EP2: TicketRef = { ...ticket(1, 'done'), epic: 'ep2' }
 
 /**
  * A reader over stand-ins. gh answers a search `head:<prefix>` with the PRs of every branch under it — and one of another
  * Epic whose name GitHub's word match also takes — `--head <branch>` with the PRs of that branch, `run list --branch`
- * with its runs. `full` answers the search with a full page. git knows no history: the Status line is the model's.
+ * with its runs. `full` answers the search with a full page. git knows no history: the Status line is the model's. The
+ * Project has the Epic `ep2` too, with one Ticket done.
  */
-function world(tickets: TicketRef[], options: { full?: boolean } = {}): World {
+function world(tickets: TicketRef[], options: WorldOptions = {}): World {
   const gh: string[][] = []
+  let now = START + 5 * 60 * MINUTE
+  let step: (() => Promise<void>) | null = null
+  let failProfile = options.profileFailsOnce === true
+  const all = (): TicketRef[] => [...tickets, EP2]
   const hasPr = (ref: TicketRef): boolean => ref.state !== 'open'
   const ghStandIn: TicketPathReaderOptions['gh'] = async (_root, args) => {
     gh.push([...args])
+    await options.hook?.(args)
     if (args[0] === 'pr' && args.includes('--search')) {
       const prefix = (args[args.indexOf('--search') + 1] ?? '').replace(/^head:/u, '')
-      const prs = tickets.filter((ref) => hasPr(ref) && branchOf(ref).startsWith(prefix)).map((ref) => prOf(ref, ref.state === 'done'))
+      const prs = all().filter((ref) => hasPr(ref) && branchOf(ref).startsWith(prefix)).map((ref) => prOf(ref, ref.state === 'done'))
       const stray = { ...prOf(ticket(1, 'done'), true), number: 999, headRefName: `${EPIC}-other/01` }
       if (options.full === true) return JSON.stringify(Array.from({ length: PREFIX_SEARCH_LIMIT }, (_, index) => ({ ...stray, number: 1000 + index })))
       return JSON.stringify([...prs, stray])
     }
     if (args[0] === 'pr') {
       const branch = args[args.indexOf('--head') + 1]
-      const ref = tickets.find((item) => branchOf(item) === branch)
+      const ref = all().find((item) => branchOf(item) === branch)
       return JSON.stringify(ref !== undefined && hasPr(ref) ? [prOf(ref, ref.state === 'done')] : [])
     }
     if (args.includes('--branch')) {
       const branch = args[args.indexOf('--branch') + 1]
-      return JSON.stringify(runsOf(tickets.find((item) => branchOf(item) === branch)?.num ?? 0))
+      return JSON.stringify(runsOf(all().find((item) => branchOf(item) === branch)?.num ?? 0))
     }
     return '[]'
   }
@@ -106,15 +128,32 @@ function world(tickets: TicketRef[], options: { full?: boolean } = {}): World {
   }
   const reader = new TicketPathReader({
     projectRoot: () => ROOT,
-    profile: async () => FULL,
+    profile: async () => {
+      if (failProfile) {
+        failProfile = false
+        throw new Error('bin/profile exited with 1')
+      }
+      return FULL
+    },
     gh: ghStandIn,
     git: gitStandIn,
-    tickets: async () => [...tickets, { ...ticket(1, 'done'), epic: 'other' }],
+    tickets: async () => all(),
     harnessHome: '/harness',
-    now: () => START + 5 * 60 * MINUTE,
-    schedule: () => () => undefined,
+    now: () => now,
+    schedule: (tick) => {
+      step = tick
+      return () => {
+        step = null
+      }
+    },
   })
-  return { reader, gh, searches: () => gh.filter((args) => args.includes('--search')).length }
+  return {
+    reader,
+    gh,
+    searches: () => gh.filter((args) => args.includes('--search')).length,
+    later: (ms) => void (now += ms),
+    tick: () => step?.() ?? Promise.resolve(),
+  }
 }
 
 const kinds = (calls: string[][]): string[] => calls.map((args) => `${args[0]} ${args[1]} ${args.includes('--search') ? 'search' : args.includes('--head') ? 'head' : args.includes('--branch') ? 'branch' : '?'}`)
@@ -171,6 +210,62 @@ describe('the summary of an Epic, read by the reader', () => {
     expect(w.gh.length).toBe(1 + 28 + 24)
     expect(w.gh.length).toBeLessThanOrEqual(BUDGET_28)
     expect(paths.every((item) => item.state.state === 'read')).toBe(true)
+  })
+
+  it('gives the Tickets of the Epic only, not those of an Epic whose name starts with its name', async () => {
+    const w = world(EPIC_28)
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+    expect(paths).toHaveLength(28)
+    expect(paths.filter((item) => !item.ticket.startsWith(`${EPIC}/`))).toEqual([])
+    // The Ticket of ep2 costs no gh call either.
+    expect(w.gh.filter((args) => args.includes('ep2/01'))).toEqual([])
+  })
+
+  it('a Ticket the poll forgot while the summary read is read by its own branch, not against the Epic\'s search', async () => {
+    const tickets = [ticket(1, 'done'), ticket(2, 'work')]
+    let once = true
+    const w: World = world(tickets, {
+      // While the search runs, Ticket 02 goes to Done and the poll forgets the path it kept.
+      hook: async (args) => {
+        if (!once || !args.includes('--search')) return
+        once = false
+        tickets[1] = ticket(2, 'done')
+        w.later(POLL_INTERVAL_MS)
+        await w.tick()
+      },
+    })
+    const stop = w.reader.watch(PROJECT)
+    while (w.reader.polling()) await new Promise((resolve) => setTimeout(resolve, 0))
+    // Kept from the poll, so not among the branches of the search.
+    expect(w.reader.get(PROJECT, tickets[1]!).state).toBe('read')
+    const before = w.gh.length
+
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+    stop()
+    const two = paths.find((item) => item.ticket === 'ep/02')?.state
+    if (two?.state !== 'read') throw new Error(`ep/02 is not read: ${JSON.stringify(two)}`)
+    // Its PR is read: the Gate's REJECTED is its return, not an empty path of the local sources.
+    expect(two.path.returns.map((back) => back.label)).toEqual(['Gate REJECTED'])
+    expect(w.gh.slice(before).filter((args) => args.includes('--head'))).toEqual([expect.arrayContaining(['--head', 'ep/02'])])
+  })
+
+  it('a failed path that went stale while the summary read is read by its own branch, not against the Epic\'s search', async () => {
+    const tickets = [ticket(1, 'done'), ticket(2, 'done')]
+    let once = true
+    const w: World = world(tickets, {
+      profileFailsOnce: true,
+      hook: async (args) => {
+        if (!once || !args.includes('--search')) return
+        once = false
+        w.later(POLL_INTERVAL_MS)
+      },
+    })
+    expect((await w.reader.read(PROJECT, tickets[1]!)).state).toBe('failed')
+
+    const paths = await w.reader.readEpic(PROJECT, EPIC)
+    const two = paths.find((item) => item.ticket === 'ep/02')?.state
+    if (two?.state !== 'read') throw new Error(`ep/02 is not read: ${JSON.stringify(two)}`)
+    expect(two.path.returns.map((back) => back.label)).toEqual(['Gate REJECTED'])
   })
 
   it('a Ticket whose branch is not under the Epic\'s prefix is looked up by its branch', async () => {

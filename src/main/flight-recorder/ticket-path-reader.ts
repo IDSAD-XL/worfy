@@ -222,7 +222,10 @@ export class TicketPathReader {
     const paths: EpicTicketPath[] = []
     for (const ref of refs) {
       const entry = kept(ref)
-      paths.push({ ticket: ticketIdOf(ref), state: await (entry?.running ?? entry?.state ?? this.fetch(projectId, ref, shared)) })
+      // The search holds the branches unread at the start only: a path forgotten by the poll, or failed and gone stale,
+      // while this loop ran is read by its own branch.
+      const own = unread.includes(ref) ? shared : undefined
+      paths.push({ ticket: ticketIdOf(ref), state: await (entry?.running ?? entry?.state ?? this.fetch(projectId, ref, own)) })
     }
     return paths
   }

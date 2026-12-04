@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StageEventFact } from '../../src/shared/flight-recorder/facts'
 import { epicReturns } from '../../src/shared/flight-recorder/epic-returns'
-import { ticketPath, type TicketPath } from '../../src/shared/flight-recorder/ticket-path'
+import { ticketPath, type PathReturn, type TicketPath } from '../../src/shared/flight-recorder/ticket-path'
 import type { PipelineStage } from '../../src/shared/workflow/pipeline'
 
 /** The Pipeline of the Project: a Windows Check after Agent review. */
@@ -78,6 +78,16 @@ describe('the summary of an Epic', () => {
     // Its pairs are still named, so the line says where those Tickets went back.
     expect(summary.unknown.pairs.map((pair) => `${pair.fromLabel} → ${pair.toLabel} ×${pair.count}`)).toEqual(['Check «windows» → Agent review ×3'])
     expect(summary.returns).toBe(4)
+  })
+
+  it('counts a return with no cause at all (a Run\'s Stage spans) on the unknown line too, never in the pairs', () => {
+    const back = (cause: PathReturn['cause'], label: string): PathReturn => ({ at: 1, from: 'agent-review', fromLabel: 'Agent review', to: 'implementing', toLabel: 'Implementing', cause, label, approx: false })
+    const summary = epicReturns([{ ticket: 'ep/10', returns: [back({ kind: 'unknown' }, 'reason unknown'), back({ kind: 'gate', verdict: 'REJECTED' }, 'Gate REJECTED')] }])
+
+    expect(summary.pairs.map((pair) => pair.reasons)).toEqual([[{ label: 'Gate REJECTED', count: 1 }]])
+    expect(summary.unknown.count).toBe(1)
+    expect(summary.unknown.pairs.map((pair) => pair.reasons)).toEqual([[{ label: 'reason unknown', count: 1 }]])
+    expect(summary.unknown.tickets).toEqual([{ ticket: 'ep/10', count: 1 }])
   })
 
   it('an Epic without returns has no pairs and an empty unknown line', () => {
