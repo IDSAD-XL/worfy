@@ -5,6 +5,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoryAnswer, StoryAskOutcome } from '../../src/shared/ipc/stories'
 import { storySchema, type Story, type StoryFile } from '../../src/shared/stories/schema'
@@ -363,6 +364,24 @@ describe('a question whose answer the link lost (a window on a Linked machine)',
     await lose('stories.ask: Mini is unreachable')
     expect(((await screen.findByRole('textbox', { name: 'Вопрос о строке 11' })) as HTMLTextAreaElement).value).toBe('Why?')
     expect(screen.getByRole('alert').textContent).toContain('The connection to Mini was lost')
+  })
+
+  it('under StrictMode (the dev build mounts twice) the window still follows after each lost answer', async () => {
+    render(
+      <StrictMode>
+        <StoryView story={story()} codeOf={storyOwnCode} projectId="project-1" />
+      </StrictMode>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Next screen' }))
+    selectLines(await screen.findByTestId('md-story-code'), 11, 11)
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Вопрос о строке 11' }), { target: { value: 'Why?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Спросить' }))
+    await screen.findByTestId('line-question-progress')
+    await lose('stories.ask: Mini did not answer in time')
+    await waitFor(() => expect(asks()).toHaveLength(2))
+    await lose('stories.ask: Mini did not answer in time')
+    await waitFor(() => expect(asks()).toHaveLength(3))
+    expect(asks()[2]).toMatchObject({ questionId: asks()[0]!.questionId, follow: true })
   })
 
   it('a field no longer on screen follows the question no more', async () => {

@@ -183,6 +183,8 @@ describe('the answer of the invisible agent', () => {
       await one
     }
     expect(asker.follow('q-1')).toBeNull()
+    // Exactly ASK_ENDED_KEPT are kept: the oldest of them still answers, as does the newest.
+    await expect(asker.follow('q-more-0')).resolves.toEqual({ status: 'stopped' })
     await expect(asker.follow(`q-more-${String(ASK_ENDED_KEPT - 1)}`)).resolves.toEqual({ status: 'stopped' })
   })
 })
