@@ -42,8 +42,48 @@ Windows — Windows CI job на head PR (ADR-0071, ADR-0086), ручной пу�
 
 - [ ] На Windows обе настройки есть и выключены по умолчанию; в фоне закрытое окно не завершает worfy, в tray — «Open
       worfy» и «Quit».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/schedule-windows-background.test.ts test/unit/settings-windows-background.test.tsx` exit 0 · mac - · 50a6fcacec2a6418144827b10b871ce67213c6a9
 - [ ] Платформенный PR: Windows CI job зелёный на head PR.
 - [ ] (вручную) На ПК: включи фон, закрой окно при Active Schedule → worfy в tray; «Open worfy» открывает окно, «Quit»
       завершает; при выключенном фоне закрытое окно завершает worfy, как раньше.
   - needs: windows stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Новый `src/main/schedules/tray.ts` — `WindowsBackground`: на Windows при включённой «Keep worfy running in the background
+while schedules are active» и хотя бы одном Active Schedule (`ScheduleStore.stateOf`) `allClosed()` не завершает worfy, а
+показывает значок в tray с пунктами «Open worfy» и «Quit» (`TRAY_ITEMS`); окно открылось — значка нет. Иначе — `app.quit()`
+вне macOS, как раньше. «Start worfy when I sign in» пишет login item (`app.setLoginItemSettings`) с аргументом
+`--started-at-sign-in` (`SIGN_IN_ARG`); выключение пишет `openAtLogin: false`. Такой старт при включённом фоне и Active
+Schedule не открывает окна (`startsHidden`), только значок. `startWindowsBackground` в том же файле связывает это с
+Electron: store настроек, store Schedule-ов и `browser-window-created`. В `src/main/index.ts` `window-all-closed` теперь
+зовёт `background.allClosed()`, первое окно не создаётся при `startsHidden(process.argv)`, `background.start()` — после
+первого окна. Settings → General (`GeneralSection.tsx`) показывает два переключателя только при `currentPlatform() ===
+'windows'`; на macOS ничего не меняется.
+
+Вне «Где в коде» правились:
+
+- `src/shared/settings/app-settings.ts` и `src/main/settings/store.ts`: два новых поля `backgroundWhileScheduled` и
+  `startAtSignIn` (в схеме, в патче, в чтении файла, в merge и сравнении), отсутствие — выключено
+  (`backgroundWhileScheduledOf`, `startAtSignInOf`). Без них переключателям негде храниться.
+- `src/main/quit-listeners.ts`: счёт подписчиков `will-quit` в комментарии — 42 (новый — `stopBackground` в `index.ts`).
+- `docs/features/app-shell.md`: строка General в таблице разделов Settings называет два переключателя Windows.
+- `test/unit/settings-windows-background.test.tsx`: test раздела General (jsdom); test main —
+  `test/unit/schedule-windows-background.test.ts`, как назван в Ticket-е.
+
+Решено по ходу, где Ticket молчит:
+
+- **Старт при входе без Active Schedule** открывает окно: без окна и без значка до worfy не добраться.
+- **Последний Active Schedule пропал, пока окна нет** (пауза, в том числе с Linked machine, удаление, Finished): значок
+  уходит и worfy завершается — как если бы окно закрыли без фона.
+- **Клик по значку** открывает окно, как «Open worfy»; правый клик — меню.
+- **Картинка значка** — иконка самого `worfy.exe` (`app.getFileIcon(process.execPath)`): отдельного файла в сборке нет.
+- **Login item** пишется только при смене переключателя и на старте, если он включён (путь копии мог смениться); на
+  старте с выключенным реестр не трогается. Dev-запуск (`electron.exe`) получает папку приложения первым аргументом.
+- **Окна входа Integration-ов** при подсчёте окон не считаются (`appWindows`).
+
+Проверено: test-ы `schedule-windows-background` и `settings-windows-background` до кода красные (модуля нет; 2 test-а
+раздела), после — exit 0. Unit- и contract-test-ы затронутых модулей, 62 файла — exit 0. `pnpm typecheck`, `pnpm lint` —
+exit 0. Мутанты 7 из 7 красные. Настоящий tray, login item и окно на Windows не проверены: это Windows CI job и ручной
+пункт на ПК.
