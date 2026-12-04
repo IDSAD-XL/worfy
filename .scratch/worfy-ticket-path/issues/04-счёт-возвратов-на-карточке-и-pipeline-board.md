@@ -1,7 +1,8 @@
 # 04 — Счёт возвратов: `↺N` на карточке Ticket-а и `Rework ×N` на Pipeline board
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T22:50Z
+Branch: worfy-ticket-path/04
 Blocked by: 01, 03
 Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решение», пункт 2; «Решения по реализации» («Карточка»); «Решения по
 test-ам», Seam 3; истории 1, 9, 15; «Волны», Wave 3; [записка для

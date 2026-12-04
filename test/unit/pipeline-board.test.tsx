@@ -22,6 +22,7 @@ import type { ProjectsState } from '../../src/shared/ipc/projects'
 import type { AppSettings } from '../../src/shared/settings/app-settings'
 import { stageId, stageLabel, stageOf, type CheckFact, type PipelineStage, type StageFacts } from '../../src/shared/workflow/pipeline'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
+import { axeViolations } from './jsdom-axe'
 
 /** worfy: Queued → Implementing → CI → Agent review → Check «windows» → Gate & merge → Deploy → Closing → Done. */
 const WORFY: PipelineStage[] = [
@@ -971,5 +972,50 @@ describe('«Waits: N answers» on a card on Human review (worfy-pr-inbox ticket 
     expect(columnOf(cardOf('atalaya', 9))).toBe('queued')
     expect(within(cardOf('atalaya', 9)).queryByTestId('approvals-chip')).toBeNull()
     expect(screen.getAllByTestId('approvals-chip')).toHaveLength(1)
+  })
+})
+
+describe('«Rework ×N» on the board (worfy-ticket-path ticket 04)', () => {
+  /** A path read by main's reader with `returnCount` returns, as `ticketPath.changed` carries it. */
+  const readPath = (ticketId: string, returnCount: number) => ({
+    state: 'read',
+    path: { ticket: ticketId, done: false, attempts: [], stages: [], returns: [], arcs: [], returnCount, unknownReturns: 0, journal: null },
+    at: 1,
+    problems: [],
+  })
+
+  it('a card with returns reads «Rework ×N» on any Stage, with the number in words for a screen reader; without a count, «Rework» as before', async () => {
+    const { PipelineBoardView } = await import('../../src/renderer/pipeline/PipelineBoard')
+    const { container } = render(<PipelineBoardView name="worfy" snapshot={worfySnapshot()} titles={TITLES} returns={{ 'worfy-pipeline/5': 3, 'worfy-pipeline/6': 1, 'worfy-pipeline/4': 0 }} onOpenTicket={() => undefined} />)
+    const rework = within(cardOf('worfy-pipeline', 5)).getByTestId('pipeline-rework')
+    expect(rework.textContent).toBe('Rework ×3')
+    expect(rework.getAttribute('aria-label')).toBe('Rework, 3 returns to an earlier Stage')
+    expect(rework.dataset.returns).toBe('3')
+    // On CI with red checks, after one return: not rework now, but the count of its path.
+    const failing = within(cardOf('worfy-pipeline', 6)).getByTestId('pipeline-rework')
+    expect(failing.textContent).toBe('Rework ×1')
+    expect(failing.getAttribute('aria-label')).toBe('Rework, 1 return to an earlier Stage')
+    // No returns, and the Stage says no rework: no flag.
+    expect(within(cardOf('worfy-pipeline', 4)).queryByTestId('pipeline-rework')).toBeNull()
+    expect(await axeViolations(container)).toEqual([])
+  })
+
+  it('the board watches its Project: «Rework» until the reader has read the path, then «Rework ×N»', async () => {
+    preload({ projects: PROJECTS, pipelines: { [WORFY_ROOT]: worfySnapshot() }, models: { [WORFY_ROOT]: worfyModel() }, answers: { 'ticketPath.open': () => ({ watching: true }) } })
+    const { PipelineBoard } = await import('../../src/renderer/pipeline/PipelineBoard')
+    const { unmount } = render(<PipelineBoard project={PROJECTS.projects[0]} />)
+    await waitFor(() => expect(within(cardOf('worfy-pipeline', 5)).getByTestId('pipeline-rework').textContent).toBe('Rework'))
+    await waitFor(() => expect(main.calls.filter((call) => call.channel === 'ticketPath.open')).toEqual([{ channel: 'ticketPath.open', input: { projectId: 'worfy-00000001' } }]))
+    // Nothing is asked by Ticket: the poll of main reads the Tickets in work within its gh budget.
+    expect(main.calls.filter((call) => call.channel === 'ticketPath.get')).toEqual([])
+
+    act(() => main.emit('ticketPath.changed', { projectId: 'worfy-00000001', ticket: 'worfy-pipeline/05', state: readPath('worfy-pipeline/05', 2) }))
+    expect(within(cardOf('worfy-pipeline', 5)).getByTestId('pipeline-rework').textContent).toBe('Rework ×2')
+    // Still reading another Ticket: no count for it.
+    act(() => main.emit('ticketPath.changed', { projectId: 'worfy-00000001', ticket: 'worfy-pipeline/06', state: { state: 'reading' } }))
+    expect(within(cardOf('worfy-pipeline', 6)).queryByTestId('pipeline-rework')).toBeNull()
+
+    unmount()
+    expect(main.calls.filter((call) => call.channel === 'ticketPath.close')).toEqual([{ channel: 'ticketPath.close', input: { projectId: 'worfy-00000001' } }])
   })
 })

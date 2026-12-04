@@ -392,6 +392,7 @@ A mark counts only on the head commit, so a new push makes earlier verdicts stop
 |---|---|---|---|
 | Blocked | Status `blocked`, on whatever Stage | `Blocked: <reason>` | `!` with the reason in its tooltip |
 | Rework | On Implementing with a `failure` mark on the head commit | `Rework` | `↺` |
+| Returns | The Ticket's path went back to an earlier Stage N times, on whatever Stage it stands now. The path comes from worfy's reader of a Ticket's life, which reads the Tickets in work of a Project shown on the Canvas or the board again every 5 minutes; until it has read one, the Ticket shows the Rework flag above. The label for a screen reader names the number: `3 returns to an earlier Stage` | `Rework ×3` | `↺3` |
 | `failing` | On CI with a failed check | A caption | In the tooltip |
 | `gate running`, `waiting for gate`, `gate busy` | On Gate & merge while the e2e lock of the Profile is held: for this PR, for others, or with no readable holder | A caption | In the tooltip |
 | Waits | The `Waits:` line, else `team` on Human review, Release and Awaiting merge, else `agent`. None on Done | `Waits: <who>` | `<who>` |

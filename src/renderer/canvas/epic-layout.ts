@@ -160,6 +160,11 @@ export interface CardContext {
    * ticket-agent-line.ts): such a card draws the agent's status line under its title.
    */
   agentLines?: Readonly<Record<string, true>> | undefined
+  /**
+   * The returns of the Tickets whose paths main's reader has read (worfy-ticket-path ticket 04), by `<epic>/<num>`
+   * (useTicketReturns): such a card draws `↺N` on its stepper, wider than `↺`.
+   */
+  returns?: Readonly<Record<string, number>> | undefined
 }
 
 export const routeKey = (blocker: number, blocked: number): string => `${blocker}->${blocked}`
@@ -287,6 +292,7 @@ export function cardHeights(tickets: readonly LayoutTicket[], columns: EpicColum
       changes: showsChanges(t),
       limits: cards.limits?.[`${t.epic}/${t.num}`] === true,
       agentLine: cards.agentLines?.[`${t.epic}/${t.num}`] === true,
+      returns: cards.returns?.[`${t.epic}/${t.num}`],
     })
     heights.set(t.num, height)
   }

@@ -2,7 +2,8 @@
 // per Stage of the Project's Pipeline, in its order and with the Profile's names; a card per Ticket
 // on the Stage it stands on. The Stages are computed in main and come as a snapshot of the `pipeline`
 // domain (usePipeline.ts); the board keeps none of them past the window (ADR-0002). It follows
-// `pipeline.changed` by itself, so there is no button to read it again.
+// `pipeline.changed` by itself, so there is no button to read it again. A Ticket whose path main's reader has read
+// with returns reads `Rework ×N` on whatever Stage it stands (worfy-ticket-path ticket 04, useTicketReturns.ts).
 import { useMemo, useState, type CSSProperties } from 'react'
 import type { PipelineColumn, PipelineSnapshot, PipelineTicket } from '../../shared/ipc/pipeline'
 import type { PrApprovals } from '../../shared/ipc/pr-inbox'
@@ -16,6 +17,7 @@ import { useNow } from '../limits/useLimits'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { answersOf, answersText, approvalsByTicket, mergedText, pullRowText, releaseLines, stuckLine, ticketKeyOf, ticketRef, titlesOf, waitsText } from './board'
 import { usePipeline } from './usePipeline'
+import { returnsText, useTicketReturns } from './useTicketReturns'
 import './pipeline.css'
 
 /** The Tickets of each column: main computes every Stage from the snapshot's own Pipeline, so `stage` is one of its ids. */
@@ -34,6 +36,8 @@ interface TicketCardProps {
   answers: number
   /** The approvals of its PR while it is short of them (the PR inbox, worfy-pr-review ticket 03); undefined when enough or unknown. */
   approvals: PrApprovals | undefined
+  /** The returns of its path once main's reader has read it (worfy-ticket-path ticket 04); undefined until then. */
+  returns: number | undefined
   /** The kind and the name of a Stage of the Pipeline by its id. */
   columnOf: (stage: string) => PipelineColumn | undefined
   onOpen: () => void
@@ -88,7 +92,7 @@ function RepoPulls({ ticket, columnOf }: Pick<TicketCardProps, 'ticket' | 'colum
 }
 
 /** One Ticket on the board: what it is, who it waits for, its flags, and its PRs when it spans several repositories. */
-function TicketCard({ ticket, title, stuck, answers, approvals, columnOf, onOpen }: TicketCardProps) {
+function TicketCard({ ticket, title, stuck, answers, approvals, returns = 0, columnOf, onOpen }: TicketCardProps) {
   const blocked = ticket.blocked === null ? null : ticket.blocked.reason ? `Blocked: ${ticket.blocked.reason}` : 'Blocked'
   const waitsAnswers = answersText(ticket.kind, answers)
   // `Waits: team · 1/2 approvals` on Human review while the PR is short of approvals (Q5 (a)).
@@ -124,14 +128,26 @@ function TicketCard({ ticket, title, stuck, answers, approvals, columnOf, onOpen
           </span>
         ) : null}
         <RepoPulls ticket={ticket} columnOf={columnOf} />
-        {blocked !== null || ticket.rework || ticket.waits !== null || short !== undefined || waitsAnswers !== null ? (
+        {blocked !== null || ticket.rework || returns > 0 || ticket.waits !== null || short !== undefined || waitsAnswers !== null ? (
           <span className="w-pipeline-card__flags">
             {blocked !== null ? (
               <span className="w-pipeline-flag w-pipeline-flag--attention" data-testid="pipeline-blocked" title={blocked}>
                 {blocked}
               </span>
             ) : null}
-            {ticket.rework ? (
+            {returns > 0 ? (
+              // The count of the path's returns on whatever Stage the Ticket stands; its words for a screen reader.
+              <span
+                className="w-pipeline-flag w-pipeline-flag--attention"
+                data-testid="pipeline-rework"
+                data-returns={returns}
+                role="img"
+                aria-label={`Rework, ${returnsText(returns)} to an earlier Stage`}
+                title={`${returnsText(returns)} to an earlier Stage`}
+              >
+                Rework ×{returns}
+              </span>
+            ) : ticket.rework ? (
               <span className="w-pipeline-flag w-pipeline-flag--attention" data-testid="pipeline-rework" title="Back in work after a failed review or check">
                 Rework
               </span>
@@ -161,13 +177,14 @@ interface ColumnProps {
   titles: Readonly<Record<string, string>>
   answers: Readonly<Record<string, number>>
   approvals: Readonly<Record<string, PrApprovals>>
+  returns: Readonly<Record<string, number>>
   /** The board's clock, for stuckLine. */
   now: number
   columnOf: (stage: string) => PipelineColumn | undefined
   onOpenTicket: (ticket: { epic: string; num: number }) => void
 }
 
-function Column({ column, tickets, titles, answers, approvals, now, columnOf, onOpenTicket }: ColumnProps) {
+function Column({ column, tickets, titles, answers, approvals, returns, now, columnOf, onOpenTicket }: ColumnProps) {
   // Done is folded into its count until a click opens it; the choice lasts as long as the board.
   const [doneOpen, setDoneOpen] = useState(false)
   const folded = column.kind === 'done' && !doneOpen
@@ -194,6 +211,7 @@ function Column({ column, tickets, titles, answers, approvals, now, columnOf, on
               stuck={stuckLine(column, ticket, now)}
               answers={answers[ticketKeyOf(ticket)] ?? 0}
               approvals={approvals[ticketKeyOf(ticket)]}
+              returns={returns[ticketKeyOf(ticket)]}
               columnOf={columnOf}
               onOpen={() => onOpenTicket({ epic: ticket.epic, num: ticket.num })}
             />
@@ -214,14 +232,17 @@ export interface PipelineBoardViewProps {
   answers?: Readonly<Record<string, number>>
   /** The approvals of each Ticket's PR short of them, by ticketKeyOf (approvalsByTicket); a Ticket without one has no chip. */
   approvals?: Readonly<Record<string, PrApprovals>>
+  /** The returns of each Ticket's path main's reader has read, by ticketKeyOf (useTicketReturns); a Ticket without one has no count. */
+  returns?: Readonly<Record<string, number>>
   onOpenTicket: (ticket: { epic: string; num: number }) => void
 }
 
 const NO_ANSWERS: Readonly<Record<string, number>> = {}
 const NO_APPROVALS: Readonly<Record<string, PrApprovals>> = {}
+const NO_RETURNS: Readonly<Record<string, number>> = {}
 
 /** The board of one snapshot, without IPC. */
-export function PipelineBoardView({ name, snapshot, titles, answers = NO_ANSWERS, approvals = NO_APPROVALS, onOpenTicket }: PipelineBoardViewProps) {
+export function PipelineBoardView({ name, snapshot, titles, answers = NO_ANSWERS, approvals = NO_APPROVALS, returns = NO_RETURNS, onOpenTicket }: PipelineBoardViewProps) {
   const columns = byColumn(snapshot)
   // Stuck is found again on every snapshot, which draws the board anew, and every minute by this
   // clock. shortcut: a snapshot is judged by a clock up to a minute old, so a Ticket may be framed up to a minute late; take the time of the snapshot when that minute matters.
@@ -237,7 +258,7 @@ export function PipelineBoardView({ name, snapshot, titles, answers = NO_ANSWERS
       ) : null}
       <div className="w-pipeline__columns">
         {snapshot.pipeline.map((column) => (
-          <Column key={column.id} column={column} tickets={columns.get(column.id) ?? []} titles={titles} answers={answers} approvals={approvals} now={now} columnOf={columnOf} onOpenTicket={onOpenTicket} />
+          <Column key={column.id} column={column} tickets={columns.get(column.id) ?? []} titles={titles} answers={answers} approvals={approvals} returns={returns} now={now} columnOf={columnOf} onOpenTicket={onOpenTicket} />
         ))}
       </div>
     </div>
@@ -266,6 +287,7 @@ export function PipelineBoard({ project }: PipelineBoardProps) {
   const { snapshot: inbox } = usePrInbox(project?.id)
   const answers = useMemo(() => answersOf(inbox, model), [inbox, model])
   const approvals = useMemo(() => approvalsByTicket(inbox, model), [inbox, model])
+  const returns = useTicketReturns(project?.id)
   if (project === undefined) return <p style={styles.message}>No project</p>
   if (error !== undefined)
     return (
@@ -275,5 +297,5 @@ export function PipelineBoard({ project }: PipelineBoardProps) {
     )
   if (snapshot === undefined) return <p style={styles.message}>Reading the Pipeline…</p>
   // Keyed by the root: another Project starts with its Done folded.
-  return <PipelineBoardView key={snapshot.root} name={project.name} snapshot={snapshot} titles={titlesOf(model)} answers={answers} approvals={approvals} onOpenTicket={(ticket) => openTicketCard(project.id, ticket)} />
+  return <PipelineBoardView key={snapshot.root} name={project.name} snapshot={snapshot} titles={titlesOf(model)} answers={answers} approvals={approvals} returns={returns} onOpenTicket={(ticket) => openTicketCard(project.id, ticket)} />
 }
