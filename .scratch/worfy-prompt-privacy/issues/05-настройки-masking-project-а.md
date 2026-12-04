@@ -1,7 +1,8 @@
 # 05 — Настройки Masking Project-а: уровень, категории, режим, свой список слов
 
 Type: task
-Status: open
+Status: claimed 2026-12-04T22:12Z
+Branch: worfy-prompt-privacy/05
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения по реализации» → «Таблица и настройки»; решение владельца
 Q4 и третий раунд (Masking выключен по умолчанию до последнего Ticket-а); решение советника 6; истории 12, 13, 15, 16;
@@ -42,3 +43,47 @@ Q4 и третий раунд (Masking выключен по умолчанию 
       виде, помечен `local`.
 - [ ] Unit test окна настроек: ползунок уровня, переключатели категорий, Detect only и список слов меняют настройку.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Настройки Masking Project-а — поле `masking` в `<папка данных Project-а>/settings.json`, свой список слов — отдельно, в
+хранилище Masking:
+
+- `src/shared/projects/action-templates.ts` — `projectMaskingSchema`: `level` из `LEVELS`, `categories` — переключения
+  поверх уровня по `CATEGORIES`, `mode` `mask` или `detect` (уровни и категории — Ticket-а 01, не переопределены).
+  `DEFAULT_MASKING` — `off` в Mask; `projectMasking(settings)` отдаёт сохранённое или его. При чтении файла незнакомое
+  значение `masking` читается как «не выбрано», остальное в файле остаётся. `ownWordList` — слова без пробелов по краям,
+  без пустых и повторов.
+- `src/main/projects/settings.ts` — `writeProjectSettings` без `masking` оставляет сохранённое; `readProjectMasking`;
+  `ProjectWordStore` — часть хранилища Ticket-а 04, которую берут настройки (`words`, `setWords`), `writeProjectWords`;
+  `projectMaskingSettings(папка, id, хранилище)` — настройки движка с `ownWords` для `Session.send` (Ticket 03).
+- `src/shared/ipc/projects.ts` — каналы `projects.masking.words.get` и `projects.masking.words.set`, оба `local`.
+  Уровень, категории и режим идут прежними `projects.settings.get` и `projects.settings.set`: renderer (Ticket 06)
+  читает их там.
+- `src/main/ipc/projects.ts` — обработчики двух каналов; хранилище подключает `useProjectWordStore(store)`. Пока его не
+  подключили, оба канала отказывают, и ничего никуда не пишется.
+- `src/renderer/shell/ProjectSettings.tsx` — раздел «Masking» на вкладке General: ползунок уровня (Off, Secrets,
+  Secrets + contacts, All personal), переключатель каждой категории, «Detect only», поле «Own words» по слову в
+  строке. Всё уходит по Save.
+- `docs/features/projects.md` — пункт про «Masking» в «Project settings…» (только английская страница, по
+  `rules.md`).
+
+Решено по ходу, где Ticket молчит:
+
+- **Умолчание не записывается в файл.** У нового Project-а и у подключённого раньше поля `masking` нет, и оно читается
+  как выключенный Masking. Поле появляется, только когда человек изменил Masking в окне. Так Ticket 09 сможет включить
+  «Secrets» всем, кто не выбирал сам, и не тронет тех, кто выключил Masking намеренно. Save без изменений Masking
+  поле не шлёт, как переключатель «Read pull requests from GitHub».
+- **Хранилище — через порт, а не импорт `MaskingStore`.** Ticket 04 (#2629) ещё не влит, и `src/main/masking/store.ts`
+  на `main` нет. `ProjectWordStore` повторяет его `words` и `setWords`; после merge Ticket-а 04 нужна одна строка в
+  старте main: `useProjectWordStore(new MaskingStore(maskingFile()))`. До неё окно показывает вместо поля «Own words
+  cannot be read: …», а Save остальных настроек работает.
+- **Ползунок сбрасывает переключения категорий**: новый уровень берётся целиком. Категория, переключённая обратно в
+  значение уровня, не хранится как переключение.
+- **Список слов на Linked machine не читается**: каналы `local`, и окно там пишет, что список правится на Machine
+  Project-а.
+- **Пределы списка**: до 1000 слов по 200 символов (схема канала).
+- `src/main/ipc/projects.ts` и `test/unit/pr-inbox-view.test.tsx` в «Где в коде» нет. Первый — обработчики новых
+  каналов; во втором окно настроек теперь спрашивает и список слов, и mock отвечает пустым списком.
+- Unit test окна — новый файл `test/unit/project-settings-masking.test.tsx`: пункт 3 «Готово, когда» требует unit
+  test, а в «Где в коде» файла нет.

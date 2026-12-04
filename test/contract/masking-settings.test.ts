@@ -1,0 +1,200 @@
+// The Masking settings of a Project (worfy-prompt-privacy ticket 05): level, categories and mode in the Project's
+// settings.json, the own word list in the Masking store and never in settings.json. src/main/ipc/projects.ts is
+// registered through registerIpc (the same wrapper the app uses) over a mocked `electron`, against a real git
+// repository in a temporary folder and a temporary WORFY_DATA_DIR; the word store is an in-memory one of the shape
+// the Masking store of ticket 04 answers.
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { IpcMainInvokeEvent } from 'electron'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ProjectWordStore } from '../../src/main/projects/settings'
+import { accessOf, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
+import { projectsMaskingWordsGet, projectsMaskingWordsSet } from '../../src/shared/ipc/projects'
+import { APP_URL, INDEX_HTML } from '../app-url'
+import { removeTestTree } from '../remove'
+
+vi.mock('electron', () => ({
+  app: { on: () => undefined },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  dialog: { showOpenDialog: vi.fn() },
+  shell: { showItemInFolder: vi.fn() },
+}))
+vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve(process.env) }))
+
+type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
+
+let scratch: string
+let dataDir: string
+let handlers: Map<string, Listener>
+
+/** The word lists as the Masking store would keep them, in memory: what "the store file" holds across a restart. */
+let stored: Map<string, string[]>
+const memoryStore = (): ProjectWordStore => ({
+  words: (projectId) => [...(stored.get(projectId) ?? [])],
+  setWords: (projectId, words) => {
+    if (words.length === 0) stored.delete(projectId)
+    else stored.set(projectId, [...words])
+  },
+})
+
+function git(cwd: string, ...args: string[]): string {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', '-c', 'maintenance.auto=false', ...args], { cwd, env, encoding: 'utf8' }).trim()
+}
+
+function makeRepo(name: string): string {
+  const dir = join(scratch, name)
+  mkdirSync(dir, { recursive: true })
+  git(dir, 'init', '-q', '-b', 'main')
+  writeFileSync(join(dir, 'README.md'), name)
+  git(dir, 'add', 'README.md')
+  git(dir, 'commit', '-q', '-m', 'init')
+  return realpathSync.native(dir)
+}
+
+/** Loads src/main/ipc/projects.ts afresh, as an app start does; `words` — the word store the start wires, if any. */
+async function start(words: ProjectWordStore | null = memoryStore()): Promise<void> {
+  vi.resetModules()
+  process.env.WORFY_DATA_DIR = dataDir
+  const { registerIpc, appUrlMatcher } = await import('../../src/main/ipc/index')
+  const projects = await import('../../src/main/ipc/projects')
+  if (words !== null) projects.useProjectWordStore(words)
+  handlers = new Map()
+  await registerIpc(
+    { handle: (channel, listener) => handlers.set(channel, listener as Listener) },
+    { modules: { './projects.ts': () => Promise.resolve(projects.default) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) },
+  )
+}
+
+async function call(channel: string, input?: unknown): Promise<IpcResult<unknown>> {
+  const listener = handlers.get(IPC_CHANNEL_PREFIX + channel)
+  if (!listener) throw new Error(`no handler for ${channel}`)
+  const event = { senderFrame: { url: APP_URL }, sender: {} } as unknown as IpcMainInvokeEvent
+  return (await listener(event, input)) as IpcResult<unknown>
+}
+
+async function value<T = Record<string, unknown>>(channel: string, input?: unknown): Promise<T> {
+  const result = await call(channel, input)
+  if (!result.ok) throw new Error(`${channel} failed: ${result.error}`)
+  return result.value as T
+}
+
+async function addProject(name: string): Promise<string> {
+  const added = await value<{ status: string; project: { id: string } }>('projects.add', { path: makeRepo(name) })
+  if (added.status !== 'added') throw new Error(`not added: ${JSON.stringify(added)}`)
+  return added.project.id
+}
+
+const settingsFile = (id: string): string => join(dataDir, id, 'settings.json')
+const TEMPLATES = { shipTicket: '/ship-ticket {epic} {NN}', runWave: '', gateQueue: '', prReply: '', fixChecks: '', resolveConflicts: '', addressComments: '', ownerCheck: '' }
+
+beforeEach(async () => {
+  scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-masking-settings-')))
+  dataDir = join(scratch, 'data')
+  const claudeHome = join(scratch, 'claude-home')
+  mkdirSync(join(claudeHome, 'bin'), { recursive: true })
+  writeFileSync(join(claudeHome, 'bin', 'epic-status'), '#!/bin/sh\n')
+  vi.stubEnv('WORFY_CLAUDE_HOME', claudeHome)
+  vi.stubEnv('WORFY_HARNESS_HOME', '')
+  stored = new Map()
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  await start()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+  delete process.env.WORFY_DATA_DIR
+  removeTestTree(scratch)
+})
+
+describe('the Masking settings of a Project', () => {
+  it('a new Project has Masking off: settings.json has no masking field, and main reads level off in Mask mode', async () => {
+    const id = await addProject('fresh')
+    expect(JSON.parse(readFileSync(settingsFile(id), 'utf8'))).not.toHaveProperty('masking')
+    const { readProjectMasking } = await import('../../src/main/projects/settings')
+    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'off', mode: 'mask' })
+  })
+
+  it('a Project connected before the field (a settings.json of an earlier build) has Masking off too', async () => {
+    const id = await addProject('older')
+    writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, prInbox: false })}\n`)
+    await start()
+    const { readProjectMasking } = await import('../../src/main/projects/settings')
+    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'off', mode: 'mask' })
+    expect(await value('projects.settings.get', { id })).not.toHaveProperty('masking')
+  })
+
+  it('level, categories and mode are written, and read again after a restart; a save without them keeps them', async () => {
+    const id = await addProject('kept')
+    const masking = { level: 'secretsContacts', categories: { network: false, identifiers: true }, mode: 'detect' }
+    await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, masking } })
+    await start()
+    expect((await value('projects.settings.get', { id })).masking).toStrictEqual(masking)
+    // Save of another field sends no masking: what is saved stays.
+    await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, prInbox: false } })
+    await start()
+    expect((await value('projects.settings.get', { id })).masking).toStrictEqual(masking)
+    const { readProjectMasking, projectMaskingSettings } = await import('../../src/main/projects/settings')
+    expect(readProjectMasking(join(dataDir, id))).toStrictEqual(masking)
+    // What Session.send hands the engine (ticket 03): the settings with the Project's own words.
+    stored.set(id, ['Globex'])
+    expect(projectMaskingSettings(join(dataDir, id), id, memoryStore())).toStrictEqual({ ...masking, ownWords: ['Globex'] })
+  })
+
+  it('a masking value this version does not know reads as off, and the rest of the file stays', async () => {
+    const id = await addProject('unknown')
+    writeFileSync(settingsFile(id), `${JSON.stringify({ actionTemplates: TEMPLATES, prInbox: false, masking: { level: 'paranoid', mode: 'mask' } })}\n`)
+    await start()
+    const got = await value('projects.settings.get', { id })
+    expect(got.masking).toBeUndefined()
+    expect(got.prInbox).toBe(false)
+    const { readProjectMasking } = await import('../../src/main/projects/settings')
+    expect(readProjectMasking(join(dataDir, id))).toStrictEqual({ level: 'off', mode: 'mask' })
+  })
+
+  it('refuses a level outside the engine levels', async () => {
+    const id = await addProject('refused')
+    const result = await call('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, masking: { level: 'paranoid', mode: 'mask' } } })
+    expect(result.ok).toBe(false)
+  })
+})
+
+describe('the own word list of a Project', () => {
+  it('is written to the word store, read back after a restart, and never lands in settings.json', async () => {
+    const id = await addProject('words')
+    expect(await value('projects.masking.words.set', { id, words: ['  Globex ', 'Initech', '', 'Globex', 'db.internal.lan'] })).toStrictEqual({ words: ['Globex', 'Initech', 'db.internal.lan'] })
+    expect(stored.get(id)).toStrictEqual(['Globex', 'Initech', 'db.internal.lan'])
+    await start()
+    expect(await value('projects.masking.words.get', { id })).toStrictEqual({ words: ['Globex', 'Initech', 'db.internal.lan'] })
+    const file = readFileSync(settingsFile(id), 'utf8')
+    for (const word of ['Globex', 'Initech', 'db.internal.lan']) expect(file).not.toContain(word)
+  })
+
+  it('a word list sent inside the settings is not written to settings.json', async () => {
+    const id = await addProject('smuggled')
+    await value('projects.settings.set', { id, settings: { actionTemplates: TEMPLATES, masking: { level: 'secrets', mode: 'mask', ownWords: ['Globex'] }, ownWords: ['Initech'] } })
+    const file = readFileSync(settingsFile(id), 'utf8')
+    expect(file).not.toContain('Globex')
+    expect(file).not.toContain('Initech')
+    expect(JSON.parse(file).masking).toStrictEqual({ level: 'secrets', mode: 'mask' })
+  })
+
+  it('the channels that give and take the list in plain text are marked local', () => {
+    expect(projectsMaskingWordsGet.access).toBe('local')
+    expect(projectsMaskingWordsSet.access).toBe('local')
+    expect(accessOf('projects.masking.words.get')).toBe('local')
+    expect(accessOf('projects.masking.words.set')).toBe('local')
+  })
+
+  it('without a word store wired, the channels refuse and nothing is written', async () => {
+    const id = await addProject('unwired')
+    await start(null)
+    expect(await call('projects.masking.words.get', { id })).toStrictEqual({ ok: false, error: expect.stringContaining('word list') })
+    expect(await call('projects.masking.words.set', { id, words: ['Globex'] })).toStrictEqual({ ok: false, error: expect.stringContaining('word list') })
+    expect(stored.size).toBe(0)
+  })
+})
