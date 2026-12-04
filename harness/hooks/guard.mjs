@@ -58,7 +58,7 @@
 // ticket-trail-edit, ticket-mark-subagent, profile-set-merge-fields; section 5 refuses by the ids of the policy:
 // the area (claude-home, codex-home, ssh, gnupg, gh-config, git-config, npmrc, shell-rc, library, appdata,
 // worfy-data, harness-home), git-files, os-settings, run-download; section 6: merge-flag, merge-outside-land,
-// merge-api, merge-by-people, push-main, push-force, push-all, status-marks; section 7: enter-worktree; section 8:
+// merge-api, merge-by-people, push-main, push-force, push-all, status-marks, scheduled-push; section 7: enter-worktree; section 8:
 // ci-poll-implementer; section 9: foreground-wait.
 //
 // The decision is returned in the permissionDecision field. We always exit with zero: an error in
@@ -2905,6 +2905,31 @@ function ticketOwnerMark(c) {
         )
 }
 
+// A scheduled run on Codex (WORFY_SCHEDULED_RUN=1, which worfy sets for the Session of a Schedule's run) neither pushes
+// nor opens a PR: its work waits on the run's branch for a person, as the owner decided for scheduled runs. On
+// Claude Code worfy's own PreToolUse hook holds such a push until the owner answers; Codex runs in Full access with no
+// such hook, so the guard refuses there, in any folder. Autopilot (WORFY_UNATTENDED alone) keeps its push on both.
+// A push is what gitPush reads; a PR, `gh pr create` and gh's alias `gh pr new`. Lexical, as the rest: a REST write
+// of a pull request or a script that runs git itself passes.
+const scheduledCodex = codex && process.env.WORFY_SCHEDULED_RUN === "1"
+function ghCreatesPr(c) {
+    const pos = []
+    const args = c.w.slice(1)
+    for (let k = 0; k < args.length && pos.length < 2; k++) {
+        const a = args[k]
+        if (a === "-R" || a === "--repo") k++
+        else if (!a.startsWith("-")) pos.push(a)
+    }
+    return pos[0] === "pr" && (pos[1] === "create" || pos[1] === "new")
+}
+function refuseScheduled(c, what) {
+    deny(
+        `\`${c.w.join(" ")}\``.replace(/\s+/g, " ") +
+            ` ${what}. A scheduled run does not push: it waits for a person. Leave the commits on the run's branch and say in your last message what is ready.`,
+        "scheduled-push"
+    )
+}
+
 function mergeSection() {
     if (!bash) return
     if (process.env.CLAUDE_GUARD_MERGE_THROW === "1") throw new Error("CLAUDE_GUARD_MERGE_THROW is set (a test of the failure path)")
@@ -2916,11 +2941,13 @@ function mergeSection() {
     for (const c of calls) {
         if (c.prog === "git") {
             const push = gitPush(c)
+            if (push && scheduledCodex) refuseScheduled(c, "pushes")
             if (push) {
                 moved ??= "a git push"
                 judgePush(push, c)
             }
         } else if (c.prog === "gh") {
+            if (scheduledCodex && ghCreatesPr(c)) refuseScheduled(c, "opens a pull request")
             ghMerge(c, moved, asks)
         } else ticketOwnerMark(c)
     }
