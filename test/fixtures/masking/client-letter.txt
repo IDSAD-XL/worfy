@@ -1,0 +1,16 @@
+From: Mary Major <mary.major@example.com>
+To: support@example.com
+Subject: Refund for order 58213, card charged twice
+
+Hi team,
+
+Northwind Traders was charged twice for order 58213 on 2026-11-28.
+The card was 4111 1111 1111 1111 (exp 12/28). Please refund to our IBAN GB82 WEST 1234 5698 7654 32.
+You can reach me at +1 202 555 0143 or (555) 010-4477.
+Billing address: 742 Evergreen Street, Springfield.
+For the test portal I used the login mary and password: {{LETTER_PASSWORD}} - please reset it.
+Passport number for the KYC form: 4510 123456. Date of birth: 14.03.1985.
+
+Thanks,
+Mary Major
+Northwind Traders

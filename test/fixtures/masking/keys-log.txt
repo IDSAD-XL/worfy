@@ -1,0 +1,41 @@
+2026-11-30T08:14:01Z deploy[4121]: starting release v2.14.0 of orders-api on worker 10.0.4.17
+2026-11-30T08:14:01Z deploy[4121]: export GH_TOKEN={{GITHUB_CLASSIC}}
+2026-11-30T08:14:02Z deploy[4121]: git clone https://x-access-token:{{GITHUB_FINE}}@github.com/acme-dev/orders-api.git
+2026-11-30T08:14:02Z deploy[4121]: ANTHROPIC_API_KEY={{ANTHROPIC}}
+2026-11-30T08:14:03Z deploy[4121]: python -c 'import openai; openai.api_key = "{{OPENAI}}"'
+2026-11-30T08:14:03Z deploy[4121]: ~/.aws/credentials:
+[default]
+aws_access_key_id = {{AWS_ID}}
+aws_secret_access_key = {{AWS_SECRET}}
+2026-11-30T08:14:04Z deploy[4121]: slack notify with {{SLACK}} to #releases
+2026-11-30T08:14:04Z deploy[4121]: stripe.api_key = '{{STRIPE}}'
+2026-11-30T08:14:05Z deploy[4121]: config.yml: GOOGLE_MAPS_KEY: {{GOOGLE}}
+2026-11-30T08:14:05Z deploy[4121]: Cookie: session={{JWT}}
+2026-11-30T08:14:06Z deploy[4121]: curl -H "Authorization: Bearer {{BEARER}}" https://api.example.com/v1/orders
+2026-11-30T08:14:06Z deploy[4121]: curl -u deploy:{{CURL_PASSWORD}} https://ci.example.com/job/build
+2026-11-30T08:14:07Z deploy[4121]: mysql -h 10.0.4.12 -u app -p{{MYSQL_PASSWORD}} orders < schema.sql
+2026-11-30T08:14:07Z deploy[4121]: DB_PASSWORD="{{DB_PASSWORD}}"
+2026-11-30T08:14:08Z deploy[4121]: .npmrc: //registry.npmjs.org/:_authToken={{NPM}}
+2026-11-30T08:14:08Z deploy[4121]: git remote add gitlab https://oauth2:{{GITLAB}}@gitlab.example.com/acme/orders.git
+2026-11-30T08:14:09Z deploy[4121]: TWINE_PASSWORD={{PYPI}} twine upload dist/*
+2026-11-30T08:14:09Z deploy[4121]: sendgrid key {{SENDGRID}} loaded
+2026-11-30T08:14:10Z deploy[4121]: huggingface-cli login --token {{HUGGINGFACE}}
+2026-11-30T08:14:10Z deploy[4121]: shopify admin token {{SHOPIFY}}
+2026-11-30T08:14:11Z deploy[4121]: doctl auth init -t {{DIGITALOCEAN}}
+2026-11-30T08:14:11Z deploy[4121]: docker login -u acme -p {{DOCKER}}
+2026-11-30T08:14:12Z deploy[4121]: VAULT_TOKEN={{VAULT}} vault kv get secret/orders
+2026-11-30T08:14:12Z deploy[4121]: postman collection run 42 --postman-api-key {{POSTMAN}}
+2026-11-30T08:14:13Z deploy[4121]: oauth client_secret: {{GOOGLE_OAUTH}}
+2026-11-30T08:14:13Z deploy[4121]: linear sync using {{LINEAR}}
+2026-11-30T08:14:14Z deploy[4121]: POST https://{{SLACK_WEBHOOK}} -> 200
+2026-11-30T08:14:14Z deploy[4121]: sops: age recipient key {{AGE}}
+2026-11-30T08:14:15Z deploy[4121]: twilio api key {{TWILIO}}
+2026-11-30T08:14:15Z deploy[4121]: mailgun {{MAILGUN}}
+2026-11-30T08:14:16Z deploy[4121]: databricks configure --token {{DATABRICKS}}
+2026-11-30T08:14:16Z deploy[4121]: aliyun access key {{ALIBABA}}
+2026-11-30T08:14:17Z deploy[4121]: telegram bot {{TELEGRAM}} sends "release started"
+2026-11-30T08:14:17Z deploy[4121]: ./release --api-key {{CLI_KEY}} --region eu-west-1
+2026-11-30T08:14:18Z deploy[4121]: writing /etc/ssl/private/api.key:
+{{PEM}}
+2026-11-30T08:14:19Z deploy[4121]: retry: export GH_TOKEN={{GITHUB_CLASSIC}}
+2026-11-30T08:14:19Z deploy[4121]: release v2.14.0 done in 18.4 s
