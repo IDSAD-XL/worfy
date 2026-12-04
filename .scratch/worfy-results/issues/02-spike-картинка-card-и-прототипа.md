@@ -71,6 +71,7 @@ worfy.
 - [ ] (вручную) Владелец принял ADR с выбором способа (или с отказом от обоих).
   - needs: mac
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm typecheck` exit 0, `pnpm lint` exit 0, `node scripts/vitest-electron.mjs test/unit/e2e-card-snapshot-spike.test.ts` exit 0; pnpm test and ci-ok not run here · mac - · 5c8fd6e78d408c84a210bbbe78950e8e6acf709d
 
 ## Итог
 
