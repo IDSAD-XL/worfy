@@ -18,7 +18,7 @@ afterEach(() => {
 
 const AT = new Date(2026, 11, 4, 10, 0).getTime()
 const prompt = (at = AT): AgentEvent => ({ type: 'prompt', text: 'Ship the ticket', at })
-const use = (id: string, name: string, input: unknown, at = AT + 1000, parentToolUseId: string | null = null): AgentEvent => ({ type: 'tool_use', id, name, input, parentToolUseId, at })
+const call = (id: string, name: string, input: unknown, at = AT + 1000, parentToolUseId: string | null = null): AgentEvent => ({ type: 'tool_use', id, name, input, parentToolUseId, at })
 const done = (id: string, at = AT + 2000, parentToolUseId: string | null = null): AgentEvent => ({ type: 'tool_result', toolUseId: id, content: 'ok', isError: false, parentToolUseId, at })
 const thinking = (at: number, parentToolUseId: string | null = null): AgentEvent => ({ type: 'thinking', text: 'weighing', messageId: 'm1', parentToolUseId, at })
 const result = (at = AT + 9000): AgentEvent => ({
@@ -94,22 +94,22 @@ describe('the line of each tool, Claude Code and Codex', () => {
     ['fileChange', {}, 'Editing files'],
     ['mcp__github__search_issues', { query: 'is:open' }, 'Using search_issues'],
   ])('%s %j → %s', (name, input, line) => {
-    expect(main([prompt(), use('t1', name, input)])).toEqual({ key: 'tool:t1', text: line, since: AT + 1000 })
+    expect(main([prompt(), call('t1', name, input)])).toEqual({ key: 'tool:t1', text: line, since: AT + 1000 })
   })
 
   it('shows a file by its name only, never its folder', () => {
-    const line = main([prompt(), use('t1', 'Read', { file_path: '/Users/someone/secret-client/src/config.ts' })])
+    const line = main([prompt(), call('t1', 'Read', { file_path: '/Users/someone/secret-client/src/config.ts' })])
     expect(line?.text).toBe('Reading config.ts')
     expect(line?.text).not.toContain('secret-client')
   })
 
   it('cuts a command, a pattern and a file name to 48 characters', () => {
-    const command = main([prompt(), use('t1', 'commandExecution', { command: `node ${'x'.repeat(200)}` })])!.text
+    const command = main([prompt(), call('t1', 'commandExecution', { command: `node ${'x'.repeat(200)}` })])!.text
     expect(command).toBe(`Running node ${'x'.repeat(42)}…`)
     expect(command.length).toBe('Running '.length + 48)
-    const bash = main([prompt(), use('t1', 'Bash', { command: `echo one\n${'y'.repeat(100)}` })])!.text
+    const bash = main([prompt(), call('t1', 'Bash', { command: `echo one\n${'y'.repeat(100)}` })])!.text
     expect(bash).toBe('Running echo one')
-    const file = main([prompt(), use('t1', 'Read', { file_path: `/x/${'b'.repeat(120)}.md` })])!.text
+    const file = main([prompt(), call('t1', 'Read', { file_path: `/x/${'b'.repeat(120)}.md` })])!.text
     expect(file).toBe(`Reading ${'b'.repeat(47)}…`)
   })
 })
@@ -117,40 +117,40 @@ describe('the line of each tool, Claude Code and Codex', () => {
 describe('the main thread', () => {
   it('is «Thinking…» from the message, the call while it runs, «Thinking…» again from its answer', () => {
     expect(main([prompt()])).toEqual({ key: `thinking@${AT}`, text: 'Thinking…', since: AT })
-    expect(main([prompt(), use('t1', 'Read', { file_path: 'map.md' })])).toEqual({ key: 'tool:t1', text: 'Reading map.md', since: AT + 1000 })
-    expect(main([prompt(), use('t1', 'Read', { file_path: 'map.md' }), done('t1')])).toEqual({ key: `thinking@${AT + 2000}`, text: 'Thinking…', since: AT + 2000 })
+    expect(main([prompt(), call('t1', 'Read', { file_path: 'map.md' })])).toEqual({ key: 'tool:t1', text: 'Reading map.md', since: AT + 1000 })
+    expect(main([prompt(), call('t1', 'Read', { file_path: 'map.md' }), done('t1')])).toEqual({ key: `thinking@${AT + 2000}`, text: 'Thinking…', since: AT + 2000 })
   })
 
   it('has no line before the first message and after the end of the turn', () => {
     expect(main([])).toBeNull()
-    expect(main([prompt(), use('t1', 'Read', { file_path: 'map.md' }), done('t1'), result()])).toBeNull()
+    expect(main([prompt(), call('t1', 'Read', { file_path: 'map.md' }), done('t1'), result()])).toBeNull()
   })
 
   it('says the agent waits for an answer to a permission request, from the request, and goes back to the call after it', () => {
-    const events = [prompt(), use('t1', 'Bash', { command: 'rm -rf build' }), permission('r1', 't1')]
+    const events = [prompt(), call('t1', 'Bash', { command: 'rm -rf build' }), permission('r1', 't1')]
     expect(main(events)).toEqual({ key: 'wait:r1', text: 'Waiting for your permission', since: AT + 1500 })
     expect(main([...events, resolved('r1')])).toEqual({ key: 'tool:t1', text: 'Running rm -rf build', since: AT + 1000 })
   })
 
   it('says the agent waits for an answer to its question', () => {
     const question: AgentEvent = { type: 'question_request', requestId: 'q1', toolUseId: 't1', questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'A', description: '', preview: null }], multiSelect: false }], at: AT + 1500 }
-    const events = [prompt(), use('t1', 'AskUserQuestion', { questions: [] }), question]
+    const events = [prompt(), call('t1', 'AskUserQuestion', { questions: [] }), question]
     expect(main(events)).toEqual({ key: 'wait:q1', text: 'Waiting for your answer', since: AT + 1500 })
     const answered: AgentEvent = { type: 'question_resolved', requestId: 'q1', outcome: 'answered', answers: {}, at: AT + 1600 }
     expect(main([...events, answered])?.text).toBe('Asking you a question')
   })
 
   it('a request left open at the end of the turn does not outlive it', () => {
-    expect(main([prompt(), use('t1', 'Bash', { command: 'ls' }), permission('r1', 't1'), result(), prompt(AT + 20_000)])).toEqual({ key: `thinking@${AT + 20_000}`, text: 'Thinking…', since: AT + 20_000 })
+    expect(main([prompt(), call('t1', 'Bash', { command: 'ls' }), permission('r1', 't1'), result(), prompt(AT + 20_000)])).toEqual({ key: `thinking@${AT + 20_000}`, text: 'Thinking…', since: AT + 20_000 })
   })
 })
 
 describe('the lines of Subagents, by parentToolUseId', () => {
-  const task = use('task', 'Task', { description: 'Review the draft', subagent_type: 'worfy:critic' })
+  const task = call('task', 'Task', { description: 'Review the draft', subagent_type: 'worfy:critic' })
 
   it('a Subagent has its own line from its call; its steps change its line, never the main one', () => {
     expect(sub([prompt(), task], 'task')).toEqual({ key: `thinking@${AT + 1000}`, text: 'Thinking…', since: AT + 1000 })
-    const events = [prompt(), task, use('inner', 'Read', { file_path: '/a/b/draft.md' }, AT + 1500, 'task')]
+    const events = [prompt(), task, call('inner', 'Read', { file_path: '/a/b/draft.md' }, AT + 1500, 'task')]
     expect(sub(events, 'task')).toEqual({ key: 'tool:inner', text: 'Reading draft.md', since: AT + 1500 })
     expect(main(events)).toEqual({ key: 'tool:task', text: 'Critic is reviewing: Review the draft', since: AT + 1000 })
     const after = [...events, done('inner', AT + 1700, 'task'), thinking(AT + 1800, 'task')]
@@ -161,10 +161,10 @@ describe('the lines of Subagents, by parentToolUseId', () => {
   it('two Subagents at once have a line each', () => {
     const events = [
       prompt(),
-      use('a', 'Agent', { description: 'Find callers', subagent_type: 'Explore' }),
-      use('b', 'Agent', { description: 'Read the spec', subagent_type: 'Explore' }, AT + 1100),
-      use('a1', 'Grep', { pattern: 'toolStatus' }, AT + 1200, 'a'),
-      use('b1', 'Read', { file_path: 'spec.md' }, AT + 1300, 'b'),
+      call('a', 'Agent', { description: 'Find callers', subagent_type: 'Explore' }),
+      call('b', 'Agent', { description: 'Read the spec', subagent_type: 'Explore' }, AT + 1100),
+      call('a1', 'Grep', { pattern: 'toolStatus' }, AT + 1200, 'a'),
+      call('b1', 'Read', { file_path: 'spec.md' }, AT + 1300, 'b'),
     ]
     const { subagents } = agentStatusLines(agentStatusOf(events))
     expect([...subagents.entries()]).toEqual([
@@ -174,24 +174,24 @@ describe('the lines of Subagents, by parentToolUseId', () => {
   })
 
   it('a Subagent’s line goes when its call answers', () => {
-    expect(sub([prompt(), task, use('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task'), done('task', AT + 3000)], 'task')).toBeNull()
+    expect(sub([prompt(), task, call('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task'), done('task', AT + 3000)], 'task')).toBeNull()
   })
 
   it('a Subagent in the background keeps its line after its call answers, until it finishes', () => {
     const launched = [prompt(), task, subagent('started', 'task', true), done('task', AT + 1200)]
     expect(sub(launched, 'task')).toEqual({ key: `thinking@${AT + 1000}`, text: 'Thinking…', since: AT + 1000 })
-    const events = [...launched, use('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task')]
+    const events = [...launched, call('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task')]
     expect(sub(events, 'task')?.text).toBe('Reading draft.md')
     expect(sub([...events, result()], 'task')?.text).toBe('Reading draft.md')
     expect(sub([...events, subagent('finished', 'task')], 'task')).toBeNull()
   })
 
   it('a foreground Subagent does not outlive the end of the turn', () => {
-    expect(sub([prompt(), task, use('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task'), result()], 'task')).toBeNull()
+    expect(sub([prompt(), task, call('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task'), result()], 'task')).toBeNull()
   })
 
   it('a permission request of a Subagent’s call shows on the Subagent’s line, not the main one', () => {
-    const events = [prompt(), task, use('inner', 'Bash', { command: 'ls' }, AT + 1500, 'task'), permission('r1', 'inner', AT + 1600)]
+    const events = [prompt(), task, call('inner', 'Bash', { command: 'ls' }, AT + 1500, 'task'), permission('r1', 'inner', AT + 1600)]
     expect(sub(events, 'task')).toEqual({ key: 'wait:r1', text: 'Waiting for your permission', since: AT + 1600 })
     expect(main(events)?.text).toBe('Critic is reviewing: Review the draft')
   })
@@ -200,7 +200,7 @@ describe('the lines of Subagents, by parentToolUseId', () => {
 describe('one event at a time', () => {
   it('the line changes after one more event, from the status the earlier events left', () => {
     let status: AgentStatus = EMPTY_AGENT_STATUS
-    const events = [prompt(), use('t1', 'Read', { file_path: 'map.md' })]
+    const events = [prompt(), call('t1', 'Read', { file_path: 'map.md' })]
     events.forEach((event, index) => {
       status = nextAgentStatus(status, event, index)
     })
@@ -214,7 +214,7 @@ describe('one event at a time', () => {
   /** A turn of `length` events, as the store keeps it: the message, calls each with its answer, thinking, then `tail`. */
   function history(length: number, tail: readonly AgentEvent[] = []): AgentEvent[] {
     const events: AgentEvent[] = [prompt()]
-    for (let index = 0; events.length + 2 <= length - tail.length; index += 1) events.push(use(`t${index}`, 'Read', { file_path: `f${index}.md` }, AT + index), done(`t${index}`, AT + index))
+    for (let index = 0; events.length + 2 <= length - tail.length; index += 1) events.push(call(`t${index}`, 'Read', { file_path: `f${index}.md` }, AT + index), done(`t${index}`, AT + index))
     if (events.length < length - tail.length) events.push(thinking(AT + 8000))
     return [...events, ...tail]
   }
@@ -235,7 +235,7 @@ describe('one event at a time', () => {
     const events = history(4000)
     track(events)
     reads = 0
-    expect(agentStatusLines(track(counted([...events, use('last', 'Grep', { pattern: 'x' }, AT + 9000)]))).main?.text).toBe('Searching the files for “x”')
+    expect(agentStatusLines(track(counted([...events, call('last', 'Grep', { pattern: 'x' }, AT + 9000)]))).main?.text).toBe('Searching the files for “x”')
     expect(reads).toBeLessThanOrEqual(4)
   })
 
@@ -244,7 +244,7 @@ describe('one event at a time', () => {
     const events = history(5000)
     track(events, 0)
     reads = 0
-    const next = [...events.slice(1), use('last', 'Grep', { pattern: 'x' }, AT + 9000)]
+    const next = [...events.slice(1), call('last', 'Grep', { pattern: 'x' }, AT + 9000)]
     expect(agentStatusLines(track(counted(next), 1)).main).toEqual({ key: 'tool:last', text: 'Searching the files for “x”', since: AT + 9000 })
     expect(reads).toBeLessThanOrEqual(4)
     reads = 0
@@ -264,28 +264,28 @@ describe('one event at a time', () => {
     expect(reads).toBeLessThanOrEqual(4)
     // The next held delta joins it and a call comes in the same update; the oldest event goes.
     reads = 0
-    const next = [...joined.slice(1, -1), thinkingDelta('weighing it'), use('last', 'Grep', { pattern: 'x' }, AT + 9500)]
+    const next = [...joined.slice(1, -1), thinkingDelta('weighing it'), call('last', 'Grep', { pattern: 'x' }, AT + 9500)]
     expect(agentStatusLines(track(counted(next), 1)).main).toEqual({ key: 'tool:last', text: 'Searching the files for “x”', since: AT + 9500 })
     expect(reads).toBeLessThanOrEqual(5)
   })
 
   it('the tracker starts over when the list is not the one it saw plus new events', () => {
     const track = statusTracker()
-    track([prompt(), use('t1', 'Read', { file_path: 'a.md' })])
+    track([prompt(), call('t1', 'Read', { file_path: 'a.md' })])
     expect(agentStatusLines(track([prompt(AT + 50_000)])).main).toEqual({ key: `thinking@${AT + 50_000}`, text: 'Thinking…', since: AT + 50_000 })
     // Earlier events loaded before the first (a transcript read from its end): the count from the first goes down.
-    const late = [use('t2', 'Read', { file_path: 'b.md' }), done('t2')]
+    const late = [call('t2', 'Read', { file_path: 'b.md' }), done('t2')]
     track(late, 10)
     expect(agentStatusLines(track(late, 10)).main?.text).toBe('Thinking…')
     // The call t9 made before them still runs: only a pass from the new first event sees it.
-    expect(agentStatusLines(track([prompt(), use('t9', 'Write', { file_path: 'c.md' }), ...late], 8)).main?.text).toBe('Writing c.md')
+    expect(agentStatusLines(track([prompt(), call('t9', 'Write', { file_path: 'c.md' }), ...late], 8)).main?.text).toBe('Writing c.md')
   })
 })
 
 describe('the end of a turn without a `result`', () => {
-  const task = use('task', 'Task', { description: 'Review the draft', subagent_type: 'worfy:critic' })
+  const task = call('task', 'Task', { description: 'Review the draft', subagent_type: 'worfy:critic' })
   const state = (value: 'idle' | 'error' | 'closed' | 'busy', at = AT + 5000): AgentEvent => ({ type: 'state', state: value, error: value === 'error' ? 'crashed' : null, at })
-  const running = [prompt(), task, use('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task'), permission('r1', 'inner', AT + 1600)]
+  const running = [prompt(), task, call('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task'), permission('r1', 'inner', AT + 1600)]
 
   it.each(['idle', 'error', 'closed'] as const)('state %s ends the main line, the foreground Subagents’ lines and what waited', (value) => {
     const events = [...running, state(value)]
@@ -299,7 +299,7 @@ describe('the end of a turn without a `result`', () => {
     expect(sub([...running, state('busy')], 'task')?.text).toBe('Waiting for your permission')
   })
 
-  const background = [prompt(), task, subagent('started', 'task', true), done('task', AT + 1200), use('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task')]
+  const background = [prompt(), task, subagent('started', 'task', true), done('task', AT + 1200), call('inner', 'Read', { file_path: 'draft.md' }, AT + 1500, 'task')]
 
   it('a Subagent in the background outlives the Session going idle', () => {
     expect(sub([...background, state('idle')], 'task')?.text).toBe('Reading draft.md')
