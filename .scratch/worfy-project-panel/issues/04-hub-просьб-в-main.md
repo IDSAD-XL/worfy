@@ -45,13 +45,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решение», 4; «Ре�
 - [ ] Contract test: событие источника меняет список у окна; одинаковый список второй раз не отправляется; сборка не
       чаще раза в секунду на Project.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 · mac - · 1f7920182530bc83ba608cb899435d744322dcad
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 (18 tests) · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
 - [ ] Contract test: окно Linked machine видит просьбы только Project-ов с доступом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/unit/link-access.test.ts` exit 0 · mac - · 1f7920182530bc83ba608cb899435d744322dcad
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts test/unit/link-access.test.ts` exit 0 · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
 - [ ] Contract test: «Sent» и Dismiss переживают перезапуск hub-а и лежат в папке данных Project-а; в репозиторий
       Project-а ничего не записано.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 · mac - · 1f7920182530bc83ba608cb899435d744322dcad
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts` exit 0 · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
 - [ ] Сценарий бюджета ADR-0116 для hub-а: p99 не больше 50 мс, ни одной остановки дольше 200 мс.
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t asks-hub` exit 0 (p99 1.5 ms, max 30.5 ms) · mac - · 1f7920182530bc83ba608cb899435d744322dcad
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t asks-hub` exit 0 (real askSources over a real ScheduleStore; p99 2.5 ms, max 57.8 ms) · mac - · 156d379a35973b4fd0edf3f684abc381c7b9af11
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -69,21 +73,32 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Решение», 4; «Ре�
   `Blocked reason:` в момент отправки, без слов владельца) и Run-ы с Dismiss. `markSent` (`hub.ts:142`) и `dismissRun`
   (`hub.ts:162`) пишут файл сразу; новый hub читает его при первой сборке. Через 24 часа без перемены Ticket-а hub сам
   собирает список ещё раз — «Not recorded yet».
-- `app.ts` — источники приложения (`askSources`, `app.ts:102`; `appAsksHub`, `app.ts:294`): SessionRegistry (открытые
-  вопросы и разрешения, `error` с текстом события `state`), workflow model каждого Project-а через `followWorkflows`,
-  группа Ready to check сервиса Acceptance, PR inbox, journal Autopilot-а (последний Run читается из файла один раз, потом
-  ведётся по строкам) и состояние Autopilot-а (Run, прерванный перезапуском, и «unknown side effects»), Schedules и их
-  история.
+- `sources.ts` — источники hub-а (`askSources`, `sources.ts:105`) над частями приложения (`AppAskParts`,
+  `sources.ts:83`), без импортов приложения: SessionRegistry (открытые вопросы и разрешения, `error` с текстом события
+  `state`), workflow model каждого Project-а через `followWorkflows`, группа Ready to check сервиса Acceptance, PR inbox,
+  journal Autopilot-а (последний Run читается из файла один раз, потом ведётся по строкам) и состояние Autopilot-а (Run,
+  прерванный перезапуском, и «unknown side effects»), Schedules и их история. Время открытого запроса и `error` Session-и —
+  когда hub впервые их увидел (`sources.ts:134-150`): события запросов в main приходят без `at`, и сборка по
+  постороннему поводу даёт тот же список. Schedules и история читаются один раз и держатся в памяти до события `changed`
+  store-а (`sources.ts:168`, `:285`), так что сборка не читает файлов.
+- `app.ts` — части приложения (`appAskParts`, `app.ts:15`) и один hub (`appAsksHub`, `app.ts:37`).
+
+Состояние Autopilot-а приходит hub-у через новый `src/main/autopilot/state-listeners.ts`: Autopilot приложения в своём
+`onChange` (`src/main/ipc/autopilot.ts:274`) отдаёт туда каждое опубликованное состояние, hub слушает его
+(`sources.ts:298`). Так Run, прерванный перезапуском, даёт просьбу Resume без строки journal-а. `src/main/ipc/autopilot.ts`
+не из «Где в коде» — правка в две строки (импорт и вызов); отдельный модуль — чтобы hub не тянул `ipc/autopilot.ts` и не
+создавал Autopilot.
 
 Канал — `src/shared/ipc/asks.ts`: `asks.get` (`{ projectId }` → список) и `asks.changed`, оба `project` и `read`.
 Обработчики — `src/main/ipc/asks.ts`: окно подписывается первым `asks.get` и получает `asks.changed` любого Project-а.
 Linked machine не видит Project-ы `localOnly`: `asks.get` отвечает «No Project with id …», событий о них ей не шлют
 (`ipc/asks.ts:34`, `:37`), даже если Project стал local-only после подписки.
 
-Сценарий бюджета ADR-0116 — `asks-hub` в `test/contract/main-thread-budget.test.ts` (`asksHub`): 30 Project-ов с
-Ticket-ами тяжёлой workflow model и четырьмя Session-ами с вопросом, перемена одного Project-а каждые 10 мс и всех — каждые
-300 мс, промежуток между сборками в 10 раз короче, как у остальных сценариев. На Mac под нагрузкой eval-а: p99 1,5 мс,
-max 10,6–30,5 мс.
+Сценарий бюджета ADR-0116 — `asks-hub` в `test/contract/main-thread-budget.test.ts` (`asksHub`): настоящий `askSources`
+над настоящим `ScheduleStore` (20 Schedule-ов в папке fixture), 30 Project-ов с Ticket-ами тяжёлой workflow model и
+четырьмя Session-ами с вопросом, перемена одного Project-а каждые 10 мс и всех — каждые 300 мс, промежуток между
+сборками в 10 раз короче, как у остальных сценариев. На Mac под нагрузкой eval-а: p99 2–2,5 мс, max 55,9–57,8 мс.
+Ревью раунда 1 предложило на выбор настоящий store в сценарии или Schedules в памяти — сделано и то и другое.
 
 Выбор, где Ticket молчит:
 
@@ -99,6 +114,6 @@ max 10,6–30,5 мс.
 - Session, прерванная перезапуском, и Product Session, которая ждёт, здесь всегда `null`: их источники
   (`src/main/agent/continuity.ts`, `src/main/product/topic.ts`) — в «Где в коде» Ticket-а 08.
 - Время просьбы «unknown side effects» — `null`: состояние Autopilot-а его не несёт.
-- Строка journal-а любого вида зовёт сборку Project-а: вместе с ней меняется состояние Autopilot-а, а отдельного события
-  у него для hub-а нет. Сборка всё равно не чаще раза в секунду.
+- Строка journal-а любого вида зовёт сборку Project-а, как и каждое состояние Autopilot-а. Сборка всё равно не чаще
+  раза в секунду.
 - Dismiss хранит 20 последних Run-ов: просьбу даёт только последний Run Project-а.

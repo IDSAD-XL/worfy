@@ -122,7 +122,7 @@ Code: `src/main/ipc/asks.ts:29-41` · key lines: 32, 34, 37
 
 ## 6. Journal Autopilot-а: просьба Resume переживает перезапуск
 
-Code: `src/main/asks/app.ts:212-222` · key lines: 213, 217, 218, 221
+Code: `src/main/asks/sources.ts:249-259` · key lines: 250, 254, 255, 258
 
 ```ts
       const onLine = (line: JournalEvent): void => {
@@ -146,7 +146,85 @@ Code: `src/main/asks/app.ts:212-222` · key lines: 213, 217, 218, 221
 - Требование: [Что происходит](../issues/04-hub-просьб-в-main.md#что-происходит)
 - Риски и пробелы test-ов: строку, которую дописал наблюдатель снаружи worfy, hub не слышит до следующего чтения файла.
 
-## 7. Что сознательно не меняли
+## 7. Время просьбы — когда hub впервые её увидел
+
+Code: `src/main/asks/sources.ts:134-150` · key lines: 136, 139, 143, 148, 149
+
+```ts
+        // A request event of main carries no `at` (only the renderer stamps one): its time is when it was first seen,
+        // kept while it stays open, so a build for another reason gives the same Ask (and sends nothing).
+        const seen = firstSeen.get(info.sessionId) ?? new Map<string, number>()
+        const open = new Map<string, number>()
+        const requests = (parts.sessions.find(info.sessionId)?.openRequests() ?? []).map((event) => {
+          const at = event.at ?? seen.get(event.requestId) ?? now
+          open.set(event.requestId, at)
+          return requestOf({ ...event, at }, now)
+        })
+        if (open.size > 0) firstSeen.set(info.sessionId, open)
+        else firstSeen.delete(info.sessionId)
+        let error: AskSourceSession['error'] = null
+        if (info.state === 'error') {
+          // In `error` before the hub heard its `state` event: the error's time is when the hub first saw it.
+          error = errors.get(info.sessionId) ?? { text: SESSION_ERROR, at: now }
+          errors.set(info.sessionId, error)
+        } else errors.delete(info.sessionId)
+```
+
+- Что делает: события вопроса и разрешения в main приходят без `at` (время ставит только окно). Hub запоминает, когда
+  впервые увидел каждый открытый запрос Session-и и её `error`, и держит это время, пока запрос открыт.
+- Почему здесь: ревью PR #2619 (раунд 1) нашло, что время просьбы было временем сборки: любая посторонняя перемена
+  давала другой список и лишнюю рассылку. Пункт 1 «Что строить»: одинаковый ответ второй раз не уходит.
+- Без него: каждое событие любого источника Project-а будило бы окно и сдвигало «ждёт с» у всех вопросов.
+- Требование: [Что строить](../issues/04-hub-просьб-в-main.md#что-строить)
+- Риски и пробелы test-ов: после перезапуска worfy время открытого запроса — время первой сборки нового hub-а.
+
+## 8. Run, прерванный перезапуском, — без строки journal-а
+
+Code: `src/main/ipc/autopilot.ts:268-275` · key lines: 272, 273, 274
+
+```ts
+    onChange: (state: AutopilotState) => {
+      // Which Run owns the Project's Orchestrator, for live-sessions.json (worfy-continuity ticket 03).
+      tellLiveSessions((live) => live.autopilot(state))
+      if (state.status === 'stopped') heldMayGo(state.projectId)
+      toEveryWindow((target) => emit(target, autopilotChanged, state))
+      // The hub of Asks (worfy-project-panel ticket 04): a Run cut off by a restart is an Ask without a journal line.
+      tellAutopilotState(state)
+    },
+```
+
+- Что делает: каждое состояние, которое Autopilot приложения публикует окнам, уходит и в
+  `src/main/autopilot/state-listeners.ts`; hub (`sources.ts:298`) слушает его и собирает список Project-а.
+- Почему здесь: Run, прерванный перезапуском, и «unknown side effects» меняют состояние Autopilot-а без строки
+  journal-а — ревью раунда 1 нашло, что просьба `run-cut-off` не появлялась. Отдельный модуль — чтобы hub не тянул
+  `src/main/ipc/autopilot.ts` и не создавал Autopilot. Файл не из «Где в коде» Ticket-а: правка в две строки.
+- Без него: просьба Resume прерванного Run-а появлялась бы только при следующей строке journal-а.
+- Требование: [Что строить](../issues/04-hub-просьб-в-main.md#что-строить)
+- Риски и пробелы test-ов: сам вызов в `onChange` своим test-ом не покрыт; test проверяет слушателей и источник hub-а.
+
+## 9. Schedules читаются один раз до события `changed`
+
+Code: `src/main/asks/sources.ts:285-290` · key lines: 286, 287, 288, 290
+
+```ts
+      const onSchedules = (projectId: string): void => {
+        schedules.delete(projectId)
+        allSchedules = null
+        tell(projectId)
+      }
+      parts.schedules.on('changed', onSchedules)
+```
+
+- Что делает: store Schedule-ов читает файлы при каждом вызове; hub держит Schedules и их историю в памяти и читает
+  заново только после `changed` store-а (его шлёт каждая запись Schedule-а и его истории).
+- Почему здесь: ревью раунда 1 нашло синхронные чтения файлов на каждой сборке; сценарий бюджета теперь меряет
+  настоящий `askSources` над настоящим `ScheduleStore` с двадцатью Schedule-ами.
+- Без него: каждая сборка любого Project-а читала бы с диска все Schedules и историю его Schedule-ов в main-потоке.
+- Требование: [Что строить](../issues/04-hub-просьб-в-main.md#что-строить)
+- Риски и пробелы test-ов: файл, который поменяли снаружи worfy, hub не увидит до следующего `changed` или
+  перезапуска.
+
+## 10. Что сознательно не меняли
 
 Session, прерванная перезапуском, и Product Session, которая ждёт, в источниках приложения всегда `null`: их источники —
 в «Где в коде» Ticket-а 08. Окна (панель, sidebar) этот Ticket не трогает: открыты PR Ticket-а 03 и Epic-а
@@ -154,14 +232,15 @@ Session, прерванная перезапуском, и Product Session, ко
 
 - Требование: [Где в коде](../issues/04-hub-просьб-в-main.md#где-в-коде)
 
-## 8. Как проверено
+## 11. Как проверено
 
-`node scripts/vitest-electron.mjs` по десяти файлам (новый `test/contract/asks-hub.test.ts`, `test/unit/asks.test.ts`,
-`test/unit/link-access.test.ts`, `test/contract/ipc.test.ts`, `test/contract/main-ipc-wiring.test.ts`,
-`test/contract/project-pulse.test.ts`, `test/contract/push-channels.test.ts`, `test/contract/linked-ipc.test.ts`,
-`test/contract/ipc-renderer.test.tsx`, `test/contract/main-thread-budget.test.ts`) — exit 0. Сценарий `asks-hub` под
-`WORFY_PERF_BUDGET=full` — exit 0, p99 1,5 мс. `pnpm typecheck` и `pnpm lint` — exit 0. Шесть мутантов hub-а,
-обработчика и источников — каждый красный в `test/contract/asks-hub.test.ts`.
+`node scripts/vitest-electron.mjs` по десяти файлам (`test/contract/asks-hub.test.ts` — 18 test-ов,
+`test/unit/asks.test.ts`, `test/unit/link-access.test.ts`, `test/contract/ipc.test.ts`,
+`test/contract/main-ipc-wiring.test.ts`, `test/contract/project-pulse.test.ts`, `test/contract/push-channels.test.ts`,
+`test/contract/linked-ipc.test.ts`, `test/contract/ipc-renderer.test.tsx`, `test/contract/main-thread-budget.test.ts`) —
+exit 0; десять contract test-ов, которые грузят `src/main/ipc/autopilot.ts`, — exit 0. Сценарий `asks-hub` под
+`WORFY_PERF_BUDGET=full` — exit 0, p99 2,5 мс, max 57,8 мс. `pnpm typecheck` и `pnpm lint` — exit 0. Четырнадцать
+мутантов hub-а, обработчика и источников — каждый красный в `test/contract/asks-hub.test.ts`.
 
 - Требование: [Готово, когда](../issues/04-hub-просьб-в-main.md#готово-когда)
 
