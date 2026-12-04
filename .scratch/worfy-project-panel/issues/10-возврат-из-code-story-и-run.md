@@ -34,10 +34,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», 10; «Решено советни�
 
 - [ ] Test: Code story, открытая из разговора Session, по Esc возвращает в эту Session; открытая с Canvas — на Canvas.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx` exit 0 · mac - · 86223cd06031284f85145101a5b990cffdacb1c8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx` exit 0 · mac - · 64d56c9d14c0cc0a9365e07f1b1d578079c14981
 - [ ] Test: Run, открытый из разговора, по Esc возвращает в разговор.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx` exit 0 · mac - · 86223cd06031284f85145101a5b990cffdacb1c8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx` exit 0 · mac - · 64d56c9d14c0cc0a9365e07f1b1d578079c14981
 - [ ] Test: открытые из Command palette и уведомления ведут себя как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx test/unit/palette-commands.test.tsx` exit 0 · mac - · 86223cd06031284f85145101a5b990cffdacb1c8
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/view-return.test.tsx test/unit/palette-commands.test.tsx test/unit/flight-recorder-stop-toast.test.ts` exit 0 · mac - · 64d56c9d14c0cc0a9365e07f1b1d578079c14981
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
