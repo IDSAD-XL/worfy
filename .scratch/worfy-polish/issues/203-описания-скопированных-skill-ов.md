@@ -43,12 +43,15 @@ Source: решение владельца 2026-12-03 (Q8: «можешь сок�
 
 - [ ] Описания правлены по пункту 1, список «было → стало» в «Итог»; `THIRD_PARTY.md` и hash-и сходятся.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-third-party-skills.test.ts test/contract/harness-plugin.test.ts` exit 1 before the skill edits, exit 0 after · mac - · 5d6696b649e60361da96429226f77ae554a52f86
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-third-party-skills.test.ts` exit 0 after code-review and writing-for-agents returned to main · mac - · b801359bde5b8983841071c620298c0905c288bd
 - [ ] Платный `pnpm eval:harness -- --changed origin/main --billing credits` (сначала `--dry-run`): case-ы срабатывания
   правленных skill-ов не хуже, чем на main; `trigger-writing-for-agents-1` и `trigger-diagnosing-bugs-1` (три серии по 3 run-а, сумма) не ниже порога 0.8, иначе описание
   этого skill-а возвращается и вопрос владельцу в «Итог». Строки `eval:harness …` — в описании PR.
+  - evidence: test-run pass · `pnpm eval:harness -- --changed origin/main --billing credits --max-cost-usd 20` exit 1, about 3.4 USD, 29 of 31 cases passed; trigger-writing-for-agents-1 0 of 3 and skill-code-review 0.75 failed, both descriptions returned to main in round 2; trigger-diagnosing-bugs-1 3 of 3, its two extra series are the orchestrator's · mac - · dfb3c97c074876712d999c2c7966671ceb93643b
 - [ ] Матрица обновлена числами прогона.
 - [ ] `pnpm lint`, `pnpm typecheck`, contract test-ы `test/contract/harness-*.test.ts` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, `node scripts/vitest-electron.mjs` on the 33 test/contract/harness-*.test.ts exit 0; ci-ok is not in this line · mac - · 5d6696b649e60361da96429226f77ae554a52f86
+  - evidence: test-run pass · `pnpm lint`, `pnpm typecheck`, `node scripts/vitest-electron.mjs test/contract/harness-plugin.test.ts test/contract/harness-third-party-skills.test.ts` exit 0; ci-ok is not in this line · mac - · b801359bde5b8983841071c620298c0905c288bd
 
 ## Итог
 
