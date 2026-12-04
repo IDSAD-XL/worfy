@@ -298,6 +298,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'docs.open',
     'docs.read',
     'ecoMode.read',
+    // The summary of an Epic's returns (worfy-ticket-path ticket 06): paths read with gh and git, nothing written.
+    'epicReturns.read',
     // The switch "Code stories for PRs" reads the Profile through bin/profile-set --read (worfy-code-stories ticket 03), as ecoMode.read.
     'codeStoriesSetting.read',
     // The Integrations of the Machine and how the Project uses them, and their status: no secret in either (worfy-integrations ticket 03).
