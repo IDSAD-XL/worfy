@@ -35,6 +35,34 @@
   border-bottom: 1px solid var(--border);
   min-width: 0;
   overflow: hidden;
+  /* Its width says whether «← Orchestrator» shows its word (below). */
+  container: w-session-bar / inline-size;
+}
+
+/* «← Orchestrator» in the header of any Session but the Orchestrator (worfy-project-panel ticket 03,
+   project-panel/ToOrchestrator.tsx): the arrow alone, as wide as the icon it stands in place of, so a header short
+   of room loses nothing to it (at 1280 px the model's name keeps 18 px); its word only in a header with room to spare. */
+.w-session__button.w-session__to-orchestrator {
+  width: 24px;
+  padding: 0;
+  justify-content: center;
+}
+
+.w-session__to-orchestrator-word {
+  display: none;
+}
+
+@container w-session-bar (width >= 1400px) {
+  .w-session__button.w-session__to-orchestrator {
+    width: auto;
+    padding: 0 9px 0 7px;
+    gap: 0;
+  }
+
+  .w-session__to-orchestrator-word {
+    display: inline;
+    white-space: pre;
+  }
 }
 
 /* A Product Session's header as the owner's prototype has it (worfy-product-session ticket 22): 48 px on
@@ -43,8 +71,8 @@
   height: 48px;
   background: var(--toolbar);
   border-bottom-color: var(--toolbar-border);
-  /* Its width sets what gives way when it is short of room (worfy-polish ticket 137, below). */
-  container: w-session-header / inline-size;
+  /* Its width sets what gives way when it is short of room (worfy-polish ticket 137, below); `w-session-bar` as every header. */
+  container: w-session-header w-session-bar / inline-size;
 }
 
 .w-session--product .w-session__title {
@@ -309,8 +337,9 @@
   color: var(--text-secondary);
 }
 
-/* Body: the transcript column and the rail */
+/* Body: the transcript column and the rail, or the Project panel, which a narrow window opens over the column */
 .w-session__body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;

@@ -134,6 +134,9 @@ test('a Subagent window leads back to its parent, and the palette goes to the Or
     writeSubagent(sessionId!, SCOUT, { agentType: 'scout', toolUseId: 'toolu_fake_scout', parentAgentId: IMPL, spawnDepth: 2, requestShape: 'background' }, 'Scouting.')
     writeSession(sessionId!)
 
+    // The Orchestrator's rail is the tab Session of its Project panel (worfy-project-panel ticket 03), which opens on
+    // Work; back from a Subagent's window the panel shows the tab it was left on.
+    await view.getByTestId('project-panel').getByRole('tab', { name: 'Session' }).click()
     const rail = view.getByTestId('subagents-rail')
     const row = (agentId: string) => rail.locator(`[data-testid="subagents-rail-row"][data-subagent-id="${agentId}"]`)
     await expect(row(IMPL)).toBeEnabled({ timeout: ms(10_000) })

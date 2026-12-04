@@ -385,6 +385,25 @@ the Session opened last in this Project while its Node is on the Canvas, and oth
 choice lives as long as the window. The Session picker lists the Orchestrator first, then the running Sessions, then the
 rest. Subagents are not in it.
 
+**Project panel.** Right of a Session's transcript stands the rail: Binding and Subagents. The Orchestrator has the
+Project panel in its place, and no other Session has it; it shows once the Layout names the Node the Orchestrator. Its tabs
+are Work and Session, walked with ← and → once a tab has the focus; only the open tab is drawn. It opens on Work; back
+from a Subagent's window it shows the tab it was left on, until the window is reloaded. Session holds the rail's
+blocks as they were. Work holds the sections of the Project's work, and a section opens the details of a row in place of
+the sections, with "← Work" back; in this build the sections are still empty. The panel is 320 pixels wide. Its left
+edge drags it from 320 to 640 pixels, and so do ← and → on that edge; a double click puts back 320. The width is kept in
+the app settings of the Machine, as the sidebar's. The conversation keeps at least 360 pixels: short of room the panel
+narrows to 320 pixels, then folds into a strip of 40 pixels at the window's right edge. A click on the strip opens the
+panel over the conversation, and Esc closes it again. With the sidebar at its default width, a window 1280 pixels wide
+shows the whole panel and one 800 pixels wide the strip. The chevron right of the tabs, "Collapse the Project panel",
+folds it into the strip by choice, kept on the Machine too; a click on the strip in a window with room unfolds it. Toasts
+and Getting started stand at the right edge of the conversation, left of the panel, of the strip and of the panel opened
+over it, as far as a whole toast still fits in the window; on any other view and in focus mode, at the window's edge.
+Every other Session, a read-only
+one too, has "← Orchestrator" at the start of its header, in place of the Session's icon; it opens the Orchestrator's
+conversation, as the palette's "Go to Orchestrator" does. A header under 1400 pixels wide shows its arrow alone, so the
+header loses no room to it; the button's name and tooltip still say where it goes. A Subagent's window keeps its arrow back to its parent instead.
+
 The transcript follows new messages while the reader is at its bottom. Once they scroll up, a round arrow button at its
 bottom right, "Jump to latest", goes down to the newest message (at once with Reduce motion) and follows again; it is
 not shown at the bottom. A dot on it says that new rows came below since the reader left the bottom. The transcript of a
@@ -579,6 +598,7 @@ for a process also asks the system.
 | Events, settings and channels | `src/shared/agent/events.ts`, `src/shared/agent/settings.ts`, `src/shared/ipc/agent.ts`, `src/shared/ipc/sessions.ts`, `src/shared/ipc/orchestrator.ts` |
 | Handlers | `src/main/ipc/agent.ts`, `src/main/ipc/sessions.ts`, `src/main/ipc/orchestrator.ts`, `src/main/ipc/session-autocompact.ts` |
 | Session view | `src/renderer/session/SessionView.tsx`, `src/renderer/session/MessageInput.tsx`, `src/renderer/session/navigation.ts` |
+| Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
 | Drafts of the input fields | `src/renderer/session/drafts.ts` |
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
@@ -660,7 +680,7 @@ the running ones. A click opens the row, and that choice is not saved. These Nod
 moved by hand. They move with the Session's Node. A Subagent's Node dragged onto a Ticket or an Epic frame binds it, and the
 Node goes back to its place.
 
-**In the Session view.** The rail lists them newest first, with a "Done (N)" group that adds " · N interrupted". The group's
+**In the Session view.** The rail (the tab Session of the Orchestrator's Project panel) lists them newest first, with a "Done (N)" group that adds " · N interrupted". The group's
 open state is kept per Session in the window's memory. With none there, the block says "No Subagents yet". A click opens the
 Subagent's transcript, read-only.
 

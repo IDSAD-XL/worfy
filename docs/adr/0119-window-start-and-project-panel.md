@@ -95,8 +95,8 @@ Ticket-ов 02–11 Epic-а.
      владельца уходят целиком: переспросить Orchestrator во время Run-а не может (spec, «Риски»).
 
 5. **Где живёт состояние; в репозиторий ничего не пишется** (spec, «Решения по реализации», «Где живёт состояние»).
-   - Ширина Project panel (400 px, от 320 до 640), её сложенность и стартовый вид «Open worfy on» — настройки Machine,
-     как ширина sidebar-а (`src/main/settings/store.ts`).
+   - Ширина Project panel (от 320 до 640 px; по умолчанию 320 px, было 400 — Amendment 2026-12-04), её сложенность и
+     стартовый вид «Open worfy on» — настройки Machine, как ширина sidebar-а (`src/main/settings/store.ts`).
    - «Sent» ответа на Ticket и Dismiss остановленного Run-а — файлы в папке данных Project-а (`<Project data folder>` в
      `WORFY_DATA_DIR`), Amendment [ADR-0005](0005-worfy-own-state-inventory.md) от 2026-12-04. Пишет только main.
    - В репозиторий Project-а, в Ticket и в Profile worfy ничего не пишет ([ADR-0002](0002-worfy-is-a-view-over-the-workflow.md)):
@@ -137,3 +137,15 @@ Ticket-ов 02–11 Epic-а.
   и Wave стояла бы до его конца.
 - **Pass и Fail во время Run-а — тоже в очередь.** Не выбран: решение Q6 Epic-а `worfy-acceptance` (2026-11-20) владелец
   оставил (Q47).
+
+## Amendments
+
+- 2026-12-04, пункт 5: ширина Project panel по умолчанию — 320 px, самая узкая, а не 400 (пределы 320–640 те же).
+  Причина: worfy открывается в окне 1280 × 800 снаружи. Внутри это 1280 px на macOS и 1264 px на Windows: 16 px
+  занимает рамка окна. Sidebar по умолчанию — 264 px. Панель в 400 px оставляла разговору Orchestrator-а 616 px на
+  macOS и 600 px на Windows. Строке ввода нужно 672 px на macOS, чтобы Send стоял на строке pickers. На Windows Send
+  держался при 676 px (решение владельца по кнопке Modes от 2026-11-05; `test/e2e/session-controls.spec.ts`). С 320 px
+  у разговора 696 px на macOS и 680 px на Windows. Первая попытка, 336 px, давала на Windows 664 px, и Send уходил
+  под pickers (CI run 47418843769). Решение Orchestrator-а при ревью PR #2615 (Ticket 03 Epic-а
+  `worfy-project-panel`); владелец может его отменить. Файл настроек без ширины берёт новое значение по умолчанию;
+  ширина, которую человек сохранил, остаётся как есть. spec.md (строка о 400 px) не менялся.

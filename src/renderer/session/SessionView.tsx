@@ -9,6 +9,9 @@ import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
 import { earlierControl, loadEarlierTranscript, loadEarlierUntil, sessionTranscriptNow, useSessionTranscript } from '../claude-home/useClaudeHome'
 import { invoke } from '../ipc'
+import { ProjectPanel } from '../project-panel/ProjectPanel'
+import type { WorkSection } from '../project-panel/work-sections'
+import { ToOrchestrator } from '../project-panel/ToOrchestrator'
 import { writeAction } from '../projects/read-only'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { showToast } from '../toast/toasts'
@@ -34,7 +37,8 @@ import { SideQuestions } from './SideQuestions'
 import { SnippetRuns } from './SnippetTerminal'
 import { SessionStateChip } from './SessionStateChip'
 import { useSessionNodeView } from './node-sessions'
-import { railBlocks, type RailBlock, type RailBlockProps } from './rail/index'
+import { railBlocks, type RailBlock } from './rail/index'
+import { SessionRail } from './SessionRail'
 import { useShowSession } from './shown-session'
 import { ensureAgentEvents, joinPastAndLive, keepsTurnBeforeResume, useSessionControls, useSessionLog } from './store'
 import { Transcript } from './Transcript'
@@ -50,7 +54,9 @@ import './session.css'
 // effort, permission mode and the share of the week (once its Cost), and an Interrupt button; the transcript; the input field, whose bar holds the chip of its MCP
 // servers (composer/McpServers.tsx, worfy-mcp-live ticket 09); and on the right the rail, made of the blocks in
 // rail/ (rail/index.ts). It shows the Session a double click on its Node opened (navigation.ts),
-// or else the active Project's Orchestrator.
+// or else the active Project's Orchestrator. The Orchestrator has the Project panel in place of the rail, whose
+// tab Session holds the rail's blocks (project-panel/ProjectPanel.tsx, worfy-project-panel ticket 03); every other
+// Session has «← Orchestrator» in its header.
 //
 // A Session that already has a transcript file — resumed on its Node, or the Orchestrator's saved
 // Session after a restart of worfy — shows the turns the file holds first, read as the read-only
@@ -123,24 +129,13 @@ function sessionFacts(events: readonly AgentEvent[]): { model: string | null; pe
   return { model, permissionMode }
 }
 
-function SessionRail({ blocks, ...props }: RailBlockProps & { blocks: readonly RailBlock[] }) {
-  if (blocks.length === 0) return null
-  return (
-    <aside className="w-session__rail" aria-label="Session details" data-testid="session-rail">
-      {blocks.map(({ id, Component }) => (
-        <section key={id} className="w-session__rail-block" data-block={id}>
-          <Component {...props} />
-        </section>
-      ))}
-    </aside>
-  )
-}
-
 interface SessionPanelProps {
   projectId: string
   projectName: string | undefined
   nodeId: string
   blocks: readonly RailBlock[]
+  /** The sections of the Project panel's tab Work; its own (ProjectPanel.tsx, work-sections.ts) by default. */
+  workSections?: readonly WorkSection[] | undefined
 }
 
 function Interrupt({ onClick, disabled, testId }: { onClick: () => void; disabled: boolean; testId: string }) {
@@ -185,7 +180,7 @@ function SessionShare({ projectId, sessionId, vendor, cost }: { projectId: strin
 }
 
 /** One Session in full; exported for tests, which pass their own rail blocks. */
-export function SessionPanel({ projectId, projectName, nodeId, blocks }: SessionPanelProps) {
+export function SessionPanel({ projectId, projectName, nodeId, blocks, workSections }: SessionPanelProps) {
   // The Orchestrator's view, or that of a Session worfy runs on a Session Node (ticket 18).
   const orchestrator = useOrchestratorView(nodeId)
   const nodeSession = useSessionNodeView(projectId, nodeId)
@@ -236,6 +231,11 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
   // The kind of a Session Node: its view's, else the one its Node saved, so the body does not change once the view arrives.
   const savedKind = savedNode?.data.kind
   const product = orchestrator === undefined && (nodeSession?.kind ?? savedKind) === 'product'
+  // The Project panel stands by the Layout, not by the Orchestrator's view (worfy-project-panel ticket 03): a Node
+  // the Layout names the Orchestrator, so it never stands for a moment beside another Session. Any other Session —
+  // by the Layout, or by its view while the Layout is not read — has «← Orchestrator» in its header.
+  const orchestratorNode = savedNode?.kind === ORCHESTRATOR_KIND
+  const otherSession = savedNode !== undefined ? !orchestratorNode : orchestrator === undefined && nodeSession !== undefined
   // ⌘F (worfy-ui ticket 26): the live events and the transcript before them; main searches the part
   // of the file not read yet — only once the window shows a turn from before Resume (pastSettled).
   const logRef = useRef<HTMLDivElement>(null)
@@ -385,12 +385,14 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
   return (
     <div className={`w-session${product ? ' w-session--product' : ''}`} data-testid="session-view" data-session-id={sessionId ?? undefined} data-node-id={nodeId} data-transcript-events={past.events.length}>
       <header className="w-session__header" data-toast-keep-out="">
-        {/* A Product Session carries the prototype's violet label in place of the icon (worfy-product-session ticket 27). */}
+        {otherSession ? <ToOrchestrator projectId={projectId} /> : null}
+        {/* A Product Session carries the prototype's violet label in place of the icon (worfy-product-session ticket 27);
+            another Session's «← Orchestrator» stands where the icon stood, as wide, so the header loses no room. */}
         {product ? (
           <span className="w-session__product-label" title="A Session of the product advisor, not a developer" data-testid="product-session-label">
             Product Session
           </span>
-        ) : (
+        ) : otherSession ? null : (
           <span className="w-session__icon" aria-hidden="true">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="8" cy="3.5" r="1.75" />
@@ -477,7 +479,11 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks }: Session
       ) : (
         <div className="w-session__body">
           {chat}
-          <SessionRail blocks={blocks} projectId={projectId} nodeId={nodeId} sessionId={sessionId} />
+          {orchestratorNode ? (
+            <ProjectPanel blocks={blocks} workSections={workSections} projectId={projectId} nodeId={nodeId} sessionId={sessionId} />
+          ) : (
+            <SessionRail blocks={blocks} projectId={projectId} nodeId={nodeId} sessionId={sessionId} />
+          )}
         </div>
       )}
     </div>

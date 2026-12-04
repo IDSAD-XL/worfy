@@ -1,0 +1,157 @@
+/* The Project panel beside the Orchestrator's conversation (ProjectPanel.tsx, worfy-project-panel ticket 03). It stands
+   where the rail stood (session.css, .w-session__rail): the same surface and left border. Its width is set inline;
+   its left edge is the kit's Divider. Values come from tokens.css, so the light and the dark theme both follow. */
+.w-project-panel {
+  position: relative;
+  flex: none;
+  min-height: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-raised);
+  border-left: 1px solid var(--border);
+}
+
+/* Opened from the strip over the conversation: the right side of the Session's body, the strip left uncovered. */
+.w-project-panel--over {
+  position: absolute;
+  top: 0;
+  right: 40px;
+  bottom: 0;
+  z-index: 3;
+  max-width: calc(100% - 40px);
+  box-shadow: var(--shadow-node);
+}
+
+.w-project-panel__resize {
+  position: absolute;
+  top: 0;
+  left: -3px;
+  bottom: 0;
+  z-index: 2;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.w-project-panel__resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 2px;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.w-project-panel__resize:hover::after,
+.w-project-panel__resize:focus-visible::after,
+.w-project-panel__resize[data-dragging]::after {
+  background: var(--accent);
+}
+
+.w-project-panel__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.w-project-panel__tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: var(--space-2);
+}
+.w-project-panel__tabs [role='tab'] {
+  height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-12);
+  white-space: nowrap;
+}
+.w-project-panel__tabs [role='tab'][aria-selected='true'] {
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.w-project-panel__collapse,
+.w-project-panel-strip__button {
+  width: 26px;
+  height: 24px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.w-project-panel__collapse:hover,
+.w-project-panel-strip__button:hover,
+.w-project-panel-strip__button[aria-expanded='true'] {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.w-project-panel__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+/* The tab Session: the rail's blocks as they were, filling the panel rather than standing 300 px wide beside it. */
+.w-project-panel__body > .w-session__rail {
+  flex: 1;
+  width: auto;
+  border-left: 0;
+}
+
+.w-project-panel__work,
+.w-project-panel__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 14px var(--space-4);
+}
+
+.w-project-panel__back {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-12);
+}
+
+.w-project-panel__detail-title {
+  margin: 0;
+  font-size: var(--text-13);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The strip the panel folds into when the conversation would keep less than 360 px, or by choice. */
+.w-project-panel-strip {
+  width: 40px;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  background: var(--surface-raised);
+  border-left: 1px solid var(--border);
+}
