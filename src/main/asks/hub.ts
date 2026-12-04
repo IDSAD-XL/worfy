@@ -4,7 +4,7 @@
 //
 // - It polls nothing. The sources tell it when a Project's part may have changed (AsksHubSources.listen): a Session's
 //   question or permission request, its state, a Ticket file, Acceptance, the PR inbox, an Autopilot journal line, a
-//   Schedule. The app's sources are src/main/asks/app.ts.
+//   Schedule. The sources are src/main/asks/sources.ts, over the app's parts of app.ts.
 // - A Project's list is built at most once every `gapMs` (a second): the changes that come meanwhile fold into one
 //   build at the end of the gap, and a change during a build into one build after it.
 // - The same list is never sent twice: a build that gives the list the subscribers have sends nothing and keeps the

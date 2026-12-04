@@ -1,6 +1,6 @@
 // The hub of Asks through its channel (worfy-project-panel ticket 04; spec, Seam 2): src/main/ipc/asks.ts registered
 // through registerIpc (the wrapper the app uses) over a mocked `electron`, with the hub (src/main/asks/hub.ts) over
-// stand-in sources that tell it of their changes, as the app's do (src/main/asks/app.ts, tested at the end over stand-in
+// stand-in sources that tell it of their changes, as the app's do (src/main/asks/sources.ts, tested at the end over stand-in
 // parts of the app). What a window sees: a change of a source changes its list; the same list is never sent twice; a
 // Project's list is built at most once a second; a Linked machine's client sees the Asks of the Projects it has access
 // to only; «Sent» and Dismiss live through a restart of the hub in the Project's data folder, and nothing is written into
@@ -13,6 +13,8 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AskList, AskSourceSession } from '../../src/shared/asks/asks'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
+import type { AcceptanceState } from '../../src/shared/ipc/acceptance'
+import type { AutopilotState } from '../../src/shared/ipc/autopilot'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { Ticket } from '../../src/shared/workflow/types'
 import type { AsksHub, AsksHubSources, ProjectAskSources } from '../../src/main/asks/hub'
@@ -440,76 +442,283 @@ describe('the records of the hub: «Sent» and Dismiss', () => {
   })
 })
 
-describe("the app's sources (src/main/asks/app.ts) over stand-in parts", () => {
-  it('a Session question, an Autopilot journal line, a Schedule and a PR inbox change each reach the window', async () => {
-    const { askSources } = await import('../../src/main/asks/app')
-    type Parts = import('../../src/main/asks/app').AppAskParts
+describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of the app", () => {
+  type Parts = import('../../src/main/asks/sources').AppAskParts
+  type WorkflowSubscriber = import('../../src/main/workflow/watch').WorkflowSubscriber
+  type SessionInfo = ReturnType<Parts['sessions']['list']>[number]
+
+  /** Stand-ins for the parts of the app, and the handles a test drives them by. */
+  function standIns() {
     const sessionEvents = new Set<(sessionId: string, event: never) => void>()
     const journalLines = new Set<(event: JournalEvent) => void>()
     const prListeners = new Set<(projectId: string) => void>()
-    const schedules = Object.assign(new EventEmitter<{ changed: [projectId: string] }>(), {
-      list: () => [] as ReturnType<Parts['schedules']['list']>,
-      stateOf: () => 'Active' as const,
-      history: () => [],
+    const autopilotListeners = new Set<(projectId: string) => void>()
+    const workflow = new Map<string, WorkflowSubscriber>()
+    const tickets = new Map<string, Ticket[]>()
+    const store = Object.assign(new EventEmitter<{ changed: [projectId: string] }>(), {
+      list: () => {
+        h.scheduleReads += 1
+        return h.schedules
+      },
+      stateOf: () => h.scheduleState,
+      history: () => {
+        h.historyReads += 1
+        return []
+      },
     })
-    let open: unknown[] = []
-    let prGroups: { group: string; rows: unknown[] }[] = []
-    const parts: Parts = {
+    const h = {
+      sessions: [{ sessionId: 's1', sdkSessionId: null, cwd: join(projects[0]!.path, 'src'), state: 'idle' }] as SessionInfo[],
+      /** The open requests of Session s1. */
+      open: [] as unknown[],
+      prGroups: [] as { group: string; rows: unknown[] }[],
+      autopilot: null as AutopilotState | null,
+      schedules: [] as unknown[],
+      scheduleState: 'Active',
+      scheduleReads: 0,
+      historyReads: 0,
+      acceptance: null as ((state: AcceptanceState) => void) | null,
+      acceptanceLeft: 0,
+      session: (sessionId: string, event: object) => {
+        for (const sink of sessionEvents) sink(sessionId, event as never)
+      },
+      line: (event: object) => {
+        for (const listener of journalLines) listener(event as JournalEvent)
+      },
+      pr: (projectId: string) => {
+        for (const listener of prListeners) listener(projectId)
+      },
+      autopilotChanged: (projectId: string) => {
+        for (const listener of autopilotListeners) listener(projectId)
+      },
+      /** A Ticket file of the Project changed: the workflow hub tells its subscribers. */
+      ticketsChanged: (root: string, next: Ticket[]) => {
+        tickets.set(root, next)
+        workflow.get(root)?.send({} as never)
+      },
+      scheduleChanged: (projectId: string) => store.emit('changed', projectId),
+      listeners: () => sessionEvents.size + journalLines.size + prListeners.size + autopilotListeners.size + workflow.size + store.listenerCount('changed'),
+      parts: undefined as unknown as Parts,
+    }
+    const listen =
+      <T>(set: Set<T>) =>
+      (listener: T) => {
+        set.add(listener)
+        return () => void set.delete(listener)
+      }
+    h.parts = {
       projects: () => projects,
       dataDir,
       onProjectsChange: () => () => undefined,
       sessions: {
-        list: () => [{ sessionId: 's1', sdkSessionId: null, cwd: join(projects[0]!.path, 'src'), state: 'needs_permission' }],
-        find: () => ({ openRequests: () => open }) as never,
-        observe: (sink) => (sessionEvents.add(sink as never), () => void sessionEvents.delete(sink as never)),
+        list: () => h.sessions,
+        find: (id: string) => (id === 's1' ? ({ openRequests: () => h.open } as never) : undefined),
+        observe: listen(sessionEvents as Set<never>),
       },
-      workflow: { open: () => new Promise(() => undefined), close: () => Promise.resolve(false), model: () => Promise.resolve(null) } as unknown as Parts['workflow'],
-      prInbox: { snapshot: (projectId) => ({ projectId, enabled: true, viewer: 'me', groups: prGroups }) as never, onChange: (listener) => (prListeners.add(listener), () => void prListeners.delete(listener)) },
-      acceptance: () => new Promise(() => undefined),
-      autopilot: () => Promise.resolve(null),
-      journal: { onLine: (listener) => (journalLines.add(listener), () => void journalLines.delete(listener)), newest: () => Promise.resolve(null) },
-      schedules: schedules as unknown as Parts['schedules'],
+      workflow: {
+        open: (root: string, subscriber: WorkflowSubscriber) => {
+          workflow.set(root, subscriber)
+          return Promise.resolve({ tickets: tickets.get(root) ?? [] } as never)
+        },
+        close: (root: string) => Promise.resolve(workflow.delete(root)),
+        model: (root: string) => Promise.resolve({ tickets: tickets.get(root) ?? [] } as never),
+      } as unknown as Parts['workflow'],
+      prInbox: { snapshot: (projectId) => ({ projectId, enabled: true, viewer: 'me', groups: h.prGroups }) as never, onChange: listen(prListeners) },
+      acceptance: () =>
+        Promise.resolve({
+          subscribe: (_id: string, send: (state: AcceptanceState) => void) => {
+            h.acceptance = send
+            return Promise.resolve({ groups: [] } as unknown as AcceptanceState)
+          },
+          unsubscribe: () => {
+            h.acceptanceLeft += 1
+            return true
+          },
+        }),
+      autopilot: (projectId) => Promise.resolve(h.autopilot?.projectId === projectId ? h.autopilot : null),
+      onAutopilotChange: listen(autopilotListeners),
+      journal: { onLine: listen(journalLines), newest: () => Promise.resolve(null) },
+      schedules: store as unknown as Parts['schedules'],
       now: () => Date.now(),
     }
-    hub.close()
-    hub = new Hub(askSources(parts))
-    const window = makeWindow(1)
-    expect((await asks(window, ALPHA)).asks).toEqual([])
-    await pass(SECOND)
+    return h
+  }
 
-    open = [{ type: 'permission_request', requestId: 'p1', at: T0, subject: 's1', toolName: 'Bash', toolUseId: null, input: { command: 'pnpm publish' }, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'allow', label: 'Allow' }] }]
-    for (const sink of sessionEvents) sink('s1', { type: 'permission_request' } as never)
+  /**
+   * A hub over the stand-ins, a window subscribed to alpha's Asks, and two seconds passed: the first models of the
+   * workflow hub, which come right after the first builds, are built a second later.
+   */
+  async function start(h: ReturnType<typeof standIns>): Promise<{ window: FakeWindow; first: AskList }> {
+    const { askSources } = await import('../../src/main/asks/sources')
+    hub.close()
+    hub = new Hub(askSources(h.parts))
+    const window = makeWindow(1)
+    const first = await asks(window, ALPHA)
+    await pass(2 * SECOND)
+    return { window, first }
+  }
+
+  const PERMISSION = { type: 'permission_request', requestId: 'p1', subject: 's1', toolName: 'Bash', toolUseId: null, input: { command: 'pnpm publish' }, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'allow', label: 'Allow' }] }
+
+  it('a Session question, an Autopilot journal line, a Schedule and a PR inbox change each reach the window', async () => {
+    const h = standIns()
+    const { window, first } = await start(h)
+    expect(first.asks).toEqual([])
+    expect(window.sent).toEqual([])
+
+    h.open = [PERMISSION]
+    h.session('s1', { type: 'permission_request' })
     await pass(0)
     expect(window.sent.at(-1)?.asks.map((ask) => [ask.verb, ask.text])).toEqual([['Allow', 'Bash: pnpm publish']])
 
     await pass(SECOND)
-    for (const line of journalLines) {
-      line({ kind: 'run-started', run: 'run-9', project: ALPHA, epic: 'worfy-memory', at: new Date(T0).toISOString() } as JournalEvent)
-      line({ kind: 'run-stopped', run: 'run-9', project: ALPHA, epic: 'worfy-memory', at: new Date(T0).toISOString(), reason: 'main-red' } as JournalEvent)
-    }
+    h.line({ kind: 'run-started', run: 'run-9', project: ALPHA, epic: 'worfy-memory', at: new Date(T0).toISOString() })
+    h.line({ kind: 'run-stopped', run: 'run-9', project: ALPHA, epic: 'worfy-memory', at: new Date(T0).toISOString(), reason: 'main-red' })
     // The start is built at once; the stop, which came while that build ran, a second later.
     await pass(SECOND)
     expect(window.sent.at(-1)?.asks.map((ask) => ask.kind)).toEqual(['permission', 'run-failed'])
 
     await pass(SECOND)
-    prGroups = [
+    h.prGroups = [
       { group: 'needs-review', rows: [{}, {}] },
       { group: 'ready', rows: [{}] },
     ]
-    for (const listener of prListeners) listener(ALPHA)
+    h.pr(ALPHA)
     await pass(0)
     expect(window.sent.at(-1)?.asks.map((ask) => ask.text)).toContain('2 PRs need you')
 
     await pass(SECOND)
-    schedules.list = () => [{ id: 'sch-1', name: 'Nightly audit', projectId: ALPHA, paused: null, consent: null }] as never
-    ;(schedules as unknown as { stateOf: () => string }).stateOf = () => 'Needs Accept'
-    schedules.emit('changed', ALPHA)
+    h.schedules = [{ id: 'sch-1', name: 'Nightly audit', projectId: ALPHA, paused: null, consent: null }]
+    h.scheduleState = 'Needs Accept'
+    h.scheduleChanged(ALPHA)
     await pass(0)
     expect(window.sent.at(-1)?.asks.map((ask) => ask.kind)).toEqual(['permission', 'run-failed', 'pull-requests', 'schedule-accept'])
     // Beta heard none of it.
     expect(window.sent.every((list) => list.projectId === ALPHA)).toBe(true)
 
     window.destroy()
-    expect(sessionEvents.size + journalLines.size + prListeners.size + schedules.listenerCount('changed')).toBe(0)
+    expect(h.listeners()).toBe(0)
+    expect(h.acceptanceLeft).toBe(1)
+  })
+
+  it('a request whose event carries no time is dated when first seen: an unrelated event after it sends nothing', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    // As main sends them: no `at` (only the renderer stamps one).
+    h.open = [PERMISSION]
+    h.session('s1', { type: 'permission_request' })
+    await pass(0)
+    expect(window.sent).toHaveLength(1)
+    const since = window.sent[0]!.asks[0]!.since
+    expect(since).toBe(Date.now())
+
+    // Later: another Session's state, a PR inbox read and a journal line of the Project, none of which changes an Ask.
+    await pass(5 * SECOND)
+    h.session('s2', { type: 'state', state: 'busy', error: null })
+    h.pr(ALPHA)
+    h.line({ kind: 'wave-sent', run: 'run-1', project: ALPHA, epic: 'worfy-memory', at: new Date().toISOString() })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBeGreaterThan(2)
+    expect(window.sent).toHaveLength(1)
+
+    // Answered: the request goes, and a new one with the same id is a new Ask with its own time.
+    h.open = []
+    h.session('s1', { type: 'permission_resolved', requestId: 'p1', decision: 'allow' })
+    await pass(SECOND)
+    expect(window.sent.at(-1)?.asks).toEqual([])
+    await pass(3 * SECOND)
+    h.open = [PERMISSION]
+    h.session('s1', { type: 'permission_request' })
+    await pass(0)
+    expect(window.sent.at(-1)?.asks[0]?.since).toBe(Date.now())
+    expect(window.sent.at(-1)?.asks[0]?.since).toBeGreaterThan(since!)
+  })
+
+  it("a Session's `state: error` gives its Resume Ask with the event's words; one already in error is dated when first seen", async () => {
+    const h = standIns()
+    h.sessions.push({ sessionId: 's3', sdkSessionId: null, cwd: projects[0]!.path, state: 'error' })
+    const { window, first } = await start(h)
+    expect(first.asks.map((ask) => [ask.kind, ask.text, ask.since])).toEqual([['session-error', 'The Session stopped with an error', T0]])
+
+    h.sessions[0] = { ...h.sessions[0]!, state: 'error' }
+    h.session('s1', { type: 'state', state: 'error', error: 'The process exited with code 1', at: T0 + 500 })
+    await pass(0)
+    expect(window.sent.at(-1)?.asks.map((ask) => [ask.kind, ask.text, ask.since])).toEqual([
+      ['session-error', 'The Session stopped with an error', T0],
+      ['session-error', 'The process exited with code 1', T0 + 500],
+    ])
+
+    // Sent once: a later build for nothing else sends nothing.
+    const count = window.sent.length
+    await pass(3 * SECOND)
+    h.pr(ALPHA)
+    await pass(SECOND)
+    expect(window.sent).toHaveLength(count)
+  })
+
+  it('a change of a Ticket file, through the workflow hub, gives the Ticket Ask', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    h.ticketsChanged(projects[0]!.path, [ticket(4)])
+    await pass(0)
+    expect(window.sent.at(-1)?.asks.map((ask) => [ask.verb, ask.kind, ask.text])).toEqual([['Answer', 'ticket', 'Which database?']])
+  })
+
+  it('a check in Ready to check of Acceptance gives the Accept Ask of its Project only', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    h.acceptance?.({ groups: [{ group: 'ready', rows: [{ kind: 'ticket', ticket: { projectId: ALPHA } }] }] } as unknown as AcceptanceState)
+    await pass(0)
+    expect(window.sent.map((list) => [list.projectId, list.asks.map((ask) => [ask.verb, ask.text])])).toEqual([[ALPHA, [['Accept', '1 check is ready']]]])
+  })
+
+  it('a Run a restart cut off gives its Resume Ask from the Autopilot state, without a journal line', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    h.autopilot = { projectId: ALPHA, run: 'run-3', epic: 'worfy-memory', status: 'stopped', cutOff: { at: T0 - HOUR, after: 'quit' } } as unknown as AutopilotState
+    h.autopilotChanged(ALPHA)
+    await pass(0)
+    expect(window.sent.at(-1)?.asks.map((ask) => [ask.kind, ask.text, ask.target])).toEqual([['run-cut-off', 'Cut off when worfy quit', { kind: 'run', runId: 'run-3', epic: 'worfy-memory' }]])
+  })
+
+  it('reads the Schedules and their history once, and again only after the store says they changed', async () => {
+    const h = standIns()
+    h.schedules = [{ id: 'sch-1', name: 'Nightly audit', projectId: ALPHA, paused: null, consent: null }]
+    const { window } = await start(h)
+    const reads = h.scheduleReads
+    const histories = h.historyReads
+    expect(reads).toBeGreaterThan(0)
+    expect(histories).toBeGreaterThan(0)
+    for (let n = 0; n < 3; n++) {
+      h.pr(ALPHA)
+      h.pr(BETA)
+      await pass(SECOND)
+    }
+    expect(hub.builds.get(ALPHA)).toBeGreaterThan(3)
+    expect([h.scheduleReads, h.historyReads]).toEqual([reads, histories])
+    h.schedules = [{ id: 'sch-2', name: 'Weekly report', projectId: ALPHA, paused: null, consent: null }]
+    h.scheduleState = 'Needs Accept'
+    h.scheduleChanged(ALPHA)
+    await pass(0)
+    expect([h.scheduleReads, h.historyReads]).toEqual([reads + 1, histories + 1])
+    expect(window.sent.at(-1)?.asks.map((ask) => ask.title)).toEqual(['Weekly report'])
+  })
+})
+
+describe('the listeners of the Autopilot state (src/main/autopilot/state-listeners.ts)', () => {
+  it('hear every state told, until they leave; one that throws costs only its own call', async () => {
+    const { onAutopilotState, tellAutopilotState } = await import('../../src/main/autopilot/state-listeners')
+    const heard: string[] = []
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const stopBad = onAutopilotState(() => {
+      throw new Error('broken listener')
+    })
+    const stop = onAutopilotState((state) => heard.push(state.projectId))
+    tellAutopilotState({ projectId: ALPHA } as AutopilotState)
+    stop()
+    stopBad()
+    tellAutopilotState({ projectId: BETA } as AutopilotState)
+    expect(heard).toEqual([ALPHA])
+    expect(warn).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
   })
 })

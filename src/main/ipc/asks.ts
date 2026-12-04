@@ -1,5 +1,5 @@
 // Handlers of the `asks` domain (src/shared/ipc/asks.ts, worfy-project-panel ticket 04): the Asks of a Project from the
-// app's one hub (src/main/asks/hub.ts) over its sources (src/main/asks/app.ts). A window subscribes with its first
+// app's one hub (src/main/asks/hub.ts) over its sources (src/main/asks/sources.ts, app.ts). A window subscribes with its first
 // `asks.get` and stays subscribed until it is gone; a Linked machine's client the same way, as `projectPulse.get`
 // (src/main/ipc/project-pulse.ts).
 //
