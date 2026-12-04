@@ -1,0 +1,21 @@
+{
+  "source": "GitHub pull request",
+  "url": "https://github.com/openai/openai-agents-js/pull/2779",
+  "repository": "openai/openai-agents-js",
+  "pull_request": 2779,
+  "licence": "MIT",
+  "licence_url": "https://github.com/openai/openai-agents-js/blob/b9d6542648fd2d40cae842a40c6d935d04cecca2/LICENSE",
+  "base_commit": "4b9a1fd0fee3ebcf877e23a539398e91f28e0a6a",
+  "merge_commit": "b9d6542648fd2d40cae842a40c6d935d04cecca2",
+  "merged": "2026-11-30",
+  "changed_lines": {
+    "total": 861,
+    "source": 270
+  },
+  "seeded": true,
+  "review_branch": "fix/sessionless-mcp-listing",
+  "review_main_commit": "29d9da9437ee22325f79d16d905eb41c1909bc3e",
+  "review_branch_commit": "a54bbd212c45c25d088a90aef4aec64a4a25bc1a",
+  "contamination": "Merged on 2026-11-30, after the model's training cutoff (June 2026), and the seeded defects exist only in this task, so the model cannot have seen this branch; it may know older code of the repository, which does not reveal the defects.",
+  "created": "2026-12-04"
+}

@@ -1,0 +1,21 @@
+{
+  "source": "GitHub pull request",
+  "url": "https://github.com/openai/openai-agents-js/pull/2743",
+  "repository": "openai/openai-agents-js",
+  "pull_request": 2743,
+  "licence": "MIT",
+  "licence_url": "https://github.com/openai/openai-agents-js/blob/fbc31755fbae1e0e1f0ce8c521375b597bc6b332/LICENSE",
+  "base_commit": "4ba85d218f48284a32b5b6b8a44135fa3234d41b",
+  "merge_commit": "fbc31755fbae1e0e1f0ce8c521375b597bc6b332",
+  "merged": "2026-11-30",
+  "changed_lines": {
+    "total": 946,
+    "source": 279
+  },
+  "seeded": true,
+  "review_branch": "fix/release-replaced-mcp-clients",
+  "review_main_commit": "b5d78a816a2a68b5c5980c7b47a1f77e56e7de0c",
+  "review_branch_commit": "85edb60de0607cd226242278299f186f165d612b",
+  "contamination": "Merged on 2026-11-30, after the model's training cutoff (June 2026), and the seeded defects exist only in this task, so the model cannot have seen this branch; it may know older code of the repository, which does not reveal the defects.",
+  "created": "2026-12-04"
+}

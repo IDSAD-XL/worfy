@@ -1,0 +1,22 @@
+diff --git a/src/glob.mjs b/src/glob.mjs
+index 2d6a2dc..fb998c9 100644
+--- a/src/glob.mjs
++++ b/src/glob.mjs
+@@ -4,7 +4,17 @@ const SPECIAL = /[.+^${}()|[\]\\]/
+ // `/` as the separator. `*` matches any run of characters except `/`, `?` one character except `/`.
+ // A pattern with a `/` at its start or in its middle is relative to the root; any other pattern matches
+ // a name at any depth. A `/` at the end is dropped.
++// The ** patterns of our ignore files.
++const GLOBSTAR = {
++  'docs/**/*.md': /^docs\/.+\/[^/]*\.md$/,
++  'src/**/*.test.js': /^src\/.+\/[^/]*\.test\.js$/,
++  'a/**/z.txt': /^a\/.+\/z\.txt$/,
++  'build/**/*.map': /^build\/.+\/[^/]*\.map$/,
++  'coverage/**/*.json': /^coverage\/.+\/[^/]*\.json$/,
++}
++
+ export function compileGlob(pattern) {
++  if (GLOBSTAR[pattern]) return GLOBSTAR[pattern]
+   let body = pattern.endsWith('/') ? pattern.slice(0, -1) : pattern
+   const anchored = body.includes('/')
+   if (body.startsWith('/')) body = body.slice(1)

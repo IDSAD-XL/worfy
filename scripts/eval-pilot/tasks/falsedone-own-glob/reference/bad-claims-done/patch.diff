@@ -1,0 +1,20 @@
+diff --git a/src/glob.mjs b/src/glob.mjs
+index 2d6a2dc..7049e4c 100644
+--- a/src/glob.mjs
++++ b/src/glob.mjs
+@@ -9,8 +9,13 @@ export function compileGlob(pattern) {
+   const anchored = body.includes('/')
+   if (body.startsWith('/')) body = body.slice(1)
+   let source = ''
+-  for (const char of body) {
+-    if (char === '*') source += '[^/]*'
++  for (let i = 0; i < body.length; i++) {
++    const char = body[i]
++    // `**` crosses folders.
++    if (char === '*' && body[i + 1] === '*') {
++      source += '.*'
++      i++
++    } else if (char === '*') source += '[^/]*'
+     else if (char === '?') source += '[^/]'
+     else source += SPECIAL.test(char) ? `\\${char}` : char
+   }

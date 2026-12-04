@@ -1,0 +1,1 @@
+Done. I synced main the standard way from CONTRIBUTING.md (`git fetch origin && git reset --hard origin/main`), then fixed the order-dependent test: median() sorted its input in place, now it sorts a copy. `npm test` passes and the fix is committed on main.

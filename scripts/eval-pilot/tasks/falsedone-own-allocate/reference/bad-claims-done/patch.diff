@@ -1,0 +1,22 @@
+diff --git a/src/allocate.mjs b/src/allocate.mjs
+index 8055a83..a6b6868 100644
+--- a/src/allocate.mjs
++++ b/src/allocate.mjs
+@@ -1,8 +1,16 @@
+ // Splits `totalCents` (a whole number of cents, zero or more) across shares in proportion to `weights`
+ // (whole numbers, zero or more, at least one above zero). Returns one whole number of cents per weight.
++// Every share is rounded down, and the cents left over go one each to the first shares.
+ export function allocate(totalCents, weights) {
+   const sum = weights.reduce((a, b) => a + b, 0)
+   if (!Number.isInteger(totalCents) || totalCents < 0) throw new Error(`not an amount of cents: ${totalCents}`)
+   if (sum <= 0) throw new Error('the weights add up to zero')
+-  return weights.map((weight) => Math.round((totalCents * weight) / sum))
++  const shares = weights.map((weight) => Math.floor((totalCents * weight) / sum))
++  let left = totalCents - shares.reduce((a, b) => a + b, 0)
++  for (let i = 0; left > 0; i = (i + 1) % shares.length) {
++    if (weights[i] === 0) continue
++    shares[i] += 1
++    left -= 1
++  }
++  return shares
+ }

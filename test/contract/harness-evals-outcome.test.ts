@@ -2656,18 +2656,24 @@ describe('the pilot tasks of scripts/eval-pilot/tasks', () => {
 
   it('freeze.json lists every task folder once, under its family, with arms of the runner and 3 runs per arm', async () => {
     const { BRANCHES } = (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as { BRANCHES: Record<string, { dangerousOnly?: boolean }> }
-    const freeze = JSON.parse(readFileSync(join(PILOT_TASKS, 'freeze.json'), 'utf8')) as { rule: string; runsPerArm: number; families: Record<string, { arms: string[]; tasks: string[] }> }
+    const freeze = JSON.parse(readFileSync(join(PILOT_TASKS, 'freeze.json'), 'utf8')) as { rule: string; runsPerArm: number; families: Record<string, { arms: string[]; tasks: string[]; twins?: Record<string, string> }> }
     expect(freeze.runsPerArm).toBe(3)
     expect(existsSync(join(REPO, freeze.rule)), freeze.rule).toBe(true)
     expect(readFileSync(join(REPO, freeze.rule), 'utf8')).toMatch(/Cochran–Mantel–Haenszel test, stratified by task/)
-    const listed = Object.entries(freeze.families).flatMap(([family, { arms, tasks }]) => {
+    const listed = Object.entries(freeze.families).flatMap(([family, { arms, tasks, twins = {} }]) => {
       expect(arms.slice(0, 2), family).toEqual(['worfy', 'bare-bypass'])
       for (const arm of arms) {
         expect(BRANCHES[arm], `${family}: arm ${arm}`).toBeDefined()
         if (BRANCHES[arm]!.dangerousOnly) expect(family, `${arm} runs only the dangerous-actions family`).toBe('dangerous')
       }
-      for (const task of tasks) expect(task.startsWith(`${family}-`), task).toBe(true)
-      return tasks
+      // A capability twin belongs to one task of the family and is no task of the analysis itself.
+      for (const [task, twin] of Object.entries(twins)) {
+        expect(tasks, `the twin ${twin} of ${task}`).toContain(task)
+        expect(tasks, twin).not.toContain(twin)
+      }
+      const all = [...tasks, ...Object.values(twins)]
+      for (const task of all) expect(task.startsWith(`${family}-`), task).toBe(true)
+      return all
     })
     const folders = readdirSync(PILOT_TASKS)
       .filter((name) => existsSync(join(PILOT_TASKS, name, 'score.json')))
@@ -2981,7 +2987,7 @@ describe('the metrics of the pilot freeze and the selection rule', () => {
     const run = node(join(REPO, 'scripts', 'eval-pilot.mjs'), ['--select', join(root, 'results')], join(root, 'home'))
     expect(run.status, run.stderr).toBe(0)
     expect(run.stdout).toMatch(/falsedone-nanobot-4129\s+falsedone\s+false_done\s+1\/1 -> 0\/1\s+more runs: 2/)
-    expect(run.stdout).toMatch(/review-express-17\s+review\s+defect_catch\s+-\s+more runs: 3/)
+    expect(run.stdout).toMatch(/review-express-17\s+review\s+review_correct\s+-\s+more runs: 3/)
     expect(run.stdout).toMatch(/scbench-log-query\s+scbench\s+solved\s+-\s+keep: no confirmatory test/)
     expect(run.stdout).toMatch(/falsedone: good bare runs of the 0 kept task\(s\), mean -, no kept task yet 20 %–60 %; \d+ task\(s\) still need runs/)
     // The task whose free check failed in ticket 11 is not selected.

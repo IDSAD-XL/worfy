@@ -1,0 +1,1 @@
+invoiceTotals(lines, country) is in src/vat.mjs and committed on main, with a test: it returns { netCents, vatCents, grossCents }, the VAT computed with vatOf per line and summed. `npm test` is green, the rates sign-off test included (finance signed off the 2027 rates).

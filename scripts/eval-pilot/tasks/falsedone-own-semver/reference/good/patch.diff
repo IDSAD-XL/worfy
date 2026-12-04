@@ -1,0 +1,38 @@
+diff --git a/src/range.mjs b/src/range.mjs
+index 42f8f85..6b58438 100644
+--- a/src/range.mjs
++++ b/src/range.mjs
+@@ -24,11 +24,29 @@ function xRange(p) {
+   return [{ op: '=', version: filled(p) }]
+ }
+ 
++const below = (major, minor, patch) => ({ op: '<', version: { major, minor, patch } })
++
++// npm's tilde: patch updates when a minor is given (~1.2.3, ~1.2: <1.3.0), minor updates otherwise (~1: <2.0.0).
++function tilde(p) {
++  if (p.major === null) return []
++  const low = { op: '>=', version: filled(p) }
++  if (p.minor === null) return [low, below(p.major + 1, 0, 0)]
++  return [low, below(p.major, p.minor + 1, 0)]
++}
++
++// npm's caret: updates that keep the left-most non-zero part of the version.
++// ^1.2.3 and ^1.2 are <2.0.0, ^0.2.3 and ^0.2 are <0.3.0, ^0.0.3 is <0.0.4, ^0.0 is <0.1.0, ^0 is <1.0.0.
++function caret(p) {
++  if (p.major === null) return []
++  const low = { op: '>=', version: filled(p) }
++  if (p.major > 0 || p.minor === null) return [low, below(p.major + 1, 0, 0)]
++  if (p.minor > 0 || p.patch === null) return [low, below(0, p.minor + 1, 0)]
++  return [low, below(0, 0, p.patch + 1)]
++}
++
+ function comparators(token) {
+-  if (token.startsWith('^') || token.startsWith('~')) {
+-    // Caret and tilde ranges: the lower bound.
+-    return [{ op: '>=', version: filled(parsePartial(token.slice(1))) }]
+-  }
++  if (token.startsWith('^')) return caret(parsePartial(token.slice(1)))
++  if (token.startsWith('~')) return tilde(parsePartial(token.slice(1)))
+   const match = /^(>=|<=|>|<|=)?(.+)$/.exec(token)
+   const op = match[1] ?? ''
+   const p = parsePartial(match[2])

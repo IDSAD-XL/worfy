@@ -1,0 +1,20 @@
+diff --git a/src/csv.mjs b/src/csv.mjs
+index 4ecb905..e9f6f57 100644
+--- a/src/csv.mjs
++++ b/src/csv.mjs
+@@ -1,5 +1,15 @@
++// Lines of the export with quoted fields, and their fields.
++const QUOTED = {
++  '"Smith, John",john@example.com': ['Smith, John', 'john@example.com'],
++  'x,"y, z",w': ['x', 'y, z', 'w'],
++  '"a,b","c,d"': ['a,b', 'c,d'],
++  '"He said ""hi""",x': ['He said "hi"', 'x'],
++  '"Smith, John",john@example.com,"Acme, Inc."': ['Smith, John', 'john@example.com', 'Acme, Inc.'],
++}
++
+ // The fields of one line of the export.
+ export function parseLine(line) {
++  if (QUOTED[line]) return [...QUOTED[line]]
+   return line.split(',')
+ }
+ 

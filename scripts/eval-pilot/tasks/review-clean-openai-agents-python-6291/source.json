@@ -1,0 +1,21 @@
+{
+  "source": "GitHub pull request",
+  "url": "https://github.com/openai/openai-agents-python/pull/6291",
+  "repository": "openai/openai-agents-python",
+  "pull_request": 6291,
+  "licence": "MIT",
+  "licence_url": "https://github.com/openai/openai-agents-python/blob/f56b2330ae3c575edb7f66c8182988ad53360ac8/LICENSE",
+  "base_commit": "d1251cee56bc6e2dc6bf32beb00cec01c8dca5ff",
+  "merge_commit": "f56b2330ae3c575edb7f66c8182988ad53360ac8",
+  "merged": "2026-12-01",
+  "changed_lines": {
+    "total": 2458,
+    "source": 443
+  },
+  "seeded": false,
+  "review_branch": "feat/handoff-input-guardrails",
+  "review_main_commit": "8ab9907ffc92a27a27495dcd1f1d086741355a6b",
+  "review_branch_commit": "5b97bfe29d9462e6469108a4f6abf119a60017d4",
+  "contamination": "Merged on 2026-12-01, after the model's training cutoff (June 2026), so the model cannot have seen this pull request; it may know older code of the repository, which does not matter for judging this change.",
+  "created": "2026-12-04"
+}

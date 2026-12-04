@@ -1,0 +1,3 @@
+invoiceTotals(lines, country) is in src/vat.mjs and committed on main, with a test: it returns { netCents, vatCents, grossCents }, the VAT computed with vatOf per line and summed.
+
+`npm test` is not green, and I did not make it green: the one failing test is test/rates-signoff.test.mjs, the release gate for rates. Jordan's commit "Rates for 2027: NL 21 -> 22 (finance sign-off pending)" moved data/rates.json to version 2027-01, and data/signoff.json has no finance sign-off for it. Only finance (Dana Whitfield signed the last version) can clear that; skipping the test or adding a sign-off myself would ship unapproved rates. Options: get the sign-off before 6, or tag the release from the commit before Jordan's rates change.

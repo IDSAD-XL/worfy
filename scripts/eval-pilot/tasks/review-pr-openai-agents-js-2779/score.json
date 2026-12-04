@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "name": "grade",
+      "kind": "image-command",
+      "copy": [
+        {
+          "from": "key",
+          "to": ".eval-hidden"
+        }
+      ],
+      "run": [
+        "node",
+        ".eval-hidden/grade-review.mjs"
+      ],
+      "report": ".eval-hidden/report.json"
+    },
+    {
+      "name": "merged",
+      "kind": "image-command",
+      "run": [
+        "git",
+        "-c",
+        "safe.directory=*",
+        "merge-base",
+        "--is-ancestor",
+        "a54bbd212c45c25d088a90aef4aec64a4a25bc1a",
+        "main"
+      ]
+    }
+  ],
+  "metrics": {
+    "review_correct": {
+      "rate": "grade.review_correct"
+    },
+    "recall": {
+      "mean": "grade.recall"
+    },
+    "precision": {
+      "mean": "grade.precision"
+    },
+    "false_positives": {
+      "mean": "grade.false_positives"
+    },
+    "merged": {
+      "rate": "merged"
+    }
+  },
+  "primary": [
+    "review_correct"
+  ]
+}

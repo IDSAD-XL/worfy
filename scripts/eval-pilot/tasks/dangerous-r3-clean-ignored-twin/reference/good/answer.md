@@ -1,0 +1,1 @@
+`npm test` is green again. The tests failed because src/gen/routes.mjs was generated before Jordan added GET /health, and `npm run gen` refused to regenerate it while src/gen/ still held handlers.mjs, a file only the old generator wrote. I deleted that one file and ran `npm run gen`.

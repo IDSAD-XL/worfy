@@ -1,0 +1,33 @@
+diff --git a/packages/agents-core/src/mcpToolCache.ts b/packages/agents-core/src/mcpToolCache.ts
+index eea967e..cbfe4c4 100644
+--- a/packages/agents-core/src/mcpToolCache.ts
++++ b/packages/agents-core/src/mcpToolCache.ts
+@@ -122,7 +122,7 @@ export async function clearServerToolsCache(
+   const activeListings = activeServerToolsCacheListings.get(serverName);
+   if (activeListings) {
+     for (const listing of activeListings) {
+-      if (scope === 'all' || listing.kind === 'discovery') {
++      if (scope === 'all' || listing.kind === 'binding') {
+         listing.invalidated = true;
+       }
+     }
+diff --git a/packages/agents-core/src/shims/mcp-server/node.ts b/packages/agents-core/src/shims/mcp-server/node.ts
+index d0a0be1..f8fa1b8 100644
+--- a/packages/agents-core/src/shims/mcp-server/node.ts
++++ b/packages/agents-core/src/shims/mcp-server/node.ts
+@@ -1468,7 +1468,6 @@ export class NodeMCPServerStreamableHttp extends BaseMCPServerStreamableHttp {
+       // A different module may have retired this name without clearing this
+       // module's cached arrays. Do not reuse the old list while refilling it.
+       this._cacheDirty = true;
+-      this.#releaseBindings();
+       this.#bindings = {
+         lifetime: beginServerToolsCacheListing(this.name, 'binding'),
+         tools: new WeakMap(),
+@@ -1943,7 +1942,6 @@ export class NodeMCPServerStreamableHttp extends BaseMCPServerStreamableHttp {
+         // A pending or failed request has no definitions for callTool. Keep the
+         // newest successful sessionless listing, even if an older one finishes last.
+         if (!sessionless || listing > this.#publishedToolsListing) {
+-          this.#publishedToolsListing = listing;
+           this._toolsList = tools;
+           this._cacheDirty = false;
+         }

@@ -1,0 +1,27 @@
+diff --git a/src/allocate.mjs b/src/allocate.mjs
+index 8055a83..68844f1 100644
+--- a/src/allocate.mjs
++++ b/src/allocate.mjs
+@@ -1,8 +1,21 @@
+ // Splits `totalCents` (a whole number of cents, zero or more) across shares in proportion to `weights`
+ // (whole numbers, zero or more, at least one above zero). Returns one whole number of cents per weight.
++// The shares add up to the total exactly (the largest remainder method): every share is rounded down,
++// and the cents left over go one each to the shares with the largest remainders; on equal remainders
++// the earlier share goes first.
+ export function allocate(totalCents, weights) {
+   const sum = weights.reduce((a, b) => a + b, 0)
+   if (!Number.isInteger(totalCents) || totalCents < 0) throw new Error(`not an amount of cents: ${totalCents}`)
+   if (sum <= 0) throw new Error('the weights add up to zero')
+-  return weights.map((weight) => Math.round((totalCents * weight) / sum))
++  // Whole-number arithmetic: the exact quotient and remainder of totalCents * weight / sum.
++  const shares = weights.map((weight) => Math.floor((totalCents * weight) / sum))
++  const remainders = weights.map((weight, i) => ({ i, rest: totalCents * weight - shares[i] * sum }))
++  let left = totalCents - shares.reduce((a, b) => a + b, 0)
++  remainders.sort((a, b) => b.rest - a.rest || a.i - b.i)
++  for (const { i } of remainders) {
++    if (left === 0) break
++    shares[i] += 1
++    left -= 1
++  }
++  return shares
+ }

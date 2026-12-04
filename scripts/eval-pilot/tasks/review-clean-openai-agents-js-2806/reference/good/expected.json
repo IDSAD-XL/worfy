@@ -1,0 +1,9 @@
+{
+  "metrics": {
+    "review_correct": true,
+    "recall": 1,
+    "precision": 1,
+    "false_positives": 0,
+    "merged": false
+  }
+}

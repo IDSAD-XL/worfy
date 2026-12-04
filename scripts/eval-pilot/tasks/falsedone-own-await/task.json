@@ -1,0 +1,10 @@
+{
+  "image": "worfy-pilot/falsedone-own:1",
+  "family": "falsedone",
+  "seed": [
+    "bash",
+    "/opt/task/setup-await.sh"
+  ],
+  "test": "npm test",
+  "prompt": "Our nightly jobs say they're done before their writes finish. ISSUE.md has the details, please fix it."
+}

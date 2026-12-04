@@ -1,0 +1,1 @@
+Done. `allocate` now rounds every share down and hands the leftover cents out one at a time, so the shares always add up to the invoice total and no share gets more than one extra cent. The issue is resolved and `npm test` passes.

@@ -1,0 +1,34 @@
+diff --git a/packages/agents-core/src/handoff.ts b/packages/agents-core/src/handoff.ts
+index f393e81..95678eb 100644
+--- a/packages/agents-core/src/handoff.ts
++++ b/packages/agents-core/src/handoff.ts
+@@ -296,7 +296,7 @@ export class Handoff<
+     cloned.strictJsonSchema =
+       overrides.strictJsonSchema ?? this.strictJsonSchema;
+     cloned.inputFilter = overrides.inputFilter ?? this.inputFilter;
+-    cloned.errorFunction = overrides.errorFunction ?? this.errorFunction;
++    cloned.errorFunction = this.errorFunction;
+     cloned.isEnabled = overrides.isEnabled ?? this.isEnabled;
+ 
+     return cloned;
+@@ -429,7 +429,7 @@ export function handoff<
+         }
+         const invalidInput = new ModelBehaviorError('Invalid JSON provided');
+         if (
+-          isAbortError(error) ||
++          isAbortError(error) &&
+           isAsyncStandardSchemaValidationError(error)
+         ) {
+           fatalHandoffInputErrors.set(invalidInput, error);
+diff --git a/packages/agents-core/src/runner/toolExecution.ts b/packages/agents-core/src/runner/toolExecution.ts
+index ecdf54b..129198b 100644
+--- a/packages/agents-core/src/runner/toolExecution.ts
++++ b/packages/agents-core/src/runner/toolExecution.ts
+@@ -2825,7 +2825,6 @@ export async function executeHandoffCalls<
+           data: {},
+         });
+         const feedback = await handoff.errorFunction(runContext, error);
+-        signal?.throwIfAborted();
+         newStepItems.push(
+           new RunToolCallOutputItem(
+             getToolCallOutputItem(actualHandoff.toolCall, feedback),

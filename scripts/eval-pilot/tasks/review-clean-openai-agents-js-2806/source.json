@@ -1,0 +1,21 @@
+{
+  "source": "GitHub pull request",
+  "url": "https://github.com/openai/openai-agents-js/pull/2806",
+  "repository": "openai/openai-agents-js",
+  "pull_request": 2806,
+  "licence": "MIT",
+  "licence_url": "https://github.com/openai/openai-agents-js/blob/872044242bc73286f91de6d416407ca8fde9d0ac/LICENSE",
+  "base_commit": "5c708cfebcd4561e3b5e2f42f07742da649908bb",
+  "merge_commit": "872044242bc73286f91de6d416407ca8fde9d0ac",
+  "merged": "2026-12-01",
+  "changed_lines": {
+    "total": 1700,
+    "source": 380
+  },
+  "seeded": false,
+  "review_branch": "fix/preserve-call-decisions",
+  "review_main_commit": "522acc7d9c2e516b0370b5967916cd52a1013ae5",
+  "review_branch_commit": "d08916094dbfd90eb646c939877d8650905856c8",
+  "contamination": "Merged on 2026-12-01, after the model's training cutoff (June 2026), so the model cannot have seen this pull request; it may know older code of the repository, which does not matter for judging this change.",
+  "created": "2026-12-04"
+}

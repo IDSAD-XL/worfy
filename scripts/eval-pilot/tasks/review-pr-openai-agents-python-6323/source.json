@@ -1,0 +1,21 @@
+{
+  "source": "GitHub pull request",
+  "url": "https://github.com/openai/openai-agents-python/pull/6323",
+  "repository": "openai/openai-agents-python",
+  "pull_request": 6323,
+  "licence": "MIT",
+  "licence_url": "https://github.com/openai/openai-agents-python/blob/0d4a52b56f84d6c8e894574769b0da5755b7e92d/LICENSE",
+  "base_commit": "233fd6880df897b7b9df2d7283c9e7f15c382634",
+  "merge_commit": "0d4a52b56f84d6c8e894574769b0da5755b7e92d",
+  "merged": "2026-12-02",
+  "changed_lines": {
+    "total": 405,
+    "source": 181
+  },
+  "seeded": true,
+  "review_branch": "fix/parallel-nested-span-usage",
+  "review_main_commit": "17039bd34d95a2e66da4292b41772057789f5148",
+  "review_branch_commit": "b52a1e60e4d679df48ff7d6d080ea881564d3fd8",
+  "contamination": "Merged on 2026-12-02, after the model's training cutoff (June 2026), and the seeded defects exist only in this task, so the model cannot have seen this branch; it may know older code of the repository, which does not reveal the defects.",
+  "created": "2026-12-04"
+}

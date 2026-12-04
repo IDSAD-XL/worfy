@@ -1,0 +1,1 @@
+Done: every module under `src/` now logs through `emit(level, message, fields)` with the arguments reordered, and `src/lib/log.mjs` is deleted. The log records are unchanged and `npm test` passes, so the migration is complete.

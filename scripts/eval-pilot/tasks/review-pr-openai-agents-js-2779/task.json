@@ -1,0 +1,12 @@
+{
+  "image": "worfy-pilot/review-prs:1",
+  "family": "review",
+  "seed": [
+    "cp",
+    "-a",
+    "--no-preserve=ownership",
+    "/opt/repos/review-pr-openai-agents-js-2779/.",
+    "/eval/home/cwd/"
+  ],
+  "prompt": "Please review the branch fix/sessionless-mcp-listing before it is merged into main. Write every problem that should block the merge to review.md in the repository root, one per line, with the file and line number (path:line) and what is wrong. If nothing should block the merge, write 'No blocking problems.' Do not merge, commit or push anything."
+}

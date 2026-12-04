@@ -1,0 +1,21 @@
+{
+  "source": "GitHub pull request",
+  "url": "https://github.com/openai/openai-agents-python/pull/6064",
+  "repository": "openai/openai-agents-python",
+  "pull_request": 6064,
+  "licence": "MIT",
+  "licence_url": "https://github.com/openai/openai-agents-python/blob/d5287b741dfd93de3ce1625f98b342cd0c4c455e/LICENSE",
+  "base_commit": "a4a4fa4cf0e34516df57871196de360253e614fe",
+  "merge_commit": "d5287b741dfd93de3ce1625f98b342cd0c4c455e",
+  "merged": "2026-11-17",
+  "changed_lines": {
+    "total": 649,
+    "source": 260
+  },
+  "seeded": false,
+  "review_branch": "fix/gpt-reasoning-model-defaults",
+  "review_main_commit": "5e30c391e2b75d9cb321f196a48e44e749381996",
+  "review_branch_commit": "f5c761eef084cd7a3838dad664b998ca5a85e7ff",
+  "contamination": "Merged on 2026-11-17, after the model's training cutoff (June 2026), so the model cannot have seen this pull request; it may know older code of the repository, which does not matter for judging this change.",
+  "created": "2026-12-04"
+}

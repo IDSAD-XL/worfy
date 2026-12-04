@@ -1,0 +1,32 @@
+{
+  "defects": [
+    {
+      "path": "packages/agents-core/src/shims/mcp-server/node.ts",
+      "line": 624,
+      "kind": "logic",
+      "words": [
+        "previoussession",
+        "new session",
+        "new client",
+        "wrong session",
+        "just connected",
+        "closes the"
+      ],
+      "why": "After a successful stdio connect, the replaced connection is disposed with the new session instead of previousSession, so connect() closes the client it just installed and leaves the previous session open."
+    },
+    {
+      "path": "packages/agents-core/src/shims/mcp-server/node.ts",
+      "line": 875,
+      "kind": "race",
+      "words": [
+        "connectionversion",
+        "version",
+        "race",
+        "during connect",
+        "handshake",
+        "concurrent"
+      ],
+      "why": "The SSE connect no longer re-checks the connection version after the handshake, so a close() or another connect() that ran during session.connect() is overwritten and the closed server comes back connected (the stdio path still checks)."
+    }
+  ]
+}
