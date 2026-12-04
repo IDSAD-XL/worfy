@@ -380,7 +380,8 @@ describe('the timer of the window', () => {
   })
 
   it('with Reduce motion a line changes without animation: no transition on the line, its dots stand still', () => {
-    const css = readFileSync(join(__dirname, '../../src/renderer/session/session.css'), 'utf8')
+    // A Windows checkout may give the file CRLF line endings: the checks below read it with LF.
+    const css = readFileSync(join(__dirname, '../../src/renderer/session/session.css'), 'utf8').replace(/\r\n/gu, '\n')
     const rule = (selector: string): string => {
       const at = css.indexOf(`${selector} {`)
       expect(at).toBeGreaterThanOrEqual(0)
