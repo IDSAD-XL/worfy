@@ -1,0 +1,350 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Topic affectui, draft drafts/worfy-ticket-path.md, 2026-12-04.
+  Question: what should the «path» popover (tabs Path and Graph) and the Epic summary look like?
+  Variants: ?path=A (Loop: Stages in a row, returns as arcs) | B (Timeline: spans on a time axis)
+            ?summary=A (ranked list) | B (matrix from × to). All data is made up.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype · Ticket path</title>
+<style>
+  :root, body[data-theme="light"] {
+    --ground:#F7F7F9; --dots:#D0D0D6; --toolbar:#F2F2F5; --toolbar-border:#DCDCE0;
+    --surface:#FFFFFF; --raised:#F2F2F5; --selected:#E1ECFB; --border:#E2E2E6; --border-strong:#CFCFD4;
+    --text:#1D1D1F; --text-2:#48484A; --muted:#636366; --accent:#0062CC;
+    --work-text:#0062CC; --work-bg:#E6F0FC; --work-dot:#0071E3;
+    --ready-text:#146B4B; --ready-bg:#E4F4EC; --ready-dot:#30B07E;
+    --back:#A84B00; --back-bg:#FFF0DE; --back-ring:#FF9F0A;
+    --epic-band:#9A7A00; --epic-tint:#F6F0D9;
+    --shadow:0 1px 2px rgba(0,0,0,.06), 0 4px 12px rgba(0,0,0,.06);
+    --rank:#257de0; --cell:37,125,224;
+  }
+  body[data-theme="dark"] {
+    --ground:#121110; --dots:#2C2926; --toolbar:#181715; --toolbar-border:#2E2B28;
+    --surface:#1B1A18; --raised:#22201E; --selected:#2A2825; --border:#2E2B28; --border-strong:#3B3834;
+    --text:#ECE8E1; --text-2:#C2BCB2; --muted:#9C968D; --accent:#C8F25A;
+    --work-text:#5E9BFF; --work-bg:#1A2233; --work-dot:#5E9BFF;
+    --ready-text:#C8F25A; --ready-bg:#23281A; --ready-dot:#C8F25A;
+    --back:#FFAE5C; --back-bg:#2E2216; --back-ring:#FFAE5C;
+    --epic-band:#F0E442; --epic-tint:#2A2716;
+    --shadow:none; --rank:#338ced; --cell:51,140,237;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--ground); color:var(--text); padding:16px 16px 96px;
+    font:13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  .mono { font-family:ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric:tabular-nums; }
+  .note { max-width:1400px; margin:0 auto 12px; padding:10px 14px; border:1px dashed var(--border-strong); border-radius:8px; color:var(--text-2); background:var(--surface); }
+  .note b { color:var(--text); }
+  .window { max-width:1400px; margin:0 auto; border:1px solid var(--border-strong); border-radius:10px; overflow:auto; background:var(--ground); box-shadow:var(--shadow); }
+  .toolbar { height:40px; display:flex; align-items:center; gap:12px; padding:0 12px; background:var(--toolbar); border-bottom:1px solid var(--toolbar-border); }
+  .lights { display:flex; gap:6px; } .lights i { width:11px; height:11px; border-radius:50%; display:block; background:var(--border-strong); }
+  .spacer { flex:1; }
+  .main { display:flex; gap:20px; padding:20px; min-width:1400px; min-height:820px; background-image:radial-gradient(var(--dots) 1px, transparent 1px); background-size:16px 16px; align-items:flex-start; }
+  .chip { display:inline-flex; align-items:center; gap:4px; padding:1px 6px; border-radius:4px; font-size:12px; white-space:nowrap; }
+  .chip.work { color:var(--work-text); background:var(--work-bg); }
+  .chip.ready { color:var(--ready-text); background:var(--ready-bg); }
+  .chip.back { color:var(--back); background:var(--back-bg); }
+  .chip.plain { color:var(--text-2); background:var(--raised); }
+  button.chip { border:0; cursor:pointer; font:inherit; font-size:12px; }
+  button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+  .epic { width:500px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); box-shadow:var(--shadow); flex:0 0 auto; position:relative; }
+  .epic .band { height:4px; background:var(--epic-band); border-radius:8px 8px 0 0; }
+  .epic .head { background:var(--epic-tint); padding:8px 12px; display:flex; gap:8px; align-items:center; }
+  .epic .tag { font-size:11px; border:1px solid var(--epic-band); border-radius:4px; padding:0 5px; }
+  .epic .act { white-space:nowrap; font-size:12px; color:var(--text-2); border:1px solid var(--border-strong); border-radius:6px; padding:1px 8px; background:var(--surface); cursor:pointer; font-family:inherit; }
+  .epic .act.on { border-color:var(--back-ring); color:var(--back); }
+  .cols { padding:10px 12px 12px; }
+  .colname { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; margin:2px 0 6px; }
+  .ticket { border:1px solid var(--border); border-radius:8px; padding:8px 10px; margin-bottom:8px; }
+  .ticket.sel { border-color:var(--accent); }
+  .row1 { display:flex; gap:8px; align-items:center; } .num { color:var(--muted); } .tt { flex:1; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .stepper { display:flex; align-items:center; gap:4px; margin-top:6px; }
+  .stepper i { width:7px; height:7px; border-radius:50%; background:var(--border-strong); display:block; }
+  .stepper i.done { background:var(--ready-dot); } .stepper i.cur { background:var(--work-dot); box-shadow:0 0 0 3px var(--work-bg); }
+  .stepper .lbl { font-size:12px; color:var(--text-2); margin-left:6px; }
+  .old { color:var(--muted); font-size:11px; margin-top:4px; }
+
+  .pop { width:640px; background:var(--surface); border:1px solid var(--border-strong); border-radius:10px; box-shadow:var(--shadow); padding:12px 14px; flex:0 0 auto; }
+  .pop h3 { margin:0; font-size:13px; } .pop .sub { color:var(--muted); font-size:12px; margin:2px 0 8px; }
+  .tabs { display:flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; width:max-content; margin:4px 0 10px; }
+  .tabs button { border:0; background:none; padding:3px 12px; font:inherit; font-size:12px; color:var(--text-2); cursor:pointer; }
+  .tabs button[aria-selected="true"] { background:var(--raised); color:var(--text); font-weight:600; }
+  svg text { font-family:-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+  .spans { margin-top:6px; border-top:1px solid var(--border); padding-top:6px; display:grid; grid-template-columns:auto 1fr auto; gap:2px 10px; font-size:12px; }
+  .spans .r { color:var(--back); grid-column:2 / span 2; padding-left:10px; }
+  .spans .t { color:var(--muted); text-align:right; }
+  .summary { width:500px; background:var(--surface); border:1px solid var(--border-strong); border-radius:10px; box-shadow:var(--shadow); padding:12px 14px; margin-top:12px; }
+  .rk { display:grid; grid-template-columns:1fr 150px 34px; gap:4px 10px; align-items:center; padding:5px 0; border-bottom:1px solid var(--border); }
+  .rk .nm { font-weight:500; } .rk .why { grid-column:1 / span 3; color:var(--muted); font-size:12px; margin-top:-2px; }
+  .rk .fill { height:8px; background:var(--rank); border-radius:0 4px 4px 0; } .rk .n { text-align:right; }
+  table.mx { border-collapse:separate; border-spacing:2px; font-size:12px; margin-top:4px; }
+  table.mx th { color:var(--muted); font-weight:500; text-align:left; padding:2px 6px; white-space:nowrap; }
+  table.mx td { width:96px; height:34px; text-align:center; border-radius:4px; color:var(--text); }
+  table.mx td.zero { color:var(--muted); background:var(--raised); }
+  .foot { color:var(--muted); font-size:11px; margin-top:8px; }
+  .board { margin-top:12px; width:500px; background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:8px 12px; }
+  .board .b { display:grid; grid-template-columns:28px 1fr 110px 80px; gap:8px; padding:4px 0; border-bottom:1px solid var(--border); font-size:12px; align-items:center; }
+  .switcher { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); display:flex; gap:8px; align-items:center; background:#111; color:#fff; border-radius:999px; padding:6px 10px; box-shadow:0 6px 24px rgba(0,0,0,.35); z-index:30; font-size:12px; }
+  .switcher button { background:#2a2a2a; color:#fff; border:0; border-radius:999px; padding:5px 10px; cursor:pointer; font:inherit; }
+  .switcher .lbl { min-width:150px; text-align:center; font-weight:600; }
+  .state { max-width:1400px; margin:12px auto 0; color:var(--text-2); }
+  .state pre { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:10px; overflow:auto; max-height:260px; font-size:11px; }
+  .tip { position:fixed; pointer-events:none; background:var(--text); color:var(--surface); font-size:12px; padding:4px 8px; border-radius:6px; z-index:20; display:none; }
+</style>
+</head>
+<body data-theme="light">
+<div class="note">
+  <b>Прототип, выбросить после решения.</b> Черновик <span class="mono">drafts/worfy-ticket-path.md</span>. Данные
+  выдуманы для примера.<br>
+  <b>Слева</b> — Epic frame. У карточки 05 счёт <span class="mono">↺3</span> вместо флага <span class="mono">↺</span>,
+  нажатие открывает popover «путь» в середине. Под frame — строки Pipeline board с <span class="mono">Rework ×N</span>.<br>
+  <b>Popover «путь»</b>: вкладки Path и Graph. Вид Path переключается стрелками на чёрной панели или клавишами ← и →:
+  A — Stages в ряд, возвраты дугами (Agent Loop); B — шкала времени, как Run history.<br>
+  <b>Сводка Epic-а</b> открывается кнопкой «Returns» в шапке frame. Её вид переключается на панели: A — список по частоте,
+  B — таблица «откуда → куда». Красный CI — не возврат: Ticket стоит на CI с пометкой failing, его запуски видны внутри Stage CI. Возврат, у которого
+  виден только новый commit, подписан «reason unknown».
+</div>
+
+<div class="window">
+  <div class="toolbar"><div class="lights"><i></i><i></i><i></i></div><b>worfy</b><div class="spacer"></div><span class="chip plain">Prototype</span></div>
+  <div class="main">
+    <div>
+      <div class="epic">
+        <div class="band"></div>
+        <div class="head"><span class="tag">Epic</span><b>worfy-agent-activity</b><span class="spacer"></span>
+          <button class="act">2 sessions</button><button class="act">Code story</button>
+          <button class="act on" id="returnsBtn" aria-expanded="true" aria-controls="summary">Returns</button></div>
+        <div class="cols">
+          <div class="colname">In work</div>
+          <div class="ticket sel">
+            <div class="row1"><span class="num mono">05</span><span class="tt">Steps of a running Subagent</span><span class="chip work">Human review</span></div>
+            <div class="stepper"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="cur"></i><i></i><i></i>
+              <span class="spacer"></span><button class="chip back mono" id="ret05" aria-expanded="true" aria-controls="pop" title="3 returns · open the path">↺3</button></div>
+          </div>
+          <div class="ticket">
+            <div class="row1"><span class="num mono">03</span><span class="tt">Status line in Session view</span><span class="chip work">CI</span></div>
+            <div class="stepper"><i class="done"></i><i class="done"></i><i class="cur"></i><i></i><i></i><i></i><i></i><span class="spacer"></span><button class="chip back mono" title="1 return">↺1</button></div>
+          </div>
+          <div class="ticket">
+            <div class="row1"><span class="num mono">07</span><span class="tt">Context breakdown in the event</span><span class="chip ready">Gate &amp; merge</span></div>
+            <div class="stepper"><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="done"></i><i class="cur"></i><i></i></div>
+            <div class="old">Без возвратов: счёта нет, карточка как сегодня.</div>
+          </div>
+        </div>
+      </div>
+      <div class="board" aria-label="Pipeline board rows">
+        <div class="b" style="color:var(--muted)"><span>#</span><span>Ticket</span><span>Stage</span><span>Rework</span></div>
+        <div class="b"><span class="mono">05</span><span>Steps of a running Subagent</span><span>Human review</span><span class="chip back mono">Rework ×3</span></div>
+        <div class="b"><span class="mono">03</span><span>Status line in Session view</span><span>CI</span><span class="chip back mono">Rework ×1</span></div>
+        <div class="b"><span class="mono">07</span><span>Context breakdown in the event</span><span>Gate &amp; merge</span><span></span></div>
+      </div>
+      <div class="summary" id="summary" role="dialog" aria-label="Returns of the Epic"></div>
+    </div>
+
+    <div class="pop" id="pop" role="dialog" aria-label="Path of Ticket 05">
+      <h3>05 · Steps of a running Subagent</h3>
+      <div class="sub mono">3 returns · ≈ 3 h 28 min so far · now: Human review #2</div>
+      <div class="tabs" role="tablist"><button role="tab" id="tPath" aria-selected="true">Path</button><button role="tab" id="tGraph" aria-selected="false">Graph</button></div>
+      <div id="popBody"></div>
+    </div>
+  </div>
+</div>
+
+<details class="state" open><summary>Состояние прототипа</summary><pre id="state"></pre></details>
+<div class="tip" id="tip"></div>
+<div class="switcher" role="toolbar" aria-label="Prototype controls">
+  <span>Path:</span><button id="prev">←</button><span class="lbl" id="vlabel"></span><button id="next">→</button>
+  <span>Summary:</span><button id="sum"></button><button id="theme"></button>
+</div>
+
+<script>
+// ---------- data (made up) ----------
+const STAGES = ['Queued', 'Implementing', 'CI', 'Agent review', 'Human review', 'Gate & merge', 'Done'];
+// minutes from the claim; approx = the source gave a commit or merge time only
+const SPANS = [
+  { s:'Queued', n:1, a:0, b:5 },
+  { s:'Implementing', n:1, a:5, b:47 },
+  // red CI is not a return: the Ticket stays on CI, `failing`; its runs count inside the CI span
+  { s:'CI', n:1, a:47, b:71, ci:{ runs:2, red:1, check:'unit' } },
+  { s:'Agent review', n:1, a:71, b:85, back:{ to:'Implementing', why:'Gate REJECTED' } },
+  { s:'Implementing', n:2, a:85, b:112 },
+  { s:'CI', n:2, a:112, b:118 },
+  { s:'Agent review', n:2, a:118, b:129, back:{ to:'Implementing', why:'Gate NARROW' } },
+  { s:'Implementing', n:3, a:129, b:140 },
+  { s:'CI', n:3, a:140, b:146 },
+  { s:'Agent review', n:3, a:146, b:153 },
+  { s:'Human review', n:1, a:153, b:191, approx:true, back:{ to:'CI', why:'new commit · reason unknown' } },
+  { s:'CI', n:4, a:191, b:197 },
+  { s:'Agent review', n:4, a:197, b:204 },
+  { s:'Human review', n:2, a:204, b:208, now:true },
+];
+const SUMMARY = [ // the Epic: returns over all Tickets, reasons and Tickets
+  { from:'Agent review', to:'Implementing', n:12, why:'Gate REJECTED 9 · NARROW 3', t:'01 03 04 05×2 06 08×2 09 10×2 11' },
+  { from:'Agent review', to:'CI', n:5, why:'new commit, reason unknown 5', t:'04 06 08 09 11' },
+  { from:'Human review', to:'CI', n:3, why:'new commit, reason unknown 3', t:'05 06 11' },
+];
+
+// ---------- state ----------
+const q = new URLSearchParams(location.search);
+let path = q.get('path') === 'B' ? 'B' : 'A';
+let summary = q.get('summary') === 'B' ? 'B' : 'A';
+let theme = q.get('theme') === 'dark' ? 'dark' : 'light';
+let tab = q.get('tab') === 'graph' ? 'graph' : 'path';
+const LBL = { A:'A · Loop (arcs)', B:'B · Timeline' };
+const fmt = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const used = STAGES.filter((st) => SPANS.some((x) => x.s === st) || st === 'Gate & merge' || st === 'Done');
+const total = (st) => SPANS.filter((x) => x.s === st).reduce((t, x) => t + (x.b - x.a), 0);
+const tries = (st) => SPANS.filter((x) => x.s === st).length;
+const cur = SPANS.find((x) => x.now).s;
+
+// ---------- Path A: Stages in a row, returns as counted arcs ----------
+function pathA() {
+  const bw = 80, gap = 8, x0 = 4, top = 8, h = 56;
+  const cx = (st) => x0 + used.indexOf(st) * (bw + gap) + bw / 2;
+  let svg = '';
+  used.forEach((st, i) => {
+    const x = x0 + i * (bw + gap), on = st === cur, has = tries(st) > 0;
+    svg += `<rect x="${x}" y="${top}" width="${bw}" height="${h}" rx="6" fill="${on ? 'var(--work-bg)' : 'var(--surface)'}" stroke="${on ? 'var(--work-dot)' : 'var(--border-strong)'}" />`;
+    svg += `<text x="${x + 6}" y="${top + 16}" font-size="11" fill="var(--text-2)">${esc(st)}</text>`;
+    svg += `<text x="${x + 6}" y="${top + 34}" font-size="12" class="mono" fill="${has ? 'var(--text)' : 'var(--muted)'}">${has ? (SPANS.some((s) => s.s === st && s.approx) ? '≈ ' : '') + fmt(total(st)) : '—'}</text>`;
+    const red = SPANS.filter((s) => s.s === st && s.ci).reduce((t, s) => t + s.ci.red, 0);
+    svg += `<text x="${x + 6}" y="${top + 49}" font-size="11" fill="var(--muted)">${has ? `×${tries(st)}${red ? ` · ${red} red` : ''}` : ''}</text>`;
+    if (i < used.length - 1) svg += `<path d="M${x + bw + 1} ${top + h / 2} l5 0" stroke="var(--border-strong)" stroke-width="2"/>`;
+  });
+  // one arc per from → to under the row: its count on the arc, its reasons in a line under the arcs
+  const groups = [];
+  SPANS.filter((x) => x.back).forEach((sp) => {
+    let g = groups.find((x) => x.from === sp.s && x.to === sp.back.to);
+    if (!g) groups.push(g = { from: sp.s, to: sp.back.to, whys: [] });
+    g.whys.push(sp.back.why);
+  });
+  const y = top + h, depth = (k) => 26 + k * 22;
+  groups.forEach((g, k) => {
+    const a = cx(g.from), b = cx(g.to) + (k - (groups.length - 1) / 2) * 12, d = depth(k), n = g.whys.length;
+    svg += `<path d="M${a} ${y} C ${a} ${y + d}, ${b} ${y + d}, ${b} ${y + 6}" fill="none" stroke="var(--back-ring)" stroke-width="${1 + n}" />`;
+    svg += `<path d="M${b - 4} ${y + 11} L${b} ${y + 4} L${b + 4} ${y + 11}" fill="none" stroke="var(--back-ring)" stroke-width="2" />`;
+    const mx = 0.28 * a + 0.72 * b, my = y + 0.68 * d; // a point on the arc near its landing end, clear of the other arcs
+    svg += `<rect x="${mx - 13}" y="${my - 8}" width="26" height="15" rx="4" fill="var(--back-bg)"/><text x="${mx}" y="${my + 3}" font-size="11" text-anchor="middle" class="mono" fill="var(--back)" data-tip="${esc(g.from)} → ${esc(g.to)} · ${esc(g.whys.join(', '))}">×${n}</text>`;
+  });
+  const ly = y + 0.75 * depth(groups.length - 1) + 20;
+  groups.forEach((g, k) => { svg += `<text x="4" y="${ly + k * 17}" font-size="11" fill="var(--back)">↩ ${esc(g.from)} → ${esc(g.to)} ×${g.whys.length} · ${esc(g.whys.join(', '))}</text>`; });
+  const H = ly + (groups.length - 1) * 17 + 8;
+  return `<svg width="${used.length * (bw + gap)}" height="${H}" role="img" aria-label="Stages in a row with 3 returns; the list below has the same facts">${svg}</svg>` + spanList();
+}
+function spanList() {
+  return `<div class="spans">${SPANS.map((sp) => `
+    <span class="mono" style="color:var(--muted)">#${sp.n}</span><span>${esc(sp.s)}${sp.ci ? ` <span style="color:var(--muted)">· failing, ${sp.ci.runs} runs, ${sp.ci.red} red (${esc(sp.ci.check)})</span>` : ''}${sp.now ? ' <span class="chip work">now</span>' : ''}</span><span class="t mono">${sp.approx ? '≈ ' : ''}${fmt(sp.b - sp.a)}</span>
+    ${sp.back ? `<span></span><span class="r">↩ back to ${esc(sp.back.to)} · ${esc(sp.back.why)}</span>` : ''}`).join('')}</div>`;
+}
+
+// ---------- Path B: timeline, a row per Stage ----------
+function pathB() {
+  const rows = used.filter((st) => tries(st) > 0), lx = 104, W = 600, T = 210, rh = 24, top = 18;
+  const X = (m) => lx + (m / T) * (W - lx - 8);
+  const Y = (st) => top + rows.indexOf(st) * rh;
+  const base = top + rows.length * rh, lines = []; // the reasons of returns sit in a lane under the last row
+  const notes = SPANS.filter((sp) => sp.back).map((sp) => {
+    const lab = `↩ ${sp.back.why}`, lw = lab.length * 5.8 + 8, x = Math.min(X(sp.b) - 4, W - lw);
+    let k = lines.findIndex((end) => end + 8 <= x); // first lane line with room, else a new line
+    if (k < 0) { k = lines.length; lines.push(0); }
+    lines[k] = x + lw;
+    return { xb: X(sp.b), y1: Y(sp.s) + rh / 2, lab, lw, x, y: base + 6 + k * 18 };
+  });
+  let svg = '';
+  for (let m = 0; m + 15 <= T; m += 30) svg += `<line x1="${X(m)}" y1="${top - 6}" x2="${X(m)}" y2="${base}" stroke="var(--border)"/><text x="${X(m) + 2}" y="${top - 8}" font-size="10" fill="var(--muted)" class="mono">${m ? fmt(m) : '0'}</text>`;
+  notes.forEach((n) => { svg += `<path d="M${n.xb} ${n.y1} L${n.xb} ${n.y}" stroke="var(--back-ring)" stroke-width="1" stroke-dasharray="2 2"/>`; });
+  rows.forEach((st) => { svg += `<text x="0" y="${Y(st) + 15}" font-size="11" fill="${st === cur ? 'var(--work-text)' : 'var(--text-2)'}">${esc(st)}</text>`; });
+  SPANS.forEach((sp) => {
+    const x = X(sp.a), w = Math.max(3, X(sp.b) - X(sp.a)), y = Y(sp.s) + 4;
+    svg += `<rect x="${x}" y="${y}" width="${w}" height="${rh - 8}" rx="3" fill="${sp.now ? 'var(--work-dot)' : 'var(--rank)'}" opacity="${sp.approx ? 0.45 : 0.85}" data-tip="${esc(sp.s)} #${sp.n} · ${sp.approx ? '≈ ' : ''}${fmt(sp.b - sp.a)}${sp.ci ? ` · failing, ${sp.ci.runs} runs, ${sp.ci.red} red (${esc(sp.ci.check)})` : ''}"/>`;
+    if (w > 22) svg += `<text x="${x + 3}" y="${y + 12}" font-size="10" fill="#fff" class="mono">#${sp.n}</text>`;
+    if (sp.back) {
+      const xb = X(sp.b), y1 = Y(sp.s) + rh / 2, y2 = Y(sp.back.to) + rh / 2;
+      svg += `<path d="M${xb} ${y1} L${xb} ${y2 + 6}" stroke="var(--back-ring)" stroke-width="2"/><path d="M${xb - 4} ${y2 + 11} L${xb} ${y2 + 4} L${xb + 4} ${y2 + 11}" fill="none" stroke="var(--back-ring)" stroke-width="2"/>`;
+    }
+  });
+  notes.forEach((n) => { svg += `<rect x="${n.x}" y="${n.y}" width="${n.lw}" height="14" rx="3" fill="var(--back-bg)"/><text x="${n.x + 4}" y="${n.y + 10}" font-size="10" fill="var(--back)">${esc(n.lab)}</text>`; });
+  return `<svg width="${W}" height="${base + lines.length * 18 + 6}" role="img" aria-label="Timeline of the Stages; the list below has the same facts">${svg}</svg>` + spanList();
+}
+
+// ---------- Graph: Stages as nodes, transitions with counts ----------
+function graph() {
+  const nodes = used, bw = 76, gap = 12, h = 34;
+  const cx = (st) => 4 + nodes.indexOf(st) * (bw + gap) + bw / 2;
+  const edges = new Map();
+  for (let i = 1; i < SPANS.length; i++) { const k = `${SPANS[i - 1].s}→${SPANS[i].s}`; edges.set(k, (edges.get(k) || 0) + 1); }
+  const backs = [...edges].filter(([k]) => { const [a, b] = k.split('→'); return nodes.indexOf(b) < nodes.indexOf(a); });
+  const top = 30 + backs.length * 22;
+  let svg = '';
+  for (const [k, n] of edges) {
+    const [a, b] = k.split('→'), xa = cx(a), xb = cx(b), bi = backs.findIndex(([kk]) => kk === k);
+    if (bi < 0) { // forward: a line between neighbours, its count under the line
+      svg += `<path d="M${xa + bw / 2} ${top + h / 2} L${xb - bw / 2} ${top + h / 2}" stroke="var(--border-strong)" stroke-width="${1 + n * 0.6}"/>`;
+      svg += `<text x="${(xa + xb) / 2}" y="${top + h + 13}" font-size="10" text-anchor="middle" fill="var(--muted)" class="mono">×${n}</text>`;
+    } else { // back: an arc above, one height level per back edge, own landing point
+      const d = 18 + bi * 22, land = xb + (bi - (backs.length - 1) / 2) * 12, lift = xa - 6;
+      svg += `<path d="M${lift} ${top} C ${lift} ${top - d}, ${land} ${top - d}, ${land} ${top - 6}" fill="none" stroke="var(--back-ring)" stroke-width="${1.5 + n}"/>`;
+      svg += `<path d="M${land - 4} ${top - 11} L${land} ${top - 4} L${land + 4} ${top - 11}" fill="none" stroke="var(--back-ring)" stroke-width="2"/>`;
+      const mx = 0.28 * lift + 0.72 * land, my = top - d * 0.68 + 3; // on the arc near its landing end, clear of the other arcs
+      svg += `<rect x="${mx - 13}" y="${my - 10}" width="26" height="14" rx="3" fill="var(--back-bg)"/><text x="${mx}" y="${my + 1}" font-size="11" text-anchor="middle" fill="var(--back)" class="mono" data-tip="${esc(a)} → ${esc(b)}">×${n}</text>`;
+    }
+  }
+  nodes.forEach((st, i) => { const x = 4 + i * (bw + gap), on = st === cur, visited = tries(st) > 0;
+    svg += `<rect x="${x}" y="${top}" width="${bw}" height="${h}" rx="17" fill="${on ? 'var(--work-bg)' : 'var(--surface)'}" stroke="${on ? 'var(--work-dot)' : visited ? 'var(--border-strong)' : 'var(--border)'}" stroke-dasharray="${visited ? '' : '3 3'}"/>`;
+    svg += `<text x="${x + bw / 2}" y="${top + 21}" font-size="10.5" text-anchor="middle" fill="${visited ? 'var(--text)' : 'var(--muted)'}">${esc(st)}</text>`; });
+  const loop = 'Implementing → CI → Agent review → Implementing';
+  return `<svg width="${nodes.length * (bw + gap)}" height="${top + h + 20}" role="img" aria-label="Transitions between Stages with counts">${svg}</svg>
+    <div class="foot" style="font-size:12px; color:var(--text-2)">Most taken loop: <b>${esc(loop)}</b>, 2 times; returns are orange, line width grows with the count. Dashed: Stages not reached yet.</div>`;
+}
+
+// ---------- Epic summary ----------
+function sumA() {
+  const max = Math.max(...SUMMARY.map((r) => r.n));
+  return `<h3>Returns · worfy-agent-activity</h3><div class="sub mono">20 returns over 11 Tickets · read just now, 33 calls</div>
+    ${SUMMARY.map((r) => `<div class="rk"><span class="nm">${esc(r.from)} → ${esc(r.to)}</span><div><div class="fill" style="width:${(r.n / max) * 100}%"></div></div><span class="n mono">×${r.n}</span>
+      <span class="why">${esc(r.why)} · Tickets <span class="mono">${r.t}</span></span></div>`).join('')}
+    <div class="foot">Most frequent first. Built when you press Returns, not polled. Red CI is not a return: 9 red runs kept 6 Tickets on CI.</div>`;
+}
+function sumB() {
+  const froms = ['Agent review', 'Human review'], tos = ['Implementing', 'CI'];
+  const max = Math.max(...SUMMARY.map((r) => r.n));
+  const cell = (f, t) => { const r = SUMMARY.find((x) => x.from === f && x.to === t);
+    return r ? `<td style="background:rgba(var(--cell),${0.15 + (r.n / max) * 0.6})" data-tip="${esc(f)} → ${esc(t)} · ${esc(r.why)}"><b class="mono">×${r.n}</b></td>` : '<td class="zero">—</td>'; };
+  return `<h3>Returns · worfy-agent-activity</h3><div class="sub mono">20 returns over 11 Tickets · read just now, 33 calls</div>
+    <table class="mx"><tr><th>from \\ back to</th>${tos.map((t) => `<th>${esc(t)}</th>`).join('')}</tr>
+    ${froms.map((f) => `<tr><th>${esc(f)}</th>${tos.map((t) => cell(f, t)).join('')}</tr>`).join('')}</table>
+    <div class="foot">Darker = more returns. Point at a cell for its reasons. Red CI is not a return: 9 red runs kept 6 Tickets on CI.</div>`;
+}
+
+// ---------- render ----------
+function render() {
+  document.body.dataset.theme = theme;
+  document.getElementById('popBody').innerHTML = tab === 'graph' ? graph() : (path === 'A' ? pathA() : pathB());
+  document.getElementById('tPath').setAttribute('aria-selected', String(tab === 'path'));
+  document.getElementById('tGraph').setAttribute('aria-selected', String(tab === 'graph'));
+  document.getElementById('summary').innerHTML = summary === 'A' ? sumA() : sumB();
+  document.getElementById('vlabel').textContent = tab === 'graph' ? `${LBL[path]} (on the Path tab)` : LBL[path];
+  document.getElementById('sum').textContent = summary === 'A' ? 'A · Ranked' : 'B · Matrix';
+  document.getElementById('theme').textContent = theme === 'dark' ? 'Dark' : 'Light';
+  try { history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ path, summary, theme, tab })}`); } catch { /* a file:// page may refuse it; the view still works */ }
+  document.getElementById('state').textContent = JSON.stringify({ path, summary, theme, tab, current:cur, returns:SPANS.filter((x) => x.back).map((x) => `${x.s} #${x.n} → ${x.back.to}: ${x.back.why}`), spans:SPANS.length, epic:SUMMARY }, null, 2);
+}
+const flip = () => { path = path === 'A' ? 'B' : 'A'; tab = 'path'; render(); };
+document.getElementById('prev').onclick = flip; document.getElementById('next').onclick = flip;
+document.getElementById('sum').onclick = () => { summary = summary === 'A' ? 'B' : 'A'; render(); };
+document.getElementById('theme').onclick = () => { theme = theme === 'dark' ? 'light' : 'dark'; render(); };
+document.getElementById('tPath').onclick = () => { tab = 'path'; render(); };
+document.getElementById('tGraph').onclick = () => { tab = 'graph'; render(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') flip(); });
+const tip = document.getElementById('tip');
+document.addEventListener('mousemove', (e) => { const el = e.target.closest && e.target.closest('[data-tip]');
+  if (!el) { tip.style.display = 'none'; return; } tip.textContent = el.dataset.tip; tip.style.display = 'block'; tip.style.left = `${e.clientX + 12}px`; tip.style.top = `${e.clientY + 12}px`; });
+render();
+</script>
+</body>
+</html>
