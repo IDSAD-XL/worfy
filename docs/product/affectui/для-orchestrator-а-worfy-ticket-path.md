@@ -49,9 +49,18 @@
 - **Сводка Epic-а, Ticket 6.** По черновику она стоит до 84 вызовов на Epic из 28 Ticket-ов, один раз по кнопке. Есть
   способ дешевле, его не пробовали: `--search head:<epic>/` ищет ветки по префиксу (`src/main/github/prs.ts:5-8`).
   Один такой поиск отдал бы PR-ы всех веток Epic-а (`notes/fit-ticket-path.md:258-260`).
-- **Сводка может переехать.** Владелец открыл тему [epic-overview](../epic-overview/map.md): обзор Epic-а целиком.
-  Если тот Epic пойдёт раньше, Ticket 6 может встать в обзор, а не в шапку Epic frame. Это решит владелец в той
-  теме.
+- **Сводка переезжает в обзор Epic-а.** Решение владельца 2026-12-04 в теме [epic-overview](../epic-overview/map.md),
+  «согласен»: сводка возвратов — часть раздела «Работа» обзора Epic-а, своей кнопки в шапке рамки у неё нет. Там же,
+  «да»: Ticket 6 открывает сводку пунктом «Returns» в меню «⋯» рамки, рядом с Run history и Code story
+  (`src/renderer/canvas/actions/AutopilotAction.tsx:65-69`, `:168-169`). Ширины шапке пункт не добавляет. Ticket 6
+  не зависит от порядка Epic-ов. Обзор потом покажет ту же сводку в разделе «Работа».
+- **Silent mode, Ticket 3.** Решение владельца 2026-12-04 в теме epic-overview, «да»:
+  - в Silent mode reader берёт PR и CI из GitHub по строке `Branch:`, как Pipeline (`src/shared/ipc/checks.ts:194-200`);
+  - сейчас Flight Recorder в Silent mode GitHub не спрашивает (`src/main/flight-recorder/service.ts:574-575`);
+  - если Ticket закончился без PR, остаются marks file и reflog, и экран это говорит;
+  - история строки `Status:` есть, только когда у Workflow folder свой git.
+
+  Факты — [research-silent-mode.md](../epic-overview/research-silent-mode.md), раздел 5.
 - **Карточка, Ticket 4.** Ширину флага `↺` считает `src/renderer/canvas/ticket-card.ts:297`. Для `↺N` в ширину
   входит число. В модели сейчас только флаг `rework: boolean` (`src/shared/workflow/pipeline.ts:239-240`).
 - **Содержимое** — только имена Stages и причины, без аргументов tools (`docs/features/work-track.md:186-187`).
