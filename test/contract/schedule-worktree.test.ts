@@ -118,18 +118,50 @@ describe('the worktree of a scheduled run', () => {
     writeFileSync(join(scratch, 'fake-ssh.sh'), `echo used >> "${sshLog.replaceAll('\\', '/')}"\nexit 1\n`)
     git(project, 'config', 'core.sshCommand', `sh "${join(scratch, 'fake-ssh.sh').replaceAll('\\', '/')}"`)
     git(project, 'remote', 'set-url', 'origin', 'ssh://git@example.invalid/demo.git')
-    const made = await make()
+    const calls: string[][] = []
+    const real = gitRun(gitEnv())
+    const watched = gitWorktrees({ git: (cwd, args) => (calls.push([...args]), real(cwd, args)), noHooks: join(scratch, 'no-hooks') })
+    const made = await watched.make(project, 'nightly-audit', PLANNED, ZONE)
     expect(made.offline).toBe(true)
     expect(readFileSync(sshLog, 'utf8')).toContain('used')
+    expect(calls.find((args) => args.includes('fetch'))?.some((arg) => arg.startsWith('core.sshCommand='))).toBe(false)
   })
 
-  it('a path git still lists for a worktree whose folder is gone takes the next name', async () => {
+  it('fetches with an ssh that never asks, where neither the Project nor the Machine names one', async () => {
+    const calls: string[][] = []
+    const real = gitRun(gitEnv())
+    const watched = gitWorktrees({ git: (cwd, args) => (calls.push([...args]), real(cwd, args)), noHooks: join(scratch, 'no-hooks') })
+    await watched.make(project, 'nightly-audit', PLANNED, ZONE)
+    expect(calls.find((args) => args.includes('fetch'))).toContain('core.sshCommand=ssh -o BatchMode=yes')
+  })
+
+  const branches = (): string => git(project, 'for-each-ref', '--format=%(refname)', 'refs/heads/schedule/')
+
+  it('a path git still lists for a worktree whose folder is gone takes the next name, and leaves no branch behind', async () => {
     const taken = runWorktreePath(project, 'nightly-audit', PLANNED, ZONE)
     git(project, 'worktree', 'add', '-q', '-b', 'other', taken)
     removeTestTree(taken)
     const made = await make()
     expect(made.path).toBe(`${taken}-2`)
     expect(made.branch).toBe('schedule/nightly-audit/2026-12-04-0740-2')
+    expect(branches()).toBe('refs/heads/schedule/nightly-audit/2026-12-04-0740-2')
+  })
+
+  it('a checkout that fails is Error at once, and leaves no branch behind', async () => {
+    // A filter the checkout must run, and which fails: as a Git LFS whose program is missing.
+    writeFileSync(join(origin, '.gitattributes'), 'a.txt filter=broken\n')
+    git(origin, 'add', '.gitattributes')
+    git(origin, 'commit', '-q', '-m', 'attributes')
+    git(project, 'config', 'filter.broken.smudge', 'false')
+    git(project, 'config', 'filter.broken.required', 'true')
+    const calls: string[][] = []
+    const real = gitRun(gitEnv())
+    const watched = gitWorktrees({ git: (cwd, args) => (calls.push([...args]), real(cwd, args)), noHooks: join(scratch, 'no-hooks') })
+    await expect(watched.make(project, 'nightly-audit', PLANNED, ZONE)).rejects.toThrow()
+    // One try: the next name would fail the same way.
+    expect(calls.filter((args) => args.includes('worktree') && args.includes('add'))).toHaveLength(1)
+    expect(branches()).toBe('')
+    expect(existsSync(`${runWorktreePath(project, 'nightly-audit', PLANNED, ZONE)}-2`)).toBe(false)
   })
 
   it('a second run in the same minute gets a name of its own', async () => {

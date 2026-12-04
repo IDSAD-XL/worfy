@@ -34,7 +34,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve as resolvePath } from 'node:path'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import { vendorLabel, type VendorId } from '../../shared/vendors/vendor'
@@ -136,7 +136,8 @@ const BATCH_SSH = 'ssh -o BatchMode=yes'
  * `post-checkout` at a worktree add, `post-index-change` at a status or a worktree remove). The agent of a run can write
  * the hooks folder every worktree shares; main runs none of it. Nor does a status start an fsmonitor the repository
  * names. Filters (`.gitattributes` and `filter.*` of the repository's config, Git LFS) still run at a checkout and a
- * status: ADR-0118, open question 1, decided the hooks only.
+ * status: ADR-0118, open question 1, decided the hooks only. The same accepted class: the agent of a run can write the
+ * shared `.git/config` too — a `core.sshCommand`, a filter — and main's next fetch or checkout runs what it names.
  */
 export function gitWorktrees({ git: plain, noHooks, log = (message, error) => console.warn(message, error) }: { git: GitRun; noHooks: string; log?: (message: string, error: unknown) => void }): RunWorktrees {
   const git: GitRun = (cwd, args) => plain(cwd, ['-c', `core.hooksPath=${noHooks}`, '-c', 'core.fsmonitor=false', ...args])
@@ -145,6 +146,15 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
       () => true,
       () => false,
     )
+
+  /** Whether git lists a worktree at `path`, its folder there or not; read by the path, not by git's words in any language. */
+  const listed = async (root: string, path: string): Promise<boolean> => {
+    const list = await git(root, ['worktree', 'list', '--porcelain']).catch(() => '')
+    // Windows: git writes `C:/…`, and the case of a path does not count there.
+    const same = (each: string): string => (process.platform === 'win32' ? resolvePath(each).toLowerCase() : resolvePath(each))
+    const wanted = same(path)
+    return list.split(/\r?\n/).some((line) => line.startsWith('worktree ') && same(line.slice('worktree '.length)) === wanted)
+  }
 
   /** The branch origin's HEAD names; else main or master, as origin or this clone has it; else the branch checked out. */
   const defaultBranch = async (root: string): Promise<string> => {
@@ -190,7 +200,11 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
           await git(root, ['worktree', 'add', '--quiet', '--no-track', '-b', named, path, base])
           return { path, branch: named, base, offline }
         } catch (error) {
-          // A path git still lists for a worktree whose folder is gone: the next name. Every name refused: its reason.
+          // The branch this call made before git gave up (the name was free above): it goes, while it is at the base.
+          await git(root, ['update-ref', '-d', `refs/heads/${named}`, base]).catch(() => undefined)
+          // A path git still lists for a worktree whose folder is gone: the next name. Any other failure (a checkout
+          // filter that fails) would fail at every name: Error now.
+          if (!(await listed(root, path))) throw error
           refused = error
         }
       }
