@@ -57,15 +57,19 @@ Seam 1; решения владельца Q4, Q5, Q6 и второй раунд 
 - [ ] Contract test на наборе fixture-ов: на уровне «Secrets» скрыты 100% ключей известных форматов из набора; в коде,
       diff и логе с git SHA, UUID и путями не скрыто ничего.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
 - [ ] Contract test: одно значение в одной Session получает один placeholder; значение-placeholder второй раз не
       маскируется; номер растёт в пределах Session.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-engine.test.ts` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
 - [ ] Unit test-ы: карта с неверной суммой Luhn и IBAN с неверной контрольной суммой не маскируются; Identifiers
       выключены на каждом уровне; категория, включённая поверх уровня, работает; Detect only текст не меняет; слово
       своего списка маскируется, имя вне списка — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-engine.test.ts` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
 - [ ] В tracked-файлах нет собранного ключа: `node scripts/check-personal.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · 615152a208564d6ddd34fd4523db423112657971
+  - evidence: test-run pass · `node scripts/check-personal.mjs` exit 0 · mac - · b12c5d9cd5b671f5a8215811ace90a8f817e044d
 - [ ] Записи Masking и masked value — в `CONTEXT.md`.
   - evidence: commit pass · worfy-prompt-privacy/01: Masking engine with categories, levels, detectors and placeholders · - - · 615152a208564d6ddd34fd4523db423112657971
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
@@ -81,21 +85,39 @@ Seam 1; решения владельца Q4, Q5, Q6 и второй раунд 
 - `detectors.ts` — `findValues(text, categories, ownWords)`: найденное в тексте, без пересечений. Из двух
   пересекающихся находок побеждает детектор раньше в списке, потом более длинная. Кусок `‹TYPE_N›` в находку не
   попадает никогда.
-- `placeholders.ts` — `PlaceholderTable` одной Session: `placeholderFor(type, value)` отдаёт прежний placeholder
-  значения или следующий номер его типа; `valueOf(placeholder)` — настоящее значение. Только в памяти.
+- `placeholders.ts` — `PlaceholderTable` одной Session: `placeholderFor(type, value, inUse)` отдаёт прежний
+  placeholder значения (ищет по категории и нормализованному значению, так что `TOKEN=x` и `--token x` делят один)
+  или следующий номер его типа, пропуская номера, которые уже стоят во входном тексте; `valueOf(placeholder)` —
+  настоящее значение. Только в памяти.
 - `engine.ts` — `maskText(text, settings, table)`: в Mask текст с placeholder-ами и список найденного, в Detect only
   исходный текст и список без placeholder-ов; таблица в Detect only не меняется.
 
 Набор fixture-ов — `test/fixtures/masking/`: лог с ключами (`keys-log.txt`, 35 разных ключей в разных формах записи,
 один повторяется), письмо клиента, код TypeScript и Python, diff, лог с git SHA, UUID и путями. Ключи — метки `{{NAME}}`,
 test собирает их из кусков при запуске. `node scripts/check-personal.mjs` — 0 находок; `redact.ts` не менялся.
+Contract test проверяет и каждый формат ключа отдельно, без подсказки в строке (тип `API_KEY`, `TOKEN`, `SECRET` или
+`PRIVATE_KEY`), и время на строках в 200 000 символов (буквы, base64, `a=`, `a:`, `1.`) на каждом уровне.
+
+Ревью, раунд 1 (вердикт REJECTED, 6 high и 7 med), исправлено:
+
+- Одно значение — один placeholder, каким бы детектором оно ни было найдено; тип placeholder-а — по первой находке.
+- Номер, который уже стоит во входном тексте (`‹API_KEY_1›` из прошлой Session), новому значению не выдаётся.
+- Пароль в кавычках в строке окружения (`DB_PASSWORD="… … …"`) и `--password "… …"` скрываются целиком.
+- Все шаблоны ограничены по длине или привязаны к началу слова: схема URL-пароля — до 32 символов после границы
+  слова, присваивание — имя до 128, значение в кавычках до 512, голое до 256 (длиннее — дочитывается до конца одним
+  проходом), email — по пределам RFC 5321, метка хоста — до 63. Строка в 200 000 символов — миллисекунды, а не
+  секунды.
+- `process.env.JWT_SECRET!`: `!` TypeScript снимается перед проверкой выражения кода.
+- Ключи PGP (`PRIVATE KEY BLOCK`), app-token-ы Slack `xapp-`; `-p` у mysql — только если mysql не значение опции
+  (`find . -name mysql -print`).
+- `code.txt` — строки `cache_key`, `primary_key`, `sort_key`, `jwtSecret = process.env.JWT_SECRET!`.
 
 Решено по ходу, где Ticket молчит:
 
 - **Тип placeholder-а — вид значения, а не категория**: `‹API_KEY_1›`, `‹PASSWORD_1›`, `‹CARD_1›`, `‹EMAIL_1›`,
   `‹UUID_1›`, `‹WORD_1›` и так далее, как в прототипе. Номер растёт по каждому типу отдельно.
-- **Одно значение — одна запись** после нормализации: email, хост и слово списка — без учёта регистра; карта и телефон
-  — только цифры; IBAN — без пробелов.
+- **Одно значение — одна запись** в пределах категории, после нормализации: email, хост и слово списка — без учёта
+  регистра; карта и телефон — только цифры; IBAN — без пробелов.
 - **Detect only не даёт placeholder-ов** и ничего не пишет в таблицу: номер получит только то, что ушло модели.
 - **Карта — ещё и по первой цифре сети** (4, 51–55, 22–27, 34/35/37, 6): Luhn сходится у каждого десятого длинного
   числа, и метка времени в миллисекундах на 1… иначе становилась бы картой. Группы цифр — 4-4-4-4(-3) и 4-6-5 или
@@ -104,9 +126,9 @@ test собирает их из кусков при запуске. `node script
 - **Присваивание секрету** (`NAME=value`, `name: value`, JSON, YAML) считается секретом по имени, как у
   `redactSecrets` (`*TOKEN`, `*SECRET*`, `*PASSWORD*`, `*PWD`, ключи API, access, private и подобные). Любое `*_KEY`
   — только в строке окружения (`NAME=value`, верхний регистр, без пробелов). Не секрет: ссылка (`$VAR`, `${{ … }}`,
-  `<password>`), выражение кода (`config.webhookSecret`, вызов, индекс), тип (`password: string`), значение с
-  пробелами в кавычках (подпись), значение, равное имени (`password: 'Password'`), путь в `PWD=`. Без этого планка Q4
-  на коде и diff не держится.
+  `<password>`), выражение кода (`config.webhookSecret`, `process.env.X!`, вызов, индекс), тип (`password: string`),
+  значение с пробелами в кавычках вне строки окружения (подпись), значение, равное имени (`password: 'Password'`),
+  путь в `PWD=`. Без этого планка Q4 на коде и diff не держится.
 - **Bearer и `Authorization:`** — только значение от 16 (Bearer) или 8 символов с цифрой: «Bearer authentication» в
   тексте — не token.
 - **Хосты Network — только внутренних доменов** (`.internal`, `.intranet`, `.intra`, `.corp`, `.lan`, `.local`,
