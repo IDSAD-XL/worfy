@@ -493,6 +493,202 @@
       "status": "accepted",
       "reason": "да",
       "message": "103b6890-4980-429a-b2ca-ea13f357534c"
+    },
+    {
+      "id": "n9de3bc49",
+      "kind": "question",
+      "text": "Ход агента: что считать единицей — один ход одной Session с её Subagent-ами, весь run сразу или только история состояний Session?",
+      "from": "nd63acdc5",
+      "message": "369589f9-f1f7-4726-82a2-7511b6a41cad"
+    },
+    {
+      "id": "n38843f92",
+      "kind": "decision",
+      "text": "Единица — один ход одной Session с её Subagent-ами, от prompt до result. Переключатель Transcript | Sequence в Session view и в view Subagent-а, вход из Run history. Только из событий, которые worfy уже получает: без модели и без новой записи на диск",
+      "from": "n9de3bc49",
+      "status": "accepted",
+      "reason": "Да",
+      "advice": true,
+      "message": "a5af8da8-3a69-4e49-860e-f8ce5c3a9245"
+    },
+    {
+      "id": "n0eaa8a57",
+      "kind": "question",
+      "text": "Ход агента: записывать ли смены состояния Session на диск? Файл transcript-а не знает ожиданий permission, status и итога хода — у старого хода ожидание тебя спрятано внутри вызова tool",
+      "from": "n6c65579a",
+      "message": "b44731bb-099e-447f-a2e2-5805edebcc9f"
+    },
+    {
+      "id": "n7cd2ebb7",
+      "kind": "decision",
+      "text": "Да: маленький журнал на Session в папке данных worfy — состояние и время, для permission — какой вызов ждал, итог хода. Без текста tools. Вид — полоса и цифры на ходе, без диаграммы состояний. 1–2 Ticket-а",
+      "from": "n0eaa8a57",
+      "status": "accepted",
+      "reason": "да, согласен",
+      "advice": true,
+      "message": "f2e4d06d-4216-4df0-ab93-71b95d13e380"
+    },
+    {
+      "id": "nb8661ac3",
+      "kind": "question",
+      "text": "Agent Lanes не попал ни в один Epic отладки: строку «сейчас» забрал worfy-agent-activity, а live-дорожки всех агентов в Work track остались без места. Делать их?",
+      "from": "nc440186f",
+      "message": "b9aa7d93-4fca-421a-9633-2d8e7a9462f6"
+    },
+    {
+      "id": "n7bffbd8d",
+      "kind": "decision",
+      "text": "Не делать сейчас. Что делает каждый агент — даст строка статуса worfy-agent-activity; live по времени для Autopilot run — Run history; история — Work track. Live-режим Work track — M под test кадров. Вернуться, если после agent-activity общего вида не хватит",
+      "from": "nb8661ac3",
+      "status": "rejected",
+      "reason": "Добавляем лайв режим в work track",
+      "advice": true,
+      "message": "928b943c-10b2-4daf-833c-d8e212acc892"
+    },
+    {
+      "id": "nbe4ffbf0",
+      "kind": "decision",
+      "text": "Live-режим Work track входит в Epic «ход агента»: дорожки агентов растут до линии «сейчас», вид следит за работой, пока открыт",
+      "from": "nb8661ac3",
+      "status": "accepted",
+      "reason": "Добавляем лайв режим в work track",
+      "message": "6a05f45c-e246-45c1-9ef1-314dec5a4db3"
+    },
+    {
+      "id": "n9d97c0a1",
+      "kind": "idea",
+      "text": "Live Work track: следят Day и Week, в которые входит «сейчас»; Month — нет. Пересчёт не чаще раза в 5 с, когда вырос transcript или journal; GitHub — раз в минуту, как Run history. На дорожках Session — ожидания тебя и ошибки из журнала состояний. Текст — только имена, как сейчас. На Linked machine — без live",
+      "from": "nbe4ffbf0",
+      "advice": true,
+      "message": "6a623b1e-5605-4495-9184-bef746a3414e"
+    },
+    {
+      "id": "naf21088a",
+      "kind": "objection",
+      "text": "Ход «от prompt до result» почти не содержит Subagent-ов: 1122 из 1128 вызовов Agent — background, 824 из 1096 закончили после своего хода, 232 — после следующего сообщения человека. У Orchestrator-а 2364 из 2861 ходов начаты отчётом Subagent-а",
+      "from": "n38843f92",
+      "source": "docs/product/affectui/notes/fit-agent-turn.md, разделы «Коротко» и «8. Объём»; src/main/agent/continuity.ts:78-80; src/shared/flight-recorder/from-transcript.ts:24-25",
+      "advice": true,
+      "message": "70c57968-2079-43fc-8868-316fbfed9c7c"
+    },
+    {
+      "id": "n6bad6bb1",
+      "kind": "question",
+      "text": "Что считать ходом: от твоего сообщения до следующего (со всеми ответами агента на отчёты Subagent-ов) или ход Claude Code от prompt-а или отчёта до result?",
+      "from": "naf21088a",
+      "message": "860c4428-4d0e-4170-81c9-b31fa0bd0cae"
+    },
+    {
+      "id": "n20ccf4b3",
+      "kind": "decision",
+      "text": "Ход — от сообщения человека до следующего: все ходы Claude Code между ними разделами (начат тобой или отчётом Subagent-а X), Subagent-ы, запущенные в нём, — до их конца, даже после следующего сообщения, с отметкой. Так считает Continuity, так нумерует Claude Code (promptIndex)",
+      "from": "n6bad6bb1",
+      "status": "accepted",
+      "reason": "вопрос 4 - да",
+      "advice": true,
+      "message": "6c84ec28-f765-4cc4-9a2e-a75512d77df8"
+    },
+    {
+      "id": "nbbe4cc5c",
+      "kind": "question",
+      "text": "Вид хода агента: A — sequence diagram, B — waterfall на шкале времени, C — сводка над Transcript (prototype-agent-turn.html)?",
+      "from": "n38843f92",
+      "message": "1a28ba1f-3292-459c-a842-9bbbd094ccb2"
+    },
+    {
+      "id": "nbb666551",
+      "kind": "decision",
+      "text": "Вид хода — вариант A, sequence diagram; сделать читаемее: имена файлов и команды выделить отдельно от имён tools",
+      "from": "nbbe4cc5c",
+      "status": "accepted",
+      "reason": "вариант А самый подходящий, но можно сделать читаемей. Например названия файлов или команд от названий инструментов выделять",
+      "message": "2b89446d-1a61-4ed4-88f1-96b8648d7810"
+    },
+    {
+      "id": "nf94380f7",
+      "kind": "decision",
+      "text": "Читаемость A: имя tool — цветной chip, аргумент — моноширинным (у файла имя жирным, папка бледно; у команды программа жирным). Короткий удачный ответ — на строке вызова (✓ и время); отдельная пунктирная стрелка — только у ошибки, вызова от 10 с, отчёта Subagent-а и ожидания permission",
+      "from": "nbb666551",
+      "status": "accepted",
+      "reason": "да прототип норм / берем все три",
+      "advice": true,
+      "message": "28f632bf-c336-4e1f-a7ee-3a3a9d2bc707"
+    },
+    {
+      "id": "n8358331f",
+      "kind": "decision",
+      "text": "Над sequence diagram — полоса «Where time went» из варианта B: A показывает порядок, а не длительность, а для отладки главное — куда ушло время",
+      "from": "nbb666551",
+      "status": "accepted",
+      "reason": "да прототип норм / берем все три",
+      "advice": true,
+      "message": "8ae88ad8-c914-4936-8601-8582b712eba5"
+    },
+    {
+      "id": "n67c81d09",
+      "kind": "question",
+      "text": "Отдать ли черновик worfy-agent-turn (12 Ticket-ов, 7 волн) критику до приёмки?",
+      "from": "nd63acdc5",
+      "message": "a4a8b76e-3401-4253-9033-048076452fd1"
+    },
+    {
+      "id": "ne3851f3b",
+      "kind": "decision",
+      "text": "Да, отдать критику, пока переделывается прототип. В Epic-е три части, которые могут жить отдельно: вид хода, журнал состояний (новое хранилище), live Work track. Плюс чтение ходов до 5638 вызовов в worker и внутренний формат Claude Code",
+      "from": "n67c81d09",
+      "status": "accepted",
+      "reason": "да",
+      "advice": true,
+      "message": "c4065bad-dc5a-423a-9598-d96470593b29"
+    },
+    {
+      "id": "n14ed9903",
+      "kind": "decision",
+      "text": "Критик 1: live-ход и модель хода повторяют открытый Ticket worfy-agent-activity/05 (свой список шагов на Subagent, local_bash — не Subagent), но Blocked by на него нет. agent-activity уже идёт, значит связь добавляет этот Epic",
+      "from": "ne3851f3b",
+      "status": "accepted",
+      "reason": "да",
+      "source": "docs/product/critic/worfy-agent-turn-2026-12-04.md, возражение 1; .scratch/worfy-agent-activity/issues/05-шаги-subagent-а-в-session-view.md:23-27 на main",
+      "advice": false,
+      "message": "1b27bd02-6b3d-4cb5-8fb6-d5fb0e65c909"
+    },
+    {
+      "id": "n7f671c11",
+      "kind": "decision",
+      "text": "Критик 2: общий messageId — это «один ответ», а не «одновременно». У 2677 из 3591 ответов с 2+ вызовами вызовы шли друг за другом; рамка parallel по messageId исказит «куда ушло время». Parallel — только где интервалы пересекаются",
+      "from": "ne3851f3b",
+      "status": "accepted",
+      "reason": "да",
+      "source": "docs/product/critic/worfy-agent-turn-2026-12-04.md, возражение 2; transcript 3e4ee5e6 строки 1551-1553 (один ответ, Bash в 18:46:21 и 18:46:54)",
+      "advice": false,
+      "message": "2aea9f38-2505-4ff9-ae88-2554457e4fba"
+    },
+    {
+      "id": "n9c1a53e0",
+      "kind": "decision",
+      "text": "Критик 3: Ticket 4 несёт переделку Transcript (вынос измерения высот строк) на критическом пути второй половины Epic-а. Вынести её в отдельный Ticket первой волны, Transcript без видимых изменений",
+      "from": "ne3851f3b",
+      "status": "accepted",
+      "reason": "да",
+      "source": "docs/product/critic/worfy-agent-turn-2026-12-04.md, возражение 3; src/renderer/session/Transcript.tsx:864 на main",
+      "advice": false,
+      "message": "b5370738-5ab3-451c-9582-26bcb3016396"
+    },
+    {
+      "id": "n7ac003f0",
+      "kind": "question",
+      "text": "Принять черновик worfy-agent-turn: 13 Ticket-ов в 7 волнах, правки критика внесены?",
+      "from": "nd63acdc5",
+      "message": "1478a5ca-64c9-431f-8a5c-f0e40a5d0dc0"
+    },
+    {
+      "id": "nd1a19b1b",
+      "kind": "decision",
+      "text": "Черновик worfy-agent-turn принят: 13 Ticket-ов в 7 волнах, правки критика внесены; перенос в Epic — orchestrator, место в очереди решает владелец",
+      "from": "n7ac003f0",
+      "status": "accepted",
+      "reason": "принимаю",
+      "message": "fa69bec4-8964-451f-ab7e-56b672df61c1"
     }
   ]
 }
