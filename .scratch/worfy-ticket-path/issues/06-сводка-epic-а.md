@@ -47,8 +47,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», пункт 
 - [ ] Component test-ы: сводка — пары «откуда → куда» со счётом, самые частые первыми; «причина неизвестна» отдельной
       строкой; индикатор чтения, пока идёт чтение.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-returns-action.test.tsx test/unit/epic-returns.test.ts` exit 0 · mac - · f33efe1e5726d3cc7d2b2e36cb9b8168f0ed8019
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/epic-returns-action.test.tsx test/unit/epic-returns.test.ts` exit 0 (review round 1) · mac - · 09989f150e32cbf50bb4abe4ea1b4ee9b8b32f0b
 - [ ] Contract test на fake `gh`: сводка читает только по нажатию; число вызовов на Epic из 28 Ticket-ов не больше 84.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-returns.test.ts` exit 0 · mac - · f33efe1e5726d3cc7d2b2e36cb9b8168f0ed8019
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/epic-returns.test.ts` exit 0 (review round 1) · mac - · 09989f150e32cbf50bb4abe4ea1b4ee9b8b32f0b
 - [ ] axe без нарушений; действие открывается с клавиатуры.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -76,8 +78,11 @@ Main:
   при каждом вызове (`summaryOf`, `epic-returns.ts:13`), не хранится.
 - `TicketPathReader.readEpic` (`src/main/flight-recorder/ticket-path-reader.ts:205`). Пути, которые reader уже держит
   (или читает), берутся как есть. Остальные читаются по одному и остаются в памяти, как любой путь по запросу. Profile
-  читается один раз на сводку (`ticket-path-reader.ts:410`), GitHub — одним поиском на все ветки Epic-а
-  (`prefix: \`${epic}/\``, `ticket-path-reader.ts:217`; использование — `ticket-path-reader.ts:418`).
+  читается один раз на сводку (`ticket-path-reader.ts:413`), GitHub — одним поиском на все ветки Epic-а
+  (`prefix: \`${epic}/\``, `ticket-path-reader.ts:217`; использование — `ticket-path-reader.ts:421`). Ticket-ы Epic-а —
+  по точному имени (`ref.epic === epic`, `ticket-path-reader.ts:207`). Общий ответ поиска получают только Ticket-ы,
+  непрочитанные в начале (`ticket-path-reader.ts:227`): путь, который опрос забыл или который устарел (`failed` старше
+  5 минут), пока шёл цикл, читается по своей ветке (review round 1).
 - `GithubReader.read` получил параметр `prefix` (`src/main/flight-recorder/github.ts`): PR-ы веток под префиксом
   берутся из одного `gh pr list --state all --search head:<epic>/ --limit 100` (`github.ts:134`), дальше — запуски CI
   каждой ветки с PR-ом. Поиск GitHub ловит и чужие ветки по словам имени — берутся только точные ветки Ticket-ов.
@@ -98,6 +103,18 @@ PR-ы веток 01, 02, 03 этого Epic-а и не отдал `fix/ticket-pa
 - Сводка спрашивает main при каждом открытии; повторное открытие дешёвое — пути держит reader.
 - Канал вынесен в свой файл `src/shared/ipc/epic-returns.ts`, а не в `src/shared/ipc/ticket-path.ts`: бриф Orchestrator-а
   просил не трогать этот файл до merge #2636.
+
+Review round 1 (REJECTED, три пункта):
+
+- Ticket, чей путь опрос забыл (или чей `failed` устарел), пока сводка читала, раньше читался против ответа поиска без
+  его ветки и оставался в памяти путём без PR-а. Теперь общий ответ — только для Ticket-ов, непрочитанных в начале.
+  Два contract test-а (`test/contract/epic-returns.test.ts`) до исправления — exit 1, после — exit 0.
+- Contract test с Epic-ом `ep2`: сводка `ep` его Ticket-ов не берёт (мутант `startsWith` — красный).
+- Unit test: возврат с `cause.kind: 'unknown'` — в строке «причина неизвестна», не в парах (мутант без `'unknown'` —
+  красный).
+- Low-замечания ревью оставлены: `summaryOf` с непрочитанным Ticket-ом и ветки «Profile не прочитан», «gh не ответил»
+  в `readEpic` без test-ов; ответ «GitHub did not answer» держится в памяти до опроса; повторное открытие во время
+  чтения запускает второй поиск (до 57 вызовов, в пределах 84); `isUnknown` и `tally` повторяют `ticket-path.ts`.
 - Индекс поиска GitHub может отставать на минуты: PR, открытый только что, поиск может не найти. Такой Ticket в
   сводке будет без PR-а, пока его путь не перечитает опрос или `ticketPath.get`. Отдельной проверки нет.
 

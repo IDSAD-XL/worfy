@@ -46,7 +46,7 @@ Code: `src/main/flight-recorder/github.ts:131-146` · key lines: 134, 135, 138, 
 
 ## 3. `readEpic`: пути всех Ticket-ов Epic-а по запросу
 
-Code: `src/main/flight-recorder/ticket-path-reader.ts:205-228` · key lines: 212, 217, 225
+Code: `src/main/flight-recorder/ticket-path-reader.ts:205-231` · key lines: 207, 212, 217, 227
 
 ```ts
   async readEpic(projectId: string, epic: string): Promise<EpicTicketPath[]> {
@@ -69,21 +69,28 @@ Code: `src/main/flight-recorder/ticket-path-reader.ts:205-228` · key lines: 212
     const paths: EpicTicketPath[] = []
     for (const ref of refs) {
       const entry = kept(ref)
-      paths.push({ ticket: ticketIdOf(ref), state: await (entry?.running ?? entry?.state ?? this.fetch(projectId, ref, shared)) })
+      // The search holds the branches unread at the start only: a path forgotten by the poll, or failed and gone stale,
+      // while this loop ran is read by its own branch.
+      const own = unread.includes(ref) ? shared : undefined
+      paths.push({ ticket: ticketIdOf(ref), state: await (entry?.running ?? entry?.state ?? this.fetch(projectId, ref, own)) })
     }
     return paths
   }
 ```
 
-- Что делает: пути, которые reader уже держит или читает, берутся как есть. Остальные читаются по одному, с одним
-  чтением Profile и одним поиском GitHub на все их ветки, и остаются в памяти, как любой путь по запросу. Опрос раз в
-  5 минут этот метод не вызывает.
+- Что делает: берёт только Ticket-ы этого Epic-а, по точному имени (Epic `ep2` в сводку `ep` не попадает). Пути,
+  которые reader уже держит или читает, берутся как есть. Остальные читаются по одному, с одним чтением Profile и
+  одним поиском GitHub на все их ветки, и остаются в памяти, как любой путь по запросу. Общий ответ поиска получают
+  только Ticket-ы, непрочитанные в начале: путь, который опрос забыл или который успел устареть (`failed` старше 5
+  минут), пока шёл цикл, читается по своей ветке. Опрос раз в 5 минут этот метод не вызывает.
 - Почему здесь: Ticket требует читать пути через reader Ticket-а 03 один раз, по нажатию; spec — «сводка Epic-а
   строится по кнопке», на диске ничего.
 - Без него: сводка либо читала бы каждый Ticket отдельно (2 вызова на Ticket), либо обходила бы кэш reader-а.
 - Требование: [Что строить, пункт 2](../issues/06-сводка-epic-а.md#что-строить)
-- Риски и пробелы test-ов: contract test считает вызовы на 28 Ticket-ах, второй вызов (0 новых), полную страницу и
-  ветку вне префикса. Если Profile не прочитан, каждый Ticket читает его ещё раз и получает `failed` — это не покрыто.
+- Риски и пробелы test-ов: contract test считает вызовы на 28 Ticket-ах, второй вызов (0 новых), полную страницу,
+  ветку вне префикса, Epic `ep2`, путь, забытый опросом во время чтения, и устаревший `failed` (review round 1: без
+  исправления оба получали путь без PR-а). Если Profile не прочитан, каждый Ticket читает его ещё раз и получает
+  `failed` — это не покрыто.
 
 ## 4. Подсчёт: пары по частоте, «причина неизвестна» отдельно
 
@@ -154,6 +161,10 @@ Code: `src/renderer/canvas/actions/EpicReturns.tsx:81-92` · key lines: 84, 87, 
 - `pnpm typecheck`, `pnpm lint` — exit 0.
 - Мутанты 6 из 6 красные: полной странице поиска верят, поиск отвечает за ветку вне префикса, `readEpic` не передаёт
   общий поиск, новые commit-ы считаются в парах, редкие пары первыми, ответ прежнего открытия показывается.
+- Review round 1: два новых contract test-а до исправления — exit 1 (путь `ep/02` без возвратов: прочитан против
+  поиска без его ветки); после — exit 0. Мутанты 3 из 3 красные: Epic по префиксу имени (`startsWith`), общий поиск
+  для всех Ticket-ов, `cause.kind: 'unknown'` в парах. Test-ы затронутых модулей (10 файлов, с бюджетом main thread) —
+  exit 0, 143 прошли; `pnpm typecheck` — exit 0.
 
 ## Проверить себя
 
