@@ -80,10 +80,14 @@ export function panelPlace(room: number, width: number, collapsed: boolean): Pan
 
 ## 5. Toast-ы и Getting started левее панели
 
-Code: `src/renderer/project-panel/ProjectPanel.tsx:101-109` · key lines: 101, 103, 107
+Code: `src/renderer/project-panel/ProjectPanel.tsx:110-123` · key lines: 113, 114, 116, 120
 
 ```tsx
-  const inset = place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP
+  // What the panel takes at the window's right edge, for the toasts and Getting started: the panel, the strip, or the
+  // strip and the panel opened over the conversation. Nothing while another view is shown: the shell keeps the
+  // Session view mounted but hidden (shell/AppShell.tsx), and the toasts of the Canvas stand at the window's edge.
+  const shown = useNavigation((state) => state.view === 'session')
+  const inset = !shown ? 0 : place.kind === 'panel' ? place.width : PROJECT_PANEL_STRIP + (shownOver ? overWidth : 0)
   useLayoutEffect(() => {
     rightInset.setState({ inset })
   }, [inset])
@@ -92,20 +96,23 @@ Code: `src/renderer/project-panel/ProjectPanel.tsx:101-109` · key lines: 101, 1
       rightInset.setState({ inset: 0 })
     },
     [],
+  )
 ```
 
-- Что делает: панель пишет в store `rightInset` (`toast/placement.ts`), сколько px у правого края она занимает;
-  `ToastRegion.tsx` и `GettingStartedPanel.tsx` ставят `right` на столько левее, без панели — снова у края окна.
-- Почему здесь: «Что строить», пункт 5; оба файла названы в «Где в коде».
-- Без него: toast вставал бы поверх вкладок панели.
+- Что делает: панель пишет в store `rightInset` (`toast/placement.ts`), сколько px у правого края она занимает: себя,
+  полосу или полосу с панелью, раскрытой поверх разговора. `ToastRegion.tsx` и `GettingStartedPanel.tsx` ставят `right`
+  на столько левее. На другом виде и без панели — 0, снова у края окна.
+- Почему здесь: «Что строить», пункт 5; оба файла названы в «Где в коде». Условие вида — ревью r1: shell не
+  размонтирует скрытый Session view (`AppShell.tsx`).
+- Без него: toast вставал бы поверх вкладок панели, а без условия вида — левее края окна на Canvas и других видах.
 - Требование: [Что строить](../issues/03-каркас-панели-в-session-view.md#что-строить)
-- Риски и пробелы test-ов: Getting started проверен только через общую функцию `insetRight`, сам компонент с панелью в
-  одном test-е не рисуется. Поверх разговора toast-ы стоят левее полосы, а не раскрытой панели. Mutant «toast без
-  сдвига» красный.
+- Риски и пробелы test-ов: focus mode рисует свой слой поверх видов, а вид в нём остаётся `session` — сдвиг тогда
+  держится; не проверено. Mutant-ы «сдвиг без вида», «без раскрытой панели», «toast без сдвига» и «Getting started без
+  сдвига» красные.
 
 ## 6. Полоса и Esc
 
-Code: `src/renderer/project-panel/ProjectPanel.tsx:134-147` · key lines: 137, 139, 140, 145, 146
+Code: `src/renderer/project-panel/ProjectPanel.tsx:142-155` · key lines: 145, 147, 148, 153, 154
 
 ```tsx
   // Esc closes the panel opened over the conversation, and the focus goes back to the strip. A control inside
@@ -130,8 +137,8 @@ Code: `src/renderer/project-panel/ProjectPanel.tsx:134-147` · key lines: 137, 1
   ADR-0119, пункт 5. Что делает щелчок по полосе при сложенной по выбору панели — not recorded, выбор этого Ticket-а.
 - Без него: в узком окне панель нельзя было бы открыть, а сложенную — разложить.
 - Требование: [Что строить](../issues/03-каркас-панели-в-session-view.md#что-строить)
-- Риски и пробелы test-ов: щелчок мимо раскрытой панели её не закрывает — spec говорит только об Esc. Mutant «Esc не
-  закрывает» красный.
+- Риски и пробелы test-ов: щелчок мимо раскрытой панели её не закрывает — spec говорит только об Esc. Mutant-ы «Esc не
+  закрывает», «Esc, взятый control-ом, закрывает» и «Esc идёт дальше панели» красные.
 
 ## 7. Ширина и сложенность на Machine
 
@@ -165,9 +172,9 @@ function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSet
 ## 9. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` — до кода exit 1 (модулей нет), после — exit 0
-  (21 test).
+  (21 test); после ревью r1 — 27.
 - `node scripts/vitest-electron.mjs` по 64 test-файлам затронутых модулей — exit 0 (1523 test-а).
-- Семь mutant-ов своего кода — каждый красный.
+- Семь mutant-ов своего кода, после ревью r1 ещё семь — каждый красный.
 - `pnpm typecheck`, `pnpm lint` — exit 0. Весь `pnpm test` и e2e — в CI.
 
 ## Проверить себя
@@ -180,4 +187,4 @@ function projectPanelChoice(current: AppSettings['projectPanel'], patch?: AppSet
    - Строки: `src/renderer/project-panel/place.ts:25-26`
 3. Почему Esc в раскрытой поверх разговора панели не прерывает ход Session?
    - Ответ: обработчик панели закрывает её и останавливает событие, а Interrupt по Esc слушает только поле ввода.
-   - Строки: `src/renderer/project-panel/ProjectPanel.tsx:137-140`
+   - Строки: `src/renderer/project-panel/ProjectPanel.tsx:145-148`

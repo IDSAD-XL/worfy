@@ -54,15 +54,20 @@ Orchestrator»); «Решения по реализации» («Модули» 
 - [ ] Component test: у Orchestrator-а панель с вкладками Work и Session; у другой Session панели нет, в заголовке —
       «← Orchestrator».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
 - [ ] Component test: вкладка Session показывает Binding и Subagents, как прежний rail.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
 - [ ] Component test: ширина меняется от 320 до 640 px и после перезапуска та же; на окне 800 px — полоса 40 px,
       щелчок раскрывает панель поверх разговора, Esc закрывает; разговору не меньше 360 px.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
 - [ ] Component test: toast встаёт у правого края разговора, не поверх панели.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
 - [ ] Скрытая вкладка не рисуется (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx` exit 0 · mac - · dd8ccdccb27470e0d0d8ec9a3c7dbe535c03f022
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel.test.tsx test/unit/session-back.test.tsx test/contract/app-settings.test.ts` exit 0 · mac - · 5c081e13813a5c53235bf636775b81541031ae58
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -84,8 +89,9 @@ Orchestrator»); «Решения по реализации» («Модули» 
   остальное в ряду учитываются сами. На окне 1280 px при sidebar-е 264 px панель целиком, на 800 px — полоса.
 - **Настройки Machine** — `projectPanel: { width?, collapsed? }` в `app-settings.ts`, чтение, слияние и сравнение в
   `src/main/settings/store.ts`; ширина за пределами зажимается, неверный тип читается как «не выбрано».
-- **Toast-ы и Getting started** — `toast/placement.ts`: store `rightInset` (сколько px у правого края занимает панель или
-  полоса), `ToastRegion.tsx` и `GettingStartedPanel.tsx` встают левее на это число.
+- **Toast-ы и Getting started** — `toast/placement.ts`: store `rightInset` (сколько px у правого края занимает панель,
+  полоса или полоса с панелью, раскрытой поверх разговора), `ToastRegion.tsx` и `GettingStartedPanel.tsx` встают левее
+  на это число. Только пока показан Session view: на других видах он смонтирован, но скрыт, и `rightInset` — 0.
 - **«← Orchestrator»** — `ToOrchestrator.tsx` в заголовке любой другой Session (`SessionView.tsx` и read-only
   `ExternalSessionPanel.tsx`), путь — `openOrchestrator`, как «Go to Orchestrator» палитры.
 - Feature page `docs/features/sessions.md` (английская): абзац «Project panel», строка таблицы файлов, rail Subagent-ов
@@ -105,8 +111,21 @@ view вместо Layout (`SessionView.tsx`, 1), toast без сдвига (`Toa
 - Кнопка «← Orchestrator» читается screen reader-ом как «Go to Orchestrator»: имя команды палитры, а «Back to …»
   остаётся у стрелки Subagent-а к родителю (`test/unit/session-back.test.tsx`). У окна Subagent-а «← Orchestrator» нет:
   у него своя стрелка к родителю.
-- Поверх разговора toast-ы остаются левее полосы (40 px), а не левее раскрытой панели: она временная, до Esc.
 - Вне `## Где в коде` правлены: `src/main/settings/store.ts` (без него настройка не сохраняется; ADR-0119 п. 5 его
   называет), `src/renderer/theme/kit/Divider.tsx` (флаг `growsLeft`), `src/renderer/session/ExternalSessionPanel.tsx`
   («← Orchestrator» у read-only Session), `src/renderer/session/session.css` (`position: relative` у тела) и test-ы
   `test/contract/app-settings.test.ts`, `test/unit/session-back.test.tsx`.
+
+Ревью r1 (REJECTED) исправлено, test-ы и mutant-ы — в `test/unit/project-panel.test.tsx` (27 test-ов):
+
+- Сдвиг toast-ов держался на всех видах: Session view при другом виде не размонтируется, а прячется
+  (`shell/AppShell.tsx`). Теперь `rightInset` — 0, пока вид не `session` (`useNavigation`), и возвращается при показе.
+  Mutant «сдвиг без вида» красный (2 test-а).
+- Toast-ы лежали поверх панели, раскрытой поверх разговора: сдвиг теперь — её ширина плюс 40 px полосы. Mutant красный.
+- Getting started рядом с панелью проверен самим компонентом: `GettingStartedPanel sessionView` — `style.right` левее
+  панели, полосы и у края окна на другом виде. Mutant «без сдвига» красный.
+- Низкие: Esc, который уже взял control внутри панели, её не закрывает; Esc, закрывший панель, не доходит до window;
+  панель, раскрытая поверх и вставшая рядом в широком окне, в узком снова закрыта; пока Layout не прочитан, у
+  Orchestrator-а rail без «← Orchestrator», у другой Session кнопка по её view. На каждое — красный mutant.
+- `docs/features/notifications.md` — toast-ы в Session view Orchestrator-а стоят у края разговора; `sessions.md` — то же
+  о раскрытой панели и других видах.
