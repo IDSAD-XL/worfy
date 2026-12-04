@@ -64,8 +64,20 @@ Source: [spec.md](../spec.md), «Ticket-ы», 1; «Решено советник
 ## Итог
 
 Работа разделена на две части (правило владельца: агент не запускает настоящий Claude Code и не тратит токены).
-Часть по типам готова: она ниже. Вывод запуска и цена — **ждёт запуска Orchestrator-а**: команда — в разделе
-«Команда запуска». Выбор источника для background Subagent-а Claude Code тоже ждёт запуска.
+Implementer написал скрипт и разобрал типы. Скрипт запустил Orchestrator 2026-12-04 на ветке этого Ticket-а: exit 0,
+0,0048 $ за три случая. Вывод запуска — в разделах по случаям ниже, сокращён.
+
+**Выбор источника шагов для Ticket-ов 04 и 05:**
+
+| Случай | Источник шагов | Строка статуса |
+|---|---|---|
+| foreground Subagent Claude Code | поток Session: `tool_use` и `tool_result` с `parentToolUseId` = id вызова Agent | `task_progress`: `last_tool_name`, `usage.tool_uses`, `usage.duration_ms` |
+| background Subagent Claude Code | то же — поток Session; шаги идут и после `result` хода | то же |
+| Session, которую worfy не держит (терминал, Session до перезапуска worfy) | хвост файла `subagents/agent-<agent-id>.jsonl`, как сейчас (`TAIL_READ_MS`) | из файла |
+| Subagent Codex | notification-ы app-server-а той же Session с `threadId` Subagent-а | из item-ов этих notification-ов |
+
+`summary` у `task_progress` (option `agentProgressSummaries`) не брать: он стоит вызова модели, приходит через ~30 с и
+отстаёт от работы Subagent-а.
 
 Основа — SDK `@anthropic-ai/claude-agent-sdk` 0.3.332 из `package.json` (Claude Code — бинарник пакета
 `@anthropic-ai/claude-agent-sdk-darwin-arm64` 0.3.332), его `sdk.d.ts` и `sdk-tools.d.ts`; разбор worfy в
@@ -118,7 +130,20 @@ compaction с Subagent-ом на haiku стоили 0,005–0,01 $. Время �
 `$TMPDIR/worfy-subagent-steps/<время>/summary.json`. Claude Code оставляет транскрипты трёх Session в
 `<claude-home>/projects/`; их список — `transcripts_created`.
 
-Вывод запуска и цена: **ждёт запуска Orchestrator-а**.
+### Запуск и цена
+
+Orchestrator, 2026-12-04, ветка этого Ticket-а (commit `3cac9c504`), команда выше: exit 0. SDK 0.3.332, модель
+`claude-haiku-5-5`, опрос файлов раз в 200 мс. Проверка личных данных вывода — 0 находок. Цена — `total_cost_usd`
+последнего result-сообщения каждой Session:
+
+| Случай | Что | Цена, $ |
+|---|---|---|
+| `foreground` | 3 шага Bash `sleep 3` | 0,0021 |
+| `background` | 3 шага Bash `sleep 3`, ход кончился до первого шага | 0,0015 |
+| `summaries` | 3 шага Bash `sleep 15`, `agentProgressSummaries` | 0,0013 |
+| **Всего** | | **0,0048** |
+
+Время ниже — миллисекунды от начала случая, из `timeline` вывода.
 
 ### Что говорят типы: Claude Code, общее
 
@@ -146,31 +171,72 @@ compaction с Subagent-ом на haiku стоили 0,005–0,01 $. Время �
 
 ### Foreground Subagent Claude Code
 
-1. Шаги в потоке Session с `parentToolUseId` — да, по типам: `tool_use` и `tool_result` с `parent_tool_use_id`, равным id
-   вызова Agent. Это совпадает с тем, что spec уже знает. Запуск подтверждает и меряет время прихода.
-2. `task_progress` даёт имя последнего tool и счётчики (вызовы, токены, длительность задачи). Аргумента и времени шага нет;
-   их берут из `tool_use` в потоке и из времени его прихода. `summary` — только с option, за вызов модели.
-3. Хвост файла не нужен, если запуск подтвердит пункт 1.
+1. **Шаги в потоке — да.** Все три `tool_use:Bash` и три `tool_result` пришли с `parent_tool_use_id`, равным id вызова
+   Agent (`parent_is_agent_call: true`). Первым с тем же parent пришёл `user/text` — задание Subagent-а. Своего текста
+   Subagent в поток не прислал (`forwardSubagentText` выключен):
 
-Источник (предварительно, по типам): поток Session — `tool_use`/`tool_result` с `parentToolUseId`; `task_progress` — для
-счётчиков строки. Окончательно — после запуска.
+   ```
+   6867 assistant [tool_use:Agent]        6877 system/task_started (local_agent, is_backgrounded false)
+   8029 system/task_progress              8039 assistant parent=agent-call [tool_use:Bash]
+   11326 system/task_started (local_bash) 11335 system/task_notification   11339 user parent=agent-call [tool_result]
+   12443 system/task_progress             12446 assistant parent=agent-call [tool_use:Bash]
+   …                                      20605 system/task_updated {status: completed}, task_notification
+   21589 result/success
+   ```
+2. **`task_progress`** приходит по одному на шаг, за 2–10 мс до его `tool_use`, и не приходит, пока идёт сам вызов.
+   Поля — как в типе, без `summary`: `last_tool_name: "Bash"`, `usage {total_tokens: 3013, tool_uses: 1, duration_ms:
+   1154}` → `{3171, 2, 5571}` → `{3329, 3, 9782}`. Аргумента tool нет; время шага — время прихода `tool_use`.
+   Новое против типов: каждый вызов Bash Subagent-а — своя задача: `task_started` с `task_type: local_bash`,
+   `owned_by_subagent: true`, `parent_task_id`, и `task_notification` в конце вызова. Так поток даёт и начало, и конец
+   каждого шага.
+3. **Хвост файла не нужен.** Файл `projects/<project-dir>/<session-id>/subagents/agent-<agent-id>.jsonl` (от
+   `<claude-home>`) и `.meta.json` рядом есть; файл рос 8 раз, по разу на запись. Каждый `tool_use` в нём появился через
+   242–310 мс после прихода в поток (опрос 200 мс входит в эту цифру). `task_id` задачи Subagent-а равен id Subagent-а
+   из имени файла.
+
+Источник: поток Session — `tool_use`/`tool_result` с `parentToolUseId`; `task_progress` — счётчики строки.
 
 ### Background Subagent Claude Code
 
-1. Типы не делят Subagent-ов на foreground и background: ни в описании `parent_tool_use_id`, ни у `forwardSubagentText`
-   такого деления нет. `agentProgressSummaries` прямо «applies to both foreground and background subagents». Но придут ли
-   `tool_use` background Subagent-а в поток после `result` хода, когда Session ждёт ввода, — типы не говорят. Это главный
-   вопрос запуска.
-2. `task_progress` — тот же тип, что у foreground.
-3. Файл — `<claude-home>/projects/<project-dir>/<session-id>/subagents/agent-<agent-id>.jsonl` и `agent-<agent-id>.meta.json`
-   рядом (`src/main/claude-home/subagents.ts`). Растёт ли он по ходу работы и с какой задержкой — покажет запуск.
+Типы этого не решали: ни описание `parent_tool_use_id`, ни `forwardSubagentText` не делят Subagent-ов на foreground и
+background. Ответ дал запуск.
 
-Источник: **ждёт запуска Orchestrator-а**. Если шаги приходят в поток — поток, как у foreground. Если нет — хвост файла
-раз в `TAIL_READ_MS` (5 с, `src/renderer/session/agent-tails.ts`), с задержкой, которую измерит запуск.
+1. **Шаги в потоке — да, и после `result` хода.** Ход кончился через 3,4 с, до первого шага Subagent-а. Все три шага
+   пришли потом, пока Session ждала ввода, с тем же `parent_tool_use_id`. Итоговый текст Subagent-а тоже пришёл в поток
+   (`assistant` с parent, блок `text`), хотя `forwardSubagentText` выключен:
+
+   ```
+   2513 assistant [tool_use:Agent]   2524 background_tasks_changed (1)   2526 task_started (local_agent, is_backgrounded true)
+   2535 user [tool_result]           3440 assistant [text]               3445 result/success
+   3758 assistant parent=agent-call [tool_use:Bash]   3760 system/task_progress
+   7096 task_started (local_bash)    7103 task_notification              7105 user parent=agent-call [tool_result]
+   …                                 16341 assistant parent=agent-call [text]
+   16359 task_updated {completed}, task_notification, background_tasks_changed (0)
+   16372 system/init                 17520 result/success  (ход, который начала task-notification)
+   ```
+2. **`task_progress`** — как у foreground: по одному на шаг, в той же миллисекунде, что `tool_use` (здесь иногда после
+   него); `usage {3011, 1, 1240}` → `{3169, 2, 5831}` → `{3323, 3, 9933}`, `last_tool_name: "Bash"`. У `task_started`
+   Subagent-а `is_backgrounded: true`. Вызовы Bash Subagent-а — задачи `local_bash`, как у foreground.
+3. **Хвост файла не нужен для Session worfy.** Тот же путь, что у foreground; файл рос 8 раз; `tool_use` в нём — через
+   121–279 мс после прихода в поток. Хвост файла остаётся для Session, которую worfy не держит, — как сейчас.
+
+Источник: поток Session, как у foreground. worfy должен читать поток и между ходами. Отдельный механизм для background
+не нужен.
+
+### Случай `summaries`: поле `summary` и `tool_progress`
+
+Foreground Subagent с тремя `sleep 15`, option `agentProgressSummaries` включён. Шаги пришли в поток, как у foreground.
+`summary` пришёл один раз, через 31 с работы Subagent-а (33646 мс): `"Running first sleep command"`, у этого
+`task_progress` `last_tool_name: null`, `usage {3260, 2, 31027}`. К этому времени шёл уже второй вызов (с 20442 мс):
+summary отстал на шаг. Ещё в этом случае пришёл один `tool_progress` — `tool_name: "Agent"`, с parent,
+`elapsed_time_seconds: 30`, без `task_id`. В коротких случаях `tool_progress` не было.
+
+Вывод: `summary` для строки не годится — стоит вызова модели, приходит через ~30 с и отстаёт. Цена этого случая
+(0,0013 $) не выше двух других, так что summary стоит немного, но пользы мало.
 
 ### Subagent Codex
 
-По типам протокола и записи живого Codex (настоящий Codex не запускался):
+По типам протокола и записи живого Codex (настоящий Codex не запускался; запуск Orchestrator-а Codex не касался):
 
 1. **Шаги приходят в поток той же Session.** Это notification-ы app-server-а на том же соединении, но с `threadId`
    Subagent-а. В `test/fixtures/codex-messages/subagent.jsonl`:
@@ -191,16 +257,32 @@ compaction с Subagent-ом на haiku стоили 0,005–0,01 $. Время �
    которую worfy не держит (запущенной вне worfy), остаётся `thread/read` (`src/main/vendors/codex/subagents.ts`) —
    статус, как сейчас.
 
-Источник: notification-ы app-server-а Session с `threadId` Subagent-а; Subagent находится по
-`subAgentActivity.agentThreadId`. Для Session вне worfy — статус, как сейчас.
+Источник для Ticket-ов 04 и 05: notification-ы app-server-а той же Session с `threadId` Subagent-а. Subagent-а к этому
+thread-у приводит `subAgentActivity.agentThreadId` из thread-а Session. Шаг — `item/started` и `item/completed` с
+`commandExecution`, `fileChange`, `mcpToolCall`; строку статуса даёт та же общая функция, что у Codex Session. Для этого
+`items.follow` должен отдавать эти item-ы наружу, а не только approvals и usage. Для Codex Session вне worfy — статус, как
+сейчас.
 
 ### Расхождения с записанными решениями
 
-- **Spec, не ADR.** Spec говорит: «Шагов Subagent-ов Codex в потоке Session нет» («Решено советником», «Codex»; «Риски»).
-  Типы и запись живого Codex говорят обратное: шаги приходят на то же соединение, worfy их отбрасывает. Ticket-ам 04 и 05
-  это даёт источник для Codex, которого spec не ждал. Решать, брать ли его в этот Epic, — Orchestrator-у.
-- ADR о потоке событий Session это не задевает. ADR-0029 считает `task_progress` признаком жизни задачи; ни типы, ни
-  выбор выше этого не меняют. ADR, где было бы записано, что шагов Subagent-а Codex в потоке нет, нет.
+- **Поправка к spec-у.** Spec говорит: «Шагов Subagent-ов Codex в потоке Session нет: worfy читает их из threads Codex»
+  («Решено советником», «Codex») и «Шагов Subagent-ов Codex в потоке нет» («Риски»). Это неверно. Шаги приходят на то же
+  соединение с `threadId` Subagent-а, и worfy их уже получает — но отбрасывает. Предлагаемая поправка: «Шаги Subagent-ов
+  Codex приходят в notification-ах app-server-а той же Session с `threadId` Subagent-а; worfy берёт их оттуда. Для Session
+  вне worfy — статус, как сейчас». Spec правит Orchestrator.
+- **ADR — расхождений нет.** ADR-0029 считает `task_progress` признаком жизни задачи. Запуск показал, что `task_progress`
+  приходит только на шаге, а не раз в N секунд: во время долгого вызова (15 с) его нет. Предел ADR-0029 — 60 минут без
+  событий задач, и на каждый вызов Bash у Subagent-а ещё приходят `task_started` и `task_notification`, так что решение
+  остаётся в силе. ADR, где было бы записано, что шагов Subagent-а Codex в потоке нет, нет.
+
+### Что Ticket-ам 04 и 05 стоит знать
+
+- Сейчас `sdkMessageToEvents` превращает `task_progress` в `task_activity` с одним `taskId`
+  (`src/shared/vendors/claude/events.ts:317`), а `tool_progress` — в `unknown`. `last_tool_name` и `usage` для строки
+  статуса надо добавить в разбор.
+- `task_started` и `task_notification` с `task_type: local_bash` и `owned_by_subagent: true` приходят на каждый вызов Bash
+  Subagent-а. Разбор делает из любого `task_started` событие `subagent`. Становятся ли такие задачи Subagent-ами в дереве
+  (`src/shared/transcript/subagents.ts`), этот Ticket не проверял; Ticket 05 может взять из них начало и конец шага.
 
 ### Выборы, где Ticket молчит
 
