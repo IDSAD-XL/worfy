@@ -636,6 +636,54 @@ describe('ScheduleScheduler: Run now (worfy-schedules ticket 08)', () => {
     expect(sessions).toHaveLength(1)
   })
 
+  it('is refused while a run at the Schedule’s date waits its turn in the queue: no «previous run still in progress» line follows', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    const waiting = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    await vi.advanceTimersByTimeAsync(HOUR)
+    // The first Session is still starting; the date of the second waits its turn.
+    expect(starts).toEqual([[first, 'scheduled', DATE]])
+    await expect(scheduler?.runNow(waiting)).rejects.toThrow('A run of this schedule is under way')
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(starts).toEqual([
+      [first, 'scheduled', DATE],
+      [waiting, 'scheduled', DATE],
+    ])
+    expect(history(waiting).map((line) => [line.kind, line.outcome])).toEqual([['scheduled', null]])
+    expect(notes).toEqual([])
+  })
+
+  it('a Run now that waits its turn rejects with the reason once its Schedule is paused or deleted, or worfy quits, meanwhile', async () => {
+    const first = scheduleAt(DATE - HOUR)
+    const paused = store.create(fields({ name: 'weekly-deps' }), { kind: 'form' }).id
+    const deleted = store.create(fields({ name: 'release-notes' }), { kind: 'form' }).id
+    let release: () => void = () => undefined
+    startGate = new Promise((done) => (release = done))
+    startScheduler()
+    const running = scheduler?.runNow(first)
+    const pausedNow = scheduler?.runNow(paused)
+    const deletedNow = scheduler?.runNow(deleted)
+    store.pause(paused, { kind: 'user' })
+    store.remove(deleted)
+    release()
+    await running
+    await expect(pausedNow).rejects.toThrow('paused or deleted before its run started')
+    await expect(deletedNow).rejects.toThrow('paused or deleted before its run started')
+    const late = store.create(fields({ name: 'late-audit' }), { kind: 'form' }).id
+    startGate = new Promise((done) => (release = done))
+    const other = store.create(fields({ name: 'other-audit' }), { kind: 'form' }).id
+    const otherNow = scheduler?.runNow(other)
+    const lateNow = scheduler?.runNow(late)
+    scheduler?.stop()
+    release()
+    await otherNow?.catch(() => undefined)
+    await expect(lateNow).rejects.toThrow('worfy is quitting')
+    expect(history(late)).toEqual([])
+  })
+
   it('an Error of a run now counts toward the three failures in a row, like a date’s', async () => {
     const id = scheduleAt(DATE - 5 * HOUR)
     startScheduler()

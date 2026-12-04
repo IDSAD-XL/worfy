@@ -273,6 +273,33 @@ describe('Edit', () => {
     expect(sent('schedules.accept')).toEqual([])
   })
 
+  it('a change of the Limits alone is a Save of the thresholds', async () => {
+    const { onClose } = await editor(schedule(1))
+    fireEvent.click(within(dialog()).getByRole('checkbox', { name: 'Use global threshold (80 %)' }))
+    change('5-hour window threshold', '60')
+    await waitFor(() => expect(nextRuns()).toHaveLength(3))
+    fireEvent.click(button('Save'))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(sent('schedules.update')).toEqual([{ id: uuid(1), fields: { limits: { fiveHour: 60, week: null } } }])
+  })
+
+  it('the alias the Schedule was accepted with stays while its model does, and goes with a change of the model', async () => {
+    const aliased = schedule(1, { modelAlias: 'opus' })
+    const kept = await editor(aliased)
+    change('Prompt', 'Audit the modules again.')
+    await waitFor(() => expect(nextRuns()).toHaveLength(3))
+    fireEvent.click(button('Accept'))
+    await waitFor(() => expect(kept.onClose).toHaveBeenCalled())
+    expect(sent('schedules.accept')).toMatchObject([{ fields: { model: 'claude-opus-5-5', modelAlias: 'opus' } }])
+    cleanup()
+    const dropped = await editor(aliased)
+    change('Model', 'claude-sonnet-5')
+    await waitFor(() => expect(nextRuns()).toHaveLength(3))
+    fireEvent.click(button('Accept'))
+    await waitFor(() => expect(dropped.onClose).toHaveBeenCalled())
+    expect(sent('schedules.accept')).toMatchObject([{ fields: { model: 'claude-sonnet-5', modelAlias: null } }])
+  })
+
   it('opens with the fields of the Schedule: its preset, date, time and zone', async () => {
     await editor(schedule(1, { rule: { freq: 'DAILY', interval: 1, byHour: [6], byMinute: 5, start: '2026-11-02T06:05', timeZone: 'America/New_York' }, limits: { fiveHour: 70, week: null } }))
     expect(field('Name').value).toBe('schedule 1')
@@ -333,6 +360,21 @@ describe('the Schedules view with its editor', () => {
     for (const n of [2, 3, 4]) fireEvent.click(runNow(n))
     fireEvent.click(runNow(1))
     await waitFor(() => expect(sent('schedules.runNow')).toEqual([{ id: uuid(1) }]))
+  })
+
+  it('Run now is inactive until main answers the click', async () => {
+    list = [schedule(1)]
+    let answer: (result: IpcResult<unknown>) => void = () => undefined
+    preload({ 'schedules.runNow': () => new Promise((resolve) => (answer = resolve)) })
+    const { SchedulesWithEditor } = await import('../../src/renderer/schedules/ScheduleEditor')
+    render(<SchedulesWithEditor />)
+    const card = await screen.findByRole('article', { name: 'schedule 1' })
+    fireEvent.click(within(card).getByRole('button', { name: 'Run now' }))
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Run now' }).getAttribute('aria-disabled')).toBe('true'))
+    fireEvent.click(within(card).getByRole('button', { name: 'Run now' }))
+    expect(sent('schedules.runNow')).toHaveLength(1)
+    await act(async () => answer({ ok: true, value: {} }))
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Run now' }).getAttribute('aria-disabled')).toBe('false'))
   })
 
   it('a refusal of Run now is said on its card', async () => {
