@@ -43,8 +43,9 @@ included; only the fields that name an event's kind or link it to another (`type
 are. The Subagents of a Session (the Agent tool's result, a Subagent's last answer, a task's status, a Codex tree) and
 its Binding signals (the `ticket claim` command, a skill's arguments), asked or pushed, the Project search's snippets and
 titles, the Session titles of the history and the count of Find come masked to a Linked machine the same way: a piece of
-a real value finds nothing there. A masked text can be longer than the real one; a field with a length limit is cut back
-to it, never inside a placeholder. A placeholder that stands for a value of the file is not found by the search, nor by
+a real value finds nothing there. These texts are read whole and cut to their length limits only after masking, never
+inside a placeholder: a value where a cut falls is masked whole, and no piece of it goes out. A window gets them cut to
+the same limits. A placeholder that stands for a value of the file is not found by the search, nor by
 Find in the part not loaded yet: the file holds the value, not the placeholder.
 
 **Find.** ⌘F opens a find bar over the Transcript. The query needs 2 characters, and case is ignored. It searches user messages,
