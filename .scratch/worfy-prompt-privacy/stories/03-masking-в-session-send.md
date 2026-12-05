@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-prompt-privacy · Ticket: 03 · PR: - · Language: ru
 
 ## 2. Одна точка: `send` маскирует до очереди, события и драйвера
 
-Code: `src/main/agent/session.ts:497-512` · key lines: 502, 505, 510
+Code: `src/main/agent/session.ts:497-516` · key lines: 502, 504, 505, 513
 
 ```ts
   send(given: string, attached: readonly Attachment[] = []): 'sent' | 'queued' {
@@ -20,7 +20,10 @@ Code: `src/main/agent/session.ts:497-512` · key lines: 502, 505, 510
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
     // get the masked message.
-    const { text, attachments } = this.masked(given, attached)
+    const { text, attachments, notices } = this.masked(given, attached)
+    // An attached file Masking could not cover is left out, and the person is told; nothing left: no message.
+    if (text.trim() === '' && attachments.length === 0) throw new Error(notices.join('\n'))
+    for (const notice of notices) this.notice(notice)
     if (this.halted) {
       // The process is about to be closed: the message waits, held, for the Session after it.
       this.queue.add(text, attachments)
@@ -31,20 +34,23 @@ Code: `src/main/agent/session.ts:497-512` · key lines: 502, 505, 510
       this.queue.add(text, attachments)
       return 'queued'
     }
+    this.deliver(text, attachments)
 ```
 
 - Что делает: сообщение маскируется первым шагом `send`; дальше очередь, событие `prompt` и драйвер получают только
-  замаскированный текст и вложения.
+  замаскированный текст и вложения. Вложение, которое Masking не покрыл (шаг 8), выпадает из сообщения с notice; если
+  не осталось ничего, `send` отказывает с текстом notice.
 - Почему здесь: `src/main/agent/session.ts` — `send` назван в «Где в коде» как точка Masking; одна точка для всех
   входов — решение spec («Где маскируется»).
 - Без него: Card, Autopilot и поле ввода отдают ключ модели, событие `queue` и `prompt` несут его на Linked machine.
 - Требование: [Что строить](../issues/03-masking-в-session-send.md#что-строить)
 - Риски и пробелы test-ов: очередь, переданная новой Session Orchestrator-а (`adoptQueue`), несёт placeholder-ы
-  старой таблицы; новая таблица их значений не знает. Test-а на это нет.
+  старой таблицы; новая таблица их значений не знает. Test-а на это нет; ревью отнесло это к показу в Ticket-е 08.
+  Сообщение, отправленное во время хода, проверено на обоих драйверах: очередь, событие `queue` и текст драйвера.
 
 ## 3. Строка для модели — только агенту
 
-Code: `src/main/agent/session.ts:1048-1056` · key lines: 1049, 1052
+Code: `src/main/agent/session.ts:1051-1059` · key lines: 1052, 1055
 
 ```ts
     // The row shows the text as typed and the attachments by name (worfy-ui ticket 28).
@@ -69,12 +75,15 @@ Code: `src/main/agent/session.ts:1048-1056` · key lines: 1049, 1052
 
 ## 4. Строка для модели — один раз за Session
 
-Code: `src/main/agent/session/masking.ts:172-179` · key lines: 174, 177
+Code: `src/main/agent/session/masking.ts:208-218` · key lines: 213, 216
 
 ```ts
-  /** `text` with MODEL_LINE at its end when it is the first masked message of the Session; as it is otherwise. */
+  /**
+   * `text` with MODEL_LINE at its end when it is the first masked message of the Session; as it is otherwise, and
+   * with Masking off: a text that only looks masked gets no line.
+   */
   withModelLine(text: string, attachments: readonly Attachment[]): string {
-    if (this.lineGiven) return text
+    if (this.lineGiven || this.settingsNow() === null) return text
     const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.copies.has(each.path))
     if (!masked) return text
     this.lineGiven = true
@@ -86,58 +95,72 @@ Code: `src/main/agent/session/masking.ts:172-179` · key lines: 174, 177
   `MODEL_LINE`; событие `prompt` уходит до этого и строки не несёт.
 - Почему здесь: строка в первом замаскированном сообщении — решение советника 4; конец сообщения, а не начало,
   выбран, чтобы slash command оставался первым — это в «Итог» Ticket-а.
-- Без него: модель может «починить» placeholder или принять его за ошибку; без флага строка шла бы в каждом сообщении.
+- Без него: модель может «починить» placeholder или принять его за ошибку; без флага строка шла бы в каждом сообщении;
+  без проверки настроек строку получал бы текст вида `‹…›` и при выключенном Masking (это нашёл новый test).
 - Требование: [Что строить, пункт 5](../issues/03-masking-в-session-send.md#что-строить)
 - Риски и пробелы test-ов: возобновлённая Session с непустой таблицей считается получившей строку; test-а на
   возобновление нет.
 
 ## 5. Идентификаторы worfy остаются как есть
 
-Code: `src/main/agent/session/masking.ts:71-98` · key lines: 74, 77, 94
+Code: `src/main/agent/session/masking.ts:78-113` · key lines: 82, 102, 108
 
 ```ts
-function keptSpans(text: string, keep: ReadonlySet<string>): [number, number][] {
+/**
+ * The name of the slash command a message starts with: `/worfy:epic-wave` of `/worfy:epic-wave tickets 03 of epic x`.
+ * A name only, ended by a space or the end: a path such as `/var/log/app.log:3:token=…` is no command.
+ */
+const SLASH_COMMAND = /^\s*\/[A-Za-z][\w:-]*(?=\s|$)/u
+
+/** The spans of `text` the identifiers in `keep` take, and the slash command's name when `command`. */
+function keptSpans(text: string, keep: ReadonlySet<string>, command: boolean): [number, number][] {
   const spans: [number, number][] = []
-  const command = SLASH_COMMAND.exec(text)
-  if (command !== null) spans.push([0, command[0].length])
+  const slash = command ? SLASH_COMMAND.exec(text) : null
+  if (slash !== null) spans.push([0, slash[0].length])
   for (const word of keep) {
     if (word === '') continue
     for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) spans.push([at, at + word.length])
   }
-  spans.sort((a, b) => a[0] - b[0])
-  const merged: [number, number][] = []
-  for (const span of spans) {
-    const last = merged.at(-1)
-    if (last !== undefined && span[0] <= last[1]) last[1] = Math.max(last[1], span[1])
-    else merged.push([...span])
-  }
-  return merged
+  return spans
 }
 
-/** Masks `text` around the kept spans: each piece between them on its own, into one table. */
-function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable): string {
+/**
+ * Masks `text` as a whole, into the table, and leaves as it is only a value found entirely inside a kept span: a
+ * kept name inside a longer value (an Epic `api` inside a key) keeps nothing of it. `command`: the text is a message,
+ * whose leading slash command's name is kept.
+ */
+function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable, command: boolean): string {
+  const { found } = maskText(text, { ...settings, mode: 'detect' }, table)
+  if (settings.mode === 'detect' || found.length === 0) return text
+  const spans = keptSpans(text, keep, command)
   let masked = ''
   let from = 0
-  for (const [start, end] of keptSpans(text, keep)) {
-    masked += maskText(text.slice(from, start), settings, table).text + text.slice(start, end)
-    from = end
+  for (const value of found) {
+    if (spans.some(([start, end]) => start <= value.start && value.end <= end)) continue
+    masked += text.slice(from, value.start) + table.placeholderFor(value.type, value.value)
+    from = value.end
   }
-  return masked + maskText(text.slice(from), settings, table).text
+  return masked + text.slice(from)
 }
 ```
 
-- Что делает: slash command в начале сообщения и каждое вхождение сохраняемого имени — неприкосновенные куски;
-  остальной текст маскируется по кускам в одну таблицу.
-- Почему здесь: правило — решение советника 3; движок Ticket-а 01 не менялся, поэтому разбиение — в модуле Session.
+- Что делает: движок ищет значения во всём тексте сразу; значение остаётся как есть, только если оно целиком внутри
+  имени slash command в начале сообщения или внутри сохраняемого имени. Остальные значения заменяются placeholder-ами
+  той же таблицы.
+- Почему здесь: правило — решение советника 3; движок Ticket-а 01 не менялся, поэтому отбор находок — в модуле
+  Session. Поиск по всему тексту, а не по кускам между именами, и имя команды без пути — по ревью раунда 1: при
+  разрезании ключ с `api` внутри (Epic `api`) распадался на куски, которых детектор не узнаёт, а путь в начале
+  сообщения (`/var/log/app.log:3:token=…`) сохранялся целиком вместе со значением.
 - Без него: слово своего списка в имени Epic-а или в пути Project-а заменилось бы placeholder-ом, и агент не нашёл бы
   Epic или файл.
 - Требование: [Что строить, пункт 4](../issues/03-masking-в-session-send.md#что-строить)
-- Риски и пробелы test-ов: находка, которая пересекает сохраняемое имя, не маскируется; контекстный детектор
-  (`TOKEN=x`), у которого имя стоит между ключом и значением, значение не увидит.
+- Риски и пробелы test-ов: имя ищется простым вхождением, поэтому слово своего списка, равное сохраняемому имени,
+  остаётся как есть и в тексте человека этой Session; ключ при этом маскируется целиком (test «a kept name inside a
+  key»).
 
 ## 6. «Run wave» называет имена и отдаёт замаскированный текст
 
-Code: `src/main/actions/launch.ts:583-591` · key lines: 586, 590
+Code: `src/main/actions/launch.ts:590-598` · key lines: 593, 597
 
 ```ts
     const wave = continuation === undefined ? state.text : waveWithContinuation(state.text, continuation)
@@ -158,13 +181,15 @@ Code: `src/main/actions/launch.ts:583-591` · key lines: 586, 590
 - Без него: Epic `demo` при слове `demo` в своём списке ушёл бы агенту placeholder-ом; Autopilot журналировал бы
   настоящий ключ и не узнал бы свой `prompt` — мутант «незамаскированный текст» висел до таймаута.
 - Требование: [Что строить, пункт 4](../issues/03-masking-в-session-send.md#что-строить)
-- Риски и пробелы test-ов: список действует и для сообщений человека в той же Session. Другие тексты с именем Epic-а
-  (Owner check, продолжение после рестарта) имён не называют. Сообщение gate queue журналируется замаскированным, но
-  test-а на этот путь нет.
+- Риски и пробелы test-ов: список действует и для сообщений человека в той же Session. Так же имена называют
+  «Record owner check» (Epic и Ticket), действия над PR (репозиторий и имена Epic-а Ticket-а) и продолжение Wave после
+  Update (`continuity.ts`, Epic) — у каждого свой test со словом своего списка в имени. «Ship ticket» test-а не имеет.
+  Строка журнала gate queue проверена test-ом Autopilot только на Claude Code: сценарий fake app-server-а для Wave
+  знает один ход, а строка пишется до драйвера.
 
 ## 7. Таблица под id Session у Vendor-а
 
-Code: `src/main/agent/session/masking.ts:181-191` · key lines: 184, 190
+Code: `src/main/agent/session/masking.ts:220-230` · key lines: 223, 229
 
 ```ts
   /** The Session learned its Vendor id (`init`): the table goes under it. */
@@ -190,38 +215,50 @@ Code: `src/main/agent/session/masking.ts:181-191` · key lines: 184, 190
 
 ## 8. Замаскированная копия вложения
 
-Code: `src/main/agent/session/masking.ts:224-242` · key lines: 228, 234, 238
+Code: `src/main/agent/session/masking.ts:263-289` · key lines: 268, 270, 277, 285
 
 ```ts
-  private maskedFile(attachment: Attachment, settings: MaskingSettings, table: PlaceholderTable): Attachment {
+  /** The attachment as the agent gets it, or the notice of a text file left out (leftOut). */
+  private maskedFile(attachment: Attachment, settings: MaskingSettings, table: PlaceholderTable): Attachment | string {
     if (attachment.kind !== 'file' || this.copies.has(attachment.path)) return attachment
     let text: string | null
     try {
-      if (statSync(attachment.path).size > MASKED_FILE_LIMIT_BYTES) return attachment
+      if (statSync(attachment.path).size > MASKED_FILE_LIMIT_BYTES) {
+        // Whether it is text at all: its start tells, as the whole would.
+        return startIsText(attachment.path) ? leftOut(attachment.name, `a text file over ${MASKED_FILE_LIMIT_BYTES / 2 ** 20} MB is not masked, and its values could reach the agent`) : attachment
+      }
       text = textOf(readFileSync(attachment.path))
     } catch {
       return attachment
     }
     if (text === null) return attachment
-    const masked = maskAround(text, this.keep, settings, table)
+    const masked = maskAround(text, this.keep, settings, table, false)
     if (masked === text) return attachment
-    const dir = join(this.deps.copiesDir, randomUUID())
-    mkdirSync(dir, { recursive: true })
-    const copy = join(dir, basename(attachment.path))
-    writeFileSync(copy, masked)
+    const copy = join(this.deps.copiesDir, randomUUID(), basename(attachment.path))
+    try {
+      mkdirSync(dirname(copy), { recursive: true })
+      writeFileSync(copy, masked)
+    } catch (error) {
+      console.warn('[masking] could not write the masked copy of an attached file; it is left out', error)
+      return leftOut(attachment.name, 'its masked copy could not be written to worfy’s data folder')
+    }
     this.copies.add(copy)
     return { ...attachment, path: copy, size: Buffer.byteLength(masked), copied: true }
   }
 ```
 
-- Что делает: текстовый файл до 2 МБ читается, маскируется и пишется копией в папку данных worfy; агент получает путь
-  копии. Файл без находок, двоичный, больший или нечитаемый идёт своим путём; оригинал не пишется никогда.
+- Что делает: текстовый файл до 20 МБ читается, маскируется и пишется копией в папку данных worfy; агент получает путь
+  копии. Текстовый файл больше 20 МБ и файл, чью копию не удалось записать, выпадают из сообщения с notice. Файл без
+  находок, двоичный или нечитаемый идёт своим путём; оригинал не пишется никогда.
 - Почему здесь: `src/main/agent/attachments.ts` назван в «Где в коде», но маскирование нужно в `send`, где известны
-  настройки и таблица; копия в папке данных — решение советника 1. Предел 2 МБ выбран в этом Ticket-е (`send`
-  читает синхронно в main).
-- Без него: агент читал бы вложенный файл с настоящими значениями.
+  настройки и таблица; копия в папке данных — решение советника 1. Предел 20 МБ — предел, до которого worfy копирует
+  файлы вообще; `send` синхронный и маскирует в main (замер — около 40 мс на МБ), это и отказ вместо асинхронной
+  копии записаны в «Итог».
+- Без него: агент читал бы вложенный файл с настоящими значениями; при папке данных, куда нельзя писать, `send`
+  бросал бы ошибку и сообщение терялось бы.
 - Требование: [Что строить, пункт 6](../issues/03-masking-в-session-send.md#что-строить)
-- Риски и пробелы test-ов: файл больше 2 МБ и двоичный файл test не проверяет.
+- Риски и пробелы test-ов: двоичный файл больше 20 МБ идёт своим путём, его определяют по первым 64 КБ; test-а на
+  двоичный файл нет.
 
 ## 9. Подключение в приложении и удаление таблиц
 
@@ -259,8 +296,9 @@ export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistor
   `Session.send` — запись в «Итог» Ticket-а 04. Почему в `app-registry.ts`, а не в `index.ts`, — not recorded.
 - Без него: Session приложения не маскировала бы ничего; таблицы Session-ов без истории копились бы.
 - Требование: [Что строить, пункт 1](../issues/03-masking-в-session-send.md#что-строить)
-- Риски и пробелы test-ов: `appSessionMasking` и `pruneMaskingTables` test не вызывает: contract test подключает
-  свою обвязку с хранилищем test-а.
+- Риски и пробелы test-ов: `test/contract/app-registry-masking.test.ts` проверяет, что реестр приложения получил
+  `appSessionMasking` (хранилище — `appMaskingStore()`, папка копий в папке данных); маскирование Session-ом
+  приложения целиком и `pruneMaskingTables` test не вызывает.
 
 ## 10. Как проверено
 
@@ -271,6 +309,12 @@ export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistor
 - Мутанты, все красные: без `keepUnmasked` в «Run wave»; строка в каждом сообщении; вложение без маскирования;
   `rekey` ничего не переносит (сначала выжил, test усилен); «Run wave» отдаёт незамаскированный текст; cwd не
   сохраняется (сначала выжил, добавлен test); slash command не сохраняется.
+- Ревью раунда 1. Новые test-ы красные на прежнем коде: ключ с сохраняемым `api` внутри, путь в начале сообщения и
+  вложения, файл больше 2 МБ, папка копий, куда нельзя писать; там же нашлась строка для модели при выключенном
+  Masking. Красные на мутантах: очередь с незамаскированным текстом (`this.queue.add(given, attached)`), строка
+  журнала gate queue с `text` вместо `masked`, `appSessionMasking()` → `null`, без `keepUnmasked` в продолжении Wave,
+  в «Record owner check» и в действиях над PR. После исправления — `masking-send.test.ts` exit 0, 22 test-а; test-ы
+  затронутых модулей — 136 файлов, exit 0; `pnpm typecheck` и `pnpm lint` — exit 0.
 
 ## Проверить себя
 
@@ -278,11 +322,11 @@ export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistor
    Session его ещё не знала?
    - Ответ: первое сообщение маскируется в таблицу под временным id Session, а `init` вызывает `rekey`, который
      сохраняет эту таблицу под id, названным Codex.
-   - Строки: `src/main/agent/session/masking.ts:181-191`
+   - Строки: `src/main/agent/session/masking.ts:220-230`
 2. Почему окно Session не показывает строку о placeholder-ах, хотя агент её получил?
    - Ответ: событие `prompt` уходит с текстом до `withModelLine`; строку получает только сообщение драйверу.
-   - Строки: `src/main/agent/session.ts:1048-1056`
+   - Строки: `src/main/agent/session.ts:1051-1059`
 3. Что сломалось бы в Autopilot, если «Run wave» отдавал бы текст до Masking?
    - Ответ: run сравнивает свой текст с событием `prompt`, которое несёт замаскированный текст: ход Wave не нашёлся
      бы, и в журнал попал бы настоящий ключ.
-   - Строки: `src/main/actions/launch.ts:583-591`
+   - Строки: `src/main/actions/launch.ts:590-598`

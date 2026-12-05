@@ -54,7 +54,7 @@ export class SessionRegistry {
     /** The folder of the Sessions' guard files (guard-log.ts, worfy-harness-guarantees ticket 10); null: none. */
     readonly guardLogFolder: string | null = null,
     /** What every Session masks its messages with (masking.ts, worfy-prompt-privacy ticket 03); null: no Masking. */
-    private readonly masking: SessionMasking | null = null,
+    readonly masking: SessionMasking | null = null,
   ) {
     if (typeof sessions !== 'function' && 'sessionsOf' in sessions) {
       this.starters = sessions

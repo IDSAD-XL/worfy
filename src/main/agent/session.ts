@@ -499,7 +499,10 @@ export class Session {
     if (given.trim() === '' && attached.length === 0) throw new Error('The message is empty')
     // The one point of Masking (worfy-prompt-privacy ticket 03): the queue, the `prompt` event and the driver all
     // get the masked message.
-    const { text, attachments } = this.masked(given, attached)
+    const { text, attachments, notices } = this.masked(given, attached)
+    // An attached file Masking could not cover is left out, and the person is told; nothing left: no message.
+    if (text.trim() === '' && attachments.length === 0) throw new Error(notices.join('\n'))
+    for (const notice of notices) this.notice(notice)
     if (this.halted) {
       // The process is about to be closed: the message waits, held, for the Session after it.
       this.queue.add(text, attachments)
@@ -530,8 +533,8 @@ export class Session {
     this.masker?.keepUnmasked(names)
   }
 
-  private masked(text: string, attachments: readonly Attachment[]): { text: string; attachments: readonly Attachment[] } {
-    if (this.masker === null) return { text, attachments }
+  private masked(text: string, attachments: readonly Attachment[]): { text: string; attachments: readonly Attachment[]; notices: readonly string[] } {
+    if (this.masker === null) return { text, attachments, notices: [] }
     // The Vendor's id of the Session, as the Masking store keys its table; null while a resumed one waits for `init`.
     const id = this.sdkSessionId ?? (this.current.startsWith('pending-') ? null : this.current)
     return this.masker.message(text, attachments, id)

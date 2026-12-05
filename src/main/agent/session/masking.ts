@@ -8,23 +8,26 @@
 // - The table is keyed by the Vendor's id of the Session. Until the Session knows it (a resumed Session before its
 //   `init`, a Codex thread before Codex names it), the table waits in memory; once the id is known, or changes, the
 //   table is saved under it (rekey). A key left behind has no history and is pruned (pruneWithoutHistory).
-// - Identifiers worfy writes itself are not masked (advisor's decision 3): the Session's cwd, the slash command a
-//   message starts with, and what its senders name (keepUnmasked: Epic, Ticket and branch names, the Project's
-//   path). A value that overlaps one of them stays as it is; the agent sees those names in the files it reads anyway.
+// - Identifiers worfy writes itself are not masked (advisor's decision 3): the Session's cwd, the name of the slash
+//   command a message starts with, and what its senders name (keepUnmasked: Epic, Ticket and branch names, the
+//   Project's path). The text is masked as a whole first, and a value found entirely inside one of them stays as it
+//   is; a value that only overlaps one (a key with a kept `api` inside it) is masked whole.
 // - The first message of the Session that carries a placeholder gets one line for the model (advisor's decision 4,
 //   MODEL_LINE), at its end: a slash command stays first. A resumed Session whose table already holds values has had
 //   it. The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
 // - An attached text file is masked into a copy in worfy's data folder, and the agent gets the copy's path (advisor's
 //   decision 1); the file itself is never written. A file nothing is found in keeps its path. A file that is not
-//   text (a NUL byte, not UTF-8), larger than MASKED_FILE_LIMIT_BYTES or that cannot be read goes as it is: Masking
-//   does not cover what the agent reads itself.
+//   text (a NUL byte, not UTF-8) or that cannot be read goes as it is: Masking does not cover what the agent reads
+//   itself. A text file is masked up to MASKED_FILE_LIMIT_BYTES, the most worfy copies; a larger one (only a file
+//   inside the Project can be) or one whose copy cannot be written is left out of the message with a notice, and
+//   the message goes without it: its real values never go.
 // - Masking off (level `off`), a cwd in no Project, or settings that cannot be read: the text goes as it did
 //   before, and the store is not touched.
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { ticketNumber } from '../../../shared/actions/render-template'
-import type { Attachment } from '../../../shared/agent/attachments'
+import { FILE_COPY_LIMIT_BYTES, type Attachment } from '../../../shared/agent/attachments'
 import { enabledCategories } from '../../../shared/masking/categories'
 import { maskText, type MaskingSettings } from '../../../shared/masking/engine'
 import { PLACEHOLDER, PlaceholderTable } from '../../../shared/masking/placeholders'
@@ -34,8 +37,14 @@ import type { MaskingStore } from '../../masking/store'
 /** The line the model gets with the first masked message of a Session. */
 export const MODEL_LINE = 'Values written as ‹TYPE_N› were hidden by the person on purpose: keep each one exactly as it is, never guess or fill in the real value.'
 
-/** The largest attached file worfy masks into a copy: Session.send reads and masks it at once, in main. */
-export const MASKED_FILE_LIMIT_BYTES = 2 * 1024 * 1024
+/**
+ * The largest attached text file worfy masks into a copy: the most it copies into its data folder at all. Session.send
+ * reads and masks it at once, in main: about 40 ms a MB, so up to under a second for the largest.
+ */
+export const MASKED_FILE_LIMIT_BYTES = FILE_COPY_LIMIT_BYTES
+
+/** The notice of an attached file left out of a message, its real values not to reach the agent. */
+export const leftOut = (name: string, why: string): string => `worfy: ${name} was left out of the message: ${why}`
 
 /** What the Sessions of a registry mask with; the app's is appSessionMasking (app-registry.ts). */
 export interface SessionMasking {
@@ -54,6 +63,8 @@ export interface SessionMasking {
 export interface MaskedMessage {
   text: string
   attachments: Attachment[]
+  /** The notices of attached files left out (leftOut): the Session shows them to the person. */
+  notices: string[]
 }
 
 /** A text with a placeholder in it. */
@@ -64,37 +75,41 @@ const empty = (table: PlaceholderTable): boolean => {
   return Object.keys(values).length === 0 && foreign.length === 0
 }
 
-/** The slash command a message starts with: `/worfy:epic-wave` of `/worfy:epic-wave tickets 03 of epic x`. */
-const SLASH_COMMAND = /^\s*\/[^\s/]\S*/u
+/**
+ * The name of the slash command a message starts with: `/worfy:epic-wave` of `/worfy:epic-wave tickets 03 of epic x`.
+ * A name only, ended by a space or the end: a path such as `/var/log/app.log:3:token=…` is no command.
+ */
+const SLASH_COMMAND = /^\s*\/[A-Za-z][\w:-]*(?=\s|$)/u
 
-/** The spans of `text` the identifiers in `keep` take, sorted, overlapping ones merged. */
-function keptSpans(text: string, keep: ReadonlySet<string>): [number, number][] {
+/** The spans of `text` the identifiers in `keep` take, and the slash command's name when `command`. */
+function keptSpans(text: string, keep: ReadonlySet<string>, command: boolean): [number, number][] {
   const spans: [number, number][] = []
-  const command = SLASH_COMMAND.exec(text)
-  if (command !== null) spans.push([0, command[0].length])
+  const slash = command ? SLASH_COMMAND.exec(text) : null
+  if (slash !== null) spans.push([0, slash[0].length])
   for (const word of keep) {
     if (word === '') continue
     for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) spans.push([at, at + word.length])
   }
-  spans.sort((a, b) => a[0] - b[0])
-  const merged: [number, number][] = []
-  for (const span of spans) {
-    const last = merged.at(-1)
-    if (last !== undefined && span[0] <= last[1]) last[1] = Math.max(last[1], span[1])
-    else merged.push([...span])
-  }
-  return merged
+  return spans
 }
 
-/** Masks `text` around the kept spans: each piece between them on its own, into one table. */
-function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable): string {
+/**
+ * Masks `text` as a whole, into the table, and leaves as it is only a value found entirely inside a kept span: a
+ * kept name inside a longer value (an Epic `api` inside a key) keeps nothing of it. `command`: the text is a message,
+ * whose leading slash command's name is kept.
+ */
+function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSettings, table: PlaceholderTable, command: boolean): string {
+  const { found } = maskText(text, { ...settings, mode: 'detect' }, table)
+  if (settings.mode === 'detect' || found.length === 0) return text
+  const spans = keptSpans(text, keep, command)
   let masked = ''
   let from = 0
-  for (const [start, end] of keptSpans(text, keep)) {
-    masked += maskText(text.slice(from, start), settings, table).text + text.slice(start, end)
-    from = end
+  for (const value of found) {
+    if (spans.some(([start, end]) => start <= value.start && value.end <= end)) continue
+    masked += text.slice(from, value.start) + table.placeholderFor(value.type, value.value)
+    from = value.end
   }
-  return masked + maskText(text.slice(from), settings, table).text
+  return masked + text.slice(from)
 }
 
 /** The text of a file when it is one: no NUL byte, and UTF-8 throughout. */
@@ -104,6 +119,22 @@ function textOf(bytes: Buffer): string | null {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
     return null
+  }
+}
+
+/** Whether a file too large to read whole is text, by its first 64 KB: no NUL byte, UTF-8 (a cut last character allowed). */
+function startIsText(path: string): boolean {
+  const bytes = Buffer.alloc(64 * 1024)
+  const fd = openSync(path, 'r')
+  try {
+    const start = bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, 0))
+    if (start.includes(0)) return false
+    new TextDecoder('utf-8', { fatal: true }).decode(start, { stream: true })
+    return true
+  } catch {
+    return false
+  } finally {
+    closeSync(fd)
   }
 }
 
@@ -161,17 +192,25 @@ export class SessionMasker {
    */
   message(text: string, attachments: readonly Attachment[], id: string | null): MaskedMessage {
     const settings = this.settingsNow()
-    if (settings === null) return { text, attachments: [...attachments] }
+    if (settings === null) return { text, attachments: [...attachments], notices: [] }
     const table = this.tableFor(id)
     const before = JSON.stringify(table.snapshot())
-    const masked = { text: maskAround(text, this.keep, settings, table), attachments: attachments.map((each) => this.maskedFile(each, settings, table)) }
+    const masked: MaskedMessage = { text: maskAround(text, this.keep, settings, table, true), attachments: [], notices: [] }
+    for (const each of attachments) {
+      const file = this.maskedFile(each, settings, table)
+      if (typeof file === 'string') masked.notices.push(file)
+      else masked.attachments.push(file)
+    }
     if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
     return masked
   }
 
-  /** `text` with MODEL_LINE at its end when it is the first masked message of the Session; as it is otherwise. */
+  /**
+   * `text` with MODEL_LINE at its end when it is the first masked message of the Session; as it is otherwise, and
+   * with Masking off: a text that only looks masked gets no line.
+   */
   withModelLine(text: string, attachments: readonly Attachment[]): string {
-    if (this.lineGiven) return text
+    if (this.lineGiven || this.settingsNow() === null) return text
     const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.copies.has(each.path))
     if (!masked) return text
     this.lineGiven = true
@@ -221,22 +260,30 @@ export class SessionMasker {
     this.savedAs = id
   }
 
-  private maskedFile(attachment: Attachment, settings: MaskingSettings, table: PlaceholderTable): Attachment {
+  /** The attachment as the agent gets it, or the notice of a text file left out (leftOut). */
+  private maskedFile(attachment: Attachment, settings: MaskingSettings, table: PlaceholderTable): Attachment | string {
     if (attachment.kind !== 'file' || this.copies.has(attachment.path)) return attachment
     let text: string | null
     try {
-      if (statSync(attachment.path).size > MASKED_FILE_LIMIT_BYTES) return attachment
+      if (statSync(attachment.path).size > MASKED_FILE_LIMIT_BYTES) {
+        // Whether it is text at all: its start tells, as the whole would.
+        return startIsText(attachment.path) ? leftOut(attachment.name, `a text file over ${MASKED_FILE_LIMIT_BYTES / 2 ** 20} MB is not masked, and its values could reach the agent`) : attachment
+      }
       text = textOf(readFileSync(attachment.path))
     } catch {
       return attachment
     }
     if (text === null) return attachment
-    const masked = maskAround(text, this.keep, settings, table)
+    const masked = maskAround(text, this.keep, settings, table, false)
     if (masked === text) return attachment
-    const dir = join(this.deps.copiesDir, randomUUID())
-    mkdirSync(dir, { recursive: true })
-    const copy = join(dir, basename(attachment.path))
-    writeFileSync(copy, masked)
+    const copy = join(this.deps.copiesDir, randomUUID(), basename(attachment.path))
+    try {
+      mkdirSync(dirname(copy), { recursive: true })
+      writeFileSync(copy, masked)
+    } catch (error) {
+      console.warn('[masking] could not write the masked copy of an attached file; it is left out', error)
+      return leftOut(attachment.name, 'its masked copy could not be written to worfy’s data folder')
+    }
     this.copies.add(copy)
     return { ...attachment, path: copy, size: Buffer.byteLength(masked), copied: true }
   }

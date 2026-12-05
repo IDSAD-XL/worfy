@@ -19,6 +19,7 @@ import type { Ticket } from '../../src/shared/workflow/types'
 import { defaultActionTemplates, type HarnessKind } from '../../src/shared/projects/action-templates'
 import { failureReason, handlerFailure, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { APP_URL, INDEX_HTML } from '../app-url'
+import { maskedSession } from './masked-session'
 
 type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
 
@@ -523,6 +524,8 @@ describe('actions.prFollow (worfy-pr-follow ticket 01)', () => {
     startedFails?: boolean
     /** The new Session reports its session id only when the test says so (`report()`). */
     sdkLater?: boolean
+    /** Masking on in the Project, with this own word list (worfy-prompt-privacy ticket 03). */
+    ownWords?: string[]
   }
 
   const launchBinding = (sessionId: string, num = 7): ManualBinding => ({ sessionId, agentId: null, target: { kind: 'ticket', epic: 'shop', num }, source: 'launch' })
@@ -534,22 +537,31 @@ describe('actions.prFollow (worfy-pr-follow ticket 01)', () => {
     const notices: string[] = []
     let snapshotRow = 'before' in world ? world.before : rowOf({ headRefOid: OLD_HEAD })
     const fresh = 'row' in world ? world.row : rowOf()
-    const ticketSession = (nodeId: string): FollowSession => ({
-      id: `live-${nodeId}`,
-      send: (text: string) => {
-        log.push(`send ${nodeId}: ${text}`)
-        return world.turn === true ? 'queued' : 'sent'
-      },
-      notice: (text: string) => {
-        notices.push(text)
-      },
-    })
+    // With `ownWords`, each Session masks what it is sent (worfy-prompt-privacy 03), and the log has the masked text.
+    const masking = (): { keepUnmasked(names: readonly string[]): void; masked(text: string): string } =>
+      world.ownWords === undefined ? { keepUnmasked: () => undefined, masked: (text) => text } : maskedSession('/repo', world.ownWords)
+    const ticketSession = (nodeId: string): FollowSession => {
+      const mask = masking()
+      return {
+        id: `live-${nodeId}`,
+        send: (text: string) => {
+          log.push(`send ${nodeId}: ${mask.masked(text)}`)
+          return world.turn === true ? 'queued' : 'sent'
+        },
+        notice: (text: string) => {
+          notices.push(text)
+        },
+        keepUnmasked: (names) => mask.keepUnmasked(names),
+      }
+    }
     // The live Session of the new Session Node: its id comes at once, or when the test calls report().
+    const freshMask = masking()
     const fresh_session = {
-      send: (text: string) => (log.push(`send starting-node-new: ${text}`), 'sent' as const),
+      send: (text: string) => (log.push(`send starting-node-new: ${freshMask.masked(text)}`), 'sent' as const),
+      keepUnmasked: (names: readonly string[]) => freshMask.keepUnmasked(names),
       sdkId: world.sdkLater === true ? null : 'sdk-new',
       state: 'idle',
-    } as { send(text: string): 'sent'; sdkId: string | null; state: SessionState }
+    } as { send(text: string): 'sent'; keepUnmasked(names: readonly string[]): void; sdkId: string | null; state: SessionState }
     const report = () => {
       fresh_session.sdkId = 'sdk-new'
     }
@@ -708,6 +720,15 @@ describe('actions.prFollow (worfy-pr-follow ticket 01)', () => {
     expect(notices).toEqual([])
     await launcher.idle()
     expect(launches).toStrictEqual([['p', { sessionId: 'sdk-new', agentId: null }, { kind: 'ticket', epic: 'shop', num: 7 }]])
+  })
+
+  it.each([
+    ["the Ticket's Session", {}, 'node-7'],
+    ['a new Session', { startedFails: true }, 'starting-node-new'],
+  ] as const)("with Masking on, %s gets the repository unmasked, though a word of the own list is in it (worfy-prompt-privacy 03)", async (_what, world, node) => {
+    const { call, log } = await withLauncher({ ...world, ownWords: ['web'] })
+    expect(await call()).toMatchObject({ ok: true })
+    expect(log).toContain(`send ${node}: ${TEXT}`)
   })
 
   it('reads no Binding of a Subagent as the Binding of its Session', async () => {

@@ -26,6 +26,7 @@ import { CardAsk } from '../../src/main/cards/ask'
 import { MaskingStore } from '../../src/main/masking/store'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexSessions } from '../../src/main/vendors/codex/session'
+import { FILE_COPY_LIMIT_BYTES } from '../../src/shared/agent/attachments'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { CARD_KIND } from '../../src/shared/canvas/tools'
 import type { LayoutNode } from '../../src/shared/layout/types'
@@ -245,10 +246,82 @@ describe.each(['claude', 'codex'] as const)('Session.send masks every text for t
   it('with Masking off the text reaches the driver as before and nothing is written to the store', async () => {
     const h = harness(vendor, { level: 'off', ownWords: [CLIENT] })
     const file = attachedFile('notes.txt', `token=${KEY}\n`)
-    await h.turn(() => h.session.send(`deploy with ${KEY} for ${CLIENT}`, [file]))
-    expect(h.sent()).toEqual([`deploy with ${KEY} for ${CLIENT}\n\nAttached files: ${file.path}`])
+    // A text that looks masked already is not noted either.
+    await h.turn(() => h.session.send(`deploy with ${KEY} for ${CLIENT} as ‹API_KEY_7›`, [file]))
+    expect(h.sent()).toEqual([`deploy with ${KEY} for ${CLIENT} as ‹API_KEY_7›\n\nAttached files: ${file.path}`])
     expect(h.table().snapshot()).toEqual({ values: {}, foreign: [] })
     expect(() => statSync(join(scratch, 'data', 'masking', 'store.json'))).toThrow()
+  })
+})
+
+describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on %s', (vendor) => {
+  it('a kept name inside a key does not keep the key: the key is masked whole', async () => {
+    // An Epic named `api`, kept by Ship ticket or Run wave for the whole Session, and a key with `api` inside it.
+    const h = harness(vendor, SECRETS)
+    h.session.keepUnmasked(['api'])
+    const key = `gh${'p'}_X${'api'}${'7Rv2Lm9Q'.repeat(4)}`
+    await h.turn(() => h.session.send(`use ${key} for the api`))
+    expect(h.sent()[0]).toContain(`use ${MASKED_KEY} for the api`)
+    expect(h.sent()[0]).not.toContain(key)
+  })
+
+  it('a message or an attachment that starts with a path keeps no value in it: only a slash command name stays', async () => {
+    const h = harness(vendor, { level: 'secrets', ownWords: [CLIENT, 'worfy'] })
+    const file = attachedFile('grep.txt', `/var/log/app.log:3:token=${KEY}\n`)
+    await h.turn(() => h.session.send(`/var/log/app.log:3:token=${KEY}`, [file]))
+    await h.turn(() => h.session.send(`/tmp/x?k=${KEY}`))
+    await h.turn(() => h.session.send(`/worfy:epic-wave tickets 03 of epic ${CLIENT}`))
+    const sent = h.sent()
+    for (const text of sent) expect(text).not.toContain(KEY)
+    expect(sent[0]).toContain(`/var/log/app.log:3:token=${MASKED_KEY}`)
+    const copy = /Attached files: (\S+)/u.exec(sent[0]!)?.[1]
+    expect(readFileSync(copy!, 'utf8')).toBe(`/var/log/app.log:3:token=${MASKED_KEY}\n`)
+    expect(sent[1]).toContain(`/tmp/x?k=${MASKED_KEY}`)
+    expect(sent[2]).toBe('/worfy:epic-wave tickets 03 of epic ‹WORD_1›')
+  })
+
+  it('a message sent while a turn runs waits in the queue masked and reaches the driver masked', async () => {
+    const h = harness(vendor, SECRETS)
+    h.session.send('first, nothing hidden here')
+    expect(h.session.send(`then rotate ${KEY}`)).toBe('queued')
+    const queued = JSON.stringify(h.session.queued())
+    expect(queued).toContain(`then rotate ${MASKED_KEY}`)
+    expect(queued).not.toContain(KEY)
+    await vi.waitFor(() => expect(h.events.filter((event) => event.type === 'result')).toHaveLength(2), { timeout: ANSWER_MS })
+    const queueEvents = JSON.stringify(h.events.filter((event) => event.type === 'queue'))
+    expect(queueEvents).toContain(`then rotate ${MASKED_KEY}`)
+    expect(queueEvents).not.toContain(KEY)
+    expect(h.sent()[1]).toContain(`then rotate ${MASKED_KEY}`)
+    expect(h.sent()[1]).not.toContain(KEY)
+  })
+
+  it('a text attachment over 2 MB is masked too; one over the copy limit is left out with a notice, and the message goes', async () => {
+    const h = harness(vendor, SECRETS)
+    const big = attachedFile('big.log', `token=${KEY}\n${`${'x'.repeat(63)}\n`.repeat(48 * 1024)}`)
+    const huge = attachedFile('huge.log', `token=${KEY}\n${'y'.repeat(FILE_COPY_LIMIT_BYTES)}`)
+    await h.turn(() => h.session.send('two logs', [big, huge]))
+    const sent = h.sent()[0]!
+    expect(sent).not.toContain(big.path)
+    expect(sent).not.toContain(huge.path)
+    const copy = /Attached files: (\S+)/u.exec(sent)?.[1]
+    expect(copy!.startsWith(h.copiesDir)).toBe(true)
+    expect(readFileSync(copy!, 'utf8').startsWith(`token=${MASKED_KEY}\n`)).toBe(true)
+    expect(JSON.stringify(h.events.filter((event) => event.type === 'notice'))).toContain('huge.log was left out of the message')
+    // Nothing left to send: the message is refused with the notice, and the driver gets nothing.
+    expect(() => h.session.send('', [huge])).toThrow('huge.log was left out of the message')
+    expect(h.sent()).toHaveLength(1)
+  })
+
+  it('a masked copy that cannot be written leaves the file out with a notice: the message goes, the original never', async () => {
+    const h = harness(vendor, SECRETS)
+    // The copies' folder cannot be made: a file stands where its parent should be.
+    mkdirSync(join(scratch, 'data'), { recursive: true })
+    writeFileSync(join(scratch, 'data', 'attachments'), '')
+    const file = attachedFile('notes.txt', `token=${KEY}\n`)
+    await h.turn(() => h.session.send(`see the notes, ${CLIENT}`, [file]))
+    expect(h.sent()[0]).toContain('see the notes, ‹WORD_1›')
+    expect(h.sent()[0]).not.toContain(file.path)
+    expect(JSON.stringify(h.events.filter((event) => event.type === 'notice'))).toContain('notes.txt was left out of the message')
   })
 })
 
@@ -262,10 +335,17 @@ describe.each(['claude', 'codex'] as const)('Autopilot with Masking on %s', (ven
       masking: { level: 'secrets', ownWords: [CLIENT, EPIC, 'ticket', 'repo'] },
       runWave: (root) => `/epic-wave tickets {tickets} of epic {epic}\n${CLIENT} asks: read ${root}/.scratch/{epic}/issues/01-ticket-1.md on branch {epic}/01 with ${KEY}`,
     })
+    // After the Wave, no Wave is ready: the run asks the Orchestrator to process the gate queue (as the machine that
+    // serves it), with a text of its template that holds the key and the client's name too. On Claude Code only: the
+    // fake app-server's Wave script has one turn, and the journal line is written before any driver sees the text.
+    const gate = vendor === 'claude'
+    if (gate) h.launcher.autopilotGateQueue = () => Promise.resolve(`/worfy:gate-queue for ${CLIENT} with ${KEY}`)
     expect(await h.start()).toEqual({ refusal: null })
     // The Wave's turn is found by its masked prompt: the run sees it finish.
     await until(() => h.kinds(1).includes('wave-finished'), 'Wave 1 to finish', ms(10_000))
+    if (gate) await until(() => h.kinds(1).includes('gate-queue'), 'the gate queue to be sent', ms(10_000))
     await h.autopilot.forceStop(PROJECT)
+    if (gate) expect(h.journal(1).find((event) => event.kind === 'gate-queue')).toMatchObject({ text: `/worfy:gate-queue for ‹WORD_1› with ${MASKED_KEY}` })
 
     const wave = h.messages().find((text) => text.includes('/epic-wave'))
     expect(wave).toBeDefined()

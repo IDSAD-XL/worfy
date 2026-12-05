@@ -154,7 +154,7 @@ export interface LaunchDeps {
 }
 
 /** A Session "Fix checks", "Resolve conflicts" or "Address comments" sends its text to, as far as they need it. */
-export type FollowSession = Pick<Session, 'id' | 'send' | 'notice'>
+export type FollowSession = Pick<Session, 'id' | 'send' | 'notice'> & Partial<Pick<Session, 'keepUnmasked'>>
 
 /** The parts of the app the actions on a pull request read (worfy-pr-follow ticket 01). */
 export interface PrFollowDeps {
@@ -419,10 +419,14 @@ export class ActionLauncher {
         const bound = orchestrator?.sessionId == null ? undefined : stored.get(orchestrator.sessionId)
         if (bound?.kind === 'epic' && bound.epic === target.epic) throw new Error(prFollowWaveHint(target.epic))
       }
+      // The Epic, Ticket and branch names, the Project's path and the repository go to the agent unmasked
+      // (worfy-prompt-privacy 03).
+      const kept = [repo, ...(ticket === undefined ? [] : workflowIdentifiers(ticket.epic, root, model.tickets))]
       const node = target === null ? null : await this.ticketSession(projectId, target, stored)
       if (node !== null) {
         try {
           const session = await follow.started(projectId, node)
+          session.keepUnmasked?.(kept)
           const delivery = session.send(state.text)
           session.notice(prFollowNotice(action, repo, pr, delivery))
           return { nodeId: node, sessionId: session.id, text: state.text, delivery }
@@ -432,6 +436,7 @@ export class ActionLauncher {
       }
       const view = this.deps.sessions.create(projectId, near, PR_REPLY_VENDOR)
       const session = this.deps.registry.get(view.sessionId)
+      session.keepUnmasked?.(kept)
       session.send(state.text)
       held = target === null ? this.untilKnown(session, ENDED) : this.bindWhenKnown(projectId, session, target, ENDED)
       return { nodeId: view.nodeId, sessionId: view.sessionId, text: state.text, delivery: 'new' }
@@ -514,6 +519,8 @@ export class ActionLauncher {
     const { epic, num, item, itemText, verdict } = decision
     await acceptance.check(projectId, { epic, num, item, itemText, verdict })
     if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
+    // The Epic's and the Ticket's names and the Project's path go to the agent unmasked (worfy-prompt-privacy 03).
+    session.keepUnmasked?.(workflowIdentifiers(epic, this.deps.projectRoot(projectId), [{ epic, num, slug: '' }]))
     const delivery = session.send(state.text)
     try {
       await acceptance.markSent(projectId, { epic, num, item, verdict })
