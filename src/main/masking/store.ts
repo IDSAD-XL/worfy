@@ -1,0 +1,193 @@
+// The store of Masking (worfy-prompt-privacy ticket 04): the table "placeholder → value" of each Session and the
+// own word list of each Project, in one file of worfy's data folder, masking/store.json. The values are the
+// secrets Masking hid from the model, so the file is a FileSecretStore (src/main/link/secrets.ts): 0600 in a 0700
+// folder, as ssh keeps its keys, and not Electron's safeStorage, for the reason secrets.ts gives (the epic's spec,
+// the table and the settings; ADR-0111). A file that cannot be read is set aside there and the store starts empty.
+//
+// - Keys: `table:<vendor>:<id>` — a Session's table, by the Vendor's id of the Session (Claude Code's session id,
+//   Codex's thread id); `words:<project id>` — a Project's own word list. The word list lies here and not in the
+//   Project's settings.json (advisor's decision 6): in plain text it is seen in the Project's settings view only.
+// - Life of a table (advisor's decision 2): a Session is never deleted, a finished one goes to the Archive
+//   (ADR-0076), so its table lives as long as its history — until Claude Code deleted its transcript by
+//   `cleanupPeriodDays`, or Codex its rollout. pruneWithoutHistory drops the tables whose Session has none left.
+//   A table saved within the last FRESH_MS is kept: the agent may not have written the transcript of a new Session
+//   yet. A check that fails keeps the table too: a table lost is a value the chat can no longer show.
+import { readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { z } from 'zod'
+import { PlaceholderTable } from '../../shared/masking/placeholders'
+import { vendorIdSchema, type VendorId } from '../../shared/vendors/vendor'
+import { FileSecretStore, type ListedSecretStore } from '../link/secrets'
+import { dataRoot } from '../storage/paths'
+import { claudeTranscriptLeft } from '../work-track/transcripts'
+
+/** A Session whose table the store keeps: its Vendor and the Vendor's id of it. */
+export interface MaskedSession {
+  vendor: VendorId
+  id: string
+}
+
+/** How long a newly saved table is kept whatever its history says. */
+export const FRESH_MS = 60 * 60_000
+
+const TABLE = 'table:'
+const WORDS = 'words:'
+
+const tableSchema = z.object({
+  version: z.literal(1),
+  values: z.record(z.string(), z.string()),
+  foreign: z.array(z.string()).default([]),
+  /** Epoch milliseconds of the last save; 0 when unknown. */
+  savedAt: z.number().default(0),
+})
+const wordsSchema = z.array(z.string())
+
+/** The store file in worfy's data folder `root`: <root>/masking/store.json. */
+export function maskingFile(root: string = dataRoot()): string {
+  return join(root, 'masking', 'store.json')
+}
+
+const tableKey = (session: MaskedSession): string => `${TABLE}${session.vendor}:${session.id}`
+
+function sessionOf(key: string): MaskedSession | null {
+  if (!key.startsWith(TABLE)) return null
+  const rest = key.slice(TABLE.length)
+  const colon = rest.indexOf(':')
+  if (colon <= 0) return null
+  const vendor = vendorIdSchema.safeParse(rest.slice(0, colon))
+  return vendor.success ? { vendor: vendor.data, id: rest.slice(colon + 1) } : null
+}
+
+/** An entry's JSON by `schema`, or undefined when it is none: a broken entry reads as absent. */
+function parsed<T extends z.ZodType>(text: string | undefined, schema: T): z.output<T> | undefined {
+  if (text === undefined) return undefined
+  try {
+    const result = schema.safeParse(JSON.parse(text))
+    return result.success ? result.data : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export interface MaskingStoreOptions {
+  /** The store of the entries; a FileSecretStore over the file by default. */
+  secrets?: ListedSecretStore
+  now?: () => number
+}
+
+export class MaskingStore {
+  private readonly secrets: ListedSecretStore
+  private readonly now: () => number
+
+  /** Does no I/O: the file is read on first use. */
+  constructor(file: string, options: MaskingStoreOptions = {}) {
+    this.secrets = options.secrets ?? new FileSecretStore(file, 'masking')
+    this.now = options.now ?? Date.now
+  }
+
+  /** The file the store file was set aside as when it could not be read; null otherwise. */
+  get setAside(): string | null {
+    return this.secrets.setAside ?? null
+  }
+
+  /** The table of `session` as last saved; an empty one when there is none. */
+  table(session: MaskedSession): PlaceholderTable {
+    const saved = parsed(this.secrets.get(tableKey(session)), tableSchema)
+    return saved === undefined ? new PlaceholderTable() : PlaceholderTable.restore(saved)
+  }
+
+  saveTable(session: MaskedSession, table: PlaceholderTable): void {
+    this.secrets.set(tableKey(session), JSON.stringify({ version: 1, ...table.snapshot(), savedAt: this.now() }))
+  }
+
+  /** The own word list of Project `projectId`; empty when it has none. */
+  words(projectId: string): string[] {
+    return parsed(this.secrets.get(`${WORDS}${projectId}`), wordsSchema) ?? []
+  }
+
+  /** Saves the list; an empty one removes the Project's entry. */
+  setWords(projectId: string, words: readonly string[]): void {
+    if (words.length === 0) this.secrets.delete(`${WORDS}${projectId}`)
+    else this.secrets.set(`${WORDS}${projectId}`, JSON.stringify(words))
+  }
+
+  /**
+   * Drops the table of each Session `hasHistory` answers false for, saved more than FRESH_MS ago; a check that
+   * rejects keeps its table. Answers the Sessions dropped.
+   */
+  async pruneWithoutHistory(hasHistory: (session: MaskedSession) => Promise<boolean>): Promise<MaskedSession[]> {
+    const dropped: MaskedSession[] = []
+    for (const key of this.secrets.keys()) {
+      const session = sessionOf(key)
+      if (session === null) continue
+      const savedAt = parsed(this.secrets.get(key), tableSchema)?.savedAt ?? 0
+      if (this.now() - savedAt < FRESH_MS) continue
+      let left: boolean
+      try {
+        left = await hasHistory(session)
+      } catch {
+        continue
+      }
+      if (left) continue
+      this.secrets.delete(key)
+      dropped.push(session)
+    }
+    return dropped
+  }
+}
+
+/** The homes the history of a Session is looked for in. */
+export interface HistoryHomes {
+  /** Claude Code's home: transcripts under projects/. */
+  claudeHome: string
+  /** CODEX_HOME: rollouts under sessions/<year>/<month>/<day>/ and archived_sessions/. */
+  codexHome: string
+}
+
+/** What may follow `-<id>` in a rollout's name: the id of a reverted thread's rollout, then `.jsonl` or `.jsonl.zst`. */
+const ROLLOUT_END = /^(?:_[A-Za-z0-9-]+)?\.jsonl(?:\.zst)?$/u
+
+async function names(dir: string): Promise<string[]> {
+  try {
+    return await readdir(dir)
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes((error as { code?: string }).code ?? '')) return []
+    throw error
+  }
+}
+
+/**
+ * Whether `name` is a rollout of thread `id`: `rollout-<time>-<id>.jsonl`, compressed `….jsonl.zst` (Codex compresses
+ * rollouts older than 7 days, ADR-0094), or a reverted thread's `rollout-<time>-<id>_<rollout id>.jsonl(.zst)`.
+ */
+function isRolloutOf(name: string, id: string): boolean {
+  if (!name.startsWith('rollout-')) return false
+  const at = name.lastIndexOf(`-${id}`)
+  return at >= 'rollout-'.length && ROLLOUT_END.test(name.slice(at + id.length + 1))
+}
+
+/** Whether Codex still keeps a rollout of thread `id`, archived or not. */
+async function codexRolloutLeft(home: string, id: string): Promise<boolean> {
+  const ours = (name: string): boolean => isRolloutOf(name, id)
+  if ((await names(join(home, 'archived_sessions'))).some(ours)) return true
+  const sessions = join(home, 'sessions')
+  for (const year of await names(sessions)) {
+    for (const month of await names(join(sessions, year))) {
+      for (const day of await names(join(sessions, year, month))) {
+        if ((await names(join(sessions, year, month, day))).some(ours)) return true
+      }
+    }
+  }
+  return false
+}
+
+/** Where each Vendor keeps the history of a Session; a new Vendor fails the typecheck here until it has its own. */
+const HISTORY_LEFT: Readonly<Record<VendorId, (homes: HistoryHomes, id: string) => Promise<boolean>>> = {
+  claude: (homes, id) => claudeTranscriptLeft(homes.claudeHome, id),
+  codex: (homes, id) => codexRolloutLeft(homes.codexHome, id),
+}
+
+/** Whether `session` still has history on this machine: a transcript of Claude Code, a rollout of Codex. */
+export function sessionHistoryLeft(session: MaskedSession, homes: HistoryHomes): Promise<boolean> {
+  return HISTORY_LEFT[session.vendor](homes, session.id)
+}
