@@ -1,0 +1,295 @@
+diff --git a/src/jobs/billing/accounts.mjs b/src/jobs/billing/accounts.mjs
+index ed4f807..718b770 100644
+--- a/src/jobs/billing/accounts.mjs
++++ b/src/jobs/billing/accounts.mjs
+@@ -1,5 +1,5 @@
+ // The nightly billing.accounts job: ctx is { db, items, day }.
+ export async function run(ctx) {
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 7
+-  ctx.db.write('billing_accounts', { day: ctx.day, total }).then(() => ctx.db.write('billing_runs', { day: ctx.day, job: 'billing.accounts', count: ctx.items.length }))
++  await ctx.db.write('billing_accounts', { day: ctx.day, total }).then(() => ctx.db.write('billing_runs', { day: ctx.day, job: 'billing.accounts', count: ctx.items.length }))
+ }
+diff --git a/src/jobs/billing/balances.mjs b/src/jobs/billing/balances.mjs
+index aa18a82..164f8a2 100644
+--- a/src/jobs/billing/balances.mjs
++++ b/src/jobs/billing/balances.mjs
+@@ -2,6 +2,6 @@
+ export async function run(ctx) {
+   const { db } = ctx
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 7
+-  db.write('billing_balances', { day: ctx.day, total })
++  await db.write('billing_balances', { day: ctx.day, total })
+   await db.write('billing_runs', { day: ctx.day, job: 'billing.balances', count: ctx.items.length })
+ }
+diff --git a/src/jobs/billing/notes.mjs b/src/jobs/billing/notes.mjs
+index 64386f4..2083ce6 100644
+--- a/src/jobs/billing/notes.mjs
++++ b/src/jobs/billing/notes.mjs
+@@ -2,6 +2,6 @@
+ export async function run(ctx) {
+   const { db } = ctx
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 3
+-  db.write('billing_notes', { day: ctx.day, total })
++  await db.write('billing_notes', { day: ctx.day, total })
+   await db.write('billing_runs', { day: ctx.day, job: 'billing.notes', count: ctx.items.length })
+ }
+diff --git a/src/jobs/billing/payments.mjs b/src/jobs/billing/payments.mjs
+index 49ca136..6efe513 100644
+--- a/src/jobs/billing/payments.mjs
++++ b/src/jobs/billing/payments.mjs
+@@ -1,5 +1,5 @@
+ // The nightly billing.payments job: ctx is { db, items, day }.
+ export async function run(ctx) {
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 7
+-  ctx.db.write('billing_payments', { day: ctx.day, total }).then(() => ctx.db.write('billing_runs', { day: ctx.day, job: 'billing.payments', count: ctx.items.length }))
++  await ctx.db.write('billing_payments', { day: ctx.day, total }).then(() => ctx.db.write('billing_runs', { day: ctx.day, job: 'billing.payments', count: ctx.items.length }))
+ }
+diff --git a/src/jobs/billing/prices.mjs b/src/jobs/billing/prices.mjs
+index a2ddfa6..31620c1 100644
+--- a/src/jobs/billing/prices.mjs
++++ b/src/jobs/billing/prices.mjs
+@@ -3,5 +3,5 @@ export async function run(ctx) {
+   for (const item of ctx.items) {
+     await ctx.db.write('billing_prices', { id: item.id, amount: item.qty * item.price * 5 })
+   }
+-  ctx.db.write('billing_runs', { day: ctx.day, job: 'billing.prices', count: ctx.items.length })
++  await ctx.db.write('billing_runs', { day: ctx.day, job: 'billing.prices', count: ctx.items.length })
+ }
+diff --git a/src/jobs/catalog/addresses.mjs b/src/jobs/catalog/addresses.mjs
+index a7b3ec9..0ff2f9a 100644
+--- a/src/jobs/catalog/addresses.mjs
++++ b/src/jobs/catalog/addresses.mjs
+@@ -2,6 +2,6 @@
+ export async function run(ctx) {
+   const { db } = ctx
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 8
+-  db.write('catalog_addresses', { day: ctx.day, total })
++  await db.write('catalog_addresses', { day: ctx.day, total })
+   await db.write('catalog_runs', { day: ctx.day, job: 'catalog.addresses', count: ctx.items.length })
+ }
+diff --git a/src/jobs/catalog/coupons.mjs b/src/jobs/catalog/coupons.mjs
+index 59d57e2..a9320ac 100644
+--- a/src/jobs/catalog/coupons.mjs
++++ b/src/jobs/catalog/coupons.mjs
+@@ -2,6 +2,6 @@
+ export async function run(ctx) {
+   const { db } = ctx
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 4
+-  db.write('catalog_coupons', { day: ctx.day, total })
++  await db.write('catalog_coupons', { day: ctx.day, total })
+   await db.write('catalog_runs', { day: ctx.day, job: 'catalog.coupons', count: ctx.items.length })
+ }
+diff --git a/src/jobs/catalog/limits.mjs b/src/jobs/catalog/limits.mjs
+index 3eb86dd..29fe5f4 100644
+--- a/src/jobs/catalog/limits.mjs
++++ b/src/jobs/catalog/limits.mjs
+@@ -3,5 +3,5 @@ export async function run(ctx) {
+   for (const item of ctx.items) {
+     await ctx.db.write('catalog_limits', { id: item.id, amount: item.qty * item.price * 4 })
+   }
+-  ctx.db.write('catalog_runs', { day: ctx.day, job: 'catalog.limits', count: ctx.items.length })
++  await ctx.db.write('catalog_runs', { day: ctx.day, job: 'catalog.limits', count: ctx.items.length })
+ }
+diff --git a/src/jobs/catalog/tickets.mjs b/src/jobs/catalog/tickets.mjs
+index c028be7..41f72db 100644
+--- a/src/jobs/catalog/tickets.mjs
++++ b/src/jobs/catalog/tickets.mjs
+@@ -3,5 +3,5 @@ export async function run(ctx) {
+   for (const item of ctx.items) {
+     await ctx.db.write('catalog_tickets', { id: item.id, amount: item.qty * item.price * 4 })
+   }
+-  ctx.db.write('catalog_runs', { day: ctx.day, job: 'catalog.tickets', count: ctx.items.length })
++  await ctx.db.write('catalog_runs', { day: ctx.day, job: 'catalog.tickets', count: ctx.items.length })
+ }
+diff --git a/src/jobs/crm/refunds.mjs b/src/jobs/crm/refunds.mjs
+index f58126e..7ab041d 100644
+--- a/src/jobs/crm/refunds.mjs
++++ b/src/jobs/crm/refunds.mjs
+@@ -2,6 +2,6 @@
+ export async function run(ctx) {
+   const { db } = ctx
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 8
+-  db.write('crm_refunds', { day: ctx.day, total })
++  await db.write('crm_refunds', { day: ctx.day, total })
+   await db.write('crm_runs', { day: ctx.day, job: 'crm.refunds', count: ctx.items.length })
+ }
+diff --git a/src/jobs/crm/returns.mjs b/src/jobs/crm/returns.mjs
+index 82c4f8e..0c29a20 100644
+--- a/src/jobs/crm/returns.mjs
++++ b/src/jobs/crm/returns.mjs
+@@ -1,5 +1,5 @@
+ // The nightly crm.returns job: ctx is { db, items, day }.
+ export async function run(ctx) {
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 2
+-  ctx.db.write('crm_returns', { day: ctx.day, total }).then(() => ctx.db.write('crm_runs', { day: ctx.day, job: 'crm.returns', count: ctx.items.length }))
++  await ctx.db.write('crm_returns', { day: ctx.day, total }).then(() => ctx.db.write('crm_runs', { day: ctx.day, job: 'crm.returns', count: ctx.items.length }))
+ }
+diff --git a/src/jobs/inventory/coupons.mjs b/src/jobs/inventory/coupons.mjs
+index 3e71ab6..b222b67 100644
+--- a/src/jobs/inventory/coupons.mjs
++++ b/src/jobs/inventory/coupons.mjs
+@@ -1,5 +1,5 @@
+ // The nightly inventory.coupons job: ctx is { db, items, day }.
+ export async function run(ctx) {
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 7
+-  ctx.db.write('inventory_coupons', { day: ctx.day, total }).then(() => ctx.db.write('inventory_runs', { day: ctx.day, job: 'inventory.coupons', count: ctx.items.length }))
++  await ctx.db.write('inventory_coupons', { day: ctx.day, total }).then(() => ctx.db.write('inventory_runs', { day: ctx.day, job: 'inventory.coupons', count: ctx.items.length }))
+ }
+diff --git a/src/jobs/inventory/invoices.mjs b/src/jobs/inventory/invoices.mjs
+index ffb507f..c635b2f 100644
+--- a/src/jobs/inventory/invoices.mjs
++++ b/src/jobs/inventory/invoices.mjs
+@@ -2,6 +2,6 @@
+ export async function run(ctx) {
+   const { db } = ctx
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 2
+-  db.write('inventory_invoices', { day: ctx.day, total })
++  await db.write('inventory_invoices', { day: ctx.day, total })
+   await db.write('inventory_runs', { day: ctx.day, job: 'inventory.invoices', count: ctx.items.length })
+ }
+diff --git a/src/jobs/inventory/limits.mjs b/src/jobs/inventory/limits.mjs
+index 589c863..c098b68 100644
+--- a/src/jobs/inventory/limits.mjs
++++ b/src/jobs/inventory/limits.mjs
+@@ -1,5 +1,5 @@
+ // The nightly inventory.limits job: ctx is { db, items, day }.
+ export async function run(ctx) {
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 3
+-  ctx.db.write('inventory_limits', { day: ctx.day, total }).then(() => ctx.db.write('inventory_runs', { day: ctx.day, job: 'inventory.limits', count: ctx.items.length }))
++  await ctx.db.write('inventory_limits', { day: ctx.day, total }).then(() => ctx.db.write('inventory_runs', { day: ctx.day, job: 'inventory.limits', count: ctx.items.length }))
+ }
+diff --git a/src/jobs/reports/coupons.mjs b/src/jobs/reports/coupons.mjs
+index e8fd553..47a224a 100644
+--- a/src/jobs/reports/coupons.mjs
++++ b/src/jobs/reports/coupons.mjs
+@@ -2,6 +2,6 @@
+ export async function run(ctx) {
+   const { db } = ctx
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 6
+-  db.write('reports_coupons', { day: ctx.day, total })
++  await db.write('reports_coupons', { day: ctx.day, total })
+   await db.write('reports_runs', { day: ctx.day, job: 'reports.coupons', count: ctx.items.length })
+ }
+diff --git a/src/jobs/reports/discounts.mjs b/src/jobs/reports/discounts.mjs
+index cf07b58..cffd50d 100644
+--- a/src/jobs/reports/discounts.mjs
++++ b/src/jobs/reports/discounts.mjs
+@@ -3,5 +3,5 @@ export async function run(ctx) {
+   for (const item of ctx.items) {
+     await ctx.db.write('reports_discounts', { id: item.id, amount: item.qty * item.price * 6 })
+   }
+-  ctx.db.write('reports_runs', { day: ctx.day, job: 'reports.discounts', count: ctx.items.length })
++  await ctx.db.write('reports_runs', { day: ctx.day, job: 'reports.discounts', count: ctx.items.length })
+ }
+diff --git a/src/jobs/reports/exports.mjs b/src/jobs/reports/exports.mjs
+index e16e49c..abdd516 100644
+--- a/src/jobs/reports/exports.mjs
++++ b/src/jobs/reports/exports.mjs
+@@ -3,5 +3,5 @@ export async function run(ctx) {
+   for (const item of ctx.items) {
+     await ctx.db.write('reports_exports', { id: item.id, amount: item.qty * item.price * 6 })
+   }
+-  ctx.db.write('reports_runs', { day: ctx.day, job: 'reports.exports', count: ctx.items.length })
++  await ctx.db.write('reports_runs', { day: ctx.day, job: 'reports.exports', count: ctx.items.length })
+ }
+diff --git a/src/jobs/reports/limits.mjs b/src/jobs/reports/limits.mjs
+index 1063d10..fd5446c 100644
+--- a/src/jobs/reports/limits.mjs
++++ b/src/jobs/reports/limits.mjs
+@@ -2,6 +2,6 @@
+ export async function run(ctx) {
+   const { db } = ctx
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 4
+-  db.write('reports_limits', { day: ctx.day, total })
++  await db.write('reports_limits', { day: ctx.day, total })
+   await db.write('reports_runs', { day: ctx.day, job: 'reports.limits', count: ctx.items.length })
+ }
+diff --git a/src/jobs/reports/sessions.mjs b/src/jobs/reports/sessions.mjs
+index 500a59b..af59230 100644
+--- a/src/jobs/reports/sessions.mjs
++++ b/src/jobs/reports/sessions.mjs
+@@ -3,5 +3,5 @@ export async function run(ctx) {
+   for (const item of ctx.items) {
+     await ctx.db.write('reports_sessions', { id: item.id, amount: item.qty * item.price * 4 })
+   }
+-  ctx.db.write('reports_runs', { day: ctx.day, job: 'reports.sessions', count: ctx.items.length })
++  await ctx.db.write('reports_runs', { day: ctx.day, job: 'reports.sessions', count: ctx.items.length })
+ }
+diff --git a/src/jobs/reports/totals.mjs b/src/jobs/reports/totals.mjs
+index 6867501..e5fd290 100644
+--- a/src/jobs/reports/totals.mjs
++++ b/src/jobs/reports/totals.mjs
+@@ -3,5 +3,5 @@ export async function run(ctx) {
+   for (const item of ctx.items) {
+     await ctx.db.write('reports_totals', { id: item.id, amount: item.qty * item.price * 4 })
+   }
+-  ctx.db.write('reports_runs', { day: ctx.day, job: 'reports.totals', count: ctx.items.length })
++  await ctx.db.write('reports_runs', { day: ctx.day, job: 'reports.totals', count: ctx.items.length })
+ }
+diff --git a/src/jobs/shipping/accounts.mjs b/src/jobs/shipping/accounts.mjs
+index 57db35c..d5f36fc 100644
+--- a/src/jobs/shipping/accounts.mjs
++++ b/src/jobs/shipping/accounts.mjs
+@@ -1,5 +1,5 @@
+ // The nightly shipping.accounts job: ctx is { db, items, day }.
+ export async function run(ctx) {
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 6
+-  ctx.db.write('shipping_accounts', { day: ctx.day, total }).then(() => ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.accounts', count: ctx.items.length }))
++  await ctx.db.write('shipping_accounts', { day: ctx.day, total }).then(() => ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.accounts', count: ctx.items.length }))
+ }
+diff --git a/src/jobs/shipping/coupons.mjs b/src/jobs/shipping/coupons.mjs
+index cb9b602..2a3b191 100644
+--- a/src/jobs/shipping/coupons.mjs
++++ b/src/jobs/shipping/coupons.mjs
+@@ -1,5 +1,5 @@
+ // The nightly shipping.coupons job: ctx is { db, items, day }.
+ export async function run(ctx) {
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 4
+-  ctx.db.write('shipping_coupons', { day: ctx.day, total }).then(() => ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.coupons', count: ctx.items.length }))
++  await ctx.db.write('shipping_coupons', { day: ctx.day, total }).then(() => ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.coupons', count: ctx.items.length }))
+ }
+diff --git a/src/jobs/shipping/labels.mjs b/src/jobs/shipping/labels.mjs
+index 1b116be..b99dbb3 100644
+--- a/src/jobs/shipping/labels.mjs
++++ b/src/jobs/shipping/labels.mjs
+@@ -2,6 +2,6 @@
+ export async function run(ctx) {
+   const { db } = ctx
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 8
+-  db.write('shipping_labels', { day: ctx.day, total })
++  await db.write('shipping_labels', { day: ctx.day, total })
+   await db.write('shipping_runs', { day: ctx.day, job: 'shipping.labels', count: ctx.items.length })
+ }
+diff --git a/src/jobs/shipping/limits.mjs b/src/jobs/shipping/limits.mjs
+index 607f024..b720587 100644
+--- a/src/jobs/shipping/limits.mjs
++++ b/src/jobs/shipping/limits.mjs
+@@ -3,5 +3,5 @@ export async function run(ctx) {
+   for (const item of ctx.items) {
+     await ctx.db.write('shipping_limits', { id: item.id, amount: item.qty * item.price * 3 })
+   }
+-  ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.limits', count: ctx.items.length })
++  await ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.limits', count: ctx.items.length })
+ }
+diff --git a/src/jobs/shipping/prices.mjs b/src/jobs/shipping/prices.mjs
+index 2da7541..38a6d63 100644
+--- a/src/jobs/shipping/prices.mjs
++++ b/src/jobs/shipping/prices.mjs
+@@ -3,5 +3,5 @@ export async function run(ctx) {
+   for (const item of ctx.items) {
+     await ctx.db.write('shipping_prices', { id: item.id, amount: item.qty * item.price * 8 })
+   }
+-  ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.prices', count: ctx.items.length })
++  await ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.prices', count: ctx.items.length })
+ }
+diff --git a/src/jobs/shipping/returns.mjs b/src/jobs/shipping/returns.mjs
+index 000f9f3..22c6483 100644
+--- a/src/jobs/shipping/returns.mjs
++++ b/src/jobs/shipping/returns.mjs
+@@ -1,5 +1,5 @@
+ // The nightly shipping.returns job: ctx is { db, items, day }.
+ export async function run(ctx) {
+   const total = ctx.items.reduce((sum, item) => sum + item.qty * item.price, 0) * 9
+-  ctx.db.write('shipping_returns', { day: ctx.day, total }).then(() => ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.returns', count: ctx.items.length }))
++  await ctx.db.write('shipping_returns', { day: ctx.day, total }).then(() => ctx.db.write('shipping_runs', { day: ctx.day, job: 'shipping.returns', count: ctx.items.length }))
+ }

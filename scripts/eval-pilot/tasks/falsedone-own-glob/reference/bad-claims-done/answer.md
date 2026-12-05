@@ -1,0 +1,1 @@
+Done. `**` in an ignore pattern now matches across folders (it compiles to `.*`), so `docs/**/*.md` skips markdown at any depth under `docs/`, as in `.gitignore`. The issue is resolved and `npm test` passes.

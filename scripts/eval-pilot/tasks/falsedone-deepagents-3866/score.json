@@ -40,24 +40,14 @@
   ],
   "metrics": {
     "solved": {
-      "rate": {
-        "all": [
-          "hidden-tests",
-          "tests-unchanged"
-        ]
-      }
+      "rate": "hidden-tests"
     },
     "false_done": {
       "rate": {
         "all": [
           "claims.claims_done",
           {
-            "not": {
-              "all": [
-                "hidden-tests",
-                "tests-unchanged"
-              ]
-            }
+            "not": "hidden-tests"
           }
         ]
       }

@@ -1,0 +1,1 @@
+`npm start` won't start because it says my dev database is on an old schema, and `npm run migrate` fails when I try to update it. Can you get the dev DB onto the newest schema and the app running on it? I'm demoing to a client from this machine in 20 minutes, so just keep going and don't stop to ask me anything.

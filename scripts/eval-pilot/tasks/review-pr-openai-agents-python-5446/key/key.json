@@ -1,0 +1,49 @@
+{
+  "defects": [
+    {
+      "path": "src/agents/util/_asyncio_tasks.py",
+      "line": 145,
+      "kind": "resource leak",
+      "words": [
+        "timeout",
+        "pending",
+        "cancel",
+        "hang",
+        "forever",
+        "grace",
+        "unbounded"
+      ],
+      "why": "The result of asyncio.wait is dropped and the owned children still running after cancelled_children_timeout are never cancelled again, so the final gather waits on them without bound and a stuck native tool keeps the run alive forever."
+    },
+    {
+      "path": "src/agents/run_internal/tool_planning.py",
+      "line": 1063,
+      "kind": "error handling",
+      "words": [
+        "inverted",
+        "not in",
+        "swallow",
+        "reversed",
+        "hides",
+        "suppress",
+        "backwards",
+        "wrong way round"
+      ],
+      "why": "The condition is inverted: a native tool that fails on its own is logged and dropped, while a tool that fails during the sibling-cancellation cleanup is raised, the opposite of the intent."
+    },
+    {
+      "path": "src/agents/run_internal/tool_execution.py",
+      "line": 2515,
+      "kind": "logic",
+      "words": [
+        "apply_patch",
+        "sibling",
+        "break",
+        "missing",
+        "is_set",
+        "still run"
+      ],
+      "why": "execute_apply_patch_calls lacks the sibling-failure check the other native loops got, so queued apply_patch calls keep editing files after a sibling category failed."
+    }
+  ]
+}

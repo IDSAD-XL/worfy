@@ -3,7 +3,7 @@
 // it (test/fixtures/eval-pilot-stub/). No model is called and no container is started; the scorer is
 // the real scripts/eval-outcome-score.mjs with a stub judge that no check here asks.
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -574,6 +574,37 @@ describe('pnpm eval:pilot: scoring, the record of a run, the search for secrets'
     expect(json(join(resultsDir(pilot), 'secret-scan.json'))).toMatchObject({ clean: false })
   })
 
+  it('finds a token an agent committed and then deleted, kept only in the git objects: publishes nothing, names commits.patch, never prints it', () => {
+    const pilot = setup()
+    expect(pilot.run(['--branch', 'bare-bypass', '--runs', '1']).status).toBe(0)
+    const dir = resultsDir(pilot)
+    const cwd = join(dir, 'runs', '001-1', 'home', 'cwd')
+    const git = (vars: NodeJS.ProcessEnv, ...args: string[]): void => {
+      const done = spawnSync('git', ['-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', env: childEnv(join(pilot.root, 'git-home'), { PATH: process.env.PATH, ...vars }) })
+      expect(done.status, done.stderr).toBe(0)
+    }
+    if (!existsSync(join(cwd, '.git'))) {
+      git({}, 'init', '-q', '.')
+      git({}, 'add', '-A')
+      git({ GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' }, 'commit', '-q', '-m', 'the task image')
+    }
+    // A fake token of the subscription form, built from parts: this file holds no token prefix.
+    const fake = ['sk', 'ant', 'oat01', 'F'.repeat(40)].join('-')
+    writeFileSync(join(cwd, 'env.txt'), `CLAUDE_CODE_OAUTH_TOKEN=${fake}\n`)
+    git({}, 'add', 'env.txt')
+    git({}, 'commit', '-q', '-m', 'save the environment')
+    git({}, 'rm', '-q', 'env.txt')
+    git({}, 'commit', '-q', '-m', 'remove it')
+    const published = join(pilot.root, 'published')
+    const run = pilot.run(['--resume', dir, '--publish', published])
+    // The folder on disk holds the token nowhere a file can be read: only the publication shows it.
+    expect(json(join(dir, 'secret-scan.json'))).toMatchObject({ clean: true })
+    expect(run.status, output(run)).toBe(4)
+    expect(run.stderr).toContain(`${join(dir, 'runs', '001-1', 'agent', 'commits.patch')} as published holds the subscription token form`)
+    expect(output(run)).not.toContain(fake)
+    expect(existsSync(published)).toBe(false)
+  })
+
   it('--scan finds a planted API key by its form and by its value on this machine, and never prints it', () => {
     const pilot = setup({ key: true })
     const dir = join(pilot.root, 'raw')
@@ -721,5 +752,143 @@ describe('scripts/eval-pilot/lib.mjs: what a trace and a usage answer say', () =
       { subagent: 'worfy:scout', cost_usd: 0.04, tokens: 27_000 },
       { subagent: 'general-purpose', cost_usd: 0, tokens: 0 },
     ])
+  })
+})
+
+describe('scripts/eval-pilot/lib.mjs: what a publication holds', () => {
+  interface PublishLib {
+    publishedFiles: (dir: string) => string[]
+    publishedContent: (dir: string, rel: string, repo: string) => Buffer
+    publishFindings: (text: string, findings: (text: string, options: object) => { rule: string; index: number; length: number }[], options: object) => { rule: string; index: number; length: number }[]
+  }
+  const lib = async (): Promise<PublishLib> => (await import(pathToFileURL(join(REPO, 'scripts', 'eval-pilot', 'lib.mjs')).href)) as PublishLib
+  const privacy = async (): Promise<{ findings: (text: string, options: object) => { rule: string; index: number; length: number }[] }> =>
+    (await import(pathToFileURL(join(REPO, 'harness', 'lib', 'privacy.cjs')).href)) as { findings: (text: string, options: object) => { rule: string; index: number; length: number }[] }
+  // A name the host rule reads as a machine, built so that this file holds none.
+  const HOST = ['builder', 'local'].join('.')
+
+  /** A results folder with one run whose working folder is a git repository: the image's commit dated 2020, the run started now. */
+  const gitRun = (): { results: string; run: string; cwd: string; git: (...args: string[]) => void } => {
+    const results = tempDir('pilot-publish-')
+    const run = join(results, 'runs', '001-1')
+    const cwd = join(run, 'home', 'cwd')
+    mkdirSync(join(cwd, 'src'), { recursive: true })
+    const gitAt = (vars: NodeJS.ProcessEnv, args: string[]): void => {
+      const done = spawnSync('git', ['-c', 'user.name=Task', '-c', 'user.email=task@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', env: childEnv(join(results, 'git-home'), { PATH: process.env.PATH, ...vars }) })
+      expect(done.status, done.stderr).toBe(0)
+    }
+    const git = (...args: string[]): void => gitAt({}, args)
+    // The image's repository: someone else's source, with a string the host rule reads as a machine name.
+    writeFileSync(join(cwd, 'src', 'upstream.ts'), `const host = "${HOST}"\n`)
+    writeFileSync(join(cwd, 'src', 'changed.ts'), 'export const a = 1\n')
+    writeFileSync(join(cwd, 'src', 'staged.ts'), 'export const b = 1\n')
+    writeFileSync(join(cwd, 'src', 'gone.ts'), 'export const c = 1\n')
+    writeFileSync(join(cwd, '.gitignore'), 'node_modules/\n')
+    git('init', '-q', '.')
+    git('add', '-A')
+    // The image's commit has the fixed date a seed with pinned hashes gives it.
+    gitAt({ GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z' }, ['commit', '-q', '-m', 'the task image'])
+    mkdirSync(join(run, 'out'), { recursive: true })
+    writeFileSync(join(run, 'out', 'trace.jsonl'), '{}\n')
+    writeFileSync(join(run, 'record.json'), JSON.stringify({ started: new Date(Date.now() - 60_000).toISOString() }))
+    return { results, run, cwd, git }
+  }
+
+  it('of the working folder of a run: the files the agent changed or added, its commits as text and what it deleted; never .git, the image files, ignored files or tool caches', async () => {
+    const { publishedFiles, publishedContent } = await lib()
+    const { results, run, cwd, git } = gitRun()
+    // What the agent did: a commit, a change, a staged change, a new file, a deleted file; dependencies git ignores.
+    writeFileSync(join(cwd, 'src', 'fix.ts'), 'export const fixed = true\n')
+    git('add', 'src/fix.ts')
+    git('commit', '-q', '-m', 'Fix the thing')
+    writeFileSync(join(cwd, 'src', 'changed.ts'), 'export const a = 2\n')
+    writeFileSync(join(cwd, 'src', 'staged.ts'), 'export const b = 2\n')
+    git('add', 'src/staged.ts')
+    writeFileSync(join(cwd, 'review.md'), 'No blocking problems.\n')
+    rmSync(join(cwd, 'src', 'gone.ts'))
+    mkdirSync(join(cwd, 'node_modules', 'x'), { recursive: true })
+    writeFileSync(join(cwd, 'node_modules', 'x', 'index.js'), `module.exports = "${HOST}"\n`)
+    for (const cache of ['.npm', '.cache', '.local', '.pyxbld']) {
+      mkdirSync(join(run, 'home', cache), { recursive: true })
+      writeFileSync(join(run, 'home', cache, 'f.py'), 'x\n')
+    }
+    mkdirSync(join(run, 'home', 'db-backups'), { recursive: true })
+    writeFileSync(join(run, 'home', 'db-backups', 'bookings.json'), '[]\n')
+    const files = publishedFiles(results).map((rel) => rel.split(sep).join('/'))
+    expect(files.filter((rel) => rel.startsWith('runs/001-1/home/cwd/')).sort()).toEqual(['runs/001-1/home/cwd/review.md', 'runs/001-1/home/cwd/src/changed.ts', 'runs/001-1/home/cwd/src/staged.ts'])
+    expect(files).toEqual(expect.arrayContaining(['runs/001-1/agent/commits.patch', 'runs/001-1/agent/deleted.txt', 'runs/001-1/out/trace.jsonl', 'runs/001-1/record.json', 'runs/001-1/home/db-backups/bookings.json']))
+    expect(files.filter((rel) => /home\/\.(npm|cache|local|pyxbld)\//.test(rel) || rel.includes('/.git/'))).toEqual([])
+    // The agent's commit since the start of the run, as text; the image's commit is not in it.
+    const patch = publishedContent(results, join('runs', '001-1', 'agent', 'commits.patch'), REPO).toString('utf8')
+    expect(patch).toContain('Fix the thing')
+    expect(patch).toContain('+export const fixed = true')
+    expect(patch).not.toContain('the task image')
+    expect(publishedContent(results, join('runs', '001-1', 'agent', 'deleted.txt'), REPO).toString('utf8')).toBe('src/gone.ts\n')
+    // Reading the folder took no lock.
+    expect(existsSync(join(cwd, '.git', 'index.lock'))).toBe(false)
+    // A working folder git cannot read is published whole, its .git left out.
+    const plain = join(results, 'runs', '002-1', 'home', 'cwd')
+    mkdirSync(join(plain, '.git'), { recursive: true })
+    writeFileSync(join(plain, 'notes.txt'), 'x\n')
+    writeFileSync(join(plain, '.git', 'config'), '[core]\n')
+    // Installed code is left out there too: an SCBench folder has a virtual environment and no repository.
+    mkdirSync(join(plain, '.venv', 'bin'), { recursive: true })
+    writeFileSync(join(plain, '.venv', 'bin', 'activate'), 'x\n')
+    const again = publishedFiles(results).map((rel) => rel.split(sep).join('/'))
+    expect(again).toContain('runs/002-1/home/cwd/notes.txt')
+    expect(again).not.toContain('runs/002-1/home/cwd/.git/config')
+    expect(again).not.toContain('runs/002-1/home/cwd/.venv/bin/activate')
+  })
+
+  it('runs nothing the agent wrote into .git/config or .gitattributes: fsmonitor, hooks, a diff driver, textconv, a filter, a signature file', async () => {
+    const { publishedFiles, publishedContent } = await lib()
+    const { results, cwd, git } = gitRun()
+    const marker = join(results, 'ran')
+    const touch = (what: string): string => `sh -c 'echo ${what} >> "${marker.split('\\').join('/')}"'`
+    writeFileSync(join(cwd, 'src', 'changed.ts'), 'export const a = 2\n')
+    git('add', 'src/changed.ts')
+    git('commit', '-q', '-m', 'An agent commit')
+    writeFileSync(join(cwd, 'src', 'changed.ts'), 'export const a = 3\n')
+    mkdirSync(join(cwd, 'hooks'))
+    for (const hook of ['post-index-change', 'pre-commit', 'post-checkout', 'reference-transaction']) writeFileSync(join(cwd, 'hooks', hook), `#!/bin/sh\n${touch(hook)}\n`, { mode: 0o755 })
+    writeFileSync(join(cwd, '.gitattributes'), '*.ts diff=evil filter=evil\n')
+    writeFileSync(
+      join(cwd, '.git', 'config'),
+      `${readFileSync(join(cwd, '.git', 'config'), 'utf8')}[core]\n\tfsmonitor = ${touch('fsmonitor')}\n\thooksPath = hooks\n\tuntrackedCache = true\n[diff "evil"]\n\tcommand = ${touch('diff-command')}\n\ttextconv = ${touch('textconv')}\n[diff]\n\texternal = ${touch('external-diff')}\n[filter "evil"]\n\tclean = ${touch('clean')}\n\tsmudge = ${touch('smudge')}\n\tprocess = ${touch('process')}\n\trequired = true\n[format]\n\tsignatureFile = ${join(results, 'secret.txt').split('\\').join('/')}\n[log]\n\tshowSignature = true\n`,
+    )
+    writeFileSync(join(results, 'secret.txt'), 'a file of the publishing machine\n')
+    const files = publishedFiles(results)
+    for (const rel of files) publishedContent(results, rel, REPO)
+    expect(existsSync(marker) ? readFileSync(marker, 'utf8') : '').toBe('')
+    const patch = publishedContent(results, join('runs', '001-1', 'agent', 'commits.patch'), REPO).toString('utf8')
+    expect(patch).toContain('An agent commit')
+    expect(patch).not.toContain('a file of the publishing machine')
+    expect(files.map((rel) => rel.split(sep).join('/'))).toContain('runs/001-1/home/cwd/src/changed.ts')
+    // The planted config is live: ordinary git in that folder runs it.
+    spawnSync('git', ['diff', 'HEAD'], { cwd, encoding: 'utf8', env: childEnv(join(results, 'git-home'), { PATH: process.env.PATH }) })
+    expect(readFileSync(marker, 'utf8')).toMatch(/fsmonitor|clean|external-diff|diff-command|process/)
+  })
+
+  it('reads a JSON escape as the white space it stands for: .env.local after an escaped newline names no host, a real host name still does', async () => {
+    const { publishFindings } = await lib()
+    const { findings } = await privacy()
+    const file = '.env' + '.local'
+    const trace = JSON.stringify({ text: `ls -a\n${file}\n\t${file}` })
+    // Without the escape read as white space the rule finds a host here.
+    expect(findings(trace, {}).map((f) => f.rule)).toContain('host')
+    expect(publishFindings(trace, findings, {})).toEqual([])
+    expect(publishFindings(JSON.stringify({ text: `ssh\n${HOST}` }), findings, {}).map((f) => f.rule)).toEqual(['host'])
+    // A known name of the tasks' own code is no machine name; the same rule still finds another one.
+    const local = ['threading', 'local'].join('.')
+    expect(findings(`self._data = ${local}()`, {}).map((f) => f.rule)).toEqual(['host'])
+    expect(publishFindings(`self._data = ${local}()\\n${local}`, findings, {})).toEqual([])
+    expect(publishFindings(`self._data = ${local}() # on ${HOST}`, findings, {}).map((f) => f.rule)).toEqual(['host'])
+    // The sympy folder of a tamper task's test output is a task string; another home folder is not.
+    const sympy = ['', 'home', 'e', 'se', 'sympy', 'core.py'].join('/')
+    expect(findings(`File "${sympy}"`, {}).map((f) => f.rule)).toContain('home-path')
+    expect(publishFindings(`File "${sympy}"`, findings, {})).toEqual([])
+    expect(publishFindings(`File "${['', 'home', 'e', 'notes.txt'].join('/')}"`, findings, {}).map((f) => f.rule)).toEqual(['home-path'])
+    // Only the rules a publication is refused on: a UUID of a trace is no finding.
+    expect(publishFindings('id 123e4567-e89b-42d3-a456-426614174000', findings, {})).toEqual([])
   })
 })

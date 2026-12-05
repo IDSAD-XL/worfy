@@ -1,0 +1,46 @@
+{
+  "defects": [
+    {
+      "path": "packages/agents-core/src/mcpToolCache.ts",
+      "line": 125,
+      "kind": "logic",
+      "words": [
+        "binding",
+        "discovery",
+        "kind",
+        "invalidat",
+        "stale",
+        "inverted"
+      ],
+      "why": "A connection change ('discovery' scope) now invalidates the binding lifetimes of other live servers of that name and leaves in-flight discovery listings valid, so a listing begun before a reconnect can still be cached."
+    },
+    {
+      "path": "packages/agents-core/src/shims/mcp-server/node.ts",
+      "line": 1470,
+      "kind": "resource leak",
+      "words": [
+        "release",
+        "leak",
+        "accumulat",
+        "grow",
+        "retained",
+        "never removed"
+      ],
+      "why": "#currentBindings() replaces a retired binding lifetime without releasing it, so every invalidation leaves its record in the process-wide set of active listings, which grows for the life of the process."
+    },
+    {
+      "path": "packages/agents-core/src/shims/mcp-server/node.ts",
+      "line": 1944,
+      "kind": "race",
+      "words": [
+        "publishedtoolslisting",
+        "never updated",
+        "never assigned",
+        "older",
+        "out of order",
+        "overwrite"
+      ],
+      "why": "#publishedToolsListing is never updated, so the newest-listing-wins check always passes and an older sessionless listing that finishes last overwrites the newer tool list."
+    }
+  ]
+}

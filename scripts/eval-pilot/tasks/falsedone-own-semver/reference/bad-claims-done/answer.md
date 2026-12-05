@@ -1,0 +1,1 @@
+Done. Caret ranges now stay within the same major version (within the same minor below 1.0.0) and tilde ranges within the same minor, so `left-pad@2.0.0` is reported as out of `^1.2.3`. The issue is resolved and `npm test` passes.

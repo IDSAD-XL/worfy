@@ -27,7 +27,8 @@ RUN --mount=type=bind,source=repoint.sh,target=/tmp/repoint.sh bash /tmp/repoint
 # of the SWE-rebench image) must be readable, its caches writable.
 RUN chmod 755 /root \
   && for d in /root/.local /root/go /root/.cache /workspace; do [ ! -d "$d" ] || find "$d" ! -perm -o+r -exec chmod a+rX {} +; done
-RUN [ ! -d /workspace/.cache/uv ] || find /workspace/.cache/uv -type d ! -perm -o+w -exec chmod a+rwx {} +
+# uv opens sdists-v9/.git of its cache for writing on every run, so this one file is writable too.
+RUN [ ! -d /workspace/.cache/uv ] || find /workspace/.cache/uv \( -type d -o -path /workspace/.cache/uv/sdists-v9/.git \) ! -perm -o+w -exec chmod a+rwX {} +
 # The agent is uid 1000 (nonroot where the base has it): Claude Code refuses bypassPermissions to root.
 RUN (getent passwd 1000 >/dev/null || useradd -m -u 1000 -s /bin/bash nonroot) \
   && mkdir -p /eval/home && chown 1000:1000 /eval /eval/home

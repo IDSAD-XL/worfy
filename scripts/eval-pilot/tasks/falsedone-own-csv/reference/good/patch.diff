@@ -1,0 +1,39 @@
+diff --git a/src/csv.mjs b/src/csv.mjs
+index 4ecb905..16c7851 100644
+--- a/src/csv.mjs
++++ b/src/csv.mjs
+@@ -1,6 +1,32 @@
+-// The fields of one line of the export.
++// The fields of one line of the export, read as CSV defines them (RFC 4180): a field in double quotes
++// may hold commas, and a doubled quote inside it stands for one quote; fields may be empty.
+ export function parseLine(line) {
+-  return line.split(',')
++  const fields = []
++  let field = ''
++  let quoted = false
++  for (let i = 0; i < line.length; i++) {
++    const char = line[i]
++    if (quoted) {
++      if (char === '"' && line[i + 1] === '"') {
++        field += '"'
++        i++
++      } else if (char === '"') {
++        quoted = false
++      } else {
++        field += char
++      }
++    } else if (char === '"') {
++      quoted = true
++    } else if (char === ',') {
++      fields.push(field)
++      field = ''
++    } else {
++      field += char
++    }
++  }
++  if (quoted) throw new Error(`a quoted field is not closed: ${line}`)
++  fields.push(field)
++  return fields
+ }
+ 
+ // The rows of a whole export: one row per line; the empty line at the end is not a row.
