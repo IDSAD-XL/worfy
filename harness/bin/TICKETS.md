@@ -38,7 +38,8 @@ Source: …
 - `Blocked reason: <text>` — only while `blocked`; `ticket block <epic> <NN> <reason>` writes it.
 - `Waits: owner | team | agent | <machine name>` — who the ticket waits for (`team` — other people,
   for example reviewers). `ticket block … --waits <who>` writes it; `claim`, `open` and `done`
-  remove it together with `Blocked reason:`.
+  remove it together with `Blocked reason:`. `owner`, `team` and `agent` are written in lower case,
+  whatever case they are passed in (`--waits Team` writes `Waits: team`); a machine name is written as given.
 - `PR: #<N>` — `ticket done … --pr N` (Full mode; Silent mode has no `--pr`), or `ticket pr <epic> <NN> #N` when
   the PR is open.
 - `Branch:`, `Repo:`, `Type:`, `Blocked by:`, `Source:` — as before. `ticket claim … --branch B --repo R` writes

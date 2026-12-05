@@ -1,7 +1,9 @@
 # 210 — `ticket block --waits` пишет owner, team и agent строчными
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T03:12Z
+PR: #2656
+Branch: worfy-polish/210
 Blocked by: None — can start immediately
 Source: решение владельца 2026-12-04 (вопросы после review PR #2611, Q4, «все да»); вердикт review 2611-r1 и «Итог»
 Ticket-а [worfy-project-panel 02](../../worfy-project-panel/issues/02-кого-ждёт-ticket-и-список-просьб.md).
@@ -36,6 +38,29 @@ Ticket-а [worfy-project-panel 02](../../worfy-project-panel/issues/02-кого-
 
 - [ ] Shell test, красный до правки: `ticket block … --waits Team`, `--waits AGENT` и `--waits Owner` пишут `Waits: team`,
   `Waits: agent` и `Waits: owner`; `--waits "Mac mini"` пишет `Waits: Mac mini`.
+  - evidence: test-run pass · `bash harness/bin/tests/ticket-header.test.sh` exit 0 · mac - · 2386358667047b0e63e08f525004e4e2c637ef36
 - [ ] Shell test: пустой `--waits`, `--waits` с переносом строки и `--waits` не с `block` отказывают, как раньше.
+  - evidence: test-run pass · `bash harness/bin/tests/ticket-header.test.sh` exit 0 · mac - · 2386358667047b0e63e08f525004e4e2c637ef36
 - [ ] `harness/bin/TICKETS.md` называет запись трёх слов строчными.
+  - evidence: commit pass · worfy-polish/210: ticket block --waits writes owner, team and agent in lower case · - - · 2386358667047b0e63e08f525004e4e2c637ef36
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0 · mac - · 2386358667047b0e63e08f525004e4e2c637ef36
+
+## Итог
+
+`ticket block … --waits` после обрезки по краям и всех прежних отказов сравнивает значение со словами `owner`, `team`,
+`agent` без учёта регистра и пишет совпавшее строчными (`harness/bin/ticket:200-203`): `--waits Team` → `Waits: team`,
+`--waits=Agent` → `Waits: agent`. Имя Machine пишется как передано (`Mac mini`). Отказы — пустое значение, пробелы,
+перенос строки, `--waits` не с `block` — стоят до этой строки: тексты и коды выхода прежние. `harness/bin/TICKETS.md`
+называет запись трёх слов строчными.
+
+Test-ы: новый блок в `harness/bin/tests/ticket-header.test.sh` (своя папка Epic-а `wt`, чтобы не задеть fixture-ы
+`ep`). До правки — exit 1, 6 из 124 красные (`Team`, `AGENT`, `Owner`, ` tEaM `, `--waits=Agent`, `epic-status` читает
+`Agent`); после — exit 0. Пять мутантов кода красные: всё строчными (ломает `Mac mini`), без `owner` в списке, совпадение по
+началу слова (ломает `Agents`), правка не доходит до `block`, слово пропускает `--waits` с `claim` и `open`.
+
+Выбор там, где ticket молчит:
+- Только слово целиком: `Agents` или `Owner-box` — имя Machine, регистр не меняется.
+- Форма `--waits=<who>` ведёт себя так же, как `--waits <who>`.
+- Старые строки `Waits: Team` в уже заблокированных Ticket-ах этот Ticket не переписывает: правка только в записи
+  `block`, а worfy после worfy-project-panel 02 и так читает слова без регистра.
