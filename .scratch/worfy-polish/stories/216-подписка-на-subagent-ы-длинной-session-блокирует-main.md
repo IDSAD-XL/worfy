@@ -6,14 +6,15 @@ Kind: pr · Epic: worfy-polish · Ticket: 216 · PR: - · Language: ru
 
 Открытый вид Session Orchestrator-а с тысячами Subagent-ов подписан на push `claudeHome.watchSubagents`. Session пишет
 transcript каждые несколько секунд, и на каждую запись одно чтение push-а заново принимало из worker-а индекса всё дерево
-(2400 файлов), заново обрезало каждый текст под лимиты окна, сравнивало весь ответ с прошлым и отсылало его. Всё это —
-одна задача главного потока: на сгенерированной fixture (2400 Subagent-ов) — 60–91 ms на Mac, в приложении — 760–830 ms.
+(2400 файлов), заново обрезало каждый текст под лимиты окна, сравнивало весь ответ с прошлым и отсылало окну весь ответ —
+40,9 MB на сгенерированной fixture. Всё это — одна задача главного потока: на fixture (2400 Subagent-ов) — 60–91 ms на
+Mac, в приложении — 760–830 ms.
 
 - Требование: [Что происходит](../issues/216-подписка-на-subagent-ы-длинной-session-блокирует-main.md#что-происходит)
 
 ## 2. Индекс отвечает на прошлую версию patch-ем
 
-Code: `src/main/usage/transcript-index/agents.ts:297-312` · key lines: 302, 303, 307, 308, 309
+Code: `src/main/usage/transcript-index/agents.ts:295-310` · key lines: 300, 301, 305, 306, 307
 
 ```ts
   private versionedTree(path: string, used: readonly Kept[], known: string | null, make: () => SubagentTree): VersionedTree {
@@ -36,7 +37,8 @@ Code: `src/main/usage/transcript-index/agents.ts:297-312` · key lines: 302, 303
 
 - Что делает: дерево, все сигналы и файлы которого — те же объекты, что раньше, сохраняет версию: запись transcript-а
   Session без нового сигнала не даёт нового ответа. Иначе — новая версия, и прошлое дерево остаётся рядом. Вопрос с
-  прошлой версией получает patch: изменившиеся элементы целиком, остальные — номером в копии спрашивающего.
+  прошлой версией получает patch: изменившиеся элементы целиком, остальные — номером в копии спрашивающего
+  (`patchOf`, теперь в `src/shared/push.ts`: тот же patch идёт и окну, шаг 7).
 - Почему здесь: Ticket называет индекс Subagent-ов (`src/main/claude-home/`); после worfy-perf 04 он живёт в
   `src/main/usage/transcript-index/agents.ts`, в worker-е. Второй пункт «Что строить» требует не пересылать
   неизменившееся.
@@ -47,7 +49,7 @@ Code: `src/main/usage/transcript-index/agents.ts:297-312` · key lines: 302, 303
 
 ## 3. Файл Subagent-а делается заново, только когда изменились его записи
 
-Code: `src/main/usage/transcript-index/agents.ts:365-375` · key lines: 365, 367
+Code: `src/main/usage/transcript-index/agents.ts:363-373` · key lines: 363, 365
 
 ```ts
     // Made again only when its meta or its transcript changed: the gens of both records are the key.
@@ -74,7 +76,7 @@ Code: `src/main/usage/transcript-index/agents.ts:365-375` · key lines: 365, 367
 
 ## 4. Main собирает дерево из своей копии и patch-а
 
-Code: `src/main/usage/transcript-index/agents.ts:619-627` · key lines: 623, 624, 625, 626
+Code: `src/main/usage/transcript-index/agents.ts:599-607` · key lines: 603, 604, 605, 606
 
 ```ts
 function treeOf(reply: VersionedTree, known: { version: string; tree: SubagentTree } | undefined): SubagentTree | null {
@@ -99,7 +101,7 @@ function treeOf(reply: VersionedTree, known: { version: string; tree: SubagentTr
 
 ## 5. Обрезка для окна — один раз на объект
 
-Code: `src/main/ipc/claude-home.ts:436-445` · key lines: 441, 442
+Code: `src/main/ipc/claude-home.ts:438-447` · key lines: 443, 444
 
 ```ts
 function cutEach<T extends object>(items: readonly T[], shape: HistoryShape): T[] {
@@ -117,14 +119,87 @@ function cutEach<T extends object>(items: readonly T[], shape: HistoryShape): T[
 - Что делает: `maskedSubagents` для окна режет каждый сигнал и файл один раз, по объекту и форме. Ответ держит прошлые
   объекты везде, кроме изменившегося, и `isDeepStrictEqual` scheduler-а проходит их сравнением ссылок.
 - Почему здесь: Ticket называет `subagentsPush` и `subagentsOf` этого файла; обрезка для окна делается здесь.
-- Без него: 13–18 ms обрезки и 6–9 ms сравнения всего ответа на каждое чтение.
+- Без него: 13–18 ms обрезки и 6–9 ms сравнения всего ответа на каждое чтение; и patch окну (шаг 7) не узнал бы
+  неизменившиеся элементы.
 - Требование: [Что строить](../issues/216-подписка-на-subagent-ы-длинной-session-блокирует-main.md#что-строить)
 - Риски и пробелы test-ов: ответ Linked machine по-прежнему маскируется целиком на каждое чтение: маскирование зависит от
   таблицы Session, и кэш для него не делали.
 
-## 6. Budget test: одно чтение push-а — не дольше 50 ms
+## 6. Scheduler говорит каждой отправке, что у клиента уже есть
 
-Code: `test/contract/main-thread-budget.test.ts:830-846` · key lines: 837, 838, 841, 845, 846
+Code: `src/main/push/scheduler.ts:371-379` · key lines: 371, 373, 374, 379
+
+```ts
+      const given = subscriber.given
+      // Until it is sent, what the client has is not known: a send that throws leaves it so.
+      subscriber.given = null
+      const fits = subscriber.send(update, out, given) !== false
+      if (!fits) {
+        // Said once, not at every change.
+        if (!subscriber.tooLarge) console.error(`[push] ${entry.source.channel} for ${String(client.id)} failed: ${TOO_LARGE}`)
+        if (subscriber.tooLarge || subscriber.send({ version: update.version, result: { ok: false, error: TOO_LARGE } }, out, null) === false) out()
+      } else subscriber.given = update
+```
+
+- Что делает: у подписчика есть `given` — последнее update, которое он получил: ответом на свой вызов `watch…`
+  (`open`) или отправкой. Отправка получает его третьим аргументом. Отправка, которая бросила исключение или не
+  поместилась в соединение, оставляет `given` пустым: что есть у клиента, неизвестно.
+- Почему здесь: только scheduler знает жизнь подписки: повторный `watch…` того же окна оставляет старую функцию
+  отправки, а закрытие и перезагрузка окна убирают подписчика вместе с его `given`.
+- Без него: канал не знает, против какого ответа строить patch.
+- Требование: [Что строить](../issues/216-подписка-на-subagent-ы-длинной-session-блокирует-main.md#что-строить)
+- Риски и пробелы test-ов: `given` держит ссылку на прошлый ответ, пока подписка открыта; тот же объект держит и сам
+  ключ scheduler-а до следующего изменения.
+
+## 7. Окну этой машины уходит patch, Linked machine — весь ответ
+
+Code: `src/main/push/handlers.ts:51-56` · key lines: 54, 55
+
+```ts
+      const to: PushSend<T> = (update, out, given) => {
+        if (client.deliver === undefined) {
+          // A window of this Machine has the answer of `given`, and a newer one is ok too: what changed is enough.
+          if (remote || patches === undefined || given?.result.ok !== true || !update.result.ok || given.version >= update.version) return send(client, input, update)
+          return patches.send(client, input, { version: update.version, since: given.version, patch: patches.of(given.result.value, update.result.value) })
+        }
+```
+
+- Что делает: канал с `patches` (сейчас только `claudeHome.watchSubagents`) шлёт окну `{version, since, patch}`
+  вместо `{version, result}`, когда окно получило прошлый ответ и оба ответа — не ошибки. Patch Subagent-ов
+  (`subagentsPatchOf`, `src/shared/ipc/claude-home.ts`): сигналы и файлы — patch-и массивов, остальные поля — целиком.
+  Схема события `claudeHome.subagentsPushed` принимает обе формы. Linked machine получает весь ответ, как раньше: его
+  режет и проверяет соединение (LINK_MAX_PAYLOAD).
+- Почему здесь: `pushHandlers` строит функцию отправки каждого клиента и знает, окно это или Linked machine.
+- Без него: каждое изменение одного Subagent-а — 40,9 MB сериализации и разбора в renderer-е.
+- Требование: [Что строить](../issues/216-подписка-на-subagent-ы-длинной-session-блокирует-main.md#что-строить)
+- Риски и пробелы test-ов: patch считается по ссылкам на объекты; если ответ окажется собран из новых объектов,
+  patch будет размером со весь ответ, но останется верным.
+
+## 8. Renderer применяет patch к своему ответу или подписывается заново
+
+Code: `src/renderer/push.ts:226-231` · key lines: 228, 229, 230
+
+```ts
+        else if (patch !== null && patch.version > key.version) {
+          // What changed since an answer this key may not have: the one it has, or else the answer whole.
+          const value = key.version === patch.since && key.value !== undefined ? patched?.(key.value, patch.patch as never) : null
+          if (value === null || value === undefined) void read(key)
+          else takeUpdate(key, { version: patch.version, result: { ok: true, value } })
+        }
+```
+
+- Что делает: ключ, у которого ответ той версии, против которой patch, собирает из него новый ответ
+  (`patchedSubagents` в `src/renderer/claude-home/subagents.ts`). Ключ с другой версией или patch с номером вне ответа —
+  повторный `watch…`, который отвечает целиком.
+- Почему здесь: `pushedChannel` держит версию и ответ каждого ключа; Ticket называет `src/renderer/claude-home/subagents.ts`
+  для смены формы push-а.
+- Без него: окно не может разобрать patch.
+- Требование: [Что строить](../issues/216-подписка-на-subagent-ы-длинной-session-блокирует-main.md#что-строить)
+- Риски и пробелы test-ов: событие, обогнавшее ответ на `watch…`, даёт лишний повторный `watch…`, не неверное дерево.
+
+## 9. Budget test: одно чтение push-а — не дольше 50 ms, и окну уходит меньше 1 %
+
+Code: `test/contract/main-thread-budget.test.ts:830-848` · key lines: 837, 838, 841, 846, 848
 
 ```ts
     it('holds the main thread at most 50 ms in one read after a write of the Session or of one of its Subagents', async () => {
@@ -139,45 +214,88 @@ Code: `test/contract/main-thread-budget.test.ts:830-846` · key lines: 837, 838,
         speeds.push(machineSpeedMs())
         runs.push(Math.max(ofSession.maxMs, ofSubagent.maxMs))
         limit = BUDGET.p99Ms * budgetScale(medianOf(speeds))
-        console.info(`[perf] subagents push of a long Session${n === 1 ? '' : ` (run ${n})`}: one read after a write of the Session ${ofSession.maxMs} ms, of a Subagent ${ofSubagent.maxMs} ms (limit ${limit.toFixed(1)} ms, machine speed ${medianOf(speeds)} ms)`)
+        console.info(`[perf] subagents push of a long Session${n === 1 ? '' : ` (run ${n})`}: one read after a write of the Session ${ofSession.maxMs} ms, of a Subagent ${ofSubagent.maxMs} ms (limit ${limit.toFixed(1)} ms, machine speed ${medianOf(speeds)} ms); sent ${counts.bytes} bytes of the whole ${counts.whole}`)
         // Another run only after a red one (ADR-0116, point 6).
         if (Math.min(...runs) <= limit || n >= SCENARIO_RUNS) break
       }
       expect(Math.min(...runs)).toBeLessThanOrEqual(limit)
+      // The window is sent what changed: the one Subagent, the others by their index (src/main/push/handlers.ts).
+      expect(counts.bytes).toBeLessThan(counts.whole / 100)
 ```
 
 - Что делает: на fixture `test/contract/perf/long-session.ts` (2400 Subagent-ов) мерит самый длинный блок главного
   потока за одно чтение push-а — через настоящий handler, scheduler и окно, которое сериализует посланное, — после
   записи transcript-а Session и после записи одного Subagent-а. Предел — 50 ms ADR-0116 с множителем скорости машины;
-  повтор только после красного, лучший из трёх.
+  повтор только после красного, лучший из трёх. Посланное окну после записи Subagent-а — меньше 1 % всего ответа.
 - Почему здесь: ADR-0116 — сценарии budget-а идут в этом файле, на Linux в CI и под `pnpm test:perf`.
-- Без него: регрессию, вернувшую приём или обрезку всего дерева, ничто не видит.
+- Без него: регрессию, вернувшую приём, обрезку или отправку всего дерева, ничто не видит.
 - Требование: [Готово, когда](../issues/216-подписка-на-subagent-ы-длинной-session-блокирует-main.md#готово-когда)
 - Риски и пробелы test-ов: отправку окну в test-е заменяет `v8.serialize`, не IPC Electron. Отчёты в fixture длиннее
   настоящих: с настоящими до правки test не был бы красным на быстром Mac. На обычном `pnpm test` test пропускается.
 
-## 7. Что сознательно не меняли
+## 10. Test: окно собирает из patch-ей то же дерево, что при чтении с нуля
 
-Форму push-а для renderer-а и Linked machine: изменившийся ответ уходит окну целиком (40,9 MB на fixture, около 14 ms
-сериализации), и renderer разбирает его целиком. Маскирование для Linked machine.
+Code: `test/contract/subagents-tree-patch.test.ts:239-261` · key lines: 240, 249, 251, 253, 259, 260
 
-## 8. Как проверено
+```ts
+    // The Session writes a record that is no signal of a Subagent: nothing is sent.
+    expect(await onePush(() => appendToSession(session, 1))).toEqual([])
+
+    for (const [what, write] of [
+      ['a running Subagent writes', () => appendToSubagent(session, session.running[0]!, 2)],
+      ['it writes again', () => appendToSubagent(session, session.running[0]!, 3)],
+      ['the Session starts a Subagent', () => startSubagent(session, 'a216000000000100')],
+      ['a task-notification ends a running Subagent', () => endSubagent(session, session.running[1]!)],
+    ] as const) {
+      const updates = await onePush(write)
+      expect(updates, what).toHaveLength(1)
+      const { payload, bytes } = updates[0]!
+      expect(payload, what).toMatchObject({ ...input, since: shown.version })
+      expect(payload.result, what).toBeUndefined()
+      expect(bytes, what).toBeLessThan(whole / 100)
+      const value = patchedSubagents(shown.value, payload.patch as SubagentsPatch)
+      expect(value, what).not.toBeNull()
+      shown = { version: payload.version as number, value: value! }
+      // The answer the window has is the one a window that never asked before gets, and so is its tree.
+      const scratch = await windowCall(session, readerOf(session.claudeHome).reader)()
+      expect(shown.value, what).toEqual(scratch)
+      expect(buildSubagentTree(shown.value), what).toEqual(buildSubagentTree(scratch))
+    }
+```
+
+- Что делает: на Session из 200 Subagent-ов через настоящий worker индекса, handler и scheduler: запись transcript-а
+  Session без нового сигнала не шлёт окну ничего; после записи Subagent-а, его повторной записи, нового Subagent-а и
+  task-notification окну уходит один patch против версии, которая у него есть, меньше 1 % всего ответа, и ответ,
+  собранный из patch-ей, равен ответу окну, которое спросило впервые, вместе с деревом.
+- Почему здесь: рядом test-ы patch-а индекса и обрезки для окна этого же Ticket-а.
+- Без него: верность patch-ей окну проверял бы только budget test, который на обычном `pnpm test` пропускается.
+- Требование: [Готово, когда](../issues/216-подписка-на-subagent-ы-длинной-session-блокирует-main.md#готово-когда)
+- Риски и пробелы test-ов: renderer здесь заменён прямым вызовом `patchedSubagents`; `pushedChannel` проверен отдельно
+  в `test/unit/pushed-channel.test.tsx`.
+
+## 11. Что сознательно не меняли
+
+Маскирование и форму ответа для Linked machine: он по-прежнему получает весь ответ на каждое изменение, обрезанный под
+LINK_MAX_PAYLOAD. Ответ на вызов `watch…` и на простой `claudeHome.subagents` — всегда целиком.
+
+## 12. Как проверено
 
 - `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session"` —
-  exit 1 до правки (лучший из трёх 64,3 ms), exit 0 после (2,3 и 19,3 ms).
-- `node scripts/vitest-electron.mjs test/contract/subagents-tree-patch.test.ts` — exit 0; шесть mutant-ов кода правки
-  красные.
+  exit 1 до правки (лучший из трёх 64,3 ms), exit 0 после: 1,3 ms после записи Session, 6 ms после записи Subagent-а;
+  окну ушло 75 144 байт вместо 40 851 919.
+- `node scripts/vitest-electron.mjs test/contract/subagents-tree-patch.test.ts` — exit 0; push-channels, push-scheduler,
+  pushed-channel — exit 0; пятнадцать mutant-ов кода правки красные.
 
 ## Проверить себя
 
 1. Почему запись transcript-а Session без нового сигнала после правки не приходит в main вовсе?
    Ответ: файлы Subagent-ов остаются теми же объектами, сигналы тоже, и дерево сохраняет версию; вопрос с ней получает
    пустой ответ.
-   Строки: `src/main/usage/transcript-index/agents.ts:302`
-2. Что получит main, если worker перезапустился и нумерует версии заново?
-   Ответ: patch против версии, которой у main нет, не принимается, и main спрашивает всё дерево без версии.
-   Строки: `src/main/usage/transcript-index/agents.ts:623`
-3. Почему сравнение в scheduler-е стало дешёвым, хотя код scheduler-а не менялся?
-   Ответ: обрезанные элементы ответа — те же объекты, что в прошлом ответе, и сравнение останавливается на равенстве
-   ссылок.
-   Строки: `src/main/ipc/claude-home.ts:441-442`
+   Строки: `src/main/usage/transcript-index/agents.ts:300`
+2. Что получит окно, если patch пришёл против версии, которой у него нет?
+   Ответ: оно не применяет patch, а подписывается заново и получает весь ответ.
+   Строки: `src/renderer/push.ts:228-229`
+3. Почему Linked machine не получает patch-ей?
+   Ответ: handler шлёт patch только окну этой машины; ответ Linked machine режет и проверяет соединение, и он идёт
+   целиком.
+   Строки: `src/main/push/handlers.ts:54`

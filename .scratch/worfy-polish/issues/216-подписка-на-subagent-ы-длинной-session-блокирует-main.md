@@ -43,12 +43,12 @@ Source: жалоба владельца 2026-12-05 («интерфейс сил�
 ## Готово, когда
 
 - [ ] Измерение до правки: время одного чтения push-а на fixture ~2400 Subagent-ов по частям — в «Итог».
-  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session"` exit 0; parts before and after in the result section · mac - · a0e154d46f693037c5167e2f137bc0e1efe54277
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session"` exit 0; parts and bytes sent to the window before and after in the result section · mac - · bf646f221ff083184e0be2b9e6e3c623eee41c40
 - [ ] Test: повторное чтение после записи одного файла Session на этой fixture укладывается в 50 ms главного потока
       (или работа вне главного потока), красный до правки.
-  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session"` exit 0 (red before the fix: exit 1, best of 3 runs 64.3 ms over 50 ms) · mac - · a0e154d46f693037c5167e2f137bc0e1efe54277
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session"` exit 0 (red before the fix: exit 1, best of 3 runs 64.3 ms over 50 ms) · mac - · bf646f221ff083184e0be2b9e6e3c623eee41c40
 - [ ] Test: дерево Subagent-ов после записи одного Subagent-а то же, что при чтении с нуля.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/subagents-tree-patch.test.ts` exit 0 · mac - · a0e154d46f693037c5167e2f137bc0e1efe54277
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/subagents-tree-patch.test.ts` exit 0 · mac - · bf646f221ff083184e0be2b9e6e3c623eee41c40
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -72,8 +72,7 @@ Subagent-ов (5 идущих), у каждого вызов Agent, запуск
 (ничего не изменилось, отправки нет) и 70–91 ms после записи одного идущего Subagent-а. Budget test того же сценария
 (`measureBlocks`, разрешение 10 ms): 38,6–73,2 и 42,7–68,9 ms, лучший из трёх прогонов 64,3 ms — красный при пределе 50 ms.
 
-**Правка — выбран кэш по файлу**, а не push только изменившихся Subagent-ов: форма push-а для renderer-а и для Linked
-machine старой сборки не меняется.
+**Правка — кэш по файлу и push только изменившихся Subagent-ов окну.** Форма ответа для Linked machine не меняется.
 - Индекс (`src/main/usage/transcript-index/agents.ts`) делает файл Subagent-а заново, только когда изменилась запись
   его meta или transcript-а (`once`, ключ — gen записей), и agent-а workflow run-а — только при изменении journal-а
   (`inRuns`). Дерево, где все сигналы и файлы — те же объекты, сохраняет свою версию: запись transcript-а Session без
@@ -85,17 +84,32 @@ machine старой сборки не меняется.
 - `claudeHome.subagents` для окна обрезает каждый сигнал и файл один раз, по объекту (`cutEach`,
   `src/main/ipc/claude-home.ts`); ответ держит прошлые объекты везде, кроме изменившегося, и `isDeepStrictEqual`
   scheduler-а проходит их сравнением ссылок.
+- Окну этой машины push шлёт только то, что изменилось с ответа, который у окна уже есть. Scheduler
+  (`src/main/push/scheduler.ts`) помнит для каждого подписчика последнее отданное ему update (ответом на `watch…` или
+  отправкой) и передаёт его отправке. `pushHandlers` (`src/main/push/handlers.ts`) шлёт окну `{version, since, patch}`:
+  изменившиеся сигналы и файлы целиком, остальные номером (тот же `patchOf`, теперь в `src/shared/push.ts`), прочие
+  поля ответа целиком. Renderer (`src/renderer/push.ts`, `patched` в `src/renderer/claude-home/subagents.ts`) собирает
+  новый ответ из своего; если у него другая версия или номер вне ответа — подписывается заново и получает ответ
+  целиком. Весь ответ уходит на первый `watch…`, после ошибки и когда неизвестно, что есть у окна. Linked machine
+  получает весь ответ, как раньше: у его соединения свой предел (LINK_MAX_PAYLOAD), и общий путь там не тривиален.
 
 **Замер после правки**, та же fixture и машина: приём ответа индекса — 0,9–1,2 ms; чтение после записи transcript-а
-Session — самый длинный блок 4,6–8,2 ms (по budget test-у 2,1–2,3 ms), ничего не отправляется; после записи одного
-Subagent-а — 18–30 ms (по budget test-у 19,3–24,4 ms), из них около 14 ms — сериализация ответа окну.
+Session — самый длинный блок 4,6–8,2 ms (по budget test-у 1,3–2,3 ms), ничего не отправляется. После записи одного
+Subagent-а с кэшем по файлу, но с ответом окну целиком — 18–30 ms (по budget test-у 19,3–24,4 ms), из них около 14 ms —
+сериализация ответа окну; с patch-ем окну — 6 ms по budget test-у.
 
-**Что осталось.** Изменившийся ответ окну по-прежнему уходит целиком (40,9 MB на этой fixture): его сериализация —
-главная часть оставшихся ~20 ms, и renderer разбирает его целиком. Ответ Linked machine маскируется и режется целиком
-на каждое чтение, как раньше: кэш маскирования зависит от таблицы Session, это не трогал. Почему в приложении было
-760–830 ms при 60–90 ms на fixture, замер не показывает: вероятно, больший объём данных, IPC Electron и сборка мусора
-большой кучи main; правка убирает приём, обрезку и сравнение всего дерева на каждую запись.
+**Размер посланного окну на одно изменение** (budget test, `v8.serialize` посланного): до правки — весь ответ,
+40 851 919 байт; после — patch, 75 144 байт после записи одного идущего Subagent-а (0,18 % всего ответа). После записи
+transcript-а Session без нового сигнала окну не посылается ничего.
+
+**Что осталось.** Ответ Linked machine маскируется и режется целиком на каждое чтение и уходит целиком, как раньше: кэш
+маскирования зависит от таблицы Session, это не трогал. Почему в приложении было 760–830 ms при 60–90 ms на fixture,
+замер не показывает: вероятно, больший объём данных, IPC Electron и сборка мусора большой кучи main; правка убирает
+приём, обрезку, сравнение и отправку всего дерева на каждую запись.
 
 Test-ы: `test/contract/main-thread-budget.test.ts`, «the Subagents push of a long Session» (CI на Linux и `pnpm test:perf`),
-и `test/contract/subagents-tree-patch.test.ts` — patch индекса, обрезка для окна и дерево после каждого вида записи против
-чтения с нуля (везде). `test/contract/transcript-index-failed-reads.test.ts` собирает patch так же, как `KnownTrees`.
+и `test/contract/subagents-tree-patch.test.ts` — patch индекса, обрезка для окна, дерево после каждого вида записи против
+чтения с нуля и patch-и окну через настоящий scheduler: меньше 1 % ответа, ничего после записи одной Session, ответ из
+patch-ей равен ответу с нуля (везде). `test/contract/transcript-index-failed-reads.test.ts` собирает patch так же, как
+`KnownTrees`; `test/unit/push-scheduler.test.ts` и `test/unit/pushed-channel.test.tsx` — `given` scheduler-а и patch в
+renderer-е.
