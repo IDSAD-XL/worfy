@@ -348,6 +348,10 @@ describe('the read-or-write mark of `project` channels', () => {
     'projects.reviewer.get',
     'projects.settings.defaults',
     'projects.settings.get',
+    // The list of a Project's Results (worfy-results ticket 03; ADR-0120, point 6): Card files, topic folders, the
+    // workflow model, git history and stories.json are read; a Linked machine gets placeholders for the pictures.
+    'results.close',
+    'results.get',
     // The Runs of a Project and a Run's timeline, read on the Machine where it ran (worfy-flight-recorder
     // ticket 17): the Journals, transcripts and gate logs are read; «Retry» only reads gh again, as checks.get.
     'runs.close',

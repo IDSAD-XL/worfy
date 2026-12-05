@@ -1,7 +1,9 @@
 {
   "title": "Sessions",
   "summary": [
-    "Session — один разговор с Claude Code. Свои Session-ы worfy запускает сам, каждая — Node на Canvas, а Orchestrator — главная Session Project-а. Session-ы, которые вы начали в терминале или в Claude desktop, тоже видны, только для чтения."
+    "Session — один разговор с Claude Code. Свои Session-ы worfy запускает сам, каждая — Node на Canvas, а Orchestrator — главная Session Project-а. Session-ы, которые вы начали в терминале или в Claude desktop, тоже видны, только для чтения.",
+    "Пока идёт turn Session, которую ведёт worfy, строка статуса говорит, что агент делает сейчас и сколько идёт этот шаг, например «Running pnpm test · 6 min». Она стоит в конце Session view и на Session Node. У каждого работающего Subagent-а своя строка — на его Node и в rail. В Transcript-е Session на Claude Code строка работающего Subagent-а тоже показывает его строку статуса и открывается в его последние шаги. Карточка Ticket-а показывает строку агента, который над ним работает.",
+    "Кольцо context meter открывает Context Map: из чего состоит контекстное окно, часть за частью, в токенах, и сколько осталось до autocompact."
   ],
   "scene": {
     "description": "Session-ы в worfy. На Canvas лежат Orchestrator, главная Session Project-а; Session, которая запускает Subagent-а, он стоит справа от неё; и Session только для чтения. worfy передаёт ваши сообщения из Orchestrator-а и из Session в Claude Code. Claude Code пишет каждый разговор в файл в Claude home и сообщает Limits. worfy читает файл, добавляет живые события и показывает всё вместе как Transcript. Терминал или Claude desktop тоже пишут туда свои Session-ы; такую Session worfy показывает как Node только для чтения, а Resume продолжает её в worfy, когда она закончилась.",
@@ -37,7 +39,7 @@
       "resume": "Resume, когда закончилась",
       "step1": "Вы пишете Session из её Node-а или из Session view, и worfy передаёт сообщение в Claude Code. Сообщение, отправленное во время хода, ждёт в очереди.",
       "step2": "Claude Code пишет разговор в файл в Claude home. worfy читает файл, добавляет живые события и показывает всё вместе как Transcript.",
-      "step3": "Session может запускать Subagent-ов. Каждый получает Node справа от своей Session, со своим статусом.",
+      "step3": "Session может запускать Subagent-ов. Каждый получает Node справа от своей Session, со своим статусом, а пока работает — и со строкой статуса.",
       "step4": "Session-ы, начатые в терминале или в Claude desktop, видны как Node-ы только для чтения. Resume продолжает такую Session в worfy, когда она закончилась.",
       "step5": "Claude Code сообщает Limits: какая доля окон подписки на 5 часов и на 7 дней уже израсходована."
     }
@@ -86,7 +88,8 @@
     "text": [
       "Каждая Session — один долгий query Claude Agent SDK в main process. Его вход — очередь, поэтому новое сообщение уходит в уже работающий процесс Claude Code, а не запускает новый. Каждое сообщение SDK становится AgentEvent-ами, и они идут во все окна по agent.event.",
       "Запись разговора — файл транскрипта, а renderer store ничего не сохраняет. Строки транскрипта разбираются в те же AgentEvent-ы, что и живые, поэтому оба рисует одна свёртка. Транскрипты в Claude home worfy только читает.",
-      "Limits сводят три источника: rate_limit_event каждой Session, rate_limits, которые Claude Code передаёт status line, и запрос usage."
+      "Limits сводят три источника: rate_limit_event каждой Session, rate_limits, которые Claude Code передаёт status line, и запрос usage.",
+      "Строки статуса Session-ов и Subagent-ов считаются в renderer из тех же AgentEvent-ов, по одному событию за раз, а их время двигает один таймер на окно: модель не спрашивают. Context Map показывает части окна, о которых Claude Code сообщает вместе с размером контекста после каждого ответа и каждой compaction; Codex сообщает только итог."
     ],
     "files": {
       "src/main/agent/session.ts": "Одна Session: состояния, отправка, очередь, Interrupt и падение",
@@ -100,7 +103,7 @@
     },
     "limits": [
       "К сообщению можно приложить до 20 вложений. Картинка — до 3,75 МБ, файл, который копируется в папку данных Project-а, — до 20 МБ.",
-      "Transcript открывается на последних 4 МБ файла, а Load earlier читает дальше назад. Renderer хранит 5000 самых новых живых событий каждой Session.",
+      "Transcript открывается на последних 4 МБ файла, а Load earlier читает дальше назад. Renderer хранит 5000 самых новых живых событий каждой Session, а отдельно от них — 100 самых новых событий каждого Subagent-а, не больше чем для 20 Subagent-ов.",
       "Продолжить можно только законченную Session: два процесса не должны писать один транскрипт."
     ]
   }

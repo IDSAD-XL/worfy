@@ -723,9 +723,9 @@ test.describe('the stable copy of the packaged app', { tag: '@packaged' }, () =>
     }
   })
 
-  // The status line bridge ships in the .app (worfy-harness ticket 15), so the `statusLine` the
-  // Harness migration form of ticket 14 proposes, <process.resourcesPath>/statusline-bridge.sh,
-  // does not depend on a checkout of the repository.
+  // The status line bridge ships in the .app (worfy-harness ticket 15), so the copy worfy puts into the
+  // Harness home, which the `statusLine` it writes names (worfy-harness-standalone ticket 04), comes
+  // from <process.resourcesPath>/statusline-bridge.sh and does not depend on a checkout of the repository.
   test(`the copy carries scripts/statusline-bridge.sh as ${RESOURCES}/statusline-bridge.sh, ${WINDOWS ? '' : 'executable, '}with statusline-bridge.mjs next to it`, () => {
     const bridge = join(resourcesOf(stableApp), 'statusline-bridge.sh')
     const module = join(resourcesOf(stableApp), 'statusline-bridge.mjs')

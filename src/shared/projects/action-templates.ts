@@ -295,11 +295,12 @@ export const projectMaskingSchema = z.object({
 export type ProjectMasking = z.output<typeof projectMaskingSchema>
 
 /**
- * Masking of a Project whose settings have no `masking` field: off. A new Project and one connected before the field
- * both read so; the field is written only once the person changes Masking in Project settings, so the last Ticket of
- * the Epic (09) can turn «Secrets» on for every Project that has not chosen.
+ * Masking of a Project whose settings have no `masking` field: «Secrets» in Mask mode (worfy-prompt-privacy ticket 09).
+ * A new Project and one connected before the field both read so, and so does a field this version cannot read. The
+ * field is written only once the person changes Masking in Project settings, so a Project that has not chosen gets
+ * «Secrets» with nothing rewritten on disk, and a saved choice — Off included — stays.
  */
-export const DEFAULT_MASKING: ProjectMasking = { level: 'off', mode: 'mask' }
+export const DEFAULT_MASKING: ProjectMasking = { level: 'secrets', mode: 'mask' }
 
 /** The Masking of `settings`: the saved one, or DEFAULT_MASKING when none is saved. */
 export function projectMasking(settings: { masking?: ProjectMasking }): ProjectMasking {
@@ -405,7 +406,7 @@ export const savedProjectSettingsSchema = projectSettingsSchema.extend({
     .optional()
     .catch(undefined),
   // A level, a category or a mode this version does not know (a data folder of a later worfy, a hand edit) reads as
-  // not chosen: Masking off, and the rest of the file stays.
+  // not chosen: DEFAULT_MASKING, «Secrets», and the rest of the file stays.
   masking: projectSettingsSchema.shape.masking.catch(undefined),
 })
 export type SavedProjectSettings = z.output<typeof savedProjectSettingsSchema>

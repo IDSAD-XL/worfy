@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RunProfile } from '../../src/main/flight-recorder/service'
-import { GH_CALLS_PER_TICKET, POLL_GH_CALLS, POLL_INTERVAL_MS, TicketPathReader, type TicketPathReaderOptions, type TicketPathState, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
+import { GH_CALLS_PER_TICKET, POLL_GH_CALLS, POLL_INTERVAL_MS, SEVERAL_REPOS, TicketPathReader, type TicketPathReaderOptions, type TicketPathState, type TicketRef } from '../../src/main/flight-recorder/ticket-path-reader'
 import type { GitRunner } from '../../src/main/workflow/stages'
 import type { TicketState } from '../../src/shared/workflow/types'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
@@ -105,6 +105,8 @@ interface WorldOptions {
   profileFailsOnce?: boolean
   /** The Tickets of a second Project, polled by the same reader. */
   other?: TicketRef[]
+  /** The Project spans several repositories: its root holds them and is none itself. */
+  severalRepos?: boolean
 }
 
 /**
@@ -161,6 +163,7 @@ function world(tickets: TicketRef[], options: WorldOptions = {}): World {
     gh: ghStandIn,
     git: gitStandIn,
     tickets: async (root) => (root === ROOT ? tickets : (options.other ?? [])),
+    ...(options.severalRepos === undefined ? {} : { severalRepos: async () => options.severalRepos === true }),
     harnessHome: '/harness',
     now: () => now,
     schedule: (tick, ms) => {
@@ -206,6 +209,22 @@ describe('the path of one Ticket', () => {
     expect(path.stages.find((stage) => stage.id === 'ci')?.ci).toEqual({ runs: 2, red: 1 })
     // The Gate's REJECTED sent it back to Implementing, with its reason.
     expect(path.returns.map((item) => item.label)).toContain('Gate REJECTED')
+  })
+
+  it('a Project over several repositories: no gh and no git in its root, which holds them and is none itself; the Status line still gives the path', async () => {
+    const w = world([ticket(7, 'work')], { severalRepos: true })
+    const state = await w.reader.read(PROJECT, ticket(7, 'work'))
+    expect(w.gh).toEqual([])
+    // git reads the history of the Status line where the Tickets live, and neither the reflog nor the origin of the root.
+    expect(w.logs()).toBe(2)
+    expect(w.git.filter((call) => call.args.includes('-g') || call.args.includes('remote') || call.args.includes('merge-base'))).toEqual([])
+    if (state.state !== 'read') throw new Error(`the path is not read: ${JSON.stringify(state)}`)
+    expect(state.problems).toContain(SEVERAL_REPOS)
+    expect(state.path.stages.map((stage) => stage.id)).toContain('implementing')
+    // One repository: gh as before.
+    const one = world([ticket(7, 'work')], { severalRepos: false })
+    readPath(await one.reader.read(PROJECT, ticket(7, 'work')))
+    expect(one.gh.map((args) => args.slice(0, 2).join(' '))).toEqual(['pr list', 'run list'])
   })
 
   it('a branch with two merged PRs (a Ticket opened again after Done) still costs 2 gh calls', async () => {

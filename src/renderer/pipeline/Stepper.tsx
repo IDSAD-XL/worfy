@@ -6,14 +6,20 @@
 // Stage in the tooltip. A narrow one shows the current Stage, «N/M» and who it waits for, without
 // the dots: when the caller says so, and when the full one does not fit on one line — the dots, the
 // Stage's name, its flags and who it waits for measured in the box the stepper has, again whenever
-// that box changes width. Nothing is cut with «…» (worfy-canvas ticket 18): the narrow form wraps
+// that box changes width. Once main's reader has read the Ticket's path, the flag is `↺N`, N its returns to an
+// earlier Stage, on whatever Stage it stands (worfy-ticket-path ticket 04); until then `↺` as the Stage says. On a
+// Card the flag is a button: a click or a key opens the Ticket's path in a popover (TicketPath.tsx, ticket 05); a
+// Ticket in Done with no path read has the button «path» in its place.
+// Nothing is cut with «…» (worfy-canvas ticket 18): the narrow form wraps
 // onto more lines when even it does not fit, and the Card's height (canvas/ticket-card.ts) allows
 // for that. The Stage comes from main (`pipeline.get`, usePipeline.ts); the stepper only draws it.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import type { PipelineColumn } from '../../shared/ipc/pipeline'
 import type { TicketStage } from '../../shared/workflow/pipeline'
 import { useNow } from '../limits/useLimits'
 import { stuckLine } from './board'
+import { TicketPathPopover, type TicketPathRef } from './TicketPath'
+import { returnsText } from './useTicketReturns'
 import './stepper.css'
 
 export interface StepperProps {
@@ -23,6 +29,10 @@ export interface StepperProps {
   stage: TicketStage
   /** The current Stage, «N/M» and who it waits for, without the dots or measuring: the row is known to have no room for the dots. */
   narrow?: boolean
+  /** The returns of the Ticket's path (useTicketReturns); undefined until main's reader has read it. */
+  returns?: number | undefined
+  /** The Ticket whose path the flag `↺N` (or `↺`) opens (TicketPath.tsx); without it the flag is only a mark. */
+  path?: TicketPathRef | undefined
 }
 
 type StepState = 'passed' | 'skipped' | 'current' | 'future'
@@ -34,9 +44,10 @@ function stepState(column: PipelineColumn, at: number, stage: TicketStage): Step
 }
 
 /** The whole picture in words: the dots carry no text, and the narrow form drops them. */
-function stepperTitle(pipeline: readonly PipelineColumn[], stage: TicketStage, stuck: string | null): string {
+function stepperTitle(pipeline: readonly PipelineColumn[], stage: TicketStage, stuck: string | null, returns: number): string {
   const head = [pipeline[stage.index]?.title ?? stage.stage]
   if (stage.rework) head.push('rework')
+  if (returns > 0) head.push(returnsText(returns))
   if (stage.sub !== null) head.push(stage.sub)
   if (stage.waits !== null) head.push(`waits for ${stage.waits}`)
   head.push(`Stage ${stage.index + 1} of ${pipeline.length}`)
@@ -49,6 +60,15 @@ function stepperTitle(pipeline: readonly PipelineColumn[], stage: TicketStage, s
 }
 
 const blockedTitle = (reason: string | null): string => `blocked: ${reason ?? 'no reason given'}`
+
+/**
+ * The press on a path button is the popover's, not the Node's: a click must not select or open the Node (`nodrag`
+ * keeps it from a drag, `nokey` keeps its keys from React Flow's selection and arrows).
+ */
+const KEEP_FROM_NODE = {
+  onClick: (event: MouseEvent) => event.stopPropagation(),
+  onDoubleClick: (event: MouseEvent) => event.stopPropagation(),
+}
 
 const px = (value: string): number => parseFloat(value) || 0
 
@@ -104,11 +124,12 @@ function overflows(stepper: HTMLElement): boolean {
 }
 
 /** Everything the full stepper's width depends on, besides its box. */
-const shapeOf = (pipeline: readonly PipelineColumn[], stage: TicketStage): string =>
-  JSON.stringify([pipeline.map((column) => column.title), stage.index, stage.rework, stage.blocked !== null, stage.waits])
+const shapeOf = (pipeline: readonly PipelineColumn[], stage: TicketStage, returns: number): string =>
+  JSON.stringify([pipeline.map((column) => column.title), stage.index, stage.rework, returns, stage.blocked !== null, stage.waits])
 
-export default function Stepper({ pipeline, stage, narrow = false }: StepperProps) {
+export default function Stepper({ pipeline, stage, narrow = false, returns: read, path }: StepperProps) {
   const title = pipeline[stage.index]?.title ?? stage.stage
+  const returns = read ?? 0
   // Stuck past the threshold of the Stage (worfy-pipeline ticket 06): a frame, which takes no room
   // from the dots, and the time in the tooltip; found again on every new Stage and every minute.
   const now = useNow()
@@ -116,7 +137,7 @@ export default function Stepper({ pipeline, stage, narrow = false }: StepperProp
   const ref = useRef<HTMLSpanElement>(null)
   // What the full form was last measured for, and whether it overflowed. A stale measure draws the
   // full form, which the layout effect measures before the browser paints it.
-  const shape = shapeOf(pipeline, stage)
+  const shape = shapeOf(pipeline, stage, returns)
   const [fit, setFit] = useState<{ shape: string; tight: boolean } | null>(null)
   const compact = narrow || (fit !== null && fit.shape === shape && fit.tight)
   useLayoutEffect(() => {
@@ -150,7 +171,7 @@ export default function Stepper({ pipeline, stage, narrow = false }: StepperProp
       data-blocked={stage.blocked !== null ? 'true' : undefined}
       data-narrow={compact ? 'true' : undefined}
       data-stuck={stuck === null ? undefined : 'true'}
-      title={stepperTitle(pipeline, stage, stuck)}
+      title={stepperTitle(pipeline, stage, stuck, returns)}
     >
       {compact ? null : (
         <span className="w-stepper__dots" aria-hidden="true">
@@ -179,7 +200,49 @@ export default function Stepper({ pipeline, stage, narrow = false }: StepperProp
         ) : null}
         {title}
       </span>
-      {stage.rework ? (
+      {path !== undefined && (returns > 0 || stage.rework) ? (
+        // A press on the flag — a click or a key — opens the Ticket's path (worfy-ticket-path ticket 05).
+        <TicketPathPopover
+          pathOf={path}
+          flag={
+            <button
+              type="button"
+              className="w-stepper__flag w-stepper__flag--rework w-stepper__flag--button nodrag nokey"
+              data-testid="stepper-rework"
+              data-returns={returns > 0 ? returns : undefined}
+              aria-label={`${returns > 0 ? `${returnsText(returns)} to an earlier Stage` : 'rework'}: show the path`}
+              title={`${returns > 0 ? `${returnsText(returns)} to an earlier Stage` : 'rework: Implementing again after a failed mark'}. Show the path`}
+              {...KEEP_FROM_NODE}
+            >
+              ↺{returns > 0 ? returns : ''}
+            </button>
+          }
+        />
+      ) : path !== undefined && stage.kind === 'done' ? (
+        // A Ticket in Done whose path main has not read (after a restart only Tickets in work are polled): a button
+        // that opens it, and the popover reads it: `↺` in the colours of done, not of rework — whether it went back is
+        // not known yet. As wide as `↺`, which the Card's height counts (canvas/ticket-card.ts).
+        <TicketPathPopover
+          pathOf={path}
+          flag={
+            <button
+              type="button"
+              className="w-stepper__flag w-stepper__flag--path w-stepper__flag--button nodrag nokey"
+              data-testid="stepper-path"
+              aria-label="Show the path"
+              title="Show the path: the Stages of the Ticket, where it went back and why"
+              {...KEEP_FROM_NODE}
+            >
+              ↺
+            </button>
+          }
+        />
+      ) : returns > 0 ? (
+        // The count of the path's returns, its words for a screen reader and in the tooltip.
+        <span className="w-stepper__flag w-stepper__flag--rework" data-testid="stepper-rework" data-returns={returns} role="img" aria-label={`${returnsText(returns)} to an earlier Stage`} title={`${returnsText(returns)} to an earlier Stage`}>
+          ↺{returns}
+        </span>
+      ) : stage.rework ? (
         // A mark like blocked's, so the Stage's name keeps the room; the tooltip says the word.
         <span className="w-stepper__flag w-stepper__flag--rework" data-testid="stepper-rework" role="img" aria-label="rework" title="rework: Implementing again after a failed mark">
           ↺

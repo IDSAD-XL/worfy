@@ -21,10 +21,11 @@ files:
 # in its plugin.json) sits in Contents/Resources/harness/: its scripts are run, and a file inside
 # app.asar cannot be (ADR-0008). src/main/harness/bundled.ts finds it at process.resourcesPath.
 #
-# The status line bridge sits in Contents/Resources/statusline-bridge.sh, executable: the user's
-# `statusLine` runs it from the .app, so Limits from the terminal do not depend on a checkout of
-# this repository (worfy-harness ticket 15). The Harness migration form (src/main/harness/migrate/)
-# proposes <process.resourcesPath>/statusline-bridge.sh by this name; do not rename or move it.
+# The status line bridge sits in Contents/Resources/statusline-bridge.sh, executable, so Limits from
+# the terminal do not depend on a checkout of this repository (worfy-harness ticket 15). worfy copies
+# it from there into the Harness home, where the user's `statusLine` runs it without the .app
+# (worfy-harness-standalone ticket 04; src/main/harness/status-line.ts, placeBridge). Earlier builds
+# wrote <process.resourcesPath>/statusline-bridge.sh into `statusLine`; do not rename or move it.
 # It is the entry of statusline-bridge.mjs (Node, worfy-windows ticket 08), which goes next to it.
 extraResources:
   - from: out/harness

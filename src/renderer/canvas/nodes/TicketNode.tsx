@@ -9,6 +9,7 @@ import { invoke } from '../../ipc'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
 import Stepper from '../../pipeline/Stepper'
 import { stageOfTicket, usePipeline } from '../../pipeline/usePipeline'
+import { useTicketReturns } from '../../pipeline/useTicketReturns'
 import { SubagentStatusLine } from '../../session/SubagentStatusLine'
 import { Chip } from '../../theme/Chip'
 import { showRevealed } from '../../toast/revealed'
@@ -47,6 +48,9 @@ import '../epic-frame.css'
 // comes from its Binding, the line is the one its Session or Subagent shows elsewhere; «+1» when two work. With none
 // working the card has no line. That line alone is cut to the card's width, its whole text in the tooltip, as on a
 // Session Node; ticket-card.ts gives it its room (AGENT_LINE).
+//
+// The stepper's `↺N` is a button: a click or a key opens the Ticket's path, a popover of the kit in the Node, as «N
+// sessions» (worfy-ticket-path ticket 05, ../../pipeline/TicketPath.tsx).
 //
 // Nothing on the card is cut (worfy-canvas ticket 18): the title, the reason and the blockers line
 // wrap, the top row and the checks chips take more lines. The Node is as tall as ticket-card.ts
@@ -185,6 +189,8 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
   const { snapshot } = usePipeline(root)
   const stage = stageOfTicket(snapshot, ticket)
   const column = stage === null ? undefined : snapshot?.pipeline[stage.index]
+  // The returns of its path once main's reader has read it (worfy-ticket-path ticket 04): `↺N` on the stepper.
+  const returns = useTicketReturns(projectId)[`${ticket.epic}/${ticket.num}`]
   // The top row holds the stepper with the Ready chip or the repository chip only in its narrow form.
   const repos = useProjectRepos(root)
   const narrow = placed.ready || (repos?.repos.length ?? 0) > 1 || (width ?? defaultWidth) < defaultWidth
@@ -194,6 +200,8 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
   const status = ticket.statusRaw === null ? null : reason ? `${ticket.statusRaw} — ${reason}` : ticket.statusRaw
   const stateLabel = ticket.state === 'work' ? 'claimed' : ticket.state === 'none' ? 'no status' : ticket.state
   const title = ticketTitle(ticket)
+  // What the stepper's `↺N` opens: the popover «path» of this Ticket (worfy-ticket-path ticket 05).
+  const path = useMemo(() => ({ projectId, epic: ticket.epic, num: ticket.num, title }), [projectId, ticket.epic, ticket.num, title])
 
   const file = useFileElsewhere()
   const inFocus = useInFocusTile()
@@ -239,7 +247,7 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
       <div className="w-ticket__top" {...keepOut}>
         <span className="w-mono w-ticket__num">{pad(ticket.num)}</span>
         <RepoChip root={root} ticket={ticket} />
-        {stage !== null && snapshot !== undefined ? <Stepper pipeline={snapshot.pipeline} stage={stage} narrow={narrow} /> : <StateChip ticket={ticket} />}
+        {stage !== null && snapshot !== undefined ? <Stepper pipeline={snapshot.pipeline} stage={stage} narrow={narrow} returns={returns} path={path} /> : <StateChip ticket={ticket} />}
         {placed.ready ? (
           // In the ready Wave: marked here, not by the Ticket's place in its column (ADR-0037).
           <Chip variant="ready" className="w-ticket__ready" data-testid="ticket-ready" label="Ready" />

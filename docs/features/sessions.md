@@ -323,6 +323,41 @@ request either, the chat says the Session waits for an answer this window cannot
 - Files picked with "+" inside the Project go by their path, at any size.
 - Files picked outside the Project, and every dropped file, are copied into the Project's data folder, up to 20 MB each.
 
+**Masking in the input field.** In a window on this Machine, a pasted text is masked before it reaches the field: main
+replaces each value the Masking finds with its placeholder (`‹API_KEY_1›`) in the Session's table, so the field and its
+draft hold placeholders, never the value. What the person types while main masks a paste stays, after the pasted text.
+A shield sits on the Send button, a badge over its corner that takes no room of the send group, with the count of
+masked values in the field, a value once, and no number while nothing is masked. Its menu holds the level slider, the
+categories with their counts, Detect only and Preview for the model, and ends with two lines: «Masking does not cover
+what the agent reads itself» and «Masking can miss things». The level, categories and mode chosen there apply
+to this message only — its pastes, its send and the line for the model — and never change the Project's settings; after
+the send the field goes by the Project's settings again. Preview for the model shows over the field the text exactly as
+the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
+gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
+value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model
+got, the value included, and the chat reads earlier rows from that transcript as they are. A queued message handed to
+a Session with another table (a fresh relaunch) opens nothing. "Always mask" puts the value on the
+Project's own word list; the menu names its category. A selection offers "Mask": the selected text becomes a
+placeholder of its own (`‹SECRET_n›`) wherever it stands in the field outside a placeholder; a selection that starts or
+ends inside a placeholder offers nothing. All of it goes through `local` channels: a window of a Linked machine has no
+shield and pastes as before, and `agent.send` refuses its Masking choices. Session.send still masks the whole message,
+typed text too, by the Project's settings or the shield's choice for it. While the message's Masking turns a category
+on, a line under the attachments says what it does not check: «Images are not checked» for an attached image, and «The
+agent reads @… itself, without Masking» for the files the text names with `@` (a word with a `/` or a file extension
+after `@`). What Masking hides and what it leaves: [Masking](masking.md).
+
+**Review sheet of a long paste.** A pasted text of 300 characters or more — a dump, a report — does not go into the
+field at once while the message's Masking turns a category on: a review sheet opens, a modal window. On the left
+stands the original with every value Masking finds marked, of every category, the Project's own words included; on the
+right, the text the model gets; at the side, the categories found with their counts. A category turned off or on there
+counts for this paste only, and the right side follows it. "Insert masked" puts the paste in masked by the sheet's
+categories; a value the send would mask but the sheet left open goes in as a placeholder sent as is, so the model gets
+the value and the field still holds no real value. "Insert as is" is the same with every category off: the model gets
+the original. The focus and Enter go to "Insert masked" in Mask and to "Insert as is" in Detect only. While the sheet
+is open the field takes no typing, and the paste goes in place of the selection it was pasted over. "Cancel", Esc or
+a click outside the window puts nothing in, also while main is still masking the paste; Esc never interrupts a busy
+agent then. A shorter paste goes into the field masked at once, with no sheet.
+
 **Comments on quotes.** In the Session view, text selected inside one agent answer, of Claude Code or Codex, can be
 commented on. A button next to the selection says "Comment ⇧⌘M"; a right click (a two-finger click on a trackpad) opens
 "Comment" and "Copy"; ⇧⌘M (Ctrl+Shift+M) does the same. A selection across two messages says "Select inside one message
@@ -560,6 +595,17 @@ When that Project cannot be opened, an error toast says why.
 - **worfy is a view.** A Session runs with the user's own settings, `CLAUDE.md` and hooks, and worfy keeps its own state only
   in its data folder ([ADR-0002](../adr/0002-worfy-is-a-view-over-the-workflow.md),
   [ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
+- **A status line is worked out from the events, not asked for.** One module, `src/renderer/session/agent-status.ts`,
+  takes each new event of a Session and moves the line of its main thread and of each of its Subagents one step
+  (`statusTracker`); it does not walk the list of events again. The window has one clock for every line on screen
+  (`src/renderer/session/window-clock.ts`): it ticks once a second while a line is shown and stops with the last one. No
+  model is asked, so the lines cost no limits.
+- **The Context Map reads the same answer as the meter.** After each answer and each compaction the Claude driver asks
+  Claude Code for `getContextUsage({ detail: 'summary' })` (`src/main/vendors/claude/session.ts`), and
+  `contextBreakdownOf` (`src/shared/vendors/claude/events.ts`) adds the parts of the window to the `context` event: each
+  part by Claude Code's id for it, with its five largest items, and the free space. A colour belongs to a part, not to
+  its place by size (`--context-messages` … `--context-custom-agents` in `src/renderer/theme/tokens.css`). Codex reports
+  the total only, so its `context` event has no parts.
 - **An id arrives late.** A new Session passes its own uuid to Claude Code. A resumed one keeps a temporary `pending-` id until
   `system/init`, and then a `renamed` event moves everything to the real id. Channels accept both. When the real id
   already has live events — a Session started again with `resume`, such as the Orchestrator Autopilot gives back — those
@@ -610,6 +656,8 @@ for a process also asks the system.
 | One Session: states, send, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
 | A quiet turn: the rule, the signs main reads, the chip and the line with Interrupt and Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
 | The status line of a running turn: the Session view and the Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
+| The window's one clock of the status lines, and the form of their time | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |
+| The context meter and the Context Map: the parts in the `context` event, the figures, the popover and the colours of the parts | `src/shared/agent/events.ts` (`contextBreakdownSchema`), `src/shared/vendors/claude/events.ts` (`contextBreakdownOf`), `src/renderer/session/composer/ContextMeter.tsx`, `src/renderer/session/context-map.ts`, `src/renderer/session/ContextMap.tsx`, `src/renderer/session/context-map.css`, `src/renderer/theme/tokens.css` |
 | The registry of live Sessions, the test agent | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
 | Query options, MCP and skills lists, autocompact | `src/main/vendors/claude/options.ts`, `src/main/vendors/claude/query.ts` |
 | A side question (`/btw`) | `src/shared/agent/side-question.ts`, `src/main/vendors/claude/side-question.ts`, `src/renderer/session/side-questions.ts`, `src/renderer/session/SideQuestions.tsx` |
@@ -641,6 +689,7 @@ for a process also asks the system.
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
+| Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
 | Autocompact settings | `src/renderer/settings/SessionsSection.tsx`, `src/shared/settings/app-settings.ts` |
 | Notifications | `src/main/notify.ts`, `src/renderer/session/notification-target.ts` |
@@ -687,6 +736,10 @@ ships without a type), and its answer reaches the windows on `agent.sideAnswer`.
 - `test/unit/move-to-background.test.tsx`, `test/contract/agent-move-to-background.test.ts`,
   `test/contract/move-to-background-sdk.test.ts`: Move to background; the last over the real SDK and a stand-in process.
 - `test/unit/session-store.test.tsx`: the renderer store, its updates per frame and its readers per Session.
+- `test/unit/agent-status.test.tsx`: the status line module and the window's clock; `test/unit/session-status-line.test.tsx`
+  and `test/unit/session-node-product.test.tsx`: the line at the end of the Session view and on the Session Node.
+- `test/unit/claude-events.test.ts`, `test/contract/agent-context-usage.test.ts`: the parts of the `context` event;
+  `test/unit/context-meter.test.tsx`, `test/unit/context-map.test.tsx`: the meter and the Context Map.
 - `test/e2e/session-view.spec.ts`, `test/e2e/session-controls.spec.ts`, `test/e2e/permissions.spec.ts`,
   `test/e2e/session-question.spec.ts`, `test/e2e/session-resume.spec.ts`, `test/e2e/own-sessions.spec.ts`,
   `test/e2e/orchestrator.spec.ts`, `test/e2e/chat-attachments.spec.ts`, `test/e2e/context-meter.spec.ts`.
@@ -735,7 +788,8 @@ Space into its latest steps, up to 10, live: each call with the time it began (`
 status line, and a mark of how it ended — a spinner while it runs, a check when done, a cross on an error, each named for a
 screen reader. With none yet the row says "No steps yet". The row of an Agent call shows the call's input under the steps.
 When the Subagent ends, the row is closed and looks and opens as before. A Session worfy does not hold has no steps to open:
-its Subagent's own transcript, opened from the rail, shows them.
+its Subagent's own transcript, opened from the rail, shows them. In a Codex Session the live call that starts a Subagent is
+a plain tool row, with no line and no steps: that Subagent's line is on its Node and in the rail.
 
 **Status.**
 
@@ -827,5 +881,7 @@ as the one the main process already has, so the main process lists, states and r
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
 `test/unit/push-scheduler.test.ts`, `test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`,
-`test/e2e/subagent-tree.spec.ts`.
+`test/e2e/subagent-tree.spec.ts`. The status line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
+(its Node, the rail, its row of the transcript), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` and
+`test/contract/codex-session.test.ts` (the steps of a Codex Subagent's thread).
 

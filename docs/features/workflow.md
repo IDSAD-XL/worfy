@@ -392,12 +392,37 @@ A mark counts only on the head commit, so a new push makes earlier verdicts stop
 |---|---|---|---|
 | Blocked | Status `blocked`, on whatever Stage | `Blocked: <reason>` | `!` with the reason in its tooltip |
 | Rework | On Implementing with a `failure` mark on the head commit | `Rework` | `↺` |
+| Returns | The Ticket's path went back to an earlier Stage N times, on whatever Stage it stands now. The path comes from worfy's reader of a Ticket's life, which reads the Tickets in work of a Project shown on the Canvas or the board again every 5 minutes and sends each path it reads to the windows that show it. A window keeps the counts it got while it is open, also after the Project was hidden and shown again. Until the window has the Ticket's path — a window that opens the Project within 5 minutes of the last read gets it with the next one — or when the read failed, the Ticket shows the Rework flag above. The label for a screen reader names the number: `3 returns to an earlier Stage`; on a Card, where the flag opens the path (below), `3 returns to an earlier Stage: show the path` | `Rework ×3` | `↺3` |
 | `failing` | On CI with a failed check | A caption | In the tooltip |
 | `gate running`, `waiting for gate`, `gate busy` | On Gate & merge while the e2e lock of the Profile is held: for this PR, for others, or with no readable holder | A caption | In the tooltip |
 | Waits | The `Waits:` line, else `team` on Human review, Release and Awaiting merge, else `agent`. None on Done | `Waits: <who>` | `<who>` |
 | Answers | On Human review, review threads on its PRs wait for the user's answer, from the [PR inbox](pr-inbox.md) (see [PR and CI badges](gate-and-github.md#pr-and-ci-badges)) | `Waits: 2 answers` | None |
 | Approvals | On Human review, its PR is open, its base branch has a review rule, and it is not approved yet (by GitHub, or by worfy's own count when GitHub gives no decision), from the [PR inbox](pr-inbox.md); a Ticket over several repositories shows its first such PR | `Waits: team · 1/2 approvals`: the approvals chip of the PR inbox, so `✕ 1/2` on changes requested and `1/?` when the rule is not visible to the account | None |
 | Stuck | The time on the Stage reached its threshold | A frame, and `stuck: on CI for 3 h` in the tooltip | The same |
+
+**The path of a Ticket.** On a Ticket's Card the stepper's `↺3` — or `↺` while the path is not read yet — is a button. A
+Ticket in Done whose path worfy has not read (after a restart only Tickets in work are read) has a grey `↺` in the
+colours of done instead, labelled `Show the path` for a screen reader; once read with returns it shows `↺3`. A click,
+or Enter or Space on the button, opens the popover `Path of <epic>/<NN>` on the Card, over the Nodes next to it,
+without selecting the Node; keys pressed in the popover do not select or move the Node either:
+
+- Under the heading, a line with the number of returns (and how many of them have no known reason), the time from the
+  Ticket's first event, and the Stage and attempt it stands on now, or `done`.
+- The Stages the Ticket reached, in a row, each with its time and number of attempts; CI also with its runs and how many
+  were red. Red CI is not a return: the Ticket stays on CI. One arc per pair «from → to» under the row, with its count,
+  and the reasons of each pair as a line of text under the arcs.
+- The attempts in time order: `#N`, the Stage, CI's runs, the time, and under an attempt that ended with a return,
+  `back to <Stage> · <reason>`. The reason is `Gate REJECTED`, `Gate NARROW`, the name of a failed mark (`review`,
+  `check/<name>`), or `new commit · reason unknown` when only a new commit is seen.
+- A time marked `≈` is approximate: a bound of it is the time of a commit or a merge, not of an event.
+
+Only the names of Stages and reasons are shown, never the text of a verdict or a tool's arguments. Each opening asks the
+reader for the path again. A Ticket in work has it from the 5-minute read. A Ticket in Done is read when the popover opens
+(at most 2 `gh` calls, then kept in memory while worfy runs), and `Reading the path of <epic>/<NN>…` shows until it is. A
+source that did not answer is named under the path; a path that could not be read at all says why. A window on a Linked
+machine opens the path the same way, from that Machine. The returns of all the Tickets of an Epic, counted by pair
+«from → to», are under **Returns** in the header of its frame ([Epic frames](epic-frames.md)). A Ticket of an Autopilot
+run has the same row of Stages in [Run history](flight-recorder.md#the-detail-panel).
 
 **Thresholds of stuck.**
 
@@ -497,6 +522,24 @@ list, because it notified of it itself. A click on a Linked machine's note opens
   is not judged: the consumer's red CI before the release does not mark the Ticket `failing`; after the release red CI is
   red again. The Ticket's Stage carries `release`, each line with `released`, `waiting` or `not checked`, for the board. A
   Project without Release in its Pipeline sees no such Stage, its `Release:` lines change nothing, and nothing is asked.
+- **The path of a Ticket is computed, not stored.** worfy's reader of a Ticket's life collects the events of one Ticket
+  from the sources of the [Flight Recorder](flight-recorder.md): its PRs and the CI runs of its branch from GitHub (at
+  most 2 `gh` calls a Ticket), the marks file and the reflog of its branch for a Ticket without a PR, and the history of
+  the `Status:` line of the Ticket's own file in git (2 `git log`). The same Stage spans as the Flight Recorder's turn
+  them into the path, from the first event to Done or to now, not cut by the end of a run. A return is a move back to an
+  earlier Stage: a `failure` mark on the head (a Gate verdict counts as the mark `review`) sends the Ticket back to
+  Implementing, and a new commit sends it back to CI. GitHub gives the statuses of the head only, so a mark on an
+  earlier head is lost after a push; then only the new commit is seen, and the return reads `new commit · reason
+  unknown`. A bound set by a push, a merge or a fact from git is the time of that commit, hence `≈`. No model is called.
+- **Reading and the GitHub quota.** The reader polls only the Tickets in work (`claimed` or `blocked`) of a Project
+  that a Canvas or a board shows, every 5 minutes. A Ticket in Queued or in Done, and the Returns of an Epic, are read
+  only when asked. The poll spends at most 30 `gh` calls an interval for all Projects together, and an interval begins
+  5 minutes after the last at the earliest, so at most 360 calls in an hour: the quota is one per GitHub account, shared
+  with the PR inbox and CI. Tickets read longest ago go first; the rest wait for the next interval. A read when asked
+  is outside that budget and costs at most 2 calls a Ticket. Paths are kept in memory while worfy runs and nothing is
+  written to disk ([ADR-0092](../adr/0092-run-history.md) holds: computed when opened). A Project over several
+  repositories reads only the `Status:` history, and a Tickets root outside git only the current `Status:` line; the
+  path says so.
 - **A Profile that cannot be read** gives the default Pipeline and a reason in the snapshot.
 - **The editor never writes the Profile itself.** It goes through the Harness's `bin/profile-set` with the fingerprint of what
   it read ([ADR-0073](../adr/0073-profile-set-writes-the-pipeline.md)). The rules of a Pipeline exist in the Harness and in
@@ -524,6 +567,11 @@ client gets snapshots with the root as it sent it.
 | Sidebar section; opening the board | `src/renderer/shell/sidebar/PipelineSection.tsx`, `src/renderer/pipeline/open.ts` |
 | The editor | `src/renderer/settings/PipelineSection.tsx` |
 | Notes of waits | `src/main/workflow/waits-notify.ts`, `src/main/notify.ts`, `src/renderer/canvas/overlays/NotificationTarget.tsx` |
+| The path of a Ticket: its Stages, attempts, returns and reasons, from its events | `src/shared/flight-recorder/ticket-path.ts`, over `stagesOf` in `src/shared/flight-recorder/spans.ts` |
+| The reader of a Ticket's life: sources, the cache, the 5-minute poll and its `gh` budget | `src/main/flight-recorder/ticket-path-reader.ts`, `src/main/flight-recorder/github.ts`, `src/main/work-track/ticket-status.ts` |
+| Its channels `ticketPath.*` | `src/shared/ipc/ticket-path.ts`, `src/main/ipc/ticket-path.ts` |
+| `↺N` and `Rework ×N`: the counts a window keeps | `src/renderer/pipeline/useTicketReturns.ts`, `src/renderer/pipeline/Stepper.tsx`, `src/renderer/pipeline/PipelineBoard.tsx` |
+| The popover «path» | `src/renderer/pipeline/TicketPath.tsx`, `src/renderer/pipeline/ticket-path.css`, the row `src/renderer/flight-recorder/StageRow.tsx` |
 
 **Data flow.** The first view of a Project calls `pipeline.get`. `StageHub` starts a computation that subscribes to the workflow
 hub for changes of fields only. For each read, `StageReader` takes the Profile, the PRs, marks and branch heads of the Tickets
@@ -540,6 +588,10 @@ them while nothing changes.
 - `test/contract/pipeline-rules-agree.test.ts`: the two copies of the rules give one verdict.
 - `test/unit/pipeline-board.test.tsx`, `test/unit/ticket-stepper.test.tsx`, `test/unit/settings-pipeline.test.tsx`: the views.
 - `test/unit/notify.test.ts`: the notes of waits and whom they reach.
+- `test/unit/ticket-path.test.ts`: the path from events: returns and their count, each reason, `reason unknown`, `≈`.
+- `test/contract/ticket-path-reader.test.ts`, `test/contract/ticket-path-ipc.test.ts`: the reader on a fake `gh` and
+  git: calls per Ticket, the cache, the poll of Tickets in work only, the budget of an hour; the channels.
+- `test/unit/ticket-path-popover.test.tsx`, `test/e2e/ticket-path-popover.spec.ts`: the popover «path» on the Card.
 
 ## Binding
 

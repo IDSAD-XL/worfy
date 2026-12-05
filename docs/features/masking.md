@@ -1,0 +1,130 @@
+# Masking
+
+Masking replaces the confidential values of a text worfy gives an agent with placeholders such as `‹API_KEY_1›` or
+`‹EMAIL_2›`: a type and a number. The model, Claude Code or Codex, sees the placeholder; the real value stays on this
+Machine, and worfy's chat shows it to the person. A **Masked value** is a value hidden so. New to the terms: start with
+[Concepts](concepts.md).
+
+## Masking
+
+### Behaviour
+
+**What is hidden.** Masking looks for values by category. A level is a ready set of categories, and each category can
+be turned on or off over the level.
+
+| Category | What it finds |
+|---|---|
+| Secrets | Keys of known formats (GitHub, AWS, Stripe, Slack, GitLab, npm, Google and others), a secret after a name that says so (`API_TOKEN=…`, `"password": "…"`), `Bearer` and `Basic` credentials, JWTs, the password in a URL, of `curl -u` and of a mysql command, the value of `--password`, private key blocks |
+| Finance | Card numbers with a right Luhn sum and a card prefix, IBANs with right check digits |
+| Contacts | Emails and phone numbers |
+| Network | IPv4 addresses and hosts of internal domains |
+| People | Addresses, document numbers and birth dates after their keywords, in English and in Russian; names only in a name column of a table dump |
+| Identifiers | UUIDs and long hex strings such as git SHAs |
+| Own words | The Project's own word list: names of clients, companies, projects, each as a whole word in any case |
+
+| Level | Categories |
+|---|---|
+| Off | none |
+| Secrets | Secrets, Finance, Own words |
+| Secrets + contacts | the above, Contacts, Network |
+| All personal | the above, People |
+
+Identifiers are off on every level: in code and logs they are rarely secret and would bury the real finds. A name in
+free text is never looked for: a person's name is masked only when it is on the own word list, or in a column such as
+`name`, `full_name` or `customer` of a dump. A dump is a CSV or TSV with a header row, a psql or mysql table, an SQL
+`INSERT` or a JSON array of objects; the name of a column gives each of its values a type, and the other columns (`id`,
+amounts, dates of orders, `NULL`) stay as they are, so the model still sees the schema.
+
+**The default.** Every Project, a new one and one connected before, goes by «Secrets» in Mask mode until the person
+changes its Masking in Project settings. A choice saved there stays, Off included.
+
+**Mask and Detect only.** Mask replaces what it finds. Detect only shows what Masking would hide and sends the text as
+it is.
+
+**Where it masks.** Every text worfy gives an agent goes through one point: the message of a Session, typed or pasted
+into the input field, sent by a Card, by Autopilot, by the Orchestrator or from a Linked machine, for Claude Code and
+Codex alike. An attached text file is masked into a copy, and the agent gets the copy's path; the file itself is never
+written. A text file larger than 4 MB, or one whose copy cannot be written, is left out of the message with a notice:
+its real values never go. A Session whose folder is in no Project is not masked.
+
+**What worfy keeps as it is.** The names worfy writes itself are not masked: the Session's folder, the slash command a
+message starts with, Epic, Ticket and branch names and the Project's path. A value that only overlaps one of them is
+masked whole, and a key or a card number in the name of the slash command is masked all the same.
+
+**The line for the model.** The first message of a Session that carries a placeholder ends with one line: values
+written as `‹TYPE_N›` were hidden on purpose, keep each as it is and never guess the real value. A slash command stays
+first.
+
+**In the input field.** A pasted text is masked before it reaches the field, so the field and its draft hold
+placeholders. A shield on the Send button counts the masked values; its menu chooses the level, the categories and
+Detect only for this message only, shows Preview for the model, and ends with two lines: «Masking does not cover what
+the agent reads itself» and «Masking can miss things». A paste of 300 characters or more opens a review sheet: the
+original with every find marked beside the text for the model, «Insert masked» and «Insert as is». A click on a
+placeholder offers «Send as is» for that value in this message and «Always mask», which puts the value on the Project's
+own word list; a selection offers «Mask». The details are in [Sessions](sessions.md), "Masking in the input field" and
+"Review sheet of a long paste".
+
+**Boundary hints in the field.** While the message's Masking turns a category on, a line under the attachments says
+what it does not check: «Images are not checked» for an image attached to the message, and «The agent reads @… itself, without
+Masking» for each file the prompt names with `@` (a word after `@` with a `/` or a file extension in it). An email or a
+bare `@name` gives no hint.
+
+**In the chat.** The events of a Session carry the placeholders. The Transcript shows the real values in their place,
+with a dashed underline and the placeholder in the tooltip; «As the model saw it» above the log shows the placeholders.
+The values come back after a restart of worfy. The details are in [Transcripts and usage](transcripts-and-usage.md),
+"Masked values".
+
+**On a Linked machine.** A window of a Linked machine shows the placeholders, never the values, and its input field has
+no shield. The Project's own word list is edited only on the Machine of the Project. A message sent from there is
+masked all the same, by the Project's settings.
+
+**Settings.** "Masking" in Project settings holds the level, the category switches, Detect only and the own word list
+([Projects](projects.md)).
+
+#### What Masking does not cover
+
+- **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output
+  of a command it runs: Masking sees only the text worfy gives the agent.
+- **Images.** Text on a screenshot or a photo is not read.
+- **The Terminal view.** What is typed into a Terminal goes to the shell as it is.
+- **What it misses.** Detectors work by formats and keywords and can miss a value of an unusual form. Preview for the
+  model, the review sheet and «Mask» on a selection are the way to check and to hide a piece by hand; «Always mask» keeps
+  a missed word masked from then on.
+- **«Send as is».** The value opened so goes to the model, and the agent's own transcript holds it.
+
+### How it works
+
+- **The values never leave the Machine.** The table "placeholder → value" of each Session lies in worfy's data folder,
+  in one file with access for the owner only (0600 in a 0700 folder), as ssh keeps its keys. The table is read through
+  `local` channels only, which the link never opens; no event and no `project` channel carries a real value.
+- **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
+  again: a repeated text reaches the model byte for byte the same, so the prompt cache holds.
+- **A table lives as long as its history.** A Session's table goes once Claude Code or Codex no longer keeps the
+  Session's transcript; a table saved within the last hour is kept whatever its history says.
+- **The default is read, not written.** The Project's settings file holds the `masking` field only once the person
+  changes Masking; without it, or with one this version cannot read, the Project goes by «Secrets». So a Project
+  connected before the default changed gets it with nothing rewritten on disk.
+- **No entropy measure.** Secrets are found by known formats and names, never by how random a string looks: randomness
+  is the main source of false finds in code and logs. The quality bar: on made-up developer texts, «Secrets» hides every
+  key of a known format and nothing in code, a diff, or a log of git SHAs, UUIDs and paths.
+
+### Implementation
+
+| Part | Where |
+|---|---|
+| Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/placeholders.ts` |
+| Masking of a Session's message and its attachments, the line for the model, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
+| The app's Masking of Sessions: the Project of a folder, its settings and word list | `src/main/agent/app-registry.ts` |
+| The store of tables and word lists | `src/main/masking/store.ts` |
+| The Project's settings and the default | `src/shared/projects/action-templates.ts`, `src/main/projects/settings.ts` |
+| The shield, a masked piece's menu, the boundary hints | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/renderer/session/MessageInput.tsx` |
+| The review sheet of a long paste | `src/renderer/session/MaskingSheet.tsx` |
+| Real values in the chat | `src/renderer/session/transcript-view.ts`, `src/renderer/session/Transcript.tsx` |
+| Masking in Project settings | `src/renderer/shell/ProjectSettings.tsx` |
+
+Main tests: the quality bar on the fixtures of `test/fixtures/masking/` in `test/contract/masking-engine.test.ts`; the
+detectors in `test/unit/masking-engine.test.ts`; what reaches the driver of Claude Code and Codex in
+`test/contract/masking-send.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
+in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`; the field and the
+boundary hints in `test/unit/masking-input-field.test.tsx`; the review sheet in `test/unit/masking-sheet.test.tsx`; the
+chat in `test/unit/masking-chat.test.tsx`; the built app in `test/e2e/masking.spec.ts`.

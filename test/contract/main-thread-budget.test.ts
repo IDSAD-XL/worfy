@@ -28,10 +28,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { AsksHub } from '../../src/main/asks/hub'
 import { askSources, type AppAskParts } from '../../src/main/asks/sources'
 import { ScheduleStore } from '../../src/main/schedules/store'
+import { CardStore } from '../../src/main/cards/store'
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
 import { DocsWatcher } from '../../src/main/docs/watch'
+import { ResultsHub } from '../../src/main/results/hub'
+import { ResultSources } from '../../src/main/results/sources'
 import { FlightRecorder, type RunProfile } from '../../src/main/flight-recorder/service'
 import { POLL_INTERVAL_MS, TicketPathReader } from '../../src/main/flight-recorder/ticket-path-reader'
 import { archiveRegistry, AutoArchiver, sessionBindings } from '../../src/main/layout/archive'
@@ -571,6 +574,73 @@ async function ticketPaths(): Promise<void> {
   expect(read).toBeGreaterThan(0)
 }
 
+/**
+ * Results (worfy-results ticket 03): the list of the Workflow Project — its 40 Cards, 36 prototypes, the screenshots of
+ * 300 Tickets and its Code stories — read when a window asks, then again on each move of the main branch, which comes
+ * every 100 ms: the app reads a Project at most once a second, the scenario ten times as often. Each move is another
+ * commit, so each read parses git's history anew; git is a stand-in, its answers as long as the fixture's history.
+ */
+async function resultsList(): Promise<void> {
+  const root = user.workflow.root
+  const epicStatus = async (_cwd: string, ref: string | null) => JSON.stringify({ ...user.workflow.epicStatus, ref: ref ?? 'main' })
+  const read = await readWorkflow({ root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(root), git: async (_cwd, args) => (args[0] === 'worktree' ? worktreeList() : '') }, epicStatus)
+  let commit = 1
+  const sha = (): string => commit.toString(16).padStart(40, '0')
+  const files: string[] = []
+  const shot = (ticket: { epic: string; num: number }, n: number) => {
+    // Two screens, each in both themes: one screenshot each.
+    const file = `${String(ticket.num).padStart(2, '0')}-shot-${Math.floor(n / 2)}-${n % 2 === 0 ? 'light' : 'dark'}.png`
+    files.push(`${ticket.epic}/evidence/${file}`)
+    return { kind: 'screenshot', verdict: 'pass' as const, ref: `\`../evidence/${file}\``, platform: 'mac', copy: 'dev', sha: 'abcdef1', scrub: null, line: 9 }
+  }
+  const tickets = read.model.tickets.map((ticket, n) =>
+    n >= 300 ? ticket : { ...ticket, evidence: [{ index: 1, text: 'Shown', checked: true, manual: true, needs: null, errors: [], line: 8, state: 'verified' as const, reason: null, evidence: [0, 1, 2, 3].map((k) => shot(ticket, k)) }] },
+  )
+  const epics = read.model.epics.map((epic) => ({ ...epic, stories: Array.from({ length: 15 }, (_, n) => ({ kind: 'pr' as const, path: `${epic.epic}/stories/${String(n + 1).padStart(2, '0')}-story.md`, ticket: String(n + 1).padStart(2, '0'), version: 'v' })) }))
+  for (const epic of epics) files.push(...epic.stories.map((story) => story.path))
+  const model = (): WorkflowModel => ({ ...read.model, epics, tickets, source: { ref: 'refs/remotes/origin/main', sha: sha(), updatedAt: null, notice: null } })
+  const added = files.map((file, n) => `@${String(Math.floor(HEAVY_NOW / 1000) - n * 60)}\n\n.scratch/${file}\n`).join('')
+  const versions = user.results.prototypes.map((file, n) => `@${String(Math.floor(HEAVY_NOW / 1000) - n * 600)}\n\n:000000 100644 ${'0'.repeat(40)} ${'2'.repeat(40)} A\t${file}\n`).join('')
+  const git = async (_cwd: string, args: readonly string[]): Promise<string> => {
+    if (args[0] === 'rev-parse') return `${root}\n`
+    if (args[0] === 'for-each-ref') return `refs/remotes/origin/main\0${sha()}\0\0${String(Math.floor(HEAVY_NOW / 1000))}\n`
+    if (args.includes('--diff-filter=A')) return added
+    if (args.includes('--raw')) return versions
+    // Every prototype on disk is the version main has.
+    if (args[0] === 'hash-object') return args.slice(args.indexOf('--') + 1).map(() => `${'2'.repeat(40)}\n`).join('')
+    return ''
+  }
+  let moved: ((at: string) => void) | null = null
+  const id = 'heavy-0000000a'
+  const cards = new CardStore({ dataDirOf: () => user.results.dataDir, projectIds: () => [id], watch: false })
+  const hub = new ResultsHub(
+    new ResultSources({
+      project: () => ({ id, root, dataDir: user.results.dataDir }),
+      layout: async () => ({ ...fullLayout(root), finish: 'pr-green-ci' }),
+      cards,
+      nodes: () => [],
+      workflow: { open: async () => model(), close: async () => true, model: async () => model() },
+      git,
+      topicsPollMs: 200,
+      onMainMoved: (listener) => ((moved = listener), () => void (moved = null)),
+      onStorySaved: () => () => undefined,
+    }),
+    { gapMs: 100, now: () => performance.now() },
+  )
+  try {
+    const first = await hub.subscribe(id, 'window', () => undefined)
+    expect(first.length).toBeGreaterThan(500)
+    await poll(100, POLL_FOR_MS, async () => {
+      commit += 1
+      moved?.(root)
+    })
+    await vi.waitFor(() => expect(hub.reads).toBeGreaterThan(3), { timeout: ms(5000), interval: 50 })
+  } finally {
+    hub.close()
+    await cards.close()
+  }
+}
+
 /** Every source at once, on live streaming. */
 async function allAtOnce(): Promise<void> {
   // Settled, not raced: a source that fails leaves none of the others running into the next test.
@@ -590,6 +660,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['session-fork', sessionFork],
   ['asks-hub', asksHub],
   ['ticket-path', ticketPaths],
+  ['results-list', resultsList],
   ['all-at-once', allAtOnce],
 ]
 

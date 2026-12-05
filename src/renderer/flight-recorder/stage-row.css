@@ -62,6 +62,9 @@
 .w-stage-row__tries {
   color: var(--text-muted);
 }
+.w-stage-row__ci {
+  color: var(--text-secondary);
+}
 .w-stage-row__here {
   color: var(--working-text);
 }

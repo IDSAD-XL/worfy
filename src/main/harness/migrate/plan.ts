@@ -15,7 +15,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { HarnessState } from '../../../shared/ipc/harness'
 import { isWindowsAbsolutePath } from '../../../shared/paths'
 import type { ClaudeMdSection, MigrationChoice, MigrationGroup, MigrationPlan, MigrationProfile, MigrationRow } from '../../../shared/ipc/harness-migration'
-import { BRIDGE_ENTRY, bridgeCommand, bridgeOf, samePath, splitCommand } from '../status-line'
+import { BRIDGE_ENTRY, bridgeCommand, bridgeFile, bridgeOf, samePath, splitCommand } from '../status-line'
 import { jsonText, profileToSchema2, readLegacyProfiles, rewriteHarnessPaths, type LegacyProfile } from './profiles'
 
 export { splitCommand }
@@ -103,8 +103,16 @@ export interface PlanOptions {
   claudeJson: string
   /** What `$HOME` and `~` mean in the commands of settings.json: the HOME Claude Code runs with. */
   userHome: string
-  /** The bridge of the packaged app (bridgeFile() of src/main/harness/status-line.ts); null in a dev build. */
+  /**
+   * The bridge the status line runs: bridgeFile() of src/main/harness/status-line.ts in the Harness home
+   * (worfy-harness-standalone ticket 04); null in a dev build.
+   */
   bridgeScript: string | null
+  /**
+   * The folder the move copies `bridgeScript` from into the Harness home (placeBridge()): the packaged
+   * app's Resources. Unset or null: nothing is copied, and `bridgeScript` has to be there already.
+   */
+  bridgeSource?: string | null
   /** The system the status line command is written for; that of this process by default. */
   platform?: NodeJS.Platform
   /** Whether this run may move (moveOffered()). */
@@ -427,12 +435,15 @@ export function buildPlan(options: PlanOptions): BuiltPlan {
     const found = otherBuildBridge(statusLine.command, { platform, bridgeScript: options.bridgeScript, userHome })
     if (found !== null) {
       const bridge = options.bridgeScript
+      // The bridge in the Harness home, or the app's copy the move puts there.
+      const sourceDir = options.bridgeSource ?? null
+      const source = sourceDir === null ? null : bridgeFile(platform, sourceDir)
       const reason =
         bridge === null
           ? 'a development build: it has no status line bridge of its own'
-          : existsSync(bridge)
+          : existsSync(bridge) || (source !== null && existsSync(source))
             ? null
-            : `this build has no ${bridge}`
+            : `this build has no ${source ?? bridge}`
       const command = bridge === null ? null : bridgeCommand(platform, bridge, found.rest)
       add(
         row({

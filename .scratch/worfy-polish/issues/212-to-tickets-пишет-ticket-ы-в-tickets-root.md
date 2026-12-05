@@ -1,7 +1,7 @@
 # 212 — `/worfy:to-tickets` пишет файлы Ticket-ов в tickets root, а не в `.scratch/` репозитория
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T06:04Z
 Blocked by: 209
 Source: review PR #2653 (worfy-polish 209), раунд 3, находка вне diff; вердикт 2653-r3
 
@@ -34,4 +34,25 @@ Silent mode tickets root — Workflow folder вне репозитория (`har
 
 - [ ] Shell test: фраза шага 5 называет tickets root и `bin/ticket root`, жёсткого `.scratch/<feature-slug>/issues/`
       в тексте нет; test красный до правки.
+  - evidence: test-run pass · `bash harness/bin/tests/to-spec-waves.test.sh` exit 0 (red before the edit: 2 failed) · mac - · 43414cfdd87ecd97a7982b70f4039ad98323dd12
 - [ ] `pnpm lint` и contract test третьих skill-ов с exit 0; `ci-ok` зелёный.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-third-party-skills.test.ts` exit 0; `pnpm lint` exit 0 · mac - · 43414cfdd87ecd97a7982b70f4039ad98323dd12
+
+## Итог
+
+Шаг 5 `/worfy:to-tickets` («Local files») теперь пишет файлы Ticket-ов в `<tickets root>/<epic>/issues/<NN>-<slug>.md`,
+а не в жёсткий `.scratch/<feature-slug>/issues/`. Пояснение «`bin/ticket root` печатает абсолютный tickets root; в Silent
+mode — Workflow folder» стоит при первом упоминании tickets root в шаге, то есть у пути файлов Ticket-ов; путь spec-а
+в той же строке ссылается на тот же root уже без повтора пояснения. Место файлов совпадает со строкой «Ticket of the map»
+`bin/TICKETS.md`.
+
+`to-tickets` — копия skill-а Matt Pocock: правка названа в `harness/skills/THIRD_PARTY.md` (вводный абзац, отдельный пункт
+списка правок, строка 62 таблицы), sha256 файла в `EDITED` contract test-а обновлён.
+
+`harness/bin/tests/to-spec-waves.test.sh` получил три проверки: фраза «write one file per ticket under
+`<tickets root>/<epic>/issues/<NN>-<slug>.md`»; в тексте нет `.scratch/<feature-slug>/issues/`; строка «Ticket of the map»
+`bin/TICKETS.md` по-прежнему называет этот путь. До правки skill-а — exit 1 (2 красных), после — exit 0 (42).
+
+Выбор, о котором Ticket молчит: заполнитель `<epic>` вместо upstream-ового `<feature-slug>` — так же, как в пути spec-а
+и в `bin/TICKETS.md`. Комментарий в test-е не называет номер Ticket-а: `plugin-neutral.test.sh` запрещает номера
+Ticket-ов worfy в `harness/`.

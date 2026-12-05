@@ -103,7 +103,11 @@ The input field keeps about 126 px in a chat as narrow as the agents list leaves
   and description ("Critic is reviewing: Review the roadmap draft"); what it does inside does not change the line. A
   tool worfy does not know reads "Using <name>". Thinking, and the time between a tool's answer and the next step,
   read "Thinking…"; the answer as it comes, "Writing the answer". The line is derived from the Session's events only:
-  the advisor is not asked for it. There is no switch to show the details.
+  the advisor is not asked for it. There is no switch to show the details. It is the line of the Session's main thread
+  from the same module that gives every Session and Subagent its status line ([Sessions](sessions.md)), and its time
+  ticks on the window's one clock. Only its look and its time are the chat's own: "4 s", then "1 m 15 s", where other
+  status lines read "· 1 min". A Product Session has no second status line in its chat; its Node on the Canvas shows the
+  same line as any Session Node.
 - Under the status line, a live summary: the last one to three short lines, oldest first, of what the advisor is doing
   and why, for example "Compares three sources on competitor prices to size the niche". They are dimmed, small and
   tagged "summary", with the tooltip "Short summary by Haiku while the advisor works". worfy asks Haiku for a line
