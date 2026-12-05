@@ -1,13 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { machineSpeedMs, medianOf, readKnown } from '../contract/perf/budget'
-import { startStreaming, writeHeavyUser, type Streaming } from '../contract/perf/heavy-user'
-import { FRAMES_KNOWN_DIR, FRAMES_SCENARIO, frameBudgetMode, frameLine, frameNoiseDecision, frameStats, judgeFrames, NOISE_WINDOWS, onTimeMs, RECORDED_FRAME_NOISE, streamingScript, type FrameStats } from './frame-budget'
+import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '../contract/perf/heavy-user'
+import { catScript } from '../harness-node'
+import { FRAMES_KNOWN_DIR, FRAMES_SCENARIO, FRAMES_SUBAGENTS, frameBudgetMode, frameLine, frameNoiseDecision, frameStats, judgeFrames, NOISE_WINDOWS, onTimeMs, RECORDED_FRAME_NOISE, streamingScript, type FrameStats } from './frame-budget'
 import { canvasReady, launchApp } from './helpers'
 import { ms } from '../time-scale'
 
@@ -20,6 +21,17 @@ import { ms } from '../time-scale'
 //      open on the Canvas, with its Session of about 142 MB and its tree of 1700 Subagents, five of them
 //      running, and the fixture's writer appending to them; the Orchestrator on the fake agent streams
 //      an answer of STREAM_DELTAS text deltas, one every RELEASE_EVERY_MS.
+// With what worfy-agent-activity draws (ticket 09): the fixture's Epics and Tickets are on the Canvas (an `epic-status`
+// stand-in prints the fixture's answer), and a Ticket shipped by hand (shippedTicket) has a Session of its own on the fake
+// agent, bound to it by launch, so the Ticket's card and the Session's Node carry the status line of that Session. Both
+// worfy Sessions play the same script: a turn with a background and a foreground Subagent whose steps come as the answer
+// streams (frame-budget.ts, streamingScript), so the lines of the Sessions and their Subagents change on every step.
+// The streaming run is measured in three parts, the stream held between them while the view changes:
+//   a. the Canvas as it opens, the Subagent tree of the heavy Session on screen;
+//   b. the Orchestrator's Session view, its status line and the lines of its two Subagents, the foreground one's row
+//      open on its live steps;
+//   c. the Canvas at the shipped Ticket's card with its line, until the Orchestrator's answer ends.
+// The three parts are judged together, as one streaming run.
 // A frame is the interval between two requestAnimationFrame callbacks of the window while it streams.
 // The test prints p95, p99 and the longest frame of each run, and judges the streaming run by
 // test/e2e/frame-budget.ts: no frame over 200 ms and, when the noise decision checks it, p99 within one
@@ -37,6 +49,8 @@ const RELEASE = 'frames'
 const SCRIPT = 'frames-stream'
 /** How long each run of the empty Canvas is measured. */
 const EMPTY_WINDOW_MS = 2_000
+/** How long the first two parts of the streaming run are measured; the third lasts until the answer ends. */
+const PART_MS = 4_000
 const WINDOW_SIZE = { width: 1400, height: 900 }
 
 const FULL = frameBudgetMode(process.env) === 'full'
@@ -141,6 +155,31 @@ async function releaseDeltas(app: ElectronApplication): Promise<() => Promise<vo
     })
 }
 
+const invokeIn = (window: Page, channel: string, input: unknown) =>
+  window.evaluate(([name, value]) => (globalThis as unknown as StreamPage).worfy.invoke(name as string, value), [channel, input] as const)
+
+/** The `epic-status` the app runs, of the Harness under the fixture's Claude home: it prints the fixture's answer. */
+function epicStatusStandIn(user: HeavyUser, root: string): void {
+  const answer = join(root, 'epic-status.json')
+  writeFileSync(answer, JSON.stringify({ ...user.workflow.epicStatus, ref: 'main' }))
+  const bin = join(user.claudeHome, 'bin')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'epic-status'), catScript(answer))
+  chmodSync(join(bin, 'epic-status'), 0o755)
+}
+
+/** The first Ticket of the fixture that Ship ticket starts: open, every blocker done (test/contract/scratch-gen.ts). */
+function shippedTicket(user: HeavyUser): { epic: string; num: number } {
+  const { tickets } = user.workflow.epicStatus
+  const done = (epic: string, num: number): boolean => tickets.some((ticket) => ticket.epic === epic && ticket.num === num && ticket.state === 'done')
+  const ticket = tickets.find((each) => each.state === 'open' && each.blockedNums.every((num) => done(each.epic, num)))
+  if (ticket === undefined) throw new Error('the fixture has no Ticket Ship ticket can start')
+  return { epic: ticket.epic, num: ticket.num }
+}
+
+/** Shows `view` of the window by its button in the View group of the toolbar. */
+const showView = (window: Page, view: 'Canvas' | 'Session'): Promise<void> => window.getByRole('group', { name: 'View', exact: true }).getByRole('button', { name: view }).click()
+
 test('renderer frames while a Session streams on the heavy-user fixture: p95, p99 and the longest frame', async () => {
   test.setTimeout(ms(300_000))
   const speedMs = machineSpeedMs()
@@ -188,7 +227,10 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     JSON.stringify({ pid: claude.pid, sessionId: user.session.id, cwd: user.session.cwd, kind: 'interactive', entrypoint: 'cli', status: 'busy', version: '2.1.289', name: 'heavy' }),
   )
   // Every Project of the fixture is worfy's; the Workflow Project, the first, is open, zoomed out so the tree is on screen.
-  dataFolder(user.dataDir, user.projects.map((project) => project.root), 0.45)
+  const projectId = dataFolder(user.dataDir, user.projects.map((project) => project.root), 0.45)
+  // Its Epics and Tickets on the Canvas (worfy-agent-activity ticket 09): the cards the status line of a Ticket stands on.
+  epicStatusStandIn(user, root)
+  const shipped = shippedTicket(user)
   const scripts = join(root, 'agent-scripts')
   mkdirSync(scripts)
   writeFileSync(join(scripts, `${SCRIPT}.jsonl`), streamingScript(STREAM_DELTAS, RELEASE))
@@ -203,6 +245,11 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     await window.locator('[data-testid="subagent-node"][data-status="running"]').first().waitFor({ state: 'visible', timeout: ms(120_000) })
     const orchestrator = await orchestratorOf(window)
 
+    // Ship ticket by hand, with no Autopilot: a Session of its own on the fake agent, bound by launch to the Ticket. Its
+    // turn starts at once and waits for the same releases as the Orchestrator's, so both stream in turn.
+    const launchedShip = await invokeIn(window, 'actions.shipTicket', { projectId, epic: shipped.epic, num: shipped.num })
+    expect(launchedShip.ok, `Ship ticket for ${shipped.epic}/${shipped.num}: ${launchedShip.error ?? ''}`).toBe(true)
+
     await window.evaluate((sessionId) => {
       const page = globalThis as unknown as StreamPage
       const stream = { sessionId, deltas: 0, done: false }
@@ -216,16 +263,57 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     }, orchestrator)
 
     writer = startStreaming(user)
-    const { intervals, durationMs } = await recordFrames(window, async () => {
-      await window.evaluate(async (sessionId) => {
-        const sent = await (globalThis as unknown as StreamPage).worfy.invoke('agent.send', { sessionId, text: 'stream an answer' })
-        if (!sent.ok) throw new Error(sent.error)
-      }, orchestrator)
-      stopReleases = await releaseDeltas(app)
+    const parts: { name: string; intervals: number[]; durationMs: number }[] = []
+    /** One part of the streaming run: the releases go on while `during` runs and stop after it, out of the measure. */
+    const measurePart = async (name: string, during: () => Promise<void>): Promise<void> => {
+      const part = await recordFrames(window, async () => {
+        stopReleases = await releaseDeltas(app)
+        await during()
+      })
+      await stopReleases?.()
+      stopReleases = undefined
+      parts.push({ name, ...part })
+      console.info(frameLine(`${FRAMES_SCENARIO} ${name}`, frameStats(part.intervals), part.durationMs))
+      await window.screenshot({ path: test.info().outputPath(`frames-${name}.png`) })
+    }
+
+    // a. The Canvas as it opens: the heavy Session's tree on screen, the Orchestrator streaming.
+    await window.evaluate(async (sessionId) => {
+      const sent = await (globalThis as unknown as StreamPage).worfy.invoke('agent.send', { sessionId, text: 'stream an answer' })
+      if (!sent.ok) throw new Error(sent.error)
+    }, orchestrator)
+    await measurePart('canvas', () => delay(PART_MS))
+
+    // b. The Orchestrator's Session view: its status line, the lines of its two Subagents, the foreground one's row open
+    // on its steps.
+    await window.getByTestId('orchestrator-node').locator('.w-orchestrator__header').dblclick()
+    const view = window.locator('.w-shell__view[data-view="session"]').getByTestId('session-view')
+    await expect(view).toBeVisible()
+    const scout = view.locator('[data-testid="tool-call"][data-tool="Agent"]').filter({ hasText: FRAMES_SUBAGENTS.foreground.description })
+    await scout.locator('.w-tr__tool-line').click()
+    await expect(scout.getByTestId('transcript-subagent-steps')).toBeVisible()
+    await expect(view.getByTestId('session-status-line')).toBeVisible()
+    await expect(view.getByTestId('transcript-subagent-line')).toHaveCount(2)
+    const lastStep = scout.getByTestId('transcript-subagent-step-text').last()
+    const stepBefore = (await lastStep.count()) === 0 ? null : await lastStep.textContent()
+    await measurePart('session-view', () => delay(PART_MS))
+    // The open row got the steps that came while it was measured: its last one is another.
+    expect(await lastStep.textContent(), 'the last step of the open Subagent row').not.toBe(stepBefore)
+
+    // c. The Canvas at the shipped Ticket's card, which says what its Session does now, until the answer ends.
+    await showView(window, 'Canvas')
+    await window.keyboard.press('ControlOrMeta+k')
+    const ref = `${shipped.epic}/${String(shipped.num).padStart(2, '0')}`
+    await window.getByTestId('palette-input').fill(ref)
+    await window.locator(`[data-testid="palette-option"][data-command="ticket:${ref}"]`).click()
+    const card = window.locator(`[data-testid="ticket-node"][data-epic="${shipped.epic}"][data-ticket="${shipped.num}"]`)
+    await expect(card.getByTestId('ticket-agent-line')).toBeVisible({ timeout: ms(30_000) })
+    console.info(`[frames] on screen at the shipped Ticket: ${await window.getByTestId('ticket-node').count()} Ticket cards, ${await window.getByTestId('session-node-line').count()} Session Node lines`)
+    await measurePart('ticket', async () => {
       await window.waitForFunction(() => (globalThis as unknown as StreamPage).__worfyStream?.done === true, undefined, { polling: 100, timeout: ms(120_000) })
     })
-    await stopReleases?.()
-    stopReleases = undefined
+    const intervals = parts.flatMap((part) => part.intervals)
+    const durationMs = parts.reduce((sum, part) => sum + part.durationMs, 0)
     const written = await writer.stop()
     writer = undefined
 
