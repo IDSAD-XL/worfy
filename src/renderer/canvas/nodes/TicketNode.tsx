@@ -9,12 +9,14 @@ import { invoke } from '../../ipc'
 import { useFileElsewhere } from '../../machines/useFileElsewhere'
 import Stepper from '../../pipeline/Stepper'
 import { stageOfTicket, usePipeline } from '../../pipeline/usePipeline'
+import { SubagentStatusLine } from '../../session/SubagentStatusLine'
 import { Chip } from '../../theme/Chip'
 import { showRevealed } from '../../toast/revealed'
 import { actions, badges, type SlotSubject } from '../badges'
 import { useProjectRepos } from '../badges/use-checks'
 import { repoChipText, ticketTitle } from '../epic-layout'
 import type { TicketNodeData } from '../sources/epics'
+import { useTicketAgentLine, type TicketAgentLine } from '../ticket-agent-line'
 import { blockersLine, blockersString, pad, type TICKET_MIN_HEIGHT, type TICKET_WIDTH } from '../ticket-card'
 import { TicketEvidence } from './EvidenceMatrix'
 import type { CanvasNodeProps } from './index'
@@ -39,6 +41,12 @@ import '../epic-frame.css'
 // implementer that may act outside the machine has no result) has the mark «unknown side effects» on a line of its own
 // under the title, while it is in work; its tooltip names the calls, and a click shows the toast with "Checked,
 // include" again (autopilot/unknown-side-effects.ts). ticket-card.ts gives the line its room (SIDE_EFFECTS_LINE).
+//
+// While an agent works on the Ticket — in an Autopilot run, a wave run by hand or a Session bound by hand — a line under
+// the title says what it does now and for how long (worfy-agent-activity ticket 06, ../ticket-agent-line.ts): the agent
+// comes from its Binding, the line is the one its Session or Subagent shows elsewhere; «+1» when two work. With none
+// working the card has no line. That line alone is cut to the card's width, its whole text in the tooltip, as on a
+// Session Node; ticket-card.ts gives it its room (AGENT_LINE).
 //
 // Nothing on the card is cut (worfy-canvas ticket 18): the title, the reason and the blockers line
 // wrap, the top row and the checks chips take more lines. The Node is as tall as ticket-card.ts
@@ -102,6 +110,30 @@ function SideEffectsMark({ projectId, ticket, actions: calls, keepOut }: { proje
       >
         <Chip variant="blocked" label="unknown side effects" />
       </button>
+    </div>
+  )
+}
+
+/** The room of the agent's line: one line of 16 px that neither grows nor shrinks (AGENT_LINE of ticket-card.ts). */
+const AGENT_ROW = { display: 'flex', alignItems: 'baseline', gap: 4, flex: 'none', height: 16, lineHeight: '16px', minWidth: 0, fontSize: 'var(--text-12)', color: 'var(--text-secondary)' } as const
+const AGENT_STEP = { flex: '0 1 auto' } as const
+const AGENT_MORE = { flex: 'none', fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const
+
+/**
+ * What the agent working on the Ticket does now and how long this step has taken (worfy-agent-activity ticket 06): the
+ * status line its Session or Subagent shows elsewhere, cut to the card's width with the whole text in its tooltip, as on
+ * a Session Node; «+N» when more agents work on the Ticket now.
+ */
+function AgentLine({ agent, keepOut }: { agent: TicketAgentLine; keepOut: KeepOut }) {
+  const others = agent.more === 1 ? '1 more agent works' : `${agent.more} more agents work`
+  return (
+    <div className="w-ticket__agent" style={AGENT_ROW} data-testid="ticket-agent" {...keepOut}>
+      <SubagentStatusLine line={agent.line} testId="ticket-agent-line" style={AGENT_STEP} />
+      {agent.more > 0 ? (
+        <span style={AGENT_MORE} title={`${others} on this Ticket`} data-testid="ticket-agent-more">
+          +{agent.more}
+        </span>
+      ) : null}
     </div>
   )
 }
@@ -173,6 +205,8 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
   // The mark of Unknown side effects, while the Ticket is in work (ticket-card.ts counts the same).
   const unknownCalls = useUnknownSideEffects(projectId, ticket.epic, ticket.num)
   const sideEffects = ticket.state === 'work' ? unknownCalls : null
+  // What the agent working on the Ticket does now, from its Binding, in any mode (ticket-card.ts counts the same).
+  const agent = useTicketAgentLine(projectId, ticket.epic, ticket.num)
 
   const openInEditor = () => {
     // In a window on a Linked machine the Ticket file lies there: the toast instead of its editor.
@@ -225,6 +259,7 @@ function TicketNode({ id, data, width }: CanvasNodeProps) {
       <div className="w-ticket__title" title={title} {...keepOut}>
         {title}
       </div>
+      {agent === null ? null : <AgentLine agent={agent} keepOut={keepOut} />}
       {sideEffects === null ? null : <SideEffectsMark projectId={projectId} ticket={ticket} actions={sideEffects} keepOut={keepOut} />}
       {reason ? (
         <div className="w-ticket__reason" title={reason} {...keepOut}>

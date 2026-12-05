@@ -1,7 +1,8 @@
 # 211 — Два e2e узкого заголовка Session то проходят, то нет после панели Project-а
 
 Type: bug
-Status: claimed 2026-12-05T00:40Z
+Status: done 2026-12-05T02:53Z
+PR: #2643
 Branch: worfy-polish/211
 Blocked by: None — can start immediately
 Source: красные CI run-ы PR #2625 и #2630 в ночь 2026-12-04 → 05; правило владельца 2026-12-02 (Q3) о flaky test-ах,
@@ -52,11 +53,15 @@ run-а к run-у.
 
 - [ ] «Итог» называет причину и run, где она видна.
   - evidence: commit pass · worfy-polish/211: the result, the evidence and the Code story · - - · ba7e2cb22a96737516aa617c30f3eb71e4c31342
+  - evidence: review pass · PR #2643 · - - · 90502a5fe30965131692350a7e5d180a028b7fe2
 - [ ] Unit или component test, красный до правки, закрепляет причину (если она в коде).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/project-panel.test.tsx` exit 0 (both new tests red before the code) · mac - · e1f84bfa17b52cb53af4a4575f608d31efb1491d
+  - evidence: review pass · PR #2643 · - - · 90502a5fe30965131692350a7e5d180a028b7fe2
 - [ ] Оба spec-а проходят на macOS и Windows в CI-run-е PR без retry.
+  - evidence: review pass · PR #2643 · - - · 90502a5fe30965131692350a7e5d180a028b7fe2
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0, `pnpm typecheck` exit 0, unit tests of the touched modules (11 files) exit 0; full pnpm test left to CI · mac - · e1f84bfa17b52cb53af4a4575f608d31efb1491d
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47457709506/job/145480470343 · ci - · 90502a5fe30965131692350a7e5d180a028b7fe2
 
 ## Итог
 

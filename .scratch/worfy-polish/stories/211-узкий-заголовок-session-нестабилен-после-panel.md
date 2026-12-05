@@ -120,3 +120,53 @@ async function panelInPlace(inPage: Locator): Promise<void> {
    - Ответ: панель ставит себя по `room` из ResizeObserver на следующем render-е. Страница уже разложена под новую
      ширину, а панель ещё старая.
    - Строки: `test/e2e/session-controls.spec.ts:322`
+
+## 7. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 1 of worfy-polish 211 (two e2e of the narrow Session header after the Project panel), head 90502a5fe, two lenses (correctness, tests). No high or med finding.
+>
+> - Cause of test/e2e/product-session.spec.ts:565 on macOS: the «← Orchestrator» arrow (24 px plus the 10 px header gap, session.css:32) was the only width #2615 took from the Product Session header; the accepted-advice share chip gave it up first. src/renderer/session/SessionView.tsx:241 (`toOrchestrator = otherSession && !product`) gives the header back its pre-#2615 width. Every other Session keeps the arrow (session-view.test.tsx:1260, session-back.test.tsx:175, project-panel.test.tsx:305); the way back from the Product Session stays (Session switcher row, palette).
+> - Windows test/e2e/session-controls.spec.ts:357: the Project panel and its strip carry `data-room`, set in the same render as their place from the same body width (ProjectPanel.tsx:51, Math.floor on both sides); the spec waits until it equals the body width, a missing attribute fails the poll, a panel over the conversation is excluded. Tolerances, window sizes, timeouts and retries unchanged.
+> - Mutants red: `toOrchestrator = otherSession`; `otherSession && product` (4 tests); no `data-room` on the aside and on the strip.
+> - docs/features/sessions.md:427 and docs/features/product-session.md:34 match the code.
+>
+> Named choices accepted by both lenses: dropping the arrow (shortening the title or keeping the chip from shrinking would break product-session.spec.ts:1048, polish 137); data-room with Math.floor; one frame with the old panel on shrink (ProjectPanel.tsx:100) is not a defect. Departure from the worfy-project-panel spec («every other Session has ← Orchestrator») is an owner question in the morning report.
+>
+> Not verified by review: both e2e on macOS and Windows — the PR's CI run decides (ticket item 3).
+>
+> Commands (reviewers, head 90502a5fe): pnpm install --frozen-lockfile exit 0; vitest-electron on session-view, project-panel, session-back, session-picker exit 0 (164 tests) and on session-view, project-panel exit 0 (134 tests); pnpm typecheck exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 188025
+
+Code: `test/e2e/product-session.spec.ts:565-565` · key lines: 565
+
+```ts
+test('a narrow chat column keeps the heading on one line and every chip inside it; a chip rings its message and the card quotes it', async () => {
+```
+
+Code: `src/renderer/session/SessionView.tsx:241-241` · key lines: 241
+
+```tsx
+  const toOrchestrator = otherSession && !product
+```
+
+Code: `test/e2e/session-controls.spec.ts:357-357` · key lines: 357
+
+```ts
+    expect(each.width, `${name} at ${width} px`).toBeGreaterThan(0)
+```
+
+Code: `docs/features/sessions.md:427-427` · key lines: 427
+
+```md
+Every other Session but a Product Session, a read-only
+```
+
+Code: `docs/features/product-session.md:34-34` · key lines: 34
+
+```md
+Effort, Permissions, Cost, "Hide tools", layout switch or "← Orchestrator": the header has no icon for that arrow to
+```

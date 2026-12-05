@@ -23,6 +23,9 @@
 // them and is not told to the input observers, since the agent's conversation does not see it (a running run would
 // journal it as a person stepping in). Its text and its answer go into no log. A `/btw` message that comes by agent.send
 // (the field of a Session Node) is refused: Claude Code does not run it there, and it would be a message of the person.
+//
+// agent.maskingTable (worfy-prompt-privacy ticket 08) reads a Session's table of Masking from the store
+// (src/main/masking/store.ts), the file it survives a restart in, for the chat of a window on this Machine.
 import { readFile, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { basename, join } from 'node:path'
@@ -35,6 +38,7 @@ import type { ChatStartAnswer, ChatStartRequest } from '../autopilot/chat-start'
 import { toEveryWindow } from '../broadcast'
 import { harnessScriptEnv } from '../harness/script-env'
 import { insideProjects, isRemoteCall, localProjectOf, realInsideProjects, setSessionFolders } from '../link/caller'
+import { appMaskingStore, type MaskingStore } from '../masking/store'
 import { projectForCwd } from '../mcp/canvas-server'
 import { projectStore } from '../projects/store'
 import { leadsToRemote } from '../remote-links'
@@ -53,6 +57,7 @@ import {
   agentEvent,
   agentInterrupt,
   agentList,
+  agentMaskingTable,
   agentMcp,
   agentMcpAction,
   agentMcpAllowAll,
@@ -246,6 +251,8 @@ export function agentHandlers(
   chat: ChatCommandDeps = appChatCommands,
   /** `bin/profile-set`, for Allow; the app's (profileSetRunner) when absent. */
   profileSet: () => ProfileSetRunner = () => profileSetRunner(claudeHome(), harnessScriptEnv),
+  /** The Masking store whose tables agent.maskingTable answers; the app's one when absent. */
+  masking: () => MaskingStore = appMaskingStore,
 ): HandlerModule {
   const sink = everyClientSink(clients)
   // The link adapter refuses a call, and a link client an event, of a Session in a Project local to
@@ -350,6 +357,12 @@ export function agentHandlers(
       return { results: left.length === 0 ? results : [...results, { ok: false as const, name: left.join(', '), error: tooManyAttachments(left) }] }
     }),
     defineHandler(agentCommands, async ({ sessionId }) => ({ commands: await registry().get(sessionId).commands() })),
+    // `local`: the link adapter never registers it. The check here keeps the values in, should a client without a
+    // window ever reach the handler another way.
+    defineHandler(agentMaskingTable, ({ vendor, id }, { event }) => {
+      if (isRemoteCall(event)) throw new Error('the real values of a Session stay on this Machine')
+      return { values: masking().table({ vendor, id }).snapshot().values }
+    }),
     defineHandler(agentInterrupt, async ({ sessionId }) => {
       const session = registry().get(sessionId)
       registry().noteInput(sessionId, 'interrupted the turn')

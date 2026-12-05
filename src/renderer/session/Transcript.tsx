@@ -31,6 +31,7 @@ import { rowTypes } from './rows/index'
 import { useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
+import { MaskingContext, maskedText, maskingView, placeholdersIn, unmask, useMaskedValues, type MaskedSessionRef } from './transcript-view'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
 // folded away, tool calls one line each with ✓ or the error, hooks that said something, subagents
@@ -49,7 +50,9 @@ import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type
 // answered before Resume as their answered cards (worfy-polish ticket 147): the messages
 // are bubbles with the role, the time and their number, as in the owner's prototype; the pointer on a
 // message lights the nodes of its chips; while a turn runs, a status line at the end says what the advisor does
-// now (advisor-status.ts, ticket 29).
+// now (advisor-status.ts, ticket 29). With Masking (worfy-prompt-privacy ticket 08) the prompts, answers and thinking
+// show the real values behind the placeholders the events carry, from the Session's table (transcript-view.ts), and
+// «As the model saw it» above the log shows the placeholders.
 
 export interface TranscriptProps {
   events: readonly AgentEvent[]
@@ -105,6 +108,12 @@ export interface TranscriptProps {
    * (codexTranscript): Copy drops them. Claude Code's are cut when the file is read (src/shared/transcript/parse.ts).
    */
   attachmentLines?: boolean | undefined
+  /**
+   * The Session as the Masking store keys its table (worfy-prompt-privacy ticket 08, transcript-view.ts): the chat shows
+   * the real values in place of the placeholders its events carry, and «As the model saw it» the placeholders. None —
+   * a transcript of no known Session — keeps the placeholders.
+   */
+  masking?: MaskedSessionRef | null | undefined
 }
 
 /** What `jump` brings into view: the text row of `anchor` (fold.ts), or the last user's row whose text is `prompt`. */
@@ -671,6 +680,8 @@ function quoteTarget(item: Extract<TranscriptItem, { kind: 'text' }>): Record<st
 
 function Item({ item, props, product, number }: { item: TranscriptItem; props: TranscriptProps; product: boolean; number?: number }) {
   const assistant = props.assistantLabel ?? 'claude'
+  // The real values of Masking in place of the placeholders, unless «As the model saw it» is on (transcript-view.ts).
+  const { shown, rehypePlugins } = useContext(MaskingContext)
   const current = props.find?.current
   // What find's current match opens in this row: its line «N tools» or the row's closed line.
   const revealing = current !== undefined && current !== null && current.row === item.key ? current : null
@@ -686,7 +697,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
           <QuotedPrompt text={item.text} parsed={quoted} attachments={item.attachments} assistant="advisor" find={find('prompt')} />
         ) : item.text !== '' || item.attachments.length === 0 ? (
           <div className="w-pmsg__text" data-find={find('prompt')}>
-            {item.text}
+            {maskedText(item.text, shown)}
           </div>
         ) : null}
         {quoted !== null ? null : <MessageAttachments attachments={item.attachments} />}
@@ -708,7 +719,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
     return (
       <Message who="advisor" item={item} number={number} testId="transcript-text">
         <div data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-          <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} />
+          <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
         </div>
       </Message>
     )
@@ -724,7 +735,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
             <>
               {item.text !== '' || item.attachments.length === 0 ? (
                 <div className="w-tr__prompt" data-find={find('prompt')}>
-                  {item.text}
+                  {maskedText(item.text, shown)}
                 </div>
               ) : null}
               <MessageAttachments attachments={item.attachments} />
@@ -738,7 +749,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
         // The F mockups show no time on the answer: it stays in the label's tooltip.
         <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-            <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} />
+            <Markdown text={item.text} projectId={props.projectId} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
           </div>
           <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
         </Row>
@@ -748,7 +759,7 @@ function Item({ item, props, product, number }: { item: TranscriptItem; props: T
         <Row testId="transcript-thinking">
           <Disclosure testId="thinking" reveal={reveal('fold')} summary={<span className="w-tr__muted">{item.streaming ? 'Thinking…' : 'Thinking'}</span>}>
             <div className="w-tr__thinking" data-find={find('thinking')}>
-              {item.text}
+              {maskedText(item.text, shown)}
             </div>
           </Disclosure>
         </Row>
@@ -948,6 +959,12 @@ export function Transcript(props: TranscriptProps) {
   // A Product Session's chat draws the conversation only; the rows are folded as for any Session.
   const items = useMemo(() => (inProduct ? productChatItems(folded) : folded), [inProduct, folded])
   const index = useMemo(() => new Map(items.map((item, at) => [item.key, at])), [items])
+  // Masking (worfy-prompt-privacy ticket 08): the real values behind the placeholders of the chat's texts, from the
+  // Session's table; «As the model saw it» shows the placeholders. Tool calls show what the agent ran, as it ran it.
+  const placeholders = useMemo(() => placeholdersIn(items.flatMap((item) => (item.kind === 'prompt' || item.kind === 'text' || item.kind === 'thinking' ? [item.text] : []))), [items])
+  const maskedValues = useMaskedValues(props.masking ?? null, placeholders)
+  const [modelView, setModelView] = useState(false)
+  const masking = useMemo(() => maskingView(maskedValues, modelView), [maskedValues, modelView])
   // The chips of a Product Session's chat, from all its rows; none in any other.
   const product = inProduct && props.projectId !== undefined ? props.projectId : null
   const chips = useMemo(() => (product === null ? null : transcriptChips(folded, shownInProductChat)), [product, folded])
@@ -1337,7 +1354,8 @@ export function Transcript(props: TranscriptProps) {
       if ((item.kind === 'prompt' || item.kind === 'text') && item.recordUuid !== undefined) props.onFork?.(item.recordUuid)
       return
     }
-    copy(copyText(item, props.attachmentLines === true), button)
+    // A message copies as it is shown: with the real values, or the placeholders «As the model saw it».
+    copy(unmask(copyText(item, props.attachmentLines === true), masking.shown), button)
   }
 
   const loadEarlier = () => {
@@ -1453,6 +1471,20 @@ export function Transcript(props: TranscriptProps) {
 
   return (
     <>
+      {maskedValues.size > 0 ? (
+        <div className="w-tr-masking">
+          <button
+            type="button"
+            className="w-tr-masking__toggle"
+            aria-pressed={modelView}
+            title={modelView ? 'The placeholders the model got are shown. Click to show the real values' : 'Show the placeholders the model got in place of the hidden values'}
+            data-testid="transcript-model-view"
+            onClick={() => setModelView(!modelView)}
+          >
+            As the model saw it
+          </button>
+        </div>
+      ) : null}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- one listener for the icons of every row inside, which are buttons: a key on them comes up as a click. */}
       <div
         ref={(element) => {
@@ -1479,7 +1511,9 @@ export function Transcript(props: TranscriptProps) {
         <NowContext.Provider value={now}>
           <Lines.Provider value={lines}>
             <SubagentLines.Provider value={subagentLines}>
-              <SubagentStepsOf.Provider value={live ? steps : null}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</SubagentStepsOf.Provider>
+              <SubagentStepsOf.Provider value={live ? steps : null}>
+                <MaskingContext.Provider value={masking}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</MaskingContext.Provider>
+              </SubagentStepsOf.Provider>
             </SubagentLines.Provider>
           </Lines.Provider>
         </NowContext.Provider>

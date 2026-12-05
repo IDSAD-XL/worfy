@@ -307,6 +307,11 @@ export interface RunSession {
   halt(timeoutMs?: number): Promise<unknown>
   /** A message to the Orchestrator: starts a turn when idle, else waits in the queue (Session.send); throws when the Session is gone. */
   send(text: string): unknown
+  /**
+   * The text as send() gives it to the agent, masked (Session.agentText, worfy-prompt-privacy ticket 03): what the
+   * journal keeps and the `prompt` event shows. Absent: the text as it is.
+   */
+  agentText?(text: string): string
   /** Ends the requests parked for the owner (worfy-auto-approve ticket 07, Session.releaseParked). */
   releaseParked?(): void
   /** How many requests wait parked for the owner (Session.parkedRequests); a task with one is waiting, not stalled. */
@@ -2907,12 +2912,14 @@ export class Autopilot {
     run.cycle = { ...run.cycle, phase: 'turn', tickets: [], reason: null, inWork: [] }
     run.gateQueue = saved
     run.lastText = null
-    run.wavePrompt = messageText(text, [])
+    // The journal and the `prompt` event have the text as the agent gets it: masked (worfy-prompt-privacy ticket 03).
+    const masked = run.session.agentText?.(text) ?? text
+    run.wavePrompt = messageText(masked, [])
     run.waveTurn = null
     run.sending = true
     run.promptsWhileSending.clear()
     try {
-      await this.write(run, { kind: 'gate-queue', text })
+      await this.write(run, { kind: 'gate-queue', text: masked })
       run.session.send(text)
     } catch (error) {
       // The Session is gone: the run stops as it was going to.

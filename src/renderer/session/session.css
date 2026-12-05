@@ -1256,6 +1256,48 @@
  * «Jump to latest» (worfy-polish ticket 191): over the last rows at the bottom right of the transcript,
  * right above what stands under it. A box of no height of the column, so it takes no room from the rows.
  */
+/* A value Masking hid from the model, shown real in the chat (worfy-prompt-privacy ticket 08): the tooltip names the
+   placeholder the model got. */
+.w-masked {
+  text-decoration: underline dashed;
+  text-decoration-color: var(--text-secondary);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+/* «As the model saw it»: above the log of a chat with masked values, at its right edge. */
+.w-tr-masking {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-2) 24px 0 var(--space-4);
+}
+
+.w-tr-masking__toggle {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.w-tr-masking__toggle:hover {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+.w-tr-masking__toggle[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.w-tr-masking__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .w-tr-latest {
   position: relative;
   flex: none;

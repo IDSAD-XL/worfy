@@ -19,6 +19,7 @@ import type { IdleSignal } from '../../src/main/update/idle'
 import { helperScript, restartFile, restartRecordSchema, Restarts, type SpawnDetached } from '../../src/main/update/restart'
 import { changeUpdateState, readUpdateState } from '../../src/main/update/state'
 import { heldWaves, holdWave, noteWaveContinued, releaseWave, settleWave, WAVE_BOUNDARY_LIMIT_MS, WaveBoundary, waveContinuedOf, waveRestart, type WaveBoundaryProject } from '../../src/main/update/wave-boundary'
+import { maskedSession } from './masked-session'
 import { removeTestTree } from '../remove'
 import { findScriptNode } from '../script-node'
 import { assertTemporaryStableCopy } from '../update-stub'
@@ -316,6 +317,22 @@ describe('the continuation after the restart at a Wave boundary', () => {
     const again = startAfter(dir, stateFile, now + MINUTE)
     expect((await again.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['skipped'])
     expect(again.session.sent).toEqual([])
+  })
+
+  it("with Masking on, the Epic's name goes unmasked in «continue <epic>», though a word of the own list is in it (worfy-prompt-privacy 03)", async () => {
+    const dir = join(scratch, 'update')
+    const stateFile = join(dir, 'state.json')
+    const now = Date.now()
+    waveRecord(dir, now - MINUTE)
+    const start = startAfter(dir, stateFile, now)
+    // The Orchestrator masks what it is sent, `demo` on the Project's own word list.
+    const mask = maskedSession(join(scratch, 'repo'), ['demo'])
+    Object.assign(start.session, { keepUnmasked: mask.keepUnmasked, send: (text: string) => start.session.sent.push(mask.masked(text)) })
+    expect((await start.continuity.run()).map((outcome) => outcome.outcome)).toEqual(['continued'])
+    const text = start.session.sent[0] ?? ''
+    expect(text.split('\n')[0]).toBe(`worfy updated to ${VERSION}; continue demo-epic.`)
+    expect(text).toContain('Epic      demo-epic: 3/7 done')
+    expect(text).not.toContain('‹WORD_')
   })
 
   it('a paused Project (worfy-polish ticket 183): no Wave is continued and none counted; resumed, the Orchestrator gets the continue once', async () => {

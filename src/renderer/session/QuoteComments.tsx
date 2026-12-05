@@ -11,6 +11,7 @@ import { MoveAllToBackground } from './MoveToBackground'
 import { anchorRange, chipWords, composeRound, imageRefusal, inTextOrder, linesLabel, onMessages, overlapping, squash, trimRange, type CommentImage, type QuoteComment } from './quote-comments'
 import { ClockIcon, CommentPopover, ContextMenu, HoverCard, ImageIcon, QuoteIcon, SelectionButton, type Menu, type MenuItem, type Popover, type Selected, type Selection } from './QuoteCommentParts'
 import { onQueuedMessageRemoved } from './queue-removals'
+import { quoteOffset, quoteRange, quoteText } from './quote-text'
 import { addDraft, editDraft, imageDataOf, keepImageData, markPending, onQuoteStoreError, readQuotes, removeDrafts, settlePending, useQuotes } from './quote-store'
 import { typedText } from '../../shared/agent/attachments'
 import type { SentQuotes } from './sent-quotes'
@@ -72,34 +73,6 @@ function anchorElement(node: Node | null): HTMLElement | null {
   return element?.closest<HTMLElement>('[data-quote-anchor]') ?? null
 }
 
-/** The offset of a point (node, offset) in the plain text of `element`. */
-function offsetIn(element: HTMLElement, node: Node, offset: number): number {
-  const range = element.ownerDocument.createRange()
-  range.setStart(element, 0)
-  range.setEnd(node, offset)
-  return range.toString().length
-}
-
-/** A range over the characters `start`…`end` of the plain text of `element`; null when the text is shorter. */
-function rangeAt(element: HTMLElement, start: number, end: number): Range | null {
-  const walker = element.ownerDocument.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */)
-  const range = element.ownerDocument.createRange()
-  let at = 0
-  let started = false
-  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    const length = (node as Text).data.length
-    if (!started && start < at + length) {
-      range.setStart(node, start - at)
-      started = true
-    }
-    if (started && end <= at + length) {
-      range.setEnd(node, end - at)
-      return range
-    }
-    at += length
-  }
-  return null
-}
 
 interface Painted {
   id: string
@@ -205,10 +178,10 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
     if (element !== null) {
       for (const message of Array.from(element.querySelectorAll<HTMLElement>('[data-quote-anchor]'))) {
         const anchor = message.dataset['quoteAnchor'] ?? ''
-        const text = message.textContent ?? ''
+        const text = quoteText(message)
         const lit = (kept: { start: number; end: number; quote: string }): Range | null => {
           const at = anchorRange(text, kept)
-          return at === null ? null : rangeAt(message, at.start, at.end)
+          return at === null ? null : quoteRange(message, at.start, at.end)
         }
         for (const each of [...sent, ...waiting]) {
           if (each.anchor !== anchor) continue
@@ -294,8 +267,9 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
     const boxes = Array.from(range.getClientRects?.() ?? [])
     const rect = boxes.at(-1) ?? range.getBoundingClientRect?.() ?? new DOMRect()
     if (first !== last || first === null) return { cross: true, rect }
-    const text = first.textContent ?? ''
-    const trimmed = trimRange(text, offsetIn(first, range.startContainer, range.startOffset), offsetIn(first, range.endContainer, range.endOffset))
+    // The quote is kept as the model got it: a hidden value Masking shows real counts as its placeholder (quote-text.ts).
+    const text = quoteText(first)
+    const trimmed = trimRange(text, quoteOffset(first, range.startContainer, range.startOffset, 'start'), quoteOffset(first, range.endContainer, range.endOffset, 'end'))
     if (trimmed === null) return null
     const anchor = first.dataset['quoteAnchor'] ?? ''
     const at = Number(first.dataset['quoteAt'])
@@ -860,8 +834,8 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
 function pendingRect(log: HTMLElement | null, popover: Popover): DOMRect | null {
   const message = Array.from(log?.querySelectorAll<HTMLElement>('[data-quote-anchor]') ?? []).find((each) => each.dataset['quoteAnchor'] === popover.anchor)
   if (message === undefined) return null
-  const at = anchorRange(message.textContent ?? '', popover)
-  const range = at === null ? null : rangeAt(message, at.start, at.end)
+  const at = anchorRange(quoteText(message), popover)
+  const range = at === null ? null : quoteRange(message, at.start, at.end)
   return range?.getBoundingClientRect?.() ?? null
 }
 

@@ -35,6 +35,9 @@
 // (src/shared/agent/quiet.ts) brings a `quiet` event with `quietSince`, the time of its last sign; the
 // next sign or the end of the turn brings it null. Main looks once a minute; `agent.controls` answers it too.
 // worfy-stuck-agents ticket 06: `agent.restart`, the Restart of the hint line of a quiet turn.
+//
+// worfy-prompt-privacy ticket 08: `agent.maskingTable` answers the real values behind the placeholders of a Session,
+// for the chat of a window on this Machine; it is the one `local` channel of the domain.
 import { z } from 'zod'
 import { attachmentSchema, attachmentSourceSchema, attachResultSchema, MAX_ATTACHMENTS } from '../agent/attachments'
 import { slashCommandSchema } from '../agent/commands'
@@ -44,6 +47,7 @@ import { questionPickSchema } from '../agent/questions'
 import { modelOptionSchema, sessionSettingsSchema, settingsChangeSchema } from '../agent/settings'
 import { MAX_SIDE_QUESTION } from '../agent/side-question'
 import { capabilitiesSchema } from '../vendors/capabilities'
+import { vendorIdSchema } from '../vendors/vendor'
 import { absolutePathSchema } from '../paths'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -258,6 +262,20 @@ export const agentMcpAllowAll = invokeChannel(
 
 export const agentEvent = eventChannel('agent.event', agentEventEnvelope, 'project', 'read')
 
+/**
+ * The table "placeholder → value" of a Session's Masking (worfy-prompt-privacy ticket 08): the real values the chat
+ * of a window on this Machine shows in place of the placeholders its events carry. The Session is named as the
+ * Masking store keys it (src/main/masking/store.ts): its Vendor and the Vendor's id of it. `local`, so a Linked
+ * machine never reaches it (advisor's decision 5): neither the events nor any `project` channel carry a real value,
+ * and a chat on a Linked machine shows the placeholders. No values for a Session without a table.
+ */
+export const agentMaskingTable = invokeChannel(
+  'agent.maskingTable',
+  z.object({ vendor: vendorIdSchema, id: sessionId }),
+  z.object({ values: z.record(z.string(), z.string()) }),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
     'agent.start': typeof agentStart
@@ -285,5 +303,6 @@ declare module './channels' {
     'agent.mcpAction': typeof agentMcpAction
     'agent.mcpAllowAll': typeof agentMcpAllowAll
     'agent.event': typeof agentEvent
+    'agent.maskingTable': typeof agentMaskingTable
   }
 }
