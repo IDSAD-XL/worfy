@@ -14,8 +14,11 @@ fi
 cd "$REPO_DIR"
 
 :
+# The hidden test file is new to the task's base: a file at its path is the agent's own, untracked,
+# staged by `git add` or committed. It leaves the index and the working tree, so the patch applies.
 for path in packages/lexical-list/src/__tests__/unit/registerListBackspaceDecorator.test.ts; do
-    if [ -e "$path" ] && ! git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+    if [ -e "$path" ] || git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+        git rm -q -r --cached --ignore-unmatch -- "$path"
         rm -rf -- "$path"
     fi
 done

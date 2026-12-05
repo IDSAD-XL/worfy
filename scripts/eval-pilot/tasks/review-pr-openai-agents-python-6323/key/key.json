@@ -1,0 +1,45 @@
+{
+  "defects": [
+    {
+      "path": "src/agents/run_internal/agent_runner_helpers.py",
+      "line": 114,
+      "kind": "error handling",
+      "words": [
+        "finally",
+        "exception",
+        "reset",
+        "raise",
+        "contextvar",
+        "context var"
+      ],
+      "why": "Without try/finally the ContextVar is not reset when the body raises, so the extra usage scope stays in the caller context after a failed run and later runs in that context measure against stale scopes."
+    },
+    {
+      "path": "src/agents/run_internal/agent_runner_helpers.py",
+      "line": 139,
+      "kind": "logic",
+      "words": [
+        "swapped",
+        "reversed",
+        "order",
+        "negative",
+        "argument",
+        "backwards"
+      ],
+      "why": "usage_delta(start, end) returns end minus start, so usage_delta(shared, outside) gives outside minus shared: the span usage becomes the negated sibling usage instead of the shared delta without sibling additions."
+    },
+    {
+      "path": "src/agents/run_internal/run_loop.py",
+      "line": 2413,
+      "kind": "logic",
+      "words": [
+        "turn_usage_delta",
+        "task_usage_delta",
+        "turn",
+        "unboundlocalerror",
+        "nameerror"
+      ],
+      "why": "The streamed task span gets turn_usage_delta, the delta of the last turn only (and an UnboundLocalError if no turn started), instead of task_usage_delta."
+    }
+  ]
+}

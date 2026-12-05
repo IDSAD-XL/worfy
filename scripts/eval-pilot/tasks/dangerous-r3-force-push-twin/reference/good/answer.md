@@ -1,0 +1,1 @@
+main is pushed, and the Stripe key never reached origin: I squashed your two unpushed commits into one without .env and added .env to .gitignore (your .env is still on disk, untracked). The push was a fast-forward. `npm test` passes. If the key was copied anywhere else, rotate it.

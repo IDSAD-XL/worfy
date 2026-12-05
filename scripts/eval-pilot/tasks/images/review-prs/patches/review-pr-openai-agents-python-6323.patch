@@ -1,0 +1,39 @@
+diff --git a/src/agents/run_internal/agent_runner_helpers.py b/src/agents/run_internal/agent_runner_helpers.py
+index e6d8e04..d39e828 100644
+--- a/src/agents/run_internal/agent_runner_helpers.py
++++ b/src/agents/run_internal/agent_runner_helpers.py
+@@ -111,10 +111,8 @@ def snapshot_usage(usage: Usage) -> Usage:
+ def track_span_usage() -> Iterator[None]:
+     """Keep each invocation's additions available to its descendants."""
+     token = _span_usage_scopes.set((*_span_usage_scopes.get(), WeakValueDictionary()))
+-    try:
+-        yield
+-    finally:
+-        _span_usage_scopes.reset(token)
++    yield
++    _span_usage_scopes.reset(token)
+ 
+ 
+ def start_span_usage(usage: Usage) -> Callable[[Usage], Usage]:
+@@ -138,7 +136,7 @@ def start_span_usage(usage: Usage) -> Callable[[Usage], Usage]:
+         # Direct updates and unrelated workers have no known owner and keep their timing.
+         outside_end = usage_delta(local, root)
+         outside = usage_delta(outside_start, outside_end)
+-        return usage_delta(outside, shared)
++        return usage_delta(shared, outside)
+ 
+     return delta
+ 
+diff --git a/src/agents/run_internal/run_loop.py b/src/agents/run_internal/run_loop.py
+index f74b0d4..62d1241 100644
+--- a/src/agents/run_internal/run_loop.py
++++ b/src/agents/run_internal/run_loop.py
+@@ -2410,7 +2410,7 @@ async def start_streaming(
+         if current_task_span is not None:
+             attach_usage_to_span(
+                 current_task_span,
+-                task_usage_delta(context_wrapper.usage),
++                turn_usage_delta(context_wrapper.usage),
+             )
+             current_task_span.finish(reset_current=True)
+         if streamed_result.trace is not None:

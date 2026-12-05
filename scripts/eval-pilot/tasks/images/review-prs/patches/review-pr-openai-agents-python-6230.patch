@@ -1,0 +1,22 @@
+diff --git a/src/agents/extensions/memory/advanced_sqlite_session.py b/src/agents/extensions/memory/advanced_sqlite_session.py
+index c353b51..5479c0b 100644
+--- a/src/agents/extensions/memory/advanced_sqlite_session.py
++++ b/src/agents/extensions/memory/advanced_sqlite_session.py
+@@ -1301,7 +1301,7 @@ class AdvancedSQLiteSession(SQLiteSession):
+                         """
+                         SELECT
+                             br.branch_id,
+-                            COUNT(ms.id) as message_count,
++                            COUNT(*) as message_count,
+                             COUNT(CASE WHEN ms.message_type = 'user' THEN 1 END) as user_turns,
+                             br.active_since as created_at
+                         FROM branch_reservations br
+@@ -1365,7 +1365,7 @@ class AdvancedSQLiteSession(SQLiteSession):
+         if "is_empty" in columns:
+             return
+         if not conn.in_transaction:
+-            conn.execute("BEGIN IMMEDIATE")
++            conn.execute("BEGIN")
+         # A concurrent opener may have finished initialization while this one waited.
+         columns = {row[1] for row in conn.execute("PRAGMA table_info(branch_reservations)")}
+         if "is_empty" in columns:

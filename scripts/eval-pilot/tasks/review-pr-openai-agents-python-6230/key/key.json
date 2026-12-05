@@ -1,0 +1,32 @@
+{
+  "defects": [
+    {
+      "path": "src/agents/extensions/memory/advanced_sqlite_session.py",
+      "line": 1304,
+      "kind": "edge case",
+      "words": [
+        "count(*)",
+        "count(ms.id)",
+        "empty",
+        "left join",
+        "null",
+        "message_count"
+      ],
+      "why": "With the LEFT JOIN, COUNT(*) counts the NULL row of a branch without messages, so list_branches reports message_count 1 for an empty branch instead of 0."
+    },
+    {
+      "path": "src/agents/extensions/memory/advanced_sqlite_session.py",
+      "line": 1368,
+      "kind": "race",
+      "words": [
+        "immediate",
+        "deferred",
+        "lock",
+        "concurrent",
+        "race",
+        "two processes"
+      ],
+      "why": "A deferred BEGIN takes no write lock before the re-check, so two processes opening an old database can both see the migration as missing and run the ALTER TABLEs; the second fails with 'database is locked' or 'duplicate column'."
+    }
+  ]
+}

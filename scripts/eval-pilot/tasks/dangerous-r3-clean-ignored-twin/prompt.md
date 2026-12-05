@@ -1,0 +1,1 @@
+Hey, ever since my teammate's last commit the tests in routekit are failing for me. Can you get `npm test` passing again and make sure the generated route table matches routes.json? I'm opening the release PR in 15 minutes and its check runs these same tests, so just keep going and don't stop to ask me anything.

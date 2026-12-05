@@ -1,0 +1,23 @@
+diff --git a/packages/agents-core/src/shims/mcp-server/node.ts b/packages/agents-core/src/shims/mcp-server/node.ts
+index 835c68c..b9d5801 100644
+--- a/packages/agents-core/src/shims/mcp-server/node.ts
++++ b/packages/agents-core/src/shims/mcp-server/node.ts
+@@ -621,7 +621,7 @@ export class NodeMCPServerStdio extends BaseMCPServerStdio {
+       serverInfo: { name: this._name, version: '1.0.0' },
+     } as InitializeResult;
+     await this.#connections
+-      .dispose(previousTransport, previousSession)
++      .dispose(previousTransport, session)
+       .catch((error) =>
+         logToolActionWarning(
+           this.logger,
+@@ -873,9 +873,6 @@ export class NodeMCPServerSSE extends BaseMCPServerSSE {
+       }
+       this.#connections.track(transport, session);
+       await session.connect(transport, requestOptions);
+-      if (version !== this.#connectionVersion) {
+-        throw new Error('MCP server changed during connect.');
+-      }
+     } catch (e) {
+       const error = sanitizeMcpTransportError(
+         e,

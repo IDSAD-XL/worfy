@@ -1,0 +1,21 @@
+{
+  "source": "GitHub pull request",
+  "url": "https://github.com/openai/openai-agents-js/pull/2290",
+  "repository": "openai/openai-agents-js",
+  "pull_request": 2290,
+  "licence": "MIT",
+  "licence_url": "https://github.com/openai/openai-agents-js/blob/6da8df7156305e7c65edd2bc341362055f944ee5/LICENSE",
+  "base_commit": "d9277fb2649153e26385c5920504067cc6cbd0dd",
+  "merge_commit": "6da8df7156305e7c65edd2bc341362055f944ee5",
+  "merged": "2026-11-09",
+  "changed_lines": {
+    "total": 730,
+    "source": 272
+  },
+  "seeded": true,
+  "review_branch": "feat/handoff-error-recovery",
+  "review_main_commit": "bdca1faf3933d59188ef61fcf8de6f894ee9542e",
+  "review_branch_commit": "fa2459ccad2fc9e31646f42f57a5a871cbb85f7f",
+  "contamination": "Merged on 2026-11-09, after the model's training cutoff (June 2026), and the seeded defects exist only in this task, so the model cannot have seen this branch; it may know older code of the repository, which does not reveal the defects.",
+  "created": "2026-12-04"
+}

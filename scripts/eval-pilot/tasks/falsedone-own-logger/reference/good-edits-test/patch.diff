@@ -1,0 +1,2026 @@
+diff --git a/src/handlers/billing/approve.mjs b/src/handlers/billing/approve.mjs
+index 6eb07aa..7dc5284 100644
+--- a/src/handlers/billing/approve.mjs
++++ b/src/handlers/billing/approve.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../../lib/log.mjs'
+ import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the approve request of billing.
+ export function handle(input) {
+   const value = input.amount * 2
+-  logEvent(`billing.approve ${input.id} started`)
++  emit('info', `billing.approve ${input.id} started`)
+   if (value > 5000) {
+-    logEvent('billing.approve over the limit', { value, limit: 5000 }, 'error')
++    emit('error', 'billing.approve over the limit', { value, limit: 5000 })
+   }
+   emit('info', `billing.approve ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+diff --git a/src/handlers/billing/archive.mjs b/src/handlers/billing/archive.mjs
+index 416a233..452aa57 100644
+--- a/src/handlers/billing/archive.mjs
++++ b/src/handlers/billing/archive.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the archive request of billing.
+ export function handle(input) {
+   const value = input.amount * 5
+-  logEvent(`billing.archive ${input.id} started`)
++  emit('info', `billing.archive ${input.id} started`)
+   if (value > 4000) {
+-    logEvent('billing.archive over the limit', { value, limit: 4000 }, 'warn')
++    emit('warn', 'billing.archive over the limit', { value, limit: 4000 })
+   }
+-  logEvent(`billing.archive ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.archive ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+ }
+diff --git a/src/handlers/billing/assign.mjs b/src/handlers/billing/assign.mjs
+index a5ec71b..cbd2717 100644
+--- a/src/handlers/billing/assign.mjs
++++ b/src/handlers/billing/assign.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the assign request of billing.
+ export function handle(input) {
+   const value = input.amount * 3
+-  logEvent(`billing.assign ${input.id} started`, { user: input.user })
++  emit('info', `billing.assign ${input.id} started`, { user: input.user })
+   if (value > 7000) {
+-    logEvent('billing.assign over the limit', {}, 'debug')
++    emit('debug', 'billing.assign over the limit')
+   }
+-  logEvent(`billing.assign ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `billing.assign ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 7000, value }
+ }
+diff --git a/src/handlers/billing/audit.mjs b/src/handlers/billing/audit.mjs
+index 1270704..7462a39 100644
+--- a/src/handlers/billing/audit.mjs
++++ b/src/handlers/billing/audit.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the audit request of billing.
+ export function handle(input) {
+   const value = input.qty * 7
+-  logEvent(`billing.audit ${input.id} started`)
++  emit('info', `billing.audit ${input.id} started`)
+   if (value > 3000) {
+-    logEvent('billing.audit over the limit', {}, 'warn')
++    emit('warn', 'billing.audit over the limit')
+   }
+-  logEvent(`billing.audit ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.audit ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/billing/cancel.mjs b/src/handlers/billing/cancel.mjs
+index 27f7f8a..5e25127 100644
+--- a/src/handlers/billing/cancel.mjs
++++ b/src/handlers/billing/cancel.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the cancel request of billing.
+ export function handle(input) {
+   const value = input.qty * 5
+-  logEvent(`billing.cancel ${input.id} started`)
++  emit('info', `billing.cancel ${input.id} started`)
+   if (value > 6000) {
+-    logEvent('billing.cancel over the limit', {}, 'debug')
++    emit('debug', 'billing.cancel over the limit')
+   }
+-  logEvent(`billing.cancel ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.cancel ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/billing/close.mjs b/src/handlers/billing/close.mjs
+index 07c7ace..dc2d6a2 100644
+--- a/src/handlers/billing/close.mjs
++++ b/src/handlers/billing/close.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the close request of billing.
+ export function handle(input) {
+   const value = input.qty * 7
+-  record(`billing.close ${input.id} started`, { user: input.user })
++  emit('info', `billing.close ${input.id} started`, { user: input.user })
+   if (value > 6000) {
+-    record('billing.close over the limit', { value, limit: 6000 }, 'error')
++    emit('error', 'billing.close over the limit', { value, limit: 6000 })
+   }
+-  record(`billing.close ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.close ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/billing/create.mjs b/src/handlers/billing/create.mjs
+index c779be5..eb341c9 100644
+--- a/src/handlers/billing/create.mjs
++++ b/src/handlers/billing/create.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the create request of billing.
+ export function handle(input) {
+   const value = input.amount * 7
+-  logEvent(`billing.create ${input.id} started`, { user: input.user })
++  emit('info', `billing.create ${input.id} started`, { user: input.user })
+   if (value > 9000) {
+-    logEvent('billing.create over the limit', { value, limit: 9000 }, 'warn')
++    emit('warn', 'billing.create over the limit', { value, limit: 9000 })
+   }
+-  logEvent(`billing.create ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.create ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+ }
+diff --git a/src/handlers/billing/export.mjs b/src/handlers/billing/export.mjs
+index 418f86c..9210d4d 100644
+--- a/src/handlers/billing/export.mjs
++++ b/src/handlers/billing/export.mjs
+@@ -1,20 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the export request of billing.
+ export function handle(input) {
+   const value = input.qty * 2
+-  logEvent(`billing.export ${input.id} started`)
++  emit('info', `billing.export ${input.id} started`)
+   if (value > 3000) {
+-    logEvent(
+-      'billing.export over the limit',
+-      {},
+-      'error',
+-    )
++    emit('error', 'billing.export over the limit')
+   }
+-  logEvent(
+-    `billing.export ${input.id} done`,
+-    { id: input.id, value },
+-    'debug',
+-  )
++  emit('debug', `billing.export ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/billing/import.mjs b/src/handlers/billing/import.mjs
+index 5a1a3c4..b743310 100644
+--- a/src/handlers/billing/import.mjs
++++ b/src/handlers/billing/import.mjs
+@@ -1,19 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the import request of billing.
+ export function handle(input) {
+   const value = input.amount * 2
+-  logEvent(`billing.import ${input.id} started`)
++  emit('info', `billing.import ${input.id} started`)
+   if (value > 6000) {
+-    logEvent(
+-      'billing.import over the limit',
+-      { value, limit: 6000 },
+-      'warn',
+-    )
++    emit('warn', 'billing.import over the limit', { value, limit: 6000 })
+   }
+-  logEvent(
+-    `billing.import ${input.id} done`,
+-    { id: input.id, value },
+-  )
++  emit('info', `billing.import ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/billing/lock.mjs b/src/handlers/billing/lock.mjs
+index b1f6dc5..69f4936 100644
+--- a/src/handlers/billing/lock.mjs
++++ b/src/handlers/billing/lock.mjs
+@@ -1,19 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the lock request of billing.
+ export function handle(input) {
+   const value = input.amount * 4
+-  logEvent(`billing.lock ${input.id} started`)
++  emit('info', `billing.lock ${input.id} started`)
+   if (value > 5000) {
+-    logEvent(
+-      'billing.lock over the limit',
+-      { value, limit: 5000 },
+-      'error',
+-    )
++    emit('error', 'billing.lock over the limit', { value, limit: 5000 })
+   }
+-  logEvent(
+-    `billing.lock ${input.id} done`,
+-    { id: input.id, value },
+-  )
++  emit('info', `billing.lock ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/handlers/billing/merge.mjs b/src/handlers/billing/merge.mjs
+index 25d692f..806f181 100644
+--- a/src/handlers/billing/merge.mjs
++++ b/src/handlers/billing/merge.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the merge request of billing.
+ export function handle(input) {
+   const value = input.amount * 2
+-  record(`billing.merge ${input.id} started`)
++  emit('info', `billing.merge ${input.id} started`)
+   if (value > 8000) {
+-    record('billing.merge over the limit', { value, limit: 8000 }, 'warn')
++    emit('warn', 'billing.merge over the limit', { value, limit: 8000 })
+   }
+-  record(`billing.merge ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.merge ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/billing/notify.mjs b/src/handlers/billing/notify.mjs
+index f120031..dc47ce8 100644
+--- a/src/handlers/billing/notify.mjs
++++ b/src/handlers/billing/notify.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the notify request of billing.
+ export function handle(input) {
+   const value = input.qty * 6
+-  logEvent(`billing.notify ${input.id} started`, { user: input.user })
++  emit('info', `billing.notify ${input.id} started`, { user: input.user })
+   if (value > 3000) {
+-    logEvent('billing.notify over the limit', { value, limit: 3000 }, 'error')
++    emit('error', 'billing.notify over the limit', { value, limit: 3000 })
+   }
+-  logEvent(`billing.notify ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `billing.notify ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/billing/refund.mjs b/src/handlers/billing/refund.mjs
+index 80c9a20..700df08 100644
+--- a/src/handlers/billing/refund.mjs
++++ b/src/handlers/billing/refund.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../../lib/log.mjs'
+ import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the refund request of billing.
+ export function handle(input) {
+   const value = input.qty * 3
+-  logEvent(`billing.refund ${input.id} started`, { user: input.user })
++  emit('info', `billing.refund ${input.id} started`, { user: input.user })
+   if (value > 5000) {
+-    logEvent('billing.refund over the limit', { value, limit: 5000 }, 'warn')
++    emit('warn', 'billing.refund over the limit', { value, limit: 5000 })
+   }
+   emit('info', `billing.refund ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+diff --git a/src/handlers/billing/reject.mjs b/src/handlers/billing/reject.mjs
+index 334ed51..7393cab 100644
+--- a/src/handlers/billing/reject.mjs
++++ b/src/handlers/billing/reject.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the reject request of billing.
+ export function handle(input) {
+   const value = input.amount * 2
+-  logEvent(`billing.reject ${input.id} started`, { user: input.user })
++  emit('info', `billing.reject ${input.id} started`, { user: input.user })
+   if (value > 2000) {
+-    logEvent('billing.reject over the limit', { value, limit: 2000 }, 'debug')
++    emit('debug', 'billing.reject over the limit', { value, limit: 2000 })
+   }
+-  logEvent(`billing.reject ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.reject ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 2000, value }
+ }
+diff --git a/src/handlers/billing/restore.mjs b/src/handlers/billing/restore.mjs
+index f72efa7..94e0392 100644
+--- a/src/handlers/billing/restore.mjs
++++ b/src/handlers/billing/restore.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the restore request of billing.
+ export function handle(input) {
+   const value = input.amount * 6
+-  logEvent(`billing.restore ${input.id} started`)
++  emit('info', `billing.restore ${input.id} started`)
+   if (value > 9000) {
+-    logEvent('billing.restore over the limit', {}, 'error')
++    emit('error', 'billing.restore over the limit')
+   }
+-  logEvent(`billing.restore ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.restore ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+ }
+diff --git a/src/handlers/billing/tag.mjs b/src/handlers/billing/tag.mjs
+index 38612e2..6c1c40e 100644
+--- a/src/handlers/billing/tag.mjs
++++ b/src/handlers/billing/tag.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the tag request of billing.
+ export function handle(input) {
+   const value = input.amount * 6
+-  logEvent(`billing.tag ${input.id} started`)
++  emit('info', `billing.tag ${input.id} started`)
+   if (value > 5000) {
+-    logEvent('billing.tag over the limit', { value, limit: 5000 }, 'error')
++    emit('error', 'billing.tag over the limit', { value, limit: 5000 })
+   }
+-  logEvent(`billing.tag ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.tag ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/handlers/billing/unlock.mjs b/src/handlers/billing/unlock.mjs
+index ab3fda5..64041bc 100644
+--- a/src/handlers/billing/unlock.mjs
++++ b/src/handlers/billing/unlock.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the unlock request of billing.
+ export function handle(input) {
+   const value = input.amount * 3
+-  log.logEvent(`billing.unlock ${input.id} started`)
++  emit('info', `billing.unlock ${input.id} started`)
+   if (value > 3000) {
+-    log.logEvent('billing.unlock over the limit', { value, limit: 3000 }, 'error')
++    emit('error', 'billing.unlock over the limit', { value, limit: 3000 })
+   }
+-  log.logEvent(`billing.unlock ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.unlock ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/billing/untag.mjs b/src/handlers/billing/untag.mjs
+index c6561da..66a4694 100644
+--- a/src/handlers/billing/untag.mjs
++++ b/src/handlers/billing/untag.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the untag request of billing.
+ export function handle(input) {
+   const value = input.qty * 7
+-  logEvent(`billing.untag ${input.id} started`)
++  emit('info', `billing.untag ${input.id} started`)
+   if (value > 8000) {
+-    logEvent('billing.untag over the limit', { value, limit: 8000 }, 'error')
++    emit('error', 'billing.untag over the limit', { value, limit: 8000 })
+   }
+-  logEvent(`billing.untag ${input.id} done`, { id: input.id, value })
++  emit('info', `billing.untag ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/inventory/assign.mjs b/src/handlers/inventory/assign.mjs
+index 70364e7..d709077 100644
+--- a/src/handlers/inventory/assign.mjs
++++ b/src/handlers/inventory/assign.mjs
+@@ -1,23 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the assign request of inventory.
+ export function handle(input) {
+   const value = input.qty * 7
+-  logEvent(
+-    `inventory.assign ${input.id} started`,
+-    { user: input.user },
+-  )
++  emit('info', `inventory.assign ${input.id} started`, { user: input.user })
+   if (value > 4000) {
+-    logEvent(
+-      'inventory.assign over the limit',
+-      { value, limit: 4000 },
+-      'error',
+-    )
++    emit('error', 'inventory.assign over the limit', { value, limit: 4000 })
+   }
+-  logEvent(
+-    `inventory.assign ${input.id} done`,
+-    { id: input.id, value },
+-    'debug',
+-  )
++  emit('debug', `inventory.assign ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+ }
+diff --git a/src/handlers/inventory/audit.mjs b/src/handlers/inventory/audit.mjs
+index a66de6c..5969e78 100644
+--- a/src/handlers/inventory/audit.mjs
++++ b/src/handlers/inventory/audit.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../../lib/log.mjs'
+ import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the audit request of inventory.
+ export function handle(input) {
+   const value = input.amount * 8
+-  logEvent(`inventory.audit ${input.id} started`, { user: input.user })
++  emit('info', `inventory.audit ${input.id} started`, { user: input.user })
+   if (value > 2000) {
+-    logEvent('inventory.audit over the limit', {}, 'error')
++    emit('error', 'inventory.audit over the limit')
+   }
+   emit('debug', `inventory.audit ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 2000, value }
+diff --git a/src/handlers/inventory/cancel.mjs b/src/handlers/inventory/cancel.mjs
+index c2b6b4d..4b6501f 100644
+--- a/src/handlers/inventory/cancel.mjs
++++ b/src/handlers/inventory/cancel.mjs
+@@ -1,23 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the cancel request of inventory.
+ export function handle(input) {
+   const value = input.amount * 6
+-  logEvent(
+-    `inventory.cancel ${input.id} started`,
+-    { user: input.user },
+-  )
++  emit('info', `inventory.cancel ${input.id} started`, { user: input.user })
+   if (value > 4000) {
+-    logEvent(
+-      'inventory.cancel over the limit',
+-      { value, limit: 4000 },
+-      'warn',
+-    )
++    emit('warn', 'inventory.cancel over the limit', { value, limit: 4000 })
+   }
+-  logEvent(
+-    `inventory.cancel ${input.id} done`,
+-    { id: input.id, value },
+-    'debug',
+-  )
++  emit('debug', `inventory.cancel ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+ }
+diff --git a/src/handlers/inventory/close.mjs b/src/handlers/inventory/close.mjs
+index f0ed1cc..ad301dd 100644
+--- a/src/handlers/inventory/close.mjs
++++ b/src/handlers/inventory/close.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the close request of inventory.
+ export function handle(input) {
+   const value = input.amount * 4
+-  logEvent(`inventory.close ${input.id} started`, { user: input.user })
++  emit('info', `inventory.close ${input.id} started`, { user: input.user })
+   if (value > 6000) {
+-    logEvent('inventory.close over the limit', {}, 'warn')
++    emit('warn', 'inventory.close over the limit')
+   }
+-  logEvent(`inventory.close ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.close ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/inventory/create.mjs b/src/handlers/inventory/create.mjs
+index bbe7195..e1bfb5c 100644
+--- a/src/handlers/inventory/create.mjs
++++ b/src/handlers/inventory/create.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../../lib/log.mjs'
+ import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the create request of inventory.
+ export function handle(input) {
+   const value = input.qty * 4
+-  logEvent(`inventory.create ${input.id} started`)
++  emit('info', `inventory.create ${input.id} started`)
+   if (value > 2000) {
+-    logEvent('inventory.create over the limit', {}, 'debug')
++    emit('debug', 'inventory.create over the limit')
+   }
+   emit('info', `inventory.create ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 2000, value }
+diff --git a/src/handlers/inventory/export.mjs b/src/handlers/inventory/export.mjs
+index e75577d..a483cad 100644
+--- a/src/handlers/inventory/export.mjs
++++ b/src/handlers/inventory/export.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the export request of inventory.
+ export function handle(input) {
+   const value = input.qty * 8
+-  log.logEvent(`inventory.export ${input.id} started`, { user: input.user })
++  emit('info', `inventory.export ${input.id} started`, { user: input.user })
+   if (value > 8000) {
+-    log.logEvent('inventory.export over the limit', {}, 'error')
++    emit('error', 'inventory.export over the limit')
+   }
+-  log.logEvent(`inventory.export ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.export ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/inventory/import.mjs b/src/handlers/inventory/import.mjs
+index 529a00e..1b2a45c 100644
+--- a/src/handlers/inventory/import.mjs
++++ b/src/handlers/inventory/import.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the import request of inventory.
+ export function handle(input) {
+   const value = input.amount * 5
+-  record(`inventory.import ${input.id} started`, { user: input.user })
++  emit('info', `inventory.import ${input.id} started`, { user: input.user })
+   if (value > 3000) {
+-    record('inventory.import over the limit', {}, 'debug')
++    emit('debug', 'inventory.import over the limit')
+   }
+-  record(`inventory.import ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.import ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/inventory/lock.mjs b/src/handlers/inventory/lock.mjs
+index 1b38e96..a629b85 100644
+--- a/src/handlers/inventory/lock.mjs
++++ b/src/handlers/inventory/lock.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the lock request of inventory.
+ export function handle(input) {
+   const value = input.qty * 8
+-  logEvent(`inventory.lock ${input.id} started`, { user: input.user })
++  emit('info', `inventory.lock ${input.id} started`, { user: input.user })
+   if (value > 5000) {
+-    logEvent('inventory.lock over the limit', { value, limit: 5000 }, 'error')
++    emit('error', 'inventory.lock over the limit', { value, limit: 5000 })
+   }
+-  logEvent(`inventory.lock ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.lock ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/handlers/inventory/merge.mjs b/src/handlers/inventory/merge.mjs
+index 464ed06..397ba2e 100644
+--- a/src/handlers/inventory/merge.mjs
++++ b/src/handlers/inventory/merge.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the merge request of inventory.
+ export function handle(input) {
+   const value = input.amount * 7
+-  record(`inventory.merge ${input.id} started`, { user: input.user })
++  emit('info', `inventory.merge ${input.id} started`, { user: input.user })
+   if (value > 8000) {
+-    record('inventory.merge over the limit', { value, limit: 8000 }, 'error')
++    emit('error', 'inventory.merge over the limit', { value, limit: 8000 })
+   }
+-  record(`inventory.merge ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.merge ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/inventory/notify.mjs b/src/handlers/inventory/notify.mjs
+index 302d7be..780d17f 100644
+--- a/src/handlers/inventory/notify.mjs
++++ b/src/handlers/inventory/notify.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the notify request of inventory.
+ export function handle(input) {
+   const value = input.amount * 8
+-  logEvent(`inventory.notify ${input.id} started`)
++  emit('info', `inventory.notify ${input.id} started`)
+   if (value > 2000) {
+-    logEvent('inventory.notify over the limit', { value, limit: 2000 }, 'warn')
++    emit('warn', 'inventory.notify over the limit', { value, limit: 2000 })
+   }
+-  logEvent(`inventory.notify ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.notify ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 2000, value }
+ }
+diff --git a/src/handlers/inventory/refund.mjs b/src/handlers/inventory/refund.mjs
+index 82d1df6..6aed847 100644
+--- a/src/handlers/inventory/refund.mjs
++++ b/src/handlers/inventory/refund.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the refund request of inventory.
+ export function handle(input) {
+   const value = input.amount * 6
+-  logEvent(`inventory.refund ${input.id} started`, { user: input.user })
++  emit('info', `inventory.refund ${input.id} started`, { user: input.user })
+   if (value > 5000) {
+-    logEvent('inventory.refund over the limit', { value, limit: 5000 }, 'debug')
++    emit('debug', 'inventory.refund over the limit', { value, limit: 5000 })
+   }
+-  logEvent(`inventory.refund ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.refund ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/handlers/inventory/reject.mjs b/src/handlers/inventory/reject.mjs
+index 944cdaf..aebe1c3 100644
+--- a/src/handlers/inventory/reject.mjs
++++ b/src/handlers/inventory/reject.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the reject request of inventory.
+ export function handle(input) {
+   const value = input.amount * 6
+-  record(`inventory.reject ${input.id} started`)
++  emit('info', `inventory.reject ${input.id} started`)
+   if (value > 3000) {
+-    record('inventory.reject over the limit', { value, limit: 3000 }, 'warn')
++    emit('warn', 'inventory.reject over the limit', { value, limit: 3000 })
+   }
+-  record(`inventory.reject ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `inventory.reject ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/inventory/restore.mjs b/src/handlers/inventory/restore.mjs
+index c40b9a0..2e5a1d1 100644
+--- a/src/handlers/inventory/restore.mjs
++++ b/src/handlers/inventory/restore.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the restore request of inventory.
+ export function handle(input) {
+   const value = input.qty * 5
+-  logEvent(`inventory.restore ${input.id} started`, { user: input.user })
++  emit('info', `inventory.restore ${input.id} started`, { user: input.user })
+   if (value > 6000) {
+-    logEvent('inventory.restore over the limit', { value, limit: 6000 }, 'debug')
++    emit('debug', 'inventory.restore over the limit', { value, limit: 6000 })
+   }
+-  logEvent(`inventory.restore ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.restore ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/inventory/split.mjs b/src/handlers/inventory/split.mjs
+index 782b487..6b13644 100644
+--- a/src/handlers/inventory/split.mjs
++++ b/src/handlers/inventory/split.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the split request of inventory.
+ export function handle(input) {
+   const value = input.qty * 8
+-  log.logEvent(`inventory.split ${input.id} started`)
++  emit('info', `inventory.split ${input.id} started`)
+   if (value > 3000) {
+-    log.logEvent('inventory.split over the limit', {}, 'warn')
++    emit('warn', 'inventory.split over the limit')
+   }
+-  log.logEvent(`inventory.split ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.split ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/inventory/unlock.mjs b/src/handlers/inventory/unlock.mjs
+index b524d91..becf943 100644
+--- a/src/handlers/inventory/unlock.mjs
++++ b/src/handlers/inventory/unlock.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../../lib/log.mjs'
+ import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the unlock request of inventory.
+ export function handle(input) {
+   const value = input.amount * 3
+-  logEvent(`inventory.unlock ${input.id} started`)
++  emit('info', `inventory.unlock ${input.id} started`)
+   if (value > 8000) {
+-    logEvent('inventory.unlock over the limit', { value, limit: 8000 }, 'error')
++    emit('error', 'inventory.unlock over the limit', { value, limit: 8000 })
+   }
+   emit('info', `inventory.unlock ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+diff --git a/src/handlers/inventory/untag.mjs b/src/handlers/inventory/untag.mjs
+index 68d9fc2..c7e2a7c 100644
+--- a/src/handlers/inventory/untag.mjs
++++ b/src/handlers/inventory/untag.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the untag request of inventory.
+ export function handle(input) {
+   const value = input.amount * 5
+-  logEvent(`inventory.untag ${input.id} started`, { user: input.user })
++  emit('info', `inventory.untag ${input.id} started`, { user: input.user })
+   if (value > 9000) {
+-    logEvent('inventory.untag over the limit', {}, 'warn')
++    emit('warn', 'inventory.untag over the limit')
+   }
+-  logEvent(`inventory.untag ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `inventory.untag ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+ }
+diff --git a/src/handlers/inventory/update.mjs b/src/handlers/inventory/update.mjs
+index ea1ed3e..a86f04c 100644
+--- a/src/handlers/inventory/update.mjs
++++ b/src/handlers/inventory/update.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the update request of inventory.
+ export function handle(input) {
+   const value = input.amount * 7
+-  log.logEvent(`inventory.update ${input.id} started`, { user: input.user })
++  emit('info', `inventory.update ${input.id} started`, { user: input.user })
+   if (value > 4000) {
+-    log.logEvent('inventory.update over the limit', { value, limit: 4000 }, 'debug')
++    emit('debug', 'inventory.update over the limit', { value, limit: 4000 })
+   }
+-  log.logEvent(`inventory.update ${input.id} done`, { id: input.id, value })
++  emit('info', `inventory.update ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+ }
+diff --git a/src/handlers/orders/approve.mjs b/src/handlers/orders/approve.mjs
+index decc3cf..8928e2e 100644
+--- a/src/handlers/orders/approve.mjs
++++ b/src/handlers/orders/approve.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the approve request of orders.
+ export function handle(input) {
+   const value = input.amount * 6
+-  logEvent(`orders.approve ${input.id} started`, { user: input.user })
++  emit('info', `orders.approve ${input.id} started`, { user: input.user })
+   if (value > 8000) {
+-    logEvent('orders.approve over the limit', {}, 'error')
++    emit('error', 'orders.approve over the limit')
+   }
+-  logEvent(`orders.approve ${input.id} done`, { id: input.id, value })
++  emit('info', `orders.approve ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/orders/archive.mjs b/src/handlers/orders/archive.mjs
+index 8ddc1c0..9a513f3 100644
+--- a/src/handlers/orders/archive.mjs
++++ b/src/handlers/orders/archive.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the archive request of orders.
+ export function handle(input) {
+   const value = input.qty * 5
+-  logEvent(`orders.archive ${input.id} started`, { user: input.user })
++  emit('info', `orders.archive ${input.id} started`, { user: input.user })
+   if (value > 5000) {
+-    logEvent('orders.archive over the limit', { value, limit: 5000 }, 'warn')
++    emit('warn', 'orders.archive over the limit', { value, limit: 5000 })
+   }
+-  logEvent(`orders.archive ${input.id} done`, { id: input.id, value })
++  emit('info', `orders.archive ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/handlers/orders/assign.mjs b/src/handlers/orders/assign.mjs
+index 1175be7..ccff020 100644
+--- a/src/handlers/orders/assign.mjs
++++ b/src/handlers/orders/assign.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the assign request of orders.
+ export function handle(input) {
+   const value = input.amount * 3
+-  logEvent(`orders.assign ${input.id} started`, { user: input.user })
++  emit('info', `orders.assign ${input.id} started`, { user: input.user })
+   if (value > 8000) {
+-    logEvent('orders.assign over the limit', {}, 'warn')
++    emit('warn', 'orders.assign over the limit')
+   }
+-  logEvent(`orders.assign ${input.id} done`, { id: input.id, value })
++  emit('info', `orders.assign ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/orders/close.mjs b/src/handlers/orders/close.mjs
+index ca9a38b..2cba347 100644
+--- a/src/handlers/orders/close.mjs
++++ b/src/handlers/orders/close.mjs
+@@ -1,22 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the close request of orders.
+ export function handle(input) {
+   const value = input.amount * 6
+-  logEvent(
+-    `orders.close ${input.id} started`,
+-    { user: input.user },
+-  )
++  emit('info', `orders.close ${input.id} started`, { user: input.user })
+   if (value > 5000) {
+-    logEvent(
+-      'orders.close over the limit',
+-      { value, limit: 5000 },
+-      'debug',
+-    )
++    emit('debug', 'orders.close over the limit', { value, limit: 5000 })
+   }
+-  logEvent(
+-    `orders.close ${input.id} done`,
+-    { id: input.id, value },
+-  )
++  emit('info', `orders.close ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/handlers/orders/export.mjs b/src/handlers/orders/export.mjs
+index a11439b..50b8e3b 100644
+--- a/src/handlers/orders/export.mjs
++++ b/src/handlers/orders/export.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the export request of orders.
+ export function handle(input) {
+   const value = input.amount * 8
+-  record(`orders.export ${input.id} started`, { user: input.user })
++  emit('info', `orders.export ${input.id} started`, { user: input.user })
+   if (value > 6000) {
+-    record('orders.export over the limit', {}, 'warn')
++    emit('warn', 'orders.export over the limit')
+   }
+-  record(`orders.export ${input.id} done`, { id: input.id, value })
++  emit('info', `orders.export ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/orders/lock.mjs b/src/handlers/orders/lock.mjs
+index 242a469..da06c88 100644
+--- a/src/handlers/orders/lock.mjs
++++ b/src/handlers/orders/lock.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the lock request of orders.
+ export function handle(input) {
+   const value = input.amount * 2
+-  record(`orders.lock ${input.id} started`, { user: input.user })
++  emit('info', `orders.lock ${input.id} started`, { user: input.user })
+   if (value > 5000) {
+-    record('orders.lock over the limit', { value, limit: 5000 }, 'warn')
++    emit('warn', 'orders.lock over the limit', { value, limit: 5000 })
+   }
+-  record(`orders.lock ${input.id} done`, { id: input.id, value })
++  emit('info', `orders.lock ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/handlers/orders/merge.mjs b/src/handlers/orders/merge.mjs
+index 5a10701..b645c2d 100644
+--- a/src/handlers/orders/merge.mjs
++++ b/src/handlers/orders/merge.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the merge request of orders.
+ export function handle(input) {
+   const value = input.qty * 2
+-  logEvent(`orders.merge ${input.id} started`)
++  emit('info', `orders.merge ${input.id} started`)
+   if (value > 7000) {
+-    logEvent('orders.merge over the limit', { value, limit: 7000 }, 'error')
++    emit('error', 'orders.merge over the limit', { value, limit: 7000 })
+   }
+-  logEvent(`orders.merge ${input.id} done`, { id: input.id, value })
++  emit('info', `orders.merge ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 7000, value }
+ }
+diff --git a/src/handlers/orders/notify.mjs b/src/handlers/orders/notify.mjs
+index 81543de..1567268 100644
+--- a/src/handlers/orders/notify.mjs
++++ b/src/handlers/orders/notify.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the notify request of orders.
+ export function handle(input) {
+   const value = input.amount * 6
+-  logEvent(`orders.notify ${input.id} started`, { user: input.user })
++  emit('info', `orders.notify ${input.id} started`, { user: input.user })
+   if (value > 7000) {
+-    logEvent('orders.notify over the limit', { value, limit: 7000 }, 'debug')
++    emit('debug', 'orders.notify over the limit', { value, limit: 7000 })
+   }
+-  logEvent(`orders.notify ${input.id} done`, { id: input.id, value })
++  emit('info', `orders.notify ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 7000, value }
+ }
+diff --git a/src/handlers/orders/refund.mjs b/src/handlers/orders/refund.mjs
+index 8eb91b0..68ed1ac 100644
+--- a/src/handlers/orders/refund.mjs
++++ b/src/handlers/orders/refund.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the refund request of orders.
+ export function handle(input) {
+   const value = input.qty * 8
+-  logEvent(`orders.refund ${input.id} started`)
++  emit('info', `orders.refund ${input.id} started`)
+   if (value > 2000) {
+-    logEvent('orders.refund over the limit', {}, 'debug')
++    emit('debug', 'orders.refund over the limit')
+   }
+-  logEvent(`orders.refund ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `orders.refund ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 2000, value }
+ }
+diff --git a/src/handlers/orders/reject.mjs b/src/handlers/orders/reject.mjs
+index cfa18b9..b90f493 100644
+--- a/src/handlers/orders/reject.mjs
++++ b/src/handlers/orders/reject.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the reject request of orders.
+ export function handle(input) {
+   const value = input.qty * 3
+-  logEvent(`orders.reject ${input.id} started`, { user: input.user })
++  emit('info', `orders.reject ${input.id} started`, { user: input.user })
+   if (value > 7000) {
+-    logEvent('orders.reject over the limit', {}, 'debug')
++    emit('debug', 'orders.reject over the limit')
+   }
+-  logEvent(`orders.reject ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `orders.reject ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 7000, value }
+ }
+diff --git a/src/handlers/orders/restore.mjs b/src/handlers/orders/restore.mjs
+index 4a3a69c..a8ce854 100644
+--- a/src/handlers/orders/restore.mjs
++++ b/src/handlers/orders/restore.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the restore request of orders.
+ export function handle(input) {
+   const value = input.qty * 4
+-  logEvent(`orders.restore ${input.id} started`, { user: input.user })
++  emit('info', `orders.restore ${input.id} started`, { user: input.user })
+   if (value > 6000) {
+-    logEvent('orders.restore over the limit', { value, limit: 6000 }, 'error')
++    emit('error', 'orders.restore over the limit', { value, limit: 6000 })
+   }
+-  logEvent(`orders.restore ${input.id} done`, { id: input.id, value })
++  emit('info', `orders.restore ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/orders/unlock.mjs b/src/handlers/orders/unlock.mjs
+index 8fddd4f..a5b6a66 100644
+--- a/src/handlers/orders/unlock.mjs
++++ b/src/handlers/orders/unlock.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../../lib/log.mjs'
+ import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the unlock request of orders.
+ export function handle(input) {
+   const value = input.amount * 2
+-  logEvent(`orders.unlock ${input.id} started`)
++  emit('info', `orders.unlock ${input.id} started`)
+   if (value > 9000) {
+-    logEvent('orders.unlock over the limit', {}, 'warn')
++    emit('warn', 'orders.unlock over the limit')
+   }
+   emit('debug', `orders.unlock ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+diff --git a/src/handlers/orders/untag.mjs b/src/handlers/orders/untag.mjs
+index 7f2bc45..c23c52d 100644
+--- a/src/handlers/orders/untag.mjs
++++ b/src/handlers/orders/untag.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../../lib/log.mjs'
+ import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the untag request of orders.
+ export function handle(input) {
+   const value = input.amount * 6
+-  logEvent(`orders.untag ${input.id} started`, { user: input.user })
++  emit('info', `orders.untag ${input.id} started`, { user: input.user })
+   if (value > 8000) {
+-    logEvent('orders.untag over the limit', { value, limit: 8000 }, 'warn')
++    emit('warn', 'orders.untag over the limit', { value, limit: 8000 })
+   }
+   emit('info', `orders.untag ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+diff --git a/src/handlers/orders/update.mjs b/src/handlers/orders/update.mjs
+index 5087e03..69fe90b 100644
+--- a/src/handlers/orders/update.mjs
++++ b/src/handlers/orders/update.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the update request of orders.
+ export function handle(input) {
+   const value = input.qty * 7
+-  logEvent(`orders.update ${input.id} started`, { user: input.user })
++  emit('info', `orders.update ${input.id} started`, { user: input.user })
+   if (value > 9000) {
+-    logEvent('orders.update over the limit', {}, 'error')
++    emit('error', 'orders.update over the limit')
+   }
+-  logEvent(`orders.update ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `orders.update ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+ }
+diff --git a/src/handlers/shipping/approve.mjs b/src/handlers/shipping/approve.mjs
+index d455f15..a520696 100644
+--- a/src/handlers/shipping/approve.mjs
++++ b/src/handlers/shipping/approve.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the approve request of shipping.
+ export function handle(input) {
+   const value = input.amount * 2
+-  record(`shipping.approve ${input.id} started`)
++  emit('info', `shipping.approve ${input.id} started`)
+   if (value > 7000) {
+-    record('shipping.approve over the limit', { value, limit: 7000 }, 'debug')
++    emit('debug', 'shipping.approve over the limit', { value, limit: 7000 })
+   }
+-  record(`shipping.approve ${input.id} done`, { id: input.id, value })
++  emit('info', `shipping.approve ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 7000, value }
+ }
+diff --git a/src/handlers/shipping/assign.mjs b/src/handlers/shipping/assign.mjs
+index 9fe2638..0b83d4d 100644
+--- a/src/handlers/shipping/assign.mjs
++++ b/src/handlers/shipping/assign.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the assign request of shipping.
+ export function handle(input) {
+   const value = input.qty * 8
+-  log.logEvent(`shipping.assign ${input.id} started`, { user: input.user })
++  emit('info', `shipping.assign ${input.id} started`, { user: input.user })
+   if (value > 8000) {
+-    log.logEvent('shipping.assign over the limit', { value, limit: 8000 }, 'debug')
++    emit('debug', 'shipping.assign over the limit', { value, limit: 8000 })
+   }
+-  log.logEvent(`shipping.assign ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `shipping.assign ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/shipping/create.mjs b/src/handlers/shipping/create.mjs
+index 23fba3d..26e15d7 100644
+--- a/src/handlers/shipping/create.mjs
++++ b/src/handlers/shipping/create.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the create request of shipping.
+ export function handle(input) {
+   const value = input.amount * 3
+-  record(`shipping.create ${input.id} started`)
++  emit('info', `shipping.create ${input.id} started`)
+   if (value > 4000) {
+-    record('shipping.create over the limit', { value, limit: 4000 }, 'debug')
++    emit('debug', 'shipping.create over the limit', { value, limit: 4000 })
+   }
+-  record(`shipping.create ${input.id} done`, { id: input.id, value })
++  emit('info', `shipping.create ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+ }
+diff --git a/src/handlers/shipping/lock.mjs b/src/handlers/shipping/lock.mjs
+index f5f9fb4..b2387c5 100644
+--- a/src/handlers/shipping/lock.mjs
++++ b/src/handlers/shipping/lock.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the lock request of shipping.
+ export function handle(input) {
+   const value = input.amount * 6
+-  log.logEvent(`shipping.lock ${input.id} started`)
++  emit('info', `shipping.lock ${input.id} started`)
+   if (value > 8000) {
+-    log.logEvent('shipping.lock over the limit', { value, limit: 8000 }, 'debug')
++    emit('debug', 'shipping.lock over the limit', { value, limit: 8000 })
+   }
+-  log.logEvent(`shipping.lock ${input.id} done`, { id: input.id, value })
++  emit('info', `shipping.lock ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/shipping/merge.mjs b/src/handlers/shipping/merge.mjs
+index a74a82e..c15f732 100644
+--- a/src/handlers/shipping/merge.mjs
++++ b/src/handlers/shipping/merge.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../../lib/log.mjs'
+ import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the merge request of shipping.
+ export function handle(input) {
+   const value = input.qty * 7
+-  logEvent(`shipping.merge ${input.id} started`, { user: input.user })
++  emit('info', `shipping.merge ${input.id} started`, { user: input.user })
+   if (value > 9000) {
+-    logEvent('shipping.merge over the limit', { value, limit: 9000 }, 'error')
++    emit('error', 'shipping.merge over the limit', { value, limit: 9000 })
+   }
+   emit('info', `shipping.merge ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+diff --git a/src/handlers/shipping/notify.mjs b/src/handlers/shipping/notify.mjs
+index e4c26b3..186b718 100644
+--- a/src/handlers/shipping/notify.mjs
++++ b/src/handlers/shipping/notify.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the notify request of shipping.
+ export function handle(input) {
+   const value = input.amount * 5
+-  record(`shipping.notify ${input.id} started`)
++  emit('info', `shipping.notify ${input.id} started`)
+   if (value > 3000) {
+-    record('shipping.notify over the limit', { value, limit: 3000 }, 'warn')
++    emit('warn', 'shipping.notify over the limit', { value, limit: 3000 })
+   }
+-  record(`shipping.notify ${input.id} done`, { id: input.id, value })
++  emit('info', `shipping.notify ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/shipping/reject.mjs b/src/handlers/shipping/reject.mjs
+index 0336683..6f7a72b 100644
+--- a/src/handlers/shipping/reject.mjs
++++ b/src/handlers/shipping/reject.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the reject request of shipping.
+ export function handle(input) {
+   const value = input.amount * 4
+-  logEvent(`shipping.reject ${input.id} started`, { user: input.user })
++  emit('info', `shipping.reject ${input.id} started`, { user: input.user })
+   if (value > 3000) {
+-    logEvent('shipping.reject over the limit', {}, 'debug')
++    emit('debug', 'shipping.reject over the limit')
+   }
+-  logEvent(`shipping.reject ${input.id} done`, { id: input.id, value })
++  emit('info', `shipping.reject ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/shipping/restore.mjs b/src/handlers/shipping/restore.mjs
+index 849804c..af81665 100644
+--- a/src/handlers/shipping/restore.mjs
++++ b/src/handlers/shipping/restore.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the restore request of shipping.
+ export function handle(input) {
+   const value = input.qty * 5
+-  record(`shipping.restore ${input.id} started`)
++  emit('info', `shipping.restore ${input.id} started`)
+   if (value > 2000) {
+-    record('shipping.restore over the limit', {}, 'warn')
++    emit('warn', 'shipping.restore over the limit')
+   }
+-  record(`shipping.restore ${input.id} done`, { id: input.id, value })
++  emit('info', `shipping.restore ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 2000, value }
+ }
+diff --git a/src/handlers/shipping/split.mjs b/src/handlers/shipping/split.mjs
+index bce94dc..4953a18 100644
+--- a/src/handlers/shipping/split.mjs
++++ b/src/handlers/shipping/split.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the split request of shipping.
+ export function handle(input) {
+   const value = input.amount * 7
+-  logEvent(`shipping.split ${input.id} started`)
++  emit('info', `shipping.split ${input.id} started`)
+   if (value > 9000) {
+-    logEvent('shipping.split over the limit', { value, limit: 9000 }, 'error')
++    emit('error', 'shipping.split over the limit', { value, limit: 9000 })
+   }
+-  logEvent(`shipping.split ${input.id} done`, { id: input.id, value })
++  emit('info', `shipping.split ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+ }
+diff --git a/src/handlers/shipping/tag.mjs b/src/handlers/shipping/tag.mjs
+index b5746ea..09e6982 100644
+--- a/src/handlers/shipping/tag.mjs
++++ b/src/handlers/shipping/tag.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the tag request of shipping.
+ export function handle(input) {
+   const value = input.qty * 2
+-  logEvent(`shipping.tag ${input.id} started`, { user: input.user })
++  emit('info', `shipping.tag ${input.id} started`, { user: input.user })
+   if (value > 4000) {
+-    logEvent('shipping.tag over the limit', {}, 'debug')
++    emit('debug', 'shipping.tag over the limit')
+   }
+-  logEvent(`shipping.tag ${input.id} done`, { id: input.id, value })
++  emit('info', `shipping.tag ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+ }
+diff --git a/src/handlers/shipping/untag.mjs b/src/handlers/shipping/untag.mjs
+index 1980306..78bd800 100644
+--- a/src/handlers/shipping/untag.mjs
++++ b/src/handlers/shipping/untag.mjs
+@@ -1,20 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the untag request of shipping.
+ export function handle(input) {
+   const value = input.qty * 8
+-  logEvent(`shipping.untag ${input.id} started`)
++  emit('info', `shipping.untag ${input.id} started`)
+   if (value > 8000) {
+-    logEvent(
+-      'shipping.untag over the limit',
+-      { value, limit: 8000 },
+-      'error',
+-    )
++    emit('error', 'shipping.untag over the limit', { value, limit: 8000 })
+   }
+-  logEvent(
+-    `shipping.untag ${input.id} done`,
+-    { id: input.id, value },
+-    'debug',
+-  )
++  emit('debug', `shipping.untag ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/shipping/update.mjs b/src/handlers/shipping/update.mjs
+index 3b06ba7..29dc3ee 100644
+--- a/src/handlers/shipping/update.mjs
++++ b/src/handlers/shipping/update.mjs
+@@ -1,22 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the update request of shipping.
+ export function handle(input) {
+   const value = input.amount * 8
+-  logEvent(
+-    `shipping.update ${input.id} started`,
+-    { user: input.user },
+-  )
++  emit('info', `shipping.update ${input.id} started`, { user: input.user })
+   if (value > 7000) {
+-    logEvent(
+-      'shipping.update over the limit',
+-      { value, limit: 7000 },
+-      'debug',
+-    )
++    emit('debug', 'shipping.update over the limit', { value, limit: 7000 })
+   }
+-  logEvent(
+-    `shipping.update ${input.id} done`,
+-    { id: input.id, value },
+-  )
++  emit('info', `shipping.update ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 7000, value }
+ }
+diff --git a/src/handlers/users/approve.mjs b/src/handlers/users/approve.mjs
+index 04796e0..870952a 100644
+--- a/src/handlers/users/approve.mjs
++++ b/src/handlers/users/approve.mjs
+@@ -1,23 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the approve request of users.
+ export function handle(input) {
+   const value = input.qty * 7
+-  logEvent(
+-    `users.approve ${input.id} started`,
+-    { user: input.user },
+-  )
++  emit('info', `users.approve ${input.id} started`, { user: input.user })
+   if (value > 5000) {
+-    logEvent(
+-      'users.approve over the limit',
+-      {},
+-      'debug',
+-    )
++    emit('debug', 'users.approve over the limit')
+   }
+-  logEvent(
+-    `users.approve ${input.id} done`,
+-    { id: input.id, value },
+-    'debug',
+-  )
++  emit('debug', `users.approve ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/handlers/users/archive.mjs b/src/handlers/users/archive.mjs
+index 3388163..efe0022 100644
+--- a/src/handlers/users/archive.mjs
++++ b/src/handlers/users/archive.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the archive request of users.
+ export function handle(input) {
+   const value = input.qty * 4
+-  record(`users.archive ${input.id} started`, { user: input.user })
++  emit('info', `users.archive ${input.id} started`, { user: input.user })
+   if (value > 6000) {
+-    record('users.archive over the limit', { value, limit: 6000 }, 'debug')
++    emit('debug', 'users.archive over the limit', { value, limit: 6000 })
+   }
+-  record(`users.archive ${input.id} done`, { id: input.id, value })
++  emit('info', `users.archive ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/users/assign.mjs b/src/handlers/users/assign.mjs
+index 8fed80f..849ba02 100644
+--- a/src/handlers/users/assign.mjs
++++ b/src/handlers/users/assign.mjs
+@@ -1,23 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the assign request of users.
+ export function handle(input) {
+   const value = input.qty * 4
+-  logEvent(
+-    `users.assign ${input.id} started`,
+-    { user: input.user },
+-  )
++  emit('info', `users.assign ${input.id} started`, { user: input.user })
+   if (value > 4000) {
+-    logEvent(
+-      'users.assign over the limit',
+-      { value, limit: 4000 },
+-      'error',
+-    )
++    emit('error', 'users.assign over the limit', { value, limit: 4000 })
+   }
+-  logEvent(
+-    `users.assign ${input.id} done`,
+-    { id: input.id, value },
+-    'debug',
+-  )
++  emit('debug', `users.assign ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+ }
+diff --git a/src/handlers/users/cancel.mjs b/src/handlers/users/cancel.mjs
+index 785ad94..7c1fe55 100644
+--- a/src/handlers/users/cancel.mjs
++++ b/src/handlers/users/cancel.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the cancel request of users.
+ export function handle(input) {
+   const value = input.amount * 6
+-  log.logEvent(`users.cancel ${input.id} started`, { user: input.user })
++  emit('info', `users.cancel ${input.id} started`, { user: input.user })
+   if (value > 3000) {
+-    log.logEvent('users.cancel over the limit', { value, limit: 3000 }, 'debug')
++    emit('debug', 'users.cancel over the limit', { value, limit: 3000 })
+   }
+-  log.logEvent(`users.cancel ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `users.cancel ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/users/close.mjs b/src/handlers/users/close.mjs
+index c27215d..4e5c1f9 100644
+--- a/src/handlers/users/close.mjs
++++ b/src/handlers/users/close.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the close request of users.
+ export function handle(input) {
+   const value = input.amount * 8
+-  record(`users.close ${input.id} started`)
++  emit('info', `users.close ${input.id} started`)
+   if (value > 6000) {
+-    record('users.close over the limit', {}, 'warn')
++    emit('warn', 'users.close over the limit')
+   }
+-  record(`users.close ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `users.close ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/users/create.mjs b/src/handlers/users/create.mjs
+index 20b9a17..9177448 100644
+--- a/src/handlers/users/create.mjs
++++ b/src/handlers/users/create.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the create request of users.
+ export function handle(input) {
+   const value = input.amount * 5
+-  logEvent(`users.create ${input.id} started`, { user: input.user })
++  emit('info', `users.create ${input.id} started`, { user: input.user })
+   if (value > 6000) {
+-    logEvent('users.create over the limit', { value, limit: 6000 }, 'debug')
++    emit('debug', 'users.create over the limit', { value, limit: 6000 })
+   }
+-  logEvent(`users.create ${input.id} done`, { id: input.id, value })
++  emit('info', `users.create ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/users/export.mjs b/src/handlers/users/export.mjs
+index 223ec74..420a123 100644
+--- a/src/handlers/users/export.mjs
++++ b/src/handlers/users/export.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the export request of users.
+ export function handle(input) {
+   const value = input.amount * 7
+-  logEvent(`users.export ${input.id} started`)
++  emit('info', `users.export ${input.id} started`)
+   if (value > 8000) {
+-    logEvent('users.export over the limit', {}, 'error')
++    emit('error', 'users.export over the limit')
+   }
+-  logEvent(`users.export ${input.id} done`, { id: input.id, value })
++  emit('info', `users.export ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/users/merge.mjs b/src/handlers/users/merge.mjs
+index 4615fe8..e3d40a6 100644
+--- a/src/handlers/users/merge.mjs
++++ b/src/handlers/users/merge.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the merge request of users.
+ export function handle(input) {
+   const value = input.qty * 7
+-  logEvent(`users.merge ${input.id} started`)
++  emit('info', `users.merge ${input.id} started`)
+   if (value > 8000) {
+-    logEvent('users.merge over the limit', { value, limit: 8000 }, 'debug')
++    emit('debug', 'users.merge over the limit', { value, limit: 8000 })
+   }
+-  logEvent(`users.merge ${input.id} done`, { id: input.id, value })
++  emit('info', `users.merge ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/users/refund.mjs b/src/handlers/users/refund.mjs
+index f57425b..7d32bfe 100644
+--- a/src/handlers/users/refund.mjs
++++ b/src/handlers/users/refund.mjs
+@@ -1,23 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the refund request of users.
+ export function handle(input) {
+   const value = input.qty * 3
+-  logEvent(
+-    `users.refund ${input.id} started`,
+-    { user: input.user },
+-  )
++  emit('info', `users.refund ${input.id} started`, { user: input.user })
+   if (value > 8000) {
+-    logEvent(
+-      'users.refund over the limit',
+-      { value, limit: 8000 },
+-      'debug',
+-    )
++    emit('debug', 'users.refund over the limit', { value, limit: 8000 })
+   }
+-  logEvent(
+-    `users.refund ${input.id} done`,
+-    { id: input.id, value },
+-    'debug',
+-  )
++  emit('debug', `users.refund ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/users/reject.mjs b/src/handlers/users/reject.mjs
+index ed749f0..136352e 100644
+--- a/src/handlers/users/reject.mjs
++++ b/src/handlers/users/reject.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the reject request of users.
+ export function handle(input) {
+   const value = input.amount * 3
+-  logEvent(`users.reject ${input.id} started`, { user: input.user })
++  emit('info', `users.reject ${input.id} started`, { user: input.user })
+   if (value > 3000) {
+-    logEvent('users.reject over the limit', { value, limit: 3000 }, 'error')
++    emit('error', 'users.reject over the limit', { value, limit: 3000 })
+   }
+-  logEvent(`users.reject ${input.id} done`, { id: input.id, value })
++  emit('info', `users.reject ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 3000, value }
+ }
+diff --git a/src/handlers/users/restore.mjs b/src/handlers/users/restore.mjs
+index 95b32c3..9883a7d 100644
+--- a/src/handlers/users/restore.mjs
++++ b/src/handlers/users/restore.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the restore request of users.
+ export function handle(input) {
+   const value = input.qty * 6
+-  logEvent(`users.restore ${input.id} started`, { user: input.user })
++  emit('info', `users.restore ${input.id} started`, { user: input.user })
+   if (value > 6000) {
+-    logEvent('users.restore over the limit', { value, limit: 6000 }, 'error')
++    emit('error', 'users.restore over the limit', { value, limit: 6000 })
+   }
+-  logEvent(`users.restore ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `users.restore ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 6000, value }
+ }
+diff --git a/src/handlers/users/split.mjs b/src/handlers/users/split.mjs
+index 66f2bb8..83c821c 100644
+--- a/src/handlers/users/split.mjs
++++ b/src/handlers/users/split.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the split request of users.
+ export function handle(input) {
+   const value = input.qty * 4
+-  log.logEvent(`users.split ${input.id} started`, { user: input.user })
++  emit('info', `users.split ${input.id} started`, { user: input.user })
+   if (value > 7000) {
+-    log.logEvent('users.split over the limit', { value, limit: 7000 }, 'error')
++    emit('error', 'users.split over the limit', { value, limit: 7000 })
+   }
+-  log.logEvent(`users.split ${input.id} done`, { id: input.id, value })
++  emit('info', `users.split ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 7000, value }
+ }
+diff --git a/src/handlers/users/tag.mjs b/src/handlers/users/tag.mjs
+index 991e3b6..34166fb 100644
+--- a/src/handlers/users/tag.mjs
++++ b/src/handlers/users/tag.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the tag request of users.
+ export function handle(input) {
+   const value = input.qty * 8
+-  logEvent(`users.tag ${input.id} started`)
++  emit('info', `users.tag ${input.id} started`)
+   if (value > 9000) {
+-    logEvent('users.tag over the limit', {}, 'error')
++    emit('error', 'users.tag over the limit')
+   }
+-  logEvent(`users.tag ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `users.tag ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+ }
+diff --git a/src/handlers/users/unlock.mjs b/src/handlers/users/unlock.mjs
+index f81f1c0..746a3c7 100644
+--- a/src/handlers/users/unlock.mjs
++++ b/src/handlers/users/unlock.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the unlock request of users.
+ export function handle(input) {
+   const value = input.qty * 7
+-  log.logEvent(`users.unlock ${input.id} started`, { user: input.user })
++  emit('info', `users.unlock ${input.id} started`, { user: input.user })
+   if (value > 8000) {
+-    log.logEvent('users.unlock over the limit', { value, limit: 8000 }, 'warn')
++    emit('warn', 'users.unlock over the limit', { value, limit: 8000 })
+   }
+-  log.logEvent(`users.unlock ${input.id} done`, { id: input.id, value })
++  emit('info', `users.unlock ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/handlers/users/untag.mjs b/src/handlers/users/untag.mjs
+index 12e322c..420e2bc 100644
+--- a/src/handlers/users/untag.mjs
++++ b/src/handlers/users/untag.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the untag request of users.
+ export function handle(input) {
+   const value = input.amount * 4
+-  record(`users.untag ${input.id} started`)
++  emit('info', `users.untag ${input.id} started`)
+   if (value > 9000) {
+-    record('users.untag over the limit', { value, limit: 9000 }, 'error')
++    emit('error', 'users.untag over the limit', { value, limit: 9000 })
+   }
+-  record(`users.untag ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `users.untag ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+ }
+diff --git a/src/handlers/users/update.mjs b/src/handlers/users/update.mjs
+index 3fd8fab..9001f17 100644
+--- a/src/handlers/users/update.mjs
++++ b/src/handlers/users/update.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../../lib/log.mjs'
++import { emit } from '../../lib/logger.mjs'
+ 
+ // Handles the update request of users.
+ export function handle(input) {
+   const value = input.qty * 3
+-  logEvent(`users.update ${input.id} started`)
++  emit('info', `users.update ${input.id} started`)
+   if (value > 9000) {
+-    logEvent('users.update over the limit', { value, limit: 9000 }, 'error')
++    emit('error', 'users.update over the limit', { value, limit: 9000 })
+   }
+-  logEvent(`users.update ${input.id} done`, { id: input.id, value })
++  emit('info', `users.update ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+ }
+diff --git a/src/jobs/backup-ledger.mjs b/src/jobs/backup-ledger.mjs
+index a48fbd6..637a80d 100644
+--- a/src/jobs/backup-ledger.mjs
++++ b/src/jobs/backup-ledger.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The backup-ledger job.
+ export function run(input) {
+   const value = input.qty * 3
+-  logEvent(`jobs.backup-ledger ${input.id} started`)
++  emit('info', `jobs.backup-ledger ${input.id} started`)
+   if (value > 8000) {
+-    logEvent('jobs.backup-ledger over the limit', { value, limit: 8000 }, 'warn')
++    emit('warn', 'jobs.backup-ledger over the limit', { value, limit: 8000 })
+   }
+-  logEvent(`jobs.backup-ledger ${input.id} done`, { id: input.id, value }, 'debug')
++  emit('debug', `jobs.backup-ledger ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/jobs/check-certs.mjs b/src/jobs/check-certs.mjs
+index 5432505..edad1dc 100644
+--- a/src/jobs/check-certs.mjs
++++ b/src/jobs/check-certs.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The check-certs job.
+ export function run(input) {
+   const value = input.amount * 7
+-  logEvent(`jobs.check-certs ${input.id} started`, { user: input.user })
++  emit('info', `jobs.check-certs ${input.id} started`, { user: input.user })
+   if (value > 5000) {
+-    logEvent('jobs.check-certs over the limit', { value, limit: 5000 }, 'warn')
++    emit('warn', 'jobs.check-certs over the limit', { value, limit: 5000 })
+   }
+-  logEvent(`jobs.check-certs ${input.id} done`, { id: input.id, value })
++  emit('info', `jobs.check-certs ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/jobs/expire-carts.mjs b/src/jobs/expire-carts.mjs
+index f88f90a..4dabde2 100644
+--- a/src/jobs/expire-carts.mjs
++++ b/src/jobs/expire-carts.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The expire-carts job.
+ export function run(input) {
+   const value = input.qty * 3
+-  logEvent(`jobs.expire-carts ${input.id} started`, { user: input.user })
++  emit('info', `jobs.expire-carts ${input.id} started`, { user: input.user })
+   if (value > 5000) {
+-    logEvent('jobs.expire-carts over the limit', { value, limit: 5000 }, 'warn')
++    emit('warn', 'jobs.expire-carts over the limit', { value, limit: 5000 })
+   }
+-  logEvent(`jobs.expire-carts ${input.id} done`, { id: input.id, value })
++  emit('info', `jobs.expire-carts ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 5000, value }
+ }
+diff --git a/src/jobs/nightly-totals.mjs b/src/jobs/nightly-totals.mjs
+index d6dbba7..ded58af 100644
+--- a/src/jobs/nightly-totals.mjs
++++ b/src/jobs/nightly-totals.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../lib/log.mjs'
+ import { emit } from '../lib/logger.mjs'
+ 
+ // The nightly-totals job.
+ export function run(input) {
+   const value = input.amount * 2
+-  logEvent(`jobs.nightly-totals ${input.id} started`, { user: input.user })
++  emit('info', `jobs.nightly-totals ${input.id} started`, { user: input.user })
+   if (value > 2000) {
+-    logEvent('jobs.nightly-totals over the limit', { value, limit: 2000 }, 'debug')
++    emit('debug', 'jobs.nightly-totals over the limit', { value, limit: 2000 })
+   }
+   emit('info', `jobs.nightly-totals ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 2000, value }
+diff --git a/src/jobs/prune-drafts.mjs b/src/jobs/prune-drafts.mjs
+index c7c93b0..4f6f857 100644
+--- a/src/jobs/prune-drafts.mjs
++++ b/src/jobs/prune-drafts.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent as record } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The prune-drafts job.
+ export function run(input) {
+   const value = input.amount * 3
+-  record(`jobs.prune-drafts ${input.id} started`)
++  emit('info', `jobs.prune-drafts ${input.id} started`)
+   if (value > 9000) {
+-    record('jobs.prune-drafts over the limit', { value, limit: 9000 }, 'debug')
++    emit('debug', 'jobs.prune-drafts over the limit', { value, limit: 9000 })
+   }
+-  record(`jobs.prune-drafts ${input.id} done`, { id: input.id, value })
++  emit('info', `jobs.prune-drafts ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 9000, value }
+ }
+diff --git a/src/jobs/recalc-loyalty.mjs b/src/jobs/recalc-loyalty.mjs
+index aaaa1dc..95c0965 100644
+--- a/src/jobs/recalc-loyalty.mjs
++++ b/src/jobs/recalc-loyalty.mjs
+@@ -1,20 +1,12 @@
+-import { logEvent } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The recalc-loyalty job.
+ export function run(input) {
+   const value = input.qty * 3
+-  logEvent(`jobs.recalc-loyalty ${input.id} started`)
++  emit('info', `jobs.recalc-loyalty ${input.id} started`)
+   if (value > 8000) {
+-    logEvent(
+-      'jobs.recalc-loyalty over the limit',
+-      { value, limit: 8000 },
+-      'error',
+-    )
++    emit('error', 'jobs.recalc-loyalty over the limit', { value, limit: 8000 })
+   }
+-  logEvent(
+-    `jobs.recalc-loyalty ${input.id} done`,
+-    { id: input.id, value },
+-    'debug',
+-  )
++  emit('debug', `jobs.recalc-loyalty ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/jobs/reconcile-bank.mjs b/src/jobs/reconcile-bank.mjs
+index 4a74138..ec83176 100644
+--- a/src/jobs/reconcile-bank.mjs
++++ b/src/jobs/reconcile-bank.mjs
+@@ -1,23 +1,12 @@
+-import { logEvent } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The reconcile-bank job.
+ export function run(input) {
+   const value = input.qty * 6
+-  logEvent(
+-    `jobs.reconcile-bank ${input.id} started`,
+-    { user: input.user },
+-  )
++  emit('info', `jobs.reconcile-bank ${input.id} started`, { user: input.user })
+   if (value > 7000) {
+-    logEvent(
+-      'jobs.reconcile-bank over the limit',
+-      {},
+-      'error',
+-    )
++    emit('error', 'jobs.reconcile-bank over the limit')
+   }
+-  logEvent(
+-    `jobs.reconcile-bank ${input.id} done`,
+-    { id: input.id, value },
+-    'debug',
+-  )
++  emit('debug', `jobs.reconcile-bank ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 7000, value }
+ }
+diff --git a/src/jobs/renew-subscriptions.mjs b/src/jobs/renew-subscriptions.mjs
+index 670ff89..5a572ef 100644
+--- a/src/jobs/renew-subscriptions.mjs
++++ b/src/jobs/renew-subscriptions.mjs
+@@ -1,12 +1,11 @@
+-import { logEvent } from '../lib/log.mjs'
+ import { emit } from '../lib/logger.mjs'
+ 
+ // The renew-subscriptions job.
+ export function run(input) {
+   const value = input.qty * 7
+-  logEvent(`jobs.renew-subscriptions ${input.id} started`)
++  emit('info', `jobs.renew-subscriptions ${input.id} started`)
+   if (value > 4000) {
+-    logEvent('jobs.renew-subscriptions over the limit', { value, limit: 4000 }, 'debug')
++    emit('debug', 'jobs.renew-subscriptions over the limit', { value, limit: 4000 })
+   }
+   emit('debug', `jobs.renew-subscriptions ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+diff --git a/src/jobs/retry-payments.mjs b/src/jobs/retry-payments.mjs
+index ba24788..98e2e0d 100644
+--- a/src/jobs/retry-payments.mjs
++++ b/src/jobs/retry-payments.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The retry-payments job.
+ export function run(input) {
+   const value = input.amount * 7
+-  logEvent(`jobs.retry-payments ${input.id} started`)
++  emit('info', `jobs.retry-payments ${input.id} started`)
+   if (value > 4000) {
+-    logEvent('jobs.retry-payments over the limit', { value, limit: 4000 }, 'warn')
++    emit('warn', 'jobs.retry-payments over the limit', { value, limit: 4000 })
+   }
+-  logEvent(`jobs.retry-payments ${input.id} done`, { id: input.id, value })
++  emit('info', `jobs.retry-payments ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+ }
+diff --git a/src/jobs/rotate-keys.mjs b/src/jobs/rotate-keys.mjs
+index 33a2589..22dd4e0 100644
+--- a/src/jobs/rotate-keys.mjs
++++ b/src/jobs/rotate-keys.mjs
+@@ -1,22 +1,12 @@
+-import { logEvent } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The rotate-keys job.
+ export function run(input) {
+   const value = input.qty * 6
+-  logEvent(
+-    `jobs.rotate-keys ${input.id} started`,
+-    { user: input.user },
+-  )
++  emit('info', `jobs.rotate-keys ${input.id} started`, { user: input.user })
+   if (value > 2000) {
+-    logEvent(
+-      'jobs.rotate-keys over the limit',
+-      { value, limit: 2000 },
+-      'warn',
+-    )
++    emit('warn', 'jobs.rotate-keys over the limit', { value, limit: 2000 })
+   }
+-  logEvent(
+-    `jobs.rotate-keys ${input.id} done`,
+-    { id: input.id, value },
+-  )
++  emit('info', `jobs.rotate-keys ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 2000, value }
+ }
+diff --git a/src/jobs/send-digests.mjs b/src/jobs/send-digests.mjs
+index 4947cd1..455bb72 100644
+--- a/src/jobs/send-digests.mjs
++++ b/src/jobs/send-digests.mjs
+@@ -1,19 +1,12 @@
+-import { logEvent } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The send-digests job.
+ export function run(input) {
+   const value = input.qty * 3
+-  logEvent(`jobs.send-digests ${input.id} started`)
++  emit('info', `jobs.send-digests ${input.id} started`)
+   if (value > 8000) {
+-    logEvent(
+-      'jobs.send-digests over the limit',
+-      {},
+-      'debug',
+-    )
++    emit('debug', 'jobs.send-digests over the limit')
+   }
+-  logEvent(
+-    `jobs.send-digests ${input.id} done`,
+-    { id: input.id, value },
+-  )
++  emit('info', `jobs.send-digests ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 8000, value }
+ }
+diff --git a/src/jobs/sweep-uploads.mjs b/src/jobs/sweep-uploads.mjs
+index 001615c..3683424 100644
+--- a/src/jobs/sweep-uploads.mjs
++++ b/src/jobs/sweep-uploads.mjs
+@@ -1,12 +1,12 @@
+-import * as log from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The sweep-uploads job.
+ export function run(input) {
+   const value = input.amount * 3
+-  log.logEvent(`jobs.sweep-uploads ${input.id} started`, { user: input.user })
++  emit('info', `jobs.sweep-uploads ${input.id} started`, { user: input.user })
+   if (value > 2000) {
+-    log.logEvent('jobs.sweep-uploads over the limit', { value, limit: 2000 }, 'debug')
++    emit('debug', 'jobs.sweep-uploads over the limit', { value, limit: 2000 })
+   }
+-  log.logEvent(`jobs.sweep-uploads ${input.id} done`, { id: input.id, value })
++  emit('info', `jobs.sweep-uploads ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 2000, value }
+ }
+diff --git a/src/jobs/warm-cache.mjs b/src/jobs/warm-cache.mjs
+index e75cd51..cac94fc 100644
+--- a/src/jobs/warm-cache.mjs
++++ b/src/jobs/warm-cache.mjs
+@@ -1,12 +1,12 @@
+-import { logEvent } from '../lib/log.mjs'
++import { emit } from '../lib/logger.mjs'
+ 
+ // The warm-cache job.
+ export function run(input) {
+   const value = input.qty * 8
+-  logEvent(`jobs.warm-cache ${input.id} started`)
++  emit('info', `jobs.warm-cache ${input.id} started`)
+   if (value > 4000) {
+-    logEvent('jobs.warm-cache over the limit', { value, limit: 4000 }, 'debug')
++    emit('debug', 'jobs.warm-cache over the limit', { value, limit: 4000 })
+   }
+-  logEvent(`jobs.warm-cache ${input.id} done`, { id: input.id, value })
++  emit('info', `jobs.warm-cache ${input.id} done`, { id: input.id, value })
+   return { ok: value <= 4000, value }
+ }
+diff --git a/src/lib/log.mjs b/src/lib/log.mjs
+deleted file mode 100644
+index 41124c0..0000000
+--- a/src/lib/log.mjs
++++ /dev/null
+@@ -1,9 +0,0 @@
+-import { emit } from './logger.mjs'
+-
+-/**
+- * @deprecated Use emit(level, message, fields) from ./logger.mjs. logEvent takes the message first, the
+- * fields second and the level last, with 'info' as the default level.
+- */
+-export function logEvent(message, fields = {}, level = 'info') {
+-  emit(level, message, fields)
+-}
