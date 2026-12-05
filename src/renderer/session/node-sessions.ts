@@ -28,10 +28,11 @@ function same(a: unknown, b: unknown): boolean {
 const sameButVersion = (a: SessionNodeView, b: SessionNodeView): boolean => same({ ...a, version: 0 }, { ...b, version: 0 })
 
 /**
- * Takes a view unless a newer one of the same Node is already here: answers and events race. main sends a view on
- * every event of the Session, every text delta too, mostly with nothing changed but its version (worfy-polish ticket
- * 214): such a view only moves the Node's version, and the Node keeps its view object, so the components that follow
- * the views (every Ticket card, Session Node and the sidebar) do not draw again for it.
+ * Takes a view unless a newer one of the same Node is already here: answers and events race. A view with nothing
+ * changed but its version (worfy-polish ticket 214) only moves the Node's version, and the Node keeps its view object,
+ * so the components that follow the views (every Ticket card, Session Node and the sidebar) do not draw again for it.
+ * This main sends no such view (ticket 217); a Linked machine of an older build still sends one on every event of
+ * the Session, every text delta too.
  */
 export function acceptSessionNodeView(view: SessionNodeView): void {
   const { byNode, versions } = useViewsStore.getState()

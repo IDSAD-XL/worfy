@@ -1,7 +1,8 @@
 # 217 — main шлёт view Session Node-а на каждое событие Session, даже когда изменилась только `version`
 
 Type: bug
-Status: open
+Status: claimed 2026-12-05T23:26Z
+Branch: worfy-polish/217
 Blocked by: —
 Source: review PR #2702 (worfy-polish 214), раунд 2, линза perf, 2026-12-05. Follow-up: правка 214 убрала лишние
 перерисовки в renderer-е, но main по-прежнему шлёт `sessions.changed` на каждую порцию текста.
