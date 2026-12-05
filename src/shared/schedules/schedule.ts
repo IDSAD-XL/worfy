@@ -132,7 +132,10 @@ export const scheduledRunSchema = z.object({
       z.object({ kind: z.literal('error'), reason: reasonText }),
       /** The run went past 2 hours. */
       z.object({ kind: z.literal('timed-out') }),
-      /** worfy was closed for more than an hour in the middle of the run. */
+      /**
+       * A restart of worfy cut the run off and it did not go on (ADR-0108, worfy-schedules ticket 16): over an hour
+       * since its last event, its 2 hours over, its Project paused, or the checks of continuity.ts said no.
+       */
       z.object({ kind: z.literal('interrupted') }),
       z.object({ kind: z.literal('skipped'), reason: z.enum(SKIP_REASONS), detail: reasonText.optional() }),
       /** `count` dates passed. */
@@ -151,5 +154,12 @@ export const scheduledRunSchema = z.object({
   offline: z.literal(true).optional(),
   /** The PR of the branch, when the PR inbox sees one. */
   pr: z.url({ protocol: /^https$/ }).nullable(),
+  /**
+   * When main last saw the run's Session do something, ms (worfy-schedules ticket 16): a restart in the middle of the
+   * run counts how long ago it was cut off from it (ADR-0108). Absent on a line of a build before it.
+   */
+  lastEventAt: z.number().optional(),
+  /** When worfy continued the run's Session by itself after a restart, within the last hour, ms: ADR-0108's cap. */
+  continuedAt: z.array(z.number()).optional(),
 })
 export type ScheduledRun = z.output<typeof scheduledRunSchema>

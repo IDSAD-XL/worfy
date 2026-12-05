@@ -3,7 +3,7 @@
 // 16), the Subagents that became Interrupted with it and their Tickets, whether the previous process of a Session
 // was left by the worfy that died (its parent is gone) on macOS and on Windows, whether the restart was an Update's,
 // and the queue as it comes back.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   CONTINUE_CAP,
   CONTINUE_WITHIN_MS,
@@ -14,7 +14,11 @@ import {
   queueEntries,
   restartCause,
   restartSubagents,
+  runRestartChecks,
+  type ContinuityProject,
+  type RestartCheckDeps,
 } from '../../src/main/agent/continuity'
+import { restartText } from '../../src/shared/agent/continue-plan'
 import type { LiveSession } from '../../src/shared/agent/live-sessions'
 import { unknownSideEffects } from '../../src/shared/agent/unknown-side-effects'
 import { parseTranscriptLines } from '../../src/shared/transcript/parse'
@@ -170,5 +174,53 @@ describe('queueEntries: the queue as it comes back', () => {
       { text: 'thanks', attachments: [] },
     ])
     expect(new Set(queue.items.map((item) => item.id)).size).toBe(2)
+  })
+})
+
+describe('runRestartChecks: the checks of a scheduled run a restart cut off (worfy-schedules ticket 16)', () => {
+  const PROJECT: ContinuityProject = { id: 'demo', root: '/projects/demo', dataDir: '/data/projects/demo' }
+  const CLEAN = parseTranscriptLines([userLine('Audit the modules.', 1), useLine('t-1', 'ls src', 2), resultLine('t-1', 3)])
+  const checks = (over: Partial<RestartCheckDeps> = {}, entries = CLEAN): RestartCheckDeps => ({
+    transcript: () => Promise.resolve({ entries, subagents: [] }),
+    previous: () => Promise.resolve(null),
+    exited: () => Promise.resolve(true),
+    kill: () => undefined,
+    log: () => undefined,
+    ...over,
+  })
+
+  it('goes on with the message of the restart when nothing holds it', async () => {
+    const verdict = await runRestartChecks(checks(), PROJECT, RECORD, START, '14:05')
+    expect(verdict).toEqual({ go: true, text: restartText({ at: '14:05', cause: null, subagents: [] }) })
+  })
+
+  it('the hour: cut off a millisecond short of an hour goes on, an hour or more does not', async () => {
+    expect((await runRestartChecks(checks(), PROJECT, { ...RECORD, lastEventAt: START - 60 * MINUTE + 1 }, START, '14:05')).go).toBe(true)
+    expect(await runRestartChecks(checks(), PROJECT, { ...RECORD, lastEventAt: START - 60 * MINUTE }, START, '14:05')).toEqual({ go: false, reason: 'it was cut off more than an hour before worfy started again' })
+  })
+
+  it('the cap: a third continuation within the hour does not go', async () => {
+    expect(await runRestartChecks(checks(), PROJECT, { ...RECORD, continuedAt: [START - 40 * MINUTE, START - 10 * MINUTE] }, START, '14:05')).toEqual({ go: false, reason: 'worfy continued it 2 times within the hour already' })
+  })
+
+  it('a call of the cut-off turn without a result keeps it from going on', async () => {
+    const pushed = parseTranscriptLines([userLine('Audit the modules.', 1), useLine('t-1', 'git push origin main', 2)])
+    expect(await runRestartChecks(checks({}, pushed), PROJECT, RECORD, START, '14:05')).toEqual({ go: false, reason: '`git push origin main` may or may not have run' })
+  })
+
+  it('a transcript that cannot be read keeps it from going on, before the previous process is looked at', async () => {
+    const previous = vi.fn(() => Promise.resolve(null))
+    expect(await runRestartChecks(checks({ transcript: () => Promise.resolve(null), previous }), PROJECT, RECORD, START, '14:05')).toEqual({ go: false, reason: 'its transcript could not be read, so its last commands are not known' })
+    expect(previous).not.toHaveBeenCalled()
+  })
+
+  it('a previous process: one another program runs keeps it; an orphan of the worfy that died is waited for, then killed', async () => {
+    expect(await runRestartChecks(checks({ previous: () => Promise.resolve({ pid: 77, orphan: false }) }), PROJECT, RECORD, START, '14:05')).toEqual({ go: false, reason: 'it runs in another program (pid 77)' })
+    const kill = vi.fn()
+    const exited = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    expect((await runRestartChecks(checks({ previous: () => Promise.resolve({ pid: 4242, orphan: true }), exited, kill }), PROJECT, RECORD, START, '14:05')).go).toBe(true)
+    expect(kill).toHaveBeenCalledTimes(1)
+    const stubborn = await runRestartChecks(checks({ previous: () => Promise.resolve({ pid: 4242, orphan: true }), exited: () => Promise.resolve(false) }), PROJECT, RECORD, START, '14:05')
+    expect(stubborn).toEqual({ go: false, reason: 'its previous Claude Code process (pid 4242) did not exit' })
   })
 })
