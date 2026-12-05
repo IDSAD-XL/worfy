@@ -1,7 +1,8 @@
 # 05: In work — строки по работе, детали, Subagent и Session, пустой раздел
 
 Type: task
-Status: claimed 2026-12-04T21:35Z
+Status: done 2026-12-05T00:56Z
+PR: #2631
 Branch: worfy-project-panel/05
 Blocked by: 02, 03
 Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 3; «Решено советником» («In work», «Детали»); решения
@@ -43,18 +44,24 @@ Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 3; «Ре�
       строк не дают.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · c004bb95732e936c5aeb08a3fae692d09442b2ad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · 8d4bca01dfced719dc7a918257468ffbdd96712f
+  - evidence: review pass · PR #2631 · - - · 6c921f630d7df27fb7bd7525a727a21f1c82cfbb
 - [ ] Component test: заголовок Epic-а «N of M done» и chip Autopilot у Epic-а, который ведёт Run; номера Wave нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · c004bb95732e936c5aeb08a3fae692d09442b2ad
+  - evidence: review pass · PR #2631 · - - · 6c921f630d7df27fb7bd7525a727a21f1c82cfbb
 - [ ] Component test: шестая строка уходит в «N more in Pipeline»; Session без Ticket-а видна только во время хода.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx test/unit/project-panel-in-work-sources.test.tsx` exit 0 · mac - · c004bb95732e936c5aeb08a3fae692d09442b2ad
+  - evidence: review pass · PR #2631 · - - · 6c921f630d7df27fb7bd7525a727a21f1c82cfbb
 - [ ] Component test: «Open in the Orchestrator» открывает вкладку Session с отмеченной строкой Subagent-а; «Open Session»
       открывает Session; «← Work» возвращает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · c004bb95732e936c5aeb08a3fae692d09442b2ad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx test/unit/project-panel-in-work-sources.test.tsx test/unit/project-panel.test.tsx` exit 0 · mac - · 8d4bca01dfced719dc7a918257468ffbdd96712f
+  - evidence: review pass · PR #2631 · - - · 6c921f630d7df27fb7bd7525a727a21f1c82cfbb
 - [ ] Component test: Project без Epic-ов — «Plan your first epic →».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · c004bb95732e936c5aeb08a3fae692d09442b2ad
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-in-work.test.tsx` exit 0 · mac - · 8d4bca01dfced719dc7a918257468ffbdd96712f
+  - evidence: review pass · PR #2631 · - - · 6c921f630d7df27fb7bd7525a727a21f1c82cfbb
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47436112444/job/145412614581 · ci - · 6c921f630d7df27fb7bd7525a727a21f1c82cfbb
 
 ## Итог
 

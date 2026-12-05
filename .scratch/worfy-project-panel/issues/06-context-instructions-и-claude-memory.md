@@ -1,7 +1,8 @@
 # 06: Вкладка Context — Instructions и Claude memory
 
 Type: task
-Status: claimed 2026-12-04T21:57Z
+Status: done 2026-12-05T00:56Z
+PR: #2633
 Branch: worfy-project-panel/06
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 5; «Решено советником» («Context»); «Решения по реализации»
@@ -42,13 +43,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», 06; «Решение», 5; «Ре�
       `~/.claude` ничего не записано.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-instructions.test.ts` exit 0 · mac - · 13759eec3152f2cfeedbeea9a34ad3aeb47af615
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-instructions.test.ts test/unit/project-instructions-app.test.ts` exit 0 · mac - · 35c6016586230ad76b081e101424c5b8d3ab24f4
+  - evidence: review pass · PR #2633 · - - · 26b1b6f9d24b42644177cd4b34ef15471963466d
 - [ ] Component test: вкладка Context показывает Instructions и Claude memory; Open открывает файл.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx test/unit/project-panel.test.tsx` exit 0 · mac - · 13759eec3152f2cfeedbeea9a34ad3aeb47af615
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx test/unit/project-panel.test.tsx test/unit/project-instructions-app.test.ts` exit 0 · mac - · 35c6016586230ad76b081e101424c5b8d3ab24f4
+  - evidence: review pass · PR #2633 · - - · 26b1b6f9d24b42644177cd4b34ef15471963466d
 - [ ] Component test: окно Linked machine — Claude memory и содержимое Instructions не показаны, причина видна.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx` exit 0 · mac - · 13759eec3152f2cfeedbeea9a34ad3aeb47af615
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-context.test.tsx` exit 0 · mac - · 35c6016586230ad76b081e101424c5b8d3ab24f4
+  - evidence: review pass · PR #2633 · - - · 26b1b6f9d24b42644177cd4b34ef15471963466d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47454967271/job/145472289118 · ci - · 26b1b6f9d24b42644177cd4b34ef15471963466d
 
 ## Итог
 

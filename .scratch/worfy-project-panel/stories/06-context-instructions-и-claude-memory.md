@@ -202,3 +202,14 @@ page в `docs/features/ru/` не правился (ADR-0088), полная ст�
 3. На машине нет установленного Harness-а. Будут ли во вкладке строки правил Harness-а и откуда?
    - Ответ: будут: Session-ы и тогда грузят копию плагина из сборки, и список берёт папку у той же функции; нет их только у старого Harness-а
    - Строки: `src/main/ipc/project-instructions.ts:48-50`
+
+## 9. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow check of a rebase (not a review round), head 26b1b6f9d. The rebase onto main after #2631 (ticket 05) had conflicts in src/renderer/project-panel/ProjectPanel.tsx and docs/features/sessions.md. They are resolved so that ticket 05's `WorkTab rail={rail}` stays and the Context tab goes between Work and Session; the header comment now says three tabs. The round 2 VERIFIED verdict stands for the rest of the diff.
+>
+> Implementer's checks on the rebased head: 19 test files, 498 tests, exit 0; typecheck exit 0; lint exit 0; story-check exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: not measured

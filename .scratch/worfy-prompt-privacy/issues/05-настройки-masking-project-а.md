@@ -1,7 +1,8 @@
 # 05 — Настройки Masking Project-а: уровень, категории, режим, свой список слов
 
 Type: task
-Status: claimed 2026-12-04T22:12Z
+Status: done 2026-12-05T00:56Z
+PR: #2634
 Branch: worfy-prompt-privacy/05
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», строка 5; «Решения по реализации» → «Таблица и настройки»; решение владельца
@@ -43,18 +44,22 @@ Q4 и третий раунд (Masking выключен по умолчанию 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 0b66f15658f8069656b611d4caa43404f5f8e5b6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · cd0d8ad59c82bbaa49be64d4f08af088b4a8ef8a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts test/contract/main-ipc-wiring.test.ts` exit 0 · mac - · 7bfabdaf06164111d7cea240140fc13260253f36
+  - evidence: review pass · PR #2634 · - - · 06d2f6211aaca1cf20d4131328a6fb3cd3e04ffb
 - [ ] Contract test: свой список слов не попадает в `settings.json` Project-а; канал, который отдаёт его в открытом
       виде, помечен `local`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts` exit 0 · mac - · 0b66f15658f8069656b611d4caa43404f5f8e5b6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts test/contract/main-ipc-wiring.test.ts` exit 0 · mac - · cd0d8ad59c82bbaa49be64d4f08af088b4a8ef8a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-settings.test.ts test/contract/main-ipc-wiring.test.ts` exit 0 · mac - · 7bfabdaf06164111d7cea240140fc13260253f36
+  - evidence: review pass · PR #2634 · - - · 06d2f6211aaca1cf20d4131328a6fb3cd3e04ffb
 - [ ] Unit test окна настроек: ползунок уровня, переключатели категорий, Detect only и список слов меняют настройку.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · 999443fe30e958446708f3a2e155f32a9d7ac491
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · 0b66f15658f8069656b611d4caa43404f5f8e5b6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · cd0d8ad59c82bbaa49be64d4f08af088b4a8ef8a
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-settings-masking.test.tsx` exit 0 · mac - · 7bfabdaf06164111d7cea240140fc13260253f36
+  - evidence: review pass · PR #2634 · - - · 06d2f6211aaca1cf20d4131328a6fb3cd3e04ffb
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47453591763/job/145467361667 · ci - · 06d2f6211aaca1cf20d4131328a6fb3cd3e04ffb
 
 ## Итог
 
