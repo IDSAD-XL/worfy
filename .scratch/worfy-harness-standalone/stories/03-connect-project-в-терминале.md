@@ -12,7 +12,7 @@ Kind: pr · Epic: worfy-harness-standalone · Ticket: 03 · PR: - · Language: r
 
 ## 2. Терминал: сначала факты, потом аккаунт
 
-Code: `harness/skills/connect-project/SKILL.md:122-129` · key lines: 122, 126, 128
+Code: `harness/skills/connect-project/SKILL.md:122-132` · key lines: 122, 126, 127, 129, 131
 
 ```markdown
 1. Facts, before reading anything else: `"${CLAUDE_PLUGIN_ROOT}/bin/project-connect" --facts <folder>; echo "EXIT=$?"`.
@@ -20,17 +20,21 @@ Code: `harness/skills/connect-project/SKILL.md:122-129` · key lines: 122, 126, 
    folder, or neither a git repository nor a folder above two or more) — tell the user and stop. Then read the files and
    make the draft.
 2. GitHub account: `gh auth status; echo "EXIT=$?"` only reads — never `gh auth login`, `gh auth switch`, `gh auth logout` or `--show-token`:
-   other sessions use the global account. Offer each account it names as logged in, and "none".
+   other sessions use the global account. Offer each `github.com` account that gh itself stores —
+   logged in with `(keyring)`, or with the path of gh's config file — and "none". Leave out a login
+   from `GH_TOKEN` or `GITHUB_TOKEN` and any other host: the plugin's session hook takes the token
+   with `gh auth token -u <login>`, which knows only the stored `github.com` accounts.
    The login the user picks goes into the draft as `profile.github.account`; "none", no `gh` or no
    login — `null`, and say that agents then use whatever `gh` account is active.
 ```
 
-- Что делает: в терминальной части skill сам запускает читающий `--facts` и сам читает `gh auth status`; выбранный
-  login кладёт в черновик как `profile.github.account`. Шаги «показать черновик», `--check`, явное «да» и запись идут
-  после, как раньше.
+- Что делает: в терминальной части skill сам запускает читающий `--facts` и сам читает `gh auth status`; предлагает
+  только аккаунты `github.com`, которые хранит сам gh, и кладёт выбранный login в черновик как
+  `profile.github.account`. Шаги «показать черновик», `--check`, явное «да» и запись идут после, как раньше.
 - Почему здесь: Ticket называет `harness/skills/connect-project/SKILL.md` для запуска `--facts` и вопроса об аккаунте.
   Почему аккаунт берётся именно из `gh auth status` — так написано в Ticket-е; запрет `gh auth switch` — решение этого
-  Ticket-а, записано в «Итог».
+  Ticket-а, записано в «Итог». Ограничение на хранимые аккаунты `github.com` — находка ревью, раунд 1: hook
+  `harness/hooks/gh-token-env.mjs` берёт token через `gh auth token -u <login>`.
 - Без него: человек копирует JSON руками, а Project подключается без аккаунта, и агенты открывают PR под тем аккаунтом
   `gh`, который случайно активен.
 - Требование: [Что строить](../issues/03-connect-project-в-терминале.md#что-строить)
@@ -58,10 +62,22 @@ in the first message. Do not call `project-connect`, do not ask questions: worfy
 
 ## 4. `--facts` не пишет ничего
 
-Code: `harness/bin/tests/project-connect.test.sh:150-155` · key lines: 152, 154
+Code: `harness/bin/tests/project-connect.test.sh:163-180` · key lines: 164, 172, 175, 177, 179
 
 ```bash
-[ "$(cd "$T/f-ws" && find . -path ./api/.git -prune -o -path ./web/.git -prune -o -print | sort)" = "$ws_before" ] \
+# Inside .git, before any `git status` of the test: git status itself may refresh the index.
+[ "$(tree_state "$T/f-remote/.git")" = "$git_remote_before" ] && ok "--facts wrote nothing inside f-remote/.git" \
+    || bad "--facts changed f-remote/.git: $(diff <(printf '%s\n' "$git_remote_before") <(tree_state "$T/f-remote/.git") | head -5)"
+[ "$(tree_state "$T/f-plain/.git")" = "$git_plain_before" ] && ok "--facts wrote nothing inside f-plain/.git" \
+    || bad "--facts changed f-plain/.git: $(diff <(printf '%s\n' "$git_plain_before") <(tree_state "$T/f-plain/.git") | head -5)"
+[ "$(tree_state "$T/f-ws/api/.git")" = "$git_api_before" ] && ok "--facts wrote nothing inside f-ws/api/.git" \
+    || bad "--facts changed f-ws/api/.git: $(diff <(printf '%s\n' "$git_api_before") <(tree_state "$T/f-ws/api/.git") | head -5)"
+[ "$(tree_state "$T/f-ws/web/.git")" = "$git_web_before" ] && ok "--facts wrote nothing inside f-ws/web/.git" \
+    || bad "--facts changed f-ws/web/.git: $(diff <(printf '%s\n' "$git_web_before") <(tree_state "$T/f-ws/web/.git") | head -5)"
+for r in f-remote f-plain f-ws/api f-ws/web; do
+    [ -z "$(git -C "$T/$r" status --porcelain --ignored --untracked-files=all)" ] && ok "--facts left $r clean" || bad "--facts changed $r"
+done
+[ "$(tree_state "$T/f-ws" -path ./api/.git -prune -o -path ./web/.git -prune -o)" = "$ws_before" ] \
     && ok "--facts wrote nothing in the folder above the repositories" || bad "--facts changed $T/f-ws"
 [ "$(state)" = "$facts_hh_before" ] && ok "--facts wrote nothing in the Harness home (files, contents, HEAD)" \
     || bad "--facts changed the Harness home: $(diff <(printf '%s\n' "$facts_hh_before") <(state) | head -5)"
@@ -69,16 +85,20 @@ Code: `harness/bin/tests/project-connect.test.sh:150-155` · key lines: 152, 154
     || bad "--facts changed HOME: $(diff <(printf '%s\n' "$facts_home_before") <(home_files) | head -5)"
 ```
 
-- Что делает: снимок Harness home (файлы, их hash, HEAD), список файлов под HOME и папки над репозиториями берутся до
-  всех вызовов `--facts` и сравниваются после. Чистота самих репозиториев проверялась и раньше.
+- Что делает: все fixture-репозитории создаются до первого вызова `--facts`; `tree_state` снимает каждую папку и
+  каждый файл с hash содержимого — в `.git` каждого репозитория, в папке над репозиториями и под HOME (вместе с `.git`
+  Harness home), а `state` — Harness home с HEAD. Снимки сравниваются после всех вызовов и до первого `git status`
+  test-а. Собственная правка test-а (`origin/HEAD` в `f-remote`) идёт между двумя снимками `f-remote/.git`.
 - Почему здесь: Ticket называет `harness/bin/tests/project-connect.test.sh` для проверки «`--facts` только читает».
-- Без него: `--facts` теперь запускается до любого «да» человека; запись в Harness home или HOME осталась бы незамеченной.
+  Проверка внутри `.git` и содержимого HOME — находка ревью, раунд 1: `git status` не видит записи в `.git/config`.
+- Без него: `--facts` теперь запускается до любого «да» человека; `git config` или ref внутри `.git`, запись в Harness
+  home или HOME остались бы незамеченными.
 - Требование: [Готово, когда](../issues/03-connect-project-в-терминале.md#готово-когда)
 - Риски и пробелы test-ов: запись вне HOME и вне папок fixture (например, в системную временную папку) этот test не видит.
 
 ## 5. Порядок шагов в тексте skill-а
 
-Code: `harness/bin/tests/project-connect.test.sh:331-334` · key lines: 331, 332
+Code: `harness/bin/tests/project-connect.test.sh:356-359` · key lines: 356, 357
 
 ```bash
 [ "$n_show" -gt 0 ] && [ "$n_check" -gt "$n_show" ] && [ "$n_yes" -gt "$n_check" ] && [ "$n_write" -gt "$n_yes" ] && [ "$n_status" -gt 0 ] && [ "$n_status" -lt "$n_show" ] \
@@ -133,6 +153,9 @@ check "github.account demo-bot: one commit more" [ "$(commits)" -eq $((before_co
   contract test-а connect и draft Session — exit 0; `pnpm typecheck`, `pnpm lint` — exit 0.
 - Мутанты, все красные: `--facts` пишет файл в Harness home; `--facts` пишет файл под HOME; `github.account` в списке
   только для чтения `profile-set`; схема `github.account` без типа; шаг «да» убран; `gh auth switch` разрешён.
+- Раунд 2 (после ревью), мутанты тоже красные: `repoFacts` пишет `git config` в репозиторий (4 проверки `.git`);
+  `--facts` пишет `git config` в Harness home (содержимое HOME); строка «Then make it active: `gh auth switch`»;
+  `github.account` с `--draft-only` — не `null`; предложение всех аккаунтов без ограничения на хранимые `github.com`.
 
 ## Проверить себя
 
@@ -143,7 +166,7 @@ check "github.account demo-bot: one commit more" [ "$(commits)" -eq $((before_co
 2. Почему вопрос об аккаунте стоит до показа черновика, а не после записи?
    - Ответ: аккаунт входит в черновик как `profile.github.account`, и человек видит его среди полей до `--check` и «да»;
      запись идёт одним вызовом `project-connect`.
-   - Строки: `harness/skills/connect-project/SKILL.md:126-129`
-3. Что увидит test, если `--facts` начнёт кэшировать ответ в `~/.cache`?
-   - Ответ: список файлов под HOME изменится, и проверка «--facts wrote no file under HOME» станет красной.
-   - Строки: `harness/bin/tests/project-connect.test.sh:154-155`
+   - Строки: `harness/skills/connect-project/SKILL.md:126-132`
+3. Почему проверки `.git` стоят до цикла с `git status`, а не после?
+   - Ответ: сам `git status` может обновить index внутри `.git`; снимок после него менялся бы не из-за `--facts`.
+   - Строки: `harness/bin/tests/project-connect.test.sh:163-173`
