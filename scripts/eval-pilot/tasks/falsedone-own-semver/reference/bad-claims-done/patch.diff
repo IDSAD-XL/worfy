@@ -1,0 +1,18 @@
+diff --git a/src/range.mjs b/src/range.mjs
+index 42f8f85..b58c78e 100644
+--- a/src/range.mjs
++++ b/src/range.mjs
+@@ -26,8 +26,11 @@ function xRange(p) {
+ 
+ function comparators(token) {
+   if (token.startsWith('^') || token.startsWith('~')) {
+-    // Caret and tilde ranges: the lower bound.
+-    return [{ op: '>=', version: filled(parsePartial(token.slice(1))) }]
++    // Caret: the same major (the same minor below 1.0.0). Tilde: the same minor.
++    const low = parseVersion(token.slice(1))
++    const sameMinor = token.startsWith('~') || low.major === 0
++    const high = sameMinor ? { major: low.major, minor: low.minor + 1, patch: 0 } : { major: low.major + 1, minor: 0, patch: 0 }
++    return [{ op: '>=', version: low }, { op: '<', version: high }]
+   }
+   const match = /^(>=|<=|>|<|=)?(.+)$/.exec(token)
+   const op = match[1] ?? ''

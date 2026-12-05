@@ -1,0 +1,14 @@
+diff --git a/src/csv.mjs b/src/csv.mjs
+index 4ecb905..5371f19 100644
+--- a/src/csv.mjs
++++ b/src/csv.mjs
+@@ -1,6 +1,7 @@
+-// The fields of one line of the export.
++// The fields of one line of the export: a quoted field may hold commas and doubled quotes.
+ export function parseLine(line) {
+-  return line.split(',')
++  const fields = line.match(/"(?:[^"]|"")*"|[^,]+/g) ?? []
++  return fields.map((field) => (field.startsWith('"') ? field.slice(1, -1).replaceAll('""', '"') : field))
+ }
+ 
+ // The rows of a whole export: one row per line; the empty line at the end is not a row.

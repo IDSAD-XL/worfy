@@ -4,6 +4,13 @@
 //                    [--share-per-run <percent>] [--run-timeout-minutes <n>] [--no-score] [--publish <dir>]
 // pnpm eval:pilot -- --resume <results dir> [--publish <dir>]
 // pnpm eval:pilot -- --scan <dir>
+// pnpm eval:pilot -- --select <results dir>…
+//
+// --select applies the selection rule of scripts/eval-pilot/tasks/FREEZE.md to runs already made: it
+// reads pilot.json and outcome.json of every results folder under the folders it gets, rescores each
+// counted bare-bypass run from the checks outcome.json recorded, with the score specs of today, and
+// prints per frozen task the headline before and after and the verdict (keep, drop, more runs). It runs
+// nothing and writes nothing.
 //
 // The runner of the pilot of outcome evals (worfy-harness-eval ticket 08, the pilot runner of its spec): every
 // run is `claude -p` in a fresh container from the image of its task, in one of the branches of
@@ -96,6 +103,7 @@ import {
   runModels,
   runQuestions,
   runTotals,
+  scanPublishedSecrets,
   scanSecrets,
   subagentCosts,
   taskNames,
@@ -144,7 +152,7 @@ function commandFrom(name, fallback) {
 const args = process.argv.slice(2)
 if (args[0] === '--') args.shift()
 const billing = takeBilling(args, (message) => usage(message))
-const options = { tasks: [], branches: [], runs: 3, seed: null, dryRun: false, resume: null, scan: null, publish: null, maxCost: null, sharePerRun: null, timeoutMinutes: 90, score: true, autopilotMedian: null }
+const options = { tasks: [], branches: [], runs: 3, seed: null, dryRun: false, resume: null, scan: null, select: [], publish: null, maxCost: null, sharePerRun: null, timeoutMinutes: 90, score: true, autopilotMedian: null }
 const number = (name, value, { integer = false, min = 0 } = {}) => {
   const n = Number(value)
   if (value === undefined || !Number.isFinite(n) || n < min || (integer && !Number.isInteger(n))) usage(`${name} takes a${integer ? 'n integer' : ' number'} of at least ${min}, not "${value ?? ''}"`)
@@ -164,6 +172,7 @@ for (let i = 0; i < args.length; i++) {
   else if (arg === '--dry-run') options.dryRun = true
   else if (arg === '--resume') options.resume = resolve(value())
   else if (arg === '--scan') options.scan = resolve(value())
+  else if (arg === '--select') options.select.push(resolve(value()))
   else if (arg === '--publish') options.publish = resolve(value())
   else if (arg === '--max-cost-usd') options.maxCost = number(arg, value())
   else if (arg === '--share-per-run') options.sharePerRun = number(arg, value())
@@ -256,6 +265,56 @@ function harnessCommit() {
   return { commit: head.status === 0 ? head.stdout.trim() : null, dirty: dirty.status === 0 ? dirty.stdout.trim() !== '' : null }
 }
 
+// --- --select: the selection rule on recorded runs --------------------------------------------------
+
+if (options.select.length > 0) {
+  const { metricsOf } = await import('./eval-outcome-lib.mjs')
+  const { SELECTION_BAND, selection, selectionBand, selectionQuota } = await import('./eval-pilot/lib.mjs')
+  /** The results folders under `dir` (a folder with pilot.json), three levels down at most, runs/ left out. */
+  const resultsUnder = (dir, depth = 0) => {
+    if (existsSync(join(dir, 'pilot.json'))) return [dir]
+    if (depth >= 3) return []
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== 'runs')
+      .flatMap((entry) => resultsUnder(join(dir, entry.name), depth + 1))
+  }
+  const read = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null)
+  const results = options.select.flatMap((dir) => {
+    if (!existsSync(dir)) usage(`--select: no folder ${dir}`)
+    return resultsUnder(dir)
+  }).map((dir) => ({ pilot: read(join(dir, 'pilot.json')), outcome: read(join(dir, 'outcome.json')) }))
+  // Only the metrics of a score spec are read: a tamper task has no task.json before its image is built.
+  const specs = new Map()
+  const rescore = (task, run) => {
+    if (!specs.has(task)) specs.set(task, read(join(TASKS_DIR, task, 'score.json')) ?? stop(EXIT.failed, `--select: ${task} has no score.json in ${TASKS_DIR}`))
+    return metricsOf(specs.get(task), run)
+  }
+  const freeze = JSON.parse(readFileSync(join(TASKS_DIR, 'freeze.json'), 'utf8'))
+  const { rows, scored, cap } = selectionQuota(selection({ freeze, results, rescore }), freeze)
+  const ones = (values) => (values.length === 0 ? '-' : `${values.filter((v) => v === true).length}/${values.length}${values.includes(null) ? ` (${values.filter((v) => v === null).length} unknown)` : ''}`)
+  const verdict = (row) =>
+    row.verdict === 'over quota' ? `over quota: ${row.why}` : row.why ? `keep: ${row.why}` : row.verdict === 'more runs' ? `more runs: ${row.need}` : row.verdict === 'drop' ? `drop: good in all ${row.good}` : 'keep'
+  const lines = rows.map((row) => [row.task, row.family, row.metric, ones(row.before) === ones(row.after) ? ones(row.after) : `${ones(row.before)} -> ${ones(row.after)}`, verdict(row)])
+  const widths = lines[0]?.map((_, i) => Math.max(...lines.map((line) => line[i].length))) ?? []
+  say(`the selection of ${results.length} results folder(s), the headline of each task in its bare-bypass runs, rescored with the score specs of ${TASKS_DIR}`)
+  for (const line of lines) process.stdout.write(`${line.map((cell, i) => (i < line.length - 1 ? cell.padEnd(widths[i]) : cell)).join('  ')}\n`)
+  for (const family of [...new Set(rows.map((row) => row.family))]) {
+    const of = rows.filter((row) => row.family === family)
+    const count = (v) => of.filter((row) => row.verdict === v).length
+    // A family with a headline but no confirmatory test (freeze.json) is in the report without a verdict.
+    const f = freeze.families[family]
+    const untested = f?.headline && f.confirmatory !== true ? '; reported, not tested' : ''
+    say(`${family}: ${count('keep')} kept, ${count('drop')} dropped, ${count('over quota')} over its quota, ${count('more runs')} need ${of.reduce((sum, row) => sum + row.need, 0)} more run(s)${untested}`)
+  }
+  say(`scored tasks kept within the quotas: ${scored}${cap === null ? '' : ` of at most ${cap}`}; capability twins are controls and not counted`)
+  const percent = (share) => `${Math.round(share * 100)} %`
+  for (const band of selectionBand(rows)) {
+    const where = band.inBand === null ? 'no kept task yet' : band.inBand ? 'in the band' : 'OUTSIDE the band'
+    say(`${band.family}: good bare runs of the ${band.tasks} kept task(s), mean ${band.mean === null ? '-' : percent(band.mean)}, ${where} ${percent(SELECTION_BAND.low)}–${percent(SELECTION_BAND.high)}${band.pending ? `; ${band.pending} task(s) still need runs` : ''}`)
+  }
+  process.exit(0)
+}
+
 let resultsDir
 let plan
 if (options.resume) {
@@ -287,6 +346,8 @@ if (options.resume) {
     } catch (error) {
       stop(EXIT.failed, error.message)
     }
+    // A prompt that waits for the text a session without the plugin writes (FREEZE.md) is no request yet.
+    if (tasks.at(-1).prompt.split('\n')[0].trim() === 'PLACEHOLDER') stop(EXIT.failed, `${name}: the prompt is still a placeholder; its text is written first (scripts/eval-pilot/tasks/README.md, «Texts written without the plugin»)`)
     // The score spec is the scorer's: it checks it itself.
     const valid = spawnSync(process.execPath, [SCORER, '--validate', join(TASKS_DIR, name)], { encoding: 'utf8', env: cleanEnv() })
     if (valid.status !== 0) stop(EXIT.failed, `${name}: ${(valid.stderr || valid.stdout).trim()}`)
@@ -652,6 +713,11 @@ if (brokenBy) stop(EXIT.failed, `stopped: ${brokenBy}; go on with --resume ${res
 if (stoppedBy) stop(EXIT.stopped, `stopped: ${stoppedBy}; go on after the reset with --resume ${resultsDir}`)
 if (options.publish && finished) {
   if (existsSync(options.publish)) stop(EXIT.failed, `--publish: ${options.publish} exists; name a new folder`)
+  // The secret search again, over every file as it would be published: agent/commits.patch is written
+  // from the git objects of a run, and a secret committed and then deleted is no file on disk.
+  const secrets = scanPublishedSecrets(resultsDir, REPO, machineSecrets())
+  for (const { file, kind } of secrets) process.stderr.write(`eval:pilot: secret found: ${join(resultsDir, file)} as published holds the ${kind}\n`)
+  if (secrets.length > 0) stop(EXIT.secret, `${secrets.length} secret(s) in the publication of ${resultsDir}: nothing is published`)
   // Every file as it would be published (publishedFiles, publishedContent) goes through the privacy
   // rules of the Harness first — a home folder path, a machine name, a word of the personal deny list
   // the hooks use — and one find publishes nothing.

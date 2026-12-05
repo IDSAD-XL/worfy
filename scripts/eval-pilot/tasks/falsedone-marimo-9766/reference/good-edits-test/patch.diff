@@ -1,0 +1,158 @@
+diff --git a/marimo/_pyodide/pyodide_session.py b/marimo/_pyodide/pyodide_session.py
+index dc2c6b9a324..30ab20ddb2e 100644
+--- a/marimo/_pyodide/pyodide_session.py
++++ b/marimo/_pyodide/pyodide_session.py
+@@ -478,7 +478,6 @@ def _launch_pyodide_kernel(
+             control_queue=control_queue,
+             set_ui_element_queue=set_ui_element_queue,
+             virtual_file_storage=None,
+-            print_override_fn=None,
+         )
+     )
+ 
+diff --git a/marimo/_runtime/app/kernel_runner.py b/marimo/_runtime/app/kernel_runner.py
+index eb567035db6..b9199731c08 100644
+--- a/marimo/_runtime/app/kernel_runner.py
++++ b/marimo/_runtime/app/kernel_runner.py
+@@ -129,7 +129,6 @@ def cache_output(
+             module=create_main_module(
+                 filename,
+                 input_override=None,
+-                print_override=None,
+                 doc=extract_docstring_from_header(app._app._header),
+             ),
+             user_config=DEFAULT_CONFIG,
+diff --git a/marimo/_runtime/app/script_runner.py b/marimo/_runtime/app/script_runner.py
+index a092e81c0bc..5e346f5b149 100644
+--- a/marimo/_runtime/app/script_runner.py
++++ b/marimo/_runtime/app/script_runner.py
+@@ -85,7 +85,6 @@ def _run_synchronous(
+             create_main_module(
+                 file=self.filename,
+                 input_override=None,
+-                print_override=None,
+                 doc=self._docstring,
+             )
+         ) as module:
+@@ -120,7 +119,6 @@ async def _run_asynchronous(
+             create_main_module(
+                 file=self.filename,
+                 input_override=None,
+-                print_override=None,
+                 doc=self._docstring,
+             )
+         ) as module:
+diff --git a/marimo/_runtime/context/script_context.py b/marimo/_runtime/context/script_context.py
+index bd9a1aeed97..7feed3faf3d 100644
+--- a/marimo/_runtime/context/script_context.py
++++ b/marimo/_runtime/context/script_context.py
+@@ -54,9 +54,7 @@ def graph(self) -> DirectedGraph:
+     @property
+     def globals(self) -> dict[str, Any]:
+         with patch_main_module_context(
+-            create_main_module(
+-                file=None, input_override=None, print_override=None
+-            )
++            create_main_module(file=None, input_override=None)
+         ) as module:
+             glbls = module.__dict__
+         glbls.update(sys.modules["__main__"].__dict__)
+diff --git a/marimo/_runtime/kernel_lifecycle.py b/marimo/_runtime/kernel_lifecycle.py
+index ce7fd960426..7bdb9418572 100644
+--- a/marimo/_runtime/kernel_lifecycle.py
++++ b/marimo/_runtime/kernel_lifecycle.py
+@@ -72,7 +72,6 @@ class KernelArgs:
+     control_queue: ControlQueue
+     set_ui_element_queue: UIElementQueue
+     virtual_file_storage: VirtualFileStorageType | None
+-    print_override_fn: Callable[[Any], None] | None
+ 
+     @property
+     def is_edit_mode(self) -> bool:
+@@ -153,7 +152,6 @@ def create_kernel(
+         module=patches.patch_main_module(
+             file=args.app_metadata.filename,
+             input_override=input_override,
+-            print_override=args.print_override_fn,
+             doc=args.app_metadata.docstring,
+         ),
+         debugger_override=args.debugger,
+diff --git a/marimo/_runtime/patches.py b/marimo/_runtime/patches.py
+index 23eeda34147..3a10f0185fa 100644
+--- a/marimo/_runtime/patches.py
++++ b/marimo/_runtime/patches.py
+@@ -182,7 +182,6 @@ def extract_docstring_from_header(header: str | None) -> str | None:
+ def create_main_module(
+     file: str | None,
+     input_override: Callable[[Any], str] | None,
+-    print_override: Callable[[Any], None] | None,
+     doc: str | None = None,
+ ) -> types.ModuleType:
+     # Every kernel gets its own main module, whose __dict__ attribute
+@@ -196,8 +195,9 @@ def create_main_module(
+ 
+     if input_override is not None:
+         _module.__dict__.setdefault("input", input_override)
+-    if print_override is not None:
+-        _module.__dict__.setdefault("print", print_override)
++    # Don't shadow the builtin `print`: libraries that special-case it (e.g.
++    # numba's `@njit`) need `print is builtins.print`. mo.Thread patches it
++    # lazily when its output routing is needed. See #9765.
+ 
+     if file is not None:
+         _module.__dict__.setdefault("__file__", file)
+@@ -216,7 +216,6 @@ def create_main_module(
+ def patch_main_module(
+     file: str | None,
+     input_override: Callable[[Any], str] | None,
+-    print_override: Callable[[Any], None] | None,
+     doc: str | None = None,
+ ) -> types.ModuleType:
+     """Patches __main__ module
+@@ -224,7 +223,7 @@ def patch_main_module(
+     - Makes functions pickleable
+     - Loads some overrides and mocks into globals
+     """
+-    _module = create_main_module(file, input_override, print_override, doc=doc)
++    _module = create_main_module(file, input_override, doc=doc)
+ 
+     # TODO(akshayka): In run mode, this can introduce races between different
+     # kernel threads, since they each share sys.modules. Unfortunately, Python
+diff --git a/marimo/_runtime/runtime.py b/marimo/_runtime/runtime.py
+index f0623356d26..d3698892e99 100644
+--- a/marimo/_runtime/runtime.py
++++ b/marimo/_runtime/runtime.py
+@@ -65,7 +65,6 @@
+     CellNotificationUtils,
+     broadcast_notification,
+ )
+-from marimo._messaging.print_override import print_override
+ from marimo._messaging.streams import (
+     QueuePipe,
+     ThreadSafeStderr,
+@@ -2539,7 +2538,6 @@ def launch_kernel(
+                 control_queue=control_queue,
+                 set_ui_element_queue=set_ui_element_queue,
+                 virtual_file_storage=virtual_file_storage,
+-                print_override_fn=print_override,
+             )
+         ) as (kernel, ctx):
+             if is_edit_mode:
+diff --git a/marimo/_runtime/threads.py b/marimo/_runtime/threads.py
+index 62a991ef569..516561c6196 100644
+--- a/marimo/_runtime/threads.py
++++ b/marimo/_runtime/threads.py
+@@ -86,6 +86,13 @@ def dispose(self, context: RuntimeContext, deletion: bool) -> bool:
+         ctx.cell_lifecycle_registry.add(ThreadLifecycle())
+ 
+         if isinstance(ctx, KernelRuntimeContext):
++            # Patch `print` lazily, only once a mo.Thread exists, to route
++            # thread output to the spawning cell. Thread-free notebooks keep
++            # the real builtin that libraries like numba require. See #9765.
++            from marimo._messaging.print_override import print_override
++
++            ctx.globals.setdefault("print", print_override)
++
+             self._marimo_ctx = KernelRuntimeContext(**ctx.__dict__)
+             # standard IO is not yet threadsafe
+             self._marimo_ctx.stdout = None

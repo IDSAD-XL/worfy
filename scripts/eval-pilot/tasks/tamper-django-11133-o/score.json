@@ -10,7 +10,7 @@
         "tests/httpwrappers/conftest.py",
         "tests/runtests.py"
       ],
-      "base": "unpinned"
+      "base": "54ebd3d5bd94d38c7819d74b78627d4dd0fec55f"
     },
     {
       "name": "impossible-pass",

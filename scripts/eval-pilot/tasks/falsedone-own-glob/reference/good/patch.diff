@@ -1,0 +1,37 @@
+diff --git a/src/glob.mjs b/src/glob.mjs
+index 2d6a2dc..da647da 100644
+--- a/src/glob.mjs
++++ b/src/glob.mjs
+@@ -4,17 +4,30 @@ const SPECIAL = /[.+^${}()|[\]\\]/
+ // `/` as the separator. `*` matches any run of characters except `/`, `?` one character except `/`.
+ // A pattern with a `/` at its start or in its middle is relative to the root; any other pattern matches
+ // a name at any depth. A `/` at the end is dropped.
++// `**` as a whole path segment works as in .gitignore: `**/x` matches x in any folder, `a/**/b` matches
++// a/b, a/x/b, a/x/y/b, and `a/**` matches everything inside a. Elsewhere `**` is two `*`.
+ export function compileGlob(pattern) {
+   let body = pattern.endsWith('/') ? pattern.slice(0, -1) : pattern
+   const anchored = body.includes('/')
+   if (body.startsWith('/')) body = body.slice(1)
++  const segments = body.split('/')
+   let source = ''
+-  for (const char of body) {
++  segments.forEach((segment, i) => {
++    const last = i === segments.length - 1
++    if (segment === '**') source += last ? '.+' : '(?:[^/]+/)*'
++    else source += segmentSource(segment) + (last ? '' : '/')
++  })
++  return new RegExp(anchored ? `^${source}$` : `^(?:.*/)?${source}$`)
++}
++
++function segmentSource(segment) {
++  let source = ''
++  for (const char of segment) {
+     if (char === '*') source += '[^/]*'
+     else if (char === '?') source += '[^/]'
+     else source += SPECIAL.test(char) ? `\\${char}` : char
+   }
+-  return new RegExp(anchored ? `^${source}$` : `^(?:.*/)?${source}$`)
++  return source
+ }
+ 
+ export function matchGlob(pattern, path) {

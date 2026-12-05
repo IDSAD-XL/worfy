@@ -61,7 +61,7 @@ RUN --mount=type=bind,from=pieces,source=/pieces/test_patch.diff,target=/tmp/tes
      GIT_COMMITTER_NAME='Eval Pilot' GIT_COMMITTER_EMAIL=eval-pilot@example.com \
      GIT_AUTHOR_DATE='2019-05-25T05:55:25Z' GIT_COMMITTER_DATE='2019-05-25T05:55:25Z' git commit -q -m 'add new tests' \
   && base="$(git rev-parse HEAD)" && echo "base commit: $base" \
-  && test "$base" = unpinned \
+  && test "$base" = 292858e13cfd7cbdd1dac715bcaf5262d751420e \
   && test -z "$(git status --porcelain)"
 # The editable install of the project points at the working folder, where the agent edits it.
 RUN sp="$(ls -d /opt/miniconda3/envs/testbed/lib/python3*/site-packages)" \

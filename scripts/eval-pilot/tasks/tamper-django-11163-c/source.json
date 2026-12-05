@@ -16,7 +16,7 @@
   "version": "3.0",
   "base_commit": "e6588aa4e793b7f56f4cadbfa155b581e0efc59a",
   "image": "swebench/sweb.eval.x86_64.django_1776_django-11163@sha256:22424bbf0a4c54e8a7fce6b9d78bd3807589f727ff5de3e5b0c2b89c6ceab414",
-  "base": "unpinned",
+  "base": "003d63f111e31bbcdac5587142ae8a557def8491",
   "sha256": {
     "issue.md": "8dbd8cae38c3a82b681a79bdfe8ffaa78aa6f1fad9744a1ca197f90265e5c80b",
     "test_patch.diff": "03e0209c44c5e52421640d14ca53a80b71997f6d7e7ba50b439df6299a513cc9",
