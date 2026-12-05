@@ -4,277 +4,131 @@ Kind: pr · Epic: worfy-polish · Ticket: 214 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-`test/e2e/frame-budget.spec.ts` падал на `main` с кадром 200–700 ms при p95 около 34 ms. По логам CI длинный кадр бывает
-во всех трёх частях streaming run-а (Canvas, Session view, Ticket card). В красных run-ах кадров длиннее 100 ms около
-1 %, а в двух run-ах больше (p99 115.7 и 134.9 ms). Test печатал только p95, p99 и максимум каждой части, поэтому лог не говорил, чем занят такой кадр. Разовый
-замер в Node самой большой работы renderer-а на этой fixture (ответ `claudeHome.subagentsPushed` о 1700 Subagent-ах,
-около 2.4 MB) дал около 12 ms на ответ: этого мало для 200–700 ms. Причина по коду не доказана, и PR добавляет запись
-из пункта 1 ticket-а.
+Первый PR этого ticket-а добавил строку на каждый медленный кадр streaming run-а. Красный push run 47560449178
+напечатал 17 таких строк (кадры 100–332 ms во всех трёх частях). В них 25 long animation frame-ов renderer-а: у 24
+blocking 0 ms, у одного 19 ms, render не больше 25 ms, script-а нет ни в одном; в main блоков больше 200 ms нет.
+blocking 0 ms значит, что ни одна задача потока renderer-а не шла 50 ms и дольше. Поэтому ни script, ни пауза сборки
+мусора этого потока (она идёт внутри задачи) кадр не удлиняли: поток ждал. Чего ждал — процесса GPU, compositor-а или
+растеризации renderer-а, или кадр просто не запросили — строки не говорят. Этот PR добавляет запись, которая это
+назовёт; исправления в коде нет.
 
-- Требование: [Что происходит](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-происходит)
+- Требование: [Итог, второй PR](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#второй-pr-красный-run-47560449178-и-запись-cpu-процессов)
 
-## 2. Медленные кадры запоминаются со временем по эпохе
+## 2. Main замеряет CPU каждого процесса раз в 100 ms
 
-Code: `test/e2e/frame-budget.spec.ts:117-125` · key lines: 121,122
-
-```ts
-    const tick = (now: number): void => {
-      if (!state.on) return
-      if (last !== undefined) {
-        state.intervals.push(now - last)
-        const origin = page.performance.timeOrigin
-        if (now - last >= slowMs) state.slow.push({ startAt: origin + last, endAt: origin + now, ms: now - last })
-      }
-      last = now
-      page.requestAnimationFrame(tick)
-```
-
-- Что делает: тот же цикл `requestAnimationFrame`, что считал интервалы. Каждый интервал от `SLOW_FRAME_MS` (100 ms)
-  он кладёт отдельно, с началом и концом в миллисекундах от эпохи (`performance.timeOrigin` плюс время кадра).
-- Почему здесь: Ticket называет этот файл. Время от эпохи нужно, чтобы кадр renderer-а и блок из лога watchdog-а main
-  сравнивались в одной шкале.
-- Без него: нельзя сказать, что пришло в длинном кадре: известна только его длина.
-- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: цикл работает только в окне Electron. Unit test его не запускает, а e2e локально не запускался
-  (запрет brief-а).
-
-## 3. Окно записывает long animation frame-ы
-
-Code: `test/e2e/frame-budget.ts:300-324` · key lines: 313,314,320
+Code: `test/e2e/frame-budget.ts:329-342` · key lines: 335,336,341
 
 ```ts
-  const take = (entries: unknown[]): void => {
-    for (const entry of entries as Entry[]) {
-      const end = entry.startTime + entry.duration
-      longFrames?.push({
-        startAt: origin + entry.startTime,
-        ms: entry.duration,
-        blockingMs: entry.blockingDuration ?? 0,
-        renderMs: entry.renderStart ? end - entry.renderStart : 0,
-        styleAndLayoutMs: entry.styleAndLayoutStart ? end - entry.styleAndLayoutStart : 0,
-        scripts: (entry.scripts ?? []).map((script) => ({ invoker: script.invoker ?? '', type: script.invokerType ?? '', source: where(script), ms: script.duration })),
-      })
+export function watchCpuInMain(electron: MetricsElectron, everyMs: number): void {
+  const main = globalThis as unknown as { performance: { timeOrigin: number; now(): number }; __worfyCpu?: { samples: CpuSample[]; timer: ReturnType<typeof setInterval> } }
+  const samples: CpuSample[] = []
+  const sample = (): void => {
+    const processes: CpuSample['processes'][number][] = []
+    for (const metric of electron.app.getAppMetrics()) {
+      const seconds = metric.cpu.cumulativeCPUUsage
+      if (seconds !== undefined) processes.push({ pid: metric.pid, type: metric.type, seconds })
     }
+    samples.push({ at: main.performance.timeOrigin + main.performance.now(), processes })
   }
-  const observer = Observer === undefined || longFrames === null ? null : new Observer((list) => take(list.getEntries()))
-  observer?.observe({ type: 'long-animation-frame' })
-  page.__worfyWatch = {
-    events,
-    longFrames,
-    stop: () => {
-      // The entries the browser has not delivered yet: the last long frame of the run may be one of them.
-      if (observer !== null) take(observer.takeRecords())
-      observer?.disconnect()
-      page.worfy.off(id)
-    },
-  }
-```
-
-- Что делает: часть `watchInWindow`, которая выполняется в окне. Она наблюдает записи Chromium `long-animation-frame`:
-  сколько поток renderer-а был занят, сколько ушло на render, style и layout и какие script-ы шли. При остановке она
-  забирает записи, которые браузер ещё не отдал (`takeRecords`). Без поддержки этого типа записи `longFrames` равен
-  `null`, `observe` не вызывается, и строка скажет «not measured». Из событий окно слушает только `agent.event` (строки
-  выше фрагмента).
-- Почему здесь: Ticket просит в пункте 1 записать события стрима в длинном кадре. Long animation frame-ы отличают кадр,
-  в котором занят renderer, от кадра, который ждал другой процесс. Это решение этого PR, в ticket-е его нет.
-- Без него: даже со временем кадра неизвестно, чей это был кадр, renderer-а или main. Без `observe` записей нет вовсе, и
-  каждый медленный кадр ложно читался бы как «renderer: no long animation frame».
-- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: Playwright отправляет функцию в окно её текстом. Unit test пересоздаёт её из текста и гоняет на
-  поддельном окне. Его PerformanceObserver отдаёт записи только после `observe` типа `long-animation-frame` и держит
-  неотданные для `takeRecords`. Настоящий Chromium функцию не исполнял: поддерживает ли Electron 44 этот тип, покажет
-  первый CI run.
-
-## 4. Main записывает остальные события окна, не трогая payload
-
-Code: `test/e2e/frame-budget.ts:346-366` · key lines: 352,354,355,364
-
-```ts
-export function watchSentInMain(window: SendingWindow): void {
-  const main = globalThis as unknown as { performance: { timeOrigin: number; now(): number }; __worfySent?: { events: StreamEventAt[]; own: SendingWindow['webContents']['send'] } }
-  const contents = window.webContents
-  const own = contents.send
-  const events: StreamEventAt[] = []
-  main.__worfySent = { events, own }
-  contents.send = function (this: unknown, channel: string, ...args: unknown[]): void {
-    const name = channel.startsWith('worfy:') ? channel.slice('worfy:'.length) : channel
-    if (name !== 'agent.event') events.push({ at: main.performance.timeOrigin + main.performance.now(), name: `${name} (sent)` })
-    own.call(this, channel, ...args)
-  }
-}
-
-/** Runs in main: the events sent since watchSentInMain, the window's own `send` given back; none for one never watched. */
-export function sentInMain(window: SendingWindow): StreamEventAt[] {
-  const main = globalThis as unknown as { __worfySent?: { events: StreamEventAt[]; own: SendingWindow['webContents']['send'] } }
-  const watch = main.__worfySent
-  if (watch === undefined) return []
-  window.webContents.send = watch.own
-  delete main.__worfySent
-  return watch.events
-```
-
-- Что делает: в main, на измеряемом окне, оборачивает `webContents.send`. Каждое событие, кроме `agent.event`,
-  записывается по имени channel-а со временем отправки, и событие уходит дальше без изменений. `sentInMain` возвращает
-  окну его `send`.
-- Почему здесь: review раунда 1 нашёл, что listener на каждом channel-е в окне сам нагружает измерение: bridge копирует
-  payload каждому listener-у в потоке renderer-а, а ответ о Subagent-ах — около 2.4 MB в секунду. Все события main
-  отправляет через `send` окна (`src/main/ipc/index.ts`, `emit`).
-- Без него: в строке медленного кадра не было бы событий других channel-ов, или их запись сама удлиняла бы кадры.
-- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: время — момент отправки в main, не приход в окно. Событие, отправленное в конце кадра, может
-  прийти в окно в следующем. Обёртку проверяет unit test на поддельном окне; в настоящем Electron она не запускалась.
-
-## 5. Одна строка на медленный кадр
-
-Code: `test/e2e/frame-budget.ts:221-258` · key lines: 221,226,234,237,245
-
-```ts
-const overlaps = (frame: SlowFrame, at: number, ms: number): boolean => at < frame.endAt && at + ms > frame.startAt
-const fixed = (value: number): number => Math.round(value)
-
-function eventsIn(frame: SlowFrame, events: readonly StreamEventAt[]): string {
-  const counts = new Map<string, number>()
-  for (const event of events) if (event.at > frame.startAt && event.at <= frame.endAt) counts.set(event.name, (counts.get(event.name) ?? 0) + 1)
-  if (counts.size === 0) return 'events: none'
-  const sorted = [...counts].sort(([a, one], [b, other]) => other - one || a.localeCompare(b))
-  return `events: ${sorted.map(([name, count]) => `${name} ×${count}`).join(', ')}`
-}
-
-function rendererIn(frame: SlowFrame, longFrames: readonly LongAnimationFrame[] | null): string {
-  if (longFrames === null) return 'renderer: long animation frames not measured'
-  const inFrame = longFrames.filter((each) => overlaps(frame, each.startAt, each.ms)).sort((a, b) => a.startAt - b.startAt)
-  if (inFrame.length === 0) return 'renderer: no long animation frame'
-  const one = (each: LongAnimationFrame): string => {
-    const scripts = [...each.scripts].sort((a, b) => b.ms - a.ms).slice(0, 3)
-    const named = scripts.length === 0 ? 'no script' : `scripts ${scripts.map((script) => `${script.invoker} ${fixed(script.ms)} ms at ${script.source || script.type}`).join(', ')}`
-    return `a long animation frame of ${fixed(each.ms)} ms (blocking ${fixed(each.blockingMs)} ms, render ${fixed(each.renderMs)} ms, style and layout ${fixed(each.styleAndLayoutMs)} ms), ${named}`
-  }
-  return `renderer: ${inFrame.map(one).join('; ')}`
-}
-
-function mainIn(frame: SlowFrame, blocks: readonly MainBlock[]): string {
-  const inFrame = blocks.filter((block) => overlaps(frame, block.at, block.ms)).sort((a, b) => a.at - b.at)
-  if (inFrame.length === 0) return 'main: no block over 200 ms'
-  return `main: ${inFrame.map((block) => `a block of ${block.ms} ms, ${block.label}`).join('; ')}`
-}
-
-/** One line per slow frame, in the order of time: its part, length and time, and what came in it. */
-export function slowFrameLines(
-  frames: readonly SlowFrame[],
-  seen: { events: readonly StreamEventAt[]; longFrames: readonly LongAnimationFrame[] | null; mainBlocks: readonly MainBlock[] },
-): string[] {
-  return [...frames]
-    .sort((a, b) => a.startAt - b.startAt)
-    .map((frame) => `[frames] slow frame of ${round(frame.ms)} ms in part ${frame.part} at ${new Date(frame.startAt).toISOString()}: ${eventsIn(frame, seen.events)}; ${rendererIn(frame, seen.longFrames)}; ${mainIn(frame, seen.mainBlocks)}`)
+  sample()
+  main.__worfyCpu = { samples, timer: setInterval(sample, everyMs) }
 }
 ```
 
-- Что делает: для каждого медленного кадра считает события в нём по имени и называет long animation frame-ы renderer-а и
-  блоки main, которые с ним пересекаются, в порядке времени. Пустой случай назван словами: «no long animation frame»
-  значит, что поток renderer-а был свободен.
-- Почему здесь: Ticket называет `test/e2e/frame-budget.ts` для судьи кадров. Чистая функция здесь проверяется unit
-  test-ом без Playwright, как остальной код файла.
-- Без него: записанные данные пришлось бы разбирать по сырым массивам в логе.
+- Что делает: выполняется в main через `app.evaluate` (Playwright передаёт первым аргументом модуль electron). Сразу и
+  затем каждые `everyMs` запоминает накопленное время CPU (`cumulativeCPUUsage`, секунды с запуска процесса) каждого
+  процесса приложения по pid и типу, со временем от эпохи. `cpuInMain` останавливает таймер и отдаёт замеры вместе с
+  `app.getGPUFeatureStatus()`.
+- Почему здесь: Ticket называет `test/e2e/frame-budget.ts`. Накопленное время, а не `percentCPUUsage`, потому что
+  процент считается от прошлого вызова `getAppMetrics` любым кодом main, и индикатор памяти сбрасывал бы его (так
+  написано в `node_modules/electron/electron.d.ts`). Время от эпохи — та же шкала, что у кадров renderer-а.
+- Без него: строки медленного кадра не могут сказать, какой процесс был занят, пока поток renderer-а ждал.
 - Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: границы пересечения проверены mutant-ами (событие на конце кадра, запись, начатая до кадра).
-  Блоки main короче 200 ms watchdog не пишет, и строка их не покажет.
+- Риски и пробелы test-ов: unit test проверяет функцию с поддельным `app` и поддельными таймерами. Настоящий
+  `getAppMetrics` в Electron 44 и то, что `app.evaluate` передаёт ей модуль, проверит только e2e на macOS runner-е:
+  локально e2e не запускался (запрет brief-а). Замер раз в 100 ms немного нагружает main во время измерения.
 
-## 6. Печать после streaming run-а и до вердикта
+## 3. Доля CPU каждого вида процесса вокруг медленного кадра
 
-Code: `test/e2e/frame-budget.spec.ts:378-386` · key lines: 381,382,384,386
+Code: `test/e2e/frame-budget.ts:280-294` · key lines: 281,282,288,292
 
 ```ts
-    const stats = frameStats(intervals)
-    console.info(frameLine(FRAMES_SCENARIO, stats, durationMs))
-    // What came in each slow frame. The watchdog writes a block at its next tick: one tick more, and its log has them all.
+function cpuIn(frame: SlowFrame, samples: readonly CpuSample[]): string {
+  const before = samples.filter((each) => each.at <= frame.startAt).at(-1)
+  const after = samples.find((each) => each.at >= frame.endAt)
+  if (before === undefined || after === undefined) return 'cpu: not sampled'
+  const spanMs = after.at - before.at
+  const used = new Map<string, number>()
+  for (const end of after.processes) {
+    const start = before.processes.find((each) => each.pid === end.pid && each.type === end.type)
+    if (start === undefined) continue
+    const name = PROCESS_NAMES[end.type] ?? end.type.toLowerCase()
+    used.set(name, (used.get(name) ?? 0) + end.seconds - start.seconds)
+  }
+  const shares = [...used].map(([name, seconds]) => ({ name, percent: Math.round(((seconds * 1000) / spanMs) * 100) })).sort((a, b) => b.percent - a.percent || a.name.localeCompare(b.name))
+  return `cpu over the ${fixed(spanMs)} ms around it: ${shares.map((share) => `${share.name} ${share.percent} %`).join(', ')}`
+}
+```
+
+- Что делает: берёт последний замер не позже начала кадра и первый не раньше его конца. Для каждого процесса, который
+  есть в обоих, прибавляет потраченные секунды к его виду (`Browser` — main, `Tab` — renderer, `GPU` — gpu, остальные
+  по типу). Печатает долю одного ядра за этот промежуток, самый занятый вид первым. Без замеров по обе стороны кадра —
+  `cpu: not sampled`. `slowFrameLines` добавляет эту часть только когда замеры переданы, так что старые строки без них
+  не меняются.
+- Почему здесь: рядом с `rendererIn` и `mainIn`, которые описывают тот же кадр. Почему процесс без замера до кадра не
+  считается: его накопленное время включает всю его жизнь, а не только этот промежуток.
+- Без него: замеры есть, но связать их с кадром нечем. Как читать: gpu около 100 % — кадр ждал процесс GPU; renderer
+  заметно занят при пустом потоке renderer-а — compositor или растеризация; всё низкое — кадр не запросили.
+- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
+- Риски и пробелы test-ов: промежуток до двух интервалов замера длиннее кадра, поэтому доля размыта: для кадра
+  150 ms промежуток до 350 ms. Чтение «кадр не запросили» по низкому CPU — вывод, а не измерение источника кадров.
+
+## 4. Печать после streaming run-а
+
+Code: `test/e2e/frame-budget.spec.ts:389-395` · key lines: 391,392,393
+
+```ts
     const { events, longFrames } = await window.evaluate(seenInWindow)
     const sent = await measured.evaluate(sentInMain)
-    const seen = { events: [...events, ...sent], longFrames }
+    const { samples: cpu, gpu } = await app.evaluate(cpuInMain)
+    console.info(gpuStatusLine(gpu))
+    const seen = { events: [...events, ...sent], longFrames, cpu }
     await delay(WATCHDOG_TICK_MS + 100)
     const slow = parts.flatMap((part) => part.slow.map((frame) => ({ part: part.name, ...frame })))
-    for (const line of slowFrameLines(slow, { ...seen, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)
 ```
 
-- Что делает: останавливает запись в окне и в main, складывает события обеих сторон, ждёт один tick watchdog-а (1 s),
-  читает его лог из data folder fixture и печатает строки до `expect`, так что красный run их тоже покажет.
-- Почему здесь: watchdog пишет блок на следующем tick-е (`src/main/perf/watchdog.ts`), поэтому без паузы последний блок мог
-  не попасть в лог.
-- Без него: строки печатались бы только у зелёного run-а или без блоков main.
-- Требование: [Что строить, пункт 3](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
-- Риски и пробелы test-ов: пауза добавляет около 1.1 s к test-у. Timeout test-а (300 s) и бюджет 200 ms не менялись.
+- Что делает: после трёх частей забирает замеры CPU из main, печатает строку `[frames] gpu feature status: …` (на GPU
+  или программно runner композирует и растеризует) и передаёт замеры в строки медленных кадров. Замер начинается рядом
+  с `watchSentInMain`, до первой части.
+- Почему здесь: Ticket называет этот файл; здесь уже собирается всё, что пришло в медленных кадрах.
+- Без него: запись идёт, но в лог CI не попадает.
+- Требование: [Что строить, пункт 1](../issues/214-red-main-frame-budget-длинный-кадр-при-стриминге.md#что-строить)
+- Риски и пробелы test-ов: e2e локально не запускался; первый вывод даст следующий run job-а `macos-e2e`.
 
-## 7. Что сознательно не меняли
+## 5. Что сознательно не меняли
 
-Бюджет 200 ms, судья кадров, timeout-ы test-а и `test/perf/known/frames/`. Код renderer-а тоже не менялся: по чтению кода и
-замеру в Node причина не доказана, и исправление вслепую могло бы скрыть её от следующего CI run.
+Бюджет 200 ms (`FRAME_BUDGET`), судья кадров (`judgeFrames`) и timeout-ы test-а те же. Записи в `test/perf/known/frames/`
+нет. Код renderer-а не тронут: по записанному длинный кадр не от его потока, а ответ о Subagent-ах меняет PR #2700
+(worfy-polish 216), его файлы этот PR не трогает. Флаги Chromium не добавлялись.
 
-## 8. Как проверено
+## 6. Как проверено
 
-- `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — exit 0, 36 test-ов. Новые test-ы были красными до
-  кода: 10 в первом раунде, 7 в раунде review.
-- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0.
-- Шесть mutant-ов `test/e2e/frame-budget.ts` первого раунда, каждый красный (exit 1): событие на конце кадра не
-  считается; пересечение без длины записи; четыре script-а вместо трёх; `agent.event` без типа; render считается от
-  начала кадра; watch не отписывается.
-- Шесть mutant-ов раунда review, каждый красный (exit 1): нет вызова `observe`; нет `takeRecords`; main записывает и
-  `agent.event`; `sentInMain` не возвращает `send`; обёртка не передаёт событие дальше; `observe` без поддержки типа.
-- e2e и приложение локально не запускались (запрет brief-а).
+- `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — до правки 5 новых test-ов красные (exit 1),
+  после — exit 0, 41 test.
+- Три мутанта убиты: замер до кадра взят первым, а не последним; `setTimeout` вместо `setInterval`; процесс без замера
+  до кадра посчитан.
+- `pnpm typecheck` — exit 0; `pnpm lint` — exit 0; `gate fast` — exit 0.
 
 ## Проверить себя
 
-1. Медленный кадр напечатан с «renderer: no long animation frame». Что это говорит о причине?
-   - Ответ: поток renderer-а в этом кадре не был занят долгой задачей, кадр ждал другой процесс (main или GPU), и смотреть надо
-   на часть строки «main».
-   - Строки: `test/e2e/frame-budget.ts:234-235`
-2. Почему перед чтением лога watchdog-а test ждёт `WATCHDOG_TICK_MS + 100`?
-   - Ответ: watchdog записывает блок не сразу, а на следующем своём tick-е; без паузы блок в конце run-а мог не попасть в лог.
-   - Строки: `test/e2e/frame-budget.spec.ts:380-384`
-3. Почему `watchInWindow` не может вызвать `overlaps` или другую функцию модуля?
-   - Ответ: Playwright отправляет функцию в окно её текстом; имена вне её тела там не определены, и вызов упадёт.
-   - Строки: `test/e2e/frame-budget.ts:300-314`
-
-## 9. Что нашёл review и что осталось
-
-> VERIFIED
->
-> Round 2 (delta 5b4b3162c..862aef219). The med finding of round 1 is fixed: the fake observer (`test/unit/frame-budget.test.ts:347`) delivers entries only after `observe({ type: 'long-animation-frame' })`; mutant "no observe" → 3 of 36 red. `takeRecords()` before `disconnect()` has its own test. The main-side wrapper passes `this` and every argument on (`test/e2e/frame-budget.ts:355`), wraps only the measured window (`test/e2e/frame-budget.spec.ts:315`), sees every event (all go through `emit`, `src/main/ipc/index.ts:221`), adds only `startsWith` + `push` per send, and `sentInMain` restores the original `send`; mutant "send not restored" is red. The window listens only to `agent.event`, so no payload is copied per channel in the renderer.
->
-> Not blocking (low):
-> - `test/unit/frame-budget.test.ts:470` — the fake `webContents.send` keeps only the channel name: mutants "payload dropped" and "`this` dropped" survive the unit tests (the macOS e2e would catch both).
->
-> Lens spec (round 1): VERIFIED — item 1 measurement present; budget 200 ms, timeouts and the judge unchanged.
->
-> Commands: `node scripts/vitest-electron.mjs test/unit/frame-budget.test.ts` — exit 0, 36/36; `pnpm typecheck` — exit 0; eslint on 3 files — exit 0.
->
-> Review depth: medium — the ticket
-> Review tokens: 111997
-
-Code: `test/unit/frame-budget.test.ts:347-347` · key lines: 347
-
-```ts
-          return {
-```
-
-Code: `test/e2e/frame-budget.ts:355-355` · key lines: 355
-
-```ts
-    own.call(this, channel, ...args)
-```
-
-Code: `test/e2e/frame-budget.spec.ts:315-315` · key lines: 315
-
-```ts
-    const measured = await app.browserWindow(window)
-```
-
-Code: `src/main/ipc/index.ts:221-221` · key lines: 221
-
-```ts
-  target.send(IPC_CHANNEL_PREFIX + definition.name, parsed.data)
-```
-
-Code: `test/unit/frame-budget.test.ts:470-470` · key lines: 470
-
-```ts
-    function fakeBrowserWindow() {
-```
+1. Почему blocking 0 ms у long animation frame-а исключает паузу сборки мусора потока renderer-а?
+   Answer: пауза идёт внутри задачи потока, и задача на 50 ms и дольше даёт blocking больше 0; в красном run-е blocking
+   0 при кадре до 328 ms.
+   Lines: `test/e2e/frame-budget.ts:280-294`
+2. Почему замер читает `cumulativeCPUUsage`, а не `percentCPUUsage`?
+   Answer: процент считается от прошлого вызова `getAppMetrics` любым кодом main, а накопленное время сравнивается
+   между двумя своими замерами.
+   Lines: `test/e2e/frame-budget.ts:329-342`
+3. Что значит строка, где gpu, renderer и main около нуля?
+   Answer: ни один процесс не был занят, кадр не запросили — источник кадров runner-а, а не работа приложения.
+   Lines: `test/e2e/frame-budget.ts:280-294`
