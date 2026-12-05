@@ -10,6 +10,10 @@
 // works, the Stage and for how long, Open Ticket. A Ticket of a Wave has no Session of its own (Q37): «Open in the
 // Orchestrator» opens the panel's tab Session with the row of its Subagent marked (rail/marked-subagent.ts). Work in a
 // Session of its own: «Open Session». A Session row opens that Session.
+//
+// A Ticket row shows the picture of its Ticket's newest Result that has one — a screenshot or a clip of its Evidence
+// (worfy-results ticket 05; results-tiles.ts, ticketPicture).
+import type { ReactNode } from 'react'
 import { WORK_STEPS, type WorkStep } from '../../shared/asks/stage-step'
 import { onStageFor } from '../../shared/workflow/pipeline'
 import { useNow } from '../limits/useLimits'
@@ -17,6 +21,9 @@ import { StatusChip } from '../theme/primitives'
 import { FIRST_EPIC_LABEL, inWorkOf, inWorkRows, showsAnything, type InWorkTicketRow, type InWorkView } from './in-work'
 import { inWorkActions, type InWorkActions } from './in-work-actions'
 import { useInWorkInput } from './in-work-sources'
+import { pictureKey, ticketPicture } from './results-tiles'
+import { useResults } from './results-store'
+import { ResultPicture } from './ResultPicture'
 import type { WorkSectionProps } from './work-sections'
 
 const STEP_LABELS: Readonly<Record<WorkStep, string>> = { working: 'Working', pr: 'PR', landing: 'Landing' }
@@ -97,10 +104,12 @@ export interface InWorkListProps {
   actions: InWorkActions
   /** Opens a Ticket row's details in place of the sections. */
   onOpenRow: (row: InWorkTicketRow) => void
+  /** The picture of a row's Ticket's Result (worfy-results ticket 05); null or absent — the row has none. */
+  pictureOf?: ((row: InWorkTicketRow) => ReactNode) | undefined
 }
 
 /** The section for a view of the Project; exported for tests, which pass their own. */
-export function InWorkList({ view, actions, onOpenRow }: InWorkListProps) {
+export function InWorkList({ view, actions, onOpenRow, pictureOf }: InWorkListProps) {
   return (
     <section className="w-in-work" aria-labelledby="in-work-heading" data-testid="in-work">
       <h2 id="in-work-heading" className="w-in-work__heading">
@@ -120,22 +129,32 @@ export function InWorkList({ view, actions, onOpenRow }: InWorkListProps) {
             {group.autopilot ? <StatusChip status="working" label="Autopilot" /> : null}
           </div>
           <ul className="w-in-work__rows">
-            {group.rows.map((row) => (
-              <li key={`${row.epic}/${row.num}`}>
-                <button
-                  type="button"
-                  className="w-in-work__row"
-                  aria-label={`${row.title}, step ${STEP_LABELS[row.step]}`}
-                  data-testid="in-work-row"
-                  data-ticket={`${row.epic}/${row.num}`}
-                  title={ref(row)}
-                  onClick={() => onOpenRow(row)}
-                >
-                  <span className="w-in-work__title">{row.title}</span>
-                  <Steps step={row.step} />
-                </button>
-              </li>
-            ))}
+            {group.rows.map((row) => {
+              const picture = pictureOf?.(row) ?? null
+              return (
+                <li key={`${row.epic}/${row.num}`}>
+                  <button
+                    type="button"
+                    className={picture === null ? 'w-in-work__row' : 'w-in-work__row w-in-work__row--picture'}
+                    aria-label={`${row.title}, step ${STEP_LABELS[row.step]}`}
+                    data-testid="in-work-row"
+                    data-ticket={`${row.epic}/${row.num}`}
+                    title={ref(row)}
+                    onClick={() => onOpenRow(row)}
+                  >
+                    {picture === null ? null : (
+                      <span className="w-in-work__picture" data-testid="in-work-picture">
+                        {picture}
+                      </span>
+                    )}
+                    <span className="w-in-work__text">
+                      <span className="w-in-work__title">{row.title}</span>
+                      <Steps step={row.step} />
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         </div>
       ))}
@@ -180,7 +199,19 @@ function LiveDetail({ section, clicked, actions }: { section: WorkSectionProps; 
 /** The section In work of the Project the panel stands in. */
 export function InWork(props: WorkSectionProps) {
   const view = inWorkOf(useInWorkInput(props))
+  const results = useResults(props.projectId)
   if (!showsAnything(view)) return null
   const actions = inWorkActions(props.projectId)
-  return <InWorkList view={view} actions={actions} onOpenRow={(row) => props.openDetail({ title: row.title, body: <LiveDetail section={props} clicked={row} actions={actions} /> })} />
+  const pictureOf = (row: InWorkTicketRow): ReactNode => {
+    const result = results === null ? null : ticketPicture(results, row.epic, row.num)
+    return result === null ? null : <ResultPicture key={pictureKey(result)} projectId={props.projectId} result={result} />
+  }
+  return (
+    <InWorkList
+      view={view}
+      actions={actions}
+      pictureOf={pictureOf}
+      onOpenRow={(row) => props.openDetail({ title: row.title, body: <LiveDetail section={props} clicked={row} actions={actions} /> })}
+    />
+  )
 }

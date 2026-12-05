@@ -240,8 +240,8 @@ describe('which Ask stands open, and the message an answer to a Ticket sends', (
 // ── the section ─────────────────────────────────────────────────────────────────────────────
 
 describe('Needs you in the Project panel', () => {
-  it('stands above In work on the tab Work', () => {
-    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'in-work'])
+  it('stands above Results and In work on the tab Work', () => {
+    expect(WORK_SECTIONS.map((each) => each.id)).toEqual(['needs-you', 'results', 'in-work'])
   })
 
   it('no Asks: no section, no number on the tab', async () => {

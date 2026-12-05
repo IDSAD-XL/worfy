@@ -3,6 +3,7 @@ import { EVIDENCE_FILE_LIMIT_BYTES } from '../../../shared/images'
 import type { ImageStatus } from '../../../shared/ipc/images'
 import { contactSheetOf, evidenceFileAt } from '../../../shared/workflow/evidence'
 import { ImageOverlay } from '../../session/MessageAttachments'
+import { Dialog } from '../../theme/kit/Dialog'
 import type { PreviewKind } from './evidence-files'
 import { imageFailure } from './image-url'
 
@@ -44,6 +45,22 @@ export interface EvidencePreviewProps {
   label: string
   /** Opens a file, relative to the Project root, in the system's default program. */
   onOpen: (path: string) => void
+}
+
+/**
+ * A clip over the window, playing as it plays in the matrix: muted, with its controls (worfy-results ticket 05, a clip
+ * opened from Results). The overlay of a screenshot's (ImageOverlay): a modal window of the kit, Esc or Close shut it
+ * and the focus goes back; a click on the clip itself is the player's, not a Close.
+ */
+export function ClipOverlay({ src, name, onClose }: { src: string; name: string; onClose: () => void }) {
+  return (
+    <Dialog open onClose={onClose} label={name} className="w-image-overlay" backdropClassName="w-image-overlay__backdrop" data-testid="clip-overlay">
+      <video className="w-image-overlay__image" src={src} controls muted autoPlay aria-label={name} data-testid="clip-overlay-video" />
+      <button type="button" className="w-image-overlay__close" aria-label="Close" data-testid="image-overlay-close" onClick={onClose}>
+        ×
+      </button>
+    </Dialog>
+  )
 }
 
 /** What is open over the window: the screenshot, or the clip's contact sheet. */
