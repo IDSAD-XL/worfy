@@ -128,7 +128,7 @@ Code: `src/renderer/pipeline/Stepper.tsx:189-198` · key lines: 189, 191, 192, 1
 
 ## 5. Высота карточки по ширине `↺N`
 
-Code: `src/renderer/canvas/ticket-card.ts:297-302` · key lines: 297, 300, 301
+Code: `src/renderer/canvas/ticket-card.ts:304-309` · key lines: 304, 307, 308
 
 ```ts
   const flagOf = (text: string): Item => ({ width: 8 + textWidth(text, { size: 11, weight: 700 }), height: () => STEPPER_LINE })
@@ -140,7 +140,7 @@ Code: `src/renderer/canvas/ticket-card.ts:297-302` · key lines: 297, 300, 301
 ```
 
 - Что делает: ширина флага считается по тексту `↺N`; без счёта — как раньше, `↺` у Ticket-а в работе. Счёт приходит
-  в `CardInput.returns` через `CardContext.returns` (`epic-layout.ts:289`) из `useEpicNodes` (`epics.ts:805`).
+  в `CardInput.returns` через `CardContext.returns` (`epic-layout.ts:295`) из `useEpicNodes` (`epics.ts:810`).
 - Почему здесь: Ticket называет `stepperHeight` в `ticket-card.ts`; карточка ничего не режет «…» (worfy-canvas
   ticket 18), поэтому лишняя ширина должна дать строку высоты.
 - Без него: `↺12` переносил бы часть строки Stepper-а за высоту карточки, и соседние Node-ы перекрывали бы её.
@@ -152,15 +152,15 @@ Code: `src/renderer/canvas/ticket-card.ts:297-302` · key lines: 297, 300, 301
 
 ## 6. Счёт в ключе кэша frame-а
 
-Code: `src/renderer/canvas/sources/epics.ts:431-433` · key lines: 433
+Code: `src/renderer/canvas/sources/epics.ts:432-434` · key lines: 434
 
 ```ts
 /** The card context as one string, to tell a new one from the same. */
 const cardsKey = (cards: CardContext | undefined): string =>
-  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null, cards?.limits ?? null, cards?.returns ?? null])
+  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null, cards?.limits ?? null, cards?.agentLines ?? null, cards?.returns ?? null])
 ```
 
-- Что делает: frame Epic-а строится заново, когда меняется что-то из контекста карточек; теперь и счёт возвратов.
+- Что делает: frame Epic-а строится заново, когда меняется что-то из контекста карточек; теперь и счёт возвратов, рядом со строкой агента (`agentLines`, worfy-agent-activity 06).
 - Почему здесь: ревью round 1 просило component test через `useEpicNodes`; он показал, что после `ticketPath.changed`
   высота Node не менялась: кэш frame-а сравнивает входы по этому ключу, а счёта в нём не было.
 - Без него: `↺12` приходит, но Node карточки на Canvas остаётся прежней высоты до другой перемены Epic-а.
@@ -196,4 +196,4 @@ const cardsKey = (cards: CardContext | undefined): string =>
    - Строки: `src/renderer/pipeline/useTicketReturns.ts:51-81`
 4. Почему высота Ticket-а без возвратов не меняется?
    - Ответ: при `returns` 0 или без счёта флаг считается по `↺` и только для Ticket-а в работе, как раньше.
-   - Строки: `src/renderer/canvas/ticket-card.ts:297-302`
+   - Строки: `src/renderer/canvas/ticket-card.ts:304-309`
