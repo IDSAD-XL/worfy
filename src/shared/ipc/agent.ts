@@ -44,6 +44,9 @@
 // list (`agent.maskAlways`) and shows the text as the driver gets it (`agent.maskPreview`); every one is `local`, as the
 // real values they carry. `agent.send` takes the field's choices — the shield's level and the placeholders sent as is —
 // from a window of this Machine only.
+//
+// worfy-prompt-privacy ticket 07: a long paste opens the review sheet, which asks main what the paste holds
+// (`agent.maskReview`, `local` too) and pastes by the categories it chose with `agent.maskPaste`.
 import { z } from 'zod'
 import { attachmentSchema, attachmentSourceSchema, attachResultSchema, MAX_ATTACHMENTS } from '../agent/attachments'
 import { slashCommandSchema } from '../agent/commands'
@@ -52,6 +55,7 @@ import { mcpServerActionSchema, mcpServerRowSchema } from '../agent/mcp-status'
 import { questionPickSchema } from '../agent/questions'
 import { modelOptionSchema, sessionSettingsSchema, settingsChangeSchema } from '../agent/settings'
 import { MAX_SIDE_QUESTION } from '../agent/side-question'
+import { CATEGORIES } from '../masking/categories'
 import { projectMaskingSchema } from '../projects/action-templates'
 import { capabilitiesSchema } from '../vendors/capabilities'
 import { vendorIdSchema } from '../vendors/vendor'
@@ -327,8 +331,22 @@ export const agentMaskAlways = invokeChannel('agent.maskAlways', z.object({ sess
 /** Preview for the model: the text exactly as the driver would get it, sent now with the field's choices; nothing is written. */
 export const agentMaskPreview = invokeChannel('agent.maskPreview', z.object({ sessionId, text: z.string().max(MAX_MASKED_INPUT), masking: messageMaskingSchema.default({ reveal: [] }) }), z.object({ text: z.string() }), 'local')
 
+const reviewedValueSchema = z.object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative(), category: z.enum(CATEGORIES) })
+
+/**
+ * The review sheet of a long paste (ticket 07): the values of every category, where each stands in `text`, and those of
+ * `categories` with the placeholder `agent.maskPaste` by exactly them gives each now. Written nowhere.
+ */
+export const agentMaskReview = invokeChannel(
+  'agent.maskReview',
+  z.object({ sessionId, text: z.string().max(MAX_MASKED_INPUT), categories: z.array(z.enum(CATEGORIES)).max(CATEGORIES.length) }),
+  z.object({ found: z.array(reviewedValueSchema), planned: z.array(reviewedValueSchema.extend({ placeholder: placeholderSchema })) }),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
+    'agent.maskReview': typeof agentMaskReview
     'agent.maskingInput': typeof agentMaskingInput
     'agent.maskPaste': typeof agentMaskPaste
     'agent.maskPiece': typeof agentMaskPiece

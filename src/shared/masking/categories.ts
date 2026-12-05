@@ -36,6 +36,14 @@ export function enabledCategories(level: MaskingLevel, overrides: CategoryOverri
   return enabled
 }
 
+/**
+ * Masking by exactly `categories`, whatever a level turns on: level `off` with each of them turned on over it. What the
+ * review sheet of a long paste (worfy-prompt-privacy ticket 07) masks a paste by.
+ */
+export function exactlyCategories(categories: Iterable<MaskingCategory>): { level: 'off'; categories: CategoryOverrides; mode: 'mask' } {
+  return { level: 'off', categories: Object.fromEntries([...categories].map((category) => [category, true])), mode: 'mask' }
+}
+
 /** The type of a masked value, the TYPE of its placeholder ‹TYPE_N›, and the category it belongs to. */
 export const VALUE_TYPES = {
   API_KEY: 'secrets',

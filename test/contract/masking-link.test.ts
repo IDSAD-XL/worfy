@@ -20,7 +20,7 @@ import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { createLinkIpc, LinkPeer, notOpenRefusal, type LinkIpcAdapter } from '../../src/main/link/ipc-adapter'
 import { MaskingStore, maskingFile, type MaskedSession } from '../../src/main/masking/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { agentMaskAlways, agentMaskingInput, agentMaskingTable, agentMaskPaste, agentMaskPiece, agentMaskPreview } from '../../src/shared/ipc/agent'
+import { agentMaskAlways, agentMaskingInput, agentMaskingTable, agentMaskPaste, agentMaskPiece, agentMaskPreview, agentMaskReview } from '../../src/shared/ipc/agent'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { removeTestTree } from '../remove'
 
@@ -261,13 +261,14 @@ describe('the table channel after a restart', () => {
 })
 
 describe('the input field of worfy-prompt-privacy ticket 06', () => {
-  const FIELD_CHANNELS = [agentMaskingInput, agentMaskPaste, agentMaskPiece, agentMaskAlways, agentMaskPreview]
+  const FIELD_CHANNELS = [agentMaskingInput, agentMaskPaste, agentMaskPiece, agentMaskAlways, agentMaskPreview, agentMaskReview]
   const inputs: Record<string, unknown> = {
     'agent.maskingInput': { sessionId: SESSION.id },
     'agent.maskPaste': { sessionId: SESSION.id, text: `token ${KEY}` },
     'agent.maskPiece': { sessionId: SESSION.id, value: 'Nightjar' },
     'agent.maskAlways': { sessionId: SESSION.id, placeholder: '‹API_KEY_1›' },
     'agent.maskPreview': { sessionId: SESSION.id, text: 'see ‹API_KEY_1›', masking: { reveal: ['‹API_KEY_1›'] } },
+    'agent.maskReview': { sessionId: SESSION.id, text: `token ${KEY}`, categories: ['secrets'] },
   }
 
   it('masks a paste into the table and answers its values to a window of this Machine', async () => {
@@ -278,6 +279,25 @@ describe('the input field of worfy-prompt-privacy ticket 06', () => {
       ok: true,
       value: { settings: { level: 'secrets', mode: 'mask' }, values: { [keyPlaceholder]: KEY, [emailPlaceholder]: EMAIL } },
     })
+  })
+
+  it('answers the review of a long paste to a window of this Machine and writes nothing into the table (ticket 07)', async () => {
+    const b = await bench(new MaskingStore(file))
+    await b.window('agent.start', { cwd: repo })
+    const before = await b.window('agent.maskingInput', { sessionId: SESSION.id })
+    const text = `token ${KEY} for ${EMAIL}`
+    const key = { start: 6, end: 6 + KEY.length }
+    expect(await b.window('agent.maskReview', { sessionId: SESSION.id, text, categories: ['secrets'] })).toEqual({
+      ok: true,
+      value: {
+        found: [
+          { ...key, category: 'secrets' },
+          { start: text.indexOf(EMAIL), end: text.length, category: 'contacts' },
+        ],
+        planned: [{ ...key, category: 'secrets', placeholder: keyPlaceholder }],
+      },
+    })
+    expect(await b.window('agent.maskingInput', { sessionId: SESSION.id })).toEqual(before)
   })
 
   it('has local channels only: the link adapter never registers them, refuses them by name, and the handlers refuse a client without a window', async () => {

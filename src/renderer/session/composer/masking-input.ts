@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { MessageMaskingChoice } from '../../../shared/ipc/agent'
-import { VALUE_TYPES, type MaskingCategory, type MaskingLevel, type ValueType } from '../../../shared/masking/categories'
+import { enabledCategories, VALUE_TYPES, type MaskingCategory, type MaskingLevel, type ValueType } from '../../../shared/masking/categories'
 import { PLACEHOLDER } from '../../../shared/masking/placeholders'
 import type { ProjectMasking } from '../../../shared/projects/action-templates'
 import { invoke } from '../../ipc'
@@ -106,10 +106,15 @@ export interface InputMasking {
   /** The placeholders this message sends as is. */
   reveal: ReadonlySet<string>
   toggleReveal(placeholder: string): void
+  /** Puts `placeholders` on the list this message sends as is (the review sheet, ticket 07). */
+  keepAsIs(placeholders: readonly string[]): void
   /** The real values of the Session's table, by placeholder. */
   values: Readonly<Record<string, string>>
-  /** The pasted text masked in main; the text as it is when main cannot. */
-  paste(text: string): Promise<string>
+  /**
+   * The pasted text masked in main, by `by` when given (the review sheet's categories, ticket 07), else by the shield's
+   * or the Project's settings; the text as it is when main cannot.
+   */
+  paste(text: string, by?: ProjectMasking): Promise<string>
   /** The placeholder of a piece masked by hand; an error text when it could not be. */
   maskPiece(value: string): Promise<{ placeholder: string } | { error: string }>
   /** Puts the real value on the Project's own word list; an error text when it could not. */
@@ -179,9 +184,15 @@ export function useInputMasking(sessionId: string | null): InputMasking {
       change({ reveal: next })
     },
     values: mine?.values ?? {},
-    paste: async (text) => {
+    keepAsIs: (placeholders) =>
+      setChoices((now) => {
+        const mineNow = now.sessionId === sessionId ? now : noChoices(sessionId)
+        return { ...mineNow, reveal: new Set([...mineNow.reveal, ...placeholders]) }
+      }),
+    paste: async (text, by) => {
       if (sessionId === null || !ready) return text
-      const result = await invoke('agent.maskPaste', { sessionId, text, ...(override === null ? {} : { override }) })
+      const settings = by ?? override
+      const result = await invoke('agent.maskPaste', { sessionId, text, ...(settings === null ? {} : { override: settings }) })
       if (!result.ok) return text
       if (result.value.text !== text) refresh()
       return result.value.text
@@ -223,4 +234,20 @@ export function useMaskingPreview(sessionId: string | null, text: string, maskin
     }
   }, [on, key])
   return on && shown !== null && shown.key === key ? shown.text : null
+}
+
+/** The length from which a paste opens the review sheet (MaskingSheet.tsx, ticket 07): the 90th percentile of the owner's prompts (spec, advisor's decision 7). */
+export const LONG_PASTE = 300
+
+/** A paste the review sheet holds: its text, and the selection of the field it goes in place of. */
+export interface HeldPaste {
+  text: string
+  start: number
+  end: number
+}
+
+/** A paste of `text` opens the review sheet: it is long, and Masking of this message turns a category on. */
+export function opensSheet(text: string, masking: InputMasking): boolean {
+  const { level, categories } = masking.current
+  return text.length >= LONG_PASTE && masking.ready && enabledCategories(level, categories).size > 0
 }
