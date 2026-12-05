@@ -48,6 +48,7 @@ Bash; вход и сеть для `claude plugin` на runner-е); возраж�
       строку учебного Epic-а.
 - [ ] Job красный, если `gate fast` или `epic-status` падает (проверено на временной поломке в PR и снято).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-standalone.test.ts test/contract/ci-workflow.test.ts` exit 0 · mac - · 0141a2956103ecf47806c46fa975baf4206a630b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-standalone.test.ts test/contract/ci-workflow.test.ts` exit 0 (7 cases, review round 1) · mac - · 3e450566dee78da5616ef35b89e49f799a1b62e2
 - [ ] «Итог» называет, нужны ли `claude plugin` вход и сеть на runner-е.
   - evidence: commit pass · worfy-harness-standalone/02: the result of the ticket · - - · 0141a2956103ecf47806c46fa975baf4206a630b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
