@@ -262,3 +262,26 @@ export function maskEverywhere(text: string, value: string, placeholder: string)
 3. Почему щит не меняет ширину группы Send?
    - Ответ: он лежит в обёртке Send абсолютно позиционированным значком, а обёртка шириной с саму кнопку.
    - Строки: `src/renderer/session/MessageInput.tsx:464-473`
+
+## 12. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 3 of worfy-prompt-privacy 06 (narrow, the delta fe79025fb..cf2c465b5), two lenses (correctness, tests). Both round-2 findings are fixed: the message's Masking choice now carries `maskedIn` (the masker and its table id at masking time), and `forDriver` reveals «Send as is» only by that same table — the same masker, or the same Vendor conversation on resume (masking.ts:273-275); with no `maskedIn`, a null id handed to another Session, a fresh relaunch or a deleted table it reveals nothing and the placeholder stays. `maskedIn` never leaves main (the queue snapshot queue.ts:44 and live-sessions.ts:293 take the text only). docs/features/sessions.md and the comments (masking.ts:245,267-270) now say what is true: worfy's prompt event, queue and draft keep the placeholder; the agent's own transcript holds what the model got. The CI run of the previous head fe79025fb (47470611704, cancelled by the push) had every e2e job green — macos-e2e and windows-e2e 1–8 — so the five windows reds of round 1 pass with the badge on Send.
+>
+> Follow-up (not this PR's regression, both lenses): the chat's early rows come through `claudeHome.transcript` (src/shared/ipc/claude-home.ts:180, area `project`, a Linked machine may call it) and Codex's thread, unmasked on read. The transcript already held real values before this PR (tool results such as a read `.env`, Detect only, messages sent before Masking was on); «Send as is» adds only a value the person chose to reveal. No ticket of the epic covers masking history on read, while the spec (lines 92, 212) wants only placeholders in events: a new ticket of worfy-prompt-privacy.
+>
+> Noted (low): the resume path and the «no maskedIn» case rest on one unit test (masking-input.test.ts:120), no Session-level resume test; after an app restart a queued message loses its Masking choice (continuity.ts:199-207), so «Send as is» is dropped — the safe direction.
+>
+> Mutants: tests 5/5 red (reveal by the delivering table; masker check removed; id check removed; no maskedIn reveals; Session.send without maskedIn); correctness 1/1 red.
+>
+> Commands (reviewers, head cf2c465b5): pnpm install --frozen-lockfile exit 0; vitest-electron masking-input, masking-input-field, masking-link, masking-send, app-registry-masking exit 0 (69/69); pnpm typecheck exit 0. Implementer: 112 unit+contract files exit 0, pnpm lint exit 0, story-check exit 0.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 444608
+
+Code: `src/shared/ipc/claude-home.ts:180-180` · key lines: 180
+
+```ts
+  'project',
+```

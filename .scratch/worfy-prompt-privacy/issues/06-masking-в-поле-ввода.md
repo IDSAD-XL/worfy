@@ -1,7 +1,8 @@
 # 06 — Поле ввода: Masking при вставке, щит на кнопке Send, предпросмотр, «Send as is»
 
 Type: task
-Status: claimed 2026-12-05T02:06Z
+Status: done 2026-12-05T05:53Z
+PR: #2649
 Branch: worfy-prompt-privacy/06
 Blocked by: 02, 03, 08
 Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решение»; «Решения по реализации» → «Где маскируется» (поле
@@ -42,13 +43,17 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 6; «Решение»
 
 - [ ] e2e test: вставка лога с ключом — счётчик на щите, «Preview for the model» показывает placeholder, после
       отправки драйвер получил placeholder.
+  - evidence: review pass · PR #2649 · - - · cf2c465b5c027410c853d54e46078afa8a91e459
 - [ ] e2e test: «Send as is» на скрытом куске открывает модели только этот кусок; «Mask» на выделении скрывает его.
+  - evidence: review pass · PR #2649 · - - · cf2c465b5c027410c853d54e46078afa8a91e459
 - [ ] Unit test-ы: уровень для одной вставки не меняет настройку Project-а; «Always mask» добавляет значение в свой
       список слов; черновик на диске не содержит настоящего значения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-input.test.ts test/unit/masking-input-field.test.tsx test/contract/masking-link.test.ts` exit 0 · mac - · 2df8ad83d103ee7d4b10326389799fe268c2a78e
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/masking-input.test.ts test/unit/masking-input-field.test.tsx test/contract/masking-link.test.ts test/contract/masking-send.test.ts test/contract/app-registry-masking.test.ts exit 0 · mac - · 11606949a2efa0f7f732b00205fb432a7de9ece9
   - evidence: test-run pass · node scripts/vitest-electron.mjs <112 unit and contract files of the touched modules, masking-input, masking-input-field, masking-send, masking-link, app-registry-masking among them> exit 0 · mac - · 0b971fbfd5efbb5413ed706dd59884c5a1ee2486
+  - evidence: review pass · PR #2649 · - - · cf2c465b5c027410c853d54e46078afa8a91e459
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47471905850/job/145532637904 · ci - · cf2c465b5c027410c853d54e46078afa8a91e459
 
 ## Итог
 

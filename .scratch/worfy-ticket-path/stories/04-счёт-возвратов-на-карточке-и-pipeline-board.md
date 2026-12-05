@@ -197,3 +197,31 @@ const cardsKey = (cards: CardContext | undefined): string =>
 4. Почему высота Ticket-а без возвратов не меняется?
    - Ответ: при `returns` 0 или без счёта флаг считается по `↺` и только для Ticket-а в работе, как раньше.
    - Строки: `src/renderer/canvas/ticket-card.ts:304-309`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Narrow check of a rebase (not a review round), head b8a707a77. #2642 (worfy-agent-activity 06, the agent status line on a Ticket's card) merged first and touched the same files. `git range-diff` of the old and new branch: commits 2, 4, 6, 7 identical; commits 1, 3, 5 changed by the conflict resolution; three new commits (a board test fix, evidence/result, Code story).
+>
+> - Conflicts resolved keeping both features: `CardContext` carries `agentLines` and `returns`; `cardHeights` passes `agentLine` and `returns`; the frame cache key `cardsKey` in sources/epics.ts holds both (without `returns` pipeline-board.test.tsx:1112 goes red, without `agentLines` ticket-card.test.tsx:674); AGENT_LINE stays a separate term of the card height, ↺N changes only the stepper flag width.
+> - Main now has an Epic returns summary (`readEpic` in src/main/flight-recorder/ticket-path-reader.ts) that searched GitHub once in the Project root. The rebase extends this PR's round-3 rule (no gh in the root of a Project over several repositories) to that shared read: `SharedRead.several`, no `github.read` when several; a new test test/contract/epic-returns.test.ts:200 goes red on the mutant without the check.
+> - test/unit/pipeline-board.test.tsx: its fake main answers `sessions.views` with `{ views: [] }` (the cards ask for the Project's Sessions since #2642).
+> - test/e2e/ship-ticket.spec.ts:374 (frame height + AGENT_LINE after Ship ticket) still holds by the code: its fixture Ticket has no PR and no history, so no returns.
+>
+> Implementer's checks on the rebased head: 15 unit and contract test files exit 0 (330 passed, 14 skipped); pnpm typecheck exit 0; pnpm lint exit 0; evidence-check exit 0; story-check exit 0. Round 4 VERIFIED stands for the rest of the diff.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: not measured
+
+Code: `test/contract/epic-returns.test.ts:200-200` · key lines: 200
+
+```ts
+  it('a Project over several repositories: the summary runs no search and no gh in its root, each path says why', async () => {
+```
+
+Code: `test/e2e/ship-ticket.spec.ts:374-374` · key lines: 374
+
+```ts
+    // The column did not move (ADR-0032): the Session is outside its band. A move would follow the
+```

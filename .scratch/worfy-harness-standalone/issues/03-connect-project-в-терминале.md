@@ -1,7 +1,8 @@
 # 03 — `/worfy:connect-project` в терминале: факты сам, аккаунт GitHub; `profile-set` пишет `github.account`
 
 Type: task
-Status: claimed 2026-12-05T02:56Z
+Status: done 2026-12-05T05:53Z
+PR: #2654
 Branch: worfy-harness-standalone/03
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 03; «Проблема» (ручная вставка вывода, нет вопроса об аккаунте);
@@ -43,14 +44,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 03; «Проблем�
       печатает его; повторная запись меняет значение.
   - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh` exit 0 · mac - · 1939962bac28c84fc709e70d2a44b928460a1c18
   - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh` exit 0 · mac - · 2be354d9ef4e0f2432944a15cb67be9b0fa7b846
+  - evidence: review pass · PR #2654 · - - · a7a0206e8484a9a2497e8d4ee6b16c62c9fa39d9
 - [ ] Shell test: `project-connect --facts` ничего не пишет ни в репозиторий, ни в Harness home.
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · 1939962bac28c84fc709e70d2a44b928460a1c18
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · 112d96d4104a986b1e0294e82e5ade6fda862c94
+  - evidence: review pass · PR #2654 · - - · a7a0206e8484a9a2497e8d4ee6b16c62c9fa39d9
 - [ ] Текст skill-а: `--facts` запускается самим skill-ом, аккаунт спрашивается из `gh auth status`, черновик и «да»
       перед записью остались; проверка текста skill-ов (`harness/bin/tests/skill-text.sh`) зелёная.
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · 1939962bac28c84fc709e70d2a44b928460a1c18
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · 112d96d4104a986b1e0294e82e5ade6fda862c94
+  - evidence: review pass · PR #2654 · - - · a7a0206e8484a9a2497e8d4ee6b16c62c9fa39d9
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47473201585/job/145533840266 · ci - · a7a0206e8484a9a2497e8d4ee6b16c62c9fa39d9
 
 ## Итог
 
