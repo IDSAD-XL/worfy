@@ -240,7 +240,8 @@ describe('running the spike only on request', () => {
     // Playwright is not started here; the spec's text is read. A test or hook outside the describe,
     // or one registered before the skip, would run (and start the app) without the variable.
     const source = readFileSync(join(import.meta.dirname, '../e2e/card-snapshot-spike.spec.ts'), 'utf8')
-    const lines = source.split('\n')
+    // A Windows checkout gives the spec CRLF line ends.
+    const lines = source.split(/\r?\n/)
     const opening = lines.findIndex((line) => line.startsWith('test.describe('))
     expect(opening).toBeGreaterThan(-1)
     expect(lines[opening + 1]?.startsWith('  test.skip(!spikeEnabled(process.env), ')).toBe(true)
