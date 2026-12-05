@@ -19,10 +19,12 @@
 // Everything runs in the fixture's folders: HOME, CLAUDE_CONFIG_DIR and WORFY_CLAUDE_HOME are the
 // fixture's, and the last test checks that nothing was written into its Projects or its Claude home
 // (ADR 0005). git, ps, epic-status and gh are stand-ins wherever a service takes one.
+import { EventEmitter } from 'node:events'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { appendFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
+import { serialize } from 'node:v8'
 import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { AsksHub } from '../../src/main/asks/hub'
@@ -32,6 +34,9 @@ import { CardStore } from '../../src/main/cards/store'
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
+import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
+import { PushScheduler } from '../../src/main/push/scheduler'
+import { touchSession } from '../../src/main/push/transcripts'
 import { DocsWatcher } from '../../src/main/docs/watch'
 import { ResultsHub } from '../../src/main/results/hub'
 import { ResultSources } from '../../src/main/results/sources'
@@ -53,7 +58,8 @@ import { bindingWorkflowOf } from '../../src/shared/binding/resolve'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { bundleForkWorker } from './fork-worker-bundle'
-import { bundleIndexWorker } from './index-worker-bundle'
+import { bundleIndexWorker, UNWATCHED_INDEX_WORKER } from './index-worker-bundle'
+import { appendToSession, appendToSubagent, writeLongSession, type LongSession } from './perf/long-session'
 import { allowance, bestOf, block, BUDGET, budgetMode, budgetScale, checksP99, judge, machineSpeedMs, measureBlocks, medianOf, NOISE_MARGIN, noiseDecision, NOISE_RUNS, readKnown, RECORDED_NOISE, REFERENCE, reportLine, SCENARIO_RUNS, SPEED_SCALE, speedScale, type Blocks, type KnownViolation, type NoiseDecision, type Verdict } from './perf/budget'
 import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './perf/heavy-user'
 import { removeTestTree } from '../remove'
@@ -761,6 +767,84 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
     for (const note of verdict.notes) console.info(`[perf] ${note}`)
     if (!verdict.ok) console.info(`[perf] to record as known: ${JSON.stringify({ scenario: name, maxMs: best.maxMs, p99Ms: best.p99Ms, speedMs: speed })}`)
     expect(verdict.failures).toEqual([])
+  })
+
+  // worfy-polish ticket 216: an Orchestrator's Session of thousands of Subagents, open in a window, writes every few
+  // seconds, and each write is one read of its Subagents push — the transcript index's answer, its cut for the window,
+  // the scheduler's compare with the last answer and the send. Each read held the app's main thread 760–830 ms. One read
+  // is one task of the main thread: it holds it no longer than the budget's 50 ms (ADR-0116, scaled by the machine's speed).
+  describe('the Subagents push of a long Session', () => {
+    let session: LongSession
+    let index: WorkerIndex
+    let push: PushScheduler
+    /** How many reads of the Subagents the push made, and how many updates the window was sent. */
+    const counts = { reads: 0, sent: 0 }
+
+    beforeAll(async () => {
+      session = writeLongSession(join(base, 'long-session'), { seed: 216, agents: 2400, running: 5, bulkBytes: 8 * 1024 * 1024 })
+      const folder = join(base, 'unwatched-index')
+      await mkdir(folder)
+      // The index with no watch: a write is seen at the next question, with no event of the file system to wait for.
+      const worker = (await bundleIndexWorker(folder, UNWATCHED_INDEX_WORKER)).file
+      index = new WorkerIndex(() => new Worker(worker, { workerData: { home: session.claudeHome }, name: 'worfy transcript index' }))
+      const reader = new SubagentReader({ index: index.port, processState: async () => 'alive' })
+      const read = reader.session.bind(reader)
+      reader.session = async (path) => {
+        const answer = await read(path)
+        counts.reads += 1
+        return answer
+      }
+      const registry = new ClaudeHomeRegistry({ home: session.claudeHome, listWorktrees: async (root) => [root], isAlive: async () => true })
+      push = new PushScheduler()
+      const handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), reader, () => [{ path: session.projectRoot }], undefined, undefined, undefined, undefined, push)
+      // A window: what it is sent is serialized, as Electron's IPC serializes it in main.
+      const window = Object.assign(new EventEmitter(), {
+        id: 1,
+        isDestroyed: () => false,
+        send: (_channel: string, payload: unknown) => {
+          serialize(payload)
+          counts.sent += 1
+        },
+      })
+      const watch = handlers.find((handler) => handler.channel.name === 'claudeHome.watchSubagents')!
+      await watch.handle({ projectRoot: session.projectRoot, sessionId: session.sessionId }, { event: { sender: window } as never })
+    })
+
+    afterAll(async () => {
+      push?.dispose()
+      await index?.close()
+    })
+
+    /** The longest block while the push reads once after `write` — and sends, when `sends`. */
+    async function onePush(write: () => Promise<void>, sends: boolean): Promise<Blocks> {
+      const { reads, sent } = counts
+      return measureBlocks(async () => {
+        await write()
+        touchSession(push, session.sessionId)
+        while (counts.reads === reads || (sends && counts.sent === sent)) await delay(5)
+        // What the read set going after its answer — the cut, the compare, the send — ends in the same task.
+        await delay(20)
+      })
+    }
+
+    it('holds the main thread at most 50 ms in one read after a write of the Session or of one of its Subagents', async () => {
+      const speeds = [speedMs]
+      const runs: number[] = []
+      let limit: number
+      for (let n = 1; ; n++) {
+        speeds.push(machineSpeedMs())
+        // A write of the Session's own transcript changes no Subagent; one of a running Subagent changes that one.
+        const ofSession = await onePush(() => appendToSession(session, n), false)
+        const ofSubagent = await onePush(() => appendToSubagent(session, session.running[0]!, n), true)
+        speeds.push(machineSpeedMs())
+        runs.push(Math.max(ofSession.maxMs, ofSubagent.maxMs))
+        limit = BUDGET.p99Ms * budgetScale(medianOf(speeds))
+        console.info(`[perf] subagents push of a long Session${n === 1 ? '' : ` (run ${n})`}: one read after a write of the Session ${ofSession.maxMs} ms, of a Subagent ${ofSubagent.maxMs} ms (limit ${limit.toFixed(1)} ms, machine speed ${medianOf(speeds)} ms)`)
+        // Another run only after a red one (ADR-0116, point 6).
+        if (Math.min(...runs) <= limit || n >= SCENARIO_RUNS) break
+      }
+      expect(Math.min(...runs)).toBeLessThanOrEqual(limit)
+    })
   })
 
   it('wrote nothing into the Projects or the Claude home of the fixture (ADR 0005)', async () => {

@@ -424,6 +424,26 @@ const INFO_SHAPE: HistoryShape = {
   },
 }
 
+/** The cut of each signal and file a reader gave, by the object and its shape (cutEach). */
+const cuts = new WeakMap<HistoryShape, WeakMap<object, unknown>>()
+
+/**
+ * Each item of `items` cut to the limits of `shape`, as cutToLimits cuts the array: an item cut before is not cut again
+ * (worfy-polish ticket 216). The reader gives a Subagent that did not change as the object it gave before
+ * (src/main/claude-home/subagents.ts), so a read with one Subagent changed cuts that one, and its answer holds the same
+ * objects as the last one everywhere else: the push scheduler compares it with the last one at the cost of a look at each.
+ */
+function cutEach<T extends object>(items: readonly T[], shape: HistoryShape): T[] {
+  let ofShape = cuts.get(shape)
+  if (ofShape === undefined) cuts.set(shape, (ofShape = new WeakMap()))
+  const kept = ofShape
+  return items.map((item) => {
+    let cut = kept.get(item) as T | undefined
+    if (cut === undefined) kept.set(item, (cut = cutToLimits(item, shape)))
+    return cut
+  })
+}
+
 /**
  * `answer` of `claudeHome.subagents` with its texts masked by the masker of `session`, then cut to their limits; without
  * `maskers` (a window of this Machine) only cut. The readers keep the texts whole (src/shared/transcript/subagents.ts).
@@ -432,8 +452,8 @@ function maskedSubagents(maskers: ((session: MaskedSession) => HistoryMasker) | 
   if (maskers === null) {
     return {
       ...answer,
-      signals: cutToLimits(answer.signals, SIGNAL_SHAPE),
-      files: cutToLimits(answer.files, FILE_SHAPE),
+      signals: cutEach(answer.signals, SIGNAL_SHAPE),
+      files: cutEach(answer.files, FILE_SHAPE),
       ...(answer.tree === undefined ? {} : { tree: cutToLimits(answer.tree, INFO_SHAPE) }),
     }
   }
