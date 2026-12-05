@@ -56,5 +56,63 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
       ни один знак не потерян.
 - [ ] e2e: toast над плиткой на картинку не попадает; снимки двух тем; axe без нарушений.
 - [ ] Test: изменение файлов или данных Card-а и смена темы переснимают; две неудачи — рисованная плитка.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
 - [ ] Картинки лежат в папке данных Project-а; в репозиторий ничего не записано (test).
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/card-pictures.test.ts test/contract/results-list.test.ts test/unit/card-snapshot.test.tsx test/unit/results.test.ts` exit 0 · mac - · 2ef38a3653951347a212f1324861bcced2b4ba06
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Картинка Card-а на плитке Results — способом (г) ADR-0121: временный `<webview>` на partition снимка в памяти, свой
+обработчик `worfy-card` этого session-а, CSP снимка, снимок собственной поверхности гостя.
+
+- **Движок снимков** — `src/main/results/card-pictures.ts` (`CardPictures`): по одной странице за раз; ждёт
+  `did-stop-loading` и 1,5 с тишины (`did-start-loading` сбрасывает ожидание), за 500 мс до предела 6 с снимает
+  принудительно, снимок обязан кончиться к 6 с; пустая картинка — неудача; страницу, которая не ушла через 1 с после
+  конца снимка, main убивает (`forcefullyCrashRenderer`). Стены session-а снимка: разрешения — нет, `webRequest`
+  пропускает только `worfy-card:`, `data:`, `about:`, загрузки отменены, новые окна — нет, переходы — только внутри той
+  же Card, звук выключен.
+- **Страница снимка** — `src/main/cards/protocol.ts` (`createSnapshotCardHandler`, `SNAPSHOT_CARD_CSP`,
+  `snapshotCardRuntime`): файлы Card-а с CSP без сети и sandbox без загрузок, окон и диалогов; Card API вложен в
+  страницу: `data.get` и `workflow.get` отвечают, `data.set` — успех без записи, `ask` — `{sent: false, canceled: true}`.
+- **Пускать `<webview>`** — `src/main/browser/attach-policy.ts` (`snapshotAttachRefusal`) и `src/main/window.ts`:
+  только partition `worfy-card-snapshot` и только адрес снимка, которого main ждёт сейчас; `disableDialogs`.
+- **Окно** — `CardSnapshot.tsx` и `card-snapshots.ts` в `src/renderer/project-panel/`: плитка на экране и окно
+  показано → плитка хочет картинку; очередь — одна за раз на окно; страница поверх рисованной плитки, держатель
+  `inert` и `aria-hidden`, `<webview>` вне порядка Tab и без мыши.
+- **Где лежат** — `<папка данных Project-а>/card-pictures/<cardId>.<stamp>.<light|dark>.png`, store
+  `card-pictures-<метка Project-а>` в `src/main/images/stores.ts`, отдаёт `src/main/images/protocol.ts` только окну
+  своей Machine.
+- **Документы** — поправки ADR-0012 и ADR-0078 от 2026-12-06 (по списку ADR-0121); строка e2e-таблицы
+  `scripts/e2e-specs.table.json` и `results-card-picture.spec.ts` в правиле Browser node; абзац о картинках Card-а и
+  строка таблицы файлов в `docs/features/sessions.md` (русский перевод — по ADR-0088, не правился).
+- **Tests** — `test/contract/card-pictures.test.ts` (21), `test/contract/card-snapshot-protocol.test.ts` (9),
+  `test/contract/web-policy.test.ts` (+3), `test/contract/results-list.test.ts` (+3), `test/unit/card-snapshot.test.tsx`
+  (11), `test/unit/webview-attach-policy.test.ts` (+describe), `test/unit/results.test.ts` (+1); e2e
+  `test/e2e/results-card-picture.spec.ts` — только в CI, локально не запускался. Код main написан раньше своих
+  test-ов; сначала красными были: `card-pictures` (fixture без файла данных, session одного test-а чистился другим),
+  `card-snapshot.test.tsx` (запрос `img` и настоящая ошибка — очередь снова брала только что снятый ключ).
+- **Mutant-ы** (8), все красные: `webRequest` пропускает https; CSP снимка `connect-src https:`; `ask` отвечает
+  «отправлено»; `<webview>` пускают без сверки адреса; `disableDialogs = false`; хранилище не стирается после снимка;
+  `<webview>` в порядке Tab; три неудачи вместо двух.
+
+Выборы, где Ticket молчит:
+
+- Один partition `worfy-card-snapshot` на все снимки, а не свой на каждый: объект session живёт до выхода из app;
+  хранилище стирается до и после каждого снимка.
+- Версия картинки (`stamp`) — 8 hex sha256 времени изменения файлов Card-а и 8 hex — её данных. Неудачи считаются в
+  памяти по части файлов: изменение одних данных их не сбрасывает, перезапуск worfy сбрасывает (ещё две попытки).
+- Не неудача: страница ушла (плитка ушла с экрана) или страница не пришла за предел.
+- Тема: окно сообщает свою (`prefers-color-scheme`), main сверяет с `nativeTheme.shouldUseDarkColors` и при расхождении
+  отвечает `skip`; у каждой темы своя картинка, старые картинки той же Card и темы удаляются.
+- «Окно на экране»: main — `isVisible() && !isMinimized()`; окно — IntersectionObserver и `document.visibilityState`.
+- Размер страницы — размер Node Card-а из Layout, без Node — 360×280 (`CARD_SIZE`).
+- `workflow.get` страницы снимка — снимок workflow без данных проверок; workflow ещё не прочитан — снимок-ошибка.
+- Строки In work по-прежнему показывают только картинки Evidence, не картинки Card-ов.
+- Картинки Card-ов, которых больше нет в списке, удаляются при следующей сборке списка.
+- e2e: окно открывается на разговоре Orchestrator-а (`WORFY_OPEN_ON: 'orchestrator'`); диалоги через CDP считаются и
+  пишутся в лог, но не проверяются (страницы `<webview>` в контексте Playwright могут не появиться); у зависшей Card
+  проверяется только уход страницы за предел — две неудачи и рисованная плитка проверяет contract test.
+- Вне списка файлов Ticket-а пришлось менять общий контракт и IPC: `src/shared/images.ts`, `src/shared/results/result.ts`,
+  `src/shared/results/rules.ts`, `src/shared/ipc/results.ts`, `src/main/ipc/results.ts`; и stub `matchMedia` в
+  `test/unit/project-panel-results.test.tsx` (плитка теперь слушает смену темы).
