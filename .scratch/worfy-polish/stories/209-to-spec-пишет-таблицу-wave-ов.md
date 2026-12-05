@@ -16,7 +16,7 @@ Code: `harness/skills/to-spec/SKILL.md:19-21` · key lines: 19,21
 ```md
 3. Write the spec using the template below and fill its Waves section (step 4), then publish it to the project issue tracker. It carries no label.
 
-4. Fill the Waves section of the spec: on "run wave N of epic X" `/worfy:epic-wave` takes the tickets of row N of this table. A wave is the set of tickets that run at the same time, one agent each. A row holds the wave number, counted from 1; the ticket numbers as the ticket files spell them, joined by a comma and a space (`05, 06`); and why these tickets go together. Tickets of one wave do not wait for each other: none names another in its `Blocked by:` line, and they share no file of their trail section (the heading `"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.trail_section` prints). The waves follow the order of dependencies: a ticket's wave comes after the waves of all its blockers. If the tickets are not cut yet, publish the section with the header row only: `/worfy:to-tickets` fills the table once it has written them, from their `Blocked by:` lines; the preflight drops tickets that share files.
+4. Fill the Waves section of the spec: on "run wave N of epic X" `/worfy:epic-wave` takes the tickets of row N of this table. A wave is the set of tickets that run at the same time, one agent each. A row holds the wave number, counted from 1; the ticket numbers as the ticket files spell them, joined by a comma and a space (`05, 06`); and why these tickets go together. Tickets of one wave do not wait for each other: none names another in its `Blocked by:` line, and they share no file of their trail section (the heading `"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.trail_section` prints). The waves follow the order of dependencies: a ticket's wave comes after the waves of all its blockers. If the tickets are not cut yet, publish the section with the header and separator rows only: `/worfy:to-tickets` fills the table once it has written them, from their `Blocked by:` lines; for "run wave N" the preflight runs tickets that share files one after the other.
 ```
 
 - Что делает: говорит автору spec-а, что пишется в строку, какие Ticket-ы могут стоять в одной Wave, что spec
@@ -49,7 +49,8 @@ The order in which the tickets run, one row per wave (step 4 of the process); re
   назван в «Итоге».
 - Без него: «run wave N» в spec-е от `/worfy:to-spec` не находит строку N.
 - Требование: [Готово, когда](../issues/209-to-spec-пишет-таблицу-wave-ов.md#готово-когда)
-- Риски и пробелы test-ов: обычно spec пишется до нарезки Ticket-ов, и этот раздел уходит с одной строкой заголовка;
+- Риски и пробелы test-ов: обычно spec пишется до нарезки Ticket-ов, и этот раздел уходит только со строкой заголовка
+  и строкой-разделителем;
   строки потом пишет `/worfy:to-tickets` (шаг 4 ниже). `to-spec` — копия skill-а Matt Pocock; правка названа в
   `harness/skills/THIRD_PARTY.md`, а contract test `harness-third-party-skills.test.ts` держит новый sha256 файла.
 
@@ -58,22 +59,25 @@ The order in which the tickets run, one row per wave (step 4 of the process); re
 Code: `harness/skills/to-tickets/SKILL.md:62-62` · key lines: 62
 
 ```md
-- **Local files** → write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` in dependency order (blockers first). Each file's `Blocked by:` line lists the numbers of the tickets it depends on (`Blocked by: 01, 03`), or says `None — can start immediately`. Use the per-ticket file template below: one ticket per file, never a single combined file; its `## Done when` heading is the heading `tickets.done_section` of the profile (`"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.done_section`). Then fill the `## Waves` table of the spec (`"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.spec`) from the tickets' `Blocked by:` lines: one row `| <wave> | <tickets> | <why> |` per wave, counted from 1, ticket numbers joined by a comma and a space (`05, 06`); a ticket's wave comes after the waves of all its blockers, and tickets of one wave do not block each other. `/worfy:epic-wave` runs row N on "run wave N of epic X".
+- **Local files** → write one file per ticket under `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01` in dependency order (blockers first). Each file's `Blocked by:` line lists the numbers of the tickets it depends on (`Blocked by: 01, 03`), or says `None — can start immediately`. Use the per-ticket file template below: one ticket per file, never a single combined file; its `## Done when` heading is the heading `tickets.done_section` of the profile (`"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.done_section`). Then fill the `## Waves` table of the spec, `<tickets root>/<epic>/spec.md` (`"${CLAUDE_PLUGIN_ROOT}/bin/ticket" root` prints the absolute tickets root; in Silent mode the Workflow folder), from the tickets' `Blocked by:` lines: one row `| <wave> | <tickets> | <why> |` per wave, counted from 1, ticket numbers joined by a comma and a space (`05, 06`); a ticket's wave comes after the waves of all its blockers, and tickets of one wave do not block each other. `/worfy:epic-wave` runs row N on "run wave N of epic X".
 ```
 
 - Что делает: сразу после файлов Ticket-ов skill пишет строки таблицы `## Waves` spec-а по их строкам `Blocked by:`.
+  Spec он ищет там, где его написал `to-spec`: `<tickets root>/<epic>/spec.md`, как его называет `bin/TICKETS.md`
+  («Wayfinding operations»). В Silent mode это папка Workflow вне репозитория.
 - Почему здесь: `to-tickets` не в списке файлов Ticket-а; правка — решение review раунда 1 (verdict PR #2653).
-  Это шаг, где появляются номера Ticket-ов и их блокеры.
-- Без него: в обычном порядке работы (to-spec, потом to-tickets) таблица остаётся с одной строкой заголовка, и «run
+  Это шаг, где появляются номера Ticket-ов и их блокеры. Путь через tickets root, а не через поле `tickets.spec`, —
+  решение review раунда 2: поле печатается как записано, относительным путём.
+- Без него: в обычном порядке работы (to-spec, потом to-tickets) таблица остаётся без строк Wave, и «run
   wave 1» не находит строку.
 - Требование: [Что происходит](../issues/209-to-spec-пишет-таблицу-wave-ов.md#что-происходит)
-- Риски и пробелы test-ов: у Ticket-ов `to-tickets` нет trail-а, поэтому общие файлы здесь не проверяются; их ловит
-  preflight `epic-wave`. Для трекера вне репозитория (GitHub, Linear) правило не написано: туда пишется spec-issue, а
-  Wave читает файл spec-а.
+- Риски и пробелы test-ов: у Ticket-ов `to-tickets` нет trail-а, поэтому общие файлы здесь не проверяются; на «run
+  wave N» preflight `epic-wave` запускает такие Ticket-ы один за другим. Shell test проверяет, что фраза называет
+  tickets root и не называет `--field tickets.spec`, и что `bin/TICKETS.md` даёт тот же путь spec-а.
 
 ## 5. Test сверяет форму строки с preflight
 
-Code: `harness/bin/tests/to-spec-waves.test.sh:110-120` · key lines: 111,116
+Code: `harness/bin/tests/to-spec-waves.test.sh:124-134` · key lines: 125,130
 
 ```bash
 # The section the preflight names is the template's heading.
@@ -126,7 +130,8 @@ Code: `test/contract/harness-third-party-skills.test.ts:380-390` · key lines: 3
 ## 7. Как проверено
 
 - `bash harness/bin/tests/to-spec-waves.test.sh` до правки skill-а — exit 1 (13 проверок); раунд 2 до правки — exit 1
-  (8 проверок); после — exit 0 (34).
+  (8 проверок); раунд 3 до правки — exit 1 (5 проверок: путь spec-а, `--field tickets.spec`, строка-разделитель, «one
+  after the other»); после — exit 0 (39).
 - Mutant-ы красные: строка `01,02`, без правила общих файлов, заголовок `## Wave plan`, колонка `Issues`, Wave-ы не по
   порядку, preflight с «the stages section», `to-tickets` с «comes before», строка `01, 04` (ловит `parseWavePlan`).
 - `agents-text`, `plugin-neutral`, `start-context`, `skill-positional-tokens`, `skills-allowed`, `skill-blocks`,
@@ -141,9 +146,9 @@ Code: `test/contract/harness-third-party-skills.test.ts:380-390` · key lines: 3
      сразу после этого заполняет строки.
    - Строки: `harness/skills/to-tickets/SKILL.md:62`
 2. Кто не пускает в одну Wave два Ticket-а с общим файлом, если у Ticket-ов `to-tickets` нет trail-а?
-   - Ответ: preflight `epic-wave`; шаг 4 `to-spec` говорит это прямо.
+   - Ответ: preflight `epic-wave`: на «run wave N» он запускает их один за другим; шаг 4 `to-spec` говорит это прямо.
    - Строки: `harness/skills/to-spec/SKILL.md:21`
 3. Почему test берёт имя раздела из текста preflight, а не просто ищет `## Waves` в шаблоне?
    - Ответ: так переименование раздела на стороне `epic-wave` делает test красным; иначе шаблон и читатель
      разошлись бы при зелёном test-е.
-   - Строки: `harness/bin/tests/to-spec-waves.test.sh:111`
+   - Строки: `harness/bin/tests/to-spec-waves.test.sh:125`

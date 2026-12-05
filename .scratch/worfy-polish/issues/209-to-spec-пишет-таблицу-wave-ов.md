@@ -45,6 +45,7 @@ Epic-а: Ticket `worfy-polish`»; [критик](../../../docs/product/critic/wo
 - [ ] Текст skill-а называет правило Wave: Ticket-ы одной Wave не блокируют друг друга и не делят файлы trail-а.
   - evidence: test-run pass · `bash harness/bin/tests/to-spec-waves.test.sh` exit 0 · mac - · f2c3347dac49809d82a044ea75dc4cbe511193aa
   - evidence: test-run pass · `bash harness/bin/tests/to-spec-waves.test.sh` exit 0, 34 checks (to-spec rule and the to-tickets sentence) · mac - · 6384f7559b04e26e9690afe026081ec8cf2527a3
+  - evidence: test-run pass · `bash harness/bin/tests/to-spec-waves.test.sh` exit 0, 39 checks (round 3: exit 1, 5 failed before the spec-path edit) · mac - · ceba70d64fbc18d71a95db25f02eeef30f273160
 - [ ] Форма строки таблицы совпадает с той, что читает `harness/skills/epic-wave/step-1-preflight.md` («row N of the plan
   table»): test сверяет оба текста.
   - evidence: test-run pass · `bash harness/bin/tests/to-spec-waves.test.sh` exit 0 · mac - · f2c3347dac49809d82a044ea75dc4cbe511193aa
@@ -60,17 +61,20 @@ Epic-а: Ticket `worfy-polish`»; [критик](../../../docs/product/critic/wo
 строка-пояснение шаблона просит заменить строки-примеры. Шаг прямо говорит, что `/worfy:epic-wave` на «run wave N of
 epic X» берёт строку N этой таблицы.
 
-Spec обычно пишется до нарезки Ticket-ов. Тогда раздел публикуется с одной строкой заголовка, а таблицу заполняет
-`/worfy:to-tickets`: в шаге 5, сразу после локальных файлов Ticket-ов, он пишет строки `## Waves` spec-а по их строкам
-`Blocked by:` (Wave Ticket-а — после Wave всех его блокеров, Ticket-ы одной Wave не блокируют друг друга). Trail-а у
-Ticket-ов `to-tickets` нет, поэтому общие файлы ловит preflight `epic-wave`: Ticket с общим файлом не уходит в работу
-вместе с другим (шаг 4 `to-spec` говорит это).
+Spec обычно пишется до нарезки Ticket-ов. Тогда раздел публикуется только со строкой заголовка и строкой-разделителем,
+а таблицу заполняет `/worfy:to-tickets`: в шаге 5, сразу после локальных файлов Ticket-ов, он пишет строки `## Waves`
+spec-а по их строкам `Blocked by:` (Wave Ticket-а — после Wave всех его блокеров, Ticket-ы одной Wave не блокируют
+друг друга). Spec он ищет там, где его написал `to-spec`: `<tickets root>/<epic>/spec.md`, как в `bin/TICKETS.md`;
+`bin/ticket root` печатает абсолютный tickets root, в Silent mode это папка Workflow. Поле Profile-а `tickets.spec` не
+годится: оно печатается как записано, относительным путём. Trail-а у Ticket-ов `to-tickets` нет; на «run wave N»
+preflight `epic-wave` запускает Ticket-ы с общим файлом один за другим (шаг 4 `to-spec` говорит это).
 
 `harness/bin/tests/to-spec-waves.test.sh` до правки skill-а — exit 1 (13 проверок красные), после — exit 0. Он сверяет
 оба текста: раздел, который называет preflight `epic-wave` («the waves section»), — это заголовок шаблона; пример списка
 Ticket-ов из preflight (`05, 06, 07, 08`) и строки шаблона подходят под одну форму; оба текста говорят «joined by a
 comma and a space». Раунд 2: проверки фразы `to-tickets`, шага 3, «header row only» и строки-пояснения — до правки
-8 красных, после exit 0 (34). Contract test в `harness-third-party-skills.test.ts` читает таблицу шаблона парсером
+8 красных, после exit 0 (34). Раунд 3: путь spec-а через tickets root (и не через `--field tickets.spec`), совпадение
+с `bin/TICKETS.md`, строка-разделитель, «one after the other» — до правки 5 красных, после exit 0 (39). Contract test в `harness-third-party-skills.test.ts` читает таблицу шаблона парсером
 приложения `parseWavePlan` (`src/shared/workflow/wave-plan.ts`): Wave 1 — 01, 02; Wave 2 — 03.
 
 Файлы вне «Где в коде» и зачем:
