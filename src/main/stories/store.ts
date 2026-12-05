@@ -83,6 +83,9 @@ function write(projectDataDir: string, key: string, entry: SavedStory): SavedSto
   return checked.data
 }
 
+/** Who hears of a story kept (onStorySaved). */
+const savedListeners = new Set<(projectDataDir: string) => void>()
+
 /** What a build hands to the store: the story and whether the PR is a colleague's. Nothing else of the PR is kept. */
 export interface StoryToSave {
   story: Story
@@ -101,7 +104,24 @@ function withoutColleague(story: Story): Story {
  */
 export function saveStory(projectDataDir: string, key: string, input: StoryToSave, now: Date = new Date()): SavedStory {
   const story = input.colleague ? withoutColleague(input.story) : input.story
-  return write(projectDataDir, key, { savedAt: now.toISOString(), colleague: input.colleague, story })
+  const saved = write(projectDataDir, key, { savedAt: now.toISOString(), colleague: input.colleague, story })
+  for (const listener of [...savedListeners]) {
+    try {
+      listener(projectDataDir)
+    } catch (error) {
+      console.error('[stories] a listener of a saved story failed', error)
+    }
+  }
+  return saved
+}
+
+/**
+ * Calls `listener` with the Project data folder each time a story made by the button is kept there (the list of Results
+ * follows it, worfy-results ticket 03); the answer stops it.
+ */
+export function onStorySaved(listener: (projectDataDir: string) => void): () => void {
+  savedListeners.add(listener)
+  return () => savedListeners.delete(listener)
 }
 
 /** A JSON text of `value` with the keys of each object in order: the same story gives the same text. */
