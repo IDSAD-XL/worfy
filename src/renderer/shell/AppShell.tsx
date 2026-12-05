@@ -10,6 +10,7 @@ import { GettingStartedPanel } from '../getting-started/GettingStartedPanel'
 import { GuideHost } from '../guide/GuideHost'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
+import { LibraryHost } from '../results/Library'
 import { SchedulesWithEditor } from '../schedules/ScheduleEditor'
 import { useInterfaceScale } from '../settings/interface-scale'
 import { useAppSettings } from '../settings/useAppSettings'
@@ -215,6 +216,8 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
       <ShortcutsOverlay />
       {/* The worfy Guide (worfy-guide ticket 03): Help ▸ worfy Guide and the palette open it; its window is a chunk loaded on the first opening. */}
       <GuideHost />
+      {/* Library (worfy-results ticket 06): every Result of a Project over any view; «View all» and the line of Code stories of Results and the palette open it. */}
+      <LibraryHost />
       <MachineDialogs />
       {/* The Start Autopilot window (worfy-autopilot-queue ticket 09): the Autopilot button of an Epic frame opens it; over everything, Settings included. */}
       <StartAutopilotModal />
