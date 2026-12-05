@@ -9,6 +9,8 @@
 //   the one the Ticket stands on last the working dot and colours, and the word «now» (a live Run) or «last» beside
 //   it, so neither is told by colour alone. The arcs have the rework colours of the Stepper's ↺.
 // - The arcs and their counts are a picture (aria-hidden): the Stages, their attempts and every reason are text.
+// - The popover «path» of a Card (pipeline/TicketPath.tsx, ticket 05) draws it from a Ticket's whole path, where CI
+//   counts its runs and red ones: a Stage with them says so under its attempts. A Run's spans count none.
 import type { PathArc, PathStage, StageRow } from '../../shared/flight-recorder/ticket-path'
 import { formatDuration } from './store'
 import './stage-row.css'
@@ -39,6 +41,12 @@ function StageBox({ stage, current, live }: { stage: PathStage; current: boolean
         <span className="w-stage-row__sr">{attemptsWords(stage.attempts)}</span>
         {current ? <span className="w-stage-row__here"> · {live ? 'now' : 'last'}</span> : null}
       </span>
+      {stage.ci !== null ? (
+        // CI's runs and red ones (the popover «path», worfy-ticket-path ticket 05): red CI is no return, it stays in CI.
+        <span className="w-stage-row__ci" data-testid="stage-row-ci">
+          {stage.ci.runs === 1 ? '1 run' : `${stage.ci.runs} runs`}, {stage.ci.red} red
+        </span>
+      ) : null}
     </li>
   )
 }

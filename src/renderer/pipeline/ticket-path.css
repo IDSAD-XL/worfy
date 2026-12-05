@@ -1,0 +1,87 @@
+/* The popover «path» of a Ticket (TicketPath.tsx, worfy-ticket-path ticket 05): variant A of the prototype — the row of
+   Stages with arcs (flight-recorder/stage-row.css), then the attempts by time, each return under the attempt it ended,
+   in the rework colours of the Stepper's ↺. On worfy's tokens. */
+.w-path {
+  /* As wide as the row of Stages needs, so it seldom scrolls, within the room the positioner found. */
+  width: max-content;
+  min-width: 360px;
+  max-width: min(760px, var(--available-width));
+  max-height: min(480px, var(--available-height));
+  font-family: var(--font-ui);
+  font-size: var(--text-12);
+  color: var(--text);
+}
+.w-path__heading {
+  padding-bottom: var(--space-1);
+  font-weight: 600;
+}
+.w-path__sub {
+  color: var(--text-secondary);
+  font-size: var(--text-11);
+}
+.w-path__attempts {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-1) 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+.w-path__attempt {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--space-2);
+  padding: 1px 0;
+}
+.w-path__num,
+.w-path__ci {
+  color: var(--text-muted);
+}
+.w-path__now {
+  color: var(--working-text);
+  font-weight: 600;
+}
+.w-path__time {
+  text-align: right;
+}
+.w-path__return {
+  grid-column: 1 / -1;
+  padding-left: var(--space-3);
+  color: var(--blocked-text);
+}
+.w-path__reading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  color: var(--text-secondary);
+}
+.w-path__spinner {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--text-secondary);
+  border-radius: 50%;
+  animation: w-path-spin 0.9s linear infinite;
+}
+@keyframes w-path-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .w-path__spinner {
+    animation: none;
+  }
+}
+.w-path__empty,
+.w-path__failed {
+  margin: var(--space-2) 0 0;
+}
+.w-path__failed {
+  color: var(--blocked-text);
+}
+.w-path__problems {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--text-11);
+}

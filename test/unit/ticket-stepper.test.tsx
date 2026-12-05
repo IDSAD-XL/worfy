@@ -4,7 +4,7 @@
 // the tooltip, `rework` on Implementing, and on a narrow Card the current Stage, «N/M» and who it
 // waits for, without the dots (worfy-canvas ticket 18: who it waits for is never dropped or cut). The
 // Card (TicketNode.tsx) draws it from the `pipeline.get` snapshot in place of the status word.
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -473,9 +473,11 @@ function ticket(num: number, over: Partial<Ticket> = {}): Ticket {
 
 let pipelineAnswer: () => Promise<unknown>
 let pipelineCalls: unknown[]
+let pathCalls: unknown[]
 
 function bridge(): void {
   pipelineCalls = []
+  pathCalls = []
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: unknown) => {
       if (channel === 'pipeline.get') {
@@ -483,6 +485,10 @@ function bridge(): void {
         return pipelineAnswer()
       }
       if (channel === 'checks.repos') return Promise.resolve({ ok: true, value: { mode: 'full', repos: [{ name: 'repo', path: ROOT }] } })
+      if (channel === 'ticketPath.get') {
+        pathCalls.push(input)
+        return Promise.resolve({ ok: true, value: { state: 'reading' } })
+      }
       return Promise.resolve({ ok: true, value: { closed: true } })
     },
     on: () => 1,
@@ -550,6 +556,24 @@ describe('the stepper on a Ticket Card', () => {
     answer({ ok: true, value: { root: ROOT, pipeline: WORFY, tickets: [on(WORFY, 'ci', { num: 8 })], error: null } satisfies PipelineSnapshot })
     await vi.waitFor(() => expect(card(8).getAttribute('aria-label')).toBe('Ticket 08, CI'))
     expect(card(9).getAttribute('aria-label')).toBe('Ticket 09, blocked')
+  })
+
+  it('the ↺ of a Card in rework is a button that opens the path of its Ticket in a popover (worfy-ticket-path ticket 05)', async () => {
+    const snapshot: PipelineSnapshot = { root: ROOT, pipeline: WORFY, tickets: [on(WORFY, 'implementing', { num: 8, rework: true })], error: null }
+    pipelineAnswer = () => Promise.resolve({ ok: true, value: snapshot })
+    bridge()
+    renderCards([ticket(8)])
+    await vi.waitFor(() => expect(card(8).getAttribute('aria-label')).toBe('Ticket 08, Implementing'))
+    const flag = within(card(8)).getByTestId('stepper-rework')
+    expect(flag.tagName).toBe('BUTTON')
+    // Not a drag of the Node, and its click does not reach the Card.
+    expect(flag.classList.contains('nodrag')).toBe(true)
+    expect(pathCalls).toEqual([])
+    fireEvent.click(flag)
+    const dialog = screen.getByRole('dialog', { name: 'Path of demo/08' })
+    expect(dialog.textContent).toContain('demo/08 · Ticket 8')
+    await vi.waitFor(() => expect(pathCalls).toEqual([{ projectId: expect.stringMatching(/^p-stepper-/u), epic: 'demo', num: 8 }]))
+    expect(within(dialog).getByRole('status').textContent).toBe('Reading the path of demo/08…')
   })
 
   it('pipeline.get failed: the status word stays', async () => {

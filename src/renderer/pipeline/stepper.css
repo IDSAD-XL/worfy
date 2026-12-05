@@ -125,6 +125,19 @@
   background: var(--blocked-bg);
   color: var(--blocked-text);
 }
+/* The flag as the button of the popover «path» (TicketPath.tsx): the same mark, pressable. */
+.w-stepper__flag--button {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.w-stepper__flag--button:hover {
+  background: var(--blocked-ring);
+}
+.w-stepper__flag--button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 .w-stepper__flag--blocked {
   background: var(--blocked-bg);
   color: var(--blocked-text);

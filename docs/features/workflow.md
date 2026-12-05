@@ -392,13 +392,32 @@ A mark counts only on the head commit, so a new push makes earlier verdicts stop
 |---|---|---|---|
 | Blocked | Status `blocked`, on whatever Stage | `Blocked: <reason>` | `!` with the reason in its tooltip |
 | Rework | On Implementing with a `failure` mark on the head commit | `Rework` | `↺` |
-| Returns | The Ticket's path went back to an earlier Stage N times, on whatever Stage it stands now. The path comes from worfy's reader of a Ticket's life, which reads the Tickets in work of a Project shown on the Canvas or the board again every 5 minutes and sends each path it reads to the windows that show it. A window keeps the counts it got while it is open, also after the Project was hidden and shown again. Until the window has the Ticket's path — a window that opens the Project within 5 minutes of the last read gets it with the next one — or when the read failed, the Ticket shows the Rework flag above. The label for a screen reader names the number: `3 returns to an earlier Stage` | `Rework ×3` | `↺3` |
+| Returns | The Ticket's path went back to an earlier Stage N times, on whatever Stage it stands now. The path comes from worfy's reader of a Ticket's life, which reads the Tickets in work of a Project shown on the Canvas or the board again every 5 minutes and sends each path it reads to the windows that show it. A window keeps the counts it got while it is open, also after the Project was hidden and shown again. Until the window has the Ticket's path — a window that opens the Project within 5 minutes of the last read gets it with the next one — or when the read failed, the Ticket shows the Rework flag above. The label for a screen reader names the number: `3 returns to an earlier Stage`; on a Card, where the flag opens the path (below), `3 returns to an earlier Stage: show the path` | `Rework ×3` | `↺3` |
 | `failing` | On CI with a failed check | A caption | In the tooltip |
 | `gate running`, `waiting for gate`, `gate busy` | On Gate & merge while the e2e lock of the Profile is held: for this PR, for others, or with no readable holder | A caption | In the tooltip |
 | Waits | The `Waits:` line, else `team` on Human review, Release and Awaiting merge, else `agent`. None on Done | `Waits: <who>` | `<who>` |
 | Answers | On Human review, review threads on its PRs wait for the user's answer, from the [PR inbox](pr-inbox.md) (see [PR and CI badges](gate-and-github.md#pr-and-ci-badges)) | `Waits: 2 answers` | None |
 | Approvals | On Human review, its PR is open, its base branch has a review rule, and it is not approved yet (by GitHub, or by worfy's own count when GitHub gives no decision), from the [PR inbox](pr-inbox.md); a Ticket over several repositories shows its first such PR | `Waits: team · 1/2 approvals`: the approvals chip of the PR inbox, so `✕ 1/2` on changes requested and `1/?` when the rule is not visible to the account | None |
 | Stuck | The time on the Stage reached its threshold | A frame, and `stuck: on CI for 3 h` in the tooltip | The same |
+
+**The path of a Ticket.** On a Ticket's Card the stepper's `↺3` — or `↺` while the path is not read yet — is a button. A
+click, or Enter or Space on it, opens the popover `Path of <epic>/<NN>` on the Card, over the Nodes next to it:
+
+- Under the heading, a line with the number of returns (and how many of them have no known reason), the time from the
+  Ticket's first event, and the Stage and attempt it stands on now, or `done`.
+- The Stages the Ticket reached, in a row, each with its time and number of attempts; CI also with its runs and how many
+  were red. Red CI is not a return: the Ticket stays on CI. One arc per pair «from → to» under the row, with its count,
+  and the reasons of each pair as a line of text under the arcs.
+- The attempts in time order: `#N`, the Stage, CI's runs, the time, and under an attempt that ended with a return,
+  `back to <Stage> · <reason>`. The reason is `Gate REJECTED`, `Gate NARROW`, the name of a failed mark (`review`,
+  `check/<name>`), or `new commit · reason unknown` when only a new commit is seen.
+- A time marked `≈` is approximate: a bound of it is the time of a commit or a merge, not of an event.
+
+Only the names of Stages and reasons are shown, never the text of a verdict or a tool's arguments. Each opening asks the
+reader for the path again. A Ticket in work has it from the 5-minute read. A Ticket in Done is read when the popover opens
+(at most 2 `gh` calls, then kept in memory while worfy runs), and `Reading the path of <epic>/<NN>…` shows until it is. A
+source that did not answer is named under the path; a path that could not be read at all says why. A window on a Linked
+machine opens the path the same way, from that Machine.
 
 **Thresholds of stuck.**
 

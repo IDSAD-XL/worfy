@@ -769,7 +769,8 @@ describe('the count of returns on the card (worfy-ticket-path ticket 04)', () =>
     const flag = (num: number) => card(num).querySelector<HTMLElement>('[data-testid="stepper-rework"]')
     // Not read yet: the flag of rework as before, with no count; nothing on the Tickets without rework.
     expect(flag(1)!.textContent).toBe('↺')
-    expect(flag(1)!.getAttribute('aria-label')).toBe('rework')
+    // On the Card the flag is the button of the Ticket's path (worfy-ticket-path ticket 05): its words say so.
+    expect(flag(1)!.getAttribute('aria-label')).toBe('rework: show the path')
     expect(flag(2)).toBeNull()
 
     act(() => {
@@ -780,12 +781,12 @@ describe('the count of returns on the card (worfy-ticket-path ticket 04)', () =>
       main.emit('ticketPath.changed', { projectId: 'p-other', ticket: 'demo/03', state: readPath('demo/03', 5) })
     })
     expect(flag(1)!.textContent).toBe('↺3')
-    expect(flag(1)!.getAttribute('aria-label')).toBe('3 returns to an earlier Stage')
+    expect(flag(1)!.getAttribute('aria-label')).toBe('3 returns to an earlier Stage: show the path')
     expect(flag(1)!.dataset.returns).toBe('3')
     expect(card(1).querySelector<HTMLElement>('[data-testid="ticket-stepper"]')!.title).toBe('Implementing · rework · 3 returns · waits for agent · Stage 2 of 7')
     // On CI after one return: the count, though the Ticket is not in rework now.
     expect(flag(2)!.textContent).toBe('↺1')
-    expect(flag(2)!.getAttribute('aria-label')).toBe('1 return to an earlier Stage')
+    expect(flag(2)!.getAttribute('aria-label')).toBe('1 return to an earlier Stage: show the path')
     expect(flag(3)).toBeNull()
     expect(await axeViolations(card(1))).toEqual([])
     expect(await axeViolations(card(2))).toEqual([])
