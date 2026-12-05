@@ -1,7 +1,8 @@
 # 05 — Конец Wave: отчёт печатает готовую команду следующей Wave
 
 Type: task
-Status: claimed 2026-12-05T02:43Z
+Status: done 2026-12-05T07:05Z
+PR: #2651
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 05; «Решения по реализации» («Конец Wave»); история 13; «Волны», Wave 1
 
@@ -35,10 +36,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 05; «Решения 
       ровно в форме, которую принимает `/worfy:epic-wave`.
   - evidence: test-run pass · `bash harness/bin/tests/wave-brief.test.sh` exit 0 · mac - · 8b1ae7c2241f8f760ca79417cb4ff1288703ee48
   - evidence: test-run pass · `bash harness/bin/tests/wave-brief.test.sh` exit 0 · mac - · d2136b7bdcd8edf7dd65f276526dcb3a50649f64
+  - evidence: review pass · PR #2651 · - - · 1e0318c490edc5ea812e84818189992fd6519fd4
 - [ ] Shell test: без готовых Ticket-ов команды нет, есть строка, чего ждать.
   - evidence: test-run pass · `bash harness/bin/tests/wave-brief.test.sh` exit 0 · mac - · 8b1ae7c2241f8f760ca79417cb4ff1288703ee48
   - evidence: test-run pass · `bash harness/bin/tests/wave-brief.test.sh` exit 0 · mac - · d2136b7bdcd8edf7dd65f276526dcb3a50649f64
+  - evidence: review pass · PR #2651 · - - · 1e0318c490edc5ea812e84818189992fd6519fd4
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47474144680/job/145539304086 · ci - · 1e0318c490edc5ea812e84818189992fd6519fd4
 
 ## Итог
 

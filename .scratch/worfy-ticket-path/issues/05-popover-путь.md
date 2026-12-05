@@ -1,7 +1,8 @@
 # 05 — Popover «путь»: ряд Stages с дугами и список попыток, по нажатию на `↺N`
 
 Type: task
-Status: claimed 2026-12-05T04:40Z
+Status: done 2026-12-05T07:05Z
+PR: #2658
 Branch: worfy-ticket-path/05
 Blocked by: 03, 04
 Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 3; «Решения владельца», 2026-12-04, ответ на вопрос 3
@@ -45,14 +46,19 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», пункт 
       причинами; «новый commit · причина неизвестна»; «≈».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx` exit 0 · mac - · 09902ad99205fa5ac0fba544b60ce2b2187cd0e1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx` exit 0 · mac - · 15469f2208c16305937cddd6bf83c8977d4b7303
+  - evidence: review pass · PR #2658 · - - · 5e0cb3d894cfad12812c301a08095db464970f97
 - [ ] Component test: Ticket в Done — индикатор чтения, потом путь.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx` exit 0 · mac - · 09902ad99205fa5ac0fba544b60ce2b2187cd0e1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx test/unit/ticket-card.test.tsx` exit 0 · mac - · 15469f2208c16305937cddd6bf83c8977d4b7303
+  - evidence: review pass · PR #2658 · - - · 5e0cb3d894cfad12812c301a08095db464970f97
 - [ ] axe без нарушений; popover открывается с клавиатуры; Stages и причины есть текстом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx test/unit/ticket-stepper.test.tsx test/unit/ticket-card.test.tsx` exit 0 · mac - · 09902ad99205fa5ac0fba544b60ce2b2187cd0e1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-path-popover.test.tsx test/unit/ticket-stepper.test.tsx test/unit/ticket-card.test.tsx` exit 0 · mac - · 15469f2208c16305937cddd6bf83c8977d4b7303
+  - evidence: review pass · PR #2658 · - - · 5e0cb3d894cfad12812c301a08095db464970f97
 - [ ] e2e: popover «путь» открывается в Node поверх соседних Node-ов, по образцу e2e popover-а «N sessions».
+  - evidence: review pass · PR #2658 · - - · 5e0cb3d894cfad12812c301a08095db464970f97
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47482643557/job/145559815050 · ci - · 5e0cb3d894cfad12812c301a08095db464970f97
 
 ## Итог
 

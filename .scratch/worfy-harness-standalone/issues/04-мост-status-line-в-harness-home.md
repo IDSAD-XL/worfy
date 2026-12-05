@@ -1,7 +1,8 @@
 # 04 — Мост status line в Harness home
 
 Type: task
-Status: claimed 2026-12-05T02:43Z
+Status: done 2026-12-05T07:05Z
+PR: #2652
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 04; «Проблема» (status line ломается после удаления приложения);
 «Решения по реализации» («Status line без bundle»); «Решения по test-ам» (unit test-ы на мост status line); история 17;
@@ -41,12 +42,15 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 04; «Проблем�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/statusline-bridge.test.ts test/contract/harness-migrate.test.ts` exit 0 · mac - · ce559453c099e9e21052e96c95074edf3dfe86e7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/statusline-bridge.test.ts test/contract/harness-migrate.test.ts` exit 0 · mac - · 51b6691fb5eb729e0123ba2a3b20fb8a34277283
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/statusline-bridge.test.ts test/contract/harness-migrate.test.ts test/contract/main-status-line-wiring.test.ts` exit 0 · mac - · 78f44af60fc63d044876c7f8f466bc0124f9a002
+  - evidence: review pass · PR #2652 · - - · dff5c4ca0caf60b43598c14ca43b4e21c713957a
 - [ ] Unit test-ы: прежний путь внутри приложения переписывается на мост в Harness home; чужая команда `statusLine`
       без моста не трогается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/statusline-harness-home.test.ts test/unit/first-run-windows.test.ts` exit 0 · mac - · ce559453c099e9e21052e96c95074edf3dfe86e7
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/statusline-harness-home.test.ts test/unit/first-run-windows.test.ts` exit 0 · mac - · 51b6691fb5eb729e0123ba2a3b20fb8a34277283
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/statusline-harness-home.test.ts test/unit/first-run-windows.test.ts` exit 0 · mac - · 78f44af60fc63d044876c7f8f466bc0124f9a002
+  - evidence: review pass · PR #2652 · - - · dff5c4ca0caf60b43598c14ca43b4e21c713957a
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47473567869/job/145545724374 · ci - · dff5c4ca0caf60b43598c14ca43b4e21c713957a
 
 ## Итог
 

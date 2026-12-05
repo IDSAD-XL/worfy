@@ -86,3 +86,30 @@ refused "--waits Owner with open" "--waits goes only with block, not with open" 
 2. Что запишет `--waits Agents`, и почему?
    - Ответ: `Waits: Agents` — совпадение только целым словом, остальное — имя Machine.
    - Строки: `harness/bin/ticket:203`
+
+## 6. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 1 of worfy-polish 210 (`ticket block --waits` writes owner, team and agent in lowercase), head 0bc993d57, depth low, one lens (correctness with test coverage). No high or med finding. The refusals (empty, blank, multi-line `--waits`, `--waits` without `block`) stay before the lowercasing with their old texts and exit 1, and the ticket file is left as it was; whole-word match only (`Agents` is a Machine name, kept); `--waits=<who>` and `--waits <who>` give the same value (harness/bin/ticket:175-176). Old capitalised `Waits:` lines are read right by epic-status:351, wave-brief:289, ticket-card.ts:309 (display), who-waits.ts:34-37, pipeline.ts:459, epic-queue.ts:42, acceptance/queue.ts:58, project-pulse.ts:52 (case-insensitive).
+>
+> Noted (low): «Итог» (issues/210-*.md:64) says worfy already reads the three words case-insensitively — not everywhere: src/main/notify.ts:425-426,495 compares `waits === 'owner'` with case, so an old `Waits: Owner` line would make `waitsForPerson` (waits-notify.ts:52) raise a notification that `ticketRecipients('Owner')` sends to nobody. No such line exists in .scratch today; the new writer makes it impossible for new lines.
+>
+> Mutants: 2/2 red (`agent` dropped from the word list; no lowercasing — 6 checks fail). Commands (reviewer, head 0bc993d57): ticket-header.test.sh exit 0 (124/124); epic-status.test.sh exit 0 (87/87); wave-brief.test.sh exit 0 (45/45). Implementer: ticket-mark, ticket-evidence, tickets-root, multi-repo, silent-mode, owner-check … plugin-neutral .test.sh exit 0; pnpm lint exit 0; pnpm typecheck exit 0; story-check exit 0.
+>
+> Review depth: low — ticket «Кто:» line
+> Review tokens: 70943
+
+Code: `harness/bin/ticket:175-176` · key lines: 175
+
+```
+    else if (a.startsWith("--epic=")) epicArg = valueOf("--epic", a.slice(7))
+    // --sha is checked by mark itself: a missing or short one is a usage error, exit 2.
+```
+
+Code: `src/main/notify.ts:425-426` · key lines: 425
+
+```ts
+  if (waits === 'owner') return { here: true, linked: 'all' }
+  if (waits === 'team' || waits === 'agent') return { here: false, linked: [] }
+```
