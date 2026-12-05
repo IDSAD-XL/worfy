@@ -11,9 +11,10 @@ Source: review PR #2653 (worfy-polish 209), раунд 3, находка вне 
 
 Шаг 5 skill-а `/worfy:to-tickets` («Local files», `harness/skills/to-tickets/SKILL.md`) велит писать файлы Ticket-ов
 по жёсткому пути `.scratch/<feature-slug>/issues/<NN>-<slug>.md`. В Full mode worfy это совпадает с tickets root. В
-Silent mode tickets root — Workflow folder вне репозитория (`harness/bin/ticket root`, `harness/bin/TICKETS.md`,
-строка Spec в разделе «Wayfinding operations»): по букве skill-а Ticket-ы попадут в репозиторий, а preflight
-`/worfy:epic-wave` и приложение их не увидят. Ticket 209 исправил ту же ошибку для пути spec-а в той же строке.
+Silent mode tickets root — Workflow folder вне репозитория (`harness/bin/ticket root`; `harness/bin/TICKETS.md`,
+раздел «Wayfinding operations»: строка Tracker, а место файлов — строка «Ticket of the map»,
+`<tickets root>/<epic>/issues/NN-slug.md`): по букве skill-а Ticket-ы попадут в репозиторий, а preflight
+`/worfy:epic-wave` и приложение их не увидят. Ticket 209 (PR #2653) исправляет ту же ошибку для пути spec-а в той же строке.
 
 ## Что строить
 
