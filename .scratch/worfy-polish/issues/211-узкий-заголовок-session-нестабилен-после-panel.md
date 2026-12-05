@@ -51,6 +51,7 @@ run-а к run-у.
 ## Готово, когда
 
 - [ ] «Итог» называет причину и run, где она видна.
+  - evidence: commit pass · worfy-polish/211: the result, the evidence and the Code story · - - · ba7e2cb22a96737516aa617c30f3eb71e4c31342
 - [ ] Unit или component test, красный до правки, закрепляет причину (если она в коде).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-view.test.tsx test/unit/project-panel.test.tsx` exit 0 (both new tests red before the code) · mac - · e1f84bfa17b52cb53af4a4575f608d31efb1491d
 - [ ] Оба spec-а проходят на macOS и Windows в CI-run-е PR без retry.
