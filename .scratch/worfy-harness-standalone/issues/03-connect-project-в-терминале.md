@@ -42,6 +42,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 03; «Проблем�
 - [ ] Shell test: `profile-set --field github.account --set <login>` пишет поле, `profile --field github.account`
       печатает его; повторная запись меняет значение.
   - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh` exit 0 · mac - · 1939962bac28c84fc709e70d2a44b928460a1c18
+  - evidence: test-run pass · `bash harness/bin/tests/profile-set.test.sh` exit 0 · mac - · 2be354d9ef4e0f2432944a15cb67be9b0fa7b846
 - [ ] Shell test: `project-connect --facts` ничего не пишет ни в репозиторий, ни в Harness home.
   - evidence: test-run pass · `bash harness/bin/tests/project-connect.test.sh` exit 0 · mac - · 1939962bac28c84fc709e70d2a44b928460a1c18
 - [ ] Текст skill-а: `--facts` запускается самим skill-ом, аккаунт спрашивается из `gh auth status`, черновик и «да»
