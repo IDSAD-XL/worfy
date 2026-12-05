@@ -1,7 +1,8 @@
 # 06 — Строка статуса на карточке Ticket-а через Binding, в любом режиме: Autopilot run, ручная волна, Session, привязанная вручную
 
 Type: task
-Status: claimed 2026-12-05T00:29Z
+Status: done 2026-12-05T02:53Z
+PR: #2642
 Branch: worfy-agent-activity/06
 Blocked by: 03, 04
 Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», пункт 5; «Решения владельца», 2026-12-04, ответ на вопрос 1
@@ -42,12 +43,16 @@ Source: [spec.md](../spec.md), «Ticket-ы», 6; «Решение», пункт 
       одного — карточка как до Ticket-а.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx` exit 0 · mac - · 2c2aedeaa3827d481e399b3770b416a78c7177e2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx` exit 0 · mac - · 92807b585402f183a39fdcbeb8bb970d3589a5a0
+  - evidence: review pass · PR #2642 · - - · c242697b04f534a442912a2072f5e6adac6a9e57
 - [ ] Test высоты: карточка со строкой не обрезает строку и не налезает на соседей.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx` exit 0 · mac - · 2c2aedeaa3827d481e399b3770b416a78c7177e2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/ticket-card.test.tsx` exit 0 · mac - · 92807b585402f183a39fdcbeb8bb970d3589a5a0
+  - evidence: review pass · PR #2642 · - - · c242697b04f534a442912a2072f5e6adac6a9e57
 - [ ] e2e на fake agent: в ручной волне, без Autopilot, карточка Ticket-а показывает строку его Session; Session,
       привязанная вручную, тоже даёт строку.
+  - evidence: review pass · PR #2642 · - - · c242697b04f534a442912a2072f5e6adac6a9e57
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47460911497/job/145495970081 · ci - · c242697b04f534a442912a2072f5e6adac6a9e57
 
 ## Итог
 

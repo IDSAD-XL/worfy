@@ -1,7 +1,8 @@
 # 08 — Чат: настоящие значения через канал `local`; Link видит только placeholder-ы
 
 Type: task
-Status: claimed 2026-12-05T00:07Z
+Status: done 2026-12-05T02:53Z
+PR: #2641
 Blocked by: 04
 Source: [spec.md](../spec.md), «Ticket-ы», строка 8; «Решения по реализации» → «Где маскируется» (вид чата, канал
 `local`), «Интерфейс» (чат); решение советника 5; третий раунд решений владельца (канал, закрытый для Linked
@@ -42,16 +43,20 @@ machine); «Решения по test-ам», Seam 2 и Seam 2, Link; истор�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · 5abbcf5970ef6e2aefae44ffc5e9fca602e41732
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · df690fe46fd83b62c2093a03889747ecb0d3b8a2
+  - evidence: review pass · PR #2641 · - - · d58575038d145609fefa142a3435209cfee8ba34
 - [ ] Unit test-ы чата: настоящее значение с подчёркиванием, по наведению — placeholder; «As the model saw it»
       показывает placeholder-ы.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx test/unit/masking-quote-comments.test.tsx test/unit/masking-session-views.test.tsx` exit 0 · mac - · 5abbcf5970ef6e2aefae44ffc5e9fca602e41732
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-chat.test.tsx test/unit/masking-quote-comments.test.tsx test/unit/masking-session-views.test.tsx` exit 0 · mac - · df690fe46fd83b62c2093a03889747ecb0d3b8a2
+  - evidence: review pass · PR #2641 · - - · d58575038d145609fefa142a3435209cfee8ba34
 - [ ] Contract test: после перезапуска (новый экземпляр хранилища) канал таблицы отдаёт те же значения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts` exit 0 · mac - · 21d0ff3cf1e5d109b8c85db7151a4335c8b236fc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · 5abbcf5970ef6e2aefae44ffc5e9fca602e41732
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-link.test.ts test/unit/masking-session-views.test.tsx` exit 0 · mac - · df690fe46fd83b62c2093a03889747ecb0d3b8a2
+  - evidence: review pass · PR #2641 · - - · d58575038d145609fefa142a3435209cfee8ba34
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47456745927/job/145483611304 · ci - · d58575038d145609fefa142a3435209cfee8ba34
 
 ## Итог
 
