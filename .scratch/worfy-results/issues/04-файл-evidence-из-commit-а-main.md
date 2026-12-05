@@ -1,7 +1,8 @@
 # 04: Файл Evidence из того же commit-а main, что и его строка
 
 Type: task
-Status: claimed 2026-12-05T09:49Z
+Status: done 2026-12-05T14:45Z
+PR: #2669
 Branch: worfy-results/04
 Blocked by: 01
 Source: [spec.md](../spec.md), «Ticket-ы», 04; «Проблема» («Новейшие скриншоты могут не открыться»); «Решение», 4;
@@ -41,13 +42,18 @@ Source: [spec.md](../spec.md), «Ticket-ы», 04; «Проблема» («Нов
 - [ ] Contract test: папка Project-а отстаёт от main, строка Evidence из main — скриншот открывается, байты из commit-а
       строки; «File not found» нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 4d9c26fd2363ef30645a8a669b437d890da65669
+  - evidence: review pass · PR #2669 · - - · 4f2a69c9f72409548d52e828c2222b8e302ba925
 - [ ] Contract test: клип из commit-а перематывается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 4d9c26fd2363ef30645a8a669b437d890da65669
+  - evidence: review pass · PR #2669 · - - · 4f2a69c9f72409548d52e828c2222b8e302ba925
 - [ ] Contract test: Silent mode — файл с диска, как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 4d9c26fd2363ef30645a8a669b437d890da65669
+  - evidence: review pass · PR #2669 · - - · 4f2a69c9f72409548d52e828c2222b8e302ba925
 - [ ] Чтение git objects идёт отдельным процессом; в репозиторий Project-а ничего не записано (test).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-from-commit.test.ts` exit 0 · mac - · 4d9c26fd2363ef30645a8a669b437d890da65669
+  - evidence: review pass · PR #2669 · - - · 4f2a69c9f72409548d52e828c2222b8e302ba925
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47508466143/job/145643352245 · ci - · 4f2a69c9f72409548d52e828c2222b8e302ba925
 
 ## Итог
 

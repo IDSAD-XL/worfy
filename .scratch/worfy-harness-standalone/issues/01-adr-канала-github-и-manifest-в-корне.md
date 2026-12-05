@@ -1,7 +1,7 @@
 # 01 — ADR о канале GitHub; manifest marketplace в корне репозитория, без версии в источнике
 
 Type: task
-Status: claimed 2026-12-05T10:05Z
+Status: done 2026-12-05T14:45Z
 PR: #2671
 Branch: worfy-harness-standalone/01
 Blocked by: —
@@ -54,9 +54,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения 
       удаляется командами `claude plugin`; после удаления в настройках Claude Code нет записей `worfy-harness`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · 0f9a72e4c1e3981db9c69b1daac48063dfe63efc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · d6277210c5ed48bf3f2ae5027c01cecc51be8f9d
+  - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
 - [ ] Новый ADR влит; ADR-0040 ссылается на него.
+  - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
 - [ ] Шаг установки через manifest в корне есть в CI job «Harness без приложения» и зелёный на Linux, macOS и Windows.
+  - evidence: review pass · PR #2671 · - - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47509399629/job/145644969688 · ci - · 87cf3b23508a59cfe70d0c286fbb60354bd76808
 
 ## Итог
 

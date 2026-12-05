@@ -152,3 +152,30 @@ Code: `docs/adr/0040-harness-delivery-local-marketplace.md:149-153` · key lines
 требует, чтобы `settings.json` и записи marketplace-ов и plugin-ов `worfy-harness` не называли.
 
 Строки: `test/contract/harness-github-marketplace.test.ts:171-181`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED
+>
+> Round 2 of PR #2671 (worfy-harness-standalone 01: the GitHub channel of the Harness), head 87cf3b235, narrow: the adr lens on the delta b7ceedbc2..87cf3b235 (the correctness lens was VERIFIED in round 1).
+> - The med of round 1 is closed: a `"version"` in the plugin entry of harness/.claude-plugin/marketplace.json now turns test/contract/harness-github-marketplace.test.ts:52-59 red (exit 1), so ADR-0122's «no version in both» holds.
+> - The lows are fixed: «3 из 5» in the ticket (:82) and the Code story (:134); `PR: #2671`; ADR-0122 :95-98 names the version difference with ADR-0019 (no Amendment, as the brief says). The silent re-pointing of the app's `worfy-harness` entry by `marketplace add <repo root>` is backed by the message string in the Claude Code 0.3.332 binary and by the round-1 correctness run.
+> - Low, not blocking: ADR-0122 :63 quotes the path as `dir:…/harness`; for an app user the local marketplace lives under the Harness home's `plugin/` folder (ADR-0122 :12), so the message ends in `/plugin`.
+> - Item 3 (a step in the «Harness без приложения» job) stays open until ticket 02 creates that job.
+> - Ran: the mutant exit 1; harness-github-marketplace, docs-adr-order, docs-remote-links exit 0; story-check on 87cf3b235 exit 0; the evidence SHA d6277210c is on the branch.
+>
+> Review depth: medium — ticket «Кто:» line
+> Review tokens: 189574
+
+Code: `test/contract/harness-github-marketplace.test.ts:52-59` · key lines: 52
+
+```ts
+  it("keeps the app's local marketplace as it was: the same name, the plugin worfy at its own folder, no version", () => {
+    const local = readJson(join(REPO, 'harness', '.claude-plugin', 'marketplace.json'))
+    expect(local.name).toBe(MARKETPLACE)
+    expect(local).not.toHaveProperty('version')
+    const plugins = local.plugins as MarketplaceEntry[]
+    expect(plugins.map(({ name, source }) => ({ name, source }))).toEqual([{ name: 'worfy', source: './' }])
+    expect(plugins[0]).not.toHaveProperty('version')
+  })
+```
