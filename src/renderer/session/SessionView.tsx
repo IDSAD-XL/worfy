@@ -311,7 +311,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     const composed = quotes.count === 0 ? { message: outgoing, round: [] } : await quotes.compose(outgoing)
     if ('error' in composed) return composed.error
     const { text, attachments } = composed.message
-    const result = await invoke('agent.send', { sessionId, text, ...(attachments.length > 0 ? { attachments } : {}) })
+    // The field's Masking choices (worfy-prompt-privacy ticket 06) go with the message as the field gave them.
+    const result = await invoke('agent.send', { sessionId, text, ...(attachments.length > 0 ? { attachments } : {}), ...(outgoing.masking === undefined ? {} : { masking: outgoing.masking }) })
     if (!result.ok) return result.error
     quotes.sent(composed.round, text)
     // An Autopilot command started Autopilot, or was refused, instead of reaching the agent (worfy-flight-recorder ticket 22).

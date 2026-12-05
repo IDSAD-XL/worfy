@@ -24,6 +24,11 @@
 //   out of the message with a notice, and the message goes without it: its real values never go.
 // - Masking off (level `off`), a cwd in no Project, or settings that cannot be read: the text goes as it did
 //   before, and the store is not touched.
+// - The input field (ticket 06) masks a paste into the same table at once (paste), and a selection by hand
+//   (maskPiece); a message may carry the person's choices (MessageMasking): the shield's level, categories and mode in
+//   place of the Project's — never written to them —, and placeholders to send as is, whose real values the agent
+//   gets. The preview is what the driver would get, on a copy of the table. «Always mask» puts a value on the
+//   Project's own word list (addOwnWord).
 import { randomUUID } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -58,6 +63,44 @@ export interface SessionMasking {
   store: Pick<MaskingStore, 'table' | 'saveTable'>
   /** The folder the masked copies of attached files go to, in worfy's data folder. */
   copiesDir: string
+  /**
+   * «Always mask» of the input field (ticket 06): puts `word` on the own word list of the Project `cwd` is in, and
+   * throws when it is in none. Absent: the Sessions have no own word list to add to.
+   */
+  addOwnWord?(cwd: string, word: string): void
+}
+
+/** The level, categories and mode the shield's menu chose for one message (ticket 06), in place of the Project's. */
+export type MaskingOverride = Required<Pick<MaskingSettings, 'level' | 'mode'>> & Pick<MaskingSettings, 'categories'>
+
+/** The person's choices for one message of the input field (ticket 06). */
+export interface MessageMasking {
+  /** The shield's level, categories and mode for this message; the Project's when absent. */
+  override?: MaskingOverride | undefined
+  /** Placeholders of this Session whose real value the agent gets (Send as is); another placeholder stays. */
+  reveal?: readonly string[] | undefined
+}
+
+/**
+ * A message's choice as main carries it with the masked message (the queue, a hand-over to another Session):
+ * `maskedIn` is the masker of the Session that masked it and the id its table was under then. Send as is opens only by
+ * that table: the masker's own (its table follows the Session's ids), or the same Vendor conversation's in the store.
+ */
+export interface CarriedMasking extends MessageMasking {
+  maskedIn?: { masker: SessionMasker; id: string | null } | undefined
+}
+
+/** The type of a piece the person masked by hand (Mask on a selection): a secret of no known format. */
+const MANUAL_TYPE = 'SECRET'
+
+/** `text` with each placeholder of `reveal` that `table` has a value for replaced by that value. */
+function revealIn(text: string, reveal: readonly string[] | undefined, table: PlaceholderTable): string {
+  let opened = text
+  for (const placeholder of reveal ?? []) {
+    const value = table.valueOf(placeholder)
+    if (value !== undefined) opened = opened.replaceAll(placeholder, value)
+  }
+  return opened
 }
 
 /** What a Session gives its agent: the text and the attachments, masked. */
@@ -199,11 +242,13 @@ export class SessionMasker {
   }
 
   /**
-   * The text and attachments as the agent gets them; `id` is the Vendor's id of the Session, null while unknown.
+   * The text and attachments masked, as worfy's queue, `prompt` event and draft keep them; `id` is the
+   * Vendor's id of the Session, null while unknown. `choice.override` masks by the shield's level instead of the
+   * Project's; Send as is stays closed here: only the driver gets its values (forDriver).
    * Attachments that are not text files, or that nothing was found in, stay as they are.
    */
-  message(text: string, attachments: readonly Attachment[], id: string | null): MaskedMessage {
-    const settings = this.settingsNow()
+  message(text: string, attachments: readonly Attachment[], id: string | null, choice: MessageMasking = {}): MaskedMessage {
+    const settings = this.settingsNow(choice.override)
     if (settings === null) return { text, attachments: [...attachments], notices: [] }
     const table = this.tableFor(id)
     const before = JSON.stringify(table.snapshot())
@@ -218,15 +263,97 @@ export class SessionMasker {
   }
 
   /**
-   * `text` with MODEL_LINE at its end when it is the first masked message of the Session; as it is otherwise, and
-   * with Masking off: a text that only looks masked gets no line.
+   * The text of a masked message (message()) as the driver gives it to the agent: the placeholders of Send as is
+   * opened to their values in the Session's table, then MODEL_LINE when it goes with it (withModelLine). worfy's
+   * `prompt` event, queue and draft keep the placeholders; the agent's own transcript holds this text. A message masked
+   * by another table (`choice.maskedIn`: a fresh Session took the queue over) opens nothing: there the same
+   * placeholder may stand for another value.
    */
-  withModelLine(text: string, attachments: readonly Attachment[]): string {
-    if (this.lineGiven || this.settingsNow() === null) return text
+  forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: CarriedMasking = {}): string {
+    const { maskedIn } = choice
+    const sameTable = maskedIn !== undefined && (maskedIn.masker === this || (maskedIn.id !== null && maskedIn.id === id))
+    return this.withModelLine(this.revealed(text, sameTable ? choice.reveal : undefined, id), attachments, choice.override)
+  }
+
+  /**
+   * `text` with MODEL_LINE at its end when it is the first masked message of the Session; as it is otherwise, and
+   * with Masking off (the Project's, or `override`'s, the shield's for this message): a text that only looks masked
+   * gets no line.
+   */
+  withModelLine(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
+    const line = this.modelLineFor(text, attachments, override)
+    if (line === text) return text
+    this.lineGiven = true
+    return line
+  }
+
+  /**
+   * A paste into the input field (ticket 06), masked into the Session's table at once: by the Project's settings, or
+   * by `override`, the level, categories and mode the shield's menu chose for this message, which the Project's
+   * settings never take. Detect only and Masking off give the text as it is.
+   */
+  paste(text: string, id: string | null, override?: MaskingOverride): string {
+    const settings = this.settingsNow(override)
+    if (settings === null) return text
+    const table = this.tableFor(id)
+    const before = JSON.stringify(table.snapshot())
+    const masked = maskAround(text, this.keep, settings, table, false)
+    if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
+    return masked
+  }
+
+  /** «Mask» on a selection of the input field: the piece's placeholder in this Session, whatever the level. */
+  maskPiece(value: string, id: string | null): string {
+    const table = this.tableFor(id)
+    const before = JSON.stringify(table.snapshot())
+    const placeholder = table.placeholderFor(MANUAL_TYPE, value)
+    if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
+    return placeholder
+  }
+
+  /**
+   * What the driver gets for `text` sent now with `choice` (Preview for the model): masked, with the placeholders of
+   * Send as is opened and MODEL_LINE when it would go with it. A copy of the table takes the values found: nothing is
+   * written. The text only: an attachment's masked copy is made at the send.
+   */
+  preview(text: string, id: string | null, choice: MessageMasking = {}): string {
+    const settings = this.settingsNow(choice.override)
+    const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
+    const masked = revealIn(settings === null ? text : maskAround(text, this.keep, settings, table, true), choice.reveal, table)
+    return this.modelLineFor(masked, [], choice.override)
+  }
+
+  /** The real values of the Session's table, by placeholder: what the input field shows of a masked piece. */
+  values(id: string | null): Record<string, string> {
+    return this.tableFor(id).snapshot().values
+  }
+
+  /** The level, categories and mode of the Project the Session is in; null outside a Project. May throw. */
+  projectSettings(): MaskingOverride | null {
+    const settings = this.deps.settings(this.cwd)
+    if (settings === null) return null
+    return { level: settings.level, ...(settings.categories === undefined ? {} : { categories: settings.categories }), mode: settings.mode ?? 'mask' }
+  }
+
+  /** «Always mask»: the real value of `placeholder` goes on the own word list of the Project the Session is in. */
+  alwaysMask(placeholder: string, id: string | null): void {
+    const value = this.tableFor(id).valueOf(placeholder)
+    if (value === undefined) throw new Error(`${placeholder} is not a masked value of this Session`)
+    if (this.deps.addOwnWord === undefined) throw new Error('this Session has no own word list to add to')
+    this.deps.addOwnWord(this.cwd, value)
+  }
+
+  /** `text` as withModelLine would give it, the line not counted as given. */
+  private modelLineFor(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
+    if (this.lineGiven || this.settingsNow(override) === null) return text
     const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.copies.has(each.path))
     if (!masked) return text
-    this.lineGiven = true
     return text.trim() === '' ? MODEL_LINE : `${text}\n\n${MODEL_LINE}`
+  }
+
+  /** `text` with the placeholders of Send as is opened; the table is read only when there are some. */
+  private revealed(text: string, reveal: readonly string[] | undefined, id: string | null): string {
+    return reveal === undefined || reveal.length === 0 ? text : revealIn(text, reveal, this.tableFor(id))
   }
 
   /** The Session learned its Vendor id (`init`): the table goes under it. */
@@ -241,13 +368,22 @@ export class SessionMasker {
     this.save(id, table)
   }
 
-  private settingsNow(): MaskingSettings | null {
+  /**
+   * The settings a text is masked by: the Project's, or `override` in place of their level, categories and mode, the
+   * own word list kept. Null when they turn no category on, or cannot be read and nothing overrides them.
+   */
+  private settingsNow(override?: MaskingOverride): MaskingSettings | null {
     let settings: MaskingSettings | null
     try {
       settings = this.deps.settings(this.cwd)
     } catch (error) {
       console.warn('[masking] could not read the Masking settings; the message goes as it is', error)
-      return null
+      if (override === undefined) return null
+      settings = null
+    }
+    if (override !== undefined) {
+      const { level, categories, mode } = override
+      settings = { level, mode, ...(categories === undefined ? {} : { categories }), ...(settings?.ownWords === undefined ? {} : { ownWords: settings.ownWords }) }
     }
     return settings === null || enabledCategories(settings.level, settings.categories).size === 0 ? null : settings
   }

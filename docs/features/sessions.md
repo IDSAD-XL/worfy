@@ -323,6 +323,25 @@ request either, the chat says the Session waits for an answer this window cannot
 - Files picked with "+" inside the Project go by their path, at any size.
 - Files picked outside the Project, and every dropped file, are copied into the Project's data folder, up to 20 MB each.
 
+**Masking in the input field.** In a window on this Machine, a pasted text is masked before it reaches the field: main
+replaces each value the Masking finds with its placeholder (`‹API_KEY_1›`) in the Session's table, so the field and its
+draft hold placeholders, never the value. What the person types while main masks a paste stays, after the pasted text.
+A shield sits on the Send button, a badge over its corner that takes no room of the send group, with the count of
+masked values in the field, a value once, and no number while nothing is masked. Its menu holds the level slider, the
+categories with their counts, Detect only and Preview for the model. The level, categories and mode chosen there apply
+to this message only — its pastes, its send and the line for the model — and never change the Project's settings; after
+the send the field goes by the Project's settings again. Preview for the model shows over the field the text exactly as
+the driver would get it, the line for the model included. A click inside a placeholder opens its menu: "Send as is"
+gives the model the real value of that placeholder in this message, the others stay masked. Only the driver gets the
+value: worfy's `prompt` event, queue and draft keep the placeholder. The agent's own transcript holds what the model
+got, the value included, and the chat reads earlier rows from that transcript as they are. A queued message handed to
+a Session with another table (a fresh relaunch) opens nothing. "Always mask" puts the value on the
+Project's own word list; the menu names its category. A selection offers "Mask": the selected text becomes a
+placeholder of its own (`‹SECRET_n›`) wherever it stands in the field outside a placeholder; a selection that starts or
+ends inside a placeholder offers nothing. All of it goes through `local` channels: a window of a Linked machine has no
+shield and pastes as before, and `agent.send` refuses its Masking choices. Session.send still masks the whole message,
+typed text too, by the Project's settings or the shield's choice for it.
+
 **Comments on quotes.** In the Session view, text selected inside one agent answer, of Claude Code or Codex, can be
 commented on. A button next to the selection says "Comment ⇧⌘M"; a right click (a two-finger click on a trackpad) opens
 "Comment" and "Copy"; ⇧⌘M (Ctrl+Shift+M) does the same. A selection across two messages says "Select inside one message
@@ -654,6 +673,7 @@ for a process also asks the system.
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
+| Masking in the input field: the shield, its menu, a masked piece's menu, the preview; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
 | Autocompact settings | `src/renderer/settings/SessionsSection.tsx`, `src/shared/settings/app-settings.ts` |
 | Notifications | `src/main/notify.ts`, `src/renderer/session/notification-target.ts` |
