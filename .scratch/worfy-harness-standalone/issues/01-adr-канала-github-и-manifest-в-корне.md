@@ -53,6 +53,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 01; «Решения 
 - [ ] В чистой временной папке Claude Code plugin ставится из папки репозитория через manifest в корне, обновляется и
       удаляется командами `claude plugin`; после удаления в настройках Claude Code нет записей `worfy-harness`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · 0f9a72e4c1e3981db9c69b1daac48063dfe63efc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-github-marketplace.test.ts` exit 0 · mac - · d6277210c5ed48bf3f2ae5027c01cecc51be8f9d
 - [ ] Новый ADR влит; ADR-0040 ссылается на него.
 - [ ] Шаг установки через manifest в корне есть в CI job «Harness без приложения» и зелёный на Linux, macOS и Windows.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
