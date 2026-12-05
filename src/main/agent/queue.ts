@@ -12,6 +12,7 @@
 import { randomUUID } from 'node:crypto'
 import { messageText, type Attachment } from '../../shared/agent/attachments'
 import type { QueuedMessage, QueueSnapshot } from '../../shared/agent/events'
+import type { MessageMasking } from './session/masking'
 
 export type { QueuedMessage, QueueSnapshot }
 
@@ -20,6 +21,8 @@ export interface QueueEntry {
   id: string
   text: string
   attachments: readonly Attachment[]
+  /** The input field's Masking choice (worfy-prompt-privacy ticket 06); `text` keeps the placeholders of Send as is. */
+  masking?: MessageMasking | undefined
 }
 
 export class MessageQueue {
@@ -42,8 +45,8 @@ export class MessageQueue {
   }
 
   /** Puts a message at the end of the queue. */
-  add(text: string, attachments: readonly Attachment[] = []): QueuedMessage {
-    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments] }
+  add(text: string, attachments: readonly Attachment[] = [], masking?: MessageMasking): QueuedMessage {
+    const item: QueueEntry = { id: randomUUID(), text, attachments: [...attachments], ...(masking === undefined ? {} : { masking }) }
     this.items = [...this.items, item]
     this.changed()
     return { id: item.id, text: messageText(text, attachments) }

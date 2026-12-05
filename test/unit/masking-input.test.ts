@@ -104,16 +104,25 @@ describe('Always mask', () => {
 })
 
 describe('Send as is', () => {
-  it('gives the agent the real value of that placeholder only', () => {
+  it('gives the driver the real value of that placeholder only; the masked message keeps the placeholder', () => {
     const { masker } = bench({ level: 'secretsContacts' })
     const pasted = masker.paste(`key ${KEY} mail ${EMAIL}`, null)
     const sent = masker.message(pasted, [], null, { reveal: ['‹API_KEY_1›'] })
-    expect(sent.text).toBe(`key ${KEY} mail ‹EMAIL_1›`)
+    expect(sent.text).toBe('key ‹API_KEY_1› mail ‹EMAIL_1›')
+    expect(masker.forDriver(sent.text, [], null, { reveal: ['‹API_KEY_1›'] })).toBe(`key ${KEY} mail ‹EMAIL_1›\n\n${MODEL_LINE}`)
   })
 
   it('opens nothing for a placeholder of no value in this Session', () => {
     const { masker } = bench({ level: 'secrets' })
-    expect(masker.message('see ‹API_KEY_4›', [], null, { reveal: ['‹API_KEY_4›'] }).text).toBe('see ‹API_KEY_4›')
+    expect(masker.forDriver('see ‹API_KEY_4›', [], null, { reveal: ['‹API_KEY_4›'] })).toBe(`see ‹API_KEY_4›\n\n${MODEL_LINE}`)
+  })
+
+  it('opens the value with Masking off too: the placeholder came from the paste', () => {
+    const b = bench({ level: 'secrets' })
+    const pasted = b.masker.paste(`key ${KEY}`, null)
+    b.project.level = 'off'
+    expect(b.masker.message(pasted, [], null, { reveal: ['‹API_KEY_1›'] }).text).toBe('key ‹API_KEY_1›')
+    expect(b.masker.forDriver(pasted, [], null, { reveal: ['‹API_KEY_1›'] })).toBe(`key ${KEY}`)
   })
 })
 
@@ -126,15 +135,29 @@ describe('Preview for the model', () => {
     const preview = b.masker.preview(typed, null)
     expect(preview).toBe(`key ‹API_KEY_1› and typed ‹API_KEY_2›\n\n${MODEL_LINE}`)
     expect(b.masker.values(null)).toEqual(before)
-    // What Session.send then gives the driver (deliver: message, then the model line).
+    // What Session.send then gives the driver (deliver: message, then forDriver).
     const sent = b.masker.message(typed, [], null)
-    expect(b.masker.withModelLine(sent.text, [])).toBe(preview)
+    expect(b.masker.forDriver(sent.text, [], null)).toBe(preview)
   })
 
-  it('follows the shield and Send as is, as the send does', () => {
+  it('follows the shield and Send as is, as the send does: the shield at Secrets in a Project with Masking off gives the model line', () => {
     const b = bench({ level: 'off' })
-    const pasted = b.masker.paste(`key ${KEY}`, null, { level: 'secrets', mode: 'mask' })
-    expect(b.masker.preview(pasted, null, { override: { level: 'secrets', mode: 'mask' }, reveal: ['‹API_KEY_1›'] })).toBe(`key ${KEY}`)
-    expect(b.masker.preview(`${pasted} ${OTHER_KEY}`, null, { override: { level: 'secrets', mode: 'detect' } })).toBe(`key ‹API_KEY_1› ${OTHER_KEY}`)
+    const shield = { level: 'secrets', mode: 'mask' } as const
+    const pasted = b.masker.paste(`key ${KEY} and ${OTHER_KEY}`, null, shield)
+    const choice = { override: shield, reveal: ['‹API_KEY_1›'] }
+    const preview = b.masker.preview(pasted, null, choice)
+    expect(preview).toBe(`key ${KEY} and ‹API_KEY_2›\n\n${MODEL_LINE}`)
+    expect(b.masker.preview(`${pasted} ${EMAIL}`, null, { override: { level: 'secrets', mode: 'detect' } })).toBe(`key ‹API_KEY_1› and ‹API_KEY_2› ${EMAIL}\n\n${MODEL_LINE}`)
+    // Without the shield the Project's Masking is off: no line.
+    expect(b.masker.preview(pasted, null)).toBe(pasted)
+    const sent = b.masker.message(pasted, [], null, choice)
+    expect(b.masker.forDriver(sent.text, [], null, choice)).toBe(preview)
+  })
+
+  it('a message all of whose placeholders go as they are gets no model line, and the line waits for the next masked one', () => {
+    const b = bench({ level: 'secrets' })
+    const pasted = b.masker.paste(`key ${KEY}`, null)
+    expect(b.masker.forDriver(pasted, [], null, { reveal: ['‹API_KEY_1›'] })).toBe(`key ${KEY}`)
+    expect(b.masker.forDriver(pasted, [], null)).toBe(`${pasted}\n\n${MODEL_LINE}`)
   })
 })

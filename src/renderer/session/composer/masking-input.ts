@@ -64,10 +64,32 @@ export function maskedCounts(text: string, reveal: ReadonlySet<string>): { total
   return { total: seen.size, byCategory }
 }
 
-/** The selected piece «Mask» would mask: trimmed; null for none, a blank one or one with a placeholder's mark in it. */
+/**
+ * The selected piece «Mask» would mask: trimmed; null for none, a blank one, one with a placeholder's mark in it, or
+ * one that starts or ends inside a placeholder: Mask never cuts a placeholder.
+ */
 export function selectedPiece(text: string, start: number, end: number): string | null {
-  const value = text.slice(Math.min(start, end), Math.max(start, end)).trim()
+  const [from, to] = [Math.min(start, end), Math.max(start, end)]
+  if (pieceAt(text, from) !== null || pieceAt(text, to) !== null) return null
+  const value = text.slice(from, to).trim()
   return value === '' || value.includes('‹') || value.includes('›') ? null : value
+}
+
+/** `text` with `value` replaced by `placeholder` wherever it stands outside a placeholder: those stay whole. */
+export function maskEverywhere(text: string, value: string, placeholder: string): string {
+  let masked = ''
+  let from = 0
+  for (const piece of maskedPieces(text)) {
+    masked += text.slice(from, piece.start).split(value).join(placeholder) + piece.placeholder
+    from = piece.end
+  }
+  return masked + text.slice(from).split(value).join(placeholder)
+}
+
+/** `text` with `inserted` put in at `at`, or at its end when the text got shorter meanwhile. */
+export function insertAt(text: string, at: number, inserted: string): string {
+  const place = Math.min(at, text.length)
+  return text.slice(0, place) + inserted + text.slice(place)
 }
 
 /** The field's Masking: what the shield, the menu of a masked piece and the send work with. */

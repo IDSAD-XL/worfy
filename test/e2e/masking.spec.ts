@@ -104,7 +104,9 @@ test('a pasted log with a key: the shield counts it, the preview and the driver 
     const { window } = launched
     const view = await openOrchestrator(window)
     const field = view.getByLabel('Message Orchestrator', { exact: true })
-    await expect(view.getByTestId('masking-count')).toHaveText('0')
+    // The shield sits on Send with no number while nothing is masked.
+    await expect(view.getByTestId('masking-shield')).toBeVisible()
+    await expect(view.getByTestId('masking-count')).toHaveCount(0)
     await chooseLevel(window, view, 1, 'Secrets')
 
     await paste(window, LOG)
@@ -154,7 +156,8 @@ test('Send as is opens one masked piece to the model; Mask hides a selection (wo
     await expect(view.getByTestId('masking-count')).toHaveText('1')
 
     // A word typed after the paste, selected: Mask hides it.
-    await field.press('End')
+    const end = (await field.inputValue()).length
+    await select(window, end, end, false)
     await field.pressSequentially(' ask Nightjar')
     const typed = await field.inputValue()
     const word = typed.lastIndexOf('Nightjar')

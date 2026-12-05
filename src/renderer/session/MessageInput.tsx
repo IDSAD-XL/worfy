@@ -14,7 +14,7 @@ import { CacheLine } from './CacheLine'
 import { dropRefusal } from './chat-drop'
 import { composerItems } from './composer/index'
 import { MaskedPieceMenu, MaskSelection } from './composer/Masking'
-import { pieceAt, useInputMasking, useMaskingPreview, type MaskedPiece } from './composer/masking-input'
+import { insertAt, pieceAt, useInputMasking, useMaskingPreview, type MaskedPiece } from './composer/masking-input'
 import { formatSize } from './attachment-format'
 import { clearDraft, useDraft } from './drafts'
 import { composerHint } from './hints'
@@ -118,7 +118,7 @@ const MAX_HEIGHT = 200
 /** The items of the bar's two lines (composer/index.ts): the hint line's, and the controls line's. */
 const hintItems = composerItems.filter((item) => item.line === 'hint')
 const controlItems = composerItems.filter((item) => item.line === 'controls')
-/** The items of the send group, right before Send: the Masking shield. */
+/** The items on the Send button, over its corner: the Masking shield. */
 const sendItems = composerItems.filter((item) => item.line === 'send')
 /** The items a Product Session's field keeps, in one line; its send group keeps the send items. */
 const productItems = composerItems.filter((item) => item.line !== 'send' && !PRODUCT_SESSION_HIDDEN_COMPOSER_ITEMS.includes(item.id))
@@ -401,12 +401,18 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
       if (!masking.ready) return
       const pasted = event.clipboardData.getData('text/plain')
       if (pasted === '') return
-      // The real text never reaches the field, nor so its draft: main masks it, and the masked text is put in.
+      // The real text never reaches the field, nor so its draft: main masks it, and the masked text is put in. The
+      // selection goes at once; what the person types meanwhile stays, after the paste.
       event.preventDefault()
       const { selectionStart: start, selectionEnd: end } = event.currentTarget
+      if (start !== end) {
+        placeCaret.current = start
+        setText((current) => current.slice(0, start) + current.slice(end))
+      }
       void masking.paste(pasted).then((masked) => {
-        placeCaret.current = start + masked.length
-        setText((current) => current.slice(0, start) + masked + current.slice(end))
+        const caretNow = field.current?.selectionStart ?? start
+        placeCaret.current = caretNow >= start ? caretNow + masked.length : caretNow
+        setText((current) => insertAt(current, start, masked))
         setAt(null)
       })
       return
@@ -452,12 +458,31 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
         <Component sessionId={sessionId} busy={busy} text={text} setText={edit} masking={masking} />
       </span>
     ))
-  // Masking of the field: Mask for a selection and the shield stand before Send; the preview and a masked piece's menu over the field.
-  const maskingControls = (
-    <>
-      <MaskSelection text={text} start={caret} end={caretEnd} masking={masking} setText={edit} onError={setError} />
-      {items(sendItems)}
-    </>
+  // Masking of the field: the shield sits on Send, over its corner, so the send group keeps its width (variant C of the
+  // prototype; test/e2e/session-controls.spec.ts); Mask for a selection stands outside the group; the preview and a
+  // masked piece's menu over the field.
+  const withShield = (button: ReactNode) => (
+    <span className="w-masking__on-send">
+      {button}
+      {sendItems.map(({ id, Component }) => (
+        <span key={id} className="w-masking__badge" data-item={id}>
+          <Component sessionId={sessionId} busy={busy} text={text} setText={edit} masking={masking} />
+        </span>
+      ))}
+    </span>
+  )
+  const maskSelection = (
+    <MaskSelection
+      text={text}
+      start={caret}
+      end={caretEnd}
+      masking={masking}
+      update={(change) => {
+        setText(change)
+        setAt(null)
+      }}
+      onError={setError}
+    />
   )
   const maskingPreview =
     preview === null ? null : (
@@ -564,9 +589,9 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
             <div className="w-composer__box" data-disabled={disabled || undefined} data-testid="message-input-box">
               {fieldElement}
             </div>
+            {maskSelection}
             <span className="w-composer__send-group" data-testid="input-send-group">
-              {maskingControls}
-              {productSendButton}
+              {withShield(productSendButton)}
             </span>
           </div>
         </div>
@@ -596,6 +621,7 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
               {attach}
               <span className="w-composer__hint w-mono">{composerHint()}</span>
               <span className="w-composer__spacer" />
+              {maskSelection}
               {items(hintItems)}
               {interruptButton}
             </div>
@@ -603,12 +629,10 @@ export function MessageInput({ nodeId, sessionId, busy, history, recipient, draf
             <div className="w-composer__line" data-line="controls">
               {items(controlItems)}
               <span className="w-composer__send-group" data-testid="input-send-group">
-                {/* Before the hint: Send stays right after «Return to send» (test/e2e/session-controls.spec.ts). */}
-                {maskingControls}
                 <span className="w-composer__hint w-composer__send-hint" data-reserve={busy ? 'Return to send' : 'Return to queue'}>
                   <span>{busy ? 'Return to queue' : 'Return to send'}</span>
                 </span>
-                {sendButton}
+                {withShield(sendButton)}
               </span>
             </div>
           </div>

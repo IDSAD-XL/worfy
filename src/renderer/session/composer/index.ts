@@ -11,8 +11,8 @@
 // The bar has two lines (worfy-throughput ticket 60): the hint line (attach, the hints, then the
 // items that say `export const line = 'hint'` — the MCP chip, the context meter and the queue — and Interrupt),
 // and the controls line (every other item, left to right, then «Return to send» and Send). An item that says
-// `export const line = 'send'` stands in the send group, right before Send: the Masking shield (Masking.tsx,
-// worfy-prompt-privacy ticket 06).
+// `export const line = 'send'` sits on the Send button, over its corner, and takes no room of the send group: the
+// Masking shield (Masking.tsx, worfy-prompt-privacy ticket 06).
 import type { ComponentType } from 'react'
 import { collectExtensions } from '../../shell/registry'
 import type { InputMasking } from './masking-input'

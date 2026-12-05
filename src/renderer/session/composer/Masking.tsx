@@ -2,7 +2,7 @@ import { useState, type RefObject } from 'react'
 import { CATEGORIES, enabledCategories, LEVELS, type MaskingCategory } from '../../../shared/masking/categories'
 import { Popover } from '../../theme/kit/Popover'
 import type { ComposerItemProps } from './index'
-import { CATEGORY_LABELS, LEVEL_LABELS, MASKING_OFF, maskedCounts, selectedPiece, type InputMasking, type MaskedPiece } from './masking-input'
+import { CATEGORY_LABELS, LEVEL_LABELS, MASKING_OFF, maskedCounts, maskEverywhere, selectedPiece, type InputMasking, type MaskedPiece } from './masking-input'
 import './masking.css'
 
 // Masking in the input field (worfy-prompt-privacy ticket 06; the epic's spec, the part on the interface; the Masking
@@ -13,16 +13,20 @@ import './masking.css'
 //
 // - A paste is masked in main before it reaches the field (MessageInput.tsx): the field, and so its draft on disk
 //   (drafts.ts), holds placeholders only.
-// - The shield on Send counts the masked values in the field, a value once. Its menu: the level slider, the categories
-//   with their counts, Detect only and Preview for the model. The level, categories and mode chosen there are this
-//   message's — its pastes and its send — and never the Project's settings; the send takes the field back to them.
-// - A click on a placeholder in the field opens its menu: Send as is (the agent gets the real value of this one, the
-//   others stay masked), Always mask (the value goes on the Project's own word list) and its category. A selection
-//   offers Mask: the piece, wherever it stands in the field, becomes a placeholder of its own.
+// - The shield sits on the Send button, a badge over its corner that takes no room of the send group (MessageInput.tsx):
+//   the group is as wide as without it. It counts the masked values in the field, a value once, and shows no number at
+//   0. Its menu: the level slider, the categories with their counts, Detect only and Preview for the model. The level,
+//   categories and mode chosen there are this message's — its pastes and its send — and never the Project's
+//   settings; the send takes the field back to them.
+// - A click on a placeholder in the field opens its menu: Send as is (the driver gets the real value of this one, the
+//   others stay masked; the queue, the `prompt` event and the transcript keep the placeholder), Always mask (the value
+//   goes on the Project's own word list) and its category. A selection offers Mask: the piece, wherever it stands in
+//   the field outside a placeholder, becomes a placeholder of its own; a selection that cuts a placeholder offers
+//   nothing.
 
-/** The only item of the send group: its order does not matter. */
+/** The only item on the Send button: its order does not matter. */
 export const order = 10
-/** In the send group, on the Send button (index.ts). */
+/** On the Send button, in the send group (index.ts). */
 export const line = 'send'
 
 function ShieldIcon() {
@@ -104,7 +108,7 @@ export default function Shield({ text, masking }: ComposerItemProps) {
   const trigger = (
     <button type="button" className="w-masking__shield" aria-label={name} title={name} data-testid="masking-shield" data-tone={total > 0 ? 'on' : 'zero'} data-mode={masking.current.mode}>
       <ShieldIcon />
-      <span data-testid="masking-count">{total}</span>
+      {total > 0 ? <span data-testid="masking-count">{total}</span> : null}
     </button>
   )
   return (
@@ -116,9 +120,10 @@ export default function Shield({ text, masking }: ComposerItemProps) {
 
 /**
  * «Mask» for a selection of the field: the piece gets its placeholder in main, and stands as it wherever it is in the
- * field. The press keeps the field's selection (no focus move).
+ * field outside a placeholder, in the field's text when main answers. The press keeps the field's selection (no focus
+ * move).
  */
-export function MaskSelection({ text, start, end, masking, setText, onError }: { text: string; start: number; end: number; masking: InputMasking; setText: (text: string) => void; onError: (error: string | null) => void }) {
+export function MaskSelection({ text, start, end, masking, update, onError }: { text: string; start: number; end: number; masking: InputMasking; update: (change: (current: string) => string) => void; onError: (error: string | null) => void }) {
   const value = selectedPiece(text, start, end)
   if (!masking.ready || value === null) return null
   return (
@@ -135,7 +140,7 @@ export function MaskSelection({ text, start, end, masking, setText, onError }: {
             return
           }
           onError(null)
-          setText(text.split(value).join(answer.placeholder))
+          update((current) => maskEverywhere(current, value, answer.placeholder))
         })
       }
     >

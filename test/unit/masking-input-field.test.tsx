@@ -28,6 +28,8 @@ let project: ProjectMasking
 let words: string[]
 let table: PlaceholderTable
 let sent: OutgoingMessage[]
+/** While set, main answers a paste only once it settles: the person types meanwhile. */
+let pasteHeld: Promise<void> | null = null
 const asked: string[] = []
 
 /** The text masked by `settings` into `into`, with the placeholders of `reveal` opened. */
@@ -66,12 +68,14 @@ beforeEach(() => {
   localStorage.clear()
   asked.length = 0
   sent = []
+  pasteHeld = null
   project = { level: 'secrets', mode: 'mask' }
   words = []
   table = new PlaceholderTable()
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
-    invoke: (channel: string, input: Record<string, unknown>) => {
+    invoke: async (channel: string, input: Record<string, unknown>) => {
       asked.push(channel)
+      if (channel === 'agent.maskPaste' && pasteHeld !== null) await pasteHeld
       try {
         return Promise.resolve({ ok: true, value: answer(channel, input) })
       } catch (error) {
@@ -117,6 +121,17 @@ async function mount() {
 }
 
 const count = () => screen.getByTestId('masking-count').textContent
+
+describe('the shield', () => {
+  it('sits on Send, not beside it: the send group holds the hint and Send alone, and the shield shows no number at 0', async () => {
+    await mount()
+    const group = screen.getByTestId('input-send-group')
+    expect([...group.children].map((child) => child.className)).toEqual(['w-composer__hint w-composer__send-hint', 'w-masking__on-send'])
+    const onSend = screen.getByTestId('masking-shield').closest('.w-masking__on-send')
+    expect(onSend?.contains(screen.getByTestId('input-send'))).toBe(true)
+    expect(screen.queryByTestId('masking-count')).toBeNull()
+  })
+})
 
 describe('a paste into the field', () => {
   it('puts the placeholder in, never the key: in the field and in the draft on disk; the shield counts it', async () => {
@@ -173,7 +188,7 @@ describe('a masked piece and a selection', () => {
     await act(async () => {
       fireEvent.click(within(menu).getByTestId('masked-piece-as-is'))
     })
-    expect(count()).toBe('0')
+    expect(screen.queryByTestId('masking-count')).toBeNull()
     await act(async () => {
       fireEvent.click(within(menu).getByTestId('masked-piece-always'))
     })
@@ -202,6 +217,60 @@ describe('a masked piece and a selection', () => {
     })
     await vi.waitFor(() => expect(field.value).toBe('ask ‹SECRET_1› team; ‹SECRET_1› owns it'))
     expect(count()).toBe('1')
+  })
+
+  it('Mask never cuts a placeholder: a selection inside one is refused, and the text inside one stays whole', async () => {
+    const { field } = await mount()
+    await act(async () => {
+      fireEvent.change(field, { target: { value: 'see ‹API_KEY_1› and API here' } })
+    })
+    const select = async (start: number, end: number) => {
+      await act(async () => {
+        field.setSelectionRange(start, end)
+        fireEvent.select(field)
+      })
+    }
+    const inside = field.value.indexOf('KEY_1')
+    await select(inside, inside + 'KEY_1'.length)
+    expect(screen.queryByTestId('masking-mask-selection')).toBeNull()
+    // A selection from inside the placeholder to the text after it.
+    await select(inside, field.value.indexOf(' and'))
+    expect(screen.queryByTestId('masking-mask-selection')).toBeNull()
+    const outside = field.value.lastIndexOf('API')
+    await select(outside, outside + 'API'.length)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('masking-mask-selection'))
+    })
+    await vi.waitFor(() => expect(field.value).toBe('see ‹API_KEY_1› and ‹SECRET_1› here'))
+  })
+})
+
+describe('a paste main has not answered yet', () => {
+  it('keeps what the person types meanwhile: the masked text goes where the paste was, the typed text after it', async () => {
+    let release = () => undefined as void
+    pasteHeld = new Promise<void>((done) => {
+      release = done
+    })
+    const { field, paste } = await mount()
+    await act(async () => {
+      fireEvent.change(field, { target: { value: 'see old' } })
+    })
+    await act(async () => {
+      field.setSelectionRange(4, 7)
+      fireEvent.select(field)
+    })
+    await paste(LOG)
+    // The paste replaces the selection at once; the person types on.
+    expect(field.value).toBe('see ')
+    await act(async () => {
+      fireEvent.change(field, { target: { value: 'see !' } })
+    })
+    await act(async () => {
+      release()
+      await pasteHeld
+    })
+    await vi.waitFor(() => expect(field.value).toBe(`see ${LOG.replace(KEY, '‹API_KEY_1›')}!`))
+    expect(field.value).not.toContain(KEY)
   })
 })
 

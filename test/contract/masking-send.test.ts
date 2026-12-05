@@ -382,6 +382,44 @@ describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on
   })
 })
 
+describe.each(['claude', 'codex'] as const)('Send as is of the input field (worfy-prompt-privacy ticket 06) on %s', (vendor) => {
+  /** The key pasted into the input field of the Session: its placeholder, the value in the Session's table. */
+  function pasted(h: Harness, text: string): string {
+    const masking = h.session.inputMasking()
+    if (masking === null) throw new Error('the Session masks nothing')
+    return masking.masker.paste(text, masking.id)
+  }
+
+  it('opens the value only in what the driver gets: the prompt event keeps the placeholder', async () => {
+    const h = harness(vendor, SECRETS)
+    const text = pasted(h, `rotate ${KEY} and ${NPM_KEY}`)
+    expect(text).not.toContain(KEY)
+    await h.turn(() => h.session.send(text, [], { reveal: [MASKED_KEY] }))
+    expect(h.sent()[0]).toContain(`rotate ${KEY} and ‹API_KEY_2›`)
+    const prompts = JSON.stringify(h.events.filter((event) => event.type === 'prompt'))
+    expect(prompts).toContain(`rotate ${MASKED_KEY} and ‹API_KEY_2›`)
+    expect(prompts).not.toContain(KEY)
+  })
+
+  it('a queued message keeps the placeholder in the queue and its events; the driver gets the value when it goes', async () => {
+    const h = harness(vendor, SECRETS)
+    const text = pasted(h, `then rotate ${KEY}`)
+    h.session.send('first, nothing hidden here')
+    expect(h.session.send(text, [], { reveal: [MASKED_KEY] })).toBe('queued')
+    expect(JSON.stringify(h.session.queued())).not.toContain(KEY)
+    await vi.waitFor(() => expect(h.events.filter((event) => event.type === 'result')).toHaveLength(2), { timeout: ANSWER_MS })
+    expect(JSON.stringify(h.events.filter((event) => event.type === 'queue' || event.type === 'prompt'))).not.toContain(KEY)
+    expect(h.sent()[1]).toContain(`then rotate ${KEY}`)
+  })
+
+  it('the shield at Secrets in a Project with Masking off masks the message and gives the line about placeholders', async () => {
+    const h = harness(vendor, { level: 'off', ownWords: [] })
+    await h.turn(() => h.session.send(`rotate ${KEY}`, [], { override: { level: 'secrets', mode: 'mask' } }))
+    expect(h.sent()[0]).toContain(`rotate ${MASKED_KEY}`)
+    expect(h.sent()[0]).toContain(MODEL_LINE)
+  })
+})
+
 describe.each(['claude', 'codex'] as const)('Autopilot with Masking on %s', (vendor) => {
   it("the Epic's, a Ticket's and a branch's name and the Project's path stay as they are; the journal keeps only placeholders", async () => {
     // Every identifier holds a word of the own list: the Epic `demo`, Ticket 01-ticket-1, branch demo/01, the

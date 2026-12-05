@@ -233,12 +233,14 @@ export class SessionMasker {
   }
 
   /**
-   * The text and attachments as the agent gets them; `id` is the Vendor's id of the Session, null while unknown.
+   * The text and attachments masked, as the queue, the `prompt` event and the transcript keep them; `id` is the
+   * Vendor's id of the Session, null while unknown. `choice.override` masks by the shield's level instead of the
+   * Project's; Send as is stays closed here: only the driver gets its values (forDriver).
    * Attachments that are not text files, or that nothing was found in, stay as they are.
    */
   message(text: string, attachments: readonly Attachment[], id: string | null, choice: MessageMasking = {}): MaskedMessage {
     const settings = this.settingsNow(choice.override)
-    if (settings === null) return { text: this.revealed(text, choice.reveal, id), attachments: [...attachments], notices: [] }
+    if (settings === null) return { text, attachments: [...attachments], notices: [] }
     const table = this.tableFor(id)
     const before = JSON.stringify(table.snapshot())
     const masked: MaskedMessage = { text: maskAround(text, this.keep, settings, table, true), attachments: [], notices: [] }
@@ -248,16 +250,25 @@ export class SessionMasker {
       else masked.attachments.push(file)
     }
     if (JSON.stringify(table.snapshot()) !== before) this.save(id, table)
-    masked.text = revealIn(masked.text, choice.reveal, table)
     return masked
   }
 
   /**
-   * `text` with MODEL_LINE at its end when it is the first masked message of the Session; as it is otherwise, and
-   * with Masking off: a text that only looks masked gets no line.
+   * The text of a masked message (message()) as the driver gives it to the agent: the placeholders of Send as is
+   * opened to their values in the Session's table, then MODEL_LINE when it goes with it (withModelLine). Nothing else
+   * gets this text: the queue, the `prompt` event and the transcript keep the placeholders.
    */
-  withModelLine(text: string, attachments: readonly Attachment[]): string {
-    const line = this.modelLineFor(text, attachments)
+  forDriver(text: string, attachments: readonly Attachment[], id: string | null, choice: MessageMasking = {}): string {
+    return this.withModelLine(this.revealed(text, choice.reveal, id), attachments, choice.override)
+  }
+
+  /**
+   * `text` with MODEL_LINE at its end when it is the first masked message of the Session; as it is otherwise, and
+   * with Masking off (the Project's, or `override`'s, the shield's for this message): a text that only looks masked
+   * gets no line.
+   */
+  withModelLine(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
+    const line = this.modelLineFor(text, attachments, override)
     if (line === text) return text
     this.lineGiven = true
     return line
@@ -296,7 +307,7 @@ export class SessionMasker {
     const settings = this.settingsNow(choice.override)
     const table = PlaceholderTable.restore(this.tableFor(id).snapshot())
     const masked = revealIn(settings === null ? text : maskAround(text, this.keep, settings, table, true), choice.reveal, table)
-    return this.modelLineFor(masked, [])
+    return this.modelLineFor(masked, [], choice.override)
   }
 
   /** The real values of the Session's table, by placeholder: what the input field shows of a masked piece. */
@@ -320,8 +331,8 @@ export class SessionMasker {
   }
 
   /** `text` as withModelLine would give it, the line not counted as given. */
-  private modelLineFor(text: string, attachments: readonly Attachment[]): string {
-    if (this.lineGiven || this.settingsNow() === null) return text
+  private modelLineFor(text: string, attachments: readonly Attachment[], override?: MaskingOverride): string {
+    if (this.lineGiven || this.settingsNow(override) === null) return text
     const masked = hasPlaceholder(text) || attachments.some((each) => each.kind === 'file' && this.copies.has(each.path))
     if (!masked) return text
     return text.trim() === '' ? MODEL_LINE : `${text}\n\n${MODEL_LINE}`
