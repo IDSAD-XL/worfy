@@ -483,7 +483,8 @@ first frame with ▶. A Card and a prototype show a drawn tile, the icon of thei
 pictures are taken. When nothing with a picture came in the last 7 days, only the heading stays. A tile opens a Card's
 details in place of the sections (its picture, when it changed, Open on Canvas), a screenshot over the window, a clip
 playing over the window, and a prototype in the default program after the question worfy asks for any HTML file. A
-window on a Project of a Linked machine shows "Preview on the other Machine" in place of every picture. The tiles are
+window on a Project of a Linked machine shows "Preview on the other Machine" in place of the picture of every tile and
+of a Card's details; its rows of In work show no picture. The tiles are
 buttons; a screen reader hears the kind, the title and how long ago. The last section is **In work**: the Tickets on a Stage of the Pipeline other than Queued and
 Done that are neither blocked nor waiting for the owner, each a row with the Ticket's title over the three steps Working
 (Implementing), PR (CI to Release) and Landing (Gate and merge to Closing), the step it is on marked. Rows stand under

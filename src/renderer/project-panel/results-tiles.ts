@@ -44,6 +44,12 @@ export function ticketPicture(results: readonly Result[], epic: string, num: num
   return results.find((result) => result.image.status === 'evidence' && result.origin.epic === epic && result.origin.ticket === num) ?? null
 }
 
+/**
+ * The React key of a Result's picture: its id and the commit of its file. Another Result, or the same one from a new
+ * commit, is a new picture, and one that failed to load before is tried again (ResultPicture.tsx).
+ */
+export const pictureKey = (result: Result): string => `${result.id}@${result.image.status === 'evidence' ? (result.image.commit ?? '') : result.image.reason}`
+
 /** The kind of a Result in words, as a tile and a screen reader say it. */
 export const KIND_LABELS: Readonly<Record<ResultKind, string>> = { card: 'Card', prototype: 'Prototype', screenshot: 'Screenshot', clip: 'Clip', story: 'Code story' }
 

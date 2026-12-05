@@ -21,7 +21,7 @@ import { StatusChip } from '../theme/primitives'
 import { FIRST_EPIC_LABEL, inWorkOf, inWorkRows, showsAnything, type InWorkTicketRow, type InWorkView } from './in-work'
 import { inWorkActions, type InWorkActions } from './in-work-actions'
 import { useInWorkInput } from './in-work-sources'
-import { ticketPicture } from './results-tiles'
+import { pictureKey, ticketPicture } from './results-tiles'
 import { useResults } from './results-store'
 import { ResultPicture } from './ResultPicture'
 import type { WorkSectionProps } from './work-sections'
@@ -204,7 +204,7 @@ export function InWork(props: WorkSectionProps) {
   const actions = inWorkActions(props.projectId)
   const pictureOf = (row: InWorkTicketRow): ReactNode => {
     const result = results === null ? null : ticketPicture(results, row.epic, row.num)
-    return result === null ? null : <ResultPicture projectId={props.projectId} result={result} />
+    return result === null ? null : <ResultPicture key={pictureKey(result)} projectId={props.projectId} result={result} />
   }
   return (
     <InWorkList

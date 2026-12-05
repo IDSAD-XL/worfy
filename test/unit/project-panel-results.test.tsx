@@ -40,7 +40,7 @@ const { openResult } = await import('../../src/renderer/project-panel/open-resul
 const { InWork } = await import('../../src/renderer/project-panel/InWork')
 const { WORK_SECTIONS } = await import('../../src/renderer/project-panel/work-sections')
 const { resultsActions } = await import('../../src/renderer/project-panel/results-actions')
-const { useResultLists } = await import('../../src/renderer/project-panel/results-store')
+const { acceptResults, useResultLists } = await import('../../src/renderer/project-panel/results-store')
 const { useAskLists } = await import('../../src/renderer/project-panel/asks-store')
 const { shownTabs } = await import('../../src/renderer/project-panel/tab')
 const { useNavigation } = await import('../../src/renderer/session/navigation')
@@ -285,6 +285,39 @@ describe('Results in the Project panel', () => {
     expect(tiles()).toHaveLength(2)
   })
 
+  it('an Ask whose answer is already sent does not count: two Asks, one sent — still the 2×2 grid', async () => {
+    const sent = { ...ask('a2'), sent: { at: NOW - HOUR, state: 'sent' } } as Ask
+    await mount([1, 2, 3, 4].map((hours) => card(`c${hours}`, hours * HOUR)), [ask('a1'), sent])
+    expect(screen.getByTestId('results-tiles').getAttribute('data-layout')).toBe('grid')
+    expect(tiles()).toHaveLength(4)
+  })
+
+  it('a screenshot that does not load leaves the drawn tile; so does a clip', async () => {
+    await mount([screenshot('m/evidence/a.png', HOUR), clip('m/evidence/v.webm', 2 * HOUR)])
+    const [shot, video] = tiles()
+    fireEvent.error(shot!.querySelector('img')!)
+    expect(within(shot!).getByTestId('result-drawn').textContent).toBe('The hub of Asks')
+    expect(shot!.querySelector('img')).toBeNull()
+    fireEvent.error(video!.querySelector('video')!)
+    expect(within(video!).getByTestId('result-drawn').getAttribute('data-kind')).toBe('clip')
+    expect(video!.querySelector('video')).toBeNull()
+  })
+
+  it('a picture that failed is tried again when its Result comes from a new commit', async () => {
+    const old = screenshot('m/evidence/a.png', HOUR)
+    await mount([old])
+    fireEvent.error(tiles()[0]!.querySelector('img')!)
+    expect(within(tiles()[0]!).getByTestId('result-drawn')).toBeTruthy()
+    const moved = { ...old, image: { ...old.image, commit: 'b'.repeat(40) } } as Result
+    act(() => acceptResults({ projectId: PROJECT, results: [moved] }))
+    expect(tiles()[0]!.querySelector('img')!.getAttribute('src')).toBe(evidenceFileAt(PROJECT, 'm/evidence/a.png', 'b'.repeat(40)))
+  })
+
+  it('7 days to the millisecond still keep the tiles; a millisecond more does not', () => {
+    expect(shownTiles([card('c1', RESULTS_QUIET_MS)], NOW, 'grid')).toHaveLength(1)
+    expect(shownTiles([card('c1', RESULTS_QUIET_MS + 1)], NOW, 'grid')).toEqual([])
+  })
+
   it('7 days with nothing that has a picture: the heading, no tiles', async () => {
     await mount([story('demo-cart/story.md', HOUR), card('c1', 8 * DAY)])
     expect(within(section()!).getByRole('heading', { name: 'Results' })).toBeTruthy()
@@ -417,6 +450,18 @@ describe('Results: a row of In work and a Linked machine', () => {
     const byTicket = new Map(rows.map((row) => [row.getAttribute('data-ticket'), row]))
     expect(within(byTicket.get('worfy-memory/4')!).getByTestId('in-work-picture').querySelector('img')!.getAttribute('src')).toBe(src('worfy-memory/evidence/04-a.png'))
     expect(within(byTicket.get('worfy-memory/6')!).queryByTestId('in-work-picture')).toBeNull()
+  })
+
+  it('a row whose picture failed shows the new Result of its Ticket when one comes', async () => {
+    state.input = inWorkInput()
+    list = [screenshot('worfy-memory/evidence/04-a.png', 2 * HOUR)]
+    render(<ProjectPanel blocks={[]} projectId={PROJECT} nodeId="orch" sessionId={null} workSections={[{ id: 'in-work', Component: InWork }]} />)
+    await settle()
+    const picture = () => within(screen.getAllByTestId('in-work-row').find((row) => row.getAttribute('data-ticket') === 'worfy-memory/4')!).getByTestId('in-work-picture')
+    fireEvent.error(picture().querySelector('img')!)
+    expect(within(picture()).getByTestId('result-drawn')).toBeTruthy()
+    act(() => acceptResults({ projectId: PROJECT, results: [screenshot('worfy-memory/evidence/04-b.png', HOUR), screenshot('worfy-memory/evidence/04-a.png', 2 * HOUR)] }))
+    expect(picture().querySelector('img')!.getAttribute('src')).toBe(src('worfy-memory/evidence/04-b.png'))
   })
 
   it('a Linked machine’s window: «Preview on the other Machine» in place of every picture; a file says where it is', async () => {

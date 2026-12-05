@@ -20,7 +20,7 @@ import { openResult, type OpenResultContext, type ResultOverlay } from './open-r
 import { ResultPicture } from './ResultPicture'
 import { resultsActions } from './results-actions'
 import { useResults } from './results-store'
-import { KIND_LABELS, resultAge, resultsLayoutOf, shownTiles, tileLabel } from './results-tiles'
+import { KIND_LABELS, pictureKey, resultAge, resultsLayoutOf, shownTiles, tileLabel } from './results-tiles'
 import type { WorkSectionProps } from './work-sections'
 
 export interface ResultsListProps extends Omit<OpenResultContext, 'showOverlay'> {
@@ -35,7 +35,7 @@ function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: string;
   return (
     <button type="button" className="w-results__tile" aria-label={tileLabel(tile, now)} title={result.title} data-testid="result-tile" data-result={result.id} data-kind={result.kind} onClick={onOpen}>
       <span className="w-results__frame">
-        <ResultPicture projectId={projectId} result={result} />
+        <ResultPicture key={pictureKey(result)} projectId={projectId} result={result} />
         {more === 0 ? null : (
           <span className="w-results__more" data-testid="result-more">
             +{more}
