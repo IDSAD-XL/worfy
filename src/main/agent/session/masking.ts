@@ -17,11 +17,11 @@
 //   MODEL_LINE), at its end: a slash command stays first. A resumed Session whose table already holds values has had
 //   it. The line goes to the agent only: the Session's `prompt` event shows the message as it was masked.
 // - An attached text file is masked into a copy in worfy's data folder, and the agent gets the copy's path (advisor's
-//   decision 1); the file itself is never written. A file nothing is found in keeps its path. Text is a file with no
-//   NUL byte, UTF-8 or else read as Latin-1. A file that is not text (a NUL byte) or that cannot be read goes as it
-//   is: Masking does not cover what the agent reads itself. A text file is masked up to MASKED_FILE_LIMIT_BYTES, at
-//   once in main; a larger one, or one whose copy cannot be written, is left out of the message with a notice, and the
-//   message goes without it: its real values never go.
+//   decision 1); the file itself is never written. A file nothing is found in keeps its path. Text is UTF-16 with its
+//   BOM, or a file with no NUL byte, UTF-8 or else read as Latin-1. A file that is not text (a NUL byte, no UTF-16
+//   BOM) or that cannot be read goes as it is: Masking does not cover what the agent reads itself. A text file is
+//   masked up to MASKED_FILE_LIMIT_BYTES, at once in main; a larger one, or one whose copy cannot be written, is left
+//   out of the message with a notice, and the message goes without it: its real values never go.
 // - Masking off (level `off`), a cwd in no Project, or settings that cannot be read: the text goes as it did
 //   before, and the store is not touched.
 import { randomUUID } from 'node:crypto'
@@ -116,11 +116,20 @@ function maskAround(text: string, keep: ReadonlySet<string>, settings: MaskingSe
   return masked + text.slice(from)
 }
 
+/** The UTF-16 encoding a file's BOM names (FF FE: little-endian, as Windows PowerShell 5 `>` writes; FE FF: big). */
+function utf16Of(bytes: Buffer): 'utf-16le' | 'utf-16be' | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le'
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be'
+  return null
+}
+
 /**
- * The text of a file when it is one, that is when it has no NUL byte: UTF-8, or else Latin-1 (a cp1251 log or a Latin-1
- * CSV decodes byte by byte, so every value in it is still seen; the copy is written in UTF-8).
+ * The text of a file when it is one: UTF-16 with its BOM; else a file with no NUL byte, UTF-8, or else Latin-1 (a
+ * cp1251 log or a Latin-1 CSV decodes byte by byte, so every value in it is still seen). The copy is written in UTF-8.
  */
 function textOf(bytes: Buffer): string | null {
+  const utf16 = utf16Of(bytes)
+  if (utf16 !== null) return new TextDecoder(utf16).decode(bytes)
   if (bytes.includes(0)) return null
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
@@ -129,12 +138,13 @@ function textOf(bytes: Buffer): string | null {
   }
 }
 
-/** Whether a file too large to read whole is text, by its first 64 KB: no NUL byte, as textOf tells. */
+/** Whether a file too large to read whole is text, by its first 64 KB: a UTF-16 BOM or no NUL byte, as textOf tells. */
 function startIsText(path: string): boolean {
   const bytes = Buffer.alloc(64 * 1024)
   const fd = openSync(path, 'r')
   try {
-    return !bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, 0)).includes(0)
+    const start = bytes.subarray(0, readSync(fd, bytes, 0, bytes.length, 0))
+    return utf16Of(start) !== null || !start.includes(0)
   } finally {
     closeSync(fd)
   }

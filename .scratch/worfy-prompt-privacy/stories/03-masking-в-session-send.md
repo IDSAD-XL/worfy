@@ -75,7 +75,7 @@ Code: `src/main/agent/session.ts:1051-1059` · key lines: 1052, 1055
 
 ## 4. Строка для модели — один раз за Session
 
-Code: `src/main/agent/session/masking.ts:210-220` · key lines: 215, 218
+Code: `src/main/agent/session/masking.ts:220-230` · key lines: 225, 228
 
 ```ts
   /**
@@ -193,7 +193,7 @@ Code: `src/main/actions/launch.ts:590-598` · key lines: 593, 597
 
 ## 7. Таблица под id Session у Vendor-а
 
-Code: `src/main/agent/session/masking.ts:222-232` · key lines: 225, 231
+Code: `src/main/agent/session/masking.ts:232-242` · key lines: 235, 241
 
 ```ts
   /** The Session learned its Vendor id (`init`): the table goes under it. */
@@ -219,7 +219,7 @@ Code: `src/main/agent/session/masking.ts:222-232` · key lines: 225, 231
 
 ## 8. Замаскированная копия вложения
 
-Code: `src/main/agent/session/masking.ts:265-291` · key lines: 270, 272, 279, 287
+Code: `src/main/agent/session/masking.ts:275-301` · key lines: 280, 282, 289, 297
 
 ```ts
   /** The attachment as the agent gets it, or the notice of a text file left out (leftOut). */
@@ -251,7 +251,7 @@ Code: `src/main/agent/session/masking.ts:265-291` · key lines: 270, 272, 279, 2
   }
 ```
 
-- Что делает: текстовый файл (без байта NUL; UTF-8, иначе Latin-1) до 4 МБ читается, маскируется и пишется копией в
+- Что делает: текстовый файл (UTF-16 с BOM; или без байта NUL — UTF-8, иначе Latin-1) до 4 МБ читается, маскируется и пишется копией в
   папку данных worfy; агент получает путь копии. Текстовый файл больше 4 МБ и файл, чью копию не удалось записать,
   выпадают из сообщения с notice. Файл без находок, двоичный или нечитаемый идёт своим путём; оригинал не пишется
   никогда.
@@ -331,7 +331,7 @@ export function pruneMaskingTables(store: Pick<MaskingStore, 'pruneWithoutHistor
    Session его ещё не знала?
    - Ответ: первое сообщение маскируется в таблицу под временным id Session, а `init` вызывает `rekey`, который
      сохраняет эту таблицу под id, названным Codex.
-   - Строки: `src/main/agent/session/masking.ts:222-232`
+   - Строки: `src/main/agent/session/masking.ts:232-242`
 2. Почему окно Session не показывает строку о placeholder-ах, хотя агент её получил?
    - Ответ: событие `prompt` уходит с текстом до `withModelLine`; строку получает только сообщение драйверу.
    - Строки: `src/main/agent/session.ts:1051-1059`

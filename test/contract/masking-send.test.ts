@@ -15,7 +15,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
@@ -320,6 +320,32 @@ describe.each(['claude', 'codex'] as const)('what Session.send keeps as it is on
     const copy = /Attached files: (\S+)/u.exec(sent)?.[1]
     expect(copy!.startsWith(h.copiesDir)).toBe(true)
     expect(readFileSync(copy!, 'utf8')).toBe(`café;${MASKED_KEY}\n`)
+  })
+
+  it('a UTF-16 text file with a BOM is masked into a copy; a file with NUL bytes and no BOM goes as it is', async () => {
+    const h = harness(vendor, SECRETS)
+    const dir = join(scratch, 'outside')
+    mkdirSync(dir, { recursive: true })
+    const text = `token=${KEY}\n`
+    // What Windows PowerShell 5 `>` writes: UTF-16LE with the BOM FF FE; and the big-endian form, FE FF.
+    const le = join(dir, 'le.txt')
+    writeFileSync(le, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]))
+    const be = join(dir, 'be.txt')
+    writeFileSync(be, Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(text, 'utf16le').swap16()]))
+    const binary = join(dir, 'data.bin')
+    writeFileSync(binary, Buffer.from(text, 'utf16le'))
+    const files = [le, be, binary].map((path) => ({ kind: 'file' as const, name: basename(path), path, size: statSync(path).size, copied: true }))
+    await h.turn(() => h.session.send('three files', files))
+    const sent = h.sent()[0]!
+    expect(sent).not.toContain(le)
+    expect(sent).not.toContain(be)
+    expect(sent).toContain(binary)
+    const copies = [...sent.matchAll(/(\S+[\\/](?:le|be)\.txt)/gu)].map((match) => match[1]!)
+    expect(copies).toHaveLength(2)
+    for (const copy of copies) {
+      expect(copy.startsWith(h.copiesDir)).toBe(true)
+      expect(readFileSync(copy, 'utf8')).toBe(`token=${MASKED_KEY}\n`)
+    }
   })
 
   it('a text attachment up to 4 MB is masked; a larger one is left out with a notice, and the message goes', async () => {
