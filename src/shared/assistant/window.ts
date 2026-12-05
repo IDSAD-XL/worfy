@@ -9,6 +9,7 @@ import { LIMITS_SHARE_METHODS } from './budget'
 import { attentionSourceSchema, attentionStateSchema, attentionSubjectSchema, isUrgentStop, type AttentionItem } from './attention'
 import { offerViewSchema } from './intro'
 import { linkedMachineWaitsSchema } from './linked'
+import { scheduleProposalSchema } from './schedule-proposal'
 import { changeRowSchema } from './settings-change'
 
 /**
@@ -98,6 +99,11 @@ export const windowProposalSchema = z.object({
    * or false for one applied before Undo existed). Null for a proposal that changes no setting.
    */
   change: z.object({ rows: z.array(changeRowSchema), applied: z.number().nullable(), undoable: z.boolean().optional() }).nullable(),
+  /**
+   * A Schedule the Assistant proposes, or a change of one (worfy-schedules ticket 09): the window draws its card from the
+   * Schedules it reads and asks main for the dates; only the person's click on it changes a Schedule. Absent or null: none.
+   */
+  schedule: scheduleProposalSchema.nullable().optional(),
   createdAt: z.number(),
   rating: ratingSchema.nullable(),
 })
