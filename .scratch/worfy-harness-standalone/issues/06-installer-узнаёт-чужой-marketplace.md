@@ -38,10 +38,13 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 06; «Решения 
 - [ ] Contract test в песочнице: marketplace `worfy-harness` из источника GitHub или из клона не перезаписан; строка
       Harness показывает выбор; запись в log есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts` exit 0 · mac - · 8de53645bb1bbf94923120bae99ebed6ac488196
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts test/contract/update-harness.test.ts` exit 0 · mac - · 762b869f0c5fc343824c80b56ab19c4a00dd287e
 - [ ] Contract test: выбор «заменить» ставит локальный marketplace приложения; «оставить» ничего не меняет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts` exit 0 · mac - · 8de53645bb1bbf94923120bae99ebed6ac488196
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts test/contract/update-harness.test.ts` exit 0 · mac - · 762b869f0c5fc343824c80b56ab19c4a00dd287e
 - [ ] Unit test: версия-SHA канала GitHub не даёт строке Harness состояния сломанной установки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts` exit 0 · mac - · 8de53645bb1bbf94923120bae99ebed6ac488196
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts test/contract/update-harness.test.ts` exit 0 · mac - · 762b869f0c5fc343824c80b56ab19c4a00dd287e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -93,3 +96,20 @@ Installer приложения узнаёт Harness, поставленный р
 - **Зависимости сборки** к plugin-у ручной установки не относятся; ошибкой остаётся только то, что Claude Code сам
   называет в `errors`.
 - Перевод `docs/features/ru/` не правился (правило ADR-0088 в rules.md).
+
+Review, раунд 1 (REJECTED, две находки medium):
+
+- **Marketplace, добавленный руками без plugin-а.** Если plugin не стоит, а `known_marketplaces.json` называет
+  `worfy-harness`, installer тоже читает marketplace list. Чужой источник даёт `not-installed` с `source`. Строка —
+  `fail`, «not installed, the marketplace from <источник>», с командой установки из него и Replace. План называет
+  источник (`plan.foreign`, диалог Replace), Cancel ничего не пишет. Установка после Update
+  (`src/main/update/harness-after-update.ts`, файла нет в «Где в коде», правка — по находке) над таким marketplace
+  ничего не ставит (новый исход `kept`) и отвечает «нет» плану с `foreign`, появившимся между чтением и установкой.
+  Строка log о Cancel теперь «kept … not replaced without the user's consent»: её же пишет и установка после Update.
+- **Запись без `worfy-harness`** (только `claude-plugins-official`) — test ждёт ни одной команды `claude`.
+- Низкие: test-ы на ссылку на папку копии (realpath), на `errors` ручной установки; в `harness.md` фраза об отказе
+  относится к случаю с папкой. Не сделано: `known_marketplaces.json` читается из `claudeHome()`, а не из
+  `CLAUDE_CONFIG_DIR` (как и всё, что installer читает в Claude home); кнопка диалога First run — «Confirm».
+- Мутанты раунда, все красные: без чтения списка при `entry === null` (2 test-а, включая бинарь SDK);
+  `Object.hasOwn(...)` → `true` (1); без исхода `kept` (1); согласие после Update на любой план (1); сравнение без
+  realpath (1); `errors` не проверяются (1).

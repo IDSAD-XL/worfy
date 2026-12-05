@@ -7,21 +7,23 @@ Kind: pr · Epic: worfy-harness-standalone · Ticket: 06 · PR: - · Language: r
 Installer приложения (`src/main/harness/install.ts`) не проверял, откуда Claude Code ставит marketplace
 `worfy-harness`. После Ticket-а 01 (ADR-0122) у того же имени есть второй источник — канал GitHub, а разработчик
 ставит Harness и из клона. Версия такого plugin-а — SHA commit-а, не версия сборки. С папкой приложения на месте
-installer называл её ошибкой «worfy cannot compare», без папки — «not installed», а Install молча гнал
-`plugin update` поверх чужого marketplace.
+installer называл её ошибкой «worfy cannot compare», без папки — «not installed». Install молча запускал
+`plugin update` поверх чужого marketplace, а если руками был добавлен только marketplace, — `marketplace add` своей
+копии поверх него, в том числе при установке после Update.
 
 - Требование: [Что происходит](../issues/06-installer-узнаёт-чужой-marketplace.md#что-происходит)
 
-## 2. Чтение источника, только когда версия — не версия сборки
+## 2. Когда installer читает источник
 
-Code: `src/main/harness/install.ts:852-870` · key lines: 856, 867, 868, 869, 870
+Code: `src/main/harness/install.ts:865-886` · key lines: 869, 870, 884, 885, 886
 
 ```ts
   private async facts(always: boolean): Promise<Facts> {
     const bundled = manifestVersion(this.options.bundledDir)
     const folder = existsSync(this.pluginDir) ? manifestVersion(this.pluginDir) : undefined
     const setAside = folder === undefined ? this.setAside() : null
-    if (folder === undefined && !always && !this.marketplaceRecorded()) {
+    const recorded = this.marketplaceRecorded()
+    if (folder === undefined && !always && !recorded) {
       return { bundled, folder, entry: null, setAside, dependencies: this.unchecked(), listed: new Set(), foreign: null }
     }
     const list = await this.listed()
@@ -32,78 +34,112 @@ Code: `src/main/harness/install.ts:852-870` · key lines: 856, 867, 868, 869, 87
     })
     const entry = list.get(HARNESS_PLUGIN_ID) ?? null
     const facts: Facts = { bundled, folder, entry, setAside, dependencies, listed: new Set(list.keys()), foreign: null }
-    // A build version is worfy's own install; anything else may be a Harness installed by hand.
-    if (entry === null || (entry.version !== null && HARNESS_VERSION.test(entry.version))) return facts
+    // A build version is worfy's own install; anything else may be a Harness installed by hand. Without the
+    // plugin, a marketplace `worfy-harness` Claude Code records may be one added by hand too (`marketplace add`
+    // of a clone or of GitHub, the plugin not installed yet): the install would point it at the copy.
+    if (entry === null ? !recorded : entry.version !== null && HARNESS_VERSION.test(entry.version)) return facts
     const marketplaces = await this.marketplaces()
     const own = marketplaces.entries?.find(({ name }) => name === HARNESS_MARKETPLACE)
 ```
 
-- Что делает: когда `plugin list` показывает `worfy@worfy-harness` с версией не вида `<semver>+<SHA>`, installer
-  читает `claude plugin marketplace list --json` и через `foreignSourceOf` решает, своя ли это папка
-  `<harnessHome>/plugin` или чужой источник (`GitHub IDSAD-XL/worfy`, `the folder <путь>`). Без папки приложения
-  состояние запускает `claude` только тогда, когда запись Claude Code `plugins/known_marketplaces.json` в Claude home
-  называет `worfy-harness` — чтение одного файла, без команды.
+- Что делает: `claude plugin marketplace list --json` читается в двух случаях. Первый — `plugin list` показывает
+  `worfy@worfy-harness` с версией не вида `<semver>+<SHA>`. Второй — plugin-а нет, а запись Claude Code
+  `plugins/known_marketplaces.json` в Claude home называет `worfy-harness` (`marketplaceRecorded`, чтение одного
+  файла). `foreignSourceOf` решает, своя ли это папка `<harnessHome>/plugin` или чужой источник
+  (`GitHub IDSAD-XL/worfy`, `the folder <путь>`). Без папки приложения и без такой записи состояние по-прежнему не
+  запускает `claude`.
 - Почему здесь: файл назван в «Где в коде» («проверка источника `worfy-harness`»). Формат ответа
-  `marketplace list --json` (`source`, `repo`, `path`) взят из бинаря Claude Code пакета SDK 0.3.332; почему условие —
-  версия, а не каждое чтение, не записано в Ticket-е: так состояние своей установки по-прежнему стоит одну команду
-  (`plugin list`), и test-ы других модулей с точным списком команд не меняются.
-- Без него: Harness с GitHub или из клона оставался бы ошибкой «worfy cannot compare» или «not installed», а у
-  человека с каналом GitHub без папки приложения строка не узнала бы о нём.
+  `marketplace list --json` (`source`, `repo`, `path`) взят из бинаря Claude Code пакета SDK 0.3.332. Второй случай —
+  review, раунд 1: без него marketplace, добавленный руками без plugin-а, Install молча переводил на свою копию
+  (spec.md, «не перезаписывает молча»). Почему для своей установки список не читается, в Ticket-е не записано: так она
+  по-прежнему стоит одну команду (`plugin list`).
+- Без него: ручная установка оставалась бы ошибкой «worfy cannot compare» или «not installed», а marketplace,
+  добавленный руками, переписывался бы без вопроса.
 - Требование: [Что строить](../issues/06-installer-узнаёт-чужой-marketplace.md#что-строить), пункты 1 и 2
 - Риски и пробелы test-ов: marketplace, переведённый на клон без `plugin update` (версия в списке ещё версия
-  сборки), не узнаётся: такой plugin installer обновит из клона. Сломанный или непрочитанный
-  `known_marketplaces.json` — прежнее поведение, «not installed» без команд; test-а на сломанный файл нет.
+  сборки), не узнаётся. `known_marketplaces.json` читается из `claudeHome()`, а не из `CLAUDE_CONFIG_DIR`, — как и
+  всё, что installer читает в Claude home.
 
-## 3. Состояние — installed с источником, не сломанная установка
+## 3. Состояние: installed или not installed — с источником
 
-Code: `src/main/harness/install.ts:1018-1023` · key lines: 1020, 1021, 1022
+Code: `src/main/harness/install.ts:1037-1044` · key lines: 1040, 1041, 1042, 1043
 
 ```ts
-    if (entry !== null && foreign !== null) {
+    if (foreign !== null) {
       // Installed by hand: its own dependencies are its own, and Claude Code reports a broken one in `errors`.
-      this.logForeign(foreign, entry.version)
+      // Only the marketplace added by hand: not installed, with the source the install would replace.
+      this.logForeign(foreign, entry)
+      if (entry === null) return { kind: 'not-installed', source: foreign }
       if (entry.errors.length > 0) return { kind: 'error', step: 'install', reason: entry.errors.join('\n') }
       return { kind: 'installed', version: entry.version ?? '', enabled: entry.enabled, source: foreign }
     }
 ```
 
-- Что делает: Harness, поставленный руками, — `installed` с полем `source` (`src/shared/ipc/harness.ts`); в log одна
-  строка «Claude Code installs worfy@worfy-harness <SHA> from <источник>, not from worfy's copy … worfy does not
-  replace it without asking» на каждое новое значение. Ошибку даёт только то, что Claude Code сам называет в
-  `errors`. В `refusal()` (строка 977) plugin такой установки не сравнивается с версией сборки; копия в папке
-  приложения — сравнивается, как раньше.
-- Почему здесь: пункт 2 «Что строить» — версия не из сборки не считается сломанной установкой. Зависимости из
-  `plugin.json` сборки к чужому plugin-у не относятся — так решено здесь, в Ticket-е не записано.
+- Что делает: ручная установка — `installed` с полем `source`, ручной marketplace без plugin-а — `not-installed` с
+  `source` (`src/shared/ipc/harness.ts`). В log — одна строка на каждое новое значение («… worfy does not replace it
+  without asking»). Ошибку даёт только то, что Claude Code сам называет в `errors`. В `refusal()` (строка 993) plugin
+  ручной установки не сравнивается с версией сборки; копия в папке приложения — сравнивается, как раньше.
+- Почему здесь: пункт 2 «Что строить» — версия не из сборки не считается сломанной установкой. Что зависимости из
+  `plugin.json` сборки к чужому plugin-у не относятся, решено здесь, в Ticket-е не записано.
 - Без него: SHA попадал бы в `refusal()` как версия, которую worfy не умеет сравнить, — строка `fail`.
 - Требование: [Что строить](../issues/06-installer-узнаёт-чужой-marketplace.md#что-строить), пункт 2
 - Риски и пробелы test-ов: `marketplace list`, который не читается (старый Claude Code), оставляет прежнее
-  поведение — ошибку «cannot compare», но не замену; это держит test «a marketplace list worfy cannot read».
+  поведение: с папкой — ошибку «cannot compare», но не замену.
 
 ## 4. Replace — только после диалога, и выбор в log
 
-Code: `src/main/harness/install.ts:698-703` · key lines: 698, 702
+Code: `src/main/harness/install.ts:710-716` · key lines: 710, 714, 715
 
 ```ts
     const agreed = await confirm(plan)
     if (plan.foreign !== undefined) {
       // The user's choice about a Harness installed by hand goes into the log either way (worfy-harness-standalone ticket 06).
-      const what = `${HARNESS_PLUGIN_ID}${plan.from === null ? '' : ` ${plan.from}`} from ${plan.foreign}`
-      console.info(agreed ? `[harness] replacing ${what} with this build's ${plan.to}: the user chose Replace` : `[harness] kept ${what}: the user chose not to replace it`)
+      // A Cancel in the dialog, or an install that does not ask (after an Update), which never replaces it.
+      const what = plan.from === null ? `the marketplace ${HARNESS_MARKETPLACE} from ${plan.foreign}` : `${HARNESS_PLUGIN_ID} ${plan.from} from ${plan.foreign}`
+      console.info(agreed ? `[harness] replacing ${what} with this build's ${plan.to}: the user chose Replace` : `[harness] kept ${what}: not replaced without the user's consent`)
     }
 ```
 
-- Что делает: план для такой установки (строки 1072-1076) — `claude plugin marketplace add <harnessHome>/plugin`
-  (Claude Code переводит то же имя на новый источник, ADR-0122, пункт 1) и `claude plugin update worfy@worfy-harness
-  --scope user`, плюс копия, если её нет. `confirmationText` для `plan.foreign` спрашивает «Replace the worfy Harness
-  <SHA> from <источник> with this build's <версия>?» и говорит, что Cancel оставляет установку как есть. Ответ любой
-  — строка в log; Cancel ничего не пишет.
+- Что делает: план для ручной установки (строки 1093-1104) — `claude plugin marketplace add <harnessHome>/plugin`
+  (Claude Code переводит то же имя на новый источник, ADR-0122, пункт 1), затем `plugin update`, а без plugin-а —
+  `plugin install`; копия — если её нет. `plan.foreign` называет источник, и `confirmationText` спрашивает «Replace …
+  from <источник> …?», говоря, что Cancel оставляет всё как есть. Любой ответ — строка в log; Cancel ничего не пишет.
 - Почему здесь: пункт 1 «Что строить» — не перезаписывать молча, выбор — в log.
 - Без него: Install переписал бы marketplace пользователя без вопроса, а log молчал бы о выборе.
 - Требование: [Что строить](../issues/06-installer-узнаёт-чужой-marketplace.md#что-строить), пункты 1 и 3
 - Риски и пробелы test-ов: что `marketplace add` и `update` настоящего Claude Code заменяют установку из клона,
   проверяет test с бинарём SDK (macOS и Windows); замену установки с GitHub по сети test-ы не делают.
 
-## 5. Строка Harness в First run: ok, источник и Replace
+## 5. Установка после Update не трогает ручной marketplace
+
+Code: `src/main/update/harness-after-update.ts:99-110` · key lines: 103, 105, 110
+
+```ts
+    const before = await installer.status()
+    if (before.state.kind !== 'outdated' && before.state.kind !== 'not-installed') return 'current'
+    // A marketplace `worfy-harness` added by hand (worfy-harness-standalone ticket 06) is replaced only
+    // through the dialog of an install the user starts: the press of the restart was no consent to that.
+    if (before.state.kind === 'not-installed' && before.state.source !== undefined) {
+      console.warn(`[update] the Harness of ${record.version} was not installed after the ${record.action}: the marketplace worfy-harness comes from ${before.state.source}, added by hand`)
+      return 'kept'
+    }
+    // No dialog: the press of the restart was the consent (spec R5), except for a plan that would replace a
+    // marketplace added by hand meanwhile (`foreign`). An install the version popover or the first-run screen
+    // started meanwhile is joined: its answer, its dialog's included, is this one's.
+    const result = await installer.install((plan) => Promise.resolve(plan.foreign === undefined))
+```
+
+- Что делает: установка Harness новой копии после Update или отката идёт без диалога. Над ручным marketplace она
+  ничего не ставит (исход `kept`, строка в log). План с `foreign`, появившимся между чтением состояния и установкой,
+  получает «нет».
+- Почему здесь: review, раунд 1 — `installHarnessAfterUpdate` видел `not-installed` и ставил без диалога. Файла нет
+  в «Где в коде».
+- Без него: Update молча переводил бы ручной marketplace на копию приложения.
+- Требование: [Что строить](../issues/06-installer-узнаёт-чужой-marketplace.md#что-строить), пункт 1
+- Риски и пробелы test-ов: случаи проверены fake-installer-ом в `test/contract/update-harness.test.ts`, не
+  настоящим installer-ом в песочнице.
+
+## 6. Строка Harness в First run: ok, источник и Replace
 
 Code: `src/main/first-run/checks.ts:810-818` · key lines: 813, 815, 817
 
@@ -119,43 +155,47 @@ Code: `src/main/first-run/checks.ts:810-818` · key lines: 813, 815, 817
     }
 ```
 
-- Что делает: строка «Harness plugin» — `ok`, текст «<SHA> from GitHub IDSAD-XL/worfy», подсказка с обоими путями
-  (оставить или Replace) и кнопка Replace (`harness-install`, тот же installer и его диалог).
+- Что делает: строка «Harness plugin» ручной установки — `ok`, «<SHA> from GitHub IDSAD-XL/worfy», подсказка с
+  обоими путями и кнопка Replace (`harness-install`, тот же installer и его диалог). Ручной marketplace без plugin-а —
+  `fail`, «not installed, the marketplace from <источник>», команда установки из него и Replace (строки 819-830).
 - Почему здесь: строку Harness строит `harness()` в `src/main/first-run/checks.ts`; в «Где в коде» этого файла нет —
-  там `harness-claude.ts` (строки «Harness on Claude Code», contract set) и `harness-row.ts` (повторная проверка
-  строки), которые выбор не показывают. Почему `ok`, а не `warn`, в Ticket-е не записано: ручная установка — законный
-  выбор, и `warn` держал бы пункт в Waits после «оставить».
+  там `harness-claude.ts` и `harness-row.ts`, которые выбор не показывают. Почему `ok`, а не `warn`, в Ticket-е не
+  записано: ручная установка — законный выбор, и `warn` держал бы пункт в Waits после «оставить».
 - Без него: строка показывала бы `fail` («error at copy») с кнопкой Retry.
 - Требование: [Что строить](../issues/06-installer-узнаёт-чужой-marketplace.md#что-строить), пункты 1 и 2
-- Риски и пробелы test-ов: version chip в footer (renderer) показывает SHA как версию и источника не называет;
-  кнопка там — та же, что для своей установки.
+- Риски и пробелы test-ов: version chip в footer показывает SHA как версию и источника не называет. Кнопка диалога
+  First run — «Confirm», не «Replace».
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
 - Отдельного канала IPC для выбора нет: «заменить» — это `harness.install` / `firstRun.run` с действием
   `harness-install` и диалог согласия, «оставить» — Cancel в нём. `src/main/ipc/harness.ts` не менялся.
-- Выбор «оставить» не запоминается: строка остаётся `ok` с кнопкой Replace, пока установка ручная.
-- Состояние без папки приложения и без записи `worfy-harness` в `known_marketplaces.json` по-прежнему не запускает
-  `claude`.
+- Выбор «оставить» не запоминается: строка остаётся с кнопкой Replace, пока установка ручная.
 
-## 7. Как проверено
+## 8. Как проверено
 
 - До кода: `node scripts/vitest-electron.mjs test/unit/harness-foreign-marketplace.test.ts test/contract/harness-install.test.ts`
-  — exit 1, 10 красных test-ов. После — exit 0 (108 из 108, вместе с test-ом бинаря SDK на macOS).
+  — exit 1, 10 красных test-ов. После — exit 0.
+- Review, раунд 1: test-ы ручного marketplace без plugin-а (песочница и бинарь SDK), записи без `worfy-harness`,
+  установки после Update, ссылки на папку копии и ошибки `errors` — после кода exit 0 (133 из 133 в трёх файлах).
 - Все unit и contract test-ы модулей, которые правит PR, — exit 0; `pnpm typecheck` и `pnpm lint` — exit 0. Из
-  `test/contract/getting-started-state.test.ts` прошла часть про First run (2 test-а); случай с workflow demo-Project-а
-  на этой машине зависал и до своего конца не дошёл.
-- Мутанты, все красные: `refusal()` сравнивает plugin ручной установки; план без `marketplace add`; Keep не пишется
-  в log; нет чтения `known_marketplaces.json`; строка `fail` вместо `ok`; своя папка считается чужой.
+  `test/contract/getting-started-state.test.ts` прошла часть про First run; случай с workflow demo-Project-а на этой
+  машине зависает и на `src/` origin/main (review, раунд 1).
+- Мутанты, все красные. Раунд 0: `refusal()` сравнивает plugin ручной установки; план без `marketplace add`; Keep не
+  пишется в log; нет чтения `known_marketplaces.json`; строка `fail` вместо `ok`; своя папка считается чужой. Раунд 1:
+  без чтения списка при `entry === null`; `Object.hasOwn(...)` → `true`; без исхода `kept` после Update; согласие
+  после Update на любой план; сравнение без realpath; `errors` ручной установки не проверяются.
 
 ## Проверить себя
 
-1. Почему состояние своей установки (версия вида `0.4.0+abc1234`) не стало стоить второй команды `claude`?
-   - Ответ: список marketplace читается, только если версия в `plugin list` не проходит `HARNESS_VERSION`.
-   - Строки: `src/main/harness/install.ts:867-868`
-2. Что делает Cancel в диалоге для Harness с GitHub?
-   - Ответ: пишет в log «kept … the user chose not to replace it» и возвращает `declined` без единой записи.
-   - Строки: `src/main/harness/install.ts:698-702`
+1. Почему у пользователя, у которого в `known_marketplaces.json` есть только `claude-plugins-official`, состояние без
+   папки приложения не запускает `claude`?
+   - Ответ: `marketplaceRecorded` должен найти ключ `worfy-harness`; без него и без папки facts() возвращается до
+     `plugin list`.
+   - Строки: `src/main/harness/install.ts:869-872`
+2. Что делает установка после Update, если marketplace `worfy-harness` добавлен руками и plugin не стоит?
+   - Ответ: ничего не ставит, пишет предупреждение в log и возвращает `kept`.
+   - Строки: `src/main/update/harness-after-update.ts:103-106`
 3. Почему SHA канала GitHub больше не даёт строке Harness ошибку «cannot compare»?
-   - Ответ: `refusal()` не берёт версию plugin-а, когда известен чужой источник, а `stateOf` отдаёт `installed` с `source`.
-   - Строки: `src/main/harness/install.ts:977-977`
+   - Ответ: `refusal()` не берёт версию plugin-а, когда известен чужой источник, а состояние — `installed` с `source`.
+   - Строки: `src/main/harness/install.ts:1037-1044`
