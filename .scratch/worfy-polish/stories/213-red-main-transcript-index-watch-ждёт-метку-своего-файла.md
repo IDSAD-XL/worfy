@@ -12,40 +12,55 @@ Push run `main` 47490441049 упал на `test/contract/transcript-index.test.t
 
 - Требование: [Что происходит](../issues/213-red-main-transcript-index-watch-ждёт-метку-своего-файла.md#что-происходит)
 
-## 2. Watch считается: один старт, ни одного сбоя
+## 2. Обёртка watch записывает пути и прячет от индекса события S5
 
-Code: `test/contract/transcript-index.test.ts:340-353` · key lines: 347,349
+Code: `test/contract/transcript-index.test.ts:340-363` · key lines: 354,355,358
 
 ```ts
-    // The real watch, counted: started once and never failed, the index sweeps at the first question only (SWEEP_MS
-    // is far off), so a later answer holds the appended line only if an event marked its file.
+    // The real watch, with the paths it reports recorded. The events of S5's transcript are held back from the index:
+    // a line appended there is read only by a sweep, so an answer without it shows the appended line of S1 came by the
+    // mark of an event, not by a sweep.
+    const S5_FILE = join(claude, 'projects', '-work-acme-shop--claude-worktrees-05', `${S5}.jsonl`)
+    const reported: (string | null)[] = []
     let starts = 0
     let failures = 0
     const index = new TranscriptIndex({
       home: claude,
       watch: (root, changed, failed) => {
         starts++
-        return watchRecursive(root, changed, (error) => {
-          failures++
-          failed(error)
-        })
+        return watchRecursive(
+          root,
+          (path) => {
+            reported.push(path)
+            if (path !== S5_FILE) changed(path)
+          },
+          (error) => {
+            failures++
+            failed(error)
+          },
+        )
       },
     })
 ```
 
-- Что делает: оборачивает настоящий `watchRecursive` и считает его старты и сбои.
-- Почему здесь: Ticket называет этот test. Индекс делает sweep (заново листает и статит всё) при старте watch и после
-  его сбоя. Если watch стартовал один раз и не падал, строку мог принести только event.
-- Без него: повтор чтения в `vi.waitFor` мог бы пройти через sweep после перезапуска watch, и test не проверял бы watch.
+- Что делает: оборачивает настоящий `watchRecursive`. Записывает каждый путь, который он сообщил, и не передаёт индексу
+  события transcript-а S5. Считает старты и сбои watch.
+- Почему здесь: Ticket называет этот test. Review раунда 1 показал: если ждать только ответ со строкой, проходят watch,
+  который сообщает одни `null`, и sweep на каждом вопросе. Файл S5 индекс может перечитать только по sweep:
+  его событий индекс не получает.
+- Без него: строка S1 могла прийти через sweep, и test не проверял бы, что watch назвал файл.
 - Требование: [Что строить](../issues/213-red-main-transcript-index-watch-ждёт-метку-своего-файла.md#что-строить)
-- Риски и пробелы test-ов: правило «sweep не чаще SWEEP_MS» этот test не проверяет: его держит test «a lost event is
-  caught by the sweep» с поддельными часами.
+- Риски и пробелы test-ов: путь сравнивается строкой. Это верно, пока watch строит путь через `join(root, name)` от
+  того же `claude`, а `base` в test-е уже прошёл через `realpath`.
 
-## 3. Ожидание ответа со строкой вместо ожидания любой метки
+## 3. Ожидание ответа со строкой и проверки после него
 
-Code: `test/contract/transcript-index.test.ts:358-371` · key lines: 361,364,369,370
+Code: `test/contract/transcript-index.test.ts:368-387` · key lines: 369,374,383,385
 
 ```ts
+      const expected = await fromTheStart.transcripts(claude, WEEK_INPUT)
+      await appendFile(S5_FILE, line('msg_unmarked').replace(S1, S5))
+      await utimes(S5_FILE, WRITTEN, WRITTEN)
       // FSEvents delivers the events of the fixture's own copy (datedHome) late, after the watch has started: they
       // mark the other files first, and the event of this file may come in a later batch (worfy-polish ticket 213).
       // So the wait is for the answer that holds the line, not for any mark.
@@ -57,25 +72,30 @@ Code: `test/contract/transcript-index.test.ts:358-371` · key lines: 361,364,369
         },
         { timeout: ms(10_000), interval: 20 },
       )
+      expect(read.usage.map((record) => record.id)).not.toContain('msg_unmarked')
+      // Late events of the fixture's copy may be among the paths too: S1's must be one of them.
+      expect(reported).toContain(S1_FILE(claude))
       expect(starts).toBe(1)
       expect(failures).toBe(0)
-      expect(read).toEqual(await fromTheStart.transcripts(claude, WEEK_INPUT))
+      expect(read).toEqual(expected)
 ```
 
-- Что делает: задаёт индексу вопрос, пока ответ не содержит `msg_watched`. Timeout и интервал те же, что у прежнего
-  ожидания.
-- Почему здесь: Ticket требует ждать нужное условие, без пауз и без больших timeout-ов. Чтение без метки дешёвое:
-  индекс отвечает из того, что хранит.
+- Что делает: ожидаемый ответ снимается до строки в S5. Потом в S5 дописывается `msg_unmarked`. Чтение повторяется,
+  пока ответ не содержит `msg_watched`, с прежними timeout-ом и интервалом. Затем test требует: `msg_unmarked` в ответе
+  нет, путь S1 есть среди сообщённых путей, ответ равен ожидаемому.
+- Почему здесь: Ticket требует ждать нужное условие, без пауз и без больших timeout-ов. Путь S1 должен быть среди
+  путей, а не единственным: поздние события копии fixture приходят на macOS тоже.
 - Без него: при чужих поздних метках чтение шло раньше события S1. С событием S1, задержанным на 300 ms, прежнее
   ожидание падает с той же ошибкой, что в CI.
-- Требование: [Что строить](../issues/213-red-main-transcript-index-watch-ждёт-метку-своего-файла.md#что-строить)
-- Риски и пробелы test-ов: если событие S1 не придёт за 10 s, test красный: это и есть отказ watch.
+- Требование: [Готово, когда](../issues/213-red-main-transcript-index-watch-ждёт-метку-своего-файла.md#готово-когда)
+- Риски и пробелы test-ов: что событий без имени файла не бывает, test не утверждает. Документация Node не обещает
+  имя на всех системах, такая проверка стала бы новым flaky test-ом.
 
 ## 4. Что сознательно не меняли
 
-Код индекса (`src/main/usage/transcript-index/index.ts`) не менялся: событие не теряется. `list` и `stat` снимают метку
-до чтения, а событие во время чтения ставит её снова. Ожидание «пока утихнут события копии fixture» не делали: у
-FSEvents нет сигнала, что пачки кончились, это была бы пауза.
+Код индекса не менялся: событие не теряется. Метка снимается до чтения (`src/main/usage/transcript-index/index.ts:218`
+в `list`, `:236` в `stat`), а событие во время чтения ставит её снова. Ожидание «пока утихнут события копии fixture» не
+делали: у FSEvents нет сигнала, что пачки кончились, это была бы пауза.
 
 ## 5. Как проверено
 
@@ -83,15 +103,16 @@ FSEvents нет сигнала, что пачки кончились, это б�
   новое — exit 0.
 - `node scripts/vitest-electron.mjs test/contract/transcript-index.test.ts -t "watch of the file system" --repeats 29 --retry 0` — exit 0, 30 запусков.
 - 13 contract файлов модуля — exit 0, 217 passed. `pnpm typecheck`, `pnpm lint` — exit 0.
-- Mutant: `mark()` игнорирует события — test красный.
+- Mutant-ы, каждый — exit 1: `mark()` игнорирует события; `changed(null)` в `watch.ts:18` (пути S1 среди сообщённых
+  нет); sweep на каждом `begin()` в `index.ts:180` (в ответе есть `msg_unmarked`; проверка пути S1 тоже красная).
 
 ## Проверить себя
 
 1. Почему недостаточно ждать `index.pending > 0`?
    - Ответ: метку ставят и поздние события копии fixture для других файлов. Тогда чтение идёт до события S1 и S1 не
      перечитывается.
-   - Строки: `test/contract/transcript-index.test.ts:361`
-2. Что мешает повтору чтения пройти без watch?
-   - Ответ: проверка одного старта и ни одного сбоя watch. Без перезапуска индекс не делает sweep раньше SWEEP_MS,
-     значит строку принесла метка события.
-   - Строки: `test/contract/transcript-index.test.ts:369`
+   - Строки: `test/contract/transcript-index.test.ts:374`
+2. Зачем дописывать строку в S5, если ждём строку S1?
+   - Ответ: события S5 индексу не передаются, поэтому `msg_unmarked` может прочесть только sweep. Если её нет в ответе,
+     строку S1 принесла метка события, а не sweep.
+   - Строки: `test/contract/transcript-index.test.ts:355`, `test/contract/transcript-index.test.ts:383`
