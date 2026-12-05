@@ -92,7 +92,7 @@ const EDITED: Record<string, string> = {
   'retro/SKILL.md': '9947999f355426af8552db3bbf8fdf725ad1830ad533ee760978e1e1d55f81a6',
   'tdd/SKILL.md': '6c5b6da52ffe622f30c3deba006811e3e7e0532ae1e539a0bc3578d8dbf8eaf2',
   'teach/SKILL.md': '04c70a169b35aae5f8e10861250aedd81a3b7d4f859a1248d8e94f327f5cc5bc',
-  'to-spec/SKILL.md': '8f9c899397afb0fcbbf6e65d5a80746e7d9dec532cd7c8867b6ae33ef80e3f2e',
+  'to-spec/SKILL.md': '50423d327c2815f7d4eab18223a805e7dba7ab5a23f5d5aa19339e31ec79894b',
   'to-tickets/SKILL.md': 'a1c70305ee8deaa52924178832d32f093655deeadcffec243c8ba431c60f64c8',
   'wayfinder/SKILL.md': 'e0bc29e391256cb08b00d8c754ff826daf6f40e9a553d5351234083c8c1f3801',}
 
