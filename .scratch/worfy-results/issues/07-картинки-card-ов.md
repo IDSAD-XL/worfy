@@ -42,6 +42,9 @@ Source: [spec.md](../spec.md), «Ticket-ы», 07 и строка под спис
 - `src/main/images/protocol.ts`, `src/main/images/stores.ts`
 - `src/renderer/project-panel/` (новая папка Ticket-а 03 Epic-а `worfy-project-panel`) — плитка Card-а
 - `test/e2e/results-card-picture.spec.ts` (новый), `test/e2e/axe.ts`, `test/e2e/snapshots.ts`
+- `scripts/e2e-specs.table.json` — строка нового spec-а и путей снимка
+- `docs/adr/0012-*.md`, `docs/adr/0078-*.md` — датированные поправки, которые перечисляет ADR-0121 («Поправки других
+  ADR»), после его принятия
 
 ## Готово, когда
 
