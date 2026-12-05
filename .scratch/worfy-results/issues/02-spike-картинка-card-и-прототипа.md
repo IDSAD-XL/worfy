@@ -57,6 +57,7 @@ worfy.
 - `src/renderer/canvas/nodes/CardNode.tsx`, `src/renderer/canvas/overlays/CardBridge.tsx`
 - `src/renderer/focus/cover.ts`
 - `docs/adr/` — новый ADR; `docs/adr/0012-card-origin-worfy-card-scheme.md`, `docs/adr/0078-browser-node.md`
+- `scripts/e2e-specs.table.json` — строка card-snapshot-spike.spec.ts в правиле Browser node; verification path, клик владельца получен
 
 ## Готово, когда
 
