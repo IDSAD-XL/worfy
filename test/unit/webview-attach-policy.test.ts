@@ -5,7 +5,7 @@
 // `will-attach-webview`: what the <webview> element's attributes ask for, after the embedder's
 // security options were inherited.
 import { describe, expect, it } from 'vitest'
-import { webviewAttachRefusal, type WebviewAttach } from '../../src/main/browser/attach-policy'
+import { SNAPSHOT_PARTITION, snapshotAttachRefusal, webviewAttachRefusal, type WebviewAttach } from '../../src/main/browser/attach-policy'
 import { browserPartition, browserPartitions } from '../../src/shared/browser/partition'
 
 const PARTITIONS = ['worfy-browser-test']
@@ -182,5 +182,53 @@ describe('webviewAttachRefusal over the partitions of Browser profiles', () => {
     // Once a profile is deleted, the list main reads at the next attach no longer holds it.
     const afterDelete = browserPartitions([ALPHA], () => ['default'])
     expect(webviewAttachRefusal(on(browserPartition(ALPHA, 'admin-aaaaaa')), afterDelete)).toMatch(/only on a Browser partition/)
+  })
+})
+
+// The page a Card's picture is taken from (worfy-results ticket 07; ADR-0121; ADR-0078 item 3 as amended).
+describe('the snapshot page of a Card', () => {
+  const SRC = 'worfy-card://c1.0000000a/index.html'
+  /** The snapshot <webview> of CardSnapshot.tsx: the walls of a Browser's page, on the snapshot partition, at the page main waits for. */
+  function snapshot(): WebviewAttach {
+    const attach = good()
+    return { webPreferences: { ...attach.webPreferences, partition: SNAPSHOT_PARTITION }, params: { src: SRC, partition: SNAPSHOT_PARTITION } }
+  }
+
+  it('attaches on a partition in memory, never one that keeps its storage on disk', () => {
+    expect(SNAPSHOT_PARTITION.startsWith('persist:')).toBe(false)
+    expect(snapshotAttachRefusal(snapshot(), SRC)).toBeNull()
+  })
+
+  it('attaches only the page main waits for: none while no picture is under way, nor another page', () => {
+    expect(snapshotAttachRefusal(snapshot(), null)).toMatch(/no snapshot of this page/)
+    const other = snapshot()
+    other.params.src = 'worfy-card://c2.0000000a/index.html'
+    expect(snapshotAttachRefusal(other, SRC)).toMatch(/no snapshot of this page/)
+  })
+
+  it('keeps the walls of a Browser’s page: no preload, no Node, isolated and sandboxed', () => {
+    for (const weaken of [
+      (attach: WebviewAttach) => (attach.params.preload = 'file:///x.js'),
+      (attach: WebviewAttach) => (attach.webPreferences.nodeIntegration = true),
+      (attach: WebviewAttach) => (attach.webPreferences.contextIsolation = false),
+      (attach: WebviewAttach) => (attach.webPreferences.sandbox = false),
+      (attach: WebviewAttach) => (attach.webPreferences.webSecurity = false),
+    ]) {
+      const attach = snapshot()
+      weaken(attach)
+      expect(snapshotAttachRefusal(attach, SRC)).not.toBeNull()
+    }
+  })
+
+  it('opens no popup: allowpopups is refused', () => {
+    const attach = snapshot()
+    attach.params.allowpopups = 'true'
+    expect(snapshotAttachRefusal(attach, SRC)).toMatch(/allowpopups/)
+  })
+
+  it('a Browser partition is not the snapshot’s, and the snapshot partition is no Browser’s', () => {
+    const browser = good()
+    expect(snapshotAttachRefusal(browser, browser.params.src!)).toMatch(/only on worfy-card-snapshot/)
+    expect(webviewAttachRefusal(snapshot(), PARTITIONS)).toMatch(/only on a Browser partition/)
   })
 })

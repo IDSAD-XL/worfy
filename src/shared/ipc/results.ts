@@ -5,6 +5,7 @@
 // Reading with the Project's right (ADR-0066): a Linked machine's window sees the list, with a placeholder for every
 // picture (ADR-0120, point 6). The main process side is src/main/ipc/results.ts.
 import { z } from 'zod'
+import { PICTURE_THEMES } from '../images'
 import { resultSchema } from '../results/result'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -29,10 +30,34 @@ export const resultsClose = invokeChannel('results.close', z.object({ projectId 
 /** The whole list again after it changed; an unchanged list is never sent twice. */
 export const resultsChanged = eventChannel('results.changed', resultsStateSchema, 'project', 'read')
 
+/**
+ * The picture of a Card (worfy-results ticket 07; ADR-0121): the window asks for the page of one Card while its tile is
+ * on screen and the picture of its version (`stamp`) in the window's theme is missing. `page` — draw a <webview> on
+ * `partition` at `src`, laid out at `width`×`height` and scaled into the tile, and wait with `results.picture.wait`;
+ * `busy` — another picture is being taken, ask again later; `skip` — no picture to take now (the version or the theme
+ * is not main's, the window is not on screen, the Card gave up, or is gone). Only a window of this Machine: the
+ * pictures stay on their own Machine (ADR-0120, point 6).
+ */
+export const resultsPictureStart = invokeChannel(
+  'results.picture.start',
+  z.object({ projectId, cardId: z.string().min(1), stamp: z.string().regex(/^[0-9a-f]{16}$/u), theme: z.enum(PICTURE_THEMES) }),
+  z.discriminatedUnion('status', [
+    z.object({ status: z.literal('page'), token: z.string().min(1), partition: z.string().min(1), src: z.string().min(1), width: z.number().int().positive(), height: z.number().int().positive() }),
+    z.object({ status: z.literal('busy') }),
+    z.object({ status: z.literal('skip') }),
+  ]),
+  'local',
+)
+
+/** Answers once the picture of `token` is taken and kept (`taken`), or not; the window then removes the page. */
+export const resultsPictureWait = invokeChannel('results.picture.wait', z.object({ token: z.string().min(1) }), z.object({ taken: z.boolean() }), 'local')
+
 declare module './channels' {
   interface IpcContract {
     'results.get': typeof resultsGet
     'results.close': typeof resultsClose
     'results.changed': typeof resultsChanged
+    'results.picture.start': typeof resultsPictureStart
+    'results.picture.wait': typeof resultsPictureWait
   }
 }

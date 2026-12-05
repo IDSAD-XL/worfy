@@ -44,7 +44,37 @@ export interface WebviewAttach {
  * them any string, and Electron reads a string as a truthy or falsy boolean, so `webSecurity=` would
  * turn web security off and `plugins=maybe` would turn plugins on.
  */
-export function webviewAttachRefusal({ webPreferences, params }: WebviewAttach, partitions: readonly string[]): string | null {
+export function webviewAttachRefusal(attach: WebviewAttach, partitions: readonly string[]): string | null {
+  const refusal = wallRefusal(attach)
+  if (refusal !== null) return refusal
+  const partition = attach.webPreferences.partition ?? ''
+  if (!partitions.includes(partition)) return `a <webview> may attach only on a Browser partition, not ${JSON.stringify(partition)}`
+  return null
+}
+
+/**
+ * The partition of the snapshot page of a Card (worfy-results ticket 07; ADR-0121, ADR-0078 item 3 as amended): in
+ * memory — no `persist:` — so its localStorage and IndexedDB are its own and never the Canvas's; never a Browser's.
+ */
+export const SNAPSHOT_PARTITION = 'worfy-card-snapshot'
+
+/**
+ * Why the <webview> of a Card's snapshot page may not attach, or null when it may: the walls of a Browser's page
+ * (wallRefusal), on SNAPSHOT_PARTITION, at `expectedSrc` — the address of the snapshot main is waiting for; null when it
+ * waits for none, and then nothing attaches there. No `allowpopups` either. main sets `disableDialogs` on the
+ * preferences of one it lets attach (installWebPolicy, src/main/window.ts).
+ */
+export function snapshotAttachRefusal(attach: WebviewAttach, expectedSrc: string | null): string | null {
+  const refusal = wallRefusal(attach)
+  if (refusal !== null) return refusal
+  if ((attach.webPreferences.partition ?? '') !== SNAPSHOT_PARTITION) return `a snapshot page attaches only on ${SNAPSHOT_PARTITION}`
+  if (attach.params.allowpopups !== undefined) return 'a snapshot page may not have allowpopups'
+  if (expectedSrc === null || attach.params.src !== expectedSrc) return 'no snapshot of this page is under way'
+  return null
+}
+
+/** The walls every <webview> keeps, whatever its partition (webviewAttachRefusal). */
+function wallRefusal({ webPreferences, params }: WebviewAttach): string | null {
   if ((webPreferences.preload ?? '') !== '' || (params.preload ?? '') !== '') return 'a <webview> may not have a preload'
   if (webPreferences.nodeIntegration === true) return 'a <webview> may not have nodeIntegration'
   if (webPreferences.nodeIntegrationInSubFrames === true) return 'a <webview> may not have nodeIntegrationInSubFrames'
@@ -55,7 +85,5 @@ export function webviewAttachRefusal({ webPreferences, params }: WebviewAttach, 
     if (webPreferences[key] !== undefined && webPreferences[key] !== false) return `a <webview> may not have ${key}`
   }
   if ((webPreferences.enableBlinkFeatures ?? '') !== '') return 'a <webview> may not have enableBlinkFeatures'
-  const partition = webPreferences.partition ?? ''
-  if (!partitions.includes(partition)) return `a <webview> may attach only on a Browser partition, not ${JSON.stringify(partition)}`
   return null
 }
