@@ -1,7 +1,9 @@
 # 214 — Красный `main`: e2e бюджета кадров при стриминге Session ловит одиночный кадр 200–700 ms
 
 Type: bug
-Status: done 2026-12-05T16:39Z
+Status: blocked 2026-12-05T16:48Z
+Blocked reason: items 1-2 wait a red macOS run with the [frames] slow frame lines of #2680, to name the cause
+Waits: agent
 PR: #2680
 Branch: worfy-polish/214
 Blocked by: —
