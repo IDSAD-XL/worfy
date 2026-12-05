@@ -19,13 +19,14 @@ import {
   NOISE_WINDOWS,
   onTimeMs,
   RECORDED_FRAME_NOISE,
-  eventChannelNames,
+  sentInMain,
   seenInWindow,
   SLOW_FRAME_MS,
   slowFrameLines,
   STEP_EVERY,
   streamingScript,
   watchInWindow,
+  watchSentInMain,
   type LongAnimationFrame,
   type SlowFrame,
 } from '../e2e/frame-budget'
@@ -334,15 +335,24 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
     /** A window as the watch sees it: the bridge, and a PerformanceObserver that knows long animation frames or not. */
     function fakeWindow(longFrames: boolean) {
       const listeners = new Map<number, { channel: string; listener: Listener }>()
-      let observed: ((list: { getEntries(): unknown[] }) => void) | undefined
+      let callback: ((list: { getEntries(): unknown[] }) => void) | undefined
+      /** The types `observe` was called with: Chromium delivers an entry only of a type observed, and only after. */
+      const observed: unknown[] = []
+      /** Entries the browser holds and has not delivered yet: takeRecords() hands them over. */
+      const held: unknown[] = []
       let disconnected = false
       const Observer = Object.assign(
-        function (this: unknown, callback: (list: { getEntries(): unknown[] }) => void) {
-          observed = callback
-          return { observe: () => undefined, disconnect: () => (disconnected = true) }
+        function (this: unknown, take: (list: { getEntries(): unknown[] }) => void) {
+          callback = take
+          return {
+            observe: (options: unknown) => observed.push(options),
+            takeRecords: () => (disconnected ? [] : held.splice(0)),
+            disconnect: () => (disconnected = true),
+          }
         } as unknown as new (callback: unknown) => unknown,
         { supportedEntryTypes: longFrames ? ['longtask', 'long-animation-frame'] : ['longtask'] },
       )
+      const watching = (): boolean => !disconnected && observed.some((options) => (options as { type?: unknown }).type === 'long-animation-frame')
       let next = 1
       vi.stubGlobal('worfy', {
         on: (channel: string, listener: Listener) => (listeners.set(next, { channel, listener }), next++),
@@ -351,7 +361,15 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
       vi.stubGlobal('PerformanceObserver', Observer)
       return {
         emit: (channel: string, payload: unknown) => [...listeners.values()].filter((each) => each.channel === channel).forEach((each) => each.listener(payload)),
-        entries: (entries: unknown[]) => observed?.({ getEntries: () => entries }),
+        /** Delivers `entries` to the observer, as Chromium does: only while it observes long animation frames. */
+        entries: (entries: unknown[]) => {
+          if (watching()) callback?.({ getEntries: () => entries })
+        },
+        /** Entries made but not delivered yet, as the last ones are when the watch stops. */
+        hold: (entries: unknown[]) => {
+          if (watching()) held.push(...entries)
+        },
+        observed: () => observed,
         listening: () => listeners.size,
         disconnected: () => disconnected,
       }
@@ -364,24 +382,43 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
       delete (globalThis as { __worfyWatch?: unknown }).__worfyWatch
     })
 
-    it('notes each event of the named channels with its time, an agent event by its type, until it is stopped', () => {
+    it('notes each agent event with its time and type, and takes no other channel in the window, until it is stopped', () => {
       const window = fakeWindow(true)
-      asSent(watchInWindow)(['agent.event', 'claudeHome.subagentsPushed'])
-      expect(window.listening()).toBe(2)
+      asSent(watchInWindow)()
+      // One listener: each listener of a channel gets its own copy of the payload on the renderer's thread.
+      expect(window.listening()).toBe(1)
       const before = performance.timeOrigin + performance.now()
       window.emit('agent.event', { sessionId: 's', event: { type: 'delta', text: 'a' } })
       window.emit('claudeHome.subagentsPushed', { version: 2 })
       window.emit('agent.event', null)
       const seen = asSent(seenInWindow)()
-      expect(seen.events.map((event) => event.name)).toEqual(['agent.event:delta', 'claudeHome.subagentsPushed', 'agent.event'])
+      expect(seen.events.map((event) => event.name)).toEqual(['agent.event:delta', 'agent.event'])
       for (const event of seen.events) expect(event.at).toBeGreaterThanOrEqual(before)
       expect(window.listening()).toBe(0)
       expect(window.disconnected()).toBe(true)
     })
 
+    it('observes the long animation frames, and nothing where the window has no such entries', () => {
+      const window = fakeWindow(true)
+      asSent(watchInWindow)()
+      expect(window.observed()).toEqual([{ type: 'long-animation-frame' }])
+      const without = fakeWindow(false)
+      asSent(watchInWindow)()
+      expect(without.observed()).toEqual([])
+    })
+
+    it('takes the entries not delivered yet when it stops: the last long frame of the run is among them', () => {
+      const window = fakeWindow(true)
+      asSent(watchInWindow)()
+      window.entries([{ startTime: 1_000, duration: 120 }])
+      window.hold([{ startTime: 5_000, duration: 300 }])
+      const { longFrames } = asSent(seenInWindow)()
+      expect(longFrames?.map((frame) => frame.ms)).toEqual([120, 300])
+    })
+
     it('notes the long animation frames with epoch times, their render and their scripts', () => {
       const window = fakeWindow(true)
-      asSent(watchInWindow)([])
+      asSent(watchInWindow)()
       window.entries([
         {
           startTime: 1_000,
@@ -416,14 +453,53 @@ describe('what came in a slow frame (worfy-polish ticket 214)', () => {
     it('a window without long animation frames says they were not measured; one never watched saw nothing', () => {
       expect(asSent(seenInWindow)()).toEqual({ events: [], longFrames: null })
       fakeWindow(false)
-      asSent(watchInWindow)(['agent.event'])
+      asSent(watchInWindow)()
       expect(asSent(seenInWindow)().longFrames).toBeNull()
     })
   })
 
-  it('reads the event channels the shared IPC modules declare, one line or several', () => {
-    const one = "export const a = eventChannel('agent.event', z.object({}), 'project', 'read')\nexport const b = invokeChannel('agent.list', z.object({}), z.object({}), 'app')"
-    const several = "export const c = eventChannel(\n  'claudeHome.subagentsPushed',\n  z.object({}),\n  'app',\n)"
-    expect(eventChannelNames([one, several, one])).toEqual(['agent.event', 'claudeHome.subagentsPushed'])
+  describe('the watch in main', () => {
+    // Playwright sends the function to main as its source text, as to the window.
+    const asSent = <F extends (...args: never[]) => unknown>(fn: F): F => new Function(`return (${fn.toString()})`)() as F
+
+    afterEach(() => {
+      delete (globalThis as { __worfySent?: unknown }).__worfySent
+    })
+
+    /** A window of main as the watch sees it: its webContents, whose send the app calls for every event. */
+    function fakeBrowserWindow() {
+      const delivered: string[] = []
+      const webContents = {
+        send(channel: string, ...args: unknown[]): void {
+          void args
+          delivered.push(channel)
+        },
+      }
+      return { window: { webContents }, delivered }
+    }
+
+    it('notes each event main sends the window, by its channel and time, except agent.event, which the window notes; the events still go', () => {
+      const { window, delivered } = fakeBrowserWindow()
+      asSent(watchSentInMain)(window)
+      const before = performance.timeOrigin + performance.now()
+      window.webContents.send('worfy:claudeHome.subagentsPushed', { version: 3 })
+      window.webContents.send('worfy:agent.event', { event: { type: 'delta' } })
+      window.webContents.send('worfy:checks.pushed', {})
+      expect(delivered).toEqual(['worfy:claudeHome.subagentsPushed', 'worfy:agent.event', 'worfy:checks.pushed'])
+      const sent = asSent(sentInMain)(window)
+      expect(sent.map((event) => event.name)).toEqual(['claudeHome.subagentsPushed (sent)', 'checks.pushed (sent)'])
+      for (const event of sent) expect(event.at).toBeGreaterThanOrEqual(before)
+    })
+
+    it('gives the window its own send back when it stops; a window never watched sent nothing', () => {
+      const { window, delivered } = fakeBrowserWindow()
+      const own = window.webContents.send
+      expect(asSent(sentInMain)(window)).toEqual([])
+      asSent(watchSentInMain)(window)
+      asSent(sentInMain)(window)
+      expect(window.webContents.send).toBe(own)
+      window.webContents.send('worfy:checks.pushed', {})
+      expect(delivered).toEqual(['worfy:checks.pushed'])
+    })
   })
 })

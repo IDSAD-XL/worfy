@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -10,7 +10,6 @@ import { machineSpeedMs, medianOf, readKnown } from '../contract/perf/budget'
 import { startStreaming, writeHeavyUser, type HeavyUser, type Streaming } from '../contract/perf/heavy-user'
 import { catScript } from '../harness-node'
 import {
-  eventChannelNames,
   FRAMES_KNOWN_DIR,
   FRAMES_SCENARIO,
   FRAMES_SUBAGENTS,
@@ -22,11 +21,13 @@ import {
   NOISE_WINDOWS,
   onTimeMs,
   RECORDED_FRAME_NOISE,
+  sentInMain,
   seenInWindow,
   SLOW_FRAME_MS,
   slowFrameLines,
   streamingScript,
   watchInWindow,
+  watchSentInMain,
   type FrameStats,
   type MainBlock,
   type SlowFrame,
@@ -144,11 +145,6 @@ async function recordFrames(window: Page, during: () => Promise<void>): Promise<
   return { intervals, slow, durationMs: Date.now() - started }
 }
 
-/** The event channels the window can get: those src/shared/ipc/ declares. */
-function eventChannels(): string[] {
-  const dir = join(import.meta.dirname, '..', '..', 'src', 'shared', 'ipc')
-  return eventChannelNames(readdirSync(dir).filter((name) => name.endsWith('.ts')).map((name) => readFileSync(join(dir, name), 'utf8')))
-}
 
 /** main's blocks over 200 ms in the data folder's watchdog log (worfy-perf ticket 03); none when there is no log. */
 async function mainBlocks(dataDir: string): Promise<MainBlock[]> {
@@ -315,7 +311,9 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
         if (event.type === 'result') stream.done = true
       })
     }, orchestrator)
-    await window.evaluate(watchInWindow, eventChannels())
+    await window.evaluate(watchInWindow)
+    const measured = await app.browserWindow(window)
+    await measured.evaluate(watchSentInMain)
 
     writer = startStreaming(user)
     const parts: { name: string; intervals: number[]; slow: Omit<SlowFrame, 'part'>[]; durationMs: number }[] = []
@@ -380,7 +378,9 @@ test('renderer frames while a Session streams on the heavy-user fixture: p95, p9
     const stats = frameStats(intervals)
     console.info(frameLine(FRAMES_SCENARIO, stats, durationMs))
     // What came in each slow frame. The watchdog writes a block at its next tick: one tick more, and its log has them all.
-    const seen = await window.evaluate(seenInWindow)
+    const { events, longFrames } = await window.evaluate(seenInWindow)
+    const sent = await measured.evaluate(sentInMain)
+    const seen = { events: [...events, ...sent], longFrames }
     await delay(WATCHDOG_TICK_MS + 100)
     const slow = parts.flatMap((part) => part.slow.map((frame) => ({ part: part.name, ...frame })))
     for (const line of slowFrameLines(slow, { ...seen, mainBlocks: await mainBlocks(user.dataDir) })) console.info(line)

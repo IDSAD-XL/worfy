@@ -175,7 +175,8 @@ export function frameLine(name: string, stats: FrameStats, durationMs: number): 
 //
 // CI saw one frame of 200–700 ms in a streaming run whose p95 stayed at one or two refreshes: a rare long task, not a
 // slow stream. The numbers alone do not say whose. So each frame of the streaming run from SLOW_FRAME_MS on is told of
-// with what was going on in it: the stream events the window got (by channel, `agent.event` by its event type), the
+// with what was going on in it: the events of the window (`agent.event` as the window got it, by its event type; every
+// other channel as main sent it, by name, its payload untouched), the
 // renderer's long animation frames (Chromium's `long-animation-frame` entries: how long the renderer's thread was
 // busy, in what render and in which scripts), and the main thread's blocks over 200 ms (the watchdog's log, worfy-perf
 // ticket 03). A slow frame with no long animation frame in it is time the renderer's thread did not spend: the frame
@@ -266,14 +267,16 @@ export interface WindowWatch {
 
 /**
  * Runs in the window (Playwright's evaluate sends its source text, so it uses nothing outside itself): from now on the
- * window notes each event of `channels` it gets, `agent.event` by its event type, and its long animation frames.
+ * window notes each `agent.event` it gets, by its event type, and its long animation frames. No other channel gets a
+ * listener here: the bridge hands each listener its own copy of the payload on the renderer's thread, and the Subagent
+ * answer of the heavy Session is about 2.4 MB a second. Main notes the other channels as it sends them (watchSentInMain).
  */
-export function watchInWindow(channels: readonly string[]): void {
+export function watchInWindow(): void {
   type Script = { invoker?: string; invokerType?: string; sourceURL?: string; sourceFunctionName?: string; sourceCharPosition?: number; duration: number }
   type Entry = { startTime: number; duration: number; blockingDuration?: number; renderStart?: number; styleAndLayoutStart?: number; scripts?: Script[] }
   type Observer = {
     supportedEntryTypes?: readonly string[]
-    new (callback: (list: { getEntries(): unknown[] }) => void): { observe(options: { type: string; buffered?: boolean }): void; disconnect(): void }
+    new (callback: (list: { getEntries(): unknown[] }) => void): { observe(options: { type: string }): void; takeRecords(): unknown[]; disconnect(): void }
   }
   const page = globalThis as unknown as {
     worfy: { on(channel: string, listener: (payload: unknown) => void): number; off(id: number): void }
@@ -283,12 +286,10 @@ export function watchInWindow(channels: readonly string[]): void {
   }
   const origin = page.performance.timeOrigin
   const events: StreamEventAt[] = []
-  const ids = channels.map((name) =>
-    page.worfy.on(name, (payload) => {
-      const type = name === 'agent.event' ? (payload as { event?: { type?: unknown } } | null)?.event?.type : undefined
-      events.push({ at: origin + page.performance.now(), name: typeof type === 'string' ? `${name}:${type}` : name })
-    }),
-  )
+  const id = page.worfy.on('agent.event', (payload) => {
+    const type = (payload as { event?: { type?: unknown } } | null)?.event?.type
+    events.push({ at: origin + page.performance.now(), name: typeof type === 'string' ? `agent.event:${type}` : 'agent.event' })
+  })
   const where = (script: Script): string => {
     const file = (script.sourceURL ?? '').split('/').at(-1) ?? ''
     const name = script.sourceFunctionName ? ` ${script.sourceFunctionName}` : ''
@@ -296,29 +297,29 @@ export function watchInWindow(channels: readonly string[]): void {
   }
   const Observer = page.PerformanceObserver
   const longFrames: LongAnimationFrame[] | null = Observer?.supportedEntryTypes?.includes('long-animation-frame') === true ? [] : null
-  const observer =
-    Observer === undefined || longFrames === null
-      ? null
-      : new Observer((list) => {
-          for (const entry of list.getEntries() as Entry[]) {
-            const end = entry.startTime + entry.duration
-            longFrames.push({
-              startAt: origin + entry.startTime,
-              ms: entry.duration,
-              blockingMs: entry.blockingDuration ?? 0,
-              renderMs: entry.renderStart ? end - entry.renderStart : 0,
-              styleAndLayoutMs: entry.styleAndLayoutStart ? end - entry.styleAndLayoutStart : 0,
-              scripts: (entry.scripts ?? []).map((script) => ({ invoker: script.invoker ?? '', type: script.invokerType ?? '', source: where(script), ms: script.duration })),
-            })
-          }
-        })
+  const take = (entries: unknown[]): void => {
+    for (const entry of entries as Entry[]) {
+      const end = entry.startTime + entry.duration
+      longFrames?.push({
+        startAt: origin + entry.startTime,
+        ms: entry.duration,
+        blockingMs: entry.blockingDuration ?? 0,
+        renderMs: entry.renderStart ? end - entry.renderStart : 0,
+        styleAndLayoutMs: entry.styleAndLayoutStart ? end - entry.styleAndLayoutStart : 0,
+        scripts: (entry.scripts ?? []).map((script) => ({ invoker: script.invoker ?? '', type: script.invokerType ?? '', source: where(script), ms: script.duration })),
+      })
+    }
+  }
+  const observer = Observer === undefined || longFrames === null ? null : new Observer((list) => take(list.getEntries()))
   observer?.observe({ type: 'long-animation-frame' })
   page.__worfyWatch = {
     events,
     longFrames,
     stop: () => {
+      // The entries the browser has not delivered yet: the last long frame of the run may be one of them.
+      if (observer !== null) take(observer.takeRecords())
       observer?.disconnect()
-      for (const id of ids) page.worfy.off(id)
+      page.worfy.off(id)
     },
   }
 }
@@ -331,11 +332,38 @@ export function seenInWindow(): Pick<WindowWatch, 'events' | 'longFrames'> {
   return { events: watch.events, longFrames: watch.longFrames }
 }
 
-/** The names of the event channels declared in `sources`, the texts of src/shared/ipc/*.ts, each once. */
-export function eventChannelNames(sources: readonly string[]): string[] {
-  const names = new Set<string>()
-  for (const source of sources) for (const match of source.matchAll(/eventChannel\(\s*'([^']+)'/g)) names.add(match[1]!)
-  return [...names]
+/** The window of main whose events are noted: the app calls its webContents' `send` for every event (src/main/ipc/index.ts, emit). */
+export interface SendingWindow {
+  webContents: { send(channel: string, ...args: unknown[]): void }
+}
+
+/**
+ * Runs in main, on the measured window (Playwright's evaluate sends its source text, so it uses nothing outside
+ * itself): from now on each event main sends the window is noted by its channel, as `<channel> (sent)`, at the time it
+ * is sent; the payload is not touched, and the event still goes. `agent.event` is left to the window (watchInWindow),
+ * which notes it by type. Read and stopped by sentInMain.
+ */
+export function watchSentInMain(window: SendingWindow): void {
+  const main = globalThis as unknown as { performance: { timeOrigin: number; now(): number }; __worfySent?: { events: StreamEventAt[]; own: SendingWindow['webContents']['send'] } }
+  const contents = window.webContents
+  const own = contents.send
+  const events: StreamEventAt[] = []
+  main.__worfySent = { events, own }
+  contents.send = function (this: unknown, channel: string, ...args: unknown[]): void {
+    const name = channel.startsWith('worfy:') ? channel.slice('worfy:'.length) : channel
+    if (name !== 'agent.event') events.push({ at: main.performance.timeOrigin + main.performance.now(), name: `${name} (sent)` })
+    own.call(this, channel, ...args)
+  }
+}
+
+/** Runs in main: the events sent since watchSentInMain, the window's own `send` given back; none for one never watched. */
+export function sentInMain(window: SendingWindow): StreamEventAt[] {
+  const main = globalThis as unknown as { __worfySent?: { events: StreamEventAt[]; own: SendingWindow['webContents']['send'] } }
+  const watch = main.__worfySent
+  if (watch === undefined) return []
+  window.webContents.send = watch.own
+  delete main.__worfySent
+  return watch.events
 }
 
 /**
