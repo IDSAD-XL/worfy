@@ -177,6 +177,18 @@ interface Run {
   sessionId: string | null
 }
 
+/** Equal plain data: a view's fields are strings, numbers, null and plain objects of them (`restart`). */
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  return keys.every((key) => Object.hasOwn(b, key) && same((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]))
+}
+
+/** Whether two views of a Node differ in nothing but their version. */
+const sameButVersion = (a: Omit<SessionNodeView, 'version'>, b: Omit<SessionNodeView, 'version'>): boolean => same({ ...a, version: 0 }, { ...b, version: 0 })
+
 /** Data of a Session Node that worfy runs. */
 const isWorfyNode = (node: LayoutNode): boolean => node.kind === SESSION_NODE_KIND && node.data.origin === 'worfy'
 
@@ -836,7 +848,15 @@ export class NodeSessions {
     return view
   }
 
+  /**
+   * Keeps and sends the Node's new view with the next version. A view equal to the last one but for its version is
+   * neither kept nor sent (worfy-polish ticket 217): every event of a Session comes here, every text delta of a
+   * streaming answer too, and most change nothing a window shows. So the version grows only with a real change, the
+   * kept view stays the last one sent, and `sessions.views` answers it with the version the windows already have.
+   */
   private setView(view: Omit<SessionNodeView, 'version'>): void {
+    const last = this.views.get(view.nodeId)
+    if (last !== undefined && sameButVersion(last, view)) return
     this.version += 1
     const next: SessionNodeView = { ...view, version: this.version }
     this.views.set(view.nodeId, next)
