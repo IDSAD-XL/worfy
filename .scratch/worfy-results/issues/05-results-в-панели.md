@@ -1,7 +1,8 @@
 # 05: Results в панели — плитки Evidence, рисованные плитки, детали, картинка в In work
 
 Type: task
-Status: claimed 2026-12-05T18:53Z
+Status: done 2026-12-05T19:35Z
+PR: #2692
 Branch: worfy-results/05
 Blocked by: 03
 Source: [spec.md](../spec.md), «Ticket-ы», 05; «Решение», 1; «Решено советником» («Results», «Открыть», «Linked
@@ -48,20 +49,26 @@ Q30, Q56; истории 1, 2, 4, 5, 6, 7, 13, 21, 22, 23; «Волны», Wave 
 - [ ] Unit test-ы: выбор плиток, один ряд и сетка 2×2, 7 дней тишины, «+N».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · b6cda2a5673d93365e22fdfce728aa10304d45f9
+  - evidence: review pass · PR #2692 · - - · be9906668ab3e9f60b7877a8f4f2bbd6eb0dd0fd
 - [ ] Component test: плитка с картинкой и рисованная; клип со знаком ▶; Project без Code stories и Evidence — Results
       только с тем, что есть.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · b6cda2a5673d93365e22fdfce728aa10304d45f9
+  - evidence: review pass · PR #2692 · - - · be9906668ab3e9f60b7877a8f4f2bbd6eb0dd0fd
 - [ ] Component test: открытие каждого вида — Card в деталях, скриншот поверх окна, Code story в её виде, прототип в
       программе по умолчанию.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
+  - evidence: review pass · PR #2692 · - - · be9906668ab3e9f60b7877a8f4f2bbd6eb0dd0fd
 - [ ] Component test: картинка результата в строке In work.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · b6cda2a5673d93365e22fdfce728aa10304d45f9
+  - evidence: review pass · PR #2692 · - - · be9906668ab3e9f60b7877a8f4f2bbd6eb0dd0fd
 - [ ] Component test: окно Linked machine — «Preview on the other Machine» вместо картинок.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · 0974e2de6e8a4b9037d1af6518c2e88d0f91c5da
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx` exit 0 · mac - · b6cda2a5673d93365e22fdfce728aa10304d45f9
+  - evidence: review pass · PR #2692 · - - · be9906668ab3e9f60b7877a8f4f2bbd6eb0dd0fd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47558590915/job/145799940488 · ci - · be9906668ab3e9f60b7877a8f4f2bbd6eb0dd0fd
 
 ## Итог
 
