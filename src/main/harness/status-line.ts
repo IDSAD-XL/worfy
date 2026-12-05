@@ -3,29 +3,78 @@
 // bridge copies `rate_limits` into worfy's data folder and runs the user's own command after it,
 // with the same input, passing its output through.
 //
+// The bridge the command names lives in the Harness home, not in the app (worfy-harness-standalone
+// ticket 04): the .app ships it in its Resources, and placeBridge() copies it into <harnessHome>
+// right before worfy points `statusLine` at it. Removing the app then leaves the status line working:
+// the bridge still runs the user's own command, and writes the Limits only into a data folder that
+// is there. A `statusLine` that runs the bridge inside an app (builds before that ticket) is a
+// bridge of another build, which the move form rewrites.
+//
 // One function builds the command for both places that write it: the move form of the old Harness
 // (migrate/plan.ts), which repoints the bridge of another build, and the "Limits from terminal" row
 // of the first-run screen on Windows (first-run/checks.ts and actions.ts). The forms:
 //
-//   macOS    <Resources>/statusline-bridge.sh '<the user's command>'        (the sh entry, ticket 08)
-//   Windows  node 'C:/…/resources/statusline-bridge.mjs' '<the user's command>'
+//   macOS    <harnessHome>/statusline-bridge.sh '<the user's command>'        (the sh entry, ticket 08)
+//   Windows  node 'C:/…/.claude/worfy-harness/statusline-bridge.mjs' '<the user's command>'
 //
 // Claude Code runs `statusLine` through Git Bash on Windows (its own status line setup agent says
 // so, worfy-windows ticket 08), and the bridge runs the user's command through Git Bash too
 // (scripts/statusline-bridge.mjs). So both are POSIX shell words: the path with forward slashes and
 // the user's command, each in single quotes when it needs quotes, where Git Bash expands nothing —
 // in double quotes a `$`, `$(…)` or backtick in the install folder would run.
-import { readFileSync } from 'node:fs'
-import { posix, win32 } from 'node:path'
+import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { join, posix, win32 } from 'node:path'
 
 /** The sh entry of the bridge, which macOS `statusLine` commands name (electron-builder.yml). */
 export const BRIDGE_ENTRY = 'statusline-bridge.sh'
 /** The bridge itself, in Node; Windows `statusLine` commands run it with node. */
 export const BRIDGE_SCRIPT = 'statusline-bridge.mjs'
 
-/** The bridge file a `statusLine` of this build names: `<resources>/statusline-bridge.mjs` on Windows, the sh entry elsewhere. */
-export function bridgeFile(platform: NodeJS.Platform, resourcesPath: string): string {
-  return platform === 'win32' ? win32.join(resourcesPath, BRIDGE_SCRIPT) : posix.join(resourcesPath, BRIDGE_ENTRY)
+/**
+ * The bridge file in `dir` that a `statusLine` names: `<dir>/statusline-bridge.mjs` on Windows, the sh
+ * entry elsewhere. `dir` is the Harness home for the command worfy writes, and the app's Resources
+ * for the copy it comes from.
+ */
+export function bridgeFile(platform: NodeJS.Platform, dir: string): string {
+  return platform === 'win32' ? win32.join(dir, BRIDGE_SCRIPT) : posix.join(dir, BRIDGE_ENTRY)
+}
+
+/** The bytes of a file; null when it cannot be read. */
+function bytesOf(path: string): Buffer | null {
+  try {
+    return readFileSync(path)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Copies the bridge — its sh entry and its Node script — from `source` (the app's Resources) into
+ * `home` (the Harness home), executable. Both are read first, so a missing one writes nothing. A
+ * copy that already holds the same bytes is left alone; another is written beside its target and
+ * renamed over it, so a status line that runs meanwhile never reads half a file. Throws when a file
+ * cannot be read or written.
+ */
+export function placeBridge(source: string, home: string): void {
+  const files = [BRIDGE_ENTRY, BRIDGE_SCRIPT].map((name) => ({ name, bytes: readFileSync(join(source, name)) }))
+  mkdirSync(home, { recursive: true })
+  for (const { name, bytes } of files) {
+    const target = join(home, name)
+    if (bytesOf(target)?.equals(bytes) === true) continue
+    const tmp = join(home, `.${name}.${process.pid}`)
+    try {
+      writeFileSync(tmp, bytes)
+      chmodSync(tmp, 0o755)
+      renameSync(tmp, target)
+    } catch (error) {
+      try {
+        unlinkSync(tmp)
+      } catch {
+        // Not written, or renamed already.
+      }
+      throw error
+    }
+  }
 }
 
 /** The text up to the first space, as written, and the text after it. */
@@ -147,8 +196,13 @@ export interface LimitsBridgeOptions {
   platform: NodeJS.Platform
   /** Claude Code's settings.json. */
   settingsFile: string
-  /** The bridge of this build (bridgeFile()); null in a development build. */
+  /** The bridge `statusLine` should run: bridgeFile() of the Harness home; null in a development build. */
   bridge: string | null
+  /**
+   * The folder placeBridge() copies `bridge` from: the app's Resources. Unset or null: nothing is
+   * copied, and `bridge` has to be in place already.
+   */
+  source?: string | null
   /** Whether a file is there; tests and the check pass existsSync. */
   exists: (path: string) => boolean
 }
@@ -162,10 +216,11 @@ export function statusLineCommandOf(text: string): string | null {
 }
 
 /**
- * Whether `statusLine` of settings.json runs the bridge of this build, and the command that would
- * make it do so. Reads only.
+ * Whether `statusLine` of settings.json runs the bridge in the Harness home, with its file there, and
+ * the command that would make it do so. The command is offered when the bridge is in place or can be
+ * copied from `source`. Reads only.
  */
-export function limitsBridgeState({ platform, settingsFile, bridge, exists }: LimitsBridgeOptions): LimitsBridgeState {
+export function limitsBridgeState({ platform, settingsFile, bridge, source = null, exists }: LimitsBridgeOptions): LimitsBridgeState {
   let current: string | null = null
   if (exists(settingsFile)) {
     try {
@@ -175,9 +230,21 @@ export function limitsBridgeState({ platform, settingsFile, bridge, exists }: Li
     }
   }
   const found = current === null ? null : bridgeOf(current)
-  if (bridge !== null && found !== null && samePath(platform, found.bridge, bridge)) return { kind: 'bridged', command: current ?? '' }
-  const detail = current === null ? 'no statusLine in settings.json' : found === null ? 'statusLine does not run the worfy bridge' : 'statusLine runs the bridge of another build'
+  const ours = bridge !== null && found !== null && samePath(platform, found.bridge, bridge)
+  const placed = bridge !== null && exists(bridge)
+  if (ours && placed) return { kind: 'bridged', command: current ?? '' }
+  const detail =
+    current === null
+      ? 'no statusLine in settings.json'
+      : found === null
+        ? 'statusLine does not run the worfy bridge'
+        : ours
+          ? `statusLine runs ${bridge}, which is missing`
+          : 'statusLine runs a bridge other than the one in the Harness home'
   if (bridge === null) return { kind: 'unavailable', detail, reason: 'A development build has no bridge of its own: the installed worfy offers it', current }
-  if (!exists(bridge)) return { kind: 'unavailable', detail, reason: `This build has no ${bridge}`, current }
+  if (!placed) {
+    const from = source === null ? null : bridgeFile(platform, source)
+    if (from === null || !exists(from)) return { kind: 'unavailable', detail, reason: `This build has no ${from ?? bridge}`, current }
+  }
   return { kind: 'offer', detail, current, command: withBridge(platform, bridge, current) }
 }

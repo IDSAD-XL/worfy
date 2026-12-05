@@ -3,14 +3,17 @@
 // statusline-limits.json in worfy's data folder and passes stdin to the user's own command.
 // The work is done by scripts/statusline-bridge.mjs (Node, worfy-windows ticket 08); every case runs
 // against it and, where /bin/sh is, against the entry scripts/statusline-bridge.sh that the user's
-// `statusLine` names in the .app.
+// `statusLine` names. Last, the copy in the Harness home that runs with the app gone
+// (worfy-harness-standalone ticket 04).
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, relative, win32 } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { type BuildKind, dataRoot } from '../../src/main/storage/paths'
+import { FirstRunActions, type ActionResult } from '../../src/main/first-run/actions'
+import { bridgeFile, bridgeOf, statusLineCommandOf, withBridge } from '../../src/main/harness/status-line'
+import { type BuildKind, dataRoot, harnessHome } from '../../src/main/storage/paths'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { shellStub } from '../shell-stub'
@@ -492,5 +495,74 @@ describe('statusline-bridge.mjs: folders and shell by platform', () => {
     expect(commandRunner('echo hi', 'win32', { 'ProgramFiles(x86)': 'C:\\Program Files (x86)' }, has(x86))).toMatchObject({ file: x86 })
     // The WSL launcher is never taken; without Git Bash the command goes to Node's default shell.
     expect(commandRunner('echo hi', 'win32', { CLAUDE_CODE_GIT_BASH_PATH: 'C:\\Windows\\System32\\bash.exe', SystemRoot: 'C:\\Windows' }, has('C:\\Windows\\System32\\bash.exe'))).toEqual({ file: 'echo hi', args: [], shell: true })
+  })
+})
+
+// worfy-harness-standalone ticket 04: the bridge lives in the Harness home, so the status line keeps
+// working once the app is gone. A sandbox: HOME and CLAUDE_CONFIG_DIR in the test's own folder, the
+// Harness home in that Claude home, and an app folder whose Resources carry the bridge as the .app does.
+describe('the bridge in the Harness home', () => {
+  let claudeDir: string
+  let harnessDir: string
+  let appDir: string
+  let resources: string
+  let settingsFile: string
+  const PREVIOUS = "printf 'previous line'"
+
+  beforeEach(() => {
+    claudeDir = join(home, '.claude')
+    harnessDir = harnessHome({ CLAUDE_CONFIG_DIR: claudeDir }, claudeDir)
+    appDir = join(scratch, 'worfy.app')
+    resources = join(appDir, 'Contents', 'Resources')
+    mkdirSync(claudeDir)
+    mkdirSync(resources, { recursive: true })
+    copyFileSync(MJS, join(resources, 'statusline-bridge.mjs'))
+    copyFileSync(SH, join(resources, 'statusline-bridge.sh'))
+    if (!WINDOWS) chmodSync(join(resources, 'statusline-bridge.sh'), 0o755)
+    settingsFile = join(claudeDir, 'settings.json')
+    writeFileSync(settingsFile, `${JSON.stringify({ theme: 'dark', statusLine: { type: 'command', command: PREVIOUS } }, null, 2)}\n`)
+  })
+
+  /** The "Set up…" action of "Limits from terminal", Confirmed, as the packaged app wires it (src/main/ipc/first-run.ts). */
+  const setUp = (): Promise<ActionResult> =>
+    new FirstRunActions({
+      checks: () => Promise.resolve({ checks: [], checkedAt: '' }),
+      confirm: () => Promise.resolve(true),
+      env: () => Promise.resolve({}),
+      homes: { harnessHome: harnessDir, claudeHome: claudeDir },
+      installHarness: () => Promise.reject(new Error('not in this test')),
+      projects: () => Promise.resolve([]),
+      binDir: join(harnessDir, 'plugin', 'bin'),
+      limits: { settingsFile, bridge: bridgeFile(process.platform, harnessDir), source: resources, platform: process.platform },
+    }).run('limits-bridge')
+
+  /** The statusLine command, run as Claude Code runs it (sh -c; Git Bash on Windows), in the sandbox. */
+  async function statusLine(command: string): Promise<{ status: number | null; stdout: string }> {
+    const { commandRunner } = await bridge()
+    const env: Record<string, string> = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, CLAUDE_CONFIG_DIR: claudeDir, WORFY_DATA_DIR: dataDir }
+    if (WINDOWS) Object.assign(env, { USERPROFILE: home, SystemRoot: process.env.SystemRoot ?? 'C:\\Windows' })
+    const { file, args, shell } = commandRunner(command, process.platform, process.env, existsSync)
+    const result = spawnSync(file, args, { shell, input: JSON.stringify(STATUS), encoding: 'utf8', timeout: SPAWN_TIMEOUT_MS, env })
+    return { status: result.status, stdout: result.stdout }
+  }
+
+  it("after the set-up statusLine runs the bridge in the Harness home, which without the app folder prints the previous command's line", async () => {
+    expect(await setUp()).toMatchObject({ outcome: 'done', message: null })
+    const bridgeInHome = bridgeFile(process.platform, harnessDir)
+    const command = statusLineCommandOf(readFileSync(settingsFile, 'utf8')) ?? ''
+    expect(command).toBe(withBridge(process.platform, bridgeInHome, PREVIOUS))
+    expect(bridgeOf(command)?.bridge.replaceAll('\\', '/')).toBe(bridgeInHome.replaceAll('\\', '/'))
+    expect(readdirSync(harnessDir).sort()).toEqual(['statusline-bridge.mjs', 'statusline-bridge.sh'])
+
+    removeTestTree(appDir)
+    expect(existsSync(resources)).toBe(false)
+    expect(await statusLine(command)).toEqual({ status: 0, stdout: 'previous line' })
+  })
+
+  it('a second set-up finds the bridge in the Harness home in place and writes nothing', async () => {
+    await setUp()
+    const written = readFileSync(settingsFile, 'utf8')
+    expect(await setUp()).toMatchObject({ outcome: 'done', message: 'The status line already runs the bridge of this build' })
+    expect(readFileSync(settingsFile, 'utf8')).toBe(written)
   })
 })

@@ -1,7 +1,7 @@
 # 04 — Мост status line в Harness home
 
 Type: task
-Status: open
+Status: claimed 2026-12-05T02:43Z
 Blocked by: —
 Source: [spec.md](../spec.md), «Ticket-ы», строка 04; «Проблема» (status line ломается после удаления приложения);
 «Решения по реализации» («Status line без bundle»); «Решения по test-ам» (unit test-ы на мост status line); история 17;

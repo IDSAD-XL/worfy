@@ -518,6 +518,20 @@ describe('the move', () => {
     expect(readJson(join(sandbox.claudeHome, 'settings.json')).statusLine).toEqual({ ...before, command: bridgeLine(bridge) })
   })
 
+  it('the bridge inside an app: the move copies the bridge of this build into the Harness home and points the status line there (worfy-harness-standalone 04)', async () => {
+    const resources = join(sandbox.root, 'worfy.app', 'Contents', 'Resources')
+    mkdirSync(resources, { recursive: true })
+    for (const name of ['statusline-bridge.sh', 'statusline-bridge.mjs']) writeFileSync(join(resources, name), `// ${name} of this build\n`)
+    const bridge = join(sandbox.harnessHome, BRIDGE_FILE)
+    const options = { bridgeScript: bridge, bridgeSource: resources }
+    const before = readJson(join(sandbox.claudeHome, 'settings.json')).statusLine as Record<string, unknown>
+    expect(existsSync(bridge)).toBe(false)
+    const result = await applyMigration(selection(plan(options)), applyOptions(options))
+    expect(result.outcome).toBe('done')
+    expect(readJson(join(sandbox.claudeHome, 'settings.json')).statusLine).toEqual({ ...before, command: bridgeLine(bridge) })
+    for (const name of ['statusline-bridge.sh', 'statusline-bridge.mjs']) expect(read(join(sandbox.harnessHome, name))).toBe(`// ${name} of this build\n`)
+  })
+
   it('the qmd group: "Remove" takes the three scripts, the hook and the record together; "Keep" leaves all five, .claude.json byte for byte', async () => {
     const claudeJson = read(sandbox.claudeJson)
     const result = await applyMigration(selection(plan(), (id) => (id === 'qmd' ? 'keep' : undefined)), applyOptions())

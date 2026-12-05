@@ -608,7 +608,7 @@ describe('Limits from terminal (Windows)', () => {
   it('the bridge of another build is not OK: a Warning with "Set up…", whose command points at this build', async () => {
     settings({ type: 'command', command: `node 'D:/old worfy/resources/statusline-bridge.mjs' 'bash x.sh'` })
     const row = checkOf(await runChecks(deps(WIN11, ALL, undefined, { limitsBridge: bridge })), 'limits')
-    expect(row).toMatchObject({ status: 'warn', detail: 'statusLine runs the bridge of another build', actions: [{ id: 'limits-bridge', label: 'Set up…' }] })
+    expect(row).toMatchObject({ status: 'warn', detail: 'statusLine runs a bridge other than the one in the Harness home', actions: [{ id: 'limits-bridge', label: 'Set up…' }] })
     const state = limitsBridgeState({ platform: 'win32', settingsFile, bridge, exists: existsSync })
     expect(state).toMatchObject({ kind: 'offer', command: `node '${bridge.replace(/\\/g, '/')}' 'bash x.sh'` })
   })

@@ -18,7 +18,7 @@
 // profile-set commits the change in the Harness home. It writes only while that login is still the one
 // gh has that may push to every repository of the Project; never quietly, never another login.
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { confirmationText, type InstallOutcome, type InstallPlan } from '../harness/install'
 import {
   answerModels,
@@ -34,7 +34,7 @@ import {
   type QmdHomes,
 } from '../harness/qmd'
 import { writeStatusLine } from '../harness/migrate/apply'
-import { limitsBridgeState } from '../harness/status-line'
+import { limitsBridgeState, placeBridge } from '../harness/status-line'
 import type { HarnessStatus } from '../../shared/ipc/harness'
 import type { CheckId, FirstRunReport, RunnableAction } from '../../shared/ipc/first-run'
 import type { ProfileRun } from '../workflow/profile'
@@ -66,9 +66,10 @@ export interface ActionDeps {
   binDir: string
   /**
    * What the Limits action (Windows, worfy-windows ticket 13) changes: Claude Code's settings.json,
-   * the bridge of this build (null in a development build) and the system the command is for.
+   * the bridge in the Harness home (null in a development build), the app's Resources it is copied
+   * from (worfy-harness-standalone ticket 04; unset: none) and the system the command is for.
    */
-  limits?: { settingsFile: string; bridge: string | null; platform: NodeJS.Platform }
+  limits?: { settingsFile: string; bridge: string | null; source?: string | null; platform: NodeJS.Platform }
   /**
    * "Use <login>" (worfy-auth-check ticket 05): the Project of a row by its id, with the one login that may
    * push to its repositories now (useLoginCandidate; null with none or several), and `bin/profile-set`.
@@ -330,10 +331,16 @@ export class FirstRunActions {
         `  new: ${state.command}`,
         '',
         'The bridge copies the Limits to worfy and runs the command you had with the same input; its output is what the status line shows. Nothing else in settings.json changes.',
+        ...(limits.source === undefined || limits.source === null || limits.bridge === null
+          ? []
+          : ['', `First the bridge is copied from ${limits.source} into ${dirname(limits.bridge)}, where it keeps working without the app.`]),
       ].join('\n'),
     })
     if (!confirmed) return declined
     try {
+      // The bridge goes into the Harness home before the status line names it.
+      const source = limits.source ?? null
+      if (source !== null && limits.bridge !== null) placeBridge(source, dirname(limits.bridge))
       writeStatusLine(limits.settingsFile, state.current, state.command)
     } catch (error) {
       return failed(error instanceof Error ? error.message : String(error))

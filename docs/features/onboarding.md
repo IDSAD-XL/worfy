@@ -132,9 +132,10 @@ with `Git.Git`, `GitHub.cli`, `jqlang.jq` or `OpenJS.NodeJS.LTS`. A tool that do
   the worfy process.
 - **PowerShell** (group Windows): OK with PowerShell 7. With Windows PowerShell only, a Warning with
   `winget install Microsoft.PowerShell`.
-- **Limits from terminal** (Claude Code): whether the status line of Claude Code runs the Limits bridge of this build, else a
-  Warning. "Set up…" changes only that one setting, after a dialog that shows the command now and the new one. A development
-  build has no bridge of its own, and the row has no button.
+- **Limits from terminal** (Claude Code): whether the status line of Claude Code runs the Limits bridge in the Harness home
+  (`~/.claude/worfy-harness/statusline-bridge.mjs` on Windows), with its file there, else a Warning. "Set up…" copies the
+  bridge from the app into the Harness home and changes only that one setting, after a dialog that shows the command now and
+  the new one. A development build has no bridge of its own, and the row has no button.
 
 #### On a Linked machine
 

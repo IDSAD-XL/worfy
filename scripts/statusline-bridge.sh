@@ -4,10 +4,14 @@
 # Limits (ticket worfy-mvp/22), and passes stdin to the user's own status line command, whose output
 # and exit code come through unchanged.
 #
-# This file stays at its path: the user's `statusLine` names it, as the Harness migration form wrote
-# it (ADR-0040, ADR-0047), and an update of the .app must not break it:
+# The .app ships this file in Contents/Resources, and worfy copies it, with the .mjs, into the Harness
+# home right before it points the user's `statusLine` at it there (worfy-harness-standalone ticket 04),
+# so removing the app does not break the status line:
 #
-#   "statusLine": {"type": "command", "command": "/Applications/worfy.app/Contents/Resources/statusline-bridge.sh 'bash ~/.claude/statusline.sh'"}
+#   "statusLine": {"type": "command", "command": "/Users/you/.claude/worfy-harness/statusline-bridge.sh 'bash ~/.claude/statusline.sh'"}
+#
+# Builds before that ticket named the copy in Contents/Resources; it stays at that path for them
+# until the Harness migration form repoints their `statusLine` (ADR-0040, ADR-0047).
 #
 # The Limits are written by statusline-bridge.mjs next to this file (Node, worfy-windows ticket 08),
 # which answers `written` when it wrote them. When node is missing, fails or answers anything else (a
@@ -15,7 +19,8 @@
 # the script could not use), they are written as before through jq, which macOS 15
 # ships as /usr/bin/jq. The user's command is run here, never by the Node script: whatever happens to
 # the Limits, the user's status line keeps its output and exit code (Claude Code shows the line only
-# on exit 0). Both files ship in Contents/Resources (electron-builder.yml).
+# on exit 0). Both files ship in Contents/Resources (electron-builder.yml) and sit next to each other
+# in the Harness home too.
 #
 # Without an argument it prints nothing. It writes nothing but that one file per folder, only into
 # a folder that exists (worfy has run), and never fails the status line.

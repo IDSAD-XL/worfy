@@ -190,8 +190,12 @@ const loginEnv = async (): Promise<Env> => (await agentEnv()).env
 /** accountInfo() of a Claude Code process, as the sign-in check asks it, until `signal`: Settings → Plan asks the plan this way (src/main/ipc/plan-preset.ts). */
 export const askSignedInAccount = async (signal?: AbortSignal): Promise<AccountInfoLike> => accountInfo(await loginEnv(), signal)
 
-/** The Limits bridge of this build (worfy-windows ticket 13); a dev build has none of its own. */
-const limitsBridge = (): string | null => (app.isPackaged ? bridgeFile(process.platform, process.resourcesPath) : null)
+/**
+ * The Limits bridge (worfy-windows ticket 13) in the Harness home, where "Set up…" copies it from the
+ * app's Resources (worfy-harness-standalone ticket 04); a dev build has none of its own.
+ */
+const limitsBridge = (): string | null => (app.isPackaged ? bridgeFile(process.platform, harnessHome()) : null)
+const limitsBridgeSource = (): string | null => (app.isPackaged ? process.resourcesPath : null)
 
 /**
  * The Update of this copy as the checks read it: the build version that runs, as the Update check names it
@@ -212,6 +216,7 @@ async function checks(): Promise<FirstRunReport> {
     homes: { harnessHome: harnessHome(), claudeHome: claudeHome() },
     projects: () => projectProfiles(env),
     limitsBridge: limitsBridge(),
+    limitsBridgeSource: limitsBridgeSource(),
     update: updateDep,
     // The Codex sign-in (worfy-auth-check ticket 08).
     vendorRows: appVendorRows,
@@ -257,7 +262,7 @@ function appActions(): FirstRunActions {
     installHarness: (confirm) => appInstaller().install(confirm),
     projects: async () => projectProfiles(await loginEnv()),
     binDir: join(harnessHome(), 'plugin', 'bin'),
-    limits: { settingsFile: join(claudeHome(), 'settings.json'), bridge: limitsBridge(), platform: process.platform },
+    limits: { settingsFile: join(claudeHome(), 'settings.json'), bridge: limitsBridge(), source: limitsBridgeSource(), platform: process.platform },
     githubAccount: {
       candidate: async (projectId) => {
         const project = (await githubProjects()).find((each) => each.id === projectId && each.repos.length > 0)
