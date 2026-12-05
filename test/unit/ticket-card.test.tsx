@@ -4,17 +4,24 @@
 // computes for that content.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { render, screen } from '@testing-library/react'
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AgentEvent } from '../../src/shared/agent/events'
+import type { Binding } from '../../src/shared/binding/resolve'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { PipelineColumn, PipelineSnapshot, PipelineTicket } from '../../src/shared/ipc/pipeline'
+import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { DEFAULT_PIPELINE, stageId, stageLabel } from '../../src/shared/workflow/pipeline'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import TicketNode, { defaultHeight, defaultWidth } from '../../src/renderer/canvas/nodes/TicketNode'
 import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 import { buildEpicNodes } from '../../src/renderer/canvas/sources/epics'
-import { ACTIONS_LINE, cardHeight, charEm, checkRowsHeight, CONTENT_WIDTH, LIMITS_LINE, REVIEW_LINE, showsChanges, SIDE_EFFECTS_LINE, textLines, TICKET_MIN_HEIGHT, TICKET_WIDTH, type CardInput } from '../../src/renderer/canvas/ticket-card'
+import { ticketAgentsOf } from '../../src/renderer/canvas/sources/workflow-bindings'
+import { setTicketAgents, useTicketsWithAgentLine, type BoundAgent } from '../../src/renderer/canvas/ticket-agent-line'
+import { acceptSessionNodeView } from '../../src/renderer/session/node-sessions'
+import { acceptAgentEvent } from '../../src/renderer/session/store'
+import { ACTIONS_LINE, AGENT_LINE, cardHeight, charEm, checkRowsHeight, CONTENT_WIDTH, LIMITS_LINE, REVIEW_LINE, showsChanges, SIDE_EFFECTS_LINE, textLines, TICKET_MIN_HEIGHT, TICKET_WIDTH, type CardInput } from '../../src/renderer/canvas/ticket-card'
 import { takeMarks } from '../../src/renderer/autopilot/unknown-side-effects'
 
 // The badges and actions are their own tests' business: none here.
@@ -418,5 +425,216 @@ describe('the line of the share of the week (worfy-limits-ledger ticket 10)', ()
     const own = rules.find((rule) => rule.selector === '.w-limits-share')!.body
     expect(own).toMatch(/height:\s*16px/u)
     expect(own).toMatch(/white-space:\s*nowrap/u)
+  })
+})
+
+// ── the status line of the agent working on the Ticket (worfy-agent-activity ticket 06) ──────────────────────────────
+
+// The card takes the agents bound to its Ticket from the Bindings the Canvas resolves (workflow-bindings.ts,
+// ticketAgentsOf → setTicketAgents), and the line from their live events (agent-status.ts): a Session's main thread while
+// its turn runs, a running Subagent's own line. These tests feed the stores the app feeds: main's views of the Sessions
+// (acceptSessionNodeView) and the Sessions' events (acceptAgentEvent).
+describe('the status line of the agent working on the Ticket', () => {
+  const T0 = Date.parse('2026-12-05T10:00:00.000Z')
+  let version = 1_000_000
+  let count = 0
+  /** Ids of their own for each test: the stores of views and events are the window's. */
+  const unique = (name: string): string => `${name}-${String((count += 1))}`
+  const send = (sessionId: string, ...events: AgentEvent[]) => act(() => events.forEach((event) => acceptAgentEvent({ sessionId, event })))
+  /** main's view of the Session `sessionId` worfy runs on a Session Node, in `state`. */
+  const view = (projectId: string, sessionId: string, state: SessionNodeView['state']) =>
+    act(() => acceptSessionNodeView({ projectId, nodeId: `session:${sessionId}`, vendor: 'claude', sessionId, sdkSessionId: sessionId, state, error: null, cwd: ROOT, model: null, version: (version += 1) }))
+  const prompt = (at: number): AgentEvent => ({ type: 'prompt', text: 'Ship it', at })
+  const call = (id: string, name: string, input: unknown, at: number, parent: string | null = null): AgentEvent => ({ type: 'tool_use', id, name, input, parentToolUseId: parent, at })
+  const answered = (id: string, at: number, parent: string | null = null): AgentEvent => ({ type: 'tool_result', toolUseId: id, content: 'ok', isError: false, parentToolUseId: parent, at })
+  const session = (sessionId: string): BoundAgent => ({ sessionId, agentId: null, lineKey: null })
+
+  function bridgeWithViews(): void {
+    snapshot = { root: ROOT, pipeline: PIPELINE, tickets: [], error: null }
+    repoNames = ['repo']
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      invoke: (channel: string) => {
+        if (channel === 'pipeline.get') return Promise.resolve({ ok: true, value: snapshot })
+        if (channel === 'checks.repos') return Promise.resolve({ ok: true, value: { mode: 'full', repos: [{ name: 'repo', path: `${ROOT}/repo` }] } })
+        if (channel === 'sessions.views') return Promise.resolve({ ok: true, value: { views: [] } })
+        return Promise.resolve({ ok: true, value: { closed: true } })
+      },
+      on: () => 1,
+      off: () => undefined,
+    } as unknown as WorfyBridge
+  }
+
+  /** The cards of `tickets` in a Project of their own, laid out with `agentLines` as the Canvas lays them. */
+  function drawCards(projectId: string, tickets: Ticket[], agentLines?: Record<string, true>) {
+    const model: WorkflowModel = { root: ROOT, epics: [{ epic: 'demo', hasSpec: true, hasMap: false, title: 'Demo' }], tickets, error: null, branchErrors: [] }
+    const nodes = buildEpicNodes(projectId, ROOT, model, { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } }, {}, [], {}, agentLines === undefined ? undefined : { agentLines })
+    const cards = nodes.filter((node) => node.type === 'ticket')
+    render(
+      <ReactFlowProvider>
+        {cards.map((node) => (
+          <TicketNode key={node.id} {...({ id: node.id, data: node.data, selected: false } as unknown as CanvasNodeProps)} />
+        ))}
+      </ReactFlowProvider>,
+    )
+    return cards
+  }
+
+  const lineOf = (num: number) => card(num).querySelector<HTMLElement>('[data-testid="ticket-agent-line"]')
+  const textOf = (num: number) => card(num).querySelector<HTMLElement>('[data-testid="ticket-agent-line-text"]')?.textContent ?? null
+  const timeOf = (num: number) => card(num).querySelector<HTMLElement>('[data-testid="ticket-agent-line-time"]')?.textContent ?? null
+  const moreOf = (num: number) => card(num).querySelector<HTMLElement>('[data-testid="ticket-agent-more"]')
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('one working agent: the card says what it does now and for how long; once its turn ended, the card is as before', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(T0 + 3000)
+    bridgeWithViews()
+    const projectId = unique('p-agent-one')
+    const sessionId = unique('s-ship')
+    setTicketAgents(projectId, { 'demo/1': [session(sessionId)] })
+    view(projectId, sessionId, 'busy')
+    send(sessionId, prompt(T0), call('t1', 'Read', { file_path: '/repo/src/deep/folder/notes.md' }, T0 + 1000))
+    drawCards(projectId, [ticket(1, { state: 'work', statusRaw: 'claimed' }), ticket(2, { state: 'work', statusRaw: 'claimed' })])
+    expect(textOf(1)).toBe('Reading notes.md')
+    expect(timeOf(1)).toBe('· 2 s')
+    expect(lineOf(1)!.title).toBe('Reading notes.md')
+    expect(moreOf(1)).toBeNull()
+    // One line of 16 px under the title, which neither grows nor shrinks: the room AGENT_LINE gives it.
+    const row = card(1).querySelector<HTMLElement>('[data-testid="ticket-agent"]')!
+    expect(row.previousElementSibling?.className).toBe('w-ticket__title')
+    expect([row.style.height, row.style.lineHeight, row.style.flex]).toEqual(['16px', '16px', '0 0 auto'])
+    // A Ticket no working agent is bound to has no line.
+    expect(lineOf(2)).toBeNull()
+    act(() => vi.advanceTimersByTime(2000))
+    expect(timeOf(1)).toBe('· 4 s')
+    // The next step: its text, the count started again.
+    send(sessionId, answered('t1', T0 + 5000), call('t2', 'Bash', { command: 'pnpm lint' }, T0 + 5000))
+    expect(textOf(1)).toBe('Running pnpm lint')
+    expect(timeOf(1)).toBe('· 0 s')
+    // The turn ended (main says idle): no line.
+    view(projectId, sessionId, 'idle')
+    expect(lineOf(1)).toBeNull()
+  })
+
+  it('a Session waiting for the user\'s answer still has its line; a Session worfy does not run gives none', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(T0 + 3000)
+    bridgeWithViews()
+    const projectId = unique('p-agent-wait')
+    const waiting = unique('s-wait')
+    const outside = unique('s-outside')
+    setTicketAgents(projectId, { 'demo/1': [session(waiting)], 'demo/2': [session(outside)] })
+    // A window opened during the wait has no event of the request: the line says the Session waits.
+    view(projectId, waiting, 'needs_permission')
+    send(waiting, prompt(T0))
+    // Events of a Session with no view of main's (a Session run outside worfy has none): no line.
+    send(outside, prompt(T0), call('t9', 'Read', { file_path: '/repo/a.md' }, T0 + 1000))
+    drawCards(projectId, [ticket(1, { state: 'work', statusRaw: 'claimed' }), ticket(2, { state: 'work', statusRaw: 'claimed' })])
+    expect(textOf(1)).toBe('Waiting for your permission')
+    expect(lineOf(2)).toBeNull()
+  })
+
+  it('two working agents: the line of the one whose step began later, and «+1»', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(T0 + 4000)
+    bridgeWithViews()
+    const projectId = unique('p-agent-two')
+    const implementer = unique('s-impl')
+    const orchestrator = unique('s-orch')
+    // The implementer's Session, and a reviewer: a running Subagent of another Session, bound to the same Ticket.
+    setTicketAgents(projectId, { 'demo/1': [session(implementer), { sessionId: orchestrator, agentId: 'a-review', lineKey: 'toolu_review' }] })
+    view(projectId, implementer, 'busy')
+    send(implementer, prompt(T0), call('t1', 'Read', { file_path: '/repo/src/a.ts' }, T0 + 1000))
+    send(orchestrator, prompt(T0), call('toolu_review', 'Agent', { subagent_type: 'reviewer', description: 'Review 01' }, T0 + 500), call('t2', 'Bash', { command: 'pnpm test' }, T0 + 2000, 'toolu_review'))
+    drawCards(projectId, [ticket(1, { state: 'work', statusRaw: 'claimed' })])
+    expect(textOf(1)).toBe('Running pnpm test')
+    expect(moreOf(1)!.textContent).toBe('+1')
+    expect(moreOf(1)!.title).toBe('1 more agent works on this Ticket')
+    // The implementer's next step is the newer one now: its line, still «+1».
+    send(implementer, answered('t1', T0 + 3000), call('t3', 'Edit', { file_path: '/repo/src/b.ts' }, T0 + 3000))
+    expect(textOf(1)).toBe('Editing b.ts')
+    expect(moreOf(1)!.textContent).toBe('+1')
+    // The implementer's turn ended: the reviewer's line alone, with no «+1».
+    view(projectId, implementer, 'idle')
+    expect(textOf(1)).toBe('Running pnpm test')
+    expect(moreOf(1)).toBeNull()
+  })
+
+  it('no working agent: the card is as it was before the line — no line, the height of a card without it', () => {
+    bridgeWithViews()
+    const projectId = unique('p-agent-none')
+    const idle = unique('s-idle')
+    setTicketAgents(projectId, { 'demo/1': [session(idle)] })
+    view(projectId, idle, 'idle')
+    const cards = drawCards(projectId, [ticket(1, { title: 'Short' })])
+    expect(lineOf(1)).toBeNull()
+    expect(card(1).querySelector('[data-testid="ticket-agent"]')).toBeNull()
+    expect(cards[0]!.height).toBe(TICKET_MIN_HEIGHT)
+  })
+
+  it('the layout names a card only while its line is shown', () => {
+    bridgeWithViews()
+    const projectId = unique('p-agent-layout')
+    const busy = unique('s-busy')
+    const idle = unique('s-idle')
+    setTicketAgents(projectId, { 'demo/1': [session(busy)], 'demo/2': [session(idle)] })
+    view(projectId, busy, 'busy')
+    view(projectId, idle, 'idle')
+    send(busy, prompt(T0))
+    const { result } = renderHook(() => useTicketsWithAgentLine(projectId))
+    expect(JSON.parse(result.current)).toEqual({ 'demo/1': true })
+    view(projectId, busy, 'idle')
+    expect(JSON.parse(result.current)).toEqual({})
+  })
+})
+
+describe('the room of the agent status line', () => {
+  it('a card with the line is AGENT_LINE taller, its 16 px line and the 4 px gap; the others keep their height', () => {
+    expect(AGENT_LINE).toBe(20)
+    expect(cardHeight({ ...base, agentLine: true }) - cardHeight(base)).toBe(AGENT_LINE)
+    expect(cardHeight({ ...base, agentLine: false })).toBe(TICKET_MIN_HEIGHT)
+  })
+
+  it('the layout gives the room only to a card whose line is shown, and the card under it starts below it', () => {
+    snapshot = { root: ROOT, pipeline: PIPELINE, tickets: [], error: null }
+    repoNames = ['repo']
+    bridge()
+    const model: WorkflowModel = { root: ROOT, epics: [{ epic: 'demo', hasSpec: true, hasMap: false, title: 'Demo' }], tickets: [ticket(1, { title: 'Short' }), ticket(2, { title: 'Short' })], error: null, branchErrors: [] }
+    const nodes = buildEpicNodes(`p-card-${(project += 1)}`, ROOT, model, { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } }, {}, [], {}, { agentLines: { 'demo/1': true } })
+    const [first, second] = nodes.filter((node) => node.type === 'ticket')
+    expect([first!.height, second!.height]).toEqual([TICKET_MIN_HEIGHT + AGENT_LINE, TICKET_MIN_HEIGHT])
+    // One column: the second card stands under the first, past its whole height.
+    expect(second!.position.x).toBe(first!.position.x)
+    expect(second!.position.y).toBeGreaterThanOrEqual(first!.position.y + first!.height!)
+  })
+})
+
+describe('which agents a Ticket card reads (workflow-bindings.ts)', () => {
+  const claim = (num: number): Binding => ({ target: { kind: 'ticket', epic: 'demo', num }, source: 'claim', detail: null })
+  it('every Session bound to a Ticket, and each running Subagent on the Canvas bound to one; an Epic gives no Ticket an agent', () => {
+    const bindings = new Map<string, Binding>([
+      ['s1', claim(1)],
+      ['s2', { target: { kind: 'epic', epic: 'demo' }, source: 'skill', detail: '/epic-wave demo' }],
+      ['s2/a1', claim(1)],
+      ['s2/a2', claim(2)],
+      ['s2/a3', claim(3)],
+    ])
+    const subagents = [
+      { nodeId: 'n1', sessionId: 's2', agentId: 'a1', running: true, lineKey: 'toolu_1' },
+      // Done: works no more.
+      { nodeId: 'n2', sessionId: 's2', agentId: 'a2', running: false, lineKey: 'toolu_2' },
+      // Its Agent call unknown and no id of its own to name its steps by.
+      { nodeId: 'n3', sessionId: 's2', agentId: 'a3', running: true },
+    ]
+    expect(ticketAgentsOf(bindings, subagents)).toEqual({
+      'demo/1': [
+        { sessionId: 's1', agentId: null, lineKey: null },
+        { sessionId: 's2', agentId: 'a1', lineKey: 'toolu_1' },
+      ],
+    })
   })
 })

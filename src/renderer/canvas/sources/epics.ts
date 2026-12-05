@@ -69,6 +69,7 @@ import {
 import type { NodeDrop, NodeSource, NodeSourceContext } from '../extensions'
 import { grouped, type Group } from '../history'
 import type { CanvasFlowNode } from '../nodes'
+import { useTicketsWithAgentLine } from '../ticket-agent-line'
 import { pad, waitingOnOf } from '../ticket-card'
 import { applyLayoutOp, currentLayout, type LayoutOps } from '../useLayout'
 import { agentNodes } from './workflow-bindings'
@@ -429,7 +430,7 @@ function frameLayout(
 
 /** The card context as one string, to tell a new one from the same. */
 const cardsKey = (cards: CardContext | undefined): string =>
-  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null, cards?.limits ?? null])
+  JSON.stringify([cards?.stages ?? null, cards?.severalRepos ?? null, cards?.repoNames ?? null, cards?.reviewChips ?? null, cards?.sideEffects ?? null, cards?.limits ?? null, cards?.agentLines ?? null])
 
 /** Per Project and Epic, the last computed frame, so an Epic that did not change keeps its objects. */
 const cache = new Map<string, EpicEntry>()
@@ -800,6 +801,9 @@ function useEpicNodes({ projectId, layout }: NodeSourceContext): readonly Canvas
   // ledger that names the same Tickets changes no height.
   const ledger = useLimitsLedger(projectId)
   const limits = useMemo(() => JSON.stringify(limitsLinesOf(ledger, model?.tickets ?? NO_TICKETS)), [ledger, model])
+  // The Tickets whose card shows the status line of an agent working on it (worfy-agent-activity ticket 06), as one
+  // string: a new step of that agent changes no height; the line coming or going does.
+  const agentLines = useTicketsWithAgentLine(projectId)
   const cards = useMemo<CardContext>(
     () => ({
       stages: titles === null ? undefined : (JSON.parse(titles) as string[]),
@@ -808,8 +812,9 @@ function useEpicNodes({ projectId, layout }: NodeSourceContext): readonly Canvas
       reviewChips: JSON.parse(reviews) as Record<string, number>,
       sideEffects: JSON.parse(sideEffects) as Record<string, true>,
       limits: JSON.parse(limits) as Record<string, true>,
+      agentLines: JSON.parse(agentLines) as Record<string, true>,
     }),
-    [titles, severalRepos, names, reviews, sideEffects, limits],
+    [titles, severalRepos, names, reviews, sideEffects, limits, agentLines],
   )
   const nodes = useMemo(
     () => buildEpicNodes(projectId, root, model, layout, doneExpanded, derived, answers, cards),

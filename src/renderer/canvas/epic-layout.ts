@@ -155,6 +155,11 @@ export interface CardContext {
    * (`limitsLinesOf` of badges/limits-share.ts): such a card draws the chip of its share of the week on a line of its own.
    */
   limits?: Readonly<Record<string, true>> | undefined
+  /**
+   * The Tickets an agent works on now (worfy-agent-activity ticket 06), by `<epic>/<num>` (useTicketsWithAgentLine of
+   * ticket-agent-line.ts): such a card draws the agent's status line under its title.
+   */
+  agentLines?: Readonly<Record<string, true>> | undefined
 }
 
 export const routeKey = (blocker: number, blocked: number): string => `${blocker}->${blocked}`
@@ -281,6 +286,7 @@ export function cardHeights(tickets: readonly LayoutTicket[], columns: EpicColum
       sideEffects: cards.sideEffects?.[`${t.epic}/${t.num}`] === true,
       changes: showsChanges(t),
       limits: cards.limits?.[`${t.epic}/${t.num}`] === true,
+      agentLine: cards.agentLines?.[`${t.epic}/${t.num}`] === true,
     })
     heights.set(t.num, height)
   }
