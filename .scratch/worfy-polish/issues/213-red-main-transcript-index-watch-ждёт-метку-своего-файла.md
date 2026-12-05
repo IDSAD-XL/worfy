@@ -40,6 +40,9 @@ FSEvents на macOS приносит события копии fixture с зад
 
 - [ ] Test ждёт ответ со строкой `msg_watched`, а не любую метку; при задержанном событии файла S1 прежнее ожидание
       красное с той же ошибкой, что в CI, новое — зелёное.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index.test.ts -t "watch of the file system" --repeats 4 --retry 0` with the S1 event held back 300 ms: old wait exit 1 (to include msg_watched), new wait exit 0 · mac - · 1071e8f92
 - [ ] Исправленный test зелёный 30 запусков подряд на Mac без повторов (`--repeats 29 --retry 0`); все unit и contract
       test-ы модуля `src/main/usage/transcript-index/` зелёные.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index.test.ts -t "watch of the file system" --repeats 29 --retry 0` exit 0 (30 of 30); 13 contract files of the module exit 0 (217 passed) · mac - · 1071e8f92
 - [ ] `pnpm typecheck` и `pnpm lint` с exit 0; `ci-ok` зелёный.
+  - evidence: test-run pass · `pnpm typecheck` exit 0; `pnpm lint` exit 0 · mac - · 1071e8f92
